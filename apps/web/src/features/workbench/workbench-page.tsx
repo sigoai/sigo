@@ -1,162 +1,63 @@
-import { EnvironmentUpdateRequired } from "@sigo/environment/client";
-import { useConnectionNotice } from "@sigo/environment/headless";
 import { createFilesTreeModel, type FilesTreeModel } from "@sigo/files/client";
 import { useStore } from "@sigo/state/react";
-import {
-  sameTerminalReference,
-  type TerminalDirectory,
-  type TerminalReference,
-} from "@sigo/terminals/contract";
+import { sameTerminalReference, type TerminalReference } from "@sigo/terminals/contract";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  Link,
-  Outlet,
-  useLocation,
-  useMatch,
-  useNavigate,
-  useRouter,
-} from "@tanstack/react-router";
-import {
-  use,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
-import { createPortal } from "react-dom";
+import { useLocation, useMatch, useRouter } from "@tanstack/react-router";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import {
-  Alert,
-  AlertDescription,
-  Button,
-  buttonVariants,
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  cn,
-  Skeleton,
-} from "../../ui/index.ts";
-import { BotChatView } from "../bots/bot-chat-view.tsx";
-import { BOT_ROUTE, botFromParams } from "../bots/bot-links.ts";
 import { useCloudUsage } from "../cloud/cloud-api.ts";
-import { DesktopCoreLost } from "../desktop/desktop-core-lost.tsx";
 import {
   DesktopRequiredUpdateBanner,
   useRequiredDesktopUpdate,
 } from "../desktop/desktop-update-prompts.tsx";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
-import { useDesktopEnvironments } from "../desktop/use-desktop.ts";
 import { useHostDaemonPresence } from "../desktop/use-host-daemon-restarts.ts";
-import { ApprovalRequests, WaitingForApproval } from "../devices/approval-views.tsx";
 import { useDeviceNoticeCount } from "../devices/desktop-devices.tsx";
-import { NewDeviceNotices } from "../devices/device-views.tsx";
-import { useDeviceActions, useNewDevices } from "../devices/use-devices.ts";
-import { devInstance } from "../environment/dev-instance.ts";
-import { browserDeviceLabel } from "../environment/device-label.ts";
-import { computerClient, environmentKey } from "../environment/environment-api.ts";
-import { remoteRefusal, type RemoteRefusal } from "../environment/remote-access.ts";
-import {
-  environmentQuery,
-  useEnvironmentActions,
-  useEnvironmentQuery,
-} from "../environment/use-environment.ts";
-import { useLocalCore } from "../environment/use-local-environment.ts";
-import { pinFileTargetAsPane } from "../files/file-pane-pin.ts";
+import { useNewDevices } from "../devices/use-devices.ts";
+import { computerClient } from "../environment/environment-api.ts";
+import { environmentQuery, useEnvironmentQuery } from "../environment/use-environment.ts";
 import {
   isFilePanePinningEnabled,
   useRegisterFilePeekOpener,
   type OpenFilePaneOptions,
 } from "../files/file-pane-requests.ts";
-import { FilePeekOverlay } from "../files/file-peek-overlay.tsx";
-import { selectPeekPathFromRail, type FilePeekTarget } from "../files/file-peek-state.ts";
-import { getFilesChannelClient } from "../files/files-channel-registry.ts";
+import type { FilePeekTarget } from "../files/file-peek-state.ts";
 import { useFilesRailOpen } from "../files/files-rail-state.ts";
-import { FilesRail, FilesRailToggleButton } from "../files/files-rail.tsx";
+import { FilesRail } from "../files/files-rail.tsx";
 import { locateTerminal } from "../inbox/use-inbox-navigation.ts";
 import { remoteFilesScope, webAccess } from "../security/access-scopes.ts";
-import { settingsLink } from "../settings/settings-links.ts";
 import { TERMINAL_ROUTE } from "../terminals/terminal-links.ts";
-import { linkedWorkspaceResource } from "../workspaces/workspaces-links.ts";
-import { WorkspacesView } from "../workspaces/workspaces-view.tsx";
 import { computerSpaces } from "./computer-spaces.ts";
-import { WorkbenchConnectionBanner } from "./connection-banners.tsx";
 import { resolveConnectionScopes } from "./connection-scopes.ts";
-import { CoreLinkContext, useCoreReconnect, type PaneInterruption } from "./core-link.ts";
-import { DeskShell, useDeskShellElement } from "./desk-shell.tsx";
-import { EmptyWorkArea } from "./empty-work-area.tsx";
+import { DeskShell } from "./desk-shell.tsx";
 import { useFocusedTerminal } from "./focused-terminal.ts";
 import { layoutQuery } from "./layout-api.ts";
 import { layoutReadable } from "./layout-status.ts";
 import { TerminalPeekContext } from "./peek/terminal-peek-context.ts";
-import { TerminalPeek } from "./peek/terminal-peek.tsx";
 import { usePeekFocusRestore } from "./peek/use-peek-focus-restore.ts";
-import { ScratchEntryContext, ScratchEntrySlot } from "./scratch/scratch-entry.tsx";
-import { ScratchSheet, ScratchSheetPresence } from "./scratch/scratch-sheet.tsx";
+import { scratchEntryValue } from "./scratch/scratch-entry-value.ts";
+import { ScratchEntryContext } from "./scratch/scratch-entry.tsx";
 import { resolveScratchConnectionState } from "./scratch/scratch-state.ts";
 import { useScratchController } from "./scratch/use-scratch-controller.ts";
 import { runShortcut, useShortcut } from "./shortcuts.ts";
+import { defaultSpaceSelection } from "./space-selection.ts";
+import { useWindowScene, type WindowSceneTarget } from "./window-scene.ts";
+import { useSidebarCollapsed } from "./workbench-chrome.tsx";
+import { useWorkbench } from "./workbench-context.ts";
+import { frameChrome } from "./workbench-frame-chrome.tsx";
+import { openFilePaneAsWorkbenchPane } from "./workbench-frame-file-pane.ts";
+import { useFilePeek } from "./workbench-frame-file-peek-state.ts";
+import { WorkbenchFilePeek } from "./workbench-frame-file-peek.tsx";
+import { WorkbenchFrameMain } from "./workbench-frame-main.tsx";
 import {
-  defaultSpaceSelection,
-  resolveSpaceSelection,
-  type SpaceSelection,
-} from "./space-selection.ts";
-import { terminalTargetKey } from "./terminal-pane-targets.ts";
-import {
-  focusScene,
-  useWindowScene,
-  WindowSceneRole,
-  type WindowSceneRequest,
-  type WindowSceneTarget,
-} from "./window-scene.ts";
-import { SidebarAnchorControls, useSidebarCollapsed } from "./workbench-chrome.tsx";
-import { WorkbenchContext, computerWorkbench, useWorkbench } from "./workbench-context.ts";
-import { WorkbenchArea, WorkbenchLayer } from "./workbench-layout.tsx";
-import { workbenchLink, workbenchSearchSchema, type WorkbenchSearch } from "./workbench-links.ts";
+  peekSceneKey,
+  useCurrentBot,
+  useInvalidSpaceRedirect,
+  useSelectedSpace,
+} from "./workbench-frame-route.ts";
+import type { WorkbenchSearch } from "./workbench-links.ts";
 import { workbenchPosition } from "./workbench-position.ts";
-import { WorkbenchSidebar } from "./workbench-sidebar.tsx";
-import { WorkbenchTabStatus } from "./workbench-status.tsx";
-import { useWorkbenchStores, type WorkbenchPeekState } from "./workbench-stores.tsx";
-
-const REFUSALS: Record<RemoteRefusal, string> = {
-  not_in_account: "This computer is not in your account, or it was unlinked. Check My computers.",
-  grant_rejected: "This computer did not accept this connection credential. Please try again.",
-  device_revoked:
-    "This browser's access was revoked on this computer. If this was a mistake, run sigo devices restore on the computer and reconnect.",
-  approval_denied:
-    "This computer denied this browser's access request. If that wasn't you, check whether your account was compromised.",
-};
-
-/**
- * Resolve the URL-selected Space against the directory and selected core layout (`resolveSpaceSelection`) so sidebar and main area share the same result.
- * Treat references to missing cores or Spaces as unselected and replace invalid search params without adding a history entry.
- */
-function useSelectedSpace(
-  requested: SpaceSelection | undefined,
-  directory: TerminalDirectory | undefined,
-  computerOnline: boolean,
-) {
-  const { client } = useWorkbench();
-  const core = requested && directory?.cores.find((core) => core.coreId === requested.coreId);
-  const coreId = core ? core.coreId : "";
-  // Shares the same layout query cache as the sidebar Spaces section; avoid concluding while refetching so newly created Spaces are not treated as invalid before cache writeback.
-  // Do not poll when the computer or machine target is offline; core/status updates re-enable it on recovery (SIGO-195 review A5).
-  const layout = useQuery(
-    layoutQuery(
-      coreId ? client : undefined,
-      coreId,
-      computerOnline && layoutReadable("online", core?.machine),
-    ),
-  );
-  const settled = layout.isSuccess && !layout.isFetching;
-  const spaceIds = settled ? (layout.data.value?.spaces ?? []).map(({ id }) => id) : undefined;
-  return {
-    ...resolveSpaceSelection(requested, directory, spaceIds),
-    layoutKnown: settled || layout.isError,
-  };
-}
+import { useWorkbenchStores } from "./workbench-stores.tsx";
 
 /**
  * Workbench outer frame: sidebar, shortcuts, and sidebar collapsed state. Switching computers (Inbox, Cmd+K, Cmd+J, history back/forward)
@@ -166,23 +67,6 @@ function useSelectedSpace(
 interface WorkbenchPageProps {
   search: WorkbenchSearch;
   initial: WindowSceneTarget | undefined;
-}
-
-/** URL Space is invalid (deleted or core gone): replace with a computer-only URL without adding a history entry. */
-function useInvalidSpaceRedirect(
-  environmentId: string,
-  requested: string | undefined,
-  invalid: boolean,
-) {
-  const router = useRouter();
-  useLayoutEffect(() => {
-    if (!invalid) return;
-    const link = workbenchLink(environmentId);
-    const location = router.parseLocation(router.history.location);
-    if (location.pathname !== router.buildLocation(link).pathname) return;
-    if (workbenchSearchSchema.parse(location.search).space !== requested) return;
-    void router.navigate({ ...link, replace: true });
-  }, [router, environmentId, requested, invalid]);
 }
 
 function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
@@ -219,27 +103,12 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
       }),
     [filesModel],
   );
-  const peekState = useStore(chromeStore, ({ peek }) => peek);
-  function setPeekState(
-    next: WorkbenchPeekState | ((current: WorkbenchPeekState) => WorkbenchPeekState),
-  ) {
-    chromeStore.setState((state) => {
-      const peek = typeof next === "function" ? next(state.peek) : next;
-      return peek === state.peek ? state : { peek };
-    });
-  }
   const focusedTerminal = useFocusedTerminal();
   const windowScene = useWindowScene();
-  const filePeekTarget = peekState.target?.kind === "file" ? peekState.target.target : null;
-  function openFilePeek(target: FilePeekTarget): void {
-    if (windowScene.snapshot().request?.intent.openInPlace) windowScene.cancel();
-    setPeekState({ target: { kind: "file", target }, restoreFocus: true });
-  }
-  function closeFilePeek(restoreFocus = true): void {
-    setPeekState((current) =>
-      current.target?.kind === "file" ? { target: null, restoreFocus } : current,
-    );
-  }
+  const { peekState, setPeekState, filePeekTarget, openFilePeek, closeFilePeek } = useFilePeek(
+    chromeStore,
+    windowScene,
+  );
   useRegisterFilePeekOpener(openFilePeek);
   const state = useStore(windowScene.store, ({ scene }) => scene);
   const request = state.request;
@@ -353,24 +222,19 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
     frameScopes,
     Boolean(directory),
   );
-  const scratchEntryContextValue =
-    !currentBot.page && !legacyEntry
-      ? {
-          environmentId: shownEnvironmentId,
-          availability: {
-            open: scratchVisible,
-            canSummon: scratch.canSummon,
-            offline: scratchOffline,
-            coreLost: scratchCoreLost,
-          },
-          directory,
-          session: scratch.state.session,
-          // Same `toggle-scratch` Command as the key and the native menu.
-          onToggle: () => {
-            runShortcut("toggle-scratch", stores);
-          },
-        }
-      : null;
+  const scratchEntryContextValue = scratchEntryValue({
+    enabled: !currentBot.page && !legacyEntry,
+    environmentId: shownEnvironmentId,
+    visible: scratchVisible,
+    canSummon: scratch.canSummon,
+    offline: scratchOffline,
+    coreLost: scratchCoreLost,
+    directory,
+    session: scratch.state.session,
+    onToggle: () => {
+      runShortcut("toggle-scratch", stores);
+    },
+  });
 
   function openTerminalPeek(reference: TerminalReference): boolean {
     const location = router.parseLocation(router.history.location);
@@ -442,53 +306,33 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
   // The Inbox and Spaces sidebar is available after the computer is trusted.
   // Keep sidebar and footer on local workbenches (desktop and local browser) even when the local core or main computer is unreachable so Account, Settings, and other computers remain accessible,
   // unless the local credential itself was rejected (`local_unauthorized`).
-  const sidebar = (directory ||
-    ((desktop || local) && data?.kind !== "local_unauthorized") ||
-    currentBot.page) && (
-    <WorkbenchSidebar
-      directory={directory}
-      directoryError={directoryOffline}
-      sidebarCollapsed={sidebarCollapsed}
-      selectedSpace={
-        !currentBot.page && selectedSpace ? { ...selectedSpace, environmentId } : undefined
-      }
-      selectedBotId={currentBot.page ? currentBot.botId : undefined}
-      chrome={{
-        noticeCount: client.target.via === "relay" ? webNoticeCount : deviceNotices,
-        addPhone: localEnvironmentId !== undefined,
-      }}
-    />
-  );
-  // Persistent top-left and top-right toggle anchors stay pinned at fixed window coordinates across collapse/expand.
-  const leftAnchor = sidebar ? (
-    <SidebarAnchorControls collapsed={sidebarCollapsed} showPalette={!desktop} />
-  ) : null;
-  const rightAnchor =
-    sidebar && !search.workspaces && (!currentBot.page || filesOpen) ? (
-      <FilesRailToggleButton open={filesOpen} />
-    ) : null;
+  const { sidebar, leftAnchor, rightAnchor } = frameChrome({
+    directory,
+    directoryOffline,
+    sidebarCollapsed,
+    selectedSpace,
+    environmentId,
+    currentBot,
+    filesOpen,
+    workspaces: search.workspaces,
+    noticeCount: client.target.via === "relay" ? webNoticeCount : deviceNotices,
+    addPhone: localEnvironmentId !== undefined,
+    desktop,
+    localEnvironment: local,
+    unauthorized: data?.kind === "local_unauthorized",
+  });
   const filePanePinningEnabled = isFilePanePinningEnabled();
-  function openTargetAsFilePane(
-    target: FilePeekTarget,
-    options?: OpenFilePaneOptions,
-    knownKind?: "text" | "image" | "binary",
-  ): void {
-    const peekAtStart = chromeStore.getState().peek;
-    const targetClient = computerClient(workbench, target.environmentId);
-    const channelClient = getFilesChannelClient(targetClient, desktopBridge);
-    void pinFileTargetAsPane({
+  const openTargetAsFilePane = (target: FilePeekTarget, options?: OpenFilePaneOptions) =>
+    openFilePaneAsWorkbenchPane({
       target,
-      environmentKey: environmentKey(targetClient.target),
-      workbenchTarget: () => stores.layoutInteractionStore.getState().filePane,
-      channelClient,
-      queryClient: cache,
-      knownKind,
-      paneOptions: options,
-      onPinned: () => {
-        if (chromeStore.getState().peek === peekAtStart) closeFilePeek(false);
-      },
+      chromeStore,
+      workbench,
+      desktopBridge,
+      stores,
+      cache,
+      closeFilePeek,
+      ...(options && { options }),
     });
-  }
 
   const filesRail = sidebar ? (
     <FilesRail
@@ -526,649 +370,46 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
           leftAnchor={leftAnchor}
           rightAnchor={rightAnchor}
         >
-          {mounted.map((id) => {
-            const client = computerClient(workbench, id);
-            const front = id === shownEnvironmentId;
-            return (
-              <WorkbenchContext
-                key={environmentKey(client.target)}
-                value={computerWorkbench(workbench, id)}
-              >
-                <ComputerSlot
-                  request={
-                    request?.target && request.target.environmentId === id ? request : undefined
-                  }
-                  // Derive from subscribed state (do not call blocksInput()): React Compiler caches method calls on a stable
-                  // object reference, which would leave the source scene stuck in "source" after failure (blocking input and focus).
-                  role={front ? (state.phase === "opening" ? "source" : "active") : "hidden"}
-                  sidebar={Boolean(sidebar)}
-                  sidebarCollapsed={sidebarCollapsed}
-                  routed={id === environmentId}
-                  bot={id === environmentId ? currentBot : NO_BOT}
-                  selectedSpace={id === environmentId ? selectedSpace : undefined}
-                  leading={null}
-                  filesToggle={null}
-                  terminalPeek={
-                    front && terminalPeekVisible && terminalPeek ? (
-                      <TerminalPeek
-                        key={terminalTargetKey(terminalPeek)}
-                        reference={terminalPeek}
-                        directory={directory}
-                        pinned={pinnedPeek}
-                        sidebarCollapsed={sidebarCollapsed}
-                        railOpen={Boolean(sidebar) && filesOpen}
-                        onClose={(restoreFocus) => closeTerminalPeek(restoreFocus, terminalPeek)}
-                        onConnectionEnd={environment.probe}
-                      />
-                    ) : null
-                  }
-                  scratchSheet={
-                    <ScratchSheetPresence visible={front && scratchVisible}>
-                      <ScratchSheet
-                        key="scratch-sheet"
-                        state={scratch.state}
-                        directory={directory}
-                        layout={{
-                          sidebarCollapsed,
-                          railOpen: Boolean(sidebar) && filesOpen,
-                        }}
-                        coreLost={scratchCoreLost}
-                        actions={{
-                          onClose: scratch.close,
-                          onExited: scratch.handleExited,
-                          onPromoted: scratch.forget,
-                          onToggleZoom: scratch.toggleZoom,
-                          onRetry: scratch.retry,
-                          onConnectionEnd: environment.probe,
-                        }}
-                      />
-                    </ScratchSheetPresence>
-                  }
-                />
-              </WorkbenchContext>
-            );
-          })}
-          {search.workspaces && (
-            <WorkspacesView
-              requested={search.workspaces}
-              settings={search.workspaceSettings}
-              resource={linkedWorkspaceResource(search)}
-              tab={search.tab}
-            />
-          )}
-          {legacyEntry && <Outlet />}
-          {state.phase === "opening" && (
-            <div
-              className="fixed right-3 bottom-1 z-10 bg-surface-ground px-2 text-label text-fg"
-              role="status"
-            >
-              Opening…
-            </div>
-          )}
-          {state.phase === "failed" && request && (
-            <div
-              className="fixed right-3 bottom-1 z-10 bg-surface-ground px-2 text-label text-fg"
-              role="alert"
-              data-slot={legacyEntry ? "terminal-unavailable" : undefined}
-            >
-              {state.error}{" "}
-              {legacyEntry && (
-                <Link {...workbenchLink(environmentId)} replace>
-                  Back to workbench
-                </Link>
-              )}{" "}
-              <Button
-                type="button"
-                size="small"
-                onClick={() => void windowScene.open(request.intent)}
-              >
-                Retry
-              </Button>
-            </div>
-          )}
-          <FilePeekOverlay
+          <WorkbenchFrameMain
+            mounted={mounted}
+            workbench={workbench}
+            request={request}
+            sceneState={state}
+            shownEnvironmentId={shownEnvironmentId}
+            environmentId={environmentId}
+            currentBot={currentBot}
+            selectedSpace={selectedSpace}
+            terminalPeekVisible={terminalPeekVisible}
+            terminalPeek={terminalPeek}
+            pinnedPeek={pinnedPeek}
+            directory={directory}
+            sidebarOpen={Boolean(sidebar)}
+            filesOpen={filesOpen}
+            sidebarCollapsed={sidebarCollapsed}
+            scratch={scratch}
+            scratchVisible={scratchVisible}
+            scratchCoreLost={scratchCoreLost}
+            environment={environment}
+            legacyEntry={Boolean(legacyEntry)}
+            search={search}
+            windowScene={windowScene}
+            closeTerminalPeek={closeTerminalPeek}
+          />
+          <WorkbenchFilePeek
             target={filePeekTarget}
-            restoreFocusOnClose={peekState.target === null && peekState.restoreFocus}
+            peekState={peekState}
             model={filesModel}
             railOpen={Boolean(sidebar) && filesOpen}
             sidebarCollapsed={sidebarCollapsed}
-            onSelectPath={(nextPath) =>
-              setPeekState((current) =>
-                current.target?.kind === "file"
-                  ? {
-                      target: {
-                        kind: "file",
-                        target: selectPeekPathFromRail(
-                          current.target.target,
-                          filesModel.getSnapshot(),
-                          nextPath,
-                          directory?.name,
-                        ),
-                      },
-                      restoreFocus: true,
-                    }
-                  : current,
-              )
-            }
-            onOpenAsPane={filePanePinningEnabled ? openTargetAsFilePane : undefined}
+            directoryName={directory?.name}
+            filePanePinningEnabled={filePanePinningEnabled}
+            onOpenAsPane={openTargetAsFilePane}
             onClose={() => closeFilePeek()}
+            setPeekState={setPeekState}
           />
         </DeskShell>
       </ScratchEntryContext>
     </TerminalPeekContext>
-  );
-}
-
-function peekSceneKey(location: { pathname: string; search: unknown; state: { tabId?: unknown } }) {
-  const { core, space } = workbenchSearchSchema.parse(location.search);
-  return JSON.stringify([location.pathname, core, space, location.state.tabId]);
-}
-
-type CurrentBot = ReturnType<typeof useCurrentBot>;
-const NO_BOT: CurrentBot = { page: false, environmentId: undefined, botId: undefined };
-
-/** Bot conversation opened by the URL (nested Bot route); `page` is false outside Bot pages. */
-function useCurrentBot() {
-  const botMatch = useMatch({ from: BOT_ROUTE, shouldThrow: false });
-  const parsed = botMatch ? botFromParams(botMatch.params) : undefined;
-  return {
-    page: botMatch !== undefined,
-    environmentId: parsed?.environmentId,
-    botId: parsed?.botId,
-  };
-}
-
-/** Main-area layer for one computer. The active layer sits in front while background layers stay mounted (ADR-0028) for in-place foregrounding. */
-function ComputerSlot({
-  request,
-  role,
-  sidebar,
-  sidebarCollapsed,
-  routed,
-  bot,
-  selectedSpace,
-  leading,
-  filesToggle,
-  terminalPeek,
-  scratchSheet,
-}: {
-  /** Open intent targeting this computer: fail here if this computer refuses or is unreachable. */
-  request: WindowSceneRequest | undefined;
-  role: "source" | "active" | "hidden";
-  sidebar: boolean;
-  sidebarCollapsed: boolean;
-  /** Whether the URL currently points to this computer. */
-  routed: boolean;
-  bot: CurrentBot;
-  selectedSpace: SpaceSelection | undefined;
-  leading: ReactNode;
-  filesToggle: ReactNode;
-  terminalPeek: ReactNode;
-  scratchSheet: ReactNode;
-}) {
-  const root = useRef<HTMLDivElement>(null);
-  const scene = useWindowScene();
-  const { client, environmentId: slotEnvId } = useWorkbench();
-  const cloudUsage = useCloudUsage();
-  const slotCloudEnv = cloudUsage.data?.environments.find((env) => env.environmentId === slotEnvId);
-  const avoidWakeSlot =
-    bot.page &&
-    slotCloudEnv !== undefined &&
-    (slotCloudEnv.state !== "running" || Boolean(cloudUsage.data?.exhausted));
-  const environment = useEnvironmentQuery("terminals", !avoidWakeSlot);
-  const trusted = environment.data?.kind === "directory" || environment.data?.kind === "devices";
-  const newDevices = useNewDevices(trusted && client.target.via === "relay");
-  const refused = Boolean(environment.data && !trusted);
-  const directory = environment.data?.kind === "directory" ? environment.data.directory : undefined;
-  const targetCoreId = request?.target?.coreId;
-  const missingCore =
-    targetCoreId !== undefined &&
-    directory !== undefined &&
-    !directory.cores.some((core) => core.coreId === targetCoreId);
-  useLayoutEffect(() => {
-    if (!request || !scene.isCurrent(request)) return;
-    if (refused || (environment.isError && !environment.isFetching))
-      scene.fail(
-        request,
-        refused
-          ? "Lost access to the target computer."
-          : "Could not reach the target computer. Please try again.",
-      );
-    else if (missingCore && !environment.isFetching)
-      scene.fail(request, "Target core is offline. Please try again.");
-  }, [request, refused, missingCore, environment.isError, environment.isFetching, scene]);
-  // Return focus to this layer's terminal when an open elsewhere is cancelled or fails.
-  const lastRole = useRef(role);
-  useLayoutEffect(() => {
-    if (lastRole.current === "source" && role === "active" && root.current) {
-      const peek = root.current.querySelector<HTMLElement>(".terminal-peek");
-      if (peek && !peek.querySelector(".terminal-viewport textarea:not([inert])")) {
-        peek.focus({ preventScroll: true });
-      } else {
-        focusScene(peek ?? root.current);
-      }
-    }
-    lastRole.current = role;
-  }, [role]);
-  return (
-    <WindowSceneRole value={role}>
-      <div
-        ref={root}
-        className="window-scene-slot"
-        data-scene-role={role}
-        data-scene-handoff={!!request || undefined}
-        inert={role === "hidden"}
-        aria-hidden={role === "hidden" || undefined}
-      >
-        <ComputerMain
-          environment={environment}
-          openingWorkbench={request?.target?.kind === "workbench"}
-          sidebar={sidebar}
-          sidebarCollapsed={sidebarCollapsed}
-          routed={routed}
-          bot={bot}
-          selectedSpace={selectedSpace}
-          newDevices={newDevices}
-          leading={leading}
-          filesToggle={filesToggle}
-          terminalPeek={terminalPeek}
-          scratchSheet={scratchSheet}
-        />
-      </div>
-    </WindowSceneRole>
-  );
-}
-
-/** Main area for one computer: owns connection, authorization, disconnect, and reconnect state, remounted by key per computer. */
-function ComputerMain({
-  environment,
-  openingWorkbench,
-  sidebar: hasSidebar,
-  sidebarCollapsed,
-  routed,
-  bot,
-  selectedSpace,
-  newDevices,
-  leading,
-  filesToggle,
-  terminalPeek,
-  scratchSheet,
-}: {
-  environment: ReturnType<typeof useEnvironmentQuery>;
-  /** Whether a window-scene handoff is currently opening a Space on this computer (mounts Workbench ahead of URL commit). */
-  openingWorkbench: boolean;
-  /** Whether the outer frame renders a sidebar: with a sidebar, the main area splits into tab bar, pane stage, and status bar per the Main board. */
-  sidebar: boolean;
-  sidebarCollapsed: boolean;
-  /** Whether the URL points to this computer. */
-  routed: boolean;
-  /** Bot conversation opened by the URL (only for the routed computer). */
-  bot: CurrentBot;
-  selectedSpace: { coreId: string; spaceId: string } | undefined;
-  newDevices: ReturnType<typeof useNewDevices>;
-  /** Leftmost slot of the tab bar (expand button when the sidebar is collapsed). */
-  leading: ReactNode;
-  /** Rightmost toggle button for opening the Files rail when closed (DeskShell board). */
-  filesToggle: ReactNode;
-  terminalPeek: ReactNode;
-  scratchSheet: ReactNode;
-}) {
-  const { host, environmentId, local, client } = useWorkbench();
-  const desktop = host;
-  const navigate = useNavigate();
-  const localCoreQuery = useLocalCore();
-  const { authorize, logout } = useEnvironmentActions("terminals");
-  const { confirm, revoke, approve, deny } = useDeviceActions();
-  const scene = useWindowScene();
-  const { selection } = scene;
-  const chosenHere = useStore(
-    selection.store,
-    ({ choice }) => choice?.environmentId === environmentId,
-  );
-  const botPage = routed && bot.page && !chosenHere;
-  // Navigating to a Bot conversation route (via sidebar Link, NewBotDialog, Cmd+K, or Back/Forward)
-  // yields any prior in-place workbench selection to the URL.
-  useLayoutEffect(() => {
-    if (routed && bot.page && !selection.navigating) selection.clear();
-  }, [routed, bot.page, bot.botId, selection]);
-  // Retain the last directory and keep the scene mounted throughout an interruption.
-  const hostDaemonPresence = useHostDaemonPresence();
-  const existingDirectory =
-    environment.data?.kind === "directory" ? environment.data.directory : undefined;
-  const scopes = resolveConnectionScopes({
-    local,
-    desktop,
-    hostDaemonServing: hostDaemonPresence.serving,
-    transportScope: environment.transportScope,
-    coreUnavailable: environment.coreUnavailable,
-    directory: existingDirectory,
-  });
-  const localCore = local;
-  const desktopComputer = desktop && !local;
-  const result =
-    !environment.isError || localCore || (existingDirectory && scopes.transportLost)
-      ? environment.data
-      : undefined;
-  const localCoreMissing = localCore && scopes.localCoreLost && !result;
-  const anyCoreLost = scopes.localCoreLost || scopes.remoteCoreLost;
-  const environmentInterrupted =
-    (scopes.transportLost || anyCoreLost) && Boolean(existingDirectory);
-  const [interruptedPanes, setInterruptedPanes] = useState<ReadonlyMap<string, PaneInterruption>>(
-    () => new Map(),
-  );
-  const reportInterruption = useCallback(
-    (id: string, interruption: PaneInterruption | undefined) => {
-      setInterruptedPanes((current) => {
-        if (!interruption && !current.has(id)) return current;
-        const next = new Map(current);
-        if (interruption) next.set(id, interruption);
-        else next.delete(id);
-        return next;
-      });
-    },
-    [],
-  );
-  const notice = useConnectionNotice(
-    environmentInterrupted || interruptedPanes.size > 0,
-    existingDirectory?.coreStatus?.lastErrorCode === "identity_changed" ||
-      (!environmentInterrupted && [...interruptedPanes.values()].some((pane) => pane.failed)),
-  );
-  const showConnectionNotice = notice === "reconnecting" || notice === "warning";
-  const lastFrameAtRef = useRef<number | null>(null);
-  const [lostFrameAt, setLostFrameAt] = useState<number | null>(null);
-  const directorySyncedAt =
-    result?.kind === "directory" ? (result.directory.coreStatus?.lastSyncedAt ?? null) : null;
-  useEffect(() => {
-    if (anyCoreLost) {
-      setLostFrameAt(
-        lastFrameAtRef.current ?? directorySyncedAt ?? (environment.dataUpdatedAt || null),
-      );
-    } else {
-      setLostFrameAt(null);
-    }
-  }, [anyCoreLost, directorySyncedAt, environment.dataUpdatedAt]);
-  function reportFrame(at: number) {
-    lastFrameAtRef.current = at;
-  }
-  // When desktop views another computer, show its name from Account "My computers" (matching the sidebar group header) in the disconnect bar rather than its reported hostname.
-  const listed = useDesktopEnvironments(desktopComputer).data?.environments;
-  const listedName = listed?.find(({ id }) => id === environmentId)?.name;
-  const activeCoreStatus = result?.kind === "directory" ? result.directory.coreStatus : undefined;
-  const reconnect = useCoreReconnect({
-    lost: anyCoreLost,
-    coreStatus: activeCoreStatus,
-    fallbackAttempt: environment.retryAttempt,
-    fallbackNextRetryAt: environment.nextRetryAt,
-    onRetry: environment.refetch,
-  });
-  // Terminal data channels run through Host daemon (ADR-0028): when Host daemon restarts, local panes (desktop and local browser) increment recoveries to reattach.
-  // A remote computer's dropped transport is not counted: its data channels remount themselves and keep the old screen meanwhile,
-  // whereas rotating the Pane key would throw that screen away (SIGO-354).
-  const recoveries = reconnect.snapshot.recoveries + (localCore ? hostDaemonPresence.restarts : 0);
-  const isTrusted = result?.kind === "directory" || result?.kind === "devices";
-  const refusal = authorize.isError ? remoteRefusal(authorize.error) : undefined;
-
-  const role = use(WindowSceneRole);
-  const deskShellElement = useDeskShellElement();
-  let errorText = "";
-  if (authorize.isError)
-    errorText = refusal
-      ? REFUSALS[refusal]
-      : "Connection failed. Make sure the computer is online and try again.";
-  if (logout.isError) errorText = "Could not sign out. Please try again.";
-  const update =
-    environment.error instanceof EnvironmentUpdateRequired ? environment.error : undefined;
-  if (update) {
-    errorText =
-      update.action === "update_client" && !desktop
-        ? "Reload this page to get the latest version of Sigo."
-        : update.message;
-  }
-
-  const workbenchPage = result?.kind === "directory" && !botPage;
-  // Once visited, keep the workbench mounted when opening a Bot conversation.
-  const workbenchWanted = result?.kind === "directory" && (workbenchPage || openingWorkbench);
-  const [workbenchMounted, setWorkbenchMounted] = useState(workbenchWanted);
-  if (workbenchWanted && !workbenchMounted) setWorkbenchMounted(true);
-  else if (result?.kind !== "directory" && workbenchMounted) setWorkbenchMounted(false);
-  const mainChildren = (
-    <>
-      {environment.isPending && (
-        <div role="status" className="flex items-center gap-3">
-          <Skeleton className="h-4 w-48" />
-          <span className="sr-only">
-            {local ? "Looking for local core…" : "Verifying this browser…"}
-          </span>
-        </div>
-      )}
-      {errorText && (
-        <Alert variant="destructive">
-          <AlertDescription>{errorText}</AlertDescription>
-        </Alert>
-      )}
-      {!update && !localCore && environment.isError && !result && (
-        <Card asChild>
-          <section aria-labelledby="unavailable-heading">
-            <CardHeader>
-              <CardTitle>
-                <h1 id="unavailable-heading">Could not reach this computer</h1>
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <Alert variant="destructive">
-                <AlertDescription>
-                  Make sure this computer is online, then try again.
-                </AlertDescription>
-              </Alert>
-              <Button
-                type="button"
-                variant="primary"
-                disabled={environment.isFetching}
-                onClick={() => void environment.refetch()}
-              >
-                Retry
-              </Button>
-            </CardContent>
-          </section>
-        </Card>
-      )}
-      {result?.kind === "approval" && (
-        <WaitingForApproval
-          environmentName={result.environmentName}
-          deviceName={(client.connection?.label() ?? browserDeviceLabel()).name}
-          waiting={result.waiting}
-          now={environment.dataUpdatedAt}
-          cancelling={logout.isPending}
-          onCancel={() => logout.mutate()}
-        />
-      )}
-      {isTrusted && newDevices.data && (
-        <ApprovalRequests
-          requests={newDevices.data.approvals}
-          now={newDevices.dataUpdatedAt}
-          pending={approve.isPending || deny.isPending}
-          failed={approve.isError || deny.isError}
-          onApprove={(deviceId) => approve.mutate(deviceId)}
-          onDeny={(deviceId) => deny.mutate(deviceId)}
-        />
-      )}
-      {isTrusted && newDevices.data && (
-        <NewDeviceNotices
-          devices={newDevices.data.devices}
-          pending={confirm.isPending || revoke.isPending}
-          failed={confirm.isError || revoke.isError}
-          onConfirm={(deviceId) => confirm.mutate(deviceId)}
-          onRevoke={(deviceId) => revoke.mutate(deviceId)}
-        />
-      )}
-      {!desktop && (result?.kind === "disconnected" || result?.kind === "refused") && (
-        <Card asChild>
-          <section aria-labelledby="remote-heading">
-            <CardHeader>
-              <CardTitle>
-                <h1 id="remote-heading">
-                  {result.kind === "disconnected"
-                    ? "Signed out of this computer"
-                    : result.reason === "approval_denied"
-                      ? "Access denied"
-                      : "Could not open this computer"}
-                </h1>
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="flex flex-col items-start gap-3">
-              {result.kind === "refused" && (
-                <Alert variant="destructive">
-                  <AlertDescription>{REFUSALS[result.reason]}</AlertDescription>
-                </Alert>
-              )}
-              <Button
-                type="button"
-                variant="primary"
-                disabled={authorize.isPending}
-                onClick={() => authorize.mutate()}
-              >
-                Reconnect
-              </Button>
-              {/* Browser has no sidebar here: offer a link back to My computers. */}
-              <Link
-                to="/"
-                className={cn(buttonVariants({ variant: "secondary" }), "text-fg! no-underline")}
-              >
-                Back to My computers
-              </Link>
-            </CardContent>
-          </section>
-        </Card>
-      )}
-      {result?.kind === "local_unauthorized" && (
-        <Card asChild>
-          <section aria-labelledby="local-owner-heading">
-            <CardHeader>
-              <CardTitle>
-                <h1 id="local-owner-heading">Reopen local workbench</h1>
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <Alert>
-                <AlertDescription>
-                  This page&apos;s local credential is no longer valid. Run{" "}
-                  {devInstance ? "pnpm dev:open" : "sigo open"} on this computer to open a fresh
-                  URL.
-                </AlertDescription>
-              </Alert>
-            </CardContent>
-          </section>
-        </Card>
-      )}
-    </>
-  );
-  const content = <main className={hasSidebar ? "workbench" : undefined}>{mainChildren}</main>;
-
-  const resolvedComputerName =
-    listedName || (result?.kind === "directory" ? result.directory.name : "") || undefined;
-  if (!hasSidebar) return content;
-  return (
-    <CoreLinkContext
-      value={{
-        lost: scopes.pausesPanes,
-        recoveries,
-        reportFrame,
-        probeEnvironment: environment.probe,
-        computerName: resolvedComputerName,
-        environmentInterrupted,
-        showConnectionNotice,
-        reportInterruption,
-      }}
-    >
-      {result?.kind === "directory" && workbenchMounted && (
-        <WorkbenchLayer
-          hidden={!workbenchPage}
-          connectionNotice={notice}
-          dimPanes={showConnectionNotice && environmentInterrupted}
-        >
-          <WindowSceneRole value={workbenchPage ? role : "hidden"}>
-            <WorkbenchArea
-              directory={result.directory}
-              selectedSpace={selectedSpace}
-              sidebarCollapsed={sidebarCollapsed}
-              refreshTerminals={environment.refetch}
-              leading={workbenchPage ? leading : null}
-              filesToggle={workbenchPage ? filesToggle : null}
-              notices={workbenchPage ? content : null}
-            />
-          </WindowSceneRole>
-        </WorkbenchLayer>
-      )}
-      {botPage && bot.botId && (
-        <WorkbenchLayer hidden={false}>
-          <BotChatView environmentId={environmentId} botId={bot.botId} leading={leading} />
-        </WorkbenchLayer>
-      )}
-      {!workbenchPage && !botPage && (
-        <>
-          <section className="workbench-tabs" aria-label="Tab bar">
-            {leading}
-            <div className="workbench-tabs-fill" />
-            <WorkbenchTabStatus
-              directory={result?.kind === "directory" ? result.directory : undefined}
-            />
-            {filesToggle}
-            <ScratchEntrySlot />
-          </section>
-          <div className="workbench-panes">
-            {content}
-            {localCoreMissing && (
-              <EmptyWorkArea
-                kind="noCore"
-                primaryDisabled={environment.isFetching || localCoreQuery.isFetching}
-                onPrimary={() => {
-                  void environment.refetch();
-                  void localCoreQuery.refetch();
-                }}
-                onSecondary={() => void navigate(settingsLink("general"))}
-              />
-            )}
-          </div>
-        </>
-      )}
-      {terminalPeek}
-      {scratchSheet}
-      {showConnectionNotice &&
-        !botPage &&
-        role === "active" &&
-        (() => {
-          const overlay = (
-            <div className="workbench-core-lost-layer">
-              {notice === "warning" && scopes.localCoreLost ? (
-                <DesktopCoreLost
-                  reconnect={reconnect.snapshot}
-                  retrying={environment.isFetching}
-                  hasFrame={Boolean(existingDirectory)}
-                  lastFrameAt={lostFrameAt}
-                  onRetry={reconnect.retryNow}
-                />
-              ) : (
-                <WorkbenchConnectionBanner
-                  warning={notice === "warning"}
-                  scope={
-                    scopes.transportLost
-                      ? "client_transport"
-                      : anyCoreLost
-                        ? "local_core"
-                        : "pane_stream"
-                  }
-                  retrying={environmentInterrupted && environment.isFetching}
-                  onRetry={() => {
-                    if (environmentInterrupted) reconnect.retryNow();
-                    else for (const pane of interruptedPanes.values()) pane.retry();
-                  }}
-                />
-              )}
-            </div>
-          );
-          return deskShellElement ? createPortal(overlay, deskShellElement) : overlay;
-        })()}
-    </CoreLinkContext>
   );
 }
 

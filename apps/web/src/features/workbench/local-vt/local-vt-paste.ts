@@ -35,7 +35,10 @@ export interface PastePorts {
   /** Backing core or machine target disconnected (SIGO-257/259): block all input except key releases and skip takeover. */
   readonly paused: () => boolean;
   /** Guarded single-line paste over the terminal data channel, owned by the input layer. */
-  readonly guardedPaste: (text: string, options?: GuardedPasteOptions) => Promise<GuardedPasteResult>;
+  readonly guardedPaste: (
+    text: string,
+    options?: GuardedPasteOptions,
+  ) => Promise<GuardedPasteResult>;
 }
 
 export class LocalVtPaste {
