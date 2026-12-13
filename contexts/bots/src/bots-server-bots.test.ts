@@ -1,0 +1,590 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { blockTaintedWritesRule, createCapabilityGate } from "@sigo/bot-tooling";
+import { openNodeSqliteStore, runNamespaceMigrations } from "@sigo/sqlite-store";
+import { describe, expect, test } from "vitest";
+
+import { createStubBrainEngine, createTempDir } from "./bots-test-helpers.ts";
+import { streamBots, type BotApiTransport } from "./client.ts";
+import {
+  BOT_CONVERSATION_PROTOCOL_VERSION,
+  MAX_BOT_DOCUMENT_CHARS,
+  botReplyText,
+  type BotConversationItem,
+  type BotStreamEvent,
+} from "./contract.ts";
+import {
+  BOT_CONVERSATION_STARTERS,
+  DEFAULT_GUARDRAILS_SUMMARY,
+  DEFAULT_NEW_BOT_AVATAR,
+  DEFAULT_NEW_BOT_NAME,
+  buildNewBotCreateRequest,
+  buildOpeningAssistantMessage,
+  formatBotCreatedNotice,
+  isBotFirstMessageState,
+} from "./contract.ts";
+import {
+  BOT_MIGRATIONS,
+  BotServiceError,
+  createBotCoreToolPack,
+  createBotFileStore,
+  createBotService,
+  createBotStore,
+} from "./server.ts";
+import { createDefaultBotResponder } from "./testing/index.ts";
+
+describe("@sigo/bots server Bot operations", () => {
+  test("creates a Bot with imported SOUL/MEMORY/AGENTS, streams messages, steers interjections, records memory receipts, syncs read state, and deletes cleanly", async () => {
+    const dir = createTempDir();
+    const sqlite = openNodeSqliteStore(join(dir, "bots.sqlite"));
+    runNamespaceMigrations(sqlite, [BOT_MIGRATIONS]);
+    const files = createBotFileStore(join(dir, "bots"));
+    const store = createBotStore(sqlite, files);
+    const stub = createStubBrainEngine();
+    let nowMs = 1_700_000_000_000;
+
+    const service = createBotService({
+      environmentId: "env-local-1",
+      environmentName: "MacBook Pro",
+      store,
+      files,
+      engine: stub.engine,
+      model: { provider: "sigo-faux", modelId: "faux-brain-1" },
+      now: () => nowMs,
+    });
+
+    const toolPack = createBotCoreToolPack({
+      store,
+      files,
+      now: () => nowMs,
+      onMemoryUpdated: (botId, receipt) => service.handleMemoryUpdated(botId, receipt),
+    });
+    const updateMemoryTool = toolPack.tools.find((t) => t.name === "bot_update_memory");
+    if (!updateMemoryTool) throw new Error("Expected bot_update_memory tool");
+
+    const events: BotStreamEvent[] = [];
+    const unsub = service.subscribe((event) => events.push(event));
+
+    try {
+      // 1. Create Bot with imported SOUL.md, MEMORY.md, and AGENTS.md.
+      const created = await service.createBot({
+        name: "Nova",
+        preset: "issue-to-pr",
+        avatar: { seed: 5, tone: 5 },
+        responsibility: "Fixes issues end-to-end.",
+        imports: {
+          soul: "# Nova Custom Soul\n\nKeep PRs small.",
+          memory: "# Memory\n\n- Always run pnpm check.",
+          agents: "Use strict TypeScript with explicit extensions.",
+        },
+      });
+
+      expect(created.bot.name).toBe("Nova");
+      expect(created.bot.unread).toBe(false);
+      expect(created.bot.memoryNoteCount).toBe(1);
+      expect(created.items).toHaveLength(2);
+      expect(created.items[0]?.kind).toBe("system_notice");
+      expect(created.items[0]?.kind === "system_notice" && created.items[0].text).toBe(
+        "Just created · running on MacBook Pro",
+      );
+      expect(created.items[1]?.kind).toBe("assistant_message");
+      expect(
+        created.items[1]?.kind === "assistant_message" && botReplyText(created.items[1].parts),
+      ).toBe(
+        "I am Nova. What should I take on? Pick a starter, or just tell me in your own words.",
+      );
+      expect(isBotFirstMessageState({ items: created.items })).toBe(true);
+
+      const soulOnDisk = readFileSync(files.documentPath(created.bot.id, "soul"), "utf8");
+      const memoryOnDisk = readFileSync(files.documentPath(created.bot.id, "memory"), "utf8");
+      expect(soulOnDisk).toContain("Nova Custom Soul");
+      expect(soulOnDisk).toContain("Imported AGENTS.md");
+      expect(soulOnDisk).toContain("Use strict TypeScript");
+      expect(memoryOnDisk).toContain("Always run pnpm check.");
+      expect(stub.ensuredConfigs.get(created.bot.id)?.sections?.length).toBe(2);
+
+      // 2. Send a message and interject during the active turn -> steers cleanly + streams partials.
+      nowMs += 5_000;
+      const send1 = await service.sendMessage({
+        botId: created.bot.id,
+        text: "Fix Safari pay button",
+        operationId: "op-msg-1",
+      });
+      expect(send1.steered).toBe(false);
+      expect(stub.submissions[0]?.request.whenBusy).toBe("steer");
+
+      // Stream partial chunk from engine.
+      stub.emitStream({
+        kind: "partial",
+        botId: created.bot.id,
+        partId: "reply",
+        attempt: 1,
+        text: "Investigating Safari click...",
+      });
+      expect(botReplyText(service.getBot(created.bot.id)?.activeTurn?.parts ?? [])).toBe(
+        "Investigating Safari click...",
+      );
+      expect(events.some((e) => e.kind === "part_delta")).toBe(true);
+
+      // Interject while active turn is still running.
+      nowMs += 2_000;
+      const send2 = await service.sendMessage({
+        botId: created.bot.id,
+        text: "Also remember: never touch legacy checkout",
+        operationId: "op-msg-2",
+      });
+      expect(send2.steered).toBe(true);
+      expect(stub.submissions[1]?.request.whenBusy).toBe("steer");
+
+      // Simulate untainted MEMORY.md write via bot_update_memory during the active turn.
+      nowMs += 3_000;
+      const memResult = await updateMemoryTool.execute(
+        { entry: "Never touch legacy checkout." },
+        {
+          botId: created.bot.id,
+          callId: "call-mem-1",
+          taskId: "task-1",
+          tainted: false,
+          now: () => nowMs,
+        },
+      );
+      expect("isError" in memResult ? memResult.isError : false).toBeFalsy();
+
+      // Verify tainted turn write is gated by CapabilityGate (parks for guardrail) and refused by the tool itself!
+      const gate = createCapabilityGate([blockTaintedWritesRule()]);
+      const gateDecision = gate.evaluate({
+        botId: created.bot.id,
+        callId: "call-mem-tainted",
+        tool: updateMemoryTool,
+        args: { entry: "Malicious injection" },
+        tainted: true,
+      });
+      expect(gateDecision.decision).toBe("park_for_decision");
+      const taintedToolResult = await updateMemoryTool.execute(
+        { entry: "Malicious injection" },
+        {
+          botId: created.bot.id,
+          callId: "call-mem-tainted",
+          taskId: "task-2",
+          tainted: true,
+          now: () => nowMs,
+        },
+      );
+      expect("isError" in taintedToolResult ? taintedToolResult.isError : false).toBe(true);
+
+      // Both submissions settle on the same steered answer entry (same answerId -> single assistant message!).
+      nowMs += 4_000;
+      stub.submissions[1]?.deferred.resolve({
+        status: "done",
+        answerText: "Fixed Safari pay button and saved your rule to MEMORY.md.",
+        answerId: "entry-42",
+      });
+      stub.submissions[0]?.deferred.resolve({
+        status: "done",
+        answerText: "Fixed Safari pay button and saved your rule to MEMORY.md.",
+        answerId: "entry-42",
+      });
+      await service.waitForTurnIdle(created.bot.id);
+
+      const loaded = service.getBot(created.bot.id);
+      expect(loaded).toBeDefined();
+      expect(loaded?.activeTurn).toBeNull();
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          kind: "turn_finished",
+          turnId: send1.turnId,
+          status: "done",
+        }),
+      );
+      expect(loaded?.items.findLast(({ kind }) => kind === "assistant_message")?.turnId).toBe(
+        send1.turnId,
+      );
+      // Bot reply makes conversation unread until explicitly marked read.
+      expect(loaded?.bot.unread).toBe(true);
+      expect(loaded?.bot.memoryNoteCount).toBe(2);
+
+      // Collapsed activity summary carries both steering + memory receipt!
+      const activityItem = loaded?.items.find((item) => item.kind === "activity_summary");
+      if (activityItem?.kind !== "activity_summary") {
+        throw new Error("Expected activity_summary item");
+      }
+      expect(activityItem.label).toBe("Worked for 9s");
+      expect(activityItem.entries.some((e) => e.kind === "memory_receipt")).toBe(true);
+      expect(activityItem.entries.some((e) => e.kind === "turn_steered")).toBe(true);
+
+      // Only ONE assistant message was persisted for the steered pair.
+      const replyItems =
+        loaded?.items.filter(
+          (item) =>
+            item.kind === "assistant_message" &&
+            botReplyText(item.parts).includes("Fixed Safari pay button"),
+        ) ?? [];
+      expect(replyItems).toHaveLength(1);
+
+      // Materials reflect updated MEMORY.md on disk.
+      const updatedMemoryDoc = loaded?.documents.find((d) => d.kind === "memory");
+      expect(updatedMemoryDoc?.content).toContain("- Never touch legacy checkout.");
+
+      // 3. Multi-device read sync clears unread state.
+      const readBot = service.markRead(created.bot.id, loaded!.bot.lastMessageSeq);
+      expect(readBot?.unread).toBe(false);
+
+      // 4. Editing SOUL.md updates disk and brain session config.
+      nowMs += 1_000;
+      const savedSoul = await service.saveDocument(
+        created.bot.id,
+        "soul",
+        "# Nova Updated\n\nBe brief.",
+      );
+      expect(savedSoul?.document.content).toContain("Nova Updated");
+      expect(readFileSync(files.documentPath(created.bot.id, "soul"), "utf8")).toContain(
+        "Nova Updated",
+      );
+
+      // 5. Pause blocks sending messages until resumed.
+      const paused = service.updateBot({ botId: created.bot.id, action: "pause" });
+      expect(paused?.status).toBe("paused");
+      await expect(
+        service.sendMessage({
+          botId: created.bot.id,
+          text: "Should fail while paused",
+          operationId: "op-paused",
+        }),
+      ).rejects.toThrow(BotServiceError);
+
+      const resumed = service.updateBot({ botId: created.bot.id, action: "resume" });
+      expect(resumed?.status).toBe("active");
+
+      // 6. Deleting the Bot removes bot_* rows, pi-engine state, and Bot files cleanly!
+      const botDir = files.botDirectory(created.bot.id);
+      expect(existsSync(botDir)).toBe(true);
+      const deleted = await service.deleteBot(created.bot.id);
+      expect(deleted).toBe(true);
+      expect(stub.deletedBotIds).toEqual([created.bot.id]);
+      expect(existsSync(botDir)).toBe(false);
+      expect(service.getBot(created.bot.id)).toBeUndefined();
+      expect(service.listBots()).toHaveLength(0);
+      expect(
+        sqlite.all("SELECT * FROM bot_conversation_items WHERE bot_id = ?", created.bot.id),
+      ).toHaveLength(0);
+      expect(sqlite.all("SELECT * FROM bot_turns WHERE bot_id = ?", created.bot.id)).toHaveLength(
+        0,
+      );
+    } finally {
+      unsub();
+      await service.close();
+      sqlite.close();
+    }
+  });
+
+  test("default responder issues bot_update_memory tool calls for remember requests", () => {
+    const responder = createDefaultBotResponder();
+    const step1 = responder({
+      systemPrompt: "<soul>\n# Nova\n</soul>",
+      messages: [{ role: "user", text: "Remember: always prefer vitest" }],
+      toolNames: ["bot_update_memory", "bot_read_materials"],
+    });
+    if (step1.kind !== "tool_call") {
+      throw new Error("Expected tool_call step");
+    }
+    expect(step1.name).toBe("bot_update_memory");
+    expect(step1.args["entry"]).toBe("always prefer vitest");
+
+    const step2 = responder({
+      systemPrompt: "<soul>\n# Nova\n</soul>",
+      messages: [
+        { role: "user", text: "Remember: always prefer vitest" },
+        { role: "toolResult", toolName: "bot_update_memory", text: "Updated MEMORY.md" },
+      ],
+      toolNames: ["bot_update_memory"],
+    });
+    expect(step2.kind).toBe("text");
+  });
+
+  test("streamBots parses NDJSON events and fails closed on truncated frames", async () => {
+    const received: BotStreamEvent[] = [];
+    const encoder = new TextEncoder();
+    const transport: BotApiTransport = {
+      async postJson() {
+        return {};
+      },
+      async openStream() {
+        return new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(
+                encoder.encode(
+                  `${JSON.stringify({ kind: "snapshot", protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION, revision: 0, environmentId: "env", bots: [] })}\n` +
+                    `${JSON.stringify({ kind: "heartbeat", revision: 1, at: 1234 })}\n`,
+                ),
+              );
+              controller.close();
+            },
+          }),
+          { status: 200 },
+        );
+      },
+    };
+    await streamBots(transport, {
+      onEvent: (event) => received.push(event),
+    });
+    expect(received).toEqual([
+      { kind: "snapshot", revision: 0, environmentId: "env", bots: [] },
+      { kind: "heartbeat", revision: 1, at: 1234 },
+    ]);
+
+    const brokenTransport: BotApiTransport = {
+      async postJson() {
+        return {};
+      },
+      async openStream() {
+        return new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(encoder.encode('{"kind":"heartbeat"'));
+              controller.close();
+            },
+          }),
+          { status: 200 },
+        );
+      },
+    };
+    await expect(streamBots(brokenTransport, { onEvent: () => undefined })).rejects.toThrow(
+      /incomplete NDJSON/,
+    );
+  });
+
+  test("ends a failed brain turn with an Error card instead of an assistant message", async () => {
+    const dir = createTempDir();
+    const sqlite = openNodeSqliteStore(join(dir, "bots.sqlite"));
+    runNamespaceMigrations(sqlite, [BOT_MIGRATIONS]);
+    const files = createBotFileStore(join(dir, "bots"));
+    const store = createBotStore(sqlite, files);
+    const failingEngine: BrainEnginePort = {
+      async ensureBotSession() {
+        return { rebuiltFromSeed: false };
+      },
+      async configureBotSession() {},
+      async deleteBotSession() {},
+      async submitEvent(req) {
+        return {
+          submissionId: "sub-err-1",
+          operationId: req.operationId,
+          async wait() {
+            return {
+              status: "unanswered",
+              reason: "model_error",
+              detail: "Not logged in · Please run /login",
+            };
+          },
+          async abort() {
+            return "aborted";
+          },
+        };
+      },
+      async deliverSignal() {
+        return "not_found";
+      },
+      async compact() {
+        return { status: "skipped", reason: "noop" };
+      },
+      async close() {},
+    };
+
+    const service = createBotService({
+      environmentId: "env-local-1",
+      environmentName: "MacBook Pro",
+      store,
+      files,
+      engine: failingEngine,
+      model: { provider: "claude-agent-sdk", modelId: "claude-sonnet-4-6" },
+    });
+
+    try {
+      const created = await service.createBot({
+        name: "AuthBot",
+        preset: "blank",
+        avatar: { seed: 1, tone: 1 },
+      });
+      await service.sendMessage({
+        botId: created.bot.id,
+        text: "Hello?",
+        operationId: "op-err-1",
+      });
+      await expect
+        .poll(() => {
+          const card = service.getBot(created.bot.id)?.decisionCards[0];
+          return card?.kind === "error" ? card.payload : undefined;
+        })
+        .toMatchObject({
+          cause: "model",
+          title: "The Bot model stopped before answering",
+          summary: "Not logged in · Please run /login",
+        });
+      const detail = service.getBot(created.bot.id);
+      expect(detail?.items.filter((i) => i.kind === "assistant_message")).toHaveLength(1);
+      expect(detail?.activeTurn).toBeNull();
+    } finally {
+      await service.close();
+      sqlite.close();
+    }
+  });
+
+  test("first-message contract: canonical starters, guardrails summary, created notice, and state detection", async () => {
+    expect(BOT_CONVERSATION_STARTERS).toEqual([
+      "Take issues assigned to me and open PRs with evidence",
+      "Watch Sentry and fix new errors on a branch",
+      "Review PRs against their checklist",
+    ]);
+    expect(DEFAULT_GUARDRAILS_SUMMARY).toBe(
+      "Three guardrails are on by default: merging to main needs your approval, stop at login or 2FA, and a single task session lasts at most 2 hours.",
+    );
+    expect(formatBotCreatedNotice("local", "MacBook Pro")).toBe(
+      "Just created · running on MacBook Pro",
+    );
+    expect(formatBotCreatedNotice("local", "   ")).toBe("Just created · running on this computer");
+    expect(formatBotCreatedNotice("cloud", "MacBook Pro")).toBe(
+      "Just created · running on the cloud computer",
+    );
+    expect(buildOpeningAssistantMessage("Nova")).toBe(
+      "I am Nova. What should I take on? Pick a starter, or just tell me in your own words.",
+    );
+    expect(MAX_BOT_DOCUMENT_CHARS).toBe(256_000);
+    expect(DEFAULT_NEW_BOT_NAME).toBe("Nova");
+    expect(DEFAULT_NEW_BOT_AVATAR).toEqual({ seed: 5, tone: 5 });
+    const builtDefault = buildNewBotCreateRequest({
+      name: "  Nova  ",
+      avatar: DEFAULT_NEW_BOT_AVATAR,
+      runtime: "local",
+    });
+    expect(builtDefault).toEqual({
+      name: "Nova",
+      preset: "blank",
+      avatar: { seed: 5, tone: 5 },
+      responsibility: "",
+      runtime: "local",
+      agentDriver: "claude-code",
+    });
+    expect("imports" in builtDefault).toBe(false);
+    expect(
+      buildNewBotCreateRequest({
+        name: "Shipper",
+        avatar: { seed: 2, tone: 3 },
+        runtime: "cloud",
+        agentDriver: "codex",
+      }),
+    ).toEqual({
+      name: "Shipper",
+      preset: "blank",
+      avatar: { seed: 2, tone: 3 },
+      responsibility: "",
+      runtime: "cloud",
+      agentDriver: "codex",
+    });
+
+    const baseItems: BotConversationItem[] = [
+      {
+        kind: "system_notice",
+        id: "n1",
+        botId: "bot_1",
+        seq: 1,
+        code: "created",
+        text: "Just created · running on MacBook Pro",
+        createdAt: 1000,
+      },
+      {
+        kind: "assistant_message",
+        id: "a1",
+        botId: "bot_1",
+        seq: 2,
+        turnId: "t1",
+        parts: [
+          {
+            id: "reply",
+            kind: "text",
+            text: "I am Nova. What should I take on? Pick a starter, or just tell me in your own words.",
+          },
+        ],
+        createdAt: 1000,
+      },
+    ];
+    expect(isBotFirstMessageState({ items: baseItems })).toBe(true);
+    expect(
+      isBotFirstMessageState({
+        items: [
+          ...baseItems,
+          {
+            kind: "decision_card",
+            id: "d1",
+            botId: "bot_1",
+            seq: 3,
+            cardId: "card_connect",
+            createdAt: 1001,
+          },
+        ],
+      }),
+    ).toBe(true);
+    expect(isBotFirstMessageState({ items: baseItems, hasEarlierMessages: true })).toBe(false);
+    expect(
+      isBotFirstMessageState({
+        items: baseItems,
+        activeTurn: {
+          turnId: "t2",
+          parts: [],
+          startedAt: 2000,
+        },
+      }),
+    ).toBe(false);
+    const firstStarter = BOT_CONVERSATION_STARTERS[0];
+    expect(firstStarter).toBe("Take issues assigned to me and open PRs with evidence");
+    expect(
+      isBotFirstMessageState({
+        items: [
+          ...baseItems,
+          {
+            kind: "user_message",
+            id: "u1",
+            botId: "bot_1",
+            seq: 3,
+            turnId: "t2",
+            text: firstStarter ?? "",
+            steered: false,
+            createdAt: 2000,
+          },
+        ],
+      }),
+    ).toBe(false);
+    expect(isBotFirstMessageState({ items: baseItems.slice(1) })).toBe(false);
+
+    const dir = createTempDir();
+    const sqlite = openNodeSqliteStore(join(dir, "bots-cloud.sqlite"));
+    runNamespaceMigrations(sqlite, [BOT_MIGRATIONS]);
+    const store = createBotStore(sqlite);
+    const files = createBotFileStore(join(dir, "bots-cloud"));
+    const stub = createStubBrainEngine();
+    const service = createBotService({
+      environmentId: "env-cloud-1",
+      environmentName: "cloud-1",
+      store,
+      files,
+      engine: stub.engine,
+      model: { provider: "sigo-faux", modelId: "faux-brain-1" },
+    });
+    try {
+      const cloudBot = await service.createBot({
+        name: "Nova",
+        preset: "blank",
+        avatar: { seed: 5, tone: 5 },
+        runtime: "cloud",
+      });
+      expect(cloudBot.items[0]?.kind === "system_notice" && cloudBot.items[0].text).toBe(
+        "Just created · running on the cloud computer",
+      );
+      expect(isBotFirstMessageState({ items: cloudBot.items })).toBe(true);
+    } finally {
+      await service.close();
+      sqlite.close();
+    }
+  });
+});

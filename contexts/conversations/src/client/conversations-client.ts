@@ -1,141 +1,46 @@
-import {
-  MAX_TERMINAL_IMAGE_BYTES,
-  TERMINAL_IMAGE_CHUNK_BYTES,
-  type TerminalImageType,
-  type TerminalReference,
-} from "@sigo/terminals/contract";
+import { MAX_TERMINAL_IMAGE_BYTES, TERMINAL_IMAGE_CHUNK_BYTES } from "@sigo/terminals/contract";
 
 import {
   decodeConversationsResponse,
   isUnknownConversationsResponse,
   type ConversationCommand,
   type ConversationConfigFailure,
-  type ConversationConfigOption,
-  type ConversationEntry,
   type ConversationImageFailure,
   type ConversationSendFailure,
   type ConversationStopFailure,
   type ConversationsEndReason,
-  type ConversationsErrorCode,
-  type ConversationUnavailableReason,
 } from "../contract.ts";
+import {
+  FINAL_END_REASONS,
+  type Subscription,
+  base64,
+  conversationKey,
+  type ConversationState,
+  type ConversationsClient,
+  type ConversationsClientOptions,
+  type ConversationsTransport,
+  type ConversationsTransportEvents,
+} from "./conversations-client-types.ts";
 
-// React-free Chat channel client (ADR-0012, SIGO-490): one multiplexed channel per Environment, one subscription
-// per watched terminal, deduplicated by entry source id. Platform shells inject the transport. A dropped channel
-// reconnects with backoff and reopens every watched conversation, like the Files channel client.
-
-export type ConversationState =
-  | { readonly status: "loading" }
-  /** The agent has no conversation yet; becomes `open` by itself once one starts. */
-  | { readonly status: "notStarted"; readonly config?: readonly ConversationConfigOption[] }
-  | {
-      readonly status: "open";
-      readonly conversationId: string;
-      readonly entries: readonly ConversationEntry[];
-      /** Earlier entries exist (`available`) or are on their way (`loading`); absent once everything is shown. */
-      readonly older?: "available" | "loading" | undefined;
-      /** The agent takes no images, so the composer attaches none (a Chat bridge whose agent declares no image input). */
-      readonly images?: false | undefined;
-      /** The agent's settings, one selector each. */
-      readonly config?: readonly ConversationConfigOption[] | undefined;
-    }
-  | { readonly status: "unavailable"; readonly reason: ConversationUnavailableReason }
-  | { readonly status: "error"; readonly code: ConversationsErrorCode }
-  | { readonly status: "closed"; readonly reason?: ConversationsEndReason };
-
-export interface ConversationsTransportEvents {
-  open(): void;
-  message(data: string | Uint8Array): void;
-  close(): void;
-}
-
-export interface ConversationsTransport {
-  send(bytes: Uint8Array<ArrayBuffer>): void;
-  close(): void;
-}
-
-export interface ConversationsClientOptions {
-  /** Opens the transport; call `events.open()` once it can send. May be async, and may throw. */
-  readonly connect: (
-    events: ConversationsTransportEvents,
-  ) => ConversationsTransport | Promise<ConversationsTransport>;
-  /** The channel ended for a reason the shell should act on (for example `access_revoked`). */
-  readonly onEnd?: ((reason: ConversationsEndReason) => void) | undefined;
-  readonly reconnectBaseDelayMs?: number | undefined;
-  readonly reconnectMaxDelayMs?: number | undefined;
-}
-
-export interface ConversationsClient {
-  /** Starts (or joins) a subscription; returns the unsubscribe function. The listener runs on every change. */
-  watch(reference: TerminalReference, listener: (state: ConversationState) => void): () => void;
-  getState(reference: TerminalReference): ConversationState;
-  /** Opens a subscription that ended in `error` again; any other state is left alone. */
-  retry(reference: TerminalReference): void;
-  /**
-   * Types `text` into the watched terminal as paste plus Enter (ADR-0012). Only while its Chat is open or waiting for
-   * a first message; a dropped channel answers `unknown`, and nothing is ever resent.
-   */
-  send(reference: TerminalReference, text: string): Promise<"sent" | ConversationSendFailure>;
-  /**
-   * Stops the agent's current turn with its own stop key (SIGO-511), under the same conditions as `send`; a dropped
-   * channel answers `unknown`.
-   */
-  stop(reference: TerminalReference): Promise<"stopped" | ConversationStopFailure>;
-  /**
-   * Uploads an image pasted into the composer and saves it next to the watched terminal (decision 0090); resolves with
-   * its path quoted for the terminal's shell. Aborting `signal` cancels it; a dropped channel answers `failed`.
-   */
-  uploadImage(
-    reference: TerminalReference,
-    image: { readonly type: TerminalImageType; readonly bytes: Uint8Array },
-    signal?: AbortSignal,
-  ): Promise<{ readonly path: string } | ConversationImageFailure>;
-  /**
-   * Switches an agent setting, including one offered before the first message. On success the new settings
-   * are already in the state. A dropped channel answers `unknown`.
-   */
-  setConfig(
-    reference: TerminalReference,
-    configId: string,
-    value: string,
-  ): Promise<"set" | ConversationConfigFailure>;
-  /** Asks for the page before the earliest entry shown, while the open conversation has `older: "available"`. */
-  loadOlder(reference: TerminalReference): void;
-  /** The slash commands the watched terminal's agent takes, for the composer's `/` menu; empty when Chat is not open. */
-  commands(reference: TerminalReference): Promise<readonly ConversationCommand[]>;
-  /**
-   * The message the watched terminal's agent suggests sending next, read from its own input (decision 0127); none when
-   * it shows none, Chat is not open, or the channel drops.
-   */
-  suggestion(reference: TerminalReference): Promise<string | undefined>;
-  dispose(): void;
-}
-
-/** Stable key of a terminal across clients and hooks. */
-export function conversationKey({ environmentId, coreId, address }: TerminalReference): string {
-  return `${environmentId}/${coreId}/${address}`;
-}
-
-/** End reasons after which reconnecting cannot help: the device lost access, or the peers disagree on the protocol. */
-const FINAL_END_REASONS: ReadonlySet<ConversationsEndReason> = new Set([
-  "access_revoked",
-  "protocol_error",
-]);
-
-interface Subscription {
-  /** Wire id on the current connection; replaced when the channel reconnects. */
-  id: number;
-  readonly reference: TerminalReference;
-  state: ConversationState;
-  /** Publish the first open state with its settings when they arrive in the next frame. */
-  opening?: Extract<ConversationState, { status: "open" }>;
-  readonly listeners: Set<(state: ConversationState) => void>;
-}
+export { conversationKey } from "./conversations-client-types.ts";
+export type {
+  ConversationState,
+  ConversationsClient,
+  ConversationsClientOptions,
+  ConversationsTransport,
+  ConversationsTransportEvents,
+} from "./conversations-client-types.ts";
 
 const encoder = new TextEncoder();
 
 /** One object, so React's repeated store reads of an unwatched terminal see the same state. */
 const LOADING: ConversationState = { status: "loading" };
+
+function setState(subscription: Subscription, state: ConversationState): void {
+  delete subscription.opening;
+  subscription.state = state;
+  for (const listener of subscription.listeners) listener(state);
+}
 
 export function createConversationsClient(
   options: ConversationsClientOptions,
@@ -169,11 +74,6 @@ export function createConversationsClient(
   const sendFrame = (frame: unknown): void => {
     pending.push(encoder.encode(JSON.stringify(frame)));
     flush();
-  };
-  const setState = (subscription: Subscription, state: ConversationState): void => {
-    delete subscription.opening;
-    subscription.state = state;
-    for (const listener of subscription.listeners) listener(state);
   };
   const bySubscriptionId = (id: number): Subscription | undefined =>
     [...subscriptions.values()].find((subscription) => subscription.id === id);
@@ -517,12 +417,4 @@ export function createConversationsClient(
       disconnect(undefined);
     },
   };
-}
-
-function base64(bytes: Uint8Array): string {
-  let binary = "";
-  // In pieces, so the argument list stays well under engine limits.
-  for (let at = 0; at < bytes.length; at += 0x2000)
-    binary += String.fromCharCode(...bytes.subarray(at, at + 0x2000));
-  return btoa(binary);
 }
