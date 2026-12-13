@@ -27,14 +27,17 @@
   },
   "scripts": {
     "build": "tsdown",
+    "test": "vitest run",
     "types:check": "tsc --noEmit"
   },
   "dependencies": {
     "@sigo/relay-tunnel": "workspace:*",
+    "@sigo/secure-channel": "workspace:*",
     "drizzle-orm": "0.45.4",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@sigo/typescript-config": "workspace:*"
+    "@sigo/typescript-config": "workspace:*",
+    "vitest": "5.1.1"
   }
 }

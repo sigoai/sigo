@@ -6,10 +6,18 @@ export type Route =
   | { role: "browser" | "companion" | "companion-standby"; id: string }
   | { role: "tunnel"; id: string; tunnelId: string };
 
-export function matchRoute(url: URL): Route | undefined {
+export type V2Route = { role: "client" | "host" | "data"; id: string };
+
+export function matchRoute(url: URL): Route | V2Route | undefined {
   const [, version, collection, id, role, tunnelId, extra] = url.pathname.split("/");
-  if (version !== "v1" || collection !== "environments" || !isRelayId(id) || extra !== undefined)
-    return;
+  if (collection !== "environments" || !isRelayId(id) || extra !== undefined) return;
+  if (
+    version === "v2" &&
+    tunnelId === undefined &&
+    (role === "client" || role === "host" || role === "data")
+  )
+    return { role, id };
+  if (version !== "v1") return;
   if (
     (role === "browser" || role === "companion" || role === "companion-standby") &&
     tunnelId === undefined

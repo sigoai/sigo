@@ -17,6 +17,8 @@ import {
   type TunnelResponseHead,
 } from "./contract.ts";
 
+export { createRelayDataCarrier, RelayCloseError } from "./data-carrier.ts";
+
 export {
   getPhases,
   markPhase,

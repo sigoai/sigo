@@ -187,6 +187,7 @@ async function routeAccount(
     return handleAccountEnvironments(request, accounts, config, db, {
       statuses: (ids) => relay.environmentStatuses(ids),
       disconnectLink: (id, generation) => relay.disconnectLink(id, generation),
+      publishLink: (id, link) => relay.publishLink(id, link),
       quota: readEnvironmentQuota(env),
     });
   }

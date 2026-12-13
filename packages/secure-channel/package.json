@@ -9,6 +9,11 @@
       "types": "./src/index.ts",
       "import": "./dist/index.js"
     },
+    "./carrier": {
+      "@sigo/source": "./src/carrier.ts",
+      "types": "./src/carrier.ts",
+      "import": "./dist/carrier.js"
+    },
     "./limits": {
       "@sigo/source": "./src/limits.ts",
       "types": "./src/limits.ts",

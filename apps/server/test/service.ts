@@ -19,7 +19,7 @@ const SERVER = "sigo-server";
 const RELAY = "sigo-relay";
 const RELAY_CONTROL_OUTAGE = "sigo-relay-control-outage";
 
-/** Stands in for `RelayControl` while link disconnects fail; status and mailbox calls still reach the real Relay. */
+/** Injects a fault in a RelayControl link update while forwarding the other operations. */
 const relayControlOutage = {
   name: RELAY_CONTROL_OUTAGE,
   compatibilityDate: "2026-02-01",
@@ -28,11 +28,18 @@ const relayControlOutage = {
     import { WorkerEntrypoint } from "cloudflare:workers";
     export default class RelayControlOutage extends WorkerEntrypoint {
       environmentStatuses(ids) { return this.env.RELAY.environmentStatuses(ids); }
+      publishLink(...args) {
+        if (this.env.PUBLICATION_UNAVAILABLE) throw new Error("Simulated Relay link publication outage");
+        return this.env.RELAY.publishLink(...args);
+      }
       enqueueWebhook(...args) { return this.env.RELAY.enqueueWebhook(...args); }
       listPendingWebhooks(...args) { return this.env.RELAY.listPendingWebhooks(...args); }
       ackWebhook(...args) { return this.env.RELAY.ackWebhook(...args); }
       queuedWebhookCount(...args) { return this.env.RELAY.queuedWebhookCount(...args); }
-      disconnectLink() { throw new Error("Simulated outage of Relay link cleanup"); }
+      disconnectLink(...args) {
+        if (this.env.CLEANUP_UNAVAILABLE) throw new Error("Simulated Relay link cleanup outage");
+        return this.env.RELAY.disconnectLink(...args);
+      }
     }
   `,
   serviceBindings: { RELAY: { name: RELAY, entrypoint: "RelayControl" } },
@@ -48,6 +55,7 @@ export const TEST_CLOUD_ADMIN_SECRET = "sigo-test-cloud-admin-secret-0123456789"
 export interface ServiceFaults {
   /** `RelayControl.disconnectLink` throws while status and mailbox calls keep working. */
   relayCleanupUnavailable?: boolean;
+  relayPublicationUnavailable?: boolean;
   /** The API Worker loses its R2 binding. */
   cloudStorageUnavailable?: boolean;
 }
@@ -222,6 +230,7 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
     }),
   };
   function config(faults: ServiceFaults): MiniflareOptions {
+    const relayFault = faults.relayCleanupUnavailable || faults.relayPublicationUnavailable;
     const server = {
       ...builtWorkerOptions("server", SERVER, serverBundle(options)),
       d1Databases,
@@ -234,7 +243,7 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
         ...TEST_PROVIDER_BINDINGS,
         ...options.bindings,
       },
-      ...(faults.relayCleanupUnavailable && {
+      ...(relayFault && {
         serviceBindings: { RELAY_CONTROL: RELAY_CONTROL_OUTAGE },
       }),
       ...outboundOptions,
@@ -273,11 +282,26 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
     };
     return {
       ...sharedOptions,
-      workers: [server, relay, ...(faults.relayCleanupUnavailable ? [relayControlOutage] : [])],
+      workers: [
+        server,
+        relay,
+        ...(relayFault
+          ? [
+              {
+                ...relayControlOutage,
+                bindings: {
+                  CLEANUP_UNAVAILABLE: faults.relayCleanupUnavailable ?? false,
+                  PUBLICATION_UNAVAILABLE: faults.relayPublicationUnavailable ?? false,
+                },
+              },
+            ]
+          : []),
+      ],
     };
   }
   let faults: ServiceFaults = {
     ...(options.relayCleanupUnavailable && { relayCleanupUnavailable: true }),
+    ...(options.relayPublicationUnavailable && { relayPublicationUnavailable: true }),
     ...(options.cloudStorageUnavailable && { cloudStorageUnavailable: true }),
   };
   const lifetime = new AbortController();

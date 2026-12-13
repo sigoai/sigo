@@ -348,6 +348,26 @@ describe("Host daemon authenticates to Relay with the Environment key", () => {
     replacement.close();
   });
 
+  test("retries link publication with its existing generation after RelayControl recovers", async () => {
+    service = await startService({ relayPublicationUnavailable: true });
+    const owner = await createTestAccount(await service.d1());
+    const environment = createEnvironment();
+    assert.deepEqual(await link(service, owner, environment), {
+      status: 503,
+      body: { error: "link_pending" },
+    });
+    const generation = await readLinkTag(service, owner, environment.id);
+    await service.reconfigure({});
+    assert.equal((await link(service, owner, environment)).status, 200);
+    assert.equal(await readLinkTag(service, owner, environment.id), generation);
+    const jwt = await accountJwt(service, owner);
+    const path = `/v2/environments/${environment.id}/client`;
+    const { socket, status } = await openSocket(service, path, ["sigo-v2", jwt]);
+    assert.equal(status, 101);
+    assert.ok(socket);
+    assert.deepEqual(await socket.closed, { code: 4404, reason: "environment_offline" });
+  });
+
   test("retry after a failed final write leaves the closed generation unavailable", async () => {
     service = await startService();
     const db = await service.d1();

@@ -1,4 +1,5 @@
 import type { SealedWebhookDelivery } from "@sigo/cloud-environments/contract";
+import type { RelayLink } from "@sigo/relay/contract";
 import { WorkerEntrypoint } from "cloudflare:workers";
 
 import type { EnvironmentRelay } from "./environment-relay.ts";
@@ -12,6 +13,8 @@ export function createRelayControl(relays: DurableObjectNamespace<EnvironmentRel
   return {
     environmentStatuses: (ids: string[]) =>
       Promise.all(ids.map((id) => relays.getByName(id).status())),
+    publishLink: (environmentId: string, link: RelayLink) =>
+      relays.getByName(environmentId).publishLink(link),
     disconnectLink: (environmentId: string, generation: string) =>
       relays.getByName(environmentId).disconnectLink(environmentId, generation),
     enqueueWebhook: (
@@ -47,6 +50,10 @@ export class RelayControl extends WorkerEntrypoint<{
 
   environmentStatuses(ids: string[]) {
     return this.#control().environmentStatuses(ids);
+  }
+
+  publishLink(environmentId: string, link: RelayLink) {
+    return this.#control().publishLink(environmentId, link);
   }
 
   disconnectLink(environmentId: string, generation: string) {

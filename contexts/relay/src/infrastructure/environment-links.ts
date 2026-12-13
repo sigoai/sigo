@@ -1,7 +1,7 @@
 import { and, count, eq, sql, type SQL } from "drizzle-orm";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
-import type { ChannelKeyCertificate } from "../contract.ts";
+import type { ChannelKeyCertificate, RelayLink } from "../contract.ts";
 import { environmentLinks } from "./schema.ts";
 
 export const MAX_ENVIRONMENTS = 32;
@@ -14,6 +14,7 @@ export type LinkResult =
   | "key_changed"
   | "quota_reached"
   | "unlink_pending"
+  | "link_pending"
   | "account_unavailable";
 
 /**
@@ -32,6 +33,7 @@ export async function linkEnvironment(
     channelKeyCertificate?: ChannelKeyCertificate;
     quota?: number;
     accountCanLink?: SQL<boolean>;
+    publishLink?: (link: RelayLink) => Promise<boolean>;
   },
   now: Date = new Date(),
 ): Promise<LinkResult> {
@@ -43,6 +45,7 @@ export async function linkEnvironment(
     channelKeyCertificate,
     quota = MAX_ENVIRONMENTS,
     accountCanLink = sql<boolean>`true`,
+    publishLink,
   } = input;
   const used = db
     .select({ value: count() })
@@ -91,6 +94,7 @@ export async function linkEnvironment(
       .select({
         accountId: environmentLinks.accountId,
         publicKey: environmentLinks.publicKey,
+        generation: linkGeneration,
         unlinking: environmentLinks.unlinking,
       })
       .from(environmentLinks)
@@ -103,7 +107,15 @@ export async function linkEnvironment(
   // An environment belongs to only one account and cannot be re-linked with a different key.
   if (link.accountId !== accountId) return "other_account";
   if (link.publicKey !== publicKey) return "key_changed";
-  return link.unlinking ? "unlink_pending" : "linked";
+  if (link.unlinking) return "unlink_pending";
+  if (publishLink) {
+    try {
+      if (!(await publishLink(link))) return "unlink_pending";
+    } catch {
+      return "link_pending";
+    }
+  }
+  return "linked";
 }
 
 export async function listEnvironmentLinks(

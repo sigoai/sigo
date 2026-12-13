@@ -12,6 +12,24 @@ export {
 } from "./channel-key-certificate.ts";
 
 export const RELAY_PROTOCOL = "sigo-v1";
+export const RELAY_PROTOCOL_V2 = "sigo-v2";
+export const RELAY_PAIRED = "paired";
+export const RELAY_DATA_RECEIPT = "receipt ";
+export const RELAY_DATA_RECEIVED = "received";
+export const RELAY_POOL = "pool ";
+export const RELAY_DIAL = "dial ";
+export const RELAY_V2_POOL_SIZE = 2;
+export const RELAY_V2_DIAL_LIMIT = 4;
+export const RELAY_V2_DIAL_TIMEOUT_MS = 5_000;
+export const RELAY_V2_MAX_FRAME: number = 64 * 1024;
+export const RELAY_V2_WINDOW_FRAMES = 16;
+export const RELAY_V2_WINDOW_BYTES: number = 256 * 1024;
+export const RELAY_V2_CLOSE = {
+  environment_offline: 4404,
+  environment_update_required: 4406,
+  relay_dial_timeout: 4410,
+  relay_overloaded: 4429,
+} as const;
 export const MAX_TUNNELS = 64;
 export const MAX_RELAY_REQUEST_BODY = 4096;
 export { MAX_TUNNEL_FRAME, TUNNEL_TIMEOUT_MS } from "@sigo/relay-tunnel/limits";
@@ -96,6 +114,10 @@ export function relayEnvironmentPath(id: string) {
   return `/v1/environments/${id}`;
 }
 
+export function relayV2EnvironmentPath(id: string) {
+  return `/v2/environments/${id}`;
+}
+
 // ---- Host daemon connecting to EnvironmentRelay: the environment private key signs a one-time challenge issued by the Relay instead of using a shared connector secret. ----
 // Upgrade request: `/v1/environments/<id>/companion?key=<environment public key>`, subprotocol is only RELAY_PROTOCOL.
 // Relay -> Host daemon: `challenge <nonce>`; Host daemon -> Relay: `proof <signature>`; Relay -> Host daemon: `ready`.
@@ -117,9 +139,11 @@ export function hostDaemonChallengeMessage(
   environmentId: string,
   nonce: string,
   standby = false,
+  version: 1 | 2 = 1,
 ): string {
-  const audience = standby ? "companion-standby" : "companion";
-  return `Sigo relay v1 ${audience}\0${environmentId}\0${nonce}`;
+  const role = version === 2 ? "host" : "companion";
+  const audience = standby ? `${role}-standby` : role;
+  return `Sigo relay v${version} ${audience}\0${environmentId}\0${nonce}`;
 }
 
 // ---- Environment-signed HTTP requests: when Host daemon calls a service directly without going through the Relay (e.g. push gateway), it signs the request with the environment private key. ----
@@ -201,6 +225,17 @@ export const environmentLinkGenerationSchema: z.ZodString = z
   .string()
   .refine((value) => isRelayId(value) || /^legacy-\d+$/.test(value));
 
+export const relayLinkSchema: z.ZodObject<{
+  accountId: z.ZodString;
+  publicKey: z.ZodString;
+  generation: z.ZodString;
+}> = z.object({
+  accountId: z.string().min(1),
+  publicKey: z.string().refine(isEnvironmentKey),
+  generation: environmentLinkGenerationSchema,
+});
+export type RelayLink = z.infer<typeof relayLinkSchema>;
+
 /**
  * Proof of key possession payload when registering an EnvironmentLink: signed by the environment private key (ECDSA P-256, SHA-256, P1363).
  * Binds service, account, and environment so the proof cannot be replayed against another account or environment.
@@ -275,6 +310,7 @@ export const environmentLinkErrorSchema: z.ZodDiscriminatedUnion<
         link_changed: "link_changed";
         link_precondition_required: "link_precondition_required";
         unlink_pending: "unlink_pending";
+        link_pending: "link_pending";
       }>;
     }>,
   ],
@@ -294,6 +330,7 @@ export const environmentLinkErrorSchema: z.ZodDiscriminatedUnion<
       "link_changed",
       "link_precondition_required",
       "unlink_pending",
+      "link_pending",
     ]),
   }),
 ]);

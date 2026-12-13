@@ -10,6 +10,7 @@ import {
   type AccountEnvironments,
   type EnvironmentLinkError,
   type EnvironmentStatus,
+  type RelayLink,
 } from "@sigo/relay/contract";
 import {
   beginEnvironmentUnlink,
@@ -40,6 +41,7 @@ export function isAccountEnvironmentPath(pathname: string): boolean {
 interface AccountEnvironmentOptions {
   statuses: (environmentIds: string[]) => Promise<EnvironmentStatus[]>;
   disconnectLink: (environmentId: string, generation: string) => Promise<void>;
+  publishLink: (environmentId: string, link: RelayLink) => Promise<boolean>;
   quota: number;
 }
 
@@ -74,7 +76,7 @@ export async function handleAccountEnvironments(
   accounts: AccountService,
   config: AccountServiceConfig,
   db: RelayDatabase,
-  { statuses, disconnectLink, quota }: AccountEnvironmentOptions,
+  { statuses, disconnectLink, publishLink, quota }: AccountEnvironmentOptions,
 ): Promise<Response> {
   const { pathname } = new URL(request.url);
   const id = readAccountEnvironmentPath(pathname);
@@ -201,11 +203,13 @@ export async function handleAccountEnvironments(
     ...(channelKeyCertificate && { channelKeyCertificate }),
     quota,
     accountCanLink: accountAcceptsRegistration(db, accountId),
+    publishLink: (link) => publishLink(environmentId, link),
   });
   if (result === "account_unavailable") return failure({ error: "session_required" }, 401, headers);
   if (result === "quota_reached") return failure({ error: "quota_reached", quota }, 403, headers);
   if (result === "other_account" || result === "key_changed")
     return failure({ error: "environment_taken", reason: result }, 409, headers);
   if (result === "unlink_pending") return failure({ error: "unlink_pending" }, 409, headers);
+  if (result === "link_pending") return failure({ error: "link_pending" }, 503, headers);
   return Response.json({ environmentId }, { headers: { ...headers, "Cache-Control": "no-store" } });
 }

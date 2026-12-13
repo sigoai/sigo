@@ -9,6 +9,7 @@ import {
   TunnelSocket,
   waitForTunnel,
 } from "@sigo/relay-tunnel";
+import { createRelayDataCarrier } from "@sigo/relay/client";
 import {
   hostDaemonChallengeMessage,
   isRelayId,
@@ -17,14 +18,21 @@ import {
   MAX_TUNNELS,
   relayEnvironmentPath,
   relaySocketUrl,
+  relayV2EnvironmentPath,
   RELAY_CHALLENGE,
+  RELAY_DIAL,
   RELAY_LATENCY,
   RELAY_PROOF,
   RELAY_PROTOCOL,
+  RELAY_PROTOCOL_V2,
+  RELAY_POOL,
   RELAY_READY,
   RELAY_STANDBY_CHALLENGE,
   RELAY_STANDBY_COMMIT,
   RELAY_STANDBY_READY,
+  RELAY_V2_DIAL_LIMIT,
+  RELAY_V2_DIAL_TIMEOUT_MS,
+  RELAY_V2_POOL_SIZE,
   responseFrame,
   type StreamTunnelRoute,
   type TunnelRequest,
@@ -32,6 +40,7 @@ import {
   TUNNEL_HEARTBEAT_MS,
   TUNNEL_TIMEOUT_MS,
 } from "@sigo/relay/contract";
+import type { Carrier } from "@sigo/secure-channel";
 
 import { publishEnvironmentChannelKeys } from "./relay-channel-keys.ts";
 import { bridgeStreamTunnel } from "./relay-stream-bridge.ts";
@@ -57,6 +66,8 @@ export interface RelayConnectorOptions {
    * only trust the Local owner (ADR-0014).
    */
   local: { port: number; origin: URL; tunnelKey: string };
+  /** Accepts an assigned v2 carrier for its lifetime. Supplies the Host daemon's v2 capability. */
+  acceptChannel?: (carrier: Carrier, signal: AbortSignal) => Promise<void>;
   /** Registered streaming tunnel routes bridged to local WebSocket channels (e.g. terminal data channel, Files channel). */
   streamRoutes?: readonly StreamTunnelRoute[] | undefined;
   /** Interval for tunnel keepalive heartbeats in ms (defaults to `TUNNEL_HEARTBEAT_MS`). */
@@ -143,11 +154,12 @@ async function answerChallenge(
   nonce: string,
   signingKey: CryptoKey,
   standby: boolean,
+  version: 1 | 2,
 ): Promise<string> {
   const signature = await crypto.subtle.sign(
     { name: "ECDSA", hash: "SHA-256" },
     signingKey,
-    encoder.encode(hostDaemonChallengeMessage(environmentId, nonce, standby)),
+    encoder.encode(hostDaemonChallengeMessage(environmentId, nonce, standby, version)),
   );
   return RELAY_PROOF + encodeBase64Url(signature);
 }
@@ -226,9 +238,40 @@ async function runRelayTransport(
     streamRoutes.set(route.path, route);
   }
   const path = relayEnvironmentPath(environmentId);
+  const v2Path = relayV2EnvironmentPath(environmentId);
   const accessCookie = accessSessionCookie(local.origin);
   const protocols = [RELAY_PROTOCOL];
   let backoff = 500;
+  let v1Origin: string | undefined;
+
+  async function serveChannel(
+    relay: URL,
+    ticket: string,
+    owner: AbortSignal,
+    acceptChannel: NonNullable<RelayConnectorOptions["acceptChannel"]>,
+    pooled: boolean,
+  ) {
+    const url = relaySocketUrl(relay, v2Path + "/data");
+    url.searchParams.set("ticket", ticket);
+    const socket = new WebSocket(url, RELAY_PROTOCOL_V2);
+    const disconnected = new AbortController();
+    const connected = AbortSignal.any([disconnected.signal, owner]);
+    const { carrier, paired } = createRelayDataCarrier(socket, connected);
+    carrier.onClose(() => disconnected.abort());
+    try {
+      const setup = AbortSignal.any([
+        connected,
+        AbortSignal.timeout(pooled ? TUNNEL_TIMEOUT_MS : RELAY_V2_DIAL_TIMEOUT_MS),
+      ]);
+      await waitForTunnel(socket, setup);
+      await waitForRegistration(paired, pooled ? connected : setup);
+      connected.throwIfAborted();
+      await waitForRegistration(acceptChannel(carrier, connected), connected);
+    } finally {
+      carrier.close();
+      disconnected.abort();
+    }
+  }
 
   async function serveTunnel(relay: URL, id: string, owner: AbortSignal) {
     const socket = new WebSocket(relaySocketUrl(relay, path + "/tunnel/" + id), protocols);
@@ -342,15 +385,20 @@ async function runRelayTransport(
       backoff = Math.min(backoff * 2, 8000);
       continue;
     }
+    const acceptChannel = options.acceptChannel;
+    const version = acceptChannel && v1Origin !== relay.origin ? 2 : 1;
+    v1Origin = undefined;
     const registration = relaySocketUrl(
       relay,
-      path + (standby ? "/companion-standby" : "/companion"),
+      version === 2 ? v2Path + "/host" : path + (standby ? "/companion-standby" : "/companion"),
     );
     registration.searchParams.set("key", identity.publicKey);
-    const socket = new WebSocket(registration, protocols);
+    if (version === 2 && standby) registration.searchParams.set("standby", "1");
+    const socket = new WebSocket(registration, version === 2 ? RELAY_PROTOCOL_V2 : protocols);
     const disconnected = new AbortController();
     const connected = AbortSignal.any([disconnected.signal, signal]);
     const tunnels = new Set<string>();
+    const channels = new Set<string>();
     let ready = false;
     let standbyReady = false;
     let commitRequested = false;
@@ -380,6 +428,7 @@ async function runRelayTransport(
             data.slice(challenge.length),
             identity.signingKey,
             standby !== undefined,
+            version,
           )
             .then((proof) => {
               if (!connected.aborted && socket.readyState === WebSocket.OPEN) socket.send(proof);
@@ -413,6 +462,25 @@ async function runRelayTransport(
           pingSentAt = undefined;
           socket.send(RELAY_LATENCY + latency);
         }
+        return;
+      }
+      if (
+        version === 2 &&
+        acceptChannel &&
+        (data.startsWith(RELAY_POOL) || data.startsWith(RELAY_DIAL))
+      ) {
+        const pooled = data.startsWith(RELAY_POOL);
+        const ticket = data.slice((pooled ? RELAY_POOL : RELAY_DIAL).length);
+        if (
+          !isRelayId(ticket) ||
+          channels.has(ticket) ||
+          channels.size >= MAX_TUNNELS + RELAY_V2_POOL_SIZE + RELAY_V2_DIAL_LIMIT
+        )
+          return;
+        channels.add(ticket);
+        void serveChannel(relay, ticket, connected, acceptChannel, pooled)
+          .catch(() => undefined)
+          .finally(() => channels.delete(ticket));
         return;
       }
       if (
@@ -452,6 +520,18 @@ async function runRelayTransport(
     } finally {
       disconnected.abort();
       socket.close();
+    }
+    if (version === 2 && !standbyReady && !ready && !signal.aborted) {
+      // Older Relay deployments have no v2 route. Probe after the failed upgrade
+      // so a working v2 registration needs only the WebSocket challenge.
+      const timeout = AbortSignal.any([signal, AbortSignal.timeout(TUNNEL_TIMEOUT_MS)]);
+      const probe = await fetch(new URL(v2Path + "/host", relay), { signal: timeout }).catch(
+        () => undefined,
+      );
+      if (probe?.status === 404) {
+        v1Origin = relay.origin;
+        continue;
+      }
     }
     // A failed candidate must never reconnect as an ordinary registration before publication.
     if (standby && !standby.isPublished()) return;
