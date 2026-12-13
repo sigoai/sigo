@@ -1,6 +1,4 @@
 import { randomBytes } from "node:crypto";
-import { existsSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
 
 import type { SqliteExecutor, SqliteStore } from "@sigo/sqlite-store";
 import { z } from "zod";
@@ -19,12 +17,7 @@ import {
   type FirstPartyConnectorId,
   type McpFrozenManifest,
 } from "../contract.ts";
-import {
-  createConnectorVault,
-  readVaultMasterKey,
-  type ConnectorVault,
-  type EncryptedSecretEnvelope,
-} from "./vault.ts";
+import { type ConnectorVault, type EncryptedSecretEnvelope } from "./vault.ts";
 
 /** Plaintext credential payload stored envelope-encrypted inside `conn_connections`. */
 export interface StoredConnectionSecret {
@@ -187,6 +180,12 @@ export interface ConnectorStore {
     now: number,
     tx?: SqliteExecutor,
   ): ConnectionView | undefined;
+  /**
+   * Mark every connection whose stored credential cannot be read with the current vault key as
+   * needing reauthorization. Ciphertext and key files stay unchanged so a restored key still
+   * decrypts them. Returns the number of connections marked.
+   */
+  quarantineUnreadableConnections(now: number): number;
   disconnectConnection(
     connectionId: string,
     now: number,
@@ -211,6 +210,8 @@ export interface ConnectorStore {
   saveMcpManifest(manifest: McpFrozenManifest, now: number, tx?: SqliteExecutor): void;
   getMcpManifest(connectionId: string, tx?: SqliteExecutor): McpFrozenManifest | undefined;
 }
+
+const UNREADABLE_CREDENTIAL = "The stored credential could not be read. Reconnect to continue.";
 
 function buildAad(environmentId: string, connectionId: string, connectorId: string): string {
   return `sigo:conn:v1:${environmentId}:${connectionId}:${connectorId}`;
@@ -244,47 +245,6 @@ function decryptConnectionSecret(
     buildAad(row.environment_id, row.id, row.connector_id),
   );
   return storedConnectionSecretSchema.parse(JSON.parse(plaintext));
-}
-
-/** Validate encrypted connector credentials in place, without creating or replacing a vault key. */
-export function validateStoredConnectorVault(
-  stateDirectory: string,
-  databasePath: string,
-  environmentId: string | undefined,
-): void {
-  try {
-    const key = readVaultMasterKey(stateDirectory);
-    if (!existsSync(databasePath)) return;
-    // SQLite may need to recreate WAL sidecar files after the previous host closed the database.
-    using database = new DatabaseSync(databasePath);
-    database.exec("PRAGMA query_only = ON");
-    if (
-      !database
-        .prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'conn_connections'")
-        .get()
-    )
-      return;
-    const rows = database
-      .prepare(`SELECT * FROM conn_connections WHERE key_version IS NOT NULL
-      OR wrapped_dek IS NOT NULL OR dek_iv IS NOT NULL OR dek_tag IS NOT NULL
-      OR secret_ciphertext IS NOT NULL OR secret_iv IS NOT NULL OR secret_tag IS NOT NULL`)
-      .iterate();
-    let vault: ConnectorVault | undefined;
-    for (const raw of rows) {
-      if (!key || !environmentId)
-        throw new Error("The connector vault key or Environment identity is missing.");
-      vault ??= createConnectorVault(key);
-      const row = connectionRowSchema.parse(raw);
-      if (
-        row.environment_id !== environmentId ||
-        row.key_version !== 1 ||
-        !decryptConnectionSecret(vault, row)
-      )
-        throw new Error("An encrypted connector record is incomplete.");
-    }
-  } catch {
-    throw new Error("Connector vault adoption failed. Restore the existing vault and try again.");
-  }
 }
 
 function parseManifestRow(raw: unknown): McpFrozenManifest {
@@ -538,6 +498,31 @@ export function createConnectorStore(options: ConnectorStoreOptions): ConnectorS
     return getConnection(connectionId, exec);
   }
 
+  function quarantineUnreadableConnections(now: number): number {
+    const rows = sqlite.all(
+      `SELECT * FROM conn_connections WHERE environment_id = ? AND status != 'reauth_required'
+      AND (key_version IS NOT NULL OR wrapped_dek IS NOT NULL OR dek_iv IS NOT NULL
+      OR dek_tag IS NOT NULL OR secret_ciphertext IS NOT NULL OR secret_iv IS NOT NULL
+      OR secret_tag IS NOT NULL)`,
+      environmentId,
+    );
+    let marked = 0;
+    for (const raw of rows) {
+      const row = connectionRowSchema.parse(raw);
+      let readable: boolean;
+      try {
+        readable = decryptConnectionSecret(vault, row) !== undefined;
+      } catch {
+        // The vault rejects the record; the reason stays generic so no key material is reported.
+        readable = false;
+      }
+      if (readable) continue;
+      markReauthRequired(row.id, UNREADABLE_CREDENTIAL, now);
+      marked++;
+    }
+    return marked;
+  }
+
   function disconnectConnection(
     connectionId: string,
     now: number,
@@ -748,6 +733,7 @@ export function createConnectorStore(options: ConnectorStoreOptions): ConnectorS
     upsertConnection,
     getDecryptedSecret,
     markReauthRequired,
+    quarantineUnreadableConnections,
     disconnectConnection,
     deleteConnection,
     saveOAuthState,

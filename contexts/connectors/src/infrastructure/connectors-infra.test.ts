@@ -191,4 +191,50 @@ describe("Connector SQLite migrations and store", () => {
       sqlite.close();
     }
   });
+
+  test("quarantines only connections whose credentials the current vault key cannot read", () => {
+    const sqlite = openNodeSqliteStore(join(root, "bots.sqlite"), { privateDir: true });
+    try {
+      runNamespaceMigrations(sqlite, [CONNECTOR_MIGRATIONS]);
+      const connection = (store: ReturnType<typeof createConnectorStore>, id: string) =>
+        store.upsertConnection({
+          connectorId: id === "gh" ? "github" : "linear",
+          kind: "first_party",
+          displayName: id,
+          externalAccountId: id,
+          externalAccountLabel: id,
+          apiBaseUrl: "https://example.test",
+          scopes: [],
+          status: "active",
+          secret: { accessToken: `token-${id}` },
+          now: 1_000,
+        }).connection;
+      const original = createConnectorVault(loadOrCreateVaultMasterKey(root));
+      const before = createConnectorStore({ sqlite, vault: original, environmentId: "env-1" });
+      const lost = connection(before, "gh");
+      const ciphertext = sqlite.get(
+        "SELECT secret_ciphertext FROM conn_connections WHERE id = ?",
+        lost.id,
+      );
+
+      // A replaced key can no longer read the earlier record.
+      const replaced = createConnectorVault(Buffer.alloc(32, 7));
+      const after = createConnectorStore({ sqlite, vault: replaced, environmentId: "env-1" });
+      const kept = connection(after, "lin");
+
+      expect(after.quarantineUnreadableConnections(2_000)).toBe(1);
+      expect(after.getConnection(lost.id)).toMatchObject({ status: "reauth_required" });
+      expect(after.getConnection(kept.id)).toMatchObject({ status: "active" });
+      expect(after.getDecryptedSecret(kept.id)).toEqual({ accessToken: "token-lin" });
+      // The ciphertext stays so the original key can still recover it.
+      expect(
+        sqlite.get("SELECT secret_ciphertext FROM conn_connections WHERE id = ?", lost.id),
+      ).toEqual(ciphertext);
+      expect(before.getDecryptedSecret(lost.id)).toEqual({ accessToken: "token-gh" });
+      // Quarantine is idempotent.
+      expect(after.quarantineUnreadableConnections(3_000)).toBe(0);
+    } finally {
+      sqlite.close();
+    }
+  });
 });

@@ -93,8 +93,8 @@ test("daemon install reports how to recover an empty runtime store", () => {
   }
 });
 
-test("the compiled managed daemon adopts a closed WAL database without sidecar files", async () => {
-  const home = mkdtempSync(join("/tmp", "sigo-adopt-wal-"));
+test("the compiled managed daemon serves an existing closed WAL database without sidecar files", async () => {
+  const home = mkdtempSync(join("/tmp", "sigo-wal-"));
   const databasePath = join(home, "bots.sqlite");
   let daemon: ReturnType<typeof runHostDaemon> | undefined;
   try {
@@ -118,7 +118,6 @@ test("the compiled managed daemon adopts a closed WAL database without sidecar f
       15_000,
     );
     await daemon.origin;
-    expect(existsSync(join(home, "desktop-adoption-v1"))).toBe(true);
   } finally {
     await daemon?.stop();
     rmSync(home, { recursive: true, force: true });

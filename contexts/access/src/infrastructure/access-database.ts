@@ -71,18 +71,6 @@ export function readTrustedDeviceCount(directory: string): number {
   return count;
 }
 
-/** Validate existing trust state before handing ownership of the state directory to a new host. */
-export function validateStoredDeviceTrust(directory: string): boolean {
-  const path = join(directory, ACCESS_DATABASE_FILE);
-  if (!existsSync(path)) return false;
-  using database = new DatabaseSync(path, { readOnly: true });
-  if (database.prepare("PRAGMA quick_check(1)").get()?.quick_check !== "ok")
-    throw new Error("The existing device trust store could not be validated.");
-  if (!database.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' LIMIT 1").get())
-    return false;
-  return database.prepare("SELECT 1 FROM devices LIMIT 1").get() !== undefined;
-}
-
 /** Open (creating and migrating as needed) access.sqlite in the state directory and attach cascading databases for revocation. */
 export function openAccessDatabase(
   directory: string,

@@ -124,7 +124,6 @@ import {
   ConversationsChannels,
   conversationsRecordTransport,
 } from "./conversations-channel.ts";
-import { adoptDesktopState } from "./desktop-adoption.ts";
 import {
   filesChannelRegistration,
   FilesChannels,
@@ -195,8 +194,6 @@ export interface HostDaemonOptions {
    */
   lazyBotRuntime?: boolean;
   stateDirectory: string;
-  /** Validate and adopt existing Desktop stores before an OS-managed daemon begins serving. */
-  adoptDesktopState?: boolean;
   /**
    * Runs the Chat bridge entry (`sigo chat`, ADR-0012); Host daemon appends the agent and the folder bridges listen in.
    * Omitted, the create menu launches Antigravity plain, without Chat.
@@ -344,7 +341,6 @@ export async function startHostDaemon(options: HostDaemonOptions): Promise<HostD
   const lock = await acquireInstanceLock(options.stateDirectory, options.host);
   if (lock.kind === "held") return { kind: "already_running", holder: lock.holder };
   try {
-    if (options.adoptDesktopState) await adoptDesktopState(options.stateDirectory);
     const environmentId = loadEnvironmentId(options.stateDirectory);
     return { kind: "started", hostDaemon: await runHostDaemon(options, environmentId, lock.lock) };
   } catch (error: unknown) {

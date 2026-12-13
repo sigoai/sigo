@@ -86,7 +86,6 @@ export async function foreground(context: CliContext): Promise<void> {
           watchCurrent: Boolean(runtime.release?.key) || process.env.SIGO_DAEMON_MANAGED === "1",
         },
       }),
-      adoptDesktopState: process.env.SIGO_DAEMON_MANAGED === "1",
       appVersion: runtime.release?.version ?? cli.version,
       allowRemoteWrites: (process.env.SIGO_ALLOW_REMOTE_WRITES ?? "1") === "1",
       ...(runtime.release?.key && { updateRuntime: () => updateLocalRuntime(context) }),

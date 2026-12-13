@@ -38,7 +38,7 @@ export function loadOrCreateVaultMasterKey(stateDirectory: string): Buffer {
   return key;
 }
 
-export function readVaultMasterKey(stateDirectory: string): Buffer | undefined {
+function readVaultMasterKey(stateDirectory: string): Buffer | undefined {
   let raw: string;
   try {
     raw = readFileSync(join(stateDirectory, VAULT_KEY_FILE), "utf8").trim();

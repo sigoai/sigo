@@ -14,7 +14,6 @@ export {
   SESSION_LIFETIME_SECONDS,
   checkAccessStorage,
   readTrustedDeviceCount,
-  validateStoredDeviceTrust,
   type RevocationCascade,
 } from "./infrastructure/access-database.ts";
 export { accessSessionCookie } from "./infrastructure/access-session-cookie.ts";
