@@ -1,6 +1,6 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 import { expect, it } from "vitest";
 
@@ -30,12 +30,11 @@ it("keeps server, Worker and Desktop main builds free of client state runtimes",
     "apps/desktop/dist/host-daemon-process.js",
     "apps/desktop/dist/preload.cjs",
   ].map((path) => resolve(path));
-  for (const context of readdirSync("contexts")) {
-    const directory = resolve("contexts", context);
-    const { exports = {} } = JSON.parse(readFileSync(join(directory, "package.json"), "utf8"));
+  for (const manifest of globSync("contexts/*/package.json")) {
+    const { exports = {} } = JSON.parse(readFileSync(manifest, "utf8"));
     for (const entry of [exports["./contract"], exports["./server"]]) {
       const target = typeof entry === "string" ? entry : entry?.import;
-      if (typeof target === "string") roots.push(resolve(directory, target));
+      if (typeof target === "string") roots.push(resolve(dirname(manifest), target));
     }
   }
   expect(await findClientStateImports(roots)).toEqual([]);

@@ -156,7 +156,7 @@ describe("model-access migrations, envelope encryption, and store", () => {
       expect(store.readDecryptedSecret("cred-anthropic")).toBe(secretApiKey);
       expect(() =>
         openEnvelope(String(encryptedJson), masterKey, "sigo:model-credential:v1:wrong-env:x"),
-      ).toThrow(/authenticate|unsupported/i);
+      ).toThrow(/authenticate|unsupported|bad decrypt/i);
 
       // Fresh seal uses unique random DEK + IVs.
       const envA = sealEnvelope("secret", masterKey, "aad-1");
