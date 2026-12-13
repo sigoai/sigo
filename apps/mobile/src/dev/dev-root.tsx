@@ -5,6 +5,7 @@
 import { useEffect, useState } from "react";
 import { DevSettings, Linking, Platform, Settings, StyleSheet } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { useAppFonts } from "../platform/theme/fonts.ts";
@@ -45,13 +46,15 @@ function GalleryApp({
     <GestureHandlerRootView style={styles.root}>
       <ThemeProvider ignorePreference>
         <SafeAreaProvider>
-          <SheetPresenceProvider>
-            {capture === undefined ? (
-              <GalleryScreen onClose={onClose} />
-            ) : (
-              <GalleryCaptureScreen request={capture} />
-            )}
-          </SheetPresenceProvider>
+          <KeyboardProvider>
+            <SheetPresenceProvider>
+              {capture === undefined ? (
+                <GalleryScreen onClose={onClose} />
+              ) : (
+                <GalleryCaptureScreen request={capture} />
+              )}
+            </SheetPresenceProvider>
+          </KeyboardProvider>
         </SafeAreaProvider>
       </ThemeProvider>
     </GestureHandlerRootView>

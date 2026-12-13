@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { KeyboardAvoidingView, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ScreenStack, ScreenStackItem } from "react-native-screens";
 
@@ -8,6 +8,7 @@ import { PageHeaderSlotProvider, usePageHeaderSlotHost } from "./page-header/pag
 import type { PageHeader } from "./page-header/page-header.ts";
 import { useBarInset } from "./page-header/use-bar-inset.ts";
 import { useThemeColors } from "./platform/theme/useThemeColors.ts";
+import { ShellKeyboardAvoidingView } from "./ui/infra/keyboard/ShellKeyboardAvoidingView.tsx";
 
 // Native push/pop stack for narrow mobile layouts (SIGO-616):
 // Uses react-native-screens ScreenStack + ScreenStackItem directly so Sigo keeps its own
@@ -75,9 +76,7 @@ export function MobileScreenStack({
         fullScreenSwipeEnabled={false}
       >
         <View style={[styles.fill, canvasStyle, rootInsetStyle]}>
-          <KeyboardAvoidingView behavior="padding" style={styles.fill}>
-            {root}
-          </KeyboardAvoidingView>
+          <ShellKeyboardAvoidingView style={styles.fill}>{root}</ShellKeyboardAvoidingView>
         </View>
       </ScreenStackItem>
 
@@ -116,7 +115,7 @@ function DetailItem({
   const headerConfig = useNativeHeaderConfig(header);
   const { barHeight, barVisible, contentBehindBar, barInset, onHeaderHeightChange } =
     useBarInset(header);
-  // Content laid out below an opaque bar sits `barHeight` down the screen, but KeyboardAvoidingView measures its
+  // Content laid out below an opaque bar sits `barHeight` down the screen, but the shell KeyboardAvoidingView measures its
   // frame relative to its parent, so it needs the bar height as offset to avoid the keyboard fully.
   const keyboardOffset = barVisible && !contentBehindBar ? barHeight : 0;
   // With a visible native bar the header (and the library SafeAreaView on iOS 26+) owns the top inset.
@@ -139,18 +138,14 @@ function DetailItem({
       onHeaderHeightChange={onHeaderHeightChange}
     >
       <View style={[styles.fill, canvasStyle, contentInsetStyle]}>
-        <KeyboardAvoidingView
-          behavior="padding"
-          style={styles.fill}
-          keyboardVerticalOffset={keyboardOffset}
-        >
+        <ShellKeyboardAvoidingView style={styles.fill} keyboardVerticalOffset={keyboardOffset}>
           <PageHeaderSlotProvider
             slots={header === undefined ? undefined : slots}
             barInset={barInset}
           >
             {screen.content}
           </PageHeaderSlotProvider>
-        </KeyboardAvoidingView>
+        </ShellKeyboardAvoidingView>
       </View>
     </ScreenStackItem>
   );

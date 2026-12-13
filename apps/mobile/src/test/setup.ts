@@ -2,6 +2,8 @@ import { vi } from "vitest";
 
 (globalThis as { __DEV__?: boolean }).__DEV__ = true;
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+// React Native provides `requestAnimationFrame`; Node does not. Run the frame callback as a macrotask.
+globalThis.requestAnimationFrame ??= (callback) => setTimeout(() => callback(performance.now()), 0);
 
 vi.mock("expo-sqlite/kv-store", () => ({
   default: {
@@ -32,9 +34,10 @@ vi.mock("../terminal-history-keys.tsx", async () => {
 // The hardware keyboard signal is a native module; tests see no keyboard unless they mock `../hardware-keyboard.ts`.
 vi.mock("../../modules/hardware-keyboard/index.ts", () => ({ HardwareKeyboardNative: null }));
 
-// Haptics are a native module; the terminal input switch plays one per switch.
+// Haptics are a native module; the terminal input switch plays one per switch, Chat's Jump to latest one per tap.
 vi.mock("expo-haptics", () => ({
   impactAsync: vi.fn(async () => undefined),
+  selectionAsync: vi.fn(async () => undefined),
   ImpactFeedbackStyle: { Light: "light", Medium: "medium", Heavy: "heavy" },
 }));
 
@@ -71,5 +74,26 @@ vi.mock("react", async (importOriginal) => {
       });
       return (...args: Args) => latest.current(...args);
     },
+  };
+});
+
+// Keyboard-driven motion runs on the UI thread natively; tests render its hosts as plain elements: the provider passes
+// children through, the chat list is a ScrollView host, and the keyboard reads as closed.
+vi.mock("react-native-keyboard-controller", async () => {
+  const { createElement, useImperativeHandle } = await import("react");
+  const closed = { value: 0, get: () => 0, set: () => undefined };
+  return {
+    KeyboardProvider: ({ children }: { children?: unknown }) => children,
+    // A host "ScrollView" whose ref scrolls nowhere: tests read its props and drive its events.
+    KeyboardChatScrollView: ({ ref, ...props }: Record<string, unknown>) => {
+      useImperativeHandle(ref as never, () => ({
+        scrollTo: () => undefined,
+        scrollToEnd: () => undefined,
+      }));
+      return createElement("ScrollView", props);
+    },
+    useReanimatedKeyboardAnimation: () => ({ height: closed, progress: closed }),
+    // The keyboard is down in tests: dismissing resolves at once.
+    KeyboardController: { isVisible: () => false, dismiss: () => Promise.resolve() },
   };
 });

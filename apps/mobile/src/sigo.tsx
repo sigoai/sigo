@@ -15,15 +15,9 @@ import {
 } from "@tanstack/react-query";
 import { getLastNotificationResponse } from "expo-notifications";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import {
-  KeyboardAvoidingView,
-  Linking,
-  StyleSheet,
-  Text,
-  View,
-  useWindowDimensions,
-} from "react-native";
+import { Linking, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 
 import { AccountHome, type OpenedComputer } from "./account/account-home.tsx";
@@ -116,6 +110,7 @@ import {
 import { TerminalObserver } from "./terminal-observer.tsx";
 import { forgetClosedPanes, livePaneSignature } from "./terminal-pane-input.ts";
 import { Button, Callout, Card, FormScrollView } from "./ui/index.ts";
+import { ShellKeyboardAvoidingView } from "./ui/infra/keyboard/ShellKeyboardAvoidingView.tsx";
 import { SheetPresenceProvider } from "./ui/infra/sheet-presence/SheetPresenceProvider.tsx";
 import { WorkspaceJoinSheet } from "./workspaces/workspace-join-sheet.tsx";
 import type {
@@ -833,7 +828,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
     // No top edge: each column's native bar owns the status bar inset, so its Liquid Glass and scroll edge effect
     // extend under the status bar like the phone bars (decision 0126 §6).
     <SafeAreaView style={styles.root} edges={["bottom", "left", "right"]}>
-      <KeyboardAvoidingView behavior="padding" style={styles.screen}>
+      <ShellKeyboardAvoidingView style={styles.screen}>
         {pushBanner && <SafeAreaView edges={["top"]}>{pushBanner}</SafeAreaView>}
         <SplitShell
           layout={layout}
@@ -896,7 +891,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
           }
         />
         {workspaceJoinOverlay}
-      </KeyboardAvoidingView>
+      </ShellKeyboardAvoidingView>
     </SafeAreaView>
   );
 }
@@ -1025,9 +1020,11 @@ function MobileStartup() {
       <QueryClientProvider client={queryClient}>
         <ThemeProvider>
           <SafeAreaProvider>
-            <SheetPresenceProvider>
-              <MobileScreen launch={launch} />
-            </SheetPresenceProvider>
+            <KeyboardProvider>
+              <SheetPresenceProvider>
+                <MobileScreen launch={launch} />
+              </SheetPresenceProvider>
+            </KeyboardProvider>
           </SafeAreaProvider>
         </ThemeProvider>
       </QueryClientProvider>
