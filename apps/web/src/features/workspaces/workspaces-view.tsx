@@ -259,7 +259,7 @@ function SignedInWorkspacesView({
       (foreignProjectKey && foreignProjectCheckedKey !== foreignProjectKey)
     ) {
       return (
-        <div data-slot="workspaces-view" className="workspaces-view flex-1">
+        <div data-slot="workspaces-view" className="workspaces-view">
           <section className="ring-hairline mr-2 mb-2 ml-3 flex min-h-0 flex-1 flex-col overflow-hidden rounded-panel bg-surface-card text-body text-fg-muted shadow-rest ring-line-hair">
             <WorkspacesLoading />
           </section>
@@ -330,7 +330,7 @@ function SignedInWorkspacesView({
           : undefined;
 
   const content = (
-    <div data-slot="workspaces-view" className="workspaces-view">
+    <div data-slot="workspaces-view" className="workspaces-view flex-1">
       <header data-slot="workspace-top-bar" className="flex h-13 items-center gap-1.5 pr-2.5 pl-3">
         {workspaces.isSuccess || hasCachedList ? (
           <WorkspaceSwitcher

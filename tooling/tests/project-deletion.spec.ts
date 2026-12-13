@@ -156,6 +156,9 @@ test("Deleted Project link, restore permissions, Undo, and associated content", 
       const secondDelete = await deleteProject(memberPage);
       await secondDelete.getByRole("button", { name: "Delete Project" }).click();
       await expect(deleted).toBeVisible();
+      const panel = page.getByRole("region", { name: "Payments Projects" });
+      const bounds = await panel.boundingBox();
+      expect(bounds?.height).toBeGreaterThan(800);
       if (process.env.SIGO_DESIGN_SHOTS) {
         for (const width of ["wide", "narrow"] as const) {
           await page.setViewportSize({ width: width === "wide" ? 1440 : 1100, height: 900 });
