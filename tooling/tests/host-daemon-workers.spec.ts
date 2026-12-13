@@ -39,10 +39,12 @@ test("a crashed runtime worker restarts independently of the Computer service", 
       });
     const activePids = () => activeWorkerPids(daemon.output(), "Runtime");
 
+    // On-demand Runtime stays stopped at boot until a Bot/Routine request arrives.
+    expect(activePids()).toEqual([]);
+    expect((await listBots()).status).toBe(200);
     await expect.poll(() => activePids().length, { timeout: 5_000 }).toBe(1);
     const [pid] = activePids();
     if (!pid || pid === daemon.pid) throw new Error("Runtime must run as a separate process");
-    expect((await listBots()).status).toBe(200);
     process.kill(pid, "SIGSTOP");
     try {
       const response = await fetch(origin);
@@ -59,9 +61,11 @@ test("a crashed runtime worker restarts independently of the Computer service", 
     } finally {
       process.kill(pid, "SIGKILL");
     }
+    await expect.poll(daemon.output, { timeout: 5_000 }).toContain("Runtime worker exited");
+    // Next Bot request restarts Runtime cleanly with a new PID.
+    expect((await listBots()).status).toBe(200);
     await expect.poll(() => activePids().length, { timeout: 12_000 }).toBe(2);
     expect(activePids()[1]).not.toBe(pid);
-    expect((await listBots()).status).toBe(200);
     expect(runSigoCapture(env, ["status", "--json"]).stdout).toContain(`"pid":${daemon.pid}`);
   } finally {
     await daemon.stop();
@@ -94,7 +98,7 @@ test("the CLI routes active device policy changes through the owner socket", asy
   }
 });
 
-test("the same encrypted Relay terminal stream survives Runtime worker failure", async ({
+test("the same local and encrypted Relay terminal streams survive Runtime worker failure", async ({
   browser,
 }) => {
   test.skip(!process.env.SIGO_TEST_HC, "Requires SIGO_TEST_HC and the isolated PTY probe.");
@@ -103,13 +107,21 @@ test("the same encrypted Relay terminal stream survives Runtime worker failure",
   const core = await startCore(join(root, "core"), "relay-worker-probe");
   let linked: LinkedEnvironment | undefined;
   let channel: RecordsChannel | undefined;
+  let local: RecordsChannel | undefined;
   try {
-    linked = await startLinkedEnvironment({ browser, root, coreSocket: core.socketPath });
+    linked = await startLinkedEnvironment({
+      browser,
+      root,
+      coreSocket: core.socketPath,
+      env: { SIGO_RUNTIME_IDLE_MS: "2500" },
+    });
     const { hostDaemon, target } = linked;
-    const owner = await localOwnerFetch(join(root, "state"), await hostDaemon.origin);
+    const origin = await hostDaemon.origin;
+    const owner = await localOwnerFetch(join(root, "state"), origin);
     const directory = terminalDirectorySchema.parse(await (await owner("/api/terminals")).json());
     const coreId = directory.cores[0]?.coreId;
     if (!coreId) throw new Error("Missing isolated core.");
+    const reference = { environmentId: target.environmentId, coreId, address: "t7" };
     const device = await createDevice();
     const session = await linked.trust(device);
     const opened = await openDeviceRecords(target, device, session);
@@ -117,19 +129,22 @@ test("the same encrypted Relay terminal stream survives Runtime worker failure",
     channel = opened.channel;
     if (!channel) throw new Error("Missing Relay terminal channel.");
     const live = channel;
-    live.send({
-      kind: "mount",
-      mountId: 1,
-      visible: true,
-      reference: { environmentId: target.environmentId, coreId, address: "t7" },
-    });
+    local = await openRecordsChannel(origin, owner.cookie);
+    const localLive = local;
+    live.send({ kind: "mount", mountId: 1, visible: true, reference });
+    localLive.send({ kind: "mount", mountId: 1, visible: true, reference });
     await expect.poll(() => live.output(1).toString()).toContain("KEYS[]");
+    await expect.poll(() => localLive.output(1).toString()).toContain("KEYS[]");
     const before = await core.probe();
     const runtimePids = () => activeWorkerPids(hostDaemon.output(), "Runtime");
     const streams = activeWorkerPids(hostDaemon.output(), "Streams");
     const relay = activeWorkerPids(hostDaemon.output(), "Relay");
     expect(streams).toHaveLength(1);
     expect(relay).toHaveLength(1);
+    // On-demand Runtime stays stopped until Bot/Routine demand wakes it.
+    expect(runtimePids()).toEqual([]);
+    expect((await owner("/api/bots")).status).toBe(200);
+    await expect.poll(runtimePids).toHaveLength(1);
     const [runtimePid] = runtimePids();
     if (!runtimePid) throw new Error("Missing Runtime worker PID.");
     process.kill(runtimePid, "SIGSTOP");
@@ -141,14 +156,12 @@ test("the same encrypted Relay terminal stream survives Runtime worker failure",
         wait: false,
       });
       await expect.poll(() => live.output(1).toString()).toContain("KEYS[720d]");
+      await expect.poll(() => localLive.output(1).toString()).toContain("KEYS[720d]");
     } finally {
       process.kill(runtimePid, "SIGKILL");
     }
-    await expect.poll(runtimePids).toHaveLength(2);
-    expect(runtimePids()[1]).not.toBe(runtimePid);
-    expect(activeWorkerPids(hostDaemon.output(), "Streams")).toEqual(streams);
-    expect(activeWorkerPids(hostDaemon.output(), "Relay")).toEqual(relay);
-    expect((await owner("/api/bots")).status).toBe(200);
+    await expect.poll(hostDaemon.output).toContain("Runtime worker exited");
+    // Existing local and Relay terminals remain usable while Runtime is crashed/stopped.
     await coreRpc(core.socketPath, "terminal.send", {
       terminal: "t7",
       text: "s",
@@ -156,9 +169,20 @@ test("the same encrypted Relay terminal stream survives Runtime worker failure",
       wait: false,
     });
     await expect.poll(() => live.output(1).toString()).toContain("KEYS[720d730d]");
+    await expect.poll(() => localLive.output(1).toString()).toContain("KEYS[720d730d]");
+    // Subsequent Bot demand restarts Runtime cleanly and then returns to idle exit.
+    expect((await owner("/api/bots")).status).toBe(200);
+    await expect.poll(runtimePids).toHaveLength(2);
+    expect(runtimePids()[1]).not.toBe(runtimePid);
+    expect(activeWorkerPids(hostDaemon.output(), "Streams")).toEqual(streams);
+    expect(activeWorkerPids(hostDaemon.output(), "Relay")).toEqual(relay);
+    await expect
+      .poll(hostDaemon.output, { timeout: 10_000 })
+      .toContain("Runtime worker idle; stopped");
     expect((await core.probe()).pid).toBe(before.pid);
   } finally {
     channel?.close();
+    local?.close();
     await cleanUp(
       () => linked?.dispose(),
       () => core.stop(),
@@ -514,12 +538,14 @@ test("a Service with legacy Relay keeps the old registration during local worker
     });
     const { hostDaemon, target } = linked;
     const relayPids = () => activeWorkerPids(hostDaemon.output(), "Relay");
+    const accessPids = () => activeWorkerPids(hostDaemon.output(), "Access");
     const runtimePids = () => activeWorkerPids(hostDaemon.output(), "Runtime");
     const oldPids = relayPids();
     expect(oldPids).toHaveLength(1);
     stageWorkerRelease(root, "legacy-relay-compatible");
     await expect.poll(hostDaemon.output).toContain("Keeping the current Relay worker.");
-    await expect.poll(runtimePids).toHaveLength(2);
+    await expect.poll(accessPids).toHaveLength(2);
+    expect(runtimePids()).toEqual([]);
     expect(relayPids()).toEqual(oldPids);
     expect(
       (await environmentRequest(target, "/api/challenge", { purpose: "connect" })).status,
@@ -546,6 +572,7 @@ test("a release remains eligible when the serving Relay exits during preparation
     });
     const { hostDaemon, target } = linked;
     const relayPids = () => activeWorkerPids(hostDaemon.output(), "Relay");
+    const accessPids = () => activeWorkerPids(hostDaemon.output(), "Access");
     const runtimePids = () => activeWorkerPids(hostDaemon.output(), "Runtime");
     const [servingRelay] = relayPids();
     if (!servingRelay) throw new Error("Missing serving Relay PID.");
@@ -558,7 +585,8 @@ test("a release remains eligible when the serving Relay exits during preparation
 
     await expect.poll(hostDaemon.output).toContain("Relay generation changed during preparation.");
     await expect.poll(relayPids).toHaveLength(3);
-    await expect.poll(runtimePids).toHaveLength(2);
+    await expect.poll(accessPids).toHaveLength(2);
+    expect(runtimePids()).toEqual([]);
     expect(new Set(relayPids()).size).toBe(3);
     expect(
       (await environmentRequest(target, "/api/challenge", { purpose: "connect" })).status,

@@ -13,11 +13,13 @@ import { loadProgramResolver } from "@sigo/terminals/server";
 
 import { botRuntimeRoute, BOT_ROUTE_GROUPS } from "./bot-runtime-routes.ts";
 import { checkBotRuntimeStorage, createBotRuntime, type BotRuntime } from "./bot-runtime.ts";
+import { hasPendingDurableRuntimeWork } from "./bot-state.ts";
 import type { HostDaemonOptions } from "./daemon.ts";
 import { readJson, reject, send } from "./http-io.ts";
 import { createLivePreviewBroker, type LivePreviewBroker } from "./live-preview.ts";
 import { findBotsUsingSubscription } from "./model-access-runtime.ts";
 import {
+  runtimeActivateInputSchema,
   runtimePreviewHttpSchema,
   runtimePreviewRequestSchema,
   runtimeQuotaInputSchema,
@@ -62,6 +64,15 @@ function publishPush(current: BotRuntime) {
   });
 }
 
+function nextWakeAtOf(current: BotRuntime): number | null {
+  const wakeTimes = [
+    current.botBrainEngine.getWakeState().nextWakeAt,
+    current.routines.getNextScheduledWakeAt(),
+    current.modelAccess.getNextWakeAt(),
+  ].filter((time): time is number => typeof time === "number" && Number.isFinite(time));
+  return wakeTimes.length ? Math.min(...wakeTimes) : null;
+}
+
 export async function runRuntimeWorker(
   path: string,
   config: WorkerConfig,
@@ -76,7 +87,9 @@ export async function runRuntimeWorker(
   let projectionRefresh: AbortController | undefined;
   let projecting: Promise<void> | undefined;
   let unsubscribePush: (() => void) | undefined;
+  let unsubscribeBotState: (() => void) | undefined;
   let livePreview: Promise<LivePreviewBroker> | undefined;
+  let resolvedPreview: LivePreviewBroker | undefined;
   let stateTimer: NodeJS.Timeout | undefined;
   let lastState = "";
   let accepting = false;
@@ -90,15 +103,29 @@ export async function runRuntimeWorker(
     return link && readRelayOrigin(link.service);
   }
 
+  function isBusy(current: BotRuntime): boolean {
+    if (pending.size > 0 || streams.size > 0) return true;
+    if (current.botBrainEngine.getWakeState().active) return true;
+    if (current.routinesRuntime.isBusy()) return true;
+    if (current.codingPlanSignIn.hasActiveSignIn()) return true;
+    if (livePreview !== undefined && (!resolvedPreview || resolvedPreview.hasActiveSessions())) {
+      return true;
+    }
+    if (current.bots.listBots().some((bot) => current.bots.isBotBusy(bot.id))) return true;
+    if (current.bots.taskStore.listActiveRuns().length > 0) return true;
+    const exhaustedBotIds = new Set<string>();
+    for (const window of current.modelAccess.getQuotaSnapshot().windows) {
+      if (window.status !== "exhausted") continue;
+      for (const botId of window.affectedBotIds) exhaustedBotIds.add(botId);
+    }
+    return hasPendingDurableRuntimeWork(current.botsSqlite, exhaustedBotIds);
+  }
+
   function publishState(current: BotRuntime) {
-    const wakeTimes = [
-      current.botBrainEngine.getWakeState().nextWakeAt,
-      current.routines.getNextScheduledWakeAt(),
-      current.modelAccess.getNextWakeAt(),
-    ].filter((time): time is number => typeof time === "number" && Number.isFinite(time));
     const state = {
       type: "state",
-      nextWakeAt: wakeTimes.length ? Math.min(...wakeTimes) : null,
+      busy: isBusy(current),
+      nextWakeAt: nextWakeAtOf(current),
       exhausted: current.modelAccess
         .getQuotaSnapshot()
         .windows.filter(({ status }) => status === "exhausted")
@@ -123,7 +150,7 @@ export async function runRuntimeWorker(
     projecting = connectProjection(projection, projectionRefresh.signal);
   }
 
-  async function activate() {
+  async function activate(resetConditionBaselines?: boolean) {
     if (runtime) return;
     const resolveProgram = await loadProgramResolver();
     sessions = new CoreSessions(coreSockets ?? coreSocketSource(stateDirectory), {
@@ -144,6 +171,10 @@ export async function runRuntimeWorker(
       projection: sessions.projection,
       identity: await loadRelayIdentity(stateDirectory),
       serviceOrigin,
+      ...(resetConditionBaselines !== undefined && { resetConditionBaselines }),
+      onRoutineActivityChanged: () => {
+        if (runtime) publishState(runtime);
+      },
     });
     runtime = current;
     shutdown = new AbortController();
@@ -159,6 +190,7 @@ export async function runRuntimeWorker(
     );
     refreshCoreProjection();
     unsubscribePush = current.botPushSource.subscribe(() => publishPush(current));
+    unsubscribeBotState = current.bots.subscribe(() => publishState(current));
     publishPush(current);
     publishState(current);
     stateTimer = setInterval(() => publishState(current), 1_000);
@@ -172,6 +204,7 @@ export async function runRuntimeWorker(
     await Promise.allSettled(pending);
     clearInterval(stateTimer);
     unsubscribePush?.();
+    unsubscribeBotState?.();
     shutdown?.abort();
     projectionRefresh?.abort();
     sessions?.close();
@@ -180,6 +213,7 @@ export async function runRuntimeWorker(
     runtime = undefined;
     (await livePreview?.catch(() => undefined))?.close();
     livePreview = undefined;
+    resolvedPreview = undefined;
   }
 
   async function preview() {
@@ -187,9 +221,12 @@ export async function runRuntimeWorker(
       const broker = createLivePreviewBroker();
       try {
         await broker.startIsolatedServer();
+        resolvedPreview = broker;
         return broker;
       } catch (error) {
         broker.close();
+        livePreview = undefined;
+        resolvedPreview = undefined;
         throw error;
       }
     })();
@@ -206,6 +243,10 @@ export async function runRuntimeWorker(
         projectionRefresh?.abort();
         sessions?.reset();
         refreshCoreProjection();
+        return send(response, 200, {});
+      case "/tick":
+        await current.routinesRuntime.tickNow();
+        publishState(current);
         return send(response, 200, {});
       case "/relay-ready":
         current.routinesRuntime.onRelayReady((frame) => sendParent({ type: "relay", frame }));
@@ -316,8 +357,29 @@ export async function runRuntimeWorker(
         storage,
       });
     }
+    if (request.url === "/idle-check") {
+      if (!accepting || !runtime) {
+        return send(response, 200, { idle: false, nextWakeAt: null });
+      }
+      const nextWakeAt = nextWakeAtOf(runtime);
+      if (isBusy(runtime)) {
+        publishState(runtime);
+        return send(response, 200, { idle: false, nextWakeAt });
+      }
+      accepting = false;
+      return send(response, 200, { idle: true, nextWakeAt });
+    }
     if (request.url === "/activate" || request.url === "/quiesce") {
-      const transition = lifecycle.then(request.url === "/activate" ? activate : quiesce);
+      const url = request.url;
+      const transition = lifecycle.then(async () => {
+        if (url === "/quiesce") {
+          await quiesce();
+          return;
+        }
+        const rawBody = await readJson(request).catch(() => ({}));
+        const parsed = runtimeActivateInputSchema.safeParse(rawBody);
+        await activate(parsed.success ? parsed.data.resetConditionBaselines : undefined);
+      });
       lifecycle = transition.catch(() => undefined);
       void transition.then(
         () => send(response, 200, {}),
@@ -329,16 +391,19 @@ export async function runRuntimeWorker(
       return;
     }
     if (!accepting || !runtime) return reject(response, 503, "runtime_unavailable");
+    const activeRuntime = runtime;
     if (request.url === BOT_API_PATHS.stream) streams.add(response);
-    const handled = serveRuntime(request, response, runtime).catch((error: unknown) => {
+    const handled = serveRuntime(request, response, activeRuntime).catch((error: unknown) => {
       console.error("Runtime request failed.", error);
       if (!response.headersSent) reject(response, 500, "runtime_failed");
       else response.destroy();
     });
     pending.add(handled);
+    publishState(activeRuntime);
     void handled.then(() => {
       pending.delete(handled);
       streams.delete(response);
+      if (runtime === activeRuntime) publishState(activeRuntime);
     });
   });
   sendParent("listening");

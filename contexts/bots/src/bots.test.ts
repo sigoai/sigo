@@ -1618,4 +1618,97 @@ describe("@sigo/bots server vertical slice", () => {
       sqlite.close();
     }
   });
+
+  test("marks in_flight external tool calls uncertain on restart and drains pending bot_engine_outbox entries on ready()", async () => {
+    const dir = createTempDir();
+    const dbPath = join(dir, "bots-recover.sqlite");
+    const sqlite = openNodeSqliteStore(dbPath);
+    runNamespaceMigrations(sqlite, [BOT_MIGRATIONS]);
+    const files = createBotFileStore(join(dir, "bots-recover"));
+    const store = createBotStore(sqlite, files);
+    const stub1 = createStubBrainEngine();
+    const service1 = createBotService({
+      environmentId: "env-recover",
+      environmentName: "Workstation",
+      store,
+      files,
+      engine: stub1.engine,
+      model: { provider: "sigo-faux", modelId: "faux-brain-1" },
+    });
+
+    let botId = "";
+    try {
+      const created = await service1.createBot({
+        name: "OpsBot",
+        preset: "blank",
+        avatar: { seed: 2, tone: 2 },
+      });
+      botId = created.bot.id;
+      await service1.sendMessage({
+        botId,
+        text: "Post release note",
+        operationId: "op-interrupted-ext",
+      });
+      // Simulate an external tool call interrupted in flight right before process crash.
+      store.toolIdempotency.recordInFlight?.({
+        botId,
+        piToolCallId: "call-ext-crash-1",
+        toolName: "github_create_release",
+        status: "in_flight",
+        updatedAt: Date.now(),
+      });
+      // Seed a durable outbox entry awaiting delivery across restart.
+      sqlite.run(
+        `INSERT INTO bot_engine_outbox (id, bot_id, operation_id, kind, payload_json, status, attempts, created_at, updated_at)
+         VALUES ('outbox-1', ?, 'op-outbox-1', 'submit_event', ?, 'pending', 0, ?, ?)`,
+        botId,
+        JSON.stringify({ content: "Resume pending work" }),
+        Date.now(),
+        Date.now(),
+      );
+    } finally {
+      // Simulate abrupt process crash: close sqlite without settling the running turn.
+      sqlite.close();
+    }
+
+    const sqlite2 = openNodeSqliteStore(dbPath);
+    const store2 = createBotStore(sqlite2, files);
+    const stub2 = createStubBrainEngine();
+    const service2 = createBotService({
+      environmentId: "env-recover",
+      environmentName: "Workstation",
+      store: store2,
+      files,
+      engine: stub2.engine,
+      model: { provider: "sigo-faux", modelId: "faux-brain-1" },
+    });
+    try {
+      await service2.ready();
+
+      // In-flight external action transitioned to uncertain and surfaced on the interrupted card.
+      expect(store2.toolIdempotency.get(botId, "call-ext-crash-1")?.status).toBe("uncertain");
+      const detail = service2.getBot(botId);
+      const interruptedCard = detail?.decisionCards.find(
+        (card) => card.kind === "error" && card.payload.cause === "interrupted",
+      );
+      if (interruptedCard?.kind !== "error") {
+        throw new Error("Expected interrupted error DecisionCard.");
+      }
+      expect(interruptedCard.payload.summary).toContain("github_create_release");
+      expect(interruptedCard.payload.summary).toContain("not retried automatically");
+
+      // Pending bot_engine_outbox entry was drained into the brain engine on ready().
+      expect(stub2.submissions.map((s) => s.request.operationId)).toContain("op-outbox-1");
+      const outboxRow = sqlite2.get(
+        "SELECT status FROM bot_engine_outbox WHERE operation_id = 'op-outbox-1'",
+      );
+      expect(outboxRow?.["status"]).toBe("dispatched");
+    } finally {
+      for (const s of stub2.submissions) {
+        s.deferred.resolve({ status: "done", answerText: "done" });
+      }
+      await service2.close();
+      sqlite2.close();
+    }
+  });
 });

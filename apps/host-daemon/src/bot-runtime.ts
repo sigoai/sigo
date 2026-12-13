@@ -126,6 +126,8 @@ interface BotRuntimeDeps {
   readonly projection: NonNullable<CoreSessions["projection"]>;
   readonly identity: Awaited<ReturnType<typeof loadRelayIdentity>>;
   readonly serviceOrigin: () => URL | undefined;
+  readonly resetConditionBaselines?: boolean | undefined;
+  readonly onRoutineActivityChanged?: (() => void) | undefined;
 }
 
 /**
@@ -292,6 +294,12 @@ export async function createBotRuntime(deps: BotRuntimeDeps): Promise<BotRuntime
     onBotMuteChanged: () => {
       botPushSourceRef?.notifyMuteChanged();
     },
+    ...(deps.resetConditionBaselines !== undefined && {
+      resetConditionBaselines: deps.resetConditionBaselines,
+    }),
+    ...(deps.onRoutineActivityChanged !== undefined && {
+      onActivityChanged: deps.onRoutineActivityChanged,
+    }),
     testOptions: options.routines,
   });
   const routines = routinesRuntime.service;

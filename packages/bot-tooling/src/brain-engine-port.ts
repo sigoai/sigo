@@ -54,7 +54,7 @@ export interface ToolIdempotencyRecord {
   readonly botId: string;
   readonly piToolCallId: string;
   readonly toolName: string;
-  readonly status: "committed" | "parked";
+  readonly status: "committed" | "parked" | "in_flight" | "uncertain";
   readonly result?: BotToolResult;
   readonly taskId?: string;
   readonly signalKey?: string;
@@ -64,6 +64,8 @@ export interface ToolIdempotencyRecord {
 /** Port for `(botId, piToolCallId)` tool execution idempotency backed by `bots.sqlite`. */
 export interface ToolIdempotencyPort {
   get(botId: string, piToolCallId: string): ToolIdempotencyRecord | undefined;
+  recordInFlight?(record: ToolIdempotencyRecord): void;
+  markInFlightUncertain?(botId: string, updatedAt: number): readonly ToolIdempotencyRecord[];
   recordCommitted(record: ToolIdempotencyRecord): void;
   recordParked(record: ToolIdempotencyRecord): void;
 }
