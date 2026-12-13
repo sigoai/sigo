@@ -91,7 +91,10 @@ export interface ProjectionTransport {
     signal: AbortSignal,
   ): AsyncIterable<EnvironmentStreamEvent> | Promise<AsyncIterable<EnvironmentStreamEvent>>;
   classify?(error: unknown): ProjectionFailure | Promise<ProjectionFailure>;
-  pollApproval?(signal: AbortSignal): Promise<ApprovalStatus | undefined>;
+  pollApproval?(
+    signal: AbortSignal,
+    approval: EnvironmentApproval,
+  ): Promise<ApprovalStatus | undefined>;
   probeAccess?(signal: AbortSignal): Promise<void>;
   onRefused?(reason: EnvironmentRefusal): void;
 }
@@ -524,7 +527,7 @@ export class EnvironmentProjectionStore {
       await this.#wait(this.#options.approvalPollMs ?? DEFAULT_APPROVAL_POLL_MS, signal);
       if (signal.aborted) return undefined;
       try {
-        const status = await this.#options.transport.pollApproval?.(signal);
+        const status = await this.#options.transport.pollApproval?.(signal, approval);
         if (!status || status.state === "approved" || status.state === "expired") return undefined;
         if (status.state === "denied") return "approval_denied";
         expiresAt = status.expiresAt;
