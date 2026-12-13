@@ -67,7 +67,6 @@ import {
   RemoteComputerTransport,
   sha256,
   type ComputerSession,
-  type PeerOptions,
   type PeerReply,
 } from "./remote-computer-transport.ts";
 
@@ -79,10 +78,6 @@ export type { ComputerIdentity, ComputerSession } from "./remote-computer-transp
  * over the Relay tunnel. Transport and proof plumbing lives in `RemoteComputerTransport`.
  */
 export class RemoteComputerPeer extends RemoteComputerTransport {
-  constructor(options: PeerOptions) {
-    super(options);
-  }
-
   withSignal(signal: AbortSignal): RemoteComputerPeer {
     return new RemoteComputerPeer(
       this.withOptions({ signal: AbortSignal.any([this.options.lifetime, signal]) }),
