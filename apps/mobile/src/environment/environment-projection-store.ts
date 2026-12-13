@@ -33,7 +33,7 @@ export interface MobileEnvironmentProjectionState {
   readonly transport: ClientTransportScope;
   /** Host daemon is reachable but the local core is unavailable (503 `core_unavailable`); attribute to `local_core` and keep retrying with backoff. */
   readonly coreUnavailable: boolean;
-  readonly updateMessage?: string;
+  readonly updateAction?: EnvironmentUpdateRequired["action"];
   readonly updatedAt: number;
   readonly disconnectedAt: number | undefined;
   readonly recoveries: number;
@@ -47,7 +47,8 @@ export interface EnvironmentProjectionStoreOptions {
   readApproval?: (
     connection: EnvironmentConnection,
     signal: AbortSignal,
-  ) => Promise<ApprovalStatus>;
+    waiting: WaitingApproval,
+  ) => Promise<ApprovalStatus | undefined>;
   approvalPollMs?: number;
   retryMinMs?: number;
   retryMaxMs?: number;
@@ -99,7 +100,7 @@ export function toMobileProjection(
         ? "reconnecting"
         : state.transportScope,
     coreUnavailable: state.coreUnavailable,
-    ...(state.error instanceof EnvironmentUpdateRequired && { updateMessage: state.error.message }),
+    ...(state.error instanceof EnvironmentUpdateRequired && { updateAction: state.error.action }),
     updatedAt: state.updatedAt,
     disconnectedAt: state.disconnectedAt || undefined,
     recoveries: state.recoveries,
@@ -117,15 +118,7 @@ export function createMobileProjectionStore(
       via: "relay",
       open: (signal) => subscribe(connection, signal),
       classify,
-      pollApproval: async (signal) => {
-        try {
-          return await readApproval(connection, signal);
-        } catch (error) {
-          // A missing pending token needs a fresh join; a different authorization failure remains terminal.
-          if (error instanceof EnvironmentError && error.status === 401) return undefined;
-          throw error;
-        }
-      },
+      pollApproval: (signal, approval) => readApproval(connection, signal, approval.waiting),
       probeAccess: (signal) => connection.join(signal),
       onRefused: (reason) => {
         if (connection.access)

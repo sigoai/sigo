@@ -1,5 +1,5 @@
 import { useConnectionNotice } from "@sigo/environment/headless";
-import { markPhase } from "@sigo/relay/client";
+import { markPhase } from "@sigo/relay/channel-client";
 import { useStore } from "@sigo/state/react";
 import {
   ImagePasteFailure,

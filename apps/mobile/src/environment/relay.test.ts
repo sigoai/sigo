@@ -1,133 +1,293 @@
-import type { RelayTunnelTarget } from "@sigo/relay/client";
+import type { ChannelGrantOptions } from "@sigo/access/channel-client";
+import type { ApprovalStatus } from "@sigo/access/contract";
+import {
+  ChannelRevoked,
+  RelayCloseError,
+  type CertifiedChannelOptions,
+  type ConnectedChannel,
+} from "@sigo/relay/channel-client";
 import { afterEach, expect, test, vi } from "vitest";
 
-// ADR-0040: the app reads the Relay origin from the Service's discovery document and opens every tunnel there; the
-// Account JWT and pin still come from the Service (API) origin.
-
-const calls = vi.hoisted(() => ({
-  targets: [] as RelayTunnelTarget[],
-  paths: [] as string[],
-  helloStatus: 200,
-  relayLookups: [] as string[],
-  accountServices: [] as string[],
-  streams: [] as { path: string; maxMessageBytes?: number; downstreamFraming?: string }[],
+const fixture = vi.hoisted(() => ({
+  endpoints: [] as object[],
+  carrierTargets: [] as string[],
+  closeCode: undefined as number | undefined,
+  withCertificate: true,
+  scope: new AbortController(),
+  opens: 0,
+  code: "ABCD-1234",
+  revoked: false,
+  grant: undefined as ChannelGrantOptions | undefined,
+  enrollment: undefined as ReturnType<typeof Promise.withResolvers<void>> | undefined,
+  cancel: vi.fn(),
 }));
 
-vi.mock("@sigo/relay/client", () => ({
-  requestThroughRelay: async (target: RelayTunnelTarget, request: { path: string }) => {
-    calls.targets.push(target);
-    calls.paths.push(request.path);
+vi.mock("@sigo/access/channel-client", () => ({
+  beginChannelGrant: async (grant: ChannelGrantOptions) => {
+    fixture.grant = grant;
     return {
-      head: {
-        status: request.path === "/api/protocol/hello" ? calls.helloStatus : 200,
-        contentType: "application/json",
+      intent: { operation: "access.enroll", payload: new Uint8Array() },
+      complete: async () => {
+        const enrollment = Promise.withResolvers<void>();
+        fixture.enrollment = enrollment;
+        grant.pending?.({ code: fixture.code, expiresAt: 1_000 }, fixture.cancel);
+        return { approval: enrollment.promise };
       },
-      body: (async function* () {
-        if (request.path === "/api/protocol/hello") {
-          yield new TextEncoder().encode(
-            JSON.stringify({
-              daemon: { protocolVersion: [1], appVersion: "1.0.0", features: [] },
-              result: { kind: "compatible", protocolVersion: 1, features: [] },
-            }),
-          );
-        }
-      })(),
-      close: () => undefined,
     };
   },
-  openStreamThroughRelay: async (
-    _target: RelayTunnelTarget,
-    request: { path: string; maxMessageBytes?: number; downstreamFraming?: string },
-  ) => {
-    calls.streams.push({
-      path: request.path,
-      ...(request.maxMessageBytes !== undefined && { maxMessageBytes: request.maxMessageBytes }),
-      ...(request.downstreamFraming !== undefined && {
-        downstreamFraming: request.downstreamFraming,
-      }),
-    });
+}));
+
+vi.mock("@sigo/relay/channel-client", async (original) => ({
+  ...(await original<typeof import("@sigo/relay/channel-client")>()),
+  openRelayCarrier: (relay: URL) => {
+    fixture.carrierTargets.push(relay.origin);
+    const error = fixture.closeCode && new RelayCloseError(fixture.closeCode, "");
     return {
-      head: { status: 200 },
-      body: (async function* () {})(),
-      send: vi.fn(),
-      close: vi.fn(),
+      paired: error ? Promise.reject(error) : Promise.resolve(),
+      carrier: { close() {} },
+    };
+  },
+  createCertifiedChannelConnector: (options: CertifiedChannelOptions) => async () => {
+    options.carrier(new AbortController().signal);
+    fixture.opens++;
+    if (fixture.revoked) throw new ChannelRevoked();
+    const closed = Promise.withResolvers<Error>();
+    const session: ConnectedChannel["session"] = {
+      authenticated: Promise.resolve(),
+      closed: closed.promise,
+      reply: new Uint8Array(),
+      peerDevice: undefined,
+      onStream: () => () => undefined,
+      openStream(streamOptions) {
+        const lifetime = new AbortController();
+        const finished = Promise.withResolvers<void>();
+        const encoder = new TextEncoder();
+        fixture.endpoints.push(JSON.parse(new TextDecoder().decode(streamOptions.metadata)));
+        return {
+          id: fixture.endpoints.length,
+          options: streamOptions,
+          signal: lifetime.signal,
+          finished: finished.promise,
+          messages: {
+            async *[Symbol.asyncIterator]() {
+              yield encoder.encode(JSON.stringify({ status: 200, headers: {} }));
+              yield encoder.encode('{"fixture":true}');
+            },
+          },
+          async send() {},
+          close() {},
+          reset() {
+            lifetime.abort();
+            finished.resolve();
+          },
+        };
+      },
+      close: () => closed.resolve(new Error("closed")),
+    };
+    const signal = new AbortController().signal;
+    const enrollment = await options.enrollment?.(signal);
+    return {
+      session,
+      ...(enrollment && (await enrollment.complete(session, "challenge", signal))),
     };
   },
 }));
 vi.mock("../account/account-api.ts", () => ({
-  accountApi: (service: URL) => {
-    calls.accountServices.push(service.origin);
-    return { readAccountToken: async () => "a.b.c" };
-  },
+  accountApi: () => ({
+    readAccountToken: async () => "a.b.c",
+    readEnvironments: async () => ({
+      environments: [
+        {
+          id: "env-1",
+          publicKey: "identity",
+          ...(fixture.withCertificate && {
+            channelKeyCertificate: { notAfter: Date.now() + 60_000 },
+          }),
+        },
+      ],
+    }),
+  }),
+  AccountSessionExpired: class extends Error {},
 }));
+vi.mock("../account/account-client.ts", () => ({ readBearer: async () => "account-session" }));
 vi.mock("../account/service-relay.ts", () => ({
-  readServiceRelay: async (service: URL) => {
-    calls.relayLookups.push(service.origin);
-    return new URL("https://relay.example.test");
+  readServiceRelay: async () => new URL("https://relay.example.test"),
+}));
+vi.mock("../security/access-scopes.ts", () => ({
+  clearMobileEnvironment: async (_lease: unknown, reason: Error) => fixture.scope.abort(reason),
+  mobileAccess: {
+    lease: (scope: object) => ({ scope, signal: fixture.scope.signal }),
+    isClosed: () => false,
   },
 }));
-vi.mock("./device-key.ts", () => ({ loadOrCreateDevice: vi.fn() }));
+vi.mock("./device-key.ts", () => ({
+  loadOrCreateDevice: async () => ({ publicKey: new Uint8Array(65) }),
+}));
 vi.mock("./device-label.ts", () => ({
   mobileDeviceLabel: () => ({ name: "Phone", kind: "phone" }),
 }));
-vi.mock("./environment-projection.ts", () => ({ resetEnvironmentProjectionStores: vi.fn() }));
 
-const { relayConnection } = await import("./relay.ts");
+const { relayConnectionFor } = await import("./relay.ts");
+const { readJson } = await import("./connection.ts");
+const { ApprovalPending } = await import("./join.ts");
+const service = new URL("https://api.example.test");
 
 afterEach(() => {
-  calls.targets.length = 0;
-  calls.paths.length = 0;
-  calls.helloStatus = 200;
-  calls.relayLookups.length = 0;
-  calls.accountServices.length = 0;
-  calls.streams.length = 0;
+  fixture.scope.abort();
+  fixture.scope = new AbortController();
+  fixture.endpoints.length = 0;
+  fixture.carrierTargets.length = 0;
+  fixture.withCertificate = true;
+  fixture.closeCode = undefined;
+  fixture.opens = 0;
+  fixture.code = "ABCD-1234";
+  fixture.revoked = false;
+  fixture.grant = undefined;
+  fixture.enrollment = undefined;
+  fixture.cancel.mockReset();
 });
 
-test("tunnels connect to the Relay origin from Service discovery, not the Service origin", async () => {
-  const service = new URL("https://api.example.test");
-  const connection = relayConnection(service, "env-1", "pin-1");
-
-  const reply = await connection.post("/api/terminals", {}, new AbortController().signal);
-
-  expect(reply.status).toBe(200);
-  expect(calls.relayLookups).toEqual(["https://api.example.test", "https://api.example.test"]);
-  expect(calls.accountServices).toEqual(["https://api.example.test"]);
-  expect(calls.targets.map((target) => target.relay.origin)).toEqual([
-    "https://relay.example.test",
-    "https://relay.example.test",
-  ]);
-  expect(calls.paths).toEqual(["/api/protocol/hello", "/api/terminals"]);
-});
-
-test("streams open the terminal records channel by default and the Chat channel message-framed", async () => {
-  const connection = relayConnection(new URL("https://api.example.test"), "env-1", "pin-1");
+test("requests and terminal, Chat, and Files share one channel on the Relay discovery origin", async () => {
+  const first = relayConnectionFor(service, "env-1");
+  expect(relayConnectionFor(service, "env-1")).toBe(first);
   const signal = new AbortController().signal;
-
-  await connection.openRecords?.("{}", signal);
-  await connection.openRecords?.("{}", signal, "conversations");
-
-  expect(calls.paths).toEqual(["/api/protocol/hello"]);
-  expect(calls.streams).toEqual([
-    { path: "/api/terminal/records", maxMessageBytes: 1024 * 1024 },
-    {
-      path: "/api/conversations/channel",
-      maxMessageBytes: 1024 * 1024,
-      downstreamFraming: "message",
-    },
+  const [reply, terminal, chat, files] = await Promise.all([
+    first.post("/api/terminals", {}, signal),
+    first.openRecords?.(signal),
+    first.openRecords?.(signal, "conversations"),
+    first.openRecords?.(signal, "files"),
   ]);
+  expect(await readJson(reply)).toEqual({ fixture: true });
+  terminal?.close();
+  chat?.close();
+  files?.close();
+  expect(fixture.carrierTargets).toEqual(["https://relay.example.test"]);
+  expect(fixture.opens).toBe(1);
+  expect(fixture.endpoints).toEqual(
+    expect.arrayContaining([
+      { path: "/api/terminals", method: "POST" },
+      { path: "/api/terminal/records", method: "UPGRADE" },
+      { path: "/api/conversations/channel", method: "UPGRADE" },
+      { path: "/api/files/channel", method: "UPGRADE" },
+    ]),
+  );
+  expect(fixture.endpoints).toHaveLength(4);
 });
 
-test("an older Computer service gets an update action before any procedure or stream opens", async () => {
-  calls.helloStatus = 404;
-  const connection = relayConnection(new URL("https://api.example.test"), "env-1", "pin-1");
-  const signal = AbortSignal.timeout(1000);
-  await expect(connection.post("/api/terminals", {}, signal)).rejects.toMatchObject({
-    name: "EnvironmentUpdateRequired",
-    action: "update_daemon",
+test.each([
+  { code: 4406, error: { name: "EnvironmentUpdateRequired", action: "update_daemon" } },
+  { code: 4404, error: { name: "RelayCloseError", code: 4404 } },
+])(
+  "pre-handshake close $code stays distinct before any procedure opens",
+  async ({ code, error }) => {
+    fixture.withCertificate = false;
+    fixture.closeCode = code;
+    const conn = relayConnectionFor(service, "env-1");
+    await expect(conn.post("/api/terminals", {}, AbortSignal.timeout(1_000))).rejects.toMatchObject(
+      error,
+    );
+    expect(fixture.opens).toBe(0);
+    expect(fixture.endpoints).toEqual([]);
+  },
+);
+
+test("retiring the Account scope prevents dispatch from existing connection objects", async () => {
+  const conn = relayConnectionFor(service, "env-1");
+  const signal = new AbortController().signal;
+  await (await conn.post("/api/terminals", {}, signal)).discard();
+  fixture.scope.abort();
+  await expect(conn.post("/api/terminals", {}, signal)).rejects.toMatchObject({
+    name: "AbortError",
   });
-  await expect(connection.openRecords?.("{}", signal)).rejects.toMatchObject({
-    action: "update_daemon",
+  expect(fixture.endpoints).toHaveLength(1);
+});
+
+test("parallel operations display one pending verification code and only explicit cancel withdraws it", async () => {
+  const conn = relayConnectionFor(service, "env-1");
+  const signal = new AbortController().signal;
+  conn.enableEnrollment?.();
+  const results = await Promise.allSettled([
+    conn.post("/api/terminals", {}, signal),
+    conn.openRecords?.(signal),
+  ]);
+  for (const result of results) {
+    expect(result).toMatchObject({
+      status: "rejected",
+      reason: { name: "ApprovalPending", waiting: { code: "ABCD-1234" } },
+    });
+  }
+  expect(fixture.opens).toBe(1);
+  expect(fixture.endpoints).toEqual([]);
+  expect(fixture.cancel).not.toHaveBeenCalled();
+
+  await conn.cancelApproval?.(signal);
+  expect(fixture.cancel).toHaveBeenCalledExactlyOnceWith(signal);
+  expect(conn.approvalStatus?.()).toEqual({ state: "expired" });
+  fixture.enrollment?.reject(new Error("withdrawn"));
+});
+
+test.each([{ state: "denied" }, { state: "expired" }] satisfies ApprovalStatus[])(
+  "reports authenticated approval $state without dispatching a feature operation",
+  async (status) => {
+    const conn = relayConnectionFor(service, "env-1");
+    conn.enableEnrollment?.();
+    await expect(conn.join(AbortSignal.timeout(1_000))).rejects.toMatchObject({
+      name: "ApprovalPending",
+    });
+    fixture.grant?.approvalChanged?.(status);
+    fixture.enrollment?.reject(new Error(status.state));
+    expect(conn.approvalStatus?.()).toEqual(status);
+    expect(fixture.endpoints).toEqual([]);
+  },
+);
+
+test("an aborted operation never dispatches and does not interrupt another operation waiting for the same approval", async () => {
+  const conn = relayConnectionFor(service, "env-1");
+  conn.enableEnrollment?.();
+  const canceled = new AbortController();
+  const abandoned = conn.post("/api/terminals", {}, canceled.signal);
+  const waiting = conn.openRecords?.(new AbortController().signal);
+  canceled.abort();
+  await expect(abandoned).rejects.toMatchObject({ name: "AbortError" });
+  await expect(waiting).rejects.toMatchObject({ name: "ApprovalPending" });
+  expect(fixture.opens).toBe(1);
+  expect(fixture.endpoints).toEqual([]);
+  expect(fixture.cancel).not.toHaveBeenCalled();
+  fixture.enrollment?.reject(new Error("closed"));
+});
+
+test("authenticated revocation fences existing connection objects and dispatches no features", async () => {
+  fixture.revoked = true;
+  const conn = relayConnectionFor(service, "env-1");
+  const signal = new AbortController().signal;
+  await expect(conn.post("/api/terminals", {}, signal)).rejects.toMatchObject({
+    reason: "device_revoked",
   });
-  expect(calls.paths).toEqual(["/api/protocol/hello", "/api/protocol/hello"]);
-  expect(calls.streams).toEqual([]);
+  await expect(conn.openRecords?.(signal)).rejects.toMatchObject({ reason: "device_revoked" });
+  expect(fixture.opens).toBe(1);
+  expect(fixture.endpoints).toEqual([]);
+});
+
+test("a replacement channel invalidates the previous pending screen's verification code", async () => {
+  const conn = relayConnectionFor(service, "env-1");
+  conn.enableEnrollment?.();
+  const signal = AbortSignal.timeout(1_000);
+  const first = await conn.join(signal).catch((error: unknown) => {
+    if (error instanceof ApprovalPending) return error.waiting;
+    throw error;
+  });
+  if (!first) throw new Error("The first channel did not request approval.");
+  fixture.enrollment?.reject(new Error("carrier lost"));
+  await vi.waitFor(() => expect(conn.approvalStatus?.()).toEqual({ state: "expired" }));
+
+  fixture.code = "ABCD-5678";
+  await expect(conn.join(signal)).rejects.toMatchObject({
+    name: "ApprovalPending",
+    waiting: { code: "ABCD-5678" },
+  });
+  expect(conn.approvalStatus?.(first)).toBeUndefined();
+  await conn.cancelApproval?.(signal, first.code);
+  expect(fixture.cancel).not.toHaveBeenCalled();
+  expect(conn.approvalStatus?.()).toMatchObject({ state: "pending" });
+  fixture.enrollment?.reject(new Error("closed"));
 });

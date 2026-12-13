@@ -11,7 +11,7 @@ import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import type { TerminalPlace } from "../terminal-link.ts";
 import { Callout, Icon, PullRefreshControl, SkeletonList, statusColor } from "../ui/index.ts";
 import { ApprovalRequests, WaitingForApproval } from "./approval-views.tsx";
-import { refusalMessages } from "./computer-screen.tsx";
+import { ComputerUpdateCallout, refusalMessages } from "./computer-screen.tsx";
 import { computerStatus } from "./computer-status.ts";
 import { NoComputerGuide } from "./no-computer-guide.tsx";
 import { buildPaneStatusLookup, type PaneStatusLookup } from "./pane-geometry.ts";
@@ -277,18 +277,17 @@ function OnlineComputerSection({
   }, [computer.id, computer.name, reconnecting, spacesSignature]);
 
   function cancel() {
-    if (cancelling) return;
+    if (cancelling || state.kind !== "waiting") return;
     setCancelling(true);
-    cancelApproval(connection, AbortSignal.timeout(10_000))
+    cancelApproval(connection, AbortSignal.timeout(10_000), state.waiting.code)
       .catch(() => undefined)
       .finally(() => {
         setCancelling(false);
-        retry();
       });
   }
 
   const headerTone: "online" | "attention" | "offline" =
-    state.kind === "waiting" || state.kind === "refused"
+    state.kind === "waiting" || state.kind === "refused" || state.kind === "update-required"
       ? "attention"
       : state.kind === "failed" || showReconnect
         ? "offline"
@@ -298,11 +297,13 @@ function OnlineComputerSection({
       ? "Needs approval"
       : state.kind === "refused"
         ? "Access refused"
-        : state.kind === "failed"
-          ? "Unreachable"
-          : showReconnect
-            ? "Reconnecting…"
-            : "cross-network relay";
+        : state.kind === "update-required"
+          ? "Update required"
+          : state.kind === "failed"
+            ? "Offline"
+            : showReconnect
+              ? "Reconnecting…"
+              : "cross-network relay";
 
   return (
     <View style={styles.section} testID={`spaces-computer-${computer.id}`}>
@@ -335,6 +336,12 @@ function OnlineComputerSection({
         <Callout tone="destructive" alert testID={`computer-refused-${computer.id}`}>
           {refusalMessages[state.reason]}
         </Callout>
+      )}
+      {state.kind === "update-required" && (
+        <ComputerUpdateCallout
+          action={state.action}
+          testID={`computer-update-required-${computer.id}`}
+        />
       )}
       {state.kind === "failed" && (
         <Callout

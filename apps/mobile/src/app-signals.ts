@@ -17,6 +17,7 @@ import {
 import { createContext, use, useEffect, useEffectEvent } from "react";
 import { AppState, Keyboard } from "react-native";
 
+import { probeMobileChannels } from "./environment/relay.ts";
 import { flushPendingMarks, OPEN_QUICK_REPLY } from "./notification-actions.ts";
 import { isBotQuestionAction, pushActionIntent } from "./push-actions.ts";
 import { CONFIRM_ACTIONS_IN_APP, decodePush, decodeWorkspacePush } from "./push-notifications.ts";
@@ -53,6 +54,7 @@ export function createAppSignals() {
       const { foreground } = store.getState();
       if (current && active !== foreground.active) {
         store.setState({ foreground: { active, resume: foreground.resume + Number(active) } });
+        if (active) probeMobileChannels();
       }
     }
     function setNetwork(next: {
@@ -66,6 +68,7 @@ export function createAppSignals() {
         store.setState({
           network: { online, reconnectEpoch: network.reconnectEpoch + Number(online) },
         });
+        if (online) probeMobileChannels();
       }
     }
     function queue(next: NotificationResponse) {

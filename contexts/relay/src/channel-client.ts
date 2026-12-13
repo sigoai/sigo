@@ -30,4 +30,4 @@ export {
   type ChannelResponseHead,
 } from "./channel-stream.ts";
 export type { ChannelTopic, TopicPublication, TopicState } from "./topic.ts";
-export { markPhase, measureTopic, type RelayPhase } from "./timing.ts";
+export { getPhases, markPhase, measureTopic, subscribePhases, type RelayPhase } from "./timing.ts";

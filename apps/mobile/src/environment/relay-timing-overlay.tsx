@@ -1,4 +1,4 @@
-import { getPhases, subscribePhases } from "@sigo/relay/client";
+import { getPhases, subscribePhases } from "@sigo/relay/channel-client";
 // oxlint-disable-next-line sigo/state -- Relay timing is a React-free diagnostics stream shared with non-UI clients.
 import { useSyncExternalStore } from "react";
 import { Text, View } from "react-native";

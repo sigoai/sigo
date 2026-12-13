@@ -1,3 +1,4 @@
+import { EnvironmentUpdateRequired } from "@sigo/environment/client";
 import type { EnvironmentStreamEvent, LocalCoreStatus } from "@sigo/environment/contract";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -77,11 +78,15 @@ vi.mock("../ui/index.ts", async () => {
       children,
       testID,
       tone,
+      action,
+      title,
     }: {
       children?: ReactNode;
       testID?: string;
       tone?: string;
-    }) => createElement("Text", { testID, tone }, children),
+      action?: unknown;
+      title?: ReactNode;
+    }) => createElement("Text", { testID, tone, action }, title, children),
     Card: "Card",
     EmptyState: "EmptyState",
     FormScrollView: "FormScrollView",
@@ -203,6 +208,42 @@ describe("ComputerScreen unified environment projection stream and failure scope
   afterEach(() => {
     resetEnvironmentProjectionStores();
     queryClient.clear();
+  });
+
+  it.each([
+    { action: "update_daemon" as const, title: "Update this computer", instruction: "sigo update" },
+    {
+      action: "update_client" as const,
+      title: "Update Sigo on this phone",
+      instruction: "latest Sigo app",
+    },
+  ])("shows local upgrade guidance for $action", async ({ action, title, instruction }) => {
+    const stream = new StreamDriver();
+    stream.fail(new EnvironmentUpdateRequired(action));
+    subscribeMock.mockImplementation((_conn: unknown, signal: AbortSignal) =>
+      stream.events(signal),
+    );
+    const renderer = createRoot({ textComponentTypes: ["Text"] });
+    act(() =>
+      renderer.render(
+        <QueryClientProvider client={queryClient}>
+          <ComputerScreen
+            service={new URL("https://example.test")}
+            environmentId="env-1"
+            computerName="MacBook Pro"
+            active
+            onOpenTerminal={vi.fn()}
+            onLeave={vi.fn()}
+          />
+        </QueryClientProvider>,
+      ),
+    );
+    await flush();
+    const callout = byTestID(renderer, "computer-update-required");
+    expect(textOf(callout)).toContain(title);
+    expect(textOf(callout)).toContain(instruction);
+    expect(callout.props.action).toBeUndefined();
+    act(() => renderer.unmount());
   });
 
   it("applies snapshots and deltas, distinguishes failure scopes, and never polls /api/terminals", async () => {

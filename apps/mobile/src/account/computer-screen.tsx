@@ -24,6 +24,7 @@ import {
   useApprovalRequests,
   useComputerAccess,
   useComputerConnectionNotice,
+  type ComputerState,
 } from "./use-computer.ts";
 
 // Opens a computer: subscribes to the unified Environment projection stream via Relay (Trusted devices connect
@@ -76,10 +77,10 @@ export function ComputerScreen({
   );
 
   function cancel() {
-    if (cancelling) return;
+    if (cancelling || state.kind !== "waiting") return;
     setCancelling(true);
     // Leave even if cancel fails: the request expires naturally after 10 minutes and issues a new code next time.
-    cancelApproval(connection, AbortSignal.timeout(10_000))
+    cancelApproval(connection, AbortSignal.timeout(10_000), state.waiting.code)
       .catch(() => undefined)
       .then(onLeave, onLeave);
   }
@@ -115,11 +116,17 @@ export function ComputerScreen({
         </Callout>
       </SpacesScrollView>
     );
+  if (state.kind === "update-required")
+    return (
+      <SpacesScrollView className="bg-surface-grouped" contentContainerClassName="p-4">
+        <ComputerUpdateCallout action={state.action} testID="computer-update-required" />
+      </SpacesScrollView>
+    );
   if (state.kind === "failed")
     return (
       <SpacesScrollView className="bg-surface-grouped" contentContainerClassName="p-4">
         <Callout tone="destructive" alert action={retryAction} testID="computer-failed">
-          {state.message ?? "Could not reach this computer. Please try again."}
+          Computer offline. Check that it is on and connected to the internet.
         </Callout>
       </SpacesScrollView>
     );
@@ -146,6 +153,25 @@ export function ComputerScreen({
       retryConnection={retry}
       onOpenTerminal={onOpenTerminal}
     />
+  );
+}
+
+export function ComputerUpdateCallout({
+  action,
+  testID,
+}: {
+  action: Extract<ComputerState, { kind: "update-required" }>["action"];
+  testID: string;
+}) {
+  return action === "update_client" ? (
+    <Callout tone="warning" alert title="Update Sigo on this phone" testID={testID}>
+      Install the latest Sigo app and reopen this computer.
+    </Callout>
+  ) : (
+    <Callout tone="warning" alert title="Update this computer" testID={testID}>
+      On the computer, install the latest Sigo Desktop app or run sigo update in a terminal. Then
+      reopen this computer on your phone.
+    </Callout>
   );
 }
 

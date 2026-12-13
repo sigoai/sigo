@@ -442,7 +442,7 @@ Coverage: 111 boards, 436 records, implemented 212, partial 137, not started 87;
 |                                                                              | screen=files / file, changes=unpreviewable                                                                                         | iOS      | —                                                                                                                   | not started                                      |
 | [iOS · Pane map](./IOSPaneMap.dc.html)                                       | —                                                                                                                                  | iOS      | —                                                                                                                   | not started                                      |
 | [iOS · Long-text editor](./IOSCompose.dc.html)                               | —                                                                                                                                  | iOS      | —                                                                                                                   | not started                                      |
-| [iOS · Spaces](./IOSSpaces.dc.html)                                          | scroll=top                                                                                                                         | iOS      | [SpacesHome](../../apps/mobile/src/account/spaces-home.tsx), fixture `manual:verify-mobile`                         | implemented · exceptions 1                       |
+| [iOS · Spaces](./IOSSpaces.dc.html)                                          | scroll=top                                                                                                                         | iOS      | [SpacesHome](../../apps/mobile/src/account/spaces-home.tsx), fixture `manual:verify-mobile`                         | implemented · exceptions 2                       |
 |                                                                              | scroll=scrolled                                                                                                                    | iOS      | [SpacesPage](../../apps/mobile/src/account/spaces-page.tsx), fixture `manual:verify-mobile`                         | implemented                                      |
 | [iOS · Space detail](./IOSSpaceDetail.dc.html)                               | tab=split / single                                                                                                                 | iOS      | [SpaceDetail](../../apps/mobile/src/account/space-detail.tsx), fixture `manual:verify-mobile`                       | implemented · exceptions 1                       |
 | [iOS · Jump search](./IOSSearch.dc.html)                                     | —                                                                                                                                  | iOS      | —                                                                                                                   | not started                                      |
@@ -477,7 +477,7 @@ Coverage: 111 boards, 436 records, implemented 212, partial 137, not started 87;
 | [State · Reconnecting](./IOSStateReconnect.dc.html)         | phase=connected / grace / reconnecting / warning | iOS      | [TerminalConnectionBanner](../../apps/mobile/src/terminal-connection-banner.tsx), fixture `manual:verify-mobile` | implemented · exceptions 1 |
 | [State · Control taken over](./IOSStateLostControl.dc.html) | —                                                | iOS      | [TerminalOtherInput](../../apps/mobile/src/terminal-other-input.tsx), fixture `manual:verify-mobile`             | implemented                |
 | [State · Stale request](./IOSStateStale.dc.html)            | —                                                | iOS      | [StaleRequestPanel](../../apps/mobile/src/inbox/stale-request.tsx), fixture `manual:verify-mobile`               | implemented                |
-| [State · Computer offline](./IOSStateOffline.dc.html)       | —                                                | iOS      | [InboxScreen](../../apps/mobile/src/inbox/inbox-screen.tsx), fixture `manual:verify-mobile`                      | implemented · exceptions 1 |
+| [State · Computer offline](./IOSStateOffline.dc.html)       | —                                                | iOS      | [InboxScreen](../../apps/mobile/src/inbox/inbox-screen.tsx), fixture `manual:verify-mobile`                      | implemented · exceptions 2 |
 
 ### iPad / Android
 
@@ -766,6 +766,7 @@ Lines marked Legacy are deviations migrated from the hand-maintained manifest: i
 ### iOS · Spaces (IOSSpaces)
 
 - Primary checkout Space rows also render live status-colored tab mini-maps when they have open tabs, and extra rows show remote hc machine status or unplaced hc run terminals; mobile connections currently show cross-network relay until LAN direct is built. Reason: Users working directly on a primary checkout without worktrees need the same live agent status visibility, remote hc machine failures and unplaced terminals must remain reachable, and mobile currently routes through the encrypted Relay (iOS scroll=top)
+- Incompatible Computers show an update-required callout with local update instructions. Reason: The Computers in the Spaces board are connected. A protocol mismatch needs update guidance before Spaces can be loaded. (SIGO-758 · iOS scroll=top)
 
 ### iOS · Space detail (IOSSpaceDetail)
 
@@ -787,6 +788,7 @@ Lines marked Legacy are deviations migrated from the hand-maintained manifest: i
 ### State · Computer offline (IOSStateOffline)
 
 - The Computer detail callout identifies the peer that needs an update on a protocol version mismatch. Reason: The Inbox offline board depicts retryable connection loss. Protocol incompatibility requires an update. (SIGO-685 · iOS)
+- Space and terminal details reuse the Computer update callout for a known protocol mismatch. Reason: Opening a Space or terminal directly still requires a compatible Computer. The offline board covers retryable failures. (SIGO-758 · iOS)
 
 ### iPad · Split view (IPadSplit)
 

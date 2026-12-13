@@ -1,3 +1,4 @@
+import type { ChannelDeviceSigner } from "@sigo/relay/channel-client";
 import { CryptoDigestAlgorithm, digestStringAsync } from "expo-crypto";
 
 import { DeviceKeyNative, type NativeDeviceKey } from "../../modules/device-key/index.ts";
@@ -65,13 +66,16 @@ function derToP1363(der: Uint8Array) {
  * Validate native boundary return value: uncompressed P-256 public key, known level, non-exportable private key; otherwise fail closed.
  * The only exception is the iOS simulator: without Secure Enclave, native falls back to a keychain software key (real devices never fall back).
  */
-function signer(alias: string, native: NativeDeviceKey): DeviceSigner {
+type NativeDeviceSigner = DeviceSigner & ChannelDeviceSigner;
+
+function signer(alias: string, native: NativeDeviceKey): NativeDeviceSigner {
   const publicKey = fromBase64(native.publicKey);
   if (publicKey.length !== 65 || publicKey[0] !== 0x04 || !LEVELS.has(native.level))
     throw new Error("Invalid device key");
   if (native.privateKeyExportable && native.level !== "simulatorKeychain")
     throw new Error("Device key is exportable");
   return {
+    publicKey,
     key: {
       kty: "EC",
       crv: "P-256",
@@ -84,14 +88,14 @@ function signer(alias: string, native: NativeDeviceKey): DeviceSigner {
 }
 
 /** Read the device key for a scope (service and environment); returns undefined if absent without creating one. */
-export async function loadDevice(scope: string): Promise<DeviceSigner | undefined> {
+export async function loadDevice(scope: string): Promise<NativeDeviceSigner | undefined> {
   const alias = await aliasFor(scope);
   const existing = await DeviceKeyNative.getKey(alias);
   return existing ? signer(alias, existing) : undefined;
 }
 
 /** Read or create the device key. Key generation is immediately persisted so retries after a lost receipt still use the same registered device. */
-export async function loadOrCreateDevice(scope: string): Promise<DeviceSigner> {
+export async function loadOrCreateDevice(scope: string): Promise<NativeDeviceSigner> {
   const existing = await loadDevice(scope);
   if (existing) return existing;
   const alias = await aliasFor(scope);
