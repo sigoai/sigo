@@ -112,10 +112,10 @@ test("compiled Web links open the exact Workspace, Task, Document, and Project w
       state: { platform: "web", state: "editing" },
       theme: "light",
     });
-    await openResource(["project", "view", "Quarterly refresh"], "project", project.id);
+    const projectReference = `quarterly-refresh-${project.shortId}`;
+    await openResource(["project", "view", "Quarterly refresh"], "project", projectReference);
     await expect(page.getByRole("heading", { name: "Quarterly refresh" })).toBeVisible();
     await expect(page.getByText("Update the fleet")).toBeVisible();
-    const projectReference = `quarterly-refresh-${project.shortId}`;
     await expect(page).toHaveURL(new RegExp(`project=${projectReference}(?:&|$)`));
     await page.getByRole("link", { name: "Projects", exact: true }).click();
     await page.keyboard.press(process.platform === "darwin" ? "Meta+k" : "Control+k");

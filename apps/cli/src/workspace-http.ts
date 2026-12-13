@@ -8,11 +8,12 @@ import {
 import { resolveTaskByIdentifier } from "@sigo/tasks/client";
 import {
   TASKS_COLLECTION,
-  TASK_COMMENTS_COLLECTION,
+  GET_TASK_CONTEXT_QUERY,
   TASK_STATUSES_COLLECTION,
   selectTaskRows,
   taskRowSchema,
-  taskCommentSchema,
+  taskContextSchema,
+  taskProjectProgress,
   taskStatusRowSchema,
 } from "@sigo/tasks/contract";
 import { createWorkspaceHttpClient } from "@sigo/workspaces/client";
@@ -36,6 +37,7 @@ import { z } from "zod";
 import { resolveAccount } from "./account-session.ts";
 import type { CliContext } from "./context.ts";
 import { CliFailure } from "./output.ts";
+import { referenceControlCharacters } from "./reference-grammar.ts";
 import { readWorkspaceDefault, saveWorkspaceDefault } from "./workspace-default.ts";
 
 type LiveReply<T> = T extends { cache: unknown } ? Omit<T, "cache"> & { cache: null } : T;
@@ -102,7 +104,7 @@ async function readLiveProjects(
     return {
       type: "project_list",
       workspace,
-      projects: sortWorkspaceProjects(projects),
+      projects: sortWorkspaceProjects(projects.filter(({ deletedAt }) => deletedAt === null)),
       cache: null,
     };
   const [project, another] = matchingWorkspaceProjects(projects, action.reference);
@@ -112,7 +114,15 @@ async function readLiveProjects(
       "No unique Project matches that reference. Use a Project ID from the list.",
       "sigo project list",
     );
-  return { type: "project_view", workspace, project, cache: null };
+  const tasks = rows(TASKS_COLLECTION).map((entry) => taskRowSchema.parse(entry));
+  const statuses = rows(TASK_STATUSES_COLLECTION).map((entry) => taskStatusRowSchema.parse(entry));
+  return {
+    type: "project_view",
+    workspace,
+    project,
+    progress: taskProjectProgress(project.id, tasks, statuses),
+    cache: null,
+  };
 }
 
 async function readLiveTasks(
@@ -120,28 +130,22 @@ async function readLiveTasks(
   workspace: Workspace,
   action: Extract<WorkspaceReplicaRead, { action: "task_list" | "task_view" }>,
 ): Promise<WorkspaceReply> {
+  if (action.action === "task_view") {
+    const { result } = await workspaceHttpClient(account, workspace.id).query(
+      {
+        type: GET_TASK_CONTEXT_QUERY,
+        payload:
+          action.taskId === undefined ? { number: action.number } : { taskId: action.taskId },
+      },
+      { signal: AbortSignal.timeout(5000) },
+    );
+    const detail = taskContextSchema.nullable().parse(result);
+    if (!detail) throw new CliFailure("usage", "No Task matches that reference.", "sigo task list");
+    return { type: "task_view", workspace, ...detail, cache: null };
+  }
   const rows = await readLiveWorkspaceCollections(account, workspace.id);
   const statuses = rows(TASK_STATUSES_COLLECTION).map((entry) => taskStatusRowSchema.parse(entry));
   const tasks = rows(TASKS_COLLECTION).map((entry) => taskRowSchema.parse(entry));
-  if (action.action === "task_view") {
-    const task = tasks.find(
-      (entry) =>
-        (action.taskId === undefined
-          ? entry.number === action.number
-          : entry.id === action.taskId) && entry.deletedAt === null,
-    );
-    if (!task) throw new CliFailure("usage", "No Task matches that reference.", "sigo task list");
-    return {
-      type: "task_view",
-      workspace,
-      task,
-      status: statuses.find((status) => status.id === task.statusId) ?? null,
-      comments: rows(TASK_COMMENTS_COLLECTION)
-        .map((entry) => taskCommentSchema.parse(entry))
-        .filter((comment) => comment.taskId === task.id),
-      cache: null,
-    };
-  }
   return {
     type: "task_list",
     workspace,
@@ -232,8 +236,10 @@ export async function readWorkspaceHttp(
         if (["INVALID_MUTATION", "CONFLICT", "NOT_FOUND", "FORBIDDEN"].includes(error.code))
           throw new CliFailure(
             "usage",
-            "The Service rejected the Workspace write. Check the inputs and current data.",
-            "sigo task list",
+            action.mutation.type.startsWith("projects.")
+              ? error.message.replaceAll(referenceControlCharacters, " ")
+              : "The Service rejected the Workspace write. Check the inputs and current data.",
+            action.mutation.type.startsWith("projects.") ? "sigo project list" : "sigo task list",
           );
         if (error.code === "UNAUTHORIZED")
           throw new CliFailure("sign_in_required", "Sign in to your Sigo account.", "sigo login");

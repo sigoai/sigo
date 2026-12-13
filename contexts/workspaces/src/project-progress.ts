@@ -1,8 +1,16 @@
+import { z } from "zod";
+
 export interface ProjectProgress {
   readonly completed: number;
   readonly total: number;
   readonly ratio: number | null;
 }
+
+export const projectProgressSchema: z.ZodType<ProjectProgress> = z.strictObject({
+  completed: z.number().int().nonnegative(),
+  total: z.number().int().nonnegative(),
+  ratio: z.number().min(0).max(1).nullable(),
+});
 
 /** Counts Tasks by status category. An empty or all-canceled Project has no progress ratio. */
 export function calculateProjectProgress(categories: Iterable<string>): ProjectProgress {

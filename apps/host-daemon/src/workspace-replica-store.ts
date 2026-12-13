@@ -7,6 +7,7 @@ import {
   runNamespaceMigrations,
   type SqliteExecutor,
 } from "@sigo/sqlite-store";
+import { taskProjectProgress } from "@sigo/tasks/contract";
 import { workspaceSchema, type Workspace, type WorkspaceRole } from "@sigo/workspaces/contract";
 import { z } from "zod";
 
@@ -397,13 +398,25 @@ export function openWorkspaceReplicaStore(
         );
       }
       if (input.action === "project_list" || input.action === "project_view") {
-        return (
-          readProjectedProjects(db, id, scope.accountId, workspace, checkpoint, input) ?? {
+        const result = readProjectedProjects(db, id, scope.accountId, workspace, checkpoint, input);
+        if (!result)
+          return {
             type: "error",
             code: "usage",
             message: "No unique Project matches that reference. Use a Project ID from the list.",
-          }
-        );
+          };
+        if (result.type === "project_list") return result;
+        const detail = readProjectedTasks(db, id, scope.accountId, workspace, checkpoint, {
+          action: "task_list",
+          id: workspace.id,
+          filters: {},
+        });
+        return detail?.type === "task_list"
+          ? {
+              ...result,
+              progress: taskProjectProgress(result.project.id, detail.tasks, detail.statuses),
+            }
+          : result;
       }
       return (
         readProjectedTasks(db, id, scope.accountId, workspace, checkpoint, input) ?? {

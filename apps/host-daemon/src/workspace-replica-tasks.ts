@@ -4,6 +4,8 @@ import {
   TASK_STATUSES_COLLECTION,
   TASKS_COLLECTION,
   formatTaskIdentifier,
+  effectiveTaskProjectId,
+  taskProjectContext,
   createTaskResultSchema,
   selectTaskRows,
   taskRowSchema,
@@ -21,6 +23,7 @@ import {
 } from "./workspace-replica-contract.ts";
 import { optimisticTaskComments, optimisticTaskRows } from "./workspace-replica-optimistic.ts";
 import { mutationOverlay } from "./workspace-replica-outbox.ts";
+import { readProjectedProjectRows } from "./workspace-replica-projects.ts";
 
 export const taskProjectionMigration = {
   version: 2,
@@ -134,13 +137,29 @@ export function readProjectedTasks(
         return match.success && match.data.task.number === input.number;
       })?.mutation.payload.id;
     if (!targetId) return;
-    const task = optimisticTaskRows(
-      base ? [base] : [],
-      statuses,
-      overlay.filter((entry) => entry.mutation.payload.id === targetId),
-      accountId,
-    )[0];
+    const projectTask = (id: string, current: TaskRow | undefined) =>
+      optimisticTaskRows(
+        current ? [current] : [],
+        statuses,
+        overlay.filter((entry) => entry.mutation.payload.id === id),
+        accountId,
+      )[0];
+    const task = projectTask(targetId, base);
     if (!task || task.deletedAt !== null) return;
+    const projectId = effectiveTaskProjectId(task, (id) => {
+      const parent = tx.get(
+        "SELECT data FROM replica_entities WHERE scope_id = ? AND workspace_id = ? AND collection = ? AND id = ?",
+        scope,
+        workspace.id,
+        TASKS_COLLECTION,
+        id,
+      );
+      return projectTask(id, parent && replicaTask(workspace, parent));
+    });
+    const project =
+      projectId === null
+        ? null
+        : readProjectedProjectRows(tx, scope, accountId, workspace, checkpoint, projectId)[0];
     const comments = tx
       .all(
         `SELECT data FROM replica_entities WHERE scope_id = ? AND workspace_id = ? AND collection = ?
@@ -154,7 +173,9 @@ export function readProjectedTasks(
     return {
       type: "task_view",
       workspace,
-      task,
+      task: { ...task, projectId },
+      project: taskProjectContext(project),
+      contentTrust: "untrusted",
       status: statuses.find((item) => item.id === task.statusId) ?? null,
       comments: optimisticTaskComments(comments, overlay, task.id, accountId),
       cache,
@@ -168,15 +189,22 @@ export function readProjectedTasks(
       TASKS_COLLECTION,
     )
     .map((raw) => replicaTask(workspace, raw));
+  const projected = optimisticTaskRows(tasks, statuses, overlay, accountId);
+  const byId = new Map(projected.map((task) => [task.id, task]));
+  const effectiveRows: TaskRow[] = [];
+  for (const task of projected) {
+    const projectId =
+      task.parentTaskId === null
+        ? task.projectId
+        : effectiveTaskProjectId(task, (id) => byId.get(id));
+    effectiveRows.push(projectId === task.projectId ? task : { ...task, projectId });
+  }
   return {
     type: "task_list",
     workspace,
-    tasks: selectTaskRows(
-      optimisticTaskRows(tasks, statuses, overlay, accountId),
-      statuses,
-      input.filters,
-      accountId,
-    ).map((task) => replicaTaskListRowSchema.parse(task)),
+    tasks: selectTaskRows(effectiveRows, statuses, input.filters, accountId).map((task) =>
+      replicaTaskListRowSchema.parse(task),
+    ),
     statuses,
     cache,
   };

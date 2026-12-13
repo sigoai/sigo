@@ -1201,4 +1201,4 @@ export {
   type WorkspaceSyncStateSnapshot,
 } from "./use-workspace-sync.ts";
 
-export { calculateProjectProgress, type ProjectProgress } from "./project-progress.ts";
+export { calculateProjectProgress, type ProjectProgress } from "../project-progress.ts";

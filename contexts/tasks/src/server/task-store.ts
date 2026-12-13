@@ -18,6 +18,7 @@ import {
   DEFAULT_TASK_STATUSES,
   DELETE_TASK_MUTATION,
   GET_DELETED_TASK_INFO_QUERY,
+  GET_TASK_CONTEXT_QUERY,
   LIST_PROJECT_TASK_COMPLETIONS_QUERY,
   LIST_TASK_EVENTS_QUERY,
   MARKED_ACCEPTED_WITHOUT_REVIEW_NOTE,
@@ -36,12 +37,14 @@ import {
   formatOwnerClearedNote,
   formatTaskIdentifier,
   getDeletedTaskInfoInputSchema,
+  getTaskContextInputSchema,
   listProjectTaskCompletionsInputSchema,
   listTaskEventsInputSchema,
   resolveTaskByNumberInputSchema,
   restoreTaskInputSchema,
   taskDescriptionSourceSchema,
   taskCommentSchema,
+  taskProjectContext,
   taskEventKindSchema,
   taskPrioritySchema,
   taskRestoreDeadline,
@@ -54,6 +57,7 @@ import {
   type ResolveTaskByNumberResult,
   type TaskEvent,
   type TaskComment,
+  type TaskContext,
   type TaskEventKind,
   type TaskRow,
   type TaskStatusRow,
@@ -1023,6 +1027,40 @@ function handleCommentTask(
   return { comment };
 }
 
+function handleGetTaskContextQuery(
+  ctx: WorkspaceQueryContext,
+  payload: unknown,
+): TaskContext | null {
+  const parsed = getTaskContextInputSchema.safeParse(payload);
+  if (!parsed.success) {
+    throw new WorkspaceStoreError("INVALID_MUTATION", "Use a Task ID or number.");
+  }
+  const { taskId, number } = parsed.data;
+  const row = ctx.store.get(
+    `SELECT ${TASK_SELECT_COLUMNS} FROM tasks WHERE ${taskId === undefined ? "number" : "id"} = ?`,
+    taskId ?? number ?? null,
+  );
+  if (!row) return null;
+  const record = storedTaskRowSchema.parse(row);
+  if (record.deleted_at !== null) return null;
+  const projectId = projectForTask(ctx.store, record);
+  return {
+    task: toTaskRow(record, ctx.workspaceKey, projectId),
+    status: readStatusById(ctx.store, record.status_id),
+    comments: ctx.store
+      .all(
+        `SELECT id, task_id AS taskId, body, author_id AS authorId, created_at AS createdAt
+       FROM task_comments WHERE task_id = ? ORDER BY created_at, id`,
+        record.id,
+      )
+      .map((comment) => taskCommentSchema.parse(comment)),
+    project: taskProjectContext(
+      projectId === null ? null : readActiveProject(ctx.store, projectId),
+    ),
+    contentTrust: "untrusted",
+  };
+}
+
 function handleGetDeletedInfoQuery(
   ctx: WorkspaceQueryContext,
   rawPayload: unknown,
@@ -1144,6 +1182,7 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
       [LIST_TASK_EVENTS_QUERY]: handleListEventsQuery,
       [LIST_PROJECT_TASK_COMPLETIONS_QUERY]: handleProjectCompletionsQuery,
       [GET_DELETED_TASK_INFO_QUERY]: handleGetDeletedInfoQuery,
+      [GET_TASK_CONTEXT_QUERY]: handleGetTaskContextQuery,
       [RESOLVE_TASK_BY_NUMBER_QUERY]: handleResolveByNumberQuery,
     },
     bodyAdapters: [

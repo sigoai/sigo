@@ -316,11 +316,15 @@ const document = buildRouteMap({
   },
 });
 
-const projectArgument = { ...textFlag("Project name or ID."), placeholder: "project" } as const;
+const projectArgument = {
+  ...textFlag("Project name, ID, or short reference."),
+  placeholder: "project",
+} as const;
 const projectFields = {
   ...workspaceWriteFlags,
   summary: { ...textFlag("One-line Project summary."), optional: true },
   icon: { ...textFlag("Project icon name, or none."), optional: true },
+  color: { ...textFlag("Project color token (tile-1 to tile-4)."), optional: true },
   status: {
     ...textFlag("Backlog, Planned, In progress, Paused, Completed, or Canceled."),
     optional: true,
@@ -341,7 +345,7 @@ const project = buildRouteMap({
       { flags: { workspace: workspaceFlag } },
     ),
     view: command<WorkspaceFlags & WebFlags, [string?]>(
-      "Show a Project by name or ID.",
+      "Show a Project and its Markdown brief.",
       () => import("./workspace-project-command.ts").then((module) => module.projectView),
       {
         flags: { workspace: workspaceFlag, web },
@@ -364,6 +368,22 @@ const project = buildRouteMap({
       () => import("./workspace-project-command.ts").then((module) => module.projectEdit),
       {
         flags: { ...projectFields, name: { ...textFlag("New Project name."), optional: true } },
+        positional: { kind: "tuple", parameters: [projectArgument] },
+      },
+    ),
+    delete: command<WorkspaceFlags & { noWait: boolean; yes: boolean }, [string]>(
+      "Delete a Project. It can be restored for 30 days.",
+      () => import("./workspace-project-command.ts").then((module) => module.projectDelete),
+      {
+        flags: { ...workspaceWriteFlags, yes },
+        positional: { kind: "tuple", parameters: [projectArgument] },
+      },
+    ),
+    restore: command<WorkspaceFlags & { noWait: boolean }, [string]>(
+      "Restore a deleted Project.",
+      () => import("./workspace-project-command.ts").then((module) => module.projectRestore),
+      {
+        flags: workspaceWriteFlags,
         positional: { kind: "tuple", parameters: [projectArgument] },
       },
     ),

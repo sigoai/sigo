@@ -1910,6 +1910,8 @@ export {
   PROJECT_STATUS_LABELS,
   UPDATE_PROJECT_MUTATION,
   canRestoreProject,
+  canonicalProjectRepositorySchema,
+  canonicalWorkspaceProjectSchema,
   createProjectInputSchema,
   deletedProjectMessage,
   createWorkspaceProject,
@@ -1943,3 +1945,9 @@ export {
   resolvedProjectLinkSchema,
   type ResolvedProjectLink,
 } from "./project-links.ts";
+
+export {
+  calculateProjectProgress,
+  projectProgressSchema,
+  type ProjectProgress,
+} from "./project-progress.ts";

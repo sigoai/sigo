@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { workspaceColorSchema, type WorkspaceColor } from "./domain/workspace-color.ts";
+import { findLinkedProject } from "./project-links.ts";
 
 export const PROJECTS_COLLECTION = "projects";
 export const PROJECT_EVENTS_COLLECTION = "project_events";
@@ -121,6 +122,12 @@ export const projectRepositorySchema: z.ZodType<string, string> = z
     ctx.addIssue({ code: "custom", message: "Enter a repository Git remote." });
     return z.NEVER;
   });
+export const canonicalProjectRepositorySchema: z.ZodString = z
+  .string()
+  .min(1)
+  .max(512)
+  .refine((value) => normalizeProjectRepository(value) === value);
+
 const projectRepositoriesSchema = z
   .array(projectRepositorySchema)
   .max(20)
@@ -220,34 +227,39 @@ const projectFields = {
   repositories: projectRepositoriesSchema,
 };
 
-export const workspaceProjectSchema: z.ZodType<WorkspaceProject> = z
-  .strictObject({
-    id: z.uuid(),
-    shortId: z
-      .string()
-      .regex(/^[0-9a-f]{12}$/)
-      .optional(),
-    name: projectNameSchema,
-    ...projectFields,
-    color: workspaceColorSchema.default("tile-1"),
-    briefMarkdown: z.string().default(""),
-    repositories: z
-      .array(
-        z
-          .string()
-          .min(1)
-          .max(512)
-          .refine((value) => normalizeProjectRepository(value) === value),
-      )
-      .max(20),
-    createdBy: projectAccountIdSchema.nullable().default(null),
-    createdAt: projectTimeSchema,
-    updatedAt: projectTimeSchema,
-    startedAt: projectTimeSchema.nullable().default(null),
-    closedAt: projectTimeSchema.nullable().default(null),
-    deletedAt: projectTimeSchema.nullable().default(null),
-    deletedBy: projectAccountIdSchema.nullable().default(null),
-    deletedByName: z.string().nullable().default(null),
+const projectShortIdSchema = z.string().regex(/^[0-9a-f]{12}$/);
+
+const projectRecordSchema = z.strictObject({
+  id: z.uuid(),
+  shortId: projectShortIdSchema,
+  name: projectNameSchema,
+  ...projectFields,
+  briefMarkdown: z.string(),
+  repositories: z.array(canonicalProjectRepositorySchema).max(20),
+  createdBy: projectAccountIdSchema.nullable(),
+  createdAt: projectTimeSchema,
+  updatedAt: projectTimeSchema,
+  startedAt: projectTimeSchema.nullable(),
+  closedAt: projectTimeSchema.nullable(),
+  deletedAt: projectTimeSchema.nullable(),
+  deletedBy: projectAccountIdSchema.nullable(),
+  deletedByName: z.string().nullable(),
+});
+
+/** Validates a Project already normalized for consumers, including the CLI JSON Schema. */
+export const canonicalWorkspaceProjectSchema: z.ZodType<WorkspaceProject> = projectRecordSchema;
+
+export const workspaceProjectSchema: z.ZodType<WorkspaceProject> = projectRecordSchema
+  .extend({
+    shortId: projectShortIdSchema.optional(),
+    color: projectFields.color.default("tile-1"),
+    briefMarkdown: projectRecordSchema.shape.briefMarkdown.default(""),
+    createdBy: projectRecordSchema.shape.createdBy.default(null),
+    startedAt: projectRecordSchema.shape.startedAt.default(null),
+    closedAt: projectRecordSchema.shape.closedAt.default(null),
+    deletedAt: projectRecordSchema.shape.deletedAt.default(null),
+    deletedBy: projectRecordSchema.shape.deletedBy.default(null),
+    deletedByName: projectRecordSchema.shape.deletedByName.default(null),
   })
   .transform((project) => ({ ...project, shortId: project.shortId ?? projectShortId(project.id) }));
 
@@ -317,6 +329,9 @@ export function matchingWorkspaceProjects(
   reference: string,
 ): WorkspaceProject[] {
   const normalized = reference.toLowerCase();
-  const exact = projects.find((project) => project.id === normalized);
-  return exact ? [exact] : projects.filter((project) => project.name.toLowerCase() === normalized);
+  const exact = findLinkedProject(projects, normalized);
+  if (exact) return [exact];
+  const matchingNames = projects.filter((project) => project.name.toLowerCase() === normalized);
+  const active = matchingNames.filter((project) => project.deletedAt === null);
+  return active.length ? active : matchingNames;
 }
