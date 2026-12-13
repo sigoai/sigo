@@ -59,6 +59,8 @@ const doctorCheck = {
     "permissions",
     "version",
     "linger",
+    "runtime",
+    "startup",
   ]),
   code: z.string(),
   message: z.string(),

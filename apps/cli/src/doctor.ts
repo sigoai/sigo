@@ -1,3 +1,6 @@
+import { homedir } from "node:os";
+import { basename, dirname } from "node:path";
+
 import { environmentHello, type HostDaemonDiagnostics } from "@sigo/environment/contract";
 import { EnvironmentUpdateRequired } from "@sigo/environment/protocol-session";
 import {
@@ -5,6 +8,7 @@ import {
   readNativeDaemonStatus,
   UnsafeNativeSocket,
 } from "@sigo/host-daemon/protocol-client";
+import { readStartupHealth } from "@sigo/host-daemon/startup-health";
 
 import cli from "../package.json" with { type: "json" };
 import { exitCodes } from "./codes.ts";
@@ -13,6 +17,8 @@ import type { DoctorCheck } from "./contract.ts";
 import { daemonRegistration, missing } from "./daemon-registration.ts";
 import { accountChecks } from "./doctor-account.ts";
 import { fail, pass, skip } from "./doctor-check.ts";
+import { compareRuntimeVersions, runtimeVersionSchema } from "./runtime-manifest.ts";
+import { currentRuntime } from "./runtime-store.ts";
 import { serviceManager, systemdLinger } from "./service-manager.ts";
 
 const timeoutMs = 1500;
@@ -32,7 +38,58 @@ const labels: Record<DoctorCheck["id"], string> = {
   permissions: "Socket permissions",
   version: "Protocol and version",
   linger: "Linux linger",
+  runtime: "Runtime selection",
+  startup: "Service startup",
 };
+
+async function runtimeCheck(release: string | undefined): Promise<DoctorCheck> {
+  const id = "runtime";
+  if (!release)
+    return skip(id, "development_build", "This Sigo build does not use the runtime store.", update);
+  let selected: string;
+  try {
+    selected = basename(dirname(await currentRuntime(homedir())));
+  } catch {
+    return fail(id, "runtime_unavailable", "No usable Sigo runtime is selected.", update);
+  }
+  const parsed = runtimeVersionSchema.safeParse(selected);
+  if (!parsed.success)
+    return fail(
+      id,
+      "runtime_unavailable",
+      "The selected Sigo runtime has no valid version.",
+      update,
+    );
+  if (compareRuntimeVersions(parsed.data, release) < 0)
+    return fail(
+      id,
+      "runtime_outdated",
+      `The Host daemon runs Sigo ${parsed.data}, older than this CLI (${release}).`,
+      update,
+    );
+  return pass(id, "runtime_current", `The Host daemon runs Sigo ${parsed.data}.`);
+}
+
+function startupCheck(directory: string): DoctorCheck {
+  const id = "startup";
+  let health: ReturnType<typeof readStartupHealth>;
+  try {
+    health = readStartupHealth(directory);
+  } catch {
+    return fail(id, "startup_unreadable", "The startup record could not be read.", logs);
+  }
+  if (!health)
+    return skip(id, "no_record", "No managed Host daemon start has been recorded.", start);
+  if (health.outcome === "serving")
+    return pass(id, "serving", `Sigo ${health.version} started successfully.`);
+  const since = new Date(health.firstFailureAt).toISOString();
+  return fail(
+    id,
+    "startup_failing",
+    `Sigo ${health.version} failed to start ${health.consecutiveFailures} times since ${since}: ${health.message}`,
+    logs,
+  );
+}
 
 async function registrationCheck(directory: string): Promise<DoctorCheck> {
   const id = "daemon_registration";
@@ -378,8 +435,12 @@ export async function doctor(
       lingerCheck(),
       registration,
     ]);
+  const runtime = await runtimeCheck(context.runtime.release?.version);
+  const startup = startupCheck(context.stateDirectory);
   const checks = [
     registered,
+    runtime,
+    startup,
     daemon,
     core,
     relay,

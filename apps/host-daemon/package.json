@@ -29,6 +29,11 @@
       "types": "./src/instance-lock.ts",
       "import": "./dist/instance-lock.js"
     },
+    "./startup-health": {
+      "@sigo/source": "./src/startup-health.ts",
+      "types": "./src/startup-health.ts",
+      "import": "./dist/startup-health.js"
+    },
     "./notices": {
       "@sigo/source": "./src/notices.ts",
       "types": "./src/notices.ts",

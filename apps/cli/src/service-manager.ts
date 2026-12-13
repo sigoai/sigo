@@ -5,6 +5,8 @@ import { basename, dirname } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 
+import { readStartupHealth } from "@sigo/host-daemon/startup-health";
+
 import { hasDefinition, missing, type DaemonRegistration } from "./daemon-registration.ts";
 import { CliFailure } from "./output.ts";
 
@@ -239,6 +241,9 @@ function launchd(registration: DaemonRegistration): ServiceManager {
       await requireSuccess(launchctl, ["bootstrap", domain, registration.definition], "register");
     else if (!parsePid(/^\s*pid = (\d+)$/m.exec(loaded)?.[1]))
       await requireSuccess(launchctl, ["kickstart", target], "start");
+    // A daemon backing off after failed starts is alive but not serving; retry it now.
+    else if (backingOff(registration))
+      await requireSuccess(launchctl, ["kickstart", "-k", target], "start");
   };
   const bootout = async () => {
     const loaded = await query();
@@ -270,6 +275,10 @@ function launchd(registration: DaemonRegistration): ServiceManager {
   };
 }
 
+function backingOff({ stateDirectory }: DaemonRegistration): boolean {
+  return readStartupHealth(stateDirectory)?.outcome === "failed";
+}
+
 function systemd(registration: DaemonRegistration): ServiceManager {
   const name = basename(registration.definition);
   return {
@@ -282,7 +291,9 @@ function systemd(registration: DaemonRegistration): ServiceManager {
         await requireSuccess(systemctl, ["daemon-reload"], "reload");
     },
     async start() {
-      await requireSuccess(systemctl, ["start", name], "start");
+      // A daemon backing off after failed starts is alive but not serving; retry it now.
+      const action = backingOff(registration) ? "restart" : "start";
+      await requireSuccess(systemctl, [action, name], "start");
     },
     async stop() {
       await requireSuccess(systemctl, ["stop", name], "stop");

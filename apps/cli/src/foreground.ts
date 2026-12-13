@@ -1,10 +1,16 @@
 import { once } from "node:events";
 import { homedir } from "node:os";
 import { isAbsolute } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 
 import { LOCAL_TOKEN_TTL_MS } from "@sigo/access/server";
 import { describeHostDaemonHolder, type CoreReport } from "@sigo/environment/contract";
 import { startHostDaemon } from "@sigo/host-daemon/daemon";
+import {
+  recordStartupFailure,
+  recordStartupServing,
+  startupRetryDelayMs,
+} from "@sigo/host-daemon/startup-health";
 import { z } from "zod";
 
 import cli from "../package.json" with { type: "json" };
@@ -55,6 +61,36 @@ function describeCore(report: CoreReport): string {
   return `Could not connect to core (${source}). Will retry on demand.`;
 }
 
+/**
+ * Record a managed start failure and hold the process before it exits, so repeated failures back
+ * off instead of restarting at the service manager's fixed throttle (ADR-0066). A stop or restart
+ * request ends the wait immediately.
+ */
+async function backOffAfterFailure(
+  { output, stateDirectory }: CliContext,
+  version: string,
+  message: string,
+  signal: AbortSignal,
+) {
+  let consecutiveFailures: number;
+  try {
+    ({ consecutiveFailures } = recordStartupFailure(stateDirectory, {
+      version,
+      message,
+      now: Date.now(),
+    }));
+  } catch {
+    // Without a writable record there is no streak to back off from; report the start failure.
+    return;
+  }
+  const wait = startupRetryDelayMs(consecutiveFailures);
+  if (wait === 0) return;
+  output.progress(
+    `The Computer service failed to start ${consecutiveFailures} times in a row. Retrying in ${Math.round(wait / 1000)} s.`,
+  );
+  await delay(wait, undefined, { signal }).catch(() => undefined);
+}
+
 export async function foreground(context: CliContext): Promise<void> {
   const { output, runtime, stateDirectory } = context;
   const coreSockets = readSockets();
@@ -66,6 +102,8 @@ export async function foreground(context: CliContext): Promise<void> {
   if (inboxSnoozeMs !== undefined && !(Number.isInteger(inboxSnoozeMs) && inboxSnoozeMs > 0))
     throw new CliFailure("usage", "Invalid SIGO_INBOX_SNOOZE_MS. Use a positive integer.", next);
 
+  const managed = process.env.SIGO_DAEMON_MANAGED === "1";
+  const version = runtime.release?.version ?? cli.version;
   const shutdown = new AbortController();
   const stopping = once(shutdown.signal, "abort");
   const requestStop = () => shutdown.abort();
@@ -86,7 +124,7 @@ export async function foreground(context: CliContext): Promise<void> {
           watchCurrent: Boolean(runtime.release?.key) || process.env.SIGO_DAEMON_MANAGED === "1",
         },
       }),
-      appVersion: runtime.release?.version ?? cli.version,
+      appVersion: version,
       allowRemoteWrites: (process.env.SIGO_ALLOW_REMOTE_WRITES ?? "1") === "1",
       ...(runtime.release?.key && { updateRuntime: () => updateLocalRuntime(context) }),
       stateDirectory,
@@ -101,8 +139,9 @@ export async function foreground(context: CliContext): Promise<void> {
       }),
       ...(inboxSnoozeMs !== undefined && { inboxSnoozeMs }),
       ...(output.json && { log: (message) => output.progress(message) }),
-    }).catch((error: unknown) => {
+    }).catch(async (error: unknown) => {
       const reason = error instanceof Error ? error.message : String(error);
+      if (managed) await backOffAfterFailure(context, version, reason, shutdown.signal);
       throw new CliFailure("failed", `Could not start the Computer service. ${reason}`, next);
     });
     if (result.kind === "already_running")
@@ -113,6 +152,7 @@ export async function foreground(context: CliContext): Promise<void> {
       );
 
     const { hostDaemon } = result;
+    if (managed) recordStartupServing(stateDirectory, { version, now: Date.now() });
     const upgrade = () => {
       void hostDaemon.upgradeWorkers?.().catch((error: unknown) => output.progress(String(error)));
     };
