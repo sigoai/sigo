@@ -36,6 +36,7 @@ function createTestEnv(initialNow = 1_700_000_000_000) {
   let now = initialNow;
   let botBusy = false;
   let quotaExhausted = false;
+  let failNextExecute = false;
   let currentReading: ConditionReading = {
     value: 3,
     fingerprint: "3",
@@ -46,6 +47,7 @@ function createTestEnv(initialNow = 1_700_000_000_000) {
   const executedTurns: Array<{
     botId: string;
     routineId: string;
+    operationId: string;
     modelSlot: string;
     view: RoutineViewResult;
     triggerSummary: string;
@@ -71,10 +73,15 @@ function createTestEnv(initialNow = 1_700_000_000_000) {
         recentUserMessages: [{ seq: 1, text: "Watch Sentry errors", createdAt: now - 1000 }],
         skillCatalogPrompt: "- /sentry-hotfix: Patch Sentry alerts",
       }),
-      executeRoutineTurn: async ({ botId, routine, view, triggerSummary }) => {
+      executeRoutineTurn: async ({ botId, routine, view, operationId, triggerSummary }) => {
+        if (failNextExecute) {
+          failNextExecute = false;
+          throw new Error("Simulated Runtime crash during routine execution");
+        }
         executedTurns.push({
           botId,
           routineId: routine.id,
+          operationId,
           modelSlot: routine.modelSlot,
           view,
           triggerSummary,
@@ -130,6 +137,9 @@ function createTestEnv(initialNow = 1_700_000_000_000) {
     },
     setQuotaExhausted: (exhausted: boolean) => {
       quotaExhausted = exhausted;
+    },
+    setFailNextExecute: (fail: boolean) => {
+      failNextExecute = fail;
     },
     setReading: (value: number) => {
       currentReading = {
@@ -523,5 +533,103 @@ describe("RoutineService end-to-end behavior", () => {
 
     source.sqlite.close();
     dest.sqlite.close();
+  });
+
+  test("preserves queued and immediate webhook deliveries across execution crashes with deterministic operationIds and dedup", async () => {
+    const env = createTestEnv(1_700_000_000_000);
+    const created = await env.service.createRoutine({
+      botId: "bot_durable",
+      name: "Durable hook",
+      instructions: "Handle webhook reliably.",
+      trigger: { kind: "webhook" },
+    });
+    const meta = env.service.getWebhookEndpointPublicMeta(created.routine.id)!;
+
+    const makeDelivery = async (deliveryId: string, headerId: string, body: string) => {
+      const bytes = Buffer.from(body, "utf8");
+      const box = await sealWebhookPayload({
+        ingressPublicKey: meta.ingressPublicKey,
+        routeId: meta.routeId,
+        payload: {
+          method: "POST",
+          path: "/wh/redacted",
+          query: "",
+          headers: { "x-github-delivery": headerId },
+          bodyBase64: encodeBase64(new Uint8Array(bytes)),
+          receivedAt: env.getNow(),
+        },
+      });
+      return {
+        deliveryId,
+        routeId: meta.routeId,
+        botId: "bot_durable",
+        receivedAt: env.getNow(),
+        box,
+      } satisfies SealedWebhookDelivery;
+    };
+
+    // 1. Coalesce a delivery while busy, then simulate a crash during flushCoalescedDeliveries.
+    env.setBotBusy(true);
+    const queuedDelivery = await makeDelivery("del-queued-1", "gh-q-1", '{"step":1}');
+    const coalesced = await env.service.ingestSealedWebhook(queuedDelivery);
+    expect(coalesced.outcome).toBe("coalesced");
+
+    env.setBotBusy(false);
+    env.setFailNextExecute(true);
+    await expect(env.service.flushCoalescedDeliveries(created.routine.id)).rejects.toThrow(
+      /Simulated Runtime crash/,
+    );
+    expect(env.executedTurns).toHaveLength(0);
+
+    // Retry later (clock advanced): queued delivery MUST still be present and execute with deterministic operationId.
+    env.advance(10_000);
+    const flushed = await env.service.flushCoalescedDeliveries(created.routine.id);
+    expect(flushed).toBe(1);
+    expect(env.executedTurns).toHaveLength(1);
+    expect(env.executedTurns[0]?.operationId).toBe("rtn_wh_del-queued-1");
+
+    // Duplicate retry of the same provider delivery header after flush is still deduplicated.
+    const dup = await env.service.ingestSealedWebhook(
+      await makeDelivery("del-queued-1-retry", "gh-q-1", '{"step":1}'),
+    );
+    expect(dup.outcome).toBe("duplicate");
+    expect(env.executedTurns).toHaveLength(1);
+
+    // 2. Immediate delivery that crashes mid-execution stays queued and recovers on flush with the same operationId.
+    env.setFailNextExecute(true);
+    await expect(
+      env.service.ingestSealedWebhook(
+        await makeDelivery("del-imm-1", "gh-imm-1", '{"immediate":true}'),
+      ),
+    ).rejects.toThrow(/Simulated Runtime crash/);
+    expect(env.executedTurns).toHaveLength(1);
+
+    // Duplicate retry before recovery is still deduplicated.
+    const dupDuringCrash = await env.service.ingestSealedWebhook(
+      await makeDelivery("del-imm-1-dup", "gh-imm-1", '{"immediate":true}'),
+    );
+    expect(dupDuringCrash.outcome).toBe("duplicate");
+
+    // Flush recovers the interrupted immediate delivery once with deterministic operationId.
+    env.advance(5_000);
+    const recovered = await env.service.flushCoalescedDeliveries(created.routine.id);
+    expect(recovered).toBe(1);
+    expect(env.executedTurns).toHaveLength(2);
+    expect(env.executedTurns[1]?.operationId).toBe("rtn_wh_del-imm-1");
+
+    // 3. Scheduled ticks use deterministic operationId tied to the scheduled due timestamp.
+    const sched = await env.service.createRoutine({
+      botId: "bot_durable",
+      name: "Scheduled check",
+      instructions: "Run scheduled check.",
+      trigger: { kind: "schedule", scheduleKind: "interval", intervalMs: 60_000 },
+    });
+    const dueAt = sched.routine.nextRunAt!;
+    env.advance(65_000); // 5 seconds late
+    const schedResults = await env.service.tickDueSchedules();
+    expect(schedResults).toHaveLength(1);
+    expect(env.executedTurns[2]?.operationId).toBe(`rtn_sched_${sched.routine.id}_${dueAt}`);
+
+    env.sqlite.close();
   });
 });

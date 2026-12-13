@@ -101,6 +101,10 @@ export async function foreground(context: CliContext): Promise<void> {
   const inboxSnoozeMs = snooze ? Number(snooze) : undefined;
   if (inboxSnoozeMs !== undefined && !(Number.isInteger(inboxSnoozeMs) && inboxSnoozeMs > 0))
     throw new CliFailure("usage", "Invalid SIGO_INBOX_SNOOZE_MS. Use a positive integer.", next);
+  const idle = process.env.SIGO_RUNTIME_IDLE_MS;
+  const runtimeIdleMs = idle ? Number(idle) : undefined;
+  if (runtimeIdleMs !== undefined && !(Number.isInteger(runtimeIdleMs) && runtimeIdleMs > 0))
+    throw new CliFailure("usage", "Invalid SIGO_RUNTIME_IDLE_MS. Use a positive integer.", next);
 
   const managed = process.env.SIGO_DAEMON_MANAGED === "1";
   const version = runtime.release?.version ?? cli.version;
@@ -122,6 +126,7 @@ export async function foreground(context: CliContext): Promise<void> {
           replica: true,
           currentExecutable: () => selectedRuntime(homedir()).catch(() => undefined),
           watchCurrent: Boolean(runtime.release?.key) || process.env.SIGO_DAEMON_MANAGED === "1",
+          ...(runtimeIdleMs !== undefined && { idleTimeoutMs: runtimeIdleMs }),
         },
       }),
       appVersion: version,

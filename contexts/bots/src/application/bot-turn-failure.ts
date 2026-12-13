@@ -126,6 +126,12 @@ export function modelFailureCardPayload(input: {
   };
 }
 
+function formatUncertainActionsNotice(uncertainActions: readonly string[] | undefined): string {
+  if (!uncertainActions || uncertainActions.length === 0) return "";
+  const unique = [...new Set(uncertainActions)];
+  return ` An external action (${unique.join(", ")}) was interrupted before its result was confirmed and was not retried automatically; check whether it completed before retrying.`;
+}
+
 /**
  * `Error` card payload for a Routine turn cut off by a Host daemon or computer restart. There is no
  * Retry: a Routine prompt is not stored, so the Routine runs again on its next trigger.
@@ -134,10 +140,11 @@ export function interruptedRoutineTurnCardPayload(input: {
   readonly turnId: string;
   readonly botName: string;
   readonly computerName: string;
+  readonly uncertainActions?: readonly string[] | undefined;
 }): ErrorDecisionPayload {
   return {
     title: "A Routine was interrupted",
-    summary: `Sigo restarted on ${input.computerName} while ${input.botName} was working on a Routine, so it did not finish.`,
+    summary: `Sigo restarted on ${input.computerName} while ${input.botName} was working on a Routine, so it did not finish.${formatUncertainActionsNotice(input.uncertainActions)}`,
     meta: "Not finished",
     tried: [],
     cause: "interrupted",
@@ -152,10 +159,11 @@ export function interruptedTurnCardPayload(input: {
   readonly botName: string;
   readonly computerName: string;
   readonly userItem?: (BotConversationItem & { readonly kind: "user_message" }) | undefined;
+  readonly uncertainActions?: readonly string[] | undefined;
 }): ErrorDecisionPayload {
   return {
     title: "Your message was interrupted",
-    summary: `Sigo restarted on ${input.computerName} while ${input.botName} was answering, so this message was not finished.`,
+    summary: `Sigo restarted on ${input.computerName} while ${input.botName} was answering, so this message was not finished.${formatUncertainActionsNotice(input.uncertainActions)}`,
     meta: "Not answered",
     tried: [],
     cause: "interrupted",

@@ -3,9 +3,11 @@ import { setTimeout as delay } from "node:timers/promises";
 import { createORPCClient, ORPCError } from "@orpc/client";
 import { RPCLink } from "@orpc/client/websocket";
 import type { ContractRouterClient } from "@orpc/contract";
+import { createWorkspaceHttpClient } from "@sigo/workspaces/client";
 import {
   WORKSPACE_SYNC_PROTOCOL,
   workspaceKeySchema,
+  workspacePullOutputSchema,
   workspaceSyncEventSchema,
   workspaceSyncPath,
   type WorkspaceChangeRecord,
@@ -20,14 +22,30 @@ import {
 } from "./workspace-replica-entities.ts";
 import type { WorkspaceReplicaScope, WorkspaceReplicaStore } from "./workspace-replica-store.ts";
 
-interface ReplicaSyncOptions {
+export interface ReplicaSyncOptions {
   readonly store: WorkspaceReplicaStore;
   readonly credential: WorkspaceReplicaScope & { readonly bearer: string };
   readonly workspaceId: string;
   readonly signal: AbortSignal;
   readonly onRosterChanged: () => void;
   readonly onRevoked: () => void;
+  readonly onCaughtUp?: () => void;
 }
+
+export interface ReplicaPullOptions {
+  readonly store: WorkspaceReplicaStore;
+  readonly credential: WorkspaceReplicaScope & { readonly bearer: string };
+  readonly workspaceId: string;
+  readonly signal: AbortSignal;
+  readonly fetch?: typeof globalThis.fetch | undefined;
+}
+
+export type WorkspacePullOutcome =
+  | { readonly status: "synced"; readonly mode: "delta" | "snapshot"; readonly seq: number }
+  | { readonly status: "revoked" }
+  | { readonly status: "unauthorized" }
+  | { readonly status: "unavailable" }
+  | { readonly status: "offline" };
 
 type Snapshot = {
   readonly seq: number;
@@ -65,6 +83,13 @@ function validateResult(result: "ok" | "unavailable" | "gap") {
   if (result === "unavailable") throw new Error("Workspace is unavailable in the replica.");
 }
 
+function terminateSocket(socket: WebSocket) {
+  if (socket.readyState === WebSocket.CLOSED) return;
+  if ("terminate" in socket && typeof socket.terminate === "function") {
+    socket.terminate();
+  }
+}
+
 async function streamWorkspace(
   options: ReplicaSyncOptions,
   sinceSeq: number,
@@ -75,7 +100,20 @@ async function streamWorkspace(
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   const connection = new AbortController();
   const socket = new WebSocket(url, [WORKSPACE_SYNC_PROTOCOL, credential.bearer]);
-  const close = () => socket.close();
+  let forceCloseTimer: ReturnType<typeof setTimeout> | undefined;
+  const close = () => {
+    if (socket.readyState !== WebSocket.CLOSED) {
+      try {
+        socket.close();
+      } catch {
+        // Ignore close errors on sockets that already failed to connect.
+      }
+      // Cloudflare Hibernation WebSockets may not echo a Close frame; force-close TCP after a brief grace window.
+      clearTimeout(forceCloseTimer);
+      forceCloseTimer = setTimeout(() => terminateSocket(socket), 100);
+      forceCloseTimer.unref();
+    }
+  };
   signal.addEventListener("abort", close, { once: true });
   const deadline = setTimeout(close, 10_000);
   deadline.unref();
@@ -162,9 +200,17 @@ async function streamWorkspace(
     }
   } finally {
     clearTimeout(deadline);
+    clearTimeout(forceCloseTimer);
     signal.removeEventListener("abort", close);
     connection.abort();
-    socket.close();
+    if (socket.readyState !== WebSocket.CLOSED) {
+      try {
+        socket.close();
+      } catch {
+        // Ignore close errors during cleanup.
+      }
+      terminateSocket(socket);
+    }
     if (revoked && !signal.aborted) options.onRevoked();
   }
 }
@@ -179,6 +225,7 @@ export async function syncWorkspaceReplica(options: ReplicaSyncOptions): Promise
       await streamWorkspace(options, sinceSeq, () => {
         requireSnapshot = false;
         retryMs = 250;
+        options.onCaughtUp?.();
       });
     } catch (error) {
       if (signal.aborted) return;
@@ -197,4 +244,77 @@ export async function syncWorkspaceReplica(options: ReplicaSyncOptions): Promise
     });
     retryMs = Math.min(retryMs * 2, 15_000);
   }
+}
+
+export async function pullWorkspaceReplica(
+  options: ReplicaPullOptions,
+): Promise<WorkspacePullOutcome> {
+  const { store, credential, workspaceId, signal } = options;
+  const client = createWorkspaceHttpClient({
+    workspaceId,
+    serviceOrigin: credential.service,
+    getToken: () => credential.bearer,
+    ...(options.fetch !== undefined && { fetch: options.fetch }),
+  });
+
+  let requireSnapshot = false;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (signal.aborted) return { status: "offline" };
+    const sinceSeq = requireSnapshot ? 0 : (store.checkpoint(credential, workspaceId) ?? 0);
+    try {
+      const pulled = workspacePullOutputSchema.parse(await client.pull({ sinceSeq }, { signal }));
+      if (signal.aborted) return { status: "offline" };
+      const metadata = {
+        key: workspaceKeySchema.parse(pulled.workspaceKey),
+        role: pulled.role,
+      };
+      if (pulled.mode === "snapshot") {
+        const entries: ReplicaEntity[] = [];
+        for (const col of pulled.collections) {
+          for (const item of col.items) {
+            const entity = readReplicaEntity(col.collection, item);
+            if (entity) entries.push(entity);
+          }
+        }
+        const applied = store.applySnapshot(credential, workspaceId, pulled.seq, entries, metadata);
+        return applied === "ok"
+          ? { status: "synced", mode: "snapshot", seq: pulled.seq }
+          : { status: "unavailable" };
+      }
+
+      let gap = false;
+      for (const change of pulled.changes) {
+        const applied = store.applyDelta(
+          credential,
+          workspaceId,
+          change.seq,
+          projectedChange(change),
+        );
+        if (applied === "unavailable") return { status: "unavailable" };
+        if (applied === "gap") {
+          gap = true;
+          break;
+        }
+      }
+      if (!gap) {
+        const confirmed = store.confirmSync(credential, workspaceId, metadata, pulled.seq);
+        if (confirmed === "unavailable") return { status: "unavailable" };
+        if (confirmed === "ok") return { status: "synced", mode: "delta", seq: pulled.seq };
+        gap = true;
+      }
+      if (gap && !requireSnapshot) {
+        requireSnapshot = true;
+        continue;
+      }
+      return { status: "offline" };
+    } catch (error) {
+      if (signal.aborted) return { status: "offline" };
+      if (error instanceof ORPCError) {
+        if (error.code === "UNAUTHORIZED") return { status: "unauthorized" };
+        if (error.code === "NOT_FOUND" || error.code === "FORBIDDEN") return { status: "revoked" };
+      }
+      return { status: "offline" };
+    }
+  }
+  return { status: "offline" };
 }

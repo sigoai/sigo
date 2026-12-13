@@ -32,17 +32,22 @@ const liveActivity = z.object({
   frontSince: z.number().optional(),
 });
 
-interface RuntimeQuotaWindow {
-  subscriptionKey: string;
-  exhaustedAt?: number | undefined;
-  resetsAt: number | null;
-  probeCount: number;
+export interface RuntimeQuotaWindow {
+  readonly subscriptionKey: string;
+  readonly exhaustedAt?: number | undefined;
+  readonly resetsAt: number | null;
+  readonly probeCount: number;
 }
 
 export type RuntimeEvent =
   | { type: "push"; alerts: BotPushAlert[]; activity: BotLiveActivitySummary }
   | { type: "relay"; frame: string }
-  | { type: "state"; nextWakeAt: number | null; exhausted: RuntimeQuotaWindow[] };
+  | {
+      type: "state";
+      busy: boolean;
+      nextWakeAt: number | null;
+      exhausted: readonly RuntimeQuotaWindow[];
+    };
 
 const quotaWindow = z.object({
   subscriptionKey: z.string(),
@@ -56,6 +61,7 @@ export const runtimeEventSchema: z.ZodType<RuntimeEvent> = z.discriminatedUnion(
   z.object({ type: z.literal("relay"), frame: z.string() }),
   z.object({
     type: z.literal("state"),
+    busy: z.boolean(),
     nextWakeAt: z.number().nullable(),
     exhausted: z.array(quotaWindow),
   }),
@@ -84,6 +90,20 @@ export const runtimePreviewRequestSchema: typeof previewProxyRequestSchema =
   previewProxyRequestSchema;
 export const runtimePreviewReplySchema: typeof previewProxyResponseSchema =
   previewProxyResponseSchema;
+export const runtimeActivateInputSchema: z.ZodType<{
+  resetConditionBaselines?: boolean | undefined;
+}> = z.object({
+  resetConditionBaselines: z.boolean().optional(),
+});
+
+export const runtimeIdleCheckReplySchema: z.ZodType<{
+  idle: boolean;
+  nextWakeAt: number | null;
+}> = z.object({
+  idle: z.boolean(),
+  nextWakeAt: z.number().nullable(),
+});
+
 export const runtimeSnapshotReplySchema: z.ZodType<{
   published: boolean;
   presenceSeq: number | null;

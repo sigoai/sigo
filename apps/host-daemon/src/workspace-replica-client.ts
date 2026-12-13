@@ -39,7 +39,7 @@ export async function requestWorkspaceReplica(
         socketPath,
         path: workspaceReplicaPath,
         method: "POST",
-        signal: AbortSignal.timeout(4000),
+        signal: AbortSignal.timeout(6000),
         headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) },
       },
       (response) => {
