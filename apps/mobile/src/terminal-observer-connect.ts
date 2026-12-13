@@ -1,3 +1,4 @@
+/* oxlint-disable react-hooks/exhaustive-deps -- This hook keeps the original observer effect dependency contract. */
 // Terminal observer connection: attaches the observing stream and replays frames into the native surface.
 import { ReconnectInput, reconnectInputNotice } from "@sigo/terminals/client";
 import type { TerminalGrid } from "@sigo/terminals/contract";
@@ -73,14 +74,14 @@ export function useTerminalObserverConnection(ctx: {
   readonly setObserverFrame: (frame: ObserverFrame | undefined) => void;
 }) {
   const {
-    viewer,
-    terminal,
-    attemptSeq,
-    resumeState,
-    metrics,
-    waiting,
+    viewer: viewerRef,
+    terminal: terminalRef,
+    attemptSeq: attemptSeqRef,
+    resumeState: resumeStateRef,
+    metrics: metricsRef,
+    waiting: waitingRef,
     lastFrameAtRef,
-    unavailableTries,
+    unavailableTries: unavailableTriesRef,
     ready,
     active,
     visible,
@@ -111,16 +112,16 @@ export function useTerminalObserverConnection(ctx: {
 
   useEffect(() => {
     if (!ready || !active || environmentState?.phase === "refused" || identityMismatch) {
-      if (viewer.current) {
-        delete viewer.current.keys;
-        delete viewer.current.resend;
+      if (viewerRef.current) {
+        delete viewerRef.current.keys;
+        delete viewerRef.current.resend;
       }
       return;
     }
     const controller = new AbortController();
     const { signal } = controller;
-    const attemptId = ++attemptSeq.current;
-    const prior = resumeState.current;
+    const attemptId = ++attemptSeqRef.current;
+    const prior = resumeStateRef.current;
     if (prior && prior.href !== link.href) prior.queue.reset();
     const retained =
       prior?.href === link.href
@@ -129,10 +130,10 @@ export function useTerminalObserverConnection(ctx: {
             link.href,
             new ReconnectInput((reason) => setOperationError(reconnectInputNotice[reason])),
           );
-    resumeState.current = retained;
+    resumeStateRef.current = retained;
     const connection: Viewer = { attemptId, signal, firstFrameReceived: false };
     initializeConnectionGrid(connection);
-    viewer.current = connection;
+    viewerRef.current = connection;
     const appState = AppState.addEventListener("change", (state) => {
       if (state !== "active") {
         // Unfocused / backgrounded: stop sending and drop unsent keys instead of buffering until foreground return.
@@ -144,7 +145,7 @@ export function useTerminalObserverConnection(ctx: {
     });
 
     async function resize(grid: TerminalGrid) {
-      const current = metrics.current;
+      const current = metricsRef.current;
       if (!current) throw new Error("Terminal view is not ready yet.");
       if (fitsGrid(current, grid)) return;
       const size = viewportSize(grid, current);
@@ -153,17 +154,17 @@ export function useTerminalObserverConnection(ctx: {
         const done = (error?: Error) => {
           clearTimeout(timeout);
           signal.removeEventListener("abort", abort);
-          waiting.current = undefined;
+          waitingRef.current = undefined;
           if (error) reject(error);
           else resolve();
         };
         const abort = () => done(new Error("Terminal attachment canceled."));
         const timeout = setTimeout(
-          () => done(new Error("Device cannot display the current terminal size.")),
+          () => done(new Error("Device cannot display the current terminalRef size.")),
           nativeResizeTimeoutMs,
         );
         signal.addEventListener("abort", abort, { once: true });
-        waiting.current = (next) => {
+        waitingRef.current = (next) => {
           if (fitsGrid(next, grid)) done();
         };
         setViewport(size);
@@ -228,13 +229,14 @@ export function useTerminalObserverConnection(ctx: {
               } else {
                 retained.setUncertain(true);
                 setOperationError(
-                  "Key input may not have been delivered. Check the terminal before trying again.",
+                  "Key input may not have been delivered. Check the terminalRef before trying again.",
                 );
               }
             })
             .finally(() => {
               delete connection.pending;
-              if (viewer.current === connection && !signal.aborted) continueDirectInput(connection);
+              if (viewerRef.current === connection && !signal.aborted)
+                continueDirectInput(connection);
             });
         };
         let sourceGrid: TerminalGrid | undefined;
@@ -257,7 +259,7 @@ export function useTerminalObserverConnection(ctx: {
             if (!resetParser) {
               await resize(event);
               if (signal.aborted) return;
-              if (connection.firstFrameReceived) setObservedGrid(metrics.current);
+              if (connection.firstFrameReceived) setObservedGrid(metricsRef.current);
               if (resumeConfirmed && !connection.firstFrameReceived) {
                 connection.firstFrameReceived = true;
                 resumeKeys({ cols: event.cols, rows: event.rows });
@@ -266,19 +268,19 @@ export function useTerminalObserverConnection(ctx: {
               }
             }
           } else if (event.kind === "data") {
-            if (!sourceGrid) throw new Error("Environment has not sent terminal size yet.");
+            if (!sourceGrid) throw new Error("Environment has not sent terminalRef size yet.");
             if (event.data.length === 0) continue;
             snapshotBytes += event.data.length;
             const decoded = atob(fromByteArray(event.data));
             let data = snapshot ? replay.receive(decoded) : decoded;
             if (data === undefined) continue;
-            const surface = terminal.current;
+            const surface = terminalRef.current;
             if (!surface) return;
             if (resetParser) await resize(sourceGrid);
             if (!fitsGrid(parserGrid, sourceGrid)) {
               // The view can report its new size before Ghostty resizes the parser.
               await waitForObserverGrid(surface, sourceGrid, signal);
-              if (signal.aborted || viewer.current !== connection) return;
+              if (signal.aborted || viewerRef.current !== connection) return;
               parserGrid = sourceGrid;
             }
             if (resetParser) {
@@ -288,7 +290,7 @@ export function useTerminalObserverConnection(ctx: {
             }
             // Preserve byte order and cap each bridge write at 48 KiB.
             for (let offset = 0; offset < data.length; offset += 49152) {
-              if (signal.aborted || viewer.current !== connection) return;
+              if (signal.aborted || viewerRef.current !== connection) return;
               const chunk = data.slice(offset, offset + 49152);
               try {
                 await surface.write(btoa(chunk));
@@ -308,22 +310,22 @@ export function useTerminalObserverConnection(ctx: {
               ? undefined
               : await readObserverFrame(surface, sourceGrid);
             meter.output();
-            if (signal.aborted || viewer.current !== connection) return;
+            if (signal.aborted || viewerRef.current !== connection) return;
             if (frame?.layout === "pending") continue;
             setObserverFrame(frame);
-            setObservedGrid(metrics.current);
+            setObservedGrid(metricsRef.current);
             const isFirstFrame = !connection.firstFrameReceived;
             connection.firstFrameReceived = true;
             lastFrameAtRef.current = Date.now();
             if (isFirstFrame) setLastFrameAt(lastFrameAtRef.current);
-            if (unavailableTries.current > 0) {
-              unavailableTries.current = 0;
+            if (unavailableTriesRef.current > 0) {
+              unavailableTriesRef.current = 0;
               setRetryExhausted(false);
             }
             setStatus("observing");
           }
         }
-        if (signal.aborted || viewer.current !== connection) return;
+        if (signal.aborted || viewerRef.current !== connection) return;
         connection.cancelClipboard?.();
         if (connection.keys?.length) setOperationError(reconnectInputNotice.changed);
         if (connection.pending === "send") retained.setUncertain(true);
@@ -338,7 +340,7 @@ export function useTerminalObserverConnection(ctx: {
         try {
           await environment.join(AbortSignal.any([signal, AbortSignal.timeout(4_000)]));
         } catch (cause) {
-          if (signal.aborted || viewer.current !== connection) return;
+          if (signal.aborted || viewerRef.current !== connection) return;
           if (cause instanceof EnvironmentError && cause.status === 401) {
             accessRequired();
             return;
@@ -349,10 +351,10 @@ export function useTerminalObserverConnection(ctx: {
           }
           // Network failures remain disconnects; keep the disconnected state.
         } finally {
-          if (!signal.aborted && viewer.current === connection) setConnectionProbe(false);
+          if (!signal.aborted && viewerRef.current === connection) setConnectionProbe(false);
         }
       } catch (cause) {
-        if (signal.aborted || viewer.current !== connection) return;
+        if (signal.aborted || viewerRef.current !== connection) return;
         connection.cancelClipboard?.();
         if (connection.keys?.length) setOperationError(reconnectInputNotice.changed);
         if (connection.pending === "send") retained.setUncertain(true);
@@ -369,12 +371,12 @@ export function useTerminalObserverConnection(ctx: {
           accessRequired(cause.reason);
           return;
         }
-        // 404 means the terminal is gone; network/Relay errors with a prior frame count as disconnected, using "failed" only when initial connect fails.
+        // 404 means the terminalRef is gone; network/Relay errors with a prior frame count as disconnected, using "failed" only when initial connect fails.
         if (cause instanceof EnvironmentError && cause.status === 404) {
           retained.queue.reject();
           retained.updateCursor(undefined);
-          unavailableTries.current += 1;
-          setRetryExhausted(unavailableTries.current > 1);
+          unavailableTriesRef.current += 1;
+          setRetryExhausted(unavailableTriesRef.current > 1);
         }
         setStatus(
           cause instanceof EnvironmentError && cause.status === 404
@@ -393,7 +395,7 @@ export function useTerminalObserverConnection(ctx: {
       controller.abort();
       appState.remove();
       if (connection.pending === "send") retained.setUncertain(true);
-      if (viewer.current === connection) viewer.current = undefined;
+      if (viewerRef.current === connection) viewerRef.current = undefined;
     };
   }, [
     active,
@@ -406,8 +408,8 @@ export function useTerminalObserverConnection(ctx: {
     reconnectToken,
   ]);
 
-  useEffect(() => () => resumeState.current?.queue.reset(), []);
+  useEffect(() => () => resumeStateRef.current?.queue.reset(), []);
   useEffect(() => {
-    if (!active || !visible || identityMismatch) resumeState.current?.queue.reject();
+    if (!active || !visible || identityMismatch) resumeStateRef.current?.queue.reject();
   }, [active, visible, identityMismatch]);
 }
