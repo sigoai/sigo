@@ -33,6 +33,7 @@ export async function openChannelStream(
   options: Omit<StreamOptions, "metadata">,
   input: { method: "POST"; body: unknown } | { method: "UPGRADE" },
   signal?: AbortSignal,
+  beforeSend?: () => void,
 ): Promise<Stream> {
   signal?.throwIfAborted();
   const stream = session.openStream({
@@ -44,6 +45,7 @@ export async function openChannelStream(
   void stream.finished.then(() => signal?.removeEventListener("abort", cancel));
   try {
     if (input.method === "POST") {
+      beforeSend?.();
       await stream.send(encodeChannelJson(input.body));
       stream.close();
     }

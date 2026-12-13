@@ -169,6 +169,7 @@ export function createChannelAcceptor(options: ChannelAcceptorOptions): {
         kind: "channel",
         scope: `channel:${randomBytes(32).toString("base64url")}`,
         deviceId: identity.id,
+        publicKey: Buffer.from(publicKey).toString("base64url"),
         lifetime,
         active: () =>
           trusted &&
@@ -262,16 +263,16 @@ export function createChannelAcceptor(options: ChannelAcceptorOptions): {
   async function receive(stream: Stream, caller: ChannelCaller) {
     const route = channelRouteSchema.safeParse(decodeChannelJson(stream.options.metadata));
     if (!route.success) return stream.reset();
+    if (route.data.method === "UPGRADE") {
+      if (!options.upgrade) return stream.reset();
+      return options.upgrade(route.data.path, stream, caller);
+    }
     const lifetime = AbortSignal.any([caller.lifetime, stream.signal]);
     const scoped: ChannelCaller = {
       ...caller,
       lifetime,
       active: () => !lifetime.aborted && caller.active(),
     };
-    if (route.data.method === "UPGRADE") {
-      if (!options.upgrade) return stream.reset();
-      return options.upgrade(route.data.path, stream, scoped);
-    }
     const input = stream.messages[Symbol.asyncIterator]();
     const timer = setTimeout(() => stream.reset(), REQUEST_BODY_TIMEOUT_MS).unref();
     try {

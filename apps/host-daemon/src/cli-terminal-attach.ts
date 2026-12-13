@@ -170,14 +170,12 @@ async function serveRemote(
   signal: AbortSignal,
 ) {
   const connection = await options.remote.withPeer(call.target, signal, async (ready) => {
-    const { hello, peer, session } = ready;
-    if (hello.result.kind === "incompatible")
-      return { kind: "error" as const, code: hello.result.action };
-    if (!hello.daemon.features.includes(CLI_TERMINAL_ATTACH_FEATURE))
+    const { status, peer } = ready;
+    if (!status.features.includes(CLI_TERMINAL_ATTACH_FEATURE))
       return { kind: "error" as const, code: "update_daemon" as const };
     return {
-      stream: await peer.withSignal(signal).terminalRecords(session),
-      writable: hello.daemon.features.includes(CLI_TERMINAL_ATTACH_WRITE_FEATURE),
+      stream: await peer.terminalRecords(signal),
+      writable: status.features.includes(CLI_TERMINAL_ATTACH_WRITE_FEATURE),
     };
   });
   if (connection.kind !== undefined) return sendStatus(peer, connection);

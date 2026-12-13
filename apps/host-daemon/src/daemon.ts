@@ -89,7 +89,7 @@ import { createAccessSupervisor } from "./access-supervisor.ts";
 import { AccountLinker } from "./account-link.ts";
 import { classifyNativeCaller } from "./agent-context.ts";
 import { createAgentLimitsReader } from "./agent-limits.ts";
-import { ownerAccess } from "./api-context.ts";
+import { ownerAccess, type ChannelCaller } from "./api-context.ts";
 import { deferredBotPushSource } from "./bot-push-alerts.ts";
 import { botRuntimeRoute } from "./bot-runtime-routes.ts";
 import { createBotRuntime, signEnvironmentMessage, type BotRuntime } from "./bot-runtime.ts";
@@ -166,8 +166,11 @@ import { OperationApprovals } from "./operation-approvals.ts";
 import { serveProtocolHello } from "./protocol-http.ts";
 import { startProtocolSocket } from "./protocol-socket.ts";
 import { createRelaySupervisor } from "./relay-supervisor.ts";
+import { checkRemoteComputerLink, encodeComputerKey } from "./remote-computer-access.ts";
 import type { RemoteComputerCommand, RemoteComputerResult } from "./remote-computer-contract.ts";
 import {
+  channelRuntimeUpdateSchema,
+  CLI_COMPUTER_STATUS_PATH,
   REMOTE_RUNTIME_UPDATE_FEATURE,
   REMOTE_RUNTIME_UPDATE_PATH,
   remoteRuntimeUpdateRequestSchema,
@@ -639,10 +642,6 @@ async function runHostDaemon(
     stateDirectory,
     environmentId,
     identity,
-    version: () =>
-      streamsSupervisor
-        ? (streamsSupervisor.appVersion ?? protocol.appVersion)
-        : protocol.appVersion,
     allowWrites: options.allowRemoteWrites === true,
     shutdown: shutdown.signal,
   });
@@ -1051,48 +1050,40 @@ async function runHostDaemon(
 
   let updateInFlight: Promise<unknown> | undefined;
 
-  async function serveRemoteUpdate(request: IncomingMessage, response: ServerResponse) {
-    if (request.method !== "POST") return refuse(response, 405, "method_not_allowed");
-    const session = accessSessionCookie(origin).read(request.headers.cookie);
-    if (!session || !access.hasSession(session)) return refuse(response, 401, "session_required");
-    const parsed = remoteRuntimeUpdateRequestSchema.safeParse(await readJson(request, 4096));
-    if (!parsed.success) return refuse(response, 400, "invalid_request");
-    if (!(await access.authorizeSession("runtime-update", session, parsed.data)))
-      return refuse(response, 403, "invalid_proof");
-    if (!options.allowRemoteWrites) return refuse(response, 403, "remote_write_disabled");
+  async function serveRemoteUpdate(
+    request: ApiRequest,
+    response: ApiResponse,
+    channel?: ChannelCaller,
+  ) {
+    if (request.method !== "POST") return reject(response, 405, "method_not_allowed");
+    const session = channel ? undefined : accessSessionCookie(origin).read(request.headers.cookie);
+    const active = () =>
+      channel ? channel.active() : Boolean(session && access.hasSession(session));
+    if (!active()) return reject(response, 401, "session_required");
+    const body = await readJson(request, 4096);
+    const legacy = channel ? undefined : remoteRuntimeUpdateRequestSchema.safeParse(body);
+    const parsed = legacy ?? channelRuntimeUpdateSchema.safeParse(body);
+    if (!parsed.success) return reject(response, 400, "invalid_request");
+    let publicKey = channel?.publicKey;
+    if (session && legacy?.success) {
+      if (!(await access.authorizeSession("runtime-update", session, legacy.data)))
+        return reject(response, 403, "invalid_proof");
+      publicKey = encodeComputerKey(legacy.data.key);
+    }
+    if (!publicKey) return reject(response, 403, "invalid_proof");
+    if (!options.allowRemoteWrites) return reject(response, 403, "remote_write_disabled");
     const update = options.updateRuntime;
-    if (!update) return refuse(response, 404, "update_unavailable");
-    const link = loadAccountLink(stateDirectory);
-    const { key, source, generation } = parsed.data;
-    if (!link || link.unlinkedAt || source.id === environmentId)
-      return refuse(response, 409, "link_changed");
-    const publicKey = Buffer.concat([
-      Buffer.from([4]),
-      Buffer.from(key.x, "base64url"),
-      Buffer.from(key.y, "base64url"),
-    ]).toString("base64url");
-    const signal = AbortSignal.any([shutdown.signal, AbortSignal.timeout(4_000)]);
-    const [destination, caller] = await Promise.all([
-      readAccountLinkStatus(link, environmentId, signal, identity.publicKey),
-      readAccountLinkStatus(link, source.id, signal, publicKey),
-    ]);
-    const current = loadAccountLink(stateDirectory);
-    if (
-      !destination?.active ||
-      !destination.keyMatches ||
-      destination.generation !== generation ||
-      !caller?.active ||
-      !caller.keyMatches ||
-      caller.generation !== source.generation ||
-      !current ||
-      current.unlinkedAt ||
-      current.service !== link.service ||
-      current.accountId !== link.accountId ||
-      current.linkedAt.getTime() !== link.linkedAt.getTime()
-    )
-      return refuse(response, 409, "link_changed");
+    if (!update) return reject(response, 404, "update_unavailable");
+    const signal = channel?.lifetime ?? shutdown.signal;
+    const currentLink = await checkRemoteComputerLink(
+      { stateDirectory, environmentId, environmentKey: identity.publicKey },
+      parsed.data,
+      publicKey,
+      signal,
+    );
     if (response.destroyed || signal.aborted) return;
-    if (!access.hasSession(session)) return refuse(response, 401, "session_required");
+    if (!currentLink?.()) return reject(response, 409, "link_changed");
+    if (!active()) return reject(response, 401, "session_required");
     if (!updateInFlight) {
       updateInFlight = Promise.resolve()
         .then(update)
@@ -1170,44 +1161,6 @@ async function runHostDaemon(
       );
       return;
     }
-    if (path === CLI_TERMINAL_WRITE_PATH) {
-      if (caller.kind !== "device") return refuse(response, 403, "device_only");
-      track(
-        serveCliTerminalWriteTarget(request, response, origin, {
-          stateDirectory,
-          environmentId,
-          environmentKey: identity.publicKey,
-          access,
-          allowWrites: options.allowRemoteWrites === true,
-          shutdown: shutdown.signal,
-          serve: serveTerminalWrite,
-        }),
-        response,
-      );
-      return;
-    }
-    if (path === CLI_AGENT_READ_PATH || path === CLI_AGENT_WRITE_PATH) {
-      if (caller.kind !== "device") return refuse(response, 403, "device_only");
-      track(
-        serveCliAgentTarget(request, response, origin, {
-          stateDirectory,
-          environmentId,
-          environmentKey: identity.publicKey,
-          access,
-          allowWrites: options.allowRemoteWrites === true,
-          shutdown: shutdown.signal,
-          serve: serveAgent,
-          recordReplied: (device, answered) => notifications.recordReplied(device, answered),
-        }),
-        response,
-      );
-      return;
-    }
-    if (path === REMOTE_RUNTIME_UPDATE_PATH) {
-      if (caller.kind !== "device") return refuse(response, 403, "device_only");
-      track(serveRemoteUpdate(request, response), response);
-      return;
-    }
     track(dispatchApi(request, response, caller), response);
   }
 
@@ -1215,6 +1168,52 @@ async function runHostDaemon(
     const path = request.url ?? "/";
     if (caller.kind === "channel" && !channelMayDispatch(caller, path))
       return reject(response, 401, "session_required");
+    const channel = caller.kind === "channel" ? caller : undefined;
+    if (path === CLI_COMPUTER_STATUS_PATH && channel) {
+      return send(response, 200, {
+        ...protocol,
+        appVersion: streamsSupervisor?.appVersion ?? protocol.appVersion,
+      });
+    }
+    if (
+      path === CLI_TERMINAL_WRITE_PATH ||
+      path === CLI_AGENT_READ_PATH ||
+      path === CLI_AGENT_WRITE_PATH ||
+      path === REMOTE_RUNTIME_UPDATE_PATH
+    ) {
+      if (caller.kind === "owner") return reject(response, 403, "device_only");
+      const target = {
+        stateDirectory,
+        environmentId,
+        environmentKey: identity.publicKey,
+        access,
+        allowWrites: options.allowRemoteWrites === true,
+        shutdown: shutdown.signal,
+      };
+      if (path === CLI_TERMINAL_WRITE_PATH)
+        return serveCliTerminalWriteTarget(
+          request,
+          response,
+          origin,
+          {
+            ...target,
+            serve: serveTerminalWrite,
+          },
+          channel,
+        );
+      if (path === REMOTE_RUNTIME_UPDATE_PATH) return serveRemoteUpdate(request, response, channel);
+      return serveCliAgentTarget(
+        request,
+        response,
+        origin,
+        {
+          ...target,
+          serve: serveAgent,
+          recordReplied: (device, answered) => notifications.recordReplied(device, answered),
+        },
+        channel,
+      );
+    }
     const workerRoute = runtimeSupervisor && botRuntimeRoute(path);
     if (runtimeSupervisor && workerRoute) {
       return runtimeSupervisor.serveRoute(request, response, workerRoute, caller, {

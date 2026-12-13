@@ -2,7 +2,7 @@ import { createHash, sign } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
-import { expect } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
 import {
@@ -42,6 +42,7 @@ const catalog = z.object({
 type Run = (env: NodeJS.ProcessEnv, ...args: string[]) => ReturnType<typeof runSigoCapture>;
 interface Computers {
   service: TestService;
+  account: Awaited<ReturnType<typeof createTestAccount>>;
   from: NodeJS.ProcessEnv;
   to: NodeJS.ProcessEnv;
   id: string;
@@ -55,10 +56,12 @@ interface Computers {
   run: Run;
   runNew: Run;
   runAsync(env: NodeJS.ProcessEnv, ...args: string[]): ReturnType<typeof startSigoCapture>;
-  restartSource(env?: NodeJS.ProcessEnv): Promise<void>;
+  restartSource(env?: NodeJS.ProcessEnv, executable?: string): Promise<void>;
   stopSource(): Promise<void>;
-  restartDestination(env?: NodeJS.ProcessEnv): Promise<void>;
+  restartDestination(env?: NodeJS.ProcessEnv, executable?: string): Promise<void>;
+  destinationLog(): string;
   stopDestination(): Promise<void>;
+  registerLegacy(): ReturnType<typeof registerLegacyComputer>;
   trustSourceDevice(): Promise<{ target: EnvironmentTarget; device: TestDevice; session: string }>;
 }
 
@@ -176,6 +179,8 @@ export async function withComputers(
     bindings?: Record<string, string>;
     persistService?: boolean;
     webOrigin?: string;
+    bootstrapRuntime?: boolean;
+    rejectStandbyCommit?: boolean;
   } = {},
 ) {
   const root = mkdtempSync("/tmp/sigo-remote-");
@@ -183,6 +188,7 @@ export async function withComputers(
     webOrigin: fixture.webOrigin ?? "https://web.example.test",
     ...(fixture.bindings && { bindings: fixture.bindings }),
     ...(fixture.persistService && { persistRoot: join(root, "service") }),
+    ...(fixture.rejectStandbyCommit && { rejectStandbyCommit: true }),
   });
   let source: ReturnType<typeof runHostDaemon> | undefined;
   let destination: ReturnType<typeof runHostDaemon> | undefined;
@@ -219,11 +225,16 @@ export async function withComputers(
         SIGO_STATE_DIR: join(home, "state"),
         SIGO_SERVICE_ORIGIN: service.origin.origin,
         SIGO_PORT: "0",
+        ...(process.env.SSL_CERT_FILE && { SSL_CERT_FILE: process.env.SSL_CERT_FILE }),
       };
     };
     const from = settings("source", sourceCore.socketPath);
     const to = settings("destination", destinationCore.socketPath);
     for (const env of [from, to]) {
+      if (fixture.bootstrapRuntime) {
+        const seeded = runSigoCapture(env, ["update", "--bootstrap"]);
+        expect(seeded.code, seeded.output).toBe(0);
+      }
       const link = runSigoCapture({ ...env, SIGO_TOKEN: token }, ["computer", "link", "--json"]);
       expect(link.code, link.output).toBe(0);
     }
@@ -253,6 +264,7 @@ export async function withComputers(
 
     await check({
       service,
+      account,
       from,
       to,
       id,
@@ -262,14 +274,16 @@ export async function withComputers(
       destinationSocket: destinationCore.socketPath,
       sourceProbe: sourceCore.probe,
       destinationProbe: destinationCore.probe,
+      destinationLog: () => destination?.output() ?? "",
+      registerLegacy: () => registerLegacyComputer(service, account, "Legacy test computer"),
       clientEnv: (env) => ({ ...env, SIGO_TOKEN: token }),
       run,
       runNew,
       runAsync: (env, ...args) =>
         startSigoCapture({ ...env, SIGO_TOKEN: token }, ["--json", ...args]),
-      async restartSource(env = from) {
+      async restartSource(env = from, executable) {
         await source?.stop();
-        source = runHostDaemon(env, 15_000);
+        source = runHostDaemon(env, 15_000, false, executable);
         await source.origin;
       },
       async stopSource() {
@@ -301,9 +315,9 @@ export async function withComputers(
       async stopDestination() {
         await destination?.stop();
       },
-      async restartDestination(env = to) {
+      async restartDestination(env = to, executable) {
         await destination?.stop();
-        destination = runHostDaemon(env, 15_000);
+        destination = runHostDaemon(env, 15_000, false, executable);
         await destination.origin;
         await expect
           .poll(
@@ -315,6 +329,19 @@ export async function withComputers(
           .toBe(true);
       },
     });
+  } catch (error) {
+    if (fixture.bootstrapRuntime) {
+      await test.info().attach("cutover-daemon-output", {
+        body:
+          destination
+            ?.output()
+            .split("\n")
+            .filter((line) => !line.includes("?token="))
+            .join("\n") ?? "",
+        contentType: "text/plain",
+      });
+    }
+    throw error;
   } finally {
     await cleanUp(
       () => source?.stop(),

@@ -24,6 +24,8 @@ export {
   openLocalChannel,
 } from "./local-channel-carriers.ts";
 export {
+  openChannelStream,
+  readChannelJson,
   readChannelStream,
   requestChannelSession,
   type ChannelRead,

@@ -1,43 +1,34 @@
-import { commitGrant, deviceVerificationCode } from "@sigo/access/client";
+import { beginChannelGrant } from "@sigo/access/channel-client";
 import {
   approvalStatusSchema,
-  challengeResponseSchema,
   DEVICE_ACCESS_PATHS,
-  grantPendingSchema,
-  proofMessage,
-  token,
   trustedDevicesSchema,
-  type ApprovalStatus,
   type DeviceProof,
-  type ProofPurpose,
   type TrustedDevices,
 } from "@sigo/access/contract";
 import type { AccountApi } from "@sigo/accounts/client";
 import { DESKTOP_WORKBENCH_ORIGIN } from "@sigo/accounts/contract";
+import { environmentHelloSchema, type EnvironmentHello } from "@sigo/environment/contract";
 import {
-  ENVIRONMENT_HELLO_PATH,
-  environmentHello,
-  environmentHelloReplySchema,
-  type EnvironmentHelloReply,
-} from "@sigo/environment/contract";
-import {
-  acceptEnvironmentHello,
-  EnvironmentUpdateRequired,
-} from "@sigo/environment/protocol-session";
-import {
-  openStreamThroughRelay,
-  requestThroughRelay,
-  type RelayStreamTunnel,
-  type RelayTunnelTarget,
-} from "@sigo/relay/client";
-import {
-  MAX_TERMINAL_RECORDS_MESSAGE_BYTES,
-  TERMINAL_RECORDS_CONTENT_TYPE,
-} from "@sigo/terminals/contract";
+  ChannelCertificateRejected,
+  ChannelPendingTrust,
+  ChannelRevoked,
+  createCertifiedChannelConnector,
+  openChannelStream,
+  openRelayCarrier,
+  readChannelJson,
+  readChannelStream,
+  RelayCloseError,
+  type CertifiedChannelOptions,
+  type ConnectedChannel,
+} from "@sigo/relay/channel-client";
+import { RELAY_V2_CLOSE, type ChannelKeyCertificate } from "@sigo/relay/contract";
+import type { Session, Stream } from "@sigo/secure-channel";
+import { TERMINAL_RECORDS_CONTENT_TYPE } from "@sigo/terminals/contract";
 import { WebSocket } from "ws";
+import { z } from "zod";
 
 import {
-  CLI_AGENT_FEATURE,
   CLI_AGENT_READ_PATH,
   CLI_AGENT_WRITE_PATH,
   isAgentWrite,
@@ -45,13 +36,8 @@ import {
   type AgentRecord,
 } from "./cli-agent-contract.ts";
 import { readAgentRecords } from "./cli-agent-stream.ts";
+import { CLI_TERMINAL_RELAY_PATH } from "./cli-terminal-attach-contract.ts";
 import {
-  CLI_TERMINAL_ATTACH_FEATURE,
-  CLI_TERMINAL_ATTACH_WRITE_FEATURE,
-  CLI_TERMINAL_RELAY_PATH,
-} from "./cli-terminal-attach-contract.ts";
-import {
-  CLI_TERMINAL_WRITE_FEATURE,
   CLI_TERMINAL_WRITE_PATH,
   terminalWriteResultSchema,
   type TerminalWriteOperation,
@@ -59,17 +45,19 @@ import {
 } from "./cli-terminal-write-contract.ts";
 import {
   CLI_WORKBENCH_CATALOG_PATH,
-  CLI_WORKBENCH_FEATURE,
   CLI_WORKBENCH_SCREEN_PATH,
   cliWorkbenchReplySchema,
   type CliWorkbenchOperation,
   type CliWorkbenchReply,
 } from "./cli-workbench-contract.ts";
 import {
-  REMOTE_RUNTIME_UPDATE_FEATURE,
+  CLI_COMPUTER_STATUS_PATH,
   REMOTE_RUNTIME_UPDATE_PATH,
   type RemoteComputerError,
 } from "./remote-computer-contract.ts";
+
+const CHANNEL_IDLE_MS = 30_000;
+const errorSchema = z.object({ error: z.string() });
 
 export class RemoteComputerFailure extends Error {
   readonly code: RemoteComputerError;
@@ -84,22 +72,27 @@ export interface ComputerIdentity {
   signingKey: CryptoKey;
 }
 
-export type ComputerSession =
-  | { session: string }
-  | { session: string; code: string; expiresAt: number };
-
-type PeerReply = { status: number; session?: string | null; body: unknown };
+type LinkIdentity = { id: string; generation: string };
+type PendingReview = { code: string; expiresAt: number };
+interface TerminalStream {
+  close(): void;
+  send(bytes: Uint8Array): Promise<void>;
+  body: AsyncIterable<Uint8Array>;
+}
 
 interface PeerOptions {
-  target: Omit<RelayTunnelTarget, "openSocket">;
+  relay: URL;
+  credential: string;
+  environmentId: string;
+  pin: string;
+  certificate?: ChannelKeyCertificate;
   identity: ComputerIdentity;
   signal: AbortSignal;
-  lifetime: AbortSignal;
+  shutdown: AbortSignal;
   assertCurrent: () => void;
 }
 
-function publicDeviceKey(publicKey: string): DeviceProof["key"] {
-  const raw = Buffer.from(publicKey, "base64url");
+function publicDeviceKey(raw: Buffer): DeviceProof["key"] {
   if (raw.length !== 65 || raw[0] !== 4) throw new Error("Invalid Environment public key.");
   return {
     kty: "EC",
@@ -113,179 +106,233 @@ async function sha256(bytes: Uint8Array) {
   return new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(bytes)));
 }
 
-export class RemoteComputerPeer {
-  readonly #options: PeerOptions;
-  readonly #target: RelayTunnelTarget;
+function openCarrier(options: PeerOptions, signal: AbortSignal) {
+  return openRelayCarrier(
+    options.relay,
+    options.environmentId,
+    options.credential,
+    signal,
+    (url, protocols) =>
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- ws supports the binary frames and event methods used by the Relay adapter.
+      new WebSocket(url, protocols, {
+        origin: DESKTOP_WORKBENCH_ORIGIN,
+      }) as unknown as globalThis.WebSocket,
+  );
+}
 
-  constructor(options: PeerOptions) {
-    this.#options = options;
-    this.#target = {
-      ...options.target,
-      // The Relay already accepts this native transport origin. Account JWT and Access proof authenticate each request.
-      openSocket: (url, protocols) =>
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- ws matches the events and frames used by the Relay with different DOM overloads.
-        new WebSocket(url, protocols, {
-          origin: DESKTOP_WORKBENCH_ORIGIN,
-        }) as unknown as globalThis.WebSocket,
-    };
-  }
-
-  withSignal(signal: AbortSignal): RemoteComputerPeer {
-    return new RemoteComputerPeer({
-      ...this.#options,
-      signal: AbortSignal.any([this.#options.lifetime, signal]),
-    });
-  }
-
-  async #request(
-    path: string,
-    body: object,
-    session: string | null,
-    onDispatch?: () => void,
-  ): Promise<PeerReply> {
-    const { signal, assertCurrent } = this.#options;
-    signal.throwIfAborted();
-    assertCurrent();
-    const response = await requestThroughRelay(
-      this.#target,
-      { path, body: JSON.stringify(body), session },
-      signal,
-      () => {
-        assertCurrent();
-        onDispatch?.();
-      },
-    );
-    const chunks: Uint8Array[] = [];
-    let size = 0;
-    try {
-      for await (const chunk of response.body) {
-        size += chunk.byteLength;
-        if (size > 1024 * 1024) throw new Error("Computer reply is too large.");
-        chunks.push(chunk);
+export async function connectRemoteComputer(
+  options: PeerOptions,
+  account: AccountApi,
+  name: string,
+): Promise<RemoteComputerPeer> {
+  const attempt = new AbortController();
+  const signal = AbortSignal.any([attempt.signal, options.shutdown]);
+  const cancel = () => attempt.abort(options.signal.reason);
+  options.signal.throwIfAborted();
+  options.signal.addEventListener("abort", cancel, { once: true });
+  const publicKey = Buffer.from(options.identity.publicKey, "base64url");
+  const key = publicDeviceKey(publicKey);
+  let pending: PendingReview | undefined;
+  try {
+    options.assertCurrent();
+    const certificate = options.certificate;
+    if (!certificate) {
+      // The Relay can identify a serving legacy registration before the Noise handshake.
+      const { carrier, paired } = openCarrier(options, signal);
+      try {
+        await paired;
+      } finally {
+        carrier.close();
       }
-      assertCurrent();
-      return {
-        status: response.head.status,
-        ...(response.head.session !== undefined && { session: response.head.session }),
-        body: size ? (JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown) : undefined,
-      };
-    } finally {
-      response.close();
+      throw new RemoteComputerFailure("computer_version_unknown");
+    }
+    const target: CertifiedChannelOptions = {
+      environmentId: options.environmentId,
+      identityPin: options.pin,
+      certificate,
+      carrier: (active) => openCarrier(options, active).carrier,
+      device: {
+        publicKey,
+        sign: async (bytes) =>
+          new Uint8Array(
+            await crypto.subtle.sign(
+              { name: "ECDSA", hash: "SHA-256" },
+              options.identity.signingKey,
+              bytes,
+            ),
+          ),
+      },
+    };
+    let connected: ConnectedChannel;
+    try {
+      connected = await createCertifiedChannelConnector(target)(undefined, signal);
+    } catch (error) {
+      if (!(error instanceof ChannelPendingTrust)) throw error;
+      connected = await createCertifiedChannelConnector({
+        ...target,
+        enrollment: (active) =>
+          beginChannelGrant(
+            {
+              key,
+              pin: options.pin,
+              sha256,
+              issueGrant: (device, grantSignal) =>
+                account.requestBootstrapGrant(options.environmentId, device, grantSignal),
+              label: { name, kind: "computer" },
+              pending: (review) => {
+                pending = review;
+              },
+            },
+            active,
+          ),
+      })(undefined, signal);
+    }
+    const peer = new RemoteComputerPeer(connected.session, options.assertCurrent, pending);
+    void connected.approval?.then(
+      () => peer.approved(),
+      // A later command asks the Host for the authoritative status.
+      () => undefined,
+    );
+    return peer;
+  } catch (error) {
+    attempt.abort();
+    if (error instanceof ChannelRevoked) throw new RemoteComputerFailure("device_revoked");
+    if (error instanceof ChannelCertificateRejected)
+      throw new RemoteComputerFailure("computer_version_unknown");
+    if (error instanceof RelayCloseError) {
+      if (error.code === RELAY_V2_CLOSE.environment_update_required)
+        throw new RemoteComputerFailure("update_daemon");
+      if (error.code === RELAY_V2_CLOSE.environment_offline)
+        throw new RemoteComputerFailure("computer_offline");
+    }
+    throw error;
+  } finally {
+    options.signal.removeEventListener("abort", cancel);
+  }
+}
+
+export class RemoteComputerPeer {
+  readonly #session: Session;
+  readonly #assertCurrent: () => void;
+  #pending: PendingReview | undefined;
+  #idle: ReturnType<typeof setTimeout> | undefined;
+  #streams = 0;
+
+  constructor(session: Session, assertCurrent: () => void, pending?: PendingReview) {
+    this.#session = session;
+    this.#assertCurrent = assertCurrent;
+    this.#pending = pending;
+    this.#scheduleIdle();
+    void session.closed.then(() => clearTimeout(this.#idle));
+  }
+
+  get closed(): Promise<Error> {
+    return this.#session.closed;
+  }
+
+  close(): void {
+    this.#session.close();
+  }
+
+  approved(): void {
+    this.#pending = undefined;
+    this.#scheduleIdle();
+  }
+
+  #scheduleIdle() {
+    clearTimeout(this.#idle);
+    if (this.#streams) return;
+    const timeout = this.#pending
+      ? Math.max(0, this.#pending.expiresAt - Date.now())
+      : CHANNEL_IDLE_MS;
+    this.#idle = setTimeout(() => this.close(), timeout).unref();
+  }
+
+  async #open(
+    path: string,
+    input: { method: "POST"; body: object } | { method: "UPGRADE" },
+    signal: AbortSignal,
+    beforeSend?: () => void,
+  ): Promise<Stream> {
+    this.#assertCurrent();
+    this.#streams++;
+    clearTimeout(this.#idle);
+    const release = () => {
+      this.#streams--;
+      this.#scheduleIdle();
+    };
+    try {
+      const stream = await openChannelStream(
+        this.#session,
+        path,
+        { priority: input.method === "UPGRADE" ? "interactive-terminal" : "control" },
+        input,
+        signal,
+        () => {
+          this.#assertCurrent();
+          beforeSend?.();
+        },
+      );
+      void stream.finished.then(release);
+      return stream;
+    } catch (error) {
+      release();
+      throw error;
     }
   }
 
-  async #proof(purpose: ProofPurpose, session: string | null, commitment?: string) {
-    const issued = await this.#request(
-      DEVICE_ACCESS_PATHS.challenge,
-      { purpose, ...(commitment && { commitment }) },
-      session,
-    );
-    if (issued.status === 401) return undefined;
-    if (issued.status !== 200) throw new Error("Computer proof challenge was refused.");
-    const { challenge } = challengeResponseSchema.parse(issued.body);
-    const signature = await crypto.subtle.sign(
-      { name: "ECDSA", hash: "SHA-256" },
-      this.#options.identity.signingKey,
-      new TextEncoder().encode(proofMessage(purpose, challenge)),
-    );
-    return {
-      challenge,
-      key: publicDeviceKey(this.#options.identity.publicKey),
-      signature: Buffer.from(signature).toString("base64url"),
-    };
+  async #request(path: string, body: object, signal: AbortSignal, beforeSend?: () => void) {
+    const stream = await this.#open(path, { method: "POST", body }, signal, beforeSend);
+    try {
+      const reply = await readChannelStream(stream);
+      const result = await readChannelJson(reply.body);
+      this.#assertCurrent();
+      return { ...reply.head, body: result };
+    } finally {
+      stream.reset();
+    }
   }
 
-  async connect(account: AccountApi, name: string): Promise<ComputerSession> {
-    const proof = await this.#proof("connect", null);
-    if (!proof) throw new Error("Computer connection challenge was refused.");
-    const existing = await this.#request(DEVICE_ACCESS_PATHS.connect, proof, null);
-    if (existing.status === 200) return { session: token.parse(existing.session) };
-    if (existing.status !== 401) throw new Error("Computer connection was refused.");
+  async pending(signal: AbortSignal): Promise<PendingReview | undefined> {
+    const pending = this.#pending;
+    if (!pending) return;
+    const reply = await this.#request(DEVICE_ACCESS_PATHS.approval, {}, signal);
+    if (reply.status !== 200) throw new RemoteComputerFailure("failed");
+    const result = approvalStatusSchema.parse(reply.body);
+    if (result.state === "pending") return { ...pending, expiresAt: result.expiresAt };
+    if (result.state === "approved") {
+      this.approved();
+      return;
+    }
+    this.close();
+    throw new RemoteComputerFailure(result.state === "denied" ? "device_revoked" : "failed");
+  }
 
-    const { nonce, commitment } = await commitGrant(proof.key, sha256);
-    const grantProof = await this.#proof("grant", null, commitment);
-    if (!grantProof) throw new Error("Computer enrollment challenge was refused.");
-    const grant = await account.requestBootstrapGrant(
-      this.#target.environmentId,
-      grantProof.key,
-      this.#options.signal,
-    );
-    const reply = await this.#request(
-      DEVICE_ACCESS_PATHS.grant,
-      {
-        ...grantProof,
-        grant,
-        nonce,
-        device: { name, kind: "computer" },
-      },
-      null,
-    );
-    if (
-      reply.status === 403 &&
-      typeof reply.body === "object" &&
-      reply.body &&
-      "error" in reply.body &&
-      reply.body.error === "device_revoked"
-    )
+  async devices(signal: AbortSignal): Promise<TrustedDevices> {
+    const reply = await this.#request(DEVICE_ACCESS_PATHS.devices, {}, signal);
+    if (reply.status === 401 || reply.status === 403)
       throw new RemoteComputerFailure("device_revoked");
-    if (reply.status === 200) return { session: token.parse(reply.session) };
-    if (reply.status !== 202) throw new Error("Computer enrollment was refused.");
-    const { pending } = grantPendingSchema.parse(reply.body);
-    return {
-      session: token.parse(reply.session),
-      expiresAt: pending.expiresAt,
-      code: await deviceVerificationCode(this.#target.pin, grantProof, nonce, sha256),
-    };
-  }
-
-  async approval(session: string): Promise<ApprovalStatus> {
-    const reply = await this.#request(DEVICE_ACCESS_PATHS.approval, {}, session);
-    if (reply.status !== 200) throw new Error("Computer approval status was refused.");
-    return approvalStatusSchema.parse(reply.body);
-  }
-
-  async devices(session: string): Promise<TrustedDevices | undefined> {
-    const proof = await this.#proof("devices", session);
-    if (!proof) return;
-    const reply = await this.#request(DEVICE_ACCESS_PATHS.devices, proof, session);
-    if (reply.status === 401 || reply.status === 403) return;
-    if (reply.status !== 200) throw new Error("Computer device list was refused.");
+    if (reply.status !== 200) throw new RemoteComputerFailure("failed");
     return trustedDevicesSchema.parse(reply.body);
   }
 
-  async hello(version: string, session: string): Promise<EnvironmentHelloReply> {
-    const hello = {
-      ...environmentHello(version),
-      features: [
-        REMOTE_RUNTIME_UPDATE_FEATURE,
-        CLI_WORKBENCH_FEATURE,
-        CLI_AGENT_FEATURE,
-        CLI_TERMINAL_ATTACH_FEATURE,
-        CLI_TERMINAL_ATTACH_WRITE_FEATURE,
-        CLI_TERMINAL_WRITE_FEATURE,
-      ],
-    };
-    const reply = await this.#request(ENVIRONMENT_HELLO_PATH, hello, session);
+  async status(signal: AbortSignal): Promise<EnvironmentHello> {
+    const reply = await this.#request(CLI_COMPUTER_STATUS_PATH, {}, signal);
     if (reply.status === 404 || reply.status === 405)
       throw new RemoteComputerFailure("update_daemon");
-    if (reply.status !== 200) throw new Error("Computer protocol negotiation was refused.");
-    const parsed = environmentHelloReplySchema.parse(reply.body);
-    try {
-      acceptEnvironmentHello(hello, parsed);
-    } catch (error) {
-      if (!(error instanceof EnvironmentUpdateRequired)) throw error;
-    }
-    return parsed;
+    if (reply.status !== 200) throw new RemoteComputerFailure("failed");
+    return environmentHelloSchema.parse(reply.body);
   }
 
-  async workbench(session: string, operation: CliWorkbenchOperation): Promise<CliWorkbenchReply> {
+  async workbench(
+    operation: CliWorkbenchOperation,
+    signal: AbortSignal,
+  ): Promise<CliWorkbenchReply> {
     const catalog = operation.kind === "catalog";
-    const proof = await this.#proof(catalog ? "layout-read" : "observe", session);
-    if (!proof) throw new RemoteComputerFailure("device_revoked");
     const reply = await this.#request(
       catalog ? CLI_WORKBENCH_CATALOG_PATH : CLI_WORKBENCH_SCREEN_PATH,
-      { ...proof, ...(!catalog && { reference: operation.reference }) },
-      session,
+      catalog ? {} : { reference: operation.reference },
+      signal,
     );
     if (reply.status === 401 || reply.status === 403)
       throw new RemoteComputerFailure("device_revoked");
@@ -293,122 +340,92 @@ export class RemoteComputerPeer {
     return cliWorkbenchReplySchema.parse(reply.body);
   }
 
-  async terminalRecords(session: string): Promise<RelayStreamTunnel> {
-    const { signal, assertCurrent } = this.#options;
-    const proof = await this.#proof("observe", session);
-    if (!proof) throw new RemoteComputerFailure("device_revoked");
-    assertCurrent();
-    const stream = await openStreamThroughRelay(
-      this.#target,
-      {
-        path: CLI_TERMINAL_RELAY_PATH,
-        body: JSON.stringify(proof),
-        session,
-        downstreamFraming: "message",
-        maxMessageBytes: MAX_TERMINAL_RECORDS_MESSAGE_BYTES,
-      },
-      signal,
-    );
+  async terminalRecords(signal: AbortSignal): Promise<TerminalStream> {
+    const stream = await this.#open(CLI_TERMINAL_RELAY_PATH, { method: "UPGRADE" }, signal);
     try {
-      assertCurrent();
-      if (
-        stream.head.status !== 200 ||
-        stream.head.contentType.split(";")[0] !== TERMINAL_RECORDS_CONTENT_TYPE
-      )
+      const { head, body } = await readChannelStream(stream);
+      this.#assertCurrent();
+      if (head.status !== 200 || head.headers["content-type"] !== TERMINAL_RECORDS_CONTENT_TYPE)
         throw new RemoteComputerFailure("failed");
+      const assertCurrent = this.#assertCurrent;
+      return {
+        close: () => stream.reset(),
+        async send(bytes: Uint8Array) {
+          assertCurrent();
+          await stream.send(Uint8Array.from(bytes));
+        },
+        body: (async function* () {
+          for await (const bytes of body) {
+            assertCurrent();
+            yield bytes;
+          }
+        })(),
+      };
     } catch (error) {
-      stream.close();
+      stream.reset();
       throw error;
     }
-    return {
-      ...stream,
-      async send(bytes) {
-        assertCurrent();
-        await stream.send(bytes);
-      },
-      body: (async function* () {
-        for await (const bytes of stream.body) {
-          assertCurrent();
-          yield bytes;
-        }
-      })(),
-    };
   }
 
   async *agent(
-    session: string,
     generation: string,
-    source: { id: string; generation: string },
+    source: LinkIdentity,
     operation: AgentOperation,
-    approvalAware: boolean,
+    signal: AbortSignal,
   ): AsyncGenerator<AgentRecord> {
-    const { signal, assertCurrent } = this.#options;
     const writing = isAgentWrite(operation);
-    const proof = await this.#proof(writing ? "cli-agent-write" : "cli-agent-read", session);
-    if (!proof) throw new RemoteComputerFailure("device_revoked");
-    assertCurrent();
     let dispatched = false;
+    let stream: Stream | undefined;
     try {
-      const response = await requestThroughRelay(
-        this.#target,
+      stream = await this.#open(
+        writing ? CLI_AGENT_WRITE_PATH : CLI_AGENT_READ_PATH,
         {
-          path: writing ? CLI_AGENT_WRITE_PATH : CLI_AGENT_READ_PATH,
-          body: JSON.stringify({
-            ...proof,
-            generation,
-            source,
-            operation,
-            ...(writing && approvalAware && { admission: 1 }),
-          }),
-          session,
+          method: "POST",
+          body: { generation, source, operation, ...(writing && { admission: 1 }) },
         },
         signal,
         () => {
-          assertCurrent();
           dispatched = true;
         },
       );
-      try {
-        if (response.head.status === 401 || response.head.status === 403) {
-          yield { kind: "error", code: "device_revoked" };
-          return;
-        }
-        if (response.head.status === 404 || response.head.status === 405) {
-          yield { kind: "error", code: "update_daemon" };
-          return;
-        }
-        if (
-          response.head.status !== 200 ||
-          response.head.contentType.split(";")[0] !== "application/x-ndjson"
-        )
-          throw new Error("The Computer did not return an Agent stream.");
-        for await (const record of readAgentRecords(response.body)) {
-          assertCurrent();
-          yield record;
-        }
-      } finally {
-        response.close();
+      const { head, body } = await readChannelStream(stream);
+      if (head.status === 401 || head.status === 403) {
+        yield { kind: "error", code: "device_revoked" };
+        return;
       }
-    } catch (error: unknown) {
+      if (head.status === 404 || head.status === 405) {
+        yield { kind: "error", code: "update_daemon" };
+        return;
+      }
+      if (
+        head.status !== 200 ||
+        head.headers["content-type"]?.split(";")[0] !== "application/x-ndjson"
+      )
+        throw new Error("The Computer did not return an Agent stream.");
+      for await (const record of readAgentRecords(body)) {
+        this.#assertCurrent();
+        yield record;
+      }
+    } catch (error) {
       if (!dispatched || !writing) throw error;
       yield { kind: "agent_error", code: "outcome_unknown" };
+    } finally {
+      stream?.reset();
     }
   }
 
   async terminalWrite(
-    session: string,
     generation: string,
-    source: { id: string; generation: string },
+    source: LinkIdentity,
     operation: TerminalWriteOperation,
+    signal: AbortSignal,
   ): Promise<TerminalWriteResult> {
-    const proof = await this.#proof("cli-terminal-write", session);
-    if (!proof) throw new RemoteComputerFailure("device_revoked");
     let dispatched = false;
     try {
       const reply = await this.#request(
         CLI_TERMINAL_WRITE_PATH,
-        { ...proof, generation, source, operation },
-        session,
+        { generation, source, operation },
+        signal,
         () => {
           dispatched = true;
         },
@@ -418,57 +435,49 @@ export class RemoteComputerPeer {
       if (reply.status === 404 || reply.status === 405)
         return { kind: "error", code: "update_daemon" };
       if (reply.status === 400) return { kind: "error", code: "failed" };
-      if (reply.status !== 200) return { kind: "terminal_error", code: "outcome_unknown" };
-      const result = terminalWriteResultSchema.parse(reply.body);
-      if (
-        result.kind === "sent" ||
-        result.kind === "executed" ||
-        result.kind === "terminal_error" ||
-        (result.kind === "error" &&
-          (result.code === "link_changed" ||
-            result.code === "remote_write_disabled" ||
-            result.code === "device_revoked"))
-      )
-        return result;
-      return { kind: "terminal_error", code: "outcome_unknown" };
+      if (reply.status === 200) {
+        const result = terminalWriteResultSchema.parse(reply.body);
+        if (
+          result.kind === "sent" ||
+          result.kind === "executed" ||
+          result.kind === "terminal_error" ||
+          (result.kind === "error" &&
+            (result.code === "link_changed" ||
+              result.code === "remote_write_disabled" ||
+              result.code === "device_revoked"))
+        )
+          return result;
+      }
     } catch (error) {
       if (!dispatched) throw error;
-      return { kind: "terminal_error", code: "outcome_unknown" };
     }
+    return { kind: "terminal_error", code: "outcome_unknown" };
   }
 
-  async update(
-    session: string,
-    generation: string,
-    source: { id: string; generation: string },
-  ): Promise<void> {
-    const proof = await this.#proof("runtime-update", session);
-    if (!proof) throw new RemoteComputerFailure("device_revoked");
-    let reply: PeerReply;
+  async update(generation: string, source: LinkIdentity, signal: AbortSignal): Promise<void> {
+    let dispatched = false;
     try {
-      reply = await this.#request(
+      const reply = await this.#request(
         REMOTE_RUNTIME_UPDATE_PATH,
-        { ...proof, generation, source, admission: 1 },
-        session,
+        { generation, source, admission: 1 },
+        signal,
+        () => {
+          dispatched = true;
+        },
       );
+      if (reply.status === 202) return;
+      if (reply.status === 409) throw new RemoteComputerFailure("link_changed");
+      if (reply.status === 401) throw new RemoteComputerFailure("device_revoked");
+      if (reply.status >= 500) throw new RemoteComputerFailure("unconfirmed");
+      if (
+        reply.status === 403 &&
+        errorSchema.safeParse(reply.body).data?.error === "remote_write_disabled"
+      )
+        throw new RemoteComputerFailure("remote_write_disabled");
+      throw new RemoteComputerFailure("update_unavailable");
     } catch (error) {
-      if (error instanceof RemoteComputerFailure) throw error;
-      // A dropped reply cannot tell us whether the destination already accepted the update.
+      if (error instanceof RemoteComputerFailure || !dispatched) throw error;
       throw new RemoteComputerFailure("unconfirmed");
     }
-    if (reply.status === 202) return;
-    if (reply.status === 409) throw new RemoteComputerFailure("link_changed");
-    if (reply.status === 401) throw new RemoteComputerFailure("device_revoked");
-    if (
-      reply.status === 403 &&
-      typeof reply.body === "object" &&
-      reply.body &&
-      "error" in reply.body
-    ) {
-      if (reply.body.error === "remote_write_disabled")
-        throw new RemoteComputerFailure("remote_write_disabled");
-      if (reply.body.error === "invalid_proof") throw new RemoteComputerFailure("device_revoked");
-    }
-    throw new RemoteComputerFailure("update_unavailable");
   }
 }

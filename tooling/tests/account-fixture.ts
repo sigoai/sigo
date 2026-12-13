@@ -53,6 +53,7 @@ export async function startLocalService(options: {
   declaredOrigin?: string;
   email?: "recording";
   legacyRelay?: boolean;
+  rejectStandbyCommit?: boolean;
   bulkTasksHost?: boolean;
 }): Promise<{ service: TestService; address: URL }> {
   const port = await relayPort();
@@ -67,6 +68,7 @@ export async function startLocalService(options: {
     ...(options.persistRoot && { persistRoot: options.persistRoot }),
     ...(options.email && { email: options.email }),
     ...(options.legacyRelay && { legacyRelay: true }),
+    ...(options.rejectStandbyCommit && { rejectStandbyCommit: true }),
     ...(options.bulkTasksHost && { bulkTasksHost: options.bulkTasksHost }),
   });
   return { service, address };

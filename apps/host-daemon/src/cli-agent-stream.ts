@@ -1,11 +1,9 @@
-import type { ServerResponse } from "node:http";
-
 import {
   MAX_AGENT_RECORD_BYTES,
   agentRecordSchema,
   type AgentRecord,
 } from "./cli-agent-contract.ts";
-import { writeResponse } from "./http-io.ts";
+import { writeResponse, type ApiResponse } from "./http-io.ts";
 
 export async function* readAgentRecords(
   chunks: AsyncIterable<Uint8Array>,
@@ -30,7 +28,7 @@ export async function* readAgentRecords(
 }
 
 export async function writeAgentRecords(
-  response: ServerResponse,
+  response: ApiResponse,
   records: AsyncIterable<AgentRecord>,
 ): Promise<void> {
   const iterator = records[Symbol.asyncIterator]();

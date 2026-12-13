@@ -178,7 +178,7 @@ export async function handleChannelUpgrade(
   const access =
     caller.kind === "owner"
       ? ownerAccess({ ...caller, active }, options)
-      : channelAccess({ ...caller, active, lifetime }, options);
+      : channelAccess({ ...caller, active }, options);
   const denied = await authorizeChannel(channel, access);
   if (denied) {
     reject(response, deniedStatus(denied), denied);
@@ -192,7 +192,7 @@ export async function handleChannelUpgrade(
   const maxMessageBytes = channel.route.maxMessageBytes ?? DEFAULT_MAX_STREAM_MESSAGE_BYTES;
   const maxPendingBytes = channel.route.maxPendingDownstreamBytes ?? 2 * 1024 * 1024;
   const maxPendingFrames = 128;
-  response.writeHead(200);
+  response.writeHead(200, { "Content-Type": channel.route.contentType });
   let pending = response.finished();
   let pendingBytes = 0;
   let pendingFrames = 0;

@@ -73,6 +73,8 @@ export interface ServiceOptions extends ServiceFaults {
   relayPort?: number;
   /** Exercise a pre-standby Relay deployment while keeping its normal WebSocket endpoints. */
   legacyRelay?: boolean;
+  /** Close a prepared candidate's socket when it asks the Relay to commit. */
+  rejectStandbyCommit?: boolean;
   /** Intercept all Worker outbound requests, such as GitHub token and user endpoints. */
   outbound?: (request: Request) => Response | Promise<Response>;
   /** Add or override API Worker bindings, e.g. to omit credentials for a sign-in provider. */
@@ -251,16 +253,25 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
     const relayBundle = builtWorkerOptions("relay", RELAY);
     const relay = {
       ...relayBundle,
-      ...(options.legacyRelay && {
+      ...((options.legacyRelay || options.rejectStandbyCommit) && {
         modules: [
           {
             type: "ESModule" as const,
             path: join(relayBundle.modulesRoot, "legacy-entry.js"),
             contents: `
-              import worker from "./index.js";
-              export { EnvironmentRelay, RelayControl } from "./index.js";
+              import worker, { EnvironmentRelay as Relay } from "./index.js";
+              export { RelayControl } from "./index.js";
+              export class EnvironmentRelay extends Relay {
+                webSocketMessage(socket, message) {
+                  if (${Boolean(options.rejectStandbyCommit)} && message === "standby-commit") {
+                    socket.close(1011, "Fixture rejected standby commit");
+                    return;
+                  }
+                  return super.webSocketMessage(socket, message);
+                }
+              }
               export default { fetch(request, env, ctx) {
-                if (new URL(request.url).pathname.endsWith("/companion-standby"))
+                if (${Boolean(options.legacyRelay)} && new URL(request.url).pathname.endsWith("/companion-standby"))
                   return new Response(null, { status: 404 });
                 return worker.fetch(request, env, ctx);
               } };

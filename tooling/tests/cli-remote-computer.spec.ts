@@ -9,6 +9,36 @@ const devices = z.object({
   devices: z.array(z.object({ id: z.string() })),
 });
 
+test("compiled CLI distinguishes legacy, offline and unverified Computer versions", async () => {
+  test.skip(!process.env.SIGO_TEST_HC, "Requires an isolated herdr-core.");
+  await withComputers(async ({ from, id, run, registerLegacy, service }) => {
+    const legacy = await registerLegacy();
+    try {
+      const incompatible = run(from, "computer", "connect", legacy.environmentId);
+      expect(incompatible.stdout).toContain("Update this computer");
+      expect(incompatible.stdout).toContain("Run sigo update on that Computer");
+    } finally {
+      legacy.stop();
+    }
+    await expect
+      .poll(() => run(from, "computer", "connect", legacy.environmentId).stdout)
+      .toContain("computer_offline");
+
+    const db = await service.d1();
+    await db
+      .prepare(
+        "UPDATE environment_links SET channel_key_certificate = NULL WHERE environment_id = ?",
+      )
+      .bind(id)
+      .run();
+    const unknown = run(from, "computer", "connect", id);
+    expect(unknown.stdout).toContain(
+      "Could not verify the selected Computer's channel identity or version.",
+    );
+    expect(unknown.stdout).toContain("Wait for the Computer to finish connecting");
+  });
+});
+
 test("compiled Computers share one approval over Relay and revocation fences the next request", async () => {
   test.skip(!process.env.SIGO_TEST_HC, "Requires an isolated herdr-core.");
   test.setTimeout(120_000);

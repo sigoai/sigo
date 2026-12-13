@@ -1,11 +1,12 @@
 import { proofSchema } from "@sigo/access/contract";
-import { environmentLinkGenerationSchema, isRelayId } from "@sigo/relay/contract";
 import { terminalReferenceSchema, type TerminalReference } from "@sigo/terminals/contract";
 import { z } from "zod";
 
 import {
   remoteComputerResultSchema,
+  remoteComputerLinkSchema,
   remoteComputerRoutingSchema,
+  type RemoteComputerLink,
   type RemoteComputerRejection,
   type RemoteComputerRouting,
 } from "./remote-computer-contract.ts";
@@ -61,21 +62,21 @@ export const terminalWriteCallSchema: z.ZodType<TerminalWriteCall> = z.discrimin
 
 type Link = { id: string; generation: string };
 
+const channelTerminalWrite = remoteComputerLinkSchema.extend({
+  operation: terminalWriteOperationSchema,
+});
+
+export const channelTerminalWriteSchema: z.ZodType<
+  RemoteComputerLink & { operation: TerminalWriteOperation }
+> = channelTerminalWrite;
+
 export const remoteTerminalWriteSchema: z.ZodType<
   z.infer<typeof proofSchema> & {
     generation: string;
     source: Link;
     operation: TerminalWriteOperation;
   }
-> = z.strictObject({
-  ...proofSchema.shape,
-  generation: environmentLinkGenerationSchema,
-  source: z.strictObject({
-    id: z.string().refine(isRelayId),
-    generation: environmentLinkGenerationSchema,
-  }),
-  operation: terminalWriteOperationSchema,
-});
+> = channelTerminalWrite.extend(proofSchema.shape);
 
 const terminalErrors = [
   "terminal_unavailable",

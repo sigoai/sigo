@@ -111,6 +111,7 @@ export interface ChannelCaller {
   /** Unique scope for Terminal control, including multiple channels from the same device. */
   scope: string;
   deviceId: string;
+  publicKey: string;
   lifetime: AbortSignal;
   active(): boolean;
   deviceName(): string | null | undefined;

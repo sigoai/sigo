@@ -1,24 +1,31 @@
-import type { IncomingMessage, ServerResponse } from "node:http";
-
 import { accessSessionCookie } from "@sigo/access/server";
-import {
-  isCoreFailure,
-  loadAccountLink,
-  readAccountLinkStatus,
-  type CoreSessions,
-} from "@sigo/environment/server";
+import { isCoreFailure, type CoreSessions } from "@sigo/environment/server";
 import { MAX_RELAY_REQUEST_BODY } from "@sigo/relay/contract";
 
 import type { AccessAuthority } from "./access-authority.ts";
+import type { ChannelCaller } from "./api-context.ts";
 import {
+  channelTerminalWriteSchema,
   CLI_TERMINAL_WRITE_FEATURE,
   remoteTerminalWriteSchema,
   type TerminalWriteCall,
   type TerminalWriteResult,
 } from "./cli-terminal-write-contract.ts";
 import type { TerminalWriteExecutor } from "./cli-terminal-write.ts";
-import { readJson, reject, send } from "./http-io.ts";
+import {
+  onApiClose,
+  readJson,
+  reject,
+  send,
+  type ApiRequest,
+  type ApiResponse,
+} from "./http-io.ts";
 import type { NativeCaller } from "./native-caller.ts";
+import {
+  checkRemoteComputerLink,
+  encodeComputerKey,
+  type RemoteLinkOptions,
+} from "./remote-computer-access.ts";
 import type { createRemoteComputers } from "./remote-computer.ts";
 
 export type TerminalWriteProcedure = (
@@ -73,14 +80,10 @@ export function createTerminalWriteProcedure(options: ProcedureOptions): Termina
         options.remote.withPeer<TerminalWriteResult>(
           call.target,
           signal,
-          ({ hello, peer, session, source, target }) => {
-            if (hello.result.kind === "incompatible")
-              return { kind: "error", code: hello.result.action };
-            if (!hello.daemon.features.includes(CLI_TERMINAL_WRITE_FEATURE))
+          ({ status, peer, source, target }) => {
+            if (!status.features.includes(CLI_TERMINAL_WRITE_FEATURE))
               return { kind: "error", code: "update_daemon" };
-            return peer
-              .withSignal(signal)
-              .terminalWrite(session, target.generation, source, operation);
+            return peer.terminalWrite(target.generation, source, operation, signal);
           },
           true,
         ),
@@ -89,10 +92,7 @@ export function createTerminalWriteProcedure(options: ProcedureOptions): Termina
   };
 }
 
-interface TargetOptions {
-  stateDirectory: string;
-  environmentId: string;
-  environmentKey: string;
+interface TargetOptions extends RemoteLinkOptions {
   access: AccessAuthority;
   allowWrites: boolean;
   shutdown: AbortSignal;
@@ -100,80 +100,55 @@ interface TargetOptions {
 }
 
 export async function serveCliTerminalWriteTarget(
-  request: IncomingMessage,
-  response: ServerResponse,
+  request: ApiRequest,
+  response: ApiResponse,
   origin: URL,
   options: TargetOptions,
+  channel?: ChannelCaller,
 ): Promise<void> {
   if (request.method !== "POST") return reject(response, 405, "method_not_allowed");
-  const { access, environmentId, stateDirectory } = options;
-  const session = accessSessionCookie(origin).read(request.headers.cookie);
-  if (!session || !access.hasSession(session)) return reject(response, 401, "session_required");
-  const parsed = remoteTerminalWriteSchema.safeParse(
-    await readJson(request, MAX_RELAY_REQUEST_BODY),
-  );
+  const { access } = options;
+  const session = channel ? undefined : accessSessionCookie(origin).read(request.headers.cookie);
+  if (!(channel?.active() || (session && access.hasSession(session))))
+    return reject(response, 401, "session_required");
+  const body = await readJson(request, MAX_RELAY_REQUEST_BODY);
+  const legacy = channel ? undefined : remoteTerminalWriteSchema.safeParse(body);
+  const parsed = legacy ?? channelTerminalWriteSchema.safeParse(body);
   if (!parsed.success) return reject(response, 400, "invalid_request");
-  if (
-    !(await access.authorizeSession("cli-terminal-write", session, parsed.data)) ||
-    !access.mayControlTerminals(session)
-  )
-    return reject(response, 403, "invalid_proof");
+  let sourceKey = channel?.publicKey;
+  if (session && legacy?.success) {
+    if (!(await access.authorizeSession("cli-terminal-write", session, legacy.data)))
+      return reject(response, 403, "invalid_proof");
+    sourceKey = encodeComputerKey(legacy.data.key);
+  }
+  const mayControl = () =>
+    channel ? channel.active() : Boolean(session && access.mayControlTerminals(session));
+  if (!mayControl() || !sourceKey) return reject(response, 403, "invalid_proof");
 
-  const denied = (code: "link_changed" | "remote_write_disabled" | "device_revoked") =>
+  const denied = (code: "link_changed" | "remote_write_disabled") =>
     send(response, 200, { kind: "error", code });
   if (!options.allowWrites) return denied("remote_write_disabled");
-  const { key, source, generation, operation } = parsed.data;
-  const link = loadAccountLink(stateDirectory);
-  if (!link || link.unlinkedAt || source.id === environmentId) return denied("link_changed");
-  const sourceKey = Buffer.concat([
-    Buffer.from([4]),
-    Buffer.from(key.x, "base64url"),
-    Buffer.from(key.y, "base64url"),
-  ]).toString("base64url");
-
   const closed = new AbortController();
-  const onClose = () => closed.abort();
-  response.once("close", onClose);
-  const unwatch = access.watchAccessSession(session, closed);
-  const signal = AbortSignal.any([closed.signal, options.shutdown]);
-  const authorized = () => {
-    const current = loadAccountLink(stateDirectory);
-    return Boolean(
-      current &&
-      !current.unlinkedAt &&
-      current.service === link.service &&
-      current.accountId === link.accountId &&
-      current.linkedAt.getTime() === link.linkedAt.getTime() &&
-      access.hasSession(session) &&
-      access.mayControlTerminals(session),
-    );
-  };
+  const stop = onApiClose(response, () => closed.abort());
+  const unwatch = session && access.watchAccessSession(session, closed);
+  const signal = AbortSignal.any([closed.signal, channel?.lifetime ?? options.shutdown]);
   try {
-    const bounded = AbortSignal.any([signal, AbortSignal.timeout(4_000)]);
-    const [destination, caller] = await Promise.all([
-      readAccountLinkStatus(link, environmentId, bounded, options.environmentKey),
-      readAccountLinkStatus(link, source.id, bounded, sourceKey),
-    ]);
+    const currentLink = await checkRemoteComputerLink(options, parsed.data, sourceKey, signal);
     if (signal.aborted || response.destroyed) return;
-    if (
-      !destination?.active ||
-      !destination.keyMatches ||
-      destination.generation !== generation ||
-      !caller?.active ||
-      !caller.keyMatches ||
-      caller.generation !== source.generation ||
-      !authorized()
-    )
-      return denied("link_changed");
+    if (!currentLink || !mayControl()) return denied("link_changed");
     const result = await options.serve(
-      operation,
-      { kind: "device", name: access.sessionDeviceName(session) ?? null },
+      parsed.data.operation,
+      {
+        kind: "device",
+        name:
+          (channel ? channel.deviceName() : session && access.sessionDeviceName(session)) ?? null,
+      },
       signal,
-      authorized,
+      () => currentLink() && mayControl(),
     );
     if (!response.destroyed) send(response, 200, result);
   } finally {
-    unwatch();
-    response.off("close", onClose);
+    if (unwatch) unwatch();
+    stop();
   }
 }
