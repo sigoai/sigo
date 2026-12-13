@@ -1,5 +1,4 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { pipeline } from "node:stream/promises";
 import { setTimeout as delay } from "node:timers/promises";
 
 import type { PreviewProxyRequest, PreviewProxyResponse } from "@sigo/cloud-environments/contract";
@@ -8,18 +7,17 @@ import type { BotPushSource } from "@sigo/notifications/server";
 import { AccessUnavailable } from "./access-authority.ts";
 import type { AccessSupervisor, PreparedAccess } from "./access-supervisor.ts";
 import type { ApiCaller, ApiOptions } from "./api-context.ts";
-import { authorizeBotRoute, type BotScopeRoute } from "./bot-route-auth.ts";
-import { reject } from "./http-io.ts";
+import type { BotScopeRoute } from "./bot-route-auth.ts";
 import { RelayUnavailable, type PreparedRelay, type RelaySupervisor } from "./relay-supervisor.ts";
+import { createRuntimeForwarding } from "./runtime-forwarding.ts";
 import {
   runtimeEventSchema,
   runtimePreviewReplySchema,
   runtimeSnapshotReplySchema,
 } from "./runtime-worker-contract.ts";
 import type { PreparedStreams, StreamsSupervisor } from "./streams-supervisor.ts";
-import { MAX_WORKBENCH_BODY_BYTES } from "./workbench.ts";
 import { prepareWorker, type WorkerProcess } from "./worker-process.ts";
-import { requestWorkerJson, workerRequest, type WorkerConfig } from "./worker-transport.ts";
+import { requestWorkerJson, type WorkerConfig } from "./worker-transport.ts";
 import { createReplicaSupervisor } from "./workspace-replica-supervisor.ts";
 
 export interface RuntimeSupervisorOptions {
@@ -86,6 +84,13 @@ export function createRuntimeSupervisor(
     | Extract<ReturnType<typeof runtimeEventSchema.parse>, { type: "state" }>
     | undefined;
   const pushListeners = new Set<() => void>();
+
+  const forwarding = createRuntimeForwarding({
+    shutdown: shutdown.signal,
+    target: worker,
+    cutover: () => cutover,
+    log,
+  });
 
   function enqueue(operation: () => Promise<void>): Promise<void> {
     const running = operations.then(() => {
@@ -337,46 +342,6 @@ export function createRuntimeSupervisor(
     }
   }
 
-  async function forward(
-    path: string,
-    response: ServerResponse,
-    body: unknown,
-    authorization?: { readonly signal: AbortSignal; readonly active: () => boolean },
-  ) {
-    const closed = new AbortController();
-    const abort = () => closed.abort();
-    response.once("close", abort);
-    if (response.destroyed) abort();
-    const signal = AbortSignal.any([
-      closed.signal,
-      shutdown.signal,
-      ...(authorization ? [authorization.signal] : []),
-    ]);
-    try {
-      if (authorization && cutover) {
-        // Wait only before first dispatch. The Access watch and the final check fence any request
-        // whose session is revoked while the old Runtime releases its writer.
-        await Promise.race([cutover, delay(1500, undefined, { signal, ref: false })]);
-      }
-      signal.throwIfAborted();
-      if (authorization && !authorization.active())
-        return reject(response, 401, "session_required");
-      const current = worker();
-      const upstream = await workerRequest(current.path, path, {
-        body,
-        signal: AbortSignal.any([signal, current.signal]),
-      }).response;
-      response.writeHead(upstream.statusCode ?? 502, upstream.headers);
-      await pipeline(upstream, response);
-    } catch {
-      if (!response.headersSent && !response.destroyed)
-        reject(response, 503, "runtime_unavailable");
-      else response.destroy();
-    } finally {
-      response.off("close", abort);
-    }
-  }
-
   function upgrade() {
     pendingUpgrade ??= enqueue(rollForward).finally(() => {
       pendingUpgrade = undefined;
@@ -417,41 +382,9 @@ export function createRuntimeSupervisor(
     relayPreview: async (request) =>
       runtimePreviewReplySchema.parse(await rpc("/preview-relay", request)),
     previewHttp: (request, response) =>
-      forward("/preview-http", response, { url: request.url, method: request.method }),
-    async serveRoute(request, response, route, caller, api) {
-      if (request.method !== "POST") {
-        response.setHeader("Allow", "POST");
-        return reject(response, 405, "method_not_allowed");
-      }
-      if (
-        Number(request.headers["content-length"]) > (route.maxBodyBytes ?? MAX_WORKBENCH_BODY_BYTES)
-      ) {
-        request.resume();
-        return reject(response, 413, "payload_too_large");
-      }
-      const authorized = await authorizeBotRoute(
-        request,
-        response,
-        api,
-        caller,
-        route.maxBodyBytes,
-      );
-      if (!authorized) return;
-      const { access, body } = authorized;
-      const lifetime = new AbortController();
-      const unwatch = access.watch(lifetime);
-      if (!access.active()) lifetime.abort();
-      try {
-        await forward(
-          request.url ?? "/",
-          response,
-          { actorId: access.actorId, actorLabel: access.actorLabel, body },
-          { signal: lifetime.signal, active: () => access.active() },
-        );
-      } finally {
-        unwatch();
-      }
-    },
+      forwarding.forward("/preview-http", response, { url: request.url, method: request.method }),
+    serveRoute: (request, response, route, caller, api) =>
+      forwarding.serveRoute(request, response, route, caller, api),
     async start() {
       await enqueue(async () => {
         await streams.start(executable);

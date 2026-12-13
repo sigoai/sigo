@@ -8,14 +8,10 @@ import {
   type SqliteExecutor,
 } from "@sigo/sqlite-store";
 import { taskProjectProgress } from "@sigo/tasks/contract";
-import { workspaceSchema, type Workspace, type WorkspaceRole } from "@sigo/workspaces/contract";
+import type { Workspace } from "@sigo/workspaces/contract";
 import { z } from "zod";
 
-import type {
-  ReplicaMutation,
-  WorkspaceReplicaRead,
-  WorkspaceReplicaReply,
-} from "./workspace-replica-contract.ts";
+import type { ReplicaMutation, WorkspaceReplicaReply } from "./workspace-replica-contract.ts";
 import { readProjectedDocuments } from "./workspace-replica-documents.ts";
 import {
   applyReplicaChange,
@@ -29,12 +25,25 @@ import {
   finishMutation,
   mutationOutcome,
   nextMutation,
-  outboxMigration,
   pruneMutations,
   type MutationOutcome,
   type OutboxEntry,
 } from "./workspace-replica-outbox.ts";
 import { readProjectedProjects } from "./workspace-replica-projects.ts";
+import {
+  parseCatalogRow,
+  parseCheckpointSeq,
+  parseWorkspaceData,
+  readWorkspace,
+  receiptRevoked,
+  removeWorkspace,
+  replicaSchema as schema,
+  updateWorkspace,
+  type ContentRead,
+  type SyncResult,
+  type WorkspaceCatalog,
+  type WorkspaceSyncMetadata,
+} from "./workspace-replica-schema.ts";
 import {
   replicaDatabaseFile,
   workspaceScopeKey,
@@ -43,119 +52,12 @@ import {
 import {
   readProjectedTasks,
   readTaskCheckpoint,
-  taskProjectionMigration,
   writeTaskCheckpoint,
 } from "./workspace-replica-tasks.ts";
 
 export { workspaceScopeKey, type WorkspaceReplicaScope } from "./workspace-replica-scope.ts";
 
 export type OpenReplicaStore = typeof openNodeSqliteStore;
-type WorkspaceCatalog = Extract<WorkspaceReplicaReply, { type: "catalog" }>;
-
-const schema = {
-  namespace: "workspace_replica",
-  prefix: "replica_",
-  migrations: [
-    {
-      version: 1,
-      name: "create_replica",
-      sql: `
-        CREATE TABLE replica_scopes (
-          id TEXT PRIMARY KEY,
-          service TEXT NOT NULL,
-          synced_at INTEGER NOT NULL,
-          default_id TEXT
-        );
-        CREATE TABLE replica_workspaces (
-          scope_id TEXT NOT NULL REFERENCES replica_scopes(id) ON DELETE CASCADE,
-          id TEXT NOT NULL,
-          data TEXT NOT NULL,
-          PRIMARY KEY (scope_id, id)
-        );
-        CREATE TABLE replica_revoked_receipts (
-          scope_id TEXT NOT NULL,
-          receipt_id TEXT NOT NULL,
-          PRIMARY KEY (scope_id, receipt_id)
-        );
-      `,
-    },
-    taskProjectionMigration,
-    outboxMigration,
-    {
-      version: 4,
-      name: "refresh_workspace_content_snapshot",
-      sql: `
-        ALTER TABLE replica_sync ADD COLUMN needs_content_snapshot INTEGER NOT NULL DEFAULT 0;
-        UPDATE replica_sync SET needs_content_snapshot = 1;
-      `,
-    },
-  ],
-};
-
-const jsonRow = z.string().transform((value, ctx): unknown => {
-  try {
-    return JSON.parse(value);
-  } catch {
-    ctx.addIssue({ code: "custom", message: "Invalid replica row." });
-    return z.NEVER;
-  }
-});
-const checkpointRow = z.object({ seq: z.number().int() });
-const catalogRow = z.object({ synced_at: z.number().int(), default_id: z.string().nullable() });
-const workspaceRow = z.object({ data: jsonRow.pipe(workspaceSchema) });
-
-function receiptRevoked(db: SqliteExecutor, scope: WorkspaceReplicaScope) {
-  return (
-    scope.receiptId !== undefined &&
-    db.get(
-      "SELECT 1 FROM replica_revoked_receipts WHERE scope_id = ? AND receipt_id = ?",
-      workspaceScopeKey(scope),
-      scope.receiptId,
-    ) !== undefined
-  );
-}
-
-function removeWorkspace(tx: SqliteExecutor, scope: string, workspaceId: string) {
-  const removed = tx.run(
-    "DELETE FROM replica_workspaces WHERE scope_id = ? AND id = ?",
-    scope,
-    workspaceId,
-  );
-  tx.run(
-    "UPDATE replica_scopes SET default_id = NULL WHERE id = ? AND default_id = ?",
-    scope,
-    workspaceId,
-  );
-  return removed.changes > 0;
-}
-
-function readWorkspace(tx: SqliteExecutor, scope: string, workspaceId: string) {
-  const raw = tx.get(
-    "SELECT data FROM replica_workspaces WHERE scope_id = ? AND id = ?",
-    scope,
-    workspaceId,
-  );
-  return raw && workspaceRow.parse(raw).data;
-}
-
-type ContentRead = Exclude<WorkspaceReplicaRead, { action: "catalog" | "select" }>;
-type SyncResult = "ok" | "unavailable" | "gap";
-type WorkspaceSyncMetadata = { key: string; role: WorkspaceRole };
-
-function updateWorkspace(
-  tx: SqliteExecutor,
-  scope: string,
-  workspace: Workspace,
-  { key, role }: WorkspaceSyncMetadata,
-) {
-  const canInvite = role === "owner" || (role === "member" && workspace.membersCanInvite);
-  tx.run(
-    "UPDATE replica_workspaces SET data = ? WHERE scope_id = ? AND id = ?",
-    JSON.stringify({ ...workspace, key, role, canInvite }),
-    scope,
-    workspace.id,
-  );
-}
 
 export interface WorkspaceReplicaStore {
   close(): void;
@@ -255,10 +157,10 @@ export function openWorkspaceReplicaStore(
       const id = workspaceScopeKey(scope);
       const raw = db.get("SELECT synced_at, default_id FROM replica_scopes WHERE id = ?", id);
       if (!raw || receiptRevoked(db, scope)) return undefined;
-      const { synced_at: syncedAt, default_id: defaultId } = catalogRow.parse(raw);
+      const { syncedAt, defaultId } = parseCatalogRow(raw);
       const workspaces = db
         .all("SELECT data FROM replica_workspaces WHERE scope_id = ? ORDER BY id", id)
-        .map((item) => workspaceRow.parse(item).data);
+        .map((item) => parseWorkspaceData(item));
       return {
         type: "catalog",
         workspaces,
@@ -332,7 +234,7 @@ export function openWorkspaceReplicaStore(
         workspaceScopeKey(scope),
         workspaceId,
       );
-      return checkpoint && checkpointRow.parse(checkpoint).seq;
+      return checkpoint && parseCheckpointSeq(checkpoint);
     },
     applySnapshot(scope, workspaceId, seq, entries, metadata) {
       return update(scope, workspaceId, (tx, id, workspace) => {
