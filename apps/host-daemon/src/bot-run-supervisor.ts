@@ -18,7 +18,11 @@ import { BOT_OWNED_TERMINAL_LABEL, HERDR_SEEN_LABEL } from "@sigo/terminals/cont
 import { readTerminalTail } from "@sigo/terminals/server";
 
 import { mergeFreshTerminalFact, readTerminalStatus } from "./bot-run-terminal-facts.ts";
-import { BotWorktreeRegistry, removeIsolatedWorktree, runTerminalKey } from "./bot-run-worktrees.ts";
+import {
+  BotWorktreeRegistry,
+  removeIsolatedWorktree,
+  runTerminalKey,
+} from "./bot-run-worktrees.ts";
 import { matchRunQuotaExhaustion } from "./model-access-runtime.ts";
 
 const CORE_RPC_TIMEOUT_MS = 15_000;

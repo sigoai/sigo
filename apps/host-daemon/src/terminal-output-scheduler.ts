@@ -40,7 +40,6 @@ const BULK_COMPETING_PACE_MS = 4;
 const INTERACTIVE_YIELD_MS = 16;
 const FOCUSED_BULK_WINDOW_MS = 50;
 
-
 export interface OutputSchedulerOptions {
   send(bytes: Uint8Array): number;
   drained(): Promise<void>;
