@@ -265,7 +265,6 @@ export function BotDecisionCard({
         settingContent={settingContent}
         previewBusy={previewBusy}
         onAnswer={onAnswer}
-        onOpenTerminal={onOpenTerminal}
         onOpenPreview={onOpenPreview}
         onWakePreview={onWakePreview}
         onOpenFileDiff={onOpenFileDiff}

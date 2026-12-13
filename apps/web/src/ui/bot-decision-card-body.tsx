@@ -26,7 +26,6 @@ export interface DecisionBodyProps {
   readonly settingContent: React.ReactNode | undefined;
   readonly previewBusy: boolean;
   readonly onAnswer: ((answer: BotDecisionAnswer) => void) | undefined;
-  readonly onOpenTerminal: (() => void) | undefined;
   readonly onOpenPreview: (() => void) | undefined;
   readonly onWakePreview: (() => void) | undefined;
   readonly onOpenFileDiff: ((filePath?: string) => void) | undefined;
@@ -42,7 +41,6 @@ export function DecisionBody({
   settingContent,
   previewBusy,
   onAnswer,
-  onOpenTerminal,
   onOpenPreview,
   onWakePreview,
   onOpenFileDiff,
