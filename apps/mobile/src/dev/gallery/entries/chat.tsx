@@ -10,6 +10,8 @@ import {
   CardSlot,
   ChatCardRegistryProvider,
   ChatComposer,
+  ChatThreadComposer,
+  ChatThreadComposerAttach,
   ChatSurface,
   ChatThread,
   DateDivider,
@@ -108,6 +110,41 @@ function ComposerDemo({
       {...(locked === true && { locked })}
       {...(sending === true && { sending })}
       {...(statusLabel !== undefined && { statusLabel })}
+    />
+  );
+}
+
+function ThreadComposerDemo({
+  initial,
+  stoppable = false,
+  sending = false,
+  ready = true,
+}: {
+  initial: string;
+  stoppable?: boolean;
+  sending?: boolean;
+  ready?: boolean;
+}) {
+  const [value, setValue] = useState(initial);
+  return (
+    <ChatThreadComposer
+      value={value}
+      onChangeText={setValue}
+      placeholder="Message claude"
+      onSend={() => setValue("")}
+      onStop={stoppable && value === "" ? noop : undefined}
+      stopLabel="Stop"
+      ready={ready}
+      sending={sending}
+      sendingLabel="Uploading image"
+      leading={
+        <ChatThreadComposerAttach
+          testID="gallery-thread-composer-attach"
+          label="Attach image or paste screenshot"
+          onPress={noop}
+        />
+      }
+      testID="gallery-thread-composer"
     />
   );
 }
@@ -634,6 +671,57 @@ export const chatEntries: readonly GalleryEntry[] = [
       {
         label: "Disconnected draft (Unsent)",
         render: () => <ComposerDemo busy={false} initial="1" ready={false} statusLabel="Unsent" />,
+      },
+    ],
+  },
+  {
+    component: "ChatThreadComposer",
+    states: [
+      { label: "Empty", render: () => <ThreadComposerDemo initial="" /> },
+      { label: "One line", render: () => <ThreadComposerDemo initial="Run the tests" /> },
+      {
+        label: "Expanded (lines above the toolbar)",
+        render: () => (
+          <ThreadComposerDemo
+            initial={"Run the tests in apps/mobile\nthen fix what fails and summarize the changes"}
+          />
+        ),
+      },
+      { label: "Stop (agent working)", render: () => <ThreadComposerDemo initial="" stoppable /> },
+      { label: "Uploading", render: () => <ThreadComposerDemo initial="Look at this" sending /> },
+      { label: "Not ready", render: () => <ThreadComposerDemo initial="Hello" ready={false} /> },
+    ],
+  },
+  {
+    component: "ChatThreadComposerAttach",
+    states: [
+      {
+        label: "Attach",
+        render: () => (
+          <ChatThreadComposerAttach testID="gallery-attach" label="Attach" onPress={noop} />
+        ),
+      },
+      {
+        label: "Paste",
+        render: () => (
+          <ChatThreadComposerAttach
+            testID="gallery-attach-paste"
+            label="Paste"
+            icon="clipboard-outline"
+            onPress={noop}
+          />
+        ),
+      },
+      {
+        label: "Refused (agent takes no images)",
+        render: () => (
+          <ChatThreadComposerAttach
+            testID="gallery-attach-refused"
+            label="Attach"
+            onPress={noop}
+            refused
+          />
+        ),
       },
     ],
   },

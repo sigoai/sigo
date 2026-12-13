@@ -8,6 +8,7 @@ vi.mock("react-native", () => ({ Pressable: "Pressable", View: "View" }));
 vi.mock("react-native-reanimated", () => ({
   default: { View: "AnimatedView" },
   cubicBezier: (...points: number[]) => points,
+  Easing: { bezier: () => "bezier" },
 }));
 vi.mock("../../../platform/theme/useThemeColors.ts", () => ({
   useThemeColors: () => ({

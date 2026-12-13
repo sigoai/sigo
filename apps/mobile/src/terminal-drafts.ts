@@ -10,6 +10,7 @@ import { useEffect, useEffectEvent, type Dispatch, type SetStateAction } from "r
 
 import {
   terminalInputStorage,
+  type TerminalInputDraftView,
   type TerminalInputStorage,
 } from "./storage/terminal-input-storage.ts";
 import type { TerminalLink } from "./terminal-link.ts";
@@ -18,10 +19,10 @@ import { inputPaneKey, normalizeServiceOrigin, terminalInputPane } from "./termi
 // Per-terminal and per-Bot draft stores (SIGO-612/613): hold unsent composer text across screen
 // unmounts, detail switches, and narrow <-> iPad split resizes, and are cleared synchronously on
 // confirmed send, Environment revocation, or Service sign-out. The terminal view's message box
-// draft is also kept on the device (SIGO-716, decision 0129 §7) so it survives app restarts; its
-// stored copy is erased with the scope by `mobileAccess`. Chat and Bot drafts stay in memory.
+// and Chat view drafts are also kept on the device (SIGO-716, decision 0129 §7) so they survive
+// app restarts; stored copies are erased with the scope by `mobileAccess`. Bot drafts stay in memory.
 
-export type TerminalDraftView = "terminal" | "chat";
+export type TerminalDraftView = TerminalInputDraftView;
 
 export interface TerminalDraftTarget {
   /** Service origin owning the Environment (normalized via `readRelayOrigin`). */
@@ -99,13 +100,10 @@ function resolveTerminalDraft(
   return {
     key: `${view}:${inputPaneKey(pane)}`,
     scope: pane.scope,
-    persist:
-      persistence && view === "terminal"
-        ? {
-            load: () => persistence.loadDraft(pane),
-            save: (value) => persistence.saveDraft(pane, value),
-          }
-        : undefined,
+    persist: persistence && {
+      load: () => persistence.loadDraft(pane, view),
+      save: (value) => persistence.saveDraft(pane, value, view),
+    },
   };
 }
 

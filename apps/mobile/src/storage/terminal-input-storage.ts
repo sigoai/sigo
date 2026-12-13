@@ -16,12 +16,22 @@ import {
 
 export type { TerminalInputPane } from "../terminal-pane-key.ts";
 
-// Per-pane message box draft and send history on this device (decision 0129 §7). Both hold prompt text, so they are
-// scope-retained: erased fail-closed with their Service or Environment through `mobileAccess`, never kept as device
-// preferences.
+// Per-pane message box and Chat view drafts and send history on this device (decision 0129 §7). All hold prompt text,
+// so they are scope-retained: erased fail-closed with their Service or Environment through `mobileAccess`, never kept
+// as device preferences.
+
+/** Which composer of a pane a draft belongs to: the terminal view's message box or the Chat view's composer. */
+export type TerminalInputDraftView = "terminal" | "chat";
 
 export const TERMINAL_DRAFT_PREFIX = "sigo.terminal-draft.v1.";
+export const CHAT_DRAFT_PREFIX = "sigo.chat-draft.v1.";
+const DRAFT_PREFIXES: Record<TerminalInputDraftView, string> = {
+  terminal: TERMINAL_DRAFT_PREFIX,
+  chat: CHAT_DRAFT_PREFIX,
+};
 export const TERMINAL_HISTORY_PREFIX = "sigo.terminal-history.v1.";
+/** Every key family stored per pane. */
+const PANE_PREFIXES = [TERMINAL_DRAFT_PREFIX, CHAT_DRAFT_PREFIX, TERMINAL_HISTORY_PREFIX];
 /** Sends kept per pane; the oldest is evicted first. */
 export const MAX_TERMINAL_HISTORY_ENTRIES = 50;
 /** Upper bound for one pane's serialized history; oldest entries are evicted first to stay under it. */
@@ -94,16 +104,16 @@ function boundHistory(entries: string[]): string {
 }
 
 export interface TerminalInputStorage {
-  loadDraft(pane: TerminalInputPane): string;
+  loadDraft(pane: TerminalInputPane, view?: TerminalInputDraftView): string;
   /** Saves the draft, or removes it when empty or too long to keep. */
-  saveDraft(pane: TerminalInputPane, draft: string): void;
+  saveDraft(pane: TerminalInputPane, draft: string, view?: TerminalInputDraftView): void;
   /** Sends for this pane, newest first. */
   loadHistory(pane: TerminalInputPane): readonly string[];
   /** Records one confirmed send; an immediate repeat of the newest entry is not added again. */
   appendHistory(pane: TerminalInputPane, text: string): void;
-  /** Removes the draft and history of a closed pane. */
+  /** Removes the drafts and history of a closed pane. */
   forgetPane(pane: TerminalInputPane): void;
-  /** Panes in this scope that have a stored draft or history. */
+  /** Panes in this scope that have a stored draft (of either view) or history. */
   listPanes(scope: RemoteAccessScope): readonly TerminalInputPane[];
   /** Fail-closed erasure for a closed Service or Environment scope; throws on any deletion failure. */
   erase(scope: AccessScopeCleanup): void;
@@ -127,12 +137,12 @@ export function createTerminalInputStorage(
   }
 
   return {
-    loadDraft(pane) {
-      const raw = storage.getItem(paneKey(TERMINAL_DRAFT_PREFIX, pane));
+    loadDraft(pane, view = "terminal") {
+      const raw = storage.getItem(paneKey(DRAFT_PREFIXES[view], pane));
       return raw !== null && raw.length <= MAX_TERMINAL_INPUT_LENGTH ? raw : "";
     },
-    saveDraft(pane, draft) {
-      const key = paneKey(TERMINAL_DRAFT_PREFIX, pane);
+    saveDraft(pane, draft, view = "terminal") {
+      const key = paneKey(DRAFT_PREFIXES[view], pane);
       if (draft === "" || draft.length > MAX_TERMINAL_INPUT_LENGTH) storage.removeItem(key);
       else storage.setItem(key, draft);
     },
@@ -144,14 +154,14 @@ export function createTerminalInputStorage(
       storage.setItem(paneKey(TERMINAL_HISTORY_PREFIX, pane), boundHistory([...entries, text]));
     },
     forgetPane(pane) {
-      removeAll(storage, [
-        paneKey(TERMINAL_DRAFT_PREFIX, pane),
-        paneKey(TERMINAL_HISTORY_PREFIX, pane),
-      ]);
+      removeAll(
+        storage,
+        PANE_PREFIXES.map((prefix) => paneKey(prefix, pane)),
+      );
     },
     listPanes(scope) {
       const normalized = normalizeScope(scope);
-      const prefixes = [TERMINAL_DRAFT_PREFIX, TERMINAL_HISTORY_PREFIX].map((prefix) =>
+      const prefixes = PANE_PREFIXES.map((prefix) =>
         scopePrefix(prefix, { kind: "environment", ...normalized }),
       );
       const panes = new Map<string, TerminalInputPane>();
@@ -165,9 +175,7 @@ export function createTerminalInputStorage(
       return [...panes.values()];
     },
     erase(scope) {
-      const prefixes = [TERMINAL_DRAFT_PREFIX, TERMINAL_HISTORY_PREFIX].map((prefix) =>
-        scopePrefix(prefix, scope),
-      );
+      const prefixes = PANE_PREFIXES.map((prefix) => scopePrefix(prefix, scope));
       removeAll(
         storage,
         storage.getAllKeys().filter((key) => prefixes.some((prefix) => key.startsWith(prefix))),

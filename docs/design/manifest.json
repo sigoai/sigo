@@ -3008,18 +3008,13 @@
       "status": "implemented",
       "legacyDeviations": [
         {
-          "what": "The input box reuses ChatComposer: there is no 'Dictation' key from the board, the capsule is surface-float solid rather than glass, and the send key is greyed out when the draft is empty (the board shows accent always on)",
-          "reason": "The system keyboard has built-in dictation, which RN cannot trigger from a button; chat-composer is the shared mobile input bar and its material is not changed for a single screen",
-          "ticket": "SIGO-142"
-        },
-        {
           "what": "The header shows the title, the view switch and the back button but no pane dots or pane map",
           "reason": "The phone terminal page has no pane map yet; the terminal view's header omits it too",
           "ticket": "SIGO-496"
         },
         {
-          "what": "While the agent works and the draft is empty, the composer's existing Stop (the 48px circle beside the pill, as in Bot chat) takes Send's place; typing brings Send back. No board draws Stop",
-          "reason": "Reuses the composer's Stop from Bot chat instead of a new control (decision 0108)",
+          "what": "While the agent works and the draft is empty, Stop (a fill-regular circle with a danger square, in Send's 44px target inside the pill, as in T3Code) takes Send's place; typing brings Send back. No board draws Stop",
+          "reason": "Stop replaces Send in place so the pill keeps its shape (decision 0108)",
           "ticket": "SIGO-511"
         },
         {
@@ -3088,7 +3083,7 @@
           "ticket": "SIGO-501"
         },
         {
-          "what": "A pasted image shows no thumbnail: once uploaded, its path (or a Chat bridge's [Image 1]) goes in front of the draft, and Send shows a spinner with Uploading 1 image under the composer until then",
+          "what": "A pasted image shows no thumbnail: once uploaded, its path (or a Chat bridge's [Image 1]) goes in front of the draft, and Send shows a spinner with Uploading 1 image above the composer until then",
           "reason": "Smallest version that sends images from the phone; thumbnails with remove buttons come with the photo picker",
           "ticket": "SIGO-501"
         },
@@ -3118,15 +3113,8 @@
       "target": {
         "component": "apps/mobile/src/ui/patterns/chat-thread/ChatThread.tsx#ChatThread"
       },
-      "status": "partial",
-      "fixture": "mobile-gallery:ChatThread",
-      "legacyDeviations": [
-        {
-          "what": "`Loading earlier messages` is drawn; the `N new messages` jump button is not",
-          "reason": "The thread follows the latest entry while the reader is at the bottom; the jump button for a reader scrolled up is a follow-up",
-          "ticket": "SIGO-496"
-        }
-      ]
+      "status": "implemented",
+      "fixture": "mobile-gallery:ChatThread"
     },
     {
       "board": "IOSChat",

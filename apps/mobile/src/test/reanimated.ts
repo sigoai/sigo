@@ -33,7 +33,15 @@ export function createReanimatedMock(options: { sharedValue?: "writable" | "froz
     LayoutAnimationConfig: ({ children }: { children?: unknown }) => children,
     css: { keyframes: (definitions: object) => ({ keyframes: definitions }) },
     cubicBezier: () => "cubicBezier",
+    Easing: { bezier: () => "bezier" },
+    ReduceMotion: { System: "system" },
     useAnimatedStyle: evaluate,
+    // Read-through: each read recomputes from the shared values it derives from.
+    useDerivedValue: <T>(derive: () => T) => ({
+      get value() {
+        return derive();
+      },
+    }),
     useEvent: (handler: unknown) => handler,
     useReducedMotion: () => false,
     useSharedValue,

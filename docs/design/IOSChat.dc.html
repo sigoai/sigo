@@ -268,9 +268,9 @@ AssertionError: expected 2 to be 3
 
   <div style="position: relative; z-index: 3; margin-top: -28px; padding: 28px 12px 30px; background: linear-gradient(transparent, var(--surface-canvas) 14%); display: flex; flex-direction: column; gap: 10px">
     <sc-if value="{{showJump}}" hint-placeholder-val="{{ false }}">
-      <button type="button" style="position: absolute; top: -20px; left: 50%; transform: translateX(-50%); height: 36px; display: flex; align-items: center; gap: 6px; padding: 0 14px; border-radius: 999px; {{s.glassInline}} font: inherit; font-size: 14px; font-weight: 600; color: var(--fg); white-space: nowrap">
-        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none;"><path d="M8 3v10M4 9l4 4 4-4"></path></svg>
-        3 new messages
+      <!-- Jump to latest (T3Code-aligned): a 44pt glass circle centered above the composer, fading in once the reader leaves the end -->
+      <button type="button" aria-label="Jump to latest" style="position: absolute; top: -52px; left: 50%; transform: translateX(-50%); width: 44px; height: 44px; padding: 0; display: grid; place-items: center; border-radius: 999px; {{s.glassInline}} color: var(--fg)">
+        <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"></path></svg>
       </button>
     </sc-if>
 
@@ -329,39 +329,42 @@ AssertionError: expected 2 to be 3
     </sc-if>
 
     <sc-if value="{{hasComposer}}" hint-placeholder-val="{{ true }}">
+    <!-- Composer (T3Code-aligned): a glass pill, radius 27, 2pt edges around a 44pt row. One line sits between the
+         44pt attach control and Send (a 30pt circle in a 44pt target); Send waits for a draft. -->
     <sc-if value="{{isIdle}}" hint-placeholder-val="{{ true }}">
-      <div style="min-height: 50px; display: flex; align-items: center; gap: 4px; padding: 0 5px 0 6px; border-radius: 25px; {{s.glassInline}} box-sizing: border-box">
+      <div style="display: flex; align-items: flex-end; padding: 2px 0; border-radius: 27px; {{s.glassInline}} {{s.pillShadow}} box-sizing: border-box">
         <button type="button" aria-label="Attach image or paste screenshot" style="{{s.roundBtn}}">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
         </button>
         <label for="chat-reply" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Message claude</label>
-        <input id="chat-reply" type="text" placeholder="Message claude" style="flex: 1; min-width: 0; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 17px; outline: none">
-        <button type="button" aria-label="Dictate" style="{{s.roundBtn}}">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"></rect><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"></path></svg>
-        </button>
-        <button type="button" aria-label="Send" style="{{s.sendBtn}}">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"></path></svg>
+        <input id="chat-reply" type="text" placeholder="Message claude" style="flex: 1; min-width: 0; height: 44px; padding: 0 4px; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 17px; outline: none">
+        <button type="button" aria-label="Send" disabled style="{{s.sendTarget}}">
+          <span style="{{s.sendIdle}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"></path></svg></span>
         </button>
       </div>
     </sc-if>
 
-    <!-- Typing: the capsule grows into a rounded box; buttons stay on the last line -->
+    <!-- Typing: once the draft needs a second line (or outgrows its slot) the text lifts to the pill's full width,
+         14pt in from each side, and the controls stay on a toolbar row below it; the pill eases to each new height
+         and stops at four lines, past which the text scrolls -->
     <sc-if value="{{isTyped}}" hint-placeholder-val="{{ false }}">
-      <div style="display: flex; align-items: flex-end; gap: 4px; padding: 6px 5px 6px 6px; border-radius: {{composerRadius}}; {{s.glassInline}} box-sizing: border-box">
-        <button type="button" aria-label="Attach image or paste screenshot" style="{{s.roundBtn}}">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
-        </button>
-        <div role="textbox" aria-multiline="true" aria-label="Message claude" style="flex: 1; min-width: 0; padding: 8px 2px; font-size: 17px; line-height: 22px">{{draft}}<sc-if value="{{isMention}}" hint-placeholder-val="{{ false }}"><span style="color: var(--accent)">@chat-th</span></sc-if><span aria-hidden="true" style="display: inline-block; width: 2px; height: 20px; margin-left: 1px; vertical-align: -4px; background: var(--accent)"></span></div>
-        <button type="button" aria-label="Send" style="{{s.sendBtn}}">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"></path></svg>
-        </button>
+      <div style="display: flex; flex-direction: column; padding: 2px 0; border-radius: 27px; {{s.glassInline}} {{s.pillShadow}} box-sizing: border-box">
+        <div role="textbox" aria-multiline="true" aria-label="Message claude" style="padding: 6px 14px; font-size: 17px; line-height: 22px">{{draft}}<sc-if value="{{isMention}}" hint-placeholder-val="{{ false }}"><span style="color: var(--accent)">@chat-th</span></sc-if><span aria-hidden="true" style="display: inline-block; width: 2px; height: 20px; margin-left: 1px; vertical-align: -4px; background: var(--accent)"></span></div>
+        <div role="toolbar" aria-label="Message tools" style="display: flex; align-items: center; justify-content: space-between; margin-top: 8px">
+          <button type="button" aria-label="Attach image or paste screenshot" style="{{s.roundBtn}}">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+          </button>
+          <button type="button" aria-label="Send" style="{{s.sendTarget}}">
+            <span style="{{s.sendReady}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"></path></svg></span>
+          </button>
+        </div>
       </div>
     </sc-if>
 
     <!-- Images: + opens the photo picker; thumbnails sit inside the composer; Send waits for uploads (decision 0090, ADR-0027) -->
     <sc-if value="{{isImage}}" hint-placeholder-val="{{ false }}">
-      <div style="display: flex; flex-direction: column; gap: 4px; padding: 10px 5px 5px 6px; border-radius: 22px; {{s.glassInline}} box-sizing: border-box">
-        <div role="group" aria-label="Images" style="display: flex; gap: 8px; padding: 0 6px">
+      <div style="display: flex; flex-direction: column; gap: 4px; padding: 10px 0 2px; border-radius: 27px; {{s.glassInline}} {{s.pillShadow}} box-sizing: border-box">
+        <div role="group" aria-label="Images" style="display: flex; gap: 8px; padding: 0 14px">
           <div style="position: relative">
             <div role="img" aria-label="Image 1" style="{{s.thumb}}">
             <svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><rect x="2" y="3" width="12" height="10" rx="2"></rect><circle cx="6" cy="6.5" r="1.2"></circle><path d="M14 11l-3.5-3.5L4 13"></path></svg>
@@ -380,13 +383,13 @@ AssertionError: expected 2 to be 3
           <button type="button" aria-label="Attach image or paste screenshot" style="{{s.roundBtn}}">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
         </button>
-          <span style="flex: 1; min-width: 0; padding: 0 2px; font-size: 17px; line-height: 22px">Make the card match this</span>
-          <button type="button" aria-label="Send" style="{{s.sendBtn}}">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"></path></svg>
-        </button>
+          <span style="flex: 1; min-width: 0; padding: 0 4px; font-size: 17px; line-height: 22px">Make the card match this</span>
+          <button type="button" aria-label="Uploading image" disabled style="{{s.sendTarget}}">
+            <span style="{{s.sendReady}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 4a8 8 0 1 0 8 8"></path></svg></span>
+          </button>
         </div>
       </div>
-      <p style="margin: -4px 14px 0; font-size: 13px; line-height: 18px; color: var(--fg-subtle)">Uploading 1 image · sends when it finishes</p>
+
     </sc-if>
     </sc-if>
 
@@ -435,7 +438,6 @@ class Component extends DCLogic {
       isIdle: composer === 'idle', isTyped: composer === 'typing' || composer === 'mention', isMention: composer === 'mention', isImage: composer === 'image',
       keyboardUp: composer === 'typing' || composer === 'mention',
       draft: composer === 'typing' ? 'Use the settled state from the board, run design:check, then send me the renders before committing.' : 'Make the running strip match ',
-      composerRadius: composer === 'typing' ? '22px' : '25px',
       // The board draws the request card only on the plain turn; other states show what they change without it
       showRequest: isOpen && scene === 'turn' && composer === 'idle' && activity === 'none',
       showFoldedRequest: composer === 'typing',
@@ -481,8 +483,11 @@ class Component extends DCLogic {
         thumb: 'width: 64px; height: 64px; border-radius: 12px; background: var(--fill-strong); display: grid; place-items: center;',
         removeBtn: 'position: absolute; top: -6px; right: -6px; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 999px; background: var(--surface-float); box-shadow: 0 0 0 0.5px var(--line-hair); color: var(--fg); display: grid; place-items: center;',
         pillBtn: 'height: 44px; display: inline-flex; align-items: center; padding: 0 20px; border-radius: 22px; font: inherit; font-size: 15px; font-weight: 600;',
-        roundBtn: 'width: 38px; height: 38px; flex: none; border: 0; border-radius: 999px; background: transparent; color: var(--fg-muted); display: grid; place-items: center;',
-        sendBtn: 'width: 38px; height: 38px; flex: none; border: 0; border-radius: 999px; background: var(--accent); color: var(--fg-on-accent); display: grid; place-items: center;',
+        roundBtn: 'width: 44px; height: 44px; flex: none; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--fg); display: grid; place-items: center;',
+        sendTarget: 'width: 44px; height: 44px; flex: none; padding: 0; border: 0; background: transparent; display: grid; place-items: center;',
+        sendReady: 'width: 30px; height: 30px; border-radius: 999px; background: var(--fill-primary); color: var(--fg-on-primary); display: grid; place-items: center;',
+        sendIdle: 'width: 30px; height: 30px; border-radius: 999px; background: var(--fill-strong); color: var(--fg-disabled); display: grid; place-items: center;',
+        pillShadow: 'box-shadow: var(--elevation-floating);',
         actHead: 'width: 100%; height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 14px; border: 0; background: transparent; font: inherit; font-size: 15px; text-align: left; color: var(--fg);',
         actChevron: 'flex: none; color: var(--fg-subtle);' + (activity === 'collapsed' ? '' : ' transform: rotate(180deg);'),
         actAgent: 'width: 100%; display: flex; flex-direction: column; gap: 2px; padding: 8px 14px 9px; border: 0; border-top: 0.5px solid var(--line-hair); background: transparent; font: inherit; font-size: 15px; line-height: 20px; text-align: left; color: var(--fg);'

@@ -15,6 +15,7 @@ vi.mock("react-native", () => ({
   Text: "Text",
   TextInput: "TextInput",
   View: "View",
+  useWindowDimensions: () => ({ width: 390, height: 844 }),
 }));
 // The status palette mapping only; its animated badge is not under test here.
 vi.mock("../primitives/status-badge/StatusBadge.tsx", () => ({
@@ -358,6 +359,38 @@ describe("ChatThread (IOSChat)", () => {
     expect(messages().props.maintainVisibleContentPosition).toEqual({ minIndexForVisible: 0 });
     scroll(1400);
     expect(messages().props.maintainVisibleContentPosition).toBeUndefined();
+  });
+
+  it("offers Jump to latest once the reader leaves the end, and it takes them back there", async () => {
+    const { renderer } = renderThread();
+    const messages = () => byTestID(renderer, "chat-thread-messages");
+    const jump = () => all(renderer, (props) => props.testID === "chat-thread-jump");
+    // The list stays hidden until it has landed at the end below the composer.
+    expect(messages().props.style).toEqual({ opacity: 0 });
+    act(() => {
+      messages().props.onContentSizeChange(390, 2000);
+      messages().props.onContentInsetChange({ top: 0, bottom: 120 });
+    });
+    // It lands on the next frame, once the new inset has reached the native scroll view.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(messages().props.style).toEqual({ opacity: 1 });
+    // Taps reach the entries with the keyboard up; on Android it stays until Back or a drag toward earlier messages.
+    expect(messages().props.keyboardShouldPersistTaps).toBe("always");
+    expect(messages().props.keyboardDismissMode).toBe("none");
+    expect(jump()).toHaveLength(0);
+    act(() => {
+      messages().props.onScroll({
+        nativeEvent: {
+          contentOffset: { y: 900 },
+          contentSize: { height: 2000 },
+          layoutMeasurement: { height: 600 },
+        },
+      });
+    });
+    const button = jump()[0];
+    expect(button?.props.accessibilityLabel).toBe("Jump to latest");
+    act(() => (button?.props.onPress as () => void)());
+    expect(jump()).toHaveLength(0);
   });
 
   it("puts the request card above the composer; sending trims, clears, and returns text that did not go out", async () => {

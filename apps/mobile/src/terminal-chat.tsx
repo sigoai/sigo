@@ -299,7 +299,7 @@ export function TerminalChat({
         }
         attach={
           client && state.status === "open" && state.images !== false
-            ? (track) => <TerminalSystemPaste onStart={() => startPaste(track)} />
+            ? (track) => <TerminalSystemPaste plain onStart={() => startPaste(track)} />
             : undefined
         }
         onAttachRefused={
