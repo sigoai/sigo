@@ -10,6 +10,8 @@ import {
   inboxPreviewRequestSchema,
   inboxReplyRequestSchema,
   inboxResumeRequestSchema,
+  inboxSubscriptionRequestSchema,
+  INBOX_SUBSCRIPTION_PATH,
   OPERATION_APPROVAL_PATH,
   operationApprovalDecisionSchema,
   requestIdentity,
@@ -27,6 +29,7 @@ import type {
 } from "./api-context.ts";
 import { channelAccess, deviceAccess } from "./device-api.ts";
 import { type ApiResponse, readJson, reject, send, writeResponse } from "./http-io.ts";
+import { streamInboxTopic } from "./inbox-topic.ts";
 import { streamInbox, type WorkbenchAccess } from "./workbench.ts";
 
 // Inbox and push registration (ADR-0007, ADR-0014). Local owner sends no proof and replies as "This computer";
@@ -336,6 +339,21 @@ export const INBOX_ROUTES: Readonly<Record<string, ApiRoute>> = {
       );
     },
     device: deviceStream,
+  },
+  [INBOX_SUBSCRIPTION_PATH]: {
+    early: "subscribe",
+    maxBodyBytes: 256,
+    owner: async ({ request, response, options, access }) => {
+      const input = inboxSubscriptionRequestSchema.safeParse(await readJson(request));
+      if (!input.success) return reject(response, 400, "invalid_request");
+      return writeResponse(response, streamInboxTopic(options.inbox, access, input.data.cursor));
+    },
+    device: deviceInbox(async ({ response, options, channel }, _device, body, access) => {
+      if (!channel) return reject(response, 404, "channel_required");
+      const input = inboxSubscriptionRequestSchema.safeParse(body);
+      if (!input.success) return reject(response, 400, "invalid_request");
+      return writeResponse(response, streamInboxTopic(options.inbox, access, input.data.cursor));
+    }),
   },
   [INBOX_PATHS.mark]: {
     owner: async ({ request, response, options, caller }) =>

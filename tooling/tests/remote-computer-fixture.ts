@@ -49,6 +49,7 @@ export async function withComputers(
   check: (fixture: Computers) => Promise<void>,
   fixture: {
     destinationProbeMode?: "bracketed-paste";
+    destinationInboxProbe?: boolean;
     destinationRequiresApproval?: boolean;
     bindings?: Record<string, string>;
     persistService?: boolean;
@@ -80,6 +81,10 @@ export async function withComputers(
     sourceCore = await startCore(join(root, "src"), "source-terminal");
     destinationCore = await startCore(join(root, "dst"), "destination-terminal", undefined, {
       ...(fixture.destinationProbeMode && { mode: fixture.destinationProbeMode }),
+      ...(fixture.destinationInboxProbe && {
+        probeReportsAgent: true,
+        agent: { state: "working", createdMs: 1, statusMs: 2, turn: 1 },
+      }),
     });
     const settings = (name: string, socket: string) => {
       const home = join(root, name);

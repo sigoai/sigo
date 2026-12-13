@@ -16,7 +16,7 @@ const concurrency = Math.max(
   1,
   Math.min(process.platform === "darwin" ? 2 : 4, Math.floor(os.availableParallelism() / 2)),
 );
-const testTaskNames = ["test", "test:tooling", "test:artifacts"];
+const testTaskNames = ["test", "test:tooling", "test:artifacts", "test:browser"];
 const runOptions = [`--concurrency=${concurrency}`, "--continue=dependencies-successful"];
 const reportSize = 32 * 1024 * 1024;
 
@@ -34,7 +34,10 @@ function isUnitTest(file) {
   );
 }
 
-const packageManifest = z.object({ name: z.string().min(1) });
+const packageManifest = z.object({
+  name: z.string().min(1),
+  scripts: z.record(z.string(), z.string()).optional(),
+});
 const turboGraph = z.object({
   tasks: z.array(
     z.object({
@@ -89,16 +92,28 @@ async function discoverProjects() {
     if (rootProject && !["tooling", "artifacts"].includes(name)) {
       throw new Error(`${name}: missing root test task`);
     }
+    const manifest = rootProject
+      ? undefined
+      : packageManifest.parse(
+          JSON.parse(readFileSync(path.join(directory, "package.json"), "utf8")),
+        );
+    const browserConfig =
+      project.browser && manifest?.scripts?.["test:browser"] ? path.basename(config) : undefined;
     const taskId = rootProject
       ? `//#test:${name}`
-      : `${packageManifest.parse(JSON.parse(readFileSync(path.join(directory, "package.json"), "utf8"))).name}#test`;
-    const command = rootProject ? `vitest run --project ${name}` : "vitest run";
+      : `${manifest?.name}#${browserConfig ? "test:browser" : "test"}`;
+    const command = rootProject
+      ? `vitest run --project ${name}`
+      : browserConfig
+        ? `vitest run --config ${browserConfig}`
+        : "vitest run";
     const entry = projects.get(taskId) ?? {
       taskId,
       name,
       names: new Set(),
       directory,
       command,
+      browserConfig,
       files: [],
       instances: [],
     };
@@ -125,7 +140,11 @@ async function auditDiscovery(projects, tasks) {
     }
     const execution = await collectProjects(
       project.directory,
-      task.task.startsWith("test:") ? { project: [project.name] } : {},
+      project.browserConfig
+        ? { config: project.browserConfig }
+        : task.task.startsWith("test:")
+          ? { project: [project.name] }
+          : {},
     );
     problems.push(...auditDiscoveryParity(project.taskId, project.instances, execution));
   }
@@ -152,6 +171,7 @@ function runtimeProfile() {
 
 const laneByTask = new Map([
   ["@sigo/web#test", "web"],
+  ["@sigo/web#test:browser", "browser"],
   ["@sigo/cli#test", "integration"],
   ["@sigo/host-daemon#test", "integration"],
   ["@sigo/desktop#test", "integration"],

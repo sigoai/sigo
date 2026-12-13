@@ -1,0 +1,26 @@
+export {
+  ChannelCertificateRejected,
+  ChannelPendingTrust,
+  ChannelRevoked,
+  createChannelManager,
+  type ChannelManager,
+  type ChannelManagerOptions,
+  type ChannelState,
+  type ChannelStatus,
+  type ConnectedChannel,
+} from "./channel-manager.ts";
+export {
+  createCertifiedChannelConnector,
+  type CertifiedChannelOptions,
+  type ChannelEnrollment,
+} from "./certified-channel.ts";
+export { openRelayCarrier } from "./connect-relay-v2.ts";
+export type { DeviceSigner as ChannelDeviceSigner } from "@sigo/secure-channel";
+export {
+  createLoopbackChannelCarrier,
+  createLocalPortChannelCarrier,
+  openLocalChannel,
+} from "./local-channel-carriers.ts";
+export { requestChannelSession } from "./channel-stream.ts";
+export type { ChannelTopic, TopicPublication, TopicState } from "./topic.ts";
+export type { RelayPhase } from "./timing.ts";

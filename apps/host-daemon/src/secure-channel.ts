@@ -9,6 +9,7 @@ import {
 } from "@sigo/access/contract";
 import { DeviceTrustRevoked, identifyChannelDevice } from "@sigo/access/server";
 import type { EnvironmentChannelKey } from "@sigo/environment/server";
+import { CHANNEL_PING_PATH } from "@sigo/relay/contract";
 import {
   acceptResponder,
   type Carrier,
@@ -78,6 +79,7 @@ export function createChannelAcceptor(options: ChannelAcceptorOptions): {
       lifetime.addEventListener("abort", onAbort, { once: true });
       let device: ReturnType<typeof identifyChannelDevice> | undefined;
       let trusted = false;
+      let knownRevoked = false;
       let early: EarlyIntent | undefined;
       let commitment: string | undefined;
       let challenge: string | undefined;
@@ -126,23 +128,35 @@ export function createChannelAcceptor(options: ChannelAcceptorOptions): {
           device = identifyChannelDevice(publicKey);
           const admission = options.access.channelDeviceTrust(device.id);
           if (admission === "trusted") trust(device);
-          return admission;
+          knownRevoked = admission === "reject";
+          // A verified, persistently revoked key receives a Noise-protected denial and no dispatch.
+          return knownRevoked ? "untrusted" : admission;
         },
         replyToDevice(_publicKey, admission, intent) {
-          if (intent && admission === "trusted" && earlySubscriptionFor(intent.operation)) {
-            early = intent;
-            return;
+          if (knownRevoked) return encoder.encode(JSON.stringify({ status: "revoked" }));
+          if (admission === "trusted") {
+            if (intent && earlySubscriptionFor(intent.operation)) early = intent;
+            return encoder.encode(JSON.stringify({ status: "trusted" }));
           }
-          if (admission !== "untrusted" || intent?.operation !== CHANNEL_ENROLLMENT_INTENT) return;
-          const parsed = channelEnrollmentIntentSchema.safeParse(decodeChannelJson(intent.payload));
-          if (!parsed.success) return;
-          commitment = parsed.data.commitment;
-          challenge = randomBytes(32).toString("base64url");
-          return encoder.encode(JSON.stringify({ challenge }));
+          if (intent?.operation === CHANNEL_ENROLLMENT_INTENT) {
+            const parsed = channelEnrollmentIntentSchema.safeParse(
+              decodeChannelJson(intent.payload),
+            );
+            if (parsed.success) {
+              commitment = parsed.data.commitment;
+              challenge = randomBytes(32).toString("base64url");
+            }
+          }
+          return encoder.encode(JSON.stringify({ status: "untrusted", challenge }));
         },
       });
       if (!device || !session.peerDevice)
         throw new Error("Secure channel device was not verified.");
+      if (knownRevoked) {
+        await session.authenticated;
+        session.close();
+        return;
+      }
       const identity = device;
       const publicKey = session.peerDevice.publicKey;
       let authenticated = false;
@@ -284,7 +298,10 @@ export function createChannelAcceptor(options: ChannelAcceptorOptions): {
   ) {
     const response = new ChannelResponse(stream, caller.lifetime, early);
     try {
-      await options.dispatch(new ChannelRequest(path, body, caller.lifetime), response, caller);
+      if (path === CHANNEL_PING_PATH && caller.active()) {
+        response.writeHead(204).end();
+      } else
+        await options.dispatch(new ChannelRequest(path, body, caller.lifetime), response, caller);
     } catch (error) {
       if (response.headersSent || response.destroyed) throw error;
       if (error instanceof AccessUnavailable) reject(response, 503, "access_unavailable");

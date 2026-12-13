@@ -40,6 +40,7 @@ export default defineConfig({
       "packages/sqlite-store/vitest.config.ts",
       "packages/secure-channel/vitest.node.config.ts",
       "packages/secure-channel/vitest.browser.config.ts",
+      "apps/web/vitest.browser.config.ts",
 
       "packages/state/vitest.config.ts",
       "packages/streaming-render/vitest.config.ts",

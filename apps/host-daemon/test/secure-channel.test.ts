@@ -1,11 +1,12 @@
 import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { once } from "node:events";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createServer as createHttpServer } from "node:http";
+import { createServer as createHttpServer, request as httpRequest } from "node:http";
 import { createServer as createNetServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { beginChannelGrant } from "@sigo/access/channel-client";
 import {
   CHANNEL_ENROLLMENT_INTENT,
   DEVICE_ACCESS_PATHS,
@@ -22,7 +23,15 @@ import {
 } from "@sigo/environment/server";
 import { INBOX_PATHS } from "@sigo/notifications/contract";
 import {
+  createCertifiedChannelConnector,
+  createLocalPortChannelCarrier,
+  openLocalChannel,
+} from "@sigo/relay/channel-client";
+import {
   BOOTSTRAP_GRANT_TYPE,
+  channelKeyCertificateMessage,
+  LOCAL_CHANNEL_PATH,
+  LOCAL_CHANNEL_PROTOCOL,
   deviceKeyThumbprintInput,
   ENVIRONMENT_LINK_STATUS_PATH,
   verifyChannelKeyCertificate,
@@ -107,7 +116,7 @@ async function fixture(options: { core?: boolean; terminals?: number } = {}) {
         requestCertificateRefresh: true,
       });
     },
-    async local(path: string) {
+    async localCookie() {
       const url = running.localWorkbenchUrl();
       const response = await fetch(new URL("/api/local/session", url), {
         method: "POST",
@@ -116,6 +125,10 @@ async function fixture(options: { core?: boolean; terminals?: number } = {}) {
       });
       const cookie = response.headers.get("set-cookie")?.split(";")[0];
       if (!cookie) throw new Error("Local owner did not receive a cookie.");
+      return { url, cookie };
+    },
+    async local(path: string) {
+      const { url, cookie } = await this.localCookie();
       const reply = await fetch(new URL(path, url), {
         method: "POST",
         headers: { cookie, origin: url.origin },
@@ -187,7 +200,9 @@ test("the channel and loopback dispatch Inbox through the same projection and a 
         timer.unref();
       }),
     ]);
-    await expect(setup.connect(device)).rejects.toThrow("Device admission rejected.");
+    const revoked = await setup.connect(device);
+    expect(decode(revoked.reply)).toEqual({ status: "revoked" });
+    await revoked.closed;
   } finally {
     access.close();
   }
@@ -277,6 +292,140 @@ test("a trusted Inbox subscription emits its snapshot before the transport ACK",
     inbox: { entries: [], fallback: [] },
   });
   early.reset();
+});
+
+test("an early Inbox topic confirms its snapshot and resumes without replacing unchanged state", async () => {
+  const setup = await fixture({ core: true });
+  await expect.poll(async () => (await setup.local(INBOX_PATHS.inbox)).status).toBe(200);
+  const access = new Access(setup.directory);
+  const ticket = access.issueTicket().ticket;
+  access.close();
+  const device = await deviceSigner();
+  const enrolled = await setup.connect(device);
+  expect(await request(enrolled, DEVICE_ACCESS_PATHS.ticket, { ticket })).toMatchObject({
+    headers: { status: 200 },
+  });
+  enrolled.close();
+
+  const path = "/api/channel/topics/inbox";
+  async function subscribe(body: object) {
+    const session = await setup.connect(device, {
+      earlyData: { operation: path, payload: encode(body) },
+    });
+    const stream = await new Promise<Stream>((resolve) => session.onStream(resolve));
+    stream.close();
+    const decoder = new TextDecoder();
+    const messages = stream.messages[Symbol.asyncIterator]();
+    let buffer = "";
+    return {
+      session,
+      async next(): Promise<unknown> {
+        while (!buffer.includes("\n")) {
+          const read = await messages.next();
+          if (read.done) throw new Error("Inbox topic ended before catch-up.");
+          buffer += decoder.decode(read.value, { stream: true });
+        }
+        const end = buffer.indexOf("\n");
+        const line = buffer.slice(0, end);
+        buffer = buffer.slice(end + 1);
+        return JSON.parse(line);
+      },
+    };
+  }
+
+  const initial = await subscribe({});
+  expect(await initial.next()).toMatchObject({ status: 200 });
+  const snapshot = await initial.next();
+  expect(snapshot).toMatchObject({ kind: "snapshot", inbox: { entries: [], fallback: [] } });
+  const cursor = (snapshot as { cursor: unknown }).cursor;
+  expect(await initial.next()).toEqual({ kind: "caught-up", cursor });
+  initial.session.close();
+
+  const resumed = await subscribe({ cursor });
+  expect(await resumed.next()).toMatchObject({ status: 200 });
+  expect(await resumed.next()).toEqual({ kind: "caught-up", cursor });
+  resumed.session.close();
+
+  const replacement = await subscribe({
+    cursor: { generation: "21a07aaf-935d-4bf8-ada4-562dda9c254d", seq: 1 },
+  });
+  expect(await replacement.next()).toMatchObject({ status: 200 });
+  expect(await replacement.next()).toEqual(snapshot);
+  expect(await replacement.next()).toEqual({ kind: "caught-up", cursor });
+  replacement.session.close();
+});
+
+test("the Local owner MessagePort uses the same Inbox topic and refuses ports without a Local owner session", async () => {
+  const setup = await fixture({ core: true });
+  await expect.poll(async () => (await setup.local(INBOX_PATHS.inbox)).status).toBe(200);
+  const lifetime = new AbortController();
+  try {
+    async function onPort(cookie?: string) {
+      const { port1, port2 } = new MessageChannel();
+      const client = createLocalPortChannelCarrier(port1, lifetime.signal);
+      const server = createLocalPortChannelCarrier(port2, lifetime.signal);
+      void setup.running.openLocalChannel(cookie, server);
+      return openLocalChannel(client);
+    }
+    const { cookie } = await setup.localCookie();
+    const { session } = await onPort(cookie);
+    const stream = session.openStream({
+      priority: "metadata",
+      metadata: encode({ path: "/api/channel/topics/inbox" }),
+    });
+    await stream.send(encode({}));
+    stream.close();
+    const messages = stream.messages[Symbol.asyncIterator]();
+    expect(decode((await messages.next()).value)).toMatchObject({ status: 200 });
+    expect(JSON.parse(new TextDecoder().decode((await messages.next()).value))).toMatchObject({
+      kind: "snapshot",
+    });
+    const denied = await onPort();
+    await denied.session.closed;
+    expect(() => denied.session.openStream({ priority: "control" })).toThrow(
+      "Local channel closed.",
+    );
+  } finally {
+    lifetime.abort();
+  }
+});
+
+test("the Local owner loopback channel requires matching Origin, protocol, and cookie", async () => {
+  const setup = await fixture();
+  const { url, cookie } = await setup.localCookie();
+  function upgrade(
+    origin: string,
+    ownerCookie?: string,
+    protocol: string = LOCAL_CHANNEL_PROTOCOL,
+  ) {
+    return new Promise<number | undefined>((resolve, reject) => {
+      const outgoing = httpRequest(new URL(LOCAL_CHANNEL_PATH, url), {
+        headers: {
+          Origin: origin,
+          Connection: "Upgrade",
+          Upgrade: "websocket",
+          "Sec-WebSocket-Version": "13",
+          "Sec-WebSocket-Key": randomBytes(16).toString("base64"),
+          "Sec-WebSocket-Protocol": protocol,
+          ...(ownerCookie && { Cookie: ownerCookie }),
+        },
+      });
+      outgoing.once("upgrade", (response, socket) => {
+        socket.destroy();
+        resolve(response.statusCode);
+      });
+      outgoing.once("response", (response) => {
+        response.resume();
+        resolve(response.statusCode);
+      });
+      outgoing.once("error", reject);
+      outgoing.end();
+    });
+  }
+  expect(await upgrade(url.origin)).toBe(403);
+  expect(await upgrade("https://example.test", cookie)).toBe(403);
+  expect(await upgrade(url.origin, cookie, "other-protocol")).toBe(426);
+  expect(await upgrade(url.origin, cookie)).toBe(101);
 });
 
 test("the private worker bridge gates candidate channels until publication", async () => {
@@ -498,6 +647,72 @@ test("a Grant requires a channel commitment and ACK, enrolls once, and gives onl
   }
 });
 
+test("the client obtains one Grant during connection and waits on authenticated approval", async () => {
+  const setup = await fixture({ core: true });
+  const account = await accountFixture(setup.environmentId);
+  expect(
+    await linkEnvironmentToAccount({
+      service: account.service,
+      bearer: "fixture",
+      stateDirectory: setup.directory,
+      name: "Fixture",
+    }),
+  ).toMatchObject({ kind: "linked" });
+  const access = new Access(setup.directory);
+  const abort = new AbortController();
+  try {
+    access.setLocalPolicy("approve");
+    const device = await deviceSigner();
+    const key = identifyChannelDevice(device.publicKey);
+    let issued = 0;
+    let code: string | undefined;
+    const connect = createCertifiedChannelConnector({
+      ...setup,
+      device,
+      enrollment: (signal) =>
+        beginChannelGrant(
+          {
+            key: key.key,
+            pin: setup.identityPin,
+            async sha256(bytes) {
+              return new Uint8Array(await crypto.subtle.digest("SHA-256", Uint8Array.from(bytes)));
+            },
+            issueGrant: async () => {
+              issued++;
+              return account.grant(device);
+            },
+            pending: (review) => {
+              code = review.code;
+            },
+          },
+          signal,
+        ),
+      carrier(signal) {
+        expect(issued).toBe(1);
+        const [client, server] = createMemoryCarrierPair();
+        void setup.running.acceptChannel(server, signal);
+        return client;
+      },
+    });
+    const connected = await connect(undefined, abort.signal);
+    expect(await request(connected.session, INBOX_PATHS.inbox)).toMatchObject({
+      headers: { status: 401 },
+    });
+    expect(access.pendingApprovals()).toEqual([
+      expect.objectContaining({ deviceId: key.id, code }),
+    ]);
+    expect(access.approveLocal(key.id)).toBe(true);
+    await connected.approval;
+    expect(await request(connected.session, INBOX_PATHS.inbox)).toMatchObject({
+      headers: { status: 200 },
+    });
+    expect(issued).toBe(1);
+  } finally {
+    abort.abort();
+    access.close();
+  }
+});
+
 test("an Inbox snapshot beyond the early budget continues on the same stream", async () => {
   const count = 1000;
   const setup = await fixture({ core: true, terminals: count });
@@ -560,4 +775,54 @@ test("the Host daemon returns its current signed certificate for an unavailable 
   });
   expect(current?.certificate).toEqual(setup.certificate);
   await accepted;
+});
+
+test("the client verifies and caches one signed Environment key replacement", async () => {
+  const setup = await fixture();
+  const identity = await loadRelayIdentity(setup.directory);
+  const stale = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, [
+    "deriveBits",
+  ]);
+  const payload = {
+    environmentId: setup.environmentId,
+    protocolVersion: 2,
+    publicKey: Buffer.from(await crypto.subtle.exportKey("raw", stale.publicKey)).toString(
+      "base64url",
+    ),
+    notAfter: Date.now() + 60_000,
+  };
+  const signature = await crypto.subtle.sign(
+    { name: "ECDSA", hash: "SHA-256" },
+    identity.signingKey,
+    new TextEncoder().encode(channelKeyCertificateMessage(payload)),
+  );
+  const certificate = { ...payload, signature: Buffer.from(signature).toString("base64url") };
+  const device = await deviceSigner();
+  const access = new Access(setup.directory);
+  const ticket = access.issueTicket().ticket;
+  access.close();
+  const enrolled = await setup.connect(device);
+  expect(await request(enrolled, DEVICE_ACCESS_PATHS.ticket, { ticket })).toMatchObject({
+    headers: { status: 200 },
+  });
+  enrolled.close();
+
+  let carriers = 0;
+  const connect = createCertifiedChannelConnector({
+    ...setup,
+    certificate,
+    device,
+    carrier(signal) {
+      carriers++;
+      const [client, server] = createMemoryCarrierPair();
+      void setup.running.acceptChannel(server, signal);
+      return client;
+    },
+  });
+  const signal = new AbortController().signal;
+  const first = await connect(undefined, signal);
+  expect(carriers).toBe(2);
+  first.session.close();
+  (await connect(undefined, signal)).session.close();
+  expect(carriers).toBe(3);
 });

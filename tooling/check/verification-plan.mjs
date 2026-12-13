@@ -28,6 +28,8 @@ const DESIGN_INPUT =
 // Playwright partitions tests by tag. Specs and helpers can be loaded in multiple projects.
 const TEST_INPUT = /^tooling\/tests\//;
 const BROWSER_INPUT = /^tooling\/tests\/(?!.*\.test\.)/;
+const WEB_CHANNEL_BROWSER_INPUT =
+  /^apps\/web\/(?:test\/|vitest\.browser\.config\.ts$|src\/features\/environment\/channel[.-]|src\/features\/inbox\/secure-inbox\.)/;
 const CORE_INPUT = /^(?:apps\/(?:cli|host-daemon|relay)\/|apps\/web\/src\/features\/workbench\/)/;
 const SEND_TO_TERMINAL = "apps/web/src/features/files/files-send-to-terminal.ts";
 const CORE_PACKAGES = [
@@ -88,7 +90,9 @@ const CHECKS = {
   },
   "test-browser": {
     prerequisites: ["turbo:terminal-browser-build", "playwright:chromium", "playwright:webkit"],
+    matches: (file) => WEB_CHANNEL_BROWSER_INPUT.test(file),
     packages: [
+      "@sigo/relay",
       "@sigo/secure-channel",
       "@sigo/terminal-renderer",
       "@sigo/terminal-view",

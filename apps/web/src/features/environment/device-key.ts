@@ -84,3 +84,16 @@ export async function signChallenge(
     signature: encoded,
   };
 }
+
+export async function channelDeviceSigner(
+  keys: CryptoKeyPair,
+): Promise<import("@sigo/relay/channel-client").ChannelDeviceSigner> {
+  return {
+    publicKey: new Uint8Array(await crypto.subtle.exportKey("raw", keys.publicKey)),
+    async sign(bytes) {
+      return new Uint8Array(
+        await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, keys.privateKey, bytes),
+      );
+    },
+  };
+}

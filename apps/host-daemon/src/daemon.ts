@@ -64,7 +64,12 @@ import {
   writePushRegistration,
 } from "@sigo/notifications/server";
 import { type CliTurnDeadlines, type CliSubprocessPort } from "@sigo/pi-brain-adapter";
-import { readRelayOrigin } from "@sigo/relay/contract";
+import {
+  LOCAL_CHANNEL_FRAME_BYTES,
+  LOCAL_CHANNEL_PATH,
+  LOCAL_CHANNEL_PROTOCOL,
+  readRelayOrigin,
+} from "@sigo/relay/contract";
 import type { Carrier } from "@sigo/secure-channel";
 import { assertPrivateStateDirectory, openNodeSqliteStore } from "@sigo/sqlite-store";
 import type { TerminalReference } from "@sigo/terminals/contract";
@@ -145,6 +150,7 @@ import {
 import { acquireInstanceLock, type InstanceLock } from "./instance-lock.ts";
 import { LayoutWatchHub } from "./layout-watch.ts";
 import { createLivePreviewBroker, type LivePreviewBroker } from "./live-preview.ts";
+import { createLocalChannelAcceptor, loopbackCarrier } from "./local-secure-channel.ts";
 import {
   API_HEADERS,
   isTunnelRequest,
@@ -185,6 +191,12 @@ import {
 import { terminalRecordsChannel } from "./terminal-records-socket.ts";
 import { TerminalReruns } from "./terminal-rerun.ts";
 import { markLocalEnvironment, WebAssets } from "./web-assets.ts";
+import {
+  acceptWebSocket,
+  offeredProtocols,
+  refuseUpgrade,
+  upgradeRefusal,
+} from "./websocket-server.ts";
 import type { WorkbenchTarget } from "./workbench.ts";
 
 export interface HostDaemonOptions {
@@ -323,6 +335,7 @@ export interface HostDaemon {
   openLocalConversations(cookie: string, transport: RecordTransport): OpenChannel | undefined;
   /** Authenticate and serve one Secure channel on a paired carrier. */
   acceptChannel(carrier: Carrier, signal: AbortSignal): Promise<void>;
+  openLocalChannel(cookie: string | undefined, carrier: Carrier): Promise<void>;
   /** Stop listeners and Relay connection, abort in-flight core requests, and close local storage once active API calls finish. */
   stop(): Promise<void>;
   upgradeWorkers?(): Promise<void>;
@@ -1306,19 +1319,50 @@ async function runHostDaemon(
     upgrade: (path, stream, caller) =>
       trackChannel(handleChannelUpgrade(path, stream, caller, streamChannels, { watchCore })),
   });
+  const acceptLocalChannel = createLocalChannelAcceptor({
+    signal: shutdown.signal,
+    dispatch: (request, response, caller) => trackChannel(dispatchApi(request, response, caller)),
+  });
   const streamRoutes = streamChannels.map(({ route }) => route);
   const server = createServer({ requestTimeout: 10_000, headersTimeout: 5_000 }, serve);
+  const streamRefusal = (upgrade: IncomingMessage) =>
+    loopbackRefusal(
+      // Validate Upgrade Origin as non-GET so cross-site pages cannot open a channel using local cookies.
+      { method: "UPGRADE", host: upgrade.headers.host, origin: upgrade.headers.origin },
+      port,
+      pageOrigins,
+    );
   server.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) => {
+    if (request.url === LOCAL_CHANNEL_PATH) {
+      socket.on("error", () => socket.destroy());
+      socket.once("end", () => socket.destroy());
+      const invalid = upgradeRefusal(request);
+      if (invalid) return refuseUpgrade(socket, 400, invalid);
+      const refusal = streamRefusal(request);
+      if (refusal) return refuseUpgrade(socket, 403, refusal);
+      const caller = localOwnerCaller(request.headers.cookie);
+      if (!caller || isTunnelRequest(request.headers[TUNNEL_HEADER], tunnelKey))
+        return refuseUpgrade(socket, 403, "local_owner_required");
+      if (!offeredProtocols(request).includes(LOCAL_CHANNEL_PROTOCOL))
+        return refuseUpgrade(socket, 426, "stream_protocol_mismatch");
+      acceptWebSocket(
+        request,
+        socket,
+        head,
+        LOCAL_CHANNEL_PROTOCOL,
+        LOCAL_CHANNEL_FRAME_BYTES,
+        (ws) => {
+          const { carrier, handlers } = loopbackCarrier(ws);
+          void acceptLocalChannel(carrier, caller).catch(() => carrier.close());
+          return handlers;
+        },
+      );
+      return;
+    }
     void handleStreamUpgrade(request, socket, head, streamChannels, {
       api: { access, watchCore, origin },
       delegate: streamsSupervisor?.forward,
-      refusal: (upgrade) =>
-        loopbackRefusal(
-          // Validate Upgrade Origin as non-GET so cross-site pages cannot open a stream channel using local cookies.
-          { method: "UPGRADE", host: upgrade.headers.host, origin: upgrade.headers.origin },
-          port,
-          pageOrigins,
-        ),
+      refusal: streamRefusal,
       caller: (upgrade) =>
         isTunnelRequest(upgrade.headers[TUNNEL_HEADER], tunnelKey)
           ? { kind: "device" }
@@ -1618,6 +1662,12 @@ async function runHostDaemon(
     port,
     acceptChannel: (carrier, signal) => channelAcceptor.accept(carrier, signal),
     livePreviewOrigin: () => livePreview?.isolatedOrigin(),
+    openLocalChannel(cookie, carrier) {
+      const caller = localOwnerCaller(cookie);
+      if (caller) return acceptLocalChannel(carrier, caller);
+      carrier.close(new Error("Local owner credentials required."));
+      return Promise.resolve();
+    },
     localWorkbenchUrl: () => localWorkbenchUrl(credential, localOwner.issueToken()),
     core: async (signal) => reportCores(await coreSource(), signal),
     environmentId,

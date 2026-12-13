@@ -4,6 +4,7 @@ import type { TunnelRequest } from "@sigo/relay/contract";
 
 import { pageOrigin } from "../account/page-location.ts";
 import type { RemoteConnection, RemoteEnvironment } from "./remote-connection.ts";
+import { secureInboxEnabled } from "./secure-inbox-rollout.ts";
 
 /** Which AccessSession a fetch sends, and where session headers from responses go. */
 export interface RelayFetchSession {
@@ -49,6 +50,7 @@ export function createRelayFetch(
         credential,
         openSocket: (socketUrl, protocols) => new WebSocket(socketUrl, protocols),
         ...((import.meta.env.DEV || import.meta.env.VITE_SIGO_TEST_HOOKS === "1") &&
+          !secureInboxEnabled &&
           payload.path === ENVIRONMENT_STREAM_PATH && {
             onPhase: (phase) => markPhase(environmentId, phase),
           }),

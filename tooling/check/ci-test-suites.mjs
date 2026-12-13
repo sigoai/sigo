@@ -13,6 +13,7 @@ export const unitSuiteProjects = {
   "test-browser": [
     "secure-channel",
     "secure-channel-browser",
+    "web-browser",
     "terminal-renderer",
     "terminal-view",
     "terminal-vt",

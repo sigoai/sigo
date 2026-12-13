@@ -12,9 +12,11 @@
   },
   "include": [
     "src",
+    "test",
     "vite.config.ts",
     "vite.gallery.config.ts",
     "vitest.config.ts",
+    "vitest.browser.config.ts",
     "shell-csp-plugin.ts"
   ]
 }

@@ -22,6 +22,8 @@ export interface Stream {
   readonly id: number;
   readonly options: Readonly<StreamOptions>;
   readonly messages: AsyncIterable<Bytes>;
+  /** Settles when both halves finish, or on reset or channel failure. */
+  readonly finished: Promise<void>;
   /** Aborted on stream reset or channel failure. */
   readonly signal: AbortSignal;
   /** Wait until all chunks are sent. Keep bytes immutable until this settles. One write per stream at a time. */
@@ -67,6 +69,8 @@ export class MuxStream implements Stream {
   readonly messages: AsyncIterable<Bytes>;
   readonly #maxIncomingMessageBytes: number;
   readonly #lifetime = new AbortController();
+  readonly #finished = deferred<void>();
+  readonly finished: Promise<void> = this.#finished.promise;
   readonly signal: AbortSignal = this.#lifetime.signal;
   #scheduler: StreamScheduler;
   #outgoing: Outgoing | undefined;
@@ -180,6 +184,7 @@ export class MuxStream implements Stream {
     this.#reader?.reject(error);
     this.#reader = undefined;
     this.#scheduler.remove(this);
+    this.#finished.resolve(undefined);
   }
 
   get ready(): boolean {
@@ -374,6 +379,8 @@ export class MuxStream implements Stream {
   }
 
   #retire() {
-    if (this.#receivedClose && this.#sentClose && !this.#incoming) this.#scheduler.remove(this);
+    if (!this.#receivedClose || !this.#sentClose || this.#incoming) return;
+    this.#scheduler.remove(this);
+    this.#finished.resolve(undefined);
   }
 }

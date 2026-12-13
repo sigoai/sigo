@@ -489,3 +489,17 @@ export const bootstrapGrantClaimsSchema: z.ZodObject<{
   link_generation: environmentLinkGenerationSchema.optional(),
 });
 export type BootstrapGrantClaims = z.infer<typeof bootstrapGrantClaimsSchema>;
+
+export {
+  topicCursorSchema,
+  type ChannelTopic,
+  type TopicCursor,
+  type TopicPublication,
+  type TopicState,
+} from "./topic.ts";
+export { CHANNEL_PING_PATH, channelAccessReplySchema } from "./channel-protocol.ts";
+export {
+  LOCAL_CHANNEL_FRAME_BYTES,
+  LOCAL_CHANNEL_PATH,
+  LOCAL_CHANNEL_PROTOCOL,
+} from "./channel-protocol.ts";

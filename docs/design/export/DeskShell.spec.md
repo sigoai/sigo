@@ -49,6 +49,7 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desktop | desktop | partial | 2 |
 | claudeView=chat, platform=desktop | desktop | not-started | 0 |
 | focus=claude / zsh / dev, claudeView=terminal, requestMode=options / terminal, bots=signedOut, platform=web, sidebarCollapsed=false / true | web | partial | 0 |
+| platform=web | web | partial | 1 |
 | platform=web, focus=claude, claudeView=terminal, requestMode=options, sidebarCollapsed=false, bots=signedOut | web | partial | 2 |
 | claudeView=chat, platform=web | web | not-started | 0 |
 | claudeView=changes, platform=desktop | desktop | not-started | 0 |
@@ -118,6 +119,8 @@ State screenshots (run `pnpm design:render DeskShell` into `docs/design/export/D
 | focus=dev, claudeView=terminal, requestMode=terminal, platform=web, sidebarCollapsed=false, bots=signedOut | light | `DeskShell/focus-dev__claudeView-terminal__requestMode-terminal__platform-web__sidebarCollapsed-false__bots-signedOut.light.png` |
 | focus=dev, claudeView=terminal, requestMode=terminal, platform=web, sidebarCollapsed=true, bots=signedOut | dark | `DeskShell/focus-dev__claudeView-terminal__requestMode-terminal__platform-web__sidebarCollapsed-true__bots-signedOut.dark.png` |
 | focus=dev, claudeView=terminal, requestMode=terminal, platform=web, sidebarCollapsed=true, bots=signedOut | light | `DeskShell/focus-dev__claudeView-terminal__requestMode-terminal__platform-web__sidebarCollapsed-true__bots-signedOut.light.png` |
+| platform=web | dark | `DeskShell/platform-web.dark.png` |
+| platform=web | light | `DeskShell/platform-web.light.png` |
 | claudeView=chat, platform=web | dark | `DeskShell/claudeView-chat__platform-web.dark.png` |
 | claudeView=chat, platform=web | light | `DeskShell/claudeView-chat__platform-web.light.png` |
 | claudeView=changes, platform=desktop | dark | `DeskShell/claudeView-changes__platform-desktop.dark.png` |

@@ -434,7 +434,7 @@ export function InboxPanel({
   const selected: CurrentInboxItem | undefined = peeked
     ? { reference: peeked, peek: true }
     : focused && { reference: focused };
-  const { inbox, disconnected } = state;
+  const { inbox, connection, disconnected } = state;
   const approvals = inbox?.approvals ?? [];
   const openInbox = useInboxNavigation();
   const readOnOpen = useReadOnOpen();
@@ -504,6 +504,15 @@ export function InboxPanel({
       {markFailed && (
         <p role="alert" className="m-0 px-2 text-body-sm text-danger">
           Could not save mark. Please try again.
+        </p>
+      )}
+      {connection && (
+        <p
+          role="status"
+          data-slot="inbox-connection"
+          className="m-0 px-2 text-body-sm text-fg-subtle"
+        >
+          {connection === "update-required" ? "Update this computer" : "Reconnecting..."}
         </p>
       )}
       {!inbox && !disconnected && botTasks.length === 0 && !hasWorkspaceInbox && (

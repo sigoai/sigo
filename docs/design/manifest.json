@@ -638,6 +638,28 @@
     {
       "board": "DeskShell",
       "state": {
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/inbox/inbox-sidebar.tsx#InboxPanel"
+      },
+      "fixture": "e2e:tooling/tests/secure-inbox.spec.ts#a trusted Web Inbox paints through Relay in one exchange and keeps rows during recovery @perf",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "web"
+          },
+          "what": "The hosted Secure channel Inbox shows a reconnecting notice above retained rows until the Host confirms the catch-up cursor, or an update notice when the Computer requires a compatible Host daemon.",
+          "reason": "ADR-0066 requires retained rows to remain visible and marked stale during recovery, and distinguishes incompatible Hosts from offline Hosts.",
+          "ticket": "SIGO-756"
+        }
+      ]
+    },
+    {
+      "board": "DeskShell",
+      "state": {
         "platform": "web",
         "focus": "claude",
         "claudeView": "terminal",

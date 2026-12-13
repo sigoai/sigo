@@ -76,6 +76,7 @@ async function* followInbox(
 export interface InboxState {
   inbox: TerminalInbox | undefined;
   disconnected: boolean;
+  connection?: "recovering" | "update-required";
 }
 
 const EMPTY_INBOX: InboxState = { inbox: undefined, disconnected: false };
@@ -136,12 +137,19 @@ export function useComputerInbox(environmentId: string | undefined): InboxState 
 }
 
 /** Sidebar summary across computers in the same order as the input Environment IDs. */
-export function useInboxes(environmentIds: readonly string[]): readonly InboxState[] {
+export function useInboxes(
+  environmentIds: readonly string[],
+  selected?: InboxState,
+): readonly InboxState[] {
   const current = useWorkbench();
   const sources = environmentIds.map((environmentId) =>
-    inboxStore(computerClient(current, environmentId), current.host),
+    selected && environmentId === current.environmentId
+      ? undefined
+      : inboxStore(computerClient(current, environmentId), current.host),
   );
-  return useInboxProjections(sources).map(inboxState);
+  return useInboxProjections(sources).map((projection, index) =>
+    selected && environmentIds[index] === current.environmentId ? selected : inboxState(projection),
+  );
 }
 
 /**

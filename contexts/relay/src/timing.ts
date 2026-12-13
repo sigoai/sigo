@@ -19,10 +19,14 @@ const phases = new Map<string, readonly RelayPhaseMark[]>();
 const listeners = new Map<string, Set<() => void>>();
 const maxEnvironments = 32;
 
-export function markPhase(environmentId: string, phase: RelayPhase): void {
+export function markPhase(
+  environmentId: string,
+  phase: RelayPhase,
+  at: number = performance.now(),
+): void {
   const marks = getPhases(environmentId).filter((mark) => mark.phase !== phase);
   phases.delete(environmentId);
-  phases.set(environmentId, [...marks, { phase, at: performance.now() }]);
+  phases.set(environmentId, [...marks, { phase, at }]);
   if (phases.size > maxEnvironments) {
     const oldest = phases.keys().next().value;
     if (oldest !== undefined) {

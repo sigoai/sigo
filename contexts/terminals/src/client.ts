@@ -59,3 +59,5 @@ export {
 } from "./reconnect-input.ts";
 
 export { InboxResume } from "./inbox-resume.ts";
+
+export { inboxChannelTopic } from "./inbox-topic.ts";
