@@ -1,0 +1,74 @@
+// Mobile detail page descriptors: first-frame native bars and the Space detail host.
+import { useStore } from "@sigo/state/react";
+import type { TerminalReference } from "@sigo/terminals/contract";
+
+import { SpaceDetailScreen } from "./account/space-detail-screen.tsx";
+import { spaceDetailPageHeader } from "./account/space-detail.tsx";
+import type { OpenedSpaceTarget } from "./account/space-list.tsx";
+import { accountInboxesStore } from "./inbox/account-inboxes-store.ts";
+import type { MobileDetailEntry } from "./mobile-navigation.ts";
+import { hiddenHeaderConfig } from "./page-header/native-header-config.tsx";
+import type { PageHeader } from "./page-header/page-header.ts";
+import { terminalPageHeader } from "./split/terminal-page-header.tsx";
+import { terminalPlaceSubtitle, type TerminalPlace } from "./terminal-link.ts";
+
+export const HIDDEN_SPLIT_ROOT_HEADER = hiddenHeaderConfig();
+
+/** iPad sidebar column bar: Inbox is the column's main list (the Bots and Spaces sections sit around it). */
+export const SIDEBAR_HEADER: PageHeader = { title: "Inbox", titleMode: "large" };
+/** iPad detail column with nothing selected: an empty pinned bar keeps both column tops aligned. */
+export const EMPTY_DETAIL_HEADER: PageHeader = { title: "", hideBackButton: true };
+
+/**
+ * First-frame native bar of a detail page (decision 0126), shared by the phone stack and the iPad detail column, so
+ * measured content (the PTY viewport) never jumps: Terminal (SIGO-661) refines it with the live title, view switch,
+ * and More; Bot chat (SIGO-659) adds the Bot name capsule.
+ */
+export function detailPageHeader(entry: MobileDetailEntry): PageHeader {
+  if (entry.kind === "bot") return { title: "Bot" };
+  if (entry.kind === "space") {
+    const subtitle = [entry.target.branch, entry.target.computerName].filter(Boolean).join(" · ");
+    return spaceDetailPageHeader({ title: entry.target.spaceName, subtitle });
+  }
+  return terminalPageHeader({
+    title: entry.title ?? entry.link.reference.address,
+    subtitle: terminalPlaceSubtitle(
+      entry.place,
+      entry.link.reference.address,
+      entry.link.reference.coreId,
+    ),
+  });
+}
+
+export function SpaceDetailScreenHost({
+  service,
+  target,
+  active,
+  networkEpoch,
+  onBack,
+  onOpenTerminal,
+}: {
+  readonly service: URL;
+  readonly target: OpenedSpaceTarget;
+  readonly active: boolean;
+  readonly networkEpoch: number;
+  readonly onBack: () => void;
+  readonly onOpenTerminal: (
+    reference: TerminalReference,
+    title: string,
+    place?: TerminalPlace,
+  ) => void;
+}) {
+  const inboxes = useStore(accountInboxesStore, (value) => value);
+  return (
+    <SpaceDetailScreen
+      service={service}
+      target={target}
+      inboxes={inboxes}
+      active={active}
+      networkEpoch={networkEpoch}
+      onBack={onBack}
+      onOpenTerminal={onOpenTerminal}
+    />
+  );
+}
