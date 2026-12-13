@@ -62,6 +62,7 @@
     "harness": "node tooling/harness/cli.mjs",
     "dev": "node --import ./tooling/dev/src/source-hooks.ts tooling/dev/src/cli.ts",
     "dev:desktop": "node --import ./tooling/dev/src/source-hooks.ts tooling/dev/src/cli.ts --desktop --no-open",
+    "dev:mobile": "node tooling/dev/src/mobile-cli.ts",
     "dev:open": "node --import ./tooling/dev/src/source-hooks.ts tooling/dev/src/inspect-cli.ts open",
     "dev:api": "node --import ./tooling/dev/src/source-hooks.ts tooling/dev/src/inspect-cli.ts api",
     "dev:core": "node tooling/dev/src/core-cli.ts",
