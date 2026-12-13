@@ -1,5 +1,6 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { PassThrough } from "node:stream";
 import { fileURLToPath } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,6 +15,7 @@ import {
   transcript,
   user,
 } from "./conversation-channel-test-helpers.ts";
+import { CLAUDE_BUILT_IN_COMMANDS } from "./server/claude-commands.ts";
 
 describe("conversation channel bridge", () => {
   describe("Codex", () => {
