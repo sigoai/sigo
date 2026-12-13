@@ -762,3 +762,9 @@ export function paneTerminals(space: LayoutSpace): string[] {
 
 export { layoutIds } from "./ids.ts";
 export { applyMovePane, type MovePaneInput, type MovePaneResult } from "./move-pane.ts";
+
+export {
+  OPEN_SPACE_COMMAND,
+  spacePaletteItems,
+  type SpacePaletteSnapshot,
+} from "./palette-items.ts";

@@ -68,7 +68,12 @@ export const DESKTOP_DEFAULTS = {
   "redraw-terminal": ["pane", "Meta+r", "Ctrl+Shift+r", "Ctrl+Shift+r"],
   "search-next": ["search", "Enter,Meta+g", "Enter", "Enter"],
   "search-previous": ["search", "Shift+Enter,Meta+Shift+g", "Shift+Enter", "Shift+Enter"],
-  "command-palette": ["workbench", "Meta+Shift+p", "Ctrl+Shift+p", "Ctrl+Shift+p"],
+  // Root search (ADR-0065): Cmd+K on macOS, Ctrl+Shift+K on Windows and Linux. Terminal clear stays off Cmd+K.
+  "command-palette": ["workbench", "Meta+k", "Ctrl+Shift+k", "Ctrl+Shift+k"],
+  // Commands Scope (ADR-0065).
+  "search-commands": ["workbench", "Meta+Shift+p", "Ctrl+Shift+p", "Ctrl+Shift+p"],
+  // Spaces Scope and quick switch (ADR-0065): Cmd+P on macOS only; no free Ctrl+Shift chord on Windows and Linux.
+  "search-spaces": ["workbench", "Meta+p", "", ""],
   settings: ["workbench", "Meta+Comma", "Ctrl+Comma", ""],
   "keyboard-settings": ["workbench", "", "", ""],
   "toggle-sidebar": ["workbench", "Meta+b", "Ctrl+Shift+b", "Ctrl+Shift+b"],
@@ -110,6 +115,11 @@ export const DESKTOP_DEFAULTS = {
 } as const;
 
 export type ShortcutId = keyof typeof DESKTOP_DEFAULTS;
+
+/** Shortcuts that open the Command palette (at the root or in a Scope); they keep working while it has focus. */
+export function isPaletteEntry(id: ShortcutId): boolean {
+  return id === "command-palette" || id === "search-commands" || id === "search-spaces";
+}
 
 export const TERMINAL_EDIT_SHORTCUTS = [
   "word-left",

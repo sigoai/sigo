@@ -81,10 +81,29 @@ describe("终端焦点键与浏览器保留键", () => {
     expect(
       matchWebShortcut({ ...press("KeyO", { ctrlKey: true, shiftKey: true }), key: "O" }, false),
     ).toBe("split-right");
-    expect(isWebHostKey({ ...press("KeyK", { metaKey: true }), key: "k" }, true)).toBe(true);
+    expect(isWebHostKey({ ...press("KeyK", { ctrlKey: true }), key: "k" }, false)).toBe(true);
     expect(
-      matchWebShortcut({ ...press("KeyK", { metaKey: true }), key: "k" }, true),
+      matchWebShortcut({ ...press("KeyK", { ctrlKey: true }), key: "k" }, false),
     ).toBeUndefined();
+  });
+
+  test("Web root search uses Cmd+K and Ctrl+Shift+K, except Firefox keeps Ctrl+Shift+K", () => {
+    const mac = { ...press("KeyK", { metaKey: true }), key: "k" };
+    const pc = { ...press("KeyK", { ctrlKey: true, shiftKey: true }), key: "K" };
+    const chrome = { browser: "chromium", platform: "windows" } as const;
+    const firefox = { browser: "firefox", platform: "linux" } as const;
+    expect(webShortcutChord("command-palette", true)).toBe("Meta+KeyK");
+    expect(webShortcutChord("command-palette", false, "chromium")).toBe("Ctrl+Shift+KeyK");
+    expect(webShortcutChord("command-palette", false, "firefox")).toBeUndefined();
+    expect(webShortcutChord("command-palette", true, "firefox")).toBe("Meta+KeyK");
+    expect(matchWebShortcut(mac, true)).toBe("command-palette");
+    expect(matchWebShortcut(pc, false)).toBe("command-palette");
+    expect(matchWebShortcut(pc, false, undefined, "chromium")).toBe("command-palette");
+    expect(matchWebShortcut(pc, false, undefined, "firefox")).toBeUndefined();
+    expect(matchWebShortcut(mac, true, undefined, "firefox")).toBe("command-palette");
+    expect(isWebHostKey(mac, true, { browser: "chromium", platform: "macos" })).toBe(false);
+    expect(isWebHostKey(pc, false, chrome)).toBe(false);
+    expect(isWebHostKey(pc, false, firefox)).toBe(true);
   });
 
   test("Web 分屏跟随可靠的语义字符，物理位置冲突和未知字符放行", () => {
@@ -185,7 +204,7 @@ describe("桌面默认解析", () => {
     expect(desktopShortcutLabel("toggle-sidebar", "macos")).toBe("⌘B");
     expect(desktopShortcutLabel("toggle-sidebar", "windows")).toBe("Ctrl+Shift+B");
     expect(desktopShortcutLabel("toggle-sidebar", "linux")).toBe("Ctrl+Shift+B");
-    expect(desktopShortcutLabel("command-palette", "macos")).toBe("⇧⌘P");
+    expect(desktopShortcutLabel("command-palette", "macos")).toBe("⌘K");
     expect(desktopShortcutLabel("settings", "linux")).toBe("");
     expect(desktopShortcutLabel("next-attention", "windows")).toBe("");
     expect(desktopShortcutLabel("toggle-scratch", "macos")).toBe("⌃`");
@@ -212,5 +231,25 @@ describe("桌面默认解析", () => {
     expect(
       resolveDesktopShortcut({ ...ctrlBackquote, character: "`" }, "linux", ["toggle-scratch"]),
     ).toBe("toggle-scratch");
+  });
+});
+
+describe("binding layer only (ADR-0065, SIGO-737)", () => {
+  test("binds keys to Command ids without owning action presentation", async () => {
+    const exports = Object.keys(await import("./index.ts"));
+    for (const legacy of [
+      "SHORTCUT_ACTIONS",
+      "shortcutScopeLabel",
+      "sidebarActionLabel",
+      "DESKTOP_MENU_ACTIONS",
+    ])
+      expect(exports).not.toContain(legacy);
+  });
+
+  test("lists the Commands connected on Desktop by id only", async () => {
+    const { DESKTOP_COMMAND_IDS } = await import("./index.ts");
+    expect(DESKTOP_COMMAND_IDS).toContain("toggle-sidebar");
+    expect(DESKTOP_COMMAND_IDS).toContain("search-spaces");
+    expect(DESKTOP_COMMAND_IDS.every((id) => typeof id === "string")).toBe(true);
   });
 });

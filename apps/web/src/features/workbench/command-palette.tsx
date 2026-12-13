@@ -1,413 +1,298 @@
-import type { BotSummary } from "@sigo/bots/contract";
-import { isNavigationShortcut, type ShortcutId } from "@sigo/keymap";
-import type { InboxEntry } from "@sigo/terminals/contract";
-import { useQueries } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
-import { Command as CommandIcon } from "lucide-react";
-import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import {
+  alternateOpenAction,
+  escapeHint,
+  itemActions,
+  itemRefKey,
+  itemScope,
+  itemsInScope,
+  orderSpacesScope,
+  paletteHome,
+  paletteSections,
+  rankPaletteItems,
+  scopeKey,
+  scopeLabel,
+  scopePlaceholder,
+  spacesScopePreselected,
+  type PaletteResult,
+  type Scope,
+} from "@sigo/commands";
+import { isNavigationShortcut, isShortcutId, type ShortcutId } from "@sigo/keymap";
+import { useRef, useState, type KeyboardEvent } from "react";
 
 import {
-  BotAvatar,
-  Button,
   Command,
-  CommandEmpty,
-  CommandGroup,
   CommandInput,
-  CommandItem,
   CommandList,
-  CommandShortcut,
   Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
-  InitialTile,
-  StatusDot,
 } from "../../ui/index.ts";
-import { botLink } from "../bots/bot-links.ts";
 import { AddPhoneDialog } from "../devices/desktop-add-phone.tsx";
-import { computerClient } from "../environment/environment-api.ts";
-import { useEnvironmentProjections } from "../environment/environment-projection.ts";
-import { useOpenWorkbenchTerminal } from "../inbox/use-inbox-navigation.ts";
-import {
-  TaskCommandSearchSections,
-  WorkspacePaletteScopeBadge,
-  useTaskSearchPalette,
-} from "../tasks/index.ts";
-import { taskLink } from "../workspaces/workspaces-links.ts";
-import {
-  filterPaletteRows,
-  highlightMatch,
-  newSpaceTarget,
-  spacePaletteRows,
-  terminalPaletteRows,
-  type PaletteSpace,
-  type PaletteTerminal,
-} from "./command-palette.ts";
-import { computerSpaces } from "./computer-spaces.ts";
-import type { Computer } from "./computers.ts";
-import { useCreateSpaceAction } from "./create-space.ts";
-import { focusedTerminalCwd, useFocusedTerminal } from "./focused-terminal.ts";
-import { layoutQuery } from "./layout-api.ts";
-import { layoutReadable } from "./layout-status.ts";
-import { useSplitBeside } from "./pane-requests.ts";
+import { visibleComputers, type Computer } from "./computers.ts";
+import { usePaletteAccount } from "./palette-account.ts";
+import { PaletteActionPanel } from "./palette-action-panel.tsx";
+import { usePaletteFavorites } from "./palette-favorites.ts";
+import { withTabShortcuts } from "./palette-inside.ts";
+import { isNavigation, usePaletteItemHandlers } from "./palette-item-handlers.ts";
+import { commandPaletteItems } from "./palette-items.ts";
+import { guardPaletteKeys, isPaletteComposing, itemKeyIntent } from "./palette-keys.ts";
+import { recordPaletteChoice, usePaletteMemory } from "./palette-memory-storage.ts";
+import { useCurrentDestination } from "./palette-memory-sync.tsx";
+import { panelActions } from "./palette-panel-actions.ts";
+import { PaletteFooter, PaletteResultGroups, ScopeChip } from "./palette-results.tsx";
 import {
   canRunShortcut,
   captureTargetedShortcut,
-  isApple,
-  isComposingKey,
   runShortcut,
   shortcutAvailableNow,
-  useShortcut,
+  useShortcutHint,
 } from "./shortcuts.ts";
-// Cmd+K command palette (MainCards board F3 / DeskPalette): shared by the sidebar search trigger and Cmd+K.
-// Searches terminals (Inbox entries plus regular live terminals) and Spaces on visible computers, plus actions like New terminal, New Space, Settings, and Add phone.
-// "Visible computers" follows the sidebar's "All computers" filter (SIGO-112); the pill on the right of the input shows the current scope.
-// "New tab" directly creates a login-shell tab in the current Space (same as Cmd+T); "New terminal" opens DeskNewTerminal.
-// Pressing Cmd+Enter (Ctrl+Enter on Windows/Linux) on a terminal row opens it to the right of the main area's focused pane (split-pane), limited to the main area's core.
-import { useActionPresentation, type PresentedAction } from "./use-action-presentation.ts";
-import { useOpenScene } from "./use-open-scene.ts";
+import { useWorkbenchCommands, type PresentedAction } from "./use-action-presentation.ts";
+import { useNow } from "./use-now.ts";
+import { usePaletteClose } from "./use-palette-close.ts";
+import { usePaletteNewSpace } from "./use-palette-new-space.ts";
+import { usePaletteSearch } from "./use-palette-search.ts";
+import { NO_SELECTION, usePaletteSelection } from "./use-palette-selection.ts";
+import { usePaletteSources } from "./use-palette-sources.ts";
+import { useSpacesQuickSwitch } from "./use-spaces-quick-switch.ts";
+import { WORKBENCH_COMMANDS } from "./workbench-commands.ts";
 import { useWorkbench } from "./workbench-context.ts";
 import { useWorkbenchOverlays } from "./workbench-overlays.tsx";
 import { useWorkbenchStores } from "./workbench-stores.tsx";
 
-const EMPTY_SPACE_NAMES: ReadonlyMap<string, string> = new Map();
-const EMPTY_BOTS: readonly BotSummary[] = [];
-
-/** Selected-row return hint (DeskPalette board). */
-function SelectedReturnHint() {
-  return (
-    <CommandShortcut
-      aria-hidden="true"
-      className="ml-0 hidden group-data-[selected=true]:inline-flex"
-    >
-      ↵
-    </CommandShortcut>
-  );
-}
-
-/** Highlight matched substring in row title with accent color (DeskPalette board). */
-function Highlighted({ text, query }: { text: string; query: string }): ReactNode {
-  const { pre, hit, post } = highlightMatch(text, query);
-  if (!hit) return text;
-  return (
-    <>
-      {pre}
-      <mark data-slot="palette-hit" className="bg-transparent text-accent">
-        {hit}
-      </mark>
-      {post}
-    </>
-  );
-}
-
-function PaletteActionItem({
-  action,
-  query,
-  onSelect,
-}: {
-  action: PresentedAction;
-  query: string;
-  onSelect: () => void;
-}) {
-  return (
-    <CommandItem
-      value={action.id}
-      disabled={!!action.unavailable || action.local}
-      onSelect={onSelect}
-      className="min-h-10 gap-3 px-3 py-1.5 data-[disabled=true]:opacity-100"
-    >
-      <span
-        aria-hidden="true"
-        className="grid size-5.5 flex-none place-items-center rounded-tile bg-fill-regular text-fg-muted"
-      >
-        <CommandIcon className="size-3.5" />
-      </span>
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span className="font-medium">
-          <Highlighted text={action.label} query={query} />
-        </span>
-        <span className="text-label text-fg-subtle group-data-[selected=true]:text-fg-muted">
-          {action.scope} · {action.target} ·{" "}
-          {action.unavailable ? `Unavailable · ${action.unavailable}` : action.condition}
-          {action.unavailable && action.unavailable !== action.condition
-            ? ` · ${action.condition}`
-            : ""}
-          {action.local && !action.unavailable ? " · Runs in terminal" : ""}
-        </span>
-      </span>
-      <span className="ml-auto flex max-w-48 flex-none flex-wrap justify-end gap-1">
-        {action.bindings.length > 0 ? (
-          action.bindings.map((binding, index) => (
-            <CommandShortcut key={binding} className="ml-0">
-              {index > 0 ? `Alias ${binding}` : binding}
-            </CommandShortcut>
-          ))
-        ) : (
-          <CommandShortcut className="ml-0">Unbound</CommandShortcut>
-        )}
-        {action.mode && <CommandShortcut className="ml-0">{action.mode}</CommandShortcut>}
-      </span>
-    </CommandItem>
-  );
-}
-
-/** Cmd+Enter / Ctrl+Enter; Enter during IME composition does not count. */
-function isSplitEnter(event: KeyboardEvent) {
-  return (
-    event.key === "Enter" &&
-    (isApple ? event.metaKey : event.ctrlKey) &&
-    !event.nativeEvent.isComposing
-  );
-}
+// Command palette (ADR-0065, DeskPalette, decision 0130), shared by the sidebar Search trigger and its shortcut.
+// Typing shows one Results list ranked across kinds; each row ends with its kind. Items come from `usePaletteSources`
+// (projections owned by their contexts), so a new item kind needs no change here; the sidebar computer filter only
+// lifts that computer's items. Opening the palette starts no request.
+// Rows run their item's Commands from the registry: Enter the primary Command, Cmd+Enter (Ctrl+Enter on Windows/Linux)
+// the alternate open only while it has a place, and Cmd+K (Ctrl+K) opens the selected item's action panel (SIGO-741).
 
 export function CommandPalette({
   open,
   generation,
+  initialScope,
   onOpenChange,
   computers,
-  scope,
-  filtered,
-  entries,
-  bots = EMPTY_BOTS,
+  filter,
   botsHidden = false,
   onNewBot,
   onShowBots,
-  spaceNames = EMPTY_SPACE_NAMES,
   selectedSpace,
 }: {
   open: boolean;
   generation: number;
+  /** Scope the palette opens in (`search-commands` opens Commands); the root when absent. */
+  initialScope?: Scope | undefined;
   onOpenChange: () => void;
-  /** Computers visible under the active filter; computers without a readable directory only expose actions. */
+  /** Every computer listed for the account; items come from those this device holds current Access to. */
   computers: readonly Computer[];
-  /** Search scope: "All computers" or the filtered computer's name. */
-  scope: string;
-  /** Sidebar is filtered to one computer: New Space targets that computer; otherwise targets the local computer. */
-  filtered: boolean;
-  /** Combined Inbox entries across visible computers (shared with the sidebar). */
-  entries: readonly InboxEntry[];
-  /** Visible Bots across account computers for quick jump from Cmd+K. */
-  bots?: readonly BotSummary[];
+  /** Sidebar computer filter (`all` or an Environment id): only raises that computer's items and picks the New Space target. */
+  filter: string;
   /** Whether the sidebar Bots section is currently hidden. */
   botsHidden?: boolean;
   /** Opens the single-screen New Bot dialog. */
   onNewBot?: (() => void) | undefined;
   /** Restores the hidden Bots section in the sidebar. */
   onShowBots?: (() => void) | undefined;
-  /** Terminal -> Space name map (F4), shared with the sidebar Inbox. */
-  spaceNames?: ReadonlyMap<string, string>;
-  /** Selected Space in the sidebar: Cmd+K New Space shares placement rules with the group header `+` (SIGO-195 review A2). */
+  /** Selected Space in the sidebar: New Space shares placement rules with the group header `+` (SIGO-195 review A2). */
   selectedSpace?: { environmentId: string; coreId: string } | undefined;
 }) {
-  const [query, setQuery] = useState("");
-  // Row currently selected by cmdk; Cmd+Enter acts on it.
-  const [selected, setSelected] = useState("");
-  // Clear query when closing. Remount the focus trap by open generation so reopening during exit animation still focuses the search input.
-  const [wasOpen, setWasOpen] = useState(open);
-  if (open !== wasOpen) {
-    setWasOpen(open);
-    if (!open) setQuery("");
-  }
+  // Query, Scope stack, and open action panel; each open starts fresh. Remount the focus trap by open generation so reopening during exit animation still focuses the search input.
+  const search = usePaletteSearch(open, initialScope);
+  const { query, scope, actionsFor } = search;
   const [addingPhone, setAddingPhone] = useState<number>();
-  const createSpace = useCreateSpaceAction();
+  // Ranking clock for decayed Palette memory (minute precision is plenty for a three-day half-life).
+  const now = useNow(open);
+  const account = usePaletteAccount();
+  const memory = usePaletteMemory(account);
+  const { favorites } = usePaletteFavorites();
+  const current = useCurrentDestination();
   const workbench = useWorkbench();
-  const navigate = useNavigate();
-  const openScene = useOpenScene();
-  const openTerminal = useOpenWorkbenchTerminal();
-  const { forgetFocus, ownsFocus, restoreFocus } = useWorkbenchOverlays();
-  const closeAction = useRef<
-    | {
-        generation: number;
-        run?: () => boolean;
-      }
-    | undefined
-  >(undefined);
-  const baseShown = computers.flatMap(({ directory, name, status }) =>
-    directory ? [{ directory, name, status }] : [],
+  const { restoreFocus, openPalette } = useWorkbenchOverlays();
+  const { closeFor, closeThen, closeForNavigation, onCloseAutoFocus } = usePaletteClose(
+    generation,
+    onOpenChange,
   );
-  // Subscribe to live per-terminal titles only while the Command Palette is open so background title updates do not wake the closed palette.
-  const liveProjections = useEnvironmentProjections(
-    open
-      ? baseShown.map(({ directory, status }) => ({
-          client: computerClient(workbench, directory.environmentId),
-          host: workbench.host,
-          enabled: status === "online",
-        }))
-      : [],
-  );
-  const shown = baseShown.map((entry, index) => ({
-    directory: liveProjections[index]?.projection?.directory ?? entry.directory,
-    name: entry.name,
-    status: entry.status,
-  }));
-  // Share the same layout queries with the sidebar Spaces section via React Query cache without extra requests;
-  // do not poll offline computers or disconnected machines (SIGO-195 review A5).
-  const cores = shown.flatMap(({ directory, status }) =>
-    directory.cores.map((core) => ({
-      environmentId: directory.environmentId,
-      core,
-      enabled: layoutReadable(status, core.machine),
-    })),
-  );
-  const layouts = useQueries({
-    queries: cores.map(({ environmentId, core, enabled }) =>
-      layoutQuery(computerClient(workbench, environmentId), core.coreId, enabled),
-    ),
+  const visible = visibleComputers(computers, filter);
+  const filtered = visible.length !== computers.length;
+  // Items of every kind come from their owning contexts' projections; the palette knows no item kind (ADR-0065).
+  const sources = usePaletteSources({
+    open,
+    computers,
+    query,
+    scope,
+    accountId: account?.accountId,
+    memory,
   });
-  const layoutOf = new Map(
-    cores.map(({ environmentId, core }, index) => [
-      `${environmentId}\n${core.coreId}`,
-      layouts[index]?.data,
-    ]),
-  );
-  const perComputer = shown.map(({ directory, name }) => ({
-    directory,
-    name,
-    spaces: computerSpaces(
-      directory.cores,
-      directory.cores.map(({ coreId }) => layoutOf.get(`${directory.environmentId}\n${coreId}`)),
-    ),
-  }));
-  const terminals = perComputer.flatMap(({ directory, name }) =>
-    terminalPaletteRows({
-      environmentId: directory.environmentId,
-      computer: name,
-      cores: directory.cores,
-      entries,
-      spaceNames,
-    }),
-  );
-  // New Space targets the filtered computer, or the local computer under "All computers"; within a computer, prefer the focused terminal's core.
   const stores = useWorkbenchStores();
-  const focus = useFocusedTerminal();
-  const spaceHome = newSpaceTarget(computers, filtered, focus, selectedSpace);
-  const splitBeside = useSplitBeside();
-  useShortcut("new-space", createSpaceNow, {
-    available: !!spaceHome && !createSpace.isPending,
-    ...(spaceHome && {
-      target: JSON.stringify([spaceHome.directory.environmentId, spaceHome.coreId]),
-    }),
-    ...(spaceHome
-      ? { targetLabel: spaceHome.directory.name || "This computer" }
-      : { unavailableReason: "No available core" }),
-  });
-  const actions = useActionPresentation({
-    canCreateBot: Boolean(onNewBot),
+  usePaletteNewSpace({ visible, filtered, selectedSpace });
+  // Command rows come from the Workbench Command registry (ADR-0065, SIGO-735).
+  const commands = useWorkbenchCommands({
     botsHidden,
+    palette: {
+      addPhone: () => {
+        setAddingPhone(generation);
+        closeFor();
+      },
+      newBot: onNewBot && closeThen(onNewBot),
+      showBots: onShowBots && closeThen(onShowBots),
+    },
+    items: usePaletteItemHandlers({
+      closeForNavigation,
+      routeKey: sources.routeKey,
+    }),
   });
-  const botRows = filterPaletteRows(
-    bots.map((bot) => ({
-      id: `bot:${bot.environmentId}:${bot.id}`,
-      bot,
-      searchText: `${bot.name} ${bot.lastMessagePreview} ${bot.responsibility}`.toLowerCase(),
-    })),
-    query,
+  const actions = new Map<string, PresentedAction>(
+    commands.actions.map((action) => [action.id, action]),
   );
-  const terminalRows = filterPaletteRows(terminals, query);
-  const spaceRows = filterPaletteRows(
-    perComputer.flatMap(({ directory, name, spaces: rows }) =>
-      spacePaletteRows(rows, name, directory.environmentId),
-    ),
+  const items = open ? [...sources.items, ...commandPaletteItems(commands.actions)] : [];
+  const { isOwnerAuthorized } = sources;
+  // Empty root palette: Recent, Needs you, Favorites (DeskPalette `empty`); a query or a Scope shows Results.
+  const home =
+    open && !scope && query.trim() === ""
+      ? paletteHome(items, { memory, favorites, current, isOwnerAuthorized })
+      : undefined;
+  const rankOptions = {
     query,
+    scope: scopeKey(scope),
+    now,
+    isOwnerAuthorized,
+    memory,
+    boostEnvironmentId: filtered ? visible[0]?.environmentId : undefined,
+    boostWorkspaceId: sources.boostWorkspaceId,
+  };
+  // Inside a Space (`Tab` on a Space, DeskPalette `inside`): its terminals grouped by tab; the chip names the Space.
+  const container = scope?.kind === "inside" ? scope.container : undefined;
+  const containerKey = container && itemRefKey(container);
+  const containerTitle = containerKey
+    ? (items.find((item) => itemRefKey(item.ref) === containerKey)?.title ?? "Space")
+    : "";
+  const inside =
+    open && container
+      ? paletteSections(
+          withTabShortcuts(
+            sources.inside(container) ?? [],
+            containerKey === current,
+            (tab) => actions.get(`select-tab-${tab}`)?.bindings[0],
+          ),
+          rankOptions,
+        )
+      : undefined;
+  // Spaces Scope on every platform: previous Space first, current Space last and labelled `Current` (SIGO-748).
+  const inSpaces = scope?.kind === "items" && scope.itemKind === "space";
+  const ranked = home
+    ? home.groups.flatMap((group) => group.results)
+    : inside
+      ? inside.flatMap((group) => group.results)
+      : open
+        ? rankPaletteItems(itemsInScope(items, scope), rankOptions)
+        : [];
+  const results = inSpaces
+    ? orderSpacesScope(ranked, { query, memory, current, isOwnerAuthorized })
+    : ranked;
+  const selection = usePaletteSelection({
+    generation,
+    searchKey: search.searchKey,
+    results,
+    fallback: home
+      ? (home.preselected ?? NO_SELECTION)
+      : inSpaces
+        ? (spacesScopePreselected(results) ?? NO_SELECTION)
+        : (results[0]?.id ?? ""),
+  });
+  const { selected, selectedResult } = selection;
+  const { platform } = commands.context;
+  // One alternate-open check feeds the footer hint, the action panel, and Cmd+Enter.
+  const alternate =
+    selectedResult &&
+    alternateOpenAction(WORKBENCH_COMMANDS, commands.context, selectedResult.item);
+  // The panel belongs to the item it was opened on; it closes if that item leaves the Results.
+  const actionTarget = actionsFor ? results.find(({ id }) => id === actionsFor) : undefined;
+  const searchPrompt = "Search or run a command";
+  const inputRef = useRef<HTMLInputElement>(null);
+  // Cmd+P on macOS Desktop: Spaces Scope, then quick switch while Cmd stays held (DeskPalette `spaces-switching`).
+  // Elsewhere the `search-spaces` key (no default there) only opens the Spaces Scope.
+  const quickSwitch = useSpacesQuickSwitch(
+    { open, inSpaces, quickSwitch: workbench.host && platform === "macos" },
+    {
+      openSpaces: () => (open ? search.enter(itemScope("space")) : openPalette(itemScope("space"))),
+      advance: selection.advance,
+      selectionAvailable: () => !!selectedResult && !selectedResult.item.accessories?.unavailable,
+      commit: () => {
+        if (selectedResult) choose(selectedResult);
+      },
+      dismiss: onOpenChange,
+    },
   );
-  const actionRows = filterPaletteRows(actions, query);
-  const taskSearchPalette = useTaskSearchPalette(query);
-  const hasWorkspaceTaskSearch = taskSearchPalette !== null;
-  const searchPrompt = hasWorkspaceTaskSearch
-    ? "Search Tasks, terminals, Spaces, or commands"
-    : "Search terminals, Spaces, or commands";
+  const spacesHint = useShortcutHint("search-spaces");
 
   function change(next: boolean) {
     if (!next) onOpenChange();
   }
 
-  function closeForNavigation() {
-    forgetFocus(generation);
-    onOpenChange();
-  }
-
-  /** Cmd+Enter: if the selected row is a terminal on the main area's core, open it to the right of the focused pane; other rows use normal Enter. */
-  function splitSelected(event: KeyboardEvent<HTMLDivElement>) {
-    if (!isSplitEnter(event) || !canRunShortcut(event.nativeEvent) || !splitBeside) return;
-    const row = terminalRows.find(({ id }) => id === selected);
-    if (
-      !row ||
-      row.reference.environmentId !== splitBeside.environmentId ||
-      row.reference.coreId !== splitBeside.coreId
-    )
-      return;
+  /** In-palette chords on the selected row (`itemKeyIntent`): the action panel, and Commands bound to the press. */
+  function itemKeys(event: KeyboardEvent<HTMLDivElement>) {
+    if (actionTarget) return;
+    const listed = selectedResult
+      ? itemActions(WORKBENCH_COMMANDS, commands.context, selectedResult.item)
+      : [];
+    const intent = itemKeyIntent(event.nativeEvent, platform, listed);
+    if (!intent) return;
+    // Without a selected row these chords do nothing, and they never close the palette.
     event.preventDefault();
-    closeForNavigation();
-    splitBeside.split(row.reference.address);
+    if (!selectedResult) return;
+    if (intent.kind === "action-panel") search.showActions(selectedResult.id);
+    else if (intent.kind === "run") commands.runItem(intent.id, selectedResult.item.ref);
   }
 
-  function chooseTerminal(row: PaletteTerminal) {
-    closeForNavigation();
-    void openTerminal(row.reference);
+  /** Runs an action panel row; the registry checks availability again, and a Favorite toggle returns to the list. */
+  function runAction(result: PaletteResult, id: string) {
+    if (result.item.ref.kind === "command" && id === result.item.ref.commandId) {
+      choose(result);
+      return;
+    }
+    const outcome = commands.runItem(id, result.item.ref);
+    // Opening closes the palette; anything else (such as a Favorite toggle) returns to the list.
+    if (outcome.status === "executed" && !isNavigation(id)) closeActions();
   }
 
-  function chooseSpace(row: PaletteSpace) {
-    closeForNavigation();
-    openScene({
-      kind: "workbench",
-      environmentId: row.environmentId,
-      coreId: row.coreId,
-      spaceId: row.spaceId,
-    });
+  function closeActions() {
+    search.showActions("");
+    focusSearch();
   }
 
-  /** One-step creation (SIGO-197): create Space, first tab, and shell directly; uses the focused terminal's cwd on the target computer as the initial directory. */
-  function createSpaceNow() {
-    if (!spaceHome) return false;
-    const { directory, coreId } = spaceHome;
-    const environmentId = directory.environmentId;
-    return createSpace.create({
-      client: computerClient(workbench, environmentId),
-      environmentId,
-      coreId,
-      cwd: focusedTerminalCwd(stores, environmentId, coreId),
-    });
+  function focusSearch() {
+    requestAnimationFrame(() => inputRef.current?.focus());
+  }
+
+  /** Runs a row's primary Command; a typed query remembers which row it chose (Palette memory). */
+  function choose(result: PaletteResult) {
+    const { ref, primaryCommand } = result.item;
+    if (account && query.trim() !== "")
+      recordPaletteChoice(account, { query, scope: scopeKey(scope), ref });
+    if (ref.kind === "command") {
+      const action = actions.get(ref.commandId);
+      if (action) chooseAction(action);
+      return;
+    }
+    commands.runItem(primaryCommand, ref);
   }
 
   function chooseAction(row: PresentedAction) {
     if (row.unavailable || row.local) return;
-    if (row.id === "add-phone") {
-      closeAction.current = { generation };
-      setAddingPhone(generation);
-      onOpenChange();
+    if (row.id === "search-commands") {
+      // Already in the palette: lock the Commands Scope instead of reopening it.
+      search.enter(itemScope("command"));
       return;
     }
-    if (row.id === "new-bot") {
-      closeAction.current = { generation };
-      onOpenChange();
-      onNewBot?.();
+    if (row.id === "search-spaces") {
+      search.enter(itemScope("space"));
       return;
     }
-    if (row.id === "show-bots") {
-      closeAction.current = { generation };
-      onOpenChange();
-      onShowBots?.();
-      return;
-    }
-    chooseShortcut(row.id);
-  }
-
-  function chooseBot(bot: BotSummary) {
-    closeForNavigation();
-    void navigate(botLink(bot.environmentId, bot.id));
-  }
-
-  function chooseTask(workspaceId: string, taskKey: string) {
-    closeForNavigation();
-    void navigate(taskLink(workspaceId, taskKey));
-  }
-
-  function chooseCreateTask(title: string) {
-    if (!taskSearchPalette) return;
-    closeAction.current = { generation };
-    onOpenChange();
-    taskSearchPalette.openNewTask(title);
+    if (isShortcutId(row.id)) chooseShortcut(row.id);
+    else commands.run(row.id);
   }
 
   function chooseShortcut(id: ShortcutId) {
@@ -420,21 +305,18 @@ export function CommandPalette({
     ) {
       // Actions move focus to a target outside the palette, so tear down the focus trap first.
       const run = captureTargetedShortcut(id, stores);
-      if (!run) return;
-      closeAction.current = { generation, run };
-      onOpenChange();
+      if (run) closeFor(run);
       return;
     }
     if (id === "toggle-scratch") {
       // Tear down the palette focus trap before toggling Scratch so opening focuses Scratch and closing returns focus to the prior pane.
-      if (!shortcutAvailableNow(id)) return;
-      closeAction.current = { generation, run: () => runShortcut(id, stores) };
-      onOpenChange();
+      if (shortcutAvailableNow(id)) closeFor(() => runShortcut(id, stores));
       return;
     }
     if (!runShortcut(id, stores)) return;
-    if (id === "settings" || id === "keyboard-settings") closeAction.current = { generation };
-    onOpenChange();
+    // Settings moves focus into its own dialog.
+    if (id === "settings" || id === "keyboard-settings") closeFor();
+    else onOpenChange();
   }
 
   return (
@@ -447,20 +329,24 @@ export function CommandPalette({
           size="palette"
           showCloseButton={false}
           aria-describedby={undefined}
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            if (closeAction.current?.generation !== generation) {
-              restoreFocus(generation);
+          onCloseAutoFocus={onCloseAutoFocus}
+          onKeyDownCapture={guardPaletteKeys}
+          onEscapeKeyDown={(event) => {
+            // Radix listens for Esc on the document, before the dialog's key entry: same IME rule.
+            if (isPaletteComposing(event)) {
+              event.preventDefault();
               return;
             }
-            const { run } = closeAction.current;
-            closeAction.current = undefined;
-            if (!ownsFocus(generation) || !run) return;
-            if (run()) forgetFocus(generation);
-            else restoreFocus(generation);
-          }}
-          onEscapeKeyDown={(event) => {
-            if (isComposingKey(event)) event.preventDefault();
+            // Esc cancels an armed quick switch (closing the palette) before the key grammar runs.
+            if (quickSwitch.escape()) {
+              event.preventDefault();
+              return;
+            }
+            // Esc leaves the action panel, then clears the query, then goes back one Scope, and only then closes (ADR-0065).
+            const action = search.keyAction(event, !!actionTarget, selectedResult?.item);
+            if (!action || !search.runKey(action)) return;
+            event.preventDefault();
+            if (action.kind === "close-actions") focusSearch();
           }}
           className="gap-0 overflow-hidden bg-surface-popover p-0 text-body-lg sm:top-32"
         >
@@ -472,155 +358,91 @@ export function CommandPalette({
             shouldFilter={false}
             label="Command palette"
             value={selected}
-            onValueChange={setSelected}
-            onKeyDown={splitSelected}
+            onValueChange={selection.onValueChange}
+            onPointerMoveCapture={selection.onPointerMoveCapture}
+            onKeyDown={itemKeys}
             onKeyDownCapture={(event) => {
-              if (event.key === "Enter" && !canRunShortcut(event.nativeEvent))
+              // The dialog's key entry already gave IME composition to the IME (`guardPaletteKeys`).
+              selection.onKey(event.key);
+              if (event.key === "Enter" && !canRunShortcut(event.nativeEvent)) {
                 event.stopPropagation();
+                return;
+              }
+              // Esc reaches the dialog's onEscapeKeyDown first; Tab and Backspace go through the palette key grammar here.
+              if (event.key === "Escape" || event.target !== inputRef.current) return;
+              const action = search.keyAction(
+                event.nativeEvent,
+                !!actionTarget,
+                selectedResult?.item,
+              );
+              if (action && search.runKey(action)) {
+                event.preventDefault();
+                event.stopPropagation();
+              }
             }}
           >
             <CommandInput
+              ref={inputRef}
               value={query}
-              onValueChange={setQuery}
-              placeholder={searchPrompt}
+              onValueChange={(next) => {
+                selection.onQueryChange();
+                search.changeQuery(next);
+              }}
+              placeholder={scope ? scopePlaceholder(scope, containerTitle) : searchPrompt}
               aria-label={searchPrompt}
               autoFocus
-              trailing={
-                taskSearchPalette ? (
-                  <WorkspacePaletteScopeBadge
-                    name={taskSearchPalette.workspaceName}
-                    color={taskSearchPalette.workspaceColor}
+              leading={
+                scope && (
+                  <ScopeChip
+                    label={scopeLabel(scope, containerTitle)}
+                    inside={scope.kind === "inside"}
+                    onRemove={() => {
+                      search.back();
+                      inputRef.current?.focus();
+                    }}
                   />
-                ) : (
-                  <span
-                    data-slot="palette-scope"
-                    className="flex h-6 flex-none items-center rounded-capsule bg-fill-regular px-2.5 text-label whitespace-nowrap text-fg-muted"
-                  >
-                    {scope}
-                  </span>
                 )
               }
             />
-            <CommandList>
-              {!hasWorkspaceTaskSearch && <CommandEmpty>No results found</CommandEmpty>}
-              {taskSearchPalette && (
-                <TaskCommandSearchSections
-                  palette={taskSearchPalette}
-                  query={query}
-                  onSelectTask={chooseTask}
-                  onCreateTask={chooseCreateTask}
-                />
-              )}
-              {botRows.length > 0 && (
-                <CommandGroup heading="Bots">
-                  {botRows.map(({ id, bot }) => (
-                    <CommandItem
-                      key={id}
-                      value={id}
-                      onSelect={() => chooseBot(bot)}
-                      className="gap-3 px-3 py-0"
-                    >
-                      <BotAvatar
-                        seed={bot.avatar.seed}
-                        tone={bot.avatar.tone}
-                        size="sm"
-                        muted={bot.status === "paused"}
-                      />
-                      <span className="flex min-w-0 flex-1 items-baseline gap-2">
-                        <span className="truncate font-medium">
-                          <Highlighted text={bot.name} query={query} />
-                        </span>
-                        {bot.lastMessagePreview && (
-                          <span className="min-w-0 truncate text-label text-fg-subtle group-data-[selected=true]:text-fg-muted">
-                            {bot.lastMessagePreview}
-                          </span>
-                        )}
-                      </span>
-                      <SelectedReturnHint />
-                    </CommandItem>
-                  ))}
-                </CommandGroup>
-              )}
-              {terminalRows.length > 0 && (
-                <CommandGroup heading="Terminals">
-                  {terminalRows.map((row) => (
-                    <CommandItem
-                      key={row.id}
-                      value={row.id}
-                      onSelect={() => chooseTerminal(row)}
-                      className="gap-3 px-3 py-0"
-                    >
-                      <InitialTile name={row.tile} />
-                      <span className="flex min-w-0 flex-1 items-baseline gap-2">
-                        <span className="truncate font-medium">
-                          <Highlighted text={row.title} query={query} />
-                        </span>
-                        <span className="min-w-0 truncate text-label text-fg-subtle group-data-[selected=true]:text-fg-muted">
-                          {row.meta}
-                        </span>
-                      </span>
-                      {row.status && <StatusDot status={row.status} variant="dot" />}
-                      <SelectedReturnHint />
-                    </CommandItem>
-                  ))}
-                </CommandGroup>
-              )}
-              {spaceRows.length > 0 && (
-                <CommandGroup heading="Spaces">
-                  {spaceRows.map((row) => (
-                    <CommandItem
-                      key={row.id}
-                      value={row.id}
-                      onSelect={() => chooseSpace(row)}
-                      className="gap-3 px-3 py-0"
-                    >
-                      <InitialTile name={row.name} />
-                      <span className="flex min-w-0 flex-1 items-baseline gap-2">
-                        <span className="truncate font-medium">
-                          <Highlighted text={row.name} query={query} />
-                        </span>
-                        <span className="min-w-0 truncate text-label text-fg-subtle group-data-[selected=true]:text-fg-muted">
-                          {row.meta}
-                        </span>
-                      </span>
-                      <SelectedReturnHint />
-                    </CommandItem>
-                  ))}
-                </CommandGroup>
-              )}
-              {actionRows.length > 0 && (
-                <CommandGroup heading="Commands">
-                  {actionRows.map((row) => (
-                    <PaletteActionItem
-                      key={row.id}
-                      action={row}
-                      query={query}
-                      onSelect={() => chooseAction(row)}
-                    />
-                  ))}
-                </CommandGroup>
-              )}
+            <CommandList className={actionTarget ? "min-h-83" : undefined}>
+              <PaletteResultGroups
+                home={home}
+                inside={inside}
+                results={results}
+                scope={scope}
+                query={query}
+                selected={selected}
+                switchHint={quickSwitch.switching ? spacesHint : undefined}
+                bot={sources.bot}
+                onChoose={choose}
+              />
             </CommandList>
-            <div className="flex h-9.5 items-center gap-4 border-t border-line-hair px-5 text-caption text-fg-subtle">
-              <span>↑↓ Select</span>
-              <span>↵ Open</span>
-              {splitBeside && <span>{isApple ? "⌘↵" : "Ctrl+↵"} Open in right pane</span>}
-              <span className="flex-1" />
-              <Button
-                type="button"
-                size="small"
-                variant="ghost"
-                className="h-6 px-2 text-caption text-fg-subtle hover:text-fg"
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") event.stopPropagation();
-                }}
-                onClick={() => chooseShortcut("keyboard-settings")}
-              >
-                Keyboard shortcuts
-              </Button>
-              <span>esc Close</span>
-            </div>
+            <PaletteFooter
+              platform={platform}
+              switching={quickSwitch.switching}
+              spacesHint={spacesHint}
+              actionsOpen={!!actionTarget}
+              hasSelection={!!selectedResult}
+              alternate={alternate}
+              escape={escapeHint({ query, stack: search.stack, actionsOpen: !!actionTarget })}
+              onKeyboardShortcuts={() => chooseShortcut("keyboard-settings")}
+            />
           </Command>
+          {actionTarget && (
+            <PaletteActionPanel
+              title={actionTarget.item.title}
+              actions={panelActions(
+                actionTarget,
+                itemActions(WORKBENCH_COMMANDS, commands.context, actionTarget.item),
+                actionTarget.item.ref.kind === "command"
+                  ? actions.get(actionTarget.item.ref.commandId)
+                  : undefined,
+              )}
+              platform={platform}
+              onRun={(id) => runAction(actionTarget, id)}
+              onClose={closeActions}
+            />
+          )}
         </DialogContent>
       </Dialog>
       <AddPhoneDialog

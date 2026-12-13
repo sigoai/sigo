@@ -76,7 +76,7 @@ async function openPalette(page: Page) {
 }
 
 async function choose(palette: Locator, query: string, option: RegExp) {
-  await palette.getByPlaceholder("Search terminals, Spaces, or commands").fill(query);
+  await palette.getByPlaceholder("Search or run a command").fill(query);
   await palette.getByRole("option", { name: option }).click();
   await expect(palette).toHaveCount(0);
 }

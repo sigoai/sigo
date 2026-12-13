@@ -34,7 +34,7 @@ import {
   useFocusedRoot,
 } from "../workbench/focused-root.ts";
 import { useFocusedTerminal } from "../workbench/focused-terminal.ts";
-import { useShortcutHint } from "../workbench/shortcuts.ts";
+import { runShortcut, useShortcutHint } from "../workbench/shortcuts.ts";
 import { getTerminalPaneTarget } from "../workbench/terminal-pane-targets.ts";
 import type { TerminalControlSnapshot } from "../workbench/terminal-session-types.ts";
 import { useWorkbench } from "../workbench/workbench-context.ts";
@@ -131,14 +131,9 @@ function PinIcon() {
   );
 }
 
-/** Persistent top-right Files rail toggle anchor pinned at the shell root (mirrors left sidebar toggle). */
-export function FilesRailToggleButton({
-  open,
-  onToggle,
-}: {
-  readonly open: boolean;
-  readonly onToggle: () => void;
-}) {
+/** Persistent top-right Files rail toggle anchor pinned at the shell root (mirrors left sidebar toggle); runs the `toggle-files` Command. */
+export function FilesRailToggleButton({ open }: { readonly open: boolean }) {
+  const stores = useWorkbenchStores();
   const hint = useShortcutHint("toggle-files");
   const label = open ? "Hide files" : "Show files";
   return (
@@ -149,7 +144,7 @@ export function FilesRailToggleButton({
       aria-label={label}
       aria-pressed={open}
       title={hint ? `Files ${hint}` : "Files"}
-      onClick={onToggle}
+      onClick={() => runShortcut("toggle-files", stores)}
       className="files-icon-btn"
     >
       <PanelRightIcon />

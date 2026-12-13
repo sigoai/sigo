@@ -62,6 +62,7 @@ const WORKSPACE_CONSUMERS = [
   /^contexts\/accounts\/src\/(?:client|contract)\.ts$/,
   /^contexts\/accounts\/src\/infrastructure\/auth\.ts$/,
   /^contexts\/notifications\/src\//,
+  /^packages\/commands\/src\/owner\.ts$/,
   /^apps\/server\/src\/(?:api|index|schema)\.ts$/,
   /^apps\/self-host\/src\/index\.ts$/,
   /^apps\/desktop\/src\/(?:deep-links|main)\.ts$/,
@@ -73,8 +74,16 @@ const WORKSPACE_CONSUMERS = [
   /^apps\/web\/src\/features\/account\/account-(?:api\.ts|deletion\.tsx|session\.ts)$/,
   /^apps\/web\/src\/features\/desktop\/use-desktop\.ts$/,
   /^apps\/web\/src\/features\/security\/access-scopes\.ts$/,
-  /^apps\/web\/src\/features\/workbench\/(?:command-palette|workbench-(?:chrome|links|page|sidebar))\.tsx?$/,
+  /^apps\/web\/src\/features\/workbench\/(?:command-palette|palette-memory-sync|workbench-(?:chrome|links|page|sidebar))\.tsx?$/,
   /^apps\/web\/src\/ui\/limit-notice\.tsx$/,
+  // Palette item refs (ADR-0065) identify Tasks, Projects, and Documents by their Workspace.
+  /^packages\/commands\/src\/item-ref\.ts$/,
+  // Kind labels name every Palette item kind, Workspaces included (SIGO-736).
+  /^packages\/commands\/src\/palette-results\.ts$/,
+  // Palette Favorites drop a departed Workspace's entries; item handlers open Tasks by Workspace (SIGO-741).
+  /^apps\/web\/src\/features\/workbench\/palette-(?:destination|favorites|item-handlers)\.ts$/,
+  // The palette source hook authorizes Workspace items; the registry opens Workspaces (SIGO-739).
+  /^apps\/web\/src\/features\/workbench\/(?:use-palette-sources|workbench-commands)\.ts$/,
   /^apps\/mobile\/src\/(?:home-tabs|sigo)\.tsx$/,
   /^apps\/mobile\/src\/(?:app-signals|mobile-launch|push-notifications)\.ts$/,
   /^apps\/mobile\/src\/inbox\//,

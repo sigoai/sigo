@@ -1,9 +1,11 @@
+import { runCommand } from "@sigo/commands";
 import {
   desktopPageZoomAction,
   explicitlyPassesShortcut,
   isAppleKeyboard,
   isHardProtectedShortcut,
   isNavigationShortcut,
+  isPaletteEntry,
   isTerminalEditShortcut,
   isTerminalViewShortcut,
   matchEffectiveShortcut,
@@ -38,6 +40,11 @@ import {
   resetOptionLayout,
 } from "./terminal-option-keys.ts";
 import { WindowSceneRole } from "./window-scene.ts";
+import {
+  commandLabel,
+  WORKBENCH_COMMANDS,
+  type WorkbenchCommandContext,
+} from "./workbench-commands.ts";
 import { useOptionalWorkbenchStores, type WorkbenchStores } from "./workbench-stores.tsx";
 
 export const isApple = isAppleKeyboard(navigator.userAgent);
@@ -383,7 +390,7 @@ function matchWebAction(event: KeyboardEvent) {
   );
 }
 
-/** Web workbench shortcuts outside editors, including Next needs you while Peek is loading and Scratch controls. */
+/** Web workbench shortcuts outside editors: root search, Next needs you while Peek is loading, and Scratch controls. */
 function matchWebWorkbenchAction(event: KeyboardEvent) {
   const target = event.target;
   const peekRoot = target instanceof Element && target.matches(".terminal-peek");
@@ -415,6 +422,8 @@ function matchWebWorkbenchAction(event: KeyboardEvent) {
     shortcutPress(event),
     (id) =>
       (id === "toggle-scratch" ||
+        // Root search (ADR-0065) works from anywhere outside editors and dialogs, Workspaces included.
+        id === "command-palette" ||
         (inScratch && id === "toggle-pane-zoom") ||
         (peekRoot ? id === "next-attention" : !inPeek && id === "toggle-files")) &&
       shortcutAvailableNow(id),
@@ -479,15 +488,45 @@ function resetConsumedKeys() {
   consumedKeys.clear();
 }
 
+function commandPlatform(): WorkbenchCommandContext["platform"] {
+  const { platform } = configuration.environment;
+  return platform === "other" ? "linux" : platform;
+}
+
+/** Context for reading Commands outside React (native menu titles): handlers of the focused Workbench. */
+function commandContext(stores?: WorkbenchStores): WorkbenchCommandContext {
+  return {
+    platform: commandPlatform(),
+    handler: (command) => shortcutTarget(command, stores),
+    localComputer: false,
+    botsHidden: false,
+  };
+}
+
 function executeShortcut(
   id: ShortcutId,
   stores?: WorkbenchStores,
 ): "executed" | "unavailable" | "failed" {
   const target = shortcutTarget(id, stores);
   if (!target) return "unavailable";
+  // Palette, keys, and native menus all run the same registered Command, which checks availability again now.
+  const context: WorkbenchCommandContext = {
+    platform: commandPlatform(),
+    handler: (command) => {
+      if (command !== id) return shortcutTarget(command, stores);
+      return {
+        ...target,
+        available: target.availableNow?.() ?? target.available,
+        run: () => target.run(),
+      };
+    },
+    localComputer: false,
+    botsHidden: false,
+  };
   try {
-    if (!(target.availableNow?.() ?? target.available)) return "unavailable";
-    return target.run() === false ? "unavailable" : "executed";
+    return runCommand(WORKBENCH_COMMANDS, id, context).status === "executed"
+      ? "executed"
+      : "unavailable";
   } catch {
     toast.error("Could not confirm shortcut action result.");
     return "failed";
@@ -561,7 +600,7 @@ export function startShortcuts(
           press,
           (id) =>
             (!viewportOnly || isTerminalViewShortcut(id)) &&
-            (!palette || id === "command-palette") &&
+            (!palette || isPaletteEntry(id)) &&
             (isTerminalEditShortcut(id) ? scope === "terminal" : shortcutAvailableNow(id)),
         ),
       passes: (press) =>
@@ -587,7 +626,7 @@ export function startShortcuts(
           stopBindings();
         };
       },
-      sidebarCollapsed: () => shortcutTarget("toggle-sidebar")?.sidebarCollapsed ?? false,
+      title: (id) => commandLabel(id, commandContext()),
       layoutChanged: (confirmed, next) => {
         if (layout !== next) resetOptionLayout();
         layoutConfirmed = confirmed;

@@ -6,6 +6,7 @@ import {
 } from "@sigo/state/react";
 import { afterEach, expect, test, vi } from "vitest";
 
+import { readPaletteMemory, recordPaletteVisit } from "../workbench/palette-memory-storage.ts";
 import {
   authorizeWebEnvironment,
   bindWebAccessQueries,
@@ -17,6 +18,7 @@ import {
   restoreWebAccessFences,
   saveSnapshotKey,
   subscribeWebAccessChanges,
+  eraseWorkspaceTaskStorage,
   webAccess,
 } from "./access-scopes.ts";
 
@@ -214,4 +216,24 @@ test("notifies access subscribers once per authorize and once per cross-tab reop
     stop();
     unsubscribe();
   }
+});
+
+test("revocation, membership removal, and sign-out erase the affected Palette memory (SIGO-738)", async () => {
+  const origin = "https://palette.example";
+  const account = { origin, accountId: "acct" };
+  const space = (environmentId: string) =>
+    ({ kind: "space", environmentId, coreId: "c", spaceId: "sp" }) as const;
+  recordPaletteVisit(account, space("env_kept"), 1);
+  recordPaletteVisit(account, space("env_revoked"), 2);
+  recordPaletteVisit(account, { kind: "task", workspaceId: "ws_left", taskId: "t" }, 3);
+  const owners = () => readPaletteMemory(account).visits.map(({ owner }) => owner);
+
+  await clearWebEnvironment(getWebAccessLease({ origin, environmentId: "env_revoked" }));
+  expect(owners()).toEqual(["workspace:ws_left", "environment:env_kept"]);
+
+  await eraseWorkspaceTaskStorage(origin, "ws_left");
+  expect(owners()).toEqual(["environment:env_kept"]);
+
+  await clearWebService(origin);
+  expect(owners()).toEqual([]);
 });

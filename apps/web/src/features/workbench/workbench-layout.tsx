@@ -1401,7 +1401,6 @@ function CoreWorkbenchArea({
       onClose={closeTab}
       onMove={moveTab}
       onStartMove={(tabId) => adjustment.move(tabId, namedTabs)}
-      onNewTab={createNewTab}
       onNewSpace={createNewSpace}
       worktrees={{
         client,

@@ -2,7 +2,6 @@ import {
   DESKTOP_TERMINAL_EXIT,
   DESKTOP_TERMINAL_EXIT_CANDIDATES,
   matchesTerminalExit,
-  SHORTCUT_ACTIONS,
   terminalExitLabel,
   WEB_TERMINAL_EXIT_CANDIDATES,
   type DesktopTerminalExit,
@@ -27,6 +26,7 @@ import {
   readShortcutConfiguration,
   useShortcutConfiguration,
 } from "../workbench/shortcuts.ts";
+import { commandTitle } from "../workbench/workbench-commands.ts";
 import {
   readTerminalExit,
   saveTerminalKeyboardCalibration,
@@ -217,6 +217,6 @@ function findConflicts(
   key: DesktopTerminalExit,
 ): string[] {
   return Array.from(configuration.resolveImport(bindings, key).issues).flatMap(([id, issue]) =>
-    issue.reason === "terminal-exit-reserved" ? [`"${SHORTCUT_ACTIONS[id][0]}"`] : [],
+    issue.reason === "terminal-exit-reserved" ? [`"${commandTitle(id)}"`] : [],
   );
 }

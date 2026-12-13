@@ -22,6 +22,7 @@ import {
   type UpdateTaskOptimisticallyInput,
 } from "@sigo/tasks/client";
 import { canMutateTasks, type ResolvedTask, type TaskRow } from "@sigo/tasks/contract";
+import { WORKSPACE_CONTENT_SYNC_COLLECTIONS } from "@sigo/workspaces/client";
 import type { Workspace, WorkspaceMember, WorkspaceRole } from "@sigo/workspaces/contract";
 import {
   openWorkspaceSyncSession,
@@ -62,6 +63,9 @@ import {
   isTaskComposingKey,
   type TaskUndoEntry,
 } from "./task-undo-stack.ts";
+
+// The replica keeps Tasks plus the Projects and Document titles the Command palette finds (SIGO-739).
+const SYNC_COLLECTIONS = [...TASK_SYNC_COLLECTIONS, ...WORKSPACE_CONTENT_SYNC_COLLECTIONS];
 
 // Workspace-scoped sync session, offline status, per-window Task Undo stack, and non-blocking
 // feedback toasts shared by the Workspace top bar, Task list (SIGO-653), Task detail (SIGO-654),
@@ -540,7 +544,7 @@ function ActiveWorkspaceTasksSyncProvider({
       workspaceId,
       serviceOrigin: service.origin,
       getToken: createSyncTokenProvider(service, bridge),
-      collections: TASK_SYNC_COLLECTIONS,
+      collections: SYNC_COLLECTIONS,
       onProgress: (progress) => {
         if (!cancelled) store.setState({ loadProgress: progress });
       },

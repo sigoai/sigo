@@ -669,3 +669,9 @@ export {
   terminalBrowserPath,
   spaceBrowserSearch,
 } from "./workbench-browser-links.ts";
+
+export {
+  computerPaletteItems,
+  OPEN_COMPUTER_COMMAND,
+  type ComputerPaletteEntry,
+} from "./palette-items.ts";

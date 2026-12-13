@@ -176,7 +176,7 @@ for (const entry of [
       const palette = page.getByRole("dialog", { name: "Command palette" });
       if (peekEntry) {
         await page.getByRole("button", { name: "Jump to terminal or Space" }).click();
-        await palette.getByPlaceholder("Search terminals, Spaces, or commands").fill("real-vim");
+        await palette.getByPlaceholder("Search or run a command").fill("real-vim");
       }
       await page.evaluate(() => {
         const overlays: string[] = [];

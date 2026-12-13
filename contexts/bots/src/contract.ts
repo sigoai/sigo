@@ -277,3 +277,10 @@ export {
   type UpdateBotTaskRequest,
   type UpdateBotTaskResponse,
 } from "./contract/schemas.ts";
+
+export {
+  botConversationPaletteItems,
+  botPaletteItems,
+  OPEN_BOT_COMMAND,
+  OPEN_BOT_CONVERSATION_COMMAND,
+} from "./contract/palette-items.ts";

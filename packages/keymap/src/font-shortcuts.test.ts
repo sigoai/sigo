@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 
 import {
-  DESKTOP_MENU_ACTIONS,
+  DESKTOP_COMMAND_IDS,
   isWebHostKey,
   matchEffectiveShortcut,
   resolveShortcutBindings,
@@ -23,15 +23,15 @@ const key: ShortcutPress = {
   shiftKey: false,
 };
 
-test("字号与回看动作只在桌面终端菜单登记一次", () => {
-  expect(DESKTOP_MENU_ACTIONS.filter(({ id }) => /^(font|scroll)-/.test(id))).toEqual([
-    { id: "font-increase", menu: "terminal" },
-    { id: "font-decrease", menu: "terminal" },
-    { id: "font-reset", menu: "terminal" },
-    { id: "scroll-page-up", menu: "terminal" },
-    { id: "scroll-page-down", menu: "terminal" },
-    { id: "scroll-top", menu: "terminal" },
-    { id: "scroll-bottom", menu: "terminal" },
+test("字号与回看动作只在桌面登记一次", () => {
+  expect(DESKTOP_COMMAND_IDS.filter((id) => /^(font|scroll)-/.test(id))).toEqual([
+    "font-increase",
+    "font-decrease",
+    "font-reset",
+    "scroll-page-up",
+    "scroll-page-down",
+    "scroll-top",
+    "scroll-bottom",
   ]);
 });
 

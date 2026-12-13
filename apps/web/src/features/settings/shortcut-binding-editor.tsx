@@ -2,7 +2,6 @@ import {
   captureShortcutTrigger,
   shortcutBindingScopes,
   shortcutTriggerLabel,
-  SHORTCUT_ACTIONS,
   type BindingScope,
   type ShortcutId,
   type ShortcutObservation,
@@ -19,6 +18,7 @@ import {
   type ShortcutConfiguration,
 } from "../workbench/shortcut-configuration.ts";
 import { isComposingKey, readShortcutConfiguration } from "../workbench/shortcuts.ts";
+import { commandTitle } from "../workbench/workbench-commands.ts";
 import {
   inspectShortcutEdit,
   inspectShortcutOverrides,
@@ -216,7 +216,7 @@ export function ShortcutBindingEditor({
       checked.issue ?? (checked.duplicate || checked.conflicts.length ? "conflict" : undefined);
     if (issue) {
       const feedback = checked.conflicts.length
-        ? `Conflicts with ${checked.conflicts.map((id) => `"${SHORTCUT_ACTIONS[id][0]}"`).join(", ")}. Current settings were kept.`
+        ? `Conflicts with ${checked.conflicts.map((id) => `"${commandTitle(id)}"`).join(", ")}. Current settings were kept.`
         : bindingIssueLabel[issue];
       setDraft((current) => ({ ...current, message: feedback }));
       return;
@@ -440,9 +440,8 @@ export function ShortcutBindingEditor({
       {!duplicate && conflicts.length > 0 && (
         <div className="flex flex-col gap-2 rounded-card bg-fill-regular px-3 py-2.5 text-body-sm">
           <p className="m-0 text-fg-muted" role="status">
-            This key overlaps with{" "}
-            {conflicts.map((id) => `"${SHORTCUT_ACTIONS[id][0]}"`).join(", ")}. After replacing,
-            that action has no key.
+            This key overlaps with {conflicts.map((id) => `"${commandTitle(id)}"`).join(", ")}.
+            After replacing, that action has no key.
           </p>
           <label className="flex items-center gap-2">
             <input

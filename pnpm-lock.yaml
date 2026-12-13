@@ -738,6 +738,9 @@ importers:
       '@sigo/collab':
         specifier: workspace:*
         version: link:../../packages/collab
+      '@sigo/commands':
+        specifier: workspace:*
+        version: link:../../packages/commands
       '@sigo/connectors':
         specifier: workspace:*
         version: link:../../contexts/connectors
@@ -1016,6 +1019,9 @@ importers:
       '@sigo/bot-tooling':
         specifier: workspace:*
         version: link:../../packages/bot-tooling
+      '@sigo/commands':
+        specifier: workspace:*
+        version: link:../../packages/commands
       '@sigo/decision-protocol':
         specifier: workspace:*
         version: link:../../packages/decision-protocol
@@ -1152,6 +1158,9 @@ importers:
       '@sigo/accounts':
         specifier: workspace:*
         version: link:../accounts
+      '@sigo/commands':
+        specifier: workspace:*
+        version: link:../../packages/commands
       '@sigo/hc-rpc':
         specifier: workspace:*
         version: link:../../packages/hc-rpc
@@ -1220,6 +1229,9 @@ importers:
 
   contexts/layout:
     dependencies:
+      '@sigo/commands':
+        specifier: workspace:*
+        version: link:../../packages/commands
       '@sigo/environment':
         specifier: workspace:*
         version: link:../environment
@@ -1361,6 +1373,9 @@ importers:
 
   contexts/tasks:
     dependencies:
+      '@sigo/commands':
+        specifier: workspace:*
+        version: link:../../packages/commands
       '@sigo/sqlite-store':
         specifier: workspace:*
         version: link:../../packages/sqlite-store
@@ -1383,6 +1398,9 @@ importers:
 
   contexts/terminals:
     dependencies:
+      '@sigo/commands':
+        specifier: workspace:*
+        version: link:../../packages/commands
       '@sigo/environment':
         specifier: workspace:*
         version: link:../environment
@@ -1420,6 +1438,9 @@ importers:
       '@orpc/zod':
         specifier: 1.17.3
         version: 1.17.3(@orpc/contract@1.17.3)(@orpc/server@1.17.3(ws@8.23.0))(ws@8.23.0)(zod@4.6.7)
+      '@sigo/commands':
+        specifier: workspace:*
+        version: link:../../packages/commands
       '@sigo/sqlite-store':
         specifier: workspace:*
         version: link:../../packages/sqlite-store
@@ -1613,6 +1634,19 @@ importers:
       fake-indexeddb:
         specifier: 6.2.9
         version: 6.2.9
+
+  packages/commands:
+    dependencies:
+      '@sigo/keymap':
+        specifier: workspace:*
+        version: link:../keymap
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@sigo/typescript-config':
+        specifier: workspace:*
+        version: link:../../tooling/typescript-config
 
   packages/decision-protocol:
     dependencies:

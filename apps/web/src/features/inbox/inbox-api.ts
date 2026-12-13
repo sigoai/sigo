@@ -145,6 +145,18 @@ export function useInboxes(environmentIds: readonly string[]): readonly InboxSta
 }
 
 /**
+ * Last Inbox snapshot per computer without following any stream: the Command palette reads what earlier
+ * authorized reads left behind and never starts a request (ADR-0065).
+ */
+export function useInboxSnapshots(environmentIds: readonly string[]): readonly InboxState[] {
+  const current = useWorkbench();
+  const sources = environmentIds.map((environmentId) =>
+    inboxStore(computerClient(current, environmentId), current.host),
+  );
+  return useInboxProjections(sources, false).map(inboxState);
+}
+
+/**
  * Records an Inbox mark (read, remind in 1 hour, mute, unmute). Marks are stored on the Environment and arrive
  * back through the Inbox stream so all Trusted devices stay consistent; no optimistic local edit, caller surfaces errors.
  */

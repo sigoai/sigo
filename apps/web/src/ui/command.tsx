@@ -54,9 +54,12 @@ function CommandDialog({
 
 function CommandInput({
   className,
+  leading,
   trailing,
   ...props
 }: React.ComponentProps<typeof CommandPrimitive.Input> & {
+  /** Add-on between the search icon and the input (e.g., the DeskPalette Scope chip). */
+  leading?: React.ReactNode;
   /** Add-on on the right side of the input (e.g., DeskPalette search scope tag). */
   trailing?: React.ReactNode;
 }) {
@@ -66,6 +69,7 @@ function CommandInput({
       className="flex h-15 items-center gap-3 border-b border-line-hair pr-4 pl-5"
     >
       <SearchIcon className="size-5 shrink-0 text-fg-subtle" />
+      {leading}
       <CommandPrimitive.Input
         data-slot="command-input"
         className={cn(

@@ -215,6 +215,7 @@ test.describe("Bots (SIGO-370)", () => {
 
       // 2. Open DeskBotNew via command palette -> New Bot, verify simplified dialog & dismissal (Close + Esc), then reopen via sidebar `+`.
       let palette = await openPalette(pageA);
+      await palette.getByRole("combobox").fill("New Bot");
       await palette.getByRole("option", { name: /New Bot/ }).click();
       const dialog = pageA.locator('[data-slot="new-bot-dialog"]');
       await expect(dialog).toBeVisible();
@@ -496,6 +497,7 @@ test.describe("Bots (SIGO-370)", () => {
       await expect(sidebarA.getByText("Bots", { exact: true })).toHaveCount(0);
 
       palette = await openPalette(pageA);
+      await palette.getByRole("combobox").fill("Show Bots");
       await palette.getByRole("option", { name: /Show Bots in sidebar/ }).click();
       await expect(sidebarA.getByText("Bots", { exact: true })).toBeVisible();
 

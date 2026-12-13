@@ -48,10 +48,18 @@ const webChords = {
   "toggle-scratch": ["Ctrl+`", "Ctrl+`"],
   "next-attention": ["Meta+KeyJ", ""],
   "terminal-search": ["Meta+KeyF", "Ctrl+Shift+KeyF"],
+  // Root search (ADR-0065). Firefox keeps Ctrl+Shift+K for its Web Console, so it gets no default there.
+  "command-palette": ["Meta+KeyK", "Ctrl+Shift+KeyK"],
 } as const satisfies Partial<Record<ShortcutId, readonly [string, string]>>;
 
-export function webShortcutChord(id: ShortcutId, apple: boolean): string | undefined {
+export function webShortcutChord(
+  id: ShortcutId,
+  apple: boolean,
+  browser?: WebKeyboardHost["browser"],
+): string | undefined {
+  if (id === "command-palette" && !apple && browser === "firefox") return undefined;
   if (
+    id === "command-palette" ||
     id === "split-right" ||
     id === "split-down" ||
     id === "toggle-pane-zoom" ||
@@ -63,10 +71,12 @@ export function webShortcutChord(id: ShortcutId, apple: boolean): string | undef
     return webChords[id][apple ? 0 : 1] || undefined;
 }
 
+/** The Web default Command for a press; `browser` drops defaults that browser keeps (Firefox's Ctrl+Shift+K). */
 export function matchWebShortcut(
   event: WebKey,
   apple: boolean,
   mapped?: string,
+  browser?: WebKeyboardHost["browser"],
 ): ShortcutId | undefined {
   if (
     event.ctrlKey &&
@@ -88,8 +98,15 @@ export function matchWebShortcut(
     `Key${character.toUpperCase()}`,
   ].join("+");
   return (
-    ["split-right", "split-down", "toggle-files", "next-attention", "terminal-search"] as const
-  ).find((id) => webShortcutChord(id, apple) === chord);
+    [
+      "split-right",
+      "split-down",
+      "toggle-files",
+      "next-attention",
+      "terminal-search",
+      "command-palette",
+    ] as const
+  ).find((id) => webShortcutChord(id, apple, browser) === chord);
 }
 
 /** When the browser receives these chords, the page neither intercepts them nor forwards them to the PTY. */
@@ -148,13 +165,14 @@ export function isWebHostKey(event: WebKey, apple: boolean, host?: WebKeyboardHo
     (/^Digit[0-9]$/.test(code) ||
       key === "0" ||
       key === "Numpad0" ||
-      code === "KeyK" ||
+      (!apple && code === "KeyK") ||
       code === "KeyL")
   )
     return true;
   if (browser === "safari" && apple && (shiftKey ? code === "Backslash" : code === "Backquote"))
     return true;
-  if (!apple && shiftKey && ["KeyI", "KeyJ", "KeyK", "KeyC"].includes(code)) return true;
+  if (!apple && shiftKey && ["KeyI", "KeyJ", "KeyC"].includes(code)) return true;
+  if (!apple && shiftKey && code === "KeyK" && browser === "firefox") return true;
   return (
     /^(?:(?:Numpad)?(?:Add|Subtract|Equal|Minus)|Key[NPTW]|Bracket(?:Left|Right))$/.test(code) ||
     key === "+" ||

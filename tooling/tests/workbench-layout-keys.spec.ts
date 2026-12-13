@@ -187,7 +187,7 @@ test("Web 终端输入焦点放大与恢复，同 core 另一查看者仍显示�
 async function paletteAction(page: Page, label: string) {
   await page.getByRole("button", { name: "Jump to terminal or Space" }).click();
   const palette = page.getByRole("dialog", { name: "Command palette" });
-  await palette.getByPlaceholder("Search terminals, Spaces, or commands").fill(label);
+  await palette.getByPlaceholder("Search or run a command").fill(label);
   await palette.getByRole("option", { name: new RegExp(`^${label}`) }).click();
 }
 

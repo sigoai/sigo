@@ -17,6 +17,13 @@ import {
   useShortcutHint,
   useShortcutTargets,
 } from "./shortcuts.ts";
+import { WORKBENCH_COMMANDS } from "./workbench-commands.ts";
+
+/** Layout-confirmed defaults show their chord in the native menu; unconfirmed ones say so instead. */
+function layoutConfirmed(snapshot: DesktopShortcutSnapshot | undefined, id: string) {
+  const labels = snapshot?.menu.find(({ action }) => action === id)?.labels;
+  return labels !== undefined && labels[0] !== "Keyboard layout unconfirmed";
+}
 
 // jsdom takes the non-Apple branch, so split-right is Ctrl+Shift+O.
 
@@ -664,9 +671,9 @@ test("桌面布局变更刷新世代，未知布局按键放行，当前菜单�
       expect(snapshot()).toMatchObject({
         scope: "workbench",
         available: ["toggle-sidebar"],
-        confirmed: expect.arrayContaining(["toggle-sidebar"]),
       }),
     );
+    await waitFor(() => expect(layoutConfirmed(snapshot(), "toggle-sidebar")).toBe(true));
     const initial = snapshot()!;
     const press = { key: "B", code: "KeyN", ctrlKey: true, shiftKey: true };
     expect(fireEvent.keyDown(button, { ...press, isComposing: true })).toBe(true);
@@ -677,17 +684,17 @@ test("桌面布局变更刷新世代，未知布局按键放行，当前菜单�
     // Keystroke refutes first: the candidate layout map may still report Latin B within the same focus.
     expect(fireEvent.keyDown(button, { ...press, key: "И" })).toBe(true);
     expect(fireEvent.keyUp(button, { ...press, key: "И" })).toBe(true);
-    await waitFor(() => expect(snapshot()?.confirmed).not.toContain("toggle-sidebar"));
+    await waitFor(() => expect(layoutConfirmed(snapshot(), "toggle-sidebar")).toBe(false));
     const refuted = snapshot()!;
     expect(refuted.generation).toBeGreaterThan(initial.generation);
     const reads = readLayout.mock.calls.length;
     nextLayoutPoll();
     await waitFor(() => expect(readLayout.mock.calls.length).toBeGreaterThan(reads));
-    expect(snapshot()?.confirmed).not.toContain("toggle-sidebar");
+    expect(layoutConfirmed(snapshot(), "toggle-sidebar")).toBe(false);
     // Back on the Latin input source, only a matching real keystroke reconfirms the same candidate map.
     expect(fireEvent.keyDown(button, press)).toBe(false);
     expect(fireEvent.keyUp(button, press)).toBe(false);
-    await waitFor(() => expect(snapshot()?.confirmed).toContain("toggle-sidebar"));
+    await waitFor(() => expect(layoutConfirmed(snapshot(), "toggle-sidebar")).toBe(true));
     const restored = snapshot()!.generation;
 
     readLayout.mockResolvedValue(new Map([["KeyN", "и"]]));
@@ -695,7 +702,7 @@ test("桌面布局变更刷新世代，未知布局按键放行，当前菜单�
     nextLayoutPoll();
     await waitFor(() => {
       expect(snapshot()?.generation).toBeGreaterThan(restored);
-      expect(snapshot()?.confirmed).not.toContain("toggle-sidebar");
+      expect(layoutConfirmed(snapshot(), "toggle-sidebar")).toBe(false);
     });
     expect(fireEvent.keyDown(button, press)).toBe(true);
     expect(fireEvent.keyUp(button, press)).toBe(true);
@@ -796,7 +803,9 @@ test("Windows 设置组合只在工作台可用，终端、表单及组字交还
     const { getByRole, getByLabelText } = render(<Workbench />);
     const button = getByRole("button", { name: "工具栏" });
     button.focus();
-    await waitFor(() => expect(sync.mock.calls.at(-1)?.[0].confirmed).toContain("settings"));
+    await waitFor(() =>
+      expect(layoutConfirmed(sync.mock.calls.at(-1)?.[0], "settings")).toBe(true),
+    );
     const press = { key: ",", code: "Comma", ctrlKey: true };
     expect(fireEvent.keyDown(button, { ...press, isComposing: true })).toBe(true);
     expect(fireEvent.keyDown(button, press)).toBe(false);
@@ -1229,8 +1238,9 @@ test.each([
         expect(snapshot()).toMatchObject({
           scope: "terminal",
           available: expect.arrayContaining(["toggle-scratch"]),
-          confirmed: expect.arrayContaining(["toggle-scratch"]),
-          bindings: expect.arrayContaining([{ action: "toggle-scratch", labels: [label] }]),
+          menu: expect.arrayContaining([
+            { action: "toggle-scratch", menu: "view", title: "Toggle Scratch", labels: [label] },
+          ]),
         }),
       );
 
@@ -1276,8 +1286,10 @@ test.each([
 
       mainInput.focus();
       await waitFor(() =>
-        expect(snapshot()?.bindings).toContainEqual({
+        expect(snapshot()?.menu).toContainEqual({
           action: "toggle-scratch",
+          menu: "view",
+          title: "Toggle Scratch",
           labels: [reboundLabel],
         }),
       );
@@ -1304,3 +1316,97 @@ test.each([
     }
   },
 );
+
+test("palette, custom key, and native menu all run the registered toggle-sidebar Command (SIGO-735)", async () => {
+  const platform = vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Macintosh");
+  const key = "sigo:keyboard:desktop:macos";
+  const previous = localStorage.getItem(key);
+  // A binding stored under the legacy ShortcutId keeps working once the action is a Command.
+  localStorage.setItem(
+    key,
+    JSON.stringify({
+      version: 3,
+      host: "desktop",
+      platform: "macos",
+      autoCopy: false,
+      bindings: [
+        {
+          action: "toggle-sidebar",
+          scope: "workbench",
+          kind: "bind",
+          trigger: { kind: "character", key: "y", modifiers: ["Control", "Meta"] },
+        },
+      ],
+    }),
+  );
+  const source = new EventTarget();
+  Object.defineProperty(source, "getLayoutMap", {
+    value: async () =>
+      new Map([
+        ["KeyB", "b"],
+        ["KeyY", "y"],
+      ]),
+  });
+  Object.defineProperty(navigator, "keyboard", { value: source, configurable: true });
+  const command = WORKBENCH_COMMANDS.get("toggle-sidebar");
+  if (!command) throw new Error("toggle-sidebar must be a registered Command");
+  const commandRun = vi.spyOn(command, "run");
+  const sync = vi.fn(async (_snapshot: DesktopShortcutSnapshot) => {});
+  const result = vi.fn(async (_result: unknown) => {});
+  let deliver: (command: unknown) => void = () => {};
+  const stop = startShortcuts({
+    shortcuts: {
+      sync,
+      result,
+      onCommand: (handler) => {
+        deliver = handler;
+        return () => {};
+      },
+    },
+  });
+  const toggle = vi.fn();
+  function Sidebar() {
+    useShortcut("toggle-sidebar", toggle);
+    return <button type="button">Collapse sidebar</button>;
+  }
+  try {
+    const { getByRole } = render(<Sidebar />);
+    const button = getByRole("button", { name: "Collapse sidebar" });
+    button.focus();
+    const snapshot = () => sync.mock.calls.at(-1)?.[0];
+    await waitFor(() => expect(snapshot()?.available).toContain("toggle-sidebar"));
+    expect(snapshot()?.menu).toContainEqual({
+      action: "toggle-sidebar",
+      menu: "view",
+      title: "Collapse sidebar",
+      labels: ["⌃⌘Y"],
+    });
+
+    // Palette path.
+    expect(runShortcut("toggle-sidebar")).toBe(true);
+    // Effective custom key; the replaced default no longer runs it.
+    const custom = { key: "y", code: "KeyY", metaKey: true, ctrlKey: true };
+    expect(fireEvent.keyDown(button, custom)).toBe(false);
+    expect(fireEvent.keyUp(button, custom)).toBe(false);
+    const replaced = { key: "b", code: "KeyB", metaKey: true };
+    fireEvent.keyDown(button, replaced);
+    fireEvent.keyUp(button, replaced);
+    // Native menu path.
+    const { document, generation } = snapshot()!;
+    deliver({ document, generation, request: 1, action: "toggle-sidebar" });
+    await waitFor(() =>
+      expect(result).toHaveBeenCalledWith(
+        expect.objectContaining({ request: 1, outcome: "executed" }),
+      ),
+    );
+    expect(toggle).toHaveBeenCalledTimes(3);
+    expect(commandRun).toHaveBeenCalledTimes(3);
+  } finally {
+    stop();
+    commandRun.mockRestore();
+    platform.mockRestore();
+    Reflect.deleteProperty(navigator, "keyboard");
+    if (previous === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, previous);
+  }
+});

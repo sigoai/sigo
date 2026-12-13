@@ -1,16 +1,20 @@
+import type { Scope } from "@sigo/commands";
 import { useStore } from "@sigo/state/react";
 import { useLocation } from "@tanstack/react-router";
 import { createContext, useContext, useRef, useLayoutEffect, type ReactNode } from "react";
 
 import { captureFocus as activeFocus } from "./focus-return.ts";
+import { flushPaletteVisit } from "./palette-memory-sync.tsx";
 import { useShortcutTargets } from "./shortcuts.ts";
 import { useWorkbenchStores } from "./workbench-stores.tsx";
 
 interface WorkbenchOverlays {
   paletteOpen: boolean;
   paletteGeneration: number;
+  /** Scope the current palette opened in; the root when absent. */
+  paletteScope: Scope | undefined;
   paletteUnavailable: string | undefined;
-  openPalette(this: void): void | false;
+  openPalette(this: void, scope?: Scope): void | false;
   closePalette(this: void): void;
   paletteOpenedFromInput(this: void): boolean;
   captureFocus(this: void, preferred?: HTMLElement | null): number;
@@ -93,10 +97,15 @@ export function WorkbenchOverlaysProvider({ children }: { children: ReactNode })
       value={{
         paletteOpen,
         paletteGeneration: palette?.generation ?? 0,
+        paletteScope: palette?.scope,
         paletteUnavailable,
-        openPalette(this: void) {
+        openPalette(this: void, scope?: Scope) {
           if (paletteUnavailable) return false;
-          chromeStore.setState({ palette: { location, generation: captureFocus(), open: true } });
+          // A destination still settling counts before the palette reads Recent.
+          flushPaletteVisit();
+          chromeStore.setState({
+            palette: { location, generation: captureFocus(), open: true, scope },
+          });
         },
         closePalette: () => {
           const current = chromeStore.getState().palette;

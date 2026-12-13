@@ -1920,3 +1920,13 @@ export {
 } from "./project-contract.ts";
 
 export { workspaceBrowserSearch, type WorkspaceBrowserResource } from "./browser-links.ts";
+
+export {
+  documentPaletteItems,
+  OPEN_DOCUMENT_COMMAND,
+  OPEN_PROJECT_COMMAND,
+  OPEN_WORKSPACE_COMMAND,
+  projectPaletteItems,
+  workspacePaletteItems,
+  type WorkspacePaletteEntry,
+} from "./palette-items.ts";

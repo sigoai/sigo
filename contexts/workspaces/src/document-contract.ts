@@ -8,13 +8,14 @@ export interface CreateDocumentInput {
   title: string;
   parentId?: string | undefined;
 }
-export interface WorkspaceDocumentListItem {
+// A type alias (not an interface) so list rows fit `Record<string, unknown>` sync collections.
+export type WorkspaceDocumentListItem = {
   id: string;
   title: string;
   parentId: string | null;
   createdAt: number;
   updatedAt: number;
-}
+};
 export interface WorkspaceDocument extends WorkspaceDocumentListItem {
   markdown: string;
 }

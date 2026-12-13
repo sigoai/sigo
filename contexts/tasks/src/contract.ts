@@ -373,18 +373,46 @@ export {
 
 export {
   queryTasks,
-  searchTasks,
   selectTaskRows,
   type QueryTasksOptions,
   type QueryTasksResult,
-  type SearchTasksOptions,
   type TaskCategoryGroup,
   type TaskCommandFilters,
   type TaskDueDateFilter,
   type TaskListFilters,
   type TaskListScope,
-  type TaskSearchHit,
   type TaskSearchMatch,
 } from "./domain/query.ts";
 
 export { taskStatusRowSchema as taskStatusSchema };
+
+export {
+  OPEN_TASK_COMMAND,
+  taskPaletteItems,
+  taskPaletteTitle,
+  taskSearchPaletteItems,
+  type TaskPaletteSnapshot,
+} from "./palette-items.ts";
+
+export {
+  SEARCH_TASKS_QUERY,
+  TASK_SEARCH_PREFERRED_LIMIT,
+  TASK_SEARCH_QUERY_MAX_LENGTH,
+  TASK_SEARCH_RESULT_LIMIT,
+  TASK_SEARCH_WORKSPACE_LIMIT,
+  TASK_SEARCH_WORKSPACE_TIMEOUT_MS,
+  TASKS_SEARCH_PATH,
+  isTaskSearchQuery,
+  parseTaskSearchRequest,
+  searchTasksInputSchema,
+  searchTasksResultSchema,
+  taskSearchHitSchema,
+  taskSearchResponseSchema,
+  workspaceTaskHitSchema,
+  type SearchTasksInput,
+  type SearchTasksResult,
+  type TaskSearchHit,
+  type TaskSearchRequest,
+  type TaskSearchResponse,
+  type WorkspaceTaskHit,
+} from "./task-search.ts";

@@ -2,7 +2,7 @@
   "name": "@sigo/keymap",
   "version": "0.0.0",
   "private": true,
-  "description": "工作台快捷键登记表：键位、菜单归属与按键匹配的唯一来源。React-free。",
+  "description": "Workbench key bindings: binds keys to Command ids, default chords, and key matching. React-free.",
   "type": "module",
   "exports": {
     ".": {

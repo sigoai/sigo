@@ -631,7 +631,7 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
       await ownerPage.getByRole("radio", { name: "All tasks" }).click();
       expect(groupSwitchMs).toBeLessThanOrEqual(50);
 
-      // 3c. Offline/local Cmd+K search over 10,000 Tasks (including description markdown!)
+      // 3c. Offline/local Cmd+K search over 10,000 Tasks (identifier and title only, ADR-0065)
       await ownerPage.keyboard.press(`${MOD}+k`);
       const paletteDialog = ownerPage.locator("[data-command-palette]");
       await expect(paletteDialog).toBeVisible();
@@ -645,7 +645,7 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
           "value",
         )?.set;
         const start = performance.now();
-        nativeValueSetter?.call(input, "quasar-10k-needle");
+        nativeValueSetter?.call(input, "Perf needle task #10000");
         input.dispatchEvent(new Event("input", { bubbles: true }));
         await new Promise<void>((resolve) =>
           requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
@@ -654,7 +654,10 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
       });
       await expect(paletteDialog.getByText("PAY-10000")).toBeVisible();
       await expect(paletteDialog.getByText("Perf needle task #10000")).toBeVisible();
+      // Esc clears the query first, then closes (ADR-0065).
       await ownerPage.keyboard.press("Escape");
+      await ownerPage.keyboard.press("Escape");
+      await expect(paletteDialog).toBeHidden();
       expect(searchMs).toBeLessThanOrEqual(50);
 
       // 4. BUDGET 4: Online remote edit visible <= 1,000 ms (with 10,000 Tasks loaded in BOTH contexts!).
