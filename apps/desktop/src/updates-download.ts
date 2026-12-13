@@ -1,7 +1,7 @@
 import type { DesktopUpdateSnapshot } from "./update-ipc.ts";
+import type { NativeUpdaterAdapter, NativeUpdaterProgress } from "./updater-adapter.ts";
 import type { UpdateSnapshots } from "./updates-check.ts";
 import { stripTransientFields } from "./updates-support.ts";
-import type { NativeUpdaterAdapter, NativeUpdaterProgress } from "./updater-adapter.ts";
 
 export interface DownloadHost {
   readonly adapter: NativeUpdaterAdapter | undefined;

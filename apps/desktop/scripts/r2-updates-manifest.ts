@@ -1,7 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { MANIFEST_PATH, updateManifestSchema, type UpdateManifest } from "../src/update-manifest.ts";
+import {
+  MANIFEST_PATH,
+  updateManifestSchema,
+  type UpdateManifest,
+} from "../src/update-manifest.ts";
 import type { R2Transport } from "./r2-s3-transport.ts";
 
 export function contentTypeForKey(key: string): string {

@@ -12,6 +12,7 @@ import {
 } from "@sigo/host-daemon/protocol-client";
 
 import cli from "../package.json" with { type: "json" };
+import { removeRemoteAgentNames } from "./completion-cache.ts";
 import {
   computerCatalog,
   computerName,
@@ -20,7 +21,6 @@ import {
   selectComputer,
   type ComputerCatalog,
 } from "./computer-catalog.ts";
-import { removeRemoteAgentNames } from "./completion-cache.ts";
 import type { CliContext } from "./context.ts";
 import { operationApprovalFailure } from "./operation-approval.ts";
 import { CliFailure } from "./output.ts";
@@ -205,11 +205,7 @@ export async function connectComputer(
   ref: string,
 ): Promise<void> {
   const catalog = await computerCatalog(context);
-  const selected = await selectComputer(
-    catalog,
-    ref,
-    "sigo computer connect",
-  );
+  const selected = await selectComputer(catalog, ref, "sigo computer connect");
   if (selected.computer.local)
     throw new CliFailure(
       "usage",
@@ -240,11 +236,7 @@ export async function updateComputer(
   ref: string,
 ): Promise<void> {
   const catalog = await computerCatalog(context);
-  const selected = await selectComputer(
-    catalog,
-    ref,
-    "sigo computer update",
-  );
+  const selected = await selectComputer(catalog, ref, "sigo computer update");
   if (selected.computer.local)
     throw new CliFailure("usage", "Update this Computer with sigo update.", "sigo update");
   const reply = await remoteComputer(context, catalog, selected, { action: "update" });
@@ -259,11 +251,7 @@ export async function updateComputer(
 export async function readRemoteDevices(context: CliContext, ref: string | undefined) {
   if (ref === undefined) return;
   const catalog = await computerCatalog(context);
-  const selected = await selectComputer(
-    catalog,
-    ref,
-    "sigo device list",
-  );
+  const selected = await selectComputer(catalog, ref, "sigo device list");
   if (selected.computer.local) return;
   const reply = await remoteComputer(context, catalog, selected, { action: "devices" });
   if (reply.kind !== "devices") throw new Error("Unexpected Computer device list.");

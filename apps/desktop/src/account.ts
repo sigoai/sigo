@@ -127,7 +127,8 @@ export class DesktopAccount {
   async state(): Promise<DesktopAccountState> {
     const service = this.#service;
     if (!service) return { kind: "unavailable" };
-    const official = this.#service !== undefined && this.#officialService?.origin === this.#service.origin;
+    const official =
+      this.#service !== undefined && this.#officialService?.origin === this.#service.origin;
     if (this.#pending)
       return {
         kind: "signing_in",

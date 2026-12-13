@@ -8,10 +8,10 @@ import { externalLinkTarget } from "./external-links.ts";
 import { deviceName, isWorkbench } from "./main-agent.ts";
 import { managedStartupGraceMs, workbenchUrl } from "./main-constants.ts";
 import type { DesktopServices, DesktopWindow } from "./main-services.ts";
-import type { DesktopUpdateHandoff } from "./update-handoff.ts";
-import { createDesktopShortcutMenu } from "./shortcuts.ts";
-import { fitRestoredWindow } from "./update-window.ts";
 import type { UpdateUiState } from "./main-types.ts";
+import { createDesktopShortcutMenu } from "./shortcuts.ts";
+import type { DesktopUpdateHandoff } from "./update-handoff.ts";
+import { fitRestoredWindow } from "./update-window.ts";
 
 export interface DesktopWindowDeps {
   services: DesktopServices;

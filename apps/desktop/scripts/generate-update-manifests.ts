@@ -18,6 +18,7 @@ import {
   ZIP_LOCAL_HEADER_MAGIC,
   type GeneratedArtifactDigest,
 } from "./generate-update-manifests-artifacts.ts";
+import { UpdateManifestGenerationError } from "./generate-update-manifests-error.ts";
 import {
   buildManifest,
   renderElectronUpdaterYaml,
@@ -26,7 +27,6 @@ import {
   writeManifestOutputs,
   type GeneratedManifestFiles,
 } from "./generate-update-manifests-manifest.ts";
-import { UpdateManifestGenerationError } from "./generate-update-manifests-error.ts";
 
 export type { GeneratedArtifactDigest } from "./generate-update-manifests-artifacts.ts";
 export type {

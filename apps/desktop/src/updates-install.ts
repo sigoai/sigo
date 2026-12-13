@@ -1,6 +1,10 @@
 import type { DesktopUpdateSnapshot } from "./update-ipc.ts";
-import { cloneSnapshot, stripTransientFields, type DownloadedDesktopUpdate } from "./updates-support.ts";
 import type { NativeUpdaterAdapter } from "./updater-adapter.ts";
+import {
+  cloneSnapshot,
+  stripTransientFields,
+  type DownloadedDesktopUpdate,
+} from "./updates-support.ts";
 
 const GENERIC_INSTALL_ERROR = "Could not install the update. Please try again.";
 
@@ -9,7 +13,9 @@ export interface InstallHost {
   downloaded(): DownloadedDesktopUpdate | undefined;
   snapshot(): DesktopUpdateSnapshot;
   setSnapshot(snapshot: DesktopUpdateSnapshot): void;
-  withPreferences(snapshot: Omit<DesktopUpdateSnapshot, "autoDownload" | "dismissedVersion">): DesktopUpdateSnapshot;
+  withPreferences(
+    snapshot: Omit<DesktopUpdateSnapshot, "autoDownload" | "dismissedVersion">,
+  ): DesktopUpdateSnapshot;
   onError(message: string, cause?: unknown): void;
   preparingInstall(): boolean;
   setPreparingInstall(value: boolean): void;

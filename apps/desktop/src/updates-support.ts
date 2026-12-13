@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import type { DesktopUpdateSnapshot } from "./update-ipc.ts";
 import {
   parseSemver,
   resolvePlatformKey,
@@ -7,7 +8,6 @@ import {
   semverSchema,
   type UpdatePlatformKey,
 } from "./update-manifest.ts";
-import type { DesktopUpdateSnapshot } from "./update-ipc.ts";
 import type { UpdatePreferences } from "./update-preferences.ts";
 
 /** Delay before the first background startup update check (10-15s window per ADR-0051). */
@@ -145,11 +145,7 @@ export function downloadedUpdate(
   downloadedVersion: string | undefined,
   hasAdapter: boolean,
 ): DownloadedDesktopUpdate | undefined {
-  if (
-    snapshot.status !== "downloaded" ||
-    downloadedVersion === undefined ||
-    !hasAdapter
-  ) {
+  if (snapshot.status !== "downloaded" || downloadedVersion === undefined || !hasAdapter) {
     return undefined;
   }
   const { releaseNotesUrl } = snapshot;

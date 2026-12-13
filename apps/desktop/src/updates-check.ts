@@ -1,4 +1,5 @@
 import type { ManifestFetcher } from "./update-fetch.ts";
+import type { DesktopUpdateSnapshot } from "./update-ipc.ts";
 import {
   compareSemver,
   parseSemver,
@@ -8,7 +9,6 @@ import {
   type UpdateManifest,
   type UpdatePlatformKey,
 } from "./update-manifest.ts";
-import type { DesktopUpdateSnapshot } from "./update-ipc.ts";
 import type { UpdatePreferences } from "./update-preferences.ts";
 import { stripTransientFields } from "./updates-support.ts";
 
@@ -71,13 +71,23 @@ export function evaluateManifest(input: ManifestEvaluationInput): ManifestEvalua
 
   // Emergency stop: paused manifest suppresses rollout immediately, including any downloaded build.
   if (manifest.paused) {
-    return { resolvedFeedUrl: undefined, downloadedVersion: undefined, snapshot: base, autoDownload: undefined };
+    return {
+      resolvedFeedUrl: undefined,
+      downloadedVersion: undefined,
+      snapshot: base,
+      autoDownload: undefined,
+    };
   }
 
   // Monotonic semver upgrade check: reject downgrades and already-current builds.
   const currentValid = parseSemver(current.currentVersion) !== undefined;
   if (!currentValid || compareSemver(manifest.version, current.currentVersion) <= 0) {
-    return { resolvedFeedUrl: undefined, downloadedVersion: undefined, snapshot: base, autoDownload: undefined };
+    return {
+      resolvedFeedUrl: undefined,
+      downloadedVersion: undefined,
+      snapshot: base,
+      autoDownload: undefined,
+    };
   }
 
   const required =

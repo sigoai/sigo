@@ -15,10 +15,7 @@ import { referenceControlCharacters } from "./reference-grammar.ts";
 import type { ReferenceComputer } from "./reference.ts";
 import { openResourceWeb, type WebFlags } from "./resource-web.ts";
 import { table } from "./table.ts";
-import {
-  readWorkbenchCatalog,
-  requireWorkbenchReference,
-} from "./workbench-catalog.ts";
+import { readWorkbenchCatalog, requireWorkbenchReference } from "./workbench-catalog.ts";
 
 export { agentFailure } from "./agent-transport.ts";
 

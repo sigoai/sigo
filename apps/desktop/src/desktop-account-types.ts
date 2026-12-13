@@ -1,4 +1,5 @@
 import { AccountApi } from "@sigo/accounts/client";
+import type { RelayOrigins } from "@sigo/accounts/client";
 import {
   accountProviderSchema,
   type AccountProvider,
@@ -8,7 +9,7 @@ import {
 } from "@sigo/accounts/contract";
 import type { AccountLinkStatus } from "@sigo/environment/contract";
 import type { AccountEnvironments } from "@sigo/relay/contract";
-import type { RelayOrigins } from "@sigo/accounts/client";
+
 import type { StoredSession } from "./desktop-account-session.ts";
 
 export type { DesktopAccountState, DesktopServiceResult, DesktopSignInFailure };

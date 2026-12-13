@@ -30,6 +30,7 @@ import {
   writeUpdatePreferences,
   type UpdatePreferences,
 } from "./update-preferences.ts";
+import type { NativeUpdaterAdapter } from "./updater-adapter.ts";
 import {
   evaluateManifest,
   failedCheckSnapshot,
@@ -59,7 +60,6 @@ import {
   type DownloadedDesktopUpdate,
   type UpdateSchedulerOptions,
 } from "./updates-support.ts";
-import type { NativeUpdaterAdapter } from "./updater-adapter.ts";
 
 export {
   buildUpdateMenuItem,
@@ -235,7 +235,11 @@ export class DesktopUpdates {
 
   /** Schedules one background startup check when updates are enabled; returns a cancel function. */
   scheduleStartupCheck(delayMs = DEFAULT_STARTUP_CHECK_DELAY_MS): () => void {
-    return scheduleStartupCheck(this.#snapshot.status, () => void this.check({ manual: false }), delayMs);
+    return scheduleStartupCheck(
+      this.#snapshot.status,
+      () => void this.check({ manual: false }),
+      delayMs,
+    );
   }
 
   /**
@@ -327,11 +331,7 @@ export class DesktopUpdates {
   }
 
   #downloaded(): DownloadedDesktopUpdate | undefined {
-    return downloadedUpdate(
-      this.#snapshot,
-      this.#downloadedVersion,
-      this.#adapter !== undefined,
-    );
+    return downloadedUpdate(this.#snapshot, this.#downloadedVersion, this.#adapter !== undefined);
   }
 
   async #install(isSilent: boolean, relaunch: boolean, eligible: () => boolean): Promise<void> {

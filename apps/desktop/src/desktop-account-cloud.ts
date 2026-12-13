@@ -1,5 +1,9 @@
 import { AccountApi, AccountSessionExpired } from "@sigo/accounts/client";
-import type { AddDeviceLogin, AccountProvider, EnvironmentRemovalResult } from "@sigo/accounts/contract";
+import type {
+  AddDeviceLogin,
+  AccountProvider,
+  EnvironmentRemovalResult,
+} from "@sigo/accounts/contract";
 import type { DeviceKey } from "@sigo/relay/contract";
 
 import { isAccountProxyPath, isPublicAccountProxyPath } from "./account-proxy.ts";
@@ -63,7 +67,8 @@ export class DesktopAccountCloud {
     const result = await this.#host.withSession((api) =>
       api.removeEnvironment(environmentId, generation),
     );
-    if (result !== "removed" || !service || !session || this.#host.session() !== session) return result;
+    if (result !== "removed" || !service || !session || this.#host.session() !== session)
+      return result;
     const link = this.#host.link();
     if (link?.outcome === "quota_reached" || link?.outcome === "key_changed") {
       await this.#host.linkEnvironment(service, session);

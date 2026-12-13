@@ -122,7 +122,9 @@ export async function start(
     {
       open: () => windowController?.showWindow(),
       quit: () => app.quit(),
-      ...(services.managedHost && { computer: (action) => void services.managedHost?.change(action) }),
+      ...(services.managedHost && {
+        computer: (action) => void services.managedHost?.change(action),
+      }),
     },
   );
   updatesController.syncTrayUpdate();

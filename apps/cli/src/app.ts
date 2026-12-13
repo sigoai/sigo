@@ -21,10 +21,10 @@ import {
   unlink,
 } from "./app-computer-routes.ts";
 import { agent, inbox, space, terminal } from "./app-workbench-routes.ts";
-import { document, project, task, workspace } from "./workspace-app-routes.ts";
 import { cliStateDirectory } from "./completion.ts";
 import type { CliRuntime } from "./context.ts";
 import { CliOutputWriter } from "./output.ts";
+import { document, project, task, workspace } from "./workspace-app-routes.ts";
 
 const root = buildRouteMap({
   docs: {

@@ -60,7 +60,8 @@ export function createDesktopUpdatesController(deps: DesktopUpdatesDeps): Deskto
     }),
     async prepareInstall(update, relaunch) {
       const current = deps.getWindow();
-      const captured = relaunch && current && (await captureUpdateWindow(current.view, isWorkbench));
+      const captured =
+        relaunch && current && (await captureUpdateWindow(current.view, isWorkbench));
       return updateHandoff.prepare(update, captured || undefined);
     },
     quitForUpdate: async (install) => {
@@ -194,9 +195,7 @@ export function createDesktopUpdatesController(deps: DesktopUpdatesDeps): Deskto
   });
   ipcMain.handle(updateChannels.resumeFrame, (event) => {
     guard.assertWorkbench(event);
-    return (
-      updateUi.resumeFrame && { png: updateUi.resumeFrame.png, tab: updateUi.resumeFrame.tab }
-    );
+    return updateUi.resumeFrame && { png: updateUi.resumeFrame.png, tab: updateUi.resumeFrame.tab };
   });
   ipcMain.handle(updateChannels.frameShown, (event) => {
     guard.assertWorkbench(event);

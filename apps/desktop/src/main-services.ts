@@ -12,12 +12,17 @@ import { DesktopAccount } from "./account.ts";
 import { createTerminalClipboard } from "./clipboard-files.ts";
 import { changeComputerService, computerServicePreferences } from "./computer-service.ts";
 import { readDevWorkbench, serveDevPage } from "./dev-workbench.ts";
-import { HostDaemonClient, findServingHostDaemon, type OwnerSession } from "./host-daemon-client.ts";
+import {
+  HostDaemonClient,
+  findServingHostDaemon,
+  type OwnerSession,
+} from "./host-daemon-client.ts";
 import { HostDaemonEnvironment } from "./host-daemon-environment.ts";
 import { HostDaemonManager } from "./host-daemon-manager.ts";
 import { installHostDaemon } from "./install-host-daemon.ts";
 import { LoginItem } from "./login-item.ts";
 import { deviceName, testRestartDelay, type AgentRuntime } from "./main-agent.ts";
+import { isWorkbench } from "./main-agent.ts";
 import {
   accountChannels,
   hostDaemonChangedChannel,
@@ -36,7 +41,6 @@ import { WorkbenchAssets } from "./workbench-assets.ts";
 import { isApiPath } from "./workbench-paths.ts";
 import { grantsWorkbenchPermission } from "./workbench-permissions.ts";
 import { refuse, serveWorkbenchApi } from "./workbench-protocol.ts";
-import { isWorkbench } from "./main-agent.ts";
 
 export interface DesktopWindow {
   view: BrowserWindow;

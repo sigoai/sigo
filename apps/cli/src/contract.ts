@@ -1,25 +1,6 @@
 import { z } from "zod";
 
 import {
-  agentListOutputSchema,
-  agentReplyOutputSchema,
-  agentStateOutputSchema,
-  agentStopOutputSchema,
-  agentViewOutputSchema,
-  agentWaitOutputSchema,
-  chatExitOutputSchema,
-  chatOutputSchema,
-  inboxOutputSchema,
-  spaceListOutputSchema,
-  spaceOpenOutputSchema,
-  terminalAttachDataOutputSchema,
-  terminalAttachStatusOutputSchema,
-  terminalExecOutputSchema,
-  terminalListOutputSchema,
-  terminalSendOutputSchema,
-  terminalViewOutputSchema,
-} from "./contract-workbench.ts";
-import {
   apiResultOutputSchema,
   completionOutputSchema,
   computerConnectOutputSchema,
@@ -49,6 +30,25 @@ import {
   webOpenOutputSchema,
   whoamiOutputSchema,
 } from "./contract-system.ts";
+import {
+  agentListOutputSchema,
+  agentReplyOutputSchema,
+  agentStateOutputSchema,
+  agentStopOutputSchema,
+  agentViewOutputSchema,
+  agentWaitOutputSchema,
+  chatExitOutputSchema,
+  chatOutputSchema,
+  inboxOutputSchema,
+  spaceListOutputSchema,
+  spaceOpenOutputSchema,
+  terminalAttachDataOutputSchema,
+  terminalAttachStatusOutputSchema,
+  terminalExecOutputSchema,
+  terminalListOutputSchema,
+  terminalSendOutputSchema,
+  terminalViewOutputSchema,
+} from "./contract-workbench.ts";
 import {
   documentCreateOutputSchema,
   documentEditOutputSchema,

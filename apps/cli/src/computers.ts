@@ -2,9 +2,9 @@ import { mkdir } from "node:fs/promises";
 
 import { computerBrowserPath } from "@sigo/environment/contract";
 import { runWithOfflineInstanceLock } from "@sigo/host-daemon/instance-lock";
+import type { RemoteComputerAction } from "@sigo/host-daemon/protocol-client";
 import { environmentRenameSchema } from "@sigo/relay/contract";
 import { assertPrivateStateDirectory } from "@sigo/sqlite-store";
-import type { RemoteComputerAction } from "@sigo/host-daemon/protocol-client";
 
 import {
   accountFailure,

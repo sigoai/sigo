@@ -1,10 +1,7 @@
 import { homedir } from "node:os";
 import { basename, dirname } from "node:path";
 
-import {
-  inspectNativeDaemonSocket,
-  UnsafeNativeSocket,
-} from "@sigo/host-daemon/protocol-client";
+import { inspectNativeDaemonSocket, UnsafeNativeSocket } from "@sigo/host-daemon/protocol-client";
 import { readStartupHealth } from "@sigo/host-daemon/startup-health";
 
 import type { DoctorCheck } from "./contract.ts";

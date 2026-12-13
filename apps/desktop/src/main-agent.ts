@@ -69,11 +69,7 @@ export async function agentCdpEndpoint(): Promise<string> {
 }
 
 /** Link this Computer, then print the single READY line (never the token); exits non-zero when linking fails. */
-export async function announceAgent(
-  account: DesktopAccount,
-  service: URL,
-  signedIn: AgentAccount,
-) {
+export async function announceAgent(account: DesktopAccount, service: URL, signedIn: AgentAccount) {
   const linked = await account.linkAgent();
   if (linked.outcome !== "linked") {
     console.error(`ERROR Could not link this computer to the Account (${linked.outcome}).`);
