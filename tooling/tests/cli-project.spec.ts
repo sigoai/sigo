@@ -439,7 +439,10 @@ test("compiled CLI upgrades Project history, replays offline writes, and keeps G
 
 test("compiled CLI and the Workspace Task query expose inherited Project context as data", async () => {
   const root = mkdtempSync("/tmp/sigo-project-context-");
-  const { service } = await startLocalService({ webOrigin: "https://web.example.test" });
+  const { service } = await startLocalService({
+    webOrigin: "https://web.example.test",
+    persistRoot: join(root, "service"),
+  });
   let daemon: ReturnType<typeof runHostDaemon> | undefined;
   try {
     const account = await createTestAccount(await service.d1());
