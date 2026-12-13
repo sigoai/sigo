@@ -2,8 +2,12 @@ import { vi } from "vitest";
 
 (globalThis as { __DEV__?: boolean }).__DEV__ = true;
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-// React Native provides `requestAnimationFrame`; Node does not. Run the frame callback as a macrotask.
-globalThis.requestAnimationFrame ??= (callback) => setTimeout(() => callback(performance.now()), 0);
+// Use Node's numeric timer handles to schedule and cancel frames in React Native tests.
+if (typeof globalThis.requestAnimationFrame === "undefined") {
+  globalThis.requestAnimationFrame = (callback) =>
+    Number(setTimeout(() => callback(performance.now()), 0));
+  globalThis.cancelAnimationFrame = (handle) => clearTimeout(handle);
+}
 
 vi.mock("expo-sqlite/kv-store", () => ({
   default: {
