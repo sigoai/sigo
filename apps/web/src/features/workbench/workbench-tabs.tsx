@@ -1,41 +1,28 @@
 import type { WorktreeReceipt } from "@sigo/layout/contract";
 import type { InboxGroup } from "@sigo/terminals/contract";
-import { MoveHorizontal, Pencil, X } from "lucide-react";
-import {
-  useEffect,
-  useEffectEvent,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ComponentProps,
-  type DragEvent,
-  type KeyboardEvent,
-  type MouseEvent,
-  type ReactNode,
-} from "react";
+import { Pencil } from "lucide-react";
+import { useEffectEvent, useLayoutEffect, useRef, useState, type DragEvent } from "react";
 import { toast } from "sonner";
 
 import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
-  ContextMenuSeparator,
   ContextMenuTrigger,
-  AgentMark,
   InitialTile,
-  StatusDot,
-  statusLabel,
 } from "../../ui/index.ts";
-import { m, SlidingThumb, SlidingThumbGroup } from "../../ui/motion/index.ts";
+import { m, SlidingThumbGroup } from "../../ui/motion/index.ts";
 import type { AgentCreateMenuTarget } from "./agent-create-menu.tsx";
 import type { CompactWorktreeSpace } from "./compact-worktree.ts";
 import { TabBarReveal, useSidebarPhase } from "./desk-shell.tsx";
 import { returnFocus } from "./focus-return.ts";
 import { usePendingTabId } from "./pending-choice.ts";
-import { consumeFocusKey, useShortcut } from "./shortcuts.ts";
+import { useShortcut } from "./shortcuts.ts";
 import { TabCreateMenu } from "./tab-create-menu.tsx";
-import { revealInStrip, useStripEdges } from "./tab-strip.ts";
-import { useTabChosen } from "./use-workbench-selection.ts";
+import { useStripEdges } from "./tab-strip.ts";
+import { RenameField } from "./workbench-rename-field.tsx";
+import { TAB_DRAG_TYPE, WorkbenchTabButton } from "./workbench-tab-button.tsx";
+import { TabMenu } from "./workbench-tab-menu.tsx";
 
 // Left half of the DeskShell board title bar (decision 0084): Space breadcrumb (monogram tile and name), then free-standing capsule Tabs
 // (agent mark with a status badge, weight 500 for every Tab) and `+`.
@@ -61,9 +48,6 @@ function tabButton(tabId: string) {
     `${selector}:not([data-scene-role="source"] *, [data-scene-role="hidden"] *, [data-layer-hidden] *)`,
   );
 }
-
-/** dataTransfer MIME type used while dragging a Tab; only accepts Tabs dragged within this page. */
-const TAB_DRAG_TYPE = "application/x-sigo-tab";
 
 export function WorkbenchTabBar({
   space,
@@ -282,212 +266,5 @@ export function WorkbenchTabBar({
         agents={agents}
       />
     </>
-  );
-}
-
-/**
- * Single Tab button. Active background subscribes only to itself (SIGO-290): local in-place switches are driven by the window selection store
- * so switching Tabs only re-renders the outgoing and incoming buttons; pending handoffs follow the pending Tab; otherwise tracks the committed selection.
- * Refs and pointer/context-menu handlers injected via Slot by the outer `ContextMenuTrigger asChild` still land on the button (`trigger`).
- */
-function WorkbenchTabButton({
-  tab,
-  index,
-  space,
-  committed,
-  pendingTabId,
-  dropTarget,
-  draggable,
-  onClick,
-  onDoubleClick,
-  onAuxClose,
-  onDragOverTab,
-  onDragDone,
-  onDrop,
-  onClose,
-  ...trigger
-}: Omit<ComponentProps<"button">, "onClick" | "onDoubleClick" | "onDrop" | "draggable"> & {
-  tab: WorkbenchTab;
-  index: number;
-  space: { environmentId: string; coreId: string; spaceId: string } | undefined;
-  committed: boolean;
-  /** Tab pending a full handoff (present only when switching Tabs within the same Space). */
-  pendingTabId: string | undefined;
-  dropTarget: boolean;
-  draggable: boolean;
-  onClick: (event: MouseEvent<HTMLButtonElement>) => void;
-  onDoubleClick: () => void;
-  onAuxClose: () => void;
-  onDragOverTab: () => void;
-  onDragDone: () => void;
-  onDrop: (event: DragEvent) => void;
-  /** Close button on the selected Tab; omitted while the layout is read-only. */
-  onClose: (() => void) | undefined;
-}) {
-  const chosen = useTabChosen(space, tab.id, committed);
-  const selected = pendingTabId === undefined ? chosen : pendingTabId === tab.id;
-  const badge = tab.status === "attention" || tab.status === "active";
-  // Close shows on the selected Tab only, in space the Tab already reserves, so hovering never changes any Tab's width (decision 0084).
-  const closable = selected && onClose !== undefined;
-  const itemRef = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    if (selected && itemRef.current) revealInStrip(itemRef.current);
-  }, [selected]);
-  return (
-    <span ref={itemRef} role="presentation" className="tab-strip-item relative flex items-center">
-      <button
-        {...trigger}
-        type="button"
-        role="tab"
-        data-workbench-tab={tab.id}
-        aria-selected={committed}
-        data-selected={selected || undefined}
-        data-status={tab.status}
-        data-drop-target={dropTarget || undefined}
-        data-closable={closable || undefined}
-        title={`${tab.name} · ${statusLabel(tab.status)}`}
-        draggable={draggable}
-        className="relative flex h-8 max-w-55 min-w-0 cursor-pointer items-center rounded-capsule border-0 bg-transparent pr-3 pl-2.5 text-body font-medium text-fg-muted hover:bg-fill-hover hover:text-fg data-closable:pr-8 data-drop-target:ring-1 data-drop-target:ring-line-focus data-selected:text-fg data-selected:hover:bg-transparent"
-        onClick={onClick}
-        onDoubleClick={onDoubleClick}
-        // Middle mouse button press triggers browser auto-scroll, so prevent it on mousedown and close the Tab on release (auxclick).
-        onMouseDown={(event) => event.button === 1 && event.preventDefault()}
-        onAuxClick={(event) => {
-          if (event.button !== 1) return;
-          event.preventDefault();
-          onAuxClose();
-        }}
-        onDragStart={(event) => {
-          event.dataTransfer.setData(TAB_DRAG_TYPE, tab.id);
-          event.dataTransfer.effectAllowed = "move";
-        }}
-        onDragOver={(event) => {
-          if (!event.dataTransfer.types.includes(TAB_DRAG_TYPE)) return;
-          event.preventDefault();
-          event.dataTransfer.dropEffect = "move";
-          onDragOverTab();
-        }}
-        onDragLeave={onDragDone}
-        onDragEnd={onDragDone}
-        onDrop={onDrop}
-      >
-        {selected && (
-          <SlidingThumb
-            layoutDependency={index}
-            className="ring-hairline bg-surface-popover shadow-rest ring-line-hair"
-          />
-        )}
-        <span className="relative z-10 flex min-w-0 items-center gap-2">
-          <span className="relative flex flex-none">
-            <AgentMark agent={tab.agent} fallback="shell" aria-hidden="true" />
-            {badge && (
-              <StatusDot
-                status={tab.status}
-                variant="dot"
-                className={`absolute -right-0.5 -bottom-0.5 size-1.75 ring-2 ${selected ? "ring-surface-popover" : "ring-surface-ground"}`}
-              />
-            )}
-          </span>
-          <span className="truncate">{tab.name}</span>
-        </span>
-      </button>
-      {closable && (
-        <button
-          type="button"
-          tabIndex={-1}
-          aria-label={`Close ${tab.name}`}
-          title="Close tab (keep running)"
-          className="absolute right-2 z-10 grid size-4.5 cursor-pointer place-items-center rounded-capsule border-0 bg-transparent text-fg-subtle hover:bg-fill-hover hover:text-fg"
-          onClick={onClose}
-        >
-          <X aria-hidden="true" className="size-3" />
-        </button>
-      )}
-    </span>
-  );
-}
-
-function TabMenu({
-  disabled,
-  moveDisabled,
-  onRename,
-  onStartMove,
-  onClose,
-  children,
-}: {
-  disabled: boolean;
-  moveDisabled: boolean;
-  onRename: () => void;
-  onStartMove: () => void;
-  onClose: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <ContextMenu>
-      <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
-      <ContextMenuContent>
-        <ContextMenuItem disabled={disabled} onSelect={onRename}>
-          <Pencil aria-hidden="true" />
-          Rename tab
-        </ContextMenuItem>
-        <ContextMenuItem disabled={moveDisabled} onSelect={onStartMove}>
-          <MoveHorizontal aria-hidden="true" />
-          Move tab
-        </ContextMenuItem>
-        <ContextMenuSeparator />
-        <ContextMenuItem variant="destructive" disabled={disabled} onSelect={onClose}>
-          <X aria-hidden="true" />
-          Close tab (keep running)
-        </ContextMenuItem>
-      </ContextMenuContent>
-    </ContextMenu>
-  );
-}
-
-/** Inline rename: Enter or blur commits, Esc cancels; Enter during IME composition does not commit. */
-function RenameField({
-  label,
-  value,
-  onDone,
-  onCancel,
-}: {
-  label: string;
-  value: string;
-  onDone: (name: string, restore: boolean) => void;
-  onCancel: (restore: boolean) => void;
-}) {
-  // After committing on Enter the input unmounts and the browser fires a trailing blur; honor only the first settlement.
-  const settled = useRef(false);
-  const composing = useRef(false);
-  function finish(apply: boolean, name: string, restore: boolean) {
-    if (settled.current) return;
-    settled.current = true;
-    if (apply) onDone(name, restore);
-    else onCancel(restore);
-  }
-  function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    if (composing.current || (event.key !== "Enter" && event.key !== "Escape")) return;
-    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    if (!consumeFocusKey(event.nativeEvent)) return;
-    event.stopPropagation();
-    finish(event.key === "Enter", event.currentTarget.value, true);
-  }
-  return (
-    <input
-      aria-label={label}
-      defaultValue={value}
-      maxLength={100}
-      autoFocus
-      onFocus={(event) => event.currentTarget.select()}
-      onKeyDown={onKeyDown}
-      onCompositionStart={() => {
-        composing.current = true;
-      }}
-      onCompositionEnd={() => {
-        composing.current = false;
-      }}
-      onBlur={(event) => finish(!composing.current, event.currentTarget.value, false)}
-      className="h-7 w-40 flex-none rounded-capsule border border-line-well-focus bg-fill-regular px-2 font-medium text-fg outline-none"
-    />
   );
 }
