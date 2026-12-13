@@ -235,6 +235,28 @@ export class WorkspaceStore extends BaseServerWorkspaceStore {
 export class CollabRoom extends BaseServerCollabRoom {
   private lifecycleRpcCount = 0;
   private pendingPurgeFailure = false;
+  private snapshotPause: Promise<void> | undefined;
+  private releaseSnapshotPause: (() => void) | undefined;
+
+  pauseNextSnapshot(): void {
+    this.snapshotPause = new Promise<void>((resolve) => {
+      this.releaseSnapshotPause = resolve;
+    });
+  }
+
+  resumeSnapshot(): void {
+    this.releaseSnapshotPause?.();
+    this.releaseSnapshotPause = undefined;
+    this.snapshotPause = undefined;
+  }
+
+  protected override async writeMarkdownSnapshot(
+    ...args: Parameters<BaseServerCollabRoom["writeMarkdownSnapshot"]>
+  ): Promise<void> {
+    const pause = this.snapshotPause;
+    await super.writeMarkdownSnapshot(...args);
+    await pause;
+  }
 
   failNextPurge(): void {
     this.pendingPurgeFailure = true;

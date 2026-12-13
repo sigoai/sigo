@@ -21,6 +21,7 @@ import {
   COLLAB_MAX_STATE_BYTES,
   COLLAB_ROOM_PROTOCOL,
   collabRoomPath,
+  formatCollabRoomObjectName,
   formatProjectBriefRoomId,
   formatTaskDescriptionRoomId,
 } from "@sigo/collab/schema";
@@ -283,6 +284,13 @@ describe("CollabRoom collaborative rich-text kernel (Seam 1)", () => {
 
     const projectId = crypto.randomUUID();
     const roomId = formatProjectBriefRoomId(projectId);
+    const rooms = await service.miniflare.getDurableObjectNamespace("COLLAB_ROOM", "sigo-server");
+    const room = rooms.get(
+      rooms.idFromName(formatCollabRoomObjectName(workspace.id, roomId)),
+    ) as unknown as {
+      pauseNextSnapshot(): Promise<void>;
+      resumeSnapshot(): Promise<void>;
+    };
     const sync = openWorkspaceSyncSession({
       workspaceId: workspace.id,
       serviceOrigin: service.origin.origin,
@@ -354,12 +362,16 @@ describe("CollabRoom collaborative rich-text kernel (Seam 1)", () => {
       firstEditor.setOnline(false);
       firstEditor.appendParagraph("Alice worked offline.");
       await firstEditor.flushPersistence();
+      // Reconnect after Bob's snapshot reaches WorkspaceStore but before the room marks it clean.
+      await room.pauseNextSnapshot();
       secondEditor.appendParagraph("Bob worked online.");
+      await expect.poll(() => project()?.briefMarkdown).toContain("Bob worked online.");
       firstEditor.setOnline(true);
 
       await expect.poll(() => firstEditor.getMarkdown()).toContain("Bob worked online.");
       await expect.poll(() => secondEditor.getMarkdown()).toContain("Alice worked offline.");
       expect(firstEditor.getMarkdown()).toBe(secondEditor.getMarkdown());
+      await room.resumeSnapshot();
       await expect.poll(() => project()?.briefMarkdown).toBe(firstEditor.getMarkdown());
       const lifecycle = (type: string, mutationId: string) =>
         sync.mutate({ mutationId, type, payload: { id: projectId } });
@@ -413,6 +425,7 @@ describe("CollabRoom collaborative rich-text kernel (Seam 1)", () => {
       expect(await currentRooms()).toEqual([]);
       expect(await roomHasStoredState(service, workspace.id, roomId)).toBe(false);
     } finally {
+      await room.resumeSnapshot();
       sync.close();
       await a?.destroy();
       await b?.destroy();

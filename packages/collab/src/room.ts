@@ -156,6 +156,7 @@ export abstract class BaseCollabRoom<Env extends Cloudflare.Env = Cloudflare.Env
   private readonly pendingHandoffs = new Map<string, CollabConnectionState>();
   private pendingSeedMarkdown: string | null | undefined = undefined;
   private purged = false;
+  private snapshotFlush: Promise<void> | undefined;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -505,17 +506,29 @@ export abstract class BaseCollabRoom<Env extends Cloudflare.Env = Cloudflare.Env
     }
   }
 
-  private async flushMarkdownSnapshotIfDirty(now: number): Promise<void> {
-    const pending = this.collabStorage.readPendingState();
-    if (!pending.snapshotDirty) return;
+  private flushMarkdownSnapshotIfDirty(now: number): Promise<void> {
+    this.snapshotFlush ??= this.writePendingMarkdownSnapshots(now).finally(() => {
+      this.snapshotFlush = undefined;
+    });
+    return this.snapshotFlush;
+  }
+
+  private async writePendingMarkdownSnapshots(now: number): Promise<void> {
     const identity = this.resolveIdentity();
     if (!identity) return;
-    const markdown =
+    const readMarkdown =
       identity.entityType === "document"
-        ? documentEditorMarkdown(this.document)
-        : yDocToMarkdown(this.document);
-    await this.writeMarkdownSnapshot(identity, markdown);
-    this.collabStorage.markSnapshotFlushed(now);
+        ? () => documentEditorMarkdown(this.document)
+        : () => yDocToMarkdown(this.document);
+
+    while (!this.purged && this.collabStorage.readPendingState().snapshotDirty) {
+      const markdown = readMarkdown();
+      await this.writeMarkdownSnapshot(identity, markdown);
+      // Updates can arrive while the WorkspaceStore write is in flight.
+      if (!this.purged && markdown === readMarkdown()) {
+        this.collabStorage.markSnapshotFlushed(now);
+      }
+    }
   }
 
   private async closePendingRevision(now: number): Promise<boolean> {
@@ -681,8 +694,7 @@ export abstract class BaseCollabRoom<Env extends Cloudflare.Env = Cloudflare.Env
 
     this.collabStorage.compact(this.document, now);
     const canonicalMarkdown = yDocToMarkdown(this.document);
-    await this.writeMarkdownSnapshot(identity, canonicalMarkdown);
-    this.collabStorage.markSnapshotFlushed(now);
+    await this.flushMarkdownSnapshotIfDirty(now);
     // Clear pending dirty flag and immediately record a new revision entry (preserving all prior revisions).
     this.collabStorage.consumePendingRevision(now);
     const trimmedActorName = input.actorName?.trim();
