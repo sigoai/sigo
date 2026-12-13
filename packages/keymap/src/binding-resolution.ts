@@ -1,3 +1,10 @@
+import {
+  inferredDefault,
+  matchesBinding,
+  observedDefaultOverlap,
+  possibleImportedDefaultOverlap,
+} from "./binding-match.ts";
+import { reservedByHost, reservedTerminalPass, unsafeOverride } from "./binding-safety.ts";
 import type {
   BindingScope,
   KeyboardPreferences,
@@ -7,7 +14,6 @@ import type {
 } from "./binding-schema.ts";
 import {
   isHardProtectedShortcut,
-  matchesShortcutTrigger,
   projectedShortcutPress,
   shortcutTriggersOverlap,
   triggerFromDefault,
@@ -16,26 +22,17 @@ import {
 import {
   DESKTOP_DEFAULTS,
   desktopDefaultChords,
-  desktopPageZoomAction,
   isTerminalEditShortcut,
-  isTerminalFontShortcut,
   type ShortcutId,
 } from "./desktop-defaults.ts";
-import { desktopFontCharacter, macosShiftBracket, windowsTabCharacter } from "./key-character.ts";
 import {
   DESKTOP_TERMINAL_EXIT,
   matchesTerminalExit,
-  WEB_TERMINAL_EXIT_CANDIDATES,
   type DesktopTerminalExit,
 } from "./terminal-focus.ts";
-import {
-  isWebHostKey,
-  matchWebShortcut,
-  webShortcutChord,
-  type WebKeyboardHost,
-} from "./web-shortcuts.ts";
+import { webShortcutChord, type WebKeyboardHost } from "./web-shortcuts.ts";
 
-type Binding = {
+export type Binding = {
   action: ShortcutId;
   scope: BindingScope | "application";
   trigger: ShortcutTrigger;
@@ -79,7 +76,7 @@ export interface ShortcutObservation {
   readonly layout: ShortcutBindingEnvironment["layout"];
 }
 
-interface ShortcutImportContext {
+export interface ShortcutImportContext {
   readonly terminalExit: DesktopTerminalExit | undefined;
 }
 
@@ -144,152 +141,6 @@ function defaultBindings(action: ShortcutId, environment: ShortcutBindingEnviron
   });
 }
 
-function reservedByHost(press: ShortcutPress, environment: ShortcutBindingEnvironment): boolean {
-  const { host, platform, browser = "other", apple = platform === "macos" } = environment;
-  const key = press.key.toLowerCase();
-  if (
-    press.key === "PrintScreen" ||
-    (press.key === "Tab" && (press.altKey || press.metaKey)) ||
-    (apple && press.metaKey && (press.key === " " || press.key === "Space")) ||
-    (!press.altKey && !press.shiftKey && key === "v" && (apple ? press.metaKey : press.ctrlKey))
-  )
-    return true;
-  if (host === "web") {
-    return (
-      WEB_TERMINAL_EXIT_CANDIDATES.some((exit) => matchesTerminalExit(press, exit)) ||
-      isWebHostKey(press, apple, { platform, browser }) ||
-      (!press.altKey && key === "v" && (apple ? press.metaKey : press.ctrlKey)) ||
-      (apple &&
-        press.metaKey &&
-        !press.ctrlKey &&
-        !press.altKey &&
-        !press.shiftKey &&
-        key === "c") ||
-      (press.shiftKey &&
-        !press.altKey &&
-        (press.metaKey || press.ctrlKey) &&
-        /^p$/i.test(press.key))
-    );
-  }
-  return (
-    ((environment.terminalExit ?? DESKTOP_TERMINAL_EXIT) === DESKTOP_TERMINAL_EXIT &&
-      matchesTerminalExit(press, DESKTOP_TERMINAL_EXIT)) ||
-    (platform === "macos" && press.metaKey && !press.ctrlKey && /^[hqcv]$/i.test(press.key)) ||
-    (platform !== "macos" && press.altKey && press.key === "F4")
-  );
-}
-
-function overlapsTerminalExit(
-  trigger: ShortcutTrigger,
-  exit: DesktopTerminalExit,
-  environment: ShortcutBindingEnvironment,
-): boolean {
-  const chord = triggerFromDefault(
-    exit === DESKTOP_TERMINAL_EXIT ? "Shift+Escape" : `Ctrl+Shift+${exit}`,
-  );
-  return (
-    matchesTerminalExit(projectedShortcutPress(trigger, environment.layout), exit) ||
-    (chord !== undefined && shortcutTriggersOverlap(trigger, chord, environment.layout))
-  );
-}
-
-function protectedProgramInput(press: ShortcutPress, apple: boolean): boolean {
-  return (
-    !press.metaKey &&
-    ((!press.ctrlKey && !press.altKey) ||
-      (!press.shiftKey && press.ctrlKey && /^\p{Letter}$/u.test(press.key)) ||
-      (press.altKey && (apple ? /^\P{C}$/u.test(press.key) : /^\p{Letter}$/u.test(press.key))))
-  );
-}
-
-function unsafeOverride(
-  press: ShortcutPress,
-  binding: Binding,
-  environment: ShortcutBindingEnvironment,
-  observed?: ShortcutPress,
-  importing = false,
-): BindingIssue | undefined {
-  if (reservedByHost(press, environment)) return "host-reserved";
-  if (
-    environment.host === "desktop" &&
-    binding.scope === "terminal" &&
-    environment.terminalExit &&
-    overlapsTerminalExit(binding.trigger, environment.terminalExit, environment)
-  )
-    return "terminal-exit-reserved";
-  if (importing && possiblePhysicalPageZoom(binding, press, environment))
-    return "host-reservation-unknown";
-  const appleDesktop = environment.platform === "macos";
-  if (
-    environment.host === "desktop" &&
-    binding.scope === "workbench" &&
-    (desktopPageZoomAction(press, appleDesktop) ||
-      (observed &&
-        !isHardProtectedShortcut(observed) &&
-        matchesShortcutTrigger(binding.trigger, observed) &&
-        desktopPageZoomAction(observed, appleDesktop)))
-  )
-    return "host-reserved";
-  if (
-    isHardProtectedShortcut(press) ||
-    (!press.metaKey && !press.ctrlKey && !press.altKey && ["Tab", "Escape"].includes(press.key)) ||
-    /^(?:Alt|Control|Shift|Meta)(?:Left|Right)?$/.test(press.code)
-  )
-    return "protected-input";
-  if (
-    binding.scope === "terminal" &&
-    !binding.allowProgramInput &&
-    protectedProgramInput(press, environment.apple ?? environment.platform === "macos")
-  )
-    return "confirm-program-input";
-}
-
-function possiblePhysicalPageZoom(
-  binding: Binding,
-  press: ShortcutPress,
-  environment: ShortcutBindingEnvironment,
-) {
-  if (
-    environment.host !== "desktop" ||
-    binding.scope !== "workbench" ||
-    binding.trigger.kind !== "physical" ||
-    !desktopPageZoomAction({ ...press, key: "+" }, environment.platform === "macos")
-  )
-    return false;
-  const { code } = binding.trigger;
-  const mapped = environment.layout?.get(code);
-  // The base-key map lacks Shift characters; the same symbol position may deliver '+' on the current layout.
-  const symbolPosition =
-    /^(?:Backquote|Backslash|Bracket(?:Left|Right)|Comma|Digit[0-9]|Equal|Minus|Period|Quote|Semicolon|Slash|Intl(?:Backslash|Ro|Yen)|NumpadAdd)$/.test(
-      code,
-    );
-  return (
-    (press.shiftKey && (symbolPosition || mapped === "=" || mapped === "+")) ||
-    (mapped === undefined && /^(?:Equal|Minus|Digit0|Numpad(?:Add|Subtract|Equal|0))$/.test(code))
-  );
-}
-
-function reservedTerminalPass(
-  entry: ShortcutOverride,
-  environment: ShortcutBindingEnvironment,
-  source: ShortcutImportContext | undefined,
-): BindingIssue | undefined {
-  if (entry.kind !== "terminal") return;
-  const exit =
-    environment.host === "desktop"
-      ? (environment.terminalExit ?? DESKTOP_TERMINAL_EXIT)
-      : source?.terminalExit;
-  if (exit && entry.triggers.some((trigger) => overlapsTerminalExit(trigger, exit, environment)))
-    return "terminal-exit-reserved";
-  if (
-    source &&
-    entry.triggers.some((trigger) =>
-      reservedByHost(projectedShortcutPress(trigger, environment.layout), environment),
-    )
-  )
-    return "host-reserved";
-}
-
 function userBindings(override: ShortcutOverride): Binding[] {
   if (override.kind !== "bind") return [];
   return [override.trigger, ...(override.aliases ?? [])].map((trigger) => ({
@@ -303,101 +154,6 @@ function userBindings(override: ShortcutOverride): Binding[] {
 
 function scopesOverlap(first: Binding["scope"], second: Binding["scope"]): boolean {
   return first === second || first === "application" || second === "application";
-}
-
-function windowsTabDigit(binding: Binding, environment: ShortcutBindingEnvironment) {
-  if (
-    environment.host === "desktop" &&
-    environment.platform === "windows" &&
-    binding.origin === "default" &&
-    binding.trigger.kind === "character" &&
-    (binding.action === "select-last-tab" || /^select-tab-[1-8]$/.test(binding.action))
-  )
-    return binding.trigger.key;
-}
-
-function fontUsesLayout(binding: Binding, environment: ShortcutBindingEnvironment): boolean {
-  return (
-    environment.host === "desktop" &&
-    binding.origin === "default" &&
-    binding.trigger.kind === "character" &&
-    isTerminalFontShortcut(binding.action)
-  );
-}
-
-function macosTabBracket(
-  binding: Binding,
-  environment: ShortcutBindingEnvironment,
-  press: ShortcutPress,
-) {
-  if (
-    environment.host === "desktop" &&
-    environment.platform === "macos" &&
-    binding.origin === "default" &&
-    (binding.action === "previous-tab" || binding.action === "next-tab")
-  )
-    return macosShiftBracket(environment.layout?.get(press.code), press);
-}
-
-function inferredDefault(
-  binding: Binding,
-  environment: ShortcutBindingEnvironment,
-  press: ShortcutPress,
-) {
-  return (
-    binding.trigger.kind === "character" &&
-    press.key !== binding.trigger.key &&
-    (Boolean(windowsTabDigit(binding, environment)) ||
-      fontUsesLayout(binding, environment) ||
-      macosTabBracket(binding, environment, press) === binding.trigger.key)
-  );
-}
-
-function observedDefaultOverlap(
-  first: Binding,
-  second: Binding,
-  environment: ShortcutBindingEnvironment,
-  observation: ShortcutObservation | undefined,
-) {
-  if (
-    !observation ||
-    observation.action !== second.action ||
-    observation.layout !== environment.layout
-  )
-    return false;
-  const { press } = observation;
-  return (
-    !isHardProtectedShortcut(press) &&
-    inferredDefault(first, environment, press) &&
-    matchesShortcutTrigger(second.trigger, press) &&
-    matchesBinding(first, environment, press)
-  );
-}
-
-function possibleImportedDefaultOverlap(
-  first: Binding,
-  second: Binding,
-  environment: ShortcutBindingEnvironment,
-) {
-  const { trigger } = second;
-  if (
-    trigger.kind !== "character" ||
-    first.trigger.modifiers.length !== trigger.modifiers.length ||
-    !first.trigger.modifiers.every((modifier) => trigger.modifiers.includes(modifier))
-  )
-    return false;
-  if (fontUsesLayout(first, environment) && first.trigger.kind === "character") {
-    const key = first.trigger.key;
-    const bases = environment.layout?.size ? environment.layout.values() : [key];
-    return Array.from(bases).some(
-      (base) =>
-        desktopFontCharacter(trigger.key, base, trigger.modifiers.includes("Shift")) === key,
-    );
-  }
-  const digit = windowsTabDigit(first, environment);
-  if (!digit) return false;
-  const mapped = environment.layout?.get(`Digit${digit}`) ?? digit;
-  return windowsTabCharacter(trigger.key, mapped) === digit;
 }
 
 export function resolveShortcutBindings(
@@ -521,40 +277,6 @@ export function explicitlyPassesShortcut(
   return effective.terminalPasses.some((binding) => {
     return matchesBinding(binding, environment, press);
   });
-}
-
-function matchesBinding(
-  binding: Binding,
-  environment: ShortcutBindingEnvironment,
-  press: ShortcutPress,
-) {
-  if (
-    environment.host === "web" &&
-    binding.origin === "default" &&
-    !isTerminalEditShortcut(binding.action)
-  )
-    return (
-      matchWebShortcut(
-        press,
-        environment.apple ?? environment.platform === "macos",
-        environment.layout?.get(press.code),
-        environment.browser,
-      ) === binding.action
-    );
-  const desktopDefault = environment.host === "desktop" && binding.origin === "default";
-  const { trigger } = binding;
-  if (desktopDefault && trigger.kind === "physical" && trigger.code.startsWith("Numpad")) {
-    const name = trigger.code.slice(6);
-    const key = name === "Add" ? "+" : name === "Subtract" ? "-" : name;
-    if (press.key !== key) return false;
-  }
-  const mapped = environment.layout?.get(press.code);
-  const character = windowsTabDigit(binding, environment)
-    ? windowsTabCharacter(press.key, mapped)
-    : fontUsesLayout(binding, environment)
-      ? desktopFontCharacter(press.key, mapped, press.shiftKey)
-      : (macosTabBracket(binding, environment, press) ?? press.character);
-  return matchesShortcutTrigger(trigger, press, desktopDefault ? (character ?? "") : press.key);
 }
 
 export function matchEffectiveShortcut(

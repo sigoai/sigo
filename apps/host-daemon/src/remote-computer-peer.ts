@@ -1,19 +1,14 @@
 import { commitGrant, deviceVerificationCode } from "@sigo/access/client";
 import {
   approvalStatusSchema,
-  challengeResponseSchema,
   DEVICE_ACCESS_PATHS,
   grantPendingSchema,
-  proofMessage,
   token,
   trustedDevicesSchema,
   type ApprovalStatus,
-  type DeviceProof,
-  type ProofPurpose,
   type TrustedDevices,
 } from "@sigo/access/contract";
 import type { AccountApi } from "@sigo/accounts/client";
-import { DESKTOP_WORKBENCH_ORIGIN } from "@sigo/accounts/contract";
 import {
   ENVIRONMENT_HELLO_PATH,
   environmentHello,
@@ -28,13 +23,11 @@ import {
   openStreamThroughRelay,
   requestThroughRelay,
   type RelayStreamTunnel,
-  type RelayTunnelTarget,
 } from "@sigo/relay/client";
 import {
   MAX_TERMINAL_RECORDS_MESSAGE_BYTES,
   TERMINAL_RECORDS_CONTENT_TYPE,
 } from "@sigo/terminals/contract";
-import { WebSocket } from "ws";
 
 import {
   CLI_AGENT_FEATURE,
@@ -68,149 +61,45 @@ import {
 import {
   REMOTE_RUNTIME_UPDATE_FEATURE,
   REMOTE_RUNTIME_UPDATE_PATH,
-  type RemoteComputerError,
 } from "./remote-computer-contract.ts";
+import {
+  RemoteComputerFailure,
+  RemoteComputerTransport,
+  sha256,
+  type ComputerSession,
+  type PeerReply,
+} from "./remote-computer-transport.ts";
 
-export class RemoteComputerFailure extends Error {
-  readonly code: RemoteComputerError;
-  constructor(code: RemoteComputerError) {
-    super(code);
-    this.code = code;
-  }
-}
+export { RemoteComputerFailure } from "./remote-computer-transport.ts";
+export type { ComputerIdentity, ComputerSession } from "./remote-computer-transport.ts";
 
-export interface ComputerIdentity {
-  publicKey: string;
-  signingKey: CryptoKey;
-}
-
-export type ComputerSession =
-  | { session: string }
-  | { session: string; code: string; expiresAt: number };
-
-type PeerReply = { status: number; session?: string | null; body: unknown };
-
-interface PeerOptions {
-  target: Omit<RelayTunnelTarget, "openSocket">;
-  identity: ComputerIdentity;
-  signal: AbortSignal;
-  lifetime: AbortSignal;
-  assertCurrent: () => void;
-}
-
-function publicDeviceKey(publicKey: string): DeviceProof["key"] {
-  const raw = Buffer.from(publicKey, "base64url");
-  if (raw.length !== 65 || raw[0] !== 4) throw new Error("Invalid Environment public key.");
-  return {
-    kty: "EC",
-    crv: "P-256",
-    x: raw.subarray(1, 33).toString("base64url"),
-    y: raw.subarray(33).toString("base64url"),
-  };
-}
-
-async function sha256(bytes: Uint8Array) {
-  return new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(bytes)));
-}
-
-export class RemoteComputerPeer {
-  readonly #options: PeerOptions;
-  readonly #target: RelayTunnelTarget;
-
-  constructor(options: PeerOptions) {
-    this.#options = options;
-    this.#target = {
-      ...options.target,
-      // The Relay already accepts this native transport origin. Account JWT and Access proof authenticate each request.
-      openSocket: (url, protocols) =>
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- ws matches the events and frames used by the Relay with different DOM overloads.
-        new WebSocket(url, protocols, {
-          origin: DESKTOP_WORKBENCH_ORIGIN,
-        }) as unknown as globalThis.WebSocket,
-    };
-  }
-
+/**
+ * Device access, workbench, terminal, agent, and runtime-update calls against a Remote computer
+ * over the Relay tunnel. Transport and proof plumbing lives in `RemoteComputerTransport`.
+ */
+export class RemoteComputerPeer extends RemoteComputerTransport {
   withSignal(signal: AbortSignal): RemoteComputerPeer {
-    return new RemoteComputerPeer({
-      ...this.#options,
-      signal: AbortSignal.any([this.#options.lifetime, signal]),
-    });
-  }
-
-  async #request(
-    path: string,
-    body: object,
-    session: string | null,
-    onDispatch?: () => void,
-  ): Promise<PeerReply> {
-    const { signal, assertCurrent } = this.#options;
-    signal.throwIfAborted();
-    assertCurrent();
-    const response = await requestThroughRelay(
-      this.#target,
-      { path, body: JSON.stringify(body), session },
-      signal,
-      () => {
-        assertCurrent();
-        onDispatch?.();
-      },
+    return new RemoteComputerPeer(
+      this.withOptions({ signal: AbortSignal.any([this.options.lifetime, signal]) }),
     );
-    const chunks: Uint8Array[] = [];
-    let size = 0;
-    try {
-      for await (const chunk of response.body) {
-        size += chunk.byteLength;
-        if (size > 1024 * 1024) throw new Error("Computer reply is too large.");
-        chunks.push(chunk);
-      }
-      assertCurrent();
-      return {
-        status: response.head.status,
-        ...(response.head.session !== undefined && { session: response.head.session }),
-        body: size ? (JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown) : undefined,
-      };
-    } finally {
-      response.close();
-    }
-  }
-
-  async #proof(purpose: ProofPurpose, session: string | null, commitment?: string) {
-    const issued = await this.#request(
-      DEVICE_ACCESS_PATHS.challenge,
-      { purpose, ...(commitment && { commitment }) },
-      session,
-    );
-    if (issued.status === 401) return undefined;
-    if (issued.status !== 200) throw new Error("Computer proof challenge was refused.");
-    const { challenge } = challengeResponseSchema.parse(issued.body);
-    const signature = await crypto.subtle.sign(
-      { name: "ECDSA", hash: "SHA-256" },
-      this.#options.identity.signingKey,
-      new TextEncoder().encode(proofMessage(purpose, challenge)),
-    );
-    return {
-      challenge,
-      key: publicDeviceKey(this.#options.identity.publicKey),
-      signature: Buffer.from(signature).toString("base64url"),
-    };
   }
 
   async connect(account: AccountApi, name: string): Promise<ComputerSession> {
-    const proof = await this.#proof("connect", null);
+    const proof = await this.proof("connect", null);
     if (!proof) throw new Error("Computer connection challenge was refused.");
-    const existing = await this.#request(DEVICE_ACCESS_PATHS.connect, proof, null);
+    const existing = await this.request(DEVICE_ACCESS_PATHS.connect, proof, null);
     if (existing.status === 200) return { session: token.parse(existing.session) };
     if (existing.status !== 401) throw new Error("Computer connection was refused.");
 
     const { nonce, commitment } = await commitGrant(proof.key, sha256);
-    const grantProof = await this.#proof("grant", null, commitment);
+    const grantProof = await this.proof("grant", null, commitment);
     if (!grantProof) throw new Error("Computer enrollment challenge was refused.");
     const grant = await account.requestBootstrapGrant(
-      this.#target.environmentId,
+      this.target.environmentId,
       grantProof.key,
-      this.#options.signal,
+      this.options.signal,
     );
-    const reply = await this.#request(
+    const reply = await this.request(
       DEVICE_ACCESS_PATHS.grant,
       {
         ...grantProof,
@@ -234,20 +123,20 @@ export class RemoteComputerPeer {
     return {
       session: token.parse(reply.session),
       expiresAt: pending.expiresAt,
-      code: await deviceVerificationCode(this.#target.pin, grantProof, nonce, sha256),
+      code: await deviceVerificationCode(this.target.pin, grantProof, nonce, sha256),
     };
   }
 
   async approval(session: string): Promise<ApprovalStatus> {
-    const reply = await this.#request(DEVICE_ACCESS_PATHS.approval, {}, session);
+    const reply = await this.request(DEVICE_ACCESS_PATHS.approval, {}, session);
     if (reply.status !== 200) throw new Error("Computer approval status was refused.");
     return approvalStatusSchema.parse(reply.body);
   }
 
   async devices(session: string): Promise<TrustedDevices | undefined> {
-    const proof = await this.#proof("devices", session);
+    const proof = await this.proof("devices", session);
     if (!proof) return;
-    const reply = await this.#request(DEVICE_ACCESS_PATHS.devices, proof, session);
+    const reply = await this.request(DEVICE_ACCESS_PATHS.devices, proof, session);
     if (reply.status === 401 || reply.status === 403) return;
     if (reply.status !== 200) throw new Error("Computer device list was refused.");
     return trustedDevicesSchema.parse(reply.body);
@@ -265,7 +154,7 @@ export class RemoteComputerPeer {
         CLI_TERMINAL_WRITE_FEATURE,
       ],
     };
-    const reply = await this.#request(ENVIRONMENT_HELLO_PATH, hello, session);
+    const reply = await this.request(ENVIRONMENT_HELLO_PATH, hello, session);
     if (reply.status === 404 || reply.status === 405)
       throw new RemoteComputerFailure("update_daemon");
     if (reply.status !== 200) throw new Error("Computer protocol negotiation was refused.");
@@ -280,9 +169,9 @@ export class RemoteComputerPeer {
 
   async workbench(session: string, operation: CliWorkbenchOperation): Promise<CliWorkbenchReply> {
     const catalog = operation.kind === "catalog";
-    const proof = await this.#proof(catalog ? "layout-read" : "observe", session);
+    const proof = await this.proof(catalog ? "layout-read" : "observe", session);
     if (!proof) throw new RemoteComputerFailure("device_revoked");
-    const reply = await this.#request(
+    const reply = await this.request(
       catalog ? CLI_WORKBENCH_CATALOG_PATH : CLI_WORKBENCH_SCREEN_PATH,
       { ...proof, ...(!catalog && { reference: operation.reference }) },
       session,
@@ -294,12 +183,12 @@ export class RemoteComputerPeer {
   }
 
   async terminalRecords(session: string): Promise<RelayStreamTunnel> {
-    const { signal, assertCurrent } = this.#options;
-    const proof = await this.#proof("observe", session);
+    const { signal, assertCurrent } = this.options;
+    const proof = await this.proof("observe", session);
     if (!proof) throw new RemoteComputerFailure("device_revoked");
     assertCurrent();
     const stream = await openStreamThroughRelay(
-      this.#target,
+      this.target,
       {
         path: CLI_TERMINAL_RELAY_PATH,
         body: JSON.stringify(proof),
@@ -342,15 +231,15 @@ export class RemoteComputerPeer {
     operation: AgentOperation,
     approvalAware: boolean,
   ): AsyncGenerator<AgentRecord> {
-    const { signal, assertCurrent } = this.#options;
+    const { signal, assertCurrent } = this.options;
     const writing = isAgentWrite(operation);
-    const proof = await this.#proof(writing ? "cli-agent-write" : "cli-agent-read", session);
+    const proof = await this.proof(writing ? "cli-agent-write" : "cli-agent-read", session);
     if (!proof) throw new RemoteComputerFailure("device_revoked");
     assertCurrent();
     let dispatched = false;
     try {
       const response = await requestThroughRelay(
-        this.#target,
+        this.target,
         {
           path: writing ? CLI_AGENT_WRITE_PATH : CLI_AGENT_READ_PATH,
           body: JSON.stringify({
@@ -401,11 +290,11 @@ export class RemoteComputerPeer {
     source: { id: string; generation: string },
     operation: TerminalWriteOperation,
   ): Promise<TerminalWriteResult> {
-    const proof = await this.#proof("cli-terminal-write", session);
+    const proof = await this.proof("cli-terminal-write", session);
     if (!proof) throw new RemoteComputerFailure("device_revoked");
     let dispatched = false;
     try {
-      const reply = await this.#request(
+      const reply = await this.request(
         CLI_TERMINAL_WRITE_PATH,
         { ...proof, generation, source, operation },
         session,
@@ -442,11 +331,11 @@ export class RemoteComputerPeer {
     generation: string,
     source: { id: string; generation: string },
   ): Promise<void> {
-    const proof = await this.#proof("runtime-update", session);
+    const proof = await this.proof("runtime-update", session);
     if (!proof) throw new RemoteComputerFailure("device_revoked");
     let reply: PeerReply;
     try {
-      reply = await this.#request(
+      reply = await this.request(
         REMOTE_RUNTIME_UPDATE_PATH,
         { ...proof, generation, source, admission: 1 },
         session,

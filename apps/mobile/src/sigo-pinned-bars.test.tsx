@@ -1,0 +1,462 @@
+import { act, createElement, useEffect, type ReactNode } from "react";
+import { createRoot } from "test-renderer";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  accountHome,
+  findAllText,
+  renderShell,
+  screenStackItems,
+  terminalChat,
+  terminalObserver,
+} from "./test/sigo-shell-harness.tsx";
+import { headerSubviews, stackItemHeader } from "./page-header/testing.ts";
+import { botDrafts, terminalDrafts } from "./terminal-drafts.ts";
+
+const SERVICE = new URL("https://sigo.example");
+
+interface MockState {
+  urlListeners: ((event: { url: string }) => void)[];
+  backHandlers: { handler: () => boolean; active: boolean }[];
+  splitLayout: { split: false } | { split: true; sidebarWidth: number };
+  pushHandler: ((push: unknown) => void) | undefined;
+  projectionChatAvailable: boolean;
+  /** Terminal addresses a fresh directory lists for `core-1`; `undefined` while no directory is ready. */
+  projectionAddresses: string[] | undefined;
+  observerMounts: number;
+  observerUnmounts: number;
+  botMounts: number;
+  botUnmounts: number;
+}
+
+const mocks = vi.hoisted((): MockState => ({
+  urlListeners: [],
+  backHandlers: [],
+  splitLayout: { split: false },
+  pushHandler: undefined,
+  projectionChatAvailable: false,
+  projectionAddresses: undefined,
+  observerMounts: 0,
+  observerUnmounts: 0,
+  botMounts: 0,
+  botUnmounts: 0,
+}));
+
+vi.mock("react-native", () => ({
+  BackHandler: {
+    addEventListener: vi.fn((_event: string, handler: () => boolean) => {
+      const entry = { handler, active: true };
+      mocks.backHandlers.push(entry);
+      return {
+        remove: () => {
+          entry.active = false;
+          const idx = mocks.backHandlers.indexOf(entry);
+          if (idx >= 0) mocks.backHandlers.splice(idx, 1);
+        },
+      };
+    }),
+  },
+  KeyboardAvoidingView: "KeyboardAvoidingView",
+  Linking: {
+    addEventListener: vi.fn((_event: string, listener: (event: { url: string }) => void) => {
+      mocks.urlListeners.push(listener);
+      return {
+        remove: () => {
+          const idx = mocks.urlListeners.indexOf(listener);
+          if (idx >= 0) mocks.urlListeners.splice(idx, 1);
+        },
+      };
+    }),
+    getInitialURL: vi.fn(async () => null),
+  },
+  Platform: { OS: "ios" },
+  StyleSheet: {
+    absoluteFill: { position: "absolute", left: 0, right: 0, top: 0, bottom: 0 },
+    create: <T,>(styles: T) => styles,
+    hairlineWidth: 1,
+  },
+  Text: "Text",
+  View: "View",
+  useWindowDimensions: () => ({ width: mocks.splitLayout.split ? 1024 : 390, height: 844 }),
+}));
+
+vi.mock("react-native-gesture-handler", () => ({
+  GestureHandlerRootView: "GestureHandlerRootView",
+}));
+
+vi.mock("react-native-safe-area-context", () => ({
+  SafeAreaProvider: "SafeAreaProvider",
+  SafeAreaView: "SafeAreaView",
+  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
+}));
+
+vi.mock("expo-notifications", () => ({
+  getLastNotificationResponse: vi.fn(() => null),
+}));
+
+vi.mock("./platform/theme/useThemeColors.ts", () => ({
+  useThemeColors: () => ({
+    surfaceCanvas: "#fff",
+    surfaceSidebar: "#f5f5f5",
+    surfaceTerminal: "#000",
+    fgSubtle: "#777",
+    line: "#ddd",
+  }),
+}));
+
+vi.mock("./platform/theme/ThemeProvider.tsx", () => ({
+  ThemeProvider: ({ children }: { children: ReactNode }) => children,
+}));
+
+vi.mock("./platform/theme/fonts.ts", () => ({
+  useAppFonts: () => true,
+}));
+
+vi.mock("./ui/infra/sheet-presence/SheetPresenceProvider.tsx", () => ({
+  SheetPresenceProvider: ({ children }: { children: ReactNode }) => children,
+}));
+
+vi.mock("./split/use-split-layout.ts", () => ({
+  useSplitLayout: () => mocks.splitLayout,
+}));
+
+vi.mock("./account/use-service-choice.ts", () => ({
+  useServiceChoice: () => ({
+    service: SERVICE,
+    choose: vi.fn(() => true),
+  }),
+}));
+
+vi.mock("./app-signals.ts", () => ({
+  AppSignalsContext: ({ children }: { children: ReactNode }) => children,
+  createAppSignals: () => ({ attach: () => () => undefined }),
+  useForeground: () => ({ active: true, resume: 0 }),
+  useKeyboardVisible: () => false,
+  useNetworkReconnect: () => ({ online: true, reconnectEpoch: 0 }),
+  usePushResponses: (_active: boolean, onPush: (push: unknown) => void) => {
+    mocks.pushHandler = onPush;
+    return { pending: false, failed: false, dismiss: vi.fn() };
+  },
+}));
+
+vi.mock("./inbox/inbox-screen.tsx", () => ({
+  useNow: () => 1_000,
+}));
+
+vi.mock("./inbox/quick-reply.tsx", () => ({
+  QuickReply: "QuickReply",
+}));
+
+vi.mock("./account/add-device.ts", () => ({
+  addThisPhone: vi.fn(),
+}));
+
+vi.mock("./account/computer-screen.tsx", () => ({
+  refusalMessages: {},
+}));
+
+vi.mock("./account/service-choice.ts", () => ({
+  loadServiceChoice: () => SERVICE,
+}));
+
+vi.mock("./security/access-scopes.ts", () => ({
+  bindMobileAccessQueries: vi.fn(),
+  clearMobileEnvironment: vi.fn(),
+  mobileAccess: { listen: () => () => undefined },
+  restoreMobileAccessFences: vi.fn(),
+}));
+
+vi.mock("./ui/index.ts", () => ({
+  Button: "Button",
+  Callout: "Callout",
+  Card: "Card",
+  EmptyState: "EmptyState",
+  FormScrollView: "FormScrollView",
+  GlassIconButton: "GlassIconButton",
+  Icon: "Icon",
+  IconButton: "IconButton",
+  Menu: "Menu",
+  supportsLiquidGlass: () => false,
+}));
+
+vi.mock("./account/pair-screen.tsx", () => ({
+  PairScreen: "PairScreen",
+}));
+
+vi.mock("./account/service-switch.tsx", () => ({
+  ServiceForm: "ServiceForm",
+}));
+
+vi.mock("./workspaces/workspace-join-sheet.tsx", () => ({
+  WorkspaceJoinSheet: "WorkspaceJoinSheet",
+}));
+
+vi.mock("./environment/relay.ts", () => ({
+  relayConnectionFor: () => ({ post: vi.fn(), stream: vi.fn(), access: undefined }),
+  reconnectMobileEnvironment: vi.fn(),
+}));
+
+vi.mock("./environment/environment-projection.ts", () => ({
+  useEnvironmentProjection: () => ({
+    state: mocks.projectionAddresses
+      ? {
+          refusal: undefined,
+          phase: "ready",
+          projection: {
+            directory: {
+              environmentId: "env-1",
+              name: "",
+              cores: [
+                {
+                  coreId: "core-1",
+                  name: "",
+                  terminals: mocks.projectionAddresses.map((address) => ({
+                    address,
+                    name: null,
+                    title: "",
+                    state: "live",
+                  })),
+                },
+              ],
+            },
+          },
+        }
+      : { refusal: undefined },
+    terminal: mocks.projectionChatAvailable
+      ? { state: "live", program: { key: "claude", agent: true }, chatHook: true, cwd: "/repo" }
+      : { state: "live", program: { key: "shell", agent: false }, chatHook: false, cwd: "/repo" },
+    reconnectNow: vi.fn(),
+  }),
+}));
+
+vi.mock("./account/account-home.tsx", () => ({
+  AccountHome: (props: Record<string, unknown>) => {
+    const onSignedIn = props.onSignedIn as (signedIn: boolean) => void;
+    useEffect(() => {
+      onSignedIn(true);
+    }, [onSignedIn]);
+    return createElement("MockAccountHome", props);
+  },
+}));
+
+vi.mock("./bots/bot-chat-screen.tsx", () => ({
+  BotChatScreen: (props: Record<string, unknown>) => {
+    useEffect(() => {
+      mocks.botMounts += 1;
+      return () => {
+        mocks.botUnmounts += 1;
+      };
+    }, []);
+    return createElement("MockBotChatScreen", props);
+  },
+}));
+
+vi.mock("./terminal-observer.tsx", () => ({
+  TerminalObserver: (props: Record<string, unknown>) => {
+    useEffect(() => {
+      mocks.observerMounts += 1;
+      return () => {
+        mocks.observerUnmounts += 1;
+      };
+    }, []);
+    return createElement("MockTerminalObserver", props);
+  },
+}));
+
+vi.mock("./terminal-chat.tsx", () => ({
+  hasChatSource: () => mocks.projectionChatAvailable,
+  TerminalChat: (props: Record<string, unknown>) => {
+    useEffect(() => {
+      mocks.observerMounts += 1;
+      return () => {
+        mocks.observerUnmounts += 1;
+      };
+    }, []);
+    return createElement("MockTerminalChat", props);
+  },
+}));
+
+beforeEach(() => {
+  mocks.urlListeners.length = 0;
+  mocks.backHandlers.length = 0;
+  mocks.splitLayout = { split: false };
+  mocks.pushHandler = undefined;
+  mocks.projectionChatAvailable = false;
+  mocks.observerMounts = 0;
+  mocks.observerUnmounts = 0;
+  mocks.botMounts = 0;
+  mocks.botUnmounts = 0;
+  terminalDrafts.clearAll();
+  botDrafts.clearAll();
+});
+
+afterEach(() => {
+  terminalDrafts.clearAll();
+  botDrafts.clearAll();
+});
+
+describe("Terminal native pinned bar (SIGO-661)", () => {
+  function openFromInbox(renderer: ReturnType<typeof createRoot>, address: string) {
+    act(() =>
+      (accountHome(renderer).props.onOpenTerminal as (...args: unknown[]) => void)(
+        { environmentId: "env-1", coreId: "core-1", address },
+        true,
+        "claude",
+        { folder: "sigo", computer: "MacBook" },
+      ),
+    );
+    return `terminal:${address}`;
+  }
+
+  function terminalItemHeader(renderer: ReturnType<typeof createRoot>) {
+    const item = screenStackItems(renderer)[1];
+    if (!item) throw new Error("Terminal stack item missing");
+    return stackItemHeader(renderer.container, item.props.screenId as string);
+  }
+
+  function centerText(renderer: ReturnType<typeof createRoot>) {
+    const center = headerSubviews(terminalItemHeader(renderer), "ScreenStackHeaderCenterView")[0];
+    const title = createRoot({ textComponentTypes: ["Text"] });
+    act(() => title.render((center?.props as { children: never }).children));
+    const text = findAllText(title).join("");
+    act(() => title.unmount());
+    return text;
+  }
+
+  it("declares a standard bar laid out above the terminal from the first frame, with the system back to Inbox", () => {
+    const { renderer } = renderShell();
+    openFromInbox(renderer, "t-bar");
+    const header = terminalItemHeader(renderer);
+    expect(header).toMatchObject({ hidden: false, title: "claude", largeTitle: false });
+    // Content laid out below the bar so the PTY grid is measured once, never under a translucent bar.
+    expect(header.translucent).toBe(false);
+    // System back button (titled by the root item "Inbox"), not a custom leading item.
+    expect(header.headerLeftBarButtonItems).toBeUndefined();
+    expect(header.hideBackButton).toBeUndefined();
+    expect(screenStackItems(renderer)[0]?.props.headerConfig).toEqual({
+      hidden: true,
+      title: "Inbox",
+    });
+    expect(centerText(renderer)).toContain("sigo · MacBook");
+    // The observer gets the same description to extend with More; it no longer draws a back button.
+    expect(terminalObserver(renderer)?.props.pageHeader).toMatchObject({
+      title: "claude",
+      contentBehindBar: false,
+    });
+    act(() => renderer.unmount());
+  });
+
+  it("hands Chat view the header with the view switch and no in-content header on phone", () => {
+    mocks.projectionChatAvailable = true;
+    const { renderer } = renderShell();
+    openFromInbox(renderer, "t-chat-bar");
+    const chat = terminalChat(renderer);
+    expect(chat?.props.header).toBeUndefined();
+    const pageHeader = chat?.props.pageHeader as { title: string; titleView: unknown };
+    expect(pageHeader.title).toBe("claude");
+    const title = createRoot({ textComponentTypes: ["Text"] });
+    act(() => title.render(pageHeader.titleView as never));
+    expect(
+      title.container.queryAll((node) => node.props.testID === "terminal-view-menu"),
+    ).toHaveLength(1);
+    act(() => title.unmount());
+    act(() => renderer.unmount());
+  });
+});
+
+describe("iPad split native pinned bars (SIGO-663)", () => {
+  function splitShell() {
+    mocks.splitLayout = { split: true, sidebarWidth: 340 };
+    return renderShell();
+  }
+
+  function openTerminal(renderer: ReturnType<typeof createRoot>, address: string) {
+    act(() =>
+      (accountHome(renderer).props.onOpenTerminal as (...args: unknown[]) => void)(
+        { environmentId: "env-1", coreId: "core-1", address },
+        true,
+        "claude",
+        { folder: "sigo", computer: "MacBook" },
+      ),
+    );
+  }
+
+  function detailItem(renderer: ReturnType<typeof createRoot>, prefix: string) {
+    const item = screenStackItems(renderer).find((node) =>
+      String(node.props.screenId).startsWith(prefix),
+    );
+    if (!item) throw new Error(`${prefix} detail item missing`);
+    return item;
+  }
+
+  it("pins a large-title Inbox bar over the sidebar and an empty bar over Select a terminal", () => {
+    const { renderer } = splitShell();
+    expect(stackItemHeader(renderer.container, "sidebar")).toMatchObject({
+      hidden: false,
+      title: "Inbox",
+      largeTitle: true,
+    });
+    // The sidebar pages refine the column bar (search, filter, Settings) through the slot.
+    const sidebarItem = screenStackItems(renderer).find(
+      (item) => item.props.screenId === "sidebar",
+    );
+    expect(sidebarItem?.queryAll((node) => node.type === "MockAccountHome")).toHaveLength(1);
+
+    const empty = stackItemHeader(renderer.container, "detail-empty");
+    expect(empty).toMatchObject({ hidden: false, largeTitle: false, hideBackButton: true });
+    expect(
+      renderer.container.queryAll((node) => node.props.testID === "split-detail-empty").length,
+    ).toBeGreaterThan(0);
+    act(() => renderer.unmount());
+  });
+
+  it("pins the phone Terminal description over the detail column without a back button", () => {
+    const { renderer } = splitShell();
+    openTerminal(renderer, "t-split-bar");
+    const header = detailItem(renderer, "terminal").props.headerConfig as Record<string, unknown>;
+    expect(header).toMatchObject({
+      hidden: false,
+      title: "claude",
+      largeTitle: false,
+      hideBackButton: true,
+      translucent: false,
+    });
+    expect(header.headerLeftBarButtonItems).toBeUndefined();
+    // The observer extends the same description with More instead of drawing an in-content header.
+    expect(terminalObserver(renderer)?.props.pageHeader).toMatchObject({
+      title: "claude",
+      contentBehindBar: false,
+    });
+    expect(
+      renderer.container.queryAll((node) => node.props.testID === "split-detail-empty"),
+    ).toHaveLength(0);
+    act(() => renderer.unmount());
+  });
+
+  it("hands Chat view its native bar description in the detail column instead of an in-content header", () => {
+    mocks.projectionChatAvailable = true;
+    const { renderer } = splitShell();
+    openTerminal(renderer, "t-split-chat");
+    const chat = terminalChat(renderer);
+    expect(chat?.props.header).toBeUndefined();
+    expect(chat?.props.pageHeader).toMatchObject({ title: "claude" });
+    act(() => renderer.unmount());
+  });
+
+  it("pins the Bot chat bar over the detail column without a back button", () => {
+    const { renderer } = splitShell();
+    act(() =>
+      (accountHome(renderer).props.onOpenBot as (...args: unknown[]) => void)(
+        { environmentId: "env-1", botId: "bot-7" },
+        "MacBook",
+        true,
+      ),
+    );
+    expect(detailItem(renderer, "bot").props.headerConfig).toMatchObject({
+      hidden: false,
+      title: "Bot",
+      hideBackButton: true,
+    });
+    act(() => renderer.unmount());
+  });
+});

@@ -2,26 +2,27 @@ import { ArrowUp, AtSign, ImagePlus, Plus, Square } from "lucide-react";
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import type * as React from "react";
 
+import { COMPOSER_CONTROLS, MENTION, SEARCH_DELAY_MS, SLOT } from "./chat-composer-constants.ts";
+import { CHAT_IMAGE_TYPES, ComposerImages, useComposerImages } from "./chat-composer-images.tsx";
+import type {
+  ChatComposerOptions,
+  ChatComposerSlotProps,
+  ChatHandBack,
+} from "./chat-composer-options.ts";
 import {
-  CHAT_IMAGE_TYPES,
-  ComposerImages,
-  useComposerImages,
-  type AttachChatImage,
-} from "./chat-composer-images.tsx";
+  PASTE_COLLAPSE_CHARS,
+  PASTE_COLLAPSE_LINES,
+  PASTED,
+  pastedLabel,
+} from "./chat-composer-paste.ts";
 import {
   CommandPicker,
   FilePicker,
   useCommandMenu,
   type ChatFileMatch,
-  type ListChatCommands,
-  type SearchChatFiles,
 } from "./chat-composer-pickers.tsx";
-import {
-  ChatSettingMenus,
-  type ChatSetting,
-  type SetChatSetting,
-} from "./chat-composer-settings.tsx";
-import { ChatUsageRing, type ChatUsage } from "./chat-usage-ring.tsx";
+import { ChatSettingMenus } from "./chat-composer-settings.tsx";
+import { ChatUsageRing } from "./chat-usage-ring.tsx";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -30,67 +31,6 @@ import {
 } from "./dropdown-menu.tsx";
 import { cn } from "./lib/utils.ts";
 import { Spinner } from "./spinner.tsx";
-
-// `@` at the start or after a space, then the typed part up to the caret.
-const MENTION = /(?:^|\s)@([^\s@]*)$/;
-const SEARCH_DELAY_MS = 120;
-/** Elements in the composer box that keep their own press: everything else focuses the text. */
-const COMPOSER_CONTROLS =
-  "button, a, input, textarea, select, label, [role='listbox'], [role='menu'], [role='option']";
-// A paste this long stands in the draft as `[Pasted text #1 +42 lines]`, like Claude Code's own input, and goes out
-// in full. shortcut: thresholds picked by feel, not taken from Claude Code; tune if they feel off.
-const PASTE_COLLAPSE_CHARS = 800;
-const PASTE_COLLAPSE_LINES = 10;
-const PASTED = /\[Pasted text #(\d+)[^\]]*\]/g;
-
-/** The draft's stand-in for a long paste. */
-function pastedLabel(id: number, text: string): string {
-  const lines = text.split("\n").length;
-  return `[Pasted text #${id} ${lines > 1 ? `+${lines} lines` : `${text.length} chars`}]`;
-}
-
-/** The Send slot's 32px capsule, shared by Send and Stop. */
-const SLOT =
-  "grid size-8 flex-none place-items-center rounded-capsule border-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-offset-2 focus-visible:ring-offset-surface-popover";
-
-/** What the composer can do beyond typing; each part is left out when its callback is missing. */
-/** A sent message the agent put back into its input: the stream's entry for it, and its text. */
-interface ChatHandBack {
-  readonly id: string;
-  readonly text: string;
-}
-
-interface ChatComposerOptions {
-  /** The agent the draft goes to, named in the box (default `claude`). */
-  agentName?: string | undefined;
-  /** Files for the `@` picker; without it, `@` is plain text. */
-  searchFiles?: SearchChatFiles | undefined;
-  /** Uploads an image pasted, dropped or picked into the composer; without it, images are not taken. */
-  attachImage?: AttachChatImage | undefined;
-  /** Why this agent takes no images: the `+` menu shows Attach image greyed out with it. */
-  imagesRefused?: string | undefined;
-  /** The agent's commands for the `/` menu; without it, `/` is plain text. */
-  listCommands?: ListChatCommands | undefined;
-  /**
-   * Stops the agent's turn; given while it works, an empty draft shows Stop in the Send slot (decision 0108). Resolves
-   * with the message the agent handed back when Stop came before its answer, which goes back into the draft (decision
-   * 0119 §8).
-   */
-  onStop?: (() => Promise<ChatHandBack | undefined>) | undefined;
-  /**
-   * The agent's settings, one selector each in the row under the box (decisions 0109, 0114, 0119); with `onSetting` to
-   * switch them. While the agent works (`onStop` given) they wait until it is idle.
-   */
-  settings?: readonly ChatSetting[] | undefined;
-  onSetting?: SetChatSetting | undefined;
-  /** The agent's limits as it last reported them: a ring at the end of the row under the box (decision 0119, ADR-0053). */
-  usage?: ChatUsage | undefined;
-  /**
-   * What the agent suggests sending next (decision 0127): the empty field shows it in place of its placeholder, and Tab
-   * takes it into the draft, as in Claude Code's own input.
-   */
-  suggestion?: string | undefined;
-}
 
 /**
  * A one-row box (decision 0119): `+`, the draft, then Send (or Stop); images and an open question sit above the row
@@ -115,14 +55,7 @@ function ChatComposer({
   suggestion,
   question,
   refused,
-}: ChatComposerOptions & {
-  onSend: (text: string) => void | Promise<boolean>;
-  onTerminal?: (() => void) | undefined;
-  /** A request waiting on the user, above the text field and a hairline (decision 0117). */
-  question?: React.ReactNode;
-  /** While set, sending is refused and this is the placeholder, such as `Pick an option to continue`. */
-  refused?: string | undefined;
-}) {
+}: ChatComposerOptions & ChatComposerSlotProps) {
   const [draft, setDraft] = useState("");
   const [stopping, setStopping] = useState(false);
   const [caret, setCaret] = useState(0);

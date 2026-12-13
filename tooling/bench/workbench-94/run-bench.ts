@@ -9,147 +9,46 @@
 //   node tooling/bench/workbench-94/run-bench.ts --smoke
 // Formal baseline / verification sampling:
 //   node tooling/bench/workbench-94/run-bench.ts --out .scratch/workbench-94/baseline
-import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 
-import type { ElectronApplication, Page } from "@playwright/test";
+import type { ElectronApplication } from "@playwright/test";
 
 import { launchDesktop } from "../../tests/desktop-fixture.ts";
 import { startAttachProxy, type AttachProxy } from "./attach-proxy.ts";
 import { renderWorkbench94ComparisonMarkdown } from "./compare.ts";
 import { startIsolatedWorkbench94, type IsolatedWorkbench94 } from "./isolated-workbench.ts";
-import {
-  resolveDesktopProcessMap,
-  summarizePanelCommits,
-  summarizeStageWindow,
-} from "./metrics.ts";
+import { resolveDesktopProcessMap } from "./metrics.ts";
 import {
   detectConnectedDisplays,
   detectHostMetadata,
-  sampleHostDaemonUnixSockets,
   startDesktopResourceMonitor,
 } from "./os-sampler.ts";
 import {
   enableFocusEmulation,
-  focusEchoPaneInput,
   installWorkbenchStageProbe,
-  measureEchoPaneKeyToPixel,
-  measureForegroundKeyStages,
-  measureRafIntervals,
   placeWindowOnDisplay,
   proveEchoPtyPath,
   readRuntimeTopology,
-  readStageProbeAndPanelCommits,
   readVerifiedDomTopology,
-  resetInPageStageProbe,
-  verifyForegroundCjkInteractive,
 } from "./page-probe.ts";
 import {
   parseBenchCliOptions,
   renderWorkbench94MarkdownReport,
   resolveRefreshTargets,
   workbench94ReportSchema,
-  type K2pTierResult,
   type Workbench94Report,
   type WorkloadMeasurement,
 } from "./report.ts";
-import { computeEffectiveWorkloadRates } from "./workloads.ts";
-
-const HERE = import.meta.dirname;
-const REPO_DIR = resolve(HERE, "../../..");
-const K2P_CLI = resolve(HERE, "../key-to-pixel/cli.ts");
-
-function verifyBuiltArtifacts(): void {
-  const required = [
-    "apps/desktop/dist/main.js",
-    "apps/cli/dist-bin/sigo",
-    "apps/web/dist/index.html",
-  ];
-  const missing = required.filter((rel) => !existsSync(join(REPO_DIR, rel)));
-  if (missing.length > 0) {
-    throw new Error(
-      `Missing built artifacts (${missing.join(", ")}). Run \`pnpm build:e2e\` in this checkout first.`,
-    );
-  }
-  // Ensure Electron's first-run binary extraction completes before `launchDesktop` captures stdout of `require("electron")`.
-  if (!process.env.SIGO_TEST_DESKTOP_EXECUTABLE) {
-    execFileSync(process.execPath, ["-e", 'require("electron")'], {
-      cwd: join(REPO_DIR, "apps/desktop"),
-      stdio: ["ignore", "ignore", "inherit"],
-    });
-  }
-}
-
-function verifyKeyToPixelPermissions(): void {
-  execFileSync(process.execPath, [K2P_CLI, "preflight"], {
-    cwd: REPO_DIR,
-    stdio: ["ignore", "pipe", "inherit"],
-  });
-}
-
-/**
- * Wait until every pane is mounted: before ADR-0049 every Tab keeps its DOM (count Tabs, cards, canvases, exit bars); with the
- * workbench runtime (SIGO-530) only the shown Tab has DOM and every live terminal is mounted in the runtime instead.
- */
-async function waitForMountedTopology(
-  page: Page,
-  expected: {
-    readonly tabs: number;
-    readonly panes: number;
-    readonly liveCanvases: number;
-    readonly exitBars: number;
-  },
-  timeoutMs = 45_000,
-): Promise<Awaited<ReturnType<typeof readVerifiedDomTopology>>> {
-  const deadline = Date.now() + timeoutMs;
-  const read = async () => ({
-    ...(await readVerifiedDomTopology(page)),
-    ...(await readRuntimeTopology(page)),
-  });
-  let last = await read();
-  while (
-    last.runtimeMounted === null
-      ? last.mountedTabPanels !== expected.tabs ||
-        last.mountedPaneCards !== expected.panes ||
-        last.mountedSurfaceCanvases !== expected.liveCanvases ||
-        last.mountedExitBars !== expected.exitBars
-      : last.runtimeMounted !== expected.liveCanvases
-  ) {
-    if (Date.now() >= deadline) {
-      throw new Error(
-        `Timed out waiting for ${expected.tabs} Tabs / ${expected.panes} panes (${expected.liveCanvases} canvases + ${expected.exitBars} exit bars); observed ${last.mountedTabPanels} Tabs / ${last.mountedPaneCards} panes (${last.mountedSurfaceCanvases} canvases + ${last.mountedExitBars} exit bars), runtime mounted ${last.runtimeMounted ?? "n/a"}.`,
-      );
-    }
-    await new Promise((r) => setTimeout(r, 150));
-    last = await read();
-  }
-  return last;
-}
-
-/** Terminals mounted right now: runtime-mounted (ADR-0049) or, before the runtime, live surface canvases in the DOM. */
-async function mountedTerminalCount(page: Page): Promise<number> {
-  const { runtimeMounted } = await readRuntimeTopology(page);
-  if (runtimeMounted !== null) return runtimeMounted;
-  return (await readVerifiedDomTopology(page)).mountedSurfaceCanvases;
-}
-
-/** Background Presize settles in about 10 s for ~90 terminals (SIGO-530 notes): wait until no new address is presized for 3 s. */
-async function waitForPresizeSettled(page: Page, timeoutMs = 60_000): Promise<number> {
-  const deadline = Date.now() + timeoutMs;
-  let last = (await readRuntimeTopology(page)).presized;
-  let stableSince = Date.now();
-  while (Date.now() - stableSince < 3_000 && Date.now() < deadline) {
-    await new Promise((r) => setTimeout(r, 250));
-    const now = (await readRuntimeTopology(page)).presized;
-    if (now !== last) {
-      last = now;
-      stableSince = Date.now();
-    }
-  }
-  return last;
-}
+import {
+  mountedTerminalCount,
+  REPO_DIR,
+  verifyBuiltArtifacts,
+  verifyKeyToPixelPermissions,
+  waitForMountedTopology,
+  waitForPresizeSettled,
+} from "./run-bench/setup.ts";
+import { runWorkload } from "./run-bench/workload.ts";
 
 async function main(): Promise<void> {
   const options = parseBenchCliOptions(process.argv.slice(2));
@@ -281,127 +180,23 @@ async function main(): Promise<void> {
     const workloadResults: WorkloadMeasurement[] = [];
 
     for (const workloadId of options.workloads) {
-      console.error(`[workbench-94] Running workload "${workloadId}"...`);
-      await placeWindowOnDisplay(app, refreshPlan.retinaDisplay, options.windowPt);
-      await focusEchoPaneInput(page, echoPaneId);
-
-      wb.setWorkloadMode(workloadId);
-      await page.waitForTimeout(450);
-
-      // Phase A: Steady-state CPU, Physical footprint, Unix sockets, panel commits, and longtask sampling.
-      // The rAF probe runs in its own window after the CPU window: a rAF loop keeps the renderer and GPU producing frames,
-      // so sampling CPU during it measured the probe itself (+0.7..+3 pp; SIGO-524 follow-up B1).
-      await resetInPageStageProbe(page);
-      const beforeProbe = await readStageProbeAndPanelCommits(page);
-      const countersBefore = wb.readWorkloadCounters();
-      const startedAt = Date.now();
-      const resourceMonitor = startDesktopResourceMonitor(processMap, options.cpuSampleIntervalMs);
-
-      await page.waitForTimeout(options.steadyDurationMs);
-      const countersAfter = wb.readWorkloadCounters();
-      const afterProbe = await readStageProbeAndPanelCommits(page);
-      const elapsedMs = Math.max(1, Date.now() - startedAt);
-      const processes = await resourceMonitor.stop();
-      const rafIntervals = await measureRafIntervals(page, options.steadyDurationMs);
-      // Host daemon connects to the counting proxy, which holds the matching connections to the core one-to-one.
-      const unixSockets = await sampleHostDaemonUnixSockets({
-        hostDaemonPid: processMap.hostDaemonPid,
-        hostCorePid: proxy.pid,
-        hostSocketPath: proxy.socketPath,
-      });
-      const attach = { ...proxy.snapshot(), mountedTerminals: await mountedTerminalCount(page) };
-
-      const effectiveRates = computeEffectiveWorkloadRates({
-        elapsedMs,
-        neighborFramesDelta: Math.max(
-          0,
-          countersAfter.neighbor.frames - countersBefore.neighbor.frames,
-        ),
-        neighborBytesDelta: Math.max(
-          0,
-          countersAfter.neighbor.bytes - countersBefore.neighbor.bytes,
-        ),
-        agentTitleEventsDelta: Math.max(
-          0,
-          countersAfter.totalAgentTitleEvents - countersBefore.totalAgentTitleEvents,
-        ),
-      });
-
-      const panelCommits = summarizePanelCommits(
-        beforeProbe.panelCommits,
-        afterProbe.panelCommits,
-        elapsedMs,
+      workloadResults.push(
+        await runWorkload({
+          page,
+          app,
+          workloadId,
+          echoPaneId,
+          echoTerminal,
+          workbench: wb,
+          options,
+          refreshPlan,
+          k2pTargetsForRun,
+          processMap,
+          proxy,
+          sigoCommit: hostMeta.sigoCommit,
+          repoDir: REPO_DIR,
+        }),
       );
-      const stage = summarizeStageWindow({
-        elapsedMs,
-        submits: afterProbe.submits,
-        longTasks: afterProbe.longTasks,
-        rafIntervals,
-      });
-
-      // Phase B: Foreground key-stage timing and (on neighbor-cjk-flood) mixed CJK + ASCII delivery & rendering check.
-      const keyStages = await measureForegroundKeyStages(page, echoPaneId, options.keyStageSamples);
-
-      let foregroundCjkCheck = null;
-      if (workloadId === "neighbor-cjk-flood") {
-        foregroundCjkCheck = await verifyForegroundCjkInteractive(page, echoPaneId, () =>
-          wb.readTerminalScreen(echoTerminal),
-        );
-        if (!foregroundCjkCheck.passed) {
-          throw new Error(
-            `Foreground CJK verification failed during neighbor-cjk-flood: ${JSON.stringify(foregroundCjkCheck)}`,
-          );
-        }
-      }
-
-      // Phase C: ScreenCaptureKit `key-to-pixel` latency under active workload across target refresh rates.
-      const keyToPixel: K2pTierResult[] = [];
-      if (!options.skipK2p) {
-        for (const target of k2pTargetsForRun) {
-          const k2pOut = join(
-            options.outDir,
-            "key-to-pixel",
-            `${workloadId}-${target.requestedHz}hz.json`,
-          );
-          const k2pResult = await measureEchoPaneKeyToPixel({
-            app,
-            page,
-            mainPid: processMap.mainPid,
-            echoPaneId,
-            target,
-            windowPt: options.windowPt,
-            samples: options.k2pSamples,
-            warmup: options.k2pWarmup,
-            driver: options.k2pDriver,
-            selectInputSource: options.selectInputSource,
-            outputJsonPath: k2pOut,
-            repoDir: REPO_DIR,
-            sigoCommit: hostMeta.sigoCommit,
-            workloadId,
-          });
-          keyToPixel.push(k2pResult);
-        }
-        await placeWindowOnDisplay(app, refreshPlan.retinaDisplay, options.windowPt, {
-          stealFocus: options.k2pDriver === "hid",
-        });
-      }
-
-      wb.setWorkloadMode("idle");
-      await page.waitForTimeout(250);
-
-      workloadResults.push({
-        id: workloadId,
-        steadyDurationMs: elapsedMs,
-        effectiveRates,
-        processes,
-        unixSockets,
-        attach,
-        panelCommits,
-        stage,
-        keyStages,
-        keyToPixel,
-        foregroundCjkCheck,
-      });
     }
 
     const finalDom = await readVerifiedDomTopology(page);

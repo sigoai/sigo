@@ -1,7 +1,6 @@
 import {
   computeReconnectDelay,
   CoreIdentityChangedError,
-  CoreRpcError,
   CoreRpcSession,
   CoreSessionError,
   DEFAULT_IDLE_HEARTBEAT_MS,
@@ -10,108 +9,38 @@ import {
   DEFAULT_RECONNECT_JITTER_RATIO,
   DEFAULT_RECONNECT_MAX_DELAY_MS,
   DEFAULT_RPC_TIMEOUT_MS,
-  isCoreRpcTimeout,
-  readSessionDirectory,
-  type CoreHeartbeatEvent,
   type CoreSessionErrorStage,
 } from "@sigo/hc-rpc";
 
-import type {
-  CorePowerEventKind,
-  DirectoryFreshness,
-  LocalCoreConnectionState,
-  LocalCoreStatus,
-} from "../contract.ts";
+import type { CorePowerEventKind, DirectoryFreshness, LocalCoreStatus } from "../contract.ts";
 import type { CoreLogRecordInput } from "./core-log.ts";
+import { readManagedDirectory, type DirectoryReadHost } from "./local-core-directory.ts";
+import { LocalCoreEntryPool } from "./local-core-entry-pool.ts";
+import {
+  handleHeartbeat,
+  handleIdentityChanged,
+  handleSessionClose,
+  type CoreEventHandlerHost,
+} from "./local-core-events.ts";
+import {
+  readEnvPositiveInt,
+  type CoreIdentityChangedEvent,
+  type LocalCoreManagerOptions,
+  type LocalCoreSessionOpenedEvent,
+  type LocalCoreStatusChangedEvent,
+  type ManagedCoreEntry,
+  type ManagedDirectorySnapshot,
+} from "./local-core-manager-types.ts";
+import { notifyPower, type CorePowerHost } from "./local-core-power.ts";
 
-export interface CoreIdentityChangedEvent {
-  readonly path: string;
-  readonly expectedCoreId: string;
-  readonly actualCoreId: string | undefined;
-  readonly generation: number;
-}
-
-export interface LocalCoreSessionOpenedEvent {
-  readonly path: string;
-  readonly session: CoreRpcSession;
-  readonly generation: number;
-  readonly recovered: boolean;
-  readonly status: LocalCoreStatus;
-}
-
-export interface LocalCoreStatusChangedEvent {
-  readonly path: string;
-  readonly coreId: string | undefined;
-  readonly status: LocalCoreStatus;
-}
-
-export interface LocalCoreManagerOptions {
-  /** Single RPC timeout for directory read (`terminal.list`), defaults to 3000ms. */
-  directoryTimeoutMs?: number;
-  /** Inactivity duration before triggering an independent active probe (ms), defaults to 15000ms. */
-  idleHeartbeatMs?: number;
-  /** Independent active probe timeout (ms), defaults to 2000ms. */
-  probeTimeoutMs?: number;
-  /** Exponential backoff base delay for reconnects (ms), defaults to 1000ms. */
-  reconnectBaseDelayMs?: number;
-  /** Exponential backoff cap for reconnects (ms), defaults to 30000ms. */
-  reconnectMaxDelayMs?: number;
-  /** Reconnect backoff jitter ratio (0 to 1), defaults to 0.25. */
-  reconnectJitterRatio?: number;
-  /** Injectable PRNG (for unit tests). */
-  random?: () => number;
-  /** Injectable clock (for unit tests). */
-  now?: () => number;
-  /** Structured connection diagnostic callback (wired by Host daemon to `CoreLog.record`). */
-  onDiagnostic?: (event: CoreLogRecordInput) => void;
-  /** Notification callback when reconnect or probe detects a permanent `core.id` change. */
-  onIdentityChanged?: (event: CoreIdentityChangedEvent) => void;
-}
-
-export interface ManagedDirectorySnapshot {
-  readonly path: string;
-  readonly session: CoreRpcSession;
-  readonly coreId: string;
-  readonly coreName: string | null;
-  readonly directory: unknown;
-  readonly status: LocalCoreStatus;
-}
-
-interface CachedDirectory {
-  readonly coreId: string;
-  readonly coreName: string | null;
-  readonly directory: unknown;
-  readonly syncedAt: number;
-}
-
-interface ManagedCoreEntry {
-  readonly path: string;
-  session: CoreRpcSession | undefined;
-  connecting: Promise<CoreRpcSession> | undefined;
-  reconnectTimer: ReturnType<typeof setTimeout> | undefined;
-  generation: number;
-  expectedCoreId: string | undefined;
-  identityLocked: boolean;
-  hadConnected: boolean;
-  state: LocalCoreConnectionState;
-  freshness: DirectoryFreshness;
-  attempt: number;
-  nextRetryAt: number | null;
-  lastRecoveredAt: number | null;
-  lastDirectoryAll: CachedDirectory | undefined;
-  lastDirectoryLive: CachedDirectory | undefined;
-  lastProjectedAt: number | null;
-  lastErrorStage: CoreSessionErrorStage | null;
-  lastErrorCode: string | null;
-}
-
-function readEnvPositiveInt(name: string): number | undefined {
-  const raw = process.env[name];
-  if (!raw) return undefined;
-  const parsed = Number(raw);
-  if (!Number.isFinite(parsed) || parsed <= 0) return undefined;
-  return Math.floor(parsed);
-}
+export type {
+  CoreIdentityChangedEvent,
+  LocalCoreManagerOptions,
+  LocalCoreSessionOpenedEvent,
+  LocalCoreStatusChangedEvent,
+  ManagedDirectorySnapshot,
+} from "./local-core-manager-types.ts";
+export type { CachedDirectory } from "./local-core-manager-types.ts";
 
 /**
  * Long-lived local core control session and automatic recovery state machine (SIGO-256 / SIGO-257):
@@ -124,9 +53,8 @@ function readEnvPositiveInt(name: string): number | undefined {
  * - Strictly verifies permanent `core.id` identity on reconnect and advances `generation`, rejecting replies and events from prior generations.
  */
 export class LocalCoreSessionManager {
-  readonly #entries = new Map<string, ManagedCoreEntry>();
+  readonly #pool: LocalCoreEntryPool;
   readonly #sessionOpenedListeners = new Set<(event: LocalCoreSessionOpenedEvent) => void>();
-  readonly #statusChangedListeners = new Set<(event: LocalCoreStatusChangedEvent) => void>();
   readonly #directoryTimeoutMs: number;
   readonly #idleHeartbeatMs: number;
   readonly #probeTimeoutMs: number;
@@ -142,6 +70,7 @@ export class LocalCoreSessionManager {
   #closed = false;
 
   constructor(options: LocalCoreManagerOptions = {}) {
+    this.#pool = new LocalCoreEntryPool(() => this.#suspended);
     this.#directoryTimeoutMs = options.directoryTimeoutMs ?? DEFAULT_RPC_TIMEOUT_MS;
     this.#idleHeartbeatMs =
       options.idleHeartbeatMs ??
@@ -180,10 +109,7 @@ export class LocalCoreSessionManager {
 
   /** Subscribe to local core session state and directory freshness changes (used by shared `EnvironmentProjection` to push status events). */
   onStatusChanged(listener: (event: LocalCoreStatusChangedEvent) => void): () => void {
-    this.#statusChangedListeners.add(listener);
-    return () => {
-      this.#statusChangedListeners.delete(listener);
-    };
+    return this.#pool.onStatusChanged(listener);
   }
 
   /** Ensure a long-lived `CoreRpcSession` is established for a local core socket (without calling `terminal.list`). */
@@ -191,15 +117,14 @@ export class LocalCoreSessionManager {
     path: string,
     signal?: AbortSignal,
   ): Promise<{ session: CoreRpcSession; status: LocalCoreStatus }> {
-    const entry = this.#ensureEntry(path);
+    const entry = this.#pool.ensureEntry(path);
     const session = await this.#ensureSession(entry, signal);
-    return { session, status: this.#toStatus(entry) };
+    return { session, status: this.#pool.toStatus(entry) };
   }
 
   /** Get the currently open long-lived session for a socket without triggering a connection. */
   getOpenSession(path: string): CoreRpcSession | undefined {
-    const entry = this.#entries.get(path);
-    return entry?.session && entry.session.state === "open" ? entry.session : undefined;
+    return this.#pool.getOpenSession(path);
   }
 
   /** Find an open long-lived session by permanent `coreId` (for shared projection addressing without relying on `terminal.list` cache). */
@@ -207,14 +132,7 @@ export class LocalCoreSessionManager {
     activePaths: readonly string[],
     coreId: string,
   ): { path: string; session: CoreRpcSession; status: LocalCoreStatus } | undefined {
-    const allowed = new Set(activePaths);
-    for (const [path, entry] of this.#entries) {
-      if (!allowed.has(path)) continue;
-      const session = entry.session;
-      if (!session || session.state !== "open" || session.coreId !== coreId) continue;
-      return { path, session, status: this.#toStatus(entry) };
-    }
-    return undefined;
+    return this.#pool.getOpenSessionByCoreId(activePaths, coreId);
   }
 
   /** Sync directory freshness, last sync time, and non-fatal stream/backfill degradation state from shared event projection. */
@@ -227,111 +145,32 @@ export class LocalCoreSessionManager {
       errorCode?: string | null;
     } = {},
   ): LocalCoreStatus | undefined {
-    const entry = this.#entries.get(path);
-    if (!entry) return undefined;
-    entry.freshness = freshness;
-    if (options.syncedAt !== undefined) {
-      entry.lastProjectedAt = options.syncedAt;
-    }
-    if (options.errorStage !== undefined) {
-      entry.lastErrorStage = options.errorStage;
-    }
-    if (options.errorCode !== undefined) {
-      entry.lastErrorCode = options.errorCode;
-    }
-    const status = this.#toStatus(entry);
-    this.#emitStatusChanged(entry, status);
-    return status;
+    return this.#pool.updateProjectionFreshness(path, freshness, options);
   }
 
   /** Read the current managed session status summary for a socket. */
   status(path: string): LocalCoreStatus | undefined {
-    const entry = this.#entries.get(path);
-    return entry ? this.#toStatus(entry) : undefined;
+    return this.#pool.status(path);
   }
 
   /** List status summaries for all managed sockets. */
   statuses(): ReadonlyMap<string, LocalCoreStatus> {
-    const result = new Map<string, LocalCoreStatus>();
-    for (const [path, entry] of this.#entries) {
-      result.set(path, this.#toStatus(entry));
-    }
-    return result;
+    return this.#pool.statuses();
   }
 
   /** Remove old socket sessions no longer present in the active source list. */
   prune(activePaths: readonly string[]): void {
-    const keep = new Set(activePaths);
-    for (const [path, entry] of this.#entries) {
-      if (keep.has(path)) continue;
-      this.#clearReconnectTimer(entry);
-      const session = entry.session;
-      entry.session = undefined;
-      this.#entries.delete(path);
-      session?.close("Core socket removed from active sources.");
+    for (const session of this.#pool.prune(activePaths)) {
+      session.close("Core socket removed from active sources.");
     }
   }
 
-  /**
-   * Handle system suspend/resume power events reported by the desktop main process:
-   * - `suspend`: pause all heartbeats and backoff timers without counting consecutive failures.
-   * - `resume`: clear sleep backoff penalties and immediately probe all managed local core sessions.
-   */
-  async notifyPower(
+  /** Handle system suspend/resume power events reported by the desktop main process. */
+  notifyPower(
     event: CorePowerEventKind,
-    _at: number = this.#now(),
+    at: number = this.#now(),
   ): Promise<"suspended" | "probing" | "idle"> {
-    if (this.#closed) return "idle";
-    const activeSockets = [...this.#entries.keys()];
-    if (event === "suspend") {
-      this.#suspended = true;
-      for (const entry of this.#entries.values()) {
-        this.#clearReconnectTimer(entry);
-        entry.nextRetryAt = null;
-        entry.session?.pauseHeartbeat();
-      }
-      if (activeSockets.length > 0) {
-        this.#emitDiagnostic({
-          kind: "degraded",
-          scope: "local_core",
-          stage: "heartbeat",
-          code: "power_suspend",
-          outcome: "suspended",
-          sockets: activeSockets,
-        });
-      }
-      return "suspended";
-    }
-
-    this.#suspended = false;
-    if (activeSockets.length === 0) return "idle";
-
-    this.#emitDiagnostic({
-      kind: "degraded",
-      scope: "local_core",
-      stage: "heartbeat",
-      code: "power_resume",
-      outcome: "probing",
-      sockets: activeSockets,
-    });
-
-    await Promise.allSettled(
-      [...this.#entries.values()].map(async (entry) => {
-        if (entry.identityLocked) return;
-        const session = entry.session;
-        if (session && session.state === "open") {
-          const alive = await session.resumeHeartbeat({ probe: true });
-          if (alive || entry.identityLocked || this.#suspended || this.#closed) return;
-        }
-        // Session already disconnected or probe failed on wake: clear pre-sleep failure penalty and immediately recheck/reconnect.
-        this.#clearReconnectTimer(entry);
-        entry.attempt = 0;
-        entry.nextRetryAt = null;
-        await this.#attemptReconnect(entry, false);
-      }),
-    );
-
-    return "probing";
+    return notifyPower(this.#powerHost(), event, at);
   }
 
   /** Get an open, live long-lived session and latest cached snapshot for a socket without issuing `terminal.list`. */
@@ -339,168 +178,20 @@ export class LocalCoreSessionManager {
     activePaths: readonly string[],
     coreId: string,
   ): ManagedDirectorySnapshot | undefined {
-    const allowed = new Set(activePaths);
-    for (const [path, entry] of this.#entries) {
-      if (!allowed.has(path)) continue;
-      const session = entry.session;
-      if (!session || session.state !== "open" || session.coreId !== coreId) continue;
-      const cached = this.#cachedFor(entry, session.coreId, true);
-      if (!cached) continue;
-      return {
-        path,
-        session,
-        coreId: session.coreId,
-        coreName: session.coreName,
-        directory: cached.directory,
-        status: this.#toStatus(entry),
-      };
-    }
-    return undefined;
+    return this.#pool.getOpenByCoreId(activePaths, coreId);
   }
 
   /** List open local sessions with cached snapshots across active sockets (used to find remote Machine targets without blocking on slow directories). */
   listOpenSnapshots(activePaths: readonly string[]): ManagedDirectorySnapshot[] {
-    const allowed = new Set(activePaths);
-    const snapshots: ManagedDirectorySnapshot[] = [];
-    for (const [path, entry] of this.#entries) {
-      if (!allowed.has(path)) continue;
-      const session = entry.session;
-      if (!session || session.state !== "open") continue;
-      const cached = this.#cachedFor(entry, session.coreId, true);
-      if (!cached) continue;
-      snapshots.push({
-        path,
-        session,
-        coreId: session.coreId,
-        coreName: session.coreName,
-        directory: cached.directory,
-        status: this.#toStatus(entry),
-      });
-    }
-    return snapshots;
+    return this.#pool.listOpenSnapshots(activePaths);
   }
 
-  /**
-   * Read a single local core's directory via its long-lived session.
-   * On a single `terminal.list` timeout or transient RPC failure when heartbeat/active probe confirms the core is still
-   * alive, returns the cached snapshot with `freshness: "stale"`.
-   */
-  async readDirectory(
+  /** Read a single local core's directory via its long-lived session. */
+  readDirectory(
     path: string,
     options: { signal?: AbortSignal; finished?: boolean } = {},
   ): Promise<ManagedDirectorySnapshot> {
-    const entry = this.#ensureEntry(path);
-    const session = await this.#ensureSession(entry, options.signal);
-    const sessionGeneration = session.generation;
-    const callStartedAt = this.#now();
-    const finished = options.finished ?? false;
-    try {
-      const directory = await readSessionDirectory(session, {
-        finished,
-        timeoutMs: this.#directoryTimeoutMs,
-        ...(options.signal && { signal: options.signal }),
-      });
-      // Reject replies from superseded generations so a newer session cannot be overwritten.
-      if (entry.session !== session || entry.generation !== sessionGeneration) {
-        throw new CoreSessionError("stream", "closed", {
-          method: "terminal.list",
-          message: "Stale directory reply from superseded core session generation.",
-        });
-      }
-      const syncedAt = this.#now();
-      const snapshot: CachedDirectory = {
-        coreId: session.coreId,
-        coreName: session.coreName,
-        directory,
-        syncedAt,
-      };
-      if (finished) entry.lastDirectoryAll = snapshot;
-      else entry.lastDirectoryLive = snapshot;
-      entry.state = "connected";
-      entry.freshness = "fresh";
-      entry.lastErrorStage = null;
-      entry.lastErrorCode = null;
-      const status = this.#toStatus(entry);
-      this.#emitStatusChanged(entry, status);
-      return {
-        path,
-        session,
-        coreId: session.coreId,
-        coreName: session.coreName,
-        directory,
-        status,
-      };
-    } catch (error) {
-      if (options.signal?.aborted) throw error;
-      if (entry.session !== session && entry.generation !== sessionGeneration) {
-        throw error;
-      }
-
-      const cached = this.#cachedFor(entry, session.coreId, finished);
-      const transientRpcFailure = isCoreRpcTimeout(error) || error instanceof CoreRpcError;
-
-      if (transientRpcFailure && session.state === "open" && cached) {
-        const durationMs =
-          error instanceof CoreSessionError && error.durationMs !== undefined
-            ? error.durationMs
-            : this.#now() - callStartedAt;
-        const code =
-          error instanceof CoreSessionError
-            ? error.code
-            : typeof error.kind === "string"
-              ? error.kind
-              : "rpc_error";
-        this.#emitDiagnostic({
-          kind: "degraded",
-          scope: "local_core",
-          stage: "rpc",
-          code,
-          outcome: "stale",
-          sockets: [path],
-          durationMs,
-          generation: sessionGeneration,
-        });
-
-        const alive = await this.#verifySessionAlive(session, callStartedAt, options.signal);
-        if (alive && entry.session === session && session.state === "open") {
-          entry.state = "connected";
-          entry.freshness = "stale";
-          entry.lastErrorStage = error instanceof CoreSessionError ? error.stage : "rpc";
-          entry.lastErrorCode = code;
-          const status = this.#toStatus(entry);
-          this.#emitStatusChanged(entry, status);
-          return {
-            path,
-            session,
-            coreId: session.coreId,
-            coreName: session.coreName,
-            directory: cached.directory,
-            status,
-          };
-        }
-      }
-
-      // Non-transient RPC failure or active probe confirmed unreachable: reclaim broken session and enter reconnect state machine.
-      if (session.state === "open" && !transientRpcFailure) {
-        session.close("Directory read failed on core session.");
-      }
-      if (entry.session === session && session.state === "closed") {
-        entry.session = undefined;
-      }
-      if (session.state === "closed" && !entry.identityLocked) {
-        if (error instanceof CoreSessionError) {
-          entry.lastErrorStage = error.stage;
-          entry.lastErrorCode = error.code;
-        }
-        if (entry.hadConnected && !this.#closed) {
-          this.#scheduleReconnect(entry);
-        } else {
-          entry.state = "unreachable";
-          this.#emitStatusChanged(entry);
-        }
-      }
-      throw error;
-    }
+    return readManagedDirectory(this.#directoryHost(), path, options);
   }
 
   /** Actively close all managed sessions (called when Host daemon stops). */
@@ -512,44 +203,59 @@ export class LocalCoreSessionManager {
   /** Clear existing sessions and identity locks so future connections can re-establish from new sources (called on core selection switch). */
   reset(): void {
     const closing: CoreRpcSession[] = [];
-    for (const entry of this.#entries.values()) {
+    for (const entry of this.#pool.entries.values()) {
       this.#clearReconnectTimer(entry);
       if (entry.session) closing.push(entry.session);
       entry.session = undefined;
       entry.connecting = undefined;
     }
-    this.#entries.clear();
+    this.#pool.entries.clear();
     for (const session of closing) {
       session.close("Core sessions reset.");
     }
   }
 
-  #ensureEntry(path: string): ManagedCoreEntry {
-    let entry = this.#entries.get(path);
-    if (!entry) {
-      entry = {
-        path,
-        session: undefined,
-        connecting: undefined,
-        reconnectTimer: undefined,
-        generation: 0,
-        expectedCoreId: undefined,
-        identityLocked: false,
-        hadConnected: false,
-        state: "connecting",
-        freshness: "syncing",
-        attempt: 0,
-        nextRetryAt: null,
-        lastRecoveredAt: null,
-        lastDirectoryAll: undefined,
-        lastDirectoryLive: undefined,
-        lastProjectedAt: null,
-        lastErrorStage: null,
-        lastErrorCode: null,
-      };
-      this.#entries.set(path, entry);
-    }
-    return entry;
+  #powerHost(): CorePowerHost {
+    return {
+      isClosed: () => this.#closed,
+      suspended: () => this.#suspended,
+      setSuspended: (value) => {
+        this.#suspended = value;
+      },
+      entries: () => this.#pool.entries.values(),
+      clearReconnectTimer: (entry) => this.#clearReconnectTimer(entry),
+      emitDiagnostic: (event) => this.#emitDiagnostic(event),
+      attemptReconnect: (entry, countAttempt) => this.#attemptReconnect(entry, countAttempt),
+    };
+  }
+
+  #directoryHost(): DirectoryReadHost {
+    return {
+      directoryTimeoutMs: this.#directoryTimeoutMs,
+      ensureEntry: (path) => this.#pool.ensureEntry(path),
+      ensureSession: (entry, signal) => this.#ensureSession(entry, signal),
+      now: () => this.#now(),
+      cachedFor: (entry, coreId, finished) => this.#pool.cachedFor(entry, coreId, finished),
+      emitDiagnostic: (event) => this.#emitDiagnostic(event),
+      emitStatusChanged: (entry, precomputed) => this.#pool.emitStatusChanged(entry, precomputed),
+      toStatus: (entry) => this.#pool.toStatus(entry),
+      scheduleReconnect: (entry) => this.#scheduleReconnect(entry),
+      isClosed: () => this.#closed,
+    };
+  }
+
+  #eventHost(): CoreEventHandlerHost {
+    return {
+      isClosed: () => this.#closed,
+      isCurrent: (entry) => this.#pool.entries.get(entry.path) === entry,
+      suspended: () => this.#suspended,
+      emitDiagnostic: (event) => this.#emitDiagnostic(event),
+      emitStatusChanged: (entry) => this.#pool.emitStatusChanged(entry),
+      clearReconnectTimer: (entry) => this.#clearReconnectTimer(entry),
+      scheduleReconnect: (entry) => this.#scheduleReconnect(entry),
+      handleIdentityChanged: (entry, error) => this.#handleIdentityChanged(entry, error),
+      onIdentityChanged: (event) => this.#onIdentityChanged?.(event),
+    };
   }
 
   async #ensureSession(entry: ManagedCoreEntry, signal?: AbortSignal): Promise<CoreRpcSession> {
@@ -581,11 +287,11 @@ export class LocalCoreSessionManager {
         generation: nextGeneration,
         idleHeartbeatMs: this.#idleHeartbeatMs,
         probeTimeoutMs: this.#probeTimeoutMs,
-        onHeartbeat: (event) => this.#handleHeartbeat(entry, event),
+        onHeartbeat: (event) => handleHeartbeat(this.#eventHost(), entry, event),
       })
         .then((session) => {
           if (entry.connecting === connecting) entry.connecting = undefined;
-          if (this.#closed || this.#entries.get(entry.path) !== entry) {
+          if (this.#closed || this.#pool.entries.get(entry.path) !== entry) {
             session.close("Manager closed or replaced during connect.");
             throw new CoreSessionError("stream", "closed");
           }
@@ -618,10 +324,10 @@ export class LocalCoreSessionManager {
             generation: nextGeneration,
           });
           session.addCloseListener((closeError) => {
-            this.#handleSessionClose(entry, session, closeError);
+            handleSessionClose(this.#eventHost(), entry, session, closeError);
           });
-          const status = this.#toStatus(entry);
-          this.#emitStatusChanged(entry, status);
+          const status = this.#pool.toStatus(entry);
+          this.#pool.emitStatusChanged(entry, status);
           for (const listener of this.#sessionOpenedListeners) {
             listener({
               path: entry.path,
@@ -636,11 +342,11 @@ export class LocalCoreSessionManager {
         .catch((error: unknown) => {
           if (entry.connecting === connecting) entry.connecting = undefined;
           const durationMs = this.#now() - startedAt;
-          if (this.#closed || this.#entries.get(entry.path) !== entry) {
+          if (this.#closed || this.#pool.entries.get(entry.path) !== entry) {
             throw error;
           }
           if (error instanceof CoreIdentityChangedError) {
-            this.#handleIdentityChanged(entry, error);
+            handleIdentityChanged(this.#eventHost(), entry, error);
             throw error;
           }
           if (entry.session === undefined) {
@@ -667,7 +373,7 @@ export class LocalCoreSessionManager {
                 this.#scheduleReconnect(entry);
               } else {
                 entry.state = "unreachable";
-                this.#emitStatusChanged(entry);
+                this.#pool.emitStatusChanged(entry);
               }
             }
           }
@@ -681,150 +387,8 @@ export class LocalCoreSessionManager {
     return entry.connecting;
   }
 
-  async #verifySessionAlive(
-    session: CoreRpcSession,
-    sinceAt: number,
-    signal?: AbortSignal,
-  ): Promise<boolean> {
-    // Other replies or notifications on the same session during a slow RPC prove the core process is still alive.
-    if (session.lastActivityAt > sinceAt && session.state === "open") {
-      return true;
-    }
-    try {
-      await session.probeNow("manual", signal);
-      return session.state === "open";
-    } catch (error) {
-      if (signal?.aborted) throw error;
-      return false;
-    }
-  }
-
-  #handleHeartbeat(entry: ManagedCoreEntry, event: CoreHeartbeatEvent): void {
-    if (this.#closed || this.#entries.get(entry.path) !== entry) return;
-    // Reject heartbeat events from prior generations.
-    if (event.generation !== entry.generation) return;
-
-    if (event.outcome === "ok") {
-      if (event.trigger === "wake") {
-        this.#emitDiagnostic({
-          kind: "connected",
-          scope: "local_core",
-          stage: "heartbeat",
-          code: "ok",
-          outcome: "ok",
-          sockets: [entry.path],
-          durationMs: event.durationMs,
-          generation: event.generation,
-        });
-      }
-      return;
-    }
-
-    if (event.outcome === "identity_changed") {
-      this.#handleIdentityChanged(
-        entry,
-        new CoreIdentityChangedError({
-          ...(entry.expectedCoreId && { expectedCoreId: entry.expectedCoreId }),
-        }),
-      );
-      return;
-    }
-
-    if (!this.#suspended) {
-      this.#emitDiagnostic({
-        kind: "unreachable",
-        scope: "local_core",
-        stage: "heartbeat",
-        code: event.code ?? "timeout",
-        outcome: "failed",
-        sockets: [entry.path],
-        durationMs: event.durationMs,
-        generation: event.generation,
-      });
-    }
-  }
-
-  #handleSessionClose(
-    entry: ManagedCoreEntry,
-    session: CoreRpcSession,
-    closeError: CoreSessionError,
-  ): void {
-    // Reject close callbacks from prior session generations.
-    if (entry.session !== session) return;
-    entry.session = undefined;
-    if (this.#closed || this.#entries.get(entry.path) !== entry) return;
-
-    if (closeError.stage === "identity" && closeError.code === "identity_changed") {
-      const cause = closeError.cause;
-      this.#handleIdentityChanged(
-        entry,
-        cause instanceof CoreIdentityChangedError
-          ? cause
-          : new CoreIdentityChangedError({
-              ...(entry.expectedCoreId && { expectedCoreId: entry.expectedCoreId }),
-            }),
-      );
-      return;
-    }
-
-    entry.lastErrorStage = closeError.stage;
-    entry.lastErrorCode = closeError.code;
-
-    if (closeError.stage === "stream") {
-      this.#emitDiagnostic({
-        kind: "unreachable",
-        scope: "local_core",
-        stage: "close",
-        code: closeError.code,
-        outcome: this.#suspended ? "suspended" : "reconnecting",
-        sockets: [entry.path],
-        generation: session.generation,
-      });
-    }
-
-    if (this.#suspended) {
-      // Disconnects during suspend do not count as consecutive failures or schedule backoff; recheck immediately on wake.
-      entry.state = "reconnecting";
-      entry.nextRetryAt = null;
-      this.#emitStatusChanged(entry);
-      return;
-    }
-
-    this.#scheduleReconnect(entry);
-  }
-
   #handleIdentityChanged(entry: ManagedCoreEntry, error: CoreIdentityChangedError): void {
-    const alreadyLocked = entry.identityLocked;
-    this.#clearReconnectTimer(entry);
-    entry.identityLocked = true;
-    entry.session = undefined;
-    entry.state = "unreachable";
-    entry.nextRetryAt = null;
-    entry.lastErrorStage = "identity";
-    entry.lastErrorCode = "identity_changed";
-    entry.lastDirectoryAll = undefined;
-    entry.lastDirectoryLive = undefined;
-    entry.lastProjectedAt = null;
-    this.#emitStatusChanged(entry);
-    if (alreadyLocked) return;
-
-    this.#emitDiagnostic({
-      kind: "unreachable",
-      scope: "local_core",
-      stage: "identity",
-      code: "identity_changed",
-      outcome: "identity_changed",
-      sockets: [entry.path],
-      generation: entry.generation,
-    });
-    if (entry.expectedCoreId) {
-      this.#onIdentityChanged?.({
-        path: entry.path,
-        expectedCoreId: error.expectedCoreId ?? entry.expectedCoreId,
-        actualCoreId: error.actualCoreId,
-        generation: entry.generation,
-      });
-    }
+    handleIdentityChanged(this.#eventHost(), entry, error);
   }
 
   #scheduleReconnect(entry: ManagedCoreEntry): void {
@@ -839,7 +403,7 @@ export class LocalCoreSessionManager {
       ...(this.#random && { random: this.#random }),
     });
     entry.nextRetryAt = this.#now() + delay;
-    this.#emitStatusChanged(entry);
+    this.#pool.emitStatusChanged(entry);
     entry.reconnectTimer = setTimeout(() => {
       entry.reconnectTimer = undefined;
       if (this.#closed || this.#suspended || entry.identityLocked || entry.session) return;
@@ -852,7 +416,7 @@ export class LocalCoreSessionManager {
     if (countAttempt) {
       entry.attempt += 1;
       entry.nextRetryAt = null;
-      this.#emitStatusChanged(entry);
+      this.#pool.emitStatusChanged(entry);
     }
     try {
       await this.#ensureSession(entry);
@@ -868,52 +432,7 @@ export class LocalCoreSessionManager {
     }
   }
 
-  #toStatus(entry: ManagedCoreEntry): LocalCoreStatus {
-    const latestSyncedAt = Math.max(
-      entry.lastDirectoryAll?.syncedAt ?? -1,
-      entry.lastDirectoryLive?.syncedAt ?? -1,
-      entry.lastProjectedAt ?? -1,
-    );
-    return {
-      state: entry.state,
-      generation: entry.generation,
-      freshness: entry.freshness,
-      lastSyncedAt: latestSyncedAt >= 0 ? latestSyncedAt : null,
-      lastErrorStage: entry.lastErrorStage,
-      lastErrorCode: entry.lastErrorCode,
-      attempt: entry.attempt,
-      nextRetryAt: entry.nextRetryAt,
-      suspended: this.#suspended,
-      lastRecoveredAt: entry.lastRecoveredAt,
-    };
-  }
-
-  #emitStatusChanged(entry: ManagedCoreEntry, precomputed?: LocalCoreStatus): void {
-    if (this.#statusChangedListeners.size === 0) return;
-    const status = precomputed ?? this.#toStatus(entry);
-    const event: LocalCoreStatusChangedEvent = {
-      path: entry.path,
-      coreId: entry.session?.coreId ?? entry.expectedCoreId,
-      status,
-    };
-    for (const listener of this.#statusChangedListeners) {
-      listener(event);
-    }
-  }
-
   #emitDiagnostic(event: CoreLogRecordInput): void {
     this.#onDiagnostic?.(event);
-  }
-
-  #cachedFor(
-    entry: ManagedCoreEntry,
-    coreId: string,
-    finished: boolean,
-  ): CachedDirectory | undefined {
-    const primary = finished ? entry.lastDirectoryAll : entry.lastDirectoryLive;
-    if (primary && primary.coreId === coreId) return primary;
-    const fallback = finished ? entry.lastDirectoryLive : entry.lastDirectoryAll;
-    if (fallback && fallback.coreId === coreId) return fallback;
-    return undefined;
   }
 }

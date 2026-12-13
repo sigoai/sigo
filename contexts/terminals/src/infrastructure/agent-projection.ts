@@ -1,125 +1,34 @@
-import type { CoreMachine } from "@sigo/environment/contract";
 import type {
-  CoreRawTerminal,
-  CoreSession,
   CoreSessions,
   EnvironmentProjection,
   EnvironmentTerminalDelta,
 } from "@sigo/environment/server";
 
+import { rebuildSharedCores, type RebuildHost } from "./agent-projection-rebuild.ts";
+import { applyIncrementalTitle } from "./agent-projection-title.ts";
+import {
+  DIRECT_DELTA_EVENTS,
+  IGNORED_EVENTS,
+  RETRY_MAX_MS,
+  RETRY_MIN_MS,
+  inboxItemKey,
+  mergeTerminalFacts,
+  parseRawTerminal,
+  wait,
+  type FollowedCore,
+  type PlacementWatcher,
+  type SharedHostCore,
+  type WatchPlacements,
+} from "./agent-projection-types.ts";
 import {
   coreTerminalSchema,
-  inboxEntryTitle,
-  inboxFallbackTitle,
   projectInbox,
-  type CoreTerminal,
   type CoreTerminals,
   type InboxProjectionOrigin,
   type ProjectedInbox,
 } from "./core-inbox.ts";
 
-const RETRY_MIN_MS = 250;
-const RETRY_MAX_MS = 5000;
-
-/** These events do not affect Inbox fields and do not need a follow-up read. */
-const IGNORED_EVENTS = new Set(["doc", "size"]);
-
-/** These delta events already carry up-to-date fields from the shared projection and need no extra terminal.get. */
-const DIRECT_DELTA_EVENTS = new Set([
-  "title",
-  "labels",
-  "foreground",
-  "finished",
-  "exited",
-  "restarted",
-  "supplement",
-]);
-
-function wait(ms: number | undefined, signal: AbortSignal, wake?: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    const signals = wake ? [signal, wake] : [signal];
-    // Already woken before waiting began (e.g. refresh called while resolving socket): an already-aborted signal will not fire again.
-    if (signals.some(({ aborted }) => aborted)) return resolve();
-    const timer = ms === undefined ? undefined : setTimeout(done, ms);
-    function done() {
-      if (timer !== undefined) clearTimeout(timer);
-      for (const each of signals) each.removeEventListener("abort", done);
-      resolve();
-    }
-    for (const each of signals) each.addEventListener("abort", done, { once: true });
-  });
-}
-
-interface FollowedCore extends Omit<CoreTerminals, "terminals"> {
-  terminals: Map<string, CoreTerminal>;
-}
-
-interface SharedHostCore {
-  localCoreId: string;
-  localCoreName: string | null;
-  generation: number;
-  seq: number;
-  terminals: Map<string, { terminal: CoreTerminal; seq: number }>;
-  deletedSeq: Map<string, number>;
-  machines: CoreMachine[];
-  dirty: Map<string, { generation: number; seq: number }>;
-  refreshing: boolean;
-  refreshController: AbortController;
-}
-
-interface PlacementWatcher {
-  controller: AbortController;
-  placed: ReadonlySet<string>;
-}
-
-type WatchPlacements = (
-  session: CoreSession,
-  signal: AbortSignal,
-) => AsyncIterable<ReadonlySet<string>>;
-
-function targetKey(session: {
-  coreId: string;
-  machine?: { sourceCoreId: string; name: string; state: string } | undefined;
-}): string {
-  return [
-    session.coreId,
-    session.machine?.sourceCoreId ?? "",
-    session.machine?.name ?? "",
-    session.machine?.state ?? "",
-  ].join("\u0000");
-}
-
-function inboxItemKey(coreId: string, address: string): string {
-  return `${coreId}\u0000${address}`;
-}
-
-function parseRawTerminal(raw: CoreRawTerminal): CoreTerminal | undefined {
-  const parsed = coreTerminalSchema.safeParse(raw);
-  return parsed.success ? parsed.data : undefined;
-}
-
-/** Merge delta/backfilled terminal facts: preserve richer backfilled agent status fields while merging the latest directory, label, and foreground fields. */
-function mergeTerminalFacts(
-  existing: CoreTerminal | undefined,
-  incoming: CoreTerminal,
-): CoreTerminal {
-  if (!existing) return incoming;
-  const keepAgent = existing.reported && !incoming.reported;
-  return {
-    ...incoming,
-    ...(keepAgent && {
-      reported: existing.reported,
-      status: existing.status,
-      status_ms: existing.status_ms,
-      turn: existing.turn,
-      created_ms: existing.created_ms,
-      parent: existing.parent,
-    }),
-    ...(incoming.labels === undefined && existing.labels !== undefined
-      ? { labels: existing.labels }
-      : {}),
-  };
-}
+export * from "./agent-projection-types.ts";
 
 /**
  * Agent projection: subscribes directly to the shared `EnvironmentProjection` event source (SIGO-261 / SIGO-264),
@@ -429,93 +338,17 @@ export class AgentProjection {
   }
 
   #rebuildSharedCores(signal: AbortSignal): void {
-    const nextCores = new Map<string, FollowedCore>();
-    const activePlacementKeys = new Set<string>();
-    const seenIds = new Set<string>();
+    rebuildSharedCores(this.#rebuildHost, signal);
+  }
 
-    for (const host of this.#hosts.values()) {
-      if (seenIds.has(host.localCoreId)) continue;
-      seenIds.add(host.localCoreId);
-      const localTerminals = new Map<string, CoreTerminal>();
-      for (const [address, { terminal }] of host.terminals) {
-        if (address.includes("/")) continue;
-        localTerminals.set(address, terminal);
-      }
-      const key = targetKey({ coreId: host.localCoreId });
-      activePlacementKeys.add(key);
-      const placed = this.#ensurePlacementWatcher(key, host.localCoreId, signal);
-      nextCores.set(key, {
-        coreId: host.localCoreId,
-        ...(host.localCoreName && { coreName: host.localCoreName }),
-        ...(placed && { placed }),
-        terminals: localTerminals,
-      });
-    }
-
-    type MachineCandidate = {
-      order: number;
-      sourceCoreId: string;
-      machine: CoreMachine;
-      terminals: Map<string, CoreTerminal>;
+  get #rebuildHost(): RebuildHost {
+    return {
+      hosts: this.#hosts,
+      cores: this.#cores,
+      placements: this.#placements,
+      ensurePlacementWatcher: (key, coreId, signal) =>
+        this.#ensurePlacementWatcher(key, coreId, signal),
     };
-    const candidates: MachineCandidate[] = [];
-    let order = 0;
-    for (const host of this.#hosts.values()) {
-      for (const machine of host.machines) {
-        if (!machine.name || machine.name.includes("/")) continue;
-        const prefix = `${machine.name}/`;
-        const terminals = new Map<string, CoreTerminal>();
-        for (const [address, { terminal }] of host.terminals) {
-          if (!address.startsWith(prefix)) continue;
-          const stripped = address.slice(prefix.length);
-          terminals.set(stripped, { ...terminal, address: stripped });
-        }
-        candidates.push({ order: order++, sourceCoreId: host.localCoreId, machine, terminals });
-      }
-    }
-    const rank = (candidate: MachineCandidate) =>
-      (candidate.machine.state === "connected" ? 0 : 2) + (candidate.terminals.size ? 0 : 1);
-    const chosen = new Map<string, MachineCandidate>();
-    for (const candidate of candidates) {
-      const current = chosen.get(candidate.machine.id);
-      if (!current || rank(candidate) < rank(current)) chosen.set(candidate.machine.id, candidate);
-    }
-
-    for (const candidate of [...chosen.values()].sort((a, b) => a.order - b.order)) {
-      if (seenIds.has(candidate.machine.id)) continue;
-      seenIds.add(candidate.machine.id);
-      const key = targetKey({
-        coreId: candidate.machine.id,
-        machine: {
-          sourceCoreId: candidate.sourceCoreId,
-          name: candidate.machine.name,
-          state: candidate.machine.state,
-        },
-      });
-      activePlacementKeys.add(key);
-      const placed = this.#ensurePlacementWatcher(key, candidate.machine.id, signal);
-      nextCores.set(key, {
-        coreId: candidate.machine.id,
-        ...(placed && { placed }),
-        machine: {
-          name: candidate.machine.name,
-          host: candidate.machine.host,
-          sourceCoreId: candidate.sourceCoreId,
-        },
-        terminals: candidate.terminals,
-      });
-    }
-
-    for (const [key, watcher] of this.#placements) {
-      if (activePlacementKeys.has(key)) continue;
-      watcher.controller.abort();
-      this.#placements.delete(key);
-    }
-
-    this.#cores.clear();
-    for (const [key, core] of nextCores) {
-      this.#cores.set(key, core);
-    }
   }
 
   #ensurePlacementWatcher(
@@ -557,87 +390,23 @@ export class AgentProjection {
     address: string,
     delta: EnvironmentTerminalDelta,
   ): boolean {
-    const projected = this.#projected;
-    if (!projected) return false;
-    const raw = delta.terminals.get(address);
-    const parsed = raw ? parseRawTerminal(raw) : undefined;
-    const existing = host.terminals.get(address);
-    if (!parsed || !existing) return false;
-
-    const merged = mergeTerminalFacts(existing.terminal, parsed);
-    host.terminals.set(address, { terminal: merged, seq: delta.seq });
-
-    let targetCoreId: string;
-    let localTerminal: CoreTerminal;
-    const slash = address.indexOf("/");
-    if (slash < 0) {
-      const core = this.#cores.get(targetKey({ coreId: host.localCoreId }));
-      if (!core) return true;
-      core.terminals.set(address, merged);
-      targetCoreId = host.localCoreId;
-      localTerminal = merged;
-    } else {
-      const machineName = address.slice(0, slash);
-      const stripped = address.slice(slash + 1);
-      const machine = host.machines.find((candidate) => candidate.name === machineName);
-      if (!machine) return true;
-      const core = this.#cores.get(
-        targetKey({
-          coreId: machine.id,
-          machine: {
-            sourceCoreId: host.localCoreId,
-            name: machine.name,
-            state: machine.state,
-          },
-        }),
-      );
-      if (!core) return true;
-      localTerminal = { ...merged, address: stripped };
-      core.terminals.set(stripped, localTerminal);
-      targetCoreId = machine.id;
-    }
-
-    const itemKey = inboxItemKey(targetCoreId, localTerminal.address);
-    const { entries, fallback } = projected.inbox;
-    if (entries.length > 0) {
-      if (localTerminal.status?.title || localTerminal.name) return true;
-      const index = this.#entryIndex.get(itemKey);
-      if (index === undefined) return true;
-      const currentEntry = entries[index];
-      if (!currentEntry) return true;
-      const nextTitle = inboxEntryTitle(localTerminal);
-      if (nextTitle === currentEntry.title) return true;
-      const nextEntries = entries.slice();
-      nextEntries[index] = { ...currentEntry, title: nextTitle };
-      this.#projected = {
-        inbox: { entries: nextEntries, fallback: null },
-        origin: "event",
-        resolve: (target) => projected.resolve(target),
-      };
+    const result = applyIncrementalTitle(
+      {
+        projected: this.#projected,
+        cores: this.#cores,
+        entryIndex: this.#entryIndex,
+        fallbackIndex: this.#fallbackIndex,
+      },
+      host,
+      address,
+      delta,
+    );
+    if (!result) return false;
+    if (result.changed) {
+      this.#projected = result.projected;
       for (const listener of this.#listeners) listener();
-      return true;
     }
-
-    if (fallback !== null) {
-      if (localTerminal.name) return true;
-      const index = this.#fallbackIndex.get(itemKey);
-      if (index === undefined) return true;
-      const currentFallback = fallback[index];
-      if (!currentFallback) return true;
-      const nextTitle = inboxFallbackTitle(localTerminal);
-      if (nextTitle === currentFallback.title) return true;
-      const nextFallback = fallback.slice();
-      nextFallback[index] = { ...currentFallback, title: nextTitle };
-      this.#projected = {
-        inbox: { entries, fallback: nextFallback },
-        origin: "event",
-        resolve: (target) => projected.resolve(target),
-      };
-      for (const listener of this.#listeners) listener();
-      return true;
-    }
-
-    return true;
+    return result.handled;
   }
 
   #publish(origin: InboxProjectionOrigin) {
