@@ -16,7 +16,7 @@ import {
   type PaletteResult,
   type Scope,
 } from "@sigo/commands";
-import { isNavigationShortcut, isShortcutId, type ShortcutId } from "@sigo/keymap";
+import { isShortcutId } from "@sigo/keymap";
 import { useRef, useState, type KeyboardEvent } from "react";
 
 import {
@@ -42,13 +42,8 @@ import { recordPaletteChoice, usePaletteMemory } from "./palette-memory-storage.
 import { useCurrentDestination } from "./palette-memory-sync.tsx";
 import { panelActions } from "./palette-panel-actions.ts";
 import { PaletteFooter, PaletteResultGroups, ScopeChip } from "./palette-results.tsx";
-import {
-  canRunShortcut,
-  captureTargetedShortcut,
-  runShortcut,
-  shortcutAvailableNow,
-  useShortcutHint,
-} from "./shortcuts.ts";
+import { choosePaletteShortcut } from "./palette-shortcut-choice.ts";
+import { canRunShortcut, useShortcutHint } from "./shortcuts.ts";
 import { useWorkbenchCommands, type PresentedAction } from "./use-action-presentation.ts";
 import { useNow } from "./use-now.ts";
 import { usePaletteClose } from "./use-palette-close.ts";
@@ -291,32 +286,8 @@ export function CommandPalette({
       search.enter(itemScope("space"));
       return;
     }
-    if (isShortcutId(row.id)) chooseShortcut(row.id);
+    if (isShortcutId(row.id)) choosePaletteShortcut(row.id, { stores, closeFor, onOpenChange });
     else commands.run(row.id);
-  }
-
-  function chooseShortcut(id: ShortcutId) {
-    if (
-      id === "new-tab" ||
-      id === "rename-tab" ||
-      id === "move-tab" ||
-      id === "resize-split" ||
-      isNavigationShortcut(id)
-    ) {
-      // Actions move focus to a target outside the palette, so tear down the focus trap first.
-      const run = captureTargetedShortcut(id, stores);
-      if (run) closeFor(run);
-      return;
-    }
-    if (id === "toggle-scratch") {
-      // Tear down the palette focus trap before toggling Scratch so opening focuses Scratch and closing returns focus to the prior pane.
-      if (shortcutAvailableNow(id)) closeFor(() => runShortcut(id, stores));
-      return;
-    }
-    if (!runShortcut(id, stores)) return;
-    // Settings moves focus into its own dialog.
-    if (id === "settings" || id === "keyboard-settings") closeFor();
-    else onOpenChange();
   }
 
   return (
@@ -425,7 +396,9 @@ export function CommandPalette({
               hasSelection={!!selectedResult}
               alternate={alternate}
               escape={escapeHint({ query, stack: search.stack, actionsOpen: !!actionTarget })}
-              onKeyboardShortcuts={() => chooseShortcut("keyboard-settings")}
+              onKeyboardShortcuts={() =>
+                choosePaletteShortcut("keyboard-settings", { stores, closeFor, onOpenChange })
+              }
             />
           </Command>
           {actionTarget && (
