@@ -1,22 +1,8 @@
-import { createHash } from "node:crypto";
-
 import type { BotDecisionAnswer, BotDecisionCardView, BotSummary } from "@sigo/bots/contract";
 import type { BotService, PreprocessedUserMessage } from "@sigo/bots/server";
-import {
-  environmentWebhookAckPath,
-  environmentWebhookMailboxPath,
-  RELAY_WEBHOOK_ACK,
-  RELAY_WEBHOOK_DELIVER,
-  RELAY_WEBHOOK_DRAIN,
-  sealedWebhookDeliverySchema,
-  WEBHOOK_ROUTES_PATH,
-  webhookMailboxResponseSchema,
-} from "@sigo/cloud-environments/contract";
 import type { ConnectorService } from "@sigo/connectors/server";
-import { createReadOnlyGitRunner, type ReadOnlyGitRunner } from "@sigo/environment/server";
 import { subscriptionKeyForCli } from "@sigo/model-access/contract";
 import type { ModelAccessService } from "@sigo/model-access/server";
-import { ENVIRONMENT_REQUEST_SCHEME, environmentRequestMessage } from "@sigo/relay/contract";
 import {
   buildWebhookHooksOrigin,
   scrubWebhookTokens,
@@ -28,14 +14,17 @@ import {
   createRoutineVault,
   loadOrCreateRoutineVaultKey,
   type ConditionReading,
-  type RelayWebhookRegistryPort,
   type RepositoryConditionPort,
   type RoutineService,
 } from "@sigo/routines/server";
 import type { SkillService } from "@sigo/skills/server";
 import type { SqliteStore } from "@sigo/sqlite-store";
 
-const REPOSITORY_CONDITION_TIMEOUT_MS = 5_000;
+import { createRelayWebhookBridge } from "./routines-relay-webhooks.ts";
+import { createLocalRepositoryConditionPort } from "./routines-repository-conditions.ts";
+
+export { createLocalRepositoryConditionPort } from "./routines-repository-conditions.ts";
+export type { LocalRepositoryConditionPortOptions } from "./routines-repository-conditions.ts";
 
 /** Optional overrides injected by Host daemon tests for deterministic clocks, probes, and push spies. */
 export interface HostDaemonRoutinesTestOptions {
@@ -75,100 +64,6 @@ export interface RoutinesRuntime {
     text: string,
     previous?: PreprocessedUserMessage,
   ): PreprocessedUserMessage | undefined;
-}
-
-export interface LocalRepositoryConditionPortOptions {
-  readonly git?: ReadOnlyGitRunner | undefined;
-  readonly timeoutMs?: number | undefined;
-}
-
-function isNoUpstreamGitError(stderr: string): boolean {
-  return /no upstream|does not point to a branch|unknown revision/i.test(stderr);
-}
-
-function unavailableConditionReading(
-  metric: string,
-  repoPath: string,
-  reason: string,
-  checkedAt: number,
-): ConditionReading {
-  return {
-    value: null,
-    fingerprint: null,
-    summary: `Repository ${metric} unavailable (${reason}) in ${repoPath}`,
-    details: { unavailable: true, reason },
-    checkedAt,
-  };
-}
-
-/** Default local read-only Git condition reader (zero LLM calls, zero writes, hardened runner). */
-export function createLocalRepositoryConditionPort(
-  now: () => number,
-  options: LocalRepositoryConditionPortOptions = {},
-): RepositoryConditionPort {
-  const git =
-    options.git ??
-    createReadOnlyGitRunner({ timeoutMs: options.timeoutMs ?? REPOSITORY_CONDITION_TIMEOUT_MS });
-  return {
-    async readRepositoryCondition({ repoPath, metric }): Promise<ConditionReading> {
-      const checkedAt = now();
-      if (metric === "dirty_files") {
-        const result = await git.run(["status", "--porcelain"], repoPath);
-        if (!result.ok) {
-          return unavailableConditionReading(metric, repoPath, result.reason, checkedAt);
-        }
-        const count = result.stdout.split("\n").filter((line) => line.trim().length > 0).length;
-        return {
-          value: count,
-          fingerprint: String(count),
-          summary: `${count} modified ${count === 1 ? "file" : "files"} in ${repoPath}`,
-          checkedAt,
-        };
-      }
-      if (metric === "behind_count") {
-        const result = await git.run(["rev-list", "--count", "HEAD..@{u}"], repoPath);
-        let count = 0;
-        if (result.ok) {
-          const parsed = Number.parseInt(result.stdout.trim(), 10);
-          if (Number.isFinite(parsed) && parsed >= 0) count = parsed;
-        } else if (result.reason === "failed" && isNoUpstreamGitError(result.stderr)) {
-          // Branch may not have an upstream tracking branch configured yet.
-          count = 0;
-        } else {
-          return unavailableConditionReading(metric, repoPath, result.reason, checkedAt);
-        }
-        return {
-          value: count,
-          fingerprint: String(count),
-          summary: `${count} commits behind upstream in ${repoPath}`,
-          checkedAt,
-        };
-      }
-      if (metric === "branch_changed") {
-        const result = await git.run(["rev-parse", "--abbrev-ref", "HEAD"], repoPath);
-        if (!result.ok) {
-          return unavailableConditionReading(metric, repoPath, result.reason, checkedAt);
-        }
-        const branch = result.stdout.trim();
-        if (branch.length === 0) {
-          return unavailableConditionReading(metric, repoPath, "failed", checkedAt);
-        }
-        return {
-          value: null,
-          fingerprint: branch,
-          summary: `Current branch is ${branch}`,
-          checkedAt,
-        };
-      }
-      // `ci_failed` / `open_prs` fall back to 0 locally when no remote status probe is attached.
-      return {
-        value: 0,
-        fingerprint: "0",
-        summary: `${metric} = 0`,
-        checkedAt,
-      };
-    },
-  };
 }
 
 function scrubUserMessageImpl(
@@ -223,46 +118,21 @@ export function createRoutinesRuntime(deps: {
     environmentId: deps.environmentId,
   });
 
-  async function buildSignedEnvAuthHeader(
-    method: string,
-    path: string,
-    body: string,
-  ): Promise<string> {
-    const timestamp = clock();
-    const bodyDigest = createHash("sha256").update(body).digest("base64url");
-    const msg = environmentRequestMessage({ method, path, timestamp, bodyDigest });
-    const sig = await deps.signEnvironmentMessage(msg);
-    return `${ENVIRONMENT_REQUEST_SCHEME} ${timestamp}.${sig}`;
-  }
-
-  const relayRegistry: RelayWebhookRegistryPort = {
-    async registerRoute(input): Promise<boolean> {
-      const origin = deps.serviceOrigin();
-      if (!origin) return false;
-      const body = JSON.stringify(input);
-      const auth = await buildSignedEnvAuthHeader("POST", WEBHOOK_ROUTES_PATH, body);
-      const res = await fetchFn(new URL(WEBHOOK_ROUTES_PATH, origin), {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: auth,
-        },
-        body,
-      });
-      return res.ok;
-    },
-    async deleteRoute(): Promise<void> {
-      // Relay route deletion requires an account session or environment cleanup; local endpoint removal stops intake immediately.
-    },
-  };
-
   const repositoryConditions =
     deps.testOptions?.repositoryConditions ?? createLocalRepositoryConditionPort(clock);
 
+  const webhooks = createRelayWebhookBridge({
+    service: () => service,
+    environmentId: deps.environmentId,
+    serviceOrigin: deps.serviceOrigin,
+    signEnvironmentMessage: deps.signEnvironmentMessage,
+    now: clock,
+    fetch: fetchFn,
+  });
   const service = createRoutineService({
     store,
     now: clock,
-    relayRegistry,
+    relayRegistry: webhooks.registry,
     repositoryConditions,
     defaultHooksOrigin: () => buildWebhookHooksOrigin(deps.serviceOrigin()?.origin),
     connectorConditions: {
@@ -400,66 +270,6 @@ export function createRoutinesRuntime(deps: {
   // establishes a fresh `Armed` baseline without spuriously firing on wake (SIGO-377).
   service.resetConditionBaselinesOnWake();
 
-  async function drainRelayWebhookMailbox(): Promise<number> {
-    const origin = deps.serviceOrigin();
-    if (!origin) return 0;
-    const path = environmentWebhookMailboxPath(deps.environmentId);
-    const auth = await buildSignedEnvAuthHeader("GET", path, "");
-    const res = await fetchFn(new URL(path, origin), {
-      method: "GET",
-      headers: { Authorization: auth },
-    });
-    if (!res.ok) return 0;
-    const parsed = webhookMailboxResponseSchema.safeParse(await res.json());
-    if (!parsed.success) return 0;
-
-    let processed = 0;
-    for (const delivery of parsed.data.deliveries) {
-      const result = await service.ingestSealedWebhook(delivery);
-      if (result.ack) {
-        const ackPath = environmentWebhookAckPath(deps.environmentId, delivery.deliveryId);
-        const ackAuth = await buildSignedEnvAuthHeader("POST", ackPath, "");
-        await fetchFn(new URL(ackPath, origin), {
-          method: "POST",
-          headers: { Authorization: ackAuth },
-        }).catch(() => undefined);
-      }
-      processed += 1;
-    }
-    return processed;
-  }
-
-  function onRelayReady(sendFrame: (frame: string) => void): void {
-    void service.syncUnregisteredWebhookRoutes().catch(() => undefined);
-    sendFrame(RELAY_WEBHOOK_DRAIN);
-    void drainRelayWebhookMailbox().catch(() => undefined);
-  }
-
-  function onRelayControlFrame(frame: string, sendFrame: (frame: string) => void): boolean {
-    if (!frame.startsWith(RELAY_WEBHOOK_DELIVER)) return false;
-    const rawJson = frame.slice(RELAY_WEBHOOK_DELIVER.length);
-    let parsedJson: unknown;
-    try {
-      parsedJson = JSON.parse(rawJson);
-    } catch {
-      return true;
-    }
-    const parsed = sealedWebhookDeliverySchema.safeParse(parsedJson);
-    if (!parsed.success) return true;
-
-    void service
-      .ingestSealedWebhook(parsed.data)
-      .then((res) => {
-        if (res.ack) {
-          sendFrame(`${RELAY_WEBHOOK_ACK}${parsed.data.deliveryId}`);
-        }
-      })
-      .catch(() => {
-        // Leave unacked so the next reconnect/drain retries delivery safely.
-      });
-    return true;
-  }
-
   async function startScheduler(signal: AbortSignal): Promise<void> {
     const tickMs = deps.testOptions?.tickIntervalMs ?? 5_000;
     let ticking = false;
@@ -536,9 +346,9 @@ export function createRoutinesRuntime(deps: {
   return {
     service,
     startScheduler,
-    onRelayReady,
-    onRelayControlFrame,
-    drainRelayWebhookMailbox,
+    onRelayReady: (sendFrame) => webhooks.onRelayReady(sendFrame),
+    onRelayControlFrame: (frame, sendFrame) => webhooks.onControlFrame(frame, sendFrame),
+    drainRelayWebhookMailbox: () => webhooks.drainMailbox(),
     beforeDecisionSettled,
     onDecisionSettled,
     scrubUserMessage: scrubUserMessageImpl,
