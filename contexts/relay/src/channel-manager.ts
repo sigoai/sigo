@@ -7,7 +7,8 @@ import {
   openChannelStream,
   readChannelEvents,
   readChannelStream,
-  requestChannelSession,
+  readChannelJson,
+  type ChannelRead,
   type ChannelResponseHead,
 } from "./channel-stream.ts";
 import { CHANNEL_PING_PATH, RELAY_V2_CLOSE, type TopicCursor } from "./contract.ts";
@@ -72,6 +73,14 @@ export interface ChannelManagerOptions {
   mark?(environmentId: string, phase: RelayPhase): void;
 }
 
+export interface ChannelRequestOptions {
+  readonly signal?: AbortSignal;
+  /** Recheck feature ownership immediately before sending. Throw to cancel dispatch. */
+  beforeSend?(): void;
+  readonly priority?: StreamOptions["priority"];
+  readonly compressible?: boolean;
+}
+
 export interface ChannelManager {
   observe(environmentId: string, listener: (state: ChannelState) => void): () => void;
   subscribe<Value>(
@@ -84,11 +93,20 @@ export interface ChannelManager {
     environmentId: string,
     path: string,
     body: unknown,
+    options?: ChannelRequestOptions,
   ): Promise<ChannelResponseHead & { body: unknown }>;
+  /** Open a streaming POST. Consume its body or abort with the supplied signal to release it. */
+  openRequest(
+    environmentId: string,
+    path: string,
+    body: unknown,
+    options?: ChannelRequestOptions,
+  ): Promise<ChannelRead>;
   openStream(
     environmentId: string,
     path: string,
     options: Omit<StreamOptions, "metadata">,
+    signal?: AbortSignal,
   ): Promise<Stream>;
   probe(environmentId: string): void;
   disconnect(environmentId: string): void;
@@ -426,6 +444,84 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
     stop(target);
   }
 
+  async function activeSession(target: Entry, signal?: AbortSignal): Promise<Session> {
+    signal?.throwIfAborted();
+    const ready = start(target);
+    if (!signal) return ready;
+    let abort: (() => void) | undefined;
+    const canceled = new Promise<never>((_, reject) => {
+      abort = () => reject(signal.reason);
+      if (signal.aborted) abort();
+      else signal.addEventListener("abort", abort, { once: true });
+    });
+    try {
+      return await Promise.race([ready, canceled]);
+    } finally {
+      if (abort) signal.removeEventListener("abort", abort);
+    }
+  }
+
+  async function openOperation(
+    environmentId: string,
+    path: string,
+    options: Omit<StreamOptions, "metadata">,
+    input: Parameters<typeof openChannelStream>[3],
+    signal?: AbortSignal,
+    beforeSend?: () => void,
+  ) {
+    signal?.throwIfAborted();
+    const target = entry(environmentId);
+    const release = retainOperation(target);
+    try {
+      const session = await activeSession(target, signal);
+      signal?.throwIfAborted();
+      beforeSend?.();
+      const stream = await openChannelStream(session, path, options, input, signal);
+      void stream.finished.then(release);
+      return stream;
+    } catch (error) {
+      release();
+      throw error;
+    }
+  }
+
+  async function openRequest(
+    environmentId: string,
+    path: string,
+    body: unknown,
+    options: ChannelRequestOptions = {},
+  ): Promise<ChannelRead> {
+    const stream = await openOperation(
+      environmentId,
+      path,
+      {
+        priority: options.priority ?? "control",
+        ...(options.compressible !== undefined && { compressible: options.compressible }),
+      },
+      { method: "POST", body },
+      options.signal,
+      options.beforeSend,
+    );
+    try {
+      const response = await readChannelStream(stream);
+      return {
+        head: response.head,
+        body: {
+          async *[Symbol.asyncIterator]() {
+            try {
+              yield* response.body;
+            } finally {
+              stream.reset();
+            }
+          },
+        },
+      };
+    } catch (error) {
+      stream.reset();
+      throw error;
+    }
+  }
+
   return {
     observe(environmentId, listener) {
       const target = entry(environmentId);
@@ -470,32 +566,17 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
         idle(target);
       };
     },
-    async request(environmentId, path, body) {
-      const target = entry(environmentId);
-      const release = retainOperation(target);
-      try {
-        return await requestChannelSession(await start(target), path, body);
-      } finally {
-        release();
-      }
+    async request(environmentId, path, body, options) {
+      const response = await openRequest(environmentId, path, body, options);
+      return { ...response.head, body: await readChannelJson(response.body) };
     },
-    async openStream(environmentId, path, options) {
-      const target = entry(environmentId);
-      const release = retainOperation(target);
-      try {
-        const stream = await openChannelStream(await start(target), path, options, {
-          method: "UPGRADE",
-        });
-        void stream.finished.then(release);
-        return stream;
-      } catch (error) {
-        release();
-        throw error;
-      }
+    openRequest,
+    openStream(environmentId, path, options, signal) {
+      return openOperation(environmentId, path, options, { method: "UPGRADE" }, signal);
     },
     probe(environmentId) {
       const target = entries.get(environmentId);
-      if (!target || target.state.failure || !target.topics.size) return;
+      if (!target || target.state.failure || (!target.topics.size && !target.operations)) return;
       if (target.attempt) heartbeat(target, target.attempt);
       else void start(target).catch(() => {});
     },

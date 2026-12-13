@@ -1,6 +1,7 @@
 import {
   createMemoryCarrierPair,
   openInitiator,
+  openLocalSession,
   acceptResponder,
   type Session,
   type Stream,
@@ -195,6 +196,70 @@ test("approval, host version, and authenticated revocation stay distinct from a 
     expect(attempts).toBe(3);
   } finally {
     vi.useRealTimers();
+    manager.dispose();
+  }
+});
+
+test("a canceled streamed request leaves the shared channel and other requests live", async () => {
+  const calls: string[] = [];
+  let connects = 0;
+  const manager = createChannelManager({
+    async connect() {
+      connects++;
+      const [client, host] = createMemoryCarrierPair();
+      const [session, server] = await Promise.all([
+        openLocalSession(client, "initiator"),
+        openLocalSession(host, "responder"),
+      ]);
+      server.onStream((stream) => {
+        void (async () => {
+          const { path } = metadata.parse(decode(stream.options.metadata));
+          for await (const _body of stream.messages) calls.push(path);
+          await stream.send(encode({ status: 200, headers: {} }));
+          await stream.send(encode({ path }));
+          if (path === "/api/watch") await stream.finished;
+          else stream.close();
+        })().catch(() => stream.reset());
+      });
+      return { session, earlyAccepted: false };
+    },
+  });
+  try {
+    const controller = new AbortController();
+    const watch = await manager.openRequest(
+      "computer",
+      "/api/watch",
+      {},
+      {
+        signal: controller.signal,
+        priority: "metadata",
+      },
+    );
+    expect(watch.head.status).toBe(200);
+    const messages = watch.body[Symbol.asyncIterator]();
+    expect(decode((await messages.next()).value)).toEqual({ path: "/api/watch" });
+    const canceled = new Error("Scope retired");
+    await expect(
+      manager.request(
+        "computer",
+        "/api/blocked",
+        {},
+        {
+          beforeSend() {
+            throw canceled;
+          },
+        },
+      ),
+    ).rejects.toBe(canceled);
+    const next = messages.next();
+    controller.abort(canceled);
+    await expect(next).rejects.toThrow();
+    expect(await manager.request("computer", "/api/snapshot", {})).toMatchObject({
+      body: { path: "/api/snapshot" },
+    });
+    expect(calls).toEqual(["/api/watch", "/api/snapshot"]);
+    expect(connects).toBe(1);
+  } finally {
     manager.dispose();
   }
 });

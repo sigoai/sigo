@@ -5,6 +5,7 @@ export {
   createChannelManager,
   type ChannelManager,
   type ChannelManagerOptions,
+  type ChannelRequestOptions,
   type ChannelState,
   type ChannelStatus,
   type ConnectedChannel,
@@ -21,6 +22,11 @@ export {
   createLocalPortChannelCarrier,
   openLocalChannel,
 } from "./local-channel-carriers.ts";
-export { requestChannelSession } from "./channel-stream.ts";
+export {
+  readChannelStream,
+  requestChannelSession,
+  type ChannelRead,
+  type ChannelResponseHead,
+} from "./channel-stream.ts";
 export type { ChannelTopic, TopicPublication, TopicState } from "./topic.ts";
 export type { RelayPhase } from "./timing.ts";

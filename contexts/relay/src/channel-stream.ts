@@ -32,16 +32,26 @@ export async function openChannelStream(
   path: string,
   options: Omit<StreamOptions, "metadata">,
   input: { method: "POST"; body: unknown } | { method: "UPGRADE" },
+  signal?: AbortSignal,
 ): Promise<Stream> {
+  signal?.throwIfAborted();
   const stream = session.openStream({
     ...options,
     metadata: encodeChannelJson({ path, method: input.method }),
   });
-  if (input.method === "POST") {
-    await stream.send(encodeChannelJson(input.body));
-    stream.close();
+  const cancel = () => stream.reset();
+  signal?.addEventListener("abort", cancel, { once: true });
+  void stream.finished.then(() => signal?.removeEventListener("abort", cancel));
+  try {
+    if (input.method === "POST") {
+      await stream.send(encodeChannelJson(input.body));
+      stream.close();
+    }
+    return stream;
+  } catch (error) {
+    stream.reset();
+    throw error;
   }
-  return stream;
 }
 
 /** Early streams coalesce the response head and first body bytes in one mux message. */
