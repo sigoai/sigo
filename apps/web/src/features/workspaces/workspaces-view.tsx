@@ -1,9 +1,5 @@
-import { resolveTaskByIdentifier } from "@sigo/tasks/client";
-import { parseTaskIdentifier } from "@sigo/tasks/contract";
-import { resolveProjectByWorkspaceKey } from "@sigo/workspaces/client";
 import {
   WORKSPACE_ERROR_CODES,
-  workspaceKeySchema,
   type AccessRequestTarget,
   type WorkspaceRole,
   type WorkspaceBrowserResource,
@@ -22,8 +18,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { Lock } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { Button, LimitNotice } from "../../ui/index.ts";
-import { createAccountTokenProvider } from "../account/account-credential.ts";
+import { LimitNotice } from "../../ui/index.ts";
 import { useAccountScope } from "../account/account-transport.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { eraseWorkspaceTaskStorage } from "../security/access-scopes.ts";
@@ -42,6 +37,7 @@ import {
   WorkspaceNewProjectButton,
   WorkspaceProjectContent,
 } from "./projects/workspace-project-content.tsx";
+import { useWorkspacesForeignLinks } from "./use-workspaces-foreign-links.ts";
 import { workspaceFailureMessage } from "./workspace-copy.ts";
 import { WorkspaceNoAccessRemoved, WorkspaceNoAccessRequest } from "./workspace-no-access.tsx";
 import { WorkspaceResourceReader } from "./workspace-resource-reader.tsx";
@@ -49,6 +45,10 @@ import { WorkspaceSettingsDialog } from "./workspace-settings-dialog.tsx";
 import { WorkspaceSharePopover } from "./workspace-share-popover.tsx";
 import { WorkspaceSwitcher } from "./workspace-switcher.tsx";
 import { useWorkspacesApi } from "./workspaces-api.ts";
+import {
+  WorkspacesForeignLoading,
+  WorkspacesForeignProjectError,
+} from "./workspaces-foreign-state.tsx";
 import {
   closeTaskLink,
   closeWorkspacesLink,
@@ -120,10 +120,6 @@ function SignedInWorkspacesView({
   const restore = useRestoreWorkspace(api);
   const [creating, setCreating] = useState(false);
   const [newProjectWorkspace, setNewProjectWorkspace] = useState<string | null>(null);
-  const [foreignProjectCheckedKey, setForeignProjectCheckedKey] = useState<string | null>(null);
-  const [foreignProjectErrorKey, setForeignProjectErrorKey] = useState<string | null>(null);
-  const [foreignProjectRetry, setForeignProjectRetry] = useState(0);
-  const [foreignTaskCheckedKey, setForeignTaskCheckedKey] = useState<string | null>(null);
   const [liveRoleOverride, setLiveRoleOverride] = useState<
     { readonly workspaceId: string; readonly role: WorkspaceRole } | undefined
   >(undefined);
@@ -180,119 +176,24 @@ function SignedInWorkspacesView({
     }
   }, [isForeignLink, detailNotFound, trackedVanished, tracked?.id, api.origin]);
 
-  const foreignTaskKey =
-    isForeignLink && resource?.kind === "task" && parseTaskIdentifier(resource.id) !== null
-      ? `${requested}\n${resource.id}`
-      : null;
-
-  // Stale Workspace ID + Task link (`?workspaces=<staleId>&task=OLD-41`): resolve via D1 key aliases
-  // before falling back to WorkspaceNoAccessRequest so members redirect canonically while non-members
-  // still see the exact same no-access screen as a nonexistent Workspace (Decision 0124).
-  useEffect(() => {
-    if (!foreignTaskKey || !resource || resource.kind !== "task" || !service) return;
-    let cancelled = false;
-    const targetIdentifier = resource.id;
-
-    void resolveTaskByIdentifier({
-      serviceOrigin: service.origin,
-      getToken: createAccountTokenProvider(service, bridge),
-      identifier: targetIdentifier,
-      workspaceId: requested,
-    })
-      .then((resolved) => {
-        if (cancelled) return;
-        if (resolved) {
-          void navigate({
-            ...taskLink(resolved.workspaceId, resolved.identifier),
-            replace: true,
-          });
-          return;
-        }
-        setForeignTaskCheckedKey(foreignTaskKey);
-      })
-      .catch(() => {
-        if (!cancelled) setForeignTaskCheckedKey(foreignTaskKey);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [bridge, foreignTaskKey, navigate, requested, resource, service]);
-
-  const foreignProjectReference =
-    isForeignLink &&
-    resource?.kind === "project" &&
-    workspaceKeySchema.safeParse(requested.toUpperCase()).success
-      ? resource.id
-      : undefined;
-  const foreignProjectKey = foreignProjectReference
-    ? `${requested}\n${foreignProjectReference}`
-    : null;
-  useEffect(() => {
-    if (!foreignProjectKey || !foreignProjectReference || !service) return;
-    const controller = new AbortController();
-    void resolveProjectByWorkspaceKey({
-      serviceOrigin: service.origin,
-      getToken: createAccountTokenProvider(service, bridge),
-      workspaceKey: requested,
-      reference: foreignProjectReference,
-      signal: controller.signal,
-    })
-      .then((resolved) => {
-        if (controller.signal.aborted) return;
-        if (resolved) {
-          void navigate({
-            ...projectLink(resolved.workspaceId, resolved.reference),
-            replace: true,
-          });
-        } else {
-          setForeignProjectCheckedKey(foreignProjectKey);
-        }
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setForeignProjectErrorKey(foreignProjectKey);
-      });
-    return () => controller.abort();
-  }, [
-    bridge,
+  const {
+    foreignTaskKey,
     foreignProjectKey,
-    foreignProjectReference,
-    foreignProjectRetry,
-    navigate,
-    requested,
-    service,
-  ]);
+    foreignProjectErrorKey,
+    foreignTaskCheckedKey,
+    foreignProjectCheckedKey,
+    retryForeignProject,
+  } = useWorkspacesForeignLinks({ requested, resource, isForeignLink, service, bridge });
 
   if (isForeignLink) {
     if (foreignProjectKey && foreignProjectErrorKey === foreignProjectKey) {
-      return (
-        <div data-slot="workspaces-view" className="workspaces-view">
-          <section className="flex min-h-0 flex-1 items-center justify-center gap-3 text-body">
-            <span role="status">Could not load this Project.</span>
-            <Button
-              variant="secondary"
-              onClick={() => {
-                setForeignProjectErrorKey(null);
-                setForeignProjectRetry((attempt) => attempt + 1);
-              }}
-            >
-              Retry
-            </Button>
-          </section>
-        </div>
-      );
+      return <WorkspacesForeignProjectError onRetry={retryForeignProject} />;
     }
     if (
       (foreignTaskKey && foreignTaskCheckedKey !== foreignTaskKey) ||
       (foreignProjectKey && foreignProjectCheckedKey !== foreignProjectKey)
     ) {
-      return (
-        <div data-slot="workspaces-view" className="workspaces-view">
-          <section className="ring-hairline mr-2 mb-2 ml-3 flex min-h-0 flex-1 flex-col overflow-hidden rounded-panel bg-surface-card text-body text-fg-muted shadow-rest ring-line-hair">
-            <WorkspacesLoading />
-          </section>
-        </div>
-      );
+      return <WorkspacesForeignLoading />;
     }
     const target: AccessRequestTarget =
       resource && resource.kind !== "project"
