@@ -4,10 +4,9 @@ import type { EnvironmentConnection } from "./environment/connection.ts";
 import { openObserveTransport } from "./observe-transport.ts";
 import { clearMobileEnvironment } from "./security/access-scopes.ts";
 
-// Chat on the phone (ADR-0012, SIGO-496): one multiplexed Chat channel per computer connection, through the Relay
-// end-to-end encrypted tunnel with the same observe proof as the terminal data channel. Frames are message-framed.
+// Chat uses a message-framed stream on the Computer's Secure channel.
 
-const clients = new Map<EnvironmentConnection, ConversationsClient>();
+const clients = new WeakMap<EnvironmentConnection, ConversationsClient>();
 
 /** The Chat channel client for a computer connection; it connects while a conversation is watched. */
 export function conversationsClientFor(environment: EnvironmentConnection): ConversationsClient {
@@ -20,12 +19,9 @@ export function conversationsClientFor(environment: EnvironmentConnection): Conv
         void clearMobileEnvironment(environment.access);
     },
   });
+  const signal = environment.access?.signal;
+  if (signal?.aborted) created.dispose();
+  else signal?.addEventListener("abort", () => created.dispose(), { once: true });
   clients.set(environment, created);
   return created;
-}
-
-/** Close every Chat channel (sign-out). */
-export function forgetConversationsClients(): void {
-  for (const client of clients.values()) client.dispose();
-  clients.clear();
 }

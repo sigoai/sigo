@@ -23,7 +23,7 @@ import { ScreenStack, ScreenStackItem } from "react-native-screens";
 
 import { AccountHome, type OpenedComputer } from "./account/account-home.tsx";
 import { addThisPhone } from "./account/add-device.ts";
-import { refusalMessages } from "./account/computer-screen.tsx";
+import { ComputerUpdateCallout, refusalMessages } from "./account/computer-screen.tsx";
 import { PairScreen } from "./account/pair-screen.tsx";
 import { loadServiceChoice } from "./account/service-choice.ts";
 import { ServiceForm } from "./account/service-switch.tsx";
@@ -230,6 +230,21 @@ function TerminalScreen({
           <Button variant="ghost" onPress={() => void reconnectRefused()}>
             Reconnect
           </Button>
+        </FormScrollView>
+      </View>
+    );
+  }
+
+  if (projection.state.updateAction) {
+    const subtitle = terminalPlaceSubtitle(place, link.reference.address, link.reference.coreId);
+    return (
+      <View style={styles.screen}>
+        <PageHeaderDeclaration header={terminalPageHeader({ title, subtitle })} />
+        <FormScrollView contentContainerClassName="p-4 gap-3">
+          <ComputerUpdateCallout
+            action={projection.state.updateAction}
+            testID="terminal-update-required"
+          />
         </FormScrollView>
       </View>
     );

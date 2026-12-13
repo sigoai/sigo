@@ -1,238 +1,467 @@
+import { sha256 } from "@noble/hashes/sha2.js";
+import { beginChannelGrant } from "@sigo/access/channel-client";
+import { AddDeviceRefused } from "@sigo/access/client";
+import {
+  DEVICE_ACCESS_PATHS,
+  type ApprovalStatus,
+  type ChannelTicket,
+} from "@sigo/access/contract";
 import { MOBILE_APP_ORIGIN } from "@sigo/accounts/contract";
 import {
   CONVERSATIONS_CHANNEL_PATH,
   MAX_CONVERSATIONS_MESSAGE_BYTES,
 } from "@sigo/conversations/contract";
-import { environmentProtocolSession, readEnvironmentHello } from "@sigo/environment/client";
-import {
-  ENVIRONMENT_HELLO_PATH,
-  ENVIRONMENT_STREAM_PATH,
-  environmentHello,
-} from "@sigo/environment/contract";
+import { EnvironmentUpdateRequired } from "@sigo/environment/client";
+import { ENVIRONMENT_STREAM_PATH } from "@sigo/environment/contract";
 import { FILES_CHANNEL_PATH, MAX_FILES_FRAME_BYTES } from "@sigo/files/contract";
+import { INBOX_PATHS } from "@sigo/notifications/contract";
 import {
+  ChannelCertificateRejected,
+  ChannelPendingTrust,
+  ChannelRevoked,
+  createCertifiedChannelConnector,
+  createChannelManager,
   markPhase,
-  openStreamThroughRelay,
-  requestThroughRelay,
-  type RelayTunnelTarget,
-} from "@sigo/relay/client";
+  openRelayCarrier,
+  readChannelStream,
+  RelayCloseError,
+  requestChannelSession,
+  type ChannelManagerOptions,
+} from "@sigo/relay/channel-client";
+import {
+  CHANNEL_PING_PATH,
+  RELAY_V2_CLOSE,
+  type ChannelKeyCertificate,
+} from "@sigo/relay/contract";
 import { remoteEnvironmentKey } from "@sigo/state";
 import {
   MAX_TERMINAL_RECORDS_MESSAGE_BYTES,
   TERMINAL_RECORDS_PATH,
 } from "@sigo/terminals/contract";
+import { z } from "zod";
 
-import app from "../../app.json";
-import { accountApi } from "../account/account-api.ts";
+import { accountApi, AccountSessionExpired, GrantRefused } from "../account/account-api.ts";
+import { readBearer } from "../account/account-client.ts";
 import { readServiceRelay } from "../account/service-relay.ts";
-import { forgetConversationsClients } from "../conversations-channel.ts";
-import { forgetFilesClients } from "../files-channel.ts";
-import { authorizeMobileEnvironment, mobileAccess } from "../security/access-scopes.ts";
-import type { EnvironmentConnection } from "./connection.ts";
+import {
+  authorizeMobileEnvironment,
+  clearMobileEnvironment,
+  mobileAccess,
+} from "../security/access-scopes.ts";
+import { EnvironmentError, type EnvironmentConnection, type StreamChannel } from "./connection.ts";
 import { loadOrCreateDevice } from "./device-key.ts";
 import { mobileDeviceLabel } from "./device-label.ts";
-import { resetEnvironmentProjectionStores } from "./environment-projection.ts";
-import { AccessRefused, joinEnvironment } from "./join.ts";
+import { AccessRefused, ApprovalPending, type WaitingApproval } from "./join.ts";
 import { countRelayTraffic } from "./relay-traffic.ts";
-import { sessionConnection } from "./session-connection.ts";
 
-// Connect to a computer under the account via Relay: one E2E encrypted tunnel per `/api/*` request, and one long-lived tunnel for the terminal data channel (shared with Web via
-// @sigo/relay/client).
-// The Relay origin comes from the Service's discovery document (ADR-0040); the environment public key (pin) and account JWT come from the account service;
-// by default the app trusts the pin returned by the service (ADR-0002 "Consequences").
-
-/** Account JWT expires after 15 minutes; refresh early so it does not expire mid-handshake. */
 const TOKEN_REFRESH_MS = 10 * 60 * 1000;
+const ADMISSION_TIMEOUT_MS = 15_000;
+const trustedTicket = z.object({ trusted: z.literal(true) });
 
-/** React Native's WebSocket accepts request headers in its 3rd argument; DOM types lack this overload. */
+const routes = {
+  terminal: {
+    path: TERMINAL_RECORDS_PATH,
+    maxBytes: MAX_TERMINAL_RECORDS_MESSAGE_BYTES,
+    priority: "interactive-terminal",
+  },
+  conversations: {
+    path: CONVERSATIONS_CHANNEL_PATH,
+    maxBytes: MAX_CONVERSATIONS_MESSAGE_BYTES,
+    priority: "metadata",
+  },
+  files: { path: FILES_CHANNEL_PATH, maxBytes: MAX_FILES_FRAME_BYTES, priority: "bulk" },
+} as const satisfies Record<StreamChannel, { path: string; maxBytes: number; priority: string }>;
+
 type NativeWebSocket = new (
   url: string,
   protocols: string[],
   options: { headers: Record<string, string> },
 ) => WebSocket;
 
-function openSocket(url: URL, protocols: string[]) {
-  // React Native's runtime WebSocket constructor accepts an extra options argument beyond the DOM type.
+const openSocket = countRelayTraffic((url, protocols) => {
+  // React Native's WebSocket accepts request headers in its third argument.
   const Socket = WebSocket as unknown as NativeWebSocket;
-  // Relay only allows Web origins and the app's own origin; the app explicitly passes its own scheme.
   return new Socket(url.href, protocols, { headers: { Origin: MOBILE_APP_ORIGIN } });
+});
+
+interface PendingApproval {
+  waiting: WaitingApproval;
+  status: ApprovalStatus;
+  cancel(signal: AbortSignal): Promise<void>;
 }
 
-/**
- * `knownPin`: a verified environment public key (matching the QR code fingerprint when scanning); this connection uses only this pin without fetching from the account service.
- */
-export function relayConnection(
-  service: URL,
-  environmentId: string,
-  knownPin?: string,
-  enrollment = false,
-): EnvironmentConnection {
-  let pin: Promise<string> | undefined =
-    knownPin === undefined ? undefined : Promise.resolve(knownPin);
-  let credential: { value: Promise<string>; issuedAt: number } | undefined;
-  const scope = `relay:${service.origin}|${environmentId}`;
+interface Target {
+  readonly service: URL;
+  readonly environmentId: string;
+  readonly connection: EnvironmentConnection;
+  readonly lifetime: AbortSignal;
+  pin?: string;
+  certificate?: ChannelKeyCertificate;
+  session?: string;
+  credential?: { token: string; issuedAt: number };
+  pending?: PendingApproval;
+  ticket?: ChannelTicket;
+  enroll: boolean;
+  trusted: boolean;
+}
+
+const targets = new Map<string, Target>();
+const connections = new Map<string, Target>();
+
+function channelKey(service: URL, environmentId: string) {
+  return remoteEnvironmentKey({ origin: service.origin, environmentId });
+}
+
+function revoked(target: Target): never {
+  const error = new AccessRefused("device_revoked");
+  const access = target.connection.access;
+  if (access?.scope.environmentId)
+    void clearMobileEnvironment(access, error).catch(() => undefined);
+  throw error;
+}
+
+function updateRequired(error: unknown) {
+  return (
+    error instanceof RelayCloseError && error.code === RELAY_V2_CLOSE.environment_update_required
+  );
+}
+
+const connect: ChannelManagerOptions["connect"] = async (key, early, signal) => {
+  const target = targets.get(key);
+  if (!target) throw new EnvironmentError(401);
+  const { service, environmentId } = target;
+  const active = AbortSignal.any([signal, target.lifetime]);
+  const prepare = AbortSignal.any([active, AbortSignal.timeout(ADMISSION_TIMEOUT_MS)]);
+  prepare.throwIfAborted();
+  const session = await readBearer(service);
+  prepare.throwIfAborted();
+  if (!session || (target.session && target.session !== session)) throw new AccountSessionExpired();
+  target.session = session;
+  const account = accountApi(service);
+  const [relay, entry, token, device] = await Promise.all([
+    readServiceRelay(service, prepare),
+    target.pin && target.certificate && target.certificate.notAfter > Date.now()
+      ? undefined
+      : account.readEnvironments(prepare).then(({ environments }) => {
+          const found = environments.find(({ id }) => id === environmentId);
+          if (!found) throw new AccessRefused("not_in_account");
+          return found;
+        }),
+    target.credential && Date.now() - target.credential.issuedAt < TOKEN_REFRESH_MS
+      ? target.credential.token
+      : account.readAccountToken(prepare).then((token) => {
+          prepare.throwIfAborted();
+          target.credential = { token, issuedAt: Date.now() };
+          return token;
+        }),
+    loadOrCreateDevice(`relay:${service.origin}|${environmentId}`),
+  ]);
+  prepare.throwIfAborted();
+  if (entry) {
+    if (target.pin && target.pin !== entry.publicKey) throw new ChannelCertificateRejected();
+    target.pin = entry.publicKey;
+    if (entry.channelKeyCertificate) target.certificate = entry.channelKeyCertificate;
+    else delete target.certificate;
+  }
+  const { pin, certificate } = target;
+  const carrier = (attemptSignal: AbortSignal) =>
+    openRelayCarrier(relay, environmentId, token, attemptSignal, openSocket);
+  if (!pin || !certificate) {
+    // Only Relay can distinguish a reachable legacy Host from an offline Computer without a certificate.
+    const { carrier: transport, paired } = carrier(prepare);
+    try {
+      await paired;
+      throw new ChannelCertificateRejected();
+    } finally {
+      transport.close();
+    }
+  }
+
+  const ticket = target.ticket;
+  let attemptApproval: PendingApproval | undefined;
+  const connector = createCertifiedChannelConnector({
+    environmentId,
+    identityPin: pin,
+    certificate,
+    device,
+    carrier: (attemptSignal) => carrier(attemptSignal).carrier,
+    ...(ticket && {
+      async redeemTicket(transport, attemptSignal) {
+        const reply = await requestChannelSession(
+          transport,
+          DEVICE_ACCESS_PATHS.ticket,
+          ticket,
+          attemptSignal,
+        );
+        if (reply.status === 403) throw new AddDeviceRefused("invalid_ticket");
+        if (reply.status !== 200) throw new EnvironmentError(reply.status);
+        trustedTicket.parse(reply.body);
+      },
+    }),
+    ...(target.enroll &&
+      !ticket && {
+        enrollment: (attemptSignal) =>
+          beginChannelGrant(
+            {
+              key: device.key,
+              pin,
+              sha256,
+              label: mobileDeviceLabel(),
+              issueGrant: async (publicKey, grantSignal) => {
+                try {
+                  return await account.requestBootstrapGrant(environmentId, publicKey, grantSignal);
+                } catch (error) {
+                  if (error instanceof GrantRefused || error instanceof AccountSessionExpired)
+                    throw new AccessRefused("not_in_account");
+                  throw error;
+                }
+              },
+              pending(waiting, cancel) {
+                attemptApproval = {
+                  waiting,
+                  cancel,
+                  status: { state: "pending", expiresAt: waiting.expiresAt },
+                };
+                target.pending = attemptApproval;
+              },
+              approvalChanged(status) {
+                if (attemptApproval) attemptApproval.status = status;
+              },
+            },
+            attemptSignal,
+          ),
+      }),
+  });
+
+  let connected;
+  try {
+    connected = await connector(early, active);
+  } catch (error) {
+    if (error instanceof ChannelRevoked) return revoked(target);
+    if (error instanceof ChannelPendingTrust) target.trusted = false;
+    throw error;
+  }
+  if (ticket) delete target.ticket;
+  if (!connected.approval) {
+    target.trusted = true;
+    target.enroll = false;
+    delete target.pending;
+    return connected;
+  }
+  const pending = attemptApproval;
+  const approval = connected.approval.then(
+    () => {
+      target.trusted = true;
+      target.enroll = false;
+    },
+    (error: unknown) => {
+      if (pending?.status.state === "pending") pending.status = { state: "expired" };
+      throw error;
+    },
+  );
+  // A waiting screen can release its subscription without retiring the channel that owns its code.
+  void manager.request(key, CHANNEL_PING_PATH, {}, { signal: active }).catch(() => undefined);
+  return { ...connected, approval };
+};
+
+const manager = createChannelManager({
+  connect,
+  ...(__DEV__ && {
+    mark(key, phase) {
+      const target = targets.get(key);
+      if (target) markPhase(target.environmentId, phase);
+    },
+  }),
+});
+
+function makeTarget(service: URL, environmentId: string, enrollmentOnly = false): Target {
+  const id = channelKey(service, environmentId);
   const access = mobileAccess.lease({
     origin: service.origin,
-    environmentId: enrollment ? "" : environmentId,
+    environmentId: enrollmentOnly ? "" : environmentId,
   });
+
+  async function run<T>(
+    signal: AbortSignal,
+    operation: (active: AbortSignal) => Promise<T>,
+    waitForApproval = false,
+  ) {
+    const approvalController = new AbortController();
+    const active = AbortSignal.any([signal, access.signal, approvalController.signal]);
+    active.throwIfAborted();
+    if (targets.get(id) !== target) throw new EnvironmentError(503, "channel_unavailable");
+    const unobserve = manager.observe(id, ({ status }) => {
+      if (
+        waitForApproval ||
+        status !== "pending-approval" ||
+        target.pending?.status.state !== "pending"
+      )
+        return;
+      approvalController.abort(new ApprovalPending(target.pending.waiting));
+    });
+    try {
+      return await operation(active);
+    } catch (error) {
+      if (updateRequired(error)) throw new EnvironmentUpdateRequired("update_daemon");
+      throw error;
+    } finally {
+      unobserve();
+    }
+  }
+
+  const connection: EnvironmentConnection = {
+    id,
+    access,
+    async post(path, body, signal, beforeSend) {
+      const lifetime = new AbortController();
+      const scope = AbortSignal.any([signal, lifetime.signal]);
+      const metadata = path === ENVIRONMENT_STREAM_PATH || path === INBOX_PATHS.stream;
+      const response = await run(scope, (active) =>
+        manager.openRequest(id, path, body, {
+          signal: active,
+          priority: metadata ? "metadata" : "control",
+          compressible: true,
+          ...(beforeSend && { beforeSend }),
+        }),
+      );
+      return {
+        status: response.head.status,
+        async *chunks() {
+          yield* response.body;
+        },
+        async discard() {
+          lifetime.abort();
+        },
+      };
+    },
+    async openRecords(signal, channel = "terminal") {
+      const { path, priority, maxBytes } = routes[channel];
+      return run(signal, async (active) => {
+        const stream = await manager.openStream(
+          id,
+          path,
+          {
+            priority,
+            compressible: channel !== "terminal",
+          },
+          active,
+        );
+        try {
+          const response = await readChannelStream(stream);
+          return {
+            head: response.head,
+            body: {
+              async *[Symbol.asyncIterator]() {
+                try {
+                  for await (const bytes of response.body) {
+                    if (bytes.byteLength > maxBytes)
+                      throw new Error("Secure channel record exceeds the route limit.");
+                    yield bytes;
+                  }
+                } finally {
+                  stream.reset();
+                }
+              },
+            },
+            send: (bytes: Uint8Array) => {
+              if (bytes.byteLength > maxBytes)
+                throw new Error("Secure channel record exceeds the route limit.");
+              return stream.send(Uint8Array.from(bytes));
+            },
+            close: () => stream.reset(),
+          };
+        } catch (error) {
+          stream.reset();
+          throw error;
+        }
+      });
+    },
+    async join(signal) {
+      await run(signal, (active) => manager.request(id, CHANNEL_PING_PATH, {}, { signal: active }));
+    },
+    enableEnrollment() {
+      if (!target.trusted) target.enroll = true;
+    },
+    approvalStatus(waiting) {
+      const pending = target.pending;
+      return pending && (!waiting || pending.waiting === waiting) ? pending.status : undefined;
+    },
+    async cancelApproval(signal, verificationCode) {
+      const pending = target.pending;
+      if (
+        pending?.status.state !== "pending" ||
+        (verificationCode && verificationCode !== pending.waiting.code)
+      )
+        return;
+      target.enroll = false;
+      try {
+        await pending.cancel(signal);
+      } finally {
+        pending.status = { state: "expired" };
+        if (targets.get(id) === target) manager.disconnect(id);
+      }
+    },
+  };
+  const target: Target = {
+    service,
+    environmentId,
+    connection,
+    lifetime: access.signal,
+    enroll: false,
+    trusted: false,
+  };
   access.signal.addEventListener(
     "abort",
     () => {
-      pin = undefined;
-      credential = undefined;
+      if (targets.get(id) !== target) return;
+      manager.disconnect(id);
+      targets.delete(id);
+      delete target.credential;
+      delete target.pending;
+      delete target.ticket;
+      delete target.session;
     },
     { once: true },
   );
-  const account = accountApi(service);
-
-  function readPin(signal: AbortSignal) {
-    pin ??= account.readEnvironments(signal).then(({ environments }) => {
-      const found = environments.find(({ id }) => id === environmentId);
-      if (!found) throw new AccessRefused("not_in_account");
-      return found.publicKey;
-    });
-    // Do not cache failures so the next attempt retries.
-    pin.catch(() => {
-      pin = undefined;
-    });
-    return pin;
-  }
-
-  function readCredential(signal: AbortSignal) {
-    if (!credential || Date.now() - credential.issuedAt > TOKEN_REFRESH_MS) {
-      const value = account.readAccountToken(signal);
-      credential = { value, issuedAt: Date.now() };
-      value.catch(() => {
-        if (credential?.value === value) credential = undefined;
-      });
-    }
-    return credential.value;
-  }
-
-  async function target(path: string, signal: AbortSignal): Promise<RelayTunnelTarget> {
-    const [relay, environmentPin, token] = await Promise.all([
-      readServiceRelay(service, signal),
-      readPin(signal),
-      readCredential(signal),
-    ]);
-    signal.throwIfAborted();
-    return {
-      relay,
-      environmentId,
-      pin: environmentPin,
-      credential: token,
-      openSocket: countRelayTraffic(path, openSocket),
-      ...(__DEV__ &&
-        path === ENVIRONMENT_STREAM_PATH && {
-          onPhase: (phase) => markPhase(environmentId, phase),
-        }),
-    };
-  }
-
-  const protocol = environmentProtocolSession(
-    environmentHello(app.expo.version),
-    async (hello, signal) => {
-      const response = await requestThroughRelay(
-        await target(ENVIRONMENT_HELLO_PATH, signal),
-        { path: ENVIRONMENT_HELLO_PATH, body: JSON.stringify(hello), session: null },
-        signal,
-      );
-      try {
-        return await readEnvironmentHello(response.head.status, response.body);
-      } finally {
-        response.close();
-      }
-    },
-    access.signal,
-  );
-
-  return sessionConnection({
-    id: remoteEnvironmentKey({ origin: service.origin, environmentId }),
-    access,
-    transport: {
-      async request(path, payload, session, signal, beforeSend) {
-        await protocol.ready(signal);
-        const response = await requestThroughRelay(
-          await target(path, signal),
-          { path, body: JSON.stringify(payload), session },
-          signal,
-          beforeSend,
-        ).catch((error: unknown) => {
-          if (!signal.aborted) protocol.reset();
-          throw error;
-        });
-        if (response.head.status === 503) protocol.reset();
-        const body =
-          path === ENVIRONMENT_STREAM_PATH && response.head.status === 200
-            ? (async function* () {
-                try {
-                  yield* response.body;
-                } finally {
-                  if (!signal.aborted) protocol.reset();
-                }
-              })()
-            : response.body;
-        return { ...response, body, status: response.head.status, session: response.head.session };
-      },
-      async openRecords(proof, session, signal, channel = "terminal") {
-        await protocol.ready(signal);
-        const route =
-          channel === "conversations"
-            ? {
-                path: CONVERSATIONS_CHANNEL_PATH,
-                maxMessageBytes: MAX_CONVERSATIONS_MESSAGE_BYTES,
-                downstreamFraming: "message" as const,
-              }
-            : channel === "files"
-              ? {
-                  path: FILES_CHANNEL_PATH,
-                  maxMessageBytes: MAX_FILES_FRAME_BYTES,
-                  downstreamFraming: "message" as const,
-                }
-              : {
-                  path: TERMINAL_RECORDS_PATH,
-                  maxMessageBytes: MAX_TERMINAL_RECORDS_MESSAGE_BYTES,
-                };
-        return openStreamThroughRelay(
-          await target(route.path, signal),
-          { ...route, body: proof, session },
-          signal,
-        );
-      },
-    },
-    device: () => loadOrCreateDevice(scope),
-    async join(post, signal) {
-      const device = await loadOrCreateDevice(scope);
-      await joinEnvironment(
-        post,
-        device,
-        (key, grantSignal) => account.requestBootstrapGrant(environmentId, key, grantSignal),
-        signal,
-        mobileDeviceLabel(),
-        { pin: readPin },
-      );
-    },
-  });
+  return target;
 }
 
-const connections = new Map<string, EnvironmentConnection>();
-
-/** Reuse one connection per computer so AccessSession and account JWT caches are shared. */
 export function relayConnectionFor(service: URL, environmentId: string): EnvironmentConnection {
-  const key = `${service.origin}|${environmentId}`;
-  let connection = connections.get(key);
+  const id = channelKey(service, environmentId);
+  let target = connections.get(id);
   if (
-    !connection ||
-    (connection.access?.signal.aborted &&
-      !mobileAccess.isClosed({ origin: service.origin, environmentId }))
+    !target ||
+    (target.lifetime.aborted && !mobileAccess.isClosed({ origin: service.origin, environmentId }))
   ) {
-    connection = relayConnection(service, environmentId);
-    connections.set(key, connection);
+    target = makeTarget(service, environmentId);
+    connections.set(id, target);
   }
-  return connection;
+  if (!targets.has(id) && !target.lifetime.aborted) targets.set(id, target);
+  return target.connection;
 }
 
-/** A user-requested reconnect verifies the restored device before reopening cached access. */
+async function verifyRestored(target: Target, signal: AbortSignal) {
+  const { service, environmentId, connection } = target;
+  const active = AbortSignal.any([signal, target.lifetime]);
+  try {
+    await manager.request(connection.id, CHANNEL_PING_PATH, {}, { signal: active });
+    active.throwIfAborted();
+    if (targets.get(connection.id) !== target)
+      throw new EnvironmentError(503, "channel_unavailable");
+    await authorizeMobileEnvironment({ origin: service.origin, environmentId });
+    active.throwIfAborted();
+  } finally {
+    if (targets.get(connection.id) === target) {
+      manager.disconnect(connection.id);
+      targets.delete(connection.id);
+      const previous = connections.get(connection.id);
+      if (previous && !previous.lifetime.aborted) targets.set(connection.id, previous);
+    }
+  }
+  return relayConnectionFor(service, environmentId);
+}
+
+/** A user-requested reconnect verifies restored device trust before reopening cached access. */
 export async function reconnectMobileEnvironment(service: URL, environmentId: string) {
   const current = relayConnectionFor(service, environmentId);
   const signal = AbortSignal.timeout(10_000);
@@ -240,29 +469,37 @@ export async function reconnectMobileEnvironment(service: URL, environmentId: st
     await current.join(signal);
     return current;
   }
-  const verification = relayConnection(service, environmentId, undefined, true);
-  await verification.join(signal);
-  verification.access?.signal.throwIfAborted();
-  await authorizeMobileEnvironment({ origin: service.origin, environmentId });
-  verification.access?.signal.throwIfAborted();
-  return relayConnectionFor(service, environmentId);
+  const target = makeTarget(service, environmentId, true);
+  manager.disconnect(current.id);
+  targets.set(current.id, target);
+  return verifyRestored(target, signal);
 }
 
-/**
- * Create an isolated enrollment connection using the public key verified against the QR fingerprint.
- */
-export function pinnedRelayConnection(
+/** Redeem one Add phone ticket, using only the environment identity verified from its QR code. */
+export async function redeemMobileTicket(
   service: URL,
   environmentId: string,
   pin: string,
-): EnvironmentConnection {
-  return relayConnection(service, environmentId, pin, true);
+  ticket: ChannelTicket,
+  signal: AbortSignal,
+) {
+  const id = channelKey(service, environmentId);
+  manager.disconnect(id);
+  const target = makeTarget(service, environmentId, true);
+  target.pin = pin;
+  target.ticket = ticket;
+  targets.set(id, target);
+  try {
+    await verifyRestored(target, signal);
+  } catch (error) {
+    if (error instanceof AccessRefused && error.reason === "device_revoked")
+      throw new AddDeviceRefused("device_revoked");
+    throw error;
+  }
 }
 
-/** Drop cached connections (AccessSession, account JWT) and shared environment projection streams on sign-out. Device keys are kept so the next sign-in remains the same Trusted device. */
-export function forgetRelayConnections(): void {
-  resetEnvironmentProjectionStores();
-  forgetConversationsClients();
-  forgetFilesClients();
-  connections.clear();
+export function probeMobileChannels() {
+  for (const [id, target] of targets) {
+    if (!target.lifetime.aborted) manager.probe(id);
+  }
 }

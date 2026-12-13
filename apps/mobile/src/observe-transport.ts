@@ -1,8 +1,7 @@
 import type { EnvironmentConnection, StreamChannel } from "./environment/connection.ts";
 import { openObserveTunnel } from "./terminal-channel.ts";
 
-// A message-framed channel (Chat, Files) through the Relay end-to-end encrypted tunnel, with the same observe proof as
-// the terminal data channel, as the transport its multiplexed client reconnects on.
+// A message-framed Chat or Files stream on the Computer's Secure channel.
 
 export interface ObserveTransportEvents {
   open(): void;

@@ -3273,6 +3273,14 @@
           },
           "what": "Primary checkout Space rows also render live status-colored tab mini-maps when they have open tabs, and extra rows show remote hc machine status or unplaced hc run terminals; mobile connections currently show cross-network relay until LAN direct is built",
           "reason": "Users working directly on a primary checkout without worktrees need the same live agent status visibility, remote hc machine failures and unplaced terminals must remain reachable, and mobile currently routes through the encrypted Relay"
+        },
+        {
+          "state": {
+            "scroll": "top"
+          },
+          "what": "Incompatible Computers show an update-required callout with local update instructions",
+          "reason": "The Computers in the Spaces board are connected. A protocol mismatch needs update guidance before Spaces can be loaded.",
+          "ticket": "SIGO-758"
         }
       ]
     },
@@ -3543,6 +3551,12 @@
           "what": "The Computer detail callout identifies the peer that needs an update on a protocol version mismatch",
           "reason": "The Inbox offline board depicts retryable connection loss. Protocol incompatibility requires an update.",
           "ticket": "SIGO-685"
+        },
+        {
+          "state": {},
+          "what": "Space and terminal details reuse the Computer update callout for a known protocol mismatch",
+          "reason": "Opening a Space or terminal directly still requires a compatible Computer. The offline board covers retryable failures.",
+          "ticket": "SIGO-758"
         }
       ]
     },
