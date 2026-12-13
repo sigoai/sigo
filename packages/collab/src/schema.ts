@@ -545,8 +545,20 @@ export function markdownToYjsState(
   markdown: string,
   field: string = COLLAB_XML_FRAGMENT_NAME,
 ): Uint8Array {
+  return encodeMarkdownState(markdown, field);
+}
+
+/** Checks a markdown seed using the largest encoded width of a Yjs client ID. */
+export function markdownFitsCollabStateLimit(markdown: string): boolean {
+  return isWithinCollabSizeLimit(
+    encodeMarkdownState(markdown, COLLAB_XML_FRAGMENT_NAME, 0xffffffff).byteLength,
+  );
+}
+
+function encodeMarkdownState(markdown: string, field: string, clientId?: number): Uint8Array {
   const doc = new Y.Doc();
   try {
+    if (clientId !== undefined) doc.clientID = clientId;
     if (markdown.trim().length > 0) {
       const json = markdownToProseMirrorJson(markdown);
       const schema = getCollabProseMirrorSchema();

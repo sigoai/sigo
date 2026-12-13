@@ -6,6 +6,11 @@ import { z } from "zod";
 
 import type { WorkspaceRole } from "../contract.ts";
 import {
+  applyProjectOverlay,
+  workspaceProjectSchema,
+  type ProjectOverlay,
+} from "../project-contract.ts";
+import {
   WORKSPACE_SYNC_PROTOCOL,
   workspaceSyncEventSchema,
   workspaceSyncPath,
@@ -240,6 +245,11 @@ interface SyncWriter<T extends Record<string, unknown>> {
   markReady: () => void;
 }
 
+type InternalOptimisticOp =
+  | { readonly op: "upsert"; readonly id: string; readonly item: Record<string, unknown> }
+  | { readonly op: "delete"; readonly id: string }
+  | { readonly op: "project_overlay"; readonly id: string; readonly overlay: ProjectOverlay };
+
 interface InternalCollectionState {
   readonly entry: WorkspaceSyncCollectionEntry;
   readonly tanstack: Collection<Record<string, unknown>, string>;
@@ -247,13 +257,7 @@ interface InternalCollectionState {
   readonly effectiveRows: Map<string, Record<string, unknown>>;
   readonly renderedKeys: Set<string>;
   readonly optimisticOrder: string[];
-  readonly optimisticByMutation: Map<
-    string,
-    Array<
-      | { readonly op: "upsert"; readonly id: string; readonly item: Record<string, unknown> }
-      | { readonly op: "delete"; readonly id: string }
-    >
-  >;
+  readonly optimisticByMutation: Map<string, InternalOptimisticOp[]>;
   readonly listeners: Set<() => void>;
   writer: SyncWriter<Record<string, unknown>> | null;
   getCachedList(): readonly Record<string, unknown>[];
@@ -267,7 +271,8 @@ interface InternalCollectionState {
     mutationId: string,
     op:
       | { readonly op: "upsert"; readonly item: Record<string, unknown> }
-      | { readonly op: "delete"; readonly id: string },
+      | { readonly op: "delete"; readonly id: string }
+      | { readonly op: "project_overlay"; readonly overlay: ProjectOverlay },
   ): void;
   clearOptimistic(mutationId: string): void;
   clearAll(): void;
@@ -389,18 +394,13 @@ function createTypedFacade<T extends Record<string, unknown>>(
 function createInternalCollection(
   workspaceId: string,
   entry: WorkspaceSyncCollectionEntry,
+  notifyCollection: (notify: () => void) => void,
 ): InternalCollectionState {
   const syncedRows = new Map<string, Record<string, unknown>>();
   const effectiveRows = new Map<string, Record<string, unknown>>();
   const renderedKeys = new Set<string>();
   const optimisticOrder: string[] = [];
-  const optimisticByMutation = new Map<
-    string,
-    Array<
-      | { readonly op: "upsert"; readonly id: string; readonly item: Record<string, unknown> }
-      | { readonly op: "delete"; readonly id: string }
-    >
-  >();
+  const optimisticByMutation = new Map<string, InternalOptimisticOp[]>();
   const listeners = new Set<() => void>();
 
   let writer: SyncWriter<Record<string, unknown>> | null = null;
@@ -470,8 +470,12 @@ function createInternalCollection(
     },
   });
 
-  function notify(): void {
+  function notifyListeners(): void {
     for (const listener of listeners) listener();
+  }
+
+  function notify(): void {
+    notifyCollection(notifyListeners);
   }
 
   function computeEffective(id: string): Record<string, unknown> | undefined {
@@ -482,7 +486,20 @@ function createInternalCollection(
       if (!ops) continue;
       for (const op of ops) {
         if (op.id !== id) continue;
-        current = op.op === "upsert" ? op.item : undefined;
+        switch (op.op) {
+          case "upsert":
+            current = op.item;
+            break;
+          case "delete":
+            current = undefined;
+            break;
+          case "project_overlay": {
+            if (!current) break;
+            const project = workspaceProjectSchema.parse(current);
+            current = applyProjectOverlay(project, op.overlay);
+            break;
+          }
+        }
       }
     }
     return current;
@@ -619,7 +636,8 @@ function createInternalCollection(
     mutationId: string,
     op:
       | { readonly op: "upsert"; readonly item: Record<string, unknown> }
-      | { readonly op: "delete"; readonly id: string },
+      | { readonly op: "delete"; readonly id: string }
+      | { readonly op: "project_overlay"; readonly overlay: ProjectOverlay },
   ): void {
     let ops = optimisticByMutation.get(mutationId);
     if (!ops) {
@@ -634,9 +652,12 @@ function createInternalCollection(
       }
       ops.push({ op: "upsert", id: parsed.id, item: parsed.item });
       recomputeKeys([parsed.id]);
-    } else {
+    } else if (op.op === "delete") {
       ops.push({ op: "delete", id: op.id });
       recomputeKeys([op.id]);
+    } else {
+      ops.push({ ...op, id: op.overlay.id });
+      recomputeKeys([op.overlay.id]);
     }
   }
 
@@ -763,9 +784,33 @@ export function openWorkspaceSyncSession(
   const reconnectBaseDelayMs = options.reconnectBaseDelayMs ?? DEFAULT_RECONNECT_BASE_MS;
   const reconnectMaxDelayMs = options.reconnectMaxDelayMs ?? DEFAULT_RECONNECT_MAX_MS;
 
+  let pendingCollectionNotifications: Set<() => void> | null = null;
+  function notifyCollection(notify: () => void): void {
+    if (pendingCollectionNotifications) pendingCollectionNotifications.add(notify);
+    else notify();
+  }
+
+  function batchCollectionChanges(apply: () => void): void {
+    if (pendingCollectionNotifications) {
+      apply();
+      return;
+    }
+    const notifications = new Set<() => void>();
+    pendingCollectionNotifications = notifications;
+    try {
+      apply();
+    } finally {
+      pendingCollectionNotifications = null;
+      for (const notify of notifications) notify();
+    }
+  }
+
   const collectionsByName = new Map<string, InternalCollectionState>();
   for (const entry of options.collections) {
-    collectionsByName.set(entry.name, createInternalCollection(workspaceId, entry));
+    collectionsByName.set(
+      entry.name,
+      createInternalCollection(workspaceId, entry, notifyCollection),
+    );
   }
 
   // Resolve IndexedDB storage unless explicitly disabled (`indexedDB: null`) or custom `storage` injected.
@@ -929,21 +974,28 @@ export function openWorkspaceSyncSession(
   }
 
   function applyOptimisticOps(mutationId: string, ops: readonly WorkspaceOptimisticOp[]): void {
-    for (const op of ops) {
-      const col = collectionsByName.get(op.collection);
-      if (!col) continue;
-      if (op.op === "upsert") {
-        col.applyOptimistic(mutationId, { op: "upsert", item: op.item });
-      } else {
-        col.applyOptimistic(mutationId, { op: "delete", id: op.id });
+    batchCollectionChanges(() => {
+      for (const op of ops) {
+        const col = collectionsByName.get(op.collection);
+        if (!col) continue;
+        col.applyOptimistic(mutationId, op);
       }
-    }
+    });
   }
 
   function clearOptimisticEverywhere(mutationId: string): void {
-    for (const col of collectionsByName.values()) {
-      col.clearOptimistic(mutationId);
-    }
+    batchCollectionChanges(() => {
+      for (const col of collectionsByName.values()) col.clearOptimistic(mutationId);
+    });
+  }
+
+  function applyMutationAck(mutationId: string, changes: readonly WorkspaceChangeRecord[]): void {
+    batchCollectionChanges(() => {
+      for (const change of changes) {
+        collectionsByName.get(change.collection)?.applySyncedChange(change);
+      }
+      clearOptimisticEverywhere(mutationId);
+    });
   }
 
   async function hydrateFromStorage(): Promise<void> {
@@ -1280,15 +1332,14 @@ export function openWorkspaceSyncSession(
 
         try {
           const ack = await sendOverSocket(wireInput);
-          for (const change of ack.changes) {
-            const col = collectionsByName.get(change.collection);
-            if (col) col.applySyncedChange(change);
+          const changes = ack.deduplicated && ack.seq <= seq ? [] : ack.changes;
+          applyMutationAck(nextEntry.mutationId, changes);
+          for (const change of changes) {
             if (storage) {
               const deltaSeq = change.seq;
               await enqueueStorageWrite(() => storage.saveDelta({ seq: deltaSeq, change }));
             }
           }
-          clearOptimisticEverywhere(nextEntry.mutationId);
           await outboxStore.remove(nextEntry.mutationId);
           if (ack.seq > seq) {
             seq = ack.seq;
@@ -1492,11 +1543,8 @@ export function openWorkspaceSyncSession(
         return;
       }
       case "outbox_settled": {
-        for (const change of message.ack.changes) {
-          const col = collectionsByName.get(change.collection);
-          if (col) col.applySyncedChange(change);
-        }
-        clearOptimisticEverywhere(message.mutationId);
+        const { ack } = message;
+        applyMutationAck(message.mutationId, ack.deduplicated && ack.seq <= seq ? [] : ack.changes);
         if (message.ack.seq > seq) seq = message.ack.seq;
         setPendingCount(message.pendingCount);
         const waiter = mutationWaiters.get(message.mutationId);
@@ -1648,7 +1696,7 @@ export function openWorkspaceSyncSession(
     ): WorkspaceSyncCollection<T> {
       let entry = collectionsByName.get(descriptor.name);
       if (!entry) {
-        entry = createInternalCollection(workspaceId, descriptor);
+        entry = createInternalCollection(workspaceId, descriptor, notifyCollection);
         collectionsByName.set(descriptor.name, entry);
       }
       const target = entry;
@@ -1668,14 +1716,13 @@ export function openWorkspaceSyncSession(
       if (options.outbox) {
         try {
           const ack = await options.outbox.enqueue(input, sendOverSocket);
-          for (const change of ack.changes) {
-            const col = collectionsByName.get(change.collection);
-            if (col) col.applySyncedChange(change);
+          const changes = ack.deduplicated && ack.seq <= seq ? [] : ack.changes;
+          applyMutationAck(input.mutationId, changes);
+          for (const change of changes) {
             if (storage) {
               await enqueueStorageWrite(() => storage.saveDelta({ seq: change.seq, change }));
             }
           }
-          clearOptimisticEverywhere(input.mutationId);
           if (ack.seq > seq) {
             seq = ack.seq;
             notifySession();
@@ -1701,7 +1748,13 @@ export function openWorkspaceSyncSession(
         mutationWaiters.set(input.mutationId, { resolve, reject });
       });
 
-      await outboxStore.enqueue(input);
+      try {
+        await outboxStore.enqueue(input);
+      } catch (error) {
+        mutationWaiters.delete(input.mutationId);
+        clearOptimisticEverywhere(input.mutationId);
+        throw error;
+      }
       const count = await outboxStore.count();
       setPendingCount(count);
       tabCoordinator?.broadcast({

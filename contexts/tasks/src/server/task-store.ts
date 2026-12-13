@@ -26,6 +26,7 @@ import {
   RESTORE_TASK_MUTATION,
   TASKS_COLLECTION,
   TASK_COMMENTS_COLLECTION,
+  TASK_COMPLETIONS_COLLECTION,
   TASK_RESTORE_WINDOW_MS,
   TASK_STATUSES_COLLECTION,
   UPDATE_TASK_MUTATION,
@@ -44,6 +45,7 @@ import {
   restoreTaskInputSchema,
   taskDescriptionSourceSchema,
   taskCommentSchema,
+  taskCompletionSchema,
   taskProjectContext,
   taskEventKindSchema,
   taskPrioritySchema,
@@ -300,13 +302,14 @@ function recordTaskEvent(
     readonly note: string | null;
     readonly createdAt: number;
   },
-): void {
+): string {
+  const id = uuidv7(event.createdAt);
   tx.run(
     `INSERT INTO task_events (
        id, task_id, kind, actor_account_id, actor_name,
        from_value, to_value, previous_owner_name, next_owner_name, note, created_at
      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    uuidv7(event.createdAt),
+    id,
     event.taskId,
     event.kind,
     event.actorAccountId,
@@ -318,6 +321,22 @@ function recordTaskEvent(
     event.note,
     event.createdAt,
   );
+  return id;
+}
+
+function emitTaskCompletion(ctx: WorkspaceMutationContext, id: string, taskId: string): void {
+  ctx.emitChange({
+    collection: TASK_COMPLETIONS_COLLECTION,
+    op: "upsert",
+    entityId: id,
+    payload: {
+      id,
+      taskId,
+      actorAccountId: ctx.actorAccountId,
+      actorName: ctx.actorName,
+      createdAt: ctx.now,
+    },
+  });
 }
 
 function readStoredTask(tx: SqliteExecutor, id: string): StoredTaskRow | null {
@@ -534,7 +553,7 @@ function handleCreateTask(ctx: WorkspaceMutationContext, rawPayload: unknown): {
     ctx.now,
   );
 
-  recordTaskEvent(ctx.tx, {
+  const creationEventId = recordTaskEvent(ctx.tx, {
     taskId: input.id,
     kind: "created",
     actorAccountId: ctx.actorAccountId,
@@ -566,6 +585,7 @@ function handleCreateTask(ctx: WorkspaceMutationContext, rawPayload: unknown): {
   };
 
   emitTask(ctx, task);
+  if (status.category === "completed") emitTaskCompletion(ctx, creationEventId, task.id);
 
   if (task.projectId !== null && status.category === "started") {
     startProjectForTask(ctx, task.projectId);
@@ -730,8 +750,9 @@ function handleUpdateTask(ctx: WorkspaceMutationContext, rawPayload: unknown): {
     existing.id,
   );
 
+  const previousCategory = nextStatusRow && readStatusById(ctx.tx, existing.status_id)?.category;
   for (const ev of events) {
-    recordTaskEvent(ctx.tx, {
+    const eventId = recordTaskEvent(ctx.tx, {
       taskId: existing.id,
       kind: ev.kind,
       actorAccountId: ctx.actorAccountId,
@@ -743,6 +764,13 @@ function handleUpdateTask(ctx: WorkspaceMutationContext, rawPayload: unknown): {
       note: ev.note,
       createdAt: ctx.now,
     });
+    if (
+      ev.kind === "status_changed" &&
+      nextStatusRow?.category === "completed" &&
+      previousCategory !== "completed"
+    ) {
+      emitTaskCompletion(ctx, eventId, existing.id);
+    }
   }
 
   const updated: StoredTaskRow = {
@@ -766,7 +794,7 @@ function handleUpdateTask(ctx: WorkspaceMutationContext, rawPayload: unknown): {
   if (
     task.projectId !== null &&
     nextStatusRow?.category === "started" &&
-    readStatusById(ctx.tx, existing.status_id)?.category !== "started"
+    previousCategory !== "started"
   ) {
     startProjectForTask(ctx, task.projectId);
   }
@@ -940,13 +968,26 @@ function handleListEventsQuery(
   return { events: rows.map(toTaskEvent) };
 }
 
-const projectCompletionRowSchema = z.object({
-  id: z.string(),
+const projectCompletionRowSchema = taskCompletionSchema.extend({
   number: z.number().int().positive(),
-  actorAccountId: z.string().nullable(),
-  actorName: z.string().nullable(),
-  createdAt: z.number().int(),
 });
+
+// Completion history follows a Task when it moves. Keep the replica event independent of Project membership.
+const taskCompletionEventColumns = `event.id, task.id AS taskId,
+  event.actor_account_id AS actorAccountId, event.actor_name AS actorName, event.created_at AS createdAt`;
+const taskCompletionEventJoin = `
+  JOIN task_events event ON event.task_id = task.id AND event.kind IN ('created', 'status_changed')
+  LEFT JOIN task_statuses previous ON event.kind = 'status_changed' AND previous.id = event.from_value
+  JOIN task_statuses current ON current.id = CASE event.kind
+    WHEN 'created' THEN coalesce((
+      SELECT first_change.from_value FROM task_events first_change
+      WHERE first_change.task_id = task.id AND first_change.kind = 'status_changed'
+      ORDER BY first_change.created_at, first_change.rowid LIMIT 1
+    ), task.status_id)
+    ELSE event.to_value
+  END`;
+const taskCompletionEventPredicate =
+  "current.category = 'completed' AND previous.category IS NOT 'completed'";
 
 function handleProjectCompletionsQuery(
   ctx: WorkspaceQueryContext,
@@ -962,23 +1003,11 @@ function handleProjectCompletionsQuery(
        UNION ALL
        SELECT child.id FROM tasks child JOIN project_tasks parent ON child.parent_task_id = parent.id
      )
-     SELECT event.id, task.number, event.actor_account_id AS actorAccountId,
-       event.actor_name AS actorName, event.created_at AS createdAt
+     SELECT ${taskCompletionEventColumns}, task.number
      FROM project_tasks member
      JOIN tasks task ON task.id = member.id
-     JOIN task_events event ON event.task_id = task.id AND event.kind IN ('created', 'status_changed')
-     LEFT JOIN task_statuses previous ON event.kind = 'status_changed' AND previous.id = event.from_value
-     JOIN task_statuses current ON current.id = CASE event.kind
-       WHEN 'created' THEN coalesce((
-         SELECT first_change.from_value FROM task_events first_change
-         WHERE first_change.task_id = task.id AND first_change.kind = 'status_changed'
-         ORDER BY first_change.created_at, first_change.rowid LIMIT 1
-       ), task.status_id)
-       ELSE event.to_value
-     END
-     WHERE task.deleted_at IS NULL
-       AND current.category = 'completed'
-       AND previous.category IS NOT 'completed'
+     ${taskCompletionEventJoin}
+     WHERE task.deleted_at IS NULL AND ${taskCompletionEventPredicate}
      ORDER BY event.created_at DESC, event.rowid DESC`,
     parsed.data.projectId,
   );
@@ -1265,6 +1294,14 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
           }),
         },
         {
+          collection: TASK_COMPLETIONS_COLLECTION,
+          items: tx
+            .all(`SELECT ${taskCompletionEventColumns}
+              FROM tasks task ${taskCompletionEventJoin}
+              WHERE ${taskCompletionEventPredicate}`)
+            .map((raw) => taskCompletionSchema.parse(raw)),
+        },
+        {
           collection: TASK_COMMENTS_COLLECTION,
           items: tx
             .all(`SELECT id, task_id AS taskId, body, author_id AS authorId, created_at AS createdAt
@@ -1360,6 +1397,19 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
             });
           }
           txCtx.tx.run("DELETE FROM task_comments WHERE task_id = ?", id);
+          for (const raw of txCtx.tx.all(
+            `SELECT event.id FROM tasks task ${taskCompletionEventJoin}
+             WHERE task.id = ? AND ${taskCompletionEventPredicate}`,
+            id,
+          )) {
+            const eventId = z.object({ id: z.string() }).parse(raw).id;
+            txCtx.emitChange({
+              collection: TASK_COMPLETIONS_COLLECTION,
+              op: "delete",
+              entityId: eventId,
+              payload: null,
+            });
+          }
           txCtx.tx.run("DELETE FROM task_events WHERE task_id = ?", id);
           const projectId = projectForTask(txCtx.tx, task);
           const children = txCtx.tx.all(

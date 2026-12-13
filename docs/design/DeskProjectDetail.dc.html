@@ -49,11 +49,9 @@ body{margin:0}
           <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5l4.5 4.5L6 12.5"></path></svg>
           <span aria-current="page" style="color: var(--fg-muted)">Payments v2</span>
           <span style="flex: 1"></span>
-          <sc-if value="{{canEdit}}" hint-placeholder-val="{{ true }}">
           <button type="button" aria-label="Project actions" aria-haspopup="menu" style="width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted)">
             <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.25"></circle><circle cx="8" cy="8" r="1.25"></circle><circle cx="12.5" cy="8" r="1.25"></circle></svg>
           </button>
-          </sc-if>
           <sc-if value="{{canCreateTask}}" hint-placeholder-val="{{ false }}">
           <button type="button" aria-keyshortcuts="C" style="height: 30px; display: inline-flex; align-items: center; gap: 6px; padding: 0 14px 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--accent); color: var(--fg-on-accent); font: inherit; font-size: 13px; font-weight: 600">
             <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg>

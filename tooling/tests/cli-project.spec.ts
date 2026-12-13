@@ -9,7 +9,12 @@ import { openWorkspaceReplicaStore } from "../../apps/host-daemon/src/workspace-
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import type { TestService } from "../../apps/server/test/service.ts";
 import { createdPersonalAccessTokenSchema } from "../../contexts/accounts/src/contract.ts";
-import { CREATE_TASK_MUTATION, UPDATE_TASK_MUTATION } from "../../contexts/tasks/src/contract.ts";
+import {
+  CREATE_TASK_MUTATION,
+  DELETE_TASK_MUTATION,
+  RESTORE_TASK_MUTATION,
+  UPDATE_TASK_MUTATION,
+} from "../../contexts/tasks/src/contract.ts";
 import {
   CREATE_PROJECT_MUTATION,
   DELETE_PROJECT_MUTATION,
@@ -540,12 +545,47 @@ test("compiled CLI and the Workspace Task query expose inherited Project context
       project: { color: "tile-4", briefMarkdown },
       progress: { completed: 1, total: 2, ratio: 0.5 },
     });
+    await mutate(DELETE_TASK_MUTATION, { id: parentTaskId });
+    await expect
+      .poll(() => JSON.parse(readProject(env).stdout))
+      .toMatchObject({
+        progress: { completed: 0, total: 1, ratio: 0 },
+      });
+    expect(JSON.parse(readTask(env).stdout)).toMatchObject(expected);
+    await mutate(RESTORE_TASK_MUTATION, { id: parentTaskId });
+    await expect
+      .poll(() => JSON.parse(readProject(env).stdout))
+      .toMatchObject({
+        progress: { completed: 1, total: 2, ratio: 0.5 },
+      });
     await mutate(DELETE_PROJECT_MUTATION, { id: projectId });
     expect(JSON.parse(readTask(live).stdout)).toMatchObject({ project: null });
     await expect.poll(() => JSON.parse(readTask(env).stdout)).toMatchObject({ project: null });
     await mutate(RESTORE_PROJECT_MUTATION, { id: projectId });
     await expect.poll(() => JSON.parse(readTask(env).stdout)).toMatchObject(expected);
 
+    await service.restart(async () => {
+      const started = runSigoCapture(env, [
+        "task",
+        "edit",
+        "PAY-2",
+        "--status",
+        "In progress",
+        "--no-wait",
+        "--json",
+      ]);
+      expect(started.code, started.output).toBe(0);
+      expect(JSON.parse(started.stdout)).toMatchObject({ queued: true });
+      expect(JSON.parse(readProject(env).stdout)).toMatchObject({
+        project: { status: "in_progress" },
+        cache: { syncedAt: expect.any(Number) },
+      });
+    });
+    await expect
+      .poll(() => JSON.parse(readProject(live).stdout))
+      .toMatchObject({
+        project: { status: "in_progress" },
+      });
     await mutate(UPDATE_TASK_MUTATION, { id: parentTaskId, projectId: null });
     const reassigned = await rpc("query", query);
     expect(await reassigned.json()).toMatchObject({

@@ -1,3 +1,4 @@
+import { markdownFitsCollabStateLimit } from "@sigo/collab/schema";
 import type { SqliteExecutor } from "@sigo/sqlite-store";
 import { z } from "zod";
 
@@ -148,6 +149,12 @@ function handleCreateProject(
   const input = createProjectInputSchema.safeParse(raw);
   if (!input.success) throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid Project fields.");
   const project = createWorkspaceProject(input.data, ctx.actorAccountId, ctx.now);
+  if (project.briefMarkdown && !markdownFitsCollabStateLimit(project.briefMarkdown)) {
+    throw new WorkspaceStoreError(
+      "INVALID_MUTATION",
+      "Project brief exceeds the 512 KB collaboration limit.",
+    );
+  }
   assertValidLead(ctx, project.leadAccountId);
   if (ctx.hasPendingEntityPurge("project", project.id)) {
     throw new WorkspaceStoreError("CONFLICT", "That Project ID is still being purged.");

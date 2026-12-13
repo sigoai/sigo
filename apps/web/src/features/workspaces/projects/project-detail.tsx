@@ -136,7 +136,7 @@ function ProjectDetailActions({
   taskCount: number;
 }) {
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const { workspace, serviceOrigin, showInfoToast } = useWorkspaceTasksSession();
+  const { workspace, serviceOrigin, showInfoToast, canMutate } = useWorkspaceTasksSession();
   const bridge = useDesktopBridge();
   async function copyLink() {
     const href = new URL(pageHrefOr("https://sigo.sh/"));
@@ -175,17 +175,21 @@ function ProjectDetailActions({
           <DropdownMenuItem onSelect={() => void copyLink()}>
             <Link2 aria-hidden="true" /> Copy link
           </DropdownMenuItem>
-          <DropdownMenuItem variant="destructive" onSelect={() => setDeleteOpen(true)}>
-            <Trash2 aria-hidden="true" /> Delete Project...
-          </DropdownMenuItem>
+          {canMutate && (
+            <DropdownMenuItem variant="destructive" onSelect={() => setDeleteOpen(true)}>
+              <Trash2 aria-hidden="true" /> Delete Project...
+            </DropdownMenuItem>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
-      <ProjectDeleteDialog
-        project={project}
-        taskCount={taskCount}
-        open={deleteOpen}
-        onOpenChange={setDeleteOpen}
-      />
+      {canMutate && (
+        <ProjectDeleteDialog
+          project={project}
+          taskCount={taskCount}
+          open={deleteOpen}
+          onOpenChange={setDeleteOpen}
+        />
+      )}
     </>
   );
 }
@@ -337,21 +341,19 @@ export function ProjectDetail({
               {project.name}
             </span>
           </nav>
-          {canMutate && (
-            <div className="flex flex-none items-center gap-1.5">
-              <ProjectDetailActions project={project} taskCount={metrics.taskCount} />
-              {tab === "tasks" && (
-                <Button
-                  size="small"
-                  variant="accent"
-                  onClick={() => openNewTask(undefined, project.id)}
-                >
-                  <Plus aria-hidden="true" className="size-3" />
-                  New Task
-                </Button>
-              )}
-            </div>
-          )}
+          <div className="flex flex-none items-center gap-1.5">
+            <ProjectDetailActions project={project} taskCount={metrics.taskCount} />
+            {canMutate && tab === "tasks" && (
+              <Button
+                size="small"
+                variant="accent"
+                onClick={() => openNewTask(undefined, project.id)}
+              >
+                <Plus aria-hidden="true" className="size-3" />
+                New Task
+              </Button>
+            )}
+          </div>
         </div>
         <div className="flex items-start gap-3">
           {canMutate ? (

@@ -16,6 +16,7 @@ import { taskStatusRowSchema, type TaskStatusRow } from "./domain/statuses.ts";
 export { TASKS_COLLECTION } from "./domain/identifier.ts";
 export const TASK_STATUSES_COLLECTION = "task_statuses";
 export const TASK_COMMENTS_COLLECTION = "task_comments";
+export const TASK_COMPLETIONS_COLLECTION = "task_completions";
 
 export const CREATE_TASK_MUTATION = "tasks.create";
 export const UPDATE_TASK_MUTATION = "tasks.update";
@@ -249,7 +250,10 @@ export function effectiveTaskProjectId(
     if (visited.has(current.id)) return null;
     if (current.parentTaskId === null) return current.projectId;
     visited.add(current.id);
-    current = findParent(current.parentTaskId);
+    const parent = findParent(current.parentTaskId);
+    // A replica can omit the deleted ancestor while retaining the child's projected association.
+    if (!parent) return current.projectId;
+    current = parent;
   }
   return null;
 }
@@ -345,6 +349,21 @@ export const listTaskEventsResultSchema: z.ZodObject<{
   events: z.array(taskEventSchema),
 });
 export type ListTaskEventsResult = z.infer<typeof listTaskEventsResultSchema>;
+
+export const taskCompletionSchema: z.ZodObject<{
+  id: z.ZodString;
+  taskId: z.ZodString;
+  actorAccountId: z.ZodNullable<z.ZodString>;
+  actorName: z.ZodNullable<z.ZodString>;
+  createdAt: z.ZodNumber;
+}> = z.object({
+  id: z.string(),
+  taskId: taskIdSchema,
+  actorAccountId: z.string().nullable(),
+  actorName: z.string().nullable(),
+  createdAt: z.number().int(),
+});
+export type TaskCompletion = z.infer<typeof taskCompletionSchema>;
 
 export const listProjectTaskCompletionsInputSchema: z.ZodObject<{ projectId: z.ZodUUID }> =
   z.object({ projectId: z.uuid() });

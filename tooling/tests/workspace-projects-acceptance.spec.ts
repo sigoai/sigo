@@ -192,8 +192,12 @@ async function verifyCompletion(
   await task.getByRole("textbox", { name: "Title", exact: true }).fill(taskTitle);
   await task.getByRole("button", { name: /^Create Task/ }).click();
   await expect(member.getByRole("link", { name: new RegExp(taskTitle) })).toBeVisible();
+  await member.context().setOffline(true);
+  await expect(member.locator(offlineStatus)).toContainText("Offline");
   await changeTaskStatus(member, "Planned", "In progress");
   await expect(status("In progress")).toBeVisible();
+  await expect(owner.getByRole("button", { name: "Status: Planned" })).toBeVisible();
+  await member.context().setOffline(false);
   await projectTab(member, "Overview").click();
   await expect(activity(member)).toContainText("Sigo moved to In progress");
   await expect(activity(owner)).toContainText("Sigo moved to In progress");
@@ -208,8 +212,12 @@ async function verifyCompletion(
   await expect(status("In progress")).toBeVisible();
   await expect(banner(owner)).toBeVisible();
   await expect(complete(owner)).toHaveCount(0);
+  await member.context().setOffline(true);
+  await expect(member.locator(offlineStatus)).toContainText("Offline");
   await projectTab(member, "Overview").click();
   await expect(activity(member)).toContainText("Mei completed PAY-1");
+  await member.context().setOffline(false);
+  await expect(member.locator(offlineStatus)).toHaveCount(0);
   await detailShots(member, platform, "all-done");
   if (platform === "desktop" && process.env.SIGO_DESIGN_SHOTS) {
     const chooseLead = async (from: string, to: string) => {
@@ -282,7 +290,10 @@ async function verifyDeletion(
   await expect(
     member.getByRole("group", { name: "Project properties" }).getByRole("button"),
   ).toHaveCount(0);
-  await expect(member.getByRole("button", { name: "Project actions" })).toHaveCount(0);
+  await member.getByRole("button", { name: "Project actions" }).click();
+  await expect(member.getByRole("menuitem", { name: "Copy link" })).toBeVisible();
+  await expect(member.getByRole("menuitem", { name: "Delete Project..." })).toHaveCount(0);
+  await member.keyboard.press("Escape");
   await expect(member.getByRole("button", { name: "Edit brief" })).toHaveCount(0);
   await expect(member.getByRole("region", { name: "Project brief" })).toContainText(
     "OfflineLeenBranch",

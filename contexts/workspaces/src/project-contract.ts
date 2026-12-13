@@ -81,8 +81,8 @@ const projectIconSchema = z
   .trim()
   .regex(/^[a-z][a-z0-9-]{0,47}$/);
 const projectTargetDateSchema = z.iso.date();
-const projectTimeSchema = z.number().int().nonnegative();
-const projectAccountIdSchema = z.string().min(1).max(128);
+const projectTimeSchema: z.ZodNumber = z.number().int().nonnegative();
+const projectAccountIdSchema: z.ZodString = z.string().min(1).max(128);
 const projectBriefMarkdownSchema = z
   .string()
   .max(512 * 1024)
@@ -298,6 +298,79 @@ export const updateProjectInputSchema: z.ZodType<UpdateProjectInput> = z
     ...z.object({ name: projectNameSchema, ...projectFields }).partial().shape,
   })
   .refine(({ id: _id, ...patch }) => Object.keys(patch).length > 0);
+
+const projectOverlayIdentity = { id: z.uuid(), now: projectTimeSchema };
+type ProjectOverlayIdentity = {
+  id: z.ZodUUID;
+  now: typeof projectTimeSchema;
+};
+export const projectOverlaySchema: z.ZodDiscriminatedUnion<
+  readonly [
+    z.ZodObject<
+      ProjectOverlayIdentity & {
+        kind: z.ZodLiteral<"update">;
+        input: typeof updateProjectInputSchema;
+      }
+    >,
+    z.ZodObject<
+      ProjectOverlayIdentity & {
+        kind: z.ZodLiteral<"delete">;
+        actorId: z.ZodNullable<typeof projectAccountIdSchema>;
+        actorName: z.ZodNullable<z.ZodString>;
+      }
+    >,
+    z.ZodObject<ProjectOverlayIdentity & { kind: z.ZodLiteral<"restore"> }>,
+    z.ZodObject<ProjectOverlayIdentity & { kind: z.ZodLiteral<"auto_start"> }>,
+  ],
+  "kind"
+> = z.discriminatedUnion("kind", [
+  z.object({
+    ...projectOverlayIdentity,
+    kind: z.literal("update"),
+    input: updateProjectInputSchema,
+  }),
+  z.object({
+    ...projectOverlayIdentity,
+    kind: z.literal("delete"),
+    actorId: projectAccountIdSchema.nullable(),
+    actorName: z.string().nullable(),
+  }),
+  z.object({ ...projectOverlayIdentity, kind: z.literal("restore") }),
+  z.object({ ...projectOverlayIdentity, kind: z.literal("auto_start") }),
+]);
+
+export type ProjectOverlay = z.infer<typeof projectOverlaySchema>;
+
+export function applyProjectOverlay(
+  project: WorkspaceProject,
+  overlay: ProjectOverlay,
+): WorkspaceProject {
+  const now = overlay.now;
+  const updatedAt = Math.max(now, project.updatedAt);
+  if (overlay.kind === "restore") {
+    if (project.deletedAt === null) return project;
+    return { ...project, deletedAt: null, deletedBy: null, deletedByName: null, updatedAt };
+  }
+  if (project.deletedAt !== null) return project;
+  switch (overlay.kind) {
+    case "update":
+      return { ...updateWorkspaceProject(project, overlay.input, now), updatedAt };
+    case "delete":
+      return {
+        ...project,
+        deletedAt: now,
+        deletedBy: overlay.actorId,
+        deletedByName: overlay.actorName,
+        updatedAt,
+      };
+    case "auto_start":
+      if (project.status !== "backlog" && project.status !== "planned") return project;
+      return {
+        ...updateWorkspaceProject(project, { id: project.id, status: "in_progress" }, now),
+        updatedAt,
+      };
+  }
+}
 
 export const projectMutationResultSchema: z.ZodType<{ project: WorkspaceProject }> = z.strictObject(
   {

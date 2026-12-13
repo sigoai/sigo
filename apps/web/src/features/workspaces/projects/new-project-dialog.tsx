@@ -1,3 +1,4 @@
+import { markdownFitsCollabStateLimit } from "@sigo/collab/schema";
 import { createProjectOptimistically } from "@sigo/workspaces/client";
 import {
   createProjectInputSchema,
@@ -71,6 +72,10 @@ export function NewProjectDialog({
           ? "Brief reached the 512 KB limit. Remove some content before creating the Project."
           : "Enter a valid Project name and summary.",
       );
+      return;
+    }
+    if (briefMarkdown && !markdownFitsCollabStateLimit(briefMarkdown)) {
+      setError("Brief reached the 512 KB limit. Remove some content before creating the Project.");
       return;
     }
     submitted.current = true;

@@ -90,6 +90,17 @@ export class WorkspaceStore extends BaseServerWorkspaceStore {
           ts,
           ts,
         );
+        if (input.projectId && statusId === "status_accepted") {
+          sql.exec(
+            `INSERT OR REPLACE INTO task_events (id, task_id, kind, actor_account_id, actor_name, to_value, created_at)
+             VALUES (?, ?, 'created', ?, 'Benchmark member', ?, ?)`,
+            `completed-${id}`,
+            id,
+            primaryOwner,
+            title,
+            ts,
+          );
+        }
       }
 
       sql.exec(

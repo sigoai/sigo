@@ -462,6 +462,67 @@ describe("WorkspaceSyncClient offline, persistence, rollback, snapshot, and mult
     }
   });
 
+  it("rebases pending Project edits and discards their overlay after purge", async () => {
+    const harness = createTestHarness({ modules: [createProjectsWorkspaceModule()] });
+    const workspaceId = "ws-project-patch";
+    const id = "660a1cdc-c11b-4c1f-98ac-ba8c680e45f9";
+    await harness.kernel.applyRosterSnapshot({
+      workspaceId,
+      workspaceKey: "PAY",
+      rosterVersion: 1,
+      deletedAt: null,
+      members: [{ accountId: "alice", role: "owner", name: "Alice" }],
+    });
+    const remote = (type: string, payload: object) =>
+      harness.kernel.executeMutation({
+        accountId: "alice",
+        mutationId: crypto.randomUUID(),
+        type,
+        payload,
+      });
+    await remote("projects.create", { id, name: "Payments" });
+    let release: () => void = () => undefined;
+    const waitForWrite = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const active = openWorkspaceSyncSession({
+      workspaceId,
+      serviceOrigin: "https://api.test",
+      getToken: () => "tok-alice",
+      collections: [projectsCollectionDescriptor],
+      indexedDB: new IDBFactory(),
+      broadcastChannel: null,
+      connectWebSocket: harness.connectAs("alice"),
+      outbox: {
+        pendingCount: () => 0,
+        async enqueue(input, send) {
+          await waitForWrite;
+          return send(input);
+        },
+      },
+    });
+    try {
+      await active.ready;
+      const current = () => active.getCollection(projectsCollectionDescriptor).get(id);
+      const edit = updateProjectOptimistically(active, { id, name: "Local name" });
+      expect(current()?.name).toBe("Local name");
+      await remote("projects.update", { id, summary: "Remote summary" });
+      await expect.poll(current).toMatchObject({ name: "Local name", summary: "Remote summary" });
+      await remote("projects.delete", { id });
+      await expect.poll(current).toMatchObject({ name: "Payments", deletedBy: "alice" });
+      harness.advanceTime(31 * 86_400_000);
+      await harness.kernel.onAlarm();
+      await expect.poll(current).toBeUndefined();
+      release();
+      await expect(edit?.confirmed).rejects.toMatchObject({ code: "NOT_FOUND" });
+      expect(current()).toBeUndefined();
+    } finally {
+      release();
+      active.close();
+      harness.close();
+    }
+  });
+
   it("keeps offline rows and reloads preexisting Projects when the replica adds collections", async () => {
     const harness = createTestHarness({
       modules: [createProjectsWorkspaceModule(), createWorkspaceDocumentsModule()],

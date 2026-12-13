@@ -1,4 +1,5 @@
-import { listProjectTaskCompletions } from "@sigo/tasks/client";
+import { taskCompletionsCollectionDescriptor, tasksCollectionDescriptor } from "@sigo/tasks/client";
+import { formatTaskIdentifier } from "@sigo/tasks/contract";
 import { projectEventsCollectionDescriptor } from "@sigo/workspaces/client";
 import {
   PROJECT_STATUS_LABELS,
@@ -6,7 +7,6 @@ import {
   type ProjectEvent,
 } from "@sigo/workspaces/contract";
 import { useWorkspaceSyncCollection } from "@sigo/workspaces/headless";
-import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { z } from "zod";
 
@@ -77,29 +77,22 @@ export function ProjectActivity({
   readonly projectId: string;
   readonly workspaceContext: WorkspaceTasksContextValue;
 }) {
-  const { workspace, members, serviceOrigin, session, sessionSeq, isOffline } = workspaceContext;
+  const { members, session, workspaceKey } = workspaceContext;
   const { items: projectEvents } = useWorkspaceSyncCollection(
     session,
     projectEventsCollectionDescriptor,
   );
-  const completionsQuery = useQuery({
-    queryKey: [
-      "service",
-      serviceOrigin,
-      "workspaces",
-      workspace.id,
-      "project-completions",
-      projectId,
-      sessionSeq,
-    ],
-    queryFn: async () => ({
-      projectId,
-      events: await listProjectTaskCompletions(session, projectId),
-    }),
-    enabled: !isOffline,
-    placeholderData: (previous) => (previous?.projectId === projectId ? previous : undefined),
-    retry: false,
-  });
+  const { items: completions } = useWorkspaceSyncCollection(
+    session,
+    taskCompletionsCollectionDescriptor,
+  );
+  const tasks = session.getCollection(tasksCollectionDescriptor);
+  const { items: taskRows } = useWorkspaceSyncCollection(session, tasksCollectionDescriptor);
+  const projectTaskIds = new Set(
+    taskRows
+      .filter((task) => task.projectId === projectId && task.deletedAt === null)
+      .map((task) => task.id),
+  );
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 60_000);
@@ -120,7 +113,10 @@ export function ProjectActivity({
             ? statusTone("active")
             : "text-fg-subtle",
       })),
-    ...(completionsQuery.data?.events ?? []).map((event) => {
+    ...completions.flatMap((event) => {
+      if (!projectTaskIds.has(event.taskId)) return [];
+      const number = tasks.get(event.taskId)?.number;
+      if (typeof number !== "number") return [];
       const actor = event.actorAccountId
         ? (names.get(event.actorAccountId) ?? event.actorName ?? "Former member")
         : "Sigo";
@@ -128,7 +124,7 @@ export function ProjectActivity({
         id: `task:${event.id}`,
         kind: "task_completed",
         createdAt: event.createdAt,
-        text: `${actor} completed ${event.taskIdentifier}`,
+        text: `${actor} completed ${formatTaskIdentifier(workspaceKey, number)}`,
         marker: statusTone("done"),
       };
     }),
@@ -161,18 +157,6 @@ export function ProjectActivity({
             </WorkspaceActivityRow>
           ))}
         </ol>
-      )}
-      {completionsQuery.isError && !isOffline && (
-        <div className="flex items-center gap-2 text-label text-fg-subtle">
-          Could not load Task activity.
-          <button
-            className="cursor-pointer rounded-inner px-1 text-fg underline focus-visible:ring-2 focus-visible:ring-line-focus"
-            type="button"
-            onClick={() => void completionsQuery.refetch()}
-          >
-            Retry
-          </button>
-        </div>
       )}
     </aside>
   );

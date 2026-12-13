@@ -98,7 +98,10 @@ test("Deleted Project link, restore permissions, Undo, and associated content", 
           target.getByRole("heading", { name: "Payments v2", exact: true }),
         ).toBeVisible();
       }
-      await expect(guestPage.getByRole("button", { name: "Project actions" })).toHaveCount(0);
+      await guestPage.getByRole("button", { name: "Project actions" }).click();
+      await expect(guestPage.getByRole("menuitem", { name: "Copy link" })).toBeVisible();
+      await expect(guestPage.getByRole("menuitem", { name: "Delete Project..." })).toHaveCount(0);
+      await guestPage.keyboard.press("Escape");
 
       const taskPage = await page.context().newPage();
       await signInAs(taskPage, service, owner.sessionToken);

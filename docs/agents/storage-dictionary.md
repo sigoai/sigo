@@ -120,7 +120,7 @@ WorkspaceStore content tables take the name of the collection they sync ([ADR-00
 
 Browser navigation uses `?workspaces=<id>&tab=projects` for the Projects list. Omit `tab` for Tasks. A Project detail link uses `?workspaces=<id>&project=<slug>-<shortId>` and selects Projects. The slug is replaced after a rename. Legacy Project links containing full UUIDs resolve to the same row and are replaced with the stored short ID. Former Workspace keys in Project links are resolved against current Workspace membership and replaced with the Workspace UUID.
 
-The Task table stores Project references on roots. Task snapshots and mutation deltas carry the effective Project for active sub-tasks. The Task parent index supports projecting and publishing descendants when a root changes Project.
+The Task table stores Project references on roots. Task snapshots and mutation deltas carry the effective Project for active sub-tasks. The Task parent index supports projecting and publishing descendants when a root changes Project. The browser replica also stores the compact `task_completions` projection of Task completion events from `task_events`. Project Activity joins these events to active Tasks in their current Project, including offline. A permanent Task purge removes its completion events.
 
 ## Document storage
 

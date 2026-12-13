@@ -22,7 +22,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { Lock } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { LimitNotice } from "../../ui/index.ts";
+import { Button, LimitNotice } from "../../ui/index.ts";
 import { createAccountTokenProvider } from "../account/account-credential.ts";
 import { useAccountScope } from "../account/account-transport.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
@@ -121,6 +121,8 @@ function SignedInWorkspacesView({
   const [creating, setCreating] = useState(false);
   const [newProjectWorkspace, setNewProjectWorkspace] = useState<string | null>(null);
   const [foreignProjectCheckedKey, setForeignProjectCheckedKey] = useState<string | null>(null);
+  const [foreignProjectErrorKey, setForeignProjectErrorKey] = useState<string | null>(null);
+  const [foreignProjectRetry, setForeignProjectRetry] = useState(0);
   const [foreignTaskCheckedKey, setForeignTaskCheckedKey] = useState<string | null>(null);
   const [liveRoleOverride, setLiveRoleOverride] = useState<
     { readonly workspaceId: string; readonly role: WorkspaceRole } | undefined
@@ -248,12 +250,38 @@ function SignedInWorkspacesView({
         }
       })
       .catch(() => {
-        if (!controller.signal.aborted) setForeignProjectCheckedKey(foreignProjectKey);
+        if (!controller.signal.aborted) setForeignProjectErrorKey(foreignProjectKey);
       });
     return () => controller.abort();
-  }, [bridge, foreignProjectKey, foreignProjectReference, navigate, requested, service]);
+  }, [
+    bridge,
+    foreignProjectKey,
+    foreignProjectReference,
+    foreignProjectRetry,
+    navigate,
+    requested,
+    service,
+  ]);
 
   if (isForeignLink) {
+    if (foreignProjectKey && foreignProjectErrorKey === foreignProjectKey) {
+      return (
+        <div data-slot="workspaces-view" className="workspaces-view">
+          <section className="flex min-h-0 flex-1 items-center justify-center gap-3 text-body">
+            <span role="status">Could not load this Project.</span>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setForeignProjectErrorKey(null);
+                setForeignProjectRetry((attempt) => attempt + 1);
+              }}
+            >
+              Retry
+            </Button>
+          </section>
+        </div>
+      );
+    }
     if (
       (foreignTaskKey && foreignTaskCheckedKey !== foreignTaskKey) ||
       (foreignProjectKey && foreignProjectCheckedKey !== foreignProjectKey)

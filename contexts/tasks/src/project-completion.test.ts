@@ -3,7 +3,11 @@ import { CREATE_PROJECT_MUTATION } from "@sigo/workspaces/contract";
 import { createProjectsWorkspaceModule, WorkspaceStoreKernel } from "@sigo/workspaces/server";
 import { expect, it } from "vitest";
 
-import { CREATE_TASK_MUTATION, UPDATE_TASK_MUTATION } from "./contract.ts";
+import {
+  CREATE_TASK_MUTATION,
+  TASK_COMPLETIONS_COLLECTION,
+  UPDATE_TASK_MUTATION,
+} from "./contract.ts";
 import { createTasksWorkspaceModule } from "./server.ts";
 
 it("lists completion history for the Project's current Tasks, including inherited membership", async () => {
@@ -46,7 +50,17 @@ it("lists completion history for the Project's current Tasks, including inherite
       projectId: otherProjectId,
       statusId: "status_accepted",
     });
-    await mutate(UPDATE_TASK_MUTATION, { id: "task-2", statusId: "status_accepted" });
+    const completed = await mutate(UPDATE_TASK_MUTATION, {
+      id: "task-2",
+      statusId: "status_accepted",
+    });
+    expect(completed.changes).toContainEqual(
+      expect.objectContaining({
+        collection: TASK_COMPLETIONS_COLLECTION,
+        op: "upsert",
+        payload: expect.objectContaining({ taskId: "task-2", actorName: "Mei" }),
+      }),
+    );
     await mutate(UPDATE_TASK_MUTATION, { id: "task-2", statusId: "status_planned" });
     const events = () =>
       kernel.query({ accountId, type: "tasks.listProjectCompletions", payload: { projectId } });
@@ -55,6 +69,20 @@ it("lists completion history for the Project's current Tasks, including inherite
         { taskIdentifier: "PAY-2", actorName: "Mei", actorAccountId: accountId },
         { taskIdentifier: "PAY-1", actorName: "Mei", actorAccountId: accountId },
       ],
+    });
+
+    const snapshot = await kernel.pull({ accountId, sinceSeq: 0 });
+    expect(snapshot).toMatchObject({
+      collections: expect.arrayContaining([
+        expect.objectContaining({
+          collection: TASK_COMPLETIONS_COLLECTION,
+          items: expect.arrayContaining([
+            expect.objectContaining({ taskId: "task-1", actorName: "Mei" }),
+            expect.objectContaining({ taskId: "task-2", actorName: "Mei" }),
+            expect.objectContaining({ taskId: "task-3", actorName: "Mei" }),
+          ]),
+        }),
+      ]),
     });
 
     await mutate(UPDATE_TASK_MUTATION, { id: "task-1", projectId: otherProjectId });

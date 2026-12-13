@@ -3,7 +3,7 @@
 # Desktop · Project (DeskProjectDetail)
 
 - Source: [DeskProjectDetail.dc.html](../DeskProjectDetail.dc.html)
-- Source hash: `sha256:b91e5fc62524d282`
+- Source hash: `sha256:6b235f87aac3ce97`
 - Page title: Desktop · Workspace · Project
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -126,9 +126,8 @@ Only semantic elements, control flow (if / each) and component references are ke
         - a “Projects”
         - svg
         - “Payments v2”
-        - if `{{canEdit}}`
-          - button aria-label=“Project actions” type=“button”
-            - svg
+        - button aria-label=“Project actions” type=“button”
+          - svg
         - if `{{canCreateTask}}`
           - button type=“button”
             - svg

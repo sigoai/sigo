@@ -20,6 +20,16 @@ describe("Project links", () => {
     expect(found && projectLinkReference(found)).toBe("payments-v2-000000000001");
   });
 
+  it("keeps a UUID-shaped Project name distinct from an exact legacy link", () => {
+    const project = { ...legacy, name: "12345678-1234-4234-8234" };
+    const exact = { ...neighboring, id: "12345678-1234-4234-8234-000000000001" };
+    const reference = projectLinkReference(project);
+    expect(reference).toBe("project-12345678-1234-4234-8234-000000000001");
+    expect(findLinkedProject([exact, project], reference)).toBe(project);
+    expect(findLinkedProject([exact, project], exact.id)).toBe(exact);
+    expect(findLinkedProject([project], exact.id)).toBeUndefined();
+  });
+
   it("resolves only by short ID even when the name changes or the row is deleted", () => {
     const row = { ...legacy, deletedAt: 500 } satisfies Pick<
       WorkspaceProject,

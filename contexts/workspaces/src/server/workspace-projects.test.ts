@@ -275,3 +275,28 @@ it("syncs a Project tombstone, rejects edits, and restores it once for the delet
     store.close();
   }
 });
+
+it("rejects a brief whose encoded room state exceeds the collaboration limit", async () => {
+  const store = openNodeSqliteStore(":memory:");
+  try {
+    const kernel = new WorkspaceStoreKernel({ store, modules: [createProjectsWorkspaceModule()] });
+    await kernel.applyRosterSnapshot({ ...roster, members: [owner] });
+    await expect(
+      kernel.executeMutation({
+        accountId: owner.accountId,
+        mutationId: "oversized-brief",
+        type: "projects.create",
+        payload: {
+          id: projectId,
+          name: "Oversized brief",
+          briefMarkdown: "x".repeat(512 * 1024),
+        },
+      }),
+    ).rejects.toMatchObject({
+      code: "INVALID_MUTATION",
+      message: "Project brief exceeds the 512 KB collaboration limit.",
+    });
+  } finally {
+    store.close();
+  }
+});

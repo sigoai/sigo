@@ -20,6 +20,7 @@ import {
   CREATE_TASK_MUTATION,
   DELETE_TASK_MUTATION,
   TASKS_COLLECTION,
+  TASK_COMPLETIONS_COLLECTION,
   TASK_RESTORE_WINDOW_MS,
   UPDATE_TASK_MUTATION,
 } from "./contract.ts";
@@ -105,7 +106,10 @@ it.each(["backlog", "planned", "paused"] as const)(
         id: "root",
         statusId: "status_accepted",
       });
-      expect(completed.changes.map(({ collection }) => collection)).toEqual([TASKS_COLLECTION]);
+      expect(completed.changes.map(({ collection }) => collection)).toEqual([
+        TASK_COMPLETIONS_COLLECTION,
+        TASKS_COLLECTION,
+      ]);
 
       const closedAt = h.advance();
       const canceled = await h.mutate(UPDATE_PROJECT_MUTATION, {

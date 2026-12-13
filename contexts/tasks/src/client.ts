@@ -1,5 +1,7 @@
 import {
   defineWorkspaceCollection,
+  optimisticProjectAutoStart,
+  type WorkspaceOptimisticOp,
   type WorkspaceSyncCollectionDescriptor,
   type WorkspaceSyncCollectionEntry,
   type WorkspaceSyncSession,
@@ -15,6 +17,7 @@ import {
   LIST_TASK_EVENTS_QUERY,
   RESTORE_TASK_MUTATION,
   TASKS_COLLECTION,
+  TASK_COMPLETIONS_COLLECTION,
   TASKS_RESOLVE_PATH,
   TASK_STATUSES_COLLECTION,
   UPDATE_TASK_MUTATION,
@@ -27,6 +30,7 @@ import {
   resolvedTaskSchema,
   restoreTaskResultSchema,
   taskRowSchema,
+  taskCompletionSchema,
   taskStatusRowSchema,
   updateTaskResultSchema,
   type DeleteTaskResult,
@@ -36,6 +40,7 @@ import {
   type ResolvedTask,
   type ProjectTaskCompletion,
   type TaskEvent,
+  type TaskCompletion,
   type TaskPriority,
   type TaskRow,
   type TaskStatusRow,
@@ -147,10 +152,18 @@ export const taskStatusesCollectionDescriptor: WorkspaceSyncCollectionDescriptor
     getKey: (status) => status.id,
   });
 
+export const taskCompletionsCollectionDescriptor: WorkspaceSyncCollectionDescriptor<TaskCompletion> =
+  defineWorkspaceCollection({
+    name: TASK_COMPLETIONS_COLLECTION,
+    schema: taskCompletionSchema,
+    getKey: (event) => event.id,
+  });
+
 /** Convenience list of all sync collections owned by `@sigo/tasks` for `openWorkspaceSyncSession`. */
 export const TASK_SYNC_COLLECTIONS: readonly WorkspaceSyncCollectionEntry[] = [
   taskStatusesCollectionDescriptor,
   tasksCollectionDescriptor,
+  taskCompletionsCollectionDescriptor,
 ];
 
 export interface CreateTaskOptimisticallyInput {
@@ -186,7 +199,11 @@ export function createTaskOptimistically(
   const id = input.id ?? uuidv7(now);
   const mutationId = input.mutationId ?? uuidv7(now);
   const trimmedTitle = input.title.trim();
-  const statusId = input.statusId ?? DEFAULT_NEW_TASK_STATUS_ID;
+  const statuses = session.getCollection(taskStatusesCollectionDescriptor);
+  const statusId =
+    input.statusId ??
+    statuses.list().find((status) => status.isDefault)?.id ??
+    DEFAULT_NEW_TASK_STATUS_ID;
   const priority = input.priority ?? "none";
   const ownerId = input.ownerId ?? null;
   const dueDate = input.dueDate ?? null;
@@ -239,6 +256,9 @@ export function createTaskOptimistically(
           op: "upsert",
           item: optimisticTask,
         },
+        ...(statuses.get(statusId)?.category === "started"
+          ? optimisticProjectAutoStart(session, projectId, now)
+          : []),
       ],
     })
     .then((ack) => createTaskResultSchema.parse(ack.result).task);
@@ -329,7 +349,12 @@ export function updateTaskOptimistically(
   let projectId = current?.projectId ?? null;
   if (parentTaskId === null && input.projectId !== undefined) projectId = input.projectId;
   if (input.parentTaskId) projectId = collection.get(input.parentTaskId)?.projectId ?? null;
-  const optimistic = current
+  const statuses = session.getCollection(taskStatusesCollectionDescriptor);
+  const startsTask =
+    input.statusId !== undefined &&
+    statuses.get(input.statusId)?.category === "started" &&
+    (current && statuses.get(current.statusId)?.category) !== "started";
+  const optimistic: WorkspaceOptimisticOp[] | undefined = current
     ? [
         {
           collection: TASKS_COLLECTION,
@@ -348,6 +373,9 @@ export function updateTaskOptimistically(
         },
         ...(current.projectId !== projectId
           ? optimisticProjectMoves(collection.list(), input.id, projectId)
+          : []),
+        ...(startsTask && current.deletedAt === null
+          ? optimisticProjectAutoStart(session, projectId, now)
           : []),
       ]
     : undefined;

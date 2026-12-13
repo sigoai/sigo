@@ -29,4 +29,4 @@ A Project stays a goal with an end, stored in the Workspace's `WorkspaceStore` n
 ## Consequences
 
 - Deferred, not rejected: Project milestones, Project updates with health (a Bot could draft them), start date and a timeline view, favorites in the sidebar, Designs in Projects.
-- The brief is a CollabRoom body like a Task description ([ADR-0060](./0060-yjs-collaborative-rich-text-in-room-objects.md)); its room is created on the first edit, and its markdown snapshot is what Bots read and search indexes.
+- The brief is a CollabRoom body like a Task description ([ADR-0060](./0060-yjs-collaborative-rich-text-in-room-objects.md)); its room is created on the first edit, and its markdown snapshot is what Bots read and search indexes. A device can edit a nonempty brief offline after syncing its authoritative Yjs room state. Until then it can display the replicated markdown.

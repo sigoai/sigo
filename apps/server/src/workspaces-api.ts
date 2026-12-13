@@ -386,13 +386,12 @@ async function handleResolveProjectApi(
         payloadJson: JSON.stringify(lookup),
         expectedRosterVersion: candidate.rosterVersion,
       });
-      const match = resolvedProjectLinkSchema.safeParse({
-        workspaceId: candidate.id,
-        reference: JSON.parse(rawJson) as unknown,
-      });
-      if (match.success) return respond(match.data, 200);
+      const reference: unknown = JSON.parse(rawJson);
+      if (reference === null) continue;
+      const match = resolvedProjectLinkSchema.parse({ workspaceId: candidate.id, reference });
+      return respond(match, 200);
     } catch {
-      // Roster changes between D1 and the WorkspaceStore must never disclose a Project.
+      return respond({ error: "unavailable" }, 503);
     }
   }
   return respond({ error: "not_found" }, 404);

@@ -1,16 +1,26 @@
 import type { SqliteExecutor } from "@sigo/sqlite-store";
 import {
+  CREATE_TASK_MUTATION,
+  UPDATE_TASK_MUTATION,
+  TASKS_COLLECTION,
+  TASK_STATUSES_COLLECTION,
+  effectiveTaskProjectId,
+  taskRowSchema,
+  taskStatusRowSchema,
+  type TaskRow,
+} from "@sigo/tasks/contract";
+import {
   CREATE_PROJECT_MUTATION,
   DELETE_PROJECT_MUTATION,
   RESTORE_PROJECT_MUTATION,
   PROJECTS_COLLECTION,
   UPDATE_PROJECT_MUTATION,
+  applyProjectOverlay,
   canRestoreProject,
   createWorkspaceProject,
   matchingWorkspaceProjects,
   projectMutationResultSchema,
   sortWorkspaceProjects,
-  updateWorkspaceProject,
   workspaceProjectSchema,
   type Workspace,
   type WorkspaceProject,
@@ -18,6 +28,7 @@ import {
 import { z } from "zod";
 
 import type { ReplicaProjectOperation, ReplicaProjectsRead } from "./workspace-replica-contract.ts";
+import { optimisticTaskRows } from "./workspace-replica-optimistic.ts";
 import { mutationOverlay } from "./workspace-replica-outbox.ts";
 
 const dataRow = z.object({
@@ -44,8 +55,57 @@ export function readProjectedProjectRows(
   const projected = new Map(rows.map((project) => [project.id, project]));
   const overlay =
     workspace.role === "guest" ? [] : mutationOverlay(tx, scope, workspace.id, checkpoint.seq);
+  let statuses: ReturnType<typeof taskStatusRowSchema.parse>[] | undefined;
+  const taskRows = new Map<string, TaskRow | undefined>();
+  function findTask(id: string): TaskRow | undefined {
+    if (!taskRows.has(id)) {
+      const raw = tx.get(
+        "SELECT data FROM replica_entities WHERE scope_id = ? AND workspace_id = ? AND collection = ? AND id = ?",
+        scope,
+        workspace.id,
+        TASKS_COLLECTION,
+        id,
+      );
+      taskRows.set(id, raw ? taskRowSchema.parse(dataRow.parse(raw).data) : undefined);
+    }
+    return taskRows.get(id);
+  }
+
   for (const entry of overlay) {
     const { mutation } = entry;
+    if (mutation.type === CREATE_TASK_MUTATION || mutation.type === UPDATE_TASK_MUTATION) {
+      statuses ??= tx
+        .all(
+          "SELECT data FROM replica_entities WHERE scope_id = ? AND workspace_id = ? AND collection = ?",
+          scope,
+          workspace.id,
+          TASK_STATUSES_COLLECTION,
+        )
+        .map((raw) => taskStatusRowSchema.parse(dataRow.parse(raw).data));
+      const previous = findTask(mutation.payload.id);
+      const next = optimisticTaskRows(previous ? [previous] : [], statuses, [entry], accountId)[0];
+      if (!next) continue;
+      taskRows.set(next.id, next);
+      const starts =
+        next.deletedAt === null &&
+        statuses.find((status) => status.id === previous?.statusId)?.category !== "started" &&
+        statuses.find((status) => status.id === next.statusId)?.category === "started";
+      if (starts) {
+        const id = effectiveTaskProjectId(next, findTask);
+        const project = id === null ? undefined : projected.get(id);
+        if (project) {
+          projected.set(
+            project.id,
+            applyProjectOverlay(project, {
+              kind: "auto_start",
+              id: project.id,
+              now: next.updatedAt,
+            }),
+          );
+        }
+      }
+      continue;
+    }
     if (projectId !== undefined && mutation.payload.id !== projectId) continue;
     if (
       mutation.type !== CREATE_PROJECT_MUTATION &&
@@ -54,42 +114,41 @@ export function readProjectedProjectRows(
       mutation.type !== RESTORE_PROJECT_MUTATION
     )
       continue;
-    const accepted = projectMutationResultSchema.safeParse(entry.result);
-    if (accepted.success) {
-      projected.set(accepted.data.project.id, accepted.data.project);
-      continue;
-    }
+    const result = projectMutationResultSchema.safeParse(entry.result);
+    const accepted = result.success ? result.data.project : undefined;
     const { id } = mutation.payload;
     const existing = projected.get(id);
+    const now = accepted?.updatedAt ?? entry.queued_at;
     if (mutation.type === CREATE_PROJECT_MUTATION && !existing) {
-      projected.set(id, createWorkspaceProject(mutation.payload, accountId, entry.queued_at));
-    } else if (mutation.type === UPDATE_PROJECT_MUTATION && existing?.deletedAt === null) {
-      projected.set(id, updateWorkspaceProject(existing, mutation.payload, entry.queued_at));
-    } else if (mutation.type === DELETE_PROJECT_MUTATION && existing?.deletedAt === null) {
-      projected.set(id, {
-        ...existing,
-        deletedAt: entry.queued_at,
-        deletedBy: accountId,
-        deletedByName: null,
-        updatedAt: entry.queued_at,
-      });
+      projected.set(id, accepted ?? createWorkspaceProject(mutation.payload, accountId, now));
+    } else if (mutation.type === UPDATE_PROJECT_MUTATION && existing) {
+      projected.set(
+        id,
+        applyProjectOverlay(existing, { kind: "update", id, now, input: mutation.payload }),
+      );
+    } else if (mutation.type === DELETE_PROJECT_MUTATION && existing) {
+      projected.set(
+        id,
+        applyProjectOverlay(existing, {
+          kind: "delete",
+          id,
+          now,
+          actorId: accepted?.deletedBy ?? accountId,
+          actorName: accepted?.deletedByName ?? null,
+        }),
+      );
     } else if (
       mutation.type === RESTORE_PROJECT_MUTATION &&
       existing &&
-      canRestoreProject({
-        project: existing,
-        accountId,
-        role: workspace.role,
-        now: entry.queued_at,
-      })
+      (accepted ||
+        canRestoreProject({
+          project: existing,
+          accountId,
+          role: workspace.role,
+          now,
+        }))
     ) {
-      projected.set(id, {
-        ...existing,
-        deletedAt: null,
-        deletedBy: null,
-        deletedByName: null,
-        updatedAt: entry.queued_at,
-      });
+      projected.set(id, applyProjectOverlay(existing, { kind: "restore", id, now }));
     }
   }
   return [...projected.values()];

@@ -48,6 +48,7 @@ export {
 
 export {
   createProjectOptimistically,
+  optimisticProjectAutoStart,
   deleteProjectOptimistically,
   restoreProjectOptimistically,
   resolveProjectByWorkspaceKey,

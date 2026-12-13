@@ -1909,6 +1909,7 @@ export {
   PROJECT_EVENTS_COLLECTION,
   PROJECT_STATUS_LABELS,
   UPDATE_PROJECT_MUTATION,
+  applyProjectOverlay,
   canRestoreProject,
   canonicalProjectRepositorySchema,
   canonicalWorkspaceProjectSchema,

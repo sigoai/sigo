@@ -18,6 +18,7 @@ import {
   createWorkspaceDocumentsModule,
   readWorkspaceRosterSnapshot,
   WorkspaceStoreKernel,
+  WorkspaceStoreError,
   workspaceSyncRouter,
   type WorkspaceAlarmScheduler,
   createProjectsWorkspaceModule,
@@ -313,12 +314,18 @@ export class WorkspaceStore extends DurableObject<WorkspaceStoreBindings> {
     readonly expectedRosterVersion?: number | undefined;
   }): Promise<string> {
     await this.ensureReady(input.workspaceId, input.expectedRosterVersion);
-    const result = await this.kernel.query({
-      accountId: input.accountId,
-      type: input.type,
-      payload: JSON.parse(input.payloadJson) as unknown,
-    });
-    return JSON.stringify(result ?? null);
+    try {
+      const result = await this.kernel.query({
+        accountId: input.accountId,
+        type: input.type,
+        payload: JSON.parse(input.payloadJson) as unknown,
+      });
+      return JSON.stringify(result ?? null);
+    } catch (error) {
+      // Preserve a missing or inaccessible candidate across the Durable Object RPC boundary.
+      if (error instanceof WorkspaceStoreError && error.code === "NOT_FOUND") return "null";
+      throw error;
+    }
   }
 
   /** Query member role and canonical key for peer DOs (e.g. `CollabRoom` in SIGO-651). */

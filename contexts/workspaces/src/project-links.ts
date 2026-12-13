@@ -41,7 +41,8 @@ export function projectLinkReference(project: {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "");
-  return `${slug || "project"}-${project.shortId}`;
+  const reference = `${slug || "project"}-${project.shortId}`;
+  return projectIdSchema.safeParse(reference).success ? `project-${reference}` : reference;
 }
 
 export function findLinkedProject<T extends { readonly id: string; readonly shortId: string }>(
