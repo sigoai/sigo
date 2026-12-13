@@ -46,9 +46,9 @@ const WORKSPACE_HOME = [
   /^apps\/web\/src\/features\/workspaces\//,
   /^apps\/web\/src\/features\/tasks\//,
   /^apps\/mobile\/src\/workspaces\//,
-  /^apps\/server\/src\/workspaces-api\.ts$/,
+  /^apps\/server\/src\/workspaces-api(?:-.+)?\.ts$/,
   /^apps\/server\/src\/workspace-auth\.ts$/,
-  /^apps\/server\/src\/workspace-store\.ts$/,
+  /^apps\/server\/src\/workspace-store(?:-.+)?\.ts$/,
   /^apps\/server\/src\/collab-room\.ts$/,
   /^apps\/server\/src\/collab-rooms-module\.ts$/,
 ];
