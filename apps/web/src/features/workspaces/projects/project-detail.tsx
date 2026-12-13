@@ -113,9 +113,9 @@ function ProjectTextField({
         restoreFocus.current = false;
         button.focus();
       }}
-      aria-label={isName ? `Edit Project name: ${value}` : "Edit summary"}
+      aria-label={isName ? `Edit Project name: ${value}` : `Edit summary: ${value || placeholder}`}
       className={cn(
-        "max-w-full cursor-pointer rounded-inner text-left wrap-break-word hover:bg-fill-faint focus-visible:ring-2 focus-visible:ring-line-focus",
+        "min-h-6.5 max-w-full cursor-pointer rounded-inner text-left wrap-break-word hover:bg-fill-faint focus-visible:ring-2 focus-visible:ring-line-focus",
         !value && "text-fg-subtle",
       )}
       onClick={() => {
@@ -260,7 +260,7 @@ function ProjectProperties({
               type="button"
               variant="secondary"
               size="small"
-              aria-label="Edit repositories"
+              aria-label={`Edit repositories: ${repoName}${repoCount > 1 ? ` +${String(repoCount - 1)}` : ""}`}
               className="max-w-full"
             >
               <GitBranch aria-hidden="true" className="size-3.5 text-fg-subtle" />

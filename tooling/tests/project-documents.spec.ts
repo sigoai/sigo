@@ -17,9 +17,9 @@ import {
 } from "../../contexts/workspaces/src/contract.ts";
 import { signInAs, startAccountSite, startLocalService } from "./account-fixture.ts";
 import { startCore } from "./core-fixture.ts";
-import { recordDesignShot } from "./design-shot.ts";
 import { launchDesktop, signInDesktop } from "./desktop-fixture.ts";
 import { startLocalEnvironment } from "./local-environment.ts";
+import { captureProjectDesign } from "./project-design-shots.ts";
 
 test.use({
   viewport: { width: 1440, height: 900 },
@@ -51,20 +51,11 @@ async function addExisting(page: Page, title: string, source?: string) {
   await expect(page.getByRole("link", { name: new RegExp(title) })).toBeVisible();
 }
 
-async function capture(page: Page, platform: "web" | "desktop") {
-  const viewport = page.viewportSize();
-  for (const width of ["wide", "narrow"] as const) {
-    await page.setViewportSize({ width: width === "wide" ? 1440 : 1100, height: 900 });
-    for (const theme of ["light", "dark"] as const) {
-      await page.emulateMedia({ colorScheme: theme });
-      await recordDesignShot(page, {
-        board: "DeskProjectDetail",
-        state: { platform, state: "documents", width },
-        theme,
-      });
-    }
-  }
-  if (viewport) await page.setViewportSize(viewport);
+function capture(page: Page, platform: "web" | "desktop") {
+  return captureProjectDesign(page, platform, "DeskProjectDetail", { state: "documents" }, [
+    "wide",
+    "narrow",
+  ]);
 }
 
 test("Project Documents can be created, moved with descendants, and opened", async ({

@@ -24,8 +24,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| tab=tasks, state=project-filter / project-group, platform=desktop | desktop | not-started | 0 |
-| tab=tasks, state=project-filter / project-group, platform=web | web | not-started | 0 |
+| tab=tasks, state=project-filter / project-group, platform=desktop | desktop | partial | 0 |
+| tab=tasks, state=project-filter / project-group, platform=web | web | partial | 0 |
 | tab=tasks, state=mine / all / empty, platform=desktop | desktop | partial | 1 |
 | tab=tasks, state=mine / all / empty, platform=web | web | partial | 1 |
 | tab=tasks, state=members / switcher / switcherDeleted / board / display / bulk, platform=desktop | desktop | not-started | 0 |

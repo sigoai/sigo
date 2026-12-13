@@ -1,4 +1,5 @@
 import { DESKTOP_WORKBENCH_HOST, DESKTOP_WORKBENCH_SCHEME } from "@sigo/accounts/contract";
+import { parseCollabRoomId, readCollabRoomRoute } from "@sigo/collab/schema";
 import { CONVERSATIONS_CHANNEL_PATH } from "@sigo/conversations/contract";
 import { FILES_CHANNEL_PATH } from "@sigo/files/contract";
 import { isRelayId } from "@sigo/relay/contract";
@@ -82,15 +83,23 @@ export function isRelaySocket(requestUrl: string, relay: URL | undefined): boole
   );
 }
 
-/** The active loopback Account Service owns Workspace sync sockets; pass them through unchanged. */
+/** Workspace sockets to the configured loopback Service pass through with their Account credentials. */
 export function isWorkspaceServiceSocket(url: URL, service: URL | undefined): boolean {
+  if (
+    url.protocol !== "ws:" ||
+    service?.protocol !== "http:" ||
+    url.host !== service.host ||
+    url.username ||
+    url.password
+  )
+    return false;
+  if (!url.search && readWorkspaceSyncRoute(url.pathname)?.mode === "ws") return true;
+
+  const room = readCollabRoomRoute(url.pathname);
   return (
-    url.protocol === "ws:" &&
-    service?.protocol === "http:" &&
-    url.host === service.host &&
-    !url.search &&
-    !url.username &&
-    !url.password &&
-    readWorkspaceSyncRoute(url.pathname)?.mode === "ws"
+    room?.mode === "ws" &&
+    parseCollabRoomId(room.roomId) !== null &&
+    url.searchParams.size === 1 &&
+    Boolean(url.searchParams.get("client"))
   );
 }

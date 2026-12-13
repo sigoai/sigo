@@ -245,12 +245,9 @@ export function TaskOwnerPicker({
     >
       <DropdownMenuTrigger asChild>
         {trigger ?? (
-          <button
-            type="button"
-            aria-label={`${labelKind}: ${label}`}
-            className={cn(CHIP_TRIGGER_CLASS, className)}
-          >
+          <button type="button" className={cn(CHIP_TRIGGER_CLASS, className)}>
             <TaskOwnerAvatar name={selectedMember?.name} size="xs" withRole={false} />
+            <span className="sr-only">{labelKind}: </span>
             <span className="max-w-32 truncate">{label}</span>
           </button>
         )}

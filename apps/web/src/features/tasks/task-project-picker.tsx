@@ -35,6 +35,7 @@ interface TaskProjectOptionsProps {
   readonly projectId: string | null;
   readonly onChange: (projectId: string | null) => void;
   readonly emptyLabel?: string;
+  readonly keepOpenOnSelect?: boolean;
 }
 
 export function TaskProjectOptions({
@@ -42,14 +43,23 @@ export function TaskProjectOptions({
   projectId,
   onChange,
   emptyLabel = "No Project",
+  keepOpenOnSelect = false,
 }: TaskProjectOptionsProps) {
+  const handleSelect = (event: Event) => {
+    if (keepOpenOnSelect) event.preventDefault();
+  };
   return (
     <DropdownMenuRadioGroup value={projectId ?? ""} onValueChange={(id) => onChange(id || null)}>
-      <DropdownMenuRadioItem value="" className="gap-2">
+      <DropdownMenuRadioItem value="" className="gap-2" onSelect={handleSelect}>
         <TaskProjectLabel project={undefined} fallback={emptyLabel} />
       </DropdownMenuRadioItem>
       {projects.map((project) => (
-        <DropdownMenuRadioItem key={project.id} value={project.id} className="gap-2">
+        <DropdownMenuRadioItem
+          key={project.id}
+          value={project.id}
+          className="gap-2"
+          onSelect={handleSelect}
+        >
           <TaskProjectLabel project={project} />
         </DropdownMenuRadioItem>
       ))}

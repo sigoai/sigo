@@ -5367,8 +5367,11 @@
         "platform": "desktop"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop"
     },
     {
       "board": "DeskTaskDetail",
@@ -5378,8 +5381,11 @@
         "platform": "web"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Task membership, filters, and creation in a Project"
     },
     {
       "board": "DeskTaskDetail",
@@ -5571,8 +5577,11 @@
         "platform": "desktop"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop"
     },
     {
       "board": "DeskTaskList",
@@ -5582,8 +5591,11 @@
         "platform": "web"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Task membership, filters, and creation in a Project"
     },
     {
       "board": "DeskTaskList",
@@ -5768,8 +5780,11 @@
         "platform": "desktop"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/new-task-dialog.tsx#NewTaskDialog"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop"
     },
     {
       "board": "DeskNewTask",
@@ -5778,8 +5793,11 @@
         "platform": "web"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/new-task-dialog.tsx#NewTaskDialog"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Task membership, filters, and creation in a Project"
     },
     {
       "board": "DeskNewTask",
@@ -6309,7 +6327,7 @@
         "component": "apps/web/src/features/tasks/workspace-task-bar-controls.tsx#WorkspaceTabsPill"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-projects.spec.ts#Project creation, workspace overlay, palette, Undo and clipboard in Electron @desktop",
+      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states in Electron @desktop",
       "exceptions": [
         {
           "state": {
@@ -6337,7 +6355,7 @@
         "component": "apps/web/src/features/tasks/workspace-task-bar-controls.tsx#WorkspaceTabsPill"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-projects.spec.ts#Projects list, dialog, detail, search, clipboard, live replica, and Guest rollback",
+      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states",
       "exceptions": [
         {
           "state": {
@@ -6360,7 +6378,7 @@
         "component": "apps/web/src/features/workspaces/projects/project-list.tsx#ProjectList"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-projects.spec.ts#Project creation, workspace overlay, palette, Undo and clipboard in Electron @desktop"
+      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states in Electron @desktop"
     },
     {
       "board": "DeskProjectDetail",
@@ -6371,20 +6389,10 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/workspaces/projects/project-detail.tsx#ProjectDetail"
+        "component": "apps/web/src/features/workspaces/projects/project-overview-slot.tsx#ProjectOverviewSlot"
       },
-      "fixture": "e2e:tooling/tests/workspace-projects.spec.ts#Project creation, workspace overlay, palette, Undo and clipboard in Electron @desktop",
-      "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "platform": "desktop"
-          },
-          "what": "The Overview body and Activity are deferred.",
-          "reason": "The Overview milestone owns the Brief, its collaboration room, Activity, and completion banner.",
-          "ticket": "SIGO-728"
-        }
-      ]
+      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop",
+      "status": "partial"
     },
     {
       "board": "DeskProjectDetail",
@@ -6395,69 +6403,66 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/workspaces/projects/project-detail.tsx#ProjectDetail"
+        "component": "apps/web/src/features/workspaces/projects/project-overview-slot.tsx#ProjectOverviewSlot"
       },
-      "fixture": "e2e:tooling/tests/workspace-projects.spec.ts#Project creation, workspace overlay, palette, Undo and clipboard in Electron @desktop",
-      "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "platform": "desktop"
-          },
-          "what": "The Overview body and Activity are deferred.",
-          "reason": "The Overview milestone owns the Brief, its collaboration room, Activity, and completion banner.",
-          "ticket": "SIGO-728"
-        }
-      ]
+      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop",
+      "status": "partial"
     },
     {
       "board": "DeskProjectDetail",
       "state": {
-        "state": "tasks|documents|all-done|all-done-member|deleted",
+        "state": "tasks",
         "width": "wide|narrow",
         "platform": "desktop"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started",
-      "exceptions": [
-        {
-          "state": {
-            "state": "tasks",
-            "platform": "desktop"
-          },
-          "what": "The Tasks tab shows the tab frame.",
-          "reason": "The Tasks milestone owns the fixed Project Task scope.",
-          "ticket": "SIGO-727"
-        },
-        {
-          "state": {
-            "state": "documents",
-            "platform": "desktop"
-          },
-          "what": "The Documents tab shows the tab frame.",
-          "reason": "The Documents milestone owns Project Document actions and list.",
-          "ticket": "SIGO-730"
-        },
-        {
-          "state": {
-            "state": "all-done|all-done-member",
-            "platform": "desktop"
-          },
-          "what": "The completion banner and Overview body are deferred.",
-          "reason": "The Overview milestone owns derived completion and the Brief.",
-          "ticket": "SIGO-728"
-        },
-        {
-          "state": {
-            "state": "deleted",
-            "platform": "desktop"
-          },
-          "what": "The shell resolves a tombstone by exact link. Deletion metadata and Restore are deferred.",
-          "reason": "The deletion milestone implements the Project lifecycle actions and tombstone presentation.",
-          "ticket": "SIGO-729"
-        }
-      ]
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/project-tasks-slot.tsx#ProjectTasksSlot"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop"
+    },
+    {
+      "board": "DeskProjectDetail",
+      "state": {
+        "state": "documents",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/project-documents-slot.tsx#ProjectDocumentsSlot"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/project-documents.spec.ts#Project Documents actions and list in Electron @desktop"
+    },
+    {
+      "board": "DeskProjectDetail",
+      "state": {
+        "state": "all-done|all-done-member",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/project-overview-slot.tsx#ProjectCompletionBanner"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop"
+    },
+    {
+      "board": "DeskProjectDetail",
+      "state": {
+        "state": "deleted",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/project-deleted-slot.tsx#ProjectDeletedSlot"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop"
     },
     {
       "board": "DeskNewProject",
@@ -6470,17 +6475,7 @@
         "component": "apps/web/src/features/workspaces/projects/new-project-dialog.tsx#NewProjectDialog"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-projects.spec.ts#Project creation, workspace overlay, palette, Undo and clipboard in Electron @desktop",
-      "exceptions": [
-        {
-          "state": {
-            "platform": "desktop"
-          },
-          "what": "The dialog omits the Brief editor.",
-          "reason": "The Project Brief and its collaborative edit lifecycle belong to the Overview milestone.",
-          "ticket": "SIGO-728"
-        }
-      ]
+      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states in Electron @desktop"
     },
     {
       "board": "DeskProjectList",
@@ -6493,7 +6488,7 @@
         "component": "apps/web/src/features/workspaces/projects/project-list.tsx#ProjectList"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-projects.spec.ts#Projects list, dialog, detail, search, clipboard, live replica, and Guest rollback"
+      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states"
     },
     {
       "board": "DeskProjectDetail",
@@ -6504,20 +6499,10 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/workspaces/projects/project-detail.tsx#ProjectDetail"
+        "component": "apps/web/src/features/workspaces/projects/project-overview-slot.tsx#ProjectOverviewSlot"
       },
-      "fixture": "e2e:tooling/tests/workspace-projects.spec.ts#Projects list, dialog, detail, search, clipboard, live replica, and Guest rollback",
-      "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "platform": "web"
-          },
-          "what": "The Overview body and Activity are deferred.",
-          "reason": "The Overview milestone owns the Brief, its collaboration room, Activity, and completion banner.",
-          "ticket": "SIGO-728"
-        }
-      ]
+      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions",
+      "status": "partial"
     },
     {
       "board": "DeskProjectDetail",
@@ -6528,69 +6513,66 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/workspaces/projects/project-detail.tsx#ProjectDetail"
+        "component": "apps/web/src/features/workspaces/projects/project-overview-slot.tsx#ProjectOverviewSlot"
       },
-      "fixture": "e2e:tooling/tests/workspace-projects.spec.ts#Projects list, dialog, detail, search, clipboard, live replica, and Guest rollback",
-      "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "platform": "web"
-          },
-          "what": "The Overview body and Activity are deferred.",
-          "reason": "The Overview milestone owns the Brief, its collaboration room, Activity, and completion banner.",
-          "ticket": "SIGO-728"
-        }
-      ]
+      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions",
+      "status": "partial"
     },
     {
       "board": "DeskProjectDetail",
       "state": {
-        "state": "tasks|documents|all-done|all-done-member|deleted",
+        "state": "tasks",
         "width": "wide|narrow",
         "platform": "web"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started",
-      "exceptions": [
-        {
-          "state": {
-            "state": "tasks",
-            "platform": "web"
-          },
-          "what": "The Tasks tab shows the tab frame.",
-          "reason": "The Tasks milestone owns the fixed Project Task scope.",
-          "ticket": "SIGO-727"
-        },
-        {
-          "state": {
-            "state": "documents",
-            "platform": "web"
-          },
-          "what": "The Documents tab shows the tab frame.",
-          "reason": "The Documents milestone owns Project Document actions and list.",
-          "ticket": "SIGO-730"
-        },
-        {
-          "state": {
-            "state": "all-done|all-done-member",
-            "platform": "web"
-          },
-          "what": "The completion banner and Overview body are deferred.",
-          "reason": "The Overview milestone owns derived completion and the Brief.",
-          "ticket": "SIGO-728"
-        },
-        {
-          "state": {
-            "state": "deleted",
-            "platform": "web"
-          },
-          "what": "The shell resolves a tombstone by exact link. Deletion metadata and Restore are deferred.",
-          "reason": "The deletion milestone implements the Project lifecycle actions and tombstone presentation.",
-          "ticket": "SIGO-729"
-        }
-      ]
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/project-tasks-slot.tsx#ProjectTasksSlot"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Task membership, filters, and creation in a Project"
+    },
+    {
+      "board": "DeskProjectDetail",
+      "state": {
+        "state": "documents",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/project-documents-slot.tsx#ProjectDocumentsSlot"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/project-documents.spec.ts#Project Documents can be created, moved with descendants, and opened"
+    },
+    {
+      "board": "DeskProjectDetail",
+      "state": {
+        "state": "all-done|all-done-member",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/project-overview-slot.tsx#ProjectCompletionBanner"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions"
+    },
+    {
+      "board": "DeskProjectDetail",
+      "state": {
+        "state": "deleted",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/project-deleted-slot.tsx#ProjectDeletedSlot"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions"
     },
     {
       "board": "DeskNewProject",
@@ -6603,17 +6585,7 @@
         "component": "apps/web/src/features/workspaces/projects/new-project-dialog.tsx#NewProjectDialog"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-projects.spec.ts#Projects list, dialog, detail, search, clipboard, live replica, and Guest rollback",
-      "exceptions": [
-        {
-          "state": {
-            "platform": "web"
-          },
-          "what": "The dialog omits the Brief editor.",
-          "reason": "The Project Brief and its collaborative edit lifecycle belong to the Overview milestone.",
-          "ticket": "SIGO-728"
-        }
-      ]
+      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states"
     },
     {
       "board": "DeskWorkspaceDocuments",

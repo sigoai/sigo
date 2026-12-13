@@ -366,6 +366,7 @@ export function TaskListToolbar({
             projectId={filters.projectIds?.[0] ?? null}
             onChange={(id) => onFiltersChange({ ...filters, projectIds: id ? [id] : undefined })}
             emptyLabel="Any Project"
+            keepOpenOnSelect
           />
         )}
 
@@ -385,7 +386,7 @@ export function TaskListToolbar({
           {String(openCount)} open
         </span>
         {!projectLayout && (projects.length > 0 || grouping === "project") && (
-          <DropdownMenu>
+          <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
@@ -407,8 +408,12 @@ export function TaskListToolbar({
                   onGroupingChange(value === "project" ? "project" : "status")
                 }
               >
-                <DropdownMenuRadioItem value="status">Status</DropdownMenuRadioItem>
-                <DropdownMenuRadioItem value="project">Project</DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="status" onSelect={(event) => event.preventDefault()}>
+                  Status
+                </DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="project" onSelect={(event) => event.preventDefault()}>
+                  Project
+                </DropdownMenuRadioItem>
               </DropdownMenuRadioGroup>
             </DropdownMenuContent>
           </DropdownMenu>

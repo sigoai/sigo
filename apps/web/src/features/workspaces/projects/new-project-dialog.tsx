@@ -90,7 +90,7 @@ export function NewProjectDialog({
       <DialogContent
         anchor="top"
         size="wide"
-        className="gap-0 overflow-y-auto p-0 sm:max-w-160"
+        className="gap-0 overflow-y-auto p-0 sm:max-w-170"
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           titleRef.current?.focus();

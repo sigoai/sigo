@@ -144,7 +144,7 @@ export function TaskListRow({
         data-pending-number={isPendingNumber ? "true" : undefined}
         className={cn(
           "w-13 flex-none text-label tabular-nums",
-          isPendingNumber ? "text-fg-disabled" : "text-fg-subtle",
+          isPendingNumber ? "text-fg-disabled" : "text-fg-muted",
         )}
       >
         {displayIdentifier}
@@ -221,7 +221,7 @@ export function TaskListRow({
               </button>
             ) : (
               // Hidden anchor so `Shift D` opens the popover anchored cleanly to the selected row.
-              <span className="size-0 flex-none" />
+              <span aria-hidden="true" className="size-0 flex-none" />
             )
           }
         />
@@ -282,7 +282,7 @@ export function TaskListRow({
       )}
 
       {/* Updated relative time */}
-      <span className="w-8.5 flex-none text-right text-label text-fg-subtle tabular-nums">
+      <span className="w-8.5 flex-none text-right text-label text-fg-muted tabular-nums">
         {updatedText}
       </span>
 

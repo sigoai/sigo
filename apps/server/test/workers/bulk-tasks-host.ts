@@ -20,6 +20,7 @@ const seedTasksInputSchema = z.object({
   workspaceId: z.string().min(1),
   count: z.number().int().min(1).max(20_000),
   ownerAccountIds: z.array(z.string().min(1)).min(1),
+  projectId: z.uuid().optional(),
 });
 
 const STATUS_CYCLE = [
@@ -42,6 +43,7 @@ export class WorkspaceStore extends BaseServerWorkspaceStore {
     readonly workspaceId: string;
     readonly count: number;
     readonly ownerAccountIds: readonly string[];
+    readonly projectId?: string | undefined;
   }): Promise<{ readonly seeded: number; readonly seq: number }> {
     await this.syncRosterFromD1(input.workspaceId);
     const now = Date.now();
@@ -74,7 +76,7 @@ export class WorkspaceStore extends BaseServerWorkspaceStore {
             id, number, title, status_id, priority, owner_id, due_date,
             description_markdown, description_source, project_id, parent_task_id,
             created_by, created_at, updated_at, deleted_at, deleted_by, deleted_by_name
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'client', NULL, NULL, ?, ?, ?, NULL, NULL, NULL)`,
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'client', ?, NULL, ?, ?, ?, NULL, NULL, NULL)`,
           id,
           index,
           title,
@@ -83,6 +85,7 @@ export class WorkspaceStore extends BaseServerWorkspaceStore {
           ownerId,
           dueDate,
           descriptionMarkdown,
+          index % 2 === 1 ? (input.projectId ?? null) : null,
           primaryOwner,
           ts,
           ts,

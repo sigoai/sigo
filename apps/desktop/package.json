@@ -18,6 +18,7 @@
     "@sigo/accounts": "workspace:*",
     "@sigo/brand": "workspace:*",
     "@sigo/cloud-environments": "workspace:*",
+    "@sigo/collab": "workspace:*",
     "@sigo/conversations": "workspace:*",
     "@sigo/design-tokens": "workspace:*",
     "@sigo/environment": "workspace:*",
