@@ -19,6 +19,7 @@ import { Linking, StyleSheet, Text, View, useWindowDimensions } from "react-nati
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import { ScreenStack, ScreenStackItem } from "react-native-screens";
 
 import { AccountHome, type OpenedComputer } from "./account/account-home.tsx";
 import { addThisPhone } from "./account/add-device.ts";
@@ -74,9 +75,11 @@ import {
   type MobileNavigationState,
 } from "./mobile-navigation.ts";
 import { MobileScreenStack, type MobileStackEntry } from "./mobile-stack.tsx";
+import { hiddenHeaderConfig } from "./page-header/native-header-config.tsx";
 import { PageHeaderDeclaration } from "./page-header/page-header-slot.tsx";
 import type { PageHeader } from "./page-header/page-header.ts";
 import { PageStack } from "./page-header/page-stack.tsx";
+import { ScreenModalHostProvider, ScreenModalOutlet } from "./page-header/screen-modal.tsx";
 import { useAppFonts } from "./platform/theme/fonts.ts";
 import { ThemeProvider } from "./platform/theme/ThemeProvider.tsx";
 import {
@@ -825,76 +828,91 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
   }
 
   return (
-    // No top edge: each column's native bar owns the status bar inset, so its Liquid Glass and scroll edge effect
-    // extend under the status bar like the phone bars (decision 0126 §6).
-    <SafeAreaView style={styles.root} edges={["bottom", "left", "right"]}>
-      <ShellKeyboardAvoidingView style={styles.screen}>
-        {pushBanner && <SafeAreaView edges={["top"]}>{pushBanner}</SafeAreaView>}
-        <SplitShell
-          layout={layout}
-          showSidebar
-          // Each column has its own pinned native bar (decision 0126 §6), declared here from the first frame and refined
-          // by the pages inside through the page header slot, exactly like the phone stack. The sidebar pages add the
-          // jump search, the Computer filter, and Settings.
-          sidebar={
-            <PageStack screenId="sidebar" header={SIDEBAR_HEADER}>
-              {home}
-            </PageStack>
-          }
-          detail={
-            <>
-              {nav.stack.map((entry, index) => {
-                const isTop = index === nav.stack.length - 1;
-                const entryVisible = isTop && inlineReply === undefined;
-                const content = renderDetailContent(entry, isTop, entryVisible);
-                if (!content) return null;
-                return (
-                  <View key={entry.key} style={entryVisible ? styles.screen : styles.hidden}>
-                    {/* Same description as the phone page; the detail column is a root, so no back button. */}
-                    <PageStack
-                      screenId={entry.key}
-                      header={{ ...detailPageHeader(entry), hideBackButton: true }}
-                    >
-                      {content}
-                    </PageStack>
-                  </View>
-                );
-              })}
-              {inlineReply && service && (
-                // The inline reply has no column bar, so it pads the status bar itself.
-                <SafeAreaView style={styles.screen} edges={["top"]}>
-                  <InlineReplyPanel
-                    service={service}
-                    reply={inlineReply}
-                    onClose={() => setInlineReply(undefined)}
-                    onOpenTerminal={() =>
-                      selectTerminalFromHome(
-                        terminalLink(
-                          service,
-                          inlineReply.entry.reference.environmentId,
-                          inlineReply.entry.reference,
-                        ),
-                        true,
-                        inlineReply.entry.title,
-                        terminalPlace(inlineReply.entry, inlineReply.computerName),
-                      )
-                    }
-                  />
-                </SafeAreaView>
-              )}
-              {!hasDetail && !inlineReply && (
-                <PageStack screenId="detail-empty" header={EMPTY_DETAIL_HEADER}>
-                  <NoTerminalSelected />
+    <ScreenStack style={styles.root}>
+      <ScreenStackItem
+        key="split-root"
+        screenId="split-root"
+        activityState={2}
+        style={StyleSheet.absoluteFill}
+        headerConfig={HIDDEN_SPLIT_ROOT_HEADER}
+        gestureEnabled={false}
+        fullScreenSwipeEnabled={false}
+      >
+        {/* No top edge: each column's native bar owns the status bar inset, so its Liquid Glass and scroll edge effect
+            extend under the status bar like the phone bars (decision 0126 §6). */}
+        <SafeAreaView style={styles.root} edges={["bottom", "left", "right"]}>
+          <ShellKeyboardAvoidingView style={styles.screen}>
+            {pushBanner && <SafeAreaView edges={["top"]}>{pushBanner}</SafeAreaView>}
+            <SplitShell
+              layout={layout}
+              showSidebar
+              // Each column has its own pinned native bar (decision 0126 §6), declared here from the first frame and refined
+              // by the pages inside through the page header slot, exactly like the phone stack. The sidebar pages add the
+              // jump search, the Computer filter, and Settings.
+              sidebar={
+                <PageStack screenId="sidebar" header={SIDEBAR_HEADER}>
+                  {home}
                 </PageStack>
-              )}
-            </>
-          }
-        />
-        {workspaceJoinOverlay}
-      </ShellKeyboardAvoidingView>
-    </SafeAreaView>
+              }
+              detail={
+                <>
+                  {nav.stack.map((entry, index) => {
+                    const isTop = index === nav.stack.length - 1;
+                    const entryVisible = isTop && inlineReply === undefined;
+                    const content = renderDetailContent(entry, isTop, entryVisible);
+                    if (!content) return null;
+                    return (
+                      <View key={entry.key} style={entryVisible ? styles.screen : styles.hidden}>
+                        {/* Same description as the phone page; the detail column is a root, so no back button. */}
+                        <PageStack
+                          screenId={entry.key}
+                          header={{ ...detailPageHeader(entry), hideBackButton: true }}
+                        >
+                          {content}
+                        </PageStack>
+                      </View>
+                    );
+                  })}
+                  {inlineReply && service && (
+                    // The inline reply has no column bar, so it pads the status bar itself.
+                    <SafeAreaView style={styles.screen} edges={["top"]}>
+                      <InlineReplyPanel
+                        service={service}
+                        reply={inlineReply}
+                        onClose={() => setInlineReply(undefined)}
+                        onOpenTerminal={() =>
+                          selectTerminalFromHome(
+                            terminalLink(
+                              service,
+                              inlineReply.entry.reference.environmentId,
+                              inlineReply.entry.reference,
+                            ),
+                            true,
+                            inlineReply.entry.title,
+                            terminalPlace(inlineReply.entry, inlineReply.computerName),
+                          )
+                        }
+                      />
+                    </SafeAreaView>
+                  )}
+                  {!hasDetail && !inlineReply && (
+                    <PageStack screenId="detail-empty" header={EMPTY_DETAIL_HEADER}>
+                      <NoTerminalSelected />
+                    </PageStack>
+                  )}
+                </>
+              }
+            />
+            {workspaceJoinOverlay}
+          </ShellKeyboardAvoidingView>
+        </SafeAreaView>
+      </ScreenStackItem>
+      <ScreenModalOutlet />
+    </ScreenStack>
   );
 }
+
+const HIDDEN_SPLIT_ROOT_HEADER = hiddenHeaderConfig();
 
 /** iPad sidebar column bar: Inbox is the column's main list (the Bots and Spaces sections sit around it). */
 const SIDEBAR_HEADER: PageHeader = { title: "Inbox", titleMode: "large" };
@@ -1022,7 +1040,9 @@ function MobileStartup() {
           <SafeAreaProvider>
             <KeyboardProvider>
               <SheetPresenceProvider>
-                <MobileScreen launch={launch} />
+                <ScreenModalHostProvider>
+                  <MobileScreen launch={launch} />
+                </ScreenModalHostProvider>
               </SheetPresenceProvider>
             </KeyboardProvider>
           </SafeAreaProvider>

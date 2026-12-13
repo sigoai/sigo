@@ -9,11 +9,12 @@ import type {
 } from "@sigo/bots/contract";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { useState } from "react";
-import { Modal, ScrollView, Text, View } from "react-native";
+import { ScrollView, Text, View } from "react-native";
 
 import { mobileDeviceLabel } from "../environment/device-label.ts";
 import { backItem } from "../page-header/page-header.ts";
 import { PageStack } from "../page-header/page-stack.tsx";
+import { ScreenModal } from "../page-header/screen-modal.tsx";
 import { usePageScrolled } from "../page-header/use-page-scrolled.ts";
 import { BotDecisionCard, Callout } from "../ui/index.ts";
 import {
@@ -167,9 +168,14 @@ export function BotDecisionScreen({
       : undefined;
 
   return (
-    <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
-      {/* Pinned standard native bar (IOSBotChat page=card, decision 0126). The page is an RN Modal, not a stack
-          push, so the source root's back button is a leading bar item that closes the Modal. */}
+    <ScreenModal
+      screenId="bot-decision-modal"
+      presentation="fullScreenModal"
+      gestureEnabled={false}
+      onDismiss={onClose}
+    >
+      {/* Pinned standard native bar (IOSBotChat page=card, decision 0126). Presented as a full-screen ScreenStack
+          modal, so the source root's back button is a leading bar item that closes the modal. */}
       <PageStack
         header={{
           title,
@@ -265,6 +271,6 @@ export function BotDecisionScreen({
           onClose={() => setMediaState(undefined)}
         />
       </PageStack>
-    </Modal>
+    </ScreenModal>
   );
 }

@@ -152,18 +152,29 @@ function render(onDone: () => void) {
   return renderer;
 }
 
-function modal(renderer: ReturnType<typeof createRoot>) {
-  const node = renderer.container.queryAll(({ type }) => type === "Modal")[0];
-  if (!node) throw new Error("Settings modal not rendered");
+function modalScreen(renderer: ReturnType<typeof createRoot>) {
+  const node = renderer.container.queryAll(
+    ({ type, props }) => type === "ScreenStackItem" && props.screenId === "settings-modal",
+  )[0];
+  if (!node) throw new Error("Settings modal ScreenStackItem not rendered");
   return node;
 }
 
+function dispatchBack(): boolean {
+  for (const entry of handlers.toReversed()) {
+    if (entry.active && entry.handler()) return true;
+  }
+  return false;
+}
+
 describe("SettingsScreen sheet (decision 0126)", () => {
-  it("presents as an iOS form sheet whose swipe-down dismissal closes Settings", () => {
+  it("presents as a native ScreenStack pageSheet (never inside RN Modal) whose swipe-down closes Settings", () => {
     const onDone = vi.fn();
     const renderer = render(onDone);
-    expect(modal(renderer).props.presentationStyle).toBe("formSheet");
-    act(() => modal(renderer).props.onRequestClose());
+    expect(renderer.container.queryAll(({ type }) => type === "Modal")).toHaveLength(0);
+    expect(modalScreen(renderer).props.stackPresentation).toBe("pageSheet");
+    expect(modalScreen(renderer).props.gestureEnabled).toBe(true);
+    act(() => modalScreen(renderer).props.onDismissed());
     expect(onDone).toHaveBeenCalledTimes(1);
     act(() => renderer.unmount());
   });
@@ -199,7 +210,7 @@ describe("SettingsScreen sheet (decision 0126)", () => {
     platform.current = "android";
     const onDone = vi.fn();
     const renderer = render(onDone);
-    expect(modal(renderer).props.presentationStyle).not.toBe("formSheet");
+    expect(modalScreen(renderer).props.stackPresentation).toBe("fullScreenModal");
     const header = stackItemHeader(renderer.container);
     expect(header).toMatchObject({ hidden: false, title: "Settings" });
     const [right] = headerSubviews(header, "ScreenStackHeaderRightView");
@@ -216,18 +227,21 @@ describe("SettingsScreen sheet (decision 0126)", () => {
 });
 
 describe("SettingsScreen hardware back", () => {
-  // Android delivers hardware back to the open Modal dialog's `onRequestClose` (ReactModalHostView), never to the
-  // activity's JS BackHandler, so Settings closes before the shell can pop the stack without a handler of its own.
-  it("closes Settings through the Modal's onRequestClose and leaves the shell's BackHandler alone", () => {
+  // ScreenModal registers an Android BackHandler ahead of the underlying shell stack (LIFO), so hardware back
+  // pops open Settings subpages first and closes Settings without letting the shell pop underneath.
+  it("intercepts Android hardware back ahead of the shell's BackHandler", () => {
     platform.current = "android";
     const parentBack = vi.fn(() => true);
     const parent = { handler: parentBack, active: true };
     handlers.push(parent);
     const onDone = vi.fn();
     const renderer = render(onDone);
-    expect(handlers).toEqual([parent]);
 
-    act(() => modal(renderer).props.onRequestClose());
+    let handled = false;
+    act(() => {
+      handled = dispatchBack();
+    });
+    expect(handled).toBe(true);
     expect(onDone).toHaveBeenCalledTimes(1);
     expect(parentBack).not.toHaveBeenCalled();
     act(() => renderer.unmount());
@@ -289,30 +303,88 @@ it("displays Account sign-in provider, Plan, Models, Key bar, and Dictation and 
   act(() => row("Dictation")?.props.menu.onSelect("keyboard"));
   expect(dictationModeStore.getState()).toBe("keyboard");
 
-  // Tapping Plan pushes PaywallScreen; Android back pops subpage first before closing Settings.
+  // Tapping Plan pushes PaywallScreen; native swipe-back pops the subpage without closing Settings.
   act(() => row("Plan")?.props.onPress());
   expect(renderer.container.queryAll(({ type }) => type === "PaywallScreen")).toHaveLength(1);
-  act(() => modal(renderer).props.onRequestClose());
+  const planItem = renderer.container.queryAll(
+    ({ type, props }) => type === "ScreenStackItem" && props.screenId === "settings-plan",
+  )[0];
+  expect(planItem?.props.stackPresentation).toBe("push");
+  act(() => planItem?.props.onDismissed());
   expect(renderer.container.queryAll(({ type }) => type === "PaywallScreen")).toHaveLength(0);
   expect(onDone).not.toHaveBeenCalled();
 
-  // Tapping Models and Key bar pushes their respective screens.
+  // Tapping Models and Key bar pushes their respective screens; Android hardware back pops each subpage first.
+  platform.current = "android";
+  act(() => renderer.render(screen(onDone)));
+
   act(() => row("Models")?.props.onPress());
   expect(renderer.container.queryAll(({ type }) => type === "ModelsScreen")).toHaveLength(1);
-  act(() => modal(renderer).props.onRequestClose());
+  act(() => dispatchBack());
+  expect(renderer.container.queryAll(({ type }) => type === "ModelsScreen")).toHaveLength(0);
 
   act(() => row("Key bar")?.props.onPress());
   expect(renderer.container.queryAll(({ type }) => type === "KeyBarSettingsScreen")).toHaveLength(
     1,
   );
-  act(() => modal(renderer).props.onRequestClose());
+  act(() => dispatchBack());
+  expect(renderer.container.queryAll(({ type }) => type === "KeyBarSettingsScreen")).toHaveLength(
+    0,
+  );
 
-  // On root, back closes Settings.
-  act(() => modal(renderer).props.onRequestClose());
+  // On root, Android back closes Settings.
+  act(() => dispatchBack());
   expect(onDone).toHaveBeenCalledTimes(1);
 
   act(() => renderer.unmount());
   lastSignInProviderStore.clear();
   terminalKeyBarPagesStore.clear();
   dictationModeStore.clear();
+});
+
+it("pushes Account -> Confirm computer sign-in as a nested stack and triggers Sign out", () => {
+  const onDone = vi.fn();
+  const onSignOut = vi.fn();
+  const renderer = createRoot({ textComponentTypes: ["Text", "Button"] });
+  act(() =>
+    renderer.render(
+      <SettingsScreen
+        service={new URL("https://sigo.test")}
+        account={{ name: "ziyi", email: "ziyi@example.test" }}
+        computers={undefined}
+        readAt={0}
+        inboxes={[]}
+        onDone={onDone}
+        onOpenComputer={() => undefined}
+        onSignOut={onSignOut}
+      />,
+    ),
+  );
+
+  const byTestID = (id: string) =>
+    renderer.container.queryAll(({ props }) => props.testID === id)[0];
+
+  act(() => byTestID("settings-account")?.props.onPress());
+  expect(byTestID("settings-account-screen")).toBeDefined();
+
+  // Pushing Confirm computer sign-in keeps Account mounted underneath so swipe-back returns to Account.
+  act(() => byTestID("confirm-device-code")?.props.onPress());
+  expect(
+    renderer.container.queryAll(
+      ({ type, props }) =>
+        type === "ScreenStackItem" &&
+        (props.screenId === "settings-account" || props.screenId === "settings-device-confirm"),
+    ),
+  ).toHaveLength(2);
+
+  const confirmItem = renderer.container.queryAll(
+    ({ type, props }) => type === "ScreenStackItem" && props.screenId === "settings-device-confirm",
+  )[0];
+  act(() => confirmItem?.props.onDismissed());
+  expect(byTestID("settings-account-screen")).toBeDefined();
+
+  act(() => byTestID("settings-sign-out")?.props.onPress());
+  expect(onDone).toHaveBeenCalledTimes(1);
+  expect(onSignOut).toHaveBeenCalledTimes(1);
+  act(() => renderer.unmount());
 });

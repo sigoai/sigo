@@ -8,7 +8,7 @@ import type {
 } from "@sigo/bots/contract";
 import type { InboxEntry, TerminalReference } from "@sigo/terminals/contract";
 import { useState } from "react";
-import { Modal, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 
 import {
   LivePreviewModal,
@@ -18,6 +18,7 @@ import {
 } from "../bots/live-preview-sheet.tsx";
 import { backItem, type PageHeader } from "../page-header/page-header.ts";
 import { PageStack } from "../page-header/page-stack.tsx";
+import { ScreenModal } from "../page-header/screen-modal.tsx";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { Button, Callout, Icon } from "../ui/index.ts";
 import {
@@ -214,7 +215,12 @@ export function MobileQueueScreen({
   };
 
   return (
-    <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
+    <ScreenModal
+      screenId="mobile-queue-modal"
+      presentation="fullScreenModal"
+      gestureEnabled={false}
+      onDismiss={onClose}
+    >
       <PageStack header={header}>
         <View className="flex-1 bg-surface-grouped" testID="mobile-queue-screen">
           {isDone ? (
@@ -312,7 +318,7 @@ export function MobileQueueScreen({
           />
         </View>
       </PageStack>
-    </Modal>
+    </ScreenModal>
   );
 }
 

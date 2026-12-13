@@ -2,7 +2,7 @@ import type { AccountProvider } from "@sigo/accounts/contract";
 import type { TerminalScheme } from "@sigo/design-tokens";
 import { useStore } from "@sigo/state/react";
 import { useEffect, useState } from "react";
-import { Modal, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { ScreenStack, ScreenStackItem } from "react-native-screens";
 
 import { DeleteAccountGroup } from "../account/account-deletion.tsx";
@@ -14,6 +14,7 @@ import type { Computer } from "../account/use-computers.ts";
 import type { ComputerInbox } from "../inbox/account-inbox-feed.ts";
 import { useNativeHeaderConfig } from "../page-header/native-header-config.tsx";
 import type { PageHeader } from "../page-header/page-header.ts";
+import { ScreenModal } from "../page-header/screen-modal.tsx";
 import { usePageScrolled } from "../page-header/use-page-scrolled.ts";
 import { useMobilePlatform } from "../platform/theme/themeState.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
@@ -46,9 +47,10 @@ import { flushPreferencePending, markPreferencePending } from "./push-preference
 import { useMobileCloudUsage } from "./use-mobile-cloud-usage.ts";
 
 // Settings screen follows the IOSSettings board on iOS and Android (design decisions 0061 & 0126).
-// iOS: a system form sheet hosting a native ScreenStack (large "Settings" root title + trailing "Done", pushing
-// Plan / Models / Key bar with native swipe-back). Android: full-screen modal with M3 top app bar; hardware back
-// pops any open subpage first, then closes Settings ahead of the navigation shell.
+// iOS: a native ScreenStack pageSheet modal hosting a nested ScreenStack (large "Settings" root title +
+// trailing "Done", pushing Account / Plan / Models / Key bar with native swipe-back). Android: full-screen
+// ScreenStack modal with M3 top app bar; hardware back pops any open subpage first, then closes Settings
+// ahead of the navigation shell.
 // See docs/design/manifest.json for remaining transport/OS exceptions (LAN direct, ADR-0007 Needs you system link).
 
 type SettingsSubpage = "account" | "device-confirm" | "plan" | "models" | "key-bar";
@@ -248,6 +250,7 @@ function SettingsSubpageItem({
   account,
   computers,
   currentPlan,
+  surfaceStyle,
   onConfirmDevice,
   onSignOut,
   onDeleteAccount,
@@ -259,6 +262,7 @@ function SettingsSubpageItem({
   readonly account: { name: string; email: string };
   readonly computers: readonly Computer[] | undefined;
   readonly currentPlan: "free" | "pro" | "max";
+  readonly surfaceStyle: { readonly backgroundColor: string };
   readonly onConfirmDevice: () => void;
   readonly onSignOut?: (() => void) | undefined;
   readonly onDeleteAccount?: (() => Promise<void>) | undefined;
@@ -272,7 +276,10 @@ function SettingsSubpageItem({
       screenId={`settings-${subpage}`}
       activityState={2}
       style={StyleSheet.absoluteFill}
+      contentStyle={surfaceStyle}
       headerConfig={headerConfig}
+      stackPresentation="push"
+      stackAnimation="default"
       gestureEnabled
       fullScreenSwipeEnabled={false}
       onDismissed={onBack}
@@ -369,6 +376,8 @@ export function SettingsScreen({
   useEffect(() => () => syncing?.abort(), [syncing]);
 
   const platform = useMobilePlatform();
+  const colors = useThemeColors();
+  const surfaceStyle = { backgroundColor: colors.surfaceGrouped };
   const { scrolled, scrollProps } = usePageScrolled();
   const rootHeaderConfig = useNativeHeaderConfig(settingsPageHeader(onDone, scrolled));
 
@@ -399,31 +408,41 @@ export function SettingsScreen({
     }
   }
 
-  function handleRequestClose() {
+  function handleHardwareBack(): boolean {
     if (subpage === "device-confirm") {
       setSubpage("account");
-      return;
+      return true;
     }
     if (subpage !== undefined) {
       setSubpage(undefined);
-      return;
+      return true;
     }
-    onDone();
+    return false;
   }
 
+  const subpageStack: readonly SettingsSubpage[] =
+    subpage === undefined
+      ? []
+      : subpage === "device-confirm"
+        ? ["account", "device-confirm"]
+        : [subpage];
+
   return (
-    <Modal
-      visible
-      animationType="slide"
-      presentationStyle={platform === "ios" ? "formSheet" : "fullScreen"}
-      // iOS swipe-down dismissal; Android hardware back pops any open subpage first, then closes Settings.
-      onRequestClose={handleRequestClose}
+    <ScreenModal
+      screenId="settings-modal"
+      presentation="pageSheet"
+      contentStyle={surfaceStyle}
+      gestureEnabled={platform === "ios"}
+      onDismiss={onDone}
+      onHardwareBack={handleHardwareBack}
     >
-      <ScreenStack style={styles.screen}>
+      <ScreenStack style={[styles.screen, surfaceStyle]}>
         <ScreenStackItem
+          key="page"
           screenId="page"
           activityState={2}
           style={StyleSheet.absoluteFill}
+          contentStyle={surfaceStyle}
           headerConfig={rootHeaderConfig}
           gestureEnabled={false}
           fullScreenSwipeEnabled={false}
@@ -556,22 +575,30 @@ export function SettingsScreen({
             </SettingsGroup>
           </FormScrollView>
         </ScreenStackItem>
-        {subpage !== undefined && (
+        {subpageStack.map((page) => (
           <SettingsSubpageItem
-            subpage={subpage}
+            key={page}
+            subpage={page}
             service={service}
             account={account}
             computers={computers}
             currentPlan={cloudUsage.usage?.plan ?? "free"}
+            surfaceStyle={surfaceStyle}
             onConfirmDevice={() => setSubpage("device-confirm")}
             onSignOut={onSignOut}
             onDeleteAccount={onDeleteAccount}
-            onBack={() => setSubpage(subpage === "device-confirm" ? "account" : undefined)}
+            onBack={() =>
+              setSubpage((current) => {
+                if (page === "device-confirm" && current === "device-confirm") return "account";
+                if (current === page) return undefined;
+                return current;
+              })
+            }
             onDone={onDone}
           />
-        )}
+        ))}
       </ScreenStack>
-    </Modal>
+    </ScreenModal>
   );
 }
 

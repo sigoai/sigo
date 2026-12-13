@@ -580,11 +580,11 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
     expect(screenStacks(renderer)).toHaveLength(1);
     expect(terminalObserver(renderer)?.props.tablet).toBe(false);
 
-    // Resize to iPad split: switches to side-by-side SplitShell with one single-item stack per column (sidebar and
-    // detail, SIGO-663), keeps terminal + draft + selection.
+    // Resize to iPad split: root modal host ScreenStack wraps side-by-side SplitShell with one single-item
+    // stack per column (sidebar and detail, SIGO-663), keeping terminal + draft + selection.
     mocks.splitLayout = { split: true, sidebarWidth: 340 };
     rerender();
-    expect(screenStacks(renderer)).toHaveLength(2);
+    expect(screenStacks(renderer)).toHaveLength(3);
     expect(terminalObserver(renderer)?.props.tablet).toBe(true);
     expect(accountHome(renderer).props.selected).toEqual(ref);
     expect(terminalDrafts.get(target, "terminal")).toBe("keep across resize");
@@ -773,7 +773,7 @@ describe("MobileScreen native push/pop transitions & swipe-back (SIGO-616)", () 
 
     mocks.splitLayout = { split: true, sidebarWidth: 340 };
     rerender();
-    expect(screenStacks(renderer)).toHaveLength(2);
+    expect(screenStacks(renderer)).toHaveLength(3);
     expect(botChat(renderer)?.props.tablet).toBe(true);
     expect(botChat(renderer)?.props.botId).toBe("bot-42");
     expect(accountHome(renderer).props.selectedBot).toEqual(botRef);

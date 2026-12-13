@@ -6,6 +6,7 @@ import { ScreenStack, ScreenStackItem } from "react-native-screens";
 import { useNativeHeaderConfig } from "./page-header/native-header-config.tsx";
 import { PageHeaderSlotProvider, usePageHeaderSlotHost } from "./page-header/page-header-slot.tsx";
 import type { PageHeader } from "./page-header/page-header.ts";
+import { ScreenModalOutlet } from "./page-header/screen-modal.tsx";
 import { useBarInset } from "./page-header/use-bar-inset.ts";
 import { useThemeColors } from "./platform/theme/useThemeColors.ts";
 import { ShellKeyboardAvoidingView } from "./ui/infra/keyboard/ShellKeyboardAvoidingView.tsx";
@@ -89,6 +90,7 @@ export function MobileScreenStack({
           onDismiss={onDismiss}
         />
       ))}
+      <ScreenModalOutlet />
     </ScreenStack>
   );
 }
