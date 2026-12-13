@@ -1,8 +1,28 @@
+import { receiveFromWorker } from "./engine-messages.ts";
+import {
+  DEFAULT_MEMORY_LIMIT_BYTES,
+  EngineRebuilt,
+  HIGH_THROUGHPUT_BYTES_PER_SECOND,
+  HIGH_THROUGHPUT_WINDOWS,
+  MAX_PARSER_WORKERS,
+  MOUNTS_PER_WORKER_LIMIT,
+  THROUGHPUT_WINDOW_MS,
+  scrollbackBudgetOf,
+  send,
+  type EngineEvent,
+  type EngineOptions,
+  type HistoryTier,
+  type MountOptions,
+  type Slot,
+  type TerminalState,
+  type WorkerPort,
+  type WriteOptions,
+} from "./engine-types.ts";
+import { drainWrites, type PendingWrite } from "./engine-writes.ts";
 // Local terminal engine (ADR-0028): main-thread parser worker pool. Exposes only mount/unmount, byte feeding, per-terminal screen SAB,
 // scrollback reads, search, and events. React-free; platform differences (how workers are spawned) are provided via `spawn`.
 import {
   parseFromWorker,
-  type KittyImagePixels,
   parseHistory,
   parseSearchResult,
   parseStats,
@@ -10,174 +30,27 @@ import {
   type ToWorker,
   type WorkerStats,
 } from "./protocol.ts";
-/** Main-thread worker port: adapted separately by browser Worker and Node worker_threads. */
-import type { OutputTrace } from "./protocol.ts";
-import {
-  BACKGROUND_SCROLLBACK_BYTES,
-  BACKGROUND_SCROLLBACK_LINES,
-  RECENT_SCROLLBACK_BYTES,
-  RECENT_SCROLLBACK_LINES,
-  type StampedHistory,
-  type StampedSearch,
-} from "./vt.ts";
+import { type StampedHistory, type StampedSearch } from "./vt.ts";
 
 export type { KittyImagePixels } from "./protocol.ts";
-
-export interface WorkerPort {
-  postMessage(message: ToWorker, transfer?: Transferable[]): void;
-  listen(handler: (message: unknown) => void): void;
-  terminate(): void;
-}
-
-/** Scrollback retention tier: 10,000 lines / 10 MB for visible/recent terminals, 2,000 lines / 2 MB for background terminals. */
-export type HistoryTier = "recent" | "background";
-
-export type EngineEvent =
-  /** Screen switched to a new SAB for this terminal (after mount, grid capacity overflow, or rebuild). Old buffer stops updating. */
-  | { readonly kind: "screen"; readonly id: string; readonly buffer: SharedArrayBuffer }
-  | {
-      readonly kind: "tracedFrame";
-      readonly id: string;
-      readonly frame: number;
-      readonly traces: readonly number[];
-    }
-  | { readonly kind: "title"; readonly id: string; readonly title: string }
-  | { readonly kind: "bell"; readonly id: string }
-  /** Pixels of a kitty image placed on this terminal's screen (SIGO-304); see `KittyImagePixels` for cache pruning. */
-  | ({ readonly kind: "image"; readonly id: string } & KittyImagePixels)
-  /**
-   * The VT answered a program query (SIGO-353, kitty graphics `ESC _ G ... ESC \\` only). Callers forward it upstream only while holding input
-   * control; an observer's answers are dropped.
-   */
-  | { readonly kind: "answer"; readonly id: string; readonly data: Uint8Array<ArrayBuffer> }
-  | {
-      readonly kind: "clipboard";
-      readonly id: string;
-      readonly target: "standard" | "selection" | "primary";
-      readonly text: string;
-    }
-  /**
-   * Worker was recreated after hitting the memory limit or crashing: these terminals were remounted blank at their previous dimensions;
-   * callers must re-stream (fetch a fresh full screen from core and resume byte stream). In-flight history/search requests fail.
-   */
-  | {
-      readonly kind: "remount";
-      readonly ids: readonly string[];
-      readonly reason: "memory" | "crash";
-    };
-
-export interface EngineOptions {
-  /** Compiled wasm build of libghostty-vt (`@sigo/terminal-vt/ghostty-vt.wasm`). */
-  readonly module: WebAssembly.Module;
-  /** Spawn a parser worker (entrypoint calls `startVtWorker`). */
-  readonly spawn: () => WorkerPort;
-  /**
-   * Parser workers started up front, 1-2; defaults to 1. The pool grows to {@link MAX_PARSER_WORKERS} on its own once more than
-   * {@link MOUNTS_PER_WORKER_LIMIT} terminals are mounted or output stays above {@link HIGH_THROUGHPUT_BYTES_PER_SECOND}.
-   */
-  readonly workers?: number;
-  /** Monotonic clock (ms) for throughput windows; defaults to `performance.now`. Tests inject a fake clock. */
-  readonly now?: () => number;
-  /** Wasm memory limit per worker (bytes); exceeding it triggers recreation. Defaults to 512 MiB. */
-  readonly memoryLimitBytes?: number;
-  readonly onEvent?: (event: EngineEvent) => void;
-}
-
-/** Grid in cells. */
-export interface GridSize {
-  readonly cols: number;
-  readonly rows: number;
-}
-
-export interface MountOptions {
-  readonly cols: number;
-  readonly rows: number;
-  readonly history?: HistoryTier;
-  readonly trackOutputCwd?: boolean | undefined;
-  /**
-   * Layout-predicted target grid (ADR-0049 decision 4). The first screen SAB is sized exactly to this hint, without headroom,
-   * even when the mount grid is the larger unheld `200x120`: a blank oversized grid is not published, and the SAB grows only
-   * when output arrives before Presize shrinks the grid. The worker still replaces the SAB with a compact one once the grid
-   * shrinks below half of its capacity.
-   */
-  readonly sizeHint?: GridSize | undefined;
-  /**
-   * Hidden pane whose grid is not the pane's yet (SIGO-524 follow-up M1): unless the grid fits `sizeHint`, output is parsed but the
-   * screen is not captured until the first resize (Presize), {@link TerminalEngine.capture}, or a 30 s fallback. A capture at the
-   * core's unheld 200x120 grid keeps about 2.5 MiB of wasm memory per terminal for good.
-   */
-  readonly deferCapture?: boolean | undefined;
-}
-
-export interface WriteOptions {
-  /** Transfer exclusive ArrayBuffer zero-copy when the caller will not reuse these bytes, avoiding structured clone across workers. */
-  readonly transfer?: boolean;
-  readonly traces?: readonly number[];
-}
-
-function send(port: WorkerPort, message: ToWorker) {
-  port.postMessage(message);
-}
-
-function writeMessage(
-  id: string,
-  bytes: Uint8Array,
-  traces: readonly OutputTrace[] | undefined,
-): ToWorker {
-  return traces ? { t: "write", id, bytes, traces } : { t: "write", id, bytes };
-}
-
-export const DEFAULT_MEMORY_LIMIT_BYTES: number = 512 * 1024 * 1024;
-
-/** Upper bound of the elastic parser worker pool (ADR-0049 decision 5). */
-export const MAX_PARSER_WORKERS = 2;
-/** Mounting more terminals than this while running one worker adds the second worker. */
-export const MOUNTS_PER_WORKER_LIMIT = 32;
-/** Engine-wide output rate that counts as high throughput when sustained for {@link HIGH_THROUGHPUT_WINDOWS} windows. */
-export const HIGH_THROUGHPUT_BYTES_PER_SECOND: number = 1024 * 1024;
-/** Length of one throughput measurement window (ms). */
-export const THROUGHPUT_WINDOW_MS = 1000;
-/** Consecutive windows at or above the threshold before the pool grows (a single burst does not). */
-export const HIGH_THROUGHPUT_WINDOWS = 2;
-
-interface Pending {
-  readonly resolve: (value: unknown) => void;
-  readonly reject: (error: Error) => void;
-}
-
-interface Slot {
-  port: WorkerPort;
-  readonly ids: Set<string>;
-  readonly pending: Map<number, Pending>;
-}
-
-interface TerminalState {
-  slot: Slot;
-  cols: number;
-  rows: number;
-  history: HistoryTier;
-  buffer: SharedArrayBuffer | undefined;
-  /** Cell size in device pixels (0 = unknown), resent after a worker rebuild. */
-  cellWidth: number;
-  cellHeight: number;
-}
-
-function scrollbackBudgetOf(tier: HistoryTier): {
-  readonly lines: number;
-  readonly maxBytes: number;
-} {
-  return tier === "recent"
-    ? { lines: RECENT_SCROLLBACK_LINES, maxBytes: RECENT_SCROLLBACK_BYTES }
-    : { lines: BACKGROUND_SCROLLBACK_LINES, maxBytes: BACKGROUND_SCROLLBACK_BYTES };
-}
-
-/** In-flight request aborted by worker recreation. */
-export class EngineRebuilt extends Error {
-  constructor() {
-    super("Parser worker was recreated before the request finished.");
-    this.name = "EngineRebuilt";
-  }
-}
+export {
+  DEFAULT_MEMORY_LIMIT_BYTES,
+  EngineRebuilt,
+  HIGH_THROUGHPUT_BYTES_PER_SECOND,
+  HIGH_THROUGHPUT_WINDOWS,
+  MAX_PARSER_WORKERS,
+  MOUNTS_PER_WORKER_LIMIT,
+  THROUGHPUT_WINDOW_MS,
+} from "./engine-types.ts";
+export type {
+  EngineEvent,
+  EngineOptions,
+  GridSize,
+  HistoryTier,
+  MountOptions,
+  WorkerPort,
+  WriteOptions,
+} from "./engine-types.ts";
 
 export class TerminalEngine {
   readonly #options: EngineOptions;
@@ -189,10 +62,7 @@ export class TerminalEngine {
    * a dozen output chunks for the same terminal, and posting each individually would flood workers with 10k+ messages/sec.
    * Coalesced into one message per terminal at microtask end; other operations flush queued writes first to preserve ordering.
    */
-  readonly #writes = new Map<
-    string,
-    { bytes: Uint8Array; transfer: boolean; traces?: readonly number[] }[]
-  >();
+  readonly #writes = new Map<string, PendingWrite[]>();
   #writesQueued = false;
   #priorityId: string | undefined;
   #prioritySlot: Slot | undefined;
@@ -273,68 +143,17 @@ export class TerminalEngine {
   }
 
   #receive(slot: Slot, message: FromWorker) {
-    switch (message.t) {
-      case "ready":
-        return;
-      case "screen": {
-        const state = this.#terminals.get(message.id);
-        if (!state || state.slot !== slot) return;
-        state.buffer = message.buffer;
-        this.#emit({ kind: "screen", id: message.id, buffer: message.buffer });
-        return;
-      }
-      case "image": {
-        if (this.#terminals.get(message.id)?.slot !== slot) return;
-        const { t: _t, ...pixels } = message;
-        this.#emit({ kind: "image", ...pixels });
-        return;
-      }
-      case "tracedFrame":
-        if (this.#terminals.get(message.id)?.slot === slot)
-          this.#emit({
-            kind: "tracedFrame",
-            id: message.id,
-            frame: message.frame,
-            traces: message.traces,
-          });
-        return;
-      case "answer":
-        if (this.#terminals.get(message.id)?.slot !== slot) return;
-        this.#emit({ kind: "answer", id: message.id, data: message.data });
-        return;
-      case "title":
-      case "bell":
-      case "clipboard": {
-        if (this.#terminals.get(message.id)?.slot !== slot) return;
-        if (message.t === "title")
-          this.#emit({ kind: "title", id: message.id, title: message.title });
-        else if (message.t === "bell") this.#emit({ kind: "bell", id: message.id });
-        else
-          this.#emit({
-            kind: "clipboard",
-            id: message.id,
-            target: message.target,
-            text: message.text,
-          });
-        return;
-      }
-      case "reply": {
-        const pending = slot.pending.get(message.req);
-        slot.pending.delete(message.req);
-        pending?.resolve(message.value);
-        return;
-      }
-      case "failed": {
-        const pending = slot.pending.get(message.req);
-        slot.pending.delete(message.req);
-        pending?.reject(new Error(message.reason));
-        return;
-      }
-      case "overflow":
-        return this.#rebuild(slot, "memory");
-      case "crash":
-        return this.#rebuild(slot, "crash");
-    }
+    receiveFromWorker(slot, message, {
+      slotOf: (id) => this.#terminals.get(id)?.slot,
+      onScreen: (id, buffer) => {
+        const state = this.#terminals.get(id);
+        if (!state) return;
+        state.buffer = buffer;
+        this.#emit({ kind: "screen", id, buffer });
+      },
+      emit: (event) => this.#emit(event),
+      rebuild: (target, reason) => this.#rebuild(target, reason),
+    });
   }
 
   /** Replace this worker: terminate the old one, remount the same terminals at their previous sizes, and ask callers to re-stream. */
@@ -376,43 +195,7 @@ export class TerminalEngine {
   /** Deliver queued bytes to their respective workers (one message per terminal, concatenated in arrival order; exclusive buffers transfer zero-copy). */
   #drainWrites(): void {
     this.#writesQueued = false;
-    for (const [id, parts] of this.#writes) {
-      const state = this.#terminals.get(id);
-      if (!state) continue;
-      if (parts.length === 1) {
-        const first = parts[0];
-        if (!first) continue;
-        const { bytes, transfer } = first;
-        const traces = first.traces?.map((id) => ({ id, end: bytes.length }));
-        const message = writeMessage(id, bytes, traces);
-        if (
-          transfer &&
-          bytes.buffer instanceof ArrayBuffer &&
-          bytes.byteOffset === 0 &&
-          bytes.byteLength === bytes.buffer.byteLength
-        ) {
-          state.slot.port.postMessage(message, [bytes.buffer]);
-        } else {
-          send(state.slot.port, message);
-        }
-        continue;
-      }
-      if (parts.length > 1) {
-        const bytes = new Uint8Array(
-          parts.reduce((total, part) => total + part.bytes.byteLength, 0),
-        );
-        let offset = 0;
-        let traces: OutputTrace[] | undefined;
-        for (const part of parts) {
-          bytes.set(part.bytes, offset);
-          offset += part.bytes.byteLength;
-          if (part.traces)
-            for (const trace of part.traces) (traces ??= []).push({ id: trace, end: offset });
-        }
-        state.slot.port.postMessage(writeMessage(id, bytes, traces), [bytes.buffer]);
-      }
-    }
-    this.#writes.clear();
+    drainWrites(this.#writes, (id) => this.#terminals.get(id));
   }
 
   #state(id: string): TerminalState {
