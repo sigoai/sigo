@@ -57,6 +57,7 @@ import { useDeviceActions, useNewDevices } from "../devices/use-devices.ts";
 import { devInstance } from "../environment/dev-instance.ts";
 import { browserDeviceLabel } from "../environment/device-label.ts";
 import { computerClient, environmentKey } from "../environment/environment-api.ts";
+import { RelayTimingOverlay } from "../environment/relay-timing-overlay.tsx";
 import { remoteRefusal, type RemoteRefusal } from "../environment/remote-access.ts";
 import {
   environmentQuery,
@@ -526,6 +527,10 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
           leftAnchor={leftAnchor}
           rightAnchor={rightAnchor}
         >
+          {(import.meta.env.DEV || import.meta.env.VITE_SIGO_TEST_HOOKS === "1") &&
+            computerClient(workbench, shownEnvironmentId).target.via === "relay" && (
+              <RelayTimingOverlay environmentId={shownEnvironmentId} />
+            )}
           {mounted.map((id) => {
             const client = computerClient(workbench, id);
             const front = id === shownEnvironmentId;

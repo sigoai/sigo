@@ -653,6 +653,12 @@
       "status": "partial",
       "exceptions": [
         {
+          "state": {},
+          "what": "Development builds display local Relay phase timings for the active remote Computer in the workbench.",
+          "reason": "ADR-0066 requires on-device diagnostics during development. Release builds omit the display.",
+          "ticket": "SIGO-751"
+        },
+        {
           "state": {
             "platform": "web",
             "focus": "claude",
@@ -2765,6 +2771,14 @@
       },
       "fixture": "manual:verify-mobile",
       "status": "partial",
+      "exceptions": [
+        {
+          "state": {},
+          "what": "Development builds display local Relay phase timings for the selected remote Computer in Inbox.",
+          "reason": "ADR-0066 requires on-device diagnostics during development. Release builds omit the display.",
+          "ticket": "SIGO-751"
+        }
+      ],
       "legacyDeviations": [
         {
           "what": "The summary card has landed; still no real Space / worktree mapping (the description line uses the cwd directory name + computer name); core has no last-summary field for non-blocked states, so in-progress / done cards show no summary; the helper is still an indented row under the card; the board's state PNG is still pending capture",
@@ -2879,6 +2893,12 @@
       "fixture": "manual:verify-mobile",
       "status": "partial",
       "exceptions": [
+        {
+          "state": {},
+          "what": "Development builds display local Relay phase timings for the remote Computer while viewing a terminal.",
+          "reason": "ADR-0066 requires on-device diagnostics during development. Release builds omit the display.",
+          "ticket": "SIGO-751"
+        },
         {
           "state": {
             "mode": "observe",
@@ -3575,6 +3595,14 @@
       },
       "fixture": "manual:verify-mobile",
       "status": "partial",
+      "exceptions": [
+        {
+          "state": {},
+          "what": "Development builds display local Relay phase timings for the selected remote Computer in Inbox.",
+          "reason": "ADR-0066 requires on-device diagnostics during development. Release builds omit the display.",
+          "ticket": "SIGO-751"
+        }
+      ],
       "legacyDeviations": [
         {
           "what": "The summary card has landed; still no real Space / worktree mapping (the description line uses the cwd directory name + computer name); core has no last-summary field for non-blocked states, so in-progress / done cards show no summary; the helper is still an indented row under the card; the board's state PNG is still pending capture",

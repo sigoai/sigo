@@ -1,4 +1,5 @@
 import { useConnectionNotice } from "@sigo/environment/headless";
+import { markPhase } from "@sigo/relay/client";
 import { useStore } from "@sigo/state/react";
 import {
   ImagePasteFailure,
@@ -48,6 +49,7 @@ import {
 import type { EnvironmentConnection } from "./environment/connection.ts";
 import type { MobileEnvironmentProjectionState } from "./environment/environment-projection.ts";
 import { AccessRefused, type AccessRefusal } from "./environment/join.ts";
+import { DevRelayTiming } from "./environment/relay-timing.tsx";
 import { usePageHeader } from "./page-header/page-header-slot.tsx";
 import type { PageHeader } from "./page-header/page-header.ts";
 import { useElevations } from "./platform/theme/elevation.ts";
@@ -675,6 +677,8 @@ export function TerminalObserver({
         !sameHolder(previous.holder, event.holder));
     connection.control = event;
     clipboard.current?.controlChanged(event);
+    if (__DEV__ && event.owner === "self" && previous?.owner !== "self" && environment.access)
+      markPhase(environment.access.scope.environmentId, "terminal-control");
     if (event.owner === "self") connection.inputHeld = true;
     if (changed) {
       setOtherInput({ holder: event.holder });
@@ -1262,7 +1266,11 @@ export function TerminalObserver({
             const isFirstFrame = !connection.firstFrameReceived;
             connection.firstFrameReceived = true;
             lastFrameAtRef.current = Date.now();
-            if (isFirstFrame) setLastFrameAt(lastFrameAtRef.current);
+            if (isFirstFrame) {
+              setLastFrameAt(lastFrameAtRef.current);
+              if (__DEV__ && environment.access)
+                markPhase(environment.access.scope.environmentId, "terminal-first-frame");
+            }
             if (unavailableTries.current > 0) {
               unavailableTries.current = 0;
               setRetryExhausted(false);
@@ -1545,6 +1553,9 @@ export function TerminalObserver({
 
   return (
     <View style={styles.observer}>
+      {__DEV__ && environment.access && (
+        <DevRelayTiming environmentId={environment.access.scope.environmentId} />
+      )}
       <View
         style={styles.observer}
         accessibilityElementsHidden={readingText}

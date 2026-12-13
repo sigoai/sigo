@@ -5,6 +5,7 @@ import {
   type ProjectionTransport,
 } from "@sigo/environment/client";
 import { ENVIRONMENT_STREAM_PATH, readEnvironmentStreamEvents } from "@sigo/environment/contract";
+import { measureTopic } from "@sigo/relay/client";
 import { HTTPError } from "ky";
 
 import { clearWebEnvironment } from "../security/access-scopes.ts";
@@ -97,6 +98,22 @@ async function renewSession(lease: EnvironmentLease, signal: AbortSignal) {
     : ({ kind: "joined" } as const);
 }
 
+async function* timedProjection(
+  events: ReturnType<typeof readEnvironmentStreamEvents>,
+  environmentId: string,
+): ReturnType<typeof readEnvironmentStreamEvents> {
+  const timing = measureTopic(environmentId, "environment");
+  for await (const event of events) {
+    if (event.kind === "snapshot") timing.snapshot();
+    if (
+      (event.kind === "snapshot" && event.localCore.freshness === "fresh") ||
+      ((event.kind === "status" || event.kind === "delta") && event.freshness === "fresh")
+    )
+      timing.live();
+    yield event;
+  }
+}
+
 export function webProjectionTransport(
   via: EnvironmentClient["target"]["via"],
   current: () => EnvironmentClient,
@@ -123,9 +140,15 @@ export function webProjectionTransport(
           timeout: false,
         });
         if (!response.body) throw new Error("Missing environment projection stream body.");
-        return readEnvironmentStreamEvents(
+        const events = readEnvironmentStreamEvents(
           decodeChunks(response.body, signal, client.resetProtocol),
         );
+        if (
+          (import.meta.env.DEV || import.meta.env.VITE_SIGO_TEST_HOOKS === "1") &&
+          client.target.via === "relay"
+        )
+          return timedProjection(events, client.target.environmentId);
+        return events;
       } catch (error) {
         if (via === "relay" && error instanceof HTTPError && error.response.status === 401) {
           throw new RejectedProjectionSession(lease, error);

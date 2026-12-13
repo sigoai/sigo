@@ -1,3 +1,4 @@
+import { markPhase } from "@sigo/relay/client";
 // Stream mounting and view lifecycle for a local terminal pane (ADR-0028): attach to the data channel, mount the terminal view and register
 // with the stage once screen SAB and local grid arrive; frames follow the SAB frame by frame. Remote environments via Relay mount/unmount per
 // policy (SIGO-293): retain the old screen on disconnect and remount with backoff, swapping in the new screen only once the first frame arrives;
@@ -286,6 +287,13 @@ export class LocalVtStream {
         return this.#stream(event);
       case "control":
         this.#attention.control(event);
+        if (
+          (import.meta.env.DEV || import.meta.env.VITE_SIGO_TEST_HOOKS === "1") &&
+          this.#parts.ports.remote &&
+          event.owner === "self" &&
+          event.take === "taken"
+        )
+          markPhase(this.#parts.ports.reference.environmentId, "terminal-control");
         if (this.#parts.ports.peek && !this.#parts.ports.peek.takeControlOnOpen)
           this.#detachViewport?.commitGrid(false);
         return;
@@ -364,6 +372,11 @@ export class LocalVtStream {
       case "ready":
         this.#policy.firstScreen();
         this.#firstScreen = true;
+        if (
+          (import.meta.env.DEV || import.meta.env.VITE_SIGO_TEST_HOOKS === "1") &&
+          this.#parts.ports.remote
+        )
+          markPhase(this.#parts.ports.reference.environmentId, "terminal-first-frame");
         for (const notify of this.#firstScreenWaiters.splice(0)) notify();
         if (this.#heldScreen) {
           this.#showScreen(this.#heldScreen);

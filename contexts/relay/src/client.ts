@@ -17,6 +17,15 @@ import {
   type TunnelResponseHead,
 } from "./contract.ts";
 
+export {
+  getPhases,
+  markPhase,
+  measureTopic,
+  subscribePhases,
+  type RelayPhase,
+  type RelayPhaseMark,
+} from "./timing.ts";
+
 // Device-side Relay client (shared by Web and mobile, React-free, using only WebSocket and WebCrypto):
 // opens one end-to-end encrypted tunnel through the Relay per environment API request.
 // The Relay admits requests via account JWT and sees only ciphertext; AccessSession is returned in encrypted response headers and saved by the caller.
@@ -36,6 +45,8 @@ export interface RelayTunnelTarget {
   /** Account JWT used by the Relay to authorize the tunnel. */
   credential: string;
   openSocket: OpenRelaySocket;
+  /** Optional on-device diagnostics for this tunnel. */
+  onPhase?(phase: "carrier-connected" | "handshake-complete"): void;
 }
 
 export interface RelayTunnelResponse {
@@ -87,6 +98,7 @@ async function openTunnel(
   const handshake = AbortSignal.any([signal, AbortSignal.timeout(TUNNEL_TIMEOUT_MS)]);
   try {
     await waitForTunnel(socket, handshake);
+    target.onPhase?.("carrier-connected");
     const channel = await openBrowserChannel(
       target.environmentId,
       target.pin,
@@ -95,6 +107,7 @@ async function openTunnel(
     );
     await tunnel.send(channel.encrypted, handshake, beforeSend);
     const head = readHeaders(await channel.decrypt(await tunnel.read(handshake)));
+    target.onPhase?.("handshake-complete");
     return { tunnel, channel, head };
   } catch (error) {
     tunnel.close();

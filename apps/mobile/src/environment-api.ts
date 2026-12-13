@@ -21,6 +21,7 @@ import {
   type InboxTarget,
   type PushRegistrationForGateway,
 } from "@sigo/notifications/contract";
+import { measureTopic } from "@sigo/relay/client";
 import type { InboxResume } from "@sigo/terminals/client";
 import {
   applyInboxEvent,
@@ -125,7 +126,20 @@ export async function* subscribeEnvironment(
     for await (const chunk of reply.chunks()) yield decoder.decode(chunk, { stream: true });
     yield decoder.decode();
   }
-  yield* readEnvironmentStreamEvents(text());
+  const events = readEnvironmentStreamEvents(text());
+  const environmentId = environment.access?.scope.environmentId;
+  if (__DEV__ && environmentId) {
+    const timing = measureTopic(environmentId, "environment");
+    for await (const event of events) {
+      if (event.kind === "snapshot") timing.snapshot();
+      if (
+        (event.kind === "snapshot" && event.localCore.freshness === "fresh") ||
+        ((event.kind === "status" || event.kind === "delta") && event.freshness === "fresh")
+      )
+        timing.live();
+      yield event;
+    }
+  } else yield* events;
 }
 
 /** Shared layout and repository projection for a core; stale projections from older Host daemons are discarded (SIGO-201). */

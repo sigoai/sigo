@@ -30,7 +30,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| mode=observe / control, input=box, composer=line, prompt=none, interrupted=none, pinch=false, scroll=top | ios | partial | 4 |
+| mode=observe / control, input=box, composer=line, prompt=none, interrupted=none, pinch=false, scroll=top | ios | partial | 5 |
 | mode=observe, prompt=none, interrupted=none, pinch=false, scroll=top | android | partial | 1 |
 | prompt=jump / unavailable, pinch=false, scroll=top | ios | not-started | 0 |
 | interrupted=resume / shellOnly, pinch=false, scroll=top | ios | not-started | 0 |

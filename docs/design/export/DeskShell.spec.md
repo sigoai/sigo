@@ -49,7 +49,7 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desktop | desktop | partial | 2 |
 | claudeView=chat, platform=desktop | desktop | not-started | 0 |
 | focus=claude / zsh / dev, claudeView=terminal, requestMode=options / terminal, bots=signedOut, platform=web, sidebarCollapsed=false / true | web | partial | 0 |
-| platform=web, focus=claude, claudeView=terminal, requestMode=options, sidebarCollapsed=false, bots=signedOut | web | partial | 1 |
+| platform=web, focus=claude, claudeView=terminal, requestMode=options, sidebarCollapsed=false, bots=signedOut | web | partial | 2 |
 | claudeView=chat, platform=web | web | not-started | 0 |
 | claudeView=changes, platform=desktop | desktop | not-started | 0 |
 | claudeView=changes, platform=web | web | not-started | 0 |

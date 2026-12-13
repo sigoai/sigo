@@ -49,13 +49,15 @@ export async function withComputers(
   check: (fixture: Computers) => Promise<void>,
   fixture: {
     destinationProbeMode?: "bracketed-paste";
+    destinationRequiresApproval?: boolean;
     bindings?: Record<string, string>;
     persistService?: boolean;
+    webOrigin?: string;
   } = {},
 ) {
   const root = mkdtempSync("/tmp/sigo-remote-");
   const { service } = await startLocalService({
-    webOrigin: "https://web.example.test",
+    webOrigin: fixture.webOrigin ?? "https://web.example.test",
     ...(fixture.bindings && { bindings: fixture.bindings }),
     ...(fixture.persistService && { persistRoot: join(root, "service") }),
   });
@@ -110,7 +112,8 @@ export async function withComputers(
         "",
         process.env.SIGO_TEST_CLI_UPDATE,
       );
-    expect(run(to, "device", "approval", "on").code).toBe(0);
+    if (fixture.destinationRequiresApproval !== false)
+      expect(run(to, "device", "approval", "on").code).toBe(0);
     let id = "";
     await expect
       .poll(() => {

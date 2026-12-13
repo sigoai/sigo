@@ -11,6 +11,7 @@ import {
 } from "@sigo/environment/contract";
 import { FILES_CHANNEL_PATH, MAX_FILES_FRAME_BYTES } from "@sigo/files/contract";
 import {
+  markPhase,
   openStreamThroughRelay,
   requestThroughRelay,
   type RelayTunnelTarget,
@@ -121,6 +122,10 @@ export function relayConnection(
       pin: environmentPin,
       credential: token,
       openSocket: countRelayTraffic(path, openSocket),
+      ...(__DEV__ &&
+        path === ENVIRONMENT_STREAM_PATH && {
+          onPhase: (phase) => markPhase(environmentId, phase),
+        }),
     };
   }
 

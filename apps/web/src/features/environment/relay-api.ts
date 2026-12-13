@@ -1,4 +1,5 @@
-import { requestThroughRelay } from "@sigo/relay/client";
+import { ENVIRONMENT_STREAM_PATH } from "@sigo/environment/contract";
+import { markPhase, requestThroughRelay } from "@sigo/relay/client";
 import type { TunnelRequest } from "@sigo/relay/contract";
 
 import { pageOrigin } from "../account/page-location.ts";
@@ -47,6 +48,10 @@ export function createRelayFetch(
         pin,
         credential,
         openSocket: (socketUrl, protocols) => new WebSocket(socketUrl, protocols),
+        ...((import.meta.env.DEV || import.meta.env.VITE_SIGO_TEST_HOOKS === "1") &&
+          payload.path === ENVIRONMENT_STREAM_PATH && {
+            onPhase: (phase) => markPhase(environmentId, phase),
+          }),
       },
       payload,
       request.signal,

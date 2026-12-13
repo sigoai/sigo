@@ -23,7 +23,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| pins=none, scroll=top | android | partial | 0 |
+| pins=none, scroll=top | android | partial | 1 |
 | pins=pinned / menu, scroll=top | android | not-started | 0 |
 | scroll=scrolled | android | partial | 1 |
 
