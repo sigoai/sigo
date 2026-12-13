@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { homedir, hostname } from "node:os";
 import { dirname, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 import { readLocalCredential } from "@sigo/access/server";
@@ -92,6 +93,9 @@ import { WorkbenchAssets } from "./workbench-assets.ts";
 import { isApiPath } from "./workbench-paths.ts";
 import { grantsWorkbenchPermission } from "./workbench-permissions.ts";
 import { refuse, serveWorkbenchApi } from "./workbench-protocol.ts";
+
+/** How long a window waits for the managed Host daemon before it shows This computer Settings. */
+const managedStartupGraceMs = 10_000;
 
 const scheme = DESKTOP_WORKBENCH_SCHEME;
 const host = DESKTOP_WORKBENCH_HOST;
@@ -488,7 +492,7 @@ async function start() {
   // The id is fetched from Host daemon when first serving a page (waiting until Host daemon is serving), then remains constant.
   function workbenchAssets() {
     if (assets) return assets;
-    const offline = managedHost?.intentionallyOffline ?? false;
+    const offline = localUnavailable();
     offlineAssets = offline;
     const built: Promise<WorkbenchAssets> = Promise.all([
       offline ? undefined : environment.local(),
@@ -568,7 +572,7 @@ async function start() {
       }
     }
     // Local APIs are forwarded to Host daemon (ADR-0011, ADR-0014); other Environments are opened by the renderer via Relay.
-    if (managedHost?.intentionallyOffline) return refuse(503);
+    if (localUnavailable()) return refuse(503);
     return serveWorkbenchApi(request, current);
   });
 
@@ -1180,26 +1184,39 @@ async function start() {
         (error: unknown) => console.error(error),
       );
     });
-    // The first managed startup may wait for an old Desktop or for signature checks before there
-    // is a Local owner endpoint. Load the workbench once that endpoint can actually serve it.
-    const windowUrl = openedOffline
-      ? new URL("/?settings=general", workbenchUrl).href
-      : (restored?.url ?? initialUrl);
-    void (
-      openedOffline
-        ? Promise.resolve()
-        : (managedHost?.whenServing(lifetime.signal) ?? Promise.resolve())
-    )
-      .then(() => view.loadURL(windowUrl))
-      .then(async () => {
-        if (openedOffline) {
-          await managedHost?.whenServing(lifetime.signal);
-          if (!lifetime.signal.aborted) view.reload();
-        }
-      })
-      .catch((error: unknown) => {
+    void loadWorkbench(view, lifetime.signal, restored?.url ?? initialUrl).catch(
+      (error: unknown) => {
         if (!lifetime.signal.aborted) console.error(error);
-      });
+      },
+    );
+  }
+
+  /** The local workbench needs a serving Host daemon; until then only local Settings can render. */
+  function localUnavailable() {
+    return managedHost !== undefined && !managedHost.serving;
+  }
+
+  /**
+   * Never leave the window blank. A first managed start may briefly wait for an old Desktop or
+   * signature checks, so allow a short grace period before showing This computer Settings, which
+   * explains the service state and offers recovery. The workbench loads once the service serves.
+   */
+  async function loadWorkbench(view: BrowserWindow, signal: AbortSignal, targetUrl: string) {
+    if (managedHost && !managedHost.serving) {
+      if (!managedHost.intentionallyOffline)
+        await Promise.race([
+          managedHost.whenServing(signal),
+          delay(managedStartupGraceMs, undefined, { signal }),
+        ]);
+      if (!managedHost.serving) {
+        await view.loadURL(new URL("/?settings=general", workbenchUrl).href);
+        await managedHost.whenServing(signal);
+        // Reloading keeps This computer Settings open on top of the now available workbench.
+        if (!signal.aborted) view.webContents.reload();
+        return;
+      }
+    }
+    await view.loadURL(targetUrl);
   }
 
   function showWindow() {

@@ -17,6 +17,7 @@ import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { missing } from "./daemon-registration.ts";
+import { CliFailure } from "./output.ts";
 import {
   compareRuntimeVersions,
   runtimeArtifactPath,
@@ -234,6 +235,13 @@ async function withRuntimeStore<T>(
   }
 }
 
+/** The Host daemon exited or restarted before it could confirm a candidate release. */
+export class RuntimeConfirmationUnavailable extends Error {
+  constructor() {
+    super("The Host daemon stopped before it confirmed the Sigo release.");
+  }
+}
+
 async function confirmCandidate(
   root: string,
   scratch: string,
@@ -245,17 +253,53 @@ async function confirmCandidate(
   await symlink(join(root, target), join(scratch, "candidate"));
   const pending = join(root, "pending");
   await swapPointer(scratch, basename(scratch), pending);
+  let confirmed = true;
   try {
     await confirm(basename(target));
-    await swapPointer(scratch, target, join(root, "current"));
+  } catch (error) {
+    // A daemon that is no longer serving cannot activate anything. The next start selects current.
+    if (!(error instanceof RuntimeConfirmationUnavailable)) throw error;
+    confirmed = false;
   } finally {
     await unlink(pending);
   }
+  await swapPointer(scratch, target, join(root, "current"));
+  return confirmed;
+}
+
+async function activate(
+  root: string,
+  scratch: string,
+  target: string,
+  confirm: ((version: string) => Promise<void>) | undefined,
+) {
+  if (confirm) return confirmCandidate(root, scratch, target, confirm);
+  await swapPointer(scratch, target, join(root, "current"));
+  return false;
+}
+
+/** Read the selected version, or undefined when the store has no usable selection to preserve. */
+async function installedVersion(home: string, current: string): Promise<string | undefined> {
+  if ((await pointer(current)) === undefined) return undefined;
+  try {
+    const parsed = runtimeVersionSchema.safeParse(basename(dirname(await currentRuntime(home))));
+    return parsed.success ? parsed.data : undefined;
+  } catch (error) {
+    if (error instanceof CliFailure) return undefined;
+    throw error;
+  }
+}
+
+export interface RuntimeInstallResult {
+  readonly version: string;
+  readonly changed: boolean;
+  /** A serving Host daemon confirmed that it runs this release. */
+  readonly active: boolean;
 }
 
 export async function installRuntimeRelease(
   options: RuntimeUpdateOptions,
-): Promise<{ version: string; changed: boolean }> {
+): Promise<RuntimeInstallResult> {
   const { home, key, origin, confirm } = options;
   const release = await readManifest(origin, key);
   const artifact = release.artifacts.find(
@@ -277,54 +321,60 @@ export async function installRuntimeRelease(
     const target = join("versions", release.version);
     const changed = previous !== target;
     await stageArtifact(versions, scratch, release, artifact, options);
-    if (changed && confirm) await confirmCandidate(root, scratch, target, confirm);
-    else if (changed) await swapPointer(scratch, target, current);
-    else await confirm?.(release.version);
-    return { version: release.version, changed };
+    if (changed) {
+      const active = await activate(root, scratch, target, confirm);
+      return { version: release.version, changed, active };
+    }
+    await confirm?.(release.version);
+    return { version: release.version, changed, active: confirm !== undefined };
   });
 }
 
-/** Cold install the already authenticated executable delivered by an installer. */
-export async function seedInstalledRuntime(
-  home: string,
-  executable: string,
-  version: string,
-  verifyPlatform: (file: string) => Promise<void>,
-): Promise<{ version: string; changed: boolean }> {
-  runtimeVersionSchema.parse(version);
+async function describeExecutable(executable: string): Promise<RuntimeArtifact> {
+  const info = await lstat(executable);
+  if (!info.isFile() || (info.mode & 0o022) !== 0)
+    throw new Error("The installer runtime must be a protected executable.");
+  const { platform, arch } = process;
+  if ((platform !== "darwin" && platform !== "linux") || (arch !== "arm64" && arch !== "x64"))
+    throw new Error("This Sigo installer does not support this platform.");
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(executable)) hash.update(chunk);
+  return { bytes: info.size, sha256: hash.digest("hex"), platform, arch };
+}
+
+export interface BundledRuntimeOptions {
+  readonly home: string;
+  /** An executable the distribution channel has already authenticated. */
+  readonly executable: string;
+  readonly version: string;
+  readonly verifyPlatform: (file: string) => Promise<void>;
+  /** Confirms a hot upgrade with the serving Host daemon, when one is serving. */
+  readonly confirm?: (version: string) => Promise<void>;
+}
+
+/**
+ * Converge the runtime store to at least the release an installer delivers. A newer selection is
+ * kept, and a missing or broken selection is repaired, so an installer can never leave the Host
+ * daemon on an older runtime than the one it ships.
+ */
+export async function installBundledRuntime(
+  options: BundledRuntimeOptions,
+): Promise<RuntimeInstallResult> {
+  const { home, executable, verifyPlatform, confirm } = options;
+  const version = runtimeVersionSchema.parse(options.version);
+  const artifact = await describeExecutable(executable);
   return withRuntimeStore(home, async (root, versions, scratch) => {
     const current = join(root, "current");
-    if ((await pointer(current)) !== undefined) {
-      const active = await currentRuntime(home);
-      return { version: basename(dirname(active)), changed: false };
-    }
-    const info = await lstat(executable);
-    if (!info.isFile() || (info.mode & 0o022) !== 0)
-      throw new Error("The installer runtime must be a protected executable.");
-    const hash = createHash("sha256");
-    for await (const chunk of createReadStream(executable)) hash.update(chunk);
-    const artifact = {
-      bytes: info.size,
-      sha256: hash.digest("hex"),
-      platform: process.platform,
-      arch: process.arch,
-    };
-    if (
-      (artifact.platform !== "darwin" && artifact.platform !== "linux") ||
-      (artifact.arch !== "arm64" && artifact.arch !== "x64")
-    )
-      throw new Error("This Sigo installer does not support this platform.");
-    await stageArtifact(
-      versions,
-      scratch,
-      { version },
-      { ...artifact, platform: artifact.platform, arch: artifact.arch },
-      {
-        verifyPlatform,
-        bundledExecutable: executable,
-      },
-    );
-    await swapPointer(scratch, join("versions", version), current);
-    return { version, changed: true };
+    const installed = await installedVersion(home, current);
+    if (installed && compareRuntimeVersions(installed, version) >= 0)
+      return { version: installed, changed: false, active: false };
+    await stageArtifact(versions, scratch, { version }, artifact, {
+      verifyPlatform,
+      bundledExecutable: executable,
+    });
+    // Without a usable selection no daemon can be running this store's release, so skip confirmation.
+    const target = join("versions", version);
+    const active = await activate(root, scratch, target, installed ? confirm : undefined);
+    return { version, changed: true, active };
   });
 }

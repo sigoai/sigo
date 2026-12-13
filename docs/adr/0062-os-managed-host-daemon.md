@@ -73,7 +73,7 @@ Packaged macOS and Linux Desktop use the managed service. macOS packages carry t
 
 Desktop's tray and This computer settings provide explicit service controls. Go offline stops the native service and leaves its definition available to start again. Desktop remembers the choice across app launches and keeps Settings accessible while the local API is stopped. Remove Sigo unregisters the native service, disables Desktop launch at login, and leaves the app available to uninstall through the operating system. One operation targets the registered service for the current state directory and Service origin.
 
-Desktop can seed an empty runtime store with its packaged executable so a first install does not depend on a separate CLI installation. The staging path publishes a complete immutable runtime and leaves an existing `current` untouched. This bootstrap is removed by SIGO-697 when the signed `sigo update` bootstrap is available.
+Desktop installs its packaged executable into the runtime store so a first install does not depend on a separate CLI installation. The staging path publishes a complete immutable runtime and never selects a version older than the current one. [ADR-0066](./0066-host-daemon-recovery-and-runtime-convergence.md) makes every installer's release a floor for the selected runtime and replaces the legacy host and adoption described in this section.
 
 This supersedes [ADR-0006](./0006-desktop-hosted-companion.md) for process hosting, background lifetime, and the foreground CLI entry point. It also supersedes [ADR-0014](./0014-one-environment-service-per-computer.md) for Desktop process lifecycle ownership and the local transport implementation. Context ownership and Access boundaries remain as documented there.
 

@@ -13,7 +13,11 @@ import { refreshInactiveDaemonDefinition } from "./daemon-service.ts";
 import { CliFailure } from "./output.ts";
 import { compareRuntimeVersions, runtimeVersionSchema } from "./runtime-manifest.ts";
 import { verifyRuntimeSignature } from "./runtime-store.ts";
-import { installRuntimeRelease, seedInstalledRuntime } from "./runtime-update.ts";
+import {
+  installBundledRuntime,
+  installRuntimeRelease,
+  RuntimeConfirmationUnavailable,
+} from "./runtime-update.ts";
 
 const next = "sigo update";
 
@@ -33,12 +37,20 @@ async function confirmActivation(
       environmentHello(context.runtime.release?.version ?? "0.0.0"),
       AbortSignal.any([deadline, AbortSignal.timeout(1000)]),
     ).catch(() => undefined);
-    if (status && !sameDaemon(holder, status.holder))
-      throw new Error("The running Host daemon changed during the update.");
-    if (status?.appVersion === version) return;
+    if (status?.appVersion === version && sameDaemon(holder, status.holder)) return;
+    // A crashed or restarted daemon will select the new current release when it starts.
+    const live =
+      status?.holder ??
+      (await readInstanceHolder(context.stateDirectory, { waitForHolder: false }));
+    if (!live || !sameDaemon(holder, live)) throw new RuntimeConfirmationUnavailable();
     await delay(125, undefined, { signal: deadline }).catch(() => undefined);
   }
   throw new Error("The Host daemon did not activate the signed release.");
+}
+
+async function liveCliHolder(stateDirectory: string) {
+  const observed = await readInstanceHolder(stateDirectory);
+  return observed?.host === "cli" ? observed : undefined;
 }
 
 /** Use the local upgrade path for a trusted caller. Remote authorization belongs to the caller. */
@@ -50,8 +62,7 @@ export async function updateLocalRuntime(context: Pick<CliContext, "stateDirecto
       "This Sigo build has no release signing key.",
       "Use an official Sigo installer.",
     );
-  const observed = await readInstanceHolder(context.stateDirectory);
-  const holder = observed?.host === "cli" ? observed : undefined;
+  const holder = await liveCliHolder(context.stateDirectory);
   try {
     const result = await installRuntimeRelease({
       home: homedir(),
@@ -64,7 +75,7 @@ export async function updateLocalRuntime(context: Pick<CliContext, "stateDirecto
         bundledExecutable: context.runtime.compiledExecutable,
       }),
     });
-    return { ...result, active: holder !== undefined };
+    return result;
   } catch (error) {
     throw new CliFailure(
       "failed",
@@ -114,15 +125,14 @@ async function bootstrapLocalRuntime(context: CliContext) {
   try {
     // A distribution channel authenticates this executable before starting it.
     await verifyRuntimeSignature(compiledExecutable);
-    return {
-      ...(await seedInstalledRuntime(
-        homedir(),
-        compiledExecutable,
-        release.version,
-        verifyRuntimeSignature,
-      )),
-      active: false,
-    };
+    const holder = await liveCliHolder(context.stateDirectory);
+    return await installBundledRuntime({
+      home: homedir(),
+      executable: compiledExecutable,
+      version: release.version,
+      verifyPlatform: verifyRuntimeSignature,
+      ...(holder && { confirm: (version: string) => confirmActivation(context, holder, version) }),
+    });
   } catch (error) {
     throw new CliFailure(
       "failed",

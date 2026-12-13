@@ -225,6 +225,31 @@ test("managed Desktop quit, Go offline, and Remove Sigo have separate service ef
   }
 });
 
+test("a Desktop whose computer service never starts shows This computer instead of a blank window @desktop", async () => {
+  test.setTimeout(90_000);
+  const root = mkdtempSync("/tmp/sg-stalled-");
+  let app: ElectronApplication | undefined;
+  try {
+    const runtime = join(root, ".sigo", "runtime", "current");
+    mkdirSync(runtime, { recursive: true, mode: 0o700 });
+    symlinkSync(compiledSigo(), join(runtime, "sigo"));
+    // The service is meant to be online, but nothing serves the Local owner endpoint.
+    app = await launchDesktop(root, undefined, {
+      env: { SIGO_DESKTOP_DAEMON_MODE: "external", SIGO_SERVICE_ORIGIN: "http://127.0.0.1:1" },
+      launchTimeoutMs: 30_000,
+    });
+    const page = await app.firstWindow();
+    await expect(page).toHaveURL("sigo-local://workbench/?settings=general", { timeout: 30_000 });
+    const settings = page.getByRole("region", { name: "This computer" });
+    await expect(settings).toContainText("Computer service needs attention", { timeout: 30_000 });
+    await expect(settings.getByRole("button", { name: "Go online" })).toBeEnabled();
+    expect(await page.evaluate(async () => (await fetch("/api/layout")).status)).toBe(503);
+  } finally {
+    await app?.close();
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
 test("an offline Desktop can reopen This computer without Local or Account services @desktop", async () => {
   const root = mkdtempSync("/tmp/sg-offline-");
   let app: ElectronApplication | undefined;

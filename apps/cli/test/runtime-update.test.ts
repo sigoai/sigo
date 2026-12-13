@@ -56,7 +56,7 @@ test("installs only a verified runtime and restores current when live promotion 
     });
 
   try {
-    await expect(install()).resolves.toEqual({ version: "1.0.0", changed: true });
+    await expect(install()).resolves.toEqual({ version: "1.0.0", changed: true, active: false });
     expect(await readFile(join(current, "sigo"))).toEqual(artifact);
     const previous = await readlink(current);
     version = "1.1.0";
@@ -103,8 +103,8 @@ test("installs only a verified runtime and restores current when live promotion 
     version = "1.2.0";
     const later = install();
     finish();
-    await expect(earlier).resolves.toEqual({ version: "1.1.0", changed: true });
-    await expect(later).resolves.toEqual({ version: "1.2.0", changed: true });
+    await expect(earlier).resolves.toEqual({ version: "1.1.0", changed: true, active: true });
+    await expect(later).resolves.toEqual({ version: "1.2.0", changed: true, active: false });
     await expect(lstat(abandoned)).rejects.toMatchObject({ code: "ENOENT" });
     expect(await readlink(current)).toBe(join("versions", "1.2.0"));
     expect(await readFile(join(current, "sigo"))).toEqual(artifact);

@@ -746,7 +746,7 @@ const root = buildRouteMap({
           bootstrap: {
             kind: "boolean",
             default: false,
-            brief: "Initialize an empty runtime store from this installed executable.",
+            brief: "Install the release this executable carries unless a newer one is selected.",
           },
           installCommand: {
             kind: "boolean",
