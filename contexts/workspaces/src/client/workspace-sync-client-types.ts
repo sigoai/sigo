@@ -1,0 +1,131 @@
+import type { ContractRouterClient } from "@orpc/contract";
+
+import type { WorkspaceRole } from "../contract.ts";
+import type {
+  WorkspaceChangeRecord,
+  WorkspaceMutateInput,
+  WorkspaceMutateOutput,
+  WorkspaceQueryInput,
+  WorkspaceSnapshotPhase,
+  WorkspaceSyncContract,
+} from "../sync-contract.ts";
+import type {
+  WorkspaceSyncCollection,
+  WorkspaceSyncCollectionDescriptor,
+  WorkspaceSyncCollectionEntry,
+} from "./workspace-sync-collections.ts";
+import type { WorkspaceSyncIdbFactory, WorkspaceSyncPersistedState } from "./workspace-sync-idb.ts";
+import type {
+  WorkspaceClientMutateInput,
+  WorkspaceMutationRejection,
+} from "./workspace-sync-outbox.ts";
+import type { WorkspaceSyncBroadcastChannelFactory } from "./workspace-tab-coordinator.ts";
+
+export type {
+  WorkspaceSyncCollection,
+  WorkspaceSyncCollectionDescriptor,
+  WorkspaceSyncCollectionEntry,
+} from "./workspace-sync-collections.ts";
+
+// Public types for the headless Workspace sync client (ADR-0059, SIGO-649, SIGO-650).
+
+export type WorkspaceSyncStatus = "connecting" | "synced" | "disconnected" | "revoked" | "closed";
+
+export type WorkspaceSyncWebSocket = Pick<
+  WebSocket,
+  "addEventListener" | "removeEventListener" | "send" | "readyState" | "close"
+>;
+
+export type WorkspaceSyncConnectWebSocket = (
+  url: string,
+  protocols: readonly string[],
+  headers?: Readonly<Record<string, string>>,
+) => Promise<WorkspaceSyncWebSocket>;
+
+export interface WorkspaceSyncProgress {
+  readonly loaded: number;
+  readonly total: number;
+  readonly phase?: WorkspaceSnapshotPhase | undefined;
+}
+
+/** Storage port for persisting the local replica and `seq` cursor (implemented by IndexedDB store by default). */
+export interface WorkspaceSyncStoragePort {
+  loadInitialState(): Promise<WorkspaceSyncPersistedState | null>;
+  saveSnapshot(input: {
+    readonly seq: number;
+    readonly workspaceKey: string;
+    readonly role?: WorkspaceRole | null | undefined;
+    readonly collections: Readonly<Record<string, readonly Record<string, unknown>[]>>;
+  }): Promise<void>;
+  saveDelta(input: { readonly seq: number; readonly change: WorkspaceChangeRecord }): Promise<void>;
+  clear(): Promise<void>;
+}
+
+/** Custom outbox port override (defaults to the persistent `@tanstack/offline-transactions` outbox). */
+export interface WorkspaceSyncOutboxPort {
+  enqueue(
+    input: WorkspaceClientMutateInput,
+    send: (input: WorkspaceMutateInput) => Promise<WorkspaceMutateOutput>,
+  ): Promise<WorkspaceMutateOutput>;
+  pendingCount(): number;
+}
+
+export interface OpenWorkspaceSyncSessionOptions {
+  readonly workspaceId: string;
+  readonly serviceOrigin: string;
+  readonly getToken: () => string | Promise<string>;
+  readonly collections: readonly WorkspaceSyncCollectionEntry[];
+  readonly connectWebSocket?: WorkspaceSyncConnectWebSocket | undefined;
+  readonly fetch?: typeof globalThis.fetch | undefined;
+  readonly storage?: WorkspaceSyncStoragePort | undefined;
+  readonly outbox?: WorkspaceSyncOutboxPort | undefined;
+  /** Custom IDBFactory (e.g. `fake-indexeddb` in Node tests), `null` to disable IndexedDB, or omitted to use global `indexedDB`. */
+  readonly indexedDB?: WorkspaceSyncIdbFactory | null | undefined;
+  /** Explicit IndexedDB database name override (defaults to `workspaceSyncDbName(serviceOrigin, workspaceId)`). */
+  readonly dbName?: string | undefined;
+  /** Custom BroadcastChannel factory for multi-tab coordination, `null` to disable, or omitted to use global `BroadcastChannel`. */
+  readonly broadcastChannel?: WorkspaceSyncBroadcastChannelFactory | null | undefined;
+  /** Automatic reconnect with exponential backoff when offline or disconnected (default: `true`). */
+  readonly autoReconnect?: boolean | undefined;
+  /** Base reconnect delay in ms (default: `500`). */
+  readonly reconnectBaseDelayMs?: number | undefined;
+  /** Maximum reconnect delay in ms (default: `15_000`). */
+  readonly reconnectMaxDelayMs?: number | undefined;
+  /** Leader lease TTL in ms for multi-tab coordination (default: `5_000`). */
+  readonly leaderLeaseMs?: number | undefined;
+  /** Leader heartbeat interval in ms for multi-tab coordination (default: `1_500`). */
+  readonly leaderHeartbeatMs?: number | undefined;
+  readonly onProgress?: ((progress: WorkspaceSyncProgress) => void) | undefined;
+  readonly onStatusChange?: ((status: WorkspaceSyncStatus) => void) | undefined;
+  readonly onAccessRevoked?: ((reason: string) => void) | undefined;
+  readonly onMutationRejected?: ((rejection: WorkspaceMutationRejection) => void) | undefined;
+  readonly onPendingCountChange?: ((count: number) => void) | undefined;
+}
+
+export interface WorkspaceSyncSession {
+  readonly workspaceId: string;
+  /** Resolves once the local IndexedDB replica and persisted outbox overlays are hydrated (works offline). */
+  readonly localReady: Promise<void>;
+  /** Resolves once the initial snapshot or delta catch-up completes against `WorkspaceStore`. */
+  readonly ready: Promise<void>;
+  getStatus(): WorkspaceSyncStatus;
+  getSeq(): number;
+  getWorkspaceKey(): string;
+  getRole(): WorkspaceRole | null;
+  getPendingCount(): number;
+  isLeader(): boolean;
+  getCollection<T extends Record<string, unknown>>(
+    descriptor: WorkspaceSyncCollectionDescriptor<T>,
+  ): WorkspaceSyncCollection<T>;
+  mutate(input: WorkspaceClientMutateInput): Promise<WorkspaceMutateOutput>;
+  mutateOverHttp(input: WorkspaceMutateInput): Promise<WorkspaceMutateOutput>;
+  query(input: WorkspaceQueryInput): Promise<unknown>;
+  reconnect(): void;
+  waitForOutboxIdle(): Promise<void>;
+  purgeLocalReplica(): Promise<void>;
+  onMutationRejected(listener: (rejection: WorkspaceMutationRejection) => void): () => void;
+  subscribe(listener: () => void): () => void;
+  close(): void;
+}
+
+export type SyncRpcClient = ContractRouterClient<WorkspaceSyncContract>;
