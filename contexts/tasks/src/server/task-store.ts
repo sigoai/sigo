@@ -381,7 +381,7 @@ function emitTask(ctx: Pick<WorkspaceSystemTxContext, "emitChange">, task: TaskR
 }
 
 function emitTaskDescendants(
-  ctx: WorkspaceMutationContext,
+  ctx: Pick<WorkspaceSystemTxContext, "tx" | "emitChange" | "workspaceKey">,
   parentId: string,
   projectId: string | null,
 ): void {
@@ -1281,6 +1281,19 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
           }
         });
       },
+    },
+    onClearProjectReferences: (ctx, projectId) => {
+      // Only roots project this reference. Clear old stored child references too.
+      const rows = ctx.tx.all(
+        `UPDATE tasks SET project_id = NULL WHERE project_id = ? RETURNING ${TASK_SELECT_COLUMNS}`,
+        projectId,
+      );
+      for (const raw of rows) {
+        const task = parseStoredTaskRowFast(raw);
+        if (task.parent_task_id !== null) continue;
+        if (task.deleted_at === null) emitTask(ctx, toTaskRow(task, ctx.workspaceKey, null));
+        emitTaskDescendants(ctx, task.id, null);
+      }
     },
     onAlarm: async (ctx) => {
       const expiredCutoff = ctx.now - TASK_RESTORE_WINDOW_MS;

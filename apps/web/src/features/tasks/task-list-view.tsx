@@ -313,7 +313,7 @@ function TaskListLoaded({
   }
 
   const flatItems =
-    grouping === "project" && !isProjectList && projects.length > 0
+    grouping === "project" && !isProjectList
       ? flattenProjects(filtered.groups, projectsById)
       : flattenGroups(
           filtered.groups,

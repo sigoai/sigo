@@ -384,7 +384,7 @@ export function TaskListToolbar({
         <span className="pr-1 text-label text-fg-subtle tabular-nums">
           {String(openCount)} open
         </span>
-        {!projectLayout && projects.length > 0 && (
+        {!projectLayout && (projects.length > 0 || grouping === "project") && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button

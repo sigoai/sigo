@@ -51,6 +51,13 @@ function emitDocument(
 export function createWorkspaceDocumentsModule(): WorkspaceContentModule {
   return {
     name: "documents",
+    onClearProjectReferences: (ctx, projectId) => {
+      const rows = ctx.tx.all(
+        `UPDATE documents SET project_id = NULL WHERE project_id = ? RETURNING ${documentColumns}`,
+        projectId,
+      );
+      for (const row of rows) emitDocument(ctx, workspaceDocumentSchema.parse(row));
+    },
     migrations: {
       namespace: "documents",
       prefix: "document_",

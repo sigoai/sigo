@@ -6,6 +6,44 @@ export const PROJECTS_COLLECTION = "projects";
 export const PROJECT_EVENTS_COLLECTION = "project_events";
 export const CREATE_PROJECT_MUTATION = "projects.create";
 export const UPDATE_PROJECT_MUTATION = "projects.update";
+export const DELETE_PROJECT_MUTATION = "projects.delete";
+export const RESTORE_PROJECT_MUTATION = "projects.restore";
+export const PROJECT_RESTORE_WINDOW_MS: number = 30 * 24 * 60 * 60 * 1000;
+
+export const projectLifecycleInputSchema: z.ZodType<{ id: string }> = z.strictObject({
+  id: z.uuid(),
+});
+
+export function projectRestoreDeadline(deletedAt: number): number {
+  return deletedAt + PROJECT_RESTORE_WINDOW_MS;
+}
+
+export function canRestoreProject({
+  project,
+  accountId,
+  role,
+  now,
+}: {
+  project: Pick<WorkspaceProject, "deletedAt" | "deletedBy">;
+  accountId: string | null;
+  role: "owner" | "member" | "guest";
+  now: number;
+}): boolean {
+  return (
+    project.deletedAt !== null &&
+    now < projectRestoreDeadline(project.deletedAt) &&
+    (role === "owner" ||
+      (role === "member" && accountId !== null && accountId === project.deletedBy))
+  );
+}
+
+export function deletedProjectMessage(
+  project: Pick<WorkspaceProject, "name" | "deletedByName">,
+): string {
+  return project.deletedByName
+    ? `${project.name} was deleted by ${project.deletedByName}.`
+    : `${project.name} was deleted.`;
+}
 
 export const projectStatusSchema: z.ZodEnum<{
   backlog: "backlog";

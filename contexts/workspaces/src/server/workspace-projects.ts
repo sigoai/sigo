@@ -4,12 +4,19 @@ import { z } from "zod";
 import { uuidv7 } from "../domain/uuidv7.ts";
 import {
   CREATE_PROJECT_MUTATION,
+  DELETE_PROJECT_MUTATION,
+  RESTORE_PROJECT_MUTATION,
+  PROJECT_RESTORE_WINDOW_MS,
   PROJECTS_COLLECTION,
   PROJECT_EVENTS_COLLECTION,
   UPDATE_PROJECT_MUTATION,
+  canRestoreProject,
   createProjectInputSchema,
+  deletedProjectMessage,
   createWorkspaceProject,
   projectEventSchema,
+  projectLifecycleInputSchema,
+  projectRestoreDeadline,
   updateProjectInputSchema,
   updateWorkspaceProject,
   workspaceProjectSchema,
@@ -142,6 +149,9 @@ function handleCreateProject(
   if (!input.success) throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid Project fields.");
   const project = createWorkspaceProject(input.data, ctx.actorAccountId, ctx.now);
   assertValidLead(ctx, project.leadAccountId);
+  if (ctx.hasPendingEntityPurge("project", project.id)) {
+    throw new WorkspaceStoreError("CONFLICT", "That Project ID is still being purged.");
+  }
   if (
     ctx.tx.get("SELECT 1 FROM projects WHERE id = ? OR short_id = ?", project.id, project.shortId)
   )
@@ -178,7 +188,7 @@ export function persistProjectUpdate(ctx: ProjectWriteContext, project: Workspac
   ctx.tx.run(
     `UPDATE projects SET name = ?, summary = ?, icon = ?, color = ?, brief_markdown = ?,
       status = ?, lead_account_id = ?, target_date = ?, repositories = ?, updated_at = ?,
-      started_at = ?, closed_at = ?, deleted_at = ?, deleted_by = ?, deleted_by_name = ?
+      started_at = ?, closed_at = ?
       WHERE id = ?`,
     project.name,
     project.summary,
@@ -192,9 +202,6 @@ export function persistProjectUpdate(ctx: ProjectWriteContext, project: Workspac
     project.updatedAt,
     project.startedAt,
     project.closedAt,
-    project.deletedAt,
-    project.deletedBy,
-    project.deletedByName,
     project.id,
   );
   emitProject(ctx, project);
@@ -229,11 +236,131 @@ function handleUpdateProject(
   const { id, leadAccountId } = input.data;
   const previous = readProject(ctx.tx, id);
   if (!previous) throw new WorkspaceStoreError("NOT_FOUND", "No Project matches that ID.");
+  if (previous.deletedAt !== null) {
+    throw new WorkspaceStoreError("CONFLICT", deletedProjectMessage(previous));
+  }
   if (leadAccountId !== undefined) assertValidLead(ctx, leadAccountId);
   const project = updateWorkspaceProject(previous, input.data, ctx.now);
   persistProjectUpdate(ctx, project);
   writeProjectPropertyEvents(ctx, previous, project);
   return { project };
+}
+
+function projectPurgeAlarmOwner(id: string): string {
+  return `projects:purge:${id}`;
+}
+
+function handleProjectLifecycle(
+  ctx: WorkspaceMutationContext,
+  raw: unknown,
+  kind: "deleted" | "restored",
+): { project: WorkspaceProject } {
+  const input = projectLifecycleInputSchema.safeParse(raw);
+  if (!input.success) throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid Project ID.");
+  const previous = readProject(ctx.tx, input.data.id);
+  if (!previous) throw new WorkspaceStoreError("NOT_FOUND", "No Project matches that ID.");
+
+  const deleting = kind === "deleted";
+  if (deleting) {
+    if (previous.deletedAt !== null) {
+      throw new WorkspaceStoreError("CONFLICT", deletedProjectMessage(previous));
+    }
+    ctx.scheduleAlarm(projectPurgeAlarmOwner(previous.id), projectRestoreDeadline(ctx.now));
+  } else {
+    const { deletedAt } = previous;
+    if (deletedAt === null) throw new WorkspaceStoreError("CONFLICT", "Project is not deleted.");
+    if (ctx.now >= projectRestoreDeadline(deletedAt)) {
+      throw new WorkspaceStoreError("CONFLICT", "Project restore window has expired.");
+    }
+    if (
+      !canRestoreProject({
+        project: previous,
+        accountId: ctx.actorAccountId,
+        role: ctx.actorRole,
+        now: ctx.now,
+      })
+    ) {
+      throw new WorkspaceStoreError(
+        "FORBIDDEN",
+        "Only the person who deleted this Project or the Workspace Owner can restore it.",
+      );
+    }
+    ctx.cancelAlarm(projectPurgeAlarmOwner(previous.id));
+  }
+
+  const project: WorkspaceProject = {
+    ...previous,
+    deletedAt: deleting ? ctx.now : null,
+    deletedBy: deleting ? ctx.actorAccountId : null,
+    deletedByName: deleting ? ctx.actorName : null,
+    updatedAt: ctx.now,
+  };
+  ctx.tx.run(
+    "UPDATE projects SET deleted_at = ?, deleted_by = ?, deleted_by_name = ?, updated_at = ? WHERE id = ?",
+    project.deletedAt,
+    project.deletedBy,
+    project.deletedByName,
+    project.updatedAt,
+    project.id,
+  );
+  emitProject(ctx, project);
+  writeProjectEvent(ctx, {
+    projectId: project.id,
+    kind,
+    actorAccountId: ctx.actorAccountId,
+    actorName: ctx.actorName,
+    fromValue: null,
+    toValue: null,
+  });
+  ctx.emitLifecycleEvent({
+    kind: deleting ? "entity_deleted" : "entity_restored",
+    workspaceId: ctx.workspaceId,
+    entityType: "project",
+    entityId: project.id,
+    actorAccountId: ctx.actorAccountId,
+    now: ctx.now,
+  });
+  return { project };
+}
+
+const entityIdRow = z.object({ id: z.string() });
+
+async function purgeExpiredProjects(ctx: WorkspaceHookContext): Promise<void> {
+  await ctx.runSystemTransaction((system) => {
+    const rows = system.tx.all(
+      "SELECT id FROM projects WHERE deleted_at <= ?",
+      system.now - PROJECT_RESTORE_WINDOW_MS,
+    );
+    for (const raw of rows) {
+      const { id } = entityIdRow.parse(raw);
+      system.clearProjectReferences(id);
+      for (const row of system.tx.all("SELECT id FROM project_events WHERE project_id = ?", id)) {
+        system.emitChange({
+          collection: PROJECT_EVENTS_COLLECTION,
+          op: "delete",
+          entityId: entityIdRow.parse(row).id,
+          payload: null,
+        });
+      }
+      system.tx.run("DELETE FROM project_events WHERE project_id = ?", id);
+      system.tx.run("DELETE FROM projects WHERE id = ?", id);
+      system.emitChange({
+        collection: PROJECTS_COLLECTION,
+        op: "delete",
+        entityId: id,
+        payload: null,
+      });
+      system.cancelAlarm(projectPurgeAlarmOwner(id));
+      system.emitLifecycleEvent({
+        kind: "entity_purged",
+        workspaceId: system.workspaceId,
+        entityType: "project",
+        entityId: id,
+        actorAccountId: null,
+        now: system.now,
+      });
+    }
+  });
 }
 
 function readProjects(tx: SqliteExecutor): WorkspaceProject[] {
@@ -357,11 +484,19 @@ export function createProjectsWorkspaceModule(): WorkspaceContentModule {
             CREATE INDEX project_event_time_idx ON project_events (project_id, created_at DESC, id DESC);
           `,
         },
+        {
+          version: 4,
+          name: "index_deleted_projects",
+          sql: "CREATE INDEX project_deleted_at_idx ON projects (deleted_at) WHERE deleted_at IS NOT NULL",
+        },
       ],
     },
     mutations: {
       [CREATE_PROJECT_MUTATION]: handleCreateProject,
       [UPDATE_PROJECT_MUTATION]: handleUpdateProject,
+      [DELETE_PROJECT_MUTATION]: (ctx, payload) => handleProjectLifecycle(ctx, payload, "deleted"),
+      [RESTORE_PROJECT_MUTATION]: (ctx, payload) =>
+        handleProjectLifecycle(ctx, payload, "restored"),
     },
     queries: {
       [RESOLVE_PROJECT_LINK_QUERY]: ({ store }, input) => {
@@ -410,6 +545,7 @@ export function createProjectsWorkspaceModule(): WorkspaceContentModule {
         },
       },
     ],
+    onAlarm: purgeExpiredProjects,
     hooks: {
       onMemberRemoved: (ctx, { accountId, previousName }) =>
         clearProjectLead(ctx, accountId, previousName),

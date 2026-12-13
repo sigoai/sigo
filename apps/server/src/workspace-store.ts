@@ -146,6 +146,10 @@ export class WorkspaceStore extends DurableObject<WorkspaceStoreBindings> {
     return defaultWorkspaceContentModules(env);
   }
 
+  protected now(): number {
+    return Date.now();
+  }
+
   constructor(ctx: DurableObjectState, env: WorkspaceStoreBindings) {
     super(ctx, env);
     const store = openDurableObjectSqliteStore(adaptStorage(ctx.storage));
@@ -153,6 +157,7 @@ export class WorkspaceStore extends DurableObject<WorkspaceStoreBindings> {
     this.kernel = new WorkspaceStoreKernel({
       store,
       modules: this.contentModules(env),
+      now: () => this.now(),
       alarmScheduler: createAlarmScheduler(ctx.storage),
       onBroadcastChanges: (changes, excludeSocketId) => {
         for (const ws of this.ctx.getWebSockets()) {

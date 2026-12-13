@@ -31,6 +31,15 @@ import {
 
 const KERNEL_PURGE_ALARM_OWNER = "kernel:workspace_purge";
 const KERNEL_RETENTION_ALARM_OWNER = "kernel:retention_cleanup";
+const ENTITY_PURGE_ALARM_PREFIX = "kernel:entity_purge:";
+const ENTITY_PURGE_RETRY_MS = 60_000;
+const entityPurgeTargetSchema = z.tuple([z.string(), z.string()]);
+
+function entityPurgeAlarmOwner(
+  event: Pick<WorkspaceEntityLifecycleEvent, "entityType" | "entityId">,
+): string {
+  return ENTITY_PURGE_ALARM_PREFIX + JSON.stringify([event.entityType, event.entityId]);
+}
 
 export const WORKSPACE_STORE_KERNEL_MIGRATIONS: NamespaceMigrationSet = {
   namespace: "workspace-store",
@@ -192,6 +201,8 @@ export interface WorkspaceMutationContext {
   readonly mutationId: string;
   readonly now: number;
   readonly tx: SqliteExecutor;
+  /** Checks whether the identifier still has post-commit purge work pending. */
+  hasPendingEntityPurge(entityType: string, entityId: string): boolean;
   /** Reads an active Workspace member from the mirrored roster inside the current transaction. */
   getMember(accountId: string): WorkspaceRosterMemberInfo | null;
   /** Allocates the next monotonic integer for `name` inside the current transaction (never reused). */
@@ -225,6 +236,8 @@ export interface WorkspaceSystemTxContext {
   readonly now: number;
   readonly tx: SqliteExecutor;
   nextCounter(name: string): number;
+  /** Clears Project associations through the owning modules inside this transaction. */
+  clearProjectReferences(projectId: string): void;
   emitChange(change: WorkspaceChangeInput): WorkspaceChangeRecord;
   emitLifecycleEvent(event: WorkspaceEntityLifecycleEvent): void;
   scheduleAlarm(owner: string, atMs: number): void;
@@ -327,6 +340,9 @@ export interface WorkspaceContentModule {
   readonly queries?: Readonly<Record<string, WorkspaceQueryHandler>> | undefined;
   readonly bodyAdapters?: readonly WorkspaceEntityBodyAdapter[] | undefined;
   readonly hooks?: WorkspaceLifecycleHooks | undefined;
+  readonly onClearProjectReferences?:
+    | ((ctx: WorkspaceSystemTxContext, projectId: string) => void)
+    | undefined;
   readonly onAlarm?: ((ctx: WorkspaceHookContext) => void | Promise<void>) | undefined;
 }
 
@@ -823,6 +839,9 @@ export class WorkspaceStoreKernel {
             now,
             tx,
             nextCounter: (name) => nextCounterTx(tx, name),
+            clearProjectReferences: (projectId) => {
+              for (const mod of this.modules) mod.onClearProjectReferences?.(txCtx, projectId);
+            },
             emitChange: (change) => {
               const record = emitChangeTx(tx, null, now, change);
               emittedChanges.push(record);
@@ -830,6 +849,10 @@ export class WorkspaceStoreKernel {
             },
             emitLifecycleEvent: (event) => {
               lifecycleEvents.push(event);
+              if (event.kind === "entity_purged") {
+                alarmTouched = true;
+                setAlarmTx(tx, entityPurgeAlarmOwner(event), now + ENTITY_PURGE_RETRY_MS);
+              }
             },
             scheduleAlarm: (owner, atMs) => {
               alarmTouched = true;
@@ -883,6 +906,10 @@ export class WorkspaceStoreKernel {
     if (events.length === 0) return;
     const hookCtx = this.createHookContext(now);
     for (const event of events) {
+      if (event.kind === "entity_purged") {
+        await this.dispatchEntityPurge(hookCtx, event);
+        continue;
+      }
       for (const mod of this.modules) {
         if (!mod.hooks) continue;
         if (event.kind === "entity_deleted") {
@@ -897,14 +924,25 @@ export class WorkspaceStoreKernel {
             entityId: event.entityId,
             actorAccountId: event.actorAccountId,
           });
-        } else {
-          await mod.hooks.onEntityPurged?.(hookCtx, {
-            entityType: event.entityType,
-            entityId: event.entityId,
-          });
         }
       }
     }
+  }
+
+  private async dispatchEntityPurge(
+    ctx: WorkspaceHookContext,
+    target: Pick<WorkspaceEntityLifecycleEvent, "entityType" | "entityId">,
+  ): Promise<void> {
+    const { entityId, entityType } = target;
+    try {
+      for (const mod of this.modules) {
+        await mod.hooks?.onEntityPurged?.(ctx, { entityId, entityType });
+      }
+    } catch (error) {
+      console.warn("Workspace entity purge cleanup will retry", { entityType, entityId, error });
+      return;
+    }
+    await ctx.cancelAlarm(entityPurgeAlarmOwner(target));
   }
 
   /**
@@ -1161,6 +1199,11 @@ export class WorkspaceStoreKernel {
         mutationId: input.mutationId,
         now,
         tx,
+        hasPendingEntityPurge: (entityType, entityId) =>
+          tx.get(
+            "SELECT 1 FROM ws_alarms WHERE owner = ?",
+            entityPurgeAlarmOwner({ entityType, entityId }),
+          ) !== undefined,
         getMember: (targetAccountId) => {
           const row = tx.get(
             "SELECT account_id, role, display_name FROM ws_roster WHERE account_id = ?",
@@ -1182,6 +1225,10 @@ export class WorkspaceStoreKernel {
         },
         emitLifecycleEvent: (event) => {
           lifecycleEvents.push(event);
+          if (event.kind === "entity_purged") {
+            alarmTouched = true;
+            setAlarmTx(tx, entityPurgeAlarmOwner(event), now + ENTITY_PURGE_RETRY_MS);
+          }
         },
         scheduleAlarm: (owner, atMs) => {
           alarmTouched = true;
@@ -1403,14 +1450,25 @@ export class WorkspaceStoreKernel {
       }
     }
 
+    const purgeRetries: { entityType: string; entityId: string }[] = [];
     this.store.transaction((tx) => {
       for (const row of dueRows) {
-        deleteAlarmTx(tx, row.owner);
+        if (row.owner.startsWith(ENTITY_PURGE_ALARM_PREFIX)) {
+          const [entityType, entityId] = entityPurgeTargetSchema.parse(
+            JSON.parse(row.owner.slice(ENTITY_PURGE_ALARM_PREFIX.length)),
+          );
+          purgeRetries.push({ entityType, entityId });
+          setAlarmTx(tx, row.owner, now + ENTITY_PURGE_RETRY_MS);
+        } else {
+          deleteAlarmTx(tx, row.owner);
+        }
       }
       pruneExpiredRetentionTx(tx, now, this.changeLogRetentionMs, this.mutationRetentionMs);
     });
 
+    await this.syncDurableAlarm();
     const hookCtx = this.createHookContext(now);
+    for (const target of purgeRetries) await this.dispatchEntityPurge(hookCtx, target);
     for (const mod of this.modules) {
       await mod.onAlarm?.(hookCtx);
     }

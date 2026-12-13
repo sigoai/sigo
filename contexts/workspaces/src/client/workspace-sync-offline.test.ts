@@ -18,6 +18,12 @@ import {
 } from "../server.ts";
 import { WORKSPACE_CHANGE_LOG_RETENTION_MS, workspaceSyncRpcBasePath } from "../sync-contract.ts";
 import {
+  createProjectOptimistically,
+  deleteProjectOptimistically,
+  restoreProjectOptimistically,
+  updateProjectOptimistically,
+} from "./project-client.ts";
+import {
   WORKSPACE_CONTENT_SYNC_COLLECTIONS,
   documentsCollectionDescriptor,
   projectEventsCollectionDescriptor,
@@ -383,6 +389,79 @@ function createTestHarness(options?: {
 }
 
 describe("WorkspaceSyncClient offline, persistence, rollback, snapshot, and multi-tab", () => {
+  it("can undo a Project deletion immediately and rolls back a stale edit with its deletion reason", async () => {
+    const harness = createTestHarness({ modules: [createProjectsWorkspaceModule()] });
+    const workspaceId = "ws-project-undo";
+    const id = "660a1cdc-c11b-4c1f-98ac-ba8c680e45f9";
+    const rejections: WorkspaceMutationRejection[] = [];
+    let session: ReturnType<typeof openWorkspaceSyncSession> | undefined;
+    try {
+      await harness.kernel.applyRosterSnapshot({
+        workspaceId,
+        workspaceKey: "PAY",
+        rosterVersion: 1,
+        deletedAt: null,
+        members: [
+          { accountId: "owner", role: "owner", name: "Mei" },
+          { accountId: "alice", role: "member", name: "Alice" },
+        ],
+      });
+      const active = openWorkspaceSyncSession({
+        workspaceId,
+        serviceOrigin: "https://api.test",
+        getToken: () => "tok-alice",
+        collections: [projectsCollectionDescriptor, projectEventsCollectionDescriptor],
+        indexedDB: new IDBFactory(),
+        broadcastChannel: null,
+        autoReconnect: false,
+        onMutationRejected: (rejection) => rejections.push(rejection),
+        connectWebSocket: harness.connectAs("alice"),
+        fetch: harness.fetchAs("alice"),
+      });
+      session = active;
+      await active.ready;
+      const current = () => active.getCollection(projectsCollectionDescriptor).get(id);
+      harness.setOnline(false);
+      await expect.poll(() => active.getStatus()).toBe("disconnected");
+      const created = createProjectOptimistically(active, { id, name: "Payments v2" }, "alice");
+      const deleted = deleteProjectOptimistically(active, id, {
+        accountId: "alice",
+        name: "Alice",
+      });
+      expect(current()).toMatchObject({ deletedBy: "alice" });
+      const restored = restoreProjectOptimistically(active, id);
+      expect(current()).toMatchObject({ deletedBy: null, deletedAt: null });
+      harness.setOnline(true);
+      active.reconnect();
+      await Promise.all([created.confirmed, deleted?.confirmed, restored?.confirmed]);
+      expect(current()).toMatchObject({ name: "Payments v2", deletedAt: null });
+
+      harness.setOnline(false);
+      await expect.poll(() => active.getStatus()).toBe("disconnected");
+      await harness.kernel.executeMutation({
+        accountId: "owner",
+        mutationId: "owner-deletion",
+        type: "projects.delete",
+        payload: { id },
+      });
+      const edit = updateProjectOptimistically(active, { id, name: "Offline edit" });
+      expect(current()?.name).toBe("Offline edit");
+      harness.setOnline(true);
+      active.reconnect();
+      await expect(edit?.confirmed).rejects.toMatchObject({ code: "CONFLICT" });
+      await expect.poll(current).toMatchObject({ name: "Payments v2", deletedByName: "Mei" });
+      expect(rejections).toContainEqual(
+        expect.objectContaining({
+          mutationId: edit?.mutationId,
+          reason: "Payments v2 was deleted by Mei.",
+        }),
+      );
+    } finally {
+      session?.close();
+      harness.close();
+    }
+  });
+
   it("keeps offline rows and reloads preexisting Projects when the replica adds collections", async () => {
     const harness = createTestHarness({
       modules: [createProjectsWorkspaceModule(), createWorkspaceDocumentsModule()],

@@ -6,10 +6,13 @@ import {
 } from "../contract.ts";
 import {
   CREATE_PROJECT_MUTATION,
+  DELETE_PROJECT_MUTATION,
+  RESTORE_PROJECT_MUTATION,
   PROJECTS_COLLECTION,
   UPDATE_PROJECT_MUTATION,
   createProjectInputSchema,
   createWorkspaceProject,
+  projectLifecycleInputSchema,
   projectMutationResultSchema,
   updateProjectInputSchema,
   updateWorkspaceProject,
@@ -55,8 +58,12 @@ interface ProjectMutationHandle {
 
 function mutateProject(
   session: WorkspaceSyncSession,
-  type: typeof CREATE_PROJECT_MUTATION | typeof UPDATE_PROJECT_MUTATION,
-  payload: CreateProjectInput | UpdateProjectInput,
+  type:
+    | typeof CREATE_PROJECT_MUTATION
+    | typeof UPDATE_PROJECT_MUTATION
+    | typeof DELETE_PROJECT_MUTATION
+    | typeof RESTORE_PROJECT_MUTATION,
+  payload: { id: string },
   project: WorkspaceProject,
 ) {
   const mutationId = crypto.randomUUID();
@@ -90,4 +97,38 @@ export function updateProjectOptimistically(
   if (!current || current.deletedAt !== null) return;
   const project = updateWorkspaceProject(current, payload, Date.now());
   return mutateProject(session, UPDATE_PROJECT_MUTATION, payload, project);
+}
+
+export function deleteProjectOptimistically(
+  session: WorkspaceSyncSession,
+  id: string,
+  actor: { accountId: string | null; name: string | null },
+): ProjectMutationHandle | undefined {
+  const payload = projectLifecycleInputSchema.parse({ id });
+  const current = session.getCollection(projectsCollectionDescriptor).get(id);
+  if (!current || current.deletedAt !== null) return;
+  const now = Date.now();
+  return mutateProject(session, DELETE_PROJECT_MUTATION, payload, {
+    ...current,
+    deletedAt: now,
+    deletedBy: actor.accountId,
+    deletedByName: actor.name,
+    updatedAt: now,
+  });
+}
+
+export function restoreProjectOptimistically(
+  session: WorkspaceSyncSession,
+  id: string,
+): ProjectMutationHandle | undefined {
+  const payload = projectLifecycleInputSchema.parse({ id });
+  const current = session.getCollection(projectsCollectionDescriptor).get(id);
+  if (!current || current.deletedAt === null) return;
+  return mutateProject(session, RESTORE_PROJECT_MUTATION, payload, {
+    ...current,
+    deletedAt: null,
+    deletedBy: null,
+    deletedByName: null,
+    updatedAt: Date.now(),
+  });
 }

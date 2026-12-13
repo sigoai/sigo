@@ -21,6 +21,7 @@ import {
   COLLAB_MAX_STATE_BYTES,
   COLLAB_ROOM_PROTOCOL,
   collabRoomPath,
+  formatProjectBriefRoomId,
   formatTaskDescriptionRoomId,
 } from "@sigo/collab/schema";
 import { TASK_SYNC_COLLECTIONS, tasksCollectionDescriptor } from "@sigo/tasks/client";
@@ -32,7 +33,11 @@ import {
   type WorkspaceSyncConnectWebSocket,
   type WorkspaceSyncWebSocket,
 } from "@sigo/workspaces/client";
-import { CREATE_PROJECT_MUTATION } from "@sigo/workspaces/contract";
+import {
+  CREATE_PROJECT_MUTATION,
+  DELETE_PROJECT_MUTATION,
+  RESTORE_PROJECT_MUTATION,
+} from "@sigo/workspaces/contract";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 
@@ -264,7 +269,7 @@ async function roomHasStoredState(
 }
 
 describe("CollabRoom collaborative rich-text kernel (Seam 1)", () => {
-  it("creates the Project brief room on edit and syncs the merged markdown snapshot", async () => {
+  it("syncs, restores, and retries purging the collaborative Project brief", async () => {
     const service = await startService({ collabHost: true });
     activeService = service;
     const db = await service.d1();
@@ -277,7 +282,7 @@ describe("CollabRoom collaborative rich-text kernel (Seam 1)", () => {
     await joinMemberViaInviteLink(service, alice.sessionToken, bob.sessionToken, workspace.id);
 
     const projectId = crypto.randomUUID();
-    const roomId = `project-brief:${projectId}`;
+    const roomId = formatProjectBriefRoomId(projectId);
     const sync = openWorkspaceSyncSession({
       workspaceId: workspace.id,
       serviceOrigin: service.origin.origin,
@@ -356,6 +361,57 @@ describe("CollabRoom collaborative rich-text kernel (Seam 1)", () => {
       await expect.poll(() => secondEditor.getMarkdown()).toContain("Alice worked offline.");
       expect(firstEditor.getMarkdown()).toBe(secondEditor.getMarkdown());
       await expect.poll(() => project()?.briefMarkdown).toBe(firstEditor.getMarkdown());
+      const lifecycle = (type: string, mutationId: string) =>
+        sync.mutate({ mutationId, type, payload: { id: projectId } });
+      await lifecycle(DELETE_PROJECT_MUTATION, "delete-project");
+      await expect.poll(() => secondEditor.getStatus()).toBe("disconnected");
+      const connectToDeleted = await service.dispatchApi(collabRoomPath(workspace.id, roomId), {
+        headers: { Upgrade: "websocket", Authorization: `Bearer ${alice.sessionToken}` },
+      });
+      expect(connectToDeleted.status).toBe(404);
+      expect(await roomHasStoredState(service, workspace.id, roomId)).toBe(true);
+
+      await lifecycle(RESTORE_PROJECT_MUTATION, "restore-project");
+      await firstEditor.destroy();
+      await secondEditor.destroy();
+      a = editor(alice, alicePersistence);
+      await a.synced;
+      expect(a.getMarkdown()).toContain("Bob worked online.");
+      await a.destroy();
+      a = undefined;
+      b = undefined;
+
+      await lifecycle(DELETE_PROJECT_MUTATION, "delete-project-for-purge");
+      const failNext = await service.fetch(
+        `/__test/fail-next-room-purge?workspaceId=${workspace.id}&roomId=${encodeURIComponent(roomId)}`,
+        { method: "POST" },
+      );
+      expect(failNext.status).toBe(200);
+      const advanceAlarm = async (ms: number) => {
+        const response = await service.fetch(
+          `/__test/advance-alarm?workspaceId=${workspace.id}&ms=${ms}`,
+          { method: "POST" },
+        );
+        expect(response.status).toBe(200);
+      };
+      await advanceAlarm(30 * 24 * 60 * 60 * 1000);
+      await expect.poll(project).toBeUndefined();
+      expect(await currentRooms()).toEqual([{ roomId }]);
+      expect(await roomHasStoredState(service, workspace.id, roomId)).toBe(true);
+      await expect(
+        sync.mutate({
+          mutationId: "reuse-project-id-during-purge",
+          type: CREATE_PROJECT_MUTATION,
+          payload: { id: projectId, name: "Another Project" },
+        }),
+      ).rejects.toMatchObject({
+        code: "CONFLICT",
+        message: "That Project ID is still being purged.",
+      });
+
+      await advanceAlarm(60_000);
+      expect(await currentRooms()).toEqual([]);
+      expect(await roomHasStoredState(service, workspace.id, roomId)).toBe(false);
     } finally {
       sync.close();
       await a?.destroy();

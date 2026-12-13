@@ -1,6 +1,13 @@
 import { useWorkspaceTasks, useWorkspaceTaskStatuses } from "@sigo/tasks/headless";
-import { projectsCollectionDescriptor, updateProjectOptimistically } from "@sigo/workspaces/client";
 import {
+  deleteProjectOptimistically,
+  projectsCollectionDescriptor,
+  restoreProjectOptimistically,
+  updateProjectOptimistically,
+} from "@sigo/workspaces/client";
+import {
+  canRestoreProject,
+  deletedProjectMessage,
   updateProjectInputSchema,
   type UpdateProjectInput,
   type WorkspaceProject,
@@ -63,7 +70,11 @@ export function useUpdateProject() {
   const { canMutate, session, recordWorkspaceUndo, showInfoToast } = useWorkspaceTasksSession();
   return (id: string, patch: ProjectPatch): boolean => {
     const current = session.getCollection(projectsCollectionDescriptor).get(id);
-    if (!canMutate || !current || !isActiveProject(current)) return false;
+    if (!canMutate || !current) return false;
+    if (!isActiveProject(current)) {
+      showInfoToast(deletedProjectMessage(current));
+      return false;
+    }
     const parsed = updateProjectInputSchema.safeParse({ id, ...patch });
     if (!parsed.success) {
       showInfoToast("Enter valid Project fields.");
@@ -78,4 +89,54 @@ export function useUpdateProject() {
     });
     return true;
   };
+}
+
+export function useProjectLifecycleActions() {
+  const { canMutate, currentAccountId, members, role, session, recordWorkspaceUndo } =
+    useWorkspaceTasksSession();
+  const actor = {
+    accountId: currentAccountId,
+    name: members.find(({ accountId }) => accountId === currentAccountId)?.name ?? null,
+  };
+
+  function deleteProject(id: string) {
+    if (!canMutate) return;
+    const handle = deleteProjectOptimistically(session, id, actor);
+    if (!handle) return;
+    void handle.confirmed.catch(() => undefined);
+    recordWorkspaceUndo(handle.mutationId, `Deleted ${handle.project.name}`, () => {
+      void restoreProjectOptimistically(session, id)?.confirmed.catch(() => undefined);
+    });
+  }
+
+  function restoreProject(id: string) {
+    const project = session.getCollection(projectsCollectionDescriptor).get(id);
+    if (
+      !canMutate ||
+      !project ||
+      !canRestoreProject({
+        project,
+        accountId: currentAccountId,
+        role,
+        now: Date.now(),
+      })
+    )
+      return;
+    const handle = restoreProjectOptimistically(session, id);
+    if (!handle) return;
+    void handle.confirmed.catch(() => undefined);
+    recordWorkspaceUndo(handle.mutationId, `Restored ${handle.project.name}`, () => {
+      void deleteProjectOptimistically(session, id, actor)?.confirmed.catch(() => undefined);
+    });
+  }
+
+  function recordProjectCreation(mutationId: string, project: WorkspaceProject) {
+    recordWorkspaceUndo(mutationId, `Created ${project.name}`, () => {
+      void deleteProjectOptimistically(session, project.id, actor)?.confirmed.catch(
+        () => undefined,
+      );
+    });
+  }
+
+  return { deleteProject, restoreProject, recordProjectCreation };
 }

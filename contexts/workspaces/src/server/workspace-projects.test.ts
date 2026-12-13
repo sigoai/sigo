@@ -162,3 +162,116 @@ it.each(["removed", "demoted"])(
     }
   },
 );
+
+it("syncs a Project tombstone, rejects edits, and restores it once for the deleter or Owner", async () => {
+  const store = openNodeSqliteStore(":memory:");
+  try {
+    let now = 100;
+    const member = { accountId: "member", role: "member", name: "Drew" } as const;
+    const guest = { accountId: "guest", role: "guest", name: "Alex" } as const;
+    const kernel = new WorkspaceStoreKernel({
+      store,
+      modules: [createProjectsWorkspaceModule()],
+      now: () => now,
+      changeLogRetentionMs: 90 * 24 * 60 * 60 * 1000,
+    });
+    await kernel.applyRosterSnapshot({ ...roster, members: [owner, lead, member, guest] });
+    const mutate = (accountId: string, mutationId: string, type: string) =>
+      kernel.executeMutation({ accountId, mutationId, type, payload: { id: projectId } });
+    await kernel.executeMutation({
+      accountId: owner.accountId,
+      mutationId: "create",
+      type: "projects.create",
+      payload: { id: projectId, name: "Payments" },
+    });
+
+    await expect(mutate(guest.accountId, "guest-delete", "projects.delete")).rejects.toMatchObject({
+      code: "GUEST_READ_ONLY",
+    });
+    now = 200;
+    const deletion = await mutate(lead.accountId, "delete", "projects.delete");
+    expect(deletion.changes).toMatchObject([
+      {
+        collection: "projects",
+        op: "upsert",
+        payload: { id: projectId, deletedAt: 200, deletedByName: "Leen" },
+      },
+      { collection: "project_events", op: "upsert", payload: { projectId, kind: "deleted" } },
+    ]);
+    expect(await mutate(lead.accountId, "delete", "projects.delete")).toMatchObject({
+      deduplicated: true,
+      seq: deletion.seq,
+    });
+    expect(await kernel.pull({ accountId: guest.accountId, sinceSeq: 0 })).toMatchObject({
+      mode: "snapshot",
+      collections: expect.arrayContaining([
+        {
+          collection: "projects",
+          items: [expect.objectContaining({ id: projectId, deletedAt: 200 })],
+        },
+      ]),
+    });
+    await expect(
+      kernel.executeMutation({
+        accountId: owner.accountId,
+        mutationId: "edit-deleted",
+        type: "projects.update",
+        payload: { id: projectId, name: "Unwanted rename" },
+      }),
+    ).rejects.toMatchObject({ code: "CONFLICT", message: "Payments was deleted by Leen." });
+
+    await expect(
+      mutate(member.accountId, "member-restore", "projects.restore"),
+    ).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+    await expect(
+      mutate(guest.accountId, "guest-restore", "projects.restore"),
+    ).rejects.toMatchObject({
+      code: "GUEST_READ_ONLY",
+    });
+    now = 200 + 30 * 24 * 60 * 60 * 1000 - 1;
+    const restoration = await mutate(owner.accountId, "restore", "projects.restore");
+    expect(restoration.changes).toMatchObject([
+      {
+        collection: "projects",
+        op: "upsert",
+        payload: { id: projectId, deletedAt: null, deletedBy: null, deletedByName: null },
+      },
+      { collection: "project_events", op: "upsert", payload: { projectId, kind: "restored" } },
+    ]);
+    expect(await mutate(owner.accountId, "restore", "projects.restore")).toMatchObject({
+      deduplicated: true,
+      seq: restoration.seq,
+    });
+    await mutate(lead.accountId, "second-delete", "projects.delete");
+    await expect(
+      mutate(lead.accountId, "restore-as-deleter", "projects.restore"),
+    ).resolves.toMatchObject({
+      result: { project: { id: projectId, deletedAt: null } },
+    });
+
+    const expired = await mutate(lead.accountId, "third-delete", "projects.delete");
+    now += 30 * 24 * 60 * 60 * 1000;
+    await expect(
+      mutate(owner.accountId, "expired-restore", "projects.restore"),
+    ).rejects.toMatchObject({
+      code: "CONFLICT",
+      message: "Project restore window has expired.",
+    });
+    await kernel.onAlarm();
+    const delta = await kernel.pull({ accountId: owner.accountId, sinceSeq: expired.seq });
+    expect(delta).toMatchObject({
+      mode: "delta",
+      changes: expect.arrayContaining([
+        expect.objectContaining({ collection: "projects", entityId: projectId, op: "delete" }),
+        expect.objectContaining({ collection: "project_events", op: "delete" }),
+      ]),
+    });
+    expect(projectEvents(await kernel.pull({ accountId: owner.accountId, sinceSeq: 0 }))).toEqual(
+      [],
+    );
+  } finally {
+    store.close();
+  }
+});

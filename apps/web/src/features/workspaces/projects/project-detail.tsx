@@ -4,7 +4,7 @@ import {
   type WorkspaceProject,
 } from "@sigo/workspaces/contract";
 import { Link } from "@tanstack/react-router";
-import { ChevronRight, GitBranch, Link2, MoreHorizontal, Plus } from "lucide-react";
+import { ChevronRight, GitBranch, Link2, MoreHorizontal, Plus, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 
 import {
@@ -33,6 +33,7 @@ import { TaskDueDatePicker, TaskOwnerPicker } from "../../tasks/task-pickers.tsx
 import { isTaskComposingKey } from "../../tasks/task-undo-stack.ts";
 import { useWorkspaceTasksSession } from "../../tasks/workspace-tasks-sync-context.tsx";
 import { projectsLink } from "../workspaces-links.ts";
+import { ProjectDeleteDialog } from "./project-delete-dialog.tsx";
 import { ProjectDeletedSlot } from "./project-deleted-slot.tsx";
 import type { ProjectDetailSlotProps } from "./project-detail-slot-props.ts";
 import { ProjectDocumentsSlot, useProjectDocuments } from "./project-documents-slot.tsx";
@@ -127,7 +128,14 @@ function ProjectTextField({
   );
 }
 
-function ProjectDetailActions({ project }: { project: WorkspaceProject }) {
+function ProjectDetailActions({
+  project,
+  taskCount,
+}: {
+  project: WorkspaceProject;
+  taskCount: number;
+}) {
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const { workspace, serviceOrigin, showInfoToast } = useWorkspaceTasksSession();
   const bridge = useDesktopBridge();
   async function copyLink() {
@@ -156,18 +164,29 @@ function ProjectDetailActions({ project }: { project: WorkspaceProject }) {
     showInfoToast("Could not copy the Project link.");
   }
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="small" iconOnly aria-label="Project actions">
-          <MoreHorizontal aria-hidden="true" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" aria-label="Project actions">
-        <DropdownMenuItem onSelect={() => void copyLink()}>
-          <Link2 aria-hidden="true" /> Copy link
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="small" iconOnly aria-label="Project actions">
+            <MoreHorizontal aria-hidden="true" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" aria-label="Project actions">
+          <DropdownMenuItem onSelect={() => void copyLink()}>
+            <Link2 aria-hidden="true" /> Copy link
+          </DropdownMenuItem>
+          <DropdownMenuItem variant="destructive" onSelect={() => setDeleteOpen(true)}>
+            <Trash2 aria-hidden="true" /> Delete Project...
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <ProjectDeleteDialog
+        project={project}
+        taskCount={taskCount}
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
+      />
+    </>
   );
 }
 
@@ -320,7 +339,7 @@ export function ProjectDetail({
           </nav>
           {canMutate && (
             <div className="flex flex-none items-center gap-1.5">
-              <ProjectDetailActions project={project} />
+              <ProjectDetailActions project={project} taskCount={metrics.taskCount} />
               {tab === "tasks" && (
                 <Button
                   size="small"

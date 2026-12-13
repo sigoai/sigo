@@ -24,6 +24,7 @@ import { WORKSPACE_SWATCH } from "../workspace-color-radios.tsx";
 import { repositorySuggestions } from "./project-model.ts";
 import { ProjectAppearancePicker, ProjectStatusPicker } from "./project-pickers.tsx";
 import { ProjectRepositories } from "./project-repositories.tsx";
+import { useProjectLifecycleActions } from "./workspace-projects.ts";
 
 export function NewProjectDialog({
   projects,
@@ -34,8 +35,8 @@ export function NewProjectDialog({
   onClose: () => void;
   onCreate: (project: WorkspaceProject) => void;
 }) {
-  const { workspace, members, currentAccountId, session, canMutate, showInfoToast } =
-    useWorkspaceTasksSession();
+  const { workspace, members, currentAccountId, session, canMutate } = useWorkspaceTasksSession();
+  const { recordProjectCreation } = useProjectLifecycleActions();
   const [icon, setIcon] = useState<string | null>(null);
   const [color, setColor] = useState<WorkspaceColor>("tile-1");
   const [name, setName] = useState("");
@@ -75,7 +76,7 @@ export function NewProjectDialog({
     submitted.current = true;
     const handle = createProjectOptimistically(session, parsed.data, currentAccountId);
     void handle.confirmed.catch(() => undefined);
-    showInfoToast(`Created ${handle.project.name}`);
+    recordProjectCreation(handle.mutationId, handle.project);
     onCreate(handle.project);
   }
 

@@ -547,7 +547,7 @@ function ActiveWorkspaceTasksSyncProvider({
       };
     }
 
-    if (!service) {
+    if (!serviceOrigin) {
       store.setState({
         workspaceId: null,
         session: null,
@@ -560,11 +560,11 @@ function ActiveWorkspaceTasksSyncProvider({
     }
 
     let cancelled = false;
-    rememberSyncedWorkspaceId(service.origin, workspaceId);
+    rememberSyncedWorkspaceId(serviceOrigin, workspaceId);
     const nextSession = openWorkspaceSyncSession({
       workspaceId,
-      serviceOrigin: service.origin,
-      getToken: createSyncTokenProvider(service, bridge),
+      serviceOrigin,
+      getToken: createSyncTokenProvider(new URL(serviceOrigin), bridge),
       collections: workspaceSyncCollections,
       onProgress: (progress) => {
         if (!cancelled) store.setState({ loadProgress: progress });
@@ -631,7 +631,7 @@ function ActiveWorkspaceTasksSyncProvider({
     initialFirstLoad,
     initialProgress,
     initialToast,
-    service,
+    serviceOrigin,
     sessionOverride,
     store,
     workspaceId,

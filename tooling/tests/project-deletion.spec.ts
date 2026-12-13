@@ -1,0 +1,217 @@
+import { createRequire } from "node:module";
+
+import { expect, test, type Page } from "@playwright/test";
+
+import { createTestAccount } from "../../apps/server/test/accounts.ts";
+import { addWorkspaceMember } from "../../apps/server/test/workspaces.ts";
+import { CREATE_TASK_MUTATION } from "../../contexts/tasks/src/contract.ts";
+import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.ts";
+import {
+  CREATE_DOCUMENT_MUTATION,
+  CREATE_PROJECT_MUTATION,
+  projectLinkReference,
+  projectMutationResultSchema,
+  workspaceSchema,
+} from "../../contexts/workspaces/src/contract.ts";
+import { signInAs, startAccountSite } from "./account-fixture.ts";
+import { recordDesignShot } from "./design-shot.ts";
+
+const mod = process.platform === "darwin" ? "Meta" : "Control";
+test.use({
+  viewport: { width: 1440, height: 900 },
+  deviceScaleFactor: process.env.SIGO_DESIGN_SHOTS ? 2 : 1,
+});
+
+async function deleteProject(page: Page) {
+  await page.getByRole("button", { name: "Project actions" }).click();
+  await page.getByRole("menuitem", { name: "Delete Project..." }).click();
+  return page.getByRole("alertdialog", { name: "Delete Payments v2?" });
+}
+
+test("Deleted Project link, restore permissions, Undo, and associated content", async ({
+  browser,
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const site = await startAccountSite();
+  const otherContext = await browser.newContext({ reducedMotion: "reduce" });
+  try {
+    const { service } = site;
+    const db = await service.d1();
+    const owner = await createTestAccount(db, { name: "Leen" });
+    const member = await createTestAccount(db, { name: "Mei" });
+    const guest = await createTestAccount(db, { name: "Sam" });
+    const created = await service.fetch("/v1/workspaces", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${owner.sessionToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ name: "Payments", key: "PAY", color: "tile-1" }),
+    });
+    expect(created.status).toBe(201);
+    const workspace = workspaceSchema.parse(await created.json());
+    await addWorkspaceMember(db, workspace.id, member);
+    await addWorkspaceMember(db, workspace.id, guest, { role: "guest" });
+    const client = createWorkspaceHttpClient({
+      workspaceId: workspace.id,
+      serviceOrigin: service.origin.origin,
+      getToken: () => Promise.resolve(owner.sessionToken),
+    });
+    const mutate = (type: string, payload: unknown) =>
+      client.mutate({ mutationId: crypto.randomUUID(), type, payload });
+    const projectId = crypto.randomUUID();
+    const project = projectMutationResultSchema.parse(
+      (await mutate(CREATE_PROJECT_MUTATION, { id: projectId, name: "Payments v2" })).result,
+    ).project;
+    await mutate(CREATE_TASK_MUTATION, {
+      id: crypto.randomUUID(),
+      title: "Settle card payments",
+      projectId,
+    });
+    await mutate(CREATE_DOCUMENT_MUTATION, {
+      id: crypto.randomUUID(),
+      title: "Settlement notes",
+      projectId,
+    });
+
+    const listUrl = new URL(site.entry);
+    listUrl.searchParams.set("workspaces", workspace.id);
+    listUrl.searchParams.set("tab", "projects");
+    const projectUrl = new URL(listUrl);
+    projectUrl.searchParams.set("project", projectLinkReference(project));
+    const memberPage = await otherContext.newPage();
+    const guestContext = await browser.newContext({ reducedMotion: "reduce" });
+    try {
+      const guestPage = await guestContext.newPage();
+      await page.addInitScript({
+        path: createRequire(import.meta.url).resolve("axe-core/axe.min.js"),
+      });
+      for (const [target, token] of [
+        [page, owner.sessionToken],
+        [memberPage, member.sessionToken],
+        [guestPage, guest.sessionToken],
+      ] as const) {
+        await signInAs(target, service, token);
+        await target.goto(projectUrl.href);
+        await expect(
+          target.getByRole("heading", { name: "Payments v2", exact: true }),
+        ).toBeVisible();
+      }
+      await expect(guestPage.getByRole("button", { name: "Project actions" })).toHaveCount(0);
+
+      const taskPage = await page.context().newPage();
+      await signInAs(taskPage, service, owner.sessionToken);
+      const tasksUrl = new URL(listUrl);
+      tasksUrl.searchParams.delete("tab");
+      await taskPage.goto(tasksUrl.href);
+      const filters = taskPage.getByRole("toolbar", { name: "Filters" });
+      await filters.getByRole("button", { name: "Display" }).click();
+      await taskPage.getByRole("menuitemradio", { name: "Project", exact: true }).click();
+      const taskRow = taskPage.locator('[data-slot="task-row"]');
+      const taskProjectLabel = taskRow.getByRole("button", { name: "Payments v2", exact: true });
+      await expect(taskProjectLabel).toBeVisible();
+
+      const dialog = await deleteProject(memberPage);
+      await expect(dialog.getByText(/^This Project has 1 Task\./)).toBeVisible();
+      await dialog.getByRole("button", { name: "Cancel" }).click();
+      await expect(
+        memberPage.getByRole("heading", { name: "Payments v2", exact: true }),
+      ).toBeVisible();
+      const confirm = await deleteProject(memberPage);
+      await confirm.getByRole("button", { name: "Delete Project" }).click();
+
+      const deleted = page.getByRole("region", { name: "Deleted Project" });
+      await expect(deleted.getByRole("heading", { name: "Payments v2 was deleted" })).toBeVisible();
+      await expect(deleted.getByText(/^Deleted by Mei on/)).toBeVisible();
+      await expect(deleted.locator("time")).toHaveAttribute("datetime", /T/);
+      await expect(
+        guestPage.getByRole("heading", { name: "Payments v2 was deleted" }),
+      ).toBeVisible();
+      await expect(guestPage.getByRole("button", { name: "Restore", exact: true })).toHaveCount(0);
+      await expect(taskPage.getByRole("heading", { name: /^No Project / })).toBeVisible();
+      await expect(taskProjectLabel).toHaveCount(0);
+      await expect(filters.getByRole("button", { name: "Project", exact: true })).toHaveCount(0);
+      await taskPage.getByRole("link", { name: /Settle card payments/ }).click();
+      const breadcrumb = taskPage.getByRole("navigation", { name: "Breadcrumb" });
+      await expect(breadcrumb).not.toContainText("Payments v2");
+      const projectField = taskPage.getByRole("button", { name: "Project", exact: true });
+      await expect(projectField).toBeVisible();
+      await projectField.click();
+      await expect(taskPage.getByRole("menuitemradio", { name: "Payments v2" })).toHaveCount(0);
+      await taskPage.keyboard.press("Escape");
+      const violations = await deleted.evaluate(async (region) => {
+        const axe = Reflect.get(window, "axe") as typeof import("axe-core");
+        const { violations } = await axe.run(region, { runOnly: ["wcag2a", "wcag2aa"] });
+        return violations.map(({ id }) => id);
+      });
+      expect(violations).toEqual([]);
+
+      await memberPage.getByRole("button", { name: /^Undo/ }).click();
+      await expect(page.getByRole("heading", { name: "Payments v2", exact: true })).toBeVisible();
+      await expect(breadcrumb).toContainText("Payments v2");
+      await expect(taskPage.getByRole("button", { name: "Project: Payments v2" })).toBeVisible();
+      await taskPage.close();
+
+      const secondDelete = await deleteProject(memberPage);
+      await secondDelete.getByRole("button", { name: "Delete Project" }).click();
+      await expect(deleted).toBeVisible();
+      if (process.env.SIGO_DESIGN_SHOTS) {
+        for (const width of ["wide", "narrow"] as const) {
+          await page.setViewportSize({ width: width === "wide" ? 1440 : 1100, height: 900 });
+          for (const theme of ["light", "dark"] as const) {
+            await page.emulateMedia({ colorScheme: theme });
+            await recordDesignShot(page, {
+              board: "DeskProjectDetail",
+              state: { state: "deleted", width, platform: "web" },
+              theme,
+            });
+          }
+        }
+      }
+      await deleted.getByRole("link", { name: "Back to Projects" }).click();
+      await expect(
+        page.getByRole("heading", { name: "No Projects in Payments yet" }),
+      ).toBeVisible();
+      await page.keyboard.press(`${mod}+k`);
+      const palette = page.getByRole("dialog", { name: "Command palette" });
+      await palette.getByRole("combobox").fill("Payments v2");
+      await expect(palette.getByRole("option", { name: "Payments v2", exact: true })).toHaveCount(
+        0,
+      );
+      await page.keyboard.press("Escape");
+      await page.goto(projectUrl.href);
+      await deleted.getByRole("button", { name: "Restore", exact: true }).click();
+      await expect(page.getByRole("complementary", { name: "Activity" })).toContainText(
+        "Leen restored the Project",
+      );
+      await page.keyboard.press(`${mod}+z`);
+      await expect(deleted).toBeVisible();
+      await deleted.getByRole("button", { name: "Restore", exact: true }).click();
+      await page.getByRole("tab", { name: "Tasks 1" }).click();
+      await expect(page.getByText("Settle card payments", { exact: true })).toBeVisible();
+      await page.getByRole("tab", { name: "Documents 1" }).click();
+      await expect(page.getByRole("link", { name: "Settlement notes" })).toBeVisible();
+
+      await page.getByRole("link", { name: "Projects", exact: true }).click();
+      await page.getByRole("button", { name: "New Project", exact: true }).click();
+      const form = page.getByRole("dialog", { name: "New Project" });
+      await form.getByRole("textbox", { name: "Project name" }).fill("Undo this Project");
+      await form.getByRole("button", { name: "Create Project" }).click();
+      await expect(
+        page.getByRole("heading", { name: "Undo this Project", exact: true }),
+      ).toBeVisible();
+      await page.getByRole("button", { name: /^Undo/ }).click();
+      await expect(
+        page.getByRole("heading", { name: "Undo this Project was deleted" }),
+      ).toBeVisible();
+      await page.getByRole("link", { name: "Back to Projects" }).click();
+      await expect(page.locator('[data-slot="project-row"]')).toHaveCount(1);
+    } finally {
+      await guestContext.close();
+    }
+  } finally {
+    await otherContext.close();
+    await site.dispose();
+  }
+});

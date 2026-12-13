@@ -203,6 +203,17 @@ function createCollabTestTaskModule(): WorkspaceContentModule {
 }
 
 export class WorkspaceStore extends BaseServerWorkspaceStore {
+  private clockOffsetMs = 0;
+
+  protected override now(): number {
+    return super.now() + this.clockOffsetMs;
+  }
+
+  async advanceAlarm(ms: number): Promise<void> {
+    this.clockOffsetMs += ms;
+    await this.alarm();
+  }
+
   protected override contentModules(
     env: WorkspaceStoreBindings,
   ): readonly WorkspaceContentModule[] {
@@ -223,6 +234,19 @@ export class WorkspaceStore extends BaseServerWorkspaceStore {
 
 export class CollabRoom extends BaseServerCollabRoom {
   private lifecycleRpcCount = 0;
+  private pendingPurgeFailure = false;
+
+  failNextPurge(): void {
+    this.pendingPurgeFailure = true;
+  }
+
+  override async purgeStorage(): Promise<void> {
+    if (this.pendingPurgeFailure) {
+      this.pendingPurgeFailure = false;
+      throw new Error("Planned room purge failure.");
+    }
+    await super.purgeStorage();
+  }
 
   protected override snapshotDebounceMs(): number {
     return 150;
@@ -267,6 +291,32 @@ interface Env extends ApiEnv {
 export default {
   async fetch(request, env, context) {
     const url = new URL(request.url);
+    if (url.pathname === "/__test/advance-alarm" && request.method === "POST") {
+      const workspaceId = url.searchParams.get("workspaceId");
+      const ms = Number(url.searchParams.get("ms"));
+      if (!workspaceId || !Number.isSafeInteger(ms) || ms <= 0) {
+        return Response.json({ error: "missing_params" }, { status: 400 });
+      }
+      await (
+        env.WORKSPACE_STORE.getByName(workspaceId) as unknown as {
+          advanceAlarm(ms: number): Promise<void>;
+        }
+      ).advanceAlarm(ms);
+      return Response.json({ advanced: true });
+    }
+    if (url.pathname === "/__test/fail-next-room-purge" && request.method === "POST") {
+      const workspaceId = url.searchParams.get("workspaceId");
+      const roomId = url.searchParams.get("roomId");
+      if (!workspaceId || !roomId) {
+        return Response.json({ error: "missing_params" }, { status: 400 });
+      }
+      await (
+        env.COLLAB_ROOM.getByName(formatCollabRoomObjectName(workspaceId, roomId)) as unknown as {
+          failNextPurge(): Promise<void>;
+        }
+      ).failNextPurge();
+      return Response.json({ scheduled: true });
+    }
     if (url.pathname === "/__test/room-has-state") {
       const workspaceId = url.searchParams.get("workspaceId");
       const roomId = url.searchParams.get("roomId");

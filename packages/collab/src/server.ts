@@ -730,14 +730,15 @@ export class CollabRevisionStore {
       const parsed = r2KeyRowSchema.parse(raw);
       if (parsed.r2_key) keys.push(parsed.r2_key);
     }
+    if (this.blobStorage) {
+      const storage = this.blobStorage;
+      await Promise.all(keys.map((key) => storage.delete(key)));
+    }
     this.store.run(
       "DELETE FROM collab_revisions WHERE entity_type = ? AND entity_id = ?",
       entityType,
       entityId,
     );
-    if (this.blobStorage) {
-      await Promise.all(keys.map((key) => this.blobStorage!.delete(key)));
-    }
   }
 
   async purgeAllRevisions(): Promise<void> {

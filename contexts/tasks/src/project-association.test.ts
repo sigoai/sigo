@@ -1,11 +1,19 @@
 import { openNodeSqliteStore } from "@sigo/sqlite-store";
 import {
+  CREATE_DOCUMENT_MUTATION,
   CREATE_PROJECT_MUTATION,
+  DELETE_PROJECT_MUTATION,
+  DOCUMENTS_COLLECTION,
+  RESTORE_PROJECT_MUTATION,
   PROJECTS_COLLECTION,
   PROJECT_EVENTS_COLLECTION,
   UPDATE_PROJECT_MUTATION,
 } from "@sigo/workspaces/contract";
-import { WorkspaceStoreKernel, createProjectsWorkspaceModule } from "@sigo/workspaces/server";
+import {
+  WorkspaceStoreKernel,
+  createProjectsWorkspaceModule,
+  createWorkspaceDocumentsModule,
+} from "@sigo/workspaces/server";
 import { expect, it } from "vitest";
 
 import {
@@ -26,7 +34,11 @@ async function createHarness() {
   const kernel = new WorkspaceStoreKernel({
     store,
     now: () => now,
-    modules: [createTasksWorkspaceModule(), createProjectsWorkspaceModule()],
+    modules: [
+      createTasksWorkspaceModule(),
+      createProjectsWorkspaceModule(),
+      createWorkspaceDocumentsModule(),
+    ],
   });
   await kernel.applyRosterSnapshot({
     workspaceId: "workspace",
@@ -210,6 +222,78 @@ it("keeps Project membership when the parent Task is purged", async () => {
           payload: { id: "child", parentTaskId: null, projectId },
         },
       ],
+    });
+  } finally {
+    h.store.close();
+  }
+});
+
+it("keeps Task and Document links while a Project is deleted and clears them on purge", async () => {
+  const h = await createHarness();
+  const documentId = "a186be71-700c-4b1b-bfc2-d6dc5e21da7d";
+  try {
+    await h.mutate(CREATE_PROJECT_MUTATION, { id: projectId, name: "Payments" });
+    await h.mutate(CREATE_TASK_MUTATION, { id: "root", title: "Settle cards", projectId });
+    await h.mutate(CREATE_TASK_MUTATION, {
+      id: "child",
+      title: "Check fees",
+      parentTaskId: "root",
+    });
+    await h.mutate(CREATE_DOCUMENT_MUTATION, { id: documentId, title: "Payment notes", projectId });
+
+    const deleted = await h.mutate(DELETE_PROJECT_MUTATION, { id: projectId });
+    expect(deleted.changes.map(({ collection }) => collection)).toEqual([
+      PROJECTS_COLLECTION,
+      PROJECT_EVENTS_COLLECTION,
+    ]);
+    await expect(
+      h.mutate(CREATE_TASK_MUTATION, { id: "new-task", title: "New Task", projectId }),
+    ).rejects.toThrow("Choose an active Project in this Workspace.");
+    await expect(
+      h.mutate(UPDATE_TASK_MUTATION, { id: "root", title: "Settle all cards" }),
+    ).resolves.toMatchObject({ result: { task: { projectId } } });
+    await h.mutate(RESTORE_PROJECT_MUTATION, { id: projectId });
+    expect(await h.kernel.pull({ accountId, sinceSeq: 0 })).toMatchObject({
+      mode: "snapshot",
+      collections: expect.arrayContaining([
+        {
+          collection: TASKS_COLLECTION,
+          items: expect.arrayContaining([
+            expect.objectContaining({ id: "root", projectId }),
+            expect.objectContaining({ id: "child", projectId }),
+          ]),
+        },
+        {
+          collection: DOCUMENTS_COLLECTION,
+          items: [expect.objectContaining({ id: documentId, projectId })],
+        },
+      ]),
+    });
+
+    const deletedAgain = await h.mutate(DELETE_PROJECT_MUTATION, { id: projectId });
+    h.advance(TASK_RESTORE_WINDOW_MS);
+    await h.kernel.onAlarm();
+    expect(await h.kernel.pull({ accountId, sinceSeq: deletedAgain.seq })).toMatchObject({
+      mode: "delta",
+      changes: expect.arrayContaining([
+        expect.objectContaining({
+          collection: TASKS_COLLECTION,
+          payload: expect.objectContaining({ id: "root", projectId: null }),
+        }),
+        expect.objectContaining({
+          collection: TASKS_COLLECTION,
+          payload: expect.objectContaining({ id: "child", projectId: null }),
+        }),
+        expect.objectContaining({
+          collection: DOCUMENTS_COLLECTION,
+          payload: expect.objectContaining({ id: documentId, projectId: null }),
+        }),
+        expect.objectContaining({
+          collection: PROJECTS_COLLECTION,
+          entityId: projectId,
+          op: "delete",
+        }),
+      ]),
     });
   } finally {
     h.store.close();

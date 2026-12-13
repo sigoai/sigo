@@ -48,6 +48,8 @@ export {
 
 export {
   createProjectOptimistically,
+  deleteProjectOptimistically,
+  restoreProjectOptimistically,
   resolveProjectByWorkspaceKey,
   updateProjectOptimistically,
 } from "./client/project-client.ts";
