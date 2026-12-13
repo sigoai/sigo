@@ -41,7 +41,7 @@ export interface CertifiedChannelOptions {
   carrier(signal: AbortSignal): Carrier;
   enrollment?(signal: AbortSignal): Promise<ChannelEnrollment>;
   /** Redeems the scanned ticket after verifying the Host reply, including for a Trusted device. */
-  redeemTicket?(session: Session, signal: AbortSignal): Promise<void>;
+  readonly redeemTicket?: (session: Session, signal: AbortSignal) => Promise<void>;
 }
 
 /** Each attempt verifies the pinned key before dialing and handles at most one signed replacement. */

@@ -24,7 +24,7 @@ export interface ChannelGrantOptions {
   readonly issueGrant: GrantIssuer;
   readonly label?: DeviceLabel;
   pending?(review: WaitingApproval, cancel: (signal: AbortSignal) => Promise<void>): void;
-  approvalChanged?(status: ApprovalStatus): void;
+  readonly approvalChanged?: (status: ApprovalStatus) => void;
 }
 
 /** Starts acquiring a grant immediately; authenticating the Host reply gates the only redemption attempt. */

@@ -16,6 +16,7 @@ export {
   type ChannelEnrollment,
 } from "./certified-channel.ts";
 export { openRelayCarrier } from "./connect-relay-v2.ts";
+export { RelayCloseError } from "./data-carrier.ts";
 export type { DeviceSigner as ChannelDeviceSigner } from "@sigo/secure-channel";
 export {
   createLoopbackChannelCarrier,
@@ -29,4 +30,4 @@ export {
   type ChannelResponseHead,
 } from "./channel-stream.ts";
 export type { ChannelTopic, TopicPublication, TopicState } from "./topic.ts";
-export type { RelayPhase } from "./timing.ts";
+export { markPhase, measureTopic, type RelayPhase } from "./timing.ts";

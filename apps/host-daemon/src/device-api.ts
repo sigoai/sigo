@@ -252,7 +252,7 @@ const logout: DeviceHandler = async ({
   if (channel && !channel.active()) {
     if (!approvalRequest.safeParse(await readJson(request)).success)
       return reject(response, 400, "invalid_request");
-    if (!channel.cancelPendingApproval()) return reject(response, 401, "session_required");
+    if (!(await channel.cancelPendingApproval())) return reject(response, 401, "session_required");
     return send(response, 200, { disconnected: true });
   }
   if (channel) channel.disconnect();

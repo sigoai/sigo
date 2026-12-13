@@ -226,10 +226,11 @@ export function createChannelAcceptor(options: ChannelAcceptorOptions): {
           }
           return result;
         },
-        cancelPendingApproval() {
+        async cancelPendingApproval() {
           if (!authenticated || !pendingSession || trusted || lifetime.aborted) return false;
-          options.access.disconnect(pendingSession);
+          const canceled = pendingSession;
           pendingSession = undefined;
+          await options.access.disconnect(canceled);
           return true;
         },
         disconnect: () => channel.abort(),
