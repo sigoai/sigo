@@ -80,7 +80,7 @@ async function discoverProjects() {
     const { config, directory } = project;
     if (
       path.resolve(path.dirname(config)) !== directory ||
-      path.basename(config) !== "vitest.config.ts"
+      !/^vitest(?:\.[a-z-]+)?\.config\.ts$/.test(path.basename(config))
     ) {
       throw new Error(`${config}: expected Vitest to run from its config directory`);
     }
@@ -93,18 +93,19 @@ async function discoverProjects() {
       ? `//#test:${name}`
       : `${packageManifest.parse(JSON.parse(readFileSync(path.join(directory, "package.json"), "utf8"))).name}#test`;
     const command = rootProject ? `vitest run --project ${name}` : "vitest run";
-    const key = JSON.stringify([config, name]);
-    const entry = projects.get(key) ?? {
+    const entry = projects.get(taskId) ?? {
       taskId,
       name,
+      names: new Set(),
       directory,
       command,
       files: [],
       instances: [],
     };
+    entry.names.add(name);
     entry.files.push(...project.files);
     entry.instances.push(project);
-    projects.set(key, entry);
+    projects.set(taskId, entry);
   }
   return [...projects.values()];
 }
@@ -160,6 +161,7 @@ const laneByTask = new Map([
   ["@sigo/self-host#test", "integration"],
   ["@sigo/turbo-cache#test", "integration"],
   ["//#test:artifacts", "integration"],
+  ["@sigo/secure-channel#test", "browser"],
   ["@sigo/terminal-renderer#test", "browser"],
   ["@sigo/terminal-view#test", "browser"],
   ["@sigo/terminal-vt#test", "browser"],
@@ -205,7 +207,7 @@ async function auditUnitProjects(testTasks, allTasks) {
   ]) {
     const laneProjects = activeProjects
       .filter((project) => unitLane(project) === lane)
-      .map(({ name }) => name);
+      .flatMap(({ names }) => Array.from(names));
     const expected = unitSuiteProjects[key];
     if (
       !new Set(laneProjects).isSubsetOf(new Set(expected)) ||
@@ -240,7 +242,7 @@ async function auditUnitProjects(testTasks, allTasks) {
   if (problems.length > 0) {
     throw new Error(`Turbo test coverage failed:\n${problems.join("\n")}`);
   }
-  console.log(`Turbo test coverage: ${projects.length} projects, ${files.length} unit files.`);
+  console.log(`Turbo test coverage: ${projects.length} tasks, ${files.length} unit files.`);
 }
 
 async function main(args) {

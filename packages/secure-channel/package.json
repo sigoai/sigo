@@ -1,0 +1,32 @@
+{
+  "name": "@sigo/secure-channel",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "@sigo/source": "./src/index.ts",
+      "types": "./src/index.ts",
+      "import": "./dist/index.js"
+    },
+    "./limits": {
+      "@sigo/source": "./src/limits.ts",
+      "types": "./src/limits.ts",
+      "import": "./dist/limits.js"
+    }
+  },
+  "scripts": {
+    "build": "tsdown",
+    "test": "vitest run",
+    "types:check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "fflate": "0.8.3"
+  },
+  "devDependencies": {
+    "@sigo/typescript-config": "workspace:*",
+    "@vitest/browser-playwright": "5.1.1",
+    "playwright": "1.65.1",
+    "vitest": "5.1.1"
+  }
+}
