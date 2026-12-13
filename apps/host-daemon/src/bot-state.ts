@@ -5,6 +5,8 @@ import type { DatabaseSync } from "node:sqlite";
 import { openSqliteReader, type SqliteStore } from "@sigo/sqlite-store";
 import { z } from "zod";
 
+import type { RuntimeQuotaWindow } from "./runtime-worker-contract.ts";
+
 /** Authoritative Bot runtime store (Bots, Skills, Connectors, Model access, Routines) inside the Host daemon state directory. */
 export function botsSqlitePath(stateDirectory: string): string {
   return join(stateDirectory, "bots.sqlite");
@@ -35,13 +37,6 @@ const botIdRowSchema = z.object({
 
 const botIdListSchema = z.array(z.string());
 
-export interface PersistedQuotaWindow {
-  readonly subscriptionKey: string;
-  readonly exhaustedAt?: number | undefined;
-  readonly resetsAt: number | null;
-  readonly probeCount: number;
-}
-
 export interface BotRuntimeDemand {
   /** True when persisted state requires Runtime to wake immediately. */
   readonly wakeNow: boolean;
@@ -52,14 +47,44 @@ export interface BotRuntimeDemand {
   /** True if any enabled webhook routine endpoint has not yet been registered on Relay. */
   readonly hasUnregisteredWebhookRoutes: boolean;
   /** Exhausted quota windows persisted in `bots.sqlite`. */
-  readonly exhaustedQuotaWindows: readonly PersistedQuotaWindow[];
+  readonly exhaustedQuotaWindows: readonly RuntimeQuotaWindow[];
   /** True if `bots.sqlite` could not be opened or queried cleanly. */
   readonly unreadable: boolean;
 }
 
-function minWake(current: number | null, candidate: number | null | undefined): number | null {
+/** Return the earlier finite wake timestamp, ignoring null/undefined/non-finite candidates. */
+export function minWake(
+  current: number | null,
+  candidate: number | null | undefined,
+): number | null {
   if (candidate === null || candidate === undefined || !Number.isFinite(candidate)) return current;
   return current === null ? candidate : Math.min(current, candidate);
+}
+
+function queuedDeliveryBotIdsSql(hasBotsTable: boolean): string {
+  return hasBotsTable
+    ? `SELECT DISTINCT d.bot_id FROM routine_inbound_deliveries d
+       JOIN routine_routines r ON r.id = d.routine_id
+       LEFT JOIN bot_bots b ON b.id = d.bot_id
+       WHERE d.status = 'queued'
+         AND r.enabled = 1
+         AND (b.id IS NULL OR b.status <> 'paused')`
+    : `SELECT DISTINCT d.bot_id FROM routine_inbound_deliveries d
+       JOIN routine_routines r ON r.id = d.routine_id
+       WHERE d.status = 'queued' AND r.enabled = 1`;
+}
+
+function hasDeliverableQueuedDelivery(
+  queuedRows: readonly unknown[],
+  exhaustedBotIds: ReadonlySet<string>,
+): boolean {
+  for (const raw of queuedRows) {
+    const parsed = botIdRowSchema.safeParse(raw);
+    if (parsed.success && !exhaustedBotIds.has(parsed.data.bot_id)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function parseAffectedBotIds(raw: string | undefined): string[] {
@@ -68,6 +93,7 @@ function parseAffectedBotIds(raw: string | undefined): string[] {
     const parsed = botIdListSchema.safeParse(JSON.parse(raw));
     return parsed.success ? parsed.data : [];
   } catch {
+    // Malformed legacy JSON in affected_bot_ids_json should not abort demand inspection.
     return [];
   }
 }
@@ -95,6 +121,7 @@ export function inspectBotRuntimeDemand(
   try {
     db = openSqliteReader(path);
   } catch {
+    // Fail open by requesting a Runtime wake so unreadable/locked SQLite surfaces through normal startup.
     return {
       wakeNow: true,
       nextWakeAt: null,
@@ -111,7 +138,7 @@ export function inspectBotRuntimeDemand(
     let nextWakeAt: number | null = null;
     let hasWebhookEndpoints = false;
     let hasUnregisteredWebhookRoutes = false;
-    const exhaustedQuotaWindows: PersistedQuotaWindow[] = [];
+    const exhaustedQuotaWindows: RuntimeQuotaWindow[] = [];
     const quotaExhaustedBotIds = new Set<string>();
 
     if (hasTable(db, "bot_turns")) {
@@ -229,23 +256,9 @@ export function inspectBotRuntimeDemand(
       }
 
       if (hasTable(db, "routine_inbound_deliveries")) {
-        const queuedSql = hasBotsTable
-          ? `SELECT DISTINCT d.bot_id FROM routine_inbound_deliveries d
-             JOIN routine_routines r ON r.id = d.routine_id
-             LEFT JOIN bot_bots b ON b.id = d.bot_id
-             WHERE d.status = 'queued'
-               AND r.enabled = 1
-               AND (b.id IS NULL OR b.status <> 'paused')`
-          : `SELECT DISTINCT d.bot_id FROM routine_inbound_deliveries d
-             JOIN routine_routines r ON r.id = d.routine_id
-             WHERE d.status = 'queued' AND r.enabled = 1`;
-        const queuedRows = db.prepare(queuedSql).all();
-        for (const raw of queuedRows) {
-          const parsed = botIdRowSchema.safeParse(raw);
-          if (parsed.success && !quotaExhaustedBotIds.has(parsed.data.bot_id)) {
-            wakeNow = true;
-            break;
-          }
+        const queuedRows = db.prepare(queuedDeliveryBotIdsSql(hasBotsTable)).all();
+        if (hasDeliverableQueuedDelivery(queuedRows, quotaExhaustedBotIds)) {
+          wakeNow = true;
         }
       }
     }
@@ -259,6 +272,7 @@ export function inspectBotRuntimeDemand(
       unreadable: false,
     };
   } catch {
+    // Fail open on query/schema errors so Runtime wakes and handles migrations or surfaces the corruption.
     return {
       wakeNow: true,
       nextWakeAt: null,
@@ -282,21 +296,8 @@ export function hasPendingDurableRuntimeWork(
   if (sqlite.get("SELECT 1 FROM bot_engine_outbox WHERE status = 'pending' LIMIT 1")) {
     return true;
   }
-  const queuedRows = sqlite.all(
-    `SELECT DISTINCT d.bot_id FROM routine_inbound_deliveries d
-     JOIN routine_routines r ON r.id = d.routine_id
-     LEFT JOIN bot_bots b ON b.id = d.bot_id
-     WHERE d.status = 'queued'
-       AND r.enabled = 1
-       AND (b.id IS NULL OR b.status <> 'paused')`,
-  );
-  for (const raw of queuedRows) {
-    const parsed = botIdRowSchema.safeParse(raw);
-    if (parsed.success && !exhaustedBotIds.has(parsed.data.bot_id)) {
-      return true;
-    }
-  }
-  return false;
+  const queuedRows = sqlite.all(queuedDeliveryBotIdsSql(true));
+  return hasDeliverableQueuedDelivery(queuedRows, exhaustedBotIds);
 }
 
 /**
@@ -312,6 +313,7 @@ export function botRuntimeNeededAtBoot(stateDirectory: string): boolean {
   try {
     db = openSqliteReader(path);
   } catch {
+    // Unreadable database falls back to eager boot so startup reports the error.
     return true;
   }
   try {
@@ -324,6 +326,7 @@ export function botRuntimeNeededAtBoot(stateDirectory: string): boolean {
       db.prepare("SELECT 1 FROM routine_routines WHERE enabled = 1 LIMIT 1").get() !== undefined
     );
   } catch {
+    // Query failure falls back to eager boot so startup runs migrations or reports the error.
     return true;
   } finally {
     db.close();

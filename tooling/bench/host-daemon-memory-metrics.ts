@@ -50,6 +50,16 @@ export const memorySampleSchema = z.object({
 });
 export type MemorySample = z.infer<typeof memorySampleSchema>;
 
+export const numericDistributionStatsSchema = z.object({
+  count: z.number().int().nonnegative(),
+  min: z.number().nonnegative().nullable(),
+  p50: z.number().nonnegative().nullable(),
+  p95: z.number().nonnegative().nullable(),
+  max: z.number().nonnegative().nullable(),
+  samples: z.array(z.number().nonnegative()),
+});
+export type NumericDistributionStats = z.infer<typeof numericDistributionStatsSchema>;
+
 export const latencyStatsSchema = z.object({
   count: z.number().int().nonnegative(),
   minMs: z.number().nonnegative().nullable(),
@@ -84,12 +94,14 @@ export const hostDaemonBenchmarkRunSchema = z.object({
     workbenchClosed: z.object({
       idle: memorySampleSchema,
       sampleCount: z.number().int().positive(),
+      settleElapsedMs: z.number().nonnegative().optional(),
     }),
     backgroundConfiguredIdle: z.object({
       botsCount: z.number().int().nonnegative(),
       routinesCount: z.number().int().nonnegative(),
       idle: memorySampleSchema,
       sampleCount: z.number().int().positive(),
+      settleElapsedMs: z.number().nonnegative().optional(),
     }),
     workspaceOutboxPending: z.object({
       queuedMutations: z.number().int().nonnegative(),
@@ -97,6 +109,7 @@ export const hostDaemonBenchmarkRunSchema = z.object({
       drainElapsedMs: z.number().nonnegative().nullable(),
       beforeDrain: memorySampleSchema,
       afterDrain: memorySampleSchema,
+      peakPrimaryMiB: z.number().nonnegative().optional(),
       peakRssMiB: z.number().nonnegative(),
     }),
     sustainedOutput: z.object({
@@ -135,26 +148,27 @@ export type HostDaemonBenchmarkRun = z.infer<typeof hostDaemonBenchmarkRunSchema
 const buildSummarySchema = z.object({
   runCount: z.number().int().positive(),
   workbenchClosed: z.object({
-    processes: latencyStatsSchema,
-    primaryMiB: latencyStatsSchema,
-    rssMiB: latencyStatsSchema,
+    processes: numericDistributionStatsSchema,
+    primaryMiB: numericDistributionStatsSchema,
+    rssMiB: numericDistributionStatsSchema,
   }),
   backgroundConfiguredIdle: z.object({
-    processes: latencyStatsSchema,
-    primaryMiB: latencyStatsSchema,
-    rssMiB: latencyStatsSchema,
+    processes: numericDistributionStatsSchema,
+    primaryMiB: numericDistributionStatsSchema,
+    rssMiB: numericDistributionStatsSchema,
   }),
   workspaceOutboxPending: z.object({
-    beforeDrainPrimaryMiB: latencyStatsSchema,
-    afterDrainPrimaryMiB: latencyStatsSchema,
-    peakRssMiB: latencyStatsSchema,
+    beforeDrainPrimaryMiB: numericDistributionStatsSchema,
+    afterDrainPrimaryMiB: numericDistributionStatsSchema,
+    peakPrimaryMiB: numericDistributionStatsSchema,
+    peakRssMiB: numericDistributionStatsSchema,
     drainElapsedMs: latencyStatsSchema,
     allDrainedWithoutWorkbench: z.boolean(),
   }),
   sustainedOutput: z.object({
-    loadedPrimaryMiB: latencyStatsSchema,
-    peakPrimaryMiB: latencyStatsSchema,
-    peakRssMiB: latencyStatsSchema,
+    loadedPrimaryMiB: numericDistributionStatsSchema,
+    peakPrimaryMiB: numericDistributionStatsSchema,
+    peakRssMiB: numericDistributionStatsSchema,
     localInputReceiptMs: latencyStatsSchema,
     relayInputReceiptMs: latencyStatsSchema,
   }),
@@ -190,10 +204,21 @@ const restartDefinitionSchema = z.object({
   enforcement: z.enum(["record_only", "enforced"]),
 });
 
-const buildMetadataSchema = z.object({
+export const buildMetadataSchema = z.object({
   label: buildLabelSchema,
-  executablePath: z.string().min(1),
+  binaryPath: z.string().min(1),
   executableBytes: z.number().int().positive(),
+  appVersion: z.string().min(1).nullable(),
+  bunVersion: z.string().min(1).nullable(),
+  versionOutput: z.string().min(1).nullable(),
+});
+export type BuildMetadata = z.infer<typeof buildMetadataSchema>;
+
+const idleSettleConfigSchema = z.object({
+  runtimeIdleMs: z.number().int().positive(),
+  replicaIdleMs: z.number().int().positive(),
+  stableWindowMs: z.number().int().positive(),
+  maxWaitMs: z.number().int().positive(),
 });
 
 export const hostDaemonBenchmarkReportSchema = z.object({
@@ -216,6 +241,7 @@ export const hostDaemonBenchmarkReportSchema = z.object({
     memoryMetric: primaryMemoryMetricSchema,
     memoryDefinition: z.string().min(1),
     percentileMethod: z.literal("nearest_rank"),
+    idleSettle: idleSettleConfigSchema.optional(),
     inputReceiptDefinition: z.object({
       startPoint: z.string().min(1),
       endPoint: z.string().min(1),
@@ -318,16 +344,16 @@ export function parseSmapsRollup(output: string): SmapsRollupSummary | null {
   };
 }
 
-/** Compute nearest-rank p50, p95, min, and max matching `tooling/bench/relay-measure.ts`. */
-export function computeLatencyStats(samples: readonly number[]): LatencyStats {
+/** Compute nearest-rank p50, p95, min, and max for unitless/MiB/count distributions. */
+export function computeNumericStats(samples: readonly number[]): NumericDistributionStats {
   if (samples.length === 0) {
     return {
       count: 0,
-      minMs: null,
-      p50Ms: null,
-      p95Ms: null,
-      maxMs: null,
-      samplesMs: [],
+      min: null,
+      p50: null,
+      p95: null,
+      max: null,
+      samples: [],
     };
   }
   const sorted = samples.toSorted((a, b) => a - b);
@@ -340,11 +366,24 @@ export function computeLatencyStats(samples: readonly number[]): LatencyStats {
   };
   return {
     count: sorted.length,
-    minMs: roundTwo(sorted[0] ?? 0),
-    p50Ms: roundTwo(rank(0.5)),
-    p95Ms: roundTwo(rank(0.95)),
-    maxMs: roundTwo(sorted[sorted.length - 1] ?? 0),
-    samplesMs: samples.map(roundTwo),
+    min: roundTwo(sorted[0] ?? 0),
+    p50: roundTwo(rank(0.5)),
+    p95: roundTwo(rank(0.95)),
+    max: roundTwo(sorted[sorted.length - 1] ?? 0),
+    samples: samples.map(roundTwo),
+  };
+}
+
+/** Compute nearest-rank p50, p95, min, and max in milliseconds matching `tooling/bench/relay-measure.ts`. */
+export function computeLatencyStats(samples: readonly number[]): LatencyStats {
+  const stats = computeNumericStats(samples);
+  return {
+    count: stats.count,
+    minMs: stats.min,
+    p50Ms: stats.p50,
+    p95Ms: stats.p95,
+    maxMs: stats.max,
+    samplesMs: stats.samples,
   };
 }
 
@@ -390,33 +429,40 @@ function summarizeBuildRuns(runs: readonly HostDaemonBenchmarkRun[]): BuildBench
   return {
     runCount: runs.length,
     workbenchClosed: {
-      processes: computeLatencyStats(
+      processes: computeNumericStats(
         runs.map((run) => run.scenarios.workbenchClosed.idle.processes),
       ),
-      primaryMiB: computeLatencyStats(
+      primaryMiB: computeNumericStats(
         runs.map((run) => run.scenarios.workbenchClosed.idle.primaryMiB),
       ),
-      rssMiB: computeLatencyStats(runs.map((run) => run.scenarios.workbenchClosed.idle.rssMiB)),
+      rssMiB: computeNumericStats(runs.map((run) => run.scenarios.workbenchClosed.idle.rssMiB)),
     },
     backgroundConfiguredIdle: {
-      processes: computeLatencyStats(
+      processes: computeNumericStats(
         runs.map((run) => run.scenarios.backgroundConfiguredIdle.idle.processes),
       ),
-      primaryMiB: computeLatencyStats(
+      primaryMiB: computeNumericStats(
         runs.map((run) => run.scenarios.backgroundConfiguredIdle.idle.primaryMiB),
       ),
-      rssMiB: computeLatencyStats(
+      rssMiB: computeNumericStats(
         runs.map((run) => run.scenarios.backgroundConfiguredIdle.idle.rssMiB),
       ),
     },
     workspaceOutboxPending: {
-      beforeDrainPrimaryMiB: computeLatencyStats(
+      beforeDrainPrimaryMiB: computeNumericStats(
         runs.map((run) => run.scenarios.workspaceOutboxPending.beforeDrain.primaryMiB),
       ),
-      afterDrainPrimaryMiB: computeLatencyStats(
+      afterDrainPrimaryMiB: computeNumericStats(
         runs.map((run) => run.scenarios.workspaceOutboxPending.afterDrain.primaryMiB),
       ),
-      peakRssMiB: computeLatencyStats(
+      peakPrimaryMiB: computeNumericStats(
+        runs.flatMap((run) =>
+          run.scenarios.workspaceOutboxPending.peakPrimaryMiB === undefined
+            ? []
+            : [run.scenarios.workspaceOutboxPending.peakPrimaryMiB],
+        ),
+      ),
+      peakRssMiB: computeNumericStats(
         runs.map((run) => run.scenarios.workspaceOutboxPending.peakRssMiB),
       ),
       drainElapsedMs: computeLatencyStats(
@@ -431,13 +477,13 @@ function summarizeBuildRuns(runs: readonly HostDaemonBenchmarkRun[]): BuildBench
       ),
     },
     sustainedOutput: {
-      loadedPrimaryMiB: computeLatencyStats(
+      loadedPrimaryMiB: computeNumericStats(
         runs.map((run) => run.scenarios.sustainedOutput.loaded.primaryMiB),
       ),
-      peakPrimaryMiB: computeLatencyStats(
+      peakPrimaryMiB: computeNumericStats(
         runs.map((run) => run.scenarios.sustainedOutput.peakMemory.primaryMiB),
       ),
-      peakRssMiB: computeLatencyStats(
+      peakRssMiB: computeNumericStats(
         runs.map((run) => run.scenarios.sustainedOutput.peakMemory.rssMiB),
       ),
       localInputReceiptMs: computeLatencyStats(

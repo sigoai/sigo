@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
 import {
@@ -5,6 +7,7 @@ import {
   buildRunSchedule,
   collectProcessTree,
   computeLatencyStats,
+  computeNumericStats,
   formatBenchmarkReportMarkdown,
   hostDaemonBenchmarkReportSchema,
   parseBenchmarkConfig,
@@ -141,6 +144,15 @@ describe("computeLatencyStats (nearest-rank percentiles)", () => {
       maxMs: 4.25,
       samplesMs: [4.25],
     });
+
+    expect(computeNumericStats([12.4, 8.2, 19.8])).toEqual({
+      count: 3,
+      min: 8.2,
+      p50: 12.4,
+      p95: 19.8,
+      max: 19.8,
+      samples: [12.4, 8.2, 19.8],
+    });
   });
 });
 
@@ -194,6 +206,7 @@ describe("hostDaemonBenchmarkReportSchema and Markdown formatter", () => {
         drainElapsedMs: 420.5,
         beforeDrain: { ...sampleMemory, primaryMiB: 262.4 },
         afterDrain: { ...sampleMemory, primaryMiB: 258.0 },
+        peakPrimaryMiB: 270.6,
         peakRssMiB: 330.1,
       },
       sustainedOutput: {
@@ -309,8 +322,11 @@ describe("hostDaemonBenchmarkReportSchema and Markdown formatter", () => {
       builds: {
         baseline: {
           label: "baseline",
-          executablePath: "/tmp/sigo",
+          binaryPath: "apps/cli/dist-bin/sigo",
           executableBytes: 117_000_000,
+          appVersion: "0.0.0",
+          bunVersion: "1.4.5",
+          versionOutput: "0.0.0",
         },
       },
       runs: [sampleRun],
@@ -318,17 +334,32 @@ describe("hostDaemonBenchmarkReportSchema and Markdown formatter", () => {
     };
 
     const parsed = hostDaemonBenchmarkReportSchema.parse(report);
-    expect(parsed.summary.baseline?.workbenchClosed.primaryMiB.p50Ms).toBe(248.5);
+    expect(parsed.summary.baseline?.workbenchClosed.primaryMiB.p50).toBe(248.5);
+    expect(parsed.summary.baseline?.workspaceOutboxPending.peakPrimaryMiB.p50).toBe(270.6);
     expect(parsed.summary.baseline?.realClientAutoReconnect.local.recoveredCount).toBe(0);
     expect(parsed.summary.baseline?.realClientAutoReconnect.relay.recoveredCount).toBe(1);
 
     const markdown = formatBenchmarkReportMarkdown(parsed);
     expect(markdown).toContain("macOS physical footprint");
+    expect(markdown).toContain("270.6 MiB");
     expect(markdown).toContain("Real client auto-reconnect");
     expect(markdown).toContain("Script explicit reattach");
     expect(markdown).toContain("record-only");
     expect(markdown).toContain("auth_lost");
     expect(markdown).toContain("3420.50 ms");
+  });
+
+  it("validates the committed macOS baseline JSON artifact against the report schema", () => {
+    const raw = readFileSync(
+      new URL(
+        "../../docs/research/data/host-daemon-memory-baseline-darwin-arm64.json",
+        import.meta.url,
+      ),
+      "utf8",
+    );
+    const parsed = hostDaemonBenchmarkReportSchema.parse(JSON.parse(raw));
+    expect(parsed.builds.baseline.bunVersion).toBe("1.4.5");
+    expect(parsed.summary.baseline?.workbenchClosed.primaryMiB.p50).toBe(309.5);
   });
 
   it("rejects reports missing required environment metadata", () => {
@@ -428,13 +459,19 @@ describe("hostDaemonBenchmarkReportSchema and Markdown formatter", () => {
       builds: {
         baseline: {
           label: "baseline",
-          executablePath: "/tmp/sigo-base",
+          binaryPath: "/tmp/sigo-base",
           executableBytes: 120_000_000,
+          appVersion: "0.1.0",
+          bunVersion: "1.4.4",
+          versionOutput: "0.1.0",
         },
         candidate: {
           label: "candidate",
-          executablePath: "/tmp/sigo-cand",
+          binaryPath: "/tmp/sigo-cand",
           executableBytes: 118_000_000,
+          appVersion: "0.2.0",
+          bunVersion: "1.4.5",
+          versionOutput: "0.2.0",
         },
       },
       runs: [baselineRun, candidateRun],
@@ -446,6 +483,8 @@ describe("hostDaemonBenchmarkReportSchema and Markdown formatter", () => {
     expect(md).toContain("Linux PSS");
     expect(md).toContain("Build: `baseline`");
     expect(md).toContain("Build: `candidate`");
+    expect(md).toContain("app `0.1.0`, Bun `1.4.4`");
+    expect(md).toContain("app `0.2.0`, Bun `1.4.5`");
     expect(md).toContain("48.0 MiB");
   });
 });
@@ -459,6 +498,10 @@ describe("parseBenchmarkConfig and buildRunSchedule", () => {
       iterations: 3,
       receiptSamples: 20,
       restartSamples: 3,
+      runtimeIdleMs: 2_000,
+      replicaIdleMs: 2_000,
+      idleStableWindowMs: 1_200,
+      idleSettleMaxMs: 12_000,
     });
     expect(buildRunSchedule(single)).toEqual(["baseline", "baseline", "baseline"]);
 
@@ -469,6 +512,10 @@ describe("parseBenchmarkConfig and buildRunSchedule", () => {
         SIGO_BENCH_ITERATIONS: "2",
         SIGO_BENCH_RECEIPT_SAMPLES: "10",
         SIGO_BENCH_RESTART_SAMPLES: "1",
+        SIGO_BENCH_RUNTIME_IDLE_MS: "3000",
+        SIGO_BENCH_REPLICA_IDLE_MS: "1500",
+        SIGO_BENCH_IDLE_STABLE_WINDOW_MS: "900",
+        SIGO_BENCH_IDLE_SETTLE_MAX_MS: "15000",
         SIGO_BENCH_REPORT_JSON: "/tmp/out.json",
         SIGO_BENCH_REPORT_MD: "/tmp/out.md",
       },
@@ -481,6 +528,10 @@ describe("parseBenchmarkConfig and buildRunSchedule", () => {
       iterations: 2,
       receiptSamples: 10,
       restartSamples: 1,
+      runtimeIdleMs: 3_000,
+      replicaIdleMs: 1_500,
+      idleStableWindowMs: 900,
+      idleSettleMaxMs: 15_000,
       reportJsonPath: "/tmp/out.json",
       reportMarkdownPath: "/tmp/out.md",
     });

@@ -2,8 +2,7 @@
 // Runs single-build baselines or alternating baseline-vs-candidate comparisons on one linked Computer,
 // real isolated herdr-core PTYs, and a disposable Service + Relay.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
+import { dirname, join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
@@ -21,9 +20,10 @@ import { cleanUp, startCore } from "./core-fixture.ts";
 import { createDevice } from "./environment-client.ts";
 import { compiledSigo } from "./host-daemon-fixture.ts";
 import {
+  collectBuildMetadata,
   collectEnvironmentMetadata,
-  readExecutableSizeBytes,
   supportedPlatform,
+  waitForProcessTreeSteadyIdle,
 } from "./host-daemon-memory-benchmark-helpers.ts";
 import {
   clearConfiguredBackground,
@@ -81,7 +81,15 @@ test("packaged Host daemon memory, input receipt, and restart recovery benchmark
 
   try {
     process.env.SIGO_TEST_CLI = binaries.baseline;
-    linked = await startLinkedEnvironment({ browser, root, coreSocket: core.socketPath });
+    linked = await startLinkedEnvironment({
+      browser,
+      root,
+      coreSocket: core.socketPath,
+      env: {
+        SIGO_RUNTIME_IDLE_MS: String(config.runtimeIdleMs),
+        SIGO_WORKSPACE_REPLICA_IDLE_MS: String(config.replicaIdleMs),
+      },
+    });
     const environment = linked;
     const device = await createDevice();
     const session = await environment.trust(device);
@@ -100,9 +108,15 @@ test("packaged Host daemon memory, input receipt, and restart recovery benchmark
       await environment.restartHostDaemon();
       let pid = environment.hostDaemon.pid;
       if (!pid) throw new Error("Expected Host daemon PID.");
-      await sleep(1_500);
+      const workbenchClosedSettle = await waitForProcessTreeSteadyIdle(pid, {
+        minWaitMs: 1_500,
+        stableWindowMs: config.idleStableWindowMs,
+        maxWaitMs: config.idleSettleMaxMs,
+      });
 
-      console.log(`[bench] iter=${iteration} build=${build}: starting workbenchClosed`);
+      console.log(
+        `[bench] iter=${iteration} build=${build}: starting workbenchClosed (settled=${workbenchClosedSettle.settled} in ${workbenchClosedSettle.elapsedMs}ms, ${workbenchClosedSettle.processes} procs)`,
+      );
       // 1. Workbench closed (pure idle linked Computer; record actual process count without hardcoding).
       const workbenchClosedSample = await sampleMedianTreeMemory(pid, 3, 400);
       expect(workbenchClosedSample.sample.processes).toBeGreaterThanOrEqual(1);
@@ -110,18 +124,22 @@ test("packaged Host daemon memory, input receipt, and restart recovery benchmark
       console.log(
         `[bench] iter=${iteration} build=${build}: workbenchClosed=${workbenchClosedSample.sample.primaryMiB}MiB (${workbenchClosedSample.sample.processes} procs); starting backgroundConfiguredIdle`,
       );
-      // 2. Configured-but-idle background Bot + Routines (seeded, then restarted so cold-boot idle is measured).
+      // 2. Configured-but-idle background Bot + Routines (seeded, then restarted and settled past boot webhook wake).
       const origin = await environment.hostDaemon.origin;
       const backgroundCounts = await ensureConfiguredBackgroundIdle(join(root, "state"), origin);
       await environment.restartHostDaemon();
       pid = environment.hostDaemon.pid;
       if (!pid) throw new Error("Expected Host daemon PID after seeding background tasks.");
-      await sleep(1_500);
+      const backgroundIdleSettle = await waitForProcessTreeSteadyIdle(pid, {
+        minWaitMs: config.runtimeIdleMs + 1_500,
+        stableWindowMs: config.idleStableWindowMs,
+        maxWaitMs: config.idleSettleMaxMs,
+      });
       const backgroundIdleSample = await sampleMedianTreeMemory(pid, 3, 400);
       expect(backgroundIdleSample.sample.processes).toBeGreaterThanOrEqual(1);
 
       console.log(
-        `[bench] iter=${iteration} build=${build}: backgroundIdle=${backgroundIdleSample.sample.primaryMiB}MiB; starting workspaceOutboxPending`,
+        `[bench] iter=${iteration} build=${build}: backgroundIdle=${backgroundIdleSample.sample.primaryMiB}MiB (${backgroundIdleSample.sample.processes} procs, settled=${backgroundIdleSettle.settled} in ${backgroundIdleSettle.elapsedMs}ms); starting workspaceOutboxPending`,
       );
       // 3. Workspace outbox pending writes draining while Workbench stays closed.
       workspace = await ensureBenchmarkWorkspace(environment, workspace);
@@ -186,12 +204,14 @@ test("packaged Host daemon memory, input receipt, and restart recovery benchmark
           workbenchClosed: {
             idle: workbenchClosedSample.sample,
             sampleCount: workbenchClosedSample.sampleCount,
+            settleElapsedMs: workbenchClosedSettle.elapsedMs,
           },
           backgroundConfiguredIdle: {
             botsCount: backgroundCounts.botsCount,
             routinesCount: backgroundCounts.routinesCount,
             idle: backgroundIdleSample.sample,
             sampleCount: backgroundIdleSample.sampleCount,
+            settleElapsedMs: backgroundIdleSettle.elapsedMs,
           },
           workspaceOutboxPending,
           sustainedOutput,
@@ -205,9 +225,9 @@ test("packaged Host daemon memory, input receipt, and restart recovery benchmark
 
     const platform = supportedPlatform();
     const envMeta = await collectEnvironmentMetadata(binaries.baseline);
-    const baselineBytes = await readExecutableSizeBytes(binaries.baseline);
-    const candidateBytes = binaries.candidate
-      ? await readExecutableSizeBytes(binaries.candidate)
+    const baselineMeta = await collectBuildMetadata("baseline", binaries.baseline);
+    const candidateMeta = binaries.candidate
+      ? await collectBuildMetadata("candidate", binaries.candidate)
       : undefined;
 
     const report: HostDaemonBenchmarkReport = hostDaemonBenchmarkReportSchema.parse({
@@ -220,6 +240,12 @@ test("packaged Host daemon memory, input receipt, and restart recovery benchmark
         memoryDefinition:
           "Whole Host daemon process tree summed via vmmap -summary Physical footprint on macOS or /proc/<pid>/smaps_rollup PSS on Linux, alongside ps RSS and peak polling.",
         percentileMethod: "nearest_rank",
+        idleSettle: {
+          runtimeIdleMs: config.runtimeIdleMs,
+          replicaIdleMs: config.replicaIdleMs,
+          stableWindowMs: config.idleStableWindowMs,
+          maxWaitMs: config.idleSettleMaxMs,
+        },
         inputReceiptDefinition: {
           startPoint: "monotonic clock immediately before sending single-byte input record",
           endPoint:
@@ -244,19 +270,8 @@ test("packaged Host daemon memory, input receipt, and restart recovery benchmark
         },
       },
       builds: {
-        baseline: {
-          label: "baseline",
-          executablePath: basename(binaries.baseline),
-          executableBytes: baselineBytes,
-        },
-        ...(binaries.candidate &&
-          candidateBytes !== undefined && {
-            candidate: {
-              label: "candidate",
-              executablePath: basename(binaries.candidate),
-              executableBytes: candidateBytes,
-            },
-          }),
+        baseline: baselineMeta,
+        ...(candidateMeta && { candidate: candidateMeta }),
       },
       runs,
       summary: summarizeBenchmarkRuns(runs),

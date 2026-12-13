@@ -8,7 +8,7 @@ import type { BotPushSource } from "@sigo/notifications/server";
 import type { AccessSupervisor } from "./access-supervisor.ts";
 import type { ApiCaller, ApiOptions } from "./api-context.ts";
 import { authorizeBotRoute, type BotScopeRoute } from "./bot-route-auth.ts";
-import { inspectBotRuntimeDemand, type PersistedQuotaWindow } from "./bot-state.ts";
+import { inspectBotRuntimeDemand, minWake } from "./bot-state.ts";
 import { reject } from "./http-io.ts";
 import type { RelaySupervisor } from "./relay-supervisor.ts";
 import { rollForwardWorkers, type RuntimeWorkerHandle } from "./runtime-upgrade.ts";
@@ -18,6 +18,7 @@ import {
   runtimeIdleCheckReplySchema,
   runtimePreviewReplySchema,
   runtimeSnapshotReplySchema,
+  type RuntimeQuotaWindow,
 } from "./runtime-worker-contract.ts";
 import type { StreamsSupervisor } from "./streams-supervisor.ts";
 import { MAX_WORKBENCH_BODY_BYTES } from "./workbench.ts";
@@ -67,12 +68,6 @@ export interface RuntimeSupervisor {
   stop(): Promise<void>;
 }
 
-function minWake(a: number | null, b: number | null): number | null {
-  if (a === null) return b;
-  if (b === null) return a;
-  return Math.min(a, b);
-}
-
 function waitForPromise<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
   if (!signal) return promise;
   if (signal.aborted) return Promise.reject(signal.reason);
@@ -107,7 +102,7 @@ export function createRuntimeSupervisor(
 
   let active: RuntimeWorkerHandle | undefined;
   let cutover: Promise<void> | undefined;
-  let quiescing = false;
+  let quiescing: Promise<void> | undefined;
   let executable = options.executable;
   let lastStorage: string | undefined;
   let operations = Promise.resolve();
@@ -120,11 +115,12 @@ export function createRuntimeSupervisor(
   let lastKnownNextWakeAt: number | null = null;
   let alerts: ReturnType<BotPushSource["listAlerts"]> = [];
   let activity: ReturnType<BotPushSource["liveActivity"]> = { running: 0, waiting: 0 };
-  let cachedExhausted: readonly PersistedQuotaWindow[] = [];
+  let cachedExhausted: readonly RuntimeQuotaWindow[] = [];
   let runtimeState:
     | Extract<ReturnType<typeof runtimeEventSchema.parse>, { type: "state" }>
     | undefined;
   const pendingRelayFrames: string[] = [];
+  const pendingQuotaReports = new Map<string, number | null>();
   const expectedExits = new WeakSet<RuntimeWorkerHandle>();
   const pushListeners = new Set<() => void>();
 
@@ -146,7 +142,7 @@ export function createRuntimeSupervisor(
           syncTimers();
           return;
         }
-        await reconcileDemandLocked("wake_timer");
+        await reconcileDemandLocked();
       }).catch(() => undefined);
     },
     onIdleDue: () => {
@@ -169,6 +165,7 @@ export function createRuntimeSupervisor(
                 await startReplica(executable);
                 return;
               } catch {
+                // Retry replica worker startup after transient spawn or activation failure.
                 log("Replica worker restart failed; retrying.");
                 await delay(750, undefined, { signal: shutdown.signal });
               }
@@ -215,6 +212,7 @@ export function createRuntimeSupervisor(
       const canIdle =
         inFlightRequests === 0 &&
         pendingRelayFrames.length === 0 &&
+        pendingQuotaReports.size === 0 &&
         runtimeState !== undefined &&
         !runtimeState.busy;
       if (canIdle) timers.scheduleIdle(idleTimeoutMs);
@@ -243,18 +241,56 @@ export function createRuntimeSupervisor(
   }
 
   async function flushPendingRelayFrames(target: RuntimeWorkerHandle) {
-    while (pendingRelayFrames.length > 0) {
-      if (active !== target || shutdown.signal.aborted) break;
-      const frame = pendingRelayFrames.shift();
-      if (frame === undefined) break;
-      try {
-        await requestWorkerJson(target.process.path, "/relay-frame", { frame });
-      } catch {
-        pendingRelayFrames.unshift(frame);
-        break;
+    inFlightRequests += 1;
+    timers.cancelIdle();
+    try {
+      while (pendingRelayFrames.length > 0) {
+        if (active !== target || quiescing || shutdown.signal.aborted) break;
+        const frame = pendingRelayFrames.shift();
+        if (frame === undefined) break;
+        try {
+          await requestWorkerJson(target.process.path, "/relay-frame", { frame });
+        } catch {
+          // Requeue undelivered frame when the worker disconnects mid-flush; next wake retries it.
+          pendingRelayFrames.unshift(frame);
+          break;
+        }
       }
+    } finally {
+      inFlightRequests = Math.max(0, inFlightRequests - 1);
+      syncTimers();
     }
-    syncTimers();
+  }
+
+  async function flushPendingQuotaReports(target: RuntimeWorkerHandle) {
+    inFlightRequests += 1;
+    timers.cancelIdle();
+    let requeued = false;
+    try {
+      while (pendingQuotaReports.size > 0) {
+        if (active !== target || quiescing || shutdown.signal.aborted) break;
+        const nextEntry = pendingQuotaReports.entries().next().value;
+        if (!nextEntry) break;
+        const [subscriptionKey, resetsAt] = nextEntry;
+        pendingQuotaReports.delete(subscriptionKey);
+        try {
+          await requestWorkerJson(target.process.path, "/quota", { subscriptionKey, resetsAt });
+        } catch {
+          // Preserve quota exhaustion report when delivery fails so the next Runtime instance persists it.
+          if (!pendingQuotaReports.has(subscriptionKey)) {
+            pendingQuotaReports.set(subscriptionKey, resetsAt);
+          }
+          requeued = true;
+          break;
+        }
+      }
+    } finally {
+      inFlightRequests = Math.max(0, inFlightRequests - 1);
+      syncTimers();
+    }
+    if (requeued && !shutdown.signal.aborted) {
+      wakeBackground();
+    }
   }
 
   async function prepare(file: string): Promise<RuntimeWorkerHandle> {
@@ -321,6 +357,9 @@ export function createRuntimeSupervisor(
     if (pendingRelayFrames.length > 0) {
       void flushPendingRelayFrames(next);
     }
+    if (pendingQuotaReports.size > 0) {
+      void flushPendingQuotaReports(next);
+    }
     syncTimers();
 
     void next.process.exited.then((reason) => {
@@ -332,7 +371,10 @@ export function createRuntimeSupervisor(
         await next.process.stop();
         const demand = inspectDemand();
         const needsRecovery =
-          demand.wakeNow || pendingRelayFrames.length > 0 || inFlightRequests > 0;
+          demand.wakeNow ||
+          pendingRelayFrames.length > 0 ||
+          pendingQuotaReports.size > 0 ||
+          inFlightRequests > 0;
         if (!needsRecovery) {
           log(`Runtime worker exited (${reason}).`);
           syncTimers();
@@ -343,7 +385,12 @@ export function createRuntimeSupervisor(
           await delay(250, undefined, { signal: shutdown.signal });
           if (active) return;
           const latest = inspectDemand();
-          if (!latest.wakeNow && pendingRelayFrames.length === 0 && inFlightRequests === 0) {
+          if (
+            !latest.wakeNow &&
+            pendingRelayFrames.length === 0 &&
+            pendingQuotaReports.size === 0 &&
+            inFlightRequests === 0
+          ) {
             syncTimers();
             return;
           }
@@ -351,6 +398,7 @@ export function createRuntimeSupervisor(
             await startWorker(executable);
             return;
           } catch {
+            // Retry Runtime worker recovery after transient spawn or activation failure.
             log("Runtime worker restart failed; retrying.");
             await delay(750, undefined, { signal: shutdown.signal });
           }
@@ -379,13 +427,23 @@ export function createRuntimeSupervisor(
     return startWorker(executable);
   }
 
-  async function reconcileDemandLocked(_reason: string): Promise<void> {
-    if (shutdown.signal.aborted || active) {
+  async function reconcileDemandLocked(): Promise<void> {
+    if (shutdown.signal.aborted) return;
+    if (active) {
+      if (!active.process.signal.aborted) {
+        if (pendingRelayFrames.length > 0) void flushPendingRelayFrames(active);
+        if (pendingQuotaReports.size > 0) void flushPendingQuotaReports(active);
+      }
       syncTimers();
       return;
     }
     const demand = inspectDemand();
-    if (demand.wakeNow || pendingRelayFrames.length > 0 || inFlightRequests > 0) {
+    if (
+      demand.wakeNow ||
+      pendingRelayFrames.length > 0 ||
+      pendingQuotaReports.size > 0 ||
+      inFlightRequests > 0
+    ) {
       await ensureActiveLocked();
       return;
     }
@@ -394,6 +452,10 @@ export function createRuntimeSupervisor(
 
   async function ensureActive(signal?: AbortSignal): Promise<RuntimeWorkerHandle> {
     timers.cancelIdle();
+    const pendingQuiesce = quiescing;
+    if (pendingQuiesce) {
+      await waitForPromise(pendingQuiesce, signal);
+    }
     if (active && !active.process.signal.aborted && !quiescing && !cutover) {
       return active;
     }
@@ -416,13 +478,20 @@ export function createRuntimeSupervisor(
       cutover ||
       inFlightRequests > 0 ||
       pendingRelayFrames.length > 0 ||
+      pendingQuotaReports.size > 0 ||
       runtimeState?.busy
     ) {
       syncTimers();
       return;
     }
     const target = active;
-    let reply: ReturnType<typeof runtimeIdleCheckReplySchema.safeParse>;
+    let releaseQuiescing!: () => void;
+    quiescing = new Promise<void>((resolve) => {
+      releaseQuiescing = resolve;
+    });
+    timers.cancelIdle();
+
+    let reply: ReturnType<typeof runtimeIdleCheckReplySchema.safeParse> | undefined;
     try {
       const raw = await requestWorkerJson(
         target.process.path,
@@ -432,27 +501,42 @@ export function createRuntimeSupervisor(
       );
       reply = runtimeIdleCheckReplySchema.safeParse(raw);
     } catch {
-      syncTimers();
+      // Transport failure or timeout leaves the worker's accepting flag unknown; tear it down below.
+      reply = undefined;
+    }
+
+    if (reply?.success && !reply.data.idle) {
+      lastKnownNextWakeAt = reply.data.nextWakeAt;
+      quiescing = undefined;
+      releaseQuiescing();
+      await reconcileDemandLocked();
       return;
     }
-    if (!reply.success || !reply.data.idle) {
-      syncTimers();
-      return;
-    }
+
     expectedExits.add(target);
-    quiescing = true;
-    active = undefined;
-    runtimeState = undefined;
-    lastKnownNextWakeAt = reply.data.nextWakeAt;
-    timers.cancelIdle();
-    try {
-      await target.process.quiesce();
-      await target.process.stop();
-      log(`Runtime worker idle; stopped (pid ${target.process.pid}).`);
-    } finally {
-      quiescing = false;
+    if (active === target) {
+      active = undefined;
+      runtimeState = undefined;
     }
-    await reconcileDemandLocked("post_idle_exit");
+    if (reply?.success) {
+      lastKnownNextWakeAt = reply.data.nextWakeAt;
+    }
+    try {
+      if (reply?.success) {
+        await target.process.quiesce().catch(() => {
+          // Worker may exit early during quiesce; stop() below guarantees teardown.
+        });
+        await target.process.stop();
+        log(`Runtime worker idle; stopped (pid ${target.process.pid}).`);
+      } else {
+        await target.process.stop();
+        log(`Runtime worker idle-check failed; stopped (pid ${target.process.pid}).`);
+      }
+    } finally {
+      quiescing = undefined;
+      releaseQuiescing();
+    }
+    await reconcileDemandLocked();
   }
 
   async function withDemand<T>(fn: (current: RuntimeWorkerHandle) => Promise<T>): Promise<T> {
@@ -549,6 +633,7 @@ export function createRuntimeSupervisor(
       response.writeHead(upstream.statusCode ?? 502, upstream.headers);
       await pipeline(upstream, response);
     } catch {
+      // Upstream disconnect, abort, or Runtime unavailability maps to 503 before headers are sent.
       if (!response.headersSent && !response.destroyed) {
         reject(response, 503, "runtime_unavailable");
       } else {
@@ -568,8 +653,8 @@ export function createRuntimeSupervisor(
     return pendingUpgrade;
   }
 
-  function wakeBackground(reason: string) {
-    void enqueue(() => reconcileDemandLocked(reason)).catch(() => undefined);
+  function wakeBackground() {
+    void enqueue(reconcileDemandLocked).catch(() => undefined);
   }
 
   return {
@@ -601,8 +686,17 @@ export function createRuntimeSupervisor(
         resetsAt: window.probeCount === 0 ? window.resetsAt : null,
       };
     },
-    reportQuota: (subscriptionKey, resetsAt) =>
-      notifyIfActive("/quota", { subscriptionKey, resetsAt }),
+    reportQuota(subscriptionKey, resetsAt) {
+      if (shutdown.signal.aborted) return;
+      pendingQuotaReports.set(subscriptionKey, resetsAt);
+      timers.cancelIdle();
+      const current = active;
+      if (current && !current.process.signal.aborted && !quiescing && !cutover) {
+        void flushPendingQuotaReports(current);
+        return;
+      }
+      wakeBackground();
+    },
     publishSnapshots: () =>
       withDemand(async (current) =>
         runtimeSnapshotReplySchema.parse(
@@ -614,6 +708,21 @@ export function createRuntimeSupervisor(
       relaySend = send;
       if (active && !quiescing) {
         notifyIfActive("/relay-ready");
+        return;
+      }
+      if (quiescing) {
+        void enqueue(async () => {
+          if (active && !active.process.signal.aborted) {
+            await requestWorkerJson(active.process.path, "/relay-ready").catch(() => undefined);
+            return;
+          }
+          const demand = inspectDemand();
+          if (demand.hasWebhookEndpoints || demand.hasUnregisteredWebhookRoutes || demand.wakeNow) {
+            await ensureActiveLocked();
+            return;
+          }
+          syncTimers();
+        }).catch(() => undefined);
         return;
       }
       const demand = inspectDemand();
@@ -629,12 +738,12 @@ export function createRuntimeSupervisor(
       if (current && !current.process.signal.aborted && !quiescing && !cutover) {
         void requestWorkerJson(current.process.path, "/relay-frame", { frame }).catch(() => {
           queueRelayFrame(frame);
-          wakeBackground("relay_frame");
+          wakeBackground();
         });
         return;
       }
       queueRelayFrame(frame);
-      wakeBackground("relay_frame");
+      wakeBackground();
     },
     relayPreview: (request) =>
       withDemand(async (current) =>
@@ -683,7 +792,7 @@ export function createRuntimeSupervisor(
         await streams.start(executable);
         await startReplica(executable);
         await relay.start();
-        await reconcileDemandLocked("boot");
+        await reconcileDemandLocked();
       });
       if (options.watchCurrent) {
         await upgrade();

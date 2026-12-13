@@ -23,6 +23,7 @@ import {
   sampleMedianTreeMemory,
   sampleProcessTreeMemory,
   startPeakMemoryMonitor,
+  type MeasuredRecordsChannel,
 } from "./host-daemon-memory-benchmark-helpers.ts";
 import type { LinkedEnvironment } from "./linked-environment.ts";
 import { localOwnerFetch } from "./local-environment.ts";
@@ -250,6 +251,7 @@ export async function runWorkspaceOutboxScenario(params: {
     drainElapsedMs,
     beforeDrain,
     afterDrain,
+    peakPrimaryMiB: peak.primaryMiB,
     peakRssMiB: peak.rssMiB,
   };
 }
@@ -347,6 +349,39 @@ async function waitForChannelClose(closed: Promise<void>, timeoutMs = 15_000): P
   }
 }
 
+async function measureExplicitChannelReattach(params: {
+  label: "Local" | "Relay";
+  openChannel: () => Promise<MeasuredRecordsChannel>;
+  reference: { environmentId: string; coreId: string; address: string };
+  takeId: number;
+  markerChar: string;
+  disconnectedAt: number;
+}): Promise<number> {
+  const channel = await params.openChannel();
+  try {
+    channel.send({ kind: "mount", mountId: 1, visible: true, reference: params.reference });
+    await channel.waitForOutput(1, (buf) => buf.toString().includes("KEYS["));
+    const controlPromise = channel.waitForControl(1, params.takeId);
+    channel.send({ kind: "take", mountId: 1, takeId: params.takeId, cols: 80, rows: 24 });
+    const control = await controlPromise;
+    const receiptPromise = channel.waitForInputReceipt(1, 1);
+    channel.send({
+      kind: "input",
+      mountId: 1,
+      epoch: control.epoch,
+      seq: 1,
+      data: Buffer.from(params.markerChar, "ascii"),
+    });
+    const receipt = await receiptPromise;
+    if (receipt.record.result !== "accepted") {
+      throw new Error(`${params.label} reattach receipt rejected: ${receipt.record.result}`);
+    }
+    return Math.max(0, receipt.receivedAt - params.disconnectedAt);
+  } finally {
+    channel.close();
+  }
+}
+
 /** Measure explicit script reattachment (local + Relay channels reopened after daemon restart). */
 export async function runScriptExplicitReattachScenario(params: {
   environment: LinkedEnvironment;
@@ -383,59 +418,24 @@ export async function runScriptExplicitReattachScenario(params: {
     const nextOrigin = await environment.hostDaemon.origin;
     const nextOwner = await localOwnerFetch(join(root, "state"), nextOrigin);
 
-    const localTask = (async () => {
-      const channel = await openMeasuredLocalChannel(nextOrigin, nextOwner.cookie);
-      try {
-        channel.send({ kind: "mount", mountId: 1, visible: true, reference });
-        await channel.waitForOutput(1, (buf) => buf.toString().includes("KEYS["));
-        const controlPromise = channel.waitForControl(1, 1);
-        channel.send({ kind: "take", mountId: 1, takeId: 1, cols: 80, rows: 24 });
-        const control = await controlPromise;
-        const receiptPromise = channel.waitForInputReceipt(1, 1);
-        channel.send({
-          kind: "input",
-          mountId: 1,
-          epoch: control.epoch,
-          seq: 1,
-          data: Buffer.from("L", "ascii"),
-        });
-        const receipt = await receiptPromise;
-        if (receipt.record.result !== "accepted") {
-          throw new Error(`Local reattach receipt rejected: ${receipt.record.result}`);
-        }
-        return Math.max(0, receipt.receivedAt - disconnectedAt);
-      } finally {
-        channel.close();
-      }
-    })();
-
-    const relayTask = (async () => {
-      const channel = await openMeasuredRelayChannel(environment.target, device, session);
-      try {
-        channel.send({ kind: "mount", mountId: 1, visible: true, reference });
-        await channel.waitForOutput(1, (buf) => buf.toString().includes("KEYS["));
-        const controlPromise = channel.waitForControl(1, 2);
-        channel.send({ kind: "take", mountId: 1, takeId: 2, cols: 80, rows: 24 });
-        const control = await controlPromise;
-        const receiptPromise = channel.waitForInputReceipt(1, 1);
-        channel.send({
-          kind: "input",
-          mountId: 1,
-          epoch: control.epoch,
-          seq: 1,
-          data: Buffer.from("R", "ascii"),
-        });
-        const receipt = await receiptPromise;
-        if (receipt.record.result !== "accepted") {
-          throw new Error(`Relay reattach receipt rejected: ${receipt.record.result}`);
-        }
-        return Math.max(0, receipt.receivedAt - disconnectedAt);
-      } finally {
-        channel.close();
-      }
-    })();
-
-    const [localMs, relayMs] = await Promise.all([localTask, relayTask]);
+    const [localMs, relayMs] = await Promise.all([
+      measureExplicitChannelReattach({
+        label: "Local",
+        openChannel: () => openMeasuredLocalChannel(nextOrigin, nextOwner.cookie),
+        reference,
+        takeId: 1,
+        markerChar: "L",
+        disconnectedAt,
+      }),
+      measureExplicitChannelReattach({
+        label: "Relay",
+        openChannel: () => openMeasuredRelayChannel(environment.target, device, session),
+        reference,
+        takeId: 2,
+        markerChar: "R",
+        disconnectedAt,
+      }),
+    ]);
     localLatencies.push(localMs);
     relayLatencies.push(relayMs);
     combinedLatencies.push(Math.max(localMs, relayMs));

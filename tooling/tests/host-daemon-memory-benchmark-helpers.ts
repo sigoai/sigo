@@ -1,7 +1,11 @@
 import { execFile } from "node:child_process";
 import { readFile, stat } from "node:fs/promises";
 import os from "node:os";
+import { basename, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+
+import { z } from "zod";
 
 import { openStreamThroughRelay } from "#test-fixtures/relay-client";
 
@@ -23,6 +27,8 @@ import {
   parseSmapsRollup,
   parseVmmapSummary,
   primaryMetricForPlatform,
+  type BuildLabel,
+  type BuildMetadata,
   type MemorySample,
   type PrimaryMemoryMetric,
   type ProcessMemorySample,
@@ -96,6 +102,51 @@ export async function sampleMedianTreeMemory(
   const median = sorted[Math.floor(sorted.length / 2)];
   if (!median) throw new Error("Failed to capture process tree memory sample.");
   return { sample: median, sampleCount: samples.length };
+}
+
+/**
+ * Wait until the Host daemon process tree reaches steady-state idle after restart:
+ * at least `minWaitMs` elapsed (allowing Relay boot wakes and idle exit timers to run)
+ * and the exact set of descendant PIDs has stayed unchanged for `stableWindowMs`,
+ * bounded by `maxWaitMs`.
+ */
+export async function waitForProcessTreeSteadyIdle(
+  rootPid: number,
+  options: {
+    readonly minWaitMs: number;
+    readonly stableWindowMs: number;
+    readonly maxWaitMs: number;
+    readonly pollIntervalMs?: number;
+  },
+): Promise<{ readonly settled: boolean; readonly elapsedMs: number; readonly processes: number }> {
+  const pollIntervalMs = options.pollIntervalMs ?? 300;
+  const startedAt = performance.now();
+  let lastSignature = "";
+  let stableSince = startedAt;
+  let lastCount = 0;
+
+  while (true) {
+    const tree = await readProcessTreeEntries(rootPid);
+    const now = performance.now();
+    const signature = tree
+      .map((entry) => entry.pid)
+      .toSorted((a, b) => a - b)
+      .join(",");
+    lastCount = tree.length;
+    if (signature !== lastSignature) {
+      lastSignature = signature;
+      stableSince = now;
+    }
+    const elapsedMs = now - startedAt;
+    const stableForMs = now - stableSince;
+    if (elapsedMs >= options.minWaitMs && stableForMs >= options.stableWindowMs) {
+      return { settled: true, elapsedMs: Math.round(elapsedMs * 100) / 100, processes: lastCount };
+    }
+    if (elapsedMs >= options.maxWaitMs) {
+      return { settled: false, elapsedMs: Math.round(elapsedMs * 100) / 100, processes: lastCount };
+    }
+    await new Promise((resolveWait) => setTimeout(resolveWait, pollIntervalMs));
+  }
 }
 
 export interface PeakMemoryResult {
@@ -423,11 +474,21 @@ export async function measureInputReceipts(
   return { latenciesMs, expectedHexAdded };
 }
 
+const packageVersionSchema = z.object({
+  version: z.string().min(1).optional(),
+});
+
+const cliVersionJsonSchema = z.union([
+  z.object({ data: z.object({ version: z.string().min(1) }) }),
+  z.object({ version: z.string().min(1) }),
+]);
+
 async function safeCommandOutput(command: string, args: readonly string[]): Promise<string | null> {
   try {
     const { stdout } = await runExecFile(command, args, { maxBuffer: MIB });
     return stdout.trim() || null;
   } catch {
+    // Optional metadata command may be missing or unsupported by an older binary; degrade to null.
     return null;
   }
 }
@@ -443,6 +504,60 @@ async function detectEmbeddedBunVersion(executablePath: string): Promise<string 
   return safeCommandOutput("bun", ["--version"]);
 }
 
+function sanitizeBinaryPath(executablePath: string): string {
+  const resolved = resolve(executablePath);
+  const repoRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)));
+  const rel = relative(repoRoot, resolved);
+  if (rel && !rel.startsWith("..") && !rel.startsWith("/")) {
+    return rel;
+  }
+  const home = os.homedir();
+  if (home && resolved.startsWith(`${home}/`)) {
+    return `~/${resolved.slice(home.length + 1)}`;
+  }
+  return basename(resolved);
+}
+
+async function probeBinaryVersion(
+  executablePath: string,
+): Promise<{ appVersion: string | null; versionOutput: string | null }> {
+  const plain =
+    (await safeCommandOutput(executablePath, ["version"])) ??
+    (await safeCommandOutput(executablePath, ["--version"]));
+  const jsonRaw = await safeCommandOutput(executablePath, ["version", "--json"]);
+  if (jsonRaw) {
+    try {
+      const parsed = cliVersionJsonSchema.safeParse(JSON.parse(jsonRaw));
+      if (parsed.success) {
+        const version = "data" in parsed.data ? parsed.data.data.version : parsed.data.version;
+        return { appVersion: version, versionOutput: plain ?? version };
+      }
+    } catch {
+      // Ignore malformed JSON from older binary version output and fall back to plain text.
+    }
+  }
+  return { appVersion: plain, versionOutput: plain };
+}
+
+export async function collectBuildMetadata(
+  label: BuildLabel,
+  executablePath: string,
+): Promise<BuildMetadata> {
+  const [executableBytes, bunVersion, version] = await Promise.all([
+    readExecutableSizeBytes(executablePath),
+    detectEmbeddedBunVersion(executablePath),
+    probeBinaryVersion(executablePath),
+  ]);
+  return {
+    label,
+    binaryPath: sanitizeBinaryPath(executablePath),
+    executableBytes,
+    appVersion: version.appVersion,
+    bunVersion,
+    versionOutput: version.versionOutput,
+  };
+}
+
 export async function collectEnvironmentMetadata(executablePath: string) {
   const platform = supportedPlatform();
   const commitSha = (await safeCommandOutput("git", ["rev-parse", "--short", "HEAD"])) ?? "unknown";
@@ -454,9 +569,9 @@ export async function collectEnvironmentMetadata(executablePath: string) {
   let appVersion = "0.0.0";
   try {
     const pkgText = await readFile(new URL("../../apps/cli/package.json", import.meta.url), "utf8");
-    const parsed = JSON.parse(pkgText) as { version?: unknown };
-    if (typeof parsed.version === "string" && parsed.version.length > 0) {
-      appVersion = parsed.version;
+    const parsed = packageVersionSchema.safeParse(JSON.parse(pkgText));
+    if (parsed.success && parsed.data.version) {
+      appVersion = parsed.data.version;
     }
   } catch {
     // Default version fallback.

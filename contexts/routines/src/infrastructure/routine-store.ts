@@ -314,11 +314,6 @@ export interface RoutineStore {
     processedAt: number,
     executor?: SqliteExecutor,
   ): void;
-  consumeQueuedDeliveries(
-    routineId: string | undefined,
-    now: number,
-    executor?: SqliteExecutor,
-  ): InboundDeliveryRecord[];
 
   recordOutput(input: RoutineOutputRecord, executor?: SqliteExecutor): RoutineOutputRecord;
   listRecentOutputs(
@@ -1009,19 +1004,6 @@ export function createRoutineStore(options: {
     );
   }
 
-  function consumeQueuedDeliveries(
-    routineId: string | undefined,
-    now: number,
-    executor?: SqliteExecutor,
-  ): InboundDeliveryRecord[] {
-    const db = ex(executor);
-    const records = listQueuedDeliveries(routineId, db);
-    for (const rec of records) {
-      markDeliveryStatus(rec.deliveryId, "processed", now, db);
-    }
-    return records;
-  }
-
   function recordOutput(
     input: RoutineOutputRecord,
     executor?: SqliteExecutor,
@@ -1203,7 +1185,6 @@ export function createRoutineStore(options: {
     coalesceQueuedDelivery,
     listQueuedDeliveries,
     markDeliveryStatus,
-    consumeQueuedDeliveries,
     recordOutput,
     listRecentOutputs,
     isBotMuted,

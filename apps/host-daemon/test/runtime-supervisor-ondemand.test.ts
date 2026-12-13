@@ -9,7 +9,7 @@ import { openNodeSqliteStore, runNamespaceMigrations } from "@sigo/sqlite-store"
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
 import { botsSqlitePath } from "../src/bot-state.ts";
-import { readJson, send } from "../src/http-io.ts";
+import { readJson, reject, send } from "../src/http-io.ts";
 import { createRuntimeSupervisor } from "../src/runtime-supervisor.ts";
 import type { WorkerProcess, WorkerStartOptions } from "../src/worker-process.ts";
 import { listenPrivateWorkerSocket, WORKER_PROTOCOL } from "../src/worker-transport.ts";
@@ -30,10 +30,19 @@ interface MockRuntimeWorker {
   readonly signal: AbortSignal;
   readonly activations: Array<{ resetConditionBaselines?: boolean | undefined }>;
   readonly relayFrames: string[];
+  readonly quotaReports: Array<{ subscriptionKey: string; resetsAt: number | null }>;
   relayReadyCount: number;
+  accepting: boolean;
   busy: boolean;
   nextWakeAt: number | null;
+  exhausted: Array<{
+    subscriptionKey: string;
+    exhaustedAt?: number;
+    resetsAt: number | null;
+    probeCount: number;
+  }>;
   quiesceDelayMs: number;
+  onIdleCheck?: () => Promise<"normal" | "busy" | "drop_after_refuse">;
   emitState(): void;
   crash(reason?: string): void;
 }
@@ -60,16 +69,19 @@ function createWorkerHarness(options?: {
       signal: lifetime.signal,
       activations: [],
       relayFrames: [],
+      quotaReports: [],
       relayReadyCount: 0,
+      accepting: false,
       busy: false,
       nextWakeAt: null,
+      exhausted: [],
       quiesceDelayMs: 0,
       emitState() {
         start.onMessage({
           type: "state",
           busy: record.busy,
           nextWakeAt: record.nextWakeAt,
-          exhausted: [],
+          exhausted: record.exhausted,
         });
       },
       crash(reason = "SIGKILL") {
@@ -84,7 +96,20 @@ function createWorkerHarness(options?: {
     const server = await listenPrivateWorkerSocket(socketPath, (req, res) => {
       void (async () => {
         if (req.url === "/idle-check") {
-          return send(res, 200, { idle: !record.busy, nextWakeAt: record.nextWakeAt });
+          const mode = (await record.onIdleCheck?.()) ?? "normal";
+          if (mode === "drop_after_refuse") {
+            record.accepting = false;
+            res.destroy();
+            return;
+          }
+          if (mode === "busy" || record.busy) {
+            return send(res, 200, { idle: false, nextWakeAt: record.nextWakeAt });
+          }
+          record.accepting = false;
+          return send(res, 200, { idle: true, nextWakeAt: record.nextWakeAt });
+        }
+        if (!record.accepting) {
+          return reject(res, 503, "runtime_unavailable");
         }
         if (req.url === "/publish-snapshots") {
           return send(res, 200, { published: true, presenceSeq: 1, botsPublished: 1 });
@@ -96,6 +121,24 @@ function createWorkerHarness(options?: {
         if (req.url === "/relay-frame") {
           const body = (await readJson(req)) as { frame: string };
           record.relayFrames.push(body.frame);
+          return send(res, 200, {});
+        }
+        if (req.url === "/quota") {
+          const body = (await readJson(req)) as {
+            subscriptionKey: string;
+            resetsAt: number | null;
+          };
+          record.quotaReports.push(body);
+          record.exhausted = [
+            {
+              subscriptionKey: body.subscriptionKey,
+              exhaustedAt: Date.now(),
+              resetsAt: body.resetsAt,
+              probeCount: 0,
+            },
+          ];
+          if (body.resetsAt !== null) record.nextWakeAt = body.resetsAt;
+          record.emitState();
           return send(res, 200, {});
         }
         if (req.url === "/tick") {
@@ -117,6 +160,7 @@ function createWorkerHarness(options?: {
       async activate(body) {
         const parsed = (body ?? {}) as { resetConditionBaselines?: boolean };
         record.activations.push(parsed);
+        record.accepting = true;
         options?.onActivated?.(record);
         record.emitState();
       },
@@ -408,6 +452,136 @@ describe("RuntimeSupervisor on-demand wake and idle exit", () => {
       sqlite.close();
       v2Running.crash("SIGKILL");
       await expect.poll(() => harness.workers.length, { timeout: 2_000 }).toBe(5);
+    } finally {
+      await supervisor.stop();
+    }
+  });
+
+  test("fences concurrent demand across /idle-check (busy and idle) and tears down on /idle-check transport failure", async () => {
+    const stateDirectory = join(root, "state-3");
+    const logs: string[] = [];
+    const harness = createWorkerHarness();
+    const peers = createNoopPeers();
+
+    const supervisor = createRuntimeSupervisor(
+      {
+        executable: "/bin/sigo-v1",
+        idleTimeoutMs: 60,
+        spawnWorker: harness.spawnWorker,
+      },
+      { stateDirectory, environmentId: "env-1" },
+      (msg) => logs.push(msg),
+      peers.streams,
+      peers.access,
+      peers.relay,
+    );
+
+    try {
+      await supervisor.start();
+
+      // Wake worker 0 and hold its first /idle-check in flight returning busy (accepting stays true).
+      await supervisor.publishSnapshots();
+      const w0 = harness.workers[0]!;
+      let idleCheckEntered!: () => void;
+      const idleCheckInFlight = new Promise<void>((resolve) => {
+        idleCheckEntered = resolve;
+      });
+      let releaseIdleCheck!: (mode: "normal" | "busy" | "drop_after_refuse") => void;
+      const idleCheckGate = new Promise<"normal" | "busy" | "drop_after_refuse">((resolve) => {
+        releaseIdleCheck = resolve;
+      });
+      w0.onIdleCheck = async () => {
+        idleCheckEntered();
+        return idleCheckGate;
+      };
+
+      await idleCheckInFlight;
+      // Concurrent request arrives while /idle-check is in flight.
+      const busyReq = supervisor.publishSnapshots();
+      releaseIdleCheck("busy");
+      expect((await busyReq).published).toBe(true);
+      // Same worker handled the request without spawning a replacement or returning 503.
+      expect(harness.workers).toHaveLength(1);
+
+      // Next /idle-check on w0 confirms idle (sets accepting = false) while a concurrent request arrives.
+      let idleCheck2Entered!: () => void;
+      const idleCheck2InFlight = new Promise<void>((resolve) => {
+        idleCheck2Entered = resolve;
+      });
+      let releaseIdleCheck2!: (mode: "normal" | "busy" | "drop_after_refuse") => void;
+      const idleCheck2Gate = new Promise<"normal" | "busy" | "drop_after_refuse">((resolve) => {
+        releaseIdleCheck2 = resolve;
+      });
+      w0.onIdleCheck = async () => {
+        idleCheck2Entered();
+        return idleCheck2Gate;
+      };
+
+      await idleCheck2InFlight;
+      const idleExitReq = supervisor.publishSnapshots();
+      releaseIdleCheck2("normal");
+      expect((await idleExitReq).published).toBe(true);
+      // w0 was stopped and w1 cleanly served the concurrent request with zero 503s.
+      expect(w0.signal.aborted).toBe(true);
+      expect(harness.workers).toHaveLength(2);
+
+      // On w1, simulate /idle-check dropping the socket AFTER setting accepting = false.
+      const w1 = harness.workers[1]!;
+      let idleCheck3Entered!: () => void;
+      const idleCheck3InFlight = new Promise<void>((resolve) => {
+        idleCheck3Entered = resolve;
+      });
+      w1.onIdleCheck = async () => {
+        idleCheck3Entered();
+        return "drop_after_refuse";
+      };
+
+      await idleCheck3InFlight;
+      // Wait for w1 teardown after transport failure; supervisor must NOT leave w1 wedged as active.
+      await expect.poll(() => w1.signal.aborted, { timeout: 2_000 }).toBe(true);
+      expect(logs.some((line) => line.includes("Runtime worker idle-check failed; stopped"))).toBe(
+        true,
+      );
+
+      // Subsequent request spawns clean w2 and succeeds instead of wedging on 503.
+      const recovered = await supervisor.publishSnapshots();
+      expect(recovered.published).toBe(true);
+      expect(harness.workers).toHaveLength(3);
+    } finally {
+      await supervisor.stop();
+    }
+  });
+
+  test("reportQuota wakes an idle Runtime on demand and delivers the quota payload", async () => {
+    const stateDirectory = join(root, "state-4");
+    const harness = createWorkerHarness();
+    const peers = createNoopPeers();
+
+    const supervisor = createRuntimeSupervisor(
+      {
+        executable: "/bin/sigo-v1",
+        idleTimeoutMs: 80,
+        spawnWorker: harness.spawnWorker,
+      },
+      { stateDirectory, environmentId: "env-1" },
+      () => undefined,
+      peers.streams,
+      peers.access,
+      peers.relay,
+    );
+
+    try {
+      await supervisor.start();
+      expect(harness.workers).toHaveLength(0);
+
+      const resetsAt = Date.now() + 120_000;
+      supervisor.reportQuota("cli:codex", resetsAt);
+
+      await expect
+        .poll(() => harness.workers[0]?.quotaReports, { timeout: 2_000 })
+        .toEqual([{ subscriptionKey: "cli:codex", resetsAt }]);
+      expect(supervisor.exhausted("cli:codex")?.resetsAt).toBe(resetsAt);
+      expect(supervisor.nextWakeAt()).toBe(resetsAt);
     } finally {
       await supervisor.stop();
     }

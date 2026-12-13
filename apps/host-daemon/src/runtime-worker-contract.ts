@@ -32,11 +32,11 @@ const liveActivity = z.object({
   frontSince: z.number().optional(),
 });
 
-interface RuntimeQuotaWindow {
-  subscriptionKey: string;
-  exhaustedAt?: number | undefined;
-  resetsAt: number | null;
-  probeCount: number;
+export interface RuntimeQuotaWindow {
+  readonly subscriptionKey: string;
+  readonly exhaustedAt?: number | undefined;
+  readonly resetsAt: number | null;
+  readonly probeCount: number;
 }
 
 export type RuntimeEvent =
@@ -46,7 +46,7 @@ export type RuntimeEvent =
       type: "state";
       busy: boolean;
       nextWakeAt: number | null;
-      exhausted: RuntimeQuotaWindow[];
+      exhausted: readonly RuntimeQuotaWindow[];
     };
 
 const quotaWindow = z.object({

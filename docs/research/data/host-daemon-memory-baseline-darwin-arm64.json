@@ -48,8 +48,11 @@
   "builds": {
     "baseline": {
       "label": "baseline",
-      "executablePath": "sigo",
-      "executableBytes": 117742338
+      "binaryPath": "sigo",
+      "executableBytes": 117742338,
+      "appVersion": "0.0.0",
+      "bunVersion": "1.4.5",
+      "versionOutput": "0.0.0"
     }
   },
   "runs": [
@@ -660,79 +663,87 @@
       "workbenchClosed": {
         "processes": {
           "count": 3,
-          "minMs": 6,
-          "p50Ms": 6,
-          "p95Ms": 6,
-          "maxMs": 6,
-          "samplesMs": [6, 6, 6]
+          "min": 6,
+          "p50": 6,
+          "p95": 6,
+          "max": 6,
+          "samples": [6, 6, 6]
         },
         "primaryMiB": {
           "count": 3,
-          "minMs": 308.9,
-          "p50Ms": 309.5,
-          "p95Ms": 311.7,
-          "maxMs": 311.7,
-          "samplesMs": [308.9, 309.5, 311.7]
+          "min": 308.9,
+          "p50": 309.5,
+          "p95": 311.7,
+          "max": 311.7,
+          "samples": [308.9, 309.5, 311.7]
         },
         "rssMiB": {
           "count": 3,
-          "minMs": 586.45,
-          "p50Ms": 590.22,
-          "p95Ms": 591.02,
-          "maxMs": 591.02,
-          "samplesMs": [586.45, 590.22, 591.02]
+          "min": 586.45,
+          "p50": 590.22,
+          "p95": 591.02,
+          "max": 591.02,
+          "samples": [586.45, 590.22, 591.02]
         }
       },
       "backgroundConfiguredIdle": {
         "processes": {
           "count": 3,
-          "minMs": 6,
-          "p50Ms": 6,
-          "p95Ms": 6,
-          "maxMs": 6,
-          "samplesMs": [6, 6, 6]
+          "min": 6,
+          "p50": 6,
+          "p95": 6,
+          "max": 6,
+          "samples": [6, 6, 6]
         },
         "primaryMiB": {
           "count": 3,
-          "minMs": 309.6,
-          "p50Ms": 311.9,
-          "p95Ms": 313.2,
-          "maxMs": 313.2,
-          "samplesMs": [311.9, 309.6, 313.2]
+          "min": 309.6,
+          "p50": 311.9,
+          "p95": 313.2,
+          "max": 313.2,
+          "samples": [311.9, 309.6, 313.2]
         },
         "rssMiB": {
           "count": 3,
-          "minMs": 589.5,
-          "p50Ms": 590.47,
-          "p95Ms": 595.13,
-          "maxMs": 595.13,
-          "samplesMs": [589.5, 590.47, 595.13]
+          "min": 589.5,
+          "p50": 590.47,
+          "p95": 595.13,
+          "max": 595.13,
+          "samples": [589.5, 590.47, 595.13]
         }
       },
       "workspaceOutboxPending": {
         "beforeDrainPrimaryMiB": {
           "count": 3,
-          "minMs": 312,
-          "p50Ms": 313.8,
-          "p95Ms": 315.5,
-          "maxMs": 315.5,
-          "samplesMs": [313.8, 312, 315.5]
+          "min": 312,
+          "p50": 313.8,
+          "p95": 315.5,
+          "max": 315.5,
+          "samples": [313.8, 312, 315.5]
         },
         "afterDrainPrimaryMiB": {
           "count": 3,
-          "minMs": 309.5,
-          "p50Ms": 312.6,
-          "p95Ms": 318.6,
-          "maxMs": 318.6,
-          "samplesMs": [318.6, 312.6, 309.5]
+          "min": 309.5,
+          "p50": 312.6,
+          "p95": 318.6,
+          "max": 318.6,
+          "samples": [318.6, 312.6, 309.5]
+        },
+        "peakPrimaryMiB": {
+          "count": 0,
+          "min": null,
+          "p50": null,
+          "p95": null,
+          "max": null,
+          "samples": []
         },
         "peakRssMiB": {
           "count": 3,
-          "minMs": 595.13,
-          "p50Ms": 596.89,
-          "p95Ms": 601.89,
-          "maxMs": 601.89,
-          "samplesMs": [595.13, 596.89, 601.89]
+          "min": 595.13,
+          "p50": 596.89,
+          "p95": 601.89,
+          "max": 601.89,
+          "samples": [595.13, 596.89, 601.89]
         },
         "drainElapsedMs": {
           "count": 3,
@@ -747,27 +758,27 @@
       "sustainedOutput": {
         "loadedPrimaryMiB": {
           "count": 3,
-          "minMs": 321.9,
-          "p50Ms": 325.4,
-          "p95Ms": 328.6,
-          "maxMs": 328.6,
-          "samplesMs": [325.4, 321.9, 328.6]
+          "min": 321.9,
+          "p50": 325.4,
+          "p95": 328.6,
+          "max": 328.6,
+          "samples": [325.4, 321.9, 328.6]
         },
         "peakPrimaryMiB": {
           "count": 3,
-          "minMs": 330.2,
-          "p50Ms": 330.8,
-          "p95Ms": 334.2,
-          "maxMs": 334.2,
-          "samplesMs": [334.2, 330.8, 330.2]
+          "min": 330.2,
+          "p50": 330.8,
+          "p95": 334.2,
+          "max": 334.2,
+          "samples": [334.2, 330.8, 330.2]
         },
         "peakRssMiB": {
           "count": 3,
-          "minMs": 594.47,
-          "p50Ms": 598.58,
-          "p95Ms": 601.22,
-          "maxMs": 601.22,
-          "samplesMs": [601.22, 598.58, 594.47]
+          "min": 594.47,
+          "p50": 598.58,
+          "p95": 601.22,
+          "max": 601.22,
+          "samples": [601.22, 598.58, 594.47]
         },
         "localInputReceiptMs": {
           "count": 60,
