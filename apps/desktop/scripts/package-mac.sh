@@ -34,6 +34,7 @@ case "${SIGO_DESKTOP_SIGNED:-false}" in
       exit 1
     fi
     bash ../cli/build/verify-macos.sh "$runtime" "$arch"
+    bash scripts/verify-runtime-version.sh "$runtime" "$version"
     options+=(-c.forceCodeSigning=true -c.dmg.sign=true)
     ;;
   false)

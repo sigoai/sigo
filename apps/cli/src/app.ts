@@ -738,6 +738,11 @@ const root = buildRouteMap({
         },
       },
     ),
+    version: command<NoFlags>(
+      "Print this Sigo build's version.",
+      () => import("./version-command.ts").then((module) => module.versionCommand),
+      { flags: {} },
+    ),
     update: command<{ bootstrap: boolean; installCommand: boolean; binDir: string | undefined }>(
       "Verify and install the current signed Sigo release.",
       () => import("./update-command.ts").then((module) => module.updateCommand),

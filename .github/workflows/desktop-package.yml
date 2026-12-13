@@ -249,6 +249,10 @@ jobs:
             test -n "$SIGO_RUNTIME_PUBLIC_KEY"
           fi
           pnpm --filter @sigo/cli build:binary "$PWD/apps/desktop/dist/host-daemon-release/sigo"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            bash apps/desktop/scripts/verify-runtime-version.sh \
+              apps/desktop/dist/host-daemon-release/sigo "$VERSION"
+          fi
 
       - name: Sign, notarize and verify macOS DMG
         if: matrix.platform == 'mac' && github.event_name == 'push'

@@ -179,7 +179,9 @@
                       "link",
                       "permissions",
                       "version",
-                      "linger"
+                      "linger",
+                      "runtime",
+                      "startup"
                     ]
                   },
                   "code": {
@@ -210,7 +212,9 @@
                       "link",
                       "permissions",
                       "version",
-                      "linger"
+                      "linger",
+                      "runtime",
+                      "startup"
                     ]
                   },
                   "code": {
@@ -244,7 +248,9 @@
                       "link",
                       "permissions",
                       "version",
-                      "linger"
+                      "linger",
+                      "runtime",
+                      "startup"
                     ]
                   },
                   "code": {
@@ -3980,6 +3986,27 @@
         }
       },
       "required": ["schemaVersion", "type", "manager", "label", "text"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "type": {
+          "type": "string",
+          "const": "version"
+        },
+        "version": {
+          "type": "string"
+        },
+        "signed": {
+          "type": "boolean"
+        }
+      },
+      "required": ["schemaVersion", "type", "version", "signed"],
       "additionalProperties": false
     },
     {

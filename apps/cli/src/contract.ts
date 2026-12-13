@@ -352,6 +352,13 @@ export const cliOutputSchema = z.discriminatedUnion("type", [
   }),
   z.strictObject({
     ...envelope,
+    type: z.literal("version"),
+    version: z.string(),
+    /** True only for a build that carries the release signing key. */
+    signed: z.boolean(),
+  }),
+  z.strictObject({
+    ...envelope,
     type: z.literal("runtime_update"),
     version: z.string(),
     changed: z.boolean(),

@@ -60,6 +60,10 @@ The v1 Host daemon does not support Windows. On supported macOS and Linux system
 
 Run `sigo update` to verify the signed release and install it. It verifies the manifest's Ed25519 signature and the executable's digest before staging the runtime. A running daemon keeps its supervisor and terminal state during promotion. If promotion fails, the previous version remains selected. A newer CLI also updates an older local daemon automatically on supported daemon commands. The original registered supervisor executable remains available for service startup. Development can launch the build output directly with `sigo daemon run`.
 
+Every installer runs `sigo update --bootstrap` with its bundled executable. It installs that release unless the runtime store already selects the same or a newer version, and it repairs a selection whose version directory is missing, so a Computer never keeps an older runtime than the newest installer it has run. When a daemon is serving, it confirms the new release before the selection changes; when no daemon is serving, or the daemon stops while confirming, the new release is selected for its next start. `sigo version --json` reports the release an executable carries.
+
+A managed daemon records each start in `daemon-health.json` in the state directory. After repeated failed starts it waits longer before each retry, up to five minutes. `sigo daemon start` and `sigo daemon install` retry a daemon that is waiting immediately.
+
 The protected Desktop release pipeline builds and publishes the shared CLI feed. Configure `SIGO_RUNTIME_PUBLIC_KEY` as the release Ed25519 public key's base64url raw 32 bytes and `SIGO_RUNTIME_SIGNING_KEY` as the matching base64 PKCS#8 DER in the protected publish environment. The release uploads a versioned `sigo.rb` recipe for publication to the tap. The signing key is used only in the publish job. See [ADR-0062](./adr/0062-os-managed-host-daemon.md#runtime-store-and-worker-upgrade) for worker promotion.
 
 ## Workspaces and Tasks
@@ -106,7 +110,7 @@ The CLI returns exit status 6 and includes `requestId` in JSON when it creates a
 
 ## Diagnose this computer
 
-Run `sigo doctor` to check Host daemon registration and responsiveness, core reachability, the daemon's Relay connection, account sign-in, the Computer link, native socket permissions, protocol and build compatibility, and Linux linger. The command reports repair commands without applying them or changing the saved link. Use `sigo doctor --offline` to skip verifying the credential and link with the Service. The Relay check reports the running daemon's connection state in either mode.
+Run `sigo doctor` to check Host daemon registration and responsiveness, core reachability, the daemon's Relay connection, account sign-in, the Computer link, native socket permissions, protocol and build compatibility, the selected runtime version, the latest managed start, and Linux linger. The command reports repair commands without applying them or changing the saved link. Use `sigo doctor --offline` to skip verifying the credential and link with the Service. The Relay check reports the running daemon's connection state in either mode.
 
 `sigo doctor --json` emits one `doctor` record with a `checks` array. Each entry has an `id`, a reason `code`, a `message`, and a `status` of `pass`, `fail`, or `skip`. Failed and skipped checks include a copyable `next` command. Any failed check gives exit status 1. Skipped checks alone leave the exit status at 0.
 
