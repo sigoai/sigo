@@ -71,6 +71,8 @@ Limitations:
 - Heuristics do not replace reading the diff—inspect changes touching auth, encryption, relay keys, device trust, and grants line by line.
 - Already pushed credentials cannot be fixed by deleting a file; report immediately so they can be rotated.
 
+Apply the [repository quality gates](../../../AGENTS.md#pointers) for the task before committing.
+
 ## 4. Write Commit Message
 
 - Use verbatim if the user provided an exact commit message.
