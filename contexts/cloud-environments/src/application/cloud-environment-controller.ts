@@ -1,206 +1,26 @@
-import {
-  runNamespaceMigrations,
-  type NamespaceMigrationSet,
-  type SqliteRow,
-  type SqliteStore,
-} from "@sigo/sqlite-store";
+import { runNamespaceMigrations, type SqliteStore } from "@sigo/sqlite-store";
 
 import {
-  CLOUD_ENVIRONMENTS_NAMESPACE,
-  CLOUD_ENVIRONMENTS_TABLE_PREFIX,
   CLOUD_KEEPALIVE_INTERVAL_MS,
   CLOUD_KEEPALIVE_TIMEOUT_MS,
-  cloudEnvironmentStateSchema,
-  type CloudEnvironmentState,
   type CloudEnvironmentStatus,
 } from "../contract.ts";
+import {
+  CLOUD_ENVIRONMENT_DO_MIGRATIONS,
+  type AlarmSchedulerPort,
+  type CloudEnvironmentControllerOptions,
+  type CloudHeartbeatResult,
+  type CloudWakeResult,
+  type ContainerMachinePort,
+  type DirectoryBackupPort,
+  type QuotaCheckResult,
+  type RuntimeMeterPort,
+  type StoredStateRow,
+} from "./cloud-environment-controller-types.ts";
+import { computeElapsedSeconds, flushDirectoryBackup } from "./cloud-environment-runtime.ts";
+import { CloudEnvironmentStateStore } from "./cloud-environment-state.ts";
 
-export interface ContainerStartInput {
-  environmentId: string;
-  backupKey: string | null;
-  backupPayload: Uint8Array | null;
-}
-
-export interface ContainerStartResult {
-  instanceId: string;
-}
-
-export interface ContainerBackupResult {
-  payload: Uint8Array;
-}
-
-/** Narrow container runtime seam wrapped around Cloudflare `ctx.container` in production and injectable in tests. */
-export interface ContainerMachinePort {
-  start(input: ContainerStartInput): Promise<ContainerStartResult>;
-  stop(instanceId: string): Promise<void>;
-  isRunning(instanceId: string): Promise<boolean>;
-  createDirectoryBackup(instanceId: string): Promise<ContainerBackupResult>;
-  restoreDirectoryBackup(instanceId: string, payload: Uint8Array): Promise<void>;
-}
-
-/** R2 persistence port for `DirectoryBackup` archives. */
-export interface DirectoryBackupPort {
-  put(key: string, payload: Uint8Array): Promise<void>;
-  get(key: string): Promise<Uint8Array | null>;
-}
-
-export interface QuotaCheckResult {
-  exhausted: boolean;
-  warning80: boolean;
-  remainingSeconds: number;
-}
-
-export interface RuntimeUsageRecordResult extends QuotaCheckResult {
-  applied: boolean;
-}
-
-/** Daily runtime quota & idempotent settlement port backed by `CloudRuntimeLedger` on D1. */
-export interface RuntimeMeterPort {
-  checkQuota(accountId: string, nowMs: number): Promise<QuotaCheckResult>;
-  recordUsage(input: {
-    settlementId: string;
-    accountId: string;
-    environmentId: string;
-    seconds: number;
-    nowMs: number;
-  }): Promise<RuntimeUsageRecordResult>;
-}
-
-/** Durable Object alarm scheduler seam. */
-export interface AlarmSchedulerPort {
-  setAlarm(scheduledTimeMs: number): Promise<void>;
-  deleteAlarm(): Promise<void>;
-  getAlarm(): Promise<number | null>;
-}
-
-export interface CloudEnvironmentControllerOptions {
-  environmentId: string;
-  accountId: string;
-  store: SqliteStore;
-  container: ContainerMachinePort;
-  backups: DirectoryBackupPort;
-  ledger: RuntimeMeterPort;
-  alarms: AlarmSchedulerPort;
-  now?: () => number;
-  keepaliveIntervalMs?: number;
-  keepaliveTimeoutMs?: number;
-  onStateChange?: (status: CloudEnvironmentStatus) => Promise<void> | void;
-}
-
-export type CloudWakeResult =
-  | { ok: true; status: CloudEnvironmentStatus }
-  | { ok: false; reason: "quota_exhausted"; status: CloudEnvironmentStatus };
-
-export interface CloudHeartbeatResult {
-  status: CloudEnvironmentStatus;
-  warning80: boolean;
-  quotaExhausted: boolean;
-}
-
-interface StoredStateRow {
-  environmentId: string;
-  accountId: string;
-  state: CloudEnvironmentState;
-  containerInstanceId: string | null;
-  startedAt: number | null;
-  hibernatedAt: number | null;
-  lastHeartbeatAt: number | null;
-  lastMeteredAt: number | null;
-  nextWakeAt: number | null;
-  activeBackupKey: string | null;
-  backupSeq: number;
-  quotaExhausted: boolean;
-  updatedAt: number;
-}
-
-export const CLOUD_ENVIRONMENT_DO_MIGRATIONS: NamespaceMigrationSet = {
-  namespace: CLOUD_ENVIRONMENTS_NAMESPACE,
-  prefix: CLOUD_ENVIRONMENTS_TABLE_PREFIX,
-  migrations: [
-    {
-      version: 1,
-      name: "cloud_env_state_and_transitions",
-      sql: `
-        CREATE TABLE cloud_env_state (
-          id INTEGER PRIMARY KEY CHECK (id = 1),
-          environment_id TEXT NOT NULL,
-          account_id TEXT NOT NULL,
-          state TEXT NOT NULL,
-          container_instance_id TEXT,
-          started_at INTEGER,
-          hibernated_at INTEGER,
-          last_heartbeat_at INTEGER,
-          last_metered_at INTEGER,
-          next_wake_at INTEGER,
-          active_backup_key TEXT,
-          backup_seq INTEGER NOT NULL DEFAULT 0,
-          quota_exhausted INTEGER NOT NULL DEFAULT 0,
-          updated_at INTEGER NOT NULL
-        );
-
-        CREATE TABLE cloud_env_transitions (
-          seq INTEGER PRIMARY KEY AUTOINCREMENT,
-          event TEXT NOT NULL,
-          state TEXT NOT NULL,
-          recorded_at INTEGER NOT NULL
-        );
-      `,
-    },
-  ],
-};
-
-function readString(row: SqliteRow, key: string): string {
-  const value = row[key];
-  if (typeof value !== "string") {
-    throw new Error(`Expected string column "${key}" in cloud_env_state.`);
-  }
-  return value;
-}
-
-function readNullableString(row: SqliteRow, key: string): string | null {
-  const value = row[key];
-  if (value === null || value === undefined) return null;
-  if (typeof value !== "string") {
-    throw new Error(`Expected nullable string column "${key}" in cloud_env_state.`);
-  }
-  return value;
-}
-
-function readNumber(row: SqliteRow, key: string): number {
-  const value = row[key];
-  if (typeof value !== "number") {
-    throw new Error(`Expected number column "${key}" in cloud_env_state.`);
-  }
-  return value;
-}
-
-function readNullableNumber(row: SqliteRow, key: string): number | null {
-  const value = row[key];
-  if (value === null || value === undefined) return null;
-  if (typeof value !== "number") {
-    throw new Error(`Expected nullable number column "${key}" in cloud_env_state.`);
-  }
-  return value;
-}
-
-function toStatus(row: StoredStateRow): CloudEnvironmentStatus {
-  return {
-    environmentId: row.environmentId,
-    accountId: row.accountId,
-    state: row.state,
-    containerInstanceId: row.containerInstanceId,
-    startedAt: row.startedAt,
-    hibernatedAt: row.hibernatedAt,
-    lastHeartbeatAt: row.lastHeartbeatAt,
-    nextWakeAt: row.nextWakeAt,
-    activeBackupKey: row.activeBackupKey,
-    quotaExhausted: row.quotaExhausted,
-  };
-}
-
-export function directoryBackupKey(environmentId: string, seq: number): string {
-  return `backups/${environmentId}/backup-${seq}.bin`;
-}
+export * from "./cloud-environment-controller-types.ts";
 
 /**
  * Stateful lifecycle controller for a single Cloud environment (`CloudEnvironmentDO`):
@@ -223,6 +43,7 @@ export class CloudEnvironmentController {
     | ((status: CloudEnvironmentStatus) => Promise<void> | void)
     | undefined;
   private inFlightWake: Promise<CloudWakeResult> | null = null;
+  private readonly state: CloudEnvironmentStateStore;
 
   constructor(options: CloudEnvironmentControllerOptions) {
     this.environmentId = options.environmentId;
@@ -240,84 +61,17 @@ export class CloudEnvironmentController {
     runNamespaceMigrations(this.store, [CLOUD_ENVIRONMENT_DO_MIGRATIONS], {
       allowUnregisteredObjects: this.store.driver === "durable-object",
     });
-    this.ensureInitialRow();
-  }
-
-  private ensureInitialRow(): void {
-    const existing = this.store.get("SELECT id FROM cloud_env_state WHERE id = 1");
-    if (existing) return;
-    const now = this.now();
-    this.store.run(
-      `INSERT INTO cloud_env_state (
-        id, environment_id, account_id, state, container_instance_id,
-        started_at, hibernated_at, last_heartbeat_at, last_metered_at,
-        next_wake_at, active_backup_key, backup_seq, quota_exhausted, updated_at
-      ) VALUES (1, ?, ?, 'hibernated', NULL, NULL, ?, NULL, NULL, NULL, NULL, 0, 0, ?)`,
+    this.state = new CloudEnvironmentStateStore(
+      this.store,
       this.environmentId,
       this.accountId,
-      now,
-      now,
+      this.now,
     );
-  }
 
-  private loadState(): StoredStateRow {
-    const row = this.store.get("SELECT * FROM cloud_env_state WHERE id = 1");
-    if (!row) {
-      throw new Error("cloud_env_state singleton row is missing.");
-    }
-    return {
-      environmentId: readString(row, "environment_id"),
-      accountId: readString(row, "account_id"),
-      state: cloudEnvironmentStateSchema.parse(readString(row, "state")),
-      containerInstanceId: readNullableString(row, "container_instance_id"),
-      startedAt: readNullableNumber(row, "started_at"),
-      hibernatedAt: readNullableNumber(row, "hibernated_at"),
-      lastHeartbeatAt: readNullableNumber(row, "last_heartbeat_at"),
-      lastMeteredAt: readNullableNumber(row, "last_metered_at"),
-      nextWakeAt: readNullableNumber(row, "next_wake_at"),
-      activeBackupKey: readNullableString(row, "active_backup_key"),
-      backupSeq: readNumber(row, "backup_seq"),
-      quotaExhausted: readNumber(row, "quota_exhausted") !== 0,
-      updatedAt: readNumber(row, "updated_at"),
-    };
-  }
-
-  private saveState(next: StoredStateRow, event: string): CloudEnvironmentStatus {
-    this.store.transaction((tx) => {
-      tx.run(
-        `UPDATE cloud_env_state SET
-          state = ?,
-          container_instance_id = ?,
-          started_at = ?,
-          hibernated_at = ?,
-          last_heartbeat_at = ?,
-          last_metered_at = ?,
-          next_wake_at = ?,
-          active_backup_key = ?,
-          backup_seq = ?,
-          quota_exhausted = ?,
-          updated_at = ?
-        WHERE id = 1`,
-        next.state,
-        next.containerInstanceId,
-        next.startedAt,
-        next.hibernatedAt,
-        next.lastHeartbeatAt,
-        next.lastMeteredAt,
-        next.nextWakeAt,
-        next.activeBackupKey,
-        next.backupSeq,
-        next.quotaExhausted ? 1 : 0,
-        next.updatedAt,
-      );
-      tx.run(
-        "INSERT INTO cloud_env_transitions (event, state, recorded_at) VALUES (?, ?, ?)",
-        event,
-        next.state,
-        next.updatedAt,
-      );
+    runNamespaceMigrations(this.store, [CLOUD_ENVIRONMENT_DO_MIGRATIONS], {
+      allowUnregisteredObjects: this.store.driver === "durable-object",
     });
-    return toStatus(next);
+    this.state.ensureInitialRow();
   }
 
   private async notifyStateChange(status: CloudEnvironmentStatus): Promise<void> {
@@ -325,9 +79,8 @@ export class CloudEnvironmentController {
       await this.onStateChange(status);
     }
   }
-
   status(): CloudEnvironmentStatus {
-    return toStatus(this.loadState());
+    return this.state.status();
   }
 
   /**
@@ -344,12 +97,12 @@ export class CloudEnvironmentController {
   }
 
   private async performWake(reason: string): Promise<CloudWakeResult> {
-    const current = this.loadState();
+    const current = this.state.load();
     const now = this.now();
 
     const quota = await this.ledger.checkQuota(this.accountId, now);
     if (quota.exhausted) {
-      const locked = this.saveState(
+      const locked = this.state.save(
         {
           ...current,
           state: "hibernated",
@@ -367,7 +120,7 @@ export class CloudEnvironmentController {
     if (current.state === "running" && current.containerInstanceId) {
       const alive = await this.container.isRunning(current.containerInstanceId);
       if (alive) {
-        const refreshed = this.saveState(
+        const refreshed = this.state.save(
           {
             ...current,
             lastHeartbeatAt: now,
@@ -382,7 +135,7 @@ export class CloudEnvironmentController {
       }
     }
 
-    const waking = this.saveState(
+    const waking = this.state.save(
       {
         ...current,
         state: "waking",
@@ -403,7 +156,7 @@ export class CloudEnvironmentController {
         backupPayload,
       });
       const bootedAt = this.now();
-      const running = this.saveState(
+      const running = this.state.save(
         {
           ...current,
           state: "running",
@@ -422,7 +175,7 @@ export class CloudEnvironmentController {
       return { ok: true, status: running };
     } catch (error) {
       const failedAt = this.now();
-      const reverted = this.saveState(
+      const reverted = this.state.save(
         {
           ...current,
           state: "hibernated",
@@ -455,10 +208,10 @@ export class CloudEnvironmentController {
         // Ignore failed in-flight wake; hibernate reconciles from persisted state below.
       }
     }
-    const current = this.loadState();
+    const current = this.state.load();
     const now = this.now();
 
-    const elapsedSeconds = this.computeElapsedSeconds(current, now, input.runtimeSecondsDelta);
+    const elapsedSeconds = computeElapsedSeconds(current, now, input.runtimeSecondsDelta);
     let quotaExhausted = current.quotaExhausted;
     if (elapsedSeconds > 0) {
       const settlementId =
@@ -477,21 +230,15 @@ export class CloudEnvironmentController {
       quotaExhausted = quota.exhausted;
     }
 
-    let nextBackupKey = current.activeBackupKey;
-    let nextBackupSeq = current.backupSeq;
-    if (current.containerInstanceId) {
-      const alive = await this.container.isRunning(current.containerInstanceId);
-      if (alive) {
-        const backup = await this.container.createDirectoryBackup(current.containerInstanceId);
-        nextBackupSeq = current.backupSeq + 1;
-        nextBackupKey = directoryBackupKey(this.environmentId, nextBackupSeq);
-        await this.backups.put(nextBackupKey, backup.payload);
-        await this.container.stop(current.containerInstanceId);
-      }
-    }
+    const { key: nextBackupKey, seq: nextBackupSeq } = await flushDirectoryBackup(
+      this.container,
+      this.backups,
+      this.environmentId,
+      current,
+    );
 
     const nextWakeAt = input.nextWakeAt === undefined ? current.nextWakeAt : input.nextWakeAt;
-    const hibernated = this.saveState(
+    const hibernated = this.state.save(
       {
         ...current,
         state: "hibernated",
@@ -527,9 +274,9 @@ export class CloudEnvironmentController {
       nextWakeAt?: number | null;
     } = {},
   ): Promise<CloudHeartbeatResult> {
-    const current = this.loadState();
+    const current = this.state.load();
     const now = this.now();
-    const elapsedSeconds = this.computeElapsedSeconds(current, now, input.runtimeSecondsDelta);
+    const elapsedSeconds = computeElapsedSeconds(current, now, input.runtimeSecondsDelta);
 
     let quota: QuotaCheckResult;
     if (elapsedSeconds > 0) {
@@ -553,7 +300,7 @@ export class CloudEnvironmentController {
     }
 
     const nextWakeAt = input.nextWakeAt === undefined ? current.nextWakeAt : input.nextWakeAt;
-    const updated = this.saveState(
+    const updated = this.state.save(
       {
         ...current,
         lastHeartbeatAt: now,
@@ -578,12 +325,12 @@ export class CloudEnvironmentController {
    * - While `hibernated`: triggers scheduled `onWake` wakeup unless quota is exhausted.
    */
   async onAlarm(): Promise<CloudEnvironmentStatus> {
-    const current = this.loadState();
+    const current = this.state.load();
     const now = this.now();
 
     if (current.state === "running" && current.containerInstanceId) {
       const alive = await this.container.isRunning(current.containerInstanceId);
-      const elapsedSeconds = this.computeElapsedSeconds(current, now);
+      const elapsedSeconds = computeElapsedSeconds(current, now);
       let quota: QuotaCheckResult;
       if (elapsedSeconds > 0) {
         quota = await this.ledger.recordUsage({
@@ -602,7 +349,7 @@ export class CloudEnvironmentController {
       }
 
       if (!alive) {
-        const reconciled = this.saveState(
+        const reconciled = this.state.save(
           {
             ...current,
             state: "hibernated",
@@ -632,7 +379,7 @@ export class CloudEnvironmentController {
         });
       }
 
-      const keptAlive = this.saveState(
+      const keptAlive = this.state.save(
         {
           ...current,
           lastMeteredAt: now,
@@ -648,7 +395,7 @@ export class CloudEnvironmentController {
 
     if (current.state === "waking") {
       // Evicted mid-boot: reconcile cleanly to hibernated so subsequent callers can wake cleanly.
-      const reconciled = this.saveState(
+      const reconciled = this.state.save(
         {
           ...current,
           state: "hibernated",
@@ -664,26 +411,14 @@ export class CloudEnvironmentController {
     // Hibernated state: check scheduled `onWake` timestamp.
     if (current.nextWakeAt === null) {
       await this.alarms.deleteAlarm();
-      return toStatus(current);
+      return this.state.status();
     }
     if (now < current.nextWakeAt) {
       await this.alarms.setAlarm(current.nextWakeAt);
-      return toStatus(current);
+      return this.state.status();
     }
     const result = await this.wake({ reason: "scheduled_alarm" });
     return result.status;
-  }
-
-  private computeElapsedSeconds(
-    current: StoredStateRow,
-    now: number,
-    explicitDelta?: number,
-  ): number {
-    if (explicitDelta !== undefined) return Math.max(0, Math.floor(explicitDelta));
-    if (current.state !== "running") return 0;
-    const anchor = current.lastMeteredAt ?? current.startedAt;
-    if (anchor === null || now <= anchor) return 0;
-    return Math.floor((now - anchor) / 1000);
   }
 
   private async flushBackupAndLockQuota(
@@ -691,19 +426,13 @@ export class CloudEnvironmentController {
     now: number,
     event: string,
   ): Promise<CloudEnvironmentStatus> {
-    let nextBackupKey = current.activeBackupKey;
-    let nextBackupSeq = current.backupSeq;
-    if (current.containerInstanceId) {
-      const alive = await this.container.isRunning(current.containerInstanceId);
-      if (alive) {
-        const backup = await this.container.createDirectoryBackup(current.containerInstanceId);
-        nextBackupSeq = current.backupSeq + 1;
-        nextBackupKey = directoryBackupKey(this.environmentId, nextBackupSeq);
-        await this.backups.put(nextBackupKey, backup.payload);
-        await this.container.stop(current.containerInstanceId);
-      }
-    }
-    const locked = this.saveState(
+    const { key: nextBackupKey, seq: nextBackupSeq } = await flushDirectoryBackup(
+      this.container,
+      this.backups,
+      this.environmentId,
+      current,
+    );
+    const locked = this.state.save(
       {
         ...current,
         state: "hibernated",

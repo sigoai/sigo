@@ -25,18 +25,18 @@ import {
   normalizeDesktopErrorCode,
   WEB_HANDOFF_PATH,
   WEB_SIGN_IN_ORIGIN_PARAM,
-  type AccountProvider,
 } from "../contract.ts";
 import { signInNatively, storeAppleRefreshToken } from "./apple.ts";
 import {
   DESKTOP_CODE_COOKIE,
   type AccountsDatabase,
   type AccountServiceConfig,
-  type AuthCookie,
   type AuthRuntime,
 } from "./auth.ts";
 import { readJsonBody } from "./http.ts";
 import { accountSessions } from "./schema.ts";
+import { expireCookies, readDesktopCode } from "./sign-in-cookies.ts";
+import { chooseProvider, enabledDesktopProviders } from "./sign-in-provider-page.ts";
 
 /** Body size limit for native Apple sign-in requests: identity token plus authorization code are well below this. */
 const MAX_APPLE_SIGN_IN_BODY = 16 * 1024;
@@ -82,103 +82,6 @@ export async function signInWithApple(
       await db.delete(accountSessions).where(eq(accountSessions.token, token));
     },
   );
-}
-
-const signInResponseSchema = z.object({ url: z.url() });
-
-/**
- * Web navigates here at top level; the service sets an OAuth state cookie on its own origin and redirects to the third-party authorization page.
- * Internally translates to better-auth's POST /sign-in/social through the handler so IP-based sign-in rate limiting still applies.
- */
-export function startWebSignIn(
-  auth: AuthRuntime,
-  request: Request,
-  provider: string,
-  config: AccountServiceConfig,
-): Promise<Response> {
-  // Local workbench pages (loopback origins) pass their own origin to return to after sign-in; only SIGO_WEB_ORIGIN or loopback origins are accepted.
-  // The landing target is written into better-auth's callbackURL and stored server-side with OAuth state so it cannot be altered on callback.
-  const origin = new URL(request.url).searchParams.get(WEB_SIGN_IN_ORIGIN_PARAM);
-  if (origin === null) {
-    if (!config.webOrigin) return Promise.resolve(new Response(null, { status: 404 }));
-    return startSignIn(auth, request, provider, WEB_HANDOFF_PATH);
-  }
-  if (!isAllowedWebOrigin(config.webOrigin, origin))
-    return Promise.resolve(new Response(null, { status: 400 }));
-  const handoff = `${WEB_HANDOFF_PATH}?${new URLSearchParams({ [WEB_SIGN_IN_ORIGIN_PARAM]: origin })}`;
-  return startSignIn(auth, request, provider, handoff);
-}
-
-/** Handoff landing target: loopback origin from callbackURL or configured Web origin; re-validated and falls back to Web if invalid. */
-function webLanding(request: Request, config: AccountServiceConfig): string | undefined {
-  const origin = new URL(request.url).searchParams.get(WEB_SIGN_IN_ORIGIN_PARAM);
-  return origin !== null && isAllowedWebOrigin(config.webOrigin, origin)
-    ? origin
-    : config.webOrigin;
-}
-
-const PROVIDER_LABEL: Record<AccountProvider, string> = {
-  github: "GitHub",
-  google: "Google",
-  apple: "Apple",
-};
-
-function enabledDesktopProviders(config: AccountServiceConfig): AccountProvider[] {
-  const desktop = (["github", "google"] as const).filter((provider) =>
-    Boolean(config.providers[provider]),
-  );
-  if (desktop.length > 0) return desktop;
-  return config.apple ? ["apple"] : [];
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-}
-
-function renderProviderChooser(
-  providers: readonly AccountProvider[],
-  state: string,
-  challenge: string,
-  path: string,
-  title: string,
-): string {
-  const params = new URLSearchParams({ state, code_challenge: challenge }).toString();
-  const links = providers
-    .map((provider) => {
-      const href = escapeHtml(`${path}/${provider}?${params}`);
-      const label = escapeHtml(`Continue with ${PROVIDER_LABEL[provider]}`);
-      return `<li><a href="${href}">${label}</a></li>`;
-    })
-    .join("");
-  return [
-    "<!doctype html>",
-    '<html lang="en">',
-    "<head>",
-    '<meta charset="utf-8">',
-    '<meta name="viewport" content="width=device-width,initial-scale=1">',
-    `<title>${title}</title>`,
-    "<style>",
-    "body{margin:0;padding:48px 16px;font:15px/1.5 -apple-system,BlinkMacSystemFont,sans-serif;background:#111;color:#f5f5f5}",
-    "main{max-width:360px;margin:0 auto}",
-    "h1{margin:0 0 16px;font-size:20px;font-weight:600}",
-    "ul{list-style:none;margin:0;padding:0;display:grid;gap:10px}",
-    "a{display:block;padding:10px 16px;border-radius:999px;background:#222;color:#f5f5f5;text-decoration:none;text-align:center;font-weight:500}",
-    "a:hover{background:#2d2d2d}",
-    "</style>",
-    "</head>",
-    "<body>",
-    "<main>",
-    `<h1>${title}</h1>`,
-    `<ul>${links}</ul>`,
-    "</main>",
-    "</body>",
-    "</html>",
-  ].join("");
 }
 
 /**
@@ -231,42 +134,37 @@ export function redirectCliSignIn(request: Request, config: AccountServiceConfig
   );
 }
 
-function chooseProvider(
-  providers: readonly AccountProvider[],
-  state: string,
-  challenge: string,
-  serviceOrigin: string,
-  path: string,
-  title: string,
-): Response {
-  if (providers.length === 0) {
-    return new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } });
+const signInResponseSchema = z.object({ url: z.url() });
+
+/**
+ * Web navigates here at top level; the service sets an OAuth state cookie on its own origin and redirects to the third-party authorization page.
+ * Internally translates to better-auth's POST /sign-in/social through the handler so IP-based sign-in rate limiting still applies.
+ */
+export function startWebSignIn(
+  auth: AuthRuntime,
+  request: Request,
+  provider: string,
+  config: AccountServiceConfig,
+): Promise<Response> {
+  // Local workbench pages (loopback origins) pass their own origin to return to after sign-in; only SIGO_WEB_ORIGIN or loopback origins are accepted.
+  // The landing target is written into better-auth's callbackURL and stored server-side with OAuth state so it cannot be altered on callback.
+  const origin = new URL(request.url).searchParams.get(WEB_SIGN_IN_ORIGIN_PARAM);
+  if (origin === null) {
+    if (!config.webOrigin) return Promise.resolve(new Response(null, { status: 404 }));
+    return startSignIn(auth, request, provider, WEB_HANDOFF_PATH);
   }
-  if (providers.length === 1) {
-    const [onlyProvider] = providers;
-    const target = new URL(`${path}/${onlyProvider}`, serviceOrigin);
-    target.searchParams.set("state", state);
-    target.searchParams.set("code_challenge", challenge);
-    return new Response(null, {
-      status: 302,
-      headers: {
-        Location: target.href,
-        "Cache-Control": "no-store",
-        "Referrer-Policy": "no-referrer",
-      },
-    });
-  }
-  return new Response(renderProviderChooser(providers, state, challenge, path, title), {
-    status: 200,
-    headers: {
-      "Content-Type": "text/html; charset=utf-8",
-      "Cache-Control": "no-store",
-      "Referrer-Policy": "no-referrer",
-      "X-Content-Type-Options": "nosniff",
-      "Content-Security-Policy":
-        "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
-    },
-  });
+  if (!isAllowedWebOrigin(config.webOrigin, origin))
+    return Promise.resolve(new Response(null, { status: 400 }));
+  const handoff = `${WEB_HANDOFF_PATH}?${new URLSearchParams({ [WEB_SIGN_IN_ORIGIN_PARAM]: origin })}`;
+  return startSignIn(auth, request, provider, handoff);
+}
+
+/** Handoff landing target: loopback origin from callbackURL or configured Web origin; re-validated and falls back to Web if invalid. */
+function webLanding(request: Request, config: AccountServiceConfig): string | undefined {
+  const origin = new URL(request.url).searchParams.get(WEB_SIGN_IN_ORIGIN_PARAM);
+  return origin !== null && isAllowedWebOrigin(config.webOrigin, origin)
+    ? origin
+    : config.webOrigin;
 }
 
 /**
@@ -411,29 +309,6 @@ export async function completeWebSignIn(
   }
   headers.set("Location", target.href);
   return new Response(null, { status: 302, headers });
-}
-
-/** Clears cookies on the service origin (Max-Age=0) so no session or intermediate state remains in the browser after handoff. */
-function expireCookies(headers: Headers, cookies: AuthCookie[], httpOnly = true) {
-  for (const cookie of cookies)
-    headers.append(
-      "Set-Cookie",
-      `${cookie.name}=; Path=/; Max-Age=0;${httpOnly ? " HttpOnly;" : ""} SameSite=Lax${cookie.attributes.secure ? "; Secure" : ""}`,
-    );
-}
-
-function readCookie(request: Request, name: string) {
-  for (const pair of (request.headers.get("cookie") ?? "").split(";")) {
-    const at = pair.indexOf("=");
-    if (at > 0 && pair.slice(0, at).trim() === name) return pair.slice(at + 1).trim();
-  }
-}
-
-/** The authorization code written by the plugin is URL-encoded padded base64url; the deep link carries the unpadded form. */
-function readDesktopCode(request: Request) {
-  const raw = readCookie(request, DESKTOP_CODE_COOKIE);
-  if (!raw || !/^[A-Za-z0-9_-]{16,1024}(%3D){0,2}$/.test(raw)) return;
-  return raw.replace(/(%3D)+$/, "");
 }
 
 /**

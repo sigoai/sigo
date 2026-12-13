@@ -9,7 +9,13 @@ import type { WorkspaceMember, WorkspaceProject } from "@sigo/workspaces/contrac
 import { Calendar as CalendarIcon } from "lucide-react";
 
 import { cn } from "../../ui/index.ts";
-import { formatTaskDetailDate, formatTaskDetailRelativeTime } from "./task-detail-helpers.ts";
+import { formatTaskDetailRelativeTime } from "./task-detail-helpers.ts";
+import {
+  DetailProjectProperty,
+  NARROW_CHIP_CLASS,
+  resolveCreatorLabel,
+  WIDE_ROW_TRIGGER_CLASS,
+} from "./task-detail-properties-parts.tsx";
 import {
   formatShortDueDate,
   TaskOwnerAvatar,
@@ -22,7 +28,6 @@ import {
   TaskPriorityPicker,
   TaskStatusPicker,
 } from "./task-pickers.tsx";
-import { TaskProjectLabel, TaskProjectPicker } from "./task-project-picker.tsx";
 
 // Task Detail Properties column (wide viewport) and folded chips row (narrow viewport)
 // matching DeskTaskDetail (`planned`, `owner-cleared`, `guest`, `width=narrow`; Decision 0066, 0072, 0124).
@@ -47,61 +52,6 @@ export interface TaskDetailPropertiesProps {
   readonly onChangeProject: (projectId: string | null) => void;
   /** Optional creator display name fallback resolved from the `created` Activity event when departed. */
   readonly creatorFallbackName?: string | undefined;
-}
-
-const WIDE_ROW_TRIGGER_CLASS =
-  "-ml-2 inline-flex min-h-7 max-w-full cursor-pointer items-center gap-2 rounded-row border-0 bg-transparent px-2 py-0.5 text-left text-body text-fg outline-none hover:bg-fill-regular focus-visible:ring-2 focus-visible:ring-line-focus";
-
-const NARROW_CHIP_CLASS =
-  "inline-flex h-6.5 max-w-70 cursor-pointer items-center gap-1.5 rounded-capsule border-0 bg-fill-regular pr-2.5 pl-2 text-label text-fg outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus";
-
-function resolveCreatorLabel(
-  task: TaskRow,
-  members: readonly WorkspaceMember[],
-  creatorFallbackName: string | undefined,
-): string {
-  const datePart = formatTaskDetailDate(task.createdAt);
-  if (!task.createdBy) return datePart;
-  const active = members.find((member) => member.accountId === task.createdBy);
-  if (active) return `${datePart} by ${active.name}`;
-  if (members.length > 0) {
-    return creatorFallbackName
-      ? `${datePart} by ${creatorFallbackName} (Former member)`
-      : `${datePart} by Former member`;
-  }
-  return creatorFallbackName ? `${datePart} by ${creatorFallbackName}` : datePart;
-}
-
-function DetailProjectProperty({
-  task,
-  projects,
-  project,
-  parentIdentifier,
-  canMutate,
-  onChangeProject,
-}: Pick<
-  TaskDetailPropertiesProps,
-  "task" | "projects" | "project" | "parentIdentifier" | "canMutate" | "onChangeProject"
->) {
-  if (canMutate && task.parentTaskId === null) {
-    return (
-      <TaskProjectPicker
-        projects={projects}
-        projectId={project?.id ?? null}
-        onChange={onChangeProject}
-      />
-    );
-  }
-  return (
-    <span className="inline-flex max-w-full flex-wrap items-center gap-x-2 text-label text-fg-muted">
-      <span className="inline-flex min-w-0 items-center gap-1.5">
-        <TaskProjectLabel project={project} />
-      </span>
-      {task.parentTaskId !== null && (
-        <span className="text-fg-subtle">Follows {parentIdentifier ?? "parent Task"}</span>
-      )}
-    </span>
-  );
 }
 
 /** Right-hand Properties sidebar shown on wide viewports. */

@@ -1,0 +1,72 @@
+// Host hooks and default timings for a collab room Durable Object (room.ts).
+import { YServer } from "y-partyserver";
+
+import type { CollabAdmissionResult, CollabRoomIdentity } from "./room-support.ts";
+import {
+  COLLAB_MAX_STATE_BYTES,
+  COLLAB_REVISION_IDLE_MS,
+  COLLAB_SNAPSHOT_DEBOUNCE_MS,
+  type CollabRevisionDetail,
+  type CollabRevisionSummary,
+} from "./schema.ts";
+
+/** Workspace-backed admission, registry, snapshot, and revision hooks implemented by the app room. */
+export abstract class CollabRoomHooks<
+  Env extends Cloudflare.Env = Cloudflare.Env,
+> extends YServer<Env> {
+  /** Verifies the Account session (Bearer token or Desktop Account JWT) on connect. */
+  protected abstract authenticateRequest(request: Request): Promise<string | null>;
+
+  /** Queries `WorkspaceStore` for member role and entity/body admission + optional markdown seed. */
+  protected abstract admitMember(
+    identity: CollabRoomIdentity,
+    accountId: string,
+  ): Promise<CollabAdmissionResult>;
+
+  /** Queries `WorkspaceStore` for optional markdown seed when waking cold without an HTTP admission. */
+  protected abstract getSeedMarkdown(identity: CollabRoomIdentity): Promise<string | null>;
+
+  /** Records this room in `WorkspaceStore`'s `ws_rooms` registry. */
+  protected abstract registerRoomWithWorkspace(identity: CollabRoomIdentity): Promise<void>;
+
+  /** Updates this room's open/closed connection state in `WorkspaceStore`'s `ws_rooms` registry (ADR-0060). */
+  protected abstract setRoomOpenState(identity: CollabRoomIdentity, open: boolean): Promise<void>;
+
+  /** Writes the derived markdown snapshot back to `WorkspaceStore`. */
+  protected abstract writeMarkdownSnapshot(
+    identity: CollabRoomIdentity,
+    markdown: string,
+  ): Promise<void>;
+
+  /** Appends a closed Description revision to `WorkspaceStore` (+ R2 when oversized). */
+  protected abstract recordRevision(
+    identity: CollabRoomIdentity,
+    input: {
+      readonly markdown: string;
+      readonly editorAccountIds: readonly string[];
+      readonly editorNames?: Readonly<Record<string, string>> | undefined;
+    },
+  ): Promise<CollabRevisionSummary>;
+
+  /** Reads a historical Description revision (including R2 overflow) for restore. */
+  protected abstract readRevision(
+    identity: CollabRoomIdentity,
+    revisionId: string,
+  ): Promise<CollabRevisionDetail | null>;
+
+  protected now(): number {
+    return Date.now();
+  }
+
+  protected revisionIdleMs(): number {
+    return COLLAB_REVISION_IDLE_MS;
+  }
+
+  protected snapshotDebounceMs(): number {
+    return COLLAB_SNAPSHOT_DEBOUNCE_MS;
+  }
+
+  protected maxStateBytes(): number {
+    return COLLAB_MAX_STATE_BYTES;
+  }
+}

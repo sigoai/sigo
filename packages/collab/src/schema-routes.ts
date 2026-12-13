@@ -1,0 +1,189 @@
+// Workspace room and attachment route helpers shared by the API and CollabRoom.
+import { z } from "zod";
+
+import {
+  COLLAB_ATTACHMENT_ALLOWED_MIME_TYPES,
+  COLLAB_MAX_STATE_BYTES,
+  type CollabRoomRouteMatch,
+  type ParsedCollabRoomId,
+  type ParsedCollabRoomObjectName,
+  type WorkspaceAttachmentRouteMatch,
+} from "./schema.ts";
+
+const WORKSPACES_BASE_PATH = "/v1/workspaces";
+
+/** Formats the canonical room ID for a Task description (`task-description:<taskId>`). */
+export function formatTaskDescriptionRoomId(taskId: string): string {
+  return `task-description:${taskId}`;
+}
+
+/** Formats the canonical room ID for a Project brief. */
+export function formatProjectBriefRoomId(projectId: string): string {
+  return `project-brief:${projectId}`;
+}
+
+/** Formats the Durable Object name for a `CollabRoom` (`<workspaceId>/<roomId>`). */
+export function formatCollabRoomObjectName(workspaceId: string, roomId: string): string {
+  return `${workspaceId}/${roomId}`;
+}
+
+/** Parses a `CollabRoom` room ID into its entity type, body kind, and entity ID. */
+export function parseCollabRoomId(roomId: string): ParsedCollabRoomId | null {
+  const colon = roomId.indexOf(":");
+  const prefix = roomId.slice(0, colon);
+  const entityId = roomId.slice(colon + 1);
+  if (colon < 0 || !entityId || entityId.includes("/")) return null;
+  if (prefix === "task-description")
+    return { entityType: "task", bodyKind: "description", entityId };
+  if (prefix === "document-body" && z.uuid().safeParse(entityId).success) {
+    return { entityType: "document", bodyKind: "body", entityId };
+  }
+  if (prefix === "project-brief" && z.uuid().safeParse(entityId).success) {
+    return { entityType: "project", bodyKind: "brief", entityId };
+  }
+  return null;
+}
+
+/** Parses a `CollabRoom` DO object name (`<workspaceId>/<roomId>`). */
+export function parseCollabRoomObjectName(name: string): ParsedCollabRoomObjectName | null {
+  const slashIndex = name.indexOf("/");
+  if (slashIndex <= 0) return null;
+  const workspaceId = name.slice(0, slashIndex);
+  const roomId = name.slice(slashIndex + 1);
+  if (!workspaceId || !roomId || parseCollabRoomId(roomId) === null) return null;
+  return { workspaceId, roomId };
+}
+
+/** API-origin WebSocket path for a Workspace `CollabRoom` (`/v1/workspaces/:id/rooms/:roomId`). */
+export function collabRoomPath(workspaceId: string, roomId: string): string {
+  return `${WORKSPACES_BASE_PATH}/${encodeURIComponent(workspaceId)}/rooms/${encodeURIComponent(roomId)}`;
+}
+
+/** R2 object key for an overflowed Description revision body (`workspaces/<id>/revisions/<revId>.md`). */
+export function collabRevisionR2Key(workspaceId: string, revisionId: string): string {
+  return `workspaces/${workspaceId}/revisions/${revisionId}.md`;
+}
+
+/** API-origin upload path for a Workspace attachment (`/v1/workspaces/:id/attachments`). */
+export function workspaceAttachmentUploadPath(workspaceId: string): string {
+  return `${WORKSPACES_BASE_PATH}/${encodeURIComponent(workspaceId)}/attachments`;
+}
+
+/** API-origin fetch path for a Workspace attachment (`/v1/workspaces/:id/attachments/:attachmentId`). */
+export function workspaceAttachmentPath(workspaceId: string, attachmentId: string): string {
+  return `${WORKSPACES_BASE_PATH}/${encodeURIComponent(workspaceId)}/attachments/${encodeURIComponent(attachmentId)}`;
+}
+
+/** R2 object key for a Workspace attachment (`workspaces/<id>/attachments/<attachmentId>`). */
+export function workspaceAttachmentR2Key(workspaceId: string, attachmentId: string): string {
+  return `workspaces/${workspaceId}/attachments/${attachmentId}`;
+}
+
+/** R2 prefix for all Workspace attachments (`workspaces/<id>/attachments/`). */
+export function workspaceAttachmentR2Prefix(workspaceId: string): string {
+  return `workspaces/${workspaceId}/attachments/`;
+}
+
+/** Returns whether a MIME type is permitted for Workspace description image attachments. */
+export function isAllowedCollabAttachmentMimeType(contentType: string): boolean {
+  const normalized = (contentType.split(";")[0] ?? "").trim().toLowerCase();
+  return (COLLAB_ATTACHMENT_ALLOWED_MIME_TYPES as readonly string[]).includes(normalized);
+}
+
+const SAFE_ATTACHMENT_ID = /^[A-Za-z0-9_-]{8,128}$/;
+
+/** Returns whether an attachment ID is a safe opaque token without path traversal characters. */
+export function isValidWorkspaceAttachmentId(attachmentId: string): boolean {
+  return SAFE_ATTACHMENT_ID.test(attachmentId);
+}
+
+/**
+ * Parses `/v1/workspaces/:id/attachments` and `/v1/workspaces/:id/attachments/:attachmentId`.
+ */
+export function readWorkspaceAttachmentRoute(
+  pathname: string,
+): WorkspaceAttachmentRouteMatch | undefined {
+  const prefix = `${WORKSPACES_BASE_PATH}/`;
+  if (!pathname.startsWith(prefix)) return undefined;
+  const parts = pathname.slice(prefix.length).split("/");
+  if (parts.length < 2 || parts[1] !== "attachments") return undefined;
+
+  const rawWorkspaceId = parts[0];
+  if (!rawWorkspaceId) return undefined;
+  const workspaceId = decodeSegment(rawWorkspaceId);
+  if (!workspaceId) return undefined;
+
+  if (parts.length === 2) {
+    return { workspaceId, mode: "upload" };
+  }
+  if (parts.length === 3 && parts[2]) {
+    const attachmentId = decodeSegment(parts[2]);
+    if (!attachmentId || !isValidWorkspaceAttachmentId(attachmentId)) return undefined;
+    return { workspaceId, attachmentId, mode: "get" };
+  }
+  return undefined;
+}
+
+function decodeSegment(segment: string): string | undefined {
+  try {
+    const decoded = decodeURIComponent(segment);
+    return decoded.length > 0 ? decoded : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Parses `/v1/workspaces/:id/rooms/:roomId` and its revision sub-routes:
+ * - `/v1/workspaces/:id/rooms/:roomId` (WebSocket)
+ * - `/v1/workspaces/:id/rooms/:roomId/revisions` (GET)
+ * - `/v1/workspaces/:id/rooms/:roomId/revisions/:revisionId` (GET)
+ * - `/v1/workspaces/:id/rooms/:roomId/revisions/:revisionId/restore` (POST)
+ */
+export function readCollabRoomRoute(pathname: string): CollabRoomRouteMatch | undefined {
+  const prefix = `${WORKSPACES_BASE_PATH}/`;
+  if (!pathname.startsWith(prefix)) return undefined;
+  const parts = pathname.slice(prefix.length).split("/");
+  if (parts.length < 3 || parts[1] !== "rooms") return undefined;
+
+  const rawWorkspaceId = parts[0];
+  const rawRoomId = parts[2];
+  if (!rawWorkspaceId || !rawRoomId) return undefined;
+
+  const workspaceId = decodeSegment(rawWorkspaceId);
+  const roomId = decodeSegment(rawRoomId);
+  if (!workspaceId || !roomId) return undefined;
+
+  if (parts.length === 3) {
+    return { workspaceId, roomId, mode: "ws" };
+  }
+  if (parts.length === 4 && parts[3] === "document")
+    return { workspaceId, roomId, mode: "document" };
+  if (parts.length === 4 && parts[3] === "revisions") {
+    return { workspaceId, roomId, mode: "list_revisions" };
+  }
+  if (parts.length === 5 && parts[3] === "revisions" && parts[4]) {
+    const revisionId = decodeSegment(parts[4]);
+    if (!revisionId) return undefined;
+    return { workspaceId, roomId, mode: "get_revision", revisionId };
+  }
+  if (parts.length === 6 && parts[3] === "revisions" && parts[4] && parts[5] === "restore") {
+    const revisionId = decodeSegment(parts[4]);
+    if (!revisionId) return undefined;
+    return { workspaceId, roomId, mode: "restore_revision", revisionId };
+  }
+  return undefined;
+}
+
+/** Returns whether a serialized Yjs state byte length fits within the 512 KB cap. */
+export function isWithinCollabSizeLimit(
+  byteLength: number,
+  maxBytes: number = COLLAB_MAX_STATE_BYTES,
+): boolean {
+  return byteLength <= maxBytes;
+}
+
+/** Measures the byte length of a serialized Yjs state update. */
+export function measureYjsStateBytes(state: Uint8Array): number {
+  return state.byteLength;
+}
