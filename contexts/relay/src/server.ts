@@ -8,6 +8,7 @@ export {
   listAccountEnvironments,
   listEnvironmentLinks,
   renameEnvironment,
+  rotateEnvironmentChannelKey,
   MAX_ENVIRONMENTS,
   unlinkAccountEnvironments,
   type AccountEnvironment,

@@ -33,6 +33,7 @@ import {
   TUNNEL_TIMEOUT_MS,
 } from "@sigo/relay/contract";
 
+import { publishEnvironmentChannelKeys } from "./relay-channel-keys.ts";
 import { bridgeStreamTunnel } from "./relay-stream-bridge.ts";
 
 export interface RelayConnectorOptions {
@@ -43,6 +44,13 @@ export interface RelayConnectorOptions {
   relay: (signal: AbortSignal) => Promise<URL>;
   environmentId: string;
   identity: { publicKey: string; signingKey: CryptoKey };
+  /** Service origin (API) and shared persistent state for publishing the channel key certificate. */
+  channelKeyPublication?: {
+    service: URL;
+    directory: string;
+    /** Standby connectors wait for the supervisor to publish the replacement. */
+    promoted?: Promise<void>;
+  };
   /**
    * Host daemon's local listener. `tunnelKey` is attached in `X-Sigo-Tunnel` on every forwarded request so Host daemon
    * recognizes it as the Trusted device path (sessions and proofs are verified by Access); direct local connections
@@ -171,12 +179,40 @@ async function waitForRegistration(completion: Promise<void>, signal: AbortSigna
   ]);
 }
 
+export async function runRelayConnector(
+  options: RelayConnectorOptions,
+  signal: AbortSignal,
+): Promise<void> {
+  const publication = options.channelKeyPublication;
+  if (!publication) return runRelayTransport(options, signal);
+  const finished = new AbortController();
+  const publishing = AbortSignal.any([signal, finished.signal]);
+  const transport = runRelayTransport(options, signal).finally(() => finished.abort());
+  const start = publication.promoted
+    ? waitForRegistration(publication.promoted, publishing)
+    : Promise.resolve();
+  const keys = start.then(
+    () =>
+      publishEnvironmentChannelKeys(
+        {
+          service: publication.service,
+          directory: publication.directory,
+          environmentId: options.environmentId,
+          identity: options.identity,
+        },
+        publishing,
+      ),
+    () => undefined,
+  );
+  await Promise.all([transport, keys]);
+}
+
 /**
  * Host daemon outbound connector to Relay: answers the challenge with the Environment private key (replacing shared
  * connector secrets), reports round-trip latency on heartbeats, and opens an end-to-end encrypted tunnel per Relay
  * tunnel ID. Automatically reconnects with backoff after Relay disconnects or restarts, or when discovery fails.
  */
-export async function runRelayConnector(
+async function runRelayTransport(
   options: RelayConnectorOptions,
   signal: AbortSignal,
 ): Promise<void> {
