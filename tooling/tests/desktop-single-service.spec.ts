@@ -241,6 +241,8 @@ test("killing Host daemon briefly disconnects then auto-reconnects to the same t
     expect(await desktop.evaluate(() => Reflect.get(window, "sigoRestartMarker"))).toBe(true);
     await expect(palette).toHaveValue("single");
     await desktop.keyboard.press("Escape");
+    await expect(palette).toHaveValue("");
+    await desktop.keyboard.press("Escape");
     await expect(palette).toHaveCount(0);
     expect(new URL(desktop.url()).pathname).toBe(path.split("/terminals/")[0]);
     await expect

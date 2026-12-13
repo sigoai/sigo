@@ -14,6 +14,7 @@ import {
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 
 import { expect, test } from "@playwright/test";
@@ -21,7 +22,7 @@ import { z } from "zod";
 
 import { refreshInactiveDaemonDefinition } from "../../apps/cli/src/daemon-service.ts";
 import { hasVersionedDefinition, writeDefinition } from "../../apps/cli/src/service-manager.ts";
-import { compiledSigo, runSigo, runSigoCapture } from "./host-daemon-fixture.ts";
+import { compiledSigo, runHostDaemon, runSigo, runSigoCapture } from "./host-daemon-fixture.ts";
 
 const serviceOutput = z.object({
   installed: z.boolean().optional(),
@@ -88,6 +89,38 @@ test("daemon install reports how to recover an empty runtime store", () => {
     expect(existsSync(join(home, "Library", "LaunchAgents"))).toBe(false);
     expect(existsSync(join(home, ".config", "systemd", "user"))).toBe(false);
   } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("the compiled managed daemon adopts a closed WAL database without sidecar files", async () => {
+  const home = mkdtempSync(join("/tmp", "sigo-adopt-wal-"));
+  const databasePath = join(home, "bots.sqlite");
+  let daemon: ReturnType<typeof runHostDaemon> | undefined;
+  try {
+    {
+      using db = new DatabaseSync(databasePath);
+      expect(db.prepare("PRAGMA journal_mode = WAL").get()?.journal_mode).toBe("wal");
+      db.exec("PRAGMA user_version = 1");
+    }
+    expect(existsSync(`${databasePath}-wal`)).toBe(false);
+    expect(existsSync(`${databasePath}-shm`)).toBe(false);
+
+    daemon = runHostDaemon(
+      {
+        HOME: home,
+        PATH: process.env.PATH,
+        HC_SOCKET: join(home, "missing.sock"),
+        SIGO_STATE_DIR: home,
+        SIGO_SERVICE_ORIGIN: "http://127.0.0.1:1",
+        SIGO_DAEMON_MANAGED: "1",
+      },
+      15_000,
+    );
+    await daemon.origin;
+    expect(existsSync(join(home, "desktop-adoption-v1"))).toBe(true);
+  } finally {
+    await daemon?.stop();
     rmSync(home, { recursive: true, force: true });
   }
 });

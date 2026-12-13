@@ -255,7 +255,9 @@ export function validateStoredConnectorVault(
   try {
     const key = readVaultMasterKey(stateDirectory);
     if (!existsSync(databasePath)) return;
-    using database = new DatabaseSync(databasePath, { readOnly: true });
+    // SQLite may need to recreate WAL sidecar files after the previous host closed the database.
+    using database = new DatabaseSync(databasePath);
+    database.exec("PRAGMA query_only = ON");
     if (
       !database
         .prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'conn_connections'")
