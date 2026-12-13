@@ -335,7 +335,7 @@ it("keeps the access fence closed when offline Inbox cache deletion throws until
   }
 });
 
-it("synchronously clears terminal, chat, and bot drafts on Environment revocation and Service sign-out, and erases the stored message box drafts and send history (SIGO-613, SIGO-716)", async () => {
+it("synchronously clears terminal, chat, and bot drafts on Environment revocation and Service sign-out, and erases the stored message box and Chat drafts and send history (SIGO-613, SIGO-716)", async () => {
   terminalDrafts.clearAll();
   botDrafts.clearAll();
   const originA = "https://drafts-a.test";
@@ -385,8 +385,8 @@ it("synchronously clears terminal, chat, and bot drafts on Environment revocatio
     terminalHistory.record(siblingTarget, "sibling send");
     terminalHistory.record(otherServiceTarget, "other service send");
 
-    // Only the terminal view's message box draft and send history reach SQLite; Chat and Bot drafts stay in memory
-    // and SecureStore receives nothing.
+    // Only the terminal view's message box and Chat view drafts and send history reach SQLite; Bot drafts stay in
+    // memory and SecureStore receives nothing.
     const stored = () =>
       [...sqlite.entries()]
         .filter(([key]) => !sqliteBefore.has(key) && !key.startsWith("sigo.access-fence."))
@@ -394,7 +394,9 @@ it("synchronously clears terminal, chat, and bot drafts on Environment revocatio
     expect(stored().toSorted()).toEqual(
       [
         "revoked terminal secret",
+        "revoked chat secret",
         "sibling terminal draft",
+        "sibling chat draft",
         "other service draft",
         JSON.stringify(["revoked send"]),
         JSON.stringify(["sibling send"]),
@@ -420,6 +422,7 @@ it("synchronously clears terminal, chat, and bot drafts on Environment revocatio
     expect(stored().toSorted()).toEqual(
       [
         "sibling terminal draft",
+        "sibling chat draft",
         "other service draft",
         JSON.stringify(["sibling send"]),
         JSON.stringify(["other service send"]),

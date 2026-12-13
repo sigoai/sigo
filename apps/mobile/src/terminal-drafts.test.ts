@@ -157,16 +157,32 @@ describe("createTerminalDraftStore", () => {
     }
   });
 
-  it("restores the terminal view draft after a restart and keeps the Chat draft in memory", () => {
+  it("restores the terminal view and Chat view drafts after a restart, each under its own key", () => {
     const kv = memoryKv();
     const term = target("https://a.test", "env-1", "t1");
     const before = createTerminalDraftStore({ persistence: createTerminalInputStorage(kv) });
     before.set(term, "terminal", "half-written prompt");
-    before.set(term, "chat", "chat stays in memory");
+    before.set(term, "chat", "half-written message");
 
     const restarted = createTerminalDraftStore({ persistence: createTerminalInputStorage(kv) });
     expect(restarted.get(term, "terminal")).toBe("half-written prompt");
-    expect(restarted.get(term, "chat")).toBe("");
+    expect(restarted.get(term, "chat")).toBe("half-written message");
+    expect(kv.getAllKeys().toSorted()).toEqual([
+      "sigo.chat-draft.v1.https%3A%2F%2Fa.test:env-1:core-1:t1",
+      "sigo.terminal-draft.v1.https%3A%2F%2Fa.test:env-1:core-1:t1",
+    ]);
+  });
+
+  it("removes both stored drafts when the pane closes", () => {
+    const kv = memoryKv();
+    const term = target("https://a.test", "env-1", "t1");
+    const store = createTerminalDraftStore({ persistence: createTerminalInputStorage(kv) });
+    store.set(term, "terminal", "prompt");
+    store.set(term, "chat", "message");
+
+    store.clearTerminal(term);
+
+    expect(kv.getAllKeys()).toEqual([]);
   });
 
   it("removes the stored draft once it is cleared after a send or when the pane closes", () => {
