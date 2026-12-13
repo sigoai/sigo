@@ -30,7 +30,7 @@ export function useTerminalObserverModel({
   control,
   observedGrid,
   previewFontSize,
-  fontSize,
+  terminalFontPoints,
 }: {
   readonly status: TerminalPaneStatus;
   readonly lastFrameAt: number | undefined;
@@ -46,7 +46,7 @@ export function useTerminalObserverModel({
   readonly control: ObserverControlState | undefined;
   readonly observedGrid: { readonly cellWidth: number } | undefined;
   readonly previewFontSize: number | undefined;
-  readonly fontSize: number;
+  readonly terminalFontPoints: number;
 }) {
   const attaching = status === "connecting" || status === "reconnecting";
   const failed = !attaching && status !== "observing";
@@ -100,7 +100,7 @@ export function useTerminalObserverModel({
   // Match the measured native pitch to JetBrains Mono's 0.6em advance.
   const baseFontPoints = observedGrid ? Math.round(observedGrid.cellWidth / 0.6) : undefined;
   const fontScale =
-    baseFontPoints === undefined ? 1 : (previewFontSize ?? fontSize) / baseFontPoints;
+    baseFontPoints === undefined ? 1 : (previewFontSize ?? terminalFontPoints) / baseFontPoints;
 
   return {
     attaching,

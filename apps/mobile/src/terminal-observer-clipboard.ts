@@ -18,7 +18,7 @@ import type { TerminalSurface, Viewer } from "./terminal-observer-surface.ts";
 import { writable } from "./terminal-observer-surface.ts";
 import type { TerminalModes } from "./ui/index.ts";
 
-export function createTerminalClipboard(ctx: {
+export function useTerminalClipboard(ctx: {
   readonly viewer: MutableRefObject<Viewer | undefined>;
   readonly clipboard: MutableRefObject<TerminalClipboardOperation | undefined>;
   readonly terminal: MutableRefObject<TerminalSurface | null>;

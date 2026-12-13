@@ -40,10 +40,10 @@ import { TerminalHistoryKeys } from "./terminal-history-keys.tsx";
 import { terminalHistory, useTerminalHistoryRecall } from "./terminal-history.ts";
 import { useKeyboardFitGrid } from "./terminal-keyboard-fit.ts";
 import type { TerminalLink, TerminalPlace } from "./terminal-link.ts";
-import { createTerminalClipboard } from "./terminal-observer-clipboard.ts";
+import { useTerminalClipboard } from "./terminal-observer-clipboard.ts";
 import { useTerminalObserverConnection } from "./terminal-observer-connect.ts";
 import type { ObserverFrame } from "./terminal-observer-frame.ts";
-import { createTerminalInput } from "./terminal-observer-input.ts";
+import { useTerminalInput } from "./terminal-observer-input.ts";
 import { useTerminalObserverModel } from "./terminal-observer-model.ts";
 import { terminalObserverStyles as styles } from "./terminal-observer-styles.ts";
 import {
@@ -280,7 +280,7 @@ export function TerminalObserver({
     control,
     observedGrid,
     previewFontSize,
-    fontSize,
+    terminalFontPoints: fontSize,
   });
   const {
     attaching,
@@ -418,7 +418,7 @@ export function TerminalObserver({
     },
   });
 
-  const terminalInput = createTerminalInput({
+  const terminalInput = useTerminalInput({
     viewer,
     resumeState,
     clipboard,
@@ -543,7 +543,7 @@ export function TerminalObserver({
     setObserverFrame,
   });
 
-  const terminalClipboard = createTerminalClipboard({
+  const terminalClipboard = useTerminalClipboard({
     viewer,
     clipboard,
     terminal,

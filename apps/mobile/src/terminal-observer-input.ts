@@ -22,7 +22,12 @@ import {
 } from "./terminal-observer-surface.ts";
 import type { TerminalModes } from "./ui/index.ts";
 
-export function createTerminalInput(ctx: {
+function abandonQueuedInput(connection: Viewer) {
+  delete connection.keys;
+  delete connection.resend;
+}
+
+export function useTerminalInput(ctx: {
   readonly viewer: MutableRefObject<Viewer | undefined>;
   readonly resumeState: MutableRefObject<MobileTerminalResume | undefined>;
   readonly clipboard: MutableRefObject<TerminalClipboardOperation | undefined>;
@@ -171,10 +176,6 @@ export function createTerminalInput(ctx: {
    * Single exit when implicit take-control fails: discard undelivered keys and queued draft so they never
    * replay on a future control event (SIGO-202 A2). Let the user inspect the screen and re-enter input.
    */
-  function abandonQueuedInput(connection: Viewer) {
-    delete connection.keys;
-    delete connection.resend;
-  }
 
   /** Send draft: only triggered manually while observing with a fresh first frame; never sends or auto-replays during disconnect, reconnect, or upstream faults. */
   function sendDraft(enter = true) {
