@@ -1,8 +1,7 @@
 import type { AccountProvider } from "@sigo/accounts/contract";
 import type { WorkspaceColor } from "@sigo/workspaces/contract";
-
-import type { useNavigate } from "@tanstack/react-router";
 import type { QueryClient } from "@tanstack/react-query";
+import type { useNavigate } from "@tanstack/react-router";
 
 import { accountEnvironmentsQuery, saveReturnPath } from "../account/account-session.ts";
 import { deriveInviteLinkJoinState, deriveWorkspaceJoinState } from "./workspace-join-state.ts";

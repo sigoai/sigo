@@ -191,8 +191,7 @@ export function WorkspaceJoinView({
               <div className="flex flex-col gap-2">
                 {providersPending && <Skeleton className="h-10 w-full rounded-capsule" />}
                 {providers.map((provider) => {
-                  const { label, icon, variant } =
-                    PROVIDERS[provider];
+                  const { label, icon, variant } = PROVIDERS[provider];
                   return (
                     <Button
                       key={provider}

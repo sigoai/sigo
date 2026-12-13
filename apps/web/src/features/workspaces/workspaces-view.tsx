@@ -30,7 +30,6 @@ import {
   WorkspaceOfflineStatus,
   WorkspaceTabsPill,
   WorkspaceTasksCardContent,
-  WorkspaceTasksSyncProvider,
 } from "../tasks/index.ts";
 import { NewWorkspaceDialog } from "./new-workspace-dialog.tsx";
 import {
@@ -67,6 +66,7 @@ import {
   WorkspacesStatus,
   type WorkspacesStatusKind,
 } from "./workspaces-status.tsx";
+import { WorkspacesTasksSyncGate } from "./workspaces-tasks-sync-gate.tsx";
 
 // Workspaces view over the workbench main area (decisions 0069 / 0076 / 0105): the Workspace top bar on the window ground and
 // the inset card below it. When the currently open Workspace loses access (`NOT_FOUND`), the view switches to
@@ -402,10 +402,12 @@ function SignedInWorkspacesView({
   );
 
   return (
-    <WorkspaceTasksSyncProvider
+    <WorkspacesTasksSyncGate
       workspace={activeWorkspace}
       members={members}
       taskCreationEnabled={activeTab === "Tasks"}
+      api={api}
+      queryClient={queryClient}
       onRoleChanged={(nextRole) => {
         if (!activeWorkspace) return;
         setLiveRoleOverride({ workspaceId: activeWorkspace.id, role: nextRole });
@@ -414,16 +416,8 @@ function SignedInWorkspacesView({
           queryKey: workspacesQueryKeys.detail(api.origin, activeWorkspace.id),
         });
       }}
-      onAccessRevoked={() => {
-        void queryClient.invalidateQueries({ queryKey: workspacesQueryKeys.list(api.origin) });
-        if (activeWorkspace) {
-          void queryClient.invalidateQueries({
-            queryKey: workspacesQueryKeys.detail(api.origin, activeWorkspace.id),
-          });
-        }
-      }}
     >
       {content}
-    </WorkspaceTasksSyncProvider>
+    </WorkspacesTasksSyncGate>
   );
 }
