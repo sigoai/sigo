@@ -1,7 +1,4 @@
-import type {
-  CollabConnectWebSocket,
-  CollabWebSocket,
-} from "@sigo/collab/client";
+import type { CollabConnectWebSocket, CollabWebSocket } from "@sigo/collab/client";
 import {
   defineWorkspaceCollection,
   type WorkspaceSyncConnectWebSocket,
@@ -224,4 +221,3 @@ export async function roomHasStoredState(
   expect(res.status).toBe(200);
   return z.object({ hasState: z.boolean() }).parse(await res.json()).hasState;
 }
-

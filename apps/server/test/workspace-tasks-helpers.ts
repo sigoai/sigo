@@ -1,7 +1,4 @@
-import {
-  TASK_SYNC_COLLECTIONS,
-  createTaskOptimistically,
-} from "@sigo/tasks/client";
+import { TASK_SYNC_COLLECTIONS, createTaskOptimistically } from "@sigo/tasks/client";
 import {
   openWorkspaceSyncSession,
   type WorkspaceSyncConnectWebSocket,

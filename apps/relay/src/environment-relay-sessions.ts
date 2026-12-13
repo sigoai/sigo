@@ -1,7 +1,4 @@
-import {
-  RELAY_WEBHOOK_ACK,
-  RELAY_WEBHOOK_DRAIN,
-} from "@sigo/cloud-environments/contract";
+import { RELAY_WEBHOOK_ACK, RELAY_WEBHOOK_DRAIN } from "@sigo/cloud-environments/contract";
 import {
   isRelayId,
   MAX_RELAY_LATENCY_MS,
@@ -77,7 +74,10 @@ export function closeHostDaemon(
   closeGeneration(connections, connection.generation, socket);
 }
 
-export async function handleRelayAlarm(ctx: DurableObjectState, connections: () => [WebSocket, Connection][]) {
+export async function handleRelayAlarm(
+  ctx: DurableObjectState,
+  connections: () => [WebSocket, Connection][],
+) {
   let nextExpiry = Infinity;
   for (const [socket, connection] of connections()) {
     if (connection.role !== "pending" && connection.role !== "standby") continue;
@@ -199,10 +199,7 @@ async function answer(
     return;
   }
   await deps.withAdmissionGate(async () => {
-    const link = await findEnvironmentLinkState(
-      openDatabase(deps.db),
-      connection.environmentId,
-    );
+    const link = await findEnvironmentLinkState(openDatabase(deps.db), connection.environmentId);
     if (socket.readyState !== WebSocket.OPEN || connectionOf(socket).role !== "pending") return;
     if (
       !link ||

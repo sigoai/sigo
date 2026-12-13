@@ -7,10 +7,7 @@ import {
   type BotMigrationSnapshotResponse,
   type MigrationStageResponse,
 } from "@sigo/cloud-environments/contract";
-import {
-  botMigrationSnapshotR2Key,
-  migrationStageR2Key,
-} from "@sigo/cloud-environments/server";
+import { botMigrationSnapshotR2Key, migrationStageR2Key } from "@sigo/cloud-environments/server";
 import { findEnvironmentLink } from "@sigo/relay/server";
 
 import {

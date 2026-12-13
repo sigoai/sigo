@@ -4,7 +4,6 @@ import { createHash, randomUUID } from "node:crypto";
 import { afterEach, describe, test } from "vitest";
 
 import { startService, type TestService } from "./service.ts";
-import { addWorkspaceMember } from "./workspaces.ts";
 import {
   array,
   createInvitationFixture,
@@ -12,6 +11,7 @@ import {
   json,
   tokenFromEmailLink,
 } from "./workspace-invitations-helpers.ts";
+import { addWorkspaceMember } from "./workspaces.ts";
 
 // Workspace email invitations (ADR-0052, SIGO-583) through the built API Worker on miniflare D1 with the recording
 // EmailSender: create, list, resend, revoke, public preview, accept (by token and by verified email), decline,

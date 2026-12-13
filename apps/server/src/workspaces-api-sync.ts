@@ -15,7 +15,11 @@ import {
   WORKSPACE_STORE_HEADER_WORKSPACE_ID,
   type WorkspaceStore,
 } from "./workspace-store.ts";
-import { rateLimitedResponse, rpcErrorResponse, WORKSPACES_RATE_LIMIT } from "./workspaces-api-shared.ts";
+import {
+  rateLimitedResponse,
+  rpcErrorResponse,
+  WORKSPACES_RATE_LIMIT,
+} from "./workspaces-api-shared.ts";
 
 // Workspace sync routes (ADR-0059): the hibernating WebSocket upgrade and the HTTP oRPC fallback both
 // delegate to the Workspace's `WorkspaceStore` Durable Object after membership is checked in D1.

@@ -54,12 +54,14 @@ export async function admitEnvironmentRequest(
     const standby = route.role === "companion-standby";
     if (
       standby &&
-      deps.connections().some(
-        ([, connection]) =>
-          connection.role === "standby" ||
-          connection.role === "draining" ||
-          (connection.role === "pending" && connection.standby),
-      )
+      deps
+        .connections()
+        .some(
+          ([, connection]) =>
+            connection.role === "standby" ||
+            connection.role === "draining" ||
+            (connection.role === "pending" && connection.standby),
+        )
     )
       return new Response(null, { status: 409 });
     const nonce = randomNonce();

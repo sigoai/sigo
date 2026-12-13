@@ -1,9 +1,6 @@
 import { createHash, sign } from "node:crypto";
 
-import {
-  CLOUD_ADMIN_SECRET_HEADER,
-  type CloudPlanTier,
-} from "@sigo/cloud-environments/contract";
+import { CLOUD_ADMIN_SECRET_HEADER, type CloudPlanTier } from "@sigo/cloud-environments/contract";
 
 import type { TestEnvironment } from "./environments.ts";
 import { TEST_CLOUD_ADMIN_SECRET, type TestService } from "./service.ts";

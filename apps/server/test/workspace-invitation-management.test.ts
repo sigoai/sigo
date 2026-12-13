@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { afterEach, describe, test } from "vitest";
 
 import { startService, type TestService } from "./service.ts";
-import { addWorkspaceMember } from "./workspaces.ts";
 import {
   array,
   createInvitationFixture,
@@ -11,6 +10,7 @@ import {
   json,
   tokenFromEmailLink,
 } from "./workspace-invitations-helpers.ts";
+import { addWorkspaceMember } from "./workspaces.ts";
 
 describe("Workspace invitation management API", () => {
   let service: TestService | undefined;

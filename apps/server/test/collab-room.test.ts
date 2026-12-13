@@ -18,10 +18,7 @@ import {
   formatProjectBriefRoomId,
   formatTaskDescriptionRoomId,
 } from "@sigo/collab/schema";
-import {
-  openWorkspaceSyncSession,
-  projectsCollectionDescriptor,
-} from "@sigo/workspaces/client";
+import { openWorkspaceSyncSession, projectsCollectionDescriptor } from "@sigo/workspaces/client";
 import {
   CREATE_PROJECT_MUTATION,
   DELETE_PROJECT_MUTATION,
@@ -31,8 +28,6 @@ import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import { createTestAccount, seedSigningKey, signWithTestKey } from "./accounts.ts";
-import { startService, type TestService } from "./service.ts";
-
 import {
   createMiniflareCollabConnector,
   createMiniflareFetch,
@@ -42,6 +37,7 @@ import {
   roomHasStoredState,
   testTasksCollection,
 } from "./collab-room-helpers.ts";
+import { startService, type TestService } from "./service.ts";
 
 let activeService: TestService | undefined;
 const tempDirs: string[] = [];

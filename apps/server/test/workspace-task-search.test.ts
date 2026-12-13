@@ -1,5 +1,5 @@
-import { TASK_SEARCH_RESULT_LIMIT, TASKS_SEARCH_PATH } from "@sigo/tasks/contract";
 import { searchWorkspaceTasks } from "@sigo/tasks/client";
+import { TASK_SEARCH_RESULT_LIMIT, TASKS_SEARCH_PATH } from "@sigo/tasks/contract";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { createTestAccount } from "./accounts.ts";

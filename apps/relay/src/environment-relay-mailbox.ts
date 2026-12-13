@@ -1,17 +1,14 @@
-import { webhookRoutes } from "@sigo/cloud-environments/schema";
 import {
   RELAY_WEBHOOK_DELIVER,
   type SealedWebhookDelivery,
 } from "@sigo/cloud-environments/contract";
+import { webhookRoutes } from "@sigo/cloud-environments/schema";
 import type { SealedWebhookMailbox } from "@sigo/cloud-environments/server";
 import { findEnvironmentLinkState } from "@sigo/relay/server";
 import { and, eq } from "drizzle-orm";
 
 import { openDatabase } from "./database.ts";
-import {
-  matchesLinkGeneration,
-  type CompanionConnection,
-} from "./environment-relay-connection.ts";
+import { matchesLinkGeneration, type CompanionConnection } from "./environment-relay-connection.ts";
 
 // Relay mailbox coordination: which queued webhook deliveries the Environment is eligible to receive,
 // live flushes to an online Host daemon, acknowledgements, and link-generation fencing.

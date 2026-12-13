@@ -22,8 +22,6 @@ import {
 } from "@sigo/cloud-environments/server";
 import { findEnvironmentLinkState } from "@sigo/relay/server";
 
-import type { Database } from "./database.ts";
-
 import {
   jsonResponse,
   MAX_CONTROL_BODY,
@@ -32,6 +30,7 @@ import {
   verifySignedEnvironment,
   type CloudApiDeps,
 } from "./cloud-api-support.ts";
+import type { Database } from "./database.ts";
 
 // Account-facing Cloud control plane: usage and plan administration, Cloud environment provisioning, and
 // `/v1/cloud/environments/:id/{status|wake|hibernate|heartbeat|migration-export}`.

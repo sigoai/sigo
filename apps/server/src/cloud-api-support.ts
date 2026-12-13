@@ -1,4 +1,7 @@
-import { MAX_PRESENCE_SNAPSHOT_BYTES, MAX_READ_SNAPSHOT_BYTES } from "@sigo/cloud-environments/contract";
+import {
+  MAX_PRESENCE_SNAPSHOT_BYTES,
+  MAX_READ_SNAPSHOT_BYTES,
+} from "@sigo/cloud-environments/contract";
 import { environmentLinks } from "@sigo/relay/schema";
 import {
   findEnvironmentLink,
@@ -108,11 +111,7 @@ export function activeLinkPredicate(
     )}`;
 }
 
-export async function isActiveAccountLink(
-  db: Database,
-  environmentId: string,
-  accountId: string,
-) {
+export async function isActiveAccountLink(db: Database, environmentId: string, accountId: string) {
   return (await findEnvironmentLink(db, environmentId))?.accountId === accountId;
 }
 

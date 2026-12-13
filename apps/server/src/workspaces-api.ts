@@ -10,16 +10,14 @@ import {
 import { readCollabRoomRoute, readWorkspaceAttachmentRoute } from "@sigo/collab/schema";
 import type { EmailSender } from "@sigo/notifications/email";
 import { TASKS_RESOLVE_PATH, TASKS_SEARCH_PATH } from "@sigo/tasks/contract";
-import {
-  PROJECTS_RESOLVE_PATH,
-  readWorkspaceSyncRoute,
-} from "@sigo/workspaces/contract";
+import { PROJECTS_RESOLVE_PATH, readWorkspaceSyncRoute } from "@sigo/workspaces/contract";
 import { handleWorkspacesRequest, type WorkspaceEntitlement } from "@sigo/workspaces/server";
 
 import type { CollabRoom } from "./collab-room.ts";
 import type { Database } from "./database.ts";
-import { handleCollabRoomApi } from "./workspaces-api-collab.ts";
+import { createWorkspaceStorePort, type WorkspaceStore } from "./workspace-store.ts";
 import { handleWorkspaceAttachmentApi } from "./workspaces-api-attachments.ts";
+import { handleCollabRoomApi } from "./workspaces-api-collab.ts";
 import { handleResolveProjectApi } from "./workspaces-api-projects.ts";
 import {
   invitationEmailSender,
@@ -32,7 +30,6 @@ import {
 } from "./workspaces-api-shared.ts";
 import { handleWorkspaceSyncApi } from "./workspaces-api-sync.ts";
 import { handleResolveTaskApi, handleSearchTasksApi } from "./workspaces-api-tasks.ts";
-import { createWorkspaceStorePort, type WorkspaceStore } from "./workspace-store.ts";
 
 // Mounts the contract-first Workspace API (ADR-0044) and `WorkspaceStore` sync routes (ADR-0059) under `/v1/workspaces`:
 // resolves the Account from the Bearer session or Desktop Account JWT, applies Web CORS and the per-IP rate limit,
