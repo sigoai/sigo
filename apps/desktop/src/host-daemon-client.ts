@@ -197,11 +197,7 @@ export class OwnerSession {
       // A hosted MessagePort has no HTTP response to detect a stale cookie after the holder changes.
       const credential = await this.#client.credential(signal, true);
       try {
-        const cookie = await this.#negotiate(
-          credential,
-          signal,
-          attempt > 0 ? false : loopbackAgent,
-        );
+        const cookie = await this.#negotiate(credential, signal);
         return { cookie, origin: credential.origin };
       } catch (error: unknown) {
         if (signal.aborted || error instanceof EnvironmentUpdateRequired) throw error;
@@ -251,7 +247,7 @@ export class OwnerSession {
     request: HostDaemonRequest,
     agent: Agent | false,
   ): Promise<Response> {
-    const cookie = await this.#negotiate(credential, request.signal, agent);
+    const cookie = await this.#negotiate(credential, request.signal);
     const origin = credential.origin.origin;
     const headers: Record<string, string> = { Origin: origin, Cookie: cookie };
     if (request.contentType) headers["Content-Type"] = request.contentType;
@@ -267,17 +263,14 @@ export class OwnerSession {
     );
   }
 
-  async #negotiate(
-    credential: LocalCredential,
-    signal: AbortSignal,
-    agent: Agent | false,
-  ): Promise<string> {
+  // A replacement daemon can reuse the port while the pool still holds sockets to the old one.
+  async #negotiate(credential: LocalCredential, signal: AbortSignal): Promise<string> {
     if (this.#protocol?.credential !== credential) {
       this.#protocol?.session.reset();
       const session = environmentProtocolSession(
         environmentHello(this.#client.appVersion),
         async (hello, exchangeSignal) => {
-          const cookie = await this.#redeem(credential, exchangeSignal, agent);
+          const cookie = await this.#redeem(credential, exchangeSignal);
           const origin = credential.origin.origin;
           const fetchLoopback: typeof fetch = async (input, init) => {
             const request = new Request(input, init);
@@ -289,7 +282,7 @@ export class OwnerSession {
                 body: new Uint8Array(await request.arrayBuffer()),
                 signal: request.signal,
               },
-              agent,
+              false,
             );
           };
           return requestEnvironmentHello(
@@ -303,15 +296,11 @@ export class OwnerSession {
       this.#protocol = { credential, session };
     }
     await this.#protocol.session.ready(signal);
-    return this.#redeem(credential, signal, agent);
+    return this.#redeem(credential, signal);
   }
 
   /** Cookie for this session under this credential; if missing, exchange a one-time token. */
-  async #redeem(
-    credential: LocalCredential,
-    signal: AbortSignal,
-    agent: Agent | false,
-  ): Promise<string> {
+  async #redeem(credential: LocalCredential, signal: AbortSignal): Promise<string> {
     if (this.#cookie?.credential === credential) return this.#cookie.value;
     const origin = credential.origin.origin;
     const reply = await loopbackFetch(
@@ -322,7 +311,7 @@ export class OwnerSession {
         body: new TextEncoder().encode(JSON.stringify({ token: issueLocalOwnerToken(credential) })),
         signal,
       },
-      agent,
+      false,
     );
     await reply.body?.cancel();
     const value = reply.status === 200 ? reply.headers.getSetCookie()[0]?.split(";")[0] : undefined;
