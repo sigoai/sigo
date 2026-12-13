@@ -2,45 +2,27 @@ import { formatCloudEnvironmentStatusLabel } from "@sigo/cloud-environments/head
 import { queryKeys } from "@sigo/state/react";
 import type { InboxEntry } from "@sigo/terminals/contract";
 import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { Cloud, GitBranch, Pencil, Plus } from "lucide-react";
-import { useRef, useState, type KeyboardEvent } from "react";
+import { Plus } from "lucide-react";
+import { useState } from "react";
 
-import {
-  Button,
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuTrigger,
-  InitialTile,
-  StatusDot,
-  toast,
-} from "../../ui/index.ts";
+import { Button, StatusDot, toast } from "../../ui/index.ts";
 import { environmentKey, reconnectRemoteEnvironment } from "../environment/environment-api.ts";
 import { reconnectEnvironmentProjection } from "../environment/environment-projection.ts";
 import { clearWaitingApproval } from "../environment/remote-access.ts";
-import {
-  computerSpaces,
-  machineStatusText,
-  spaceOrder,
-  type ComputerSpace,
-} from "./computer-spaces.ts";
+import { computerSpaces, machineStatusText, spaceOrder } from "./computer-spaces.ts";
 import type { Computer, ComputerStatus } from "./computers.ts";
 import { useCreateSpaceAction } from "./create-space.ts";
-import { isDirectoryStale } from "./directory-freshness.ts";
 import { useFocusReturn } from "./focus-return.ts";
 import { useFocusedTerminal, useFocusedTerminalCwd } from "./focused-terminal.ts";
 import { editLayout, layoutQuery, mergeLayoutView, type LayoutView } from "./layout-api.ts";
 import { layoutReadable } from "./layout-status.ts";
-import { useSpaceRowSelected } from "./pending-choice.ts";
-import { consumeFocusKey } from "./shortcuts.ts";
+import { ComputerSpacesHeader } from "./sidebar-computer-header.tsx";
+import { SpaceRow } from "./sidebar-space-row.tsx";
 import { useSpaceOrdering } from "./space-order.ts";
 import { spaceTargetCore } from "./space-target.ts";
 import { tabStatus } from "./tab-status.ts";
-import { opensHere, useOpenScene } from "./use-open-scene.ts";
-import { useSpaceChosen } from "./use-workbench-selection.ts";
+import { useOpenScene } from "./use-open-scene.ts";
 import { useComputerClient } from "./workbench-context.ts";
-import { spaceLink } from "./workbench-links.ts";
 import { WorktreeDialog } from "./worktree-entry.tsx";
 
 // Computer group in the sidebar Spaces section (MainCards board): header shows online dot, Computer name, worktree entry, and `+`; below is the merged list of Spaces across cores on this Computer.
@@ -56,14 +38,6 @@ function coreLayoutReadable(
 ) {
   return layoutReadable(status, core.machine);
 }
-
-/** Group header status dot: green for online, gray for offline, amber for waiting approval; refused also shows offline with a reason alongside. */
-const HEADER: Record<ComputerStatus, { dot: "done" | "idle" | "attention"; label: string }> = {
-  online: { dot: "done", label: "Online" },
-  offline: { dot: "idle", label: "Offline" },
-  approval: { dot: "attention", label: "Waiting for approval on this computer" },
-  refused: { dot: "idle", label: "Unable to access" },
-};
 
 const EMPTY_INBOX: readonly InboxEntry[] = [];
 
@@ -184,7 +158,6 @@ export function ComputerSpaces({
       )
     : undefined;
   const { name } = computer;
-  const header = HEADER[status];
   const loaded = Boolean(directory) && layouts.every(({ data }) => data);
   // `hc machine` targets (SIGO-200): the same remote machine may be discovered via multiple paths, and the directory merges them by permanent ID;
   // keep listing when disconnected with connection status in the header, and layout polling catches up once reconnected.
@@ -270,69 +243,18 @@ export function ComputerSpaces({
       }
       className="flex flex-col gap-px"
     >
-      {/* Sticky group header: keeps `+` within reach when scrolling a long list of Spaces. */}
-      <div className="sticky top-0 z-10 flex h-5.5 flex-none items-center gap-1.5 bg-surface-ground pr-1 pl-2 text-caption font-medium text-fg-subtle">
-        {computer.isCloud ? (
-          <>
-            <Cloud aria-hidden="true" className="size-3 flex-none text-fg-muted" />
-            <StatusDot
-              status={cloudDotStatus}
-              variant="dot"
-              title={cloudStatusLabel ?? header.label}
-            />
-          </>
-        ) : status === "offline" || status === "refused" ? (
-          <span
-            aria-hidden="true"
-            data-slot="status-dot"
-            data-tone="idle"
-            title={header.label}
-            className="size-1.5 flex-none rounded-capsule border border-fg-subtle"
-          />
-        ) : (
-          <StatusDot status={header.dot} variant="dot" title={header.label} />
-        )}
-        <span className="sr-only">{cloudStatusLabel ?? header.label}</span>
-        <span className="min-w-0 flex-1 truncate">{name}</span>
-        {cloudStatusLabel && (
-          <span data-slot="cloud-env-status" className="flex-none text-caption text-fg-subtle">
-            {cloudStatusLabel}
-          </span>
-        )}
-        {isDirectoryStale(directory) && (
-          <span
-            role="status"
-            data-slot="directory-freshness"
-            data-freshness={directory?.freshness}
-            className="flex-none text-caption text-fg-muted"
-          >
-            Syncing
-          </span>
-        )}
-        {canCreate && (
-          <button
-            type="button"
-            aria-label="Open or create worktree"
-            title={entrySpace?.repository ? undefined : "Current Space is not in a Git repository"}
-            disabled={!entrySpace || !targetReachable}
-            onClick={openWorktrees}
-            className="grid size-5 flex-none cursor-pointer place-items-center rounded-capsule border-0 bg-transparent text-fg-subtle hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none disabled:cursor-default disabled:opacity-40"
-          >
-            <GitBranch aria-hidden="true" className="size-3" />
-          </button>
-        )}
-        {canCreate && (
-          <button
-            type="button"
-            aria-label="New Space on this computer"
-            disabled={cores.length === 0 || createSpace.isPending || !targetReachable}
-            onClick={() => addSpace(targetCoreId, targetCwd)}
-            className="grid size-5 flex-none cursor-pointer place-items-center rounded-capsule border-0 bg-transparent text-fg-subtle hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none disabled:cursor-default disabled:opacity-40"
-          >
-            <Plus aria-hidden="true" className="size-3" />
-          </button>
-        )}
-      </div>
+      <ComputerSpacesHeader
+        computer={computer}
+        status={status}
+        cloudStatusLabel={cloudStatusLabel}
+        cloudDotStatus={cloudDotStatus}
+        entrySpace={entrySpace}
+        targetReachable={targetReachable}
+        createPending={createSpace.isPending}
+        coresReady={cores.length > 0}
+        onOpenWorktrees={openWorktrees}
+        onAddSpace={() => addSpace(targetCoreId, targetCwd)}
+      />
       {status === "approval" && (
         <p data-slot="computer-approval" className="m-0 px-2 text-body-sm text-fg-subtle">
           {computer.approvalCode
@@ -439,182 +361,5 @@ export function ComputerSpaces({
         />
       )}
     </section>
-  );
-}
-
-/**
- * Sidebar row for a Space. Subscribes only to its own selection (SIGO-290): driven by the window selection store during in-place local presentation switches,
- * otherwise by the Space currently shown in the URL; during full handoff preparation, highlight follows the preparing selection (ADR-0025 revision).
- */
-function SpaceRow({
-  environmentId,
-  space,
-  status,
-  offline,
-  current: routed,
-  canRename,
-  onRename,
-  onOpen,
-}: {
-  environmentId: string;
-  space: ComputerSpace;
-  status: "attention" | "active" | undefined;
-  offline: boolean;
-  current: boolean;
-  canRename: boolean;
-  onRename: (name: string) => void;
-  onOpen: () => void;
-}) {
-  const key = { environmentId, coreId: space.coreId, spaceId: space.spaceId };
-  const current = useSpaceChosen(key, routed);
-  const selected = useSpaceRowSelected(key, current);
-  const branch = space.repository?.branch;
-  const [renaming, setRenaming] = useState(false);
-  const settled = useRef(false);
-  const composing = useRef(false);
-  // DeskShell worktree row rule: show one label only — branch when its last segment matches the name, otherwise the name; the other goes in tooltip.
-  const nestedLabel =
-    space.nested && branch && branch.split("/").at(-1) === space.name ? branch : space.name;
-  const nestedTitle = space.nested ? branch || space.name : undefined;
-
-  function commitRename(apply: boolean, next: string) {
-    if (settled.current) return;
-    settled.current = true;
-    setRenaming(false);
-    if (!apply) return;
-    const trimmed = next.trim();
-    if (trimmed !== space.name) onRename(trimmed);
-  }
-
-  function onRenameKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    if (composing.current || (event.key !== "Enter" && event.key !== "Escape")) return;
-    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    if (!consumeFocusKey(event.nativeEvent)) return;
-    event.stopPropagation();
-    commitRename(event.key === "Enter", event.currentTarget.value);
-  }
-
-  if (renaming) {
-    return (
-      <div
-        className={`flex items-center gap-2 rounded-row ${
-          space.nested ? "h-7 pr-2 pl-10" : "h-8.5 px-2"
-        }`}
-      >
-        {space.nested ? (
-          <GitBranch aria-hidden="true" className="size-3 flex-none text-fg-subtle" />
-        ) : (
-          <InitialTile name={space.name} />
-        )}
-        <input
-          aria-label="Space name"
-          defaultValue={space.name}
-          maxLength={100}
-          autoFocus
-          onFocus={(event) => event.currentTarget.select()}
-          onKeyDown={onRenameKeyDown}
-          onCompositionStart={() => {
-            composing.current = true;
-          }}
-          onCompositionEnd={() => {
-            composing.current = false;
-          }}
-          onBlur={(event) => commitRename(!composing.current, event.currentTarget.value)}
-          className="h-6.5 min-w-0 flex-1 rounded-capsule border border-line-well-focus bg-fill-regular px-2 text-body font-medium text-fg outline-none"
-        />
-      </div>
-    );
-  }
-
-  return (
-    <ContextMenu>
-      <ContextMenuTrigger asChild>
-        <Link
-          {...spaceLink(environmentId, space.coreId, space.spaceId)}
-          role="button"
-          aria-pressed={current}
-          data-selected={selected || undefined}
-          data-slot="space-row"
-          data-environment-id={environmentId}
-          data-core-id={space.coreId}
-          data-space-id={space.spaceId}
-          data-nested={space.nested ? "true" : undefined}
-          title={nestedTitle}
-          onKeyDown={(event) => {
-            if (event.key === " " && !event.repeat) {
-              event.preventDefault();
-              event.currentTarget.click();
-            }
-          }}
-          onClick={(event) => {
-            if (!opensHere(event)) return;
-            event.preventDefault();
-            onOpen();
-          }}
-          className={`flex items-center rounded-row border-0 bg-transparent text-left no-underline hover:bg-fill-hover data-selected:bg-fill-selected ${
-            space.nested
-              ? "h-7 gap-2 pr-2 pl-10 text-body-sm text-fg-muted!"
-              : `h-8.5 gap-2.5 px-2 text-body-lg ${offline ? "text-fg-subtle!" : "text-fg!"}`
-          }`}
-        >
-          {space.nested ? (
-            <GitBranch aria-hidden="true" className="size-3 flex-none text-fg-subtle" />
-          ) : (
-            <InitialTile
-              name={space.name}
-              className={offline ? "bg-fill-regular text-fg-subtle" : undefined}
-            />
-          )}
-          {/* The name keeps its width until it alone fills the row; machine, core and branch truncate first. */}
-          <span className="flex min-w-0 flex-1 items-baseline gap-2 overflow-hidden">
-            <span className={space.nested ? "truncate" : "max-w-full flex-none truncate"}>
-              {nestedLabel}
-            </span>
-            {space.nested && <span className="sr-only">Linked worktree</span>}
-            {space.machine && (
-              <span
-                data-slot="space-machine"
-                title={`hc machine ${space.machine.name}`}
-                className="min-w-0 truncate text-caption text-fg-subtle"
-              >
-                {space.machine.name}
-              </span>
-            )}
-            {space.core && (
-              <span data-slot="space-core" className="min-w-0 truncate text-caption text-fg-subtle">
-                {space.core}
-              </span>
-            )}
-            {!space.nested && branch && (
-              <span data-slot="space-branch" className="min-w-0 truncate text-label text-fg-subtle">
-                {branch}
-              </span>
-            )}
-          </span>
-          {!space.nested && space.repository?.behind && (
-            <span
-              data-slot="space-behind"
-              title="Behind remote"
-              className="flex-none font-mono text-caption text-status-attention"
-            >
-              ↓{space.repository.behind}
-            </span>
-          )}
-          {space.nested && status && <StatusDot status={status} variant="dot" />}
-        </Link>
-      </ContextMenuTrigger>
-      <ContextMenuContent>
-        <ContextMenuItem
-          disabled={!canRename}
-          onSelect={() => {
-            settled.current = false;
-            setRenaming(true);
-          }}
-        >
-          <Pencil aria-hidden="true" />
-          Rename Space
-        </ContextMenuItem>
-      </ContextMenuContent>
-    </ContextMenu>
   );
 }
