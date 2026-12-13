@@ -3,10 +3,14 @@ import type { Duplex } from "node:stream";
 
 import { accessSessionCookie, DeviceTrustRevoked } from "@sigo/access/server";
 import { DEFAULT_MAX_STREAM_MESSAGE_BYTES, type StreamTunnelRoute } from "@sigo/relay/contract";
+import type { Stream } from "@sigo/secure-channel";
+import { TERMINAL_RECORDS_PROTOCOL } from "@sigo/terminals/contract";
 
 import { AccessUnavailable, type MaybeAsync } from "./access-authority.ts";
-import { ownerAccess, type ApiCaller, type ApiOptions } from "./api-context.ts";
-import { deviceAccess } from "./device-api.ts";
+import { ownerAccess, type ApiCaller, type ApiOptions, type ChannelCaller } from "./api-context.ts";
+import { ChannelResponse } from "./channel-io.ts";
+import { channelAccess, deviceAccess } from "./device-api.ts";
+import { reject } from "./http-io.ts";
 import {
   acceptWebSocket,
   offeredProtocols,
@@ -103,7 +107,11 @@ export async function handleStreamUpgrade(
   socket.pause();
   let denied: string | undefined;
   try {
-    denied = await channel.authorize(access, readUpgradeProof(url.searchParams.get("proof")));
+    denied = await authorizeChannel(
+      channel,
+      access,
+      readUpgradeProof(url.searchParams.get("proof")),
+    );
   } catch (error) {
     if (socket.destroyed) return;
     if (error instanceof AccessUnavailable) return refuseUpgrade(socket, 503, "access_unavailable");
@@ -111,13 +119,7 @@ export async function handleStreamUpgrade(
     return;
   }
   if (socket.destroyed) return;
-  denied ??= access.active() ? undefined : "session_required";
-  if (denied)
-    return refuseUpgrade(
-      socket,
-      denied === "session_required" ? 401 : denied === "invalid_proof" ? 403 : 400,
-      denied,
-    );
+  if (denied) return refuseUpgrade(socket, deniedStatus(denied), denied);
 
   const maxMessageBytes = channel.route.maxMessageBytes ?? DEFAULT_MAX_STREAM_MESSAGE_BYTES;
   if (options.delegate)
@@ -126,6 +128,120 @@ export async function handleStreamUpgrade(
     channel.open(access, ws),
   );
   socket.resume();
+}
+
+async function authorizeChannel(
+  channel: StreamChannelRegistration,
+  access: WorkbenchAccess,
+  proof?: unknown,
+): Promise<string | undefined> {
+  return (
+    (await channel.authorize(access, proof)) ?? (access.active() ? undefined : "session_required")
+  );
+}
+
+function deniedStatus(error: string): number {
+  return error === "session_required" ? 401 : error === "invalid_proof" ? 403 : 400;
+}
+
+export function channelUpgradeLimit(
+  path: string,
+  channels: readonly StreamChannelRegistration[],
+): number {
+  const channel = channels.find((candidate) => candidate.route.path === path);
+  if (!channel) return 0;
+  return channel.route.maxMessageBytes ?? DEFAULT_MAX_STREAM_MESSAGE_BYTES;
+}
+
+export async function handleChannelUpgrade(
+  path: string,
+  stream: Stream,
+  caller: ChannelCaller,
+  channels: readonly StreamChannelRegistration[],
+  options: Pick<ApiOptions, "watchCore">,
+): Promise<void> {
+  const response = new ChannelResponse(stream, caller.lifetime);
+  const channel = channels.find((candidate) => candidate.route.path === path);
+  if (!channel || !caller.active()) {
+    reject(response, channel ? 401 : 404, channel ? "session_required" : "not_found");
+    return response.finished();
+  }
+  const access = channelAccess(caller, options);
+  const denied = await authorizeChannel(channel, access);
+  if (denied) {
+    reject(response, deniedStatus(denied), denied);
+    return response.finished();
+  }
+  if (stream.options.compressible && channel.route.protocol === TERMINAL_RECORDS_PROTOCOL) {
+    reject(response, 400, "terminal_compression_unsupported");
+    return response.finished();
+  }
+  const maxMessageBytes = channel.route.maxMessageBytes ?? DEFAULT_MAX_STREAM_MESSAGE_BYTES;
+  const maxPendingBytes = channel.route.maxPendingDownstreamBytes ?? 2 * 1024 * 1024;
+  const maxPendingFrames = 128;
+  response.writeHead(200);
+  let pending = response.finished();
+  let pendingBytes = 0;
+  let pendingFrames = 0;
+  let closing = false;
+  const socket: BinaryWebSocket = {
+    get closed() {
+      return closing || caller.lifetime.aborted;
+    },
+    send(bytes) {
+      if (socket.closed) return 0;
+      if (
+        bytes.length > maxMessageBytes ||
+        pendingBytes + bytes.length > maxPendingBytes ||
+        pendingFrames >= maxPendingFrames
+      ) {
+        stream.reset();
+        return 0;
+      }
+      pendingBytes += bytes.length;
+      pendingFrames++;
+      const frame = Uint8Array.from(bytes);
+      pending = pending
+        .then(() => stream.send(frame))
+        .finally(() => {
+          pendingBytes -= frame.length;
+          pendingFrames--;
+        });
+      void pending.catch(() => stream.reset());
+      return pendingBytes;
+    },
+    drained: () => pending.catch(() => undefined),
+    close(code) {
+      if (closing) return;
+      closing = true;
+      if (code !== 1000) stream.reset();
+      else
+        void pending.then(
+          () => stream.close(),
+          () => stream.reset(),
+        );
+    },
+  };
+  const handlers = channel.open(access, socket);
+  let released = false;
+  const close = () => {
+    if (released) return;
+    released = true;
+    handlers.close();
+  };
+  caller.lifetime.addEventListener("abort", close, { once: true });
+  try {
+    for await (const frame of stream.messages) {
+      if (socket.closed) break;
+      if (frame.length > maxMessageBytes) return stream.reset();
+      handlers.message(frame);
+    }
+    socket.close(1000, "");
+    await pending;
+  } finally {
+    caller.lifetime.removeEventListener("abort", close);
+    close();
+  }
 }
 
 /** Proof in query string: base64url-encoded JSON; invalid values are treated as missing (Access returns invalid_request). */

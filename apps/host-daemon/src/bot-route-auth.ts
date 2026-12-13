@@ -1,5 +1,3 @@
-import type { IncomingMessage, ServerResponse } from "node:http";
-
 import { proofSchema } from "@sigo/access/contract";
 import { accessSessionCookie } from "@sigo/access/server";
 
@@ -10,7 +8,8 @@ import {
   type ApiRoute,
   type BotRuntimeApiOptions,
 } from "./api-context.ts";
-import { readJson, reject } from "./http-io.ts";
+import { channelAccess } from "./device-api.ts";
+import { type ApiRequest, type ApiResponse, readJson, reject } from "./http-io.ts";
 
 export interface BotRouteAccess {
   active(): boolean;
@@ -20,8 +19,8 @@ export interface BotRouteAccess {
 }
 
 export type BotScopeAction = (
-  request: IncomingMessage,
-  response: ServerResponse,
+  request: ApiRequest,
+  response: ApiResponse,
   options: BotRuntimeApiOptions,
   body: unknown,
   access: BotRouteAccess,
@@ -36,8 +35,8 @@ interface BotScopeRouteOptions {
 }
 
 export async function authorizeBotRoute(
-  request: IncomingMessage,
-  response: ServerResponse,
+  request: ApiRequest,
+  response: ApiResponse,
   options: Pick<ApiOptions, "access" | "origin" | "watchCore">,
   caller: ApiCaller,
   maxBodyBytes?: number,
@@ -50,6 +49,26 @@ export async function authorizeBotRoute(
         ...ownerAccess(caller, options),
         actorLabel: "This computer",
         actorId: `owner:${caller.session}`,
+      },
+    };
+  }
+  if (caller.kind === "channel") {
+    if (!caller.active()) {
+      reject(response, 401, "session_required");
+      return undefined;
+    }
+    const access = channelAccess(caller, options);
+    const body = await readJson(request, maxBodyBytes);
+    if (!access.active()) {
+      reject(response, 401, "session_required");
+      return undefined;
+    }
+    return {
+      body,
+      access: {
+        ...access,
+        actorLabel: caller.deviceName() ?? "Another device",
+        actorId: `device:${caller.deviceId}`,
       },
     };
   }
@@ -90,8 +109,8 @@ export function createBotScopeRoute(
 ): BotScopeRoute {
   const { maxBodyBytes } = routeOptions;
   const run = async (
-    request: IncomingMessage,
-    response: ServerResponse,
+    request: ApiRequest,
+    response: ApiResponse,
     options: ApiOptions,
     caller: ApiCaller,
   ) => {
@@ -101,7 +120,8 @@ export function createBotScopeRoute(
   return {
     action,
     owner: ({ request, response, options, caller }) => run(request, response, options, caller),
-    device: ({ request, response, options }) => run(request, response, options, { kind: "device" }),
+    device: ({ request, response, options, channel }) =>
+      run(request, response, options, channel ?? { kind: "device" }),
     ...(maxBodyBytes !== undefined && { maxBodyBytes }),
   };
 }

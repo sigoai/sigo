@@ -28,7 +28,7 @@ import {
 } from "@sigo/terminals/contract";
 
 import type { ApiRoute, OwnerContext, OwnerHandler } from "./api-context.ts";
-import { readJson, reject, send } from "./http-io.ts";
+import { onApiClose, readJson, reject, send } from "./http-io.ts";
 import { handleOwnerAccess } from "./owner-access.ts";
 import { validTerminalImage } from "./terminal-image-format.ts";
 
@@ -96,7 +96,7 @@ const stageTerminalScreenshot: OwnerHandler = async ({ request, response, option
   const pending = new AbortController();
   const abort = () => pending.abort();
   if (response.destroyed) return;
-  response.once("close", abort);
+  const unwatchResponse = onApiClose(response, abort);
   const unwatch = options.watchCore(pending);
   try {
     const cores = await options.coreSessions.list(pending.signal);
@@ -106,7 +106,7 @@ const stageTerminalScreenshot: OwnerHandler = async ({ request, response, option
     return send(response, 200, { path: staged.path });
   } finally {
     unwatch();
-    response.off("close", abort);
+    unwatchResponse();
   }
 };
 

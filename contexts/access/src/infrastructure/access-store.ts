@@ -70,7 +70,7 @@ function pendingApproval(row: Record<string, unknown>): PendingApproval | undefi
 
 /** Outcome of redeeming a grant: trusted directly (including an existing TrustedDevice refreshing its session), pending approval, or rejected. */
 export type GrantRedemptionResult =
-  | { kind: "trusted"; session: string; newDevice: boolean }
+  | { kind: "trusted"; session: string | undefined; newDevice: boolean }
   | { kind: "pending"; session: string; request: PendingApproval }
   | "replayed"
   | "revoked";
@@ -114,6 +114,7 @@ export class AccessStore {
     deviceId: string,
     label: DeviceLabel | undefined,
     code: string,
+    legacyLease: boolean,
   ): GrantRedemptionResult {
     return transaction(this.#db, () => {
       const now = Date.now();
@@ -156,8 +157,8 @@ export class AccessStore {
             "INSERT OR IGNORE INTO devices (id, name, kind, added_via, added_at, confirmed) VALUES (?, ?, ?, 'account', ?, 0)",
           )
           .run(deviceId, label?.name ?? null, label?.kind ?? null, now);
-        const session = this.createSession(deviceId);
-        if (!session) throw new Error("Could not create an access session.");
+        const session = legacyLease ? this.createSession(deviceId) : undefined;
+        if (legacyLease && !session) throw new Error("Could not create an access session.");
         result = { kind: "trusted", session, newDevice: inserted.changes === 1 };
       }
       return result;
@@ -287,6 +288,11 @@ export class AccessStore {
     if (typeof row?.expires_at === "number" && row.expires_at > Date.now())
       return { state: "pending", expiresAt: row.expires_at };
     return { state: "expired" };
+  }
+
+  trustedDevice(deviceId: string): { name: string | null } | undefined {
+    const row = this.#db.prepare("SELECT name FROM devices WHERE id = ?").get(deviceId);
+    if (row) return { name: typeof row.name === "string" ? row.name : null };
   }
 
   trustedDeviceIds(): string[] {

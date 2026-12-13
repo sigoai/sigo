@@ -45,6 +45,11 @@ export class AccessSessionView {
     };
   }
 
+  trustedDevice(deviceId: string): { name: string | null } | undefined {
+    const row = this.#open().prepare("SELECT name FROM devices WHERE id = ?").get(deviceId);
+    if (row) return { name: typeof row.name === "string" ? row.name : null };
+  }
+
   trustedDeviceIds(): string[] {
     return this.#open()
       .prepare("SELECT id FROM devices ORDER BY id")

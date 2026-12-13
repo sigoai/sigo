@@ -5,8 +5,10 @@ import {
   hostDaemonDiagnosticsSchema,
   type HostDaemonDiagnostics,
 } from "@sigo/environment/contract";
+import type { Carrier } from "@sigo/secure-channel";
 import { z } from "zod";
 
+import { listenRelayChannelBridge } from "./relay-channel-bridge.ts";
 import type { RelayWorkerActivation } from "./relay-worker.ts";
 import { prepareWorker, type WorkerProcess } from "./worker-process.ts";
 import { requestWorkerJson, type WorkerConfig } from "./worker-transport.ts";
@@ -22,6 +24,7 @@ const maxBufferedBytes = 2 * 1024 * 1024;
 
 interface RelayProcess {
   readonly worker: WorkerProcess;
+  readonly bridge?: Awaited<ReturnType<typeof listenRelayChannelBridge>>;
   readonly buffered: RelayEvent[];
   bufferedBytes: number;
   overflow: boolean;
@@ -50,6 +53,7 @@ interface RelaySupervisorOptions {
   readonly executable: string;
   readonly config: WorkerConfig;
   readonly activation: () => RelayWorkerActivation;
+  readonly acceptChannel?: (carrier: Carrier, signal: AbortSignal) => Promise<void>;
   readonly log: (message: string) => void;
   readonly onReady: (send: (frame: string) => void) => void;
   readonly onFrame: (frame: string, send: (frame: string) => void) => boolean;
@@ -109,12 +113,37 @@ export function createRelaySupervisor(options: RelaySupervisorOptions): RelaySup
         else process.buffered.push(data);
       },
     });
-    candidate = { worker, buffered: [], bufferedBytes: 0, overflow: false };
-    return candidate;
+    try {
+      const bridge =
+        options.acceptChannel &&
+        (await listenRelayChannelBridge(
+          options.acceptChannel,
+          AbortSignal.any([lifetime.signal, worker.signal]),
+        ));
+      candidate = {
+        worker,
+        buffered: [],
+        bufferedBytes: 0,
+        overflow: false,
+        ...(bridge && { bridge }),
+      };
+      return candidate;
+    } catch (error) {
+      await worker.stop();
+      throw error;
+    }
+  }
+
+  function activation(process: RelayProcess): RelayWorkerActivation {
+    return {
+      ...options.activation(),
+      ...(process.bridge && { channelBridge: process.bridge.address }),
+    };
   }
 
   function publish(candidate: RelayProcess) {
     active = candidate;
+    candidate.bridge?.publish();
     options.log(`Relay worker active (pid ${candidate.worker.pid}).`);
     for (const data of candidate.buffered.splice(0)) dispatch(candidate, data);
     candidate.bufferedBytes = 0;
@@ -145,7 +174,7 @@ export function createRelaySupervisor(options: RelaySupervisorOptions): RelaySup
   async function start(executable: string) {
     const candidate = await spawn(executable);
     try {
-      await candidate.worker.activate(options.activation());
+      await candidate.worker.activate(activation(candidate));
       publish(candidate);
       monitor(candidate);
     } catch (error) {
@@ -179,7 +208,7 @@ export function createRelaySupervisor(options: RelaySupervisorOptions): RelaySup
       if (candidate.overflow) throw new Error("The candidate Relay control buffer filled.");
     }
     try {
-      await worker.activate({ ...options.activation(), standby: true });
+      await worker.activate({ ...activation(candidate), standby: true });
       assertCurrent();
       const { status } = standbyStatus.parse(
         await requestWorkerJson(worker.path, "/standby-status"),
@@ -270,7 +299,7 @@ export function createRelaySupervisor(options: RelaySupervisorOptions): RelaySup
     refresh() {
       configuration++;
       void enqueue(async () => {
-        await active?.worker.activate(options.activation());
+        if (active) await active.worker.activate(activation(active));
       }).catch((error: unknown) => {
         options.log(`Could not refresh the Relay worker: ${String(error)}`);
       });

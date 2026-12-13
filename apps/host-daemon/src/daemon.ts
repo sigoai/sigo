@@ -41,6 +41,7 @@ import {
   loadAccountLink,
   loadEnvironmentId,
   loadRelayIdentity,
+  readEnvironmentChannelKeys,
   readAccountLinkStatus,
   RemoteRepositoryProjector,
   reportCores,
@@ -64,6 +65,7 @@ import {
 } from "@sigo/notifications/server";
 import { type CliTurnDeadlines, type CliSubprocessPort } from "@sigo/pi-brain-adapter";
 import { readRelayOrigin } from "@sigo/relay/contract";
+import type { Carrier } from "@sigo/secure-channel";
 import { assertPrivateStateDirectory, openNodeSqliteStore } from "@sigo/sqlite-store";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import {
@@ -130,8 +132,9 @@ import {
   type FilesChannelsTestOverrides,
 } from "./files-channel.ts";
 import { createLocalLoginShell, localHostRuntimes } from "./host-login-shell.ts";
-import { readJson, send } from "./http-io.ts";
+import { readJson, reject, send, type ApiRequest, type ApiResponse } from "./http-io.ts";
 import {
+  channelMayDispatch,
   handleApi,
   handleLocalSession,
   lazySubsystemsFor,
@@ -166,7 +169,13 @@ import {
 import { createRemoteComputers } from "./remote-computer.ts";
 import { type HostDaemonRoutinesTestOptions } from "./routines-runtime.ts";
 import { createRuntimeSupervisor, type RuntimeSupervisorOptions } from "./runtime-supervisor.ts";
-import { handleStreamUpgrade, type StreamChannelRegistration } from "./stream-socket.ts";
+import { createChannelAcceptor } from "./secure-channel.ts";
+import {
+  channelUpgradeLimit,
+  handleChannelUpgrade,
+  handleStreamUpgrade,
+  type StreamChannelRegistration,
+} from "./stream-socket.ts";
 import { createStreamsSupervisor } from "./streams-supervisor.ts";
 import {
   TerminalDataChannels,
@@ -312,6 +321,8 @@ export interface HostDaemon {
    * Returns undefined if not a valid Local owner session or shutting down.
    */
   openLocalConversations(cookie: string, transport: RecordTransport): OpenChannel | undefined;
+  /** Authenticate and serve one Secure channel on a paired carrier. */
+  acceptChannel(carrier: Carrier, signal: AbortSignal): Promise<void>;
   /** Stop listeners and Relay connection, abort in-flight core requests, and close local storage once active API calls finish. */
   stop(): Promise<void>;
   upgradeWorkers?(): Promise<void>;
@@ -434,7 +445,10 @@ async function runHostDaemon(
             break;
         }
       },
-      onUnavailable: () => streamsSupervisor?.dropRemote(),
+      onUnavailable() {
+        streamsSupervisor?.dropRemote();
+        channelAcceptor.closeChannels();
+      },
     });
 
   const localAccess = accessSupervisor ? undefined : createLocalAccess();
@@ -776,6 +790,7 @@ async function runHostDaemon(
       log,
       onReady: onRelayReady,
       onFrame: handleRelayControl,
+      acceptChannel: (carrier, signal) => channelAcceptor.accept(carrier, signal),
     });
   const runtimeSupervisor =
     options.workers &&
@@ -1174,87 +1189,99 @@ async function runHostDaemon(
       track(serveRemoteUpdate(request, response), response);
       return;
     }
-    const apiCaller = caller;
+    track(dispatchApi(request, response, caller), response);
+  }
+
+  async function dispatchApi(request: ApiRequest, response: ApiResponse, caller: ApiCaller) {
+    const path = request.url ?? "/";
+    if (caller.kind === "channel" && !channelMayDispatch(caller, path))
+      return reject(response, 401, "session_required");
     const workerRoute = runtimeSupervisor && botRuntimeRoute(path);
     if (runtimeSupervisor && workerRoute) {
-      track(
-        runtimeSupervisor.serveRoute(request, response, workerRoute, caller, {
-          access,
-          origin,
-          watchCore,
-        }),
-        response,
-      );
-      return;
-    }
-    const handled = () =>
-      handleApi(request, response, apiCaller, {
+      return runtimeSupervisor.serveRoute(request, response, workerRoute, caller, {
         access,
-        notifications,
-        registerPush(session, proof, registration) {
-          if (accessSupervisor) return accessSupervisor.registerPush(session, proof, registration);
-          if (!localAccess) throw new AccessUnavailable();
-          const registered = localAccess.registerNotificationDevice(
-            session,
-            proof,
-            (database, device) =>
-              writePushRegistration(database, "notifications", device, registration, !directExpo),
-          );
-          if (registered) notifications.sync();
-          return registered;
-        },
-        inbox: inboxWithHandoff,
-        operationApprovals,
-        marks,
-        coreSessions,
-        terminalControl,
-        reruns,
-        scratches,
-        layoutWatches,
-        environmentId,
-        repositories,
-        codexReports,
-        ...(options.chatBridgeCommand && {
-          chatBridge: { command: options.chatBridgeCommand, folder: chatBridges },
-        }),
-        hostRuntimes,
-        agentLimits,
         origin,
         watchCore,
-        handoff: handoffReports,
-        accountLink,
-        localRuntime,
-        onDirectoryRead: logDirectoryRead,
-        terminalDataChannels: dataChannels,
-        issueTicket,
-        get bots() {
-          return loadedBotRuntime().bots;
-        },
-        get livePreview() {
-          return loadedLivePreview();
-        },
-        get skills() {
-          return loadedBotRuntime().skills;
-        },
-        get connectors() {
-          return loadedBotRuntime().connectors;
-        },
-        get modelAccess() {
-          return loadedBotRuntime().modelAccess;
-        },
-        get codingPlanSignIn() {
-          return loadedBotRuntime().codingPlanSignIn;
-        },
-        get routines() {
-          return loadedBotRuntime().routines;
-        },
-        get botSnapshots() {
-          return loadedBotRuntime().botSnapshots;
-        },
-        runBotMigrationTransaction: (fn) => loadedBotRuntime().botsSqlite.transaction(fn),
       });
+    }
     const needs = lazySubsystemsFor(path);
-    track(needs.length > 0 ? loadSubsystems(needs).then(handled) : handled(), response);
+    if (needs.length > 0) await loadSubsystems(needs);
+    return handleApi(request, response, caller, {
+      access,
+      notifications,
+      registerPush(session, proof, registration) {
+        if (accessSupervisor) return accessSupervisor.registerPush(session, proof, registration);
+        if (!localAccess) throw new AccessUnavailable();
+        const registered = localAccess.registerNotificationDevice(
+          session,
+          proof,
+          (database, device) =>
+            writePushRegistration(database, "notifications", device, registration, !directExpo),
+        );
+        if (registered) notifications.sync();
+        return registered;
+      },
+      registerChannelPush(deviceId, registration) {
+        if (accessSupervisor) return accessSupervisor.registerChannelPush(deviceId, registration);
+        if (!localAccess) throw new AccessUnavailable();
+        const registered = localAccess.registerChannelNotificationDevice(
+          deviceId,
+          (database, device) =>
+            writePushRegistration(database, "notifications", device, registration, !directExpo),
+        );
+        if (registered) notifications.sync();
+        return registered;
+      },
+      inbox: inboxWithHandoff,
+      operationApprovals,
+      marks,
+      coreSessions,
+      terminalControl,
+      reruns,
+      scratches,
+      layoutWatches,
+      environmentId,
+      repositories,
+      codexReports,
+      ...(options.chatBridgeCommand && {
+        chatBridge: { command: options.chatBridgeCommand, folder: chatBridges },
+      }),
+      hostRuntimes,
+      agentLimits,
+      origin,
+      watchCore,
+      handoff: handoffReports,
+      accountLink,
+      localRuntime,
+      onDirectoryRead: logDirectoryRead,
+      terminalDataChannels: dataChannels,
+      issueTicket,
+      get bots() {
+        return loadedBotRuntime().bots;
+      },
+      get livePreview() {
+        return loadedLivePreview();
+      },
+      get skills() {
+        return loadedBotRuntime().skills;
+      },
+      get connectors() {
+        return loadedBotRuntime().connectors;
+      },
+      get modelAccess() {
+        return loadedBotRuntime().modelAccess;
+      },
+      get codingPlanSignIn() {
+        return loadedBotRuntime().codingPlanSignIn;
+      },
+      get routines() {
+        return loadedBotRuntime().routines;
+      },
+      get botSnapshots() {
+        return loadedBotRuntime().botSnapshots;
+      },
+      runBotMigrationTransaction: (fn) => loadedBotRuntime().botsSqlite.transaction(fn),
+    });
   }
   const streamChannels: readonly StreamChannelRegistration[] = [
     terminalRecordsChannel(dataChannels),
@@ -1263,6 +1290,22 @@ async function runHostDaemon(
     conversationsChannelRegistration(conversationsChannels),
     ...(options.extraStreamChannels ?? []),
   ];
+  function trackChannel(work: Promise<void>): Promise<void> {
+    pendingApi.add(work);
+    return work.finally(() => pendingApi.delete(work));
+  }
+
+  const channelAcceptor = createChannelAcceptor({
+    environmentId,
+    access,
+    signal: shutdown.signal,
+    readKeys: () =>
+      readEnvironmentChannelKeys({ directory: stateDirectory, identity, environmentId }),
+    dispatch: (request, response, caller) => trackChannel(dispatchApi(request, response, caller)),
+    upgradeLimit: (path) => channelUpgradeLimit(path, streamChannels),
+    upgrade: (path, stream, caller) =>
+      trackChannel(handleChannelUpgrade(path, stream, caller, streamChannels, { watchCore })),
+  });
   const streamRoutes = streamChannels.map(({ route }) => route);
   const server = createServer({ requestTimeout: 10_000, headersTimeout: 5_000 }, serve);
   server.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) => {
@@ -1470,8 +1513,13 @@ async function runHostDaemon(
     const current = new AbortController();
     relay = current;
     const signal = AbortSignal.any([shutdown.signal, current.signal]);
+    const channel = {
+      acceptChannel: (carrier: Carrier, signal: AbortSignal) =>
+        channelAcceptor.accept(carrier, signal),
+    };
     void runRelayConnector(
       {
+        ...channel,
         relay: (relaySignal) => serviceDiscovery.relay(service.origin, relaySignal),
         environmentId,
         identity,
@@ -1568,6 +1616,7 @@ async function runHostDaemon(
 
   return {
     port,
+    acceptChannel: (carrier, signal) => channelAcceptor.accept(carrier, signal),
     livePreviewOrigin: () => livePreview?.isolatedOrigin(),
     localWorkbenchUrl: () => localWorkbenchUrl(credential, localOwner.issueToken()),
     core: async (signal) => reportCores(await coreSource(), signal),

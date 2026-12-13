@@ -3,6 +3,8 @@ import type { DatabaseSync } from "node:sqlite";
 import type {
   AccessPolicy,
   ApprovalStatus,
+  ChannelGrant,
+  ChannelTicket,
   DeviceLabel,
   DeviceProof,
   GrantRedemption,
@@ -19,7 +21,7 @@ import type {
   TrustedDevices,
 } from "../contract.ts";
 import { grantKeyId, verifyBootstrapGrant } from "../domain/bootstrap-grant.ts";
-import { identifyDevice } from "../domain/device-proof.ts";
+import { identifyChannelDevice, identifyDevice } from "../domain/device-proof.ts";
 import { opensCommitment, verificationCode } from "../domain/verification-code.ts";
 import type { RevocationCascade } from "../infrastructure/access-database.ts";
 import { AccessStore, type GrantLink, type StoredDevice } from "../infrastructure/access-store.ts";
@@ -78,6 +80,15 @@ export type GrantOutcome =
   | { session: string }
   | { pending: { session: string; expiresAt: number } };
 
+/** Legacy cookie or a Trusted device whose key was authenticated by a channel. */
+export type AccessSessionBinding = string | { readonly deviceId: string };
+export interface ChannelGrantProof {
+  readonly publicKey: Uint8Array;
+  readonly challenge: string;
+  readonly commitment: string;
+}
+export type ChannelGrantOutcome = { trusted: true } | Extract<GrantOutcome, { pending: unknown }>;
+
 /** Result of looking up an approval request locally by ID prefix. */
 export type LocalApprovalMatch = { request: PendingApproval } | "not_found" | "ambiguous";
 
@@ -90,7 +101,10 @@ export class DeviceTrustRevoked extends Error {}
 export class Access {
   readonly #store: AccessStore;
   readonly #challenges = new Challenges(isSessionPurpose);
-  readonly #activeConnections = new Map<AbortController, { session: string; deviceId: string }>();
+  readonly #activeConnections = new Map<
+    AbortController,
+    { session: AccessSessionBinding; deviceId: string }
+  >();
   /** Watch the database file while connections are open so revocations or sign-outs from another process abort immediately (`#recheck`). */
   #unwatchStore: (() => void) | undefined;
   readonly #options: AccessOptions | undefined;
@@ -130,14 +144,49 @@ export class Access {
   ): Promise<GrantOutcome | GrantRejection> {
     const challenge = this.#challenges.consume("grant", redemption.challenge);
     const deviceId = challenge && identifyDevice("grant", redemption);
-    if (
-      !challenge?.commitment ||
-      !opensCommitment(challenge.commitment, redemption.key, redemption.nonce)
-    )
-      return "invalid_grant";
+    if (!deviceId || !challenge?.commitment) return "invalid_grant";
+    const result = await this.#redeemGrant(
+      redemption,
+      deviceId,
+      challenge.commitment,
+      true,
+      signal,
+    );
+    if (typeof result !== "string" && "trusted" in result)
+      throw new Error("Legacy grant redemption requires an access session.");
+    return result;
+  }
+
+  /** Called only after the same channel proves receipt of the responder reply. */
+  async redeemChannelGrant(
+    redemption: ChannelGrant,
+    proof: ChannelGrantProof,
+    signal?: AbortSignal,
+  ): Promise<ChannelGrantOutcome | GrantRejection> {
+    const { id, key } = identifyChannelDevice(proof.publicKey);
+    const result = await this.#redeemGrant(
+      { ...redemption, key, challenge: proof.challenge },
+      id,
+      proof.commitment,
+      false,
+      signal,
+    );
+    if (typeof result !== "string" && "session" in result)
+      throw new Error("Channel grant redemption created a legacy lease.");
+    return result;
+  }
+
+  async #redeemGrant(
+    redemption: ChannelGrant & Pick<DeviceProof, "key" | "challenge">,
+    deviceId: string,
+    commitment: string,
+    legacyLease: boolean,
+    signal?: AbortSignal,
+  ): Promise<GrantOutcome | ChannelGrantOutcome | GrantRejection> {
+    if (!opensCommitment(commitment, redemption.key, redemption.nonce)) return "invalid_grant";
     const linked = this.#options?.linkedAccount();
     const kid = grantKeyId(redemption.grant);
-    if (!deviceId || !this.#options || !linked || !kid) return "invalid_grant";
+    if (!this.#options || !linked || !kid) return "invalid_grant";
     let key;
     try {
       key = await this.#serviceDiscovery.signingKey(linked.service, kid, signal);
@@ -169,7 +218,14 @@ export class Access {
       !this.#matchesLinkedAccount(link)
     )
       return "invalid_grant";
-    const result = this.#store.redeemGrant(accepted, link, deviceId, redemption.device, code);
+    const result = this.#store.redeemGrant(
+      accepted,
+      link,
+      deviceId,
+      redemption.device,
+      code,
+      legacyLease,
+    );
     if (result === "replayed") return "invalid_grant";
     if (result === "revoked") return "device_revoked";
     if (result.kind === "pending") {
@@ -177,7 +233,7 @@ export class Access {
       return { pending: { session: result.session, expiresAt: result.request.expiresAt } };
     }
     if (result.newDevice) this.#options.onNewDevice?.({ id: deviceId, label: redemption.device });
-    return { session: result.session };
+    return result.session ? { session: result.session } : { trusted: true };
   }
 
   async #checkGrantLink(
@@ -211,7 +267,35 @@ export class Access {
   redeemTicket(redemption: TicketRedemption): { session: string } | TicketRejection {
     const deviceId = this.#verify("ticket", redemption);
     if (!deviceId) return "invalid_ticket";
-    const result = this.#store.tickets.redeem(redemption.ticket, deviceId, redemption.device);
+    const result = this.#redeemTicket(redemption, deviceId, true);
+    if (result === "trusted")
+      throw new Error("Legacy ticket redemption requires an access session.");
+    return result;
+  }
+
+  redeemChannelTicket(
+    redemption: ChannelTicket,
+    publicKey: Uint8Array,
+    signal?: AbortSignal,
+  ): "trusted" | TicketRejection {
+    if (signal?.aborted) return "invalid_ticket";
+    const result = this.#redeemTicket(redemption, identifyChannelDevice(publicKey).id, false);
+    if (typeof result !== "string")
+      throw new Error("Channel ticket redemption created a legacy lease.");
+    return result;
+  }
+
+  #redeemTicket(
+    redemption: ChannelTicket,
+    deviceId: string,
+    legacyLease: boolean,
+  ): { session: string } | "trusted" | TicketRejection {
+    const result = this.#store.tickets.redeem(
+      redemption.ticket,
+      deviceId,
+      redemption.device,
+      legacyLease,
+    );
     if (result === "invalid") return "invalid_ticket";
     if (result === "revoked") return "device_revoked";
     this.#options?.onTicketRedeemed?.();
@@ -242,6 +326,12 @@ export class Access {
     return true;
   }
 
+  changeChannelPolicy(actingDeviceId: string, policy: AccessPolicy): boolean {
+    if (!this.#store.trustedDevice(actingDeviceId)) return false;
+    this.setLocalPolicy(policy);
+    return true;
+  }
+
   /** Update AccessPolicy locally (`sigo devices approval`). */
   setLocalPolicy(policy: AccessPolicy): void {
     this.#store.setPolicy(policy);
@@ -255,14 +345,38 @@ export class Access {
     decision: "approve" | "deny",
   ): Promise<"decided" | "invalid_proof" | "unknown_request" | "service_unavailable"> {
     if (!this.#authorizeSession(decision, session, proof)) return "invalid_proof";
+    return this.#decideApproval(() => this.hasSession(session), deviceId, decision);
+  }
+
+  decideChannelApproval(
+    actingDeviceId: string,
+    deviceId: string,
+    decision: "approve" | "deny",
+    signal?: AbortSignal,
+  ): ReturnType<Access["decideApproval"]> {
+    return this.#decideApproval(
+      () => !signal?.aborted && !!this.#store.trustedDevice(actingDeviceId),
+      deviceId,
+      decision,
+      signal,
+    );
+  }
+
+  async #decideApproval(
+    active: () => boolean,
+    deviceId: string,
+    decision: "approve" | "deny",
+    signal?: AbortSignal,
+  ): ReturnType<Access["decideApproval"]> {
+    if (!active()) return "invalid_proof";
     if (decision === "deny") return this.#store.deny(deviceId) ? "decided" : "unknown_request";
     const pending = this.#store.pendingApprovalLink(deviceId);
     const link = pending?.link ?? this.#options?.linkedAccount();
     if (!pending || !link || !this.#matchesLinkedAccount(link)) return "unknown_request";
-    const admissible = await this.#checkGrantLink(link);
+    const admissible = await this.#checkGrantLink(link, signal);
     if (admissible === "service_unavailable") return admissible;
     if (!admissible || !this.#matchesLinkedAccount(link)) return "unknown_request";
-    if (!this.hasSession(session)) return "invalid_proof";
+    if (!active()) return "invalid_proof";
     return this.#store.approve(deviceId, pending.sessionDigest) ? "decided" : "unknown_request";
   }
 
@@ -293,6 +407,15 @@ export class Access {
   connect(proof: DeviceProof): string | undefined {
     const device = this.#verify("connect", proof);
     return device && this.#store.createSession(device);
+  }
+
+  channelDeviceTrust(deviceId: string): "trusted" | "untrusted" | "reject" {
+    if (this.#store.isDeviceRevoked(deviceId)) return "reject";
+    return this.#store.trustedDevice(deviceId) ? "trusted" : "untrusted";
+  }
+
+  channelDeviceName(deviceId: string): string | null | undefined {
+    return this.#store.trustedDevice(deviceId)?.name;
   }
 
   hasSession(session: string): boolean {
@@ -344,6 +467,17 @@ export class Access {
     });
   }
 
+  registerChannelNotificationDevice(
+    device: string,
+    write: (database: DatabaseSync, device: string) => void,
+  ): boolean {
+    return this.#store.writeNotificationRegistration((database) => {
+      if (!this.#store.trustedDevice(device)) return false;
+      write(database, device);
+      return true;
+    });
+  }
+
   pruneNotificationRegistrations(
     prune: (database: DatabaseSync, trusted: Set<string>) => void,
   ): void {
@@ -358,7 +492,11 @@ export class Access {
 
   trustedDevices(session: string, proof: DeviceProof): TrustedDevices | undefined {
     const currentDeviceId = this.#authorizeSession("devices", session, proof);
-    if (!currentDeviceId) return undefined;
+    return currentDeviceId ? this.channelTrustedDevices(currentDeviceId) : undefined;
+  }
+
+  channelTrustedDevices(currentDeviceId: string): TrustedDevices | undefined {
+    if (!this.#store.trustedDevice(currentDeviceId)) return undefined;
     return {
       currentDeviceId,
       devices: this.listDevices(),
@@ -373,7 +511,15 @@ export class Access {
     proof: DeviceProof,
     deviceId: string,
   ): "confirmed" | "invalid_proof" | "unknown_device" {
-    if (!this.#authorizeSession("confirm", session, proof)) return "invalid_proof";
+    const actingDeviceId = this.#authorizeSession("confirm", session, proof);
+    return actingDeviceId ? this.confirmChannelDevice(actingDeviceId, deviceId) : "invalid_proof";
+  }
+
+  confirmChannelDevice(
+    actingDeviceId: string,
+    deviceId: string,
+  ): ReturnType<Access["confirmDevice"]> {
+    if (!this.#store.trustedDevice(actingDeviceId)) return "invalid_proof";
     return this.#store.confirmDevice(deviceId) ? "confirmed" : "unknown_device";
   }
 
@@ -383,7 +529,14 @@ export class Access {
     deviceId: string,
   ): "revoked" | "invalid_proof" | "current_device" {
     const currentDeviceId = this.#authorizeSession("revoke", session, proof);
-    if (!currentDeviceId) return "invalid_proof";
+    return currentDeviceId ? this.revokeChannelDevice(currentDeviceId, deviceId) : "invalid_proof";
+  }
+
+  revokeChannelDevice(
+    currentDeviceId: string,
+    deviceId: string,
+  ): ReturnType<Access["revokeDevice"]> {
+    if (!this.#store.trustedDevice(currentDeviceId)) return "invalid_proof";
     if (currentDeviceId === deviceId) return "current_device";
     this.#revoke(deviceId);
     return "revoked";
@@ -475,16 +628,25 @@ export class Access {
    * on a timer at the exact moment the session expires without polling by the caller. Aborts
    * immediately if the session is already invalid.
    */
-  watchAccessSession(session: string, connection: AbortController): () => void {
-    const deviceId = this.#store.sessionDevice(session);
-    const expiresAt = this.#store.sessionExpiresAt(session);
-    if (!deviceId || expiresAt === undefined) {
+  watchAccessSession(session: AccessSessionBinding, connection: AbortController): () => void {
+    const deviceId =
+      typeof session === "string" ? this.#store.sessionDevice(session) : session.deviceId;
+    const expiresAt =
+      typeof session === "string" ? this.#store.sessionExpiresAt(session) : undefined;
+    if (
+      !deviceId ||
+      (typeof session === "string" && expiresAt === undefined) ||
+      !this.#store.trustedDevice(deviceId)
+    ) {
       connection.abort();
       return () => undefined;
     }
     this.#activeConnections.set(connection, { session, deviceId });
     this.#unwatchStore ??= this.#store.watchChanges(() => this.#recheck());
-    const expiry = setTimeout(() => connection.abort(), Math.max(0, expiresAt - Date.now()));
+    const expiry =
+      expiresAt === undefined
+        ? undefined
+        : setTimeout(() => connection.abort(), Math.max(0, expiresAt - Date.now()));
     return () => {
       clearTimeout(expiry);
       this.#activeConnections.delete(connection);
@@ -497,7 +659,12 @@ export class Access {
   /** Store changed (possibly by another process): abort any connection whose session is gone. */
   #recheck() {
     for (const [connection, active] of this.#activeConnections) {
-      if (this.#store.sessionDevice(active.session) === active.deviceId) continue;
+      if (
+        typeof active.session === "string"
+          ? this.#store.sessionDevice(active.session) === active.deviceId
+          : this.#store.trustedDevice(active.deviceId)
+      )
+        continue;
       connection.abort(
         this.#store.isDeviceRevoked(active.deviceId) ? new DeviceTrustRevoked() : undefined,
       );

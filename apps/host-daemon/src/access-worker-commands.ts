@@ -2,6 +2,8 @@ import {
   accessPolicySchema,
   approvalStatusSchema,
   challengeResponseSchema,
+  channelGrantSchema,
+  channelTicketSchema,
   grantRedemptionSchema,
   issuedTicketSchema,
   ownerDeviceActionSchema,
@@ -58,7 +60,11 @@ function command<Input, Output>(
     ): Promise<Output> {
       try {
         const timeout = AbortSignal.timeout(
-          name === "redeemGrant" || name === "decideApproval" ? 12_000 : 1_500,
+          ["redeemGrant", "decideApproval", "redeemChannelGrant", "decideChannelApproval"].includes(
+            name,
+          )
+            ? 12_000
+            : 1_500,
         );
         const lifetime = AbortSignal.any([worker.signal, timeout, ...(signal ? [signal] : [])]);
         const raw = await requestWorkerJson(worker.path, `/access/${name}`, body ?? null, lifetime);
@@ -83,7 +89,94 @@ const voidReply = z.undefined().optional();
 const empty = z.null();
 const bool = z.boolean();
 
+const channelPoint = z.string().regex(/^B[A-Za-z0-9_-]{85}[AEIMQUYcgkosw048]$/);
+const approvalDecision = z.enum([
+  "decided",
+  "invalid_proof",
+  "unknown_request",
+  "service_unavailable",
+]);
+const decisions = z.enum(["approve", "deny"]);
+const channelDeviceAction = z.strictObject({ actingDeviceId: deviceId, deviceId });
+const confirmResult = z.enum(["confirmed", "invalid_proof", "unknown_device"]);
+const revokeResult = z.enum(["revoked", "invalid_proof", "current_device"]);
+
+function writeRegistration(
+  authority: Authority,
+  registration: z.infer<typeof pushRegistrationForGatewaySchema>,
+) {
+  return (database: Parameters<typeof writePushRegistration>[0], device: string) =>
+    writePushRegistration(
+      database,
+      "notifications",
+      device,
+      registration,
+      authority.gatewayCredentials,
+    );
+}
+
 const commands = {
+  redeemChannelGrant: command(
+    z.strictObject({
+      redemption: channelGrantSchema,
+      point: channelPoint,
+      commitment: session,
+      challenge: session,
+    }),
+    z.union([
+      z.strictObject({ trusted: z.literal(true) }),
+      z.strictObject({ pending: z.strictObject({ session, expiresAt: z.number().int() }) }),
+      z.enum(["invalid_grant", "device_revoked", "service_unavailable"]),
+    ]),
+    ({ access }, { redemption, point, commitment, challenge }, signal) =>
+      access.redeemChannelGrant(
+        redemption,
+        {
+          publicKey: Buffer.from(point, "base64url"),
+          commitment,
+          challenge,
+        },
+        signal,
+      ),
+  ),
+  redeemChannelTicket: command(
+    z.strictObject({ redemption: channelTicketSchema, point: channelPoint }),
+    z.enum(["trusted", "invalid_ticket", "device_revoked"]),
+    ({ access }, { redemption, point }, signal) =>
+      access.redeemChannelTicket(redemption, Buffer.from(point, "base64url"), signal),
+  ),
+  decideChannelApproval: command(
+    channelDeviceAction.extend({ decision: decisions }),
+    approvalDecision,
+    ({ access }, input, signal) =>
+      access.decideChannelApproval(input.actingDeviceId, input.deviceId, input.decision, signal),
+  ),
+  channelTrustedDevices: command(deviceId, trustedDevicesSchema.optional(), ({ access }, id) =>
+    access.channelTrustedDevices(id),
+  ),
+  changeChannelPolicy: command(
+    z.strictObject({ deviceId, policy: accessPolicySchema }),
+    bool,
+    ({ access }, input) => access.changeChannelPolicy(input.deviceId, input.policy),
+  ),
+  confirmChannelDevice: command(channelDeviceAction, confirmResult, ({ access }, input) =>
+    access.confirmChannelDevice(input.actingDeviceId, input.deviceId),
+  ),
+  revokeChannelDevice: command(channelDeviceAction, revokeResult, ({ access }, input) =>
+    access.revokeChannelDevice(input.actingDeviceId, input.deviceId),
+  ),
+  registerChannelPush: command(
+    z.strictObject({ deviceId, registration: pushRegistrationForGatewaySchema }),
+    bool,
+    (authority, input) => {
+      const applied = authority.access.registerChannelNotificationDevice(
+        input.deviceId,
+        writeRegistration(authority, input.registration),
+      );
+      if (applied) authority.syncPush();
+      return applied;
+    },
+  ),
   issueChallenge: command(
     z.strictObject({
       purpose: purposeSchema,
@@ -124,8 +217,8 @@ const commands = {
     access.setLocalPolicy(policy),
   ),
   decideApproval: command(
-    deviceAction.extend({ decision: z.enum(["approve", "deny"]) }),
-    z.enum(["decided", "invalid_proof", "unknown_request", "service_unavailable"]),
+    deviceAction.extend({ decision: decisions }),
+    approvalDecision,
     ({ access }, input) =>
       access.decideApproval(input.session, input.proof, input.deviceId, input.decision),
   ),
@@ -172,15 +265,11 @@ const commands = {
   trustedDevices: command(proofRequest, trustedDevicesSchema.optional(), ({ access }, input) =>
     access.trustedDevices(input.session, input.proof),
   ),
-  confirmDevice: command(
-    deviceAction,
-    z.enum(["confirmed", "invalid_proof", "unknown_device"]),
-    ({ access }, input) => access.confirmDevice(input.session, input.proof, input.deviceId),
+  confirmDevice: command(deviceAction, confirmResult, ({ access }, input) =>
+    access.confirmDevice(input.session, input.proof, input.deviceId),
   ),
-  revokeDevice: command(
-    deviceAction,
-    z.enum(["revoked", "invalid_proof", "current_device"]),
-    ({ access }, input) => access.revokeDevice(input.session, input.proof, input.deviceId),
+  revokeDevice: command(deviceAction, revokeResult, ({ access }, input) =>
+    access.revokeDevice(input.session, input.proof, input.deviceId),
   ),
   ownerDevices: command(empty, ownerDevicesSchema, ({ access }) => access.ownerDevices()),
   runOwnerDeviceCommand: command(
@@ -197,20 +286,13 @@ const commands = {
   registerPush: command(
     proofRequest.extend({ registration: pushRegistrationForGatewaySchema }),
     bool,
-    ({ access, gatewayCredentials, syncPush }, input) => {
-      const applied = access.registerNotificationDevice(
+    (authority, input) => {
+      const applied = authority.access.registerNotificationDevice(
         input.session,
         input.proof,
-        (database, device) =>
-          writePushRegistration(
-            database,
-            "notifications",
-            device,
-            input.registration,
-            gatewayCredentials,
-          ),
+        writeRegistration(authority, input.registration),
       );
-      if (applied) syncPush();
+      if (applied) authority.syncPush();
       return applied;
     },
   ),
@@ -254,6 +336,45 @@ export function createAccessWorkerClient(
   }
 
   return {
+    redeemChannelGrant: (redemption, { publicKey, commitment, challenge }, signal) =>
+      invoke(
+        "redeemChannelGrant",
+        commands.redeemChannelGrant,
+        {
+          redemption,
+          point: Buffer.from(publicKey).toString("base64url"),
+          commitment,
+          challenge,
+        },
+        signal,
+      ),
+    redeemChannelTicket: (redemption, publicKey, signal) =>
+      invoke(
+        "redeemChannelTicket",
+        commands.redeemChannelTicket,
+        {
+          redemption,
+          point: Buffer.from(publicKey).toString("base64url"),
+        },
+        signal,
+      ),
+    decideChannelApproval: (actingDeviceId, deviceId, decision, signal) =>
+      invoke(
+        "decideChannelApproval",
+        commands.decideChannelApproval,
+        { actingDeviceId, deviceId, decision },
+        signal,
+      ),
+    channelTrustedDevices: (id) =>
+      invoke("channelTrustedDevices", commands.channelTrustedDevices, id),
+    changeChannelPolicy: (deviceId, policy) =>
+      invoke("changeChannelPolicy", commands.changeChannelPolicy, { deviceId, policy }),
+    confirmChannelDevice: (actingDeviceId, deviceId) =>
+      invoke("confirmChannelDevice", commands.confirmChannelDevice, { actingDeviceId, deviceId }),
+    revokeChannelDevice: (actingDeviceId, deviceId) =>
+      invoke("revokeChannelDevice", commands.revokeChannelDevice, { actingDeviceId, deviceId }),
+    registerChannelPush: (deviceId, registration) =>
+      invoke("registerChannelPush", commands.registerChannelPush, { deviceId, registration }),
     issueChallenge: (purpose, session, commitment) =>
       invoke("issueChallenge", commands.issueChallenge, { purpose, session, commitment }),
     redeemGrant: (input, signal) => invoke("redeemGrant", commands.redeemGrant, input, signal),

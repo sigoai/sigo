@@ -177,3 +177,24 @@ test("tampering with a transport frame closes both peers", async () => {
   expect(await initiator.closed).toBeInstanceOf(Error);
   expect(dispatched).toEqual([]);
 });
+
+test("a stale certified key receives the replacement without authenticating a device", async () => {
+  const { environmentKey, device } = await testIdentity();
+  const [client, host] = createMemoryCarrierPair();
+  const verifyDevice = () => {
+    throw new Error("Device proof must not run for an unavailable key.");
+  };
+  const response = Uint8Array.of(7, 8, 9);
+  const accepted = acceptResponder(host, {
+    selectEnvironmentKey: () => ({ certificate: response }),
+    verifyDevice,
+  });
+  await Promise.all([
+    expect(accepted).rejects.toThrow(
+      "The channel requires a refreshed Environment key certificate.",
+    ),
+    expect(
+      openInitiator(client, { environmentKey, device, requestCertificateRefresh: true }),
+    ).rejects.toMatchObject({ name: "ChannelKeyRefresh", certificate: response }),
+  ]);
+});

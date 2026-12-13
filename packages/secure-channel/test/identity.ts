@@ -1,7 +1,7 @@
-import type { DeviceSigner, ResponderOptions } from "../src/index.ts";
+import type { DeviceSigner, ResponderOptions, StaticEnvironmentKey } from "../src/index.ts";
 
 interface TestIdentity {
-  environmentKey: ResponderOptions["environmentKey"];
+  environmentKey: StaticEnvironmentKey;
   device: DeviceSigner;
   verifyDevice: ResponderOptions["verifyDevice"];
 }

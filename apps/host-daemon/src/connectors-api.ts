@@ -1,5 +1,3 @@
-import type { IncomingMessage, ServerResponse } from "node:http";
-
 import type { BrainEnginePort, CapabilityGate } from "@sigo/bot-tooling";
 import type { BotSummary } from "@sigo/bots/contract";
 import type { BotService } from "@sigo/bots/server";
@@ -24,9 +22,9 @@ import { ConnectorServiceError, type OpenConnectorGuardrailInput } from "@sigo/c
 import type { BotRuntimeApiOptions } from "./api-context.ts";
 import type { BotScopeRoute } from "./bot-route-auth.ts";
 import { createBotScopeRoute } from "./bot-route-auth.ts";
-import { reject, send } from "./http-io.ts";
+import { type ApiRequest, type ApiResponse, reject, send } from "./http-io.ts";
 
-function handleConnectorError(response: ServerResponse, error: unknown): void {
+function handleConnectorError(response: ApiResponse, error: unknown): void {
   if (error instanceof ConnectorServiceError) {
     if (error.code === "connection_not_found") return reject(response, 404, error.code);
     if (error.code === "auth_failed") return reject(response, 401, error.code);
@@ -39,8 +37,8 @@ function handleConnectorError(response: ServerResponse, error: unknown): void {
 
 function connectorRoute(
   action: (
-    request: IncomingMessage,
-    response: ServerResponse,
+    request: ApiRequest,
+    response: ApiResponse,
     options: BotRuntimeApiOptions,
     body: unknown,
     actorLabel: string,

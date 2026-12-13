@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import type { ServerResponse } from "node:http";
 
 import {
   wrapUntrustedContent,
@@ -32,9 +31,9 @@ import { z } from "zod";
 import type { BotRuntimeApiOptions } from "./api-context.ts";
 import type { BotScopeRoute } from "./bot-route-auth.ts";
 import { createBotScopeRoute } from "./bot-route-auth.ts";
-import { reject, send } from "./http-io.ts";
+import { type ApiResponse, reject, send } from "./http-io.ts";
 
-function handleSkillError(response: ServerResponse, error: unknown): void {
+function handleSkillError(response: ApiResponse, error: unknown): void {
   if (error instanceof SkillServiceError) {
     if (error.code === "skill_not_found") return reject(response, 404, error.code);
     if (
@@ -60,7 +59,7 @@ async function refreshAffectedBots(options: BotRuntimeApiOptions, botId?: string
 }
 
 function skillRoute(
-  action: (response: ServerResponse, options: BotRuntimeApiOptions, body: unknown) => Promise<void>,
+  action: (response: ApiResponse, options: BotRuntimeApiOptions, body: unknown) => Promise<void>,
 ): BotScopeRoute {
   return createBotScopeRoute((_req, response, options, body) => action(response, options, body));
 }

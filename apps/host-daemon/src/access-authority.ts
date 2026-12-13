@@ -9,12 +9,21 @@ type SessionQueries = Pick<
   | "sessionDeviceName"
   | "trustedDeviceIds"
   | "watchAccessSession"
+  | "channelDeviceName"
+  | "channelDeviceTrust"
 >;
 
 type AuthorityMethods = Pick<
   Access,
   | "issueChallenge"
   | "redeemGrant"
+  | "redeemChannelGrant"
+  | "redeemChannelTicket"
+  | "decideChannelApproval"
+  | "channelTrustedDevices"
+  | "changeChannelPolicy"
+  | "confirmChannelDevice"
+  | "revokeChannelDevice"
   | "issueTicket"
   | "redeemTicket"
   | "ticketStatus"
@@ -52,6 +61,10 @@ export type AccessOperations = AwaitableMethods<AuthorityMethods>;
 export type AccessAuthority = SessionQueries & AccessOperations;
 
 export interface PushRegistrationAuthority {
+  registerChannelPush(
+    deviceId: string,
+    registration: PushRegistrationForGatewayInput,
+  ): MaybeAsync<boolean>;
   registerPush(
     session: string,
     proof: DeviceProof,

@@ -2,10 +2,16 @@ import { ServiceDiscovery } from "@sigo/access/server";
 import { RELAY_PREVIEW_REQUEST, RELAY_WEBHOOK_DELIVER } from "@sigo/cloud-environments/contract";
 import { loadRelayIdentity, runRelayConnector } from "@sigo/environment/server";
 import { relayEnvironmentPath, type StreamTunnelRoute } from "@sigo/relay/contract";
+import type { Carrier } from "@sigo/secure-channel";
 import { z } from "zod";
 
 import { runAuxiliaryWorker } from "./auxiliary-worker.ts";
 import { readJson, reject, send } from "./http-io.ts";
+import {
+  forwardRelayChannel,
+  relayChannelBridgeSchema,
+  type RelayChannelBridgeAddress,
+} from "./relay-channel-bridge.ts";
 import { MAX_INTERNAL_BODY_BYTES, sendParent, type WorkerConfig } from "./worker-transport.ts";
 
 export interface RelayWorkerActivation {
@@ -14,6 +20,7 @@ export interface RelayWorkerActivation {
   readonly tunnelKey: string;
   readonly streamRoutes: readonly StreamTunnelRoute[];
   readonly standby?: boolean | undefined;
+  readonly channelBridge?: RelayChannelBridgeAddress | undefined;
 }
 
 const activationSchema: z.ZodType<RelayWorkerActivation> = z.object({
@@ -21,6 +28,7 @@ const activationSchema: z.ZodType<RelayWorkerActivation> = z.object({
   port: z.number().int().positive().max(65535),
   tunnelKey: z.string().regex(/^[a-zA-Z0-9_-]{43}$/),
   standby: z.boolean().optional(),
+  channelBridge: relayChannelBridgeSchema.optional(),
   streamRoutes: z.array(
     z
       .object({
@@ -96,9 +104,8 @@ export async function runRelayWorker(path: string, config: WorkerConfig): Promis
   return runAuxiliaryWorker(path, {
     role: "relay",
     async activate(request) {
-      const { service, port, tunnelKey, streamRoutes, standby } = activationSchema.parse(
-        await readJson(request, MAX_INTERNAL_BODY_BYTES),
-      );
+      const { service, port, tunnelKey, streamRoutes, standby, channelBridge } =
+        activationSchema.parse(await readJson(request, MAX_INTERNAL_BODY_BYTES));
       await quiesce();
       if (!service) return;
       const identity = await loadRelayIdentity(config.stateDirectory);
@@ -144,6 +151,11 @@ export async function runRelayWorker(path: string, config: WorkerConfig): Promis
           },
           local: { port, origin: new URL(`http://127.0.0.1:${port}`), tunnelKey },
           streamRoutes,
+          // A running pre-v2 supervisor cannot accept an encrypted carrier.
+          ...(channelBridge && {
+            acceptChannel: (carrier: Carrier, signal: AbortSignal) =>
+              forwardRelayChannel(channelBridge, carrier, signal),
+          }),
           ...(staged && {
             standby: {
               onPrepared(commit, signal) {
