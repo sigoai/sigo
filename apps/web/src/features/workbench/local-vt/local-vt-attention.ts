@@ -12,60 +12,19 @@
 // - When the displaced side regains user attention, it clears the banner, waits for pane relayout, and takes control once cleanly.
 // Handles only takeover state and resize requests; stream mounting and input are handled by local-vt-stream / local-vt-input.
 import type { ControlHolder, TerminalGrid } from "@sigo/terminals/contract";
-import type { Dispatch, SetStateAction } from "react";
 
-import type { CanvasStage } from "../canvas-stage.ts";
 import {
   hasAttention,
   preferredGrid,
-  type TakeoverNotice,
   type TerminalControlSnapshot,
-  type ViewerConnection,
 } from "../terminal-session-types.ts";
 import type { LocalMount, LocalMountEvent } from "./local-channel.ts";
-
-/** Max frames to wait for the banner to dismiss when regaining attention before taking control anyway. */
-const BANNER_WAIT_FRAMES = 6;
-/** How long to hold the shrunk size during redraw before restoring: the program needs to observe the shrunk size first. */
-const REDRAW_RESTORE_MS = 100;
-/** Cap on sent grids awaiting a PTY size report (a report can be skipped when the size did not change). */
-const SENT_LIMIT = 32;
+import { claimDecision, gridClaimAction } from "./local-vt-attention-decisions.ts";
+import { type Attention, type AttentionPorts } from "./local-vt-attention-types.ts";
+import { LocalVtPreparation, SENT_LIMIT } from "./local-vt-preparation.ts";
+import { TakeoverBanner } from "./local-vt-takeover-banner.ts";
 
 type ControlEvent = Extract<LocalMountEvent, { t: "control" }>;
-
-/**
- * Why this pane asks for the grid. `user`: keyboard focus, pointer press, or input on this pane (always claims).
- * `passive`: mount, visibility, in-place presentation, window foregrounding (claims only a vacant terminal already at this size).
- */
-export type Attention = "user" | "passive";
-
-const stronger = (a: Attention | undefined, b: Attention): Attention =>
-  a === "user" || b === "user" ? "user" : "passive";
-
-export interface AttentionPorts {
-  readonly viewer: ViewerConnection;
-  readonly inputOnly?: boolean | undefined;
-  readonly onOwnership?: ((owned: boolean) => void) | undefined;
-  readonly signal: AbortSignal;
-  readonly stage?: CanvasStage | undefined;
-  readonly viewport: () => HTMLDivElement | null;
-  readonly host: () => HTMLDivElement | null;
-  readonly setError: Dispatch<SetStateAction<string>>;
-  readonly setNotice: Dispatch<SetStateAction<TakeoverNotice | undefined>>;
-  readonly reportViewers: (viewers: readonly ControlHolder[]) => void;
-  /** Auto-reattach after disconnect recovery (SIGO-257): yield on first attention if another device holds control. */
-  readonly recovery?: boolean | undefined;
-  /** Recovery gate: true until both the new first frame and current input ownership are ready. */
-  readonly setRecoveryGated?: ((gated: boolean) => void) | undefined;
-  /** Current stream mount (absent while a remote environment is unmounted or reconnecting). */
-  readonly mount: () => LocalMount | undefined;
-  /** PTY size reported by core. */
-  readonly pty: () => TerminalGrid | undefined;
-  /** Current grid of the local screen. */
-  readonly drawn: () => TerminalGrid | undefined;
-  /** Pending takeover during prepare failed: treat first screen as ready using the existing screen. */
-  readonly reportReady: () => void;
-}
 
 const sameGrid = (a: TerminalGrid | undefined, b: TerminalGrid | undefined) =>
   !!a && !!b && a.cols === b.cols && a.rows === b.rows;
@@ -78,11 +37,8 @@ export class LocalVtAttention {
   #takingId: number | undefined;
   /** This client recently held input ownership (show banner only when another client takes control). */
   #held = false;
-  /** Pending presize awaiting ack (background mount takeover, SIGO-299). */
-  #presizeId: number | undefined;
-  #settlePresize: (() => void) | undefined;
-  /** Presize acquired a suspended lease for this client: resize directly on later geometry changes (Host daemon only honors our suspended lease). */
-  #presized = false;
+  /** Presize and redraw preparation for Tab switches. */
+  readonly #prep: LocalVtPreparation;
   /** Most recent PTY size requested per layout: skip duplicate sends for the same grid. */
   #requested: TerminalGrid | undefined;
   /** Last grid provided by the layout engine (single canvas). */
@@ -100,16 +56,10 @@ export class LocalVtAttention {
   #reported: TerminalGrid | undefined;
   /** Stage switched this pane to the foreground in place (`onPresented`) before React visibility caught up. */
   #presented = false;
-  /** Banner shown when displaced (previously held by this client): dismiss banner first on regaining attention. */
-  #bannered = false;
-  /** Frame waiting for banner dismissal and pane relayout. */
-  #unbanner: number | undefined;
+  /** Displacement banner dismissal before taking control back. */
+  readonly #banner: TakeoverBanner;
   /** User clicked it and is waiting for the first screen (SIGO-293): took control at pane size; ready once PTY catches up and redraw completes. */
   #preparing = false;
-  /** Click fallback: waiting for program redraw at new size (`redrawn` from channel worker). */
-  readonly #redraws = new Set<() => void>();
-  /** Whether the program redraws on SIGWINCH (learned by the channel worker from whether output follows size changes, SIGO-296); undefined while unknown. */
-  #programRedraws: boolean | undefined;
   /**
    * Recovery gate (SIGO-257): true during auto-reattach after disconnect recovery until the new first frame, control state, and input ownership are ready.
    * First attention claim during this period follows takeover arbitration: yield if another device holds control (only user input takes control).
@@ -123,6 +73,45 @@ export class LocalVtAttention {
   constructor(ports: AttentionPorts) {
     this.#ports = ports;
     this.#recovering = ports.recovery === true;
+    this.#banner = new TakeoverBanner({
+      viewport: ports.viewport,
+      stage: ports.stage,
+      setNotice: ports.setNotice,
+      claim: (attention) => this.claim(attention),
+      setAttending: (attention) => {
+        this.#attending = attention;
+      },
+      attending: () => this.#attending,
+    });
+    this.#prep = new LocalVtPreparation({
+      viewer: ports.viewer,
+      signal: ports.signal,
+      setError: ports.setError,
+      setNotice: ports.setNotice,
+      reportReady: ports.reportReady,
+      mount: ports.mount,
+      pty: ports.pty,
+      laidOut: () => this.#laidOut,
+      owner: () => this.#owner,
+      taking: () => this.#takingId !== undefined,
+      yielded: () => this.#yielded,
+      setYielded: (yielded) => {
+        this.#yielded = yielded;
+      },
+      presented: () => this.#presented,
+      held: () => this.#held,
+      ownsInput: () => this.ownsInput(),
+      inputOnly: () => this.#ports.inputOnly === true,
+      requested: () => this.#requested,
+      preparing: () => this.#preparing,
+      setPreparing: (preparing) => {
+        this.#preparing = preparing;
+      },
+      sent: this.#sent,
+      resize: (mount, target) => this.#resize(mount, target),
+      take: (mount, target) => this.#take(mount, target),
+      claim: (attention) => this.claim(attention),
+    });
     if (this.#recovering) ports.setRecoveryGated?.(true);
   }
 
@@ -238,23 +227,15 @@ export class LocalVtAttention {
     this.#controlled = false;
     for (const listener of this.#controlListeners) listener();
     this.#preparing = false;
-    this.#presizeId = undefined;
-    this.#programRedraws = undefined;
     this.#sent.length = 0;
     this.#reported = undefined;
     this.#yielded = false;
-    this.#settlePresize?.();
-    this.cancelRedraws();
+    this.#prep.reset();
   }
 
   dispose(): void {
-    if (this.#unbanner !== undefined) cancelAnimationFrame(this.#unbanner);
+    this.#banner.dispose();
     this.cancelRedraws();
-  }
-
-  cancelRedraws(): void {
-    for (const settle of this.#redraws) settle();
-    this.#redraws.clear();
   }
 
   /**
@@ -291,7 +272,9 @@ export class LocalVtAttention {
     this.#holder = event.owner === "other" ? event.holder : undefined;
     const firstControl = !this.#controlled;
     this.#controlled = true;
-    if (event.takeId !== 0 && event.takeId === this.#presizeId) this.#presizeAnswered(event);
+    if (this.#prep.handleControl(event)) {
+      // Presize receipt handled by the preparation controller.
+    }
     if (event.takeId !== 0 && event.takeId === this.#takingId) this.#takeAnswered(event);
     if (event.owner !== "self") this.#inputOwnership = false;
     for (const listener of this.#controlListeners) listener(event);
@@ -299,30 +282,20 @@ export class LocalVtAttention {
     const { setNotice, viewer, reportViewers } = this.#ports;
     if (this.#owner === "self") {
       this.#held = true;
-      this.#presized = false;
-      this.#bannered = false;
+      this.#prep.setPresized(false);
+      this.#banner.setBannered(false);
       setNotice(undefined);
       if (this.#laidOut) this.followLayout(this.#laidOut);
     } else if (this.#owner === "other") {
       setNotice({ holder: event.holder, banner: this.#held });
-      this.#bannered = this.#held;
+      this.#banner.setBannered(this.#held);
       this.#held = false;
-      this.#presized = false;
+      this.#prep.setPresized(false);
     }
     if (viewer.visible) reportViewers(event.viewers);
     // First control state arrived: fulfill any held attention claim per arbitration.
     if (firstControl && this.#attending) this.claim(this.#attending);
     this.#settleRecovery();
-  }
-
-  #presizeAnswered(event: ControlEvent) {
-    this.#presizeId = undefined;
-    this.#settlePresize?.();
-    if (event.take === "taken") this.#presized = true;
-    // Presize failed (another device holds control): size will not catch up, stop waiting in click fallback.
-    else if (this.#takingId === undefined) this.cancelRedraws();
-    // Became visible while waiting for ack: fill the terminal if it is still vacant at this size.
-    if (this.#ports.viewer.visible || this.#presented) this.claim("passive");
   }
 
   #takeAnswered(event: ControlEvent) {
@@ -382,88 +355,19 @@ export class LocalVtAttention {
     this.#resize(this.#ports.mount(), next);
   }
 
-  /**
-   * Presize a background terminal's PTY after geometry settles (SIGO-299): if previously held by us (suspended lease), resize directly;
-   * if unheld, send a background mount takeover. Foreground panes take control on attention; terminals held by other devices are left alone;
-   * skip if PTY already matches. Returns a Promise when waiting for an ack.
-   */
+  /** Presize a background terminal after geometry settles (SIGO-299). */
   presize(target: TerminalGrid): Promise<void> | undefined {
-    if (this.#ports.inputOnly) {
-      this.#ports.mount()?.capture();
-      return undefined;
-    }
-    const mount = this.#ports.mount();
-    if (!mount || this.#ports.viewer.visible || this.#presented) return undefined;
-    if (this.#takingId !== undefined || this.#presizeId !== undefined) return undefined;
-    // Presize leaves this PTY at its grid (held elsewhere, or already sized): capture the deferred screen as it is.
-    if (this.#owner !== "none" || sameGrid(this.#ports.pty(), target)) {
-      mount.capture();
-      return undefined;
-    }
-    if (this.#held || this.#presized) {
-      this.#resize(mount, target);
-      return undefined;
-    }
-    this.#sent.push(target);
-    this.#presizeId = mount.presize(target.cols, target.rows);
-    return new Promise((resolve) => {
-      this.#settlePresize = () => {
-        this.#settlePresize = undefined;
-        resolve();
-      };
-    });
+    return this.#prep.presize(target);
   }
 
-  /**
-   * Click fallback before switching (SIGO-299): when size still mismatches, resize per layout and wait for program redraw completion;
-   * caller sets the upper timeout and switches regardless once expired.
-   */
+  /** Click fallback before switching (SIGO-299). */
   prepareRedraw(signal: AbortSignal, focused = false): Promise<void> | undefined {
-    if (this.#ports.inputOnly) return undefined;
-    const mount = this.#ports.mount();
-    const target = this.#laidOut;
-    if (!mount || !target || !this.#ports.viewer.terminal) return undefined;
-    // Program does not redraw (static output): no new frame will arrive, switch immediately using local reflow; attention takeover updates size.
-    if (this.#programRedraws === false) return undefined;
-    if (sameGrid(this.#ports.pty(), target) && this.#presizeId === undefined) return undefined;
-    if (this.#owner === "other" || this.#yielded) {
-      // Held by another device, or yielded to another core viewer: the switch is passive for every pane but the focused one, which
-      // claims now (report visible before takeover) so the program redraws at this size before the switch instead of after it.
-      if (!focused) return undefined;
-      if (this.#takingId === undefined) this.#claimOnSwitch(mount, target, signal);
-    } else if (this.#presizeId === undefined) void this.presize(target);
-    mount.redraw(target.cols, target.rows);
-    return new Promise<void>((resolve) => {
-      const settle = () => {
-        this.#redraws.delete(settle);
-        resolve();
-      };
-      this.#redraws.add(settle);
-      signal.addEventListener("abort", settle, { once: true });
-    });
-  }
-
-  #claimOnSwitch(mount: LocalMount, target: TerminalGrid, signal: AbortSignal) {
-    mount.setVisible(true);
-    if (this.#owner === "self") {
-      this.#yielded = false;
-      this.#resize(mount, target);
-    } else this.#take(mount, target);
-    signal.addEventListener(
-      "abort",
-      () => {
-        // User clicked elsewhere before switching in: retract visibility so the lease suspends.
-        const { viewer } = this.#ports;
-        if (!viewer.visible && !this.#presented && this.#ports.mount() === mount)
-          mount.setVisible(false);
-      },
-      { once: true },
-    );
+    return this.#prep.prepareRedraw(signal, focused);
   }
 
   /** Channel worker learned whether the program redraws on SIGWINCH (SIGO-296). */
   programRedraws(redraws: boolean): void {
-    this.#programRedraws = redraws;
+    this.#prep.programRedraws(redraws);
   }
 
   /**
@@ -472,77 +376,77 @@ export class LocalVtAttention {
    * kind may do.
    */
   claim(requested: Attention): void {
-    // A held user claim (focus that landed before the view was ready) outranks a later passive one.
-    const attention = this.#attending ? stronger(this.#attending, requested) : requested;
-    if (this.#ports.inputOnly) {
-      this.#settleRecovery();
-      return;
-    }
-    if (!this.#shown() || !hasAttention()) {
-      this.#attending = undefined;
-      this.#settleRecovery();
-      return;
-    }
-    if (this.#takingId !== undefined) return;
-    // Control state unknown yet: arbitration needs it, so hold the claim until the first control record.
-    if (!this.#controlled) {
-      this.#hold(attention);
-      return;
-    }
-    if (this.#recovering && this.#owner === "other") {
-      // Recovery yields to another device (SIGO-257): only later user attention takes control.
-      this.#attending = undefined;
-      this.#settleRecovery();
-      return;
-    }
-    if (this.#unbanner !== undefined) {
-      // Waiting for banner dismissal: ignore resize events during this window so we do not take control at the old height.
-      this.#hold(attention);
-      return;
-    }
-    if (attention === "user" && this.#owner === "other" && this.#bannered) {
-      this.#dropBanner();
-      return;
-    }
     const container = this.#ports.viewport();
     const view = this.#ports.viewer.terminal;
     const width = view?.cellSize.width;
-    if (!container || !view || !width || container.clientWidth < 16 + 4 * width) {
-      // View or viewport not ready yet: hold this attention claim until layout completes.
-      this.#hold(attention);
-      return;
+    const decision = claimDecision({
+      inputOnly: this.#ports.inputOnly === true,
+      attending: this.#attending,
+      requested,
+      shown: this.#shown(),
+      pageHasAttention: hasAttention(),
+      taking: this.#takingId !== undefined,
+      controlled: this.#controlled,
+      recovering: this.#recovering,
+      owner: this.#owner,
+      pendingBanner: this.#banner.pending,
+      bannered: this.#banner.bannered,
+      viewportReady: !!container && !!view && !!width && container.clientWidth >= 16 + 4 * width,
+    });
+    switch (decision.kind) {
+      case "ignore":
+        this.#settleRecovery();
+        return;
+      case "clear":
+        this.#attending = undefined;
+        this.#settleRecovery();
+        return;
+      case "wait":
+        return;
+      case "hold":
+        this.#hold(decision.attention);
+        return;
+      case "drop-banner":
+        this.#banner.drop();
+        return;
+      case "claim":
+        if (container && view) {
+          this.#attending = undefined;
+          this.#claimGrid(decision.attention, this.#laidOut ?? preferredGrid(container, view));
+        }
+        this.#settleRecovery();
     }
-    this.#attending = undefined;
-    this.#claimGrid(attention, this.#laidOut ?? preferredGrid(container, view));
-    this.#settleRecovery();
   }
 
   #hold(attention: Attention) {
-    this.#attending = stronger(this.#attending, attention);
+    this.#attending = this.#attending === "user" || attention === "user" ? "user" : "passive";
   }
 
   #claimGrid(attention: Attention, target: TerminalGrid) {
     const mount = this.#ports.mount();
     if (!mount) return;
-    const pty = this.#ports.pty();
-    if (this.#owner === "self") {
-      if (attention === "user") {
-        // The core hands the grid to the viewer that resized last: re-send even at the same size to win it back from Herdr App or `hc attach`.
-        this.#yielded = false;
+    switch (
+      gridClaimAction({
+        owner: this.#owner,
+        attention,
+        yielded: this.#yielded,
+        target,
+        pty: this.#ports.pty(),
+        requested: this.#requested,
+      })
+    ) {
+      case "resize":
+        // The core hands the grid to the viewer that resized last: user attention re-sends even at the same size to win it back.
+        if (attention === "user") this.#yielded = false;
         this.#resize(mount, target);
-      } else if (!this.#yielded && !sameGrid(target, pty) && !sameGrid(this.#requested, target)) {
-        this.#resize(mount, target);
-      }
-      return;
+        return;
+      case "take":
+        if (attention === "user") this.#yielded = false;
+        this.#take(mount, target);
+        return;
+      case "none":
+        return;
     }
-    if (attention === "user") {
-      this.#yielded = false;
-      this.#take(mount, target);
-      return;
-    }
-    // Passive: fill a vacant terminal unless another viewer resized it on this mount (herdr-core's passive viewer claims only without a
-    // leader and a claimed size; core does not expose whether a size was claimed before this mount, so that is the signal here).
-    if (this.#owner === "none" && !this.#yielded) this.#take(mount, target);
   }
 
   /** Pane resized (ResizeObserver): only a held attention claim acts here. */
@@ -567,32 +471,6 @@ export class LocalVtAttention {
     }
     if (ours >= 0 || this.#takingId !== undefined) return;
     this.#yielded = true;
-  }
-
-  /**
-   * Displaced client regains user attention: pane is shorter while banner is shown, so dismiss banner first, wait for removal (a few frames max),
-   * relayout at the restored pane height, and take control once cleanly (program sees only one SIGWINCH).
-   */
-  #dropBanner() {
-    this.#bannered = false;
-    this.#attending = "user";
-    this.#ports.setNotice(undefined);
-    let frames = 0;
-    const settle = () => {
-      frames += 1;
-      // Banner sits inside the pane card, outside the terminal view: look up by pane (or terminal view on standalone pages).
-      const viewport = this.#ports.viewport();
-      const pane = viewport?.closest("[data-layout-pane]") ?? viewport?.closest(".terminal-view");
-      if (pane?.querySelector('[data-slot="pane-takeover"]') && frames < BANNER_WAIT_FRAMES) {
-        this.#unbanner = requestAnimationFrame(settle);
-        return;
-      }
-      this.#unbanner = undefined;
-      // Stage relayout provides the new grid (followLayout claims while attending); standalone pages without stage measure viewport.
-      this.#ports.stage?.relayout();
-      if (this.#attending) this.claim(this.#attending);
-    };
-    this.#unbanner = requestAnimationFrame(settle);
   }
 
   /** Take control before sending input when lacking ownership (single takeover + RESIZE record); later input and images queue behind the ack in the channel worker. */
@@ -633,26 +511,18 @@ export class LocalVtAttention {
     this.#take(mount, target);
   }
 
+  /** Whether the program redrawn on SIGWINCH (learned from the channel worker). */
   canRedraw(): boolean {
-    return this.#ports.viewer.visible && this.ownsInput() && !!this.#ports.pty();
+    return this.#prep.canRedraw();
   }
 
-  /** Kernel skips SIGWINCH when size is unchanged: temporarily decrement rows by 1 and restore shortly so the program sees two size changes and redraws the full screen. */
+  /** Temporarily shrink and restore the PTY so the program redraws the full screen. */
   redraw(): boolean {
-    const current = this.#ports.pty();
-    const mount = this.#ports.mount();
-    if (!this.canRedraw() || !current || !mount) return false;
-    const shrunk = {
-      cols: current.cols,
-      rows: current.rows > 1 ? current.rows - 1 : current.rows + 1,
-    };
-    this.#resize(mount, shrunk);
-    setTimeout(() => {
-      // Skip restore if target grid changed (already sent new size) or connection ended while waiting.
-      const now = this.#ports.mount();
-      if (this.#ports.signal.aborted || this.#requested !== shrunk || !now) return;
-      this.#resize(now, current);
-    }, REDRAW_RESTORE_MS);
-    return true;
+    return this.#prep.redraw();
+  }
+
+  /** Cancel pending redraw waits when the stream detaches or a takeover fails. */
+  cancelRedraws(): void {
+    this.#prep.cancelRedraws();
   }
 }
