@@ -11,7 +11,6 @@ import {
   decodeDownstreamRecord,
   encodeTerminalRecord,
   TerminalRecordReader,
-  TERMINAL_RECORDS_RESUME_VERSION,
   type DownstreamRecord,
   type UpstreamRecord,
 } from "@sigo/terminals/contract";
@@ -23,6 +22,11 @@ import {
   type RecordLinkOffer,
   type ToChannel,
 } from "./channel-protocol.ts";
+import {
+  createChannelHandlers,
+  type ChannelRoute,
+  type ChannelWorkerState,
+} from "./channel-worker-messages.ts";
 import { FirstScreen } from "./first-screen.ts";
 import { HistoryTiers } from "./history-tiers.ts";
 import {
@@ -42,22 +46,12 @@ interface ChannelScope {
 }
 
 const scope = globalThis as unknown as ChannelScope;
-const TRANSFER_OUTPUT = { transfer: true } as const;
 
 /**
  * Transport for one computer (SIGO-293): one for local computer (loopback WebSocket or port), one tunnel per computer via Relay.
  * `link === "requested"` means already requested from main thread and awaiting reply.
  */
-interface Route {
-  readonly key: string;
-  link: RecordLink | "requested" | undefined;
-  open: boolean;
-  readonly outbox: UpstreamRecord[];
-  /** Record-set revision from this channel's `hello` (SIGO-353): records added by later revisions are sent only once it is known. */
-  revision: number | undefined;
-  retry?: ReturnType<typeof setTimeout>;
-  retryMs?: number;
-}
+type Route = ChannelRoute;
 
 let engine: TerminalEngine | undefined;
 const routes = new Map<string, Route>();
@@ -85,6 +79,40 @@ const cells = new Map<number, { width: number; height: number }>();
 const redraws = new Map<number, RedrawWait>();
 /** Whether each mount's program redraws on SIGWINCH (SIGO-296): click fallback decides whether to wait based on this. */
 const winches = new Map<number, WinchResponse>();
+
+const handlers = createChannelHandlers({
+  mounts,
+  routes,
+  mountRoutes,
+  early,
+  tiers,
+  firstScreens,
+  resumeReady,
+  replayPending,
+  finalScreens,
+  ptySizes,
+  cells,
+  redraws,
+  captureReleased,
+  engine: () => engine,
+  focused: {
+    get: () => focusedMountId,
+    set: (id) => {
+      focusedMountId = id;
+    },
+  },
+  post: (message, transfer) => post(message, transfer),
+  routeOf: (key) => routeOf(key),
+  transmit: (route, record) => transmit(route, record),
+  send: (key, record) => send(key, record),
+  closed: (route, reason) => closed(route, reason),
+  forget: (id) => forget(id),
+  restart: (id) => restart(id),
+  watchFirstScreen: (id) => watchFirstScreen(id),
+  watchRedraw: (id, grid) => watchRedraw(id, grid),
+  winchOf: (id) => winchOf(id),
+  prioritize: (id) => prioritize(id),
+} satisfies ChannelWorkerState);
 
 function winchOf(mountId: number): WinchResponse {
   let response = winches.get(mountId);
@@ -312,322 +340,59 @@ function watchFirstScreen(mountId: number) {
   screen.activity();
 }
 
-function replaceScreen(engine: TerminalEngine, mountId: number) {
-  engine.unmount(String(mountId));
-  firstScreens.get(mountId)?.dispose();
-  firstScreens.delete(mountId);
-  replayPending.add(mountId);
-}
-
 function receive(key: string, record: DownstreamRecord) {
-  if (record.kind === "hello") {
-    const route = routeOf(key);
-    route.revision = record.version;
-    route.open = true;
-    delete route.retryMs;
-    for (const pending of route.outbox.splice(0)) transmit(route, pending);
-    for (const [id, routeKey] of mountRoutes) if (routeKey === key) mounts.get(id)?.negotiated();
-    return;
-  }
-  if (record.kind === "end") {
-    const route = routeOf(key);
-    const link = route.link;
-    route.link = undefined;
-    closed(route, record.reason);
-    if (link && link !== "requested") link.close();
-    return;
-  }
-  if (!engine) {
-    early.push({ route: key, record });
-    return;
-  }
-  switch (record.kind) {
-    case "mounted": {
-      if (
-        (routes.get(key)?.revision ?? 0) < TERMINAL_RECORDS_RESUME_VERSION &&
-        mounts.get(record.mountId)?.legacyMounted()
-      )
-        replaceScreen(engine, record.mountId);
-      return;
-    }
-    case "resume_started": {
-      if (mounts.get(record.mountId)?.resumeStarted(record)) replaceScreen(engine, record.mountId);
-      else if (!record.snapshot) resumeReady.add(record.mountId);
-      return;
-    }
-    case "file_uploaded":
-      mounts.get(record.mountId)?.fileUploaded(record);
-      return;
-    case "paste":
-      if (mounts.has(record.mountId))
-        post({
-          t: "paste",
-          mountId: record.mountId,
-          pasteId: record.pasteId,
-          result: record.result,
-        });
-      return;
-    case "output": {
-      const mount = mounts.get(record.mountId);
-      if (mount?.engineMounted && mount.accepts("output")) {
-        mount.advance(record.data.length);
-        const traces = mount.traceOutput();
-        redraws.get(record.mountId)?.output(record.data);
-        winches.get(record.mountId)?.output(record.data);
-        engine.write(
-          String(record.mountId),
-          record.data,
-          traces ? { transfer: true, traces } : TRANSFER_OUTPUT,
-        );
-        watchFirstScreen(record.mountId);
-      }
-      return;
-    }
-    case "size": {
-      const mount = mounts.get(record.mountId);
-      if (!mount) return;
-      mount.size(record.cols, record.rows);
-      if (resumeReady.delete(record.mountId)) post({ t: "ready", mountId: record.mountId });
-      // PTY size changed (program redrew on SIGWINCH after takeover): check redraw completion with the same cadence and report ready again.
-      const previous = ptySizes.get(record.mountId);
-      ptySizes.set(record.mountId, { cols: record.cols, rows: record.rows });
-      redraws.get(record.mountId)?.size({ cols: record.cols, rows: record.rows });
-      winchOf(record.mountId).size({ cols: record.cols, rows: record.rows });
-      // Size allocates an empty screen. Keep a retained frame until this stream sends
-      // replay bytes. Core sends replay data even when the terminal has no visible text.
-      if (replayPending.has(record.mountId)) return;
-      if (previous && (previous.cols !== record.cols || previous.rows !== record.rows)) {
-        firstScreens.get(record.mountId)?.dispose();
-        firstScreens.delete(record.mountId);
-      }
-      watchFirstScreen(record.mountId);
-      return;
-    }
-    case "control":
-      mounts.get(record.mountId)?.control(record);
-      return;
-    case "input_receipt":
-      mounts.get(record.mountId)?.receipt(record);
-      return;
-    case "unmounted": {
-      // Unmount reply from the old stream during restart does not count (mount remains active).
-      const { mountId, reason } = record;
-      const mount = mounts.get(mountId);
-      if (!mount?.unmounted()) return;
-      function finish() {
-        if (mounts.get(mountId) !== mount) return;
-        forget(mountId);
-        post({ t: "unmounted", mountId, reason });
-      }
-      if (reason === "terminal_ended" && finalScreens.has(mountId)) {
-        // Host daemon flushed the ordered output. Wait for the parser to publish it before unmounting.
-        void engine.flush().then(finish, finish);
-      } else finish();
-      return;
-    }
-  }
+  handlers.receive(key, record);
 }
 
 function handle(message: ToChannel) {
-  switch (message.t) {
-    case "link":
-      connect(message.route, message.link);
-      return;
-    case "init":
-      if (engine) return;
-      engine = createTerminalEngine({
-        module: message.module,
-        spawn() {
-          const worker = new Worker(new URL("./parse-worker.ts", import.meta.url), {
-            type: "module",
-            name: "sigo-terminal-parse",
-          });
-          return {
-            postMessage: (data, transfer) => worker.postMessage(data, transfer ?? []),
-            listen: (handler) => worker.addEventListener("message", (event) => handler(event.data)),
-            terminate: () => worker.terminate(),
-          };
-        },
-        onEvent(event) {
-          if (event.kind === "screen")
-            post({ t: "screen", mountId: Number(event.id), buffer: event.buffer });
-          else if (event.kind === "clipboard" && event.target === "standard")
-            post({ t: "clipboard", mountId: Number(event.id), text: event.text });
-          else if (event.kind === "answer") mounts.get(Number(event.id))?.answer(event.data);
-          else if (event.kind === "remount") for (const id of event.ids) restart(Number(id));
-          else if (event.kind === "tracedFrame") {
-            const mountId = Number(event.id);
-            if (mounts.has(mountId))
-              post({ t: "tracedFrame", mountId, frame: event.frame, traces: event.traces });
-          } else if (event.kind === "image") {
-            const { kind: _kind, id, ...pixels } = event;
-            post({ t: "kittyImage", mountId: Number(id), ...pixels }, [pixels.rgba.buffer]);
-          }
-        },
-      });
-      for (const { route, record } of early.splice(0)) receive(route, record);
-      return;
-    case "mount": {
-      if (mounts.has(message.mountId)) return;
-      const { mountId } = message;
-      const id = String(mountId);
-      const key = message.environmentId;
-      mountRoutes.set(mountId, key);
-      if (message.retainScreen) replayPending.add(mountId);
-      if (message.retainFinalScreen) finalScreens.add(mountId);
-      tiers.mount(mountId, message.visible);
-      const mount = new ChannelMount(
-        mountId,
-        message.visible,
-        { environmentId: message.environmentId, coreId: message.coreId, address: message.address },
-        {
-          send: (record) => send(key, record),
-          post,
-          mountEngine: (grid) => {
-            engine?.mount(id, {
-              ...grid,
-              history: tiers.tier(mountId) ?? "recent",
-              trackOutputCwd: message.trackOutputCwd,
-              ...(message.sizeHint && { sizeHint: message.sizeHint }),
-              // Hidden and not presized yet: skip captures at the core's unheld grid (SIGO-524 follow-up M1).
-              deferCapture:
-                message.deferCapture === true &&
-                !mount.visible &&
-                !mount.sized &&
-                !captureReleased.has(mountId),
-            });
-            const cell = cells.get(mountId);
-            if (cell) engine?.setCellSize(id, cell.width, cell.height);
-            if (focusedMountId === mountId) engine?.setPriority(id);
-          },
-          resizeEngine: (grid) => engine?.resize(id, grid.cols, grid.rows),
-          revision: () => routes.get(key)?.revision,
-        },
-      );
-      mounts.set(mountId, mount);
-      mount.open();
-      return;
-    }
-    case "unmount": {
-      const key = mountRoutes.get(message.mountId);
-      if (!mounts.has(message.mountId) || key === undefined) return;
-      forget(message.mountId);
-      const route = routes.get(key);
-      if (!route) return;
-      if (route.open) transmit(route, { kind: "unmount", mountId: message.mountId });
-      else {
-        for (let index = route.outbox.length - 1; index >= 0; index -= 1) {
-          const queued = route.outbox[index];
-          if (queued && "mountId" in queued && queued.mountId === message.mountId)
-            route.outbox.splice(index, 1);
-        }
-      }
-      return;
-    }
-    case "visibility": {
-      const mount = mounts.get(message.mountId);
-      if (!mount) return;
-      mount.setVisible(message.visible);
-      if (message.visible && mount.engineMounted) engine?.capture(String(message.mountId));
-      if (!message.visible && focusedMountId === message.mountId) {
-        focusedMountId = undefined;
-        engine?.setPriority(undefined);
-      }
-      for (const [id, tier] of tiers.visibility(message.mountId, message.visible))
-        if (mounts.get(id)?.engineMounted) engine?.setHistory(String(id), tier);
-      return;
-    }
-    case "focus":
-      if (mounts.has(message.mountId)) prioritize(message.mountId);
-      return;
-    case "take": {
-      const mount = mounts.get(message.mountId);
-      if (!mount) return;
-      if (mount.visible) prioritize(message.mountId);
-      mount.take(message.takeId, { cols: message.cols, rows: message.rows });
-      if (mount.engineMounted) engine?.capture(String(message.mountId));
-      return;
-    }
-    case "capture": {
-      const mount = mounts.get(message.mountId);
-      if (!mount) return;
-      if (mount.engineMounted) engine?.capture(String(message.mountId));
-      else captureReleased.add(message.mountId);
-      return;
-    }
-    case "resize": {
-      const mount = mounts.get(message.mountId);
-      if (mount?.resize({ cols: message.cols, rows: message.rows }) && mount.engineMounted)
-        engine?.capture(String(message.mountId));
-      return;
-    }
-    case "cell": {
-      const mount = mounts.get(message.mountId);
-      if (!mount) return;
-      cells.set(message.mountId, { width: message.width, height: message.height });
-      if (mount.engineMounted)
-        engine?.setCellSize(String(message.mountId), message.width, message.height);
-      mount.setCell(message.width, message.height);
-      return;
-    }
-    case "redraw":
-      if (mounts.has(message.mountId))
-        watchRedraw(message.mountId, { cols: message.cols, rows: message.rows });
-      return;
-    case "input": {
-      const mount = mounts.get(message.mountId);
-      if (mount) {
-        prioritize(message.mountId);
-        if (message.guardedId !== undefined)
-          mount.guardedInput(message.guardedId, message.data, message.heldEpoch);
-        else mount.input(message.data, message.trace, message.local);
-      } else if (message.guardedId !== undefined) {
-        post({
-          t: "guardedInput",
-          mountId: message.mountId,
-          guardedId: message.guardedId,
-          result: "aborted",
-        });
-      }
-      return;
-    }
-    case "fileUpload": {
-      const mount = mounts.get(message.mountId);
-      if (mount) mount.uploadFile(message);
-      else
-        post({
-          t: "fileUploaded",
-          mountId: message.mountId,
-          pasteId: message.pasteId,
-          status: { result: "rejected" },
-        });
-      return;
-    }
-    case "image": {
-      const mount = mounts.get(message.mountId);
-      if (mount) {
-        prioritize(message.mountId);
-        mount.image(message);
-      } else
-        post({
-          t: "paste",
-          mountId: message.mountId,
-          pasteId: message.pasteId,
-          result: "rejected",
-        });
-      return;
-    }
-    case "dropUnsent":
-      mounts.get(message.mountId)?.dropUnsent();
-      return;
-    case "pasteCancel":
-      mounts.get(message.mountId)?.cancelPaste(message.pasteId);
-      return;
-    case "history":
-    case "search":
-      query(message);
-      return;
+  if (message.t === "link") {
+    connect(message.route, message.link);
+    return;
   }
+  if (message.t === "init") {
+    initEngine(message);
+    return;
+  }
+  if (message.t === "history" || message.t === "search") {
+    query(message);
+    return;
+  }
+  handlers.handle(message);
+}
+
+function initEngine(message: Extract<ToChannel, { t: "init" }>) {
+  if (engine) return;
+  engine = createTerminalEngine({
+    module: message.module,
+    spawn() {
+      const worker = new Worker(new URL("./parse-worker.ts", import.meta.url), {
+        type: "module",
+        name: "sigo-terminal-parse",
+      });
+      return {
+        postMessage: (data, transfer) => worker.postMessage(data, transfer ?? []),
+        listen: (handler) => worker.addEventListener("message", (event) => handler(event.data)),
+        terminate: () => worker.terminate(),
+      };
+    },
+    onEvent(event) {
+      if (event.kind === "screen")
+        post({ t: "screen", mountId: Number(event.id), buffer: event.buffer });
+      else if (event.kind === "clipboard" && event.target === "standard")
+        post({ t: "clipboard", mountId: Number(event.id), text: event.text });
+      else if (event.kind === "answer") mounts.get(Number(event.id))?.answer(event.data);
+      else if (event.kind === "remount") for (const id of event.ids) restart(Number(id));
+      else if (event.kind === "tracedFrame") {
+        const mountId = Number(event.id);
+        if (mounts.has(mountId))
+          post({ t: "tracedFrame", mountId, frame: event.frame, traces: event.traces });
+      } else if (event.kind === "image") {
+        const { kind: _kind, id, ...pixels } = event;
+        post({ t: "kittyImage", mountId: Number(id), ...pixels }, [pixels.rgba.buffer]);
+      }
+    },
+  });
+  for (const { route, record } of early.splice(0)) receive(route, record);
 }
 
 /** Local history and search (SIGO-287): read from engine and post result with SAB frame number back to main thread. */
