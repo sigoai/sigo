@@ -1,6 +1,11 @@
-import type { IncomingMessage, ServerResponse } from "node:http";
-
-import type { DeviceProof } from "@sigo/access/contract";
+import type {
+  ApprovalStatus,
+  ChannelGrant,
+  ChannelTicket,
+  DeviceProof,
+  GrantRejection,
+  TicketRejection,
+} from "@sigo/access/contract";
 import type { BotService } from "@sigo/bots/server";
 import type { ConnectorService } from "@sigo/connectors/server";
 import type { HostDaemonStatus } from "@sigo/environment/contract";
@@ -17,6 +22,7 @@ import type { AccessAuthority } from "./access-authority.ts";
 import type { AccountLinker } from "./account-link.ts";
 import type { BotSnapshotPublisher } from "./bot-snapshots.ts";
 import type { CodingPlanSignIn } from "./coding-plan-sign-in.ts";
+import type { ApiRequest, ApiResponse } from "./http-io.ts";
 import type { LivePreviewBroker } from "./live-preview.ts";
 import type { OperationApprovals } from "./operation-approvals.ts";
 import type { OwnerAccessOptions } from "./owner-access.ts";
@@ -41,6 +47,10 @@ export interface ApiOptions extends WorkbenchOptions, BotRuntimeApiOptions {
   registerPush(
     session: string,
     proof: DeviceProof,
+    registration: PushRegistrationForGatewayInput,
+  ): boolean | Promise<boolean>;
+  registerChannelPush(
+    deviceId: string,
     registration: PushRegistrationForGatewayInput,
   ): boolean | Promise<boolean>;
   /** Agent projection overlaid with Inbox marks: read by both Inbox list and Inbox stream. */
@@ -96,12 +106,29 @@ export interface OwnerCaller {
  * - `owner`: Local owner;
  * - `device`: Trusted device arriving through the Relay tunnel; session and proof are still verified by Access (a session may not exist yet, e.g. before onboarding).
  */
-export type ApiCaller = OwnerCaller | { kind: "device" };
+export interface ChannelCaller {
+  kind: "channel";
+  /** Unique scope for Terminal control, including multiple channels from the same device. */
+  scope: string;
+  deviceId: string;
+  lifetime: AbortSignal;
+  active(): boolean;
+  deviceName(): string | null | undefined;
+  redeemGrant(
+    input: ChannelGrant,
+    signal: AbortSignal,
+  ): Promise<GrantRejection | { pending: { expiresAt: number } } | { trusted: true }>;
+  redeemTicket(input: ChannelTicket, signal: AbortSignal): Promise<TicketRejection | "trusted">;
+  approvalStatus(): Promise<ApprovalStatus>;
+  disconnect(): void;
+}
+
+export type ApiCaller = OwnerCaller | { kind: "device" } | ChannelCaller;
 
 /** Per-request routing context. */
 interface RouteContext {
-  request: IncomingMessage;
-  response: ServerResponse;
+  request: ApiRequest;
+  response: ApiResponse;
   options: ApiOptions;
   /** Request path (matches the route table key). */
   path: string;
@@ -116,6 +143,7 @@ export interface OwnerContext extends RouteContext {
 export interface DeviceContext extends RouteContext {
   /** AccessSession token carried by the request; absent before onboarding. */
   session: string | undefined;
+  channel?: ChannelCaller;
   /** Writes back the AccessSession cookie (clears it when `maxAge` is 0). */
   setSession: (token: string, maxAge: number) => void;
 }
@@ -133,6 +161,8 @@ export interface ApiRoute {
   device?: DeviceHandler;
   otherCaller?: "refuse" | "unknown";
   maxBodyBytes?: number;
+  /** Replay-safe subscription with a bounded first-flight request. */
+  early?: "subscribe";
 }
 
 /** Local owner's workbench access: requires no device proof, shows "This computer" on Take control, and closes streams when the session ends (Host daemon stops) or core changes. */

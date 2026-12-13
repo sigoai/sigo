@@ -5,6 +5,9 @@ export {
   MIN_DEVICE_PREFIX,
   type AccessOptions,
   type GrantOutcome,
+  type ChannelGrantProof,
+  type ChannelGrantOutcome,
+  type AccessSessionBinding,
   type LocalApprovalMatch,
   type LinkedAccount,
   type LocalDeviceMatch,
@@ -29,3 +32,4 @@ export {
   type LocalCredential,
 } from "./infrastructure/local-owner.ts";
 export { AccessSessionView, type AccessSessionViewRow } from "./infrastructure/session-view.ts";
+export { identifyChannelDevice } from "./domain/device-proof.ts";

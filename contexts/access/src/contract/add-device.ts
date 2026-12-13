@@ -28,6 +28,11 @@ export const ticketRedemptionSchema: z.ZodObject<{
   ticket: z.ZodString;
   device: z.ZodOptional<typeof deviceLabelSchema>;
 }> = proofSchema.extend({ ticket: token, device: deviceLabelSchema.optional() });
+export const channelTicketSchema: z.ZodObject<
+  { ticket: z.ZodString; device: z.ZodOptional<typeof deviceLabelSchema> },
+  z.core.$strict
+> = ticketRedemptionSchema.pick({ ticket: true, device: true }).strict();
+export type ChannelTicket = z.infer<typeof channelTicketSchema>;
 export type TicketRedemption = z.infer<typeof ticketRedemptionSchema>;
 export type TicketRejection = "invalid_ticket" | "device_revoked";
 

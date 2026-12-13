@@ -1,5 +1,3 @@
-import type { IncomingMessage, ServerResponse } from "node:http";
-
 import {
   BOT_API_PATHS,
   BOT_CONVERSATION_PROTOCOL_VERSION,
@@ -33,7 +31,14 @@ import type { BotRuntimeApiOptions } from "./api-context.ts";
 import type { BotScopeRoute } from "./bot-route-auth.ts";
 import { createBotScopeRoute } from "./bot-route-auth.ts";
 import { maybeOpenOnboardingConnectorsCard } from "./connectors-api.ts";
-import { reject, send, writeResponse } from "./http-io.ts";
+import {
+  onApiClose,
+  type ApiRequest,
+  type ApiResponse,
+  reject,
+  send,
+  writeResponse,
+} from "./http-io.ts";
 
 const STREAM_HEADERS = {
   "Content-Type": "application/x-ndjson",
@@ -57,7 +62,7 @@ function refusalError(modelAccess: ModelAccessService, botId: string) {
 }
 
 function handleBotError(
-  response: ServerResponse,
+  response: ApiResponse,
   options: BotRuntimeApiOptions,
   error: unknown,
 ): void {
@@ -101,7 +106,7 @@ function handleBotError(
 }
 
 function streamBotEvents(
-  request: IncomingMessage,
+  request: ApiRequest,
   bots: BotService,
   botId: string | undefined,
   conversation: GetBotResponse | undefined,
@@ -113,7 +118,7 @@ function streamBotEvents(
   const controller = new AbortController();
   const { signal } = controller;
   const onClose = () => controller.abort();
-  request.once("close", onClose);
+  const unwatchRequest = onApiClose(request, onClose);
   const unwatch = access.watch(controller);
 
   let open = true;
@@ -133,7 +138,7 @@ function streamBotEvents(
       sessionTimer = undefined;
     }
     unwatch();
-    request.off("close", onClose);
+    unwatchRequest();
   }
 
   const stream = new ReadableStream<Uint8Array>(
@@ -224,7 +229,7 @@ function streamBotEvents(
   return new Response(stream, { status: 200, headers: STREAM_HEADERS });
 }
 
-async function handleList(response: ServerResponse, options: BotRuntimeApiOptions): Promise<void> {
+async function handleList(response: ApiResponse, options: BotRuntimeApiOptions): Promise<void> {
   return send(response, 200, {
     environmentId: options.environmentId,
     revision: options.bots.getRevision(),
@@ -233,7 +238,7 @@ async function handleList(response: ServerResponse, options: BotRuntimeApiOption
 }
 
 async function handleCreate(
-  response: ServerResponse,
+  response: ApiResponse,
   options: BotRuntimeApiOptions,
   body: unknown,
 ): Promise<void> {
@@ -249,7 +254,7 @@ async function handleCreate(
 }
 
 async function handleGet(
-  response: ServerResponse,
+  response: ApiResponse,
   options: BotRuntimeApiOptions,
   body: unknown,
 ): Promise<void> {
@@ -264,7 +269,7 @@ async function handleGet(
 }
 
 async function handleMessage(
-  response: ServerResponse,
+  response: ApiResponse,
   options: BotRuntimeApiOptions,
   body: unknown,
 ): Promise<void> {
@@ -279,7 +284,7 @@ async function handleMessage(
 }
 
 async function handleMarkRead(
-  response: ServerResponse,
+  response: ApiResponse,
   options: BotRuntimeApiOptions,
   body: unknown,
 ): Promise<void> {
@@ -291,7 +296,7 @@ async function handleMarkRead(
 }
 
 async function handleUpdate(
-  response: ServerResponse,
+  response: ApiResponse,
   options: BotRuntimeApiOptions,
   body: unknown,
 ): Promise<void> {
@@ -307,7 +312,7 @@ async function handleUpdate(
 }
 
 async function handleGetDocument(
-  response: ServerResponse,
+  response: ApiResponse,
   options: BotRuntimeApiOptions,
   body: unknown,
 ): Promise<void> {
@@ -319,7 +324,7 @@ async function handleGetDocument(
 }
 
 async function handleSaveDocument(
-  response: ServerResponse,
+  response: ApiResponse,
   options: BotRuntimeApiOptions,
   body: unknown,
 ): Promise<void> {
@@ -335,7 +340,7 @@ async function handleSaveDocument(
 }
 
 async function handleDelete(
-  response: ServerResponse,
+  response: ApiResponse,
   options: BotRuntimeApiOptions,
   body: unknown,
 ): Promise<void> {
@@ -347,7 +352,7 @@ async function handleDelete(
 }
 
 async function handleListTasks(
-  response: ServerResponse,
+  response: ApiResponse,
   options: BotRuntimeApiOptions,
   body: unknown,
 ): Promise<void> {
@@ -362,7 +367,7 @@ async function handleListTasks(
 }
 
 async function handleCreateTask(
-  response: ServerResponse,
+  response: ApiResponse,
   options: BotRuntimeApiOptions,
   body: unknown,
 ): Promise<void> {
@@ -374,7 +379,7 @@ async function handleCreateTask(
 }
 
 async function handleUpdateTask(
-  response: ServerResponse,
+  response: ApiResponse,
   options: BotRuntimeApiOptions,
   body: unknown,
 ): Promise<void> {
@@ -386,7 +391,7 @@ async function handleUpdateTask(
 }
 
 async function handleAnswerDecision(
-  response: ServerResponse,
+  response: ApiResponse,
   options: BotRuntimeApiOptions,
   body: unknown,
   actorLabel: string,
@@ -405,7 +410,7 @@ async function handleAnswerDecision(
 }
 
 async function handleReplyDecision(
-  response: ServerResponse,
+  response: ApiResponse,
   options: BotRuntimeApiOptions,
   body: unknown,
 ): Promise<void> {
@@ -420,7 +425,7 @@ async function handleReplyDecision(
 }
 
 async function handleCorrectDelegated(
-  response: ServerResponse,
+  response: ApiResponse,
   options: BotRuntimeApiOptions,
   body: unknown,
 ): Promise<void> {
@@ -432,7 +437,7 @@ async function handleCorrectDelegated(
 }
 
 async function handleUpdatePolicy(
-  response: ServerResponse,
+  response: ApiResponse,
   options: BotRuntimeApiOptions,
   body: unknown,
 ): Promise<void> {
@@ -443,10 +448,7 @@ async function handleUpdatePolicy(
   return send(response, 200, { bot });
 }
 
-async function handleBotInbox(
-  response: ServerResponse,
-  options: BotRuntimeApiOptions,
-): Promise<void> {
+async function handleBotInbox(response: ApiResponse, options: BotRuntimeApiOptions): Promise<void> {
   return send(response, 200, {
     environmentId: options.environmentId,
     revision: options.bots.getRevision(),

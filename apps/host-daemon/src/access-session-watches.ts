@@ -2,10 +2,11 @@ import {
   AccessSessionView,
   DeviceTrustRevoked,
   type AccessSessionViewRow,
+  type AccessSessionBinding,
 } from "@sigo/access/server";
 
 interface SessionWatch {
-  readonly session: string;
+  readonly session: AccessSessionBinding;
   readonly deviceId: string;
 }
 
@@ -36,6 +37,19 @@ export class AccessSessionWatches {
     return this.#read(session)?.name;
   }
 
+  channelDeviceTrust(deviceId: string): "trusted" | "untrusted" | "reject" {
+    if (this.#view.revoked(deviceId)) return "reject";
+    return this.#view.trustedDevice(deviceId) ? "trusted" : "untrusted";
+  }
+
+  channelDeviceName(deviceId: string): string | null | undefined {
+    try {
+      return this.#view.trustedDevice(deviceId)?.name;
+    } catch {
+      return undefined;
+    }
+  }
+
   trustedDeviceIds(): string[] {
     return this.#view.trustedDeviceIds();
   }
@@ -44,15 +58,22 @@ export class AccessSessionWatches {
     return new Set([...this.#connections.values()].map(({ deviceId }) => deviceId));
   }
 
-  watch(session: string, controller: AbortController): () => void {
-    const row = this.#read(session);
-    if (!row) {
+  watch(session: AccessSessionBinding, controller: AbortController): () => void {
+    const row = typeof session === "string" ? this.#read(session) : undefined;
+    const deviceId =
+      typeof session === "string"
+        ? row?.deviceId
+        : this.channelDeviceName(session.deviceId) !== undefined
+          ? session.deviceId
+          : undefined;
+    if (!deviceId) {
       controller.abort();
       return () => undefined;
     }
-    this.#connections.set(controller, { session, deviceId: row.deviceId });
+    this.#connections.set(controller, { session, deviceId });
     this.#unwatch ??= this.#view.watch(() => this.#recheck());
-    const expiry = setTimeout(() => controller.abort(), Math.max(0, row.expiresAt - Date.now()));
+    const expiry =
+      row && setTimeout(() => controller.abort(), Math.max(0, row.expiresAt - Date.now()));
     return () => {
       clearTimeout(expiry);
       this.#connections.delete(controller);
@@ -75,7 +96,12 @@ export class AccessSessionWatches {
   #recheck(): void {
     try {
       for (const [connection, active] of this.#connections) {
-        if (this.#view.session(active.session)?.deviceId === active.deviceId) continue;
+        if (
+          typeof active.session === "string"
+            ? this.#view.session(active.session)?.deviceId === active.deviceId
+            : this.#view.trustedDevice(active.deviceId)
+        )
+          continue;
         connection.abort(
           this.#view.revoked(active.deviceId) ? new DeviceTrustRevoked() : undefined,
         );

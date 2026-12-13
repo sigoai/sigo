@@ -178,9 +178,23 @@ export function createAccessSupervisor(options: AccessSupervisorOptions): Access
       sessionDeviceName: (session) => sessions.deviceName(session),
       trustedDeviceIds: () => sessions.trustedDeviceIds(),
       watchAccessSession: (session, connection) => sessions.watch(session, connection),
+      channelDeviceTrust(device) {
+        if (!active || active.signal.aborted) return "reject";
+        return sessions.channelDeviceTrust(device);
+      },
+      channelDeviceName(device) {
+        if (!active || active.signal.aborted) return undefined;
+        return sessions.channelDeviceName(device);
+      },
       async trustedDevices(session, proof) {
         const state = await rpc.trustedDevices(session, proof);
         return state && sessions.hasSession(session) ? withOnline(state) : undefined;
+      },
+      async channelTrustedDevices(device) {
+        const state = await rpc.channelTrustedDevices(device);
+        return state && sessions.channelDeviceName(device) !== undefined
+          ? withOnline(state)
+          : undefined;
       },
       async ownerDevices() {
         return withOnline(await rpc.ownerDevices());
@@ -201,12 +215,18 @@ export function createAccessSupervisor(options: AccessSupervisorOptions): Access
         if (revoked === "revoked") sessions.revoke(device);
         return revoked;
       },
+      async revokeChannelDevice(actingDevice, device) {
+        const revoked = await rpc.revokeChannelDevice(actingDevice, device);
+        if (revoked === "revoked") sessions.revoke(device);
+        return revoked;
+      },
       async disconnect(session) {
         await rpc.disconnect(session);
         sessions.disconnect(session);
       },
     },
     registerPush: (session, proof, registration) => rpc.registerPush(session, proof, registration),
+    registerChannelPush: (device, registration) => rpc.registerChannelPush(device, registration),
     start: () => start(options.executable),
     prepareUpgrade,
     async stop() {

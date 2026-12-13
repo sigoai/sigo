@@ -22,6 +22,8 @@ export interface Stream {
   readonly id: number;
   readonly options: Readonly<StreamOptions>;
   readonly messages: AsyncIterable<Bytes>;
+  /** Aborted on stream reset or channel failure. */
+  readonly signal: AbortSignal;
   /** Wait until all chunks are sent. Keep bytes immutable until this settles. One write per stream at a time. */
   send(bytes: Bytes): Promise<void>;
   /** Finish this sending half after any pending write. */
@@ -63,6 +65,9 @@ export class MuxStream implements Stream {
   readonly id: number;
   readonly options: Readonly<StreamOptions>;
   readonly messages: AsyncIterable<Bytes>;
+  readonly #maxIncomingMessageBytes: number;
+  readonly #lifetime = new AbortController();
+  readonly signal: AbortSignal = this.#lifetime.signal;
   #scheduler: StreamScheduler;
   #outgoing: Outgoing | undefined;
   #incoming: Incoming | undefined;
@@ -77,11 +82,20 @@ export class MuxStream implements Stream {
   #incomingCredit = CREDIT_WINDOW;
   #awaitingConsumption = false;
 
-  constructor(id: number, options: StreamOptions, scheduler: StreamScheduler, opened: boolean) {
+  constructor(
+    id: number,
+    options: StreamOptions,
+    scheduler: StreamScheduler,
+    opened: boolean,
+    maxIncomingMessageBytes: number = MAX_STREAM_MESSAGE,
+  ) {
     this.id = id;
     this.options = Object.freeze({ ...options });
     this.#scheduler = scheduler;
     this.#opened = opened;
+    if (!Number.isSafeInteger(maxIncomingMessageBytes) || maxIncomingMessageBytes < 0)
+      throw new Error("Invalid inbound stream size limit.");
+    this.#maxIncomingMessageBytes = Math.min(maxIncomingMessageBytes, MAX_STREAM_MESSAGE);
     this.messages = {
       [Symbol.asyncIterator]: () => {
         if (this.#iteratorTaken) throw new Error("A stream allows one message iterator.");
@@ -153,6 +167,7 @@ export class MuxStream implements Stream {
   abort(error: Error): void {
     if (this.#failure) return;
     this.#failure = error;
+    this.#lifetime.abort(error);
     if (this.#outgoing) {
       this.#outgoing.written.reject(error);
       this.#scheduler.release(this.#outgoing.reserved);
@@ -271,6 +286,12 @@ export class MuxStream implements Stream {
     ) {
       throw new Error("Invalid stream DATA.");
     }
+    if (
+      first &&
+      view(bytes).getUint32(1) > this.#maxIncomingMessageBytes &&
+      this.#maxIncomingMessageBytes < MAX_STREAM_MESSAGE
+    )
+      return this.reset();
     const incoming = first ? this.#beginMessage(bytes, compressed) : this.#incoming!;
     const chunk = bytes.subarray(headerSize);
     const offset = incoming.offset + chunk.length;

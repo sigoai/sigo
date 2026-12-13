@@ -1,5 +1,7 @@
 import {
   challengeRequestSchema,
+  channelGrantSchema,
+  channelTicketSchema,
   changePolicySchema,
   confirmDeviceSchema,
   decideApprovalSchema,
@@ -10,8 +12,10 @@ import {
   ticketRedemptionSchema,
 } from "@sigo/access/contract";
 import { isSessionPurpose, SESSION_LIFETIME_SECONDS } from "@sigo/access/server";
+import { z } from "zod";
 
-import type { ApiRoute, DeviceContext, DeviceHandler } from "./api-context.ts";
+import type { ApiRoute, ChannelCaller, DeviceContext, DeviceHandler } from "./api-context.ts";
+import { ChannelRequest } from "./channel-io.ts";
 import { readJson, reject, send } from "./http-io.ts";
 import type { WorkbenchAccess } from "./workbench.ts";
 
@@ -22,13 +26,20 @@ import type { WorkbenchAccess } from "./workbench.ts";
 
 /** Trusted device with an active session: returns 401 if missing or expired. */
 function withSession(
-  run: (context: DeviceContext & { session: string }) => Promise<void>,
+  run: (
+    context: DeviceContext,
+    authorized: { session: string } | { deviceId: string },
+  ) => Promise<void>,
 ): DeviceHandler {
   return async (context) => {
-    const { session, options, response } = context;
+    const { session, channel, options, response } = context;
+    if (channel) {
+      if (!channel.active()) return reject(response, 401, "session_required");
+      return run(context, { deviceId: channel.deviceId });
+    }
     if (!session || !options.access.hasSession(session))
       return reject(response, 401, "session_required");
-    return run({ ...context, session });
+    return run(context, { session });
   };
 }
 
@@ -49,8 +60,25 @@ const challenge: DeviceHandler = async ({ request, response, options, session })
   return send(response, 200, { challenge: issued });
 };
 
-const grant: DeviceHandler = async ({ request, response, options, session, setSession }) => {
-  const redemption = grantRedemptionSchema.safeParse(await readJson(request));
+const grant: DeviceHandler = async ({
+  request,
+  response,
+  options,
+  session,
+  channel,
+  setSession,
+}) => {
+  const body = await readJson(request);
+  if (channel && request instanceof ChannelRequest) {
+    const redemption = channelGrantSchema.safeParse(body);
+    if (!redemption.success) return reject(response, 400, "invalid_request");
+    const result = await channel.redeemGrant(redemption.data, request.signal);
+    if (result === "service_unavailable") return reject(response, 503, result);
+    if (typeof result === "string") return reject(response, 403, result);
+    if ("pending" in result) return send(response, 202, result);
+    return send(response, 200, result);
+  }
+  const redemption = grantRedemptionSchema.safeParse(body);
   if (!redemption.success) return reject(response, 400, "invalid_request");
   const result = await options.access.redeemGrant(redemption.data);
   if (result === "service_unavailable") return reject(response, 503, result);
@@ -65,8 +93,24 @@ const grant: DeviceHandler = async ({ request, response, options, session, setSe
   return send(response, 200, { trusted: true });
 };
 
-const ticket: DeviceHandler = async ({ request, response, options, session, setSession }) => {
-  const redemption = ticketRedemptionSchema.safeParse(await readJson(request));
+const ticket: DeviceHandler = async ({
+  request,
+  response,
+  options,
+  session,
+  channel,
+  setSession,
+}) => {
+  const body = await readJson(request);
+  if (channel && request instanceof ChannelRequest) {
+    const redemption = channelTicketSchema.safeParse(body);
+    if (!redemption.success) return reject(response, 400, "invalid_request");
+    const result = await channel.redeemTicket(redemption.data, request.signal);
+    return result === "trusted"
+      ? send(response, 200, { trusted: true })
+      : reject(response, 403, result);
+  }
+  const redemption = ticketRedemptionSchema.safeParse(body);
   if (!redemption.success) return reject(response, 400, "invalid_request");
   const result = await options.access.redeemTicket(redemption.data);
   if (typeof result === "string") return reject(response, 403, result);
@@ -75,34 +119,67 @@ const ticket: DeviceHandler = async ({ request, response, options, session, setS
   return send(response, 200, { trusted: true });
 };
 
-const approval: DeviceHandler = async ({ response, options, session }) => {
+const approvalRequest = z.strictObject({});
+
+const approval: DeviceHandler = async ({ request, response, options, session, channel }) => {
+  if (channel) {
+    const parsed = approvalRequest.safeParse(await readJson(request));
+    if (!parsed.success) return reject(response, 400, "invalid_request");
+    return send(response, 200, await channel.approvalStatus());
+  }
   if (!session) return reject(response, 401, "session_required");
   return send(response, 200, await options.access.approvalStatus(session));
 };
 
-const policy = withSession(async ({ request, response, options, session }) => {
-  const change = changePolicySchema.safeParse(await readJson(request));
-  if (!change.success) return reject(response, 400, "invalid_request");
-  if (!(await options.access.changePolicy(session, change.data, change.data.policy)))
-    return reject(response, 403, "invalid_proof");
-  return send(response, 200, { policy: change.data.policy });
+const policy = withSession(async ({ request, response, options, channel }, actor) => {
+  const body = await readJson(request);
+  const parsed = changePolicySchema.pick({ policy: true }).safeParse(body);
+  if (!parsed.success) return reject(response, 400, "invalid_request");
+  const { policy } = parsed.data;
+  let changed: boolean;
+  if ("deviceId" in actor) {
+    changed =
+      !!channel?.active() && (await options.access.changeChannelPolicy(actor.deviceId, policy));
+  } else {
+    const proof = changePolicySchema.safeParse(body);
+    if (!proof.success) return reject(response, 400, "invalid_request");
+    changed = await options.access.changePolicy(actor.session, proof.data, policy);
+  }
+  if (!changed) return reject(response, 403, "invalid_proof");
+  return send(response, 200, { policy });
 });
 
 function decide(decision: "approve" | "deny"): DeviceHandler {
-  return withSession(async ({ request, response, options, session }) => {
-    const parsed = decideApprovalSchema.safeParse(await readJson(request));
-    if (!parsed.success) return reject(response, 400, "invalid_request");
-    const result = await options.access.decideApproval(
-      session,
-      parsed.data,
-      parsed.data.deviceId,
-      decision,
-    );
+  return async ({ request, response, options, session, channel }) => {
+    const body = await readJson(request);
+    let result: Awaited<ReturnType<typeof options.access.decideApproval>>;
+    if (channel && request instanceof ChannelRequest) {
+      if (!channel.active()) return reject(response, 401, "session_required");
+      const parsed = decideApprovalSchema.pick({ deviceId: true }).strict().safeParse(body);
+      if (!parsed.success) return reject(response, 400, "invalid_request");
+      result = await options.access.decideChannelApproval(
+        channel.deviceId,
+        parsed.data.deviceId,
+        decision,
+        request.signal,
+      );
+    } else {
+      if (!session || !options.access.hasSession(session))
+        return reject(response, 401, "session_required");
+      const parsed = decideApprovalSchema.safeParse(body);
+      if (!parsed.success) return reject(response, 400, "invalid_request");
+      result = await options.access.decideApproval(
+        session,
+        parsed.data,
+        parsed.data.deviceId,
+        decision,
+      );
+    }
     if (result === "service_unavailable") return reject(response, 503, result);
     if (result === "invalid_proof") return reject(response, 403, result);
     if (result === "unknown_request") return reject(response, 404, result);
     return send(response, 200, decision === "approve" ? { approved: true } : { denied: true });
-  });
+  };
 }
 
 const connect: DeviceHandler = async ({ request, response, options, session, setSession }) => {
@@ -115,33 +192,57 @@ const connect: DeviceHandler = async ({ request, response, options, session, set
   return send(response, 200, { connected: true });
 };
 
-const devices = withSession(async ({ request, response, options, session }) => {
+const devices = withSession(async ({ request, response, options }, actor) => {
+  if ("deviceId" in actor) {
+    const trusted = await options.access.channelTrustedDevices(actor.deviceId);
+    return trusted ? send(response, 200, trusted) : reject(response, 403, "invalid_proof");
+  }
   const proof = proofSchema.safeParse(await readJson(request));
   if (!proof.success) return reject(response, 400, "invalid_request");
-  const trusted = await options.access.trustedDevices(session, proof.data);
-  if (!trusted) return reject(response, 403, "invalid_proof");
-  return send(response, 200, trusted);
+  const trusted = await options.access.trustedDevices(actor.session, proof.data);
+  return trusted ? send(response, 200, trusted) : reject(response, 403, "invalid_proof");
 });
 
-const confirm = withSession(async ({ request, response, options, session }) => {
-  const proof = confirmDeviceSchema.safeParse(await readJson(request));
-  if (!proof.success) return reject(response, 400, "invalid_request");
-  const result = await options.access.confirmDevice(session, proof.data, proof.data.deviceId);
+const confirm = withSession(async ({ request, response, options, channel }, actor) => {
+  const body = await readJson(request);
+  const target = confirmDeviceSchema.pick({ deviceId: true }).safeParse(body);
+  if (!target.success) return reject(response, 400, "invalid_request");
+  const { deviceId } = target.data;
+  let result: Awaited<ReturnType<typeof options.access.confirmDevice>>;
+  if ("deviceId" in actor) {
+    if (!channel?.active()) return reject(response, 401, "session_required");
+    result = await options.access.confirmChannelDevice(actor.deviceId, deviceId);
+  } else {
+    const proof = confirmDeviceSchema.safeParse(body);
+    if (!proof.success) return reject(response, 400, "invalid_request");
+    result = await options.access.confirmDevice(actor.session, proof.data, deviceId);
+  }
   if (result === "invalid_proof") return reject(response, 403, result);
   if (result === "unknown_device") return reject(response, 404, result);
   return send(response, 200, { confirmed: true });
 });
 
-const revoke = withSession(async ({ request, response, options, session }) => {
-  const proof = revokeDeviceSchema.safeParse(await readJson(request));
-  if (!proof.success) return reject(response, 400, "invalid_request");
-  const result = await options.access.revokeDevice(session, proof.data, proof.data.deviceId);
+const revoke = withSession(async ({ request, response, options, channel }, actor) => {
+  const body = await readJson(request);
+  const target = revokeDeviceSchema.pick({ deviceId: true }).safeParse(body);
+  if (!target.success) return reject(response, 400, "invalid_request");
+  const { deviceId } = target.data;
+  let result: Awaited<ReturnType<typeof options.access.revokeDevice>>;
+  if ("deviceId" in actor) {
+    if (!channel?.active()) return reject(response, 401, "session_required");
+    result = await options.access.revokeChannelDevice(actor.deviceId, deviceId);
+  } else {
+    const proof = revokeDeviceSchema.safeParse(body);
+    if (!proof.success) return reject(response, 400, "invalid_request");
+    result = await options.access.revokeDevice(actor.session, proof.data, deviceId);
+  }
   if (result === "invalid_proof") return reject(response, 403, result);
   if (result === "current_device") return reject(response, 409, result);
   return send(response, 200, { revoked: true });
 });
 
-const logout: DeviceHandler = async ({ response, options, session, setSession }) => {
+const logout: DeviceHandler = async ({ response, options, session, channel, setSession }) => {
+  if (channel) channel.disconnect();
   if (session) await options.access.disconnect(session);
   setSession("", 0);
   return send(response, 200, { disconnected: true });
@@ -195,6 +296,31 @@ export function deviceAccess({
       const unwatchCore = options.watchCore(controller);
       return () => {
         unwatchSession();
+        unwatchCore();
+      };
+    },
+  };
+}
+
+/** The verified device controls its channel until Access or the stream ends. */
+export function channelAccess(
+  caller: ChannelCaller,
+  options: Pick<DeviceContext["options"], "watchCore">,
+): WorkbenchAccess {
+  return {
+    relay: true,
+    controlScopeId: caller.scope,
+    holder: () => ({ kind: "device", name: caller.deviceName() ?? null }),
+    active: () => caller.active(),
+    mayControl: () => caller.active(),
+    authorize: () => (caller.active() ? undefined : "invalid_proof"),
+    watch(controller) {
+      const abort = () => controller.abort(caller.lifetime.reason);
+      if (caller.lifetime.aborted) abort();
+      else caller.lifetime.addEventListener("abort", abort, { once: true });
+      const unwatchCore = options.watchCore(controller);
+      return () => {
+        caller.lifetime.removeEventListener("abort", abort);
         unwatchCore();
       };
     },

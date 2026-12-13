@@ -55,6 +55,14 @@ export const grantRedemptionSchema: z.ZodObject<{
 });
 export type GrantRedemption = z.infer<typeof grantRedemptionSchema>;
 export type GrantRejection = "invalid_grant" | "device_revoked" | "service_unavailable";
+export const CHANNEL_ENROLLMENT_INTENT = "access.enroll";
+export const channelEnrollmentIntentSchema: z.ZodObject<{ commitment: z.ZodString }> =
+  z.strictObject({ commitment: token });
+export const channelGrantSchema: z.ZodObject<
+  { grant: z.ZodString; nonce: z.ZodString; device: z.ZodOptional<typeof deviceLabelSchema> },
+  z.core.$strict
+> = grantRedemptionSchema.pick({ grant: true, nonce: true, device: true }).strict();
+export type ChannelGrant = z.infer<typeof channelGrantSchema>;
 const deviceIdSchema = z.string().regex(/^[a-f0-9]{64}$/);
 /** How a device became trusted: via an Account-issued grant (trusted directly or approved), or by scanning an AddDeviceTicket QR code on the Computer. */
 export const deviceAdditionSchema: z.ZodEnum<{ account: "account"; ticket: "ticket" }> = z.enum([

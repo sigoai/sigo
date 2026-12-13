@@ -3,8 +3,8 @@ import { CHANNEL_VERSION } from "./limits.ts";
 
 export const POINT_SIZE = 65;
 export const TAG_SIZE = 16;
-export const ECDSA: EcdsaParams = { name: "ECDSA", hash: "SHA-256" };
-const ECDH: EcKeyGenParams = { name: "ECDH", namedCurve: "P-256" };
+export const ECDSA = { name: "ECDSA", hash: "SHA-256" } as const;
+const ECDH = { name: "ECDH", namedCurve: "P-256" } as const;
 const EMPTY: Bytes = new Uint8Array();
 const NOISE_NAME = "Noise_NK_P256_AESGCM_SHA256";
 
@@ -25,7 +25,7 @@ export async function exportPoint(key: CryptoKey): Promise<Bytes> {
   return bytes;
 }
 
-export function generateEphemeral(): Promise<CryptoKeyPair> {
+export function generateEphemeral(): Promise<{ publicKey: CryptoKey; privateKey: CryptoKey }> {
   return crypto.subtle.generateKey(ECDH, false, ["deriveBits"]);
 }
 

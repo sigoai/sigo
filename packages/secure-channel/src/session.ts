@@ -69,6 +69,7 @@ export async function acceptResponder(
     "noise",
     negotiated.reply,
     negotiated.peerDevice,
+    options.maxIncomingMessageBytes,
   );
 }
 
@@ -116,6 +117,7 @@ class MuxSession implements Session {
   #failure?: Error;
   #pumping = false;
   #bufferedBytes = 0;
+  #maxIncomingMessageBytes: ResponderOptions["maxIncomingMessageBytes"];
 
   constructor(
     inbox: CarrierInbox,
@@ -124,6 +126,7 @@ class MuxSession implements Session {
     security: "noise" | "local",
     reply: Bytes,
     peerDevice?: PeerDevice,
+    maxIncomingMessageBytes?: ResponderOptions["maxIncomingMessageBytes"],
   ) {
     this.#inbox = inbox;
     this.#transport = transport;
@@ -133,6 +136,7 @@ class MuxSession implements Session {
     this.#pendingAuth = security === "noise" && role === "responder";
     this.reply = reply;
     this.peerDevice = peerDevice;
+    this.#maxIncomingMessageBytes = maxIncomingMessageBytes;
     this.authenticated = this.#ack.promise;
     // The consumer may attach a listener after a failure or only wait for closed.
     void this.authenticated.catch(() => {});
@@ -207,6 +211,7 @@ class MuxSession implements Session {
         },
       },
       opened,
+      this.#maxIncomingMessageBytes?.(options),
     );
     this.#streams.set(id, stream);
     return stream;

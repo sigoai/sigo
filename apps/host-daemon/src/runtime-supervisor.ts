@@ -9,7 +9,8 @@ import { AccessUnavailable } from "./access-authority.ts";
 import type { AccessSupervisor, PreparedAccess } from "./access-supervisor.ts";
 import type { ApiCaller, ApiOptions } from "./api-context.ts";
 import { authorizeBotRoute, type BotScopeRoute } from "./bot-route-auth.ts";
-import { reject } from "./http-io.ts";
+import { ChannelResponse } from "./channel-io.ts";
+import { onApiClose, reject, type ApiRequest, type ApiResponse } from "./http-io.ts";
 import { RelayUnavailable, type PreparedRelay, type RelaySupervisor } from "./relay-supervisor.ts";
 import {
   runtimeEventSchema,
@@ -47,8 +48,8 @@ export interface RuntimeSupervisor {
   relayPreview(request: PreviewProxyRequest): Promise<PreviewProxyResponse>;
   previewHttp(request: IncomingMessage, response: ServerResponse): Promise<void>;
   serveRoute(
-    request: IncomingMessage,
-    response: ServerResponse,
+    request: ApiRequest,
+    response: ApiResponse,
     route: BotScopeRoute,
     caller: ApiCaller,
     api: Pick<ApiOptions, "access" | "origin" | "watchCore">,
@@ -339,13 +340,13 @@ export function createRuntimeSupervisor(
 
   async function forward(
     path: string,
-    response: ServerResponse,
+    response: ApiResponse,
     body: unknown,
     authorization?: { readonly signal: AbortSignal; readonly active: () => boolean },
   ) {
     const closed = new AbortController();
     const abort = () => closed.abort();
-    response.once("close", abort);
+    const unwatchResponse = onApiClose(response, abort);
     if (response.destroyed) abort();
     const signal = AbortSignal.any([
       closed.signal,
@@ -367,13 +368,17 @@ export function createRuntimeSupervisor(
         signal: AbortSignal.any([signal, current.signal]),
       }).response;
       response.writeHead(upstream.statusCode ?? 502, upstream.headers);
-      await pipeline(upstream, response);
+      if (response instanceof ChannelResponse) {
+        for await (const chunk of upstream) await response.writeChunk(chunk);
+        response.end();
+        await response.finished();
+      } else await pipeline(upstream, response);
     } catch {
       if (!response.headersSent && !response.destroyed)
         reject(response, 503, "runtime_unavailable");
       else response.destroy();
     } finally {
-      response.off("close", abort);
+      unwatchResponse();
     }
   }
 

@@ -258,6 +258,9 @@ importers:
       '@sigo/routines':
         specifier: workspace:*
         version: link:../../contexts/routines
+      '@sigo/secure-channel':
+        specifier: workspace:*
+        version: link:../../packages/secure-channel
       '@sigo/skills':
         specifier: workspace:*
         version: link:../../contexts/skills

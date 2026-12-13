@@ -44,7 +44,8 @@ export class AddDeviceTickets {
     ticket: string,
     deviceId: string,
     label: DeviceLabel | undefined,
-  ): { session: string } | "invalid" | "revoked" {
+    legacyLease: boolean,
+  ): { session: string } | "trusted" | "invalid" | "revoked" {
     return transaction(this.#db, () => {
       const now = Date.now();
       if (
@@ -70,6 +71,7 @@ export class AddDeviceTickets {
       this.#db
         .prepare("DELETE FROM pending_approvals WHERE device_id = ? AND denied_at IS NULL")
         .run(deviceId);
+      if (!legacyLease) return "trusted";
       const session = createSession(this.#db, deviceId);
       if (!session) throw new Error("Could not create an access session.");
       return { session };

@@ -100,6 +100,7 @@
     "@sigo/pi-brain-adapter": "workspace:*",
     "@sigo/relay": "workspace:*",
     "@sigo/routines": "workspace:*",
+    "@sigo/secure-channel": "workspace:*",
     "@sigo/skills": "workspace:*",
     "@sigo/sqlite-store": "workspace:*",
     "@sigo/tasks": "workspace:*",
