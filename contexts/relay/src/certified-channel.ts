@@ -40,6 +40,8 @@ export interface CertifiedChannelOptions {
   readonly device: DeviceSigner;
   carrier(signal: AbortSignal): Carrier;
   enrollment?(signal: AbortSignal): Promise<ChannelEnrollment>;
+  /** Redeems the scanned ticket after verifying the Host reply, including for a Trusted device. */
+  redeemTicket?(session: Session, signal: AbortSignal): Promise<void>;
 }
 
 /** Each attempt verifies the pinned key before dialing and handles at most one signed replacement. */
@@ -54,7 +56,9 @@ export function createCertifiedChannelConnector(
     const active = AbortSignal.any([signal, lifetime.signal]);
     const initial = await verifyChannelKeyCertificate(certificate, target);
     if (!initial) throw new ChannelCertificateRejected();
-    const enrollment = enrollmentResolved ? undefined : options.enrollment?.(active);
+    const redeemTicket = enrollmentResolved ? undefined : options.redeemTicket;
+    const enrollment =
+      enrollmentResolved || redeemTicket ? undefined : options.enrollment?.(active);
     // Open the carrier while generating the commitment and requesting a grant.
     let carrier: Carrier | undefined;
     let session: Session | undefined;
@@ -67,7 +71,7 @@ export function createCertifiedChannelConnector(
       const pending = await enrollment;
       active.throwIfAborted();
       async function negotiate(currentCarrier: Carrier, publicKey: CryptoKey) {
-        const earlyData = pending?.intent ?? early;
+        const earlyData = redeemTicket ? undefined : (pending?.intent ?? early);
         return openInitiator(currentCarrier, {
           environmentKey: { environmentId: target.environmentId, publicKey },
           device: options.device,
@@ -100,6 +104,11 @@ export function createCertifiedChannelConnector(
       }
       const reply = channelAccessReplySchema.parse(decodeChannelJson(session.reply));
       if (reply.status === "revoked") throw new ChannelRevoked();
+      if (redeemTicket) {
+        enrollmentResolved = true;
+        await redeemTicket(session, active);
+        return { session, earlyAccepted: false };
+      }
       if (reply.status === "trusted") {
         enrollmentResolved = true;
         return { session, ...(pending && { earlyAccepted: false }) };

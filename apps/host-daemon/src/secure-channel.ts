@@ -202,12 +202,12 @@ export function createChannelAcceptor(options: ChannelAcceptorOptions): {
           }
         },
         async redeemTicket(input: ChannelTicket, signal: AbortSignal) {
-          if (!authenticated || enrollmentRunning || pendingSession || trusted || signal.aborted)
+          if (!authenticated || enrollmentRunning || pendingSession || signal.aborted)
             return "invalid_ticket";
           enrollmentRunning = true;
           try {
             const result = await options.access.redeemChannelTicket(input, publicKey, signal);
-            if (result === "trusted") trust(identity);
+            if (result === "trusted" && !trusted) trust(identity);
             return result;
           } finally {
             enrollmentRunning = false;
@@ -225,6 +225,12 @@ export function createChannelAcceptor(options: ChannelAcceptorOptions): {
             if (consumed) await options.access.disconnect(consumed);
           }
           return result;
+        },
+        cancelPendingApproval() {
+          if (!authenticated || !pendingSession || trusted || lifetime.aborted) return false;
+          options.access.disconnect(pendingSession);
+          pendingSession = undefined;
+          return true;
         },
         disconnect: () => channel.abort(),
       };

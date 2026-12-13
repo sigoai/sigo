@@ -83,6 +83,7 @@ const enrollmentPaths = new Set<string>([
   DEVICE_ACCESS_PATHS.grant,
   DEVICE_ACCESS_PATHS.ticket,
   DEVICE_ACCESS_PATHS.approval,
+  DEVICE_ACCESS_PATHS.logout,
 ]);
 
 export function channelMayDispatch(caller: ChannelCaller, path: string): boolean {

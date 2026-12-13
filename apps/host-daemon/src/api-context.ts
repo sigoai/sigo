@@ -120,6 +120,7 @@ export interface ChannelCaller {
   ): Promise<GrantRejection | { pending: { expiresAt: number } } | { trusted: true }>;
   redeemTicket(input: ChannelTicket, signal: AbortSignal): Promise<TicketRejection | "trusted">;
   approvalStatus(): Promise<ApprovalStatus>;
+  cancelPendingApproval(): boolean;
   disconnect(): void;
 }
 

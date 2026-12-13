@@ -188,6 +188,14 @@ test("the channel and loopback dispatch Inbox through the same projection and a 
       body: { error: "invalid_ticket" },
     });
     const sameDevice = await setup.connect(device);
+    const rescannedTicket = access.issueTicket().ticket;
+    expect(
+      await request(sameDevice, DEVICE_ACCESS_PATHS.ticket, { ticket: rescannedTicket }),
+    ).toMatchObject({ headers: { status: 200 }, body: { trusted: true } });
+    expect(access.ticketStatus(rescannedTicket)).toMatchObject({ state: "redeemed" });
+    expect(
+      await request(sameDevice, DEVICE_ACCESS_PATHS.ticket, { ticket: rescannedTicket }),
+    ).toMatchObject({ headers: { status: 403 }, body: { error: "invalid_ticket" } });
     const { id } = identifyChannelDevice(device.publicKey);
     expect(access.revokeKnownLocalDevice(id)).toBe(true);
     await Promise.race([
@@ -633,6 +641,30 @@ test("a Grant requires a channel commitment and ACK, enrolls once, and gives onl
     expect(access.pendingApprovals()).toEqual([
       expect.objectContaining({ deviceId: id, code: expectedCode }),
     ]);
+    expect(await request(other, DEVICE_ACCESS_PATHS.logout)).toMatchObject({
+      headers: { status: 401 },
+    });
+    expect(access.pendingApprovals()).toHaveLength(1);
+
+    const withdrawing = await deviceSigner();
+    const { id: withdrawingId } = identifyChannelDevice(withdrawing.publicKey);
+    const withdrawal = enrollment(withdrawing);
+    const pending = await setup.connect(withdrawing, { earlyData: withdrawal.earlyData });
+    expect(
+      await request(pending, DEVICE_ACCESS_PATHS.grant, {
+        grant: account.grant(withdrawing),
+        nonce: withdrawal.nonce,
+      }),
+    ).toMatchObject({ headers: { status: 202 } });
+    expect(await request(pending, DEVICE_ACCESS_PATHS.logout)).toMatchObject({
+      headers: { status: 200 },
+    });
+    expect(await request(pending, DEVICE_ACCESS_PATHS.approval)).toMatchObject({
+      headers: { status: 200 },
+      body: { state: "expired" },
+    });
+    expect(access.pendingApprovals().map(({ deviceId }) => deviceId)).toEqual([id]);
+    expect(access.approveLocal(withdrawingId)).toBe(false);
     expect(access.approveLocal(id)).toBe(true);
     expect(await request(session, DEVICE_ACCESS_PATHS.approval)).toMatchObject({
       headers: { status: 200 },

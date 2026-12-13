@@ -7,6 +7,7 @@ import {
   challengeResponseSchema,
   DEVICE_ACCESS_PATHS,
   grantPendingSchema,
+  type ApprovalStatus,
   type DeviceLabel,
   type DeviceProof,
 } from "../contract.ts";
@@ -22,7 +23,8 @@ export interface ChannelGrantOptions {
   readonly sha256: Sha256;
   readonly issueGrant: GrantIssuer;
   readonly label?: DeviceLabel;
-  pending?(review: WaitingApproval): void;
+  pending?(review: WaitingApproval, cancel: (signal: AbortSignal) => Promise<void>): void;
+  approvalChanged?(status: ApprovalStatus): void;
 }
 
 /** Starts acquiring a grant immediately; authenticating the Host reply gates the only redemption attempt. */
@@ -67,8 +69,16 @@ export async function beginChannelGrant(
         nonce,
         options.sha256,
       );
-      options.pending?.({ code, expiresAt });
-      return { approval: awaitApproval(session, expiresAt, active) };
+      options.pending?.({ code, expiresAt }, async (cancelSignal) => {
+        const canceled = await requestChannelSession(
+          session,
+          DEVICE_ACCESS_PATHS.logout,
+          {},
+          AbortSignal.any([active, cancelSignal]),
+        );
+        if (canceled.status !== 200) throw new EnvironmentError(canceled.status);
+      });
+      return { approval: awaitApproval(session, expiresAt, active, options.approvalChanged) };
     },
   };
 }
@@ -77,13 +87,15 @@ async function awaitApproval(
   session: Parameters<typeof requestChannelSession>[0],
   expiresAt: number,
   signal: AbortSignal,
+  onStatus: ChannelGrantOptions["approvalChanged"],
 ) {
   while (Date.now() < expiresAt) {
     const reply = await requestChannelSession(session, DEVICE_ACCESS_PATHS.approval, {}, signal);
     if (reply.status !== 200) throw new EnvironmentError(reply.status);
     const approval = approvalStatusSchema.parse(reply.body);
+    onStatus?.(approval);
     if (approval.state === "approved") return;
-    if (approval.state !== "pending") break;
+    if (approval.state !== "pending") throw new AccessRefused("grant_rejected");
     await new Promise<void>((resolve) => {
       const stop = () => {
         clearTimeout(timer);
@@ -96,5 +108,6 @@ async function awaitApproval(
     });
     signal.throwIfAborted();
   }
+  onStatus?.({ state: "expired" });
   throw new AccessRefused("grant_rejected");
 }

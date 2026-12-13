@@ -241,7 +241,20 @@ const revoke = withSession(async ({ request, response, options, channel }, actor
   return send(response, 200, { revoked: true });
 });
 
-const logout: DeviceHandler = async ({ response, options, session, channel, setSession }) => {
+const logout: DeviceHandler = async ({
+  request,
+  response,
+  options,
+  session,
+  channel,
+  setSession,
+}) => {
+  if (channel && !channel.active()) {
+    if (!approvalRequest.safeParse(await readJson(request)).success)
+      return reject(response, 400, "invalid_request");
+    if (!channel.cancelPendingApproval()) return reject(response, 401, "session_required");
+    return send(response, 200, { disconnected: true });
+  }
   if (channel) channel.disconnect();
   if (session) await options.access.disconnect(session);
   setSession("", 0);
