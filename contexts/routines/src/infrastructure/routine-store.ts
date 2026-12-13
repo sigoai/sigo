@@ -304,6 +304,16 @@ export interface RoutineStore {
     },
     executor?: SqliteExecutor,
   ): InboundDeliveryRecord;
+  listQueuedDeliveries(
+    routineId: string | undefined,
+    executor?: SqliteExecutor,
+  ): InboundDeliveryRecord[];
+  markDeliveryStatus(
+    deliveryId: string,
+    status: "processed" | "expired",
+    processedAt: number,
+    executor?: SqliteExecutor,
+  ): void;
   consumeQueuedDeliveries(
     routineId: string | undefined,
     now: number,
@@ -965,9 +975,8 @@ export function createRoutineStore(options: {
     );
   }
 
-  function consumeQueuedDeliveries(
+  function listQueuedDeliveries(
     routineId: string | undefined,
-    now: number,
     executor?: SqliteExecutor,
   ): InboundDeliveryRecord[] {
     const db = ex(executor);
@@ -983,13 +992,32 @@ export function createRoutineStore(options: {
            WHERE status = 'queued'
            ORDER BY received_at ASC`,
         );
-    const records = rows.map((raw) => mapDeliveryRow(raw));
+    return rows.map((raw) => mapDeliveryRow(raw));
+  }
+
+  function markDeliveryStatus(
+    deliveryId: string,
+    status: "processed" | "expired",
+    processedAt: number,
+    executor?: SqliteExecutor,
+  ): void {
+    ex(executor).run(
+      "UPDATE routine_inbound_deliveries SET status = ?, processed_at = ? WHERE delivery_id = ?",
+      status,
+      processedAt,
+      deliveryId,
+    );
+  }
+
+  function consumeQueuedDeliveries(
+    routineId: string | undefined,
+    now: number,
+    executor?: SqliteExecutor,
+  ): InboundDeliveryRecord[] {
+    const db = ex(executor);
+    const records = listQueuedDeliveries(routineId, db);
     for (const rec of records) {
-      db.run(
-        "UPDATE routine_inbound_deliveries SET status = 'processed', processed_at = ? WHERE delivery_id = ?",
-        now,
-        rec.deliveryId,
-      );
+      markDeliveryStatus(rec.deliveryId, "processed", now, db);
     }
     return records;
   }
@@ -1173,6 +1201,8 @@ export function createRoutineStore(options: {
     findDeliveryByDedupKey,
     recordDelivery,
     coalesceQueuedDelivery,
+    listQueuedDeliveries,
+    markDeliveryStatus,
     consumeQueuedDeliveries,
     recordOutput,
     listRecentOutputs,

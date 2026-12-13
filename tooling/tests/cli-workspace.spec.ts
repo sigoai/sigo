@@ -769,7 +769,8 @@ test("compiled CLI promotes the Workspace replica worker and resumes its local T
 
     process.kill(replacement, "SIGTERM");
     await expect.poll(() => activeWorkerPids(host.output(), "Replica")).toHaveLength(3);
-    expect(activeWorkerPids(host.output(), "Runtime")).toHaveLength(2);
+    expect(activeWorkerPids(host.output(), "Runtime")).toEqual([]);
+    expect(activeWorkerPids(host.output(), "Access")).toHaveLength(2);
     expect(readTask()).toContain(task.title);
 
     const updatedTitle = "Continue the release after promotion";

@@ -949,7 +949,7 @@ export function createRoutineService(options: RoutineServiceOptions): RoutineSer
         routine,
         triggerSummary: summary,
         triggerInput: `Scheduled execution at ${new Date(now).toISOString()}.`,
-        operationId: `rtn_sched_${routine.id}_${now}`,
+        operationId: `rtn_sched_${routine.id}_${routine.nextRunAt ?? now}`,
         tainted: false,
         now,
         nextRunAtAfter: nextAt,
@@ -1226,16 +1226,23 @@ export function createRoutineService(options: RoutineServiceOptions): RoutineSer
       };
     }
 
-    // 7. Immediate untrusted execution.
+    // 7. Immediate untrusted execution: persist as `queued` first so a mid-turn crash recovers cleanly without losing the delivery.
+    const compactSummary = JSON.stringify({
+      method: plaintext.method,
+      path: "/wh/redacted",
+      headers: plaintext.headers,
+      body: rawBodyText.slice(0, 4000),
+    });
     store.recordDelivery({
       deliveryId: delivery.deliveryId,
       routineId: routine.id,
       routeId: delivery.routeId,
       botId: routine.botId,
       dedupKey,
-      status: "processed",
+      status: "queued",
       receivedAt: delivery.receivedAt,
-      processedAt: now,
+      processedAt: null,
+      payloadSummary: compactSummary,
       entityKey,
       now,
     });
@@ -1257,6 +1264,10 @@ export function createRoutineService(options: RoutineServiceOptions): RoutineSer
       now,
     });
 
+    if (runResult.executed || runResult.queued) {
+      store.markDeliveryStatus(delivery.deliveryId, "processed", now);
+    }
+
     return {
       outcome: runResult.queued ? "coalesced" : "processed",
       ack: true,
@@ -1270,12 +1281,13 @@ export function createRoutineService(options: RoutineServiceOptions): RoutineSer
     nowOverride?: number,
   ): Promise<number> {
     const now = nowOverride ?? clock();
-    const consumed = store.consumeQueuedDeliveries(routineId, now);
+    const queued = store.listQueuedDeliveries(routineId);
     let flushedCount = 0;
 
-    for (const item of consumed) {
+    for (const item of queued) {
       // Skip deliveries that expired while sitting in the local queue beyond 5 minutes.
       if (now - item.receivedAt > WEBHOOK_DELIVERY_MAX_AGE_MS) {
+        store.markDeliveryStatus(item.deliveryId, "expired", now);
         continue;
       }
       const routine = store.getRoutine(item.routineId);
@@ -1315,15 +1327,18 @@ export function createRoutineService(options: RoutineServiceOptions): RoutineSer
           ? `Inbound webhook (${item.coalescedCount} coalesced deliveries)`
           : `Inbound webhook (${method})`;
 
-      await executeRoutineHit({
+      const runResult = await executeRoutineHit({
         routine,
         triggerSummary: summary,
         triggerInput: wrapped.wrappedText,
-        operationId: `rtn_wh_flush_${item.deliveryId}_${now}`,
+        operationId: `rtn_wh_${item.deliveryId}`,
         tainted: true,
         now,
       });
-      flushedCount += 1;
+      if (runResult.executed || runResult.queued) {
+        store.markDeliveryStatus(item.deliveryId, "processed", now);
+        flushedCount += 1;
+      }
     }
 
     return flushedCount;

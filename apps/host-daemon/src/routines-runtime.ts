@@ -57,6 +57,10 @@ export interface RoutinesRuntime {
   readonly service: RoutineService;
   /** Start the local background scheduler loop (due schedules, staggered condition checks, coalesced flush). */
   startScheduler(signal: AbortSignal): Promise<void>;
+  /** Execute one scheduler pass immediately (due schedules, due conditions, queued webhook flush). */
+  tickNow(): Promise<void>;
+  /** True while a scheduler tick, webhook ingestion, route sync, or mailbox drain is in flight. */
+  isBusy(): boolean;
   /** Called when Relay WebSocket becomes ready: drains queued sealed webhook deliveries and syncs routes. */
   onRelayReady(sendFrame: (frame: string) => void): void;
   /** Handle incoming Relay WebSocket control frames (`webhook:deliver `). Returns true if handled. */
@@ -211,6 +215,8 @@ export function createRoutinesRuntime(deps: {
     readonly turnId?: string | undefined;
   }) => void;
   readonly onBotMuteChanged?: ((botId: string, muted: boolean) => void) | undefined;
+  readonly resetConditionBaselines?: boolean | undefined;
+  readonly onActivityChanged?: (() => void) | undefined;
   readonly testOptions?: HostDaemonRoutinesTestOptions | undefined;
 }): RoutinesRuntime {
   const clock = deps.testOptions?.now ?? (() => Date.now());
@@ -396,41 +402,57 @@ export function createRoutinesRuntime(deps: {
     },
   });
 
-  // On Host daemon startup/wake, reset all Condition routines to `uninitialized` so the first check
-  // establishes a fresh `Armed` baseline without spuriously firing on wake (SIGO-377).
-  service.resetConditionBaselinesOnWake();
+  // On Host daemon cold boot, reset all Condition routines to `uninitialized` so the first check
+  // establishes a fresh `Armed` baseline without spuriously firing after downtime (SIGO-377).
+  // On-demand Runtime wakes within the same Host daemon pass `resetConditionBaselines: false`
+  // so armed baselines survive idle exit and fire when thresholds cross (SIGO-767).
+  if (deps.resetConditionBaselines !== false) {
+    service.resetConditionBaselinesOnWake();
+  }
+
+  let inFlightCount = 0;
+  function trackActivity<T>(run: () => Promise<T>): Promise<T> {
+    inFlightCount += 1;
+    deps.onActivityChanged?.();
+    return run().finally(() => {
+      inFlightCount = Math.max(0, inFlightCount - 1);
+      deps.onActivityChanged?.();
+    });
+  }
 
   async function drainRelayWebhookMailbox(): Promise<number> {
-    const origin = deps.serviceOrigin();
-    if (!origin) return 0;
-    const path = environmentWebhookMailboxPath(deps.environmentId);
-    const auth = await buildSignedEnvAuthHeader("GET", path, "");
-    const res = await fetchFn(new URL(path, origin), {
-      method: "GET",
-      headers: { Authorization: auth },
-    });
-    if (!res.ok) return 0;
-    const parsed = webhookMailboxResponseSchema.safeParse(await res.json());
-    if (!parsed.success) return 0;
+    return trackActivity(async () => {
+      const origin = deps.serviceOrigin();
+      if (!origin) return 0;
+      const path = environmentWebhookMailboxPath(deps.environmentId);
+      const auth = await buildSignedEnvAuthHeader("GET", path, "");
+      const res = await fetchFn(new URL(path, origin), {
+        method: "GET",
+        headers: { Authorization: auth },
+      });
+      if (!res.ok) return 0;
+      const parsed = webhookMailboxResponseSchema.safeParse(await res.json());
+      if (!parsed.success) return 0;
 
-    let processed = 0;
-    for (const delivery of parsed.data.deliveries) {
-      const result = await service.ingestSealedWebhook(delivery);
-      if (result.ack) {
-        const ackPath = environmentWebhookAckPath(deps.environmentId, delivery.deliveryId);
-        const ackAuth = await buildSignedEnvAuthHeader("POST", ackPath, "");
-        await fetchFn(new URL(ackPath, origin), {
-          method: "POST",
-          headers: { Authorization: ackAuth },
-        }).catch(() => undefined);
+      let processed = 0;
+      for (const delivery of parsed.data.deliveries) {
+        const result = await service.ingestSealedWebhook(delivery);
+        if (result.ack) {
+          const ackPath = environmentWebhookAckPath(deps.environmentId, delivery.deliveryId);
+          const ackAuth = await buildSignedEnvAuthHeader("POST", ackPath, "");
+          await fetchFn(new URL(ackPath, origin), {
+            method: "POST",
+            headers: { Authorization: ackAuth },
+          }).catch(() => undefined);
+        }
+        processed += 1;
       }
-      processed += 1;
-    }
-    return processed;
+      return processed;
+    });
   }
 
   function onRelayReady(sendFrame: (frame: string) => void): void {
-    void service.syncUnregisteredWebhookRoutes().catch(() => undefined);
+    void trackActivity(() => service.syncUnregisteredWebhookRoutes()).catch(() => undefined);
     sendFrame(RELAY_WEBHOOK_DRAIN);
     void drainRelayWebhookMailbox().catch(() => undefined);
   }
@@ -447,32 +469,32 @@ export function createRoutinesRuntime(deps: {
     const parsed = sealedWebhookDeliverySchema.safeParse(parsedJson);
     if (!parsed.success) return true;
 
-    void service
-      .ingestSealedWebhook(parsed.data)
-      .then((res) => {
+    void trackActivity(() =>
+      service.ingestSealedWebhook(parsed.data).then((res) => {
         if (res.ack) {
           sendFrame(`${RELAY_WEBHOOK_ACK}${parsed.data.deliveryId}`);
         }
-      })
-      .catch(() => {
-        // Leave unacked so the next reconnect/drain retries delivery safely.
-      });
+      }),
+    ).catch(() => {
+      // Leave unacked so the next reconnect/drain retries delivery safely.
+    });
     return true;
   }
 
-  async function startScheduler(signal: AbortSignal): Promise<void> {
-    const tickMs = deps.testOptions?.tickIntervalMs ?? 5_000;
-    let ticking = false;
+  let activeTick: Promise<void> | undefined;
 
-    const runTick = async () => {
-      if (ticking || signal.aborted) return;
-      ticking = true;
+  async function runTick(signal?: AbortSignal): Promise<void> {
+    if (activeTick || signal?.aborted) return activeTick ?? Promise.resolve();
+    const run = trackActivity(async () => {
       try {
         await service.tickDueSchedules();
+        if (signal?.aborted) return;
         await service.checkConditions();
+        if (signal?.aborted) return;
         const bots = deps.getBots();
         if (bots) {
           for (const routine of service.listRoutines()) {
+            if (signal?.aborted) break;
             if (!routine.enabled) continue;
             if (!bots.isBotBusy(routine.botId)) {
               await service.flushCoalescedDeliveries(routine.id);
@@ -481,10 +503,19 @@ export function createRoutinesRuntime(deps: {
         }
       } catch {
         // Scheduler ticks are best-effort and isolate transient errors.
-      } finally {
-        ticking = false;
       }
-    };
+    }).finally(() => {
+      activeTick = undefined;
+    });
+    activeTick = run;
+    return run;
+  }
+
+  async function startScheduler(signal: AbortSignal): Promise<void> {
+    const tickMs = deps.testOptions?.tickIntervalMs ?? 5_000;
+    if (!signal.aborted) {
+      void runTick(signal);
+    }
 
     return new Promise<void>((resolve) => {
       if (signal.aborted) {
@@ -492,14 +523,14 @@ export function createRoutinesRuntime(deps: {
         return;
       }
       const timer = setInterval(() => {
-        void runTick();
+        void runTick(signal);
       }, tickMs);
       timer.unref();
       signal.addEventListener(
         "abort",
         () => {
           clearInterval(timer);
-          resolve();
+          void (activeTick ?? Promise.resolve()).finally(resolve);
         },
         { once: true },
       );
@@ -536,6 +567,8 @@ export function createRoutinesRuntime(deps: {
   return {
     service,
     startScheduler,
+    tickNow: () => runTick(),
+    isBusy: () => inFlightCount > 0,
     onRelayReady,
     onRelayControlFrame,
     drainRelayWebhookMailbox,

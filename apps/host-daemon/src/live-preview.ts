@@ -110,6 +110,8 @@ export interface LivePreviewBroker {
   handleHttp(request: IncomingMessage, response: ServerResponse): Promise<void>;
   /** Handle remote Live Preview requests forwarded over the authenticated Relay control socket. */
   handleTunneledRequest(request: PreviewProxyRequest): Promise<PreviewProxyResponse>;
+  /** True while any unexpired preview grant or session exists. */
+  hasActiveSessions(): boolean;
   close(): void;
 }
 
@@ -472,6 +474,10 @@ export function createLivePreviewBroker(options: LivePreviewBrokerOptions = {}):
     handleMainOriginHttp,
     handleHttp,
     handleTunneledRequest,
+    hasActiveSessions() {
+      pruneExpired(clock());
+      return grants.size > 0 || sessions.size > 0;
+    },
     close,
   };
 }

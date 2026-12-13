@@ -1,6 +1,8 @@
 import { randomBytes, randomUUID } from "node:crypto";
 
 import {
+  createEngineOutboxDispatcher,
+  createEngineOutboxStore,
   wrapUntrustedContent,
   type BrainBotConfig,
   type BrainEnginePort,
@@ -190,7 +192,11 @@ export interface BotServiceOptions {
    * `Ready`, so an agent installed or signed in outside Sigo is noticed by that send (ADR-0057).
    */
   readonly refreshModelReadiness?: () => Promise<void>;
-  readonly onRecoveryFailure?: (botId: string, phase: "read" | "abort", error: unknown) => void;
+  readonly onRecoveryFailure?: (
+    botId: string,
+    phase: "read" | "abort" | "outbox",
+    error: unknown,
+  ) => void;
   readonly now?: () => number;
 }
 
@@ -761,10 +767,15 @@ export function createBotService(options: BotServiceOptions): BotService {
             .find((card) => card.id === turn.operationId.slice(RETRY_OPERATION_PREFIX.length))
         : undefined;
       const userItem = userItemOfTurn(turn.botId, turn.id) ?? retryUserItem(retryCard);
+      const uncertainActions =
+        options.store.toolIdempotency
+          .markInFlightUncertain?.(turn.botId, finishedAt)
+          .map((record) => record.toolName) ?? [];
       const cardContext = {
         turnId: turn.id,
         botName: bot.name,
         computerName: options.environmentName || "this computer",
+        ...(uncertainActions.length > 0 && { uncertainActions }),
       };
       orchestrator.openDecisionCard({
         botId: turn.botId,
@@ -783,7 +794,38 @@ export function createBotService(options: BotServiceOptions): BotService {
       });
     }
   }
-  const reconciled = reconcileInterruptedTurns();
+  async function drainPendingOutbox(): Promise<void> {
+    const outbox = createEngineOutboxStore({
+      store: options.store.sqlite,
+      tablePrefix: BOTS_TABLE_PREFIX,
+      now: clock,
+    });
+    const pending = outbox.listPending(50);
+    if (pending.length === 0) return;
+    for (const entry of pending) {
+      if (entry.kind !== "submit_event") continue;
+      const bot = options.store.getBot(entry.botId);
+      if (!bot || recoveryBlocked.has(bot.id)) continue;
+      try {
+        await options.engine.ensureBotSession(bot.id, buildBrainConfig(bot));
+      } catch (error: unknown) {
+        options.onRecoveryFailure?.(bot.id, "outbox", error);
+      }
+    }
+    const dispatcher = createEngineOutboxDispatcher({
+      outbox,
+      engine: options.engine,
+      now: clock,
+    });
+    try {
+      await dispatcher.drainOnce(50);
+    } catch (error: unknown) {
+      const botId = pending[0]?.botId ?? "";
+      options.onRecoveryFailure?.(botId, "outbox", error);
+    }
+  }
+
+  const reconciled = reconcileInterruptedTurns().then(() => drainPendingOutbox());
 
   function buildDocuments(bot: BotSummary): BotDocument[] {
     const soulContent = options.files.readDocument(bot.id, "soul") ?? "";

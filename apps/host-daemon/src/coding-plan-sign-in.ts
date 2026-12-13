@@ -44,6 +44,8 @@ function signInCommandLine(
 export interface CodingPlanSignIn {
   /** Start the sign-in terminal on this computer's local core; it outlives the request that asked for it. */
   open(codingPlan: CliSubscriptionKind): Promise<StartCodingPlanSignInResponse>;
+  /** True while at least one coding-plan sign-in terminal is being watched. */
+  hasActiveSignIn(): boolean;
   /** Refresh discovery whenever a sign-in terminal exits, until `signal` aborts. */
   start(signal: AbortSignal): Promise<void>;
 }
@@ -119,6 +121,8 @@ export function createCodingPlanSignIn(options: {
       if (!watched.has(key)) watched.set(key, { coreId: core.coreId, seen: false });
       return { terminal: { coreId: core.coreId, address }, command: setup.signInCommand };
     },
+
+    hasActiveSignIn: () => watched.size > 0,
 
     async start(signal) {
       const unsubscribe = options.projection.subscribeDeltas(handleDelta);

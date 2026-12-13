@@ -175,12 +175,40 @@ function toPiToolRegistration(
       const botId = options.callbacks.resolveBotId(Number(api.conversationId));
       const taskId = String(api.taskId);
       const callId = api.callId;
+      const tracksUncertainOutcome = tool.effect === "external_send" || tool.replay === "unsafe";
 
       // 1. Check (botId, piToolCallId) idempotency before executing side effects.
       const existing = options.toolIdempotency?.get(botId, callId);
       if (existing?.status === "committed" && existing.result !== undefined) {
         await options.callbacks.clearParked(taskId);
         return formatBoundedToolResult(tool, existing.result);
+      }
+      if (
+        tracksUncertainOutcome &&
+        (existing?.status === "in_flight" || existing?.status === "uncertain")
+      ) {
+        await options.callbacks.clearParked(taskId);
+        return {
+          output: [
+            {
+              type: "text",
+              text: `External action "${tool.name}" (call ${callId}) was interrupted before its result was confirmed. Its outcome is uncertain and it was not retried automatically; ask the user to confirm whether it completed or should be retried.`,
+            },
+          ],
+          isError: true,
+          diagnostics: [
+            {
+              severity: "warn",
+              code: "uncertain_external_outcome",
+              message: `Tool "${tool.name}" was interrupted in flight; automatic retry blocked to avoid duplicate external side effects.`,
+            },
+          ],
+          details: toJsonObject({
+            uncertainOutcome: true,
+            toolName: tool.name,
+            callId,
+          }),
+        };
       }
 
       // 2. Determine wake payload if resuming from a ToolPark sleep.
@@ -290,6 +318,18 @@ function toPiToolRegistration(
         ...(userCheckpoint !== undefined && { checkpoint: userCheckpoint }),
         now: () => api.now(),
       };
+
+      if (tracksUncertainOutcome) {
+        options.toolIdempotency?.recordInFlight?.({
+          botId,
+          piToolCallId: callId,
+          toolName: tool.name,
+          status: "in_flight",
+          taskId,
+          ...(parkedSignalKey !== undefined && { signalKey: parkedSignalKey }),
+          updatedAt: api.now(),
+        });
+      }
 
       const outcome = await tool.execute(args, toolContext);
 
