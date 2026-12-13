@@ -119,16 +119,17 @@ export function AccessTokensEmpty({ onCreate }: { onCreate: () => void }) {
         </Button>
       </SettingsGroup>
       <SettingsSection title="How to use a token">
-        <SettingsGroup>
+        {/* Reference content, not settings: no group fill, so snippets are the only filled surface. */}
+        <div className="flex flex-col gap-3.5 pt-1 pl-3">
           {USAGE.map((usage) => (
-            <div key={usage.code} className={cn(ROW, "flex-col items-stretch gap-1.5")}>
+            <div key={usage.code} className="flex flex-col gap-1.5">
               <span className="text-body font-medium">{usage.title}</span>
               <code className="block rounded-row bg-fill-strong px-2.5 py-1.5 font-mono text-label text-fg">
                 {usage.code}
               </code>
             </div>
           ))}
-        </SettingsGroup>
+        </div>
       </SettingsSection>
     </>
   );
