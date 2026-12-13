@@ -1,8 +1,4 @@
-import { execFile } from "node:child_process";
-import { mkdirSync, rmSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
-import { dirname, join, relative, resolve } from "node:path";
-import { promisify } from "node:util";
 
 import type { BotAgentDriver, BotTerminalRef } from "@sigo/bots/contract";
 import type {
@@ -20,148 +16,13 @@ import type {
 import type { RunSkillMountResult } from "@sigo/skills/server";
 import { BOT_OWNED_TERMINAL_LABEL, HERDR_SEEN_LABEL } from "@sigo/terminals/contract";
 import { readTerminalTail } from "@sigo/terminals/server";
-import { z } from "zod";
 
+import { mergeFreshTerminalFact, readTerminalStatus } from "./bot-run-terminal-facts.ts";
+import { BotWorktreeRegistry, removeIsolatedWorktree, runTerminalKey } from "./bot-run-worktrees.ts";
 import { matchRunQuotaExhaustion } from "./model-access-runtime.ts";
 
-const freshTerminalFactSchema = z
-  .object({
-    state: z.enum(["live", "finished"]).optional(),
-    exit_code: z.number().nullable().optional(),
-    status: z
-      .object({
-        state: z.string().nullable().optional(),
-        msg: z.string().nullable().optional(),
-        turn: z.number().nullable().optional(),
-        status_ms: z.number().nullable().optional(),
-      })
-      .passthrough()
-      .nullable()
-      .optional(),
-  })
-  .passthrough();
-
-function mergeFreshTerminalFact(base: CoreRawTerminal, fresh: unknown): CoreRawTerminal {
-  const parsed = freshTerminalFactSchema.safeParse(fresh);
-  if (!parsed.success) return base;
-  const rawStatus = parsed.data.status;
-  const normalizedStatus =
-    rawStatus === undefined
-      ? undefined
-      : rawStatus === null
-        ? null
-        : {
-            ...rawStatus,
-            ...(typeof rawStatus.state === "string"
-              ? { state: rawStatus.state }
-              : { state: undefined }),
-            ...(typeof rawStatus.msg === "string" ? { msg: rawStatus.msg } : { msg: undefined }),
-            ...(typeof rawStatus.turn === "number"
-              ? { turn: rawStatus.turn }
-              : { turn: undefined }),
-            ...(typeof rawStatus.status_ms === "number"
-              ? { status_ms: rawStatus.status_ms }
-              : { status_ms: undefined }),
-          };
-  return {
-    ...base,
-    ...(parsed.data.state !== undefined && { state: parsed.data.state }),
-    ...(parsed.data.exit_code !== undefined && { exit_code: parsed.data.exit_code }),
-    ...(normalizedStatus !== undefined && { status: normalizedStatus }),
-  };
-}
-
-const execFileAsync = promisify(execFile);
 const CORE_RPC_TIMEOUT_MS = 15_000;
 const DURATION_CHECK_INTERVAL_MS = 5_000;
-const GIT_WORKTREE_TIMEOUT_MS = 15_000;
-
-interface ActiveWorktreeEntry {
-  readonly botId: string;
-  readonly runId: string;
-  readonly repoRoot: string;
-  readonly worktreePath: string;
-}
-
-function sanitizePathSegment(value: string): string {
-  return value.replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 80) || "run";
-}
-
-async function runGitCommand(cwd: string, args: readonly string[]): Promise<string> {
-  const { stdout } = await execFileAsync("git", ["-C", cwd, ...args], {
-    timeout: GIT_WORKTREE_TIMEOUT_MS,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
-  });
-  return stdout.trim();
-}
-
-async function prepareIsolatedWorktree(input: {
-  readonly stateDirectory: string;
-  readonly botId: string;
-  readonly runId: string;
-  readonly cwd: string;
-  readonly branch?: string | undefined;
-}): Promise<{
-  readonly runCwd: string;
-  readonly entry?: ActiveWorktreeEntry | undefined;
-}> {
-  let repoRoot: string;
-  try {
-    repoRoot = await runGitCommand(input.cwd, ["rev-parse", "--show-toplevel"]);
-    if (!repoRoot) return { runCwd: input.cwd };
-    await runGitCommand(repoRoot, ["rev-parse", "--verify", "HEAD"]);
-  } catch {
-    // Not inside a git repository or unborn repository without commits: fall back cleanly to `input.cwd`.
-    return { runCwd: input.cwd };
-  }
-
-  const worktreePath = join(
-    input.stateDirectory,
-    "bot-worktrees",
-    sanitizePathSegment(input.botId),
-    sanitizePathSegment(input.runId),
-  );
-  mkdirSync(dirname(worktreePath), { recursive: true, mode: 0o700 });
-
-  let ref = "HEAD";
-  if (input.branch?.trim()) {
-    try {
-      await runGitCommand(repoRoot, ["rev-parse", "--verify", input.branch.trim()]);
-      ref = input.branch.trim();
-    } catch {
-      ref = "HEAD";
-    }
-  }
-
-  try {
-    await runGitCommand(repoRoot, ["worktree", "add", "--detach", worktreePath, ref]);
-  } catch {
-    rmSync(worktreePath, { recursive: true, force: true });
-    return { runCwd: input.cwd };
-  }
-
-  const relSubdir = relative(resolve(repoRoot), resolve(input.cwd));
-  const runCwd =
-    relSubdir && !relSubdir.startsWith("..") ? join(worktreePath, relSubdir) : worktreePath;
-  return {
-    runCwd,
-    entry: {
-      botId: input.botId,
-      runId: input.runId,
-      repoRoot,
-      worktreePath,
-    },
-  };
-}
-
-async function removeIsolatedWorktree(entry: ActiveWorktreeEntry): Promise<void> {
-  try {
-    await runGitCommand(entry.repoRoot, ["worktree", "remove", "--force", entry.worktreePath]);
-  } catch {
-    // Worktree may already have been pruned or repo moved; remove directory best-effort below.
-  }
-  rmSync(entry.worktreePath, { recursive: true, force: true });
-}
 
 function defaultLoginShell(): string {
   try {
@@ -184,24 +45,6 @@ function defaultCommandForDriver(driver: BotAgentDriver, title: string): string 
     default:
       return `claude '${escaped}'`;
   }
-}
-
-function readTerminalStatus(raw: CoreRawTerminal): {
-  readonly state: string | undefined;
-  readonly msg: string | undefined;
-  readonly turn: number;
-  readonly statusMs: number | undefined;
-} {
-  const rec = raw as Record<string, unknown>;
-  const status =
-    typeof raw.status === "object" && raw.status !== null
-      ? (raw.status as Record<string, unknown>)
-      : undefined;
-  const state = typeof status?.["state"] === "string" ? status["state"] : undefined;
-  const msg = typeof status?.["msg"] === "string" ? status["msg"] : undefined;
-  const turn = typeof rec["turn"] === "number" ? rec["turn"] : 0;
-  const statusMs = typeof rec["status_ms"] === "number" ? rec["status_ms"] : undefined;
-  return { state, msg, turn, statusMs };
 }
 
 export interface BotRunSupervisorOptions {
@@ -243,43 +86,11 @@ export function createBotRunSupervisor(options: BotRunSupervisorOptions): BotRun
   // Serialize terminal event handling per `(coreId, address)` so concurrent deltas
   // for the same blocked prompt never double-answer or race `lastPromptKey`.
   const terminalQueues = new Map<string, Promise<void>>();
-  const worktreesByTerminal = new Map<string, ActiveWorktreeEntry>();
-  const worktreesByBot = new Map<string, Set<ActiveWorktreeEntry>>();
+  const worktrees = new BotWorktreeRegistry(options.stateDirectory);
   const durationIntervalMs = options.durationCheckIntervalMs ?? DURATION_CHECK_INTERVAL_MS;
 
-  function trackWorktree(terminalKey: string, entry: ActiveWorktreeEntry): void {
-    worktreesByTerminal.set(terminalKey, entry);
-    let set = worktreesByBot.get(entry.botId);
-    if (!set) {
-      set = new Set();
-      worktreesByBot.set(entry.botId, set);
-    }
-    set.add(entry);
-  }
-
-  async function releaseTerminalWorktree(terminalKey: string): Promise<void> {
-    const entry = worktreesByTerminal.get(terminalKey);
-    if (!entry) return;
-    worktreesByTerminal.delete(terminalKey);
-    worktreesByBot.get(entry.botId)?.delete(entry);
-    await removeIsolatedWorktree(entry);
-  }
-
   async function cleanupBotWorktrees(botId: string): Promise<void> {
-    const entries = worktreesByBot.get(botId);
-    if (entries) {
-      worktreesByBot.delete(botId);
-      for (const [key, entry] of worktreesByTerminal) {
-        if (entry.botId === botId) worktreesByTerminal.delete(key);
-      }
-      await Promise.allSettled([...entries].map((entry) => removeIsolatedWorktree(entry)));
-    }
-    if (options.stateDirectory) {
-      rmSync(join(options.stateDirectory, "bot-worktrees", sanitizePathSegment(botId)), {
-        recursive: true,
-        force: true,
-      });
-    }
+    await worktrees.cleanupBot(botId);
   }
 
   async function pickLocalCore(signal: AbortSignal) {
@@ -295,16 +106,14 @@ export function createBotRunSupervisor(options: BotRunSupervisorOptions): BotRun
     const shell = defaultLoginShell();
     const command = input.command ?? defaultCommandForDriver(input.agentDriver, input.title);
     const requestedCwd = input.cwd?.trim() || homedir();
-    const isolated =
-      options.stateDirectory && input.cwd?.trim()
-        ? await prepareIsolatedWorktree({
-            stateDirectory: options.stateDirectory,
-            botId: input.botId,
-            runId: input.runId,
-            cwd: requestedCwd,
-            branch: input.branch,
-          })
-        : { runCwd: requestedCwd };
+    const isolated = input.cwd?.trim()
+      ? await worktrees.prepare({
+          botId: input.botId,
+          runId: input.runId,
+          cwd: requestedCwd,
+          branch: input.branch,
+        })
+      : { runCwd: requestedCwd };
     const cwd = isolated.runCwd;
     const skillMount = options.mountSkillsForRun?.({
       botId: input.botId,
@@ -348,7 +157,7 @@ export function createBotRunSupervisor(options: BotRunSupervisorOptions): BotRun
     }
 
     if (isolated.entry) {
-      trackWorktree(`${core.coreId}\u0000${address}`, isolated.entry);
+      worktrees.track(runTerminalKey(core.coreId, address), isolated.entry);
     }
 
     return {
@@ -387,7 +196,7 @@ export function createBotRunSupervisor(options: BotRunSupervisorOptions): BotRun
     } catch {
       // Terminal may already have exited before cancellation.
     } finally {
-      await releaseTerminalWorktree(`${terminal.coreId}\u0000${terminal.address}`);
+      await worktrees.release(runTerminalKey(terminal.coreId, terminal.address));
     }
   }
 
