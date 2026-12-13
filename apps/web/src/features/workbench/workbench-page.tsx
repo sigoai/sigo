@@ -593,6 +593,7 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
               requested={search.workspaces}
               settings={search.workspaceSettings}
               resource={linkedWorkspaceResource(search)}
+              tab={search.tab}
             />
           )}
           {legacyEntry && <Outlet />}

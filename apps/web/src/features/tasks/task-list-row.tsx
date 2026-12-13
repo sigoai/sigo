@@ -6,7 +6,7 @@ import {
   type TaskRow,
   type TaskStatusRow,
 } from "@sigo/tasks/contract";
-import type { WorkspaceMember } from "@sigo/workspaces/contract";
+import type { WorkspaceMember, WorkspaceProject } from "@sigo/workspaces/contract";
 import { Calendar as CalendarIcon, Ellipsis, Trash2 } from "lucide-react";
 
 import {
@@ -29,6 +29,7 @@ import {
   TaskPriorityPicker,
   TaskStatusPicker,
 } from "./task-pickers.tsx";
+import { TaskProjectLabel } from "./task-project-picker.tsx";
 
 // Single virtualized Task row matching DeskTaskList (Decision 0072, 0073, 0124, SIGO-653).
 // Displays priority, identifier (or muted `KEY-...` while pending), status glyph, title,
@@ -43,6 +44,8 @@ export interface TaskListRowProps {
   readonly status: TaskStatusRow | undefined;
   readonly statuses: readonly TaskStatusRow[];
   readonly members: readonly WorkspaceMember[];
+  readonly project?: WorkspaceProject | undefined;
+  readonly onOpenProject?: ((project: WorkspaceProject) => void) | undefined;
   readonly memberNameById: ReadonlyMap<string, string>;
   readonly selected: boolean;
   readonly canMutate: boolean;
@@ -64,6 +67,8 @@ export function TaskListRow({
   status,
   statuses,
   members,
+  project,
+  onOpenProject,
   memberNameById,
   selected,
   canMutate,
@@ -139,7 +144,7 @@ export function TaskListRow({
         data-pending-number={isPendingNumber ? "true" : undefined}
         className={cn(
           "w-13 flex-none text-label tabular-nums",
-          isPendingNumber ? "text-fg-disabled" : "text-fg-subtle",
+          isPendingNumber ? "text-fg-disabled" : "text-fg-muted",
         )}
       >
         {displayIdentifier}
@@ -216,7 +221,7 @@ export function TaskListRow({
               </button>
             ) : (
               // Hidden anchor so `Shift D` opens the popover anchored cleanly to the selected row.
-              <span className="size-0 flex-none" />
+              <span aria-hidden="true" className="size-0 flex-none" />
             )
           }
         />
@@ -232,6 +237,21 @@ export function TaskListRow({
           <span>{dueText}</span>
         </span>
       ) : null}
+
+      {project &&
+        (onOpenProject ? (
+          <button
+            type="button"
+            onClick={() => onOpenProject(project)}
+            className="inline-flex max-w-36 flex-none cursor-pointer items-center gap-1 rounded-capsule border-0 bg-fill-faint px-1.5 text-label text-fg-muted outline-none hover:bg-fill-regular focus-visible:ring-2 focus-visible:ring-line-focus"
+          >
+            <TaskProjectLabel project={project} />
+          </button>
+        ) : (
+          <span className="inline-flex max-w-36 flex-none items-center gap-1 rounded-capsule bg-fill-faint px-1.5 text-label text-fg-muted">
+            <TaskProjectLabel project={project} />
+          </span>
+        ))}
 
       {/* Owner avatar */}
       {canMutate ? (
@@ -262,7 +282,7 @@ export function TaskListRow({
       )}
 
       {/* Updated relative time */}
-      <span className="w-8.5 flex-none text-right text-label text-fg-subtle tabular-nums">
+      <span className="w-8.5 flex-none text-right text-label text-fg-muted tabular-nums">
         {updatedText}
       </span>
 

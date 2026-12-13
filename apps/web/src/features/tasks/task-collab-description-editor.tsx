@@ -9,6 +9,7 @@ import {
 import {
   COLLAB_MAX_STATE_BYTES,
   createCollabExtensions,
+  formatProjectBriefRoomId,
   formatTaskDescriptionRoomId,
   type CollabRevisionDetail,
 } from "@sigo/collab/schema";
@@ -29,7 +30,7 @@ import {
   withAuthenticatedCollabImages,
   type PendingAttachmentUpload,
 } from "./task-collab-image.tsx";
-import { TaskDescriptionSection } from "./task-description-section.tsx";
+import { MarkdownPreview, TaskDescriptionSection } from "./task-description-section.tsx";
 import {
   applySlashBlockItem,
   filterSlashBlockItems,
@@ -43,8 +44,10 @@ import {
 // (`co-editing`, `slash`, `uploading`, `history`, `guest`; Decision 0075, 0124; ADR-0060; SIGO-655).
 // All Yjs / awareness / IndexedDB internals remain quarantined inside `@sigo/collab/client`.
 
-const SIZE_LIMIT_WARNING =
-  "Description reached the 512 KB limit. Remove some content before adding more.";
+function sizeLimitWarningFor(isBrief: boolean): string {
+  const label = isBrief ? "Brief" : "Description";
+  return `${label} reached the 512 KB limit. Remove some content before adding more.`;
+}
 
 const textEncoder = new TextEncoder();
 
@@ -121,34 +124,71 @@ function measureSlashMenuPosition(
 
 type SessionGateState =
   | { readonly kind: "checking" }
-  | { readonly kind: "offline-closed-unprefetched" }
+  | { readonly kind: "offline-unavailable" }
   | {
       readonly kind: "ready";
       readonly session: CollabDocumentSession;
       readonly sessionKey: string;
+      readonly waitingForBrief: boolean;
     };
 
 export function TaskCollabDescriptionEditor({
-  workspaceId,
-  serviceOrigin,
   task,
   isClosedTask,
+  historyPreview,
+  ...props
+}: TaskCollabDescriptionEditorProps) {
+  return (
+    <CollabBodyEditor
+      {...props}
+      body={{ kind: "description", task, isClosedTask, historyPreview }}
+    />
+  );
+}
+
+type CollabBody =
+  | {
+      readonly kind: "description";
+      readonly task: TaskRow;
+      readonly isClosedTask: boolean;
+      readonly historyPreview?: TaskDescriptionHistoryPreview | null | undefined;
+    }
+  | { readonly kind: "brief"; readonly projectId: string; readonly markdown: string };
+
+type CollabBodyEditorProps = Omit<
+  TaskCollabDescriptionEditorProps,
+  "task" | "isClosedTask" | "historyPreview"
+> & { readonly body: CollabBody };
+
+export function CollabBodyEditor({
+  workspaceId,
+  serviceOrigin,
+  body,
   isOffline,
   readOnly,
   getToken,
   currentUser,
-  historyPreview,
   onActiveRoomChange,
   sessionOverride,
   initialUploads,
   initialSlashOpen,
-}: TaskCollabDescriptionEditorProps) {
-  const roomId = formatTaskDescriptionRoomId(task.id);
+}: CollabBodyEditorProps) {
+  const isBrief = body.kind === "brief";
+  const isClosedTask = body.kind === "description" && body.isClosedTask;
+  const roomId =
+    body.kind === "brief"
+      ? formatProjectBriefRoomId(body.projectId)
+      : formatTaskDescriptionRoomId(body.task.id);
   const scopeKey = `${workspaceId}:${roomId}:${serviceOrigin}`;
   const [trackedScopeKey, setTrackedScopeKey] = useState(scopeKey);
   const [gate, setGate] = useState<SessionGateState>(() =>
     sessionOverride
-      ? { kind: "ready", session: sessionOverride, sessionKey: `override:${workspaceId}:${roomId}` }
+      ? {
+          kind: "ready",
+          session: sessionOverride,
+          sessionKey: `override:${workspaceId}:${roomId}`,
+          waitingForBrief: false,
+        }
       : { kind: "checking" },
   );
   const [sessionReadOnly, setSessionReadOnly] = useState(false);
@@ -165,6 +205,7 @@ export function TaskCollabDescriptionEditor({
             kind: "ready",
             session: sessionOverride,
             sessionKey: `override:${workspaceId}:${roomId}`,
+            waitingForBrief: false,
           }
         : { kind: "checking" },
     );
@@ -184,6 +225,9 @@ export function TaskCollabDescriptionEditor({
   });
 
   const readCurrentOffline = useEffectEvent(() => isOffline);
+  const hasBriefSnapshot = useEffectEvent(
+    () => body.kind === "brief" && body.markdown.trim() !== "",
+  );
   const getTokenStable = useEffectEvent(() => getToken());
   const notifyActiveRoom = useEffectEvent((activeRoomId: string, active: boolean) => {
     onActiveRoomChange?.(activeRoomId, active);
@@ -191,7 +235,7 @@ export function TaskCollabDescriptionEditor({
 
   const handleCollabError = useEffectEvent((error: CollabSessionError) => {
     if (error.code === "size_limit_exceeded") {
-      setSizeLimitWarning(SIZE_LIMIT_WARNING);
+      setSizeLimitWarning(sizeLimitWarningFor(isBrief));
     }
   });
 
@@ -208,15 +252,16 @@ export function TaskCollabDescriptionEditor({
     notifyActiveRoom(roomId, true);
 
     async function mountSession(): Promise<void> {
-      const offlineNow = readCurrentOffline();
-      // Closed Tasks never opened on this device stay read-only offline with a quiet notice (ADR-0060).
-      if (offlineNow && isClosedTask) {
+      const hasSnapshot = hasBriefSnapshot();
+      let waitingForBrief = false;
+      if (hasSnapshot || (readCurrentOffline() && isClosedTask)) {
         const cached = await hasLocalCollabDocument(workspaceId, roomId);
         if (cancelled) return;
-        if (!cached) {
-          setGate({ kind: "offline-closed-unprefetched" });
+        if (!cached && readCurrentOffline()) {
+          setGate({ kind: "offline-unavailable" });
           return;
         }
+        waitingForBrief = hasSnapshot && !cached;
       }
 
       const nextSession = openCollabDocument({
@@ -241,11 +286,18 @@ export function TaskCollabDescriptionEditor({
         return;
       }
 
-      setGate({
-        kind: "ready",
-        session: nextSession,
-        sessionKey: `live:${workspaceId}:${roomId}:${String(Date.now())}`,
-      });
+      const sessionKey = `live:${workspaceId}:${roomId}:${String(Date.now())}`;
+      setGate({ kind: "ready", session: nextSession, sessionKey, waitingForBrief });
+      if (waitingForBrief) {
+        // Keep the snapshot visible until the room has loaded its server-side seed.
+        await nextSession.synced.then(
+          () => {
+            if (!cancelled)
+              setGate({ kind: "ready", session: nextSession, sessionKey, waitingForBrief: false });
+          },
+          () => undefined,
+        );
+      }
     }
 
     void mountSession();
@@ -266,7 +318,7 @@ export function TaskCollabDescriptionEditor({
       gate.session.setOnline(!isOffline);
       return;
     }
-    if (!isOffline && gate.kind === "offline-closed-unprefetched") {
+    if (!isOffline && gate.kind === "offline-unavailable") {
       const timer = setTimeout(() => {
         setRetryOnlineEpoch((n) => n + 1);
       }, 0);
@@ -295,9 +347,10 @@ export function TaskCollabDescriptionEditor({
       };
 
   // Historical Description revision preview mode (`DeskTaskDetail` `history` state).
-  if (historyPreview) {
+  if (body.kind === "description" && body.historyPreview) {
+    const { historyPreview } = body;
     const previewTask: TaskRow = {
-      ...task,
+      ...body.task,
       descriptionMarkdown: historyPreview.revision.markdown,
     };
     return (
@@ -337,32 +390,47 @@ export function TaskCollabDescriptionEditor({
     );
   }
 
-  // Offline unprefetched closed Task fallback: read-only markdown + quiet notice.
-  if (gate.kind === "offline-closed-unprefetched") {
+  const preview =
+    body.kind === "description" ? (
+      <TaskDescriptionSection
+        task={body.task}
+        readOnly
+        serviceOrigin={serviceOrigin}
+        getToken={getToken}
+        embedded={gate.kind === "offline-unavailable"}
+      />
+    ) : (
+      <div className="flex flex-col gap-3">
+        <MarkdownPreview
+          markdown={body.markdown}
+          serviceOrigin={serviceOrigin}
+          getToken={getToken}
+        />
+      </div>
+    );
+
+  const waitingForBrief = gate.kind === "ready" && gate.waitingForBrief;
+  if (gate.kind === "offline-unavailable" || (waitingForBrief && isOffline)) {
     return (
       <section
-        aria-label="Description"
-        data-slot="task-description"
+        aria-label={isBrief ? "Brief preview" : "Description"}
+        data-slot={isBrief ? undefined : "task-description"}
         className="relative flex flex-col gap-2.5"
       >
         <div
           role="status"
-          data-slot="task-offline-closed-notice"
+          data-slot={isBrief ? undefined : "task-offline-closed-notice"}
           className="inline-flex items-center gap-2 rounded-inner bg-fill-faint px-3 py-2 text-label text-fg-muted ring-1 ring-line-hair ring-inset"
         >
           <CloudOff aria-hidden="true" className="size-3.5 flex-none text-fg-subtle" />
           <span>
-            Offline &middot; Open this closed Task online once before editing its description
-            offline.
+            Offline &middot;{" "}
+            {isBrief
+              ? "Open this brief online once before editing it offline."
+              : "Open this closed Task online once before editing its description offline."}
           </span>
         </div>
-        <TaskDescriptionSection
-          task={task}
-          readOnly
-          serviceOrigin={serviceOrigin}
-          getToken={getToken}
-          embedded
-        />
+        {preview}
       </section>
     );
   }
@@ -374,20 +442,12 @@ export function TaskCollabDescriptionEditor({
       ? gate.sessionKey
       : null;
 
-  if (!activeSession || !activeSessionKey) {
-    return (
-      <TaskDescriptionSection
-        task={task}
-        readOnly
-        serviceOrigin={serviceOrigin}
-        getToken={getToken}
-      />
-    );
-  }
+  if (!activeSession || !activeSessionKey || waitingForBrief) return preview;
 
   return (
     <CollabTiptapSurface
       key={activeSessionKey}
+      isBrief={isBrief}
       session={activeSession}
       workspaceId={workspaceId}
       serviceOrigin={serviceOrigin}
@@ -404,6 +464,7 @@ export function TaskCollabDescriptionEditor({
 }
 
 interface CollabTiptapSurfaceProps {
+  readonly isBrief: boolean;
   readonly session: CollabDocumentSession;
   readonly workspaceId: string;
   readonly serviceOrigin: string;
@@ -418,6 +479,7 @@ interface CollabTiptapSurfaceProps {
 }
 
 function CollabTiptapSurface({
+  isBrief,
   session,
   workspaceId,
   serviceOrigin,
@@ -581,7 +643,7 @@ function CollabTiptapSurface({
     if (readOnly) return true;
     const addedBytes = textEncoder.encode(text).byteLength;
     if (session.getStateByteLength() + addedBytes > COLLAB_MAX_STATE_BYTES) {
-      onSizeLimitWarningChange(SIZE_LIMIT_WARNING);
+      onSizeLimitWarningChange(sizeLimitWarningFor(isBrief));
       return true;
     }
     return false;
@@ -600,7 +662,7 @@ function CollabTiptapSurface({
       const addedBytes = textEncoder.encode(pastedText).byteLength;
       if (session.getStateByteLength() + addedBytes > COLLAB_MAX_STATE_BYTES) {
         event.preventDefault();
-        onSizeLimitWarningChange(SIZE_LIMIT_WARNING);
+        onSizeLimitWarningChange(sizeLimitWarningFor(isBrief));
         return true;
       }
     }
@@ -643,20 +705,23 @@ function CollabTiptapSurface({
     return session.subscribe(() => {
       const bytes = session.getStateByteLength();
       if (bytes > COLLAB_MAX_STATE_BYTES) {
-        onSizeLimitWarningChange(SIZE_LIMIT_WARNING);
+        onSizeLimitWarningChange(sizeLimitWarningFor(isBrief));
       } else if (bytes < COLLAB_MAX_STATE_BYTES - 1024) {
         onSizeLimitWarningChange(null);
       }
     });
-  }, [onSizeLimitWarningChange, session]);
+  }, [isBrief, onSizeLimitWarningChange, session]);
 
-  const placeholderText = readOnly
-    ? "No description yet."
-    : "Add description... type / for blocks or - [ ] for a checklist";
+  const placeholderText = isBrief
+    ? "Write a brief... type / for blocks"
+    : readOnly
+      ? "No description yet."
+      : "Add description... type / for blocks or - [ ] for a checklist";
 
   const editor = useEditor({
     editable: !readOnly,
     immediatelyRender: false,
+    ...(isBrief && !readOnly && { autofocus: "start" as const }),
     extensions: [
       ...withAuthenticatedCollabImages(createCollabExtensions(), {
         serviceOrigin,
@@ -674,8 +739,8 @@ function CollabTiptapSurface({
       attributes: {
         role: "textbox",
         "aria-multiline": "true",
-        "aria-label": "Description",
-        "data-slot": "task-description-editor",
+        "aria-label": isBrief ? "Project brief editor" : "Description",
+        "data-slot": isBrief ? "project-brief-editor" : "task-description-editor",
       },
       handleKeyDown: (_view, event) => editorCallbacksRef.current.handleEditorKeyDown(event),
       handleTextInput: (_view, _from, _to, text) =>
@@ -709,14 +774,14 @@ function CollabTiptapSurface({
   return (
     <section
       ref={containerRef}
-      aria-label="Description"
-      data-slot="task-description"
+      aria-label={isBrief ? "Brief editor" : "Description"}
+      data-slot={isBrief ? "project-brief-editing" : "task-description"}
       className="relative flex flex-col gap-2.5"
     >
       {sizeLimitWarning && (
         <div
           role="alert"
-          data-slot="task-description-size-warning"
+          data-slot={isBrief ? "project-brief-size-warning" : "task-description-size-warning"}
           className="flex items-center gap-2 rounded-inner bg-status-attention-dim px-3 py-2 text-label font-medium text-fg ring-1 ring-status-attention/30 ring-inset"
         >
           <AlertTriangle aria-hidden="true" className="size-3.5 flex-none text-status-attention" />
@@ -745,7 +810,7 @@ function CollabTiptapSurface({
       <div
         className="sigo-collab-editor"
         data-readonly={readOnly ? "true" : undefined}
-        data-testid="task-collab-editor-surface"
+        data-testid={isBrief ? undefined : "task-collab-editor-surface"}
       >
         <EditorContent editor={editor} />
       </div>

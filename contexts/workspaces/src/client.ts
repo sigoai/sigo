@@ -38,8 +38,23 @@ export {
   workspaceMutationRejectionSchema,
   workspaceOptimisticOpSchema,
 } from "./client/workspace-sync-outbox.ts";
+
 export {
   WORKSPACE_CONTENT_SYNC_COLLECTIONS,
-  workspaceDocumentsCollectionDescriptor,
-  workspaceProjectsCollectionDescriptor,
+  documentsCollectionDescriptor,
+  projectEventsCollectionDescriptor,
+  projectsCollectionDescriptor,
 } from "./client/workspace-content-collections.ts";
+
+export {
+  createProjectOptimistically,
+  optimisticProjectAutoStart,
+  deleteProjectOptimistically,
+  restoreProjectOptimistically,
+  resolveProjectByWorkspaceKey,
+  updateProjectOptimistically,
+} from "./client/project-client.ts";
+export {
+  createDocumentOptimistically,
+  setDocumentProjectOptimistically,
+} from "./client/document-client.ts";

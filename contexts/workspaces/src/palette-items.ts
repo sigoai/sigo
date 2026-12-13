@@ -38,17 +38,22 @@ export function workspacePaletteItems(workspaces: readonly WorkspacePaletteEntry
 export function projectPaletteItems(snapshot: {
   readonly workspaceId: string;
   readonly workspaceName: string;
-  readonly projects: readonly Pick<WorkspaceProject, "id" | "name" | "status">[];
+  readonly projects: readonly Pick<
+    WorkspaceProject,
+    "id" | "name" | "status" | "summary" | "briefMarkdown" | "deletedAt"
+  >[];
 }): PaletteItem[] {
   const { workspaceId, workspaceName } = snapshot;
-  return snapshot.projects.map((project) => ({
-    ref: { kind: "project", workspaceId, projectId: project.id },
-    title: project.name,
-    subtitle: `${workspaceName} · ${PROJECT_STATUS_LABELS[project.status]}`,
-    searchTerms: [],
-    primaryCommand: OPEN_PROJECT_COMMAND,
-    enterable: false,
-  }));
+  return snapshot.projects
+    .filter(({ deletedAt }) => deletedAt === null)
+    .map((project) => ({
+      ref: { kind: "project", workspaceId, projectId: project.id },
+      title: project.name,
+      subtitle: `${workspaceName} · ${PROJECT_STATUS_LABELS[project.status]}`,
+      searchTerms: [project.summary, project.briefMarkdown].filter(Boolean),
+      primaryCommand: OPEN_PROJECT_COMMAND,
+      enterable: false,
+    }));
 }
 
 /** Document titles of one Workspace; a nested Document's subtitle names its parent (`Payments · Runbooks`). */

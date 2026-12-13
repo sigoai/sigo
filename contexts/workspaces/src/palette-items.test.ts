@@ -29,16 +29,34 @@ describe("Workspace Palette items (SIGO-739)", () => {
   });
 
   it("lists Projects with their Workspace and status", () => {
-    const [item] = projectPaletteItems({
+    const items = projectPaletteItems({
       workspaceId: "ws-pay",
       workspaceName: "Payments",
-      projects: [{ id: PROJECT, name: "Checkout v2", status: "in_progress" }],
+      projects: [
+        {
+          id: PROJECT,
+          name: "Checkout v2",
+          status: "in_progress",
+          summary: "Refund flow",
+          briefMarkdown: "Migration notes",
+          deletedAt: null,
+        },
+        {
+          id: PARENT,
+          name: "Archived",
+          status: "planned",
+          summary: "",
+          briefMarkdown: "",
+          deletedAt: 42,
+        },
+      ],
     });
-    expect(item).toEqual({
+    expect(items).toHaveLength(1);
+    expect(items[0]).toEqual({
       ref: { kind: "project", workspaceId: "ws-pay", projectId: PROJECT },
       title: "Checkout v2",
       subtitle: "Payments · In progress",
-      searchTerms: [],
+      searchTerms: ["Refund flow", "Migration notes"],
       primaryCommand: OPEN_PROJECT_COMMAND,
       enterable: false,
     });

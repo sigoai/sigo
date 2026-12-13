@@ -1,8 +1,10 @@
 import { DESKTOP_WORKBENCH_HOST, DESKTOP_WORKBENCH_SCHEME } from "@sigo/accounts/contract";
+import { parseCollabRoomId, readCollabRoomRoute } from "@sigo/collab/schema";
 import { CONVERSATIONS_CHANNEL_PATH } from "@sigo/conversations/contract";
 import { FILES_CHANNEL_PATH } from "@sigo/files/contract";
 import { isRelayId } from "@sigo/relay/contract";
 import { TERMINAL_RECORDS_PATH } from "@sigo/terminals/contract";
+import { readWorkspaceSyncRoute } from "@sigo/workspaces/contract";
 
 // Request headers for the data channel loopback handshake (SIGO-289): when Host daemon is not managed
 // by Desktop (started from CLI or in dev mode), the page's data channel worker connects directly to
@@ -65,7 +67,7 @@ export function recordsHandshakeHeaders(
  * Relay browser socket from the workbench to the active Service's discovered Relay origin (ADR-0040). A Relay served
  * on loopback (local development and tests) falls inside the loopback guard, so this one socket shape is passed
  * through unchanged: no cookie or Origin is injected, and Relay admits it by the Account token in its subprotocol.
- * Every other loopback request is still cancelled.
+ * Other loopback requests are checked independently.
  */
 export function isRelaySocket(requestUrl: string, relay: URL | undefined): boolean {
   const url = URL.parse(requestUrl);
@@ -78,5 +80,26 @@ export function isRelaySocket(requestUrl: string, relay: URL | undefined): boole
     isRelayId(id) &&
     role === "browser" &&
     extra === undefined
+  );
+}
+
+/** Workspace sockets to the configured loopback Service pass through with their Account credentials. */
+export function isWorkspaceServiceSocket(url: URL, service: URL | undefined): boolean {
+  if (
+    url.protocol !== "ws:" ||
+    service?.protocol !== "http:" ||
+    url.host !== service.host ||
+    url.username ||
+    url.password
+  )
+    return false;
+  if (!url.search && readWorkspaceSyncRoute(url.pathname)?.mode === "ws") return true;
+
+  const room = readCollabRoomRoute(url.pathname);
+  return (
+    room?.mode === "ws" &&
+    parseCollabRoomId(room.roomId) !== null &&
+    url.searchParams.size === 1 &&
+    Boolean(url.searchParams.get("client"))
   );
 }

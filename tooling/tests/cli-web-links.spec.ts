@@ -76,11 +76,13 @@ test("compiled Web links open the exact Workspace, Task, Document, and Project w
     const createdProject = command([
       "project",
       "create",
-      "Quarterly refresh",
+      "12345678-1234-4234-8234",
       "--summary",
       "Update the fleet",
     ]);
-    const project = z.object({ id: z.uuid() }).parse(createdProject);
+    const project = z
+      .object({ project: z.object({ id: z.uuid(), shortId: z.string() }) })
+      .parse(createdProject).project;
 
     await signInAs(page, service, account.sessionToken);
     const openResource = async (args: string[], key?: string, value?: string) => {
@@ -110,15 +112,45 @@ test("compiled Web links open the exact Workspace, Task, Document, and Project w
       state: { platform: "web", state: "editing" },
       theme: "light",
     });
-    await openResource(["project", "view", "Quarterly refresh"], "project", project.id);
-    await expect(page.getByRole("heading", { name: "Quarterly refresh" })).toBeVisible();
+    const projectReference = `project-12345678-1234-4234-8234-${project.shortId}`;
+    await openResource(["project", "view", "12345678-1234-4234-8234"], "project", projectReference);
+    await expect(page.getByRole("heading", { name: "12345678-1234-4234-8234" })).toBeVisible();
     await expect(page.getByText("Update the fleet")).toBeVisible();
-    await recordDesignShot(page, {
-      board: "DeskProjectDetail",
-      state: { platform: "web", tab: "overview", done: "false", width: "wide" },
-      theme: "light",
+    await expect(page).toHaveURL(new RegExp(`project=${projectReference}(?:&|$)`));
+    await page.getByRole("link", { name: "Projects", exact: true }).click();
+    await page.keyboard.press(process.platform === "darwin" ? "Meta+k" : "Control+k");
+    const commands = page.getByRole("dialog", { name: "Command palette" });
+    await commands.getByRole("combobox").fill("Update the fleet");
+    await commands.getByRole("option", { name: "12345678-1234-4234-8234" }).click();
+    await expect(page).toHaveURL(new RegExp(`project=${projectReference}(?:&|$)`));
+    const renamedWorkspace = await service.fetch(`/v1/workspaces/${workspace.id}`, {
+      method: "PUT",
+      headers,
+      body: JSON.stringify({ version: workspace.version, key: "FLOW" }),
     });
-
+    expect(renamedWorkspace.status).toBe(200);
+    const oldUrl = new URL(page.url());
+    oldUrl.searchParams.set("workspaces", "OPS");
+    oldUrl.searchParams.set("project", `retired-project-slug-${project.shortId}`);
+    let unavailable = true;
+    await page.route("**/v1/workspaces/resolve-project?**", async (route) => {
+      if (route.request().method() !== "GET" || !unavailable) {
+        await route.continue();
+        return;
+      }
+      unavailable = false;
+      const response = await route.fetch();
+      await route.fulfill({ response, status: 503, json: { error: "unavailable" } });
+    });
+    await page.goto(oldUrl.href);
+    await expect(page.getByText("Could not load this Project.")).toBeVisible();
+    await page.getByRole("button", { name: "Retry", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "12345678-1234-4234-8234" })).toBeVisible();
+    expect(new URL(page.url()).searchParams.get("workspaces")).toBe(workspace.id);
+    expect(new URL(page.url()).searchParams.get("project")).toBe(projectReference);
+    oldUrl.searchParams.set("project", project.id);
+    await page.goto(oldUrl.href);
+    await expect(page).toHaveURL((url) => url.searchParams.get("project") === projectReference);
     const other = await createTestAccount(await service.d1());
     const stranger = await page.context().browser()?.newContext();
     if (!stranger) throw new Error("Browser context is unavailable.");
@@ -126,7 +158,9 @@ test("compiled Web links open the exact Workspace, Task, Document, and Project w
       const outside = await stranger.newPage();
       await signInAs(outside, service, other.sessionToken);
       await outside.goto(page.url());
-      await expect(outside.getByRole("heading", { name: "Quarterly refresh" })).toHaveCount(0);
+      await expect(outside.getByRole("heading", { name: "12345678-1234-4234-8234" })).toHaveCount(
+        0,
+      );
       await expect(outside.getByText("Update the fleet")).toHaveCount(0);
       await expect(outside.getByText("Request access", { exact: false }).first()).toBeVisible();
     } finally {

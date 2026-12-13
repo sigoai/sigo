@@ -5,7 +5,8 @@ import {
   type TaskRow,
   type TaskStatusRow,
 } from "@sigo/tasks/contract";
-import { useWorkspaceTaskStatuses } from "@sigo/tasks/headless";
+import { useWorkspaceTaskStatuses, useWorkspaceTasks } from "@sigo/tasks/headless";
+import type { WorkspaceProject } from "@sigo/workspaces/contract";
 import { MoreHorizontal } from "lucide-react";
 import {
   useEffect,
@@ -22,9 +23,16 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuShortcut,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "../../ui/index.ts";
 import { pageHrefOr } from "../account/page-location.ts";
+import {
+  isActiveProject,
+  useWorkspaceProjects,
+} from "../workspaces/projects/workspace-projects.ts";
 import { TaskActivityTimeline } from "./task-activity-timeline.tsx";
 import { TaskDescriptionSection } from "./task-description-section.tsx";
 import {
@@ -38,6 +46,7 @@ import {
   type DetailPickerKind,
 } from "./task-detail-properties.tsx";
 import { formatShortDueDate } from "./task-glyphs.tsx";
+import { TaskProjectOptions } from "./task-project-picker.tsx";
 import {
   isAppleTaskKeyboard,
   isEditableShortcutTarget,
@@ -63,6 +72,7 @@ export interface TaskDetailDescriptionSlotProps {
 export interface TaskDetailViewProps {
   readonly task: TaskRow;
   readonly onCloseTask: () => void;
+  readonly onOpenProject?: ((project: WorkspaceProject) => void) | undefined;
   /** Optional deterministic clock override for tests and Gallery fixtures. */
   readonly now?: number | undefined;
   /** Optional static Activity events override for tests and Gallery fixtures. */
@@ -125,6 +135,7 @@ function useIsNarrowDetail(
 export function TaskDetailView({
   task,
   onCloseTask,
+  onOpenProject,
   now: fixedNow,
   eventsOverride,
   forceNarrow,
@@ -153,6 +164,11 @@ export function TaskDetailView({
   } = useWorkspaceTasksSession();
 
   const statusesQuery = useWorkspaceTaskStatuses(session);
+  const { items: projectRows } = useWorkspaceProjects(session);
+  const { items: taskRows } = useWorkspaceTasks(session);
+  const projects = projectRows.filter(isActiveProject);
+  const project = projects.find(({ id }) => id === task.projectId);
+  const parent = taskRows.find(({ id }) => id === task.parentTaskId);
   const statuses = statusesQuery.items;
   const containerRef = useRef<HTMLDivElement>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
@@ -282,6 +298,16 @@ export function TaskDetailView({
     updateTask(task, { dueDate }, message);
   }
 
+  function handleChangeProject(projectId: string | null) {
+    if (!canMutate || task.parentTaskId !== null || task.projectId === projectId) return;
+    const name = projects.find(({ id }) => id === projectId)?.name;
+    updateTask(
+      task,
+      { projectId },
+      name ? `Moved ${displayIdentifier} to ${name}` : `Removed Project from ${displayIdentifier}`,
+    );
+  }
+
   function handleDeleteTask() {
     if (!canMutate) return;
     deleteTask(task);
@@ -402,6 +428,10 @@ export function TaskDetailView({
     onChangePriority: handleChangePriority,
     onChangeOwner: handleChangeOwner,
     onChangeDueDate: handleChangeDueDate,
+    projects,
+    project,
+    parentIdentifier: parent?.identifier ?? null,
+    onChangeProject: handleChangeProject,
     ...(createdEventActorName ? { creatorFallbackName: createdEventActorName } : {}),
   };
 
@@ -420,10 +450,10 @@ export function TaskDetailView({
         >
           <button
             type="button"
-            onClick={onCloseTask}
+            onClick={project && onOpenProject ? () => onOpenProject(project) : onCloseTask}
             className="cursor-pointer truncate rounded-inner border-0 bg-transparent px-1 py-0.5 text-body text-fg-muted outline-none hover:bg-fill-regular hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
           >
-            {workspace.name}
+            {project?.name ?? workspace.name}
           </button>
           <span aria-hidden="true">/</span>
           <span
@@ -465,6 +495,18 @@ export function TaskDetailView({
               <DropdownMenuItem onSelect={() => updateHistoryOpen(!historyOpen)}>
                 <span>{historyOpen ? "Hide description history" : "Show description history"}</span>
               </DropdownMenuItem>
+            )}
+            {canMutate && task.parentTaskId === null && (
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger>Move to Project</DropdownMenuSubTrigger>
+                <DropdownMenuSubContent aria-label="Move to Project">
+                  <TaskProjectOptions
+                    projects={projects}
+                    projectId={project?.id ?? null}
+                    onChange={handleChangeProject}
+                  />
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
             )}
             {canCancelTask && (
               <DropdownMenuItem onSelect={handleCancelTask}>

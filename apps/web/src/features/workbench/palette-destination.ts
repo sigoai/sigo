@@ -1,5 +1,6 @@
 import type { ItemRef } from "@sigo/commands";
 import { parseTaskIdentifier } from "@sigo/tasks/contract";
+import { parseProjectLinkReference } from "@sigo/workspaces/contract";
 import type { z } from "zod";
 
 import type { SettingsSection } from "../settings/settings-links.ts";
@@ -28,6 +29,12 @@ export interface PaletteDestinationInput {
     readonly workspaceId: string | undefined;
     readonly taskId: (routeKey: string) => string | undefined;
   };
+  readonly projectReplica?:
+    | {
+        readonly workspaceId: string;
+        readonly projectId: (reference: string) => string | undefined;
+      }
+    | undefined;
   readonly space:
     | { readonly environmentId: string; readonly coreId: string; readonly spaceId: string }
     | undefined;
@@ -64,8 +71,14 @@ function workspaceDestination(input: PaletteDestinationInput): ItemRef | undefin
         (parseTaskIdentifier(resource.id) === null ? resource.id : undefined);
       return taskId ? { kind: "task", workspaceId, taskId } : undefined;
     }
-    case "project":
-      return { kind: "project", workspaceId, projectId: resource.id };
+    case "project": {
+      const lookup = parseProjectLinkReference(resource.id);
+      const replica = input.projectReplica;
+      const projectId =
+        (replica?.workspaceId === workspaceId ? replica.projectId(resource.id) : undefined) ??
+        (lookup?.by === "id" ? lookup.value : undefined);
+      return projectId ? { kind: "project", workspaceId, projectId } : undefined;
+    }
     case "page":
       return { kind: "document", workspaceId, documentId: resource.id };
     case "design":

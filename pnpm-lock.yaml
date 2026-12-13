@@ -152,6 +152,9 @@ importers:
       '@sigo/cloud-environments':
         specifier: workspace:*
         version: link:../../contexts/cloud-environments
+      '@sigo/collab':
+        specifier: workspace:*
+        version: link:../../packages/collab
       '@sigo/conversations':
         specifier: workspace:*
         version: link:../../contexts/conversations
@@ -179,6 +182,9 @@ importers:
       '@sigo/web':
         specifier: workspace:*
         version: link:../web
+      '@sigo/workspaces':
+        specifier: workspace:*
+        version: link:../../contexts/workspaces
       electron-updater:
         specifier: ^6.8.11
         version: 6.8.11
@@ -1438,6 +1444,9 @@ importers:
       '@orpc/zod':
         specifier: 1.17.3
         version: 1.17.3(@orpc/contract@1.17.3)(@orpc/server@1.17.3(ws@8.23.0))(ws@8.23.0)(zod@4.6.7)
+      '@sigo/collab':
+        specifier: workspace:*
+        version: link:../../packages/collab
       '@sigo/commands':
         specifier: workspace:*
         version: link:../../packages/commands

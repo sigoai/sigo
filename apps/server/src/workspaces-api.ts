@@ -1,3 +1,4 @@
+import { DESKTOP_WORKBENCH_ORIGIN } from "@sigo/accounts/contract";
 import {
   accountAcceptsRegistration,
   readAccountProfiles,
@@ -34,7 +35,15 @@ import {
   resolveTaskByNumberResultSchema,
 } from "@sigo/tasks/contract";
 import { searchAcrossWorkspaces } from "@sigo/tasks/server";
-import { readWorkspaceSyncRoute, WORKSPACE_SYNC_PROTOCOL } from "@sigo/workspaces/contract";
+import {
+  parseProjectLinkReference,
+  PROJECTS_RESOLVE_PATH,
+  readWorkspaceSyncRoute,
+  RESOLVE_PROJECT_LINK_QUERY,
+  resolvedProjectLinkSchema,
+  WORKSPACE_SYNC_PROTOCOL,
+  workspaceKeySchema,
+} from "@sigo/workspaces/contract";
 import {
   findWorkspacesByKeyOrAlias,
   handleWorkspacesRequest,
@@ -399,6 +408,55 @@ async function handleSearchTasksApi(
       new Set((await listMemberWorkspaceRosters(db, accountId)).map(({ id }) => id)),
   });
   return respond(result, 200);
+}
+
+async function handleResolveProjectApi(
+  request: Request,
+  deps: {
+    db: Database;
+    accounts: AccountService;
+    workspaceStore: DurableObjectNamespace<WorkspaceStore>;
+  },
+  cors: WebCors,
+): Promise<Response> {
+  const respond = (body: unknown, status: number, headers?: Record<string, string>) =>
+    cors.apply(
+      request,
+      Response.json(body, { status, headers: { "Cache-Control": "no-store", ...headers } }),
+    );
+  if (request.method !== "GET") return respond({ error: "method_not_allowed" }, 405);
+  const { db, accounts, workspaceStore } = deps;
+  if (!(await accounts.consumeRateLimit(request, WORKSPACES_RATE_LIMIT))) {
+    return respond({ error: "rate_limited" }, 429, { "Retry-After": "60" });
+  }
+  const token = readBearerToken(request);
+  const accountId = token ? await authenticateWorkspaceToken(accounts, token) : undefined;
+  if (!accountId) return respond({ error: "unauthorized" }, 401);
+
+  const { searchParams } = new URL(request.url);
+  const key = workspaceKeySchema.safeParse(searchParams.get("key")?.toUpperCase());
+  const lookup = parseProjectLinkReference(searchParams.get("project") ?? "");
+  if (!key.success || !lookup) return respond({ error: "not_found" }, 404);
+
+  const candidates = await findWorkspacesByKeyOrAlias(db, accountId, key.data);
+  for (const candidate of candidates) {
+    try {
+      const rawJson = await workspaceStore.getByName(candidate.id).queryJson({
+        workspaceId: candidate.id,
+        accountId,
+        type: RESOLVE_PROJECT_LINK_QUERY,
+        payloadJson: JSON.stringify(lookup),
+        expectedRosterVersion: candidate.rosterVersion,
+      });
+      const reference: unknown = JSON.parse(rawJson);
+      if (reference === null) continue;
+      const match = resolvedProjectLinkSchema.parse({ workspaceId: candidate.id, reference });
+      return respond(match, 200);
+    } catch {
+      return respond({ error: "unavailable" }, 503);
+    }
+  }
+  return respond({ error: "not_found" }, 404);
 }
 
 async function readDocumentEditBody(request: Request): Promise<unknown> {
@@ -875,7 +933,12 @@ export async function handleWorkspacesApi(
     cloudStorage,
     expoAccessToken,
   } = deps;
-  const cors = new WebCors(config.webOrigin);
+  // The secure Desktop renderer connects directly to WorkspaceStore using its scoped Account token.
+  const corsOrigin =
+    request.headers.get("Origin") === DESKTOP_WORKBENCH_ORIGIN
+      ? DESKTOP_WORKBENCH_ORIGIN
+      : config.webOrigin;
+  const cors = new WebCors(corsOrigin);
   if (request.method === "OPTIONS") return cors.preflight(request, PREFLIGHT);
 
   const pathname = new URL(request.url).pathname;
@@ -884,6 +947,10 @@ export async function handleWorkspacesApi(
   }
   if (pathname === TASKS_SEARCH_PATH) {
     return handleSearchTasksApi(request, { db, accounts, workspaceStore }, cors);
+  }
+
+  if (pathname === PROJECTS_RESOLVE_PATH) {
+    return handleResolveProjectApi(request, { db, accounts, workspaceStore }, cors);
   }
 
   const attachmentRoute = readWorkspaceAttachmentRoute(pathname);

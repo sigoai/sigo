@@ -14,7 +14,8 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronsUpDown, UserX } from "lucide-react";
 import { useState } from "react";
 
-import { formatShortDueDate, formatTaskUpdatedTime } from "./task-glyphs.tsx";
+import { formatShortDueDate } from "./task-glyphs.tsx";
+import { WorkspaceActivityRow } from "./workspace-activity-row.tsx";
 
 // Task Activity system timeline matching DeskTaskDetail (Decision 0066, 0072, 0124; SIGO-654):
 // fetches & caches on demand via `listTaskEvents`, renders all system event kinds including
@@ -191,26 +192,29 @@ function ActivityEventRow({
   });
 
   return (
-    <li
-      data-slot="task-activity-row"
-      data-event-kind={event.kind}
-      className="flex items-start gap-2.5"
+    <WorkspaceActivityRow
+      slot="task-activity-row"
+      eventKind={event.kind}
+      createdAt={event.createdAt}
+      now={now}
+      marker={
+        line.kind === "owner-cleared" ? (
+          <span
+            aria-hidden="true"
+            className="grid size-5 flex-none place-items-center text-fg-subtle"
+          >
+            <UserX className="size-3.5" strokeWidth={1.5} />
+          </span>
+        ) : (
+          <span
+            aria-hidden="true"
+            className="grid size-5 flex-none place-items-center rounded-capsule bg-fill-strong text-caption font-semibold text-fg"
+          >
+            {line.actorLetter}
+          </span>
+        )
+      }
     >
-      {line.kind === "owner-cleared" ? (
-        <span
-          aria-hidden="true"
-          className="grid size-5 flex-none place-items-center text-fg-subtle"
-        >
-          <UserX className="size-3.5" strokeWidth={1.5} />
-        </span>
-      ) : (
-        <span
-          aria-hidden="true"
-          className="grid size-5 flex-none place-items-center rounded-capsule bg-fill-strong text-caption font-semibold text-fg"
-        >
-          {line.actorLetter}
-        </span>
-      )}
       <span className="min-w-0 flex-1 text-body leading-5 text-fg-muted">
         <strong className="font-semibold text-fg">{line.actor}</strong>
         {line.isFormerMember && (
@@ -231,10 +235,7 @@ function ActivityEventRow({
           </span>
         )}
       </span>
-      <span className="flex-none text-label leading-5 text-fg-subtle tabular-nums">
-        {formatTaskUpdatedTime(event.createdAt, now)}
-      </span>
-    </li>
+    </WorkspaceActivityRow>
   );
 }
 

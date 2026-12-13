@@ -1,0 +1,128 @@
+import { findLinkedProject, projectLinkReference } from "@sigo/workspaces/contract";
+import { useNavigate } from "@tanstack/react-router";
+import { useEffect } from "react";
+
+import { TaskUndoToast } from "../../tasks/task-undo-toast.tsx";
+import {
+  useOptionalWorkspaceTasksSession,
+  useWorkspaceTasksSession,
+} from "../../tasks/workspace-tasks-sync-context.tsx";
+import { projectLink } from "../workspaces-links.ts";
+import { WorkspacesLoading } from "../workspaces-status.tsx";
+import { NewProjectDialog } from "./new-project-dialog.tsx";
+import { ProjectDetail } from "./project-detail.tsx";
+import { NewProjectButton, ProjectList } from "./project-list.tsx";
+import {
+  emptyProjectMetrics,
+  isActiveProject,
+  useProjectTaskMetrics,
+  useWorkspaceProjects,
+} from "./workspace-projects.ts";
+
+export function WorkspaceNewProjectButton({ onClick }: { onClick: () => void }) {
+  const context = useOptionalWorkspaceTasksSession();
+  if (!context?.canMutate) return null;
+  return <NewProjectBarAction onClick={onClick} />;
+}
+
+function NewProjectBarAction({ onClick }: { onClick: () => void }) {
+  const { session, isHydrating } = useWorkspaceTasksSession();
+  const { items } = useWorkspaceProjects(session);
+  return !isHydrating && items.some(isActiveProject) ? (
+    <NewProjectButton onClick={onClick} />
+  ) : null;
+}
+
+interface WorkspaceProjectContentProps {
+  readonly reference: string | undefined;
+  readonly newOpen: boolean;
+  readonly closeNew: () => void;
+  readonly openNew: () => void;
+}
+
+export function WorkspaceProjectContent(props: WorkspaceProjectContentProps) {
+  const context = useOptionalWorkspaceTasksSession();
+  return context ? <LoadedProjects {...props} /> : <WorkspacesLoading />;
+}
+
+function LoadedProjects({ reference, newOpen, closeNew, openNew }: WorkspaceProjectContentProps) {
+  const context = useWorkspaceTasksSession();
+  const {
+    workspace,
+    session,
+    canMutate,
+    isHydrating,
+    isFirstLoad,
+    isOffline,
+    toastNotice,
+    undoLast,
+    dismissToast,
+  } = context;
+  const navigate = useNavigate();
+  const { items } = useWorkspaceProjects(session);
+  const active = items.filter(isActiveProject);
+  const metrics = useProjectTaskMetrics(session);
+  const project = reference ? findLinkedProject(items, reference) : undefined;
+  const canonical = project ? projectLinkReference(project) : undefined;
+  const waitingForConnection = isFirstLoad && isOffline;
+  const loading = isHydrating || (isFirstLoad && !waitingForConnection);
+
+  useEffect(() => {
+    if (reference && canonical && canonical !== reference) {
+      void navigate({ ...projectLink(workspace.id, canonical), replace: true });
+    }
+  }, [canonical, navigate, reference, workspace.id]);
+
+  return (
+    <>
+      {reference && project && (
+        <ProjectDetail
+          key={project.id}
+          project={project}
+          projects={active}
+          metrics={metrics.get(project.id) ?? emptyProjectMetrics}
+        />
+      )}
+      {reference &&
+        !project &&
+        (loading ? (
+          <WorkspacesLoading />
+        ) : (
+          <p role="status" className="m-5 text-fg-muted">
+            {waitingForConnection
+              ? "This Project will load when your connection is back."
+              : "This Project is unavailable."}
+          </p>
+        ))}
+      {!reference && active.length === 0 && loading && <WorkspacesLoading />}
+      {!reference && active.length === 0 && waitingForConnection && (
+        <p role="status" className="m-5 text-fg-muted">
+          Projects will load when your connection is back.
+        </p>
+      )}
+      {!reference && ((!loading && !waitingForConnection) || active.length > 0) && (
+        <ProjectList
+          projects={active}
+          workspaceId={workspace.id}
+          workspaceName={workspace.name}
+          members={context.members}
+          metrics={metrics}
+          onNew={canMutate ? openNew : undefined}
+        />
+      )}
+      {newOpen && canMutate && !reference && (
+        <NewProjectDialog
+          projects={active}
+          onClose={closeNew}
+          onCreate={(created) => {
+            closeNew();
+            void navigate(projectLink(workspace.id, created));
+          }}
+        />
+      )}
+      {toastNotice && (
+        <TaskUndoToast notice={toastNotice} onUndo={undoLast} onDismiss={dismissToast} />
+      )}
+    </>
+  );
+}

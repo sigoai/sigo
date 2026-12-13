@@ -65,6 +65,8 @@ export function optimisticTaskRows(
         ...(input.dueDate !== undefined && { dueDate: input.dueDate }),
         ...(input.projectId !== undefined && { projectId: input.projectId }),
         ...(input.parentTaskId !== undefined && { parentTaskId: input.parentTaskId }),
+        ...(input.parentTaskId &&
+          input.parentTaskId !== current.parentTaskId && { projectId: null }),
         updatedAt: entry.queued_at,
       });
     }

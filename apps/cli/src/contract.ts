@@ -10,11 +10,17 @@ import {
   replicaTaskListRowSchema,
   workspaceReplicaAge,
 } from "@sigo/host-daemon/workspace-replica-contract";
-import { taskCommentSchema, taskRowSchema, taskStatusRowSchema } from "@sigo/tasks/contract";
+import {
+  taskCommentSchema,
+  taskRowSchema,
+  taskStatusRowSchema,
+  taskViewProjectContextFields,
+} from "@sigo/tasks/contract";
 import {
   workspaceDocumentListItemSchema,
   workspaceDocumentSchema,
-  workspaceProjectSchema,
+  canonicalWorkspaceProjectSchema,
+  projectProgressSchema,
   workspaceSchema,
 } from "@sigo/workspaces/contract";
 import { z } from "zod";
@@ -174,6 +180,7 @@ export const cliOutputSchema = z.discriminatedUnion("type", [
     task: taskRowSchema,
     status: taskStatusRowSchema.nullable(),
     comments: z.array(taskCommentSchema).optional(),
+    ...taskViewProjectContextFields,
     cache: workspaceReplicaAge.nullable(),
   }),
   z.strictObject({
@@ -218,24 +225,25 @@ export const cliOutputSchema = z.discriminatedUnion("type", [
     ...envelope,
     type: z.literal("project_list"),
     workspace: workspaceSchema,
-    projects: z.array(workspaceProjectSchema),
+    projects: z.array(canonicalWorkspaceProjectSchema),
     cache: workspaceReplicaAge.nullable(),
   }),
   z.strictObject({
     ...envelope,
     type: z.literal("project_view"),
     workspace: workspaceSchema,
-    project: workspaceProjectSchema,
+    project: canonicalWorkspaceProjectSchema,
+    progress: projectProgressSchema.optional(),
     cache: workspaceReplicaAge.nullable(),
   }),
   z.strictObject({
     ...envelope,
     type: z.literal("project_write"),
-    operation: z.enum(["create", "edit"]),
+    operation: z.enum(["create", "edit", "delete", "restore"]),
     id: z.uuid(),
     mutationId: z.uuid(),
     queued: z.boolean(),
-    project: workspaceProjectSchema.optional(),
+    project: canonicalWorkspaceProjectSchema.optional(),
   }),
   z.strictObject({ ...envelope, type: z.literal("logout") }),
   z.strictObject({ ...envelope, type: z.literal("computer_link"), account }),

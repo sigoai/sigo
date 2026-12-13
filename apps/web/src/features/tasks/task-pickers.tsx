@@ -200,6 +200,7 @@ export function TaskPriorityPicker({
 }
 
 export interface TaskOwnerPickerProps {
+  readonly labelKind?: "Owner" | "Lead";
   readonly value: string | null;
   readonly members: readonly WorkspaceMember[];
   readonly onChange: (ownerId: string | null) => void;
@@ -213,6 +214,7 @@ export interface TaskOwnerPickerProps {
 
 export function TaskOwnerPicker({
   value,
+  labelKind = "Owner",
   members,
   onChange,
   open,
@@ -243,17 +245,20 @@ export function TaskOwnerPicker({
     >
       <DropdownMenuTrigger asChild>
         {trigger ?? (
-          <button
-            type="button"
-            aria-label={`Owner: ${label}`}
-            className={cn(CHIP_TRIGGER_CLASS, className)}
-          >
+          <button type="button" className={cn(CHIP_TRIGGER_CLASS, className)}>
             <TaskOwnerAvatar name={selectedMember?.name} size="xs" withRole={false} />
-            <span className="max-w-32 truncate">{label}</span>
+            <span className="sr-only">{`${labelKind}: ${label}`}</span>
+            <span aria-hidden="true" className="max-w-32 truncate">
+              {label}
+            </span>
           </button>
         )}
       </DropdownMenuTrigger>
-      <DropdownMenuContent align={align} aria-label="Assign Task owner" className="w-56">
+      <DropdownMenuContent
+        align={align}
+        aria-label={labelKind === "Lead" ? "Assign Project lead" : "Assign Task owner"}
+        className="w-56"
+      >
         <DropdownMenuItem onSelect={() => onChange(null)} className="flex items-center gap-2">
           <TaskOwnerAvatar name={null} size="xs" withRole={false} />
           <span className="flex-1 text-fg-muted">Unassigned</span>
@@ -282,6 +287,7 @@ export function TaskOwnerPicker({
 }
 
 export interface TaskDueDatePickerProps {
+  readonly labelKind?: "Due date" | "Target date";
   readonly value: string | null;
   readonly onChange: (dueDate: string | null) => void;
   readonly open?: boolean | undefined;
@@ -295,6 +301,7 @@ export interface TaskDueDatePickerProps {
 
 export function TaskDueDatePicker({
   value,
+  labelKind = "Due date",
   onChange,
   open,
   onOpenChange,
@@ -307,7 +314,7 @@ export function TaskDueDatePicker({
   const [fallbackNow] = useState(() => Date.now());
   const referenceNow = now ?? fallbackNow;
   const urgency = classifyTaskDueDate(value, referenceNow);
-  const label = value ? formatShortDueDate(value) : "Due date";
+  const label = value ? formatShortDueDate(value) : labelKind;
 
   if (readOnly) {
     return (
@@ -319,7 +326,7 @@ export function TaskDueDatePicker({
         )}
       >
         <CalendarIcon aria-hidden="true" className="size-3" />
-        <span>{value ? label : "No due date"}</span>
+        <span>{value ? label : `No ${labelKind.toLowerCase()}`}</span>
       </span>
     );
   }
@@ -342,7 +349,7 @@ export function TaskDueDatePicker({
         {trigger ?? (
           <button
             type="button"
-            aria-label={value ? `Due date: ${label}` : "Due date"}
+            aria-label={value ? `${labelKind}: ${label}` : labelKind}
             className={cn(
               CHIP_TRIGGER_CLASS,
               urgency === "overdue" && "text-status-attention",
@@ -354,7 +361,7 @@ export function TaskDueDatePicker({
           </button>
         )}
       </PopoverTrigger>
-      <PopoverContent align={align} aria-label="Due date" className="w-auto p-2">
+      <PopoverContent align={align} aria-label={labelKind} className="w-auto p-2">
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap items-center gap-1 px-1 pt-1">
             <button

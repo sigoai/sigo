@@ -1,7 +1,7 @@
 import { officialWebOriginForService } from "@sigo/accounts/contract";
 import { tasksCollectionDescriptor } from "@sigo/tasks/client";
 import { formatTaskIdentifier } from "@sigo/tasks/contract";
-import { workspaceBrowserSearch } from "@sigo/workspaces/contract";
+import { workspaceBrowserSearch, type WorkspaceBrowserResource } from "@sigo/workspaces/contract";
 import type { WorkspaceSyncSession } from "@sigo/workspaces/headless";
 
 export {
@@ -129,6 +129,23 @@ export function buildTaskShareUrl(
     readonly webOrigin?: string | undefined;
   },
 ): string {
+  return buildWorkspaceResourceShareUrl(
+    currentHref,
+    workspaceId,
+    { kind: "task", id: identifier },
+    options,
+  );
+}
+
+export function buildWorkspaceResourceShareUrl(
+  currentHref: string,
+  workspaceId: string,
+  resource: WorkspaceBrowserResource,
+  options?: {
+    readonly serviceOrigin?: string | undefined;
+    readonly webOrigin?: string | undefined;
+  },
+): string {
   const current = new URL(currentHref);
   const isHttpWeb = current.protocol === "http:" || current.protocol === "https:";
   const url = isHttpWeb
@@ -146,14 +163,12 @@ export function buildTaskShareUrl(
     }
   }
 
-  for (const [key, value] of Object.entries(
-    workspaceBrowserSearch(workspaceId, { kind: "task", id: identifier }),
-  ))
+  for (const key of ["workspaceSettings", "tab", "task", "page", "project", "design"]) {
+    url.searchParams.delete(key);
+  }
+  for (const [key, value] of Object.entries(workspaceBrowserSearch(workspaceId, resource))) {
     url.searchParams.set(key, value);
-  url.searchParams.delete("workspaceSettings");
-  url.searchParams.delete("page");
-  url.searchParams.delete("project");
-  url.searchParams.delete("design");
+  }
   return url.href;
 }
 

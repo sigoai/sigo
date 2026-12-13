@@ -55,7 +55,7 @@ const entryRow: z.ZodType<OutboxEntry> = z.object({
 export type MutationOutcome =
   | { status: "pending" }
   | { status: "confirmed"; seq: number; result: unknown }
-  | { status: "rejected"; code: MutationFailure };
+  | { status: "rejected"; code: MutationFailure; message?: string };
 
 export function enqueueMutation(
   tx: SqliteExecutor,
@@ -123,7 +123,11 @@ export function finishMutation(
      WHERE scope_id = ? AND workspace_id = ? AND mutation_id = ? AND finished_at IS NULL`,
     Date.now(),
     result.status === "confirmed" ? result.seq : null,
-    result.status === "confirmed" ? JSON.stringify(result.result ?? null) : null,
+    result.status === "confirmed"
+      ? JSON.stringify(result.result ?? null)
+      : result.message === undefined
+        ? null
+        : JSON.stringify(result.message),
     result.status === "rejected" ? result.code : null,
     scope,
     entry.workspace_id,
@@ -145,7 +149,13 @@ export function mutationOutcome(
   );
   if (!raw) return;
   const row = entryRow.parse(raw);
-  if (row.error_code !== null) return { status: "rejected", code: row.error_code };
+  if (row.error_code !== null) {
+    return {
+      status: "rejected",
+      code: row.error_code,
+      ...(typeof row.result === "string" && { message: row.result }),
+    };
+  }
   if (row.ack_seq !== null) return { status: "confirmed", seq: row.ack_seq, result: row.result };
   return { status: "pending" };
 }

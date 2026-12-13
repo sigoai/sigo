@@ -35,6 +35,22 @@ function makeTask(overrides: Partial<TaskRow> & { readonly id: string }): TaskRo
 describe("Task local query engine", () => {
   const now = Date.UTC(2026, 11, 11, 12, 0, 0); // 2026-12-11
 
+  it("filters root and nested Tasks by their effective Project", () => {
+    const result = queryTasks({
+      tasks: [
+        makeTask({ id: "root", projectId: "p" }),
+        makeTask({ id: "child", parentTaskId: "root", projectId: "p" }),
+        makeTask({ id: "other", projectId: "q" }),
+      ],
+      filters: { projectIds: ["p"] },
+      now,
+    });
+    expect(result.groups.flatMap(({ tasks }) => tasks.map(({ id }) => id))).toEqual([
+      "root",
+      "child",
+    ]);
+  });
+
   it("groups by category in Started -> Unstarted -> Backlog -> folded Completed/Canceled order and sorts by priority within groups", () => {
     const tasks: TaskRow[] = [
       makeTask({

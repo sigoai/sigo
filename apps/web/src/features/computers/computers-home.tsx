@@ -5,6 +5,7 @@ import { accountSessionQuery } from "../account/account-session.ts";
 import { MissingService } from "../account/account-states.tsx";
 import { BrowserAccountServiceContext } from "../account/account-transport.ts";
 import { selectedService } from "../account/service-choice.ts";
+import { StandaloneProjectCommandPalette } from "../workspaces/projects/project-command-search.tsx";
 import { linkedWorkspaceResource } from "../workspaces/workspaces-links.ts";
 import { WorkspacesView } from "../workspaces/workspaces-view.tsx";
 import { MyComputersPage } from "./my-computers-page.tsx";
@@ -32,7 +33,9 @@ function SignedInHome({ service }: { service: URL }) {
             requested={search.workspaces}
             settings={search.workspaceSettings}
             resource={linkedWorkspaceResource(search)}
+            tab={search.tab}
           />
+          <StandaloneProjectCommandPalette />
         </BrowserAccountServiceContext>
       </main>
     );

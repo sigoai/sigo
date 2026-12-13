@@ -273,6 +273,68 @@ describe.each(localDrivers)("$name SQLite store", ({ name, open }) => {
     }
   });
 
+  test("allows the exact primary table during migration and on subsequent startup", () => {
+    const store = open(":memory:");
+    try {
+      const migrationSet: NamespaceMigrationSet = {
+        namespace: "tasks",
+        prefix: "task_",
+        primaryTable: "tasks",
+        migrations: [
+          { version: 1, name: "init", sql: "CREATE TABLE tasks (id TEXT PRIMARY KEY);" },
+          {
+            version: 2,
+            name: "invalid_index",
+            sql: "CREATE INDEX tasks_by_id ON tasks (id);",
+          },
+        ],
+      };
+
+      expect(() => runNamespaceMigrations(store, [migrationSet])).toThrow(/index:tasks_by_id/);
+      const valid = { ...migrationSet, migrations: migrationSet.migrations.slice(0, 1) };
+      expect(runNamespaceMigrations(store, [valid]).applied).toEqual([]);
+
+      store.exec("CREATE TABLE tasks_archive (id TEXT PRIMARY KEY);");
+      expect(() => runNamespaceMigrations(store, [valid])).toThrow(/table:tasks_archive/);
+    } finally {
+      store.close();
+    }
+  });
+
+  test.each(["", "0tasks", "Tasks", "workspace-tasks", "sqlite_tasks", "schema_migrations"])(
+    "rejects the invalid primary table name %j",
+    (primaryTable) => {
+      const store = open(":memory:");
+      try {
+        expect(() =>
+          runNamespaceMigrations(store, [
+            { namespace: "tasks", prefix: "task_", primaryTable, migrations: [] },
+          ]),
+        ).toThrow(/Invalid SQLite primary table/);
+      } finally {
+        store.close();
+      }
+    },
+  );
+
+  test.each([
+    ["tasks", "tasks"],
+    ["project_tasks", "projects"],
+    ["tasks", "task_projects"],
+  ])("rejects overlapping ownership for %s and %s", (taskTable, projectTable) => {
+    const store = open(":memory:");
+    try {
+      expect(() =>
+        runNamespaceMigrations(store, [
+          { namespace: "tasks", prefix: "task_", primaryTable: taskTable, migrations: [] },
+          { namespace: "projects", prefix: "project_", primaryTable: projectTable, migrations: [] },
+        ]),
+      ).toThrow(/Overlapping SQLite/);
+    } finally {
+      store.close();
+    }
+  });
+
   test("rejects overlapping prefixes and stray unowned tables at startup", () => {
     const store = open(":memory:");
     try {

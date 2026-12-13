@@ -1,5 +1,6 @@
 import {
   listAppliedMigrations,
+  listSchemaObjects,
   openNodeSqliteStore,
   runNamespaceMigrations,
 } from "@sigo/sqlite-store";
@@ -151,15 +152,23 @@ describe("Task SQLite v3 upgrade", () => {
           `);
         }
 
+        const originalTasks = store.all("SELECT * FROM task_items");
         const kernel = new WorkspaceStoreKernel({ store, modules: [createTasksWorkspaceModule()] });
         kernel.ensureMigrated();
 
         expect(listAppliedMigrations(store, "tasks").map(({ version }) => version)).toEqual([
-          1, 2, 3, 4,
+          1, 2, 3, 4, 5, 6,
         ]);
-        expect(store.get("SELECT title FROM task_items WHERE id = 'task-1'")).toEqual({
-          title: "Original Task",
-        });
+        expect(store.all("SELECT * FROM tasks")).toEqual(originalTasks);
+        const objects = listSchemaObjects(store).map(({ name }) => name);
+        expect(objects).toEqual(
+          expect.arrayContaining([
+            "task_deleted_number_idx",
+            "task_owner_idx",
+            "task_deleted_at_idx",
+          ]),
+        );
+        expect(objects.filter((name) => name.startsWith("task_items"))).toEqual([]);
         expect(
           store.get(`
             SELECT note, previous_owner_name, next_owner_name FROM task_events WHERE id = 'event-1'
@@ -177,6 +186,8 @@ describe("Task SQLite v3 upgrade", () => {
             allowUnregisteredObjects: true,
           }).applied,
         ).toEqual([]);
+        store.run("DELETE FROM tasks WHERE id = 'task-1'");
+        expect(store.all("SELECT body FROM task_comments")).toEqual([]);
       } finally {
         store.close();
       }
@@ -263,7 +274,6 @@ describe("createTasksWorkspaceModule", () => {
           dueDate: "2026-12-20",
           descriptionSource: "markdown",
           descriptionMarkdown: "- [ ] Acceptance check",
-          projectId: "proj-1",
           parentTaskId: "task-1",
         },
       });
@@ -277,7 +287,7 @@ describe("createTasksWorkspaceModule", () => {
         dueDate: "2026-12-20",
         descriptionSource: "markdown",
         descriptionMarkdown: "- [ ] Acceptance check",
-        projectId: "proj-1",
+        projectId: null,
         parentTaskId: "task-1",
       });
     } finally {

@@ -8,17 +8,22 @@ import {
   type TaskPriority,
   type TaskStatusRow,
 } from "@sigo/tasks/contract";
-import type { WorkspaceMember } from "@sigo/workspaces/contract";
-import { Check, ChevronDown, X } from "lucide-react";
+import type { WorkspaceMember, WorkspaceProject } from "@sigo/workspaces/contract";
+import { Check, ChevronDown, ListFilter, SlidersHorizontal, X } from "lucide-react";
+import { useState } from "react";
 
 import {
   cn,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "../../ui/index.ts";
 import { TaskOwnerAvatar, TaskPriorityIcon, TaskStatusGlyph } from "./task-glyphs.tsx";
+import { TaskProjectPicker } from "./task-project-picker.tsx";
 
 // Task list header (`My tasks` / `All tasks`) and filter bar (`Owner`, `Status`, `Priority`, `Due date`)
 // matching DeskTaskList and Decision 0124 v1 scope.
@@ -46,9 +51,13 @@ export function hasActiveTaskFilters(filters: TaskListFilters): boolean {
     (filters.statusIds !== undefined && filters.statusIds.length > 0) ||
     (filters.priorities !== undefined && filters.priorities.length > 0) ||
     (filters.ownerIds !== undefined && filters.ownerIds.length > 0) ||
-    filters.dueDate !== undefined
+    filters.dueDate !== undefined ||
+    Boolean(filters.projectIds?.length)
   );
 }
+
+export type TaskGrouping = "status" | "project";
+export type TaskLayout = "list" | "kanban";
 
 export interface TaskListToolbarProps {
   readonly scope: TaskListScope;
@@ -59,6 +68,11 @@ export interface TaskListToolbarProps {
   readonly statuses: readonly TaskStatusRow[];
   readonly members: readonly WorkspaceMember[];
   readonly openCount: number;
+  readonly projects: readonly WorkspaceProject[];
+  readonly grouping: TaskGrouping;
+  readonly onGroupingChange: (grouping: TaskGrouping) => void;
+  readonly projectLayout?: TaskLayout | undefined;
+  readonly onLayoutChange: (layout: TaskLayout) => void;
 }
 
 export function TaskListToolbar({
@@ -70,7 +84,13 @@ export function TaskListToolbar({
   statuses,
   members,
   openCount,
+  projects,
+  grouping,
+  onGroupingChange,
+  projectLayout,
+  onLayoutChange,
 }: TaskListToolbarProps) {
+  const [projectFiltersOpen, setProjectFiltersOpen] = useState(false);
   const eligibleOwners = members.filter((member) => canBeTaskOwner(member.role));
   const ownerCount = filters.ownerIds?.length ?? 0;
   const statusCount = filters.statusIds?.length ?? 0;
@@ -119,10 +139,49 @@ export function TaskListToolbar({
         </header>
       )}
 
+      {projectLayout && (
+        <div className="flex h-11 flex-none items-center gap-1.5 px-1">
+          <div
+            role="radiogroup"
+            aria-label="Layout"
+            className="flex h-7 items-center gap-0.5 rounded-capsule bg-fill-regular p-0.5"
+          >
+            {(["list", "kanban"] as const).map((layout) => (
+              <button
+                key={layout}
+                type="button"
+                role="radio"
+                aria-checked={projectLayout === layout}
+                className={cn(
+                  "h-6 cursor-pointer rounded-capsule border-0 px-2.5 text-label outline-none focus-visible:ring-2 focus-visible:ring-line-focus",
+                  projectLayout === layout
+                    ? "bg-fill-segment-on font-semibold text-fg"
+                    : "bg-transparent text-fg-muted hover:text-fg",
+                )}
+                onClick={() => onLayoutChange(layout)}
+              >
+                {layout === "list" ? "List" : "Kanban"}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            aria-expanded={projectFiltersOpen}
+            className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-inner border-0 bg-transparent px-2.5 text-label text-fg-muted hover:bg-fill-regular focus-visible:ring-2 focus-visible:ring-line-focus"
+            onClick={() => setProjectFiltersOpen(!projectFiltersOpen)}
+          >
+            <ListFilter aria-hidden="true" className="size-3.5" />
+            Filter
+          </button>
+        </div>
+      )}
       <div
         role="toolbar"
         aria-label="Filters"
-        className="flex h-10 flex-none items-center gap-1.5 pr-3 pl-4"
+        className={cn(
+          "flex h-10 flex-none items-center gap-1.5 pr-3 pl-4",
+          projectLayout && !projectFiltersOpen && "hidden",
+        )}
       >
         {/* Owner filter */}
         <DropdownMenu>
@@ -301,6 +360,16 @@ export function TaskListToolbar({
           </DropdownMenuContent>
         </DropdownMenu>
 
+        {!projectLayout && projects.length > 0 && (
+          <TaskProjectPicker
+            projects={projects}
+            projectId={filters.projectIds?.[0] ?? null}
+            onChange={(id) => onFiltersChange({ ...filters, projectIds: id ? [id] : undefined })}
+            emptyLabel="Any Project"
+            keepOpenOnSelect
+          />
+        )}
+
         {filtersActive && (
           <button
             type="button"
@@ -316,6 +385,39 @@ export function TaskListToolbar({
         <span className="pr-1 text-label text-fg-subtle tabular-nums">
           {String(openCount)} open
         </span>
+        {!projectLayout && (projects.length > 0 || grouping === "project") && (
+          <DropdownMenu modal={false}>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                aria-label="Display"
+                className={cn(
+                  FILTER_CHIP_CLASS,
+                  "bg-fill-regular text-fg-muted hover:bg-fill-hover",
+                )}
+              >
+                <SlidersHorizontal aria-hidden="true" className="size-3.5" />
+                Display
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" aria-label="Display">
+              <DropdownMenuLabel>Group by</DropdownMenuLabel>
+              <DropdownMenuRadioGroup
+                value={grouping}
+                onValueChange={(value) =>
+                  onGroupingChange(value === "project" ? "project" : "status")
+                }
+              >
+                <DropdownMenuRadioItem value="status" onSelect={(event) => event.preventDefault()}>
+                  Status
+                </DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="project" onSelect={(event) => event.preventDefault()}>
+                  Project
+                </DropdownMenuRadioItem>
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
       </div>
     </>
   );
