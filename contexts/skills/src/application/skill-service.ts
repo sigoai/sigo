@@ -1,13 +1,8 @@
 import type { SqliteExecutor } from "@sigo/sqlite-store";
 
 import {
-  formatSkillMarkdown,
-  getOfficialSkill,
-  isOfficialSkillSlug,
-  normalizeSkillSlug,
   OFFICIAL_SKILLS,
   officialSkillForPreset,
-  parseSkillMarkdown,
   type CascadeRevocationPreview,
   type CascadeRevocationResult,
   type ExportSkillResponse,
@@ -26,21 +21,19 @@ import {
   type SkillVersionRecord,
   type ToggleSkillRequest,
 } from "../contract.ts";
+import { buildSkillCatalog, type BuildSkillCatalogOptions } from "../domain/catalog.ts";
+import type { RunSkillMountResult, SkillFileStore } from "../infrastructure/skill-file-store.ts";
+import type { SkillStore, StoredSkillRow } from "../infrastructure/skill-store.ts";
+import { createSkillSaveMethods } from "./skill-service-save.ts";
 import {
-  buildSkillCatalog,
-  isSkillCatalogEligible,
-  type BuildSkillCatalogOptions,
-} from "../domain/catalog.ts";
-import type {
-  RunSkillMountResult,
-  SkillFileStore,
-  CheckoutSkillRecord,
-} from "../infrastructure/skill-file-store.ts";
-import type {
-  BotSkillBindingRow,
-  SkillStore,
-  StoredSkillRow,
-} from "../infrastructure/skill-store.ts";
+  bindingMapFor,
+  toCheckoutDetail,
+  toCheckoutSummary,
+  toOfficialDetail,
+  toOfficialSummary,
+  toStoredSummary,
+} from "./skill-service-summaries.ts";
+import { createSkillTransferMethods } from "./skill-service-transfer.ts";
 
 export type SkillServiceErrorCode =
   | "skill_not_found"
@@ -152,128 +145,6 @@ export interface SkillService {
     targetBotId?: string,
     tx?: SqliteExecutor,
   ): { readonly importedCount: number; readonly boundCount: number };
-}
-
-function bindingMapFor(bindings: readonly BotSkillBindingRow[]): Map<string, boolean> {
-  return new Map(bindings.map((row) => [row.skillRef, row.enabled]));
-}
-
-function toOfficialSummary(
-  def: OfficialSkillDefinition,
-  botBindings?: ReadonlyMap<string, boolean>,
-): SkillSummary {
-  const enabledForBot = botBindings ? botBindings.get(def.id) === true : true;
-  const base = {
-    id: def.id,
-    slug: def.slug,
-    name: def.name,
-    description: def.description,
-    userAuthoredDescription: true,
-    sourceKind: "official" as const,
-    trustStatus: "trusted" as const,
-    tainted: false,
-    officialVersion: def.version,
-    enabled: true,
-    enabledForBot,
-    activeVersionNumber: 1,
-    versionCount: 1,
-    referenceCount: def.references.length,
-    readOnly: true,
-    createdAt: 0,
-    updatedAt: 0,
-  };
-  return {
-    ...base,
-    inCatalog: isSkillCatalogEligible(base),
-  };
-}
-
-function toOfficialDetail(
-  def: OfficialSkillDefinition,
-  botBindings?: ReadonlyMap<string, boolean>,
-): SkillDetail {
-  return {
-    ...toOfficialSummary(def, botBindings),
-    skillMarkdown: def.skillMarkdown,
-    references: def.references,
-    versions: [],
-  };
-}
-
-function toCheckoutSummary(record: CheckoutSkillRecord): SkillSummary {
-  const base = {
-    id: record.id,
-    slug: record.slug,
-    name: record.name,
-    description: record.description,
-    userAuthoredDescription: true,
-    sourceKind: "checkout" as const,
-    trustStatus: "trusted" as const,
-    tainted: false,
-    enabled: true,
-    enabledForBot: true,
-    activeVersionNumber: 1,
-    versionCount: 1,
-    referenceCount: record.references.length,
-    readOnly: true,
-    checkoutPath: record.checkoutPath,
-    createdAt: record.updatedAt,
-    updatedAt: record.updatedAt,
-  };
-  return {
-    ...base,
-    inCatalog: isSkillCatalogEligible(base),
-  };
-}
-
-function toCheckoutDetail(record: CheckoutSkillRecord): SkillDetail {
-  return {
-    ...toCheckoutSummary(record),
-    skillMarkdown: record.skillMarkdown,
-    references: record.references,
-    versions: [],
-  };
-}
-
-function toStoredSummary(
-  row: StoredSkillRow,
-  versions: readonly SkillVersionRecord[],
-  botBindings?: ReadonlyMap<string, boolean>,
-): SkillSummary {
-  const activeVersion = row.activeVersionId
-    ? versions.find((v) => v.id === row.activeVersionId)
-    : versions[0];
-  // Persisted environment skills default to enabledForBot=true unless explicitly unbound for that Bot.
-  const refKey = `skill:${row.id}`;
-  const explicitBinding = botBindings?.get(refKey);
-  const enabledForBot = explicitBinding === undefined ? row.enabled : explicitBinding;
-  const base = {
-    id: row.id,
-    slug: row.slug,
-    name: row.name,
-    description: row.description,
-    userAuthoredDescription: row.userAuthoredDescription,
-    sourceKind: row.sourceKind,
-    trustStatus: row.tainted ? ("untrusted" as const) : ("trusted" as const),
-    tainted: row.tainted,
-    ...(row.taintSource !== undefined && { taintSource: row.taintSource }),
-    ...(row.forkedFromOfficialSlug !== undefined && {
-      forkedFromOfficialSlug: row.forkedFromOfficialSlug,
-    }),
-    enabled: row.enabled,
-    enabledForBot,
-    ...(row.activeVersionId !== undefined && { activeVersionId: row.activeVersionId }),
-    activeVersionNumber: row.activeVersionNumber,
-    versionCount: versions.length,
-    referenceCount: activeVersion?.references.length ?? 0,
-    readOnly: false,
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
-  };
-  return {
-    ...base,
-    inCatalog: isSkillCatalogEligible(base),
-  };
 }
 
 /** Authoritative `@sigo/skills` application service (ADR-0031, SIGO-375). */
@@ -429,355 +300,6 @@ export function createSkillService(options: SkillServiceOptions): SkillService {
     return buildSkillCatalog(skills, buildOpts);
   }
 
-  function saveSkill(input: SaveSkillRequest): SaveSkillResponse {
-    if (isOfficialSkillSlug(input.slug)) {
-      throw new SkillServiceError(
-        "official_skill_read_only",
-        `Official skill "${input.slug}" is read-only. Fork it into an editable skill first.`,
-      );
-    }
-    const timestamp = clock();
-    const existing = options.store.getSkillBySlug(input.slug);
-    const skillMarkdown = formatSkillMarkdown({
-      name: input.name,
-      description: input.description,
-      body: input.body,
-    });
-    const references = input.references ?? [];
-
-    const committed = options.store.sqlite.transaction((tx) => {
-      const res = options.store.commitSkillVersion(
-        {
-          slug: input.slug,
-          name: input.name,
-          description: input.description,
-          userAuthoredDescription: input.userAuthoredDescription ?? true,
-          skillMarkdown,
-          references,
-          sourceKind: existing?.sourceKind ?? "user",
-          tainted: existing?.tainted ?? false,
-          ...(existing?.taintSource !== undefined && { taintSource: existing.taintSource }),
-          createdBy: "user",
-          now: timestamp,
-        },
-        tx,
-      );
-      if (input.botId) {
-        options.store.setBotBinding(input.botId, `skill:${res.skill.id}`, true, timestamp, tx);
-      }
-      return res;
-    });
-
-    syncStoredSkillToDisk(committed.skill);
-    const botBindings = input.botId
-      ? bindingMapFor(options.store.listBotBindings(input.botId))
-      : undefined;
-    return {
-      skill: toStoredDetail(committed.skill, botBindings),
-      version: committed.version,
-    };
-  }
-
-  function saveSkillFromTurn(input: SaveSkillFromTurnInput): SaveSkillResponse {
-    if (isOfficialSkillSlug(input.slug)) {
-      throw new SkillServiceError(
-        "official_skill_read_only",
-        `Official skill "${input.slug}" cannot be overwritten directly; fork it under a new slug.`,
-      );
-    }
-    const timestamp = clock();
-    const existing = options.store.getSkillBySlug(input.slug);
-    const skillMarkdown = formatSkillMarkdown({
-      name: input.name,
-      description: input.description,
-      body: input.body,
-    });
-    const references = input.references ?? [];
-    const isTainted = input.tainted || existing?.tainted === true;
-
-    const committed = options.store.sqlite.transaction((tx) => {
-      const res = options.store.commitSkillVersion(
-        {
-          slug: input.slug,
-          name: input.name,
-          description: input.description,
-          // Tainted-turn skills MUST NOT enter SkillCatalog until the user authors a description.
-          userAuthoredDescription: isTainted ? (input.userAuthoredDescription ?? false) : true,
-          skillMarkdown,
-          references,
-          sourceKind: isTainted ? "tainted_turn" : (existing?.sourceKind ?? "user"),
-          tainted: isTainted,
-          ...(isTainted && {
-            taintSource: input.taintSource ?? existing?.taintSource ?? "tainted_turn",
-          }),
-          ...(input.originTurnId !== undefined && { originTurnId: input.originTurnId }),
-          ...(input.derivedFromSkillId !== undefined && {
-            derivedFromSkillId: input.derivedFromSkillId,
-          }),
-          ...(input.derivedFromVersionId !== undefined && {
-            derivedFromVersionId: input.derivedFromVersionId,
-          }),
-          createdBy: "bot",
-          now: timestamp,
-        },
-        tx,
-      );
-      options.store.setBotBinding(input.botId, `skill:${res.skill.id}`, true, timestamp, tx);
-      return res;
-    });
-
-    syncStoredSkillToDisk(committed.skill);
-    const botBindings = bindingMapFor(options.store.listBotBindings(input.botId));
-    return {
-      skill: toStoredDetail(committed.skill, botBindings),
-      version: committed.version,
-    };
-  }
-
-  function forkOfficialSkill(input: ForkOfficialSkillRequest): ForkOfficialSkillResponse {
-    const official = findOfficial(input.officialSlug) ?? getOfficialSkill(input.officialSlug);
-    if (!official) {
-      throw new SkillServiceError(
-        "skill_not_found",
-        `Official skill "${input.officialSlug}" not found.`,
-      );
-    }
-
-    let targetSlug = input.newSlug ?? `${official.slug}-custom`;
-    if (isOfficialSkillSlug(targetSlug)) {
-      throw new SkillServiceError(
-        "slug_conflict",
-        `Cannot fork into reserved Official skill slug "${targetSlug}".`,
-      );
-    }
-    // Auto-disambiguate default fork slug if user clicks Fork multiple times without specifying newSlug.
-    if (!input.newSlug && options.store.getSkillBySlug(targetSlug)) {
-      let suffix = 2;
-      while (options.store.getSkillBySlug(`${official.slug}-custom-${suffix}`)) {
-        suffix += 1;
-      }
-      targetSlug = `${official.slug}-custom-${suffix}`;
-    } else if (options.store.getSkillBySlug(targetSlug)) {
-      throw new SkillServiceError("slug_conflict", `Skill "${targetSlug}" already exists.`);
-    }
-
-    const timestamp = clock();
-    const forkName = input.name?.trim() || `${official.name} (Custom)`;
-    const parsedOfficial = parseSkillMarkdown(official.skillMarkdown);
-    const skillMarkdown = formatSkillMarkdown({
-      name: forkName,
-      description: official.description,
-      body: parsedOfficial.body,
-      version: official.version,
-    });
-
-    const committed = options.store.sqlite.transaction((tx) => {
-      const res = options.store.commitSkillVersion(
-        {
-          slug: targetSlug,
-          name: forkName,
-          description: official.description,
-          userAuthoredDescription: true,
-          skillMarkdown,
-          references: official.references,
-          sourceKind: "user",
-          tainted: false,
-          forkedFromOfficialSlug: official.slug,
-          createdBy: "user",
-          now: timestamp,
-        },
-        tx,
-      );
-      if (input.botId) {
-        options.store.setBotBinding(input.botId, `skill:${res.skill.id}`, true, timestamp, tx);
-        // Disable the Official reference for this Bot so the editable fork supersedes it cleanly.
-        options.store.setBotBinding(input.botId, official.id, false, timestamp, tx);
-      }
-      return res;
-    });
-
-    syncStoredSkillToDisk(committed.skill);
-    const botBindings = input.botId
-      ? bindingMapFor(options.store.listBotBindings(input.botId))
-      : undefined;
-    return {
-      skill: toStoredDetail(committed.skill, botBindings),
-      version: committed.version,
-    };
-  }
-
-  function toggleSkill(input: ToggleSkillRequest): SkillSummary {
-    const timestamp = clock();
-    const official = findOfficial(input.skillRef);
-    if (official) {
-      if (!input.botId) {
-        throw new SkillServiceError(
-          "invalid_request",
-          "Enabling or disabling an Official skill requires a botId.",
-        );
-      }
-      options.store.setBotBinding(input.botId, official.id, input.enabled, timestamp);
-      const botBindings = bindingMapFor(options.store.listBotBindings(input.botId));
-      return toOfficialSummary(official, botBindings);
-    }
-
-    const cleanId = input.skillRef.startsWith("skill:")
-      ? input.skillRef.slice("skill:".length)
-      : input.skillRef;
-    const row = options.store.getSkillById(cleanId) ?? options.store.getSkillBySlug(cleanId);
-    if (!row) {
-      throw new SkillServiceError("skill_not_found", `Skill "${input.skillRef}" not found.`);
-    }
-
-    if (input.botId) {
-      options.store.setBotBinding(input.botId, `skill:${row.id}`, input.enabled, timestamp);
-      // If turning on for a Bot while globally disabled, also re-enable the skill and sync disk.
-      const latest =
-        input.enabled && !row.enabled
-          ? (options.store.setSkillEnabled(row.id, true, timestamp) ?? row)
-          : row;
-      syncStoredSkillToDisk(latest);
-      const botBindings = bindingMapFor(options.store.listBotBindings(input.botId));
-      return toStoredSummary(latest, options.store.listVersions(latest.id), botBindings);
-    }
-
-    const updated = options.store.setSkillEnabled(row.id, input.enabled, timestamp);
-    if (!updated) {
-      throw new SkillServiceError("skill_not_found", `Skill "${input.skillRef}" not found.`);
-    }
-    syncStoredSkillToDisk(updated);
-    return toStoredSummary(updated, options.store.listVersions(updated.id));
-  }
-
-  function deleteSkill(skillId: string): boolean {
-    const existing = options.store.getSkillById(skillId) ?? options.store.getSkillBySlug(skillId);
-    if (!existing) return false;
-    const deleted = options.store.deleteSkill(existing.id);
-    if (deleted) {
-      options.files.removeSyncedSkill(existing.slug);
-    }
-    return deleted;
-  }
-
-  function importSkill(input: ImportSkillRequest): ImportSkillResponse {
-    let bundle: SkillBundle;
-    if (input.directoryPath) {
-      try {
-        bundle = options.files.importDirectory(input.directoryPath);
-      } catch (error) {
-        const message = error instanceof Error ? error.message : "Failed to read skill directory.";
-        throw new SkillServiceError("invalid_skill", message);
-      }
-    } else if (input.skillMarkdown) {
-      const parsed = parseSkillMarkdown(input.skillMarkdown);
-      const candidateSlug =
-        input.slug ?? normalizeSkillSlug(input.name ?? parsed.name ?? "imported-skill");
-      if (!candidateSlug) {
-        throw new SkillServiceError("invalid_skill", "Could not derive a valid skill slug.");
-      }
-      const name = input.name?.trim() || parsed.name?.trim() || candidateSlug;
-      const description =
-        input.description?.trim() || parsed.description?.trim() || `Imported skill ${name}`;
-      const skillMarkdown = input.skillMarkdown.trimStart().startsWith("---\n")
-        ? input.skillMarkdown
-        : formatSkillMarkdown({ name, description, body: input.skillMarkdown });
-      bundle = {
-        formatVersion: 1,
-        slug: candidateSlug,
-        name,
-        description,
-        skillMarkdown,
-        references: input.references ?? [],
-        sourceKind: "imported",
-        tainted: true,
-      };
-    } else {
-      throw new SkillServiceError(
-        "invalid_request",
-        "Import requires either directoryPath or skillMarkdown.",
-      );
-    }
-
-    const slug = input.slug ?? bundle.slug;
-    if (isOfficialSkillSlug(slug)) {
-      throw new SkillServiceError(
-        "official_skill_read_only",
-        `Cannot import into reserved Official skill slug "${slug}".`,
-      );
-    }
-
-    const timestamp = clock();
-    const name = input.name?.trim() || bundle.name;
-    const description = input.description?.trim() || bundle.description;
-    const taintSource = input.sourceLabel?.trim()
-      ? `import:${input.sourceLabel.trim()}`
-      : input.directoryPath
-        ? `import:directory`
-        : "import:manual";
-
-    const committed = options.store.sqlite.transaction((tx) => {
-      const res = options.store.commitSkillVersion(
-        {
-          slug,
-          name,
-          description,
-          // Imported skills stay excluded from SkillCatalog until user explicitly authors description.
-          userAuthoredDescription: input.userAuthoredDescription ?? false,
-          skillMarkdown: bundle.skillMarkdown,
-          references: input.references ?? bundle.references,
-          sourceKind: "imported",
-          tainted: true,
-          taintSource,
-          createdBy: "import",
-          now: timestamp,
-        },
-        tx,
-      );
-      if (input.botId) {
-        options.store.setBotBinding(input.botId, `skill:${res.skill.id}`, true, timestamp, tx);
-      }
-      return res;
-    });
-
-    syncStoredSkillToDisk(committed.skill);
-    const botBindings = input.botId
-      ? bindingMapFor(options.store.listBotBindings(input.botId))
-      : undefined;
-    return {
-      skill: toStoredDetail(committed.skill, botBindings),
-      version: committed.version,
-    };
-  }
-
-  function exportSkill(slugOrId: string, targetDirectory?: string): ExportSkillResponse {
-    const detail = getSkill(slugOrId);
-    if (!detail) {
-      throw new SkillServiceError("skill_not_found", `Skill "${slugOrId}" not found.`);
-    }
-    const bundle: SkillBundle = {
-      formatVersion: 1,
-      slug: detail.slug,
-      name: detail.name,
-      description: detail.description,
-      skillMarkdown: detail.skillMarkdown,
-      references: detail.references,
-      sourceKind: detail.sourceKind,
-      tainted: detail.tainted,
-      ...(detail.taintSource !== undefined && { taintSource: detail.taintSource }),
-      userAuthoredDescription: detail.userAuthoredDescription,
-      ...(detail.forkedFromOfficialSlug !== undefined && {
-        forkedFromOfficialSlug: detail.forkedFromOfficialSlug,
-      }),
-    };
-    const exportedPath = targetDirectory
-      ? options.files.exportDirectory(bundle, targetDirectory)
-      : undefined;
-    return {
-      bundle,
-      ...(exportedPath !== undefined && { exportedPath }),
-    };
-  }
-
   function listVersions(skillId: string): SkillVersionRecord[] {
     return options.store.listVersions(skillId);
   }
@@ -871,108 +393,30 @@ export function createSkillService(options: SkillServiceOptions): SkillService {
     options.files.cleanupRunMount(runId);
   }
 
-  function exportMigrationBundle(botId?: string): SkillsMigrationBundle {
-    const persisted = options.store.listSkills();
-    const bundles: SkillBundle[] = [];
-    for (const row of persisted) {
-      const detail = toStoredDetail(row);
-      bundles.push({
-        formatVersion: 1,
-        slug: detail.slug,
-        name: detail.name,
-        description: detail.description,
-        skillMarkdown: detail.skillMarkdown,
-        references: detail.references,
-        sourceKind: detail.sourceKind,
-        tainted: detail.tainted,
-        ...(detail.taintSource !== undefined && { taintSource: detail.taintSource }),
-        userAuthoredDescription: detail.userAuthoredDescription,
-        ...(detail.forkedFromOfficialSlug !== undefined && {
-          forkedFromOfficialSlug: detail.forkedFromOfficialSlug,
-        }),
-      });
-    }
-    const rawBindings = botId ? options.store.listBotBindings(botId) : [];
-    const bindings = rawBindings.map((row) => {
-      if (row.skillRef.startsWith("skill:")) {
-        const skillId = row.skillRef.slice("skill:".length);
-        const skill = options.store.getSkillById(skillId);
-        if (skill) {
-          return { skillRef: `slug:${skill.slug}`, enabled: row.enabled };
-        }
-      }
-      return { skillRef: row.skillRef, enabled: row.enabled };
-    });
-    return {
-      formatVersion: 1,
-      bundles,
-      bindings,
-    };
-  }
-
-  function importMigrationBundle(
-    bundle: SkillsMigrationBundle,
-    targetBotId?: string,
-    externalTx?: SqliteExecutor,
-  ): { readonly importedCount: number; readonly boundCount: number } {
-    const timestamp = clock();
-    const importedSkills: StoredSkillRow[] = [];
-    let boundCount = 0;
-
-    const runImport = (tx: SqliteExecutor) => {
-      const idBySlug = new Map<string, string>();
-      for (const item of bundle.bundles) {
-        if (isOfficialSkillSlug(item.slug)) continue;
-        const committed = options.store.commitSkillVersion(
-          {
-            slug: item.slug,
-            name: item.name,
-            description: item.description,
-            userAuthoredDescription: item.userAuthoredDescription ?? !item.tainted,
-            skillMarkdown: item.skillMarkdown,
-            references: item.references,
-            sourceKind: item.sourceKind ?? (item.tainted ? "imported" : "user"),
-            tainted: item.tainted ?? false,
-            ...(item.taintSource !== undefined && { taintSource: item.taintSource }),
-            ...(item.forkedFromOfficialSlug !== undefined && {
-              forkedFromOfficialSlug: item.forkedFromOfficialSlug,
-            }),
-            createdBy: "import",
-            now: timestamp,
-          },
-          tx,
-        );
-        importedSkills.push(committed.skill);
-        idBySlug.set(committed.skill.slug, committed.skill.id);
-      }
-
-      if (targetBotId) {
-        for (const binding of bundle.bindings) {
-          let resolvedRef = binding.skillRef;
-          if (resolvedRef.startsWith("slug:")) {
-            const slug = resolvedRef.slice("slug:".length);
-            const id = idBySlug.get(slug) ?? options.store.getSkillBySlug(slug, tx)?.id;
-            if (!id) continue;
-            resolvedRef = `skill:${id}`;
-          }
-          options.store.setBotBinding(targetBotId, resolvedRef, binding.enabled, timestamp, tx);
-          boundCount += 1;
-        }
-      }
-    };
-
-    if (externalTx) {
-      runImport(externalTx);
-    } else {
-      options.store.sqlite.transaction(runImport);
-    }
-
-    for (const skill of importedSkills) {
-      syncStoredSkillToDisk(skill);
-    }
-
-    return { importedCount: importedSkills.length, boundCount };
-  }
+  const saveMethods = createSkillSaveMethods({
+    store: options.store,
+    files: options.files,
+    clock,
+    options,
+    findOfficial,
+    toStoredDetail,
+    syncStoredSkillToDisk,
+    bindingMapFor,
+    toOfficialSummary,
+    toStoredSummary,
+  });
+  const transferMethods = createSkillTransferMethods({
+    store: options.store,
+    files: options.files,
+    clock,
+    options,
+    findOfficial,
+    toStoredDetail,
+    syncAllActiveSkillsToDisk,
+    syncStoredSkillToDisk,
+    bindingMapFor,
+    getSkill,
+  });
 
   return {
     store: options.store,
@@ -981,22 +425,15 @@ export function createSkillService(options: SkillServiceOptions): SkillService {
     bindPresetOfficialSkill,
     deleteBotBindings,
     listSkills,
-    getSkill,
     getSkillCatalog,
-    saveSkill,
-    saveSkillFromTurn,
-    forkOfficialSkill,
-    toggleSkill,
-    deleteSkill,
-    importSkill,
-    exportSkill,
+    getSkill,
     listVersions,
     discoverCheckoutSkills,
     previewCascadeRevocation,
     executeCascadeRevocation,
     mountSkillsForRun,
     cleanupRunMount,
-    exportMigrationBundle,
-    importMigrationBundle,
+    ...saveMethods,
+    ...transferMethods,
   };
 }
