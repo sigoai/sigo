@@ -69,7 +69,6 @@ export function useWorkbenchPaneHandlers(
     paneActions.update(handlers);
   });
 
-
   return { paneActions, paneInbox, inboxEntries };
 }
 

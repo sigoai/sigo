@@ -20,8 +20,8 @@ export function CoreWorkbenchArea(props: WorkbenchCoreProps) {
   const spaces = useWorkbenchSpaces(scene, editing);
   const navigation = useWorkbenchNavigation(scene, editing, panes, spaces);
   const arrangement = useWorkbenchArrangement(scene, editing, navigation, spaces);
-  const handlers = useWorkbenchPaneHandlers(scene, editing, panes, navigation, arrangement);
   const focus = useWorkbenchFocus(scene);
+  const handlers = useWorkbenchPaneHandlers(scene, editing, panes, navigation, arrangement);
   return (
     <WorkbenchLayoutView
       scene={scene}
