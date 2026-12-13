@@ -1,3 +1,4 @@
+import { lstatSync } from "node:fs";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 
 import { openFileSqliteStore, type FileSqliteStoreOptions } from "./file-driver.ts";
@@ -10,6 +11,28 @@ import type {
 } from "./types.ts";
 
 export { assertPrivateStateDirectory } from "./file-driver.ts";
+
+/**
+ * Open an existing SQLite file for reads only, in Node and in the compiled Bun runtime.
+ *
+ * Bun's read-only mode cannot open a closed WAL database whose `-wal` and `-shm` files were removed,
+ * which is the normal state after its writer shuts down. A read-write connection restricted with
+ * `query_only` can recreate those files and still rejects every write. The file is never created.
+ */
+export function openSqliteReader(
+  path: string,
+  { timeoutMs = 0 }: { readonly timeoutMs?: number } = {},
+): DatabaseSync {
+  if (!lstatSync(path).isFile()) throw new Error("SQLite database must be a regular file.");
+  const database = new DatabaseSync(path, { timeout: timeoutMs });
+  try {
+    database.exec("PRAGMA query_only = ON");
+  } catch (error) {
+    database.close();
+    throw error;
+  }
+  return database;
+}
 
 /** Options for opening a Node SQLite store. */
 export type NodeSqliteStoreOptions = FileSqliteStoreOptions;

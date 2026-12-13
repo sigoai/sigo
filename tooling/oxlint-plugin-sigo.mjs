@@ -15,12 +15,14 @@
 //   (ADR-0057, logic in test-double-rule.mjs).
 // - terminology: block names retired by the Workspace / Space / Document rename (ADR-0056; logic and allowlists in
 //   terminology-rule.mjs).
+// - sqlite-reader: production SQLite reads go through openSqliteReader (ADR-0066, logic in sqlite-reader-rule.mjs).
 import { relative, sep } from "node:path";
 
 import { boundaryRule } from "./boundaries.mjs";
 import { deriveFromSchemaRule } from "./derive-from-schema-rule.mjs";
 import { designDecisionRules } from "./design-decision-rules.mjs";
 import { motionRule } from "./motion-rule.mjs";
+import { sqliteReaderRule } from "./sqlite-reader-rule.mjs";
 import { stateRule } from "./state-rule.mjs";
 import { terminologyRule } from "./terminology-rule.mjs";
 import { noTestDoublesRule } from "./test-double-rule.mjs";
@@ -258,6 +260,7 @@ export default {
     "derive-from-schema": deriveFromSchemaRule,
     "no-test-doubles": noTestDoublesRule,
     terminology: terminologyRule,
+    "sqlite-reader": sqliteReaderRule,
     ...designDecisionRules,
   },
 };

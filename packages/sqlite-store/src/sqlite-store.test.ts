@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -11,6 +11,7 @@ import {
   type NamespaceMigrationSet,
   openDurableObjectSqliteStore,
   openNodeSqliteStore,
+  openSqliteReader,
   runNamespaceMigrations,
   SqliteMigrationError,
   SqlitePrefixViolationError,
@@ -491,6 +492,36 @@ describe("Durable Object SQLite store", () => {
       expect(result.applied).toHaveLength(1);
     } finally {
       store.close();
+    }
+  });
+});
+
+describe("SQLite reader", () => {
+  test("reads a closed WAL database without sidecar files and rejects writes", () => {
+    const directory = mkdtempSync(join(tmpdir(), "sigo-sqlite-reader-"));
+    try {
+      const path = join(directory, "closed.sqlite");
+      {
+        using writer = new DatabaseSync(path);
+        writer.exec("PRAGMA journal_mode = WAL; CREATE TABLE t (x); INSERT INTO t VALUES (1);");
+      }
+      expect(existsSync(`${path}-wal`)).toBe(false);
+      using reader = openSqliteReader(path);
+      expect(reader.prepare("SELECT count(*) AS count FROM t").get()).toEqual({ count: 1 });
+      expect(() => reader.exec("INSERT INTO t VALUES (2)")).toThrow(/readonly/i);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  test("never creates a missing database", () => {
+    const directory = mkdtempSync(join(tmpdir(), "sigo-sqlite-reader-"));
+    try {
+      const path = join(directory, "missing.sqlite");
+      expect(() => openSqliteReader(path)).toThrow(/ENOENT/);
+      expect(existsSync(path)).toBe(false);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
     }
   });
 });

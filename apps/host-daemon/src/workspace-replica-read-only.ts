@@ -33,6 +33,7 @@ export function readCachedReplica<T>(
   const hasWal = existsSync(wal);
   const file = pathToFileURL(path);
   if (!hasWal) file.searchParams.set("immutable", "1");
+  // oxlint-disable-next-line sigo/sqlite-reader -- immutable URI handles a missing WAL without writing to the replica
   using database = new DatabaseSync(file, { readOnly: true, timeout: 0 });
   const result = read(database);
   if (!hasWal) {

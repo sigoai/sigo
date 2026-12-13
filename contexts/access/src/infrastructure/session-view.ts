@@ -1,6 +1,8 @@
 import { watch } from "node:fs";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
+
+import { openSqliteReader } from "@sigo/sqlite-store";
 
 import { ACCESS_DATABASE_FILE, digest } from "./access-database.ts";
 
@@ -21,9 +23,7 @@ export class AccessSessionView {
 
   #open(): DatabaseSync {
     if (!this.#database) {
-      this.#database = new DatabaseSync(join(this.#directory, ACCESS_DATABASE_FILE), {
-        readOnly: true,
-      });
+      this.#database = openSqliteReader(join(this.#directory, ACCESS_DATABASE_FILE));
       this.#database.exec("PRAGMA busy_timeout = 20");
     }
     return this.#database;

@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { assertPrivateStateDirectory } from "@sigo/sqlite-store";
+import { assertPrivateStateDirectory, openSqliteReader } from "@sigo/sqlite-store";
 import { z } from "zod";
 
 import {
@@ -99,7 +99,7 @@ function readCoreSelection(directory: string): string | undefined {
 
   const path = join(directory, "environment.sqlite");
   if (!existsSync(path)) return;
-  using database = new DatabaseSync(path, { readOnly: true, timeout: 0 });
+  using database = openSqliteReader(path);
   const table = database
     .prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'core_selection'")
     .get();

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { assertPrivateStateDirectory } from "@sigo/sqlite-store";
+import { assertPrivateStateDirectory, openSqliteReader } from "@sigo/sqlite-store";
 
 // Opening and migrating access.sqlite, plus shared token hashing, transactions, and session writes across stores.
 
@@ -61,7 +61,7 @@ export function readTrustedDeviceCount(directory: string): number {
   const path = join(directory, ACCESS_DATABASE_FILE);
   if (!existsSync(path)) return 0;
   assertPrivateStateDirectory(directory);
-  using database = new DatabaseSync(path, { readOnly: true, timeout: 100 });
+  using database = openSqliteReader(path, { timeoutMs: 100 });
   if (
     !database.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'devices'").get()
   )

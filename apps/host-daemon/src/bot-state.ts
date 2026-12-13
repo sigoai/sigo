@@ -1,6 +1,8 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
+
+import { openSqliteReader } from "@sigo/sqlite-store";
 
 /** Authoritative Bot runtime store (Bots, Skills, Connectors, Model access, Routines) inside the Host daemon state directory. */
 export function botsSqlitePath(stateDirectory: string): string {
@@ -25,7 +27,7 @@ export function botRuntimeNeededAtBoot(stateDirectory: string): boolean {
   if (!existsSync(path)) return false;
   let db: DatabaseSync;
   try {
-    db = new DatabaseSync(path, { readOnly: true });
+    db = openSqliteReader(path);
   } catch {
     return true;
   }

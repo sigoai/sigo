@@ -9,6 +9,7 @@ export {
   assertPrivateStateDirectory,
   type NodeSqliteStoreOptions,
   openNodeSqliteStore,
+  openSqliteReader,
 } from "./node-driver.ts";
 export {
   type AppliedMigration,

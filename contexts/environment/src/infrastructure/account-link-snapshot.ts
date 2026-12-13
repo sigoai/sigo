@@ -1,7 +1,7 @@
 import { lstatSync } from "node:fs";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 
+import { openSqliteReader } from "@sigo/sqlite-store";
 import { z } from "zod";
 
 export interface AccountLink {
@@ -50,7 +50,7 @@ export function readAccountLinkSnapshot(
   const info = lstatSync(path, { throwIfNoEntry: false });
   if (!info) return;
   if (!info.isFile()) throw new Error("Environment database must be a regular file.");
-  using database = new DatabaseSync(path, { readOnly: true, timeout: 0 });
+  using database = openSqliteReader(path);
   database.exec("BEGIN");
   const tableExists = database.prepare(
     "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?",
