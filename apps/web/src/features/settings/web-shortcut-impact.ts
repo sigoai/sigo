@@ -44,7 +44,7 @@ export function webShortcutImpacts(
     entries.push(["split-right", "browser Bookmark Manager"]);
   }
   return entries.flatMap(([action, browserAction]) => {
-    const chord = webShortcutChord(action, apple ?? false);
+    const chord = webShortcutChord(action, apple ?? false, browser);
     return chord
       ? [{ action, browserAction, chord: shortcutChordLabel(chord, apple ? "macos" : "linux") }]
       : [];
@@ -60,6 +60,7 @@ export function webShortcutImpact(
     press,
     environment.apple ?? false,
     environment.layout?.get(press.code),
+    environment.browser,
   );
   return webShortcutImpacts(environment, desktopMac).find(({ action }) => action === matched)
     ?.browserAction;

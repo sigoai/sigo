@@ -11,7 +11,7 @@ import { repositoryRoot } from "./workspace-sources.ts";
 
 // `pnpm dev:desktop` (SIGO-168): launch Electron on top of `pnpm dev`. The window still loads `sigo-local://workbench/`,
 // with pages and static files forwarded by the main process to this instance's Vite (HMR), and `/api` connecting as Local owner
-// to this instance's already-started Companion -- Desktop acts only as a client without hosting a second Companion
+// to this instance's already-started Host daemon -- Desktop acts only as a client without hosting a second Host daemon
 // (the same state directory would be rejected by the single-instance lock).
 // Cleanup relies on a watchdog: on Ctrl+C in `pnpm dev`, pnpm kills the node child process directly before exit hooks run.
 
@@ -50,7 +50,7 @@ export function buildDesktop(): void {
 export interface DevDesktopOptions {
   /** Vite origin for this instance. */
   webOrigin: string;
-  /** Companion state directory for this instance (Desktop reads local credentials from here). */
+  /** Host daemon state directory for this instance (Desktop reads local credentials from here). */
   stateDirectory: string;
   /** Electron userData for this instance: keeps single-instance lock separate from daily Sigo and other worktree desktops. */
   userData: string;

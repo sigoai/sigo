@@ -21,7 +21,7 @@ import { routeTree } from "./routeTree.gen.ts";
 
 /**
  * Router context (ADR-0014): two orthogonal dimensions plus the shared page `QueryClient`.
- * - `local`: local Environment connection. Present when connected directly to this Computer's Companion (Desktop window via main process, local browser via same-origin `/api`),
+ * - `local`: local Environment connection. Present when connected directly to this Computer's Host daemon (Desktop window via main process, local browser via same-origin `/api`),
  *   carrying the local Environment id (from the page's local Environment mark, validated; undefined if the Desktop shell lacks a valid mark, causing guards to show an error state). Absent on hosted Web.
  * - `host`: native shell (Host). Present only on Desktop; the bridge provided by preload containing only native shell capabilities.
  */
@@ -54,7 +54,7 @@ export function createAppRouter(context: RouterContext, history?: RouterHistory)
 
 /**
  * Detect the two dimensions from the current environment, each from its own source: local Environment connection checks only the page's local Environment mark
- * (present on both Companion-served local pages and Desktop workbench protocol pages); Host checks only the preload bridge.
+ * (present on both Host daemon-served local pages and Desktop workbench protocol pages); Host checks only the preload bridge.
  * If the Desktop shell lacks a valid mark, the local Environment id is undefined and guards transition to an error state. During build-time SPA shell prerendering in Node without `window`, neither is present.
  */
 export function detectRouterContext(queryClient: QueryClient): RouterContext {

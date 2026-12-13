@@ -129,7 +129,7 @@ export async function execSessionProgram(
       ...(exec.on && { on: exec.on }),
       ...(exec.timeoutSeconds !== undefined && { timeout: exec.timeoutSeconds }),
     },
-    { timeoutMs: EXEC_TIMEOUT_MS, ...(signal && { signal }) },
+    { timeoutMs: EXEC_TIMEOUT_MS, write: true, ...(signal && { signal }) },
   );
   if (typeof result !== "object" || result === null || !("code" in result)) {
     throw new CoreProtocolError("Invalid machine.exec reply.");

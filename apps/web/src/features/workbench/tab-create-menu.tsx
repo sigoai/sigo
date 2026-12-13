@@ -15,21 +15,19 @@ import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { AgentCreateMenu, type AgentCreateMenuTarget } from "./agent-create-menu.tsx";
 import { CompactWorktreeDialog, type WorktreeDialogMode } from "./compact-worktree-dialog.tsx";
 import { worktreeCatalogQuery, type CompactWorktreeSpace } from "./compact-worktree.ts";
-import { useShortcutHint } from "./shortcuts.ts";
+import { runShortcut, useShortcutHint } from "./shortcuts.ts";
 import { useWindowScene } from "./window-scene.ts";
 import { subscribeWorkbenchPosition, workbenchPosition } from "./workbench-position.ts";
 import { useWorkbenchStores } from "./workbench-stores.tsx";
 
 export function TabCreateMenu({
   disabled,
-  onTerminal,
   onNewSpace,
   worktrees,
   onWorktreeEntered,
   agents,
 }: {
   disabled: boolean;
-  onTerminal: () => void;
   onNewSpace: () => void;
   worktrees: CompactWorktreeSpace;
   onWorktreeEntered: (receipt: WorktreeReceipt) => void;
@@ -144,7 +142,7 @@ export function TabCreateMenu({
             action();
           }}
         >
-          <DropdownMenuItem onSelect={() => select(onTerminal)}>
+          <DropdownMenuItem onSelect={() => select(() => runShortcut("new-tab", stores))}>
             <Terminal aria-hidden="true" />
             Terminal
             {terminalHint && (

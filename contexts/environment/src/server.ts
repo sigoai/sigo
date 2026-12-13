@@ -62,7 +62,7 @@ export {
   localStreamUrl,
   type StreamBridgeOptions,
 } from "./infrastructure/relay-stream-bridge.ts";
-export { loadRelayIdentity } from "./infrastructure/relay-identity.ts";
+export { loadRelayIdentity, validateStoredRelayIdentity } from "./infrastructure/relay-identity.ts";
 export { scanLocalCoreSockets } from "./infrastructure/local-core-sockets.ts";
 export {
   coreSocketPathSchema,
@@ -96,7 +96,10 @@ export {
 export {
   checkAccountLink,
   loadAccountLink,
+  markAccountLinkUnlinked,
+  readAccountLinkSnapshot,
   readAccountLinkStatus,
+  withAccountLinkMutation,
   type AccountLink,
   type AccountLinkState,
 } from "./infrastructure/account-link.ts";

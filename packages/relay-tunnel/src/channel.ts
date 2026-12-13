@@ -44,7 +44,7 @@ export async function openBrowserChannel(
 ): Promise<{
   encrypted: Uint8Array<ArrayBuffer>;
   decrypt: (data: Uint8Array<ArrayBuffer>) => Promise<Uint8Array<ArrayBuffer>>;
-  /** Encrypt subsequent requests on the same tunnel (in order; Companion decrypts with `open`). */
+  /** Encrypt subsequent requests on the same tunnel (in order; Host daemon decrypts with `open`). */
   seal: (data: Uint8Array<ArrayBuffer>) => Promise<Uint8Array<ArrayBuffer>>;
 }> {
   if (greeting.length !== pointLength + signatureLength)
@@ -73,7 +73,7 @@ export async function openBrowserChannel(
   };
 }
 
-export async function openCompanionChannel(
+export async function openHostDaemonChannel(
   environmentId: string,
   signingKey: CryptoKey,
 ): Promise<{

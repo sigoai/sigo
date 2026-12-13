@@ -3,6 +3,6 @@ export {
   joinBytes,
   MAX_RESPONSE_CHUNK,
   openBrowserChannel,
-  openCompanionChannel,
+  openHostDaemonChannel,
 } from "./channel.ts";
 export { TunnelSocket, waitForTunnel } from "./socket.ts";

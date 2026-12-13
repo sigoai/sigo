@@ -1884,3 +1884,49 @@ export {
   type WorkspaceSyncInput,
   type WorkspaceSyncRouteMatch,
 } from "./sync-contract.ts";
+
+export {
+  CREATE_DOCUMENT_MUTATION,
+  DOCUMENTS_COLLECTION,
+  GET_DOCUMENT_QUERY,
+  LIST_DOCUMENTS_QUERY,
+  createDocumentInputSchema,
+  createDocumentResultSchema,
+  workspaceDocumentSchema,
+  workspaceDocumentListItemSchema,
+  type CreateDocumentInput,
+  type WorkspaceDocument,
+  type WorkspaceDocumentListItem,
+} from "./document-contract.ts";
+
+export {
+  CREATE_PROJECT_MUTATION,
+  PROJECTS_COLLECTION,
+  PROJECT_STATUS_LABELS,
+  UPDATE_PROJECT_MUTATION,
+  createProjectInputSchema,
+  createWorkspaceProject,
+  matchingWorkspaceProjects,
+  projectMutationResultSchema,
+  projectStatusSchema,
+  sortWorkspaceProjects,
+  updateProjectInputSchema,
+  updateWorkspaceProject,
+  workspaceProjectSchema,
+  type CreateProjectInput,
+  type ProjectStatus,
+  type UpdateProjectInput,
+  type WorkspaceProject,
+} from "./project-contract.ts";
+
+export { workspaceBrowserSearch, type WorkspaceBrowserResource } from "./browser-links.ts";
+
+export {
+  documentPaletteItems,
+  OPEN_DOCUMENT_COMMAND,
+  OPEN_PROJECT_COMMAND,
+  OPEN_WORKSPACE_COMMAND,
+  projectPaletteItems,
+  workspacePaletteItems,
+  type WorkspacePaletteEntry,
+} from "./palette-items.ts";

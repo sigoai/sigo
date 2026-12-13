@@ -26,6 +26,7 @@
     "types:check": "tsc --noEmit"
   },
   "dependencies": {
+    "@sigo/commands": "workspace:*",
     "@sigo/environment": "workspace:*",
     "@sigo/relay": "workspace:*",
     "zod": "^4.3.6"

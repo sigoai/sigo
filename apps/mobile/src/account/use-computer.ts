@@ -1,5 +1,6 @@
 import { trustedDevicesQueryOptions, useAccessMutation } from "@sigo/access/headless";
 import type { EnvironmentProjectionState } from "@sigo/environment/contract";
+import { useConnectionNotice } from "@sigo/environment/headless";
 import { useQuery } from "@tanstack/react-query";
 
 import { decideApproval, listDevices } from "../environment-api.ts";
@@ -11,7 +12,35 @@ import type { EnvironmentConnection } from "../environment/connection.ts";
 import { useEnvironmentProjection } from "../environment/environment-projection.ts";
 import type { ComputerAccess } from "../environment/open-computer.ts";
 
-export type ComputerState = ComputerAccess | { kind: "loading" } | { kind: "failed" };
+export type ComputerState =
+  | ComputerAccess
+  | { kind: "loading" }
+  | { kind: "failed"; message?: string };
+
+export function useComputerConnectionNotice(
+  banner: ComputerConnectionBanner | undefined,
+  projection: EnvironmentProjectionState | undefined,
+  retryConnection: () => void,
+  hidden = false,
+) {
+  const interrupted = banner?.scope === "transport" || banner?.scope === "local_core";
+  const phase = useConnectionNotice(
+    interrupted,
+    projection?.localCore.lastErrorCode === "identity_changed",
+  );
+  const connectionBanner = !interrupted
+    ? banner
+    : hidden || phase === "grace"
+      ? undefined
+      : phase === "reconnecting"
+        ? { ...banner, title: "Reconnecting…", detail: "", tone: "neutral" as const }
+        : banner;
+  return {
+    interrupted,
+    connectionBanner,
+    retryNotice: phase === "warning" ? retryConnection : undefined,
+  };
+}
 
 export interface ComputerAccessSnapshot {
   readonly state: ComputerState;
@@ -25,7 +54,7 @@ export interface ComputerAccessSnapshot {
 
 /**
  * Open a computer (SIGO-263):
- * - Trusted devices subscribe to the Companion unified environment projection stream `POST /api/environment/stream` (snapshot + deltas),
+ * - Trusted devices subscribe to the Host daemon unified environment projection stream `POST /api/environment/stream` (snapshot + deltas),
  *   eliminating steady-state 5s polling of `/api/terminals`.
  * - When the computer requires approval for new devices, stays on the pending approval view and polls `/api/approval` every 2s while waiting.
  * - Background/foreground transitions (`enabled`) pause/resume the stream to save power, reconnecting on foreground or network recovery (`networkEpoch`).
@@ -39,7 +68,9 @@ export function useComputerAccess(
   const { state: storeState, retry } = useEnvironmentProjection(connection, enabled, networkEpoch);
 
   let state: ComputerState = { kind: "loading" };
-  if (storeState.phase === "ready" && storeState.projection) {
+  if (storeState.updateMessage) {
+    state = { kind: "failed", message: storeState.updateMessage };
+  } else if (storeState.phase === "ready" && storeState.projection) {
     state = { kind: "ready", directory: storeState.projection.directory };
   } else if (storeState.phase === "waiting" && storeState.waiting) {
     state = { kind: "waiting", waiting: storeState.waiting };

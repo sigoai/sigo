@@ -24,7 +24,7 @@ import {
 // phones register push-to-start and update tokens; the gateway aggregates per account, decides start/update/end, and talks directly to APNs.
 // Both gateway and APNs see only counts and ciphertexts. Phones signed into a self-hosted service have no official account, so Live Activity aggregates their push credential reports by installation (SIGO-83).
 
-/** Computer reports older than this without a refresh are excluded (prevents stuck counts if Companion exits unexpectedly). */
+/** Computer reports older than this without a refresh are excluded (prevents stuck counts if Host daemon exits unexpectedly). */
 export const LIVE_ACTIVITY_REPORT_TTL_MS: number = 30 * 60 * 1000;
 /** End the Live Activity after both Needs you and In progress stay at zero for this long. */
 export const LIVE_ACTIVITY_IDLE_END_MS: number = 30 * 60 * 1000;

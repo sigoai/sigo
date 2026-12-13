@@ -275,7 +275,7 @@ describe("DesktopSignIn (DeskDevices signed-out phases)", () => {
 
     const account = await screen.findByRole("region", { name: "Account" });
     expect(account).toHaveTextContent(
-      "This computer is already linked to zio-314 through sigo login. Sign in to manage it here.",
+      "This computer is already linked to zio-314 through sigo computer link. Sign in to manage it here.",
     );
     unmount();
 
@@ -292,7 +292,7 @@ describe("DesktopSignIn (DeskDevices signed-out phases)", () => {
     );
     const fallbackAccount = await screen.findByRole("region", { name: "Account" });
     expect(fallbackAccount).toHaveTextContent(
-      "This computer is already linked to an account through sigo login. Sign in to manage it here.",
+      "This computer is already linked to an account through sigo computer link. Sign in to manage it here.",
     );
   });
 

@@ -117,7 +117,7 @@ describe("NoComputerGuide", () => {
     const texts = renderer.container
       .queryAll((element) => element.type === "Text")
       .map((element) => [element.props.children].flat().join(""));
-    expect(texts).toContain("sigo login");
+    expect(texts).toContain("sigo computer link --device-code");
     expect(texts).toContain("Waiting for computer to come online…");
 
     act(() => renderer.unmount());
@@ -195,7 +195,7 @@ describe("NoComputerGuide", () => {
     act(() => renderer.unmount());
   });
 
-  it("copies sigo login when pressing the copy command button", async () => {
+  it("copies sigo computer link --device-code when pressing the copy command button", async () => {
     const renderer = render(<NoComputerGuide name="alex-chen" onConfirmDevice={vi.fn()} />);
 
     const copyButton = byTestId(renderer, "copy-sigo-login");
@@ -205,7 +205,7 @@ describe("NoComputerGuide", () => {
       await invokePress(copyButton);
     });
 
-    expect(setStringAsyncMock).toHaveBeenCalledWith("sigo login");
+    expect(setStringAsyncMock).toHaveBeenCalledWith("sigo computer link --device-code");
     expect(byTestId(renderer, "copy-sigo-login").props.children).toBe("Copied");
 
     act(() => renderer.unmount());

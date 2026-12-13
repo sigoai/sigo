@@ -431,7 +431,7 @@ test("自建服务的电脑拿凭据经官方网关送达，回执也经凭据�
   }
 });
 
-test("伪造、已撤销、App 退出后和超过限流的凭据都被拒绝", async () => {
+test("rejects forged, revoked, signed-out, and rate-limited credentials", async () => {
   const { official, officialService, selfHosted, environment } = await fixture();
   const owner = phone();
   const send = (credential: string) =>
@@ -485,7 +485,7 @@ test("伪造、已撤销、App 退出后和超过限流的凭据都被拒绝", a
   expect((await send(rotated)).status).toBe(200);
   expect(official.sent).toHaveLength(2);
 
-  // Computer revokes device: Companion invalidates the credential on the official gateway (asserted per post-revoke push loop timing).
+  // Computer revokes device: Host daemon invalidates the credential on the official gateway (asserted per post-revoke push loop timing).
   const { source } = projection();
   const { notifications, trusted } = runComputer(selfHosted, environment, source);
   notifications.register("phone", {
@@ -521,14 +521,22 @@ test("伪造、已撤销、App 退出后和超过限流的凭据都被拒绝", a
 
   // Rate limit is per credential: hitting the window limit rejects this credential without affecting another.
   const busy = phone();
-  const limited = await credentialFor(officialService, busy, randomUUID());
+  const limitedRegistration = randomUUID();
+  const limited = await credentialFor(officialService, busy, limitedRegistration);
   const other = await credentialFor(officialService, busy, randomUUID());
   const receipts = (credential: string) =>
     withCredential(officialService, credential, "POST", pushCredentialPath("receipts"), {
       ids: ["ticket"],
     });
-  for (let index = 0; index < PUSH_CREDENTIAL_RATE_LIMIT.max; index += 1)
-    expect((await receipts(limited)).status).toBe(200);
+  expect((await receipts(limited)).status).toBe(200);
+  // Seed the remaining usage to exercise the boundary without 120 sequential Worker requests.
+  const d1 = await officialService.d1();
+  const seeded = await d1
+    .prepare("UPDATE push_credentials SET window_count = ? WHERE registration = ?")
+    .bind(PUSH_CREDENTIAL_RATE_LIMIT.max - 1, limitedRegistration)
+    .run();
+  expect(seeded.meta.changes).toBe(1);
+  expect((await receipts(limited)).status).toBe(200);
   const over = await receipts(limited);
   expect(over.status).toBe(429);
   expect(await over.json()).toEqual({ error: "rate_limited" });

@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
-import { startCompanion } from "../../apps/companion/src/daemon.ts";
+import { startHostDaemon } from "../../apps/host-daemon/src/daemon.ts";
 import { issueLocalOwnerToken, readLocalCredential } from "../../contexts/access/src/server.ts";
 import {
   createReadOnlyGitRunner,
@@ -89,18 +89,18 @@ test.describe("Files working-tree changes protocol", () => {
     const core = await startCore(join(root, "c"), "files-changes-proto", undefined, {
       extraTerminals: [{ name: "repo-term", cwd: fixture.nestedDir }],
     });
-    const started = await startCompanion({
+    const started = await startHostDaemon({
       host: "desktop",
       stateDirectory,
       port: 0,
       coreSockets: [core.socketPath],
       files: { gitRunner: spyingGit },
     });
-    if (started.kind !== "started") throw new Error("Failed to start Companion.");
-    const { companion } = started;
+    if (started.kind !== "started") throw new Error("Failed to start Host daemon.");
+    const { hostDaemon } = started;
 
     try {
-      const origin = `http://127.0.0.1:${companion.port}`;
+      const origin = `http://127.0.0.1:${hostDaemon.port}`;
       const cookie = await redeemLocalOwnerCookie(origin, stateDirectory);
       const repoRef = await findTerminalReference(
         () =>
@@ -211,7 +211,7 @@ test.describe("Files working-tree changes protocol", () => {
         opened.channel.close();
       }
     } finally {
-      await companion.stop();
+      await hostDaemon.stop();
       await core.stop();
       fixture.cleanup();
       rmSync(root, { recursive: true, force: true });
@@ -237,7 +237,7 @@ test.describe("Files working-tree changes protocol", () => {
     const core = await startCore(join(root, "c"), "files-changes-share", undefined, {
       extraTerminals: [{ name: "repo-term", cwd: fixture.nestedDir }],
     });
-    const started = await startCompanion({
+    const started = await startHostDaemon({
       host: "desktop",
       stateDirectory,
       port: 0,
@@ -248,11 +248,11 @@ test.describe("Files working-tree changes protocol", () => {
         changesMinIntervalMs: 250,
       },
     });
-    if (started.kind !== "started") throw new Error("Failed to start Companion.");
-    const { companion } = started;
+    if (started.kind !== "started") throw new Error("Failed to start Host daemon.");
+    const { hostDaemon } = started;
 
     try {
-      const origin = `http://127.0.0.1:${companion.port}`;
+      const origin = `http://127.0.0.1:${hostDaemon.port}`;
       const cookie = await redeemLocalOwnerCookie(origin, stateDirectory);
       const repoRef = await findTerminalReference(
         () =>
@@ -265,7 +265,7 @@ test.describe("Files working-tree changes protocol", () => {
       );
 
       const wsOpened = await openLoopbackFilesChannel(origin, cookie);
-      const portOpened = openPortFilesChannel(companion, cookie);
+      const portOpened = openPortFilesChannel(hostDaemon, cookie);
       expect(wsOpened.status).toBe(200);
       expect(portOpened.status).toBe(200);
       if (!wsOpened.channel || !portOpened.channel) {
@@ -341,7 +341,7 @@ test.describe("Files working-tree changes protocol", () => {
         portOpened.channel.close();
       }
     } finally {
-      await companion.stop();
+      await hostDaemon.stop();
       await core.stop();
       fixture.cleanup();
       rmSync(root, { recursive: true, force: true });
@@ -370,7 +370,7 @@ test.describe("Files working-tree changes protocol", () => {
     const core = await startCore(join(root, "c"), "files-changes-timeout", undefined, {
       extraTerminals: [{ name: "repo-term", cwd: fixture.nestedDir }],
     });
-    const started = await startCompanion({
+    const started = await startHostDaemon({
       host: "desktop",
       stateDirectory,
       port: 0,
@@ -381,11 +381,11 @@ test.describe("Files working-tree changes protocol", () => {
         changesMinIntervalMs: 200,
       },
     });
-    if (started.kind !== "started") throw new Error("Failed to start Companion.");
-    const { companion } = started;
+    if (started.kind !== "started") throw new Error("Failed to start Host daemon.");
+    const { hostDaemon } = started;
 
     try {
-      const origin = `http://127.0.0.1:${companion.port}`;
+      const origin = `http://127.0.0.1:${hostDaemon.port}`;
       const cookie = await redeemLocalOwnerCookie(origin, stateDirectory);
       const repoRef = await findTerminalReference(
         () =>
@@ -441,7 +441,7 @@ test.describe("Files working-tree changes protocol", () => {
         opened.channel.close();
       }
     } finally {
-      await companion.stop();
+      await hostDaemon.stop();
       await core.stop();
       fixture.cleanup();
       rmSync(root, { recursive: true, force: true });

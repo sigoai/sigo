@@ -14,7 +14,7 @@ export function MissingService() {
       <h1 className="m-0 text-headline font-semibold">Open Sigo</h1>
       <p className="m-0 text-body-lg">
         This link is missing a valid service parameter. Open Sigo from your service link, or run
-        sigo login on a computer and open the URL it prints.
+        sigo computer link --device-code on a computer and open the URL it prints.
       </p>
     </main>
   );

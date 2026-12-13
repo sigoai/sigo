@@ -237,7 +237,7 @@ test("结束终端先确认，取消后继续运行", async ({ page }) => {
   await expect(pane).toContainText("confirm-probe", { timeout: 20_000 });
   await page.getByRole("button", { name: "Jump to terminal or Space" }).click();
   const palette = page.getByRole("dialog", { name: "Command palette" });
-  await palette.getByPlaceholder("Search terminals, Spaces, or commands").fill("End terminal");
+  await palette.getByPlaceholder("Search or run a command").fill("End terminal");
   await palette.getByRole("option", { name: /^End terminal/ }).click();
   const dialog = page.getByRole("dialog", { name: "End terminal?" });
   await expect(dialog).toBeVisible();
@@ -570,7 +570,7 @@ test("真实 core：Sigo 新建 Space 时 rodeo 终端共用同一份 herdr-app�
   );
   test.skip(!hasCommand("rodeo"), "本机没有 rodeo。");
   test.setTimeout(180_000);
-  // This test has no pre-seeded Space; when there is no focused terminal, creating a new Space falls back to Companion's HOME (which is root);
+  // This test has no pre-seeded Space; when there is no focused terminal, creating a new Space falls back to Host daemon's HOME (which is root);
   // give root a unique prefix so auto-naming and doc folder are distinguishable (SIGO-195 review B8).
   root = mkdtempSync("/tmp/space-auto-");
   mkdirSync(join(root, "herdr-core"), { mode: 0o700 });
@@ -578,7 +578,7 @@ test("真实 core：Sigo 新建 Space 时 rodeo 终端共用同一份 herdr-app�
   const socketPath = join(root, "herdr-core", "three.sock");
   const core = await startCore(coreRoot, "three-probe", socketPath);
   cores.push(core);
-  // Without a pre-seeded Space, a new Space falls back to Companion's HOME (root), so auto-name is root's unique directory name.
+  // Without a pre-seeded Space, a new Space falls back to Host daemon's HOME (root), so auto-name is root's unique directory name.
   const focusCwd = root;
   const autoName = basename(realpathSync(root));
   expect(autoName).toMatch(/^space-auto-/);

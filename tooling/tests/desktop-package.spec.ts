@@ -95,7 +95,7 @@ test("installed package discovers a local core and delivers terminal input @desk
       if (kind && requests.length < 200) requests.push({ category: kind, status: "failed" });
     });
     if (intelUnderRosetta) {
-      // The first translated launch can load the shell before its Companion is ready.
+      // The first translated launch can load the shell before its Host daemon is ready.
       await expect
         .poll(
           async () =>
@@ -105,7 +105,7 @@ test("installed package discovers a local core and delivers terminal input @desk
                 .catch(() => null)
             )?.status(),
           {
-            message: "The translated app serves the workbench after Companion startup",
+            message: "The translated app serves the workbench after Host daemon startup",
             timeout: 150_000,
             intervals: [2_000, 4_000],
           },

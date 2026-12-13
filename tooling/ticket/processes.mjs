@@ -1,5 +1,5 @@
 // Checks for lingering background processes in the current worktree before an agent session stops.
-// Lingering background shells, Metro, Companion, or Electron processes keep hc reporting "working",
+// Lingering background shells, Metro, Host daemon, or Electron processes keep hc reporting "working",
 // which prevents the orchestrator's `hc wait` from observing session completion.
 import { execFileSync } from "node:child_process";
 import { basename } from "node:path";

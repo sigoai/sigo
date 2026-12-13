@@ -27,8 +27,8 @@ grep -Eq '^- git HEAD: [0-9a-f]{40}$' "$report" ||
   missing '- git HEAD: <40-char sha>'
 grep -Eq '^- hc: [0-9]+\.[0-9]+\.[0-9]+$' "$report" ||
   missing '- hc: <x.y.z>'
-grep -Eq '^- Companion: https?://' "$report" ||
-  missing '- Companion: <origin>'
+grep -Eq '^- Host daemon: https?://' "$report" ||
+  missing '- Host daemon: <origin>'
 grep -Eq '^- core socket: /' "$report" ||
   missing '- core socket: <absolute path>'
 grep -Eq '^- Platform: .+' "$report" || missing '- Platform: <Web / iOS / Android / device>'

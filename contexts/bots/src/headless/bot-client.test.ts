@@ -3,12 +3,19 @@ import { QueryObserver, focusManager } from "@tanstack/react-query";
 import { expect, test, vi } from "vitest";
 
 import {
+  BotConversationError,
   createBotConversationStore,
+  parseBotReadSnapshot,
+  runBotStream,
   type BotSnapshotReaderPort,
   type BotApiTransport,
   type BotConversationRead,
 } from "../client.ts";
-import type { BotDecisionCardView, BotReadSnapshotPlaintext } from "../contract.ts";
+import {
+  BOT_CONVERSATION_PROTOCOL_VERSION,
+  type BotDecisionCardView,
+  type BotReadSnapshotPlaintext,
+} from "../contract.ts";
 import {
   botActions,
   botCatalogQueryOptions,
@@ -66,7 +73,7 @@ const settingCard: BotDecisionCardView = {
 };
 
 const snapshot: BotReadSnapshotPlaintext = {
-  version: 1,
+  version: BOT_CONVERSATION_PROTOCOL_VERSION,
   environmentId,
   environmentName: "Workshop",
   updatedAt: 100,
@@ -107,6 +114,60 @@ const snapshot: BotReadSnapshotPlaintext = {
   proofs: [],
 };
 
+test("classifies an unversioned response before parsing legacy reply fields", async () => {
+  const queryClient = createTestQueryClient();
+  const target = targetForSnapshot();
+  const readConversation = vi.fn(target.snapshots.readConversation);
+  const client = { ...target, snapshots: { ...target.snapshots, readConversation } };
+  const legacy = {
+    ...snapshot,
+    activeTurn: null,
+    items: [{ kind: "assistant_message", text: "Old" }],
+  };
+  target.transport.postJson.mockResolvedValueOnce(legacy);
+  const options = botDetailQueryOptions(client, botId, false, () => false);
+  await expect(queryClient.fetchQuery(options)).rejects.toMatchObject({
+    kind: "unsupported_version",
+  });
+  expect(readConversation).not.toHaveBeenCalled();
+
+  target.transport.postJson.mockResolvedValueOnce({
+    ...legacy,
+    protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION,
+  });
+  await expect(queryClient.fetchQuery(options)).rejects.toMatchObject({ kind: "invalid_response" });
+  expect(readConversation).not.toHaveBeenCalled();
+
+  target.transport.postJson.mockRejectedValueOnce(new BotConversationError("not_found"));
+  await expect(queryClient.fetchQuery(options)).rejects.toMatchObject({ kind: "not_found" });
+  expect(readConversation).not.toHaveBeenCalled();
+
+  target.transport.postJson.mockRejectedValueOnce(new Error("Network disconnected"));
+  await expect(queryClient.fetchQuery(options)).resolves.toMatchObject({ source: "snapshot" });
+  expect(readConversation).toHaveBeenCalledOnce();
+});
+
+test("rejects old sealed conversation versions and stops retrying an incompatible live stream", async () => {
+  expect(() => parseBotReadSnapshot({ ...snapshot, version: 1 })).toThrow(BotConversationError);
+  expect(parseBotReadSnapshot(snapshot)).toEqual(snapshot);
+  const target = targetForSnapshot();
+  target.transport.openStream.mockResolvedValueOnce(
+    new Response(JSON.stringify({ kind: "snapshot", bots: [] }) + "\n"),
+  );
+  const onEvent = vi.fn();
+  const onDisconnect = vi.fn();
+  await runBotStream(target.transport, {
+    signal: new AbortController().signal,
+    onEvent,
+    onDisconnect,
+  });
+  expect(target.transport.openStream).toHaveBeenCalledOnce();
+  expect(onEvent).not.toHaveBeenCalled();
+  expect(onDisconnect).toHaveBeenCalledWith(
+    expect.objectContaining({ kind: "unsupported_version" }),
+  );
+});
+
 function targetForSnapshot() {
   const transport = {
     postJson: vi.fn<BotApiTransport["postJson"]>(async () => ({
@@ -132,7 +193,7 @@ function targetForSnapshot() {
     readArchivePage: vi.fn(async (_botId: string, pageId: string) => {
       const old = pageId === "old";
       return {
-        version: 1 as const,
+        version: BOT_CONVERSATION_PROTOCOL_VERSION,
         environmentId,
         botId,
         pageId,
@@ -252,7 +313,11 @@ test("keeps a Settings card conflict typed, applies the authoritative version, a
 test("window focus only refreshes a Bot conversation while its stream is disconnected", async () => {
   const queryClient = createTestQueryClient();
   const target = targetForSnapshot();
-  const postJson = vi.fn(async () => ({ ...snapshot, activeTurn: null }));
+  const postJson = vi.fn(async () => ({
+    ...snapshot,
+    protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION,
+    activeTurn: null,
+  }));
   const client = { ...target, transport: { ...target.transport, postJson } };
   let online = true;
   const options = botDetailQueryOptions(client, botId, false, () => online);

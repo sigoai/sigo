@@ -1,9 +1,11 @@
+import { desktopMenuOf } from "@sigo/commands";
 import {
-  DESKTOP_MENU_ACTIONS,
+  DESKTOP_COMMAND_IDS,
   desktopLayoutCharacter,
   desktopShortcutLayoutConfirmed,
+  isPaletteEntry,
   resolveDesktopShortcut,
-  type DesktopMenuAction,
+  type DesktopCommandId,
   type DesktopPlatform,
   type ShortcutId,
   type ShortcutPress,
@@ -70,6 +72,16 @@ function paletteUsesKey(event: KeyboardEvent): boolean {
     return true;
   // cmdk navigates search results with these Ctrl combinations by default.
   if (event.ctrlKey && /^[njpk]$/.test(event.key)) return true;
+  // In-palette item chords (SIGO-741): Cmd/Ctrl+K opens the action panel, Shift+Cmd/Ctrl+F toggles a Favorite.
+  if (
+    (event.metaKey || event.ctrlKey) &&
+    !event.altKey &&
+    /^k$/i.test(event.key) &&
+    !event.shiftKey
+  )
+    return true;
+  if ((event.metaKey || event.ctrlKey) && !event.altKey && event.shiftKey && /^f$/i.test(event.key))
+    return true;
   if (!(event.ctrlKey || event.metaKey)) return /^\P{C}$/u.test(event.key);
   return !event.altKey && /^[acvxyz]$/i.test(event.key);
 }
@@ -85,11 +97,12 @@ interface ShortcutActions {
     viewportOnly?: boolean,
   ): ShortcutId | undefined;
   passes(press: ShortcutPress): boolean;
-  labels(id: DesktopMenuAction): readonly string[];
+  labels(id: DesktopCommandId): readonly string[];
+  /** Registry title of the Command for the current state. */
+  title(id: DesktopCommandId): string;
   run(id: ShortcutId): "executed" | "unavailable" | "failed";
   isComposing(): boolean;
   subscribe(listener: () => void): () => void;
-  sidebarCollapsed(): boolean;
   layoutChanged(
     confirmed: ReadonlySet<ShortcutId>,
     layout: ReadonlyMap<string, string> | undefined,
@@ -121,21 +134,21 @@ export function startDesktopShortcuts(
     const palette = element
       ?.closest("[role=dialog], [role=menu], [role=alertdialog]")
       ?.matches("[data-command-palette]");
-    const available = DESKTOP_MENU_ACTIONS.map(({ id }) => id).filter(
+    const available = DESKTOP_COMMAND_IDS.filter(
       (id) =>
         scope !== "outside" &&
-        (scope !== "local" || (id === "command-palette" && palette)) &&
+        (scope !== "local" || (isPaletteEntry(id) && palette)) &&
         actions.available(id) &&
         (id !== "settings" || platform === "macos" || scope !== "terminal"),
     );
-    const sidebarCollapsed = actions.sidebarCollapsed();
+    const titles = DESKTOP_COMMAND_IDS.map((id) => actions.title(id));
     const path = window.location.href;
     if (
       state &&
       focus === element &&
       page === path &&
       state.scope === scope &&
-      state.sidebarCollapsed === sidebarCollapsed &&
+      state.menu.every(({ title }, index) => title === titles[index]) &&
       state.available.join() === available.join()
     )
       return state;
@@ -146,10 +159,11 @@ export function startDesktopShortcuts(
       generation: ++generation,
       scope,
       available,
-      sidebarCollapsed,
-      confirmed: DESKTOP_MENU_ACTIONS.map(({ id }) => id).filter((id) => confirmed.has(id)),
-      bindings: DESKTOP_MENU_ACTIONS.map(({ id }) => ({
+      // Native menus are generated from the Command registry: placement, state title, and effective bindings.
+      menu: DESKTOP_COMMAND_IDS.map((id, index) => ({
         action: id,
+        menu: desktopMenuOf(id),
+        title: titles[index] ?? id,
         labels: [...actions.labels(id)],
       })),
     };
@@ -192,7 +206,7 @@ export function startDesktopShortcuts(
       ),
     );
     confirmed = new Set(
-      DESKTOP_MENU_ACTIONS.map(({ id }) => id).filter(
+      DESKTOP_COMMAND_IDS.filter(
         (id) =>
           (id !== "toggle-sidebar" || refutedSidebarLayout !== layoutSignature) &&
           desktopShortcutLayoutConfirmed(id, platform, characters),
@@ -266,7 +280,7 @@ export function startDesktopShortcuts(
         }
       }
       const current = readState();
-      const palette = current.scope === "local" && current.available.includes("command-palette");
+      const palette = current.scope === "local" && current.available.some(isPaletteEntry);
       const scope = palette ? "workbench" : current.scope;
       const bindingPress = { ...press, character };
       const output =

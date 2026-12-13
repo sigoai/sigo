@@ -1,6 +1,9 @@
+import { useConnectionNotice } from "@sigo/environment/headless";
 import { useStore } from "@sigo/state/react";
 import {
   ImagePasteFailure,
+  ReconnectInput,
+  reconnectInputNotice,
   terminalImageNotice,
   terminalImagePasteResult,
 } from "@sigo/terminals/client";
@@ -9,6 +12,7 @@ import {
   TERMINAL_RECORDS_PATH,
   type ControlHolder,
   type TerminalGrid,
+  type TerminalResumeCursor,
 } from "@sigo/terminals/contract";
 import { requireNativeView } from "expo";
 import {
@@ -47,11 +51,13 @@ import { AccessRefused, type AccessRefusal } from "./environment/join.ts";
 import { usePageHeader } from "./page-header/page-header-slot.tsx";
 import type { PageHeader } from "./page-header/page-header.ts";
 import { useElevations } from "./platform/theme/elevation.ts";
+import { useTerminalPalette } from "./platform/theme/useTerminalPalette.ts";
 import { useThemeColors } from "./platform/theme/useThemeColors.ts";
 import {
   MAX_TERMINAL_FONT_SIZE,
   MIN_TERMINAL_FONT_SIZE,
   terminalFontSizeStore,
+  terminalKeyBarPagesStore,
 } from "./storage/preferences-storage.ts";
 import {
   InputRejected,
@@ -68,8 +74,12 @@ import {
 import { TerminalConnectionBanner } from "./terminal-connection-banner.tsx";
 import { insertClipboardText, type DraftSelection } from "./terminal-draft-selection.ts";
 import { terminalDraftTargetFromLink, useTerminalDraft } from "./terminal-drafts.ts";
+import { TerminalHistoryKeys } from "./terminal-history-keys.tsx";
+import { terminalHistory, useTerminalHistoryRecall } from "./terminal-history.ts";
+import { useKeyboardFitGrid } from "./terminal-keyboard-fit.ts";
 import { legacyControlKeys } from "./terminal-keys.ts";
 import type { TerminalLink, TerminalPlace } from "./terminal-link.ts";
+import { encodeTerminalMessage } from "./terminal-message-encoder.ts";
 import { meterClock, meterTerminal, type TerminalMeter } from "./terminal-metrics.ts";
 import {
   decodeObserverFrame,
@@ -79,6 +89,7 @@ import {
 } from "./terminal-observer-frame.ts";
 import { terminalObserverStyles as styles } from "./terminal-observer-styles.ts";
 import { holderLabel, TerminalOtherInput } from "./terminal-other-input.tsx";
+import { usePhoneInputWay } from "./terminal-phone-input-way.ts";
 import { createTerminalReplay } from "./terminal-replay.ts";
 import { TerminalSystemPaste } from "./terminal-system-paste.tsx";
 import { TerminalToolsMenu, useTerminalTools } from "./terminal-tools-menu.tsx";
@@ -88,13 +99,13 @@ import {
   Button,
   Callout,
   ChatComposer,
-  createTerminalModeTracker,
+  decodeTerminalModes,
   DEFAULT_TERMINAL_MODES,
   Divider,
-  Spinner,
   StatePanel,
   Tag,
   TerminalKeyBar,
+  TERMINAL_KEY_PAGES,
   type TerminalModes,
 } from "./ui/index.ts";
 import type { FlowReadingPosition } from "./ui/patterns/terminal-flow/reading-position.ts";
@@ -133,7 +144,7 @@ async function waitForObserverGrid(
       () => finish(new Error("Device cannot display the current terminal size.")),
       nativeResizeTimeoutMs,
     );
-    const abort = () => finish(new Error("Terminal connection closed."));
+    const abort = () => finish(new Error("Terminal attachment canceled."));
     function finish(error?: Error) {
       finished = true;
       clearTimeout(timeout);
@@ -174,8 +185,16 @@ async function readObserverFrame(surface: TerminalSurface, grid: TerminalGrid | 
 /** In-flight operation: taking control, resizing, or sending. */
 type Operation = "take" | "resize" | "send";
 
+/** A message box draft on its way to the terminal; `enter: false` is `Insert without Enter` (decision 0129 section 3). */
+interface DraftSubmission {
+  readonly text: string;
+  readonly enter: boolean;
+}
+
 /** Outbound data-channel write: terminal bytes or resize while holding input control. */
-type ChannelCommand = { kind: "data"; bytes: Uint8Array } | ({ kind: "resize" } & TerminalGrid);
+type ChannelCommand =
+  | { kind: "data"; bytes: Uint8Array | readonly Uint8Array[] }
+  | ({ kind: "resize" } & TerminalGrid);
 
 interface Viewer {
   attemptId: number;
@@ -192,7 +211,7 @@ interface Viewer {
   preferredGrid?: TerminalGrid;
   pending?: Operation;
   /** Draft queued to send once take-control succeeds. */
-  resend?: string;
+  resend?: DraftSubmission;
   /** Unsent bytes typed directly on a hardware keyboard into the terminal (coalesced in order, one request at a time). */
   keys?: number[];
   /** Whether this device recently held input control; not cleared by an intermediate "unowned" state when another device takes control. */
@@ -201,6 +220,44 @@ interface Viewer {
   meter?: TerminalMeter;
   /** Timestamp of the latest "Send" tap (measured from tap, including implicit take-control). */
   draftAt?: number;
+}
+
+class MobileTerminalResume {
+  readonly href: string;
+  readonly queue: ReconnectInput;
+  #cursor: TerminalResumeCursor | undefined;
+  #usable = false;
+  #uncertain = false;
+
+  constructor(href: string, queue: ReconnectInput) {
+    this.href = href;
+    this.queue = queue;
+  }
+
+  get cursor() {
+    return this.#usable ? this.#cursor : undefined;
+  }
+
+  get uncertain() {
+    return this.#uncertain;
+  }
+
+  updateCursor(cursor: TerminalResumeCursor | undefined, snapshot = false) {
+    this.#cursor = cursor;
+    this.#usable = !snapshot;
+  }
+
+  confirmSnapshot() {
+    this.#usable = true;
+  }
+
+  advance(bytes: number) {
+    if (this.#cursor) this.#cursor.offset += bytes;
+  }
+
+  setUncertain(uncertain: boolean) {
+    this.#uncertain = uncertain;
+  }
 }
 
 function writable(viewer: Viewer) {
@@ -221,11 +278,18 @@ const NativeTerminal = requireNativeView<{
   readOnly: boolean;
   allowTerminalReplies: boolean;
   style: StyleProp<ViewStyle>;
-  theme: { background: string; foreground: string; cursorColor: string };
+  theme: {
+    background: string;
+    foreground: string;
+    cursorColor: string;
+    palette?: readonly string[];
+  };
   ref: Ref<TerminalSurface>;
   onResize: (event: { nativeEvent: GridMetrics }) => void;
   onTextSelection: (event: { nativeEvent: { text: string } }) => void;
   onInput: (event: { nativeEvent: { data: string } }) => void;
+  /** Screen and input modes from the native parser: once after the first write, then on every change. */
+  onTerminalModes: (event: { nativeEvent: unknown }) => void;
 }>("ExpoLibghostty");
 
 const initialViewport = { width: 160, height: 96 };
@@ -256,6 +320,7 @@ export function TerminalObserver({
   headerHidden = false,
   keyboardInput = false,
   visible = true,
+  onTerminalModes,
 }: {
   link: TerminalLink;
   environment: EnvironmentConnection;
@@ -299,16 +364,21 @@ export function TerminalObserver({
   /**
    * Direct key input in the terminal view after taking control (iPad split view): native expo-libghostty encodes
    * hardware keyboard events (including ctrl/alt) and tap-triggered software keyboard input into terminal bytes over
-   * the same control channel. Phones still use only the reply composer.
+   * the same control channel. Phones open the native text input only in Direct typing (SIGO-717).
    */
   keyboardInput?: boolean;
   visible?: boolean;
+  /**
+   * Screen and input modes reported by the native terminal view, including whether a full-screen program holds the
+   * alternate screen. Called once after the first replay is parsed and then on every change.
+   */
+  onTerminalModes?: ((modes: TerminalModes) => void) | undefined;
 }) {
-  const [storedDraft, setStoredDraft] = useTerminalDraft(
-    terminalDraftTargetFromLink(link),
-    "terminal",
-    { enabled: controlledDraft === undefined, accessSignal: environment.access?.signal },
-  );
+  const draftTarget = terminalDraftTargetFromLink(link);
+  const [storedDraft, setStoredDraft] = useTerminalDraft(draftTarget, "terminal", {
+    enabled: controlledDraft === undefined,
+    accessSignal: environment.access?.signal,
+  });
   const draft = controlledDraft ?? storedDraft;
   const setDraft = controlledSetDraft ?? setStoredDraft;
   const terminal = useRef<TerminalSurface>(null);
@@ -325,6 +395,12 @@ export function TerminalObserver({
   const draftSelection = useRef<DraftSelection | undefined>(undefined);
   const draftRevision = useRef(0);
   const [pasteSelection, setPasteSelection] = useState<DraftSelection>();
+  function editDraft(text: string) {
+    draftRevision.current += 1;
+    setPasteSelection(undefined);
+    setDraft(text);
+  }
+  const historyRecall = useTerminalHistoryRecall(draftTarget, draft, editDraft);
   useEffect(() => {
     if (!visible) clipboard.current?.cancel();
   }, [visible]);
@@ -337,6 +413,10 @@ export function TerminalObserver({
   const [viewport, setViewport] = useState(initialViewport);
   const [observedGrid, setObservedGrid] = useState<GridMetrics>();
   const fontSize = useStore(terminalFontSizeStore, (value) => value);
+  const enabledKeyBarPageIds = useStore(terminalKeyBarPagesStore, (value) => value);
+  const enabledKeyBarSet = new Set<string>(enabledKeyBarPageIds);
+  const enabledKeyBarPages = TERMINAL_KEY_PAGES.filter((page) => enabledKeyBarSet.has(page.id));
+  const terminalColors = useTerminalPalette();
   const [previewFontSize, setPreviewFontSize] = useState<number>();
   const pinch = useRef<{ start: number; current: number }>(undefined);
   const [observerFrame, setObserverFrame] = useState<ObserverFrame>();
@@ -353,13 +433,49 @@ export function TerminalObserver({
   const [lost, setLost] = useState<{ holder?: ControlHolder | undefined }>();
   const [operation, setOperation] = useState<Operation>();
   const [operationError, setOperationError] = useState("");
-  /** Reply rejected by Companion (control moved mid-send, SIGO-300): keep the draft, mark "Unsent", and offer Retry. */
-  const [draftRejected, setDraftRejected] = useState(false);
+  /**
+   * A send that left the draft in the box with Retry: rejected by Host daemon (control moved mid-send, SIGO-300, marked
+   * "Unsent"), or an `Insert without Enter` whose outcome is unknown (Retry must not turn it into a send with Enter).
+   */
+  const [draftRetry, setDraftRetry] = useState<{
+    submission: DraftSubmission;
+    outcome: "rejected" | "unknown";
+  }>();
   const [preferredGrid, setPreferredGrid] = useState<TerminalGrid>();
   const [scrollHistory, setScrollHistory] = useState(false);
-  const [keysExpanded, setKeysExpanded] = useState(false);
+  const {
+    way: inputWay,
+    directTyping,
+    handoff,
+    endHandoff,
+    messageBox,
+    switchInputWay,
+    enterDirectTyping,
+    observeScreen,
+  } = usePhoneInputWay({
+    target: draftTarget,
+    tablet,
+    focusTerminal: () => void terminal.current?.focusObservedInput?.().catch(() => false),
+  });
   const [terminalModes, setTerminalModes] = useState<TerminalModes>(DEFAULT_TERMINAL_MODES);
-  const modeTracker = useRef(createTerminalModeTracker());
+  /** Latest native modes for async send paths that outlive the render that started them (image paste). */
+  const latestModes = useRef<TerminalModes>(DEFAULT_TERMINAL_MODES);
+  /** Extra height of the message box above one line (expanded, menus); the normal screen's PTY ignores it. */
+  const inputGrowth = useRef(0);
+  /** The grid that fits the frame with the message box at one line. */
+  const [restLayout, setRestLayout] = useState<TerminalGrid>();
+  /**
+   * PTY size to request: `preferredGrid` fits the frame now; neither the keyboard nor a grown message box resizes the
+   * normal screen.
+   */
+  const { grid: ptyGrid, bottomAligned } = useKeyboardFitGrid(
+    preferredGrid,
+    terminalModes.alternateScreen,
+    restLayout,
+  );
+  /** Frame height, for bottom-aligning a PTY taller than the space left above the keyboard. */
+  const [frameHeight, setFrameHeight] = useState(0);
+  const resumeState = useRef<MobileTerminalResume>(undefined);
   /** Arrival timestamp of the latest real frame; frozen on disconnect as the displayed "Last frame" time without placeholder values. */
   const lastFrameAtRef = useRef<number>(undefined);
   const [lastFrameAt, setLastFrameAt] = useState<number>();
@@ -381,10 +497,37 @@ export function TerminalObserver({
   const upstreamBlocked =
     connectionIssue !== undefined &&
     (connectionIssue.scope === "machine_target" || connectionIssue.scope === "local_core");
-  const showInlineReconnect = reconnectingWithFrame && !upstreamBlocked && !connectionProbe;
   const identityMismatch = Boolean(connectionIssue?.identityMismatch);
+  const connectionInterrupted =
+    status === "reconnecting" ||
+    status === "disconnected" ||
+    Boolean(connectionIssue?.blocking) ||
+    environmentState?.transport === "relay_disconnected" ||
+    environmentState?.transport === "reconnecting";
+  const connectionNotice = useConnectionNotice(
+    connectionInterrupted,
+    status === "unavailable" ||
+      status === "failed" ||
+      identityMismatch ||
+      environmentState?.projection?.localCore.lastErrorCode === "identity_changed",
+  );
   const inputBlocked =
     status !== "observing" || connectionProbe || Boolean(connectionIssue?.blocking);
+  const keysDuringReconnect =
+    active &&
+    visible &&
+    lastFrameAt !== undefined &&
+    !identityMismatch &&
+    (status === "disconnected" || status === "reconnecting");
+
+  // A terminal stream can close while the computer's directory connection stays healthy.
+  useEffect(() => {
+    if (!active || !visible || status !== "disconnected" || upstreamBlocked || connectionProbe)
+      return;
+    const timer = setTimeout(() => setAutoReconnect((current) => current + 1), 1_000);
+    return () => clearTimeout(timer);
+  }, [active, visible, status, upstreamBlocked, connectionProbe]);
+
   const [screenText, setScreenText] = useState<string>();
   const accessRequired = useEffectEvent(onAccessRequired);
   const prevUpstreamBlocked = useRef(false);
@@ -441,12 +584,19 @@ export function TerminalObserver({
   const fontScale =
     baseFontPoints === undefined ? 1 : (previewFontSize ?? fontSize) / baseFontPoints;
 
-  function measureGridForConnection(connection: Viewer | undefined) {
+  function frameGrid(extraHeight = 0): TerminalGrid | undefined {
     const frame = bounds.current;
     const cells = metrics.current;
     const cols = frame && cells ? Math.floor(frame.width / (cells.cellWidth * fontScale)) : 0;
-    const rows = frame && cells ? Math.floor(frame.height / (cells.cellHeight * fontScale)) : 0;
-    const grid = cols > 0 && rows > 0 ? { cols, rows } : undefined;
+    const rows =
+      frame && cells
+        ? Math.floor((frame.height + extraHeight) / (cells.cellHeight * fontScale))
+        : 0;
+    return cols > 0 && rows > 0 ? { cols, rows } : undefined;
+  }
+
+  function measureGridForConnection(connection: Viewer | undefined) {
+    const grid = frameGrid();
     if (connection) {
       if (grid) connection.preferredGrid = grid;
       else delete connection.preferredGrid;
@@ -457,6 +607,14 @@ export function TerminalObserver({
   function measureGrid() {
     const grid = measureGridForConnection(viewer.current);
     setPreferredGrid((current) => (grid && fitsGrid(current, grid) ? current : grid));
+    const rest = frameGrid(inputGrowth.current);
+    setRestLayout((current) => (rest && fitsGrid(current, rest) ? current : rest));
+  }
+
+  function changeInputGrowth(points: number) {
+    if (inputGrowth.current === points) return;
+    inputGrowth.current = points;
+    measureGrid();
   }
 
   const measureFontGrid = useEffectEvent(measureGrid);
@@ -580,21 +738,21 @@ export function TerminalObserver({
   }
 
   /** Send draft: only triggered manually while observing with a fresh first frame; never sends or auto-replays during disconnect, reconnect, or upstream faults. */
-  function sendDraft() {
+  function sendDraft(enter = true) {
     const connection = viewer.current;
     if (
       inputBlocked ||
       !connection ||
       !connection.firstFrameReceived ||
-      !draft ||
+      (!draft && (tablet || !enter)) ||
       connection.signal.aborted
     )
       return;
     setLost(undefined);
     setOtherInput(undefined);
-    setDraftRejected(false);
+    setDraftRetry(undefined);
     clipboard.current?.cancel();
-    connection.resend = draft;
+    connection.resend = { text: draft, enter };
     connection.draftAt = meterClock();
     continueReply(connection);
   }
@@ -615,7 +773,7 @@ export function TerminalObserver({
       setOperationError("Terminal is not connected yet. Please try again shortly.");
       return false;
     }
-    if (!preferredGrid) {
+    if (!ptyGrid) {
       setOperationError("Terminal view is not ready yet. Please try again shortly.");
       return false;
     }
@@ -624,11 +782,11 @@ export function TerminalObserver({
     if (showOperation) setOperation("take");
     setOperationError("");
     try {
-      const control = await connection.channel.take(preferredGrid);
+      const control = await connection.channel.take(ptyGrid);
       if (viewer.current !== connection || connection.signal.aborted) return false;
       connection.control = control;
       connection.heldEpoch = control.epoch;
-      connection.targetGrid = preferredGrid;
+      connection.targetGrid = ptyGrid;
       connection.inputHeld = true;
       syncControl(connection);
       return true;
@@ -647,7 +805,12 @@ export function TerminalObserver({
     }
   }
 
-  async function runCommand(command: ChannelCommand, submittedDraft?: string, fromKeys = false) {
+  async function runCommand(
+    command: ChannelCommand,
+    submitted?: DraftSubmission,
+    fromKeys = false,
+  ) {
+    const submittedDraft = submitted?.text;
     const connection = viewer.current;
     const channel = connection?.channel;
     const epoch = connection?.heldEpoch;
@@ -670,7 +833,7 @@ export function TerminalObserver({
       setReplyUnconfirmed(true);
     }
     try {
-      // Wait for Companion input ack (SIGO-300): only confirmed once written to the terminal; rejected writes (e.g. stale epoch) wrote zero bytes and hit InputRejected below.
+      // Wait for Host daemon input ack (SIGO-300): only confirmed once written to the terminal; rejected writes (e.g. stale epoch) wrote zero bytes and hit InputRejected below.
       if (command.kind === "data") await channel.input(epoch, command.bytes);
       else await channel.resize(epoch, command);
       if (viewer.current !== connection || connection.signal.aborted) return;
@@ -681,6 +844,9 @@ export function TerminalObserver({
       if (submittedDraft !== undefined) {
         setReplyUnconfirmed(false);
         setDraft((current) => (current === submittedDraft ? "" : current));
+        if (submittedDraft !== "") terminalHistory.record(draftTarget, submittedDraft);
+        // Insert without Enter (decision 0129 section 3): finish the line in the terminal's own line editor.
+        if (!submitted?.enter) enterDirectTyping();
       }
       if (command.kind === "resize") connection.targetGrid = command;
     } catch (error) {
@@ -690,10 +856,10 @@ export function TerminalObserver({
       // outcome_unknown (SIGO-260): bytes may already have reached the terminal; fall through to the unknown-outcome path instead of treating as unsent.
       if (error instanceof InputRejected && error.reason !== "outcome_unknown") {
         // Guaranteed not written to the terminal: keep the draft (restore if cleared), mark "Unsent" with Retry, and drop queued keys for manual retry.
-        if (submittedDraft !== undefined) {
+        if (submitted !== undefined) {
           setReplyUnconfirmed(false);
-          setDraft((current) => current || submittedDraft);
-          setDraftRejected(true);
+          setDraft((current) => current || submitted.text);
+          setDraftRetry({ submission: submitted, outcome: "rejected" });
         } else if (fromKeys) {
           delete connection.keys;
           delete connection.resend;
@@ -704,7 +870,15 @@ export function TerminalObserver({
         return;
       }
       // Channel disconnected: bytes may or may not have arrived; keep draft unconfirmed and never auto-replay.
+      // An unconfirmed insert keeps its own Retry, so retrying it still sends no Enter.
+      if (submitted && !submitted.enter)
+        setDraftRetry({ submission: submitted, outcome: "unknown" });
       if (fromKeys) {
+        const retained = resumeState.current;
+        if (retained?.href === link.href) {
+          retained.setUncertain(true);
+          retained.queue.reject();
+        }
         delete connection.keys;
         delete connection.resend;
         setOperationError(
@@ -732,7 +906,7 @@ export function TerminalObserver({
   const currentReference = useEffectEvent(() => link.reference);
   const currentVisible = useEffectEvent(() => visible);
 
-  // Terminal view covered by Home or returned to foreground: report visibility to Companion (invisible mounts do not take control, ADR-0016 amendment).
+  // Terminal view covered by Home or returned to foreground: report visibility to Host daemon (invisible mounts do not take control, ADR-0016 amendment).
   useEffect(() => {
     viewer.current?.channel?.setVisible(visible);
   }, [visible]);
@@ -742,10 +916,10 @@ export function TerminalObserver({
   });
 
   useEffect(() => {
-    if (!controlling || !preferredGrid || operation) return;
-    const timer = setTimeout(() => resizeToFit(preferredGrid), 150);
+    if (!controlling || !ptyGrid || operation) return;
+    const timer = setTimeout(() => resizeToFit(ptyGrid), 150);
     return () => clearTimeout(timer);
-  }, [controlling, preferredGrid, operation]);
+  }, [controlling, ptyGrid, operation]);
 
   useEffect(() => {
     if (otherInput && AppState.currentState === "active")
@@ -766,12 +940,33 @@ export function TerminalObserver({
     return () => clearTimeout(timer);
   }, [lost]);
 
+  function queueReconnectInput(bytes: readonly number[]) {
+    if (!inputBlocked) return false;
+    const retained = resumeState.current;
+    if (
+      retained?.href === link.href &&
+      retained.cursor &&
+      active &&
+      visible &&
+      !identityMismatch &&
+      !readingText &&
+      AppState.currentState === "active"
+    ) {
+      if (retained.uncertain)
+        setOperationError(
+          "Key input may not have been delivered. Check the terminal before trying again.",
+        );
+      else retained.queue.push(Uint8Array.from(bytes));
+    }
+    return true;
+  }
+
   /** Key bytes from the native terminal view: queue and send in order; the first key implicitly takes control and waits for ack. */
   function sendKeys(base64: string) {
     const connection = viewer.current;
-    // While disconnected, reconnecting, awaiting the first frame, or blocked upstream, the stale frame is for inspection only: reject input and never buffer for replay.
-    if (!keyboardInput || inputBlocked || !connection || !connection.firstFrameReceived) return;
+    if (!(keyboardInput || directTyping)) return;
     const bytes = legacyControlKeys(Array.from(atob(base64), (char) => char.charCodeAt(0)));
+    if (queueReconnectInput(bytes) || !connection?.firstFrameReceived) return;
     enqueueKeys(connection, bytes);
   }
 
@@ -779,9 +974,8 @@ export function TerminalObserver({
   function sendPanelKeys(bytes: readonly number[]) {
     const connection = viewer.current;
     if (
-      !connection ||
-      !connection.firstFrameReceived ||
-      inputBlocked ||
+      queueReconnectInput(bytes) ||
+      !connection?.firstFrameReceived ||
       AppState.currentState !== "active"
     )
       return;
@@ -822,6 +1016,8 @@ export function TerminalObserver({
     });
   }
 
+  const continueDirectInput = useEffectEvent(continueKeys);
+
   function flushKeys(connection: Viewer) {
     const keys = connection.keys;
     if (!keys?.length || connection.pending || !writable(connection)) return;
@@ -834,14 +1030,21 @@ export function TerminalObserver({
     void runCommand({ kind: "data", bytes: Uint8Array.from(batch) }, undefined, true);
   }
 
-  function sendText(text: string) {
-    if (!text) return;
-    const bytes = new TextEncoder().encode(text.replace(/\r?\n/g, "\r") + "\r");
-    if (bytes.length > MAX_TERMINAL_INPUT_BYTES) {
-      setOperationError("Reply is too long. Shorten it and try again.");
-      return;
-    }
-    void runCommand({ kind: "data", bytes }, text);
+  /**
+   * Send a message box draft as one unit: one bracketed paste when the program enabled it, then Enter unless the
+   * user chose `Insert without Enter` (decision 0129 section 3).
+   */
+  function sendText({ text, enter }: DraftSubmission) {
+    const chunks = encodeTerminalMessage(text, {
+      bracketedPaste: latestModes.current.bracketedPaste,
+      enter,
+    });
+    // An empty message box sends Enter alone, so a choice can be confirmed without the keyboard (SIGO-717).
+    if (!chunks.length && (text !== "" || !enter)) return;
+    void runCommand(
+      { kind: "data", bytes: chunks.length ? chunks : [Uint8Array.of(0x0d)] },
+      { text, enter },
+    );
   }
 
   useEffect(() => {
@@ -864,6 +1067,16 @@ export function TerminalObserver({
     const controller = new AbortController();
     const { signal } = controller;
     const attemptId = ++attemptSeq.current;
+    const prior = resumeState.current;
+    if (prior && prior.href !== link.href) prior.queue.reset();
+    const retained =
+      prior?.href === link.href
+        ? prior
+        : new MobileTerminalResume(
+            link.href,
+            new ReconnectInput((reason) => setOperationError(reconnectInputNotice[reason])),
+          );
+    resumeState.current = retained;
     const connection: Viewer = { attemptId, signal, firstFrameReceived: false };
     initializeConnectionGrid(connection);
     viewer.current = connection;
@@ -872,7 +1085,7 @@ export function TerminalObserver({
         // Unfocused / backgrounded: stop sending and drop unsent keys instead of buffering until foreground return.
         delete connection.keys;
         delete connection.resend;
-        setKeysExpanded(false);
+        retained.queue.reject();
         controller.abort();
       }
     });
@@ -883,7 +1096,7 @@ export function TerminalObserver({
       if (fitsGrid(current, grid)) return;
       const size = viewportSize(grid, current);
       await new Promise<void>((resolve, reject) => {
-        if (signal.aborted) throw new Error("Terminal connection closed.");
+        if (signal.aborted) throw new Error("Terminal attachment canceled.");
         const done = (error?: Error) => {
           clearTimeout(timeout);
           signal.removeEventListener("abort", abort);
@@ -891,7 +1104,7 @@ export function TerminalObserver({
           if (error) reject(error);
           else resolve();
         };
-        const abort = () => done(new Error("Terminal connection closed."));
+        const abort = () => done(new Error("Terminal attachment canceled."));
         const timeout = setTimeout(
           () => done(new Error("Device cannot display the current terminal size.")),
           nativeResizeTimeoutMs,
@@ -905,8 +1118,6 @@ export function TerminalObserver({
     }
 
     async function connect() {
-      modeTracker.current.reset();
-      setTerminalModes(DEFAULT_TERMINAL_MODES);
       setStatus(attemptId === 1 ? "connecting" : "reconnecting");
       setConnectionProbe(false);
       setControl(undefined);
@@ -916,17 +1127,76 @@ export function TerminalObserver({
       signal.addEventListener("abort", () => meter.stop(), { once: true });
       try {
         const opened = currentVisible();
-        const channel = await openTerminalChannel(environment, currentReference(), opened, signal);
+        const cursor = retained.cursor;
+        const channel = await openTerminalChannel(
+          environment,
+          currentReference(),
+          opened,
+          signal,
+          cursor,
+        );
         if (signal.aborted) return;
         connection.channel = channel;
         if (currentVisible() !== opened) channel.setVisible(!opened);
         const replay = createTerminalReplay();
+        let snapshot = true;
+        let snapshotBytes = 0;
+        let resumeConfirmed = false;
+        let resumeWrite = false;
+        const resumeKeys = (grid: TerminalGrid) => {
+          if (!resumeConfirmed || resumeWrite) return;
+          resumeWrite = true;
+          if (!retained.queue.pending) return;
+          if (retained.uncertain || connection.control?.owner !== "none" || !currentVisible()) {
+            retained.queue.reject();
+            return;
+          }
+          // Receipts must be consumed by the event loop while this write waits for a guarded take.
+          connection.pending = "send";
+          void channel
+            .take(grid, true)
+            .then(async (taken) => {
+              if (signal.aborted || !currentVisible() || taken.owner !== "self") {
+                retained.queue.reject();
+                return;
+              }
+              connection.heldEpoch = taken.epoch;
+              syncControl(connection);
+              const bytes = retained.queue.drain();
+              if (bytes.length) await channel.input(taken.epoch, bytes);
+            })
+            .catch((error: unknown) => {
+              retained.queue.reject();
+              if (
+                error instanceof TakeRefused ||
+                (error instanceof InputRejected && error.reason !== "outcome_unknown")
+              ) {
+                setOperationError(reconnectInputNotice.changed);
+              } else {
+                retained.setUncertain(true);
+                setOperationError(
+                  "Key input may not have been delivered. Check the terminal before trying again.",
+                );
+              }
+            })
+            .finally(() => {
+              delete connection.pending;
+              if (viewer.current === connection && !signal.aborted) continueDirectInput(connection);
+            });
+        };
         let sourceGrid: TerminalGrid | undefined;
         let parserGrid: TerminalGrid | undefined;
         let resetParser = attemptId !== 1;
         for await (const event of channel.events) {
           if (signal.aborted) return;
-          if (event.kind === "control") {
+          if (event.kind === "resume_started") {
+            retained.updateCursor({ id: event.id, offset: event.offset }, event.snapshot);
+            resumeConfirmed = !event.snapshot;
+            snapshot = event.snapshot;
+            if (snapshot) {
+              retained.queue.reject();
+            } else resetParser = false;
+          } else if (event.kind === "control") {
             controlChanged(connection, event);
           } else if (event.kind === "resize") {
             sourceGrid = event;
@@ -935,11 +1205,19 @@ export function TerminalObserver({
               await resize(event);
               if (signal.aborted) return;
               if (connection.firstFrameReceived) setObservedGrid(metrics.current);
+              if (resumeConfirmed && !connection.firstFrameReceived) {
+                connection.firstFrameReceived = true;
+                resumeKeys({ cols: event.cols, rows: event.rows });
+                retained.setUncertain(false);
+                setStatus("observing");
+              }
             }
           } else if (event.kind === "data") {
             if (!sourceGrid) throw new Error("Environment has not sent terminal size yet.");
             if (event.data.length === 0) continue;
-            let data = replay.receive(atob(fromByteArray(event.data)));
+            snapshotBytes += event.data.length;
+            const decoded = atob(fromByteArray(event.data));
+            let data = snapshot ? replay.receive(decoded) : decoded;
             if (data === undefined) continue;
             const surface = terminal.current;
             if (!surface) return;
@@ -955,12 +1233,24 @@ export function TerminalObserver({
               data = "\x1bc" + data;
               resetParser = false;
             }
-            if (modeTracker.current.consume(data)) setTerminalModes(modeTracker.current.state);
             // Preserve byte order and cap each bridge write at 48 KiB.
             for (let offset = 0; offset < data.length; offset += 49152) {
               if (signal.aborted || viewer.current !== connection) return;
-              await surface.write(btoa(data.slice(offset, offset + 49152)));
+              const chunk = data.slice(offset, offset + 49152);
+              try {
+                await surface.write(btoa(chunk));
+              } catch (error) {
+                retained.updateCursor(undefined);
+                throw error;
+              }
+              if (!snapshot) retained.advance(chunk.length);
             }
+            if (snapshot) {
+              retained.advance(snapshotBytes);
+              retained.confirmSnapshot();
+              retained.setUncertain(false);
+            }
+            snapshotBytes = 0;
             const frame = writable(connection)
               ? undefined
               : await readObserverFrame(surface, sourceGrid);
@@ -982,14 +1272,15 @@ export function TerminalObserver({
         }
         if (signal.aborted || viewer.current !== connection) return;
         connection.cancelClipboard?.();
+        if (connection.keys?.length) setOperationError(reconnectInputNotice.changed);
+        if (connection.pending === "send") retained.setUncertain(true);
         delete connection.keys;
         delete connection.resend;
-        setKeysExpanded(false);
         setControl(undefined);
         setOperation(undefined);
         setLastFrameAt(lastFrameAtRef.current);
         setStatus("disconnected");
-        // Companion closes the stream cleanly on revocation without a 401; re-probe join with credentials and route to the refusal screen only on actual denial.
+        // Host daemon closes the stream cleanly on revocation without a 401; re-probe join with credentials and route to the refusal screen only on actual denial.
         setConnectionProbe(true);
         try {
           await environment.join(AbortSignal.any([signal, AbortSignal.timeout(4_000)]));
@@ -1010,9 +1301,10 @@ export function TerminalObserver({
       } catch (cause) {
         if (signal.aborted || viewer.current !== connection) return;
         connection.cancelClipboard?.();
+        if (connection.keys?.length) setOperationError(reconnectInputNotice.changed);
+        if (connection.pending === "send") retained.setUncertain(true);
         delete connection.keys;
         delete connection.resend;
-        setKeysExpanded(false);
         setControl(undefined);
         setOperation(undefined);
         setLastFrameAt(lastFrameAtRef.current);
@@ -1026,6 +1318,8 @@ export function TerminalObserver({
         }
         // 404 means the terminal is gone; network/Relay errors with a prior frame count as disconnected, using "failed" only when initial connect fails.
         if (cause instanceof EnvironmentError && cause.status === 404) {
+          retained.queue.reject();
+          retained.updateCursor(undefined);
           unavailableTries.current += 1;
           setRetryExhausted(unavailableTries.current > 1);
         }
@@ -1045,6 +1339,7 @@ export function TerminalObserver({
     return () => {
       controller.abort();
       appState.remove();
+      if (connection.pending === "send") retained.setUncertain(true);
       if (viewer.current === connection) viewer.current = undefined;
     };
   }, [
@@ -1057,6 +1352,11 @@ export function TerminalObserver({
     ready,
     reconnectToken,
   ]);
+
+  useEffect(() => () => resumeState.current?.queue.reset(), []);
+  useEffect(() => {
+    if (!active || !visible || identityMismatch) resumeState.current?.queue.reject();
+  }, [active, visible, identityMismatch]);
 
   function startPaste() {
     const connection = viewer.current;
@@ -1086,7 +1386,7 @@ export function TerminalObserver({
       try {
         const result = await channel.pasteImage(
           epoch,
-          { ...image, bracketed: modeTracker.current.bracketedPaste },
+          { ...image, bracketed: latestModes.current.bracketedPaste },
           pasteSignal,
         );
         return terminalImagePasteResult(result);
@@ -1143,19 +1443,16 @@ export function TerminalObserver({
   // editable input when the terminal is unavailable or remote identity mismatches. Keep any existing draft
   // read-only and note it will not replay; hide the composer completely when no draft exists in those states.
   const unavailable = status === "unavailable";
-  const bannerVisible =
-    !connectionProbe && (failed || reconnectingWithFrame || Boolean(connectionIssue?.blocking));
-  const showCenteredLoading =
-    attaching && lastFrameAt === undefined && !connectionProbe && !bannerVisible;
-  const loadingLabel = status === "reconnecting" ? "Reconnecting..." : "Opening terminal...";
+  const bannerVisible = connectionNotice === "reconnecting" || connectionNotice === "warning";
+  const showCenteredLoading = attaching && lastFrameAt === undefined && !connectionInterrupted;
+  const loadingLabel = "Opening terminal...";
   const composerVisible =
     (!unavailable &&
       !identityMismatch &&
       (status === "observing" || reconnectingWithFrame || Boolean(connectionIssue?.blocking))) ||
     draft !== "";
   const composerReadOnly = (unavailable || identityMismatch) && draft !== "";
-  const showUnsentDraftNotice =
-    (bannerVisible || (showCenteredLoading && status === "reconnecting")) && draft !== "";
+  const showUnsentDraftNotice = connectionNotice === "warning" && draft !== "";
   const draftNotice = showUnsentDraftNotice ? (
     <View testID="terminal-draft-notice" className="px-1">
       <Text className="text-label text-fg-muted">
@@ -1167,42 +1464,49 @@ export function TerminalObserver({
       </Text>
     </View>
   ) : undefined;
-  // Reply rejected (SIGO-300): guaranteed not written to terminal; keep draft and allow Retry.
-  const rejectedNotice =
-    !draftNotice && draftRejected && draft !== "" ? (
-      <View testID="terminal-draft-rejected" className="gap-1 px-1">
+  // Reply rejected (SIGO-300): guaranteed not written to terminal; keep draft and allow Retry. An insert whose
+  // outcome is unknown keeps the draft too, and its Retry inserts again without Enter.
+  const rejected = draftRetry?.outcome === "rejected";
+  const retryNotice =
+    !draftNotice && draftRetry && draft !== "" ? (
+      <View
+        testID={rejected ? "terminal-draft-rejected" : "terminal-draft-unconfirmed"}
+        className="gap-1 px-1"
+      >
         <View className="flex-row items-center justify-between gap-2">
-          <Tag tone="warning">Unsent</Tag>
+          <Tag tone="warning">{rejected ? "Unsent" : "Unconfirmed"}</Tag>
           {status === "observing" && (
-            <Button size="regular" variant="secondary" onPress={sendDraft}>
+            <Button
+              size="regular"
+              variant="secondary"
+              onPress={() => sendDraft(draftRetry.submission.enter)}
+            >
               Retry
             </Button>
           )}
         </View>
         <Text className="text-label text-fg-muted">
-          Control moved to another device while sending, so the reply was not written to the
-          terminal. Draft kept—check the screen and tap Retry.
+          {rejected
+            ? "Control moved to another device while sending, so the reply was not written to the terminal. Draft kept—check the screen and tap Retry."
+            : "Could not confirm whether the text was inserted. Draft kept—check the terminal, then tap Retry to insert it again without Enter."}
         </Text>
       </View>
     ) : undefined;
+  // Phone bottom row (decision 0129 section 4): the input switch and the key bar, shown with the keyboard up or down.
   const keyBar =
-    !tablet && status === "observing" && !sendDisabled && keysExpanded ? (
+    !tablet && ((status === "observing" && !sendDisabled) || keysDuringReconnect) ? (
       <TerminalKeyBar
-        disabled={control === undefined || (!controlling && preferredGrid === undefined)}
+        disabled={
+          !keysDuringReconnect &&
+          (control === undefined || (!controlling && preferredGrid === undefined))
+        }
         modes={terminalModes}
+        pages={enabledKeyBarPages}
         onKeys={sendPanelKeys}
+        inputSwitch={{ way: inputWay, onPress: switchInputWay }}
       />
     ) : undefined;
-  const composerNotice = draftNotice ?? rejectedNotice;
-  const composerHeader =
-    composerNotice && keyBar ? (
-      <>
-        {composerNotice}
-        {keyBar}
-      </>
-    ) : (
-      (composerNotice ?? keyBar)
-    );
+  const composerHeader = draftNotice ?? retryNotice;
 
   const tools = useTerminalTools({
     address: link.reference.address,
@@ -1248,7 +1552,7 @@ export function TerminalObserver({
       >
         {headerHidden ? (
           // Landscape + keyboard hides the native bar while keeping "More" so screen text, history, and copy stay reachable.
-          <View style={[styles.compactHeader, { backgroundColor: colors.surfaceTerminal }]}>
+          <View style={[styles.compactHeader, { backgroundColor: terminalColors.background }]}>
             <TerminalToolsMenu tools={tools} />
           </View>
         ) : (
@@ -1266,12 +1570,6 @@ export function TerminalObserver({
             <Text className="text-label text-fg-muted">{hint}</Text>
           </View>
         )}
-        {connectionProbe && (
-          <View style={styles.statusRow}>
-            <Spinner tone="neutral" accessibilityLabel="Checking access" />
-            <Text style={{ color: colors.fgMuted }}>Checking connection…</Text>
-          </View>
-        )}
         {bannerVisible && (
           <TerminalConnectionBanner
             issue={
@@ -1285,8 +1583,7 @@ export function TerminalObserver({
               }
             }
             lastFrameAt={lastFrameAt}
-            reconnecting={showInlineReconnect}
-            animate={active && visible}
+            reconnecting={connectionNotice === "reconnecting"}
             retryExhausted={retryExhausted}
             onRetry={onRetry}
             onSpaces={
@@ -1322,9 +1619,9 @@ export function TerminalObserver({
           </View>
         )}
         {/* Fixed key: conditional sibling banners/alerts must not cause React to remount the native terminal and lose the last frame. */}
-        <View key="terminal-frame" style={styles.terminalFrame}>
+        <View key="terminal-frame" testID="terminal-frame" style={styles.terminalFrame}>
           <GestureDetector gesture={fontGesture}>
-            <View style={[styles.terminalPane, { backgroundColor: colors.surfaceTerminal }]}>
+            <View style={[styles.terminalPane, { backgroundColor: terminalColors.background }]}>
               <TerminalViewportScroll
                 grid={
                   !displayedFlow &&
@@ -1337,6 +1634,7 @@ export function TerminalObserver({
                 }
                 onLayout={({ nativeEvent }) => {
                   bounds.current = nativeEvent.layout;
+                  setFrameHeight(nativeEvent.layout.height);
                   measureGrid();
                 }}
                 covered={displayedFlow !== undefined}
@@ -1350,19 +1648,28 @@ export function TerminalObserver({
                     style={{
                       width: viewport.width * fontScale,
                       height: viewport.height * fontScale,
+                      // Keyboard up (decision 0128 section 7): bottom-align so the cursor row and the last lines stay
+                      // visible above the input rows.
+                      ...(bottomAligned && {
+                        marginTop: Math.min(0, frameHeight - viewport.height * fontScale),
+                      }),
                     }}
                   >
                     <NativeTerminal
-                      // While disconnected or reconnecting, the stale frame is inspection-only and rejects input, including iPad hardware keyboard.
-                      readOnly={!keyboardInput || sendDisabled}
+                      // Hardware keys may queue while the current terminal stream reconnects.
+                      readOnly={
+                        !(keyboardInput || directTyping || handoff) ||
+                        (sendDisabled && !keysDuringReconnect)
+                      }
                       // Core answers terminal queries on behalf of mobile clients.
                       allowTerminalReplies={false}
                       onInput={({ nativeEvent }) => sendKeys(nativeEvent.data)}
-                      // Terminal palette follows theme via terminal-* tokens so dark/light switches recolor the native view in place.
+                      // Terminal palette follows the device-local terminal scheme (or active appearance when set to "theme").
                       theme={{
-                        background: colors.surfaceTerminal,
-                        foreground: colors.fgTerminal,
-                        cursorColor: colors.fgTerminal,
+                        background: terminalColors.background,
+                        foreground: terminalColors.foreground,
+                        cursorColor: terminalColors.foreground,
+                        palette: terminalColors.ansi,
                       }}
                       style={[
                         viewport,
@@ -1388,6 +1695,15 @@ export function TerminalObserver({
                         setReady(true);
                       }}
                       onTextSelection={({ nativeEvent }) => setScreenText(nativeEvent.text)}
+                      onTerminalModes={({ nativeEvent }) => {
+                        const modes = decodeTerminalModes(nativeEvent);
+                        if (!modes) return;
+                        latestModes.current = modes;
+                        setTerminalModes(modes);
+                        // Full-screen programs switch the pane to Direct typing (SIGO-719).
+                        observeScreen(modes.alternateScreen);
+                        onTerminalModes?.(modes);
+                      }}
                     />
                   </View>
                 </ScrollView>
@@ -1403,13 +1719,13 @@ export function TerminalObserver({
                   cellHeight={observedGrid.cellHeight * fontScale}
                   fontPoints={Math.min(baseFontPoints, observedGrid.cellWidth / 0.6) * fontScale}
                   visibleRows={preferredGrid.rows}
-                  background={colors.surfaceTerminal}
-                  foreground={colors.fgTerminal}
+                  background={terminalColors.background}
+                  foreground={terminalColors.foreground}
                   onReadText={(text) => {
                     clipboard.current?.cancel();
                     setScreenText(text);
                   }}
-                  {...(keyboardInput &&
+                  {...((keyboardInput || directTyping) &&
                     !sendDisabled && {
                       onFocusInput: () => {
                         void terminal.current?.focusObservedInput?.().catch(() => undefined);
@@ -1417,12 +1733,16 @@ export function TerminalObserver({
                     })}
                 />
               )}
-              {lastFrameAt !== undefined && sendDisabled && !showInlineReconnect && (
+              {lastFrameAt !== undefined && bannerVisible && (
                 // Native terminal is a Metal surface: do not apply opacity to its container (prevents rendering); dim with a matching translucent scrim.
                 <View
+                  testID="terminal-frame-scrim"
                   pointerEvents="none"
-                  style={[StyleSheet.absoluteFill, styles.frameScrim]}
-                  className="bg-surface-terminal"
+                  style={[
+                    StyleSheet.absoluteFill,
+                    styles.frameScrim,
+                    { backgroundColor: terminalColors.background },
+                  ]}
                 />
               )}
               {previewFontSize !== undefined && (
@@ -1451,19 +1771,19 @@ export function TerminalObserver({
               accessibilityRole="progressbar"
               accessibilityLiveRegion="polite"
               accessibilityState={{ busy: true }}
-              style={StyleSheet.absoluteFill}
-              className="items-center justify-center gap-4 bg-surface-terminal"
+              style={[StyleSheet.absoluteFill, { backgroundColor: terminalColors.background }]}
+              className="items-center justify-center gap-4"
             >
               <BrandLoadingMark size="centered" active={active && visible} />
               <Text className="text-body text-fg-muted">{loadingLabel}</Text>
             </View>
           )}
-          {failed && lastFrameAt === undefined && (
+          {(status === "failed" || unavailable) && lastFrameAt === undefined && (
             <View
               style={[
                 StyleSheet.absoluteFill,
                 styles.emptyFrame,
-                { backgroundColor: colors.surfaceTerminal },
+                { backgroundColor: terminalColors.background },
               ]}
             >
               <StatePanel
@@ -1481,65 +1801,95 @@ export function TerminalObserver({
         </View>
         {lost && <TerminalOtherInput holder={lost.holder} />}
         {composerVisible && (
-          <ChatComposer
-            testID="terminal-composer"
-            value={draft}
-            onChangeText={(text) => {
-              draftRevision.current += 1;
-              setPasteSelection(undefined);
-              setDraft(text);
-            }}
-            selection={pasteSelection}
-            onSelectionChange={({ nativeEvent }) => {
-              draftSelection.current = nativeEvent.selection;
-              setPasteSelection(undefined);
-            }}
-            readOnly={composerReadOnly}
-            {...(showUnsentDraftNotice && { statusLabel: "Unsent" })}
-            placeholder={
-              unavailable
-                ? "Terminal unavailable; draft will not be sent"
-                : identityMismatch
-                  ? "Remote machine identity changed; draft will not be sent"
-                  : sendDisabled
-                    ? "Available once reconnected"
-                    : "Reply"
-            }
-            onSend={sendDraft}
-            onStop={() => undefined}
-            busy={false}
-            ready={
-              !sendDisabled &&
-              operation === undefined &&
-              (controlling || (preferredGrid !== undefined && control !== undefined))
-            }
-            sending={!sendDisabled && (operation === "send" || operation === "take")}
-            sendingLabel={operation === "take" ? "Taking control" : "Sending"}
-            sendLabel={
-              unavailable
-                ? "Send, terminal unavailable"
-                : identityMismatch
-                  ? "Send, remote machine identity changed"
-                  : sendDisabled
-                    ? "Send, unavailable until connection is restored"
-                    : "Send"
-            }
-            stopLabel="Stop"
-            autoCapitalize="none"
-            autoCorrect={false}
-            fadeColor={colors.surfaceTerminal}
-            keysExpanded={keysExpanded}
-            {...(!sendDisabled &&
-              visible &&
-              !readingText && {
-                leadingAction: <TerminalSystemPaste onStart={startPaste} />,
+          <TerminalHistoryKeys
+            enabled={historyRecall.enabled && !composerReadOnly && !directTyping}
+            onKey={historyRecall.step}
+          >
+            <ChatComposer
+              testID="terminal-composer"
+              value={draft}
+              onChangeText={editDraft}
+              selection={pasteSelection}
+              onSelectionChange={({ nativeEvent }) => {
+                draftSelection.current = nativeEvent.selection;
+                setPasteSelection(undefined);
+              }}
+              readOnly={composerReadOnly}
+              {...(showUnsentDraftNotice && { statusLabel: "Unsent" })}
+              placeholder={
+                unavailable
+                  ? "Terminal unavailable; draft will not be sent"
+                  : identityMismatch
+                    ? "Remote machine identity changed; draft will not be sent"
+                    : sendDisabled
+                      ? "Available once reconnected"
+                      : controlling
+                        ? "Message"
+                        : "Message · sending takes control"
+              }
+              inputRef={messageBox}
+              onFocus={endHandoff}
+              // Hidden only while the switch back is on screen; a kept draft stays visible while disconnected.
+              inputHidden={directTyping && keyBar !== undefined}
+              // Line and expanded heights over one draft on phones (decision 0128 section 5): Return sends at line
+              // height and inserts a newline when expanded. iPad keeps one shape: Return sends a single-line draft.
+              // The answer-chip slot (`answers`) stays empty until chips ship (decision 0129 section 9).
+              returnSends={!tablet || !draft.includes("\n")}
+              expandable={!tablet}
+              onInputGrowth={changeInputGrowth}
+              allowEmptySend={!tablet}
+              onSend={() => sendDraft()}
+              {...(!tablet &&
+                draft !== "" && {
+                  sendOptions: [
+                    {
+                      label: "Insert without Enter",
+                      detail: "Then type in terminal",
+                      onPress: () => sendDraft(false),
+                    },
+                  ],
+                })}
+              {...(!tablet && {
+                history: {
+                  label: "History",
+                  listLabel: "Recent sends to this pane",
+                  load: () => terminalHistory.entries(draftTarget),
+                  onChoose: editDraft,
+                },
               })}
-            {...(composerHeader !== undefined && { header: composerHeader })}
-            {...(!tablet &&
-              !sendDisabled && {
-                onToggleKeys: () => setKeysExpanded((current) => !current),
-              })}
-          />
+              onStop={() => undefined}
+              busy={false}
+              ready={
+                !sendDisabled &&
+                operation === undefined &&
+                (controlling || (preferredGrid !== undefined && control !== undefined))
+              }
+              sending={!sendDisabled && (operation === "send" || operation === "take")}
+              sendingLabel={operation === "take" ? "Taking control" : "Sending"}
+              sendLabel={
+                unavailable
+                  ? "Send, terminal unavailable"
+                  : identityMismatch
+                    ? "Send, remote machine identity changed"
+                    : sendDisabled
+                      ? "Send, unavailable until connection is restored"
+                      : "Send"
+              }
+              stopLabel="Stop"
+              autoCapitalize="none"
+              autoCorrect={false}
+              spellCheck={false}
+              smartPunctuation={false}
+              fadeColor={terminalColors.background}
+              {...(!sendDisabled &&
+                visible &&
+                !readingText && {
+                  leadingAction: <TerminalSystemPaste onStart={startPaste} />,
+                })}
+              {...(composerHeader !== undefined && { header: composerHeader })}
+              {...(keyBar !== undefined && { footer: keyBar })}
+            />
+          </TerminalHistoryKeys>
         )}
       </View>
       {readingText && (

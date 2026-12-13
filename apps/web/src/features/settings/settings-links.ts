@@ -1,3 +1,4 @@
+import type { PaletteItem } from "@sigo/commands";
 import { z } from "zod";
 
 // Settings is a modal overlay on the current page driven by `settings=<section>` in the root route's search params:
@@ -17,6 +18,33 @@ export const settingsSectionSchema = z.enum([
   "tokens",
 ]);
 export type SettingsSection = z.infer<typeof settingsSectionSchema>;
+
+/** Section names shown in the Settings dialog navigation and in the Command palette. */
+export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsSection, string>> = {
+  general: "General",
+  appearance: "Appearance",
+  keyboard: "Shortcuts",
+  account: "Account and devices",
+  plan: "Plan and usage",
+  tokens: "Personal access tokens",
+};
+
+/** Primary Command of a settings page Palette item: open Settings on that section. */
+export const OPEN_SETTINGS_PAGE_COMMAND = "open-settings-page";
+
+/**
+ * Settings page Palette items (ADR-0065, SIGO-739): one per section this shell shows, so the palette never offers a
+ * page the dialog would replace with its default. The word `Settings` matches every page.
+ */
+export function settingsPaletteItems(sections: readonly SettingsSection[]): PaletteItem[] {
+  return sections.map((section) => ({
+    ref: { kind: "settings-page", pageId: section },
+    title: SETTINGS_SECTION_LABELS[section],
+    searchTerms: ["Settings"],
+    primaryCommand: OPEN_SETTINGS_PAGE_COMMAND,
+    enterable: false,
+  }));
+}
 
 /** Root route `settings` search param: invalid sections are dropped so the dialog stays closed. */
 export const settingsParamSchema = settingsSectionSchema.optional().catch(undefined);

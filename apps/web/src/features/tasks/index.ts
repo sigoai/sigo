@@ -8,13 +8,16 @@ export { NewTaskDialog } from "./new-task-dialog.tsx";
 export type { NewTaskDialogProps, NewTaskSubmitPayload } from "./new-task-dialog.tsx";
 export { TaskActivityTimeline, type TaskActivityTimelineProps } from "./task-activity-timeline.tsx";
 export {
-  TaskCommandSearchSections,
-  WorkspacePaletteScopeBadge,
-  highlightQueryTokens,
-  useTaskSearchPalette,
-  type ActiveTaskSearchPalette,
-  type HighlightSegment,
-} from "./task-command-search.tsx";
+  useCollectionRows,
+  useTaskPaletteSource,
+  type TaskPaletteSource,
+} from "./task-palette-items.ts";
+export {
+  TASK_SEARCH_DEBOUNCE_MS,
+  useTaskSearchSource,
+  type TaskSearchSource,
+  type TaskSearchSourceInput,
+} from "./task-search-source.ts";
 export {
   extractWorkspaceAttachmentPath,
   fetchWorkspaceAttachmentObjectUrl,

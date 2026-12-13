@@ -159,7 +159,7 @@ function environmentViewKey(key: string, view: "terminals" | "devices") {
 
 /**
  * Reads this computer's Environment state (directory, waiting approval, refused, or disconnected).
- * The terminal directory view (desktop, local browser, and Relay Web) subscribes to Companion's `/api/environment/stream`,
+ * The terminal directory view (desktop, local browser, and Relay Web) subscribes to Host daemon's `/api/environment/stream`,
  * replacing periodic `/api/terminals` polling while exposing transport scope and backoff progress.
  */
 export function useEnvironmentQuery(view: "terminals" | "devices", enabled = true) {
@@ -181,7 +181,7 @@ export function useEnvironmentQuery(view: "terminals" | "devices", enabled = tru
   if (!useStream) {
     const transportScope: ClientTransportScope = query.isError
       ? computer.target.via === "local"
-        ? "companion_unavailable"
+        ? "host_daemon_unavailable"
         : "relay_disconnected"
       : "connected";
     return {

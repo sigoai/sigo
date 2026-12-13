@@ -210,7 +210,7 @@ function cursorKey(botId: string, compactionEpoch: number): string {
 export function createSubscriptionCliProvider(
   options: CreateSubscriptionCliProviderOptions,
 ): SubscriptionCliProviderController {
-  // Ephemeral in-memory cursor map: intentionally discarded on Companion restart so CLI sessions re-seed cleanly.
+  // Ephemeral in-memory cursor map: intentionally discarded on Host daemon restart so CLI sessions re-seed cleanly.
   const cursors = new Map<string, CliSessionCursor>();
 
   async function closeStaleSessionsForBot(botId: string, keepEpoch?: number): Promise<void> {

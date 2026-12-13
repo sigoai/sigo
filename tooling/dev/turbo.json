@@ -9,7 +9,7 @@
         "$TURBO_ROOT$/contexts/*/package.json",
         "$TURBO_ROOT$/packages/*/package.json",
         "$TURBO_ROOT$/contexts/access/src/server.ts",
-        "$TURBO_ROOT$/apps/companion/src/daemon.ts",
+        "$TURBO_ROOT$/apps/host-daemon/src/daemon.ts",
         "$TURBO_ROOT$/packages/design-tokens/src/index.ts"
       ]
     }

@@ -11,7 +11,7 @@ import { launchDesktop, signInDesktop } from "./desktop-fixture.ts";
 import { seedTerminalKeyboardCalibration } from "./terminal-keyboard-fixture.ts";
 
 // Persisted core choice: desktop scans two isolated cores locally; after picking one in "Change", the workbench lists only that core's terminals,
-// and managed Companion exposes only it to Web via relay (after taking control, the probe confirms keystrokes hit that same process). Choice persists across restart;
+// and managed Host daemon exposes only it to Web via relay (after taking control, the probe confirms keystrokes hit that same process). Choice persists across restart;
 // stopping the selected core enters "Can't reach local core", allowing switching to the other socket via "Use another socket".
 
 let site: AccountSite | undefined;
@@ -29,12 +29,12 @@ test.afterEach(async () => {
   root = undefined;
 });
 
-/** Companion utility process hosted by the main process. */
-function companionPids(electron: ElectronApplication) {
+/** Host daemon utility process hosted by the main process. */
+function hostDaemonPids(electron: ElectronApplication) {
   return electron.evaluate(({ app: electronApp }) =>
     electronApp
       .getAppMetrics()
-      .filter((metric) => metric.type === "Utility" && metric.name === "Sigo Companion")
+      .filter((metric) => metric.type === "Utility" && metric.name === "Sigo Host daemon")
       .map((metric) => metric.pid),
   );
 }
@@ -42,7 +42,7 @@ function companionPids(electron: ElectronApplication) {
 const terminalLink = (page: Page, name: string) => page.getByRole("link", { name, exact: true });
 const workbench = "sigo-local://workbench/";
 
-test("desktop core switch updates workbench and managed Companion and persists across restart @desktop", async ({
+test("desktop core switch updates workbench and managed Host daemon and persists across restart @desktop", async ({
   page,
 }) => {
   test.skip(process.env.SIGO_TEST_DESKTOP !== "1", "Requires a graphical session for Electron.");
@@ -73,9 +73,9 @@ test("desktop core switch updates workbench and managed Companion and persists a
   await expect(local).toContainText("Connected to local herdr-core");
   await expect(local).toContainText("2 cores");
 
-  // Change -> pick core-b without restarting Companion.
-  const [companionBefore] = await companionPids(app);
-  expect(companionBefore).toBeDefined();
+  // Change -> pick core-b without restarting Host daemon.
+  const [hostDaemonBefore] = await hostDaemonPids(app);
+  expect(hostDaemonBefore).toBeDefined();
   await local.getByRole("button", { name: "Change" }).click();
   const picker = window.getByRole("dialog", { name: "Choose core" });
   await expect(picker.getByRole("listitem", { name: "core-a" })).toContainText("terminal");
@@ -87,7 +87,7 @@ test("desktop core switch updates workbench and managed Companion and persists a
   await window.goto(workbench);
   await expect(terminalLink(window, "core-b")).toBeVisible();
   await expect(terminalLink(window, "core-a")).toHaveCount(0);
-  expect(await companionPids(app)).toEqual([companionBefore]);
+  expect(await hostDaemonPids(app)).toEqual([hostDaemonBefore]);
 
   // Same account in Web over relay only sees core-b.
   await routeGitHub(page, github);
@@ -102,7 +102,7 @@ test("desktop core switch updates workbench and managed Companion and persists a
   await expect(terminalLink(page, "core-a")).toHaveCount(0);
 
   // Take control of core-b's terminal and send a keystroke: with a real core, the probe verifies the receiving pid is in core-b.
-  // Companion remains the exact same process as before switching cores.
+  // Host daemon remains the exact same process as before switching cores.
   const before = coreB.monitor ? await readProbe(coreB.monitor) : undefined;
   await terminalLink(page, "core-b").click();
   await page.getByRole("region", { name: "Terminal screen" }).press("Enter");
@@ -115,7 +115,7 @@ test("desktop core switch updates workbench and managed Companion and persists a
     expect((await readProbe(coreA.monitor)).keys).toBe("");
     console.log("中继接管落到的探针", { pid: after.pid, keys: after.keys });
   }
-  expect(await companionPids(app)).toEqual([companionBefore]);
+  expect(await hostDaemonPids(app)).toEqual([hostDaemonBefore]);
 
   // Restart app: choice is saved in the state directory and still lists only core-b.
   await app.close();
@@ -128,9 +128,14 @@ test("desktop core switch updates workbench and managed Companion and persists a
   await window.goto(workbench);
 
   // Stopping selected core enters "Can't reach local core" and allows switching to core-a.
+  await window.clock.install();
   await coreB.stop();
   cores.splice(cores.indexOf(coreB), 1);
   await window.reload();
+  await expect(window.getByRole("status").filter({ hasText: /^Reconnecting…$/ })).toHaveCount(1, {
+    timeout: 20_000,
+  });
+  await window.clock.fastForward(30_000);
   const lost = window.getByRole("region", { name: "Can't reach local core" });
   await expect(lost.getByRole("alert")).toContainText("core-b.sock is not responding");
   await expect(terminalLink(window, "core-a")).toHaveCount(0);

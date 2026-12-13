@@ -6,6 +6,12 @@ import {
   type AccessSessionLease,
 } from "@sigo/access/client";
 import type { DeviceProof } from "@sigo/access/contract";
+import {
+  assertEnvironmentCurrent,
+  environmentProtocolSession,
+  requestEnvironmentHello,
+} from "@sigo/environment/client";
+import { ENVIRONMENT_HELLO_PATH } from "@sigo/environment/contract";
 import { remoteEnvironmentKey } from "@sigo/state";
 import {
   FINISHED_TERMINAL_SCREEN_PATH,
@@ -21,6 +27,8 @@ import {
 } from "@sigo/terminals/contract";
 import ky, { HTTPError, type KyInstance } from "ky";
 
+import { pageOrigin } from "../account/page-location.ts";
+import { readDesktopBridge } from "../desktop/desktop-workbench.ts";
 import {
   authorizeWebEnvironment,
   canUseWebLease,
@@ -31,6 +39,7 @@ import {
 } from "../security/access-scopes.ts";
 import { getOrCreateDeviceKey, loadDeviceKey } from "./device-key.ts";
 import { proveDevice } from "./device-proof.ts";
+import { localEnvironmentProtocol, webEnvironmentHello } from "./protocol-session.ts";
 import type { RelayFetchSession } from "./relay-api.ts";
 import {
   clearWaitingApproval,
@@ -48,9 +57,9 @@ import {
 
 /**
  * Target computer to open in the workbench and how to connect to it (ADR-0014):
- * - `local`: local computer, connecting to the local Companion via same-origin `/api` as the Local owner
+ * - `local`: local computer, connecting to the local Host daemon via same-origin `/api` as the Local owner
  *   without device proof. The local browser sends cookies directly over loopback; same-origin requests
- *   from the desktop window are forwarded to Companion over the workbench protocol (`sigo-local://`);
+ *   from the desktop window are forwarded to Host daemon over the workbench protocol (`sigo-local://`);
  * - `relay`: via the selected Service's Relay as a Trusted device; account credentials are provided by
  *   `account` (the browser requests the account Service directly; desktop delegates via the main process, SIGO-167).
  * Derived from route params and router context rather than reading constants from the address bar.
@@ -86,6 +95,7 @@ export interface EnvironmentClient {
   /** Scope of the device key in IndexedDB: different Services and Environments see different device public keys. */
   readonly keyScope: string;
   readonly access?: WebAccessLease | undefined;
+  readonly resetProtocol?: () => void;
 }
 
 /** Browser fetch via Relay: opens an end-to-end encrypted tunnel for each `/api/*` request (lazy-loads relay-api). */
@@ -117,10 +127,28 @@ function createClient(
   if (target.via === "local")
     return {
       target,
-      api: ky.create({ retry: 0 }),
+      api: ky.create({
+        retry: 0,
+        async fetch(input, init) {
+          const request = new Request(input, init);
+          if (readDesktopBridge()) {
+            const response = await fetch(request);
+            await assertEnvironmentCurrent(response);
+            return response;
+          }
+          await localEnvironmentProtocol.ready(request.signal);
+          try {
+            return await fetch(request);
+          } catch (error) {
+            if (!request.signal.aborted) localEnvironmentProtocol.reset();
+            throw error;
+          }
+        },
+      }),
       connection: undefined,
       session: undefined,
       keyScope: "local",
+      resetProtocol: () => localEnvironmentProtocol.reset(),
     };
   const access = verification
     ? undefined
@@ -140,6 +168,18 @@ function createClient(
       return joinRemoteEnvironment(client, await getOrCreateDeviceKey(keyScope), active);
     },
   });
+  const helloFetch = relayFetch(target, connection, { read: keeper.current, accept() {} });
+  const protocol = environmentProtocolSession(
+    webEnvironmentHello,
+    (hello, signal) =>
+      requestEnvironmentHello(
+        helloFetch,
+        new URL(ENVIRONMENT_HELLO_PATH, pageOrigin()),
+        hello,
+        signal,
+      ),
+    lifetime,
+  );
   const api = (read: () => string | null) => {
     const fetchRelay = relayFetch(target, connection, {
       read,
@@ -158,7 +198,12 @@ function createClient(
             throw new DOMException("Access scope is closed.", "AbortError");
         };
         assertActive();
-        const response = await fetchRelay(request, { signal });
+        await protocol.ready(signal);
+        const response = await fetchRelay(request, { signal }).catch((error: unknown) => {
+          if (!signal.aborted) protocol.reset();
+          throw error;
+        });
+        if (response.status === 503) protocol.reset();
         if (access && response.status === 403) {
           const body: unknown = await response
             .clone()
@@ -188,6 +233,7 @@ function createClient(
     session: { keeper, api: ({ session }) => api(() => session) },
     keyScope,
     access,
+    resetProtocol: () => protocol.reset(),
   };
   if (access && !access.signal.aborted)
     webAccess.track(access, () => {
@@ -319,7 +365,14 @@ export interface WorkbenchProof {
  */
 export async function workbenchProof(
   client: EnvironmentClient,
-  purpose: "directory" | "layout-read" | "layout-edit" | "observe" | "inbox" | "bots",
+  purpose:
+    | "directory"
+    | "layout-read"
+    | "layout-edit"
+    | "observe"
+    | "inbox"
+    | "bots"
+    | "operation-approval",
   signal?: AbortSignal,
   options: { readonly join?: boolean } = {},
 ): Promise<WorkbenchProof> {

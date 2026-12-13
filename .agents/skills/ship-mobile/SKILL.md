@@ -152,7 +152,7 @@ Follow [references/testflight.md](references/testflight.md) whenever shipping an
 
 ## 5. Push Notification Build Gaps
 
-The EAS project ID lives in `apps/mobile/app.json` (`extra.eas.projectId`) and the production build profile injects `EXPO_PUBLIC_EAS_PROJECT_ID`, so TestFlight builds can register Expo push tokens. Local APKs/dev builds need `EXPO_PUBLIC_EAS_PROJECT_ID` set by hand; Android push additionally needs `expo.android.googleServicesFile` (FCM), which is not configured. Delivery also requires an APNs key attached to the EAS project (see the first-credentials section of [references/testflight.md](references/testflight.md)) and `SIGO_EXPO_ACCESS_TOKEN` on Companion when Expo push tokens are enforced.
+The EAS project ID lives in `apps/mobile/app.json` (`extra.eas.projectId`) and the production build profile injects `EXPO_PUBLIC_EAS_PROJECT_ID`, so TestFlight builds can register Expo push tokens. Local APKs/dev builds need `EXPO_PUBLIC_EAS_PROJECT_ID` set by hand; Android push additionally needs `expo.android.googleServicesFile` (FCM), which is not configured. Delivery also requires an APNs key attached to the EAS project (see the first-credentials section of [references/testflight.md](references/testflight.md)) and `SIGO_EXPO_ACCESS_TOKEN` on Host daemon when Expo push tokens are enforced.
 
 ## 6. Troubleshooting
 

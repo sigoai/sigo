@@ -3,21 +3,21 @@ import { join } from "node:path";
 
 import { expect, test, type Page } from "@playwright/test";
 
-import { runCompanion } from "./companion-fixture.ts";
 import { cleanUp, startCore } from "./core-fixture.ts";
+import { runHostDaemon } from "./host-daemon-fixture.ts";
 import { seedTerminalKeyboardCalibration } from "./terminal-keyboard-fixture.ts";
 
 // SIGO-165 & SIGO-404: Environment capabilities in the local browser (ADR-0014, Decision 0080).
-// Core selection, connection log, Companion status, and direct workbench entry all come from the
-// local Companion's local-owner API, sharing DeskStateEmptyWork and DeskStateCoreLost with Desktop.
-// Assert external outcomes: page accessible names, directory read via same-origin `/api`, and keys received by the core probe; do not inspect Companion internals.
+// Core selection, connection log, Host daemon status, and direct workbench entry all come from the
+// local Host daemon's local-owner API, sharing DeskStateEmptyWork and DeskStateCoreLost with Desktop.
+// Assert external outcomes: page accessible names, directory read via same-origin `/api`, and keys received by the core probe; do not inspect Host daemon internals.
 
 test.setTimeout(150_000);
 
 const hc = process.env.SIGO_TEST_HC;
 
 /** A `sigo start` instance without HC_SOCKET: core is chosen by local scan (`$XDG_RUNTIME_DIR/herdr-core/*.sock`) and persisted selection. */
-function companionEnv(root: string): NodeJS.ProcessEnv {
+function hostDaemonEnv(root: string): NodeJS.ProcessEnv {
   return {
     PATH: process.env.PATH,
     HOME: root,
@@ -30,12 +30,12 @@ function companionEnv(root: string): NodeJS.ProcessEnv {
   };
 }
 
-async function printedUrl(companion: ReturnType<typeof runCompanion>) {
-  const origin = await companion.origin;
+async function printedUrl(hostDaemon: ReturnType<typeof runHostDaemon>) {
+  const origin = await hostDaemon.origin;
   let url: URL | undefined;
   await expect
     .poll(() => {
-      const match = new RegExp(`^(${origin}/\\?token=\\S+)$`, "m").exec(companion.output());
+      const match = new RegExp(`^(${origin}/\\?token=\\S+)$`, "m").exec(hostDaemon.output());
       url = match?.[1] ? new URL(match[1]) : undefined;
       return url;
     })
@@ -65,7 +65,7 @@ async function probeNames(page: Page) {
   };
 }
 
-test("local browser opens workbench directly, switches core in Settings, inspects connection log on disconnect, and shows Companion in General", async ({
+test("local browser opens workbench directly, switches core in Settings, inspects connection log on disconnect, and shows computer status in General", async ({
   page,
 }) => {
   const root = mkdtempSync("/tmp/hb-env-");
@@ -80,10 +80,10 @@ test("local browser opens workbench directly, switches core in Settings, inspect
     "probe-beta",
     join(root, "herdr-core", "beta.sock"),
   );
-  const companion = runCompanion(companionEnv(root));
+  const hostDaemon = runHostDaemon(hostDaemonEnv(root));
   let betaRunning = true;
   try {
-    const url = await printedUrl(companion);
+    const url = await printedUrl(hostDaemon);
     await page.goto(url.href);
 
     // First launch enters the workbench directly (no welcome page, no onboarding.json).
@@ -143,10 +143,14 @@ test("local browser opens workbench directly, switches core in Settings, inspect
     await expect(page.getByRole("region", { name: "Tab bar" })).toBeVisible({
       timeout: 20_000,
     });
+    await page.clock.install();
     await beta.stop();
     betaRunning = false;
     const lost = page.getByRole("region", { name: "Can't reach local core" });
-    await expect(lost).toBeVisible({ timeout: 30_000 });
+    const reconnecting = page.getByRole("status").filter({ hasText: /^Reconnecting…$/ });
+    await expect(reconnecting).toHaveCount(1, { timeout: 20_000 });
+    await page.clock.fastForward(30_000);
+    await expect(lost).toBeVisible();
     await expect(lost).toContainText("beta.sock is not responding");
     await page.getByRole("button", { name: "View connection log" }).click();
     const log = page
@@ -169,18 +173,18 @@ test("local browser opens workbench directly, switches core in Settings, inspect
     await expect(lost).toHaveCount(0, { timeout: 30_000 });
     expect((await probeNames(page)).cores.map(({ probe }) => probe)).toEqual(["probe-alpha"]);
 
-    // General section: local browser sees CLI-run Companion and local core.
+    // General section: local browser sees CLI-run Host daemon and local core.
     await page.goto(new URL("/?settings=general", page.url()).href);
     await expect(
       page.getByRole("navigation", { name: "Settings" }).getByRole("link", { name: "General" }),
     ).toHaveAttribute("aria-current", "page");
-    await expect(page.getByRole("status").filter({ hasText: "Companion" })).toContainText(
-      "Companion is running from the CLI",
+    await expect(page.getByRole("status").filter({ hasText: "Computer service" })).toContainText(
+      "Computer service is running from the CLI",
     );
     await expect(page.getByRole("region", { name: "Local core" })).toContainText("alpha");
   } finally {
     await cleanUp(
-      () => companion.stop(),
+      () => hostDaemon.stop(),
       () => (betaRunning ? beta.stop() : undefined),
       () => alpha.stop(),
       () => rmSync(root, { recursive: true, force: true }),
@@ -192,9 +196,9 @@ test("local browser without core opens workbench directly with herdr-core not fo
   page,
 }) => {
   const root = mkdtempSync("/tmp/hb-env-no-core-");
-  const companion = runCompanion(companionEnv(root));
+  const hostDaemon = runHostDaemon(hostDaemonEnv(root));
   try {
-    const url = await printedUrl(companion);
+    const url = await printedUrl(hostDaemon);
     await page.goto(url.href);
 
     const empty = page.getByRole("region", { name: "herdr-core not found" });
@@ -219,7 +223,7 @@ test("local browser without core opens workbench directly with herdr-core not fo
     await expect(coreCard.getByRole("button", { name: "Choose core" })).toBeVisible();
   } finally {
     await cleanUp(
-      () => companion.stop(),
+      () => hostDaemon.stop(),
       () => rmSync(root, { recursive: true, force: true }),
     );
   }

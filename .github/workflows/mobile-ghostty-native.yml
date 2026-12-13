@@ -1,0 +1,137 @@
+name: Mobile Ghostty native libraries
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["**"]
+    tags: ["mobile-ghostty-v*"]
+    paths:
+      - "apps/mobile/scripts/*ghostty*.mjs"
+      - "apps/mobile/modules/terminal-view/android/**"
+      - "packages/terminal-vt/ghostty.json"
+      - "packages/terminal-vt/patches/**"
+      - "packages/terminal-vt/src/ghostty-toolchain.ts"
+      - ".github/workflows/mobile-ghostty-native.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: ios
+            os: xcode-27
+          - platform: android
+            os: ubuntu-24.04
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter @sigo/mobile...
+      - name: Select Xcode and install Metal
+        if: matrix.platform == 'ios'
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          if ! xcrun --find metal; then
+            xcodebuild -downloadComponent MetalToolchain
+          fi
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+      - name: Set up Android SDK command-line tools
+        if: matrix.platform == 'android'
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+      - name: Install the pinned Android NDK and CMake
+        if: matrix.platform == 'android'
+        working-directory: apps/mobile
+        run: |
+          set -euo pipefail
+          ndk=$(node --input-type=module -e 'import { ndkVersion } from "./scripts/android-ghostty-jni.mjs"; console.log(ndkVersion)')
+          cmake=$(node --input-type=module -e 'import { cmakeVersion } from "./scripts/android-ghostty-jni.mjs"; console.log(cmakeVersion)')
+          sdkmanager "ndk;$ndk" "cmake;$cmake"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk" >> "$GITHUB_ENV"
+      - name: Build from the pinned Ghostty source
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: node apps/mobile/scripts/build-mobile-ghostty-asset.mjs "$PLATFORM" "$RUNNER_TEMP/ghostty-assets"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mobile-ghostty-${{ matrix.platform }}
+          path: ${{ runner.temp }}/ghostty-assets/
+          if-no-files-found: error
+          compression-level: 0
+
+  release:
+    if: github.repository == 'sigoai/sigo' && github.ref_type == 'tag'
+    needs: build
+    concurrency:
+      group: mobile-ghostty-release-${{ github.ref_name }}
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: mobile-ghostty-*
+          path: assets
+          merge-multiple: true
+      - name: Publish native libraries and Ghostty lock metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$RELEASE" =~ ^mobile-ghostty-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Use a mobile-ghostty-vX.Y.Z release tag."
+            exit 1
+          fi
+          cd assets
+          sha256sum mobile-ghostty-{ios,android}.tar.gz > SHA256SUMS
+          for platform in ios android; do
+            printf '%s  mobile-ghostty-%s.tar.gz\n' "$(jq -er .sha256 "$platform.json")" "$platform" | sha256sum -c -
+          done
+          jq -n --arg release "$RELEASE" --slurpfile ios ios.json --slurpfile android android.json \
+            '{release: $release, ios: $ios[0], android: $android[0]}' > mobile-prebuilds.json
+
+          if draft=$(gh release view "$RELEASE" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft); then
+            if [[ "$draft" == false ]]; then
+              gh release download "$RELEASE" --repo "$GITHUB_REPOSITORY" --dir published \
+                --pattern 'mobile-ghostty-*.tar.gz' --pattern SHA256SUMS --pattern mobile-prebuilds.json
+              for platform in ios android; do
+                test "$(jq -er ".$platform.buildKey" published/mobile-prebuilds.json)" = "$(jq -er .buildKey "$platform.json")"
+              done
+              (
+                cd published
+                sha256sum -c SHA256SUMS
+                for platform in ios android; do
+                  printf '%s  mobile-ghostty-%s.tar.gz\n' "$(jq -er ".$platform.sha256" mobile-prebuilds.json)" "$platform" | sha256sum -c -
+                done
+              )
+              cp published/mobile-prebuilds.json mobile-prebuilds.json
+            fi
+          else
+            gh release create "$RELEASE" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
+              --title "Mobile Ghostty $RELEASE" --notes "Native Ghostty libraries and their entries for packages/terminal-vt/ghostty.json."
+            draft=true
+          fi
+          if [[ "$draft" == true ]]; then
+            gh release upload "$RELEASE" mobile-ghostty-{ios,android}.tar.gz SHA256SUMS mobile-prebuilds.json \
+              --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$RELEASE" --repo "$GITHUB_REPOSITORY" --draft=false --latest=false
+          fi
+          {
+            echo 'Copy the published JSON into the mobilePrebuilds field of packages/terminal-vt/ghostty.json.'
+            echo '```json'
+            cat mobile-prebuilds.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

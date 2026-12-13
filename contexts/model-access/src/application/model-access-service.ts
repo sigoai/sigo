@@ -72,13 +72,13 @@ export interface ModelAccessServiceOptions {
   readonly now?: (() => number) | undefined;
 }
 
-/** Resolved live credential secret + metadata for adapter registration inside Companion. */
+/** Resolved live credential secret + metadata for adapter registration inside Host daemon. */
 export interface DecryptedModelCredential {
   readonly summary: ModelCredentialSummary;
   readonly apiKey: string;
 }
 
-/** Authoritative `@sigo/model-access` application service hosted inside Companion. */
+/** Authoritative `@sigo/model-access` application service hosted inside Host daemon. */
 export interface ModelAccessService {
   readonly environmentId: string;
   readonly store: ModelAccessStore;

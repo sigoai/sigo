@@ -1,6 +1,12 @@
 import { createAccessScopeCoordinator } from "@sigo/state/react";
+import { act, createElement, Fragment } from "react";
+import { createRoot } from "test-renderer";
 import { describe, expect, it, vi } from "vitest";
 
+import {
+  createTerminalInputStorage,
+  type TerminalInputKvStorage,
+} from "./storage/terminal-input-storage.ts";
 import {
   createBotDraftStore,
   createTerminalDraftStore,
@@ -9,6 +15,20 @@ import {
   type TerminalDraftTarget,
 } from "./terminal-drafts.ts";
 import { terminalLink } from "./terminal-link.ts";
+
+function memoryKv(): TerminalInputKvStorage {
+  const map = new Map<string, string>();
+  return {
+    getAllKeys: () => [...map.keys()],
+    getItem: (key) => map.get(key) ?? null,
+    setItem: (key, value) => {
+      map.set(key, value);
+    },
+    removeItem: (key) => {
+      map.delete(key);
+    },
+  };
+}
 
 function target(
   serviceOrigin: string,
@@ -132,6 +152,99 @@ describe("createTerminalDraftStore", () => {
 
       store.set(env2, "chat", "after logout");
       expect(store.get(env2, "chat")).toBe("");
+    } finally {
+      unbind();
+    }
+  });
+
+  it("restores the terminal view draft after a restart and keeps the Chat draft in memory", () => {
+    const kv = memoryKv();
+    const term = target("https://a.test", "env-1", "t1");
+    const before = createTerminalDraftStore({ persistence: createTerminalInputStorage(kv) });
+    before.set(term, "terminal", "half-written prompt");
+    before.set(term, "chat", "chat stays in memory");
+
+    const restarted = createTerminalDraftStore({ persistence: createTerminalInputStorage(kv) });
+    expect(restarted.get(term, "terminal")).toBe("half-written prompt");
+    expect(restarted.get(term, "chat")).toBe("");
+  });
+
+  it("removes the stored draft once it is cleared after a send or when the pane closes", () => {
+    const kv = memoryKv();
+    const persistence = createTerminalInputStorage(kv);
+    const sent = target("https://a.test", "env-1", "t1");
+    const closed = target("https://a.test", "env-1", "t2");
+    const store = createTerminalDraftStore({ persistence });
+    store.set(sent, "terminal", "echo sent");
+    store.set(closed, "terminal", "echo closed");
+
+    store.set(sent, "terminal", (current) => (current === "echo sent" ? "" : current));
+    store.clearTerminal(closed);
+
+    const restarted = createTerminalDraftStore({ persistence });
+    expect(restarted.get(sent, "terminal")).toBe("");
+    expect(restarted.get(closed, "terminal")).toBe("");
+    expect(kv.getAllKeys()).toEqual([]);
+  });
+
+  it("restores the stored draft for a newly shown message box without updating other boxes during render", () => {
+    const kv = memoryKv();
+    const persistence = createTerminalInputStorage(kv);
+    const term = target("https://a.test", "env-1", "t1");
+    const store = createTerminalDraftStore({ persistence });
+    const shown = new Map<string, string>();
+    function Box({ id }: { id: string }) {
+      const [draft] = store.useDraft(term, "terminal");
+      shown.set(id, draft);
+      return null;
+    }
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const root = createRoot();
+    try {
+      act(() => root.render(createElement(Box, { id: "first" })));
+      // The device copy changes behind the store (as after a restart), so the next reader restores it.
+      persistence.saveDraft(
+        {
+          scope: { origin: "https://a.test", environmentId: "env-1" },
+          coreId: "core-1",
+          address: "t1",
+        },
+        "restored",
+      );
+      act(() => store.clearAll());
+      act(() =>
+        root.render(
+          createElement(
+            Fragment,
+            null,
+            createElement(Box, { key: "first", id: "first" }),
+            createElement(Box, { key: "second", id: "second" }),
+          ),
+        ),
+      );
+      expect(shown.get("second")).toBe("restored");
+      expect(shown.get("first")).toBe("restored");
+      expect(errors).not.toHaveBeenCalled();
+    } finally {
+      act(() => root.unmount());
+      errors.mockRestore();
+    }
+  });
+
+  it("does not restore a stored draft while its scope is closed", async () => {
+    const kv = memoryKv();
+    const term = target("https://a.test", "env-1", "t1");
+    createTerminalDraftStore({ persistence: createTerminalInputStorage(kv) }).set(
+      term,
+      "terminal",
+      "secret",
+    );
+    const store = createTerminalDraftStore({ persistence: createTerminalInputStorage(kv) });
+    const access = createAccessScopeCoordinator(async () => undefined);
+    const unbind = store.bindAccess(access);
+    try {
+      await access.clearEnvironment({ origin: "https://a.test", environmentId: "env-1" });
+      expect(store.get(term, "terminal")).toBe("");
     } finally {
       unbind();
     }

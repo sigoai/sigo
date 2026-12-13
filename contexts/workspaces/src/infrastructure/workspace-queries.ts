@@ -98,6 +98,29 @@ export async function listWorkspaces(
   return rows.map(toWorkspace);
 }
 
+/** A live Workspace the Account is an active member of, with what a cross-Workspace read needs to reach its store. */
+export interface MemberWorkspaceRoster {
+  readonly id: string;
+  readonly rosterVersion: number;
+  readonly joinedAt: number;
+}
+
+/** Live Workspaces the Account is an active member of (ids, roster versions, join times); unordered. */
+export async function listMemberWorkspaceRosters(
+  db: WorkspacesDatabase,
+  accountId: string,
+): Promise<MemberWorkspaceRoster[]> {
+  return db
+    .select({
+      id: workspaces.id,
+      rosterVersion: workspaces.rosterVersion,
+      joinedAt: workspaceMemberships.joinedAt,
+    })
+    .from(workspaceMemberships)
+    .innerJoin(workspaces, eq(workspaces.id, workspaceMemberships.workspaceId))
+    .where(and(eq(workspaceMemberships.accountId, accountId), isNull(workspaces.deletedAt)));
+}
+
 /** A live Workspace the Account is a member of, or undefined for non-members, deleted Workspaces, and unknown ids alike. */
 export async function findWorkspace(
   db: WorkspacesDatabase,

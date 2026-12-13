@@ -16,6 +16,11 @@ export const updateChannels = {
   dismissVersion: "desktop-updates-dismiss-version",
   openReleaseNotes: "desktop-updates-open-release-notes",
   openDownloadPage: "desktop-updates-open-download-page",
+  resumeTab: "desktop-updates-resume-tab",
+  resumeFrame: "desktop-updates-resume-frame",
+  frameShown: "desktop-updates-frame-shown",
+  takeCompletion: "desktop-updates-take-completion",
+  openInstalledReleaseNotes: "desktop-updates-open-installed-release-notes",
   changed: "desktop-updates-changed",
 } as const;
 
@@ -55,6 +60,7 @@ export const desktopUpdateSnapshotSchema = z.strictObject({
   lastCheckedAt: z.number().int().nonnegative().optional(),
   dismissedVersion: semverSchema.optional(),
   errorMessage: z.string().min(1).optional(),
+  installFailed: z.literal(true).optional(),
 });
 
 export type DesktopUpdateSnapshot = z.infer<typeof desktopUpdateSnapshotSchema>;

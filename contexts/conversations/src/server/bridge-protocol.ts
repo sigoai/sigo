@@ -19,7 +19,7 @@ import {
 } from "../contract/protocol.ts";
 
 // The Chat bridge (ADR-0012): `sigo chat <agent>` runs as a terminal's program, drives the agent over ACP, and serves
-// the conversation on a local socket named by its process ID, where Companion finds it from the terminal's
+// the conversation on a local socket named by its process ID, where Host daemon finds it from the terminal's
 // `foreground.pid`. One JSON message per line each way.
 
 /** An ACP agent the bridge can drive: one entry per agent, after a check of that vendor's terms. */
@@ -78,7 +78,7 @@ export function bridgeAgentFor(app: string | undefined): BridgeAgent | undefined
 }
 
 /**
- * The bridge to Companion: the conversation so far on connect, then what it adds; a prompt's receipt. Instead of
+ * The bridge to Host daemon: the conversation so far on connect, then what it adds; a prompt's receipt. Instead of
  * `hello`, `unavailable` says why there is no conversation for Chat, and the bridge closes the connection.
  */
 export type BridgeMessage =
@@ -103,7 +103,7 @@ export type BridgeMessage =
   | { readonly op: "attached"; readonly seq: number; readonly name: string };
 
 /**
- * Companion to the bridge: a message from Chat for the agent, Stop for its turn, or an image pasted into Chat. The
+ * Host daemon to the bridge: a message from Chat for the agent, Stop for its turn, or an image pasted into Chat. The
  * bridge keeps the image and answers with the name that stands for it in a message (`[Image 1]`); a message naming it
  * carries the image.
  */

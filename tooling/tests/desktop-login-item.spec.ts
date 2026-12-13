@@ -8,7 +8,7 @@ import { startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { launchDesktop, signInDesktop } from "./desktop-fixture.ts";
 
 // "Start Sigo in the background at login" in General settings (SIGO-65): follows account state when untouched (on at sign-in, off at sign-out),
-// respects manual overrides afterwards, and runs only Companion in the background on login launch without opening a window.
+// respects manual overrides afterwards, and runs only Host daemon in the background on login launch without opening a window.
 // Read back via Electron's getLoginItemSettings() (fixture stubs system login items in memory without changing the host); on Linux, desktop
 // writes an XDG autostart entry (fixture points XDG_CONFIG_HOME to an isolated dir), read back by file existence.
 
@@ -106,7 +106,7 @@ test("start at login follows account state by default (on at sign-in, off at sig
   expect(await openAtLogin(electron)).toBe(true);
 });
 
-test("start at login runs Companion in the background without opening a window until Dock activation @desktop", async () => {
+test("start at login runs Host daemon in the background without opening a window until Dock activation @desktop", async () => {
   test.skip(
     process.env.SIGO_TEST_DESKTOP !== "1",
     "Requires a graphical session able to run Electron.",
@@ -130,7 +130,7 @@ test("start at login runs Companion in the background without opening a window u
       electron.evaluate(({ app: electronApp }) =>
         electronApp
           .getAppMetrics()
-          .some((metric) => metric.type === "Utility" && metric.name === "Sigo Companion"),
+          .some((metric) => metric.type === "Utility" && metric.name === "Sigo Host daemon"),
       ),
     )
     .toBe(true);

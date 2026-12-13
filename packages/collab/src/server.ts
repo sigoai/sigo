@@ -6,6 +6,7 @@ import {
 } from "@sigo/sqlite-store";
 import type { JSONContent } from "@tiptap/core";
 import { prosemirrorJSONToYXmlFragment, yXmlFragmentToProsemirrorJSON } from "@tiptap/y-tiptap";
+import { toBase64UrlEncoded } from "lib0/buffer";
 import * as Y from "yjs";
 import { z } from "zod";
 
@@ -291,6 +292,18 @@ export class CollabRoomStorage {
     if (this.migrated) return;
     runNamespaceMigrations(this.store, [COLLAB_ROOM_DO_MIGRATIONS], { now });
     this.migrated = true;
+  }
+
+  /** Room-local trust anchor for detached editor bases. Erased with this room's SQLite storage. */
+  documentEditKey(): string {
+    this.ensureMigrated();
+    return this.store.transaction((tx) => {
+      const existing = readMeta(tx, "document_edit_key");
+      if (existing) return existing;
+      const key = toBase64UrlEncoded(crypto.getRandomValues(new Uint8Array(32)));
+      writeMeta(tx, "document_edit_key", key);
+      return key;
+    });
   }
 
   resetMigrationFlag(): void {

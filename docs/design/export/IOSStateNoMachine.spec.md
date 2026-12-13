@@ -3,7 +3,7 @@
 # State · No computer yet (IOSStateNoMachine)
 
 - Source: [IOSStateNoMachine.dc.html](../IOSStateNoMachine.dc.html)
-- Source hash: `sha256:1bfd8784e209a699`
+- Source hash: `sha256:b51aa9f67ae9df8b`
 - Page title: Sigo iOS No computer yet
 - Group: iOS states
 - Preview size: 390 × 844
@@ -57,7 +57,7 @@ Only semantic elements, control flow (if / each) and component references are ke
   - “macOS · Windows · Linux desktop”
 - svg
 - “Server has no GUI”
-- “sigo login”
+- “sigo computer link --device-code”
 - button aria-label=“Copy command” type=“button”
   - svg
 - button type=“button”
@@ -80,7 +80,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Send the download link to your computer”
 - “macOS · Windows · Linux desktop”
 - “Server has no GUI”
-- “sigo login”
+- “sigo computer link --device-code”
 - “Copy command”
 - “Enter device code from computer”
 - “CLI sign-in shows a device code. Confirm it on this iPhone.”

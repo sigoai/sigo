@@ -82,7 +82,7 @@ async function observe(
       expect(control).toMatchObject({ take: "taken", owner: "self" });
       return control.epoch;
     },
-    /** Send input with a takeover epoch; when the epoch is stale, Companion drops it and replies with rejection (PTY never receives it). */
+    /** Send input with a takeover epoch; when the epoch is stale, Host daemon drops it and replies with rejection (PTY never receives it). */
     send(epoch: number, text: string) {
       records.send({ kind: "input", mountId, epoch, seq: nextSeq++, data: Buffer.from(text) });
     },
@@ -174,9 +174,9 @@ test("本机工作台标题栏写出刚输入设备的显示名和行列，继�
     linked = await startLinkedEnvironment({ browser, root, coreSocket: core.socketPath });
     const phone = await createDevice();
     const session = await linked.trust(phone, { name: "Ada 的 iPhone", kind: "phone" });
-    // Keystrokes in the local browser go through the data channel to Companion (ADR-0028); bytes delivered to core are verified by the fixture/probe.
+    // Keystrokes in the local browser go through the data channel to Host daemon (ADR-0028); bytes delivered to core are verified by the fixture/probe.
     const probe = core;
-    // Local workbench: local page of the same Companion, Local owner identity (same as desktop window, holder is "This computer").
+    // Local workbench: local page of the same Host daemon, Local owner identity (same as desktop window, holder is "This computer").
     await page.goto(await linked.signInLocal(page));
     await openWorkbenchTerminal(
       page,

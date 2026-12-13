@@ -112,3 +112,5 @@ export {
   type WorktreeReadFileResult,
   type WorktreeSource,
 } from "./server/worktree-source.ts";
+
+export { FilesReplayStreams } from "./server/files-replay.ts";

@@ -131,6 +131,10 @@ if [[ "$dmg_version" != "$zip_version" ]]; then
 fi
 
 executable="$app/Contents/MacOS/Sigo"
+if [[ "${SIGO_DESKTOP_SIGNED:-false}" == true ]]; then
+  export SIGO_TEST_DESKTOP_RUNTIME="$app/Contents/Resources/host-daemon/sigo"
+  test -x "$SIGO_TEST_DESKTOP_RUNTIME"
+fi
 if [[ "${SIGO_TEST_MAC_INTEL_ROSETTA:-0}" == 1 ]]; then
   : "${SIGO_TEST_HC:?The Rosetta terminal check requires an isolated Core}"
   executable="$root/launch-intel"

@@ -1,11 +1,11 @@
 import { describe, expect, test } from "vitest";
 
-import type { OwnerSession } from "../src/companion-client.ts";
 import { devContentSecurityPolicy } from "../src/dev-workbench.ts";
+import type { OwnerSession } from "../src/host-daemon-client.ts";
 import { workbenchHeaders } from "../src/workbench-headers.ts";
 import { serveWorkbenchApi } from "../src/workbench-protocol.ts";
 
-// Desktop protocol forwards literal `/api/...` requests verbatim to the local Companion (ADR-0014):
+// Desktop protocol forwards literal `/api/...` requests verbatim to the local Host daemon (ADR-0014):
 // pages use same-origin `/api` just like a local browser, without parsing computer segments or
 // rewriting paths. Other computers under the account are opened by the renderer via the Web Relay
 // client; the main process does not open Relay connections.
@@ -14,13 +14,13 @@ const OTHER = "1b2c3d4e-5f60-4a7b-8c9d-0e1f2a3b4c5d";
 
 function window() {
   const forwarded: string[] = [];
-  const companion = {
+  const hostDaemon = {
     fetch: async ({ path }: { path: string }) => {
       forwarded.push(path);
       return new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } });
     },
   } as unknown as OwnerSession;
-  return { forwarded, window: { lifetime: new AbortController(), companion } };
+  return { forwarded, window: { lifetime: new AbortController(), hostDaemon } };
 }
 
 function post(path: string) {
@@ -28,7 +28,7 @@ function post(path: string) {
 }
 
 describe("serveWorkbenchApi", () => {
-  test("`/api/…` 原样转给 Companion，带查询串，不改写电脑段", async () => {
+  test("forwards API requests with the query and computer segment intact", async () => {
     const { forwarded, window: current } = window();
     expect((await serveWorkbenchApi(post("/api/terminals?x=1"), current)).status).toBe(200);
     expect(

@@ -49,7 +49,7 @@ export interface ScratchWorkbenchOptions {
 
 /**
  * Shared real-core workbench fixture for Scratch terminal E2E tests (SIGO-604..611).
- * Always cleans up Companion, isolated `herdr-core`, temp Git repos, and temp state in `finally`.
+ * Always cleans up Host daemon, isolated `herdr-core`, temp Git repos, and temp state in `finally`.
  */
 export async function withScratchWorkbench(
   page: Page,

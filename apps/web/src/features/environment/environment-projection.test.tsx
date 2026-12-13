@@ -309,7 +309,7 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
     expect(requestedPaths.every((p) => p === ENVIRONMENT_STREAM_PATH)).toBe(true);
   });
 
-  test("本机浏览器（host=false）消费统一投影流，区分 Companion 不可达与 503 core_unavailable", async () => {
+  test("the local browser distinguishes Host daemon transport loss from a 503 core_unavailable", async () => {
     stubRelativeRequest();
     let mode: "core_unavailable" | "network_down" | "stream" = "core_unavailable";
     const streams: {
@@ -354,12 +354,12 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
     await waitFor(() => expect(screen.getByTestId("core-unavailable")).toHaveTextContent("true"));
     expect(screen.getByTestId("transport")).toHaveTextContent("connected");
 
-    // Switch to Companion unreachable: transport scope becomes companion_unavailable and coreUnavailable resets to false.
+    // Switch to Host daemon unreachable: transport scope becomes host_daemon_unavailable and coreUnavailable resets to false.
     // Wake backoff via immediate probe instead of waiting on the backoff timer (this verifies distinguishing the two failure modes, not backoff timing).
     mode = "network_down";
     act(() => probeEnvironmentProjection(client));
     await waitFor(() =>
-      expect(screen.getByTestId("transport")).toHaveTextContent("companion_unavailable"),
+      expect(screen.getByTestId("transport")).toHaveTextContent("host_daemon_unavailable"),
     );
     expect(screen.getByTestId("core-unavailable")).toHaveTextContent("false");
 
@@ -646,7 +646,7 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
 
     // Wait for the 1st failure to enter backoff, then wake immediately to start the 2nd in-flight dial.
     await waitFor(() =>
-      expect(screen.getByTestId("transport")).toHaveTextContent("companion_unavailable"),
+      expect(screen.getByTestId("transport")).toHaveTextContent("host_daemon_unavailable"),
     );
     expect(streamCalls).toBe(1);
     act(() => probeEnvironmentProjection(client));

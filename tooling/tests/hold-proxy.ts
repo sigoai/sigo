@@ -2,7 +2,7 @@ import { createServer, request, type IncomingMessage } from "node:http";
 import { connect, type AddressInfo, type Socket } from "node:net";
 
 // Same-host reverse proxy for acceptance tests (SIGO-300): the page loads from the proxy origin, forwarding HTTP and WebSocket
-// traffic to Companion as-is (rewriting Origin to Companion's address, since it only accepts local page origins). After `hold()`,
+// traffic to Host daemon as-is (rewriting Origin to Host daemon's address, since it only accepts local page origins). After `hold()`,
 // downstream WebSocket bytes on the target path are buffered in the proxy and released in original order on `release()` -- held
 // at the TCP layer without splitting frames, preserving order and content. Data channels run in a worker, invisible to Playwright
 // WebSocket routing, so this proxy is used instead.

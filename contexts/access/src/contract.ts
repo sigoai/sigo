@@ -13,6 +13,7 @@ export {
   deviceLabelSchema,
   proofMessage,
   proofSchema,
+  token,
   purposeSchema,
   type ChallengeRequest,
   type DeviceKind,
@@ -269,7 +270,7 @@ export type RevokedDevice = z.infer<typeof revokedDeviceSchema>;
 
 /**
  * `/api/access/devices`: full device state visible locally on the Environment (matching `sigo devices`).
- * No "current device": the Local owner is not a TrustedDevice. `online` comes from open connections in Companion.
+ * No "current device": the Local owner is not a TrustedDevice. `online` comes from open connections in Host daemon.
  */
 export const ownerDevicesSchema: z.ZodObject<{
   policy: typeof accessPolicySchema;
@@ -297,6 +298,50 @@ export const ownerPolicySchema: z.ZodObject<{ policy: typeof accessPolicySchema 
   policy: accessPolicySchema,
 });
 
+export type OwnerDeviceAction = "approve" | "confirm" | "deny" | "restore" | "revoke";
+export type OwnerDeviceCommand =
+  | { action: "list" }
+  | { action: "policy"; policy: AccessPolicy }
+  | { action: "approve"; deviceId: string; approval: Pick<PendingApproval, "code" | "expiresAt"> }
+  | { action: Exclude<OwnerDeviceAction, "approve">; deviceId: string };
+
+export const ownerDeviceCommandSchema: z.ZodType<OwnerDeviceCommand> = z.discriminatedUnion(
+  "action",
+  [
+    z.strictObject({ action: z.literal("list") }),
+    z.strictObject({ action: z.literal("policy"), policy: accessPolicySchema }),
+    z.strictObject({
+      action: z.literal("approve"),
+      deviceId: deviceIdSchema,
+      approval: pendingApprovalSchema.pick({ code: true, expiresAt: true }).strict(),
+    }),
+    z.strictObject({
+      action: z.enum(["confirm", "deny", "restore", "revoke"]),
+      deviceId: deviceIdSchema,
+    }),
+  ],
+);
+
+export type OwnerDeviceResult =
+  | { kind: "devices"; state: OwnerDevices }
+  | { kind: "applied"; policy: AccessPolicy }
+  | { kind: "missing" }
+  | { kind: "approval_required"; requestId: string }
+  | { kind: "error"; code: "caller_identity_unavailable" | "approval_unavailable" };
+
+export const ownerDeviceResultSchema: z.ZodType<OwnerDeviceResult> = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("devices"), state: ownerDevicesSchema }),
+  z.strictObject({ kind: z.literal("applied"), policy: accessPolicySchema }),
+  z.strictObject({ kind: z.literal("missing") }),
+  z.strictObject({ kind: z.literal("approval_required"), requestId: z.uuid() }),
+  z.strictObject({
+    kind: z.literal("error"),
+    code: z.enum(["caller_identity_unavailable", "approval_unavailable"]),
+  }),
+]);
+
+export { matchDevicePrefix, MIN_DEVICE_PREFIX } from "./application/device-prefix.ts";
+
 /**
  * `/api/access/tickets/issue`: AddDeviceTicket issued locally by the Environment, together with the
  * Environment identity embedded in the QR code (environmentId, Environment public key fingerprint)
@@ -319,3 +364,6 @@ export type IssuedTicket = z.infer<typeof issuedTicketSchema>;
 
 /** Request body for `/api/access/tickets/status` and `/api/access/tickets/cancel`. */
 export const ownerTicketSchema: z.ZodObject<{ ticket: z.ZodString }> = z.object({ ticket: token });
+
+/** Local owner handoff supplied to the browser without sending it in the resource request. */
+export const LOCAL_OWNER_FRAGMENT_PARAM = "local-owner";

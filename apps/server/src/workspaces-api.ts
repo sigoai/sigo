@@ -8,12 +8,14 @@ import {
   type RateLimitRule,
 } from "@sigo/accounts/server";
 import {
+  DOCUMENT_EDIT_REQUEST_MAX_BYTES,
   COLLAB_ATTACHMENT_MAX_BYTES,
   COLLAB_ROOM_PROTOCOL,
   formatCollabRoomObjectName,
   isAllowedCollabAttachmentMimeType,
   parseCollabRoomId,
   readCollabRoomRoute,
+  saveDocumentEditInputSchema,
   readWorkspaceAttachmentRoute,
   workspaceAttachmentPath,
   workspaceAttachmentR2Key,
@@ -24,14 +26,19 @@ import { renderWorkspaceInvitationEmail, type EmailSender } from "@sigo/notifica
 import { sendAccountPush } from "@sigo/notifications/gateway";
 import {
   RESOLVE_TASK_BY_NUMBER_QUERY,
+  SEARCH_TASKS_QUERY,
   TASKS_RESOLVE_PATH,
+  TASKS_SEARCH_PATH,
+  parseTaskSearchRequest,
   parseTaskIdentifier,
   resolveTaskByNumberResultSchema,
 } from "@sigo/tasks/contract";
+import { searchAcrossWorkspaces } from "@sigo/tasks/server";
 import { readWorkspaceSyncRoute, WORKSPACE_SYNC_PROTOCOL } from "@sigo/workspaces/contract";
 import {
   findWorkspacesByKeyOrAlias,
   handleWorkspacesRequest,
+  listMemberWorkspaceRosters,
   readWorkspaceRosterSnapshot,
   type SendInvitationEmail,
   type SendWorkspaceInvitationPush,
@@ -337,6 +344,90 @@ async function handleResolveTaskApi(
   return notFound();
 }
 
+/**
+ * `GET /v1/workspaces/tasks/search?q=<query>&prefer=<id,id>` (SIGO-742): searches Task identifiers and titles in the
+ * Workspaces the Account is an active member of, through each Workspace's `WorkspaceStore`, with a bounded fan-out.
+ * Returns navigation metadata only. A query that is too short is refused before any Workspace is touched.
+ */
+async function handleSearchTasksApi(
+  request: Request,
+  deps: {
+    db: Database;
+    accounts: AccountService;
+    workspaceStore: DurableObjectNamespace<WorkspaceStore>;
+  },
+  cors: WebCors,
+): Promise<Response> {
+  const respond = (value: unknown, status: number) =>
+    cors.apply(request, Response.json(value, { status, headers: { "Cache-Control": "no-store" } }));
+  if (request.method !== "GET") {
+    return cors.apply(request, new Response(null, { status: 405 }));
+  }
+  const { db, accounts, workspaceStore } = deps;
+  if (!(await accounts.consumeRateLimit(request, WORKSPACES_RATE_LIMIT))) {
+    return Response.json(
+      { error: "rate_limited" },
+      {
+        status: 429,
+        headers: { ...cors.headers(request), "Cache-Control": "no-store", "Retry-After": "60" },
+      },
+    );
+  }
+  const token = readBearerToken(request);
+  const accountId = token ? await authenticateWorkspaceToken(accounts, token) : undefined;
+  if (!accountId) return respond({ error: "unauthorized" }, 401);
+
+  const search = parseTaskSearchRequest(new URL(request.url).searchParams);
+  if (!search) return respond({ error: "invalid_request" }, 400);
+  const { query, preferredWorkspaceIds } = search;
+
+  const result = await searchAcrossWorkspaces({
+    workspaces: await listMemberWorkspaceRosters(db, accountId),
+    preferredWorkspaceIds,
+    query,
+    searchWorkspace: async (workspace, input) =>
+      JSON.parse(
+        await workspaceStore.getByName(workspace.id).queryJson({
+          workspaceId: workspace.id,
+          accountId,
+          type: SEARCH_TASKS_QUERY,
+          payloadJson: JSON.stringify(input),
+          expectedRosterVersion: workspace.rosterVersion,
+        }),
+      ) as unknown,
+    currentMemberships: async () =>
+      new Set((await listMemberWorkspaceRosters(db, accountId)).map(({ id }) => id)),
+  });
+  return respond(result, 200);
+}
+
+async function readDocumentEditBody(request: Request): Promise<unknown> {
+  const reader = request.body?.getReader();
+  if (!reader) return;
+  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
+  let length = 0;
+  const parts: string[] = [];
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      length += value.length;
+      if (length > DOCUMENT_EDIT_REQUEST_MAX_BYTES) {
+        await reader.cancel();
+        return;
+      }
+      parts.push(decoder.decode(value, { stream: true }));
+    }
+    parts.push(decoder.decode());
+    return JSON.parse(parts.join(""));
+  } catch {
+    await reader.cancel().catch(() => undefined);
+    return undefined;
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 async function handleCollabRoomApi(
   request: Request,
   route: CollabRoomRouteMatch,
@@ -422,6 +513,38 @@ async function handleCollabRoomApi(
   );
   if (!admission.allowed) {
     return cors.apply(request, rpcErrorResponse("NOT_FOUND", 404, "Room not found."));
+  }
+
+  if (route.mode === "document" && parsedRoom.entityType === "document") {
+    const room = collabRooms.getByName(objectName);
+    const respond = (value: unknown, status: number) =>
+      cors.apply(
+        request,
+        Response.json(value, { status, headers: { "Cache-Control": "no-store" } }),
+      );
+    if (request.method === "GET") {
+      const snapshot = await room.readDocumentEdit(accountId);
+      return snapshot ? respond(snapshot, 200) : respond({ error: "not_found" }, 404);
+    }
+    if (request.method === "POST") {
+      if (admission.role === "guest") return respond({ error: "guest_read_only" }, 403);
+      const parsed = saveDocumentEditInputSchema.safeParse(await readDocumentEditBody(request));
+      if (!parsed.success) return respond({ error: "invalid_edit" }, 400);
+      const result = await room.saveDocumentEdit(accountId, parsed.data);
+      if (result.kind === "saved") return respond(result, 200);
+      if (result.kind === "conflict") return respond(result, 409);
+      const statuses = {
+        not_found: 404,
+        read_only: 403,
+        invalid_edit: 400,
+        size_limit_exceeded: 413,
+      };
+      return respond(result, statuses[result.code]);
+    }
+  }
+
+  if (parsedRoom.entityType === "document") {
+    return cors.apply(request, new Response(null, { status: 405 }));
   }
 
   if (route.mode === "list_revisions" && request.method === "GET") {
@@ -758,6 +881,9 @@ export async function handleWorkspacesApi(
   const pathname = new URL(request.url).pathname;
   if (pathname === TASKS_RESOLVE_PATH) {
     return handleResolveTaskApi(request, { db, accounts, workspaceStore }, cors);
+  }
+  if (pathname === TASKS_SEARCH_PATH) {
+    return handleSearchTasksApi(request, { db, accounts, workspaceStore }, cors);
   }
 
   const attachmentRoute = readWorkspaceAttachmentRoute(pathname);

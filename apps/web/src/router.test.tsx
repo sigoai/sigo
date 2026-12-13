@@ -1,6 +1,6 @@
 import type { AccountSession } from "@sigo/accounts/contract";
 import { accountQueryKeys } from "@sigo/accounts/headless";
-import { ENVIRONMENT_STREAM_PATH } from "@sigo/environment/contract";
+import { ENVIRONMENT_HELLO_PATH, ENVIRONMENT_STREAM_PATH } from "@sigo/environment/contract";
 import { queryKeys, remoteEnvironmentKey } from "@sigo/state/react";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
@@ -500,7 +500,13 @@ describe("本机环境连接 × Host 两个维度（ADR-0014）", () => {
       "fetch",
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const request = new Request(input, init);
-        calls.push({ url: new URL(request.url).pathname, body: await request.text() });
+        const url = new URL(request.url).pathname;
+        calls.push({ url, body: await request.text() });
+        if (url === ENVIRONMENT_HELLO_PATH)
+          return Response.json({
+            daemon: { appVersion: "0.0.0", protocolVersion: [1], features: [] },
+            result: { kind: "compatible", protocolVersion: 1, features: [] },
+          });
         return new Response(JSON.stringify({ error: "local_owner_required" }), {
           status: 403,
           headers: { "Content-Type": "application/json" },

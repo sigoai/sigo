@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import {
   createFilesChannelClient,
@@ -9,13 +9,14 @@ import {
   decodeFilesFrame,
   encodeFilesFrame,
   FILES_CHANNEL_VERSION,
+  FILES_RESUME_VERSION,
   MAX_FILES_FRAME_BYTES,
   type FilesRequestHeader,
   type FilesRootInfo,
   type FilesWatchEvent,
 } from "./contract.ts";
 
-function createFakeTransport() {
+function createFakeTransport(version = FILES_CHANNEL_VERSION) {
   const sent: FilesRequestHeader[] = [];
   let events: FilesClientTransportEvents | undefined;
   let closed = false;
@@ -37,7 +38,7 @@ function createFakeTransport() {
             encodeFilesFrame({
               id: 0,
               op: "hello",
-              version: FILES_CHANNEL_VERSION,
+              version,
               maxFrameBytes: MAX_FILES_FRAME_BYTES,
               maxConcurrentOps: 2,
             }),
@@ -143,6 +144,76 @@ describe("FilesChannelClient.watchRoot", () => {
 
     client.dispose();
   });
+});
+
+test("a Files client resumes its applied sequence and refreshes only after a snapshot fallback", async () => {
+  const fake = createFakeTransport(FILES_RESUME_VERSION);
+  const client = createFilesChannelClient({
+    connect: fake.factory,
+    reconnectBaseDelayMs: 10,
+    reconnectMaxDelayMs: 20,
+  });
+  const received: number[] = [];
+  const onReconnect = vi.fn();
+  const watching = client.watchRoot("root-a", (event) => received.push(event.seq), { onReconnect });
+  const mounts = () => fake.sent.flatMap((header) => (header.op === "watch" ? [header] : []));
+  const event = (id: number, seq: number) =>
+    ({
+      id,
+      op: "watch.event",
+      root: "root-a",
+      seq,
+      dirs: [""],
+      files: [],
+      gitMetaChanged: false,
+      changesChanged: true,
+    }) as const;
+  try {
+    await expect.poll(mounts).toHaveLength(1);
+    const initial = mounts().at(-1);
+    if (!initial) throw new Error("Missing initial watch");
+    expect(initial.resume).toEqual({});
+    fake.push({
+      id: initial.id,
+      op: "watch.ok",
+      root: "root-a",
+      resume: { id: "stream", resumed: false },
+    });
+    await watching;
+    fake.push(event(initial.id, 1));
+
+    fake.drop();
+    await expect.poll(mounts).toHaveLength(2);
+    const resumed = mounts().at(-1);
+    if (!resumed) throw new Error("Missing resumed watch");
+    expect(resumed.resume).toEqual({ cursor: { id: "stream", seq: 1 } });
+    fake.push({
+      id: resumed.id,
+      op: "watch.ok",
+      root: "root-a",
+      resume: { id: "stream", resumed: true },
+    });
+    fake.push(event(resumed.id, 1));
+    fake.push(event(resumed.id, 2));
+    expect(received).toEqual([1, 2]);
+    expect(onReconnect).not.toHaveBeenCalled();
+
+    fake.drop();
+    await expect.poll(mounts).toHaveLength(3);
+    const fallback = mounts().at(-1);
+    if (!fallback) throw new Error("Missing fallback watch");
+    fake.push({
+      id: fallback.id,
+      op: "watch.ok",
+      root: "root-a",
+      resume: { id: "new", resumed: false },
+    });
+    fake.push(event(fallback.id, 1));
+    expect(received).toEqual([1, 2, 1]);
+    expect(onReconnect).toHaveBeenCalledOnce();
+  } finally {
+    client.dispose();
+  }
 });
 
 describe("FilesTreeModel watch helpers", () => {

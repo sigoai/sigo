@@ -108,7 +108,11 @@ function useBrowserAccountComputers(service: URL | undefined) {
   const session = useBrowserAccountSession(service);
   const signedIn = Boolean(service && session.data);
   const environments = useBrowserAccountEnvironments(signedIn ? service : undefined);
-  return { signedIn, listed: signedIn ? (environments.data?.environments ?? []) : [] };
+  return {
+    signedIn,
+    listed: signedIn ? (environments.data?.environments ?? []) : [],
+    settled: !service || (session.isSuccess && (!signedIn || environments.isSuccess)),
+  };
 }
 
 /**
@@ -122,13 +126,17 @@ export function useComputers(
   computers: Computer[];
   /** Signed into an account: show the "All computers" filter. */
   signedIn: boolean;
+  /** The account's computer list has loaded (or there is none to load), so a computer missing from it is really gone. */
+  settled: boolean;
 } {
   const workbench = useWorkbench();
   const { host, local: currentIsLocal, environmentId, localEnvironmentId } = workbench;
   const localBrowser = !host && localEnvironmentId !== undefined;
   const browser = useBrowserAccountComputers(localBrowser ? workbench.service : undefined);
-  const desktopSignedIn = useDesktopAccount().data?.kind === "signed_in";
-  const desktopListed = useDesktopEnvironments(desktopSignedIn).data?.environments ?? [];
+  const desktopAccount = useDesktopAccount();
+  const desktopSignedIn = desktopAccount.data?.kind === "signed_in";
+  const desktopEnvironments = useDesktopEnvironments(desktopSignedIn);
+  const desktopListed = desktopEnvironments.data?.environments ?? [];
   const cloudUsage = useCloudUsage();
   const cloudById = new Map(
     (cloudUsage.data?.environments ?? []).map((env) => [env.environmentId, env]),
@@ -187,6 +195,8 @@ export function useComputers(
     const currentCloud = current ? cloudById.get(current.environmentId) : undefined;
     return {
       signedIn: false,
+      // One computer per page is not the account's list: never treat other computers as gone.
+      settled: false,
       computers: current
         ? [
             {
@@ -261,7 +271,10 @@ export function useComputers(
       }),
     });
   });
-  return { signedIn, computers };
+  const settled = host
+    ? desktopAccount.isSuccess && (!desktopSignedIn || desktopEnvironments.isSuccess)
+    : browser.settled;
+  return { signedIn, settled, computers };
 }
 
 export { useComputerFilter } from "./computer-filter-preference.ts";
@@ -278,6 +291,7 @@ export function mergeInboxes(
   states: readonly InboxState[],
 ): InboxState {
   const inboxes = states.flatMap(({ inbox }) => (inbox ? [inbox] : []));
+  const approvals = inboxes.flatMap(({ approvals }) => approvals ?? []);
   const fallbacks = inboxes.flatMap(({ fallback }) => fallback ?? []);
   const entries: InboxEntry[] = inboxes.flatMap(({ entries }) => entries);
   const current = computers.findIndex((computer) => computer.current);
@@ -285,6 +299,7 @@ export function mergeInboxes(
   const inbox: TerminalInbox | undefined = inboxes.length
     ? {
         entries,
+        ...(approvals.length && { approvals }),
         fallback: entries.length === 0 && fallbacks.length ? fallbacks : null,
         ...(handoff && { handoff }),
       }

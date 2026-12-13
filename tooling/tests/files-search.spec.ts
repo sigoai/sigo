@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
-import { startCompanion } from "../../apps/companion/src/daemon.ts";
+import { startHostDaemon } from "../../apps/host-daemon/src/daemon.ts";
 import { issueLocalOwnerToken, readLocalCredential } from "../../contexts/access/src/server.ts";
 import {
   createReadOnlyGitRunner,
@@ -170,18 +170,18 @@ test.describe("Files path search protocol", () => {
         { name: "plain-term", cwd: fixture.nonRepoDir },
       ],
     });
-    const started = await startCompanion({
+    const started = await startHostDaemon({
       host: "desktop",
       stateDirectory,
       port: 0,
       coreSockets: [core.socketPath],
       files: { gitRunner: controlledGit },
     });
-    if (started.kind !== "started") throw new Error("Failed to start Companion.");
-    const { companion } = started;
+    if (started.kind !== "started") throw new Error("Failed to start Host daemon.");
+    const { hostDaemon } = started;
 
     try {
-      const origin = `http://127.0.0.1:${companion.port}`;
+      const origin = `http://127.0.0.1:${hostDaemon.port}`;
       const cookie = await redeemLocalOwnerCookie(origin, stateDirectory);
       const fetchDir = () =>
         fetch(new URL("/api/terminals", origin), {
@@ -297,7 +297,7 @@ test.describe("Files path search protocol", () => {
         opened.channel.close();
       }
     } finally {
-      await companion.stop();
+      await hostDaemon.stop();
       await core.stop();
       fixture.cleanup();
       rmSync(root, { recursive: true, force: true });
@@ -322,7 +322,7 @@ test.describe("Files path search protocol", () => {
       const trusted = await createDevice();
       const session = await linked.trust(trusted, { name: "Benchmark Device", kind: "phone" });
 
-      const origin = await linked.companion.origin;
+      const origin = await linked.hostDaemon.origin;
       const cookie = await redeemLocalOwnerCookie(origin, join(root, "state"));
       const largeRef = await findTerminalReference(
         () =>
@@ -445,7 +445,7 @@ test.describe("Files rail filter browser E2E", () => {
     const env = await startLocalEnvironment({ root, coreSocket: core.socketPath });
 
     try {
-      const origin = await env.companion.origin;
+      const origin = await env.hostDaemon.origin;
       const cookie = await redeemLocalOwnerCookie(origin, join(root, "state"));
       const repoRef = await findTerminalReference(
         () =>

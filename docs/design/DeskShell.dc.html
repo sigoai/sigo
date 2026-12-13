@@ -405,6 +405,9 @@ body{margin:0}
         </div>
       </section>
     </sc-if>
+    <sc-if value="{{hasNeutralWorkNotice}}" hint-placeholder-val="{{ false }}">
+      <div role="status" style="position: absolute; z-index: 2; top: 60px; left: 50%; transform: translateX(-50%); border-radius: var(--radius-capsule); background: var(--surface-popover); box-shadow: var(--elevation-lift); color: var(--fg-muted); padding: 6px 14px; font-size: 13px">{{workNotice.title}}</div>
+    </sc-if>
     <sc-if value="{{hasWorkNotice}}" hint-placeholder-val="{{ false }}">
       <div role="alert" style="position: absolute; z-index: 2; top: 60px; left: 50%; transform: translateX(-50%); width: min(560px, calc(100% - 32px)); box-sizing: border-box; padding: 16px; border-radius: var(--radius-card); background: var(--surface-float); box-shadow: var(--elevation-lift), 0 0 0 .5px var(--line-hair); display: flex; flex-direction: column; gap: 12px">
         <div style="display: flex; align-items: flex-start; gap: 12px">
@@ -418,12 +421,12 @@ body{margin:0}
         </div>
         <div style="display: flex; gap: 8px; padding-left: 30px">
           <button type="button" style="height: 28px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); background: var(--accent); color: var(--fg-on-accent); font: inherit; font-size: 12px; font-weight: 600">{{workNotice.primary}}</button>
-          <button type="button" style="height: 28px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 12px; font-weight: 500">{{workNotice.secondary}}</button>
+          <sc-if value="{{hasWorkNoticeSecondary}}"><button type="button" style="height: 28px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 12px; font-weight: 500">{{workNotice.secondary}}</button></sc-if>
         </div>
-        <div style="display: flex; align-items: baseline; gap: 12px; padding-top: 12px; border-top: 1px solid var(--line-hair); font-size: 12px; line-height: 18px; color: var(--fg-muted)">
+        <sc-if value="{{hasWorkNoticeFooter}}"><div style="display: flex; align-items: baseline; gap: 12px; padding-top: 12px; border-top: 1px solid var(--line-hair); font-size: 12px; line-height: 18px; color: var(--fg-muted)">
           <span style="flex: 1; min-width: 0"><sc-for list="{{workNoticeHint}}" as="h" hint-placeholder-count="1"><span style="{{h.style}}">{{h.t}}</span></sc-for></span>
           <a href="#" style="flex: none; color: var(--accent); text-decoration: none">{{workNotice.link}}</a>
-        </div>
+        </div></sc-if>
       </div>
     </sc-if>
     <sc-if value="{{hasToast}}" hint-placeholder-val="{{ false }}">
@@ -753,10 +756,12 @@ class Component extends DCLogic {
       hasToast: !!this.props.toast, toast: this.props.toast ?? { text: '', detail: '', action: '', kbd: '' },
       hasToastDetail: !!(this.props.toast && this.props.toast.detail), hasToastAction: !!(this.props.toast && this.props.toast.action),
       // Pane grid: default workbench is 2 columns × 2 rows; grid = { cols, rows, gap } overrides (the overview board uses 3 columns). Above 4 panes, the gap is clamped to 4 (decision 0022)
-      gridStyle: 'flex: 1; min-height: 0; display: grid; grid-template-columns: ' + ((this.props.grid && this.props.grid.cols) || 'minmax(0, 1.4fr) minmax(0, 1fr)') + '; grid-template-rows: ' + ((this.props.grid && this.props.grid.rows) || 'minmax(0, 1fr) minmax(0, 1fr)') + '; gap: ' + (panes.length > 4 ? 4 : 6) + 'px; padding: 0;',
-      // Can’t reach core: tab bar and panes are dimmed, desaturated and reject pointer input; sidebar is not dimmed (README · DeskStateCoreLost)
-      workStyle: 'flex: 1; min-height: 0; display: flex; flex-direction: column;' + ((this.props.dimMain ?? false) ? ' opacity: .45; filter: saturate(0); pointer-events: none;' : ''),
-      hasWorkNotice: !!this.props.workNotice,
+      gridStyle: 'flex: 1; min-height: 0; display: grid; grid-template-columns: ' + ((this.props.grid && this.props.grid.cols) || 'minmax(0, 1.4fr) minmax(0, 1fr)') + '; grid-template-rows: ' + ((this.props.grid && this.props.grid.rows) || 'minmax(0, 1fr) minmax(0, 1fr)') + '; gap: ' + (panes.length > 4 ? 4 : 6) + 'px; padding: 0;' + (this.props.dimMain ? ' opacity: .75; pointer-events: none;' : ''),
+      workStyle: 'flex: 1; min-height: 0; display: flex; flex-direction: column;',
+      hasNeutralWorkNotice: Boolean(this.props.workNotice?.neutral),
+      hasWorkNotice: Boolean(this.props.workNotice && !this.props.workNotice.neutral),
+      hasWorkNoticeSecondary: Boolean(this.props.workNotice?.secondary),
+      hasWorkNoticeFooter: Boolean(this.props.workNotice?.link),
       hasWorkEmpty: !!this.props.workEmpty,
       workEmpty: this.props.workEmpty ? Object.assign({ hasSecondary: !!this.props.workEmpty.secondary }, this.props.workEmpty) : { title: '', detail: '', primary: '', secondary: '', hasSecondary: false },
       workNotice: this.props.workNotice ?? { title: '', detail: '', countdown: '', note: '', primary: '', secondary: '', link: '' },

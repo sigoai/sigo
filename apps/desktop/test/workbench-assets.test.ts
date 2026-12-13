@@ -14,7 +14,7 @@ import { WorkbenchAssets } from "../src/workbench-assets.ts";
 const SHELL = "<!doctype html><title>Sigo</title>";
 const SCRIPT = "console.log('asset')";
 const SECRET = "outside the build output";
-// Pages and static files (including worker scripts) allow loopback WebSocket: data channel workers connect directly when Companion is not managed by Desktop (SIGO-289).
+// Pages and static files (including worker scripts) allow loopback WebSocket: data channel workers connect directly when Host daemon is not managed by Desktop (SIGO-289).
 const CSP =
   "default-src 'self'; img-src 'self' blob:; script-src 'self' 'wasm-unsafe-eval'; base-uri 'none'; frame-ancestors 'none'; frame-src 'none'; form-action 'self'; connect-src 'self' ws://127.0.0.1:*;";
 

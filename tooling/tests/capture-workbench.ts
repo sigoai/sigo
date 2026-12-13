@@ -7,7 +7,7 @@
 // Each screenshot is also recorded in the design shot store for `pnpm design:conformance` (SIGO_DESIGN_SHOTS, default
 // .scratch/design-shots) as the DeskShell web state it shows.
 //
-// Requires `hc` on PATH (or SIGO_TEST_HC) and a recent `pnpm build:test` build.
+// Requires `hc` on PATH (or SIGO_TEST_HC) and a recent `pnpm build:e2e` build.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";

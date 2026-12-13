@@ -17,10 +17,11 @@ import {
 import { proveDevice, type EnvironmentTarget, type TestDevice } from "./environment-client.ts";
 
 // Node-side terminal data channel client (ADR-0028, `/api/terminal/records`): acts as "another viewer" in acceptance tests,
-// mounting terminals, taking control, and sending input through the real Companion (since SIGO-295, take control goes exclusively over this channel).
+// mounting terminals, taking control, and sending input through the real Host daemon (since SIGO-295, take control goes exclusively over this channel).
 
 export interface RecordsChannel {
   records: DownstreamRecord[];
+  readonly closed: Promise<void>;
   send(...upstream: UpstreamRecord[]): void;
   /** Terminal bytes received for a given mount. */
   output(mountId: number): Buffer;
@@ -33,7 +34,7 @@ export interface RecordsChannel {
 function recordsClient(transport: {
   send(bytes: Uint8Array): void;
   close(): void;
-}): RecordsChannel & { receive(bytes: Uint8Array): void } {
+}): Omit<RecordsChannel, "closed"> & { receive(bytes: Uint8Array): void } {
   const reader = new TerminalRecordReader(decodeDownstreamRecord);
   const records: DownstreamRecord[] = [];
   const waiters = new Set<() => void>();
@@ -92,6 +93,9 @@ export async function openRecordsChannel(origin: string, cookie: string): Promis
     send: (bytes) => socket.send(new Uint8Array(bytes)),
     close: () => socket.close(),
   });
+  const closed = new Promise<void>((resolve) => {
+    socket.addEventListener("close", () => resolve(), { once: true });
+  });
   socket.addEventListener("message", (event) => {
     if (event.data instanceof ArrayBuffer) client.receive(new Uint8Array(event.data));
   });
@@ -99,7 +103,7 @@ export async function openRecordsChannel(origin: string, cookie: string): Promis
     socket.addEventListener("open", resolve, { once: true });
     socket.addEventListener("error", reject, { once: true });
   });
-  return client;
+  return { ...client, closed };
 }
 
 /**
@@ -146,14 +150,14 @@ export async function openDeviceRecords(
       tunnel.close();
     },
   });
-  void (async () => {
+  const closed = (async () => {
     try {
       for await (const chunk of tunnel.body) client.receive(chunk);
     } catch {
       // Tunnel closed or disconnected.
     }
   })();
-  return { status: 200, channel: client };
+  return { status: 200, channel: { ...client, closed } };
 }
 
 /** Page's BrowserContext cookies for the page origin (Local owner session). */

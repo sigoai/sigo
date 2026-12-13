@@ -295,7 +295,7 @@ export function NewBotDialog({
   const detectedClis = modelOverview.data?.detectedClis ?? [];
   const recommendedChoice = defaultAgentOptionId(detectedClis);
   const codingPlans = modelOverview.data?.codingPlans ?? [];
-  // Companion gives a new Bot the first Ready coding plan on its computer (ADR-0057).
+  // Host daemon gives a new Bot the first Ready coding plan on its computer (ADR-0057).
   const autoPicked = autoPickedCodingPlan(codingPlans);
   const modelAccess = useModelAccessMutations(environmentId);
 

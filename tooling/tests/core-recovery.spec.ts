@@ -148,14 +148,19 @@ test("本机工作台：冻结失联保留最后一帧并拦截输入，连接�
       .toBe(1);
 
     // 1. Freeze the control channel (even hello probes do not reply): confirm disconnect, preserved last frame, last-frame timestamp, and dimmed main area.
+    await page.clock.install();
     proxy.setFreezeControl(true);
     const lost = page.getByRole("region", { name: "Can't reach local core" });
-    await expect(lost).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole("status").filter({ hasText: /^Reconnecting…$/ })).toHaveCount(1, {
+      timeout: 20_000,
+    });
+    await page.clock.fastForward(30_000);
+    await expect(lost).toBeVisible();
     await expect(lost).toContainText(
       "Below is the view from before the disconnect; input is disabled.",
     );
     await expect(lost).toContainText(/Last frame captured at \d{2}:\d{2}:\d{2}/);
-    await expect(page.locator(".workbench-tree").first()).toHaveCSS("opacity", "0.45");
+    await expect(page.locator(".workbench-tree").first()).toHaveCSS("opacity", "0.75");
     await expect(pane).toHaveCount(1);
 
     // 2. Attempt keyboard input while unreachable; bytes must never reach the probe.
@@ -259,13 +264,18 @@ test("桌面真实隔离 core：睡眠不计失败与唤醒复核、冻结与重
     await expect(lost).toHaveCount(0);
 
     // B. Real freeze (SIGSTOP): confirm disconnect via independent probe, keep last frame and timestamp, and block input while unreachable.
+    await page.clock.install();
     core.freeze();
-    await expect(lost).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole("status").filter({ hasText: /^Reconnecting…$/ })).toHaveCount(1, {
+      timeout: 20_000,
+    });
+    await page.clock.fastForward(30_000);
+    await expect(lost).toBeVisible();
     await expect(lost).toContainText(
       "Below is the view from before the disconnect; input is disabled.",
     );
     await expect(lost).toContainText(/Last frame captured at \d{2}:\d{2}:\d{2}/);
-    await expect(page.locator(".workbench-tree").first()).toHaveCSS("opacity", "0.45");
+    await expect(page.locator(".workbench-tree").first()).toHaveCSS("opacity", "0.75");
 
     await page.keyboard.type("SHOULD_NOT_REACH_FROZEN\n");
     await page.getByRole("button", { name: "View connection log" }).click();
@@ -292,7 +302,11 @@ test("桌面真实隔离 core：睡眠不计失败与唤醒复核、冻结与重
 
     // C. Real stop and restart of isolated core (connection close triggers immediate reconnect -> restart recovery).
     core.stop();
-    await expect(lost).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole("status").filter({ hasText: /^Reconnecting…$/ })).toHaveCount(1, {
+      timeout: 20_000,
+    });
+    await page.clock.fastForward(30_000);
+    await expect(lost).toBeVisible();
     core.start();
     const restartedAddr = core.terminal("recovery-restarted", "SIGO RESTARTED LIVE");
     await writeSpaceLayout(core.socket, restartedAddr);

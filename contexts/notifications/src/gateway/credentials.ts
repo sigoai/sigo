@@ -36,7 +36,7 @@ import {
 
 // Self-hosted services via the official gateway (ADR-0007, SIGO-83). Two caller types:
 // - Official app manages its installation with the installation secret: issue push credentials per computer, register Live Activity tokens, and delete the whole installation on sign-out.
-// - Self-hosted Companion holds only a credential: the gateway does not authenticate the origin server and restricts sending to whichever phone matches the credential.
+// - Self-hosted Host daemon holds only a credential: the gateway does not authenticate the origin server and restricts sending to whichever phone matches the credential.
 // Both installation secrets and credentials are stored only as SHA-256 hashes; each credential is rate-limited in a fixed window.
 
 export type PushCredentialOptions = PushGatewayOptions & LiveActivityGatewayOptions;
@@ -189,7 +189,7 @@ async function consumeCredential(
   return { kind: "ok", ...row };
 }
 
-/** Routes called by Companion with a push credential: the credential is the sole authorization, regardless of origin server. */
+/** Routes called by Host daemon with a push credential: the credential is the sole authorization, regardless of origin server. */
 export async function handlePushCredential(
   request: Request,
   action: PushCredentialAction,

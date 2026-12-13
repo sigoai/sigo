@@ -1,3 +1,4 @@
+import { TERMINAL_BROWSER_ROUTE } from "@sigo/environment/contract";
 import { terminalReferenceSchema, type TerminalReference } from "@sigo/terminals/contract";
 import { z } from "zod";
 
@@ -5,7 +6,7 @@ import { z } from "zod";
 // Returns from workbench, Inbox, command palette, and settings pass these route params to the router's `Link` / `navigate`;
 // `service` is preserved automatically by the root route's retainSearchParams. The final segment is the terminal address (e.g. `t7`) with no extension; desktop protocol falls back to the SPA shell.
 
-export const TERMINAL_ROUTE = "/computers/$environmentId/terminals/$coreId/$terminalId" as const;
+export const TERMINAL_ROUTE = TERMINAL_BROWSER_ROUTE;
 
 /** Path params: core id and terminal address, sharing validation constraints with `TerminalReference`. */
 export const terminalParamsSchema = z.object({

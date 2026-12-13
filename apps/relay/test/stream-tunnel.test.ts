@@ -8,7 +8,7 @@ import {
   encodeEnvironmentKey,
   joinBytes,
   MAX_RESPONSE_CHUNK,
-  openCompanionChannel,
+  openHostDaemonChannel,
   TunnelSocket,
 } from "@sigo/relay-tunnel";
 import { openStreamThroughRelay } from "@sigo/relay/client";
@@ -25,7 +25,7 @@ import {
 import { afterEach, test } from "vitest";
 
 // Generic streaming tunnel framing & client transport (SIGO-419): outbound messages are split into continuation frames
-// (first byte 0 = more, 1 = final piece) and reassembled on Companion without inspecting payload format.
+// (first byte 0 = more, 1 = final piece) and reassembled on Host daemon without inspecting payload format.
 // Each piece plus the leading flag byte and 16-byte AES-GCM tag fits inside one tunnel frame.
 
 const encoder = new TextEncoder();
@@ -281,7 +281,7 @@ test("openStreamThroughRelay routes generic path, exchanges >1 MiB bidirectional
   const maxMessageBytes = 2 * 1024 * 1024;
   let capturedRequest: unknown;
   const peer = await startRelayPeer(async (conn) => {
-    const channel = await openCompanionChannel(peer.environmentId, peer.signingKey);
+    const channel = await openHostDaemonChannel(peer.environmentId, peer.signingKey);
     conn.sendBinary(channel.greeting);
     const { request, encrypt, open } = await channel.accept(await conn.readBinary());
     capturedRequest = JSON.parse(decoder.decode(request));
@@ -363,7 +363,7 @@ test("openStreamThroughRelay routes generic path, exchanges >1 MiB bidirectional
 
 test("openStreamThroughRelay enforces idle timeout while heartbeats keep the stream alive", async () => {
   const peer = await startRelayPeer(async (conn) => {
-    const channel = await openCompanionChannel(peer.environmentId, peer.signingKey);
+    const channel = await openHostDaemonChannel(peer.environmentId, peer.signingKey);
     conn.sendBinary(channel.greeting);
     const { request, encrypt } = await channel.accept(await conn.readBinary());
     const parsed = JSON.parse(decoder.decode(request)) as { body: string };
@@ -419,7 +419,7 @@ test("openStreamThroughRelay closes promptly when cancelled via AbortSignal", as
   let peerClosed!: Promise<void>;
   const peer = await startRelayPeer(async (conn) => {
     peerClosed = conn.closed;
-    const channel = await openCompanionChannel(peer.environmentId, peer.signingKey);
+    const channel = await openHostDaemonChannel(peer.environmentId, peer.signingKey);
     conn.sendBinary(channel.greeting);
     const { encrypt } = await channel.accept(await conn.readBinary());
     conn.sendBinary(

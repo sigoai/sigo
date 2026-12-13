@@ -9,6 +9,7 @@ import { createEnvironment, link } from "../../apps/server/test/environments.ts"
 import { TEST_CLOUD_ADMIN_SECRET } from "../../apps/server/test/service.ts";
 import {
   botPresenceSnapshotPlaintextSchema,
+  BOT_CONVERSATION_PROTOCOL_VERSION,
   botReadArchivePagePlaintextSchema,
   botReadSnapshotPlaintextSchema,
   createDefaultBotGuardrails,
@@ -239,7 +240,7 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
       // Generational R2 cold-archive page for Iris
       const archivePageId = "page-1-1";
       const archivePagePayload = botReadArchivePagePlaintextSchema.parse({
-        version: 1,
+        version: BOT_CONVERSATION_PROTOCOL_VERSION,
         environmentId: cloudEnv.id,
         botId: cloudBotId,
         pageId: archivePageId,
@@ -283,7 +284,7 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
       ).toBe(200);
 
       const cloudReadPayload = botReadSnapshotPlaintextSchema.parse({
-        version: 1,
+        version: BOT_CONVERSATION_PROTOCOL_VERSION,
         environmentId: cloudEnv.id,
         environmentName: "cloud-1",
         updatedAt: now,
@@ -304,7 +305,13 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
             botId: cloudBotId,
             seq: 3,
             turnId: "turn-cloud-1",
-            text: "Fixed pointerup handling on checkout and opened PR #42.",
+            parts: [
+              {
+                id: "reply",
+                kind: "text",
+                text: "Fixed pointerup handling on checkout and opened PR #42.",
+              },
+            ],
             createdAt: now - 60_000,
           },
         ],
@@ -433,7 +440,7 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
       ).toBe(200);
 
       const offlineReadPayload = botReadSnapshotPlaintextSchema.parse({
-        version: 1,
+        version: BOT_CONVERSATION_PROTOCOL_VERSION,
         environmentId: offlineLocalEnv.id,
         environmentName: "MacBook Pro",
         updatedAt: now,
@@ -445,7 +452,13 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
             botId: offlineBotId,
             seq: 1,
             turnId: "turn-off-1",
-            text: "Offline local Bot conversation remains readable without MacBook Pro online.",
+            parts: [
+              {
+                id: "reply",
+                kind: "text",
+                text: "Offline local Bot conversation remains readable without MacBook Pro online.",
+              },
+            ],
             createdAt: now - 180_000,
           },
         ],

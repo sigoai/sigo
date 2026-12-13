@@ -4,12 +4,12 @@ import {
   exportBotMigration,
   getBotSnapshotKey,
   importBotMigration,
+  parseBotArchivePage,
+  parseBotReadSnapshot,
   type BotApiTransport,
 } from "@sigo/bots/client";
 import {
   botPresenceSnapshotPlaintextSchema,
-  botReadArchivePagePlaintextSchema,
-  botReadSnapshotPlaintextSchema,
   type BotPresenceSnapshotPlaintext,
   type BotReadArchivePagePlaintext,
   type BotReadSnapshotPlaintext,
@@ -187,7 +187,7 @@ function createBotTransport(client: EnvironmentClient): BotApiTransport {
   };
 }
 
-/** Sync the environment's E2E snapshot key from an online Companion into local device storage. */
+/** Sync the environment's E2E snapshot key from an online Host daemon into local device storage. */
 export async function syncEnvironmentSnapshotKey(
   client: EnvironmentClient,
   service?: URL,
@@ -262,9 +262,9 @@ export async function fetchDecryptedBotReadSnapshot(
     loadKey: () => loadSnapshotKey(lease),
     fetchEnvelope: () => fetchBotReadSnapshot(options, environmentId, botId),
     aad: (envelope) => botReadSnapshotAad(environmentId, botId, envelope.snapshotSeq),
-    schema: botReadSnapshotPlaintextSchema,
+    schema: { parse: (raw) => ({ raw }) },
   });
-  return opened?.plaintext ?? null;
+  return opened?.plaintext ? parseBotReadSnapshot(opened.plaintext.raw) : null;
 }
 
 /**
@@ -285,9 +285,9 @@ export async function fetchDecryptedArchivePage(
     loadKey: () => loadSnapshotKey(lease),
     fetchEnvelope: () => fetchBotReadArchivePage(options, environmentId, botId, pageId),
     aad: () => botArchivePageAad(environmentId, botId, pageId),
-    schema: botReadArchivePagePlaintextSchema,
+    schema: { parse: (raw) => ({ raw }) },
   });
-  return opened?.plaintext ?? null;
+  return opened?.plaintext ? parseBotArchivePage(opened.plaintext.raw) : null;
 }
 
 export type BotMigrationResult =
@@ -310,9 +310,9 @@ export type BotMigrationResult =
 /**
  * End-to-end encrypted Local <-> Cloud Bot migration:
  * 1. Export E2E-encrypted `BotMigrationBundle` (`SOUL.md`, `MEMORY.md`, `Skill`s, config, `Routine`s, conversation history, `BotTask`s, `Proof`s)
- *    from source Companion (waiting for active tasks by default or interrupting on explicit confirmation).
+ *    from source Host daemon (waiting for active tasks by default or interrupting on explicit confirmation).
  * 2. Stage ONLY ciphertext + `contentHash` in Relay R2 (`apps/relay` never sees plaintext or the ephemeral AES key).
- * 3. Fetch staged ciphertext and import into the destination Companion (verifying hash, decrypting with `keyBase64Url`, and recording the migration activity receipt).
+ * 3. Fetch staged ciphertext and import into the destination Host daemon (verifying hash, decrypting with `keyBase64Url`, and recording the migration activity receipt).
  * 4. Atomically repoint all `Webhook` routes in Relay to the destination environment without changing external URLs.
  * 5. Delete the source Bot and purge the staged R2 ciphertext blob.
  */

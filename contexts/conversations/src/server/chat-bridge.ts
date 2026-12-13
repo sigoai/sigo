@@ -42,7 +42,7 @@ import { versionWithin } from "./claude-session.ts";
 // own with `session/new` (never one started elsewhere: agy has no lock, so a second writer silently loses turns), and
 // records it so the same terminal run again (a rerun, or a restore after a restart) reopens it with `session/load`,
 // which replays its history. It shows a minimal text view, reports status over OSC 7501 so the terminal shows in Inbox,
-// and serves the conversation to Companion on `socketPath`. Messages come from Chat on any device or from the keyboard,
+// and serves the conversation to Host daemon on `socketPath`. Messages come from Chat on any device or from the keyboard,
 // and run one at a time. A permission request waits for one key in the terminal, typed there or sent by Quick reply
 // from any device (decision 0106); while it waits the terminal reports `blocked`, so Inbox shows Needs you and settles
 // the request everywhere. Stop from Chat, or Esc or Ctrl+C in the terminal while the agent works, cancels the turn
@@ -131,7 +131,7 @@ export async function runChatBridge(options: {
   readonly socketPath: string;
   readonly cwd: string;
   readonly input: NodeJS.ReadableStream;
-  readonly output: NodeJS.WritableStream;
+  readonly output: Pick<NodeJS.WritableStream, "write">;
   /** Where the bridge records the conversation it creates, so a later run in this terminal reopens it. */
   readonly conversationFile?: string | undefined;
 }): Promise<number> {
@@ -509,7 +509,7 @@ export async function runChatBridge(options: {
   await mkdir(dirname(socketPath), { recursive: true, mode: 0o700 });
   await rm(socketPath, { force: true });
   const server = createServer((socket) => {
-    // No conversation for Chat (yet): say why and hang up; Companion asks again while the agent is signed out.
+    // No conversation for Chat (yet): say why and hang up; Host daemon asks again while the agent is signed out.
     if (unsupported !== undefined || sessionId === undefined) {
       const reason = unsupported === undefined ? "agent_signed_out" : "unsupported_agent_version";
       socket.on("error", () => socket.destroy());
@@ -637,19 +637,21 @@ function bridgeArgs(args: readonly string[]) {
 /**
  * `sigo chat <agent> --executable <path> [--bridges <folder>] [--conversation <id>]`: the Chat bridge on this
  * terminal's standard streams, starting the agent at `path` (absolute, from host runtime discovery) and listening in
- * `folder` (default `defaultBridges`) where Companion looks for it. With `id`, which the Create menu puts in
+ * `folder` (default `defaultBridges`) where Host daemon looks for it. With `id`, which the Create menu puts in
  * the terminal's command so a rerun or a restore passes it again, it records its conversation under that name and
  * reopens it on the next run. Resolves with the exit code.
  */
 export async function chatBridgeMain(
   args: readonly string[],
   defaultBridges: string,
+  options: { output?: Pick<NodeJS.WritableStream, "write">; reportUsage?: boolean } = {},
 ): Promise<number> {
   const parsed = bridgeArgs(args);
   if (!parsed) {
-    process.stderr.write(
-      `Usage: sigo chat <${Object.keys(BRIDGE_AGENTS).join("|")}> --executable <path> [--bridges <folder>] [--conversation <id>]\n`,
-    );
+    if (options.reportUsage !== false)
+      process.stderr.write(
+        `Usage: sigo chat <${Object.keys(BRIDGE_AGENTS).join("|")}> --executable <path> [--bridges <folder>] [--conversation <id>]\n`,
+      );
     return 2;
   }
   const { agent, bridges: folder = defaultBridges, conversation } = parsed;
@@ -668,7 +670,7 @@ export async function chatBridgeMain(
     socketPath,
     cwd: process.cwd(),
     input: process.stdin,
-    output: process.stdout,
+    output: options.output ?? process.stdout,
     conversationFile,
   });
 }

@@ -28,6 +28,7 @@ export function planCi({ event, labels, files }) {
       "test-discovery",
       "test-web",
       "test-integration",
+      "cli-binary",
       "mobile-bundle",
     );
   if (fullTier)

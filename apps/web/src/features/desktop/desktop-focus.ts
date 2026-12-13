@@ -6,11 +6,11 @@ import { useWorkbench } from "../workbench/workbench-context.ts";
 import type { DesktopWorkbench } from "./desktop-workbench.ts";
 import { useDesktopBridge } from "./use-desktop-bridge.ts";
 
-// Handoff (Desktop): as a regular client of the local Companion, the workbench reports the last focused
+// Handoff (Desktop): as a regular client of the local Host daemon, the workbench reports the last focused
 // terminal via `POST /api/handoff/focus` (ADR-0014) along with its focus start timestamp. Terminal Peek
 // reports on mount; layout panes report on focus or pointer down.
 // When a terminal view unmounts while it is still the last focused one, it reports no focus. Window blur
-// does not clear the last focused terminal. After Companion restarts, focus is re-reported with the
+// does not clear the last focused terminal. After Host daemon restarts, focus is re-reported with the
 // original start timestamp. Only Desktop reports focus (only Desktop tracks idle state), and nothing is
 // reported when viewing another computer (handoff only tracks terminals on this computer).
 
@@ -21,7 +21,7 @@ function keyOf({ coreId, address }: TerminalReference) {
 }
 
 function send(client: EnvironmentClient, focus: HandoffFocus) {
-  // Reporting failures (e.g., while Companion is restarting) do not affect terminal viewing; focus is re-reported once restart completes or on the next focus event.
+  // Reporting failures (e.g., while Host daemon is restarting) do not affect terminal viewing; focus is re-reported once restart completes or on the next focus event.
   client.api
     .post("/api/handoff/focus", { json: focus })
     .catch((error: unknown) => console.error(error));
@@ -41,13 +41,13 @@ function release(client: EnvironmentClient, reference: TerminalReference) {
   send(client, { terminal: null, since: Date.now() });
 }
 
-/** Re-report the last focused view with its original start time after Companion restarts (Companion does not persist pre-restart focus). */
+/** Re-report the last focused view with its original start time after Host daemon restarts (Host daemon does not persist pre-restart focus). */
 function resendAfterRestart(
   desktop: DesktopWorkbench,
   client: EnvironmentClient,
   reference: TerminalReference,
 ) {
-  return desktop.onCompanionChange((serving) => {
+  return desktop.onHostDaemonChange((serving) => {
     const current = reported;
     if (serving === true && current?.key === keyOf(reference)) send(client, current.focus);
   });
@@ -58,7 +58,7 @@ function resendAfterRestart(
  * Returns event handlers to attach to the view root, or an empty object outside Desktop.
  */
 export function useDesktopFocus(reference: TerminalReference, peek: boolean) {
-  // Report focus only when Desktop's main area shows the local environment; reports go to the local Companion.
+  // Report focus only when Desktop's main area shows the local environment; reports go to the local Host daemon.
   const desktop = useDesktopBridge();
   const { local, client } = useWorkbench();
   const bridge = local ? desktop : undefined;

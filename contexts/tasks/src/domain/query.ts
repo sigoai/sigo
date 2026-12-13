@@ -60,13 +60,37 @@ export interface QueryTasksResult {
   readonly matchesByTaskId: ReadonlyMap<string, TaskSearchMatch>;
 }
 
-export interface TaskSearchHit {
-  readonly task: TaskRow;
-  readonly match: TaskSearchMatch;
+export interface TaskCommandFilters {
+  readonly status?: string | undefined;
+  readonly priority?: TaskPriority | undefined;
+  readonly owner?: string | undefined;
+  readonly search?: string | undefined;
 }
 
-export interface SearchTasksOptions {
-  readonly limit?: number | undefined;
+export function selectTaskRows(
+  tasks: readonly TaskRow[],
+  statuses: readonly TaskStatusRow[],
+  filters: TaskCommandFilters,
+  accountId: string,
+): readonly TaskRow[] {
+  const status = filters.status?.toLowerCase();
+  const statusIds = status
+    ? statuses
+        .filter((entry) => entry.id.toLowerCase() === status || entry.name.toLowerCase() === status)
+        .map((entry) => entry.id)
+    : undefined;
+  if (statusIds?.length === 0) return [];
+  const owner = filters.owner === "me" ? accountId : filters.owner;
+  return queryTasks({
+    tasks,
+    statuses,
+    filters: {
+      statusIds,
+      priorities: filters.priority ? [filters.priority] : undefined,
+      ownerIds: owner === undefined ? undefined : [owner === "unassigned" ? null : owner],
+    },
+    search: filters.search,
+  }).groups.flatMap((group) => group.tasks);
 }
 
 const SNIPPET_CONTEXT_BEFORE = 28;
@@ -336,57 +360,4 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
     totalCount,
     matchesByTaskId,
   };
-}
-
-const MATCH_FIELD_RANK: Readonly<Record<TaskSearchMatch["field"], number>> = {
-  identifier: 0,
-  title: 1,
-  description: 2,
-};
-
-/**
- * Ranked full-text Task search over identifier/number, title, and description markdown snapshot
- * for the `⌘K` command menu (Decision 0124).
- */
-export function searchTasks(
-  tasks: readonly TaskRow[],
-  rawQuery: string,
-  options?: SearchTasksOptions,
-): readonly TaskSearchHit[] {
-  const normalizedQuery = rawQuery.trim().toLowerCase();
-  if (normalizedQuery.length === 0) return [];
-  const tokens = normalizedQuery.split(/\s+/).filter(Boolean);
-
-  const identifierHits: TaskSearchHit[] = [];
-  const titleHits: TaskSearchHit[] = [];
-  const descriptionHits: TaskSearchHit[] = [];
-
-  for (let i = 0; i < tasks.length; i += 1) {
-    const task = tasks[i];
-    if (!task || task.deletedAt !== null) continue;
-    const match = matchTaskSearch(task, normalizedQuery, tokens);
-    if (!match) continue;
-    const hit: TaskSearchHit = { task, match };
-    if (match.field === "identifier") {
-      identifierHits.push(hit);
-    } else if (match.field === "title") {
-      titleHits.push(hit);
-    } else {
-      descriptionHits.push(hit);
-    }
-  }
-
-  const compareHits = (a: TaskSearchHit, b: TaskSearchHit): number => {
-    const fieldDiff = MATCH_FIELD_RANK[a.match.field] - MATCH_FIELD_RANK[b.match.field];
-    if (fieldDiff !== 0) return fieldDiff;
-    return compareTasksByPriority(a.task, b.task);
-  };
-
-  identifierHits.sort(compareHits);
-  titleHits.sort(compareHits);
-  descriptionHits.sort(compareHits);
-
-  const combined = [...identifierHits, ...titleHits, ...descriptionHits];
-  const limit = options?.limit;
-  return limit !== undefined && limit >= 0 ? combined.slice(0, limit) : combined;
 }

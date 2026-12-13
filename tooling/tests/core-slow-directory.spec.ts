@@ -86,7 +86,7 @@ test("本机工作台：目录响应超过 3 秒时保留窗格并标待同步�
     const coreId = cores[0]?.coreId;
     expect(coreId).toBeTruthy();
 
-    // Confirm Companion is communicating with core over a persistent framed session.
+    // Confirm Host daemon is communicating with core over a persistent framed session.
     expect(proxy.stats().framedConnections).toBeGreaterThanOrEqual(1);
 
     // Fault injection: hold the next directory resync (terminal.list) reply and trigger a real resync via event stream closure to exceed the 3s limit.

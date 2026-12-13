@@ -8,7 +8,7 @@ export const SKILLS_NAMESPACE = "skills" as const;
 /** Required SQLite table/index/trigger prefix for `@sigo/skills` in `bots.sqlite`. */
 export const SKILLS_TABLE_PREFIX = "skill_" as const;
 
-/** Companion HTTP API paths for the Skills context. */
+/** Host daemon HTTP API paths for the Skills context. */
 export const SKILL_API_PATHS = {
   list: "/api/skills/list",
   get: "/api/skills/get",

@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { readManifest, staleReason, verifyWasm } from "../scripts/artifact.ts";
-import { buildInputs, packageRoot, sha256 } from "../scripts/toolchain.ts";
+import { buildInputsSha256 } from "../scripts/toolchain.ts";
+import { packageRoot, sha256 } from "./ghostty-toolchain.ts";
 import { loadVtModule, vtWasmPath } from "./node.ts";
 import { bindWasmExports } from "./wasm-exports.ts";
 
@@ -57,7 +58,7 @@ describe("wasm 导出绑定", () => {
       }
 
       const manifest = readManifest(packageRoot);
-      const inputs = buildInputs();
+      const inputs = buildInputsSha256();
       expect(staleReason(manifest, inputs)).toBeUndefined();
       expect(sha256(bytes)).toBe(manifest.sha256);
     },

@@ -1,5 +1,7 @@
+import { officialWebOriginForService } from "@sigo/accounts/contract";
 import { tasksCollectionDescriptor } from "@sigo/tasks/client";
 import { formatTaskIdentifier } from "@sigo/tasks/contract";
+import { workspaceBrowserSearch } from "@sigo/workspaces/contract";
 import type { WorkspaceSyncSession } from "@sigo/workspaces/headless";
 
 export {
@@ -104,8 +106,8 @@ function shareableWebOriginForService(serviceOrigin: string | undefined): string
   if (!serviceOrigin) return "https://sigo.sh";
   try {
     const parsed = new URL(serviceOrigin);
-    if (parsed.origin === "https://api.sigo.sh") return "https://sigo.sh";
-    if (parsed.origin === "https://api.staging.sigo.sh") return "https://staging.sigo.sh";
+    const official = officialWebOriginForService(parsed.origin);
+    if (official) return official;
     if (parsed.protocol === "http:" || parsed.protocol === "https:") return parsed.origin;
   } catch {
     // Malformed serviceOrigin falls back to the official Sigo Web origin.
@@ -144,10 +146,13 @@ export function buildTaskShareUrl(
     }
   }
 
-  url.searchParams.set("workspaces", workspaceId);
-  url.searchParams.set("task", identifier);
+  for (const [key, value] of Object.entries(
+    workspaceBrowserSearch(workspaceId, { kind: "task", id: identifier }),
+  ))
+    url.searchParams.set(key, value);
   url.searchParams.delete("workspaceSettings");
   url.searchParams.delete("page");
+  url.searchParams.delete("project");
   url.searchParams.delete("design");
   return url.href;
 }

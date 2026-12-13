@@ -9,6 +9,8 @@ import {
   FILES_MAX_CONCURRENT_OPS,
   FILES_MAX_OPEN_WATCHED_FILES,
   filesDiffHunksSchema,
+  FILES_RESUME_VERSION,
+  type FilesWatchCursor,
   FilesFrameError,
   validateRelativePath,
   type DecodedFilesFrame,
@@ -300,6 +302,7 @@ interface ActiveWatch {
   readonly onEvent?: ((event: FilesWatchEvent) => void) | undefined;
   readonly onSnapshot?: ((snapshot: FilesChangesSnapshot) => void) | undefined;
   acknowledged: boolean;
+  cursor?: FilesWatchCursor;
   readonly onReconnect?: (() => void) | undefined;
   sentOnWire: boolean;
   settled: boolean;
@@ -323,6 +326,7 @@ export function createFilesChannelClient(options: FilesChannelClientOptions): Fi
   }));
   let transport: FilesClientTransport | undefined;
   let ready = false;
+  let resumableWatches = false;
   let disposed = false;
   let reconnectAttempt = 0;
   let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
@@ -406,11 +410,12 @@ export function createFilesChannelClient(options: FilesChannelClientOptions): Fi
     watchesByWireId.set(watch.wireId, watch);
     try {
       transport.send(
-        encodeFilesFrame(
-          watch.op === "watch"
-            ? { id: watch.wireId, op: "watch", root: watch.root }
-            : { id: watch.wireId, op: "changes.watch", root: watch.root },
-        ),
+        encodeFilesFrame({
+          id: watch.wireId,
+          op: watch.op,
+          root: watch.root,
+          ...(resumableWatches && { resume: watch.cursor ? { cursor: watch.cursor } : {} }),
+        }),
       );
     } catch {
       watch.sentOnWire = false;
@@ -553,6 +558,7 @@ export function createFilesChannelClient(options: FilesChannelClientOptions): Fi
 
     if (header.op === "hello") {
       ready = true;
+      resumableWatches = header.version >= FILES_RESUME_VERSION;
       negotiatedMax = Math.max(1, Math.min(configuredMax, header.maxConcurrentOps));
       reconnectAttempt = 0;
       setState({ status: "open", endReason: undefined });
@@ -572,9 +578,11 @@ export function createFilesChannelClient(options: FilesChannelClientOptions): Fi
       const watch = watchesByWireId.get(header.id);
       if (!watch || watch.disposed || watch.acknowledged) return;
       watch.acknowledged = true;
+      if (!header.resume) delete watch.cursor;
+      else if (!header.resume.resumed) watch.cursor = { id: header.resume.id, seq: 0 };
       syncWatchingRoots();
       if (watch.settled) {
-        watch.onReconnect?.();
+        if (!header.resume?.resumed) watch.onReconnect?.();
       } else if (watch.resolveInitial) {
         watch.settled = true;
         const resolve = watch.resolveInitial;
@@ -588,6 +596,7 @@ export function createFilesChannelClient(options: FilesChannelClientOptions): Fi
     if (header.op === "watch.event") {
       const watch = watchesByWireId.get(header.id);
       if (watch && !watch.disposed && watch.onEvent) {
+        if (watch.cursor && header.seq <= watch.cursor.seq) return;
         watch.onEvent({
           root: header.root,
           seq: header.seq,
@@ -599,6 +608,7 @@ export function createFilesChannelClient(options: FilesChannelClientOptions): Fi
           ...(header.overflow ? { overflow: true } : {}),
           ...(header.agentWrites !== undefined ? { agentWrites: header.agentWrites } : {}),
         });
+        if (watch.cursor) watch.cursor = { ...watch.cursor, seq: header.seq };
       }
       return;
     }
@@ -606,7 +616,9 @@ export function createFilesChannelClient(options: FilesChannelClientOptions): Fi
     if (header.op === "changes.event") {
       const watch = watchesByWireId.get(header.id);
       if (watch && !watch.disposed && watch.onSnapshot) {
+        if (watch.cursor && header.seq <= watch.cursor.seq) return;
         watch.onSnapshot(header.snapshot);
+        if (watch.cursor) watch.cursor = { ...watch.cursor, seq: header.seq };
       }
       return;
     }

@@ -1,4 +1,4 @@
-// Expandable mobile terminal key bar (IOSTerminal board, decision 0015): 3 key pages, an arrow pad, and an isolated Enter button inside glass capsules.
+// Mobile terminal key bar (IOSTerminal board, decisions 0128 and 0129 section 4): 3 key pages, an arrow pad, and either a leading input switch (phone terminal page) or an isolated Enter button, inside glass capsules.
 //
 // Pressing a keycap forwards raw terminal bytes to the caller; modifiers are one-shot locks that highlight on tap and release after the next key takes effect.
 // Backspace and arrow keys repeat while held and stop on release, page change, collapse, or app backgrounding. This component only emits bytes; it does not check
@@ -11,9 +11,11 @@ import {
   type AccessibilityActionEvent,
   type GestureResponderEvent,
 } from "react-native";
+import Animated, { FadeIn } from "react-native-reanimated";
 
 import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
 import { hitSlopFor } from "../../foundation/hitTarget.ts";
+import { motionDurations } from "../../foundation/motionTokens.ts";
 import { GlassBackdrop } from "../../primitives/glass-backdrop/GlassBackdrop.tsx";
 import { Icon } from "../../primitives/icon/Icon.tsx";
 import { KeyCap } from "../../primitives/key-cap/KeyCap.tsx";
@@ -25,9 +27,21 @@ import {
   TERMINAL_KEY_PAGES,
   type TerminalArrowDirection,
   type TerminalKeyDefinition,
+  type TerminalKeyPage,
   type TerminalModifiers,
 } from "./terminalKeys.ts";
 import { DEFAULT_TERMINAL_MODES, type TerminalModes } from "./terminalModes.ts";
+
+/** The switch glyph crossfades with the message box (IOSTerminal `overlay=switching`); instant under Reduce Motion. */
+const SWITCH_FADE_IN = FadeIn.duration(motionDurations.inputSwitch);
+
+/** Way of typing on the phone terminal page (decision 0128 section 1). */
+export type TerminalInputSwitchWay = "messageBox" | "directTyping";
+
+const SWITCH_TO = {
+  messageBox: { label: "Type in terminal", icon: "keypad-outline" },
+  directTyping: { label: "Use message box", icon: "text" },
+} as const;
 
 const NO_MODIFIERS: TerminalModifiers = { ctrl: false, alt: false };
 const ARROW_SIZE = 36;
@@ -54,10 +68,9 @@ function isArrowAction(name: string): name is TerminalArrowDirection {
   return ARROW_ACTIONS.some((action) => action.name === name);
 }
 
-/** Normalize initial page index into 0..(pages - 1); wraps negative and out-of-range values. */
-function normalizePage(page: number): number {
-  const length = TERMINAL_KEY_PAGES.length;
-  return ((Math.trunc(page) % length) + length) % length;
+/** Normalize initial page index into 0..(count - 1); wraps negative and out-of-range values. */
+function normalizePage(page: number, count: number): number {
+  return ((Math.trunc(page) % count) + count) % count;
 }
 
 function clearRepeat(repeat: {
@@ -77,10 +90,18 @@ interface TerminalKeyBarProps {
   readonly modes?: TerminalModes;
   /** Receives bytes to send to the terminal; caller handles implicit takeover and dropping queued input while disconnected. */
   readonly onKeys: (bytes: readonly number[]) => void;
+  /** Optional subset of key pages to display; defaults to all `TERMINAL_KEY_PAGES`. */
+  readonly pages?: readonly TerminalKeyPage[] | undefined;
   /** Initial 0-based page index (defaults to page 1). Initial value only; controlled by the page button thereafter (used by Gallery to capture pages 2 / 3). */
   readonly initialPage?: number;
   /** Initial modifier locks, all off by default. Initial value only; used by Gallery to capture locked modifier states. */
   readonly initialModifiers?: TerminalModifiers;
+  /**
+   * Leading input switch of the phone terminal page (decision 0128 section 1): labeled for the way it switches to.
+   * With it, the row matches the board and the trailing Enter key is left out (Enter comes from the keyboard Return
+   * key in direct typing, and from Send with an empty message box).
+   */
+  readonly inputSwitch?: { readonly way: TerminalInputSwitchWay; readonly onPress: () => void };
   readonly testID?: string;
 }
 
@@ -88,12 +109,16 @@ export function TerminalKeyBar({
   disabled = false,
   modes = DEFAULT_TERMINAL_MODES,
   onKeys,
+  pages,
   initialPage = 0,
   initialModifiers = NO_MODIFIERS,
+  inputSwitch,
   testID = "terminal-key-bar",
 }: TerminalKeyBarProps) {
   const colors = useThemeColors();
-  const [page, setPage] = useState(() => normalizePage(initialPage));
+  const activePages = pages && pages.length > 0 ? pages : TERMINAL_KEY_PAGES;
+  const [rawPage, setPage] = useState(() => normalizePage(initialPage, activePages.length));
+  const page = rawPage < activePages.length ? rawPage : 0;
   const [modifiers, setModifiers] = useState<TerminalModifiers>(() => initialModifiers);
   const [pressingArrow, setPressingArrow] = useState(false);
   const modifiersRef = useRef<TerminalModifiers>(initialModifiers);
@@ -169,7 +194,7 @@ export function TerminalKeyBar({
   function changePage(next: number) {
     stopAll();
     setLocks(NO_MODIFIERS);
-    setPage((next + TERMINAL_KEY_PAGES.length) % TERMINAL_KEY_PAGES.length);
+    setPage((next + activePages.length) % activePages.length);
   }
 
   useEffect(() => {
@@ -223,13 +248,32 @@ export function TerminalKeyBar({
     sendKey(key);
   }
 
-  const current = TERMINAL_KEY_PAGES[page] ?? TERMINAL_KEY_PAGES[0];
-  const nextPage = (page + 1) % TERMINAL_KEY_PAGES.length;
+  const current = activePages[page] ?? activePages[0];
+  const nextPage = (page + 1) % activePages.length;
   return (
     <View testID={testID} className="flex-row items-center gap-[8px]">
+      {inputSwitch && (
+        <Pressable
+          testID={`${testID}-switch`}
+          accessibilityRole="button"
+          accessibilityLabel={SWITCH_TO[inputSwitch.way].label}
+          onPress={inputSwitch.onPress}
+          className="h-[50px] w-[50px] items-center justify-center overflow-hidden rounded-full border-[0.5px] border-line-glass active:opacity-60"
+        >
+          <GlassBackdrop shape="circle" />
+          <Animated.View key={inputSwitch.way} entering={SWITCH_FADE_IN}>
+            <Icon
+              accessible={false}
+              name={SWITCH_TO[inputSwitch.way].icon}
+              size={22}
+              color={colors.fg}
+            />
+          </Animated.View>
+        </Pressable>
+      )}
       <View
         accessibilityRole="toolbar"
-        accessibilityLabel={`Terminal keys, page ${page + 1} of ${TERMINAL_KEY_PAGES.length}`}
+        accessibilityLabel={`Terminal keys, page ${page + 1} of ${activePages.length}`}
         className="h-[84px] min-w-0 flex-1 justify-center gap-[4px] rounded-full border-[0.5px] border-line-glass px-[8px]"
       >
         <GlassBackdrop shape="capsule" />
@@ -293,11 +337,11 @@ export function TerminalKeyBar({
         <Pressable
           testID={`${testID}-page`}
           accessibilityRole="button"
-          accessibilityLabel={`Terminal keys page ${page + 1} of ${TERMINAL_KEY_PAGES.length}, tap to switch to page ${nextPage + 1}`}
+          accessibilityLabel={`Terminal keys page ${page + 1} of ${activePages.length}, tap to switch to page ${nextPage + 1}`}
           onPress={() => changePage(nextPage)}
           className="h-[44px] flex-row items-center justify-center gap-[6px]"
         >
-          {TERMINAL_KEY_PAGES.map((item, index) => (
+          {activePages.map((item, index) => (
             <View
               key={item.id}
               className={`h-[4px] w-[4px] rounded-full ${
@@ -308,20 +352,22 @@ export function TerminalKeyBar({
           <Icon accessible={false} name="chevron-forward" size={12} color={colors.fgMuted} />
         </Pressable>
       </View>
-      <Pressable
-        testID={`${testID}-enter`}
-        accessibilityRole="button"
-        accessibilityLabel="Enter"
-        accessibilityState={{ disabled }}
-        disabled={disabled}
-        onPress={() => sendKey(TERMINAL_ENTER_KEY)}
-        className={`h-[50px] w-[50px] items-center justify-center overflow-hidden rounded-full border-[0.5px] border-line-glass ${
-          disabled ? "opacity-40" : "active:opacity-60"
-        }`}
-      >
-        <GlassBackdrop shape="circle" />
-        <Icon accessible={false} name="return-down-back" size={20} color={colors.accent} />
-      </Pressable>
+      {!inputSwitch && (
+        <Pressable
+          testID={`${testID}-enter`}
+          accessibilityRole="button"
+          accessibilityLabel="Enter"
+          accessibilityState={{ disabled }}
+          disabled={disabled}
+          onPress={() => sendKey(TERMINAL_ENTER_KEY)}
+          className={`h-[50px] w-[50px] items-center justify-center overflow-hidden rounded-full border-[0.5px] border-line-glass ${
+            disabled ? "opacity-40" : "active:opacity-60"
+          }`}
+        >
+          <GlassBackdrop shape="circle" />
+          <Icon accessible={false} name="return-down-back" size={20} color={colors.accent} />
+        </Pressable>
+      )}
     </View>
   );
 }

@@ -65,7 +65,7 @@ export function DesktopSignIn({
       <span className="text-fg-subtle">{rowBody}</span>
       <span className="text-fg-muted">
         This computer is already linked to {linked.accountName ?? "an account"} through{" "}
-        <code className="font-mono text-fg">sigo login</code>. Sign in to manage it here.
+        <code className="font-mono text-fg">sigo computer link</code>. Sign in to manage it here.
       </span>
     </span>
   ) : (

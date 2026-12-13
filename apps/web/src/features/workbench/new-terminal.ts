@@ -242,7 +242,7 @@ export function parseWorktreeDraft(
     : { problem: WORKTREE_FAILURES.invalid_branch };
 }
 
-/** Error messages for rejection codes when the Environment refuses terminal creation (Companion WORKTREE_REJECTIONS). */
+/** Error messages for rejection codes when the Environment refuses terminal creation (Host daemon WORKTREE_REJECTIONS). */
 export const WORKTREE_FAILURES = {
   invalid_worktree: "This worktree no longer exists. Choose another one.",
   invalid_worktree_name:
@@ -258,7 +258,7 @@ export function worktreeFailure(code: unknown): string | undefined {
 }
 
 /**
- * Error messages when the target computer rejects terminal creation from this device (Companion
+ * Error messages when the target computer rejects terminal creation from this device (Host daemon
  * control_denied, expired sessions, and desktop main-process forwarding access failures).
  */
 const ACCESS_FAILURES: Readonly<Record<string, string>> = {

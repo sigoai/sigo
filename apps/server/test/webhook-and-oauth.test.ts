@@ -36,16 +36,16 @@ function signEnvRequest(
   return `Sigo-Environment ${timestamp}.${signature}`;
 }
 
-interface CompanionSocket {
+interface HostDaemonSocket {
   next(): Promise<string>;
   send(message: string): void;
   close(): void;
 }
 
-async function connectCompanion(
+async function connectHostDaemon(
   service: TestService,
   environment: TestEnvironment,
-): Promise<CompanionSocket> {
+): Promise<HostDaemonSocket> {
   const path = `/v1/environments/${environment.id}/companion?key=${environment.publicKey}`;
   const response = await service.dispatchRelay(path, {
     headers: {
@@ -164,9 +164,9 @@ describe("SealedWebhookMailbox ingress, zero-plaintext invariant, migration repo
     const newToken = "replacement_account_webhook_token_123456";
     const newRoute = await register(replacement.sessionToken, newToken);
     assert.equal((await ingress(newToken)).status, 202);
-    const companion = await connectCompanion(running, env);
+    const hostDaemon = await connectHostDaemon(running, env);
     try {
-      const frame = await companion.next();
+      const frame = await hostDaemon.next();
       assert.ok(frame.startsWith(RELAY_WEBHOOK_DELIVER));
       const delivery = sealedWebhookDeliverySchema.parse(
         JSON.parse(frame.slice(RELAY_WEBHOOK_DELIVER.length)),
@@ -177,7 +177,7 @@ describe("SealedWebhookMailbox ingress, zero-plaintext invariant, migration repo
         [newRoute],
       );
     } finally {
-      companion.close();
+      hostDaemon.close();
     }
   });
 
@@ -313,9 +313,9 @@ describe("SealedWebhookMailbox ingress, zero-plaintext invariant, migration repo
       assert.doesNotMatch(text, /SUPER_SECRET_WEBHOOK_PLAINTEXT_42/);
     }
 
-    // Companion connects over RelayConnector WebSocket and receives the sealed webhook immediately.
-    const companionA = await connectCompanion(service, envA);
-    const frame = await companionA.next();
+    // Host daemon connects over RelayConnector WebSocket and receives the sealed webhook immediately.
+    const hostDaemonA = await connectHostDaemon(service, envA);
+    const frame = await hostDaemonA.next();
     assert.ok(frame.startsWith(RELAY_WEBHOOK_DELIVER));
     // Raw wire frame itself must not contain plaintext.
     assert.doesNotMatch(frame, /SECRET_HMAC_DIGEST_987654/);
@@ -328,7 +328,7 @@ describe("SealedWebhookMailbox ingress, zero-plaintext invariant, migration repo
     assert.equal(delivered.routeId, routeId);
     assert.equal(delivered.botId, "bot-ops");
 
-    // Companion unseals with its X25519 private key and recovers exact headers + body.
+    // Host daemon unseals with its X25519 private key and recovers exact headers + body.
     const unsealed = await openWebhookPayload({
       privateKey: keysA.privateKey,
       ingressPublicKey: keysA.publicKey,
@@ -340,8 +340,8 @@ describe("SealedWebhookMailbox ingress, zero-plaintext invariant, migration repo
     assert.equal(unsealed.query, "?source=github");
     assert.equal(Buffer.from(unsealed.bodyBase64, "base64").toString("utf8"), secretBody);
 
-    // Companion acknowledges over WebSocket; mailbox clears cleanly.
-    companionA.send(`${RELAY_WEBHOOK_ACK}${delivered.deliveryId}`);
+    // Host daemon acknowledges over WebSocket; mailbox clears cleanly.
+    hostDaemonA.send(`${RELAY_WEBHOOK_ACK}${delivered.deliveryId}`);
     await new Promise((resolve) => setTimeout(resolve, 60));
     const mailboxPath = `/v1/environments/${envA.id}/webhooks`;
     const drained = await service.fetch(mailboxPath, {
@@ -352,7 +352,7 @@ describe("SealedWebhookMailbox ingress, zero-plaintext invariant, migration repo
     const drainedJson = (await drained.json()) as { queuedCount: number; deliveries: unknown[] };
     assert.equal(drainedJson.queuedCount, 0);
     assert.equal(drainedJson.deliveries.length, 0);
-    companionA.close();
+    hostDaemonA.close();
 
     // Atomic route repointing on Bot migration from envA -> envB (external webhook URL unchanged!).
     const repointRes = await service.fetch(`/v1/webhooks/routes/${routeId}/repoint`, {
@@ -372,9 +372,9 @@ describe("SealedWebhookMailbox ingress, zero-plaintext invariant, migration repo
     });
     assert.equal(postMigrationRes.status, 202);
 
-    // Companion B connects and decrypts with keysB; keysA cannot decrypt it.
-    const companionB = await connectCompanion(service, envB);
-    const frameB = await companionB.next();
+    // Host daemon B connects and decrypts with keysB; keysA cannot decrypt it.
+    const hostDaemonB = await connectHostDaemon(service, envB);
+    const frameB = await hostDaemonB.next();
     assert.ok(frameB.startsWith(RELAY_WEBHOOK_DELIVER));
     const deliveredB = sealedWebhookDeliverySchema.parse(
       JSON.parse(frameB.slice(RELAY_WEBHOOK_DELIVER.length)),
@@ -398,7 +398,7 @@ describe("SealedWebhookMailbox ingress, zero-plaintext invariant, migration repo
         box: deliveredB.box,
       }),
     );
-    companionB.close();
+    hostDaemonB.close();
   });
 
   test("queues webhooks without waking when Cloud environment quota is 100% exhausted, and enforces payload size/unknown rejections", async () => {

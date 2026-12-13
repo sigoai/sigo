@@ -5,7 +5,7 @@ import { z } from "zod";
 
 // Dev entrypoint runs workspace sources directly: `@sigo/<pkg>/<entry>` exports declare a `@sigo/source`
 // condition pointing to `./src/<x>.ts` alongside `import` pointing to `./dist/<x>.js`.
-// Editing contexts / packages needs no build step: Companion uses new code on restart and Vite HMR picks it up.
+// Editing contexts / packages needs no build step: Host daemon uses new code on restart and Vite HMR picks it up.
 
 const TIERS = ["apps", "contexts", "packages"] as const;
 

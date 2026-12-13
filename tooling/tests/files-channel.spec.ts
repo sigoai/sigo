@@ -3,13 +3,12 @@ import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
-import { startCompanion } from "../../apps/companion/src/daemon.ts";
+import { startHostDaemon } from "../../apps/host-daemon/src/daemon.ts";
 import { issueLocalOwnerToken, readLocalCredential } from "../../contexts/access/src/server.ts";
 import {
   terminalDirectorySchema,
   type TerminalReference,
 } from "../../contexts/terminals/src/contract.ts";
-import { runDevices } from "./companion-fixture.ts";
 import { layoutRpc, startCore } from "./core-fixture.ts";
 import { createDevice, proveDevice } from "./environment-client.ts";
 import {
@@ -19,6 +18,7 @@ import {
   type TestFilesChannel,
 } from "./files-channel.ts";
 import { createFilesRepoFixture, type FilesRepoFixture } from "./files-repo-fixture.ts";
+import { runDevices, runDevicesAsync } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment } from "./linked-environment.ts";
 import { startLocalEnvironment } from "./local-environment.ts";
 
@@ -255,16 +255,16 @@ test.describe("Files channel protocol matrix (transport x identity)", () => {
         { name: "plain-term", cwd: fixture.nonRepoDir },
       ],
     });
-    const started = await startCompanion({
+    const started = await startHostDaemon({
       host: "desktop",
       stateDirectory,
       port: 0,
       coreSockets: [core.socketPath],
     });
-    if (started.kind !== "started") throw new Error("Failed to start in-process Companion.");
-    const { companion } = started;
+    if (started.kind !== "started") throw new Error("Failed to start in-process Host daemon.");
+    const { hostDaemon } = started;
     try {
-      const origin = `http://127.0.0.1:${companion.port}`;
+      const origin = `http://127.0.0.1:${hostDaemon.port}`;
       const credential = readLocalCredential(stateDirectory);
       if (!credential) throw new Error("Missing local credential.");
       const redeemed = await fetch(new URL("/api/local/session", origin), {
@@ -277,7 +277,7 @@ test.describe("Files channel protocol matrix (transport x identity)", () => {
       if (!cookie) throw new Error("Missing local owner cookie.");
 
       // Invalid cookie rejected immediately.
-      const rejected = openPortFilesChannel(companion, "sigo_local=invalid");
+      const rejected = openPortFilesChannel(hostDaemon, "sigo_local=invalid");
       expect(rejected.status).toBe(403);
 
       const repoRef = await findTerminalReference(
@@ -299,7 +299,7 @@ test.describe("Files channel protocol matrix (transport x identity)", () => {
         "plain-term",
       );
 
-      const opened = openPortFilesChannel(companion, cookie);
+      const opened = openPortFilesChannel(hostDaemon, cookie);
       expect(opened.status).toBe(200);
       if (!opened.channel) throw new Error("Expected open MessagePort Files channel.");
       try {
@@ -308,7 +308,7 @@ test.describe("Files channel protocol matrix (transport x identity)", () => {
         opened.channel.close();
       }
     } finally {
-      await companion.stop();
+      await hostDaemon.stop();
       await core.stop();
       fixture.cleanup();
       rmSync(root, { recursive: true, force: true });
@@ -344,8 +344,8 @@ test.describe("Files channel protocol matrix (transport x identity)", () => {
       const wrongPurpose = await openRelayFilesChannel(linked.target, null, session, wrongProof);
       expect(wrongPurpose.status).toBe(502);
 
-      // Look up terminal references via local owner on Companion.
-      const origin = await linked.companion.origin;
+      // Look up terminal references via local owner on Host daemon.
+      const origin = await linked.hostDaemon.origin;
       const credential = readLocalCredential(join(root, "state"));
       if (!credential) throw new Error("Missing local credential.");
       const redeemed = await fetch(new URL("/api/local/session", origin), {
@@ -421,7 +421,7 @@ test.describe("Files channel protocol matrix (transport x identity)", () => {
         if (!deviceMatch?.[1])
           throw new Error(`Expected trusted device in output: ${listed.output}`);
 
-        const revoked = runDevices(linked.env, "revoke", deviceMatch[1]);
+        const revoked = await runDevicesAsync(linked.env, "revoke", deviceMatch[1]);
         expect(revoked.code, revoked.output).toBe(0);
         const endReason = await opened.channel.ended;
         expect(endReason).toBe("access_revoked");

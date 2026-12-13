@@ -20,7 +20,7 @@ const errorBodySchema = z.object({
   message: z.string().optional(),
 });
 
-/** Typed client error preserving Companion's stable error code and user-readable validation message. */
+/** Typed client error preserving Host daemon's stable error code and user-readable validation message. */
 export class ModelAccessRequestError extends Error {
   readonly code: string;
   readonly status: number;

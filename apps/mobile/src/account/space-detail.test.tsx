@@ -1,5 +1,5 @@
-import type { ComputerSpace } from "@sigo/layout/client";
-import type { TerminalDirectory } from "@sigo/terminals/contract";
+import type { ComputerSpace, LayoutView } from "@sigo/layout/client";
+import type { InboxEntry, TerminalDirectory } from "@sigo/terminals/contract";
 import { act } from "react";
 import { createRoot } from "test-renderer";
 import { describe, expect, it, vi } from "vitest";
@@ -14,32 +14,30 @@ vi.mock("react-native", () => ({
     }),
   },
   Pressable: "Pressable",
+  ScrollView: "ScrollView",
   StyleSheet: { create: (styles: object) => styles, hairlineWidth: 1 },
   Text: "Text",
   View: "View",
+  useWindowDimensions: () => ({ width: 390, height: 844 }),
 }));
 
 vi.mock("../platform/theme/useThemeColors.ts", () => ({
-  useThemeColors: () => ({ accent: "#000", fg: "#000", fgSubtle: "#000" }),
-}));
-
-vi.mock("./terminal-tile.tsx", () => ({ TerminalTile: () => null }));
-
-vi.mock("./space-views.ts", () => ({
-  spaceTabs: () => [
-    {
-      id: "tab",
-      name: "Tab",
-      panes: [
-        {
-          address: "t1",
-          label: "Terminal",
-          live: true,
-          place: { folder: "sigo", computer: "MacBook Pro" },
-        },
-      ],
-    },
-  ],
+  useThemeColors: () => ({
+    accent: "#8B93FF",
+    fg: "#FFFFFF",
+    fgSubtle: "#888888",
+    line: "#545458",
+    lineHair: "#545458",
+    fillKey: "#222222",
+    fillKeyActive: "#333333",
+    surfaceCard: "#1C1C1E",
+    surfaceTerminal: "#0B0B0D",
+    statusAttention: "#FF453A",
+    statusAttentionRing: "#FF453A",
+    statusActive: "#FF9F0A",
+    statusDone: "#30D158",
+    statusIdle: "#888888",
+  }),
 }));
 
 vi.mock("../ui/index.ts", () => ({
@@ -47,29 +45,243 @@ vi.mock("../ui/index.ts", () => ({
   EmptyState: "EmptyState",
   FormScrollView: "FormScrollView",
   Icon: "Icon",
-  SettingsGroup: "SettingsGroup",
-  SettingsRow: "SettingsRow",
   SkeletonList: "SkeletonList",
+  Spinner: "Spinner",
+  StatusDot: "StatusDot",
+  statusColor: (status: string) =>
+    status === "attention"
+      ? "statusAttention"
+      : status === "active"
+        ? "statusActive"
+        : status === "done"
+          ? "statusDone"
+          : "statusIdle",
 }));
 
+import type { ComputerInbox } from "../inbox/account-inbox-feed.ts";
 import { SpaceDetail } from "./space-detail.tsx";
 
 const directory: TerminalDirectory = {
   environmentId: "env-a",
   name: "MacBook Pro",
-  cores: [{ coreId: "core-a", name: "default", terminals: [] }],
+  cores: [
+    {
+      coreId: "core-a",
+      name: "default",
+      terminals: [
+        { address: "t1", name: "claude", title: "claude", state: "live", cwd: "/Users/me/sigo" },
+        { address: "t2", name: "zsh", title: "zsh", state: "live", cwd: "/Users/me/sigo" },
+        { address: "t3", name: "codex", title: "codex", state: "live", cwd: "/Users/me/sigo" },
+      ],
+    },
+  ],
+};
+
+const layout: LayoutView = {
+  version: 2,
+  value: {
+    spaces: [
+      {
+        id: "sp-main",
+        name: "sigo-13",
+        tabs: [
+          {
+            id: "tab-split",
+            name: "SIGO-13 wrap-up",
+            root: {
+              id: "row-1",
+              type: "row",
+              children: [
+                {
+                  id: "p1",
+                  type: "block",
+                  size: { weight: 1.25 },
+                  content: { terminal: "t1" },
+                },
+                {
+                  id: "p2",
+                  type: "block",
+                  size: { weight: 1 },
+                  content: { terminal: "t2" },
+                },
+              ],
+            },
+          },
+          {
+            id: "tab-single",
+            name: "Review MR 769",
+            root: {
+              id: "p3",
+              type: "block",
+              content: { terminal: "t3" },
+            },
+          },
+        ],
+      },
+    ],
+  },
 };
 
 const space: ComputerSpace = {
   coreId: "core-a",
   spaceId: "sp-main",
-  name: "sigo",
+  name: "sigo-13",
   core: undefined,
   nested: false,
+  repository: {
+    commonDir: "/Users/me/sigo/.git",
+    path: "/Users/me/sigo.worktrees/sigo-13",
+    branch: "feat/sigo-13-component-library",
+    behind: undefined,
+    linked: true,
+    worktrees: [],
+  },
 };
 
-describe("SpaceDetail", () => {
-  it("handles Android hardware back by returning to Spaces list", () => {
+const attentionEntry: InboxEntry = {
+  reference: { environmentId: "env-a", coreId: "core-a", address: "t1" },
+  createdAt: 1,
+  group: "attention",
+  state: "blocked",
+  title: "claude",
+  agent: "claude",
+  kind: "question",
+  message: "Ready to tick acceptance?",
+  progress: null,
+  since: Date.now() - 4 * 60_000,
+  turn: 1,
+  parent: null,
+  cwd: "/Users/me/sigo",
+  request: null,
+  mark: { read: false, snoozedUntil: null, remindedAt: null, muted: false },
+};
+
+const inboxes: ComputerInbox[] = [
+  {
+    computer: { id: "env-a", name: "MacBook Pro", online: true },
+    connected: true,
+    refused: undefined,
+    inbox: { entries: [attentionEntry], fallback: null },
+  },
+];
+
+describe("SpaceDetail (IOSSpaceDetail)", () => {
+  it("renders tab chips, switches between split and single tabs, and shows live thumbnails", () => {
+    const renderer = createRoot({ textComponentTypes: ["Text"] });
+    act(() =>
+      renderer.render(
+        <SpaceDetail
+          space={space}
+          computerName="MacBook Pro"
+          directory={directory}
+          layout={layout}
+          inboxes={inboxes}
+          previews={{ "core-a:t1": "pnpm check passed", "core-a:t3": "Reviewing auth.ts" }}
+          loading={false}
+          failed={false}
+          active
+          onRetry={() => undefined}
+          onOpenTerminal={() => undefined}
+        />,
+      ),
+    );
+
+    expect(
+      renderer.container.queryAll((node) => node.props?.testID === "space-tab-chip-tab-split"),
+    ).toHaveLength(1);
+    expect(
+      renderer.container.queryAll((node) => node.props?.testID === "space-pane-t1"),
+    ).toHaveLength(1);
+    expect(
+      renderer.container.queryAll((node) => node.props?.testID === "space-pane-t2"),
+    ).toHaveLength(1);
+
+    const allText = renderer.container
+      .queryAll((node) => node.type === "Text")
+      .flatMap((node) => node.children)
+      .join(" ");
+    expect(allText).toContain("pnpm check passed");
+    expect(allText).toContain("Waiting for reply · 4m");
+
+    const singleChip = renderer.container.queryAll(
+      (node) => node.props?.testID === "space-tab-chip-tab-single",
+    )[0];
+    act(() => singleChip?.props.onPress?.());
+
+    expect(
+      renderer.container.queryAll((node) => node.props?.testID === "space-pane-t3"),
+    ).toHaveLength(1);
+    expect(
+      renderer.container.queryAll((node) => node.props?.testID === "space-pane-t1"),
+    ).toHaveLength(0);
+    act(() => renderer.unmount());
+  });
+
+  it("opens a live pane with cwd folder and computer name", () => {
+    const onOpenTerminal = vi.fn();
+    const renderer = createRoot({ textComponentTypes: ["Text"] });
+    act(() =>
+      renderer.render(
+        <SpaceDetail
+          space={space}
+          computerName="MacBook Pro"
+          directory={directory}
+          layout={layout}
+          inboxes={inboxes}
+          loading={false}
+          failed={false}
+          active
+          onRetry={() => undefined}
+          onOpenTerminal={onOpenTerminal}
+        />,
+      ),
+    );
+    const pane = renderer.container.queryAll(
+      (element) => element.props?.testID === "space-pane-t1",
+    )[0];
+    act(() => pane?.props.onPress?.());
+    expect(onOpenTerminal).toHaveBeenCalledWith(
+      { environmentId: "env-a", coreId: "core-a", address: "t1" },
+      "claude",
+      { folder: "sigo", computer: "MacBook Pro" },
+    );
+    act(() => renderer.unmount());
+  });
+
+  it("invokes onAddTerminal for the active tab and displays errors without auto-retrying", () => {
+    const onAddTerminal = vi.fn();
+    const renderer = createRoot({ textComponentTypes: ["Text", "Callout"] });
+    act(() =>
+      renderer.render(
+        <SpaceDetail
+          space={space}
+          computerName="MacBook Pro"
+          directory={directory}
+          layout={layout}
+          loading={false}
+          failed={false}
+          active
+          createError="Could not add a terminal right now."
+          onAddTerminal={onAddTerminal}
+          onRetry={() => undefined}
+          onOpenTerminal={() => undefined}
+        />,
+      ),
+    );
+    const addButton = renderer.container.queryAll(
+      (element) => element.props?.testID === "space-add-terminal",
+    )[0];
+    act(() => addButton?.props.onPress?.());
+    expect(onAddTerminal).toHaveBeenCalledWith("tab-split");
+    expect(
+      renderer.container.queryAll(
+        (element) => element.props?.testID === "space-add-terminal-error",
+      ),
+    ).toHaveLength(1);
+    act(() => renderer.unmount());
+  });
+
+  it("handles Android hardware back and keeps the inline back button at least 44pt tall when embedded", () => {
     const onBack = vi.fn();
     const renderer = createRoot({ textComponentTypes: ["Text"] });
     act(() =>
@@ -77,10 +289,11 @@ describe("SpaceDetail", () => {
         <SpaceDetail
           space={space}
           directory={directory}
-          layout={undefined}
+          layout={layout}
           loading={false}
           failed={false}
           active
+          showInlineHeader
           onRetry={() => undefined}
           onBack={onBack}
           onOpenTerminal={() => undefined}
@@ -95,63 +308,11 @@ describe("SpaceDetail", () => {
     });
     expect(consumed).toBe(true);
     expect(onBack).toHaveBeenCalledTimes(1);
-    act(() => renderer.unmount());
-  });
 
-  it("passes cwd folder and computer name when opening a pane", () => {
-    const onOpenTerminal = vi.fn();
-    const renderer = createRoot({ textComponentTypes: ["Text"] });
-    act(() =>
-      renderer.render(
-        <SpaceDetail
-          space={space}
-          directory={directory}
-          layout={undefined}
-          loading={false}
-          failed={false}
-          active
-          onRetry={() => undefined}
-          onBack={() => undefined}
-          onOpenTerminal={onOpenTerminal}
-        />,
-      ),
-    );
-    const row = renderer.container.queryAll(
-      (element) => element.props?.testID === "space-pane-t1-0",
+    const back = renderer.container.queryAll(
+      (element) => element.props?.accessibilityLabel === "Back to Spaces",
     )[0];
-    act(() => row?.props.onPress?.());
-    expect(onOpenTerminal).toHaveBeenCalledWith(
-      { environmentId: "env-a", coreId: "core-a", address: "t1" },
-      "Terminal",
-      { folder: "sigo", computer: "MacBook Pro" },
-    );
-    act(() => renderer.unmount());
-  });
-
-  it("keeps the back button at least 44pt tall", () => {
-    const renderer = createRoot({ textComponentTypes: ["Text"] });
-    act(() =>
-      renderer.render(
-        <SpaceDetail
-          space={space}
-          directory={directory}
-          layout={undefined}
-          loading={false}
-          failed={false}
-          active
-          onRetry={() => undefined}
-          onBack={() => undefined}
-          onOpenTerminal={() => undefined}
-        />,
-      ),
-    );
-    const back = renderer.container.queryAll((element) => element.type === "Pressable")[0];
-    expect(back?.props.accessibilityLabel).toBe("Back to Spaces");
-    const backText = back
-      ?.queryAll((element) => element.type === "Text")
-      .flatMap((node) => node.children)
-      .join("");
-    expect(backText).toBe("Spaces");
+    expect(back).toBeDefined();
     const style = Array.isArray(back?.props.style)
       ? Object.assign({}, ...back.props.style)
       : back?.props.style;

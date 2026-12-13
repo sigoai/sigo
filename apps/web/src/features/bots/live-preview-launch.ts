@@ -6,7 +6,7 @@ import type { Workbench } from "../workbench/workbench-context.ts";
 
 /**
  * Resolve the reachable authenticated Live Preview redeem URL for either:
- * - Local computer (`via === "local"`): Companion's dedicated isolated loopback origin (`http://127.0.0.1:<previewPort>/preview/redeem?grant=...`).
+ * - Local computer (`via === "local"`): Host daemon's dedicated isolated loopback origin (`http://127.0.0.1:<previewPort>/preview/redeem?grant=...`).
  * - Remote/Cloud computer (`via === "relay"`): Relay's proxied preview endpoint
  *   (`<relay>/v1/environments/<envId>/preview/redeem?grant=...`) on the Relay origin from Service discovery (ADR-0040),
  *   never on the Service origin that holds Account endpoints.
@@ -34,7 +34,7 @@ export async function resolveAuthenticatedPreviewRedeemUrl(options: {
 /**
  * Open an authenticated Live Preview using the platform's credential handoff (Decision 0050):
  * - Desktop: opens a separate isolated BrowserWindow via the Electron host bridge.
- * - Web: opens a new browser tab to either Companion's isolated loopback origin (local) or
+ * - Web: opens a new browser tab to either Host daemon's isolated loopback origin (local) or
  *   Relay's proxied `/v1/environments/:id/preview/redeem?grant=...` endpoint (remote/cloud).
  */
 export async function launchAuthenticatedPreview(options: {

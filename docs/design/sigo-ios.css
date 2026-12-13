@@ -92,7 +92,7 @@
   --surface-float: var(--surface-modal);
   --fg-disabled: var(--fg-muted);
   --fill-switch-off: rgba(120,120,128,0.36);
-  --fill-switch-on: var(--accent);
+  --fill-switch-on: var(--status-done);
   --fill-switch-thumb: #FFFFFF;
   --syntax-plain: var(--fg);
   --syntax-comment: #A1A3B0;
@@ -202,7 +202,7 @@
   --surface-float: var(--surface-modal);
   --fg-disabled: var(--fg-muted);
   --fill-switch-off: rgba(120,120,128,0.16);
-  --fill-switch-on: var(--accent);
+  --fill-switch-on: var(--status-done);
   --fill-switch-thumb: #FFFFFF;
   --syntax-plain: var(--fg);
   --syntax-comment: #595966;

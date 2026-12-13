@@ -1,5 +1,5 @@
 // Real-time Space layout sync on the same core (SIGO-196): external clients such as Herdr App or rodeo write
-// core's `herdr-app` document directly; Sigo receives change notifications via Companion's layout stream,
+// core's `herdr-app` document directly; Sigo receives change notifications via Host daemon's layout stream,
 // re-reads the document, and updates sidebar, Tabs, and Panes immediately without a manual reload.
 // Uses the protocol fixture by default (runs even without SIGO_TEST_HC), covering document updates,
 // concurrent edits, stale responses, reconnect catch-up, and same-named Spaces across multiple local cores.

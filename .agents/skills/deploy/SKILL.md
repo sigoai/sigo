@@ -1,6 +1,6 @@
 ---
 name: deploy
-description: Deploy the Sigo static Web workbench, API Worker, and Relay Worker to Cloudflare, run post-deploy verification, and execute rollbacks. Use when deploying or updating Web, `sigo-server`, or `sigo-relay`, configuring `SIGO_WEB_ORIGIN` / `SIGO_SERVICE_ORIGIN` / `SIGO_RELAY_ORIGIN`, setting better-auth / OAuth / APNs secrets, troubleshooting cross-network 401/403/404/426 errors, or checking deploy readiness. Covers Web, API, Relay, and the self-host bundle; Companion, desktop/mobile packaging, and core ops are outside this skill.
+description: Deploy the Sigo static Web workbench, API Worker, and Relay Worker to Cloudflare, run post-deploy verification, and execute rollbacks. Use when deploying or updating Web, `sigo-server`, or `sigo-relay`, configuring `SIGO_WEB_ORIGIN` / `SIGO_SERVICE_ORIGIN` / `SIGO_RELAY_ORIGIN`, setting better-auth / OAuth / APNs secrets, troubleshooting cross-network 401/403/404/426 errors, or checking deploy readiness. Covers Web, API, Relay, and the self-host bundle; Host daemon, desktop/mobile packaging, and core ops are outside this skill.
 ---
 
 # Deploy — Web, API & Relay Rollout, Verification, and Rollback
@@ -120,12 +120,12 @@ curl -sS -m 20 -o /dev/null -w "relay-account=%{http_code}\n" "$R/.well-known/si
 
 Email (needs a signed-in session token `$T` and `SIGO_CLOUD_ADMIN_SECRET`; send only to an address you control): `curl -sS -m 20 -X POST "$A/v1/notifications/email-test" -H "Authorization: Bearer $T" -H "X-Sigo-Cloud-Admin-Secret: $ADMIN" -H 'Content-Type: application/json' -d '{"to":"<verified address>"}'` returns `{"status":"sent","messageId":...}`; `skipped` means email is not configured, `failed` means the provider refused (check the from domain onboarding and `wrangler tail`).
 
-Then verify end-to-end: link Companion via `sigo login`, start Companion, sign in at `$W/?service=$A`, open the computer from `My computers`, confirm terminal Wasm renders without CSP/CORS errors, verify reconnect after relay restart, and confirm revocation blocks access.
+Then verify end-to-end: link Host daemon via `sigo login`, start Host daemon, sign in at `$W/?service=$A`, open the computer from `My computers`, confirm terminal Wasm renders without CSP/CORS errors, verify reconnect after relay restart, and confirm revocation blocks access.
 
 Common errors:
 
-- Companion upgrade 404 → environment not linked (`sigo login`); 409 → environment key mismatch (state dir recreated); 1008 → challenge signature mismatch.
-- Browser 403 → Relay `SIGO_WEB_ORIGIN` mismatch; 401 → invalid/missing account JWT or Relay `SIGO_SERVICE_ORIGIN` differs from the API origin; 503 on grant → Companion cannot fetch `$A/.well-known/sigo` JWKS or clock skew exceeds 30s.
+- Host daemon upgrade 404 → environment not linked (`sigo login`); 409 → environment key mismatch (state dir recreated); 1008 → challenge signature mismatch.
+- Browser 403 → Relay `SIGO_WEB_ORIGIN` mismatch; 401 → invalid/missing account JWT or Relay `SIGO_SERVICE_ORIGIN` differs from the API origin; 503 on grant → Host daemon cannot fetch `$A/.well-known/sigo` JWKS or clock skew exceeds 30s.
 - Clients connecting WebSockets to the API origin get 404: they must use `relay` from discovery.
 
 ## Official Service Rollback

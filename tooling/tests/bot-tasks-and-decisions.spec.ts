@@ -7,7 +7,7 @@ import { z } from "zod";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 import { isolatedCore, space, writeSpaces } from "./workbench-route-fixture.ts";
 
-// SIGO-372 end-to-end verification against a REAL isolated herdr-core and Companion:
+// SIGO-372 end-to-end verification against a REAL isolated herdr-core and Host daemon:
 // - BotTask creation (#1, #2) + real herdr-core coding sessions without cluttering default Spaces
 //   or exposing child Runs in Inbox, while "Open terminal" opens the live terminal
 // - Three default non-delegable Guardrails visible in Bot settings
@@ -80,7 +80,7 @@ test.describe("Bot tasks, Runs, Guardrails, Decision cards, Inbox & Queue (SIGO-
       await pageA.goto(localEnv.href, { waitUntil: "domcontentloaded" });
       await setTheme(pageA, "dark");
 
-      // 1. Create Bot "Iris" via Companion API and open its conversation on both Device A and Device B.
+      // 1. Create Bot "Iris" via Host daemon API and open its conversation on both Device A and Device B.
       const owner = await localEnv.owner();
       const createBotRes = await owner("/api/bots/create", {
         name: "Iris",

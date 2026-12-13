@@ -4,6 +4,7 @@ import type {
   BotReadSnapshotPlaintext,
   GetBotResponse,
 } from "../contract.ts";
+import { BotConversationError } from "./bot-conversation-protocol.ts";
 
 export interface BotSnapshotPresence {
   readonly queuedCount: number;
@@ -46,8 +47,9 @@ export async function readBotSnapshot(
     reader.readConversation(botId),
     readBotPresence(reader),
   ]);
-  if (snapshot?.environmentId !== environmentId || snapshot.bot.id !== botId) {
-    throw new Error("Offline read snapshot is not available for this Bot.");
+  if (!snapshot) throw new BotConversationError("snapshot_unavailable");
+  if (snapshot.environmentId !== environmentId || snapshot.bot.id !== botId) {
+    throw new BotConversationError("invalid_response");
   }
   return {
     source: "snapshot",

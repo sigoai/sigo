@@ -5,7 +5,6 @@ import type { TerminalGrid } from "@sigo/terminals/contract";
 import { Search } from "lucide-react";
 
 import { Alert, AlertDescription, Button } from "../../ui/index.ts";
-import type { ComputerLoss } from "./core-link.ts";
 import type { TargetLoss } from "./machine-target-status.ts";
 import {
   PaneControl,
@@ -20,83 +19,44 @@ import { TerminalSearchBar } from "./terminal-search-bar.tsx";
 import type { TakeoverNotice, TerminalChrome, ViewStatus } from "./terminal-session-types.ts";
 import type { useTerminalSearch } from "./use-terminal-search.ts";
 
-/** Which lost frame this pane shows: a single Machine target offline, or the remote Computer lost. */
-export interface PaneLoss {
-  readonly machine: boolean;
-  readonly computer: boolean;
-  readonly any: boolean;
-}
-
-/**
- * Remote Computer lost, single Machine target offline/identity mismatch: keep the last frame and mark scope only on affected Panes.
- * While a remote Computer is offline, the data channel reattaches with backoff and keeps status unchanged (ADR-0028), so check Computer loss
- * rather than stream status.
- */
-export function paneLoss(input: {
-  readonly targetLoss: TargetLoss | undefined;
-  readonly computer: ComputerLoss | undefined;
-  readonly exited: boolean;
-  readonly status: ViewStatus;
-}): PaneLoss {
-  const machine = Boolean(input.targetLoss) && !input.exited;
-  const computer = Boolean(input.computer) && input.status !== "unavailable";
-  return { machine, computer, any: machine || computer };
-}
-
 /** Chrome slots for the layout Pane header, banner, and footer. */
 export function terminalChrome(input: {
   readonly status: ViewStatus;
   readonly grid: TerminalGrid | undefined;
   readonly notice: TakeoverNotice | undefined;
   readonly exited: boolean;
-  readonly loss: PaneLoss;
+  readonly quiet: boolean;
   readonly targetLoss: TargetLoss | undefined;
-  readonly computer: ComputerLoss | undefined;
   readonly barPresented: boolean;
   readonly onThisComputer: boolean;
   readonly retry: () => void;
 }): TerminalChrome {
-  const { status, grid, notice, exited, loss, targetLoss, computer, barPresented } = input;
-  const showOtherInput = !exited && !loss.any && status === "viewing";
+  const { status, grid, notice, exited, quiet, targetLoss, barPresented } = input;
+  const showOtherInput = !exited && !quiet && status === "viewing";
   return {
     grid: grid && <PaneGrid grid={grid} />,
-    banner: notice?.banner && !exited && !loss.any && <TakeoverBanner holder={notice.holder} />,
-    footer:
-      loss.machine && targetLoss ? (
-        <PaneLostBar
-          computer={targetLoss.name}
-          since={targetLoss.since ?? 0}
-          retrying={false}
-          onRetry={targetLoss.retry}
-          message={targetLoss.message}
-          allowRetry={targetLoss.allowRetry}
-          scope={targetLoss.scope}
-          target={targetLoss.name}
-          state={targetLoss.state}
-          presented={barPresented}
-        />
-      ) : (
-        loss.computer &&
-        computer && (
-          <PaneLostBar
-            computer={computer.name}
-            since={computer.since}
-            retrying={computer.retrying}
-            onRetry={computer.retry}
-            scope={computer.scope}
-            state={computer.state}
-            message={computer.message}
-            presented={barPresented}
-          />
-        )
-      ),
-    control: !exited && !loss.any && <PaneControl connection={status} onRetry={input.retry} />,
+    banner: notice?.banner && !exited && !quiet && <TakeoverBanner holder={notice.holder} />,
+    footer: !exited && targetLoss && (
+      <PaneLostBar
+        computer={targetLoss.name}
+        since={targetLoss.since ?? 0}
+        retrying={false}
+        onRetry={targetLoss.retry}
+        message={targetLoss.message}
+        allowRetry={targetLoss.allowRetry}
+        scope={targetLoss.scope}
+        target={targetLoss.name}
+        state={targetLoss.state}
+        presented={barPresented}
+      />
+    ),
+    control: !exited && !quiet && <PaneControl connection={status} onRetry={input.retry} />,
     otherInput: showOtherInput && notice ? <PaneOtherInput holder={notice.holder} /> : undefined,
     otherInputText:
       showOtherInput && notice
         ? otherInputLabel(holderName(notice.holder, input.onThisComputer))
         : undefined,
-    caption: !exited && !loss.any ? paneControlCaption(status) : undefined,
+    caption: !exited && !quiet ? paneControlCaption(status) : undefined,
     gridSize: grid,
   };
 }
@@ -131,16 +91,6 @@ export function TerminalStatusAlerts({
       {linkInvalid && (
         <Alert variant="destructive">
           <AlertDescription>Terminal link is no longer valid.</AlertDescription>
-        </Alert>
-      )}
-      {status === "closed" && !quiet && (
-        <Alert
-          variant="destructive"
-          data-slot="pane-stream-lost"
-          data-scope="pane_stream"
-          data-state={paneScope}
-        >
-          <AlertDescription>Terminal connection closed.</AlertDescription>
         </Alert>
       )}
       {status === "error" && !quiet && (

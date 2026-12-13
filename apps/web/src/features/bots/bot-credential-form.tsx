@@ -32,7 +32,7 @@ const FIELD =
   "h-8 rounded-capsule border-0 bg-fill-regular px-3 text-caption text-fg outline-none placeholder:text-fg-subtle focus-visible:ring-2 focus-visible:ring-line-focus";
 
 /**
- * Add or replace an API key or custom endpoint for the Bot model section. Companion verifies it
+ * Add or replace an API key or custom endpoint for the Bot model section. Host daemon verifies it
  * (HTTPS, SSRF guard, and tool-call probe for endpoints) before saving.
  */
 export function BotCredentialForm({

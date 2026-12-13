@@ -18,7 +18,7 @@ import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environ
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 
 // SIGO-261 E2E acceptance:
-// 1. Inbox and layout share a single event source (zero standalone watchCoreDocument subscriptions); after missed and reconnect,
+// 1. Inbox and layout share one event source per Core session (zero standalone watchCoreDocument subscriptions); after missed and reconnect,
 //    both local and Machine target layouts and Inbox converge.
 // 2. Initial snapshot, missed, and reconnect snapshot restore the sync baseline without triggering duplicate push alerts;
 //    subsequent Agent events confirmed as genuine new changes trigger alerts normally.
@@ -187,9 +187,10 @@ test("共享事件源恢复：missed 与重连后本机及机器布局与 Inbox 
       else await route.continue();
     });
 
-    // 1. Verify shared event source: zero dedicated watchCoreDocument connections, only 1 shared event subscription.
+    // 1. The supervisor and Runtime each share one event subscription per Core session.
+    await expect.poll(() => proxy?.stats().eventChannelsPerConnection).toEqual([1, 1]);
     expect(core.dedicatedDocumentSubscribers?.()).toBe(0);
-    expect(core.documentSubscribers?.()).toBe(1);
+    expect(core.documentSubscribers?.()).toBe(2);
 
     // Historical blocked Agent in the initial snapshot is visible in Inbox, with 0 pushes.
     await expect
@@ -255,7 +256,7 @@ test("共享事件源恢复：missed 与重连后本机及机器布局与 Inbox 
         },
       ],
     });
-    expect(missedDelivered).toBe(1);
+    expect(missedDelivered).toBe(2);
 
     await expect(rowNamed(page, "本机 missed 收敛")).toBeVisible({ timeout: 10_000 });
     await expect(rowNamed(page, "机器 missed 收敛")).toBeVisible({ timeout: 10_000 });
@@ -297,6 +298,7 @@ test("共享事件源恢复：missed 与重连后本机及机器布局与 Inbox 
         { timeout: 15_000 },
       )
       .toEqual(["t7", "t8", "t9"]);
+    await expect.poll(() => proxy?.stats().eventChannelsPerConnection).toEqual([1, 1]);
     expect(core.dedicatedDocumentSubscribers?.()).toBe(0);
     await page.waitForTimeout(300);
     expect(pushBodies).toHaveLength(0);

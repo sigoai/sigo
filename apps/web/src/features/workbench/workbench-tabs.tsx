@@ -79,7 +79,6 @@ export function WorkbenchTabBar({
   onClose,
   onMove,
   onStartMove,
-  onNewTab,
   onNewSpace,
   worktrees,
   onWorktreeEntered,
@@ -102,7 +101,6 @@ export function WorkbenchTabBar({
   onClose: (tabId: string) => void;
   onMove: (tabId: string, index: number) => void;
   onStartMove: (tabId: string) => void;
-  onNewTab: () => void;
   onNewSpace: () => void;
   worktrees: CompactWorktreeSpace;
   onWorktreeEntered: (receipt: WorktreeReceipt) => void;
@@ -278,7 +276,6 @@ export function WorkbenchTabBar({
       </SlidingThumbGroup>
       <TabCreateMenu
         disabled={disabled || createPending}
-        onTerminal={onNewTab}
         onNewSpace={onNewSpace}
         worktrees={worktrees}
         onWorktreeEntered={onWorktreeEntered}

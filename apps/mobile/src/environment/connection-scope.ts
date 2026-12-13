@@ -11,8 +11,8 @@ import { machineStatusText } from "@sigo/layout/client";
 import type { MobileEnvironmentProjectionState } from "./environment-projection.ts";
 
 // Mobile four-scope failure classification (SIGO-263):
-// 1. Environment transport lost (relay disconnected / Companion offline / network down)
-// 2. Local core unreachable (from Companion projection's localCoreStatus)
+// 1. Environment transport lost (relay disconnected / Host daemon offline / network down)
+// 2. Local core unreachable (from Host daemon projection's localCoreStatus)
 // 3. Machine target offline / identity mismatch (affects only that target and its panes; local and other targets stay usable)
 // 4. Single-pane terminal stream interrupted (affects only that pane; other panes and directory stay usable)
 // When the directory is stale or syncing, keep the previous directory and let open terminals remain observable and interactive.
@@ -104,9 +104,9 @@ export function resolveComputerBanner(
   if (state.coreUnavailable) {
     return {
       scope: "local_core",
-      title: "Local core lost, reconnecting",
+      title: "Could not reconnect",
       detail:
-        "Companion is reconnecting to the local core. The directory and terminals will sync automatically once restored.",
+        "The directory and terminals will sync automatically once the local core is reachable.",
       tone: "warning",
     };
   }
@@ -115,7 +115,7 @@ export function resolveComputerBanner(
   if (state.transport === "reconnecting" || state.transport === "relay_disconnected") {
     return {
       scope: "transport",
-      title: "Connection lost, reconnecting",
+      title: "Could not reconnect",
       detail:
         "Showing the last loaded Spaces and terminals. They will sync automatically once reconnected.",
       tone: "warning",
@@ -126,12 +126,9 @@ export function resolveComputerBanner(
   if (localCore.state === "reconnecting" || localCore.state === "unreachable") {
     return {
       scope: "local_core",
-      title:
-        localCore.state === "unreachable"
-          ? "Local core unreachable"
-          : "Local core lost, reconnecting",
+      title: localCore.state === "unreachable" ? "Local core unreachable" : "Could not reconnect",
       detail:
-        "Companion is reconnecting to the local core. The directory and terminals will sync automatically once restored.",
+        "The directory and terminals will sync automatically once the local core is reachable.",
       tone: "warning",
     };
   }

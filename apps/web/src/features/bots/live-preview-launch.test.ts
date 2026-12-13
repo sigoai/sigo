@@ -40,7 +40,7 @@ test("remote computer previews are redeemed on the discovered Relay origin", asy
   );
 });
 
-test("the local computer keeps Companion's isolated preview origin", async () => {
+test("the local computer keeps Host daemon's isolated preview origin", async () => {
   const url = await resolveAuthenticatedPreviewRedeemUrl({
     grant: { ...grant, previewOrigin: "http://127.0.0.1:4321" },
     environmentId: "local-env",

@@ -24,6 +24,7 @@ import {
   BotAvatar,
   BotDecisionCard,
   Button,
+  buttonVariants,
   cn,
   DropdownMenuItem,
   DropdownMenuLabel,
@@ -228,7 +229,8 @@ export function BotChatView({
     view,
     conversation,
     isLoading,
-    isError,
+    failure,
+    retry,
     readOnlySource,
     offlineComputerName,
     offlineQueuedCount,
@@ -261,7 +263,7 @@ export function BotChatView({
   const slashSuggestions = slashSuggestionsForDraft(composerDraft, skills);
   const enabledSkills = filterSlashSkills(skills, "");
 
-  const { bot, items, documents, tasks, decisionCards, proofs, activeTurn, deleted } = view;
+  const { bot, items, documents, tasks, decisionCards, proofs, activeTurn } = view;
   const cardsById = new Map(decisionCards.map((card) => [card.id, card]));
   const proofsById = new Map(proofs.map((proof) => [proof.id, proof]));
 
@@ -270,12 +272,12 @@ export function BotChatView({
   const botUnread = bot?.unread ?? false;
   const latestSeq = bot?.lastMessageSeq ?? 0;
   useEffect(() => {
-    if (!bot || !botUnread || readOnlySource === "snapshot" || avoidWake) return;
+    if (failure || !bot || !botUnread || readOnlySource === "snapshot" || avoidWake) return;
     if (lastMarkedRef.current.botId === bot.id && latestSeq <= lastMarkedRef.current.seq) return;
     lastMarkedRef.current = { botId: bot.id, seq: latestSeq };
     markRead.mutate(latestSeq);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- fire once per unread seq boundary
-  }, [bot?.id, botUnread, latestSeq, readOnlySource, avoidWake]);
+  }, [bot?.id, botUnread, latestSeq, readOnlySource, avoidWake, failure?.kind]);
 
   if (isLoading) {
     return (
@@ -292,26 +294,32 @@ export function BotChatView({
     );
   }
 
-  if (deleted || isError || !bot) {
+  if (failure || !bot) {
+    const title = failure?.title ?? "Could not load the Bot conversation";
     return (
       <main
-        data-slot="bot-not-found"
-        aria-label="Bot unavailable"
+        data-slot={failure?.kind === "not_found" ? "bot-not-found" : "bot-conversation-error"}
+        aria-label={title}
         className={cn(
           BOT_SESSION_CARD,
           "col-span-full row-span-full items-center justify-center gap-3 p-8 text-center",
         )}
       >
-        <h1 className="m-0 text-title font-semibold text-fg">Bot is no longer available</h1>
-        <p className="m-0 text-body text-fg-muted">
-          This Bot may have been deleted or its computer is currently unreachable.
-        </p>
-        <Link
-          {...workbenchLink(environmentId)}
-          className="inline-flex h-8 items-center rounded-capsule bg-fill-regular px-4 text-label font-medium text-fg! no-underline hover:bg-fill-hover"
-        >
-          Back to workbench
-        </Link>
+        <h1 className="m-0 text-title font-semibold text-fg">{title}</h1>
+        {failure && <p className="m-0 text-body text-fg-muted">{failure.description}</p>}
+        <div className="flex flex-wrap justify-center gap-2">
+          {failure?.retryable && (
+            <Button type="button" variant="secondary" onClick={retry}>
+              Try again
+            </Button>
+          )}
+          <Link
+            {...workbenchLink(environmentId)}
+            className={cn(buttonVariants({ variant: "secondary" }), "text-fg! no-underline")}
+          >
+            Back to workbench
+          </Link>
+        </div>
       </main>
     );
   }
@@ -652,7 +660,11 @@ export function BotChatView({
                 data-slot="bot-load-earlier-button"
                 onClick={() => {
                   timelineRef.current?.pauseFollowing();
-                  void loadEarlierMessages();
+                  void loadEarlierMessages().catch(() => {
+                    toast.error(
+                      "Could not read earlier messages. Try again when the Computer is online.",
+                    );
+                  });
                 }}
               >
                 {loadingEarlier ? "Loading earlier messages…" : "Load earlier messages"}

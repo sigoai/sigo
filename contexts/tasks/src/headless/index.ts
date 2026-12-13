@@ -37,15 +37,12 @@ export {
 
 export {
   queryTasks,
-  searchTasks,
   type QueryTasksOptions,
   type QueryTasksResult,
-  type SearchTasksOptions,
   type TaskCategoryGroup,
   type TaskDueDateFilter,
   type TaskListFilters,
   type TaskListScope,
-  type TaskSearchHit,
   type TaskSearchMatch,
 } from "../contract.ts";
 

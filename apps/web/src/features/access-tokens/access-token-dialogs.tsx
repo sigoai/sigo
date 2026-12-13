@@ -266,8 +266,8 @@ export function CreatedTokenDialog({
   const snippets = [
     {
       title: "Link a computer",
-      code: `sigo login --token ${token.token}`,
-      label: "Copy sigo login command",
+      code: `sigo computer link --token ${token.token}`,
+      label: "Copy sigo computer link command",
     },
     { title: "Scripts and CI", code: `SIGO_TOKEN=${token.token}`, label: "Copy SIGO_TOKEN line" },
   ];

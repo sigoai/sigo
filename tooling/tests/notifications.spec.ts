@@ -205,7 +205,7 @@ test("加密提醒可重复打开，且每次以真实 core 核实当前事项",
         })
       ).ok,
     ).toBeTruthy();
-    // States already present in the first snapshot Companion reads are history and never pushed (SIGO-261):
+    // States already present in the first snapshot Host daemon reads are history and never pushed (SIGO-261):
     // the request must arrive as a live core event after the device registered.
     core("keys", address, "b", "enter");
     await expect.poll(async () => (await list())[0]?.request).toBeTruthy();
@@ -249,8 +249,8 @@ test("加密提醒可重复打开，且每次以真实 core 核实当前事项",
     });
     expect(await open(notification)).toEqual(first);
 
-    // After Companion restarts, delivery records persist; the device reconnects with its own key without needing a grant.
-    await linked.restartCompanion();
+    // After Host daemon restarts, delivery records persist; the device reconnects with its own key without needing a grant.
+    await linked.restartHostDaemon();
     const reconnected = await environmentRequest(
       linked.target,
       "/api/connect",

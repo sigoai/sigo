@@ -456,7 +456,7 @@ test("同机隔离的真实 hc machine 在同名布局之间交接选中项和�
   await page.getByRole("region", { name: "Terminal screen" }).click();
   await expect(page.getByRole("textbox", { name: "Terminal input" })).toBeFocused();
   await expect.poll(async () => (await readProbe(sockets[0]!)).grid).not.toEqual(before.grid);
-  // Both machines share one Companion; the target opens its terminal subscription over the existing Worker channel.
+  // Both machines share one Host daemon; the target opens its terminal subscription over the existing Worker channel.
   await page.evaluate(
     ({ coreId, address }) => {
       const original = Worker.prototype.postMessage;

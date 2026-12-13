@@ -8,6 +8,8 @@ Previously, two server implementations did the same work on one computer: the El
 
 Rolled out incrementally in SIGO-158 (SIGO-159 through SIGO-170).
 
+> [ADR-0062](./0062-os-managed-host-daemon.md) retains one Environment service and supersedes the Desktop-owned process lifecycle and the local transport implementation. The hosting and transport details below describe the original rollout.
+
 ## Decision
 
 - **Companion is the sole environment service on a computer**: it owns core connections and core selection, agent projections, `TerminalControl` (the single arbiter of takeover and viewer presence), Inbox marks, repository projections, terminal reruns, layout reads/writes, Access, relay connectivity, and push delivery. Desktop windows, local browsers, hosted Web, and mobile are all clients of Companion.

@@ -20,6 +20,7 @@
     "@sigo/cloud-environments": "workspace:*",
     "@sigo/code-view": "workspace:*",
     "@sigo/collab": "workspace:*",
+    "@sigo/commands": "workspace:*",
     "@sigo/connectors": "workspace:*",
     "@sigo/conversations": "workspace:*",
     "@sigo/design-tokens": "workspace:*",

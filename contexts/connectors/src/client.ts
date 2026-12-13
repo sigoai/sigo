@@ -40,7 +40,7 @@ import {
 
 export * from "./contract.ts";
 
-/** Transport port implemented by Web, Desktop, and Mobile shells for Companion Connector APIs. */
+/** Transport port implemented by Web, Desktop, and Mobile shells for Host daemon Connector APIs. */
 export interface ConnectorApiTransport {
   postJson(path: string, body: Record<string, unknown>, signal?: AbortSignal): Promise<unknown>;
 }

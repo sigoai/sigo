@@ -2,37 +2,46 @@
 // circular stop button. Outer container fades upward from the screen background and includes bottom safe area -- host positions it
 // at the screen bottom floating over the message list (adding bottom padding via onLayout); keyboard avoidance remains the host container's responsibility.
 // Pure presentation: caller decides when to send or stop; send button is disabled for blank drafts or ready=false while the input remains editable.
-import type { ReactNode } from "react";
+import { useState, type ReactNode, type Ref } from "react";
 import {
-  ActivityIndicator,
   Pressable,
   Text,
   TextInput,
   View,
   type LayoutChangeEvent,
+  type TextInputInstance,
   type TextInputProps,
 } from "react-native";
+import Animated, { FadeIn, FadeOut, LayoutAnimationConfig } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
-import { hitSlopFor } from "../../foundation/hitTarget.ts";
+import { motionDurations } from "../../foundation/motionTokens.ts";
 import { surfaceFade } from "../../foundation/surfaceFade.ts";
 import { Icon } from "../../primitives/icon/Icon.tsx";
+import {
+  ChatComposerAttachmentChip,
+  type ChatComposerAttachment,
+} from "./ChatComposerAttachmentChip.tsx";
+import { ComposerIconButton, ComposerSendButton } from "./ChatComposerButtons.tsx";
+import {
+  useChatComposerMenus,
+  type ChatComposerHistory,
+  type ChatComposerSendOption,
+} from "./ChatComposerMenus.tsx";
+
+export type { ChatComposerAttachment } from "./ChatComposerAttachmentChip.tsx";
+export type { ChatComposerHistory, ChatComposerSendOption } from "./ChatComposerMenus.tsx";
+
+/** Height of the input capsule at one line; growth past it is reported by `onInputGrowth`. */
+const LINE_HEIGHT = 48;
 
 /** Minimum bottom spacing when there is no home indicator (or when the host subtracts safe area while keyboard is open). */
 const MIN_BOTTOM = 12;
 
-/** Selected or uploaded attachment. */
-export interface ChatComposerAttachment {
-  readonly fileName: string;
-  /** Muted detail on the right: file size, or caller-provided "Uploading..." while in progress. */
-  readonly detail: string;
-  /** Line below the chip: security note, or limit/failure error. */
-  readonly note: string;
-  /** Error state: red border on chip and danger color for note. */
-  readonly invalid?: boolean;
-  readonly onRemove: () => void;
-}
+/** The input row crossfades with the terminal input switch (IOSTerminal `overlay=switching`); instant under Reduce Motion. */
+const INPUT_FADE_IN = FadeIn.duration(motionDurations.inputSwitch);
+const INPUT_FADE_OUT = FadeOut.duration(motionDurations.inputSwitch);
 
 /** Leading attachment button inside the pill (hidden if omitted). */
 export interface ChatComposerAttachmentAction {
@@ -69,12 +78,40 @@ export interface ChatComposerProps {
   readonly leadingAction?: ReactNode;
   /** Replaces the input inside the pill (e.g., skill chips inline in text); `value` remains the plain text sent. */
   readonly field?: ReactNode;
-  /** Extra area above the pill (e.g., expandable key bar on the terminal page); omitted = none. */
+  /** Extra area above the pill (e.g., notices); omitted = none. */
   readonly header?: ReactNode;
-  /** "Show / hide terminal keys" button inside the pill; omitted = this composer has no key bar. */
-  readonly onToggleKeys?: () => void;
-  /** Whether the key bar is expanded; affects only accessibility state and button label. */
-  readonly keysExpanded?: boolean;
+  /** Extra area below the pill (the terminal page's input switch and key bar row); omitted = none. */
+  readonly footer?: ReactNode;
+  /**
+   * Hides the input row while `header` and `footer` stay (terminal direct typing). When given, the row crossfades
+   * as it shows and hides; omitted = always shown without motion.
+   */
+  readonly inputHidden?: boolean;
+  /**
+   * Line mode (decision 0128 section 5): the keyboard Return key is labeled `send` and sends, as the Send button
+   * would. IME marked text is committed by the system without a submit, so Return then only commits.
+   */
+  readonly returnSends?: boolean;
+  /**
+   * Line and expanded heights over one draft (terminal message box, decision 0128 section 5). Expanded opens from the
+   * expand button or on its own when the draft has a newline; it grows to six lines, Return inserts a newline, and its
+   * toolbar holds History, `leadingAction` and Send.
+   */
+  readonly expandable?: boolean;
+  /** Slot above the input at line height (terminal answer chips, decision 0128 section 4); hidden while expanded. */
+  readonly answers?: ReactNode;
+  /** How much taller than one line the input area (menus, answers and input) is, in points, on every layout. */
+  readonly onInputGrowth?: (points: number) => void;
+  /**
+   * Long-pressing Send (or the screen reader's long-press action) opens these choices above the input row
+   * (terminal: `Insert without Enter`, decision 0129 section 3). Omitted or empty = Send has no menu.
+   */
+  readonly sendOptions?: readonly ChatComposerSendOption[];
+  /** History button in the expanded toolbar and the list of recent sends it opens (decision 0129 section 7). */
+  readonly history?: ChatComposerHistory;
+  /** Ref to the native text input, for hosts that move focus into it (terminal input switch). */
+  readonly inputRef?: Ref<TextInputInstance>;
+  readonly onFocus?: () => void;
   /** Sending / taking control: replaces the send button with a same-size spinner and prevents duplicate sends. */
   readonly sending?: boolean;
   /** Accessibility label while sending; defaults to "Sending". */
@@ -83,6 +120,13 @@ export interface ChatComposerProps {
   readonly autoCapitalize?: TextInputProps["autoCapitalize"];
   /** Input auto-correction; pass false for terminal input. */
   readonly autoCorrect?: boolean;
+  /** Spell-check underlines and suggestions; pass false for terminal input. */
+  readonly spellCheck?: boolean;
+  /**
+   * Smart punctuation; pass false for terminal input. Turns off iOS smart insert/delete and auto-correction too, because iOS
+   * derives smart quotes and dashes from the auto-correction setting. IME and dictation are unaffected.
+   */
+  readonly smartPunctuation?: boolean;
   /** Upward fade base color when `placement="float"`; defaults to screen background, terminal page passes terminal background. */
   readonly fadeColor?: string;
   readonly sendLabel: string;
@@ -114,12 +158,22 @@ export function ChatComposer({
   leadingAction,
   field,
   header,
-  onToggleKeys,
-  keysExpanded = false,
+  footer,
+  inputHidden,
+  returnSends = false,
+  expandable = false,
+  answers,
+  onInputGrowth,
+  sendOptions,
+  history,
+  inputRef,
+  onFocus,
   sending = false,
   sendingLabel = "Sending",
   autoCapitalize,
   autoCorrect,
+  spellCheck,
+  smartPunctuation = true,
   fadeColor,
   sendLabel,
   stopLabel,
@@ -131,6 +185,85 @@ export function ChatComposer({
   const colors = useThemeColors();
   const readOnlyDraft = locked || readOnly;
   const disabled = readOnlyDraft || !ready || sending || (value.trim() === "" && !allowEmptySend);
+  const rowShown = inputHidden !== true;
+  const [expandRequested, setExpandRequested] = useState(false);
+  const multiLine = value.includes("\n");
+  const expanded = expandable && (expandRequested || multiLine);
+  const menus = useChatComposerMenus({
+    testID,
+    sendOptions,
+    history: expanded ? history : undefined,
+    canSend: !disabled && !busy,
+    readOnly: readOnlyDraft,
+    rowShown,
+  });
+  const send = !busy && (
+    <ComposerSendButton
+      testID={`${testID}-send`}
+      label={sending ? sendingLabel : sendLabel}
+      disabled={disabled}
+      sending={sending}
+      onPress={() => {
+        menus.close();
+        onSend();
+      }}
+      onOpenOptions={menus.openSendOptions}
+    />
+  );
+  const status = statusLabel !== undefined && statusLabel !== "" && (
+    <View className="h-[36px] shrink-0 justify-center pr-[2px]">
+      <Text testID={`${testID}-status`} className="text-label text-fg-subtle">
+        {statusLabel}
+      </Text>
+    </View>
+  );
+  const leading =
+    leadingAction ??
+    (onPickUpload !== undefined && (
+      <Pressable
+        testID={`${testID}-upload-pick`}
+        accessibilityRole="button"
+        accessibilityLabel={onPickUpload.label}
+        onPress={onPickUpload.onPress}
+        className="-ml-[10px] h-[36px] w-[36px] shrink-0 items-center justify-center"
+      >
+        <Icon name="add" size={22} color={colors.fg} />
+      </Pressable>
+    ));
+  const input = field ?? (
+    <TextInput
+      ref={inputRef}
+      testID={`${testID}-input`}
+      accessibilityLabel={placeholder}
+      placeholder={placeholder}
+      placeholderTextColor={colors.fgSubtle}
+      selectionColor={colors.fillPrimary}
+      value={locked ? "" : value}
+      onChangeText={(text) => {
+        menus.onTyping();
+        onChangeText(text);
+      }}
+      selection={selection}
+      onSelectionChange={onSelectionChange}
+      editable={!readOnlyDraft}
+      multiline
+      disableFullscreenUI
+      {...(onFocus && { onFocus })}
+      {...(returnSends &&
+        !expanded && {
+          returnKeyType: "send" as const,
+          submitBehavior: "submit" as const,
+          onSubmitEditing: () => {
+            if (!disabled) onSend();
+          },
+        })}
+      {...(autoCapitalize !== undefined && { autoCapitalize })}
+      {...(autoCorrect !== undefined && { autoCorrect })}
+      {...(spellCheck !== undefined && { spellCheck })}
+      {...(!smartPunctuation && { autoCorrect: false, smartInsertDelete: false })}
+      className={`${expanded ? "max-h-[144px] min-h-[34px] py-[6px]" : "max-h-[128px] min-h-[36px] flex-1 py-[6px]"} text-title font-normal text-fg`}
+    />
+  );
   return (
     <View
       testID={testID}
@@ -151,142 +284,103 @@ export function ChatComposer({
     >
       {header}
       {attachment !== null && (
-        <View testID={`${testID}-upload`} className="gap-[6px] px-[4px]">
-          <View
-            testID={`${testID}-upload-chip`}
-            className={`h-[36px] max-w-full flex-row items-center gap-[8px] self-start rounded-full bg-surface-card pl-[12px] pr-[4px] ${
-              attachment.invalid ? "border border-danger" : ""
-            }`}
-          >
-            <Icon
-              name="document-text-outline"
-              size={15}
-              color={attachment.invalid ? colors.danger : colors.fgSubtle}
-            />
-            <Text
-              testID={`${testID}-upload-name`}
-              numberOfLines={1}
-              className="min-w-0 shrink text-body font-semibold text-fg"
-            >
-              {attachment.fileName}
-            </Text>
-            <Text testID={`${testID}-upload-detail`} className="shrink-0 text-label text-fg-subtle">
-              {attachment.detail}
-            </Text>
-            <Pressable
-              testID={`${testID}-upload-remove`}
-              accessibilityRole="button"
-              accessibilityLabel={`Remove ${attachment.fileName}`}
-              onPress={attachment.onRemove}
-              className="h-[28px] w-[28px] shrink-0 items-center justify-center"
-            >
-              <Icon name="close" size={12} color={colors.fgSubtle} />
-            </Pressable>
-          </View>
-          <Text
-            testID={`${testID}-upload-note`}
-            className={`text-label ${attachment.invalid ? "text-danger" : "text-fg-subtle"}`}
-          >
-            {attachment.note}
-          </Text>
-        </View>
+        <ChatComposerAttachmentChip attachment={attachment} testID={testID} />
       )}
-      <View className="flex-row items-end gap-[8px]">
-        <View
-          testID={`${testID}-pill`}
-          className="min-h-[48px] flex-1 flex-row items-end gap-[8px] rounded-[24px] bg-surface-float py-[6px] pl-[16px] pr-[6px]"
-        >
-          {leadingAction ??
-            (onPickUpload !== undefined && (
-              <Pressable
-                testID={`${testID}-upload-pick`}
-                accessibilityRole="button"
-                accessibilityLabel={onPickUpload.label}
-                onPress={onPickUpload.onPress}
-                className="-ml-[10px] h-[36px] w-[36px] shrink-0 items-center justify-center"
-              >
-                <Icon name="add" size={22} color={colors.fg} />
-              </Pressable>
-            ))}
-          {field ?? (
-            <TextInput
-              testID={`${testID}-input`}
-              accessibilityLabel={placeholder}
-              placeholder={placeholder}
-              placeholderTextColor={colors.fgSubtle}
-              selectionColor={colors.fillPrimary}
-              value={locked ? "" : value}
-              onChangeText={onChangeText}
-              selection={selection}
-              onSelectionChange={onSelectionChange}
-              editable={!readOnlyDraft}
-              multiline
-              disableFullscreenUI
-              {...(autoCapitalize !== undefined && { autoCapitalize })}
-              {...(autoCorrect !== undefined && { autoCorrect })}
-              className="max-h-[128px] min-h-[36px] flex-1 py-[6px] text-title font-normal text-fg"
-            />
-          )}
-          {onToggleKeys !== undefined && (
-            <Pressable
-              testID={`${testID}-keys`}
-              accessibilityRole="button"
-              accessibilityLabel={keysExpanded ? "Hide terminal keys" : "Show terminal keys"}
-              accessibilityState={{ expanded: keysExpanded, disabled: readOnlyDraft }}
-              disabled={readOnlyDraft}
-              onPress={onToggleKeys}
-              hitSlop={hitSlopFor(36)}
-              className={`h-[36px] w-[36px] shrink-0 items-center justify-center rounded-full ${
-                keysExpanded ? "bg-fill-key-active" : "active:bg-fill-regular"
-              }`}
+      <View
+        testID={`${testID}-input-area`}
+        className="gap-[10px]"
+        {...(onInputGrowth && {
+          onLayout: ({ nativeEvent }: LayoutChangeEvent) =>
+            onInputGrowth(Math.max(0, nativeEvent.layout.height - LINE_HEIGHT)),
+        })}
+      >
+        {menus.menus}
+        {rowShown && !expanded && answers}
+        <LayoutAnimationConfig skipEntering>
+          {rowShown && (
+            <Animated.View
+              testID={`${testID}-row`}
+              className="flex-row items-end gap-[8px]"
+              {...(inputHidden !== undefined && {
+                entering: INPUT_FADE_IN,
+                exiting: INPUT_FADE_OUT,
+              })}
             >
-              <Icon name="keypad-outline" size={19} color={colors.fgMuted} />
-            </Pressable>
-          )}
-          {statusLabel !== undefined && statusLabel !== "" && (
-            <View className="h-[36px] shrink-0 justify-center pr-[2px]">
-              <Text testID={`${testID}-status`} className="text-label text-fg-subtle">
-                {statusLabel}
-              </Text>
-            </View>
-          )}
-          {!busy && (
-            <Pressable
-              testID={`${testID}-send`}
-              accessibilityRole="button"
-              accessibilityLabel={sending ? sendingLabel : sendLabel}
-              accessibilityState={disabled ? { disabled: true } : undefined}
-              disabled={disabled}
-              onPress={onSend}
-              hitSlop={hitSlopFor(36)}
-              className={`h-[36px] w-[36px] shrink-0 items-center justify-center rounded-full ${
-                disabled && !sending ? "bg-fill-strong" : "bg-fill-primary active:opacity-60"
-              }`}
-            >
-              {sending ? (
-                <ActivityIndicator color={colors.fgOnPrimary} />
+              {expanded ? (
+                <View
+                  testID={`${testID}-pill`}
+                  className="flex-1 gap-[10px] rounded-[24px] bg-surface-float px-[12px] pb-[8px] pt-[6px]"
+                >
+                  {input}
+                  <View
+                    testID={`${testID}-toolbar`}
+                    accessibilityRole="toolbar"
+                    accessibilityLabel="Message tools"
+                    className="-mx-[6px] flex-row items-center gap-[2px]"
+                  >
+                    {history !== undefined && !readOnlyDraft && (
+                      <ComposerIconButton
+                        testID={`${testID}-history`}
+                        label={history.label}
+                        icon="time-outline"
+                        size={40}
+                        active={menus.historyOpen}
+                        onPress={menus.toggleHistory}
+                      />
+                    )}
+                    {leading}
+                    <View className="flex-1" />
+                    {!multiLine && (
+                      <ComposerIconButton
+                        testID={`${testID}-collapse`}
+                        label="Collapse message box"
+                        icon="chevron-down"
+                        size={40}
+                        onPress={() => setExpandRequested(false)}
+                      />
+                    )}
+                    {status}
+                    {send}
+                  </View>
+                </View>
               ) : (
-                <Icon
-                  name="arrow-up"
-                  size={18}
-                  color={disabled ? colors.fgDisabled : colors.fgOnPrimary}
-                />
+                <View
+                  testID={`${testID}-pill`}
+                  className="min-h-[48px] flex-1 flex-row items-end gap-[8px] rounded-[24px] bg-surface-float py-[6px] pl-[16px] pr-[6px]"
+                >
+                  {expandable && !readOnlyDraft && (
+                    <View className="-ml-[10px]">
+                      <ComposerIconButton
+                        testID={`${testID}-expand`}
+                        label="Expand message box"
+                        icon="chevron-up"
+                        size={36}
+                        onPress={() => setExpandRequested(true)}
+                      />
+                    </View>
+                  )}
+                  {leading}
+                  {input}
+                  {status}
+                  {send}
+                </View>
               )}
-            </Pressable>
+              {busy && (
+                <Pressable
+                  testID={`${testID}-stop`}
+                  accessibilityRole="button"
+                  accessibilityLabel={stopLabel}
+                  onPress={onStop}
+                  className="h-[48px] w-[48px] items-center justify-center rounded-full bg-fill-regular active:opacity-60"
+                >
+                  <Icon name="stop" size={16} color={colors.fg} />
+                </Pressable>
+              )}
+            </Animated.View>
           )}
-        </View>
-        {busy && (
-          <Pressable
-            testID={`${testID}-stop`}
-            accessibilityRole="button"
-            accessibilityLabel={stopLabel}
-            onPress={onStop}
-            className="h-[48px] w-[48px] items-center justify-center rounded-full bg-fill-regular active:opacity-60"
-          >
-            <Icon name="stop" size={16} color={colors.fg} />
-          </Pressable>
-        )}
+        </LayoutAnimationConfig>
       </View>
+      {footer}
     </View>
   );
 }

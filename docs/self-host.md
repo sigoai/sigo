@@ -18,16 +18,16 @@ See [apps/self-host/bundle/README.md](../apps/self-host/bundle/README.md) (distr
 
 Which Web client to use: a service allows a single `SIGO_WEB_ORIGIN` (used for CORS and device-code verification URLs). Self-hosters can point `SIGO_WEB_ORIGIN` at the official Web origin to use the hosted frontend, or host `apps/web/dist` themselves (see the `deploy` skill).
 
-Linking a computer to a self-hosted service: install the `sigo` CLI (see `README.md` [Installation](../README.md#installation)), run `SIGO_SERVICE_ORIGIN=https://<self-hosted-service> sigo login`, approve in the browser, and run `sigo start`. Companion automatically connects to the linked service. On servers, run `sigo start` under systemd or launchd (see `README.md` [Running as a daemon](../README.md#running-as-a-daemon)).
+Linking a computer to a self-hosted service: install the `sigo` CLI (see `README.md` [Installation](../README.md#installation)), run `SIGO_SERVICE_ORIGIN=https://<self-hosted-service> sigo login`, approve in the browser, accept the Computer link prompt, and run `sigo daemon run`. Host daemon automatically connects to the linked service. On servers, run `sigo daemon run` under systemd or launchd (see `README.md` [Running as a daemon](../README.md#running-as-a-daemon)).
 
 ## Lock-screen notifications and Live Activities via the official gateway
 
 Only the official service holds the APNs key for `sh.sigo.app`, so self-hosted services cannot send Live Activities directly—nor lock-screen alerts when the official Expo project enforces push access tokens. Self-hosted push therefore routes through the official gateway ([ADR-0007](./adr/0007-agent-status-inbox.md), SIGO-83):
 
 - When the official mobile app signs in to a self-hosted service, it registers a push installation on the official service (an installation ID plus an installation key stored only on the phone), obtains a per-computer push credential, and sends that credential end-to-end encrypted to the computer along with its push registration.
-- Companion submits sealed alert deliveries, receipt lookups, and Live Activity updates to the official gateway at `/v1/push/credential/*` using that credential. The official gateway authenticates only the credential—not the origin server—enforces a 120 req/min rate limit per credential, and sees only tokens, counts, and ciphertext.
+- Host daemon submits sealed alert deliveries, receipt lookups, and Live Activity updates to the official gateway at `/v1/push/credential/*` using that credential. The official gateway authenticates only the credential—not the origin server—enforces a 120 req/min rate limit per credential, and sees only tokens, counts, and ciphertext.
 - Revoking a device on the computer revokes its credential on the official gateway; signing out of the self-hosted account (or deleting the account) in the app deletes the entire push installation, invalidating all credentials held by computers.
-- Mobile builds without an official service configured (`EXPO_PUBLIC_SIGO_SERVICE_ORIGIN` empty) skip credential issuance; Companions without a credential fall back to the self-hosted service's own gateway or direct Expo delivery.
+- Mobile builds without an official service configured (`EXPO_PUBLIC_SIGO_SERVICE_ORIGIN` empty) skip credential issuance; Host daemons without a credential fall back to the self-hosted service's own gateway or direct Expo delivery.
 
 ## Switching services on the sign-in screen
 
@@ -49,7 +49,7 @@ Before switching, the client fetches `/.well-known/sigo` and validates it with `
 | Metadata `web` does not match current Web origin (Web-only check)          | This server only allows sign-in from `X` (with a link to open `X`).                                         |
 | Empty `providers` array (missing OAuth credentials)                        | This server has no sign-in providers configured.                                                            |
 
-Metadata includes `web` (the service's `SIGO_WEB_ORIGIN`) for this check—it is already public in CORS headers and device-code URLs, so nothing new is exposed. Checking `jwks` origin matches Companion's grant-verification rule (`service-keys.ts` trusts only same-origin JWKS) and catches `SIGO_SERVICE_ORIGIN` misconfigurations right on the sign-in screen.
+Metadata includes `web` (the service's `SIGO_WEB_ORIGIN`) for this check—it is already public in CORS headers and device-code URLs, so nothing new is exposed. Checking `jwks` origin matches Host daemon's grant-verification rule (`service-keys.ts` trusts only same-origin JWKS) and catches `SIGO_SERVICE_ORIGIN` misconfigurations right on the sign-in screen.
 
 ## Can the official app's native `idToken` be used on self-hosted services?
 
@@ -87,7 +87,7 @@ Conclusion: **deferred**, keeping [ADR-0002](./adr/0002-accounts-and-relay-repla
 Run the browser tests against the packaged Worker with an isolated `herdr-core`:
 
 ```sh
-pnpm build:test
+pnpm build:e2e
 SIGO_TEST_HC="$(command -v hc)" pnpm exec playwright test \
   --config tooling/tests/playwright.config.ts --project=web tooling/tests/self-host.spec.ts
 ```

@@ -7,7 +7,7 @@
 //   evidence <ID> [--blocked]                        Validate evidence format only (no gate check, no tracker writes)
 //   start    <ID> [--here | --on-main] [--dry-run] [--board <Board>]...
 //                                                    Verify preconditions -> create/reuse worktree (or start on main) -> in_progress -> evidence template
-//   close    <ID> [--in-review | --blocked <reason>] [--dry-run]
+//   close    <ID> [--in-review | --blocked <reason>] [--dry-run] [--attachment <path>]...
 //                                                    Verify commits/checks/evidence → check boxes → post comment → advance status → audit
 //   audit    <ID>                                    Read-only ticket audit with numbered follow-up actions
 //   land     <ID> [--branch <branch>]                Fast-forward merge ticket branch into main from primary checkout
@@ -44,7 +44,7 @@ const USAGE = `Usage:
   ticket show <ID> [--summary]
   ticket evidence <ID> [--blocked]
   ticket start <ID> [--here | --on-main] [--dry-run] [--board <Board>]...
-  ticket close <ID> [--in-review | --blocked <reason>] [--dry-run]
+  ticket close <ID> [--in-review | --blocked <reason>] [--dry-run] [--attachment <path>]...
   ticket audit <ID>
   ticket land|cleanup <ID> [--branch <branch>]
   ticket pipeline plan <PARENT> [--resolved SIGO-N]...
@@ -52,21 +52,23 @@ const USAGE = `Usage:
   ticket pipeline changes <PARENT>
   ticket pipeline preflight <PARENT> <Board>...
   ticket pipeline set <PARENT> <ID> key=value...
-  ticket pipeline ready <PARENT> <ID>`;
+  ticket pipeline ready <PARENT> <ID>
+
+  Attachment paths are relative to the checkout root and must be under .scratch/ticket/<ID>/.`;
 
 const FLAGS = {
   check: { bool: [], value: [] },
   show: { bool: ["--summary"], value: [] },
   evidence: { bool: ["--blocked"], value: [] },
   start: { bool: ["--here", "--on-main", "--dry-run"], value: ["--board"] },
-  close: { bool: ["--in-review", "--dry-run"], value: ["--blocked"] },
+  close: { bool: ["--in-review", "--dry-run"], value: ["--blocked", "--attachment"] },
   audit: { bool: [], value: [] },
   land: { bool: [], value: ["--branch"] },
   cleanup: { bool: [], value: ["--branch"] },
 };
 const ARITY = { check: 0, show: 1, evidence: 1, start: 1, close: 1, audit: 1, land: 1, cleanup: 1 };
 
-/** Parses CLI argv into `{ command, id, flags, values, boards }` or `{ error }`. */
+/** Parses CLI argv into a command with its options, or an English usage error. */
 export function parseArgs(argv) {
   const [command, ...rest] = argv;
   if (command === "pipeline") return { command, rest };
@@ -76,6 +78,7 @@ export function parseArgs(argv) {
   const values = new Map();
   const positional = [];
   const boards = [];
+  const attachments = [];
   for (let index = 0; index < rest.length; index++) {
     const arg = rest[index];
     if (spec.value.includes(arg)) {
@@ -86,7 +89,8 @@ export function parseArgs(argv) {
       if (arg === "--board") {
         if (!isBoardName(value)) return { error: `Invalid board name: ${value}\n${USAGE}` };
         boards.push(value);
-      } else values.set(arg, value);
+      } else if (arg === "--attachment") attachments.push(value);
+      else values.set(arg, value);
     } else if (spec.bool.includes(arg)) flags.add(arg);
     else if (arg.startsWith("--"))
       return { error: `${command} does not recognize ${arg}\n${USAGE}` };
@@ -101,7 +105,7 @@ export function parseArgs(argv) {
   if (flags.has("--in-review") && values.has("--blocked")) {
     return { error: `--in-review and --blocked are mutually exclusive\n${USAGE}` };
   }
-  return { command, id: positional[0], flags, values, boards };
+  return { command, id: positional[0], flags, values, boards, attachments };
 }
 
 function runPipeline([sub, parent, ...rest], { cwd, tracker, out }) {
@@ -246,6 +250,7 @@ export function main(argv, { cwd = process.cwd(), tracker, harnessStatus, out, e
           tracker: trackerOf(),
           inReview: args.flags.has("--in-review"),
           blocked: args.values.get("--blocked") ?? null,
+          attachments: args.attachments,
         });
         write(report.text);
         return report.exitCode;

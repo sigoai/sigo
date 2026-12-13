@@ -77,5 +77,32 @@ export const TASKS_DO_MIGRATIONS: NamespaceMigrationSet = {
         ALTER TABLE task_events ADD COLUMN next_owner_name TEXT;
       `,
     },
+    {
+      version: 4,
+      name: "create_task_comments",
+      sql: (tx) => {
+        // Preview builds recorded a comments-only v3. Published v3 added the owner names.
+        const columns = new Set(tx.all("PRAGMA table_info(task_events)").map(({ name }) => name));
+        const previousOwner = columns.has("previous_owner_name")
+          ? ""
+          : "ALTER TABLE task_events ADD COLUMN previous_owner_name TEXT;";
+        const nextOwner = columns.has("next_owner_name")
+          ? ""
+          : "ALTER TABLE task_events ADD COLUMN next_owner_name TEXT;";
+        return `
+          ${previousOwner}
+          ${nextOwner}
+          CREATE TABLE IF NOT EXISTS task_comments (
+            id TEXT PRIMARY KEY,
+            task_id TEXT NOT NULL REFERENCES task_items(id) ON DELETE CASCADE,
+            body TEXT NOT NULL,
+            author_id TEXT NOT NULL,
+            created_at INTEGER NOT NULL
+          );
+          CREATE INDEX IF NOT EXISTS task_comments_task_created_idx
+            ON task_comments (task_id, created_at, id);
+        `;
+      },
+    },
   ],
 };

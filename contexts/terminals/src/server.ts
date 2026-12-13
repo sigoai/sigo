@@ -1,5 +1,8 @@
 export {
   listTerminals,
+  readCallerPanes,
+  type CallerPane,
+  readTerminalPreviews,
   readTerminalTail,
   readFinishedTerminalScreen,
   rerunTerminal,
@@ -44,3 +47,5 @@ export {
   type ScratchRootResolver,
   type ScratchTerminalsOptions,
 } from "./infrastructure/scratch.ts";
+
+export type { TerminalStreamEvent } from "./application/terminal-streams.ts";

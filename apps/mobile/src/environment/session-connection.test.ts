@@ -21,7 +21,7 @@ async function hop(times = 1) {
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
 }
 
-/** Environment stub: issues and consumes challenges per Companion's rules; each `/api/connect` creates a new session (older sessions remain valid). */
+/** Environment stub: issues and consumes challenges per Host daemon's rules; each `/api/connect` creates a new session (older sessions remain valid). */
 function fakeEnvironment(
   connectDelays: number[] = [],
   /** Called after issuing the challenge and before sending the reply. */

@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <title>Sigo iOS Reconnecting</title>
 <script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
 </head>
 <body>
 <x-dc>
@@ -13,8 +14,6 @@
 <style>
 body{margin:0}
 a{color:var(--accent)}a:hover{opacity:.8}
-.t-dark{--surface-terminal:#0A0A0C;--fg-terminal:#D4D4D9;--fg-terminal-dim:#8A8A93;--fg:#FFF;--fg-muted:rgba(235,235,245,.62);--fg-subtle:rgba(235,235,245,.48);--surface-glass:rgba(38,38,42,.66);--line-glass:rgba(255,255,255,.16);--line-glass-highlight:rgba(255,255,255,.08);--fill-key:rgba(255,255,255,.1);--accent:#8B93FF;--fg-on-accent:#0B0B0D;--status-attention:#FF9F0A;--status-attention-dim:rgba(255,159,10,.16);--status-done:#30D158;--fg-offline:rgba(235,235,245,.3)}
-.t-light{--surface-terminal:#FBFBFC;--fg-terminal:#27272A;--fg-terminal-dim:#6B6B75;--fg:#000;--fg-muted:rgba(60,60,67,.72);--fg-subtle:rgba(60,60,67,.62);--surface-glass:rgba(250,250,252,.78);--line-glass:rgba(0,0,0,.08);--line-glass-highlight:rgba(255,255,255,.9);--fill-key:rgba(0,0,0,.06);--accent:#4F57D9;--fg-on-accent:#FFF;--status-attention:#C2410C;--status-attention-dim:rgba(194,65,12,.1);--status-done:#248A3D;--fg-offline:rgba(60,60,67,.3)}
 </style>
 </helmet>
 <div class="{{themeClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-terminal); color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased">
@@ -29,17 +28,22 @@ a{color:var(--accent)}a:hover{opacity:.8}
       </div>
       <span style="width: 92px; flex: none"></span>
     </div>
-    <div role="status" style="margin: 6px 16px 10px; padding: 12px 14px; border-radius: 18px; background: var(--status-attention-dim); display: flex; align-items: center; gap: 12px">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--status-attention)" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 9a12 12 0 0 1 16 0M7 12.5a7.5 7.5 0 0 1 10 0M10.5 16a2.5 2.5 0 0 1 3 0M3 3l18 18"></path></svg>
-      <span style="flex: 1; display: flex; flex-direction: column">
-        <span style="font-size: 15px; font-weight: 600; color: var(--fg)">Connection lost, reconnecting</span>
-        <span style="font-size: 13px; color: var(--fg-muted)">Showing the last frame from 10:42</span>
-      </span>
-      <button type="button" style="height: 34px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--fill-key); color: var(--fg); font: inherit; font-size: 15px; font-weight: 600">Reconnect</button>
-    </div>
+    <sc-if value="{{reconnecting}}">
+      <div role="status" style="margin: 6px 16px 10px; padding: 12px 14px; border-radius: 18px; background: var(--surface-card); font-size: 15px; font-weight: 600; color: var(--fg-muted)">Reconnecting…</div>
+    </sc-if>
+    <sc-if value="{{warning}}">
+      <div role="alert" style="margin: 6px 16px 10px; padding: 12px 14px; border-radius: 18px; background: var(--fill-diff-removed); display: flex; align-items: center; gap: 12px">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--danger)" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 9a12 12 0 0 1 16 0M7 12.5a7.5 7.5 0 0 1 10 0M10.5 16a2.5 2.5 0 0 1 3 0M3 3l18 18"></path></svg>
+        <span style="flex: 1; display: flex; flex-direction: column">
+          <span style="font-size: 15px; font-weight: 600; color: var(--fg)">Could not reconnect</span>
+          <span style="font-size: 13px; color: var(--fg-muted)">Showing the last frame from 10:42</span>
+        </span>
+        <button type="button" style="height: 34px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--fill-key); color: var(--fg); font: inherit; font-size: 15px; font-weight: 600">Retry</button>
+      </div>
+    </sc-if>
   </div>
 
-  <pre style="position: absolute; left: 0; right: 0; top: 196px; bottom: 0; margin: 0; padding: 4px 14px; overflow: hidden; font-family: 'JetBrains Mono', monospace; font-size: 12px; line-height: 18px; color: var(--fg-terminal); white-space: pre-wrap; opacity: .45; filter: saturate(0)">Ready to tick SIGO-13 in the issue tracker
+  <pre style="position: absolute; left: 0; right: 0; top: {{frameTop}}px; bottom: 0; margin: 0; padding: 4px 14px; overflow: hidden; font-family: 'JetBrains Mono', monospace; font-size: 12px; line-height: 18px; color: var(--fg-terminal); white-space: pre-wrap; opacity: {{frameOpacity}}">Ready to tick SIGO-13 in the issue tracker
 for acceptance. Android only verified to the pairing page, observing
 / take control / input untested on device.
 
@@ -51,22 +55,31 @@ for acceptance. Android only verified to the pairing page, observing
     3  Other reply…</pre>
 
   <div style="position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; padding: 28px 12px 30px; background: linear-gradient(transparent, var(--surface-terminal) 24%); display: flex; flex-direction: column; gap: 10px">
-    <p style="margin: 0 6px; font-size: 13px; line-height: 18px; color: var(--fg-muted)">Draft kept. After reconnecting, check the latest frame before sending. Keys that were not delivered are not replayed automatically.</p>
+    <sc-if value="{{warning}}"><p style="margin: 0 6px; font-size: 13px; line-height: 18px; color: var(--fg-muted)">Draft kept. After reconnecting, check the latest frame before sending. Keys that were not delivered are not replayed automatically.</p></sc-if>
     <div style="min-height: 50px; display: flex; align-items: center; gap: 4px; padding: 0 5px 0 16px; border-radius: 25px; border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight); box-sizing: border-box">
       <label for="reply" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Reply draft</label>
       <input id="reply" type="text" value="1" style="flex: 1; min-width: 0; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 17px; outline: none">
-      <span style="font-size: 13px; color: var(--fg-subtle); padding-right: 6px">Unsent</span>
-      <button type="button" aria-label="Send, unavailable until connection is restored" disabled style="width: 38px; height: 38px; border: 0; border-radius: 999px; background: var(--fill-key); color: var(--fg-offline); display: grid; place-items: center">
+      <sc-if value="{{warning}}"><span style="font-size: 13px; color: var(--fg-subtle); padding-right: 6px">Unsent</span></sc-if>
+      <button type="button" aria-label="Send, unavailable until connection is restored" disabled style="width: 38px; height: 38px; border: 0; border-radius: 999px; background: var(--fill-key); color: var(--fg-disabled); display: grid; place-items: center">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"></path></svg>
       </button>
     </div>
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"phase":{"editor":"enum","options":["connected","grace","reconnecting","warning"],"default":"reconnecting"},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
-    return { themeClass: (this.props.theme ?? 'dark') === 'light' ? 't-light' : 't-dark' };
+    const phase = this.props.phase ?? 'reconnecting';
+    const reconnecting = phase === 'reconnecting';
+    const warning = phase === 'warning';
+    return {
+      themeClass: (this.props.theme ?? 'dark') === 'light' ? 'si-light' : 'si-dark',
+      reconnecting,
+      warning,
+      frameTop: warning ? 182 : reconnecting ? 164 : 106,
+      frameOpacity: reconnecting || warning ? .75 : 1
+    };
   }
 }
 </script>

@@ -8,7 +8,6 @@ import { addDeviceWithCode, AddDeviceRefused } from "../../contexts/access/src/c
 import { readAddDeviceLink } from "../../contexts/access/src/contract.ts";
 import { routeGitHub, startAccountSite } from "./account-fixture.ts";
 import { nodePhone } from "./add-device-phone.ts";
-import { runCompanion, runDevices } from "./companion-fixture.ts";
 import { cleanUp, startCore } from "./core-fixture.ts";
 import {
   createDevice,
@@ -18,18 +17,19 @@ import {
   type EnvironmentTarget,
   type TestDevice,
 } from "./environment-client.ts";
+import { runHostDaemon, runDevices } from "./host-daemon-fixture.ts";
 import { scanQrCode } from "./qr-scan.ts";
 
 // SIGO-166: A local browser (the local workbench page from `sigo start`) manages devices on this
 // computer as the local owner. After signing in to an Account and linking this computer in-page:
 // "Add phone" shows a QR code, and a Node-side "phone" scans it to sign in and become trusted;
 // the "New-device approval" toggle, verification-code approval, revoke, and restore all go through
-// Companion's `/api/access/*`, verified independently against `sigo devices` on the Environment host.
+// Host daemon's `/api/access/*`, verified independently against `sigo devices` on the Environment host.
 // The account service and Relay run as a local Worker, with GitHub mocked by fakeGitHub.
 
 test.setTimeout(180_000);
 
-function companionEnv(root: string, socket: string) {
+function hostDaemonEnv(root: string, socket: string) {
   return {
     PATH: process.env.PATH,
     HOME: root,
@@ -44,12 +44,12 @@ function companionEnv(root: string, socket: string) {
   } satisfies NodeJS.ProcessEnv;
 }
 
-async function printedUrl(companion: ReturnType<typeof runCompanion>) {
-  const origin = await companion.origin;
+async function printedUrl(hostDaemon: ReturnType<typeof runHostDaemon>) {
+  const origin = await hostDaemon.origin;
   let url: URL | undefined;
   await expect
     .poll(() => {
-      const match = new RegExp(`^(${origin}/\\?token=\\S+)$`, "m").exec(companion.output());
+      const match = new RegExp(`^(${origin}/\\?token=\\S+)$`, "m").exec(hostDaemon.output());
       url = match?.[1] ? new URL(match[1]) : undefined;
       return url;
     })
@@ -69,11 +69,11 @@ test("local browser manages devices: Add phone QR, approval toggle, code approva
   const site = await startAccountSite({ github });
   const { service } = site;
   const core = await startCore(join(root, "core"), "local-probe");
-  const env = companionEnv(root, core.socketPath);
-  const companion = runCompanion(env);
+  const env = hostDaemonEnv(root, core.socketPath);
+  const hostDaemon = runHostDaemon(env);
   try {
     // 1. Open local workbench, sign in under Account and devices, and link this computer.
-    const url = await printedUrl(companion);
+    const url = await printedUrl(hostDaemon);
     url.searchParams.set("service", service.origin.origin);
     await page.goto(url.href);
     await expect(page.getByRole("navigation", { name: "Bots, Spaces and Inbox" })).toBeVisible({
@@ -210,7 +210,7 @@ test("local browser manages devices: Add phone QR, approval toggle, code approva
     expect(runDevices(env).output).toContain("New-device approval: off");
   } finally {
     await cleanUp(
-      () => companion.stop(),
+      () => hostDaemon.stop(),
       () => core.stop(),
       () => site.dispose(),
       () => rmSync(root, { recursive: true, force: true }),

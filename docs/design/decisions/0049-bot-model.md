@@ -20,7 +20,7 @@ Before drawing the boards, we first need to settle the Bot's classification, ses
 
 - **There is only one kind of Bot.** The runtime environment is an attribute of the Bot: local machine or cloud environment. There is no split into "local Bot" and "cloud Bot". In the model, a cloud environment is just an environment (Environment).
 - **The Bot's brain follows its runtime environment.** The brain handles conversation, memory, receiving triggers, and dispatching work.
-  - A local Bot's brain runs on the user's computer, hosted by Companion;
+  - A local Bot's brain runs on the user's computer, hosted by Host daemon;
   - A cloud Bot's brain runs in the user's own cloud environment.
   - Conversation and code context never pass through the Sigo backend. When the local machine is offline, external events are queued by the relay.
 - **A Bot has only one session** (narrowed by [0068](./0068-workspace-bots.md): the session belongs to the owner of the bound computer). This follows Grok, with no side conversations.

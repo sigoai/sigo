@@ -224,7 +224,7 @@ export function useTerminalClipboard(
         reportImage(terminalImageNotice.changed);
         return;
       }
-      // Images are sent over the data channel for Companion to write to disk, and the path is written under the control generation (SIGO-288, ADR-0027).
+      // Images are sent over the data channel for Host daemon to write to disk, and the path is written under the control generation (SIGO-288, ADR-0027).
       const result = await local.pasteImage(content, terminal.pasteMode === "bracketed", signal);
       if (!ownsFeedback()) return;
       if (result === "written") reportImage("");

@@ -49,7 +49,7 @@ function rewriteHeaders(
 
 /**
  * Proxies authenticated remote Web & Mobile Live Preview requests (`/v1/environments/:id/preview/redeem`
- * and `/v1/environments/:id/preview/app/*`) over the environment's Companion control socket.
+ * and `/v1/environments/:id/preview/app/*`) over the environment's Host daemon control socket.
  * Rewrites `Location` and `Set-Cookie` paths under `/v1/environments/:id/preview/*` and enforces
  * `CSP: sandbox`. Preview content is served from the Relay origin, never the API origin that holds
  * Account endpoints (ADR-0040).

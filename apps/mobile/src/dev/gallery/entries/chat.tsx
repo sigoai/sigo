@@ -1,5 +1,6 @@
 // Gallery: chat composite components. Messages, timestamps, and reactions come from fixed fixtures.
 import type { BotDecisionCardView } from "@sigo/bots/contract";
+import type { OperationApproval, OperationApprovalState } from "@sigo/terminals/contract";
 import { useState, type ReactNode } from "react";
 import { Text, View } from "react-native";
 
@@ -15,6 +16,7 @@ import {
   GlassIconButton,
   MessageActions,
   MessageRow,
+  OperationApprovalCard,
   ReactionBar,
   ReplyPreview,
   ReplyQuote,
@@ -140,22 +142,48 @@ function ComposerAttachmentDemo() {
 
 function TerminalComposerDemo() {
   const [value, setValue] = useState("Continue");
-  const [expanded, setExpanded] = useState(true);
+  const [way, setWay] = useState<"messageBox" | "directTyping">("messageBox");
   return (
     <ChatComposer
       value={value}
       onChangeText={setValue}
-      placeholder="Reply"
+      placeholder="Message"
       onSend={noop}
       onStop={noop}
       busy={false}
       ready
+      allowEmptySend
+      returnSends
       leadingAction={
         <GlassIconButton name="clipboard-outline" accessibilityLabel="Paste" onPress={noop} />
       }
-      keysExpanded={expanded}
-      onToggleKeys={() => setExpanded((current) => !current)}
-      header={expanded ? <TerminalKeyBar onKeys={noop} /> : undefined}
+      inputHidden={way === "directTyping"}
+      sendOptions={[
+        {
+          label: "Insert without Enter",
+          detail: "Then type in terminal",
+          onPress: () => {
+            setValue("");
+            setWay("directTyping");
+          },
+        },
+      ]}
+      history={{
+        label: "History",
+        listLabel: "Recent sends to this pane",
+        load: () => ["Wait, I'll test Android tonight", "Run pnpm check:affected", "/compact"],
+        onChoose: setValue,
+      }}
+      footer={
+        <TerminalKeyBar
+          onKeys={noop}
+          inputSwitch={{
+            way,
+            onPress: () =>
+              setWay((current) => (current === "messageBox" ? "directTyping" : "messageBox")),
+          }}
+        />
+      }
       sendLabel="Send"
       stopLabel="Stop"
       placement="inline"
@@ -273,6 +301,34 @@ export const chatEntries: readonly GalleryEntry[] = [
         ),
       },
     ],
+  },
+  {
+    component: "OperationApprovalCard",
+    states: (
+      [
+        { mode: "approval", settled: false, state: "pending" },
+        { mode: "approval", settled: true, state: "approved" },
+        { mode: "approval-expired", settled: false, state: "expired" },
+        { mode: "approval-unavailable", settled: false, state: "unavailable" },
+      ] as const
+    ).map(({ mode, settled, state }) => ({
+      label: `platform=ios, requestMode=${mode}, settled=${settled}`,
+      render: () => {
+        const approval: OperationApproval = {
+          id: "3aa1cb2d-dae6-4174-a6f6-62fd60bd7d32",
+          agent: "Claude Code",
+          origin: "MacBook Pro",
+          target: "Build Server",
+          action: "Restart Computer service",
+          terminal: { address: "t7", coreId: "core", environmentId: "origin" },
+          createdAt: FIXED_NOW,
+          expiresAt: FIXED_NOW + 120_000,
+          state: state satisfies OperationApprovalState,
+          ...(settled && { decidedBy: "iPhone" }),
+        };
+        return <OperationApprovalCard approval={approval} onDecision={async () => approval} />;
+      },
+    })),
   },
   {
     component: "RequestCard",

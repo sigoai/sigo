@@ -22,7 +22,7 @@ export interface BotProofMedia {
   readonly durationLabel?: string | undefined;
   /** Inline data URL (`data:image/...` or `data:video/...`) for small local QA captures. */
   readonly dataUrl?: string | undefined;
-  /** Authenticated same-origin path served by Companion when stored externally. */
+  /** Authenticated same-origin path served by Host daemon when stored externally. */
   readonly assetPath?: string | undefined;
   readonly width?: number | undefined;
   readonly height?: number | undefined;
@@ -69,7 +69,7 @@ export interface BotLivePreviewSpec {
   readonly note?: string | undefined;
   /**
    * Internal loopback preview origin/URL inside the Environment (`http://127.0.0.1:<port>/...`).
-   * Never exposed directly as an unauthenticated public URL; always proxied behind Companion's
+   * Never exposed directly as an unauthenticated public URL; always proxied behind Host daemon's
    * short-lived trusted-device preview grant.
    */
   readonly targetUrl?: string | undefined;
@@ -251,7 +251,7 @@ export type OpenLivePreviewResponse =
       readonly title: string;
       readonly state: "ready";
       readonly grantToken: string;
-      /** Same-origin Companion redemption path (`/preview/redeem?grant=...`). */
+      /** Same-origin Host daemon redemption path (`/preview/redeem?grant=...`). */
       readonly redeemPath: string;
       readonly previewOrigin?: string | undefined;
       readonly expiresAt: number;

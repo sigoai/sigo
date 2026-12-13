@@ -83,7 +83,26 @@ async function holdsSteady(read: () => Promise<Grid>, grid: Grid, ms = 1500) {
   return [...seen].join(",") === grid.join("x") ? true : [...seen];
 }
 
-test("接管随数据通道：后台挂着不抢，切过去当帧画出、立刻打字不丢不乱，两端交替注意不来回抢，点击路径无接管 HTTP", async ({
+/** Wait for ownership to reach the pane's post-handoff grid and for layout to settle. */
+async function settledPaneGrid(page: Page, read: () => Promise<Grid>, previous: Grid) {
+  let settled: Grid | undefined;
+  await expect
+    .poll(
+      async () => {
+        const current = await read();
+        const matches =
+          current.join() !== previous.join() && current.join() === (await paneGrid(page))?.join();
+        const stable = matches && current.join() === settled?.join();
+        settled = matches ? current : undefined;
+        return stable;
+      },
+      { intervals: [500] },
+    )
+    .toBe(true);
+  return await read();
+}
+
+test("terminal clicks hand off control over the data channel and background tabs stay passive", async ({
   page,
   browser,
 }) => {
@@ -127,41 +146,20 @@ test("接管随数据通道：后台挂着不抢，切过去当帧画出、立�
           controlRequests.push(request.url());
       });
 
-    // The other device opens the second tab: takes control of t8 at its pane size.
-    // The pane header can echo core's initial size before the take lands, so also wait for the PTY to leave it (SIGO-305).
+    // The first claim may relayout by one column after the initial size.
     const initial = await ptyB();
     await openSpace(local, other);
     await selectTab(other, "乙");
-    await expect
-      .poll(async () => {
-        const grid = (await ptyB()).join();
-        return grid !== initial.join() && grid === (await paneGrid(other))?.join();
-      })
-      .toBe(true);
-    // The first take can land at a provisional pane grid that the other device's next relayout corrects by one column; sample only
-    // after the PTY has held one size for a while so the later re-take is compared against the settled grid.
-    let settled = "";
-    await expect
-      .poll(
-        async () => {
-          const grid = (await ptyB()).join();
-          const stable = grid === settled && grid === (await paneGrid(other))?.join();
-          settled = grid;
-          return stable;
-        },
-        { intervals: [500] },
-      )
-      .toBe(true);
-    const otherGrid = await ptyB();
+    const initialOtherGrid = await settledPaneGrid(other, ptyB, initial);
 
-    // This device (page) peeks at the second tab then returns to the first tab: t8 stays in a background tab.
+    // This device peeks at the second tab, then leaves it in the background.
     await openSpace(local, page);
     await selectTab(page, "乙");
-    await expect.poll(async () => (await ptyB()).join() !== otherGrid.join()).toBe(true);
+    await expect.poll(async () => (await ptyB()).join() !== initialOtherGrid.join()).toBe(true);
+    const foregroundGrid = await ptyB();
     await selectTab(page, "甲");
-    // The other device regains attention and takes control of t8 back.
-    await attend(other);
-    await expect.poll(ptyB).toEqual(otherGrid);
+    await other.getByRole("region", { name: "Terminal screen" }).click();
+    const otherGrid = await settledPaneGrid(other, ptyB, foregroundGrid);
 
     // AC3: Background-mounted t8 does not resize PTY or steal input control: resizing this window or refocusing it does not count as attention on t8.
     const backgroundTakes = await takesOf(page, "t8");
@@ -210,8 +208,8 @@ test("接管随数据通道：后台挂着不抢，切过去当帧画出、立�
     const ptyAfter = Date.now() - typedAt;
     const pageGrid = await ptyB();
 
-    // AC4: Both sides alternate attention. Each time only the newly focused side takes control once; the displaced side shows a banner and its pane shrinks,
-    // without stealing control back, and PTY dimensions remain steady between attention shifts.
+    // AC4: Foregrounding a window is passive. Each deliberate screen click takes control once,
+    // and the displaced side shows a banner without stealing control back.
     // Pane height may change with banners like "Observing": compare against the title bar dimensions of whichever side gained attention.
     const rounds: { who: string; grid: Grid; takes: [number, number]; winches: string[] }[] = [];
     let previous = pageGrid;
@@ -223,6 +221,9 @@ test("接管随数据通道：后台挂着不抢，切过去当帧画出、立�
         const before: [number, number] = [await takesOf(page, "t8"), await takesOf(other, "t8")];
         const winchesBefore = (await probeB()).winches ?? 0;
         await attend(device);
+        expect(await holdsSteady(ptyB, previous, 500)).toBe(true);
+        expect([await takesOf(page, "t8"), await takesOf(other, "t8")]).toEqual(before);
+        await device.getByRole("region", { name: "Terminal screen" }).click();
         await expect
           .poll(async () => {
             const pty = await ptyB();
@@ -259,7 +260,7 @@ test("接管随数据通道：后台挂着不抢，切过去当帧画出、立�
 
     // After the other side takes control and moves t8 to the background (its lease suspends, so this side sees no holder): resizing this window only changes pane size,
     // which is not attention and must not resize the terminal held in the other side's background.
-    await attend(other);
+    await other.getByRole("region", { name: "Terminal screen" }).click();
     // Take control waits for the frame after banner dismissal: first wait for PTY to leave this side's dimensions, then verify it matches the other side's title bar.
     await expect
       .poll(async () => {

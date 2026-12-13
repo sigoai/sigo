@@ -12,6 +12,9 @@ export {
 } from "./application/access.ts";
 export {
   SESSION_LIFETIME_SECONDS,
+  checkAccessStorage,
+  readTrustedDeviceCount,
+  validateStoredDeviceTrust,
   type RevocationCascade,
 } from "./infrastructure/access-database.ts";
 export { accessSessionCookie } from "./infrastructure/access-session-cookie.ts";
@@ -26,3 +29,4 @@ export {
   readLocalCredential,
   type LocalCredential,
 } from "./infrastructure/local-owner.ts";
+export { AccessSessionView, type AccessSessionViewRow } from "./infrastructure/session-view.ts";

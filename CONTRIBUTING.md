@@ -20,7 +20,7 @@ pnpm install --frozen-lockfile
 
 ## Repository layout
 
-- `apps/` — runnable applications (`web`, `desktop`, `mobile`, `companion`, `relay`)
+- `apps/` — runnable applications (`web`, `desktop`, `mobile`, `host-daemon`, `relay`)
 - `contexts/` — domain contexts holding domain rules, contracts, and projections (`access`, `accounts`, `connectivity`, `environment`, `layout`, `notifications`, `relay`, `terminals`)
 - `packages/` — React-free shared libraries (`design-tokens`, `brand`, `terminal-vt`, `terminal-renderer`, `terminal-view`, etc.)
 - `tooling/` — quality gates, custom lint rules, design harness, dev server CLI, benchmarks, and Playwright/Vitest test suites
@@ -30,7 +30,7 @@ Before changing domain state ownership or adding cross-context APIs, read [GLOSS
 
 ## Local development
 
-Start the everyday development stack (Companion + Vite HMR in your browser):
+Start the everyday development stack (Host daemon + Vite HMR in your browser):
 
 ```sh
 pnpm dev
@@ -40,7 +40,7 @@ Useful variants:
 
 - `pnpm dev --dev-core` — connect to a shared development `herdr-core` instead of your daily core (`pnpm dev:core status` / `pnpm dev:core stop` manages it)
 - `pnpm dev --isolated` — start against a temporary isolated `herdr-core`
-- `pnpm dev:desktop` — launch the Electron desktop shell against the local dev Companion and Vite server (needed when changing native menus, titlebar, tray, or preload bridges)
+- `pnpm dev:desktop` — launch the Electron desktop shell against the local dev Host daemon and Vite server (needed when changing native menus, titlebar, tray, or preload bridges)
 
 See [README.md](./README.md) for platform-specific setup (iOS/Android simulators, relay worker, and desktop packaging).
 
@@ -95,7 +95,7 @@ External contributors submit changes through PRs. Maintainers can also push dire
 1. **Discuss larger changes first**: For new features or architectural changes, open a GitHub Issue describing the problem and proposed direction before writing code.
 2. **Branch from `main`**: Create a focused branch for one logical change.
 3. **Write tests alongside your change**: Verify behavior through public interfaces and cover both success and failure/conflict paths.
-4. **Use Conventional Commits**: Format commit messages as `<type>(<scope>): <summary>` (for example, `feat(web): support terminal search wrap-around` or `fix(companion): handle empty layout snapshot`).
+4. **Use Conventional Commits**: Format commit messages as `<type>(<scope>): <summary>` (for example, `feat(web): support terminal search wrap-around` or `fix(host-daemon): handle empty layout snapshot`).
 5. **Verify locally**: Run `pnpm check` and any affected Playwright specs. Note in your PR description which checks ran and whether any platform-specific checks (such as real iOS/Android hardware or isolated `herdr-core`) were not run.
 6. **Keep PRs focused**: Avoid bundling unrelated refactors or formatting churn with functional changes.
 

@@ -22,7 +22,7 @@ Amber card pinned above the mobile Chat composer whenever an agent is blocked wa
 ## States
 
 - `platform`: desk / ios
-- `requestMode`: options / question / terminal (`question`: options with descriptions from Claude Code's question tool, decision 0119)
+- `requestMode`: options / question / terminal / approval / approval-expired / approval-unavailable
 - `settled`: true / false
 
 Derived from whether `options` is passed: `terminal` when option text is unavailable, `options` once structured options arrive (SIGO-320).
@@ -30,6 +30,10 @@ Derived from whether `options` is passed: `terminal` when option text is unavail
 A Chat bridge's permission request ([0106](../../../../../../docs/design/decisions/0106-bridge-permission-card.md)) uses `options` mode with the protocol's options and draws the tool it asks about as its Chat `ChatToolRow` between the question and the options, open to an edit's change and without a status mark.
 
 `settled` turns the card neutral (`fill-faint`, `line-hair` ring) and replaces the options with who answered and the chosen answer, for example `Answered on iPhone · just now` with a `status-done` check; the card then leaves (decision [0092](../../../../../../docs/design/decisions/0092-request-card-answered-elsewhere.md)).
+
+## Operation approvals
+
+The Inbox places `OperationApprovalCard` under Needs you. The neutral card shows the requested action, agent, originating Computer, and target. Pending Requests offer Decline and Approve. After a decision, the status remains visible briefly across clients. Expired and unavailable Requests show their status in the same position. The Host daemon owns the decision and the resulting operation.
 
 ## Props mapping
 

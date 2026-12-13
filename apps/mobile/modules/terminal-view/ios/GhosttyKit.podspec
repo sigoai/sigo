@@ -1,0 +1,21 @@
+# Originally vendored from https://github.com/Lakr233/libghostty-spm (MIT).
+# This pod consumes the locally prepared GhosttyKit.xcframework.
+# See ../README.md and apps/mobile/scripts/prepare-ghostty.mjs.
+Pod::Spec.new do |s|
+  s.name    = 'GhosttyKit'
+  s.version = '1.2.11'
+  s.summary = "Ghostty's libghostty C API for Apple platforms (vendored by expo-libghostty)."
+  s.author  = { 'Lakr233' => 'https://github.com/Lakr233' }
+  s.homepage = 'https://github.com/Lakr233/libghostty-spm'
+  s.license  = { :type => 'MIT', :file => 'vendor/LICENSE-libghostty-spm.txt' }
+  s.source   = { :git => 'https://github.com/arcboxlabs/expo-libghostty.git' }
+  s.static_framework = true
+
+  s.ios.deployment_target = '15.1'
+  s.swift_version = '6.0'
+
+  s.source_files = 'vendor/GhosttyKit/**/*.swift'
+  s.vendored_frameworks = 'vendor/Frameworks/GhosttyKit.xcframework'
+  s.libraries = 'c++'
+  s.resource_bundles = { 'GhosttyKit_privacy' => 'privacy/GhosttyKit/PrivacyInfo.xcprivacy' }
+end

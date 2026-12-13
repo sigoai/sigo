@@ -20,7 +20,7 @@ import {
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 import { openDeviceRecords } from "./records-channel.ts";
 
-// G7 (SIGO-115): Viewer presence. Environment (Companion) aggregates "terminal address -> who is observing"
+// G7 (SIGO-115): Viewer presence. Environment (Host daemon) aggregates "terminal address -> who is observing"
 // from visible mounts on the data channel and delivers it with control records, where each mount sees observers
 // other than itself. Local workbench (Local owner, shared identity with desktop windows) appears to devices as
 // "This computer" (ADR-0014). Devices open data channels in Node via the E2EE tunnel (same pattern as control-holder.spec),
@@ -187,7 +187,7 @@ test("本机工作台：手机打开 Space 里的终端后标签栏写「Ada 的
     const phone = await createDevice();
     const session = await linked.trust(phone, { name: "Ada 的 iPhone", kind: "phone" });
     await page.setViewportSize({ width: 1440, height: 900 });
-    // Local workbench: local page on the same Companion with Local owner identity.
+    // Local workbench: local page on the same Host daemon with Local owner identity.
     const workbench = await linked.signInLocal(page);
     await page.goto(workbench);
     await expect(page.locator('[data-slot="pane-card"]')).toHaveCount(2, { timeout: 20_000 });
@@ -268,8 +268,8 @@ test("桌面：渲染进程离开终端页后释放挂载，手机看到的在�
     const phone = await createDevice();
     const session = await linked.trust(phone, { name: "Ada 的 iPhone", kind: "phone" });
 
-    // Swap to the Desktop-managed Companion (same state directory and account link) and wait for it to reconnect to Relay.
-    await linked.companion.stop();
+    // Swap to the Desktop-managed Host daemon (same state directory and account link) and wait for it to reconnect to Relay.
+    await linked.hostDaemon.stop();
     app = await launchDesktop(root, linked.site.service.origin);
     const target = linked.target;
     await expect(async () => {

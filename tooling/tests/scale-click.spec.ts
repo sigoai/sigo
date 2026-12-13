@@ -588,7 +588,7 @@ test("真实规模（63 个常挂终端）：Inbox / Space / Tab / 命令面板�
         .getByRole("button", { name: "Jump to terminal or Space" })
         .click();
       const palette = page.getByRole("dialog", { name: "Command palette" });
-      const input = palette.getByPlaceholder("Search terminals, Spaces, or commands");
+      const input = palette.getByPlaceholder("Search or run a command");
       await input.fill(query);
       await page.waitForTimeout(400);
       const option = palette.getByRole("option", { name: new RegExp(`^${query}`) }).first();

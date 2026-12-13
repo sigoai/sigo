@@ -21,6 +21,7 @@ import { PlanAndUsagePanel } from "./plan-and-usage.tsx";
 import {
   closeSettingsLink,
   resolveSection,
+  SETTINGS_SECTION_LABELS,
   settingsLink,
   settingsParamSchema,
   settingsSections,
@@ -32,15 +33,6 @@ import { WebSettingsAccount } from "./web-settings-account.tsx";
 // Settings dialog: overlays the workbench with section navigation on the left and the active section on the right;
 // open state and active section are driven by the `settings` query param (see settings-links.ts). Shared across
 // desktop and Web; on narrow viewports it fills the screen with a top navigation bar. Changes apply immediately with no Save button.
-
-const LABELS: Record<SettingsSection, string> = {
-  general: "General",
-  appearance: "Appearance",
-  keyboard: "Shortcuts",
-  account: "Account and devices",
-  plan: "Plan and usage",
-  tokens: "Personal access tokens",
-};
 
 function CloseIcon() {
   return (
@@ -149,7 +141,7 @@ export function DeskSettingsNav({
               : "text-fg-muted hover:bg-fill-hover",
           )}
         >
-          {LABELS[item]}
+          {SETTINGS_SECTION_LABELS[item]}
         </Link>
       ))}
     </nav>
@@ -265,7 +257,9 @@ function OpenSettingsDialog({
             data-slot="settings-header"
             className="flex flex-none items-center gap-3 pt-3 pr-3 pb-1 pl-8 max-sm:pl-4"
           >
-            <h2 className="m-0 flex-1 text-body-lg font-bold">{LABELS[section]}</h2>
+            <h2 className="m-0 flex-1 text-body-lg font-bold">
+              {SETTINGS_SECTION_LABELS[section]}
+            </h2>
             <DialogClose asChild>
               <Button
                 type="button"

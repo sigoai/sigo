@@ -236,7 +236,7 @@ describe("FilesRail offline last-known tree & auto-refresh", () => {
       expect(saved?.expandedPaths).toContain("src");
     });
 
-    // Transition computer offline (simulating Companion disconnect).
+    // Transition computer offline (simulating Host daemon disconnect).
     act(() => {
       channel.setState({ status: "reconnecting", endReason: undefined });
     });
@@ -281,7 +281,7 @@ describe("FilesRail offline last-known tree & auto-refresh", () => {
     expect(channel.readFile).not.toHaveBeenCalled();
     expect(onPeekFile).not.toHaveBeenCalled();
 
-    // Computer comes back online with a new Companion root handle and newly created files.
+    // Computer comes back online with a new Host daemon root handle and newly created files.
     generation = 2;
     act(() => {
       channel.setState({ status: "open", endReason: undefined });

@@ -4,6 +4,7 @@ directories:
   output: ../../.scratch/desktop-package
 files:
   - dist/**/*
+  - "!dist/host-daemon-release/**"
   # Include only compiled artifacts and package metadata for workspace dependencies, excluding source, caches, and local config.
   - "!**/node_modules/@sigo/*/!(dist|package.json|LICENSE*|node_modules){,/**}"
   # quickjs-wasi ships unused WebAssembly extensions with a .so suffix that trigger electron-builder smartUnpack into app.asar.unpacked.
@@ -24,7 +25,12 @@ mac:
   category: public.app-category.developer-tools
   hardenedRuntime: true
   artifactName: "Sigo-${version}-mac-${arch}.${ext}"
+  extraResources: &host-daemon-runtime
+    - from: dist/host-daemon-release
+      to: host-daemon
   signIgnore:
+    # Preserve the standalone runtime's notarized signature and Bun entitlements.
+    - "/Resources/host-daemon/sigo$"
     # Chromium's locale data is sealed by the framework signature.
     - 'Electron Framework\.framework/(?:Versions/[^/]+/)?Resources/[^/]+\.lproj/locale\.pak$'
   notarize: true
@@ -39,6 +45,7 @@ nsis:
   oneClick: true
   perMachine: false
 linux:
+  extraResources: *host-daemon-runtime
   target: AppImage
   executableName: sigo
   category: Development

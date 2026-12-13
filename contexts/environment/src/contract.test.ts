@@ -1,21 +1,21 @@
 import { describe, expect, test } from "vitest";
 
-import { coreDisplayName, describeCompanionHolder, normalizeComputerName } from "./contract.ts";
+import { coreDisplayName, describeHostDaemonHolder, normalizeComputerName } from "./contract.ts";
 
-describe("describeCompanionHolder", () => {
+describe("describeHostDaemonHolder", () => {
   test("formats desktop and CLI holders in English with an en-US 24-hour timestamp", () => {
     const startedAt = Date.UTC(2026, 11, 4, 15, 7, 9);
 
-    const desktop = describeCompanionHolder({ host: "desktop", pid: 4242, startedAt });
-    expect(desktop.headline).toBe("Companion running via desktop app");
+    const desktop = describeHostDaemonHolder({ host: "desktop", pid: 4242, startedAt });
+    expect(desktop.headline).toBe("Computer service running via desktop app");
     expect(desktop.detail).toMatch(
       /^Desktop app \(PID 4242, since \d{1,2}\/\d{1,2}\/2026, \d{2}:\d{2}:\d{2}\)$/,
     );
     expect(desktop.detail).not.toMatch(/\b(?:AM|PM)\b/i);
     expect(`${desktop.headline} ${desktop.detail}`).not.toMatch(/\p{Script=Han}/u);
 
-    const cli = describeCompanionHolder({ host: "cli", pid: 9001, startedAt });
-    expect(cli.headline).toBe("Companion running via CLI");
+    const cli = describeHostDaemonHolder({ host: "cli", pid: 9001, startedAt });
+    expect(cli.headline).toBe("Computer service running via CLI");
     expect(cli.detail).toMatch(
       /^CLI \(PID 9001, since \d{1,2}\/\d{1,2}\/2026, \d{2}:\d{2}:\d{2}\)$/,
     );

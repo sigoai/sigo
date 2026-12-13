@@ -1,4 +1,4 @@
-import type { BotApiTransport } from "@sigo/bots/client";
+import { botConversationRejection, type BotApiTransport } from "@sigo/bots/client";
 import {
   BOT_MODEL_NOT_READY_STATUS,
   type BotDecisionAnswer,
@@ -44,12 +44,30 @@ export function createWebBotTransport(client: EnvironmentClient): BotApiTranspor
   return {
     async postJson(path, body, signal) {
       const { proof, lease } = await workbenchProof(client, "bots", signal, { join: true });
-      return lease.api
-        .post(path, {
-          json: { ...proof, ...body },
-          ...(signal && { signal }),
-        })
-        .json();
+      try {
+        return await lease.api
+          .post(path, {
+            json: { ...proof, ...body },
+            ...(signal && { signal }),
+          })
+          .json();
+      } catch (error) {
+        if (error instanceof HTTPError) {
+          const response = error.response;
+          if (response.status === 404 || response.status === 409) {
+            const problem: unknown = await response
+              .clone()
+              .json()
+              .catch(() => undefined);
+            const code =
+              typeof problem === "object" && problem !== null && "error" in problem
+                ? problem.error
+                : undefined;
+            throw botConversationRejection(path, response.status, code) ?? error;
+          }
+        }
+        throw error;
+      }
     },
     async openStream(path, body, signal) {
       const { proof, lease } = await workbenchProof(client, "bots", signal, { join: true });
@@ -57,12 +75,13 @@ export function createWebBotTransport(client: EnvironmentClient): BotApiTranspor
         json: { ...proof, ...body },
         ...(signal && { signal }),
         timeout: false,
+        throwHttpErrors: false,
       });
     },
   };
 }
 
-/** Whether a send failed because Companion refused it: the Bot model is not `Ready` (ADR-0057). */
+/** Whether a send failed because Host daemon refused it: the Bot model is not `Ready` (ADR-0057). */
 export function isModelNotReadyRefusal(error: unknown): boolean {
   return error instanceof HTTPError && error.response.status === BOT_MODEL_NOT_READY_STATUS;
 }
@@ -134,6 +153,8 @@ export interface AccountBotEnvironmentInput {
 export function useAccountBots(
   environmentIds: readonly string[],
   envMeta: readonly AccountBotEnvironmentInput[] = [],
+  /** False reads cached catalogs only: no catalog stream or request starts (Command palette, ADR-0065). */
+  live = true,
 ) {
   const workbench = useWorkbench();
   const bridge = useDesktopBridge();
@@ -163,7 +184,7 @@ export function useAccountBots(
         avoidWake,
       });
     });
-  const { catalogs, entries } = useAccountBotQueries(targets);
+  const { catalogs, entries } = useAccountBotQueries(targets, live);
   const presenceByEnv = new Map<string, EnvironmentBotPresenceMeta>();
   const bots = targets.flatMap((target, index) => {
     const data = catalogs[index]?.data;

@@ -70,9 +70,9 @@ Next:
 
 1. On the Web or mobile sign-in screen, choose **Use self-hosted server** (or **Change server**) and enter `$R`. If anything is misconfigured, the screen reports why: invalid URL format, unreachable host, not a Sigo service, service-declared origin mismatch (check `SIGO_SERVICE_ORIGIN`), another Web origin required (check `SIGO_WEB_ORIGIN`), or no sign-in providers configured.
 2. Sign in with GitHub or Google.
-3. On your computer, run `SIGO_SERVICE_ORIGIN=$R sigo login`, confirm in your browser, and open the computer from **My computers** to view terminals.
+3. On your computer, run `SIGO_SERVICE_ORIGIN=$R sigo login`, confirm in your browser, accept the Computer link prompt, and open the computer from **My computers** to view terminals.
 
-Accounts and computers belong to a single service: switching services requires signing in again, and computers must run `sigo login` against the new service.
+Accounts and computers belong to a single service: switching services requires signing in again, and computers need to be unlinked and then linked to the new Service.
 
 ## Not supported
 

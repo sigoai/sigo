@@ -5,6 +5,8 @@ import { Component, useEffect, useState, type ReactNode } from "react";
 import { Appearance, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { nativeColorSchemeFor } from "../../platform/theme/themePreference.ts";
+import { appearancePreferenceStore } from "../../storage/preferences-storage.ts";
 import { IconButton, PillTabs, Segmented } from "../../ui/index.ts";
 import { chatEntries } from "./entries/chat.tsx";
 import { infraEntries } from "./entries/infra.tsx";
@@ -89,7 +91,11 @@ export function GalleryScreen({ onClose }: { readonly onClose: () => void }) {
   useEffect(() => {
     Appearance.setColorScheme(scheme);
   }, [scheme]);
-  useEffect(() => () => Appearance.setColorScheme("unspecified"), []);
+  useEffect(
+    () => () =>
+      Appearance.setColorScheme(nativeColorSchemeFor(appearancePreferenceStore.getState())),
+    [],
+  );
 
   return (
     <SafeAreaView testID={GALLERY_SCREEN_TEST_ID} edges={["top"]} style={styles.fill}>

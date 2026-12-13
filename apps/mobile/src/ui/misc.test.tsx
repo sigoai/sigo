@@ -15,6 +15,7 @@ vi.mock("react-native", () => ({
   Platform: { OS: "android", Version: 36 },
   Pressable: "Pressable",
   ScrollView: "ScrollView",
+  StyleSheet: { hairlineWidth: 0.5 },
   Text: "Text",
   View: "View",
   useWindowDimensions: () => ({ height: 800, width: 390 }),
@@ -33,6 +34,7 @@ vi.mock("../platform/theme/useThemeColors.ts", () => ({
     fgOnPrimary: "#000000",
     fgSubtle: "#777777",
     fgMuted: "#999999",
+    lineHair: "#333333",
   }),
 }));
 

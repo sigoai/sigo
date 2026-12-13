@@ -4,11 +4,11 @@ import { FILES_CHANNEL_PATH } from "@sigo/files/contract";
 import { isRelayId } from "@sigo/relay/contract";
 import { TERMINAL_RECORDS_PATH } from "@sigo/terminals/contract";
 
-// Request headers for the data channel loopback handshake (SIGO-289): when Companion is not managed
+// Request headers for the data channel loopback handshake (SIGO-289): when Host daemon is not managed
 // by Desktop (started from CLI or in dev mode), the page's data channel worker connects directly to
-// `/api/terminal/records` on Companion's local listener. The Local owner cookie stays in the main
+// `/api/terminal/records` on Host daemon's local listener. The Local owner cookie stays in the main
 // process and is never exposed to the page: the main process injects the cookie and the Origin
-// recognized by Companion (same as when forwarding HTTP over loopback) in webRequest for this single
+// recognized by Host daemon (same as when forwarding HTTP over loopback) in webRequest for this single
 // handshake. Terminal bytes then flow over WebSocket directly to the worker without passing through
 // the main process. Electron-free so unit tests call it directly.
 
@@ -19,21 +19,21 @@ const ALLOWED_STREAM_PATHS: ReadonlySet<string> = new Set([
   CONVERSATIONS_CHANNEL_PATH,
 ]);
 
-/** Whether a loopback socket path is one of Companion's stream channels (terminal records, Files, Chat). */
+/** Whether a loopback socket path is one of Host daemon's stream channels (terminal records, Files, Chat). */
 export function isStreamChannelPath(pathname: string): boolean {
   return ALLOWED_STREAM_PATHS.has(pathname);
 }
 
-/** Current Local owner session cookie (`name=value`) for the window and the origin of its Companion. */
+/** Current Local owner session cookie (`name=value`) for the window and the origin of its Host daemon. */
 export interface RecordsOwner {
   cookie: string;
   origin: URL;
 }
 
 /**
- * Handshake from the workbench to the current Companion data channel: returns headers with cookie
+ * Handshake from the workbench to the current Host daemon data channel: returns headers with cookie
  * and Origin injected; returns undefined for any other request so the caller cancels it.
- * Only accepts literal `ws://<companion-host:port>/api/terminal/records` without query or credentials.
+ * Only accepts literal `ws://<loopback-host:port>/api/terminal/records` without query or credentials.
  */
 export function recordsHandshakeHeaders(
   request: { url: string; requestHeaders: Readonly<Record<string, string>> },

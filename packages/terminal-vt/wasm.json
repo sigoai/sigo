@@ -1,9 +1,5 @@
 {
   "release": "terminal-vt-v0.3.3",
-  "ghosttyCommit": "1e5cdb865807abc990181efb8ebfa9122955cce2",
-  "searchExtensionSha256": "78d4f4ab9648f93806b75f8a5e740dc914a08012906fdc587b76cb83ed084c16",
-  "kittyExtensionSha256": "3d80bbecc20d23129309de040953a1093771877cc2fccc72e846d772b0b33230",
-  "outputCwdExtensionSha256": "6237178547d9db38f46299fe440f9de78a7490de288bd7dcb449a2db80d4ad23",
-  "wasmExtensionSha256": "5f415408b4d65051a4d7cb11a5b870dcce11d4b7de6e097868ef752c180d49b5",
+  "buildInputsSha256": "412b76e887ba96cb1513acd24a4749d9d70a1db613f7071d22b12c4fee8cc1ab",
   "sha256": "584aa70ee160334a0d34187a56c8c39bb206fc0f079e19c4282057af372080ba"
 }

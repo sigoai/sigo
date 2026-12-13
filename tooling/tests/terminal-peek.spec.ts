@@ -798,9 +798,7 @@ test("keeps a compact parent link when the parent has no Inbox entry", async ({ 
     async ({ page }) => {
       await page.getByRole("button", { name: "Jump to terminal or Space" }).click();
       const palette = page.getByRole("dialog", { name: "Command palette" });
-      await palette
-        .getByPlaceholder("Search terminals, Spaces, or commands")
-        .fill("unlisted-child");
+      await palette.getByPlaceholder("Search or run a command").fill("unlisted-child");
       await palette.getByRole("option", { name: /^unlisted-child/ }).click();
       const peek = page.getByRole("dialog", { name: "unlisted-child peek" });
       const parent = peek.getByRole("link", { name: "from …9", exact: true });

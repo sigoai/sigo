@@ -2,7 +2,7 @@
   "name": "@sigo/dev",
   "version": "0.0.0",
   "private": true,
-  "description": "开发入口：pnpm dev（共享开发 core + Companion + Vite 热更新）与 pnpm dev:core。",
+  "description": "Development entrypoints for the shared core, Host daemon, and Vite hot reload.",
   "type": "module",
   "scripts": {
     "test": "vitest run",
@@ -11,8 +11,9 @@
   "dependencies": {
     "@sigo/access": "workspace:*",
     "@sigo/accounts": "workspace:*",
-    "@sigo/companion": "workspace:*",
+    "@sigo/cli": "workspace:*",
     "@sigo/environment": "workspace:*",
+    "@sigo/host-daemon": "workspace:*",
     "vite": "8.3.8",
     "zod": "^4.6.7"
   },

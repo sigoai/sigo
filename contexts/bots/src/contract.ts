@@ -126,6 +126,8 @@ export {
   botModelReadinessSchema,
   BOT_AGENT_DRIVERS,
   BOT_API_PATHS,
+  BOT_CONVERSATION_PROTOCOL_VERSION,
+  BOT_CONVERSATION_VERSION_MISMATCH,
   BOT_DOCUMENT_KINDS,
   BOT_ID_PATTERN,
   BOT_RUNTIME_TARGETS,
@@ -275,3 +277,10 @@ export {
   type UpdateBotTaskRequest,
   type UpdateBotTaskResponse,
 } from "./contract/schemas.ts";
+
+export {
+  botConversationPaletteItems,
+  botPaletteItems,
+  OPEN_BOT_COMMAND,
+  OPEN_BOT_CONVERSATION_COMMAND,
+} from "./contract/palette-items.ts";

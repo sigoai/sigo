@@ -1,0 +1,41 @@
+import type { ItemKind, ItemRef } from "./item-ref.ts";
+import type { PaletteItemStatus } from "./ranking.ts";
+
+/** Extra row information shown beside a Palette item's title. */
+export interface PaletteItemAccessories {
+  /** Canonical agent state (`Needs you`, `In progress`, `Done`, `Idle`, `Error`). */
+  readonly agentState?: PaletteItemStatus;
+  /** Item comes from an offline computer's last authorized snapshot. */
+  readonly offline?: boolean;
+  /** Effective shortcut labels for the item's primary Command. */
+  readonly shortcut?: readonly string[];
+  /** Why the item's primary Command cannot run now (for example `Computer offline`); the row is disabled. */
+  readonly unavailable?: string;
+}
+
+/** Anything the Command palette can find (ADR-0065); projected by the owning context. */
+export interface PaletteItem {
+  readonly ref: ItemRef;
+  readonly title: string;
+  readonly subtitle?: string;
+  readonly accessories?: PaletteItemAccessories;
+  /** Text the matcher searches besides the title (for example computer or Space name). */
+  readonly searchTerms: readonly string[];
+  /** Id of the Command that `Enter` runs on this item. */
+  readonly primaryCommand: string;
+  /**
+   * Id of the Command that opens this item in another place (new window, right pane) with `Cmd+Enter`.
+   * Shown only while that Command is available for the item; never falls back to the primary Command.
+   */
+  readonly alternateCommand?: string;
+  /** Whether `Tab` can go inside this item (for example a Space's tabs and terminals). */
+  readonly enterable: boolean;
+}
+
+/**
+ * Narrows what the palette lists: a kind of Palette item, or a container item
+ * such as a Space. The palette's back stack is a stack of Scopes.
+ */
+export type Scope =
+  | { readonly kind: "items"; readonly itemKind: ItemKind }
+  | { readonly kind: "inside"; readonly container: ItemRef };

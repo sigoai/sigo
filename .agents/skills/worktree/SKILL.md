@@ -50,7 +50,7 @@ Behavior:
 4. Fails immediately without overwriting if the directory already exists, the branch is already checked out, the branch name is invalid, or `.worktrees/` is not gitignored.
 5. Refuses to create a worktree from inside a linked worktree (must run from the primary checkout).
 6. Copies gitignored `.env*` and `.dev.vars` files from the primary checkout (excluding `.env.example`, `node_modules`, `.worktrees`, and `.scratch`) without overwriting existing target files.
-7. Does not run `pnpm install`, start core/Companion, or touch other worktrees.
+7. Does not run `pnpm install`, start core/Host daemon, or touch other worktrees.
 
 After creation, install dependencies (`pnpm install --frozen-lockfile`) and verify with `pnpm check`.
 
@@ -69,7 +69,7 @@ git -C <path> rev-parse --show-toplevel
 
 ## Parallel Development Across Worktrees (`pnpm dev`)
 
-After running `pnpm install` inside a worktree, run `pnpm dev` from its root. Each worktree runs its own Companion and Vite HMR server. By default `pnpm dev` connects to the developer's daily `herdr-core` (`default` session); **agents starting dev instances must pass `--dev-core`** to connect to the shared development core (`sigo-dev` under `~/.sigo-dev`) rather than touching the daily core:
+After running `pnpm install` inside a worktree, run `pnpm dev` from its root. Each worktree runs its own Host daemon and Vite HMR server. By default `pnpm dev` connects to the developer's daily `herdr-core` (`default` session); **agents starting dev instances must pass `--dev-core`** to connect to the shared development core (`sigo-dev` under `~/.sigo-dev`) rather than touching the daily core:
 
 ```sh
 pnpm dev                    # connects to daily core (errors if not running) and opens browser
@@ -82,8 +82,8 @@ pnpm dev:core stop          # stops the shared dev core
 ```
 
 - Per-worktree state lives in `.scratch/dev/state` (gitignored), giving each worktree independent access state, inbox marks, local credentials, and single-instance locks.
-- Vite picks the first free port starting at `5173`, Companion uses an OS-assigned port, and local-owner cookie names include a hash of the state directory so multiple instances coexist in one browser without logging each other out.
-- Ctrl+C stops only that instance's Companion, Vite, and (if `--isolated`) isolated core.
+- Vite picks the first free port starting at `5173`, Host daemon uses an OS-assigned port, and local-owner cookie names include a hash of the state directory so multiple instances coexist in one browser without logging each other out.
+- Ctrl+C stops only that instance's Host daemon, Vite, and (if `--isolated`) isolated core.
 - Formal acceptance verification still uses a fresh isolated core per `verify-web` / `verify-desktop`, not `--dev-core`.
 
 ### Signed-in Desktop for agents (`pnpm dev:desktop --agent`)
@@ -100,7 +100,7 @@ pnpm dev:desktop --agent --dev-core
 - Wait for the single `READY` line, then attach over CDP (for example Playwright `chromium.connectOverCDP(cdp)`); the workbench page is `sigo-local://workbench/`.
 - Service defaults to staging; set `SIGO_SERVICE_ORIGIN` (shell or `.env.local`; the shell wins) to target another Service, such as a local Miniflare Service.
 - Each worktree has its own state dir (`.scratch/dev/state`), so its own Environment id and key, and it appears in "My computers" as a separate computer named after the worktree directory.
-- The token stays in the Desktop main-process memory: it is not written to the session file, logs, or the `READY` line, and Companion, Vite, and the renderer never receive it. Revoke it in Settings when done.
+- The token stays in the Desktop main-process memory: it is not written to the session file, logs, or the `READY` line, and Host daemon, Vite, and the renderer never receive it. Revoke it in Settings when done.
 - A missing, malformed, or rejected token prints an `ERROR` line and the command exits non-zero; a token expiring within 7 days prints a `WARN` line before `READY`.
 - Packaged Sigo ignores `--agent` and `SIGO_TOKEN`.
 - `worktree-manager.sh remove` unlinks this computer from the account before deleting the worktree (see Removing a Worktree), so repeated agent worktrees do not fill the account's computer quota.

@@ -240,7 +240,7 @@ describe("conversations client", () => {
     expect(other.getState(REF)).toEqual({ status: "closed", reason: "protocol_error" });
   });
 
-  it("settles a request an older Companion does not know, and skips messages from a newer one", async () => {
+  it("settles a request an older Host daemon does not know, and skips messages from a newer one", async () => {
     const events: { current?: ConversationsTransportEvents } = {};
     const client = createConversationsClient({
       connect: (next) => {
@@ -385,7 +385,7 @@ describe("conversations client", () => {
     );
     expect(client.getState(REF).status).toBe("open");
 
-    // Companion restarts: the transport closes, the view reloads, and a new connection reopens the conversation.
+    // Host daemon restarts: the transport closes, the view reloads, and a new connection reopens the conversation.
     connections[0].close();
     expect(client.getState(REF).status).toBe("loading");
     await vi.waitFor(() => expect(sent[1]).toHaveLength(1));

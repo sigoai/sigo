@@ -74,6 +74,18 @@ export function takeSearchParam(name: string): string | null {
   return value;
 }
 
+/** Consume a single fragment parameter and preserve the rest of the URL. */
+export function takeHashParam(name: string): string | null {
+  const url = new URL(window.location.href);
+  const params = new URLSearchParams(url.hash.slice(1));
+  const value = params.get(name);
+  if (value === null) return null;
+  params.delete(name);
+  url.hash = params.toString();
+  window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+  return value;
+}
+
 /**
  * Consume the URL hash fragment (`#...`) and strip it immediately via `history.replaceState`
  * so short-lived OAuth codes never remain in browser history or screenshots.

@@ -1,4 +1,4 @@
-// Compiled together with TerminalIMEGeometry.swift from the expo-libghostty patch to print JSON for fixed cases,
+// Compiled together with TerminalIMEGeometry.swift from the local terminal view to print JSON for fixed cases,
 // which ime-geometry.test.mjs compares against hand-calculated expected values.
 #if canImport(CoreGraphics)
     import CoreGraphics

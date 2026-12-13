@@ -14,7 +14,7 @@ import {
 import { MissingService } from "./account-states.tsx";
 import { selectedService } from "./service-choice.ts";
 
-// Confirmation page for `sigo login` (route `/device?user_code=`): user verifies the code shown in the terminal and approves or denies.
+// Confirmation page for `sigo computer link --device-code` (route `/device?user_code=`): user verifies the code shown in the terminal and approves or denies.
 // Shares the narrow column layout from WebPair and the top bar from WebEnvironments (design README "Connection & Account").
 
 function Finished({ title, children }: { title: string; children: string }) {
@@ -62,7 +62,7 @@ function Confirmation({
   if (decision.isSuccess)
     return decision.variables === "approve" ? (
       <Finished title="Confirmed">
-        Return to your terminal. sigo login will finish automatically.
+        Return to your terminal. sigo computer link --device-code will finish automatically.
       </Finished>
     ) : (
       <Finished title="Denied">This computer will not be linked to your account.</Finished>
@@ -72,7 +72,7 @@ function Confirmation({
       <Finished title={review.data ? "Device code already used" : "Device code expired"}>
         {review.data
           ? "This device code has already been confirmed or denied."
-          : "This device code has expired or is invalid. Run sigo login again on your computer."}
+          : "This device code has expired or is invalid. Run sigo computer link --device-code again on your computer."}
       </Finished>
     );
   return (
@@ -80,8 +80,8 @@ function Confirmation({
       <div className="flex flex-col gap-2 text-center">
         <h1 className="m-0 text-headline font-semibold">Confirm sign-in for this computer</h1>
         <p className="m-0 text-body-lg">
-          The computer running sigo login will be linked to {accountName}'s account. First confirm
-          the device code shown in the terminal:
+          The computer running sigo computer link --device-code will be linked to {accountName}'s
+          account. First confirm the device code shown in the terminal:
         </p>
       </div>
       <p
@@ -147,7 +147,8 @@ function DeviceConfirmPage({
           <Confirmation service={service} userCode={userCode} accountName={accountName} />
         ) : (
           <Finished title="Device code expired">
-            This device code has expired or is invalid. Run sigo login again on your computer.
+            This device code has expired or is invalid. Run sigo computer link --device-code again
+            on your computer.
           </Finished>
         )}
       </main>

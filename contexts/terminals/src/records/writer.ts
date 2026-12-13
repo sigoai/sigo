@@ -51,6 +51,14 @@ class Writer {
   }
   time(value: number) {
     if (!Number.isFinite(value) || value <= 0) outOfRange("write time");
+    this.#f64(value);
+  }
+  cursor(id: string, offset: number) {
+    if (!id || !Number.isSafeInteger(offset) || offset < 0) outOfRange("resume cursor");
+    this.str(id);
+    this.#f64(offset);
+  }
+  #f64(value: number) {
     const part = new Uint8Array(8);
     new DataView(part.buffer).setFloat64(0, value, true);
     this.#push(part);
@@ -117,8 +125,17 @@ function writeFields(writer: Writer, record: TerminalRecord) {
       writer.str(reference.data.environmentId);
       writer.str(reference.data.coreId);
       writer.str(reference.data.address);
+      if (record.resume) {
+        const cursor = record.resume.cursor;
+        writer.u8(cursor ? 1 : 0);
+        if (cursor) writer.cursor(cursor.id, cursor.offset);
+      }
       return;
     }
+    case "resume_started":
+      writer.cursor(record.id, record.offset);
+      writer.u8(record.snapshot ? 1 : 0);
+      return;
     case "unmount":
     case "mounted":
       return;
@@ -254,7 +271,14 @@ export function encodeTerminalRecord(record: TerminalRecord): Uint8Array<ArrayBu
     record.writtenAt !== undefined
   )
     writer.u8(0x4a);
-  else writer.u8(TYPE_CODES[record.kind]);
+  else
+    writer.u8(
+      record.kind === "mount" && record.resume
+        ? 0x0e
+        : record.kind === "take" && record.resume
+          ? 0x0f
+          : TYPE_CODES[record.kind],
+    );
   writeFields(writer, record);
   return writer.finish();
 }

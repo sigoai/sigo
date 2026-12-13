@@ -773,8 +773,13 @@ export const COLOR_TOKENS: Readonly<Record<ColorTokenName, ColorToken>> = {
     ),
   },
   "fill-switch-on": {
-    usage: "Switch track when on. Follows the accent.",
-    values: same(ref("accent")),
+    usage:
+      "Switch track when on. Follows system green (status-done) on iOS (IOSSettings board / HIG) and accent on Web and Android.",
+    values: modes(
+      [ref("accent"), ref("accent")],
+      [ref("status-done"), ref("status-done")],
+      [ref("accent"), ref("accent")],
+    ),
   },
   "fill-switch-thumb": {
     usage: "White thumb of system controls, white in every scheme.",

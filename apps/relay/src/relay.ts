@@ -100,7 +100,7 @@ async function route(request: Request, env: RelayEnv): Promise<Response> {
     return admitBrowser(request, environmentRoute, protocols, env, db);
   }
 
-  // Companion and the tunnels it opens carry no shared secret: Companion answers the challenge with its registered Environment key, and tunnel IDs are sent only to verified connections.
+  // Host daemon and the tunnels it opens carry no shared secret: Host daemon answers the challenge with its registered Environment key, and tunnel IDs are sent only to verified connections.
   if (protocols.length !== 1) return new Response(null, { status: 426 });
   const relay = env.ENVIRONMENT_RELAY.getByName(environmentRoute.id);
   if (environmentRoute.role === "tunnel") return relay.fetch(request);

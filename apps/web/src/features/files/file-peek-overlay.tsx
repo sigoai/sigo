@@ -203,7 +203,7 @@ function FilePeekOverlayOpen({
     priority: "peek",
   });
 
-  // Notify Companion while this file is open in Peek so remote 2 s polling watches it (ADR-0038, SIGO-427).
+  // Notify Host daemon while this file is open in Peek so remote 2 s polling watches it (ADR-0038, SIGO-427).
   useEffect(() => {
     return channelClient.trackOpenFile?.(target.rootHandle, target.path);
   }, [channelClient, target.rootHandle, target.path]);

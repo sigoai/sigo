@@ -5,7 +5,7 @@ import { type DeviceSigner, type EnvironmentReply } from "./connection.ts";
 import { AccessRefused, ApprovalPending, joinEnvironment } from "./join.ts";
 
 // Join environment (ADR-0002): a Trusted device connects with its own key via /api/connect; an untrusted device gets a one-time grant signed via Relay
-// and redeems it inside the encrypted tunnel with a possession proof for the `grant` purpose. The environment stub replies per Companion's HTTP contract.
+// and redeems it inside the encrypted tunnel with a possession proof for the `grant` purpose. The environment stub replies per Host daemon's HTTP contract.
 
 const CHALLENGE = "c".repeat(43);
 const device: DeviceSigner = {

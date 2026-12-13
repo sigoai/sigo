@@ -1,6 +1,7 @@
 import type { ApprovalStatus } from "@sigo/access/contract";
 import {
   createEnvironmentProjectionStore,
+  EnvironmentUpdateRequired,
   createProjectionRegistry,
   DEFAULT_APPROVAL_POLL_MS,
   type EnvironmentProjectionStore,
@@ -30,8 +31,9 @@ export interface MobileEnvironmentProjectionState {
   readonly waiting: WaitingApproval | undefined;
   readonly refusal: ComputerRefusal | undefined;
   readonly transport: ClientTransportScope;
-  /** Companion is reachable but the local core is unavailable (503 `core_unavailable`); attribute to `local_core` and keep retrying with backoff. */
+  /** Host daemon is reachable but the local core is unavailable (503 `core_unavailable`); attribute to `local_core` and keep retrying with backoff. */
   readonly coreUnavailable: boolean;
+  readonly updateMessage?: string;
   readonly updatedAt: number;
   readonly disconnectedAt: number | undefined;
   readonly recoveries: number;
@@ -97,6 +99,7 @@ export function toMobileProjection(
         ? "reconnecting"
         : state.transportScope,
     coreUnavailable: state.coreUnavailable,
+    ...(state.error instanceof EnvironmentUpdateRequired && { updateMessage: state.error.message }),
     updatedAt: state.updatedAt,
     disconnectedAt: state.disconnectedAt || undefined,
     recoveries: state.recoveries,

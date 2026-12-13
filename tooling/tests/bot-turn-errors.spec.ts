@@ -39,7 +39,7 @@ test.describe("Bot turn Error cards (SIGO-635)", () => {
     const fakeBin = join(root, "fake-bin");
     mkdirSync(fakeBin, { recursive: true });
     writeFileSync(join(fakeBin, "codex"), FAKE_CODEX, { mode: 0o755 });
-    // Companion's HOME is `root`; each login shell reads one of these profiles.
+    // Host daemon's HOME is `root`; each login shell reads one of these profiles.
     for (const profile of [".zprofile", ".bash_profile", ".profile"]) {
       writeFileSync(join(root, profile), `export PATH="${fakeBin}:$PATH"\n`);
     }

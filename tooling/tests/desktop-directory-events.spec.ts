@@ -105,6 +105,8 @@ test("protocol fixture + fault proxy: isolated event stream drop keeps terminal 
     expect(statsBefore.framedConnections).toBeGreaterThanOrEqual(1);
     const framedBefore = statsBefore.framedConnections;
     const listBefore = statsBefore.methodCounts["terminal.list"] ?? 0;
+    // The supervisor owns Terminal I/O and the Runtime worker owns its own Core session.
+    expect(statsBefore.eventChannelsPerConnection).toEqual([1, 1]);
 
     expect((await owner("/api/layout", { coreId })).status).toBe(200);
     expect((await owner("/api/terminals")).status).toBe(200);
@@ -139,11 +141,14 @@ test("protocol fixture + fault proxy: isolated event stream drop keeps terminal 
     ).state;
     expect(projected?.localCore.state).toBe("connected");
 
+    // The supervisor reads the Browser layout on its own control session. Its Terminal I/O has
+    // a separate pooled transport. The Runtime worker has an independent event subscription.
     // 1. Drop only the event stream (close only the event channel, keeping channel 0 and terminal channel): verify the shared control session maintains only 1 logical event subscription,
     //    preserves the last directory, marks syncing, and resubscribes while terminal I/O stays live.
     const subsBeforeDrop = proxy.stats().methodCounts["events.subscribe"] ?? 0;
-    const closedCount = proxy.closeEventStreams();
+    const closedCount = proxy.closeEventStreams("doc.get");
     expect(closedCount).toBe(1);
+    expect(proxy.stats().eventChannelsPerConnection).toEqual([1]);
 
     // During drop and resubscription, terminal view and input remain usable with no global disconnect banner.
     core.update("q");
@@ -170,7 +175,8 @@ test("protocol fixture + fault proxy: isolated event stream drop keeps terminal 
     }
     expect(sawResync).toBe(true);
     expect(proxy.stats().framedConnections).toBe(framedBefore);
-    expect(proxy.stats().methodCounts["events.subscribe"] ?? 0).toBeGreaterThan(subsBeforeDrop);
+    expect(proxy.stats().methodCounts["events.subscribe"] ?? 0).toBe(subsBeforeDrop + 1);
+    expect(proxy.stats().eventChannelsPerConnection).toEqual([1, 1]);
 
     // 2. Inject a missed snapshot and hold the subsequent terminal.list backfill to trigger a concurrent removal race: stale queries must never resurrect a removed terminal.
     const created = await coreRpc(core.socketPath, "terminal.run", {
@@ -186,28 +192,39 @@ test("protocol fixture + fault proxy: isolated event stream drop keeps terminal 
     expect(ephemeralAddr).toBeTruthy();
 
     const heldList = proxy.holdNextReply("terminal.list");
-    proxy.injectMissedSnapshot({
-      seq: 500,
-      terminals: [
-        { address: "t7", name: "events-probe", state: "live" },
-        { address: ephemeralAddr, name: "ephemeral", state: "live" },
-      ],
-    });
+    expect(
+      proxy.injectMissedSnapshot(
+        {
+          seq: 500,
+          terminals: [
+            { address: "t7", name: "events-probe", state: "live" },
+            { address: ephemeralAddr, name: "ephemeral", state: "live" },
+          ],
+        },
+        "doc.get",
+      ),
+    ).toBe(1);
     await heldList.held;
 
     // Before backfill returns, concurrently update t7's title and remove ephemeral.
-    proxy.injectEventNotification({
-      seq: 501,
-      type: "title",
-      terminal: "t7",
-      data: { title: "fresh-concurrent-title" },
-    });
-    proxy.injectEventNotification({
-      seq: 502,
-      type: "removed",
-      terminal: ephemeralAddr,
-      data: null,
-    });
+    proxy.injectEventNotification(
+      {
+        seq: 501,
+        type: "title",
+        terminal: "t7",
+        data: { title: "fresh-concurrent-title" },
+      },
+      "doc.get",
+    );
+    proxy.injectEventNotification(
+      {
+        seq: 502,
+        type: "removed",
+        terminal: ephemeralAddr,
+        data: null,
+      },
+      "doc.get",
+    );
     await page.waitForTimeout(50);
     heldList.release();
 
@@ -291,6 +308,8 @@ test("desktop real isolated core: event-driven directory, zero steady-state term
     await page.waitForTimeout(800);
     const steadyStartStats = proxy.stats();
     expect(steadyStartStats.framedConnections).toBeGreaterThanOrEqual(1);
+    expect(steadyStartStats.eventChannelsPerConnection.length).toBeGreaterThanOrEqual(1);
+    expect(steadyStartStats.eventChannelsPerConnection.every((count) => count === 1)).toBe(true);
     const steadyListStart = steadyStartStats.methodCounts["terminal.list"] ?? 0;
     const steadySubsStart = steadyStartStats.methodCounts["events.subscribe"] ?? 0;
     await page.waitForTimeout(6_500);
@@ -298,6 +317,9 @@ test("desktop real isolated core: event-driven directory, zero steady-state term
     expect(steadyEndStats.framedConnections).toBe(steadyStartStats.framedConnections);
     expect(steadyEndStats.methodCounts["terminal.list"] ?? 0).toBe(steadyListStart);
     expect(steadyEndStats.methodCounts["events.subscribe"] ?? 0).toBe(steadySubsStart);
+    expect(steadyEndStats.eventChannelsPerConnection).toEqual(
+      steadyStartStats.eventChannelsPerConnection,
+    );
 
     // 2. Start and exit a kept terminal (exit 42) directly on the real isolated core, then place it into the layout to verify desktop receives the exit code in real time.
     const coreEnv = {
@@ -373,7 +395,7 @@ test("desktop real isolated core: event-driven directory, zero steady-state term
 
     const framedBeforeDrop = proxy.stats().framedConnections;
     const subsBeforeDrop = proxy.stats().methodCounts["events.subscribe"] ?? 0;
-    expect(proxy.closeEventStreams()).toBe(1);
+    expect(proxy.closeEventStreams("doc.get")).toBe(1);
 
     await expect(page.getByRole("region", { name: "Can't reach local core" })).toHaveCount(0);
     expect(await opacity(page, ".workbench-tree")).toBe("1");
@@ -396,7 +418,10 @@ test("desktop real isolated core: event-driven directory, zero steady-state term
     // Automatically resubscribe and recover on the same session without opening a new control framed connection.
     await expect
       .poll(() => proxy!.stats().methodCounts["events.subscribe"] ?? 0, { timeout: 10_000 })
-      .toBeGreaterThan(subsBeforeDrop);
+      .toBe(subsBeforeDrop + 1);
+    expect(proxy.stats().eventChannelsPerConnection).toEqual(
+      steadyStartStats.eventChannelsPerConnection,
+    );
     expect(proxy.stats().framedConnections).toBe(framedBeforeDrop);
     await expect(page.getByRole("region", { name: "Can't reach local core" })).toHaveCount(0);
     await page.screenshot({ path: join(shots, "desktop-events-resubscribed.png") });

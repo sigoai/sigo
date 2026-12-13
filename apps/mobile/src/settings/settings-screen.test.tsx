@@ -37,9 +37,14 @@ vi.mock("../platform/theme/themeState.ts", () => ({
 vi.mock("../platform/theme/useThemeColors.ts", () => ({
   useThemeColors: () => ({
     fillRegular: "#000",
+    fillSwitchThumb: "#fff",
     fg: "#000",
     accent: "#55f",
+    accentDim: "#224",
     statusDone: "#0f0",
+    labelOrange: "#f90",
+    labelViolet: "#95f",
+    danger: "#f33",
     fgSubtle: "#888",
     surfaceCanvas: "#fff",
     surfaceCard: "#f2f2f7",
@@ -59,6 +64,33 @@ vi.mock("./push-preference-sync.ts", () => ({
 }));
 vi.mock("../push-notifications.ts", () => ({ syncPushPreference: async () => undefined }));
 vi.mock("../account/service-choice.ts", () => ({ isOfficial: () => true }));
+vi.mock("../account/device-confirm.tsx", () => ({ DeviceConfirmScreen: "DeviceConfirmScreen" }));
+vi.mock("../account/account-deletion.tsx", () => ({ DeleteAccountGroup: "DeleteAccountGroup" }));
+vi.mock("./use-mobile-cloud-usage.ts", () => ({
+  useMobileCloudUsage: () => ({
+    usage: { plan: "free" },
+    planLabel: "Free",
+    isPending: false,
+    isError: false,
+    refetch: async () => undefined,
+  }),
+  formatPlanName: (plan: string | undefined) =>
+    plan === "max" ? "Max" : plan === "pro" ? "Pro" : "Free",
+}));
+vi.mock("./models-screen.tsx", () => ({
+  ModelsScreen: "ModelsScreen",
+  useAccountModelsSummary: () => "Sigo free model",
+}));
+vi.mock("./paywall-screen.tsx", () => ({
+  PaywallScreen: "PaywallScreen",
+}));
+vi.mock("./key-bar-settings-screen.tsx", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./key-bar-settings-screen.tsx")>();
+  return {
+    ...actual,
+    KeyBarSettingsScreen: "KeyBarSettingsScreen",
+  };
+});
 vi.mock("../ui/index.ts", () => ({
   Button: "Button",
   Callout: "Callout",
@@ -66,11 +98,32 @@ vi.mock("../ui/index.ts", () => ({
   Icon: "Icon",
   SettingsGroup: "SettingsGroup",
   SettingsRow: "SettingsRow",
+  TERMINAL_KEY_PAGES: [
+    {
+      id: "common",
+      keys: [{ id: "1" }, { id: "2" }, { id: "3" }, { id: "4" }, { id: "5" }, { id: "6" }],
+    },
+    {
+      id: "control",
+      keys: [{ id: "1" }, { id: "2" }, { id: "3" }, { id: "4" }, { id: "5" }, { id: "6" }],
+    },
+    {
+      id: "symbols",
+      keys: [{ id: "1" }, { id: "2" }, { id: "3" }, { id: "4" }, { id: "5" }, { id: "6" }],
+    },
+  ],
   Toggle: "Toggle",
 }));
 
 import { barItem, headerSubviews, stackItemHeader } from "../page-header/testing.ts";
-import { terminalFontSizeStore } from "../storage/preferences-storage.ts";
+import {
+  appearancePreferenceStore,
+  dictationModeStore,
+  lastSignInProviderStore,
+  terminalFontSizeStore,
+  terminalKeyBarPagesStore,
+  terminalSchemeStore,
+} from "../storage/preferences-storage.ts";
 import { SettingsScreen } from "./settings-screen.tsx";
 
 function screen(onDone: () => void) {
@@ -181,17 +234,85 @@ describe("SettingsScreen hardware back", () => {
   });
 });
 
-it("shows the saved font size in Look and saves a new size", () => {
+it("shows and updates Appearance, Terminal theme, and Font in Look", () => {
+  appearancePreferenceStore.setState("system");
+  terminalSchemeStore.setState("theme");
   terminalFontSizeStore.setState(26);
   const renderer = createRoot({ textComponentTypes: ["Text", "Button"] });
   act(() => renderer.render(screen(vi.fn())));
-  const row = () => renderer.container.queryAll(({ props }) => props.label === "Font")[0];
-  expect(row()?.props.menu.value).toBe("26");
-  expect(row()?.props.menu.options).toContainEqual({ label: "26 pt", value: "26" });
 
-  act(() => row()?.props.menu.onSelect("16"));
-  expect(row()?.props.menu.value).toBe("16");
+  const row = (label: string) =>
+    renderer.container.queryAll(({ props }) => props.label === label)[0];
+
+  expect(row("Appearance")?.props.menu.value).toBe("system");
+  act(() => row("Appearance")?.props.menu.onSelect("light"));
+  expect(row("Appearance")?.props.menu.value).toBe("light");
+  expect(appearancePreferenceStore.getState()).toBe("light");
+
+  expect(row("Terminal theme")?.props.menu.value).toBe("theme");
+  act(() => row("Terminal theme")?.props.menu.onSelect("contrast"));
+  expect(row("Terminal theme")?.props.menu.value).toBe("contrast");
+  expect(terminalSchemeStore.getState()).toBe("contrast");
+
+  expect(row("Font")?.props.menu.value).toBe("26");
+  expect(row("Font")?.props.menu.displayValue).toBe("JetBrains Mono · 26 pt");
+  expect(row("Font")?.props.menu.options).toContainEqual({ label: "26 pt", value: "26" });
+
+  act(() => row("Font")?.props.menu.onSelect("16"));
+  expect(row("Font")?.props.menu.value).toBe("16");
+  expect(row("Font")?.props.menu.displayValue).toBe("JetBrains Mono · 16 pt");
   expect(terminalFontSizeStore.getState()).toBe(16);
+
   act(() => renderer.unmount());
+  appearancePreferenceStore.clear();
+  terminalSchemeStore.clear();
   terminalFontSizeStore.clear();
+});
+
+it("displays Account sign-in provider, Plan, Models, Key bar, and Dictation and pushes subpages", () => {
+  lastSignInProviderStore.setState({ "https://sigo.test": "github" });
+  terminalKeyBarPagesStore.setState(["common", "control", "symbols"]);
+  dictationModeStore.setState("on_device");
+  const onDone = vi.fn();
+  const renderer = render(onDone);
+
+  const row = (label: string) =>
+    renderer.container.queryAll(({ props }) => props.label === label)[0];
+
+  expect(row("ziyi")?.props.sub).toBe("GitHub sign-in · official server");
+  expect(row("Plan")?.props.value).toBe("Free");
+  expect(row("Models")?.props.value).toBe("Sigo free model");
+  expect(row("Key bar")?.props.value).toBe("3 pages · 18 keys");
+  expect(row("Dictation")?.props.menu.value).toBe("on_device");
+
+  // Switching dictation persists to dictationModeStore.
+  act(() => row("Dictation")?.props.menu.onSelect("keyboard"));
+  expect(dictationModeStore.getState()).toBe("keyboard");
+
+  // Tapping Plan pushes PaywallScreen; Android back pops subpage first before closing Settings.
+  act(() => row("Plan")?.props.onPress());
+  expect(renderer.container.queryAll(({ type }) => type === "PaywallScreen")).toHaveLength(1);
+  act(() => modal(renderer).props.onRequestClose());
+  expect(renderer.container.queryAll(({ type }) => type === "PaywallScreen")).toHaveLength(0);
+  expect(onDone).not.toHaveBeenCalled();
+
+  // Tapping Models and Key bar pushes their respective screens.
+  act(() => row("Models")?.props.onPress());
+  expect(renderer.container.queryAll(({ type }) => type === "ModelsScreen")).toHaveLength(1);
+  act(() => modal(renderer).props.onRequestClose());
+
+  act(() => row("Key bar")?.props.onPress());
+  expect(renderer.container.queryAll(({ type }) => type === "KeyBarSettingsScreen")).toHaveLength(
+    1,
+  );
+  act(() => modal(renderer).props.onRequestClose());
+
+  // On root, back closes Settings.
+  act(() => modal(renderer).props.onRequestClose());
+  expect(onDone).toHaveBeenCalledTimes(1);
+
+  act(() => renderer.unmount());
+  lastSignInProviderStore.clear();
+  terminalKeyBarPagesStore.clear();
+  dictationModeStore.clear();
 });

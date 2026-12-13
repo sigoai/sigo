@@ -19,7 +19,7 @@ import {
 import { link, readLinkTag } from "./environments.ts";
 import { startService, type TestService } from "./service.ts";
 
-// Seam 1: Companion connects to EnvironmentRelay by signing the Relay challenge with the environment private key; "My computers" shows online status, latency, and last seen from this.
+// Seam 1: Host daemon connects to EnvironmentRelay by signing the Relay challenge with the environment private key; "My computers" shows online status, latency, and last seen from this.
 // The browser connects to the same environment with an account JWT (verified locally via JWKS). All requests go through the Worker fetch entrypoint against D1 with committed migrations.
 
 const WEB = "https://web.test";
@@ -118,13 +118,13 @@ async function openSocket(
   };
 }
 
-function companionPath(environment: TestEnvironment, key = environment.publicKey) {
+function hostDaemonPath(environment: TestEnvironment, key = environment.publicKey) {
   return `/v1/environments/${environment.id}/companion?key=${key}`;
 }
 
 /** Full connect: read challenge, sign it, and wait for Relay confirmation. */
 async function connect(service: TestService, environment: TestEnvironment) {
-  const { status, socket } = await openSocket(service, companionPath(environment), [
+  const { status, socket } = await openSocket(service, hostDaemonPath(environment), [
     RELAY_PROTOCOL,
   ]);
   assert.equal(status, 101);
@@ -170,7 +170,7 @@ async function eventually<T>(read: () => Promise<T>, accept: (value: T) => boole
   return value;
 }
 
-describe("Companion 用环境密钥接入中继", () => {
+describe("Host daemon authenticates to Relay with the Environment key", () => {
   let service: TestService | undefined;
   afterEach(async () => {
     await service?.dispose();
@@ -193,7 +193,7 @@ describe("Companion 用环境密钥接入中继", () => {
       assert.equal((await link(service, account, environment)).status, 200);
     }
     const activeSocket = await connect(service, active);
-    const { socket: pendingProof } = await openSocket(service, companionPath(pending), [
+    const { socket: pendingProof } = await openSocket(service, hostDaemonPath(pending), [
       RELAY_PROTOCOL,
     ]);
     assert.ok(pendingProof);
@@ -225,7 +225,7 @@ describe("Companion 用环境密钥接入中继", () => {
     });
     assert.equal(deleted.status, 200);
     assert.equal((await openSocket(service, browserPath, [RELAY_PROTOCOL, ownerJwt])).status, 403);
-    assert.equal((await openSocket(service, companionPath(active), [RELAY_PROTOCOL])).status, 404);
+    assert.equal((await openSocket(service, hostDaemonPath(active), [RELAY_PROTOCOL])).status, 404);
     assert.deepEqual(
       (await listed(service, other)).map(({ id, online }) => ({ id, online })),
       [{ id: kept.id, online: true }],
@@ -266,7 +266,7 @@ describe("Companion 用环境密钥接入中继", () => {
     const browserPath = `/v1/environments/${environment.id}/browser`;
     const headers = { Authorization: `Bearer ${owner.sessionToken}`, "If-Match": tag };
     const unlink = () => service!.fetch(path, { method: "DELETE", headers });
-    const { socket: pending } = await openSocket(service, companionPath(environment), [
+    const { socket: pending } = await openSocket(service, hostDaemonPath(environment), [
       RELAY_PROTOCOL,
     ]);
     assert.ok(pending);
@@ -295,7 +295,7 @@ describe("Companion 用环境密钥接入中继", () => {
     assert.equal((await link(service, owner, environment)).status, 409);
     assert.equal((await openSocket(service, browserPath, [RELAY_PROTOCOL, jwt])).status, 403);
     assert.equal(
-      (await openSocket(service, companionPath(environment), [RELAY_PROTOCOL])).status,
+      (await openSocket(service, hostDaemonPath(environment), [RELAY_PROTOCOL])).status,
       404,
     );
     pending.send("proof " + answer(environment, challenge.slice("challenge ".length)));
@@ -369,7 +369,7 @@ describe("Companion 用环境密钥接入中继", () => {
     assert.deepEqual(await active.closed, { code: 1008, reason: "Computer unlinked" });
     assert.equal(await readLinkTag(service, owner, environment.id), tag);
     assert.equal(
-      (await openSocket(service, companionPath(environment), [RELAY_PROTOCOL])).status,
+      (await openSocket(service, hostDaemonPath(environment), [RELAY_PROTOCOL])).status,
       404,
     );
     await db.prepare("DROP TRIGGER block_unlink").run();
@@ -400,7 +400,7 @@ describe("Companion 用环境密钥接入中继", () => {
     assert.equal(online?.online, true);
     assert.equal(typeof online?.latencyMs, "number");
 
-    // Companion reports round-trip latency to Relay on heartbeats.
+    // Host daemon reports round-trip latency to Relay on heartbeats.
     socket.send("latency 37");
     const reported = await eventually(
       () => listed(service!, account),
@@ -431,7 +431,7 @@ describe("Companion 用环境密钥接入中继", () => {
       (nonce: string) => answer(environment, nonce, createEnvironment().signingKey),
       () => "A".repeat(86),
     ]) {
-      const { socket } = await openSocket(service, companionPath(environment), [RELAY_PROTOCOL]);
+      const { socket } = await openSocket(service, hostDaemonPath(environment), [RELAY_PROTOCOL]);
       assert.ok(socket);
       const challenge = await socket.next();
       socket.send("proof " + proof(challenge.slice("challenge ".length)));
@@ -445,7 +445,7 @@ describe("Companion 用环境密钥接入中继", () => {
     const account = await createTestAccount(await service.d1());
     const environment = createEnvironment();
 
-    const unlinked = await openSocket(service, companionPath(environment), [RELAY_PROTOCOL]);
+    const unlinked = await openSocket(service, hostDaemonPath(environment), [RELAY_PROTOCOL]);
     assert.equal(unlinked.status, 404);
 
     await linkTo(service, account, environment);
@@ -453,14 +453,14 @@ describe("Companion 用环境密钥接入中继", () => {
     const replaced = createEnvironment();
     const rekeyed = await openSocket(
       service,
-      companionPath({ ...replaced, id: environment.id }, replaced.publicKey),
+      hostDaemonPath({ ...replaced, id: environment.id }, replaced.publicKey),
       [RELAY_PROTOCOL],
     );
     assert.equal(rekeyed.status, 409);
     assert.equal((await listed(service, account))[0]?.online, false);
   });
 
-  test("新接入的 Companion 顶替旧连接", async () => {
+  test("a new Host daemon connection replaces the previous connection", async () => {
     service = await startService();
     const account = await createTestAccount(await service.d1());
     const environment = createEnvironment();
@@ -524,12 +524,12 @@ describe("浏览器用账号 JWT 接入环境", () => {
           .parse(await response.json());
         return keys.map((key) => key.kid).toSorted();
       };
-      const companion = await connect(service, environment);
+      const hostDaemon = await connect(service, environment);
       const upgrade = async (token: string, expected: number) => {
         const result = await openSocket(service!, path, [RELAY_PROTOCOL, token]);
         assert.equal(result.status, expected);
         if (result.socket) {
-          assert.match(await companion.next(), /^[0-9a-f-]{36}$/);
+          assert.match(await hostDaemon.next(), /^[0-9a-f-]{36}$/);
           result.socket.close();
         }
       };
@@ -597,14 +597,14 @@ describe("浏览器用账号 JWT 接入环境", () => {
     const other = await createTestAccount(d1);
     const environment = createEnvironment();
     await linkTo(service, owner, environment);
-    const companion = await connect(service, environment);
+    const hostDaemon = await connect(service, environment);
     const path = `/v1/environments/${environment.id}/browser`;
 
     const ownerJwt = await accountJwt(service, owner);
     const opened = await openSocket(service, path, [RELAY_PROTOCOL, ownerJwt]);
     assert.equal(opened.status, 101);
-    // Relay passes the tunnel ID to Companion, which then connects to /tunnel/<id>.
-    assert.match(await companion.next(), /^[0-9a-f-]{36}$/);
+    // Relay passes the tunnel ID to Host daemon, which then connects to /tunnel/<id>.
+    assert.match(await hostDaemon.next(), /^[0-9a-f-]{36}$/);
 
     const stranger = await openSocket(service, path, [
       RELAY_PROTOCOL,
@@ -629,7 +629,7 @@ describe("浏览器用账号 JWT 接入环境", () => {
       const owner = await createTestAccount(d1);
       const environment = createEnvironment();
       await linkTo(activeService, owner, environment);
-      const companion = await connect(activeService, environment);
+      const hostDaemon = await connect(activeService, environment);
       const browserPath = `/v1/environments/${environment.id}/browser`;
       const jwt = await accountJwt(activeService, owner);
 
@@ -640,33 +640,33 @@ describe("浏览器用账号 JWT 接入环境", () => {
         assert.equal(opened.status, 101);
         assert.ok(opened.socket);
         browsers.push(opened.socket);
-        tunnelIds.push(await companion.next());
+        tunnelIds.push(await hostDaemon.next());
       }
 
       // Exceeding MAX_TUNNELS is rejected with HTTP 429.
       const overflow = await openSocket(service, browserPath, [RELAY_PROTOCOL, jwt]);
       assert.equal(overflow.status, 429);
 
-      // Pair the first browser socket with its Companion tunnel socket and verify oversized frame rejection.
+      // Pair the first browser socket with its Host daemon tunnel socket and verify oversized frame rejection.
       const firstTunnelId = tunnelIds[0];
       assert.ok(firstTunnelId);
-      const companionTunnel = await openSocket(
+      const hostDaemonTunnel = await openSocket(
         service,
         `/v1/environments/${environment.id}/tunnel/${firstTunnelId}`,
         [RELAY_PROTOCOL],
       );
-      assert.equal(companionTunnel.status, 101);
-      assert.ok(companionTunnel.socket);
+      assert.equal(hostDaemonTunnel.status, 101);
+      assert.ok(hostDaemonTunnel.socket);
       browsers[0]?.send(new Uint8Array(MAX_TUNNEL_FRAME + 1));
       assert.deepEqual(await browsers[0]?.closed, { code: 1008, reason: "Invalid relay frame" });
-      await companionTunnel.socket.closed;
+      await hostDaemonTunnel.socket.closed;
 
       // Closing one tunnel frees a slot so a new browser tunnel can open.
       const replacement = await openSocket(service, browserPath, [RELAY_PROTOCOL, jwt]);
       assert.equal(replacement.status, 101);
       replacement.socket?.close();
       for (const socket of browsers.slice(1)) socket.close();
-      companion.close();
+      hostDaemon.close();
     },
   );
 });

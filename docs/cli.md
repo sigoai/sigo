@@ -1,0 +1,167 @@
+# Sigo CLI
+
+Run `sigo --help` to see the commands, or `sigo COMMAND --help` for arguments and examples of usage. Bare `sigo` shows the local Host daemon and recorded account link without contacting the Service. `sigo status` verifies a linked account against the Service and records a confirmed unlink.
+
+`sigo daemon run` serves the Local workbench in the foreground. It releases the state directory lock on SIGTERM or SIGINT. Existing service files using `sigo start` can continue to use that hidden alias. New service files should use `sigo daemon run`.
+
+## Account sign-in
+
+`sigo login` opens your browser to sign in and saves the credential in the OS keychain for the selected Service and state directory. In a terminal it offers to link this Computer after sign-in. Run `sigo computer link` if you want to link it later. For a one-time link, use `sigo computer link --device-code` or `sigo computer link --token` (reads stdin when passed without a value).
+
+`sigo whoami` reports the active account and Service. In CI, set `SIGO_TOKEN` to a Personal access token. It takes precedence over a stored credential and remains in the process environment. To explicitly save a Personal access token as a CLI credential, unset `SIGO_TOKEN` and pipe the token into `sigo login --token`.
+
+On Linux without Secret Service, Sigo reports when it saves a credential in a mode-0600 plaintext file under a private state directory. Other processes under your OS user, administrators, and backups may read the file. If no browser is available on the machine, use `sigo login --no-browser` with a browser that can reach the printed loopback address, such as through SSH local port forwarding. The Device code flow can link a headless Computer from a phone without forwarding a port.
+
+`sigo logout` clears the stored CLI credential and its local Workspace replica, including the default Workspace. The Computer keeps its account link. If the signed-in account and the Computer link differ, sign in with the linked account or use `sigo unlink` to remove the local link by confirming a Device code for that account.
+
+## Computers and devices
+
+`sigo computer list` shows the account's linked Computers and their Relay online status. `sigo computer view [computer]` shows one link. Refer to a Computer by its name, ID, or a unique prefix. Without a reference, `view` and `unlink` select this Computer when linked. `sigo computer rename [computer] <name>` changes the display name in your account. `sigo computer unlink [computer]` removes the selected link from your account and disconnects it from the Relay. For local recovery without CLI sign-in, use the Device code flow at `sigo unlink`.
+
+Cross-Computer rename and all Computer unlink operations require the local Host daemon to authorize the change. The daemon can reach an offline Computer through its Account link. In daemonless Account mode, you can rename this Computer. Use the Device code flow at `sigo unlink` for local recovery.
+
+Use `sigo computer connect <computer>` to connect to another Computer linked to the same account through the Relay. If that Computer requires approval for new devices, check the verification code in its Devices settings or `sigo device list`, approve the Computer once, and retry the command. The originating Host daemon reuses the resulting trusted session across commands and restarts. `sigo device list --computer <computer>` reads the selected Computer's trusted devices and pending requests. Manage device trust on the selected Computer. `sigo device revoke <device>` ends a device's active sessions and blocks further access. The previous `sigo devices` spelling remains available as an alias.
+
+Use `sigo computer update <computer>` to request a signed runtime update. A Computer service started with `SIGO_ALLOW_REMOTE_WRITES=0` refuses remote updates. The request confirms admission and `sigo computer connect <computer>` reports the active version. If the target has an older build without a signed remote updater, run `sigo update` on that Computer.
+
+## Terminals and Spaces
+
+Run `sigo terminal list` or `sigo space list` to browse the local Computer and linked Computers, including their Remote machines. Use `--computer <name-or-id>` to limit the list. Local reads work without an Account link. Remote reads require the same Account and follow the selected Computer's device approval policy. When a list can load only some Computers, it shows the available rows and reports the remaining failures on stderr or in the JSON `issues` array.
+
+Pass a reference from the list to `sigo terminal view <reference>` to print exactly the current screen returned by core. Use `sigo space open <reference>` to open the selected Space in the browser or add `--print` to print its URL. For a remote Space, browser sign-in and device trust follow the normal Web workbench flow.
+
+Use `sigo terminal attach <reference>` from a TTY to follow a live Terminal. It starts in Observing at the running Terminal's size. Your first input takes control. Sigo then sizes the Terminal to fit your local window. A brief disconnect resumes at the last rendered byte where the Computer retains it. If the connection drops before input is confirmed, Sigo reports that uncertainty.
+
+An attach reference that explicitly selects a Hibernated Cloud Computer requests a wake through your linked Account. Sigo reports progress on stderr and waits up to 30 seconds for the selected Terminal. Press Ctrl-C to cancel the wait. If wake is denied, the Cloud allowance is exhausted, or the Terminal does not become ready, attach returns exit 10 with recovery guidance.
+
+With `--json`, attach requires a TTY on stdin and writes NDJSON records to stdout. Decode the base64 `data` of each `terminal_attach_data` record in order to recover the terminal bytes. `terminal_attach_status` records carry control and connection state, including `waking` and `waiting_for_terminal` for Cloud attach. Errors use the standard CLI error envelope.
+
+A Terminal reference uses `computer[:target]/space/tab.pane` and a Space reference uses `computer[:target]/space`. Use names, IDs, or unique prefixes, and percent-encode delimiters inside names. The CLI can infer omitted parts from the current pane or exact Git checkout. Terminals without a Pane still appear in the list with a selectable reference.
+
+Use `sigo terminal send <reference> <text>` to write exact UTF-8 input to the live Terminal. Include any line endings in the argument. The Terminal receives no additional Enter key. Pass `--` before text that begins with a dash.
+
+Use `sigo terminal exec <reference> -- <program> [arguments...]` to execute an argv in the live Terminal's current working directory on the selected Computer or Remote machine. Use an explicit shell executable when you need shell expansion. The command emits captured stdout and stderr on the corresponding streams and returns the program's exit status. Put `--json` before `--` for a single `terminal_exec` record with UTF-8 output, a nullable `exitCode`, `timedOut`, and `truncated`. A timeout after 10 seconds returns status 124. If a signal ends the program without an exit status, Sigo returns status 1. The serialized write operation is limited to 3,000 bytes and exec retains up to 512 KiB of combined output, giving stdout priority.
+
+Cross-Computer Terminal writes are enabled by default for the CLI Host daemon. Set `SIGO_ALLOW_REMOTE_WRITES=0` on either Computer service to disable them. An unavailable Terminal returns status 1, and an offline Computer or core returns status 5. If the write outcome is uncertain, check the selected Terminal before trying again.
+
+## Manage the Host daemon
+
+The Host daemon supports macOS and Linux. `sigo daemon install` registers and starts a per-user service through launchd on macOS or `systemd --user` on Linux. The registration starts automatically at sign-in. On Linux, enable linger with `loginctl enable-linger "$USER"` where the Host daemon needs to start at boot and survive sign-out.
+
+Use `sigo daemon start`, `stop`, `restart`, `status`, and `logs` to manage an installed service. Stopping the service leaves sign-in startup enabled. `sigo daemon uninstall` stops the service and removes its OS registration. It preserves local state, account links, and the last service logs. `sigo daemon status` reports the manager's process state. Use `sigo status` to check the account link and daemon instance.
+
+The install selects a Service and a canonical state directory from `SIGO_SERVICE_ORIGIN` and `SIGO_STATE_DIR`. They default to `https://api.sigo.sh` and `~/.sigo`. Use the same values for later management commands. Use separate state directories to keep multiple Host daemons running. Relative paths or symlink aliases to the same state directory identify the same daemon for a given Service. The service uses the Computer's saved core selection or finds local core sockets when it starts in the user session.
+
+### Install and update the CLI
+
+Use **Sigo > Install sigo command** in packaged Desktop. The command is installed at `~/.local/bin/sigo`. Add `~/.local/bin` to your shell's PATH if needed. Alternatively, install `sigoai/sigo/sigo` from the Sigo Homebrew tap, or download and run the [standalone installer](https://updates.sigo.sh/cli/install.sh). Run `sigo --help` after installing. Homebrew initializes the runtime on the first invocation, outside Homebrew's installation sandbox.
+
+The v1 Host daemon does not support Windows. On supported macOS and Linux systems, each channel uses the same executable release and installs the command as a shim. The shim resolves `~/.sigo/runtime/current` to an immutable version directory. The Desktop installer authenticates the bundled runtime, and the Homebrew and standalone installers pin the bootstrap executable's digest before running it. A foreign file already named `sigo` is preserved. Use `--bin-dir` with the standalone installer to select another absolute directory.
+
+Run `sigo update` to verify the signed release and install it. It verifies the manifest's Ed25519 signature and the executable's digest before staging the runtime. A running daemon keeps its supervisor and terminal state during promotion. If promotion fails, the previous version remains selected. A newer CLI also updates an older local daemon automatically on supported daemon commands. The original registered supervisor executable remains available for service startup. Development can launch the build output directly with `sigo daemon run`.
+
+The protected Desktop release pipeline builds and publishes the shared CLI feed. Configure `SIGO_RUNTIME_PUBLIC_KEY` as the release Ed25519 public key's base64url raw 32 bytes and `SIGO_RUNTIME_SIGNING_KEY` as the matching base64 PKCS#8 DER in the protected publish environment. The release uploads a versioned `sigo.rb` recipe for publication to the tap. The signing key is used only in the publish job. See [ADR-0062](./adr/0062-os-managed-host-daemon.md#runtime-store-and-worker-upgrade) for worker promotion.
+
+## Workspaces and Tasks
+
+Run `sigo workspace list` to see your Workspaces and roles. Save a default with `sigo workspace use PAY` and read its details with `sigo workspace view`. Use a key, name, unique prefix, or ID to select a Workspace. The `--workspace` flag takes precedence over `SIGO_WORKSPACE`, which takes precedence over the saved default.
+
+Run the Host daemon with the same state directory. Once synchronization completes, Workspace commands read its SQLite replica and report when the data last synchronized. The replica remains available offline, including after restarting the daemon. The daemon first verifies a process-supplied `SIGO_TOKEN` online and keeps its identity in memory until it stops. Guest output indicates that the role can view Workspace content.
+
+Use `sigo task list` in the selected Workspace and `sigo task view PAY-41` for a Task using its current Workspace key. Filter the list with `--status`, `--priority`, `--owner` (an Account ID, `me`, or `unassigned`), or `--search`. On a TTY, omit a reference to search and select a Workspace, Task, Document, or Project. Non-interactive commands require an explicit reference or a configured Workspace when selecting a Workspace. Task reads show data freshness for the Workspace and work offline after the first Task sync. A new queued Task has an ID you can use with `task view` and `task edit` until the Service assigns its number.
+
+Create with `sigo task create "Reconcile invoices"`, edit fields with `sigo task edit PAY-41 --title "Reconcile receipts"`, close with `sigo task close PAY-41`, and comment with `sigo task comment PAY-41 "Payment confirmed"`. Guests can view Tasks. The Host daemon commits writes to its local outbox and displays their local effects immediately. It waits up to two seconds for the Service unless you pass `--no-wait`. Each `task_write` JSON result includes the `mutationId` and `queued`. A result with `queued: false` includes the Service's confirmed Task or comment. A result with `queued: true` represents a saved local write. The Host daemon retries delivery with the original mutation ID on reconnect. Use the Task view to check the resulting data.
+
+List Projects with `sigo project list --json` or open one with `sigo project view "Payments v2"`. Use the ID from the list when names are ambiguous. Create a Project with `sigo project create "Payments v2" --repository github.com/acme/pay` and update it with `sigo project edit "Payments v2" --status in-progress --target-date 2027-01-14`. The first repository is the default. Pass comma-separated Git remotes in host, HTTPS, or SSH form. Use `--repository none` to clear the list. A Project lead must be a Workspace Owner or Member. Guests can view Projects. Project writes use the same local outbox and two-second wait as Tasks. Each `project_write` JSON result includes the Project ID, mutation ID, and `queued` state. A confirmed result includes the Project.
+
+Without a Host daemon, Workspace and Task commands use the Service directly. For example, set `SIGO_TOKEN` and `SIGO_WORKSPACE=PAY` in CI. Remote reads report live data and `cache: null` in JSON. Writes require connectivity. Start the Computer service to use `--no-wait` or work offline. Use `sigo daemon run` for commands such as `sigo open` that need the local Computer service.
+
+## Documents
+
+Run `sigo document list`, then `sigo document view <document>` to print its Markdown. Use a Document ID or a unique title in the selected Workspace. `sigo document create "Field guide"` creates an empty Document, and `--parent <document>` nests it inside another Document. Creates use the same offline outbox and optional `--no-wait` as Task writes. Reads use the replica when available and the Service otherwise.
+
+`sigo document edit <document>` opens the current body in `$EDITOR` (default `vi`). Pipe Markdown to the command or pass `--stdin` to read standard input. Body edits require a Service connection. The editor works from a live base and saves changed blocks. Concurrent changes to other blocks are preserved. Blocks that cannot be represented in Markdown stay in the Document. A same-block conflict offers **Keep mine** and **Keep theirs** in a terminal. A non-interactive conflict returns exit status 8 with no partial save.
+
+## Inbox and agents
+
+Run `sigo inbox` for agents that need you, or `sigo agent list` for all reporting agents. The list uses the workbench states Needs you, In progress, Done, Idle, and Error. Inbox includes blocked agents and agents in Error. Use `--computer <computer>` to limit the list to one Computer. Local commands work without Account sign-in. Other Computers require a same-Account Computer link and their device approval. List output reports Computers it could not inspect.
+
+Use `sigo agent view <reference>` to see the current Request and agent state. Agent commands accept the same pane reference format as `sigo terminal view`. Use the full reference from `sigo agent list` when a short name matches more than one agent.
+
+Answer the current Request with `sigo agent reply <reference> "Continue with the current plan"` or `sigo agent reply <reference> --key enter`. Quick reply accepts one line of text or a key from `1` through `9`, `enter`, and `esc`. If the outcome is uncertain, check the target agent before issuing another reply. Use `sigo agent stop <reference> --yes` to stop the current turn and keep the Terminal open. A Computer service started with `SIGO_ALLOW_REMOTE_WRITES=0` refuses remote replies and stops.
+
+Run `sigo agent wait <reference> --until done --timeout 120 --json` to wait for the agent to report Done. The default timeout is 300 seconds. The accepted range is 1 to 3600 seconds. Standard output is NDJSON with an `agent_state` record for the initial unfinished state and each subsequent transition, followed by an `agent_wait` record with `state: "Done"` on success. A timeout ends the stream with an `error` record with code `wait_timeout`. Stop following the agent at any time with Ctrl-C.
+
+## Approve an operation from an agent
+
+Cross-Computer writes, destructive operations, and device approvals from Agent context create a Request under Needs you in Inbox. A Request shows the agent, originating Computer, target, and action. Use Approve or Decline on a trusted client. The Host daemon holds pending operations for two minutes. Restarting the Host daemon clears pending operations. If the operation is unavailable or the outcome is uncertain, check the target before submitting it again.
+
+The CLI returns exit status 6 and includes `requestId` in JSON when it creates an Inbox Request. During an interactive `sigo terminal attach`, leave the attachment open in Observing while reviewing the Request. The first input is sent after the target confirms control. A disconnected attachment needs a new Request.
+
+## Diagnose this computer
+
+Run `sigo doctor` to check Host daemon registration and responsiveness, core reachability, the daemon's Relay connection, account sign-in, the Computer link, native socket permissions, protocol and build compatibility, and Linux linger. The command reports repair commands without applying them or changing the saved link. Use `sigo doctor --offline` to skip verifying the credential and link with the Service. The Relay check reports the running daemon's connection state in either mode.
+
+`sigo doctor --json` emits one `doctor` record with a `checks` array. Each entry has an `id`, a reason `code`, a `message`, and a `status` of `pass`, `fail`, or `skip`. Failed and skipped checks include a copyable `next` command. Any failed check gives exit status 1. Skipped checks alone leave the exit status at 0.
+
+## Call a native procedure
+
+`sigo api <procedure>` uses the running local Host daemon's private Unix socket. Provide a single UTF-8 JSON value on standard input, up to 64 KiB. For `status` and `diagnostics`, leave input empty. Remote procedures take a Computer selector and use the signed-in Account and the resolved Computer link from the normal CLI catalog.
+
+| Procedure               | Input                                                                                                                              |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `status`, `diagnostics` | Empty                                                                                                                              |
+| `ownerWorkbench`        | `{"kind":"catalog"}` or `{"kind":"screen","reference":{...}}`                                                                      |
+| `ownerDevice`           | An owner device command, such as `{"action":"list"}`                                                                               |
+| `remoteComputer`        | `{"computer":"Studio","command":{"action":"connect"}}`                                                                             |
+| `agentCommand`          | `{"scope":"owner","operation":{"action":"list"}}`. For remote operations use `"scope":"remote"` and include `"computer":"Studio"`. |
+
+```sh
+sigo api status --json
+printf '%s\n' '{"kind":"catalog"}' | sigo api ownerWorkbench --json
+printf '%s\n' '{"scope":"owner","operation":{"action":"list"}}' | sigo api agentCommand --json
+```
+
+Every result and Agent stream record is validated against its procedure contract before writing JSON to stdout. Each output record has `schemaVersion: 1`, `type: "api_result"`, `procedure`, and `result`. Agent streams return one record per line. Use `--json` to receive errors as structured records on stdout. Operations that require CLI confirmation accept `--yes`. The Host daemon still applies its usual authorization and Inbox approval to the exact operation. Review approval Requests in Inbox.
+
+## Open a resource in Web
+
+Add `--web` to `computer view`, `terminal view`, `space open`, `agent view`, `workspace view`, `task view`, `document view`, or `project view`. The CLI opens the resolved Computer, Space, Terminal, or Workspace resource in your default browser. For example, use `sigo task view PAY-41 --web` or `sigo document view "Field guide" --web`. The browser uses its own session on the same Service. Local Computer links use the local workbench owner handoff. Workspace Documents and Projects open in their browser readers.
+
+With `--json` the command emits a `web_open` record with the resource URL. Computer and Workspace selection follow the ordinary command's reference rules, including failure on ambiguous selections.
+
+## Output contract
+
+Every command, including help, accepts `--json`. Standard output then contains an object with `schemaVersion: 1` and a `type` discriminator. See the [published JSON Schema](./cli-output.schema.json). Generate it from the Zod contract with `pnpm --filter @sigo/cli schema:generate`.
+
+`sigo daemon run --json` produces a `daemon_ready` record after checking core. The Host daemon then stays in the foreground. `sigo chat --json` emits newline-delimited `chat_output` records with terminal text, including any terminal control sequences, followed by `chat_exit` on normal completion. `sigo daemon status` and the lifecycle mutations emit a `daemon_service` record. `sigo daemon logs` emits `daemon_logs` with the most recent 100 log lines. Usage and operational failures produce an `error` record with a code, a message, and next-step guidance. The `approval_required` code indicates pending New-device or Inbox approval. New-device approval reports the verification code and Inbox approval includes the Inbox Request ID.
+
+Prompts, warnings, and device-code progress go to stderr. Human output is the default for both terminals and pipes. Human output honors `NO_COLOR` and uses `PAGER` (default `less`) only when both stdin and stdout are terminals and the output exceeds a screen. Set `PAGER` to an empty value to disable paging.
+
+`sigo computer unlink`, `sigo unlink`, `sigo device approve`, `sigo device revoke`, `sigo device deny`, and `sigo device approval off` ask for confirmation in a terminal and require `--yes` without one. `--yes` cannot approve an Inbox Request.
+
+## Exit codes
+
+| Status | Error code              | Meaning                                                              |
+| -----: | ----------------------- | -------------------------------------------------------------------- |
+|      0 |                         | Success                                                              |
+|      1 | `failed`                | An operation failed                                                  |
+|      2 | `usage`                 | Invalid command, argument, configuration, or missing confirmation    |
+|      3 | `sign_in_required`      | A valid account credential is required                               |
+|      4 | `account_mismatch`      | The credential belongs to a different account from the Computer link |
+|      5 | `computer_offline`      | A required Host daemon is offline                                    |
+|      6 | `approval_required`     | The operation is awaiting approval                                   |
+|      7 | `remote_write_disabled` | Cross-Computer writes are disabled                                   |
+|      8 | `document_conflict`     | A concurrent edit needs a choice at the Document block               |
+|      9 | `wait_timeout`          | The agent did not reach Done before the timeout                      |
+|     10 | `cloud_wake_failed`     | Cloud wake failed or the selected Terminal did not become ready      |
+
+The Chat bridge preserves terminal signal exits (such as 130 for SIGINT). It reports an agent session failure with status 1.
+
+## Build and startup verification
+
+With Node 26 and Bun 1.4.5, run `pnpm build:e2e` to build the applications and the standalone CLI with test hooks. Use `pnpm build:cli` after a regular Web build to produce an executable for regular use. Use `pnpm build` and `node apps/cli/dist/main.js` for Node development.
+
+CI runs the startup gate on `ubuntu-24.04`. It measures 30 serial launches of each of `sigo --help` and `sigo status` in fresh, unlinked state directories, with the executable on the runner's filesystem and the OS filesystem cache left in its normal state. The gate reports executable size plus the nearest-rank p50 and p95. It fails when either unrounded p50 exceeds 100 ms. Linked status can wait for the remote Service and is outside this local startup measurement.
+
+To exercise a signed release through the compiled CLI while a real terminal is active, run `SIGO_TEST_HC="$(command -v hc)" node tooling/tests/run-signed-runtime-update.mjs` on Linux with Chromium and Bun 1.4.5 installed. The fixture uses a disposable signing key and loopback feed.

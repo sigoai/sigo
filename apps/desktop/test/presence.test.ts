@@ -87,7 +87,7 @@ test("系统睡眠与唤醒事件无论是否锁屏都会通知电源回调", ()
     (event) => powerEvents.push(event),
   );
   presence.suspend();
-  // Even if still locked on wake, must notify Companion to re-verify the local core session.
+  // Even if still locked on wake, must notify Host daemon to re-verify the local core session.
   presence.resume();
   state = "active";
   presence.unlockScreen();

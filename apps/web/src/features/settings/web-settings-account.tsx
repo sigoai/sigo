@@ -177,7 +177,8 @@ function ComputerSection() {
       <div className="flex flex-col items-start gap-2">
         <Alert variant="destructive">
           <AlertDescription>
-            Could not reach this computer. Confirm Companion and core are running, then try again.
+            Could not reach this computer. Check that its service and core are running, then try
+            again.
           </AlertDescription>
         </Alert>
         <Button type="button" variant="secondary" onClick={() => void environment.refetch()}>

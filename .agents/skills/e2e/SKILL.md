@@ -13,14 +13,14 @@ Shared isolated-core setup, cleanup, and evidence formats live in [docs/agents/a
 
 Unit tests run in Vitest (configured in root `vitest.config.ts` across `web`, `mobile`, `relay`, `tooling`, and package projects; run a single layer via `pnpm vitest run --project <name>`). Playwright end-to-end tests live in `tooling/tests/*.spec.ts`, with Unix-socket protocol fixtures as the lowest E2E layer:
 
-| Layer            | Entrypoint                                                                           | Best for Catching                                                                            | Cannot Prove                                   |
-| ---------------- | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| Protocol fixture | `createServer` / `startCore` fixture mode in `tooling/tests/*.spec.ts`               | Single-use grants, API auth, layout version conflicts, push dedupe, relay ciphertext/replays | `hc` wire compatibility, real PTY bytes & size |
-| Local workbench  | Playwright `page` + `startLocalEnvironment` (local owner) + fixture or isolated core | Observing, takeover, Spaces, Inbox, command palette, panes, layouts, new terminal flows      | Accounts, relay, trusted devices, prod core    |
-| Account + relay  | Playwright `page` + `startLinkedEnvironment` (local Worker + `sigo login` Companion) | Sign-in, opening computers via relay, grants, approvals, revoke/restore, reconnect, push     | Prod core, live Cloudflare relay               |
-| Real core        | Same Playwright specs + `SIGO_TEST_HC`                                               | `hc` `hello`/`terminal.attach`/`doc.*`, real PTY, takeover, CLI interop, real notifications  | Physical mobile devices, live APNs/FCM/relay   |
-| Desktop          | `_electron` + real core (`SIGO_TEST_DESKTOP=1`)                                      | Electron bridge, offline discovery, window lifecycle, desktop shortcut/paste paths           | Requires graphical display session             |
-| Physical device  | Manual or device-automation verification (`verify-mobile`)                           | iOS/Android touch, OS IME, rotation, VoiceOver/TalkBack                                      | Outside automated CI                           |
+| Layer            | Entrypoint                                                                             | Best for Catching                                                                            | Cannot Prove                                   |
+| ---------------- | -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| Protocol fixture | `createServer` / `startCore` fixture mode in `tooling/tests/*.spec.ts`                 | Single-use grants, API auth, layout version conflicts, push dedupe, relay ciphertext/replays | `hc` wire compatibility, real PTY bytes & size |
+| Local workbench  | Playwright `page` + `startLocalEnvironment` (local owner) + fixture or isolated core   | Observing, takeover, Spaces, Inbox, command palette, panes, layouts, new terminal flows      | Accounts, relay, trusted devices, prod core    |
+| Account + relay  | Playwright `page` + `startLinkedEnvironment` (local Worker + `sigo login` Host daemon) | Sign-in, opening computers via relay, grants, approvals, revoke/restore, reconnect, push     | Prod core, live Cloudflare relay               |
+| Real core        | Same Playwright specs + `SIGO_TEST_HC`                                                 | `hc` `hello`/`terminal.attach`/`doc.*`, real PTY, takeover, CLI interop, real notifications  | Physical mobile devices, live APNs/FCM/relay   |
+| Desktop          | `_electron` + real core (`SIGO_TEST_DESKTOP=1`)                                        | Electron bridge, offline discovery, window lifecycle, desktop shortcut/paste paths           | Requires graphical display session             |
+| Physical device  | Manual or device-automation verification (`verify-mobile`)                             | iOS/Android touch, OS IME, rotation, VoiceOver/TalkBack                                      | Outside automated CI                           |
 
 `pnpm dev` (daily core or `--dev-core`) is for interactive development only, never for acceptance evidence.
 
@@ -30,7 +30,7 @@ Layer selection order:
 2. Visible UI or multi-page browser flows → local workbench (`startLocalEnvironment`) on protocol fixture by default.
 3. Account, relay, trusted-device, or push semantics → account + relay (`startLinkedEnvironment`; use `linked.signInLocal(page)` when testing local owner + remote device side-by-side).
 4. `hc` wire protocol, PTY output/sizing, `hc attach`, or real terminal state → real core (`SIGO_TEST_HC`).
-5. Electron compositing or native shell capabilities (titlebar, native menus/shortcuts, tray, login item, deep links, window close/reopen, Companion host lifecycle, `sigo-local://`) → desktop layer (`SIGO_TEST_DESKTOP=1`).
+5. Electron compositing or native shell capabilities (titlebar, native menus/shortcuts, tray, login item, deep links, window close/reopen, Host daemon host lifecycle, `sigo-local://`) → desktop layer (`SIGO_TEST_DESKTOP=1`).
 6. Native touch, OS IME, rotation, screen readers, real push delivery → mobile verification (otherwise mark unverified).
 
 Always ask when editing core contexts (`terminals`, `access`, `layout`, `environment`, `notifications`): "Which existing spec would fail if this regressed?" Add one if none exists.
@@ -49,7 +49,7 @@ Guard one regression per test at the strongest public boundary—never assert in
 - Opening a computer for the first time requests a grant exactly once; reload and reconnect reuse the existing trust.
 - Presenting someone else's `AccessSession` without the matching device key returns 403.
 - Disconnecting invalidates the old session (401), and reconnecting restores access using the device key.
-- Companion's local workbench listener rejects requests without a valid local-owner cookie, non-loopback `Host`, or cross-origin non-GET `Origin` with 403 (see `apps/companion/test/local-owner.test.ts` and `tooling/tests/local-workbench.spec.ts`).
+- Host daemon's local workbench listener rejects requests without a valid local-owner cookie, non-loopback `Host`, or cross-origin non-GET `Origin` with 403 (see `apps/host-daemon/test/local-owner.test.ts` and `tooling/tests/local-workbench.spec.ts`).
 
 ### Observing (Without Typing)
 
@@ -81,17 +81,17 @@ Guard one regression per test at the strongest public boundary—never assert in
 
 - **Layout**: inspect core's document version via `layoutRpc(coreSocketPath, "doc.get")`; verify conflict replay increments version while preserving unknown fields and valid panes.
 - **Relay**: capture WebSocket frames and verify plaintext `KEYS[`, its base64, and `AccessSession` never appear; verify tampered frames and replayed requests are rejected.
-- **BootstrapGrant**: test rejection paths (replay, wrong `aud`, wrong `cnf`, wrong account) against real Companion via `tooling/tests/environment-client.ts` expecting 403 `invalid_grant`.
+- **BootstrapGrant**: test rejection paths (replay, wrong `aud`, wrong `cnf`, wrong account) against real Host daemon via `tooling/tests/environment-client.ts` expecting 403 `invalid_grant`.
 - **Push**: point `SIGO_EXPO_PUSH_ORIGIN` to a local stub, verify payloads omit terminal names, decrypt `sealed` with AAD `Sigo push v1\n<registration>`, and assert delivery/read/handled/replaced states.
 
 ## Reuse Existing Fixtures
 
 Do not reimplement harness bootstrapping:
 
-- `tooling/tests/local-environment.ts` (`startLocalEnvironment`): real `sigo start` Companion without account/relay (default for browser flows).
-- `tooling/tests/linked-environment.ts` (`startLinkedEnvironment`): local Worker + `sigo login` Companion for account/relay/device/push flows.
+- `tooling/tests/local-environment.ts` (`startLocalEnvironment`): real `sigo start` Host daemon without account/relay (default for browser flows).
+- `tooling/tests/linked-environment.ts` (`startLinkedEnvironment`): local Worker + `sigo login` Host daemon for account/relay/device/push flows.
 - `tooling/tests/api-probe.ts` (`installApiProbe`): intercepts `/api/*` across both encrypted relay tunnels and local loopback fetches (`hold`, `release`, `lose`, `pageAccessSession`).
-- `tooling/tests/companion-fixture.ts` (`runCompanion`, `runLogin`, `runSigo`): runs built `@sigo/companion` CLI binary.
+- `tooling/tests/host-daemon-fixture.ts` (`runHostDaemon`, `runLogin`, `runSigo`): runs built `@sigo/host-daemon` CLI binary.
 - `tooling/tests/account-fixture.ts` (`startAccountSite`, `signInAs`) and `apps/server/test/accounts.ts`.
 - `tooling/tests/core-fixture.ts` (`readProbe`, `captureScreen`, `captureInput`, `layoutRpc`) — install `captureScreen` / `captureInput` / `installApiProbe` before `page.goto`.
 - `tooling/tests/scene-fixture.ts` (`waitForScene`, `openTerminalScene`) and `tooling/tests/canvas-probes.ts` (`requireScreenText`).
@@ -133,7 +133,7 @@ Useful Playwright flags: `--headed`, `--ui`, `--debug`, `--workers=1`, `--trace=
 9. **Non-concurrent takeover tests**: hold both takeovers on the same generation before releasing.
 10. **UI-only assertions**: back UI status text with API or probe assertions.
 11. **Masking hangs with huge timeouts**: fix root causes rather than inflating `expect.poll` timeouts.
-12. **Process leaks**: clean up every spawned Companion/core in `finally`.
+12. **Process leaks**: clean up every spawned Host daemon/core in `finally`.
 
 ## When Real Core Is Mandatory
 

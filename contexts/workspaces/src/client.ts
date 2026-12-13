@@ -1,3 +1,4 @@
+export { createWorkspaceHttpClient } from "./client/workspace-http-client.ts";
 export {
   defineWorkspaceCollection,
   openWorkspaceSyncSession,
@@ -37,3 +38,8 @@ export {
   workspaceMutationRejectionSchema,
   workspaceOptimisticOpSchema,
 } from "./client/workspace-sync-outbox.ts";
+export {
+  WORKSPACE_CONTENT_SYNC_COLLECTIONS,
+  workspaceDocumentsCollectionDescriptor,
+  workspaceProjectsCollectionDescriptor,
+} from "./client/workspace-content-collections.ts";

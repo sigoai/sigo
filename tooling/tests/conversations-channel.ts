@@ -10,7 +10,7 @@ import {
 import type { EnvironmentTarget, TestDevice } from "./environment-client.ts";
 import { proveDevice } from "./environment-client.ts";
 
-// Node-side Chat channel helpers: Companion loopback WebSocket and the Relay streaming tunnel (ADR-0012, SIGO-490).
+// Node-side Chat channel helpers: Host daemon loopback WebSocket and the Relay streaming tunnel (ADR-0012, SIGO-490).
 
 export const FAKE_CLAUDE_SESSION_ID = "00000000-0000-4000-8000-000000000001";
 

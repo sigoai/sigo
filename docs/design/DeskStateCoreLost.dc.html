@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Sigo · Can’t reach the local core</title>
+<title>Sigo workbench connection</title>
 <script src="./support.js"></script>
 <link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
 </head>
@@ -16,24 +16,34 @@ body{margin:0}
 </style>
 </helmet>
 <div style="width: 100%; height: 900px">
-  <dc-import name="DeskShell" theme="{{theme}}" dim-main="{{ true }}" work-notice="{{notice}}" hint-size="100%,900px"></dc-import>
+  <dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" dim-main="{{dimPanes}}" work-notice="{{notice}}" hint-size="100%,900px"></dc-import>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"phase":{"editor":"enum","options":["connected","grace","reconnecting","warning"],"default":"reconnecting"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
-    // The banner is now a card floating above the workbench; the workbench (tab bar + panes) shows the pre-disconnect view, dimmed and desaturated, with no input
-    const notice = {
-      title: 'Can’t reach local core',
-      detail: '~/.local/state/herdr/core.sock is not responding',
-      countdown: 'Retried 3 times, next in 8 s',
-      note: 'Below is the view from before the disconnect; input is disabled.',
-      primary: 'Reconnect now',
-      secondary: 'Use another socket',
-      hint: [['Terminals run inside the core. If the core process itself has stopped, first check in a terminal with '], ['hc ls', 'code'], [' whether the terminal is still running.']],
-      link: 'View connection log'
-    };
-    return { theme: this.props.theme ?? 'dark', notice };
+    const platform = this.props.platform ?? 'desktop';
+    const phase = this.props.phase ?? 'reconnecting';
+    const dimPanes = phase === 'reconnecting' || phase === 'warning';
+    let notice = null;
+    if (phase === 'reconnecting') notice = { title: 'Reconnecting…', neutral: true };
+    if (phase === 'warning') {
+      notice = platform === 'desktop' ? {
+        title: "Can't reach local core",
+        detail: '~/.local/state/herdr/core.sock is not responding',
+        countdown: 'Retried 3 times, next in 8 s',
+        note: 'Below is the view from before the disconnect; input is disabled.',
+        primary: 'Retry',
+        secondary: 'Use another socket',
+        hint: [['Terminals run inside the core. If the core process itself has stopped, first check in a terminal with '], ['hc ls', 'code'], [' whether the terminal is still running.']],
+        link: 'View connection log'
+      } : {
+        title: 'Could not reconnect',
+        detail: 'Sigo will keep trying to reach this computer.',
+        primary: 'Retry'
+      };
+    }
+    return { theme: this.props.theme ?? 'dark', platform, dimPanes, notice };
   }
 }
 </script>

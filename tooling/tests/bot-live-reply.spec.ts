@@ -7,6 +7,7 @@ import { z } from "zod";
 import { createBotConversationStore } from "../../contexts/bots/src/client.ts";
 import {
   BOT_API_PATHS,
+  BOT_CONVERSATION_PROTOCOL_VERSION,
   botReplyText,
   botStreamEventSchema,
   createBotResponseSchema,
@@ -267,7 +268,7 @@ test("reconnects and settles a Bot reply through the encrypted Relay", async ({ 
       env: { SHELL: "/bin/bash" },
     });
     cleanup.unshift(() => linked.dispose());
-    const owner = await localOwnerFetch(join(root, "state"), await linked.companion.origin);
+    const owner = await localOwnerFetch(join(root, "state"), await linked.hostDaemon.origin);
     const created = await owner(BOT_API_PATHS.create, {
       name: botName,
       preset: "blank",
@@ -301,7 +302,7 @@ test("reconnects and settles a Bot reply through the encrypted Relay", async ({ 
       const stream = await environmentStream(
         linked.target,
         BOT_API_PATHS.stream,
-        { ...proof, botId },
+        { ...proof, botId, protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION },
         session,
       );
       cleanup.unshift(stream.close);
@@ -360,7 +361,7 @@ test("reconnects and settles a Bot reply through the encrypted Relay", async ({ 
         const reply = await environmentRequest(
           linked.target,
           BOT_API_PATHS.get,
-          { ...(await getProof()), botId },
+          { ...(await getProof()), botId, protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION },
           session,
         );
         const conversation = getBotResponseSchema.parse(reply.body);

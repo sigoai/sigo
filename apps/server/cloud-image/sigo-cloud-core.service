@@ -1,0 +1,21 @@
+[Unit]
+Description=herdr-core for the Sigo Cloud Computer
+ConditionPathExists=/var/lib/sigo/boot-ready
+ConditionPathExists=/var/lib/sigo/host/environment.sqlite
+
+[Service]
+Type=exec
+User=sigo
+Group=sigo
+WorkingDirectory=/workspace
+Environment=HOME=/home/sigo XDG_CONFIG_HOME=/var/lib/sigo/config XDG_DATA_HOME=/var/lib/sigo/data XDG_STATE_HOME=/var/lib/sigo/state HC_SOCKET=/run/sigo/core.sock
+StateDirectory=sigo
+StateDirectoryMode=0700
+RuntimeDirectory=sigo
+RuntimeDirectoryMode=0700
+ExecStart=/usr/local/bin/hc serve
+Restart=on-failure
+RestartSec=2s
+KillMode=mixed
+TimeoutStopSec=15s
+UMask=0077

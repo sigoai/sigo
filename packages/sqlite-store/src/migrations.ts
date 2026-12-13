@@ -187,7 +187,7 @@ export function runNamespaceMigrations(
       store.transaction((tx) => {
         const beforeKeys = new Set(listSchemaObjects(tx).map((obj) => `${obj.type}:${obj.name}`));
 
-        tx.exec(migration.sql);
+        tx.exec(typeof migration.sql === "string" ? migration.sql : migration.sql(tx));
 
         const created = listSchemaObjects(tx).filter(
           (obj) => !beforeKeys.has(`${obj.type}:${obj.name}`),

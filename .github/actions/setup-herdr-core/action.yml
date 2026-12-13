@@ -45,7 +45,9 @@ runs:
         executable="$core_dir/hc"
         if [[ "$RUNNER_OS" == Windows ]]; then
           printf '%s  %s\n' "$sha256" "$archive" | sha256sum --check
-          unzip -oq "$archive" -d "$core_dir"
+          ARCHIVE_WIN="$(cygpath -w "$archive")" \
+          CORE_DIR_WIN="$(cygpath -w "$core_dir")" \
+            pwsh -NoProfile -NonInteractive -Command 'Expand-Archive -LiteralPath $env:ARCHIVE_WIN -DestinationPath $env:CORE_DIR_WIN -Force'
           executable="$executable.exe"
           cp -f "$core_dir/$binary" "$executable"
         else

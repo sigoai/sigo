@@ -4,9 +4,9 @@
 //   node tooling/bench/relay-latency.ts local \
 //     --site 'City / Local' --output .scratch/relay-local.json
 //
-// Deployed Worker: confirm the CLI short code on the Companion machine with a dedicated test account and save the output target descriptor.
+// Deployed Worker: confirm the CLI short code on the Host daemon machine with a dedicated test account and save the output target descriptor.
 //   node tooling/bench/relay-latency.ts deployed-host \
-//     --service https://relay.example.com --site 'City / Companion Network' \
+//     --service https://relay.example.com --site 'City / Host daemon Network' \
 //     --deployment 'Cloudflare deployment version' --output .scratch/relay-target.json
 // Keep the host process running and copy the descriptor file to the vantage point. Set
 // SIGO_BENCH_ACCOUNT_BEARER from the same test account's Web Bearer session (see report), then run from the vantage point:
@@ -24,7 +24,7 @@ import { z } from "zod";
 import { AccountApi } from "#test-fixtures/accounts-client";
 import { SERVICE_METADATA_PATH, serviceMetadataSchema } from "#test-fixtures/accounts-contract";
 
-import { runCompanion, runLogin } from "../tests/companion-fixture.ts";
+import { runHostDaemon, runLogin } from "../tests/host-daemon-fixture.ts";
 import {
   findProbe,
   loopbackClient,
@@ -170,17 +170,18 @@ async function deployedHost(site: string, output: string, signal: AbortSignal) {
     signal.addEventListener("abort", stopLogin, { once: true });
     try {
       console.error(`请用专用测试账号打开并确认短码：${await login.verification}`);
-      if ((await login.exit).code !== 0) throw new Error("隔离 Companion 登录失败。");
+      if ((await login.exit).code !== 0)
+        throw new Error("The isolated Host daemon could not sign in.");
     } finally {
       signal.removeEventListener("abort", stopLogin);
       login.stop();
     }
     signal.throwIfAborted();
-    const companion = runCompanion(env);
-    const stopCompanion = () => void companion.stop();
-    signal.addEventListener("abort", stopCompanion, { once: true });
+    const hostDaemon = runHostDaemon(env);
+    const stopHostDaemon = () => void hostDaemon.stop();
+    signal.addEventListener("abort", stopHostDaemon, { once: true });
     try {
-      const endpoint = await companion.origin;
+      const endpoint = await hostDaemon.origin;
       const deadline = AbortSignal.any([signal, AbortSignal.timeout(15_000)]);
       const client = await loopbackClient(endpoint, core.stateDirectory, deadline);
       const { environmentId } = await findProbe(client, probe, deadline);
@@ -195,8 +196,8 @@ async function deployedHost(site: string, output: string, signal: AbortSignal) {
       console.error(`已写入 ${output}。保持本进程运行，完成观测后按 Ctrl+C。`);
       await setTimeout(2 ** 31 - 1, undefined, { signal });
     } finally {
-      signal.removeEventListener("abort", stopCompanion);
-      await companion.stop();
+      signal.removeEventListener("abort", stopHostDaemon);
+      await hostDaemon.stop();
     }
   } finally {
     core.stop();

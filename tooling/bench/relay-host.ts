@@ -138,7 +138,7 @@ export function startLocalRelay(env: NodeJS.ProcessEnv, signal: AbortSignal) {
 async function stopGroup(child: ChildProcess) {
   if (child.pid === undefined) return;
   const done = child.exitCode !== null || child.signalCode !== null;
-  // The process group only contains the Worker started here and its Companion/login child processes.
+  // The process group only contains the Worker started here and its Host daemon/login child processes.
   try {
     process.kill(-child.pid, "SIGTERM");
   } catch (error) {

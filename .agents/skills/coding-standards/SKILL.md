@@ -54,7 +54,7 @@ Default runs use protocol fixtures and skip real-core tests; always distinguish 
 
 Four top-level zones:
 
-- `apps/` - runnable applications (`web`, `desktop`, `mobile`, `companion`, `server` (API Worker), `relay` (Relay Worker), `self-host` (combined self-host Worker), `turbo-cache` (CI turbo remote cache Worker)).
+- `apps/` - runnable applications (`web`, `desktop`, `mobile`, `host-daemon`, `server` (API Worker), `relay` (Relay Worker), `self-host` (combined self-host Worker), `turbo-cache` (CI turbo remote cache Worker)).
 - `contexts/` - domain contexts holding domain constraints, contracts, and projections.
 - `packages/` - React-free shared libraries (`design-tokens`, `keymap`, `terminal-vt`, `terminal-renderer`, `terminal-view`, etc.).
 - `tooling/` - quality gates (`tooling/check/`), custom lint rules, design harness, test configurations, and maintainer-only ticket tooling (`tooling/ticket/`).
@@ -69,7 +69,7 @@ Four top-level zones:
 ## `/contract`, `/client`, and `/server`
 
 - `/contract`: wire shapes, Zod schemas, pure functions, and types only—no Node/Worker APIs, I/O, React, or mutable singletons. Safe for client import.
-- `/server`: non-rendering runtime services (Node or Worker APIs allowed, still React-free). Forbidden in `apps/web` and `apps/mobile`; allowed in Companion, Relay, and Desktop main process.
+- `/server`: non-rendering runtime services (Node or Worker APIs allowed, still React-free). Forbidden in `apps/web` and `apps/mobile`; allowed in Host daemon, Relay, and Desktop main process.
 - `/client`: React-free device-side flows using cross-runtime Web APIs (`fetch`, `WebSocket`, WebCrypto), with platform-specific storage/signing injected via ports. Allowed in Web, Mobile, and Desktop main process (`@sigo/access/client`, `@sigo/accounts/client`, `@sigo/relay/client`). Consolidate duplicated client protocol flows here.
 - Import across packages only through declared `package.json` `exports`; never reach into `@sigo/*/src/...` or climb relative paths across packages.
 - When adding wire fields or commands, update schema, server parsing, client calls, and tests together.
@@ -117,7 +117,7 @@ Follow [ADR-0042](../../../docs/adr/0042-client-state-management.md).
 - Define stores with `@sigo/state`. Use explicit selectors through `@sigo/state/react` and keyed subscriptions for high-frequency entity projections. Register only device-wide preferences and dispose of scoped resources with their owner.
 - Use `createPersistedStore` for synchronous, Zod-validated preferences and document every persisted key in the storage data dictionary. Keep credentials and cryptographic keys in secure platform storage.
 - Use `createSigoQueryClient` in application roots and `createTestQueryClient` in tests. Keep HTTP cache data in Query. Use the Service, Environment, and host key helpers and register related cleanup with the relevant scope.
-- Keep the client state stack out of contracts, server code, Workers, Companion, and Desktop main. Keep React bindings in headless modules or client shells.
+- Keep the client state stack out of contracts, server code, Workers, Host daemon, and Desktop main. Keep React bindings in headless modules or client shells.
 
 ## Error Handling
 
@@ -146,7 +146,7 @@ Use these as refactoring signals rather than rigid ceilings (do not create singl
 
 - Use Playwright (`tooling/tests/*.spec.ts`) for user-visible behavior and HTTP/terminal protocol flows (protocol fixture by default; `SIGO_TEST_HC` for real core). Drive public entrypoints without mocking internals.
 - Use Vitest for boundary rules, pure functions, schema helpers, and in-process services (never `node --test` or `tsx`; standalone TS scripts run under Node native type stripping via `node script.ts`).
-  - Place package tests inside each package (`apps/server/test`, `apps/relay/test`, `apps/companion/test`, `apps/web/src/**/*.test.{ts,tsx}`, `apps/mobile/src/**/*.test.{ts,tsx}`), registered in both the package's `vitest.config.ts` and the root `vitest.config.ts` `projects` list.
+  - Place package tests inside each package (`apps/server/test`, `apps/relay/test`, `apps/host-daemon/test`, `apps/web/src/**/*.test.{ts,tsx}`, `apps/mobile/src/**/*.test.{ts,tsx}`), registered in both the package's `vitest.config.ts` and the root `vitest.config.ts` `projects` list.
   - Cross-package boundary and repository checks live in `tooling/tests/*.test.mjs` (`tooling` project).
   - Run a single project with `pnpm vitest run --project <name>` (run `pnpm build` first when testing against built workspace `dist` exports).
 - Derive expected values from independent sources (specs, literals, real probe output), never by recomputing with the same algorithm as the implementation.

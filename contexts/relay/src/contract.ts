@@ -85,24 +85,33 @@ export function relayEnvironmentPath(id: string) {
   return `/v1/environments/${id}`;
 }
 
-// ---- Companion connecting to EnvironmentRelay: the environment private key signs a one-time challenge issued by the Relay instead of using a shared connector secret. ----
+// ---- Host daemon connecting to EnvironmentRelay: the environment private key signs a one-time challenge issued by the Relay instead of using a shared connector secret. ----
 // Upgrade request: `/v1/environments/<id>/companion?key=<environment public key>`, subprotocol is only RELAY_PROTOCOL.
-// Relay -> Companion: `challenge <nonce>`; Companion -> Relay: `proof <signature>`; Relay -> Companion: `ready`.
-// Afterwards Companion reports round-trip time to the Relay on heartbeats: `latency <ms>`. Relay closes with 1008 on invalid signature.
+// Relay -> Host daemon: `challenge <nonce>`; Host daemon -> Relay: `proof <signature>`; Relay -> Host daemon: `ready`.
+// Afterwards Host daemon reports round-trip time to the Relay on heartbeats: `latency <ms>`. Relay closes with 1008 on invalid signature.
 
 export const RELAY_CHALLENGE = "challenge ";
 export const RELAY_PROOF = "proof ";
 export const RELAY_READY = "ready";
+export const RELAY_STANDBY_CHALLENGE = "standby-challenge ";
+export const RELAY_STANDBY_READY = "standby-ready";
+export const RELAY_STANDBY_COMMIT = "standby-commit";
 export const RELAY_LATENCY = "latency ";
 /** Upper bound for reported latency; anything higher is treated as an invalid frame. */
 export const MAX_RELAY_LATENCY_MS = 60_000;
 
 /** Challenge signature payload: ECDSA P-256, SHA-256, P1363. Binds the environment and Relay-issued nonce so signatures cannot be reused across environments or replayed. */
-export function companionChallengeMessage(environmentId: string, nonce: string): string {
-  return `Sigo relay v1 companion\0${environmentId}\0${nonce}`;
+// Keep the v1 proof domain byte-for-byte for existing daemons and self-hosted Relay.
+export function hostDaemonChallengeMessage(
+  environmentId: string,
+  nonce: string,
+  standby = false,
+): string {
+  const audience = standby ? "companion-standby" : "companion";
+  return `Sigo relay v1 ${audience}\0${environmentId}\0${nonce}`;
 }
 
-// ---- Environment-signed HTTP requests: when Companion calls a service directly without going through the Relay (e.g. push gateway), it signs the request with the environment private key. ----
+// ---- Environment-signed HTTP requests: when Host daemon calls a service directly without going through the Relay (e.g. push gateway), it signs the request with the environment private key. ----
 // `Authorization: Sigo-Environment <ms timestamp>.<signature>`; signature covers method, path (including environment id), timestamp, and body digest.
 // The service verifies using the public key registered in EnvironmentLink and rejects timestamps outside the allowed window.
 
@@ -129,7 +138,7 @@ export function isAccountToken(value: unknown): value is string {
   );
 }
 
-// ---- Environments under an account (EnvironmentLink): Companion registers using an account session; Web lists them by account. ----
+// ---- Environments under an account (EnvironmentLink): Host daemon registers using an account session; Web lists them by account. ----
 
 export const ACCOUNT_ENVIRONMENTS_PATH = "/v1/account/environments";
 export const MAX_ENVIRONMENT_NAME = 64;
@@ -165,7 +174,7 @@ export function readEnvironmentLinkETag(etag: string | null): string | undefined
   if (environmentLinkGenerationSchema.safeParse(generation).success) return generation;
 }
 
-const environmentLinkGenerationSchema: z.ZodString = z
+export const environmentLinkGenerationSchema: z.ZodString = z
   .string()
   .refine((value) => isRelayId(value) || /^legacy-\d+$/.test(value));
 
@@ -194,6 +203,17 @@ export const environmentLinkRequestSchema: z.ZodObject<{
   // base64url of a 64-byte P1363 signature.
   proof: z.string().regex(/^[A-Za-z0-9_-]{86}$/),
 });
+/** Request body for renaming an existing EnvironmentLink by its generation. */
+export const environmentRenameSchema: z.ZodObject<{ name: z.ZodString }> = z.strictObject({
+  name: z
+    .string()
+    .trim()
+    .min(1)
+    .max(MAX_ENVIRONMENT_NAME)
+    // oxlint-disable-next-line no-control-regex -- names are displayed in the terminal
+    .regex(/^[^\u0000-\u001f\u007f-\u009f]+$/u),
+});
+
 export type EnvironmentLinkRequest = z.infer<typeof environmentLinkRequestSchema>;
 
 /** Registration succeeded: 200 `{ environmentId }`. */
@@ -256,7 +276,7 @@ export type EnvironmentLinkError = z.infer<typeof environmentLinkErrorSchema>;
 
 /**
  * `GET ACCOUNT_ENVIRONMENTS_PATH`: the account's environment quota and linked environments (ordered by link time).
- * `online` indicates Companion is currently connected to the Relay; `latencyMs` is Companion-to-Relay round-trip time (null when offline);
+ * `online` indicates Host daemon is currently connected to the Relay; `latencyMs` is Host daemon-to-Relay round-trip time (null when offline);
  * `lastSeenAt` is the most recent time seen online on the Relay (null if never connected).
  * `publicKey` is the registered environment public key: devices use it to verify the environment signature in the end-to-end handshake (implicitly trusting the linked Service).
  * `generation` identifies the persisted link instance; `DELETE` sends it as `If-Match` to remove that computer (absent from older Services).
@@ -293,7 +313,7 @@ export const accountEnvironmentsSchema: z.ZodObject<{
 export type AccountEnvironments = z.infer<typeof accountEnvironmentsSchema>;
 
 /**
- * Local environment status check to see if it is still linked to its account (`sigo status`, Companion startup).
+ * Local environment status check to see if it is still linked to its account (`sigo status`, Host daemon startup).
  * Returns `linked: false` after account deletion or unlinking, and the environment reports that the account link was removed.
  * Only answers whether the caller-known environment and account remain paired without revealing ownership; unauthenticated, since an unlinked environment can no longer prove identity.
  */
@@ -303,10 +323,15 @@ export const environmentLinkStatusRequestSchema: z.ZodObject<{
   environmentId: z.ZodString;
   accountId: z.ZodString;
   includeActive: z.ZodOptional<z.ZodBoolean>;
+  publicKey: z.ZodOptional<z.ZodString>;
 }> = z.object({
   environmentId: z.string().regex(uuid),
   accountId: z.string().min(1).max(128),
   includeActive: z.boolean().optional(),
+  publicKey: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{87}$/)
+    .optional(),
 });
 export type EnvironmentLinkStatusRequest = z.infer<typeof environmentLinkStatusRequestSchema>;
 
@@ -314,7 +339,12 @@ export type EnvironmentLinkStatusRequest = z.infer<typeof environmentLinkStatusR
 export const environmentLinkStatusSchema: z.ZodObject<{
   linked: z.ZodBoolean;
   active: z.ZodOptional<z.ZodBoolean>;
-}> = z.object({ linked: z.boolean(), active: z.boolean().optional() });
+  keyMatches: z.ZodOptional<z.ZodBoolean>;
+}> = z.object({
+  linked: z.boolean(),
+  active: z.boolean().optional(),
+  keyMatches: z.boolean().optional(),
+});
 export type EnvironmentLinkStatus = z.infer<typeof environmentLinkStatusSchema>;
 
 // ---- BootstrapGrant: a one-time credential issued by the Service for an account session, bound to a device public key and valid for a single environment (ADR-0002). ----

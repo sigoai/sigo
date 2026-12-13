@@ -23,7 +23,7 @@ import { PERF_LANE_SKIP, perfLane } from "./perf-lane.ts";
 // Each gate carries a positive control (spinner frame advancing; typing and showing the flooded Tab do submit and refresh) so a broken
 // probe cannot pass as zero.
 // Rerun:
-//   pnpm build:test && SIGO_TEST_PERF=1 SIGO_TEST_HC="$(command -v hc)" pnpm exec playwright test \
+//   pnpm build:e2e && SIGO_TEST_PERF=1 SIGO_TEST_HC="$(command -v hc)" pnpm exec playwright test \
 //     --config tooling/tests/playwright.config.ts idle-zero-wake --project web
 
 test.setTimeout(240_000);

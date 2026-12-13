@@ -3,8 +3,8 @@ import { z } from "zod";
 import type { DesktopWorkbench } from "./desktop-workbench.ts";
 
 // Desktop terminal data channel (ADR-0028, SIGO-289): the page requests a link from the main process,
-// which replies based on how Companion is run - a direct MessagePort to Companion when managed, or
-// Companion's loopback WebSocket URL when unmanaged (started from CLI or dev mode). Preload posts the
+// which replies based on how Host daemon is run - a direct MessagePort to Host daemon when managed, or
+// Host daemon's loopback WebSocket URL when unmanaged (started from CLI or dev mode). Preload posts the
 // reply to window as a `{sigo: "terminal-records-link"}` message (contextBridge cannot pass MessagePort),
 // and the page hands it to the data-channel worker.
 

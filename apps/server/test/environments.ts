@@ -1,4 +1,4 @@
-// Test fixture for environment identity: generates an environment key matching Companion's relay_identity and signs EnvironmentLink proof-of-possession.
+// Test fixture for environment identity: generates an environment key matching Host daemon's relay_identity and signs EnvironmentLink proof-of-possession.
 import { generateKeyPairSync, randomUUID, sign, type KeyObject } from "node:crypto";
 
 import type { TestAccount } from "./accounts.ts";
@@ -24,7 +24,7 @@ export async function readLinkTag(
   return tag;
 }
 
-/** Environment identity: ECDSA P-256, raw public key (65-byte uncompressed point) in base64url, matching Companion's relay_identity. */
+/** Environment identity: ECDSA P-256, raw public key (65-byte uncompressed point) in base64url, matching Host daemon's relay_identity. */
 export function createEnvironment(): TestEnvironment {
   const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
   const jwk = publicKey.export({ format: "jwk" });
@@ -50,7 +50,7 @@ export function prove(
   }).toString("base64url");
 }
 
-/** Register an EnvironmentLink using an account session (Companion's POST); returns status code and response body. */
+/** Register an EnvironmentLink using an account session (Host daemon's POST); returns status code and response body. */
 export async function link(
   service: TestService,
   account: TestAccount,

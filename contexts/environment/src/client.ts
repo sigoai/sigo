@@ -29,3 +29,13 @@ export {
   type InboxProjection,
   type InboxSnapshotCache,
 } from "./client/inbox-projection.ts";
+export {
+  EnvironmentHelloRefused,
+  EnvironmentUpdateRequired,
+  acceptEnvironmentHello,
+  assertEnvironmentCurrent,
+  environmentProtocolSession,
+  readEnvironmentHello,
+  requestEnvironmentHello,
+  type EnvironmentProtocolSession,
+} from "./client/protocol-session.ts";

@@ -48,7 +48,9 @@ export interface CoreFaultProxyStats {
   framedConnections: number;
   activeConnections: number;
   activeControlConnections: number;
+  activeTerminalConnections: number;
   activeEventChannels: number;
+  eventChannelsPerConnection: number[];
   methodCounts: Record<string, number>;
 }
 
@@ -83,19 +85,17 @@ export interface CoreFaultProxy {
   overrideCoreId(coreId: string | undefined): void;
   /** Actively close all current proxied connections (to verify disconnect reconnect). */
   closeAllConnections(): void;
-  /** Close only all currently active framed event subscription channels (sends CLOSE frame), keeping channel 0 control RPCs and terminal channels intact. */
-  closeEventStreams(): number;
-  /** Close only terminal.attach channel connections for the given terminal address (without affecting other panes or the shared control/event session). */
+  /** Close framed event channels, optionally only on connections that sent the specified RPC. */
+  closeEventStreams(usingMethod?: string): number;
+  /** Close only Terminal attach channels for the given address. */
   closeTerminalStreams(address: string): number;
-  /** Inject a `missed` snapshot notification into currently active event subscription channels (to test missed resync and concurrent resync races). */
-  injectMissedSnapshot(params: { seq: number; terminals: unknown[] }): number;
-  /** Inject an `event` delta notification into currently active event subscription channels. */
-  injectEventNotification(params: {
-    seq: number;
-    type: string;
-    terminal: string;
-    data?: unknown;
-  }): number;
+  /** Inject a missed snapshot into event channels, optionally scoped to connections that sent an RPC. */
+  injectMissedSnapshot(params: { seq: number; terminals: unknown[] }, usingMethod?: string): number;
+  /** Inject an event delta into event channels, optionally scoped to connections that sent an RPC. */
+  injectEventNotification(
+    params: { seq: number; type: string; terminal: string; data?: unknown },
+    usingMethod?: string,
+  ): number;
   stats(): CoreFaultProxyStats;
   stop(): Promise<void>;
 }
@@ -142,12 +142,19 @@ export async function startCoreFaultProxy(
     framed: boolean;
   }>();
   const streamSockets = new Set<Socket>();
+  const connectionMethods = new Map<Socket, Set<string>>();
   const timers = new Set<ReturnType<typeof setTimeout>>();
   const methodCounts: Record<string, number> = {};
   let connections = 0;
   let framedConnections = 0;
   let freezeControl = false;
   let overriddenCoreId: string | undefined;
+
+  function eventChannels(usingMethod?: string) {
+    return [...activeEventChannels].filter(
+      ({ client }) => usingMethod === undefined || connectionMethods.get(client)?.has(usingMethod),
+    );
+  }
 
   function enqueueRule(method: string, rule: ReplyRule) {
     const list = rules.get(method) ?? [];
@@ -168,6 +175,8 @@ export async function startCoreFaultProxy(
     const upstream = createConnection({ path: upstreamSocketPath });
     sockets.add(client);
     sockets.add(upstream);
+    const observedMethods = new Set<string>();
+    connectionMethods.set(client, observedMethods);
 
     let clientFramed = false;
     let upstreamFramed = false;
@@ -182,6 +191,7 @@ export async function startCoreFaultProxy(
       sockets.delete(client);
       sockets.delete(upstream);
       streamSockets.delete(client);
+      connectionMethods.delete(client);
       for (const entry of activeEventChannels) {
         if (entry.client === client || entry.upstream === upstream) {
           activeEventChannels.delete(entry);
@@ -225,6 +235,7 @@ export async function startCoreFaultProxy(
       const msg = parseJsonSafe(payload);
       if (!msg || typeof msg["method"] !== "string") return sendToUpstream(raw);
       const method = msg["method"];
+      observedMethods.add(method);
       methodCounts[method] = (methodCounts[method] ?? 0) + 1;
       if (typeof msg["id"] === "number") {
         pendingMethods.set(msg["id"], method);
@@ -586,6 +597,7 @@ export async function startCoreFaultProxy(
       activeEventChannels.clear();
       activeTerminalStreams.clear();
       streamSockets.clear();
+      connectionMethods.clear();
       for (const socket of sockets) socket.destroy();
       sockets.clear();
     },
@@ -615,11 +627,10 @@ export async function startCoreFaultProxy(
       }
       return closedCount;
     },
-    closeEventStreams() {
-      const entries = [...activeEventChannels];
-      activeEventChannels.clear();
+    closeEventStreams(usingMethod) {
       let closedCount = 0;
-      for (const entry of entries) {
+      for (const entry of eventChannels(usingMethod)) {
+        activeEventChannels.delete(entry);
         const frame = encodeProxyFrame(entry.channel, CLOSE_KIND, Buffer.alloc(0));
         if (!entry.client.destroyed) {
           entry.client.write(frame);
@@ -631,26 +642,26 @@ export async function startCoreFaultProxy(
       }
       return closedCount;
     },
-    injectMissedSnapshot(params) {
+    injectMissedSnapshot(params, usingMethod) {
       // hc's event channel is a line-delimited JSON byte stream: injected messages must also end with a newline.
       const payload = Buffer.from(
         `${JSON.stringify({ jsonrpc: "2.0", method: "missed", params })}\n`,
       );
       let count = 0;
-      for (const entry of activeEventChannels) {
+      for (const entry of eventChannels(usingMethod)) {
         if (entry.client.destroyed) continue;
         entry.client.write(encodeProxyFrame(entry.channel, DATA_KIND, payload));
         count += 1;
       }
       return count;
     },
-    injectEventNotification(params) {
+    injectEventNotification(params, usingMethod) {
       // hc's event channel is a line-delimited JSON byte stream: injected messages must also end with a newline.
       const payload = Buffer.from(
         `${JSON.stringify({ jsonrpc: "2.0", method: "event", params })}\n`,
       );
       let count = 0;
-      for (const entry of activeEventChannels) {
+      for (const entry of eventChannels(usingMethod)) {
         if (entry.client.destroyed) continue;
         entry.client.write(encodeProxyFrame(entry.channel, DATA_KIND, payload));
         count += 1;
@@ -672,12 +683,18 @@ export async function startCoreFaultProxy(
       // Each client connection corresponds to a client + upstream pair in the sockets set.
       const activeConnections = Math.floor(activeClients.size / 2);
       const activeControlConnections = Math.max(0, activeConnections - terminalClients.size);
+      const eventCounts = new Map<Socket, number>();
+      for (const { client } of activeEventChannels) {
+        eventCounts.set(client, (eventCounts.get(client) ?? 0) + 1);
+      }
       return {
         connections,
         framedConnections,
         activeConnections,
         activeControlConnections,
+        activeTerminalConnections: terminalClients.size,
         activeEventChannels: activeEventChannels.size,
+        eventChannelsPerConnection: [...eventCounts.values()].sort((left, right) => left - right),
         methodCounts: { ...methodCounts },
       };
     },

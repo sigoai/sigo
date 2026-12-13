@@ -22,6 +22,7 @@ import {
   type BotApiTransport,
 } from "./client.ts";
 import {
+  BOT_CONVERSATION_PROTOCOL_VERSION,
   BOT_CONVERSATION_STARTERS,
   BOT_PRESETS,
   DEFAULT_GUARDRAILS_SUMMARY,
@@ -851,10 +852,11 @@ describe("@sigo/bots server vertical slice", () => {
                 return new Response(
                   new ReadableStream<Uint8Array>({
                     start(controller) {
-                      const push = (event: BotStreamEvent) =>
+                      const push = (event: BotStreamEvent & { protocolVersion?: number }) =>
                         controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
                       push({
                         kind: "snapshot",
+                        protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION,
                         environmentId: service.environmentId,
                         revision: service.getRevision(),
                         bots: service.listBots(),
@@ -1343,7 +1345,10 @@ describe("@sigo/bots server vertical slice", () => {
           new ReadableStream({
             start(controller) {
               controller.enqueue(
-                encoder.encode(`${JSON.stringify({ kind: "heartbeat", revision: 1, at: 1234 })}\n`),
+                encoder.encode(
+                  `${JSON.stringify({ kind: "snapshot", protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION, revision: 0, environmentId: "env", bots: [] })}\n` +
+                    `${JSON.stringify({ kind: "heartbeat", revision: 1, at: 1234 })}\n`,
+                ),
               );
               controller.close();
             },
@@ -1355,7 +1360,10 @@ describe("@sigo/bots server vertical slice", () => {
     await streamBots(transport, {
       onEvent: (event) => received.push(event),
     });
-    expect(received).toEqual([{ kind: "heartbeat", revision: 1, at: 1234 }]);
+    expect(received).toEqual([
+      { kind: "snapshot", revision: 0, environmentId: "env", bots: [] },
+      { kind: "heartbeat", revision: 1, at: 1234 },
+    ]);
 
     const brokenTransport: BotApiTransport = {
       async postJson() {

@@ -47,7 +47,12 @@ async function navigationCore(
                     ],
                   },
                 },
-                { id: "nav-last", name: tabNames[1], root: pane("nav-destination", last) },
+                ...tabNames.slice(1, -1).map((name, index) => ({
+                  id: `nav-extra-${index}`,
+                  name,
+                  root: pane(`nav-extra-pane-${index}`, undefined),
+                })),
+                { id: "nav-last", name: tabNames.at(-1), root: pane("nav-destination", last) },
               ],
             },
           ],
@@ -82,7 +87,7 @@ function paneByTitle(page: Page, title: string) {
 async function searchAction(page: Page, label: string) {
   await page.getByRole("button", { name: "Jump to terminal or Space" }).click();
   const palette = page.getByRole("dialog", { name: "Command palette" });
-  await palette.getByPlaceholder("Search terminals, Spaces, or commands").fill(label);
+  await palette.getByPlaceholder("Search or run a command").fill(label);
   return palette.getByRole("option", { name: new RegExp(`^${label}(?:\\s|$)`) });
 }
 
@@ -129,7 +134,10 @@ test("Web 保留浏览器切标签键，命令面板选中实际末尾标签", a
     await expect(missing).toHaveAttribute("aria-disabled", "true");
     await expect(missing).toContainText("No tab at this position");
     await page.screenshot({ path: join(evidenceDir("SIGO-237"), "web-missing-tab.png") });
+    // Esc clears the query first, then closes the palette (ADR-0065).
     await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog", { name: "Command palette" })).toBeHidden();
     await (await searchAction(page, "Select last tab")).click();
     await expect(tab(page, "末尾")).toHaveAttribute("aria-selected", "true");
     const destination = paneByTitle(page, "nav-last").getByRole("region", {
@@ -152,7 +160,7 @@ test("Web 保留浏览器切标签键，命令面板选中实际末尾标签", a
   }
 });
 
-test("标签列表占满工具前的宽度，放不下时可横向滚到新建按钮", async ({ page }) => {
+test("the tab strip scrolls in a narrow window while Create remains visible", async ({ page }) => {
   test.skip(!process.env.SIGO_TEST_HC, "需要隔离的真实 hc");
   const root = mkdtempSync("/tmp/sigo-tab-width-");
   let fixture: Awaited<ReturnType<typeof navigationCore>> | undefined;
@@ -161,6 +169,8 @@ test("标签列表占满工具前的宽度，放不下时可横向滚到新建�
     fixture = await navigationCore(root, {
       tabNames: [
         "第一个标签的完整名称用于验证标签栏宽度",
+        "第二个标签的完整名称用于验证标签栏宽度",
+        "第三个标签的完整名称用于验证标签栏宽度",
         "最后一个标签的完整名称用于验证横向滚动",
       ],
     });
@@ -182,9 +192,9 @@ test("标签列表占满工具前的宽度，放不下时可横向滚到新建�
     );
 
     await page.setViewportSize({ width: 420, height: 900 });
-    expect(
-      await tabs.evaluate((element) => element.scrollWidth - element.clientWidth),
-    ).toBeGreaterThan(0);
+    await expect
+      .poll(() => tabs.evaluate((element) => element.scrollWidth - element.clientWidth))
+      .toBeGreaterThan(0);
     await tabs.getByRole("tab").last().scrollIntoViewIfNeeded();
     expect(await tabs.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
     await expect(add).toBeInViewport({ ratio: 1 });
@@ -239,7 +249,8 @@ test("macOS 原生方向键与末尾标签交接输入，无目标序号停用 @
     await expect.poll(async () => (await right()).keys).toBe("42");
     await nativeKey(app, "P", ["meta", "shift"]);
     const palette = page.getByRole("dialog", { name: "Command palette" });
-    await palette.getByPlaceholder("Search terminals, Spaces, or commands").fill("Previous pane");
+    // Cmd+Shift+P opens the Commands Scope (ADR-0065), whose field asks for Commands only.
+    await palette.getByPlaceholder("Search Commands").fill("Previous pane");
     await palette.getByRole("option", { name: /^Previous pane/ }).click();
     await expect(
       paneByTitle(page, "nav-left").getByRole("textbox", { name: "Terminal input" }),

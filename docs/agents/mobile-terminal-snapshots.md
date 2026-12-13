@@ -13,14 +13,20 @@ The observing Terminal view can request a JSON snapshot from the same native Gho
 
 Both platforms recognize inline transcript writes inside a synchronized update with a top-aligned, full-width scrolling region and sequential linefeeds. The view projects that confirmed transcript region and leaves coordinate-driven controls to the native screen when control resumes. A late attach seed from herdr-core is a flattened screen. Recognized Codex metadata permits reflow at that boundary, while the snapshot preserves the seed's CRLFs and missing OSC 8 data as supplied by core. Terminal titles play no part in classification. The history capture is bounded to at most 512 rows (or the active grid), with a cell budget for wide grids and a serialized size limit. The optional `historyTruncated` flag signals that older retained rows remain in the native parser beyond the capture budget.
 
-## Android source build
+## Native builds
 
-`node apps/mobile/scripts/prepare-ghostty.mjs android` installs patched libghostty-vt headers and static archives for arm64-v8a and x86_64. The local Android and EAS entrypoints call it before building the Expo app. The build uses the same pinned Ghostty revision and terminal parser patch as iOS, with a separate C ABI patch for the Android JNI bridge. The preparation script verifies the pinned Zig download, caches the artifacts by patch and build recipe, and retains the font assets from the npm package's vendor bundle. On macOS 27, use the macOS 15.x SDK setting described below.
+The iOS, Android, and EAS entrypoints all run `node apps/mobile/scripts/prepare-ghostty.mjs <platform>` before Expo builds the app. [ghostty.json](../../packages/terminal-vt/ghostty.json) pins the source commit, Zig version, and ordered patches shared with WebAssembly. Its `mobilePrebuilds` entry pins the build identity and archive SHA-256 for each mobile platform. The Android identity also covers the JNI bridge and its NDK/CMake build inputs.
 
-The Android C ABI tests use the same Ghostty replay command as iOS with `-Demit-lib-vt -Dsimd=false`. Parser replies return through the Expo write call and use the current input epoch. The transport checks ownership and sends directly, without entering the deliberate-input path.
+Matching binaries are downloaded before the source builder runs. Android packages the released `libexpolibghostty.so` for arm64-v8a and x86_64. iOS uses `GhosttyKit.xcframework` with device and simulator slices. Verified archive downloads are cached under `ghostty-native-prebuilds` in `~/.cache/sigo` (or `$XDG_CACHE_HOME/sigo`). An archive with the wrong digest or missing files stops the build.
 
-## iOS source build
+When there is no matching release asset, the prep script verifies and downloads the pinned Zig compiler and Ghostty source, applies the patches, and builds locally. An edited patch must have its updated SHA-256 in `ghostty.json` before it can be compiled. The resulting new build identity bypasses older prebuilds. Source builds cache outputs under `ghostty-ios` and `ghostty-android`. The iOS source build requires the selected Xcode's Metal Toolchain, installed with `xcodebuild -downloadComponent MetalToolchain`. On Android, install the NDK and CMake and point `ANDROID_HOME` to the SDK if needed. Gradle links the JNI bridge against the prepared libghostty-vt headers and static archives when using the source fallback.
 
-`node apps/mobile/scripts/prepare-ghostty.mjs ios` builds the patched GhosttyKit XCFramework from pinned Ghostty and libghostty-spm revisions. The native iOS and EAS entrypoints call this from their existing setup steps. The preparation script verifies its Zig download and caches build output by source patch and build recipe. Xcode needs its Metal Toolchain, obtainable with `xcodebuild -downloadComponent MetalToolchain`. For Zig 0.15 host tools on macOS 27, set `SIGO_GHOSTTY_MACOS_SDK` to an installed macOS 15.x SDK if the preparation script cannot find one under Command Line Tools.
+### Publish prebuilt artifacts
+
+The [Mobile Ghostty native libraries workflow](../../.github/workflows/mobile-ghostty-native.yml) runs the source asset builder on matching branch pushes and manual runs. To publish, push an unused `mobile-ghostty-vX.Y.Z` tag pointing to the reviewed source commit in `sigoai/sigo`. The tag run publishes a dedicated GitHub Release with both archives, `SHA256SUMS`, and `mobile-prebuilds.json`. After checking both released archives against those digests, copy the object from `mobile-prebuilds.json` into the `mobilePrebuilds` field of `ghostty.json` and commit it. These values come from the published archives.
+
+### Native snapshot tests
+
+Android C ABI tests use the same Ghostty replay command as iOS with `-Demit-lib-vt -Dsimd=false`. Parser replies return through the Expo write call and use the current input epoch. The transport checks ownership and sends directly without entering the deliberate-input path.
 
 Deterministic native tests are in the Ghostty patch. In a prepared Ghostty source checkout, run `zig build test-lib-vt -Dtest-filter='mobile snapshot'` with the same pinned Zig toolchain.

@@ -37,14 +37,14 @@ async function shareDesktopDownloadLink(fallbackCopy: (value: string) => void): 
 
 export interface NoComputerGuideProps {
   readonly name: string;
-  /** Confirm the `sigo login` device code on this phone. */
+  /** Confirm the `sigo computer link --device-code` device code on this phone. */
   readonly onConfirmDevice: () => void;
 }
 
 export function NoComputerGuide({ name, onConfirmDevice }: NoComputerGuideProps) {
   const { copy, isCopied } = useCopy();
   const copiedLink = isCopied(DESKTOP_DOWNLOAD_URL);
-  const copiedCommand = isCopied("sigo login");
+  const copiedCommand = isCopied("sigo computer link --device-code");
   return (
     <View style={styles.empty} testID="no-computer">
       <IconHero
@@ -69,7 +69,11 @@ export function NoComputerGuide({ name, onConfirmDevice }: NoComputerGuideProps)
         />
         <SettingsRow
           label="Server has no GUI"
-          sub={<Text className="font-mono text-label text-fg-muted">sigo login</Text>}
+          sub={
+            <Text className="font-mono text-label text-fg-muted">
+              sigo computer link --device-code
+            </Text>
+          }
           leading={<RowIcon name="terminal-outline" />}
           control={
             <Button
@@ -78,7 +82,7 @@ export function NoComputerGuide({ name, onConfirmDevice }: NoComputerGuideProps)
               leftIcon={copiedCommand ? "checkmark" : "copy-outline"}
               accessibilityLabel="Copy command"
               testID="copy-sigo-login"
-              onPress={() => copy("sigo login")}
+              onPress={() => copy("sigo computer link --device-code")}
             >
               {copiedCommand ? "Copied" : "Copy"}
             </Button>

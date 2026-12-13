@@ -20,11 +20,11 @@ import {
 import { openRecordsChannel } from "./records-channel.ts";
 
 // SIGO-264: high-throughput multi-client single-connection and zero steady-state full-catalog read acceptance test:
-// 1. Start an isolated core (with real probe.py + two flooding terminals at 512 KiB/s) + protocol counting proxy + real Companion;
+// 1. Start an isolated core (with real probe.py + two flooding terminals at 512 KiB/s) + protocol counting proxy + real Host daemon;
 // 2. Subscribe 6 concurrent clients to /api/environment/stream while performing concurrent read/write operations (layout reads/writes, data-channel take control, and terminal input);
-// 3. Strictly assert: each selected local core maintains only 1 shared control connection (activeControlConnections === 1) and
-//    1 logical event subscription (activeEventChannels === 1), with 0 incremental periodic full terminal.list calls during steady state;
-// 4. Measure end-to-end latency (p50 / p95) for 30 sequential key inputs to the real probe and real Companion RSS memory under high-throughput flooding,
+// 3. Verify the supervisor and Runtime each keep one Core control connection and one event subscription,
+//    with no additional connections or full terminal.list calls while the clients are active;
+// 4. Measure end-to-end latency (p50 / p95) for 30 sequential key inputs to the real probe and real Host daemon RSS memory under high-throughput flooding,
 //    and verify /api/core/log connection logs include phase diagnostics with no credentials, terminal contents, or input data.
 
 const hex = (text: string) => Buffer.from(text).toString("hex");
@@ -137,8 +137,8 @@ test("高吞吐多客户端并发：单共享控制连接、单事件订阅、�
     // 2. Under sustained high-throughput output, record steady-state baseline counts and run concurrent multi-client reads/writes (layout read/write + terminal observation and input).
     await new Promise((resolve) => setTimeout(resolve, 400));
     const beforeSteady = proxy.stats();
-    expect(beforeSteady.activeControlConnections).toBe(1);
-    expect(beforeSteady.activeEventChannels).toBe(1);
+    expect(beforeSteady.activeControlConnections).toBe(2);
+    expect(beforeSteady.eventChannelsPerConnection).toEqual([1, 1]);
     const listBefore = beforeSteady.methodCounts["terminal.list"] ?? 0;
 
     const layoutReads = await Promise.all(
@@ -171,6 +171,10 @@ test("高吞吐多客户端并发：单共享控制连接、单事件订阅、�
     records.send({ kind: "take", mountId, takeId: 1, cols: 80, rows: 24 });
     const taken = await records.control(mountId, 1);
     expect(taken).toMatchObject({ take: "taken", owner: "self" });
+    const streaming = proxy.stats();
+    expect(streaming.activeControlConnections).toBe(beforeSteady.activeControlConnections);
+    expect(streaming.eventChannelsPerConnection).toEqual([1, 1]);
+    expect(streaming.activeTerminalConnections).toBe(1);
     let seq = 0;
 
     const latenciesMs: number[] = [];
@@ -188,15 +192,18 @@ test("高吞吐多客户端并发：单共享控制连接、单事件订阅、�
       latenciesMs.push(performance.now() - started);
     }
 
-    // 4. Complete the full 4-second steady-state observation window and re-verify single connection, single subscription, and zero periodic full terminal.list calls.
+    // 4. Complete the steady-state observation window and verify that neither Core session added
+    // a connection, an event subscription, or a full terminal directory read.
     await new Promise((resolve) => setTimeout(resolve, 4_000));
     const afterSteady = proxy.stats();
-    expect(afterSteady.activeControlConnections).toBe(1);
-    expect(afterSteady.activeEventChannels).toBe(1);
+    expect(afterSteady.activeControlConnections).toBe(beforeSteady.activeControlConnections);
+    expect(afterSteady.activeTerminalConnections).toBe(streaming.activeTerminalConnections);
+    expect(afterSteady.framedConnections).toBe(streaming.framedConnections);
+    expect(afterSteady.eventChannelsPerConnection).toEqual([1, 1]);
     expect(afterSteady.methodCounts["terminal.list"] ?? 0).toBe(listBefore);
 
-    // Collect real Companion process RSS memory and a redacted connection log sample.
-    const companionRssKiB = readRssKiB(env.companion.pid!);
+    // Collect real Host daemon process RSS memory and a redacted connection log sample.
+    const hostDaemonRssKiB = readRssKiB(env.hostDaemon.pid!);
     const logRes = await primaryOwner("/api/core/log", {});
     expect(logRes.status).toBe(200);
     const logBody = (await logRes.json()) as { entries: unknown[] };
@@ -225,13 +232,13 @@ test("高吞吐多客户端并发：单共享控制连接、单事件订阅、�
         p95: percentile(latenciesMs, 95),
         max: Number(Math.max(...latenciesMs).toFixed(2)),
       },
-      companionRssMiB: Number((companionRssKiB / 1024).toFixed(2)),
+      hostDaemonRssMiB: Number((hostDaemonRssKiB / 1024).toFixed(2)),
       probePidUnchanged: (await core.probe()).pid === initialProbe.pid,
       coreLogSample: logBody.entries.slice(0, 8),
     };
     writeFileSync(join(evidence, "high-throughput-metrics.json"), JSON.stringify(metrics, null, 2));
 
-    // Every input received an acceptance receipt from Companion (written into core).
+    // Every input received an acceptance receipt from Host daemon (written into core).
     expect(
       records.records.filter(
         (record) =>

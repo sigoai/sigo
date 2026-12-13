@@ -1,0 +1,8 @@
+name: Set up Sigo's Bun toolchain
+description: Install the Bun version used to compile the Sigo CLI.
+runs:
+  using: composite
+  steps:
+    - uses: oven-sh/setup-bun@v2
+      with:
+        bun-version: "1.4.5"

@@ -26,7 +26,7 @@ export function ComputersScreen({
   name: string;
   email: string;
   onOpen: (computer: Computer) => void;
-  /** Confirm the `sigo login` device code on this phone. */
+  /** Confirm the `sigo computer link --device-code` device code on this phone. */
   onConfirmDevice: () => void;
   onSignOut: () => void;
   onDelete: () => Promise<void>;
@@ -41,7 +41,7 @@ export function ComputersScreen({
           <SettingsRow label={name} sub={`${email} · ${service.host}`} />
           <SettingsRow
             label="Confirm computer sign-in"
-            sub="Enter the device code shown by sigo login"
+            sub="Enter the device code shown by sigo computer link --device-code"
             chevron
             accessibilityRole="button"
             onPress={onConfirmDevice}

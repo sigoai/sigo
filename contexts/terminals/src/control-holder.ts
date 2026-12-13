@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /**
- * The party holding control. `device`: a Trusted device taking control via Companion, where `name` is its display name on the environment (may be unnamed);
+ * The party holding control. `device`: a Trusted device taking control via Host daemon, where `name` is its display name on the environment (may be unnamed);
  * `computer`: the Local workbench connected directly to core on the environment, shown across clients as "This computer".
  */
 export const controlHolderSchema: z.ZodDiscriminatedUnion<

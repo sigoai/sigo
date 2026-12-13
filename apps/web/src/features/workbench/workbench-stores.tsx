@@ -1,3 +1,4 @@
+import type { Scope } from "@sigo/commands";
 import type { ShortcutId } from "@sigo/keymap";
 import { createStore } from "@sigo/state";
 import { createContext, use, useLayoutEffect, useRef, type ReactNode } from "react";
@@ -47,6 +48,8 @@ export interface WorkbenchPaletteState {
   readonly location: string;
   readonly generation: number;
   readonly open: boolean;
+  /** Scope the palette opens in (`⌘⇧P` opens Commands); the root when absent. */
+  readonly scope?: Scope | undefined;
 }
 
 export interface WorkbenchChromeState {

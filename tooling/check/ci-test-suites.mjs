@@ -103,6 +103,13 @@ export const suites = {
     realCore: true,
     env: { SIGO_TEST_DESKTOP: "1" },
   },
+  "desktop-managed": {
+    job: "desktop",
+    command: [...desktop, "--forbid-only", "desktop-managed-host-daemon.spec.ts"],
+    count: 1,
+    realCore: true,
+    env: { SIGO_TEST_DESKTOP: "1" },
+  },
   "desktop-resize": {
     job: "desktop",
     command: [...desktop, "--forbid-only", "desktop-terminal-resize.spec.ts"],

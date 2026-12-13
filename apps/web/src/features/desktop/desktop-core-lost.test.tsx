@@ -102,7 +102,7 @@ function renderCoreLost({
 }
 
 describe("DesktopCoreLost", () => {
-  test("renders floating card with accent Reconnect now, secondary Use another socket, and integrated connection-log footer", async () => {
+  test("renders floating card with accent Retry, secondary Use another socket, and integrated connection-log footer", async () => {
     const onRetry = vi.fn();
     renderCoreLost({
       onRetry,
@@ -138,7 +138,7 @@ describe("DesktopCoreLost", () => {
       "Below is the view from before the disconnect; input is disabled.",
     );
 
-    const reconnect = screen.getByRole("button", { name: "Reconnect now" });
+    const reconnect = screen.getByRole("button", { name: "Retry" });
     expect(reconnect).toHaveAttribute("data-variant", "accent");
     fireEvent.click(reconnect);
     expect(onRetry).toHaveBeenCalledOnce();

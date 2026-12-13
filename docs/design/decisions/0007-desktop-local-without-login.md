@@ -9,7 +9,7 @@ date: 2026-11
 
 ## Context
 
-Desktop observes the local core through the local Companion (local owner identity, [ADR-0014](../../adr/0014-one-environment-service-per-computer.md)), without depending on a network service; cross-device access requires an account.
+Desktop observes the local core through the local Host daemon (local owner identity, [ADR-0014](../../adr/0014-one-environment-service-per-computer.md)), without depending on a network service; cross-device access requires an account.
 
 ## Decision
 

@@ -5,10 +5,10 @@ import { createServer, type Plugin, type ViteDevServer } from "vite";
 import { readWorkspacePackages, repositoryRoot, workspaceSource } from "./workspace-sources.ts";
 
 // Dev entrypoint Vite: reuses `apps/web/vite.config.ts` and adds three things --
-// resolving `@sigo/*` to workspace sources (so context edits also hot-reload), proxying `/api` to this instance's Companion,
+// resolving `@sigo/*` to workspace sources (so context edits also hot-reload), proxying `/api` to this instance's Host daemon,
 // and passing the local environment id and instance name to the page via `VITE_SIGO_DEV_*` (`apps/web/src/features/environment/dev-instance.ts`).
 
-/** Resolve `@sigo/*` to source files, sharing the same mapping as Companion subprocess source-hooks.ts. */
+/** Resolve `@sigo/*` to source files, sharing the same mapping as Host daemon subprocess source-hooks.ts. */
 function workspaceSources(): Plugin {
   const packages = readWorkspacePackages();
   return {
@@ -20,7 +20,7 @@ function workspaceSources(): Plugin {
   };
 }
 
-// Cross-origin isolation (ADR-0028): local terminal engine and renderer share a screen SharedArrayBuffer, matching Companion's local page headers.
+// Cross-origin isolation (ADR-0028): local terminal engine and renderer share a screen SharedArrayBuffer, matching Host daemon's local page headers.
 const CROSS_ORIGIN_ISOLATION = {
   "Cross-Origin-Opener-Policy": "same-origin",
   "Cross-Origin-Embedder-Policy": "require-corp",
@@ -47,7 +47,7 @@ function crossOriginIsolation(): Plugin {
 
 export interface ViteDevOptions {
   port: number;
-  companionOrigin: string;
+  hostDaemonOrigin: string;
   environmentId: string;
   /** Instance name: shown in page title and status bar. */
   instance: string;
@@ -74,14 +74,14 @@ export async function startViteDev(options: ViteDevOptions): Promise<ViteDevServ
       hmr: { protocol: "ws", host: "127.0.0.1", clientPort: options.port },
       headers: CROSS_ORIGIN_ISOLATION,
       proxy: {
-        // changeOrigin: rewrite Host to Companion's address so loopback Host checks pass.
-        // Preserve Origin as the page address so Companion's pageOrigins allowlist accepts it.
+        // changeOrigin: rewrite Host to Host daemon's address so loopback Host checks pass.
+        // Preserve Origin as the page address so Host daemon's pageOrigins allowlist accepts it.
         "/api": {
-          target: options.companionOrigin,
+          target: options.hostDaemonOrigin,
           changeOrigin: true,
-          // Terminal data channel `/api/terminal/records` is a WebSocket (SIGO-284), so forward upgrade requests to Companion too.
+          // Terminal data channel `/api/terminal/records` is a WebSocket (SIGO-284), so forward upgrade requests to Host daemon too.
           ws: true,
-          // When Companion restarts and drops the upstream connection, the proxy does not propagate that to the browser by default, leaving the terminal stream stalled without reconnecting.
+          // When Host daemon restarts and drops the upstream connection, the proxy does not propagate that to the browser by default, leaving the terminal stream stalled without reconnecting.
           // If the upstream response closes before completing normally, also destroy the browser response so the page treats it as disconnected and reconnects.
           configure(proxy) {
             proxy.on("proxyRes", (upstream, _request, response) => {
@@ -92,7 +92,7 @@ export async function startViteDev(options: ViteDevOptions): Promise<ViteDevServ
           },
         },
         "/preview": {
-          target: options.companionOrigin,
+          target: options.hostDaemonOrigin,
           changeOrigin: true,
         },
       },

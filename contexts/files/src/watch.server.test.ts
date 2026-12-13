@@ -15,6 +15,7 @@ import {
   type FilesWatcher,
   type FilesWatchNotification,
 } from "./server.ts";
+import { FilesReplayStreams } from "./server/files-replay.ts";
 
 const tempDirs: string[] = [];
 const activeWatchers: FilesWatcher[] = [];
@@ -413,4 +414,132 @@ describe("FilesChannelSession watch operation", () => {
     expect(watcher.activeRootCount()).toBe(0);
     expect(frames.some((f) => f.op === "end" && f.reason === "access_revoked")).toBe(true);
   });
+});
+
+test("a Files watch delivers missed filesystem events only once using the existing watcher", async () => {
+  const repo = makeTempDir("sigo-watch-resume-");
+  initRepo(repo);
+  const reader = createFilesReader({
+    source: createLocalWorktreeSource(),
+    resolveTerminal: async () => ({ cwd: repo, isRemoteMachine: false }),
+  });
+  const watcher = trackWatcher(createLocalFilesWatcher({ coalesceMs: 30 }));
+  const streams = new FilesReplayStreams();
+  const open = (scope = "device") => {
+    const frames: FilesResponseHeader[] = [];
+    const session = createFilesChannelSession({
+      reader,
+      watcher,
+      replay: { streams, scope },
+      transport: {
+        send(bytes) {
+          frames.push(decodeFilesFrame(bytes, "down").header);
+          return 0;
+        },
+        drained: async () => undefined,
+        close: () => undefined,
+      },
+    });
+    session.start();
+    return { session, frames };
+  };
+  const first = open();
+  try {
+    first.session.receive(
+      encodeFilesFrame({
+        id: 1,
+        op: "root.open",
+        reference: { environmentId: "env-1", coreId: "core-1", address: "t1" },
+      }),
+    );
+    const opened = () => first.frames.find((frame) => frame.op === "root.open.ok");
+    await expect.poll(opened).toBeDefined();
+    const root = opened()?.root.handle;
+    if (!root) throw new Error("Missing Files root");
+    first.session.receive(encodeFilesFrame({ id: 2, op: "watch", root, resume: {} }));
+    const started = () => first.frames.find((frame) => frame.op === "watch.ok");
+    await expect.poll(started).toMatchObject({ resume: { resumed: false } });
+    const cursor = started()?.resume;
+    if (!cursor) throw new Error("Missing Files cursor");
+    writeFileSync(join(repo, "before.txt"), "before");
+    const oldEvent = () =>
+      first.frames.find(
+        (frame) =>
+          frame.op === "watch.event" && frame.files.some(({ path }) => path === "before.txt"),
+      );
+    await expect.poll(oldEvent).toBeDefined();
+    const received = oldEvent();
+    if (received?.op !== "watch.event") throw new Error("Missing first watch event");
+    first.session.close();
+    expect(watcher.activeRootCount()).toBe(1);
+    const witness = open();
+    witness.session.receive(encodeFilesFrame({ id: 3, op: "watch", root }));
+    await expect
+      .poll(() => witness.frames)
+      .toContainEqual(expect.objectContaining({ op: "watch.ok", id: 3 }));
+    writeFileSync(join(repo, "missing.txt"), "during the transport drop");
+    await expect
+      .poll(() => witness.frames)
+      .toContainEqual(
+        expect.objectContaining({
+          op: "watch.event",
+          files: expect.arrayContaining([expect.objectContaining({ path: "missing.txt" })]),
+        }),
+      );
+    witness.session.close();
+
+    const resumed = open();
+    resumed.session.receive(
+      encodeFilesFrame({
+        id: 7,
+        op: "watch",
+        root,
+        resume: { cursor: { id: cursor.id, seq: received.seq } },
+      }),
+    );
+    await expect
+      .poll(() => resumed.frames)
+      .toContainEqual(
+        expect.objectContaining({
+          op: "watch.ok",
+          id: 7,
+          resume: { id: cursor.id, resumed: true },
+        }),
+      );
+    await expect
+      .poll(() =>
+        resumed.frames.filter(
+          (frame) =>
+            frame.op === "watch.event" && frame.files.some(({ path }) => path === "missing.txt"),
+        ),
+      )
+      .toHaveLength(1);
+    expect(resumed.frames).not.toContainEqual(
+      expect.objectContaining({ op: "watch.event", seq: received.seq }),
+    );
+    resumed.session.close();
+
+    const secondDevice = open("other device");
+    secondDevice.session.receive(
+      encodeFilesFrame({
+        id: 9,
+        op: "watch",
+        root,
+        resume: { cursor: { id: cursor.id, seq: received.seq } },
+      }),
+    );
+    await expect
+      .poll(() => secondDevice.frames)
+      .toContainEqual(
+        expect.objectContaining({
+          op: "watch.ok",
+          id: 9,
+          resume: { id: expect.not.stringMatching(cursor.id), resumed: false },
+        }),
+      );
+    secondDevice.session.close();
+  } finally {
+    first.session.close();
+    streams.closeAll();
+  }
 });

@@ -6,7 +6,7 @@ import type { FromChannel } from "./channel-protocol.ts";
 
 // Per-mount control takeover and sizing in the data-channel worker (SIGO-291, ADR-0016 rev): take + RESIZE is sent as one record without waiting for a receipt,
 // and local display reflows immediately to the new size; inputs before epoch confirmation are queued and sent in order with the new epoch once confirmed.
-// Assertions only observe the mount's three external effects: upstream records sent to Companion, messages posted to main thread, and local engine grid.
+// Assertions only observe the mount's three external effects: upstream records sent to Host daemon, messages posted to main thread, and local engine grid.
 
 const other: ControlHolder = { kind: "device", name: "手机" };
 const REFERENCE = { environmentId: "env-1", coreId: "core-1", address: "t7" };
@@ -242,7 +242,7 @@ test("挂载结束时已发出未回执的输入结果未知（SIGO-260）：报
   expect(inputs()).toEqual(["1:ab"]);
 });
 
-test("Companion 回执写入结果未知（outcome_unknown）：报 unknown，不重新接管也不重发", () => {
+test("reports an unknown write outcome without taking control or resending", () => {
   const { mount, sent, posted, control, inputs } = setup();
   mount.size(80, 24);
   control("self", 1);
@@ -437,7 +437,7 @@ test("query answers across a handoff (SIGO-353): a rejected answer is dropped, n
   ]);
 });
 
-test("query answers and cell pixels wait for a revision-2 Companion (SIGO-353): an old Companion never sees records it would reject", () => {
+test("query answers and cell pixels wait for a revision-2 Host daemon (SIGO-353): an old Host daemon never sees records it would reject", () => {
   const { mount, sent, control, channel } = setup({ revision: undefined });
   mount.open();
   mount.setCell(18, 36);
@@ -445,13 +445,13 @@ test("query answers and cell pixels wait for a revision-2 Companion (SIGO-353): 
   mount.take(1, { cols: 80, rows: 24 });
   control("self", 1, { takeId: 1, take: "taken" });
   mount.answer(KITTY_OK);
-  // hello from a revision-1 Companion.
+  // hello from a revision-1 Host daemon.
   channel.revision = 1;
   mount.negotiated();
   mount.answer(KITTY_OK);
   expect(sent.filter((record) => record.kind === "cell" || record.kind === "reply")).toEqual([]);
 
-  // The same client on a revision-2 Companion: cell pixels go once per value and again for a fresh stream.
+  // The same client on a revision-2 Host daemon: cell pixels go once per value and again for a fresh stream.
   channel.revision = 2;
   mount.negotiated();
   mount.setCell(18, 36);
@@ -528,7 +528,7 @@ test("guarded input (SIGO-431): resolves accepted when held, aborts without reta
     { t: "guardedInput", mountId: 7, guardedId: 101, result: "accepted" },
   ]);
 
-  // Another device takes over right before Companion sees our next guarded input -> stale_epoch aborts WITHOUT retake or resend.
+  // Another device takes over right before Host daemon sees our next guarded input -> stale_epoch aborts WITHOUT retake or resend.
   mount.guardedInput(102, bytes("src/app.ts:10-12"));
   expect(inputs()).toEqual(["2:src/app.ts:4-8", "2:src/app.ts:10-12"]);
   receipt(2, "stale_epoch");
@@ -552,7 +552,7 @@ test("guarded input (SIGO-431): resolves accepted when held, aborts without reta
   });
 });
 
-test("an older Companion never receives a file upload record", () => {
+test("an older Host daemon never receives a file upload record", () => {
   const { mount, control, sent, posted } = setup({ revision: 3 });
   control("self", 5);
   mount.uploadFile({
@@ -609,4 +609,129 @@ test("a held file upload and its final paste never move to a new lease", () => {
     { t: "fileUploaded", mountId: 7, pasteId: 20, status: { result: "rejected" } },
     { t: "guardedInput", mountId: 7, guardedId: 21, result: "aborted" },
   ]);
+});
+
+test.each([true, false])("uses latest mount visibility %s when reconnect transmits", (visible) => {
+  const { mount, sent } = setup({ revision: 5 });
+  mount.size(80, 24);
+  mount.resumeStarted({ id: "old", offset: 0, snapshot: true });
+  mount.setVisible(!visible);
+  expect(mount.disconnect()).toBe(true);
+  mount.open();
+  const queued = sent.at(-1);
+  if (queued?.kind !== "mount") throw new Error("Missing queued mount");
+  expect(queued.visible).toBe(!visible);
+
+  mount.setVisible(visible);
+  expect(mount.prepareMount(queued)).toMatchObject({ visible });
+});
+
+test.each([true, false])(
+  "synchronizes replacement visibility %s before another take",
+  (visible) => {
+    const { mount, sent, control, inputs, posted } = setup({ revision: 5 });
+    mount.size(80, 24);
+    mount.resumeStarted({ id: "old", offset: 0, snapshot: true });
+    mount.setVisible(!visible);
+    expect(mount.disconnect()).toBe(true);
+    mount.open();
+    const queued = sent.at(-1);
+    if (queued?.kind !== "mount") throw new Error("Missing queued mount");
+    expect(mount.prepareMount(queued)).toMatchObject({ visible: !visible });
+
+    mount.setVisible(visible);
+    expect(sent.at(-1)).toBe(queued);
+    mount.resumeStarted({ id: "new", offset: 0, snapshot: true });
+    control("none", 1);
+    expect(sent.at(-1)).toEqual({ kind: "visibility", mountId: 7, visible });
+
+    if (visible) {
+      mount.take(1, { cols: 80, rows: 24 });
+      mount.input(bytes("R"));
+      mount.input(bytes("3"));
+    }
+    expect(inputs()).toEqual([]);
+    if (visible) control("self", 2, { takeId: 1, take: "taken" });
+    expect(inputs()).toEqual(visible ? ["2:R", "2:3"] : []);
+    expect(posted).not.toContainEqual(expect.objectContaining({ t: "unsent" }));
+  },
+);
+
+test("reconnect writes disconnected keys in order only after guarded control is confirmed", () => {
+  const { mount, sent, control, inputs } = setup({ revision: 5 });
+  mount.size(80, 24);
+  mount.resumeStarted({ id: "stream", offset: 0, snapshot: true });
+  mount.advance(42);
+  expect(mount.disconnect()).toBe(true);
+  mount.input(bytes("one"));
+  mount.input(bytes("two"));
+  expect(inputs()).toEqual([]);
+  const opened = mount.prepareMount({
+    kind: "mount",
+    mountId: 7,
+    reference: REFERENCE,
+    visible: true,
+  });
+  expect(opened).toMatchObject({ resume: { cursor: { id: "stream", offset: 42 } } });
+  expect(mount.resumeStarted({ id: "stream", offset: 42, snapshot: false })).toBe(false);
+  control("none", 1);
+  const take = sent.at(-1);
+  expect(take).toMatchObject({ kind: "take", resume: true, cols: 80, rows: 24 });
+  if (take?.kind !== "take") throw new Error("Missing guarded take");
+  // Control projections can reach the client before the correlated take receipt.
+  control("none", 2);
+  mount.input(bytes("three"));
+  control("self", 2);
+  expect(inputs()).toEqual([]);
+  control("self", 2, { takeId: take.takeId, take: "taken" });
+  expect(inputs()).toEqual(["2:onetwothree"]);
+});
+
+test.each([
+  ["capacity", new Uint8Array(16 * 1024 + 1), 0],
+  ["expired", bytes("key"), 10_000],
+] as const)(
+  "reports reconnect input %s and discards the entire unsent batch",
+  (reason, data, wait) => {
+    vi.useFakeTimers();
+    const { mount, control, inputs, posted } = setup({ revision: 5 });
+    mount.size(80, 24);
+    mount.resumeStarted({ id: "stream", offset: 0, snapshot: true });
+    expect(mount.disconnect()).toBe(true);
+    mount.input(data);
+    vi.advanceTimersByTime(wait);
+    mount.input(bytes("following"));
+    mount.resumeStarted({ id: "stream", offset: 0, snapshot: false });
+    control("none", 1);
+    expect(inputs()).toEqual([]);
+    expect(posted).toContainEqual({ t: "reconnectInput", mountId: 7, reason });
+    vi.useRealTimers();
+  },
+);
+
+test("snapshot fallback clears the client screen and refuses keys queued for its predecessor", () => {
+  const { mount, control, inputs, posted } = setup({ revision: 5 });
+  mount.size(80, 24);
+  mount.resumeStarted({ id: "old", offset: 0, snapshot: true });
+  expect(mount.disconnect()).toBe(true);
+  mount.input(bytes("old terminal"));
+  expect(mount.resumeStarted({ id: "new", offset: 0, snapshot: true })).toBe(true);
+  control("none", 1);
+  expect(inputs()).toEqual([]);
+  expect(posted).toContainEqual({ t: "reconnectInput", mountId: 7, reason: "changed" });
+});
+
+test("disconnect reports a missing receipt and refuses to replay an incomplete command", () => {
+  const { mount, control, inputs, posted } = setup({ revision: 5 });
+  mount.size(80, 24);
+  mount.resumeStarted({ id: "stream", offset: 0, snapshot: true });
+  control("self", 1);
+  mount.input(bytes("prefix"));
+  expect(mount.disconnect()).toBe(true);
+  mount.input(bytes("suffix"));
+  mount.resumeStarted({ id: "stream", offset: 0, snapshot: false });
+  control("none", 1);
+  expect(inputs()).toEqual(["1:prefix"]);
+  expect(posted).toContainEqual({ t: "unknown", mountId: 7, bytes: 6 });
+  expect(posted).toContainEqual({ t: "unsent", mountId: 7, bytes: 6 });
 });

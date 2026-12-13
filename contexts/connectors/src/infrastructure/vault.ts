@@ -1,5 +1,5 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const VAULT_KEY_FILE = "connectors-vault.key";
@@ -30,18 +30,26 @@ export interface ConnectorVault {
 export function loadOrCreateVaultMasterKey(stateDirectory: string): Buffer {
   mkdirSync(stateDirectory, { recursive: true, mode: 0o700 });
   const keyPath = join(stateDirectory, VAULT_KEY_FILE);
-  if (existsSync(keyPath)) {
-    const raw = readFileSync(keyPath, "utf8").trim();
-    const decoded = Buffer.from(raw, "base64url");
-    if (decoded.byteLength !== KEY_BYTES) {
-      throw new Error(`Invalid connector vault master key length in ${keyPath}.`);
-    }
-    return decoded;
-  }
+  const stored = readVaultMasterKey(stateDirectory);
+  if (stored) return stored;
   const key = randomBytes(KEY_BYTES);
   writeFileSync(keyPath, `${key.toString("base64url")}\n`, { mode: 0o600 });
   chmodSync(keyPath, 0o600);
   return key;
+}
+
+export function readVaultMasterKey(stateDirectory: string): Buffer | undefined {
+  let raw: string;
+  try {
+    raw = readFileSync(join(stateDirectory, VAULT_KEY_FILE), "utf8").trim();
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined;
+    throw error;
+  }
+  const decoded = Buffer.from(raw, "base64url");
+  if (decoded.byteLength !== KEY_BYTES || decoded.toString("base64url") !== raw)
+    throw new Error("Invalid connector vault master key.");
+  return decoded;
 }
 
 /** Construct an AES-256-GCM envelope-encryption vault wrapping a fresh per-record DEK with the local KEK. */

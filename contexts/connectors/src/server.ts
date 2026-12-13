@@ -48,6 +48,7 @@ export {
 export { CONNECTOR_MIGRATIONS } from "./infrastructure/migrations.ts";
 export {
   createConnectorStore,
+  validateStoredConnectorVault,
   type ConnectorStore,
   type ConnectorStoreOptions,
   type OAuthStateRecord,

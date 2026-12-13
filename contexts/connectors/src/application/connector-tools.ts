@@ -21,7 +21,7 @@ export const CONNECTOR_TOOL_PACK_NAME = "connectors" as const;
 
 export interface ConnectorToolPackOptions {
   readonly service: ConnectorService;
-  /** Optional hook wired in `apps/companion` to open an inline `Connect services` SettingsCard in chat. */
+  /** Optional hook wired in `apps/host-daemon` to open an inline `Connect services` SettingsCard in chat. */
   readonly onOpenConnectServicesCard?:
     | ((input: {
         readonly botId: string;

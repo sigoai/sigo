@@ -16,6 +16,7 @@ const instanceSchema = z.object({
   worktree: z.string(),
   /** Page URL (without token). */
   page: z.string(),
+  /** The Host daemon port. Retain the JSON key for dev instances from other checkouts. */
   companionPort: z.number().int(),
   core: z.object({ kind: z.enum(["daily", "shared", "isolated", "explicit"]), socket: z.string() }),
   startedAt: z.number(),

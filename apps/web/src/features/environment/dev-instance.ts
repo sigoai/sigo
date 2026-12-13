@@ -10,7 +10,7 @@ export const devInstance: { name: string; branch: string | undefined } | undefin
     : undefined;
 
 /**
- * Local Environment ID proxied by the dev server: the SPA shell is rendered by Vite rather than Companion,
+ * Local Environment ID proxied by the dev server: the SPA shell is rendered by Vite rather than Host daemon,
  * so the root route writes the matching `<meta name="sigo-local-environment">` tag into head from this.
  */
 export const devLocalEnvironment: string | undefined = env.DEV

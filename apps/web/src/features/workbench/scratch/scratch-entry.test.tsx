@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { RemoteCoreLostBanner } from "../connection-banners.tsx";
+import { WorkbenchConnectionBanner } from "../connection-banners.tsx";
 import { publishFocusedRoot } from "../focused-root.ts";
 import { publishFocusedTerminal } from "../focused-terminal.ts";
 import {
@@ -441,32 +441,18 @@ describe("ScratchEntry", () => {
     expect(button.className).not.toContain("opacity-50");
   });
 
-  test("RemoteCoreLostBanner keeps pointer-events-auto and z-40 to sit above open Scratch sheets", () => {
+  test("the workbench warning remains actionable above an open Scratch sheet", () => {
     const onRetry = vi.fn();
     render(
       <div className="workbench-core-lost-layer">
-        <div className="pointer-events-auto bg-surface-ground">
-          <RemoteCoreLostBanner
-            computerName="Workstation"
-            coreStatus={{
-              state: "unreachable",
-              generation: 1,
-              freshness: "stale",
-              lastSyncedAt: 1000,
-            }}
-            reconnect={{ lost: true, retries: 1, secondsLeft: 3, recoveries: 0 }}
-            lastFrameAt={1000}
-            retrying={false}
-            onRetry={onRetry}
-          />
-        </div>
+        <WorkbenchConnectionBanner scope="local_core" warning retrying={false} onRetry={onRetry} />
       </div>,
     );
 
-    const banner = screen.getByRole("region", { name: "Remote computer core unreachable" });
-    expect(banner.className).toContain("z-40");
+    const banner = screen.getByRole("region", { name: "Could not reconnect" });
+    expect(banner.parentElement?.className).toBe("workbench-core-lost-layer");
     expect(banner.className).toContain("pointer-events-auto");
-    fireEvent.click(screen.getByRole("button", { name: "Retry now" }));
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(onRetry).toHaveBeenCalledOnce();
   });
 });

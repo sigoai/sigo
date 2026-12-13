@@ -1,9 +1,26 @@
 name: Set up terminal VT toolchain
-description: Install the pinned Zig compiler for reproducible libghostty-vt Wasm builds.
+description: Cache and prepare the pinned Zig compiler for reproducible libghostty-vt Wasm builds.
+inputs:
+  checkout:
+    description: Repository checkout containing the terminal VT manifest.
+    default: "."
 runs:
   using: composite
   steps:
+    - uses: actions/cache@v4
+      with:
+        path: |
+          ~/.cache/sigo/zig
+          ~/.cache/sigo/ghostty
+        key: ghostty-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('{0}/packages/terminal-vt/ghostty.json', inputs.checkout)) }}
+    - name: Prepare pinned Zig
+      if: ${{ hashFiles(format('{0}/packages/terminal-vt/scripts/ghostty.ts', inputs.checkout)) != '' }}
+      shell: bash
+      working-directory: ${{ inputs.checkout }}
+      run: node packages/terminal-vt/scripts/ghostty.ts --prepare-zig
+    # A release can be rebuilt from a main commit that predates manifest-driven Zig setup.
     - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+      if: ${{ hashFiles(format('{0}/packages/terminal-vt/scripts/ghostty.ts', inputs.checkout)) == '' }}
       with:
         version: 0.16.0
         cache-key: ${{ runner.arch }}

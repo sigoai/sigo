@@ -176,19 +176,37 @@ function renderBlock(
   }
 }
 
+export function MarkdownPreview({
+  markdown,
+  serviceOrigin = "",
+  getToken,
+  empty,
+}: {
+  readonly markdown: string;
+  readonly serviceOrigin?: string | undefined;
+  readonly getToken?: (() => Promise<string>) | undefined;
+  readonly empty?: ReactNode;
+}) {
+  const blocks = parseMarkdownBlocks(markdown);
+  return blocks.length > 0
+    ? blocks.map((block, index) => renderBlock(block, index, { serviceOrigin, getToken }))
+    : empty;
+}
+
 export function TaskDescriptionSection({
   task,
-  serviceOrigin = "",
+  serviceOrigin,
   getToken,
   embedded = false,
 }: TaskDescriptionSectionProps) {
-  const blocks = parseMarkdownBlocks(task.descriptionMarkdown);
-  const content =
-    blocks.length > 0 ? (
-      blocks.map((block, index) => renderBlock(block, index, { serviceOrigin, getToken }))
-    ) : (
-      <p className="m-0 text-body text-fg-subtle">No description yet.</p>
-    );
+  const content = (
+    <MarkdownPreview
+      markdown={task.descriptionMarkdown}
+      serviceOrigin={serviceOrigin}
+      getToken={getToken}
+      empty={<p className="m-0 text-body text-fg-subtle">No description yet.</p>}
+    />
+  );
 
   if (embedded) {
     return <div className="flex flex-col gap-2.5">{content}</div>;

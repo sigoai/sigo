@@ -187,7 +187,7 @@ test("Web 终端输入焦点放大与恢复，同 core 另一查看者仍显示�
 async function paletteAction(page: Page, label: string) {
   await page.getByRole("button", { name: "Jump to terminal or Space" }).click();
   const palette = page.getByRole("dialog", { name: "Command palette" });
-  await palette.getByPlaceholder("Search terminals, Spaces, or commands").fill(label);
+  await palette.getByPlaceholder("Search or run a command").fill(label);
   await palette.getByRole("option", { name: new RegExp(`^${label}`) }).click();
 }
 
@@ -506,7 +506,7 @@ test("调整尺寸遇到 409 后必须重新预览，普通布局改动仍可重
     await page.keyboard.press("Enter");
     await expect.poll(() => held).toBe(true);
 
-    // Another side writes a different split ratio before the stale draft reaches Companion.
+    // Another side writes a different split ratio before the stale draft reaches Host daemon.
     const { space, split, left, right } = await writeConcurrentSplit(fixture, initial.version);
     const latest = await read();
     release();
@@ -647,7 +647,7 @@ test("调整尺寸回执超时后必须重新预览，并发权重保留", async
     await page.keyboard.press("ArrowRight");
     await expect(adjusting.getByRole("status")).toContainText("55% / 45%");
 
-    // Hold Companion's real 200 response so the browser keeps waiting for acknowledgement until the production client times out.
+    // Hold Host daemon's real 200 response so the browser keeps waiting for acknowledgement until the production client times out.
     await api.holdReply(editPath);
     const saved = page.waitForResponse(`**${editPath}`);
     await page.keyboard.press("Enter");

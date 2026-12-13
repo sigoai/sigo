@@ -8,7 +8,7 @@ const config: UserConfig = {
   platform: "node",
   unbundle: true,
   dts: true,
-  deps: { neverBundle: true },
+  deps: { neverBundle: ["bun:sqlite"], onlyBundle: false },
   fixedExtension: false,
   clean: true,
 };

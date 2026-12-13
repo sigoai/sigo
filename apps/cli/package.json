@@ -1,0 +1,49 @@
+{
+  "name": "@sigo/cli",
+  "version": "0.0.0",
+  "private": true,
+  "bin": {
+    "sigo": "./dist/main.js"
+  },
+  "type": "module",
+  "exports": {
+    "./entry": {
+      "@sigo/source": "./src/main.ts",
+      "types": "./src/main.ts",
+      "import": "./dist/main.js"
+    }
+  },
+  "scripts": {
+    "build": "tsdown",
+    "types:check": "tsc --noEmit",
+    "test": "vitest run",
+    "start": "node dist/main.js daemon run",
+    "build:binary": "bun build/compile.mjs",
+    "schema:generate": "node --conditions=@sigo/source build/generate-schema.mjs",
+    "schema:check": "node --conditions=@sigo/source build/generate-schema.mjs --check"
+  },
+  "dependencies": {
+    "@clack/prompts": "1.9.0",
+    "@sigo/access": "workspace:*",
+    "@sigo/accounts": "workspace:*",
+    "@sigo/cloud-environments": "workspace:*",
+    "@sigo/collab": "workspace:*",
+    "@sigo/conversations": "workspace:*",
+    "@sigo/environment": "workspace:*",
+    "@sigo/host-daemon": "workspace:*",
+    "@sigo/notifications": "workspace:*",
+    "@sigo/relay": "workspace:*",
+    "@sigo/sqlite-store": "workspace:*",
+    "@sigo/tasks": "workspace:*",
+    "@sigo/terminals": "workspace:*",
+    "@sigo/web": "workspace:*",
+    "@sigo/workspaces": "workspace:*",
+    "@stricli/core": "1.3.0",
+    "string-width": "8.2.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@parcel/watcher": "2.6.0",
+    "@sigo/typescript-config": "workspace:*"
+  }
+}

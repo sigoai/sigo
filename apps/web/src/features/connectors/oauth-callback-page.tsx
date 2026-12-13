@@ -90,7 +90,7 @@ function resolveInitialOAuthCallback(localEnvironmentId: string | undefined): Ca
 /**
  * Stateless OAuth callback landing view (`/oauth/callback`, ADR-0030).
  * Receives `#code=...&state=...` bounced from `apps/relay`'s zero-persistence `/oauth/callback`,
- * strips the fragment via `page-location.ts`, and completes PKCE token exchange with Companion.
+ * strips the fragment via `page-location.ts`, and completes PKCE token exchange with Host daemon.
  */
 export function OAuthCallbackPage({
   localEnvironmentId,
@@ -144,7 +144,7 @@ export function OAuthCallbackPage({
         if (controller.signal.aborted) return;
         setAsyncStatus({
           status: "error",
-          message: "Could not complete token exchange with Companion.",
+          message: "Could not complete token exchange with this computer.",
         });
       });
 

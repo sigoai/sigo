@@ -3,7 +3,7 @@ import { createServer, connect, type Server, type Socket } from "node:net";
 // Simulated link (SIGO-189 extracted from relay-host-throttle.spec; shared with SIGO-191 predictive echo acceptance).
 
 /**
- * Simulated link (TCP proxy): delays both directions by `oneWayMs`; client -> target direction (Companion -> Relay,
+ * Simulated link (TCP proxy): delays both directions by `oneWayMs`; client -> target direction (Host daemon -> Relay,
  * i.e. downstream screen diffs) is additionally queued at `rate` bytes/s. Records actual bytes sent per second in that direction.
  */
 export async function startLink(

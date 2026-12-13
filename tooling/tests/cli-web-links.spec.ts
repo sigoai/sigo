@@ -1,0 +1,139 @@
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { expect, test } from "@playwright/test";
+import { z } from "zod";
+
+import { createTestAccount } from "../../apps/server/test/accounts.ts";
+import { createdPersonalAccessTokenSchema } from "../../contexts/accounts/src/contract.ts";
+import { workspaceSchema } from "../../contexts/workspaces/src/contract.ts";
+import { signInAs, startAccountSite } from "./account-fixture.ts";
+import { recordDesignShot } from "./design-shot.ts";
+import { runSigoCapture } from "./host-daemon-fixture.ts";
+
+test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+
+test("compiled Web links open the exact Workspace, Task, Document, and Project without a linked Computer", async ({
+  page,
+}) => {
+  test.skip(
+    process.platform !== "darwin" && process.platform !== "linux",
+    "Requires the macOS or Linux browser launcher.",
+  );
+  test.setTimeout(90_000);
+  await page.emulateMedia({ colorScheme: "light" });
+  const root = mkdtempSync("/tmp/sigo-web-links-");
+  const site = await startAccountSite();
+  try {
+    const open = join(root, process.platform === "darwin" ? "open" : "xdg-open");
+    const launch = join(root, "browser-url");
+    writeFileSync(open, '#!/bin/sh\nprintf "%s" "$1" > "$SIGO_TEST_BROWSER_URL"\n');
+    chmodSync(open, 0o700);
+
+    const { service } = site;
+    const account = await createTestAccount(await service.d1());
+    const headers = {
+      Authorization: `Bearer ${account.sessionToken}`,
+      "Content-Type": "application/json",
+    };
+    const response = await service.fetch("/v1/workspaces", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ name: "Operations", key: "OPS", color: "tile-1" }),
+    });
+    expect(response.status).toBe(201);
+    const workspace = workspaceSchema.parse(await response.json());
+    const issued = await service.fetch("/api/auth/personal-access-token/create", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ name: "CLI Web links", expiresInDays: 30 }),
+    });
+    expect(issued.status).toBe(200);
+    const { token } = createdPersonalAccessTokenSchema.parse(await issued.json());
+    const env = {
+      HOME: root,
+      PATH: root + ":" + process.env.PATH,
+      SIGO_STATE_DIR: join(root, "state"),
+      SIGO_SERVICE_ORIGIN: service.origin.origin,
+      SIGO_TOKEN: token,
+      SIGO_WORKSPACE: "OPS",
+      SIGO_TEST_BROWSER_URL: launch,
+    };
+    const command = (args: string[], input = "") => {
+      const result = runSigoCapture(env, [...args, "--json"], input);
+      expect(result.code, result.output).toBe(0);
+      expect(result.output).not.toContain(token);
+      return JSON.parse(result.stdout);
+    };
+    const createdTask = command(["task", "create", "Follow through"]);
+    const task = z.object({ task: z.object({ identifier: z.string() }) }).parse(createdTask).task;
+    const createdDocument = command(["document", "create", "Field guide"]);
+    const document = z.object({ id: z.uuid() }).parse(createdDocument);
+    command(
+      ["document", "edit", document.id, "--stdin"],
+      "## Recovery steps\n\nStart with a backup.",
+    );
+    const createdProject = command([
+      "project",
+      "create",
+      "Quarterly refresh",
+      "--summary",
+      "Update the fleet",
+    ]);
+    const project = z.object({ id: z.uuid() }).parse(createdProject);
+
+    await signInAs(page, service, account.sessionToken);
+    const openResource = async (args: string[], key?: string, value?: string) => {
+      const output = command([...args, "--web"]);
+      const url = new URL(
+        z.object({ type: z.literal("web_open"), url: z.url() }).parse(output).url,
+      );
+      expect(readFileSync(launch, "utf8")).toBe(url.href);
+      expect(url.origin).toBe(site.webOrigin);
+      expect(url.pathname).toBe("/");
+      expect(url.searchParams.get("service")).toBe(service.origin.origin);
+      expect(url.searchParams.get("workspaces")).toBe(workspace.id);
+      expect(url.searchParams.has("token")).toBe(false);
+      if (key) expect(url.searchParams.get(key)).toBe(value);
+      await page.goto(url.href);
+    };
+
+    await openResource(["workspace", "view", "OPS"]);
+    await expect(page.getByRole("link", { name: "Follow through" })).toBeVisible();
+    await openResource(["task", "view", task.identifier], "task", task.identifier);
+    await expect(page.getByRole("heading", { name: "Follow through" })).toBeVisible();
+    await openResource(["document", "view", "Field guide"], "page", document.id);
+    await expect(page.getByRole("heading", { name: "Field guide" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Recovery steps" })).toBeVisible();
+    await recordDesignShot(page, {
+      board: "DeskWorkspaceDocuments",
+      state: { platform: "web", state: "editing" },
+      theme: "light",
+    });
+    await openResource(["project", "view", "Quarterly refresh"], "project", project.id);
+    await expect(page.getByRole("heading", { name: "Quarterly refresh" })).toBeVisible();
+    await expect(page.getByText("Update the fleet")).toBeVisible();
+    await recordDesignShot(page, {
+      board: "DeskProjectDetail",
+      state: { platform: "web", tab: "overview", done: "false", width: "wide" },
+      theme: "light",
+    });
+
+    const other = await createTestAccount(await service.d1());
+    const stranger = await page.context().browser()?.newContext();
+    if (!stranger) throw new Error("Browser context is unavailable.");
+    try {
+      const outside = await stranger.newPage();
+      await signInAs(outside, service, other.sessionToken);
+      await outside.goto(page.url());
+      await expect(outside.getByRole("heading", { name: "Quarterly refresh" })).toHaveCount(0);
+      await expect(outside.getByText("Update the fleet")).toHaveCount(0);
+      await expect(outside.getByText("Request access", { exact: false }).first()).toBeVisible();
+    } finally {
+      await stranger.close();
+    }
+  } finally {
+    await site.dispose();
+    rmSync(root, { recursive: true, force: true });
+  }
+});

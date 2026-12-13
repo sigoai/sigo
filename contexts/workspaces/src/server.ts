@@ -72,7 +72,9 @@ export {
 export {
   findWorkspace,
   findWorkspacesByKeyOrAlias,
+  listMemberWorkspaceRosters,
   listWorkspaces,
+  type MemberWorkspaceRoster,
   type WorkspaceKeyMatch,
   type WorkspacesDatabase,
   type WriteContext,
@@ -105,3 +107,6 @@ export {
   workspaceSyncRouter,
   type WorkspaceSyncRpcContext,
 } from "./server/workspace-sync-router.ts";
+
+export { createWorkspaceDocumentsModule } from "./server/workspace-documents.ts";
+export { createProjectsWorkspaceModule } from "./server/workspace-projects.ts";

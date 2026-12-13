@@ -69,9 +69,9 @@ hc run --bg --no-parent --no-notify --name rodeo rodeo
 Sigo（先 `pnpm build`）：
 
 ```sh
-SIGO_STATE_DIR="$ROOT/sigo-state" node apps/companion/dist/main.js start
+SIGO_STATE_DIR="$ROOT/sigo-state" node apps/cli/dist/main.js daemon run
 # 另开一个 shell，加载同一个 $ROOT/env.sh
-SIGO_STATE_DIR="$ROOT/sigo-state" node apps/companion/dist/main.js open
+SIGO_STATE_DIR="$ROOT/sigo-state" node apps/cli/dist/main.js open
 ```
 
 ## 3. 记录基线

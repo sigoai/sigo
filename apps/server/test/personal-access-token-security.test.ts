@@ -92,8 +92,8 @@ async function backdate(
     .run();
 }
 
-/** Brings the Companion online so Relay can admit browsers: answer the challenge with the environment key. */
-async function connectCompanion(service: TestService, environment: TestEnvironment) {
+/** Brings the Host daemon online so Relay can admit browsers: answer the challenge with the environment key. */
+async function connectHostDaemon(service: TestService, environment: TestEnvironment) {
   const response = await service.dispatchRelay(
     `/v1/environments/${environment.id}/companion?key=${environment.publicKey}`,
     { headers: { Upgrade: "websocket", "Sec-WebSocket-Protocol": "sigo-v1", Origin: WEB } },
@@ -421,7 +421,7 @@ describe("personal access token hardening", () => {
       environment,
     );
     assert.equal(linked.status, 200, JSON.stringify(linked.body));
-    const companion = await connectCompanion(service, environment);
+    const hostDaemon = await connectHostDaemon(service, environment);
 
     const issued = await service.fetch("/api/auth/token", { headers: bearer(token.token) });
     assert.equal(issued.status, 200);
@@ -441,6 +441,6 @@ describe("personal access token hardening", () => {
     accepted.webSocket?.close(1000);
     // Control: the raw token itself is not a Relay credential.
     assert.equal((await open(token.token)).status, 401);
-    companion.close(1000);
+    hostDaemon.close(1000);
   });
 });

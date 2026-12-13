@@ -8,7 +8,6 @@ import { expect, test, type ElectronApplication, type Locator, type Page } from 
 import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { routeGitHub, startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { installChannelGate, type ChannelGate } from "./channel-gate.ts";
-import { runCompanion, runDevices, runLogin } from "./companion-fixture.ts";
 import {
   captureScreen,
   cleanUp,
@@ -27,6 +26,7 @@ import {
   randomToken,
   type TestDevice,
 } from "./environment-client.ts";
+import { runHostDaemon, runDevices, runDevicesAsync, runLogin } from "./host-daemon-fixture.ts";
 import { kitten, kittyProbe, magentaArea, magentaPng } from "./kitty-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
@@ -35,7 +35,7 @@ import { referenceFrame } from "./space-switch-timing.ts";
 
 // F6b (SIGO-114): Create a Space and terminal on another computer. Layout intents are sent to that computer over Relay's end-to-end encrypted tunnel,
 // executed only after its Access verifies this device is trusted; untrusted, pending-approval, and revoked devices are always rejected with no extra terminals in core.
-// F6a (SIGO-112): Cross-computer read-only aggregation. Companion and the desktop main process use the same repository projection component, and layout reads over Relay go only to trusted devices;
+// F6a (SIGO-112): Cross-computer read-only aggregation. Host daemon and the desktop main process use the same repository projection component, and layout reads over Relay go only to trusted devices;
 // after signing into an Account on desktop, the renderer uses Web's Relay client (SIGO-167) to read other computers' directories, layouts (with repo projections), and Inbox under the Account.
 // The sidebar groups by computer, and the "All computers" filter scopes Inbox, Spaces, and Cmd+K to a single computer.
 // Expected values come from independent sources: the test creates git repos itself, runs terminals and reports agent state with hc, and writes core's layout document directly.
@@ -357,7 +357,7 @@ test.describe("经中继对另一台电脑新建 Space 和终端", () => {
     const gammaTerminal = gamma?.tabs[0]?.root.children[0]?.content?.terminal;
     expect(gammaTerminal).toMatch(/^t\d+$/);
     expect(core.terminals()).toContain(gammaTerminal);
-    // A new Space has no repository: terminal opens in the Environment user's home directory (Companion's HOME).
+    // A new Space has no repository: terminal opens in the Environment user's home directory (Host daemon's HOME).
     expect(core.get(gammaTerminal!).cwd).toBe(root);
 
     const worktree = join(coreRoot, "beta-feat");
@@ -439,7 +439,7 @@ test.describe("经中继对另一台电脑新建 Space 和终端", () => {
     await unchanged();
 
     // Revoke the Trusted device on that computer: its existing session is invalidated and subsequent creates are rejected.
-    expect(runDevices(env, "revoke", deviceId(env, "MacBook Pro")).code).toBe(0);
+    expect((await runDevicesAsync(env, "revoke", deviceId(env, "MacBook Pro"))).code).toBe(0);
     const revoked = await edit(
       trusted,
       session,
@@ -451,7 +451,7 @@ test.describe("经中继对另一台电脑新建 Space 和终端", () => {
   });
 });
 
-test.describe("Web 经 Companion 的仓库投影", () => {
+test.describe("Web repository projection through the Host daemon", () => {
   let linked: LinkedEnvironment | undefined;
   let core: ReturnType<typeof isolatedCore> | undefined;
   let root: string | undefined;
@@ -564,7 +564,7 @@ test.describe("桌面汇总账号下的电脑", () => {
   let site: AccountSite | undefined;
   let root: string | undefined;
   let app: ElectronApplication | undefined;
-  let companion: ReturnType<typeof runCompanion> | undefined;
+  let hostDaemon: ReturnType<typeof runHostDaemon> | undefined;
   let browserLocal: LocalEnvironment | undefined;
   const cores: ReturnType<typeof isolatedCore>[] = [];
 
@@ -573,14 +573,14 @@ test.describe("桌面汇总账号下的电脑", () => {
     await cleanUp(
       () => app?.close(),
       () => browserLocal?.dispose(),
-      () => companion?.stop(),
+      () => hostDaemon?.stop(),
       () => site?.dispose(),
       ...cores.splice(0).map((core) => () => core.stop()),
     );
     if (root) rmSync(root, { recursive: true, force: true });
     app = undefined;
     browserLocal = undefined;
-    companion = undefined;
+    hostDaemon = undefined;
     site = undefined;
     root = undefined;
   });
@@ -590,7 +590,7 @@ test.describe("桌面汇总账号下的电脑", () => {
 
   /**
    * Two computers linked to the same GitHub Account: local (desktop) core with an agent needing you in Space "alpha";
-   * another computer with a separate state dir and core, repo beta in Space "beta" with an agent, running Companion after `sigo login` to the same Account.
+   * another computer with a separate state dir and core, repo beta in Space "beta" with an agent, running Host daemon after `sigo login` to the same Account.
    * When `approval` is set, that computer turns on "Require approval for new devices" first.
    */
   async function twoComputers(
@@ -680,8 +680,8 @@ test.describe("桌面汇总账号下的电脑", () => {
       .prepare("UPDATE environment_links SET name = 'vps-tokyo'")
       .run();
     if (options.approval) expect(runDevices(env, "approval", "on").code).toBe(0);
-    companion = runCompanion(env);
-    await companion.origin;
+    hostDaemon = runHostDaemon(env);
+    await hostDaemon.origin;
     return {
       localRoot,
       local,
@@ -784,7 +784,7 @@ test.describe("桌面汇总账号下的电脑", () => {
       for (const [, id] of listed.output.matchAll(
         /^\s*([0-9a-f]{12})\s.*New device, unconfirmed$/gm,
       )) {
-        if (id) expect(runDevices(remote.env, "confirm", id).code).toBe(0);
+        if (id) expect((await runDevicesAsync(remote.env, "confirm", id)).code).toBe(0);
       }
       const initial = await readProbe(targetSocket);
       const before = await referenceFrame(window);
@@ -797,12 +797,13 @@ test.describe("桌面汇总账号下的电脑", () => {
         await palette.getByRole("combobox").fill("beta");
         // Move keyboard selection to the "beta" Space row (terminal and action rows also match "beta", and their order is outside this test's scope).
         const selected = palette.locator('[aria-selected="true"]');
-        await expect(palette.locator('[data-value$=":sp-beta"]')).toHaveCount(1);
+        await expect(palette.locator(`[data-value$='"sp-beta"]']`)).toHaveCount(1);
         for (let step = 0; step < 20; step += 1) {
-          if (/^space:.*:sp-beta$/.test((await selected.getAttribute("data-value")) ?? "")) break;
+          if (/^\["space",.*"sp-beta"\]$/.test((await selected.getAttribute("data-value")) ?? ""))
+            break;
           await window.keyboard.press("ArrowDown");
         }
-        await expect(selected).toHaveAttribute("data-value", /^space:.*:sp-beta$/);
+        await expect(selected).toHaveAttribute("data-value", /^\["space",.*"sp-beta"\]$/);
       }
       const triggerEvent = paletteEntry ? "keydown" : "click";
       await window.evaluate((triggerEvent) => {
@@ -1007,7 +1008,7 @@ test.describe("桌面汇总账号下的电脑", () => {
     await expect.poll(() => existsSync(probeSocket)).toBe(true);
     await page.getByRole("button", { name: "Jump to terminal or Space" }).click();
     const palette = page.getByRole("dialog", { name: "Command palette" });
-    await palette.getByPlaceholder("Search terminals, Spaces, or commands").fill("alpha-peek");
+    await palette.getByPlaceholder("Search or run a command").fill("alpha-peek");
     await palette.getByRole("option", { name: /^alpha-peek/ }).click();
     const peek = page.getByRole("dialog", { name: "alpha-peek peek" });
     const region = peek.getByRole("region", { name: "Terminal screen" });
@@ -1179,7 +1180,7 @@ test.describe("桌面汇总账号下的电脑", () => {
       .filter({ hasText: "beta" })
       .locator('[data-slot="status-dot"]')
       .first();
-    await companion?.stop();
+    await hostDaemon?.stop();
     // The retained remote scene can still open until the browser sees the disconnect.
     await expect(remoteStatus).toHaveAttribute("title", "Offline", { timeout: 45_000 });
     await page.goForward();
@@ -1189,8 +1190,8 @@ test.describe("桌面汇总账号下的电脑", () => {
     await expect(title).toHaveAttribute("aria-label", "alpha tabs");
     await expect(input).toBeFocused();
     expect(await page.evaluate(() => history.length)).toBe(count);
-    companion = runCompanion(remote.env);
-    await companion.origin;
+    hostDaemon = runHostDaemon(remote.env);
+    await hostDaemon.origin;
     await expect(remoteStatus).toHaveAttribute("title", "Online", { timeout: 45_000 });
     await failure.getByRole("button", { name: "Retry" }).click();
     await expect(page).toHaveURL(remoteHref, { timeout: 20_000 });
@@ -1253,9 +1254,7 @@ test.describe("桌面汇总账号下的电脑", () => {
     await expect(page).toHaveURL(localHref);
     await page.getByRole("button", { name: "Jump to terminal or Space" }).click();
     const palette = page.getByRole("dialog", { name: "Command palette" });
-    await palette
-      .getByPlaceholder("Search terminals, Spaces, or commands")
-      .fill("remote-peek-probe");
+    await palette.getByPlaceholder("Search or run a command").fill("remote-peek-probe");
     await palette.getByRole("option", { name: /^remote-peek-probe/ }).click();
     const peek = page.getByRole("dialog", { name: "remote-peek-probe peek" });
     await expect(peek.locator("textarea")).toBeFocused();
@@ -1303,7 +1302,7 @@ test.describe("桌面汇总账号下的电脑", () => {
         .poll(async () => (await readProbe(join(localRoot, "scene.sock"))).keys)
         .toBe("61");
       expect((await readProbe(join(remote.root, "scene.sock"))).keys).toBe("");
-      await companion?.stop();
+      await hostDaemon?.stop();
       await row("beta-agent").click();
       const failure = page.getByRole("alert").filter({ hasText: "Retry" });
       await expect(failure).toBeVisible({ timeout: 20_000 });
@@ -1316,8 +1315,8 @@ test.describe("桌面汇总账号下的电脑", () => {
         .locator('[data-slot="status-dot"]')
         .first();
       await expect(remoteDot).toHaveAttribute("title", "Offline", { timeout: 45_000 });
-      companion = runCompanion(remote.env);
-      await companion.origin;
+      hostDaemon = runHostDaemon(remote.env);
+      await hostDaemon.origin;
       await expect(remoteDot).toHaveAttribute("title", "Online", { timeout: 45_000 });
       const selectionFrames = await page.evaluateHandle(() => {
         const frames = new Set<string>();
@@ -1349,7 +1348,7 @@ test.describe("桌面汇总账号下的电脑", () => {
       await selectionFrames.dispose();
       const id = /^\s*([0-9a-f]{12})\s/m.exec(runDevices(remote.env).output)?.[1];
       if (!id) throw new Error("隔离目标没有登记测试浏览器");
-      expect(runDevices(remote.env, "revoke", id).code).toBe(0);
+      expect((await runDevicesAsync(remote.env, "revoke", id)).code).toBe(0);
       await expect(page.getByRole("region", { name: "Terminal screen" })).toHaveCount(0, {
         timeout: 20_000,
       });
@@ -1368,7 +1367,7 @@ test.describe("桌面汇总账号下的电脑", () => {
     for (const [, id] of runDevices(remote.env).output.matchAll(
       /^\s*([0-9a-f]{12})\s.*New device, unconfirmed$/gm,
     ))
-      if (id) expect(runDevices(remote.env, "confirm", id).code).toBe(0);
+      if (id) expect((await runDevicesAsync(remote.env, "confirm", id)).code).toBe(0);
     const beta = spaceRow(page.locator('[data-slot="sidebar-spaces"]'), "beta");
     await expect(beta).toBeVisible({ timeout: 30_000 });
     await beta.click();
@@ -1443,7 +1442,7 @@ test.describe("桌面汇总账号下的电脑", () => {
     const taken = await readProbe(remoteSocket);
     const id = /^\s*([0-9a-f]{12})\s/m.exec(runDevices(remote.env).output)?.[1];
     if (!id) throw new Error("隔离目标没有登记测试浏览器");
-    expect(runDevices(remote.env, "revoke", id).code).toBe(0);
+    expect((await runDevicesAsync(remote.env, "revoke", id)).code).toBe(0);
     // Revocation immediately closes this computer's data channel, invalidating its background-mounted first screen.
     await expect.poll(mounts, { timeout: 20_000 }).toMatchObject({ ready: false });
     await expect(target).toHaveCount(0);
@@ -1485,7 +1484,7 @@ test.describe("桌面汇总账号下的电脑", () => {
     await gate.wait();
     const id = /^\s*([0-9a-f]{12})\s/m.exec(runDevices(remote.env).output)?.[1];
     if (!id) throw new Error("隔离目标没有登记测试浏览器");
-    expect(runDevices(remote.env, "revoke", id).code).toBe(0);
+    expect((await runDevicesAsync(remote.env, "revoke", id)).code).toBe(0);
     await gate.release();
     await expect(page.getByRole("alert").filter({ hasText: "Retry" })).toBeVisible({
       timeout: 20_000,
@@ -1558,7 +1557,7 @@ test.describe("桌面汇总账号下的电脑", () => {
     await gate.wait();
     await page.keyboard.press("q");
     expect(await keys(remote.root)).toBe("");
-    await companion?.stop();
+    await hostDaemon?.stop();
     await expect(page.getByRole("alert").filter({ hasText: "Retry" })).toBeVisible({
       timeout: 20_000,
     });
@@ -1632,7 +1631,7 @@ test.describe("桌面汇总账号下的电脑", () => {
     ).toHaveCount(2, { timeout: 30_000 });
     await window.screenshot({ path: join(evidence, "cross-computer-all.png") });
 
-    // Filter to vps-tokyo: Inbox and Spaces show only that computer; Cmd+K scope label shows computer name and searches only its Spaces.
+    // Filter to vps-tokyo: Inbox and Spaces show only that computer; Cmd+K still searches every authorized computer.
     const filter = window.getByRole("button", { name: "Filter by computer" });
     await expect(filter).toHaveText("All computers");
     await filter.click();
@@ -1644,11 +1643,40 @@ test.describe("桌面汇总账号下的电脑", () => {
     await expect(agentRow("beta-agent")).toBeVisible();
     await expect(agentRow("alpha-agent")).toHaveCount(0);
     await window.screenshot({ path: join(evidence, "cross-computer-filtered.png") });
-    await nativeKey(app, "P", ["shift", "meta"]);
+    // Root search is Cmd+K (SIGO-738).
+    await nativeKey(app, "K", ["meta"]);
     const palette = window.getByRole("dialog", { name: "Command palette" });
-    await expect(palette.locator('[data-slot="palette-scope"]')).toHaveText("vps-tokyo");
-    await expect(palette.getByRole("option", { name: /beta/ }).first()).toBeVisible();
-    await expect(palette.getByRole("option", { name: /^alpha(?:-agent|\s|$)/ })).toHaveCount(0);
+    // SIGO-736: the filter only raises vps-tokyo's items; the other computer's snapshot stays searchable.
+    const paletteSearch = palette.getByRole("combobox");
+    await paletteSearch.fill("beta");
+    await expect(palette.getByRole("option").first()).toContainText("beta");
+    await paletteSearch.fill("alpha");
+    await expect(palette.getByRole("option", { name: /^alpha\b/ }).first()).toBeVisible();
+    await expect(palette.locator('[data-kind="space"]').filter({ hasText: "alpha" })).toHaveCount(
+      1,
+    );
+    // SIGO-741: a terminal on another computer cannot open beside the local focused pane: no Cmd+Enter hint, no
+    // such action, and Cmd+Enter opens nothing instead of falling back to a normal open.
+    // A local terminal can open beside the focused local pane, so the hint below is absent only because of the computer.
+    await paletteSearch.fill("alpha-agent");
+    await expect(palette.getByRole("option").first()).toContainText("alpha-agent");
+    await expect(palette).toContainText("⌘↵ Open in right pane");
+    await paletteSearch.fill("beta-agent");
+    const betaAgent = palette.getByRole("option").first();
+    await expect(betaAgent).toHaveAttribute("data-kind", "terminal");
+    await expect(betaAgent).toContainText("beta-agent");
+    await expect(palette).not.toContainText("Open in right pane");
+    const beforeAlternate = window.url();
+    await window.keyboard.press("Meta+Enter");
+    await expect(palette).toBeVisible();
+    expect(window.url()).toBe(beforeAlternate);
+    await window.keyboard.press("Meta+k");
+    const betaActions = palette.getByRole("region", { name: /^Actions for / });
+    await expect(betaActions.getByRole("option")).toHaveText([/^Open↵$/, /^Add to Favorites/]);
+    await window.keyboard.press("Escape");
+    await expect(betaActions).toHaveCount(0);
+    // Esc clears the query first, then closes (ADR-0065).
+    await window.keyboard.press("Escape");
     await window.keyboard.press("Escape");
     await expect(palette).toHaveCount(0);
     // Filter persists per device: stays vps-tokyo after reload.
@@ -1706,23 +1734,49 @@ test.describe("桌面汇总账号下的电脑", () => {
     // Remote pane header shows that computer's beta main worktree.
     await expect(pane).toContainText("beta · main", { timeout: 30_000 });
 
-    // Remote goes offline: group header switches to offline dot while already-loaded Spaces stay listed; main-area pane keeps last frame and shows lost bar.
-    await companion?.stop();
+    // The remote Computer goes offline while its Spaces and last Terminal frame stay visible.
+    await hostDaemon?.stop();
     await expect(group(spaces, 1).locator('[data-slot="status-dot"]').first()).toHaveAttribute(
       "title",
       "Offline",
       { timeout: 45_000 },
     );
     await expect(spaceRow(group(spaces, 1), "beta")).toBeVisible();
-    await expect(window.locator('[data-slot="pane-lost-bar"]')).toContainText(
-      /vps-tokyo (just went unreachable|unreachable for \d+ min) · this is the view from before it went offline/,
-      { timeout: 45_000 },
+    const transport = window.locator(
+      '[data-slot="workbench-connection-banner"][data-scope="client_transport"]',
     );
+    await expect(transport).toBeVisible({ timeout: 45_000 });
+    await expect(transport).toHaveText(/^Reconnecting/u);
+    await expect(pane.locator("canvas")).toHaveCount(1);
+    await expect(window.locator('[data-slot="pane-lost-bar"]')).toHaveCount(0);
     // Only the local computer remains online in the sidebar.
     await expect(
       spaces.locator('[data-slot="computer-spaces"] [data-slot="status-dot"][title="Online"]'),
     ).toHaveCount(1);
     await window.screenshot({ path: join(evidence, "cross-computer-offline.png") });
+
+    // SIGO-736: the offline computer's last authorized snapshot stays searchable and says Offline; a Command that
+    // needs that computer online is disabled with its reason.
+    await window.getByRole("button", { name: "Filter by computer" }).click();
+    await window.getByRole("menuitemradio", { name: "vps-tokyo" }).click();
+    await window
+      .getByRole("complementary", { name: "Sidebar" })
+      .getByRole("button", { name: "Jump to terminal or Space" })
+      .click();
+    const offlinePalette = window.getByRole("dialog", { name: "Command palette" });
+    const offlineSearch = offlinePalette.getByRole("combobox");
+    await offlineSearch.fill("beta");
+    const betaSpace = offlinePalette.locator('[data-kind="space"]').filter({ hasText: "beta" });
+    await expect(betaSpace).toContainText("vps-tokyo · Offline");
+    await expect(betaSpace).toContainText("Space");
+    await offlineSearch.fill("New Space");
+    const newSpace = offlinePalette.getByRole("option", { name: /^New Space/ });
+    await expect(newSpace).toHaveAttribute("aria-disabled", "true");
+    await expect(newSpace).toContainText("Computer offline");
+    await window.screenshot({ path: join(evidence, "cross-computer-offline-palette.png") });
+    // Esc clears the query first, then closes (ADR-0065).
+    await window.keyboard.press("Escape");
+    await window.keyboard.press("Escape");
   });
 
   test("远端电脑撤销本机：组头「无法访问」；那台电脑恢复后点「重试」立刻重新接入 @desktop", async ({
@@ -1751,14 +1805,14 @@ test.describe("桌面汇总账号下的电脑", () => {
     // That computer revokes this device: next directory read is rejected, group header shows "Unable to access" with "Retry".
     const desktopDevice = listedDevice();
     expect(desktopDevice).toBeDefined();
-    expect(runDevices(remote.env, "revoke", desktopDevice!).code).toBe(0);
+    expect((await runDevicesAsync(remote.env, "revoke", desktopDevice!)).code).toBe(0);
     await expect(dot).toHaveAttribute("title", "Unable to access", { timeout: 45_000 });
     const refused = tokyo.locator('[data-slot="computer-refused"]');
     await expect(refused).toContainText("This computer refused access");
     await window.screenshot({ path: join(evidence, "remote-refused.png") });
 
     // That computer restores this device: after rejection, the header stops polling on its own and stays "Unable to access" (does not auto-recover on the 10s poll)...
-    expect(runDevices(remote.env, "restore", desktopDevice!).code).toBe(0);
+    expect((await runDevicesAsync(remote.env, "restore", desktopDevice!)).code).toBe(0);
     await window.waitForTimeout(12_000);
     await expect(dot).toHaveAttribute("title", "Unable to access");
     // ...clicking "Retry" re-reads the directory, reconnects, and returns to Online.
@@ -1809,9 +1863,9 @@ test.describe("桌面汇总账号下的电脑", () => {
     // That computer treats desktop as a newly connected device via Account: self-reported kind is "computer" (not browser guessed from User-Agent), pending confirmation.
     const notice =
       /New device connected: (.+) \(computer\) just connected to this computer through your account\./.exec(
-        companion?.output() ?? "",
+        hostDaemon?.output() ?? "",
       );
-    expect(notice, companion?.output()).not.toBeNull();
+    expect(notice, hostDaemon?.output()).not.toBeNull();
     expect(notice?.[1]).not.toMatch(/Chrome|Electron|browser/i);
     expect(runDevices(remote.env).output).toMatch(
       /computer {2}Account sign-in.*New device, unconfirmed/,
@@ -1925,7 +1979,7 @@ test.describe("桌面汇总账号下的电脑", () => {
       )
       .toBeDefined();
     if (!pending) throw new Error("Missing matching remote approval.");
-    const approved = runDevices(remote.env, "approve", pending);
+    const approved = await runDevicesAsync(remote.env, "approve", pending);
     expect(approved.code, approved.output).toBe(0);
     await expect(tokyo.locator('[data-slot="status-dot"]').first()).toHaveAttribute(
       "title",

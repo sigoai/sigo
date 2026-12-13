@@ -36,6 +36,17 @@ test("parseArgs parses subcommands, flags, valued options, and ticket IDs", () =
     parseArgs(["start", "SIGO-1", "--board", "TerminalViewport", "--board", "PaneCard"]).boards,
     ["TerminalViewport", "PaneCard"],
   );
+  assert.deepEqual(
+    parseArgs([
+      "close",
+      "SIGO-1",
+      "--attachment",
+      ".scratch/ticket/SIGO-1/shot.png",
+      "--attachment",
+      ".scratch/ticket/SIGO-1/probe.txt",
+    ]).attachments,
+    [".scratch/ticket/SIGO-1/shot.png", ".scratch/ticket/SIGO-1/probe.txt"],
+  );
   assert.deepEqual(parseArgs(["show", "SIGO-1"]).id, "SIGO-1");
   assert.deepEqual(parseArgs(["pipeline", "show", "SIGO-2"]), {
     command: "pipeline",
@@ -52,6 +63,8 @@ test("parseArgs returns English usage errors for invalid commands, flags, values
     ["start", "SIGO-1", "--board", "../invalid"],
     ["land", "SIGO-1", "--branch"],
     ["close", "HERD-1"],
+    ["close", "SIGO-1", "--attachment"],
+    ["start", "SIGO-1", "--attachment", "outside.png"],
     ["close", "SIGO-1", "--in-review", "--blocked", "x"],
     ["check", "SIGO-1"],
   ]) {

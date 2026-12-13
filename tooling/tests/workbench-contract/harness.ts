@@ -87,7 +87,7 @@ export type ContractCaseId =
   | "handoff-report"
   | "oversized-body"
   | "core-choice"
-  | "companion-status"
+  | "host-daemon-status"
   | "owner-devices"
   | "owner-tickets"
   | "device-policy";
@@ -103,6 +103,8 @@ export interface WorkbenchTransport {
    * Whether two independent clients can stay connected concurrently; otherwise provide the reason and multi-client cases skip with it.
    */
   multiClient: true | string;
+  /** Independent Core sessions expected to each own one shared event subscription. */
+  coreEventSessions: number;
   /**
    * Known cross-transport behavioral differences: case id -> "deviation note (follow-up ticket)". Annotated cases run under `test.fail`:
    * they pass while still divergent and report an unexpected pass once fixed as a reminder to remove the annotation.

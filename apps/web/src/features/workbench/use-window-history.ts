@@ -1,6 +1,6 @@
 import { isRelayId } from "@sigo/relay/contract";
 import { useRouter, type RouterHistory } from "@tanstack/react-router";
-import { useLayoutEffect, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 import type { RouterContext, createAppRouter } from "../../router.tsx";
 import { selectedService } from "../account/service-choice.ts";
@@ -91,8 +91,31 @@ function sameAddress(left: Location, right: Location) {
 export function useWindowHistory(stores: WorkbenchStores) {
   const { scene } = stores;
   const router = useRouter();
-  const [initial] = useState(() => readAddress(router, router.history.location)?.target);
+  const [initial, setInitial] = useState(
+    () => readAddress(router, router.history.location)?.target,
+  );
+  const pendingRestore = useRef<WindowSceneTarget>(undefined);
   useLayoutEffect(() => {
+    // Start may replace the SPA's initial history entry during hydration. Restore the Desktop tab
+    // when the canonical Workbench route mounts, before subscribing to later navigations.
+    const location = router.history.location;
+    const restoredTab = searchId.parse(router.options.context.host?.updates?.resumeTab?.());
+    const target = restoredTab ? readAddress(router, location)?.target : undefined;
+    if (restoredTab && target?.kind === "workbench") {
+      router.history.replace(location.href, { ...location.state, tabId: restoredTab });
+      pendingRestore.current = { ...target, tabId: restoredTab };
+    }
+    let mounted = true;
+    const pending = pendingRestore.current;
+    if (pending) {
+      // History flushes its queued replace before this callback. Keep the native entry through
+      // effect replay, where the replacement has started and the one-use bridge has been read.
+      queueMicrotask(() => {
+        if (!mounted) return;
+        pendingRestore.current = undefined;
+        if (router.history.location.href === location.href) setInitial(pending);
+      });
+    }
     let committed = router.history.location;
     let restoring = false;
     const stop = router.history.subscribe(({ location, action }) => {
@@ -226,6 +249,7 @@ export function useWindowHistory(stores: WorkbenchStores) {
       });
     });
     return () => {
+      mounted = false;
       stop();
       scene.reset();
     };

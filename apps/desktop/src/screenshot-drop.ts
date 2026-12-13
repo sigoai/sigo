@@ -6,11 +6,11 @@ import { isAbsolute, join, relative, sep } from "node:path";
 import type { TerminalReference } from "@sigo/terminals/contract";
 
 import { readBoundedFile } from "./clipboard-image.ts";
-import type { CompanionEnvironment } from "./companion-environment.ts";
+import type { HostDaemonEnvironment } from "./host-daemon-environment.ts";
 
 /** macOS removes the floating thumbnail's file on drop completion. Copy it through the local core. */
 export async function stageScreenshotDrop(
-  environment: CompanionEnvironment,
+  environment: HostDaemonEnvironment,
   target: TerminalReference,
   path: string,
   signal: AbortSignal,

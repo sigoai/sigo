@@ -17,7 +17,13 @@ import {
 // and Workspace card body (TaskListView, TaskDetailView, TaskDeletedView, NewTaskDialog) wired to
 // WorkspaceTasksSyncProvider (SIGO-653 / SIGO-654).
 
-export function WorkspaceTabsPill({ workspaceName }: { readonly workspaceName: string }) {
+export function WorkspaceTabsPill({
+  workspaceName,
+  tab = "Tasks",
+}: {
+  readonly workspaceName: string;
+  readonly tab?: "Tasks" | "Documents" | "Project";
+}) {
   return (
     <div
       role="tablist"
@@ -30,7 +36,7 @@ export function WorkspaceTabsPill({ workspaceName }: { readonly workspaceName: s
         aria-selected="true"
         className="flex h-7 cursor-default items-center rounded-capsule border-0 bg-fill-segment-on px-3 text-body font-semibold whitespace-nowrap text-fg outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
       >
-        Tasks
+        {tab}
       </button>
     </div>
   );

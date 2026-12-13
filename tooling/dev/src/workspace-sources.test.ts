@@ -10,8 +10,8 @@ test("maps @sigo/* conditional source exports back to worktree source files", ()
   expect(workspaceSource(packages, "@sigo/access/server")).toBe(
     join(repositoryRoot, "contexts/access/src/server.ts"),
   );
-  expect(workspaceSource(packages, "@sigo/companion/daemon")).toBe(
-    join(repositoryRoot, "apps/companion/src/daemon.ts"),
+  expect(workspaceSource(packages, "@sigo/host-daemon/daemon")).toBe(
+    join(repositoryRoot, "apps/host-daemon/src/daemon.ts"),
   );
   expect(workspaceSource(packages, "@sigo/design-tokens")).toBe(
     join(repositoryRoot, "packages/design-tokens/src/index.ts"),

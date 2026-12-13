@@ -317,7 +317,7 @@ describe("workbench94ReportSchema & renderWorkbench94MarkdownReport", () => {
         },
       ],
       causalAttribution: [
-        "5x10 Hz background OSC 0 spinner frames (50/s) bypass Companion title normalization and trigger 44-Tab React cascades (2,200 panel commits/s).",
+        "5x10 Hz background OSC 0 spinner frames (50/s) bypass Host daemon title normalization and trigger 44-Tab React cascades (2,200 panel commits/s).",
       ],
     };
 

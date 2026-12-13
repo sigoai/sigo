@@ -51,3 +51,11 @@ export {
   type UplinkImage,
   type UplinkReceipt,
 } from "./mount-uplink.ts";
+
+export {
+  ReconnectInput,
+  reconnectInputNotice,
+  type ReconnectInputFailure,
+} from "./reconnect-input.ts";
+
+export { InboxResume } from "./inbox-resume.ts";

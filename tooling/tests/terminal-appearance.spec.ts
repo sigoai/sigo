@@ -129,7 +129,7 @@ test("打开即按当前字宽接管，改字号不用先输入就按新字宽�
     await seedSinglePaneSpace(core.socketPath);
     local = await startLocalEnvironment({ root, coreSocket: core.socketPath });
     const screen = await captureScreen(page);
-    // Dimensions are sent to Companion over the data channel (ADR-0028); PTY size is verified from the fixture / probe.
+    // Dimensions are sent to Host daemon over the data channel (ADR-0028); PTY size is verified from the fixture / probe.
     const terminal = core;
     const grid = async () => (await terminal.probe()).grid;
 

@@ -18,12 +18,10 @@ function PhaseProbe() {
 function Harness({
   sidebarCollapsed,
   filesOpen = false,
-  dimMain = false,
   onFilesOpenChange,
 }: {
   sidebarCollapsed: boolean;
   filesOpen?: boolean;
-  dimMain?: boolean;
   onFilesOpenChange?: (open: boolean) => void;
 }) {
   return (
@@ -38,7 +36,6 @@ function Harness({
         </aside>
       }
       sidebarCollapsed={sidebarCollapsed}
-      dimMain={dimMain}
       filesRail={
         <aside className="workbench-files-rail" aria-label="Files">
           <button type="button" data-testid="files-item">
@@ -254,7 +251,6 @@ describe("DeskShell dual-rail spring lifecycle", () => {
           </aside>
         }
         sidebarCollapsed={false}
-        dimMain={false}
         banner={<section aria-label="Update required">Required update</section>}
       >
         <div className="workbench-tabs" />

@@ -1,7 +1,8 @@
-import type {
-  EnvironmentApproval,
-  ProjectionFailure,
-  ProjectionTransport,
+import {
+  EnvironmentHelloRefused,
+  type EnvironmentApproval,
+  type ProjectionFailure,
+  type ProjectionTransport,
 } from "@sigo/environment/client";
 import { ENVIRONMENT_STREAM_PATH, readEnvironmentStreamEvents } from "@sigo/environment/contract";
 import { HTTPError } from "ky";
@@ -36,6 +37,7 @@ class RejectedProjectionSession extends Error {
 async function* decodeChunks(
   body: ReadableStream<Uint8Array<ArrayBuffer>>,
   signal: AbortSignal,
+  resetProtocol?: () => void,
 ): AsyncGenerator<string> {
   const reader = body.pipeThrough(new TextDecoderStream(), { signal }).getReader();
   try {
@@ -47,6 +49,7 @@ async function* decodeChunks(
   } finally {
     await reader.cancel().catch(() => undefined);
     reader.releaseLock();
+    if (!signal.aborted) resetProtocol?.();
   }
 }
 
@@ -120,7 +123,9 @@ export function webProjectionTransport(
           timeout: false,
         });
         if (!response.body) throw new Error("Missing environment projection stream body.");
-        return readEnvironmentStreamEvents(decodeChunks(response.body, signal));
+        return readEnvironmentStreamEvents(
+          decodeChunks(response.body, signal, client.resetProtocol),
+        );
       } catch (error) {
         if (via === "relay" && error instanceof HTTPError && error.response.status === 401) {
           throw new RejectedProjectionSession(lease, error);
@@ -134,6 +139,11 @@ export function webProjectionTransport(
       if (error instanceof RejectedProjectionSession) {
         return { kind: "unauthorized", renew: (signal) => renewSession(error.lease, signal) };
       }
+      if (
+        error instanceof EnvironmentHelloRefused &&
+        (error.status === 401 || error.status === 403)
+      )
+        return { kind: "unauthorized" };
       if (!(error instanceof HTTPError)) return { kind: "transport" };
       const status = error.response.status;
       if (status === 401 || status === 403) return { kind: "unauthorized" };

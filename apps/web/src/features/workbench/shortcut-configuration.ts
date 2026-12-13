@@ -1,12 +1,12 @@
 import {
-  DESKTOP_MENU_ACTIONS,
+  DESKTOP_COMMAND_IDS,
+  DESKTOP_DEFAULTS,
   DESKTOP_TERMINAL_EXIT,
   desktopShortcutBindings,
   isAppleKeyboard,
   isShortcutId,
   isTerminalEditShortcut,
   resolveShortcutBindings,
-  SHORTCUT_ACTIONS,
   TERMINAL_EDIT_SHORTCUTS,
   shortcutChordLabel,
   shortcutTriggerLabel,
@@ -35,8 +35,8 @@ export const bindingIssueLabel: Readonly<Record<BindingIssue, string>> = {
   conflict: "Conflicts with another binding in an overlapping scope; disabled.",
 };
 
-const nativeDefaults = new Set<ShortcutId>(DESKTOP_MENU_ACTIONS.map(({ id }) => id));
-const webDefaults = Object.keys(SHORTCUT_ACTIONS).filter(
+const nativeDefaults = new Set<ShortcutId>(DESKTOP_COMMAND_IDS);
+const webDefaults = Object.keys(DESKTOP_DEFAULTS).filter(
   (id): id is ShortcutId =>
     isShortcutId(id) && Boolean(webShortcutChord(id, true) || webShortcutChord(id, false)),
 );
@@ -98,7 +98,7 @@ export function createShortcutConfiguration(
       const defaults = desktopShortcutBindings(id, platform, known);
       return [...(!known && custom.length > 0 ? defaults.slice(1) : defaults), ...custom];
     }
-    const defaultChord = webShortcutChord(id, apple);
+    const defaultChord = webShortcutChord(id, apple, browser.browser);
     return defaultChord
       ? [shortcutChordLabel(defaultChord, apple ? "macos" : "linux"), ...custom]
       : custom;

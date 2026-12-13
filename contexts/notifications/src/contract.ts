@@ -63,7 +63,7 @@ export type PushAlertState = (typeof PUSH_ALERT_STATES)[number];
 /**
  * Visible placeholder copy for encrypted pushes (no terminal content; decrypted on device).
  * Temporarily accepts both the new English placeholder and legacy Chinese placeholder so
- * Relay Workers and Companions remain interoperable across rolling upgrades (ADR-0029).
+ * Relay Workers and Host daemons remain interoperable across rolling upgrades (ADR-0029).
  */
 export const PUSH_PLACEHOLDER_BODIES = [
   "New notification. Open Sigo to view.",
@@ -193,7 +193,7 @@ export function pushAlertText(content: PushContent): { title: string; body: stri
 }
 
 /**
- * Companion Inbox and push registration endpoints. Inbox endpoints serve both callers (trusted devices with proof, local owner without);
+ * Host daemon Inbox and push registration endpoints. Inbox endpoints serve both callers (trusted devices with proof, local owner without);
  * push registration belongs exclusively to trusted devices.
  */
 export const INBOX_PATHS: {
@@ -304,7 +304,7 @@ export const inboxOpenResponseSchema: z.ZodIntersection<
   }>
 > = inboxResolutionSchema.and(z.object({ delivery: deliverySchema.optional() }));
 
-// ---- Push gateway (service notifications): Companion hands sealed deliveries to the gateway, which swaps in the token and forwards to Expo Push. ----
+// ---- Push gateway (service notifications): Host daemon hands sealed deliveries to the gateway, which swaps in the token and forwards to Expo Push. ----
 // All paths live under `/v1/push/environments/<environmentId>/` and are signed by the environment's private key (relay's `environmentRequestMessage`).
 // The gateway stores only push tokens and forwarding records; deduplication, read state, and resolution remain on the environment.
 
@@ -449,7 +449,7 @@ export const liveActivityKeySchema: z.ZodObject<{
 });
 export type LiveActivityKey = z.infer<typeof liveActivityKeySchema>;
 
-/** Live Activity registration attached to a push registration (sent only by Live-Activity-capable iOS devices); older Companions ignore this field. */
+/** Live Activity registration attached to a push registration (sent only by Live-Activity-capable iOS devices); older Host daemons ignore this field. */
 export const pushRegistrationWithLiveActivitySchema: z.ZodObject<{
   registration: z.ZodUUID;
   encryptionKey: z.ZodString;
@@ -612,7 +612,7 @@ export function readAccountPushDevicePath(pathname: string): string | undefined 
 // ---- Self-hosted services via the official gateway (ADR-0007, SIGO-83) ----
 // The official app registers an installation with the official gateway (installation ID + installation secret known only to the phone)
 // and issues one push credential per computer (per push registration). The credential is sent to the computer end-to-end encrypted inside the push registration;
-// a self-hosted service's Companion uses it to submit sealed deliveries and Live Activity reports to the official gateway.
+// a self-hosted service's Host daemon uses it to submit sealed deliveries and Live Activity reports to the official gateway.
 // The gateway authenticates only by credential (ignoring the origin server) and rate-limits per credential; credentials are revoked when the computer revokes the device or the app signs out.
 // The gateway stores only SHA-256 hashes of installation secrets and credentials, never plaintext.
 
@@ -646,7 +646,7 @@ export function readPushInstallationPath(pathname: string): PushInstallationRout
   if (action === "credentials" || action === "live-activity") return { installation, action };
 }
 
-/** Routes called by Companion (with push credential): `DELETE` the credential itself, `POST send` / `receipts`, `PUT` / `DELETE live-activity`. */
+/** Routes called by Host daemon (with push credential): `DELETE` the credential itself, `POST send` / `receipts`, `PUT` / `DELETE live-activity`. */
 export type PushCredentialAction = "credential" | "send" | "receipts" | "live-activity";
 
 export function pushCredentialPath(
@@ -704,7 +704,7 @@ export const gatewayCredentialSchema: z.ZodObject<{
   .strict();
 export type GatewayCredential = z.infer<typeof gatewayCredentialSchema>;
 
-/** Push registration extended with Live Activity registration and an official gateway credential; older Companions ignore both fields. */
+/** Push registration extended with Live Activity registration and an official gateway credential; older Host daemons ignore both fields. */
 export const pushRegistrationForGatewaySchema: z.ZodObject<{
   registration: z.ZodUUID;
   encryptionKey: z.ZodString;

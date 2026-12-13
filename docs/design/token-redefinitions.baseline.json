@@ -211,23 +211,6 @@
       "tile-1": 2,
       "tile-4": 2
     },
-    "IOSStateReconnect": {
-      "accent": 2,
-      "fg": 2,
-      "fg-muted": 2,
-      "fg-on-accent": 2,
-      "fg-subtle": 2,
-      "fg-terminal": 2,
-      "fg-terminal-dim": 2,
-      "fill-key": 2,
-      "line-glass": 2,
-      "line-glass-highlight": 2,
-      "status-attention": 2,
-      "status-attention-dim": 2,
-      "status-done": 2,
-      "surface-glass": 2,
-      "surface-terminal": 2
-    },
     "IOSStateStale": {
       "accent": 2,
       "fg": 2,

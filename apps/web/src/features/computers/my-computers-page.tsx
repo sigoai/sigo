@@ -14,8 +14,8 @@ import { removableComputer, RemoveComputerDialog, useComputerRemoval } from "./r
 // "My computers" (route `/`): WebEnvironments design board. The list is prefetched by the route loader,
 // falling back to route loading/error states when unavailable; it refreshes every 10 seconds and keeps
 // the previous list if a background refresh fails. Online status, latency, and last-seen time come from
-// the Relay: Companion comes online after connecting to EnvironmentRelay with the environment key, and
-// latency is the round-trip time from Companion to the Relay. Online computers show "Open ->", which
+// the Relay: Host daemon comes online after connecting to EnvironmentRelay with the environment key, and
+// latency is the round-trip time from Host daemon to the Relay. Online computers show "Open ->", which
 // issues a Service-signed grant and opens their terminals over E2E encryption. Offline computers offer "Remove" behind a
 // confirm dialog (decision 0103).
 
@@ -133,8 +133,8 @@ function EnvironmentList({ service }: { service: URL }) {
       {list.length >= quota && (
         <Alert className="text-status-attention">
           <AlertDescription>
-            Computer limit reached ({list.length} / {quota}). Running sigo login on a new computer
-            will not link it.
+            Computer limit reached ({list.length} / {quota}). Running sigo computer link
+            --device-code on a new computer will not link it.
           </AlertDescription>
         </Alert>
       )}
@@ -197,7 +197,8 @@ export function MyComputersPage({
         <EnvironmentList service={service} />
         <p className="m-0 text-body-sm text-fg-subtle">
           Install Sigo on a computer and sign in as {name}; it will appear here automatically. On
-          servers without a GUI, run <code className="font-mono text-fg-muted">sigo login</code>.
+          servers without a GUI, run{" "}
+          <code className="font-mono text-fg-muted">sigo computer link --device-code</code>.
         </p>
         <DeleteAccountSection
           service={service}

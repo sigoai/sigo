@@ -98,7 +98,7 @@ test("workspace library exports declare source conditions alongside dist import"
     ...readdirSync(resolve(repoRoot, "packages"))
       .sort()
       .map((name) => join("packages", name)),
-    "apps/companion",
+    "apps/host-daemon",
   ];
 
   const missing = [];

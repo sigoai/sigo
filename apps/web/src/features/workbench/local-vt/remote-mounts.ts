@@ -4,12 +4,12 @@
 // - all terminals in the current Space stay mounted;
 // - additionally keep `recent` most recently viewed terminals (default 8).
 // Per-environment traffic limit (2 MB/s) is only declared here: the data channel worker sends a budget record when opening the Relay tunnel,
-// and Companion defers forwarding accordingly (review B9). One policy per environment. Authorization is still enforced by Companion per device
+// and Host daemon defers forwarding accordingly (review B9). One policy per environment. Authorization is still enforced by Host daemon per device
 // identity (observe proof on the data channel, ending immediately on revocation); this module only decides mount state.
 // React-free: pane connections acquire a lease per terminal address and are notified of mount changes via callback.
 
 export const REMOTE_RECENT_MOUNTS = 8;
-/** Output traffic cap per remote environment: declared when opening a Relay data channel and enforced by Companion. */
+/** Output traffic cap per remote environment: declared when opening a Relay data channel and enforced by Host daemon. */
 export const REMOTE_BUDGET_BYTES_PER_SECOND: number = 2 * 1024 * 1024;
 
 export interface RemoteMountLease {

@@ -1,6 +1,7 @@
+import { itemScope } from "@sigo/commands";
 import type { TerminalDirectory } from "@sigo/terminals/contract";
 import { useNavigate, useRouter, useSearch } from "@tanstack/react-router";
-import { useEffect, useState, type MouseEvent } from "react";
+import { useState, type MouseEvent } from "react";
 
 import { SplitSidebar } from "../../ui/index.ts";
 import { useBrowserAccountSession } from "../account/account-session.ts";
@@ -25,6 +26,7 @@ import {
 } from "./computers.ts";
 import { useLayoutLiveBatch, useLayoutPushAvailable } from "./layout-api.ts";
 import { layoutReadable } from "./layout-status.ts";
+import { PaletteMemorySync } from "./palette-memory-sync.tsx";
 import { useShortcut, useShortcutHint } from "./shortcuts.ts";
 import { ComputerSpaces } from "./sidebar-spaces.tsx";
 import { useTerminalSpaceNames } from "./terminal-spaces.ts";
@@ -138,7 +140,7 @@ export function WorkbenchSidebar({
     ? desktopAccount.data?.kind !== "signed_in"
     : workbench.service !== undefined && browserSession.data === null;
   const nextHint = useShortcutHint("next-attention", desktop);
-  const { computers, signedIn } = useComputers(directory, directoryError);
+  const { computers, signedIn, settled } = useComputers(directory, directoryError);
   const { filter, setFilter } = useComputerFilter();
   const visible = visibleComputers(computers, signedIn ? filter : "all");
   const visibleEnvIds = visible.map(({ environmentId }) => environmentId);
@@ -174,8 +176,6 @@ export function WorkbenchSidebar({
     (inbox.inbox?.entries ?? []).some((entry) => entry.group === "attention" && !entry.mark.muted);
   // Inbox row subtitles use a terminal -> Space mapping sharing the same layout queries as Spaces.
   const spaceNames = useTerminalSpaceNames(visible);
-  const scope =
-    visible.length === computers.length ? "All computers" : (visible[0]?.name ?? "All computers");
   const [botsOpen, setBotsOpen] = useState(true);
   const [inboxOpen, setInboxOpen] = useState(true);
   const [newBotOpen, setNewBotOpen] = useState(false);
@@ -185,31 +185,20 @@ export function WorkbenchSidebar({
   const newBotTarget = onlineLocalComputer ??
     visible.find(({ local }) => local) ??
     visible[0] ?? { environmentId: workbench.environmentId, name: "This computer" };
-  const { paletteOpen, paletteGeneration, openPalette, closePalette } = useWorkbenchOverlays();
+  const { paletteOpen, paletteGeneration, paletteScope, openPalette, closePalette } =
+    useWorkbenchOverlays();
   const settingsOpen = useSearch({ strict: false, select: (search) => !!search.settings });
-  const workspacesOpen = useSearch({
-    strict: false,
-    select: (search) => Boolean(search.workspaces),
-  });
+  // Root search (ADR-0065, SIGO-738): Cmd+K / Ctrl+Shift+K everywhere, Workspaces included; there is no separate
+  // Workspace listener, so one key press reaches exactly one entry.
   useShortcut("command-palette", () => {
     if (paletteOpen) closePalette();
     else return openPalette();
   });
-  // Decision 0124: while a Workspace is open, Cmd+K / Ctrl+K toggles the Command menu for Task search
-  // without changing terminal Cmd+K behavior when outside Workspaces.
-  useEffect(() => {
-    if (!workspacesOpen || settingsOpen || typeof window === "undefined") return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
-      if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return;
-      if (event.key.toLowerCase() !== "k") return;
-      event.preventDefault();
-      if (paletteOpen) closePalette();
-      else openPalette();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [workspacesOpen, settingsOpen, paletteOpen, openPalette, closePalette]);
+  // Commands Scope (ADR-0065): opens the palette with the Commands chip, or closes it like the root shortcut.
+  useShortcut("search-commands", () => {
+    if (paletteOpen) closePalette();
+    else return openPalette(itemScope("command"));
+  });
   return (
     <aside
       className="workbench-sidebar"
@@ -221,7 +210,8 @@ export function WorkbenchSidebar({
         <div className="workbench-titlebar">
           <SidebarNewTerminalButton />
         </div>
-        <SidebarSearchButton onOpen={() => openPalette()} />
+        <SidebarSearchButton />
+        <PaletteMemorySync computers={computers} settled={settled} selectedBotId={selectedBotId} />
         {visible.map(({ environmentId, directory: shown, status }) => (
           <ComputerLayoutLive
             key={environmentId}
@@ -329,16 +319,13 @@ export function WorkbenchSidebar({
         <CommandPalette
           open={paletteOpen && !settingsOpen}
           generation={paletteGeneration}
+          initialScope={paletteScope}
           onOpenChange={closePalette}
-          computers={visible}
-          scope={scope}
-          filtered={visible.length !== computers.length}
-          entries={inbox.inbox?.entries ?? []}
-          bots={bots}
+          computers={computers}
+          filter={signedIn ? filter : "all"}
           botsHidden={botsHidden && !botsSignedOut}
           onNewBot={openNewBot}
           onShowBots={showBots}
-          spaceNames={spaceNames}
           selectedSpace={
             selectedSpace && directory
               ? { environmentId: directory.environmentId, coreId: selectedSpace.coreId }

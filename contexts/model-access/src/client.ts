@@ -26,7 +26,7 @@ import {
   type UpsertModelCredentialResponse,
 } from "./contract.ts";
 
-/** Transport port injected by Web, Mobile, or test callers to hit Companion `/api/models/*`. */
+/** Transport port injected by Web, Mobile, or test callers to hit Host daemon `/api/models/*`. */
 export interface ModelAccessApiTransport {
   postJson(path: string, body: Record<string, unknown>, signal?: AbortSignal): Promise<unknown>;
 }

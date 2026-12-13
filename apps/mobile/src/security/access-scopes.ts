@@ -27,7 +27,9 @@ import {
   removeInboxSnapshot,
   saveInboxSnapshot,
 } from "../storage/inbox-snapshot-cache.ts";
+import { terminalInputStorage } from "../storage/terminal-input-storage.ts";
 import { botDrafts, terminalDrafts } from "../terminal-drafts.ts";
+import { terminalHistory } from "../terminal-history.ts";
 
 const snapshotKeys = z.record(z.string(), z.string().regex(/^[A-Za-z0-9_-]{43}$/));
 const pending = new Map<string, Promise<unknown>>();
@@ -76,6 +78,10 @@ async function eraseKeys(scope: AccessScopeCleanup, affected: readonly RemoteAcc
   const results = await Promise.allSettled([
     Promise.resolve().then(() => {
       eraseInboxSnapshots(scope);
+    }),
+    // Terminal message box drafts and send history hold prompt text (SIGO-716).
+    Promise.resolve().then(() => {
+      terminalInputStorage.erase(scope);
     }),
     serialized(scope.origin, async (name) => {
       const keys = await readKeys(name);
@@ -147,6 +153,7 @@ const mobileFences: AccessFenceStore = {
 export const mobileAccess = createAccessScopeCoordinator(eraseKeys);
 terminalDrafts.bindAccess(mobileAccess);
 botDrafts.bindAccess(mobileAccess);
+terminalHistory.bindAccess(mobileAccess);
 const mobileLifecycle = createAccessLifecycle(mobileAccess, mobileFences);
 
 export function restoreMobileAccessFences(): void {

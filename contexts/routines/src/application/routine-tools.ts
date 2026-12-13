@@ -9,7 +9,7 @@ import {
 } from "../contract.ts";
 import { RoutineServiceError, type RoutineService } from "./routine-service.ts";
 
-/** Canonical BotToolPack name registered with `BotToolPackRegistry` in `apps/companion`. */
+/** Canonical BotToolPack name registered with `BotToolPackRegistry` in `apps/host-daemon`. */
 export const ROUTINES_TOOL_PACK_NAME = "routines" as const;
 
 /**

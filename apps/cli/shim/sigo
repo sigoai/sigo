@@ -1,0 +1,25 @@
+#!/bin/sh
+# Installed by each distribution channel. Resolve current once before executing it.
+case "${HOME:-}" in
+  /*) ;;
+  *) printf '%s\n' 'Set HOME to an absolute path before starting Sigo.' >&2; exit 1 ;;
+esac
+unset CDPATH
+
+unavailable() {
+  printf '%s\n' 'The Sigo runtime is unavailable. Restore it with sigo update from a trusted Sigo installer.' >&2
+  exit 1
+}
+
+store=$(cd -P -- "$HOME/.sigo/runtime" 2>/dev/null && pwd -P) || unavailable
+[ -d "$store/versions" ] && [ ! -L "$store/versions" ] && [ -L "$store/current" ] || unavailable
+target=$(cd -P -- "$store/current" 2>/dev/null && pwd -P) || unavailable
+case "$target" in
+  "$store/versions/"*) version=${target#"$store/versions/"} ;;
+  *) unavailable ;;
+esac
+case "$version" in
+  ""|[!A-Za-z0-9]*|*[!A-Za-z0-9.+_-]*) unavailable ;;
+esac
+[ -f "$target/sigo" ] && [ ! -L "$target/sigo" ] && [ -x "$target/sigo" ] || unavailable
+exec "$target/sigo" "$@"

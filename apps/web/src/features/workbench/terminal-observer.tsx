@@ -1,5 +1,5 @@
 import type { ControlHolder } from "@sigo/terminals/contract";
-import { use, useEffectEvent, useState } from "react";
+import { use, useEffect, useEffectEvent, useState } from "react";
 
 import { useSeenAgent } from "../inbox/use-seen-agent.ts";
 import { useAppearance, useResolvedTheme } from "../settings/appearance.ts";
@@ -12,7 +12,6 @@ import {
   PeekLoading,
   TerminalSearchControls,
   TerminalStatusAlerts,
-  paneLoss,
   terminalChrome,
 } from "./terminal-observer-chrome.tsx";
 import {
@@ -88,10 +87,7 @@ export function TerminalObserver({
   // Backing core or Machine target lost (SIGO-257/259): pause input and keep the last frame visible.
   const pausedByLoss = coreLink.lost || Boolean(targetLoss);
   const viewing = status === "viewing";
-  useSeenAgent(
-    inboxEntry,
-    viewing && visible && !pausedByLoss && !coreLink.computer && (!peek || peek.ready),
-  );
+  useSeenAgent(inboxEntry, viewing && visible && !pausedByLoss && (!peek || peek.ready));
   const actionTarget = JSON.stringify([environmentId, reference.coreId, address, viewportKey]);
   const activeTerminal = viewing && visible && !exited && !targetLoss && (cardFocused ?? true);
   const passivePeek = Boolean(peek && !peek.takeControlOnOpen);
@@ -231,7 +227,34 @@ export function TerminalObserver({
     retry,
   });
 
-  const loss = paneLoss({ targetLoss, computer: coreLink.computer, exited, status });
+  const [recoveringStream, setRecoveringStream] = useState(false);
+  if (status === "closed" && !recoveringStream) setRecoveringStream(true);
+  if (status !== "closed" && status !== "connecting" && recoveringStream)
+    setRecoveringStream(false);
+
+  const { reportInterruption, environmentInterrupted } = coreLink;
+  const streamInterrupted =
+    !exited && !targetLoss && (status === "closed" || status === "error" || recoveringStream);
+  const retryRef = useEffectEvent(() => {
+    if (!connection.current?.localVt?.retry?.()) retry();
+  });
+  useEffect(() => {
+    if (!barPresented || !streamInterrupted || !reportInterruption || environmentInterrupted)
+      return;
+    reportInterruption(actionTarget, { failed: status === "error", retry: () => retryRef() });
+    return () => reportInterruption(actionTarget, undefined);
+  }, [
+    actionTarget,
+    barPresented,
+    environmentInterrupted,
+    reportInterruption,
+    status,
+    streamInterrupted,
+  ]);
+  const quiet =
+    pausedByLoss ||
+    Boolean(environmentInterrupted) ||
+    (Boolean(reportInterruption) && streamInterrupted);
   const paneScope = resolvePaneStreamScope({ status, pausedByLoss, exited });
   useNoticeExpiry(notice, setNotice);
   const chrome = terminalChrome({
@@ -239,9 +262,8 @@ export function TerminalObserver({
     grid,
     notice,
     exited,
-    loss,
+    quiet,
     targetLoss,
-    computer: coreLink.computer,
     barPresented,
     onThisComputer,
     retry,
@@ -250,6 +272,7 @@ export function TerminalObserver({
   const view = (
     <section
       className="terminal-view"
+      data-stream-interrupted={streamInterrupted || undefined}
       data-focus-requested={focusRequested ? "true" : undefined}
       aria-label={title}
       {...focusHandlers}
@@ -257,7 +280,7 @@ export function TerminalObserver({
       <TerminalStatusAlerts
         status={status}
         paneScope={paneScope}
-        quiet={pausedByLoss || exited}
+        quiet={quiet || exited}
         exitedBeforeOpen={!peek && exited && status === "connecting"}
         linkInvalid={status === "unavailable" && !pausedByLoss && !exited && !peek?.retained}
         notice={imageError || operationError}
@@ -272,7 +295,7 @@ export function TerminalObserver({
           data-scene-look={look}
           data-scene-font-size={fontSize}
           data-scene-font-family={fontFamily}
-          data-lost={loss.any || paneScope === "disconnected" || undefined}
+          data-lost={Boolean(targetLoss) || undefined}
           data-pane-scope={paneScope}
           data-recovery-gated={recoveryGated || undefined}
           data-terminal-input-active={keyboard.inputActive || undefined}

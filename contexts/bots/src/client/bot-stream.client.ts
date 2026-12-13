@@ -1,5 +1,16 @@
 import type { BotApiTransport } from "../client.ts";
-import { BOT_API_PATHS, botStreamEventSchema, type BotStreamEvent } from "../contract.ts";
+import {
+  BOT_API_PATHS,
+  BOT_CONVERSATION_PROTOCOL_VERSION,
+  botStreamEventSchema,
+  type BotStreamEvent,
+} from "../contract.ts";
+import {
+  BotConversationError,
+  botConversationRejection,
+  parseBotConversationData,
+  requireBotConversationVersion,
+} from "./bot-conversation-protocol.ts";
 
 /** Maximum single NDJSON event line length accepted from `/api/bots/stream` (fail closed on overflow). */
 export const MAX_BOT_STREAM_LINE_BYTES: number = 512 * 1024;
@@ -18,10 +29,17 @@ export async function streamBots(
 ): Promise<void> {
   const response = await transport.openStream(
     BOT_API_PATHS.stream,
-    options.botId ? { botId: options.botId } : {},
+    { botId: options.botId, protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION },
     options.signal,
   );
   if (!response.ok || !response.body) {
+    if (response.status === 404 || response.status === 409) {
+      const body: unknown = await response.json().catch(() => undefined);
+      const code =
+        typeof body === "object" && body !== null && "error" in body ? body.error : undefined;
+      const rejection = botConversationRejection(BOT_API_PATHS.stream, response.status, code);
+      if (rejection) throw rejection;
+    }
     throw new Error(`Bot stream rejected with status ${response.status}.`);
   }
 
@@ -29,6 +47,7 @@ export async function streamBots(
   const decoder = new TextDecoder("utf-8", { fatal: true });
   let line = "";
   let lineBytes = 0;
+  let openingFrame = true;
   const abortRead = () => void reader.cancel().catch(() => undefined);
   if (options.signal?.aborted) abortRead();
   options.signal?.addEventListener("abort", abortRead, { once: true });
@@ -46,7 +65,21 @@ export async function streamBots(
         }
         line += decoder.decode(chunk.value.subarray(offset, end), { stream: newline === -1 });
         if (newline === -1) break;
-        if (line.trim()) options.onEvent(botStreamEventSchema.parse(JSON.parse(line)));
+        if (line.trim()) {
+          let raw: unknown;
+          try {
+            raw = JSON.parse(line);
+          } catch (error) {
+            throw new BotConversationError("invalid_response", error);
+          }
+          if (openingFrame) requireBotConversationVersion(raw, "protocolVersion");
+          const event = parseBotConversationData(botStreamEventSchema, raw);
+          if (openingFrame && event.kind !== "snapshot") {
+            throw new BotConversationError("invalid_response");
+          }
+          openingFrame = false;
+          options.onEvent(event);
+        }
         line = "";
         lineBytes = 0;
         offset = end + 1;
@@ -81,7 +114,7 @@ export async function runBotStream(
     readonly botId?: string | undefined;
     readonly signal: AbortSignal;
     readonly onEvent: (event: BotStreamEvent) => void;
-    readonly onDisconnect: () => void;
+    readonly onDisconnect: (error?: BotConversationError) => void;
   },
 ): Promise<void> {
   const { signal, botId, onEvent, onDisconnect } = options;
@@ -97,8 +130,12 @@ export async function runBotStream(
           onEvent(event);
         },
       });
-    } catch {
+    } catch (error) {
       if (signal.aborted) return;
+      if (error instanceof BotConversationError) {
+        onDisconnect(error);
+        return;
+      }
     }
     if (signal.aborted) return;
     onDisconnect();

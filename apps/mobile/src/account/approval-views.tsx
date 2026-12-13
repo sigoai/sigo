@@ -41,6 +41,7 @@ export function WaitingForApproval({
   waiting,
   now,
   cancelling,
+  inline = false,
   onCancel,
 }: {
   computerName: string;
@@ -48,66 +49,86 @@ export function WaitingForApproval({
   waiting: WaitingApproval;
   now: number;
   cancelling: boolean;
+  /** Render inline inside a multi-computer Spaces section without a nested ScrollView. */
+  inline?: boolean;
   onCancel: () => void;
 }) {
+  const body = (
+    <>
+      <IconHero
+        icon="shield-checkmark-outline"
+        tone="warning"
+        size={inline ? "md" : "lg"}
+        title={`Waiting for ${computerName} approval`}
+        className="px-3"
+      >
+        This computer has new-device approval on. Check the code below on the computer or any
+        connected device.
+      </IconHero>
+      <Card pad="xl" radius="grouped" className="items-center gap-2">
+        <Text className="text-label text-fg-subtle">Verification code</Text>
+        <Text
+          accessibilityLabel={`Verification code ${waiting.code.split("").join(" ")}`}
+          selectable
+          testID="verification-code"
+          className="text-display tracking-widest text-fg font-mono-semibold"
+        >
+          {waiting.code}
+        </Text>
+        <Text className="text-label text-fg-subtle">
+          Expires in {minutesLeft(waiting.expiresAt, now)} min; a new one is issued when it expires
+        </Text>
+      </Card>
+      <Card pad="none" radius="grouped" className="overflow-hidden">
+        <Step index={1}>{`Sigo on the computer will show "${deviceName} requests access"`}</Step>
+        <Step index={2} last>
+          If the codes match, tap "Approve". This screen opens automatically.
+        </Step>
+      </Card>
+    </>
+  );
+
+  const footer = (
+    <View className={inline ? "gap-2.5 pt-1" : "gap-2.5 px-4 pb-4"}>
+      <View
+        accessibilityRole="text"
+        accessibilityLiveRegion="polite"
+        className="flex-row items-center justify-center gap-2"
+      >
+        <Spinner tone="neutral" />
+        <Text className="text-body text-fg-muted">Waiting for approval…</Text>
+      </View>
+      <Button
+        full
+        size="large"
+        variant="secondary"
+        loading={cancelling}
+        disabled={cancelling}
+        onPress={onCancel}
+      >
+        Cancel
+      </Button>
+    </View>
+  );
+
+  if (inline) {
+    return (
+      <View className="gap-4" testID="waiting-approval">
+        {body}
+        {footer}
+      </View>
+    );
+  }
+
   return (
     <View className="shrink grow" testID="waiting-approval">
       <SpacesScrollView
         className="bg-surface-grouped"
         contentContainerClassName="px-4 pt-6 pb-6 gap-5"
       >
-        <IconHero
-          icon="shield-checkmark-outline"
-          tone="warning"
-          size="lg"
-          title={`Waiting for ${computerName} approval`}
-          className="px-3"
-        >
-          This computer has new-device approval on. Check the code below on the computer or any
-          connected device.
-        </IconHero>
-        <Card pad="xl" radius="grouped" className="items-center gap-2">
-          <Text className="text-label text-fg-subtle">Verification code</Text>
-          <Text
-            accessibilityLabel={`Verification code ${waiting.code.split("").join(" ")}`}
-            selectable
-            testID="verification-code"
-            className="text-display tracking-widest text-fg font-mono-semibold"
-          >
-            {waiting.code}
-          </Text>
-          <Text className="text-label text-fg-subtle">
-            Expires in {minutesLeft(waiting.expiresAt, now)} min; a new one is issued when it
-            expires
-          </Text>
-        </Card>
-        <Card pad="none" radius="grouped" className="overflow-hidden">
-          <Step index={1}>{`Sigo on the computer will show "${deviceName} requests access"`}</Step>
-          <Step index={2} last>
-            If the codes match, tap "Approve". This screen opens automatically.
-          </Step>
-        </Card>
+        {body}
       </SpacesScrollView>
-      <View className="gap-2.5 px-4 pb-4">
-        <View
-          accessibilityRole="text"
-          accessibilityLiveRegion="polite"
-          className="flex-row items-center justify-center gap-2"
-        >
-          <Spinner tone="neutral" />
-          <Text className="text-body text-fg-muted">Waiting for approval…</Text>
-        </View>
-        <Button
-          full
-          size="large"
-          variant="secondary"
-          loading={cancelling}
-          disabled={cancelling}
-          onPress={onCancel}
-        >
-          Cancel
-        </Button>
-      </View>
+      {footer}
     </View>
   );
 }

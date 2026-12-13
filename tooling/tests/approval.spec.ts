@@ -6,7 +6,6 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { createTestAccount, type TestAccount } from "../../apps/server/test/accounts.ts";
 import { signInAs, startAccountSite, type AccountSite } from "./account-fixture.ts";
-import { runCompanion, runDevices, runLogin } from "./companion-fixture.ts";
 import { captureScreen, readProbe, startCore } from "./core-fixture.ts";
 import {
   commitGrant,
@@ -19,8 +18,15 @@ import {
   type EnvironmentTarget,
   type TestDevice,
 } from "./environment-client.ts";
+import {
+  runHostDaemon,
+  runDevices,
+  runDevicesAsync,
+  runLogin,
+  startSigoCapture,
+} from "./host-daemon-fixture.ts";
 
-// Seam 2: real Companion (linked to account via `sigo login`) + isolated core (real core when SIGO_TEST_HC is set, otherwise protocol fixture)
+// Seam 2: real Host daemon (linked to account via `sigo login`) + isolated core (real core when SIGO_TEST_HC is set, otherwise protocol fixture)
 // + local Worker. Once the environment enables "New-device approval", account-signed grants only yield PendingApproval:
 // the new device and the approver (local CLI or trusted Web) derive the same verification code, and approval atomically creates TrustedDevice and AccessSession.
 // Expiration and denial block access; the toggle can only be changed locally or from a trusted device, not via a cloud-signed credential.
@@ -33,7 +39,7 @@ const TEN_MINUTES = 10 * 60 * 1000;
 let root: string;
 let site: AccountSite;
 let core: Awaited<ReturnType<typeof startCore>>;
-let companion: ReturnType<typeof runCompanion>;
+let hostDaemon: ReturnType<typeof runHostDaemon>;
 let env: NodeJS.ProcessEnv;
 let owner: TestAccount;
 let target: EnvironmentTarget;
@@ -49,7 +55,11 @@ async function accountToken(account: TestAccount) {
 }
 
 /** New device requests a Service-signed grant and presents it through the tunnel; returns the environment reply and the device-signed grant challenge (handshake record for the verification code). */
-async function requestAccess(device: TestDevice, label: { name: string; kind: string }) {
+async function requestAccess(
+  device: TestDevice,
+  label: { name: string; kind: string },
+  previousSession?: string | null,
+) {
   const response = await site.service.fetch(
     `/v1/account/environments/${target.environmentId}/grant`,
     {
@@ -64,7 +74,12 @@ async function requestAccess(device: TestDevice, label: { name: string; kind: st
   expect(response.status).toBe(200);
   const { grant } = (await response.json()) as { grant: string };
   const proof = await proveGrant(target, device);
-  const reply = await environmentRequest(target, "/api/grant", { ...proof, grant, device: label });
+  const reply = await environmentRequest(
+    target,
+    "/api/grant",
+    { ...proof, grant, device: label },
+    previousSession,
+  );
   return { reply, challenge: proof.challenge, nonce: proof.nonce };
 }
 
@@ -72,7 +87,7 @@ function approvalStatus(session: string | null) {
   return environmentRequest(target, "/api/approval", {}, session);
 }
 
-/** Backdate a device's PendingApproval expiration into the past to simulate 10 minutes elapsed (Companion's clock cannot be controlled directly). */
+/** Backdate a device's PendingApproval expiration into the past to simulate 10 minutes elapsed (Host daemon's clock cannot be controlled directly). */
 function expireApprovals() {
   const db = new DatabaseSync(join(root, "state", "access.sqlite"));
   try {
@@ -112,8 +127,8 @@ test.beforeAll(async ({ browser }) => {
   const linked = await login.exit;
   expect(linked.code, linked.output).toBe(0);
 
-  companion = runCompanion({ ...env, HC_SOCKET: core.socketPath, SIGO_PORT: "0" });
-  await companion.origin;
+  hostDaemon = runHostDaemon({ ...env, HC_SOCKET: core.socketPath, SIGO_PORT: "0" });
+  await hostDaemon.origin;
   let environment: { id: string; name: string; publicKey: string } | undefined;
   await expect(async () => {
     const response = await site.service.fetch("/v1/account/environments", {
@@ -144,7 +159,7 @@ test.beforeAll(async ({ browser }) => {
 });
 
 test.afterAll(async () => {
-  await Promise.all([companion?.stop(), site?.dispose(), core?.stop()]);
+  await Promise.all([hostDaemon?.stop(), site?.dispose(), core?.stop()]);
   if (root) rmSync(root, { recursive: true, force: true });
 });
 
@@ -196,11 +211,11 @@ test("trusted Web enables new-device approval; cloud-signed grant only yields pe
     "true",
   );
   // Clear this request so later tests match by device name.
-  const denied = runDevices(env, "deny", shortId(runDevices(env).output, "Intruder"));
+  const denied = await runDevicesAsync(env, "deny", shortId(runDevices(env).output, "Intruder"));
   expect(denied.code, denied.output).toBe(0);
 });
 
-test("verification codes match on both sides; sigo devices approve creates TrustedDevice and AccessSession atomically", async () => {
+test("verification codes match on both sides and device approval requires confirmation", async () => {
   const phone = await createDevice();
   const { reply, challenge, nonce } = await requestAccess(phone, {
     name: "Pixel 8",
@@ -219,7 +234,7 @@ test("verification codes match on both sides; sigo devices approve creates Trust
 
   // Local environment daemon notice and CLI list show the same verification code.
   await expect
-    .poll(() => companion.output())
+    .poll(() => hostDaemon.output())
     .toContain(`Pixel 8 (phone) is requesting access to this computer. Verification code: ${code}`);
   const listed = runDevices(env);
   expect(listed.output).toMatch(new RegExp(`Pixel 8\\s+phone\\s+Verification code ${code}`));
@@ -241,9 +256,24 @@ test("verification codes match on both sides; sigo devices approve creates Trust
       .status,
   ).toBe(401);
 
-  const approved = runDevices(env, "approve", shortId(listed.output, "Pixel 8").slice(0, 8));
+  const deviceId = shortId(listed.output, "Pixel 8");
+  const runDevice = (...args: string[]) =>
+    startSigoCapture(env, ["device", ...args, "--json"]).exit;
+  const blocked = await runDevice("approve", deviceId);
+  expect(blocked.code).toBe(2);
+  expect(JSON.parse(blocked.stdout)).toMatchObject({
+    schemaVersion: 1,
+    error: { code: "usage", next: expect.stringMatching(/sigo device approve .+ --yes$/u) },
+  });
+  expect((await approvalStatus(session)).body).toMatchObject({ state: "pending" });
+  const approved = await runDevice("approve", deviceId, "--yes");
   expect(approved.code, approved.output).toBe(0);
-  expect(approved.output).toContain("Approved Pixel 8");
+  expect(JSON.parse(approved.stdout)).toMatchObject({
+    schemaVersion: 1,
+    type: "device_action",
+    action: "approve",
+    deviceId: expect.stringContaining(deviceId),
+  });
 
   expect((await approvalStatus(session)).body).toEqual({ state: "approved" });
   const devices = await environmentRequest(
@@ -267,7 +297,27 @@ test("verification codes match on both sides; sigo devices approve creates Trust
   ).toBe(200);
   await expect(banner).toHaveCount(0, { timeout: 15_000 });
   // Approved devices no longer appear in the pending request list and cannot be approved a second time.
-  expect(runDevices(env, "approve", shortId(listed.output, "Pixel 8")).code).toBe(1);
+  const repeated = await runDevicesAsync(env, "approve", shortId(listed.output, "Pixel 8"));
+  expect(repeated.code, repeated.output).toBe(1);
+  expect(repeated.output).toContain("No pending device matching");
+  const blockedRevoke = await runDevice("revoke", deviceId);
+  expect(blockedRevoke.code).toBe(2);
+  expect(JSON.parse(blockedRevoke.stdout)).toMatchObject({ error: { code: "usage" } });
+  expect(
+    (await environmentRequest(target, "/api/connect", await proveDevice(target, phone, "connect")))
+      .status,
+  ).toBe(200);
+  const revoked = await runDevice("revoke", deviceId, "--yes");
+  expect(revoked.code, revoked.output).toBe(0);
+  expect(JSON.parse(revoked.stdout)).toMatchObject({
+    schemaVersion: 1,
+    type: "device_action",
+    action: "revoke",
+    deviceId: expect.stringContaining(deviceId),
+  });
+  expect(
+    (await environmentRequest(target, "/api/challenge", { purpose: "devices" }, session)).status,
+  ).toBe(401);
 });
 
 test("攻击者无法预先撞码：grant 挑战要先交设备承诺，看到挑战后换设备钥或随机数都被拒", async () => {
@@ -348,14 +398,19 @@ test("核对码 10 分钟过期：过期后无法批准，重新请求换新码"
   expireApprovals();
   expect((await approvalStatus(first.reply.session ?? null)).body).toEqual({ state: "expired" });
   expect(runDevices(env).output).not.toContain("iPad Air");
-  const late = runDevices(env, "approve", id);
-  expect(late.code).toBe(1);
+  const late = await runDevicesAsync(env, "approve", id);
+  expect(late.code, late.output).toBe(1);
+  expect(late.output).toContain("No pending device matching");
   expect(
     (await environmentRequest(target, "/api/connect", await proveDevice(target, tablet, "connect")))
       .status,
   ).toBe(401);
 
-  const second = await requestAccess(tablet, { name: "iPad Air", kind: "tablet" });
+  const second = await requestAccess(
+    tablet,
+    { name: "iPad Air", kind: "tablet" },
+    first.reply.session,
+  );
   expect(second.reply.status).toBe(202);
   const secondCode = await verificationCode(target.pin, tablet.key, second.challenge, second.nonce);
   expect(secondCode).not.toBe(firstCode);
@@ -363,7 +418,8 @@ test("核对码 10 分钟过期：过期后无法批准，重新请求换新码"
     new RegExp(`iPad Air\\s+tablet\\s+Verification code ${secondCode}`),
   );
   // Old request session does not become valid after approving the new request.
-  expect(runDevices(env, "approve", id).code).toBe(0);
+  const approved = await runDevicesAsync(env, "approve", id);
+  expect(approved.code, approved.output).toBe(0);
   expect((await approvalStatus(first.reply.session ?? null)).body).toEqual({ state: "expired" });
   expect((await approvalStatus(second.reply.session ?? null)).body).toEqual({ state: "approved" });
 });

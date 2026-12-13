@@ -242,6 +242,39 @@ describe("openTerminalChannel", () => {
     await reading;
   });
 
+  it("sends pre-chunked input as one record per chunk and resolves after every chunk is accepted", async () => {
+    const tunnel = new FakeTunnel();
+    tunnel.push(hello);
+    const channel = await openTerminalChannel(
+      environment(tunnel),
+      reference,
+      true,
+      new AbortController().signal,
+    );
+    const reading = (async () => {
+      for await (const _event of channel.events);
+    })();
+    const chunks = [
+      new TextEncoder().encode("\x1b[200~中"),
+      new TextEncoder().encode("\x1b[201~\r"),
+    ];
+    const sent = channel.input(4, chunks);
+    await vi.waitFor(() => expect(tunnel.sent.filter((r) => r.kind === "input")).toHaveLength(2));
+    expect(tunnel.sent.filter((r) => r.kind === "input")).toEqual([
+      { kind: "input", mountId: 1, epoch: 4, seq: 1, data: chunks[0] },
+      { kind: "input", mountId: 1, epoch: 4, seq: 2, data: chunks[1] },
+    ]);
+    let settled = false;
+    void sent.then(() => (settled = true));
+    tunnel.push({ kind: "input_receipt", mountId: 1, seq: 1, result: "accepted" });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(settled).toBe(false);
+    tunnel.push({ kind: "input_receipt", mountId: 1, seq: 2, result: "accepted" });
+    await sent;
+    channel.close();
+    await reading;
+  });
+
   it("终端失效按 404 抛出；通道关闭时等回执的接管被拒", async () => {
     const tunnel = new FakeTunnel();
     tunnel.push(hello);
@@ -260,6 +293,7 @@ describe("openTerminalChannel", () => {
 
   it("挑战因没有会话被拒（冷启动）时先接入环境再打开", async () => {
     const accepted = new FakeTunnel();
+    accepted.push(hello);
     const env = environment(accepted);
     vi.mocked(proveDevice).mockRejectedValueOnce(new EnvironmentError(401));
     await openTerminalChannel(env, reference, true, new AbortController().signal);

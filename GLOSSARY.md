@@ -43,11 +43,11 @@ A workbench opened directly against the local environment on the same computerâ€
 _Avoid_: Local web, Companion page, localhost page
 
 **Host daemon**:
-The one long-running Sigo service on an environment, supervised by the operating system rather than by any app, that brokers local terminals, device trust, relay transport, and the local Workspace replica for every client on that computer. Quitting or updating the desktop app never stops it; user-facing copy describes its state as the computer's state (`This computer is online`) and never names the daemon.
+The one long-running Sigo service on an environment, supervised by the operating system, that brokers local terminals, device trust, relay transport, and the local Workspace replica for every client on that computer ([ADR-0062](./docs/adr/0062-os-managed-host-daemon.md)). Quitting or updating Desktop leaves it running. UI copy describes the Computer's state (`This computer is online`). CLI operations commands such as `sigo daemon ...` and `sigo doctor` may use the word daemon.
 _Avoid_: Companion, sigod, background service, agent (in this sense)
 
 **Sigo CLI**:
-The `sigo` command, an account-wide client for people and coding agents that reaches every computer on the account and its Workspaces, and also installs and manages this computer's Host daemon. It never replaces `hc`, which stays the single-core terminal primitive.
+The `sigo` command, an account-wide client for people and coding agents that reaches the account's Computers and Workspaces and installs and manages the local Host daemon ([ADR-0063](./docs/adr/0063-sigo-cli.md)). `hc` remains the single-core terminal primitive.
 _Avoid_: Companion CLI, sigo client
 
 **Local owner**:
@@ -55,7 +55,7 @@ The identity of a local workbench user on the host environment, proven by local 
 _Avoid_: Local device, admin, owner device
 
 **Agent context**:
-A Sigo CLI call whose process ancestry includes a coding agent (such as Claude Code or Codex) running in a `herdr-core` terminal, as opposed to a call a person typed, even in that same terminal. An agent context may read freely, but a write that reaches another computer, a deletion, or a device approval waits as a Request in the Inbox until a person approves it on any client.
+A Sigo CLI call whose process ancestry includes a coding agent (such as Claude Code or Codex) running in a `herdr-core` terminal ([ADR-0063](./docs/adr/0063-sigo-cli.md)). This includes commands a person invokes from within the coding agent. Authorized reads proceed, while a cross-Computer write, deletion, or device approval waits as a Request in the Inbox until a person approves it on any client.
 _Avoid_: Agent mode, sandbox, untrusted caller
 
 **New-device approval**:
@@ -66,7 +66,7 @@ A short code shown simultaneously on a pending new device and on the approving s
 _Avoid_: Verify code, OTP, pairing code
 
 **Device code**:
-The short login code displayed by `sigo login` on a headless server to link that environment to an account. Distinct from a `Verification code`.
+The short login code displayed by `sigo computer link --device-code` on a headless server to link that environment to an account. Distinct from a `Verification code`.
 
 **Add-device code**:
 A one-time QR code displayed locally on an environment that lets a scanning device complete account sign-in and device trust in one step without a separate verification code. User-facing UI entries use the label **Add phone**.
@@ -123,6 +123,18 @@ _Avoid_: Read-only, read-only mode
 
 **Take control**:
 The implicit transfer of input ownership so input goes from this device and the program resizes to its viewport. Triggered, as in Herdr App, by user attention on a terminal pane: typing, pasting, sending a reply, pressing on its terminal screen, or keyboard focus moving into it (clicking it, pane navigation, or opening or switching to it so it becomes the focused pane). Mounting, becoming visible, and foregrounding the window or page are passive: they only fill a vacant terminal that no other viewer resized, and never take it from a holder. Terminal Peek opens in Observing mode. Its first input key, paste, or screen click takes control and resizes the PTY to the Peek viewport. Scrolling, hovering, resizing, background connections, and uncommitted IME composition leave ownership unchanged. When another device takes control, the pane shows `<Device> just typed`. The displaced viewer stays Observing until it deliberately takes control again ([ADR-0016](./docs/adr/0016-size-follows-attention.md), [Design Decision 0083](./docs/design/decisions/0083-terminal-peek.md)).
+
+**Message box**:
+The default way to type into a terminal on a phone: text is written and edited locally as a draft, then sent to the terminal whole, followed by Enter. Writing a draft does not take control; sending does ([Design Decision 0128](./docs/design/decisions/0128-mobile-terminal-message-box-first.md)).
+_Avoid_: Reply bar, compose box, input field (for this surface)
+
+**Direct typing**:
+The way of typing where every key goes to the terminal as it is pressed, with IME composition drawn at the terminal cursor. Used for full-screen terminal programs and with a hardware keyboard. UI labels use `Type in terminal` ([Design Decision 0128](./docs/design/decisions/0128-mobile-terminal-message-box-first.md)).
+_Avoid_: Raw mode, live input, keystroke mode
+
+**Key bar**:
+The row of terminal keys (esc, ctrl, alt, tab, arrows, symbols) above the phone keyboard. Its keys always go to the terminal immediately, in both the message box and direct typing.
+_Avoid_: Accessory bar, toolbar (for this row)
 
 **Redraw**:
 Triggering a full-screen repaint of the terminal program (`Redraw terminal`) when the current device holds control, fixing display corruption without clearing history or reconnecting. Unavailable while only observing.
@@ -216,6 +228,32 @@ A terminal that stopped because its computer restarted or its host process was l
 Surfacing the terminal the user was just viewing on their computer at the top of mobile `Inbox` (`Just left <Computer>` / `Pick up <Title>`) so they can continue with one tap.
 _Avoid_: Continue watching
 
+### Commands & navigation
+
+**Command**:
+A named product operation the user can invoke on its own, registered once and reached the same way from the Command palette, keyboard shortcuts, menus, and buttons. A Command may take a subject, such as the Space it renames ([ADR-0065](./docs/adr/0065-command-registry-and-command-palette.md)).
+_Avoid_: Action (as a separate concept from Command), shortcut (for the action itself)
+
+**Command palette**:
+The single keyboard-first entry point that finds any Palette item and runs Commands on it, the same model on desktop, web, and mobile. User-facing copy names it `Search`.
+_Avoid_: Launcher, Go to, quick open, spotlight
+
+**Palette item**:
+One selectable result in the Command palette: a Space, terminal, Bot, Bot conversation, Task, Project, Workspace, Document, computer, settings page, or Command. Each has one primary Command and may have more.
+_Avoid_: Result, entry, row (in domain language)
+
+**Scope**:
+A restriction of the Command palette to a kind of Palette item or a container, such as Spaces, Commands, or the terminals in one Space, shown as a removable chip in the search field.
+_Avoid_: Filter, mode, prefix (for the restriction itself)
+
+**Favorite**:
+A Palette item the user keeps in the Favorites group of the empty Command palette on this device. Unrelated to an Inbox Pin.
+_Avoid_: Pin, star, bookmark (in the Command palette)
+
+**Palette memory**:
+What the Command palette learns on one device to rank Palette items: what was opened recently and often, and which item was chosen for a given query. Never synced off the device.
+_Avoid_: History, frecency (in user-facing copy)
+
 ### Workspaces and Tasks
 
 **Account**:
@@ -283,7 +321,7 @@ A Task removed from every list and kept in its Workspace's trash for 30 days, du
 _Avoid_: Archived Task, trashed Task
 
 **Project**:
-A goal on one Workspace that a set of Tasks delivers, with a name, icon, one-line summary, a **Project brief**, a **Project lead** (a Workspace member, never a Bot), an optional target date, and a **Project status**: `Planned`, `In progress`, `Paused`, `Completed`, or `Canceled`. A Task belongs to at most one Project. A Project has an end and is closed when its goal is met; a long-lived product area is a Workspace or a label, not a Project. Every Workspace member sees every Project, and **Project progress** is derived from its Tasks, never entered ([ADR-0058](./docs/adr/0058-projects-group-tasks-and-name-repositories-by-remote.md)).
+A goal on one Workspace that a set of Tasks delivers, with a name, icon, one-line summary, a **Project brief**, a **Project lead** (a Workspace member, never a Bot), an optional target date, and a **Project status**: `Backlog`, `Planned`, `In progress`, `Paused`, `Completed`, or `Canceled`. A Task belongs to at most one Project. A Project has an end and is closed when its goal is met; a long-lived product area is a Workspace or a label, not a Project. Every Workspace member sees every Project; a Project has no member list, and its people are its lead and its Task owners. **Project progress** is its completed Tasks out of its Tasks that are not canceled, derived and never entered ([ADR-0058](./docs/adr/0058-projects-group-tasks-and-name-repositories-by-remote.md)).
 _Avoid_: Epic, initiative, milestone, folder, area, Space (herdr-core's unit of tabs)
 
 **Project brief**:

@@ -5,6 +5,7 @@
 import type { TerminalRenderer } from "@sigo/terminal-renderer/client";
 import { mountTerminalView, type TerminalFileLink, type TerminalView } from "@sigo/terminal-view";
 import { HEADER } from "@sigo/terminal-vt/screen";
+import { reconnectInputNotice } from "@sigo/terminals/client";
 import type { TerminalGrid } from "@sigo/terminals/contract";
 
 import { isDevHudEnabled, latencyTracer } from "../../dev-hud/dev-hud-runtime.ts";
@@ -70,6 +71,7 @@ export class LocalVtStream {
   /** First screen for this mount has arrived (ready may precede view mount). */
   #firstScreen = false;
   #firstScreenWaiters: (() => void)[] = [];
+  #reconnecting = false;
   #retryTimer: ReturnType<typeof setTimeout> | undefined;
   /** Mount decisions (lease, attach, retained screens, Presize, unmount and end handling, backoff), taken DOM-free. */
   readonly #policy: StreamMountPolicy;
@@ -195,6 +197,7 @@ export class LocalVtStream {
 
   /** Detach stream (unmounted by policy or disconnected on remote environment): retain last frame and clear takeover state. */
   detach(): void {
+    this.#parts.ports.viewport()?.removeAttribute("data-update-frame-ready");
     const current = this.#mount;
     this.#mount = undefined;
     this.#mountAbort?.abort();
@@ -208,10 +211,26 @@ export class LocalVtStream {
     current?.dispose();
   }
 
+  get reconnecting(): boolean {
+    return this.#reconnecting && this.#mount !== undefined;
+  }
+
   /** First screen arrived and (when preparing) PTY matches pane size: tell mount policy it is ready to switch. */
   reportReady(): void {
     if (!this.#firstScreen || !this.#parts.ports.viewer.terminal) return;
+    // The restored window can reveal an observed screen even when another pane owns its PTY grid.
+    this.#parts.ports.viewport()?.setAttribute("data-update-frame-ready", "");
     if (!this.#attention.settlePrepared()) return;
+    if (this.#reconnecting) {
+      this.#reconnecting = false;
+      const { ports } = this.#parts;
+      const view = ports.viewer.terminal;
+      if (this.#drawn) view?.resize(this.#drawn.cols, this.#drawn.rows);
+      view?.refresh();
+      ports.viewer.painted = true;
+      ports.setStatus("viewing");
+      this.#attention.claim("passive");
+    }
     this.#parts.ports.remote?.policy.screenReady(this.#address, true);
     this.#parts.ports.peek?.onReady();
   }
@@ -287,7 +306,7 @@ export class LocalVtStream {
           this.#wake();
         }
         this.#drawn = { cols: event.cols, rows: event.rows };
-        this.#parts.ports.viewer.terminal?.resize(event.cols, event.rows);
+        if (!this.#reconnecting) this.#parts.ports.viewer.terminal?.resize(event.cols, event.rows);
         // Local client determines grid (holds control or takeover sent): screen is laid out for this pane, no "full screen" zoom needed, restore base font size.
         const ownsGrid = this.#attention.ownsGrid();
         if (ownsGrid || this.#parts.ports.peek) this.#detachViewport?.commitGrid(ownsGrid);
@@ -307,6 +326,15 @@ export class LocalVtStream {
       case "tracedFrame":
         if (!this.#heldScreen) this.#latency?.published(event.frame, event.traces);
         return;
+      case "recovering":
+        this.#input.settlePastes();
+        this.#attention.reset();
+        this.#attention.beginRecovery();
+        this.#reconnecting = true;
+        this.#parts.ports.onDrop();
+        return;
+      case "reconnectInput":
+        return this.#parts.ports.setError(reconnectInputNotice[event.reason]);
       case "unsent":
         return this.#parts.ports.setError("Input was not sent.");
       case "unknown":
@@ -390,37 +418,52 @@ export class LocalVtStream {
     this.#input.settlePastes();
     const plan = this.#policy.ended(reason, ports.viewer.visible);
     if (plan.kind === "clear") {
-      // End this session's screen. Only loss of device trust retires the Environment.
+      // An ended session clears its screen and needs an explicit retry with the new session.
+      // Loss of device trust retires the Environment instead.
       this.#clearScreen();
-      ports.setStatus("closed");
+      ports.setStatus(plan.revoked ? "closed" : "error");
       if (plan.revoked) ports.remote?.revoked?.();
       ports.viewer.disconnect();
       return;
     }
-    if (plan.kind === "remount-later") {
-      ports.remote?.dropped();
-      return this.#reconnectLater();
-    }
+    if (plan.kind === "remount-later") return this.#reconnectLater();
     if (plan.expireHidden) ports.expireHidden();
     ports.setStatus("closed");
     ports.viewer.disconnect();
   }
 
-  /** Remote environment disconnected (not revoked): keep old screen and remount with backoff; swap to latest screen once first frame arrives. */
+  /** Remount in place, keeping the last painted screen until the new mount has a frame. */
   #reconnectLater() {
+    const { ports } = this.#parts;
     this.detach();
-    if (this.#parts.ports.signal.aborted || this.#retryTimer !== undefined) return;
+    if (ports.signal.aborted || this.#retryTimer !== undefined) return;
+    if (!this.#reconnecting) {
+      this.#reconnecting = true;
+      this.#attention.beginRecovery();
+      ports.setStatus("closed");
+      ports.reportViewers([]);
+      ports.onDrop();
+    }
     this.#retryTimer = setTimeout(() => {
       this.#retryTimer = undefined;
-      if (this.#lease?.mounted) this.attach();
+      if (!this.#lease || this.#lease.mounted) this.attach();
     }, this.#policy.nextRetryDelay());
   }
 
-  /** A remounting Relay pane keeps its shown screen until the new mount's first frame arrives. */
+  /** Retry an interrupted mount without disposing its displayed frame. */
+  retry(): boolean {
+    if (this.#released || !this.#reconnecting || this.#parts.ports.signal.aborted) return false;
+    if (this.#mount) this.detach();
+    this.attach();
+    return true;
+  }
+
+  /** A remounting pane keeps its shown screen until the new mount's first frame arrives. */
   #retainsScreen(): boolean {
     return this.#policy.retainsScreen({
       screen: Boolean(this.#model),
       view: Boolean(this.#parts.ports.viewer.terminal),
+      reconnecting: this.#reconnecting,
     });
   }
 
@@ -555,8 +598,8 @@ export class LocalVtStream {
     if (viewer.terminal || !this.#model || !this.#drawn) return;
     const view = this.#mountView(this.#model, this.#drawn);
     viewer.terminal = view;
-    viewer.painted = true;
-    ports.setStatus("viewing");
+    viewer.painted = !this.#reconnecting || this.#firstScreen;
+    if (!this.#reconnecting) ports.setStatus("viewing");
     const container = ports.viewport();
     const attention = this.#attention;
     if (ports.stage && (container || ports.position))

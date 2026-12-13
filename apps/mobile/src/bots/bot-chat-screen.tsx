@@ -530,10 +530,18 @@ export function BotChatScreen({
     return <LoadingPanel label="Loading Bot conversation" />;
   }
 
-  if (state.deleted) {
+  if (conv.failure) {
     return (
       <View className="flex-1 items-center justify-center gap-3 bg-surface-grouped p-6">
-        <Text className="text-title font-semibold text-fg">This Bot was deleted</Text>
+        <Text accessibilityRole="header" className="text-center text-title font-semibold text-fg">
+          {conv.failure.title}
+        </Text>
+        <Text className="text-center text-body text-fg-muted">{conv.failure.description}</Text>
+        {conv.failure.retryable && (
+          <Button size="small" variant="secondary" onPress={conv.retry}>
+            Try again
+          </Button>
+        )}
       </View>
     );
   }
@@ -640,11 +648,6 @@ export function BotChatScreen({
           ItemSeparatorComponent={BotTimelineGap}
           ListHeaderComponent={
             <View className="gap-3">
-              {conv.error !== null && (
-                <Callout tone="warning" testID="bot-chat-stream-error">
-                  {conv.error}
-                </Callout>
-              )}
               {notice !== null && (
                 <Callout tone="warning" alert testID="bot-chat-notice">
                   {notice}
@@ -658,7 +661,13 @@ export function BotChatScreen({
                     variant="secondary"
                     testID="bot-load-earlier"
                     disabled={Boolean(conv.loadingEarlier)}
-                    onPress={() => void conv.loadEarlierMessages?.()}
+                    onPress={() => {
+                      void conv.loadEarlierMessages?.().catch(() => {
+                        setNotice(
+                          "Could not read earlier messages. Try again when the Computer is online.",
+                        );
+                      });
+                    }}
                   >
                     {conv.loadingEarlier ? "Loading earlier messages…" : "Load earlier messages"}
                   </Button>

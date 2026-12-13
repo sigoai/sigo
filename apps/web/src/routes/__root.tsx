@@ -11,7 +11,11 @@ import {
 import type { ReactNode } from "react";
 import { z } from "zod";
 
-import { DesktopUpdateToastHost } from "../features/desktop/desktop-update-prompts.tsx";
+import {
+  DesktopUpdateCompletion,
+  DesktopUpdateRestartNotice,
+  DesktopUpdateToastHost,
+} from "../features/desktop/desktop-update-prompts.tsx";
 import { DevHud } from "../features/dev-hud/dev-hud.tsx";
 import { devInstance, devLocalEnvironment } from "../features/environment/dev-instance.ts";
 import { settingsParamSchema } from "../features/settings/settings-links.ts";
@@ -70,6 +74,7 @@ function RootDocument({ children }: { children: ReactNode }) {
       <head>
         {/* First-frame appearance bootstrap (see public/appearance-boot.js header): synchronous script running before the bundle. */}
         <script src="/appearance-boot.js" />
+        <script src="/desktop-update-resume.js" defer />
         <HeadContent />
       </head>
       <body>
@@ -97,7 +102,9 @@ function RootLayout() {
           <Outlet />
           <DevHud />
           <DesktopUpdateToastHost />
+          <DesktopUpdateRestartNotice />
           <Toaster containerAriaLabel="Notifications" />
+          <DesktopUpdateCompletion />
         </ClientOnly>
       </MotionProvider>
     </QueryClientProvider>

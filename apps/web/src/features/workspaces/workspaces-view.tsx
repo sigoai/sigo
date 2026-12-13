@@ -4,6 +4,7 @@ import {
   WORKSPACE_ERROR_CODES,
   type AccessRequestTarget,
   type WorkspaceRole,
+  type WorkspaceBrowserResource,
 } from "@sigo/workspaces/contract";
 import {
   workspaceErrorCode,
@@ -21,6 +22,7 @@ import { useEffect, useState } from "react";
 
 import { LimitNotice } from "../../ui/index.ts";
 import { createAccountTokenProvider } from "../account/account-credential.ts";
+import { useAccountScope } from "../account/account-transport.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { eraseWorkspaceTaskStorage } from "../security/access-scopes.ts";
 import { settingsLink } from "../settings/settings-links.ts";
@@ -33,10 +35,10 @@ import {
   WorkspaceTasksCardContent,
   WorkspaceTasksSyncProvider,
 } from "../tasks/index.ts";
-import { useWorkbench } from "../workbench/workbench-context.ts";
 import { NewWorkspaceDialog } from "./new-workspace-dialog.tsx";
 import { workspaceFailureMessage } from "./workspace-copy.ts";
 import { WorkspaceNoAccessRemoved, WorkspaceNoAccessRequest } from "./workspace-no-access.tsx";
+import { WorkspaceResourceReader } from "./workspace-resource-reader.tsx";
 import { WorkspaceSettingsDialog } from "./workspace-settings-dialog.tsx";
 import { WorkspaceSharePopover } from "./workspace-share-popover.tsx";
 import { WorkspaceSwitcher } from "./workspace-switcher.tsx";
@@ -62,11 +64,6 @@ import {
 // the inset card below it. When the currently open Workspace loses access (`NOT_FOUND`), the view switches to
 // DeskWorkspaceNoAccess `removed` state without disclosing whether the member was removed or the Workspace was deleted.
 
-export interface LinkedWorkspaceResource {
-  readonly kind: "task" | "page" | "design";
-  readonly id: string;
-}
-
 export function WorkspacesView({
   requested,
   settings,
@@ -76,7 +73,7 @@ export function WorkspacesView({
   /** Workspace settings page open over the view, if any. */
   settings: WorkspaceSettingsPage | undefined;
   /** Linked Task, Document, or Design inside the requested Workspace, if any. */
-  resource?: LinkedWorkspaceResource | undefined;
+  resource?: WorkspaceBrowserResource | undefined;
 }) {
   const api = useWorkspacesApi();
   if (!api) return null;
@@ -99,11 +96,11 @@ function SignedInWorkspacesView({
   api: NonNullable<ReturnType<typeof useWorkspacesApi>>;
   requested: string;
   settings: WorkspaceSettingsPage | undefined;
-  resource: LinkedWorkspaceResource | undefined;
+  resource: WorkspaceBrowserResource | undefined;
 }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { service } = useWorkbench();
+  const { service } = useAccountScope();
   const bridge = useDesktopBridge();
   const workspaces = useWorkspaces(api);
   const deleted = useDeletedWorkspaces(api);
@@ -215,9 +212,10 @@ function SignedInWorkspacesView({
         </div>
       );
     }
-    const target: AccessRequestTarget = resource
-      ? { kind: resource.kind, workspaceId: requested, resourceId: resource.id }
-      : { kind: "workspace", workspaceId: requested };
+    const target: AccessRequestTarget =
+      resource && resource.kind !== "project"
+        ? { kind: resource.kind, workspaceId: requested, resourceId: resource.id }
+        : { kind: "workspace", workspaceId: requested };
     return (
       <WorkspaceNoAccessRequest
         api={api}
@@ -261,6 +259,8 @@ function SignedInWorkspacesView({
             (effectiveLiveRole === "member" && baseWorkspace.membersCanInvite),
         }
       : baseWorkspace;
+  const linkedReader =
+    resource?.kind === "page" || resource?.kind === "project" ? resource : undefined;
   const members = membersQuery.data ?? [];
   const paused = workspaces.fetchStatus === "paused";
   const status: WorkspacesStatusKind | undefined = activeWorkspace
@@ -300,7 +300,12 @@ function SignedInWorkspacesView({
             Only you
           </span>
         )}
-        {activeWorkspace && <WorkspaceTabsPill workspaceName={activeWorkspace.name} />}
+        {activeWorkspace && (
+          <WorkspaceTabsPill
+            workspaceName={activeWorkspace.name}
+            tab={linkedReader?.kind === "page" ? "Documents" : linkedReader ? "Project" : "Tasks"}
+          />
+        )}
         {restore.isError &&
           workspaceErrorCode(restore.error) !== WORKSPACE_ERROR_CODES.limitReached && (
             <p role="alert" className="m-0 truncate text-label text-danger">
@@ -317,7 +322,7 @@ function SignedInWorkspacesView({
             onManageMembers={() => void navigate(workspaceSettingsLink("members"))}
           />
         )}
-        {activeWorkspace && <WorkspaceNewTaskButton />}
+        {activeWorkspace && !linkedReader && <WorkspaceNewTaskButton />}
       </header>
       {restore.isError &&
         workspaceErrorCode(restore.error) === WORKSPACE_ERROR_CODES.limitReached && (
@@ -330,7 +335,11 @@ function SignedInWorkspacesView({
           </div>
         )}
       <section
-        aria-label={activeWorkspace ? `${activeWorkspace.name} Tasks` : "Workspaces"}
+        aria-label={
+          activeWorkspace
+            ? `${activeWorkspace.name} ${linkedReader?.kind === "page" ? "Documents" : linkedReader ? "Project" : "Tasks"}`
+            : "Workspaces"
+        }
         className="ring-hairline mr-2 mb-2 ml-3 flex min-h-0 flex-1 flex-col overflow-hidden rounded-panel bg-surface-card text-body text-fg-muted shadow-rest ring-line-hair"
       >
         {workspaces.isPending && !paused && !activeWorkspace && <WorkspacesLoading />}
@@ -342,7 +351,18 @@ function SignedInWorkspacesView({
             onNewWorkspace={() => setCreating(true)}
           />
         )}
-        {activeWorkspace && (
+        {activeWorkspace && linkedReader && service && (
+          <WorkspaceResourceReader
+            key={`${activeWorkspace.id}:${linkedReader.kind}:${linkedReader.id}`}
+            workspaceId={activeWorkspace.id}
+            kind={linkedReader.kind === "page" ? "page" : "project"}
+            id={linkedReader.id}
+            service={service}
+            members={membersQuery.data}
+            onBack={() => void navigate(workspacesLink(activeWorkspace.id))}
+          />
+        )}
+        {activeWorkspace && !linkedReader && (
           <WorkspaceTasksCardContent
             key={activeWorkspace.id}
             selectedTaskKey={resource?.kind === "task" ? resource.id : undefined}

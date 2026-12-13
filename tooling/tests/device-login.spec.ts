@@ -8,9 +8,9 @@ import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { normalizeComputerName } from "../../contexts/environment/src/contract.ts";
 import { routeGitHub, signInAs, startAccountSite, type AccountSite } from "./account-fixture.ts";
-import { runLogin } from "./companion-fixture.ts";
+import { runLogin } from "./host-daemon-fixture.ts";
 
-// `sigo login`: real Companion CLI requests a device code, the user approves on the Web confirmation page,
+// `sigo login`: real Host daemon CLI requests a device code, the user approves on the Web confirmation page,
 // and the Environment appears in "My computers" once linked to the Account.
 // The Service is a local Worker (Miniflare + applied migrations) with GitHub mocked. CLI polls at the 5s interval returned by the Service.
 

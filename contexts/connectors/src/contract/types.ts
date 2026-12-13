@@ -27,7 +27,7 @@ export type ConnectionGrantLevel = (typeof CONNECTION_GRANT_LEVELS)[number];
 export const CONNECTOR_EFFECT_CLASSES = ["read", "own_write", "external_send"] as const;
 export type ConnectorEffectClass = (typeof CONNECTOR_EFFECT_CLASSES)[number];
 
-/** Companion HTTP API paths for `@sigo/connectors` (ADR-0014 / ADR-0031). */
+/** Host daemon HTTP API paths for `@sigo/connectors` (ADR-0014 / ADR-0031). */
 export const CONNECTOR_API_PATHS: {
   readonly list: "/api/connectors/list";
   readonly oauthStart: "/api/connectors/oauth/start";

@@ -1,4 +1,4 @@
-// macOS host discovery, per-process CPU/RSS + Physical footprint monitor, and Companion Unix socket sampler (SIGO-458).
+// macOS host discovery, per-process CPU/RSS + Physical footprint monitor, and Host daemon Unix socket sampler (SIGO-458).
 import { execFile, execFileSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { promisify } from "node:util";
@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 import { z } from "zod";
 
 import {
-  countCompanionCoreUnixSockets,
+  countHostDaemonCoreUnixSockets,
   parseFootprintBytesOutput,
   parsePsPidMetrics,
   summarizeProcessResourceSamples,
@@ -106,7 +106,7 @@ async function samplePsTick(pids: DesktopProcessMap, atMs: number): Promise<Proc
     main: map.get(pids.mainPid) ?? ZERO_PS_METRIC,
     renderer: map.get(pids.rendererPid) ?? ZERO_PS_METRIC,
     gpu: map.get(pids.gpuPid) ?? ZERO_PS_METRIC,
-    companion: map.get(pids.companionPid) ?? ZERO_PS_METRIC,
+    companion: map.get(pids.hostDaemonPid) ?? ZERO_PS_METRIC,
   };
 }
 
@@ -182,9 +182,9 @@ export function startDesktopResourceMonitor(
   };
 }
 
-/** Count open Unix domain sockets from Companion UtilityProcess to the isolated local `herdr-core` PID. */
-export async function sampleCompanionUnixSockets(params: {
-  readonly companionPid: number;
+/** Count open Unix domain sockets from Host daemon UtilityProcess to the isolated local `herdr-core` PID. */
+export async function sampleHostDaemonUnixSockets(params: {
+  readonly hostDaemonPid: number;
   readonly hostCorePid: number;
   readonly hostSocketPath: string;
 }): Promise<UnixSocketCount> {
@@ -200,7 +200,7 @@ export async function sampleCompanionUnixSockets(params: {
   try {
     const res = await execFileAsync(
       "/usr/sbin/lsof",
-      ["-U", "-a", "-p", `${params.companionPid},${params.hostCorePid}`, "-Fpfdn"],
+      ["-U", "-a", "-p", `${params.hostDaemonPid},${params.hostCorePid}`, "-Fpfdn"],
       {
         encoding: "utf8",
         maxBuffer: 4 * 1024 * 1024,
@@ -214,9 +214,9 @@ export async function sampleCompanionUnixSockets(params: {
     }
   }
 
-  return countCompanionCoreUnixSockets({
+  return countHostDaemonCoreUnixSockets({
     lsofOutput: stdout,
-    companionPid: params.companionPid,
+    hostDaemonPid: params.hostDaemonPid,
     corePid: params.hostCorePid,
     socketPaths: candidates,
   });

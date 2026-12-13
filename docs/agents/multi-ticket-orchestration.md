@@ -10,7 +10,7 @@ When using `/implement-spec` or `ticket-pipeline` for Sigo child tickets, use th
 
 ## Shared Files and Fixtures
 
-- If parallel tickets create or touch a shared file (package `vitest.config.ts`, root `projects` entry, `CompanionHost`, shared test fixture), record which ticket creates the file before dispatch. Instruct sibling implementers to wait for it or append cleanly without recreating it.
+- If parallel tickets create or touch a shared file (package `vitest.config.ts`, root `projects` entry, `HostDaemonManager`, shared test fixture), record which ticket creates the file before dispatch. Instruct sibling implementers to wait for it or append cleanly without recreating it.
 - **Fixture-affecting changes**: If a ticket introduces global behavior affecting shared fixtures (onboarding, rate limits, default flags), the implementer notes `Affects fixture: <file>` at the top of its notes; the orchestrator runs affected specs on the integration branch immediately after merging that ticket.
 - Before fixing an out-of-scope intermittent failure or fixture bug, the implementer records `<issue> fixed by SIGO-<n>` in `shared-fixes.md` so parallel tickets can share the fix.
 

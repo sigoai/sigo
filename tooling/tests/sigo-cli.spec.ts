@@ -3,9 +3,10 @@ import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
-import { runSigo } from "./companion-fixture.ts";
+import { startCore } from "./core-fixture.ts";
+import { runHostDaemon, runSigo, runSigoCapture } from "./host-daemon-fixture.ts";
 
-// Entry point for the `sigo` command: subcommands login / start / status / devices. With no arguments, it only prints usage and does not start Companion.
+// Public CLI contract exercised against the standalone executable.
 
 let root: string;
 let env: NodeJS.ProcessEnv;
@@ -19,24 +20,146 @@ test.afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-test("prints usage and exits non-zero when called with no arguments without starting Companion", () => {
+test("bare sigo shows the local computer and common commands", () => {
   const result = runSigo(env);
-  expect(result.code).toBe(1);
-  expect(result.output).toContain("Usage: sigo <command>");
-  for (const command of ["login", "start", "status", "devices"])
-    expect(result.output).toContain(`sigo ${command}`);
-  expect(runSigo(env, "status").output).toContain("Companion is not running.");
-});
-
-test("sigo help prints usage and exits 0", () => {
-  const result = runSigo(env, "help");
   expect(result.code).toBe(0);
-  expect(result.output).toContain("Usage: sigo <command>");
+  expect(result.output).toContain("Computer service is not running.");
+  expect(result.output).toContain("sigo daemon run");
 });
 
-test("unknown command fails and prints usage", () => {
-  const result = runSigo(env, "serve");
-  expect(result.code).toBe(1);
-  expect(result.output).toContain("Unknown command: serve");
-  expect(result.output).toContain("Usage: sigo <command>");
+test("completion remains available with no account, cache, or Service", () => {
+  const offline = { ...env, SIGO_SERVICE_ORIGIN: "http://127.0.0.1:1" };
+  expect(runSigoCapture(offline, ["__complete", "bash", "computer", "view", ""])).toMatchObject({
+    code: 0,
+    stdout: "",
+    stderr: "",
+  });
+  for (const shell of ["bash", "zsh", "fish"]) {
+    const script = runSigoCapture(offline, ["completion", shell]);
+    expect(script.code).toBe(0);
+    expect(script.stdout).toContain("__complete");
+    const json = runSigoCapture(offline, ["completion", shell, "--json"]);
+    expect(JSON.parse(json.stdout)).toMatchObject({
+      schemaVersion: 1,
+      type: "completion",
+      shell,
+      script: script.stdout,
+    });
+  }
+});
+
+test("help and usage errors use the JSON contract on stdout", () => {
+  const help = runSigoCapture(env, ["--help", "--json"]);
+  expect(help.code).toBe(0);
+  expect(JSON.parse(help.stdout)).toMatchObject({ schemaVersion: 1, type: "help" });
+  const typo = runSigoCapture(env, ["stats", "--json"]);
+  expect(typo.code).toBe(2);
+  expect(JSON.parse(typo.stdout)).toMatchObject({
+    schemaVersion: 1,
+    type: "error",
+    error: { code: "usage", next: "sigo --help" },
+  });
+  expect(runSigo(env, "stats").output).toContain("Did you mean status");
+  expect(runSigo(env, "open", "--json")).toMatchObject({ code: 5 });
+});
+
+test("terminal attach requires an interactive terminal and reports structured usage errors", () => {
+  const result = runSigoCapture(env, ["terminal", "attach", "--json"]);
+  expect(result.code, result.output).toBe(2);
+  expect(JSON.parse(result.stdout)).toMatchObject({
+    schemaVersion: 1,
+    type: "error",
+    error: { code: "usage", message: "Terminal attach requires a TTY on stdin." },
+  });
+});
+
+test("device configuration has versioned output and requires confirmation outside a terminal", () => {
+  const redirect = runSigoCapture(env, ["device", "approval", "off", "--json"]);
+  expect(redirect.code).toBe(2);
+  expect(JSON.parse(redirect.stdout)).toMatchObject({
+    schemaVersion: 1,
+    type: "error",
+    error: { code: "usage", next: "sigo device approval off --yes" },
+  });
+  const enable = runSigoCapture(env, ["device", "approval", "on", "--json"]);
+  expect(enable.code).toBe(0);
+  expect(JSON.parse(enable.stdout)).toEqual({
+    schemaVersion: 1,
+    type: "device_policy",
+    policy: "approve",
+  });
+  const list = runSigoCapture(env, ["device", "list", "--json"]);
+  expect(JSON.parse(list.stdout)).toEqual({
+    schemaVersion: 1,
+    type: "devices",
+    policy: "approve",
+    devices: [],
+    pending: [],
+    revoked: [],
+  });
+  expect(runSigo(env, "device", "revoke").code).toBe(2);
+  expect(runSigoCapture(env, ["devices", "--json"]).stdout).toBe(list.stdout);
+});
+
+test("foreground daemon serves assets, reports the real core, and releases its lock", async () => {
+  test.skip(!process.env.SIGO_TEST_HC, "Requires isolated herdr-core (set SIGO_TEST_HC).");
+  const core = await startCore(join(root, "core"), "sigo-cli-probe");
+  const hostDaemonEnv = {
+    ...env,
+    HC_SOCKET: core.socketPath,
+    XDG_RUNTIME_DIR: root,
+    XDG_CONFIG_HOME: root,
+    XDG_STATE_HOME: root,
+    XDG_DATA_HOME: root,
+    XDG_CACHE_HOME: root,
+  };
+  const hostDaemon = runHostDaemon(hostDaemonEnv, 10_000, true);
+  try {
+    const origin = await hostDaemon.origin;
+    const response = await fetch(origin);
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain('<div id="root">');
+    expect((await fetch(new URL("/appearance-boot.js", origin))).status).toBe(200);
+    expect(JSON.parse(hostDaemon.output())).toMatchObject({
+      schemaVersion: 1,
+      type: "daemon_ready",
+      origin,
+      core: { state: "reachable", source: { kind: "explicit" } },
+    });
+    const status = runSigoCapture(hostDaemonEnv, ["status", "--json"]);
+    expect(status.code).toBe(0);
+    expect(JSON.parse(status.stdout)).toMatchObject({
+      schemaVersion: 1,
+      type: "status",
+      holder: { host: "cli", pid: hostDaemon.pid },
+    });
+    const open = runSigoCapture(hostDaemonEnv, ["open", "--print", "--json"]);
+    expect(open.code).toBe(0);
+    expect(JSON.parse(open.stdout)).toMatchObject({
+      schemaVersion: 1,
+      type: "open",
+      url: expect.stringContaining(origin),
+    });
+    const contender = runSigoCapture(hostDaemonEnv, ["daemon", "run", "--json"]);
+    expect(contender.code).toBe(1);
+    expect(JSON.parse(contender.stdout)).toMatchObject({
+      schemaVersion: 1,
+      type: "error",
+      error: {
+        code: "failed",
+        message: expect.stringContaining("Computer service is already running"),
+      },
+    });
+    expect(runSigo(hostDaemonEnv, "status")).toMatchObject({
+      code: 0,
+      output: expect.stringContaining("Computer service is running"),
+    });
+  } finally {
+    try {
+      await hostDaemon.stop();
+    } finally {
+      await core.stop();
+    }
+  }
+  expect(runSigo(hostDaemonEnv, "status").output).toContain("Computer service is not running.");
 });

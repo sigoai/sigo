@@ -1,4 +1,4 @@
-import { MAX_ENVIRONMENT_NAME } from "@sigo/relay/contract";
+import { environmentLinkGenerationSchema, MAX_ENVIRONMENT_NAME } from "@sigo/relay/contract";
 import { z } from "zod";
 
 import {
@@ -123,8 +123,10 @@ export type CloudEnvironmentStatus = z.infer<typeof cloudEnvironmentStatusSchema
 
 export const cloudWakeRequestSchema: z.ZodObject<{
   reason: z.ZodOptional<z.ZodString>;
+  linkGeneration: z.ZodOptional<typeof environmentLinkGenerationSchema>;
 }> = z.object({
   reason: z.string().min(1).max(64).optional(),
+  linkGeneration: environmentLinkGenerationSchema.optional(),
 });
 export type CloudWakeRequest = z.infer<typeof cloudWakeRequestSchema>;
 
