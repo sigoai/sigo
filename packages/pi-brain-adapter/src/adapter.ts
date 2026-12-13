@@ -32,23 +32,19 @@ import {
   type ToolIdempotencyPort,
 } from "@sigo/bot-tooling";
 
+import { runCompactionHook } from "./adapter-compaction.ts";
 import type { AdapterCore } from "./adapter-core.ts";
 import { SigoBotMetaDoc, SigoBotRegistryDoc, SigoParkedToolsDoc } from "./adapter-docs.ts";
 import { createInspectApi } from "./adapter-inspect.ts";
 import { createSessionApi } from "./adapter-session.ts";
 import { createStreamApi } from "./adapter-stream.ts";
 import { createTurnApi } from "./adapter-turns.ts";
-import { serializeCompactionMessages, toBrainWakeState } from "./adapter-utils.ts";
+import { toBrainWakeState } from "./adapter-utils.ts";
 import {
   type BrainProviderRegistryHandle,
   resolveProviderRegistryBinding,
 } from "./brain-provider-registry.ts";
-import {
-  type ConstraintCandidateExtractor,
-  defaultExtractConstraintCandidates,
-  formatCompactionSummary,
-  verifyConstraintCandidates,
-} from "./compaction.ts";
+import type { ConstraintCandidateExtractor } from "./compaction.ts";
 import { buildToolPackExtensions, type GateDecisionParkedInfo } from "./tool-bridge.ts";
 
 /** Configuration options for creating a Pi-backed `BrainEnginePort`. */
@@ -212,53 +208,19 @@ export async function createPiBrainAdapter(
     ],
     hooks: [
       hook(CompactionTask, {
-        beforeCompact: async (compaction, api, _context) => {
-          const botId = conversationToBotId.get(Number(api.conversationId)) ?? "";
-          if (!botId) return undefined;
-
-          const transcriptText = serializeCompactionMessages(compaction.messages);
-          const previous = options.compactionMirror?.getLatest(botId) ?? lastMirrorByBot.get(botId);
-          const candidates = options.extractConstraintCandidates
-            ? await options.extractConstraintCandidates({
-                botId,
-                transcriptText,
-                ...(compaction.instructions !== undefined && {
-                  instructions: compaction.instructions,
-                }),
-              })
-            : defaultExtractConstraintCandidates(transcriptText);
-
-          const now = api.now();
-          const verifiedConstraints = verifyConstraintCandidates(
-            candidates,
-            transcriptText,
-            now,
-            previous?.constraints ?? [],
-          );
-
-          const summary = formatCompactionSummary({
-            ...(previous !== undefined && { previousSummary: previous.summary }),
-            transcriptText,
-            constraints: verifiedConstraints,
-            ...(compaction.instructions !== undefined && { instructions: compaction.instructions }),
-          });
-
-          const nextEpoch = (previous?.compactionEpoch ?? 0) + 1;
-          const mirror: CompactionMirrorRecord = {
-            botId,
-            compactionEpoch: nextEpoch,
-            summary,
-            constraints: verifiedConstraints,
-            updatedAt: now,
-          };
-
-          lastMirrorByBot.set(botId, mirror);
-          botCompactionEpochs.set(botId, nextEpoch);
-          options.compactionMirror?.save(mirror);
-          await registryBinding.invalidateBotCliSessions(botId, nextEpoch);
-
-          return { kind: "summary", summary };
-        },
+        beforeCompact: (compaction, api, _context) =>
+          runCompactionHook(
+            {
+              conversationToBotId,
+              lastMirrorByBot,
+              botCompactionEpochs,
+              registryBinding,
+              compactionMirror: options.compactionMirror,
+              extractConstraintCandidates: options.extractConstraintCandidates,
+            },
+            compaction,
+            api,
+          ),
       }),
     ],
   });
