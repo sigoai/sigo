@@ -438,6 +438,11 @@ export class TerminalControl {
     }
   }
 
+  /** Whether this stream currently holds input control with this receipt (not suspended). */
+  holds(session: string, reference: ControlVersion & ControlReceipt): boolean {
+    return this.#input.holds(session, reference);
+  }
+
   /** Party that handled the request via Sigo after it entered blocked (`since`); earlier records belong to prior requests and do not count. */
   handlerSince(target: TerminalTarget, since: number): InboxHandler | null {
     const record = this.#records.get(targetKey(target));

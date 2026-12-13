@@ -9,6 +9,11 @@ export let root: string;
 let server: Server | undefined;
 const sockets = new Set<Socket>();
 
+function sendFrame(socket: Socket, channel: number, kind: number, payload: Buffer): void {
+  if (socket.destroyed) return;
+  socket.write(encodeFrame(channel, kind, payload));
+}
+
 export interface FakeProjectionCore {
   setCoalesceFirstSubscribe(spec: {
     event: { type: string; terminal: string; data: unknown };
@@ -77,11 +82,6 @@ export async function startFakeProjectionCore(socketPath: string): Promise<FakeP
     | { event: { type: string; terminal: string; data: unknown }; closeAfter?: boolean }
     | undefined;
 
-  const sendFrame = (socket: Socket, channel: number, kind: number, payload: Buffer) => {
-    if (socket.destroyed) return;
-    socket.write(encodeFrame(channel, kind, payload));
-  };
-
   server = createServer((socket) => {
     sockets.add(socket);
     socket.on("error", () => socket.destroy());
@@ -127,6 +127,7 @@ export async function startFakeProjectionCore(socketPath: string): Promise<FakeP
           buf = buf.subarray(nl + 1);
         }
 
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- test harness decodes JSON-RPC requests from the fake core socket
         const req = JSON.parse(payload.toString()) as {
           id: number;
           method: string;
@@ -216,7 +217,8 @@ export async function startFakeProjectionCore(socketPath: string): Promise<FakeP
 
         if (req.method === "terminal.get") {
           getCalls += 1;
-          const addr = String(req.params?.["terminal"] ?? "");
+          const terminalParam = req.params?.["terminal"];
+          const addr = typeof terminalParam === "string" ? terminalParam : "";
           const found = terminalMap.get(addr);
           if (!found) fail(req.id, "not_found");
           else reply(req.id, { ...found });
@@ -224,7 +226,8 @@ export async function startFakeProjectionCore(socketPath: string): Promise<FakeP
         }
 
         if (req.method === "terminal.send" || req.method === "terminal.keys") {
-          const addr = String(req.params?.["terminal"] ?? "");
+          const terminalParam = req.params?.["terminal"];
+          const addr = typeof terminalParam === "string" ? terminalParam : "";
           const found = terminalMap.get(addr);
           if (!found) fail(req.id, "not_found");
           else if (found.state === "finished") fail(req.id, "finished");

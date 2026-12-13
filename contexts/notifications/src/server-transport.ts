@@ -42,7 +42,7 @@ export class PushTransport {
     this.credentials = options.credentials;
     this.provider = options.provider;
     this.accessToken = options.accessToken;
-    this.onWake = options.onWake;
+    this.onWake = () => options.onWake();
   }
 
   async send(

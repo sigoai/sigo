@@ -54,8 +54,8 @@ export class TerminalInputController {
     this.replied = options.replied;
     this.terminals = options.terminals;
     this.observers = options.observers;
-    this.publish = options.publish;
-    this.release = options.release;
+    this.publish = (group) => options.publish(group);
+    this.release = (group, lease) => options.release(group, lease);
   }
 
   /**

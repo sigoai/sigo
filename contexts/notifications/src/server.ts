@@ -25,7 +25,6 @@ import {
   baseAlert,
   nextMidnight,
   requestKey,
-  resolveAlert,
   type NotificationsOptions,
   type PushContext,
 } from "./server-types.ts";
