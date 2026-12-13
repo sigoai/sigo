@@ -4,6 +4,7 @@
 // Presentation only: conversation data and sending come in through props; the view switch lives in the screen header.
 import type { ConversationCommand, ConversationConfigOption } from "@sigo/conversations/contract";
 import type { ChatFileMatch, SearchChatFiles } from "@sigo/files/client";
+import * as Haptics from "expo-haptics";
 import {
   useEffect,
   useEffectEvent,
@@ -15,28 +16,39 @@ import {
 } from "react";
 import {
   ActivityIndicator,
-  Pressable,
-  ScrollView,
+  Platform,
   Text,
   View,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
-  type ScrollViewInstance,
 } from "react-native";
+import {
+  KeyboardChatScrollView,
+  KeyboardController,
+  type KeyboardChatScrollViewRef,
+} from "react-native-keyboard-controller";
+import Animated, { FadeIn, FadeOut, useAnimatedStyle } from "react-native-reanimated";
 
 import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
 import type { IconName } from "../../foundation/iconName.ts";
+import { motionDurations } from "../../foundation/motionTokens.ts";
+import { surfaceFade } from "../../foundation/surfaceFade.ts";
 import { Button } from "../../primitives/button/Button.tsx";
 import { GlassBackdrop } from "../../primitives/glass-backdrop/GlassBackdrop.tsx";
+import { GlassIconButton } from "../../primitives/glass-icon-button/GlassIconButton.tsx";
 import { Icon } from "../../primitives/icon/Icon.tsx";
 import { Skeleton, SkeletonBlocks } from "../../primitives/skeleton/Skeleton.tsx";
-import { ChatComposer } from "../chat-composer/ChatComposer.tsx";
-import { ChatSurface } from "../chat/ChatSurface.tsx";
+import { ChatSurface, type ChatSurfaceLayout } from "../chat/ChatSurface.tsx";
 import { RequestCard, type RequestCardProps } from "../request-card/RequestCard.tsx";
 import { ChatCommandPicker } from "./ChatCommandPicker.tsx";
 import { ChatEntryView } from "./ChatEntryView.tsx";
 import { ChatFilePicker } from "./ChatFilePicker.tsx";
 import { ChatSettings } from "./ChatSettings.tsx";
+import {
+  ChatThreadComposer,
+  ChatThreadComposerAttach,
+  useChatThreadComposerBottomInset,
+} from "./ChatThreadComposer.tsx";
 import type { ChatEntry } from "./chatThreadTypes.ts";
 
 /** Request card data; callbacks are supplied by ChatThread's `onKey` / `onTerminal` / `onInbox`. */
@@ -124,6 +136,16 @@ const COMMAND_ROWS = 6;
 
 /** Distance from an edge that still counts as being at it. */
 const EDGE = 48;
+/** Space between the last entry and the composer above it. */
+const END_GAP = 12;
+/** A drag this far toward earlier messages puts the keyboard away. */
+const DISMISS_DRAG = 16;
+/** The list shows even if it has not landed at the end by then. */
+const LANDING_FALLBACK_MS = 1000;
+/** "Jump to latest" floats this far above the footer's top edge. */
+const JUMP_OFFSET = 52;
+const JUMP_IN = FadeIn.duration(motionDurations.jumpToLatest);
+const JUMP_OUT = FadeOut.duration(motionDurations.jumpToLatest);
 /** Text-line bars under the first bubble, as on the board (static classes so NativeWind sees them). */
 const SKELETON = [
   "w-[92%]",
@@ -255,10 +277,22 @@ export function ChatThread({
       })
       .finally(() => setUploading((count) => count - 1));
   }
-  const scroll = useRef<ScrollViewInstance>(null);
+  const scroll = useRef<KeyboardChatScrollViewRef>(null);
+  const composerBottomInset = useChatThreadComposerBottomInset();
+  const [sendingWithKeyboard, setSendingWithKeyboard] = useState(false);
+  const [landed, setLanded] = useState(false);
+  /** Where the current drag started, while the finger is down. */
+  const dragStart = useRef<number | undefined>(undefined);
   /** Following the latest entry: true until the reader scrolls up, and again once they are back at the bottom. */
   const [following, setFollowing] = useState(true);
   const offsets = useRef(new Map<string, number>());
+  /**
+   * The first landing at the end waits for the room under the composer: the list applies it as a content inset a
+   * frame after the first content arrives, and a scroll to the end before that stops short of it. Later changes to
+   * that room keep the end in view by themselves (`keyboardLiftBehavior`).
+   */
+  const landing = useRef(true);
+  const contentHeight = useRef(0);
 
   function send() {
     const text = draft.trim();
@@ -269,34 +303,86 @@ export function ChatThread({
     void onSend(text).then((sent) => {
       if (!sent) setDraft((current) => current || text);
     });
+    // Sent, the keyboard goes (and the input lets go of focus) so the reply has the screen. On iOS the list stays
+    // lifted while it goes; either way it ends at the latest entry once the keyboard is down.
+    if (Platform.OS === "ios" && KeyboardController.isVisible()) setSendingWithKeyboard(true);
+    // A frame for the cleared draft to land before the keyboard chooses where the list rests.
+    requestAnimationFrame(() => {
+      void KeyboardController.dismiss().finally(() => {
+        setSendingWithKeyboard(false);
+        scroll.current?.scrollToEnd({ animated: true });
+      });
+    });
   }
 
   function onScroll({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) {
     const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
     setFollowing(contentOffset.y + layoutMeasurement.height >= contentSize.height - EDGE);
     if (contentOffset.y < EDGE && !loadingOlder) onLoadOlder?.();
+    // Dragging back toward earlier messages puts the keyboard away.
+    const start = dragStart.current;
+    if (
+      start !== undefined &&
+      contentOffset.y < start - DISMISS_DRAG &&
+      KeyboardController.isVisible()
+    ) {
+      dragStart.current = undefined;
+      void KeyboardController.dismiss();
+    }
+  }
+
+  function jumpToLatest() {
+    void Haptics.selectionAsync().catch(() => undefined);
+    setFollowing(true);
+    scroll.current?.scrollToEnd({ animated: true });
   }
 
   const showComposer = status === "open" || status === "loading" || status === "notStarted";
+  const listShown = status === "open";
+  const jumpShown = listShown && landed && !following && entries.length > 0;
+  // A list with nothing to land on (or a slow inset) shows anyway after a moment.
+  useEffect(() => {
+    if (!listShown || landed) return;
+    const timer = setTimeout(() => setLanded(true), LANDING_FALLBACK_MS);
+    return () => clearTimeout(timer);
+  }, [listShown, landed]);
   const notice = status !== "open" && status !== "loading" ? NOTICES[status] : undefined;
   return (
     <ChatSurface
+      footerKeyboardInset={composerBottomInset}
       footer={
         showComposer ? (
-          <View className="gap-[10px]">
-            {request && (
-              <View className="px-[12px]">
-                <RequestCard {...request} onKey={onKey} onTerminal={onTerminal} onInbox={onInbox} />
-              </View>
-            )}
-            {suggestions.length > 0 && <ChatFilePicker files={suggestions} onPick={pick} />}
-            {commandMatches.length > 0 && (
-              <ChatCommandPicker commands={commandMatches} onPick={pickCommand} />
-            )}
-            {settings && settings.length > 0 && onSetting && (
-              <ChatSettings settings={settings} onSetting={onSetting} />
-            )}
-            <ChatComposer
+          <View
+            style={{
+              experimental_backgroundImage: surfaceFade(colors.surfaceCanvas, "bottom", 45),
+            }}
+          >
+            {jumpShown && <JumpToLatest onPress={jumpToLatest} />}
+            <View className="gap-[10px]">
+              {request && (
+                <View className="px-[12px]">
+                  <RequestCard
+                    {...request}
+                    onKey={onKey}
+                    onTerminal={onTerminal}
+                    onInbox={onInbox}
+                  />
+                </View>
+              )}
+              {suggestions.length > 0 && <ChatFilePicker files={suggestions} onPick={pick} />}
+              {commandMatches.length > 0 && (
+                <ChatCommandPicker commands={commandMatches} onPick={pickCommand} />
+              )}
+              {settings && settings.length > 0 && onSetting && (
+                <ChatSettings settings={settings} onSetting={onSetting} />
+              )}
+              {uploading > 0 && (
+                <Text className="mx-[26px] text-[13px] leading-[18px] text-fg-subtle">
+                  {uploading === 1 ? "Uploading 1 image" : `Uploading ${uploading} images`}
+                </Text>
+              )}
+            </View>
+            <ChatThreadComposer
               value={draft}
               onChangeText={setDraft}
               selection={selection}
@@ -306,49 +392,45 @@ export function ChatThread({
               }}
               placeholder={`Message ${agentName}`}
               onSend={send}
-              onStop={() => {
-                if (!onStop || stopping) return;
-                setStopping(true);
-                void onStop().finally(() => setStopping(false));
-              }}
               // While the agent works, an empty draft has nothing to send: Stop takes Send's place (0108).
-              busy={onStop !== undefined && draft.trim() === "" && uploading === 0}
+              onStop={
+                onStop !== undefined && draft.trim() === "" && uploading === 0
+                  ? () => {
+                      if (stopping) return;
+                      setStopping(true);
+                      void onStop().finally(() => setStopping(false));
+                    }
+                  : undefined
+              }
+              stopLabel={stopping ? "Stopping" : "Stop"}
               ready={status === "open" || status === "notStarted"}
               sending={uploading > 0}
               sendingLabel="Uploading image"
-              sendLabel="Send"
-              stopLabel={stopping ? "Stopping" : "Stop"}
-              leadingAction={
+              leading={
                 onAttachRefused ? (
-                  <Pressable
+                  <ChatThreadComposerAttach
                     testID="chat-thread-composer-upload-refused"
-                    accessibilityRole="button"
-                    accessibilityLabel="Attach image or paste screenshot"
-                    accessibilityState={{ disabled: true }}
+                    label="Attach image or paste screenshot"
                     onPress={onAttachRefused}
-                    className="-ml-[10px] h-[36px] w-[36px] shrink-0 items-center justify-center"
-                  >
-                    <Icon name="add" size={22} color={colors.fgDisabled} />
-                  </Pressable>
-                ) : (
-                  attach?.(track)
-                )
+                    refused
+                  />
+                ) : attach ? (
+                  attach(track)
+                ) : onAttach ? (
+                  <ChatThreadComposerAttach
+                    testID="chat-thread-composer-upload-pick"
+                    label="Attach image or paste screenshot"
+                    onPress={onAttach}
+                  />
+                ) : undefined
               }
-              {...(onAttach && {
-                onPickUpload: { label: "Attach image or paste screenshot", onPress: onAttach },
-              })}
               testID="chat-thread-composer"
             />
-            {uploading > 0 && (
-              <Text className="mx-[26px] -mt-[6px] text-[13px] leading-[18px] text-fg-subtle">
-                {uploading === 1 ? "Uploading 1 image" : `Uploading ${uploading} images`}
-              </Text>
-            )}
           </View>
         ) : null
       }
     >
-      {(footerHeight) =>
+      {(layout) =>
         notice ? (
           <StatusNotice
             status={status}
@@ -369,25 +451,59 @@ export function ChatThread({
               {SKELETON.map((width) => (
                 <Skeleton key={width} className={`h-[12px] rounded-[6px] ${width}`} />
               ))}
-              <View style={{ height: footerHeight }} />
+              <FooterSpace layout={layout} />
             </SkeletonBlocks>
           </View>
         ) : (
           <View className="flex-1">
-            <ScrollView
+            <KeyboardChatScrollView
               ref={scroll}
               testID="chat-thread-messages"
+              // Hidden until it has landed at the end, so the first frames do not show it scrolling there.
+              style={{ opacity: landed ? 1 : 0 }}
               contentContainerClassName="grow justify-end gap-[14px] px-[16px] pt-[14px]"
-              contentContainerStyle={{ paddingBottom: footerHeight + 14 }}
+              contentContainerStyle={{ paddingBottom: END_GAP }}
+              // The composer floats over the list's bottom: its height, frame by frame as it grows, is room the list
+              // keeps below the last entry. The list lifts with the keyboard only while the reader is at the end, as
+              // the composer rises; reading earlier messages, it stays where it is. Sent with the keyboard up, the
+              // list stays lifted as the keyboard goes, and then scrolls to the end itself.
+              extraContentPadding={layout.footerOverlap}
+              offset={layout.keyboardOffset}
+              keyboardLiftBehavior={sendingWithKeyboard ? "persistent" : "whenAtEnd"}
+              // RN 0.81+ drops touches in the content inset (facebook/react-native#54123), which would leave the room
+              // under the last entry unscrollable while the keyboard is up.
+              applyWorkaroundForContentInsetHitTestBug
               // Earlier pages arrive above what the reader is looking at; keep it in place. Only while they read
               // there: at the bottom it would hold the first message still and push a new one under the composer.
               maintainVisibleContentPosition={following ? undefined : { minIndexForVisible: 0 }}
               onScroll={onScroll}
-              scrollEventThrottle={100}
-              onContentSizeChange={() => {
-                if (following) scroll.current?.scrollToEnd({ animated: false });
+              onScrollBeginDrag={({ nativeEvent }) => {
+                dragStart.current = nativeEvent.contentOffset.y;
               }}
-              keyboardDismissMode="interactive"
+              onScrollEndDrag={() => {
+                dragStart.current = undefined;
+              }}
+              scrollEventThrottle={16}
+              onContentSizeChange={(_width, height) => {
+                contentHeight.current = height;
+                // On the next frame, once the room under the composer has caught up with the new content.
+                if (following)
+                  requestAnimationFrame(() => scroll.current?.scrollToEnd({ animated: false }));
+              }}
+              onContentInsetChange={() => {
+                if (!landing.current || contentHeight.current === 0) return;
+                landing.current = false;
+                // The new inset reaches the native scroll view after this callback: scroll on the next frame, or the
+                // end stops short by the inset and the last entry sits under the composer.
+                requestAnimationFrame(() => {
+                  if (following) scroll.current?.scrollToEnd({ animated: false });
+                  setLanded(true);
+                });
+              }}
+              // iOS hands the keyboard to the finger as a drag crosses it; Android keeps it until Back or a drag
+              // toward earlier messages (`onScroll`). Taps reach the entries with the keyboard up, which stays.
+              keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "none"}
+              keyboardShouldPersistTaps="always"
             >
               {entries.map((entry) => (
                 <View
@@ -403,12 +519,38 @@ export function ChatThread({
                   />
                 </View>
               ))}
-            </ScrollView>
+            </KeyboardChatScrollView>
             {loadingOlder && <OlderPill />}
           </View>
         )
       }
     </ChatSurface>
+  );
+}
+
+/** Room under the skeleton for the composer floating over it, following its height. */
+function FooterSpace({ layout }: { readonly layout: ChatSurfaceLayout }) {
+  const { footerOverlap } = layout;
+  const style = useAnimatedStyle(() => ({ height: footerOverlap.value }));
+  return <Animated.View style={style} />;
+}
+
+function JumpToLatest({ onPress }: { readonly onPress: () => void }) {
+  return (
+    <Animated.View
+      entering={JUMP_IN}
+      exiting={JUMP_OUT}
+      pointerEvents="box-none"
+      className="absolute inset-x-0 items-center"
+      style={{ top: -JUMP_OFFSET }}
+    >
+      <GlassIconButton
+        name="chevron-down"
+        accessibilityLabel="Jump to latest"
+        onPress={onPress}
+        testID="chat-thread-jump"
+      />
+    </Animated.View>
   );
 }
 

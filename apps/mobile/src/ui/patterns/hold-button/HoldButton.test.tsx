@@ -15,6 +15,7 @@ vi.mock("@expo/vector-icons", () => ({ Ionicons: "Ionicons" }));
 vi.mock("react-native-reanimated", () => ({
   default: { View: "AnimatedView" },
   cubicBezier: (...points: number[]) => points,
+  Easing: { bezier: () => "bezier" },
 }));
 vi.mock("../../../platform/theme/useThemeColors.ts", () => ({
   useThemeColors: () => ({ fgOnPrimary: "#ON_PRIMARY" }),

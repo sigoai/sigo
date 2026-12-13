@@ -3,7 +3,7 @@
 # iOS · Chat view (IOSChat)
 
 - Source: [IOSChat.dc.html](../IOSChat.dc.html)
-- Source hash: `sha256:8c71817e8643668f`
+- Source hash: `sha256:24277690d546a317`
 - Page title: Sigo iOS chat view
 - Group: iOS
 - Preview size: 390 × 844
@@ -34,7 +34,7 @@ Manifest records (`docs/design/manifest.json`):
 | scene=tools / subagents / blocks | ios | implemented | 0 |
 | composer=typing / mention / image | ios | partial | 0 |
 | activity=agents / collapsed | ios | not-started | 0 |
-| loadingOlder=true / false, jumpToLatest=true / false | ios | partial | 0 |
+| loadingOlder=true / false, jumpToLatest=true / false | ios | implemented | 0 |
 | viewMenu=true / false | ios | implemented | 0 |
 
 State screenshots (run `pnpm design:render IOSChat` into `docs/design/export/IOSChat/`, 2×, not committed):
@@ -88,7 +88,7 @@ State screenshots (run `pnpm design:render IOSChat` into `docs/design/export/IOS
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-accent`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-key`, `--fill-key-active`, `--fill-primary`, `--fill-selected`, `--fill-strong`, `--line`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-active`, `--status-attention`, `--status-done`, `--surface-canvas`, `--surface-card`, `--surface-card-plain`, `--surface-float`, `--surface-glass`, `--surface-grouped`, `--syntax-keyword`, `--syntax-string`
+`--accent`, `--danger`, `--elevation-floating`, `--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-disabled`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-key`, `--fill-key-active`, `--fill-primary`, `--fill-selected`, `--fill-strong`, `--line`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-active`, `--status-attention`, `--status-done`, `--surface-canvas`, `--surface-card`, `--surface-card-plain`, `--surface-float`, `--surface-glass`, `--surface-grouped`, `--syntax-keyword`, `--syntax-string`
 
 ## Structure
 
@@ -242,9 +242,8 @@ Only semantic elements, control flow (if / each) and component references are ke
       - button type=“button” “Try again”
     - a → IOSTerminal “Open in terminal”
 - if `{{showJump}}`
-  - button type=“button”
+  - button aria-label=“Jump to latest” type=“button”
     - svg
-    - “3 new messages”
 - if `{{hasActivity}}`
   - section aria-label=“Running”
     - button aria-expanded=“{{activityOpenAttr}}” type=“button”
@@ -279,18 +278,17 @@ Only semantic elements, control flow (if / each) and component references are ke
       - svg
     - label “Message claude”
     - input type=“text” placeholder=“Message claude”
-    - button aria-label=“Dictate” type=“button”
-      - svg
     - button aria-label=“Send” type=“button”
       - svg
   - if `{{isTyped}}`
-    - button aria-label=“Attach image or paste screenshot” type=“button”
-      - svg
     - div role=“textbox” aria-label=“Message claude”
       - “{{draft}}”
       - if `{{isMention}}` “@chat-th”
-    - button aria-label=“Send” type=“button”
-      - svg
+    - div role=“toolbar” aria-label=“Message tools”
+      - button aria-label=“Attach image or paste screenshot” type=“button”
+        - svg
+      - button aria-label=“Send” type=“button”
+        - svg
   - if `{{isImage}}`
     - div role=“group” aria-label=“Images”
       - div role=“img” aria-label=“Image 1”
@@ -304,9 +302,8 @@ Only semantic elements, control flow (if / each) and component references are ke
     - button aria-label=“Attach image or paste screenshot” type=“button”
       - svg
     - “Make the card match this”
-    - button aria-label=“Send” type=“button”
+    - button aria-label=“Uploading image” type=“button”
       - svg
-    - p “Uploading 1 image · sends when it finishes”
 - if `{{keyboardUp}}`
   - each `{{kbRows}}` as `r`
     - each `{{r.keys}}` as `k` “{{k.label}}”
@@ -400,7 +397,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Loading conversation”
 - “Try again”
 - “Open in terminal”
-- “3 new messages”
+- “Jump to latest”
 - “Running”
 - “Working”
 - “1 m 02 s · 3.2k tokens”
@@ -409,16 +406,16 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Files”
 - “Attach image or paste screenshot”
 - “Message claude”
-- “Dictate”
 - “Send”
 - “@chat-th”
+- “Message tools”
 - “Images”
 - “Image 1”
 - “Remove image 1”
 - “Image 2, uploading 60%”
 - “Remove image 2”
 - “Make the card match this”
-- “Uploading 1 image · sends when it finishes”
+- “Uploading image”
 
 ### Script (default data and state-switched copy)
 

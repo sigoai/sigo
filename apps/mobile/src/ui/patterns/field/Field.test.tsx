@@ -16,6 +16,7 @@ vi.mock("@expo/vector-icons", () => ({ Ionicons: "Ionicons" }));
 vi.mock("react-native-reanimated", () => ({
   default: { Text: "AnimatedText" },
   cubicBezier: (...points: number[]) => points,
+  Easing: { bezier: () => "bezier" },
 }));
 vi.mock("../../../platform/theme/useThemeColors.ts", () => ({
   useThemeColors: () => ({ fgSubtle: "#6b7280", fgMuted: "#9ca3af" }),

@@ -26,6 +26,7 @@ vi.mock("react-native-reanimated", () => ({
   default: { View: "AnimatedView", createAnimatedComponent: (component: unknown) => component },
   FadeIn: { duration: (duration: number) => ({ name: "FadeIn", duration }) },
   cubicBezier: () => "ease",
+  Easing: { bezier: () => "bezier" },
 }));
 vi.mock("../../platform/theme/useThemeColors.ts", () => ({
   useThemeColors: () => ({

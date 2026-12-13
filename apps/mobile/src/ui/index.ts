@@ -163,6 +163,11 @@ export {
   type ChatStatus,
   type ChatThreadProps,
 } from "./patterns/chat-thread/ChatThread.tsx";
+export {
+  ChatThreadComposer,
+  ChatThreadComposerAttach,
+  type ChatThreadComposerProps,
+} from "./patterns/chat-thread/ChatThreadComposer.tsx";
 export type { ChatEntry, ChatSpan, ChatTool } from "./patterns/chat-thread/chatThreadTypes.ts";
 export {
   RequestCard,

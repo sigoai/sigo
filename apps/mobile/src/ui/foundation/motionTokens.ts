@@ -3,7 +3,7 @@
 // this maps "component semantics -> scale tier": distinct names on the same tier are intentional so tuning one component never shifts another.
 // Purely visual, zero-business constants live in src/ui/ (consistent with palette.ts in platform/theme: themes switch at runtime via provider/hook, durations do not).
 import { BRAND_LOADING } from "@sigo/design-tokens";
-import { cubicBezier } from "react-native-reanimated";
+import { cubicBezier, Easing } from "react-native-reanimated";
 
 import {
   generatedMotionDurations as D,
@@ -31,6 +31,13 @@ export const motionDurations = {
   sheetEnter: D.moderate,
   /** Terminal input switch: message box and switch glyph crossfade (IOSTerminal `overlay=switching`, about 200 ms). */
   inputSwitch: D.base,
+  /**
+   * Chat composer: its text lifting above the toolbar row and the pill growing or shrinking with the draft's lines,
+   * paired with `motionWorkletEasings.composerResize`.
+   */
+  composerResize: D.base,
+  /** Chat "Jump to latest" button fading in and out above the composer. */
+  jumpToLatest: D.moderate,
   /** Global drawer fade in/out under "Reduce Motion" (ADR-0286 section 5: fade 200ms without translation). */
   drawerFade: D.base,
 } as const;
@@ -48,4 +55,10 @@ export const motionEasings = {
   skeletonPulse: cubicBezier(...E.pulse),
   /** Native CSS equivalent of the easing in BrandHalftone. */
   brandLoading: "ease-in-out",
+} as const;
+
+// Worklet easings for `withTiming` (Reanimated `Easing`), for animations driven by shared values rather than CSS transitions.
+export const motionWorkletEasings = {
+  /** Composer pill height: settles softly into the new line count, like the keyboard it rides on. */
+  composerResize: Easing.bezier(...E.emphasized),
 } as const;
