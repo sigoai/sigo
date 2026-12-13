@@ -160,6 +160,7 @@ function updateWorkspace(
 export interface WorkspaceReplicaStore {
   close(): void;
   services(): string[];
+  pendingServices(): string[];
   receiptRevoked(scope: WorkspaceReplicaScope): boolean;
   catalog(scope: WorkspaceReplicaScope): WorkspaceCatalog | undefined;
   saveCatalog(scope: WorkspaceReplicaScope, rows: readonly Workspace[]): boolean;
@@ -248,6 +249,20 @@ export function openWorkspaceReplicaStore(
       const row = z.object({ service: z.string() });
       return db
         .all("SELECT DISTINCT service FROM replica_scopes")
+        .map((raw) => row.parse(raw).service);
+    },
+    pendingServices(): string[] {
+      const row = z.object({ service: z.string() });
+      return db
+        .all(
+          `SELECT DISTINCT scope.service
+           FROM replica_scopes AS scope
+           WHERE EXISTS (
+             SELECT 1
+             FROM replica_outbox AS item
+             WHERE item.scope_id = scope.id AND item.finished_at IS NULL
+           )`,
+        )
         .map((raw) => row.parse(raw).service);
     },
     receiptRevoked: (scope: WorkspaceReplicaScope) => receiptRevoked(db, scope),
