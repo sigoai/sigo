@@ -1,13 +1,30 @@
+import { createHash, sign } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect } from "@playwright/test";
 import { z } from "zod";
 
+import {
+  hostDaemonChallengeMessage,
+  RELAY_CHALLENGE,
+  RELAY_LATENCY,
+  RELAY_PROOF,
+  RELAY_PROTOCOL,
+  RELAY_READY,
+} from "#test-fixtures/relay-contract";
+
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
+import { createEnvironment, link } from "../../apps/server/test/environments.ts";
 import type { TestService } from "../../apps/server/test/service.ts";
+import { beginChannelGrant } from "../../contexts/access/src/channel-client.ts";
 import { AccountApi } from "../../contexts/accounts/src/client.ts";
 import { createdPersonalAccessTokenSchema } from "../../contexts/accounts/src/contract.ts";
+import {
+  createCertifiedChannelConnector,
+  createChannelManager,
+  openRelayCarrier,
+} from "../../contexts/relay/src/channel-client.ts";
 import { startLocalService } from "./account-fixture.ts";
 import { cleanUp, startCore, type ProbeReading } from "./core-fixture.ts";
 import {
@@ -43,6 +60,111 @@ interface Computers {
   restartDestination(env?: NodeJS.ProcessEnv): Promise<void>;
   stopDestination(): Promise<void>;
   trustSourceDevice(): Promise<{ target: EnvironmentTarget; device: TestDevice; session: string }>;
+}
+
+/** Relay-facing behavior of a Host daemon that supports only v1, with no channel certificate. */
+export async function registerLegacyComputer(
+  service: TestService,
+  account: Awaited<ReturnType<typeof createTestAccount>>,
+  name: string,
+) {
+  const environment = createEnvironment();
+  expect((await link(service, account, environment, name)).status).toBe(200);
+  const url = new URL(`/v1/environments/${environment.id}/companion`, service.relayOrigin);
+  url.protocol = url.protocol === "http:" ? "ws:" : "wss:";
+  url.searchParams.set("key", environment.publicKey);
+  const socket = new WebSocket(url, RELAY_PROTOCOL);
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const timeout = setTimeout(
+        () => reject(new Error("Legacy Host daemon did not register.")),
+        5_000,
+      );
+      socket.addEventListener("message", ({ data }: MessageEvent<unknown>) => {
+        if (typeof data !== "string") return;
+        if (data.startsWith(RELAY_CHALLENGE)) {
+          const message = hostDaemonChallengeMessage(
+            environment.id,
+            data.slice(RELAY_CHALLENGE.length),
+          );
+          const proof = sign("sha256", Buffer.from(message), {
+            key: environment.signingKey,
+            dsaEncoding: "ieee-p1363",
+          });
+          socket.send(RELAY_PROOF + proof.toString("base64url"));
+        } else if (data === RELAY_READY) {
+          clearTimeout(timeout);
+          socket.send(RELAY_LATENCY + "1");
+          resolve();
+        }
+      });
+      socket.addEventListener(
+        "close",
+        () => {
+          clearTimeout(timeout);
+          reject(new Error("Legacy Host daemon control socket closed."));
+        },
+        { once: true },
+      );
+    });
+    return { environmentId: environment.id, stop: () => socket.close() };
+  } catch (error) {
+    socket.close();
+    throw error;
+  }
+}
+
+/** Use production relay admission and mux against a real Host daemon in protocol-focused tests. */
+export async function fixtureSecureChannel(
+  service: TestService,
+  account: Awaited<ReturnType<typeof createTestAccount>>,
+  environmentId: string,
+  device: TestDevice,
+  enroll = false,
+) {
+  const api = new AccountApi(service.origin, { bearer: () => account.sessionToken });
+  const [directory, token] = await Promise.all([api.readEnvironments(), api.readAccountToken()]);
+  const environment = directory.environments.find(({ id }) => id === environmentId);
+  if (!environment?.channelKeyCertificate) throw new Error("Missing Environment certificate.");
+  const connect = createCertifiedChannelConnector({
+    environmentId,
+    identityPin: environment.publicKey,
+    certificate: environment.channelKeyCertificate,
+    device: {
+      publicKey: Buffer.concat([
+        Buffer.of(4),
+        Buffer.from(device.key.x, "base64url"),
+        Buffer.from(device.key.y, "base64url"),
+      ]),
+      sign: (bytes) => device.sign(bytes),
+    },
+    carrier: (signal) =>
+      openRelayCarrier(
+        service.relayOrigin,
+        environmentId,
+        token,
+        signal,
+        (url, protocols) =>
+          new WebSocket(url, {
+            protocols,
+            headers: { Origin: service.webOrigin },
+          } as unknown as string[]),
+      ).carrier,
+    ...(enroll && {
+      enrollment: (signal) =>
+        beginChannelGrant(
+          {
+            key: device.key,
+            pin: environment.publicKey,
+            sha256: async (bytes) => new Uint8Array(createHash("sha256").update(bytes).digest()),
+            issueGrant: (key, active) => api.requestBootstrapGrant(environmentId, key, active),
+            label: { name: "Test device", kind: "browser" },
+          },
+          signal,
+        ),
+    }),
+  });
+  return createChannelManager({ connect: (_id, early, signal) => connect(early, signal) });
 }
 
 export async function withComputers(

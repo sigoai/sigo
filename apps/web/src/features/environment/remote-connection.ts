@@ -1,4 +1,3 @@
-import type { AccessSessionStore } from "@sigo/access/client";
 import type { DeviceLabel } from "@sigo/access/contract";
 import type { AccountEnvironments, DeviceKey } from "@sigo/relay/contract";
 
@@ -51,23 +50,6 @@ export interface RemoteEnvironment {
   readonly environmentId: string;
 }
 
-/** sessionStorage key in this tab for the Relay AccessSession (shared by Environment API requests and remote Host channels). */
-export function relaySessionKey({ service, environmentId }: RemoteEnvironment): string {
-  return `sigo-relay-session:${service.origin}:${environmentId}`;
-}
-
-/** The Relay AccessSession lives in this tab's sessionStorage so a reload keeps it without a fresh join. */
-export function relaySessionStore(remote: RemoteEnvironment): AccessSessionStore {
-  const key = relaySessionKey(remote);
-  return {
-    read: () => sessionStorage.getItem(key),
-    write(session) {
-      if (session === null) sessionStorage.removeItem(key);
-      else sessionStorage.setItem(key, session);
-    },
-  };
-}
-
 /** Account JWT expires in 15 minutes; refresh early so it does not expire mid-handshake. */
 const TOKEN_REFRESH_MS = 10 * 60 * 1000;
 
@@ -76,12 +58,14 @@ export class EnvironmentNotInAccountError extends Error {
   override name = "EnvironmentNotInAccountError";
 }
 
+type AccountEnvironment = AccountEnvironments["environments"][number];
+
 export interface RemoteConnection {
   /** Relay origin for this computer's tunnels, read from the Service's discovery document. */
   relay(): Promise<URL>;
   /** Computer registered in the Account: name and Environment public key. */
-  environment(): Promise<{ name: string; publicKey: string }>;
-  pin(): Promise<string>;
+  environment(): Promise<AccountEnvironment>;
+  refreshEnvironment(): Promise<AccountEnvironment>;
   credential(): Promise<string>;
   /** Requests a one-time grant for this device's public key to access this computer. */
   grant(key: DeviceKey, signal?: AbortSignal): Promise<string>;
@@ -94,7 +78,7 @@ export function remoteConnection(
   account: RelayAccount,
   lifetime?: AbortSignal,
 ): RemoteConnection {
-  let environment: Promise<{ name: string; publicKey: string }> | undefined;
+  let environment: Promise<AccountEnvironment> | undefined;
   let token: { value: Promise<string>; issuedAt: number } | undefined;
   lifetime?.addEventListener(
     "abort",
@@ -104,25 +88,25 @@ export function remoteConnection(
     },
     { once: true },
   );
-  function readEnvironment() {
+  function readEnvironment(refresh = false) {
     if (lifetime?.aborted) return Promise.reject(lifetime.reason);
-    environment ??= account.environments(lifetime).then((environments) => {
+    if (!refresh && environment) return environment;
+    const current = account.environments(lifetime).then((environments) => {
       const found = environments.find(({ id }) => id === environmentId);
       if (!found) throw new EnvironmentNotInAccountError("Environment is not in this account.");
-      return { name: found.name, publicKey: found.publicKey };
+      return found;
     });
     // Do not cache failures so the next retry fetches again.
-    environment.catch(() => {
-      environment = undefined;
+    environment = current;
+    void current.catch(() => {
+      if (environment === current) environment = undefined;
     });
-    return environment;
+    return current;
   }
   return {
     relay: () => account.relay(lifetime),
     environment: readEnvironment,
-    async pin() {
-      return (await readEnvironment()).publicKey;
-    },
+    refreshEnvironment: () => readEnvironment(true),
     credential() {
       if (lifetime?.aborted) return Promise.reject(lifetime.reason);
       if (!token || Date.now() - token.issuedAt > TOKEN_REFRESH_MS) {

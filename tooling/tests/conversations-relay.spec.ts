@@ -4,26 +4,28 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 
 import { issueLocalOwnerToken, readLocalCredential } from "../../contexts/access/src/server.ts";
-import { terminalDirectorySchema } from "../../contexts/terminals/src/contract.ts";
 import {
-  FAKE_CLAUDE,
-  FAKE_CLAUDE_SESSION_ID,
-  openRelayConversationsChannel,
-} from "./conversations-channel.ts";
+  CONVERSATIONS_CHANNEL_PATH,
+  decodeConversationsResponse,
+  type ConversationsResponse,
+} from "../../contexts/conversations/src/contract.ts";
+import { readChannelStream } from "../../contexts/relay/src/channel-client.ts";
+import { terminalDirectorySchema } from "../../contexts/terminals/src/contract.ts";
+import { FAKE_CLAUDE, FAKE_CLAUDE_SESSION_ID } from "./conversations-channel.ts";
 import { startCore } from "./core-fixture.ts";
-import { createDevice, proveDevice } from "./environment-client.ts";
+import { createDevice } from "./environment-client.ts";
 import { runDevices, runDevicesAsync } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment } from "./linked-environment.ts";
+import { fixtureSecureChannel } from "./remote-computer-fixture.ts";
 
-// Chat channel over the Relay stream tunnel (ADR-0012, SIGO-490): a Trusted device with the observe purpose gets the
-// same entries as the local owner, anything else is refused, and revoking the device ends an open channel.
+// A trusted Secure channel can open Chat. Untrusted or revoked device keys cannot dispatch Chat traffic.
 
 const FIXTURE = new URL(
   "../../contexts/conversations/test/fixtures/claude-real-shape.jsonl",
   import.meta.url,
 );
 
-test("Chat channel over Relay: trusted observe device reads entries, others are refused, revocation ends it", async ({
+test("Chat over the Secure channel checks device trust and closes on revocation", async ({
   browser,
 }) => {
   test.setTimeout(240_000);
@@ -44,16 +46,29 @@ test("Chat channel over Relay: trusted observe device reads entries, others are 
     FAKE_CLAUDE_SESSION_ID,
   ]);
   const linked = await startLinkedEnvironment({ browser, root, coreSocket: core.socketPath });
+  const environmentId = linked.target.environmentId;
+  const trusted = await createDevice();
+  const manager = await fixtureSecureChannel(
+    linked.site.service,
+    linked.owner,
+    environmentId,
+    trusted,
+    true,
+  );
   try {
-    const trusted = await createDevice();
-    const session = await linked.trust(trusted, { name: "Test Phone", kind: "phone" });
-
-    // No session, or a proof for another purpose, is refused (Relay maps the refused local upgrade to 502).
-    expect((await openRelayConversationsChannel(linked.target, null, null, {})).status).toBe(502);
-    const wrongProof = await proveDevice(linked.target, trusted, "directory", session);
-    expect(
-      (await openRelayConversationsChannel(linked.target, null, session, wrongProof)).status,
-    ).toBe(502);
+    const unknown = await fixtureSecureChannel(
+      linked.site.service,
+      linked.owner,
+      environmentId,
+      await createDevice(),
+    );
+    try {
+      await expect(
+        unknown.openStream(environmentId, CONVERSATIONS_CHANNEL_PATH, { priority: "metadata" }),
+      ).rejects.toThrow("The Environment has not approved this device.");
+    } finally {
+      unknown.dispose();
+    }
 
     const origin = await linked.hostDaemon.origin;
     const credential = readLocalCredential(join(root, "state"));
@@ -85,23 +100,38 @@ test("Chat channel over Relay: trusted observe device reads entries, others are 
     )[0];
     if (!found) throw new Error("claude terminal not found.");
 
-    const opened = await openRelayConversationsChannel(linked.target, trusted, session);
-    expect(opened.status).toBe(200);
-    const channel = opened.channel!;
+    const stream = await manager.openStream(environmentId, CONVERSATIONS_CHANNEL_PATH, {
+      priority: "metadata",
+    });
+    const opened = await readChannelStream(stream);
+    expect(opened.head.status).toBe(200);
+    const frames: ConversationsResponse[] = [];
+    const receiving = (async () => {
+      for await (const chunk of opened.body) {
+        const frame = decodeConversationsResponse(chunk);
+        if (!frame) throw new Error("Invalid Chat channel response.");
+        frames.push(frame);
+      }
+    })();
+    void receiving.catch(() => {});
     // The fake reports its status and PID file shortly after launch; retry until Chat can map it.
     await expect
       .poll(
         async () => {
-          const before = channel.frames.length;
-          channel.send({ id: before + 1, op: "open", reference: found });
+          const before = frames.length;
+          await stream.send(
+            new TextEncoder().encode(
+              JSON.stringify({ id: before + 1, op: "open", reference: found }),
+            ),
+          );
           await new Promise((resolve) => setTimeout(resolve, 500));
-          const tail = channel.frames.at(-1);
+          const tail = frames.at(-1);
           return tail?.op;
         },
         { timeout: 20_000 },
       )
       .toBe("opened");
-    const last = channel.frames.at(-1)!;
+    const last = frames.at(-1)!;
     if (last.op !== "opened") throw new Error("unreachable");
     expect(last.conversationId).toBe(FAKE_CLAUDE_SESSION_ID);
     // Counted independently from the fixture: messages, thinking, and every tool call with its result. The fixture's
@@ -120,14 +150,16 @@ test("Chat channel over Relay: trusted observe device reads entries, others are 
     const revoked = await runDevicesAsync(linked.env, "revoke", deviceId);
     expect(revoked.code, revoked.output).toBe(0);
     await Promise.race([
-      channel.ended,
+      stream.finished,
       new Promise((_, reject) =>
         setTimeout(() => reject(new Error("channel did not end")), 15_000),
       ),
     ]);
-    expect(channel.frames.at(-1)).toEqual({ id: 0, op: "end", reason: "access_revoked" });
-    channel.close();
+    await expect(
+      manager.openStream(environmentId, CONVERSATIONS_CHANNEL_PATH, { priority: "metadata" }),
+    ).rejects.toThrow("The Environment revoked this device.");
   } finally {
+    manager.dispose();
     await linked.dispose();
     await core.stop();
     rmSync(root, { recursive: true, force: true });

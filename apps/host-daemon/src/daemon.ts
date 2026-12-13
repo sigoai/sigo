@@ -1154,6 +1154,12 @@ async function runHostDaemon(
       request.resume();
       return refuse(response, 403, "local_owner_required");
     }
+    if (path === LOCAL_CHANNEL_PATH && caller.kind === "owner") {
+      if (request.method !== "POST") return refuse(response, 405, "method_not_allowed");
+      request.resume();
+      response.writeHead(204).end();
+      return;
+    }
     if (path === ENVIRONMENT_HELLO_PATH) {
       track(
         serveProtocolHello(request, response, {
@@ -1322,6 +1328,9 @@ async function runHostDaemon(
   const acceptLocalChannel = createLocalChannelAcceptor({
     signal: shutdown.signal,
     dispatch: (request, response, caller) => trackChannel(dispatchApi(request, response, caller)),
+    upgradeLimit: (path) => channelUpgradeLimit(path, streamChannels),
+    upgrade: (path, stream, caller) =>
+      trackChannel(handleChannelUpgrade(path, stream, caller, streamChannels, { watchCore })),
   });
   const streamRoutes = streamChannels.map(({ route }) => route);
   const server = createServer({ requestTimeout: 10_000, headersTimeout: 5_000 }, serve);

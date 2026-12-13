@@ -77,6 +77,7 @@ import {
   filesChannels,
   TerminalRecords,
   terminalRecordsChannels,
+  secureChannels,
 } from "./terminal-records.ts";
 import { managedTrayStatus, SigoTray, trayStatus, trayUpdateAction } from "./tray.ts";
 import { DesktopUpdateHandoff } from "./update-handoff.ts";
@@ -538,6 +539,7 @@ async function start() {
   // Terminal data channel (ADR-0028, SIGO-289): directly to Host daemon via MessagePort when managed, or directly from the worker over loopback WebSocket when unmanaged;
   // the main process only hands off the port or injects the handshake cookie and never touches terminal bytes.
   const records = new TerminalRecords({
+    openHostedSecureChannel: (port, cookie) => legacy?.openSecureChannel(port, cookie) ?? false,
     openHosted: (port, cookie) => legacy?.openRecords(port, cookie) ?? false,
     openHostedFiles: (port, cookie) => legacy?.openFiles(port, cookie) ?? false,
     openHostedConversations: (port, cookie) => legacy?.openConversations(port, cookie) ?? false,
@@ -644,6 +646,23 @@ async function start() {
     }
     const id = screenshotRequestId.safeParse(request);
     if (id.success) window?.screenshotRequests.get(id.data)?.abort();
+  });
+  ipcMain.on(secureChannels.connect, (event, raw: unknown) => {
+    try {
+      assertWorkbench(event);
+    } catch {
+      return;
+    }
+    const request = z.guid().safeParse(raw);
+    if (!window || !request.success) return;
+    void records.connectSecureChannel(
+      {
+        contents: window.view.webContents,
+        owner: window.hostDaemon,
+        lifetime: window.lifetime.signal,
+      },
+      request.data,
+    );
   });
   ipcMain.on(terminalRecordsChannels.connect, (event) => {
     try {

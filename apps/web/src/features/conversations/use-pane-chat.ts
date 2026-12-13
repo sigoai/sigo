@@ -18,7 +18,6 @@ import { useState } from "react";
 import { z } from "zod";
 
 import type { PaneCardView } from "../../ui/index.ts";
-import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import type { EnvironmentClient } from "../environment/environment-api.ts";
 import { localPreferenceStorage } from "../preferences/local-preference-storage.ts";
 import {
@@ -139,12 +138,11 @@ export function usePaneChat(
     setStored(PANE_VIEW_STORED[view]);
     saveViewportPreference(viewKey, PANE_VIEW_STORED[view]);
   };
-  const desktop = useDesktopBridge();
   const missing = missingChatSource(app, chatHook);
   const available = live && missing === undefined;
   const shown = shownView(stored, app, available) === "chat";
   // The registry caches one client per Environment, so this lookup is idempotent.
-  const conversations = shown ? getConversationsClient(client, desktop) : undefined;
+  const conversations = shown ? getConversationsClient(client) : undefined;
   const conversation = useConversation(conversations, reference);
   return {
     view: shown ? "chat" : "terminal",

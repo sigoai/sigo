@@ -12,11 +12,7 @@ import { queryOptions } from "@tanstack/react-query";
 import { HTTPError } from "ky";
 import { z } from "zod";
 
-import {
-  environmentKey,
-  workbenchProof,
-  type EnvironmentClient,
-} from "../environment/environment-api.ts";
+import { environmentKey, type EnvironmentClient } from "../environment/environment-api.ts";
 import { localPreferenceStorage } from "../preferences/local-preference-storage.ts";
 
 export interface CompactWorktreeSpace {
@@ -51,12 +47,12 @@ export function worktreeCatalogQuery(
         await new Promise((resolve) => setTimeout(resolve, 150));
         signal.throwIfAborted();
       }
-      const { proof, lease } = await workbenchProof(client, "layout-read", signal);
+
       return worktreeCatalogSchema.parse(
-        await lease.api
+        await client.api
           .post(WORKTREE_CATALOG_PATH, {
             signal,
-            json: { ...proof, coreId, spaceId, source, branch },
+            json: { coreId, spaceId, source, branch },
           })
           .json(),
       );
@@ -69,11 +65,10 @@ export async function enterWorktree(
   source: WorktreeSource,
   choice: WorktreeChoice,
 ) {
-  const { proof, lease } = await workbenchProof(client, "layout-edit");
   return worktreeReceiptSchema.parse(
-    await lease.api
+    await client.api
       .post(WORKTREE_ENTER_PATH, {
-        json: { ...proof, coreId, spaceId, source, choice },
+        json: { coreId, spaceId, source, choice },
         timeout: 90_000,
       })
       .json(),

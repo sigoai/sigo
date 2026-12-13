@@ -126,7 +126,7 @@ function FilePeekOverlayOpen({
   const lastSentTargetRef = useRef<TerminalReference | null>(null);
 
   const envClient = computerClient(workbench, target.environmentId);
-  const channelClient = getFilesChannelClient(envClient, desktopBridge);
+  const channelClient = getFilesChannelClient(envClient);
   const targetEnvironmentKey = environmentKey(envClient.target);
   const targetKey = `${targetEnvironmentKey}\0${target.rootHandle}\0${target.path}`;
   const treeRootHandle = useFilesTreeState(model, (state) => state.activeRoot?.handle);

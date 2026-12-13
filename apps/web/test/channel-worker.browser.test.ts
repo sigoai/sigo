@@ -7,6 +7,6 @@ declare module "vitest/browser" {
   }
 }
 
-test("a SharedWorker serves the signed-in scope after another tab closes", async () => {
+test("a SharedWorker closes a departed tab stream while keeping another tab live", async () => {
   await expect(commands.sharedInbox()).resolves.toBe("true");
 });

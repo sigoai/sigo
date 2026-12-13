@@ -33,27 +33,9 @@ const route = z.string().min(1).max(1024);
 /** Search returns at most this many matches (newest to oldest). */
 export const LOCAL_SEARCH_LIMIT = 10_000;
 
-/**
- * Transport for a data channel (SIGO-289): loopback WebSocket URL in browser or unmanaged-Host daemon desktop,
- * MessagePort from main process in managed-Host daemon desktop; `unavailable` when Host daemon cannot be reached.
- */
+/** The feature stream is transferred directly from the Secure channel Worker. */
 export const recordLinkOfferSchema = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("port"), port: z.instanceof(MessagePort) }),
-  z.strictObject({ kind: z.literal("websocket"), url: z.url({ protocol: /^wss?$/ }) }),
-  /**
-   * Remote computer via Relay (SIGO-293): worker opens its own E2E encrypted tunnel. `proof` is an observe key-possession proof
-   * signed by the main thread with the device key (JSON, one-time, requested fresh each time a channel opens); `session` is this computer's AccessSession.
-   */
-  z.strictObject({
-    kind: z.literal("relay"),
-    /** Relay origin from Service discovery (ADR-0040), never the Service origin. */
-    relay: z.url({ protocol: /^https?$/ }),
-    environmentId: z.string().min(1).max(1024),
-    pin: z.string().min(1).max(1024),
-    credential: z.string().min(1).max(8192),
-    session: z.string().max(8192).nullable(),
-    proof: z.string().min(1).max(4096),
-  }),
+  z.strictObject({ kind: z.literal("port"), port: z.instanceof(MessagePort), remote: z.boolean() }),
   z.strictObject({ kind: z.literal("unavailable") }),
 ]);
 export type RecordLinkOffer = z.infer<typeof recordLinkOfferSchema>;

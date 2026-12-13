@@ -1,5 +1,5 @@
-import { accessSessionKeeper } from "@sigo/access/client";
 import { ENVIRONMENT_STREAM_PATH, type EnvironmentStreamEvent } from "@sigo/environment/contract";
+import type { ChannelState } from "@sigo/relay/channel-client";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
@@ -7,7 +7,7 @@ import ky from "ky";
 import { Profiler } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import { getOrCreateDeviceKey } from "./device-key.ts";
+import { WebApprovalPending, type WebChannelAttachment } from "./channel-worker-bridge.ts";
 import type { EnvironmentClient } from "./environment-api.ts";
 import {
   clearEnvironmentSignedOut,
@@ -24,30 +24,7 @@ import {
   useEnvironmentTabLabels,
   useEnvironmentTerminal,
 } from "./environment-terminal-store.ts";
-import {
-  clearWaitingApproval,
-  joinRemoteEnvironment,
-  loadWaitingApproval,
-} from "./remote-access.ts";
-
-vi.mock("./device-key.ts", async () => {
-  const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, [
-    "sign",
-    "verify",
-  ]);
-  const jwk = await crypto.subtle.exportKey("jwk", pair.publicKey);
-  const publicKey = { kty: "EC" as const, crv: "P-256" as const, x: jwk.x!, y: jwk.y! };
-  return {
-    getOrCreateDeviceKey: async () => pair,
-    loadDeviceKey: async () => pair,
-    devicePublicKey: async () => publicKey,
-    signChallenge: async (_key: CryptoKeyPair, _purpose: string, challenge: string) => ({
-      challenge,
-      key: publicKey,
-      signature: "A".repeat(86),
-    }),
-  };
-});
+import { RemoteAccessRefused } from "./remote-refusal.ts";
 
 function makeSnapshotEvent(
   revision: number,
@@ -146,51 +123,60 @@ function stubRelativeRequest() {
   );
 }
 
-function makeRelayClient(mockFetch: typeof fetch, id = "env-relay-1"): EnvironmentClient {
-  // The mock fetch ignores the session, so every lease shares the one API.
-  const api = ky.create({ retry: 0, timeout: false, fetch: mockFetch });
-  const client: EnvironmentClient = {
-    target: {
-      via: "relay",
-      service: new URL("https://relay.example.test"),
-      environmentId: id,
-      account: {
-        relay: async () => new URL("https://relay.example.test"),
-        environments: async () => [
-          {
-            id,
-            name: "Lab Mac",
-            publicKey: "pin-1",
-            linkedAt: new Date(1_000),
-            online: true,
-            latencyMs: 12,
-            lastSeenAt: new Date(1_000),
-          },
-        ],
-        token: async () => "jwt-token",
-        grant: async () => "grant-token",
-        label: () => ({ name: "Chrome", kind: "browser" }),
-      },
-    },
-    api,
-    connection: {
-      relay: async () => new URL("https://relay.example.test"),
-      environment: async () => ({ name: "Lab Mac", publicKey: "pin-1" }),
-      pin: async () => "pin-1",
-      credential: async () => "jwt-token",
-      grant: async () => "grant-token",
-      label: () => ({ name: "Chrome", kind: "browser" }),
-    },
-    session: {
-      keeper: accessSessionKeeper({
-        join: async (signal) =>
-          joinRemoteEnvironment(client, await getOrCreateDeviceKey(client.keyScope), signal),
-      }),
-      api: () => api,
-    },
-    keyScope: `device:https://relay.example.test:${id}`,
+async function noChannel(): Promise<WebChannelAttachment> {
+  throw new Error("Unexpected channel request.");
+}
+
+function makeRelayClient(
+  mockFetch: typeof fetch,
+  id = "env-relay-1",
+  approvalStatus?: WebChannelAttachment["approvalStatus"],
+): EnvironmentClient {
+  const service = new URL("https://relay.example.test");
+  const environment = {
+    id,
+    name: "Lab Mac",
+    publicKey: "pin-1",
+    linkedAt: new Date(1_000),
+    online: true,
+    latencyMs: 12,
+    lastSeenAt: new Date(1_000),
   };
-  return client;
+  const account = {
+    relay: async () => service,
+    environments: async () => [environment],
+    token: async () => "jwt-token",
+    grant: async () => "grant-token",
+    label: () => ({ name: "Chrome", kind: "browser" }) as const,
+  };
+  return {
+    target: { via: "relay", service, environmentId: id, account },
+    api: ky.create({ retry: 0, timeout: false, fetch: mockFetch }),
+    connection: {
+      relay: account.relay,
+      environment: async () => environment,
+      refreshEnvironment: async () => environment,
+      credential: account.token,
+      grant: account.grant,
+      label: account.label,
+    },
+    channel: approvalStatus
+      ? async () => ({
+          async fetch() {
+            throw new Error("Unexpected request.");
+          },
+          open() {
+            throw new Error("Unexpected stream.");
+          },
+          followInbox: () => () => {},
+          approvalStatus,
+          cancelApproval: async () => {},
+          probe() {},
+          detach() {},
+          retire() {},
+        })
+      : noChannel,
+  };
 }
 
 /**
@@ -242,8 +228,7 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
       target: { via: "local", environmentId: "env-web-1" },
       api: ky.create({ retry: 0, timeout: false, fetch: mockFetch }),
       connection: undefined,
-      session: undefined,
-      keyScope: "local",
+      channel: noChannel,
     };
 
     const queryClient = createTestQueryClient();
@@ -341,8 +326,7 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
       target: { via: "local", environmentId: "env-browser-local" },
       api: ky.create({ retry: 0, timeout: false, fetch: mockFetch }),
       connection: undefined,
-      session: undefined,
-      keyScope: "local",
+      channel: noChannel,
     };
 
     render(
@@ -373,9 +357,8 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
     expect(screen.getByTestId("terminals")).toHaveTextContent("t1:ok");
   });
 
-  test("经中继 Web：首次 401 自动换会话并订阅 /api/environment/stream，Access 撤销后立即终止并停止静默重试", async () => {
+  test("a revoked channel clears the current projection and stops reconnecting", async () => {
     stubRelativeRequest();
-    let hasSession = false;
     let revoked = false;
     let streamRequests = 0;
     const requestedPaths: string[] = [];
@@ -384,64 +367,13 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
       close: () => void;
     }[] = [];
 
-    const mockFetch: typeof fetch = async (input, init) => {
+    const mockFetch: typeof fetch = async (input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
       const pathname = new URL(url, "http://localhost").pathname;
       requestedPaths.push(pathname);
-      const rawBody =
-        typeof init?.body === "string"
-          ? init.body
-          : input instanceof Request
-            ? await input.clone().text()
-            : "";
-      const body = rawBody ? (JSON.parse(rawBody) as { purpose?: string }) : {};
-
-      if (pathname === "/api/challenge") {
-        if (body.purpose === "directory" && (!hasSession || revoked)) {
-          return new Response(JSON.stringify({ error: "session_required" }), {
-            status: 401,
-            headers: { "Content-Type": "application/json" },
-          });
-        }
-        return new Response(JSON.stringify({ challenge: "C".repeat(43) }), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        });
-      }
-      if (pathname === "/api/connect") {
-        if (revoked) {
-          return new Response(JSON.stringify({ error: "untrusted_device" }), {
-            status: 401,
-            headers: { "Content-Type": "application/json" },
-          });
-        }
-        hasSession = true;
-        return new Response(JSON.stringify({ connected: true }), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        });
-      }
-      if (pathname === "/api/grant") {
-        if (revoked) {
-          return new Response(JSON.stringify({ error: "device_revoked" }), {
-            status: 403,
-            headers: { "Content-Type": "application/json" },
-          });
-        }
-        hasSession = true;
-        return new Response(JSON.stringify({ trusted: true }), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        });
-      }
       if (pathname === ENVIRONMENT_STREAM_PATH) {
         streamRequests += 1;
-        if (!hasSession || revoked) {
-          return new Response(JSON.stringify({ error: "session_required" }), {
-            status: 401,
-            headers: { "Content-Type": "application/json" },
-          });
-        }
+        if (revoked) throw new RemoteAccessRefused("device_revoked");
         return makeStreamResponse((push, close) => {
           streams.push({ push, close });
         });
@@ -467,7 +399,6 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
 
     // Simulate server revoking the device and closing the stream: client detects immediately, clears protected directory, and stops silent retries.
     revoked = true;
-    hasSession = false;
     streams[0]!.close();
     await waitFor(() => expect(screen.getByTestId("status")).toHaveTextContent("refused"));
     expect(screen.getByTestId("refusal")).toHaveTextContent("device_revoked");
@@ -491,12 +422,6 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
     const mockFetch: typeof fetch = async (input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
       const pathname = new URL(url, "http://localhost").pathname;
-      if (pathname === "/api/challenge") {
-        return new Response(JSON.stringify({ challenge: "D".repeat(43) }), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        });
-      }
       if (pathname === ENVIRONMENT_STREAM_PATH) {
         streamRequests += 1;
         return makeStreamResponse((push, close) => {
@@ -541,61 +466,30 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
     expect(screen.getByTestId("terminals")).toHaveTextContent("t1:reconnected");
   });
 
-  test("等待批准被拒绝后保留本标签页等待记录，刷新重连仍展示 approval_denied 而不误退回 /api/grant", async () => {
+  test("pending approval reports a distinct state and uses the channel denial", async () => {
     stubRelativeRequest();
-    const service = new URL("https://relay.example.test");
-    const environmentId = "env-relay-denied";
-    const remote = { service, environmentId };
-    sessionStorage.setItem(
-      `sigo-relay-approval:${service.origin}:${environmentId}`,
-      JSON.stringify({ code: "123-456", expiresAt: Date.now() + 60_000 }),
+    const review = { code: "123-456", expiresAt: Date.now() + 60_000 };
+    const state: ChannelState = { status: "pending-approval" };
+    const client = makeRelayClient(
+      async () => {
+        throw new WebApprovalPending(review);
+      },
+      "env-relay-denied",
+      () => ({ state, refusal: "approval_denied" }),
     );
-    const paths: string[] = [];
-    const mockFetch: typeof fetch = async (input) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-      const pathname = new URL(url, "http://localhost").pathname;
-      paths.push(pathname);
-      if (pathname === "/api/challenge") {
-        return new Response(JSON.stringify({ error: "session_required" }), {
-          status: 401,
-          headers: { "Content-Type": "application/json" },
-        });
-      }
-      if (pathname === "/api/approval") {
-        return new Response(JSON.stringify({ state: "denied" }), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        });
-      }
-      return new Response(JSON.stringify({ error: "unexpected" }), { status: 500 });
-    };
-
-    try {
-      const client = makeRelayClient(mockFetch, environmentId);
-      const { unmount } = render(
-        <QueryClientProvider client={createTestQueryClient()}>
-          <Probe client={client} host={false} />
-        </QueryClientProvider>,
-      );
-      await waitFor(() => expect(screen.getByTestId("status")).toHaveTextContent("refused"));
-      expect(screen.getByTestId("refusal")).toHaveTextContent("approval_denied");
-      expect(loadWaitingApproval(remote)?.code).toBe("123-456");
-      expect(paths).not.toContain("/api/grant");
-
-      // Simulate full page reload: store resets while sessionStorage persists; re-subscribing still checks only /api/approval and keeps approval_denied.
-      unmount();
-      resetEnvironmentProjectionStores();
-      render(
-        <QueryClientProvider client={createTestQueryClient()}>
-          <Probe client={client} host={false} />
-        </QueryClientProvider>,
-      );
-      await waitFor(() => expect(screen.getByTestId("status")).toHaveTextContent("refused"));
-      expect(screen.getByTestId("refusal")).toHaveTextContent("approval_denied");
-      expect(paths).not.toContain("/api/grant");
-    } finally {
-      clearWaitingApproval(remote);
-    }
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <Probe client={client} host={false} />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId("status")).toHaveTextContent("approval"));
+    await waitFor(
+      () => {
+        expect(screen.getByTestId("status")).toHaveTextContent("refused");
+        expect(screen.getByTestId("refusal")).toHaveTextContent("approval_denied");
+      },
+      { timeout: 5_000 },
+    );
   });
 
   test("断联后建连进行中时，probeEnvironmentProjection 不打断在途建连请求", async () => {
@@ -635,8 +529,7 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
       target: { via: "local", environmentId: "env-probe-inflight" },
       api: ky.create({ retry: 0, fetch: mockFetch }),
       connection: undefined,
-      session: undefined,
-      keyScope: "local",
+      channel: noChannel,
     };
     render(
       <QueryClientProvider client={createTestQueryClient()}>
@@ -686,8 +579,7 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
       target: { via: "local", environmentId: "env-fine-grained" },
       api: ky.create({ retry: 0, timeout: false, fetch: mockFetch }),
       connection: undefined,
-      session: undefined,
-      keyScope: "local",
+      channel: noChannel,
     };
 
     const commits = {
@@ -945,8 +837,7 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
       target: { via: "local", environmentId: "env-scratch-share" },
       api: ky.create({ retry: 0, timeout: false, fetch: mockFetch }),
       connection: undefined,
-      session: undefined,
-      keyScope: "local",
+      channel: noChannel,
     };
 
     function ScratchProbe() {

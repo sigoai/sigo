@@ -228,7 +228,7 @@ export function FilesRail({
   const envClient = computerClient(workbench, targetEnvId);
   const targetEnvironmentKey = environmentKey(envClient.target);
   const isRemoteComputer = envClient.target.via === "relay";
-  const channelClient = open ? getFilesChannelClient(envClient, desktopBridge) : undefined;
+  const channelClient = open ? getFilesChannelClient(envClient) : undefined;
 
   const { isOffline, refreshToken, savedAt, nowMs, offlineBlockedFile, reportOfflineBlockedFile } =
     useFilesOfflineCoordination({

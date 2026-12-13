@@ -1,5 +1,8 @@
+import { z } from "zod";
+
 import {
   channelPortOutputSchema,
+  operationOutput,
   type ChannelPortInput,
 } from "../src/features/environment/channel-port.ts";
 
@@ -39,3 +42,40 @@ post({
     },
   },
 });
+
+const result = z.union([
+  z.object({ watching: z.literal(true) }),
+  z.object({ released: z.number() }),
+]);
+for (const [operation, name] of [
+  ["watch", "Watch"],
+  ["read", "Read released count"],
+] as const) {
+  const button = document.createElement("button");
+  button.textContent = name;
+  button.addEventListener("click", () => {
+    const channel = new MessageChannel();
+    worker.port.postMessage(
+      {
+        kind: "request",
+        id,
+        path: `/api/fixture/${operation}`,
+        body: {},
+        priority: "metadata",
+      } satisfies ChannelPortInput,
+      [channel.port2],
+    );
+    channel.port1.addEventListener("message", ({ data }: MessageEvent<unknown>) => {
+      const message = operationOutput.parse(data);
+      if (message.kind === "head") channel.port1.postMessage({ kind: "pull" }, []);
+      if (message.kind === "data") {
+        const state = result.parse(JSON.parse(new TextDecoder().decode(message.bytes)));
+        if ("watching" in state) output.dataset.watching = String(state.watching);
+        else output.dataset.released = String(state.released);
+        channel.port1.postMessage({ kind: "pull" }, []);
+      }
+    });
+    channel.port1.start();
+  });
+  document.body.append(button);
+}

@@ -10,11 +10,8 @@ import { useStore } from "@sigo/state/react";
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { HTTPError } from "ky";
 
-import {
-  workbenchProof,
-  type EnvironmentClient,
-  type WorkbenchProof,
-} from "../environment/environment-api.ts";
+import { EnvironmentRequestUnsent } from "../environment/channel-worker-bridge.ts";
+import { type EnvironmentClient } from "../environment/environment-api.ts";
 import { layoutKey } from "./layout-keys.ts";
 import {
   beginMovePanePrediction,
@@ -156,10 +153,9 @@ export function layoutQuery(
     refetchInterval: enabled ? 5000 : false,
     queryFn: async ({ signal }) => {
       if (!client) throw new Error("Missing computer.");
-      const { proof, lease } = await workbenchProof(client, "layout-read", signal);
-      const reply = await lease.api
+      const reply = await client.api
         .post("/api/layout", {
-          json: { ...proof, coreId },
+          json: { coreId },
           signal,
         })
         .json();
@@ -183,20 +179,10 @@ async function sendLayoutEdit(
     if (!computer) {
       throw new LayoutWriteUnsent("Not connected to the target computer; request was not sent.");
     }
-    let proved: WorkbenchProof;
     try {
-      proved = await workbenchProof(computer, "layout-edit");
-    } catch (error) {
-      if (error instanceof HTTPError) throw error;
-      throw new LayoutWriteUnsent(
-        "Request was not sent. Check your connection and try again.",
-        error,
-      );
-    }
-    try {
-      const reply = await proved.lease.api
+      const reply = await computer.api
         .post("/api/layout/edit", {
-          json: { ...proved.proof, coreId, version: expected, intent },
+          json: { coreId, version: expected, intent },
         })
         .json();
       return layoutReceiptSchema.parse(reply);
@@ -211,6 +197,7 @@ async function sendLayoutEdit(
         if (await isServerOutcomeUnknown(error)) throw new LayoutWriteOutcomeUnknown();
         throw error;
       }
+      if (error instanceof EnvironmentRequestUnsent) throw new LayoutWriteUnsent(undefined, error);
       // Request was sent but no HTTP receipt arrived (disconnect, timeout, connection reset): classify as outcome unknown, never auto-replay.
       throw new LayoutWriteOutcomeUnknown();
     }

@@ -1,6 +1,5 @@
 import { CHANNEL_PING_PATH, LOCAL_CHANNEL_FRAME_BYTES } from "@sigo/relay/contract";
 import { openLocalSession, type Carrier, type Stream } from "@sigo/secure-channel";
-import { INBOX_SUBSCRIPTION_PATH } from "@sigo/terminals/contract";
 
 import type { OwnerCaller } from "./api-context.ts";
 import {
@@ -10,10 +9,13 @@ import {
   channelRouteSchema,
 } from "./channel-io.ts";
 import { reject } from "./http-io.ts";
+import { requestBodyLimitFor } from "./http.ts";
 import type { BinaryWebSocket, WebSocketHandlers } from "./websocket-server.ts";
 
 interface LocalChannelOptions {
   readonly signal: AbortSignal;
+  upgradeLimit(path: string): number;
+  upgrade(path: string, stream: Stream, caller: OwnerCaller): Promise<void>;
   dispatch(request: ChannelRequest, response: ChannelResponse, caller: OwnerCaller): Promise<void>;
 }
 
@@ -30,7 +32,13 @@ export function createLocalChannelAcceptor(
     const stop = () => carrier.close(options.signal.reason);
     options.signal.addEventListener("abort", stop, { once: true });
     try {
-      const session = await openLocalSession(carrier, "responder");
+      const session = await openLocalSession(carrier, "responder", (stream) => {
+        const route = channelRouteSchema.safeParse(decodeChannelJson(stream.metadata));
+        if (!route.success) return 0;
+        return route.data.method === "UPGRADE"
+          ? options.upgradeLimit(route.data.path)
+          : requestBodyLimitFor(route.data.path);
+      });
       session.onStream((stream) => {
         void receive(stream, options, caller).catch(() => stream.reset());
       });
@@ -46,21 +54,19 @@ export function createLocalChannelAcceptor(
 async function receive(stream: Stream, options: LocalChannelOptions, caller: OwnerCaller) {
   const route = channelRouteSchema.safeParse(decodeChannelJson(stream.options.metadata));
   const response = new ChannelResponse(stream, stream.signal);
-  if (!route.success || route.data.method === "UPGRADE") return stream.reset();
+  if (!route.success) return stream.reset();
   const { path } = route.data;
   if (!caller.active()) {
     reject(response, 401, "session_required");
     return response.finished();
   }
-  if (path !== CHANNEL_PING_PATH && path !== INBOX_SUBSCRIPTION_PATH) {
-    reject(response, 404, "not_found");
-    return response.finished();
-  }
+  if (route.data.method === "UPGRADE") return options.upgrade(path, stream, caller);
   const timer = setTimeout(() => stream.reset(), 10_000).unref();
   try {
     const body = stream.messages[Symbol.asyncIterator]();
     const first = await body.next();
-    if (first.done || first.value.length > 256 || !(await body.next()).done) return stream.reset();
+    if (first.done || first.value.length > requestBodyLimitFor(path) || !(await body.next()).done)
+      return stream.reset();
     clearTimeout(timer);
     if (path === CHANNEL_PING_PATH) response.writeHead(204).end();
     else

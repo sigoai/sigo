@@ -18,15 +18,12 @@ import { disposeFilesChannelClient } from "../files/files-channel-registry.ts";
 import { clearEnvironmentFilesSnapshots } from "../files/files-snapshot-idb.ts";
 import { disconnectWebEnvironment } from "../security/access-scopes.ts";
 import { useWorkbench } from "../workbench/workbench-context.ts";
-import { getOrCreateDeviceKey } from "./device-key.ts";
-import { proveDevice } from "./device-proof.ts";
+import { LocalOwnerRequired } from "./channel-port.ts";
+import { WebApprovalPending } from "./channel-worker-bridge.ts";
 import {
   environmentKey,
-  joinSession,
   reconnectRemoteEnvironment,
-  leaseSession,
   type EnvironmentClient,
-  type EnvironmentLease,
 } from "./environment-api.ts";
 import {
   clearEnvironmentSignedOut,
@@ -38,85 +35,32 @@ import {
   useAnyEnvironmentRenewing,
   useEnvironmentTopology,
 } from "./environment-projection.ts";
-import {
-  clearWaitingApproval,
-  loadWaitingApproval,
-  readApprovalStatus,
-  remoteRefusal,
-  type WaitingApproval,
-} from "./remote-access.ts";
+import { remoteRefusal } from "./remote-access.ts";
 
-/** Poll interval while waiting for approval (for single `devices` view reads or navigation fallback). */
 const APPROVAL_POLL_MS = 2_000;
 
-async function readEnvironment(
-  lease: EnvironmentLease,
-  view: "terminals" | "devices",
-  key: CryptoKeyPair,
-  signal: AbortSignal,
-) {
-  if (view === "devices") {
-    const proof = await proveDevice(lease, "devices", key, signal);
-    const reply = await lease.api.post("/api/devices", { json: proof, signal }).json();
-    return { kind: "devices", devices: trustedDevicesSchema.parse(reply) } as const;
-  }
-  const proof = await proveDevice(lease, "directory", key, signal);
-  const reply = await lease.api.post("/api/terminals", { json: proof, signal }).json();
-  return { kind: "directory", directory: terminalDirectorySchema.parse(reply) } as const;
-}
-
-function isUnauthorized(error: unknown) {
-  return error instanceof HTTPError && error.response.status === 401;
-}
-
-async function waitingForApproval(client: EnvironmentClient, waiting: WaitingApproval) {
-  if (!client.connection) throw new Error("Missing remote environment connection.");
-  const { name } = await client.connection.environment();
-  return { kind: "approval", waiting, environmentName: name } as const;
-}
-
-/**
- * On-demand single read for a remote Environment (used for `/api/devices` in Settings and one-shot route/scene fallback):
- * live directory sync is driven by `/api/environment/stream` rather than periodic `/api/terminals` polling.
- */
+/** One-shot Environment details for Settings or route preloading. */
 export async function readRemoteEnvironment(
   client: EnvironmentClient,
   view: "terminals" | "devices",
   signal: AbortSignal,
 ) {
-  const remote = client.target;
-  if (remote.via !== "relay") throw new Error("Missing remote environment.");
-  const key = await getOrCreateDeviceKey(client.keyScope);
-  const lease = leaseSession(client);
   try {
-    return await readEnvironment(lease, view, key, signal);
-  } catch (error) {
-    const reason = remoteRefusal(error);
-    if (reason) return { kind: "refused", reason } as const;
-    if (!isUnauthorized(error)) throw error;
-  }
-  const waiting = loadWaitingApproval(remote);
-  if (waiting) {
-    const status = await readApprovalStatus(client, signal);
-    if (status.state === "approved") {
-      clearWaitingApproval(remote);
-      return readEnvironment(leaseSession(client), view, key, signal);
+    if (view === "devices") {
+      const reply = await client.api.post("/api/devices", { json: {}, signal }).json();
+      return { kind: "devices", devices: trustedDevicesSchema.parse(reply) } as const;
     }
-    if (status.state === "pending")
-      return waitingForApproval(client, { ...waiting, expiresAt: status.expiresAt });
-    if (status.state === "denied") return { kind: "refused", reason: "approval_denied" } as const;
-    clearWaitingApproval(remote);
-  }
-  let joined: WaitingApproval | undefined;
-  try {
-    joined = await joinSession(client, signal, lease);
+    const reply = await client.api.post("/api/terminals", { json: {}, signal }).json();
+    return { kind: "directory", directory: terminalDirectorySchema.parse(reply) } as const;
   } catch (error) {
     const reason = remoteRefusal(error);
     if (reason) return { kind: "refused", reason } as const;
+    if (error instanceof WebApprovalPending && client.connection) {
+      const { name } = await client.connection.environment();
+      return { kind: "approval", waiting: error.review, environmentName: name } as const;
+    }
     throw error;
   }
-  if (joined) return waitingForApproval(client, joined);
-  return readEnvironment(leaseSession(client), view, key, signal);
 }
 
 /**
@@ -139,7 +83,10 @@ async function readLocalEnvironment(client: EnvironmentClient, signal: AbortSign
     const reply = await client.api.post("/api/terminals", { json: {}, signal }).json();
     return { kind: "directory", directory: terminalDirectorySchema.parse(reply) } as const;
   } catch (error) {
-    if (error instanceof HTTPError && error.response.status === 403)
+    if (
+      error instanceof LocalOwnerRequired ||
+      (error instanceof HTTPError && error.response.status === 403)
+    )
       return { kind: "local_unauthorized" } as const;
     throw error;
   }
@@ -306,7 +253,9 @@ export function useEnvironmentActions(view: "terminals" | "devices") {
   const logout = useMutation({
     mutationFn: async () => {
       try {
-        await computer.api.post("/api/logout");
+        if (computer.target.via === "relay")
+          await (await computer.channel()).cancelApproval(AbortSignal.timeout(5_000));
+        else await computer.api.post("/api/logout");
       } finally {
         markEnvironmentSignedOut(computer);
         if (computer.access) await disconnectWebEnvironment(computer.access);

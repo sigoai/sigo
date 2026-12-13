@@ -175,3 +175,44 @@ test("「新设备需批准」时，被拒绝的设备解除后仍要核对码�
     await runDevicesAsync(linked.env, "approval", "off");
   }
 });
+
+test("Web reconnect keeps a revoked key blocked until the owner restores it", async ({ page }) => {
+  const ids = () =>
+    new Set(
+      [...runDevices(linked.env).output.matchAll(/^\s*([0-9a-f]{12})\s/gm)].map(
+        (match) => match[1],
+      ),
+    );
+  const previous = ids();
+  let grants = 0;
+  page.on("request", (request) => {
+    if (request.method() === "POST" && new URL(request.url()).pathname.endsWith("/grant")) grants++;
+  });
+  await linked.signIn(page);
+  await page.goto(linked.remoteHref);
+  const terminal = page.getByRole("link", { name: "device-restore" });
+  await expect(terminal).toBeVisible();
+  expect(grants).toBe(1);
+  const added = [...ids()].find((id) => id && !previous.has(id));
+  if (!added) throw new Error("The Workbench device was not enrolled.");
+  expect((await runDevicesAsync(linked.env, "revoke", added)).code).toBe(0);
+  await expect(page.getByText(/revoked on this computer/)).toBeVisible();
+  await page.getByRole("button", { name: "Reconnect" }).click();
+  await expect(terminal).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Reconnect" })).toBeEnabled();
+  expect(grants).toBe(1);
+
+  expect(runDevices(linked.env, "approval", "on").code).toBe(0);
+  try {
+    expect((await runDevicesAsync(linked.env, "restore", added)).code).toBe(0);
+    await page.getByRole("button", { name: "Reconnect" }).click();
+    await expect(page.getByLabel("Verification code")).toHaveText(
+      /^[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}$/,
+    );
+    expect(grants).toBe(2);
+    expect((await runDevicesAsync(linked.env, "approve", added)).code).toBe(0);
+    await expect(terminal).toBeVisible({ timeout: 15_000 });
+  } finally {
+    await runDevicesAsync(linked.env, "approval", "off");
+  }
+});

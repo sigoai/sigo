@@ -2,16 +2,18 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
 
-import { expect, test, type WebSocket } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
 import { accountEnvironmentsSchema } from "#test-fixtures/relay-contract";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
-import { readLinkTag } from "../../apps/server/test/environments.ts";
+import { createEnvironment, link, readLinkTag } from "../../apps/server/test/environments.ts";
 import { normalizeComputerName } from "../../contexts/environment/src/contract.ts";
 import { signInAs, startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { captureScreen, coreRpc, readProbe, startCore } from "./core-fixture.ts";
+import { createDevice } from "./environment-client.ts";
 import { runHostDaemon, runLogin, runSigo } from "./host-daemon-fixture.ts";
+import { fixtureSecureChannel, registerLegacyComputer } from "./remote-computer-fixture.ts";
 
 // Real Host daemon: after `sigo login` links to an Account, the daemon connects to the local Worker's EnvironmentRelay
 // using its Environment key without any shared secret. "My computers" shows online status and latency; stopping Host daemon
@@ -105,12 +107,9 @@ test("unlinking through the CLI removes the computer and preserves its running t
     HC_SOCKET: core.socketPath,
     SIGO_PORT: "0",
   };
+  let witness: Awaited<ReturnType<typeof fixtureSecureChannel>> | undefined;
   try {
     const screen = await captureScreen(page);
-    const relaySockets: WebSocket[] = [];
-    page.on("websocket", (socket) => {
-      if (new URL(socket.url()).pathname.startsWith("/v1/environments/")) relaySockets.push(socket);
-    });
     login = runLogin(env);
     await page.goto((await login.verification).href);
     await page.getByRole("button", { name: "Confirm sign-in" }).click();
@@ -125,7 +124,28 @@ test("unlinking through the CLI removes the computer and preserves its running t
     await row.getByRole("link").click();
     await page.getByRole("link", { name: "unlink-probe" }).click();
     await expect.poll(screen).toContain("KEYS[]");
-    expect(relaySockets.some((socket) => !socket.isClosed())).toBe(true);
+    const handshake = page.getByLabel("Relay timing").locator('[data-phase="handshake-complete"]');
+    await expect(handshake).toHaveCount(1);
+    const { pathname } = new URL(page.url());
+    const environmentId = pathname.split("/")[2];
+    if (!environmentId) throw new Error("Expected the routed Computer.");
+    witness = await fixtureSecureChannel(
+      service,
+      account,
+      environmentId,
+      await createDevice(),
+      true,
+    );
+    const witnessResponse = await witness.openRequest(environmentId, "/api/environment/stream", {});
+    expect(witnessResponse.head.status).toBe(200);
+    const frames = witnessResponse.body[Symbol.asyncIterator]();
+    expect((await frames.next()).done).toBe(false);
+    const closed = (async () => {
+      while (!(await frames.next()).done) {
+        /* Drain until the Relay closes the channel. */
+      }
+    })().catch(() => undefined);
+
     if (process.env.SIGO_TEST_HC) expect(core.monitor).toBeDefined();
     const before = core.monitor && (await readProbe(core.monitor));
 
@@ -136,7 +156,16 @@ test("unlinking through the CLI removes the computer and preserves its running t
     const unlinked = await login.exit;
     expect(unlinked.code, unlinked.output).toBe(0);
     expect(unlinked.output).toContain("This computer is unlinked");
-    await expect.poll(() => relaySockets.every((socket) => socket.isClosed())).toBe(true);
+    await Promise.race([
+      closed,
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error("Relay held the unlinked channel open.")), 15_000),
+      ),
+    ]);
+    await page.reload();
+    await expect(page.getByText("Could not open this computer", { exact: true })).toBeVisible({
+      timeout: 20_000,
+    });
 
     await confirmation.goto(site.entry);
     await expect(confirmation.getByText("No computers linked to this account yet.")).toBeVisible();
@@ -157,6 +186,7 @@ test("unlinking through the CLI removes the computer and preserves its running t
       );
     }
   } finally {
+    witness?.dispose();
     await hostDaemon?.stop();
     hostDaemon = undefined;
     await core.stop();
@@ -219,4 +249,44 @@ test("confirming an older unlink device code leaves a replacement link in place"
   expect(stale.code).toBe(1);
   expect(stale.output).toContain("This computer's account link changed");
   expect(await linkedComputer()).toEqual(replacement);
+});
+
+test("an online legacy Host daemon shows Update this computer before handshake timeout", async ({
+  page,
+}) => {
+  site = await startAccountSite();
+  const { service } = site;
+  const account = await createTestAccount(await service.d1());
+  await signInAs(page, service, account.sessionToken);
+  const legacy = await registerLegacyComputer(service, account, "Legacy test computer");
+  try {
+    await page.goto(site.entry);
+    const row = page.getByRole("listitem", { name: "Legacy test computer" });
+    await expect(row).toContainText("Online");
+    await row.getByRole("link").click();
+    await expect(page.getByRole("heading", { name: "Update this computer" })).toBeVisible({
+      timeout: 4_000,
+    });
+    await expect(page.getByText("sigo update", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Retry", exact: true })).toHaveCount(0);
+  } finally {
+    legacy.stop();
+  }
+});
+
+test("a linked offline Computer reports retry without update instructions", async ({ page }) => {
+  site = await startAccountSite();
+  const { service } = site;
+  const account = await createTestAccount(await service.d1());
+  const environment = createEnvironment();
+  expect((await link(service, account, environment, "Offline test computer")).status).toBe(200);
+  await signInAs(page, service, account.sessionToken);
+  const route = new URL(`/computers/${environment.id}`, site.webOrigin);
+  route.searchParams.set("service", service.origin.origin);
+  await page.goto(route.href);
+  await expect(page.getByRole("heading", { name: "Could not reach this computer" })).toBeVisible({
+    timeout: 10_000,
+  });
+  await expect(page.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Update this computer" })).toHaveCount(0);
 });

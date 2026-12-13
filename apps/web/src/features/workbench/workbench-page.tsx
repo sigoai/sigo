@@ -476,7 +476,7 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
   ): void {
     const peekAtStart = chromeStore.getState().peek;
     const targetClient = computerClient(workbench, target.environmentId);
-    const channelClient = getFilesChannelClient(targetClient, desktopBridge);
+    const channelClient = getFilesChannelClient(targetClient);
     void pinFileTargetAsPane({
       target,
       environmentKey: environmentKey(targetClient.target),
@@ -923,7 +923,7 @@ function ComputerMain({
   if (logout.isError) errorText = "Could not sign out. Please try again.";
   const update =
     environment.error instanceof EnvironmentUpdateRequired ? environment.error : undefined;
-  if (update) {
+  if (update?.action === "update_client") {
     errorText =
       update.action === "update_client" && !desktop
         ? "Reload this page to get the latest version of Sigo."
@@ -950,6 +950,23 @@ function ComputerMain({
         <Alert variant="destructive">
           <AlertDescription>{errorText}</AlertDescription>
         </Alert>
+      )}
+      {update?.action === "update_daemon" && (
+        <Card asChild>
+          <section aria-labelledby="update-computer-heading">
+            <CardHeader>
+              <CardTitle>
+                <h1 id="update-computer-heading">Update this computer</h1>
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p>
+                On this computer, update Sigo Desktop or run <code>sigo update</code> if you
+                installed Sigo from the command line.
+              </p>
+            </CardContent>
+          </section>
+        </Card>
       )}
       {!update && !localCore && environment.isError && !result && (
         <Card asChild>

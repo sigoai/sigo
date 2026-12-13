@@ -32,7 +32,6 @@ import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import {
   computerClient,
   environmentKey,
-  workbenchProof,
   type EnvironmentClient,
 } from "../environment/environment-api.ts";
 import { useEnvironmentTopology } from "../environment/environment-projection.ts";
@@ -43,11 +42,10 @@ import { useWorkbench, type Workbench } from "../workbench/workbench-context.ts"
 export function createWebBotTransport(client: EnvironmentClient): BotApiTransport {
   return {
     async postJson(path, body, signal) {
-      const { proof, lease } = await workbenchProof(client, "bots", signal, { join: true });
       try {
-        return await lease.api
+        return await client.api
           .post(path, {
-            json: { ...proof, ...body },
+            json: { ...body },
             ...(signal && { signal }),
           })
           .json();
@@ -70,9 +68,8 @@ export function createWebBotTransport(client: EnvironmentClient): BotApiTranspor
       }
     },
     async openStream(path, body, signal) {
-      const { proof, lease } = await workbenchProof(client, "bots", signal, { join: true });
-      return lease.api.post(path, {
-        json: { ...proof, ...body },
+      return client.api.post(path, {
+        json: { ...body },
         ...(signal && { signal }),
         timeout: false,
         throwHttpErrors: false,

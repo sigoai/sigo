@@ -263,3 +263,58 @@ test("a canceled streamed request leaves the shared channel and other requests l
     manager.dispose();
   }
 });
+
+test("a temporarily unavailable Inbox retries without interrupting other Environment requests", async () => {
+  let connections = 0;
+  let subscriptions = 0;
+  const manager = createChannelManager({
+    async connect() {
+      connections++;
+      const [client, host] = createMemoryCarrierPair();
+      const [session, server] = await Promise.all([
+        openLocalSession(client, "initiator"),
+        openLocalSession(host, "responder"),
+      ]);
+      server.onStream((stream) => {
+        void (async () => {
+          const { path } = metadata.parse(decode(stream.options.metadata));
+          for await (const _ of stream.messages) {
+            /* Consume the request. */
+          }
+          if (path === topicPath) {
+            subscriptions++;
+            const status = subscriptions === 1 ? 503 : 200;
+            await stream.send(encode({ status, headers: {} }));
+            if (status === 503) {
+              await stream.send(encode({ error: "core_unavailable" }));
+              stream.close();
+              return;
+            }
+            const snapshot = JSON.stringify({ kind: "snapshot", cursor, value: "Ready" });
+            const caughtUp = JSON.stringify({ kind: "caught-up", cursor });
+            await stream.send(new TextEncoder().encode(snapshot + "\n" + caughtUp + "\n"));
+          } else {
+            await stream.send(encode({ status: 200, headers: {} }));
+            await stream.send(encode({ reachable: true }));
+            stream.close();
+          }
+        })().catch(() => stream.reset());
+      });
+      return { session, earlyAccepted: false };
+    },
+  });
+  try {
+    let state: TopicState<string> | undefined;
+    manager.subscribe("computer", topic, (next) => {
+      state = next;
+    });
+    await expect.poll(() => subscriptions).toBe(1);
+    expect(await manager.request("computer", "/api/companion", {})).toMatchObject({
+      body: { reachable: true },
+    });
+    await expect.poll(() => state).toMatchObject({ value: "Ready", live: true });
+    expect(connections).toBe(1);
+  } finally {
+    manager.dispose();
+  }
+});

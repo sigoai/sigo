@@ -752,17 +752,14 @@ const WorkbenchPane = memo(function WorkbenchPane({
                 // The Files client is fetched on the first search, not on every render of the pane.
                 search: (query, signal) =>
                   chatFileSearch(
-                    getFilesChannelClient(client, desktopBridge),
+                    getFilesChannelClient(client),
                     reference,
                     reported?.cwd ?? undefined,
                   )(query, signal),
                 images: {
                   computer: `${reference.environmentId}\0${reference.coreId}`,
                   read: (path, signal) =>
-                    chatImageRead(getFilesChannelClient(client, desktopBridge), reference)(
-                      path,
-                      signal,
-                    ),
+                    chatImageRead(getFilesChannelClient(client), reference)(path, signal),
                 },
               }}
               agent={chat}

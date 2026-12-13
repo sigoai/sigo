@@ -1,5 +1,7 @@
+import { CHANNEL_PING_PATH } from "@sigo/relay/contract";
 import { createMemoryCarrierPair, openInitiator, acceptResponder } from "@sigo/secure-channel";
 import { INBOX_SUBSCRIPTION_PATH } from "@sigo/terminals/contract";
+import { z } from "zod";
 
 import { createChannelWorkerHost } from "../src/features/environment/channel-worker-host.ts";
 
@@ -26,6 +28,32 @@ const attach = createChannelWorkerHost(() => async (environmentId, earlyData, si
   signal.addEventListener("abort", () => client.close(), { once: true });
   void acceptResponder(host, { environmentKey, verifyDevice: () => "trusted" })
     .then(async (server) => {
+      let released = 0;
+      const route = z.object({ path: z.string() });
+      server.onStream((operation) => {
+        void (async () => {
+          const { path } = route.parse(
+            JSON.parse(new TextDecoder().decode(operation.options.metadata)),
+          );
+          for await (const _ of operation.messages) {
+            /* Read the request body. */
+          }
+          if (path === CHANNEL_PING_PATH) {
+            await operation.send(encode({ status: 204, headers: {} }));
+            operation.close();
+            return;
+          }
+          await operation.send(encode({ status: 200, headers: {} }));
+          if (path === "/api/fixture/watch") {
+            await operation.send(encode({ watching: true }));
+            await operation.finished;
+            released++;
+          } else {
+            await operation.send(encode({ released }));
+            operation.close();
+          }
+        })().catch(() => operation.reset());
+      });
       const generation = crypto.randomUUID();
       const snapshot = (seq: number) =>
         JSON.stringify({

@@ -74,7 +74,11 @@ export async function acceptResponder(
 }
 
 /** Use only with a carrier that already authenticates the Local owner. */
-export async function openLocalSession(carrier: Carrier, role: SessionRole): Promise<Session> {
+export async function openLocalSession(
+  carrier: Carrier,
+  role: SessionRole,
+  maxIncomingMessageBytes?: ResponderOptions["maxIncomingMessageBytes"],
+): Promise<Session> {
   const inbox = new CarrierInbox(carrier);
   try {
     await inbox.open();
@@ -87,7 +91,15 @@ export async function openLocalSession(carrier: Carrier, role: SessionRole): Pro
     send: (bytes) => inbox.send(bytes),
     next: () => inbox.next(),
   };
-  return new MuxSession(inbox, transport, role, "local", new Uint8Array());
+  return new MuxSession(
+    inbox,
+    transport,
+    role,
+    "local",
+    new Uint8Array(),
+    undefined,
+    maxIncomingMessageBytes,
+  );
 }
 
 interface Opening {

@@ -507,8 +507,7 @@ function FilePaneConnectedDiffView({
   readonly highlightClient?: SyntaxHighlightClient | undefined;
 }) {
   const envClient = useComputerClient(environmentId);
-  const desktopBridge = useDesktopBridge();
-  const channelClient = getFilesChannelClient(envClient, desktopBridge);
+  const channelClient = getFilesChannelClient(envClient);
   const diffState = useFileDiff({
     enabled: true,
     client: channelClient,
@@ -551,7 +550,7 @@ export function FilePaneCard({
   const stores = useWorkbenchStores();
   const envClient = useComputerClient(environmentId);
   const desktopBridge = useDesktopBridge();
-  const channelClient = getFilesChannelClient(envClient, desktopBridge);
+  const channelClient = getFilesChannelClient(envClient);
   const queryClient = useQueryClient();
   const targetEnvironmentKey = environmentKey(envClient.target);
   const [paneAgentWrite, setPaneAgentWrite] = useState<{

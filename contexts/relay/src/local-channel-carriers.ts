@@ -58,8 +58,8 @@ export function createLocalPortChannelCarrier(port: MessagePort, signal: AbortSi
     signal,
     writable: () => Promise.resolve(),
     send(bytes) {
-      const copy = bytes.slice();
-      port.postMessage(copy.buffer, [copy.buffer]);
+      // The Electron utility-process endpoint understands cloned Uint8Array frames.
+      port.postMessage(bytes);
     },
     close() {
       port.postMessage(null);
@@ -68,7 +68,14 @@ export function createLocalPortChannelCarrier(port: MessagePort, signal: AbortSi
   });
   port.addEventListener("message", ({ data }: { data: unknown }) => {
     if (data === null) carrier.close();
-    else carrier.receive(data);
+    else if (
+      ArrayBuffer.isView(data) &&
+      Object.prototype.toString.call(data) === "[object Uint8Array]" &&
+      data.byteLength > 0 &&
+      data.byteLength <= LOCAL_CHANNEL_FRAME_BYTES
+    ) {
+      carrier.receive(new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice().buffer);
+    } else carrier.close(new Error("Invalid Local channel port frame."));
   });
   port.addEventListener("close", () => carrier.close(), { once: true });
   return {

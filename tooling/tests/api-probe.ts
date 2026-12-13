@@ -2,7 +2,8 @@ import type { Page } from "@playwright/test";
 
 import { responseFrame } from "#test-fixtures/relay-contract";
 
-// Same observation and fault-injection hooks for `/api/*` requests from the page to the environment across both transports:
+// Request observation and fault injection at the Workbench operation port, with legacy transport
+// hooks for tests using an older build. No product-only instrumentation is required.
 // - Via Relay: observes `{path, body, session}` at the browser encryption boundary and matches the corresponding WebSocket via ciphertext auth tag.
 //   Can hold requests, drop responses, or read response status and hold specific frames on the stream.
 // - Local workbench: same-origin `fetch("/api/...")` (Local owner cookie); wraps `window.fetch` to record bodies, hold requests, or drop replies.
@@ -192,6 +193,117 @@ function probe({
     await response.body?.cancel();
     throw new TypeError("Failed to fetch");
   };
+
+  // The Workbench sends one request port to the Worker. Proxy only ports whose replies are being
+  // measured or held so other operations keep their normal path and backpressure.
+  const nativePost = MessagePort.prototype.postMessage;
+  Reflect.set(
+    MessagePort.prototype,
+    "postMessage",
+    function (
+      this: MessagePort,
+      data: unknown,
+      transfer?: Transferable[] | StructuredSerializeOptions,
+    ) {
+      const direct = () => {
+        if (Array.isArray(transfer)) nativePost.call(this, data, { transfer });
+        else nativePost.call(this, data, transfer);
+      };
+      if (
+        !data ||
+        typeof data !== "object" ||
+        !("kind" in data) ||
+        data.kind !== "request" ||
+        !("path" in data) ||
+        typeof data.path !== "string" ||
+        !("body" in data)
+      )
+        return direct();
+      const original = (Array.isArray(transfer) ? transfer : transfer?.transfer)?.[0];
+      if (!(original instanceof MessagePort)) return direct();
+
+      const request: ApiRequestRecord = { path: data.path, body: data.body };
+      const body = JSON.stringify(data.body) ?? "";
+      requests.push(request);
+      const action = takeAction(request.path, body);
+      if (action === "hold") {
+        held.push(direct);
+        return;
+      }
+      if (!action && !config.relayResponses && !config.relayEmptyResponse) return direct();
+
+      const channel = new MessageChannel();
+      const worker = channel.port1;
+      let replaceBody = false;
+      let finished = false;
+      function cancelWorker() {
+        nativePost.call(worker, { kind: "cancel" }, {});
+        worker.close();
+      }
+      original.addEventListener("message", ({ data: command }: MessageEvent<unknown>) => {
+        if (replaceBody && !finished) {
+          finished = true;
+          nativePost.call(original, { kind: "end" }, {});
+          cancelWorker();
+          return;
+        }
+        if (!finished) nativePost.call(worker, command, {});
+      });
+      original.addEventListener("close", cancelWorker, { once: true });
+      worker.addEventListener("message", ({ data: reply }: MessageEvent<unknown>) => {
+        if (finished || !reply || typeof reply !== "object" || !("kind" in reply)) return;
+        if (reply.kind === "head" && "status" in reply && typeof reply.status === "number") {
+          if (action === "lose") {
+            finished = true;
+            nativePost.call(original, { kind: "error", error: "closed" }, {});
+            cancelWorker();
+            return;
+          }
+          const replacement = config.relayEmptyResponse;
+          if (
+            replacement?.path === request.path &&
+            (!replacement.match || body.includes(replacement.match))
+          ) {
+            request.status = replacement.status;
+            delete config.relayEmptyResponse;
+            replaceBody = true;
+            nativePost.call(original, { ...reply, status: replacement.status }, {});
+            return;
+          }
+          request.status = reply.status;
+          if (action === "hold-reply") {
+            held.push(() => nativePost.call(original, reply, {}));
+            return;
+          }
+        }
+        const index = responseGates.findIndex(
+          (gate) =>
+            gate.path === request.path &&
+            (!gate.match || body.includes(gate.match)) &&
+            (gate.data
+              ? reply.kind === "data" &&
+                "bytes" in reply &&
+                reply.bytes instanceof ArrayBuffer &&
+                decoder.decode(reply.bytes).includes(gate.data)
+              : reply.kind === "head"),
+        );
+        if (index >= 0) {
+          responseGates.splice(index, 1);
+          heldResponses.push(() => nativePost.call(original, reply, {}));
+        } else nativePost.call(original, reply, {});
+      });
+      worker.addEventListener(
+        "close",
+        () => {
+          if (!finished && !replaceBody) original.close();
+        },
+        { once: true },
+      );
+      original.start();
+      worker.start();
+      nativePost.call(this, data, { transfer: [channel.port2] });
+    },
+  );
 
   const NativeSocket = window.WebSocket;
   class ProbedSocket extends NativeSocket {

@@ -18,7 +18,6 @@ import {
 } from "../../ui/index.ts";
 import { environmentKey, reconnectRemoteEnvironment } from "../environment/environment-api.ts";
 import { reconnectEnvironmentProjection } from "../environment/environment-projection.ts";
-import { clearWaitingApproval } from "../environment/remote-access.ts";
 import {
   computerSpaces,
   machineStatusText,
@@ -94,7 +93,6 @@ export function ComputerSpaces({
   const worktreeFocus = useFocusReturn();
   // After refusal, the group header stops polling on its own; retrying here clears the refused pending approval, reloads this Computer's directory, and reconnects.
   async function retry() {
-    if (client.target.via === "relay") clearWaitingApproval(client.target);
     const authorized = client.access?.signal.aborted
       ? await reconnectRemoteEnvironment(client)
       : client;

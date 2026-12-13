@@ -1,8 +1,10 @@
-import { InboxProjectionStore, type InboxProjection } from "@sigo/environment/client";
-import { useInboxProjections } from "@sigo/environment/headless";
-import { InboxResume } from "@sigo/terminals/client";
 import {
-  applyInboxEvent,
+  EnvironmentUpdateRequired,
+  InboxProjectionStore,
+  type InboxProjection,
+} from "@sigo/environment/client";
+import { useInboxProjections } from "@sigo/environment/headless";
+import {
   inboxEntryIdentity,
   inboxPreviewSchema,
   inboxReplyResultSchema,
@@ -10,8 +12,6 @@ import {
   operationApprovalSchema,
   type OperationApproval,
   type OperationApprovalDecision,
-  readInboxEvents,
-  terminalInboxSchema,
   type InboxEntry,
   type InboxMarkAction,
   type InboxRequest,
@@ -23,53 +23,52 @@ import { HTTPError } from "ky";
 import {
   computerClient,
   type ComputerScope,
-  workbenchProof,
   type EnvironmentClient,
 } from "../environment/environment-api.ts";
 import { getEnvironmentProjectionStore } from "../environment/environment-projection.ts";
-import {
-  localProjectionStreams,
-  subscribeProjectionStreams,
-} from "../environment/local-projection-streams.ts";
-import { remoteRefusal } from "../environment/remote-access.ts";
+import { RemoteAccessRefused, remoteRefusal } from "../environment/remote-access.ts";
 import { useWorkbench } from "../workbench/workbench-context.ts";
 
-/** Subscribes to a computer's Inbox stream (NDJSON): includes device proof via Relay, or uses desktop protocol / same-origin `/api` locally. */
+/** The Worker commits a whole Inbox and cursor before publishing it to consumers. */
 async function* followInbox(
   client: EnvironmentClient,
   signal: AbortSignal,
-  resume: InboxResume,
 ): AsyncGenerator<TerminalInbox> {
-  const { proof, lease } = await workbenchProof(client, "inbox", signal, { join: true });
-  if (client.target.via === "local" && !localProjectionStreams()) {
-    yield terminalInboxSchema.parse(
-      await lease.api.post("/api/inbox", { json: proof, signal }).json(),
-    );
-    return;
-  }
-  const response = await lease.api.post("/api/inbox/stream", {
-    json: { ...proof, resume: resume.cursor ? { cursor: resume.cursor } : {} },
-    signal,
-  });
-  if (!response.body) throw new Error("Missing inbox stream.");
-  const reader = response.body.pipeThrough(new TextDecoderStream(), { signal: signal }).getReader();
-  async function* chunks() {
-    try {
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) return;
-        yield value;
-      }
-    } finally {
-      await reader.cancel().catch(() => undefined);
-      reader.releaseLock();
+  const channel = await client.channel();
+  signal.throwIfAborted();
+  let next: TerminalInbox | undefined;
+  let failure: Error | undefined;
+  let wake: (() => void) | undefined;
+  let live = false;
+  const resume = () => wake?.();
+  const stop = channel.followInbox((inbox, access) => {
+    if (access.failure === "revoked") failure = new RemoteAccessRefused("device_revoked");
+    else if (access.status === "update-required")
+      failure = new EnvironmentUpdateRequired("update_daemon");
+    else if (live && (!inbox.live || access.status === "offline"))
+      failure = new Error("Inbox disconnected.");
+    if (inbox.live && inbox.value) {
+      live = true;
+      next = inbox.value;
     }
-  }
-  let inbox = resume.snapshot;
-  for await (const event of readInboxEvents(chunks())) {
-    inbox = applyInboxEvent(inbox, event);
-    resume.observe(event, inbox);
-    yield inbox;
+    resume();
+  });
+  signal.addEventListener("abort", resume, { once: true });
+  try {
+    while (!signal.aborted) {
+      if (failure) throw failure;
+      if (next) {
+        const snapshot = next;
+        next = undefined;
+        yield snapshot;
+      } else
+        await new Promise<void>((resolve) => {
+          wake = resolve;
+        });
+    }
+  } finally {
+    stop();
+    signal.removeEventListener("abort", resume);
   }
 }
 
@@ -90,17 +89,11 @@ function inboxStore(client: EnvironmentClient, host: boolean): InboxProjectionSt
   const projection = getEnvironmentProjectionStore(client, host);
   const existing = stores.get(projection);
   if (existing) return existing;
-  const local = client.target.via === "local";
-  const resume = new InboxResume();
   const store = new InboxProjectionStore({
-    follow: (signal) => followInbox(client, signal, resume),
-    ...(local && {
-      snapshotOnly: () => !localProjectionStreams(),
-      subscribeMode: subscribeProjectionStreams,
-    }),
+    follow: (signal) => followInbox(client, signal),
     refusalOf(error) {
       return (
-        remoteRefusal(error) ??
+        (error instanceof EnvironmentUpdateRequired ? "update-required" : remoteRefusal(error)) ??
         (error instanceof HTTPError && error.response.status === 403 ? "unauthorized" : undefined)
       );
     },
@@ -122,8 +115,18 @@ function inboxStore(client: EnvironmentClient, host: boolean): InboxProjectionSt
   return store;
 }
 
-function inboxState({ inbox, failure }: InboxProjection<TerminalInbox>): InboxState {
-  return { inbox, disconnected: failure !== undefined };
+function inboxState({
+  inbox,
+  failure,
+  refused,
+  connected,
+}: InboxProjection<TerminalInbox>): InboxState {
+  return {
+    inbox,
+    disconnected: failure !== undefined || refused === "update-required",
+    ...(refused === "update-required" && { connection: "update-required" }),
+    ...(inbox && !connected && { connection: "recovering" }),
+  };
 }
 
 /** Inbox for a single computer; returns empty when no computer is selected yet. */
@@ -137,19 +140,12 @@ export function useComputerInbox(environmentId: string | undefined): InboxState 
 }
 
 /** Sidebar summary across computers in the same order as the input Environment IDs. */
-export function useInboxes(
-  environmentIds: readonly string[],
-  selected?: InboxState,
-): readonly InboxState[] {
+export function useInboxes(environmentIds: readonly string[]): readonly InboxState[] {
   const current = useWorkbench();
   const sources = environmentIds.map((environmentId) =>
-    selected && environmentId === current.environmentId
-      ? undefined
-      : inboxStore(computerClient(current, environmentId), current.host),
+    inboxStore(computerClient(current, environmentId), current.host),
   );
-  return useInboxProjections(sources).map((projection, index) =>
-    selected && environmentIds[index] === current.environmentId ? selected : inboxState(projection),
-  );
+  return useInboxProjections(sources).map(inboxState);
 }
 
 /**
@@ -175,9 +171,8 @@ export async function markInbox(
   signal?: AbortSignal,
 ) {
   const client = computerClient(current, entry.reference.environmentId);
-  const { proof, lease } = await workbenchProof(client, "inbox", signal);
-  await lease.api.post("/api/inbox/mark", {
-    json: { ...proof, mark: { action, entry: inboxEntryIdentity(entry) } },
+  await client.api.post("/api/inbox/mark", {
+    json: { mark: { action, entry: inboxEntryIdentity(entry) } },
     ...(signal && { signal }),
   });
 }
@@ -192,9 +187,8 @@ export async function replyToRequest(
   input: QuickReplyInput,
   signal?: AbortSignal,
 ) {
-  const { proof, lease } = await workbenchProof(client, "inbox", signal);
-  const reply = await lease.api
-    .post("/api/inbox/reply", { json: { ...proof, request, input }, ...(signal && { signal }) })
+  const reply = await client.api
+    .post("/api/inbox/reply", { json: { request, input }, ...(signal && { signal }) })
     .json();
   return inboxReplyResultSchema.parse(reply);
 }
@@ -205,9 +199,8 @@ export async function previewRequest(
   request: InboxRequest,
   signal?: AbortSignal,
 ) {
-  const { proof, lease } = await workbenchProof(client, "inbox", signal);
-  const preview = await lease.api
-    .post("/api/inbox/preview", { json: { ...proof, request }, ...(signal && { signal }) })
+  const preview = await client.api
+    .post("/api/inbox/preview", { json: { request }, ...(signal && { signal }) })
     .json();
   return inboxPreviewSchema.parse(preview);
 }
@@ -219,12 +212,11 @@ export async function decideOperationApproval(
 ): Promise<OperationApproval> {
   const client = computerClient(current, approval.terminal.environmentId);
   const signal = AbortSignal.timeout(35_000);
-  const { proof, lease } = await workbenchProof(client, "operation-approval", signal);
   const action = { requestId: approval.id, decision };
   return operationApprovalSchema.parse(
-    await lease.api
+    await client.api
       .post(OPERATION_APPROVAL_PATH, {
-        json: client.target.via === "local" ? action : { ...proof, approval: action },
+        json: client.target.via === "local" ? action : { approval: action },
         signal,
       })
       .json(),

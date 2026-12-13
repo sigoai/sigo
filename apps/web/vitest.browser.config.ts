@@ -23,7 +23,13 @@ const sharedInbox = defineBrowserCommand(async ({ context, page }) => {
     await expect(readInbox(separate)).toHaveAttribute("data-live", "true");
     await expect(readInbox(separate)).not.toHaveAttribute("data-generation", generation);
 
+    await first.getByRole("button", { name: "Watch" }).click();
+    await expect(readInbox(first)).toHaveAttribute("data-watching", "true");
     await first.close();
+    await expect(async () => {
+      await second.getByRole("button", { name: "Read released count" }).click();
+      await expect(readInbox(second)).toHaveAttribute("data-released", "1", { timeout: 300 });
+    }).toPass({ timeout: 5_000 });
     const seq = Number(await readInbox(second).getAttribute("data-seq"));
     await expect
       .poll(async () => Number(await readInbox(second).getAttribute("data-seq")))

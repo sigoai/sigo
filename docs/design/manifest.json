@@ -2759,6 +2759,14 @@
           "what": "A transport or pane-stream failure uses the short recovery card.",
           "reason": "Socket selection and core connection logs only apply when the local core fails.",
           "ticket": "SIGO-679"
+        },
+        {
+          "state": {
+            "phase": "warning"
+          },
+          "what": "A confirmed Host daemon protocol mismatch uses the Update this computer card with local update instructions.",
+          "reason": "The version mismatch is reported before a Secure channel handshake. Retrying without updating cannot restore the connection.",
+          "ticket": "SIGO-757"
         }
       ]
     },
@@ -2782,6 +2790,14 @@
           "what": "The local browser shows socket selection and diagnostics for a local core failure.",
           "reason": "A local browser can resolve its core directly. A browser connected via Relay uses the short recovery card shown here.",
           "ticket": "SIGO-679"
+        },
+        {
+          "state": {
+            "phase": "warning"
+          },
+          "what": "A confirmed Host daemon protocol mismatch uses the Update this computer card with local update instructions.",
+          "reason": "The version mismatch is reported before a Secure channel handshake. Retrying without updating cannot restore the connection.",
+          "ticket": "SIGO-757"
         }
       ]
     },

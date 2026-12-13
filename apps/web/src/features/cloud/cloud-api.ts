@@ -54,7 +54,6 @@ import { useDesktopAccount } from "../desktop/use-desktop.ts";
 import {
   computerClient,
   environmentKey,
-  workbenchProof,
   type EnvironmentClient,
 } from "../environment/environment-api.ts";
 import {
@@ -168,18 +167,16 @@ export function useProvisionCloudEnvironment() {
 function createBotTransport(client: EnvironmentClient): BotApiTransport {
   return {
     async postJson(path, body, signal) {
-      const { proof, lease } = await workbenchProof(client, "bots", signal, { join: true });
-      return lease.api
+      return client.api
         .post(path, {
-          json: { ...proof, ...body },
+          json: { ...body },
           ...(signal && { signal }),
         })
         .json();
     },
     async openStream(path, body, signal) {
-      const { proof, lease } = await workbenchProof(client, "bots", signal, { join: true });
-      return lease.api.post(path, {
-        json: { ...proof, ...body },
+      return client.api.post(path, {
+        json: { ...body },
         ...(signal && { signal }),
         timeout: false,
       });

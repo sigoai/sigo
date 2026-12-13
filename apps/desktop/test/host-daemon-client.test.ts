@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { LocalOwnerAuth } from "@sigo/access/server";
+import { LOCAL_CHANNEL_PATH } from "@sigo/relay/contract";
 import { afterEach, expect, test } from "vitest";
 
 import {
@@ -25,7 +26,7 @@ interface FakeHostDaemon {
   sessions: string[];
   /** Number of times stream request connections closed. */
   streamsClosed: number;
-  helloSessions: string[];
+  channelChecks: string[];
 }
 
 /** Single-instance lock holder reported by the fake Host daemon (CLI sigo). */
@@ -43,7 +44,11 @@ function stateDirectory() {
 }
 
 /** Start a Host daemon instance on `port` (0 for OS-assigned): writes fresh credentials to the state directory and invalidates old sessions. */
-async function startFake(directory: string, port = 0): Promise<FakeHostDaemon> {
+async function startFake(
+  directory: string,
+  port = 0,
+  secureChannel = true,
+): Promise<FakeHostDaemon> {
   const auth = new LocalOwnerAuth(directory);
   const fake: FakeHostDaemon = {
     server: createServer((request, response) => {
@@ -65,16 +70,10 @@ async function startFake(directory: string, port = 0): Promise<FakeHostDaemon> {
         response.writeHead(403, { "Content-Type": "application/json" });
         return response.end(JSON.stringify({ error: "local_owner_required" }));
       }
-      if (request.url === "/api/protocol/hello") {
-        fake.helloSessions.push(session);
+      if (request.url === LOCAL_CHANNEL_PATH) {
+        fake.channelChecks.push(session);
         request.resume();
-        response.writeHead(200, { "Content-Type": "application/json" });
-        return response.end(
-          JSON.stringify({
-            daemon: { protocolVersion: [1], appVersion: "1.0.0", features: [] },
-            result: { kind: "compatible", protocolVersion: 1, features: [] },
-          }),
-        );
+        return response.writeHead(secureChannel ? 204 : 404).end();
       }
       fake.sessions.push(session);
       if (request.url === "/api/companion") {
@@ -93,7 +92,7 @@ async function startFake(directory: string, port = 0): Promise<FakeHostDaemon> {
     origin: "",
     sessions: [],
     streamsClosed: 0,
-    helloSessions: [],
+    channelChecks: [],
   };
   fake.server.listen(port, "127.0.0.1");
   await once(fake.server, "listening");
@@ -138,7 +137,7 @@ test("每个会话各兑换一次本机主人 cookie，之后的请求复用它"
   const [first, second, third] = fake.sessions;
   expect(first).toBe(second);
   expect(third).not.toBe(first);
-  expect(fake.helloSessions).toEqual([first, third]);
+  expect(fake.channelChecks).toEqual([]);
 });
 
 test.each([false, true])(
@@ -150,7 +149,7 @@ test.each([false, true])(
     const offer = () => window.owner(AbortSignal.timeout(5_000));
     const original = await offer();
     expect(await offer()).toEqual(original);
-    expect(before.helloSessions).toHaveLength(1);
+    expect(before.channelChecks).toHaveLength(0);
 
     await stopFake(before);
     const after = await startFake(directory, reusePort ? Number(original.origin.port) : 0);
@@ -158,7 +157,7 @@ test.each([false, true])(
     expect(replacement.origin.origin).toBe(after.origin);
     expect(replacement.cookie === original.cookie).toBe(false);
     expect(await offer()).toEqual(replacement);
-    expect(after.helloSessions).toHaveLength(1);
+    expect(after.channelChecks).toHaveLength(0);
   },
 );
 
@@ -232,4 +231,16 @@ test("discovers the existing holder through local credentials and returns none w
   // Credentials file still lingers after stopping (left over from the previous run): unreachable, so still treat as none.
   await stopFake(fake);
   expect(await findServingHostDaemon(directory, signal())).toBeUndefined();
+});
+
+test("the CLI-hosted carrier capability check distinguishes an older Host daemon", async () => {
+  const directory = stateDirectory();
+  const older = await startFake(directory, 0, false);
+  const signal = AbortSignal.timeout(5_000);
+  const session = new HostDaemonClient({ stateDirectory: directory }).session();
+  expect(await session.hasSecureChannel(await session.owner(signal), signal)).toBe(false);
+  await stopFake(older);
+  const current = await startFake(directory);
+  expect(await session.hasSecureChannel(await session.owner(signal), signal)).toBe(true);
+  expect(current.channelChecks).toHaveLength(1);
 });

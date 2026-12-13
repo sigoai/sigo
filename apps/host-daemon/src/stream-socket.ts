@@ -7,7 +7,13 @@ import type { Stream } from "@sigo/secure-channel";
 import { TERMINAL_RECORDS_PROTOCOL } from "@sigo/terminals/contract";
 
 import { AccessUnavailable, type MaybeAsync } from "./access-authority.ts";
-import { ownerAccess, type ApiCaller, type ApiOptions, type ChannelCaller } from "./api-context.ts";
+import {
+  ownerAccess,
+  type ApiCaller,
+  type ApiOptions,
+  type ChannelCaller,
+  type OwnerCaller,
+} from "./api-context.ts";
 import { ChannelResponse } from "./channel-io.ts";
 import { channelAccess, deviceAccess } from "./device-api.ts";
 import { reject } from "./http-io.ts";
@@ -156,23 +162,30 @@ export function channelUpgradeLimit(
 export async function handleChannelUpgrade(
   path: string,
   stream: Stream,
-  caller: ChannelCaller,
+  caller: ChannelCaller | OwnerCaller,
   channels: readonly StreamChannelRegistration[],
   options: Pick<ApiOptions, "watchCore">,
 ): Promise<void> {
-  const response = new ChannelResponse(stream, caller.lifetime);
+  const lifetime =
+    caller.kind === "channel" ? AbortSignal.any([caller.lifetime, stream.signal]) : stream.signal;
+  const response = new ChannelResponse(stream, lifetime);
   const channel = channels.find((candidate) => candidate.route.path === path);
   if (!channel || !caller.active()) {
     reject(response, channel ? 401 : 404, channel ? "session_required" : "not_found");
     return response.finished();
   }
-  const access = channelAccess(caller, options);
+  const active = () => !lifetime.aborted && caller.active();
+  const access =
+    caller.kind === "owner"
+      ? ownerAccess({ ...caller, active }, options)
+      : channelAccess({ ...caller, active, lifetime }, options);
   const denied = await authorizeChannel(channel, access);
   if (denied) {
     reject(response, deniedStatus(denied), denied);
     return response.finished();
   }
-  if (stream.options.compressible && channel.route.protocol === TERMINAL_RECORDS_PROTOCOL) {
+  const terminal = channel.route.protocol === TERMINAL_RECORDS_PROTOCOL;
+  if (stream.options.compressible && terminal) {
     reject(response, 400, "terminal_compression_unsupported");
     return response.finished();
   }
@@ -186,7 +199,7 @@ export async function handleChannelUpgrade(
   let closing = false;
   const socket: BinaryWebSocket = {
     get closed() {
-      return closing || caller.lifetime.aborted;
+      return closing || lifetime.aborted;
     },
     send(bytes) {
       if (socket.closed) return 0;
@@ -208,7 +221,9 @@ export async function handleChannelUpgrade(
           pendingFrames--;
         });
       void pending.catch(() => stream.reset());
-      return pendingBytes;
+      // Each mux message needs a consumption receipt. Charge small terminal records for that
+      // queue entry so the terminal scheduler reaches its watermarks before the hard frame cap.
+      return terminal ? Math.max(pendingBytes, pendingFrames * 16 * 1024) : pendingBytes;
     },
     drained: () => pending.catch(() => undefined),
     close(code) {
@@ -229,7 +244,7 @@ export async function handleChannelUpgrade(
     released = true;
     handlers.close();
   };
-  caller.lifetime.addEventListener("abort", close, { once: true });
+  lifetime.addEventListener("abort", close, { once: true });
   try {
     for await (const frame of stream.messages) {
       if (socket.closed) break;
@@ -239,7 +254,7 @@ export async function handleChannelUpgrade(
     socket.close(1000, "");
     await pending;
   } finally {
-    caller.lifetime.removeEventListener("abort", close);
+    lifetime.removeEventListener("abort", close);
     close();
   }
 }

@@ -12,7 +12,6 @@ import { useDesktopAccount } from "../desktop/use-desktop.ts";
 import { useInboxes } from "../inbox/inbox-api.ts";
 import { InboxBadge, InboxPanel } from "../inbox/inbox-sidebar.tsx";
 import { QueueModeDialog } from "../inbox/queue-mode-dialog.tsx";
-import { useSecureInbox } from "../inbox/secure-inbox.ts";
 import { useAccountWorkspaceInbox } from "../inbox/workspace-inbox-items.tsx";
 import { useSettingsLink } from "../settings/use-settings-link.ts";
 import { TERMINAL_ROUTE, terminalFromParams } from "../terminals/terminal-links.ts";
@@ -145,8 +144,7 @@ export function WorkbenchSidebar({
   const { filter, setFilter } = useComputerFilter();
   const visible = visibleComputers(computers, signedIn ? filter : "all");
   const visibleEnvIds = visible.map(({ environmentId }) => environmentId);
-  const secureInbox = useSecureInbox(workbench, browserSession.data?.user.id);
-  const inboxes = useInboxes(visibleEnvIds, secureInbox);
+  const inboxes = useInboxes(visibleEnvIds);
   const {
     bots: fetchedBots,
     presenceByEnv,

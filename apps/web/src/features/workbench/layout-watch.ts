@@ -4,7 +4,7 @@ import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { HTTPError } from "ky";
 import { useEffect } from "react";
 
-import { workbenchProof, type EnvironmentClient } from "../environment/environment-api.ts";
+import { type EnvironmentClient } from "../environment/environment-api.ts";
 import { useLocalProjectionStreams } from "../environment/local-projection-streams.ts";
 import { layoutKey, layoutLiveKey } from "./layout-keys.ts";
 import { mergeLayoutView } from "./layout-prediction.ts";
@@ -58,10 +58,8 @@ async function consumeLayoutWatchStream(
   signal: AbortSignal,
   callbacks: WatchStreamCallbacks,
 ): Promise<"unsupported" | "ended"> {
-  const { proof, lease } = await workbenchProof(client, "layout-read", signal);
-  const payload =
-    targets.length === 1 ? { ...proof, coreId: firstTarget } : { ...proof, coreIds: targets };
-  const response = await lease.api.post("/api/layout/watch", { json: payload, signal });
+  const payload = targets.length === 1 ? { coreId: firstTarget } : { coreIds: targets };
+  const response = await client.api.post("/api/layout/watch", { json: payload, signal });
   // Older environment lacks this route (404) or does not support document notifications (501): fall back to query polling without reconnecting repeatedly.
   if (response.status === 404 || response.status === 501) return "unsupported";
   if (!response.ok || !response.body) throw new Error("Layout watch unavailable.");

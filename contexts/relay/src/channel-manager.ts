@@ -21,6 +21,7 @@ const DEAD_MS = 30_000;
 const RETRY_MIN_MS = 500;
 const RETRY_MAX_MS = 30_000;
 const IDLE_MS = 2_000;
+const TOPIC_RETRY_MAX_MS = 5_000;
 const pathSchema = z.object({ path: z.string() });
 
 export type ChannelStatus =
@@ -122,6 +123,8 @@ class TopicBinding<Value> {
   readonly definition: ChannelTopic<Value>;
   state: TopicState<Value>;
   stream?: Stream | undefined;
+  retry?: ReturnType<typeof setTimeout> | undefined;
+  delay = RETRY_MIN_MS;
 
   constructor(definition: ChannelTopic<Value>, seed?: { cursor: TopicCursor; value: Value }) {
     this.definition = definition;
@@ -216,6 +219,7 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
     attempt.session?.close();
     const revoked = error instanceof ChannelRevoked;
     for (const topic of target.topics.values()) {
+      clearTimeout(topic.retry);
       if (revoked) topic.set({ live: false });
       else if (topic.state.live) topic.set({ ...topic.state, live: false });
     }
@@ -263,6 +267,19 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
     );
     try {
       const { head, body } = await readChannelStream(stream, early);
+      if (head.status === 503) {
+        // An unavailable projection can recover without disturbing concurrent operations.
+        if (topic.state.live) topic.set({ ...topic.state, live: false });
+        const session = attempt.session;
+        if (session && !signal.aborted && target.topics.get(path) === topic) {
+          topic.retry = setTimeout(() => {
+            if (!signal.aborted && target.topics.get(path) === topic)
+              requestTopic(target, attempt, session, topic);
+          }, topic.delay);
+          topic.delay = Math.min(TOPIC_RETRY_MAX_MS, topic.delay * 2);
+        }
+        return;
+      }
       if (head.status !== 200) throw new Error("Topic subscription refused.");
       for await (const input of readChannelEvents(body)) {
         if (signal.aborted || target.topics.get(path) !== topic) return;
@@ -276,6 +293,7 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
           clearTimeout(timer);
           catchingUp = false;
           target.delay = RETRY_MIN_MS;
+          topic.delay = RETRY_MIN_MS;
           options.mark?.(target.environmentId, `live:${name}`);
           if (resumed) options.mark?.(target.environmentId, "resumed");
         }
@@ -433,7 +451,10 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
     clearInterval(attempt?.heartbeat);
     attempt?.controller.abort();
     attempt?.session?.close();
-    for (const topic of target.topics.values()) topic.set({ live: false });
+    for (const topic of target.topics.values()) {
+      clearTimeout(topic.retry);
+      topic.set({ live: false });
+    }
     if (!target.state.failure) update(target, { status: "offline" });
   }
 
@@ -562,6 +583,7 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
         topic.listeners.delete(listener);
         if (topic.listeners.size || target.topics.get(definition.path) !== topic) return;
         target.topics.delete(definition.path);
+        clearTimeout(topic.retry);
         topic.stream?.reset();
         idle(target);
       };

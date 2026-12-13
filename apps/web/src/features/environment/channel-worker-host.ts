@@ -1,142 +1,280 @@
+import { beginChannelGrant } from "@sigo/access/channel-client";
+import { AccessRefused, type WaitingApproval } from "@sigo/access/client";
 import {
+  ChannelCertificateRejected,
+  ChannelPendingTrust,
   createChannelManager,
   createCertifiedChannelConnector,
+  createLocalPortChannelCarrier,
+  createLoopbackChannelCarrier,
+  openLocalChannel,
   openRelayCarrier,
+  RelayCloseError,
   type ChannelManagerOptions,
   type RelayPhase,
 } from "@sigo/relay/channel-client";
+import type { DeviceKey } from "@sigo/relay/contract";
+import { LOCAL_CHANNEL_PATH, RELAY_V2_CLOSE } from "@sigo/relay/contract";
 import { inboxChannelTopic } from "@sigo/terminals/client";
-import { z } from "zod";
 
+import { serveChannelOperation } from "./channel-operation.ts";
 import {
+  channelAccountId,
   channelPortInputSchema,
   channelPortPhaseSchema,
+  LocalOwnerRequired,
   type CarrierCredential,
   type ChannelPort,
+  type ChannelPortInput,
   type ChannelPortOutput,
   type ChannelScope,
+  type WorkbenchChannelScope,
 } from "./channel-port.ts";
-import { channelDeviceSigner, loadDeviceKey } from "./device-key.ts";
+import {
+  channelDeviceSigner,
+  devicePublicKey,
+  getOrCreateDeviceKey,
+  loadDeviceKey,
+} from "./device-key.ts";
+import { RemoteAccessRefused, type RemoteRefusal } from "./remote-refusal.ts";
 
-interface Binding {
-  readonly key: string;
-  readonly scope: ChannelScope;
-  readonly owners: Set<Attachment>;
-  readonly connect: ChannelManagerOptions["connect"];
-  idle?: ReturnType<typeof setTimeout> | undefined;
-}
+type OwnerReply = Extract<ChannelPortInput, { kind: "credentials" | "grant" | "local-carrier" }>;
 
 interface Attachment {
   readonly id: string;
   readonly port: ChannelPort;
   readonly binding: Binding;
+  readonly lifetime: AbortController;
   readonly stop: (() => void)[];
-  readonly pending: Map<string, (reply: CarrierCredential | undefined) => void>;
+  readonly pending: Map<string, (reply?: OwnerReply, port?: MessagePort) => void>;
 }
 
-const claims = z.object({ sub: z.string(), iss: z.string(), exp: z.number() });
+interface Binding {
+  readonly key: string;
+  readonly scope: WorkbenchChannelScope;
+  readonly owners: Set<Attachment>;
+  readonly connect: ChannelManagerOptions["connect"];
+  idle?: ReturnType<typeof setTimeout> | undefined;
+  review?: WaitingApproval | undefined;
+  refusal?: RemoteRefusal | undefined;
+  cancelApproval?: ((signal: AbortSignal) => Promise<void>) | undefined;
+}
+
 const IDLE_MS = 2_000;
 
-function scopeKey(scope: ChannelScope) {
-  return JSON.stringify([scope.service, scope.accountId, scope.environmentId]);
-}
-
-function authorizedCredential(scope: ChannelScope, value: CarrierCredential) {
-  try {
-    const payload = value.token.split(".")[1]?.replaceAll("-", "+").replaceAll("_", "/");
-    if (!payload) return false;
-    const json = new TextDecoder().decode(
-      Uint8Array.from(atob(payload), (byte) => byte.charCodeAt(0)),
-    );
-    const parsed = claims.parse(JSON.parse(json));
-    return (
-      parsed.sub === scope.accountId &&
-      parsed.iss === scope.service &&
-      parsed.exp * 1000 > Date.now()
-    );
-  } catch {
-    return false;
-  }
+function scopeKey(scope: WorkbenchChannelScope) {
+  return "type" in scope
+    ? JSON.stringify(["local", scope.origin, scope.environmentId])
+    : JSON.stringify([scope.service, scope.accountId, scope.environmentId]);
 }
 
 function send(port: ChannelPort, output: ChannelPortOutput) {
   port.postMessage(output);
 }
 
-function requestCredential(
-  owner: Attachment,
-  signal: AbortSignal,
-): Promise<CarrierCredential | undefined> {
-  if (signal.aborted) return Promise.resolve(undefined);
-  return new Promise((resolve) => {
+type OwnerQuery = { kind: "credentials" | "local-carrier" } | { kind: "grant"; key: DeviceKey };
+
+function requestOwner(owner: Attachment, query: OwnerQuery, signal: AbortSignal) {
+  signal.throwIfAborted();
+  return new Promise<{ reply: OwnerReply; port?: MessagePort }>((resolve, reject) => {
     const request = crypto.randomUUID();
-    const finish = (result: CarrierCredential | undefined) => {
+    const finish = (reply?: OwnerReply, port?: MessagePort) => {
       clearTimeout(timeout);
       signal.removeEventListener("abort", cancel);
       owner.pending.delete(request);
-      resolve(result);
+      if (reply?.kind === query.kind) resolve({ reply, ...(port && { port }) });
+      else {
+        port?.close();
+        reject(new Error("This attachment did not provide channel material."));
+      }
     };
-    const cancel = () => finish(undefined);
-    const timeout = setTimeout(cancel, 5_000);
+    const cancel = () => finish();
+    const timeout = setTimeout(cancel, query.kind === "local-carrier" ? 21_000 : 6_000);
     owner.pending.set(request, finish);
     signal.addEventListener("abort", cancel, { once: true });
-    send(owner.port, { kind: "credentials", id: owner.id, request });
+    if (query.kind === "grant") send(owner.port, { ...query, id: owner.id, request });
+    else send(owner.port, { kind: query.kind, id: owner.id, request });
   });
 }
 
-async function readCredential(binding: Binding, signal: AbortSignal) {
-  const owners = [...binding.owners];
+async function readCredential(binding: Binding, scope: ChannelScope, signal: AbortSignal) {
   const credential = await Promise.any(
-    owners.map(async (owner) => {
-      const result = await requestCredential(owner, signal);
-      if (result && authorizedCredential(binding.scope, result)) return result;
-      throw new Error("The attachment did not provide an Account credential.");
+    [...binding.owners].map(async (owner) => {
+      const { reply } = await requestOwner(owner, { kind: "credentials" }, signal);
+      if (reply.kind === "credentials" && reply.refusal)
+        throw new RemoteAccessRefused(reply.refusal);
+      if (
+        reply.kind === "credentials" &&
+        reply.credential &&
+        channelAccountId(reply.credential.token, scope.service) === scope.accountId
+      )
+        return reply.credential;
+      throw new Error("The attachment did not provide a credential in scope.");
     }),
-  );
+  ).catch((error: unknown) => {
+    if (error instanceof AggregateError) {
+      const refusal = error.errors.find((reason: unknown) => reason instanceof RemoteAccessRefused);
+      if (refusal instanceof RemoteAccessRefused) approval(binding, undefined, refusal.reason);
+    }
+    throw error;
+  });
   signal.throwIfAborted();
   return credential;
+}
+
+function approval(binding: Binding, review?: WaitingApproval, refusal?: RemoteRefusal) {
+  binding.review = review;
+  binding.refusal = refusal;
+  for (const owner of binding.owners) notifyApproval(owner);
+}
+
+function notifyApproval(owner: Attachment) {
+  const { review, refusal } = owner.binding;
+  send(owner.port, {
+    kind: "approval",
+    id: owner.id,
+    ...(review && { review }),
+    ...(refusal && { refusal }),
+  });
+}
+
+interface Enrollment {
+  issueGrant(key: DeviceKey, signal: AbortSignal): Promise<string>;
+  pending(review: WaitingApproval, cancel: (signal: AbortSignal) => Promise<void>): void;
+  review(review?: WaitingApproval, refusal?: RemoteRefusal): void;
 }
 
 type ScopeConnect = (
   scope: ChannelScope,
   read: (signal: AbortSignal) => Promise<CarrierCredential>,
   mark: (phase: RelayPhase) => void,
+  enrollment: Enrollment,
 ) => ChannelManagerOptions["connect"];
 
-const connectRelay: ScopeConnect = (scope, read, mark) => {
-  let connect: ReturnType<typeof createCertifiedChannelConnector> | undefined;
+const connectRelay: ScopeConnect = (scope, read, mark, enrollment) => {
+  const keyScope = `device:${scope.service}:${scope.environmentId}`;
+  let connector: ReturnType<typeof createCertifiedChannelConnector> | undefined;
+  let configuredCertificate: ChannelScope["certificate"];
   let credential: CarrierCredential;
+  let newDevice = false;
+  let refused = false;
+  let denial: RemoteRefusal | undefined;
+  let expired = false;
+  let submitted = false;
+
   return async (_id, early, signal) => {
-    const config = await read(signal);
-    credential = config;
-    if (!connect) {
-      const keys = await loadDeviceKey(`device:${scope.service}:${scope.environmentId}`);
-      signal.throwIfAborted();
-      if (!keys) throw new Error("No existing device key for this Environment.");
-      const device = await channelDeviceSigner(keys);
-      connect = createCertifiedChannelConnector({
-        ...scope,
-        device,
-        carrier(active) {
-          const { carrier, paired } = openRelayCarrier(
-            new URL(credential.relay),
-            scope.environmentId,
-            credential.token,
-            active,
-          );
-          void paired.then(
-            () => mark("carrier-connected"),
-            () => {},
-          );
-          return carrier;
-        },
-      });
+    if (refused) throw new ChannelPendingTrust();
+    credential = await read(signal);
+    const certificate = credential.certificate ?? scope.certificate;
+    function carrier(active: AbortSignal) {
+      const connection = openRelayCarrier(
+        new URL(credential.relay),
+        scope.environmentId,
+        credential.token,
+        active,
+      );
+      void connection.paired.then(
+        () => mark("carrier-connected"),
+        () => {},
+      );
+      return connection;
     }
-    return connect(early, signal);
+    if (!certificate || certificate.notAfter <= Date.now()) {
+      // The Relay can identify an active legacy Host before Noise, independently of a missing directory certificate.
+      const probe = carrier(signal);
+      try {
+        await probe.paired;
+        throw new ChannelCertificateRejected();
+      } finally {
+        probe.carrier.close();
+      }
+    }
+
+    async function configure(allowGrant: boolean) {
+      if (!certificate) throw new ChannelCertificateRejected();
+      const existing = await loadDeviceKey(keyScope);
+      const keys = existing ?? (await getOrCreateDeviceKey(keyScope));
+      const device = await channelDeviceSigner(keys);
+      const key = await devicePublicKey(keys);
+      signal.throwIfAborted();
+      newDevice = allowGrant || !existing;
+      configuredCertificate = certificate;
+      connector = createCertifiedChannelConnector({
+        ...scope,
+        certificate,
+        device,
+        carrier: (active) => carrier(active).carrier,
+        ...(newDevice && {
+          enrollment: (active) =>
+            beginChannelGrant(
+              {
+                key,
+                pin: scope.identityPin,
+                sha256: async (bytes) =>
+                  new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(bytes))),
+                issueGrant: (publicKey, grantSignal) =>
+                  enrollment.issueGrant(publicKey, grantSignal ?? active),
+                ...(scope.label && { label: scope.label }),
+                pending(review, cancel) {
+                  submitted = true;
+                  expired = false;
+                  enrollment.pending(review, cancel);
+                },
+                approvalChanged(status) {
+                  if (status.state === "denied") denial = "approval_denied";
+                  if (status.state === "expired") expired = true;
+                },
+              },
+              active,
+            ),
+        }),
+      });
+      return connector;
+    }
+
+    let open =
+      connector && configuredCertificate?.signature === certificate.signature
+        ? connector
+        : await configure(false);
+    try {
+      let connected;
+      try {
+        connected = await open(early, signal);
+      } catch (error) {
+        if (!(error instanceof ChannelPendingTrust) || newDevice || submitted) throw error;
+        open = await configure(true);
+        connected = await open(undefined, signal);
+      }
+      if (!connected.approval) return connected;
+      const waiting = connected.approval.then(
+        () => enrollment.review(),
+        (error: unknown) => {
+          if (expired && !signal.aborted) {
+            // The previous grant is spent. A new approval uses a fresh handshake and commitment.
+            submitted = false;
+            connector = undefined;
+            enrollment.review();
+          } else if (signal.aborted) enrollment.review();
+          else if (error instanceof AccessRefused && denial) {
+            refused = true;
+            enrollment.review(undefined, denial);
+          } else enrollment.review();
+          throw error;
+        },
+      );
+      void waiting.catch(() => {});
+      return { ...connected, approval: waiting };
+    } catch (error) {
+      if (error instanceof AccessRefused) {
+        refused = true;
+        enrollment.review(undefined, "grant_rejected");
+      }
+      throw error;
+    }
   };
 };
 
-/** All ports attached to a Worker share one manager entry per Service, Account and Environment. */
+/** All ports on this Worker share one manager entry per Local owner or Account Environment. */
 export function createChannelWorkerHost(
   connect: ScopeConnect = connectRelay,
 ): (port: ChannelPort) => void {
@@ -159,11 +297,58 @@ export function createChannelWorkerHost(
       send(owner.port, { kind: "phase", id: owner.id, phase: parsed.data, at });
   }
 
-  function bindingFor(scope: ChannelScope): Binding | undefined {
+  function localConnect(
+    binding: Binding,
+    scope: Extract<WorkbenchChannelScope, { type: "local" }>,
+  ): ChannelManagerOptions["connect"] {
+    return async (_id, _intent, signal) => {
+      if (!scope.desktop) {
+        const origin = new URL(scope.origin);
+        try {
+          return await openLocalChannel(createLoopbackChannelCarrier(origin, signal));
+        } catch (error) {
+          signal.throwIfAborted();
+          // WebSocket hides failed upgrade status. Check the same owner endpoint only after failure.
+          const response = await fetch(new URL(LOCAL_CHANNEL_PATH, origin), {
+            method: "POST",
+            credentials: "same-origin",
+            signal: AbortSignal.any([signal, AbortSignal.timeout(2_000)]),
+          });
+          await response.body?.cancel();
+          if (response.status === 403) throw new LocalOwnerRequired();
+          if (response.status === 404)
+            throw new RelayCloseError(
+              RELAY_V2_CLOSE.environment_update_required,
+              "environment_update_required",
+            );
+          throw error;
+        }
+      }
+      const owner = binding.owners.values().next().value;
+      if (!owner) throw new Error("Missing Local owner attachment.");
+      const { reply, port } = await requestOwner(owner, { kind: "local-carrier" }, signal);
+      if (port) return openLocalChannel(createLocalPortChannelCarrier(port, signal));
+      if (reply.kind === "local-carrier" && reply.origin)
+        return openLocalChannel(createLoopbackChannelCarrier(new URL(reply.origin), signal));
+      if (reply.kind === "local-carrier" && reply.updateRequired)
+        throw new RelayCloseError(
+          RELAY_V2_CLOSE.environment_update_required,
+          "environment_update_required",
+        );
+      throw new Error("The Local owner carrier is unavailable.");
+    };
+  }
+
+  function bindingFor(scope: WorkbenchChannelScope): Binding | undefined {
     const key = scopeKey(scope);
     const existing = bindings.get(key);
     if (existing) {
-      if (existing.scope.identityPin !== scope.identityPin) return;
+      if (
+        !("type" in existing.scope) &&
+        !("type" in scope) &&
+        existing.scope.identityPin !== scope.identityPin
+      )
+        return;
       clearTimeout(existing.idle);
       return existing;
     }
@@ -171,13 +356,38 @@ export function createChannelWorkerHost(
       key,
       scope,
       owners: new Set(),
-      connect: connect(
-        scope,
-        (signal) => readCredential(binding, signal),
-        (phase) => {
-          if (bindings.get(key) === binding) mark(key, phase);
-        },
-      ),
+      connect:
+        "type" in scope
+          ? (...args) => localConnect(binding, scope)(...args)
+          : connect(
+              scope,
+              (signal) => readCredential(binding, scope, signal),
+              (phase) => {
+                if (bindings.get(key) === binding) mark(key, phase);
+              },
+              {
+                async issueGrant(publicKey, signal) {
+                  const owner = binding.owners.values().next().value;
+                  if (!owner) throw new Error("No Account attachment for device enrollment.");
+                  const { reply } = await requestOwner(
+                    owner,
+                    { kind: "grant", key: publicKey },
+                    signal,
+                  );
+                  if (reply.kind === "grant" && reply.grant) return reply.grant;
+                  approval(binding, undefined, "not_in_account");
+                  throw new Error("The Account did not issue this Environment grant.");
+                },
+                pending(review, cancel) {
+                  binding.cancelApproval = cancel;
+                  approval(binding, review);
+                },
+                review(review, refusal) {
+                  if (!review) binding.cancelApproval = undefined;
+                  approval(binding, review, refusal);
+                },
+              },
+            ),
     };
     bindings.set(key, binding);
     return binding;
@@ -191,7 +401,8 @@ export function createChannelWorkerHost(
 
   function detach(owner: Attachment) {
     const { binding } = owner;
-    for (const callback of owner.pending.values()) callback(undefined);
+    owner.lifetime.abort();
+    for (const callback of owner.pending.values()) callback();
     for (const stop of owner.stop) stop();
     binding.owners.delete(owner);
     if (binding.owners.size) return;
@@ -200,22 +411,38 @@ export function createChannelWorkerHost(
 
   return (port) => {
     const attachments = new Map<string, Attachment>();
-    port.addEventListener("message", ({ data }: MessageEvent<unknown>) => {
+    port.addEventListener("message", ({ data, ports }: MessageEvent<unknown>) => {
       const parsed = channelPortInputSchema.safeParse(data);
-      if (!parsed.success) return;
+      const [peer] = ports;
+      if (!parsed.success) {
+        peer?.close();
+        return;
+      }
       const input = parsed.data;
       const owner = attachments.get(input.id);
       if (input.kind === "attach") {
         if (owner) return;
         const binding = bindingFor(input.scope);
         if (!binding) {
-          send(port, { kind: "status", id: input.id, state: { status: "offline" } });
+          send(port, {
+            kind: "status",
+            id: input.id,
+            state: { status: "offline", failure: "certificate" },
+          });
           return;
         }
         const { key } = binding;
-        const created: Attachment = { id: input.id, port, binding, stop: [], pending: new Map() };
+        const created: Attachment = {
+          id: input.id,
+          port,
+          binding,
+          stop: [],
+          pending: new Map(),
+          lifetime: new AbortController(),
+        };
         attachments.set(input.id, created);
         binding.owners.add(created);
+        notifyApproval(created);
         created.stop.push(
           manager.observe(key, (state) => send(port, { kind: "status", id: input.id, state })),
           manager.subscribe(key, inboxChannelTopic, (state) =>
@@ -224,8 +451,55 @@ export function createChannelWorkerHost(
         );
         return;
       }
-      if (!owner) return;
-      if (input.kind === "credentials") owner.pending.get(input.request)?.(input.credential);
+      if (!owner) {
+        peer?.close();
+        return;
+      }
+      if (
+        input.kind === "credentials" ||
+        input.kind === "grant" ||
+        input.kind === "local-carrier"
+      ) {
+        const accept = owner.pending.get(input.request);
+        if (accept) accept(input, peer);
+        else peer?.close();
+        return;
+      }
+      if (input.kind === "request" || input.kind === "upgrade") {
+        if (peer && bindings.get(owner.binding.key) === owner.binding)
+          serveChannelOperation(manager, owner.binding.key, input, peer, owner.lifetime.signal);
+        else peer?.close();
+        return;
+      }
+      if (input.kind === "cancel-approval") {
+        const binding = owner.binding;
+        const cancel = binding.cancelApproval;
+        const lifetime = AbortSignal.any([owner.lifetime.signal, AbortSignal.timeout(4_000)]);
+        binding.cancelApproval = undefined;
+        void (cancel?.(lifetime) ?? Promise.resolve()).then(
+          () => {
+            if (cancel) {
+              approval(binding);
+              retire(binding);
+            }
+            send(port, {
+              kind: "approval-canceled",
+              id: input.id,
+              request: input.request,
+              ok: true,
+            });
+          },
+          () => {
+            send(port, {
+              kind: "approval-canceled",
+              id: input.id,
+              request: input.request,
+              ok: false,
+            });
+          },
+        );
+        return;
+      }
       if (input.kind === "probe" && bindings.get(owner.binding.key) === owner.binding)
         manager.probe(owner.binding.key);
       if (input.kind === "retire") retire(owner.binding);
