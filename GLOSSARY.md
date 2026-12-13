@@ -27,6 +27,18 @@ The backend providing accounts and relay transport—either the official Sigo se
 **Relay**:
 The transport that forwards end-to-end encrypted traffic between devices and environments without seeing terminal contents. It has its own origin (`https://relay.sigo.sh` for the official service) and handles only WebSockets and the Live Preview proxy; Account and product APIs live on the API origin ([ADR-0040](./docs/adr/0040-separate-api-and-relay-origins.md)).
 
+**Secure channel**:
+The one end-to-end encrypted connection between one app instance on a device and one environment. Every request and live update to that environment travels inside it, whether it is carried by the relay or, later, a direct path ([ADR-0066](./docs/adr/0066-one-secure-channel-per-device-and-environment.md)).
+_Avoid_: Tunnel, link, one-link, relay connection, Connection (which is a connector credential)
+
+**Access session**:
+The authorization a device holds on one environment for the life of one secure channel. It begins when the environment verifies the device in the channel handshake and ends when the channel closes or the device is revoked ([ADR-0066](./docs/adr/0066-one-secure-channel-per-device-and-environment.md)).
+_Avoid_: Session (bare), lease, Account session
+
+**Offline snapshot**:
+A device's saved copy of an environment's metadata (computers, layouts, Inbox, agent states, terminal and Bot catalogs), shown at once while live state arrives and kept readable while the computer is offline. It never contains terminal screen bytes ([ADR-0054](./docs/adr/0054-offline-inbox-metadata-cache-and-terminal-byte-boundary.md), [ADR-0066](./docs/adr/0066-one-secure-channel-per-device-and-environment.md)).
+_Avoid_: Cache (in product discussion), replica (reserved for the Host daemon's Workspace replica)
+
 **Trusted device**:
 A phone, computer, or browser that an environment has explicitly trusted to observe and take control of terminals. Revoking a device immediately terminates all of its active access on that environment.
 
