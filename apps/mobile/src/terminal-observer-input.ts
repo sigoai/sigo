@@ -1,16 +1,14 @@
 // Terminal observer input: control sync, draft sends, take-control, data writes, and key queuing.
-import { MAX_TERMINAL_INPUT_BYTES } from "@sigo/terminals/contract";
 import type { TerminalGrid } from "@sigo/terminals/contract";
 import type { MutableRefObject } from "react";
-import { AppState } from "react-native";
 
 import { InputRejected, TakeRefused, type ChannelControl } from "./terminal-channel.ts";
 import type { TerminalClipboardOperation } from "./terminal-clipboard-operation.ts";
 import { terminalHistory } from "./terminal-history.ts";
-import { legacyControlKeys } from "./terminal-keys.ts";
 import type { TerminalLink } from "./terminal-link.ts";
 import { encodeTerminalMessage } from "./terminal-message-encoder.ts";
 import { meterClock } from "./terminal-metrics.ts";
+import { createKeyQueue } from "./terminal-observer-key-queue.ts";
 import {
   sameHolder,
   writable,
@@ -21,11 +19,6 @@ import {
   type Viewer,
 } from "./terminal-observer-surface.ts";
 import type { TerminalModes } from "./ui/index.ts";
-
-function abandonQueuedInput(connection: Viewer) {
-  delete connection.keys;
-  delete connection.resend;
-}
 
 export function useTerminalInput(ctx: {
   readonly viewer: MutableRefObject<Viewer | undefined>;
@@ -158,10 +151,10 @@ export function useTerminalInput(ctx: {
       void takeControl().then((taken) => {
         if (taken) {
           // Flush keys pressed during take-control before sending the queued draft.
-          continueKeys(connection);
+          keyQueue.continueKeys(connection);
           continueReply(connection);
         } else {
-          abandonQueuedInput(connection);
+          keyQueue.abandonQueuedInput(connection);
         }
       });
       return;
@@ -334,98 +327,29 @@ export function useTerminalInput(ctx: {
       if (viewer.current === connection && !connection.signal.aborted) {
         if (!fromKeys) setOperation(undefined);
         // Continue sending keys pressed mid-flight (taking control first if needed), then flush any queued draft.
-        continueKeys(connection);
+        keyQueue.continueKeys(connection);
         continueReply(connection);
       }
     }
   }
-  function queueReconnectInput(bytes: readonly number[]) {
-    if (!inputBlocked) return false;
-    const retained = resumeState.current;
-    if (
-      retained?.href === link.href &&
-      retained.cursor &&
-      active &&
-      visible &&
-      !identityMismatch &&
-      !readingText &&
-      AppState.currentState === "active"
-    ) {
-      if (retained.uncertain)
-        setOperationError(
-          "Key input may not have been delivered. Check the terminal before trying again.",
-        );
-      else retained.queue.push(Uint8Array.from(bytes));
-    }
-    return true;
-  }
-
-  /** Key bytes from the native terminal view: queue and send in order; the first key implicitly takes control and waits for ack. */
-  function sendKeys(base64: string) {
-    const connection = viewer.current;
-    if (!(keyboardInput || directTyping)) return;
-    const bytes = legacyControlKeys(Array.from(atob(base64), (char) => char.charCodeAt(0)));
-    if (queueReconnectInput(bytes) || !connection?.firstFrameReceived) return;
-    enqueueKeys(connection, bytes);
-  }
-
-  /** Bytes from the expandable key bar: enqueue only while actively viewing in foreground with first frame ready; drop immediately when disconnected, backgrounded, or failed. */
-  function sendPanelKeys(bytes: readonly number[]) {
-    const connection = viewer.current;
-    if (
-      queueReconnectInput(bytes) ||
-      !connection?.firstFrameReceived ||
-      AppState.currentState !== "active"
-    )
-      return;
-    enqueueKeys(connection, bytes);
-  }
-
-  function enqueueKeys(connection: Viewer, bytes: readonly number[]) {
-    if (
-      !bytes.length ||
-      connection.signal.aborted ||
-      !connection.firstFrameReceived ||
-      inputBlocked
-    )
-      return;
-    clipboard.current?.cancel();
-    const queued = [...(connection.keys ?? []), ...bytes];
-    // Per-request byte cap so holding down a key cannot buffer unboundedly.
-    connection.keys = queued.slice(0, MAX_TERMINAL_INPUT_BYTES);
-    setLost(undefined);
-    setOtherInput(undefined);
-    continueKeys(connection);
-  }
-
-  /** Flush queued keys in order if holding control, or take control first then flush; discard the queue on failure without auto-replay. */
-  function continueKeys(connection: Viewer) {
-    if (!connection.keys?.length || connection.pending) return;
-    if (connection.signal.aborted || !connection.firstFrameReceived || inputBlocked) {
-      delete connection.keys;
-      return;
-    }
-    if (writable(connection)) {
-      flushKeys(connection);
-      return;
-    }
-    void takeControl(false).then((taken) => {
-      if (taken) flushKeys(connection);
-      else abandonQueuedInput(connection);
-    });
-  }
-
-  function flushKeys(connection: Viewer) {
-    const keys = connection.keys;
-    if (!keys?.length || connection.pending || !writable(connection)) return;
-    if (connection.signal.aborted) {
-      delete connection.keys;
-      return;
-    }
-    const batch = keys.slice(0, MAX_TERMINAL_INPUT_BYTES);
-    connection.keys = keys.slice(batch.length);
-    void runCommand({ kind: "data", bytes: Uint8Array.from(batch) }, undefined, true);
-  }
+  const keyQueue = createKeyQueue({
+    viewer,
+    resumeState,
+    clipboard,
+    link,
+    keyboardInput,
+    directTyping,
+    active,
+    visible,
+    identityMismatch,
+    readingText,
+    inputBlocked,
+    setLost: () => setLost(undefined),
+    setOtherInput: () => setOtherInput(undefined),
+    setOperationError,
+    takeControl,
+    runCommand,
+  });
 
   /**
    * Send a message box draft as one unit: one bracketed paste when the program enabled it, then Enter unless the
@@ -448,16 +372,16 @@ export function useTerminalInput(ctx: {
     syncControl,
     receiveControl,
     continueReply,
-    abandonQueuedInput,
+    abandonQueuedInput: keyQueue.abandonQueuedInput,
     sendDraft,
     takeControl,
     runCommand,
-    queueReconnectInput,
-    sendKeys,
-    sendPanelKeys,
-    enqueueKeys,
-    continueKeys,
-    flushKeys,
+    queueReconnectInput: keyQueue.queueReconnectInput,
+    sendKeys: keyQueue.sendKeys,
+    sendPanelKeys: keyQueue.sendPanelKeys,
+    enqueueKeys: keyQueue.enqueueKeys,
+    continueKeys: keyQueue.continueKeys,
+    flushKeys: keyQueue.flushKeys,
     sendText,
   };
 }
