@@ -153,7 +153,7 @@ export function ProjectActivity({
               marker={
                 <span
                   aria-hidden="true"
-                  className={cn("mt-1.25 size-2 shrink-0 rounded-full bg-current", line.marker)}
+                  className={cn("mt-1.25 size-2 shrink-0 rounded-capsule bg-current", line.marker)}
                 />
               }
             >
