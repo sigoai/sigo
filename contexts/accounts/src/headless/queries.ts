@@ -80,13 +80,41 @@ export function accountSessionQueryOptions(
   };
 }
 
+/** Keep the latest verified certificate within the same account directory and EnvironmentLink. */
+function keepNewerChannelKeys<T extends AccountEnvironments["environments"][number]>(
+  previous: AccountEnvironments | undefined,
+  incoming: T[],
+): T[] {
+  if (!previous) return incoming;
+  const byId = new Map(previous.environments.map((environment) => [environment.id, environment]));
+  return incoming.map((environment) => {
+    const before = byId.get(environment.id);
+    const cached = before?.channelKeyCertificate;
+    const next = environment.channelKeyCertificate;
+    if (
+      !cached ||
+      before.generation !== environment.generation ||
+      before.publicKey !== environment.publicKey ||
+      cached.notAfter <= Date.now() ||
+      (next && next.notAfter > cached.notAfter)
+    ) {
+      return environment;
+    }
+    return { ...environment, channelKeyCertificate: cached };
+  });
+}
+
 export function accountEnvironmentsQueryOptions(
   serviceOrigin: string,
   read: Read<AccountEnvironments>,
 ): ReadQueryOptions<AccountEnvironments> {
   return {
     queryKey: accountQueryKeys.environments(serviceOrigin),
-    queryFn: ({ signal }) => read(signal),
+    async queryFn({ client, queryKey, signal }) {
+      const directory = await read(signal);
+      const previous = client.getQueryData<AccountEnvironments>(queryKey);
+      return { ...directory, environments: keepNewerChannelKeys(previous, directory.environments) };
+    },
     refetchInterval: COMPUTERS_REFRESH_MS,
     retry: false,
   };
@@ -144,7 +172,17 @@ export function hostAccountEnvironmentsQueryOptions(
 ): UseQueryOptions<DesktopEnvironments | null> {
   return {
     queryKey: accountQueryKeys.hostEnvironments(serviceOrigin),
-    queryFn: read ? async () => desktopEnvironmentsSchema.parse(await read()) ?? null : skipToken,
+    queryFn: read
+      ? async ({ client, queryKey }) => {
+          const directory = desktopEnvironmentsSchema.parse(await read());
+          if (!directory) return null;
+          const previous = client.getQueryData<DesktopEnvironments | null>(queryKey);
+          return {
+            ...directory,
+            environments: keepNewerChannelKeys(previous ?? undefined, directory.environments),
+          };
+        }
+      : skipToken,
     refetchInterval: COMPUTERS_REFRESH_MS,
     retry: false,
   };

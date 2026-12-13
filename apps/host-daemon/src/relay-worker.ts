@@ -53,6 +53,7 @@ const outgoingSchema = z.object({ frame: z.string(), epoch: z.number().int().pos
 interface StandbyRegistration {
   readonly prepared: Latch;
   readonly accepted: Latch;
+  readonly promotion: Latch;
   commit?: () => void;
   signal?: AbortSignal;
   published: boolean;
@@ -122,6 +123,7 @@ export async function runRelayWorker(path: string, config: WorkerConfig): Promis
         candidate = {
           prepared: latch(),
           accepted: latch(),
+          promotion: latch(),
           published: false,
         };
         registration = candidate;
@@ -135,6 +137,11 @@ export async function runRelayWorker(path: string, config: WorkerConfig): Promis
               : Promise.resolve(standbyRelay),
           environmentId: config.environmentId,
           identity,
+          channelKeyPublication: {
+            service: new URL(service),
+            directory: config.stateDirectory,
+            ...(staged && { promoted: staged.promotion.promise }),
+          },
           local: { port, origin: new URL(`http://127.0.0.1:${port}`), tunnelKey },
           streamRoutes,
           ...(staged && {
@@ -205,6 +212,7 @@ export async function runRelayWorker(path: string, config: WorkerConfig): Promis
           if (!registration || connection?.aborted !== false)
             return reject(response, 503, "relay_unavailable");
           registration.published = true;
+          registration.promotion.resolve();
         }
         return send(response, 200, {});
       }

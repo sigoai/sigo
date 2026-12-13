@@ -1,6 +1,7 @@
 import { and, count, eq, sql, type SQL } from "drizzle-orm";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
+import type { ChannelKeyCertificate } from "../contract.ts";
 import { environmentLinks } from "./schema.ts";
 
 export const MAX_ENVIRONMENTS = 32;
@@ -18,7 +19,7 @@ export type LinkResult =
 /**
  * Registers an environment-to-account link. Quota check and insert happen in a single statement,
  * combined with rename and read-back in one D1 batch (implicit transaction) so concurrent registrations cannot exceed quota.
- * Re-registering an environment already linked to this account with the same key only updates the name and does not consume new quota.
+ * Re-registering an environment already linked to this account with the same key updates the name and any newer certificate without consuming new quota.
  * The Account eligibility predicate is also checked in the batch so a previously authenticated request cannot register during deletion.
  */
 export async function linkEnvironment(
@@ -28,6 +29,7 @@ export async function linkEnvironment(
     environmentId: string;
     publicKey: string;
     name?: string;
+    channelKeyCertificate?: ChannelKeyCertificate;
     quota?: number;
     accountCanLink?: SQL<boolean>;
   },
@@ -38,6 +40,7 @@ export async function linkEnvironment(
     environmentId,
     publicKey,
     name = null,
+    channelKeyCertificate,
     quota = MAX_ENVIRONMENTS,
     accountCanLink = sql<boolean>`true`,
   } = input;
@@ -53,7 +56,17 @@ export async function linkEnvironment(
     accountCanLink,
   );
   const [, , rows, [account]] = await db.batch([
-    db.update(environmentLinks).set({ name }).where(owned),
+    db
+      .update(environmentLinks)
+      .set({
+        name,
+        ...(channelKeyCertificate && {
+          channelKeyCertificate: sql`case when ${newerCertificate(channelKeyCertificate)}
+            then ${JSON.stringify(channelKeyCertificate)}
+            else ${environmentLinks.channelKeyCertificate} end`,
+        }),
+      })
+      .where(owned),
     db
       .insert(environmentLinks)
       .select(
@@ -66,6 +79,9 @@ export async function linkEnvironment(
             linkedAt: sql`${now.getTime()}`.as("linked_at"),
             generation: sql`${crypto.randomUUID()}`.as("generation"),
             unlinking: sql`false`.as("unlinking"),
+            channelKeyCertificate: sql`${
+              channelKeyCertificate ? JSON.stringify(channelKeyCertificate) : null
+            }`.as("channel_key_certificate"),
           })
           .from(sql`(select 1)`)
           .where(and(sql`(${used}) < ${quota}`, accountCanLink)),
@@ -105,11 +121,36 @@ export async function listEnvironmentLinks(
 // Rows created before generation was introduced use the original persisted link timestamp.
 const linkGeneration = sql<string>`coalesce(${environmentLinks.generation}, 'legacy-' || ${environmentLinks.linkedAt})`;
 
+function newerCertificate(certificate: ChannelKeyCertificate) {
+  return sql`coalesce(json_extract(${environmentLinks.channelKeyCertificate}, '$.notAfter'), 0) < ${certificate.notAfter}`;
+}
+
+/** Update an active, still-current link. A delayed certificate cannot roll back a rotation. */
+export async function rotateEnvironmentChannelKey(
+  db: RelayDatabase,
+  certificate: ChannelKeyCertificate,
+  link: { generation: string; publicKey: string },
+): Promise<void> {
+  await db
+    .update(environmentLinks)
+    .set({ channelKeyCertificate: JSON.stringify(certificate) })
+    .where(
+      and(
+        eq(environmentLinks.environmentId, certificate.environmentId),
+        eq(environmentLinks.publicKey, link.publicKey),
+        eq(linkGeneration, link.generation),
+        eq(environmentLinks.unlinking, false),
+        newerCertificate(certificate),
+      ),
+    );
+}
+
 export interface AccountEnvironment {
   environmentId: string;
   name: string | null;
   publicKey: string;
   linkedAt: Date;
+  channelKeyCertificate: string | null;
   /** Persisted link instance; its strong ETag guards DELETE. */
   generation: string;
   unlinking: boolean;
@@ -126,6 +167,7 @@ export function listAccountEnvironments(
       name: environmentLinks.name,
       publicKey: environmentLinks.publicKey,
       linkedAt: environmentLinks.linkedAt,
+      channelKeyCertificate: environmentLinks.channelKeyCertificate,
       generation: linkGeneration,
       unlinking: environmentLinks.unlinking,
     })

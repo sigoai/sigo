@@ -10,7 +10,13 @@ const imagePasteWeb = "@image-paste-web";
 
 export const unitSuiteProjects = {
   "test-web": ["web"],
-  "test-browser": ["terminal-renderer", "terminal-view", "terminal-vt"],
+  "test-browser": [
+    "secure-channel",
+    "secure-channel-browser",
+    "terminal-renderer",
+    "terminal-view",
+    "terminal-vt",
+  ],
 };
 
 function vitestRun(projects) {

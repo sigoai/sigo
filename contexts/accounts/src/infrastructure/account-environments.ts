@@ -1,9 +1,12 @@
 import {
   ACCOUNT_ENVIRONMENTS_PATH,
+  channelKeyCertificateSchema,
   environmentLinkRequestSchema,
   environmentRenameSchema,
   readAccountEnvironmentPath,
+  readAccountEnvironmentChannelKeyPath,
   readEnvironmentLinkETag,
+  verifyChannelKeyCertificate,
   type AccountEnvironments,
   type EnvironmentLinkError,
   type EnvironmentStatus,
@@ -11,22 +14,26 @@ import {
 import {
   beginEnvironmentUnlink,
   finishEnvironmentUnlink,
+  findEnvironmentLinkState,
   linkEnvironment,
   listAccountEnvironments,
   renameEnvironment,
+  rotateEnvironmentChannelKey,
   verifyEnvironmentLinkProof,
   type RelayDatabase,
 } from "@sigo/relay/server";
 
 import type { AccountService } from "./account-service.ts";
 import { accountAcceptsRegistration, type AccountServiceConfig } from "./auth.ts";
-import { readJsonBody, WebCors } from "./http.ts";
+import { parseJson, readJsonBody, WebCors } from "./http.ts";
 
 export const ENVIRONMENTS_RATE_LIMIT = { bucket: "environments", max: 120, windowSeconds: 60 };
 
 export function isAccountEnvironmentPath(pathname: string): boolean {
   return (
-    pathname === ACCOUNT_ENVIRONMENTS_PATH || readAccountEnvironmentPath(pathname) !== undefined
+    pathname === ACCOUNT_ENVIRONMENTS_PATH ||
+    readAccountEnvironmentPath(pathname) !== undefined ||
+    readAccountEnvironmentChannelKeyPath(pathname) !== undefined
   );
 }
 
@@ -36,10 +43,30 @@ interface AccountEnvironmentOptions {
   quota: number;
 }
 
-const MAX_BODY = 1024;
+const MAX_BODY = 2048;
 
 function failure(error: EnvironmentLinkError, status: number, headers: Record<string, string>) {
   return Response.json(error, { status, headers: { ...headers, "Cache-Control": "no-store" } });
+}
+
+async function rotateChannelKey(
+  request: Request,
+  db: RelayDatabase,
+  environmentId: string,
+): Promise<Response> {
+  if (request.method !== "PUT") return new Response(null, { status: 405 });
+  const payload = channelKeyCertificateSchema.safeParse(await readJsonBody(request, MAX_BODY));
+  if (!payload.success) return failure({ error: "invalid_request" }, 400, {});
+  const link = await findEnvironmentLinkState(db, environmentId);
+  const headers = { "Cache-Control": "no-store" };
+  if (!link || link.unlinking) return new Response(null, { status: 404, headers });
+  const verified = await verifyChannelKeyCertificate(payload.data, {
+    environmentId,
+    identityPin: link.publicKey,
+  });
+  if (!verified) return failure({ error: "invalid_proof" }, 400, {});
+  await rotateEnvironmentChannelKey(db, verified.certificate, link);
+  return new Response(null, { status: 204, headers });
 }
 
 export async function handleAccountEnvironments(
@@ -49,10 +76,12 @@ export async function handleAccountEnvironments(
   db: RelayDatabase,
   { statuses, disconnectLink, quota }: AccountEnvironmentOptions,
 ): Promise<Response> {
-  const id = readAccountEnvironmentPath(new URL(request.url).pathname);
+  const { pathname } = new URL(request.url);
+  const id = readAccountEnvironmentPath(pathname);
+  const rotationFor = readAccountEnvironmentChannelKeyPath(pathname);
   const cors = new WebCors(config.webOrigin);
   const headers = cors.headers(request);
-  if (request.method === "OPTIONS")
+  if (request.method === "OPTIONS" && !rotationFor)
     return cors.preflight(request, {
       methods: id ? "DELETE, PATCH" : "GET",
       headers: id ? "Authorization, Content-Type, If-Match" : "Authorization",
@@ -66,6 +95,7 @@ export async function handleAccountEnvironments(
       },
     );
   }
+  if (rotationFor) return rotateChannelKey(request, db, rotationFor);
   if (
     id
       ? request.method !== "DELETE" && request.method !== "PATCH"
@@ -122,7 +152,11 @@ export async function handleAccountEnvironments(
       quota,
       environments: rows.map((row) => {
         const status = statusById.get(row.environmentId);
-        return {
+        const certificate =
+          !row.unlinking && row.channelKeyCertificate
+            ? channelKeyCertificateSchema.safeParse(parseJson(row.channelKeyCertificate))
+            : undefined;
+        const environment: AccountEnvironments["environments"][number] = {
           id: row.environmentId,
           name: row.name ?? row.environmentId.slice(0, 8),
           publicKey: row.publicKey,
@@ -132,6 +166,8 @@ export async function handleAccountEnvironments(
           lastSeenAt: status?.lastSeenAt === null || !status ? null : new Date(status.lastSeenAt),
           generation: row.generation,
         };
+        if (certificate?.success) environment.channelKeyCertificate = certificate.data;
+        return environment;
       }),
     };
     return Response.json(body, { headers: { ...headers, "Cache-Control": "no-store" } });
@@ -139,7 +175,7 @@ export async function handleAccountEnvironments(
 
   const parsed = environmentLinkRequestSchema.safeParse(await readJsonBody(request, MAX_BODY));
   if (!parsed.success) return failure({ error: "invalid_request" }, 400, headers);
-  const { environmentId, publicKey, name, proof } = parsed.data;
+  const { environmentId, publicKey, name, proof, channelKeyCertificate } = parsed.data;
   const proven = await verifyEnvironmentLinkProof({
     serviceOrigin: config.serviceOrigin,
     accountId,
@@ -147,12 +183,22 @@ export async function handleAccountEnvironments(
     publicKey,
     proof,
   });
-  if (!proven) return failure({ error: "invalid_proof" }, 400, headers);
+  if (
+    !proven ||
+    (channelKeyCertificate &&
+      !(await verifyChannelKeyCertificate(channelKeyCertificate, {
+        environmentId,
+        identityPin: publicKey,
+      })))
+  ) {
+    return failure({ error: "invalid_proof" }, 400, headers);
+  }
   const result = await linkEnvironment(db, {
     accountId,
     environmentId,
     publicKey,
     name,
+    ...(channelKeyCertificate && { channelKeyCertificate }),
     quota,
     accountCanLink: accountAcceptsRegistration(db, accountId),
   });

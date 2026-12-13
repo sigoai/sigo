@@ -88,7 +88,12 @@ const CHECKS = {
   },
   "test-browser": {
     prerequisites: ["turbo:terminal-browser-build", "playwright:chromium", "playwright:webkit"],
-    packages: ["@sigo/terminal-renderer", "@sigo/terminal-view", "@sigo/terminal-vt"],
+    packages: [
+      "@sigo/secure-channel",
+      "@sigo/terminal-renderer",
+      "@sigo/terminal-view",
+      "@sigo/terminal-vt",
+    ],
   },
   "gallery-linux": {
     prerequisites: [
