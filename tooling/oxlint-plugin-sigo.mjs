@@ -15,7 +15,7 @@
 //   (ADR-0057, logic in test-double-rule.mjs).
 // - terminology: block names retired by the Workspace / Space / Document rename (ADR-0056; logic and allowlists in
 //   terminology-rule.mjs).
-// - sqlite-reader: production SQLite reads go through openSqliteReader (ADR-0066, logic in sqlite-reader-rule.mjs).
+// - sqlite-reader: production SQLite reads go through openSqliteReader (ADR-0068, logic in sqlite-reader-rule.mjs).
 import { relative, sep } from "node:path";
 
 import { boundaryRule } from "./boundaries.mjs";

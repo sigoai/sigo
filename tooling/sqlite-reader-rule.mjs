@@ -1,4 +1,4 @@
-// sqlite-reader (ADR-0066): production code opens SQLite for reading through `openSqliteReader`
+// sqlite-reader (ADR-0068): production code opens SQLite for reading through `openSqliteReader`
 // from `@sigo/sqlite-store`. The compiled Bun runtime cannot open a closed WAL database read-only
 // once its sidecar files are gone, which once kept the Host daemon from starting. Unit tests live
 // in tooling/tests/sqlite-reader-rule.test.mjs.
@@ -34,7 +34,7 @@ export const sqliteReaderRule = {
     schema: [],
     messages: {
       readOnly:
-        "Open SQLite for reads with openSqliteReader from @sigo/sqlite-store; read-only mode cannot open a closed WAL database in Bun (ADR-0066).",
+        "Open SQLite for reads with openSqliteReader from @sigo/sqlite-store; read-only mode cannot open a closed WAL database in Bun (ADR-0068).",
     },
   },
   create(context) {

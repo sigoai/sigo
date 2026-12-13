@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { z } from "zod";
 
-/** Owner-only record of the managed Host daemon's latest start (ADR-0066). */
+/** Owner-only record of the managed Host daemon's latest start (ADR-0068). */
 export const STARTUP_HEALTH_FILE = "daemon-health.json";
 
 export interface StartupServing {

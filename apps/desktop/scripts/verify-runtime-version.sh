@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fail packaging unless the bundled Host daemon runtime carries the Desktop release version (ADR-0066).
+# Fail packaging unless the bundled Host daemon runtime carries the Desktop release version (ADR-0068).
 set -euo pipefail
 
 runtime=${1:?Usage: verify-runtime-version.sh <runtime> <version>}

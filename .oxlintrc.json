@@ -91,7 +91,7 @@
     "sigo/no-test-doubles": "error",
     // Block names retired by the Workspace / Space / Document rename (ADR-0056); allowlists in tooling/terminology-rule.mjs.
     "sigo/terminology": "error",
-    // ADR-0066: open SQLite for reads with openSqliteReader; Bun cannot open a closed WAL database read-only.
+    // ADR-0068: open SQLite for reads with openSqliteReader; Bun cannot open a closed WAL database read-only.
     "sigo/sqlite-reader": "error",
     "react/exhaustive-deps": "error",
     // Disabled: web and mobile use the automatic react-jsx runtime without React in scope.

@@ -181,7 +181,7 @@ export async function createBotRuntime(deps: BotRuntimeDeps): Promise<BotRuntime
     vault: connectorVault,
     environmentId,
   });
-  // A credential this vault cannot read affects only its own connection (ADR-0066).
+  // A credential this vault cannot read affects only its own connection (ADR-0068).
   const unreadable = connectorStore.quarantineUnreadableConnections(Date.now());
   if (unreadable > 0)
     console.error(`${unreadable} connector connection(s) need to be reconnected on this computer.`);

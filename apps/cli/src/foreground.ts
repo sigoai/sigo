@@ -63,7 +63,7 @@ function describeCore(report: CoreReport): string {
 
 /**
  * Record a managed start failure and hold the process before it exits, so repeated failures back
- * off instead of restarting at the service manager's fixed throttle (ADR-0066). A stop or restart
+ * off instead of restarting at the service manager's fixed throttle (ADR-0068). A stop or restart
  * request ends the wait immediately.
  */
 async function backOffAfterFailure(
