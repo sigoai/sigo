@@ -65,7 +65,7 @@ const WORKSPACE_CONSUMERS = [
   /^packages\/commands\/src\/owner\.ts$/,
   /^apps\/server\/src\/(?:api|index|schema)\.ts$/,
   /^apps\/self-host\/src\/index\.ts$/,
-  /^apps\/desktop\/src\/(?:deep-links|main)\.ts$/,
+  /^apps\/desktop\/src\/(?:deep-links|main|records-handshake|terminal-records)\.ts$/,
   /^apps\/cli\/src\/(?:app|contract|account|completion|foreground|resource-web|task-command|workspace-.+)\.ts$/,
   /^apps\/host-daemon\/src\/workspace-replica(?:-.+)?\.ts$/,
   /^apps\/web\/src\/routes\/(?:index|join\.\$token)\.tsx$/,
@@ -178,7 +178,17 @@ export function stringViolation(path, text) {
   if (typeof text !== "string" || text.length === 0 || !inScope(path)) return null;
   if (LEGACY_ROUTE.test(text)) return LEGACY_ROUTE_REASON;
   if (UI_COPY_SCOPE.test(path)) {
-    for (const { pattern, reason } of UI_COPY_RULES) if (pattern.test(text)) return reason;
+    for (const { pattern, reason } of UI_COPY_RULES) {
+      // ADR-0064 adds Projects to shared Workspaces; the local workbench's unit remains Space.
+      if (
+        pattern.source === "\\bProjects\\b" &&
+        /^apps\/web\/src\/features\/(?:workspaces\/|tasks\/(?:workspace-task-bar-controls|workspace-tasks-sync-context)\.tsx$)/.test(
+          path,
+        )
+      )
+        continue;
+      if (pattern.test(text)) return reason;
+    }
   }
   const schema = DRIZZLE_SCHEMA.test(path);
   if (schema || path.startsWith("contexts/workspaces/")) {

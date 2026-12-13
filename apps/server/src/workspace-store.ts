@@ -18,6 +18,7 @@ import {
   createWorkspaceDocumentsModule,
   readWorkspaceRosterSnapshot,
   WorkspaceStoreKernel,
+  WorkspaceStoreError,
   workspaceSyncRouter,
   type WorkspaceAlarmScheduler,
   createProjectsWorkspaceModule,
@@ -146,6 +147,10 @@ export class WorkspaceStore extends DurableObject<WorkspaceStoreBindings> {
     return defaultWorkspaceContentModules(env);
   }
 
+  protected now(): number {
+    return Date.now();
+  }
+
   constructor(ctx: DurableObjectState, env: WorkspaceStoreBindings) {
     super(ctx, env);
     const store = openDurableObjectSqliteStore(adaptStorage(ctx.storage));
@@ -153,6 +158,7 @@ export class WorkspaceStore extends DurableObject<WorkspaceStoreBindings> {
     this.kernel = new WorkspaceStoreKernel({
       store,
       modules: this.contentModules(env),
+      now: () => this.now(),
       alarmScheduler: createAlarmScheduler(ctx.storage),
       onBroadcastChanges: (changes, excludeSocketId) => {
         for (const ws of this.ctx.getWebSockets()) {
@@ -308,12 +314,18 @@ export class WorkspaceStore extends DurableObject<WorkspaceStoreBindings> {
     readonly expectedRosterVersion?: number | undefined;
   }): Promise<string> {
     await this.ensureReady(input.workspaceId, input.expectedRosterVersion);
-    const result = await this.kernel.query({
-      accountId: input.accountId,
-      type: input.type,
-      payload: JSON.parse(input.payloadJson) as unknown,
-    });
-    return JSON.stringify(result ?? null);
+    try {
+      const result = await this.kernel.query({
+        accountId: input.accountId,
+        type: input.type,
+        payload: JSON.parse(input.payloadJson) as unknown,
+      });
+      return JSON.stringify(result ?? null);
+    } catch (error) {
+      // Preserve a missing or inaccessible candidate across the Durable Object RPC boundary.
+      if (error instanceof WorkspaceStoreError && error.code === "NOT_FOUND") return "null";
+      throw error;
+    }
   }
 
   /** Query member role and canonical key for peer DOs (e.g. `CollabRoom` in SIGO-651). */

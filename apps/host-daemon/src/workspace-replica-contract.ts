@@ -9,6 +9,8 @@ import {
   taskPrioritySchema,
   taskRowSchema,
   taskStatusRowSchema,
+  taskViewProjectContextFields,
+  type TaskContext,
   updateTaskInputSchema,
   type CommentTaskInput,
   type CreateTaskInput,
@@ -28,10 +30,15 @@ import {
   type WorkspaceDocument,
   type WorkspaceDocumentListItem,
   CREATE_PROJECT_MUTATION,
+  DELETE_PROJECT_MUTATION,
+  RESTORE_PROJECT_MUTATION,
   UPDATE_PROJECT_MUTATION,
   createProjectInputSchema,
+  projectLifecycleInputSchema,
   updateProjectInputSchema,
   workspaceProjectSchema,
+  projectProgressSchema,
+  type ProjectProgress,
   type CreateProjectInput,
   type UpdateProjectInput,
   type WorkspaceProject,
@@ -83,6 +90,10 @@ export type ReplicaMutation = { mutationId: string } & (
   | { type: typeof CREATE_DOCUMENT_MUTATION; payload: CreateDocumentInput }
   | { type: typeof CREATE_PROJECT_MUTATION; payload: CreateProjectInput }
   | { type: typeof UPDATE_PROJECT_MUTATION; payload: UpdateProjectInput }
+  | {
+      type: typeof DELETE_PROJECT_MUTATION | typeof RESTORE_PROJECT_MUTATION;
+      payload: { id: string };
+    }
 );
 
 export const replicaMutationSchema: z.ZodType<ReplicaMutation> = z.discriminatedUnion("type", [
@@ -115,6 +126,16 @@ export const replicaMutationSchema: z.ZodType<ReplicaMutation> = z.discriminated
     mutationId: z.uuid(),
     type: z.literal(UPDATE_PROJECT_MUTATION),
     payload: updateProjectInputSchema,
+  }),
+  z.strictObject({
+    mutationId: z.uuid(),
+    type: z.literal(DELETE_PROJECT_MUTATION),
+    payload: projectLifecycleInputSchema,
+  }),
+  z.strictObject({
+    mutationId: z.uuid(),
+    type: z.literal(RESTORE_PROJECT_MUTATION),
+    payload: projectLifecycleInputSchema,
   }),
 ]);
 
@@ -180,7 +201,7 @@ export const workspaceReplicaRequest: z.ZodType<WorkspaceReplicaRequest> = z.dis
       ...accountCredential.shape,
       action: z.literal("project_view"),
       id: workspaceIdSchema,
-      reference: z.string().trim().min(1).max(120),
+      reference: z.string().trim().min(1).max(256),
     }),
     z.strictObject({
       ...accountCredential.shape,
@@ -235,6 +256,8 @@ export type ReplicaTasksRead =
       task: TaskRow;
       status: TaskStatusRow | null;
       comments?: TaskComment[] | undefined;
+      project?: TaskContext["project"] | undefined;
+      contentTrust?: TaskContext["contentTrust"] | undefined;
       cache: ReplicaAge;
     };
 
@@ -249,7 +272,13 @@ export type ReplicaDocumentsRead =
 
 export type ReplicaProjectsRead =
   | { type: "project_list"; workspace: Workspace; projects: WorkspaceProject[]; cache: ReplicaAge }
-  | { type: "project_view"; workspace: Workspace; project: WorkspaceProject; cache: ReplicaAge };
+  | {
+      type: "project_view";
+      workspace: Workspace;
+      project: WorkspaceProject;
+      progress?: ProjectProgress | undefined;
+      cache: ReplicaAge;
+    };
 
 export type WorkspaceReplicaReply =
   | {
@@ -286,6 +315,7 @@ export const workspaceReplicaReply: z.ZodType<WorkspaceReplicaReply> = z.discrim
       task: taskRowSchema,
       status: taskStatusRowSchema.nullable(),
       comments: z.array(taskCommentSchema).optional(),
+      ...taskViewProjectContextFields,
       cache: workspaceReplicaAge,
     }),
     z.strictObject({
@@ -310,6 +340,7 @@ export const workspaceReplicaReply: z.ZodType<WorkspaceReplicaReply> = z.discrim
       type: z.literal("project_view"),
       workspace: workspaceSchema,
       project: workspaceProjectSchema,
+      progress: projectProgressSchema.optional(),
       cache: workspaceReplicaAge,
     }),
     z.discriminatedUnion("queued", [

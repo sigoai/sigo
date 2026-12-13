@@ -57,6 +57,12 @@ body{margin:0}
           <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25" fill="none" stroke-width="1.5" style="stroke: var(--fg-subtle)"></circle></svg>
           Planned
         </button>
+        <sc-if value="{{showProject}}" hint-placeholder-val="{{ false }}">
+          <button type="button" aria-haspopup="menu" aria-label="Project: Payments v2" style="{{chip}}">
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-on-tile-1)"><path d="M2.5 4.5h11v7h-11zM2.5 7h11"></path></svg>
+            Payments v2
+          </button>
+        </sc-if>
         <button type="button" aria-haspopup="menu" aria-label="Priority: {{priorityText}}" style="{{chip}}">
           <sc-if value="{{hasPriority}}" hint-placeholder-val="{{ true }}">
             <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" style="color: var(--fg-muted)"><rect x="2" y="9" width="3" height="5" rx="1" fill="currentColor"></rect><rect x="6.5" y="5.5" width="3" height="8.5" rx="1" fill="currentColor"></rect><rect x="11" y="2" width="3" height="12" rx="1" fill="currentColor" opacity=".3"></rect></svg>
@@ -116,7 +122,7 @@ body{margin:0}
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["blank","filled","create-more","draft-restored"],"default":"filled"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["blank","filled","create-more","draft-restored","project"],"default":"filled"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'light';
@@ -124,6 +130,7 @@ class Component extends DCLogic {
     // draft-restored reopens the dialog with the draft kept on this device; create-more shows the dialog cleared right after a create
     const filled = state === 'filled' || state === 'draft-restored';
     const createMore = state === 'create-more';
+    const showProject = state === 'project';
     const line = (text, o = {}) => ({ text, isItem: !!o.item, style: 'display: flex; align-items: flex-start; gap: 10px; min-height: 20px;' + (o.item ? ' padding-left: 2px;' : '') + (o.placeholder ? ' color: var(--fg-subtle);' : '') });
     const descriptionLines = filled
       ? [
@@ -141,7 +148,7 @@ class Component extends DCLogic {
     const labels = filled ? [{ dot: dot('var(--label-red)') }, { dot: dot('var(--label-teal)') }] : [];
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop',
-      listState: createMore ? 'pending-number' : 'all', justCreated: createMore, restored: state === 'draft-restored', createMoreOn: String(createMore),
+      showProject, listState: showProject ? 'project-filter' : createMore ? 'pending-number' : 'all', justCreated: createMore, restored: state === 'draft-restored', createMoreOn: String(createMore),
       switchTrack: 'width: 26px; height: 16px; box-sizing: border-box; padding: 2px; display: flex; justify-content: ' + (createMore ? 'flex-end' : 'flex-start') + '; border-radius: var(--radius-capsule); background: ' + (createMore ? 'var(--fill-switch-on)' : 'var(--fill-switch-off)') + ';',
       switchThumb: 'display: block; width: 12px; height: 12px; border-radius: var(--radius-capsule); background: var(--fill-switch-thumb);',
       descriptionLines, labels, noLabels: !filled,

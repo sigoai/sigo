@@ -93,16 +93,19 @@ export function createCollabRoomsWorkspaceModule(deps: {
           entityType: event.entityType,
           entityId: event.entityId,
         });
-        await Promise.allSettled(
-          rooms.map((room) =>
-            collabRooms
+        const results = await Promise.allSettled(
+          rooms.map(async (room) => {
+            await collabRooms
               .getByName(formatCollabRoomObjectName(ctx.workspaceId, room.roomId))
-              .purgeStorage(),
-          ),
+              .purgeStorage();
+            ctx.rooms.unregister(room.roomId);
+          }),
         );
-        for (const room of rooms) {
-          ctx.rooms.unregister(room.roomId);
-        }
+        const failures = results.flatMap((result) =>
+          result.status === "rejected" ? [result.reason] : [],
+        );
+        if (failures.length > 0)
+          throw new AggregateError(failures, "Could not purge entity rooms.");
         const revisions = createCollabRevisionStore(ctx.store, cloudStorage);
         await revisions.purgeEntityRevisions(event.entityType, event.entityId);
       },

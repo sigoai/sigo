@@ -10,7 +10,10 @@ import {
 import type { MutationOutcome } from "./workspace-replica-outbox.ts";
 import type { WorkspaceReplicaScope, WorkspaceReplicaStore } from "./workspace-replica-store.ts";
 
-function rejection(error: unknown): (MutationOutcome & { status: "rejected" }) | undefined {
+function rejection(
+  error: unknown,
+  type: string,
+): (MutationOutcome & { status: "rejected" }) | undefined {
   if (!(error instanceof ORPCError)) return;
   if (error.code === "UNAUTHORIZED") return { status: "rejected", code: "sign_in_required" };
   if (
@@ -23,7 +26,11 @@ function rejection(error: unknown): (MutationOutcome & { status: "rejected" }) |
       "CONFLICT",
     ].includes(error.code)
   )
-    return { status: "rejected", code: "usage" };
+    return {
+      status: "rejected",
+      code: "usage",
+      ...(type.startsWith("projects.") && { message: error.message.slice(0, 512) }),
+    };
 }
 
 export function startWorkspaceOutbox(options: {
@@ -86,7 +93,7 @@ export function startWorkspaceOutbox(options: {
         retry = 250;
       } catch (error) {
         if (signal.aborted) return;
-        const denied = rejection(error);
+        const denied = rejection(error, entry.mutation.type);
         if (denied) {
           store.finishMutation(scope, entry, denied);
           retry = 250;

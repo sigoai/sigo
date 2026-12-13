@@ -105,6 +105,8 @@ export interface WorkspaceSyncOutboxStorageAdapter {
 
 export interface WorkspaceSyncPersistedState {
   readonly seq: number;
+  /** Collections included in the snapshot before overlaying any later deltas. */
+  readonly snapshotCollections?: readonly string[] | undefined;
   readonly workspaceKey: string;
   readonly role?: WorkspaceRole | null | undefined;
   readonly collections: Readonly<Record<string, readonly Record<string, unknown>[]>>;
@@ -384,6 +386,7 @@ export function createIndexedDbWorkspaceStorage(
         }
       }
 
+      const snapshotCollections = Object.keys(collections);
       // Overlay incremental deltas (and remain backward-compatible with legacy per-row records).
       if (rawRows.length > 0) {
         const mapsByCollection = new Map<string, Map<string, Record<string, unknown>>>();
@@ -419,6 +422,7 @@ export function createIndexedDbWorkspaceStorage(
 
       return {
         seq: parsedState.data.seq,
+        snapshotCollections,
         workspaceKey: parsedState.data.workspaceKey,
         ...(parsedState.data.role !== undefined && { role: parsedState.data.role }),
         collections,

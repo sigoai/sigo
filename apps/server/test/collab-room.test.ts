@@ -21,6 +21,7 @@ import {
   COLLAB_MAX_STATE_BYTES,
   COLLAB_ROOM_PROTOCOL,
   collabRoomPath,
+  formatProjectBriefRoomId,
   formatTaskDescriptionRoomId,
 } from "@sigo/collab/schema";
 import { TASK_SYNC_COLLECTIONS, tasksCollectionDescriptor } from "@sigo/tasks/client";
@@ -28,9 +29,15 @@ import { CREATE_TASK_MUTATION } from "@sigo/tasks/contract";
 import {
   defineWorkspaceCollection,
   openWorkspaceSyncSession,
+  projectsCollectionDescriptor,
   type WorkspaceSyncConnectWebSocket,
   type WorkspaceSyncWebSocket,
 } from "@sigo/workspaces/client";
+import {
+  CREATE_PROJECT_MUTATION,
+  DELETE_PROJECT_MUTATION,
+  RESTORE_PROJECT_MUTATION,
+} from "@sigo/workspaces/contract";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 
@@ -262,6 +269,158 @@ async function roomHasStoredState(
 }
 
 describe("CollabRoom collaborative rich-text kernel (Seam 1)", () => {
+  it("syncs, restores, and retries purging the collaborative Project brief", async () => {
+    const service = await startService({ collabHost: true });
+    activeService = service;
+    const db = await service.d1();
+    const alice = await createTestAccount(db, { name: "Alice", email: "alice@example.com" });
+    const bob = await createTestAccount(db, { name: "Bob", email: "bob@example.com" });
+    const workspace = await createWorkspaceViaApi(service, alice.sessionToken, {
+      name: "Payments",
+      key: "PAY",
+    });
+    await joinMemberViaInviteLink(service, alice.sessionToken, bob.sessionToken, workspace.id);
+
+    const projectId = crypto.randomUUID();
+    const roomId = formatProjectBriefRoomId(projectId);
+    const sync = openWorkspaceSyncSession({
+      workspaceId: workspace.id,
+      serviceOrigin: service.origin.origin,
+      getToken: () => alice.sessionToken,
+      collections: [projectsCollectionDescriptor],
+      connectWebSocket: createMiniflareSyncConnector(service),
+      fetch: createMiniflareFetch(service),
+    });
+
+    const currentRooms = async () => {
+      const response = await service.fetch(`/__test/list-rooms?workspaceId=${workspace.id}`);
+      expect(response.status).toBe(200);
+      return z
+        .object({ rooms: z.array(z.object({ roomId: z.string() })) })
+        .parse(await response.json()).rooms;
+    };
+    const editor = (
+      account: typeof alice,
+      persistence: ReturnType<typeof createIndexedDbCollabPersistence>,
+    ) =>
+      openCollabDocument({
+        workspaceId: workspace.id,
+        roomId,
+        serviceOrigin: service.origin.origin,
+        getToken: () => account.sessionToken,
+        user: { name: account === alice ? "Alice" : "Bob", accountId: account.accountId },
+        persistence,
+        connectWebSocket: createMiniflareCollabConnector(service, {
+          origin: service.webOrigin,
+          useSubprotocolOnly: true,
+        }),
+      });
+    const alicePersistence = createIndexedDbCollabPersistence("sigo-project-brief-alice");
+    const bobPersistence = createIndexedDbCollabPersistence("sigo-project-brief-bob");
+    let a: ReturnType<typeof editor> | undefined;
+    let b: ReturnType<typeof editor> | undefined;
+    try {
+      await sync.ready;
+      await sync.mutate({
+        mutationId: "create-project",
+        type: CREATE_PROJECT_MUTATION,
+        payload: { id: projectId, name: "Payments v2", briefMarkdown: "## Goal" },
+      });
+      const project = () => sync.getCollection(projectsCollectionDescriptor).get(projectId);
+      await expect.poll(() => project()?.briefMarkdown).toBe("## Goal");
+      expect(await currentRooms()).toEqual([]);
+
+      const firstEditor = editor(alice, alicePersistence);
+      a = firstEditor;
+      await firstEditor.synced;
+      expect(firstEditor.getMarkdown()).toBe("## Goal");
+      expect(await currentRooms()).toEqual([{ roomId }]);
+
+      const secondEditor = editor(bob, bobPersistence);
+      b = secondEditor;
+      await secondEditor.synced;
+      firstEditor.setLocalSelection({ anchor: 1, head: 3 });
+      await expect
+        .poll(() =>
+          secondEditor
+            .getRemoteStates()
+            .some(
+              ({ user, cursor }) =>
+                user?.name === "Alice" && cursor?.anchor === 1 && cursor.head === 3,
+            ),
+        )
+        .toBe(true);
+
+      firstEditor.setOnline(false);
+      firstEditor.appendParagraph("Alice worked offline.");
+      await firstEditor.flushPersistence();
+      secondEditor.appendParagraph("Bob worked online.");
+      firstEditor.setOnline(true);
+
+      await expect.poll(() => firstEditor.getMarkdown()).toContain("Bob worked online.");
+      await expect.poll(() => secondEditor.getMarkdown()).toContain("Alice worked offline.");
+      expect(firstEditor.getMarkdown()).toBe(secondEditor.getMarkdown());
+      await expect.poll(() => project()?.briefMarkdown).toBe(firstEditor.getMarkdown());
+      const lifecycle = (type: string, mutationId: string) =>
+        sync.mutate({ mutationId, type, payload: { id: projectId } });
+      await lifecycle(DELETE_PROJECT_MUTATION, "delete-project");
+      await expect.poll(() => secondEditor.getStatus()).toBe("disconnected");
+      const connectToDeleted = await service.dispatchApi(collabRoomPath(workspace.id, roomId), {
+        headers: { Upgrade: "websocket", Authorization: `Bearer ${alice.sessionToken}` },
+      });
+      expect(connectToDeleted.status).toBe(404);
+      expect(await roomHasStoredState(service, workspace.id, roomId)).toBe(true);
+
+      await lifecycle(RESTORE_PROJECT_MUTATION, "restore-project");
+      await firstEditor.destroy();
+      await secondEditor.destroy();
+      a = editor(alice, alicePersistence);
+      await a.synced;
+      expect(a.getMarkdown()).toContain("Bob worked online.");
+      await a.destroy();
+      a = undefined;
+      b = undefined;
+
+      await lifecycle(DELETE_PROJECT_MUTATION, "delete-project-for-purge");
+      const failNext = await service.fetch(
+        `/__test/fail-next-room-purge?workspaceId=${workspace.id}&roomId=${encodeURIComponent(roomId)}`,
+        { method: "POST" },
+      );
+      expect(failNext.status).toBe(200);
+      const advanceAlarm = async (ms: number) => {
+        const response = await service.fetch(
+          `/__test/advance-alarm?workspaceId=${workspace.id}&ms=${ms}`,
+          { method: "POST" },
+        );
+        expect(response.status).toBe(200);
+      };
+      await advanceAlarm(30 * 24 * 60 * 60 * 1000);
+      await expect.poll(project).toBeUndefined();
+      expect(await currentRooms()).toEqual([{ roomId }]);
+      expect(await roomHasStoredState(service, workspace.id, roomId)).toBe(true);
+      await expect(
+        sync.mutate({
+          mutationId: "reuse-project-id-during-purge",
+          type: CREATE_PROJECT_MUTATION,
+          payload: { id: projectId, name: "Another Project" },
+        }),
+      ).rejects.toMatchObject({
+        code: "CONFLICT",
+        message: "That Project ID is still being purged.",
+      });
+
+      await advanceAlarm(60_000);
+      expect(await currentRooms()).toEqual([]);
+      expect(await roomHasStoredState(service, workspace.id, roomId)).toBe(false);
+    } finally {
+      sync.close();
+      await a?.destroy();
+      await b?.destroy();
+      await alicePersistence.clearAll();
+      await bobPersistence.clearAll();
+    }
+  });
+
   it("merges concurrent edits, offline edits on reconnect, and broadcasts awareness cursors/selections/names", async () => {
     const service = await startService({ collabHost: true });
     activeService = service;

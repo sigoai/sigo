@@ -138,7 +138,10 @@ test.describe("Command palette: remaining item kinds (SIGO-739)", () => {
         "Payments · In progress",
       );
       await search.press("Enter");
-      await expect(page).toHaveURL(new RegExp(`project=${checkout}`));
+      const shortId = checkout.replaceAll("-", "").slice(0, 12);
+      await expect(page).toHaveURL(
+        (url) => url.searchParams.get("project") === `checkout-overhaul-${shortId}`,
+      );
       await expect(page.getByRole("heading", { name: "Checkout overhaul" })).toBeVisible({
         timeout: 15_000,
       });

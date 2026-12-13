@@ -3,6 +3,7 @@ import {
   CREATE_DOCUMENT_MUTATION,
   DOCUMENTS_COLLECTION,
   createDocumentResultSchema,
+  createWorkspaceDocument,
   workspaceDocumentListItemSchema,
   workspaceDocumentSchema,
   type Workspace,
@@ -26,20 +27,11 @@ function queuedDocuments(
   if (workspace.role === "guest") return documents;
   for (const entry of mutationOverlay(tx, scope, workspace.id, sequence)) {
     if (entry.mutation.type !== CREATE_DOCUMENT_MUTATION) continue;
-    const { id, title, parentId } = entry.mutation.payload;
+    const input = entry.mutation.payload;
     const confirmed = createDocumentResultSchema.safeParse(entry.result);
     documents.set(
-      id,
-      confirmed.success
-        ? confirmed.data.document
-        : {
-            id,
-            title,
-            parentId: parentId ?? null,
-            markdown: "",
-            createdAt: entry.queued_at,
-            updatedAt: entry.queued_at,
-          },
+      input.id,
+      confirmed.success ? confirmed.data.document : createWorkspaceDocument(input, entry.queued_at),
     );
   }
   return documents;

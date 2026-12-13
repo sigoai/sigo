@@ -3,7 +3,7 @@
 # Desktop · New Project (DeskNewProject)
 
 - Source: [DeskNewProject.dc.html](../DeskNewProject.dc.html)
-- Source hash: `sha256:4019faefd72e3e18`
+- Source hash: `sha256:ce15f2472942b573`
 - Page title: Desktop · New Project
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,31 +17,35 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | blank / filled / repositories | "filled" |
+| `state` | enum | default / filled / appearance-picker / repository-suggestions | "default" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=blank / filled / repositories, platform=desktop | desktop | not-started | 0 |
-| state=blank / filled / repositories, platform=web | web | not-started | 0 |
+| state=default / filled / appearance-picker / repository-suggestions, platform=desktop | desktop | partial | 0 |
+| state=default / filled / appearance-picker / repository-suggestions, platform=web | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskNewProject` into `docs/design/export/DeskNewProject/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| platform=desktop, state=blank | dark | `DeskNewProject/platform-desktop__state-blank.dark.png` |
-| platform=desktop, state=blank | light | `DeskNewProject/platform-desktop__state-blank.light.png` |
+| platform=desktop, state=default | dark | `DeskNewProject/platform-desktop__state-default.dark.png` |
+| platform=desktop, state=default | light | `DeskNewProject/platform-desktop__state-default.light.png` |
 | platform=desktop, state=filled | dark | `DeskNewProject/platform-desktop__state-filled.dark.png` |
 | platform=desktop, state=filled | light | `DeskNewProject/platform-desktop__state-filled.light.png` |
-| platform=desktop, state=repositories | dark | `DeskNewProject/platform-desktop__state-repositories.dark.png` |
-| platform=desktop, state=repositories | light | `DeskNewProject/platform-desktop__state-repositories.light.png` |
-| platform=web, state=blank | dark | `DeskNewProject/platform-web__state-blank.dark.png` |
-| platform=web, state=blank | light | `DeskNewProject/platform-web__state-blank.light.png` |
+| platform=desktop, state=appearance-picker | dark | `DeskNewProject/platform-desktop__state-appearance-picker.dark.png` |
+| platform=desktop, state=appearance-picker | light | `DeskNewProject/platform-desktop__state-appearance-picker.light.png` |
+| platform=desktop, state=repository-suggestions | dark | `DeskNewProject/platform-desktop__state-repository-suggestions.dark.png` |
+| platform=desktop, state=repository-suggestions | light | `DeskNewProject/platform-desktop__state-repository-suggestions.light.png` |
+| platform=web, state=default | dark | `DeskNewProject/platform-web__state-default.dark.png` |
+| platform=web, state=default | light | `DeskNewProject/platform-web__state-default.light.png` |
 | platform=web, state=filled | dark | `DeskNewProject/platform-web__state-filled.dark.png` |
 | platform=web, state=filled | light | `DeskNewProject/platform-web__state-filled.light.png` |
-| platform=web, state=repositories | dark | `DeskNewProject/platform-web__state-repositories.dark.png` |
-| platform=web, state=repositories | light | `DeskNewProject/platform-web__state-repositories.light.png` |
+| platform=web, state=appearance-picker | dark | `DeskNewProject/platform-web__state-appearance-picker.dark.png` |
+| platform=web, state=appearance-picker | light | `DeskNewProject/platform-web__state-appearance-picker.light.png` |
+| platform=web, state=repository-suggestions | dark | `DeskNewProject/platform-web__state-repository-suggestions.dark.png` |
+| platform=web, state=repository-suggestions | light | `DeskNewProject/platform-web__state-repository-suggestions.light.png` |
 
 ## Shared components
 
@@ -49,7 +53,7 @@ State screenshots (run `pnpm design:render DeskNewProject` into `docs/design/exp
 
 ## Token
 
-`--accent`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-on-tile-1`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line-control`, `--line-hair`, `--line-overlay`, `--radius-capsule`, `--radius-inner`, `--radius-panel`, `--radius-tile`, `--surface-card`, `--surface-ground`, `--surface-popover`, `--tile-1`
+`--accent`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-on-tile-`, `--fg-on-tile-1`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line-control`, `--line-hair`, `--line-overlay`, `--radius-capsule`, `--radius-inner`, `--radius-panel`, `--radius-tile`, `--surface-card`, `--surface-ground`, `--surface-popover`, `--tile-`, `--tile-1`
 
 ## Structure
 
@@ -62,9 +66,21 @@ Only semantic elements, control flow (if / each) and component references are ke
   - “New Project”
   - button aria-label=“Close” type=“button”
     - svg
-  - button aria-label=“Icon” type=“button”
+  - button aria-label=“Project icon and color” aria-expanded=“{{appearanceExpanded}}” type=“button”
     - svg
   - input aria-label=“Project name” type=“text” placeholder=“Project name”
+  - if `{{appearanceOpen}}`
+    - div role=“dialog” aria-label=“Project appearance”
+      - div role=“group” aria-label=“Icon”
+        - “Icon”
+        - each `{{icons}}` as `icon`
+          - button aria-label=“{{icon.label}}” aria-pressed=“{{icon.selected}}” type=“button”
+            - svg
+      - div role=“group” aria-label=“Color”
+        - “Color”
+        - each `{{colors}}` as `color`
+          - button aria-label=“{{color.label}}” aria-pressed=“{{color.selected}}” type=“button”
+            - svg
   - input aria-label=“Summary” type=“text” placeholder=“Add a short summary…”
   - if `{{briefFolded}}`
     - button type=“button”
@@ -111,8 +127,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “New Project”
 - “Payments”
 - “Close”
-- “Icon”
+- “Project icon and color”
 - “Project name”
+- “Project appearance”
+- “Icon”
+- “Color”
 - “Summary”
 - “Add a short summary…”
 - “Write a brief: the goal, context, and what is out of scope”
@@ -136,6 +155,16 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Script (default data and state-switched copy)
 
+- “M2.5 4.5h11v7h-11zM2.5 7h11”
+- “Card”
+- “Bolt”
+- “M9 1.75L4 9h4l-1 5.25L12 7H8z”
+- “Flag”
+- “M3.5 14.25V2.25M3.5 2.75h8l-1.75 3 1.75 3h-8”
+- “Forest”
+- “Lagoon”
+- “Rose”
+- “Amber”
 - “Remove”
 - “Used by Instant payouts”
 - “Used by Fraud rules engine”
@@ -144,5 +173,4 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Move card checkout to the new ledger and 3DS2”
 - “Target date”
 - “Dec 19”
-- “M2.5 4.5h11v7h-11zM2.5 7h11”
 - “Paste a repository, like github.com/acme/pay”

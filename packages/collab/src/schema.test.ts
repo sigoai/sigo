@@ -48,6 +48,16 @@ describe("@sigo/collab/schema", () => {
       });
     });
 
+    it("parses a UUID Project brief room and rejects non-UUID IDs", () => {
+      const entityId = "660a1cdc-c11b-4c1f-98ac-ba8c680e45f9";
+      expect(parseCollabRoomId(`project-brief:${entityId}`)).toEqual({
+        entityType: "project",
+        bodyKind: "brief",
+        entityId,
+      });
+      expect(parseCollabRoomId("project-brief:project")).toBeNull();
+    });
+
     it("parses API-origin room WebSocket and revision HTTP routes", () => {
       const roomId = formatTaskDescriptionRoomId("task-42");
       const path = collabRoomPath("ws-abc", roomId);

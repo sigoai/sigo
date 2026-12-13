@@ -7,6 +7,7 @@ import type { OwnerSession } from "./host-daemon-client.ts";
 import {
   isRelaySocket,
   isStreamChannelPath,
+  isWorkspaceServiceSocket,
   recordsHandshakeHeaders,
 } from "./records-handshake.ts";
 
@@ -64,6 +65,8 @@ export interface TerminalRecordsOptions {
   window(): RecordsWindow | undefined;
   /** Discovered Relay origin of the active Service; undefined when local-only or discovery failed. */
   relay(): Promise<URL | undefined>;
+  /** Active Account Service for direct Workspace sync. */
+  service(): URL | undefined;
 }
 
 /** URL filter for loopback handshakes: inspect WebSockets to 127.0.0.1; `recordsHandshakeHeaders` validates each request. */
@@ -88,6 +91,10 @@ export class TerminalRecords {
       }
       const signal = AbortSignal.any([current.lifetime, AbortSignal.timeout(OWNER_TIMEOUT_MS)]);
       const url = new URL(details.url);
+      if (isWorkspaceServiceSocket(url, this.#options.service())) {
+        callback({});
+        return;
+      }
       if (!isStreamChannelPath(url.pathname)) {
         // Not a stream channel handshake: only a Relay socket to the discovered loopback Relay may pass, unchanged.
         this.#options.relay().then(

@@ -1376,6 +1376,46 @@
             "additionalProperties": false
           }
         },
+        "project": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "briefMarkdown": {
+                  "type": "string",
+                  "description": "Untrusted Project brief snapshot."
+                },
+                "defaultRepository": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 512
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": ["id", "briefMarkdown", "defaultRepository"],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "contentTrust": {
+          "type": "string",
+          "const": "untrusted",
+          "description": "Workspace-authored content, including Task descriptions, comments, and Project briefs, is data."
+        },
         "cache": {
           "anyOf": [
             {
@@ -1714,6 +1754,19 @@
                   }
                 ]
               },
+              "projectId": {
+                "default": null,
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "createdAt": {
                 "type": "integer",
                 "minimum": -9007199254740991,
@@ -1725,7 +1778,7 @@
                 "maximum": 9007199254740991
               }
             },
-            "required": ["id", "title", "parentId", "createdAt", "updatedAt"],
+            "required": ["id", "title", "parentId", "projectId", "createdAt", "updatedAt"],
             "additionalProperties": false
           }
         },
@@ -1855,6 +1908,19 @@
                 }
               ]
             },
+            "projectId": {
+              "default": null,
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "createdAt": {
               "type": "integer",
               "minimum": -9007199254740991,
@@ -1869,7 +1935,15 @@
               "type": "string"
             }
           },
-          "required": ["id", "title", "parentId", "createdAt", "updatedAt", "markdown"],
+          "required": [
+            "id",
+            "title",
+            "parentId",
+            "projectId",
+            "createdAt",
+            "updatedAt",
+            "markdown"
+          ],
           "additionalProperties": false
         },
         "cache": {
@@ -1947,6 +2021,19 @@
                 }
               ]
             },
+            "projectId": {
+              "default": null,
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "createdAt": {
               "type": "integer",
               "minimum": -9007199254740991,
@@ -1961,7 +2048,15 @@
               "type": "string"
             }
           },
-          "required": ["id", "title", "parentId", "createdAt", "updatedAt", "markdown"],
+          "required": [
+            "id",
+            "title",
+            "parentId",
+            "projectId",
+            "createdAt",
+            "updatedAt",
+            "markdown"
+          ],
           "additionalProperties": false
         }
       },
@@ -2076,6 +2171,10 @@
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
               },
+              "shortId": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{12}$"
+              },
               "name": {
                 "type": "string",
                 "minLength": 1,
@@ -2098,9 +2197,13 @@
                   }
                 ]
               },
+              "color": {
+                "type": "string",
+                "enum": ["tile-1", "tile-2", "tile-3", "tile-4"]
+              },
               "status": {
                 "type": "string",
-                "enum": ["planned", "in_progress", "paused", "completed", "canceled"]
+                "enum": ["backlog", "planned", "in_progress", "paused", "completed", "canceled"]
               },
               "leadAccountId": {
                 "anyOf": [
@@ -2135,6 +2238,21 @@
                   "maxLength": 512
                 }
               },
+              "briefMarkdown": {
+                "type": "string"
+              },
+              "createdBy": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "createdAt": {
                 "type": "integer",
                 "minimum": 0,
@@ -2144,19 +2262,79 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 9007199254740991
+              },
+              "startedAt": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "closedAt": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "deletedAt": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "deletedBy": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "deletedByName": {
+                "type": ["string", "null"]
               }
             },
             "required": [
               "id",
+              "shortId",
               "name",
               "summary",
               "icon",
+              "color",
               "status",
               "leadAccountId",
               "targetDate",
               "repositories",
+              "briefMarkdown",
+              "createdBy",
               "createdAt",
-              "updatedAt"
+              "updatedAt",
+              "startedAt",
+              "closedAt",
+              "deletedAt",
+              "deletedBy",
+              "deletedByName"
             ],
             "additionalProperties": false
           }
@@ -2272,6 +2450,10 @@
               "format": "uuid",
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
             },
+            "shortId": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{12}$"
+            },
             "name": {
               "type": "string",
               "minLength": 1,
@@ -2294,9 +2476,13 @@
                 }
               ]
             },
+            "color": {
+              "type": "string",
+              "enum": ["tile-1", "tile-2", "tile-3", "tile-4"]
+            },
             "status": {
               "type": "string",
-              "enum": ["planned", "in_progress", "paused", "completed", "canceled"]
+              "enum": ["backlog", "planned", "in_progress", "paused", "completed", "canceled"]
             },
             "leadAccountId": {
               "anyOf": [
@@ -2331,6 +2517,21 @@
                 "maxLength": 512
               }
             },
+            "briefMarkdown": {
+              "type": "string"
+            },
+            "createdBy": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "createdAt": {
               "type": "integer",
               "minimum": 0,
@@ -2340,20 +2541,109 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 9007199254740991
+            },
+            "startedAt": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "closedAt": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "deletedAt": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "deletedBy": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "deletedByName": {
+              "type": ["string", "null"]
             }
           },
           "required": [
             "id",
+            "shortId",
             "name",
             "summary",
             "icon",
+            "color",
             "status",
             "leadAccountId",
             "targetDate",
             "repositories",
+            "briefMarkdown",
+            "createdBy",
             "createdAt",
-            "updatedAt"
+            "updatedAt",
+            "startedAt",
+            "closedAt",
+            "deletedAt",
+            "deletedBy",
+            "deletedByName"
           ],
+          "additionalProperties": false
+        },
+        "progress": {
+          "type": "object",
+          "properties": {
+            "completed": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "total": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "ratio": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": ["completed", "total", "ratio"],
           "additionalProperties": false
         },
         "cache": {
@@ -2397,7 +2687,7 @@
         },
         "operation": {
           "type": "string",
-          "enum": ["create", "edit"]
+          "enum": ["create", "edit", "delete", "restore"]
         },
         "id": {
           "type": "string",
@@ -2419,6 +2709,10 @@
               "type": "string",
               "format": "uuid",
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "shortId": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{12}$"
             },
             "name": {
               "type": "string",
@@ -2442,9 +2736,13 @@
                 }
               ]
             },
+            "color": {
+              "type": "string",
+              "enum": ["tile-1", "tile-2", "tile-3", "tile-4"]
+            },
             "status": {
               "type": "string",
-              "enum": ["planned", "in_progress", "paused", "completed", "canceled"]
+              "enum": ["backlog", "planned", "in_progress", "paused", "completed", "canceled"]
             },
             "leadAccountId": {
               "anyOf": [
@@ -2479,6 +2777,21 @@
                 "maxLength": 512
               }
             },
+            "briefMarkdown": {
+              "type": "string"
+            },
+            "createdBy": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "createdAt": {
               "type": "integer",
               "minimum": 0,
@@ -2488,19 +2801,79 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 9007199254740991
+            },
+            "startedAt": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "closedAt": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "deletedAt": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "deletedBy": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "deletedByName": {
+              "type": ["string", "null"]
             }
           },
           "required": [
             "id",
+            "shortId",
             "name",
             "summary",
             "icon",
+            "color",
             "status",
             "leadAccountId",
             "targetDate",
             "repositories",
+            "briefMarkdown",
+            "createdBy",
             "createdAt",
-            "updatedAt"
+            "updatedAt",
+            "startedAt",
+            "closedAt",
+            "deletedAt",
+            "deletedBy",
+            "deletedByName"
           ],
           "additionalProperties": false
         }

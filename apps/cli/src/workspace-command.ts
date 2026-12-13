@@ -57,7 +57,12 @@ export async function workspaceRequest(context: CliContext, action: WorkspaceOpe
         : code === "sign_in_required"
           ? "sigo login"
           : "sigo workspace list";
-    throw new CliFailure(code, reply.message, next);
+    const projectWrite = action.action === "mutate" && action.mutation.type.startsWith("projects.");
+    throw new CliFailure(
+      code,
+      reply.message.replaceAll(referenceControlCharacters, " "),
+      projectWrite && code === "usage" ? "sigo project list" : next,
+    );
   }
   return reply;
 }

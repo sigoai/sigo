@@ -38,9 +38,7 @@ export function handleSearchTasksQuery(
   }
   const query = prepareQuery(parsed.data.query);
   const hits: WorkspaceTaskHit[] = [];
-  for (const raw of ctx.store.all(
-    "SELECT id, number, title FROM task_items WHERE deleted_at IS NULL",
-  )) {
+  for (const raw of ctx.store.all("SELECT id, number, title FROM tasks WHERE deleted_at IS NULL")) {
     const row = searchRowSchema.parse(raw);
     const identifier = formatTaskIdentifier(ctx.workspaceKey, row.number);
     const match = matchText(query, taskPaletteTitle(identifier, row.title));

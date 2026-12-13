@@ -65,7 +65,6 @@ import {
 } from "./task-undo-stack.ts";
 
 // The replica keeps Tasks plus the Projects and Document titles the Command palette finds (SIGO-739).
-const SYNC_COLLECTIONS = [...TASK_SYNC_COLLECTIONS, ...WORKSPACE_CONTENT_SYNC_COLLECTIONS];
 
 // Workspace-scoped sync session, offline status, per-window Task Undo stack, and non-blocking
 // feedback toasts shared by the Workspace top bar, Task list (SIGO-653), Task detail (SIGO-654),
@@ -97,8 +96,11 @@ export interface WorkspaceTasksContextValue {
   readonly toastNotice: TaskToastNotice | null;
   readonly newTaskOpen: boolean;
   readonly newTaskInitialTitle: string | undefined;
+  readonly newTaskInitialProjectId: string | undefined;
+  readonly taskProjectFilterId: string | undefined;
+  readonly setTaskProjectFilterId: (id: string | undefined) => void;
   readonly setNewTaskOpen: (open: boolean) => void;
-  readonly openNewTask: (initialTitle?: string) => void;
+  readonly openNewTask: (initialTitle?: string, initialProjectId?: string) => void;
   readonly createTask: (input: CreateTaskOptimisticallyInput) => CreateTaskOptimisticallyHandle;
   readonly updateTask: (
     task: TaskRow,
@@ -112,6 +114,7 @@ export interface WorkspaceTasksContextValue {
     workspaceId?: string,
   ) => Promise<ResolvedTask | null>;
   readonly undoLast: () => void;
+  readonly recordWorkspaceUndo: (mutationId: string, label: string, undo: () => void) => void;
   readonly showInfoToast: (message: string) => void;
   readonly dismissToast: () => void;
   readonly getAuthToken: () => Promise<string>;
@@ -124,6 +127,7 @@ export interface WorkspaceTasksContextValue {
 }
 
 const WorkspaceTasksContext = createContext<WorkspaceTasksContextValue | null>(null);
+const workspaceSyncCollections = [...TASK_SYNC_COLLECTIONS, ...WORKSPACE_CONTENT_SYNC_COLLECTIONS];
 
 const TOAST_AUTO_DISMISS_MS = 7_000;
 export const COLLAB_PREFETCH_BATCH_SIZE = 20;
@@ -264,6 +268,13 @@ export function formatMutationRejectionMessage(rejection: WorkspaceMutationRejec
   if (deletedConflict) {
     return `${deletedConflict.identifier} was deleted by ${deletedConflict.deletedByName}`;
   }
+  if (rejection.type.startsWith("projects.")) {
+    if (rejection.code === "GUEST_READ_ONLY")
+      return "Guests can view Projects but cannot edit them.";
+    if (rejection.code === "FORBIDDEN")
+      return "You no longer have permission to edit Projects in this Workspace.";
+    return rejection.reason || "Could not save that Project change.";
+  }
   if (rejection.code === "GUEST_READ_ONLY") {
     return "Guests can view Tasks but cannot edit them.";
   }
@@ -314,6 +325,7 @@ export interface WorkspaceTasksSyncProviderProps {
   readonly resolveTaskIdentifierOverride?:
     | ((identifier: string, workspaceId?: string) => Promise<ResolvedTask | null>)
     | undefined;
+  readonly taskCreationEnabled?: boolean | undefined;
   readonly initialFirstLoad?: boolean | undefined;
   readonly initialProgress?: WorkspaceSyncProgress | null | undefined;
   readonly initialOffline?: boolean | undefined;
@@ -394,6 +406,7 @@ function ActiveWorkspaceTasksSyncProvider({
   onRoleChanged,
   sessionOverride,
   resolveTaskIdentifierOverride,
+  taskCreationEnabled = true,
   initialFirstLoad,
   initialProgress,
   initialOffline,
@@ -410,13 +423,22 @@ function ActiveWorkspaceTasksSyncProvider({
 }) {
   const [newTaskOpen, setNewTaskOpenState] = useState(false);
   const [newTaskInitialTitle, setNewTaskInitialTitle] = useState<string | undefined>(undefined);
+  const [newTaskInitialProjectId, setNewTaskInitialProjectId] = useState<string | undefined>(
+    undefined,
+  );
+  const [projectFilter, setProjectFilter] = useState<{ workspaceId: string; id: string } | null>(
+    null,
+  );
   const [browserOnline, setBrowserOnline] = useState(() =>
     typeof navigator === "undefined" ? true : navigator.onLine,
   );
 
   function setNewTaskOpen(open: boolean) {
     setNewTaskOpenState(open);
-    if (!open) setNewTaskInitialTitle(undefined);
+    if (!open) {
+      setNewTaskInitialTitle(undefined);
+      setNewTaskInitialProjectId(undefined);
+    }
   }
 
   const [store] = useState(() =>
@@ -477,6 +499,7 @@ function ActiveWorkspaceTasksSyncProvider({
   });
 
   const handleRejected = useEffectEvent((rejection: WorkspaceMutationRejection) => {
+    undoStackRef.current.remove(rejection.mutationId);
     showToast({
       kind: "rejected",
       message: formatMutationRejectionMessage(rejection),
@@ -526,7 +549,7 @@ function ActiveWorkspaceTasksSyncProvider({
       };
     }
 
-    if (!service) {
+    if (!serviceOrigin) {
       store.setState({
         workspaceId: null,
         session: null,
@@ -539,12 +562,12 @@ function ActiveWorkspaceTasksSyncProvider({
     }
 
     let cancelled = false;
-    rememberSyncedWorkspaceId(service.origin, workspaceId);
+    rememberSyncedWorkspaceId(serviceOrigin, workspaceId);
     const nextSession = openWorkspaceSyncSession({
       workspaceId,
-      serviceOrigin: service.origin,
-      getToken: createSyncTokenProvider(service, bridge),
-      collections: SYNC_COLLECTIONS,
+      serviceOrigin,
+      getToken: createSyncTokenProvider(new URL(serviceOrigin), bridge),
+      collections: workspaceSyncCollections,
       onProgress: (progress) => {
         if (!cancelled) store.setState({ loadProgress: progress });
       },
@@ -610,7 +633,7 @@ function ActiveWorkspaceTasksSyncProvider({
     initialFirstLoad,
     initialProgress,
     initialToast,
-    service,
+    serviceOrigin,
     sessionOverride,
     store,
     workspaceId,
@@ -757,23 +780,33 @@ function ActiveWorkspaceTasksSyncProvider({
     setActiveWorkspaceTasksBridge({
       workspace,
       session,
-      canMutate,
+      canMutate: canMutate && taskCreationEnabled,
       openNewTask: (initialTitle) => {
-        if (!canMutate) return;
+        if (!canMutate || !taskCreationEnabled) return;
         setNewTaskInitialTitle(initialTitle);
+        setNewTaskInitialProjectId(undefined);
         setNewTaskOpenState(true);
       },
     });
     return () => {
       clearActiveWorkspaceTasksBridge(session);
     };
-  }, [workspace, session, canMutate]);
+  }, [workspace, session, canMutate, taskCreationEnabled]);
+
+  function recordWorkspaceUndo(mutationId: string, label: string, undo: () => void): void {
+    undoStackRef.current.push({ kind: "workspace", mutationId, label, undo });
+    showToast({ kind: "undo", message: label, undoable: true });
+  }
 
   function undoLast(): void {
     if (!canMutate || !session) return;
     const entry = undoStackRef.current.pop();
     if (!entry) return;
     dismissToast();
+    if (entry.kind === "workspace") {
+      entry.undo();
+      return;
+    }
     if (entry.kind === "update") {
       void updateTaskOptimistically(session, entry.revertPatch).confirmed.catch(() => undefined);
       return;
@@ -1040,10 +1073,16 @@ function ActiveWorkspaceTasksSyncProvider({
           toastNotice: activeState.toastNotice,
           newTaskOpen,
           newTaskInitialTitle,
+          newTaskInitialProjectId,
+          taskProjectFilterId:
+            projectFilter?.workspaceId === workspace.id ? projectFilter.id : undefined,
+          setTaskProjectFilterId: (id) =>
+            setProjectFilter(id ? { workspaceId: workspace.id, id } : null),
           setNewTaskOpen,
-          openNewTask: (initialTitle) => {
+          openNewTask: (initialTitle, initialProjectId) => {
             if (!canMutate) return;
             setNewTaskInitialTitle(initialTitle);
+            setNewTaskInitialProjectId(initialProjectId);
             setNewTaskOpenState(true);
           },
           createTask,
@@ -1052,6 +1091,7 @@ function ActiveWorkspaceTasksSyncProvider({
           restoreTask,
           resolveTaskIdentifier,
           undoLast,
+          recordWorkspaceUndo,
           showInfoToast,
           dismissToast,
           getAuthToken,

@@ -5526,6 +5526,34 @@
     {
       "board": "DeskTaskDetail",
       "state": {
+        "state": "project|project-menu|sub-task",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "project|project-menu|sub-task",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Task membership, filters, and creation in a Project"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
         "state": "planned|blocked|running|parent|failed|reviewer|teammate|changes|accepted|offline|menu",
         "platform": "desktop",
         "width": "wide"
@@ -5709,6 +5737,34 @@
       "board": "DeskTaskList",
       "state": {
         "tab": "tasks",
+        "state": "project-filter|project-group",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "project-filter|project-group",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Task membership, filters, and creation in a Project"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
         "state": "mine|all|empty",
         "platform": "desktop"
       },
@@ -5880,6 +5936,32 @@
           "ticket": "SIGO-647"
         }
       ]
+    },
+    {
+      "board": "DeskNewTask",
+      "state": {
+        "state": "project",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/new-task-dialog.tsx#NewTaskDialog"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop"
+    },
+    {
+      "board": "DeskNewTask",
+      "state": {
+        "state": "project",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/new-task-dialog.tsx#NewTaskDialog"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Task membership, filters, and creation in a Project"
     },
     {
       "board": "DeskNewTask",
@@ -6353,9 +6435,9 @@
             "guest": "true|false",
             "platform": "desktop"
           },
-          "what": "Workspace top bar v1 renders only the Tasks tab in the segmented pill; Documents and Designs tabs are omitted.",
-          "reason": "Decision 0124 and SIGO-647 ship Tasks first; Documents and Designs tabs arrive in later milestones.",
-          "ticket": "SIGO-647"
+          "what": "The top bar has Tasks and Projects tabs. Exact Document links display a selected Documents tab.",
+          "reason": "Workspace-wide Documents and Designs destinations are pending.",
+          "ticket": "SIGO-726"
         }
       ]
     },
@@ -6387,97 +6469,287 @@
             "guest": "true|false",
             "platform": "web"
           },
-          "what": "Workspace top bar v1 renders only the Tasks tab in the segmented pill; Documents and Designs tabs are omitted.",
-          "reason": "Decision 0124 and SIGO-647 ship Tasks first; Documents and Designs tabs arrive in later milestones.",
-          "ticket": "SIGO-647"
+          "what": "The top bar has Tasks and Projects tabs. Exact Document links display a selected Documents tab.",
+          "reason": "Workspace-wide Documents and Designs destinations are pending.",
+          "ticket": "SIGO-726"
+        }
+      ]
+    },
+    {
+      "board": "DeskWorkspaceBar",
+      "state": {
+        "tab": "projects",
+        "menu": "closed",
+        "workspace": "payments",
+        "primary": "true|false",
+        "platform": "desktop",
+        "offline": "true|false",
+        "guest": "true|false"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/workspace-task-bar-controls.tsx#WorkspaceTabsPill"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states in Electron @desktop",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "desktop"
+          },
+          "what": "The top bar has Tasks and Projects tabs. Exact Document links display a selected Documents tab.",
+          "reason": "Workspace-wide Documents and Designs destinations are pending.",
+          "ticket": "SIGO-726"
+        }
+      ]
+    },
+    {
+      "board": "DeskWorkspaceBar",
+      "state": {
+        "tab": "projects",
+        "menu": "closed",
+        "workspace": "payments",
+        "primary": "true|false",
+        "platform": "web",
+        "offline": "true|false",
+        "guest": "true|false"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/workspace-task-bar-controls.tsx#WorkspaceTabsPill"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "web"
+          },
+          "what": "The top bar has Tasks and Projects tabs. Exact Document links display a selected Documents tab.",
+          "reason": "Workspace-wide Documents and Designs destinations are pending.",
+          "ticket": "SIGO-726"
         }
       ]
     },
     {
       "board": "DeskProjectList",
       "state": {
-        "state": "list|closed|empty",
+        "state": "list|closed|empty|guest",
         "platform": "desktop"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/project-list.tsx#ProjectList"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states in Electron @desktop"
     },
     {
       "board": "DeskProjectDetail",
       "state": {
-        "tab": "overview|tasks|documents",
-        "done": "true|false",
+        "state": "overview",
         "width": "wide|narrow",
         "platform": "desktop"
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/workspaces/workspace-resource-reader.tsx#WorkspaceResourceReader"
+        "component": "apps/web/src/features/workspaces/projects/project-overview-slot.tsx#ProjectOverviewSlot"
       },
-      "fixture": "manual:verify-desktop",
+      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop",
+      "status": "partial"
+    },
+    {
+      "board": "DeskProjectDetail",
+      "state": {
+        "state": "guest",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/project-overview-slot.tsx#ProjectOverviewSlot"
+      },
+      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop",
+      "status": "partial"
+    },
+    {
+      "board": "DeskProjectDetail",
+      "state": {
+        "state": "tasks",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/project-tasks-slot.tsx#ProjectTasksSlot"
+      },
       "status": "partial",
-      "exceptions": [
-        {
-          "state": { "platform": "desktop" },
-          "what": "The exact Project link renders its overview header, summary, and stored metadata in the Workspace card",
-          "reason": "SIGO-708 provides an authenticated reader that can fill the browser for Accounts without a Computer. Full Project navigation, activity, and editing belong to the Project UI milestone.",
-          "ticket": "SIGO-708"
-        }
-      ]
+      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop"
+    },
+    {
+      "board": "DeskProjectDetail",
+      "state": {
+        "state": "documents",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/project-documents-slot.tsx#ProjectDocumentsSlot"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/project-documents.spec.ts#Project Documents actions and list in Electron @desktop"
+    },
+    {
+      "board": "DeskProjectDetail",
+      "state": {
+        "state": "all-done|all-done-member",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/project-overview-slot.tsx#ProjectCompletionBanner"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop"
+    },
+    {
+      "board": "DeskProjectDetail",
+      "state": {
+        "state": "deleted",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/project-deleted-slot.tsx#ProjectDeletedSlot"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop"
     },
     {
       "board": "DeskNewProject",
       "state": {
-        "state": "blank|filled|repositories",
+        "state": "default|filled|appearance-picker|repository-suggestions",
         "platform": "desktop"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/new-project-dialog.tsx#NewProjectDialog"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states in Electron @desktop"
     },
     {
       "board": "DeskProjectList",
       "state": {
-        "state": "list|closed|empty",
+        "state": "list|closed|empty|guest",
         "platform": "web"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/project-list.tsx#ProjectList"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states"
     },
     {
       "board": "DeskProjectDetail",
       "state": {
-        "tab": "overview|tasks|documents",
-        "done": "true|false",
+        "state": "overview",
         "width": "wide|narrow",
         "platform": "web"
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/workspaces/workspace-resource-reader.tsx#WorkspaceResourceReader"
+        "component": "apps/web/src/features/workspaces/projects/project-overview-slot.tsx#ProjectOverviewSlot"
       },
-      "fixture": "e2e:tooling/tests/cli-web-links.spec.ts#compiled Web links open the exact Workspace, Task, Document, and Project without a linked Computer",
+      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions",
+      "status": "partial"
+    },
+    {
+      "board": "DeskProjectDetail",
+      "state": {
+        "state": "guest",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/project-overview-slot.tsx#ProjectOverviewSlot"
+      },
+      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions",
+      "status": "partial"
+    },
+    {
+      "board": "DeskProjectDetail",
+      "state": {
+        "state": "tasks",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/project-tasks-slot.tsx#ProjectTasksSlot"
+      },
       "status": "partial",
-      "exceptions": [
-        {
-          "state": { "platform": "web" },
-          "what": "The exact Project link renders its overview header, summary, and stored metadata in the Workspace card",
-          "reason": "SIGO-708 provides an authenticated reader that can fill the browser for Accounts without a Computer. Full Project navigation, activity, and editing belong to the Project UI milestone.",
-          "ticket": "SIGO-708"
-        }
-      ]
+      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Task membership, filters, and creation in a Project"
+    },
+    {
+      "board": "DeskProjectDetail",
+      "state": {
+        "state": "documents",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/project-documents-slot.tsx#ProjectDocumentsSlot"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/project-documents.spec.ts#Project Documents can be created, moved with descendants, and opened"
+    },
+    {
+      "board": "DeskProjectDetail",
+      "state": {
+        "state": "all-done|all-done-member",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/project-overview-slot.tsx#ProjectCompletionBanner"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions"
+    },
+    {
+      "board": "DeskProjectDetail",
+      "state": {
+        "state": "deleted",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/project-deleted-slot.tsx#ProjectDeletedSlot"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions"
     },
     {
       "board": "DeskNewProject",
       "state": {
-        "state": "blank|filled|repositories",
+        "state": "default|filled|appearance-picker|repository-suggestions",
         "platform": "web"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/new-project-dialog.tsx#NewProjectDialog"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states"
     },
     {
       "board": "DeskWorkspaceDocuments",
@@ -6493,7 +6765,9 @@
       "status": "partial",
       "exceptions": [
         {
-          "state": { "platform": "desktop" },
+          "state": {
+            "platform": "desktop"
+          },
           "what": "The exact Document link renders the selected title and formatted content in the Workspace card",
           "reason": "SIGO-708 provides an authenticated reader that can fill the browser for Accounts without a Computer. Document tree navigation and editing belong to the Documents UI milestone.",
           "ticket": "SIGO-708"
@@ -6514,7 +6788,9 @@
       "status": "partial",
       "exceptions": [
         {
-          "state": { "platform": "web" },
+          "state": {
+            "platform": "web"
+          },
           "what": "The exact Document link renders the selected title and formatted content in the Workspace card",
           "reason": "SIGO-708 provides an authenticated reader that can fill the browser for Accounts without a Computer. Document tree navigation and editing belong to the Documents UI milestone.",
           "ticket": "SIGO-708"

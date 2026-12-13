@@ -1,0 +1,156 @@
+import { expect, test, type Browser } from "@playwright/test";
+
+import { CREATE_TASK_MUTATION } from "../../contexts/tasks/src/contract.ts";
+import { CREATE_PROJECT_MUTATION } from "../../contexts/workspaces/src/contract.ts";
+import { startProjectAcceptance, type ProjectPlatform } from "./project-acceptance-fixture.ts";
+import { captureProjectDesign } from "./project-design-shots.ts";
+
+async function verifyTaskProjects(browser: Browser, platform: ProjectPlatform) {
+  const fixture = await startProjectAcceptance(browser, platform);
+  try {
+    const { client } = fixture;
+    const paymentsId = "660a1cdc-c11b-4c1f-98ac-ba8c680e45f9";
+    const payoutsId = "770a1cdc-c11b-4c1f-98ac-ba8c680e45f9";
+    await client.mutate({
+      mutationId: crypto.randomUUID(),
+      type: CREATE_PROJECT_MUTATION,
+      payload: {
+        id: paymentsId,
+        name: "Payments v2",
+        status: "planned",
+        icon: "card",
+        color: "tile-3",
+      },
+    });
+    await client.mutate({
+      mutationId: crypto.randomUUID(),
+      type: CREATE_PROJECT_MUTATION,
+      payload: { id: payoutsId, name: "Instant payouts", status: "paused", icon: "bolt" },
+    });
+    const rootTaskId = crypto.randomUUID();
+    for (const payload of [
+      { id: rootTaskId, title: "Fix Safari pay click" },
+      { id: crypto.randomUUID(), title: "Check fees", parentTaskId: rootTaskId },
+      { id: crypto.randomUUID(), title: "Reconcile failed payouts", projectId: payoutsId },
+      { id: crypto.randomUUID(), title: "Update pricing copy" },
+    ]) {
+      await client.mutate({ mutationId: crypto.randomUUID(), type: CREATE_TASK_MUTATION, payload });
+    }
+
+    const page = await fixture.openMember();
+    await page.getByRole("tab", { name: "Tasks", exact: true }).click();
+    await expect(page.getByRole("tab", { name: "Tasks", exact: true })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    const tasksUrl = page.url();
+    const taskLink = (title: string) => page.getByRole("link", { name: new RegExp(title) });
+
+    await taskLink("Fix Safari pay click").click();
+    await page.getByRole("button", { name: "More actions", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Move to Project" }).hover();
+    await page.getByRole("menuitemradio", { name: "Payments v2" }).click();
+    const breadcrumb = page.getByRole("navigation", { name: "Breadcrumb" });
+    await expect(breadcrumb).toContainText(/Payments v2\s*\/\s*PAY-1/);
+    await expect(page.getByRole("button", { name: "Project: Payments v2" })).toBeVisible();
+    await page.getByRole("button", { name: "Status: Planned" }).click();
+    await page.getByRole("menuitem", { name: "In progress" }).click();
+    await expect(page.getByRole("button", { name: "Status: In progress" })).toBeVisible();
+    await captureProjectDesign(page, platform, "DeskTaskDetail", { state: "project" }, [
+      "wide",
+      "narrow",
+    ]);
+    await page.getByRole("button", { name: "More actions", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Move to Project" }).hover();
+    await expect(page.getByRole("menuitemradio", { name: "Payments v2" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    await captureProjectDesign(page, platform, "DeskTaskDetail", { state: "project-menu" }, [
+      "wide",
+      "narrow",
+    ]);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+
+    await page.goto(tasksUrl);
+    await taskLink("Check fees").click();
+    const properties = page.getByRole("complementary", { name: "Properties" });
+    await expect(properties).toContainText("Follows PAY-1");
+    await expect(properties).toContainText("Payments v2");
+    await expect(properties.getByRole("button", { name: /^Project/ })).toHaveCount(0);
+    await captureProjectDesign(page, platform, "DeskTaskDetail", { state: "sub-task" }, [
+      "wide",
+      "narrow",
+    ]);
+
+    await breadcrumb.getByRole("button", { name: "Payments v2", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Status: In progress" })).toBeVisible();
+    await page.getByRole("tab", { name: /^Tasks \d/ }).click();
+    await expect(taskLink("Fix Safari pay click")).toBeVisible();
+    await expect(taskLink("Check fees")).toBeVisible();
+    await expect(taskLink("Reconcile failed payouts")).toHaveCount(0);
+    await captureProjectDesign(page, platform, "DeskProjectDetail", { state: "tasks" }, [
+      "wide",
+      "narrow",
+    ]);
+    await page.getByRole("radio", { name: "Kanban" }).click();
+    await expect(page.getByRole("region", { name: "In progress", exact: true })).toContainText(
+      "Fix Safari pay click",
+    );
+    const planColumn = page.getByRole("region", { name: "Planned", exact: true });
+    const feeCard = planColumn.getByRole("article").filter({ hasText: "Check fees" });
+    const inProgressColumn = page.getByRole("region", { name: "In progress", exact: true });
+    await feeCard.dragTo(inProgressColumn);
+    await expect(inProgressColumn).toContainText("Check fees");
+    await page.getByRole("radio", { name: "List" }).click();
+
+    await page.getByRole("button", { name: "New Task", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "New Task" });
+    await expect(dialog.getByRole("button", { name: "Project: Payments v2" })).toBeVisible();
+    await dialog.getByRole("textbox", { name: "Title" }).fill("Retry ledger posts");
+    await dialog.getByRole("button", { name: /Create Task/ }).click();
+    await expect(taskLink("Retry ledger posts")).toBeVisible();
+
+    await page.getByRole("tab", { name: "Tasks", exact: true }).click();
+    const filters = page.getByRole("toolbar", { name: "Filters" });
+    await filters.getByRole("button", { name: "Project", exact: true }).click();
+    await page.getByRole("menuitemradio", { name: "Payments v2" }).click();
+    await expect(taskLink("Fix Safari pay click")).toBeVisible();
+    await expect(taskLink("Update pricing copy")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await captureProjectDesign(page, platform, "DeskTaskList", {
+      tab: "tasks",
+      state: "project-filter",
+    });
+
+    await page.getByRole("button", { name: "New Task", exact: true }).click();
+    await expect(dialog.getByRole("button", { name: "Project: Payments v2" })).toBeVisible();
+    await captureProjectDesign(page, platform, "DeskNewTask", { state: "project" });
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    await filters.getByRole("button", { name: "Clear", exact: true }).click();
+    await filters.getByRole("button", { name: "Display" }).click();
+    await page.getByRole("menuitemradio", { name: "Project", exact: true }).click();
+    await expect(page.getByRole("heading", { name: /^Payments v2 / })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /^Instant payouts / })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /^No Project / })).toBeVisible();
+    await expect(page.getByRole("menu", { name: "Display" })).toBeVisible();
+    await captureProjectDesign(page, platform, "DeskTaskList", {
+      tab: "tasks",
+      state: "project-group",
+    });
+  } finally {
+    await fixture.dispose();
+  }
+}
+
+test("Task membership, filters, and creation in a Project", async ({ browser }) => {
+  test.setTimeout(90_000);
+  await verifyTaskProjects(browser, "web");
+});
+
+test("Project Tasks and scoped capture in Electron @desktop", async ({ browser }) => {
+  test.skip(process.env.SIGO_TEST_DESKTOP !== "1", "Requires an Electron graphical session.");
+  test.setTimeout(90_000);
+  await verifyTaskProjects(browser, "desktop");
+});

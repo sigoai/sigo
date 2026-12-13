@@ -1,11 +1,17 @@
 import { authorizeOwners, itemRefKey, type ItemRef } from "@sigo/commands";
 import { createStore } from "@sigo/state";
 import { useStore } from "@sigo/state/react";
+import { projectsCollectionDescriptor } from "@sigo/workspaces/client";
+import { findLinkedProject, type WorkspaceProject } from "@sigo/workspaces/contract";
 import { useSearch } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 
 import { settingsParamSchema } from "../settings/settings-links.ts";
-import { useTaskPaletteSource } from "../tasks/index.ts";
+import {
+  useActiveWorkspaceTasksBridge,
+  useCollectionRows,
+  useTaskPaletteSource,
+} from "../tasks/index.ts";
 import {
   useCachedWorkspaceList,
   useCachedWorkspaceMembershipList,
@@ -30,6 +36,7 @@ import { useDisplayedPosition } from "./workbench-position.ts";
 
 /** A destination must stay shown this long to count as a visit, so one navigation's intermediate updates record once. */
 const VISIT_SETTLE_MS = 300;
+const EMPTY_PROJECTS: readonly WorkspaceProject[] = [];
 
 const destinationStore = createStore<{ readonly current: string | undefined }>(() => ({
   current: undefined,
@@ -62,12 +69,24 @@ function useDestinations(selectedBotId: string | undefined): PaletteDestinations
   const search = useSearch({ strict: false });
   const tasks = useTaskPaletteSource();
   const workspaceList = useCachedWorkspaceList();
+  const activeWorkspace = useActiveWorkspaceTasksBridge();
+  const projects = useCollectionRows(
+    activeWorkspace?.session ?? null,
+    (session) => session.getCollection(projectsCollectionDescriptor),
+    EMPTY_PROJECTS,
+  );
   const { filter } = useComputerFilter();
   return paletteDestinations({
     selectedBot: selectedBotId ? { environmentId, botId: selectedBotId } : undefined,
     workspaces: workspaceBrowserSearchSchema.parse(search),
     workspaceList,
     taskReplica: { workspaceId: tasks.workspaceId, taskId: tasks.taskId },
+    projectReplica: activeWorkspace
+      ? {
+          workspaceId: activeWorkspace.workspace.id,
+          projectId: (reference) => findLinkedProject(projects, reference)?.id,
+        }
+      : undefined,
     space: position && {
       environmentId: position.environmentId,
       coreId: position.coreId,

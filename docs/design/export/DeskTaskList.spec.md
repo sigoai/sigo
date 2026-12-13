@@ -3,7 +3,7 @@
 # Desktop · Task list (DeskTaskList)
 
 - Source: [DeskTaskList.dc.html](../DeskTaskList.dc.html)
-- Source hash: `sha256:c34988134b17875d`
+- Source hash: `sha256:92250da03874f234`
 - Page title: Desktop · Task list
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -18,12 +18,14 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
 | `tab` | enum | tasks / documents / designs | "tasks" |
-| `state` | enum | mine / all / empty / members / switcher / switcherDeleted / board / display / bulk / noWorkspaces / loading / unavailable / offline / loadError / pending-number / offline-pending / undo-toast / guest / first-load | "all" |
+| `state` | enum | mine / all / empty / members / switcher / switcherDeleted / board / display / bulk / noWorkspaces / loading / unavailable / offline / loadError / pending-number / offline-pending / undo-toast / guest / first-load / project-filter / project-group | "all" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
+| tab=tasks, state=project-filter / project-group, platform=desktop | desktop | partial | 0 |
+| tab=tasks, state=project-filter / project-group, platform=web | web | partial | 0 |
 | tab=tasks, state=mine / all / empty, platform=desktop | desktop | partial | 1 |
 | tab=tasks, state=mine / all / empty, platform=web | web | partial | 1 |
 | tab=tasks, state=members / switcher / switcherDeleted / board / display / bulk, platform=desktop | desktop | not-started | 0 |
@@ -39,6 +41,14 @@ State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/expor
 
 | State | Theme | File |
 | --- | --- | --- |
+| platform=desktop, tab=tasks, state=project-filter | dark | `DeskTaskList/platform-desktop__tab-tasks__state-project-filter.dark.png` |
+| platform=desktop, tab=tasks, state=project-filter | light | `DeskTaskList/platform-desktop__tab-tasks__state-project-filter.light.png` |
+| platform=desktop, tab=tasks, state=project-group | dark | `DeskTaskList/platform-desktop__tab-tasks__state-project-group.dark.png` |
+| platform=desktop, tab=tasks, state=project-group | light | `DeskTaskList/platform-desktop__tab-tasks__state-project-group.light.png` |
+| platform=web, tab=tasks, state=project-filter | dark | `DeskTaskList/platform-web__tab-tasks__state-project-filter.dark.png` |
+| platform=web, tab=tasks, state=project-filter | light | `DeskTaskList/platform-web__tab-tasks__state-project-filter.light.png` |
+| platform=web, tab=tasks, state=project-group | dark | `DeskTaskList/platform-web__tab-tasks__state-project-group.dark.png` |
+| platform=web, tab=tasks, state=project-group | light | `DeskTaskList/platform-web__tab-tasks__state-project-group.light.png` |
 | platform=desktop, tab=tasks, state=mine | dark | `DeskTaskList/platform-desktop__tab-tasks__state-mine.dark.png` |
 | platform=desktop, tab=tasks, state=mine | light | `DeskTaskList/platform-desktop__tab-tasks__state-mine.light.png` |
 | platform=desktop, tab=tasks, state=all | dark | `DeskTaskList/platform-desktop__tab-tasks__state-all.dark.png` |
@@ -195,7 +205,7 @@ State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/expor
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-bot-`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-sans`, `--label-blue`, `--label-green`, `--label-orange`, `--label-red`, `--label-teal`, `--label-violet`, `--line-control`, `--line-hair`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-active`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-popover`
+`--accent`, `--danger`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-bot-`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-on-tile-1`, `--fg-on-tile-3`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-sans`, `--label-blue`, `--label-green`, `--label-orange`, `--label-red`, `--label-teal`, `--label-violet`, `--line-control`, `--line-hair`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-active`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-popover`
 
 ## Structure
 
@@ -227,7 +237,7 @@ Only semantic elements, control flow (if / each) and component references are ke
   - if `{{hasTasks}}`
     - div role=“toolbar” aria-label=“Filters”
       - each `{{filters}}` as `f`
-        - button aria-expanded=“{{f.expanded}}” type=“button”
+        - button aria-label=“{{f.aria}}” aria-expanded=“{{f.expanded}}” type=“button”
           - “{{f.label}}”
           - svg
       - button aria-expanded=“false” type=“button”
@@ -242,7 +252,10 @@ Only semantic elements, control flow (if / each) and component references are ke
       - each `{{groups}}` as `g`
         - section aria-label=“{{g.label}}”
           - h2
-            - svg
+            - if `{{g.hasStatus}}`
+              - svg
+            - if `{{g.hasProject}}`
+              - svg
             - “{{g.label}}”
             - “{{g.count}}”
           - ul
@@ -272,6 +285,9 @@ Only semantic elements, control flow (if / each) and component references are ke
                   - if `{{r.hasDue}}`
                     - svg
                     - “{{r.due}}”
+                  - if `{{r.hasProject}}`
+                    - svg
+                    - “{{r.project}}”
                   - span role=“img” aria-label=“{{r.ownerLabel}}” title=“{{r.ownerLabel}}” “{{r.ownerLetter}}”
                   - if `{{r.hasBot}}`
                     - svg role=“img” aria-label=“{{r.botLabel}}”
@@ -473,6 +489,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “No priority”
 - “Safari checkout fixes”
 - “L”
+- “Payments v2”
+- “M2.5 4.5h11v7h-11zM2.5 7h11”
+- “Instant payouts”
+- “M9 1.75L4 9h4l-1 5.25L12 7H8z”
 - “You”
 - “Leen”
 - “Number pending”
@@ -504,12 +524,16 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Saved cards for returning customers”
 - “Audit payout CSV export”
 - “Show the card brand while typing”
+- “No Project”
 - “Canceled and Duplicate”
 - “Owner”
 - “Bot”
 - “Status”
 - “Priority”
 - “Labels”
+- “Project: Payments v2”
+- “Project”
+- “Group by”
 - “Grouping”
 - “Ordering”
 - “Show sub-tasks”

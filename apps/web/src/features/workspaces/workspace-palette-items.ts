@@ -1,7 +1,7 @@
 import type { PaletteItem } from "@sigo/commands";
 import {
-  workspaceDocumentsCollectionDescriptor,
-  workspaceProjectsCollectionDescriptor,
+  documentsCollectionDescriptor,
+  projectsCollectionDescriptor,
 } from "@sigo/workspaces/client";
 import {
   documentPaletteItems,
@@ -27,12 +27,12 @@ export function useWorkspacePaletteItems(): readonly PaletteItem[] {
   const session = bridge?.session ?? null;
   const projects = useCollectionRows(
     session,
-    (open) => open.getCollection(workspaceProjectsCollectionDescriptor),
+    (open) => open.getCollection(projectsCollectionDescriptor),
     EMPTY_PROJECTS,
   );
   const documents = useCollectionRows(
     session,
-    (open) => open.getCollection(workspaceDocumentsCollectionDescriptor),
+    (open) => open.getCollection(documentsCollectionDescriptor),
     EMPTY_DOCUMENTS,
   );
   const listed = workspacePaletteItems(workspaces ?? []);

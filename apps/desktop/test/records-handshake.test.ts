@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 
 import {
   isRelaySocket,
+  isWorkspaceServiceSocket,
   isStreamChannelPath,
   recordsHandshakeHeaders,
 } from "../src/records-handshake.ts";
@@ -119,4 +120,35 @@ test("nothing passes without a discovered loopback Relay", () => {
   const url = `ws://127.0.0.1:4200/v1/environments/${environment}/browser`;
   expect(isRelaySocket(url, undefined)).toBe(false);
   expect(isRelaySocket(url, new URL("https://relay.sigo.sh"))).toBe(false);
+});
+
+test("only permits Workspace sync sockets to the configured loopback Service", () => {
+  const service = new URL("http://127.0.0.1:4600");
+  const request = new URL(
+    "ws://127.0.0.1:4600/v1/workspaces/27c7a650-de26-499e-b6c9-3cebc9fc8ba9/sync",
+  );
+  expect(isWorkspaceServiceSocket(request, service)).toBe(true);
+  expect(isWorkspaceServiceSocket(request, undefined)).toBe(false);
+  expect(isWorkspaceServiceSocket(request, new URL("http://127.0.0.1:4601"))).toBe(false);
+  expect(isWorkspaceServiceSocket(new URL(request.href + "/rpc"), service)).toBe(false);
+  expect(isWorkspaceServiceSocket(new URL(request.href + "?extra=1"), service)).toBe(false);
+});
+
+test("permits collaborative Workspace rooms only at the configured loopback Service", () => {
+  const service = new URL("http://127.0.0.1:4600");
+  const room =
+    "/v1/workspaces/27c7a650-de26-499e-b6c9-3cebc9fc8ba9/rooms/project-brief%3A296bb8de-2196-4f05-ad39-8d312359460a";
+  const client = "?client=63615f6f-f87e-4840-aa83-905a8d760ea0";
+  expect(isWorkspaceServiceSocket(new URL(`ws://127.0.0.1:4600${room}${client}`), service)).toBe(
+    true,
+  );
+  expect(isWorkspaceServiceSocket(new URL(`ws://127.0.0.1:4601${room}${client}`), service)).toBe(
+    false,
+  );
+  expect(
+    isWorkspaceServiceSocket(new URL(`ws://127.0.0.1:4600${room}/revisions${client}`), service),
+  ).toBe(false);
+  expect(
+    isWorkspaceServiceSocket(new URL(`ws://127.0.0.1:4600${room}${client}&extra=1`), service),
+  ).toBe(false);
 });

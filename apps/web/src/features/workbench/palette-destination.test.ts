@@ -38,10 +38,12 @@ describe("palette destinations (Recent)", () => {
       kind: "workspace",
       workspaceId: "ws-1",
     });
-    expect(main({ workspaces: { workspaces: "ws-2", project: "pr-1" } })).toEqual({
+    expect(
+      main({ workspaces: { workspaces: "ws-2", project: "11111111-1111-4111-8111-111111111111" } }),
+    ).toEqual({
       kind: "project",
       workspaceId: "ws-2",
-      projectId: "pr-1",
+      projectId: "11111111-1111-4111-8111-111111111111",
     });
     expect(main({ workspaces: { workspaces: "ws-2", page: "doc-1" } })).toEqual({
       kind: "document",
@@ -54,6 +56,18 @@ describe("palette destinations (Recent)", () => {
       taskId: "task-41",
     });
     expect(main({ workspaces: { workspaces: "ws-1", design: "d-1" } })).toBeUndefined();
+  });
+
+  it("records a canonical Project link under its stable replica identity", () => {
+    const projectId = "11111111-1111-4111-8111-111111111111";
+    const workspaces = { workspaces: "ws-2", project: "payments-111111111111" };
+    expect(main({ workspaces })).toBeUndefined();
+    expect(
+      main({
+        workspaces,
+        projectReplica: { workspaceId: "ws-2", projectId: () => projectId },
+      }),
+    ).toEqual({ kind: "project", workspaceId: "ws-2", projectId });
   });
 
   it("records a link-opened Task the replica lacks when the link names its id, and waits on an identifier", () => {

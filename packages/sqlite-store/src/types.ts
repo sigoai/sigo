@@ -61,6 +61,8 @@ export interface SqliteMigration {
 export interface NamespaceMigrationSet {
   readonly namespace: string;
   readonly prefix: string;
+  /** Exact primary table name allowed alongside objects with the namespace prefix. */
+  readonly primaryTable?: string;
   readonly migrations: readonly SqliteMigration[];
 }
 
@@ -86,7 +88,7 @@ export interface SchemaObject {
 export interface RunNamespaceMigrationsOptions {
   /** Clock used for `schema_migrations.applied_at` (defaults to `Date.now`). */
   readonly now?: () => number;
-  /** Skip checking pre-existing objects outside the declared namespace prefixes (default false). */
+  /** Skip checking pre-existing objects outside registered namespaces (default false). */
   readonly allowUnregisteredObjects?: boolean;
 }
 

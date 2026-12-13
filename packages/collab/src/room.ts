@@ -324,7 +324,14 @@ export abstract class BaseCollabRoom<Env extends Cloudflare.Env = Cloudflare.Env
     this.pendingSeedMarkdown = null;
 
     if (seedMarkdown !== null && seedMarkdown.trim().length > 0) {
-      this.collabStorage.seedOnceFromMarkdown(this.document, seedMarkdown, this.now());
+      this.collabStorage.seedOnceFromMarkdown(
+        this.document,
+        seedMarkdown,
+        this.now(),
+        null,
+        undefined,
+        this.maxStateBytes(),
+      );
     }
   }
 

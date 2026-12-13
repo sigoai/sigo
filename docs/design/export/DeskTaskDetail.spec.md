@@ -3,7 +3,7 @@
 # Desktop · Task detail (DeskTaskDetail)
 
 - Source: [DeskTaskDetail.dc.html](../DeskTaskDetail.dc.html)
-- Source hash: `sha256:6823ad4e4f65f7c9`
+- Source hash: `sha256:5d7fe2c48803c01e`
 - Page title: Desktop · Task detail
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,13 +17,15 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | planned / blocked / running / parent / failed / reviewer / teammate / changes / accepted / offline / menu / deleted / co-editing / owner-cleared / guest / history / slash / uploading | "reviewer" |
+| `state` | enum | planned / blocked / running / parent / failed / reviewer / teammate / changes / accepted / offline / menu / deleted / co-editing / owner-cleared / guest / history / slash / uploading / project / project-menu / sub-task | "reviewer" |
 | `width` | enum | wide / narrow | "wide" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
+| state=project / project-menu / sub-task, width=wide / narrow, platform=desktop | desktop | partial | 0 |
+| state=project / project-menu / sub-task, width=wide / narrow, platform=web | web | partial | 0 |
 | state=planned / blocked / running / parent / failed / reviewer / teammate / changes / accepted / offline / menu, platform=desktop, width=wide | desktop | partial | 1 |
 | state=planned / blocked / running / parent / failed / reviewer / teammate / changes / accepted / offline / menu, platform=web, width=wide | web | partial | 1 |
 | state=deleted / owner-cleared / guest, platform=desktop, width=wide | desktop | partial | 1 |
@@ -36,6 +38,30 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 
 | State | Theme | File |
 | --- | --- | --- |
+| platform=desktop, state=project, width=wide | dark | `DeskTaskDetail/platform-desktop__state-project__width-wide.dark.png` |
+| platform=desktop, state=project, width=wide | light | `DeskTaskDetail/platform-desktop__state-project__width-wide.light.png` |
+| platform=desktop, state=project, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-project__width-narrow.dark.png` |
+| platform=desktop, state=project, width=narrow | light | `DeskTaskDetail/platform-desktop__state-project__width-narrow.light.png` |
+| platform=desktop, state=project-menu, width=wide | dark | `DeskTaskDetail/platform-desktop__state-project-menu__width-wide.dark.png` |
+| platform=desktop, state=project-menu, width=wide | light | `DeskTaskDetail/platform-desktop__state-project-menu__width-wide.light.png` |
+| platform=desktop, state=project-menu, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-project-menu__width-narrow.dark.png` |
+| platform=desktop, state=project-menu, width=narrow | light | `DeskTaskDetail/platform-desktop__state-project-menu__width-narrow.light.png` |
+| platform=desktop, state=sub-task, width=wide | dark | `DeskTaskDetail/platform-desktop__state-sub-task__width-wide.dark.png` |
+| platform=desktop, state=sub-task, width=wide | light | `DeskTaskDetail/platform-desktop__state-sub-task__width-wide.light.png` |
+| platform=desktop, state=sub-task, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-sub-task__width-narrow.dark.png` |
+| platform=desktop, state=sub-task, width=narrow | light | `DeskTaskDetail/platform-desktop__state-sub-task__width-narrow.light.png` |
+| platform=web, state=project, width=wide | dark | `DeskTaskDetail/platform-web__state-project__width-wide.dark.png` |
+| platform=web, state=project, width=wide | light | `DeskTaskDetail/platform-web__state-project__width-wide.light.png` |
+| platform=web, state=project, width=narrow | dark | `DeskTaskDetail/platform-web__state-project__width-narrow.dark.png` |
+| platform=web, state=project, width=narrow | light | `DeskTaskDetail/platform-web__state-project__width-narrow.light.png` |
+| platform=web, state=project-menu, width=wide | dark | `DeskTaskDetail/platform-web__state-project-menu__width-wide.dark.png` |
+| platform=web, state=project-menu, width=wide | light | `DeskTaskDetail/platform-web__state-project-menu__width-wide.light.png` |
+| platform=web, state=project-menu, width=narrow | dark | `DeskTaskDetail/platform-web__state-project-menu__width-narrow.dark.png` |
+| platform=web, state=project-menu, width=narrow | light | `DeskTaskDetail/platform-web__state-project-menu__width-narrow.light.png` |
+| platform=web, state=sub-task, width=wide | dark | `DeskTaskDetail/platform-web__state-sub-task__width-wide.dark.png` |
+| platform=web, state=sub-task, width=wide | light | `DeskTaskDetail/platform-web__state-sub-task__width-wide.light.png` |
+| platform=web, state=sub-task, width=narrow | dark | `DeskTaskDetail/platform-web__state-sub-task__width-narrow.dark.png` |
+| platform=web, state=sub-task, width=narrow | light | `DeskTaskDetail/platform-web__state-sub-task__width-narrow.light.png` |
 | platform=desktop, state=planned, width=wide | dark | `DeskTaskDetail/platform-desktop__state-planned__width-wide.dark.png` |
 | platform=desktop, state=planned, width=wide | light | `DeskTaskDetail/platform-desktop__state-planned__width-wide.light.png` |
 | platform=desktop, state=blocked, width=wide | dark | `DeskTaskDetail/platform-desktop__state-blocked__width-wide.dark.png` |
@@ -123,7 +149,7 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 
 ## Token
 
-`--accent`, `--accent-dim`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-bot-5`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--label-red`, `--label-teal`, `--label-violet`, `--line-control`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-active`, `--status-attention`, `--status-attention-dim`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-popover`
+`--accent`, `--accent-dim`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-bot-5`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-on-tile-1`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--label-red`, `--label-teal`, `--label-violet`, `--line-control`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--radius-tile`, `--status-active`, `--status-attention`, `--status-attention-dim`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-popover`
 
 ## Structure
 
@@ -134,7 +160,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - main aria-label=“Task PAY-41 Fix Safari pay click”
   - header
     - nav aria-label=“Breadcrumb”
-      - a “Payments”
+      - a “{{breadcrumbTitle}}”
       - “/”
       - “PAY-41”
     - if `{{hasPrimary}}`
@@ -151,18 +177,19 @@ Only semantic elements, control flow (if / each) and component references are ke
   - if `{{showTask}}`
     - section aria-label=“Task”
       - h1 “Fix Safari pay click”
-      - a aria-label=“Sub-task of PAY-40 Safari checkout fixes, 2 of 4 sub-tasks done”
-        - “Sub-task of”
-        - svg
-        - “PAY-40”
-        - “Safari checkout fixes”
-        - svg
-        - “2/4”
+      - if `{{showParent}}`
+        - a aria-label=“Sub-task of {{parentNumber}} Safari checkout fixes, 2 of 4 sub-tasks done”
+          - “Sub-task of”
+          - svg
+          - “{{parentNumber}}”
+          - “Safari checkout fixes”
+          - svg
+          - “2/4”
       - if `{{narrow}}`
         - ul aria-label=“Properties”
           - each `{{chips}}` as `p`
             - li
-              - if `{{editable}}`
+              - if `{{p.editable}}`
                 - button aria-label=“{{p.aria}}” type=“button”
                   - if `{{p.isGlyph}}`
                     - svg
@@ -176,9 +203,11 @@ Only semantic elements, control flow (if / each) and component references are ke
                     - each `{{p.labels}}` as `l`
                   - if `{{p.isLink}}`
                     - svg
+                  - if `{{p.isProject}}`
+                    - svg
                   - “{{p.chipText}}”
                   - if `{{p.hasChipNote}}` “{{p.chipNote}}”
-              - if `{{readOnly}}` “{{p.aria}}”
+              - if `{{p.readOnly}}` “{{p.aria}} {{p.chipNote}}”
       - section aria-label=“Description”
         - if `{{history}}`
           - div role=“status”
@@ -311,6 +340,12 @@ Only semantic elements, control flow (if / each) and component references are ke
               - if `{{editable}}`
                 - button aria-label=“Add label” type=“button”
                   - svg
+            - if `{{p.projectPicker}}`
+              - button aria-label=“{{p.aria}}” type=“button”
+                - svg
+                - “{{p.value}}”
+            - if `{{p.inheritedProject}}`
+              - svg
             - if `{{p.hasValue}}` “{{p.value}}”
             - if `{{p.hasNote}}` “{{p.note}}”
           - each `{{p.subs}}` as `u`
@@ -348,12 +383,13 @@ Only semantic elements, control flow (if / each) and component references are ke
             - kbd “{{m.key}}”
           - if `{{m.isSub}}`
             - svg
-  - div role=“menu” aria-label=“Mark as”
-    - each `{{markAs}}` as `m`
-      - button role=“menuitem” type=“button”
-        - “{{m.label}}”
-        - if `{{m.hasKey}}`
-          - kbd “{{m.key}}”
+  - if `{{markAsOpen}}`
+    - div role=“menu” aria-label=“Mark as”
+      - each `{{markAs}}` as `m`
+        - button role=“menuitem” type=“button”
+          - “{{m.label}}”
+          - if `{{m.hasKey}}`
+            - kbd “{{m.key}}”
 
 ## Copy
 
@@ -361,7 +397,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - “Task PAY-41 Fix Safari pay click”
 - “Breadcrumb”
-- “Payments”
 - “/”
 - “PAY-41”
 - “More actions”
@@ -370,9 +405,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Restore”
 - “Task”
 - “Fix Safari pay click”
-- “Sub-task of PAY-40 Safari checkout fixes, 2 of 4 sub-tasks done”
+- “Sub-task of {{parentNumber}} Safari checkout fixes, 2 of 4 sub-tasks done”
 - “Sub-task of”
-- “PAY-40”
 - “Safari checkout fixes”
 - “2/4”
 - “Properties”
@@ -478,6 +512,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Failed”
 - “Finished”
 - “Status”
+- “Project”
+- “Payments v2”
+- “Follows PAY-38”
 - “Priority”
 - “High”
 - “Owner”
@@ -519,6 +556,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Copy ID”
 - “Copy branch name”
 - “Mark as”
+- “Move to Project”
 - “Create related”
 - “Make a copy…”
 - “Move to another Workspace…”
@@ -538,6 +576,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Duplicate of…”
 - “M M”
 - “L”
+- “PAY-40”
+- “Payments”
 - “Edited the checklist”
 - “Today, 10:42”
 - “Added a checklist item”

@@ -14,6 +14,12 @@ export type TaskUndoEntry =
       readonly revertPatch: UpdateTaskOptimisticallyInput;
     }
   | {
+      readonly kind: "workspace";
+      readonly mutationId: string;
+      readonly label: string;
+      readonly undo: () => void;
+    }
+  | {
       readonly kind: "delete";
       readonly taskId: string;
       readonly label: string;
@@ -22,6 +28,7 @@ export type TaskUndoEntry =
 
 export interface TaskUndoStack {
   push(entry: TaskUndoEntry): void;
+  remove(mutationId: string): void;
   pop(): TaskUndoEntry | undefined;
   peek(): TaskUndoEntry | undefined;
   clear(): void;
@@ -38,6 +45,12 @@ export function createTaskUndoStack(maxSize: number = DEFAULT_MAX_UNDO_ENTRIES):
       if (entries.length > maxSize) {
         entries.splice(0, entries.length - maxSize);
       }
+    },
+    remove(mutationId) {
+      const index = entries.findIndex(
+        (entry) => entry.kind === "workspace" && entry.mutationId === mutationId,
+      );
+      if (index >= 0) entries.splice(index, 1);
     },
     pop() {
       return entries.pop();

@@ -107,9 +107,8 @@ export function formatTaskEventSummary(
         ? `${actor} cleared due date`
         : `${actor} set due date to ${event.toValue}`;
     case "project_changed":
-      return event.toValue === null
-        ? `${actor} removed from Project`
-        : `${actor} added to Project ${event.toValue}`;
+      if (event.toValue === null) return `${actor} removed from Project`;
+      return event.note ? `${actor} moved to ${event.note}` : `${actor} moved to another Project`;
     case "parent_task_changed":
       return event.toValue === null ? `${actor} removed parent Task` : `${actor} set parent Task`;
     case "deleted":

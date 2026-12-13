@@ -1,4 +1,8 @@
-import { workspaceBrowserSearch, type WorkspaceBrowserResource } from "@sigo/workspaces/contract";
+import {
+  projectLinkReference,
+  workspaceBrowserSearch,
+  type WorkspaceBrowserResource,
+} from "@sigo/workspaces/contract";
 import { z } from "zod";
 
 // The shared Workspaces view (ADR-0033, decision 0069) opens over the workbench main area through the `workspaces` search param,
@@ -13,13 +17,14 @@ export const WORKSPACES_OPEN = "open";
 export const WORKSPACE_SETTINGS_PAGES = ["general", "members"] as const;
 export type WorkspaceSettingsPage = (typeof WORKSPACE_SETTINGS_PAGES)[number];
 
-function withoutWorkspaceSettings(previous: Record<string, unknown>): Record<string, unknown> {
+function withoutWorkspaceContent(previous: Record<string, unknown>): Record<string, unknown> {
   const {
     workspaceSettings: _workspaceSettings,
     task: _task,
     page: _page,
     design: _design,
     project: _project,
+    tab: _tab,
     ...rest
   } = previous;
   return rest;
@@ -39,6 +44,7 @@ export const workspaceBrowserSearchSchema = z.object({
   task: workspaceSearchId,
   page: workspaceSearchId,
   project: workspaceSearchId,
+  tab: z.literal("projects").optional().catch(undefined),
   design: workspaceSearchId,
 });
 
@@ -55,7 +61,7 @@ export function workspacesLink(workspaceId: string = WORKSPACES_OPEN) {
   return {
     to: ".",
     search: (previous: Record<string, unknown>) => ({
-      ...withoutWorkspaceSettings(previous),
+      ...withoutWorkspaceContent(previous),
       workspaces: workspaceId,
     }),
   } as const;
@@ -73,7 +79,10 @@ export function workspaceSettingsLink(page: WorkspaceSettingsPage = "general") {
 export function closeWorkspaceSettingsLink() {
   return {
     to: ".",
-    search: (previous: Record<string, unknown>) => withoutWorkspaceSettings(previous),
+    search: (previous: Record<string, unknown>) => {
+      const { workspaceSettings: _workspaceSettings, ...rest } = previous;
+      return rest;
+    },
   } as const;
 }
 
@@ -82,13 +91,13 @@ export function taskLink(workspaceId: string, taskKey: string) {
   return {
     to: ".",
     search: (previous: Record<string, unknown>) => ({
-      ...withoutWorkspaceSettings(previous),
+      ...withoutWorkspaceContent(previous),
       ...workspaceBrowserSearch(workspaceId, { kind: "task", id: taskKey }),
     }),
   } as const;
 }
 
-/** Opens a Project or Document (`page`) inside the given Workspace while keeping the workbench mounted underneath. */
+/** Opens a Project or Document inside the Workspace while keeping the workbench mounted. */
 export function workspaceResourceLink(
   workspaceId: string,
   resource: { readonly kind: "project" | "page"; readonly id: string },
@@ -96,10 +105,33 @@ export function workspaceResourceLink(
   return {
     to: ".",
     search: (previous: Record<string, unknown>) => ({
-      ...withoutWorkspaceSettings(previous),
+      ...withoutWorkspaceContent(previous),
       ...workspaceBrowserSearch(workspaceId, resource),
     }),
   } as const;
+}
+
+export function projectsLink(workspaceId: string) {
+  return {
+    to: ".",
+    search: (previous: Record<string, unknown>) => ({
+      ...withoutWorkspaceContent(previous),
+      workspaces: workspaceId,
+      tab: "projects" as const,
+    }),
+  } as const;
+}
+
+export function documentLink(workspaceId: string, id: string) {
+  return workspaceResourceLink(workspaceId, { kind: "page", id });
+}
+
+export function projectLink(
+  workspaceId: string,
+  project: string | Parameters<typeof projectLinkReference>[0],
+) {
+  const id = typeof project === "string" ? project : projectLinkReference(project);
+  return workspaceResourceLink(workspaceId, { kind: "project", id });
 }
 
 /** Closes the open Task detail and stays on the Workspace's Task list. */
@@ -118,7 +150,7 @@ export function closeWorkspacesLink() {
   return {
     to: ".",
     search: (previous: Record<string, unknown>) => {
-      const { workspaces: _workspaces, ...rest } = withoutWorkspaceSettings(previous);
+      const { workspaces: _workspaces, ...rest } = withoutWorkspaceContent(previous);
       return rest;
     },
   } as const;

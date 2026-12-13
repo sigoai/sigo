@@ -322,6 +322,7 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
   let desiredOnline = options.online !== false;
   let destroyed = false;
   let activeSocket: CollabWebSocket | null = null;
+  let connectingSocket = false;
   let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
   let reconnectAttempt = 0;
   let persistChain: Promise<void> = Promise.resolve();
@@ -474,7 +475,15 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
   };
 
   const openSocket = async () => {
-    if (destroyed || !desiredOnline || activeSocket !== null || status === "revoked") return;
+    if (
+      destroyed ||
+      !desiredOnline ||
+      connectingSocket ||
+      activeSocket !== null ||
+      status === "revoked"
+    )
+      return;
+    connectingSocket = true;
     setStatus("connecting");
     try {
       const token = await options.getToken();
@@ -579,6 +588,8 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
       } else {
         setStatus("offline");
       }
+    } finally {
+      connectingSocket = false;
     }
   };
 

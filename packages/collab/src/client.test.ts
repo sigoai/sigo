@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto";
 import { openDB } from "idb";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   COLLAB_IDB_NAME,
@@ -21,6 +21,27 @@ afterEach(async () => {
 });
 
 describe("@sigo/collab/client", () => {
+  it("keeps a single WebSocket handshake while an editor reasserts online status", async () => {
+    const connectWebSocket = vi.fn(() => new Promise<never>(() => {}));
+    const session = openCollabDocument({
+      workspaceId: "ws-connection",
+      roomId: formatTaskDescriptionRoomId("task-connection"),
+      serviceOrigin: "https://api.sigo.test",
+      getToken: () => "test-token",
+      connectWebSocket,
+      persistence: false,
+    });
+    try {
+      await session.localReady;
+      session.setOnline(true);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(connectWebSocket).toHaveBeenCalledTimes(1);
+    } finally {
+      await session.destroy();
+    }
+  });
+
   it("persists local offline Yjs edits in IndexedDB, restores them on reopen, and clears on workspace revocation", async () => {
     const workspaceId = "ws-offline-1";
     const roomId = formatTaskDescriptionRoomId("task-offline-1");

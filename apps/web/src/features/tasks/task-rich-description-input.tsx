@@ -31,6 +31,8 @@ export interface TaskRichDescriptionInputProps {
   readonly value: string;
   readonly onChange: (markdown: string) => void;
   readonly placeholder?: string | undefined;
+  readonly label?: "Description" | "Brief" | undefined;
+  readonly autoFocus?: boolean | undefined;
   readonly workspaceId?: string | undefined;
   readonly serviceOrigin?: string | undefined;
   readonly getToken?: (() => Promise<string>) | undefined;
@@ -42,6 +44,8 @@ export function TaskRichDescriptionInput({
   value,
   onChange,
   placeholder = "Add description... use - [ ] for what done looks like",
+  label = "Description",
+  autoFocus = false,
   workspaceId,
   serviceOrigin = "",
   getToken,
@@ -158,6 +162,7 @@ export function TaskRichDescriptionInput({
 
   const editor = useEditor({
     immediatelyRender: false,
+    ...(autoFocus && { autofocus: "start" as const }),
     ...(value.trim().length > 0 && { content: markdownToProseMirrorJson(value) }),
     extensions: [
       ...withAuthenticatedCollabImages(createCollabExtensions(), {
@@ -172,8 +177,8 @@ export function TaskRichDescriptionInput({
       attributes: {
         role: "textbox",
         "aria-multiline": "true",
-        "aria-label": "Description",
-        "data-slot": "new-task-description-editor",
+        "aria-label": label,
+        "data-slot": label === "Brief" ? "new-project-brief-editor" : "new-task-description-editor",
       },
       handleKeyDown(_view, event) {
         const activeSlash = slashStateRef.current;

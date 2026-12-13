@@ -36,7 +36,7 @@ body{margin:0}
   <main aria-label="Task PAY-41 Fix Safari pay click" style="position: absolute; top: 52px; right: 8px; bottom: 8px; left: 276px; display: flex; flex-direction: column; border-radius: var(--radius-panel); overflow: hidden; background: var(--surface-card); box-shadow: 0 0 0 .5px var(--line-hair), var(--elevation-rest)">
     <header style="height: 44px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 16px">
       <nav aria-label="Breadcrumb" style="display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--fg-subtle)">
-        <a href="#" style="color: var(--fg-muted); text-decoration: none">Payments</a>
+        <a href="#" style="color: var(--fg-muted); text-decoration: none">{{breadcrumbTitle}}</a>
         <span aria-hidden="true">/</span>
         <span aria-current="page" style="color: var(--fg-muted)">PAY-41</span>
       </nav>
@@ -73,17 +73,19 @@ body{margin:0}
         <div style="{{columnStyle}}">
           <div style="display: flex; flex-direction: column; gap: 6px">
             <h1 style="margin: 0; font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: -0.01em">Fix Safari pay click</h1>
+            <sc-if value="{{showParent}}" hint-placeholder-val="{{ true }}">
             <!-- Parent line (decision 0072): the parent Task with its status glyph and its sub-task progress -->
-            <a href="#" aria-label="Sub-task of PAY-40 Safari checkout fixes, 2 of 4 sub-tasks done" style="align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; line-height: 20px; color: var(--fg-subtle); text-decoration: none">
+            <a href="#" aria-label="Sub-task of {{parentNumber}} Safari checkout fixes, 2 of 4 sub-tasks done" style="align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; line-height: 20px; color: var(--fg-subtle); text-decoration: none">
               Sub-task of
               <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6.25" fill="none" stroke-width="1.5" style="stroke: var(--status-active)"></circle><circle cx="8" cy="8" r="3.1" fill="none" stroke-width="6.2" transform="rotate(-90 8 8)" style="stroke: var(--status-active); stroke-dasharray: 9.74 19.48"></circle></svg>
-              <span style="color: var(--fg-muted)">PAY-40</span>
+              <span style="color: var(--fg-muted)">{{parentNumber}}</span>
               <span style="color: var(--fg)">Safari checkout fixes</span>
               <span style="{{progressChip}}">
                 <svg width="11" height="11" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke-width="2" style="stroke: var(--fill-strong)"></circle><circle cx="8" cy="8" r="6" fill="none" stroke-width="2" stroke-linecap="round" transform="rotate(-90 8 8)" style="stroke: var(--accent); stroke-dasharray: 18.85 37.7"></circle></svg>
                 2/4
               </span>
             </a>
+            </sc-if>
           </div>
 
           <!-- Narrow windows: the properties column folds into one wrapping row of chips; each chip opens the same inline editor -->
@@ -91,7 +93,7 @@ body{margin:0}
             <ul aria-label="Properties" style="margin: -4px 0 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px">
               <sc-for list="{{chips}}" as="p" hint-placeholder-count="6">
                 <li>
-                  <sc-if value="{{editable}}" hint-placeholder-val="{{ true }}">
+                  <sc-if value="{{p.editable}}" hint-placeholder-val="{{ true }}">
                   <button type="button" aria-label="{{p.aria}}" style="height: 26px; max-width: 280px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px 0 8px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 12px">
                     <sc-if value="{{p.isGlyph}}" hint-placeholder-val="{{ false }}">
                       <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6.25" fill="none" stroke-width="1.5" style="{{p.g.ring}}"></circle><circle cx="8" cy="8" r="3.1" fill="none" stroke-width="6.2" transform="rotate(-90 8 8)" style="{{p.g.pie}}"></circle><path d="M5 8.2 7.1 10.3 11 6" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="{{p.g.check}}"></path></svg>
@@ -116,14 +118,17 @@ body{margin:0}
                     <sc-if value="{{p.isLink}}" hint-placeholder-val="{{ false }}">
                       <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6.5 9.5 9.5 6.5M7 4.5l1-1a2.8 2.8 0 0 1 4 4l-1 1M9 11.5l-1 1a2.8 2.8 0 0 1-4-4l1-1"></path></svg>
                     </sc-if>
+                    <sc-if value="{{p.isProject}}" hint-placeholder-val="{{ false }}">
+                      <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-on-tile-1)"><path d="M2.5 4.5h11v7h-11zM2.5 7h11"></path></svg>
+                    </sc-if>
                     <span style="{{p.valueStyle}}">{{p.chipText}}</span>
                     <sc-if value="{{p.hasChipNote}}" hint-placeholder-val="{{ false }}">
                       <span style="flex: none; color: var(--fg-subtle)">{{p.chipNote}}</span>
                     </sc-if>
                   </button>
                   </sc-if>
-                  <sc-if value="{{readOnly}}" hint-placeholder-val="{{ false }}">
-                    <span style="height: 26px; display: inline-flex; align-items: center; padding: 0 2px; font-size: 12px; color: var(--fg-muted); white-space: nowrap">{{p.aria}}</span>
+                  <sc-if value="{{p.readOnly}}" hint-placeholder-val="{{ false }}">
+                    <span style="height: 26px; display: inline-flex; align-items: center; padding: 0 2px; font-size: 12px; color: var(--fg-muted); white-space: nowrap">{{p.aria}} {{p.chipNote}}</span>
                   </sc-if>
                 </li>
               </sc-for>
@@ -378,6 +383,15 @@ body{margin:0}
                     </sc-if>
                   </span>
                 </sc-if>
+                <sc-if value="{{p.projectPicker}}" hint-placeholder-val="{{ false }}">
+                  <button type="button" aria-haspopup="menu" aria-label="{{p.aria}}" style="display: inline-flex; align-items: center; gap: 6px; padding: 0 6px; border: 0; border-radius: var(--radius-tile); background: var(--fill-regular); color: var(--fg); font: inherit">
+                    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-on-tile-1)"><path d="M2.5 4.5h11v7h-11zM2.5 7h11"></path></svg>
+                    {{p.value}}
+                  </button>
+                </sc-if>
+                <sc-if value="{{p.inheritedProject}}" hint-placeholder-val="{{ false }}">
+                  <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-on-tile-1)"><path d="M2.5 4.5h11v7h-11zM2.5 7h11"></path></svg>
+                </sc-if>
                 <sc-if value="{{p.hasValue}}" hint-placeholder-val="{{ true }}">
                   <span style="{{p.valueStyle}}">{{p.value}}</span>
                 </sc-if>
@@ -462,6 +476,7 @@ body{margin:0}
         </sc-if>
       </sc-for>
     </div>
+    <sc-if value="{{markAsOpen}}" hint-placeholder-val="{{ true }}">
     <div role="menu" aria-label="Mark as" style="position: absolute; top: 152px; right: 272px; width: 220px; padding: 4px; border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay)">
       <sc-for list="{{markAs}}" as="m" hint-placeholder-count="6">
         <button type="button" role="menuitem" style="{{m.style}}">
@@ -472,11 +487,12 @@ body{margin:0}
         </button>
       </sc-for>
     </div>
+    </sc-if>
   </sc-if>
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["planned","blocked","running","parent","failed","reviewer","teammate","changes","accepted","offline","menu","deleted","co-editing","owner-cleared","guest","history","slash","uploading"],"default":"reviewer"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["planned","blocked","running","parent","failed","reviewer","teammate","changes","accepted","offline","menu","deleted","co-editing","owner-cleared","guest","history","slash","uploading","project","project-menu","sub-task"],"default":"reviewer"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'light';
@@ -486,8 +502,11 @@ class Component extends DCLogic {
     const history = state === 'history';
     const slashOpen = state === 'slash';
     const uploading = state === 'uploading';
-    const menuOpen = state === 'menu';
-    const running = state === 'running' || state === 'parent' || menuOpen;
+    const projectMenu = state === 'project-menu';
+    const subTask = state === 'sub-task';
+    const hasProject = state === 'project' || projectMenu || subTask;
+    const menuOpen = state === 'menu' || projectMenu;
+    const running = state === 'running' || state === 'parent' || hasProject || menuOpen;
     const blocked = state === 'blocked';
     const delegated = state !== 'planned';
     const inReview = state === 'reviewer' || state === 'teammate' || state === 'offline' || state === 'deleted' || state === 'co-editing' || state === 'owner-cleared' || state === 'guest' || history || slashOpen || uploading;
@@ -620,9 +639,11 @@ class Component extends DCLogic {
         textStyle: 'min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;' + (kind === 'link' ? ' color: var(--fg-muted);' : '') };
     };
     const prop = (label, value, o) => { o = o || {};
-      return { label, value, hasMain: !o.subOnly, hasValue: !o.labels, isGlyph: !!o.glyph, g: o.glyph || glyphOf('Planned'), isPriority: !!o.priority, isCalendar: !!o.calendar,
+      return { label, value, hasMain: !o.subOnly, hasValue: !o.labels && !o.projectPicker, isGlyph: !!o.glyph, g: o.glyph || glyphOf('Planned'), isPriority: !!o.priority, isCalendar: !!o.calendar,
         isLabels: !!o.labels, labels: o.labels || [], isPerson: !!o.person, isNobody: !!o.nobody, isBot: !!o.bot, letter: o.letter || '',
         botStyle: 'flex: none;' + (o.dim ? ' filter: saturate(0); opacity: .55;' : ''),
+        isProject: !!o.project, projectPicker: !!o.projectPicker, inheritedProject: !!o.inheritedProject,
+        editable: !guest && !o.inheritedProject, readOnly: guest || !!o.inheritedProject,
         hasNote: !!o.note, note: o.note || '', subs: o.subs || [],
         chipText: o.chip || value, hasChipNote: !!o.chipNote, chipNote: o.chipNote || '', isLink: !!o.link, aria: label + ': ' + (o.chip || value),
         rowStyle: 'min-height: 32px; display: flex; align-items: flex-start; gap: 12px; padding: 5px 0;' + (o.gap ? ' margin-top: 8px; padding-top: 13px; border-top: .5px solid var(--line-hair);' : ''),
@@ -631,6 +652,10 @@ class Component extends DCLogic {
     const offline = state === 'offline';
     const props = [
       prop('Status', status, { glyph: glyphOf(status) }),
+      ...(hasProject ? [prop('Project', 'Payments v2', {
+        project: true, projectPicker: !subTask, inheritedProject: subTask,
+        subs: subTask ? [sub('hint', 'Follows PAY-38')] : [], chipNote: subTask ? 'Follows PAY-38' : ''
+      })] : []),
       prop('Priority', 'High', { priority: true }),
       ownerCleared ? prop('Owner', 'Unassigned', { nobody: true, muted: true, chip: 'Unassigned' }) : prop('Owner', 'Mei', { person: true, letter: 'M' }),
       delegated
@@ -666,7 +691,8 @@ class Component extends DCLogic {
     const sep = { isItem: false, isSep: true, label: '', key: '', hasKey: false, isSub: false, sub: 'false', style: '' };
     const menu = [
       item('Copy link', '⌘⇧,'), item('Copy ID', '⌘.'), item('Copy branch name', '⌘⇧.'), sep,
-      item('Mark as', '', { sub: true, active: true }), item('Create related', '', { sub: true }), item('Make a copy…'), item('Move to another Workspace…', '⌘⇧M'), sep,
+      item('Mark as', '', { sub: true, active: !projectMenu }),
+      ...(projectMenu ? [item('Move to Project', '', { sub: true })] : []), item('Create related', '', { sub: true }), item('Make a copy…'), item('Move to another Workspace…', '⌘⇧M'), sep,
       item('Show description history'), item('Cancel Task'), item('Delete Task', '⌘⌫', { danger: true })
     ];
     const markAs = [
@@ -680,7 +706,8 @@ class Component extends DCLogic {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop',
       criteria, before, botDots, props, chips, narrow, wide: !narrow, subtasks, subscribers,
       hasSubtasks: state === 'parent', noSubtasks: state !== 'parent' && !guest, guest,
-      menuOpen, menu, markAs,
+      menuOpen, markAsOpen: menuOpen && !projectMenu, menu, markAs, showParent: !hasProject || subTask, parentNumber: subTask ? 'PAY-38' : 'PAY-40',
+      breadcrumbTitle: hasProject ? 'Payments v2' : 'Payments',
       history, currentText: !history, slashOpen, uploading, showProps: !narrow && !history, historyPanel: history && !narrow,
       revisions: [['Mei', 'Edited the checklist', 'Today, 10:42', true], ['You', 'Added a checklist item', 'Yesterday'], ['Leen', 'Edited the first paragraph', 'Dec 9'], ['Mei', 'Imported from GitHub Issue #88', 'Dec 4']]
         .map(([who, summary, when, cur], i) => ({ letter: who === 'You' ? 'Z' : who.charAt(0), summary, meta: who + ' · ' + when, current: !!cur, selected: String(i === 2),
@@ -693,7 +720,7 @@ class Component extends DCLogic {
         ['Quote', 'Call out a line', 'M3 3v10M6.5 5h6.5M6.5 8h6.5M6.5 11h4'],
         ['Image', 'Upload or paste', 'M2.5 3.5h11v9h-11zM2.5 10.5l3-3 3 3 2-2 3 3M10 6.25h.01']
       ].map(([name, hint, d], i) => ({ name, hint, d, style: 'height: 40px; display: flex; align-items: center; gap: 10px; padding: 0 8px; border-radius: var(--radius-inner); ' + (i === 0 ? 'background: var(--fill-selected);' : '') })),
-      isDeleted, showTask: !isDeleted, coEditing, editable: !guest, readOnly: guest,
+      isDeleted, showTask: !isDeleted, coEditing, editable: !guest,
       // Mei's selection uses her caret color; there is no presence token yet, so co-editing borrows the label palette
       selectionStyle: coEditing ? 'border-radius: var(--radius-inner); background: color-mix(in srgb, var(--label-violet) 24%, transparent);' : '',
       avatarNobody: 'width: 18px; height: 18px; flex: none; box-sizing: border-box; border-radius: var(--radius-capsule); border: 1px dashed var(--fg-subtle);',
