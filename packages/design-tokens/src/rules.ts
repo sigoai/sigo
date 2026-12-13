@@ -307,228 +307,15 @@ export const SPACING_USAGE = {
   "8": "Container inline padding.",
 } as const;
 
-export interface TypeStep {
-  /** px. Web output converts to rem (following browser font size setting); mobile writes px as-is. */
-  readonly size: number;
-  readonly lineHeight: number;
-  readonly usage: string;
-}
-
-/** Web type ramp: named by role, px steps with line-height per step, body base 13 (Desk / Web boards). */
-export const WEB_TYPE_RAMP = {
-  caption: {
-    size: 11,
-    lineHeight: 16,
-    usage: "Column headers, dense table rows, footnotes, tags.",
-  },
-  label: {
-    size: 12,
-    lineHeight: 16,
-    usage: "Field labels, chips, meta lines.",
-  },
-  "body-sm": {
-    size: 12,
-    lineHeight: 18,
-    usage: "Sidebar rows, tabs, secondary descriptions (the most common desk text size).",
-  },
-  body: {
-    size: 13,
-    lineHeight: 18,
-    usage: "Default UI text: list rows, table rows, navigation, buttons.",
-  },
-  "body-lg": {
-    size: 14,
-    lineHeight: 20,
-    usage: "Form and dialog body copy, paragraphs.",
-  },
-  title: {
-    size: 16,
-    lineHeight: 22,
-    usage: "Card, dialog and section titles.",
-  },
-  "title-lg": {
-    size: 18,
-    lineHeight: 24,
-    usage: "Page header titles.",
-  },
-  headline: {
-    size: 22,
-    lineHeight: 28,
-    usage: "Page headlines (settings and pairing pages).",
-  },
-  "display-sm": {
-    size: 24,
-    lineHeight: 32,
-    usage: "Large numeric figures.",
-  },
-  display: {
-    size: 30,
-    lineHeight: 36,
-    usage: "Overview hero numbers.",
-  },
-  "display-lg": {
-    size: 36,
-    lineHeight: 44,
-    usage: "The single primary figure of a screen.",
-  },
-} as const;
-
-/**
- * Web font weights: values of the Tailwind `font-normal` / `font-semibold` utilities, for text drawn outside CSS
- * (natively drawn pane title bars, SIGO-529).
- */
-export const WEB_FONT_WEIGHT = { regular: 400, semibold: 600 } as const;
-
-/**
- * Web stroke widths (px) for lines drawn outside CSS: `hairline` is the `line-hair` rule under the pane header,
- * `accent` the divider accent line (`.layout-divider::after`, 2px down the center of the gap).
- */
-export const WEB_STROKE = { hairline: 1, accent: 2 } as const;
-
-/** Opacity of the `surface-ground` wash over a dragged pane (decision 0082). */
-export const DRAG_SOURCE_WASH_OPACITY = 0.55;
-
-/** Convert px to rem for web output (16px root). */
-export function webRem(px: number): string {
-  return `${px / 16}rem`;
-}
-
-/**
- * Mobile type ramp: semantic names match across platforms, values project per OS.
- * - ios: Apple text styles (caption1 12/16, footnote 13/18, subheadline 15/20, headline 17/22,
- *   title3 20/25, title2 22/28, title1 28/34, largeTitle 34/41). caption2 11/13 and callout 16/21
- *   have no direct semantic counterpart and only appear sporadically on boards. `caption-sm` is the tab bar item label (UITabBarItem 10pt),
- *   and `keycap` is the monospace glyph on the terminal key bar (not named key to avoid confusion with color slot fill-key) (IOSTerminal board 14px); neither is an Apple text style.
- * - android: Material 3 type scale (labelSmall 11/16, bodySmall 12/16, bodyMedium 14/20,
- *   titleMedium 16/24, titleLarge 22/28, headlineSmall 24/32, headlineMedium 28/36,
- *   headlineLarge 32/40, displaySmall 36/44).
- */
-export const MOBILE_TYPE_RAMP = {
-  ios: {
-    "caption-sm": {
-      size: 10,
-      lineHeight: 12,
-      usage: "Tab bar item labels (UITabBarItem 10pt, IOSInbox floating tab bar).",
-    },
-    caption: {
-      size: 12,
-      lineHeight: 16,
-      usage: "caption1: footnotes, table column headers, badges and tags.",
-    },
-    label: {
-      size: 13,
-      lineHeight: 18,
-      usage: "footnote: secondary labels, meta lines, section headers, small buttons.",
-    },
-    keycap: {
-      size: 14,
-      lineHeight: 18,
-      usage: "Terminal key-bar glyphs, monospace (IOSTerminal key caps).",
-    },
-    body: {
-      size: 15,
-      lineHeight: 20,
-      usage: "subheadline: default UI text, list row subtitles, inputs.",
-    },
-    callout: {
-      size: 16,
-      lineHeight: 21,
-      usage: "callout: emphasized single-line card text (IOSInbox handoff card).",
-    },
-    title: {
-      size: 17,
-      lineHeight: 22,
-      usage: "headline / body: list row titles, sheet and card titles.",
-    },
-    "title-lg": {
-      size: 20,
-      lineHeight: 25,
-      usage: "title3: screen-header titles and prominent in-card figures.",
-    },
-    headline: {
-      size: 22,
-      lineHeight: 28,
-      usage: "title2: page headlines.",
-    },
-    "display-sm": {
-      size: 28,
-      lineHeight: 34,
-      usage: "title1: large figures.",
-    },
-    display: {
-      size: 34,
-      lineHeight: 41,
-      usage: "largeTitle: navigation large titles.",
-    },
-    "display-lg": {
-      size: 34,
-      lineHeight: 41,
-      usage: "largeTitle: the single primary figure of a screen (no larger Apple style).",
-    },
-  },
-  android: {
-    "caption-sm": {
-      size: 11,
-      lineHeight: 16,
-      usage: "labelSmall: the smallest M3 step; Android has no 10sp tab label.",
-    },
-    caption: {
-      size: 11,
-      lineHeight: 16,
-      usage: "labelSmall: footnotes, badges and tags.",
-    },
-    label: {
-      size: 12,
-      lineHeight: 16,
-      usage: "bodySmall: secondary labels, meta lines, small buttons.",
-    },
-    keycap: {
-      size: 14,
-      lineHeight: 20,
-      usage: "bodyMedium: terminal key-bar glyphs, monospace.",
-    },
-    body: {
-      size: 14,
-      lineHeight: 20,
-      usage: "bodyMedium: default UI text, list row supporting text, inputs.",
-    },
-    callout: {
-      size: 16,
-      lineHeight: 24,
-      usage: "bodyLarge: emphasized single-line card text.",
-    },
-    title: {
-      size: 16,
-      lineHeight: 24,
-      usage: "titleMedium: list row titles, sheet and card titles.",
-    },
-    "title-lg": {
-      size: 22,
-      lineHeight: 28,
-      usage: "titleLarge: top app bar titles.",
-    },
-    headline: {
-      size: 24,
-      lineHeight: 32,
-      usage: "headlineSmall: page headlines.",
-    },
-    "display-sm": {
-      size: 28,
-      lineHeight: 36,
-      usage: "headlineMedium: large figures.",
-    },
-    display: {
-      size: 32,
-      lineHeight: 40,
-      usage: "headlineLarge: hero numbers.",
-    },
-    "display-lg": {
-      size: 36,
-      lineHeight: 44,
-      usage: "displaySmall: the single primary figure of a screen.",
-    },
-  },
-} as const;
+export {
+  DRAG_SOURCE_WASH_OPACITY,
+  MOBILE_TYPE_RAMP,
+  WEB_FONT_WEIGHT,
+  WEB_STROKE,
+  WEB_TYPE_RAMP,
+  webRem,
+  type TypeStep,
+} from "./rules-type.ts";
 
 /**
  * Z-index scale: overlays are always above modals -- overlays are triggered by something already visible, whereas modals cannot be triggered by overlays.
@@ -542,18 +329,14 @@ export const Z_INDEX_USAGE: Readonly<Record<keyof typeof Z_INDEX, string>> = {
   tooltip: "Tooltips, above overlays. Toasts are outside this scale.",
 } as const satisfies Readonly<Record<keyof typeof Z_INDEX, string>>;
 
-const ELEVATION_PREFIX = "elevation-";
-
 /** CSS token name for an elevation level: `lift` -> `elevation-lift`. */
 export function elevationTokenName(level: string): string {
-  return `${ELEVATION_PREFIX}${level}`;
+  return `elevation-${level}`;
 }
 
 /** Elevation level from a CSS token name: `elevation-lift` -> `lift`. */
 export function elevationLevel(tokenName: string): string {
-  return tokenName.startsWith(ELEVATION_PREFIX)
-    ? tokenName.slice(ELEVATION_PREFIX.length)
-    : tokenName;
+  return tokenName.startsWith("elevation-") ? tokenName.slice("elevation-".length) : tokenName;
 }
 
 /**
