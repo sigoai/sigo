@@ -15,10 +15,10 @@ import {
 } from "../../ui/index.ts";
 import { ApprovalRequests, WaitingForApproval } from "../devices/approval-views.tsx";
 import { NewDeviceNotices } from "../devices/device-views.tsx";
-import { browserDeviceLabel } from "../environment/device-label.ts";
-import { devInstance } from "../environment/dev-instance.ts";
-import type { useEnvironmentActions, useEnvironmentQuery } from "../environment/use-environment.ts";
 import type { useDeviceActions, useNewDevices } from "../devices/use-devices.ts";
+import { devInstance } from "../environment/dev-instance.ts";
+import { browserDeviceLabel } from "../environment/device-label.ts";
+import type { useEnvironmentActions, useEnvironmentQuery } from "../environment/use-environment.ts";
 import type { useWorkbench } from "./workbench-context.ts";
 import { REFUSALS } from "./workbench-frame-route.ts";
 
