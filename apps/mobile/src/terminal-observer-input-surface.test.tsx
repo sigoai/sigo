@@ -6,6 +6,7 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
+import { type TestInstance } from "test-renderer";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -220,6 +221,7 @@ import {
   environment,
   flush,
   Harness,
+  type HarnessProps,
   layoutTerminal,
   openTerminal,
   openWith,

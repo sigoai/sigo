@@ -113,7 +113,7 @@ export async function flush() {
   });
 }
 
-interface HarnessProps {
+export interface HarnessProps {
   environment: EnvironmentConnection;
   environmentState?: MobileEnvironmentProjectionState;
   active?: boolean;

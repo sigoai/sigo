@@ -218,6 +218,7 @@ import {
   environment,
   flush,
   Harness,
+  type HarnessProps,
   layoutTerminal,
   openTerminal,
   openWith,
