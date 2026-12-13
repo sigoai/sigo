@@ -1,0 +1,968 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-13T14:43:08.271Z",
+  "mode": "single_build",
+  "environment": {
+    "commitSha": "a52e840e",
+    "appVersion": "0.0.0",
+    "platform": "darwin",
+    "osRelease": "27.2.0",
+    "arch": "arm64",
+    "cpuModel": "Apple M2 Pro",
+    "memoryGiB": 32,
+    "nodeVersion": "v26.3.1",
+    "bunVersion": "1.4.5",
+    "hcVersion": "hc 0.1.23"
+  },
+  "methodology": {
+    "memoryMetric": "macos_physical_footprint",
+    "memoryDefinition": "Whole Host daemon process tree summed via vmmap -summary Physical footprint on macOS or /proc/<pid>/smaps_rollup PSS on Linux, alongside ps RSS and peak polling.",
+    "percentileMethod": "nearest_rank",
+    "inputReceiptDefinition": {
+      "startPoint": "monotonic clock immediately before sending single-byte input record",
+      "endPoint": "event-driven microtask receipt of matching accepted input_receipt record (zero polling quantization)",
+      "transportPhases": [
+        "carrier-connected",
+        "handshake-complete",
+        "first-snapshot:terminals",
+        "live:terminals",
+        "terminal-first-frame",
+        "resumed"
+      ]
+    },
+    "restartRecoveryDefinitions": {
+      "real_client_auto_reconnect": {
+        "startPoint": "existing terminal records channel closes when Host daemon stops",
+        "endPoint": "already-open Workbench page clears transport reconnect banner, renders fresh PTY output, and delivers a new input byte to the original PTY without manual reload",
+        "targetP95Ms": 2000,
+        "enforcement": "record_only"
+      },
+      "script_explicit_reattach": {
+        "startPoint": "existing terminal records channel closes when Host daemon stops",
+        "endPoint": "freshly opened local and Relay channels mount the original PTY, receive KEYS[ frame, and receive an accepted input_receipt",
+        "targetP95Ms": null,
+        "enforcement": "record_only"
+      }
+    }
+  },
+  "builds": {
+    "baseline": {
+      "label": "baseline",
+      "executablePath": "sigo",
+      "executableBytes": 117742338
+    }
+  },
+  "runs": [
+    {
+      "iteration": 0,
+      "build": "baseline",
+      "scenarios": {
+        "workbenchClosed": {
+          "idle": {
+            "processes": 6,
+            "sampledProcesses": 6,
+            "skippedProcesses": 0,
+            "primaryMetric": "macos_physical_footprint",
+            "primaryMiB": 308.9,
+            "rssMiB": 586.45
+          },
+          "sampleCount": 3
+        },
+        "backgroundConfiguredIdle": {
+          "botsCount": 1,
+          "routinesCount": 2,
+          "idle": {
+            "processes": 6,
+            "sampledProcesses": 6,
+            "skippedProcesses": 0,
+            "primaryMetric": "macos_physical_footprint",
+            "primaryMiB": 311.9,
+            "rssMiB": 589.5
+          },
+          "sampleCount": 3
+        },
+        "workspaceOutboxPending": {
+          "queuedMutations": 2,
+          "drainedWithoutWorkbench": true,
+          "drainElapsedMs": 1451.63,
+          "beforeDrain": {
+            "processes": 6,
+            "sampledProcesses": 6,
+            "skippedProcesses": 0,
+            "primaryMetric": "macos_physical_footprint",
+            "primaryMiB": 313.8,
+            "rssMiB": 594.94
+          },
+          "afterDrain": {
+            "processes": 6,
+            "sampledProcesses": 6,
+            "skippedProcesses": 0,
+            "primaryMetric": "macos_physical_footprint",
+            "primaryMiB": 318.6,
+            "rssMiB": 460.19
+          },
+          "peakRssMiB": 595.13
+        },
+        "sustainedOutput": {
+          "terminalCount": 3,
+          "floodTerminalCount": 2,
+          "floodRateBytesPerSec": 131072,
+          "idleBeforeLoad": {
+            "processes": 6,
+            "sampledProcesses": 6,
+            "skippedProcesses": 0,
+            "primaryMetric": "macos_physical_footprint",
+            "primaryMiB": 316.8,
+            "rssMiB": 536.28
+          },
+          "loaded": {
+            "processes": 6,
+            "sampledProcesses": 6,
+            "skippedProcesses": 0,
+            "primaryMetric": "macos_physical_footprint",
+            "primaryMiB": 325.4,
+            "rssMiB": 600.13
+          },
+          "peakMemory": {
+            "primaryMetric": "macos_physical_footprint",
+            "primaryMiB": 334.2,
+            "rssMiB": 601.22,
+            "sampleCount": 2
+          },
+          "inputReceiptMs": {
+            "local": {
+              "count": 20,
+              "minMs": 0.2,
+              "p50Ms": 0.24,
+              "p95Ms": 0.31,
+              "maxMs": 0.54,
+              "samplesMs": [
+                0.54, 0.31, 0.3, 0.25, 0.28, 0.22, 0.21, 0.29, 0.23, 0.24, 0.21, 0.25, 0.21, 0.2,
+                0.28, 0.25, 0.26, 0.24, 0.2, 0.21
+              ]
+            },
+            "relay": {
+              "count": 20,
+              "minMs": 0.62,
+              "p50Ms": 0.72,
+              "p95Ms": 0.85,
+              "maxMs": 0.86,
+              "samplesMs": [
+                0.75, 0.64, 0.8, 0.79, 0.79, 0.85, 0.72, 0.72, 0.67, 0.68, 0.78, 0.67, 0.69, 0.65,
+                0.8, 0.74, 0.62, 0.64, 0.86, 0.63
+              ]
+            }
+          }
+        },
+        "ordinaryRestart": {
+          "scriptExplicitReattach": {
+            "local": {
+              "count": 3,
+              "minMs": 751.85,
+              "p50Ms": 781.49,
+              "p95Ms": 788.86,
+              "maxMs": 788.86,
+              "samplesMs": [788.86, 781.49, 751.85]
+            },
+            "relay": {
+              "count": 3,
+              "minMs": 765.82,
+              "p50Ms": 798.49,
+              "p95Ms": 803.47,
+              "maxMs": 803.47,
+              "samplesMs": [803.47, 798.49, 765.82]
+            },
+            "combined": {
+              "count": 3,
+              "minMs": 765.82,
+              "p50Ms": 798.49,
+              "p95Ms": 803.47,
+              "maxMs": 803.47,
+              "samplesMs": [803.47, 798.49, 765.82]
+            },
+            "probePidPreserved": true
+          },
+          "realClientAutoReconnect": {
+            "local": {
+              "attempts": 3,
+              "recoveredCount": 0,
+              "latencyMs": {
+                "count": 0,
+                "minMs": null,
+                "p50Ms": null,
+                "p95Ms": null,
+                "maxMs": null,
+                "samplesMs": []
+              },
+              "outcomes": [
+                {
+                  "recovered": false,
+                  "outcome": "auth_lost",
+                  "elapsedMs": null,
+                  "detail": "Local workbench session rejected with HTTP 403 after Host daemon restart (ephemeral local-owner secret rotated)."
+                },
+                {
+                  "recovered": false,
+                  "outcome": "auth_lost",
+                  "elapsedMs": null,
+                  "detail": "Local workbench session rejected with HTTP 403 after Host daemon restart (ephemeral local-owner secret rotated)."
+                },
+                {
+                  "recovered": false,
+                  "outcome": "auth_lost",
+                  "elapsedMs": null,
+                  "detail": "Local workbench session rejected with HTTP 403 after Host daemon restart (ephemeral local-owner secret rotated)."
+                }
+              ],
+              "probePidPreserved": true
+            },
+            "relay": {
+              "attempts": 3,
+              "recoveredCount": 3,
+              "latencyMs": {
+                "count": 3,
+                "minMs": 951.08,
+                "p50Ms": 961.16,
+                "p95Ms": 970.45,
+                "maxMs": 970.45,
+                "samplesMs": [951.08, 961.16, 970.45]
+              },
+              "outcomes": [
+                {
+                  "recovered": true,
+                  "outcome": "recovered",
+                  "elapsedMs": 951.08,
+                  "detail": "relay Workbench page auto-reconnected to the original PTY without manual reload."
+                },
+                {
+                  "recovered": true,
+                  "outcome": "recovered",
+                  "elapsedMs": 961.16,
+                  "detail": "relay Workbench page auto-reconnected to the original PTY without manual reload."
+                },
+                {
+                  "recovered": true,
+                  "outcome": "recovered",
+                  "elapsedMs": 970.45,
+                  "detail": "relay Workbench page auto-reconnected to the original PTY without manual reload."
+                }
+              ],
+              "probePidPreserved": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "iteration": 1,
+      "build": "baseline",
+      "scenarios": {
+        "workbenchClosed": {
+          "idle": {
+            "processes": 6,
+            "sampledProcesses": 6,
+            "skippedProcesses": 0,
+            "primaryMetric": "macos_physical_footprint",
+            "primaryMiB": 309.5,
+            "rssMiB": 590.22
+          },
+          "sampleCount": 3
+        },
+        "backgroundConfiguredIdle": {
+          "botsCount": 1,
+          "routinesCount": 2,
+          "idle": {
+            "processes": 6,
+            "sampledProcesses": 6,
+            "skippedProcesses": 0,
+            "primaryMetric": "macos_physical_footprint",
+            "primaryMiB": 309.6,
+            "rssMiB": 590.47
+          },
+          "sampleCount": 3
+        },
+        "workspaceOutboxPending": {
+          "queuedMutations": 2,
+          "drainedWithoutWorkbench": true,
+          "drainElapsedMs": 1537.85,
+          "beforeDrain": {
+            "processes": 6,
+            "sampledProcesses": 6,
+            "skippedProcesses": 0,
+            "primaryMetric": "macos_physical_footprint",
+            "primaryMiB": 312,
+            "rssMiB": 596.73
+          },
+          "afterDrain": {
+            "processes": 6,
+            "sampledProcesses": 6,
+            "skippedProcesses": 0,
+            "primaryMetric": "macos_physical_footprint",
+            "primaryMiB": 312.6,
+            "rssMiB": 544.7
+          },
+          "peakRssMiB": 596.89
+        },
+        "sustainedOutput": {
+          "terminalCount": 3,
+          "floodTerminalCount": 2,
+          "floodRateBytesPerSec": 131072,
+          "idleBeforeLoad": {
+            "processes": 6,
+            "sampledProcesses": 6,
+            "skippedProcesses": 0,
+            "primaryMetric": "macos_physical_footprint",
+            "primaryMiB": 313.9,
+            "rssMiB": 502.81
+          },
+          "loaded": {
+            "processes": 6,
+            "sampledProcesses": 6,
+            "skippedProcesses": 0,
+            "primaryMetric": "macos_physical_footprint",
+            "primaryMiB": 321.9,
+            "rssMiB": 596.73
+          },
+          "peakMemory": {
+            "primaryMetric": "macos_physical_footprint",
+            "primaryMiB": 330.8,
+            "rssMiB": 598.58,
+            "sampleCount": 2
+          },
+          "inputReceiptMs": {
+            "local": {
+              "count": 20,
+              "minMs": 0.18,
+              "p50Ms": 0.26,
+              "p95Ms": 0.46,
+              "maxMs": 0.5,
+              "samplesMs": [
+                0.46, 0.45, 0.27, 0.19, 0.21, 0.5, 0.33, 0.22, 0.26, 0.26, 0.26, 0.26, 0.25, 0.2,
+                0.22, 0.18, 0.23, 0.21, 0.26, 0.26
+              ]
+            },
+            "relay": {
+              "count": 20,
+              "minMs": 0.59,
+              "p50Ms": 0.68,
+              "p95Ms": 0.79,
+              "maxMs": 0.79,
+              "samplesMs": [
+                0.79, 0.78, 0.69, 0.68, 0.79, 0.73, 0.7, 0.71, 0.63, 0.71, 0.59, 0.63, 0.64, 0.64,
+                0.72, 0.68, 0.73, 0.61, 0.63, 0.63
+              ]
+            }
+          }
+        },
+        "ordinaryRestart": {
+          "scriptExplicitReattach": {
+            "local": {
+              "count": 3,
+              "minMs": 762.44,
+              "p50Ms": 798.28,
+              "p95Ms": 877.87,
+              "maxMs": 877.87,
+              "samplesMs": [762.44, 798.28, 877.87]
+            },
+            "relay": {
+              "count": 3,
+              "minMs": 779.41,
+              "p50Ms": 813.21,
+              "p95Ms": 893.11,
+              "maxMs": 893.11,
+              "samplesMs": [779.41, 813.21, 893.11]
+            },
+            "combined": {
+              "count": 3,
+              "minMs": 779.41,
+              "p50Ms": 813.21,
+              "p95Ms": 893.11,
+              "maxMs": 893.11,
+              "samplesMs": [779.41, 813.21, 893.11]
+            },
+            "probePidPreserved": true
+          },
+          "realClientAutoReconnect": {
+            "local": {
+              "attempts": 3,
+              "recoveredCount": 0,
+              "latencyMs": {
+                "count": 0,
+                "minMs": null,
+                "p50Ms": null,
+                "p95Ms": null,
+                "maxMs": null,
+                "samplesMs": []
+              },
+              "outcomes": [
+                {
+                  "recovered": false,
+                  "outcome": "auth_lost",
+                  "elapsedMs": null,
+                  "detail": "Local workbench session rejected with HTTP 403 after Host daemon restart (ephemeral local-owner secret rotated)."
+                },
+                {
+                  "recovered": false,
+                  "outcome": "auth_lost",
+                  "elapsedMs": null,
+                  "detail": "Local workbench session rejected with HTTP 403 after Host daemon restart (ephemeral local-owner secret rotated)."
+                },
+                {
+                  "recovered": false,
+                  "outcome": "auth_lost",
+                  "elapsedMs": null,
+                  "detail": "Local workbench session rejected with HTTP 403 after Host daemon restart (ephemeral local-owner secret rotated)."
+                }
+              ],
+              "probePidPreserved": true
+            },
+            "relay": {
+              "attempts": 3,
+              "recoveredCount": 3,
+              "latencyMs": {
+                "count": 3,
+                "minMs": 959.97,
+                "p50Ms": 1944.78,
+                "p95Ms": 2037.76,
+                "maxMs": 2037.76,
+                "samplesMs": [2037.76, 1944.78, 959.97]
+              },
+              "outcomes": [
+                {
+                  "recovered": true,
+                  "outcome": "recovered",
+                  "elapsedMs": 2037.76,
+                  "detail": "relay Workbench page auto-reconnected to the original PTY without manual reload."
+                },
+                {
+                  "recovered": true,
+                  "outcome": "recovered",
+                  "elapsedMs": 1944.78,
+                  "detail": "relay Workbench page auto-reconnected to the original PTY without manual reload."
+                },
+                {
+                  "recovered": true,
+                  "outcome": "recovered",
+                  "elapsedMs": 959.97,
+                  "detail": "relay Workbench page auto-reconnected to the original PTY without manual reload."
+                }
+              ],
+              "probePidPreserved": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "iteration": 2,
+      "build": "baseline",
+      "scenarios": {
+        "workbenchClosed": {
+          "idle": {
+            "processes": 6,
+            "sampledProcesses": 6,
+            "skippedProcesses": 0,
+            "primaryMetric": "macos_physical_footprint",
+            "primaryMiB": 311.7,
+            "rssMiB": 591.02
+          },
+          "sampleCount": 3
+        },
+        "backgroundConfiguredIdle": {
+          "botsCount": 1,
+          "routinesCount": 2,
+          "idle": {
+            "processes": 6,
+            "sampledProcesses": 6,
+            "skippedProcesses": 0,
+            "primaryMetric": "macos_physical_footprint",
+            "primaryMiB": 313.2,
+            "rssMiB": 595.13
+          },
+          "sampleCount": 3
+        },
+        "workspaceOutboxPending": {
+          "queuedMutations": 2,
+          "drainedWithoutWorkbench": true,
+          "drainElapsedMs": 1925.22,
+          "beforeDrain": {
+            "processes": 6,
+            "sampledProcesses": 6,
+            "skippedProcesses": 0,
+            "primaryMetric": "macos_physical_footprint",
+            "primaryMiB": 315.5,
+            "rssMiB": 601.86
+          },
+          "afterDrain": {
+            "processes": 6,
+            "sampledProcesses": 6,
+            "skippedProcesses": 0,
+            "primaryMetric": "macos_physical_footprint",
+            "primaryMiB": 309.5,
+            "rssMiB": 589.05
+          },
+          "peakRssMiB": 601.89
+        },
+        "sustainedOutput": {
+          "terminalCount": 3,
+          "floodTerminalCount": 2,
+          "floodRateBytesPerSec": 131072,
+          "idleBeforeLoad": {
+            "processes": 6,
+            "sampledProcesses": 6,
+            "skippedProcesses": 0,
+            "primaryMetric": "macos_physical_footprint",
+            "primaryMiB": 309.5,
+            "rssMiB": 577.31
+          },
+          "loaded": {
+            "processes": 6,
+            "sampledProcesses": 6,
+            "skippedProcesses": 0,
+            "primaryMetric": "macos_physical_footprint",
+            "primaryMiB": 328.6,
+            "rssMiB": 503.64
+          },
+          "peakMemory": {
+            "primaryMetric": "macos_physical_footprint",
+            "primaryMiB": 330.2,
+            "rssMiB": 594.47,
+            "sampleCount": 2
+          },
+          "inputReceiptMs": {
+            "local": {
+              "count": 20,
+              "minMs": 0.52,
+              "p50Ms": 1.8,
+              "p95Ms": 7.7,
+              "maxMs": 12.13,
+              "samplesMs": [
+                1.8, 1.04, 2.29, 0.52, 1.39, 3.92, 12.13, 7.7, 4.2, 2.53, 1.48, 0.99, 1.21, 1.03,
+                1.5, 1.01, 4.52, 3.79, 2.17, 2.23
+              ]
+            },
+            "relay": {
+              "count": 20,
+              "minMs": 1.29,
+              "p50Ms": 2.7,
+              "p95Ms": 5.96,
+              "maxMs": 13.59,
+              "samplesMs": [
+                5.7, 2.55, 3.92, 5.96, 3.5, 2.12, 2.58, 2.44, 5.58, 13.59, 3.56, 2.26, 1.82, 3.14,
+                2.19, 1.29, 2.7, 2.72, 1.61, 4.04
+              ]
+            }
+          }
+        },
+        "ordinaryRestart": {
+          "scriptExplicitReattach": {
+            "local": {
+              "count": 3,
+              "minMs": 855.19,
+              "p50Ms": 913.34,
+              "p95Ms": 992.67,
+              "maxMs": 992.67,
+              "samplesMs": [913.34, 855.19, 992.67]
+            },
+            "relay": {
+              "count": 3,
+              "minMs": 875.04,
+              "p50Ms": 930.2,
+              "p95Ms": 1007.94,
+              "maxMs": 1007.94,
+              "samplesMs": [930.2, 875.04, 1007.94]
+            },
+            "combined": {
+              "count": 3,
+              "minMs": 875.04,
+              "p50Ms": 930.2,
+              "p95Ms": 1007.94,
+              "maxMs": 1007.94,
+              "samplesMs": [930.2, 875.04, 1007.94]
+            },
+            "probePidPreserved": true
+          },
+          "realClientAutoReconnect": {
+            "local": {
+              "attempts": 3,
+              "recoveredCount": 0,
+              "latencyMs": {
+                "count": 0,
+                "minMs": null,
+                "p50Ms": null,
+                "p95Ms": null,
+                "maxMs": null,
+                "samplesMs": []
+              },
+              "outcomes": [
+                {
+                  "recovered": false,
+                  "outcome": "auth_lost",
+                  "elapsedMs": null,
+                  "detail": "Local workbench session rejected with HTTP 403 after Host daemon restart (ephemeral local-owner secret rotated)."
+                },
+                {
+                  "recovered": false,
+                  "outcome": "auth_lost",
+                  "elapsedMs": null,
+                  "detail": "Local workbench session rejected with HTTP 403 after Host daemon restart (ephemeral local-owner secret rotated)."
+                },
+                {
+                  "recovered": false,
+                  "outcome": "auth_lost",
+                  "elapsedMs": null,
+                  "detail": "Local workbench session rejected with HTTP 403 after Host daemon restart (ephemeral local-owner secret rotated)."
+                }
+              ],
+              "probePidPreserved": true
+            },
+            "relay": {
+              "attempts": 3,
+              "recoveredCount": 3,
+              "latencyMs": {
+                "count": 3,
+                "minMs": 924.05,
+                "p50Ms": 939.6,
+                "p95Ms": 972.26,
+                "maxMs": 972.26,
+                "samplesMs": [924.05, 939.6, 972.26]
+              },
+              "outcomes": [
+                {
+                  "recovered": true,
+                  "outcome": "recovered",
+                  "elapsedMs": 924.05,
+                  "detail": "relay Workbench page auto-reconnected to the original PTY without manual reload."
+                },
+                {
+                  "recovered": true,
+                  "outcome": "recovered",
+                  "elapsedMs": 939.6,
+                  "detail": "relay Workbench page auto-reconnected to the original PTY without manual reload."
+                },
+                {
+                  "recovered": true,
+                  "outcome": "recovered",
+                  "elapsedMs": 972.26,
+                  "detail": "relay Workbench page auto-reconnected to the original PTY without manual reload."
+                }
+              ],
+              "probePidPreserved": true
+            }
+          }
+        }
+      }
+    }
+  ],
+  "summary": {
+    "baseline": {
+      "runCount": 3,
+      "workbenchClosed": {
+        "processes": {
+          "count": 3,
+          "minMs": 6,
+          "p50Ms": 6,
+          "p95Ms": 6,
+          "maxMs": 6,
+          "samplesMs": [6, 6, 6]
+        },
+        "primaryMiB": {
+          "count": 3,
+          "minMs": 308.9,
+          "p50Ms": 309.5,
+          "p95Ms": 311.7,
+          "maxMs": 311.7,
+          "samplesMs": [308.9, 309.5, 311.7]
+        },
+        "rssMiB": {
+          "count": 3,
+          "minMs": 586.45,
+          "p50Ms": 590.22,
+          "p95Ms": 591.02,
+          "maxMs": 591.02,
+          "samplesMs": [586.45, 590.22, 591.02]
+        }
+      },
+      "backgroundConfiguredIdle": {
+        "processes": {
+          "count": 3,
+          "minMs": 6,
+          "p50Ms": 6,
+          "p95Ms": 6,
+          "maxMs": 6,
+          "samplesMs": [6, 6, 6]
+        },
+        "primaryMiB": {
+          "count": 3,
+          "minMs": 309.6,
+          "p50Ms": 311.9,
+          "p95Ms": 313.2,
+          "maxMs": 313.2,
+          "samplesMs": [311.9, 309.6, 313.2]
+        },
+        "rssMiB": {
+          "count": 3,
+          "minMs": 589.5,
+          "p50Ms": 590.47,
+          "p95Ms": 595.13,
+          "maxMs": 595.13,
+          "samplesMs": [589.5, 590.47, 595.13]
+        }
+      },
+      "workspaceOutboxPending": {
+        "beforeDrainPrimaryMiB": {
+          "count": 3,
+          "minMs": 312,
+          "p50Ms": 313.8,
+          "p95Ms": 315.5,
+          "maxMs": 315.5,
+          "samplesMs": [313.8, 312, 315.5]
+        },
+        "afterDrainPrimaryMiB": {
+          "count": 3,
+          "minMs": 309.5,
+          "p50Ms": 312.6,
+          "p95Ms": 318.6,
+          "maxMs": 318.6,
+          "samplesMs": [318.6, 312.6, 309.5]
+        },
+        "peakRssMiB": {
+          "count": 3,
+          "minMs": 595.13,
+          "p50Ms": 596.89,
+          "p95Ms": 601.89,
+          "maxMs": 601.89,
+          "samplesMs": [595.13, 596.89, 601.89]
+        },
+        "drainElapsedMs": {
+          "count": 3,
+          "minMs": 1451.63,
+          "p50Ms": 1537.85,
+          "p95Ms": 1925.22,
+          "maxMs": 1925.22,
+          "samplesMs": [1451.63, 1537.85, 1925.22]
+        },
+        "allDrainedWithoutWorkbench": true
+      },
+      "sustainedOutput": {
+        "loadedPrimaryMiB": {
+          "count": 3,
+          "minMs": 321.9,
+          "p50Ms": 325.4,
+          "p95Ms": 328.6,
+          "maxMs": 328.6,
+          "samplesMs": [325.4, 321.9, 328.6]
+        },
+        "peakPrimaryMiB": {
+          "count": 3,
+          "minMs": 330.2,
+          "p50Ms": 330.8,
+          "p95Ms": 334.2,
+          "maxMs": 334.2,
+          "samplesMs": [334.2, 330.8, 330.2]
+        },
+        "peakRssMiB": {
+          "count": 3,
+          "minMs": 594.47,
+          "p50Ms": 598.58,
+          "p95Ms": 601.22,
+          "maxMs": 601.22,
+          "samplesMs": [601.22, 598.58, 594.47]
+        },
+        "localInputReceiptMs": {
+          "count": 60,
+          "minMs": 0.18,
+          "p50Ms": 0.27,
+          "p95Ms": 4.2,
+          "maxMs": 12.13,
+          "samplesMs": [
+            0.54, 0.31, 0.3, 0.25, 0.28, 0.22, 0.21, 0.29, 0.23, 0.24, 0.21, 0.25, 0.21, 0.2, 0.28,
+            0.25, 0.26, 0.24, 0.2, 0.21, 0.46, 0.45, 0.27, 0.19, 0.21, 0.5, 0.33, 0.22, 0.26, 0.26,
+            0.26, 0.26, 0.25, 0.2, 0.22, 0.18, 0.23, 0.21, 0.26, 0.26, 1.8, 1.04, 2.29, 0.52, 1.39,
+            3.92, 12.13, 7.7, 4.2, 2.53, 1.48, 0.99, 1.21, 1.03, 1.5, 1.01, 4.52, 3.79, 2.17, 2.23
+          ]
+        },
+        "relayInputReceiptMs": {
+          "count": 60,
+          "minMs": 0.59,
+          "p50Ms": 0.75,
+          "p95Ms": 5.58,
+          "maxMs": 13.59,
+          "samplesMs": [
+            0.75, 0.64, 0.8, 0.79, 0.79, 0.85, 0.72, 0.72, 0.67, 0.68, 0.78, 0.67, 0.69, 0.65, 0.8,
+            0.74, 0.62, 0.64, 0.86, 0.63, 0.79, 0.78, 0.69, 0.68, 0.79, 0.73, 0.7, 0.71, 0.63, 0.71,
+            0.59, 0.63, 0.64, 0.64, 0.72, 0.68, 0.73, 0.61, 0.63, 0.63, 5.7, 2.55, 3.92, 5.96, 3.5,
+            2.12, 2.58, 2.44, 5.58, 13.59, 3.56, 2.26, 1.82, 3.14, 2.19, 1.29, 2.7, 2.72, 1.61, 4.04
+          ]
+        }
+      },
+      "scriptExplicitReattach": {
+        "localMs": {
+          "count": 9,
+          "minMs": 751.85,
+          "p50Ms": 798.28,
+          "p95Ms": 992.67,
+          "maxMs": 992.67,
+          "samplesMs": [788.86, 781.49, 751.85, 762.44, 798.28, 877.87, 913.34, 855.19, 992.67]
+        },
+        "relayMs": {
+          "count": 9,
+          "minMs": 765.82,
+          "p50Ms": 813.21,
+          "p95Ms": 1007.94,
+          "maxMs": 1007.94,
+          "samplesMs": [803.47, 798.49, 765.82, 779.41, 813.21, 893.11, 930.2, 875.04, 1007.94]
+        },
+        "combinedMs": {
+          "count": 9,
+          "minMs": 765.82,
+          "p50Ms": 813.21,
+          "p95Ms": 1007.94,
+          "maxMs": 1007.94,
+          "samplesMs": [803.47, 798.49, 765.82, 779.41, 813.21, 893.11, 930.2, 875.04, 1007.94]
+        },
+        "allProbePidsPreserved": true
+      },
+      "realClientAutoReconnect": {
+        "local": {
+          "attempts": 9,
+          "recoveredCount": 0,
+          "latencyMs": {
+            "count": 0,
+            "minMs": null,
+            "p50Ms": null,
+            "p95Ms": null,
+            "maxMs": null,
+            "samplesMs": []
+          },
+          "outcomes": [
+            {
+              "recovered": false,
+              "outcome": "auth_lost",
+              "elapsedMs": null,
+              "detail": "Local workbench session rejected with HTTP 403 after Host daemon restart (ephemeral local-owner secret rotated)."
+            },
+            {
+              "recovered": false,
+              "outcome": "auth_lost",
+              "elapsedMs": null,
+              "detail": "Local workbench session rejected with HTTP 403 after Host daemon restart (ephemeral local-owner secret rotated)."
+            },
+            {
+              "recovered": false,
+              "outcome": "auth_lost",
+              "elapsedMs": null,
+              "detail": "Local workbench session rejected with HTTP 403 after Host daemon restart (ephemeral local-owner secret rotated)."
+            },
+            {
+              "recovered": false,
+              "outcome": "auth_lost",
+              "elapsedMs": null,
+              "detail": "Local workbench session rejected with HTTP 403 after Host daemon restart (ephemeral local-owner secret rotated)."
+            },
+            {
+              "recovered": false,
+              "outcome": "auth_lost",
+              "elapsedMs": null,
+              "detail": "Local workbench session rejected with HTTP 403 after Host daemon restart (ephemeral local-owner secret rotated)."
+            },
+            {
+              "recovered": false,
+              "outcome": "auth_lost",
+              "elapsedMs": null,
+              "detail": "Local workbench session rejected with HTTP 403 after Host daemon restart (ephemeral local-owner secret rotated)."
+            },
+            {
+              "recovered": false,
+              "outcome": "auth_lost",
+              "elapsedMs": null,
+              "detail": "Local workbench session rejected with HTTP 403 after Host daemon restart (ephemeral local-owner secret rotated)."
+            },
+            {
+              "recovered": false,
+              "outcome": "auth_lost",
+              "elapsedMs": null,
+              "detail": "Local workbench session rejected with HTTP 403 after Host daemon restart (ephemeral local-owner secret rotated)."
+            },
+            {
+              "recovered": false,
+              "outcome": "auth_lost",
+              "elapsedMs": null,
+              "detail": "Local workbench session rejected with HTTP 403 after Host daemon restart (ephemeral local-owner secret rotated)."
+            }
+          ],
+          "allProbePidsPreserved": true
+        },
+        "relay": {
+          "attempts": 9,
+          "recoveredCount": 9,
+          "latencyMs": {
+            "count": 9,
+            "minMs": 924.05,
+            "p50Ms": 961.16,
+            "p95Ms": 2037.76,
+            "maxMs": 2037.76,
+            "samplesMs": [951.08, 961.16, 970.45, 2037.76, 1944.78, 959.97, 924.05, 939.6, 972.26]
+          },
+          "outcomes": [
+            {
+              "recovered": true,
+              "outcome": "recovered",
+              "elapsedMs": 951.08,
+              "detail": "relay Workbench page auto-reconnected to the original PTY without manual reload."
+            },
+            {
+              "recovered": true,
+              "outcome": "recovered",
+              "elapsedMs": 961.16,
+              "detail": "relay Workbench page auto-reconnected to the original PTY without manual reload."
+            },
+            {
+              "recovered": true,
+              "outcome": "recovered",
+              "elapsedMs": 970.45,
+              "detail": "relay Workbench page auto-reconnected to the original PTY without manual reload."
+            },
+            {
+              "recovered": true,
+              "outcome": "recovered",
+              "elapsedMs": 2037.76,
+              "detail": "relay Workbench page auto-reconnected to the original PTY without manual reload."
+            },
+            {
+              "recovered": true,
+              "outcome": "recovered",
+              "elapsedMs": 1944.78,
+              "detail": "relay Workbench page auto-reconnected to the original PTY without manual reload."
+            },
+            {
+              "recovered": true,
+              "outcome": "recovered",
+              "elapsedMs": 959.97,
+              "detail": "relay Workbench page auto-reconnected to the original PTY without manual reload."
+            },
+            {
+              "recovered": true,
+              "outcome": "recovered",
+              "elapsedMs": 924.05,
+              "detail": "relay Workbench page auto-reconnected to the original PTY without manual reload."
+            },
+            {
+              "recovered": true,
+              "outcome": "recovered",
+              "elapsedMs": 939.6,
+              "detail": "relay Workbench page auto-reconnected to the original PTY without manual reload."
+            },
+            {
+              "recovered": true,
+              "outcome": "recovered",
+              "elapsedMs": 972.26,
+              "detail": "relay Workbench page auto-reconnected to the original PTY without manual reload."
+            }
+          ],
+          "allProbePidsPreserved": true
+        }
+      }
+    }
+  }
+}
