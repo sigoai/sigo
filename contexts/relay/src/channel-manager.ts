@@ -500,7 +500,7 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
       },
       { method: "POST", body },
       options.signal,
-      options.beforeSend,
+      () => options.beforeSend?.(),
     );
     try {
       const response = await readChannelStream(stream);

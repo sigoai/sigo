@@ -253,7 +253,7 @@ test("a canceled streamed request leaves the shared channel and other requests l
     ).rejects.toBe(canceled);
     const next = messages.next();
     controller.abort(canceled);
-    await expect(next).rejects.toThrow();
+    await expect(next).rejects.toThrow("Stream reset.");
     expect(await manager.request("computer", "/api/snapshot", {})).toMatchObject({
       body: { path: "/api/snapshot" },
     });
