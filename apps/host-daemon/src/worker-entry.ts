@@ -1,13 +1,8 @@
 import { dirname } from "node:path";
 
-import { runAccessWorker } from "./access-worker.ts";
-import { runAuxiliaryWorker } from "./auxiliary-worker.ts";
 import { ensurePrivateSocketDirectory } from "./protocol-socket-path.ts";
-import { runRelayWorker } from "./relay-worker.ts";
-import { runRuntimeWorker, type RuntimeWorkerOptions } from "./runtime-worker.ts";
-import { runStreamsWorker } from "./streams-worker.ts";
+import type { RuntimeWorkerOptions } from "./runtime-worker.ts";
 import { INTERNAL_WORKER_ARGUMENT, workerConfigSchema } from "./worker-transport.ts";
-import { checkReplicaStorage } from "./workspace-replica-store.ts";
 
 export async function maybeRunHostWorker(
   args: readonly string[],
@@ -24,10 +19,21 @@ export async function maybeRunHostWorker(
     throw new Error("The Host daemon worker requires a supervisor.");
   ensurePrivateSocketDirectory(dirname(socketPath));
   const parsed = workerConfigSchema.parse(JSON.parse(config));
-  if (role === "runtime") await runRuntimeWorker(socketPath, parsed, options);
-  else if (role === "access") await runAccessWorker(socketPath, parsed);
-  else if (role === "relay") await runRelayWorker(socketPath, parsed);
-  else if (role === "replica" && options.startReplica) {
+  // Each worker process only needs the dependencies of its own role.
+  if (role === "runtime") {
+    const { runRuntimeWorker } = await import("./runtime-worker.ts");
+    await runRuntimeWorker(socketPath, parsed, options);
+  } else if (role === "access") {
+    const { runAccessWorker } = await import("./access-worker.ts");
+    await runAccessWorker(socketPath, parsed);
+  } else if (role === "relay") {
+    const { runRelayWorker } = await import("./relay-worker.ts");
+    await runRelayWorker(socketPath, parsed);
+  } else if (role === "replica" && options.startReplica) {
+    const [{ runAuxiliaryWorker }, { checkReplicaStorage }] = await Promise.all([
+      import("./auxiliary-worker.ts"),
+      import("./workspace-replica-store.ts"),
+    ]);
     const start = options.startReplica;
     let replica: Awaited<ReturnType<typeof start>>;
     await runAuxiliaryWorker(socketPath, {
@@ -42,8 +48,9 @@ export async function maybeRunHostWorker(
         replica = undefined;
       },
     });
-  } else if (role === "streams" && parsed.streams)
+  } else if (role === "streams" && parsed.streams) {
+    const { runStreamsWorker } = await import("./streams-worker.ts");
     await runStreamsWorker(socketPath, parsed.streams, options.version);
-  else throw new Error("Unknown Host daemon worker role.");
+  } else throw new Error("Unknown Host daemon worker role.");
   return true;
 }
