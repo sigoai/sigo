@@ -247,8 +247,10 @@ export function TaskOwnerPicker({
         {trigger ?? (
           <button type="button" className={cn(CHIP_TRIGGER_CLASS, className)}>
             <TaskOwnerAvatar name={selectedMember?.name} size="xs" withRole={false} />
-            <span className="sr-only">{labelKind}: </span>
-            <span className="max-w-32 truncate">{label}</span>
+            <span className="sr-only">{`${labelKind}: ${label}`}</span>
+            <span aria-hidden="true" className="max-w-32 truncate">
+              {label}
+            </span>
           </button>
         )}
       </DropdownMenuTrigger>
