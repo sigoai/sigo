@@ -8,6 +8,7 @@ import {
   COLLAB_SCHEMA_VERSION,
   type CollabBodyKind,
   type CollabEntityType,
+  type CollabMentionReference,
   type CollabRevisionSummary,
 } from "./schema.ts";
 import type { CollabRoomStorage } from "./server.ts";
@@ -41,6 +42,7 @@ export interface CollabBodySettledPayload {
   readonly lastEditedBy?: string | null | undefined;
   readonly lastEditedAt?: number | null | undefined;
   readonly attachmentIds?: readonly string[] | undefined;
+  readonly mentions?: readonly CollabMentionReference[] | undefined;
 }
 
 export interface CollabRoomIdentity {

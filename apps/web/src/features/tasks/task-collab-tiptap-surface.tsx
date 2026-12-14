@@ -7,6 +7,10 @@ import { AlertTriangle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { TableControlsToolbar, withCollabBlockViews } from "../documents/collab-block-views.tsx";
+import {
+  WorkspaceMentionPickerBridge,
+  type EditorMentionHandle,
+} from "../documents/document-mention-menu.tsx";
 import { uploadWorkspaceAttachment, validateAttachmentFile } from "./task-attachments.ts";
 import {
   extractImageFiles,
@@ -43,6 +47,7 @@ export function CollabTiptapSurface({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const uploadIdRef = useRef(1);
   const editorRef = useRef<Editor | null>(null);
+  const mentionHandleRef = useRef<EditorMentionHandle | null>(null);
   const slashStateRef = useRef<{
     readonly command: ActiveSlashCommand;
     readonly items: readonly SlashBlockItem[];
@@ -126,6 +131,7 @@ export function CollabTiptapSurface({
 
   function syncSlashMenu(editor: Editor) {
     setInTable(!readOnly && editor.isActive("table"));
+    mentionHandleRef.current?.sync(editor);
     if (readOnly) {
       setSlashCommand(null);
       slashStateRef.current = null;
@@ -154,6 +160,9 @@ export function CollabTiptapSurface({
   }
 
   function handleEditorKeyDown(event: KeyboardEvent): boolean {
+    if (mentionHandleRef.current?.handleKeyDown(event, editorRef.current)) {
+      return true;
+    }
     const activeSlash = slashStateRef.current;
     if (!activeSlash || readOnly) return false;
     const { items, selectedIndex, command } = activeSlash;
@@ -388,6 +397,13 @@ export function CollabTiptapSurface({
           }}
         />
       )}
+
+      <WorkspaceMentionPickerBridge
+        editor={editor}
+        containerRef={containerRef}
+        readOnly={readOnly}
+        handleRef={mentionHandleRef}
+      />
 
       <input
         ref={fileInputRef}

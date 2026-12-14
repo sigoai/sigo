@@ -217,3 +217,22 @@ export function handleDocumentBodyDrop(
   options.onUploadImages(files);
   return true;
 }
+
+export function handleDocumentBodyDragOver(event: DragEvent): boolean {
+  if (extractImageFiles(event.dataTransfer).length === 0) return false;
+  event.preventDefault();
+  return true;
+}
+
+export function handleDocumentTitleKeyDown(
+  event: KeyboardEvent,
+  getBodyEditor: () => Editor | null,
+): boolean {
+  if (event.key !== "Enter") return false;
+  event.preventDefault();
+  event.stopPropagation();
+  requestAnimationFrame(() => {
+    getBodyEditor()?.commands.focus("start");
+  });
+  return true;
+}

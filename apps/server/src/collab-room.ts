@@ -139,6 +139,13 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
         ...(settled?.lastEditedBy !== undefined && { lastEditedBy: settled.lastEditedBy }),
         ...(settled?.lastEditedAt !== undefined && { lastEditedAt: settled.lastEditedAt }),
         ...(settled?.attachmentIds !== undefined && { attachmentIds: [...settled.attachmentIds] }),
+        ...(settled?.mentions !== undefined && {
+          mentions: settled.mentions.map((mention) => ({
+            targetKind: mention.targetKind,
+            targetId: mention.targetId,
+            excerpt: mention.excerpt,
+          })),
+        }),
       },
     );
   }

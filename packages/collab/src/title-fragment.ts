@@ -27,6 +27,15 @@ function collectXmlPlainText(node: Y.XmlFragment | Y.XmlElement | Y.XmlText | Y.
   if (node instanceof Y.XmlText) {
     return String(node.toString());
   }
+  if (node instanceof Y.XmlElement && node.nodeName === "mentionChip") {
+    const rawKind = node.getAttribute("kind");
+    const rawLabel = node.getAttribute("label");
+    const label = typeof rawLabel === "string" ? rawLabel.trim() : "";
+    if (rawKind === "member") {
+      return label.length === 0 ? "@Member" : label.startsWith("@") ? label : `@${label}`;
+    }
+    return label;
+  }
   if (node instanceof Y.XmlElement || node instanceof Y.XmlFragment) {
     let text = "";
     for (let i = 0; i < node.length; i += 1) {

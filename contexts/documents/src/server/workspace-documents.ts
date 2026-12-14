@@ -6,6 +6,7 @@ import {
 } from "@sigo/workspaces/server";
 import { z } from "zod";
 
+import { LIST_DOCUMENT_BACKLINKS_QUERY } from "../document-backlinks.ts";
 import {
   CREATE_DOCUMENT_MUTATION,
   DELETE_DOCUMENT_MUTATION,
@@ -33,6 +34,12 @@ import {
   handleSearchDocumentsQuery,
   upsertDocumentSearchIndex,
 } from "./document-search-index.ts";
+import {
+  handleListDocumentBacklinksQuery,
+  isBacklinkSourceType,
+  purgeDocumentBacklinksForEntity,
+  replaceDocumentBacklinksForSource,
+} from "./workspace-document-backlinks.ts";
 import {
   documentListColumns,
   documentReturningColumns,
@@ -219,8 +226,27 @@ export function createWorkspaceDocumentsModule(): WorkspaceContentModule {
       [LIST_TRASH_DOCUMENTS_QUERY]: listTrashDocuments,
       [DOCUMENT_TREE_CHECKSUM_QUERY]: ({ store }) => readDocumentTreeChecksum(store),
       [SEARCH_DOCUMENTS_QUERY]: handleSearchDocumentsQuery,
+      [LIST_DOCUMENT_BACKLINKS_QUERY]: handleListDocumentBacklinksQuery,
     },
     onAlarm: purgeExpiredDocuments,
+    hooks: {
+      onEntityPurged: async (ctx, event) => {
+        if (!isBacklinkSourceType(event.entityType)) return;
+        await ctx.runSystemTransaction((txCtx) => {
+          purgeDocumentBacklinksForEntity(txCtx.tx, event.entityType, event.entityId);
+        });
+      },
+    },
+    onBodySettled: (txCtx, input) => {
+      if (!isBacklinkSourceType(input.entityType)) return;
+      replaceDocumentBacklinksForSource(txCtx.tx, {
+        sourceType: input.entityType,
+        sourceId: input.entityId,
+        markdown: input.markdown,
+        mentions: input.mentions,
+        now: txCtx.now,
+      });
+    },
     readSnapshot: (tx) => [
       {
         collection: DOCUMENTS_COLLECTION,

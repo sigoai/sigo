@@ -67,6 +67,11 @@ test("UI copy blocks Projects and Pages for the local unit and shared content (A
   assert.ok(stringViolation("apps/mobile/src/dev/gallery/entries/x.tsx", "Pages"));
   // Tests are out of scope.
   assert.equal(stringViolation("apps/web/src/features/workbench/x.test.tsx", "Projects"), null);
+  // Documents mention picker groups Workspace Projects alongside People, Tasks, and Documents.
+  assert.equal(
+    stringViolation("apps/web/src/features/documents/document-mention-menu.tsx", "Projects"),
+    null,
+  );
 });
 
 test("/v1/spaces is blocked outside tests", () => {

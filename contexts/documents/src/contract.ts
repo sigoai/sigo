@@ -106,6 +106,16 @@ export {
 } from "./document-search.ts";
 
 export {
+  LIST_DOCUMENT_BACKLINKS_QUERY,
+  documentBacklinkItemSchema,
+  documentBacklinkSourceTypeSchema,
+  listDocumentBacklinksInputSchema,
+  listDocumentBacklinksResultSchema,
+  type DocumentBacklinkItem,
+  type DocumentBacklinkSourceType,
+} from "./document-backlinks.ts";
+
+export {
   documentPaletteItems,
   documentSearchPaletteItems,
   OPEN_DOCUMENT_COMMAND,

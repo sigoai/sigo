@@ -4,6 +4,7 @@ import type { WorkspacesApi } from "@sigo/workspaces/headless";
 import type { QueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 
+import { WorkspaceMentionNavigationProvider } from "../documents/index.ts";
 import { WorkspaceTasksSyncProvider } from "../tasks/index.ts";
 
 export function WorkspacesTasksSyncGate({
@@ -38,7 +39,9 @@ export function WorkspacesTasksSyncGate({
         }
       }}
     >
-      {children}
+      <WorkspaceMentionNavigationProvider workspaceId={workspace?.id}>
+        {children}
+      </WorkspaceMentionNavigationProvider>
     </WorkspaceTasksSyncProvider>
   );
 }

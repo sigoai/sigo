@@ -84,7 +84,8 @@
   line-height: 20px;
 }
 
-.sigo-doc-slash-menu {
+.sigo-doc-slash-menu,
+.sigo-doc-mention-menu {
   max-height: min(540px, calc(100vh - 140px));
 }
 

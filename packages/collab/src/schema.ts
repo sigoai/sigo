@@ -22,6 +22,12 @@ import { createCollabUniqueIdExtension } from "./block-id-extension.ts";
 import { ensureJsonBlockIds } from "./block-ids.ts";
 import { formatDocAsBotMarkdown } from "./bot-markdown.ts";
 import { Callout } from "./callout-extension.ts";
+import {
+  extractMentionReferencesFromDoc,
+  extractMentionReferencesFromYDoc,
+  MentionChip,
+  type CollabMentionReference,
+} from "./mention-extension.ts";
 import { createCollabPasteExtension } from "./paste-preservation.ts";
 import { SigoCodeBlock, UnsupportedHtmlMarkdownFallback } from "./schema-blocks.ts";
 import { isWithinCollabSizeLimit } from "./schema-routes.ts";
@@ -122,6 +128,7 @@ export function createCollabExtensions(): AnyExtension[] {
     Blockquote,
     Callout,
     Link.configure({ openOnClick: false }),
+    MentionChip,
     Image,
     ...createCollabTableExtensions(),
     createCollabUniqueIdExtension(),
@@ -304,7 +311,39 @@ export function yjsStateToBotMarkdown(
   }
 }
 
+/**
+ * Extracts deduplicated mention chip references and one-line context excerpts from a ProseMirror
+ * JSON document, a live `Y.Doc`, or canonical GFM Markdown (ADR-0069, SIGO-799).
+ */
+export function extractMentionReferences(
+  source: JSONContent | Y.Doc | string,
+  field: string = COLLAB_XML_FRAGMENT_NAME,
+): readonly CollabMentionReference[] {
+  if (typeof source === "string") {
+    if (!source.includes("sigo://")) return [];
+    return extractMentionReferencesFromDoc(markdownToProseMirrorJson(source));
+  }
+  if (source instanceof Y.Doc) {
+    return extractMentionReferencesFromYDoc(source, field);
+  }
+  return extractMentionReferencesFromDoc(source);
+}
+
 export { sanitizePastedHtml, shouldParsePastedMarkdown } from "./paste-preservation.ts";
+
+export {
+  COLLAB_MENTION_KINDS,
+  MentionChip,
+  extractMentionReferencesFromDoc,
+  extractMentionReferencesFromYDoc,
+  formatCollabMentionUrl,
+  normalizeCollabMentionKind,
+  parseCollabMentionUrl,
+  type CollabMentionAttrs,
+  type CollabMentionKind,
+  type CollabMentionReference,
+  type MentionChipOptions,
+} from "./mention-extension.ts";
 
 export {
   COLLAB_COMPACTION_IDLE_MS,

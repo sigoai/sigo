@@ -389,6 +389,7 @@ export function DocumentEditor({
           session={active.session}
           palette={active.palette}
           workspaceId={workspaceId}
+          documentId={document.id}
           serviceOrigin={serviceOrigin}
           isOffline={isOffline}
           readOnly={effectiveReadOnly}
