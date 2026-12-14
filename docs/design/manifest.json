@@ -7075,8 +7075,8 @@
             "state": "tree-menu",
             "platform": "desktop"
           },
-          "what": "Row context menu renders Rename, Add Document inside, Move to..., Copy link, Set icon, Available offline switch slot, separator, and Delete; Available offline callback wires in SIGO-800",
-          "reason": "Set icon exposes Document icon selection from the row menu and Delete triggers soft delete (SIGO-794); Available offline persistence lands in follow-up ticket SIGO-800.",
+          "what": "Row context menu renders Rename, Add Document inside, Move to..., Copy link, Set icon, Available offline switch, separator, and Delete",
+          "reason": "Set icon exposes Document icon selection from the row menu; Available offline persistence and subtree inheritance are wired via document_offline_reasons.",
           "ticket": "SIGO-793"
         }
       ]
@@ -7099,8 +7099,8 @@
             "state": "tree-menu",
             "platform": "web"
           },
-          "what": "Row context menu renders Rename, Add Document inside, Move to..., Copy link, Set icon, Available offline switch slot, separator, and Delete; Available offline callback wires in SIGO-800",
-          "reason": "Set icon exposes Document icon selection from the row menu and Delete triggers soft delete (SIGO-794); Available offline persistence lands in follow-up ticket SIGO-800.",
+          "what": "Row context menu renders Rename, Add Document inside, Move to..., Copy link, Set icon, Available offline switch, separator, and Delete",
+          "reason": "Set icon exposes Document icon selection from the row menu; Available offline persistence and subtree inheritance are wired via document_offline_reasons.",
           "ticket": "SIGO-793"
         }
       ]
@@ -7149,8 +7149,8 @@
             "state": "offline|sync-error|save-error",
             "platform": "desktop"
           },
-          "what": "Renders Offline tree note, top-bar Offline/pending count, non-blocking sync-error banner with Retry, and save-error pause banner with dimmed read-only editor without M2 History/Comments controls or per-device offline tree filtering",
-          "reason": "Per-device offline tree filtering (`document_offline_reasons`) lands in SIGO-800; History and Comments land in M2.",
+          "what": "Renders Offline tree note, per-device offline tree filtering, top-bar Offline/pending count, non-blocking sync-error banner with Retry, and save-error pause banner with dimmed read-only editor without M2 History/Comments controls",
+          "reason": "History and Comments land in M2.",
           "ticket": "SIGO-798"
         }
       ]
@@ -7173,8 +7173,8 @@
             "state": "offline|sync-error|save-error",
             "platform": "web"
           },
-          "what": "Renders Offline tree note, top-bar Offline/pending count, non-blocking sync-error banner with Retry, and save-error pause banner with dimmed read-only editor without M2 History/Comments controls or per-device offline tree filtering",
-          "reason": "Per-device offline tree filtering (`document_offline_reasons`) lands in SIGO-800; History and Comments land in M2.",
+          "what": "Renders Offline tree note, per-device offline tree filtering, top-bar Offline/pending count, non-blocking sync-error banner with Retry, and save-error pause banner with dimmed read-only editor without M2 History/Comments controls",
+          "reason": "History and Comments land in M2.",
           "ticket": "SIGO-798"
         }
       ]

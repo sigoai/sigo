@@ -29,11 +29,7 @@ import {
 } from "../document-contract.ts";
 import { documentShortIdFromId } from "../document-ids.ts";
 import { SEARCH_DOCUMENTS_QUERY } from "../document-search.ts";
-import {
-  deleteDocumentSearchIndex,
-  handleSearchDocumentsQuery,
-  upsertDocumentSearchIndex,
-} from "./document-search-index.ts";
+import { handleSearchDocumentsQuery, upsertDocumentSearchIndex } from "./document-search-index.ts";
 import {
   handleListDocumentBacklinksQuery,
   isBacklinkSourceType,
@@ -221,8 +217,13 @@ export function createWorkspaceDocumentsModule(): WorkspaceContentModule {
              ORDER BY d.parent_id NULLS FIRST, d.sort_key, d.id`,
           )
           .map((raw) => workspaceDocumentListItemSchema.parse(raw)),
-      [GET_DOCUMENT_QUERY]: ({ store }, input) =>
-        readDocumentWithContent(store, z.uuid().parse(input)),
+      [GET_DOCUMENT_QUERY]: ({ store }, input) => {
+        const parsed = z.uuid().safeParse(input);
+        if (!parsed.success) {
+          throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid Document ID.");
+        }
+        return readDocumentWithContent(store, parsed.data);
+      },
       [LIST_TRASH_DOCUMENTS_QUERY]: listTrashDocuments,
       [DOCUMENT_TREE_CHECKSUM_QUERY]: ({ store }) => readDocumentTreeChecksum(store),
       [SEARCH_DOCUMENTS_QUERY]: handleSearchDocumentsQuery,
@@ -308,15 +309,11 @@ export function createWorkspaceDocumentsModule(): WorkspaceContentModule {
 
           const nextTitle =
             input.title !== undefined ? input.title.trim().slice(0, 256) : current.title;
-          if (current.deletedAt === null) {
-            upsertDocumentSearchIndex(ctx.tx, {
-              documentId: input.entityId,
-              title: nextTitle,
-              plainText,
-            });
-          } else {
-            deleteDocumentSearchIndex(ctx.tx, input.entityId);
-          }
+          upsertDocumentSearchIndex(ctx.tx, {
+            documentId: input.entityId,
+            title: nextTitle,
+            plainText,
+          });
           const nextLastEditedBy =
             input.lastEditedBy !== undefined ? input.lastEditedBy : current.lastEditedBy;
           const nextLastEditedAt =

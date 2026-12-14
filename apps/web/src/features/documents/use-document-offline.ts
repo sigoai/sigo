@@ -7,10 +7,7 @@ import {
   getDocumentOfflineRecord,
   isDocumentAvailableOfflineReady,
   isDocumentPinnedOffline,
-  isWorkspaceDocumentOfflineHydrated,
-  markDocumentOfflineDownloadComplete,
   reconcileWorkspaceDocumentOfflineTree,
-  recordDocumentOpenedOffline,
   syncRetainedWorkspaceDocuments,
   toggleDocumentAvailableOffline,
   useDocumentOfflineVersion,
@@ -32,14 +29,10 @@ export interface UseDocumentOfflineOptions {
 }
 
 export interface UseDocumentOfflineResult {
-  readonly isHydrated: boolean;
   readonly isPinned: (documentId: string) => boolean;
   readonly isOfflineReady: (documentId: string) => boolean;
   readonly isDownloading: (documentId: string) => boolean;
   readonly togglePinned: (document: WorkspaceDocumentListItem) => void;
-  readonly recordCreated: (documentId: string) => void;
-  readonly recordOpened: (documentId: string, alreadyComplete: boolean) => void;
-  readonly markSyncedComplete: (documentId: string) => void;
 }
 
 export function useDocumentOffline({
@@ -85,13 +78,18 @@ export function useDocumentOffline({
   const treeSignature = activeDocuments.map((doc) => `${doc.id}:${doc.parentId ?? ""}`).join("|");
   useEffect(() => {
     if (activeDocuments.length === 0) return;
+    const controller = new AbortController();
     void reconcileWorkspaceDocumentOfflineTree({
       workspaceId,
       documents: latestAllDocumentsRef.current,
       serviceOrigin,
       isOffline,
       getToken: () => getTokenStable(),
+      signal: controller.signal,
     });
+    return () => {
+      controller.abort();
+    };
   }, [activeDocuments.length, isOffline, serviceOrigin, treeSignature, workspaceId]);
 
   // Reconnect incremental state-vector sync once back online and Workspace outbox mutations have flushed.
@@ -123,7 +121,6 @@ export function useDocumentOffline({
   }, [isOffline, serviceOrigin, syncStatus, workspaceId, workspacePendingCount]);
 
   return {
-    isHydrated: isWorkspaceDocumentOfflineHydrated(workspaceId),
     isPinned: (documentId) => isDocumentPinnedOffline(workspaceId, documentId),
     isOfflineReady: (documentId) => isDocumentAvailableOfflineReady(workspaceId, documentId),
     isDownloading: (documentId) =>
@@ -137,20 +134,6 @@ export function useDocumentOffline({
         isOffline,
         getToken: () => getTokenStable(),
       });
-    },
-    recordCreated: (documentId) => {
-      void recordDocumentOpenedOffline(workspaceId, documentId, {
-        markComplete: true,
-        syncedAt: null,
-      });
-    },
-    recordOpened: (documentId, alreadyComplete) => {
-      void recordDocumentOpenedOffline(workspaceId, documentId, {
-        markComplete: alreadyComplete,
-      });
-    },
-    markSyncedComplete: (documentId) => {
-      void markDocumentOfflineDownloadComplete(workspaceId, documentId);
     },
   };
 }

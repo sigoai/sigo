@@ -21,6 +21,7 @@ import { useStore } from "@sigo/state/react";
 const indexes = new Map<string, WorkspaceDocumentSearchIndex>();
 const hydratedCollabBodies = new Set<string>();
 const hydrating = new Map<string, Promise<void>>();
+const deletedDocumentIdsByWorkspace = new Map<string, Set<string>>();
 
 const indexVersionStore = createStore<{ readonly version: number }>(() => ({ version: 0 }));
 
@@ -57,6 +58,7 @@ export function ensureDocumentSearchIndexHydrated(workspaceId: string): Promise<
       const bodies = await listLocalCollabDocumentBodies(workspaceId).catch(() => []);
       for (const body of bodies) {
         if (body.plainText.length === 0 && body.title.length === 0) continue;
+        if (deletedDocumentIdsByWorkspace.get(workspaceId)?.has(body.documentId)) continue;
         index.upsertBody(
           body.documentId,
           body.plainText,
@@ -79,6 +81,11 @@ export function syncWorkspaceDocumentSearchMetadata(
   documents: readonly WorkspaceDocumentListItem[],
 ): void {
   if (!workspaceId) return;
+  const deleted = new Set<string>();
+  for (const doc of documents) {
+    if (doc.deletedAt !== null) deleted.add(doc.id);
+  }
+  deletedDocumentIdsByWorkspace.set(workspaceId, deleted);
   const index = getOrCreateDocumentSearchIndex(workspaceId);
   index.syncMetadata(documents);
   bumpVersion();
@@ -131,6 +138,7 @@ export async function flushWorkspaceDocumentSearchIndex(workspaceId: string): Pr
 export async function eraseWorkspaceDocumentSearchIndex(workspaceId: string): Promise<void> {
   hydratedCollabBodies.delete(workspaceId);
   hydrating.delete(workspaceId);
+  deletedDocumentIdsByWorkspace.delete(workspaceId);
   const existing = indexes.get(workspaceId);
   indexes.delete(workspaceId);
   if (existing) {
@@ -146,6 +154,7 @@ export async function eraseWorkspaceDocumentSearchIndex(workspaceId: string): Pr
 export async function eraseAllDocumentSearchIndexes(): Promise<void> {
   hydratedCollabBodies.clear();
   hydrating.clear();
+  deletedDocumentIdsByWorkspace.clear();
   for (const index of indexes.values()) {
     index.dispose();
   }

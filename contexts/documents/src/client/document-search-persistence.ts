@@ -1,5 +1,9 @@
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
+import MiniSearch, { type Options as MiniSearchOptions } from "minisearch";
 import { z } from "zod";
+
+import { documentIdSchema, documentShortIdSchema } from "../document-ids.ts";
+import { tokenizeDocumentSearchText } from "../document-search-tokenizer.ts";
 
 // Device-only IndexedDB persistence for per-Workspace MiniSearch Document search indexes
 // (ADR-0069, SIGO-797). Database `sigo-document-search` v1, store `document_search_index`, keyed by
@@ -150,4 +154,97 @@ export async function clearAllDocumentSearchIndexes(
   persistence: DocumentSearchIndexPersistencePort = defaultPersistence,
 ): Promise<void> {
   await persistence.clearAll();
+}
+
+const MAX_STORED_BODY_CHARS = 65_536;
+
+export interface IndexedDocumentRecord {
+  readonly id: string;
+  readonly shortId: string;
+  readonly title: string;
+  readonly parentTitle: string | null;
+  readonly body: string;
+}
+
+export interface StoredSearchHit {
+  readonly id: string;
+  readonly score: number;
+  readonly shortId?: string | undefined;
+  readonly title?: string | undefined;
+  readonly parentTitle?: string | null | undefined;
+  readonly body?: string | undefined;
+}
+
+const storedHitSchema = z.object({
+  id: documentIdSchema,
+  score: z.number(),
+  shortId: documentShortIdSchema.optional(),
+  title: z.string().optional(),
+  parentTitle: z.string().nullable().optional(),
+  body: z.string().optional(),
+});
+
+export function parseStoredSearchHit(raw: unknown): StoredSearchHit | null {
+  const parsed = storedHitSchema.safeParse(raw);
+  return parsed.success ? parsed.data : null;
+}
+
+const serializedRecordSchema = z.object({
+  shortId: documentShortIdSchema,
+  title: z.string(),
+  parentTitle: z.string().nullable(),
+  body: z.string(),
+});
+
+export function createMiniSearchOptions(): MiniSearchOptions<IndexedDocumentRecord> {
+  return {
+    idField: "id",
+    fields: ["title", "body"],
+    storeFields: ["shortId", "title", "parentTitle", "body"],
+    tokenize: tokenizeDocumentSearchText,
+    processTerm: (term: string) => term,
+  };
+}
+
+export function createFreshMiniSearch(): MiniSearch<IndexedDocumentRecord> {
+  return new MiniSearch<IndexedDocumentRecord>(createMiniSearchOptions());
+}
+
+export function restoreStoredRecords(serializedIndex: string): Map<string, IndexedDocumentRecord> {
+  const restored = new Map<string, IndexedDocumentRecord>();
+  const rawJson: unknown = JSON.parse(serializedIndex);
+  if (typeof rawJson !== "object" || rawJson === null) return restored;
+  const storedFields: unknown = Reflect.get(rawJson, "storedFields");
+  const documentIds: unknown = Reflect.get(rawJson, "documentIds");
+  if (
+    typeof storedFields !== "object" ||
+    storedFields === null ||
+    typeof documentIds !== "object" ||
+    documentIds === null
+  ) {
+    return restored;
+  }
+  for (const [internalId, rawDocId] of Object.entries(documentIds)) {
+    const parsedId = documentIdSchema.safeParse(rawDocId);
+    if (!parsedId.success) continue;
+    const parsedFields = serializedRecordSchema.safeParse(Reflect.get(storedFields, internalId));
+    if (!parsedFields.success) continue;
+    restored.set(parsedId.data, { id: parsedId.data, ...parsedFields.data });
+  }
+  return restored;
+}
+
+export function recordsEqual(a: IndexedDocumentRecord, b: IndexedDocumentRecord): boolean {
+  return (
+    a.shortId === b.shortId &&
+    a.title === b.title &&
+    a.parentTitle === b.parentTitle &&
+    a.body === b.body
+  );
+}
+
+export function truncateSearchBody(plainText: string): string {
+  return plainText.length > MAX_STORED_BODY_CHARS
+    ? plainText.slice(0, MAX_STORED_BODY_CHARS)
+    : plainText;
 }

@@ -7,7 +7,7 @@ import {
   isValidBlockId,
   nextUniqueBlockId,
 } from "./block-ids.ts";
-import { copyLiveXmlFragment } from "./yjs-xml-copy.ts";
+import { cloneAttributeValue, copyLiveXmlFragment, populateXmlText } from "./yjs-xml-copy.ts";
 
 export interface TopLevelBlock {
   readonly id: string;
@@ -89,75 +89,6 @@ export function extractTopLevelBlocks(doc: Y.Doc, field: string): TopLevelBlock[
   return blocks;
 }
 
-function cloneAttributeValue(value: unknown): unknown {
-  if (value === null || typeof value !== "object") return value;
-  if (Array.isArray(value)) return value.map(cloneAttributeValue);
-  const copy: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(value)) {
-    copy[k] = cloneAttributeValue(v);
-  }
-  return copy;
-}
-
-function cloneAttributes(
-  raw: Record<string, unknown> | undefined,
-): Record<string, unknown> | undefined {
-  if (!raw) return undefined;
-  const entries = Object.entries(raw);
-  if (entries.length === 0) return undefined;
-  const copy: Record<string, unknown> = {};
-  for (const [k, v] of entries) {
-    copy[k] = cloneAttributeValue(v);
-  }
-  return copy;
-}
-
-function populateClonedText(
-  source: Y.XmlText,
-  target: Y.XmlText,
-  usedIds: Set<string>,
-  regenerateAllIds: boolean,
-): void {
-  const delta = source.toDelta() as Array<{
-    readonly insert?: unknown;
-    readonly attributes?: Record<string, unknown>;
-  }>;
-  const clonedDelta: Array<{
-    readonly insert: string | Record<string, unknown>;
-    readonly attributes?: Record<string, unknown>;
-  }> = [];
-  const pendingElements: Array<{ readonly source: Y.XmlElement; readonly target: Y.XmlElement }> =
-    [];
-
-  for (const op of delta) {
-    const attrs = cloneAttributes(op.attributes);
-    if (typeof op.insert === "string") {
-      if (op.insert.length > 0) {
-        clonedDelta.push(attrs ? { insert: op.insert, attributes: attrs } : { insert: op.insert });
-      }
-    } else if (op.insert instanceof Y.XmlElement) {
-      const embedded = new Y.XmlElement(op.insert.nodeName);
-      pendingElements.push({ source: op.insert, target: embedded });
-      clonedDelta.push(
-        attrs
-          ? { insert: embedded as unknown as Record<string, unknown>, attributes: attrs }
-          : { insert: embedded as unknown as Record<string, unknown> },
-      );
-    } else if (op.insert !== null && typeof op.insert === "object") {
-      const clonedEmbed = cloneAttributeValue(op.insert) as Record<string, unknown>;
-      clonedDelta.push(
-        attrs ? { insert: clonedEmbed, attributes: attrs } : { insert: clonedEmbed },
-      );
-    }
-  }
-  if (clonedDelta.length > 0) {
-    target.applyDelta(clonedDelta);
-  }
-  for (const pair of pendingElements) {
-    populateClonedElement(pair.source, pair.target, usedIds, regenerateAllIds, undefined);
-  }
-}
-
 function populateClonedElement(
   source: Y.XmlElement,
   target: Y.XmlElement,
@@ -195,7 +126,9 @@ function populateClonedElement(
     } else if (child instanceof Y.XmlText) {
       const nextText = new Y.XmlText();
       target.insert(target.length, [nextText]);
-      populateClonedText(child, nextText, usedIds, regenerateAllIds);
+      populateXmlText(child, nextText, (srcEl, dstEl) =>
+        populateClonedElement(srcEl, dstEl, usedIds, regenerateAllIds, undefined),
+      );
     }
   }
 }

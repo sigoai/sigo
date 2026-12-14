@@ -5,18 +5,23 @@ import {
   restoreDocumentOptimistically,
 } from "@sigo/documents/client";
 import {
+  canRestoreDocument,
   createDocumentId,
   documentLinkReference,
   type MoveDocumentInput,
   type WorkspaceDocumentListItem,
 } from "@sigo/documents/contract";
+import type { WorkspaceRole } from "@sigo/workspaces/contract";
 import type { WorkspaceSyncSession } from "@sigo/workspaces/headless";
 import { Plus } from "lucide-react";
 
 import { pageHrefOr } from "../account/page-location.ts";
 import { copyTextToClipboard, useOptionalWorkspaceTasksSession } from "../tasks/index.ts";
 import { buildWorkspaceResourceShareUrl } from "../tasks/task-detail-helpers.ts";
-import { trackPendingDocumentCreate } from "./document-create-tracker.ts";
+import {
+  markDocumentAutoFocusTitle,
+  trackPendingDocumentCreate,
+} from "./document-create-tracker.ts";
 import { DocumentIconDialog } from "./document-icons.tsx";
 import { DocumentMoveDialog } from "./document-move-dialog.tsx";
 import { recordDocumentOpenedOffline } from "./document-offline-manager.ts";
@@ -25,7 +30,7 @@ import {
   formatRestoreTopLevelNotice,
 } from "./document-trash-model.ts";
 import { computeMoveIntoParentPayload } from "./document-tree-dnd.ts";
-import { displayDocumentTitle } from "./document-tree-model.ts";
+import { displayDocumentTitle, documentBreadcrumb } from "./document-tree-model.ts";
 
 // Secondary Document workbench actions & modal dialogs split out of `workspace-documents-view.tsx`.
 
@@ -46,6 +51,7 @@ export function createWorkspaceDocumentEntry(options: {
     options.accountId,
   );
   trackPendingDocumentCreate(id, mutation);
+  markDocumentAutoFocusTitle(id);
   void recordDocumentOpenedOffline(options.workspaceId, id, {
     markComplete: true,
     syncedAt: null,
@@ -150,6 +156,65 @@ export function deleteWorkspaceDocumentWithUndo(options: {
   options.recordWorkspaceUndo(handle.mutationId, label, () => {
     restoreWorkspaceDocumentWithNotice(options.session, handle.document.id, options.showInfoToast);
   });
+}
+
+export function deriveSelectedDocumentViewState(options: {
+  readonly allDocuments: readonly WorkspaceDocumentListItem[];
+  readonly selectedDocument: WorkspaceDocumentListItem | undefined;
+  readonly activeCount: number;
+  readonly visibleCount: number;
+  readonly trashOpen: boolean;
+  readonly isOffline: boolean;
+  readonly isOfflineReady: (documentId: string) => boolean;
+  readonly canMutate: boolean;
+  readonly currentAccountId: string | null;
+  readonly role: WorkspaceRole;
+  readonly now: number;
+}) {
+  const { selectedDocument } = options;
+  const isSelectedDeleted = selectedDocument !== undefined && selectedDocument.deletedAt !== null;
+  const deleteRootDocument =
+    isSelectedDeleted && selectedDocument.deleteRootId
+      ? options.allDocuments.find((doc) => doc.id === selectedDocument.deleteRootId)
+      : undefined;
+  const restoreCandidate = deleteRootDocument ?? selectedDocument;
+  const canRestoreSelected =
+    isSelectedDeleted &&
+    restoreCandidate !== undefined &&
+    options.canMutate &&
+    canRestoreDocument({
+      document: restoreCandidate,
+      accountId: options.currentAccountId,
+      role: options.role,
+      now: options.now,
+    });
+  const isEmpty = options.activeCount === 0 && !options.trashOpen && !isSelectedDeleted;
+  const isSelectedOfflineUnavailable =
+    options.isOffline &&
+    !options.trashOpen &&
+    !isSelectedDeleted &&
+    selectedDocument !== undefined &&
+    !options.isOfflineReady(selectedDocument.id);
+  const hasNoOfflineDocuments =
+    options.isOffline &&
+    !options.trashOpen &&
+    !isSelectedDeleted &&
+    options.activeCount > 0 &&
+    options.visibleCount === 0;
+  const breadcrumb = selectedDocument
+    ? documentBreadcrumb(options.allDocuments, selectedDocument.id, {
+        includeDeleted: isSelectedDeleted,
+      })
+    : [];
+  return {
+    isSelectedDeleted,
+    deleteRootDocument,
+    canRestoreSelected,
+    isEmpty,
+    isSelectedOfflineUnavailable,
+    hasNoOfflineDocuments,
+    breadcrumb,
+  };
 }
 
 export interface WorkspaceDocumentDialogsProps {

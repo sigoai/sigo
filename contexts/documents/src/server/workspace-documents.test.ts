@@ -174,6 +174,14 @@ it("moves a Document tree by mutating only its root, syncs metadata only, and wr
       wordCount: 2,
     });
 
+    // Invalid Document IDs at the query boundary map to `WorkspaceStoreError("INVALID_MUTATION")`, never raw `ZodError`.
+    await expect(
+      kernel.query({ accountId: "owner", type: GET_DOCUMENT_QUERY, payload: "not-a-uuid" }),
+    ).rejects.toMatchObject({
+      name: "WorkspaceStoreError",
+      code: "INVALID_MUTATION",
+    });
+
     const snapshot = await kernel.pull({ accountId: "owner", sinceSeq: 0 });
     expect(snapshot).toMatchObject({
       mode: "snapshot",

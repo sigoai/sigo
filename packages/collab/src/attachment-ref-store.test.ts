@@ -180,4 +180,120 @@ describe("CollabAttachmentRefStore registry and 30-day mark-and-sweep", () => {
       store.close();
     }
   });
+
+  it("never marks unreferenced or deletes an attachment re-referenced concurrently during R2 get or delete", async () => {
+    const store = openNodeSqliteStore(":memory:");
+    const entries = new Map<string, string>();
+    const wsId = "ws-race";
+    const t0 = 1_765_700_000_000;
+    const day7 = t0 + 7 * DAY_MS;
+    const day37 = day7 + COLLAB_ATTACHMENT_RETENTION_MS;
+
+    const racedDuringGetFreshId = "11111111-2222-4333-8444-555555555551";
+    const racedDuringGetExpiredId = "11111111-2222-4333-8444-555555555552";
+    const deletedFirstId = "11111111-2222-4333-8444-555555555553";
+    const racedDuringDeleteId = "11111111-2222-4333-8444-555555555554";
+
+    let refs!: CollabAttachmentRefStore;
+    let injectOnGet = false;
+    let injectOnDelete = false;
+    const deletedKeys: string[] = [];
+
+    const blobs: CollabBlobStoragePort = {
+      put(key, value) {
+        entries.set(key, value);
+        return Promise.resolve();
+      },
+      async get(key) {
+        const value = entries.get(key) ?? null;
+        if (injectOnGet) {
+          injectOnGet = false;
+          // Simulate concurrent `BodySettled` re-referencing both attachments while DO yields on R2 get.
+          refs.syncEntityAttachmentRefs({
+            entityType: "document",
+            entityId: "doc-concurrent-get",
+            attachmentIds: [racedDuringGetFreshId, racedDuringGetExpiredId],
+            now: day37,
+          });
+        }
+        return value;
+      },
+      async delete(key) {
+        deletedKeys.push(key);
+        entries.delete(key);
+        if (injectOnDelete) {
+          injectOnDelete = false;
+          // Simulate concurrent `BodySettled` re-referencing the next attachment while DO yields on R2 delete.
+          refs.syncEntityAttachmentRefs({
+            entityType: "document",
+            entityId: "doc-concurrent-delete",
+            attachmentIds: [racedDuringDeleteId],
+            now: day37,
+          });
+        }
+      },
+    };
+
+    try {
+      const revisions = new CollabRevisionStore(store, {
+        blobStorage: blobs,
+        r2ThresholdBytes: 32,
+      });
+      revisions.ensureMigrated(() => t0);
+      refs = new CollabAttachmentRefStore(store, {
+        blobStorage: blobs,
+        skipMigrations: true,
+      });
+
+      // Create an R2-backed revision so `sweepUnreferenced` yields on `await blobStorage.get()`.
+      await revisions.recordRevision({
+        workspaceId: wsId,
+        roomId: "document-body:doc-rev",
+        entityType: "document",
+        entityId: "doc-rev",
+        markdown: "x".repeat(96),
+        editorAccountIds: ["u1"],
+        now: t0,
+      });
+
+      for (const id of [racedDuringGetExpiredId, deletedFirstId, racedDuringDeleteId]) {
+        const key = workspaceAttachmentR2Key(wsId, id);
+        await blobs.put(key, `bytes:${id}`);
+        refs.registerUpload({ attachmentId: id, r2Key: key, uploadedAt: t0 });
+      }
+
+      // First sweep on day 7 marks those three unreferenced.
+      const markPass = await refs.sweepUnreferenced({ workspaceId: wsId, now: day7 });
+      expect(markPass.markedUnreferenced).toBe(3);
+
+      // Register a 4th attachment that is past upload grace by day 37 and not yet marked unreferenced.
+      const freshKey = workspaceAttachmentR2Key(wsId, racedDuringGetFreshId);
+      await blobs.put(freshKey, `bytes:${racedDuringGetFreshId}`);
+      refs.registerUpload({ attachmentId: racedDuringGetFreshId, r2Key: freshKey, uploadedAt: t0 });
+
+      // Now run day 37 sweep with concurrent re-references during BOTH `blobStorage.get()` and `blobStorage.delete()`!
+      injectOnGet = true;
+      injectOnDelete = true;
+      const sweep = await refs.sweepUnreferenced({ workspaceId: wsId, now: day37 });
+
+      // ONLY `deletedFirstId` may be purged; all three concurrently re-referenced attachments MUST survive intact!
+      expect(sweep.purgedIds).toEqual([deletedFirstId]);
+      expect(deletedKeys).toEqual([workspaceAttachmentR2Key(wsId, deletedFirstId)]);
+      expect(entries.has(workspaceAttachmentR2Key(wsId, deletedFirstId))).toBe(false);
+      expect(refs.getRef(deletedFirstId)).toBeNull();
+
+      for (const survivorId of [
+        racedDuringGetFreshId,
+        racedDuringGetExpiredId,
+        racedDuringDeleteId,
+      ]) {
+        expect(entries.has(workspaceAttachmentR2Key(wsId, survivorId))).toBe(true);
+        const ref = refs.getRef(survivorId);
+        expect(ref).not.toBeNull();
+        expect(ref?.unreferencedSince).toBeNull();
+      }
+    } finally {
+      store.close();
+    }
+  });
 });

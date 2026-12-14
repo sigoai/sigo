@@ -3,12 +3,18 @@ import type { WorkspaceProject } from "@sigo/workspaces/contract";
 import { useNavigate } from "@tanstack/react-router";
 import { createContext, use, type ReactNode } from "react";
 
-import { documentLink, projectLink, taskLink } from "../workspaces/workspaces-links.ts";
+import {
+  documentLink,
+  projectLink,
+  taskLink,
+  workspaceMembersLink,
+} from "../workspaces/workspaces-links.ts";
 
 // Navigation bridge for inline mention chips and Backlinks across Documents, Task descriptions,
 // and Project briefs inside the active Workspace (ADR-0069, SIGO-799).
 
 export interface CollabMentionNavigation {
+  readonly openMember: (accountId: string) => void;
   readonly openTask: (taskKey: string) => void;
   readonly openDocument: (document: Pick<WorkspaceDocumentListItem, "shortId" | "title">) => void;
   readonly openProject: (project: Pick<WorkspaceProject, "shortId" | "name">) => void;
@@ -39,6 +45,7 @@ export function WorkspaceMentionNavigationProvider({
   const navigate = useNavigate();
   const navigation: CollabMentionNavigation | null = workspaceId
     ? {
+        openMember: () => void navigate(workspaceMembersLink(workspaceId)),
         openTask: (taskKey) => void navigate(taskLink(workspaceId, taskKey)),
         openDocument: (doc) => void navigate(documentLink(workspaceId, doc)),
         openProject: (project) => void navigate(projectLink(workspaceId, project)),

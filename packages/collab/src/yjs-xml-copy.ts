@@ -1,7 +1,7 @@
 // Pure lossless live Yjs XmlFragment copy helpers shared by room compaction and client generation replay.
 import * as Y from "yjs";
 
-function cloneAttributeValue(value: unknown): unknown {
+export function cloneAttributeValue(value: unknown): unknown {
   if (value === null || typeof value !== "object") return value;
   if (Array.isArray(value)) return value.map(cloneAttributeValue);
   const copy: Record<string, unknown> = {};
@@ -11,7 +11,7 @@ function cloneAttributeValue(value: unknown): unknown {
   return copy;
 }
 
-function cloneAttributes(
+export function cloneAttributes(
   raw: Record<string, unknown> | undefined,
 ): Record<string, unknown> | undefined {
   if (!raw) return undefined;
@@ -34,7 +34,11 @@ function populateXmlElement(source: Y.XmlElement, target: Y.XmlElement): void {
   copyLiveXmlChildren(source, target);
 }
 
-function populateXmlText(source: Y.XmlText, target: Y.XmlText): void {
+export function populateXmlText(
+  source: Y.XmlText,
+  target: Y.XmlText,
+  populateElement: (source: Y.XmlElement, target: Y.XmlElement) => void = populateXmlElement,
+): void {
   const delta = source.toDelta() as Array<{
     readonly insert?: unknown;
     readonly attributes?: Record<string, unknown>;
@@ -81,10 +85,10 @@ function populateXmlText(source: Y.XmlText, target: Y.XmlText): void {
     target.applyDelta(clonedDelta);
   }
   for (const pair of pendingElements) {
-    populateXmlElement(pair.source, pair.target);
+    populateElement(pair.source, pair.target);
   }
   for (const pair of pendingTexts) {
-    populateXmlText(pair.source, pair.target);
+    populateXmlText(pair.source, pair.target, populateElement);
   }
 }
 

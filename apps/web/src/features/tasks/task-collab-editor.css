@@ -457,6 +457,28 @@
   white-space: nowrap;
 }
 
+button.sigo-mention-chip-member {
+  display: inline;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  cursor: pointer;
+}
+
+button.sigo-mention-chip-member:hover {
+  text-decoration: underline;
+}
+
+button.sigo-mention-chip-member:focus-visible {
+  outline: 2px solid var(--line-focus);
+  outline-offset: 1px;
+  border-radius: var(--radius-inner);
+}
+
 .sigo-mention-chip-member.sigo-mention-chip-deleted {
   color: var(--fg-subtle);
   text-decoration: line-through;

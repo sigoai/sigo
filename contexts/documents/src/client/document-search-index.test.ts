@@ -160,4 +160,49 @@ describe("client MiniSearch Document search index & idle-debounced IndexedDB per
     await clearAllDocumentSearchIndexes(persistence);
     expect(await persistence.load("ws-2")).toBeNull();
   });
+
+  it("never resurrects soft-deleted Documents via upsertBody, removeDocument, or delayed hydrate", async () => {
+    const dbName = `sigo-doc-search-deleted-${crypto.randomUUID()}`;
+    const persistence = createIndexedDbDocumentSearchPersistence(dbName);
+    const activeDoc = makeDoc("Live Runbook");
+    const deletedDoc = makeDoc("Secret Draft");
+
+    // Seed persisted IndexedDB snapshot containing BOTH documents before soft-delete happened.
+    const seed = createWorkspaceDocumentSearchIndex({ workspaceId: "ws-del", persistence });
+    seed.syncMetadata([activeDoc, deletedDoc]);
+    seed.upsertBody(activeDoc.id, "Active runbook content alpha");
+    seed.upsertBody(deletedDoc.id, "Secret draft content phoenix");
+    await seed.flush();
+    seed.dispose();
+
+    // New session: syncMetadata arrives BEFORE hydrate() finishes, marking deletedDoc as soft-deleted.
+    const index = createWorkspaceDocumentSearchIndex({ workspaceId: "ws-del", persistence });
+    index.syncMetadata([activeDoc, { ...deletedDoc, deletedAt: 5_000 }]);
+
+    // Path 1: upsertBody with explicit metadata.title (e.g. editor cleanup or sigo-collab-docs scan) must NOT resurrect it.
+    index.upsertBody(deletedDoc.id, "Secret draft content phoenix", {
+      title: deletedDoc.title,
+      shortId: deletedDoc.shortId,
+    });
+    expect(index.search("Secret")).toEqual([]);
+    expect(index.search("phoenix")).toEqual([]);
+
+    // Path 2: delayed hydrate() loading stale IDB snapshot must prune deletedDoc rather than resurrecting it.
+    await index.hydrate();
+    expect(index.search("Secret")).toEqual([]);
+    expect(index.search("phoenix")).toEqual([]);
+    expect(index.search("alpha").map((h) => h.documentId)).toEqual([activeDoc.id]);
+
+    // Path 3: removeDocument() also blocks subsequent upsertBody until restored by syncMetadata.
+    index.removeDocument(activeDoc.id);
+    index.upsertBody(activeDoc.id, "Active runbook content alpha", { title: activeDoc.title });
+    expect(index.search("alpha")).toEqual([]);
+
+    // Restoring deletedDoc in syncMetadata makes it searchable again and accepts subsequent body updates.
+    index.syncMetadata([activeDoc, deletedDoc]);
+    index.upsertBody(deletedDoc.id, "Restored phoenix content");
+    expect(index.search("phoenix").map((h) => h.documentId)).toEqual([deletedDoc.id]);
+
+    index.dispose();
+  });
 });

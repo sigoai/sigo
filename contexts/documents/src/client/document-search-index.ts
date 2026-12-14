@@ -1,8 +1,7 @@
-import MiniSearch, { type Options as MiniSearchOptions } from "minisearch";
-import { z } from "zod";
+import MiniSearch from "minisearch";
 
 import type { WorkspaceDocumentListItem } from "../document-contract.ts";
-import { documentIdSchema, documentShortIdFromId, documentShortIdSchema } from "../document-ids.ts";
+import { documentShortIdFromId } from "../document-ids.ts";
 import {
   documentTextMatchesAllTokens,
   documentTextMatchesAnyToken,
@@ -16,10 +15,17 @@ import {
 } from "../document-search.ts";
 import {
   DOCUMENT_SEARCH_INDEX_SCHEMA_VERSION,
+  createFreshMiniSearch,
+  createMiniSearchOptions,
   defaultCancelIdle,
   defaultScheduleIdle,
   getDefaultDocumentSearchPersistence,
+  parseStoredSearchHit,
+  recordsEqual,
+  restoreStoredRecords,
+  truncateSearchBody,
   type DocumentSearchIndexPersistencePort,
+  type IndexedDocumentRecord,
 } from "./document-search-persistence.ts";
 
 // Per-Workspace client MiniSearch index with incremental in-memory updates and idle-debounced
@@ -27,71 +33,8 @@ import {
 // server FTS5 so offline and online search behave consistently without blocking the main thread.
 
 const DEFAULT_DEBOUNCE_MS = 1_000;
-const MAX_STORED_BODY_CHARS = 65_536;
 const VACUUM_DIRT_COUNT = 50;
 const VACUUM_DIRT_FACTOR = 0.25;
-
-interface IndexedDocumentRecord {
-  readonly id: string;
-  readonly shortId: string;
-  readonly title: string;
-  readonly parentTitle: string | null;
-  readonly body: string;
-}
-
-const storedHitSchema = z.object({
-  id: documentIdSchema,
-  score: z.number(),
-  shortId: documentShortIdSchema.optional(),
-  title: z.string().optional(),
-  parentTitle: z.string().nullable().optional(),
-  body: z.string().optional(),
-});
-
-const serializedRecordSchema = z.object({
-  shortId: documentShortIdSchema,
-  title: z.string(),
-  parentTitle: z.string().nullable(),
-  body: z.string(),
-});
-
-function createMiniSearchOptions(): MiniSearchOptions<IndexedDocumentRecord> {
-  return {
-    idField: "id",
-    fields: ["title", "body"],
-    storeFields: ["shortId", "title", "parentTitle", "body"],
-    tokenize: tokenizeDocumentSearchText,
-    processTerm: (term: string) => term,
-  };
-}
-
-function createFreshMiniSearch(): MiniSearch<IndexedDocumentRecord> {
-  return new MiniSearch<IndexedDocumentRecord>(createMiniSearchOptions());
-}
-
-function restoreStoredRecords(serializedIndex: string): Map<string, IndexedDocumentRecord> {
-  const restored = new Map<string, IndexedDocumentRecord>();
-  const rawJson: unknown = JSON.parse(serializedIndex);
-  if (typeof rawJson !== "object" || rawJson === null) return restored;
-  const storedFields: unknown = Reflect.get(rawJson, "storedFields");
-  const documentIds: unknown = Reflect.get(rawJson, "documentIds");
-  if (
-    typeof storedFields !== "object" ||
-    storedFields === null ||
-    typeof documentIds !== "object" ||
-    documentIds === null
-  ) {
-    return restored;
-  }
-  for (const [internalId, rawDocId] of Object.entries(documentIds)) {
-    const parsedId = documentIdSchema.safeParse(rawDocId);
-    if (!parsedId.success) continue;
-    const parsedFields = serializedRecordSchema.safeParse(Reflect.get(storedFields, internalId));
-    if (!parsedFields.success) continue;
-    restored.set(parsedId.data, { id: parsedId.data, ...parsedFields.data });
-  }
-  return restored;
-}
 
 export interface CreateWorkspaceDocumentSearchIndexOptions {
   readonly workspaceId: string;
@@ -123,21 +66,6 @@ export interface WorkspaceDocumentSearchIndex {
   dispose(): void;
 }
 
-function recordsEqual(a: IndexedDocumentRecord, b: IndexedDocumentRecord): boolean {
-  return (
-    a.shortId === b.shortId &&
-    a.title === b.title &&
-    a.parentTitle === b.parentTitle &&
-    a.body === b.body
-  );
-}
-
-function truncateBody(plainText: string): string {
-  return plainText.length > MAX_STORED_BODY_CHARS
-    ? plainText.slice(0, MAX_STORED_BODY_CHARS)
-    : plainText;
-}
-
 /** Creates a per-Workspace MiniSearch Document index with idle-debounced IndexedDB persistence. */
 export function createWorkspaceDocumentSearchIndex(
   options: CreateWorkspaceDocumentSearchIndexOptions,
@@ -155,6 +83,8 @@ export function createWorkspaceDocumentSearchIndex(
   let miniSearch = createFreshMiniSearch();
   const records = new Map<string, IndexedDocumentRecord>();
   const pendingBodies = new Map<string, string>();
+  const deletedIds = new Set<string>();
+  let syncedActiveIds: Set<string> | null = null;
   let hydrated = false;
   let hydratePromise: Promise<void> | null = null;
   let dirty = false;
@@ -185,6 +115,12 @@ export function createWorkspaceDocumentSearchIndex(
       miniSearch.add(next);
     }
     return true;
+  }
+
+  function isBlockedDocument(documentId: string): boolean {
+    return (
+      deletedIds.has(documentId) || (syncedActiveIds !== null && !syncedActiveIds.has(documentId))
+    );
   }
 
   function discardRecord(documentId: string): boolean {
@@ -263,11 +199,18 @@ export function createWorkspaceDocumentSearchIndex(
       const inFlightRecords = new Map(records);
       miniSearch = loaded;
       records.clear();
+      let pruned = false;
       for (const [id, rec] of restoreStoredRecords(saved.serializedIndex)) {
+        if (isBlockedDocument(id)) {
+          if (miniSearch.has(id)) miniSearch.discard(id);
+          pruned = true;
+          continue;
+        }
         records.set(id, rec);
       }
 
       for (const [id, liveRecord] of inFlightRecords) {
+        if (isBlockedDocument(id)) continue;
         const restoredBody = records.get(id)?.body ?? "";
         applyRecord({
           ...liveRecord,
@@ -275,12 +218,17 @@ export function createWorkspaceDocumentSearchIndex(
         });
       }
       for (const [id, pendingBody] of pendingBodies) {
+        if (isBlockedDocument(id)) {
+          pendingBodies.delete(id);
+          continue;
+        }
         const existing = records.get(id);
         if (existing && existing.body !== pendingBody) {
           applyRecord({ ...existing, body: pendingBody });
           pendingBodies.delete(id);
         }
       }
+      if (pruned) markDirty();
       hydrated = true;
     } catch {
       // Corrupt or incompatible persisted index is ignored and rebuilt incrementally.
@@ -303,6 +251,11 @@ export function createWorkspaceDocumentSearchIndex(
       if (disposed) return;
       const active = documents.filter((doc) => doc.deletedAt === null);
       const activeIds = new Set(active.map((doc) => doc.id));
+      syncedActiveIds = activeIds;
+      for (const doc of documents) {
+        if (doc.deletedAt !== null) deletedIds.add(doc.id);
+        else deletedIds.delete(doc.id);
+      }
       const titles = new Map(active.map((doc) => [doc.id, doc.title.trim()]));
       let changed = false;
 
@@ -311,6 +264,9 @@ export function createWorkspaceDocumentSearchIndex(
         if (!activeIds.has(existingId)) {
           if (discardRecord(existingId)) changed = true;
         }
+      }
+      for (const pendingId of pendingBodies.keys()) {
+        if (!activeIds.has(pendingId)) pendingBodies.delete(pendingId);
       }
 
       for (const doc of active) {
@@ -332,8 +288,8 @@ export function createWorkspaceDocumentSearchIndex(
     },
 
     upsertBody(documentId, plainText, metadata) {
-      if (disposed) return;
-      const body = truncateBody(plainText);
+      if (disposed || isBlockedDocument(documentId)) return;
+      const body = truncateSearchBody(plainText);
       const existing = records.get(documentId);
       if (!existing) {
         if (metadata?.title !== undefined) {
@@ -364,6 +320,8 @@ export function createWorkspaceDocumentSearchIndex(
 
     removeDocument(documentId) {
       if (disposed) return;
+      deletedIds.add(documentId);
+      syncedActiveIds?.delete(documentId);
       if (discardRecord(documentId)) markDirty();
     },
 
@@ -380,27 +338,26 @@ export function createWorkspaceDocumentSearchIndex(
 
       const hits: DocumentSearchHit[] = [];
       for (const raw of rawResults) {
-        const parsed = storedHitSchema.safeParse(raw);
-        if (!parsed.success) continue;
-        const tracked = records.get(parsed.data.id);
-        const title = parsed.data.title ?? tracked?.title ?? "";
-        const shortId =
-          parsed.data.shortId ?? tracked?.shortId ?? documentShortIdFromId(parsed.data.id);
-        const parentTitle = parsed.data.parentTitle ?? tracked?.parentTitle ?? null;
-        const body = parsed.data.body ?? tracked?.body ?? "";
+        const parsed = parseStoredSearchHit(raw);
+        if (!parsed) continue;
+        const tracked = records.get(parsed.id);
+        const title = parsed.title ?? tracked?.title ?? "";
+        const shortId = parsed.shortId ?? tracked?.shortId ?? documentShortIdFromId(parsed.id);
+        const parentTitle = parsed.parentTitle ?? tracked?.parentTitle ?? null;
+        const body = parsed.body ?? tracked?.body ?? "";
         const matchedTitle = documentTextMatchesAllTokens(title, queryTokens);
         const matchedIn = matchedTitle ? "title" : "body";
         const bodyHasMatch = !matchedTitle || documentTextMatchesAnyToken(body, queryTokens);
         const snippet = bodyHasMatch ? extractDocumentSearchSnippet(body, trimmed) : null;
         hits.push({
           workspaceId,
-          documentId: parsed.data.id,
+          documentId: parsed.id,
           shortId,
           title,
           parentTitle,
           snippet,
           matchedIn,
-          score: parsed.data.score,
+          score: parsed.score,
         });
       }
 
@@ -420,6 +377,8 @@ export function createWorkspaceDocumentSearchIndex(
       miniSearch = createFreshMiniSearch();
       records.clear();
       pendingBodies.clear();
+      deletedIds.clear();
+      syncedActiveIds = null;
       if (persistence) {
         await persistence.deleteWorkspace(workspaceId);
       }

@@ -284,15 +284,19 @@ export async function reconcileWorkspaceDocumentOfflineTree(options: {
   readonly serviceOrigin: string;
   readonly isOffline: boolean;
   readonly getToken: () => Promise<string>;
+  readonly signal?: AbortSignal | undefined;
 }): Promise<void> {
-  const { workspaceId, documents, serviceOrigin, isOffline, getToken } = options;
+  const { workspaceId, documents, serviceOrigin, isOffline, getToken, signal } = options;
   await ensureDocumentOfflineReasonsHydrated(workspaceId);
+  if (signal?.aborted) return;
   const store = getOrCreateDocumentOfflineStore(workspaceId);
   const result = await store.reconcileTree(documents);
+  if (signal?.aborted) return;
   if (result.changedRecords.length > 0 || result.evictedDocumentIds.length > 0) {
     bumpVersion();
   }
   await evictUnretainedDocuments(workspaceId, result.evictedDocumentIds);
+  if (signal?.aborted) return;
 
   if (!isOffline && result.needsDownloadIds.length > 0 && serviceOrigin) {
     const byId = new Map(documents.map((doc) => [doc.id, doc]));
@@ -306,6 +310,7 @@ export async function reconcileWorkspaceDocumentOfflineTree(options: {
       documents: toDownload,
       serviceOrigin,
       getToken,
+      signal,
     });
   }
 }

@@ -3,21 +3,14 @@ import { WorkspaceStoreError, type WorkspaceMutationContext } from "@sigo/worksp
 import { z } from "zod";
 
 import {
-  DOCUMENTS_COLLECTION,
   moveDocumentInputSchema,
   setDocumentIconInputSchema,
-  workspaceDocumentListItemSchema,
   type WorkspaceDocumentListItem,
 } from "../document-contract.ts";
 import { computeDocumentTreeChecksum } from "../document-tree.ts";
+import { emitDocument, readDocumentMeta, recordDocumentEvent } from "./workspace-document-rows.ts";
 
 // Server-side Document tree move, cycle detection, icon setting, and checksum helpers (ADR-0069).
-
-export const documentListColumns = `d.id, d.short_id AS shortId, d.parent_id AS parentId, d.sort_key AS sortKey,
-  d.project_id AS projectId, d.title, d.icon, d.created_by AS createdBy,
-  d.last_edited_by AS lastEditedBy, d.last_edited_at AS lastEditedAt,
-  d.deleted_at AS deletedAt, d.deleted_by AS deletedBy, d.deleted_by_name AS deletedByName,
-  d.delete_root_id AS deleteRootId, d.created_at AS createdAt, d.updated_at AS updatedAt`;
 
 const parentLookupSchema = z.object({
   id: z.string(),
@@ -30,49 +23,6 @@ const treeChecksumRowSchema = z.object({
   sortKey: z.string(),
   deletedAt: z.number().int().nullable(),
 });
-
-export function readDocumentMeta(tx: SqliteExecutor, id: string): WorkspaceDocumentListItem | null {
-  const raw = tx.get(`SELECT ${documentListColumns} FROM documents d WHERE d.id = ?`, id);
-  return raw ? workspaceDocumentListItemSchema.parse(raw) : null;
-}
-
-export function emitDocument(
-  ctx: Pick<WorkspaceMutationContext, "emitChange">,
-  document: WorkspaceDocumentListItem,
-): void {
-  ctx.emitChange({
-    collection: DOCUMENTS_COLLECTION,
-    entityId: document.id,
-    op: "upsert",
-    payload: document,
-  });
-}
-
-export function recordDocumentEvent(
-  tx: SqliteExecutor,
-  input: {
-    readonly documentId: string;
-    readonly kind: string;
-    readonly actorType: "member" | "bot" | "system";
-    readonly actorId: string | null;
-    readonly onBehalfOf?: string | null | undefined;
-    readonly payload: Record<string, unknown>;
-    readonly now: number;
-  },
-): void {
-  tx.run(
-    `INSERT INTO document_events (id, document_id, kind, actor_type, actor_id, on_behalf_of, payload_json, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    crypto.randomUUID(),
-    input.documentId,
-    input.kind,
-    input.actorType,
-    input.actorId,
-    input.onBehalfOf ?? null,
-    JSON.stringify(input.payload),
-    input.now,
-  );
-}
 
 /** Computes the authoritative active Document tree checksum inside `WorkspaceStore`. */
 export function readDocumentTreeChecksum(store: SqliteExecutor): string {

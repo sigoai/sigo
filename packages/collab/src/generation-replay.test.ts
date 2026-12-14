@@ -323,4 +323,128 @@ describe("client persistence generation/syncedBase and 3-way blockId replay", ()
       targetDoc.destroy();
     }
   });
+
+  it("preserves inline mention chips and embedded Y.XmlText nodes during stale_generation replay", () => {
+    const baseDoc = new Y.Doc();
+    const localDoc = new Y.Doc();
+    const serverGen2Doc = new Y.Doc();
+    try {
+      const initial = markdownToYjsState("Intro\n\nTarget block");
+      Y.applyUpdate(baseDoc, initial);
+      Y.applyUpdate(localDoc, initial);
+      Y.applyUpdate(serverGen2Doc, flattenYDocState(baseDoc).state);
+
+      const [idIntro, idTarget] = collectYDocBlockIds(baseDoc);
+      if (!idIntro || !idTarget) throw new Error("Expected 2 initial blockIds");
+
+      // 1. Offline edit replaces target block with real y-prosemirror inline mention chips.
+      const mentionSourceDoc = new Y.Doc();
+      try {
+        Y.applyUpdate(
+          mentionSourceDoc,
+          markdownToYjsState(
+            "Owner: [@Mei](sigo://member/acc-mei) and [Checkout runbook](sigo://document/doc-7).",
+          ),
+        );
+        const sourceParagraph = mentionSourceDoc
+          .getXmlFragment(COLLAB_XML_FRAGMENT_NAME)
+          .toArray()[0];
+        if (!(sourceParagraph instanceof Y.XmlElement)) {
+          throw new Error("Expected mention paragraph");
+        }
+        const localFragment = localDoc.getXmlFragment(COLLAB_XML_FRAGMENT_NAME);
+        const findBlock = (fragment: Y.XmlFragment, blockId: string) =>
+          fragment
+            .toArray()
+            .find(
+              (child): child is Y.XmlElement =>
+                child instanceof Y.XmlElement &&
+                child.getAttribute(COLLAB_BLOCK_ID_ATTRIBUTE) === blockId,
+            );
+        const targetIdx = localFragment
+          .toArray()
+          .findIndex(
+            (child) =>
+              child instanceof Y.XmlElement &&
+              child.getAttribute(COLLAB_BLOCK_ID_ATTRIBUTE) === idTarget,
+          );
+        if (targetIdx < 0) throw new Error("Expected target paragraph");
+
+        localDoc.transact(() => {
+          localFragment.delete(targetIdx, 1);
+          const nextPara = sourceParagraph.clone();
+          nextPara.setAttribute(COLLAB_BLOCK_ID_ATTRIBUTE, idTarget);
+          localFragment.insert(targetIdx, [nextPara]);
+        });
+
+        const res = replayGenerationDiff({
+          baseState: Y.encodeStateAsUpdate(baseDoc),
+          localState: Y.encodeStateAsUpdate(localDoc),
+          targetDoc: serverGen2Doc,
+        });
+        expect(res.applied).toBe(true);
+
+        const mergedMarkdown = yjsStateToMarkdown(Y.encodeStateAsUpdate(serverGen2Doc));
+        expect(mergedMarkdown).toContain("[@Mei](sigo://member/acc-mei)");
+        expect(mergedMarkdown).toContain("[Checkout runbook](sigo://document/doc-7)");
+
+        // 2. Embedded Y.XmlText inside Y.XmlText also survives generation replay without stack overflow or drop.
+        const embedBase = new Y.Doc();
+        const embedLocal = new Y.Doc();
+        const embedTarget = new Y.Doc();
+        try {
+          Y.applyUpdate(embedBase, initial);
+          Y.applyUpdate(embedLocal, initial);
+          Y.applyUpdate(embedTarget, flattenYDocState(embedBase).state);
+
+          const embedIntro = findBlock(
+            embedLocal.getXmlFragment(COLLAB_XML_FRAGMENT_NAME),
+            idIntro,
+          );
+          if (!embedIntro) throw new Error("Expected intro paragraph");
+          embedLocal.transact(() => {
+            if (embedIntro.length > 0) embedIntro.delete(0, embedIntro.length);
+            const xmlText = new Y.XmlText();
+            embedIntro.insert(0, [xmlText]);
+            const nestedEmbed = new Y.XmlText();
+            nestedEmbed.insert(0, "nested-embed-text");
+            xmlText.applyDelta([
+              { insert: "Before " },
+              { insert: nestedEmbed as unknown as Record<string, unknown> },
+            ]);
+          });
+
+          const embedRes = replayGenerationDiff({
+            baseState: Y.encodeStateAsUpdate(embedBase),
+            localState: Y.encodeStateAsUpdate(embedLocal),
+            targetDoc: embedTarget,
+          });
+          expect(embedRes.applied).toBe(true);
+
+          const replayedIntro = findBlock(
+            embedTarget.getXmlFragment(COLLAB_XML_FRAGMENT_NAME),
+            idIntro,
+          );
+          const replayedXmlText = replayedIntro?.toArray()[0];
+          expect(replayedXmlText).toBeInstanceOf(Y.XmlText);
+          const delta = (replayedXmlText as Y.XmlText).toDelta() as Array<{
+            readonly insert?: unknown;
+          }>;
+          const nestedTextOp = delta.find((op) => op.insert instanceof Y.XmlText);
+          expect(nestedTextOp).toBeDefined();
+          expect((nestedTextOp?.insert as Y.XmlText).toString()).toBe("nested-embed-text");
+        } finally {
+          embedBase.destroy();
+          embedLocal.destroy();
+          embedTarget.destroy();
+        }
+      } finally {
+        mentionSourceDoc.destroy();
+      }
+    } finally {
+      baseDoc.destroy();
+      localDoc.destroy();
+      serverGen2Doc.destroy();
+    }
+  });
 });

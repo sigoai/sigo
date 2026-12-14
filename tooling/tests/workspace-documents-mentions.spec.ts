@@ -295,7 +295,15 @@ test("Documents mention picker, live mention chips, deleted states, Backlinks, a
       await expect(taskChip).toContainText("Accepted");
     }
 
-    // 5. Click navigation on Task, Project, and Document chips.
+    // 5. Click navigation on Member, Task, Project, and Document chips.
+    await leenPage
+      .locator('[data-slot="collab-mention-chip"][data-mention-kind="member"] button')
+      .click();
+    await expect(leenPage).toHaveURL(/workspaceSettings=members/);
+    await expect(leenPage.getByRole("dialog", { name: /Workspace settings/i })).toBeVisible();
+    await leenPage.keyboard.press("Escape");
+    await expect(leenPage).not.toHaveURL(/workspaceSettings=members/);
+
     await leenPage
       .locator('[data-slot="collab-mention-chip"][data-mention-kind="task"] button')
       .click();
@@ -339,11 +347,23 @@ test("Documents mention picker, live mention chips, deleted states, Backlinks, a
     await expect(deletedDocChip.locator("button")).toBeVisible();
 
     // 7. Insert mentions of Checkout runbook inside Task description, Project brief, and Incident log!
-    // 7a. Task description mention
+    // 7a. Task description `/` full M1 block menu + mention
     await leenPage.goto(makeUrl({ task: "PAY-1" }));
     const taskDescEditor = leenPage.getByRole("textbox", { name: "Description" });
     await expect(taskDescEditor).toBeVisible();
     await taskDescEditor.click();
+    await leenPage.keyboard.type("/");
+    const taskSlashMenu = leenPage.getByRole("menu", { name: "Insert block" });
+    await expect(taskSlashMenu).toBeVisible();
+    await expect(taskSlashMenu.getByRole("menuitem", { name: /^Paragraph$/ })).toBeVisible();
+    await expect(taskSlashMenu.getByRole("menuitem", { name: /Heading 1/ })).toBeVisible();
+    await expect(taskSlashMenu.getByRole("menuitem", { name: /Toggle/ })).toBeVisible();
+    await expect(taskSlashMenu.getByRole("menuitem", { name: /Callout/ })).toBeVisible();
+    await expect(taskSlashMenu.getByRole("menuitem", { name: /Divider/ })).toBeVisible();
+    await expect(taskSlashMenu.getByRole("menuitem", { name: /Table/ })).toBeVisible();
+    await leenPage.keyboard.press("Escape");
+    await leenPage.keyboard.press("Backspace");
+
     await leenPage.keyboard.type("Steps are in @Checkout runbook");
     await expect(mentionMenu).toBeVisible();
     await leenPage.keyboard.press("Enter");

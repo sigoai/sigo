@@ -76,6 +76,18 @@ export function workspaceSettingsLink(page: WorkspaceSettingsPage = "general") {
   } as const;
 }
 
+/** Opens the Members directory for the given Workspace while preserving the active resource underneath. */
+export function workspaceMembersLink(workspaceId: string) {
+  return {
+    to: ".",
+    search: (previous: Record<string, unknown>) => ({
+      ...previous,
+      workspaces: workspaceId,
+      workspaceSettings: "members" as const,
+    }),
+  } as const;
+}
+
 /** Closes Workspace settings and stays on the Workspaces view. */
 export function closeWorkspaceSettingsLink() {
   return {

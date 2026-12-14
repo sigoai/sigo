@@ -22,6 +22,7 @@ import { DocumentEditorHeader } from "./document-editor-header.tsx";
 import {
   INITIAL_DOCUMENT_SYNC_STATE,
   applyOptimisticDocumentTitle,
+  buildDocumentAwarenessUser,
   closeDocumentSessionGracefully,
   finalizeLocalTitleOverlay,
   subscribeDocumentSearchIndex,
@@ -134,19 +135,22 @@ export function DocumentEditor({
 
   const hadLocalEditRef = useRef(false);
   const localTitleOverlayRef = useRef<LocalTitleOverlay | null>(null);
+  const activeSessionKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    activeSessionKeyRef.current = active?.sessionKey ?? null;
+    return () => {
+      activeSessionKeyRef.current = null;
+    };
+  }, [active]);
 
   const userName = currentUser.name.trim() || "Member";
   const userAccountId = currentUser.accountId;
   const userColor = pickCollabPresenceColor(userAccountId || userName);
 
-  const readCurrentAwarenessUser = useEffectEvent((): CollabAwarenessUser | undefined => {
-    if (readOnly) return undefined;
-    return {
-      name: userName,
-      color: userColor,
-      ...(userAccountId ? { accountId: userAccountId } : {}),
-    };
-  });
+  const readCurrentAwarenessUser = useEffectEvent((): CollabAwarenessUser | undefined =>
+    readOnly ? undefined : buildDocumentAwarenessUser(userName, userColor, userAccountId),
+  );
 
   const readCurrentOffline = useEffectEvent(() => isOffline);
   const getTokenStable = useEffectEvent(() => getToken());
@@ -266,11 +270,7 @@ export function DocumentEditor({
   // Keep local awareness user updated when profile resolves after mount.
   useEffect(() => {
     if (!active || readOnly) return;
-    active.session.setLocalUser({
-      name: userName,
-      color: userColor,
-      ...(userAccountId ? { accountId: userAccountId } : {}),
-    });
+    active.session.setLocalUser(buildDocumentAwarenessUser(userName, userColor, userAccountId));
   }, [active, readOnly, userAccountId, userColor, userName]);
 
   // Subscribe to session sync/save/size state and report pending changes to the Workspace bar.
@@ -322,26 +322,25 @@ export function DocumentEditor({
   const activeAwarenessUser: CollabAwarenessUser | undefined =
     effectiveReadOnly || savePaused
       ? undefined
-      : {
-          name: userName,
-          color: userColor,
-          ...(userAccountId ? { accountId: userAccountId } : {}),
-        };
+      : buildDocumentAwarenessUser(userName, userColor, userAccountId);
 
-  function handleRetrySync(): void {
+  function runSessionRetry(action: (session: CollabDocumentSession) => Promise<unknown>): void {
     if (!active || retrying) return;
+    const targetSessionKey = active.sessionKey;
     setRetrying(true);
-    void active.session.retrySync().finally(() => {
-      setRetrying(false);
+    void action(active.session).finally(() => {
+      if (activeSessionKeyRef.current === targetSessionKey) {
+        setRetrying(false);
+      }
     });
   }
 
+  function handleRetrySync(): void {
+    runSessionRetry((session) => session.retrySync());
+  }
+
   function handleRetrySave(): void {
-    if (!active || retrying) return;
-    setRetrying(true);
-    void active.session.retrySave().finally(() => {
-      setRetrying(false);
-    });
+    runSessionRetry((session) => session.retrySave());
   }
 
   const deletedBanner = isDeleted ? (

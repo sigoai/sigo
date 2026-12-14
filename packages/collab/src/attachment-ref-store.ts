@@ -1,4 +1,4 @@
-import { runNamespaceMigrations, type SqliteStore } from "@sigo/sqlite-store";
+import { runNamespaceMigrations, type SqliteExecutor, type SqliteStore } from "@sigo/sqlite-store";
 import { z } from "zod";
 
 import type { CollabBlobStoragePort } from "./revision-store.ts";
@@ -169,23 +169,33 @@ export class CollabAttachmentRefStore {
     const retentionMs = input.retentionMs ?? COLLAB_ATTACHMENT_RETENTION_MS;
     const uploadGraceMs = input.uploadGraceMs ?? COLLAB_ATTACHMENT_UPLOAD_GRACE_MS;
 
-    const allRefs = this.store
-      .all(
-        `SELECT attachment_id, r2_key, uploaded_at, unreferenced_since
-         FROM collab_attachment_refs`,
-      )
-      .map((raw) => attachmentRefRowSchema.parse(raw));
-    if (allRefs.length === 0) {
+    if (!this.hasRefs()) {
       return { checked: 0, markedUnreferenced: 0, clearedUnreferenced: 0, purgedIds: [] };
     }
 
-    const referencedIds = await this.collectReferencedAttachmentIds(input.workspaceId);
+    // Fetch R2 overflow revision bodies asynchronously first, then re-read SQLite state and live
+    // refs atomically inside one synchronous transaction so concurrent `BodySettled` writes during
+    // `await blobStorage.get()` can never be overwritten or purged from a stale snapshot.
+    const r2ReferencedIds = await this.collectR2RevisionAttachmentIds(input.workspaceId);
 
+    let checked = 0;
     let markedUnreferenced = 0;
     let clearedUnreferenced = 0;
     const toPurge: { readonly attachmentId: string; readonly r2Key: string }[] = [];
 
     this.store.transaction((tx) => {
+      const allRefs = tx
+        .all(
+          `SELECT attachment_id, r2_key, uploaded_at, unreferenced_since
+           FROM collab_attachment_refs`,
+        )
+        .map((raw) => attachmentRefRowSchema.parse(raw));
+      checked = allRefs.length;
+      if (allRefs.length === 0) return;
+
+      const referencedIds = this.collectSqliteReferencedAttachmentIds(tx, input.workspaceId);
+      for (const id of r2ReferencedIds) referencedIds.add(id);
+
       for (const ref of allRefs) {
         if (referencedIds.has(ref.attachment_id)) {
           if (ref.unreferenced_since !== null) {
@@ -217,25 +227,109 @@ export class CollabAttachmentRefStore {
 
     const purgedIds: string[] = [];
     for (const item of toPurge) {
+      // Re-verify live SQLite refs and `unreferenced_since` right before each R2 delete so a
+      // concurrent `BodySettled` during an earlier `await blobStorage.delete()` rescues this blob.
+      const eligibleBeforeDelete = this.isEligibleForPurge(
+        this.store,
+        item.attachmentId,
+        input.workspaceId,
+        input.now,
+        retentionMs,
+        r2ReferencedIds,
+      );
+      if (!eligibleBeforeDelete) continue;
       if (this.blobStorage) {
         await this.blobStorage.delete(item.r2Key);
       }
-      this.store.run(
-        "DELETE FROM collab_attachment_refs WHERE attachment_id = ?",
-        item.attachmentId,
-      );
-      purgedIds.push(item.attachmentId);
+      const removed = this.store.transaction((tx) => {
+        if (
+          !this.isEligibleForPurge(
+            tx,
+            item.attachmentId,
+            input.workspaceId,
+            input.now,
+            retentionMs,
+            r2ReferencedIds,
+          )
+        ) {
+          return false;
+        }
+        tx.run("DELETE FROM collab_attachment_refs WHERE attachment_id = ?", item.attachmentId);
+        return true;
+      });
+      if (removed) {
+        purgedIds.push(item.attachmentId);
+      }
     }
 
     return {
-      checked: allRefs.length,
+      checked,
       markedUnreferenced,
       clearedUnreferenced,
       purgedIds,
     };
   }
 
-  private async collectReferencedAttachmentIds(workspaceId: string): Promise<Set<string>> {
+  private isEligibleForPurge(
+    executor: SqliteExecutor,
+    attachmentId: string,
+    workspaceId: string,
+    now: number,
+    retentionMs: number,
+    r2ReferencedIds: ReadonlySet<string>,
+  ): boolean {
+    if (r2ReferencedIds.has(attachmentId)) return false;
+    const raw = executor.get(
+      `SELECT attachment_id, r2_key, uploaded_at, unreferenced_since
+       FROM collab_attachment_refs
+       WHERE attachment_id = ?`,
+      attachmentId,
+    );
+    if (!raw) return false;
+    const row = attachmentRefRowSchema.parse(raw);
+    if (row.unreferenced_since === null || now - row.unreferenced_since < retentionMs) {
+      return false;
+    }
+    const liveRefs = this.collectSqliteReferencedAttachmentIds(executor, workspaceId);
+    return !liveRefs.has(attachmentId);
+  }
+
+  private async collectR2RevisionAttachmentIds(workspaceId: string): Promise<Set<string>> {
+    const referenced = new Set<string>();
+    const hasRevisions = Boolean(
+      this.store.get(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'collab_revisions'",
+      ),
+    );
+    if (!hasRevisions) return referenced;
+
+    const scannedKeys = new Set<string>();
+    // Loop at most twice in case a new R2 revision is written while reading existing R2 blobs.
+    for (let pass = 0; pass < 2; pass += 1) {
+      const r2Rows = this.store
+        .all("SELECT r2_key FROM collab_revisions WHERE r2_key IS NOT NULL")
+        .map((raw) => r2KeyRowSchema.parse(raw))
+        .filter((row) => !scannedKeys.has(row.r2_key));
+      if (r2Rows.length === 0) break;
+      if (!this.blobStorage) {
+        throw new Error("Cannot sweep attachments while R2 revision bodies are unreadable.");
+      }
+      for (const row of r2Rows) {
+        scannedKeys.add(row.r2_key);
+        const text = await this.blobStorage.get(row.r2_key);
+        if (!text) continue;
+        for (const id of extractWorkspaceAttachmentIds(text, workspaceId)) {
+          referenced.add(id);
+        }
+      }
+    }
+    return referenced;
+  }
+
+  private collectSqliteReferencedAttachmentIds(
+    executor: SqliteExecutor,
+    workspaceId: string,
+  ): Set<string> {
     const referenced = new Set<string>();
     const addFromText = (text: string | null) => {
       if (!text) return;
@@ -244,14 +338,14 @@ export class CollabAttachmentRefStore {
       }
     };
 
-    for (const raw of this.store.all(
+    for (const raw of executor.all(
       "SELECT DISTINCT attachment_id FROM collab_attachment_entity_refs",
     )) {
       referenced.add(attachmentIdRowSchema.parse(raw).attachment_id);
     }
 
     const existingTables = new Set(
-      this.store
+      executor
         .all(
           `SELECT name FROM sqlite_master
            WHERE type = 'table' AND name IN ('document_contents', 'tasks', 'projects', 'collab_revisions')`,
@@ -260,21 +354,21 @@ export class CollabAttachmentRefStore {
     );
 
     if (existingTables.has("document_contents")) {
-      for (const raw of this.store.all(
+      for (const raw of executor.all(
         "SELECT markdown FROM document_contents WHERE markdown LIKE '%/attachments/%'",
       )) {
         addFromText(markdownRowSchema.parse(raw).markdown);
       }
     }
     if (existingTables.has("tasks")) {
-      for (const raw of this.store.all(
+      for (const raw of executor.all(
         "SELECT description_markdown AS markdown FROM tasks WHERE description_markdown LIKE '%/attachments/%'",
       )) {
         addFromText(markdownRowSchema.parse(raw).markdown);
       }
     }
     if (existingTables.has("projects")) {
-      for (const raw of this.store.all(
+      for (const raw of executor.all(
         "SELECT brief_markdown AS markdown FROM projects WHERE brief_markdown LIKE '%/attachments/%'",
       )) {
         addFromText(markdownRowSchema.parse(raw).markdown);
@@ -282,22 +376,10 @@ export class CollabAttachmentRefStore {
     }
 
     if (existingTables.has("collab_revisions")) {
-      for (const raw of this.store.all(
+      for (const raw of executor.all(
         "SELECT markdown FROM collab_revisions WHERE markdown IS NOT NULL AND markdown LIKE '%/attachments/%'",
       )) {
         addFromText(markdownRowSchema.parse(raw).markdown);
-      }
-      const r2Rows = this.store
-        .all("SELECT r2_key FROM collab_revisions WHERE r2_key IS NOT NULL")
-        .map((raw) => r2KeyRowSchema.parse(raw));
-      if (r2Rows.length > 0) {
-        if (!this.blobStorage) {
-          throw new Error("Cannot sweep attachments while R2 revision bodies are unreadable.");
-        }
-        for (const row of r2Rows) {
-          const text = await this.blobStorage.get(row.r2_key);
-          addFromText(text);
-        }
       }
     }
 

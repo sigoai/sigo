@@ -137,16 +137,28 @@ function LiveMentionChip({
         data-deleted={isRemoved ? "true" : undefined}
         className="sigo-mention-chip-wrap"
       >
-        <span
-          title={isRemoved ? "Former member" : name}
-          className={
-            isRemoved
-              ? "sigo-mention-chip-member sigo-mention-chip-deleted"
-              : "sigo-mention-chip-member"
-          }
-        >
-          @{name}
-        </span>
+        {!isRemoved && navigation ? (
+          <button
+            type="button"
+            title={name}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={(event) => handleChipNavigate(event, () => navigation.openMember(targetId))}
+            className="sigo-mention-chip-member"
+          >
+            @{name}
+          </button>
+        ) : (
+          <span
+            title={isRemoved ? "Former member" : name}
+            className={
+              isRemoved
+                ? "sigo-mention-chip-member sigo-mention-chip-deleted"
+                : "sigo-mention-chip-member"
+            }
+          >
+            @{name}
+          </span>
+        )}
       </NodeViewWrapper>
     );
   }

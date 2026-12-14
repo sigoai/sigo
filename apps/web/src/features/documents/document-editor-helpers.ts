@@ -1,4 +1,8 @@
-import type { CollabDocumentSession, CollabSyncState } from "@sigo/collab/client";
+import type {
+  CollabAwarenessUser,
+  CollabDocumentSession,
+  CollabSyncState,
+} from "@sigo/collab/client";
 import { COLLAB_MAX_STATE_BYTES, COLLAB_SIZE_WARNING_THRESHOLD_BYTES } from "@sigo/collab/schema";
 import { documentsCollectionDescriptor } from "@sigo/documents/client";
 import type { WorkspaceDocumentListItem } from "@sigo/documents/contract";
@@ -7,6 +11,18 @@ import type { WorkspaceSyncSession } from "@sigo/workspaces/headless";
 import { upsertWorkspaceDocumentSearchBody } from "./document-search-registry.ts";
 
 // Pure session-lifecycle, optimistic title overlay, and search-index sync helpers for `DocumentEditor`.
+
+export function buildDocumentAwarenessUser(
+  name: string,
+  color: string,
+  accountId: string | null,
+): CollabAwarenessUser {
+  return {
+    name,
+    color,
+    ...(accountId ? { accountId } : {}),
+  };
+}
 
 export const INITIAL_DOCUMENT_SYNC_STATE: CollabSyncState = {
   status: "connecting",
@@ -97,6 +113,7 @@ export function subscribeDocumentSearchIndex(
   let timer: ReturnType<typeof setTimeout> | null = null;
   const indexBody = () => {
     const latest = getLatestDocument();
+    if (latest.deletedAt !== null) return;
     const liveTitle = collabSession.getTitle().trim();
     upsertWorkspaceDocumentSearchBody(workspaceId, latest.id, collabSession.getPlainText(), {
       title: liveTitle.length > 0 ? liveTitle : latest.title,

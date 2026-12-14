@@ -1,5 +1,6 @@
 import type { DocumentBacklinkItem } from "@sigo/documents/contract";
 import { listDocumentBacklinks, useWorkspaceDocuments } from "@sigo/documents/headless";
+import { queryKeys } from "@sigo/state/react";
 import type { TaskStatusCategory, TaskStatusRow } from "@sigo/tasks/contract";
 import { useWorkspaceTasks, useWorkspaceTaskStatuses } from "@sigo/tasks/headless";
 import {
@@ -7,6 +8,7 @@ import {
   useWorkspaceSyncCollection,
 } from "@sigo/workspaces/headless";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 
 import {
   useOptionalWorkspaceTasksSession,
@@ -75,19 +77,28 @@ function DocumentBacklinksLoaded({
   const projectsQuery = useWorkspaceSyncCollection(ctx.session, projectsCollectionDescriptor);
 
   const query = useQuery({
-    queryKey: [
+    queryKey: queryKeys.service(
+      ctx.serviceOrigin,
       "documents",
       "backlinks",
-      ctx.serviceOrigin,
       ctx.workspace.id,
       documentId,
-      ctx.sessionSeq,
-    ],
+    ),
     queryFn: () => listDocumentBacklinks(ctx.session, documentId),
     enabled: !ctx.isOffline,
     placeholderData: keepPreviousData,
     staleTime: 0,
   });
+
+  const { refetch } = query;
+  const lastSeqRef = useRef(ctx.sessionSeq);
+  useEffect(() => {
+    if (lastSeqRef.current === ctx.sessionSeq) return;
+    lastSeqRef.current = ctx.sessionSeq;
+    if (!ctx.isOffline) {
+      void refetch();
+    }
+  }, [ctx.isOffline, ctx.sessionSeq, refetch]);
 
   const rawItems = query.data ?? [];
   if (rawItems.length === 0) return null;
