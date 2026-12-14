@@ -487,14 +487,17 @@ describe("本机环境连接 × Host 两个维度（ADR-0014）", () => {
   });
 
   test("a missing Local owner session prompts the browser to reopen the workbench", async () => {
-    const request = vi.fn(async () => {
+    const topic = vi.fn(() => {
       throw new LocalOwnerRequired();
     });
     const attached = vi.spyOn(channelWorker, "attachWebChannel").mockReturnValue({
-      fetch: request,
+      fetch: vi.fn(async () => {
+        throw new Error("Unexpected fetch.");
+      }),
       open: () => {
         throw new Error("Unexpected feature stream.");
       },
+      topic,
       followInbox: () => () => {},
       approvalStatus: () => ({ state: { status: "offline" } }),
       cancelApproval: async () => {},
@@ -515,11 +518,10 @@ describe("本机环境连接 × Host 两个维度（ADR-0014）", () => {
     try {
       render(<RouterProvider router={createAppRouter(localBrowser(), history)} />);
       expect(await screen.findByRole("heading", { name: "Reopen local workbench" })).toBeVisible();
-      expect(request).toHaveBeenCalledWith(
-        ENVIRONMENT_STREAM_PATH,
-        {},
-        "metadata",
+      expect(topic).toHaveBeenCalledWith(
+        { path: ENVIRONMENT_STREAM_PATH },
         expect.any(AbortSignal),
+        undefined,
       );
       expect(attached).toHaveBeenCalledWith(
         expect.objectContaining({ type: "local", environmentId: LOCAL }),

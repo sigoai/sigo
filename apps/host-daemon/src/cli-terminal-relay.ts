@@ -71,8 +71,8 @@ export function cliTerminalRelayChannel(
         {
           ...access,
           controlScopeId: `cli:${access.controlScopeId}`,
-          ...(access.terminalReplayScope && {
-            terminalReplayScope: `cli:${access.terminalReplayScope}`,
+          ...(access.outputReplayScope && {
+            outputReplayScope: `cli:${access.outputReplayScope}`,
           }),
           mayControl: () => allowWrites() && access.mayControl(),
         },

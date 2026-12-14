@@ -168,6 +168,9 @@ function makeRelayClient(
           open() {
             throw new Error("Unexpected stream.");
           },
+          topic() {
+            throw new Error("Unexpected topic subscription.");
+          },
           followInbox: () => () => {},
           approvalStatus,
           cancelApproval: async () => {},

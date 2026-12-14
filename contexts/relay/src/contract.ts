@@ -453,6 +453,7 @@ export type BootstrapGrantClaims = z.infer<typeof bootstrapGrantClaimsSchema>;
 
 export {
   topicCursorSchema,
+  topicRequestSchema,
   type ChannelTopic,
   type TopicCursor,
   type TopicPublication,
@@ -464,3 +465,4 @@ export {
   LOCAL_CHANNEL_PATH,
   LOCAL_CHANNEL_PROTOCOL,
 } from "./channel-protocol.ts";
+export { applyTopicPatch, diffTopicValue } from "./topic-patch.ts";

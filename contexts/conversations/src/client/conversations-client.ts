@@ -1,3 +1,4 @@
+import type { TopicCursor } from "@sigo/relay/contract";
 import {
   MAX_TERMINAL_IMAGE_BYTES,
   TERMINAL_IMAGE_CHUNK_BYTES,
@@ -127,6 +128,7 @@ interface Subscription {
   id: number;
   readonly reference: TerminalReference;
   state: ConversationState;
+  cursor?: TopicCursor;
   /** Publish the first open state with its settings when they arrive in the next frame. */
   opening?: Extract<ConversationState, { status: "open" }>;
   readonly listeners: Set<(state: ConversationState) => void>;
@@ -136,6 +138,10 @@ const encoder = new TextEncoder();
 
 /** One object, so React's repeated store reads of an unwatched terminal see the same state. */
 const LOADING: ConversationState = { status: "loading" };
+
+function matches(cursor: TopicCursor | undefined, from: TopicCursor): boolean {
+  return cursor?.generation === from.generation && cursor.seq === from.seq;
+}
 
 export function createConversationsClient(
   options: ConversationsClientOptions,
@@ -178,7 +184,12 @@ export function createConversationsClient(
   const bySubscriptionId = (id: number): Subscription | undefined =>
     [...subscriptions.values()].find((subscription) => subscription.id === id);
   const sendOpen = (subscription: Subscription): void => {
-    sendFrame({ id: subscription.id, op: "open", reference: subscription.reference });
+    sendFrame({
+      id: subscription.id,
+      op: "open",
+      reference: subscription.reference,
+      resume: { ...(subscription.cursor && { cursor: subscription.cursor }) },
+    });
   };
 
   /** Drops the current connection; `final` closes every subscription, otherwise they reload after a reconnect. */
@@ -212,8 +223,13 @@ export function createConversationsClient(
       }
       return;
     }
-    for (const subscription of subscriptions.values())
-      setState(subscription, { status: "loading" });
+    for (const subscription of subscriptions.values()) {
+      delete subscription.opening;
+      if (subscription.state.status === "open" && subscription.cursor) {
+        if (subscription.state.older === "loading")
+          setState(subscription, { ...subscription.state, older: "available" });
+      } else setState(subscription, { status: "loading" });
+    }
     if (subscriptions.size > 0) scheduleReconnect();
   };
 
@@ -322,10 +338,28 @@ export function createConversationsClient(
     const subscription = bySubscriptionId(frame.id);
     if (!subscription) return;
     if (frame.op === "opened") {
+      const previous = subscription.state;
+      if (
+        frame.from &&
+        (!frame.cursor ||
+          !matches(subscription.cursor, frame.from) ||
+          previous.status !== "open" ||
+          previous.conversationId !== frame.conversationId)
+      ) {
+        delete subscription.cursor;
+        disconnect(undefined);
+        return;
+      }
+      if (frame.cursor) subscription.cursor = frame.cursor;
+      else delete subscription.cursor;
+      const entries =
+        frame.from && previous.status === "open"
+          ? [...previous.entries, ...frame.entries]
+          : frame.entries;
       const opened: ConversationState = {
         status: "open",
         conversationId: frame.conversationId,
-        entries: frame.entries,
+        entries,
         ...(frame.more && { older: "available" as const }),
         ...(frame.images === false && { images: false as const }),
       };
@@ -349,19 +383,38 @@ export function createConversationsClient(
       setState(subscription, { ...state, config: frame.options });
     } else if (frame.op === "entries") {
       if (subscription.state.status !== "open") return;
+      if (
+        frame.cursor &&
+        frame.cursor.generation === subscription.cursor?.generation &&
+        frame.cursor.seq <= subscription.cursor.seq
+      )
+        return;
+      if (
+        frame.from &&
+        (!frame.cursor ||
+          !matches(subscription.cursor, frame.from) ||
+          frame.cursor.generation !== frame.from.generation)
+      ) {
+        delete subscription.cursor;
+        disconnect(undefined);
+        return;
+      }
       const seen = new Set(subscription.state.entries.map(({ id }) => id));
       const fresh = frame.entries.filter(({ id }) => !seen.has(id));
+      if (frame.cursor) subscription.cursor = frame.cursor;
       if (fresh.length === 0) return;
       setState(subscription, {
         ...subscription.state,
         entries: [...subscription.state.entries, ...fresh],
       });
     } else if (frame.op === "not_started") {
+      delete subscription.cursor;
       setState(subscription, {
         status: "notStarted",
         ...(frame.config && { config: frame.config }),
       });
     } else if (frame.op === "unavailable") {
+      delete subscription.cursor;
       setState(subscription, { status: "unavailable", reason: frame.reason });
     } else {
       setState(subscription, { status: "error", code: frame.code });

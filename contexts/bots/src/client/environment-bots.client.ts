@@ -11,6 +11,7 @@ export interface EnvironmentBotsStore {
   readonly store: KeyedStore<string, EnvironmentBotsState>;
   apply(environmentKey: string, environmentId: string, event: BotStreamEvent): void;
   disconnect(environmentKey: string): void;
+  resume(environmentKey: string): void;
   patch(
     environmentKey: string,
     update: (bots: readonly BotSummary[]) => readonly BotSummary[],
@@ -43,6 +44,11 @@ export function createEnvironmentBotsStore(): EnvironmentBotsStore {
           catalog: { environmentId, revision: event.revision, bots },
         });
       }
+    },
+    resume(environmentKey) {
+      const current = store.get(environmentKey);
+      if (current?.catalog && !current.online)
+        store.set(environmentKey, { ...current, online: true });
     },
     disconnect(environmentKey) {
       const current = store.get(environmentKey);

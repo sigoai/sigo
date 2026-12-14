@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import type { TopicCursor } from "@sigo/relay/contract";
 import { sameTerminalReference, type TerminalReference } from "@sigo/terminals/contract";
 
 import {
@@ -33,6 +34,7 @@ import { resolveClaudeConversation } from "./claude-session.ts";
 import { claudeSuggestion } from "./claude-suggestion.ts";
 import { codexControls, startCodexFeed } from "./codex-feed.ts";
 import { codexReportPath, resolveCodexConversation } from "./codex-session.ts";
+import type { ConversationReplays } from "./conversation-replay.ts";
 import { chunkWithinBudget } from "./frame-budget.ts";
 import { ChatImageUploads, type SaveChatImage } from "./image-uploads.ts";
 
@@ -88,6 +90,7 @@ function startToken(facts: ConversationTerminalFacts | undefined): string | unde
 }
 
 export interface ConversationChannelSessionOptions {
+  readonly replay?: { streams: ConversationReplays; scope: string } | undefined;
   readonly transport: ConversationChannelTransport;
   readonly claudeHome: string;
   /** Folder the Codex Chat hook reports into (see `codexChatHookArgs`); omitted, Codex has no Chat. */
@@ -179,9 +182,13 @@ export function createConversationChannelSession(
     images.drop(id);
   };
 
-  async function open(id: number, reference: TerminalReference): Promise<void> {
+  async function open(
+    id: number,
+    reference: TerminalReference,
+    resume?: { cursor?: TopicCursor | undefined },
+  ): Promise<void> {
     try {
-      await openConversation(id, reference);
+      await openConversation(id, reference, resume);
     } finally {
       // Whatever the outcome, `opening` only tracks opens in flight; open conversations live in `feeds`.
       opening.delete(id);
@@ -189,7 +196,11 @@ export function createConversationChannelSession(
     }
   }
 
-  async function openConversation(id: number, reference: TerminalReference): Promise<void> {
+  async function openConversation(
+    id: number,
+    reference: TerminalReference,
+    resume?: { cursor?: TopicCursor | undefined },
+  ): Promise<void> {
     /** What the subscription was last told while it waits: not started, or signed out. */
     let told: "not_started" | "agent_signed_out" | undefined;
     for (;;) {
@@ -205,7 +216,7 @@ export function createConversationChannelSession(
       if (lifetime.signal.aborted || !opening.has(id)) return;
       if (resolved.ok) {
         opening.set(id, undefined);
-        return startConversation(id, resolved.start);
+        return startConversation(id, resolved.start, resume);
       }
       const signedOut = resolved.reason === "agent_signed_out";
       if (!NOT_STARTED_REASONS.has(resolved.reason) && !signedOut)
@@ -320,11 +331,18 @@ export function createConversationChannelSession(
   async function startConversation(
     id: number,
     start: (feed: FeedCallbacks) => Promise<ConversationFeed>,
+    resume?: { cursor?: TopicCursor | undefined },
   ): Promise<void> {
     let unreadable = false;
     const reference = references.get(id);
     // The transcript is already live while the feed reads its initial settings.
     const early: ConversationEntry[][] = [];
+    let replay: ReturnType<ConversationReplays["open"]> | undefined;
+    function sendEntries(entries: ConversationEntry[]) {
+      const update = replay?.advance(entries);
+      if (replay && !update) return;
+      send({ id, op: "entries", entries, ...update });
+    }
     const feed = await start({
       type: (text) =>
         (reference && options.send?.(reference, text, lifetime.signal)) ??
@@ -333,7 +351,7 @@ export function createConversationChannelSession(
       pollMs: notStartedPollMs,
       onEntries: (entries) => {
         for (const chunk of chunkWithinBudget(entries)) {
-          if (feeds.has(id)) send({ id, op: "entries", entries: chunk });
+          if (feeds.has(id)) sendEntries(chunk);
           else if (opening.has(id)) early.push(chunk);
         }
       },
@@ -355,17 +373,27 @@ export function createConversationChannelSession(
     feeds.set(id, feed);
     const { conversationId, entries, more } = feed.opening;
     const config = feed.config?.() ?? [];
+    if (options.replay && reference && resume)
+      replay = options.replay.streams.open(
+        options.replay.scope,
+        reference,
+        conversationId,
+        entries,
+        more,
+        resume.cursor,
+      );
     send({
       id,
       op: "opened",
       conversationId,
-      entries: [...entries],
+      entries: [...(replay?.entries ?? entries)],
+      ...(replay && { cursor: replay.cursor, ...(replay.from && { from: replay.from }) }),
       ...(more && { more }),
       ...(feed.refusesImages && { images: false as const }),
       ...(config.length > 0 && { configFollows: true as const }),
     });
     if (config.length > 0) send({ id, op: "config", options: [...config] });
-    for (const chunk of early) send({ id, op: "entries", entries: chunk });
+    for (const chunk of early) sendEntries(chunk);
     early.length = 0;
   }
 
@@ -512,7 +540,7 @@ export function createConversationChannelSession(
       }
       opening.set(request.id, undefined);
       references.set(request.id, request.reference);
-      void open(request.id, request.reference).catch(() => {
+      void open(request.id, request.reference, request.resume).catch(() => {
         send({ id: request.id, op: "error", code: "internal_error" });
       });
     },

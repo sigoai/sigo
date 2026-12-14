@@ -11,6 +11,7 @@ import {
 } from "./client.ts";
 import { decodeConversationsRequest } from "./contract.ts";
 import { createConversationChannelSession } from "./server/conversation-channel-session.ts";
+import { ConversationReplays } from "./server/conversation-replay.ts";
 
 const SESSION = "11111111-2222-3333-4444-555555555555";
 const REF = { environmentId: "env", coreId: "core", address: "t1" };
@@ -93,6 +94,75 @@ describe("conversations client", () => {
     });
     stop();
     client.dispose();
+  });
+
+  it("resumes with an empty acknowledgment or only missing entries and snapshots after daemon restart", async () => {
+    let replay = new ConversationReplays();
+    let disconnect: (() => void) | undefined;
+    const replies = vi.fn();
+    const store = createConversationsClient({
+      reconnectBaseDelayMs: 1,
+      connect(events) {
+        const session = createConversationChannelSession({
+          claudeHome: home,
+          resolveTerminal: async () => ({ app: "claude-code", pid: 100 }),
+          replay: { streams: replay, scope: "device-enrollment" },
+          transport: {
+            send(text) {
+              replies(JSON.parse(text));
+              events.message(text);
+            },
+            close: events.close,
+          },
+        });
+        disconnect = () => {
+          session.close();
+          events.close();
+        };
+        queueMicrotask(events.open);
+        return { send: (bytes) => session.receive(bytes), close: () => session.close() };
+      },
+    });
+    const stop = store.watch(REF, () => {});
+    const opens = () =>
+      replies.mock.calls.map(([reply]) => reply).filter((reply) => reply.op === "opened");
+    try {
+      await expect.poll(opens).toHaveLength(1);
+      const initial = opens()[0];
+      expect(initial).toMatchObject({ entries: [expect.objectContaining({ id: "u1" })] });
+
+      disconnect?.();
+      await expect.poll(opens).toHaveLength(2);
+      expect(opens()[1]).toMatchObject({
+        from: initial.cursor,
+        cursor: initial.cursor,
+        entries: [],
+      });
+
+      disconnect?.();
+      await appendFile(transcript, user("u2", "two"));
+      await expect.poll(opens).toHaveLength(3);
+      expect(opens()[2]).toMatchObject({
+        from: initial.cursor,
+        entries: [expect.objectContaining({ id: "u2" })],
+      });
+      const applied = store.getState(REF);
+      expect(applied.status === "open" && applied.entries.map((entry) => entry.id)).toEqual([
+        "u1",
+        "u2",
+      ]);
+
+      replay = new ConversationReplays();
+      disconnect?.();
+      await expect.poll(opens).toHaveLength(4);
+      expect(opens()[3]).not.toHaveProperty("from");
+      expect(opens()[3]).toMatchObject({
+        entries: [expect.objectContaining({ id: "u1" }), expect.objectContaining({ id: "u2" })],
+      });
+    } finally {
+      stop();
+      store.dispose();
+    }
   });
 
   it("publishes known settings with the first open state each time Chat is shown", async () => {

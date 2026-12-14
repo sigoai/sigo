@@ -13,8 +13,10 @@ import {
   ChannelPendingTrust,
   ChannelRevoked,
   createChannelManager,
+  valueTopic,
   type ChannelTopic,
   type TopicState,
+  TopicReader,
 } from "./channel-client.ts";
 import { RelayCloseError } from "./client.ts";
 import { CHANNEL_PING_PATH, RELAY_V2_CLOSE, topicCursorSchema } from "./contract.ts";
@@ -160,6 +162,100 @@ test("shared subscribers resume their applied cursor after a drop without replay
     vi.useRealTimers();
     manager.dispose();
   }
+});
+
+test("a value topic commits the catch-up atomically and discards duplicate or retired stream frames", async () => {
+  const streams: Stream[] = [];
+  const servers: Session[] = [];
+  const requests: unknown[] = [];
+  const manager = createChannelManager({
+    async connect() {
+      const [client, host] = createMemoryCarrierPair();
+      const [session, server] = await Promise.all([
+        openLocalSession(client, "initiator"),
+        openLocalSession(host, "responder"),
+      ]);
+      servers.push(server);
+      server.onStream((stream) => {
+        void (async () => {
+          for await (const body of stream.messages) requests.push(decode(body));
+          await stream.send(encode({ status: 200, headers: {} }));
+          streams.push(stream);
+        })().catch(() => stream.reset());
+      });
+      return { session, earlyAccepted: false };
+    },
+  });
+  const events: TopicState<unknown>[] = [];
+  const oldCursor = { ...cursor, seq: cursor.seq + 1 };
+  const current = { generation: "aca62958-a3d7-4405-9433-3ed31afdddaf", seq: 1 };
+  const send = (stream: Stream, ...frames: unknown[]) =>
+    stream.send(
+      new TextEncoder().encode(frames.map((frame) => JSON.stringify(frame) + "\n").join("")),
+    );
+  try {
+    manager.subscribe("computer", valueTopic(topicPath), (state) => events.push(state), {
+      cursor,
+      value: { count: 1 },
+    });
+    await expect.poll(() => streams).toHaveLength(1);
+    const first = streams[0]!;
+    await send(first, {
+      kind: "changes",
+      from: cursor,
+      cursor: oldCursor,
+      changes: [{ op: "set", path: ["count"], value: 2 }],
+    });
+    expect(events.at(-1)).toEqual({ live: false, cursor, value: { count: 1 } });
+    servers[0]?.close();
+    manager.probe("computer");
+    await expect.poll(() => streams).toHaveLength(2);
+    expect(requests).toEqual([
+      { subscription: true, cursor },
+      { subscription: true, cursor },
+    ]);
+    const next = streams[1]!;
+    await send(
+      next,
+      { kind: "snapshot", cursor: current, value: { count: 5 } },
+      { kind: "caught-up", cursor: current },
+    );
+    await expect
+      .poll(() => events.at(-1))
+      .toEqual({ live: true, cursor: current, value: { count: 5 } });
+    await send(first, { kind: "caught-up", cursor: oldCursor }).catch(() => undefined);
+    const revision = { ...current, seq: 2 };
+    const change = {
+      kind: "changes",
+      from: current,
+      cursor: revision,
+      changes: [{ op: "set", path: ["count"], value: 6 }],
+    };
+    await send(next, change, change);
+    await expect.poll(() => events.at(-1)).toMatchObject({ cursor: revision, value: { count: 6 } });
+    expect(events.filter((event) => event.live).map((event) => event.value)).toEqual([
+      { count: 5 },
+      { count: 6 },
+    ]);
+  } finally {
+    manager.dispose();
+  }
+});
+
+test("a topic reader seeds the manager with the wire value even when the view decoder omits fields", async () => {
+  const reader = new TopicReader<string>();
+  const value = { label: "Ready", version: 2 };
+  async function* states() {
+    yield { value, cursor, live: true };
+  }
+  const views = reader.readStates(
+    states(),
+    (raw) => z.object({ label: z.string() }).parse(raw).label,
+    new AbortController().signal,
+  );
+  expect((await views.next()).value).toBe("Ready");
+  expect(reader.seed).toEqual({ cursor, value });
+  await views.return(undefined);
 });
 
 test("approval, host version, and authenticated revocation stay distinct from a carrier failure", async () => {

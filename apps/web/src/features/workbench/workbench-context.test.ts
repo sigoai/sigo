@@ -15,6 +15,9 @@ test("desktop and browser resolve the same Local owner client and route Environm
     open: () => {
       throw new Error("Unexpected feature stream.");
     },
+    topic() {
+      throw new Error("Unexpected topic subscription.");
+    },
     followInbox: () => () => {},
     approvalStatus: () => ({ state: { status: "live" } }),
     cancelApproval: async () => {},

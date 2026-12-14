@@ -184,7 +184,7 @@ test("重连或 missed 失效触发补读，补齐断开期间写入的最新文
   await expect(sub.snapshots.next()).resolves.toEqual({ done: true, value: undefined });
 });
 
-test("core 身份变化时结束 feed，不再无限重读旧快照（SIGO-195 review C5）", async () => {
+test("retires a layout feed on core identity change without retrying its old snapshot", async () => {
   const layout = fakeLayoutContext();
   const hub = new LayoutWatchHub(layout.sharedEvents);
   const abort = new AbortController();
@@ -197,11 +197,12 @@ test("core 身份变化时结束 feed，不再无限重读旧快照（SIGO-195 r
     value: { version: 1 },
   });
 
+  await expect.poll(() => layout.counts().reads).toBe(2);
   layout.failNextRead(new CoreIdentityChangedError());
   layout.emit("resync");
   await expect(nextWithin(sub.snapshots)).resolves.toEqual({ done: true, value: undefined });
-  // Initial read + the one triggered by invalidation, then stops immediately with no further retries.
-  expect(layout.counts().reads).toBe(2);
+  // One invalidation read after initial reconciliation, with no further retries.
+  expect(layout.counts().reads).toBe(3);
 });
 
 function workbench(

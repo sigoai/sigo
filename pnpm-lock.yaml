@@ -1154,6 +1154,9 @@ importers:
 
   contexts/conversations:
     dependencies:
+      '@sigo/relay':
+        specifier: workspace:*
+        version: link:../relay
       '@sigo/state':
         specifier: workspace:*
         version: link:../../packages/state

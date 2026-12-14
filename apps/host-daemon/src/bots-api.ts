@@ -26,10 +26,12 @@ import {
 } from "@sigo/bots/contract";
 import { BotModelNotReadyError, BotServiceError, type BotService } from "@sigo/bots/server";
 import { ModelAccessError, type ModelAccessService } from "@sigo/model-access/server";
+import { topicRequestSchema } from "@sigo/relay/contract";
 
 import type { BotRuntimeApiOptions } from "./api-context.ts";
 import type { BotScopeRoute } from "./bot-route-auth.ts";
 import { createBotScopeRoute } from "./bot-route-auth.ts";
+import { streamBotTopic } from "./bot-topic.ts";
 import { maybeOpenOnboardingConnectorsCard } from "./connectors-api.ts";
 import {
   onApiClose,
@@ -482,6 +484,14 @@ export const BOT_ROUTES: Readonly<Record<string, BotScopeRoute>> = {
     }
     const conversation = botId ? options.bots.getBot(botId) : undefined;
     if (botId && !conversation) return reject(res, 404, "bot_not_found");
+    if (typeof body === "object" && body !== null && "subscription" in body) {
+      const topic = topicRequestSchema.safeParse(body);
+      if (!topic.success) return reject(res, 400, "invalid_request");
+      return writeResponse(
+        res,
+        streamBotTopic(req, options.bots, botId, access, topic.data.cursor),
+      );
+    }
     return writeResponse(res, streamBotEvents(req, options.bots, botId, conversation, access));
   }),
   [BOT_API_PATHS.markRead]: createBotScopeRoute((_req, res, options, body) =>

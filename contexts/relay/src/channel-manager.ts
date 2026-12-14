@@ -33,7 +33,7 @@ export type ChannelStatus =
 
 export interface ChannelState {
   readonly status: ChannelStatus;
-  readonly failure?: "revoked" | "certificate";
+  readonly failure?: "revoked" | "certificate" | "owner-required";
 }
 
 export class ChannelRevoked extends Error {
@@ -47,6 +47,13 @@ export class ChannelCertificateRejected extends Error {
   constructor() {
     super("The Environment channel certificate did not verify.");
     this.name = "ChannelCertificateRejected";
+  }
+}
+
+export class LocalOwnerRequired extends Error {
+  constructor() {
+    super("The Local owner session is missing or has expired.");
+    this.name = "LocalOwnerRequired";
   }
 }
 
@@ -122,6 +129,7 @@ class TopicBinding<Value> {
   readonly listeners = new Set<(state: TopicState<Value>) => void>();
   readonly definition: ChannelTopic<Value>;
   state: TopicState<Value>;
+  staged: TopicState<Value> | undefined;
   stream?: Stream | undefined;
   retry?: ReturnType<typeof setTimeout> | undefined;
   delay = RETRY_MIN_MS;
@@ -137,30 +145,37 @@ class TopicBinding<Value> {
   }
 
   apply(frame: TopicPublication<Value>, catchingUp: boolean) {
-    const applied = this.state.cursor;
+    const base = catchingUp ? (this.staged ?? this.state) : this.state;
+    const applied = base.cursor;
     const cursor = frame.cursor;
     if (frame.kind === "caught-up") {
       if (!catchingUp && applied?.generation === cursor.generation && applied.seq >= cursor.seq)
         return;
       if (!applied || !equalCursor(cursor, applied))
         throw new Error("Unexpected topic catch-up cursor.");
-      if (!this.state.live) this.set({ ...this.state, live: true });
+      if (!this.state.live) this.set({ value: base.value!, cursor, live: true });
+      this.staged = undefined;
       return;
     }
     if (applied?.generation === cursor.generation && applied.seq >= cursor.seq) return;
     if (frame.kind === "snapshot") {
       if (applied && applied.generation !== cursor.generation && !catchingUp)
         throw new Error("Topic generation changed after catch-up.");
-      this.set({ value: frame.apply(), cursor, live: this.state.live });
+      const next = { value: frame.apply(), cursor, live: this.state.live };
+      // A fresh early Inbox can paint the authenticated snapshot before the client ACK.
+      if (catchingUp && !(this.definition.early && !applied)) this.staged = next;
+      else this.set(next);
     } else {
       if (
         !applied ||
         !equalCursor(applied, frame.from) ||
         frame.from.generation !== cursor.generation ||
-        this.state.value === undefined
+        base.value === undefined
       )
         throw new Error("Topic changes do not follow the applied cursor.");
-      this.set({ value: frame.apply(this.state.value), cursor, live: this.state.live });
+      const next = { value: frame.apply(base.value), cursor, live: this.state.live };
+      if (catchingUp) this.staged = next;
+      else this.set(next);
     }
   }
 }
@@ -221,10 +236,14 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
     for (const topic of target.topics.values()) {
       clearTimeout(topic.retry);
       if (revoked) topic.set({ live: false });
-      else if (topic.state.live) topic.set({ ...topic.state, live: false });
+      else topic.set({ ...topic.state, live: false });
     }
     if (revoked) {
       update(target, { status: "offline", failure: "revoked" });
+      return;
+    }
+    if (error instanceof LocalOwnerRequired) {
+      update(target, { status: "offline", failure: "owner-required" });
       return;
     }
     if (error instanceof ChannelCertificateRejected) {
@@ -246,6 +265,26 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
     target.delay = Math.min(RETRY_MAX_MS, target.delay * 2);
   }
 
+  function retryTopic(
+    target: Entry,
+    attempt: Attempt,
+    topic: TopicBinding<unknown>,
+    unavailable = false,
+  ) {
+    const key = topic.definition.key ?? topic.definition.path;
+    const session = attempt.session;
+    const signal = attempt.controller.signal;
+    if (signal.aborted || !session || target.topics.get(key) !== topic) return;
+    if (topic.state.live || (topic.state.unavailable ?? false) !== unavailable)
+      topic.set({ ...topic.state, live: false, unavailable });
+    clearTimeout(topic.retry);
+    topic.retry = setTimeout(() => {
+      if (!signal.aborted && target.topics.get(key) === topic)
+        requestTopic(target, attempt, session, topic);
+    }, topic.delay);
+    topic.delay = Math.min(TOPIC_RETRY_MAX_MS, topic.delay * 2);
+  }
+
   async function readTopic(
     target: Entry,
     attempt: Attempt,
@@ -255,34 +294,21 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
   ) {
     const { signal } = attempt.controller;
     const path = topic.definition.path;
-    if (signal.aborted || target.topics.get(path) !== topic) return stream.reset();
+    const key = topic.definition.key ?? path;
+    if (signal.aborted || target.topics.get(key) !== topic) return stream.reset();
     topic.stream = stream;
+    topic.staged = undefined;
     const name = path.slice(path.lastIndexOf("/") + 1);
     const resumed = topic.state.cursor !== undefined;
     let catchingUp = true;
     let firstSnapshot = true;
-    const timer = setTimeout(
-      () => fail(target, attempt, new Error("Topic catch-up timed out.")),
-      HEARTBEAT_MS,
-    );
+    const timer = setTimeout(() => stream.reset(), HEARTBEAT_MS);
     try {
       const { head, body } = await readChannelStream(stream, early);
-      if (head.status === 503) {
-        // An unavailable projection can recover without disturbing concurrent operations.
-        if (topic.state.live) topic.set({ ...topic.state, live: false });
-        const session = attempt.session;
-        if (session && !signal.aborted && target.topics.get(path) === topic) {
-          topic.retry = setTimeout(() => {
-            if (!signal.aborted && target.topics.get(path) === topic)
-              requestTopic(target, attempt, session, topic);
-          }, topic.delay);
-          topic.delay = Math.min(TOPIC_RETRY_MAX_MS, topic.delay * 2);
-        }
-        return;
-      }
+      if (head.status === 503) return retryTopic(target, attempt, topic, true);
       if (head.status !== 200) throw new Error("Topic subscription refused.");
       for await (const input of readChannelEvents(body)) {
-        if (signal.aborted || target.topics.get(path) !== topic) return;
+        if (signal.aborted || target.topics.get(key) !== topic || topic.stream !== stream) return;
         const frame = topic.definition.parse(input);
         topic.apply(frame, catchingUp);
         if (frame.kind === "snapshot" && firstSnapshot) {
@@ -318,13 +344,11 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
       { priority: "metadata", compressible: true },
       {
         method: "POST",
-        body: { cursor: topic.state.cursor },
+        body: topic.definition.request?.(topic.state.cursor) ?? { cursor: topic.state.cursor },
       },
     )
       .then((stream) => readTopic(target, attempt, topic, stream, false))
-      .catch((error) => {
-        if (target.topics.get(topic.definition.path) === topic) fail(target, attempt, error);
-      });
+      .catch(() => retryTopic(target, attempt, topic));
   }
 
   function heartbeat(target: Entry, attempt: Attempt) {
@@ -368,7 +392,9 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
     const early = [...target.topics.values()].find(({ definition }) => definition.early);
     const intent = early && {
       operation: early.definition.path,
-      payload: encodeChannelJson({ cursor: early.state.cursor }),
+      payload: encodeChannelJson(
+        early.definition.request?.(early.state.cursor) ?? { cursor: early.state.cursor },
+      ),
     };
     const { signal } = attempt.controller;
     attempt.ready = Promise.resolve()
@@ -398,9 +424,9 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
           waitingEarly = undefined;
           clearTimeout(earlyTimeout);
           stream.close();
-          void readTopic(target, attempt, topic, stream, true).catch((error) => {
-            if (target.topics.get(topic.definition.path) === topic) fail(target, attempt, error);
-          });
+          void readTopic(target, attempt, topic, stream, true).catch(() =>
+            retryTopic(target, attempt, topic),
+          );
         });
         if (connected.approval) {
           update(target, { status: "pending-approval" });
@@ -561,7 +587,8 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
     ) {
       const target = entry(environmentId);
       // The definition identity fixes the value type of a shared topic binding.
-      const existing = target.topics.get(definition.path);
+      const key = definition.key ?? definition.path;
+      const existing = target.topics.get(key);
       if (existing && existing.definition !== definition)
         throw new Error("Conflicting topic definition.");
       let topic: TopicBinding<Value>;
@@ -574,15 +601,15 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
       if (!existing) {
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Only this typed registration calls the erased topic's subscriber set.
         const erased = topic as TopicBinding<unknown>;
-        target.topics.set(definition.path, erased);
+        target.topics.set(key, erased);
         if (target.state.status === "live" && target.attempt?.session)
           requestTopic(target, target.attempt, target.attempt.session, erased);
       }
       void start(target).catch(() => {});
       return () => {
         topic.listeners.delete(listener);
-        if (topic.listeners.size || target.topics.get(definition.path) !== topic) return;
-        target.topics.delete(definition.path);
+        if (topic.listeners.size || target.topics.get(key) !== topic) return;
+        target.topics.delete(key);
         clearTimeout(topic.retry);
         topic.stream?.reset();
         idle(target);

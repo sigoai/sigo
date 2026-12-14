@@ -27,6 +27,9 @@ import {
   RelayCloseError,
   requestChannelSession,
   type ChannelManagerOptions,
+  type ChannelTopic,
+  topicUpdates,
+  valueTopic,
 } from "@sigo/relay/channel-client";
 import {
   CHANNEL_PING_PATH,
@@ -310,13 +313,21 @@ function makeTarget(service: URL, environmentId: string, enrollmentOnly = false)
     }
   }
 
+  const topicDefinitions = new Map<
+    string,
+    { definition: ChannelTopic<unknown>; references: number }
+  >();
   const connection: EnvironmentConnection = {
     id,
     access,
     async post(path, body, signal, beforeSend) {
       const lifetime = new AbortController();
       const scope = AbortSignal.any([signal, lifetime.signal]);
-      const metadata = path === ENVIRONMENT_STREAM_PATH || path === INBOX_PATHS.stream;
+      const metadata =
+        path === ENVIRONMENT_STREAM_PATH ||
+        path === INBOX_PATHS.stream ||
+        path === "/api/layout/watch" ||
+        (path === "/api/terminal/previews" && !!body && "subscription" in body);
       const response = await run(scope, (active) =>
         manager.openRequest(id, path, body, {
           signal: active,
@@ -334,6 +345,30 @@ function makeTarget(service: URL, environmentId: string, enrollmentOnly = false)
           lifetime.abort();
         },
       };
+    },
+    topic(path, parameters, signal, seed) {
+      const definition = valueTopic(path, parameters);
+      const key = definition.key ?? path;
+      const lifetime = access?.signal ? AbortSignal.any([signal, access.signal]) : signal;
+      return topicUpdates((push, fail) => {
+        const entry = topicDefinitions.get(key) ?? { definition, references: 0 };
+        topicDefinitions.set(key, entry);
+        entry.references++;
+        const offValue = manager.subscribe(id, entry.definition, push, seed);
+        const offState = manager.observe(id, ({ status, failure }) => {
+          if (status === "pending-approval" && target.pending?.status.state === "pending")
+            fail(new ApprovalPending(target.pending.waiting));
+          else if (failure === "revoked") fail(new AccessRefused("device_revoked"));
+          else if (status === "update-required")
+            fail(new EnvironmentUpdateRequired("update_daemon"));
+          else if (failure === "certificate") fail(new ChannelCertificateRejected());
+        });
+        return () => {
+          offState();
+          offValue();
+          if (--entry.references === 0) topicDefinitions.delete(key);
+        };
+      }, lifetime);
     },
     async openRecords(signal, channel = "terminal") {
       const { path, priority, maxBytes } = routes[channel];

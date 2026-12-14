@@ -1,3 +1,4 @@
+import { topicCursorSchema } from "@sigo/relay/contract";
 import {
   MAX_TERMINAL_IMAGE_BYTES,
   TERMINAL_IMAGE_CHUNK_BYTES,
@@ -183,12 +184,17 @@ export const conversationConfigFailureSchema: z.ZodEnum<{
 }> = z.enum(["forbidden", "unavailable", "not_open", "failed", "unknown"]);
 export type ConversationConfigFailure = z.infer<typeof conversationConfigFailureSchema>;
 
+const conversationResumeSchema: z.ZodObject<{
+  cursor: z.ZodOptional<typeof topicCursorSchema>;
+}> = z.object({ cursor: topicCursorSchema.optional() });
+
 export const conversationsRequestSchema: z.ZodDiscriminatedUnion<
   [
     z.ZodObject<{
       id: z.ZodNumber;
       op: z.ZodLiteral<"open">;
       reference: typeof terminalReferenceSchema;
+      resume: z.ZodOptional<typeof conversationResumeSchema>;
     }>,
     z.ZodObject<{ id: z.ZodNumber; op: z.ZodLiteral<"close"> }>,
     z.ZodObject<{
@@ -212,7 +218,12 @@ export const conversationsRequestSchema: z.ZodDiscriminatedUnion<
     }>,
   ]
 > = z.discriminatedUnion("op", [
-  z.object({ id: requestIdSchema, op: z.literal("open"), reference: terminalReferenceSchema }),
+  z.object({
+    id: requestIdSchema,
+    op: z.literal("open"),
+    reference: terminalReferenceSchema,
+    resume: conversationResumeSchema.optional(),
+  }),
   /** Stops the subscription that `id` opened. */
   z.object({ id: requestIdSchema, op: z.literal("close") }),
   /** Types `text` into the terminal of the subscription `id` (open, or waiting for its first message); `seq` pairs the reply. */
@@ -310,11 +321,15 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
       more: z.ZodOptional<z.ZodLiteral<true>>;
       images: z.ZodOptional<z.ZodLiteral<false>>;
       configFollows: z.ZodOptional<z.ZodLiteral<true>>;
+      cursor: z.ZodOptional<typeof topicCursorSchema>;
+      from: z.ZodOptional<typeof topicCursorSchema>;
     }>,
     z.ZodObject<{
       id: z.ZodNumber;
       op: z.ZodLiteral<"entries">;
       entries: z.ZodArray<typeof conversationEntrySchema>;
+      cursor: z.ZodOptional<typeof topicCursorSchema>;
+      from: z.ZodOptional<typeof topicCursorSchema>;
     }>,
     z.ZodObject<{
       id: z.ZodNumber;
@@ -411,11 +426,15 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
     images: z.literal(false).optional(),
     /** Initial settings follow immediately in their own frame so the entries keep their full byte budget. */
     configFollows: z.literal(true).optional(),
+    cursor: topicCursorSchema.optional(),
+    from: topicCursorSchema.optional(),
   }),
   z.object({
     id: requestIdSchema,
     op: z.literal("entries"),
     entries: z.array(conversationEntrySchema),
+    cursor: topicCursorSchema.optional(),
+    from: topicCursorSchema.optional(),
   }),
   // The agent has no conversation yet; the subscription stays open and sends `opened` once one starts.
   z.object({

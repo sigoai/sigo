@@ -105,7 +105,7 @@ export interface ChannelCaller {
   lifetime: AbortSignal;
   active(): boolean;
   deviceName(): string | null | undefined;
-  terminalReplayScope(): string | undefined;
+  outputReplayScope(): string | undefined;
   redeemGrant(
     input: ChannelGrant,
     signal: AbortSignal,

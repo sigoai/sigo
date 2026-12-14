@@ -1,14 +1,12 @@
 import type { LayoutView } from "@sigo/layout/client";
 import { queryKeys } from "@sigo/state/react";
-import { useQueries } from "@tanstack/react-query";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useRef } from "react";
 
-import { listLayout } from "../environment-api.ts";
+import { listLayout, subscribeLayouts } from "../environment-api.ts";
 import type { EnvironmentConnection } from "../environment/connection.ts";
 import { layoutFailureState, type LayoutCore } from "./space-views.ts";
-
-/** Layout polling interval: mobile has no document push, so it polls every 5s and also refreshes immediately on projection recovery. */
-const LAYOUT_REFRESH_MS = 5_000;
+import { useLiveTopic } from "./use-live-topic.ts";
 
 export interface ComputerLayouts {
   /** Layouts in the same order as the input cores; undefined until fetched. */
@@ -29,10 +27,10 @@ function isCoreQueryable(core: LayoutCore): boolean {
 }
 
 /**
- * Shared layouts for each core on a computer (SIGO-201 / SIGO-263). Query cache is keyed by computer and core:
+ * Live layouts for each core on a computer (SIGO-201 / SIGO-263). Query cache is keyed by computer and core:
  * - `enabled` is false when Spaces is hidden, the app is backgrounded, or the environment/local core is known offline, avoiding relay traffic;
  * - offline or identity-mismatched machine targets pause layout requests, preserve stale layouts, and resume automatically when back online;
- * - `recoveryToken` increments when the environment projection stream or core recovers, triggering an immediate refetch without waiting for the next interval.
+ * - `recoveryToken` increments when the environment projection stream or core recovers, triggering an immediate reconciliation after an interruption.
  */
 export function useComputerLayouts(
   connection: EnvironmentConnection,
@@ -48,10 +46,28 @@ export function useComputerLayouts(
         queryFn: ({ signal }: { signal: AbortSignal }) =>
           listLayout(connection, core.coreId, signal),
         enabled: coreEnabled,
-        refetchInterval: coreEnabled ? LAYOUT_REFRESH_MS : false,
         retry: false,
       };
     }),
+  });
+
+  const queryClient = useQueryClient();
+  const ids = cores
+    .filter(isCoreQueryable)
+    .map(({ coreId }) => coreId)
+    .sort();
+  useLiveTopic<Record<string, LayoutView>>({
+    connection,
+    key: JSON.stringify(ids),
+    active: enabled && ids.length > 0,
+    subscribe: (reader, signal) => subscribeLayouts(connection, ids, reader, signal),
+    publish: (layouts) => {
+      for (const [coreId, view] of Object.entries(layouts))
+        queryClient.setQueryData<LayoutView>(
+          queryKeys.environment(connection.id, "layout", coreId),
+          (previous) => (previous && previous.version > view.version ? previous : view),
+        );
+    },
   });
 
   const lastRecovery = useRef(recoveryToken);

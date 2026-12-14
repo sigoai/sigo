@@ -56,6 +56,7 @@ export interface EnvironmentClient {
   readonly connection: RemoteConnection | undefined;
   readonly access?: WebAccessLease | undefined;
   channel(): Promise<WebChannelAttachment>;
+  readonly topic?: WebChannelAttachment["topic"];
 }
 
 export function environmentKey(target: EnvironmentTarget): string {
@@ -199,6 +200,10 @@ function createClient(target: EnvironmentTarget, verification?: AbortSignal): En
     access,
     connection,
     channel,
+    async *topic(target, signal, seed) {
+      const attachment = await channel();
+      yield* attachment.topic(target, signal, seed);
+    },
     api: ky.create({
       retry: 0,
       async fetch(input, init) {

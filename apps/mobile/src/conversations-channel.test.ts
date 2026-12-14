@@ -66,7 +66,7 @@ test("Chat opens a records stream and receives conversation messages", async () 
   expect(conversationsClientFor(environment)).toBe(client);
   const stop = client.watch(reference, () => undefined);
 
-  await vi.waitFor(() => expect(sent).toEqual([{ id: 1, op: "open", reference }]));
+  await vi.waitFor(() => expect(sent).toEqual([{ id: 1, op: "open", reference, resume: {} }]));
   expect(channels).toEqual(["conversations"]);
   push({ id: 1, op: "opened", conversationId: "c1", entries: [] });
   await vi.waitFor(() => expect(client.getState(reference).status).toBe("open"));

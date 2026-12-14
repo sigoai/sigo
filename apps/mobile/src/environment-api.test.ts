@@ -136,7 +136,7 @@ it("reads Bot stream messages with a native Response that does not expose a stre
 describe("subscribeEnvironment", () => {
   it("reads a split NDJSON response from the environment projection stream", async () => {
     const encoder = new TextEncoder();
-    const snapshot = JSON.stringify({
+    const snapshot = {
       kind: "snapshot",
       revision: 1,
       generation: 1,
@@ -144,9 +144,15 @@ describe("subscribeEnvironment", () => {
       localCore: { state: "connected", generation: 1, freshness: "fresh", lastSyncedAt: 100 },
       machines: [],
       directory: { environmentId: "env-1", name: "Mac", cores: [] },
-    });
-    const heartbeat = JSON.stringify({ kind: "heartbeat", revision: 1, generation: 1, at: 200 });
-    const raw = `${snapshot}\n${heartbeat}\n`;
+    };
+    const cursor = { generation: crypto.randomUUID(), seq: 1 };
+    const raw =
+      [
+        { kind: "snapshot", cursor, value: snapshot },
+        { kind: "caught-up", cursor },
+      ]
+        .map((frame) => JSON.stringify(frame))
+        .join("\n") + "\n";
     const mid = Math.floor(raw.length / 2);
 
     let streamCalls = 0;
@@ -175,7 +181,7 @@ describe("subscribeEnvironment", () => {
     }
 
     expect(streamCalls).toBe(1);
-    expect(events.map((e) => e.kind)).toEqual(["snapshot", "heartbeat"]);
+    expect(events).toEqual([{ ...snapshot, incarnation: cursor.generation }]);
   });
 
   it("preserves authoritative revocation from channel admission", async () => {

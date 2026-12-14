@@ -2,7 +2,7 @@ import {
   decodeFilesFrame,
   encodeFilesFrame,
   FILES_CHANNEL_VERSION,
-  FILES_RESUME_VERSION,
+  FILES_TOPIC_VERSION,
   FILES_CHUNK_BYTES,
   FILES_MAX_ACTIVE_CHANGES,
   FILES_MAX_ACTIVE_WATCHES,
@@ -46,7 +46,9 @@ export interface FilesChannelTransport {
 
 export interface FilesChannelSessionOptions {
   readonly reader: FilesReader;
-  readonly replay?: { streams: FilesReplayStreams; scope: string } | undefined;
+  readonly replay?:
+    | { streams: FilesReplayStreams; scope: string; retainOnInterruption?: () => boolean }
+    | undefined;
   readonly watcher?: FilesWatcher | undefined;
   readonly changesTracker?: FilesChangesTracker | undefined;
   readonly remotePoller?: RemoteFilesPoller | undefined;
@@ -115,7 +117,11 @@ export function createFilesChannelSession(
     }
     activeChanges.clear();
     for (const stream of resumable.values())
-      stream.release(reason === undefined || reason === "backlog");
+      stream.release(
+        reason === undefined ||
+          reason === "backlog" ||
+          (reason === "session_ended" && options.replay?.retainOnInterruption?.() === true),
+      );
     resumable.clear();
     options.remotePoller?.detachClient(sessionClientId);
     options.onClose?.();
@@ -794,7 +800,7 @@ export function createFilesChannelSession(
       sendFrame({
         id: 0,
         op: "hello",
-        version: options.replay ? FILES_RESUME_VERSION : FILES_CHANNEL_VERSION,
+        version: options.replay ? FILES_TOPIC_VERSION : FILES_CHANNEL_VERSION,
         maxFrameBytes: MAX_FILES_FRAME_BYTES,
         maxConcurrentOps,
       });

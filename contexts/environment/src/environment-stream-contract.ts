@@ -338,6 +338,7 @@ type EnvironmentStreamSnapshotSchema = z.ZodObject<{
   revision: z.ZodNumber;
   generation: z.ZodNumber;
   reason: typeof environmentSnapshotReasonSchema;
+  incarnation: z.ZodOptional<z.ZodGUID>;
   directory: typeof environmentDirectorySchema;
   localCore: typeof localCoreStatusSchema;
   machines: z.ZodDefault<z.ZodArray<typeof machineTargetStatusSchema>>;
@@ -348,6 +349,7 @@ const environmentStreamSnapshotSchema: EnvironmentStreamSnapshotSchema = z.objec
   revision: z.number().int().positive(),
   generation: z.number().int().nonnegative(),
   reason: environmentSnapshotReasonSchema,
+  incarnation: z.guid().optional(),
   directory: environmentDirectorySchema,
   localCore: localCoreStatusSchema,
   machines: z.array(machineTargetStatusSchema).default([]),
@@ -428,6 +430,7 @@ export type EnvironmentStreamEvent = z.infer<typeof environmentStreamEventSchema
 
 /** Client-held environment projection state. */
 export interface EnvironmentProjectionState {
+  readonly incarnation?: string;
   readonly revision: number;
   readonly generation: number;
   readonly directory: EnvironmentDirectory;
@@ -501,7 +504,7 @@ export function applyEnvironmentStreamEvent(
   event: EnvironmentStreamEvent,
 ): ApplyEnvironmentStreamResult {
   if (event.kind === "snapshot") {
-    if (current) {
+    if (current && (event.incarnation === undefined || event.incarnation === current.incarnation)) {
       if (event.generation < current.generation) {
         return { state: current, resyncRequired: false };
       }
@@ -511,6 +514,7 @@ export function applyEnvironmentStreamEvent(
     }
     return {
       state: {
+        ...(event.incarnation && { incarnation: event.incarnation }),
         revision: event.revision,
         generation: event.generation,
         directory: {

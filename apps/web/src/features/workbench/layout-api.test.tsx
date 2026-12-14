@@ -189,7 +189,7 @@ test("电脑离线或机器断线时布局查询不轮询，恢复后重新读�
   expect(requests).toEqual([{ coreId: "core-1" }]);
 });
 
-test("推送路由 404/501 时直接退回轮询，不再反复重连（SIGO-195 review C5）", async () => {
+test("an unsupported layout watch stops reconnecting", async () => {
   vi.useFakeTimers();
   try {
     const calls: number[] = [];
@@ -475,6 +475,18 @@ test("create-terminal 遇服务端 504 outcome_unknown 或发出后断线抛出 
   ).rejects.toBeInstanceOf(LayoutWriteUnsent);
 });
 
+function layoutTopicFrames(layouts: Record<string, unknown>): string {
+  const cursor = { generation: crypto.randomUUID(), seq: 1 };
+  return (
+    [
+      { kind: "snapshot", cursor, value: layouts },
+      { kind: "caught-up", cursor },
+    ]
+      .map((frame) => JSON.stringify(frame))
+      .join("\n") + "\n"
+  );
+}
+
 test("useLayoutLiveBatch 多 core 复用单条 /api/layout/watch 流并按 coreId 分别写回缓存", async () => {
   const payloads: unknown[] = [];
   const encoder = new TextEncoder();
@@ -488,18 +500,10 @@ test("useLayoutLiveBatch 多 core 复用单条 /api/layout/watch 流并按 coreI
             start(controller) {
               controller.enqueue(
                 encoder.encode(
-                  JSON.stringify({
-                    kind: "snapshot",
-                    coreId: "core-a",
-                    snapshot: { version: 2, value: { spaces: [] } },
-                  }) +
-                    "\n" +
-                    JSON.stringify({
-                      kind: "snapshot",
-                      coreId: "core-b",
-                      snapshot: { version: 5, value: { spaces: [] } },
-                    }) +
-                    "\n",
+                  layoutTopicFrames({
+                    "core-a": { version: 2, value: { spaces: [] } },
+                    "core-b": { version: 5, value: { spaces: [] } },
+                  }),
                 ),
               );
             },
@@ -529,7 +533,7 @@ test("useLayoutLiveBatch 多 core 复用单条 /api/layout/watch 流并按 coreI
   );
 
   await waitFor(() => expect(result.current).toEqual({ liveA: true, liveB: true }));
-  expect(payloads).toEqual([{ coreIds: ["core-a", "core-b"] }]);
+  expect(payloads).toEqual([{ subscription: true, coreIds: ["core-a", "core-b"] }]);
   expect(
     queryClient.getQueryData(["environment", "local:env-batch", "layout", "core-a"]),
   ).toMatchObject({ version: 2 });
@@ -771,13 +775,7 @@ test("watch event overwrites predicted move-pane layout and subsequent error rol
   // Authoritative watch event arrives while the move-pane request is still in flight.
   serverCurrent = watchSnapshot;
   act(() => {
-    pushEvent(
-      JSON.stringify({
-        kind: "snapshot",
-        coreId: "core-1",
-        snapshot: watchSnapshot,
-      }),
-    );
+    pushEvent(layoutTopicFrames({ "core-1": watchSnapshot }).trimEnd());
   });
 
   await waitFor(() => expect(result.current.layout.data?.version).toBe(2));
@@ -1488,13 +1486,7 @@ test("watch event replacing an in-flight prediction invokes onBeforeRollback onc
   // External watch update arrives BEFORE the obsolete HTTP receipt: fires onBeforeRollback before replacing the Workbench projection.
   serverCurrent = externalWatch;
   act(() => {
-    pushEvent(
-      JSON.stringify({
-        kind: "snapshot",
-        coreId: "core-1",
-        snapshot: externalWatch,
-      }),
-    );
+    pushEvent(layoutTopicFrames({ "core-1": externalWatch }).trimEnd());
   });
 
   await waitFor(() => expect(result.current.layout.data?.version).toBe(2));
@@ -1578,13 +1570,7 @@ test("watch event matching our own in-flight prediction settles without triggeri
 
   serverCurrent = matchingWatch;
   act(() => {
-    pushEvent(
-      JSON.stringify({
-        kind: "snapshot",
-        coreId: "core-1",
-        snapshot: matchingWatch,
-      }),
-    );
+    pushEvent(layoutTopicFrames({ "core-1": matchingWatch }).trimEnd());
   });
 
   await waitFor(() => expect(result.current.layout.data?.version).toBe(2));

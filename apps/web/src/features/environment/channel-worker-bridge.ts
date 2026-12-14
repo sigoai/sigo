@@ -1,7 +1,12 @@
 import type { WaitingApproval } from "@sigo/access/client";
 import { EnvironmentUpdateRequired } from "@sigo/environment/client";
-import { markPhase, type ChannelState } from "@sigo/relay/channel-client";
-import type { DeviceKey } from "@sigo/relay/contract";
+import {
+  markPhase,
+  topicUpdates,
+  type ChannelState,
+  type TopicState,
+} from "@sigo/relay/channel-client";
+import type { DeviceKey, TopicCursor } from "@sigo/relay/contract";
 
 import type { DesktopSecureChannelLink } from "../desktop/secure-channel-link.ts";
 import {
@@ -11,6 +16,7 @@ import {
   type CarrierCredential,
   type ChannelPortInput,
   type ChannelPortOutput,
+  type ValueTopicTarget,
   type WorkbenchChannelScope,
 } from "./channel-port.ts";
 import { RemoteAccessRefused, type RemoteRefusal } from "./remote-refusal.ts";
@@ -72,6 +78,11 @@ interface ChannelAuthority {
 export interface WebChannelAttachment {
   fetch(path: string, body: unknown, priority: Priority, signal: AbortSignal): Promise<Response>;
   open(path: string, priority: Priority, maxMessageBytes: number): MessagePort;
+  topic(
+    target: ValueTopicTarget,
+    signal: AbortSignal,
+    seed?: { cursor: TopicCursor; value: unknown },
+  ): AsyncIterable<TopicState<unknown>>;
   followInbox(listener: (state: InboxState, access: ChannelState) => void): () => void;
   approvalStatus(): {
     review?: WaitingApproval | undefined;
@@ -94,6 +105,7 @@ export function attachWebChannel(
   const lifetime = new AbortController();
   const { signal } = lifetime;
   const inboxListeners = new Set<(state: InboxState, access: ChannelState) => void>();
+  const topicListeners = new Map<string, (state: TopicState<unknown>) => void>();
   const gateListeners = new Set<(error: Error) => void>();
   let channelState: ChannelState = { status: "connecting" };
   let inbox: InboxState = { live: false };
@@ -118,6 +130,7 @@ export function attachWebChannel(
   function gate(): Error | undefined {
     if (refusal) return new RemoteAccessRefused(refusal);
     if (channelState.failure === "revoked") return new RemoteAccessRefused("device_revoked");
+    if (channelState.failure === "owner-required") return new LocalOwnerRequired();
     if (channelState.failure === "certificate")
       return new Error("Invalid Environment channel certificate.");
     if (channelState.status === "update-required")
@@ -183,6 +196,14 @@ export function attachWebChannel(
         updateGate();
         publishInbox();
         if (failure === "revoked") authority.onRevoked?.();
+      } else if (message.kind === "topic-state") {
+        const { value, cursor, live, unavailable } = message.state;
+        topicListeners.get(message.request)?.({
+          ...(value !== undefined && { value }),
+          ...(cursor && { cursor }),
+          live,
+          ...(unavailable && { unavailable }),
+        });
       } else {
         inbox = message.state;
         publishInbox();
@@ -294,6 +315,22 @@ export function attachWebChannel(
     },
     open: (path, priority, maxMessageBytes) =>
       open({ kind: "upgrade", id, path, priority, maxMessageBytes }),
+    topic(target, requestedSignal, seed) {
+      const active = AbortSignal.any([signal, requestedSignal]);
+      return topicUpdates((push, fail) => {
+        const request = crypto.randomUUID();
+        topicListeners.set(request, push);
+        gateListeners.add(fail);
+        const denied = gate();
+        if (denied) fail(denied);
+        else send({ kind: "topic-open", id, request, target, ...(seed && { seed }) });
+        return () => {
+          topicListeners.delete(request);
+          gateListeners.delete(fail);
+          send({ kind: "topic-close", id, request });
+        };
+      }, active);
+    },
     followInbox(listener) {
       inboxListeners.add(listener);
       listener(inbox, channelState);

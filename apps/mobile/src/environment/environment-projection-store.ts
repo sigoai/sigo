@@ -14,6 +14,7 @@ import type {
   EnvironmentProjectionState,
   EnvironmentStreamEvent,
 } from "@sigo/environment/contract";
+import { TopicReader, TopicUnavailable } from "@sigo/relay/channel-client";
 
 import { readApprovalStatus, subscribeEnvironment } from "../environment-api.ts";
 import { clearMobileEnvironment, mobileAccess } from "../security/access-scopes.ts";
@@ -66,6 +67,7 @@ class ProjectionScopeRefused extends Error {
 }
 
 function classify(error: unknown): ProjectionFailure {
+  if (error instanceof TopicUnavailable) return { kind: "core_unavailable" };
   if (error instanceof AccessRefused) return { kind: "refused", reason: error.reason };
   if (error instanceof ApprovalPending) {
     return {
@@ -111,7 +113,10 @@ export function createMobileProjectionStore(
   connection: EnvironmentConnection,
   options: EnvironmentProjectionStoreOptions = {},
 ): EnvironmentProjectionStore {
-  const subscribe = options.subscribe ?? subscribeEnvironment;
+  const reader = new TopicReader<EnvironmentStreamEvent>();
+  const subscribe =
+    options.subscribe ??
+    ((environment, signal) => subscribeEnvironment(environment, signal, reader));
   const readApproval = options.readApproval ?? readApprovalStatus;
   return createEnvironmentProjectionStore({
     transport: {

@@ -141,16 +141,13 @@ async function isServerOutcomeUnknown(error: HTTPError): Promise<boolean> {
 export function layoutQuery(
   client: EnvironmentClient | undefined,
   coreId: string,
-  /** False when computer is offline, awaiting approval, or machine target is disconnected: skip polling and re-enable on recovery (SIGO-195 review A5). */
+  /** False when computer is offline, awaiting approval, or machine target is disconnected: pause reads and re-enable on recovery (SIGO-195 review A5). */
   enabled = true,
 ) {
   return queryOptions({
     queryKey: layoutKey(client, coreId),
     enabled: Boolean(client && coreId && !client.access?.signal.aborted) && enabled,
     retry: false,
-    // Keep 5 s even while `/api/layout/watch` is live: push carries no repository projections (branch, behind count,
-    // worktree list), and this read reaches the core, so a frozen local core surfaces within seconds instead of at the idle heartbeat.
-    refetchInterval: enabled ? 5000 : false,
     queryFn: async ({ signal }) => {
       if (!client) throw new Error("Missing computer.");
       const reply = await client.api

@@ -24,10 +24,13 @@ import {
 import {
   ENVIRONMENT_STREAM_PATH,
   normalizeMachineTargetState,
-  readEnvironmentStreamEvents,
+  environmentStreamEventSchema,
+  type EnvironmentStreamEvent,
   type EnvironmentProjectionState,
   type MachineTargetStatus,
 } from "../../contexts/environment/src/contract.ts";
+import { TopicReader } from "../../contexts/relay/src/channel-client.ts";
+import { applyTopicPatch } from "../../contexts/relay/src/contract.ts";
 import { type ControlRecord } from "../../contexts/terminals/src/contract.ts";
 import { cleanUp, coreRpc, startCore } from "./core-fixture.ts";
 import type { TestEnvironmentChannel } from "./environment-client.ts";
@@ -91,6 +94,7 @@ function startMobileRelayProjection(
   const { target } = linked;
   let session: TestEnvironmentChannel | null = initialSession;
   const paths: string[] = [];
+  const reader = new TopicReader<EnvironmentStreamEvent>();
   let release: (() => void) | undefined;
 
   async function send(
@@ -130,14 +134,26 @@ function startMobileRelayProjection(
     ...(options.beforeProbe && { probeTimeoutMs: 25_000 }),
     transport: {
       via: "relay",
-      async open(signal) {
-        const reply = await expectOk(await send(ENVIRONMENT_STREAM_PATH, {}, signal, session));
-        async function* decode(): AsyncGenerator<string> {
-          const decoder = new TextDecoder();
-          for await (const bytes of reply.chunks()) yield decoder.decode(bytes, { stream: true });
-          yield decoder.decode();
+      async *open(signal) {
+        const updates = reader.read(
+          async function* (request) {
+            const reply = await expectOk(
+              await send(ENVIRONMENT_STREAM_PATH, request, signal, session),
+            );
+            yield* reply.chunks();
+          },
+          {
+            snapshot: (frame) => environmentStreamEventSchema.parse(frame.value),
+            changes: (value, changes) =>
+              environmentStreamEventSchema.parse(applyTopicPatch(value, changes)),
+          },
+          signal,
+        );
+        for await (const event of updates) {
+          if (event.kind !== "snapshot" || !reader.cursor)
+            throw new Error("Missing Environment snapshot or cursor.");
+          yield { ...event, incarnation: reader.cursor.generation };
         }
-        return readEnvironmentStreamEvents(decode());
       },
       classify(error): ProjectionFailure {
         if (error instanceof AccessRefused) return { kind: "refused", reason: error.reason };
@@ -257,6 +273,7 @@ test("中继受信手机会话：快照与增量、前后台重连、环境传�
   let core: Awaited<ReturnType<typeof startCore>> | undefined;
   let linked: LinkedEnvironment | undefined;
   let client: RelayProjectionClient | undefined;
+  let releaseProbe = () => {};
   let peerCore: Awaited<ReturnType<typeof startCore>> | undefined;
   let peer: LinkedEnvironment | undefined;
   let peerClient: RelayProjectionClient | undefined;
@@ -268,7 +285,8 @@ test("中继受信手机会话：快照与增量、前后台重连、环境传�
     const device = await createDevice();
     const session = await linked.trust(device, { name: "Mobile SIGO-263", kind: "phone" });
 
-    client = startMobileRelayProjection(linked, device, session);
+    const probeHeld = new Promise<void>((resolve) => (releaseProbe = resolve));
+    client = startMobileRelayProjection(linked, device, session, { beforeProbe: () => probeHeld });
     client.start();
 
     // 1. Initial snapshot lands with zero steady-state /api/terminals polling.
@@ -328,6 +346,7 @@ test("中继受信手机会话：快照与增量、前后台重连、环境传�
     // 4. Inject environment transport interruption (Host daemon restart): retains directory and reconnects automatically.
     const recoveriesBefore = client.getState().recoveries;
     await linked.restartHostDaemon();
+    releaseProbe();
     await expect
       .poll(() => client?.getState().recoveries ?? 0, { timeout: 20_000 })
       .toBeGreaterThan(recoveriesBefore);
@@ -437,6 +456,7 @@ test("中继受信手机会话：快照与增量、前后台重连、环境传�
     await expect.poll(async () => (await peerCore?.probe())?.keys).toContain(hex("PEER-KEPT\r"));
     expect((await peerCore.probe()).pid).toBe(peerPid);
   } finally {
+    releaseProbe();
     await cleanUp(
       () => peerObservation?.abort(),
       () => peerClient?.dispose(),

@@ -11,6 +11,8 @@ import {
   openRelayCarrier,
   RelayCloseError,
   type ChannelManagerOptions,
+  type ChannelTopic,
+  valueTopic,
   type RelayPhase,
 } from "@sigo/relay/channel-client";
 import type { DeviceKey } from "@sigo/relay/contract";
@@ -46,6 +48,7 @@ interface Attachment {
   readonly binding: Binding;
   readonly lifetime: AbortController;
   readonly stop: (() => void)[];
+  readonly topics: Map<string, () => void>;
   readonly pending: Map<string, (reply?: OwnerReply, port?: MessagePort) => void>;
 }
 
@@ -403,11 +406,18 @@ export function createChannelWorkerHost(
     const { binding } = owner;
     owner.lifetime.abort();
     for (const callback of owner.pending.values()) callback();
+    for (const stop of owner.topics.values()) stop();
+    owner.topics.clear();
     for (const stop of owner.stop) stop();
     binding.owners.delete(owner);
     if (binding.owners.size) return;
     binding.idle = setTimeout(() => retire(binding), IDLE_MS);
   }
+
+  const topicDefinitions = new Map<
+    string,
+    { definition: ChannelTopic<unknown>; references: number }
+  >();
 
   return (port) => {
     const attachments = new Map<string, Attachment>();
@@ -438,6 +448,7 @@ export function createChannelWorkerHost(
           binding,
           stop: [],
           pending: new Map(),
+          topics: new Map(),
           lifetime: new AbortController(),
         };
         attachments.set(input.id, created);
@@ -463,6 +474,39 @@ export function createChannelWorkerHost(
         const accept = owner.pending.get(input.request);
         if (accept) accept(input, peer);
         else peer?.close();
+        return;
+      }
+      if (input.kind === "topic-close") {
+        owner.topics.get(input.request)?.();
+        owner.topics.delete(input.request);
+        return;
+      }
+      if (input.kind === "topic-open") {
+        if (
+          bindings.get(owner.binding.key) !== owner.binding ||
+          owner.topics.size >= 20 ||
+          owner.topics.has(input.request)
+        )
+          return;
+        const { path, ...parameters } = input.target;
+        const definition = valueTopic(path, parameters);
+        const key = definition.key ?? path;
+        const entry = topicDefinitions.get(key) ?? { definition, references: 0 };
+        topicDefinitions.set(key, entry);
+        entry.references++;
+        const stop = manager.subscribe(
+          owner.binding.key,
+          entry.definition,
+          (state) =>
+            send(port, { kind: "topic-state", id: input.id, request: input.request, state }),
+          input.seed && "value" in input.seed
+            ? { cursor: input.seed.cursor, value: input.seed.value }
+            : undefined,
+        );
+        owner.topics.set(input.request, () => {
+          stop();
+          if (--entry.references === 0) topicDefinitions.delete(key);
+        });
         return;
       }
       if (input.kind === "request" || input.kind === "upgrade") {

@@ -186,7 +186,7 @@ export function createChannelAcceptor(options: ChannelAcceptorOptions): {
           !lifetime.aborted &&
           options.access.channelDeviceEnrollment(identity.id) === enrollment,
         deviceName: () => options.access.channelDeviceName(identity.id),
-        terminalReplayScope: () =>
+        outputReplayScope: () =>
           enrollment === undefined ? undefined : JSON.stringify([identity.id, enrollment]),
         async redeemGrant(input: ChannelGrant, signal: AbortSignal) {
           if (

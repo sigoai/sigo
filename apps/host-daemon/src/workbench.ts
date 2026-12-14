@@ -68,6 +68,7 @@ import {
   type LoginShellPort,
 } from "@sigo/model-access/server";
 import type { InboxSource } from "@sigo/notifications/server";
+import { topicRequestSchema } from "@sigo/relay/contract";
 import {
   CHAT_BRIDGE_LABEL,
   CODEX_CHAT_LABEL,
@@ -162,6 +163,9 @@ function reject(status: number, error: string, headers?: Record<string, string>)
   return send(status, { error }, headers);
 }
 
+import { streamLayoutTopic } from "./layout-topic.ts";
+import { streamTerminalPreviews } from "./terminal-preview-topic.ts";
+
 const STREAM_HEADERS = {
   "Content-Type": "application/x-ndjson",
   "Cache-Control": "no-store, no-transform",
@@ -221,6 +225,7 @@ export interface WorkbenchTarget {
 
 /** Repository projection source: selects projector per target, plus foreground cwds of terminals on that core (`address -> cwd`). */
 export interface WorkbenchRepositories {
+  subscribe?(listener: () => void): () => void;
   cwds: (coreId: string) => ReadonlyMap<string, string>;
   projectorFor: (target: WorkbenchTarget) => RepositoryProjectionService;
 }
@@ -576,8 +581,8 @@ const WORKTREE_REJECTIONS = {
 
 export interface WorkbenchAccess {
   controlScopeId: string;
-  /** Scope used only to read retained terminal output after a fresh Secure channel handshake. */
-  terminalReplayScope?: string;
+  /** Scope used only to read retained output for a trusted enrollment after a fresh Secure channel handshake. */
+  outputReplayScope?: string;
   relay?: boolean;
   /**
    * Whether terminals in this Environment may be controlled. Terminal creation and takeover share this check (ADR-0008: permission equals takeover).
@@ -720,7 +725,7 @@ async function finishedScreen(
 
 async function terminalPreviews(
   request: WorkbenchRequest,
-  { coreSessions, environmentId }: WorkbenchOptions,
+  options: WorkbenchOptions,
   access: WorkbenchAccess,
 ): Promise<Response> {
   if (!access.active()) return reject(401, "session_required");
@@ -728,6 +733,12 @@ async function terminalPreviews(
   if (access.authorize("observe", body)) return reject(403, "invalid_proof");
   const parsed = terminalPreviewsRequestSchema.safeParse(body);
   if (!parsed.success) return reject(400, "invalid_request");
+  if (typeof body === "object" && body !== null && "subscription" in body) {
+    const topic = topicRequestSchema.safeParse(body);
+    if (!topic.success) return reject(400, "invalid_request");
+    return streamTerminalPreviews(options, parsed.data, access, request.signal, topic.data.cursor);
+  }
+  const { coreSessions, environmentId } = options;
   const controller = new AbortController();
   const unwatch = access.watch(controller);
   const signal = request.signal
@@ -1402,6 +1413,39 @@ async function watchLayoutStream(
   if (await access.authorize("layout-read", body)) return reject(403, "invalid_proof");
   const target = layoutWatchTargetSchema.safeParse(body);
   if (!target.success) return reject(400, "invalid_request");
+
+  if (typeof body === "object" && body !== null && "subscription" in body) {
+    const topic = topicRequestSchema.safeParse(body);
+    const hub = options.layoutWatches;
+    if (!topic.success) return reject(400, "invalid_request");
+    if (!hub) return reject(503, "layout_unavailable");
+    const { repositories, coreSessions } = options;
+    return streamLayoutTopic({
+      hub,
+      findCore: (id, signal) => coreSessions.find(id, signal),
+      requested: "coreIds" in target.data ? target.data.coreIds : [target.data.coreId],
+      cursor: topic.data.cursor,
+      signal: request.signal,
+      access,
+      ...(repositories?.subscribe && {
+        subscribe: (notify) => repositories.subscribe?.(notify) ?? (() => {}),
+      }),
+      async project(core, layout, signal) {
+        const projected = repositories
+          ? await projectSpaceRepositories(repositories, core, layout.value, signal)
+          : undefined;
+        return {
+          ...layout,
+          home: homedir(),
+          ...(projected && {
+            repositories: projected.repositories,
+            places: projected.places,
+            pendingRepositories: projected.pending,
+          }),
+        };
+      },
+    });
+  }
 
   const controller = new AbortController();
   const { signal } = controller;

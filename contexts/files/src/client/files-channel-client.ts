@@ -10,6 +10,7 @@ import {
   FILES_MAX_OPEN_WATCHED_FILES,
   filesDiffHunksSchema,
   FILES_RESUME_VERSION,
+  FILES_TOPIC_VERSION,
   type FilesWatchCursor,
   FilesFrameError,
   validateRelativePath,
@@ -303,6 +304,7 @@ interface ActiveWatch {
   readonly onSnapshot?: ((snapshot: FilesChangesSnapshot) => void) | undefined;
   acknowledged: boolean;
   cursor?: FilesWatchCursor;
+  catchUpTo?: number;
   readonly onReconnect?: (() => void) | undefined;
   sentOnWire: boolean;
   settled: boolean;
@@ -327,6 +329,7 @@ export function createFilesChannelClient(options: FilesChannelClientOptions): Fi
   let transport: FilesClientTransport | undefined;
   let ready = false;
   let resumableWatches = false;
+  let topicWatches = false;
   let disposed = false;
   let reconnectAttempt = 0;
   let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
@@ -414,7 +417,16 @@ export function createFilesChannelClient(options: FilesChannelClientOptions): Fi
           id: watch.wireId,
           op: watch.op,
           root: watch.root,
-          ...(resumableWatches && { resume: watch.cursor ? { cursor: watch.cursor } : {} }),
+          ...(resumableWatches && {
+            resume: {
+              ...(topicWatches && { topic: true as const }),
+              ...(watch.cursor && {
+                cursor: topicWatches
+                  ? watch.cursor
+                  : { id: watch.cursor.generation, seq: watch.cursor.seq },
+              }),
+            },
+          }),
         }),
       );
     } catch {
@@ -559,6 +571,7 @@ export function createFilesChannelClient(options: FilesChannelClientOptions): Fi
     if (header.op === "hello") {
       ready = true;
       resumableWatches = header.version >= FILES_RESUME_VERSION;
+      topicWatches = header.version >= FILES_TOPIC_VERSION;
       negotiatedMax = Math.max(1, Math.min(configuredMax, header.maxConcurrentOps));
       reconnectAttempt = 0;
       setState({ status: "open", endReason: undefined });
@@ -577,9 +590,14 @@ export function createFilesChannelClient(options: FilesChannelClientOptions): Fi
     if (header.op === "watch.ok" || header.op === "changes.watch.ok") {
       const watch = watchesByWireId.get(header.id);
       if (!watch || watch.disposed || watch.acknowledged) return;
-      watch.acknowledged = true;
-      if (!header.resume) delete watch.cursor;
-      else if (!header.resume.resumed) watch.cursor = { id: header.resume.id, seq: 0 };
+      const generation = header.resume?.generation ?? header.resume?.id;
+      const through = header.resume?.resumed ? header.resume.through : undefined;
+      if (!generation) delete watch.cursor;
+      else if (!header.resume?.resumed) watch.cursor = { generation, seq: 0 };
+      if (watch.cursor && through !== undefined && through > watch.cursor.seq)
+        watch.catchUpTo = through;
+      else delete watch.catchUpTo;
+      watch.acknowledged = watch.catchUpTo === undefined;
       syncWatchingRoots();
       if (watch.settled) {
         if (!header.resume?.resumed) watch.onReconnect?.();
@@ -609,6 +627,11 @@ export function createFilesChannelClient(options: FilesChannelClientOptions): Fi
           ...(header.agentWrites !== undefined ? { agentWrites: header.agentWrites } : {}),
         });
         if (watch.cursor) watch.cursor = { ...watch.cursor, seq: header.seq };
+        if (watch.catchUpTo !== undefined && header.seq >= watch.catchUpTo) {
+          delete watch.catchUpTo;
+          watch.acknowledged = true;
+          syncWatchingRoots();
+        }
       }
       return;
     }
@@ -619,6 +642,11 @@ export function createFilesChannelClient(options: FilesChannelClientOptions): Fi
         if (watch.cursor && header.seq <= watch.cursor.seq) return;
         watch.onSnapshot(header.snapshot);
         if (watch.cursor) watch.cursor = { ...watch.cursor, seq: header.seq };
+        if (watch.catchUpTo !== undefined && header.seq >= watch.catchUpTo) {
+          delete watch.catchUpTo;
+          watch.acknowledged = true;
+          syncWatchingRoots();
+        }
       }
       return;
     }

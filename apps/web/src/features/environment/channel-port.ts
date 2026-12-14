@@ -27,12 +27,7 @@ const localScopeSchema = z.object({
 export type LocalChannelScope = z.infer<typeof localScopeSchema>;
 export type WorkbenchChannelScope = ChannelScope | LocalChannelScope;
 
-export class LocalOwnerRequired extends Error {
-  constructor() {
-    super("The Local owner session is missing or has expired.");
-    this.name = "LocalOwnerRequired";
-  }
-}
+export { LocalOwnerRequired } from "@sigo/relay/channel-client";
 
 export const prioritySchema = z.enum([
   "control",
@@ -115,12 +110,29 @@ const credentialSchema = z.object({
 });
 export type CarrierCredential = z.infer<typeof credentialSchema>;
 
+const valueTopicTarget = z.discriminatedUnion("path", [
+  z.object({ path: z.literal("/api/environment/stream") }),
+  z.object({
+    path: z.literal("/api/layout/watch"),
+    coreIds: z.array(z.string().min(1).max(256)).min(1).max(64),
+  }),
+]);
+export type ValueTopicTarget = z.infer<typeof valueTopicTarget>;
+
 export const channelPortInputSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("attach"),
     id,
     scope: z.union([localScopeSchema, channelScopeSchema]),
   }),
+  z.object({
+    kind: z.literal("topic-open"),
+    id,
+    request: id,
+    target: valueTopicTarget,
+    seed: z.object({ cursor: topicCursorSchema, value: z.unknown() }).optional(),
+  }),
+  z.object({ kind: z.literal("topic-close"), id, request: id }),
   z.object({ kind: z.enum(["detach", "probe", "retire"]), id }),
   z.object({ kind: z.literal("cancel-approval"), id, request: id }),
   z.object({
@@ -174,7 +186,7 @@ export const channelPortOutputSchema = z.discriminatedUnion("kind", [
     id,
     state: z.object({
       status: z.enum(["connecting", "live", "offline", "update-required", "pending-approval"]),
-      failure: z.enum(["revoked", "certificate"]).optional(),
+      failure: z.enum(["revoked", "certificate", "owner-required"]).optional(),
     }),
   }),
   z.object({
@@ -184,6 +196,17 @@ export const channelPortOutputSchema = z.discriminatedUnion("kind", [
       value: terminalInboxSchema.optional(),
       cursor: topicCursorSchema.optional(),
       live: z.boolean(),
+    }),
+  }),
+  z.object({
+    kind: z.literal("topic-state"),
+    id,
+    request: id,
+    state: z.object({
+      value: z.unknown().optional(),
+      cursor: topicCursorSchema.optional(),
+      live: z.boolean(),
+      unavailable: z.boolean().optional(),
     }),
   }),
   z.object({ kind: z.literal("phase"), id, phase: channelPortPhaseSchema, at: z.number() }),

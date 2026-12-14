@@ -3,8 +3,14 @@ import {
   type ProjectionFailure,
   type ProjectionTransport,
 } from "@sigo/environment/client";
-import { ENVIRONMENT_STREAM_PATH, readEnvironmentStreamEvents } from "@sigo/environment/contract";
-import { measureTopic } from "@sigo/relay/channel-client";
+import {
+  ENVIRONMENT_STREAM_PATH,
+  environmentStreamEventSchema,
+  readEnvironmentStreamEvents,
+  type EnvironmentStreamEvent,
+} from "@sigo/environment/contract";
+import { measureTopic, TopicUnavailable } from "@sigo/relay/channel-client";
+import type { TopicCursor } from "@sigo/relay/contract";
 import { HTTPError } from "ky";
 
 import { clearWebEnvironment } from "../security/access-scopes.ts";
@@ -31,9 +37,9 @@ async function* decodeChunks(
 }
 
 async function* timedProjection(
-  events: ReturnType<typeof readEnvironmentStreamEvents>,
+  events: AsyncIterable<EnvironmentStreamEvent>,
   environmentId: string,
-): ReturnType<typeof readEnvironmentStreamEvents> {
+): AsyncGenerator<EnvironmentStreamEvent> {
   const timing = measureTopic(environmentId, "environment");
   for await (const event of events) {
     if (event.kind === "snapshot") timing.snapshot();
@@ -50,17 +56,38 @@ export function webProjectionTransport(
   via: EnvironmentClient["target"]["via"],
   current: () => EnvironmentClient,
 ): ProjectionTransport {
+  let seed: { cursor: TopicCursor; value: unknown } | undefined;
   return {
     via,
     async open(signal) {
       const client = current();
-      const response = await client.api.post(ENVIRONMENT_STREAM_PATH, {
-        json: {},
-        signal,
-        timeout: false,
-      });
-      if (!response.body) throw new Error("Missing Environment projection stream.");
-      const events = readEnvironmentStreamEvents(decodeChunks(response.body, signal));
+      async function* followEnvironment() {
+        if (!client.topic) {
+          const response = await client.api.post(ENVIRONMENT_STREAM_PATH, {
+            json: {},
+            signal,
+            timeout: false,
+          });
+          if (!response.body) throw new Error("Missing Environment projection stream.");
+          yield* readEnvironmentStreamEvents(decodeChunks(response.body, signal));
+          return;
+        }
+        let wasLive = false;
+        for await (const state of client.topic({ path: ENVIRONMENT_STREAM_PATH }, signal, seed)) {
+          if (!state.live) {
+            if (state.unavailable) throw new TopicUnavailable();
+            if (wasLive) throw new Error("Environment subscription disconnected.");
+            continue;
+          }
+          if (!state.cursor || state.value === undefined) continue;
+          const event = environmentStreamEventSchema.parse(state.value);
+          if (event.kind !== "snapshot") throw new Error("Invalid Environment topic publication.");
+          seed = { cursor: state.cursor, value: state.value };
+          wasLive = true;
+          yield { ...event, incarnation: state.cursor.generation };
+        }
+      }
+      const events = followEnvironment();
       if ((import.meta.env.DEV || import.meta.env.VITE_SIGO_TEST_HOOKS === "1") && via === "relay")
         return timedProjection(events, client.target.environmentId);
       return events;
@@ -78,6 +105,7 @@ export function webProjectionTransport(
             approval: { waiting: error.review, environmentName: environment.name },
           };
       }
+      if (error instanceof TopicUnavailable) return { kind: "core_unavailable" };
       if (!(error instanceof HTTPError)) return { kind: "transport" };
       const status = error.response.status;
       if (status === 401 || status === 403) return { kind: "unauthorized" };

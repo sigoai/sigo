@@ -293,6 +293,26 @@ test("a reconnect replays only missing bytes without attaching another core obse
     echo("t1", Uint8Array.of(0x44));
     await expect.poll(() => second.output(2)).toBe("424344");
     reopened.close();
+    const unchanged = peer();
+    const stillCurrent = channels.open(access, unchanged.transport);
+    send(stillCurrent, {
+      kind: "mount",
+      mountId: 3,
+      visible: true,
+      reference: reference("t1"),
+      resume: { cursor: { id: started.id, offset: 4 } },
+    });
+    await expect
+      .poll(() => unchanged.records)
+      .toContainEqual({
+        kind: "resume_started",
+        mountId: 3,
+        id: started.id,
+        offset: 4,
+        snapshot: false,
+      });
+    expect(unchanged.output(3)).toBe("");
+    stillCurrent.close();
   } finally {
     channels.closeAll("shutdown");
   }
@@ -300,7 +320,7 @@ test("a reconnect replays only missing bytes without attaching another core obse
 
 test("a fresh channel can replay output without inheriting input authority", async () => {
   const { channels, echo } = fakeCore({ t1: [Uint8Array.of(0x41)] });
-  const access = { ...ownerAccess(), terminalReplayScope: "device-enrollment" };
+  const access = { ...ownerAccess(), outputReplayScope: "device-enrollment" };
   const first = peer();
   const original = channels.open(
     { ...access, controlScopeId: "original-channel" },
@@ -1152,7 +1172,7 @@ async function trustedDevice() {
       lifetime: lifetime.signal,
       active: () => !lifetime.signal.aborted && access.channelDeviceTrust(deviceId) === "trusted",
       deviceName: () => access.channelDeviceName(deviceId),
-      terminalReplayScope: () => undefined,
+      outputReplayScope: () => undefined,
       redeemGrant: () => Promise.resolve("invalid_grant"),
       redeemTicket: () => Promise.resolve("invalid_ticket"),
       approvalStatus: () => Promise.resolve({ state: "expired" }),

@@ -496,6 +496,14 @@ async function runHostDaemon(
   /** Keep one projector per machine under its current identity: replace in place when the key changes so stale caches are discarded (review M5). */
   const remoteProjectors = new Map<string, { key: string; projector: RemoteRepositoryProjector }>();
   const repositories = {
+    subscribe(listener: () => void) {
+      const offAgents = agents.subscribe(listener);
+      const offGit = repositoryProjector.subscribe(listener);
+      return () => {
+        offAgents();
+        offGit();
+      };
+    },
     cwds: (coreId: string) => agents.cwds(coreId),
     // Local core uses local git; `hc machine` targets run read-only git on the target machine via core (SIGO-200).
     projectorFor: (target: WorkbenchTarget) => {

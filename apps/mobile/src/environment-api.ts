@@ -2,10 +2,10 @@ import { trustedDevicesSchema } from "@sigo/access/contract";
 import { botConversationRejection, type BotApiTransport } from "@sigo/bots/client";
 import {
   ENVIRONMENT_STREAM_PATH,
-  readEnvironmentStreamEvents,
+  environmentStreamEventSchema,
   type EnvironmentStreamEvent,
 } from "@sigo/environment/contract";
-import { parseLayoutView, type LayoutView } from "@sigo/layout/client";
+import { parseLayoutViews, parseLayoutView, type LayoutView } from "@sigo/layout/client";
 import {
   layoutReceiptSchema,
   versionedLayoutSchema,
@@ -17,7 +17,8 @@ import {
   type InboxTarget,
   type PushRegistrationForGateway,
 } from "@sigo/notifications/contract";
-import { measureTopic } from "@sigo/relay/channel-client";
+import { measureTopic, TopicReader } from "@sigo/relay/channel-client";
+import { applyTopicPatch } from "@sigo/relay/contract";
 import type { InboxResume } from "@sigo/terminals/client";
 import {
   applyInboxEvent,
@@ -81,27 +82,102 @@ export async function listTerminals(environment: EnvironmentConnection, signal: 
 export async function* subscribeEnvironment(
   environment: EnvironmentConnection,
   signal: AbortSignal,
+  reader = new TopicReader<EnvironmentStreamEvent>(),
 ): AsyncGenerator<EnvironmentStreamEvent> {
-  const reply = await post(environment, ENVIRONMENT_STREAM_PATH, {}, signal);
-  async function* text() {
-    const decoder = new TextDecoder();
-    for await (const chunk of reply.chunks()) yield decoder.decode(chunk, { stream: true });
-    yield decoder.decode();
+  const updates = environment.topic
+    ? reader.readStates(
+        environment.topic(ENVIRONMENT_STREAM_PATH, {}, signal, reader.seed),
+        (value) => environmentStreamEventSchema.parse(value),
+        signal,
+        true,
+      )
+    : reader.read(
+        async function* (request) {
+          const reply = await post(environment, ENVIRONMENT_STREAM_PATH, request, signal);
+          yield* reply.chunks();
+        },
+        {
+          snapshot: (frame) => environmentStreamEventSchema.parse(frame.value),
+          changes: (before, changes) =>
+            environmentStreamEventSchema.parse(applyTopicPatch(before, changes)),
+        },
+        signal,
+      );
+  async function* withIncarnation() {
+    for await (const event of updates) {
+      if (event.kind !== "snapshot" || !reader.cursor)
+        throw new Error("Invalid Environment topic publication.");
+      yield { ...event, incarnation: reader.cursor.generation };
+    }
   }
-  const events = readEnvironmentStreamEvents(text());
+  const events = withIncarnation();
   const environmentId = environment.access?.scope.environmentId;
   if (__DEV__ && environmentId) {
     const timing = measureTopic(environmentId, "environment");
     for await (const event of events) {
-      if (event.kind === "snapshot") timing.snapshot();
-      if (
-        (event.kind === "snapshot" && event.localCore.freshness === "fresh") ||
-        ((event.kind === "status" || event.kind === "delta") && event.freshness === "fresh")
-      )
-        timing.live();
+      timing.snapshot();
+      if (event.localCore.freshness === "fresh") timing.live();
       yield event;
     }
   } else yield* events;
+}
+
+export function subscribeLayouts(
+  environment: EnvironmentConnection,
+  coreIds: readonly string[],
+  reader: TopicReader<Record<string, LayoutView>>,
+  signal: AbortSignal,
+) {
+  if (environment.topic)
+    return reader.readStates(
+      environment.topic("/api/layout/watch", { coreIds }, signal, reader.seed),
+      parseLayoutViews,
+      signal,
+    );
+  return reader.read(
+    async function* (request) {
+      const reply = await post(environment, "/api/layout/watch", { ...request, coreIds }, signal);
+      yield* reply.chunks();
+    },
+    {
+      snapshot: (frame) => parseLayoutViews(frame.value),
+      changes: (before, changes) => parseLayoutViews(applyTopicPatch(before, changes)),
+    },
+    signal,
+  );
+}
+
+export function subscribeTerminalPreviews(
+  environment: EnvironmentConnection,
+  references: readonly TerminalReference[],
+  lines: number,
+  reader: TopicReader<Record<string, string>>,
+  signal: AbortSignal,
+) {
+  if (environment.topic)
+    return reader.readStates(
+      environment.topic(TERMINAL_PREVIEWS_PATH, { references, lines }, signal, reader.seed),
+      (value) => terminalPreviewsResponseSchema.parse({ previews: value }).previews,
+      signal,
+    );
+  return reader.read(
+    async function* (request) {
+      const reply = await post(
+        environment,
+        TERMINAL_PREVIEWS_PATH,
+        { ...request, references, lines },
+        signal,
+      );
+      yield* reply.chunks();
+    },
+    {
+      snapshot: (frame) => terminalPreviewsResponseSchema.parse({ previews: frame.value }).previews,
+      changes: (before, changes) =>
+        terminalPreviewsResponseSchema.parse({ previews: applyTopicPatch(before, changes) })
+          .previews,
+    },
+    signal,
+  );
 }
 
 /** Shared layout and repository projection for a core; stale projections from older Host daemons are discarded (SIGO-201). */
@@ -172,31 +248,6 @@ export async function editLayout(
     return layoutReceiptSchema.parse(await readJson(ok));
   }
   throw new EnvironmentError(409);
-}
-
-/**
- * Batch read-only screen text previews for live Space detail thumbnails (decision 0061).
- * Older Companions without `/api/terminal/previews` return 404; treat as an empty preview map.
- */
-export async function readTerminalPreviews(
-  environment: EnvironmentConnection,
-  references: readonly TerminalReference[],
-  signal: AbortSignal,
-  lines?: number,
-): Promise<Record<string, string>> {
-  if (references.length === 0) return {};
-  try {
-    const reply = await post(
-      environment,
-      TERMINAL_PREVIEWS_PATH,
-      { references, ...(lines !== undefined && { lines }) },
-      signal,
-    );
-    return terminalPreviewsResponseSchema.parse(await readJson(reply)).previews;
-  } catch (error) {
-    if (error instanceof EnvironmentError && error.status === 404) return {};
-    throw error;
-  }
 }
 
 /** Read the latest approval status authenticated by the pending Secure channel. */

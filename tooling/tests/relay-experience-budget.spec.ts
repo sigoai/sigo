@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { writeFile } from "node:fs/promises";
 import { connect, createServer, type Socket } from "node:net";
@@ -7,10 +8,26 @@ import { arch, cpus, platform, release } from "node:os";
 import { expect, test, type Page } from "@playwright/test";
 import { z } from "zod";
 
+import {
+  ENVIRONMENT_STREAM_PATH,
+  environmentStreamEventSchema,
+} from "../../contexts/environment/src/contract.ts";
+import { parseLayoutViews } from "../../contexts/layout/src/client.ts";
+import {
+  readTopicFrames,
+  valueTopic,
+  type TopicState,
+} from "../../contexts/relay/src/channel-client.ts";
+import {
+  TERMINAL_PREVIEWS_PATH,
+  terminalPreviewKey,
+} from "../../contexts/terminals/src/contract.ts";
 import { signInAs, startAccountWebHost } from "./account-fixture.ts";
-import { captureScreen, seedSinglePaneSpace } from "./core-fixture.ts";
+import { captureScreen, coreRpc, layoutRpc, seedSinglePaneSpace } from "./core-fixture.ts";
+import { createDevice } from "./environment-client.ts";
 import { perfLane } from "./perf-lane.ts";
-import { withComputers } from "./remote-computer-fixture.ts";
+import { fixtureSecureChannel, withComputers } from "./remote-computer-fixture.ts";
+import { shapeSecureInboxRelay } from "./secure-inbox-relay-proxy.ts";
 
 const delayMs = 10;
 const samples = perfLane ? 7 : 1;
@@ -296,4 +313,216 @@ test("Relay experience records phase timings over a fixed browser Relay link", a
     body: JSON.stringify(report),
     contentType: "application/json",
   });
+});
+
+test("resume after forced socket drop transfers no layout-sized snapshot for unchanged topics", async () => {
+  const testInfo = test.info();
+  test.skip(!process.env.SIGO_TEST_HC, "Requires isolated herdr-core.");
+  test.setTimeout(90_000);
+  await withComputers(
+    async ({ service, account, id, destinationSocket, to, restartDestination }) => {
+      const spaces = Array.from({ length: 150 }, (_, index) => ({
+        id: `space-${index}`,
+        name: randomBytes(64).toString("base64url"),
+        folder: "",
+        tabs: [],
+      }));
+      expect(
+        (await layoutRpc(destinationSocket, "doc.set", { version: 0, value: { spaces } })).result,
+      ).toEqual({ version: 1 });
+      const proxy = await shapeSecureInboxRelay(service.relayOrigin, delayMs);
+      const device = await createDevice();
+      const client = await fixtureSecureChannel(
+        { ...service, relayOrigin: new URL(proxy.origin) },
+        account,
+        id,
+        device,
+        true,
+      );
+      const off: (() => void)[] = [];
+      try {
+        let projection: TopicState<unknown> | undefined;
+        off.push(
+          client.subscribe(id, valueTopic(ENVIRONMENT_STREAM_PATH), (state) => {
+            projection = state;
+          }),
+        );
+        await expect.poll(() => projection?.live).toBe(true);
+        const event = environmentStreamEventSchema.parse(projection?.value);
+        if (event.kind !== "snapshot") throw new Error("Expected Environment snapshot.");
+        const core = event.directory.cores[0]?.coreId;
+        if (!core || !event.directory.cores[0]?.terminals.some(({ address }) => address === "t7"))
+          throw new Error("Isolated core or terminal catalog unavailable.");
+        const previewKey = terminalPreviewKey(core, "t7");
+        const previewText = () =>
+          z.record(z.string(), z.string()).parse(previews?.value)[previewKey];
+        let previews: TopicState<unknown> | undefined;
+        const previewParameters = {
+          references: [{ environmentId: id, coreId: core, address: "t7" }],
+          lines: 40,
+        };
+        off.push(
+          client.subscribe(id, valueTopic(TERMINAL_PREVIEWS_PATH, previewParameters), (state) => {
+            previews = state;
+          }),
+        );
+        await expect.poll(() => previews?.live).toBe(true);
+        await expect.poll(previewText).toContain("KEYS[");
+        let layout: TopicState<unknown> | undefined;
+        off.push(
+          client.subscribe(id, valueTopic("/api/layout/watch", { coreIds: [core] }), (state) => {
+            layout = state;
+          }),
+        );
+        await expect.poll(() => layout?.live).toBe(true);
+        expect(parseLayoutViews(layout?.value)[core]?.value?.spaces).toHaveLength(spaces.length);
+        const before = {
+          layout: layout?.cursor,
+          environment: projection?.cursor,
+          previews: previews?.cursor,
+        };
+        const previousPreview = previewText();
+        const initial = proxy.flights.at(-1);
+        if (!initial) throw new Error("Expected one established Relay flight.");
+        const initialBytes = initial.toBrowser;
+
+        proxy.drop();
+        await expect.poll(() => layout?.live).toBe(false);
+        await expect.poll(() => projection?.live).toBe(false);
+        await expect.poll(() => previews?.live).toBe(false);
+        expect(parseLayoutViews(layout?.value)[core]?.value?.spaces).toHaveLength(spaces.length);
+        proxy.restore();
+        await expect.poll(() => layout?.live).toBe(true);
+        await expect.poll(() => projection?.live).toBe(true);
+        await expect.poll(() => previews?.live).toBe(true);
+        const resumed = proxy.flights.at(-1);
+        if (!resumed || resumed === initial) throw new Error("Expected a new transport flight.");
+        expect(layout?.cursor).toEqual(before.layout);
+        expect(projection?.cursor).toEqual(before.environment);
+        expect(previews?.cursor).toEqual(before.previews);
+        const recoveryBytes = resumed.toBrowser;
+        expect(recoveryBytes).toBeLessThan(initialBytes / 2);
+
+        const previousBytes = resumed.toBrowser;
+        const updated = [{ ...spaces[0]!, name: "External rename" }, ...spaces.slice(1)];
+        expect(
+          (
+            await layoutRpc(destinationSocket, "doc.set", {
+              version: 1,
+              value: { spaces: updated },
+            })
+          ).result,
+        ).toEqual({ version: 2 });
+        await expect
+          .poll(() => parseLayoutViews(layout?.value)[core]?.value?.spaces[0]?.name)
+          .toBe("External rename");
+        const editBytes = resumed.toBrowser - previousBytes;
+        expect(editBytes).toBeLessThan(initialBytes / 2);
+        const beforeChanges = layout?.cursor;
+        proxy.drop();
+        await expect.poll(() => layout?.live).toBe(false);
+        await expect.poll(() => projection?.live).toBe(false);
+        await expect.poll(() => previews?.live).toBe(false);
+        await coreRpc(destinationSocket, "terminal.send", {
+          terminal: "t7",
+          text: "m",
+          force: true,
+          wait: false,
+        });
+        const launched = await coreRpc(destinationSocket, "terminal.run", {
+          argv: ["/bin/sh", "-c", "sleep 60"],
+          name: "topic-catalog-entry",
+        });
+        const address = z.object({ address: z.string() }).parse(launched.result).address;
+        const changed = [{ ...updated[0]!, name: "Rename during drop" }, ...updated.slice(1)];
+        expect(
+          (
+            await layoutRpc(destinationSocket, "doc.set", {
+              version: 2,
+              value: { spaces: changed },
+            })
+          ).result,
+        ).toEqual({ version: 3 });
+
+        proxy.restore();
+        await expect.poll(() => layout?.live).toBe(true);
+        await expect.poll(() => projection?.live).toBe(true);
+        await expect.poll(() => previews?.live).toBe(true);
+        await expect.poll(previewText).not.toBe(previousPreview);
+        expect(previews?.cursor?.generation).toBe(before.previews?.generation);
+        expect(previews?.cursor?.seq).toBeGreaterThan(before.previews?.seq ?? 0);
+        expect(layout?.cursor?.generation).toBe(beforeChanges?.generation);
+        expect(layout?.cursor?.seq).toBeGreaterThan(beforeChanges?.seq ?? 0);
+        expect(parseLayoutViews(layout?.value)[core]?.value?.spaces[0]?.name).toBe(
+          "Rename during drop",
+        );
+
+        await expect
+          .poll(() => {
+            const current = environmentStreamEventSchema.parse(projection?.value);
+            return (
+              current.kind === "snapshot" &&
+              current.directory.cores.some(({ terminals }) =>
+                terminals.some((terminal) => terminal.address === address),
+              )
+            );
+          })
+          .toBe(true);
+        expect(projection?.cursor?.generation).toBe(before.environment?.generation);
+        expect(projection?.cursor?.seq).toBeGreaterThan(before.environment?.seq ?? 0);
+
+        const changedFlight = proxy.flights.at(-1);
+        if (!changedFlight || changedFlight === resumed)
+          throw new Error("Expected a catch-up flight.");
+        const changedBytes = changedFlight.toBrowser;
+        expect(changedBytes).toBeLessThan(initialBytes / 2);
+
+        const read = await client.openRequest(id, TERMINAL_PREVIEWS_PATH, {
+          ...previewParameters,
+          subscription: true,
+          cursor: before.previews,
+        });
+        const previewFrames = readTopicFrames(read.body);
+        try {
+          expect(read.head.status).toBe(200);
+          expect((await previewFrames.next()).value).toMatchObject({
+            kind: "changes",
+            from: before.previews,
+            cursor: previews?.cursor,
+          });
+          expect((await previewFrames.next()).value).toEqual({
+            kind: "caught-up",
+            cursor: previews?.cursor,
+          });
+        } finally {
+          await previewFrames.return(undefined);
+        }
+
+        await restartDestination(to);
+        await expect.poll(() => layout?.cursor?.generation).not.toBe(before.layout?.generation);
+        await expect
+          .poll(() => projection?.cursor?.generation)
+          .not.toBe(before.environment?.generation);
+        await expect.poll(() => previews?.cursor?.generation).not.toBe(before.previews?.generation);
+        await expect.poll(() => layout?.live).toBe(true);
+        await expect.poll(() => projection?.live).toBe(true);
+        await expect.poll(() => previews?.live).toBe(true);
+        expect(parseLayoutViews(layout?.value)[core]?.value?.spaces[0]?.name).toBe(
+          "Rename during drop",
+        );
+        expect(previewText()).toContain("KEYS[");
+        const bytes = JSON.stringify({ initialBytes, recoveryBytes, editBytes, changedBytes });
+        console.log("Relay topic transfer bytes", bytes);
+        await testInfo.attach("topic-transfer-bytes", {
+          body: bytes,
+          contentType: "application/json",
+        });
+      } finally {
+        for (const stop of off) stop();
+        client.dispose();
+        await proxy.close();
+      }
+    },
+    { destinationRequiresApproval: false },
+  );
 });

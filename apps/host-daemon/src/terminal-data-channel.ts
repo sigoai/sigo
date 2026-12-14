@@ -248,7 +248,7 @@ class DataChannel implements OpenChannel {
       reason === undefined ||
       reason === "backlog" ||
       (reason === "session_ended" &&
-        this.#access.terminalReplayScope !== undefined &&
+        this.#access.outputReplayScope !== undefined &&
         (interruption instanceof AccessUnavailable ||
           interruption instanceof SecureChannelInterrupted));
     for (const mount of this.#mounts.values()) {
@@ -566,7 +566,7 @@ class DataChannel implements OpenChannel {
         this.#options.terminalControl,
         reference,
         {
-          output: this.#access.terminalReplayScope ?? this.#access.controlScopeId,
+          output: this.#access.outputReplayScope ?? this.#access.controlScopeId,
           input: this.#access.controlScopeId,
         },
         historyFor(mount),

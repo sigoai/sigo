@@ -36,7 +36,11 @@ import type { TerminalReference } from "@sigo/terminals/contract";
 import type { AgentProjection } from "@sigo/terminals/server";
 import { z } from "zod";
 
-import type { MaybeAsync } from "./access-authority.ts";
+import {
+  AccessUnavailable,
+  SecureChannelInterrupted,
+  type MaybeAsync,
+} from "./access-authority.ts";
 import { authorizeFilePaneTarget, resolveSpaceLocation } from "./root-target.ts";
 import {
   authorizeObserveUpgrade,
@@ -368,7 +372,14 @@ export class FilesChannels {
     let cleanup: (() => void) | undefined;
     const session = createFilesChannelSession({
       reader: this.#reader,
-      replay: { streams: this.#replay, scope: access.controlScopeId },
+      replay: {
+        streams: this.#replay,
+        scope: access.outputReplayScope ?? access.controlScopeId,
+        retainOnInterruption: () =>
+          access.outputReplayScope !== undefined &&
+          (lifetime.signal.reason instanceof AccessUnavailable ||
+            lifetime.signal.reason instanceof SecureChannelInterrupted),
+      },
       watcher: this.#watcher,
       changesTracker: this.#changesTracker,
       remotePoller: this.#remotePoller,

@@ -1,5 +1,6 @@
 import type { EnvironmentReply, WaitingApproval } from "@sigo/access/client";
 import type { ApprovalStatus } from "@sigo/access/contract";
+import type { TopicCursor, TopicState } from "@sigo/relay/contract";
 
 import type { MobileAccessLease } from "../security/access-scopes.ts";
 
@@ -33,6 +34,12 @@ export interface EnvironmentConnection {
     signal: AbortSignal,
     beforeSend?: () => void,
   ): Promise<EnvironmentReply>;
+  topic?(
+    path: string,
+    parameters: Readonly<Record<string, unknown>>,
+    signal: AbortSignal,
+    seed?: { cursor: TopicCursor; value: unknown },
+  ): AsyncIterable<TopicState<unknown>>;
   openRecords?(signal: AbortSignal, channel?: StreamChannel): Promise<RecordsTunnel>;
   join(signal: AbortSignal): Promise<void>;
   /** Explicitly allow a grant for the next admission attempt. */

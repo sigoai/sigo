@@ -10,6 +10,7 @@ import {
   encodeFilesFrame,
   FILES_CHANNEL_VERSION,
   FILES_RESUME_VERSION,
+  FILES_TOPIC_VERSION,
   MAX_FILES_FRAME_BYTES,
   type FilesRequestHeader,
   type FilesRootInfo,
@@ -146,75 +147,102 @@ describe("FilesChannelClient.watchRoot", () => {
   });
 });
 
-test("a Files client resumes its applied sequence and refreshes only after a snapshot fallback", async () => {
-  const fake = createFakeTransport(FILES_RESUME_VERSION);
-  const client = createFilesChannelClient({
-    connect: fake.factory,
-    reconnectBaseDelayMs: 10,
-    reconnectMaxDelayMs: 20,
-  });
-  const received: number[] = [];
-  const onReconnect = vi.fn();
-  const watching = client.watchRoot("root-a", (event) => received.push(event.seq), { onReconnect });
-  const mounts = () => fake.sent.flatMap((header) => (header.op === "watch" ? [header] : []));
-  const event = (id: number, seq: number) =>
-    ({
-      id,
-      op: "watch.event",
-      root: "root-a",
-      seq,
-      dirs: [""],
-      files: [],
-      gitMetaChanged: false,
-      changesChanged: true,
-    }) as const;
-  try {
-    await expect.poll(mounts).toHaveLength(1);
-    const initial = mounts().at(-1);
-    if (!initial) throw new Error("Missing initial watch");
-    expect(initial.resume).toEqual({});
-    fake.push({
-      id: initial.id,
-      op: "watch.ok",
-      root: "root-a",
-      resume: { id: "stream", resumed: false },
+test.each([FILES_RESUME_VERSION, FILES_TOPIC_VERSION])(
+  "a Files v%s client resumes its applied sequence and refreshes only after a snapshot fallback",
+  async (version) => {
+    const fake = createFakeTransport(version);
+    const topic = version === FILES_TOPIC_VERSION;
+    const request = (generation: string, seq: number) =>
+      topic ? { topic: true, cursor: { generation, seq } } : { cursor: { id: generation, seq } };
+    const ack = (generation: string, resumed: boolean, through = 0) =>
+      topic ? { generation, resumed, through } : { id: generation, resumed };
+    const client = createFilesChannelClient({
+      connect: fake.factory,
+      reconnectBaseDelayMs: 10,
+      reconnectMaxDelayMs: 20,
     });
-    await watching;
-    fake.push(event(initial.id, 1));
+    const received: number[] = [];
+    const onReconnect = vi.fn();
+    const watching = client.watchRoot("root-a", (event) => received.push(event.seq), {
+      onReconnect,
+    });
+    const mounts = () => fake.sent.flatMap((header) => (header.op === "watch" ? [header] : []));
+    const event = (id: number, seq: number) =>
+      ({
+        id,
+        op: "watch.event",
+        root: "root-a",
+        seq,
+        dirs: [""],
+        files: [],
+        gitMetaChanged: false,
+        changesChanged: true,
+      }) as const;
+    try {
+      await expect.poll(mounts).toHaveLength(1);
+      const initial = mounts().at(-1);
+      if (!initial) throw new Error("Missing initial watch");
+      expect(initial.resume).toEqual(topic ? { topic: true } : {});
+      fake.push({
+        id: initial.id,
+        op: "watch.ok",
+        root: "root-a",
+        resume: ack("stream", false),
+      });
+      await watching;
+      fake.push(event(initial.id, 1));
 
-    fake.drop();
-    await expect.poll(mounts).toHaveLength(2);
-    const resumed = mounts().at(-1);
-    if (!resumed) throw new Error("Missing resumed watch");
-    expect(resumed.resume).toEqual({ cursor: { id: "stream", seq: 1 } });
-    fake.push({
-      id: resumed.id,
-      op: "watch.ok",
-      root: "root-a",
-      resume: { id: "stream", resumed: true },
-    });
-    fake.push(event(resumed.id, 1));
-    fake.push(event(resumed.id, 2));
-    expect(received).toEqual([1, 2]);
-    expect(onReconnect).not.toHaveBeenCalled();
+      fake.drop();
+      await expect.poll(mounts).toHaveLength(2);
+      const resumed = mounts().at(-1);
+      if (!resumed) throw new Error("Missing resumed watch");
+      expect(resumed.resume).toEqual(request("stream", 1));
+      fake.push({
+        id: resumed.id,
+        op: "watch.ok",
+        root: "root-a",
+        resume: ack("stream", true, 2),
+      });
+      expect(client.isWatchingRoot?.("root-a")).toBe(!topic);
+      fake.push(event(resumed.id, 1));
+      fake.push(event(resumed.id, 2));
+      expect(client.isWatchingRoot?.("root-a")).toBe(true);
+      expect(received).toEqual([1, 2]);
+      expect(onReconnect).not.toHaveBeenCalled();
 
-    fake.drop();
-    await expect.poll(mounts).toHaveLength(3);
-    const fallback = mounts().at(-1);
-    if (!fallback) throw new Error("Missing fallback watch");
-    fake.push({
-      id: fallback.id,
-      op: "watch.ok",
-      root: "root-a",
-      resume: { id: "new", resumed: false },
-    });
-    fake.push(event(fallback.id, 1));
-    expect(received).toEqual([1, 2, 1]);
-    expect(onReconnect).toHaveBeenCalledOnce();
-  } finally {
-    client.dispose();
-  }
-});
+      fake.drop();
+      await expect.poll(mounts).toHaveLength(3);
+      const unchanged = mounts().at(-1);
+      if (!unchanged) throw new Error("Missing unchanged watch");
+      expect(unchanged.resume).toEqual(request("stream", 2));
+      fake.push({
+        id: unchanged.id,
+        op: "watch.ok",
+        root: "root-a",
+        resume: ack("stream", true, 2),
+      });
+      expect(client.isWatchingRoot?.("root-a")).toBe(true);
+      expect(received).toEqual([1, 2]);
+      expect(onReconnect).not.toHaveBeenCalled();
+
+      fake.drop();
+      await expect.poll(mounts).toHaveLength(4);
+      const fallback = mounts().at(-1);
+      if (!fallback) throw new Error("Missing fallback watch");
+      fake.push({
+        id: fallback.id,
+        op: "watch.ok",
+        root: "root-a",
+        resume: ack("new", false),
+      });
+      fake.push(event(fallback.id, 1));
+      expect(received).toEqual([1, 2, 1]);
+      expect(onReconnect).toHaveBeenCalledOnce();
+    } finally {
+      client.dispose();
+    }
+  },
+);
 
 describe("FilesTreeModel watch helpers", () => {
   test("getAffectedLoadedDirs selects only loaded directories and resolves compacted single-child chains", () => {

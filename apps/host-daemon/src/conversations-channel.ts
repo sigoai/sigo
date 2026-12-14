@@ -10,6 +10,7 @@ import {
 } from "@sigo/conversations/contract";
 import {
   createConversationChannelSession,
+  ConversationReplays,
   type ConversationChannelSession,
   type ConversationChannelTransport,
   type ConversationTerminalFacts,
@@ -65,6 +66,7 @@ export interface ConversationsChannelsOptions {
 
 export class ConversationsChannels {
   readonly #options: ConversationsChannelsOptions;
+  readonly #replay = new ConversationReplays();
   readonly #sessions = new Set<ConversationChannelSession>();
 
   constructor(options: ConversationsChannelsOptions) {
@@ -106,6 +108,7 @@ export class ConversationsChannels {
     let cleanup: (() => void) | undefined;
     const session = createConversationChannelSession({
       transport,
+      replay: { streams: this.#replay, scope: access.outputReplayScope ?? access.controlScopeId },
       claudeHome: this.#options.claudeHome ?? join(homedir(), ".claude"),
       codexReports: this.#options.codexReports,
       bridges: this.#options.chatBridges,

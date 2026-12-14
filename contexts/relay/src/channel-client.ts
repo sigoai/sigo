@@ -2,6 +2,7 @@ export {
   ChannelCertificateRejected,
   ChannelPendingTrust,
   ChannelRevoked,
+  LocalOwnerRequired,
   createChannelManager,
   type ChannelManager,
   type ChannelManagerOptions,
@@ -33,3 +34,13 @@ export {
 } from "./channel-stream.ts";
 export type { ChannelTopic, TopicPublication, TopicState } from "./topic.ts";
 export { getPhases, markPhase, measureTopic, subscribePhases, type RelayPhase } from "./timing.ts";
+export {
+  parseTopicFrame,
+  readTopicFrames,
+  sameTopicCursor,
+  TopicReader,
+  TopicUnavailable,
+  topicBody,
+  topicUpdates,
+  valueTopic,
+} from "./topic-stream.ts";

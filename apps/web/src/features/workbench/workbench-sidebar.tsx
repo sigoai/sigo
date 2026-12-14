@@ -59,7 +59,7 @@ function LayoutLiveIndicator({
   );
 }
 
-/** Mounted on the persistent sidebar layer so collapsing Spaces does not unmount it (SIGO-196): multiple local cores on one computer share a single `/api/layout/watch` stream. */
+/** Mounted on the persistent sidebar layer so collapsing Spaces does not unmount it (SIGO-196): eligible local and Machine target cores on one Computer share a single `/api/layout/watch` stream. */
 function ComputerLayoutLive({
   environmentId,
   cores,
@@ -71,7 +71,7 @@ function ComputerLayoutLive({
 }) {
   const client = useComputerClient(environmentId);
   const watchableCoreIds = cores
-    .filter((core) => layoutReadable(status, core.machine) && !core.machine)
+    .filter((core) => layoutReadable(status, core.machine))
     .map((core) => core.coreId);
   useLayoutLiveBatch(client, watchableCoreIds, watchableCoreIds.length > 0);
   return (
@@ -81,7 +81,7 @@ function ComputerLayoutLive({
           key={core.coreId}
           environmentId={environmentId}
           coreId={core.coreId}
-          enabled={layoutReadable(status, core.machine) && !core.machine}
+          enabled={layoutReadable(status, core.machine)}
         />
       ))}
     </>
