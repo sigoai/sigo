@@ -571,7 +571,7 @@ describe("TaskDetailView", () => {
 
     expect(
       buildTaskShareUrl(
-        "https://sigo.sh/?service=https%3A%2F%2Fapi.sigo.sh&page=doc",
+        "https://sigo.sh/?service=https%3A%2F%2Fapi.sigo.sh&document=doc",
         "ws-pay",
         "PAY-41",
         { serviceOrigin: "https://api.sigo.sh" },
