@@ -210,12 +210,16 @@ for (const entry of [
               .filter({ hasText: "real-vim" }),
       ).toBeVisible({ timeout: 12_000 });
       if (peekEntry) {
-        await expect(peek.getByText(`${original.cols}×${original.rows} · fitted`)).toBeVisible();
+        await expect(
+          peek.getByText(`Size kept at ${original.cols}×${original.rows}`),
+        ).toBeVisible();
         expect(await grid()).toEqual(original);
       } else await expect.poll(grid).not.toEqual(original);
       await expect(page.locator("[data-scene-handoff], [data-scene-sizing]")).toHaveCount(0);
       const box = peekEntry
-        ? await peek.locator(".terminal-viewport canvas").boundingBox({ timeout: 5_000 })
+        ? await peek
+            .getByRole("region", { name: "Terminal screen" })
+            .boundingBox({ timeout: 5_000 })
         : sourceBox;
       if (!box) throw new Error("Missing Vim terminal viewport.");
       // Keep the same screencast running until it has captured the target, even if the DOM already switched.
