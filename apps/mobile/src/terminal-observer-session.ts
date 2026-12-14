@@ -5,8 +5,6 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import type { TerminalPaneStatus } from "./environment/connection-scope.ts";
 import { terminalFontSizeStore, terminalKeyBarPagesStore } from "./storage/preferences-storage.ts";
-import type { TerminalClipboardOperation } from "./terminal-clipboard-operation.ts";
-import type { DraftSelection } from "./terminal-draft-selection.ts";
 import { terminalDraftTargetFromLink, useTerminalDraft } from "./terminal-drafts.ts";
 import { useTerminalHistoryRecall } from "./terminal-history.ts";
 import { useKeyboardFitGrid } from "./terminal-keyboard-fit.ts";
@@ -19,6 +17,7 @@ import { useObserverGrid } from "./terminal-observer-grid.ts";
 import { useTerminalInput } from "./terminal-observer-input.ts";
 import { useTerminalObserverModel } from "./terminal-observer-model.ts";
 import type { TerminalObserverProps } from "./terminal-observer-props.ts";
+import { useObserverSessionRefs, useDraftEditing } from "./terminal-observer-session-refs.ts";
 import {
   initialViewport,
   MobileTerminalResume,
@@ -26,14 +25,9 @@ import {
   type GridMetrics,
   type ObserverControlState,
   type Operation,
-  type TerminalSurface,
-  type Viewer,
 } from "./terminal-observer-surface.ts";
 import { usePhoneInputWay } from "./terminal-phone-input-way.ts";
-import { TERMINAL_KEY_PAGES, type TerminalModes } from "./ui/index.ts";
-import { DEFAULT_TERMINAL_MODES } from "./ui/index.ts";
-import type { FlowReadingPosition } from "./ui/patterns/terminal-flow/reading-position.ts";
-import type { TerminalFlowViewHandle } from "./ui/patterns/terminal-flow/TerminalFlowView.tsx";
+import { DEFAULT_TERMINAL_MODES, TERMINAL_KEY_PAGES, type TerminalModes } from "./ui/index.ts";
 
 export function useObserverSession(props: TerminalObserverProps) {
   const {
@@ -59,31 +53,28 @@ export function useObserverSession(props: TerminalObserverProps) {
   });
   const draft = controlledDraft ?? storedDraft;
   const setDraft = controlledSetDraft ?? setStoredDraft;
-  const terminal = useRef<TerminalSurface>(null);
-  const flowView = useRef<TerminalFlowViewHandle>(null);
-  const readingPosition = useRef<FlowReadingPosition>(undefined);
-  const getReadingPosition = () => readingPosition.current;
-  const saveReadingPosition = (position: FlowReadingPosition) => {
-    readingPosition.current = position;
-  };
-  const viewer = useRef<Viewer | undefined>(undefined);
-  const attemptSeq = useRef(0);
-  const clipboard = useRef<TerminalClipboardOperation | undefined>(undefined);
+  const {
+    terminal,
+    flowView,
+    getReadingPosition,
+    saveReadingPosition,
+    viewer,
+    attemptSeq,
+    clipboardRef,
+    draftSelection,
+    draftRevisionRef,
+  } = useObserverSessionRefs();
   const { pasteNotice, setPasteNotice, isCurrentPaste, rememberPaste } = clipboardFeedback;
-  const draftSelection = useRef<DraftSelection | undefined>(undefined);
-  const draftRevision = useRef(0);
-  const [pasteSelection, setPasteSelection] = useState<DraftSelection>();
-  function editDraft(text: string) {
-    draftRevision.current += 1;
-    setPasteSelection(undefined);
-    setDraft(text);
-  }
+  const { pasteSelection, setPasteSelection, editDraft } = useDraftEditing(
+    draftRevisionRef,
+    setDraft,
+  );
   const historyRecall = useTerminalHistoryRecall(draftTarget, draft, editDraft);
   useEffect(() => {
-    if (!visible) clipboard.current?.cancel();
-  }, [visible]);
+    if (!visible) clipboardRef.current?.cancel();
+  }, [visible, clipboardRef]);
   // Leaving the terminal (system back, swipe-back, Back to Spaces) cancels a pending paste.
-  useEffect(() => () => clipboard.current?.cancel(), []);
+  useEffect(() => () => clipboardRef.current?.cancel(), [clipboardRef]);
   const metrics = useRef<GridMetrics | undefined>(undefined);
   const bounds = useRef<{ width: number; height: number }>(undefined);
   const waiting = useRef<((metrics: GridMetrics) => void) | undefined>(undefined);
@@ -214,7 +205,7 @@ export function useObserverSession(props: TerminalObserverProps) {
   const terminalInput = useTerminalInput({
     viewer,
     resumeState,
-    clipboard,
+    clipboard: clipboardRef,
     latestModes,
     draftTarget,
     link,
@@ -295,10 +286,10 @@ export function useObserverSession(props: TerminalObserverProps) {
 
   const terminalClipboard = useTerminalClipboard({
     viewer,
-    clipboard,
+    clipboard: clipboardRef,
     terminal,
     flowView,
-    draftRevision,
+    draftRevision: draftRevisionRef,
     draftSelection,
     latestModes,
     draft,
@@ -372,7 +363,7 @@ export function useObserverSession(props: TerminalObserverProps) {
     getReadingPosition,
     saveReadingPosition,
     viewer,
-    clipboard,
+    clipboard: clipboardRef,
     metrics,
     bounds,
     waiting,
