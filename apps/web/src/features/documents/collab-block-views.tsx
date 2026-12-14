@@ -51,14 +51,17 @@ function nextCalloutVariant(current: CollabCalloutVariant): CollabCalloutVariant
   return next ?? "NOTE";
 }
 
-function ToggleNodeView() {
+function ToggleNodeView(props: NodeViewProps) {
   const [open, setOpen] = useState(true);
+  const blockId =
+    typeof props.node.attrs["blockId"] === "string" ? props.node.attrs["blockId"] : undefined;
 
   return (
     <NodeViewWrapper
       as="div"
       data-slot="collab-toggle"
       data-open={open ? "true" : "false"}
+      data-blockid={blockId}
       className="sigo-collab-toggle"
     >
       <button
@@ -87,6 +90,8 @@ function ToggleNodeView() {
 
 function CalloutNodeView(props: NodeViewProps) {
   const variant = normalizeCalloutVariant(props.node.attrs["variant"]);
+  const blockId =
+    typeof props.node.attrs["blockId"] === "string" ? props.node.attrs["blockId"] : undefined;
   const meta = CALLOUT_META[variant];
   const Icon = meta.icon;
   const editable = props.editor.isEditable;
@@ -96,6 +101,7 @@ function CalloutNodeView(props: NodeViewProps) {
       as="div"
       data-slot="collab-callout"
       data-callout-variant={variant}
+      data-blockid={blockId}
       className="sigo-collab-callout"
     >
       {editable ? (
@@ -126,6 +132,8 @@ function CalloutNodeView(props: NodeViewProps) {
 function CodeBlockNodeView(props: NodeViewProps) {
   const rawLang = props.node.attrs["language"];
   const language = typeof rawLang === "string" ? rawLang : "";
+  const blockId =
+    typeof props.node.attrs["blockId"] === "string" ? props.node.attrs["blockId"] : undefined;
   const editable = props.editor.isEditable;
   const hasKnownOption = CODE_BLOCK_LANGUAGE_OPTIONS.some((opt) => opt.value === language);
 
@@ -134,6 +142,7 @@ function CodeBlockNodeView(props: NodeViewProps) {
       as="div"
       data-slot="collab-code-block"
       data-language={language || undefined}
+      data-blockid={blockId}
       className="sigo-collab-code-block group relative"
     >
       {editable ? (

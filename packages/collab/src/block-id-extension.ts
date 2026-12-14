@@ -278,7 +278,20 @@ const CollabUniqueID = UniqueID.extend({
         props: {
           handleDOMEvents: {
             drop: (view, event) => {
+              const dragging = (view as unknown as { dragging?: { move?: boolean } | null })
+                .dragging;
               const effect = event.dataTransfer?.effectAllowed;
+              const isInternalMove =
+                Boolean(dragging?.move) &&
+                !event.altKey &&
+                !event.ctrlKey &&
+                event.dataTransfer?.dropEffect !== "copy" &&
+                effect !== "copy";
+              if (isInternalMove) {
+                dragSourceElement = null;
+                transformPasted = false;
+                return false;
+              }
               if (
                 dragSourceElement !== view.dom.parentElement ||
                 effect === "copyMove" ||

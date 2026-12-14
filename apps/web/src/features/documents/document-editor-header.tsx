@@ -1,9 +1,10 @@
 import type { WorkspaceDocumentListItem } from "@sigo/documents/contract";
 import type { WorkspaceMember } from "@sigo/workspaces/contract";
-import { ChevronRight } from "lucide-react";
-import { Fragment, type CSSProperties } from "react";
+import { Check, ChevronRight, Copy } from "lucide-react";
+import { Fragment, useEffect, useRef, useState, type CSSProperties } from "react";
 
 import { cn } from "../../ui/index.ts";
+import { copyTextToClipboard } from "../tasks/index.ts";
 import {
   avatarInitial,
   formatRelativeEditedTime,
@@ -12,7 +13,7 @@ import {
 import { displayDocumentTitle } from "./document-tree-model.ts";
 
 // Document editor header matching DeskWorkspaceDocuments (Decision 0077, ADR-0069):
-// parent breadcrumb, remote presence avatar stack ringed in caret colors, and `Edited by M 5m ago`.
+// parent breadcrumb, remote presence avatar stack ringed in caret colors, `Edited by`, and `Copy as Markdown`.
 
 export interface DocumentEditorHeaderProps {
   readonly document: WorkspaceDocumentListItem;
@@ -22,6 +23,8 @@ export interface DocumentEditorHeaderProps {
   readonly readOnly: boolean;
   readonly now: number;
   readonly onSelectDocument: (document: WorkspaceDocumentListItem) => void;
+  readonly getMarkdown?: (() => string) | undefined;
+  readonly clipboard?: { readonly writeText: (text: string) => Promise<void> } | undefined;
 }
 
 function presenceGroupLabel(entries: readonly DocumentPresenceEntry[]): string {
@@ -39,7 +42,37 @@ export function DocumentEditorHeader({
   readOnly,
   now,
   onSelectDocument,
+  getMarkdown,
+  clipboard,
 }: DocumentEditorHeaderProps) {
+  const [copiedMarkdown, setCopiedMarkdown] = useState(false);
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) clearTimeout(copiedTimerRef.current);
+    };
+  }, []);
+
+  async function handleCopyMarkdown(): Promise<void> {
+    if (!getMarkdown) return;
+    const markdown = getMarkdown();
+    try {
+      const copied = clipboard
+        ? await clipboard.writeText(markdown).then(() => true)
+        : await copyTextToClipboard(markdown);
+      if (!copied) return;
+      setCopiedMarkdown(true);
+      if (copiedTimerRef.current !== null) clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = setTimeout(() => {
+        copiedTimerRef.current = null;
+        setCopiedMarkdown(false);
+      }, 2_000);
+    } catch {
+      // Clipboard access may be denied in restricted browser contexts.
+    }
+  }
+
   const editorAccountId = document.lastEditedBy ?? document.createdBy;
   const editorMember = editorAccountId
     ? members.find((member) => member.accountId === editorAccountId)
@@ -139,6 +172,24 @@ export function DocumentEditorHeader({
         </span>
         <span>{relativeTime}</span>
       </span>
+
+      {getMarkdown && (
+        <button
+          type="button"
+          data-slot="document-copy-markdown"
+          data-copied={copiedMarkdown ? "true" : undefined}
+          aria-label="Copy as Markdown"
+          onClick={() => void handleCopyMarkdown()}
+          className="inline-flex h-7 flex-none cursor-pointer items-center gap-1.5 rounded-capsule border-0 bg-transparent px-2.5 text-label font-medium text-fg-muted outline-none hover:bg-fill-regular hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
+        >
+          {copiedMarkdown ? (
+            <Check aria-hidden="true" className="size-3.5 text-accent" strokeWidth={2} />
+          ) : (
+            <Copy aria-hidden="true" className="size-3.5" strokeWidth={1.6} />
+          )}
+          <span>{copiedMarkdown ? "Copied" : "Copy as Markdown"}</span>
+        </button>
+      )}
     </header>
   );
 }
