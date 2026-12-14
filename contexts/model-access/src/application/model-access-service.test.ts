@@ -227,10 +227,8 @@ describe("ModelAccessService & QuotaWindowState anti-storm coalescing", () => {
     try {
       // Rejects HTTP custom endpoint.
       await expect(
-        service.upsertCredential({
-          label: "Bad HTTP",
-          provider: "custom",
-          mode: "custom_https",
+        service.connectCustomEndpoint({
+          protocol: "openai-completions",
           apiKey: "sk-1234567890",
           baseUrl: "http://api.example.com/v1",
           modelId: "m1",
@@ -238,16 +236,16 @@ describe("ModelAccessService & QuotaWindowState anti-storm coalescing", () => {
       ).rejects.toMatchObject({ error: { kind: "endpoint_rejected" } });
 
       // Accepts compliant HTTPS custom endpoint.
-      const saved = await service.upsertCredential({
-        label: "Custom Gateway",
-        provider: "custom",
-        mode: "custom_https",
+      const connected = await service.connectCustomEndpoint({
+        protocol: "openai-completions",
         apiKey: "sk-custom-secret-9999",
         baseUrl: "https://gateway.example.com/v1",
         modelId: "my-tool-model",
       });
-      expect(saved.keyHint).toBe("sk-c...9999");
-      expect(saved.verifiedAt).not.toBeNull();
+      const saved = connected.credential;
+      expect(saved.keyLast4).toBe("9999");
+      expect(saved.status).toBe("ok");
+      expect(saved.checkedAt).not.toBeNull();
 
       // A Bot's Routines follow its Bot model unless set on their own.
       const endpoint = {
@@ -327,6 +325,7 @@ describe("ModelAccessService & QuotaWindowState anti-storm coalescing", () => {
       sqlite.close();
     }
   });
+
   it("a fresh refresh does not reuse a probe that read the agent before the caller's change", async () => {
     const dir = mkdtempSync(join(tmpdir(), "sigo-model-fresh-"));
     dirs.push(dir);

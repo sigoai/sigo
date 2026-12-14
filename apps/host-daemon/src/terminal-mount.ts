@@ -38,6 +38,8 @@ export interface Mount {
   route?: CoreObservationRoute;
   /** Cell size in device pixels last declared by the client (revision 2 `cell`); reported to core whenever this mount holds a lease (SIGO-353). */
   cell?: { width: number; height: number };
+  /** Default colors (0xRRGGBB) last declared by the client (revision 7 `colors`); reported with the cell for core's color answers. */
+  colors?: { fg: number; bg: number; cursor: number };
   images?: MountImages;
   replay?: ReturnType<TerminalReplay["open"]>;
   /** Resolves once the control projection is ready (first control event) or the mount ends; early takes wait for it (review B8). */

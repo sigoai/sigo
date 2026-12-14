@@ -226,4 +226,62 @@ describe("useChatRequest", () => {
     expect(replyToRequest).toHaveBeenCalledOnce();
     await act(async () => finish({ status: "sent", agent: null }));
   });
+
+  test("a question the agent did not stop for shows while it works and is answered through the conversation (decision 0131)", async () => {
+    const asked: ConversationEntry[] = [
+      { id: "u1", kind: "user", text: "pick a color" },
+      {
+        id: "call_q1",
+        kind: "assistant",
+        text: "Which color?",
+        ask: {
+          question: "Which color?",
+          options: [
+            { label: "Red", keys: ["shift+left", "1"] },
+            { label: "Green", keys: ["shift+left", "2"] },
+          ],
+        },
+      },
+    ];
+    let finish: (outcome: "sent") => void = () => undefined;
+    const answer = vi.fn(() => new Promise<"sent">((resolve) => (finish = resolve)));
+    const hook = renderHook(
+      ({ current }: { current: InboxEntry }) =>
+        useChatRequest(client, current, undefined, true, asked, answer),
+      { initialProps: { current: entry("working") } },
+    );
+    expect(hook.result.current.request).toMatchObject({
+      question: "Which color?",
+      options: [
+        { key: "1", text: "Red" },
+        { key: "2", text: "Green" },
+        { key: "3", text: "Other reply…", opensTerminal: true },
+      ],
+    });
+    // How the hook answers is not something the card draws.
+    expect(hook.result.current.request).not.toHaveProperty("asked");
+    act(() => hook.result.current.onKey("2"));
+    act(() => hook.result.current.onKey("2"));
+    expect(answer).toHaveBeenCalledOnce();
+    expect(answer).toHaveBeenCalledWith("call_q1", ["shift+left", "2"]);
+    expect(replyToRequest).not.toHaveBeenCalled();
+    // Codex holds the answer until its next step, so the card leaves before the conversation shows it.
+    await act(async () => finish("sent"));
+    expect(hook.result.current.request).toBeUndefined();
+    expect(previewRequest).not.toHaveBeenCalled();
+  });
+
+  test("no card for such a question once the turn ended", () => {
+    const asked: ConversationEntry[] = [
+      {
+        id: "call_q1",
+        kind: "assistant",
+        text: "Which?",
+        ask: { question: "Which?", options: [] },
+      },
+    ];
+    const idle = { ...entry("working"), state: "done" as const };
+    const hook = renderHook(() => useChatRequest(client, idle, undefined, true, asked, vi.fn()));
+    expect(hook.result.current.request).toBeUndefined();
+  });
 });

@@ -391,12 +391,13 @@ export async function openMeasuredLocalChannel(
 export async function openMeasuredRelayChannel(
   target: EnvironmentTarget,
   device: TestDevice,
-  session: TestEnvironmentChannel,
+  _session?: TestEnvironmentChannel,
 ): Promise<MeasuredRecordsChannel> {
+  // Always open a fresh Secure channel for the trusted device so restarts between scenarios never reuse a closed session.
   const tunnel = await openTestStream(
     target,
     device,
-    session,
+    null,
     TERMINAL_RECORDS_PATH,
     "interactive-terminal",
   );

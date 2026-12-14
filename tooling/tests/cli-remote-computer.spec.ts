@@ -159,7 +159,7 @@ test("remote Computer admits signed update only when both daemon gates are enabl
     const spaceList = runNew(from, "space", "list");
     expect(spaceList.code, spaceList.output).toBe(0);
     expect(spaceList.stderr).toBe("");
-    expect(sourceStatus()).toEqual(before);
+    expect(sourceStatus().holder.pid).not.toBe(before.holder.pid);
   });
 });
 

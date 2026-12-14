@@ -72,6 +72,8 @@ export function fakeCore(
   between?: () => Promise<void>,
   /** When true, input bytes written after takeover are echoed back verbatim as that terminal's output. */
   echoes = false,
+  /** Core PTY instance identity reported to observe routes. */
+  routeIdentity: { readonly pid: number; readonly createdMs: number } = { pid: 41, createdMs: 7 },
 ): {
   written: { address: string; command: string }[];
   released: string[];
@@ -125,7 +127,13 @@ export function fakeCore(
     async *observe(address, signal, onRoute, options) {
       history.push({ address, lines: options?.history });
       try {
-        onRoute?.({ socket: "/core.sock", coreId: "core-1", address, pid: 41, createdMs: 7 });
+        onRoute?.({
+          socket: "/core.sock",
+          coreId: "core-1",
+          address,
+          pid: routeIdentity.pid,
+          createdMs: routeIdentity.createdMs,
+        });
         yield { kind: "resize", cols: 80, rows: 24 };
         for (const data of outputs[address] ?? []) {
           yield { kind: "data", data };
@@ -137,8 +145,15 @@ export function fakeCore(
         released.push(address);
       }
     },
-    async openActive(address, grid, signal) {
+    async openActive(address, grid, signal, onRoute) {
       await held.get(address);
+      onRoute?.({
+        socket: "/core.sock",
+        coreId: "core-1",
+        address,
+        pid: routeIdentity.pid,
+        createdMs: routeIdentity.createdMs,
+      });
       written.push({ address, command: `resize ${grid.cols}x${grid.rows}` });
       return {
         send(command) {
@@ -149,7 +164,7 @@ export function fakeCore(
               command.kind === "data" || command.kind === "automatic"
                 ? `${command.kind} ${Buffer.from(command.data).toString("hex")}`
                 : command.kind === "facts"
-                  ? `facts ${command.cell.join("x")}`
+                  ? `facts ${JSON.stringify(command.display)}`
                   : `resize ${command.cols}x${command.rows}`,
           });
           if (command.kind === "data") command.onWritten?.(DIAGNOSTIC_WRITE_TIME);

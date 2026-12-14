@@ -16,6 +16,7 @@ export {
   type DurableObjectSqlCursor,
   type DurableObjectSqliteStorage,
   type DurableObjectSqlValue,
+  type MigrationProgressEvent,
   type MigrationReport,
   type NamespaceMigrationSet,
   type RunNamespaceMigrationsOptions,

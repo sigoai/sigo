@@ -173,23 +173,33 @@ export type PaneChatAgent = Pick<
 export function PaneChatBody({
   state,
   offlineEntries,
+  connecting = false,
   request,
   activity,
   files,
   agent,
   agentName,
+  agentApp,
+  where,
   usage,
   onTerminal,
   onRetry,
 }: {
   readonly state: ConversationState;
+  /** The last known messages, shown read-only until the live conversation opens (SIGO-761). */
   readonly offlineEntries?: readonly ConversationEntry[] | undefined;
+  /** The live conversation is only connecting: the loading skeleton shows, not the last known messages. */
+  readonly connecting?: boolean | undefined;
   readonly request: ChatRequestState;
   readonly activity?: ChatActivity | undefined;
   readonly files?: PaneChatFiles | undefined;
   readonly agent: PaneChatAgent;
   /** The agent named in the composer (`chatAgentName`). */
   readonly agentName?: string | undefined;
+  /** The agent's identifier as core reports it (`status.app`), for its mark when no conversation has started. */
+  readonly agentApp?: string | null | undefined;
+  /** The terminal's folder and branch, said when no conversation has started. */
+  readonly where?: string | undefined;
   /** The agent's limits for the ring under the composer (`useChatUsage`). */
   readonly usage?: ChatUsage | undefined;
   readonly onTerminal: () => void;
@@ -208,35 +218,25 @@ export function PaneChatBody({
     free: !activity && !request.request && state.status === "open",
     turn: state.status === "open" ? state.entries.at(-1)?.id : undefined,
   });
-  if (offlineEntries)
-    return (
-      <section
-        className="flex h-full flex-col gap-3 overflow-y-auto p-4"
-        data-slot="chat-offline-snapshot"
-      >
-        <p className="text-sm text-fg-muted" role="status">
-          Showing last known messages. This snapshot is not live.
-        </p>
-        {offlineEntries.map(
-          (entry) =>
-            "text" in entry && (
-              <p key={entry.id} className="text-sm break-words whitespace-pre-wrap">
-                {entry.text}
-              </p>
-            ),
-        )}
-      </section>
-    );
-  return (
+  // While connecting, the skeleton shows (decision 0091). Only a conversation that cannot be followed falls back to the
+  // last known messages, read-only and without the live row.
+  const snapshot = state.status === "open" || connecting ? undefined : offlineEntries;
+  const thread = (
     <ChatThread
+      // A fresh list when the live conversation replaces the snapshot, so it opens at the latest like any open.
+      key={snapshot ? "snapshot" : "live"}
       bare
       // While the agent works or waits on the user, the current turn keeps its steps in view (decision 0102).
       entries={
-        state.status === "open"
-          ? toChatEntries(state.entries, activity != null || request.request != null)
-          : []
+        snapshot
+          ? toChatEntries(snapshot)
+          : state.status === "open"
+            ? toChatEntries(state.entries, activity != null || request.request != null)
+            : []
       }
-      {...threadStatus(state, onRetry)}
+      {...(snapshot ? {} : threadStatus(state, onRetry))}
+      agent={agentApp}
+      where={where}
       renderMarkdown={(text) => (
         <MarkdownContent
           path=""
@@ -273,15 +273,33 @@ export function PaneChatBody({
       }
       request={request.request}
       activity={
-        activity && state.status === "open"
-          ? { ...activity, step: chatStep(state.entries) }
-          : activity
+        snapshot
+          ? undefined
+          : activity && state.status === "open"
+            ? { ...activity, step: chatStep(state.entries) }
+            : activity
       }
       tasksFolded={agent.tasksFolded}
       onTasksFolded={agent.setTasksFolded}
-      onSend={(text) => sendMessage(agent.send, text)}
+      // A snapshot is read-only: no composer until the live conversation opens.
+      onSend={snapshot ? undefined : (text) => sendMessage(agent.send, text)}
       onKey={request.onKey}
       onTerminal={onTerminal}
     />
+  );
+  if (!snapshot) return thread;
+  // The live conversation cannot be followed (offline Computer, closed, unavailable, failed): say what is shown. The
+  // thread is `h-full min-h-0`, so it shrinks to make room for the line.
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      {thread}
+      <p
+        role="status"
+        data-slot="chat-offline-snapshot"
+        className="mx-auto w-full max-w-180 shrink-0 px-5 pb-3 text-caption text-fg-subtle"
+      >
+        Showing last known messages. This snapshot is not live.
+      </p>
+    </div>
   );
 }

@@ -72,7 +72,12 @@ export const SHORTCUT_COMMAND_COPY: Readonly<
   settings: ["Settings", "Current client", "Requires an open workbench"],
   "keyboard-settings": ["Keyboard shortcuts", "Current client", "Requires an open workbench"],
   "toggle-sidebar": ["Collapse sidebar", "Current workbench", "Requires a sidebar"],
-  "toggle-files": ["Files", "Current workbench", "Requires an open workbench"],
+  "toggle-right-panel": [
+    "Toggle right panel",
+    "Current workbench",
+    "Requires a view with a right panel",
+  ],
+  "toggle-files": ["Files", "Current Space", "Requires an active Space"],
   "toggle-scratch": ["Toggle Scratch", "Current workbench", "Requires an open workbench"],
   "next-attention": ["Next needing you", "Current Inbox", "Requires another terminal in Needs you"],
   copy: ["Copy terminal selection", "Current terminal", "Requires a selection"],
@@ -139,9 +144,20 @@ export function bindingScopeLabel(id: ShortcutId): string {
   return BINDING_SCOPE_LABELS[DESKTOP_DEFAULTS[id][0]];
 }
 
+export type ActiveRightRailProfile = "files" | "bot-home";
+export type RightRailProfile = ActiveRightRailProfile | "none";
+export type RightPanelSurface = RightRailProfile;
+
 /** State-dependent title of the `toggle-sidebar` Command. */
 export function sidebarCommandTitle(collapsed: boolean): string {
   return collapsed ? "Expand sidebar" : "Collapse sidebar";
+}
+
+/** State-dependent title of the `toggle-right-panel` Command. */
+export function rightPanelCommandTitle(surface: RightPanelSurface, open: boolean): string {
+  if (surface === "files") return open ? "Hide files" : "Show files";
+  if (surface === "bot-home") return open ? "Hide Bot home" : "Show Bot home";
+  return SHORTCUT_COMMAND_COPY["toggle-right-panel"][0];
 }
 
 const VIEW_MENU = new Set<ShortcutId>([
@@ -149,6 +165,7 @@ const VIEW_MENU = new Set<ShortcutId>([
   "search-commands",
   "search-spaces",
   "toggle-sidebar",
+  "toggle-right-panel",
   "toggle-files",
   "toggle-scratch",
 ]);

@@ -45,7 +45,7 @@ export function TaskDeletedView({
       data-slot="task-deleted-view"
       className="flex min-h-0 flex-1 flex-col overflow-hidden bg-surface-card"
     >
-      <header className="flex h-11 flex-none items-center gap-2 pr-3 pl-4">
+      <header data-slot="task-header" className="flex h-11 flex-none items-center gap-2 pr-3 pl-4">
         <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-body text-fg-subtle">
           <button
             type="button"

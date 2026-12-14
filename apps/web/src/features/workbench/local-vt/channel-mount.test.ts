@@ -469,6 +469,32 @@ test("query answers and cell pixels wait for a revision-2 Host daemon (SIGO-353)
   ).toEqual(["18x36", "reply", "20x40", "20x40"]);
 });
 
+test("colors wait for a revision-7 Host daemon, go once per value, and again on a fresh stream", () => {
+  const { mount, sent, channel } = setup({ revision: 6 });
+  const dark = { fg: 0xededef, bg: 0x1d1d23, cursor: 0xededef };
+  const light = { fg: 0x18181b, bg: 0xf9f9fa, cursor: 0x18181b };
+  const colors = () => sent.filter((record) => record.kind === "colors");
+  mount.open();
+  mount.setCell(18, 36);
+  mount.setColors(dark);
+  // A revision-6 Host daemon decodes strictly: it gets the cell but never a colors record.
+  expect(sent.filter((record) => record.kind === "cell")).toHaveLength(1);
+  expect(colors()).toEqual([]);
+
+  channel.revision = 7;
+  mount.negotiated();
+  mount.setColors({ ...dark });
+  mount.setColors(light);
+  mount.open();
+  expect(colors()).toEqual([
+    { kind: "colors", mountId: 7, ...dark },
+    { kind: "colors", mountId: 7, ...light },
+    { kind: "colors", mountId: 7, ...light },
+  ]);
+  // The fresh stream also gets the cell again, after its mount record.
+  expect(sent.slice(-3).map((record) => record.kind)).toEqual(["mount", "cell", "colors"]);
+});
+
 test.each([
   { revision: 3, local: true, timed: true },
   { revision: 2, local: true, timed: false },
@@ -709,16 +735,34 @@ test.each([
   },
 );
 
-test("snapshot fallback clears the client screen and refuses keys queued for its predecessor", () => {
-  const { mount, control, inputs, posted } = setup({ revision: 5 });
-  mount.size(80, 24);
-  mount.resumeStarted({ id: "old", offset: 0, snapshot: true });
-  expect(mount.disconnect()).toBe(true);
-  mount.input(bytes("old terminal"));
-  expect(mount.resumeStarted({ id: "new", offset: 0, snapshot: true })).toBe(true);
-  control("none", 1);
-  expect(inputs()).toEqual([]);
-  expect(posted).toContainEqual({ t: "reconnectInput", mountId: 7, reason: "changed" });
+test("snapshot fallback clears the client screen, sends guarded take, and flushes or rejects queued keys by server verdict", () => {
+  // Full daemon restart onto exact original PTY: snapshot fallback resets screen and flushes queued unsent keys after guarded take succeeds.
+  const recovered = setup({ revision: 5 });
+  recovered.mount.size(80, 24);
+  recovered.mount.resumeStarted({ id: "old", offset: 0, snapshot: true });
+  expect(recovered.mount.disconnect()).toBe(true);
+  recovered.mount.input(bytes("after-restart"));
+  expect(recovered.mount.resumeStarted({ id: "new", offset: 0, snapshot: true })).toBe(true);
+  recovered.control("none", 1);
+  const resumeTake = recovered.sent.at(-1);
+  expect(resumeTake).toMatchObject({ kind: "take", resume: true, cols: 80, rows: 24 });
+  if (resumeTake?.kind !== "take") throw new Error("Missing guarded resume take");
+  recovered.control("self", 2, { takeId: resumeTake.takeId, take: "taken" });
+  expect(recovered.inputs()).toEqual(["2:after-restart"]);
+
+  // Replaced PTY or expired replay window: server refuses guarded take with conflict, client drops queued keys.
+  const refused = setup({ revision: 5 });
+  refused.mount.size(80, 24);
+  refused.mount.resumeStarted({ id: "old", offset: 0, snapshot: true });
+  expect(refused.mount.disconnect()).toBe(true);
+  refused.mount.input(bytes("old terminal"));
+  expect(refused.mount.resumeStarted({ id: "new", offset: 0, snapshot: true })).toBe(true);
+  refused.control("none", 1);
+  const conflictTake = refused.sent.at(-1);
+  if (conflictTake?.kind !== "take") throw new Error("Missing guarded conflict take");
+  refused.control("none", 1, { takeId: conflictTake.takeId, take: "conflict" });
+  expect(refused.inputs()).toEqual([]);
+  expect(refused.posted).toContainEqual({ t: "reconnectInput", mountId: 7, reason: "changed" });
 });
 
 test("disconnect reports a missing receipt and refuses to replay an incomplete command", () => {

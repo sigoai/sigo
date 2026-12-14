@@ -1,5 +1,6 @@
 import {
   BotAvatar,
+  BrandMark,
   FlatTabsList,
   Tabs,
   TabsContent,
@@ -73,8 +74,23 @@ function BotAvatarGallery() {
   );
 }
 
+function BrandMarkGallery() {
+  return (
+    <GalleryState title="Model providers and connected services" code="BrandMark">
+      <div className="flex items-center gap-3 text-fg">
+        {(["anthropic", "openai", "gemini", "github", "linear", "sentry", "slack"] as const).map(
+          (brand) => (
+            <BrandMark key={brand} brand={brand} />
+          ),
+        )}
+      </div>
+    </GalleryState>
+  );
+}
+
 export const layoutTabEntries = {
   "bot-avatar": { covers: [BotAvatar], render: BotAvatarGallery },
+  "brand-mark": { covers: [BrandMark], render: BrandMarkGallery },
   tabs: {
     covers: [Tabs, TabsContent, TabsList, TabsTrigger, FlatTabsList],
     render: TabsGallery,

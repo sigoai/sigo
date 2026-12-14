@@ -1,13 +1,15 @@
 import type { TerminalDirectory } from "@sigo/terminals/contract";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, type QueryClient } from "@tanstack/react-query";
 import { useMatch, useRouter } from "@tanstack/react-router";
-import { useLayoutEffect } from "react";
+import { useLayoutEffect, useRef } from "react";
 
 import { botFromParams, BOT_ROUTE } from "../bots/bot-links.ts";
 import type { RemoteRefusal } from "../environment/remote-access.ts";
+import { environmentQuery } from "../environment/use-environment.ts";
 import { layoutQuery } from "./layout-api.ts";
 import { layoutReadable } from "./layout-status.ts";
 import { resolveSpaceSelection, type SpaceSelection } from "./space-selection.ts";
+import type { useWindowScene, WindowSceneTarget } from "./window-scene.ts";
 import { useWorkbench } from "./workbench-context.ts";
 import { workbenchLink, workbenchSearchSchema } from "./workbench-links.ts";
 import type { WorkbenchPeekState, WorkbenchStores } from "./workbench-stores.tsx";
@@ -111,4 +113,44 @@ export function useCurrentBot() {
     environmentId: parsed?.environmentId,
     botId: parsed?.botId,
   };
+}
+
+/** Direct-entry targets in a new window (shared links or modified-click tabs) run window handoff once when visible. */
+export function useInitialSceneHandoff({
+  initial,
+  initialLive,
+  phase,
+  windowScene,
+  cache,
+}: {
+  readonly initial: WindowSceneTarget | undefined;
+  readonly initialLive: boolean;
+  readonly phase: string;
+  readonly windowScene: ReturnType<typeof useWindowScene>;
+  readonly cache: QueryClient;
+}): void {
+  const { client, host } = useWorkbench();
+  const entered = useRef(false);
+  useLayoutEffect(() => {
+    if (!initial || !initialLive || entered.current || phase !== "idle") return;
+    // Modified-click tabs may open in the background: wait until the page is visible before moving focus.
+    function start() {
+      if (!initial || document.hidden || entered.current) return;
+      entered.current = true;
+      const target = initial;
+      void windowScene.open({
+        resolve(signal, retry) {
+          if (!retry) return target;
+          return cache.fetchQuery(environmentQuery(client, host, "terminals")).then(() => {
+            signal.throwIfAborted();
+            return target;
+          });
+        },
+        navigate: async () => {},
+      });
+    }
+    start();
+    document.addEventListener("visibilitychange", start);
+    return () => document.removeEventListener("visibilitychange", start);
+  }, [initial, initialLive, phase, windowScene, client, cache, host]);
 }

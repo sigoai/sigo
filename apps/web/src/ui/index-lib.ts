@@ -25,6 +25,7 @@ export type {
 } from "./lib/number-input.ts";
 export { thinScrollPointer } from "./lib/thin-scroll.ts";
 export { cn } from "./lib/utils.ts";
+export { INSET_GROUP_CLASS, INSET_GROUP_DIVIDER_CLASS } from "./lib/inset-group.ts";
 export { relativeElapsed, waitedLabel } from "./lib/waited.ts";
 export type { RelativeElapsed } from "./lib/waited.ts";
 export { keepOpenOnToastInteraction, TOASTER_SELECTOR } from "./lib/toast-layer.ts";

@@ -1,4 +1,5 @@
 // Settings native page headers and subpage list rows.
+import type { TerminalReference } from "@sigo/terminals/contract";
 import { StyleSheet } from "react-native";
 import { ScreenStackItem } from "react-native-screens";
 
@@ -53,7 +54,7 @@ export function subpageHeader(
             : "Key bar";
   return {
     title,
-    titleMode: "standard",
+    titleMode: subpage === "models" ? "large" : "standard",
     backTitle: subpage === "device-confirm" ? "Account" : "Settings",
     right: [
       {
@@ -77,6 +78,7 @@ export function SettingsSubpageItem({
   currentPlan,
   surfaceStyle,
   onConfirmDevice,
+  onOpenTerminal,
   onSignOut,
   onDeleteAccount,
   onBack,
@@ -89,6 +91,7 @@ export function SettingsSubpageItem({
   readonly currentPlan: "free" | "pro" | "max";
   readonly surfaceStyle: { readonly backgroundColor: string };
   readonly onConfirmDevice: () => void;
+  readonly onOpenTerminal?: ((reference: TerminalReference, title?: string) => void) | undefined;
   readonly onSignOut?: (() => void) | undefined;
   readonly onDeleteAccount?: (() => Promise<void>) | undefined;
   readonly onBack: () => void;
@@ -160,7 +163,12 @@ export function SettingsSubpageItem({
       ) : subpage === "plan" ? (
         <PaywallScreen currentPlan={currentPlan} onDone={onBack} scrollProps={scrollProps} />
       ) : subpage === "models" ? (
-        <ModelsScreen service={service} computers={computers} scrollProps={scrollProps} />
+        <ModelsScreen
+          service={service}
+          computers={computers}
+          scrollProps={scrollProps}
+          onOpenTerminal={onOpenTerminal}
+        />
       ) : (
         <KeyBarSettingsScreen scrollProps={scrollProps} />
       )}

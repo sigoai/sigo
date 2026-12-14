@@ -7,7 +7,8 @@ import release from "sigo:release";
 import shim from "sigo:shim" with { type: "text" };
 import archive from "sigo:workbench" with { type: "file" };
 
-import { runCompletion } from "../src/completion.ts";
+import { cliStateDirectory, runCompletion } from "../src/completion.ts";
+import { INTERNAL_CUTOVER_ARGUMENT, INTERNAL_MIGRATE_ARGUMENT } from "../src/internal-arguments.ts";
 
 async function stageWorkbench() {
   const directory = await mkdtemp(join(tmpdir(), "sigo-workbench-"));
@@ -39,6 +40,19 @@ async function runApplication(args) {
     openBotStore: openBunSqliteStore,
     stageWorkbench,
   };
+  if (args[0] === INTERNAL_MIGRATE_ARGUMENT) {
+    const { runInternalMigrationRehearsal } = await import("../src/runtime-migration-rehearsal.ts");
+    runInternalMigrationRehearsal(args.slice(1), runtime.openBotStore);
+    process.exit(0);
+  }
+  if (args[0] === INTERNAL_CUTOVER_ARGUMENT) {
+    const { runInternalRuntimeCutover } = await import("../src/update-command.ts");
+    await runInternalRuntimeCutover(args.slice(1), {
+      stateDirectory: cliStateDirectory(),
+      runtime,
+    });
+    process.exit(0);
+  }
   if (args[0] === INTERNAL_WORKER_ARGUMENT) {
     const { maybeRunHostWorker } = await import("@sigo/host-daemon/worker");
     await maybeRunHostWorker(args, {

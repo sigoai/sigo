@@ -466,3 +466,113 @@ test("Windows 标签直达接受 Shift 交付的数字，仅信任对应底键�
     Reflect.deleteProperty(navigator, "keyboard");
   }
 });
+
+test("toggle-right-panel routes Meta+Alt+b on Apple and Ctrl+Alt+b on Linux across Web workbench and terminal", () => {
+  for (const { label, userAgent, rightPanelPress } of [
+    {
+      label: "Apple Web",
+      userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/135.0.0.0",
+      // Real macOS Option+Cmd+B delivers "∫" for KeyB.
+      rightPanelPress: { key: "∫", code: "KeyB", metaKey: true, altKey: true },
+    },
+    {
+      label: "Linux Web",
+      userAgent: "Mozilla/5.0 (X11; Linux x86_64) Chrome/135.0.0.0",
+      rightPanelPress: { key: "b", code: "KeyB", ctrlKey: true, altKey: true },
+    },
+  ]) {
+    const ua = vi.spyOn(navigator, "userAgent", "get").mockReturnValue(userAgent);
+    const stop = startShortcuts(undefined);
+    const toggleRight = vi.fn();
+    function Surface({ profile }: { profile: "files" | "bot-home" | "none" }) {
+      useShortcut("toggle-right-panel", toggleRight, {
+        available: profile !== "none",
+        rightPanel: { surface: profile, open: false },
+      });
+      return (
+        <div>
+          <button type="button">Workbench area ({label})</button>
+          <textarea data-terminal-input-active aria-label="Terminal input" />
+        </div>
+      );
+    }
+    try {
+      const { getByRole, getByLabelText, rerender, unmount } = render(<Surface profile="files" />);
+      const area = getByRole("button", { name: `Workbench area (${label})` });
+      const terminal = getByLabelText("Terminal input");
+
+      area.focus();
+      expect(fireEvent.keyDown(area, rightPanelPress)).toBe(false);
+      expect(fireEvent.keyUp(area, rightPanelPress)).toBe(false);
+      expect(toggleRight).toHaveBeenCalledTimes(1);
+
+      terminal.focus();
+      expect(fireEvent.keyDown(terminal, rightPanelPress)).toBe(false);
+      expect(fireEvent.keyUp(terminal, rightPanelPress)).toBe(false);
+      expect(toggleRight).toHaveBeenCalledTimes(2);
+
+      // Bot surface: toggle-right-panel toggles Bot home.
+      rerender(<Surface profile="bot-home" />);
+      area.focus();
+      expect(fireEvent.keyDown(area, rightPanelPress)).toBe(false);
+      expect(fireEvent.keyUp(area, rightPanelPress)).toBe(false);
+      expect(toggleRight).toHaveBeenCalledTimes(3);
+
+      // None surface (Workspaces / noCore): toggle-right-panel is disabled and does not consume the key.
+      rerender(<Surface profile="none" />);
+      area.focus();
+      expect(fireEvent.keyDown(area, rightPanelPress)).toBe(true);
+      expect(toggleRight).toHaveBeenCalledTimes(3);
+      unmount();
+    } finally {
+      stop();
+      ua.mockRestore();
+    }
+  }
+});
+
+test("toggle-files (Cmd+Shift+E) runs only on Space views and never opens Files or Bot home on Bot or Workspaces views", () => {
+  const ua = vi
+    .spyOn(navigator, "userAgent", "get")
+    .mockReturnValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/135.0.0.0");
+  const stop = startShortcuts(undefined);
+  const toggleRight = vi.fn();
+  const toggleFiles = vi.fn();
+  const filesPress = { key: "E", code: "KeyE", metaKey: true, shiftKey: true };
+  function Surface({ profile }: { profile: "files" | "bot-home" | "none" }) {
+    useShortcut("toggle-right-panel", toggleRight, {
+      available: profile !== "none",
+      rightPanel: { surface: profile, open: false },
+    });
+    useShortcut("toggle-files", toggleFiles, {
+      available: profile === "files",
+    });
+    return <button type="button">Surface focus</button>;
+  }
+  try {
+    const { getByRole, rerender, unmount } = render(<Surface profile="files" />);
+    const area = getByRole("button", { name: "Surface focus" });
+
+    area.focus();
+    expect(fireEvent.keyDown(area, filesPress)).toBe(false);
+    expect(fireEvent.keyUp(area, filesPress)).toBe(false);
+    expect(toggleFiles).toHaveBeenCalledTimes(1);
+    expect(toggleRight).not.toHaveBeenCalled();
+
+    rerender(<Surface profile="bot-home" />);
+    area.focus();
+    expect(fireEvent.keyDown(area, filesPress)).toBe(true);
+    expect(toggleFiles).toHaveBeenCalledTimes(1);
+    expect(toggleRight).not.toHaveBeenCalled();
+
+    rerender(<Surface profile="none" />);
+    area.focus();
+    expect(fireEvent.keyDown(area, filesPress)).toBe(true);
+    expect(toggleFiles).toHaveBeenCalledTimes(1);
+    expect(toggleRight).not.toHaveBeenCalled();
+    unmount();
+  } finally {
+    stop();
+    ua.mockRestore();
+  }
+});

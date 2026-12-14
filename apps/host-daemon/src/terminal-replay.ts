@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes } from "node:crypto";
 
 import type { CoreObservationRoute } from "@sigo/environment/server";
 import type {
@@ -7,6 +7,7 @@ import type {
   TerminalResumeCursor,
 } from "@sigo/terminals/contract";
 import type { TerminalControl, TerminalStreamEvent } from "@sigo/terminals/server";
+import { z } from "zod";
 
 const RETAIN_MS = 30_000;
 const MAX_STREAMS = 128;
@@ -16,10 +17,61 @@ const MAX_EVENT_BYTES = 64 * 1024;
 
 interface ReplayAttachment extends TerminalResumeCursor {
   snapshot: boolean;
+  cursorId(): string;
   route(): CoreObservationRoute | undefined;
   allowsInput(): boolean;
   events: AsyncGenerator<TerminalStreamEvent>;
   release(retain: boolean): void;
+}
+
+interface ExpectedPtyIdentity {
+  readonly pid: number;
+  readonly createdMs: number;
+}
+
+interface ReplayCursorPayload {
+  readonly daemonId: string;
+  readonly streamId: string;
+  readonly pty?: ExpectedPtyIdentity;
+}
+
+const REPLAY_CURSOR_PREFIX = "v1.";
+
+const wireReplayCursorSchema = z.object({
+  d: z.string().min(1),
+  s: z.string().min(1),
+  p: z.number().int().nonnegative().optional(),
+  c: z.number().int().nonnegative().optional(),
+});
+
+function encodeReplayCursor(
+  daemonId: string,
+  streamId: string,
+  route: CoreObservationRoute | undefined,
+): string {
+  const payload = route
+    ? { d: daemonId, s: streamId, p: route.pid, c: route.createdMs }
+    : { d: daemonId, s: streamId };
+  return `${REPLAY_CURSOR_PREFIX}${Buffer.from(JSON.stringify(payload)).toString("base64url")}`;
+}
+
+function decodeReplayCursor(id: string): ReplayCursorPayload | undefined {
+  if (!id.startsWith(REPLAY_CURSOR_PREFIX)) return undefined;
+  let raw: unknown;
+  try {
+    raw = JSON.parse(Buffer.from(id.slice(REPLAY_CURSOR_PREFIX.length), "base64url").toString());
+  } catch {
+    return undefined;
+  }
+  const parsed = wireReplayCursorSchema.safeParse(raw);
+  if (!parsed.success) return undefined;
+  const { d: daemonId, s: streamId, p: pid, c: createdMs } = parsed.data;
+  if ((pid === undefined) !== (createdMs === undefined)) return undefined;
+  return {
+    daemonId,
+    streamId,
+    ...(pid !== undefined && createdMs !== undefined && { pty: { pid, createdMs } }),
+  };
 }
 
 interface Entry {
@@ -34,6 +86,7 @@ function sameTerminal(a: TerminalReference, b: TerminalReference) {
 
 /** Each resumable mount owns a reader of the daemon's shared core stream. A detached reader keeps draining for a bounded grace period. */
 export class TerminalReplay {
+  readonly #daemonId = randomBytes(8).toString("hex");
   readonly #streams = new Map<string, ReplayStream>();
 
   open(
@@ -44,7 +97,11 @@ export class TerminalReplay {
     cursor?: TerminalResumeCursor,
     initialGrid?: TerminalGrid,
   ): ReplayAttachment {
-    const previous = cursor && this.#streams.get(cursor.id);
+    const parsed = cursor ? decodeReplayCursor(cursor.id) : undefined;
+    const sameDaemon = parsed !== undefined && parsed.daemonId === this.#daemonId;
+    const previous = cursor
+      ? this.#streams.get(sameDaemon ? parsed.streamId : cursor.id)
+      : undefined;
     if (cursor && previous?.canResume(scope.output, reference, cursor.offset))
       return previous.attach(cursor.offset, false, scope.input);
     if (
@@ -61,12 +118,20 @@ export class TerminalReplay {
         }
       }
     }
-    const stream = new ReplayStream(control, reference, scope.output, history, initialGrid, (id) =>
-      this.#streams.delete(id),
+    const restartPtyIdentity: ExpectedPtyIdentity | undefined =
+      parsed && !sameDaemon ? parsed.pty : undefined;
+    const stream = new ReplayStream(
+      this.#daemonId,
+      control,
+      reference,
+      scope.output,
+      history,
+      initialGrid,
+      (id) => this.#streams.delete(id),
     );
     // At capacity, live viewers can still mount. Their streams are closed immediately when disconnected.
     if (this.#streams.size < MAX_STREAMS) this.#streams.set(stream.id, stream);
-    const opened = stream.attach(0, true, scope.input);
+    const opened = stream.attach(0, true, scope.input, restartPtyIdentity);
     return {
       ...opened,
       release: (retain: boolean) => opened.release(retain && this.#streams.has(stream.id)),
@@ -79,7 +144,8 @@ export class TerminalReplay {
 }
 
 class ReplayStream {
-  readonly id = randomUUID();
+  readonly #daemonId: string;
+  readonly id = randomBytes(8).toString("hex");
   readonly reference: TerminalReference;
   readonly scope: string;
   readonly #drop: (id: string) => void;
@@ -99,6 +165,7 @@ class ReplayStream {
   #error: unknown;
 
   constructor(
+    daemonId: string,
     control: TerminalControl,
     reference: TerminalReference,
     scope: string,
@@ -106,6 +173,7 @@ class ReplayStream {
     initialGrid: TerminalGrid | undefined,
     drop: (id: string) => void,
   ) {
+    this.#daemonId = daemonId;
     this.#control = control;
     this.reference = reference;
     this.scope = scope;
@@ -145,7 +213,12 @@ class ReplayStream {
     );
   }
 
-  attach(offset: number, snapshot: boolean, inputScope: string): ReplayAttachment {
+  attach(
+    offset: number,
+    snapshot: boolean,
+    inputScope: string,
+    restartPtyIdentity?: ExpectedPtyIdentity,
+  ): ReplayAttachment {
     clearTimeout(this.#timer);
     const index = snapshot
       ? 0
@@ -159,12 +232,26 @@ class ReplayStream {
       id: this.id,
       offset,
       snapshot,
+      cursorId: () => encodeReplayCursor(this.#daemonId, this.id, this.#route),
       route: () => this.#route,
-      allowsInput: () =>
-        !snapshot &&
-        !this.#done &&
-        this.#inputFence?.scope === inputScope &&
-        this.#inputFence.holder === this.#control.handlerSince(this.reference, 0),
+      allowsInput: () => {
+        if (this.#done) return false;
+        if (!snapshot) {
+          return (
+            this.#inputFence?.scope === inputScope &&
+            this.#inputFence.holder === this.#control.handlerSince(this.reference, 0)
+          );
+        }
+        // After a full Host daemon restart, allow a guarded resume take only when the PTY identity
+        // matches the client's previous cursor and no other client has taken control since boot.
+        return (
+          restartPtyIdentity !== undefined &&
+          this.#route !== undefined &&
+          this.#route.pid === restartPtyIdentity.pid &&
+          this.#route.createdMs === restartPtyIdentity.createdMs &&
+          this.#control.handlerSince(this.reference, 0) === null
+        );
+      },
       events: this.#read(
         offset,
         snapshot ? undefined : (entry?.grid ?? this.#grid),

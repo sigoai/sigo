@@ -12,12 +12,19 @@
 import type { FamilyPalette, Schemes } from "./primitives-helpers.ts";
 
 export { foregroundWash, mix, ref, type FamilyPalette } from "./primitives-helpers.ts";
+export {
+  TERMINAL,
+  TERMINAL_SCHEMES,
+  type AnsiPalette,
+  type TerminalPalette,
+} from "./primitives-terminal.ts";
 
 /** Desk / Web boards. */
 export const WEB: Schemes<
   FamilyPalette & {
     readonly sidebar: string;
     readonly popover: string;
+    readonly group: string;
     readonly selected: string;
     readonly hover: string;
     readonly primary: string;
@@ -30,6 +37,8 @@ export const WEB: Schemes<
     card: "#1D1D23",
     modal: "#1B1B20",
     popover: "#17171C",
+    // card + 8% toward foreground, as a literal: Chromium drops the hue of near-grey oklch mixes and renders them pink
+    group: "#2B2B31",
     foreground: "#EDEDEF",
     muted: "#A1A1AA",
     text3: "#8B8B95",
@@ -55,11 +64,12 @@ export const WEB: Schemes<
   light: {
     background: "#FFFFFF",
     sidebar: "#F7F7F8",
-    card: "#FFFFFF",
+    card: "#F9F9FA",
     modal: "#F1F1F3",
     popover: "#FFFFFF",
+    group: "#FFFFFF",
     foreground: "#18181B",
-    muted: "#52525B",
+    muted: "#3C4149",
     text3: "#5F5F69",
     hair: "rgba(0,0,0,0.07)",
     border: "rgba(0,0,0,0.1)",
@@ -83,12 +93,15 @@ export const WEB: Schemes<
 };
 
 /**
- * Pane-card scheme (MainCards board, docs/design/README.md pane cards): ground, two card surfaces, segmented controls,
- * and needs-you ring. Dark mode uses larger lightness steps between surfaces than light mode because drop shadows are invisible on dark, so depth relies on surface fills.
+ * Pane-card scheme (MainCards board, docs/design/README.md pane cards): ground, focused and unfocused pane surfaces,
+ * secondary recessed card surface, segmented controls, and needs-you ring. All mixes are pre-computed sRGB literals so
+ * neutral cold grays do not drift warm under oklch interpolation (decision 0138).
  * The card scheme is a cross-platform pane layout (Desktop, Web, iPad split), so mobile also emits these values.
  */
 export const CARD_SCHEME: Schemes<{
   readonly ground: string;
+  readonly pane: string;
+  readonly paneDim: string;
   readonly cardDim: string;
   readonly segBg: string;
   readonly segOn: string;
@@ -96,14 +109,22 @@ export const CARD_SCHEME: Schemes<{
 }> = {
   dark: {
     ground: "#050507",
+    pane: "#1D1D23",
+    // cardDim (#1A1A20) mixed 25% toward ground (#050507) in sRGB
+    paneDim: "#15151A",
     cardDim: "#1A1A20",
-    segBg: "rgba(255,255,255,0.05)",
-    segOn: "#2A2A32",
+    // Dark segmented controls: a recessed track and a lighter thumb, so the selection reads on card, group and ground
+    // without a shadow (decision 0059) while fg-muted on the thumb keeps 4.5:1.
+    segBg: "rgba(0,0,0,0.22)",
+    segOn: "#36363E",
     needsRing: "rgba(248,113,113,0.45)",
   },
   light: {
-    ground: "#E8E8EB",
-    cardDim: "#FBFBFC",
+    // Previous #EFEFF0 mixed 3% toward fg (#18181B) in sRGB so unfocused #F4F4F5 panes separate without a border
+    ground: "#E9E9EA",
+    pane: "#FFFFFF",
+    paneDim: "#F4F4F5",
+    cardDim: "#F4F4F5",
     segBg: "rgba(0,0,0,0.05)",
     segOn: "#FFFFFF",
     needsRing: "rgba(220,38,38,0.32)",
@@ -247,121 +268,6 @@ export const ANDROID: Schemes<FamilyPalette & { readonly onAccentDim: string }> 
     destructive: "#BA1A1A",
     destructiveForeground: "#FFFFFF",
     scrim: "rgba(0,0,0,0.32)",
-  },
-};
-
-/** Terminal canvas: shared across all three platforms, themed with appearance (Main / DeskStatePanes `--term-*`). */
-export const TERMINAL: Schemes<{
-  readonly background: string;
-  readonly foreground: string;
-  readonly dim: string;
-}> = {
-  dark: { background: "#0B0B0D", foreground: "#D4D4D9", dim: "#8A8A93" },
-  light: { background: "#FCFCFD", foreground: "#27272A", dim: "#6B6B75" },
-};
-
-/** 16 ANSI colors, ordered per SGR 30-37 / 90-97. */
-export type AnsiPalette = readonly [
-  black: string,
-  red: string,
-  green: string,
-  yellow: string,
-  blue: string,
-  magenta: string,
-  cyan: string,
-  white: string,
-  brightBlack: string,
-  brightRed: string,
-  brightGreen: string,
-  brightYellow: string,
-  brightBlue: string,
-  brightMagenta: string,
-  brightCyan: string,
-  brightWhite: string,
-];
-
-export interface TerminalPalette {
-  readonly background: string;
-  readonly foreground: string;
-  readonly dim: string;
-  readonly ansi: AnsiPalette;
-}
-
-/**
- * Desktop terminal schemes (DeskAppearance terminal colors). Background, foreground, dim, and ANSI green / amber come from the board card previews;
- * remaining ANSI colors are filled in at the same luminance to pass the contrast gate (foreground, dim, and chromatic ANSI >= 4.5:1 on each scheme background).
- * Sigo and Paper match the dark / light tiers of follow-theme `TERMINAL` (Paper uses `TERMINAL.light` #FCFCFD;
- * the board card wrote #FBFBFC, one step away, so we keep the existing cross-platform terminal background). Follow-theme is not a fourth scheme; see `terminalPalette`.
- */
-export const TERMINAL_SCHEMES: {
-  readonly sigo: TerminalPalette;
-  readonly contrast: TerminalPalette;
-  readonly paper: TerminalPalette;
-} = {
-  sigo: {
-    ...TERMINAL.dark,
-    ansi: [
-      "#2A2A30",
-      "#F07070",
-      "#45C07F",
-      "#F2A33A",
-      "#6FA3FF",
-      "#C98BF0",
-      "#4FC1D6",
-      "#D4D4D9",
-      TERMINAL.dark.dim,
-      "#FF9494",
-      "#6FD9A0",
-      "#FFC266",
-      "#98B9FF",
-      "#DDAAF7",
-      "#7DD8E8",
-      "#F4F4F6",
-    ],
-  },
-  contrast: {
-    background: "#000000",
-    foreground: "#FFFFFF",
-    dim: "#B5B5BD",
-    ansi: [
-      "#3F3F46",
-      "#FF7A7A",
-      "#5BE08F",
-      "#FFC266",
-      "#8AB4FF",
-      "#E59CFF",
-      "#6EE7F2",
-      "#E4E4E7",
-      "#B5B5BD",
-      "#FFA3A3",
-      "#8CF0B4",
-      "#FFD999",
-      "#B3CDFF",
-      "#F0C2FF",
-      "#A5F3FC",
-      "#FFFFFF",
-    ],
-  },
-  paper: {
-    ...TERMINAL.light,
-    ansi: [
-      "#27272A",
-      "#B91C1C",
-      "#15803D",
-      "#B45309",
-      "#1D4ED8",
-      "#A21CAF",
-      "#0E7490",
-      "#A1A1AA",
-      TERMINAL.light.dim,
-      "#991B1B",
-      "#166534",
-      "#92400E",
-      "#1E40AF",
-      "#86198F",
-      "#155E75",
-      "#D4D4D8",
-    ],
   },
 };
 

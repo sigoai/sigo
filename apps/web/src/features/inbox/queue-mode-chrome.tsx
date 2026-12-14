@@ -23,7 +23,10 @@ export function QueueProgressHeader({
   readonly onClose: () => void;
 }) {
   return (
-    <header className="flex h-11 w-full flex-none items-center gap-3 rounded-capsule bg-surface-popover pr-2 pl-4.5 shadow-rest ring-1 ring-line-hair">
+    <header
+      data-slot="queue-mode-header"
+      className="flex h-11 w-full flex-none items-center gap-3 rounded-capsule bg-surface-popover pr-2 pl-4.5 shadow-rest ring-1 ring-line-hair"
+    >
       <span className="text-body-lg font-semibold text-fg">Handle one by one</span>
       {totalCount > 0 && (
         <div

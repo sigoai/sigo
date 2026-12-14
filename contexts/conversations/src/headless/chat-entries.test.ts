@@ -100,6 +100,8 @@ describe("toChatEntries", () => {
       tool: "command" as const,
       name: "Bash",
       text: "pnpm check",
+      description: "Run the full check",
+      at: "2026-12-14T10:00:00.000Z",
     };
     const started = {
       id: "r1",
@@ -128,7 +130,9 @@ describe("toChatEntries", () => {
         status: "running",
         background: true,
         summary: "Running in the background",
+        backgroundTask: { description: "Run the full check", latest: "pnpm check" },
       });
+      expect(rowOf(chat)).not.toHaveProperty("backgroundTask.durationMs");
     });
 
     test("ends with its finish notice, or when the agent stops it", () => {
@@ -139,9 +143,15 @@ describe("toChatEntries", () => {
         tone: "failed" as const,
         midTurn: true,
         toolUseId: "t-c1",
+        at: "2026-12-14T10:08:12.000Z",
       };
       const failedRow = rowOf(toChatEntries([user, call, started, failed, answer]));
-      expect(failedRow).toMatchObject({ status: "failed", summary: failed.text });
+      // The strip times it from its call to the notice (decision 0136).
+      expect(failedRow).toMatchObject({
+        status: "failed",
+        summary: failed.text,
+        backgroundTask: { latest: failed.text, durationMs: 492_000 },
+      });
       const stop = {
         id: "c2",
         kind: "tool_call" as const,
@@ -154,6 +164,25 @@ describe("toChatEntries", () => {
       const stopped = toChatEntries([user, call, started, stop, answer]);
       expect(rowOf(stopped)).toMatchObject({ status: "interrupted", summary: "Stopped" });
       expect(stopped[1]).toMatchObject({ label: expect.not.stringContaining("running") });
+    });
+
+    test("a monitor is named by its description, its script under it (decision 0136)", () => {
+      const monitor = {
+        id: "c1",
+        kind: "tool_call" as const,
+        toolUseId: "t-c1",
+        tool: "other" as const,
+        name: "Monitor",
+        text: "Watch the gallery build",
+        input: [
+          { key: "description", value: "Watch the gallery build" },
+          { key: "command", value: "tail -f gallery.log\n| grep error" },
+        ],
+      };
+      expect(rowOf(toChatEntries([user, monitor, started], true))).toMatchObject({
+        label: "Monitor",
+        backgroundTask: { description: "Watch the gallery build", latest: "tail -f gallery.log" },
+      });
     });
 
     test("a monitor's event keeps what it saw as the notice's preview", () => {
@@ -431,6 +460,8 @@ describe("toChatEntries subagents", () => {
           type: "Review",
           task: "Check ChatThread against its board",
           meta: "2 tools · 20 s",
+          toolCount: 2,
+          durationMs: 20_000,
           status: "running",
           activity: { verb: "Bash", subject: "rg -n requestMode apps/web" },
           tools: [
@@ -537,6 +568,8 @@ describe("toChatEntries subagents", () => {
           agent: {
             status: "done",
             meta: "Background · 6 tools · 1 m 12 s",
+            toolCount: 6,
+            durationMs: 72_000,
             finished: { time: "12:48", notice: "f1" },
             result: "Board and code match.",
           },

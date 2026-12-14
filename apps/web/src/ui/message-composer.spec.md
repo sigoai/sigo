@@ -4,15 +4,16 @@ component: apps/web/src/ui/message-composer.tsx#MessageComposer
 
 # MessageComposer
 
-Floating capsule composer at the bottom of a bot conversation: leading `+` attach button, auto-growing input, trailing voice button, and solid circular send button. Design decision [0055](../../../../docs/design/decisions/0055-desktop-macos-native-style.md), shown at the bottom of [DeskBotChat](../../../../docs/design/DeskBotChat.dc.html) (the pane variant in [ChatThread](../../../../docs/design/ChatThread.dc.html) omits `+` and voice). Purely presentational: sending, attachments, and voice are handed to callbacks.
+Composer at the bottom of a Bot conversation, drawn like the session Chat's composer so the two read the same: one row in a floating box with a ghost `+`, the auto-growing input, and a solid circular Send. Shown at the bottom of [DeskBotChat](../../../../docs/design/DeskBotChat.dc.html) (ADR-0055); the box matches [ChatThread](../../../../docs/design/ChatThread.dc.html)'s (decision [0119](../../../../docs/design/decisions/0119-chat-composer-row-menus-live-row-and-edit-diffs.md)), and its classes are shared with [ChatComposer](./chat-composer.tsx) through `lib/composer-look.ts`. Purely presentational: sending, attachments, and the `+` menu are handed to callbacks.
 
 ## Structure
 
-- Root: horizontal flex, min height 48, radius 24 (`radius-bubble`: full capsule on one line, fixed 24px radius when multiline), `surface-popover` (`surface-float` on Web) with `elevation-rest` and 0.5px `line-hair` border; padding 6 / 6 / 6 / 10, item gap 8.
-- Leading `+` (shown when `onAttach` is passed): 36px circle, `fill-regular` fill, `fg-muted` icon.
-- Textarea: starts at one line, grows up to 160px, `body-lg` size, `fg-subtle` placeholder.
-- Voice button (shown when `onVoice` is passed): same geometry and fill as `+`.
-- Send button: 36px solid circle, `fill-primary` fill, `fg-on-primary` upward arrow.
+- Root: one row, `align-items: flex-end`, gap 4, padding 6, `radius-card`, `surface-popover` (`surface-float` on Web) with `elevation-rest` and a 0.5px `line-hair` ring. `+` and Send stay on the draft's last line as it grows.
+- Leading `+` (shown when `actions` or `onAttach` is passed): 28px ghost circle (`radius-capsule`, no fill, `fg-muted` 16px icon, 2px vertical margin), `fill-hover` on hover and while its menu is open.
+- Textarea: in a label padded 4; starts at one line, 15 / 24 (`body-xl`), grows up to eight lines, `fg-subtle` placeholder.
+- Send button: 32px solid circle, `fill-primary` fill, `fg-on-primary` upward arrow; `fill-faint` with `fg-disabled` while `sendDisabled`. While the Bot works (`onStop`) and the draft is blank, the slot is Stop: the same circle with a filled square, a spinner while `stopping`.
+
+The Bot chat's bottom stack around it is the reading column: at most 720 wide, padding 10 / 12 / 12, gap 8.
 
 ## Variants
 
@@ -26,32 +27,33 @@ When disabled, textarea and all buttons disable at 50% opacity. Clicking Send or
 
 ## Props mapping
 
-| Board            | Code          | Notes                                    |
-| ---------------- | ------------- | ---------------------------------------- |
-| Placeholder copy | `placeholder` | Supplied by caller (e.g. `Message Iris`) |
-| Attach button    | `onAttach`    | Omitted hides the leading `+` button     |
-| Voice button     | `onVoice`     | Omitted hides the microphone button      |
-| Send button      | `onSend`      | Receives trimmed draft text              |
+| Board            | Code           | Notes                                                                        |
+| ---------------- | -------------- | ---------------------------------------------------------------------------- |
+| Placeholder copy | `placeholder`  | Supplied by caller (e.g. `Message Iris`)                                     |
+| `+` menu         | `actions`      | Menu items; `onAttach` instead for a direct attach action; neither hides `+` |
+| Send button      | `onSend`       | Receives trimmed draft text                                                  |
+| `sendDisabled`   | `sendDisabled` | The model is not ready: the draft stays editable, Send does not send         |
 
-Code also accepts `label` (visually hidden accessible label).
+Code also accepts `label` (visually hidden accessible label), controlled `value` / `onValueChange`, and `onStop` / `stopping`.
 
 ## Tokens
 
-- `surface-popover`: capsule fill
-- `elevation-rest`: capsule shadow
-- `line-hair`: capsule 0.5px hairline border
-- `fill-regular`: circular icon button fill
-- `fill-strong`: circular icon button hover fill
+- `surface-popover`: box fill
+- `elevation-rest`: box shadow
+- `line-hair`: box 0.5px ring
+- `radius-card`: box corners
+- `fill-hover`: `+` hover fill
 - `fill-primary`: send button fill
 - `fg-on-primary`: send arrow color
+- `fill-faint` / `fg-disabled`: send button while `sendDisabled`
 - `fg`: input text
-- `fg-muted`: icon color
+- `fg-muted`: `+` icon
 - `fg-subtle`: placeholder text
 - `line-focus`: keyboard focus ring
 
 ## Accessibility
 
-Textarea has a visually hidden `label` (`label` prop); buttons declare `aria-label` (`Add attachment`, `Hold to speak`, `Send`) with `aria-hidden` icons. `⏎` sends, `⇧⏎` inserts a newline, and IME composition `Enter` only commits candidates.
+Textarea has a visually hidden `label` (`label` prop); buttons declare `aria-label` (`Message actions` or `Add attachment`, `Send`, `Stop`) with `aria-hidden` icons. `⏎` sends, `⇧⏎` inserts a newline, and IME composition `Enter` only commits candidates.
 
 ## Do not
 
@@ -61,4 +63,4 @@ Textarea has a visually hidden `label` (`label` prop); buttons declare `aria-lab
 
 ## Deviations
 
-The board uses 15px input text; code uses the nearest scale step `body-lg` (14px).
+None.

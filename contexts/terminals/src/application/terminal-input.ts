@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import { CoreRpcError, isWriteOutcomeUnknown, type CoreSessions } from "@sigo/environment/server";
 
@@ -21,6 +22,12 @@ import {
   type TerminalObservers,
 } from "./terminal-control-types.ts";
 import type { TerminalStreamLease } from "./terminal-streams.ts";
+
+/**
+ * Pause between the keys of an answer, so the program draws what one opened before the next: Codex 0.177 takes a digit
+ * only on an option it has drawn, and ignored one sent in the same write as the Shift+Left that opened its panel.
+ */
+const ANSWER_KEY_PAUSE_MS = 250;
 
 export interface TerminalInputOptions {
   coreSessions: CoreSessions;
@@ -118,6 +125,45 @@ export class TerminalInputController {
       return "unavailable";
     }
     this.credit(reference, holder);
+    return "sent";
+  }
+
+  /**
+   * Presses named `keys` one after another to answer a question the agent asked at `since` (ms) without stopping for
+   * it (decision 0131). Refused as `stale` when anyone typed into the terminal through Sigo since it was asked, or when
+   * `open` says it closed before a key; like `send`, it never resizes the PTY, and any key that went in credits `holder`.
+   */
+  async answerQuestion(
+    reference: TerminalReference,
+    holder: ControlHolder,
+    keys: readonly string[],
+    since: number,
+    open: () => Promise<boolean>,
+    signal: AbortSignal,
+  ): Promise<"sent" | "stale" | "unavailable" | "unknown"> {
+    const key = targetKey(reference);
+    const previous = this.records.get(key);
+    if ((previous?.at ?? Number.NEGATIVE_INFINITY) >= since) return "stale";
+    // Claimed before the first key, as a Quick reply is, so an answer racing this one from another device is stale.
+    recordHandler(this.records, key, { holder, at: Date.now(), input: null });
+    let pressed = 0;
+    try {
+      const core = await findLiveTerminal(this.coreSessions, this.environmentId, reference, signal);
+      for (const key of keys) {
+        if (pressed > 0) await sleep(ANSWER_KEY_PAUSE_MS, undefined, { signal });
+        if (!(await open())) return "stale";
+        await core.input(reference.address, { keys: [key] }, signal);
+        pressed += 1;
+      }
+    } catch (error) {
+      if (isWriteOutcomeUnknown(error)) return "unknown";
+      if (!isTerminalUnavailable(error)) throw error;
+      return "unavailable";
+    } finally {
+      if (pressed > 0) this.credit(reference, holder);
+      else if (previous) recordHandler(this.records, key, previous);
+      else this.records.delete(key);
+    }
     return "sent";
   }
 

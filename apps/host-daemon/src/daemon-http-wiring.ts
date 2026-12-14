@@ -16,8 +16,7 @@ import {
 import type { Carrier } from "@sigo/secure-channel";
 import type { ScratchTerminals, TerminalControl } from "@sigo/terminals/server";
 
-import { AccessUnavailable, type AccessAuthority } from "./access-authority.ts";
-import type { AccessSupervisor } from "./access-supervisor.ts";
+import type { AccessAuthority } from "./access-authority.ts";
 import type { AgentLimitsReader } from "./agent-limits.ts";
 import { cliTerminalRelayChannel } from "./cli-terminal-relay.ts";
 import {
@@ -40,7 +39,6 @@ import type { RuntimeSupervisor } from "./runtime-supervisor.ts";
 import { createChannelAcceptor } from "./secure-channel.ts";
 import type { StreamChannelRegistration } from "./stream-socket.ts";
 import { channelUpgradeLimit, handleChannelUpgrade, handleStreamUpgrade } from "./stream-socket.ts";
-import type { StreamsSupervisor } from "./streams-supervisor.ts";
 import type { TerminalDataChannels } from "./terminal-data-channel.ts";
 import { terminalRecordsChannel } from "./terminal-records-socket.ts";
 import type { TerminalReruns } from "./terminal-rerun.ts";
@@ -60,8 +58,7 @@ export interface DaemonHttpWiringOptions {
   readonly shutdown: AbortSignal;
   readonly log: (message: string) => void;
   readonly access: AccessAuthority;
-  readonly accessSupervisor: AccessSupervisor | undefined;
-  readonly localAccess: Access | undefined;
+  readonly localAccess: Access;
   readonly directExpo: boolean;
   readonly notifications: Notifications;
   readonly inboxWithHandoff: Parameters<OperationApprovals["attach"]>[0];
@@ -86,7 +83,6 @@ export interface DaemonHttpWiringOptions {
   readonly dataChannels: TerminalDataChannels;
   readonly filesChannels: FilesChannels;
   readonly conversationsChannels: ConversationsChannels;
-  readonly streamsSupervisor: StreamsSupervisor | undefined;
   readonly allowTerminalWrites: () => boolean;
   readonly loadLivePreview: () => Promise<LivePreviewBroker>;
   readonly loadSubsystems: (needs: readonly import("./http.ts").LazySubsystem[]) => Promise<void>;
@@ -129,7 +125,6 @@ export function createDaemonHttpWiring(deps: DaemonHttpWiringOptions): DaemonHtt
     notifications,
     log,
     access,
-    accessSupervisor,
     localAccess,
     directExpo,
     inboxWithHandoff,
@@ -152,7 +147,6 @@ export function createDaemonHttpWiring(deps: DaemonHttpWiringOptions): DaemonHtt
     dataChannels,
     filesChannels,
     conversationsChannels,
-    streamsSupervisor,
     allowTerminalWrites,
     loadLivePreview,
     loadSubsystems,
@@ -177,10 +171,7 @@ export function createDaemonHttpWiring(deps: DaemonHttpWiringOptions): DaemonHtt
     log,
     port: () => deps.local.port,
     origin: () => deps.local.origin,
-    protocol: () => ({
-      ...protocol,
-      appVersion: streamsSupervisor?.appVersion ?? protocol.appVersion,
-    }),
+    protocol: () => protocol,
     getRuntimeSupervisor,
     loadLivePreview,
     lazySubsystemsFor,
@@ -189,8 +180,6 @@ export function createDaemonHttpWiring(deps: DaemonHttpWiringOptions): DaemonHtt
       access,
       notifications,
       registerChannelPush(deviceId, registration) {
-        if (accessSupervisor) return accessSupervisor.registerChannelPush(deviceId, registration);
-        if (!localAccess) throw new AccessUnavailable();
         const registered = localAccess.registerChannelNotificationDevice(
           deviceId,
           (database, device) =>
@@ -323,7 +312,6 @@ export function createDaemonHttpWiring(deps: DaemonHttpWiringOptions): DaemonHtt
     }
     void handleStreamUpgrade(request, socket, head, streamChannels, {
       api: { watchCore },
-      delegate: streamsSupervisor?.forward,
       refusal: streamRefusal,
       caller: localCaller,
     }).catch(() => socket.destroy());

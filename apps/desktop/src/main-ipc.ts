@@ -83,6 +83,25 @@ export function registerDesktopIpc(deps: DesktopIpcDeps): void {
     const id = screenshotRequestId.safeParse(request);
     if (id.success) deps.getWindow()?.screenshotRequests.get(id.data)?.abort();
   });
+  const windowControl = z.enum(["minimize", "toggle-maximize", "close"]);
+  ipcMain.on("workbench-window-control", (event, raw: unknown) => {
+    try {
+      guard.assertWorkbench(event);
+    } catch {
+      return;
+    }
+    const action = windowControl.safeParse(raw);
+    const view = deps.getWindow()?.view;
+    if (!action.success || !view) return;
+    if (action.data === "minimize") view.minimize();
+    else if (action.data === "close") view.close();
+    else if (view.isMaximized()) view.unmaximize();
+    else view.maximize();
+  });
+  ipcMain.handle("workbench-window-maximized", (event) => {
+    guard.assertWorkbench(event);
+    return deps.getWindow()?.view.isMaximized() ?? false;
+  });
   ipcMain.on(secureChannels.connect, (event, raw: unknown) => {
     try {
       guard.assertWorkbench(event);

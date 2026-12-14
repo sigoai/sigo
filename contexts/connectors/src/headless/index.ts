@@ -72,15 +72,15 @@ export function projectBotConnectedServices(
   return { firstParty, mcp };
 }
 
-/** Human-readable label for a per-Bot ConnectionGrant level. */
+/** Human-readable label for a per-Bot ConnectionGrant level (Design Decision 0137). */
 export function formatGrantLevelLabel(level: ConnectionGrantLevel): string {
   switch (level) {
     case "off":
-      return "Off";
+      return "No access";
     case "read":
       return "Read";
     case "write":
-      return "Write";
+      return "Read and write";
   }
 }
 

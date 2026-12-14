@@ -68,7 +68,7 @@ export function ScratchEntrySlot() {
 
 /**
  * Tab-strip Scratch entry button (Decision 0113, ScratchTerminal board):
- * terminal icon + shortcut hint chip at the right end of the tab strip.
+ * terminal icon + "Scratch" label at the right end of the tab strip; the shortcut lives in the tooltip.
  * Pressed while Scratch is open, cut-out active dot while hidden with a foreground command,
  * dimmed and disabled with "Computer offline" tooltip when the computer is offline.
  */
@@ -157,11 +157,7 @@ export function ScratchEntry({
             />
           )}
         </span>
-        {hint && (
-          <kbd className="inline-flex h-4.5 flex-none items-center rounded-capsule bg-fill-regular px-1.75 font-sans text-caption text-fg-subtle">
-            {hint}
-          </kbd>
-        )}
+        <span className="font-medium">Scratch</span>
       </button>
     </div>
   );

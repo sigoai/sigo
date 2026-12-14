@@ -275,6 +275,8 @@ export const GALLERY_CHAT_BLOCKS_BACKGROUND = [
       type: "Explore",
       task: "Find every record kind Claude Code writes to transcripts",
       meta: "Background · 9 tools · 2 m",
+      toolCount: 9,
+      durationMs: 120_000,
       status: "running",
       background: true,
       activity: { verb: "Read", subject: "subagents/agent-a443.meta.json" },

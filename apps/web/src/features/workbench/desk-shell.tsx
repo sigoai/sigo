@@ -6,29 +6,30 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  type KeyboardEvent as ReactKeyboardEvent,
-  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
 
 import {
-  FILES_DEFAULT_WIDTH,
-  FILES_MAX_WIDTH,
-  FILES_MIN_WIDTH,
+  focusRightRailAnchor,
+  RIGHT_RAIL_ANCHOR_SELECTOR,
+  syncRailInertAndFocus,
+  useOverlayEscapeDismiss,
+  useRightRailResize,
+} from "./desk-shell-interactions.ts";
+import {
   NARROW_SHELL_MEDIA,
+  RIGHT_RAIL_PROFILES,
   SIDEBAR_DEFAULT_WIDTH,
   ShellMotionController,
   type RailPhase,
+  type RightRailProfile,
   type ShellMotionSnapshot,
 } from "./shell-motion.ts";
 import { attachWorkbenchShortcuts } from "./shortcuts.ts";
 import { useOptionalWorkbenchStores } from "./workbench-stores.tsx";
 
 export type SidebarPhase = RailPhase;
-export type FilesPhase = RailPhase;
-
-const KEYBOARD_RESIZE_STEP = 16;
-const KEYBOARD_RESIZE_LARGE_STEP = 48;
+export type RightRailPhase = RailPhase;
 
 const IDLE_SNAPSHOT: ShellMotionSnapshot = {
   left: {
@@ -43,20 +44,28 @@ const IDLE_SNAPSHOT: ShellMotionSnapshot = {
     open: false,
     phase: "collapsed",
     width: 0,
-    fullWidth: FILES_DEFAULT_WIDTH,
+    fullWidth: 0,
     dragging: false,
     overlay: false,
   },
+  rightProfile: "none",
+  narrow: false,
   animating: false,
   dragging: false,
 };
 
 const ShellMotionContext = createContext<ShellMotionController | null>(null);
 const DeskShellElementContext = createContext<HTMLDivElement | null>(null);
+const RightRailHostContext = createContext<HTMLDivElement | null>(null);
 
 /** Live DeskShell root element for root-stacking overlays aligned to DeskShell grid areas (e.g. DesktopCoreLost above portaled Scratch). */
 export function useDeskShellElement(): HTMLDivElement | null {
   return use(DeskShellElementContext);
+}
+
+/** Live DeskShell right-rail inner container for portaling contextual right panels (e.g. Bot home) without prop drilling. */
+export function useRightRailHost(): HTMLDivElement | null {
+  return use(RightRailHostContext);
 }
 
 /** Live DeskShell dual-rail spring controller; null when rendered outside a DeskShell. */
@@ -81,12 +90,12 @@ export function useSidebarPhase(): SidebarPhase {
   return useShellMotionSnapshot().left.phase;
 }
 
-/** Current visual lifecycle phase of the DeskShell right Files rail; `"collapsed"` outside a DeskShell. */
-export function useFilesPhase(): FilesPhase {
+/** Current visual lifecycle phase of the DeskShell right rail; `"collapsed"` outside a DeskShell. */
+export function useRightRailPhase(): RightRailPhase {
   return useShellMotionSnapshot().right.phase;
 }
 
-/** Whether either DeskShell rail (sidebar or Files) is actively animating or being dragged. */
+/** Whether either DeskShell rail (sidebar or right rail) is actively animating or being dragged. */
 export function useShellTransitioning(): boolean {
   const snapshot = useShellMotionSnapshot();
   return snapshot.animating || snapshot.dragging;
@@ -118,115 +127,19 @@ export function TabBarReveal({
   );
 }
 
-function syncRailInertAndFocus(
-  shell: HTMLElement,
-  railSelector: string,
-  anchorSelector: string,
-  open: boolean,
-  wasOpen: boolean,
-): void {
-  const railEl = shell.querySelector<HTMLElement>(railSelector);
-  if (!railEl) return;
-  if (!open) {
-    if (wasOpen && railEl.contains(document.activeElement)) {
-      shell.querySelector<HTMLElement>(anchorSelector)?.focus({ preventScroll: true });
-    }
-    railEl.inert = true;
-  } else {
-    railEl.inert = false;
-  }
-}
-
-/** Pointer drag and accessible keyboard resizing for the right Files rail left edge. */
-function useFilesRailResize(
-  controller: ShellMotionController,
-  enabled: boolean,
-  currentWidth: number,
-  onFilesOpenChange?: (open: boolean) => void,
-) {
-  const dragCleanupRef = useRef<(() => void) | null>(null);
-  useEffect(
-    () => () => {
-      dragCleanupRef.current?.();
-      dragCleanupRef.current = null;
-    },
-    [],
-  );
-
-  function onPointerDown(event: ReactPointerEvent<HTMLDivElement>): void {
-    if (event.button !== 0 || !enabled) return;
-    event.preventDefault();
-    dragCleanupRef.current?.();
-    if (event.currentTarget.setPointerCapture) {
-      try {
-        event.currentTarget.setPointerCapture(event.pointerId);
-      } catch {
-        // Synthetic pointer events in tests may not have an active pointer id.
-      }
-    }
-    controller.startRightDrag(event.clientX, event.timeStamp);
-
-    function onMove(moveEvent: PointerEvent): void {
-      controller.moveRightDrag(moveEvent.clientX, moveEvent.timeStamp);
-    }
-    function detach(): void {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", onCancel);
-      if (dragCleanupRef.current === detach) dragCleanupRef.current = null;
-    }
-    function finish(cancelled: boolean): void {
-      detach();
-      if (controller.endRightDrag(cancelled).shouldClose) {
-        onFilesOpenChange?.(false);
-      }
-    }
-    function onUp(): void {
-      finish(false);
-    }
-    function onCancel(): void {
-      finish(true);
-    }
-
-    dragCleanupRef.current = detach;
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-    window.addEventListener("pointercancel", onCancel);
-  }
-
-  function onKeyDown(event: ReactKeyboardEvent<HTMLDivElement>): void {
-    if (!enabled) return;
-    const step = event.shiftKey ? KEYBOARD_RESIZE_LARGE_STEP : KEYBOARD_RESIZE_STEP;
-    if (event.key === "ArrowLeft") {
-      event.preventDefault();
-      controller.resizeRightByKeyboard(currentWidth + step);
-    } else if (event.key === "ArrowRight") {
-      event.preventDefault();
-      controller.resizeRightByKeyboard(currentWidth - step);
-    } else if (event.key === "Home") {
-      event.preventDefault();
-      controller.resizeRightByKeyboard(FILES_MIN_WIDTH);
-    } else if (event.key === "End") {
-      event.preventDefault();
-      controller.resizeRightByKeyboard(FILES_MAX_WIDTH);
-    }
-  }
-
-  return { onPointerDown, onKeyDown };
-}
-
 /**
- * Full-window workbench shell: persistent 3-column grid (left sidebar | main area | right Files rail)
+ * Full-window workbench shell: persistent 3-column grid (left sidebar | main area | contextual right rail)
  * driven by a unified React-free spring controller with zero-reflow synchronous CanvasStage frames,
- * symmetric persistent corner toggle anchors, and pointer/keyboard resize on the right Files rail.
+ * symmetric persistent corner toggle anchors, a right-rail inner Portal host, and pointer/keyboard resize.
  */
 export function DeskShell({
   sidebar,
   sidebarCollapsed,
   banner,
-  filesRail,
-  filesOpen,
-  onFilesOpenChange,
+  rightRail,
+  rightRailProfile,
+  rightRailOpen,
+  onRightRailOpenChange,
   leftAnchor,
   rightAnchor,
   children,
@@ -235,15 +148,16 @@ export function DeskShell({
   sidebar?: ReactNode;
   /** Whether the left sidebar is collapsed; applies only when the sidebar is present. */
   sidebarCollapsed: boolean;
-  /** Whether to dim the main area (local core disconnected); rails stay unchanged. */
   /** Optional non-dismissible top banner rendered below the tab row across all main-area views. */
   banner?: ReactNode;
-  /** Optional right-hand Files rail (Decision 0081, DeskFiles board). Kept mounted for zero-cold-start reopening. */
-  filesRail?: ReactNode;
-  /** Whether the right Files rail is open; defaults to `Boolean(filesRail)` when omitted. */
-  filesOpen?: boolean | undefined;
-  /** Invoked when dragging the right Files rail edge past the close threshold snaps it shut. */
-  onFilesOpenChange?: ((open: boolean) => void) | undefined;
+  /** Optional inline right-rail content kept mounted inside the right-rail host (e.g. FilesRail). */
+  rightRail?: ReactNode;
+  /** Active right-rail profile (`"files"`, `"bot-home"`, or `"none"`). Defaults to `"files"` when `rightRail` is provided, otherwise `"none"`. */
+  rightRailProfile?: RightRailProfile | undefined;
+  /** Whether the active right-rail profile is open; ignored when `rightRailProfile` is `"none"`. */
+  rightRailOpen?: boolean | undefined;
+  /** Invoked when dragging the right-rail edge past the close threshold snaps it shut. */
+  onRightRailOpenChange?: ((open: boolean) => void) | undefined;
   /** Persistent top-left toggle anchor pinned next to macOS traffic lights (or left margin on Web). */
   leftAnchor?: ReactNode;
   /** Persistent top-right toggle anchor pinned to the top-right corner of the window. */
@@ -253,11 +167,17 @@ export function DeskShell({
 }) {
   const hasSidebar = Boolean(sidebar);
   const hasBanner = Boolean(banner);
-  const hasFilesRail = Boolean(filesRail);
-  const effectiveFilesOpen = hasFilesRail && (filesOpen ?? true);
+  const resolvedProfile: RightRailProfile = rightRailProfile ?? (rightRail ? "files" : "none");
+  const activeProfileSpec =
+    resolvedProfile === "none" ? null : RIGHT_RAIL_PROFILES[resolvedProfile];
+  const hasActiveRightRail = activeProfileSpec !== null;
+  const hasRightRailTrack = Boolean(rightRail) || hasActiveRightRail;
+  const effectiveRightOpen = hasActiveRightRail && (rightRailOpen ?? Boolean(rightRail));
   const shellRef = useRef<HTMLDivElement>(null);
+  const rightTrackFocusedRef = useRef(false);
   const stores = useOptionalWorkbenchStores();
   const [shellElement, setShellElement] = useState<HTMLDivElement | null>(null);
+  const [rightRailHost, setRightRailHost] = useState<HTMLDivElement | null>(null);
   useLayoutEffect(() => {
     const root = shellRef.current;
     if (!stores || !root) return;
@@ -268,26 +188,38 @@ export function DeskShell({
       detachRoot();
     };
   }, [stores]);
-  const prevStateRef = useRef({ leftOpen: !sidebarCollapsed, rightOpen: effectiveFilesOpen });
+  const prevStateRef = useRef({ leftOpen: !sidebarCollapsed, rightOpen: effectiveRightOpen });
 
   const [controller] = useState(
     () =>
       new ShellMotionController({
         leftOpen: !sidebarCollapsed,
-        rightOpen: effectiveFilesOpen,
+        rightOpen: effectiveRightOpen,
+        rightProfile: resolvedProfile,
       }),
   );
 
   const snapshot = useStore(controller.snapshotStore, (state) => state);
+  const overlayOpen =
+    hasSidebar && hasActiveRightRail && effectiveRightOpen && snapshot.right.overlay;
+  const showResizeHandle = effectiveRightOpen && activeProfileSpec !== null && !snapshot.narrow;
 
-  const resizeHandle = useFilesRailResize(
+  function dismissOverlay(): void {
+    onRightRailOpenChange?.(false);
+    focusRightRailAnchor(shellRef.current);
+  }
+
+  useOverlayEscapeDismiss(overlayOpen, shellRef, dismissOverlay);
+
+  const resizeHandle = useRightRailResize(
     controller,
-    hasSidebar && effectiveFilesOpen,
+    hasSidebar && showResizeHandle,
+    activeProfileSpec,
     snapshot.right.fullWidth,
-    onFilesOpenChange,
+    onRightRailOpenChange,
   );
 
-  // Sync shell attachment, spring targets, and inert/focus rescue in one synchronous layout pass.
+  // Sync shell attachment, spring targets/profile snaps, and inert/focus rescue in one synchronous layout pass.
   useLayoutEffect(() => {
     const shell = hasSidebar ? shellRef.current : null;
     controller.attach(shell);
@@ -295,10 +227,10 @@ export function DeskShell({
 
     const prev = prevStateRef.current;
     const leftOpen = !sidebarCollapsed;
-    prevStateRef.current = { leftOpen, rightOpen: effectiveFilesOpen };
+    prevStateRef.current = { leftOpen, rightOpen: effectiveRightOpen };
 
     controller.setOpen("left", leftOpen);
-    controller.setOpen("right", effectiveFilesOpen);
+    controller.setRightProfile(resolvedProfile, effectiveRightOpen);
 
     syncRailInertAndFocus(
       shell,
@@ -307,16 +239,27 @@ export function DeskShell({
       leftOpen,
       prev.leftOpen,
     );
-    if (hasFilesRail) {
+    if (hasRightRailTrack) {
       syncRailInertAndFocus(
         shell,
-        ".workbench-files-rail",
-        ".workbench-anchor-right [data-files-toggle]",
-        effectiveFilesOpen,
+        ".workbench-right-rail-inner",
+        RIGHT_RAIL_ANCHOR_SELECTOR,
+        effectiveRightOpen,
         prev.rightOpen,
+        rightTrackFocusedRef.current,
       );
+      if (!effectiveRightOpen) {
+        rightTrackFocusedRef.current = false;
+      }
     }
-  }, [controller, hasSidebar, hasFilesRail, sidebarCollapsed, effectiveFilesOpen]);
+  }, [
+    controller,
+    hasSidebar,
+    hasRightRailTrack,
+    sidebarCollapsed,
+    resolvedProfile,
+    effectiveRightOpen,
+  ]);
 
   // Listen for viewport resize / narrow breakpoint changes; pause rAF cleanly on unmount (StrictMode-safe).
   useEffect(() => {
@@ -335,66 +278,115 @@ export function DeskShell({
   return (
     <ShellMotionContext value={hasSidebar ? controller : null}>
       <DeskShellElementContext value={hasSidebar ? shellElement : null}>
-        <div
-          ref={(node) => {
-            shellRef.current = node;
-            setShellElement(node);
-          }}
-          className={hasSidebar ? "workbench-shell" : "contents"}
-          data-sidebar={hasSidebar ? (sidebarCollapsed ? "collapsed" : "expanded") : undefined}
-          data-sidebar-phase={hasSidebar ? snapshot.left.phase : undefined}
-          data-files={
-            hasSidebar && hasFilesRail ? (effectiveFilesOpen ? "open" : "closed") : undefined
-          }
-          data-files-phase={hasSidebar && hasFilesRail ? snapshot.right.phase : undefined}
-          data-files-overlay={
-            hasSidebar && hasFilesRail && snapshot.right.overlay ? "true" : undefined
-          }
-          data-shell-animating={hasSidebar && snapshot.animating ? "true" : undefined}
-          data-shell-dragging={hasSidebar && snapshot.dragging ? "true" : undefined}
-          data-update-banner={hasSidebar && hasBanner ? "true" : undefined}
-        >
-          {sidebar}
-          {hasBanner &&
-            (hasSidebar ? (
-              <div className="workbench-update-banner" data-slot="desktop-update-banner">
-                {banner}
-              </div>
-            ) : (
-              banner
-            ))}
-          {children}
-          {hasSidebar && hasFilesRail && (
-            <div className="workbench-files-track" data-slot="files-rail-track">
-              {effectiveFilesOpen && (
+        <RightRailHostContext value={hasSidebar && hasRightRailTrack ? rightRailHost : null}>
+          <div
+            ref={(node) => {
+              shellRef.current = node;
+              setShellElement(node);
+            }}
+            className={hasSidebar ? "workbench-shell" : "contents"}
+            data-sidebar={hasSidebar ? (sidebarCollapsed ? "collapsed" : "expanded") : undefined}
+            data-sidebar-phase={hasSidebar ? snapshot.left.phase : undefined}
+            data-right-rail={
+              hasSidebar && hasActiveRightRail
+                ? effectiveRightOpen
+                  ? "open"
+                  : "closed"
+                : undefined
+            }
+            data-right-rail-profile={hasSidebar ? resolvedProfile : undefined}
+            data-right-rail-phase={
+              hasSidebar && hasRightRailTrack ? snapshot.right.phase : undefined
+            }
+            data-right-rail-overlay={
+              hasSidebar && hasActiveRightRail && snapshot.right.overlay ? "true" : undefined
+            }
+            data-shell-animating={hasSidebar && snapshot.animating ? "true" : undefined}
+            data-shell-dragging={hasSidebar && snapshot.dragging ? "true" : undefined}
+            data-update-banner={hasSidebar && hasBanner ? "true" : undefined}
+          >
+            {sidebar}
+            {hasBanner &&
+              (hasSidebar ? (
+                <div className="workbench-update-banner" data-slot="desktop-update-banner">
+                  {banner}
+                </div>
+              ) : (
+                banner
+              ))}
+            {children}
+            {overlayOpen && (
+              <div
+                aria-hidden="true"
+                data-slot="right-rail-scrim"
+                className="workbench-right-rail-scrim"
+                onClick={dismissOverlay}
+              />
+            )}
+            {hasSidebar && hasRightRailTrack && (
+              <div
+                className="workbench-right-rail-track"
+                data-slot="right-rail-track"
+                onFocus={() => {
+                  rightTrackFocusedRef.current = true;
+                }}
+                onBlur={(event) => {
+                  if (
+                    !(event.relatedTarget instanceof Node) ||
+                    !event.currentTarget.contains(event.relatedTarget)
+                  ) {
+                    rightTrackFocusedRef.current = false;
+                  }
+                }}
+              >
+                {showResizeHandle && activeProfileSpec && (
+                  <div
+                    ref={(node) => {
+                      if (!node) return;
+                      return () => {
+                        if (document.activeElement === node) {
+                          rightTrackFocusedRef.current = true;
+                        }
+                      };
+                    }}
+                    role="separator"
+                    tabIndex={0}
+                    aria-orientation="vertical"
+                    aria-label={activeProfileSpec.resizeLabel}
+                    aria-valuemin={activeProfileSpec.minWidth}
+                    aria-valuemax={activeProfileSpec.maxWidth}
+                    aria-valuenow={snapshot.right.fullWidth}
+                    data-slot="right-rail-resize-handle"
+                    className="workbench-right-rail-resize-handle"
+                    onPointerDown={resizeHandle.onPointerDown}
+                    onKeyDown={resizeHandle.onKeyDown}
+                  />
+                )}
                 <div
-                  role="separator"
-                  tabIndex={0}
-                  aria-orientation="vertical"
-                  aria-label="Resize files panel"
-                  aria-valuemin={FILES_MIN_WIDTH}
-                  aria-valuemax={FILES_MAX_WIDTH}
-                  aria-valuenow={snapshot.right.fullWidth}
-                  data-slot="files-resize-handle"
-                  className="workbench-files-resize-handle"
-                  onPointerDown={resizeHandle.onPointerDown}
-                  onKeyDown={resizeHandle.onKeyDown}
-                />
-              )}
-              <div className="workbench-files-inner">{filesRail}</div>
-            </div>
-          )}
-          {hasSidebar && leftAnchor && (
-            <div className="workbench-anchor workbench-anchor-left" data-slot="shell-left-anchor">
-              {leftAnchor}
-            </div>
-          )}
-          {hasSidebar && rightAnchor && (
-            <div className="workbench-anchor workbench-anchor-right" data-slot="shell-right-anchor">
-              {rightAnchor}
-            </div>
-          )}
-        </div>
+                  ref={setRightRailHost}
+                  id={resolvedProfile === "bot-home" ? "bot-home" : undefined}
+                  className="workbench-right-rail-inner"
+                  data-slot="right-rail-host"
+                >
+                  {rightRail}
+                </div>
+              </div>
+            )}
+            {hasSidebar && leftAnchor && (
+              <div className="workbench-anchor workbench-anchor-left" data-slot="shell-left-anchor">
+                {leftAnchor}
+              </div>
+            )}
+            {hasSidebar && rightAnchor && (
+              <div
+                className="workbench-anchor workbench-anchor-right"
+                data-slot="shell-right-anchor"
+              >
+                {rightAnchor}
+              </div>
+            )}
+          </div>
+        </RightRailHostContext>
       </DeskShellElementContext>
     </ShellMotionContext>
   );

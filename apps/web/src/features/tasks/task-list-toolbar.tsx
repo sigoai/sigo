@@ -80,11 +80,14 @@ export function TaskListToolbar({
   return (
     <>
       {showViewSwitch && (
-        <header className="flex h-11 flex-none items-center gap-3 pr-3 pl-4">
+        <header
+          data-slot="task-list-header"
+          className="flex h-11 flex-none items-center gap-3 pr-3 pl-4"
+        >
           <div
             role="radiogroup"
             aria-label="View"
-            className="flex h-7 items-center gap-0.5 rounded-capsule bg-fill-regular p-0.5"
+            className="flex h-7 items-center gap-0.5 rounded-capsule bg-fill-segment p-0.5"
           >
             <button
               type="button"
@@ -123,7 +126,7 @@ export function TaskListToolbar({
           <div
             role="radiogroup"
             aria-label="Layout"
-            className="flex h-7 items-center gap-0.5 rounded-capsule bg-fill-regular p-0.5"
+            className="flex h-7 items-center gap-0.5 rounded-capsule bg-fill-segment p-0.5"
           >
             {(["list", "kanban"] as const).map((layout) => (
               <button

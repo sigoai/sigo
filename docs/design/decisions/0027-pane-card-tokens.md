@@ -1,11 +1,13 @@
 ---
 id: 0027
-title: New pane card tokens
+title: New pane card tokens (pane surfaces and light ground superseded by 0138)
 group: Pane card (decided 2026-11-27)
 date: 2026-11
 ---
 
 # 0027 New pane-card tokens
+
+> Superseded in part by [0138](./0138-pane-focus-by-background-only.md) (2026-12-14): workbench pane cards now use dedicated `surface-pane` (`#1D1D23` / `#FFFFFF`) and `surface-pane-dim` (`#15151A` / `#F4F4F5`) tokens with no `elevation-lift` or `elevation-rest` outline, and light `surface-ground` steps to `#E9E9EA`, while `surface-card` and `surface-card-dim` stay for non-pane panels and recessed rails/wells. `fill-segment`, `fill-segment-on`, `status-attention-ring`, and `fg-subtle` contrast rules remain in effect.
 
 ## Context
 

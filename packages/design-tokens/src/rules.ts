@@ -378,11 +378,11 @@ export const ELEVATION: {
   };
   readonly rest: {
     readonly "web-dark": "0 0 0 1px rgba(255, 255, 255, 0.06)";
-    readonly "web-light": "0 0 0 1px rgba(0, 0, 0, 0.06)";
+    readonly "web-light": "0 0 0 1px rgba(0, 0, 0, 0.08)";
     readonly "ios-dark": "0 0 0 1px rgba(255, 255, 255, 0.06)";
-    readonly "ios-light": "0 0 0 1px rgba(0, 0, 0, 0.06)";
+    readonly "ios-light": "0 0 0 1px rgba(0, 0, 0, 0.08)";
     readonly "android-dark": "0 0 0 1px rgba(255, 255, 255, 0.06)";
-    readonly "android-light": "0 0 0 1px rgba(0, 0, 0, 0.06)";
+    readonly "android-light": "0 0 0 1px rgba(0, 0, 0, 0.08)";
   };
   readonly sidebar: {
     readonly "web-dark": "inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 0 0 0.5px rgba(255, 255, 255, 0.07), 0 0 0 1px rgba(255, 255, 255, 0.1), 0 10px 28px rgba(0, 0, 0, 0.55)";
@@ -441,11 +441,11 @@ export const ELEVATION: {
   },
   rest: {
     "web-dark": "0 0 0 1px rgba(255, 255, 255, 0.06)",
-    "web-light": "0 0 0 1px rgba(0, 0, 0, 0.06)",
+    "web-light": "0 0 0 1px rgba(0, 0, 0, 0.08)",
     "ios-dark": "0 0 0 1px rgba(255, 255, 255, 0.06)",
-    "ios-light": "0 0 0 1px rgba(0, 0, 0, 0.06)",
+    "ios-light": "0 0 0 1px rgba(0, 0, 0, 0.08)",
     "android-dark": "0 0 0 1px rgba(255, 255, 255, 0.06)",
-    "android-light": "0 0 0 1px rgba(0, 0, 0, 0.06)",
+    "android-light": "0 0 0 1px rgba(0, 0, 0, 0.08)",
   },
   sidebar: {
     "web-dark":

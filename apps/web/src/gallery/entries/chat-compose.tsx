@@ -83,34 +83,32 @@ function RequestCardGallery() {
   );
 }
 
-// Capsule message composer (decision 0055): bottom of Bot chat, width matches DeskBotChat 680px column.
+// Bot chat composer (DeskBotChat board): the bottom stack's 720 column with its 12px padding, on the session card.
 function MessageComposerGallery() {
   return (
     <>
-      <GalleryState title="Full: attach, voice, send" code="onAttach onVoice">
-        <div className="w-170 bg-surface-ground p-4">
+      <GalleryState title="Attach and send" code="onAttach">
+        <div className="w-180 bg-surface-card p-3">
           <MessageComposer
             label="Message Iris"
             placeholder="Message Iris"
             onSend={noop}
             onAttach={noop}
-            onVoice={noop}
           />
         </div>
       </GalleryState>
       <GalleryState title="Send only" code="onSend">
-        <div className="w-170 bg-surface-ground p-4">
+        <div className="w-180 bg-surface-card p-3">
           <MessageComposer label="Message Iris" placeholder="Message Iris" onSend={noop} />
         </div>
       </GalleryState>
       <GalleryState title="Disabled" code="disabled">
-        <div className="w-170 bg-surface-ground p-4">
+        <div className="w-180 bg-surface-card p-3">
           <MessageComposer
             label="Message Iris"
             placeholder="Iris is paused"
             onSend={noop}
             onAttach={noop}
-            onVoice={noop}
             disabled
           />
         </div>

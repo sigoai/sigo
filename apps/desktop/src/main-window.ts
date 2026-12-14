@@ -57,6 +57,8 @@ export function createDesktopWindowController(deps: DesktopWindowDeps): DesktopW
         titleBarStyle: "hiddenInset" as const,
         trafficLightPosition: { x: 18, y: 16 },
       }),
+      // Windows: no system frame or menu bar; the page draws minimize / maximize / close on the same 44px line.
+      ...(process.platform === "win32" && { titleBarStyle: "hidden" as const }),
       webPreferences: {
         session: services.desktopSession,
         preload: fileURLToPath(new URL("./preload.cjs", import.meta.url)),
@@ -70,6 +72,9 @@ export function createDesktopWindowController(deps: DesktopWindowDeps): DesktopW
       },
     });
     services.quitGuard.watch(view);
+    // Page-drawn Windows controls swap the maximize and restore glyphs.
+    view.on("maximize", () => view.webContents.send("window-maximized", true));
+    view.on("unmaximize", () => view.webContents.send("window-maximized", false));
     const lifetime = new AbortController();
     // One Local owner session per window: independent takeover scope; its observation streams close with `lifetime` on window close.
     window = {

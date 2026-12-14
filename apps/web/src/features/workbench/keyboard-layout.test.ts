@@ -3,6 +3,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import {
   getKeyboardLayout,
   isKeyboardLayoutPending,
+  semanticCharacter,
   subscribeKeyboardLayout,
 } from "./keyboard-layout.ts";
 
@@ -72,4 +73,33 @@ test("layoutchange and focus invalidate the layout until the next read settles",
   } finally {
     stop();
   }
+});
+
+test("semanticCharacter confirms macOS Cmd+Option+B Option glyphs against the layout base letter", () => {
+  const qwerty = new Map([["KeyB", "b"]]);
+  const russian = new Map([["KeyB", "и"]]);
+  const macGlyph = new KeyboardEvent("keydown", {
+    key: "∫",
+    code: "KeyB",
+    metaKey: true,
+    altKey: true,
+  });
+  const pcChord = new KeyboardEvent("keydown", {
+    key: "b",
+    code: "KeyB",
+    ctrlKey: true,
+    altKey: true,
+  });
+
+  expect(semanticCharacter(qwerty, macGlyph, "macos")).toBe("b");
+  expect(semanticCharacter(russian, macGlyph, "macos")).toBeUndefined();
+  expect(
+    semanticCharacter(
+      qwerty,
+      new KeyboardEvent("keydown", { key: "a", code: "KeyB", metaKey: true, altKey: true }),
+      "macos",
+    ),
+  ).toBeUndefined();
+  expect(semanticCharacter(qwerty, pcChord, "windows")).toBe("b");
+  expect(semanticCharacter(qwerty, pcChord, "linux")).toBe("b");
 });

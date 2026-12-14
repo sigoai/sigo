@@ -39,7 +39,7 @@ import type { WorkbenchAccess } from "./workbench.ts";
 
 const terminalFactsSchema = z.object({
   foreground: z.object({ pid: z.number().int().positive().nullish() }).nullish(),
-  status: z.object({ app: z.string().optional() }).nullish(),
+  status: z.object({ app: z.string().optional(), state: z.string().optional() }).nullish(),
   labels: z.record(z.string(), z.string()).nullish(),
 });
 
@@ -54,7 +54,9 @@ export interface ConversationsChannelsOptions {
   readonly coreSessions: CoreSessions;
   readonly environmentId: string;
   /** Types Chat messages into terminals; omitted (tests), every send is refused. */
-  readonly terminalControl?: Pick<TerminalControl, "send" | "interrupt"> | undefined;
+  readonly terminalControl?:
+    | Pick<TerminalControl, "send" | "interrupt" | "answerQuestion">
+    | undefined;
   readonly shuttingDown?: () => boolean;
   /** Overrides `~/.claude` (tests). */
   readonly claudeHome?: string | undefined;
@@ -97,6 +99,7 @@ export class ConversationsChannels {
     if (!facts.success) return undefined;
     return {
       app: facts.data.status?.app,
+      state: facts.data.status?.state,
       pid: facts.data.foreground?.pid ?? undefined,
       remoteMachine: core.machine !== undefined,
       codexChat: facts.data.labels?.[CODEX_CHAT_LABEL],
@@ -126,6 +129,13 @@ export class ConversationsChannels {
         if (!control || !access.mayControl()) return "forbidden";
         if (reference.environmentId !== this.#options.environmentId) return "unavailable";
         return control.interrupt(reference, access.holder(), signal);
+      },
+      // An answer to a question the agent did not stop for presses keys like a message types text (decision 0131).
+      answer: async (reference, keys, since, open, signal) => {
+        const control = this.#options.terminalControl;
+        if (!control || !access.mayControl()) return "forbidden";
+        if (reference.environmentId !== this.#options.environmentId) return "unavailable";
+        return control.answerQuestion(reference, access.holder(), keys, since, open, signal);
       },
       // Reading the screen is viewing the terminal, which this channel's access already allows (decision 0127).
       readScreen: async (reference, signal) => {

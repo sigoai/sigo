@@ -242,10 +242,9 @@ export class LocalVtStream {
       ports.stage?.setPaneViewport(ports.position.tab, ports.position.pane, container ?? undefined);
     if (!view || !model) return;
     this.#detachViewport?.dispose();
-    this.#detachViewport = undefined;
-    if (!container) return;
-    applySurface(this.#parts, view);
-    bindViewport(this.#parts, view, model, this.#attention)?.reveal();
+    if (container) applySurface(this.#parts, view, this.#mount);
+    this.#detachViewport = bindViewport(this.#parts, view, model, this.#attention);
+    this.#detachViewport?.reveal();
   }
 
   /** Stage switched pane to foreground in place: lay out viewport synchronously and jump to latest. */

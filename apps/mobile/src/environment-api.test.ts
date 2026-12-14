@@ -81,7 +81,7 @@ describe("Inbox writes on a Secure channel", () => {
         join: vi.fn(),
       };
       await expect(run(connection, () => true)).rejects.toEqual(
-        new EnvironmentError(401, "session_required"),
+        new EnvironmentError(401, "session_required", { error: "session_required" }),
       );
       expect(connection.post).toHaveBeenCalledExactlyOnceWith(
         path,

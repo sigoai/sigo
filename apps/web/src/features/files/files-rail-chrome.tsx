@@ -1,28 +1,11 @@
-import { runShortcut, useShortcutHint } from "../workbench/shortcuts.ts";
-import { useWorkbenchStores } from "../workbench/workbench-stores.tsx";
-
-function PanelRightIcon() {
-  return (
-    <svg
-      width={17}
-      height={17}
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.3}
-      aria-hidden="true"
-    >
-      <rect x="2" y="3" width="12" height="10" rx="2" />
-      <path d="M10 3v10" />
-    </svg>
-  );
-}
+import { cn } from "../../ui/index.ts";
+import { PanelRightIcon } from "../workbench/workbench-chrome.tsx";
 
 function FilterIcon() {
   return (
     <svg
-      width={16}
-      height={16}
+      width={14}
+      height={14}
       viewBox="0 0 16 16"
       fill="none"
       stroke="currentColor"
@@ -36,21 +19,53 @@ function FilterIcon() {
   );
 }
 
-function ChangedOnlyIcon() {
+function FilesTabIcon() {
   return (
     <svg
-      width={16}
-      height={16}
+      width={15}
+      height={15}
       viewBox="0 0 16 16"
       fill="none"
       stroke="currentColor"
-      strokeWidth={1.4}
-      strokeLinecap="round"
+      strokeWidth={1.3}
+      strokeLinejoin="round"
       aria-hidden="true"
+      className="flex-none"
     >
-      <rect x="3" y="2" width="10" height="12" rx="2" />
-      <path d="M8 4.8v3.4M6.3 6.5h3.4M6.3 11h3.4" />
+      <path d="M4 2.5h5l3 3V13a.5.5 0 01-.5.5h-7A.5.5 0 014 13z" />
+      <path d="M9 2.5v3h3" />
     </svg>
+  );
+}
+
+function ChangesTabIcon() {
+  return (
+    <svg
+      width={15}
+      height={15}
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.3}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="flex-none"
+    >
+      <circle cx="4.5" cy="3.8" r="1.6" />
+      <circle cx="11.5" cy="12.2" r="1.6" />
+      <path d="M4.5 5.4v3.1a3.7 3.7 0 003.7 3.7h1.7" />
+    </svg>
+  );
+}
+
+/** Rail view tab (Files / Changes): icon + label; the Windows custom title bar keeps the icons only. */
+function railTabClass(selected: boolean): string {
+  return cn(
+    "inline-flex h-7 flex-none cursor-pointer items-center gap-1.5 rounded-inner px-2.25 text-body focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-line-focus in-data-[titlebar=custom]:px-1.75",
+    selected
+      ? "bg-fill-selected font-medium text-fg"
+      : "bg-transparent text-fg-subtle hover:bg-fill-hover hover:text-fg",
   );
 }
 
@@ -72,85 +87,104 @@ function PinIcon() {
   );
 }
 
-/** Persistent top-right Files rail toggle anchor pinned at the shell root (mirrors left sidebar toggle); runs the `toggle-files` Command. */
-export function FilesRailToggleButton({ open }: { readonly open: boolean }) {
-  const stores = useWorkbenchStores();
-  const hint = useShortcutHint("toggle-files");
-  const label = open ? "Hide files" : "Show files";
+export function FilesRailTabs({
+  changedOnly,
+  changeCount,
+  onShowFiles,
+  onShowChanges,
+}: {
+  readonly changedOnly: boolean;
+  readonly changeCount: number;
+  readonly onShowFiles: () => void;
+  readonly onShowChanges: () => void;
+}) {
   return (
-    <button
-      type="button"
-      data-files-toggle=""
-      data-active={open || undefined}
-      aria-label={label}
-      aria-pressed={open}
-      title={hint ? `Files ${hint}` : "Files"}
-      onClick={() => runShortcut("toggle-files", stores)}
-      className="files-icon-btn"
-    >
-      <PanelRightIcon />
-    </button>
+    <div role="tablist" aria-label="Right rail view" className="flex items-center gap-0.5">
+      <button
+        type="button"
+        role="tab"
+        aria-selected={!changedOnly}
+        aria-label="Files"
+        title="Files"
+        onClick={onShowFiles}
+        className={railTabClass(!changedOnly)}
+      >
+        <FilesTabIcon />
+        <span className="in-data-[titlebar=custom]:hidden">Files</span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={changedOnly}
+        aria-label={
+          changeCount > 0
+            ? `Changes, ${changeCount} ${changeCount === 1 ? "file" : "files"}`
+            : "Changes"
+        }
+        title="Changes: uncommitted, relative to HEAD"
+        onClick={onShowChanges}
+        className={railTabClass(changedOnly)}
+      >
+        <ChangesTabIcon />
+        <span className="in-data-[titlebar=custom]:hidden">Changes</span>
+        {changeCount > 0 && (
+          <span className="font-mono text-caption text-fg-subtle">{changeCount}</span>
+        )}
+      </button>
+    </div>
   );
 }
 
 export function FilesRailHeaderActions({
-  filterOpen,
-  changedOnly,
   hint,
   showInlineClose,
   onClose,
-  onToggleFilter,
-  onToggleChangedOnly,
 }: {
-  readonly filterOpen: boolean;
-  readonly changedOnly: boolean;
   readonly hint: string | undefined;
   readonly showInlineClose: boolean;
   readonly onClose: (() => void) | undefined;
-  readonly onToggleFilter: () => void;
-  readonly onToggleChangedOnly: () => void;
 }) {
   return (
     <div className="files-rail-actions">
-      <button
-        type="button"
-        data-files-filter-toggle=""
-        aria-label="Filter files"
-        aria-pressed={filterOpen}
-        title="Filter files /"
-        onClick={onToggleFilter}
-        className="files-icon-btn"
-        data-active={filterOpen || undefined}
-      >
-        <FilterIcon />
-      </button>
-      <button
-        type="button"
-        data-files-changed-toggle=""
-        aria-label="Show changed files only"
-        aria-pressed={changedOnly}
-        title="Changed files only"
-        onClick={onToggleChangedOnly}
-        className="files-icon-btn"
-        data-active={changedOnly || undefined}
-      >
-        <ChangedOnlyIcon />
-      </button>
       {showInlineClose && onClose && (
         <button
           type="button"
-          data-files-toggle=""
+          data-right-rail-toggle=""
           aria-label="Hide files"
           aria-pressed={true}
           title={hint ? `Files ${hint}` : "Files"}
           onClick={onClose}
-          className="files-icon-btn"
+          className="right-rail-icon-btn"
           data-active="true"
         >
           <PanelRightIcon />
         </button>
       )}
     </div>
+  );
+}
+
+/** Same 24px root-row icon button as the pin. */
+export function FilesRailFilterButton({
+  filterOpen,
+  onToggleFilter,
+}: {
+  readonly filterOpen: boolean;
+  readonly onToggleFilter: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      data-files-filter-toggle=""
+      aria-label="Filter files"
+      aria-pressed={filterOpen}
+      title="Filter files /"
+      onClick={onToggleFilter}
+      className="files-pin-btn"
+      data-active={filterOpen || undefined}
+    >
+      <FilterIcon />
+    </button>
   );
 }
 

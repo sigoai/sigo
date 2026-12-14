@@ -1,5 +1,4 @@
 import { pipeline } from "node:stream/promises";
-import { setTimeout as delay } from "node:timers/promises";
 
 import type { ApiCaller, ApiOptions } from "./api-context.ts";
 import { authorizeBotRoute, type BotScopeRoute } from "./bot-route-auth.ts";
@@ -22,8 +21,6 @@ export interface RuntimeForwardingPort {
    * Throws `Runtime worker is unavailable.` when no worker can be admitted.
    */
   target(signal?: AbortSignal): Promise<RuntimeForwardTarget>;
-  /** Upgrade cutover gate, resolved when the new generation accepts admissions. */
-  cutover(): Promise<void> | undefined;
   /** Count an admitted request so the supervisor cancels idle exit while it runs. */
   requestStarted(): void;
   /** Release an admitted request and reschedule idle/wake timers. */
@@ -66,12 +63,6 @@ export function createRuntimeForwarding(port: RuntimeForwardingPort): RuntimeFor
     ]);
     port.requestStarted();
     try {
-      const cutover = port.cutover();
-      if (authorization && cutover) {
-        // Wait only before first dispatch. The Access watch and the final check fence any request
-        // whose session is revoked while the old Runtime releases its writer.
-        await Promise.race([cutover, delay(1500, undefined, { signal, ref: false })]);
-      }
       signal.throwIfAborted();
       if (authorization && !authorization.active())
         return reject(response, 401, "session_required");

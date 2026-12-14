@@ -2,7 +2,7 @@ import { parseSkillMarkdown, type SkillDetail, type SkillSummary } from "@sigo/s
 import { ArrowLeft, Download, GitFork, RotateCcw, ShieldAlert, Sparkles } from "lucide-react";
 import { useState } from "react";
 
-import { Button, cn } from "../../ui/index.ts";
+import { Button, cn, INSET_GROUP_CLASS, INSET_GROUP_DIVIDER_CLASS } from "../../ui/index.ts";
 
 export function SkillRow({
   skill,
@@ -35,7 +35,7 @@ export function SkillRow({
       onClick={() => onInspect(skill.slug)}
       className={cn(
         "flex w-full cursor-pointer items-center gap-2.5 border-0 bg-transparent px-3 py-2.5 text-left text-fg transition-colors outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus",
-        !first && "border-t border-line-hair",
+        !first && INSET_GROUP_DIVIDER_CLASS,
       )}
     >
       <span className="grid size-7 flex-none place-items-center rounded-tile bg-surface-card text-fg-muted">
@@ -281,13 +281,13 @@ export function SkillInspector({
           <span className="text-caption font-semibold text-fg-muted">
             Version provenance ({detail.versions.length})
           </span>
-          <div className="overflow-hidden rounded-card bg-fill-regular">
+          <div className={INSET_GROUP_CLASS}>
             {detail.versions.map((ver, idx) => (
               <div
                 key={ver.id}
                 className={cn(
-                  "flex items-center justify-between gap-2 px-2.5 py-1.5 text-caption",
-                  idx > 0 && "border-t border-line-hair",
+                  "flex items-center justify-between gap-2 px-3 py-1.5 text-caption",
+                  idx > 0 && INSET_GROUP_DIVIDER_CLASS,
                 )}
               >
                 <span className="font-mono text-fg">v{ver.versionNumber}</span>

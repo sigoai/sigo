@@ -20,15 +20,15 @@ body{margin:0}
     <dc-import name="DeskShell" theme="{{theme}}" focus="claude" bots="{{bots}}" viewer="{{ '' }}" dim-main="{{dimMain}}" work-notice="{{workNotice}}" hint-size="100%,900px"></dc-import>
   </div>
 
-  <!-- Scratch entry (decision 0113): right end of the tab strip, a terminal icon and the shortcut hint. Pressed while the Scratch is open; a dot while hidden with a foreground process. Offline: the same icon and hint, dimmed and disabled, with Computer offline as the tooltip and accessible name; no text label is added, so the tab strip never shifts. -->
+  <!-- Scratch entry (decision 0113): right end of the tab strip, a terminal icon and the label Scratch (decision 0134); the shortcut is in the tooltip. Pressed while the Scratch is open; a dot while hidden with a foreground process. Offline: the same icon and label, dimmed and disabled, with Computer offline as the tooltip and accessible name; no text label is added, so the tab strip never shifts. -->
   <div style="{{entryWrap}}">
     <button type="button" aria-label="{{entry.label}}" aria-pressed="{{entry.pressed}}" aria-disabled="{{entry.disabled}}" aria-description="{{entry.description}}" title="{{entry.title}}" style="{{entry.style}}">
       <span aria-hidden="true" style="position: relative; width: 16px; height: 16px; flex: none; display: grid; place-items: center">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19h8"></path><path d="m4 17 6-6-6-6"></path></svg>
         <span style="{{entry.dotStyle}}"></span>
       </span>
-      <!-- Same key-hint chip as the Inbox ⌘J hint in the sidebar. -->
-      <kbd style="height: 18px; flex: none; display: inline-flex; align-items: center; padding: 0 7px; border-radius: var(--radius-capsule); background: var(--fill-regular); font-family: var(--font-sans); font-size: 11px; color: var(--fg-subtle)">⌃`</kbd>
+      <!-- A visible label says what this opens; the shortcut lives in the tooltip (Scratch ⌃`). -->
+      <span style="font-size: 12px; font-weight: 500">Scratch</span>
     </button>
   </div>
 
@@ -102,7 +102,7 @@ class Component extends DCLogic {
     // running-dot = hidden while a foreground process runs, the entry carries a dot /
     // zoomed = toggle-pane-zoom with focus in the Scratch, the sheet covers the whole grid /
     // with-peek = a File peek stays open beneath the Scratch /
-    // offline = the computer is offline, the entry icon is dimmed and disabled, Computer offline is its tooltip (no text label in the tab strip) /
+    // offline = the computer is offline, the entry icon is dimmed and disabled, Computer offline is its tooltip (the Scratch label stays, so the tab strip does not shift) /
     // core-lost = the open sheet uses the existing core-lost state (DeskStateCoreLost).
     const state = this.props.scratch ?? 'open';
     const theme = this.props.theme ?? 'dark';
@@ -125,8 +125,8 @@ class Component extends DCLogic {
       label: offline ? 'Scratch, Computer offline' : 'Scratch',
       title: offline ? 'Computer offline' : (open ? 'Hide Scratch ⌃`' : 'Scratch ⌃`'),
       pressed: open, disabled: offline,
-      // Offline: tooltip Computer offline, icon and hint dimmed, no text label in the tab strip.
-      description: offline ? 'Disabled while the computer is offline. The tooltip reads Computer offline; the tab strip shows no text label.' : 'Toggle the Scratch terminal of this Files root',
+      // Offline: tooltip Computer offline, icon and label dimmed; the label stays so the tab strip does not shift.
+      description: offline ? 'Disabled while the computer is offline. The tooltip reads Computer offline; the Scratch label stays.' : 'Toggle the Scratch terminal of this Files root',
       style: entryBase + (open ? ' background: var(--fill-selected); color: var(--fg);' : ' background: transparent; color: var(--fg-muted);') + (offline ? ' opacity: .5;' : ''),
       // Same cut-out badge as tab status marks: the ring takes the tab bar ground.
       dotStyle: running ? 'position: absolute; right: -2px; top: -2px; width: 7px; height: 7px; border-radius: var(--radius-capsule); background: var(--status-active); box-shadow: 0 0 0 2px var(--surface-ground);' : 'display: none;'

@@ -10,7 +10,7 @@ import { isolatedCore, space, writeSpaces } from "./workbench-route-fixture.ts";
 // SIGO-376 Playwright E2E covering:
 // - First-run onboarding `Connect services` SettingsCard after Bot creation (GitHub/Linear)
 // - Authorizing a first-party Connection inline via SettingsCard, verifying Connected state, and settling card via Done
-// - Bot settings `Connected services`: per-Bot grant controls (`Off` / `Read` / `Write` + `Auto own-writes`)
+// - Bot settings `Connected services`: per-Bot access controls (`No access` / `Read` / `Read and write` + `Auto-approve own writes`)
 // - Owner-added remote MCP server: Inspect tools -> Approve and freeze (`McpFrozenManifest`) ->
 //   silent upstream schema drift -> Check for changes shows drift banner & disables drifted tool -> Approve updated manifest
 // - Conversational `SettingsCard` ("Connect GitHub") on a second Bot reusing the shared environment Connection
@@ -166,6 +166,7 @@ test.describe("External Connectors: SettingsCard, Connected services, and frozen
         '[data-slot="settings-connector-row"][data-connector-id="github"]',
       );
       await expect(settingsGithubRow).toContainText("@octocat");
+      await settingsGithubRow.locator('[data-slot="settings-connector-details-toggle"]').click();
 
       // Toggle Bot A's GitHub grant to Read, then back to Write.
       await settingsGithubRow
@@ -175,17 +176,18 @@ test.describe("External Connectors: SettingsCard, Connected services, and frozen
         settingsGithubRow.locator('[data-slot="connector-grant-option"][data-grant-level="read"]'),
       ).toHaveAttribute("aria-checked", "true");
 
-      // Owner-added remote MCP server: inspect -> freeze -> drift -> re-approve.
-      await connectedServices.locator('[data-slot="mcp-add-toggle"]').click();
-      await connectedServices.locator('[data-slot="mcp-url-input"]').fill(mcpStub.url);
-      await connectedServices.locator('[data-slot="mcp-inspect-button"]').click();
+      // Owner-added remote MCP server (Advanced group): inspect -> freeze -> drift -> re-approve.
+      const advanced = homePanel.getByRole("region", { name: "Advanced" });
+      await advanced.locator('[data-slot="mcp-add-toggle"]').click();
+      await advanced.locator('[data-slot="mcp-url-input"]').fill(mcpStub.url);
+      await advanced.locator('[data-slot="mcp-inspect-button"]').click();
 
-      const preview = connectedServices.locator('[data-slot="mcp-inspect-preview"]');
+      const preview = advanced.locator('[data-slot="mcp-inspect-preview"]');
       await expect(preview).toBeVisible({ timeout: 10_000 });
       await expect(preview.locator('[data-slot="mcp-preview-tool"]')).toContainText("search_docs");
       await preview.locator('[data-slot="mcp-save-button"]').click();
 
-      const mcpRow = connectedServices.locator('[data-slot="mcp-connection-row"]');
+      const mcpRow = advanced.locator('[data-slot="mcp-connection-row"]');
       await expect(mcpRow).toBeVisible({ timeout: 10_000 });
       await expect(mcpRow).toHaveAttribute("data-has-drift", "false");
 
@@ -197,7 +199,9 @@ test.describe("External Connectors: SettingsCard, Connected services, and frozen
       });
       await expect(mcpRow).toHaveAttribute("data-has-drift", "true");
 
-      // Owner reviews and approves updated manifest -> drift clears.
+      // Owner reviews and approves updated manifest -> drift clears. The drift toast is still up; it sits left of the
+      // open Bot home (decision 0137), so it never covers the button.
+      await expect(page.locator("[data-sonner-toast]").first()).toBeVisible();
       await mcpRow.locator('[data-slot="mcp-approve-drift-button"]').click();
       await expect(mcpRow.locator('[data-slot="mcp-drift-banner"]')).toHaveCount(0, {
         timeout: 10_000,

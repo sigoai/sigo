@@ -25,6 +25,8 @@ export interface WorkbenchPaneProps {
   /** Projection of the current Space's repository; supplies Worktree for the subtitle and upcoming F5 data. */
   repository: RepositoryProjection | undefined;
   focused: boolean;
+  /** True when this pane is the sole visible pane on the tab stage (single-pane tab or zoomed pane, decision 0138). */
+  solo?: boolean | undefined;
   visible: boolean;
   computerActive: boolean;
   presented: boolean;

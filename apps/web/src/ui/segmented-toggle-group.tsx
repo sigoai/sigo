@@ -24,7 +24,7 @@ const SegmentContext = createContext<SegmentContextValue>({
   sliding: false,
 });
 
-const WELL = "relative isolate rounded-capsule bg-fill-regular p-0.5";
+const WELL = "relative isolate rounded-capsule bg-fill-segment p-0.5";
 
 // Foreground text switches to primary on active; the flat `fill-segment-on` thumb (decision 0059) is rendered by `SlidingThumb` in single-select mode.
 const THUMB_TEXT = "data-[state=on]:text-fg";

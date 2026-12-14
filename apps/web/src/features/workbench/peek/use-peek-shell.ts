@@ -8,7 +8,7 @@ import {
 } from "react";
 
 import { useShellMotionController } from "../desk-shell.tsx";
-import type { ShellFrameGeometry } from "../shell-motion.ts";
+import { NARROW_SHELL_MAX_WIDTH, type ShellFrameGeometry } from "../shell-motion.ts";
 import { getPeekPointerDismissal } from "./peek-dismissal.ts";
 import { computePeekGeometry, type PaneGridBounds, type PeekPlacement } from "./peek-geometry.ts";
 
@@ -113,9 +113,11 @@ function measureActivePaneGrid(
   if (panesEl) {
     const rect = panesEl.getBoundingClientRect();
     if (rect.width > 0 && rect.height > 0) {
-      // An overlaid Files rail leaves the pane grid at full width beneath it.
+      // An overlaid right rail leaves the pane grid at full width beneath it.
       const right =
-        railVisualWidth && vw > 720 ? Math.min(rect.right, vw - railVisualWidth) : rect.right;
+        railVisualWidth && vw > NARROW_SHELL_MAX_WIDTH
+          ? Math.min(rect.right, vw - railVisualWidth)
+          : rect.right;
       return {
         left: rect.left + PANE_OUTER_INSET,
         right: right - PANE_OUTER_INSET,
@@ -125,8 +127,9 @@ function measureActivePaneGrid(
     }
   }
 
-  const sidebarWidth = sidebarCollapsed || vw <= 720 ? 0 : DEFAULT_SIDEBAR_WIDTH;
-  const railWidth = railOpen && vw > 720 ? (railVisualWidth ?? DEFAULT_RAIL_WIDTH) : 0;
+  const sidebarWidth = sidebarCollapsed || vw <= NARROW_SHELL_MAX_WIDTH ? 0 : DEFAULT_SIDEBAR_WIDTH;
+  const railWidth =
+    railOpen && vw > NARROW_SHELL_MAX_WIDTH ? (railVisualWidth ?? DEFAULT_RAIL_WIDTH) : 0;
   return {
     left: sidebarWidth + PANE_OUTER_INSET,
     right: vw - railWidth - PANE_OUTER_INSET,
@@ -194,11 +197,12 @@ export function usePeekShell({
   const updateAnchoredFrame = useEffectEvent((frame: ShellFrameGeometry) => {
     const sheet = sheetRef.current;
     if (!sheet || frame.shellWidth <= 0) return;
+    const isNarrow = frame.shellWidth <= NARROW_SHELL_MAX_WIDTH;
     const next = computePeekGeometry(
       {
         ...bounds,
-        left: frame.leftWidth + PANE_OUTER_INSET,
-        right: frame.shellWidth - frame.rightVisualWidth - PANE_OUTER_INSET,
+        left: (isNarrow ? 0 : frame.leftWidth) + PANE_OUTER_INSET,
+        right: frame.shellWidth - (isNarrow ? 0 : frame.rightVisualWidth) - PANE_OUTER_INSET,
       },
       placement,
     );

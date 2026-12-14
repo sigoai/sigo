@@ -36,6 +36,7 @@ import { historyFor, pendingWatch, type Mount, type MountRecord } from "./termin
 import { OutputBudget } from "./terminal-output-budget.ts";
 import { TerminalOutputScheduler } from "./terminal-output-scheduler.ts";
 import type { TerminalReplay } from "./terminal-replay.ts";
+import type { BinarySendMode } from "./websocket-server.ts";
 import type { WorkbenchAccess } from "./workbench.ts";
 
 // Terminal data channel (SIGO-284, ADR-0028): one channel carries multiple terminals, forwarding raw bytes
@@ -93,10 +94,13 @@ export class DataChannel implements OpenChannel {
     this.#transport = transport;
     this.#release = release;
     this.#outputScheduler = new TerminalOutputScheduler({
-      send: (bytes, background) => this.#sendRaw(bytes, background),
+      send: (bytes, background) => this.#sendRaw(bytes, background ? "background" : "urgent"),
       drained: () => this.#transport.drained(),
       highWaterBytes: HIGH_WATER_BYTES,
       bulkHighWaterBytes: BULK_HIGH_WATER_BYTES,
+      // Bound single Relay mux messages to one bulk high-water chunk (64 KiB) so stop-and-wait flow control
+      // never blocks urgent input receipts behind 256 KiB background batches (SIGO-769).
+      ...(access.relay && { maxBatchBytes: BULK_HIGH_WATER_BYTES }),
     });
     this.#inputContext = {
       access,
@@ -190,7 +194,7 @@ export class DataChannel implements OpenChannel {
     this.#lifetime.abort();
     this.#release();
     if (reason) {
-      this.#transport.send(encodeTerminalRecord({ kind: "end", reason }));
+      this.#transport.send(encodeTerminalRecord({ kind: "end", reason }), "barrier");
       this.#transport.close(reason);
     }
   }
@@ -203,16 +207,20 @@ export class DataChannel implements OpenChannel {
   }
 
   /** Send encoded record bytes and return pending byte count; end channel if backlog exceeds limit. */
-  #sendRaw(bytes: Uint8Array, background = false): number {
+  #sendRaw(bytes: Uint8Array, mode: BinarySendMode = "urgent"): number {
     if (this.#ended) return 0;
-    const pending = this.#transport.send(bytes, background);
+    const pending = this.#transport.send(bytes, mode);
     if (pending > MAX_BACKLOG_BYTES) this.end("backlog");
     return pending;
   }
 
   /** Send a downstream control record (bypasses output micro-batching) and return pending byte count; end channel on excessive backlog. */
   #send(record: DownstreamRecord): number {
-    const pending = this.#sendRaw(encodeTerminalRecord(record));
+    const mode: BinarySendMode =
+      record.kind === "size" || record.kind === "unmounted" || record.kind === "end"
+        ? "barrier"
+        : "urgent";
+    const pending = this.#sendRaw(encodeTerminalRecord(record), mode);
     this.#outputScheduler.notePending(pending);
     return pending;
   }
@@ -224,8 +232,8 @@ export class DataChannel implements OpenChannel {
     }
     const mount = this.#mounts.get(record.mountId);
     if (!mount) {
-      // A late cell size changes nothing and needs no answer.
-      if (record.kind === "cell") return;
+      // A late cell size or color report changes nothing and needs no answer.
+      if (record.kind === "cell" || record.kind === "colors") return;
       // Late records on an unmounted or ended mount: tell the client it is gone without closing the channel; input, image chunks, and replies still receive receipts.
       if (record.kind === "input" || record.kind === "image" || record.kind === "reply")
         rejectInput(this.#inputContext, record, "unmounted");
@@ -304,6 +312,10 @@ export class DataChannel implements OpenChannel {
         return;
       case "cell":
         mount.cell = { width: record.width, height: record.height };
+        reportFacts(this.#streamContext, mount);
+        return;
+      case "colors":
+        mount.colors = { fg: record.fg, bg: record.bg, cursor: record.cursor };
         reportFacts(this.#streamContext, mount);
         return;
       case "reply":

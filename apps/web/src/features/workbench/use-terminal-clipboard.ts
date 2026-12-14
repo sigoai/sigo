@@ -30,6 +30,7 @@ export function useTerminalClipboard(
     target,
     active,
     inputEnabled,
+    pasteFromOutput = false,
     localFiles = false,
     onPasteFiles,
     report,
@@ -38,6 +39,7 @@ export function useTerminalClipboard(
     target: string;
     active: boolean;
     inputEnabled: boolean;
+    pasteFromOutput?: boolean;
     localFiles?: boolean;
     onPasteFiles?: TerminalFilePasteHandler | undefined;
     report: (message: string) => void;
@@ -93,13 +95,14 @@ export function useTerminalClipboard(
     const cancel = () => operation.abort();
     viewer.cancelClipboard = cancel;
     const { terminal, localVt: local, visibilityRevision, inputRevision } = viewer;
-    const expectedControl = explicitMode ? local?.controlSnapshot() : undefined;
-    const originMount = explicitMode ? local?.captureMount() : undefined;
-    const originFocus = document.activeElement;
+    const expectedControl = local?.controlSnapshot();
+    const originMount = local?.captureMount();
+    const originFocus = document.activeElement ?? undefined;
     const originViewport = viewport.current;
     const listen = { signal };
     viewer.signal.addEventListener("abort", cancel, listen);
     window.addEventListener("blur", cancel, listen);
+    originFocus?.addEventListener("blur", cancel, listen);
     document.addEventListener(
       "visibilitychange",
       () => {
@@ -122,7 +125,7 @@ export function useTerminalClipboard(
     );
 
     function current() {
-      const focus = document.activeElement;
+      const control = local?.controlSnapshot();
       return (
         !signal.aborted &&
         connection.current === viewer &&
@@ -130,8 +133,12 @@ export function useTerminalClipboard(
         viewer.terminal === terminal &&
         viewer.visibilityRevision === visibilityRevision &&
         viewer.inputRevision === inputRevision &&
+        viewer.localVt === local &&
+        (!originMount || originMount()) &&
+        control?.epoch === expectedControl?.epoch &&
+        control?.owner === expectedControl?.owner &&
         isShortcutTarget("paste", target) &&
-        (focus === originFocus || focus === document.body || !!viewport.current?.contains(focus))
+        document.activeElement === originFocus
       );
     }
     function ownsFeedback() {
@@ -174,7 +181,8 @@ export function useTerminalClipboard(
             content.items,
             local && {
               getControlSnapshot: () => local.controlSnapshot(),
-              bindFileUpload: (expected, signal) => local.bindFileUpload(expected, signal),
+              bindFileUpload: (expected, signal) =>
+                local.bindFileUpload(expected, signal, originFocus),
             },
             expectedControl,
           );
@@ -187,7 +195,7 @@ export function useTerminalClipboard(
         }
         if (terminal.pasteBlocked || expectedControl.owner === "other") return;
         release();
-        const binding = local.bindFileUpload(expectedControl, viewer.signal);
+        const binding = local.bindFileUpload(expectedControl, viewer.signal, originFocus);
         if (!binding) {
           const control = local.controlSnapshot();
           reportImage(
@@ -225,7 +233,12 @@ export function useTerminalClipboard(
         return;
       }
       // Images are sent over the data channel for Host daemon to write to disk, and the path is written under the control generation (SIGO-288, ADR-0027).
-      const result = await local.pasteImage(content, terminal.pasteMode === "bracketed", signal);
+      const result = await local.pasteImage(
+        content,
+        terminal.pasteMode === "bracketed",
+        signal,
+        current,
+      );
       if (!ownsFeedback()) return;
       if (result === "written") reportImage("");
       else if (!signal.aborted) reportImage(terminalImageNotice.unsent);
@@ -254,6 +267,7 @@ export function useTerminalClipboard(
       available: hasSelection,
       availableNow: () => !!connection.current?.terminal?.getSelection(),
       target,
+      viewport,
       unavailableReason: "Select terminal text first.",
     },
   );
@@ -271,7 +285,17 @@ export function useTerminalClipboard(
     {
       registered: active,
       available: !pasteBlock,
+      availableNow: () => {
+        const viewer = connection.current;
+        return (
+          usable(viewer) &&
+          !viewer.terminal.pasteBlocked &&
+          (viewer.terminal.hasFocus() ||
+            (pasteFromOutput && document.activeElement === viewport.current))
+        );
+      },
       target,
+      viewport,
       ...(pasteBlock && { unavailableReason: pasteReason[pasteBlock] }),
     },
   );
@@ -338,7 +362,8 @@ export function useTerminalClipboard(
       "paste",
       (event) => {
         const viewer = connection.current;
-        if (!usable(viewer) || viewer.terminal !== view || !view.hasFocus()) return;
+        const output = pasteFromOutput && document.activeElement === element;
+        if (!usable(viewer) || viewer.terminal !== view || (!view.hasFocus() && !output)) return;
         const key = ctrlPasteKey;
         ctrlPasteKey = undefined;
         if (desktop && (consumeNativePaste(event) || key === "handled")) {
@@ -351,7 +376,7 @@ export function useTerminalClipboard(
         // Desktop native events may only include text; copied file references are read from Electron's system clipboard.
         const readNative =
           !!desktop && !!clipboard && event.isTrusted && (!image || explicitMode !== false);
-        if (!image && !readNative) return;
+        if (!image && !readNative && (!output || !text)) return;
         event.preventDefault();
         event.stopPropagation();
         if (view.pasteBlocked) return report(pasteReason[view.pasteBlocked]);

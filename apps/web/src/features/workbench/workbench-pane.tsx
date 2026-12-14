@@ -60,6 +60,7 @@ export const WorkbenchPane = memo(function WorkbenchPane({
   machineRecoveries,
   repository,
   focused,
+  solo = false,
   visible,
   computerActive,
   presented,
@@ -85,7 +86,7 @@ export const WorkbenchPane = memo(function WorkbenchPane({
   const stores = useWorkbenchStores();
   const activeFilesDrag = useActiveFilesDrag();
   const sendTargetHighlighted = useIsSendTargetHighlighted(paneId, live ? reference : undefined);
-  const font = usePaneFontSize(`${viewportKey}:font`, live && visible && focused);
+  const font = usePaneFontSize(`${viewportKey}:font`);
   // Process has exited (DeskStatePanes): keep the screen and show exit code, Rerun, and Close pane in the footer.
   const exited = entry?.state === "finished" && !!address;
   const coreLink = useCoreLink();
@@ -117,6 +118,7 @@ export const WorkbenchPane = memo(function WorkbenchPane({
     attention,
     chat.view === "chat",
     chat.conversation.status === "open" ? chat.conversation.entries : undefined,
+    chat.answer,
   );
   const chatActivity = useChatActivity(
     reported,
@@ -211,6 +213,7 @@ export const WorkbenchPane = memo(function WorkbenchPane({
           data-file-drop-active={showingFileDropOverlay || undefined}
           data-send-target={sendTargetHighlighted || undefined}
           focused={focused}
+          solo={solo}
           status={exited ? "exited" : (reported?.group ?? "idle")}
           pingKey={address ? inboxTerminalKey(reference) : undefined}
           title={title}
@@ -257,6 +260,7 @@ export const WorkbenchPane = memo(function WorkbenchPane({
             <PaneChatBody
               state={chat.conversation}
               offlineEntries={chat.offlineEntries}
+              connecting={chat.connecting}
               request={chatRequest}
               activity={chatActivity}
               files={{
@@ -276,6 +280,12 @@ export const WorkbenchPane = memo(function WorkbenchPane({
               }}
               agent={chat}
               agentName={chatAgentName(reported?.agent)}
+              agentApp={reported?.agent}
+              // shortcut: the full cwd, not `~`-relative (the pane has no home dir); pass it here when the pane gets one.
+              where={
+                [reported?.cwd ?? entry?.cwd, worktreeInfo?.branch].filter(Boolean).join(" · ") ||
+                undefined
+              }
               usage={chatUsage}
               onTerminal={chat.openTerminal}
               onRetry={chat.retry}
@@ -375,7 +385,7 @@ export const WorkbenchPane = memo(function WorkbenchPane({
   return live || exited ? (
     <TerminalObserver
       viewportKey={viewportKey}
-      paneFontSize={font.size}
+      paneFont={font}
       reference={reference}
       title={title}
       inboxEntry={reported}
@@ -386,6 +396,7 @@ export const WorkbenchPane = memo(function WorkbenchPane({
         fileUpload.start(items, target, expected, computerName)
       }
       cardFocused={focused}
+      cardSolo={solo}
       visible={visible}
       presented={presented}
       exited={exited}

@@ -1,5 +1,6 @@
 import type { ConversationState } from "../client.ts";
 import type {
+  ConversationAnswerFailure,
   ConversationImageFailure,
   ConversationSendFailure,
   ConversationConfigFailure,
@@ -30,6 +31,15 @@ export const CHAT_SEND_FAILURE_COPY: Record<ConversationSendFailure, string> = {
   unavailable: "This terminal can no longer take input.",
   not_open: "Chat is not connected yet. Try again in a moment.",
   unknown: "Could not confirm the message reached the terminal. Check it before sending again.",
+};
+
+/** Why a picked option did not go in whole (decision 0131); the terminal shows where the question stands. */
+export const CHAT_ANSWER_FAILURE_COPY: Record<ConversationAnswerFailure, string> = {
+  stale: "The question is no longer open. Check the terminal.",
+  forbidden: "This device can view this terminal but not type into it.",
+  unavailable: "This terminal can no longer take input.",
+  not_open: "Chat is not connected yet. Try again in a moment.",
+  unknown: "Could not confirm the answer reached the terminal. Check the terminal first.",
 };
 
 /** Why Stop did not end the turn (SIGO-511); every one comes with Open in terminal, where the agent can be stopped. */

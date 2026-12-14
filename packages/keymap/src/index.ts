@@ -9,7 +9,7 @@ import {
 } from "./desktop-defaults.ts";
 import { desktopLayoutCharacter } from "./key-character.ts";
 
-export { desktopLayoutCharacter, macosShiftBracket } from "./key-character.ts";
+export { desktopLayoutCharacter, macosMetaAltLetter, macosShiftBracket } from "./key-character.ts";
 export { isTerminalEditShortcut, TERMINAL_EDIT_SHORTCUTS } from "./desktop-defaults.ts";
 
 export {
@@ -87,6 +87,7 @@ const desktopCommandBase = [
   "search-commands",
   "search-spaces",
   "toggle-sidebar",
+  "toggle-right-panel",
   "toggle-files",
   "toggle-scratch",
   "new-space",

@@ -237,7 +237,7 @@ describe("Scratch running-dot derivation", () => {
 });
 
 describe("ScratchEntry", () => {
-  test("renders toggle button with shortcut chip, toggles on click, and shows pressed state when open", () => {
+  test("renders toggle button with Scratch label and shortcut tooltip, toggles on click, and shows pressed state when open", () => {
     const onToggle = vi.fn();
     publishFocusedTerminal(stores, {
       environmentId: "env-1",
@@ -269,7 +269,9 @@ describe("ScratchEntry", () => {
     expect(button).toHaveAttribute("data-scratch-toggle", "");
     expect(button).toHaveAttribute("aria-pressed", "false");
     expect(button).not.toBeDisabled();
-    expect(button.querySelector("kbd")).not.toBeNull();
+    expect(button).toHaveTextContent(/^Scratch$/);
+    expect(button.getAttribute("title")).toMatch(/^Scratch \S+/);
+    expect(button.querySelector("kbd")).toBeNull();
     expect(button.querySelector("[data-scratch-running-dot]")).toBeNull();
 
     fireEvent.click(button);
@@ -382,7 +384,7 @@ describe("ScratchEntry", () => {
     expect(button.querySelector("[data-scratch-running-dot]")).toBeNull();
   });
 
-  test("renders dimmed disabled offline state with Computer offline tooltip and no extra text label", () => {
+  test("renders dimmed disabled offline state with Computer offline tooltip and the same label", () => {
     const onToggle = vi.fn();
     publishFocusedTerminal(stores, {
       environmentId: "env-1",
@@ -416,9 +418,8 @@ describe("ScratchEntry", () => {
     expect(button).toHaveAttribute("title", "Computer offline");
     expect(button.className).toContain("opacity-50");
     expect(button.querySelector("[data-scratch-running-dot]")).toBeNull();
-    // Tab strip adds no text label (only the shortcut kbd chip text exists inside the button).
-    const kbdText = button.querySelector("kbd")?.textContent ?? "";
-    expect(button.textContent).toBe(kbdText);
+    // Offline keeps the same visible label, so the tab strip never shifts.
+    expect(button).toHaveTextContent(/^Scratch$/);
 
     fireEvent.click(button);
     expect(onToggle).not.toHaveBeenCalled();

@@ -47,10 +47,10 @@ function present(
   // Desktop labels need a confirmed keyboard layout; unconfirmed layouts show "Keyboard layout unconfirmed".
   const configuration = createShortcutConfiguration(
     desktop,
-    ["toggle-sidebar"],
+    ["toggle-sidebar", "toggle-right-panel"],
     overrides,
     undefined,
-    new Set(["toggle-sidebar", "command-palette"]),
+    new Set(["toggle-sidebar", "toggle-right-panel", "command-palette"]),
   );
   return presentWorkbenchCommands(WORKBENCH_COMMANDS, current, {
     configuration,
@@ -138,6 +138,103 @@ describe("Commands group from the registry", () => {
       context({ "toggle-sidebar": handler({ sidebarCollapsed: true }) }),
     );
     expect(rows.find(({ id }) => id === "toggle-sidebar")?.label).toBe("Expand sidebar");
+  });
+
+  test("toggle-right-panel presents contextual titles, platform defaults, and disabled state on none surfaces", () => {
+    const filesClosed = present(
+      MAC,
+      true,
+      [],
+      context({
+        "toggle-right-panel": handler({ rightPanel: { surface: "files", open: false } }),
+      }),
+    ).find(({ id }) => id === "toggle-right-panel");
+    expect(filesClosed).toMatchObject({
+      label: "Show files",
+      bindings: ["⌥⌘B"],
+      unavailable: undefined,
+    });
+
+    const filesOpen = present(
+      LINUX,
+      true,
+      [],
+      context(
+        { "toggle-right-panel": handler({ rightPanel: { surface: "files", open: true } }) },
+        { platform: "linux" },
+      ),
+    ).find(({ id }) => id === "toggle-right-panel");
+    expect(filesOpen).toMatchObject({
+      label: "Hide files",
+      bindings: ["Ctrl+Alt+B"],
+      unavailable: undefined,
+    });
+
+    const botClosed = present(
+      MAC,
+      false,
+      [],
+      context({
+        "toggle-right-panel": handler({ rightPanel: { surface: "bot-home", open: false } }),
+      }),
+    ).find(({ id }) => id === "toggle-right-panel");
+    expect(botClosed).toMatchObject({
+      label: "Show Bot home",
+      bindings: ["⌥⌘B"],
+      unavailable: undefined,
+    });
+
+    const botOpen = present(
+      LINUX,
+      false,
+      [],
+      context(
+        { "toggle-right-panel": handler({ rightPanel: { surface: "bot-home", open: true } }) },
+        { platform: "linux" },
+      ),
+    ).find(({ id }) => id === "toggle-right-panel");
+    expect(botOpen).toMatchObject({
+      label: "Hide Bot home",
+      bindings: ["Ctrl+Alt+B"],
+      unavailable: undefined,
+    });
+
+    const noneSurface = present(
+      MAC,
+      true,
+      [],
+      context({
+        "toggle-right-panel": handler({
+          available: false,
+          unavailableReason: "Requires a view with a right panel",
+          rightPanel: { surface: "none", open: false },
+        }),
+      }),
+    ).find(({ id }) => id === "toggle-right-panel");
+    expect(noneSurface).toMatchObject({
+      label: "Toggle right panel",
+      unavailable: "Requires a view with a right panel",
+    });
+  });
+
+  test("toggle-files targets the active Space and reports unavailable outside Space views", () => {
+    const rows = present(
+      MAC,
+      true,
+      [],
+      context({
+        "toggle-files": handler({
+          available: false,
+          unavailableReason: "Requires an active Space",
+        }),
+      }),
+    );
+    expect(rows.find(({ id }) => id === "toggle-files")).toMatchObject({
+      label: "Files",
+      target: "Current Space",
+      condition: "Requires an active Space",
+      unavailable: "Requires an active Space",
+    });
   });
 });
 

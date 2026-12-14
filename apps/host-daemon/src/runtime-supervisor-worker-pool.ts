@@ -1,8 +1,7 @@
 // Runtime worker lifecycle: spawn, activation, publish, recovery, and queued relay/quota delivery.
 import { setTimeout as delay } from "node:timers/promises";
 
-import type { RuntimeSupervisorState } from "./runtime-supervisor-state.ts";
-import type { RuntimeWorkerHandle } from "./runtime-upgrade.ts";
+import type { RuntimeSupervisorState, RuntimeWorkerHandle } from "./runtime-supervisor-state.ts";
 import { runtimeEventSchema } from "./runtime-worker-contract.ts";
 import { prepareWorker } from "./worker-process.ts";
 import { requestWorkerJson } from "./worker-transport.ts";

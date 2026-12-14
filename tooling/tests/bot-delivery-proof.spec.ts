@@ -379,8 +379,8 @@ test.describe("Delivery evidence (Proof), authenticated Live Preview, and merge 
       await expect(homePanelA.getByRole("region", { name: "Rules and memory" })).toContainText(
         "SOUL.md",
       );
-      await capturePair(pageA, "DeskBotChat__panel-library");
-      await homePanelA.getByRole("button", { name: "Collapse home" }).click();
+      await capturePair(pageA, "DeskBotChat__panel-materials");
+      await pageA.getByRole("button", { name: "Hide Bot home" }).click();
 
       // 4. "Request changes..." posts structured feedback into BotConversation and resumes task work!
       await deliveryCardA.locator('[data-slot="decision-request-changes"]').click();

@@ -13,7 +13,7 @@ import {
 import { BOTS_TABLE_STUB } from "./bots-table-stub.test-support.ts";
 import { loadOrCreateMasterKey, openEnvelope, sealEnvelope } from "./envelope-crypto.ts";
 import { MODEL_ACCESS_MIGRATIONS } from "./migrations.ts";
-import { createModelAccessStore } from "./model-access-store.ts";
+import { ProviderCredentialConflictError, createModelAccessStore } from "./model-access-store.ts";
 
 describe("model-access migrations, envelope encryption, and store", () => {
   const dirs: string[] = [];
@@ -129,19 +129,22 @@ describe("model-access migrations, envelope encryption, and store", () => {
     const { sqlite, store, masterKey } = setupStore();
     try {
       const secretApiKey = "sk-ant-secret-key-9876543210-abcdef";
-      const saved = store.upsertCredential({
+      const saved = store.saveCredential({
         id: "cred-anthropic",
-        label: "Personal Anthropic",
         provider: "anthropic",
         mode: "byok_api",
         apiKey: secretApiKey,
-        modelId: "claude-sonnet-4-5",
-        verifiedAt: 1_700_000_000_000,
+        status: "ok",
+        checkedAt: 1_700_000_000_000,
         now: 1_700_000_000_000,
       });
 
-      expect(saved.keyHint).toBe("sk-a...cdef");
+      expect(saved.keyLast4).toBe("cdef");
       expect("apiKey" in saved).toBe(false);
+      expect("modelId" in saved).toBe(false);
+      expect("label" in saved).toBe(false);
+      expect("verifiedAt" in saved).toBe(false);
+      expect("keyHint" in saved).toBe(false);
 
       // Raw database row must hold only ciphertext, never the plaintext secret.
       const rawRow = sqlite.get(
@@ -364,6 +367,87 @@ describe("model-access migrations, envelope encryption, and store", () => {
       expect(store.getBotModel("bot_hosted")).toBeUndefined();
       expect(store.getRoutineModelOverride("bot_hosted_routine")).toBeUndefined();
       expect(store.getBotModel("bot_hosted_routine")?.routineCheap.cliKind).toBe("codex");
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  it("enforces at most one credential per listed provider per environment while allowing multiple custom endpoints", () => {
+    const { sqlite, store, masterKey } = setupStore();
+    try {
+      const firstAnthropic = store.saveCredential({
+        id: "cred-ant-1",
+        provider: "anthropic",
+        mode: "byok_api",
+        apiKey: "sk-ant-first-1111",
+        checkedAt: 1_000,
+        now: 1_000,
+      });
+      expect(firstAnthropic.keyLast4).toBe("1111");
+      expect(firstAnthropic.status).toBe("ok");
+
+      // Updating the same credential ID in place succeeds.
+      const updated = store.saveCredential({
+        id: "cred-ant-1",
+        provider: "anthropic",
+        mode: "byok_api",
+        apiKey: "sk-ant-replaced-2222",
+        checkedAt: 2_000,
+        now: 2_000,
+      });
+      expect(updated.keyLast4).toBe("2222");
+
+      // Inserting a second listed-provider credential in the same environment violates the partial unique index.
+      expect(() =>
+        store.saveCredential({
+          id: "cred-ant-2",
+          provider: "anthropic",
+          mode: "byok_api",
+          apiKey: "sk-ant-second-3333",
+          checkedAt: 3_000,
+          now: 3_000,
+        }),
+      ).toThrow(ProviderCredentialConflictError);
+
+      // A different environment can store its own credential for the same listed provider.
+      const otherEnvStore = createModelAccessStore(sqlite, "env-local-2", masterKey);
+      expect(
+        otherEnvStore.saveCredential({
+          id: "cred-ant-env2",
+          provider: "anthropic",
+          mode: "byok_api",
+          apiKey: "sk-ant-env2-4444",
+          checkedAt: 3_000,
+          now: 3_000,
+        }).id,
+      ).toBe("cred-ant-env2");
+
+      // Multiple custom endpoints in the same environment are allowed.
+      const custom1 = store.saveCredential({
+        id: "cred-custom-1",
+        provider: "custom",
+        mode: "custom_https",
+        baseUrl: "https://ollama.example.com/v1",
+        apiKey: "sk-custom-1111",
+        protocol: "openai-completions",
+        checkedAt: 4_000,
+        now: 4_000,
+      });
+      const custom2 = store.saveCredential({
+        id: "cred-custom-2",
+        provider: "custom",
+        mode: "custom_https",
+        baseUrl: "https://proxy.example.com",
+        apiKey: "sk-custom-2222",
+        protocol: "anthropic-messages",
+        checkedAt: 5_000,
+        now: 5_000,
+      });
+      expect([custom1.protocol, custom2.protocol]).toEqual([
+        "openai-completions",
+        "anthropic-messages",
+      ]);
+      expect(store.listCredentials().filter((c) => c.provider === "custom")).toHaveLength(2);
     } finally {
       sqlite.close();
     }

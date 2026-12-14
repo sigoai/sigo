@@ -15,6 +15,7 @@ export const settingsSectionSchema = z.enum([
   "keyboard",
   "account",
   "plan",
+  "models",
   "tokens",
 ]);
 export type SettingsSection = z.infer<typeof settingsSectionSchema>;
@@ -26,6 +27,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsSection, string>> 
   keyboard: "Shortcuts",
   account: "Account and devices",
   plan: "Plan and usage",
+  models: "Models",
   tokens: "Personal access tokens",
 };
 
@@ -65,8 +67,8 @@ export function settingsSections({
   tokens,
 }: Pick<ShellTraits, "local" | "tokens">): readonly SettingsSection[] {
   const sections: SettingsSection[] = local
-    ? ["general", "appearance", "keyboard", "account", "plan"]
-    : ["appearance", "keyboard", "account", "plan"];
+    ? ["general", "appearance", "keyboard", "account", "plan", "models"]
+    : ["appearance", "keyboard", "account", "plan", "models"];
   return tokens ? [...sections, "tokens"] : sections;
 }
 

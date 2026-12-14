@@ -41,18 +41,19 @@ function credential(
   id: string,
   mode: "byok_api" | "custom_https",
   provider: "anthropic" | "openai" | "custom",
+  overrides: Partial<ModelCredentialSummary> = {},
 ): ModelCredentialSummary {
   return {
     id,
     environmentId: "env-1",
-    label: id,
     provider,
     mode,
-    modelId: "model-from-credential",
-    keyHint: "sk-a...1234",
-    verifiedAt: 1,
+    keyLast4: "1234",
+    status: "ok",
+    checkedAt: 1,
     createdAt: 1,
     updatedAt: 1,
+    ...overrides,
   };
 }
 
@@ -173,7 +174,7 @@ describe("resolveBotModel", () => {
       credentialId: "cred-1",
     };
 
-    test("saved and registered resolves to the credential provider and model", () => {
+    test("saved and registered resolves to the credential provider and slot model", () => {
       const result = resolveBotModel(
         input({
           selection: selectionOf(target),
@@ -183,8 +184,89 @@ describe("resolveBotModel", () => {
       );
       expect(result).toEqual({
         ok: true,
-        model: { provider: "cred:cred-1", modelId: "model-from-credential" },
+        model: { provider: "cred:cred-1", modelId: "slot-model" },
       });
+    });
+
+    test("two Bots sharing one credential resolve to their own distinct slot models", () => {
+      const shared = credential("cred-shared", mode, provider);
+      const botA = resolveBotModel(
+        input({
+          selection: selectionOf({
+            mode,
+            provider,
+            modelId: "model-alpha",
+            credentialId: shared.id,
+          }),
+          credentials: [shared],
+          registeredProviders: new Set([`cred:${shared.id}`]),
+        }),
+      );
+      const botB = resolveBotModel(
+        input({
+          selection: selectionOf({
+            mode,
+            provider,
+            modelId: "model-beta",
+            credentialId: shared.id,
+          }),
+          credentials: [shared],
+          registeredProviders: new Set([`cred:${shared.id}`]),
+        }),
+      );
+      expect(botA).toEqual({
+        ok: true,
+        model: { provider: `cred:${shared.id}`, modelId: "model-alpha" },
+      });
+      expect(botB).toEqual({
+        ok: true,
+        model: { provider: `cred:${shared.id}`, modelId: "model-beta" },
+      });
+    });
+
+    test("migrated unverified credential remains usable while invalid_key is rejected", () => {
+      const migrated = credential("cred-migrated", mode, provider, {
+        status: "unverified",
+        checkedAt: 100,
+      });
+      expect(
+        resolveBotModel(
+          input({
+            selection: selectionOf({
+              mode,
+              provider,
+              modelId: "slot-model",
+              credentialId: migrated.id,
+            }),
+            credentials: [migrated],
+            registeredProviders: new Set([`cred:${migrated.id}`]),
+          }),
+        ),
+      ).toEqual({
+        ok: true,
+        model: { provider: `cred:${migrated.id}`, modelId: "slot-model" },
+      });
+
+      const rejected = credential("cred-rejected", mode, provider, {
+        status: "invalid_key",
+        checkedAt: 100,
+      });
+      expect(
+        expectError(
+          resolveBotModel(
+            input({
+              selection: selectionOf({
+                mode,
+                provider,
+                modelId: "slot-model",
+                credentialId: rejected.id,
+              }),
+              credentials: [rejected],
+              registeredProviders: new Set([`cred:${rejected.id}`]),
+            }),
+          ),
+        ),
+      ).toMatchObject({ kind: "auth_failed", code: "credential_rejected" });
     });
 
     test("missing credential yields credential_missing without falling back to a coding plan", () => {

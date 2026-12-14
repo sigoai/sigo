@@ -2,6 +2,7 @@ import type { ConversationState } from "@sigo/conversations/client";
 import type { ConversationSendFailure } from "@sigo/conversations/contract";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ComponentProps } from "react";
 import { describe, expect, test, vi } from "vitest";
 
 import { Toaster } from "../../ui/sonner.tsx";
@@ -18,10 +19,12 @@ function renderBody(
   send: (text: string) => Promise<"sent" | ConversationSendFailure> = vi.fn(
     async () => "sent" as const,
   ),
+  snapshot: Pick<ComponentProps<typeof PaneChatBody>, "offlineEntries" | "connecting"> = {},
 ) {
   const setConfig = vi.fn(async () => "set" as const);
   render(
     <PaneChatBody
+      {...snapshot}
       state={state}
       request={{ request: undefined, onKey: vi.fn() }}
       agent={{
@@ -426,8 +429,7 @@ describe("PaneChatBody", () => {
 
   test("says no conversation has started yet, without sending the user away", () => {
     renderBody({ status: "notStarted" });
-    // The composer keeps its own (empty) status line for upload progress.
-    expect(screen.getByText(/No conversation yet/).closest('[role="status"]')).not.toBeNull();
+    expect(screen.getByRole("status", { name: "What should we work on?" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Open in terminal" })).toBeNull();
     // The first message starts the conversation, so the composer is there before any entry.
     expect(screen.getByRole("textbox", { name: "Message claude" })).toBeTruthy();
@@ -442,6 +444,60 @@ describe("PaneChatBody", () => {
     renderBody({ status: "closed", reason: "access_revoked" });
     expect(screen.getByRole("status").textContent).toContain("lost its connection");
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  describe("last known messages (SIGO-761)", () => {
+    const cached = [
+      { id: "u1", kind: "user", text: "Add a retry" },
+      { id: "a1", kind: "assistant", text: "Done, **with backoff**." },
+    ] as const;
+    const notLive = "Showing last known messages. This snapshot is not live.";
+
+    test("while connecting, keeps the loading skeleton instead of them (decision 0091)", () => {
+      renderBody({ status: "loading" }, vi.fn(), vi.fn(), undefined, {
+        offlineEntries: cached,
+        connecting: true,
+      });
+      expect(screen.getByRole("status", { name: "Loading conversation" })).toBeTruthy();
+      expect(screen.queryByText("Add a retry")).toBeNull();
+      expect(screen.queryByText(notLive)).toBeNull();
+    });
+
+    test("when the conversation cannot be followed, shows them as the thread with a line saying they are not live", () => {
+      const states: readonly ConversationState[] = [
+        // Without a client (offline Computer) the state stays `loading` and nothing connects.
+        { status: "loading" },
+        { status: "closed" },
+        { status: "unavailable", reason: "transcript_not_found" },
+        { status: "error", code: "internal_error" },
+      ];
+      for (const state of states) {
+        renderBody(state, vi.fn(), vi.fn(), undefined, { offlineEntries: cached });
+        const list = screen.getByRole("region", { name: "Conversation" });
+        expect(within(list).getByText("Add a retry")).toBeTruthy();
+        expect(screen.getByRole("status").textContent).toBe(notLive);
+        expect(screen.queryByRole("textbox")).toBeNull();
+        cleanup();
+      }
+    });
+
+    test("once the conversation opens, shows it live with the composer", () => {
+      renderBody(
+        {
+          status: "open",
+          conversationId: "c1",
+          entries: [{ id: "a2", kind: "assistant", text: "Live reply" }],
+        },
+        vi.fn(),
+        vi.fn(),
+        undefined,
+        { offlineEntries: cached },
+      );
+      expect(screen.getByText("Live reply")).toBeTruthy();
+      expect(screen.queryByText("Add a retry")).toBeNull();
+      expect(screen.queryByText(notLive)).toBeNull();
+      expect(screen.getByRole("textbox", { name: "Message claude" })).toBeTruthy();
+    });
   });
 
   test("renders assistant Markdown at chat size, captions code with Copy, and never renders raw HTML or images", async () => {

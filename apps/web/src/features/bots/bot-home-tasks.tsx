@@ -7,7 +7,7 @@ import {
 import { CheckCircle2, ChevronRight, Circle } from "lucide-react";
 import { useState } from "react";
 
-import { StatusDot, cn } from "../../ui/index.ts";
+import { StatusDot, cn, INSET_GROUP_CLASS, INSET_GROUP_DIVIDER_CLASS } from "../../ui/index.ts";
 
 function TaskRow({
   task,
@@ -44,7 +44,7 @@ function TaskRow({
       onClick={() => onSelect(task.id)}
       className={cn(
         "flex h-10 w-full cursor-pointer items-center gap-2.5 border-0 bg-transparent px-3 text-left text-body text-fg transition-colors outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus",
-        !first && "border-t border-line-hair",
+        !first && INSET_GROUP_DIVIDER_CLASS,
       )}
     >
       <span className="grid size-3.5 flex-none place-items-center">
@@ -96,7 +96,7 @@ export function BotHomeTasksTab({
       {taskSections.length === 0 && groups.done.length === 0 && (
         <section aria-label="Tasks" className="flex flex-col gap-2">
           <h3 className="m-0 px-1 text-body font-bold text-fg">Tasks</h3>
-          <div className="rounded-card bg-fill-regular px-3.5 py-4 text-body text-fg-subtle">
+          <div className={cn(INSET_GROUP_CLASS, "px-3.5 py-4 text-body text-fg-subtle")}>
             No tasks yet. Send a message in the conversation to assign work.
           </div>
         </section>
@@ -107,7 +107,7 @@ export function BotHomeTasksTab({
             {section.label}{" "}
             <span className="font-normal text-fg-subtle">{section.items.length}</span>
           </h3>
-          <div className="overflow-hidden rounded-card bg-fill-regular">
+          <div className={INSET_GROUP_CLASS}>
             {section.items.map((task, idx) => (
               <TaskRow
                 key={task.id}
@@ -121,7 +121,7 @@ export function BotHomeTasksTab({
         </section>
       ))}
       {groups.done.length > 0 && (
-        <div className="overflow-hidden rounded-card bg-fill-regular">
+        <div className={INSET_GROUP_CLASS}>
           <button
             type="button"
             aria-expanded={doneExpanded}

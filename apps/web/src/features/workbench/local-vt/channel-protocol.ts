@@ -20,6 +20,7 @@ const bytes = z.instanceof(Uint8Array);
 const request = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 const count = z.number().int().min(0).max(0xffff_ffff);
 const pixels = z.number().int().min(0).max(0xffff);
+const rgb = z.number().int().min(0).max(0xff_ffff);
 /** Screen SAB frame corresponding to the result (SIGO-287): frame counter, history line count of that frame, and whether sync-output holds publishing. */
 const stamp = { frame: count, scrollback: count, held: z.boolean() };
 const point = z.strictObject({ x: count, y: count });
@@ -75,6 +76,8 @@ export const toChannelSchema = z.discriminatedUnion("t", [
    * pixel-size queries while this client holds the terminal (SIGO-353).
    */
   z.strictObject({ t: z.literal("cell"), mountId, width: pixels, height: pixels }),
+  /** Default colors as 0xRRGGBB, sent to Host daemon as a `colors` record so core answers OSC 10/11/12 with what this pane draws. */
+  z.strictObject({ t: z.literal("colors"), mountId, fg: rgb, bg: rgb, cursor: rgb }),
   /** Click fallback (SIGO-299): reply `redrawn` once the program finishes redrawing at this size (output pauses after PTY reaches this size). */
   z.strictObject({ t: z.literal("redraw"), mountId, cols: size, rows: size }),
   /** Input bytes already encoded on the main thread (keys, paste, IME-committed text). */
@@ -134,6 +137,8 @@ export const toChannelSchema = z.discriminatedUnion("t", [
   }),
 ]);
 export type ToChannel = z.infer<typeof toChannelSchema>;
+/** A pane's default colors (0xRRGGBB) for core's color answers. */
+export type ViewerColors = Pick<Extract<ToChannel, { t: "colors" }>, "fg" | "bg" | "cursor">;
 
 export const fromChannelSchema = z.discriminatedUnion("t", [
   /** Worker needs to open (or reopen) a computer's data channel: main thread replies with a transport for that computer and shell. */

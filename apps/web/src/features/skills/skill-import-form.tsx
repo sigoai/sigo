@@ -1,4 +1,4 @@
-import { Button } from "../../ui/index.ts";
+import { Button, cn, INSET_GROUP_CLASS } from "../../ui/index.ts";
 
 export function SkillImportForm({
   importSlug,
@@ -22,10 +22,7 @@ export function SkillImportForm({
   readonly onSubmit: () => void;
 }) {
   return (
-    <div
-      data-slot="import-skill-form"
-      className="flex flex-col gap-2 rounded-card bg-fill-regular p-3"
-    >
+    <div data-slot="import-skill-form" className={cn(INSET_GROUP_CLASS, "flex flex-col gap-2 p-3")}>
       <span className="text-caption font-semibold text-fg">Import SKILL.md (untrusted)</span>
       <input
         type="text"

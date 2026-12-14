@@ -1,6 +1,7 @@
 import { RadioGroup as RadioGroupPrimitive, Slot } from "radix-ui";
 import * as React from "react";
 
+import { INSET_GROUP_CLASS } from "../lib/inset-group.ts";
 import { cn } from "../lib/utils.ts";
 import { RadioGroup } from "../radio-group.tsx";
 
@@ -47,12 +48,12 @@ function SettingsSection({
   );
 }
 
-/** Inset grouped settings container (decision 0055/0056): `fill-regular` surface, `card` radius (12), no border or shadow. */
+/** Inset grouped settings container (decisions 0056, 0134): `surface-group` card at rest elevation, `card` radius (12). */
 function SettingsGroup({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="settings-group"
-      className={cn("flex flex-col overflow-hidden rounded-card bg-fill-regular", className)}
+      className={cn("flex flex-col", INSET_GROUP_CLASS, className)}
       {...props}
     />
   );
@@ -74,7 +75,7 @@ interface SettingsRowProps extends React.ComponentProps<"div"> {
   htmlFor?: string;
 }
 
-/** Settings row: minimum height `--row-comfy`, 16px left-inset 0.5px `--line-hair` divider after the first row. */
+/** Settings row: minimum height `--row-comfy`; after the first row a `--line-hair` divider inset 16px on both sides (decision 0134). */
 function SettingsRow({
   label,
   description,
@@ -112,7 +113,7 @@ function SettingsRow({
         data-layout="stacked"
         className={cn(
           "flex flex-col gap-2.5 px-panel-p pt-3 pb-4",
-          "not-first:ml-panel-p not-first:border-t not-first:border-line-hair not-first:pl-0",
+          "not-first:mx-panel-p not-first:border-t not-first:border-line-hair not-first:px-0",
           className,
         )}
         {...props}
@@ -134,7 +135,7 @@ function SettingsRow({
       data-slot="settings-row"
       className={cn(
         "flex min-h-row-comfy items-center gap-4 px-panel-p py-3",
-        "not-first:ml-panel-p not-first:border-t not-first:border-line-hair not-first:pl-0",
+        "not-first:mx-panel-p not-first:border-t not-first:border-line-hair not-first:px-0",
         className,
       )}
       {...props}

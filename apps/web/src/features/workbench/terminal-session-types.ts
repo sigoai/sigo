@@ -16,6 +16,7 @@ import type { terminalLook } from "../settings/terminal-appearance.ts";
 import type { TargetLoss } from "./machine-target-status.ts";
 import type { PaneConnection } from "./pane-chrome.tsx";
 import type { WorkbenchTerminalSession } from "./terminal-runtime/workbench-terminal-session.ts";
+import type { PaneFontSize } from "./use-pane-font-size.ts";
 import type { PanePosition } from "./workbench-position.ts";
 
 /** Overlay session policy: Peek stays passive until input, whereas Scratch takes control on open (Decision 0113). */
@@ -103,13 +104,19 @@ export interface ViewerConnection {
      * Image paste over the data channel (SIGO-288): returns whether the path was written; upload, format, or path failures throw ImagePasteFailure.
      * `bracketed` is DEC 2004 at initiation; aborting `signal` cancels an uncommitted paste.
      */
-    pasteImage(image: Blob, bracketed: boolean, signal: AbortSignal): Promise<"written" | "unsent">;
+    pasteImage(
+      image: Blob,
+      bracketed: boolean,
+      signal: AbortSignal,
+      isCurrent: () => boolean,
+    ): Promise<"written" | "unsent">;
     /** Current control ownership snapshot for guarded paste conflict checks (SIGO-431). */
     controlSnapshot(): TerminalControlSnapshot;
     captureMount(): () => boolean;
     bindFileUpload(
       expected: TerminalControlSnapshot,
       signal: AbortSignal,
+      originFocus?: Element,
     ): TerminalFileUploadBinding | undefined;
     /**
      * Guarded single-line text paste over the terminal data channel (ADR-0028, Decision 0012, SIGO-431):
@@ -124,6 +131,8 @@ export interface ViewerConnection {
      * the Pane actually enters the screen.
      */
     visibilityChanged(visible: boolean): void;
+    /** Theme or terminal scheme changed: report the new default colors core answers color queries with (OSC 10/11/12). */
+    colorsChanged(): void;
     /** Font size or family changed: cell size changed while Pane size did not; reflow cols/rows to the new cell size (and resize PTY if holding control). */
     cellChanged(): void;
     /** Shell viewport mounted or unmounted (runtime-owned session, ADR-0049): rebind the scroll viewport, stage measurement, and resize observation. */
@@ -174,7 +183,7 @@ export interface TerminalObserverProps {
   /** Layout Pane: scroll position is persisted locally under this key; omitted in Terminal Peek. */
   viewportKey?: string;
   /** Per-Pane font size (from the Pane menu); falls back to appearance preferences when unset. */
-  paneFontSize?: number | undefined;
+  paneFont?: PaneFontSize | undefined;
   /** Layout Panes place size and control hints in their own header bar; Terminal Peek owns its own header. */
   frame?: (chrome: TerminalChrome, view: ReactNode) => ReactNode;
   localFilePaths: boolean;
@@ -185,6 +194,8 @@ export interface TerminalObserverProps {
    * Terminal Peek has no Pane card.
    */
   cardFocused?: boolean;
+  /** True when the outer Pane card is the sole visible pane on the tab stage (decision 0138), so surface re-applies on split/zoom changes. */
+  cardSolo?: boolean | undefined;
   /**
    * Process exited (terminal ended in directory): stop connecting, keep the last frame visible when it exited, and omit control/disconnect notices;
    * the Pane provides the exit bar.

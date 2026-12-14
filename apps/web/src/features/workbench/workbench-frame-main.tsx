@@ -32,7 +32,7 @@ interface FrameMainProps {
   pinnedPeek: boolean;
   directory: TerminalDirectory | undefined;
   sidebarOpen: boolean;
-  filesOpen: boolean;
+  rightRailOpen: boolean;
   sidebarCollapsed: boolean;
   scratch: ReturnType<typeof useScratchController>;
   scratchVisible: boolean;
@@ -62,7 +62,7 @@ export function WorkbenchFrameMain(props: FrameMainProps) {
     pinnedPeek,
     directory,
     sidebarOpen,
-    filesOpen,
+    rightRailOpen,
     sidebarCollapsed,
     scratch,
     scratchVisible,
@@ -105,7 +105,7 @@ export function WorkbenchFrameMain(props: FrameMainProps) {
                     directory={directory}
                     pinned={pinnedPeek}
                     sidebarCollapsed={sidebarCollapsed}
-                    railOpen={sidebar && filesOpen}
+                    railOpen={rightRailOpen}
                     onClose={(restoreFocus) => closeTerminalPeek(restoreFocus, terminalPeek)}
                     onConnectionEnd={environment.probe}
                   />
@@ -119,7 +119,7 @@ export function WorkbenchFrameMain(props: FrameMainProps) {
                     directory={directory}
                     layout={{
                       sidebarCollapsed,
-                      railOpen: sidebar && filesOpen,
+                      railOpen: rightRailOpen,
                     }}
                     coreLost={scratchCoreLost}
                     actions={{

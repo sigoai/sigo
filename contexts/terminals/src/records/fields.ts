@@ -20,6 +20,7 @@ export const TYPE_CODES: Readonly<Record<TerminalRecord["kind"], number>> = {
   cell: 0x0a,
   reply: 0x0b,
   file_upload: 0x0d,
+  colors: 0x11,
   hello: 0x41,
   mounted: 0x42,
   unmounted: 0x43,
@@ -34,7 +35,7 @@ export const TYPE_CODES: Readonly<Record<TerminalRecord["kind"], number>> = {
 };
 
 export const UPSTREAM_CODES: ReadonlySet<number> = new Set([
-  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
+  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17,
 ]);
 
 export function outOfRange(detail: string): never {
@@ -54,6 +55,12 @@ export function checkGrid(cols: number, rows: number): void {
 export function checkCell(width: number, height: number): void {
   for (const value of [width, height])
     if (!Number.isInteger(value) || value < 1 || value > 0xffff) outOfRange("cell");
+}
+
+/** Default colors as 0xRRGGBB: each 0..0xFFFFFF. */
+export function checkColors(record: Extract<UpstreamRecord, { kind: "colors" }>): void {
+  for (const value of [record.fg, record.bg, record.cursor])
+    if (!Number.isInteger(value) || value < 0 || value > 0xffffff) outOfRange("colors");
 }
 
 export function checkBytes(data: Uint8Array, max: number, name: string): void {

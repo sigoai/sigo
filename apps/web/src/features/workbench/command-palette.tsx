@@ -17,6 +17,7 @@ import {
   type Scope,
 } from "@sigo/commands";
 import { isShortcutId } from "@sigo/keymap";
+import { useStore } from "@sigo/state/react";
 import { useRef, useState, type KeyboardEvent } from "react";
 
 import {
@@ -123,10 +124,13 @@ export function CommandPalette({
     memory,
   });
   const stores = useWorkbenchStores();
+  const terminalCommands = useStore(stores.chromeStore, ({ palette }) => palette?.terminalCommands);
+  useStore(stores.chromeStore, (state) => (open ? state.terminalCommandRevision : 0));
   usePaletteNewSpace({ visible, filtered, selectedSpace });
   // Command rows come from the Workbench Command registry (ADR-0065, SIGO-735).
   const commands = useWorkbenchCommands({
     botsHidden,
+    terminalCommands,
     palette: {
       addPhone: () => {
         setAddingPhone(generation);
@@ -288,7 +292,14 @@ export function CommandPalette({
       search.enter(itemScope("space"));
       return;
     }
-    if (isShortcutId(row.id)) choosePaletteShortcut(row.id, { stores, closeFor, onOpenChange });
+    if (isShortcutId(row.id))
+      choosePaletteShortcut(row.id, {
+        stores,
+        closeFor,
+        onOpenChange,
+        terminalCommands,
+        restoreFocus: () => restoreFocus(generation),
+      });
     else commands.run(row.id);
   }
 

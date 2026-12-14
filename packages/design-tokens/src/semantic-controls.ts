@@ -3,12 +3,19 @@ import {
   CARD_SCHEME,
   IOS,
   MOBILE_FILLS,
+  WEB,
   WEB_FILLS,
   foregroundWash,
   mix,
   ref,
 } from "./primitives.ts";
-import { modes, same, type ColorToken, type ControlColorTokenName } from "./semantic-helpers.ts";
+import {
+  modes,
+  same,
+  webOnly,
+  type ColorToken,
+  type ControlColorTokenName,
+} from "./semantic-helpers.ts";
 
 export const CONTROL_TOKENS: Readonly<Record<ControlColorTokenName, ColorToken>> = {
   // -- Controls --
@@ -128,6 +135,12 @@ export const CONTROL_TOKENS: Readonly<Record<ControlColorTokenName, ColorToken>>
       [ref("surface-modal"), ref("surface-modal")],
     ),
     bridge: false,
+  },
+  "surface-group": {
+    usage:
+      "Grouped settings section inside a surface-card panel (Bot settings, Settings pages): light is a white card above the off-white panel, dark is one step lighter than the card.",
+    avoid: "Not for pane cards or the chat canvas: those use surface-card.",
+    values: webOnly(WEB.dark.group, WEB.light.group),
   },
   "fg-disabled": {
     usage:

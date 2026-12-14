@@ -1,7 +1,9 @@
+import { createConversationsClient } from "@sigo/conversations/client";
 import { act, renderHook } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 
 import { environmentClient } from "../environment/environment-api.ts";
+import { getConversationsClient } from "./conversations-channel-registry.ts";
 import { missingChatSource, PANE_VIEW_STORED, shownView, usePaneChat } from "./use-pane-chat.ts";
 
 vi.mock("../desktop/use-desktop-bridge.ts", () => ({ useDesktopBridge: () => undefined }));
@@ -67,4 +69,25 @@ test("without a saved choice, a Chat bridge opens in Chat and other agents in Te
   expect(shownView(PANE_VIEW_STORED.terminal, "agy", true)).toBe("terminal");
   expect(shownView(PANE_VIEW_STORED.chat, "claude-code", true)).toBe("chat");
   expect(shownView(PANE_VIEW_STORED.chat, "claude-code", false)).toBe("terminal");
+});
+
+test("connecting only while a client opens the conversation, not while Chat cannot follow the terminal", () => {
+  // A channel that never opens keeps the conversation loading.
+  vi.mocked(getConversationsClient).mockReturnValue(
+    createConversationsClient({ connect: () => new Promise(() => undefined) }),
+  );
+  const client = environmentClient({ via: "local", environmentId: "env" });
+  const reference = { environmentId: "env", coreId: "core", address: "c1" };
+  const pane = renderHook(
+    (live: boolean) => usePaneChat(client, reference, live, "claude-code", false, "c1:view"),
+    { initialProps: true },
+  );
+  act(() => pane.result.current.setView("chat"));
+  expect(pane.result.current.conversation.status).toBe("loading");
+  expect(pane.result.current.connecting).toBe(true);
+  // The Computer went offline: nothing connects, though the state still reads `loading`.
+  pane.rerender(false);
+  expect(pane.result.current.conversation.status).toBe("loading");
+  expect(pane.result.current.connecting).toBe(false);
+  vi.mocked(getConversationsClient).mockReset();
 });

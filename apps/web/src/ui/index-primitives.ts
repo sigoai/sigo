@@ -19,6 +19,8 @@ export { Alert, AlertDescription, AlertTitle } from "./alert.tsx";
 export type { AlertProps } from "./alert.tsx";
 export { AspectRatio } from "./aspect-ratio.tsx";
 export { AutoHeight } from "./auto-height.tsx";
+export { BrandMark } from "./brand-marks.tsx";
+export type { BrandMarkId, BrandMarkProps } from "./brand-marks.tsx";
 export {
   Avatar,
   AvatarBadge,

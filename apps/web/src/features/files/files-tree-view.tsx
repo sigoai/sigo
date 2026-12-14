@@ -77,9 +77,6 @@ export function FilesTreeView({
       filterQuery: state.filterQuery,
       filterLoading: state.filterLoading,
       filterError: state.filterError,
-      changedOnly: state.changedOnly,
-      rootLoading: state.rootLoading,
-      isGitRepo: state.changes?.isGitRepo,
       rowKeys: state.rowKeys,
     })),
   );
@@ -308,18 +305,6 @@ export function FilesTreeView({
       <div className="files-tree-scroll">
         <p role="status" className="files-tree-empty" data-slot="files-filter-empty">
           No matching files
-        </p>
-      </div>
-    );
-  }
-
-  if (snapshot.changedOnly && !snapshot.rootLoading && snapshot.rowKeys.length === 0) {
-    const emptyMessage =
-      snapshot.isGitRepo === false ? "Not a Git repository" : "No working-tree changes";
-    return (
-      <div className="files-tree-scroll">
-        <p role="status" className="files-tree-empty" data-slot="files-changed-empty">
-          {emptyMessage}
         </p>
       </div>
     );

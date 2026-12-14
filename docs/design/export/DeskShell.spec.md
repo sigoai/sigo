@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:df1e8872e5047a01`
+- Source hash: `sha256:d008fcf52086684d`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -164,7 +164,7 @@ State screenshots (run `pnpm design:render DeskShell` into `docs/design/export/D
 
 ## Shared components
 
-- **PaneCard** (theme={{theme}}, title={{p.title}}, meta={{p.meta}}, status={{p.status}}, focused={{p.focused}}, view={{p.view}}, chat-available={{p.chatAvailable}}, request-mode={{requestMode}}, lines={{p.lines}}, footer={{p.footer}}, note={{p.note}}, pty-size={{p.ptySize}}, notice={{p.notice}}, fit-cols={{p.fitCols}}, exit={{p.exit}}, offline={{p.offline}}, summary={{p.summary}}, diff-stat={{p.diffStat}}, changes={{p.changes}}, changes-state={{p.changesState}}, menu={{p.menu}}, drop={{p.drop}}, transfer={{p.transfer}}, marks={{p.marks}}, interrupted={{p.interrupted}}, on-focus={{p.onFocus}}, on-view={{p.onView}})
+- **PaneCard** (theme={{theme}}, title={{p.title}}, meta={{p.meta}}, status={{p.status}}, focused={{p.focused}}, solo={{p.solo}}, view={{p.view}}, chat-available={{p.chatAvailable}}, request-mode={{requestMode}}, lines={{p.lines}}, footer={{p.footer}}, note={{p.note}}, pty-size={{p.ptySize}}, notice={{p.notice}}, fit-cols={{p.fitCols}}, exit={{p.exit}}, offline={{p.offline}}, summary={{p.summary}}, diff-stat={{p.diffStat}}, changes={{p.changes}}, changes-state={{p.changesState}}, menu={{p.menu}}, drop={{p.drop}}, transfer={{p.transfer}}, marks={{p.marks}}, interrupted={{p.interrupted}}, on-focus={{p.onFocus}}, on-view={{p.onView}})
 
 ## Token
 
@@ -259,8 +259,8 @@ Only semantic elements, control flow (if / each) and component references are ke
                       - svg
                     - if `{{a.isShellAgent}}`
                       - svg
-                  - “{{a.title}}”
                   - “{{a.space}}”
+                  - “{{a.title}}”
                   - if `{{a.pinned}}`
                     - svg role=“img” aria-label=“Pinned”
                   - “{{a.time}}”

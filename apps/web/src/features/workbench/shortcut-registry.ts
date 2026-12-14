@@ -1,4 +1,4 @@
-import { runCommand } from "@sigo/commands";
+import { runCommand, type RightPanelSurface } from "@sigo/commands";
 import type { ShortcutId } from "@sigo/keymap";
 import { createStore } from "@sigo/state";
 
@@ -26,6 +26,7 @@ export interface RegisteredShortcut {
   available: boolean;
   availableNow: (() => boolean) | undefined;
   sidebarCollapsed: boolean;
+  rightPanel?: { readonly surface: RightPanelSurface; readonly open: boolean } | undefined;
   target: string | undefined;
   targetLabel?: string | undefined;
   unavailableReason?: string | undefined;
@@ -34,6 +35,7 @@ export interface RegisteredShortcut {
 type ShortcutHandlers = Map<ShortcutId, Set<RegisteredShortcut>>;
 
 const standaloneHandlers: ShortcutHandlers = new Map();
+const standaloneTerminalCommands = new WeakMap<Element, Map<ShortcutId, RegisteredShortcut>>();
 // One host key listener routes events to the Workbench containing document focus.
 const mountedScopes = new Set<WorkbenchStores>();
 let layoutConfirmed: ReadonlySet<ShortcutId> = new Set();
@@ -78,9 +80,13 @@ export function attachWorkbenchShortcuts(stores: WorkbenchStores) {
   };
 }
 
-function activeScope(): WorkbenchStores | undefined {
+function focusedElement() {
+  return typeof document === "undefined" ? null : document.activeElement;
+}
+
+function activeScope(focus = focusedElement()): WorkbenchStores | undefined {
   for (const scope of mountedScopes) {
-    if (scope.attachments.root?.contains(document.activeElement)) return scope;
+    if (scope.attachments.root?.contains(focus)) return scope;
   }
   if (mountedScopes.size === 1) return mountedScopes.values().next().value;
 }
@@ -102,7 +108,65 @@ export function register(
   };
 }
 
-export function shortcutTarget(id: ShortcutId, stores = activeScope()) {
+export function registerTerminalCommand(
+  viewport: HTMLElement,
+  id: ShortcutId,
+  handler: RegisteredShortcut,
+  stores: WorkbenchStores | undefined,
+) {
+  const terminalCommands = stores?.attachments.terminalCommands ?? standaloneTerminalCommands;
+  const commands = terminalCommands.get(viewport) ?? new Map<ShortcutId, RegisteredShortcut>();
+  terminalCommands.set(viewport, commands);
+  commands.set(id, handler);
+  function notify() {
+    stores?.chromeStore.setState(({ terminalCommandRevision }) => ({
+      terminalCommandRevision: terminalCommandRevision + 1,
+    }));
+    hostTargets.setState(new Map(activeActionTargets()), true);
+  }
+  notify();
+  return () => {
+    if (commands.get(id) !== handler) return;
+    commands.delete(id);
+    if (commands.size === 0) terminalCommands.delete(viewport);
+    notify();
+  };
+}
+
+export function terminalCommandScope(
+  focus: Element | null,
+  stores = activeScope(focus),
+): ReadonlyMap<ShortcutId, RegisteredShortcut> | undefined {
+  if (!focus?.isConnected || focus.closest("[inert], [hidden]")) return;
+  const terminalCommands = stores?.attachments.terminalCommands ?? standaloneTerminalCommands;
+  for (let element: Element | null = focus; element; element = element.parentElement) {
+    const commands = terminalCommands.get(element);
+    if (commands) return commands;
+  }
+}
+
+export interface CapturedTerminalCommands {
+  readonly focus: HTMLElement;
+  readonly scope: ReadonlyMap<ShortcutId, RegisteredShortcut>;
+  readonly available: ReadonlySet<ShortcutId>;
+}
+
+export function captureTerminalCommands(
+  focus: HTMLElement | null,
+  stores: WorkbenchStores,
+): CapturedTerminalCommands | undefined {
+  const scope = terminalCommandScope(focus, stores);
+  if (!focus || !scope) return;
+  const available = new Set<ShortcutId>();
+  for (const [id, handler] of scope) {
+    if (handler.availableNow?.() ?? handler.available) available.add(id);
+  }
+  return { focus, scope, available };
+}
+
+export function shortcutTarget(id: ShortcutId, stores = activeScope(), focus = focusedElement()) {
+  const terminal = terminalCommandScope(focus, stores)?.get(id);
+  if (terminal) return terminal;
   const targets = stores?.attachments.shortcutHandlers.get(id) ?? standaloneHandlers.get(id);
   if (targets?.size === 1) return targets.values().next().value;
 }

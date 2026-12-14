@@ -105,7 +105,9 @@ test("desktop core switch updates workbench and managed Host daemon and persists
   // Host daemon remains the exact same process as before switching cores.
   const before = coreB.monitor ? await readProbe(coreB.monitor) : undefined;
   await terminalLink(page, "core-b").click();
-  await page.getByRole("region", { name: "Terminal screen" }).press("Enter");
+  const terminal = page.getByRole("region", { name: "Terminal screen" });
+  await terminal.click();
+  await expect(terminal.getByRole("textbox", { name: "Terminal input" })).toBeFocused();
   await page.keyboard.type("a");
   await page.keyboard.press("Enter");
   await expect.poll(screen).toContain("KEYS[610d]");

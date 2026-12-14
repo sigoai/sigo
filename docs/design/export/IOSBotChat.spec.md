@@ -33,7 +33,7 @@ Manifest records (`docs/design/manifest.json`):
 | page=chat, sheet=none, voice=recording / transcribed, scroll=top | ios | partial | 0 |
 | page=card, scroll=top | ios | partial | 0 |
 | page=chat, sheet=none, voice=idle, model=noModel / notFound / signIn / limitReached / keyRejected, scroll=top | ios | implemented | 0 |
-| page=chat, sheet=settings, voice=idle, model=ready / keyReady / noModel / signIn / keyRejected, scroll=top | ios | partial | 0 |
+| page=chat, sheet=settings, voice=idle, model=ready / keyReady / noModel / signIn / keyRejected, scroll=top | ios | implemented | 0 |
 | page=chat, sheet=none, voice=idle, turn=modelError / interrupted, scroll=top | ios | not-started | 0 |
 | page=chat / card, scroll=scrolled | ios | partial | 1 |
 

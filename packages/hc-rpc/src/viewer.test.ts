@@ -40,7 +40,7 @@ describe("hc-rpc viewer streams", () => {
     [false, FRAME_KIND.DATA],
     [undefined, FRAME_KIND.DATA],
   ] as const)(
-    "active stream sends query answers per automatic_input=%s and cell pixels as FACTS (SIGO-353)",
+    "active stream sends query answers per automatic_input=%s and cell pixels and colors as FACTS (SIGO-353)",
     async (automatic, answerKind) => {
       const path = join(root, `core-active-${String(automatic)}.sock`);
       const frames: { kind: number; payload: Buffer }[] = [];
@@ -122,15 +122,22 @@ describe("hc-rpc viewer streams", () => {
       const first = await active.events.next();
       expect(first.done).toBe(false);
       expect(first.value).toEqual({ kind: "data", data: Buffer.from("first paint") });
-      expect(active.send({ kind: "facts", cell: [18, 36] })).toBe(true);
+      expect(active.send({ kind: "facts", display: { cell: [18, 36] } })).toBe(true);
       expect(active.send({ kind: "automatic", data: Buffer.from("\x1b_Gi=1;OK\x1b\\") })).toBe(
         true,
       );
-      await expect.poll(() => frames.length).toBe(2);
+      // Colors alone: core keeps the cell from the previous report and answers OSC 10/11/12 from these.
+      const colors = { fg: "#ededef", bg: "#1d1d23", cursor: "#ededef" };
+      expect(active.send({ kind: "facts", display: colors })).toBe(true);
+      await expect.poll(() => frames.length).toBe(3);
       expect(frames[0]?.kind).toBe(FRAME_KIND.FACTS);
-      expect(JSON.parse(frames[0]?.payload.toString() ?? "")).toEqual({ cell: [18, 36] });
+      expect(frames[0]?.payload.toString()).toBe('{"cell":[18,36]}');
       expect(frames[1]?.kind).toBe(answerKind);
       expect(frames[1]?.payload.toString()).toBe("\x1b_Gi=1;OK\x1b\\");
+      expect(frames[2]?.kind).toBe(FRAME_KIND.FACTS);
+      expect(frames[2]?.payload.toString()).toBe(
+        '{"fg":"#ededef","bg":"#1d1d23","cursor":"#ededef"}',
+      );
       abort.abort();
       expect((await active.events.next()).done).toBe(true);
     },

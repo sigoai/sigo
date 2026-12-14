@@ -16,6 +16,7 @@ import {
 import { ChannelResponse } from "./channel-io.ts";
 import { channelAccess } from "./device-api.ts";
 import { reject } from "./http-io.ts";
+import { createChannelSocket } from "./stream-socket-pump.ts";
 import {
   acceptWebSocket,
   offeredProtocols,
@@ -181,50 +182,15 @@ export async function handleChannelUpgrade(
   const maxPendingBytes = channel.route.maxPendingDownstreamBytes ?? 2 * 1024 * 1024;
   const maxPendingFrames = 128;
   response.writeHead(200, { "Content-Type": channel.route.contentType });
-  let pending = response.finished();
-  let pendingBytes = 0;
-  let pendingFrames = 0;
-  let closing = false;
-  const socket: BinaryWebSocket = {
-    get closed() {
-      return closing || lifetime.aborted;
-    },
-    send(bytes, backgroundTerminal) {
-      if (socket.closed) return 0;
-      if (
-        bytes.length > maxMessageBytes ||
-        pendingBytes + bytes.length > maxPendingBytes ||
-        pendingFrames >= maxPendingFrames
-      ) {
-        stream.reset();
-        return 0;
-      }
-      pendingBytes += bytes.length;
-      pendingFrames++;
-      const frame = Uint8Array.from(bytes);
-      pending = pending
-        .then(() => stream.send(frame, terminal && backgroundTerminal))
-        .finally(() => {
-          pendingBytes -= frame.length;
-          pendingFrames--;
-        });
-      void pending.catch(() => stream.reset());
-      // Each mux message needs a consumption receipt. Charge small terminal records for that
-      // queue entry so the terminal scheduler reaches its watermarks before the hard frame cap.
-      return terminal ? Math.max(pendingBytes, pendingFrames * 16 * 1024) : pendingBytes;
-    },
-    drained: () => pending.catch(() => undefined),
-    close(code) {
-      if (closing) return;
-      closing = true;
-      if (code !== 1000) stream.reset();
-      else
-        void pending.then(
-          () => stream.close(),
-          () => stream.reset(),
-        );
-    },
-  };
+  const socket = createChannelSocket({
+    stream,
+    lifetime,
+    headSent: response.finished(),
+    terminal,
+    maxMessageBytes,
+    maxPendingBytes,
+    maxPendingFrames,
+  });
   const handlers = channel.open(access, socket);
   let released = false;
   const close = () => {
@@ -240,7 +206,7 @@ export async function handleChannelUpgrade(
       handlers.message(frame);
     }
     socket.close(1000, "");
-    await pending;
+    await socket.drained();
   } finally {
     lifetime.removeEventListener("abort", close);
     close();

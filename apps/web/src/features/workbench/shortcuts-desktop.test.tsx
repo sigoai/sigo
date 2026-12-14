@@ -1,7 +1,7 @@
 import type { ShortcutOverride } from "@sigo/keymap";
 import type { DesktopShortcutSnapshot } from "@sigo/keymap/desktop-contract";
 import { fireEvent, render, waitFor } from "@testing-library/react";
-import { Profiler } from "react";
+import { Profiler, useRef } from "react";
 import { expect, test, vi } from "vitest";
 
 import {
@@ -105,6 +105,82 @@ test("macOS 显式粘贴只消费同一输入区随后的一次原生 paste", ()
     expect(handled.mock.results.map(({ value }) => value)).toEqual([false, true, false]);
   } finally {
     stop();
+    platform.mockRestore();
+  }
+});
+
+test("a native menu command cannot follow focus into another view of the same terminal", async () => {
+  const platform = vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Macintosh");
+  const focused = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  const sync = vi.fn(async (_snapshot: DesktopShortcutSnapshot) => {});
+  const result = vi.fn(async (_result: unknown) => {});
+  let deliver: (command: unknown) => void = () => {};
+  const stop = startShortcuts({
+    shortcuts: {
+      sync,
+      result,
+      onCommand: (handler) => {
+        deliver = handler;
+        return () => {};
+      },
+    },
+  });
+  const pasteLayout = vi.fn();
+  const pasteScratch = vi.fn();
+  function Terminal({ name, paste }: { name: string; paste: () => void }) {
+    const viewport = useRef<HTMLDivElement>(null);
+    useShortcut("paste", paste, { viewport, target: "same-terminal" });
+    return (
+      <div ref={viewport}>
+        <textarea aria-label={name} data-terminal-input-active />
+      </div>
+    );
+  }
+  function Views({ canRedraw }: { canRedraw: boolean }) {
+    useShortcut("redraw-terminal", () => {}, { available: canRedraw });
+    return (
+      <>
+        <Terminal name="Layout input" paste={pasteLayout} />
+        <Terminal name="Scratch input" paste={pasteScratch} />
+      </>
+    );
+  }
+  try {
+    const view = render(<Views canRedraw={false} />);
+    const layout = view.getByRole("textbox", { name: "Layout input" });
+    const scratch = view.getByRole("textbox", { name: "Scratch input" });
+    const snapshot = () => sync.mock.calls.at(-1)?.[0];
+    layout.focus();
+    await waitFor(() => expect(snapshot()?.available).toContain("paste"));
+    const source = snapshot();
+    if (!source) throw new Error("Missing native menu snapshot");
+    view.rerender(<Views canRedraw />);
+    await waitFor(() => expect(snapshot()?.available).toContain("redraw-terminal"));
+    deliver({
+      document: source.document,
+      generation: source.generation,
+      request: 1,
+      action: "paste",
+    });
+    expect(result).toHaveBeenCalledWith(expect.objectContaining({ outcome: "executed" }));
+    expect(pasteLayout).toHaveBeenCalledTimes(1);
+
+    scratch.focus();
+    deliver({
+      document: source.document,
+      generation: source.generation,
+      request: 2,
+      action: "paste",
+    });
+    expect(result).toHaveBeenCalledWith(expect.objectContaining({ outcome: "stale" }));
+    const command = { key: "v", code: "KeyV", metaKey: true };
+    fireEvent.keyDown(scratch, command);
+    fireEvent.keyUp(scratch, command);
+    expect(pasteLayout).toHaveBeenCalledTimes(1);
+    expect(pasteScratch).toHaveBeenCalledTimes(1);
+  } finally {
+    stop();
+    focused.mockRestore();
     platform.mockRestore();
   }
 });
@@ -541,5 +617,112 @@ test("palette, custom key, and native menu all run the registered toggle-sidebar
     Reflect.deleteProperty(navigator, "keyboard");
     if (previous === null) localStorage.removeItem(key);
     else localStorage.setItem(key, previous);
+  }
+});
+
+test("Desktop publishes dynamic View menu titles for toggle-right-panel and routes Cmd+Option+B and Ctrl+Alt+B", async () => {
+  for (const { userAgent, keyPress, expectedLabel } of [
+    {
+      userAgent: "Macintosh",
+      keyPress: { key: "∫", code: "KeyB", metaKey: true, altKey: true },
+      expectedLabel: "⌥⌘B",
+    },
+    {
+      userAgent: "Windows",
+      keyPress: { key: "b", code: "KeyB", ctrlKey: true, altKey: true },
+      expectedLabel: "Ctrl+Alt+B",
+    },
+  ]) {
+    const ua = vi.spyOn(navigator, "userAgent", "get").mockReturnValue(userAgent);
+    const source = new EventTarget();
+    Object.defineProperty(source, "getLayoutMap", {
+      value: async () => new Map([["KeyB", "b"]]),
+    });
+    Object.defineProperty(navigator, "keyboard", { value: source, configurable: true });
+    const sync = vi.fn(async (_snapshot: DesktopShortcutSnapshot) => {});
+    const result = vi.fn(async (_result: unknown) => {});
+    const stop = startShortcuts({
+      shortcuts: {
+        sync,
+        result,
+        onCommand: () => () => {},
+      },
+    });
+    const toggleRight = vi.fn();
+    function Surface({ profile, open }: { profile: "files" | "bot-home" | "none"; open: boolean }) {
+      useShortcut("toggle-right-panel", toggleRight, {
+        available: profile !== "none",
+        rightPanel: { surface: profile, open },
+      });
+      return <button type="button">Focus target</button>;
+    }
+    try {
+      const { getByRole, rerender, unmount } = render(<Surface profile="files" open={false} />);
+      const target = getByRole("button", { name: "Focus target" });
+      target.focus();
+      const snapshot = () => sync.mock.calls.at(-1)?.[0];
+
+      await waitFor(() =>
+        expect(snapshot()?.menu).toContainEqual({
+          action: "toggle-right-panel",
+          menu: "view",
+          title: "Show files",
+          labels: [expectedLabel],
+        }),
+      );
+      expect(snapshot()?.available).toContain("toggle-right-panel");
+
+      expect(fireEvent.keyDown(target, keyPress)).toBe(false);
+      expect(fireEvent.keyUp(target, keyPress)).toBe(false);
+      expect(toggleRight).toHaveBeenCalledTimes(1);
+
+      rerender(<Surface profile="files" open={true} />);
+      await waitFor(() =>
+        expect(snapshot()?.menu).toContainEqual({
+          action: "toggle-right-panel",
+          menu: "view",
+          title: "Hide files",
+          labels: [expectedLabel],
+        }),
+      );
+
+      rerender(<Surface profile="bot-home" open={false} />);
+      await waitFor(() =>
+        expect(snapshot()?.menu).toContainEqual({
+          action: "toggle-right-panel",
+          menu: "view",
+          title: "Show Bot home",
+          labels: [expectedLabel],
+        }),
+      );
+
+      rerender(<Surface profile="bot-home" open={true} />);
+      await waitFor(() =>
+        expect(snapshot()?.menu).toContainEqual({
+          action: "toggle-right-panel",
+          menu: "view",
+          title: "Hide Bot home",
+          labels: [expectedLabel],
+        }),
+      );
+
+      rerender(<Surface profile="none" open={false} />);
+      await waitFor(() =>
+        expect(snapshot()?.menu).toContainEqual({
+          action: "toggle-right-panel",
+          menu: "view",
+          title: "Toggle right panel",
+          labels: [expectedLabel],
+        }),
+      );
+      expect(snapshot()?.available).not.toContain("toggle-right-panel");
+      expect(fireEvent.keyDown(target, keyPress)).toBe(true);
+      expect(toggleRight).toHaveBeenCalledTimes(1);
+      unmount();
+    } finally {
+      stop();
+      Reflect.deleteProperty(navigator, "keyboard");
+      ua.mockRestore();
+    }
   }
 });

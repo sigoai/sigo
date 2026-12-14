@@ -2,6 +2,7 @@ import type { TopicCursor } from "@sigo/relay/contract";
 import { type TerminalImageType, type TerminalReference } from "@sigo/terminals/contract";
 
 import {
+  type ConversationAnswerFailure,
   type ConversationCommand,
   type ConversationConfigFailure,
   type ConversationConfigOption,
@@ -73,6 +74,8 @@ export interface ConversationsClientOptions {
   readonly onEnd?: ((reason: ConversationsEndReason) => void) | undefined;
   readonly reconnectBaseDelayMs?: number | undefined;
   readonly reconnectMaxDelayMs?: number | undefined;
+  /** How long a conversation stays open after its last watcher leaves (default 60 s), so a pane that comes back shows it at once. */
+  readonly closeDelayMs?: number | undefined;
 }
 
 export interface ConversationsClient {
@@ -95,6 +98,16 @@ export interface ConversationsClient {
    * channel answers `unknown`.
    */
   stop(reference: TerminalReference): Promise<"stopped" | ConversationStopFailure>;
+  /**
+   * Answers the question the agent asked in message `entry` without stopping for it, by pressing the named `keys` in
+   * order (decision 0131). Only while its Chat is open, and only allowlisted keys (`unavailable` otherwise); Host daemon
+   * refuses as `stale` once the question closed, and a dropped channel answers `unknown`.
+   */
+  answer(
+    reference: TerminalReference,
+    entry: string,
+    keys: readonly string[],
+  ): Promise<"sent" | ConversationAnswerFailure>;
   /**
    * Uploads an image pasted into the composer and saves it next to the watched terminal (decision 0090); resolves with
    * its path quoted for the terminal's shell. Aborting `signal` cancels it; a dropped channel answers `failed`.
@@ -147,6 +160,8 @@ export interface Subscription {
   /** Publish the first open state with its settings when they arrive in the next frame. */
   opening?: Extract<ConversationState, { status: "open" }>;
   readonly listeners: Set<(state: ConversationState) => void>;
+  /** Set while no one watches: the close waits in case the pane comes back. */
+  closeTimer?: ReturnType<typeof setTimeout>;
 }
 
 export const encoder: TextEncoder = new TextEncoder();

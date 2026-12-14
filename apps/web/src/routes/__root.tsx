@@ -16,6 +16,7 @@ import {
   DesktopUpdateRestartNotice,
   DesktopUpdateToastHost,
 } from "../features/desktop/desktop-update-prompts.tsx";
+import { WindowControls } from "../features/desktop/window-controls.tsx";
 import { DevHud } from "../features/dev-hud/dev-hud.tsx";
 import { devInstance, devLocalEnvironment } from "../features/environment/dev-instance.ts";
 import { settingsParamSchema } from "../features/settings/settings-links.ts";
@@ -94,12 +95,13 @@ function RootDocument({ children }: { children: ReactNode }) {
  * `ClientOnly` keeps both the shell and the first client frame empty, mounting child routes once hydrated.
  */
 function RootLayout() {
-  const { queryClient } = Route.useRouteContext();
+  const { queryClient, host } = Route.useRouteContext();
   return (
     <QueryClientProvider client={queryClient}>
       <MotionProvider>
         <ClientOnly>
           <Outlet />
+          <WindowControls desktop={host} />
           <DevHud />
           <DesktopUpdateToastHost />
           <DesktopUpdateRestartNotice />

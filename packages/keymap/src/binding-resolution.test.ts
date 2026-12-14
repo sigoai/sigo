@@ -652,3 +652,88 @@ test("toggle-scratch defaults to Ctrl+`, can be rebound, and detects conflicts",
     conflicts: ["toggle-scratch"],
   });
 });
+
+test("toggle-right-panel resolves Meta+Alt+b on Apple and Ctrl+Alt+b on Windows/Linux while still protecting AltGr", () => {
+  const layout = new Map([["KeyB", "b"]]);
+  const macGlyph: ShortcutPress = {
+    key: "∫",
+    code: "KeyB",
+    ctrlKey: false,
+    altKey: true,
+    metaKey: true,
+    shiftKey: false,
+  };
+  const pcPress: ShortcutPress = {
+    key: "b",
+    code: "KeyB",
+    ctrlKey: true,
+    altKey: true,
+    metaKey: false,
+    shiftKey: false,
+    character: "b",
+  };
+  const supported = ["toggle-right-panel", "toggle-sidebar", "toggle-files"] as const;
+
+  const desktopMac = { host: "desktop", platform: "macos", layout } as const;
+  const macEffective = resolveShortcutBindings(desktopMac, supported, []);
+  expect(macEffective.issues.size).toBe(0);
+  expect(matchEffectiveShortcut(macEffective, desktopMac, "workbench", macGlyph, () => true)).toBe(
+    "toggle-right-panel",
+  );
+  expect(matchEffectiveShortcut(macEffective, desktopMac, "terminal", macGlyph, () => true)).toBe(
+    "toggle-right-panel",
+  );
+
+  for (const environment of [
+    { host: "desktop", platform: "windows", layout },
+    { host: "desktop", platform: "linux", layout },
+  ] as const satisfies readonly ShortcutBindingEnvironment[]) {
+    const effective = resolveShortcutBindings(environment, supported, []);
+    expect(effective.issues.size).toBe(0);
+    expect(matchEffectiveShortcut(effective, environment, "workbench", pcPress, () => true)).toBe(
+      "toggle-right-panel",
+    );
+    expect(matchEffectiveShortcut(effective, environment, "terminal", pcPress, () => true)).toBe(
+      "toggle-right-panel",
+    );
+    expect(
+      matchEffectiveShortcut(
+        effective,
+        environment,
+        "terminal",
+        { ...pcPress, altGraph: true },
+        () => true,
+      ),
+    ).toBeUndefined();
+    expect(
+      matchEffectiveShortcut(
+        effective,
+        environment,
+        "terminal",
+        { ...pcPress, key: "€", character: "€" },
+        () => true,
+      ),
+    ).toBeUndefined();
+  }
+
+  const webMac = { host: "web", platform: "macos", apple: true, layout } as const;
+  const webMacEffective = resolveShortcutBindings(webMac, supported, []);
+  expect(matchEffectiveShortcut(webMacEffective, webMac, "terminal", macGlyph, () => true)).toBe(
+    "toggle-right-panel",
+  );
+
+  const webLinux = { host: "web", platform: "linux", apple: false, layout } as const;
+  const webLinuxEffective = resolveShortcutBindings(webLinux, supported, []);
+  expect(matchEffectiveShortcut(webLinuxEffective, webLinux, "terminal", pcPress, () => true)).toBe(
+    "toggle-right-panel",
+  );
+  expect(
+    matchEffectiveShortcut(
+      webLinuxEffective,
+      webLinux,
+      "terminal",
+      { ...pcPress, altGraph: true },
+      () => true,
+    ),
+  ).toBeUndefined();
+});

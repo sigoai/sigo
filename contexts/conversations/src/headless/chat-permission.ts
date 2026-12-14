@@ -96,9 +96,34 @@ export function chatQuestion(entries: readonly ConversationEntry[]): Conversatio
   return answered ? undefined : asked.ask;
 }
 
-/** One pick on the request card: `key` is what Quick reply sends to the terminal. */
+/**
+ * A question the agent asked in a message without stopping for it (Codex's `request_user_input_async`, decision 0131):
+ * open while the agent works on the turn that asked it and nobody has written since. Codex never reports it to Inbox
+ * and drops it when the turn ends, so the card shows it from the conversation alone, and an answer names its message
+ * (`asked`) instead of an Inbox request. shortcut: a turn that ends and another that starts without a user message
+ * (none seen yet) would show it again; mark turn ends in the conversation if one turns up.
+ */
+export function chatAsked(
+  entries: readonly ConversationEntry[],
+  working: boolean,
+): ChatPrompt | undefined {
+  if (!working) return undefined;
+  const index = entries.findLastIndex(
+    (entry) =>
+      (entry.kind === "assistant" && entry.ask !== undefined) ||
+      entry.kind === "user" ||
+      entry.kind === "new_conversation",
+  );
+  const asked = entries[index];
+  if (asked?.kind !== "assistant" || !asked.ask) return undefined;
+  return { ...questionPrompt(asked.ask), asked: asked.id };
+}
+
+/** One pick on the request card: `key` is its keycap, and what 1-9 picks. */
 export interface ChatPromptOption {
   readonly key: string;
+  /** What is pressed to answer, in order, as the agent's adapter says; absent, `key` alone. */
+  readonly keys?: readonly string[] | undefined;
   readonly text: string;
   readonly description?: string | undefined;
   /** `Other reply…`: opens the terminal, where the agent takes typed text, instead of sending `key`. */
@@ -119,6 +144,11 @@ export interface ChatPrompt {
   readonly tool?: ChatTool | undefined;
   /** The options are only in the terminal (several questions, or several answers). */
   readonly inTerminal?: true | undefined;
+  /**
+   * The message of a question the agent did not stop for (`chatAsked`): answered through the conversation, which
+   * checks it is still open, instead of through Quick reply, which needs an Inbox request.
+   */
+  readonly asked?: string | undefined;
 }
 
 /**
@@ -138,7 +168,10 @@ export function chatPrompt(
   const permission = entries && chatPermission(entries, inbox.message, inbox.blockedAt);
   if (permission) return permission;
   const ask = entries && chatQuestion(entries);
-  if (!ask) return { question: said };
+  return ask ? questionPrompt(ask) : { question: said };
+}
+
+function questionPrompt(ask: ConversationAsk): ChatPrompt {
   return {
     question: ask.question,
     ...(ask.header && { header: ask.header }),
@@ -146,14 +179,23 @@ export function chatPrompt(
   };
 }
 
-/** A question's options as the request card's rows, keyed `1`-`n`, then `Other reply…`, which opens the terminal. */
+/**
+ * A question's options as the request card's rows, keyed `1`-`n`, then `Other reply…`, which opens the terminal. Each
+ * is answered with the keys its adapter chose, or its number (Claude Code).
+ */
 export function chatQuestionOptions(ask: ConversationAsk): ChatPromptOption[] {
   return [
     ...ask.options.map((option, index) => ({
       key: String(index + 1),
+      ...(option.keys && { keys: option.keys }),
       text: option.label,
       description: option.description,
     })),
     { key: String(ask.options.length + 1), text: "Other reply…", opensTerminal: true },
   ];
+}
+
+/** What pressing `key` on the card sends, in order: its option's keys, else the key alone. */
+export function chatPromptKeys(prompt: ChatPrompt, key: string): readonly string[] {
+  return prompt.options?.find((option) => option.key === key)?.keys ?? [key];
 }

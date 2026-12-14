@@ -86,4 +86,10 @@ describe("shownTitle", () => {
     expect(shownTitle("✳")).toBe("✳");
     expect(shownTitle("OC ⠋ 可清理")).toBe("OC 可清理");
   });
+
+  it("keeps a waiting Codex title still while Codex blinks its attention mark", () => {
+    expect(shownTitle("[ ! ] Action Required | heng")).toBe("Action Required | heng");
+    expect(shownTitle("[ . ] Action Required | heng")).toBe("Action Required | heng");
+    expect(shownTitle("[ ! ] notes")).toBe("[ ! ] notes");
+  });
 });

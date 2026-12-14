@@ -65,7 +65,7 @@ export function TaskDetailHeader({
   readonly onChangeProject: (projectId: string | null) => void;
 }) {
   return (
-    <header className="flex h-11 flex-none items-center gap-2 pr-3 pl-4">
+    <header data-slot="task-header" className="flex h-11 flex-none items-center gap-2 pr-3 pl-4">
       <nav
         aria-label="Breadcrumb"
         className="flex min-w-0 items-center gap-1.5 text-body text-fg-subtle"

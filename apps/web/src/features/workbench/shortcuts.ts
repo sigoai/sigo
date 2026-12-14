@@ -36,11 +36,13 @@ import {
 import {
   desktopSystemPaste,
   dispatchPageZoom,
+  isTerminalViewportCommand,
   matchWebAction,
   matchWebWorkbenchAction,
   nativePasteChord,
 } from "./shortcut-matching.ts";
 import {
+  activeActionTargets,
   commandContext,
   commandLabel,
   configurations,
@@ -55,7 +57,7 @@ import {
   setKeyboardLayout,
   setKeyboardLayoutMap,
   shortcutAvailableNow,
-  shortcutTarget,
+  terminalCommandScope,
 } from "./shortcut-registry.ts";
 import {
   hasTerminalComposition,
@@ -180,11 +182,12 @@ function onKeyDown(
   if (terminal) confirmOptionLayoutKey(event);
   const id = desktop
     ? (desktop.action ??
-      (terminal && desktopSystemPaste(event, configuration) ? "paste" : undefined) ??
-      (terminal && desktop.systemCopy ? "copy" : undefined))
+      (terminalViewport && desktopSystemPaste(event, configuration) ? "paste" : undefined) ??
+      (desktop.systemCopy ? "copy" : undefined))
     : terminal
       ? matchWebAction(event, configuration)
-      : matchWebWorkbenchAction(event, configuration);
+      : ((terminalViewport ? matchWebAction(event, configuration, true) : undefined) ??
+        matchWebWorkbenchAction(event, configuration));
   if (terminal && id && isTerminalEditShortcut(id)) {
     markEditingKey(event, id);
     forwardHostKey(event);
@@ -216,7 +219,13 @@ function onKeyDown(
     return;
   }
   consumedKeys.set(identity, id);
-  if (desktop && terminal && target && id === "paste" && nativePasteChord(event, configuration))
+  if (
+    desktop &&
+    terminalViewport &&
+    target &&
+    id === "paste" &&
+    nativePasteChord(event, configuration)
+  )
     setNativePasteGesture({ target, identity });
   consume(event);
 }
@@ -254,7 +263,9 @@ export function startShortcuts(
   const native =
     desktop &&
     startDesktopShortcuts(desktop.shortcuts, {
-      available: (id) => shortcutTarget(id)?.available ?? false,
+      available: shortcutAvailableNow,
+      workbenchCommands: activeActionTargets,
+      terminalView: terminalCommandScope,
       isTerminalInput,
       isTerminalOutput,
       match: (press, scope, palette, viewportOnly) =>
@@ -264,7 +275,7 @@ export function startShortcuts(
           scope,
           press,
           (id) =>
-            (!viewportOnly || isTerminalViewShortcut(id)) &&
+            (!viewportOnly || isTerminalViewportCommand(id)) &&
             (!palette || isPaletteEntry(id)) &&
             (isTerminalEditShortcut(id) ? scope === "terminal" : shortcutAvailableNow(id)),
         ),

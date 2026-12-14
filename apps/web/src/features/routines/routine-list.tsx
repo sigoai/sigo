@@ -1,23 +1,31 @@
+import type { RoutineSummary } from "@sigo/routines/contract";
+import { formatConditionStateLabel } from "@sigo/routines/headless";
+import { Ellipsis } from "lucide-react";
+import type { ReactNode } from "react";
+
 import {
-  formatCooldownLabel,
-  formatTriggerSummary,
-  type RoutineSummary,
-  type RoutineTriggerKind,
-} from "@sigo/routines/contract";
-import { formatConditionStateLabel, formatModelSlotLabel } from "@sigo/routines/headless";
-import { Activity, Clock, Pencil, Trash2, Webhook } from "lucide-react";
+  cn,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  INSET_GROUP_DIVIDER_CLASS,
+  Switch,
+} from "../../ui/index.ts";
+import { BOT_SETTINGS_ROW_CLASS, BotSettingsRowText } from "../bots/bot-settings-section.tsx";
+import { formatRoutineTrigger, localOffsetMinutes } from "./routine-schedule.ts";
 
-import { cn } from "../../ui/index.ts";
+/** Quiet until the row is hovered or the trigger is focused or open. */
+const ROW_MENU_TRIGGER =
+  "grid size-6.5 flex-none cursor-pointer place-items-center rounded-inner border-0 bg-transparent text-fg-subtle opacity-60 transition-colors outline-none group-hover:opacity-100 hover:bg-fill-hover hover:text-fg focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-line-focus data-[state=open]:opacity-100";
 
-function TriggerIcon({ kind }: { readonly kind: RoutineTriggerKind }) {
-  if (kind === "schedule") return <Clock aria-hidden="true" className="size-3.5 text-fg-muted" />;
-  if (kind === "condition")
-    return <Activity aria-hidden="true" className="size-3.5 text-fg-muted" />;
-  return <Webhook aria-hidden="true" className="size-3.5 text-fg-muted" />;
-}
-
+/**
+ * Routine rows of the Triggers and automations group (decision 0137): the row opens edit, a
+ * `⋯` menu holds Edit and Delete, and a Switch turns the routine on or off. Renders rows only.
+ */
 export function RoutineList({
   routines,
+  emptyAction,
   togglePending,
   removePending,
   onToggle,
@@ -25,93 +33,94 @@ export function RoutineList({
   onDelete,
 }: {
   readonly routines: readonly RoutineSummary[];
+  /** Shown in the empty row (`Add routine`). */
+  readonly emptyAction: ReactNode;
   readonly togglePending: boolean;
   readonly removePending: boolean;
-  readonly onToggle: (routine: RoutineSummary) => void;
+  readonly onToggle: (routine: RoutineSummary, enabled: boolean) => void;
   readonly onEdit: (routine: RoutineSummary) => void;
+  /** Asks to delete; the caller confirms before deleting. */
   readonly onDelete: (routine: RoutineSummary) => void;
 }) {
-  return routines.length === 0 ? (
+  if (routines.length === 0) {
+    return (
+      <div data-slot="routines-empty" className={BOT_SETTINGS_ROW_CLASS}>
+        <span className="min-w-0 flex-1 text-fg-subtle">No routines yet</span>
+        {emptyAction}
+      </div>
+    );
+  }
+  const offsetMinutes = localOffsetMinutes();
+  return routines.map((routine, index) => (
     <div
-      data-slot="routines-empty"
-      className="rounded-card bg-fill-regular px-3 py-2.5 text-body-sm text-fg-subtle"
+      key={routine.id}
+      data-slot="routine-row"
+      data-routine-id={routine.id}
+      data-trigger-kind={routine.trigger.kind}
+      data-enabled={routine.enabled ? "true" : "false"}
+      className={cn(
+        BOT_SETTINGS_ROW_CLASS,
+        "group gap-1.5 transition-colors hover:bg-fill-hover",
+        index > 0 && INSET_GROUP_DIVIDER_CLASS,
+      )}
     >
-      No triggers configured yet. Add a Schedule, Condition, or Webhook above or ask in chat.
-    </div>
-  ) : (
-    <div className="overflow-hidden rounded-card bg-fill-regular">
-      {routines.map((routine, index) => (
-        <div
-          key={routine.id}
-          data-slot="routine-row"
-          data-routine-id={routine.id}
-          data-trigger-kind={routine.trigger.kind}
-          data-enabled={routine.enabled ? "true" : "false"}
-          className={cn(
-            "flex flex-col gap-1.5 px-3 py-2.5",
-            index > 0 && "border-t border-line-hair",
-          )}
-        >
-          <div className="flex items-center gap-2">
-            <span className="grid size-6 flex-none place-items-center rounded-tile bg-surface-card">
-              <TriggerIcon kind={routine.trigger.kind} />
-            </span>
-            <div className="flex min-w-0 flex-1 flex-col">
-              <span className="truncate text-body font-medium text-fg">{routine.name}</span>
-              <span className="truncate font-mono text-caption text-fg-subtle">
-                {formatTriggerSummary(routine.trigger)}
-              </span>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={routine.enabled}
-              aria-label={`Toggle ${routine.name}`}
-              data-slot="routine-toggle-switch"
-              disabled={togglePending}
-              onClick={() => onToggle(routine)}
-              className={cn(
-                "inline-flex h-6 cursor-pointer items-center rounded-capsule border-0 px-2 text-caption font-medium ring-1 ring-line-hair",
-                routine.enabled ? "bg-fill-segment-on text-fg" : "bg-surface-card text-fg-subtle",
+      <button
+        type="button"
+        data-slot="routine-open-button"
+        onClick={() => onEdit(routine)}
+        className="flex min-w-0 flex-1 cursor-pointer border-0 bg-transparent p-0 text-left text-fg outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
+      >
+        <BotSettingsRowText
+          title={routine.name}
+          sub={
+            <span className="truncate">
+              {formatRoutineTrigger(routine.trigger, offsetMinutes)}
+              {routine.conditionState && (
+                <>
+                  {" · "}
+                  <span data-slot="routine-condition-state">
+                    {formatConditionStateLabel(routine.conditionState.state)}
+                  </span>
+                </>
               )}
-            >
-              {routine.enabled ? "On" : "Off"}
-            </button>
-            <button
-              type="button"
-              aria-label={`Edit ${routine.name}`}
-              data-slot="routine-edit-button"
-              onClick={() => onEdit(routine)}
-              className="grid size-6 cursor-pointer place-items-center rounded-capsule border-0 bg-transparent text-fg-subtle hover:bg-fill-hover hover:text-fg"
-            >
-              <Pencil aria-hidden="true" className="size-3.5" />
-            </button>
-            <button
-              type="button"
-              aria-label={`Delete ${routine.name}`}
-              data-slot="routine-delete-button"
-              disabled={removePending}
-              onClick={() => onDelete(routine)}
-              className="grid size-6 cursor-pointer place-items-center rounded-capsule border-0 bg-transparent text-fg-subtle hover:bg-fill-hover hover:text-danger"
-            >
-              <Trash2 aria-hidden="true" className="size-3.5" />
-            </button>
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5 pl-8 text-caption text-fg-subtle">
-            <span>{formatModelSlotLabel(routine.modelSlot)}</span>
-            <span>·</span>
-            <span>{formatCooldownLabel(routine.cooldownMs)}</span>
-            {routine.conditionState && (
-              <>
-                <span>·</span>
-                <span data-slot="routine-condition-state">
-                  {formatConditionStateLabel(routine.conditionState.state)}
-                </span>
-              </>
-            )}
-          </div>
-        </div>
-      ))}
+            </span>
+          }
+        />
+      </button>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            aria-label={`More actions for ${routine.name}`}
+            data-slot="routine-more-button"
+            className={ROW_MENU_TRIGGER}
+          >
+            <Ellipsis aria-hidden="true" className="size-4" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem data-slot="routine-edit-button" onSelect={() => onEdit(routine)}>
+            Edit
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            data-slot="routine-delete-button"
+            variant="destructive"
+            disabled={removePending}
+            onSelect={() => onDelete(routine)}
+          >
+            Delete…
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <Switch
+        aria-label={`Toggle ${routine.name}`}
+        data-slot="routine-toggle-switch"
+        size="md"
+        checked={routine.enabled}
+        disabled={togglePending}
+        onCheckedChange={(enabled) => onToggle(routine, enabled)}
+        className="ml-1"
+      />
     </div>
-  );
+  ));
 }

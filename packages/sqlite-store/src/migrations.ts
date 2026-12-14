@@ -191,6 +191,8 @@ export function assertNamespacePrefixes(
  * Each pending migration executes inside a transaction and rolls back immediately if any newly
  * created SQLite object falls outside its namespace's prefix or its exact primary table name.
  */
+const DEFAULT_MIGRATION_PROGRESS_THRESHOLD_MS = 2_000;
+
 export function runNamespaceMigrations(
   store: SqliteStore,
   sets: readonly NamespaceMigrationSet[],
@@ -198,18 +200,27 @@ export function runNamespaceMigrations(
 ): MigrationReport {
   validateMigrationSets(sets);
   const now = options.now ?? (() => Date.now());
+  const progressThresholdMs =
+    options.progressThresholdMs ?? DEFAULT_MIGRATION_PROGRESS_THRESHOLD_MS;
+  const startedAt = now();
   const applied: AppliedMigration[] = [];
 
   store.transaction((tx) => {
     ensureMigrationsTable(tx);
   });
 
-  for (const set of sets) {
+  const pendingBySet = sets.map((set) => {
     const existingVersions = new Set(
       listAppliedMigrations(store, set.namespace).map((row) => row.version),
     );
-    const pending = set.migrations.filter((migration) => !existingVersions.has(migration.version));
+    return {
+      set,
+      pending: set.migrations.filter((migration) => !existingVersions.has(migration.version)),
+    };
+  });
+  const totalPending = pendingBySet.reduce((sum, entry) => sum + entry.pending.length, 0);
 
+  for (const { set, pending } of pendingBySet) {
     for (const migration of pending) {
       store.transaction((tx) => {
         const beforeKeys = new Set(listSchemaObjects(tx).map((obj) => `${obj.type}:${obj.name}`));
@@ -242,6 +253,18 @@ export function runNamespaceMigrations(
         version: migration.version,
         name: migration.name,
       });
+
+      const elapsedMs = Math.max(0, now() - startedAt);
+      if (options.onProgress && elapsedMs > progressThresholdMs) {
+        options.onProgress({
+          namespace: set.namespace,
+          version: migration.version,
+          name: migration.name,
+          elapsedMs,
+          completed: applied.length,
+          total: totalPending,
+        });
+      }
     }
   }
 
@@ -253,5 +276,6 @@ export function runNamespaceMigrations(
     );
   }
 
-  return { applied };
+  const durationMs = Math.max(0, now() - startedAt);
+  return { applied, durationMs };
 }

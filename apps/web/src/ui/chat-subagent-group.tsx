@@ -9,9 +9,9 @@ import { useState } from "react";
 import { cn } from "./lib/utils.ts";
 import { statusTone } from "./status-badge.tsx";
 
-// A subagent in the Chat stream (decision 0089, board ChatBlocks `subagent` / `background`): one group on fill-faint
-// with its type, task, tool count, time and status; running shows its latest action, expanded shows its tools and
-// result.
+// A subagent in the Chat stream (decision 0089, board ChatBlocks `subagent`): one group on fill-faint with its type,
+// task, tool count, time and status; running shows its latest action, expanded shows its tools and result. A
+// background subagent is a plain row instead, its progress in the background strip (decision 0136).
 
 /** Nested tools shown before `N more tools` (decision 0089). */
 const NESTED_SHOWN = 3;
@@ -23,7 +23,7 @@ const STATUS_TEXT: Record<ChatSubagentStatus, string> = {
   interrupted: "interrupted",
 };
 
-/** Id of the element holding a finish notice, so a background group can point down to it. */
+/** Id of the element holding a finish notice, which holds a background subagent's result. */
 function chatNoticeAnchor(id: string): string {
   return `chat-notice-${id}`;
 }
@@ -31,12 +31,6 @@ function chatNoticeAnchor(id: string): string {
 /** Id of a subagent's group, so the working line can jump to it (decision 0117). */
 function chatSubagentAnchor(id: string): string {
   return `chat-subagent-${id}`;
-}
-
-/** Scrolls to an anchor within this thread: the same conversation can be open in another pane. */
-function scrollToAnchor(from: Element, anchor: string): void {
-  const thread = from.closest("[data-slot=chat-thread]") ?? document;
-  thread.querySelector(`#${CSS.escape(anchor)}`)?.scrollIntoView({ block: "center" });
 }
 
 function Dot({ status, small }: { status: ChatSubagentStatus; small?: boolean }) {
@@ -57,10 +51,7 @@ function Dot({ status, small }: { status: ChatSubagentStatus; small?: boolean })
 
 function ChatSubagentGroup({ id, agent }: { id?: string | undefined; agent: ChatSubagent }) {
   const [expanded, setExpanded] = useState(agent.defaultExpanded ?? false);
-  const [all, setAll] = useState(false);
   const expandable = agent.tools.length > 0 || agent.result !== undefined;
-  const tools = all ? agent.tools : agent.tools.slice(0, NESTED_SHOWN);
-  const hidden = agent.tools.length - tools.length;
   const label = `${agent.background ? "Background subagent" : "Subagent"} ${agent.type}, ${STATUS_TEXT[agent.status]}`;
   return (
     <section
@@ -95,14 +86,23 @@ function ChatSubagentGroup({ id, agent }: { id?: string | undefined; agent: Chat
           {agent.activity.verb} <span className="font-mono">{agent.activity.subject}</span>
         </p>
       )}
-      {!expanded && agent.finished && (
-        <p className="m-0 truncate pr-2.5 pb-1.5 pl-11.75 text-caption text-fg-subtle">
-          {agent.finished.time ? `Finished at ${agent.finished.time} · ` : "Finished · "}
-          <ResultLink notice={agent.finished.notice} />
-        </p>
-      )}
-      {expanded && tools.length > 0 && (
-        <div className="mr-2.5 ml-6.5 flex flex-col pl-2 shadow-[inset_1px_0_0_var(--line-hair)]">
+      {expanded && <ChatSubagentDetail agent={agent} className="mr-2.5 ml-6.5" />}
+    </section>
+  );
+}
+
+/**
+ * What a subagent did (decision 0089): its nested tools, three before `N more tools`, then its result. The group opens
+ * to it, and so do a background subagent's row in the stream and in the background strip (decision 0136).
+ */
+function ChatSubagentDetail({ agent, className }: { agent: ChatSubagent; className?: string }) {
+  const [all, setAll] = useState(false);
+  const tools = all ? agent.tools : agent.tools.slice(0, NESTED_SHOWN);
+  const hidden = agent.tools.length - tools.length;
+  return (
+    <div className={className}>
+      {tools.length > 0 && (
+        <div className="flex flex-col pl-2 shadow-[inset_1px_0_0_var(--line-hair)]">
           {tools.map((tool) => (
             <div key={tool.id} className="flex h-6 items-center gap-2 text-label text-fg-muted">
               <span
@@ -126,28 +126,15 @@ function ChatSubagentGroup({ id, agent }: { id?: string | undefined; agent: Chat
           )}
         </div>
       )}
-      {expanded && agent.result !== undefined && (
-        <div className="mt-1 mr-2.5 mb-2.5 ml-6.5 flex flex-col gap-0.5">
+      {agent.result !== undefined && (
+        <div className="mt-1 mb-2.5 flex flex-col gap-0.5">
           <span className="text-caption text-fg-subtle">Result</span>
           <p className="m-0 text-label whitespace-pre-wrap text-fg-muted">{agent.result}</p>
         </div>
       )}
-    </section>
+    </div>
   );
 }
 
-/** "Result below": scrolls to the finish notice of this conversation, which holds the result. */
-function ResultLink({ notice }: { notice: string }) {
-  return (
-    <button
-      type="button"
-      onClick={(event) => scrollToAnchor(event.currentTarget, chatNoticeAnchor(notice))}
-      className="cursor-pointer border-0 bg-transparent p-0 text-caption text-accent focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
-    >
-      Result below
-    </button>
-  );
-}
-
-export { ChatSubagentGroup, chatNoticeAnchor, chatSubagentAnchor, scrollToAnchor };
+export { ChatSubagentDetail, ChatSubagentGroup, chatNoticeAnchor, chatSubagentAnchor };
 export type { ChatSubagent, ChatSubagentStatus, ChatSubagentTool };

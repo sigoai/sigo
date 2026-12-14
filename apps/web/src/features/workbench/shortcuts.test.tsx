@@ -1,4 +1,5 @@
 import { fireEvent, render, waitFor } from "@testing-library/react";
+import { useRef } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { getKeyboardLayout } from "./keyboard-layout.ts";
@@ -12,6 +13,7 @@ import {
   useShortcutTargets,
 } from "./shortcuts.ts";
 import { SplitRight } from "./testing/shortcuts-helpers.tsx";
+import { createWorkbenchStores, WorkbenchStoresProvider } from "./workbench-stores.tsx";
 
 describe("统一键位层（Web）", () => {
   let stop: () => void;
@@ -29,6 +31,94 @@ describe("统一键位层（Web）", () => {
     render(<NoTarget />);
     expect(runShortcut("close-pane")).toBe(false);
     expect(close).not.toHaveBeenCalled();
+  });
+
+  test("a scoped command stays in its owning Workbench", () => {
+    const first = createWorkbenchStores();
+    const second = createWorkbenchStores();
+    const paste = vi.fn();
+    function Terminal({ label }: { label: string }) {
+      const viewport = useRef<HTMLTextAreaElement>(null);
+      useShortcut("paste", paste, { viewport });
+      return <textarea ref={viewport} aria-label={label} />;
+    }
+    const view = render(
+      <>
+        <WorkbenchStoresProvider stores={first}>
+          <Terminal label="First input" />
+        </WorkbenchStoresProvider>
+        <WorkbenchStoresProvider stores={second}>
+          <Terminal label="Second input" />
+        </WorkbenchStoresProvider>
+      </>,
+    );
+    view.getByRole("textbox", { name: "Second input" }).focus();
+    expect(runShortcut("paste", first)).toBe(false);
+    expect(runShortcut("paste", second)).toBe(true);
+    expect(paste).toHaveBeenCalledTimes(1);
+  });
+
+  test("Web finds output with the default search key and retains custom terminal view bindings", () => {
+    const platform = vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Linux");
+    const storageKey = "sigo:keyboard:web:linux";
+    const saved = localStorage.getItem(storageKey);
+    stop();
+    localStorage.setItem(
+      storageKey,
+      JSON.stringify({
+        version: 3,
+        host: "web",
+        platform: "linux",
+        autoCopy: false,
+        bindings: [
+          {
+            action: "redraw-terminal",
+            scope: "terminal",
+            kind: "bind",
+            allowProgramInput: true,
+            trigger: { kind: "physical", code: "F8", modifiers: ["Control"] },
+          },
+        ],
+      }),
+    );
+    stop = startShortcuts(undefined);
+    const search = vi.fn();
+    const redraw = vi.fn();
+    function Terminal() {
+      const viewport = useRef<HTMLDivElement>(null);
+      useShortcut("terminal-search", search, { viewport });
+      useShortcut("redraw-terminal", redraw, { viewport });
+      return (
+        <div ref={viewport} tabIndex={0} role="region" aria-label="Terminal screen">
+          <textarea aria-label="Terminal input" />
+        </div>
+      );
+    }
+    const view = render(<Terminal />);
+    const output = view.getByRole("region", { name: "Terminal screen" });
+    const input = view.getByRole("textbox", { name: "Terminal input" });
+    const detach = registerTerminalComposition(
+      output,
+      () => false,
+      () => document.activeElement === input,
+    );
+    try {
+      output.focus();
+      fireEvent.keyDown(output, { key: "F", code: "KeyF", ctrlKey: true, shiftKey: true });
+      expect(search).toHaveBeenCalledTimes(1);
+      const redrawKey = { key: "F8", code: "F8", ctrlKey: true };
+      fireEvent.keyDown(output, redrawKey);
+      fireEvent.keyUp(output, redrawKey);
+      expect(redraw).toHaveBeenCalledTimes(1);
+      input.focus();
+      fireEvent.keyDown(input, redrawKey);
+      expect(redraw).toHaveBeenCalledTimes(2);
+    } finally {
+      detach();
+      if (saved === null) localStorage.removeItem(storageKey);
+      else localStorage.setItem(storageKey, saved);
+      platform.mockRestore();
+    }
   });
 
   test("终端有焦点时，登记的组合在 capture 阶段被拦下并交给处理器", () => {

@@ -1,10 +1,12 @@
+import type { RightPanelSurface } from "@sigo/commands";
 import type { ShortcutId } from "@sigo/keymap";
 import { useStore } from "@sigo/state/react";
-import { use, useLayoutEffect, useEffectEvent } from "react";
+import { use, useLayoutEffect, useEffectEvent, type RefObject } from "react";
 
 import type { ShortcutConfiguration } from "./shortcut-configuration.ts";
 import {
   register,
+  registerTerminalCommand,
   standaloneTargets,
   configurations,
   type RegisteredShortcut,
@@ -24,17 +26,21 @@ export function useShortcut(
     availableNow,
     registered = true,
     sidebarCollapsed = false,
+    rightPanel,
     target,
     targetLabel,
     unavailableReason,
+    viewport,
   }: {
     available?: boolean;
     availableNow?: () => boolean;
     registered?: boolean;
     sidebarCollapsed?: boolean;
+    rightPanel?: { readonly surface: RightPanelSurface; readonly open: boolean } | undefined;
     target?: string;
     targetLabel?: string;
     unavailableReason?: string;
+    viewport?: RefObject<HTMLElement | null> | undefined;
   } = {},
 ): void {
   const stores = useOptionalWorkbenchStores();
@@ -42,36 +48,39 @@ export function useShortcut(
   const role = use(WindowSceneRole);
   const checkAvailability = useEffectEvent(() => availableNow?.() ?? available);
   const checksAvailability = availableNow !== undefined;
-  useLayoutEffect(
-    () =>
-      registered && role === "active"
-        ? register(
-            id,
-            {
-              run: () => run(),
-              available,
-              availableNow: checksAvailability ? () => checkAvailability() : undefined,
-              sidebarCollapsed,
-              target,
-              targetLabel,
-              unavailableReason,
-            },
-            stores,
-          )
-        : undefined,
-    [
-      id,
+  const rightPanelSurface = rightPanel?.surface;
+  const rightPanelOpen = rightPanel?.open;
+  useLayoutEffect(() => {
+    if (!registered || role !== "active") return;
+    const handler = {
+      run: () => run(),
       available,
-      checksAvailability,
-      registered,
-      role,
+      availableNow: checksAvailability ? () => checkAvailability() : undefined,
       sidebarCollapsed,
+      ...(rightPanelSurface !== undefined && {
+        rightPanel: { surface: rightPanelSurface, open: Boolean(rightPanelOpen) },
+      }),
       target,
       targetLabel,
       unavailableReason,
-      stores,
-    ],
-  );
+    };
+    if (!viewport) return register(id, handler, stores);
+    if (viewport.current) return registerTerminalCommand(viewport.current, id, handler, stores);
+  }, [
+    id,
+    available,
+    checksAvailability,
+    registered,
+    role,
+    sidebarCollapsed,
+    rightPanelSurface,
+    rightPanelOpen,
+    target,
+    targetLabel,
+    unavailableReason,
+    viewport,
+    stores,
+  ]);
 }
 
 export function useShortcutTargets() {

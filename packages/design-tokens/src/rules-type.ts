@@ -34,6 +34,12 @@ export const WEB_TYPE_RAMP = {
     lineHeight: 20,
     usage: "Form and dialog body copy, paragraphs.",
   },
+  "body-xl": {
+    size: 15,
+    lineHeight: 24,
+    usage:
+      "Chat reading column: session Chat and Bot chat messages and their composer text (ChatThread, DeskBotChat).",
+  },
   title: {
     size: 16,
     lineHeight: 22,

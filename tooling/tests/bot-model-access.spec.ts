@@ -18,14 +18,17 @@ import {
 } from "../../contexts/bots/src/contract.ts";
 import { startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
+import { startFakeModelProvider, type FakeModelProvider } from "./fake-model-provider.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 
-// SIGO-374 / SIGO-637: the Bot settings `Bot model` section (ADR-0057, decision 0122).
-// Each coding plan shows its Model readiness and fix, discovery refreshes on its own when the
-// window regains focus (so an external install turns `Not found` into `Ready`), a used-up limit
-// reads `Limit reached` with its reset time, and API keys / custom endpoints stay masked and
-// SSRF-guarded. SIGO-639: `Sign in` opens a terminal running the agent's own login command, and
-// readiness turns `Ready` on its own when that terminal exits.
+// SIGO-374 / SIGO-637 / SIGO-804: the Bot settings `Bot model` section (ADR-0057, ADR-0070,
+// decision 0122, decision 0132). One unified radio list of coding plans and connected API keys
+// without mode tabs: each coding plan shows its Model readiness and fix, discovery refreshes on
+// its own when the window regains focus, a used-up limit reads `Limit reached` with its reset
+// time, `Add provider` verifies keys before saving, and switching models in the inline curated
+// Model picker immediately changes the model used on the Bot's next reply. SIGO-639: `Sign in`
+// opens a terminal running the agent's own login command, and readiness turns `Ready` on its own
+// when that terminal exits.
 
 /** Records the page as a DeskBotChat settings state for `pnpm design:conformance` (no-op without SIGO_DESIGN_SHOTS). */
 const designShot = (page: Page, model: string) =>
@@ -35,10 +38,18 @@ const designShot = (page: Page, model: string) =>
     theme: "dark",
   });
 
-const RETIRED_COPY = ["Brain model slot", "BYOK", "Subscription CLI", "Hosted", "Scan CLIs"];
+const RETIRED_COPY = [
+  "Brain model slot",
+  "BYOK",
+  "Subscription CLI",
+  "Hosted",
+  "Scan CLIs",
+  "Verify & save",
+  "Add custom endpoint",
+];
 
-test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637)", () => {
-  test.setTimeout(90_000);
+test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-804, SIGO-810)", () => {
+  test.setTimeout(120_000);
 
   test("readiness follows an external install, a used-up limit, and saved API keys", async ({
     page,
@@ -52,11 +63,26 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637)", () 
       writeFileSync(join(root, profile), `export PATH="${fakeBin}:$PATH"\n`);
     }
 
+    const validAnthropicKey = "sk-ant-playwright-secret-99887766";
+    const replacementAnthropicKey = "sk-ant-playwright-rotated-55443322";
+    const badAnthropicKey = "sk-ant-playwright-wrong-0000";
     const core = await startCore(join(root, "core"), "model-e2e");
+    let fakeAnthropic: FakeModelProvider | undefined;
     let localEnv: LocalEnvironment | undefined;
 
     try {
-      localEnv = await startLocalEnvironment({ root, coreSocket: core.socketPath });
+      fakeAnthropic = await startFakeModelProvider({
+        validApiKeys: [validAnthropicKey],
+        replyText: ({ model }) => `Anthropic verified reply from ${model}`,
+      });
+      localEnv = await startLocalEnvironment({
+        root,
+        coreSocket: core.socketPath,
+        env: {
+          SIGO_TEST_MODE: "1",
+          SIGO_MODEL_PROVIDER_BASE_URLS: JSON.stringify({ anthropic: fakeAnthropic.baseUrl }),
+        },
+      });
       await page.emulateMedia({ colorScheme: "dark" });
       await localEnv.signIn(page);
       const owner = await localEnv.owner();
@@ -79,14 +105,17 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637)", () 
       const section = homePanel.locator('[data-slot="bot-model-settings"]');
       await expect(section).toBeVisible();
 
-      // 2. No coding plan is installed: the Bot has no model and Codex reads `Not found`.
-      const plans = section.getByRole("radiogroup", { name: "Coding plan" });
+      // 2. Single unified radio list without mode tabs: no coding plan is installed -> `noModel` guidance and Codex reads `Not found`.
+      await expect(section.locator('[data-slot="bot-model-type"]')).toHaveCount(0);
+      const modelGroup = section.getByRole("radiogroup", { name: "Bot model" });
       const codexRow = section.locator('[data-slot="coding-plan-row"][data-coding-plan="codex"]');
-      await expect(section).toContainText("No coding plan is ready on this computer yet.");
+      await expect(section).toContainText(
+        "Nothing on this computer can answer yet. Sign in to a coding plan or add a provider.",
+      );
       await expect(codexRow.locator('[data-slot="model-readiness"]')).toHaveText("Not found");
       await expect(codexRow.getByRole("link", { name: "Install guide" })).toBeVisible();
-      await expect(section.locator('[data-slot="bot-model-footnote"]')).toContainText(
-        "Checked on this computer",
+      await expect(section.locator('[data-slot="bot-model-footnote"]')).toHaveText(
+        "Routines use the same model.",
       );
       for (const retired of RETIRED_COPY) {
         await expect(homePanel).not.toContainText(retired);
@@ -98,17 +127,21 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637)", () 
       writeFileSync(codexShim, "#!/bin/sh\necho 'codex 0.99.0'\n", { mode: 0o755 });
       chmodSync(codexShim, 0o755);
       await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-      await expect(codexRow.locator('[data-slot="model-readiness"]')).toHaveText("Ready", {
-        timeout: 20_000,
-      });
+      await expect(codexRow.locator('[data-slot="model-readiness"]')).toHaveAttribute(
+        "data-state",
+        "ready",
+        {
+          timeout: 20_000,
+        },
+      );
 
       // 4. Choose Codex as the Bot model.
-      await plans.getByRole("radio", { name: "Codex" }).click();
-      await expect(plans.getByRole("radio", { name: "Codex" })).toHaveAttribute(
+      await modelGroup.getByRole("radio", { name: "Codex" }).click();
+      await expect(modelGroup.getByRole("radio", { name: "Codex" })).toHaveAttribute(
         "aria-checked",
         "true",
       );
-      await expect(section).not.toContainText("No coding plan is ready");
+      await expect(section).not.toContainText("Nothing on this computer can answer yet");
       await designShot(page, "ready");
 
       // 5. Codex reports its limit used up: readiness is pushed as `Limit reached` with the reset.
@@ -125,47 +158,205 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637)", () 
       expect(
         (await owner("/api/models/quota/clear", { subscriptionKey: "cli:codex" })).status,
       ).toBe(200);
-      await expect(codexRow.locator('[data-slot="model-readiness"]')).toHaveText("Ready");
+      await expect(codexRow.locator('[data-slot="model-readiness"]')).toHaveAttribute(
+        "data-state",
+        "ready",
+      );
 
-      // 6. Save an API key: only the masked hint is ever shown or returned.
-      await section.locator('[data-slot="bot-model-type"][data-type="byok_api"]').click();
-      await section.locator('[data-slot="add-credential-toggle"]').click();
-      const form = section.locator('[data-slot="add-credential-form"]');
-      const secretKey = "sk-ant-playwright-secret-99887766";
-      await form.getByLabel("Label").fill("Work Anthropic");
-      await form.getByLabel("Model ID").fill("claude-sonnet-4-5");
-      await form.getByLabel("API key").fill(secretKey);
-      await form.getByRole("button", { name: "Verify & save" }).click();
+      // 6. Add provider row at the end of the radio list verifies API keys against Anthropic before
+      // saving; wrong key fails without saving, valid key connects and switches Nova to the
+      // recommended model, and switching models in the inline Model picker changes Nova's next reply.
+      await section.locator('[data-slot="add-provider-row-button"]').click();
+      const addDialog = page.locator('[data-slot="add-provider-dialog"]');
+      await expect(addDialog).toBeVisible();
+      await addDialog
+        .locator('[data-slot="add-provider-row"][data-provider-id="anthropic"]')
+        .click();
+      await expect(addDialog.getByRole("heading", { name: "Connect Anthropic" })).toBeVisible();
+
+      // 6a. Paste a wrong key -> single-line error, raw body & key never leaked, nothing saved.
+      await addDialog.getByLabel("API key").fill(badAnthropicKey);
+      await addDialog.locator('[data-slot="add-provider-submit"]').click();
+      const addError = addDialog.locator('[data-slot="add-provider-error"]');
+      await expect(addError).toBeVisible({ timeout: 15_000 });
+      await expect(addError).toContainText("Anthropic didn't accept this key.");
+      await expect(addError).not.toContainText(badAnthropicKey);
+      await expect(addError).not.toContainText("fake provider");
+      const overviewAfterFail = z
+        .object({ credentials: z.array(z.unknown()) })
+        .parse(await (await owner("/api/models/overview", {})).json());
+      expect(overviewAfterFail.credentials).toHaveLength(0);
+
+      // 6b. Paste a valid key -> verifies, connects, switches Nova to recommended model.
+      await addDialog.getByLabel("API key").fill(validAnthropicKey);
+      await addDialog.locator('[data-slot="add-provider-submit"]').click();
+      await expect(addDialog.getByRole("heading", { name: "Anthropic connected" })).toBeVisible({
+        timeout: 15_000,
+      });
+      await expect(addDialog).toContainText(
+        "The key works on this computer. Nova now thinks with Claude Sonnet 4.6.",
+      );
+      await addDialog.locator('[data-slot="add-provider-done"]').click();
+      await expect(addDialog).toBeHidden();
 
       const savedRow = section.locator('[data-slot="saved-credential-row"]');
       await expect(savedRow).toHaveCount(1);
-      await expect(savedRow).toContainText("Work Anthropic");
-      await expect(savedRow).toContainText("sk-a...7766");
-      await expect(savedRow).not.toContainText(secretKey);
-      await expect(section.getByRole("radio", { name: "Work Anthropic" })).toHaveAttribute(
+      await expect(savedRow).toContainText("Anthropic");
+      await expect(savedRow).toContainText("API key ••••7766");
+      await expect(savedRow).not.toContainText(validAnthropicKey);
+      await expect(modelGroup.getByRole("radio", { name: "Anthropic" })).toHaveAttribute(
         "aria-checked",
         "true",
       );
-      const overviewText = await (await owner("/api/models/overview", {})).text();
-      expect(overviewText).toContain("Work Anthropic");
-      expect(overviewText).not.toContain(secretKey);
+      const modelPicker = savedRow.locator('[data-slot="bot-model-picker"]');
+      await expect(modelPicker).toBeVisible();
+      await expect(modelPicker).toContainText("Claude Sonnet 4.6");
+      await designShot(page, "keyReady");
 
-      // 7. Custom endpoints must be public HTTPS (SSRF guard).
-      await section.locator('[data-slot="bot-model-type"][data-type="custom_https"]').click();
-      await section.locator('[data-slot="add-credential-toggle"]').click();
-      await form.getByLabel("Label").fill("Bad Plain HTTP");
-      await form.getByLabel("Endpoint URL").fill("http://api.example.com/v1");
-      await form.getByLabel("Model ID").fill("gpt-4o-mini");
-      await form.getByLabel("API key").fill("sk-custom-test-1234");
-      await form.getByRole("button", { name: "Verify & save" }).click();
-      const formError = form.locator('[data-slot="credential-form-error"]');
-      await expect(formError).toContainText("HTTPS");
-      await form.getByLabel("Endpoint URL").fill("https://127.0.0.1:8443/v1");
-      await form.getByRole("button", { name: "Verify & save" }).click();
-      await expect(formError).toContainText("private or reserved");
-      await form.getByRole("button", { name: "Cancel" }).click();
+      const overviewText = await (await owner("/api/models/overview", {})).text();
+      expect(overviewText).toContain('"provider":"anthropic"');
+      expect(overviewText).toContain('"keyLast4":"7766"');
+      expect(overviewText).not.toContain(validAnthropicKey);
+      const parsedOverview = z
+        .object({ credentials: z.array(z.record(z.string(), z.unknown())) })
+        .parse(JSON.parse(overviewText));
+      expect(parsedOverview.credentials[0]).not.toHaveProperty("modelId");
+      expect(parsedOverview.credentials[0]).not.toHaveProperty("label");
+      expect(parsedOverview.credentials[0]).not.toHaveProperty("verifiedAt");
+      expect(parsedOverview.credentials[0]).not.toHaveProperty("keyHint");
+
+      // 6c. Send a real message to Nova and verify it answers via the recommended Anthropic model.
+      await page.locator('[data-slot="bot-header-capsule"]').click();
+      const composer = page.getByLabel("Message Nova");
+      await expect(composer).toBeVisible();
+      await composer.fill("Ping Anthropic");
+      await composer.press("Enter");
+      await expect(page.getByText("Anthropic verified reply from claude-sonnet-4-6")).toBeVisible({
+        timeout: 20_000,
+      });
+      expect(
+        fakeAnthropic.requests.some((req) => !req.isProbe && req.model === "claude-sonnet-4-6"),
+      ).toBe(true);
+
+      // 6d. Switch models via the inline Model picker and verify Nova's very next reply uses the new model.
+      await page.locator('[data-slot="bot-header-capsule"]').click();
+      await homePanel.getByRole("button", { name: "Bot settings" }).click();
+      await expect(modelPicker).toBeVisible();
+      await modelPicker.click();
+      await expect(
+        page.locator('[data-slot="bot-model-picker-option"][data-model-id="claude-sonnet-4-6"]'),
+      ).toContainText("Recommended");
+      await page
+        .locator('[data-slot="bot-model-picker-option"][data-model-id="claude-opus-4-6"]')
+        .click();
+      await expect(modelPicker).toContainText("Claude Opus 4.6");
+
+      await page.locator('[data-slot="bot-header-capsule"]').click();
+      await composer.fill("Ping Opus");
+      await composer.press("Enter");
+      await expect(page.getByText("Anthropic verified reply from claude-opus-4-6")).toBeVisible({
+        timeout: 20_000,
+      });
+      expect(
+        fakeAnthropic.requests.some((req) => !req.isProbe && req.model === "claude-opus-4-6"),
+      ).toBe(true);
+
+      // 6e. Runtime key revocation -> 401 marks Key rejected -> repair card Replace key -> recovers & answers.
+      fakeAnthropic.setValidApiKeys([replacementAnthropicKey]);
+      await composer.fill("Ping after revocation");
+      await composer.press("Enter");
+
+      const headerStatus = page.locator('[data-slot="bot-header-readiness"]');
+      await expect(headerStatus).toHaveText("Key rejected", { timeout: 20_000 });
+      const fixCard = page.locator('[data-slot="bot-model-fix-card"]');
+      await expect(fixCard).toBeVisible();
+      await expect(fixCard).toContainText("Anthropic rejected Nova's API key");
+
+      await fixCard.getByRole("button", { name: "Replace key" }).click();
+      await expect(addDialog).toBeVisible();
+      await expect(addDialog.getByRole("heading", { name: "Replace Anthropic key" })).toBeVisible();
+      await addDialog.getByLabel("New API key").fill(replacementAnthropicKey);
+      await addDialog.locator('[data-slot="add-provider-submit"]').click();
+      await expect(addDialog.locator('[data-slot="add-provider-manage"]')).toBeVisible({
+        timeout: 15_000,
+      });
+      await expect(addDialog).toContainText("••••3322");
+      await addDialog.getByRole("button", { name: "Close" }).click();
+      await expect(addDialog).toBeHidden();
+      await expect(headerStatus).toHaveCount(0);
+      await expect(fixCard).toHaveCount(0);
+
+      fakeAnthropic.setReplyText(({ model }) => `Anthropic recovered reply from ${model}`);
+      await composer.fill("Ping after replace");
+      await composer.press("Enter");
+      await expect(page.getByText("Anthropic recovered reply from claude-opus-4-6")).toBeVisible({
+        timeout: 20_000,
+      });
+
+      // 6f. Disconnect Anthropic via Settings > Models, switching Nova back to Codex atomically.
+      const modelsUrl = new URL(localEnv.href);
+      modelsUrl.searchParams.set("settings", "models");
+      await page.goto(modelsUrl.href, { waitUntil: "domcontentloaded" });
+      const modelsPage = page.locator('[data-slot="models-settings-page"]');
+      await expect(modelsPage).toBeVisible({ timeout: 15_000 });
+      const anthModelsRow = modelsPage.locator(
+        '[data-slot="models-provider-row"][data-provider-id="anthropic"]',
+      );
+      await expect(anthModelsRow).toBeVisible({ timeout: 15_000 });
+      await expect(anthModelsRow).toContainText("Used by Nova");
+      await anthModelsRow.locator('[data-slot="models-provider-row-trigger"]').click();
+      await expect(addDialog.locator('[data-slot="add-provider-manage"]')).toBeVisible();
+      await addDialog.locator('[data-slot="add-provider-disconnect-trigger"]').click();
+      await expect(addDialog.getByRole("heading", { name: "Disconnect Anthropic?" })).toBeVisible();
+      await expect(addDialog).toContainText("Nova uses it; choose what it thinks with instead.");
+      await expect(
+        addDialog.locator('[data-slot="add-provider-replacement-picker"]'),
+      ).toContainText("Codex · coding plan");
+      await addDialog.locator('[data-slot="add-provider-disconnect-confirm"]').click();
+      await expect(addDialog).toBeHidden({ timeout: 15_000 });
+      await expect(anthModelsRow).toHaveCount(0);
+
+      const botId = z
+        .object({ bots: z.array(z.object({ id: z.string() })).length(1) })
+        .parse(await (await owner("/api/bots", {})).json()).bots[0]?.id;
+      const afterDisconnect = z
+        .object({
+          credentials: z.array(z.unknown()),
+          botModel: z.object({
+            brain: z.object({ mode: z.string(), cliKind: z.string().optional() }),
+          }),
+        })
+        .parse(await (await owner("/api/models/overview", { botId })).json());
+      expect(afterDisconnect.credentials).toHaveLength(0);
+      expect(afterDisconnect.botModel.brain).toMatchObject({
+        mode: "subscription_cli",
+        cliKind: "codex",
+      });
+
+      // 7. Legacy credential write routes are removed and custom endpoints enforce public HTTPS (SSRF guard).
+      expect((await owner("/api/models/credentials/upsert", {})).status).toBe(404);
+      expect((await owner("/api/models/credentials/delete", {})).status).toBe(404);
+
+      const plainHttpRes = await owner("/api/models/credentials/connect-custom", {
+        protocol: "openai-completions",
+        baseUrl: "http://api.example.com/v1",
+        modelId: "gpt-4o-mini",
+        apiKey: "sk-custom-test-1234",
+      });
+      expect(plainHttpRes.status).toBe(400);
+      expect(await plainHttpRes.text()).toContain("HTTPS");
+
+      const loopbackRes = await owner("/api/models/credentials/connect-custom", {
+        protocol: "openai-completions",
+        baseUrl: "https://127.0.0.1:8443/v1",
+        modelId: "gpt-4o-mini",
+        apiKey: "sk-custom-test-1234",
+      });
+      expect(loopbackRes.status).toBe(400);
+      expect(await loopbackRes.text()).toContain("private or reserved");
     } finally {
       await localEnv?.dispose();
+      await fakeAnthropic?.close();
       await core.stop();
       rmSync(root, { recursive: true, force: true });
     }
@@ -235,11 +426,12 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637)", () 
         { timeout: 20_000 },
       );
       await section
-        .getByRole("radiogroup", { name: "Coding plan" })
+        .getByRole("radiogroup", { name: "Bot model" })
         .getByRole("radio", {
           name: "Codex",
         })
         .click();
+      await designShot(page, "signIn");
 
       // Sign in opens the login terminal on this computer: the discovered Codex runs `login`.
       await codexRow.getByRole("button", { name: "Sign in" }).click();
@@ -278,7 +470,10 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637)", () 
           await page.locator('[data-slot="bot-header-capsule"]').click();
         await homePanel.getByRole("button", { name: "Bot settings" }).click();
       }
-      await expect(codexRow.locator('[data-slot="model-readiness"]')).toHaveText("Ready");
+      await expect(codexRow.locator('[data-slot="model-readiness"]')).toHaveAttribute(
+        "data-state",
+        "ready",
+      );
     } finally {
       await localEnv?.dispose();
       await core.stop();

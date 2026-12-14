@@ -2,6 +2,7 @@ import { OPEN_BOT_COMMAND, OPEN_BOT_CONVERSATION_COMMAND } from "@sigo/bots/cont
 import {
   createCommandRegistry,
   ITEM_KINDS,
+  rightPanelCommandTitle,
   type AnyCommand,
   type Availability,
   type CommandRegistry,
@@ -10,6 +11,7 @@ import {
   type ItemKind,
   type ItemRef,
   type ItemRefOf,
+  type RightPanelSurface,
   SHORTCUT_COMMAND_COPY,
   sidebarCommandTitle,
 } from "@sigo/commands";
@@ -37,6 +39,7 @@ export interface CommandHandlerState {
   readonly unavailableReason?: string | undefined;
   readonly targetLabel?: string | undefined;
   readonly sidebarCollapsed: boolean;
+  readonly rightPanel?: { readonly surface: RightPanelSurface; readonly open: boolean } | undefined;
   run(): void | false;
 }
 
@@ -146,6 +149,14 @@ function shortcutCommand(id: ShortcutId): WorkbenchCommand {
     ...(id === "toggle-sidebar" && {
       label: (context: WorkbenchCommandContext) =>
         sidebarCommandTitle(context.handler(id)?.sidebarCollapsed ?? false),
+    }),
+    ...(id === "toggle-right-panel" && {
+      label: (context: WorkbenchCommandContext) => {
+        const rightPanel = context.handler(id)?.rightPanel;
+        return rightPanel
+          ? rightPanelCommandTitle(rightPanel.surface, rightPanel.open)
+          : rightPanelCommandTitle("none", false);
+      },
     }),
     availability: (context) =>
       terminal ? terminalAvailability(id, context) : handlerAvailability(id, context),

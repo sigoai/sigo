@@ -6,6 +6,7 @@ import {
   isAppleKeyboard,
   isShortcutId,
   isTerminalEditShortcut,
+  isTerminalViewShortcut,
   resolveShortcutBindings,
   TERMINAL_EDIT_SHORTCUTS,
   shortcutChordLabel,
@@ -40,6 +41,9 @@ const webDefaults = Object.keys(DESKTOP_DEFAULTS).filter(
   (id): id is ShortcutId =>
     isShortcutId(id) && Boolean(webShortcutChord(id, true) || webShortcutChord(id, false)),
 );
+const webTerminalCommands = DESKTOP_COMMAND_IDS.filter(
+  (id) => isTerminalViewShortcut(id) || id === "redraw-terminal" || id === "copy" || id === "paste",
+);
 
 export function createShortcutConfiguration(
   desktop: boolean,
@@ -61,7 +65,9 @@ export function createShortcutConfiguration(
     layout,
     terminalExit: desktop ? (terminalExit ?? DESKTOP_TERMINAL_EXIT) : terminalExit,
   } satisfies ShortcutBindingEnvironment;
-  const supported = new Set<ShortcutId>(desktop ? nativeDefaults : webDefaults);
+  const supported = new Set<ShortcutId>(
+    desktop ? nativeDefaults : [...webDefaults, ...webTerminalCommands],
+  );
   if (environment.platform === "macos") {
     for (const id of TERMINAL_EDIT_SHORTCUTS) supported.add(id);
   }

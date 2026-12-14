@@ -31,6 +31,7 @@ import { resolveClaudeConversation } from "./claude-session.ts";
 import { claudeSuggestion } from "./claude-suggestion.ts";
 import { codexControls, startCodexFeed } from "./codex-feed.ts";
 import { codexReportPath, resolveCodexConversation } from "./codex-session.ts";
+import { answerQuestion, type AskedQuestion } from "./conversation-channel-answer.ts";
 import { startConversationFeed } from "./conversation-channel-opening.ts";
 import {
   NOT_STARTED_REASONS,
@@ -61,6 +62,8 @@ export function createConversationChannelSession(
   const opening = new Map<number, { token: string; controls: AgentControls } | undefined>();
   /** Terminal of each live subscription (opening or open), so a send reaches only a terminal whose Chat is shown. */
   const references = new Map<number, TerminalReference>();
+  /** The question each open conversation's agent asked without stopping for it, while still open (decision 0131). */
+  const asks = new Map<number, AskedQuestion | undefined>();
   let closed = false;
 
   const send = (frame: ConversationsResponse): void => {
@@ -90,6 +93,7 @@ export function createConversationChannelSession(
     feeds.get(id)?.stop();
     feeds.delete(id);
     references.delete(id);
+    asks.delete(id);
     images.drop(id);
   };
 
@@ -255,6 +259,7 @@ export function createConversationChannelSession(
         notStartedPollMs,
         send,
         stopFeed,
+        asks,
       },
       id,
       start,
@@ -381,6 +386,16 @@ export function createConversationChannelSession(
       }
       if (request.op === "send") return void sendMessage(request.id, request.seq, request.text);
       if (request.op === "stop") return void stopTurn(request.id, request.seq);
+      if (request.op === "answer") {
+        const reference = feeds.has(request.id) ? references.get(request.id) : undefined;
+        const asked = () => asks.get(request.id);
+        return void answerQuestion(request, {
+          reference,
+          asked,
+          options,
+          signal: lifetime.signal,
+        }).then(send);
+      }
       if (request.op === "image") return images.receive(request, references.get(request.id));
       if (request.op === "image_cancel") return images.cancel(request.id, request.seq);
       if (request.op === "older") return sendOlder(request.id, request.seq);

@@ -1,15 +1,16 @@
 import type { TerminalSearchState, TerminalView } from "@sigo/terminal-view";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 import { useShortcut } from "./shortcuts.ts";
 
 interface SearchTarget {
   readonly target: string;
   readonly active: boolean;
+  readonly viewport: RefObject<HTMLElement | null>;
   readonly focusOutput: () => void;
 }
 
-export function useTerminalSearch({ target, active, focusOutput }: SearchTarget) {
+export function useTerminalSearch({ target, active, viewport, focusOutput }: SearchTarget) {
   const terminal = useRef<TerminalView | null>(null);
   const returnToInput = useRef(false);
   const [available, setAvailable] = useState(false);
@@ -75,19 +76,10 @@ export function useTerminalSearch({ target, active, focusOutput }: SearchTarget)
     active && opened && available && result?.index != null && result.status !== "page-loading";
   useShortcut("terminal-search", () => open(false), {
     registered: active,
-    available,
+    available: available && !opened,
     target,
+    viewport,
     unavailableReason: "Search is not supported in the current terminal.",
-  });
-  useShortcut("search-next", () => step(1), {
-    registered: active && opened,
-    available: canStep,
-    target,
-  });
-  useShortcut("search-previous", () => step(-1), {
-    registered: active && opened,
-    available: canStep,
-    target,
   });
 
   function attach(view: TerminalView) {

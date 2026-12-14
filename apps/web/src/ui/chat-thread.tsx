@@ -1,11 +1,17 @@
 import type { ChatEntry, ChatSpan } from "@sigo/conversations/headless";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
-import { ChatComposer } from "./chat-composer.tsx";
+import { ChatBackgroundStrip, useChatBackground } from "./chat-background-strip.tsx";
+import { ChatComposer, type ChatComposerHandle } from "./chat-composer.tsx";
 import { ChatTaskBoard } from "./chat-task-board.tsx";
 import { ChatEntryView } from "./chat-thread-entry.tsx";
 import { ChatMessageList } from "./chat-thread-list.tsx";
-import { ChatSkeleton, ChatStatusNotice } from "./chat-thread-status.tsx";
+import {
+  ChatIntro,
+  ChatSkeleton,
+  ChatStatusNotice,
+  type ChatMenuKey,
+} from "./chat-thread-status.tsx";
 import type { ChatActivity, ChatRequest, ChatThreadProps } from "./chat-thread-types.ts";
 import { ChatWorkingLine } from "./chat-working-line.tsx";
 import { cn } from "./lib/utils.ts";
@@ -19,6 +25,8 @@ import { RequestCard } from "./request-card.tsx";
 function ChatThread({
   entries,
   status = "open",
+  agent,
+  where,
   statusDetail,
   onRetry,
   request,
@@ -41,6 +49,7 @@ function ChatThread({
 }: ChatThreadProps) {
   // Counts the user's own sends: each one brings the list back to the latest (decision 0091 only bars moving on its own).
   const [sends, setSends] = useState(0);
+  const composerRef = useRef<ChatComposerHandle>(null);
   const [ownFolded, setOwnFolded] = useState<string>();
   const foldPlan = onTasksFolded ?? setOwnFolded;
   // Messages the agent handed back when Stop came before its answer: they are in the composer again (decision 0119 §8).
@@ -72,6 +81,8 @@ function ChatThread({
   const calls = working ? turn.filter((entry) => CALL_KINDS.has(entry.kind)) : [];
   const stream = (plan ? shown.slice(0, -1) : shown).filter((entry) => !calls.includes(entry));
   const renderers = { renderMarkdown, renderToolLines, onOpenFile, onCopy, renderImage };
+  // Background work lasts across turns, so the strip reads the whole conversation (decision 0136).
+  const background = useChatBackground(shown);
   return (
     <div
       data-slot="chat-thread"
@@ -109,6 +120,17 @@ function ChatThread({
         />
       ) : status === "loading" ? (
         <ChatSkeleton />
+      ) : status === "notStarted" ? (
+        <ChatIntro
+          agent={agent}
+          agentName={composer?.agentName}
+          where={where}
+          // A pill for each menu the composer opens; a read-only thread has none.
+          menus={MENU_KEYS.filter(
+            (key) => onSend && (key === "/" ? composer?.listCommands : composer?.searchFiles),
+          )}
+          onMenu={(key) => composerRef.current?.openMenu(key)}
+        />
       ) : (
         <ChatStatusNotice
           status={status}
@@ -135,9 +157,15 @@ function ChatThread({
                 />
               </m.div>
             )}
+            {background.items.length > 0 && status === "open" && (
+              <m.div key="background" {...presence.rise}>
+                <ChatBackgroundStrip items={background.items} onDismiss={background.dismiss} />
+              </m.div>
+            )}
           </AnimatePresence>
           {onSend && (
             <ChatComposer
+              ref={composerRef}
               onSend={(text) => {
                 setSends((count) => count + 1);
                 const sent = onSend(text);
@@ -217,6 +245,8 @@ interface Queued {
   /** Sent while the agent worked, so its input queued it (decision 0117). */
   readonly queued: boolean;
 }
+
+const MENU_KEYS: readonly ChatMenuKey[] = ["/", "@"];
 
 /** What the agent runs as a command: `!` shell input, or `/name` (a message starting with a path like `/Users/x` is not). */
 const COMMAND = /^(?:!|\/[^\s/]+(?:\s|$))/;

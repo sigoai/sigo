@@ -1,6 +1,7 @@
 import {
   decodeConversationsResponse,
   isUnknownConversationsResponse,
+  type ConversationAnswerFailure,
   type ConversationCommand,
   type ConversationConfigFailure,
   type ConversationImageFailure,
@@ -21,6 +22,7 @@ interface ConversationReceiverOptions {
   onEnd: ConversationsClientOptions["onEnd"];
   sends: Map<number, (outcome: "sent" | ConversationSendFailure) => void>;
   stops: Map<number, (outcome: "stopped" | ConversationStopFailure) => void>;
+  answers: Map<number, (outcome: "sent" | ConversationAnswerFailure) => void>;
   configs: Map<number, (outcome: "set" | ConversationConfigFailure) => void>;
   images: Map<number, (outcome: { path: string } | ConversationImageFailure) => void>;
   commandLists: Map<number, (commands: readonly ConversationCommand[]) => void>;
@@ -35,6 +37,7 @@ export function createConversationReceiver(
   const {
     sends,
     stops,
+    answers,
     configs,
     images,
     commandLists,
@@ -53,11 +56,12 @@ export function createConversationReceiver(
       if (frame.seq === undefined) return;
       sends.get(frame.seq)?.("unavailable");
       stops.get(frame.seq)?.("unavailable");
+      answers.get(frame.seq)?.("unavailable");
       configs.get(frame.seq)?.("unavailable");
       images.get(frame.seq)?.("unavailable");
       commandLists.get(frame.seq)?.([]);
       suggestions.get(frame.seq)?.(undefined);
-      for (const pending of [sends, stops, configs, images, commandLists, suggestions])
+      for (const pending of [sends, stops, answers, configs, images, commandLists, suggestions])
         pending.delete(frame.seq);
       return;
     }
@@ -73,6 +77,11 @@ export function createConversationReceiver(
     if (frame.op === "stopped" || frame.op === "stop_failed") {
       stops.get(frame.seq)?.(frame.op === "stopped" ? "stopped" : frame.reason);
       stops.delete(frame.seq);
+      return;
+    }
+    if (frame.op === "answered" || frame.op === "answer_failed") {
+      answers.get(frame.seq)?.(frame.op === "answered" ? "sent" : frame.reason);
+      answers.delete(frame.seq);
       return;
     }
     if (frame.op === "config_set" || frame.op === "config_failed") {

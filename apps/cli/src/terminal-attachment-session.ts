@@ -12,7 +12,7 @@ import {
   decodeTerminalRecords,
   encodeTerminalRecord,
   MAX_TERMINAL_INPUT_CHUNK_BYTES,
-  TERMINAL_RECORDS_VERSION,
+  TERMINAL_RECORDS_INITIAL_GRID_VERSION,
   TerminalRecordError,
   type ControlRecord,
   type DownstreamRecord,
@@ -161,7 +161,8 @@ export class Attachment {
         }
         for (const record of decodeTerminalRecords(message.bytes, "down")) {
           if (!hello) {
-            if (record.kind !== "hello" || record.version < TERMINAL_RECORDS_VERSION)
+            // Pinned to the revision the attachment needs, so record additions it never sends (colors) keep older daemons attachable.
+            if (record.kind !== "hello" || record.version < TERMINAL_RECORDS_INITIAL_GRID_VERSION)
               throw new CliFailure(
                 "failed",
                 "Update the Computer service to attach.",

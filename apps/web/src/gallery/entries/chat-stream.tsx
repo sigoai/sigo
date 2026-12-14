@@ -3,6 +3,7 @@ import { toChatEntries } from "@sigo/conversations/headless";
 import { HighlightedToolLines } from "../../features/conversations/chat-tool-lines.tsx";
 import { MarkdownContent } from "../../features/files/markdown-preview.tsx";
 import {
+  ChatBackgroundStartRow,
   ChatTaskBoard,
   ChatThread,
   ChatToolGroup,
@@ -27,6 +28,7 @@ import {
   GALLERY_REQUEST_OPTIONS,
 } from "../fixtures.ts";
 import { GalleryState } from "../gallery-frame.tsx";
+import { BACKGROUND_AGENTS } from "./chat-background.tsx";
 
 // Chat view (SIGO-142): ChatThread and its board states, drawn from transcript entries through the Chat view's own mapping.
 
@@ -211,6 +213,10 @@ function ChatThreadStatesGallery() {
               entries={[]}
               status={status}
               statusDetail={detail}
+              // The board's terminal: Claude Code in its worktree.
+              agent="claude"
+              where="~/Documents/GitHub/sigo · feat/sigo-13"
+              composer={{ ...GALLERY_CHAT_COMPOSER, agentName: "Claude Code" }}
               onRetry={noop}
               onSend={noop}
               onKey={noop}
@@ -311,18 +317,22 @@ const PLAN_STATES = [
   },
 ] as const;
 
-// ChatThread board `activity` (decisions 0119, 0120): the live row alone, then open to the turn's calls so far.
+// ChatThread board `activity` (decisions 0119, 0120): the live row alone, then open to the turn's calls so far; the
+// background subagents it started are one row each (decision 0136).
 function ChatWorkingLineGallery() {
   return (["collapsed", "agents"] as const).map((activity) => (
     <GalleryState key={activity} title="Live row" code={`activity=${activity}`}>
       <div className="w-160 bg-surface-card px-5 py-3">
         <ChatWorkingLine
-          step="Running the Standards and Spec reviews"
-          detail="1m 02s"
-          agents={2}
+          step="Thinking"
+          detail={activity === "agents" ? "8m 40s" : "1m 02s"}
+          agents={activity === "agents" ? 2 : 4}
           defaultOpen={activity === "agents"}
         >
           <ChatToolGroup tools={galleryChatToolGroup("done")} />
+          {BACKGROUND_AGENTS.map((agent) => (
+            <ChatBackgroundStartRow key={agent.task} agent={agent} />
+          ))}
         </ChatWorkingLine>
       </div>
     </GalleryState>

@@ -284,10 +284,10 @@ test("Workbench focus survives dialogs, terminal creation, and palette split bes
     // B11: when the right Pane is focused, moving keyboard focus to the left Pane's `...` (how Radix restores focus when a menu closes) keeps the focused Pane unchanged.
     await rightPane.getByRole("region", { name: "Terminal screen" }).click();
     await expect(rightPane).toHaveAttribute("data-focused", "true");
-    // Focus follows surface (ADR-0023): default terminal background tracks card surface so the whole card brightens together.
-    const cardSurface = await tokenRgb(page, "--surface-card");
-    const dimSurface = await tokenRgb(page, "--surface-card-dim");
-    await expect.poll(() => paneCanvasBackground(rightPane)).toEqual(cardSurface);
+    // Focus follows pane background surface (decisions 0023 / 0138): default terminal background tracks --pane-card-surface so the whole pane shifts together.
+    const paneSurface = await tokenRgb(page, "--surface-pane");
+    const dimSurface = await tokenRgb(page, "--surface-pane-dim");
+    await expect.poll(() => paneCanvasBackground(rightPane)).toEqual(paneSurface);
     await expect.poll(() => paneCanvasBackground(leftPane)).toEqual(dimSurface);
     await leftPane.getByRole("button", { name: "Pane menu" }).focus();
     await expect(leftPane.getByRole("button", { name: "Pane menu" })).toBeFocused();
@@ -297,7 +297,7 @@ test("Workbench focus survives dialogs, terminal creation, and palette split bes
     await leftPane.getByRole("button", { name: "Pane menu" }).click();
     await expect(leftPane).toHaveAttribute("data-focused", "true");
     // After focus moves left, both backgrounds swap without recreating the terminals (content stays intact, see canvas assertions above).
-    await expect.poll(() => paneCanvasBackground(leftPane)).toEqual(cardSurface);
+    await expect.poll(() => paneCanvasBackground(leftPane)).toEqual(paneSurface);
     await expect.poll(() => paneCanvasBackground(rightPane)).toEqual(dimSurface);
     await page.getByRole("menuitem", { name: "Font size" }).hover();
     await page.getByRole("menuitemradio", { name: "16 px" }).press("Enter", { timeout: 10_000 });

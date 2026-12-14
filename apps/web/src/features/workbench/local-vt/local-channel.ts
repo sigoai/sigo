@@ -11,6 +11,7 @@ import {
   type FromChannel,
   type RecordLinkOffer,
   type ToChannel,
+  type ViewerColors,
 } from "./channel-protocol.ts";
 
 type Reply = Extract<FromChannel, { t: "history" | "search" | "failed" }>;
@@ -52,6 +53,8 @@ export interface LocalMount {
   capture(): void;
   /** Cell size in device pixels for kitty image geometry in the local VT (SIGO-304). */
   setCellSize(width: number, height: number): void;
+  /** Default colors this pane draws, for core's answers to color queries (OSC 10/11/12). */
+  setColors(colors: ViewerColors): void;
   setVisible(visible: boolean): void;
   /** Notify local channel and parse worker when pane gains focus to boost scheduling priority for this mount (SIGO-323). */
   focus(): void;
@@ -233,6 +236,7 @@ async function createLocalChannel(): Promise<LocalChannel> {
         resize: (cols, rows) => post({ t: "resize", mountId: id, cols, rows }),
         capture: () => post({ t: "capture", mountId: id }),
         setCellSize: (width, height) => post({ t: "cell", mountId: id, width, height }),
+        setColors: (colors) => post({ t: "colors", mountId: id, ...colors }),
         redraw: (cols, rows) => post({ t: "redraw", mountId: id, cols, rows }),
         setVisible: (next) => post({ t: "visibility", mountId: id, visible: next }),
         focus: () => post({ t: "focus", mountId: id }),

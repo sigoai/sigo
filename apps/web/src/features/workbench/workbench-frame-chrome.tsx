@@ -1,26 +1,25 @@
 import type { TerminalDirectory } from "@sigo/terminals/contract";
 import type { ReactNode } from "react";
 
-import { FilesRailToggleButton } from "../files/files-rail.tsx";
-import { SidebarAnchorControls } from "./workbench-chrome.tsx";
+import type { RightRailProfile } from "./shell-motion.ts";
+import { RightRailToggleButton, SidebarAnchorControls } from "./workbench-chrome.tsx";
 import { WorkbenchSidebar } from "./workbench-sidebar.tsx";
 
 // Sidebar and pinned rail-anchor slots for the workbench frame (DeskShell board).
 
 interface FrameChromeInput {
+  readonly hasSidebar: boolean;
   readonly directory: TerminalDirectory | undefined;
   readonly directoryOffline: boolean;
   readonly sidebarCollapsed: boolean;
   readonly selectedSpace: { coreId: string; spaceId: string } | undefined;
   readonly environmentId: string;
   readonly currentBot: { page: boolean; botId: string | undefined };
-  readonly filesOpen: boolean;
-  readonly sharedViewOpen: boolean;
+  readonly rightRailProfile: RightRailProfile;
+  readonly rightRailOpen: boolean;
   readonly noticeCount: number;
   readonly addPhone: boolean;
   readonly desktop: boolean;
-  readonly localEnvironment: boolean;
-  readonly unauthorized: boolean;
 }
 
 export function frameChrome(input: FrameChromeInput): {
@@ -28,11 +27,7 @@ export function frameChrome(input: FrameChromeInput): {
   leftAnchor: ReactNode;
   rightAnchor: ReactNode;
 } {
-  const available =
-    input.directory ||
-    ((input.desktop || input.localEnvironment) && !input.unauthorized) ||
-    input.currentBot.page;
-  const sidebar = available ? (
+  const sidebar = input.hasSidebar ? (
     <WorkbenchSidebar
       directory={input.directory}
       directoryError={input.directoryOffline}
@@ -55,8 +50,8 @@ export function frameChrome(input: FrameChromeInput): {
       <SidebarAnchorControls collapsed={input.sidebarCollapsed} showPalette={!input.desktop} />
     ) : null,
     rightAnchor:
-      sidebar && !input.sharedViewOpen && (!input.currentBot.page || input.filesOpen) ? (
-        <FilesRailToggleButton open={input.filesOpen} />
+      input.rightRailProfile !== "none" ? (
+        <RightRailToggleButton profile={input.rightRailProfile} open={input.rightRailOpen} />
       ) : null,
   };
 }

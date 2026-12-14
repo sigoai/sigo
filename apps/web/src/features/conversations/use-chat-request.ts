@@ -1,5 +1,11 @@
-import type { ConversationEntry } from "@sigo/conversations/contract";
-import { chatPrompt, type ChatPrompt } from "@sigo/conversations/headless";
+import type { ConversationAnswerFailure, ConversationEntry } from "@sigo/conversations/contract";
+import {
+  CHAT_ANSWER_FAILURE_COPY,
+  chatAsked,
+  chatPrompt,
+  chatPromptKeys,
+  type ChatPrompt,
+} from "@sigo/conversations/headless";
 import type { InboxEntry, InboxRequest, QuickReplyInput } from "@sigo/terminals/contract";
 import { useEffect, useState } from "react";
 
@@ -14,7 +20,8 @@ export const SETTLED_MS = 2_500;
 
 interface Card {
   readonly key: string;
-  readonly request: InboxRequest;
+  /** The Inbox request it answers; absent for a question the agent did not stop for (`prompt.asked`). */
+  readonly request?: InboxRequest | undefined;
   /** What the agent's adapter knows of the request (decision 0131), kept so a settled card still names the answer. */
   readonly prompt: ChatPrompt;
 }
@@ -49,10 +56,18 @@ async function sendKey(
   }
 }
 
+/** A question the agent did not stop for, keyed by its message; none once this device answered it. */
+function askedCard(prompt: ChatPrompt | undefined, answered: string | undefined): Card | undefined {
+  const key = prompt?.asked === undefined ? undefined : JSON.stringify(["asked", prompt.asked]);
+  return prompt && key !== undefined && key !== answered ? { key, prompt } : undefined;
+}
+
 /**
  * The request card in a pane's Chat view (ADR-0012, decision 0092). Keys go through Quick reply, which checks the request is
  * still current before sending. When the request goes away without this device answering it, the computer is asked who did,
- * and the card stays settled for a moment before it leaves.
+ * and the card stays settled for a moment before it leaves. A question the agent asked without stopping for it has no
+ * Inbox request: it shows from the conversation while the agent works, and its keys go through the conversation, which
+ * checks it is still open (decision 0131).
  */
 export function useChatRequest(
   client: EnvironmentClient,
@@ -61,7 +76,14 @@ export function useChatRequest(
   enabled: boolean,
   /** The open conversation's entries, where the agent's adapter reports the request's options. */
   entries?: readonly ConversationEntry[],
+  /** Answers a question the agent did not stop for (`usePaneChat`'s `answer`). */
+  answer?: (entry: string, keys: readonly string[]) => Promise<"sent" | ConversationAnswerFailure>,
 ): ChatRequestState {
+  const [shown, setShown] = useState<Shown>();
+  // Request keys: the reply in flight (taps wait for it), and the last one this device delivered (that card just leaves).
+  const [sending, setSending] = useState<string>();
+  const [answered, setAnswered] = useState<string>();
+  const local = client.target.via === "local";
   const live: Card | undefined =
     enabled && entry?.state === "blocked" && entry.request
       ? {
@@ -69,12 +91,10 @@ export function useChatRequest(
           request: entry.request,
           prompt: chatPrompt(entries, { ...entry, blockedAt: entry.request.blockedAt }),
         }
-      : undefined;
-  const [shown, setShown] = useState<Shown>();
-  // Request keys: the reply in flight (taps wait for it), and the last one this device delivered (that card just leaves).
-  const [sending, setSending] = useState<string>();
-  const [answered, setAnswered] = useState<string>();
-  const local = client.target.via === "local";
+      : askedCard(
+          enabled && entries ? chatAsked(entries, entry?.state === "working") : undefined,
+          answered,
+        );
 
   // Follow the Inbox while rendering: a new request shows at once; one that went away is checked unless this device answered it.
   // A request known to be settled stays settled even if the Inbox has not caught up yet.
@@ -89,16 +109,17 @@ export function useChatRequest(
   ) {
     setShown({ phase: "live", card: live });
   } else if (!live && shown?.phase === "live") {
-    setShown(
-      enabled && answered !== shown.card.key ? { phase: "checking", card: shown.card } : undefined,
-    );
+    // Only an Inbox request can be asked who answered it.
+    const ask = enabled && answered !== shown.card.key && shown.card.request;
+    setShown(ask ? { phase: "checking", card: shown.card } : undefined);
   }
 
   // A reply of ours in flight answers the question itself.
   const checking =
     shown?.phase === "checking" && sending !== shown.card.key ? shown.card : undefined;
   useEffect(() => {
-    if (!checking) return;
+    const request = checking?.request;
+    if (!checking || !request) return;
     const controller = new AbortController();
     const done = (next: Shown | undefined) => {
       if (controller.signal.aborted) return;
@@ -106,7 +127,7 @@ export function useChatRequest(
         current?.phase === "checking" && current.card === checking ? next : current,
       );
     };
-    previewRequest(client, checking.request, controller.signal).then(
+    previewRequest(client, request, controller.signal).then(
       (preview) =>
         done(
           preview.status === "current" ? undefined : settle(checking, settledFrom(preview, local)),
@@ -132,9 +153,10 @@ export function useChatRequest(
   const bare = (card: Card) => !card.prompt.options && !card.prompt.inTerminal;
   const peek = shown?.phase === "live" && bare(shown.card) ? shown.card : undefined;
   useEffect(() => {
-    if (!peek) return;
+    const request = peek?.request;
+    if (!peek || !request) return;
     const controller = new AbortController();
-    previewRequest(client, peek.request, controller.signal).then(
+    previewRequest(client, request, controller.signal).then(
       (preview) => {
         if (!controller.signal.aborted && preview.status === "current")
           setTail({ key: peek.key, lines: preview.tail });
@@ -147,11 +169,28 @@ export function useChatRequest(
   const now = useNow(enabled && shown?.phase === "live" && attention?.since != null);
 
   function onKey(key: string) {
-    const input = keyInput(key);
-    if (shown?.phase !== "live" || !input || sending) return;
+    if (shown?.phase !== "live" || sending) return;
     const { card } = shown;
+    const keys = chatPromptKeys(card.prompt, key);
+    const { request } = card;
+    if (!request) {
+      const asked = card.prompt.asked;
+      if (asked === undefined || !answer) return;
+      setSending(card.key);
+      void answer(asked, keys).then((outcome) => {
+        setSending(undefined);
+        // Answered, or closed already: either way it leaves. Codex holds an answer until its next step, so the
+        // conversation can show the question open a while longer.
+        if (outcome === "sent" || outcome === "stale") setAnswered(card.key);
+        if (outcome !== "sent") toast.error(CHAT_ANSWER_FAILURE_COPY[outcome]);
+      });
+      return;
+    }
+    // Quick reply sends one key per request; no Inbox request's options name more.
+    const input = keys.length === 1 && keys[0] !== undefined ? keyInput(keys[0]) : undefined;
+    if (!input) return;
     setSending(card.key);
-    void sendKey(client, card.request, input).then((outcome) => {
+    void sendKey(client, request, input).then((outcome) => {
       setSending(undefined);
       if (outcome?.sent) setAnswered(card.key);
       else if (!outcome)
@@ -165,9 +204,11 @@ export function useChatRequest(
     });
   }
 
+  // `asked` is how this hook answers, not something the card draws.
+  const { asked: _asked, ...prompt } = shown?.card.prompt ?? { question: "" };
   return {
     request: shown && {
-      ...shown.card.prompt,
+      ...prompt,
       ...(bare(shown.card) && tail?.key === shown.card.key && { tail: tail.lines }),
       waitedSince: attention?.since ?? null,
       now,

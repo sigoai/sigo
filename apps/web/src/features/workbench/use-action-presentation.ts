@@ -6,6 +6,11 @@ import {
   type PresentedActionId,
 } from "./command-presentation.ts";
 import { useFocusedTerminal } from "./focused-terminal.ts";
+import {
+  shortcutTarget,
+  terminalCommandScope,
+  type CapturedTerminalCommands,
+} from "./shortcut-registry.ts";
 import { useShortcutConfiguration, useShortcutTargets } from "./shortcuts.ts";
 import {
   WORKBENCH_COMMANDS,
@@ -14,6 +19,7 @@ import {
   type WorkbenchCommandContext,
 } from "./workbench-commands.ts";
 import { useWorkbench } from "./workbench-context.ts";
+import { useOptionalWorkbenchStores } from "./workbench-stores.tsx";
 
 export type { PresentedAction, PresentedActionId } from "./command-presentation.ts";
 
@@ -22,6 +28,7 @@ export function useWorkbenchCommands(options?: {
   readonly botsHidden?: boolean | undefined;
   readonly palette?: PaletteCommandActions | undefined;
   readonly items?: PaletteItemHandlers | undefined;
+  readonly terminalCommands?: CapturedTerminalCommands | undefined;
 }): {
   actions: PresentedAction[];
   run: (id: PresentedActionId) => RunOutcome;
@@ -32,13 +39,21 @@ export function useWorkbenchCommands(options?: {
 } {
   const { host, localEnvironmentId } = useWorkbench();
   const targets = useShortcutTargets();
+  const stores = useOptionalWorkbenchStores();
+  const captured = options?.terminalCommands;
+  const terminalCommands = captured && terminalCommandScope(captured.focus, stores);
   const configuration = useShortcutConfiguration();
   const { platform } = configuration.environment;
   const terminal = useFocusedTerminal();
   const terminalExit = configuration.environment.terminalExit;
   const context: WorkbenchCommandContext = {
     platform: platform === "other" ? "linux" : platform,
-    handler: (id) => targets.get(id),
+    handler: (id) => {
+      if (!captured || terminalCommands !== captured.scope || !terminalCommands.has(id))
+        return targets.get(id);
+      const target = shortcutTarget(id, stores, captured.focus);
+      return target && { ...target, available: target.available && captured.available.has(id) };
+    },
     terminalInput: { focused: !!terminal, exitCalibrated: !!terminalExit },
     localComputer: localEnvironmentId !== undefined,
     botsHidden: options?.botsHidden ?? false,

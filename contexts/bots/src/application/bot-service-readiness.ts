@@ -32,7 +32,11 @@ export function createReadiness(deps: ReadinessDeps): Readiness {
       );
     }
     const readinessOf = options.modelReadiness;
-    if (!readinessOf || readinessOf(bot.id).state === "ready") return;
+    if (!readinessOf) return;
+    if (options.prepareModelForTurn) {
+      await options.prepareModelForTurn({ botId: bot.id, modelSlot: "brain" });
+    }
+    if (readinessOf(bot.id).state === "ready") return;
     await options.refreshModelReadiness?.().catch(() => undefined);
     const readiness = readinessOf(bot.id);
     if (readiness.state === "ready") return;

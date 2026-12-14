@@ -45,7 +45,7 @@ body{margin:0}
     </sc-if>
     <span style="flex: 1"></span>
     <sc-if value="{{hasViewSwitch}}" hint-placeholder-val="{{ false }}">
-      <div role="tablist" aria-label="View" style="flex: none; display: flex; padding: 2px; border-radius: var(--radius-capsule); background: var(--fill-regular)">
+      <div role="tablist" aria-label="View" style="flex: none; display: flex; padding: 2px; border-radius: var(--radius-capsule); background: var(--fill-segment)">
         <sc-for list="{{viewTabs}}" as="vt" hint-placeholder-count="2">
           <button type="button" role="tab" aria-selected="{{vt.selected}}" onClick="{{vt.select}}" style="{{vt.style}}">{{vt.label}}</button>
         </sc-for>
@@ -274,7 +274,7 @@ body{margin:0}
   </sc-if>
 </section>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"status":{"editor":"enum","options":["attention","active","idle","exited"],"default":"attention"},"focused":{"editor":"boolean","default":true},"view":{"editor":"enum","options":["terminal","chat","summary","changes"],"default":"terminal"},"chatAvailable":{"editor":"boolean","default":true},"requestMode":{"editor":"enum","options":["options","terminal"],"default":"options"},"title":{"editor":null},"meta":{"editor":null},"agent":{"editor":"enum","options":["claude","codex","agy","shell"],"default":"claude"},"lines":{"editor":null},"footer":{"editor":null},"note":{"editor":null},"ptySize":{"editor":null},"notice":{"editor":null},"fitCols":{"editor":null},"exit":{"editor":null},"offline":{"editor":null},"summary":{"editor":null},"footerMore":{"editor":null},"diffStat":{"editor":null},"changes":{"editor":null},"changesState":{"editor":null},"menu":{"editor":null},"drop":{"editor":null},"transfer":{"editor":null},"marks":{"editor":null},"interrupted":{"editor":null},"drag":{"editor":"enum","options":["none","grip","dragSource","ghost","dropLeft","dropRight","dropTop","dropBottom","dropSwap","dropOuter"],"default":"none"},"dragLabel":{"editor":null},"onFocus":{"editor":null},"onView":{"editor":null},"$preview":{"width":720,"height":240}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"status":{"editor":"enum","options":["attention","active","idle","exited"],"default":"attention"},"focused":{"editor":"boolean","default":true},"solo":{"editor":null},"view":{"editor":"enum","options":["terminal","chat","summary","changes"],"default":"terminal"},"chatAvailable":{"editor":"boolean","default":true},"requestMode":{"editor":"enum","options":["options","terminal"],"default":"options"},"title":{"editor":null},"meta":{"editor":null},"agent":{"editor":"enum","options":["claude","codex","agy","shell"],"default":"claude"},"lines":{"editor":null},"footer":{"editor":null},"note":{"editor":null},"ptySize":{"editor":null},"notice":{"editor":null},"fitCols":{"editor":null},"exit":{"editor":null},"offline":{"editor":null},"summary":{"editor":null},"footerMore":{"editor":null},"diffStat":{"editor":null},"changes":{"editor":null},"changesState":{"editor":null},"menu":{"editor":null},"drop":{"editor":null},"transfer":{"editor":null},"marks":{"editor":null},"interrupted":{"editor":null},"drag":{"editor":"enum","options":["none","grip","dragSource","ghost","dropLeft","dropRight","dropTop","dropBottom","dropSwap","dropOuter"],"default":"none"},"dragLabel":{"editor":null},"onFocus":{"editor":null},"onView":{"editor":null},"$preview":{"width":720,"height":240}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -343,11 +343,12 @@ class Component extends DCLogic {
     // interrupted: interrupted card after machine restart or host loss { title, detail, note, primary, secondary } (SIGO-279 restart resume)
     const interrupted = this.props.interrupted ?? null;
     const muted = exited || !!offline || !!interrupted;
+    const solo = !!this.props.solo;
 
-    // Focus is shown by surface only (white surface-card vs surface-card-dim); every pane keeps the same elevation-rest shadow, with no lift on focus; the amber stroke only marks items awaiting your action (Foundations section 5)
-    // Decision 0055: pane corner radius 14, thin stroke with soft shadow; awaiting action switches to a 1.5px attention stroke (0024), only while the pane is not focused (0116): a focused pane says it inside
-    const shadow = (attention && !focused ? '0 0 0 1.5px var(--status-attention-ring)' : '0 0 0 .5px var(--line-hair)') + ', var(--elevation-rest)';
-    const surface = focused ? 'var(--surface-card)' : 'var(--surface-card-dim)';
+    // Focus is shown by background alone (surface-pane vs surface-pane-dim, or surface-pane-solo when a single pane fills the tab, decision 0138),
+    // with no hairline, elevation-rest outline, header dimming or body overlay; only an unfocused Needs-you pane carries the 1.5px status-attention-ring (decisions 0024 / 0116).
+    const surface = solo ? 'var(--surface-pane-solo)' : (focused ? 'var(--surface-pane)' : 'var(--surface-pane-dim)');
+    const shadow = attention && !focused ? '0 0 0 1.5px var(--status-attention-ring)' : 'none';
     const cardStyle = 'height: 100%; box-sizing: border-box; position: relative; display: flex; flex-direction: column; min-height: 0; border-radius: var(--radius-panel); overflow: hidden; background: ' + surface + '; box-shadow: ' + shadow + '; z-index: ' + (focused ? '1' : '0') + '; color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased;';
     // Header order (2026-12-04): agent mark leads, then title and meta, then the status icon; the mark tells which agent runs here, status trails as a badge.
     // Agent mark (decision 0062, aligned with herdr-app): bare 16px brand SVG matching DeskShell sidebar rows; plain terminals show the shell stroke icon.

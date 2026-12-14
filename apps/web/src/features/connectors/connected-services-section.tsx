@@ -1,14 +1,19 @@
 import { projectBotConnectedServices } from "@sigo/connectors/headless";
 
+import { cn, INSET_GROUP_CLASS } from "../../ui/index.ts";
+import {
+  BOT_SETTINGS_ROW_CLASS,
+  BotSettingsRowText,
+  BotSettingsSection,
+} from "../bots/bot-settings-section.tsx";
 import { ConnectedFirstParty } from "./connected-first-party.tsx";
 import { ConnectedMcpServers } from "./connected-mcp.tsx";
 import { useBotConnectors } from "./connectors-api.ts";
 
 /**
- * `Connected services` section inside Bot settings (`BotHomePanel`, Decision 0051).
- * Manages environment-level first-party Connections (GitHub, Linear, Sentry, Slack),
- * independent per-Bot `ConnectionGrant`s (`off`, `read`, `write`, `ownWriteAuto`),
- * and owner-added remote MCP servers with `McpFrozenManifest` review & drift approval.
+ * `Connected services` section inside Bot settings (`BotHomePanel`, DeskBotChat `panel=settings`).
+ * Manages environment-level first-party Connections (GitHub, Linear, Sentry, Slack) and independent
+ * per-Bot `ConnectionGrant`s (`off`, `read`, `write`, `ownWriteAuto`), which open from a connected row.
  */
 export function ConnectedServicesSection({
   environmentId,
@@ -20,37 +25,57 @@ export function ConnectedServicesSection({
   const api = useBotConnectors(environmentId, botId);
   const { data, isLoading } = api;
 
+  const description = "Stored encrypted locally.";
   if (isLoading || !data) {
     return (
-      <section aria-label="Connected services" className="flex flex-col gap-1.5">
-        <h3 className="m-0 px-1 text-body font-bold text-fg">Connected services</h3>
-        <div className="rounded-card bg-fill-regular px-3 py-2.5 text-body-sm text-fg-subtle">
+      <BotSettingsSection label="Connected services" description={description}>
+        <div className={cn(INSET_GROUP_CLASS, BOT_SETTINGS_ROW_CLASS, "text-fg-subtle")}>
           Loading connected services…
         </div>
-      </section>
+      </BotSettingsSection>
     );
   }
 
-  const { firstParty, mcp } = projectBotConnectedServices(data, botId);
+  const { firstParty } = projectBotConnectedServices(data, botId);
 
   return (
-    <section
-      aria-label="Connected services"
+    <BotSettingsSection
+      label="Connected services"
       data-slot="bot-connected-services"
-      className="flex flex-col gap-2"
+      description={description}
     >
-      <div className="flex items-center justify-between px-1">
-        <h3 className="m-0 text-body font-bold text-fg">Connected services</h3>
-        <span className="text-caption text-fg-subtle">Stored encrypted locally</span>
-      </div>
-
       <ConnectedFirstParty
         api={api}
         rows={firstParty}
         environmentId={environmentId}
         botId={botId}
       />
-      <ConnectedMcpServers api={api} rows={mcp} botId={botId} />
-    </section>
+    </BotSettingsSection>
   );
+}
+
+/**
+ * `Remote MCP servers` rows for the Advanced group of Bot settings: owner-added servers with
+ * `McpFrozenManifest` review, drift approval, and per-Bot grants. Renders rows only; the caller
+ * owns the group.
+ */
+export function RemoteMcpServerRows({
+  environmentId,
+  botId,
+}: {
+  readonly environmentId: string;
+  readonly botId: string;
+}) {
+  const api = useBotConnectors(environmentId, botId);
+
+  if (!api.data) {
+    return (
+      <div className={BOT_SETTINGS_ROW_CLASS}>
+        <BotSettingsRowText title="Remote MCP servers" sub="Loading…" />
+      </div>
+    );
+  }
+
+  const { mcp } = projectBotConnectedServices(api.data, botId);
+  return <ConnectedMcpServers api={api} rows={mcp} botId={botId} />;
 }

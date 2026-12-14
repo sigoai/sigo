@@ -49,8 +49,9 @@ export function paneChromeTokens(scheme: Scheme): ChromeTokens {
       },
     },
     colors: {
-      cardFocused: color("surface-card", scheme),
-      card: color("surface-card-dim", scheme),
+      cardFocused: color("surface-pane", scheme),
+      card: color("surface-pane-dim", scheme),
+      cardSolo: color("surface-pane-solo", scheme),
       rule: color("line-hair", scheme),
       title: color("fg", scheme),
       titleMuted: color("fg-muted", scheme),

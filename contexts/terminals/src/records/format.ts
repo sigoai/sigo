@@ -32,6 +32,8 @@ import type { TerminalReference } from "../reference.ts";
 //   0x10 initial grid mount: same mount fields as 0x01, then cols u16 and rows u16.
 //   0x0f resume take: same fields as 0x04, refuses to displace another holder or take a replacement terminal.
 //   0x0d file_upload mountId u32, pasteId u32, epoch u32, total u32, offset u32, name str16, bytes (0..32 KiB)
+//   0x11 colors      mountId u32, fg u32, bg u32, cursor u32 (0xRRGGBB each, 0..0xFFFFFF) -- revision 7: this pane's default colors;
+//                    Host daemon reports them to core as FACTS like `cell`, and core answers OSC 10/11/12 and CSI ? 996 n from them
 // Downstream:
 //   0x41 hello       version u16, maxRecordBytes u32 -- first record after the channel opens
 //   0x42 mounted     mountId u32
@@ -62,8 +64,10 @@ import type { TerminalReference } from "../reference.ts";
  * - 4: file landing without PTY input (0x0d upstream, 0x4b downstream).
  * - 5: opt-in resumable mounts and guarded takes.
  * - 6: initial grid on a fresh resumable mount.
+ * - 7: upstream `colors` (0x11).
  */
-export const TERMINAL_RECORDS_VERSION = 6;
+export const TERMINAL_RECORDS_VERSION = 7;
+export const TERMINAL_RECORDS_COLORS_VERSION = 7;
 export const TERMINAL_RECORDS_INITIAL_GRID_VERSION = 6;
 export const TERMINAL_RECORDS_RESUME_VERSION = 5;
 export const TERMINAL_RECORDS_FILE_VERSION = 4;
@@ -221,6 +225,8 @@ export type UpstreamRecord =
   | { kind: "budget"; bytesPerSecond: number }
   /** Revision 2: cell size in device pixels for core's pixel-size answers (FACTS); sent only after `hello.version >= 2`. */
   | { kind: "cell"; mountId: number; width: number; height: number }
+  /** Revision 7: default colors (0xRRGGBB) for core's color answers (FACTS); sent only after `hello.version >= 7`. */
+  | { kind: "colors"; mountId: number; fg: number; bg: number; cursor: number }
   /**
    * Revision 2: the local VT's answer to a program query (kitty graphics only), sent only while holding input control and after `hello.version >= 2`.
    * Shares the input sequence space and receives an `input_receipt`; a rejected reply is dropped, never replayed after a retake.

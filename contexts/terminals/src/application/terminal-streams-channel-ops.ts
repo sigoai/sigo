@@ -22,7 +22,7 @@ export function sendCommand(stream: Stream, lease: Lease, command: TerminalStrea
     }
   }
   if (!channel?.send || (lease.expected && !sameRoute(channel.route, lease.expected))) return false;
-  if (command.kind === "facts") lease.cell = command.cell;
+  if (command.kind === "facts") lease.display = { ...lease.display, ...command.display };
   if (!channel.send(command)) return false;
   if (command.kind === "resize") {
     lease.grid = { cols: command.cols, rows: command.rows };

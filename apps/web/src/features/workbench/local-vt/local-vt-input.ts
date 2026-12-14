@@ -238,12 +238,19 @@ export class LocalVtInput {
   }
 
   /** Image paste: delegated to the paste/file handoff, exposed for the channel wiring. */
-  readonly pasteImage = (image: Blob, bracketed: boolean, signal: AbortSignal) =>
-    this.#paste.pasteImage(image, bracketed, signal);
+  readonly pasteImage = (
+    image: Blob,
+    bracketed: boolean,
+    signal: AbortSignal,
+    isCurrent: () => boolean,
+  ) => this.#paste.pasteImage(image, bracketed, signal, isCurrent);
 
   /** File upload binding: delegated to the paste/file handoff. */
-  readonly bindFileUpload = (expected: TerminalControlSnapshot, outer: AbortSignal) =>
-    this.#paste.bindFileUpload(expected, outer);
+  readonly bindFileUpload = (
+    expected: TerminalControlSnapshot,
+    outer: AbortSignal,
+    originFocus?: Element,
+  ) => this.#paste.bindFileUpload(expected, outer, originFocus);
 
   fileUploaded(pasteId: number, status: FileUploadStatus): void {
     this.#paste.fileUploaded(pasteId, status);

@@ -259,6 +259,35 @@ describe("TerminalOutputScheduler 边界与公平性（SIGO-323）", () => {
       vi.useRealTimers();
     }
   });
+
+  test("a small focused echo does not prematurely cancel the 16 ms interactive yield window for competing bulk streams", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    try {
+      const h = createHarness();
+      const controller = new AbortController();
+      h.scheduler.registerMount(1, "flood");
+      h.scheduler.registerMount(2, "focus");
+      h.scheduler.markInteractive(2, true);
+
+      // Push competing bulk backlog during the 16 ms interactive yield window: must stay held.
+      void h.scheduler.push(1, new Uint8Array(CHUNK).fill(0x41), controller.signal);
+      expect(h.outputBytes(1)).toBe(0);
+
+      // Focused terminal echoes a small keystroke reply 1 ms later: echo flushes immediately,
+      // while competing bulk stays yielded until the 16 ms interactive window completes.
+      await vi.advanceTimersByTimeAsync(1);
+      expect(h.scheduler.push(2, Uint8Array.of(0x61), controller.signal)).toBeUndefined();
+      expect(h.outputHex(2)).toBe("61");
+      expect(h.outputBytes(1)).toBe(0);
+
+      // Once the 16 ms interactive yield window elapses, competing bulk resumes cleanly.
+      await vi.advanceTimersByTimeAsync(16);
+      expect(h.outputBytes(1)).toBe(CHUNK);
+      h.scheduler.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 // Hidden mounts (SIGO-524 follow-up C1): a hidden agent's 10 Hz spinner title costs one record per tick across Host daemon, the

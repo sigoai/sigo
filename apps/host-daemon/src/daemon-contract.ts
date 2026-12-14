@@ -2,6 +2,7 @@ import type { Server, ServerResponse } from "node:http";
 
 import type { HostDaemonHolder, HostDaemonLauncher } from "@sigo/environment/contract";
 import type { CoreReport } from "@sigo/environment/server";
+import type { ListedModelProviderId } from "@sigo/model-access/contract";
 import type { HostLookupFn, LoginShellPort, QuotaTimerScheduler } from "@sigo/model-access/server";
 import type { CliSubprocessPort, CliTurnDeadlines } from "@sigo/pi-brain-adapter";
 import type { Carrier } from "@sigo/secure-channel";
@@ -15,8 +16,10 @@ import type { StreamChannelRegistration } from "./stream-socket.ts";
 import type { OpenChannel, RecordTransport } from "./terminal-data-channel.ts";
 
 export interface HostDaemonOptions {
-  /** Use the packaged executable for independently supervised workers. */
+  /** Use the packaged executable for the independently supervised on-demand Runtime worker. */
   workers?: RuntimeSupervisorOptions;
+  /** Optional in-process Workspace replica starter; startup failure degrades Workspace sync without stopping the Host daemon (ADR-0068). */
+  startReplica?: (stateDirectory: string) => Promise<{ stop(): Promise<void> } | undefined>;
   /** Host kind, recorded in the single-instance lock for `sigo status` and later callers to display; Host daemon does not alter behavior based on it. */
   host: HostDaemonLauncher;
   appVersion?: string;
@@ -80,6 +83,7 @@ export interface HostDaemonOptions {
     /** Coding plan subprocess port; production uses the Node implementation, tests inject a fake here. */
     readonly cliSubprocess?: CliSubprocessPort | undefined;
     readonly fetchFn?: typeof globalThis.fetch | undefined;
+    readonly providerBaseUrls?: Partial<Record<ListedModelProviderId, string>> | undefined;
     readonly lookupHost?: HostLookupFn | undefined;
     readonly allowLoopbackForTests?: boolean | undefined;
     readonly masterKey?: Uint8Array | undefined;
@@ -151,8 +155,7 @@ export interface HostDaemon {
    */
   openLocalConversations(cookie: string, transport: RecordTransport): OpenChannel | undefined;
   /** Stop listeners and Relay connection, abort in-flight core requests, and close local storage once active API calls finish. */
-  stop(): Promise<void>;
-  upgradeWorkers?(): Promise<void>;
+  stop(options?: { readonly drainMs?: number | undefined }): Promise<void>;
 }
 
 /**

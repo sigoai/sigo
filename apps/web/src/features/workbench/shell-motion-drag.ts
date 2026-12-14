@@ -1,29 +1,32 @@
 import {
-  clampFilesRailWidth,
+  clampRightRailWidth,
   dragMaxWidth,
   dragRailWidth,
   dragVelocity,
+  SETTLE_POSITION_EPS,
   shouldSnapClosed,
 } from "./shell-motion-physics.ts";
 import {
-  FILES_FLING_CLOSE_VELOCITY,
-  FILES_MIN_WIDTH,
-  FILES_SNAP_CLOSE_WIDTH,
+  RIGHT_RAIL_FLING_CLOSE_VELOCITY,
+  RIGHT_RAIL_PROFILES,
+  RIGHT_RAIL_SNAP_CLOSE_WIDTH,
+  type ActiveRightRailProfile,
   type MutableRail,
+  type RightRailProfile,
 } from "./shell-motion-types.ts";
 
-// Pointer drag-resize for the right Files rail: 1:1 tracking, tactile rubber-band near close,
+// Pointer drag-resize for the contextual Right rail: 1:1 tracking, tactile rubber-band near close,
 // velocity handoff on release, and fling/snap close detection.
-
-const SETTLE_POSITION_EPS = 0.25;
 
 export interface RailDragPorts {
   readonly right: MutableRail;
+  readonly rightProfile: () => RightRailProfile;
   readonly leftPosition: () => number;
   readonly shellWidth: () => number;
   readonly narrow: () => boolean;
   readonly measure: () => void;
   readonly recomputeOverlay: () => void;
+  readonly effectiveRightWidth: () => number;
   readonly applyCss: () => void;
   readonly syncFrame: () => void;
   readonly syncSnapshot: () => void;
@@ -32,7 +35,7 @@ export interface RailDragPorts {
   readonly skipMotion: () => boolean;
   readonly ensureMotion: (maxMainWidth: number) => void;
   readonly maxMainWidth: () => number;
-  readonly persistWidth: (width: number) => void;
+  readonly persistWidth: (profile: ActiveRightRailProfile, width: number) => void;
 }
 
 export class RightRailDrag {
@@ -47,11 +50,11 @@ export class RightRailDrag {
     this.#ports = ports;
   }
 
-  /** Begin drag-resize on the right rail's left edge; pre-allocates backing store for the full drag range. */
+  /** Begin pointer drag-resize on the right rail left edge; pre-allocates backing store for full drag range. */
   start(clientX: number, timestamp: number): void {
     const { right } = this.#ports;
-    if (this.#ports.narrow() || !right.open) return;
     this.#ports.measure();
+    if (this.#ports.rightProfile() === "none" || this.#ports.narrow() || !right.open) return;
     right.dragging = true;
     right.velocity = 0;
     right.phase = "expanded";
@@ -68,14 +71,18 @@ export class RightRailDrag {
     this.#ports.syncSnapshot();
   }
 
-  /** Update width directly from pointer movement. */
+  /** Update right rail width directly from pointer movement (1:1 tracking with tactile rubber-band near close). */
   move(clientX: number, timestamp: number): void {
     const { right } = this.#ports;
-    if (!right.dragging) return;
+    const profile = this.#ports.rightProfile();
+    if (!right.dragging || profile === "none") return;
+    const { minWidth } = RIGHT_RAIL_PROFILES[profile];
     const rawWidth = this.#startWidth + (this.#startX - clientX);
     const nextWidth = dragRailWidth(
       rawWidth,
+      minWidth,
       dragMaxWidth({
+        profile,
         overlay: right.overlay,
         shellWidth: this.#ports.shellWidth(),
         leftPosition: this.#ports.leftPosition(),
@@ -93,7 +100,9 @@ export class RightRailDrag {
     const prevOverlay = right.overlay;
     const prevFullWidth = right.fullWidth;
     right.position = nextWidth;
-    if (nextWidth >= FILES_MIN_WIDTH) right.fullWidth = clampFilesRailWidth(nextWidth);
+    if (nextWidth >= minWidth) {
+      right.fullWidth = clampRightRailWidth(profile, nextWidth);
+    }
     this.#ports.recomputeOverlay();
     this.#ports.applyCss();
     this.#ports.syncFrame();
@@ -102,17 +111,20 @@ export class RightRailDrag {
     }
   }
 
-  /** Finish drag-resize; returns whether the drag should snap the Files rail closed. */
+  /** Finish pointer drag-resize; returns whether the drag should snap the right rail closed. */
   end(cancelled = false): { readonly shouldClose: boolean; readonly width: number } {
     const { right } = this.#ports;
-    if (!right.dragging) return { shouldClose: false, width: right.fullWidth };
+    const profile = this.#ports.rightProfile();
+    if (!right.dragging || profile === "none") {
+      return { shouldClose: false, width: right.fullWidth };
+    }
     right.dragging = false;
     const shouldClose = shouldSnapClosed({
       cancelled,
       velocity: this.#velocityPxPerSec,
       position: right.position,
-      snapWidth: FILES_SNAP_CLOSE_WIDTH,
-      flingVelocity: FILES_FLING_CLOSE_VELOCITY,
+      snapWidth: RIGHT_RAIL_SNAP_CLOSE_WIDTH,
+      flingVelocity: RIGHT_RAIL_FLING_CLOSE_VELOCITY,
     });
 
     if (shouldClose) {
@@ -132,12 +144,17 @@ export class RightRailDrag {
       return { shouldClose: true, width: right.fullWidth };
     }
 
-    const finalWidth = clampFilesRailWidth(right.position);
+    const finalWidth = clampRightRailWidth(profile, right.position);
     right.fullWidth = finalWidth;
-    right.target = finalWidth;
-    this.#ports.persistWidth(finalWidth);
+    this.#ports.persistWidth(profile, finalWidth);
+    this.#ports.recomputeOverlay();
+    const settledTarget = this.#ports.effectiveRightWidth();
+    right.target = settledTarget;
 
-    if (this.#ports.skipMotion() || Math.abs(right.position - finalWidth) <= SETTLE_POSITION_EPS) {
+    if (
+      this.#ports.skipMotion() ||
+      Math.abs(right.position - settledTarget) <= SETTLE_POSITION_EPS
+    ) {
       this.#ports.settle(right);
       return { shouldClose: false, width: finalWidth };
     }

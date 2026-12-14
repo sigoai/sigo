@@ -1,11 +1,14 @@
 import { MOTION_SPRING, type Spring } from "@sigo/design-tokens";
 
 import {
-  FILES_MAX_WIDTH,
-  FILES_MIN_WIDTH,
   MIN_STAGE_WIDTH_FOR_PUSH,
   NARROW_SHELL_MEDIA,
+  OVERLAY_LEFT_CLEARANCE_PX,
+  OVERLAY_MIN_WIDTH_PX,
+  RIGHT_RAIL_PROFILES,
+  type ActiveRightRailProfile,
   type MutableRail,
+  type RightRailProfile,
   type ShellFrameGeometry,
   type ShellMotionSnapshot,
   type ShellRailSide,
@@ -15,7 +18,6 @@ import {
 // spring integration, rail choreography, drag rubber-banding, and same-frame CSS/canvas geometry.
 
 const REDUCED_MOTION_MEDIA = "(prefers-reduced-motion: reduce)";
-const OVERLAY_LEFT_CLEARANCE_PX = 64;
 
 const MAX_FRAME_DT = 0.032;
 const PHYSICS_SUBSTEP = 0.004;
@@ -37,9 +39,10 @@ function smoothstep(t: number): number {
   return x * x * (3 - 2 * x);
 }
 
-/** Clamp persisted or dragged Files rail width into the supported range. */
-export function clampFilesRailWidth(width: number): number {
-  return Math.round(clamp(width, FILES_MIN_WIDTH, FILES_MAX_WIDTH));
+/** Clamp persisted or dragged right-rail width into the active profile's supported range. */
+export function clampRightRailWidth(profile: ActiveRightRailProfile, width: number): number {
+  const { minWidth, maxWidth } = RIGHT_RAIL_PROFILES[profile];
+  return Math.round(clamp(width, minWidth, maxWidth));
 }
 
 /**
@@ -133,27 +136,27 @@ export function makeRail(open: boolean, fullWidth: number): MutableRail {
   };
 }
 
-/** Width while dragging: hard clamp above the minimum, rubber-band resistance below it. */
-export function dragRailWidth(rawWidth: number, maxAllowed: number): number {
-  if (rawWidth >= FILES_MIN_WIDTH) return Math.min(rawWidth, maxAllowed);
+/** Width while dragging: hard clamp above the profile minimum, rubber-band resistance below it. */
+export function dragRailWidth(rawWidth: number, minWidth: number, maxAllowed: number): number {
+  if (rawWidth >= minWidth) return Math.min(rawWidth, maxAllowed);
   if (rawWidth <= 0) return 0;
-  return Math.max(0, FILES_MIN_WIDTH - (FILES_MIN_WIDTH - rawWidth) * 0.85);
+  return Math.max(0, minWidth - (minWidth - rawWidth) * 0.85);
 }
 
-/** Upper bound for a drag at the current overlay/push state. */
+/** Upper bound for a drag at the current overlay/push state and active right-rail profile. */
 export function dragMaxWidth(input: {
+  readonly profile: ActiveRightRailProfile;
   readonly overlay: boolean;
   readonly shellWidth: number;
   readonly leftPosition: number;
 }): number {
-  if (input.overlay)
-    return Math.min(
-      FILES_MAX_WIDTH,
-      Math.max(FILES_MIN_WIDTH, input.shellWidth - OVERLAY_LEFT_CLEARANCE_PX),
-    );
+  const { minWidth, maxWidth } = RIGHT_RAIL_PROFILES[input.profile];
+  if (input.overlay) {
+    return Math.min(maxWidth, Math.max(minWidth, input.shellWidth - OVERLAY_LEFT_CLEARANCE_PX));
+  }
   return Math.min(
-    FILES_MAX_WIDTH,
-    Math.max(FILES_MIN_WIDTH, input.shellWidth - input.leftPosition - MIN_STAGE_WIDTH_FOR_PUSH),
+    maxWidth,
+    Math.max(minWidth, input.shellWidth - input.leftPosition - MIN_STAGE_WIDTH_FOR_PUSH),
   );
 }
 
@@ -176,15 +179,32 @@ export function shouldSnapClosed(input: {
   );
 }
 
-/** Narrow-desktop fallback: the right rail overlays when pushing the stage below its minimum. */
+/** Effective rendered width of the right rail, accounting for narrow/overlay left clearance. */
+export function effectiveRightWidth(
+  fullWidth: number,
+  overlay: boolean,
+  shellWidth: number,
+): number {
+  if (fullWidth <= 0) return 0;
+  if (!overlay || shellWidth <= 0) return fullWidth;
+  return Math.min(
+    fullWidth,
+    Math.max(OVERLAY_MIN_WIDTH_PX, shellWidth - OVERLAY_LEFT_CLEARANCE_PX),
+  );
+}
+
+/** Narrow and narrow-desktop fallback: the right rail overlays on narrow viewports or when pushing the stage below its minimum. */
 export function overlayActive(input: {
+  readonly profile: RightRailProfile;
   readonly narrow: boolean;
   readonly shellWidth: number;
   readonly leftOpen: boolean;
   readonly leftFullWidth: number;
   readonly rightFullWidth: number;
 }): boolean {
-  if (input.narrow || input.shellWidth <= 0) return false;
+  if (input.profile === "none") return false;
+  if (input.narrow) return true;
+  if (input.shellWidth <= 0) return false;
   const leftReserved = input.leftOpen ? input.leftFullWidth : 0;
   return input.shellWidth - leftReserved - input.rightFullWidth < MIN_STAGE_WIDTH_FOR_PUSH;
 }
@@ -221,14 +241,18 @@ export function currentFrame(input: {
 /** Write the CSS custom properties that place both rails for one frame. */
 export function applyShellCss(
   shell: HTMLElement | null,
-  input: { readonly left: MutableRail; readonly right: MutableRail },
+  input: {
+    readonly left: MutableRail;
+    readonly right: MutableRail;
+    readonly rightEffectiveWidth: number;
+  },
 ): void {
   if (!shell) return;
-  const { left, right } = input;
+  const { left, right, rightEffectiveWidth } = input;
   const leftPos = Math.max(0, left.position);
   const rightPos = Math.max(0, right.position);
   const leftProgress = left.fullWidth > 0 ? clamp01(leftPos / left.fullWidth) : 0;
-  const rightProgress = right.fullWidth > 0 ? clamp01(rightPos / right.fullWidth) : 0;
+  const rightProgress = rightEffectiveWidth > 0 ? clamp01(rightPos / rightEffectiveWidth) : 0;
   const rightLayoutWidth = right.overlay ? 0 : rightPos;
   const rightLayoutProgress = right.overlay ? 0 : rightProgress;
 
@@ -238,18 +262,29 @@ export function applyShellCss(
   const style = shell.style;
   style.setProperty("--shell-left", `${leftPos.toFixed(2)}px`);
   style.setProperty("--shell-right", `${rightLayoutWidth.toFixed(2)}px`);
-  style.setProperty("--shell-files-width", `${right.fullWidth}px`);
-  style.setProperty("--shell-files-visual", `${rightPos.toFixed(2)}px`);
+  style.setProperty("--shell-right-width", `${rightEffectiveWidth}px`);
+  style.setProperty("--shell-right-visual", `${rightPos.toFixed(2)}px`);
+  // The Toaster mounts outside the shell; it reads the rail width from the root to keep clear of an open rail.
+  shell.ownerDocument.documentElement.style.setProperty(
+    "--shell-right-visual",
+    `${rightPos.toFixed(2)}px`,
+  );
   style.setProperty("--shell-left-progress", leftProgress.toFixed(4));
   style.setProperty("--shell-right-progress", rightProgress.toFixed(4));
   style.setProperty("--shell-right-layout-progress", rightLayoutProgress.toFixed(4));
   style.setProperty("--shell-sidebar-opacity", leftChoreo.opacity.toFixed(4));
   style.setProperty("--shell-sidebar-shift", `${leftChoreo.shiftPx.toFixed(2)}px`);
-  style.setProperty("--shell-files-opacity", rightChoreo.opacity.toFixed(4));
-  style.setProperty("--shell-files-shift", `${rightChoreo.shiftPx.toFixed(2)}px`);
+  style.setProperty("--shell-right-opacity", rightChoreo.opacity.toFixed(4));
+  style.setProperty("--shell-right-shift", `${rightChoreo.shiftPx.toFixed(2)}px`);
 }
 
-export function buildSnapshot(left: MutableRail, right: MutableRail): ShellMotionSnapshot {
+export function buildSnapshot(input: {
+  readonly left: MutableRail;
+  readonly right: MutableRail;
+  readonly rightProfile: RightRailProfile;
+  readonly narrow: boolean;
+}): ShellMotionSnapshot {
+  const { left, right, rightProfile, narrow } = input;
   const animating =
     left.phase === "expanding" ||
     left.phase === "collapsing" ||
@@ -259,6 +294,8 @@ export function buildSnapshot(left: MutableRail, right: MutableRail): ShellMotio
   return {
     left: railState(left),
     right: railState(right),
+    rightProfile,
+    narrow,
     animating,
     dragging,
   };
@@ -279,6 +316,8 @@ export function snapshotChanged(prev: ShellMotionSnapshot, next: ShellMotionSnap
   return (
     prev.animating !== next.animating ||
     prev.dragging !== next.dragging ||
+    prev.narrow !== next.narrow ||
+    prev.rightProfile !== next.rightProfile ||
     prev.left.open !== next.left.open ||
     prev.left.phase !== next.left.phase ||
     prev.left.dragging !== next.left.dragging ||

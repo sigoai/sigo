@@ -2,16 +2,16 @@ import { isBotFirstMessageState, type BotDecisionCardView } from "@sigo/bots/con
 import { formatQuotaResetTime } from "@sigo/cloud-environments/headless";
 import { filterSlashSkills, slashSuggestionsForDraft } from "@sigo/skills/headless";
 import { useNavigate } from "@tanstack/react-router";
-import { PanelRight } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
-import { BotAvatar, cn } from "../../ui/index.ts";
+import { BotAvatar } from "../../ui/index.ts";
 import { useCloudUsage } from "../cloud/cloud-api.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { useOpenWorkbenchTerminal } from "../inbox/use-inbox-navigation.ts";
 import { useBotRoutines } from "../routines/routines-api.ts";
 import { settingsLink } from "../settings/settings-links.ts";
 import { useBotSkills } from "../skills/skills-api.ts";
+import { useReportBotRightRailBlocked } from "../workbench/right-rail-state.ts";
 import { useNow } from "../workbench/use-now.ts";
 import { useWorkbench } from "../workbench/workbench-context.ts";
 import { BOT_SESSION_CARD } from "./bot-chat-cards.tsx";
@@ -19,6 +19,7 @@ import { BotChatComposer } from "./bot-chat-composer.tsx";
 import { BotChatGate } from "./bot-chat-gate.tsx";
 import { BotChatDialogs, BotChatHome } from "./bot-chat-overlays.tsx";
 import { BotChatTimeline } from "./bot-chat-timeline.tsx";
+import { BotHomeRightRailPortal, useBotHomeRightRailState } from "./bot-home-right-rail-portal.tsx";
 import { BotReplyAnnouncement } from "./bot-live-reply.tsx";
 import { BotReadinessStatus } from "./bot-model-fix-card.tsx";
 import type { BotTimelineHandle } from "./bot-timeline.tsx";
@@ -30,8 +31,8 @@ import { useDiscoveryRefreshOnFocus } from "./use-discovery-refresh.ts";
 export { BotOfflineStrip, BotQuotaLockCard } from "./bot-chat-cards.tsx";
 
 /**
- * Single continuous Bot conversation view (DeskBotChat board, Decisions 0050, 0051, 0054, 0055).
- * Floating top Bot name capsule toggles the collapsible right-hand Bot home panel.
+ * Single continuous Bot conversation view (DeskBotChat board, Decisions 0050, 0051, 0054, 0055, 0133).
+ * Top surface-ground Bot capsule toggles the DeskShell flat right-rail Bot home panel.
  */
 export function BotChatView({
   environmentId,
@@ -48,8 +49,16 @@ export function BotChatView({
   const workbench = useWorkbench();
   const desktopBridge = useDesktopBridge();
   const cloudUsage = useCloudUsage();
-  const [homeOpen, setHomeOpen] = useState(false);
-  const [homeSettingsOpen, setHomeSettingsOpen] = useState(false);
+  const {
+    open: homeOpen,
+    insideDeskShell,
+    settingsOpen: homeSettingsOpen,
+    setSettingsOpen: setHomeSettingsOpen,
+    shouldMountPanel: shouldMountBotHome,
+    toggleHome: handleToggleHome,
+    openSettings: openBotSettings,
+  } = useBotHomeRightRailState(botId);
+  const [replaceCredentialId, setReplaceCredentialId] = useState<string | null>(null);
   const [migrationDirection, setMigrationDirection] = useState<"to_cloud" | "to_local" | null>(
     null,
   );
@@ -114,6 +123,8 @@ export function BotChatView({
   const enabledSkills = filterSlashSkills(skills, "");
 
   const { bot, items, documents, tasks, decisionCards, proofs, activeTurn } = view;
+  const botFailed = !isLoading && (Boolean(failure) || !bot);
+  useReportBotRightRailBlocked(environmentId, botId, botFailed);
   const cardsById = new Map(decisionCards.map((card) => [card.id, card]));
   const {
     diffViewer,
@@ -146,16 +157,6 @@ export function BotChatView({
 
   const isPaused = bot?.status === "paused";
 
-  function handleToggleHome() {
-    setHomeSettingsOpen(false);
-    setHomeOpen((open) => !open);
-  }
-
-  function openBotSettings() {
-    setHomeSettingsOpen(true);
-    setHomeOpen(true);
-  }
-
   const {
     handleOpenTerminal,
     handleStop,
@@ -185,12 +186,21 @@ export function BotChatView({
 
   if (isLoading || failure || !bot) {
     return (
-      <BotChatGate
-        environmentId={environmentId}
-        loading={isLoading}
-        failure={failure ?? undefined}
-        onRetry={retry}
-      />
+      <>
+        <BotChatGate
+          environmentId={environmentId}
+          loading={isLoading}
+          failure={failure ?? undefined}
+          onRetry={retry}
+        />
+        {isLoading && (
+          <BotHomeRightRailPortal
+            open={homeOpen}
+            insideDeskShell={insideDeskShell}
+            loading={true}
+          />
+        )}
+      </>
     );
   }
 
@@ -224,132 +234,120 @@ export function BotChatView({
 
   return (
     <div data-slot="bot-chat-shell" className="flex min-h-0 min-w-0 flex-1 bg-surface-ground">
-      <main aria-label={`${bot.name} session`} className={BOT_SESSION_CARD}>
-        {/* Top floating header: collapsed sidebar leading control + centered Bot capsule + Home toggle */}
-        <header
-          data-slot="bot-chat-header"
-          className="relative flex h-13 flex-none items-center justify-center px-4"
-        >
+      <main
+        aria-label={`${bot.name} session`}
+        className="m-0 flex min-h-0 max-w-none min-w-0 flex-1 flex-col px-1.5 pt-0 pb-1.5"
+      >
+        {/* 44px surface-ground header aligned to y = 22px (macOS traffic lights and pinned corner anchors) */}
+        <header data-slot="bot-chat-header" className="bot-chat-header">
           {leading && <div className="absolute left-3 flex items-center gap-1">{leading}</div>}
           <button
             type="button"
             data-slot="bot-header-capsule"
             aria-expanded={homeOpen}
-            aria-controls="bot-home"
+            aria-controls={insideDeskShell ? "bot-home" : undefined}
             onClick={handleToggleHome}
-            className="flex h-8.5 cursor-pointer items-center gap-2 rounded-capsule border-0 bg-surface-popover pr-3.5 pl-2 text-body-lg text-fg shadow-rest ring-1 ring-line-hair transition-colors outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus"
+            className="flex h-8 max-w-full cursor-pointer items-center gap-2 rounded-capsule border-0 bg-surface-popover pr-3.5 pl-2 text-body-lg text-fg shadow-rest ring-1 ring-line-hair transition-colors outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus"
           >
             <BotAvatar seed={bot.avatar.seed} tone={bot.avatar.tone} size="sm" muted={isPaused} />
-            <span className="font-semibold">{bot.name}</span>
-            <span className="text-label font-normal text-fg-subtle">{pillNote}</span>
+            <span className="truncate font-semibold">{bot.name}</span>
+            <span className="truncate text-label font-normal text-fg-subtle">{pillNote}</span>
             {modelReadiness && <BotReadinessStatus readiness={modelReadiness} />}
           </button>
-          <div className="absolute right-4 flex items-center gap-2">
-            <button
-              type="button"
-              aria-label="Home"
-              aria-pressed={homeOpen}
-              aria-controls="bot-home"
-              onClick={handleToggleHome}
-              className={cn(
-                "grid size-8.5 cursor-pointer place-items-center rounded-capsule border-0 shadow-rest ring-1 ring-line-hair transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-focus",
-                homeOpen
-                  ? "bg-fill-strong text-fg"
-                  : "bg-surface-popover text-fg-muted hover:text-fg",
-              )}
-            >
-              <PanelRight aria-hidden="true" className="size-4" />
-            </button>
-          </div>
         </header>
 
-        <BotChatTimeline
-          timelineRef={timelineRef}
-          items={items}
-          tasks={tasks}
-          activeTurn={activeTurn}
-          conversation={conversation}
-          bot={bot}
-          cardsById={cardsById}
-          proofsById={proofsById}
-          environmentId={environmentId}
-          now={now}
-          hasEarlierMessages={hasEarlierMessages}
-          loadingEarlier={loadingEarlier}
-          isFirstMessage={isFirstMessage}
-          firstMessageDisabled={
-            !canReadLive || isPaused || isQuotaExhausted || modelNotReady || sendMessage.isPending
-          }
-          answerPending={answerDecision.isPending}
-          correctPending={correctDelegated.isPending}
-          previewBusyProofId={previewBusyProofId}
-          onLoadEarlier={loadEarlierMessages}
-          onSendStarter={handleSend}
-          onViewGuardrails={openBotSettings}
-          onAnswer={handleAnswerCard}
-          onOpenModelSettings={openBotSettings}
-          onStartReply={setReplyingToCard}
-          onReply={(cardId, text) => replyDecision.mutate({ cardId, text })}
-          onOpenTerminal={handleOpenTerminal}
-          onOpenDiff={handleOpenDiff}
-          onOpenPreview={handleOpenLivePreview}
-          onOpenMedia={(card, media, mediaId) =>
-            setMediaViewer({
-              title: card.payload.title,
-              media,
-              initialMediaId: mediaId,
-            })
-          }
-          onCorrectDelegated={handleCorrectDelegated}
-        />
+        <div data-slot="bot-session-card" className={BOT_SESSION_CARD}>
+          <BotChatTimeline
+            timelineRef={timelineRef}
+            items={items}
+            tasks={tasks}
+            activeTurn={activeTurn}
+            conversation={conversation}
+            bot={bot}
+            cardsById={cardsById}
+            proofsById={proofsById}
+            environmentId={environmentId}
+            now={now}
+            hasEarlierMessages={hasEarlierMessages}
+            loadingEarlier={loadingEarlier}
+            isFirstMessage={isFirstMessage}
+            firstMessageDisabled={
+              !canReadLive || isPaused || isQuotaExhausted || modelNotReady || sendMessage.isPending
+            }
+            answerPending={answerDecision.isPending}
+            correctPending={correctDelegated.isPending}
+            previewBusyProofId={previewBusyProofId}
+            onLoadEarlier={loadEarlierMessages}
+            onSendStarter={handleSend}
+            onViewGuardrails={openBotSettings}
+            onAnswer={handleAnswerCard}
+            onOpenModelSettings={openBotSettings}
+            onStartReply={setReplyingToCard}
+            onReply={(cardId, text) => replyDecision.mutate({ cardId, text })}
+            onOpenTerminal={handleOpenTerminal}
+            onOpenDiff={handleOpenDiff}
+            onOpenPreview={handleOpenLivePreview}
+            onOpenMedia={(card, media, mediaId) =>
+              setMediaViewer({
+                title: card.payload.title,
+                media,
+                initialMediaId: mediaId,
+              })
+            }
+            onCorrectDelegated={handleCorrectDelegated}
+          />
 
-        <BotReplyAnnouncement conversation={conversation} botName={bot.name} />
+          <BotReplyAnnouncement conversation={conversation} botName={bot.name} />
 
-        <BotChatComposer
-          bot={bot}
-          environmentId={environmentId}
-          canReadLive={canReadLive}
-          isQuotaExhausted={isQuotaExhausted}
-          isPaused={isPaused}
-          isLocalOffline={isLocalOffline}
-          isFirstMessage={isFirstMessage}
-          modelNotReady={modelNotReady}
-          modelReadiness={modelReadiness}
-          resetTimeLabel={resetTimeLabel}
-          computerName={computerName}
-          offlineQueuedCount={offlineQueuedCount}
-          activeTurn={activeTurn}
-          stopping={stopTurn.isPending}
-          updatingBot={updateBot.isPending}
-          composerDraft={composerDraft}
-          slashSuggestions={slashSuggestions}
-          enabledSkills={enabledSkills}
-          replyingToCard={
-            replyingToCard
-              ? {
-                  ...(replyingToCard.taskNumber !== undefined && {
-                    taskNumber: replyingToCard.taskNumber,
-                  }),
-                  title: replyingToCard.payload.title,
-                }
-              : null
-          }
-          claimedWebhookUrl={claimedWebhookUrl}
-          onComposerDraftChange={setComposerDraft}
-          onSend={handleSend}
-          onStop={handleStop}
-          onTogglePause={handleTogglePause}
-          onOpenModelSettings={openBotSettings}
-          onViewPlans={() => void navigate(settingsLink("plan"))}
-          onMoveToCloud={() => setMigrationDirection("to_cloud")}
-          onMoveToLocal={() => setMigrationDirection("to_local")}
-          onClearReplyingToCard={() => setReplyingToCard(null)}
-          onClaimedWebhookUrlChange={setClaimedWebhookUrl}
-        />
+          <BotChatComposer
+            bot={bot}
+            environmentId={environmentId}
+            canReadLive={canReadLive}
+            isQuotaExhausted={isQuotaExhausted}
+            isPaused={isPaused}
+            isLocalOffline={isLocalOffline}
+            isFirstMessage={isFirstMessage}
+            modelNotReady={modelNotReady}
+            modelReadiness={modelReadiness}
+            resetTimeLabel={resetTimeLabel}
+            computerName={computerName}
+            offlineQueuedCount={offlineQueuedCount}
+            activeTurn={activeTurn}
+            stopping={stopTurn.isPending}
+            updatingBot={updateBot.isPending}
+            composerDraft={composerDraft}
+            slashSuggestions={slashSuggestions}
+            enabledSkills={enabledSkills}
+            replyingToCard={
+              replyingToCard
+                ? {
+                    ...(replyingToCard.taskNumber !== undefined && {
+                      taskNumber: replyingToCard.taskNumber,
+                    }),
+                    title: replyingToCard.payload.title,
+                  }
+                : null
+            }
+            claimedWebhookUrl={claimedWebhookUrl}
+            onComposerDraftChange={setComposerDraft}
+            onSend={handleSend}
+            onStop={handleStop}
+            onTogglePause={handleTogglePause}
+            onOpenModelSettings={openBotSettings}
+            onReplaceKey={(credentialId) => setReplaceCredentialId(credentialId)}
+            onViewPlans={() => void navigate(settingsLink("plan"))}
+            onMoveToCloud={() => setMigrationDirection("to_cloud")}
+            onMoveToLocal={() => setMigrationDirection("to_local")}
+            onClearReplyingToCard={() => setReplyingToCard(null)}
+            onClaimedWebhookUrlChange={setClaimedWebhookUrl}
+          />
+        </div>
       </main>
 
       <BotChatHome
         open={homeOpen}
+        insideDeskShell={insideDeskShell}
+        shouldMountPanel={shouldMountBotHome}
         settingsOpen={homeSettingsOpen}
         environmentId={environmentId}
         bot={bot}
@@ -365,10 +363,6 @@ export function BotChatView({
         updatingBot={updateBot.isPending}
         updatingPolicy={updatePolicy.isPending}
         deletingBot={deleteBot.isPending}
-        onClose={() => {
-          setHomeOpen(false);
-          setHomeSettingsOpen(false);
-        }}
         onSettingsOpenChange={setHomeSettingsOpen}
         onSelectTask={handleSelectTask}
         onOpenProofDiff={(proof) => handleOpenDiff(proof.id)}
@@ -386,9 +380,12 @@ export function BotChatView({
       <BotChatDialogs
         bot={bot}
         environmentId={environmentId}
+        canReadLive={canReadLive}
+        replaceCredentialId={replaceCredentialId}
         migrationDirection={migrationDirection}
         diffViewer={diffViewer}
         mediaViewer={mediaViewer}
+        onReplaceCredentialClose={() => setReplaceCredentialId(null)}
         onMigrationOpenChange={(open) => {
           if (!open) setMigrationDirection(null);
         }}

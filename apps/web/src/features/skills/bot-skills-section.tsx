@@ -12,6 +12,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  INSET_GROUP_CLASS,
   toast,
 } from "../../ui/index.ts";
 import { SkillInspector, SkillRow } from "./bot-skill-rows.tsx";
@@ -314,7 +315,7 @@ export function BotSkillsSection({
         .map((group) => (
           <div key={group.id} className="flex flex-col gap-1">
             <span className="px-1 text-caption font-medium text-fg-subtle">{group.label}</span>
-            <div className="overflow-hidden rounded-card bg-fill-regular">
+            <div className={INSET_GROUP_CLASS}>
               {group.items.map((skill, index) => (
                 <SkillRow
                   key={skill.id}

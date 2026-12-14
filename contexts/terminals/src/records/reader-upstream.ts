@@ -1,6 +1,6 @@
 import { TERMINAL_IMAGE_CHUNK_BYTES, terminalImageTypes } from "../image-paste-contract.ts";
 import { terminalReferenceSchema } from "../reference.ts";
-import { checkCell, checkFileUpload, checkImage, outOfRange } from "./fields.ts";
+import { checkCell, checkColors, checkFileUpload, checkImage, outOfRange } from "./fields.ts";
 import {
   MAX_TERMINAL_INPUT_CHUNK_BYTES,
   MAX_TERMINAL_REPLY_BYTES,
@@ -72,6 +72,17 @@ export function readUpstream(code: number, reader: Reader): UpstreamRecord {
       const height = reader.u16();
       checkCell(width, height);
       return { kind: "cell", mountId, width, height };
+    }
+    case 0x11: {
+      const record = {
+        kind: "colors",
+        mountId,
+        fg: reader.u32(),
+        bg: reader.u32(),
+        cursor: reader.u32(),
+      } as const;
+      checkColors(record);
+      return record;
     }
     case 0x0d: {
       const pasteId = reader.id("pasteId");

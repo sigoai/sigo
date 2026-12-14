@@ -28,7 +28,10 @@ function takeReply(records: DownstreamRecord[], takeId: number) {
   return record;
 }
 
-test("query replies (SIGO-353): observers are rejected and write nothing; the holder's reply goes to core as automatic input; cell pixels reach core as FACTS on take and on change", async () => {
+const COLORS = { fg: 0xededef, bg: 0x1d1d23, cursor: 0xededef };
+const DARK = '"fg":"#ededef","bg":"#1d1d23","cursor":"#ededef"';
+
+test("query replies (SIGO-353): observers are rejected and write nothing; the holder's reply goes to core as automatic input; cell pixels and colors reach core as FACTS on take and on change", async () => {
   const { channels, written } = fakeCore({
     t1: [],
   });
@@ -48,6 +51,7 @@ test("query replies (SIGO-353): observers are rejected and write nothing; the ho
       width: 18,
       height: 36,
     },
+    { kind: "colors", mountId: 1, ...COLORS },
   );
   await expect.poll(() => client.records.some((record) => record.kind === "control")).toBe(true);
   const observing = client.records.find((record) => record.kind === "control");
@@ -96,10 +100,18 @@ test("query replies (SIGO-353): observers are rejected and write nothing; the ho
       width: 20,
       height: 40,
     },
+    // Light theme; a value with leading zero bytes still reaches core as six hex digits (core ignores `#rgb`).
+    { kind: "colors", mountId: 1, fg: 0x18181b, bg: 0xf9f9fa, cursor: 0x0000ff },
   );
   await expect
     .poll(() => written.map(({ command }) => command))
-    .toEqual(["resize 80x24", "facts 18x36", `automatic ${kittyHex}`, "facts 20x40"]);
+    .toEqual([
+      "resize 80x24",
+      `facts {"cell":[18,36],${DARK}}`,
+      `automatic ${kittyHex}`,
+      `facts {"cell":[20,40],${DARK}}`,
+      'facts {"cell":[20,40],"fg":"#18181b","bg":"#f9f9fa","cursor":"#0000ff"}',
+    ]);
   expect(client.records.findLast((record) => record.kind === "input_receipt")).toEqual({
     kind: "input_receipt",
     mountId: 1,
@@ -156,7 +168,10 @@ test("query replies (SIGO-353): a background presize lease reports cell pixels b
         reason: "not_held",
       },
     ]);
-  expect(written.map(({ command }) => command)).toEqual(["resize 100x30", "facts 18x36"]);
+  expect(written.map(({ command }) => command)).toEqual([
+    "resize 100x30",
+    'facts {"cell":[18,36]}',
+  ]);
   send(
     channel,
     {
@@ -172,6 +187,7 @@ test("query replies (SIGO-353): a background presize lease reports cell pixels b
       width: 18,
       height: 36,
     },
+    { kind: "colors", mountId: 9, ...COLORS },
   );
   await expect
     .poll(() => client.records.findLast((record) => record.kind === "input_receipt"))
@@ -182,7 +198,7 @@ test("query replies (SIGO-353): a background presize lease reports cell pixels b
       result: "rejected",
       reason: "unmounted",
     });
-  // The late cell size is ignored silently: one unmounted answer (for the reply), no protocol error.
+  // The late cell size and colors are ignored silently: one unmounted answer (for the reply), no protocol error.
   expect(
     client.records.filter((record) => record.kind === "unmounted" && record.mountId === 9),
   ).toHaveLength(1);

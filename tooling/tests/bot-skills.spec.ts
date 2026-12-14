@@ -69,14 +69,18 @@ test.describe("Bot Skills & Taint Guards (SIGO-375)", () => {
       const homePanel = page.locator('[data-slot="bot-home-panel"]');
       await expect(homePanel).toBeVisible();
       const session = page.getByRole("main", { name: "Nova session" });
-      const marginInRem = await session.evaluate((element) => {
+      const paddingInRem = await session.evaluate((element) => {
         const rootFontSize = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
         return getComputedStyle(element)
-          .margin.split(" ")
-          .map((margin) => Number.parseFloat(margin) / rootFontSize);
+          .padding.split(" ")
+          .map((value) => Number.parseFloat(value) / rootFontSize);
       });
-      expect(marginInRem).toEqual([0.5, 0.5, 0.5, 0.75]);
+      expect(paddingInRem).toEqual([0, 0.375, 0.375]);
+      await expect(session.locator('[data-slot="bot-session-card"]')).toBeVisible();
       await expect(session.locator('[data-slot="bot-home-panel"]')).toHaveCount(0);
+      await expect(
+        page.locator('[data-slot="right-rail-host"] [data-slot="bot-home-panel"]'),
+      ).toBeVisible();
       await homePanel.getByRole("tab", { name: "Materials" }).click();
 
       const officialRow = homePanel.locator(

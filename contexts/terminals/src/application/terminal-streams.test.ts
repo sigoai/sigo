@@ -304,6 +304,23 @@ describe("TerminalStreams single underlying stream", () => {
     expect(streams.channelCount(REFERENCE)).toBe(0);
   });
 
+  test("display facts go up the lease's channel as reported, so core merges a colors-only report with the earlier cell", async () => {
+    const core = fakeCore();
+    const streams = new TerminalStreams(core.opener, { quietMs: QUIET_MS });
+    const lease = new AbortController();
+    const held = await streams.acquire(REFERENCE, GRID_80, lease.signal);
+    const colors = { fg: "#ededef", bg: "#1d1d23", cursor: "#ededef" };
+    expect(held.send({ kind: "facts", display: { cell: [18, 36] } })).toBe(true);
+    expect(held.send({ kind: "facts", display: colors })).toBe(true);
+    expect(core.opened[0]?.sent).toEqual([
+      { kind: "facts", display: { cell: [18, 36] } },
+      { kind: "facts", display: colors },
+    ]);
+    lease.abort();
+    await held.closed;
+    expect(held.send({ kind: "facts", display: colors })).toBe(false);
+  });
+
   test("a lease whose attach fails leaves observers on their channel", async () => {
     const core = fakeCore();
     const flaky: TerminalChannelOpener = {

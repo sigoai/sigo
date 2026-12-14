@@ -562,10 +562,11 @@ test.describe("FilePeek Diff UI E2E (SIGO-428)", () => {
       await page.keyboard.press("Escape");
       await expect(peek).toHaveCount(0);
 
-      // Enable "Changed files only" -> opening a changed file defaults directly to Diff mode!
-      await filesRail.getByRole("button", { name: "Show changed files only" }).click();
-      await expect(filesRail.getByRole("treeitem", { name: /untracked\.ts/ })).toBeVisible();
-      await filesRail.getByRole("treeitem", { name: /untracked\.ts/ }).click();
+      // Changes tab -> opening a changed file defaults directly to Diff mode!
+      await filesRail.getByRole("tab", { name: /^Changes/ }).click();
+      const changes = filesRail.getByRole("list", { name: "Changed files" });
+      await expect(changes.getByRole("button", { name: /^untracked\.ts/ })).toBeVisible();
+      await changes.getByRole("button", { name: /^untracked\.ts/ }).click();
 
       await expect(peek).toBeVisible();
       await expect(peek.getByRole("tab", { name: "Diff" })).toHaveAttribute(
@@ -575,21 +576,21 @@ test.describe("FilePeek Diff UI E2E (SIGO-428)", () => {
       await expect(peek.locator('[data-slot="file-peek-diff-counts"]')).toHaveText("+1−0");
       await expect(peek.locator('.file-peek-code-line[data-kind="add"]')).toHaveCount(1);
 
-      // Deleted file in Changed-files-only opens directly in Diff showing removed line from HEAD.
-      await filesRail.getByRole("treeitem", { name: /deleted\.ts/ }).click();
+      // Deleted file in the Changes list opens directly in Diff showing removed line from HEAD.
+      await changes.getByRole("button", { name: /^deleted\.ts/ }).click();
       await expect(peek.getByRole("heading", { name: "deleted.ts" })).toBeVisible();
       await expect(peek.locator('[data-slot="file-peek-diff-counts"]')).toHaveText("+0−1");
       await expect(peek.locator('.file-peek-code-line[data-kind="remove"]')).toHaveCount(1);
 
       // Oversized > 512 KiB modified file shows truncation notice and NO Diff tab.
-      await filesRail.getByRole("treeitem", { name: /large\.txt/ }).click();
+      await changes.getByRole("button", { name: /^large\.txt/ }).click();
       await expect(peek.getByRole("heading", { name: "large.txt" })).toBeVisible();
       await expect(peek.locator('[data-slot="file-peek-strip"]')).toContainText("Large file.");
       await expect(peek.getByRole("tab", { name: "Diff" })).toHaveCount(0);
 
       // Wide viewport (1920x900) in Diff mode -> 821px Peek anchored to Files rail (FilePeekWide diff).
       await page.setViewportSize({ width: 1920, height: 900 });
-      await filesRail.getByRole("treeitem", { name: /index\.ts/ }).click();
+      await changes.getByRole("button", { name: /^index\.ts/ }).click();
       await expect(peek.getByRole("tab", { name: "Diff" })).toHaveAttribute(
         "aria-selected",
         "true",

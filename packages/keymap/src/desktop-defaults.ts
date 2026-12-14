@@ -77,6 +77,7 @@ export const DESKTOP_DEFAULTS = {
   settings: ["workbench", "Meta+Comma", "Ctrl+Comma", ""],
   "keyboard-settings": ["workbench", "", "", ""],
   "toggle-sidebar": ["workbench", "Meta+b", "Ctrl+Shift+b", "Ctrl+Shift+b"],
+  "toggle-right-panel": ["workbench", "Meta+Alt+b", "Ctrl+Alt+b", "Ctrl+Alt+b"],
   "toggle-files": ["workbench", "Meta+Shift+e", "", ""],
   "toggle-scratch": ["workbench", "Ctrl+`", "Ctrl+`", "Ctrl+`"],
   "next-attention": ["workbench", "Meta+j", "", ""],

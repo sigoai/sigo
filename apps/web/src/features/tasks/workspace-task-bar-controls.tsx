@@ -327,24 +327,11 @@ function WorkspaceTasksCardLoaded({
             aria-label="Task not found"
             className="flex min-h-0 flex-1 flex-col bg-surface-card"
           >
-            <header className="flex h-11 flex-none items-center gap-2 pr-3 pl-4">
-              <nav
-                aria-label="Breadcrumb"
-                className="flex items-center gap-1.5 text-body text-fg-subtle"
-              >
-                <button
-                  type="button"
-                  onClick={onCloseTask}
-                  className="cursor-pointer rounded-inner border-0 bg-transparent px-1 py-0.5 text-body text-fg-muted outline-none hover:bg-fill-regular hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
-                >
-                  {workspace.name}
-                </button>
-                <span aria-hidden="true">/</span>
-                <span aria-current="page" className="text-fg-muted">
-                  {selectedTaskKey}
-                </span>
-              </nav>
-            </header>
+            <TaskKeyHeader
+              workspaceName={workspace.name}
+              taskKey={selectedTaskKey}
+              onCloseTask={onCloseTask}
+            />
             <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-10 pb-24 text-center">
               <h1 className="m-0 text-title font-semibold text-fg">Task not found</h1>
               <p className="m-0 max-w-90 text-body text-fg-muted">
@@ -361,24 +348,11 @@ function WorkspaceTasksCardLoaded({
           </section>
         ) : (
           <div className="flex min-h-0 flex-1 flex-col bg-surface-card">
-            <header className="flex h-11 flex-none items-center gap-2 pr-3 pl-4">
-              <nav
-                aria-label="Breadcrumb"
-                className="flex items-center gap-1.5 text-body text-fg-subtle"
-              >
-                <button
-                  type="button"
-                  onClick={onCloseTask}
-                  className="cursor-pointer rounded-inner border-0 bg-transparent px-1 py-0.5 text-body text-fg-muted outline-none hover:bg-fill-regular hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
-                >
-                  {workspace.name}
-                </button>
-                <span aria-hidden="true">/</span>
-                <span aria-current="page" className="text-fg-muted">
-                  {selectedTaskKey}
-                </span>
-              </nav>
-            </header>
+            <TaskKeyHeader
+              workspaceName={workspace.name}
+              taskKey={selectedTaskKey}
+              onCloseTask={onCloseTask}
+            />
           </div>
         )
       ) : (
@@ -390,6 +364,34 @@ function WorkspaceTasksCardLoaded({
 
       <WorkspaceTaskCapture />
     </>
+  );
+}
+
+function TaskKeyHeader({
+  workspaceName,
+  taskKey,
+  onCloseTask,
+}: {
+  readonly workspaceName: string;
+  readonly taskKey: string;
+  readonly onCloseTask: () => void;
+}) {
+  return (
+    <header data-slot="task-header" className="flex h-11 flex-none items-center gap-2 pr-3 pl-4">
+      <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-body text-fg-subtle">
+        <button
+          type="button"
+          onClick={onCloseTask}
+          className="cursor-pointer rounded-inner border-0 bg-transparent px-1 py-0.5 text-body text-fg-muted outline-none hover:bg-fill-regular hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
+        >
+          {workspaceName}
+        </button>
+        <span aria-hidden="true">/</span>
+        <span aria-current="page" className="text-fg-muted">
+          {taskKey}
+        </span>
+      </nav>
+    </header>
   );
 }
 

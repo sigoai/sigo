@@ -5,11 +5,13 @@ export class EnvironmentError extends Error {
   override name = "EnvironmentError";
   readonly status: number;
   readonly code: string | undefined;
+  readonly body: unknown;
 
-  constructor(status: number, code?: string) {
+  constructor(status: number, code?: string, body?: unknown) {
     super(`Environment returned HTTP ${status}`);
     this.status = status;
     this.code = code;
+    this.body = body;
   }
 }
 
@@ -56,14 +58,15 @@ export async function readJson(reply: EnvironmentReply): Promise<unknown> {
 export async function expectOk(reply: EnvironmentReply): Promise<EnvironmentReply> {
   if (reply.status >= 200 && reply.status < 300) return reply;
   let code: string | undefined;
+  let body: unknown;
   try {
-    const body = await readJson(reply);
+    body = await readJson(reply);
     if (typeof body === "object" && body && "error" in body && typeof body.error === "string")
       code = body.error;
   } catch {
     // Error body is not JSON: handle by status code alone.
   }
-  throw new EnvironmentError(reply.status, code);
+  throw new EnvironmentError(reply.status, code, body);
 }
 
 export type AccessRefusal =

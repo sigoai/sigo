@@ -2,6 +2,7 @@ import type { TerminalRenderer } from "@sigo/terminal-renderer/client";
 import {
   measureCell,
   mountTerminalView,
+  wasmColor,
   type TerminalFileLink,
   type TerminalView,
 } from "@sigo/terminal-view";
@@ -90,7 +91,7 @@ export function mountLocalTerminalView(input: ViewMountInput): TerminalView {
     host: localSearchHost({ search }, () => screen),
   });
   ports.viewer.look = look;
-  applySurface(parts, view);
+  applySurface(parts, view, mount());
   onDetach(bindViewport(parts, view, screen, attention));
   view.setVisible(parts.ports.viewer.visible || !!parts.ports.viewer.preparing);
   view.on("input", (event) => {
@@ -102,9 +103,14 @@ export function mountLocalTerminalView(input: ViewMountInput): TerminalView {
   return view;
 }
 
-/** Terminal default background follows the mounted card surface. */
-export function applySurface(parts: StreamParts, view: TerminalView) {
+/** Terminal default background follows the mounted card surface; core answers color queries with the pane's colors. */
+export function applySurface(
+  parts: StreamParts,
+  view: TerminalView,
+  mount: LocalMount | undefined,
+) {
   const container = parts.ports.viewport();
+  mount?.setColors(viewerColors(container));
   if (!container) return;
   container.style.setProperty("--surface-terminal", currentTerminalLook().theme.background ?? "");
   const surface = cardSurface(container);
@@ -112,6 +118,30 @@ export function applySurface(parts: StreamParts, view: TerminalView) {
     view.setSurface(surface);
     container.style.setProperty("--surface-terminal", surface);
   }
+}
+
+/**
+ * Default colors core answers OSC 10/11/12 with (as 0xRRGGBB): scheme foreground and cursor, and as background the focused surface
+ * (surface-pane for a workbench pane card or unmounted runtime pane, surface-card for Scratch), never the dimmed unfocused one, so a focus
+ * change pushes no color change to programs. Outside a card (Peek) the terminal draws the scheme background.
+ */
+export function viewerColors(container: HTMLElement | null) {
+  const { theme } = currentTerminalLook();
+  const surfaceToken = !container
+    ? "--surface-pane"
+    : container.closest('[data-slot="pane-card"]')
+      ? "--surface-pane"
+      : container.closest("[data-terminal-surface]")
+        ? "--surface-card"
+        : "";
+  const card = surfaceToken
+    ? getComputedStyle(document.documentElement).getPropertyValue(surfaceToken)
+    : "";
+  return {
+    fg: wasmColor(theme.foreground),
+    bg: wasmColor(card.trim() || theme.background),
+    cursor: wasmColor(theme.cursor),
+  };
 }
 
 /** Hand the view to the mounted native scroll viewport (none while a runtime-owned pane's Tab is hidden). */

@@ -1,5 +1,5 @@
 import type { ShortcutId } from "./index.ts";
-import { desktopLayoutCharacter } from "./key-character.ts";
+import { desktopLayoutCharacter, macosMetaAltLetter } from "./key-character.ts";
 import type { TerminalFocusKey } from "./terminal-focus.ts";
 
 type WebKey = TerminalFocusKey & { readonly code: string };
@@ -44,6 +44,7 @@ const webChords = {
   "split-right": ["Meta+KeyD", "Ctrl+Shift+KeyO"],
   "split-down": ["Meta+Shift+KeyD", "Ctrl+Shift+KeyE"],
   "toggle-pane-zoom": ["Meta+Shift+Enter", "Ctrl+Shift+Enter"],
+  "toggle-right-panel": ["Meta+Alt+KeyB", "Ctrl+Alt+KeyB"],
   "toggle-files": ["Meta+Shift+KeyE", ""],
   "toggle-scratch": ["Ctrl+`", "Ctrl+`"],
   "next-attention": ["Meta+KeyJ", ""],
@@ -63,6 +64,7 @@ export function webShortcutChord(
     id === "split-right" ||
     id === "split-down" ||
     id === "toggle-pane-zoom" ||
+    id === "toggle-right-panel" ||
     id === "toggle-files" ||
     id === "toggle-scratch" ||
     id === "next-attention" ||
@@ -87,13 +89,34 @@ export function matchWebShortcut(
     (mapped === undefined || mapped === "`")
   )
     return "toggle-scratch";
-  if (event.altKey || event.metaKey !== apple || event.ctrlKey === apple) return undefined;
-  if (event.key === "Enter") return event.shiftKey ? "toggle-pane-zoom" : undefined;
-  const character = desktopLayoutCharacter(event.key);
-  if (!character || !/^[a-z]$/.test(character)) return undefined;
-  if (mapped !== undefined && desktopLayoutCharacter(mapped) !== character) return undefined;
+  if (event.metaKey !== apple || event.ctrlKey === apple) return undefined;
+  if (event.key === "Enter")
+    return !event.altKey && event.shiftKey ? "toggle-pane-zoom" : undefined;
+  const delivered = desktopLayoutCharacter(event.key);
+  if (!delivered) return undefined;
+  let character: string | undefined;
+  if (apple && event.altKey) {
+    if (mapped !== undefined) {
+      character = macosMetaAltLetter(mapped, event);
+    } else if (/^[a-z]$/.test(delivered)) {
+      character = delivered;
+    } else if (
+      !event.shiftKey &&
+      /^Key[A-Z]$/.test(event.code) &&
+      (!/^\p{Letter}$/u.test(delivered) || /^\p{Script=Latin}$/u.test(delivered))
+    ) {
+      // macOS Meta+Alt letter presses deliver an Option-modified glyph (such as "∫" for KeyB) on Safari/Firefox where getLayoutMap is unavailable.
+      character = event.code.slice(3).toLowerCase();
+    }
+  } else {
+    if (!/^[a-z]$/.test(delivered)) return undefined;
+    if (mapped !== undefined && desktopLayoutCharacter(mapped) !== delivered) return undefined;
+    character = delivered;
+  }
+  if (!character) return undefined;
   const chord = [
     apple ? "Meta" : "Ctrl",
+    ...(event.altKey ? ["Alt"] : []),
     ...(event.shiftKey ? ["Shift"] : []),
     `Key${character.toUpperCase()}`,
   ].join("+");
@@ -101,6 +124,7 @@ export function matchWebShortcut(
     [
       "split-right",
       "split-down",
+      "toggle-right-panel",
       "toggle-files",
       "next-attention",
       "terminal-search",

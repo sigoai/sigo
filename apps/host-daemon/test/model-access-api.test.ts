@@ -1,131 +1,35 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-
 import {
   createBot,
   createBotConversationStore,
-  streamBots,
   createBotTask,
   getBot,
   sendBotMessage,
-  type BotApiTransport,
+  streamBots,
 } from "@sigo/bots/client";
 import { botReplyText } from "@sigo/bots/contract";
 import {
   clearQuotaWindow,
-  deleteModelCredential,
+  connectCustomEndpoint,
   detectCliAgents,
+  disconnectModelCredential,
   getModelAccessOverview,
   getQuotaStatus,
   reportQuotaWindow,
   updateModelSlots,
-  upsertModelCredential,
-  type ModelAccessApiTransport,
 } from "@sigo/model-access/client";
+import { codingPlanTarget } from "@sigo/model-access/contract";
 import {
   DISABLED_NATIVE_BRAIN_TOOLS,
   type CliSubprocessEvent,
   type CliSubprocessPort,
   type CliSubprocessRequest,
 } from "@sigo/pi-brain-adapter";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 
-import { startHostDaemon, type HostDaemon, type HostDaemonOptions } from "../src/daemon.ts";
-import { codingPlanSelection, createFakeCodingPlan, fakeLoginShell } from "./fake-coding-plan.ts";
+import { codingPlanSelection, fakeLoginShell } from "./fake-coding-plan.ts";
+import { useModelAccessTestDaemon } from "./model-access-api-fixture.ts";
 
-let root: string;
-let assets: string;
-const running: HostDaemon[] = [];
-
-beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "sigo-host-daemon-models-"));
-  assets = join(root, "web");
-  mkdirSync(join(assets, "assets"), { recursive: true });
-  writeFileSync(
-    join(assets, "index.html"),
-    "<!doctype html><html><head></head><body></body></html>",
-  );
-  writeFileSync(join(assets, "assets", "app.js"), "console.log(1)");
-  writeFileSync(
-    join(assets, "_headers"),
-    "/*\n  Referrer-Policy: no-referrer\n  Content-Security-Policy: script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'\n",
-  );
-});
-
-afterEach(async () => {
-  for (const hostDaemon of running.splice(0)) await hostDaemon.stop();
-  rmSync(root, { recursive: true, force: true });
-});
-
-async function startTestHostDaemon(options?: {
-  stateDirectory?: string;
-  modelAccess?: HostDaemonOptions["modelAccess"];
-}) {
-  const stateDirectory = options?.stateDirectory ?? join(root, "state");
-  const started = await startHostDaemon({
-    host: "cli",
-    stateDirectory,
-    coreSockets: [join(root, "missing-core.sock")],
-    port: 0,
-    webAssets: assets,
-    ...(options?.modelAccess !== undefined && { modelAccess: options.modelAccess }),
-  });
-  if (started.kind !== "started") throw new Error("Host daemon failed to start.");
-  running.push(started.hostDaemon);
-
-  const launchUrl = started.hostDaemon.localWorkbenchUrl();
-  const origin = launchUrl.origin;
-  const token = launchUrl.searchParams.get("token");
-  if (!token) throw new Error("Expected local owner launch token.");
-
-  const exchange = await fetch(`${origin}/api/local/session`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Origin: origin },
-    body: JSON.stringify({ token }),
-  });
-  expect(exchange.status).toBe(200);
-  const setCookie = exchange.headers.get("set-cookie");
-  if (!setCookie) throw new Error("Expected local owner session cookie.");
-  const cookie = setCookie.split(";")[0] ?? "";
-
-  async function rawPost(path: string, body: Record<string, unknown>, signal?: AbortSignal) {
-    return fetch(`${origin}${path}`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Origin: origin,
-        Cookie: cookie,
-      },
-      body: JSON.stringify(body),
-      ...(signal && { signal }),
-    });
-  }
-
-  const botTransport: BotApiTransport = {
-    async postJson(path, body, signal) {
-      const response = await rawPost(path, body, signal);
-      if (!response.ok) throw new Error(`HTTP ${response.status} on ${path}`);
-      return response.json();
-    },
-    async openStream(path, body, signal) {
-      return rawPost(path, body, signal);
-    },
-  };
-
-  const modelTransport: ModelAccessApiTransport = {
-    async postJson(path, body, signal) {
-      const response = await rawPost(path, body, signal);
-      if (!response.ok) {
-        const errBody = await response.text();
-        throw new Error(`HTTP ${response.status} on ${path}: ${errBody}`);
-      }
-      return response.json();
-    },
-  };
-
-  return { hostDaemon: started.hostDaemon, rawPost, botTransport, modelTransport };
-}
+const { startTestHostDaemon } = useModelAccessTestDaemon();
 
 describe("Host daemon model-access API, CLI brain provider, and Waiting: quota integration", () => {
   test("detects local CLIs, enforces SSRF/HTTPS/redirect/tool-probe on custom endpoints, and routes Bot turns to custom endpoint", async () => {
@@ -222,11 +126,13 @@ describe("Host daemon model-access API, CLI brain provider, and Waiting: quota i
     expect(detected.recommendedCodingCli).toBe("codex");
     expect(detected.detectedClis.find((c) => c.id === "codex")?.detected).toBe(true);
 
+    // 1b. Legacy credential write routes have been removed (SIGO-810).
+    expect((await rawPost("/api/models/credentials/upsert", {})).status).toBe(404);
+    expect((await rawPost("/api/models/credentials/delete", {})).status).toBe(404);
+
     // 2. Rejects non-HTTPS URL.
-    const badHttp = await rawPost("/api/models/credentials/upsert", {
-      label: "Plain HTTP",
-      provider: "custom",
-      mode: "custom_https",
+    const badHttp = await rawPost("/api/models/credentials/connect-custom", {
+      protocol: "openai-completions",
       apiKey: "sk-1234567890",
       baseUrl: "http://api.example.com/v1",
       modelId: "custom-tool-v1",
@@ -235,10 +141,8 @@ describe("Host daemon model-access API, CLI brain provider, and Waiting: quota i
     expect(await badHttp.json()).toMatchObject({ error: "https_required" });
 
     // 3. Rejects private IP URL.
-    const badPrivate = await rawPost("/api/models/credentials/upsert", {
-      label: "Private IP",
-      provider: "custom",
-      mode: "custom_https",
+    const badPrivate = await rawPost("/api/models/credentials/connect-custom", {
+      protocol: "openai-completions",
       apiKey: "sk-1234567890",
       baseUrl: "https://127.0.0.1:8443/v1",
       modelId: "custom-tool-v1",
@@ -248,10 +152,8 @@ describe("Host daemon model-access API, CLI brain provider, and Waiting: quota i
 
     // 4. Rejects HTTP redirect.
     stubMode = "redirect";
-    const badRedirect = await rawPost("/api/models/credentials/upsert", {
-      label: "Redirect",
-      provider: "custom",
-      mode: "custom_https",
+    const badRedirect = await rawPost("/api/models/credentials/connect-custom", {
+      protocol: "openai-completions",
       apiKey: "sk-1234567890",
       baseUrl: "https://api.example.com/v1",
       modelId: "custom-tool-v1",
@@ -261,28 +163,24 @@ describe("Host daemon model-access API, CLI brain provider, and Waiting: quota i
 
     // 5. Rejects model failing tool-call probe.
     stubMode = "no_tools";
-    const badNoTools = await rawPost("/api/models/credentials/upsert", {
-      label: "No tools",
-      provider: "custom",
-      mode: "custom_https",
+    const badNoTools = await rawPost("/api/models/credentials/connect-custom", {
+      protocol: "openai-completions",
       apiKey: "sk-1234567890",
       baseUrl: "https://api.example.com/v1",
       modelId: "custom-tool-v1",
     });
-    expect(badNoTools.status).toBe(400);
-    expect(await badNoTools.json()).toMatchObject({ error: "tool_call_unsupported" });
+    expect(badNoTools.status).toBe(422);
+    expect(await badNoTools.json()).toMatchObject({ error: "tool_unsupported" });
 
     // 6. Accepts compliant custom HTTPS endpoint and routes a live Bot brain turn through it!
     stubMode = "ok";
-    const saved = await upsertModelCredential(modelTransport, {
-      label: "Custom HTTPS Gateway",
-      provider: "custom",
-      mode: "custom_https",
+    const saved = await connectCustomEndpoint(modelTransport, {
+      protocol: "openai-completions",
       apiKey: "sk-live-secret-key-abcd",
       baseUrl: "https://api.example.com/v1",
       modelId: "custom-tool-v1",
     });
-    expect(saved.credential.keyHint).toBe("sk-l...abcd");
+    expect(saved.credential.keyLast4).toBe("abcd");
 
     const createdBot = await createBot(botTransport, {
       name: "Gateway Bot",
@@ -342,8 +240,11 @@ describe("Host daemon model-access API, CLI brain provider, and Waiting: quota i
       await Promise.all(streams);
     }
 
-    // Deleting the credential must NOT silently fall back to faux/hosted!
-    await deleteModelCredential(modelTransport, saved.credential.id);
+    // Disconnecting the credential requires a replacement model for the Bot using it and deletes the key.
+    await disconnectModelCredential(modelTransport, {
+      credentialId: saved.credential.id,
+      replacement: codingPlanTarget("codex"),
+    });
     const overviewAfterDelete = await getModelAccessOverview(modelTransport);
     expect(overviewAfterDelete.credentials).toHaveLength(0);
   });
@@ -611,100 +512,5 @@ describe("Host daemon model-access API, CLI brain provider, and Waiting: quota i
       error: "model_not_ready",
       modelReadiness: { state: "not_found", codingPlan: "codex" },
     });
-  });
-});
-
-describe("Bot model resolution through the Host daemon (ADR-0057)", () => {
-  test("a Bot that selected a discovered Codex coding plan answers through the coding plan subprocess port", async () => {
-    const codingPlan = createFakeCodingPlan({ installed: ["codex"] });
-    codingPlan.queueResponses([{ kind: "text", text: "Codex says hello." }]);
-    const { botTransport, modelTransport } = await startTestHostDaemon({
-      modelAccess: { loginShell: codingPlan.loginShell, cliSubprocess: codingPlan.cliSubprocess },
-    });
-
-    const created = await createBot(botTransport, {
-      name: "Coder",
-      preset: "blank",
-      avatar: { seed: 7, tone: 2 },
-    });
-    await updateModelSlots(modelTransport, codingPlanSelection("codex", created.bot.id));
-
-    await sendBotMessage(botTransport, {
-      botId: created.bot.id,
-      text: "Hello Codex",
-      operationId: "op-codex-1",
-    });
-
-    await expect
-      .poll(async () =>
-        (await getBot(botTransport, created.bot.id)).items.some(
-          (item) =>
-            item.kind === "assistant_message" && botReplyText(item.parts) === "Codex says hello.",
-        ),
-      )
-      .toBe(true);
-    expect(codingPlan.recordedRequests[0]).toMatchObject({
-      adapter: "codex-app-server",
-      modelId: "gpt-5-codex",
-    });
-  });
-
-  test("a Bot that selected a coding plan that is not found is refused with Not found and gets no scripted reply", async () => {
-    const codingPlan = createFakeCodingPlan({ installed: [] });
-    const { botTransport, modelTransport, rawPost } = await startTestHostDaemon({
-      modelAccess: { loginShell: codingPlan.loginShell, cliSubprocess: codingPlan.cliSubprocess },
-    });
-
-    const created = await createBot(botTransport, {
-      name: "Coder",
-      preset: "blank",
-      avatar: { seed: 8, tone: 2 },
-    });
-    await updateModelSlots(modelTransport, codingPlanSelection("codex", created.bot.id));
-    const assistantBefore = (await getBot(botTransport, created.bot.id)).items.filter(
-      (item) => item.kind === "assistant_message",
-    ).length;
-
-    const response = await rawPost("/api/bots/message", {
-      botId: created.bot.id,
-      text: "Hello Codex",
-      operationId: "op-codex-missing",
-    });
-    expect(response.status).toBe(412);
-    const body: unknown = await response.json();
-    expect(body).toMatchObject({
-      error: "model_not_ready",
-      modelReadiness: { state: "not_found", codingPlan: "codex", fix: { kind: "install" } },
-    });
-
-    // Give a would-be scripted reply time to land, then confirm none did.
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    const assistantAfter = (await getBot(botTransport, created.bot.id)).items.filter(
-      (item) => item.kind === "assistant_message",
-    ).length;
-    expect(assistantAfter).toBe(assistantBefore);
-    expect(codingPlan.recordedRequests).toHaveLength(0);
-  });
-
-  test("Hosted is not a Bot model the owner can save: the save is refused and nothing is stored", async () => {
-    const codingPlan = createFakeCodingPlan({ installed: [] });
-    const { botTransport, modelTransport, rawPost } = await startTestHostDaemon({
-      modelAccess: { loginShell: codingPlan.loginShell, cliSubprocess: codingPlan.cliSubprocess },
-    });
-    const created = await createBot(botTransport, {
-      name: "Coder",
-      preset: "blank",
-      avatar: { seed: 8, tone: 2 },
-    });
-
-    const response = await rawPost("/api/models/slots/update", {
-      botId: created.bot.id,
-      brain: { mode: "hosted", provider: "sigo-hosted", modelId: "sigo-hosted-default" },
-    });
-
-    expect(response.status).toBe(400);
-    const overview = await getModelAccessOverview(modelTransport, { botId: created.bot.id });
-    expect(overview.botModel).toBeUndefined();
-    expect(overview.readiness).toMatchObject({ state: "no_model" });
   });
 });

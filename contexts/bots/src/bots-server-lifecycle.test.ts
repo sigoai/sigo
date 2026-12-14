@@ -416,4 +416,94 @@ describe("@sigo/bots server turn lifecycle", () => {
       sqlite2.close();
     }
   });
+
+  test("drainForUpgrade lets active turns finish within the window and interrupts overdue work while preserving progress and uncertain external actions", async () => {
+    const dir = createTempDir();
+    const dbPath = join(dir, "bots-drain.sqlite");
+    const sqlite = openNodeSqliteStore(dbPath);
+    runNamespaceMigrations(sqlite, [BOT_MIGRATIONS]);
+    const files = createBotFileStore(join(dir, "bots-drain"));
+    const store = createBotStore(sqlite, files);
+    const stub = createStubBrainEngine();
+    let liveReply = "Partial upgrade draft";
+    const service = createBotService({
+      environmentId: "env-drain",
+      environmentName: "Workstation",
+      store,
+      files,
+      engine: {
+        ...stub.engine,
+        readLiveReply: async () => liveReply,
+      },
+      model: { provider: "sigo-faux", modelId: "faux-brain-1" },
+    });
+
+    try {
+      const created = await service.createBot({
+        name: "DrainBot",
+        preset: "blank",
+        avatar: { seed: 3, tone: 1 },
+      });
+      const botId = created.bot.id;
+
+      // 1. Active turn completes inside bounded drain window -> clean exit, zero interruptions.
+      await service.sendMessage({ botId, text: "Quick task", operationId: "op-drain-fast" });
+      const fastSub = stub.submissions.at(-1)!;
+      setTimeout(() => {
+        fastSub.deferred.resolve({ status: "done", answerText: "Finished in time" });
+      }, 20);
+      const fastDrain = await service.drainForUpgrade(1_000);
+      expect(fastDrain).toEqual({
+        completedCleanly: true,
+        interruptedTurns: 0,
+        uncertainActionCount: 0,
+      });
+
+      // 2. Active turn exceeds bounded drain deadline -> partial reply saved, turn interrupted, external action marked uncertain.
+      await service.sendMessage({ botId, text: "Slow deploy", operationId: "op-drain-slow" });
+      store.toolIdempotency.recordInFlight?.({
+        botId,
+        piToolCallId: "call-ext-drain-1",
+        toolName: "slack_post_message",
+        status: "in_flight",
+        updatedAt: Date.now(),
+      });
+      liveReply = "Prepared release summary before restart";
+      const timedOutDrain = await service.drainForUpgrade(40);
+      expect(timedOutDrain).toEqual({
+        completedCleanly: false,
+        interruptedTurns: 1,
+        uncertainActionCount: 1,
+      });
+
+      expect(store.listRunningTurns()).toEqual([]);
+      expect(store.toolIdempotency.get(botId, "call-ext-drain-1")?.status).toBe("uncertain");
+      const detail = service.getBot(botId);
+      expect(
+        detail?.items.some(
+          (item) =>
+            item.kind === "assistant_message" &&
+            item.parts.some(
+              (part) =>
+                part.kind === "text" &&
+                part.text.includes("Prepared release summary before restart"),
+            ),
+        ),
+      ).toBe(true);
+      const interruptedCard = detail?.decisionCards.find(
+        (card) => card.kind === "error" && card.payload.cause === "interrupted",
+      );
+      if (interruptedCard?.kind !== "error") {
+        throw new Error("Expected interrupted DecisionCard after drain deadline.");
+      }
+      expect(interruptedCard.payload.summary).toContain("slack_post_message");
+      expect(interruptedCard.payload.summary).toContain("not retried automatically");
+    } finally {
+      for (const s of stub.submissions) {
+        s.deferred.resolve({ status: "aborted", answerText: "" });
+      }
+      await service.close();
+      sqlite.close();
+    }
+  });
 });

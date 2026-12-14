@@ -82,7 +82,7 @@ async function mountClipboardHarness({
 
     useEffect(() => attachOnce(), []);
 
-    return <div ref={viewport} data-testid="terminal-viewport" />;
+    return <div ref={viewport} data-testid="terminal-viewport" tabIndex={-1} />;
   }
 
   const root = createRootRouteWithContext<{ host?: Pick<DesktopWorkbench, "clipboard"> }>()({
@@ -100,6 +100,7 @@ async function mountClipboardHarness({
 
   return {
     report,
+    focus: () => rendered.getByTestId("terminal-viewport").focus(),
     async select(text: string) {
       await act(async () => {
         selectionView.select(text);
@@ -109,6 +110,7 @@ async function mountClipboardHarness({
     async triggerExplicitCopy() {
       let handled = false;
       await act(async () => {
+        rendered.getByTestId("terminal-viewport").focus();
         handled = runShortcut("copy");
         await Promise.resolve();
       });
@@ -242,6 +244,7 @@ for (const change of ["mount", "control epoch"] as const) {
         pasteImage: vi.fn(),
         visibilityChanged: vi.fn(),
         viewportChanged: vi.fn(),
+        colorsChanged: vi.fn(),
         cellChanged: vi.fn(),
         redraw: vi.fn(),
         canRedraw: vi.fn(),
@@ -249,6 +252,7 @@ for (const change of ["mount", "control epoch"] as const) {
     });
     onTestFinished(harness.cleanup);
     await act(async () => {
+      harness.focus();
       runShortcut("paste");
     });
     expect(read).toHaveBeenCalledWith(true);
@@ -258,8 +262,6 @@ for (const change of ["mount", "control epoch"] as const) {
     await act(async () => finish?.());
     expect(guardedPaste).not.toHaveBeenCalled();
     expect(insert).not.toHaveBeenCalled();
-    expect(bindFileUpload.mock.calls.map(([expected]) => expected)).toEqual(
-      change === "mount" ? [] : [{ owner: "self", epoch: 42 }],
-    );
+    expect(bindFileUpload).not.toHaveBeenCalled();
   });
 }

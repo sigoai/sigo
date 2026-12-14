@@ -68,6 +68,9 @@ test("desktop trusted layout identifies Command+B sidebar action without executi
     fireEvent.keyDown(area, { key: "b", code: "KeyB", metaKey: true });
     expect(screen.getByRole("status")).toHaveTextContent("Collapse sidebar");
     expect(screen.getByRole("status")).toHaveTextContent("Unavailable now");
+    fireEvent.keyDown(area, { key: "∫", code: "KeyB", metaKey: true, altKey: true });
+    expect(screen.getByRole("status")).toHaveTextContent("Toggle right panel");
+    expect(screen.getByRole("status")).toHaveTextContent("Unavailable now");
     fireEvent.keyDown(area, { key: "{", code: "BracketLeft", metaKey: true, shiftKey: true });
     expect(screen.getByRole("status")).toHaveTextContent("Previous tab");
     expect(screen.getByRole("status")).toHaveTextContent("Unavailable now");

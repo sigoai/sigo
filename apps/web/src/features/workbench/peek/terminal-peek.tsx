@@ -177,7 +177,12 @@ export function TerminalPeek({
       tabIndex={-1}
       style={geometry}
       onKeyDownCapture={(event) => {
-        if (event.nativeEvent.isComposing || event.defaultPrevented) return;
+        if (
+          event.nativeEvent.isComposing ||
+          event.defaultPrevented ||
+          (event.target instanceof Element && event.target.closest("[data-terminal-search]"))
+        )
+          return;
         if (
           event.key === "Enter" &&
           (event.metaKey || (!isApple && event.ctrlKey)) &&
@@ -210,6 +215,7 @@ export function TerminalPeek({
       }}
     >
       <header
+        data-slot="terminal-peek-header"
         className="flex h-10 flex-none items-center gap-2 border-b border-line-hair px-3 data-draggable-pin:cursor-grab"
         data-draggable-pin={onHeaderDragStart !== undefined || undefined}
         onPointerDown={onHeaderDragStart}

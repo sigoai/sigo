@@ -31,6 +31,42 @@ const usageSchema: z.ZodOptional<z.ZodObject<{ message: z.ZodString; output: z.Z
  */
 const continuesSchema: z.ZodOptional<z.ZodLiteral<true>> = z.literal(true).optional();
 
+/** Keys an answer presses at most, one after another (decision 0131). */
+export const ANSWER_MAX_KEYS = 4;
+
+/**
+ * A question the agent asks with its question tool: its short header, the question, and each option's label and
+ * description. `several`: it asks more than one question or takes several answers, which only its terminal can follow.
+ * An option's `keys` are what its agent's adapter says answers it, pressed in order; without them it is its number.
+ * They are named keys (`1`, `shift+left`), checked against the allowlist only when sent, so a newer adapter's key does
+ * not make an older client refuse the entry.
+ */
+const askSchema: z.ZodObject<{
+  header: z.ZodOptional<z.ZodString>;
+  question: z.ZodString;
+  options: z.ZodArray<
+    z.ZodObject<{
+      label: z.ZodString;
+      description: z.ZodOptional<z.ZodString>;
+      keys: z.ZodOptional<z.ZodArray<z.ZodString>>;
+    }>
+  >;
+  several: z.ZodOptional<z.ZodLiteral<true>>;
+}> = z.object({
+  header: z.string().max(256).optional(),
+  question: z.string().max(4096),
+  options: z
+    .array(
+      z.object({
+        label: z.string().max(512),
+        description: z.string().max(4096).optional(),
+        keys: z.array(z.string().min(1).max(32)).min(1).max(ANSWER_MAX_KEYS).optional(),
+      }),
+    )
+    .max(16),
+  several: z.literal(true).optional(),
+});
+
 /**
  * Messages: user turns, assistant text, the agent's compaction summary, and `new_conversation` where the agent moved to
  * another conversation (`/clear`, resume) while Chat was open; its `text` is empty and `at` is when Chat saw it.
@@ -47,6 +83,7 @@ const messageEntrySchema: z.ZodObject<{
   at: z.ZodOptional<z.ZodString>;
   usage: typeof usageSchema;
   continues: typeof continuesSchema;
+  ask: z.ZodOptional<typeof askSchema>;
 }> = z.object({
   /** Stable source ID (transcript record uuid) used for incremental deduplication. */
   id: idSchema,
@@ -55,6 +92,11 @@ const messageEntrySchema: z.ZodObject<{
   at: atSchema,
   usage: usageSchema,
   continues: continuesSchema,
+  /**
+   * An assistant message that is itself the agent's question, asked without stopping for it (Codex's
+   * `request_user_input_async`): it stays open while the agent's turn runs and nobody has written since.
+   */
+  ask: askSchema.optional(),
 });
 
 const thinkingEntrySchema: z.ZodObject<{
@@ -87,24 +129,6 @@ export const conversationToolKindSchema: z.ZodEnum<{
   other: "other";
 }> = z.enum(["command", "file", "edit", "search", "agent", "other"]);
 export type ConversationToolKind = z.infer<typeof conversationToolKindSchema>;
-
-/**
- * A question the agent asks with its question tool: its short header, the question, and each option's label and
- * description. `several`: it asks more than one question or takes several answers, which only its terminal can follow.
- */
-const askSchema: z.ZodObject<{
-  header: z.ZodOptional<z.ZodString>;
-  question: z.ZodString;
-  options: z.ZodArray<z.ZodObject<{ label: z.ZodString; description: z.ZodOptional<z.ZodString> }>>;
-  several: z.ZodOptional<z.ZodLiteral<true>>;
-}> = z.object({
-  header: z.string().max(256).optional(),
-  question: z.string().max(4096),
-  options: z
-    .array(z.object({ label: z.string().max(512), description: z.string().max(4096).optional() }))
-    .max(16),
-  several: z.literal(true).optional(),
-});
 
 const toolCallEntrySchema: z.ZodObject<{
   id: z.ZodString;

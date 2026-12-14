@@ -33,6 +33,15 @@ describe("Model readiness copy (decision 0122)", () => {
       ),
     ).toBe("Sign in required");
     expect(readinessLabel(at("credential_rejected", { kind: "replace_key" }))).toBe("Key rejected");
+    expect(
+      readinessLabel(
+        at("limit_reached", {
+          kind: "add_credit",
+          providerName: "Anthropic",
+          billingUrl: "https://console.anthropic.com/settings/billing",
+        }),
+      ),
+    ).toBe("Out of credit");
   });
 
   test("a reached limit names its reset time when the agent gave one", () => {
@@ -59,6 +68,7 @@ describe("Model readiness copy (decision 0122)", () => {
       "Sign in",
     );
     expect(readinessAction({ kind: "replace_key" })).toBe("Replace key");
+    expect(readinessAction({ kind: "add_credit" })).toBe("Add credit");
     expect(readinessAction({ kind: "wait_for_reset", resetsAt: null })).toBeUndefined();
     expect(readinessAction(null)).toBeUndefined();
   });
@@ -138,6 +148,41 @@ describe("fix card copy in the composer position (decision 0122)", () => {
     expect(copy?.actions.map((action) => action.label)).toEqual([
       "Choose another model",
       "Replace key",
+    ]);
+  });
+
+  test("an out-of-credit key names the provider and offers Add credit with its billing link", () => {
+    const copy = readinessFixCopy(
+      at("limit_reached", {
+        kind: "add_credit",
+        credentialId: "cred-1",
+        providerName: "Anthropic",
+        billingUrl: "https://console.anthropic.com/settings/billing",
+      }),
+      where,
+    );
+    expect(copy).toEqual({
+      title: "Iris paused: your Anthropic account is out of credit",
+      body: "Anthropic bills you directly, so Sigo can't top it up. Add credit there, or switch to another model.",
+      actions: [
+        { kind: "open_model_settings", label: "Choose another model", primary: false },
+        {
+          kind: "add_credit",
+          label: "Add credit",
+          primary: true,
+          href: "https://console.anthropic.com/settings/billing",
+        },
+      ],
+    });
+  });
+
+  test("an out-of-credit key without a billing URL falls back to choosing another model", () => {
+    const copy = readinessFixCopy(
+      at("limit_reached", { kind: "add_credit", providerName: "Custom endpoint" }),
+      where,
+    );
+    expect(copy?.actions).toEqual([
+      { kind: "open_model_settings", label: "Choose another model", primary: true },
     ]);
   });
 

@@ -13,6 +13,8 @@ SIGO-276 confirmed, after comparing with Herdr App, that Agent rows need pinning
 
 > Amended by [0060](./0060-mobile-inbox-density-and-terminal-input.md) (2026-12-04): on phones the Pinned section sits below Needs you, and a pinned item that needs you stays in Needs you with a pin glyph.
 
+> Amended by [ADR-0072](../../adr/0072-rust-host-daemon-and-sigo-cli.md) (2026-12-14): pins are stored in the `herdr.pinned` core label, and Done versus Idle uses `herdr.seen`, following herdr-app `docs/labels.md`, so Sigo and Herdr App show the same pins. Read state for Needs you and Error requests, remind later, mute, and Task rows stay on the environment side. The interaction below is unchanged.
+
 ## Decision
 
 - Pinning is a fourth Inbox marker, stored on the environment side, so all trusted devices see the same result. It is not written into core's terminal tags, so Herdr App does not see Sigo's pins.

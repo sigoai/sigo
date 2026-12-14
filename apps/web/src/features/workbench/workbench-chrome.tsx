@@ -1,4 +1,4 @@
-import { sidebarCommandTitle } from "@sigo/commands";
+import { rightPanelCommandTitle, sidebarCommandTitle } from "@sigo/commands";
 import { useStore } from "@sigo/state/react";
 import { Link, useSearch } from "@tanstack/react-router";
 import { Layers, PanelLeft, Plus, Search, Settings } from "lucide-react";
@@ -13,6 +13,7 @@ import { useSettingsLink } from "../settings/use-settings-link.ts";
 import { workspacesLink } from "../workspaces/workspaces-links.ts";
 import { rememberSidebarCollapsed } from "./chrome-preferences.ts";
 import { TabBarReveal, useSidebarPhase } from "./desk-shell.tsx";
+import type { RightRailProfile } from "./shell-motion.ts";
 import { runShortcut, useShortcutHint, useShortcutTargets } from "./shortcuts.ts";
 import { useWorkbench } from "./workbench-context.ts";
 import { useWorkbenchStores } from "./workbench-stores.tsx";
@@ -97,9 +98,60 @@ export function ToolbarPaletteButton() {
   );
 }
 
+/** Shared right-rail icon used by the persistent top-right anchor and standalone rail headers. */
+export function PanelRightIcon() {
+  return (
+    <svg
+      width={17}
+      height={17}
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.3}
+      aria-hidden="true"
+    >
+      <rect x="2" y="3" width="12" height="10" rx="2" />
+      <path d="M10 3v10" />
+    </svg>
+  );
+}
+
+/**
+ * Persistent top-right contextual Right rail toggle anchor pinned at the shell root (mirrors left sidebar toggle).
+ * Invokes `toggle-right-panel`, updates contextual copy/shortcut hint for `files` and `bot-home`, and hides on `none` surfaces.
+ */
+export function RightRailToggleButton({
+  profile,
+  open,
+}: {
+  readonly profile: RightRailProfile;
+  readonly open: boolean;
+}) {
+  const stores = useWorkbenchStores();
+  const hint = useShortcutHint("toggle-right-panel");
+  if (profile === "none") return null;
+  const label = rightPanelCommandTitle(profile, open);
+  const surfaceName = profile === "bot-home" ? "Bot home" : "Files";
+  return (
+    <button
+      type="button"
+      data-right-rail-toggle=""
+      data-active={open || undefined}
+      aria-label={label}
+      aria-pressed={open}
+      aria-controls={profile === "bot-home" ? "bot-home" : undefined}
+      title={hint ? `${surfaceName} ${hint}` : surfaceName}
+      onClick={() => runShortcut("toggle-right-panel", stores)}
+      className="right-rail-icon-btn"
+    >
+      <PanelRightIcon />
+    </button>
+  );
+}
+
 /**
  * Persistent top-left sidebar toggle anchor (pinned beside macOS traffic lights on Desktop, or left edge on Web).
- * Mirrors the persistent top-right Files toggle so toggling never shifts button coordinates or drops keyboard focus.
+ * Mirrors the persistent top-right rail toggle so toggling never shifts button coordinates or drops keyboard focus.
  */
 export function SidebarAnchorControls({
   collapsed,

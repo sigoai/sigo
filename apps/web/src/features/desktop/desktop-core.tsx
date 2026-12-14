@@ -9,6 +9,7 @@ import {
   DialogContent,
   DialogDescription,
   DialogTitle,
+  INSET_GROUP_CLASS,
   Spinner,
 } from "../../ui/index.ts";
 import { reconnectEnvironmentProjection } from "../environment/environment-projection.ts";
@@ -138,9 +139,9 @@ export function DesktopCoreCard() {
       ? "Set by HC_SOCKET · not responding"
       : "Start herdr-core, or choose another core.";
     return (
-      <section aria-label="Local core" className="flex flex-col gap-2.5 text-body">
-        <h2 className="m-0 text-body font-semibold">Local core</h2>
-        <div className="flex items-center gap-3 rounded-card border border-line bg-fill-regular px-3.5 py-3">
+      <section aria-label="Local core" className="flex flex-col gap-2 text-body">
+        <h2 className="m-0 pl-3 text-label font-semibold text-fg-subtle">Local core</h2>
+        <div className={`${INSET_GROUP_CLASS} flex items-center gap-3 px-panel-p py-3`}>
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="font-medium">{title}</span>
             <span className="text-body-sm text-fg-muted">{detail}</span>
@@ -185,9 +186,11 @@ export function DesktopCoreCard() {
         : `${coreDisplayName(candidate.socket)} ${candidateDetail(candidate)}`,
     );
   return (
-    <section aria-label="Local core" className="flex flex-col gap-2.5 text-body">
-      <h2 className="m-0 text-body font-semibold">Connected to local herdr-core</h2>
-      <div className="flex items-center gap-3 rounded-card border border-line bg-surface-sidebar px-3.5 py-3">
+    <section aria-label="Local core" className="flex flex-col gap-2 text-body">
+      <h2 className="m-0 pl-3 text-label font-semibold text-fg-subtle">
+        Connected to local herdr-core
+      </h2>
+      <div className={`${INSET_GROUP_CLASS} flex items-center gap-3 px-panel-p py-3`}>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="font-medium">
             {sockets.length === 1 && first ? coreDisplayName(first) : `${sockets.length} cores`}

@@ -1,7 +1,13 @@
 import { describe, expect, test } from "vitest";
 
 import type { ConversationAsk, ConversationEntry } from "../contract.ts";
-import { chatPermission, chatPrompt, chatQuestion } from "./chat-permission.ts";
+import {
+  chatAsked,
+  chatPermission,
+  chatPrompt,
+  chatPromptKeys,
+  chatQuestion,
+} from "./chat-permission.ts";
 
 const entries: ConversationEntry[] = [
   { id: "u1", kind: "user", text: "please edit a file" },
@@ -177,5 +183,64 @@ describe("chatPrompt", () => {
       question: "Push now?",
     });
     expect(chatPrompt([], { title: "claude" })).toEqual({ question: "claude" });
+  });
+});
+
+describe("chatAsked", () => {
+  // Codex 0.177's async question as its adapter reports it: each option answered with Shift+Left, then its number.
+  const ask: ConversationAsk = {
+    question: "Which day?",
+    options: [
+      { label: "Today", keys: ["shift+left", "1"] },
+      { label: "Tomorrow", keys: ["shift+left", "2"] },
+    ],
+  };
+  const asked: ConversationEntry[] = [
+    { id: "u1", kind: "user", text: "check the logs" },
+    { id: "call_q1", kind: "assistant", text: "Which day?\n- Today\n- Tomorrow", ask },
+    { id: "t1", kind: "tool_call", toolUseId: "x1", tool: "command", name: "exec", text: "ls" },
+  ];
+
+  test("is the newest message's question, with the keys its adapter chose, while the agent works", () => {
+    const prompt = chatAsked(asked, true);
+    expect(prompt).toEqual({
+      question: "Which day?",
+      options: [
+        { key: "1", keys: ["shift+left", "1"], text: "Today" },
+        { key: "2", keys: ["shift+left", "2"], text: "Tomorrow" },
+        { key: "3", text: "Other reply…", opensTerminal: true },
+      ],
+      asked: "call_q1",
+    });
+    // The card's keycap picks the option; the option says what goes to the terminal.
+    expect(prompt && chatPromptKeys(prompt, "2")).toEqual(["shift+left", "2"]);
+  });
+
+  test("closes when the turn ends, the user writes (the answer is a user message), or the conversation moves on", () => {
+    expect(chatAsked(asked, false)).toBeUndefined();
+    expect(chatAsked([...asked, { id: "u2", kind: "user", text: "Today" }], true)).toBeUndefined();
+    const moved = { id: "n1", kind: "new_conversation", text: "" } as const;
+    expect(chatAsked([...asked, moved], true)).toBeUndefined();
+    expect(chatAsked([{ id: "u1", kind: "user", text: "go" }], true)).toBeUndefined();
+  });
+
+  test("several questions only offer the way to the terminal", () => {
+    const several: ConversationEntry[] = [
+      { id: "call_q1", kind: "assistant", text: "Which day?", ask: { ...ask, several: true } },
+    ];
+    expect(chatAsked(several, true)).toEqual({
+      question: "Which day?",
+      inTerminal: true,
+      asked: "call_q1",
+    });
+  });
+});
+
+describe("chatPromptKeys", () => {
+  test("an option without keys of its own, and a bare key, are the key alone", () => {
+    expect(chatPromptKeys({ question: "Which?", options: [{ key: "1", text: "A" }] }, "1")).toEqual(
+      ["1"],
+    );
+    expect(chatPromptKeys({ question: "Proceed?" }, "enter")).toEqual(["enter"]);
   });
 });

@@ -178,25 +178,41 @@ for (const entry of GALLERY_ENTRIES) {
   }
 }
 
-test("PaneCard exposes current surface to body: focused surface-card, unfocused surface-card-dim (decision 0023)", async ({
+test("PaneCard exposes current surface to body: focused surface-pane, unfocused surface-pane-dim, solo surface-pane-solo (decision 0138)", async ({
   page,
 }) => {
   await openEntry(page, "pane-card", undefined, "dark");
-  const { cards, tokens } = await page.evaluate(() => {
+  const { cards, soloCard, tokens } = await page.evaluate(() => {
     const root = getComputedStyle(document.documentElement);
     const read = (name: string) => root.getPropertyValue(name).trim();
+    const allCards = [...document.querySelectorAll<HTMLElement>('[data-slot="pane-card"]')];
+    const solo = allCards.find((card) => card.dataset["solo"] === "true");
     return {
-      cards: [...document.querySelectorAll<HTMLElement>('[data-slot="pane-card"]')]
-        .slice(0, 2)
-        .map((card) => ({
-          focused: card.dataset["focused"],
-          surface: getComputedStyle(card).getPropertyValue("--pane-card-surface").trim(),
-        })),
-      tokens: { card: read("--surface-card"), dim: read("--surface-card-dim") },
+      cards: allCards.slice(0, 2).map((card) => ({
+        focused: card.dataset["focused"],
+        surface: getComputedStyle(card).getPropertyValue("--pane-card-surface").trim(),
+      })),
+      soloCard: solo
+        ? {
+            focused: solo.dataset["focused"],
+            solo: solo.dataset["solo"],
+            surface: getComputedStyle(solo).getPropertyValue("--pane-card-surface").trim(),
+          }
+        : null,
+      tokens: {
+        pane: read("--surface-pane"),
+        dim: read("--surface-pane-dim"),
+        solo: read("--surface-pane-solo"),
+      },
     };
   });
   expect(cards).toEqual([
-    { focused: "true", surface: tokens.card },
+    { focused: "true", surface: tokens.pane },
     { focused: "false", surface: tokens.dim },
   ]);
+  expect(soloCard).toEqual({
+    focused: "true",
+    solo: "true",
+    surface: tokens.solo,
+  });
 });

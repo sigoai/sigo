@@ -17,7 +17,13 @@ export function thinkingRow(entry: Extract<ConversationEntry, { kind: "thinking"
 /** Where a task the agent started in the background stands (decision 0121): running, or how it ended. */
 export type BackgroundEnd =
   | { readonly tone: "running" }
-  | { readonly tone: "done" | "failed" | "stopped"; readonly text: string };
+  | {
+      readonly tone: "done" | "failed" | "stopped";
+      readonly text: string;
+      /** When the notice that ended it came, and how long it says the task ran. */
+      readonly at?: string | undefined;
+      readonly durationMs?: number | undefined;
+    };
 
 const BACKGROUND_STATUS = {
   running: "running",
@@ -52,9 +58,35 @@ export function toolRow(
     ...row,
     ...parts,
     background: true,
+    backgroundTask: backgroundTask(call, background),
     summary: call.tool === "command" ? state : [call.text, state].filter(Boolean).join(" · "),
     ...(parts.block && { block: { ...parts.block, lead: state, rest: undefined } }),
   };
+}
+
+/** A background command's or monitor's line in the background strip (decision 0136). */
+function backgroundTask(
+  call: ToolCall,
+  end: BackgroundEnd,
+): NonNullable<ChatTool["backgroundTask"]> {
+  const command = call.tool === "command";
+  // A monitor is named by its description (decision 0121); its script is in `command`.
+  const script = command
+    ? call.text
+    : (call.input?.find(({ key }) => key === "command")?.value ?? "");
+  const description = command ? call.description : call.text;
+  const ms = end.tone === "running" ? undefined : (end.durationMs ?? spanMs(call.at, end.at));
+  return {
+    ...(description && { description }),
+    latest: end.tone === "failed" ? end.text : (script.split("\n")[0] ?? ""),
+    ...(ms !== undefined && { durationMs: ms }),
+  };
+}
+
+/** Milliseconds from one record's timestamp to another's; undefined when either is missing or they run backwards. */
+export function spanMs(from: string | undefined, to: string | undefined): number | undefined {
+  const ms = from && to ? Date.parse(to) - Date.parse(from) : Number.NaN;
+  return Number.isFinite(ms) && ms >= 0 ? ms : undefined;
 }
 
 function rowParts(call: ToolCall, result: ToolResult | undefined, status: Status): RowParts {

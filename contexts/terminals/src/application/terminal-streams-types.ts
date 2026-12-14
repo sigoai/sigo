@@ -101,7 +101,8 @@ export interface Lease {
   /** Grids this lease put on the PTY recently (attach and resizes), to tell core's echoes from foreign sizes. */
   readonly expected?: CoreObservationRoute;
   readonly sent: { grid: TerminalGrid; at: number }[];
-  cell?: readonly [number, number];
+  /** Display facts this lease reported, merged like core merges them, so a reopened active channel gets them again. */
+  display?: Extract<TerminalStreamCommand, { kind: "facts" }>["display"];
   released: boolean;
   settle: () => void;
 }

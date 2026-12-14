@@ -74,6 +74,22 @@ function PaneCardGallery() {
           </div>
         </div>
       </GalleryState>
+      <GalleryState title="Solo visible pane">
+        <div className="flex gap-1.5 bg-surface-ground p-1.5">
+          <div className="flex h-36 w-80">
+            <PaneCard
+              className="flex-1"
+              status="attention"
+              focused
+              solo
+              title="zsh"
+              meta="berth · develop"
+            >
+              <code>$ pwd</code>
+            </PaneCard>
+          </div>
+        </div>
+      </GalleryState>
       <GalleryState title="Agent marks" code="AgentMark">
         <div className="flex flex-wrap items-center gap-3 rounded-row bg-surface-ground px-3 py-2">
           {(

@@ -80,7 +80,7 @@ test.describe("Bot model fix card and auto-picked model (SIGO-638)", () => {
       await expect(
         page.locator('[data-slot="bot-home-panel"] [data-slot="bot-model-settings"]'),
       ).toBeVisible();
-      await page.getByRole("button", { name: "Home", exact: true }).click();
+      await page.getByRole("button", { name: "Hide Bot home" }).click();
 
       // 3. Codex gets installed outside Sigo: the next New Bot picks it automatically.
       writeFileSync(codexShim, "#!/bin/sh\necho 'codex 0.99.0'\n", { mode: 0o755 });

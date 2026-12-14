@@ -1,5 +1,9 @@
 import type { BotModelReadiness } from "@sigo/bots/contract";
-import { byokProviderIdSchema } from "@sigo/model-access/contract";
+import {
+  byokProviderIdSchema,
+  getModelProvider,
+  getModelProviderLabel,
+} from "@sigo/model-access/contract";
 import {
   READINESS_DOT_CLASSES,
   botComputerName,
@@ -11,9 +15,8 @@ import {
 } from "@sigo/model-access/headless";
 import { Copy, Sparkle } from "lucide-react";
 
-import { Button, toast } from "../../ui/index.ts";
+import { Button, buttonVariants, toast } from "../../ui/index.ts";
 import { cn } from "../../ui/lib/utils.ts";
-import { PROVIDER_LABELS } from "./bot-credential-form.tsx";
 import { useModelAccessOverview } from "./model-access-api.ts";
 import { useCodingPlanSignIn } from "./use-coding-plan-sign-in.ts";
 
@@ -96,19 +99,38 @@ export function BotModelFixCard({
         {copy.note !== undefined && (
           <span className="flex-1 pl-11 text-caption text-fg-subtle">{copy.note}</span>
         )}
-        {copy.actions.map((action) => (
-          <Button
-            key={action.label}
-            type="button"
-            size="small"
-            variant={action.primary ? "accent" : "secondary"}
-            data-slot={`bot-model-fix-${action.kind}`}
-            disabled={action.kind === busyAction}
-            onClick={() => onAction(action)}
-          >
-            {action.label}
-          </Button>
-        ))}
+        {copy.actions.map((action) =>
+          action.href !== undefined ? (
+            <a
+              key={action.label}
+              href={action.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-slot={`bot-model-fix-${action.kind}`}
+              className={cn(
+                buttonVariants({
+                  size: "small",
+                  variant: action.primary ? "accent" : "secondary",
+                }),
+                "no-underline",
+              )}
+            >
+              {action.label}
+            </a>
+          ) : (
+            <Button
+              key={action.label}
+              type="button"
+              size="small"
+              variant={action.primary ? "accent" : "secondary"}
+              data-slot={`bot-model-fix-${action.kind}`}
+              disabled={action.kind === busyAction}
+              onClick={() => onAction(action)}
+            >
+              {action.label}
+            </Button>
+          ),
+        )}
       </div>
     </section>
   );
@@ -131,6 +153,7 @@ export function BotModelFix({
   runtime,
   readiness,
   onOpenModelSettings,
+  onReplaceKey,
 }: {
   readonly environmentId: string;
   readonly botId: string;
@@ -138,21 +161,40 @@ export function BotModelFix({
   readonly runtime: "local" | "cloud";
   readonly readiness: BotModelReadiness;
   readonly onOpenModelSettings: () => void;
+  /** Optional direct replace-key callback (falls back to opening Bot model settings). */
+  readonly onReplaceKey?: ((credentialId: string) => void) | undefined;
 }) {
   const signIn = useCodingPlanSignIn(environmentId);
-  const keyRejected = readiness.state === "credential_rejected";
-  const overview = useModelAccessOverview(environmentId, botId, keyRejected);
+  const needsCredential =
+    readiness.state === "credential_rejected" || readiness.fix?.kind === "add_credit";
+  const overview = useModelAccessOverview(environmentId, botId, needsCredential);
   const credential = overview.data?.credentials.find(
     (candidate) => candidate.id === readiness.credentialId,
   );
   const provider = byokProviderIdSchema.safeParse(credential?.provider);
-  const copy = readinessFixCopy(readiness, {
+  const providerName = provider.success
+    ? getModelProviderLabel(provider.data)
+    : readiness.fix?.kind === "add_credit"
+      ? readiness.fix.providerName
+      : undefined;
+  const resolvedBillingUrl =
+    readiness.fix?.kind === "add_credit"
+      ? (readiness.fix.billingUrl ??
+        (provider.success ? getModelProvider(provider.data).usageUrl : undefined))
+      : undefined;
+  const effectiveReadiness: BotModelReadiness =
+    readiness.fix?.kind === "add_credit" &&
+    readiness.fix.billingUrl === undefined &&
+    resolvedBillingUrl !== undefined
+      ? { ...readiness, fix: { ...readiness.fix, billingUrl: resolvedBillingUrl } }
+      : readiness;
+  const copy = readinessFixCopy(effectiveReadiness, {
     botName,
     computerName: botComputerName(runtime),
-    providerName: provider.success ? PROVIDER_LABELS[provider.data] : undefined,
+    providerName,
   });
   if (!copy) return null;
-  const fix = readiness.fix;
+  const fix = effectiveReadiness.fix;
   return (
     <BotModelFixCard
       copy={copy}
@@ -163,6 +205,8 @@ export function BotModelFix({
           window.open(fix.guideUrl, "_blank", "noopener,noreferrer");
         } else if (action.kind === "sign_in" && fix?.kind === "sign_in") {
           signIn.start(fix.codingPlan);
+        } else if (action.kind === "replace_key" && onReplaceKey && readiness.credentialId) {
+          onReplaceKey(readiness.credentialId);
         } else {
           onOpenModelSettings();
         }

@@ -5,6 +5,7 @@ import { createContext, useContext, useRef, useLayoutEffect, type ReactNode } fr
 
 import { captureFocus as activeFocus } from "./focus-return.ts";
 import { flushPaletteVisit } from "./palette-memory-sync.tsx";
+import { captureTerminalCommands } from "./shortcut-registry.ts";
 import { useShortcutTargets } from "./shortcuts.ts";
 import { useWorkbenchStores } from "./workbench-stores.tsx";
 
@@ -26,7 +27,8 @@ interface WorkbenchOverlays {
 const OverlayContext = createContext<WorkbenchOverlays | null>(null);
 
 export function WorkbenchOverlaysProvider({ children }: { children: ReactNode }) {
-  const { chromeStore, attachments, setOverlayFocus } = useWorkbenchStores();
+  const stores = useWorkbenchStores();
+  const { chromeStore, attachments, setOverlayFocus } = stores;
   const palette = useStore(chromeStore, ({ palette }) => palette);
   const location = useLocation({
     select: ({ pathname, search: { settings: _settings, ...workbench } }) =>
@@ -35,7 +37,7 @@ export function WorkbenchOverlaysProvider({ children }: { children: ReactNode })
   const paletteOpen = !!palette?.open && palette.location === location;
   useLayoutEffect(() => {
     if (palette?.open && !paletteOpen && chromeStore.getState().palette === palette) {
-      chromeStore.setState({ palette: { ...palette, open: false } });
+      chromeStore.setState({ palette: { ...palette, open: false, terminalCommands: undefined } });
     }
   }, [chromeStore, palette, paletteOpen]);
   const targets = useShortcutTargets();
@@ -104,12 +106,21 @@ export function WorkbenchOverlaysProvider({ children }: { children: ReactNode })
           // A destination still settling counts before the palette reads Recent.
           flushPaletteVisit();
           chromeStore.setState({
-            palette: { location, generation: captureFocus(), open: true, scope },
+            palette: {
+              location,
+              generation: captureFocus(),
+              open: true,
+              scope,
+              terminalCommands: captureTerminalCommands(activeFocus(), stores),
+            },
           });
         },
         closePalette: () => {
           const current = chromeStore.getState().palette;
-          if (current?.open) chromeStore.setState({ palette: { ...current, open: false } });
+          if (current?.open)
+            chromeStore.setState({
+              palette: { ...current, open: false, terminalCommands: undefined },
+            });
         },
         paletteOpenedFromInput: () => attachments.overlayFocus?.input === true,
         captureFocus,

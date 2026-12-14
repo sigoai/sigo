@@ -214,7 +214,8 @@ function backgroundEnd(
   stopped: ReadonlySet<string>,
 ): BackgroundEnd | undefined {
   if (!result?.background) return undefined;
-  if (notice) return { tone: notice.tone, text: notice.text };
+  if (notice)
+    return { tone: notice.tone, text: notice.text, at: notice.at, durationMs: notice.durationMs };
   return stoppedTask(result, stopped) ? { tone: "stopped", text: "Stopped" } : { tone: "running" };
 }
 
@@ -297,12 +298,17 @@ function editsAfterFold(work: readonly ChatEntry[]): ChatEntry[] {
 export function workedFor(start: string | undefined, end: string | undefined): string {
   const ms = start && end ? Date.parse(end) - Date.parse(start) : Number.NaN;
   if (!Number.isFinite(ms) || ms < 0) return "Worked";
+  return `Worked for ${shortDuration(ms)}`;
+}
+
+/** How long something took as the desktop boards write it: `12s`, `4m 12s`, `1h 5m`; at least `1s`. */
+export function shortDuration(ms: number): string {
   const seconds = Math.max(1, Math.round(ms / 1000));
   const h = Math.floor(seconds / 3600);
   const m = Math.floor((seconds % 3600) / 60);
   const s = seconds % 60;
   const parts = h > 0 ? [`${h}h`, `${m}m`] : m > 0 ? [`${m}m`, `${s}s`] : [`${s}s`];
-  return `Worked for ${parts.join(" ")}`;
+  return parts.join(" ");
 }
 
 function messageEntry(

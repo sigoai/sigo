@@ -28,7 +28,7 @@ export const generatedElevations: {
       overlay: "0px 4px 16px rgba(0,0,0,0.1)",
       modal: "0px -2px 24px rgba(0,0,0,0.12)",
       lift: "0 0 0 1px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.05), 0 8px 24px rgba(0, 0, 0, 0.08)",
-      rest: "0 0 0 1px rgba(0, 0, 0, 0.06)",
+      rest: "0 0 0 1px rgba(0, 0, 0, 0.08)",
       floating: "0px 8px 30px rgba(0,0,0,0.25)",
     },
   },
@@ -43,7 +43,7 @@ export const generatedElevations: {
       overlay: "0px 4px 16px rgba(0,0,0,0.1)",
       modal: "0px -2px 24px rgba(0,0,0,0.12)",
       lift: "0 0 0 1px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.05), 0 8px 24px rgba(0, 0, 0, 0.08)",
-      rest: "0 0 0 1px rgba(0, 0, 0, 0.06)",
+      rest: "0 0 0 1px rgba(0, 0, 0, 0.08)",
     },
   },
 };

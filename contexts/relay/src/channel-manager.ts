@@ -19,7 +19,6 @@ import type { ChannelTopic, TopicState } from "./topic.ts";
 
 const HEARTBEAT_MS = 15_000;
 const DEAD_MS = 30_000;
-const RETRY_MIN_MS = 500;
 const RETRY_MAX_MS = 30_000;
 const IDLE_MS = 2_000;
 const pathSchema = z.object({ path: z.string() });
@@ -27,6 +26,7 @@ const pathSchema = z.object({ path: z.string() });
 export * from "./channel-manager-state.ts";
 import { createChannelOperations } from "./channel-manager-operations.ts";
 import {
+  CHANNEL_RETRY_MIN_MS,
   hasBlockingFailure,
   TopicBinding,
   ChannelRevoked,
@@ -78,7 +78,7 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
         topics: new Map(),
         listeners: new Set(),
         state: { status: "offline" },
-        delay: RETRY_MIN_MS,
+        delay: CHANNEL_RETRY_MIN_MS,
         operations: 0,
       };
       entries.set(environmentId, existing);
@@ -223,6 +223,7 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
           signal.throwIfAborted();
         }
         attempt.lastAlive = performance.now();
+        target.delay = CHANNEL_RETRY_MIN_MS;
         update(target, { status: "live" });
         if (foreground) {
           attempt.heartbeat = setInterval(() => heartbeat(target, attempt), HEARTBEAT_MS);

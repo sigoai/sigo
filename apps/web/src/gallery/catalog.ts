@@ -26,6 +26,7 @@ export const GALLERY_ENTRIES = [
   { id: "badge", title: "Badge" },
   { id: "bot-avatar", title: "BotAvatar" },
   { id: "bot-decision-card", title: "BotDecisionCard" },
+  { id: "brand-mark", title: "BrandMark" },
   { id: "breadcrumb", title: "Breadcrumb" },
   { id: "button", title: "Button" },
   { id: "button-group", title: "ButtonGroup" },
@@ -39,6 +40,7 @@ export const GALLERY_ENTRIES = [
   { id: "chat-tool-group", title: "ChatToolGroup" },
   { id: "chat-task-board", title: "ChatTaskBoard" },
   { id: "chat-working-line", title: "ChatWorkingLine" },
+  { id: "chat-background-strip", title: "ChatBackgroundStrip" },
   { id: "checkbox", title: "Checkbox" },
   { id: "collapsible", title: "Collapsible" },
   { id: "command", title: "Command" },
@@ -113,6 +115,10 @@ export const GALLERY_ENTRIES = [
   { id: "access-token-create-limit", title: "Create Personal access token: No expiry at limit" },
   { id: "access-token-created", title: "Copy your new token" },
   { id: "access-token-revoke", title: "Revoke Personal access token" },
+  { id: "add-provider", title: "Add provider" },
+  { id: "bot-model-settings", title: "Bot model settings" },
+  { id: "model-needed-card", title: "ModelNeededCard" },
+  { id: "models-page", title: "Settings · Models" },
   { id: "workspace-share", title: "WorkspaceSharePopover" },
 ] as const satisfies readonly GalleryEntryMeta[];
 

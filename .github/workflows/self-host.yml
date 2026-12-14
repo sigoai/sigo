@@ -18,12 +18,9 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: ./.github/actions/setup
         with:
-          node-version-file: .nvmrc
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+          playwright-cache: "false"
       - run: pnpm turbo run build --filter @sigo/self-host
       - run: pnpm --filter @sigo/self-host pack:self-host "$RUNNER_TEMP/self-host"
       - name: Publish to the self-host branch

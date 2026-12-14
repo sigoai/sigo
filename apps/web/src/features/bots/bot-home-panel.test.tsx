@@ -208,7 +208,6 @@ describe("BotHomePanel Tasks & Materials tabs (SIGO-373)", () => {
         updatingBot={false}
         updatingPolicy={false}
         deletingBot={false}
-        onClose={() => undefined}
         onSelectTask={onSelectTask}
         onOpenProofDiff={onOpenProofDiff}
         onOpenProofMedia={onOpenProofMedia}
@@ -576,7 +575,6 @@ describe("BotHomePanel Materials import (SIGO-644)", () => {
             updatingBot={false}
             updatingPolicy={false}
             deletingBot={false}
-            onClose={() => undefined}
             onSelectTask={() => undefined}
             onSaveDocument={async (kind, content, options) => {
               savedCalls.push({ kind, content, silent: options?.silent });
@@ -671,7 +669,6 @@ describe("BotHomePanel Materials import (SIGO-644)", () => {
           updatingBot={false}
           updatingPolicy={false}
           deletingBot={false}
-          onClose={() => undefined}
           onSelectTask={() => undefined}
           onSaveDocument={onSaveDocument}
           onTogglePause={() => undefined}
@@ -714,7 +711,6 @@ describe("BotHomePanel Materials import (SIGO-644)", () => {
           updatingBot={false}
           updatingPolicy={false}
           deletingBot={false}
-          onClose={() => undefined}
           onSelectTask={() => undefined}
           onSaveDocument={onSaveDocument}
           onTogglePause={() => undefined}

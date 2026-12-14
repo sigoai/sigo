@@ -111,7 +111,15 @@ export function tileForeground(index: 0 | 1 | 2 | 3): ColorToken {
 
 /** Status colors (Needs you / In progress / Done): dots, icons, and short labels, 3:1. */
 export const STATUS_CONTRAST: ContrastRequirement = {
-  on: ["surface-canvas", "surface-card", "surface-ground", "surface-card-dim"],
+  on: [
+    "surface-canvas",
+    "surface-card",
+    "surface-ground",
+    "surface-card-dim",
+    "surface-pane",
+    "surface-pane-dim",
+    "surface-pane-solo",
+  ],
   role: "icon",
 };
 
@@ -161,6 +169,9 @@ export const SURFACE_TOKEN_NAMES = [
   "fg",
   "surface-card",
   "surface-card-dim",
+  "surface-pane",
+  "surface-pane-dim",
+  "surface-pane-solo",
   "surface-card-plain",
   "fg-on-card",
   "surface-popover",
@@ -200,6 +211,9 @@ export const SURFACE_TOKEN_NAMES = [
   "fill-diff-removed",
   "fill-badge",
   "fill-scrim",
+] as const;
+
+export const PALETTE_TOKEN_NAMES = [
   "surface-glass",
   "line-glass",
   "line-glass-highlight",
@@ -257,6 +271,7 @@ export const CONTROL_TOKEN_NAMES = [
   "fill-segment-on",
   "fill-chip",
   "surface-float",
+  "surface-group",
   "fg-disabled",
   "fill-switch-off",
   "fill-switch-on",
@@ -275,6 +290,11 @@ export const CONTROL_TOKEN_NAMES = [
 ] as const;
 
 export type SurfaceColorTokenName = (typeof SURFACE_TOKEN_NAMES)[number];
+export type PaletteColorTokenName = (typeof PALETTE_TOKEN_NAMES)[number];
 export type ControlColorTokenName = (typeof CONTROL_TOKEN_NAMES)[number];
 export type PresenceColorTokenName = (typeof PRESENCE_TOKEN_NAMES)[number];
-export type ColorTokenName = SurfaceColorTokenName | ControlColorTokenName | PresenceColorTokenName;
+export type ColorTokenName =
+  | SurfaceColorTokenName
+  | PaletteColorTokenName
+  | ControlColorTokenName
+  | PresenceColorTokenName;

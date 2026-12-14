@@ -7,7 +7,7 @@ import {
 } from "@sigo/bots/contract";
 import { GitPullRequest, Image, Lock } from "lucide-react";
 
-import { cn } from "../../ui/index.ts";
+import { cn, INSET_GROUP_CLASS, INSET_GROUP_DIVIDER_CLASS } from "../../ui/index.ts";
 import { BotSkillsSection } from "../skills/bot-skills-section.tsx";
 import { useNow } from "../workbench/use-now.ts";
 import { BotMaterialsSection, type SaveBotDocumentFn } from "./bot-materials-section.tsx";
@@ -83,7 +83,7 @@ export function BotHomeMaterialsTab({
           className="flex flex-col gap-1.5"
         >
           <h3 className="m-0 px-1 text-body font-bold text-fg">Delivery evidence</h3>
-          <div className="overflow-hidden rounded-card bg-fill-regular">
+          <div className={INSET_GROUP_CLASS}>
             {deliveryMaterials.map((item, index) => (
               <button
                 key={item.id}
@@ -98,21 +98,21 @@ export function BotHomeMaterialsTab({
                 }}
                 className={cn(
                   "flex h-12 w-full cursor-pointer items-center gap-2.5 border-0 bg-transparent px-3 text-left text-fg transition-colors outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus",
-                  index > 0 && "border-t border-line-hair",
+                  index > 0 && INSET_GROUP_DIVIDER_CLASS,
                 )}
               >
-                <span className="grid size-7 flex-none place-items-center rounded-tile bg-surface-card text-fg-muted">
+                <span className="grid w-4 flex-none place-items-center">
                   {item.kind === "preview" ? (
-                    <Lock aria-hidden="true" className="size-3.5" />
+                    <Lock aria-hidden="true" className="size-3.75 text-accent" />
                   ) : item.kind === "media" ? (
-                    <Image aria-hidden="true" className="size-3.5" />
+                    <Image aria-hidden="true" className="size-3.75 text-fg-muted" />
                   ) : (
-                    <GitPullRequest aria-hidden="true" className="size-3.5" />
+                    <GitPullRequest aria-hidden="true" className="size-3.75 text-status-done" />
                   )}
                 </span>
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate text-body text-fg">{item.title}</span>
-                  <span className="truncate text-caption text-fg-subtle">{item.meta}</span>
+                  <span className="truncate text-label text-fg-subtle">{item.meta}</span>
                 </span>
               </button>
             ))}

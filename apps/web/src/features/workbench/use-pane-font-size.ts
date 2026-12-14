@@ -6,7 +6,6 @@ import {
   removeViewportPreference,
   saveViewportPreference,
 } from "../settings/viewport-preferences.ts";
-import { useShortcut } from "./shortcuts.ts";
 
 export interface PaneFontSize {
   size: number | undefined;
@@ -16,10 +15,11 @@ export interface PaneFontSize {
   change(size: number | undefined): void;
   increase: () => false | void;
   decrease: () => false | void;
+  reset: () => false | void;
 }
 
 /** Remounted by WorkbenchPane when the pane identifier changes, preserving local overrides for the same pane. */
-export function usePaneFontSize(fontKey: string, registered: boolean): PaneFontSize {
+export function usePaneFontSize(fontKey: string): PaneFontSize {
   const defaultSize = useAppearance().terminalFontSize;
   const [size, setSize] = useState(() => {
     const stored = readViewportPreference(fontKey, -1);
@@ -59,9 +59,5 @@ export function usePaneFontSize(fontKey: string, registered: boolean): PaneFontS
     change(undefined);
   }
 
-  const scope = { registered, target: fontKey };
-  useShortcut("font-increase", increase, { ...scope, available: canIncrease });
-  useShortcut("font-decrease", decrease, { ...scope, available: canDecrease });
-  useShortcut("font-reset", reset, { ...scope, available: size !== undefined });
-  return { size, defaultSize, canIncrease, canDecrease, change, increase, decrease };
+  return { size, defaultSize, canIncrease, canDecrease, change, increase, decrease, reset };
 }
