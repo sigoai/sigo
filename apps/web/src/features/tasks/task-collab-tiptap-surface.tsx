@@ -6,6 +6,7 @@ import { EditorContent, useEditor } from "@tiptap/react";
 import { AlertTriangle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import { TableControlsToolbar, withCollabBlockViews } from "../documents/collab-block-views.tsx";
 import { uploadWorkspaceAttachment, validateAttachmentFile } from "./task-attachments.ts";
 import {
   extractImageFiles,
@@ -14,11 +15,7 @@ import {
   sizeLimitWarningFor,
   textEncoder,
 } from "./task-collab-description-helpers.ts";
-import {
-  TaskAttachmentUploadCard,
-  withAuthenticatedCollabImages,
-  type PendingAttachmentUpload,
-} from "./task-collab-image.tsx";
+import { TaskAttachmentUploadCard, type PendingAttachmentUpload } from "./task-collab-image.tsx";
 import {
   applySlashBlockItem,
   filterSlashBlockItems,
@@ -60,6 +57,7 @@ export function CollabTiptapSurface({
     initialSlashOpen ? { from: 0, to: 0, query: "" } : null,
   );
   const [slashSelectedIndex, setSlashSelectedIndex] = useState(0);
+  const [inTable, setInTable] = useState(false);
   const [slashPosition, setSlashPosition] = useState<{
     readonly top: number;
     readonly left: number;
@@ -127,6 +125,7 @@ export function CollabTiptapSurface({
   }
 
   function syncSlashMenu(editor: Editor) {
+    setInTable(!readOnly && editor.isActive("table"));
     if (readOnly) {
       setSlashCommand(null);
       slashStateRef.current = null;
@@ -273,7 +272,7 @@ export function CollabTiptapSurface({
     immediatelyRender: false,
     ...(isBrief && !readOnly && { autofocus: "start" as const }),
     extensions: [
-      ...withAuthenticatedCollabImages(createCollabExtensions(), {
+      ...withCollabBlockViews(createCollabExtensions(), {
         serviceOrigin,
         getToken,
       }),
@@ -356,6 +355,8 @@ export function CollabTiptapSurface({
           </button>
         </div>
       )}
+
+      {inTable && <TableControlsToolbar editor={editor} readOnly={readOnly} />}
 
       <div
         className="sigo-collab-editor"

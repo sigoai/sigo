@@ -1,14 +1,7 @@
-import {
-  Extension,
-  getSchema,
-  type AnyExtension,
-  type JSONContent,
-  type MarkdownToken,
-} from "@tiptap/core";
+import { getSchema, type AnyExtension, type JSONContent } from "@tiptap/core";
 import { Blockquote } from "@tiptap/extension-blockquote";
 import { Bold } from "@tiptap/extension-bold";
 import { Code } from "@tiptap/extension-code";
-import { CodeBlock } from "@tiptap/extension-code-block";
 import { Document } from "@tiptap/extension-document";
 import { HardBreak } from "@tiptap/extension-hard-break";
 import { Heading } from "@tiptap/extension-heading";
@@ -24,11 +17,16 @@ import { Markdown, MarkdownManager } from "@tiptap/markdown";
 import type { Schema } from "@tiptap/pm/model";
 import { prosemirrorJSONToYXmlFragment, yXmlFragmentToProsemirrorJSON } from "@tiptap/y-tiptap";
 import * as Y from "yjs";
-import { z } from "zod";
 
 import { createCollabUniqueIdExtension } from "./block-id-extension.ts";
 import { ensureJsonBlockIds } from "./block-ids.ts";
+import { formatDocAsBotMarkdown } from "./bot-markdown.ts";
+import { Callout } from "./callout-extension.ts";
+import { createCollabPasteExtension } from "./paste-preservation.ts";
+import { SigoCodeBlock, UnsupportedHtmlMarkdownFallback } from "./schema-blocks.ts";
 import { isWithinCollabSizeLimit } from "./schema-routes.ts";
+import { createCollabTableExtensions } from "./table-extension.ts";
+import { Toggle, ToggleSummary } from "./toggle-extension.ts";
 
 // Shared rich-text collaboration schema, route contracts, and DOM-free markdown <-> Yjs conversions (ADR-0060).
 // Both the Web/Desktop Tiptap editor and the `CollabRoom` Durable Object import their extension list from here.
@@ -63,145 +61,26 @@ export const COLLAB_ATTACHMENT_ALLOWED_MIME_TYPES: readonly [
   "image/avif",
 ] = ["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif"];
 
-export type WorkspaceAttachmentRouteMatch =
-  | {
-      readonly workspaceId: string;
-      readonly mode: "upload";
-    }
-  | {
-      readonly workspaceId: string;
-      readonly attachmentId: string;
-      readonly mode: "get";
-    };
-
-export const workspaceAttachmentUploadResponseSchema: z.ZodObject<{
-  id: z.ZodString;
-  workspaceId: z.ZodString;
-  url: z.ZodString;
-  contentType: z.ZodString;
-  byteLength: z.ZodNumber;
-  filename: z.ZodString;
-}> = z.object({
-  id: z.string().min(1),
-  workspaceId: z.string().min(1),
-  url: z.string().min(1),
-  contentType: z.string().min(1),
-  byteLength: z.number().int().positive(),
-  filename: z.string().min(1),
-});
-export type WorkspaceAttachmentUploadResponse = z.infer<
-  typeof workspaceAttachmentUploadResponseSchema
->;
-
-export const collabEntityTypeSchema: z.ZodEnum<{
-  task: "task";
-  document: "document";
-  project: "project";
-}> = z.enum(["task", "document", "project"]);
-export type CollabEntityType = z.infer<typeof collabEntityTypeSchema>;
-
-export const collabBodyKindSchema: z.ZodEnum<{
-  description: "description";
-  body: "body";
-  brief: "brief";
-}> = z.enum(["description", "body", "brief"]);
-export type CollabBodyKind = z.infer<typeof collabBodyKindSchema>;
-
-export interface ParsedCollabRoomId {
-  readonly entityType: CollabEntityType;
-  readonly bodyKind: CollabBodyKind;
-  readonly entityId: string;
-}
-
-export interface ParsedCollabRoomObjectName {
-  readonly workspaceId: string;
-  readonly roomId: string;
-}
-
-export type CollabRoomRouteMatch =
-  | {
-      readonly workspaceId: string;
-      readonly roomId: string;
-      readonly mode: "ws" | "document";
-    }
-  | {
-      readonly workspaceId: string;
-      readonly roomId: string;
-      readonly mode: "list_revisions";
-    }
-  | {
-      readonly workspaceId: string;
-      readonly roomId: string;
-      readonly mode: "get_revision";
-      readonly revisionId: string;
-    }
-  | {
-      readonly workspaceId: string;
-      readonly roomId: string;
-      readonly mode: "restore_revision";
-      readonly revisionId: string;
-    };
-
-export const collabRevisionSummarySchema: z.ZodObject<{
-  id: z.ZodString;
-  roomId: z.ZodString;
-  entityType: z.ZodString;
-  entityId: z.ZodString;
-  revisionNumber: z.ZodNumber;
-  byteLength: z.ZodNumber;
-  editorAccountIds: z.ZodArray<z.ZodString>;
-  editorNames: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
-  createdAt: z.ZodNumber;
-}> = z.object({
-  id: z.string().min(1),
-  roomId: z.string().min(1),
-  entityType: z.string().min(1),
-  entityId: z.string().min(1),
-  revisionNumber: z.number().int().positive(),
-  byteLength: z.number().int().nonnegative(),
-  editorAccountIds: z.array(z.string()),
-  editorNames: z.record(z.string(), z.string()).optional(),
-  createdAt: z.number().int(),
-});
-export type CollabRevisionSummary = z.infer<typeof collabRevisionSummarySchema>;
-
-export const collabRevisionDetailSchema: z.ZodObject<{
-  id: z.ZodString;
-  roomId: z.ZodString;
-  entityType: z.ZodString;
-  entityId: z.ZodString;
-  revisionNumber: z.ZodNumber;
-  byteLength: z.ZodNumber;
-  editorAccountIds: z.ZodArray<z.ZodString>;
-  editorNames: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
-  createdAt: z.ZodNumber;
-  markdown: z.ZodString;
-}> = collabRevisionSummarySchema.extend({
-  markdown: z.string(),
-});
-export type CollabRevisionDetail = z.infer<typeof collabRevisionDetailSchema>;
-
-/**
- * Preserves unsupported block markdown syntax (for example GFM tables) as plain-text paragraphs
- * rather than dropping tokens that have no dedicated node in the shared schema (ADR-0060).
- */
-const UnsupportedTableMarkdownFallback = Extension.create({
-  name: "sigoUnsupportedTableFallback",
-  markdownTokenName: "table",
-  parseMarkdown(token: MarkdownToken) {
-    const raw = (token.raw ?? "").trim();
-    if (!raw) return [];
-    const lines = raw.split(/\r?\n/).filter((line) => line.trim().length > 0);
-    return lines.map((line) => ({
-      type: "paragraph",
-      content: [{ type: "text", text: line }],
-    }));
-  },
-});
+export {
+  collabBodyKindSchema,
+  collabEntityTypeSchema,
+  collabRevisionDetailSchema,
+  collabRevisionSummarySchema,
+  workspaceAttachmentUploadResponseSchema,
+  type CollabBodyKind,
+  type CollabEntityType,
+  type CollabRevisionDetail,
+  type CollabRevisionSummary,
+  type CollabRoomRouteMatch,
+  type ParsedCollabRoomId,
+  type ParsedCollabRoomObjectName,
+  type WorkspaceAttachmentRouteMatch,
+  type WorkspaceAttachmentUploadResponse,
+} from "./schema-types.ts";
 
 /**
  * Creates the single shared Tiptap extension list used by both the client rich-text editor
- * and `CollabRoom` on the server (ADR-0060).
+ * and `CollabRoom` on the server (ADR-0060, ADR-0069).
  */
 export function createCollabExtensions(): AnyExtension[] {
   return [
@@ -220,12 +99,17 @@ export function createCollabExtensions(): AnyExtension[] {
     ListItem,
     TaskList,
     TaskItem.configure({ nested: true }),
-    CodeBlock,
+    Toggle,
+    ToggleSummary,
+    SigoCodeBlock,
     Blockquote,
+    Callout,
     Link.configure({ openOnClick: false }),
     Image,
+    ...createCollabTableExtensions(),
     createCollabUniqueIdExtension(),
-    UnsupportedTableMarkdownFallback,
+    createCollabPasteExtension(markdownToProseMirrorJson),
+    UnsupportedHtmlMarkdownFallback,
     Markdown,
   ];
 }
@@ -372,6 +256,39 @@ export function yjsStateToMarkdown(
   }
 }
 
+/** Serializes ProseMirror JSON to Bot-facing GFM Markdown with `<!-- block:<blockId> -->` headers. */
+export function docToBotMarkdown(doc: JSONContent): string {
+  return formatDocAsBotMarkdown(doc, (block) =>
+    proseMirrorJsonToMarkdown({ type: "doc", content: [block] }),
+  );
+}
+
+/** Reads a live `Y.Doc` fragment and renders Bot-facing GFM Markdown with `<!-- block:<blockId> -->`. */
+export function yDocToBotMarkdown(doc: Y.Doc, field: string = COLLAB_XML_FRAGMENT_NAME): string {
+  const fragment = doc.getXmlFragment(field);
+  if (fragment.length === 0) return "";
+  const json = yXmlFragmentToProsemirrorJSON(fragment) as JSONContent;
+  return docToBotMarkdown(json);
+}
+
+/** Reads an encoded Yjs state update and renders Bot-facing GFM Markdown with `<!-- block:<blockId> -->`. */
+export function yjsStateToBotMarkdown(
+  state: Uint8Array,
+  field: string = COLLAB_XML_FRAGMENT_NAME,
+): string {
+  const doc = new Y.Doc();
+  try {
+    if (state.byteLength > 0) {
+      Y.applyUpdate(doc, state);
+    }
+    return yDocToBotMarkdown(doc, field);
+  } finally {
+    doc.destroy();
+  }
+}
+
+export { sanitizePastedHtml, shouldParsePastedMarkdown } from "./paste-preservation.ts";
+
 export {
   COLLAB_COMPACTION_IDLE_MS,
   COLLAB_COMPACTION_THRESHOLD_BYTES,
@@ -385,6 +302,29 @@ export {
   type CollabRoomStats,
   type CollabWireMessage,
 } from "./generation-contract.ts";
+
+export {
+  COLLAB_CALLOUT_VARIANTS,
+  Callout,
+  normalizeCalloutVariant,
+  type CalloutOptions,
+  type CollabCalloutVariant,
+} from "./callout-extension.ts";
+
+export {
+  SigoTable,
+  SigoTableCell,
+  SigoTableHeader,
+  SigoTableRow,
+  createCollabTableExtensions,
+} from "./table-extension.ts";
+
+export {
+  Toggle,
+  ToggleSummary,
+  type ToggleOptions,
+  type ToggleSummaryOptions,
+} from "./toggle-extension.ts";
 
 export {
   COLLAB_BLOCK_ID_ATTRIBUTE,

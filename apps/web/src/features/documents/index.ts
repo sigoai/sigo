@@ -19,3 +19,26 @@ export {
   type DocumentPresenceEntry,
   type JoinOrderPresencePalette,
 } from "./document-presence.ts";
+export {
+  TableControlsToolbar,
+  withCollabBlockViews,
+  type TableControlsToolbarProps,
+} from "./collab-block-views.tsx";
+export {
+  CODE_BLOCK_LANGUAGE_OPTIONS,
+  collabCodeHighlightPluginKey,
+  createCollabCodeHighlightPlugin,
+} from "./collab-code-highlight.ts";
+export {
+  DOCUMENT_SLASH_GROUPS,
+  DOCUMENT_SLASH_ITEMS,
+  DocumentSlashMenu,
+  applyDocumentSlashItem,
+  filterDocumentSlashItems,
+  findDocumentSlashCommand,
+  type ActiveDocumentSlashCommand,
+  type DocumentSlashBlockId,
+  type DocumentSlashGroup,
+  type DocumentSlashItem,
+  type DocumentSlashMenuProps,
+} from "./document-slash-menu.tsx";

@@ -25,8 +25,10 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | state=empty / editing, platform=desktop | desktop | partial | 1 |
 | state=empty / editing, platform=web | web | partial | 1 |
-| state=slash / mention / tree-menu / offline / sync-error / save-error / trash / backlinks / comments / history / suggestion / info, platform=desktop | desktop | not-started | 0 |
-| state=slash / mention / tree-menu / offline / sync-error / save-error / trash / backlinks / comments / history / suggestion / info, platform=web | web | not-started | 0 |
+| state=slash, platform=desktop | desktop | partial | 1 |
+| state=slash, platform=web | web | partial | 1 |
+| state=mention / tree-menu / offline / sync-error / save-error / trash / backlinks / comments / history / suggestion / info, platform=desktop | desktop | not-started | 0 |
+| state=mention / tree-menu / offline / sync-error / save-error / trash / backlinks / comments / history / suggestion / info, platform=web | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskWorkspaceDocuments` into `docs/design/export/DeskWorkspaceDocuments/`, 2×, not committed):
 
@@ -42,6 +44,8 @@ State screenshots (run `pnpm design:render DeskWorkspaceDocuments` into `docs/de
 | platform=web, state=editing | light | `DeskWorkspaceDocuments/platform-web__state-editing.light.png` |
 | platform=desktop, state=slash | dark | `DeskWorkspaceDocuments/platform-desktop__state-slash.dark.png` |
 | platform=desktop, state=slash | light | `DeskWorkspaceDocuments/platform-desktop__state-slash.light.png` |
+| platform=web, state=slash | dark | `DeskWorkspaceDocuments/platform-web__state-slash.dark.png` |
+| platform=web, state=slash | light | `DeskWorkspaceDocuments/platform-web__state-slash.light.png` |
 | platform=desktop, state=mention | dark | `DeskWorkspaceDocuments/platform-desktop__state-mention.dark.png` |
 | platform=desktop, state=mention | light | `DeskWorkspaceDocuments/platform-desktop__state-mention.light.png` |
 | platform=desktop, state=tree-menu | dark | `DeskWorkspaceDocuments/platform-desktop__state-tree-menu.dark.png` |
@@ -64,8 +68,6 @@ State screenshots (run `pnpm design:render DeskWorkspaceDocuments` into `docs/de
 | platform=desktop, state=suggestion | light | `DeskWorkspaceDocuments/platform-desktop__state-suggestion.light.png` |
 | platform=desktop, state=info | dark | `DeskWorkspaceDocuments/platform-desktop__state-info.dark.png` |
 | platform=desktop, state=info | light | `DeskWorkspaceDocuments/platform-desktop__state-info.light.png` |
-| platform=web, state=slash | dark | `DeskWorkspaceDocuments/platform-web__state-slash.dark.png` |
-| platform=web, state=slash | light | `DeskWorkspaceDocuments/platform-web__state-slash.light.png` |
 | platform=web, state=mention | dark | `DeskWorkspaceDocuments/platform-web__state-mention.dark.png` |
 | platform=web, state=mention | light | `DeskWorkspaceDocuments/platform-web__state-mention.light.png` |
 | platform=web, state=tree-menu | dark | `DeskWorkspaceDocuments/platform-web__state-tree-menu.dark.png` |

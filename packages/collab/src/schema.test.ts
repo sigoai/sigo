@@ -225,7 +225,7 @@ describe("@sigo/collab/schema", () => {
       expect(yjsStateToMarkdown(markdownToYjsState("   \n\n  "))).toBe("");
     });
 
-    it("preserves unsupported markdown syntax (GFM tables, raw HTML blocks, footnotes) as plain text without dropping content", () => {
+    it("parses GFM tables natively and preserves unsupported markdown syntax (raw HTML blocks, embeds, footnotes) as plain text without dropping content", () => {
       const source = [
         "Intro paragraph",
         "",
@@ -235,12 +235,15 @@ describe("@sigo/collab/schema", () => {
         "",
         '<custom-widget data-id="7">Widget body</custom-widget>',
         "",
+        '<iframe src="https://example.com/embed" title="Embedded chart"></iframe>',
+        "",
         "Note with footnote[^1].",
         "",
         "[^1]: Footnote explanation text.",
       ].join("\n");
 
       const json = markdownToProseMirrorJson(source);
+      expect(json.content?.some((node) => node.type === "table")).toBe(true);
       const viaJson = proseMirrorJsonToMarkdown(json);
       const viaYjs = yjsStateToMarkdown(markdownToYjsState(source));
 
@@ -251,6 +254,7 @@ describe("@sigo/collab/schema", () => {
       expect(viaYjs).toContain("Alpha");
       expect(viaYjs).toContain("Beta");
       expect(viaYjs).toContain("Widget body");
+      expect(viaYjs).toContain("Embedded chart");
       expect(viaYjs).toContain("Footnote explanation text.");
     });
 

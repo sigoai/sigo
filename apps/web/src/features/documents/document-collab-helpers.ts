@@ -4,8 +4,13 @@ import type { DecorationAttrs } from "@tiptap/pm/view";
 
 import { uploadWorkspaceAttachment, validateAttachmentFile } from "../tasks/task-attachments.ts";
 import type { PendingAttachmentUpload } from "../tasks/task-collab-image.tsx";
-import type { ActiveSlashCommand, SlashBlockItem } from "../tasks/task-slash-menu.tsx";
 import { presenceKeyForUser, type JoinOrderPresencePalette } from "./document-presence.ts";
+import {
+  filterDocumentSlashItems,
+  findDocumentSlashCommand,
+  type ActiveDocumentSlashCommand,
+  type DocumentSlashItem,
+} from "./document-slash-menu.tsx";
 
 // Caret/selection DOM renderers and attachment upload orchestration for Document collaborative editing (Decision 0077).
 
@@ -97,9 +102,25 @@ export function renderDocumentPresenceCaret(
 }
 
 export interface DocumentSlashState {
-  readonly command: ActiveSlashCommand;
-  readonly items: readonly SlashBlockItem[];
+  readonly command: ActiveDocumentSlashCommand;
+  readonly items: readonly DocumentSlashItem[];
   readonly selectedIndex: number;
+}
+
+export function resolveDocumentSlashState(
+  editor: Editor,
+  readOnly: boolean,
+  previous: DocumentSlashState | null,
+  dismissedFrom: number | null,
+): { readonly next: DocumentSlashState | null; readonly resetDismissed: boolean } {
+  const found = readOnly ? null : findDocumentSlashCommand(editor);
+  if (!found) return { next: null, resetDismissed: true };
+  if (dismissedFrom === found.from) return { next: null, resetDismissed: false };
+  const items = filterDocumentSlashItems(found.query);
+  if (items.length === 0) return { next: null, resetDismissed: false };
+  const selectedIndex =
+    previous?.command.from === found.from ? Math.min(previous.selectedIndex, items.length - 1) : 0;
+  return { next: { command: found, items, selectedIndex }, resetDismissed: false };
 }
 
 export function handleDocumentSlashKeyDown(
@@ -108,7 +129,7 @@ export function handleDocumentSlashKeyDown(
   readOnly: boolean,
   actions: {
     readonly onMoveIndex: (next: number) => void;
-    readonly onSelect: (command: ActiveSlashCommand, item: SlashBlockItem) => void;
+    readonly onSelect: (command: ActiveDocumentSlashCommand, item: DocumentSlashItem) => void;
     readonly onDismiss: () => void;
   },
 ): boolean {

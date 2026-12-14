@@ -8,12 +8,9 @@ import { Placeholder } from "@tiptap/extensions";
 import { EditorContent, useEditor } from "@tiptap/react";
 import { useEffect, useRef, useState } from "react";
 
+import { withCollabBlockViews } from "../documents/collab-block-views.tsx";
 import { uploadWorkspaceAttachment, validateAttachmentFile } from "./task-attachments.ts";
-import {
-  TaskAttachmentUploadCard,
-  withAuthenticatedCollabImages,
-  type PendingAttachmentUpload,
-} from "./task-collab-image.tsx";
+import { TaskAttachmentUploadCard, type PendingAttachmentUpload } from "./task-collab-image.tsx";
 import {
   applySlashBlockItem,
   filterSlashBlockItems,
@@ -165,7 +162,7 @@ export function TaskRichDescriptionInput({
     ...(autoFocus && { autofocus: "start" as const }),
     ...(value.trim().length > 0 && { content: markdownToProseMirrorJson(value) }),
     extensions: [
-      ...withAuthenticatedCollabImages(createCollabExtensions(), {
+      ...withCollabBlockViews(createCollabExtensions(), {
         serviceOrigin,
         getToken,
       }),
