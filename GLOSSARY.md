@@ -427,8 +427,16 @@ Facts, preferences, and project conventions maintained per bot in `MEMORY.md`, s
 _Avoid_: Owner profile, shared profile
 
 **Bot model**:
-The model a Bot thinks with, chosen per Bot: a coding plan, an API key, or a custom endpoint. A new Bot starts with the best ready coding plan on its environment. Routines use the same model unless the owner picks another ([ADR-0057](./docs/adr/0057-bots-answer-only-with-a-real-model.md)).
-_Avoid_: Brain slot (in UI), provider
+The model a Bot thinks with, chosen per Bot: a coding plan, or a model from a model provider connected on the Bot's environment. A new Bot starts with the best ready coding plan on its environment. Routines use the same model unless the owner picks another ([ADR-0057](./docs/adr/0057-bots-answer-only-with-a-real-model.md), [ADR-0070](./docs/adr/0070-model-providers-and-verified-api-keys.md)).
+_Avoid_: Brain slot (in UI)
+
+**Model provider**:
+A company or endpoint that serves models through an API, such as Anthropic, OpenAI, Google Gemini, OpenRouter, DeepSeek, Kimi, or a custom endpoint. A person connects a model provider on a computer by adding its API key; `Provider` is the UI word ([ADR-0070](./docs/adr/0070-model-providers-and-verified-api-keys.md)).
+_Avoid_: Vendor, backend
+
+**Model credential**:
+A model provider's API key saved on one environment after the provider accepted it, never leaving that environment. It does not fix a model: each Bot picks its model separately. Shown in UI as `API key`, never in full, only its last four characters ([ADR-0070](./docs/adr/0070-model-providers-and-verified-api-keys.md)).
+_Avoid_: Credential (in UI), key slot
 
 **Coding plan**:
 A person's vendor coding subscription, such as Claude Code, Codex, or Antigravity, used as a Bot model through that vendor's agent installed and signed in on the Bot's environment.

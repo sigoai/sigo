@@ -3,7 +3,7 @@
 # Desktop · Bot session (DeskBotChat)
 
 - Source: [DeskBotChat.dc.html](../DeskBotChat.dc.html)
-- Source hash: `sha256:7d915e8a6e9c6756`
+- Source hash: `sha256:0b8f8cf142793de4`
 - Page title: Desktop · Bot session
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -19,7 +19,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `platform` | enum | desktop / web | "desktop" |
 | `panel` | enum | closed / tasks / library / settings | "closed" |
 | `env` | enum | online / localOffline / quotaExhausted | "online" |
-| `model` | enum | ready / noModel / notFound / signIn / limitReached / keyRejected | "ready" |
+| `model` | enum | ready / keyReady / noModel / notFound / signIn / limitReached / keyRejected | "ready" |
 | `turn` | enum | normal / modelError / interrupted | "normal" |
 | `failure` | enum | none / incompatible / invalid / missing / offline / connection | "none" |
 
@@ -34,9 +34,9 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desktop, panel=closed, env=localOffline / quotaExhausted | desktop | implemented | 0 |
 | platform=web, panel=tasks, env=online | web | implemented | 2 |
 | platform=desktop, panel=closed, env=online, model=noModel / notFound / signIn / limitReached / keyRejected | desktop | implemented | 0 |
-| platform=desktop, panel=settings, env=online, model=ready / noModel / notFound / signIn / limitReached / keyRejected | desktop | implemented | 1 |
+| platform=desktop, panel=settings, env=online, model=ready / keyReady / noModel / notFound / signIn / limitReached / keyRejected | desktop | partial | 1 |
 | platform=desktop, panel=closed, env=online, turn=modelError / interrupted | desktop | not-started | 0 |
-| platform=web, panel=settings, env=online, model=signIn | web | implemented | 1 |
+| platform=web, panel=settings, env=online, model=signIn | web | partial | 1 |
 
 State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export/DeskBotChat/`, 2×, not committed):
 
@@ -86,6 +86,8 @@ State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export
 | platform=desktop, panel=closed, env=online, model=keyRejected | light | `DeskBotChat/platform-desktop__panel-closed__env-online__model-keyRejected.light.png` |
 | platform=desktop, panel=settings, env=online, model=ready | dark | `DeskBotChat/platform-desktop__panel-settings__env-online__model-ready.dark.png` |
 | platform=desktop, panel=settings, env=online, model=ready | light | `DeskBotChat/platform-desktop__panel-settings__env-online__model-ready.light.png` |
+| platform=desktop, panel=settings, env=online, model=keyReady | dark | `DeskBotChat/platform-desktop__panel-settings__env-online__model-keyReady.dark.png` |
+| platform=desktop, panel=settings, env=online, model=keyReady | light | `DeskBotChat/platform-desktop__panel-settings__env-online__model-keyReady.light.png` |
 | platform=desktop, panel=settings, env=online, model=noModel | dark | `DeskBotChat/platform-desktop__panel-settings__env-online__model-noModel.dark.png` |
 | platform=desktop, panel=settings, env=online, model=noModel | light | `DeskBotChat/platform-desktop__panel-settings__env-online__model-noModel.light.png` |
 | platform=desktop, panel=settings, env=online, model=notFound | dark | `DeskBotChat/platform-desktop__panel-settings__env-online__model-notFound.dark.png` |
@@ -203,25 +205,33 @@ Only semantic elements, control flow (if / each) and component references are ke
           - h2 “Settings”
           - section aria-label=“Bot model”
             - h3 “Bot model”
-            - div role=“radiogroup” aria-label=“Bot model type”
-              - each `{{modes}}` as `m`
-                - button role=“radio” aria-checked=“{{m.on}}” type=“button” “{{m.label}}”
-            - if `{{isPlanMode}}`
-              - if `{{hasPlanLead}}`
-                - p “No coding plan is ready on the cloud computer yet. Sign in to one below, or use an API key.”
-              - div role=“radiogroup” aria-label=“Coding plan”
-                - each `{{plans}}` as `c`
-                  - span role=“radio” aria-label=“{{c.name}}” aria-checked=“{{c.on}}”
-                  - “{{c.name}}”
-                  - “{{c.status}}”
-                  - if `{{c.hasAction}}`
-                    - button type=“button” “{{c.action}}”
-            - if `{{isKeyMode}}`
-              - “A”
-              - “Anthropic”
-              - “claude-sonnet-4-5 · sk-ant-…4f2a”
-              - “Key rejected”
-              - button type=“button” “Replace key”
+            - if `{{hasPlanLead}}`
+              - p “Nothing on the cloud computer can answer yet. Sign in to a coding plan, or add a provider with your API key.”
+            - div role=“radiogroup” aria-label=“Bot model”
+              - p “Coding plans”
+              - each `{{plans}}` as `c`
+                - span role=“radio” aria-label=“{{c.name}}” aria-checked=“{{c.on}}”
+                - “{{c.name}}”
+                - “{{c.status}}”
+                - if `{{c.hasAction}}`
+                  - button type=“button” “{{c.action}}”
+              - p “API keys”
+              - each `{{keys}}` as `k`
+                - span role=“radio” aria-label=“{{k.name}}” aria-checked=“{{k.on}}”
+                - span role=“img” aria-label=“{{k.name}}”
+                  - svg
+                - “{{k.name}}”
+                - “{{k.status}}”
+                - if `{{k.hasAction}}`
+                  - button type=“button” “{{k.action}}”
+                - if `{{k.showPicker}}`
+                  - “Model”
+                  - button aria-label=“Model” type=“button”
+                    - “{{k.model}}”
+                    - svg
+              - button type=“button”
+                - svg
+                - “Add provider”
             - p “{{modelFootnote}}”
           - section aria-label=“Runtime environment”
             - h3 “Runtime environment”
@@ -314,14 +324,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “12 min of cloud computer left today”
 - “Settings”
 - “Bot model”
-- “Bot model type”
-- “No coding plan is ready on the cloud computer yet. Sign in to one below, or use an API key.”
-- “Coding plan”
-- “A”
-- “Anthropic”
-- “claude-sonnet-4-5 · sk-ant-…4f2a”
-- “Key rejected”
-- “Replace key”
+- “Nothing on the cloud computer can answer yet. Sign in to a coding plan, or add a provider with your API key.”
+- “Coding plans”
+- “API keys”
+- “Model”
+- “Add provider”
 - “Runtime environment”
 - “Cloud computer”
 - “Move…”
@@ -352,7 +359,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Key rejected”
 - “Choose another model”
 - “Iris has no model yet”
-- “No coding plan is ready on the cloud computer. Sign in to one, or add an API key, and Iris can answer.”
+- “Nothing on the cloud computer can answer yet. Sign in to a coding plan, or add a provider with your API key, and Iris can answer.”
 - “Open model settings”
 - “Codex is not installed on the cloud computer”
 - “Install it, then come back. Sigo notices on its own; there is nothing to rescan.”
@@ -371,6 +378,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Claude Code”
 - “Codex”
 - “Antigravity”
+- “M0 24L9.567 0h5.488l9.568 24h-5.36l-1.952-5.04H7.295L5.343 24H0Zm9.023-9.504h6.56L12.303 6.064l-3.28 8.432ZM29.039 24L19.471 0h5.248l9.568 24h-5.248Z”
+- “Anthropic”
+- “Key rejected · ••••4f2a”
+- “API key ••••4f2a · verified Dec 12”
+- “Claude Sonnet 5.5”
 - “MacBook offline · 2 events queued”
 - “Paused · cloud time used up today”
 - “Local · offline”
@@ -378,10 +390,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Cloud computer”
 - “Tasks”
 - “Library”
-- “Coding plan”
-- “API key”
-- “Custom endpoint”
-- “Checked on the cloud computer just now. Routines use the same model.”
+- “Coding plans checked on the cloud computer just now. API keys stay on that computer. Routines use the same model.”
 - “Needs you”
 - “ZIO-41”
 - “Fix Safari pay click”

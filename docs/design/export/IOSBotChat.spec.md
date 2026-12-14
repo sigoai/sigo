@@ -3,7 +3,7 @@
 # iOS · Bot session (IOSBotChat)
 
 - Source: [IOSBotChat.dc.html](../IOSBotChat.dc.html)
-- Source hash: `sha256:c9b620764657232e`
+- Source hash: `sha256:49c3b81a05642049`
 - Page title: iOS · Bot conversation
 - Group: iOS
 - Preview size: 390 × 844
@@ -19,7 +19,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `page` | enum | chat / card | "chat" |
 | `sheet` | enum | none / half / full / settings | "none" |
 | `voice` | enum | idle / recording / transcribed | "idle" |
-| `model` | enum | ready / noModel / notFound / signIn / limitReached / keyRejected | "ready" |
+| `model` | enum | ready / keyReady / noModel / notFound / signIn / limitReached / keyRejected | "ready" |
 | `turn` | enum | normal / modelError / interrupted | "normal" |
 | `scroll` | enum | top / scrolled | "top" |
 | `failure` | enum | none / incompatible / invalid / missing / offline / connection | "none" |
@@ -33,7 +33,7 @@ Manifest records (`docs/design/manifest.json`):
 | page=chat, sheet=none, voice=recording / transcribed, scroll=top | ios | partial | 0 |
 | page=card, scroll=top | ios | partial | 0 |
 | page=chat, sheet=none, voice=idle, model=noModel / notFound / signIn / limitReached / keyRejected, scroll=top | ios | implemented | 0 |
-| page=chat, sheet=settings, voice=idle, model=ready / noModel / signIn / keyRejected, scroll=top | ios | implemented | 0 |
+| page=chat, sheet=settings, voice=idle, model=ready / keyReady / noModel / signIn / keyRejected, scroll=top | ios | partial | 0 |
 | page=chat, sheet=none, voice=idle, turn=modelError / interrupted, scroll=top | ios | not-started | 0 |
 | page=chat / card, scroll=scrolled | ios | partial | 1 |
 
@@ -75,6 +75,8 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 | page=chat, sheet=none, voice=idle, model=keyRejected, scroll=top | light | `IOSBotChat/page-chat__sheet-none__voice-idle__model-keyRejected__scroll-top.light.png` |
 | page=chat, sheet=settings, voice=idle, model=ready, scroll=top | dark | `IOSBotChat/page-chat__sheet-settings__voice-idle__model-ready__scroll-top.dark.png` |
 | page=chat, sheet=settings, voice=idle, model=ready, scroll=top | light | `IOSBotChat/page-chat__sheet-settings__voice-idle__model-ready__scroll-top.light.png` |
+| page=chat, sheet=settings, voice=idle, model=keyReady, scroll=top | dark | `IOSBotChat/page-chat__sheet-settings__voice-idle__model-keyReady__scroll-top.dark.png` |
+| page=chat, sheet=settings, voice=idle, model=keyReady, scroll=top | light | `IOSBotChat/page-chat__sheet-settings__voice-idle__model-keyReady__scroll-top.light.png` |
 | page=chat, sheet=settings, voice=idle, model=noModel, scroll=top | dark | `IOSBotChat/page-chat__sheet-settings__voice-idle__model-noModel__scroll-top.dark.png` |
 | page=chat, sheet=settings, voice=idle, model=noModel, scroll=top | light | `IOSBotChat/page-chat__sheet-settings__voice-idle__model-noModel__scroll-top.light.png` |
 | page=chat, sheet=settings, voice=idle, model=signIn, scroll=top | dark | `IOSBotChat/page-chat__sheet-settings__voice-idle__model-signIn__scroll-top.dark.png` |
@@ -168,25 +170,34 @@ Only semantic elements, control flow (if / each) and component references are ke
       - if `{{isSettingsSheet}}`
         - section aria-label=“Bot model”
           - h3 “Bot model”
-          - div role=“radiogroup” aria-label=“Bot model type”
-            - each `{{modes}}` as `m`
-              - button role=“radio” aria-checked=“{{m.on}}” type=“button” “{{m.label}}”
           - if `{{hasPlanLead}}`
-            - p “No coding plan is ready on the cloud computer yet. Sign in to one below, or use an API key.”
-          - if `{{isPlanMode}}`
-            - div role=“radiogroup” aria-label=“Coding plan”
-              - each `{{plans}}` as `c`
-                - span role=“radio” aria-label=“{{c.name}}” aria-checked=“{{c.on}}”
-                - “{{c.name}}”
-                - “{{c.status}}”
-                - if `{{c.hasAction}}`
-                  - button type=“button” “{{c.action}}”
-          - if `{{isKeyMode}}`
-            - “Anthropic”
-            - “claude-sonnet-4-5 · sk-ant-…4f2a”
-            - “Key rejected”
-            - button type=“button” “Replace key”
-          - p “Checked on the cloud computer just now. Routines use the same model.”
+            - p “Nothing on the cloud computer can answer yet. Sign in to a coding plan, or add a provider with your API key.”
+          - div role=“radiogroup” aria-label=“Bot model”
+            - p “Coding plans”
+            - each `{{plans}}` as `c`
+              - span role=“radio” aria-label=“{{c.name}}” aria-checked=“{{c.on}}”
+              - “{{c.name}}”
+              - “{{c.status}}”
+              - if `{{c.hasAction}}`
+                - button type=“button” “{{c.action}}”
+            - p “API keys”
+            - each `{{keys}}` as `k`
+              - span role=“radio” aria-label=“{{k.name}}” aria-checked=“{{k.on}}”
+              - span role=“img” aria-label=“{{k.name}}”
+                - svg
+              - “{{k.name}}”
+              - “{{k.status}}”
+              - if `{{k.hasAction}}`
+                - button type=“button” “{{k.action}}”
+              - if `{{k.showPicker}}`
+                - button aria-label=“Model” type=“button”
+                  - “Model”
+                  - “{{k.model}}”
+                  - svg
+            - button type=“button”
+              - svg
+              - “Add provider”
+          - p “Coding plans checked on the cloud computer just now. API keys stay on that computer. Routines use the same model.”
       - if `{{isHomeSheet}}`
         - div role=“tablist” aria-label=“Home”
           - button role=“tab” aria-selected=“true” type=“button” “Tasks”
@@ -250,14 +261,12 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “1 task running · cloud”
 - “Bot settings”
 - “Bot model”
-- “Bot model type”
-- “No coding plan is ready on the cloud computer yet. Sign in to one below, or use an API key.”
-- “Coding plan”
-- “Anthropic”
-- “claude-sonnet-4-5 · sk-ant-…4f2a”
-- “Key rejected”
-- “Replace key”
-- “Checked on the cloud computer just now. Routines use the same model.”
+- “Nothing on the cloud computer can answer yet. Sign in to a coding plan, or add a provider with your API key.”
+- “Coding plans”
+- “API keys”
+- “Model”
+- “Add provider”
+- “Coding plans checked on the cloud computer just now. API keys stay on that computer. Routines use the same model.”
 - “Home”
 - “Tasks”
 - “Profile”
@@ -290,7 +299,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Key rejected”
 - “Other model”
 - “Iris has no model yet”
-- “No coding plan is ready on the cloud computer. Sign in to one, or add an API key.”
+- “Nothing on the cloud computer can answer yet. Sign in to a coding plan, or add a provider.”
 - “Open model settings”
 - “Codex is not installed”
 - “Install it on the cloud computer. Sigo notices on its own.”
@@ -309,6 +318,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Claude Code”
 - “Codex”
 - “Antigravity”
+- “M-0.00143743 24L9.56656 -1.90735e-06H15.0546L24.6226 24H19.2626L17.3106 18.96H7.29456L5.34256 24H-0.00143743ZM9.02256 14.496H15.5826L12.3026 6.064L9.02256 14.496ZM29.0386 24L19.4706 -1.90735e-06H24.7186L34.2866 24H29.0386Z”
+- “Anthropic”
+- “Key rejected · ••••4f2a”
+- “API key ••••4f2a · verified Dec 12”
+- “Claude Sonnet 5.5”
 - “M”
 - “Needs you”
 - “Safari payment button unresponsive”
@@ -321,8 +335,5 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Waiting on CI”
 - “Planned”
 - “Retire legacy payment SDK”
-- “Coding plan”
-- “API key”
-- “Custom endpoint”
 - “Also open a task for the occasional Chrome failure; no rush”
 - “Message Iris”
