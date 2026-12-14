@@ -1,4 +1,19 @@
 export {
+  ensureDocumentSearchIndexHydrated,
+  eraseAllDocumentSearchIndexes,
+  eraseWorkspaceDocumentSearchIndex,
+  flushWorkspaceDocumentSearchIndex,
+  searchLocalDocumentIndexes,
+  syncWorkspaceDocumentSearchMetadata,
+  upsertWorkspaceDocumentSearchBody,
+} from "./document-search-registry.ts";
+export {
+  DOCUMENT_SEARCH_DEBOUNCE_MS,
+  useDocumentSearchSource,
+  type DocumentSearchSource,
+  type DocumentSearchSourceInput,
+} from "./document-search-source.ts";
+export {
   WorkspaceDocumentsView,
   WorkspaceNewDocumentButton,
   type WorkspaceDocumentsViewProps,

@@ -21,6 +21,7 @@ import {
   type DocumentPresenceEntry,
   type JoinOrderPresencePalette,
 } from "./document-presence.ts";
+import { upsertWorkspaceDocumentSearchBody } from "./document-search-registry.ts";
 import { displayDocumentTitle } from "./document-tree-model.ts";
 
 // Manages the live `CollabDocumentSession` for one open Document, local optimistic title projection
@@ -289,6 +290,35 @@ export function DocumentEditor({
     refresh();
     return active.session.subscribeAwareness(refresh);
   }, [active, isOffline, userAccountId]);
+
+  // Incrementally sync open Document body plain text into this Workspace's local MiniSearch index.
+  useEffect(() => {
+    if (!active) return;
+    const collabSession = active.session;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const indexBody = () => {
+      const latest = latestDocumentRef.current;
+      const liveTitle = collabSession.getTitle().trim();
+      upsertWorkspaceDocumentSearchBody(workspaceId, latest.id, collabSession.getPlainText(), {
+        title: liveTitle.length > 0 ? liveTitle : latest.title,
+        shortId: latest.shortId,
+      });
+    };
+    indexBody();
+    void collabSession.synced.then(indexBody).catch(() => undefined);
+    const unsubscribe = collabSession.subscribe(() => {
+      if (timer !== null) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = null;
+        indexBody();
+      }, 300);
+    });
+    return () => {
+      if (timer !== null) clearTimeout(timer);
+      unsubscribe();
+      indexBody();
+    };
+  }, [active, workspaceId]);
 
   const effectiveReadOnly = readOnly || sessionReadOnly;
   const activeAwarenessUser: CollabAwarenessUser | undefined = effectiveReadOnly

@@ -114,6 +114,8 @@ export interface CollabDocumentSession {
   subscribe(listener: () => void): () => void;
   subscribeAwareness(listener: () => void): () => void;
   getMarkdown(): string;
+  /** Reads the body fragment as plain text without allocating a ProseMirror editor. */
+  getPlainText(): string;
   /** Reads the collaborative `title` fragment plain text (empty string when unset). */
   getTitle(): string;
   /** Replaces the collaborative `title` fragment as a local Yjs change. */

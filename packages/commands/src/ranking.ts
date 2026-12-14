@@ -1,7 +1,13 @@
 // Palette ranking (ADR-0065): match tier first; within a tier, the item chosen for the same query and Scope, then
 // decayed visit score plus status and caller context boosts, then match score, then stable item id.
 
-import { compareMatchTiers, type ItemMatch, matchItem, prepareQuery } from "./matching.ts";
+import {
+  compareMatchTiers,
+  type ItemMatch,
+  type MatchTier,
+  matchItem,
+  prepareQuery,
+} from "./matching.ts";
 import type { IsOwnerAuthorized, OwnerKey } from "./owner.ts";
 import { chosenItemId, type PaletteMemory, visitScores } from "./palette-memory.ts";
 import { compareIds } from "./stored-value.ts";
@@ -18,6 +24,7 @@ export interface RankableItem {
   readonly id: string;
   readonly title: string;
   readonly searchTerms?: readonly string[] | undefined;
+  readonly fallbackMatch?: { readonly tier: MatchTier; readonly score: number } | undefined;
   readonly owner: OwnerKey;
   readonly status?: PaletteItemStatus | undefined;
 }
@@ -61,7 +68,16 @@ export function rankItems<T extends RankableItem>(
   const ranked: RankedItem<T>[] = [];
   for (const item of items) {
     if (!isOwnerAuthorized(item.owner)) continue;
-    const match = matchItem(prepared, item);
+    const match =
+      matchItem(prepared, item) ??
+      (query !== "" && item.fallbackMatch
+        ? {
+            tier: item.fallbackMatch.tier,
+            score: item.fallbackMatch.score,
+            positions: [],
+            field: { term: -1 } as const,
+          }
+        : null);
     if (!match) continue;
     const weight =
       (scores.get(item.id) ?? 0) + statusBoost(item.status) + (options.contextBoost?.(item) ?? 0);

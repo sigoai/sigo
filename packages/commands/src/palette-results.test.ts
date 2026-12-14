@@ -142,6 +142,45 @@ describe("rankPaletteItems", () => {
     expect(first?.item.title).toBe("berth");
     expect(first?.highlight).toEqual([]);
   });
+
+  it("ranks fallbackMatch full-text hits below title matches and preserves score order", () => {
+    const docBodyHigh: PaletteItem = {
+      ref: { kind: "document", workspaceId: "ws-1", documentId: "doc-high" },
+      title: "Architecture",
+      subtitle: "Payments · high relevance body snippet",
+      searchTerms: [],
+      fallbackMatch: { tier: "fuzzy", score: 12.5 },
+      primaryCommand: "open-document",
+      enterable: false,
+    };
+    const docBodyLow: PaletteItem = {
+      ref: { kind: "document", workspaceId: "ws-1", documentId: "doc-low" },
+      title: "Notes",
+      subtitle: "Payments · low relevance body snippet",
+      searchTerms: [],
+      fallbackMatch: { tier: "fuzzy", score: 2.1 },
+      primaryCommand: "open-document",
+      enterable: false,
+    };
+    const docTitlePrefix: PaletteItem = {
+      ref: { kind: "document", workspaceId: "ws-1", documentId: "doc-title" },
+      title: "中文词语指南",
+      subtitle: "Payments",
+      searchTerms: [],
+      fallbackMatch: { tier: "word-initial", score: 4.0 },
+      primaryCommand: "open-document",
+      enterable: false,
+    };
+    const ranked = rankPaletteItems([docBodyLow, docBodyHigh, docTitlePrefix], {
+      query: "中文词语",
+      now: NOW,
+      isOwnerAuthorized: everyone,
+    });
+    expect(titles(ranked)).toEqual(["中文词语指南", "Architecture", "Notes"]);
+    expect(ranked[0]?.highlight).toEqual([0, 1, 2, 3]);
+    expect(ranked[1]?.highlight).toEqual([]);
+    expect(ranked[2]?.highlight).toEqual([]);
+  });
 });
 
 describe("rankPaletteItems source limit", () => {

@@ -1,5 +1,12 @@
 import type { ItemKind, ItemRef } from "./item-ref.ts";
+import type { MatchTier } from "./matching.ts";
 import type { PaletteItemStatus } from "./ranking.ts";
+
+/** Pre-scored match from a full-text search engine (FTS5 / MiniSearch) used when title matching misses. */
+export interface PaletteFallbackMatch {
+  readonly tier: MatchTier;
+  readonly score: number;
+}
 
 /** Extra row information shown beside a Palette item's title. */
 export interface PaletteItemAccessories {
@@ -21,6 +28,8 @@ export interface PaletteItem {
   readonly accessories?: PaletteItemAccessories;
   /** Text the matcher searches besides the title (for example computer or Space name). */
   readonly searchTerms: readonly string[];
+  /** Optional fallback tier and relevance score for full-text body hits when title matching returns null. */
+  readonly fallbackMatch?: PaletteFallbackMatch | undefined;
   /** Id of the Command that `Enter` runs on this item. */
   readonly primaryCommand: string;
   /**
