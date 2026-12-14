@@ -6,6 +6,11 @@ import { EditorContent, useEditor } from "@tiptap/react";
 import { AlertTriangle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import { TableControlsToolbar, withCollabBlockViews } from "../documents/collab-block-views.tsx";
+import {
+  WorkspaceMentionPickerBridge,
+  type EditorMentionHandle,
+} from "../documents/document-mention-menu.tsx";
 import { uploadWorkspaceAttachment, validateAttachmentFile } from "./task-attachments.ts";
 import {
   extractImageFiles,
@@ -14,11 +19,7 @@ import {
   sizeLimitWarningFor,
   textEncoder,
 } from "./task-collab-description-helpers.ts";
-import {
-  TaskAttachmentUploadCard,
-  withAuthenticatedCollabImages,
-  type PendingAttachmentUpload,
-} from "./task-collab-image.tsx";
+import { TaskAttachmentUploadCard, type PendingAttachmentUpload } from "./task-collab-image.tsx";
 import {
   applySlashBlockItem,
   filterSlashBlockItems,
@@ -46,6 +47,7 @@ export function CollabTiptapSurface({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const uploadIdRef = useRef(1);
   const editorRef = useRef<Editor | null>(null);
+  const mentionHandleRef = useRef<EditorMentionHandle | null>(null);
   const slashStateRef = useRef<{
     readonly command: ActiveSlashCommand;
     readonly items: readonly SlashBlockItem[];
@@ -60,6 +62,7 @@ export function CollabTiptapSurface({
     initialSlashOpen ? { from: 0, to: 0, query: "" } : null,
   );
   const [slashSelectedIndex, setSlashSelectedIndex] = useState(0);
+  const [inTable, setInTable] = useState(false);
   const [slashPosition, setSlashPosition] = useState<{
     readonly top: number;
     readonly left: number;
@@ -127,6 +130,8 @@ export function CollabTiptapSurface({
   }
 
   function syncSlashMenu(editor: Editor) {
+    setInTable(!readOnly && editor.isActive("table"));
+    mentionHandleRef.current?.sync(editor);
     if (readOnly) {
       setSlashCommand(null);
       slashStateRef.current = null;
@@ -155,6 +160,9 @@ export function CollabTiptapSurface({
   }
 
   function handleEditorKeyDown(event: KeyboardEvent): boolean {
+    if (mentionHandleRef.current?.handleKeyDown(event, editorRef.current)) {
+      return true;
+    }
     const activeSlash = slashStateRef.current;
     if (!activeSlash || readOnly) return false;
     const { items, selectedIndex, command } = activeSlash;
@@ -273,7 +281,7 @@ export function CollabTiptapSurface({
     immediatelyRender: false,
     ...(isBrief && !readOnly && { autofocus: "start" as const }),
     extensions: [
-      ...withAuthenticatedCollabImages(createCollabExtensions(), {
+      ...withCollabBlockViews(createCollabExtensions(), {
         serviceOrigin,
         getToken,
       }),
@@ -357,6 +365,8 @@ export function CollabTiptapSurface({
         </div>
       )}
 
+      {inTable && <TableControlsToolbar editor={editor} readOnly={readOnly} />}
+
       <div
         className="sigo-collab-editor"
         data-readonly={readOnly ? "true" : undefined}
@@ -387,6 +397,13 @@ export function CollabTiptapSurface({
           }}
         />
       )}
+
+      <WorkspaceMentionPickerBridge
+        editor={editor}
+        containerRef={containerRef}
+        readOnly={readOnly}
+        handleRef={mentionHandleRef}
+      />
 
       <input
         ref={fileInputRef}

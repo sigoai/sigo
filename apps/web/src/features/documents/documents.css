@@ -1,0 +1,112 @@
+/* Workspace Documents tab styles matching DeskWorkspaceDocuments (Decision 0077, ADR-0069). */
+
+.sigo-doc-tree-row {
+  padding-left: calc(6px + var(--doc-tree-depth, 0) * 16px);
+  padding-right: 6px;
+}
+
+.sigo-doc-drop-line {
+  left: calc(6px + var(--doc-tree-depth, 0) * 16px);
+  right: 6px;
+}
+
+.sigo-doc-row-menu {
+  left: calc(var(--doc-menu-x, 0) * 1px);
+  top: calc(var(--doc-menu-y, 0) * 1px);
+}
+
+.sigo-doc-block-handle {
+  top: calc(var(--doc-handle-y, 0) * 1px);
+}
+
+.sigo-doc-block-drop-line {
+  top: calc(var(--doc-drop-y, 0) * 1px);
+}
+
+.sigo-doc-block-submenu {
+  max-height: min(380px, calc(100vh - 24px));
+}
+
+.sigo-doc-presence-avatar {
+  box-shadow:
+    0 0 0 2px var(--surface-card),
+    0 0 0 3.5px var(--doc-presence-color, var(--line-presence-1));
+}
+
+.sigo-doc-title-editor .ProseMirror {
+  outline: none;
+  margin: 0;
+  color: var(--fg);
+  font-family: var(--font-sans);
+  font-size: 32px;
+  line-height: 40px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  word-wrap: break-word;
+}
+
+.sigo-doc-title-editor .ProseMirror p {
+  margin: 0;
+  color: var(--fg);
+}
+
+.sigo-doc-title-editor .ProseMirror p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  color: var(--fg-subtle);
+  pointer-events: none;
+}
+
+.sigo-doc-title-editor .sigo-collab-caret {
+  height: 30px;
+  vertical-align: -5px;
+}
+
+.sigo-doc-body-editor.sigo-collab-editor .ProseMirror {
+  font-size: 15px;
+  line-height: 26px;
+  min-height: 240px;
+}
+
+.sigo-doc-body-editor.sigo-collab-editor .ProseMirror h1 {
+  font-size: 24px;
+  line-height: 32px;
+  padding-top: 16px;
+}
+
+.sigo-doc-body-editor.sigo-collab-editor .ProseMirror h2 {
+  font-size: 20px;
+  line-height: 28px;
+  padding-top: 14px;
+}
+
+.sigo-doc-body-editor.sigo-collab-editor .ProseMirror h3 {
+  font-size: 16px;
+  line-height: 24px;
+  padding-top: 10px;
+}
+
+.sigo-doc-body-editor.sigo-collab-editor .ProseMirror pre {
+  border-radius: var(--radius-card);
+  background: var(--fill-regular);
+  box-shadow: none;
+  padding: 10px 14px;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.sigo-doc-slash-menu,
+.sigo-doc-mention-menu {
+  max-height: min(540px, calc(100vh - 140px));
+}
+
+.sigo-doc-body-editor.sigo-collab-editor
+  .ProseMirror
+  ul[data-type="taskList"]
+  li
+  > label
+  > input[type="checkbox"]:checked {
+  border: 1.5px solid var(--accent);
+  background: var(--accent);
+}

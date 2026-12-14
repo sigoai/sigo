@@ -173,13 +173,20 @@ test.describe("Workspace Tasks: collaborative description editor (SIGO-655)", ()
       await page.keyboard.type("/");
       const slashMenu = page.getByRole("menu", { name: "Insert block" });
       await expect(slashMenu).toBeVisible();
-      await expect(slashMenu.getByRole("menuitem", { name: /Heading/ })).toBeVisible();
-      await expect(slashMenu.getByRole("menuitem", { name: /To-do/ })).toBeVisible();
-      await expect(slashMenu.getByRole("menuitem", { name: /Bullet list/ })).toBeVisible();
+      await expect(slashMenu.getByRole("menuitem", { name: /^Paragraph$/ })).toBeVisible();
+      await expect(slashMenu.getByRole("menuitem", { name: /Heading 1/ })).toBeVisible();
+      await expect(slashMenu.getByRole("menuitem", { name: /Heading 2/ })).toBeVisible();
+      await expect(slashMenu.getByRole("menuitem", { name: /Heading 3/ })).toBeVisible();
+      await expect(slashMenu.getByRole("menuitem", { name: /Bulleted list/ })).toBeVisible();
       await expect(slashMenu.getByRole("menuitem", { name: /Numbered list/ })).toBeVisible();
-      await expect(slashMenu.getByRole("menuitem", { name: /Code/ })).toBeVisible();
+      await expect(slashMenu.getByRole("menuitem", { name: /To-do list/ })).toBeVisible();
+      await expect(slashMenu.getByRole("menuitem", { name: /Toggle/ })).toBeVisible();
       await expect(slashMenu.getByRole("menuitem", { name: /Quote/ })).toBeVisible();
+      await expect(slashMenu.getByRole("menuitem", { name: /Callout/ })).toBeVisible();
+      await expect(slashMenu.getByRole("menuitem", { name: /Code/ })).toBeVisible();
+      await expect(slashMenu.getByRole("menuitem", { name: /Divider/ })).toBeVisible();
       await expect(slashMenu.getByRole("menuitem", { name: /Image/ })).toBeVisible();
+      await expect(slashMenu.getByRole("menuitem", { name: /Table/ })).toBeVisible();
 
       await recordDesignShot(page, {
         board: "DeskTaskDetail",

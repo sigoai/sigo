@@ -25,7 +25,7 @@ export const accessRequestTargetSchema: z.ZodDiscriminatedUnion<
       resourceId: z.ZodOptional<z.ZodString>;
     }>,
     z.ZodObject<{
-      kind: z.ZodLiteral<"page">;
+      kind: z.ZodLiteral<"document">;
       workspaceId: z.ZodString;
       resourceId: z.ZodOptional<z.ZodString>;
     }>,
@@ -45,7 +45,7 @@ export const accessRequestTargetSchema: z.ZodDiscriminatedUnion<
     resourceId: workspaceIdSchema.optional(),
   }),
   z.object({
-    kind: z.literal("page"),
+    kind: z.literal("document"),
     workspaceId: workspaceIdSchema,
     resourceId: workspaceIdSchema.optional(),
   }),

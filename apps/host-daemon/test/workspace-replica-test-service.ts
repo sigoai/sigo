@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { implement } from "@orpc/server";
 import { RPCHandler as FetchRPCHandler } from "@orpc/server/fetch";
 import { RPCHandler as WsRPCHandler } from "@orpc/server/ws";
+import { createWorkspaceDocumentsModule } from "@sigo/documents/server";
 import { openNodeSqliteStore, type SqliteStore } from "@sigo/sqlite-store";
 import {
   COMMENT_TASK_MUTATION,
@@ -32,7 +33,6 @@ import {
   WorkspaceStoreKernel,
   buildInitialSyncEvents,
   createProjectsWorkspaceModule,
-  createWorkspaceDocumentsModule,
   workspaceSyncRouter,
   type WorkspaceSyncRpcContext,
 } from "@sigo/workspaces/server";

@@ -1,3 +1,8 @@
+import {
+  DOCUMENTS_COLLECTION,
+  workspaceDocumentListItemSchema,
+  type WorkspaceDocumentListItem,
+} from "@sigo/documents/contract";
 import type { SqliteExecutor } from "@sigo/sqlite-store";
 import {
   TASK_COMMENTS_COLLECTION,
@@ -11,9 +16,6 @@ import {
   type TaskStatusRow,
 } from "@sigo/tasks/contract";
 import {
-  DOCUMENTS_COLLECTION,
-  workspaceDocumentSchema,
-  type WorkspaceDocument,
   PROJECTS_COLLECTION,
   PROJECT_EVENTS_COLLECTION,
   projectEventSchema,
@@ -37,7 +39,7 @@ export type ReplicaEntity = {
     | TaskRow
     | TaskStatusRow
     | TaskComment
-    | WorkspaceDocument
+    | WorkspaceDocumentListItem
     | WorkspaceProject
     | ProjectEvent;
 };
@@ -48,7 +50,7 @@ export type ReplicaChange =
 
 export function readReplicaEntity(collection: string, value: unknown): ReplicaEntity | undefined {
   if (collection === DOCUMENTS_COLLECTION) {
-    const data = workspaceDocumentSchema.parse(value);
+    const data = workspaceDocumentListItemSchema.parse(value);
     return { collection, id: data.id, number: null, data };
   }
   if (collection === PROJECTS_COLLECTION) {

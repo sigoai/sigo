@@ -4,7 +4,12 @@ import * as Y from "yjs";
 import { z } from "zod";
 
 import type { CollabPersistencePort } from "./client-persistence.ts";
-import { collabWireMessageSchema, type CollabErrorCode } from "./schema.ts";
+import {
+  collabWireMessageSchema,
+  type CollabErrorCode,
+  type CollabReadOnlyReason,
+  type CollabSizeStatus,
+} from "./schema.ts";
 
 export const MESSAGE_SYNC = 0;
 export const MESSAGE_AWARENESS = 1;
@@ -45,6 +50,32 @@ export interface CollabSessionError {
   readonly message: string;
   readonly maxBytes?: number | undefined;
   readonly actualBytes?: number | undefined;
+  readonly generation?: number | undefined;
+}
+
+export interface CollabPersistenceError {
+  readonly code: "quota_exceeded" | "storage_error";
+  readonly message: string;
+}
+
+export interface CollabSyncError {
+  readonly code: "connection_failed" | "send_failed" | "server_error" | "unauthorized";
+  readonly message: string;
+}
+
+export interface CollabSizeState {
+  readonly bytes: number;
+  readonly maxBytes: number;
+  readonly warningThresholdBytes: number;
+  readonly status: CollabSizeStatus;
+}
+
+export interface CollabSyncState {
+  readonly status: CollabConnectionStatus;
+  readonly pendingChangesCount: number;
+  readonly syncError: CollabSyncError | null;
+  readonly saveError: CollabPersistenceError | null;
+  readonly size: CollabSizeState;
 }
 
 export interface CollabWebSocket {
@@ -69,6 +100,7 @@ export interface OpenCollabDocumentOptions {
   readonly serviceOrigin: string;
   readonly getToken: () => string | null | Promise<string | null>;
   readonly field?: string | undefined;
+  readonly extraUndoFields?: readonly string[] | undefined;
   readonly user?: CollabAwarenessUser | undefined;
   readonly online?: boolean | undefined;
   readonly persistence?: CollabPersistencePort | false | undefined;
@@ -82,7 +114,13 @@ export interface OpenCollabDocumentOptions {
     | undefined;
   readonly onStatusChange?: ((status: CollabConnectionStatus) => void) | undefined;
   readonly onError?: ((error: CollabSessionError) => void) | undefined;
-  readonly onReadOnlyChange?: ((readOnly: boolean) => void) | undefined;
+  readonly onSaveError?: ((error: CollabPersistenceError | null) => void) | undefined;
+  readonly onSyncError?: ((error: CollabSyncError | null) => void) | undefined;
+  readonly onPendingChangesChange?: ((count: number) => void) | undefined;
+  readonly onReadOnlyChange?:
+    | ((readOnly: boolean, reason?: CollabReadOnlyReason) => void)
+    | undefined;
+  readonly onGenerationChange?: ((generation: number) => void) | undefined;
   readonly onRevoked?: ((reason: string) => void) | undefined;
 }
 
@@ -95,6 +133,8 @@ export interface CollabDocumentSession {
   readonly roomId: string;
   /** Live Yjs document handle for Tiptap `Collaboration.configure({ document })`. */
   readonly document: Y.Doc;
+  /** Shared local-only Yjs UndoManager spanning the body (and any extra tracked fragments like `title`). */
+  readonly undoManager: Y.UndoManager;
   /** Live Yjs Awareness handle for cursors, selections, and member names. */
   readonly awareness: awarenessProtocol.Awareness;
   /** Drop-in `provider` object for Tiptap `CollaborationCaret.configure({ provider })`. */
@@ -104,16 +144,34 @@ export interface CollabDocumentSession {
   /** Resolves on the first completed server sync exchange (or rejects if closed/revoked first). */
   readonly synced: Promise<void>;
   getStatus(): CollabConnectionStatus;
+  getSyncState(): CollabSyncState;
+  getPendingChangesCount(): number;
+  getSaveError(): CollabPersistenceError | null;
+  getSyncError(): CollabSyncError | null;
+  getGeneration(): number | null;
   isReadOnly(): boolean;
+  getReadOnlyReason(): CollabReadOnlyReason | null;
   subscribe(listener: () => void): () => void;
   subscribeAwareness(listener: () => void): () => void;
   getMarkdown(): string;
+  /** Reads the body fragment as plain text without allocating a ProseMirror editor. */
+  getPlainText(): string;
+  /** Reads the collaborative `title` fragment plain text (empty string when unset). */
+  getTitle(): string;
+  /** Replaces the collaborative `title` fragment as a local Yjs change. */
+  setTitle(title: string): void;
+  /** Returns all blockId values in document order across every block in the shared fragment. */
+  getBlockIds(): readonly string[];
   /** Applies a full markdown replacement as a local Yjs change (never used for initial server seeding). */
   setMarkdown(markdown: string): void;
   /** Appends a paragraph node as a local Yjs change (preserves concurrent sibling edits). */
   appendParagraph(text: string): void;
   /** Appends text to the end of the last paragraph (or creates a paragraph) as a local Yjs change. */
   insertTextAtEnd(text: string): void;
+  /** Replaces the text content of the top-level block matching `blockId` as a local Yjs change. */
+  updateBlockText(blockId: string, text: string): boolean;
+  /** Deletes the top-level block matching `blockId` as a local Yjs change. */
+  deleteBlock(blockId: string): boolean;
   getStateByteLength(): number;
   setLocalUser(user: CollabAwarenessUser): void;
   setLocalSelection(selection: CollabCursorSelection | null): void;
@@ -125,6 +183,8 @@ export interface CollabDocumentSession {
   connect(): void;
   disconnect(): void;
   setOnline(online: boolean): void;
+  retrySync(): Promise<void>;
+  retrySave(): Promise<boolean>;
   flushPersistence(): Promise<void>;
   destroy(): Promise<void>;
 }
@@ -252,14 +312,16 @@ export function readRemotePresences(
   return result;
 }
 
-/** Apply one `__YPS:` wire message; returns the new read-only state, or undefined for errors/invalid payloads. */
+/** Apply one `__YPS:` wire message and dispatch typed callbacks for errors, roles, and room generations. */
 export function applyServerWireMessage(
   rawJson: string,
   handlers: {
     onError?: (error: CollabSessionError) => void;
-    onReadOnlyChange?: (readOnly: boolean) => void;
+    onReadOnlyChange?: (readOnly: boolean, reason?: CollabReadOnlyReason) => void;
+    onGeneration?: (generation: number) => void;
+    onStaleGeneration?: (generation: number | undefined) => void;
   },
-): boolean | undefined {
+): { readonly readOnly: boolean; readonly reason: CollabReadOnlyReason } | undefined {
   let parsedJson: unknown;
   try {
     parsedJson = JSON.parse(rawJson);
@@ -274,9 +336,21 @@ export function applyServerWireMessage(
       message: parsed.data.message,
       ...(parsed.data.maxBytes !== undefined && { maxBytes: parsed.data.maxBytes }),
       ...(parsed.data.actualBytes !== undefined && { actualBytes: parsed.data.actualBytes }),
+      ...(parsed.data.generation !== undefined && { generation: parsed.data.generation }),
     });
+    if (parsed.data.code === "stale_generation") {
+      handlers.onStaleGeneration?.(parsed.data.generation);
+    }
     return undefined;
   }
-  handlers.onReadOnlyChange?.(parsed.data.readOnly);
-  return parsed.data.readOnly;
+  if (parsed.data.type === "generation") {
+    handlers.onGeneration?.(parsed.data.generation);
+    return undefined;
+  }
+  if (parsed.data.type === "access_changed") {
+    handlers.onReadOnlyChange?.(parsed.data.readOnly, parsed.data.reason);
+    return { readOnly: parsed.data.readOnly, reason: parsed.data.reason };
+  }
+  handlers.onReadOnlyChange?.(parsed.data.readOnly, "role_changed");
+  return { readOnly: parsed.data.readOnly, reason: "role_changed" };
 }

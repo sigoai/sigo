@@ -88,6 +88,8 @@ export {
   type WorkspaceChangeInput,
   type WorkspaceContentModule,
   type WorkspaceEntityBodyAdapter,
+  type WorkspaceEntityBodyMentionReference,
+  type WorkspaceEntityBodySnapshotInput,
   type WorkspaceEntityBodyState,
   type WorkspaceEntityLifecycleEvent,
   type WorkspaceHookContext,
@@ -108,7 +110,6 @@ export {
   type WorkspaceSyncRpcContext,
 } from "./server/workspace-sync-router.ts";
 
-export { createWorkspaceDocumentsModule } from "./server/workspace-documents.ts";
 export {
   createProjectsWorkspaceModule,
   persistProjectUpdate,

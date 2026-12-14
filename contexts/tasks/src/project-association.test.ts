@@ -1,19 +1,13 @@
 import { openNodeSqliteStore } from "@sigo/sqlite-store";
 import {
-  CREATE_DOCUMENT_MUTATION,
   CREATE_PROJECT_MUTATION,
   DELETE_PROJECT_MUTATION,
-  DOCUMENTS_COLLECTION,
   RESTORE_PROJECT_MUTATION,
   PROJECTS_COLLECTION,
   PROJECT_EVENTS_COLLECTION,
   UPDATE_PROJECT_MUTATION,
 } from "@sigo/workspaces/contract";
-import {
-  WorkspaceStoreKernel,
-  createProjectsWorkspaceModule,
-  createWorkspaceDocumentsModule,
-} from "@sigo/workspaces/server";
+import { WorkspaceStoreKernel, createProjectsWorkspaceModule } from "@sigo/workspaces/server";
 import { expect, it } from "vitest";
 
 import {
@@ -35,11 +29,7 @@ async function createHarness() {
   const kernel = new WorkspaceStoreKernel({
     store,
     now: () => now,
-    modules: [
-      createTasksWorkspaceModule(),
-      createProjectsWorkspaceModule(),
-      createWorkspaceDocumentsModule(),
-    ],
+    modules: [createTasksWorkspaceModule(), createProjectsWorkspaceModule()],
   });
   await kernel.applyRosterSnapshot({
     workspaceId: "workspace",
@@ -232,9 +222,8 @@ it("keeps Project membership when the parent Task is purged", async () => {
   }
 });
 
-it("keeps Task and Document links while a Project is deleted and clears them on purge", async () => {
+it("keeps Task links while a Project is deleted and clears them on purge", async () => {
   const h = await createHarness();
-  const documentId = "a186be71-700c-4b1b-bfc2-d6dc5e21da7d";
   try {
     await h.mutate(CREATE_PROJECT_MUTATION, { id: projectId, name: "Payments" });
     await h.mutate(CREATE_TASK_MUTATION, { id: "root", title: "Settle cards", projectId });
@@ -243,7 +232,6 @@ it("keeps Task and Document links while a Project is deleted and clears them on 
       title: "Check fees",
       parentTaskId: "root",
     });
-    await h.mutate(CREATE_DOCUMENT_MUTATION, { id: documentId, title: "Payment notes", projectId });
 
     const deleted = await h.mutate(DELETE_PROJECT_MUTATION, { id: projectId });
     expect(deleted.changes.map(({ collection }) => collection)).toEqual([
@@ -267,10 +255,6 @@ it("keeps Task and Document links while a Project is deleted and clears them on 
             expect.objectContaining({ id: "child", projectId }),
           ]),
         },
-        {
-          collection: DOCUMENTS_COLLECTION,
-          items: [expect.objectContaining({ id: documentId, projectId })],
-        },
       ]),
     });
 
@@ -287,10 +271,6 @@ it("keeps Task and Document links while a Project is deleted and clears them on 
         expect.objectContaining({
           collection: TASKS_COLLECTION,
           payload: expect.objectContaining({ id: "child", projectId: null }),
-        }),
-        expect.objectContaining({
-          collection: DOCUMENTS_COLLECTION,
-          payload: expect.objectContaining({ id: documentId, projectId: null }),
         }),
         expect.objectContaining({
           collection: PROJECTS_COLLECTION,

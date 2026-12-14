@@ -1,4 +1,10 @@
 import {
+  GET_DOCUMENT_QUERY,
+  LIST_DOCUMENTS_QUERY,
+  workspaceDocumentListItemSchema,
+  workspaceDocumentSchema,
+} from "@sigo/documents/contract";
+import {
   replicaTaskListRowSchema,
   type ReplicaProjectOperation,
   type WorkspaceOperation,
@@ -18,11 +24,7 @@ import {
 } from "@sigo/tasks/contract";
 import { createWorkspaceHttpClient } from "@sigo/workspaces/client";
 import {
-  GET_DOCUMENT_QUERY,
-  LIST_DOCUMENTS_QUERY,
   WORKSPACES_PATH,
-  workspaceDocumentListItemSchema,
-  workspaceDocumentSchema,
   PROJECTS_COLLECTION,
   matchingWorkspaceProjects,
   sortWorkspaceProjects,

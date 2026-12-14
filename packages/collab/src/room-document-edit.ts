@@ -5,7 +5,7 @@ import * as Y from "yjs";
 import { buildDocumentBlockUpdate, documentEditorMarkdown } from "./document-edit.ts";
 import type { CollabAdmissionResult, CollabRoomIdentity } from "./room-support.ts";
 import type { SaveDocumentEditInput, SaveDocumentEditResult } from "./schema.ts";
-import { saveDocumentEditInputSchema } from "./schema.ts";
+import { COLLAB_SCHEMA_VERSION, saveDocumentEditInputSchema } from "./schema.ts";
 import type { CollabRoomStorage } from "./server.ts";
 
 export interface DocumentEditHost {
@@ -128,7 +128,12 @@ export async function saveDocumentEdit(
       };
     }
     const now = host.now();
-    host.collabStorage.appendUpdate({ update: result.update, actorAccountId: accountId, now });
+    host.collabStorage.appendUpdate({
+      update: result.update,
+      actorAccountId: accountId,
+      now,
+      schemaVersion: COLLAB_SCHEMA_VERSION,
+    });
     Y.applyUpdate(host.document, result.update, "document-editor");
     void host.scheduleAlarm(now);
   }

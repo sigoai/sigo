@@ -14,10 +14,14 @@ import {
 } from "@sigo/collab/schema";
 import {
   CREATE_DOCUMENT_MUTATION,
+  createDocumentId,
   createDocumentInputSchema,
   createDocumentResultSchema,
+  documentLinkReference,
+  findLinkedDocument,
+  generateTrailingSortKey,
   type WorkspaceDocumentListItem,
-} from "@sigo/workspaces/contract";
+} from "@sigo/documents/contract";
 
 import { resolveAccount } from "./account-session.ts";
 import type { CliContext } from "./context.ts";
@@ -53,7 +57,8 @@ async function listDocuments(context: CliContext, workspaceId: string) {
 }
 
 function chooseDocument(documents: readonly WorkspaceDocumentListItem[], selector: string) {
-  const exact = documents.find((entry) => entry.id === selector);
+  const exact =
+    documents.find((entry) => entry.id === selector) ?? findLinkedDocument(documents, selector);
   if (exact) return exact;
   const title = selector.trim().toLowerCase();
   const matches = documents.filter((entry) => entry.title.toLowerCase() === title);
@@ -100,23 +105,30 @@ export async function documentView(
     throw new CliFailure("usage", "Enter a Document ID or unique title.", next);
   const workspace = await selectedWorkspace(context, flags);
   const list = await listDocuments(context, workspace.id);
-  const id =
+  const chosen =
     selector === undefined
-      ? await chooseReference(
-          "Document",
-          list.documents.map(({ id, title }) => ({ value: id, label: display(title), hint: id })),
-          next,
+      ? chooseDocument(
+          list.documents,
+          await chooseReference(
+            "Document",
+            list.documents.map(({ id, title }) => ({ value: id, label: display(title), hint: id })),
+            next,
+          ),
         )
-      : chooseDocument(list.documents, selector).id;
+      : chooseDocument(list.documents, selector);
+  if (flags.web) {
+    return openWorkspaceWeb(context, workspace.id, {
+      kind: "document",
+      id: documentLinkReference(chosen),
+    });
+  }
   const result = await workspaceRequest(context, {
     action: "document_view",
     id: workspace.id,
-    documentId: id,
+    documentId: chosen.id,
   });
   if (result.type !== "document_view")
     throw new CliFailure("failed", "Could not read the Document.", "sigo document list");
-  if (flags.web)
-    return openWorkspaceWeb(context, result.workspace.id, { kind: "page", id: result.document.id });
   const markdown = process.stdout.isTTY
     ? result.document.markdown
         .split("\n")
@@ -134,13 +146,33 @@ export async function documentCreate(
   const workspace = await selectedWorkspace(context, flags);
   if (workspace.role === "guest")
     throw new CliFailure("usage", "Guests can only view this Workspace.", "sigo document list");
+  const existing = await listDocuments(context, workspace.id).catch(() => null);
   const parentId =
     flags.parent === undefined
       ? undefined
-      : chooseDocument((await listDocuments(context, workspace.id)).documents, flags.parent).id;
-  const id = crypto.randomUUID();
-  const parsed = createDocumentInputSchema.safeParse({ id, title, ...(parentId && { parentId }) });
-  if (!parsed.success)
+      : chooseDocument(
+          (existing ?? (await listDocuments(context, workspace.id))).documents,
+          flags.parent,
+        ).id;
+  const siblings = (existing?.documents ?? []).filter(
+    (entry) => entry.deletedAt === null && entry.parentId === (parentId ?? null),
+  );
+  let maxSortKey: string | null = null;
+  for (const sibling of siblings) {
+    if (maxSortKey === null || sibling.sortKey > maxSortKey) {
+      maxSortKey = sibling.sortKey;
+    }
+  }
+  const id = createDocumentId();
+  const sortKey = generateTrailingSortKey(maxSortKey);
+  const trimmedTitle = title.trim();
+  const parsed = createDocumentInputSchema.safeParse({
+    id,
+    title: trimmedTitle,
+    sortKey,
+    ...(parentId && { parentId }),
+  });
+  if (!parsed.success || trimmedTitle.length === 0)
     throw new CliFailure(
       "usage",
       "A Document title must contain 1 to 256 characters.",

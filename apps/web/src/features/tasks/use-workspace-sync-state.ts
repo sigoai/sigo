@@ -1,4 +1,5 @@
 import { clearWorkspaceCollabStorage } from "@sigo/collab/client";
+import { DOCUMENT_SYNC_COLLECTIONS, documentsCollectionDescriptor } from "@sigo/documents/client";
 import { createStore } from "@sigo/state";
 import { useStore } from "@sigo/state/react";
 import { TASK_SYNC_COLLECTIONS } from "@sigo/tasks/client";
@@ -14,6 +15,16 @@ import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "rea
 
 import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
 import {
+  ensureDocumentOfflineReasonsHydrated,
+  eraseWorkspaceDocumentOfflineReasons,
+} from "../documents/document-offline-manager.ts";
+import {
+  ensureDocumentSearchIndexHydrated,
+  eraseWorkspaceDocumentSearchIndex,
+  syncWorkspaceDocumentSearchMetadata,
+} from "../documents/document-search-registry.ts";
+import { clearExpandedDocumentIds } from "../documents/document-tree-storage.ts";
+import {
   clearNewTaskDraft,
   clearPendingNewTaskCollabIds,
   rememberSyncedWorkspaceId,
@@ -27,7 +38,11 @@ import {
   type TaskToastNotice,
 } from "./workspace-tasks-sync-helpers.ts";
 
-const workspaceSyncCollections = [...TASK_SYNC_COLLECTIONS, ...WORKSPACE_CONTENT_SYNC_COLLECTIONS];
+const workspaceSyncCollections = [
+  ...TASK_SYNC_COLLECTIONS,
+  ...DOCUMENT_SYNC_COLLECTIONS,
+  ...WORKSPACE_CONTENT_SYNC_COLLECTIONS,
+];
 
 interface UseWorkspaceSyncStateOptions {
   readonly workspace: Workspace | undefined;
@@ -96,7 +111,10 @@ export function useWorkspaceSyncState({
   const handleRevoked = useEffectEvent((revokedWorkspaceId: string, reason: string) => {
     clearNewTaskDraft(serviceOrigin, revokedWorkspaceId);
     clearPendingNewTaskCollabIds(serviceOrigin, revokedWorkspaceId);
+    clearExpandedDocumentIds(serviceOrigin, revokedWorkspaceId);
     void clearWorkspaceCollabStorage(revokedWorkspaceId);
+    void eraseWorkspaceDocumentSearchIndex(revokedWorkspaceId);
+    void eraseWorkspaceDocumentOfflineReasons(revokedWorkspaceId);
     onAccessRevoked?.(reason);
   });
 
@@ -151,9 +169,15 @@ export function useWorkspaceSyncState({
       const unsubRejected = sessionOverride.onMutationRejected((rejection) => {
         handleRejected(rejection);
       });
+      const docsCollection = sessionOverride.getCollection(documentsCollectionDescriptor);
+      syncWorkspaceDocumentSearchMetadata(workspaceId, docsCollection.list());
+      const unsubDocs = docsCollection.subscribe(() => {
+        syncWorkspaceDocumentSearchMetadata(workspaceId, docsCollection.list());
+      });
       return () => {
         unsubSync();
         unsubRejected();
+        unsubDocs();
       };
     }
 
@@ -206,9 +230,17 @@ export function useWorkspaceSyncState({
     const unsubRejected = nextSession.onMutationRejected((rejection) => {
       if (!cancelled) handleRejected(rejection);
     });
+    const docsCollection = nextSession.getCollection(documentsCollectionDescriptor);
+    const syncDocIndex = () => {
+      if (!cancelled) syncWorkspaceDocumentSearchMetadata(workspaceId, docsCollection.list());
+    };
+    void ensureDocumentSearchIndexHydrated(workspaceId).then(syncDocIndex);
+    void ensureDocumentOfflineReasonsHydrated(workspaceId);
+    const unsubDocs = docsCollection.subscribe(syncDocIndex);
 
     void nextSession.localReady.then(() => {
       if (cancelled) return;
+      syncDocIndex();
       // Cached open (seq > 0) or already synced paints immediately with zero skeleton (Decision 0124).
       if (nextSession.getSeq() > 0 || nextSession.getStatus() === "synced") {
         store.setState({ replicaPhase: "ready" });
@@ -230,6 +262,7 @@ export function useWorkspaceSyncState({
       cancelled = true;
       unsubSync();
       unsubRejected();
+      unsubDocs();
       if (toastTimerRef.current !== null) {
         clearTimeout(toastTimerRef.current);
         toastTimerRef.current = null;

@@ -2,6 +2,7 @@ import { createAccountService, readAccountServiceConfig } from "@sigo/accounts/s
 import {
   BaseCollabRoom,
   type CollabAdmissionResult,
+  type CollabBodySettledPayload,
   type CollabRoomIdentity,
 } from "@sigo/collab/room";
 import {
@@ -78,11 +79,24 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
     );
   }
 
-  protected override async registerRoomWithWorkspace(identity: CollabRoomIdentity): Promise<void> {
+  protected override async getSeedTitle(identity: CollabRoomIdentity): Promise<string | null> {
+    return this.roomEnv.WORKSPACE_STORE.getByName(identity.workspaceId).getCollabSeedTitle(
+      identity.workspaceId,
+      identity.entityType,
+      identity.entityId,
+      identity.bodyKind,
+    );
+  }
+
+  protected override async registerRoomWithWorkspace(
+    identity: CollabRoomIdentity,
+    generation?: number,
+  ): Promise<void> {
     await this.roomEnv.WORKSPACE_STORE.getByName(identity.workspaceId).registerRoom({
       roomId: identity.roomId,
       entityType: identity.entityType,
       entityId: identity.entityId,
+      ...(generation !== undefined && { generation }),
     });
   }
 
@@ -96,9 +110,20 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
     );
   }
 
+  protected override async setRoomGeneration(
+    identity: CollabRoomIdentity,
+    generation: number,
+  ): Promise<void> {
+    await this.roomEnv.WORKSPACE_STORE.getByName(identity.workspaceId).setRoomGeneration(
+      identity.roomId,
+      generation,
+    );
+  }
+
   protected override async writeMarkdownSnapshot(
     identity: CollabRoomIdentity,
     markdown: string,
+    settled?: CollabBodySettledPayload,
   ): Promise<void> {
     await this.roomEnv.WORKSPACE_STORE.getByName(identity.workspaceId).applyBodyMarkdownSnapshot(
       identity.workspaceId,
@@ -107,6 +132,20 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
         entityId: identity.entityId,
         bodyKind: identity.bodyKind,
         markdown,
+        ...(settled?.title !== undefined && { title: settled.title }),
+        ...(settled?.plainText !== undefined && { plainText: settled.plainText }),
+        ...(settled?.blockCount !== undefined && { blockCount: settled.blockCount }),
+        ...(settled?.wordCount !== undefined && { wordCount: settled.wordCount }),
+        ...(settled?.lastEditedBy !== undefined && { lastEditedBy: settled.lastEditedBy }),
+        ...(settled?.lastEditedAt !== undefined && { lastEditedAt: settled.lastEditedAt }),
+        ...(settled?.attachmentIds !== undefined && { attachmentIds: [...settled.attachmentIds] }),
+        ...(settled?.mentions !== undefined && {
+          mentions: settled.mentions.map((mention) => ({
+            targetKind: mention.targetKind,
+            targetId: mention.targetId,
+            excerpt: mention.excerpt,
+          })),
+        }),
       },
     );
   }

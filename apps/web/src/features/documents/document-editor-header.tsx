@@ -1,0 +1,195 @@
+import type { WorkspaceDocumentListItem } from "@sigo/documents/contract";
+import type { WorkspaceMember } from "@sigo/workspaces/contract";
+import { Check, ChevronRight, Copy } from "lucide-react";
+import { Fragment, useEffect, useRef, useState, type CSSProperties } from "react";
+
+import { cn } from "../../ui/index.ts";
+import { copyTextToClipboard } from "../tasks/index.ts";
+import {
+  avatarInitial,
+  formatRelativeEditedTime,
+  type DocumentPresenceEntry,
+} from "./document-presence.ts";
+import { displayDocumentTitle } from "./document-tree-model.ts";
+
+// Document editor header matching DeskWorkspaceDocuments (Decision 0077, ADR-0069):
+// parent breadcrumb, remote presence avatar stack ringed in caret colors, `Edited by`, and `Copy as Markdown`.
+
+export interface DocumentEditorHeaderProps {
+  readonly document: WorkspaceDocumentListItem;
+  readonly breadcrumb: readonly WorkspaceDocumentListItem[];
+  readonly members: readonly WorkspaceMember[];
+  readonly remotePresence: readonly DocumentPresenceEntry[];
+  readonly readOnly: boolean;
+  readonly now: number;
+  readonly onSelectDocument: (document: WorkspaceDocumentListItem) => void;
+  readonly getMarkdown?: (() => string) | undefined;
+  readonly clipboard?: { readonly writeText: (text: string) => Promise<void> } | undefined;
+}
+
+function presenceGroupLabel(entries: readonly DocumentPresenceEntry[]): string {
+  const names = entries.map((entry) => entry.name);
+  if (names.length === 1) return `${names[0]} is in this Document`;
+  if (names.length === 2) return `${names[0]} and ${names[1]} are in this Document`;
+  return `${names.slice(0, -1).join(", ")}, and ${names.at(-1)} are in this Document`;
+}
+
+export function DocumentEditorHeader({
+  document,
+  breadcrumb,
+  members,
+  remotePresence,
+  readOnly,
+  now,
+  onSelectDocument,
+  getMarkdown,
+  clipboard,
+}: DocumentEditorHeaderProps) {
+  const [copiedMarkdown, setCopiedMarkdown] = useState(false);
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) clearTimeout(copiedTimerRef.current);
+    };
+  }, []);
+
+  async function handleCopyMarkdown(): Promise<void> {
+    if (!getMarkdown) return;
+    const markdown = getMarkdown();
+    try {
+      const copied = clipboard
+        ? await clipboard.writeText(markdown).then(() => true)
+        : await copyTextToClipboard(markdown);
+      if (!copied) return;
+      setCopiedMarkdown(true);
+      if (copiedTimerRef.current !== null) clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = setTimeout(() => {
+        copiedTimerRef.current = null;
+        setCopiedMarkdown(false);
+      }, 2_000);
+    } catch {
+      // Clipboard access may be denied in restricted browser contexts.
+    }
+  }
+
+  const editorAccountId = document.lastEditedBy ?? document.createdBy;
+  const editorMember = editorAccountId
+    ? members.find((member) => member.accountId === editorAccountId)
+    : undefined;
+  const editorName = editorMember?.name?.trim() || "Member";
+  const editorInitial = avatarInitial(editorName);
+  const editedAt = document.lastEditedAt ?? document.updatedAt;
+  const relativeTime = formatRelativeEditedTime(editedAt, now);
+
+  return (
+    <header
+      data-slot="document-editor-header"
+      className="flex h-11 flex-none items-center gap-1.5 pr-3 pl-5"
+    >
+      <nav
+        aria-label="Breadcrumb"
+        className="flex min-w-0 items-center gap-1.5 text-body text-fg-muted"
+      >
+        {breadcrumb.map((item, index) => {
+          const isCurrent = index === breadcrumb.length - 1;
+          const label = displayDocumentTitle(item.title);
+          return (
+            <Fragment key={item.id}>
+              {index > 0 && (
+                <ChevronRight
+                  aria-hidden="true"
+                  className="size-2.5 flex-none text-fg-subtle"
+                  strokeWidth={1.8}
+                />
+              )}
+              {isCurrent ? (
+                <span aria-current="page" className="truncate font-medium text-fg">
+                  {label}
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onSelectDocument(item)}
+                  className="font-inherit cursor-pointer truncate rounded-inner border-0 bg-transparent px-1 py-0.5 text-inherit outline-none hover:bg-fill-regular hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
+                >
+                  {label}
+                </button>
+              )}
+            </Fragment>
+          );
+        })}
+      </nav>
+
+      <span className="flex-1" />
+
+      {readOnly && (
+        <span
+          data-slot="document-readonly-badge"
+          className="inline-flex h-6 flex-none items-center rounded-capsule bg-fill-regular px-2.5 text-caption font-medium text-fg-muted"
+        >
+          Read-only
+        </span>
+      )}
+
+      {remotePresence.length > 0 && (
+        <div
+          role="group"
+          data-slot="document-presence-stack"
+          aria-label={presenceGroupLabel(remotePresence)}
+          className="flex items-center px-1.5"
+        >
+          {remotePresence.map((entry, index) => (
+            <span
+              key={entry.key}
+              title={entry.name}
+              data-slot="document-presence-avatar"
+              data-presence-name={entry.name}
+              aria-hidden="true"
+              style={{ "--doc-presence-color": entry.color } as CSSProperties}
+              className={cn(
+                "sigo-doc-presence-avatar grid size-5.5 flex-none place-items-center rounded-capsule bg-fill-strong text-caption font-semibold text-fg",
+                index > 0 && "ml-1.5",
+              )}
+            >
+              {entry.initial}
+            </span>
+          ))}
+        </div>
+      )}
+
+      <span
+        data-slot="document-edited-by"
+        aria-label={`Edited by ${editorName} ${relativeTime}`}
+        className="inline-flex h-7 flex-none items-center gap-1.5 rounded-capsule px-2.5 text-label text-fg-muted"
+      >
+        <span>Edited by</span>
+        <span
+          aria-hidden="true"
+          className="grid size-5 flex-none place-items-center rounded-capsule bg-fill-strong text-caption font-semibold text-fg"
+        >
+          {editorInitial}
+        </span>
+        <span>{relativeTime}</span>
+      </span>
+
+      {getMarkdown && (
+        <button
+          type="button"
+          data-slot="document-copy-markdown"
+          data-copied={copiedMarkdown ? "true" : undefined}
+          aria-label="Copy as Markdown"
+          onClick={() => void handleCopyMarkdown()}
+          className="inline-flex h-7 flex-none cursor-pointer items-center gap-1.5 rounded-capsule border-0 bg-transparent px-2.5 text-label font-medium text-fg-muted outline-none hover:bg-fill-regular hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
+        >
+          {copiedMarkdown ? (
+            <Check aria-hidden="true" className="size-3.5 text-accent" strokeWidth={2} />
+          ) : (
+            <Copy aria-hidden="true" className="size-3.5" strokeWidth={1.6} />
+          )}
+          <span>{copiedMarkdown ? "Copied" : "Copy as Markdown"}</span>
+        </button>
+      )}
+    </header>
+  );
+}

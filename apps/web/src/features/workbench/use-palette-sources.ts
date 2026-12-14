@@ -1,5 +1,6 @@
 import {
   authorizeOwners,
+  itemRefKey,
   mergePaletteItems,
   type IsOwnerAuthorized,
   type PaletteItem,
@@ -8,6 +9,7 @@ import {
 } from "@sigo/commands";
 
 import { useAccessTokensAvailable } from "../access-tokens/use-access-tokens.ts";
+import { useDocumentSearchSource } from "../documents/index.ts";
 import { settingsPaletteItems, settingsSections } from "../settings/settings-links.ts";
 import { useTaskPaletteSource, useTaskSearchSource } from "../tasks/index.ts";
 import { useWorkspacePaletteItems } from "../workspaces/workspace-palette-items.ts";
@@ -53,25 +55,36 @@ export function usePaletteSources(input: PaletteSourcesInput): PaletteSources {
   const local = useWorkbench().localEnvironmentId !== undefined;
   const tokens = useAccessTokensAvailable();
   const memberships = useCachedWorkspaceMembershipList();
-  // Tasks of Workspaces not open here, searched while typing (SIGO-742); opening the palette sends nothing.
+  // Tasks and Documents of Workspaces (local MiniSearch offline + remote FTS5/Task search while typing).
   const taskSearch = useTaskSearchSource({ open, query, scope, accountId, memory });
+  const documentSearch = useDocumentSearchSource({ open, query, scope, accountId, memory });
+  // When full-text Document search matches a Document, supersede its bare title-only local entry so
+  // its match snippet and body fallback ranking tier are preserved.
+  const baseWorkspaceItems =
+    documentSearch.matchedKeys.size > 0
+      ? workspaceItems.filter((item) => !documentSearch.matchedKeys.has(itemRefKey(item.ref)))
+      : workspaceItems;
   const items = open
     ? mergePaletteItems(
         [
           ...computerItems.items,
           ...tasks.items,
-          ...workspaceItems,
+          ...baseWorkspaceItems,
+          ...documentSearch.items,
           ...settingsPaletteItems(settingsSections({ local, tokens })),
         ],
         taskSearch.items,
       )
     : [];
+  const vouchedWorkspaceIds = [
+    ...new Set([...taskSearch.workspaceIds, ...documentSearch.workspaceIds]),
+  ];
   return {
     items,
     isOwnerAuthorized: authorizeOwners({
       environmentIds: computerItems.environmentIds,
-      // Until the Workspace list is cached, the search response (checked by the service) vouches for its Workspaces.
-      workspaceIds: memberships ?? taskSearch.workspaceIds,
+      // Until the Workspace list is cached, the search responses (checked by the service) vouch for their Workspaces.
+      workspaceIds: memberships ?? vouchedWorkspaceIds,
     }),
     boostWorkspaceId: tasks.workspaceId,
     routeKey: (taskId) => tasks.routeKey(taskId) ?? taskSearch.routeKey(taskId),

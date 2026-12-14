@@ -44,6 +44,7 @@ export interface WorkspaceRoomRecord {
   readonly entityType: string;
   readonly entityId: string;
   readonly isOpen: boolean;
+  readonly generation: number;
   readonly createdAt: number;
 }
 
@@ -53,8 +54,10 @@ export interface WorkspaceRoomRegistry {
     readonly entityType: string;
     readonly entityId: string;
     readonly isOpen?: boolean | undefined;
+    readonly generation?: number | undefined;
   }): void;
   setOpen(roomId: string, open: boolean): void;
+  setGeneration(roomId: string, generation: number): void;
   unregister(roomId: string): void;
   list(filter?: {
     readonly entityType?: string;
@@ -198,6 +201,31 @@ export interface WorkspaceEntityBodyState {
    * Client-created entities return `null` so `CollabRoom` never seeds from markdown.
    */
   readonly seedMarkdown: string | null;
+  /**
+   * Non-null when an entity's collaborative `title` fragment should be seeded once on first room load
+   * (for example a Document created with an initial title via CLI or server mutation, ADR-0069).
+   */
+  readonly seedTitle?: string | null | undefined;
+}
+
+export interface WorkspaceEntityBodyMentionReference {
+  readonly targetKind: "member" | "task" | "document" | "project";
+  readonly targetId: string;
+  readonly excerpt: string;
+}
+
+export interface WorkspaceEntityBodySnapshotInput {
+  readonly entityId: string;
+  readonly bodyKind: string;
+  readonly markdown: string;
+  readonly title?: string | undefined;
+  readonly plainText?: string | undefined;
+  readonly blockCount?: number | undefined;
+  readonly wordCount?: number | undefined;
+  readonly lastEditedBy?: string | null | undefined;
+  readonly lastEditedAt?: number | null | undefined;
+  readonly attachmentIds?: readonly string[] | undefined;
+  readonly mentions?: readonly WorkspaceEntityBodyMentionReference[] | undefined;
 }
 
 export interface WorkspaceEntityBodyAdapter {
@@ -205,11 +233,7 @@ export interface WorkspaceEntityBodyAdapter {
   getBodyState(tx: SqliteExecutor, entityId: string, bodyKind: string): WorkspaceEntityBodyState;
   applyBodyMarkdownSnapshot(
     ctx: WorkspaceSystemTxContext,
-    input: {
-      readonly entityId: string;
-      readonly bodyKind: string;
-      readonly markdown: string;
-    },
+    input: WorkspaceEntityBodySnapshotInput,
   ): void;
 }
 
@@ -222,6 +246,12 @@ export interface WorkspaceContentModule {
     | undefined;
   readonly queries?: Readonly<Record<string, WorkspaceQueryHandler>> | undefined;
   readonly bodyAdapters?: readonly WorkspaceEntityBodyAdapter[] | undefined;
+  readonly onBodySettled?:
+    | ((
+        ctx: WorkspaceSystemTxContext,
+        input: WorkspaceEntityBodySnapshotInput & { readonly entityType: string },
+      ) => void)
+    | undefined;
   readonly hooks?: WorkspaceLifecycleHooks | undefined;
   readonly onClearProjectReferences?:
     | ((ctx: WorkspaceSystemTxContext, projectId: string) => void)

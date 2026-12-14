@@ -3,6 +3,7 @@ import type { JSONContent } from "@tiptap/core";
 import { prosemirrorJSONToYXmlFragment, yXmlFragmentToProsemirrorJSON } from "@tiptap/y-tiptap";
 import * as Y from "yjs";
 
+import { ensureJsonBlockIds, ensureYDocBlockIds, snapshotYDocBlockIdOwners } from "./block-ids.ts";
 import {
   COLLAB_MAX_STATE_BYTES,
   COLLAB_XML_FRAGMENT_NAME,
@@ -22,6 +23,43 @@ export function yDocToMarkdown(doc: Y.Doc, field: string = COLLAB_XML_FRAGMENT_N
 export interface MergedSizeCheckResult {
   readonly allowed: boolean;
   readonly mergedBytes: number;
+}
+
+export interface NormalizedUpdateCheckResult extends MergedSizeCheckResult {
+  readonly normalizedUpdate: Uint8Array;
+}
+
+/**
+ * Checks whether applying `incomingUpdate` to `doc` keeps the full encoded Yjs state within `maxBytes`
+ * and guarantees every block carries a unique `blockId`, without mutating `doc`.
+ */
+export function checkAndNormalizeIncomingUpdate(
+  doc: Y.Doc,
+  incomingUpdate: Uint8Array,
+  maxBytes: number = COLLAB_MAX_STATE_BYTES,
+  field: string = COLLAB_XML_FRAGMENT_NAME,
+): NormalizedUpdateCheckResult {
+  const currentState = Y.encodeStateAsUpdate(doc);
+  const scratch = new Y.Doc();
+  try {
+    if (currentState.byteLength > 0) {
+      Y.applyUpdate(scratch, currentState);
+    }
+    const preferredOwners = snapshotYDocBlockIdOwners(scratch, field);
+    if (incomingUpdate.byteLength > 0) {
+      Y.applyUpdate(scratch, incomingUpdate);
+    }
+    const fixupUpdate = ensureYDocBlockIds(scratch, { field, preferredOwners });
+    const mergedBytes = Y.encodeStateAsUpdate(scratch).byteLength;
+    return {
+      allowed: mergedBytes <= maxBytes,
+      mergedBytes,
+      normalizedUpdate:
+        fixupUpdate !== null ? Y.mergeUpdates([incomingUpdate, fixupUpdate]) : incomingUpdate,
+    };
+  } finally {
+    scratch.destroy();
+  }
 }
 
 /**
@@ -80,7 +118,7 @@ export function buildReplaceDocumentUpdate(
         fragment.delete(0, fragment.length);
       }
       if (markdown.trim().length > 0) {
-        const json = markdownToProseMirrorJson(markdown);
+        const json = ensureJsonBlockIds(markdownToProseMirrorJson(markdown));
         prosemirrorJSONToYXmlFragment(schema, json, fragment);
       }
     });

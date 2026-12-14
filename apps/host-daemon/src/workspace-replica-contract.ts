@@ -1,3 +1,12 @@
+import {
+  CREATE_DOCUMENT_MUTATION,
+  createDocumentInputSchema,
+  workspaceDocumentListItemSchema,
+  workspaceDocumentSchema,
+  type CreateDocumentInput,
+  type WorkspaceDocument,
+  type WorkspaceDocumentListItem,
+} from "@sigo/documents/contract";
 import { readRelayOrigin } from "@sigo/relay/contract";
 import {
   COMMENT_TASK_MUTATION,
@@ -21,14 +30,7 @@ import {
   type UpdateTaskInput,
 } from "@sigo/tasks/contract";
 import {
-  CREATE_DOCUMENT_MUTATION,
   accountIdSchema,
-  createDocumentInputSchema,
-  workspaceDocumentListItemSchema,
-  workspaceDocumentSchema,
-  type CreateDocumentInput,
-  type WorkspaceDocument,
-  type WorkspaceDocumentListItem,
   CREATE_PROJECT_MUTATION,
   DELETE_PROJECT_MUTATION,
   RESTORE_PROJECT_MUTATION,

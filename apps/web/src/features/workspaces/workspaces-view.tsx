@@ -21,6 +21,7 @@ import { useEffect, useState } from "react";
 import { LimitNotice } from "../../ui/index.ts";
 import { useAccountScope } from "../account/account-transport.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
+import { WorkspaceDocumentsView, WorkspaceNewDocumentButton } from "../documents/index.ts";
 import { eraseWorkspaceTaskStorage } from "../security/access-scopes.ts";
 import { settingsLink } from "../settings/settings-links.ts";
 import {
@@ -39,7 +40,6 @@ import {
 import { useWorkspacesForeignLinks } from "./use-workspaces-foreign-links.ts";
 import { workspaceFailureMessage } from "./workspace-copy.ts";
 import { WorkspaceNoAccessRemoved, WorkspaceNoAccessRequest } from "./workspace-no-access.tsx";
-import { WorkspaceResourceReader } from "./workspace-resource-reader.tsx";
 import { WorkspaceSettingsDialog } from "./workspace-settings-dialog.tsx";
 import { WorkspaceSharePopover } from "./workspace-share-popover.tsx";
 import { WorkspaceSwitcher } from "./workspace-switcher.tsx";
@@ -51,13 +51,14 @@ import {
 import {
   closeTaskLink,
   closeWorkspacesLink,
+  documentLink,
   shownWorkspaceId,
   projectLink,
-  projectsLink,
   taskLink,
   WORKSPACES_OPEN,
   workspaceSettingsLink,
   workspacesLink,
+  workspaceTabLink,
   type WorkspaceSettingsPage,
 } from "./workspaces-links.ts";
 import {
@@ -83,7 +84,7 @@ export function WorkspacesView({
   settings: WorkspaceSettingsPage | undefined;
   /** Linked Task, Document, or Design inside the requested Workspace, if any. */
   resource?: WorkspaceBrowserResource | undefined;
-  tab?: "projects" | undefined;
+  tab?: "projects" | "documents" | undefined;
 }) {
   const api = useWorkspacesApi();
   if (!api) return null;
@@ -109,7 +110,7 @@ function SignedInWorkspacesView({
   requested: string;
   settings: WorkspaceSettingsPage | undefined;
   resource: WorkspaceBrowserResource | undefined;
-  tab: "projects" | undefined;
+  tab: "projects" | "documents" | undefined;
 }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -204,12 +205,10 @@ function SignedInWorkspacesView({
         api={api}
         target={target}
         onAccessGranted={() => {
-          void Promise.all([
-            queryClient.invalidateQueries({ queryKey: workspacesQueryKeys.list(api.origin) }),
-            queryClient.invalidateQueries({
-              queryKey: workspacesQueryKeys.detail(api.origin, requested),
-            }),
-          ]);
+          void queryClient.invalidateQueries({ queryKey: workspacesQueryKeys.list(api.origin) });
+          void queryClient.invalidateQueries({
+            queryKey: workspacesQueryKeys.detail(api.origin, requested),
+          });
         }}
       />
     );
@@ -242,10 +241,11 @@ function SignedInWorkspacesView({
             (effectiveLiveRole === "member" && baseWorkspace.membersCanInvite),
         }
       : baseWorkspace;
-  const linkedDocument = resource?.kind === "page" ? resource : undefined;
+  const linkedDocument = resource?.kind === "document" ? resource : undefined;
   const projectReference = resource?.kind === "project" ? resource.id : undefined;
+  const showDocuments = Boolean(linkedDocument || (!resource && tab === "documents"));
   const showProjects = Boolean(projectReference || (!resource && tab === "projects"));
-  const activeTab = linkedDocument ? "Documents" : showProjects ? "Projects" : "Tasks";
+  const activeTab = showDocuments ? "Documents" : showProjects ? "Projects" : "Tasks";
   const members = membersQuery.data ?? [];
   const paused = workspaces.fetchStatus === "paused";
   const status: WorkspacesStatusKind | undefined = activeWorkspace
@@ -291,11 +291,7 @@ function SignedInWorkspacesView({
             tab={activeTab}
             onTabChange={(next) => {
               setNewProjectWorkspace(null);
-              void navigate(
-                next === "Projects"
-                  ? projectsLink(activeWorkspace.id)
-                  : workspacesLink(activeWorkspace.id),
-              );
+              void navigate(workspaceTabLink(activeWorkspace.id, next));
             }}
           />
         )}
@@ -318,6 +314,11 @@ function SignedInWorkspacesView({
         {activeWorkspace && activeTab === "Tasks" && <WorkspaceNewTaskButton />}
         {activeWorkspace && showProjects && !projectReference && (
           <WorkspaceNewProjectButton onClick={() => setNewProjectWorkspace(activeWorkspace.id)} />
+        )}
+        {activeWorkspace && showDocuments && (
+          <WorkspaceNewDocumentButton
+            onCreated={(created) => void navigate(documentLink(activeWorkspace.id, created))}
+          />
         )}
       </header>
       {restore.isError &&
@@ -344,13 +345,14 @@ function SignedInWorkspacesView({
             onNewWorkspace={() => setCreating(true)}
           />
         )}
-        {activeWorkspace && linkedDocument && service && (
-          <WorkspaceResourceReader
-            key={`${activeWorkspace.id}:${linkedDocument.id}`}
-            workspaceId={activeWorkspace.id}
-            id={linkedDocument.id}
-            service={service}
-            onBack={() => void navigate(workspacesLink(activeWorkspace.id))}
+        {activeWorkspace && showDocuments && (
+          <WorkspaceDocumentsView
+            key={activeWorkspace.id}
+            selectedReference={linkedDocument?.id}
+            onOpenDocument={(doc) => void navigate(documentLink(activeWorkspace.id, doc))}
+            onCanonicalizeDocument={(workspaceId, doc) =>
+              void navigate({ ...documentLink(workspaceId, doc), replace: true })
+            }
           />
         )}
         {activeWorkspace && showProjects && (

@@ -1,13 +1,20 @@
 // Host hooks and default timings for a collab room Durable Object (room.ts).
 import { YServer } from "y-partyserver";
 
-import type { CollabAdmissionResult, CollabRoomIdentity } from "./room-support.ts";
+import type {
+  CollabAdmissionResult,
+  CollabBodySettledPayload,
+  CollabRoomIdentity,
+} from "./room-support.ts";
 import {
+  COLLAB_COMPACTION_IDLE_MS,
+  COLLAB_COMPACTION_THRESHOLD_BYTES,
   COLLAB_MAX_STATE_BYTES,
   COLLAB_REVISION_IDLE_MS,
   COLLAB_SNAPSHOT_DEBOUNCE_MS,
   type CollabRevisionDetail,
   type CollabRevisionSummary,
+  type CollabRoomMetricEvent,
 } from "./schema.ts";
 
 /** Workspace-backed admission, registry, snapshot, and revision hooks implemented by the app room. */
@@ -26,16 +33,31 @@ export abstract class CollabRoomHooks<
   /** Queries `WorkspaceStore` for optional markdown seed when waking cold without an HTTP admission. */
   protected abstract getSeedMarkdown(identity: CollabRoomIdentity): Promise<string | null>;
 
+  /** Queries `WorkspaceStore` for optional initial Document title seed when waking cold (ADR-0069). */
+  protected getSeedTitle(_identity: CollabRoomIdentity): Promise<string | null> {
+    return Promise.resolve(null);
+  }
+
   /** Records this room in `WorkspaceStore`'s `ws_rooms` registry. */
-  protected abstract registerRoomWithWorkspace(identity: CollabRoomIdentity): Promise<void>;
+  protected abstract registerRoomWithWorkspace(
+    identity: CollabRoomIdentity,
+    generation?: number,
+  ): Promise<void>;
 
   /** Updates this room's open/closed connection state in `WorkspaceStore`'s `ws_rooms` registry (ADR-0060). */
   protected abstract setRoomOpenState(identity: CollabRoomIdentity, open: boolean): Promise<void>;
 
-  /** Writes the derived markdown snapshot back to `WorkspaceStore`. */
+  /** Updates this room's current generation in `WorkspaceStore`'s `ws_rooms` registry (ADR-0069). */
+  protected abstract setRoomGeneration(
+    identity: CollabRoomIdentity,
+    generation: number,
+  ): Promise<void>;
+
+  /** Writes the derived markdown snapshot (and optional BodySettled metadata) back to `WorkspaceStore`. */
   protected abstract writeMarkdownSnapshot(
     identity: CollabRoomIdentity,
     markdown: string,
+    settled?: CollabBodySettledPayload,
   ): Promise<void>;
 
   /** Appends a closed Description revision to `WorkspaceStore` (+ R2 when oversized). */
@@ -68,5 +90,18 @@ export abstract class CollabRoomHooks<
 
   protected maxStateBytes(): number {
     return COLLAB_MAX_STATE_BYTES;
+  }
+
+  protected compactionThresholdBytes(): number {
+    return COLLAB_COMPACTION_THRESHOLD_BYTES;
+  }
+
+  protected compactionIdleMs(): number {
+    return COLLAB_COMPACTION_IDLE_MS;
+  }
+
+  /** Emits a structured room state/compaction metric event (observable via Worker logs or test overrides). */
+  protected reportRoomMetrics(event: CollabRoomMetricEvent): void {
+    console.info(JSON.stringify(event));
   }
 }

@@ -7,6 +7,7 @@ export {
   type WorkspaceClientMutateInput,
   type WorkspaceMutationRejection,
   type WorkspaceOptimisticOp,
+  type WorkspacePatchCondition,
   type WorkspaceSyncBroadcastChannel,
   type WorkspaceSyncBroadcastChannelFactory,
   type WorkspaceSyncCollection,
@@ -37,11 +38,11 @@ export {
   classifyWorkspaceMutationRejection,
   workspaceMutationRejectionSchema,
   workspaceOptimisticOpSchema,
+  workspacePatchConditionSchema,
 } from "./client/workspace-sync-outbox.ts";
 
 export {
   WORKSPACE_CONTENT_SYNC_COLLECTIONS,
-  documentsCollectionDescriptor,
   projectEventsCollectionDescriptor,
   projectsCollectionDescriptor,
 } from "./client/workspace-content-collections.ts";
@@ -54,7 +55,3 @@ export {
   resolveProjectByWorkspaceKey,
   updateProjectOptimistically,
 } from "./client/project-client.ts";
-export {
-  createDocumentOptimistically,
-  setDocumentProjectOptimistically,
-} from "./client/document-client.ts";

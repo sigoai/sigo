@@ -1,0 +1,53 @@
+diff --git a/dist/index.cjs b/dist/index.cjs
+index 217d24d7cfa7c7e5727bc95eb5e7c27cd3523caf..79998aeb8c9bb65e25d814ae5573548f167ab4b3 100644
+--- a/dist/index.cjs
++++ b/dist/index.cjs
+@@ -581,6 +581,8 @@ const isMisresolvedAfterStructuralChange = (oldDoc, newDoc, oldAbs, resolvedAbs)
+ 	const $new = newDoc.resolve(resolvedAbs);
+ 	if (!$old.parent.isTextblock) return false;
+ 	if (!$new.parent.isTextblock) return true;
++	// Sigo: preserve Yjs relative selection when resolved inside the same uniquely identified block during concurrent same-block edits.
++	if ($old.parent.type === $new.parent.type && attrsEqual($old.parent.attrs, $new.parent.attrs) && hasDistinctiveAttrs($old.parent)) return false;
+ 	if ($old.parent.textContent !== $new.parent.textContent) return true;
+ 	if ($old.parentOffset !== 0 && $new.parentOffset === 0) return true;
+ 	const bothAtStart = $old.parentOffset === 0 && $new.parentOffset === 0;
+diff --git a/dist/index.js b/dist/index.js
+index ca14b7aeed222ffacf3ac4a176db7e042c1123c4..bcc75a9b269b3966516f593c048fdbcd92458f67 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -549,6 +549,8 @@ const isMisresolvedAfterStructuralChange = (oldDoc, newDoc, oldAbs, resolvedAbs)
+ 	const $new = newDoc.resolve(resolvedAbs);
+ 	if (!$old.parent.isTextblock) return false;
+ 	if (!$new.parent.isTextblock) return true;
++	// Sigo: preserve Yjs relative selection when resolved inside the same uniquely identified block during concurrent same-block edits.
++	if ($old.parent.type === $new.parent.type && attrsEqual($old.parent.attrs, $new.parent.attrs) && hasDistinctiveAttrs($old.parent)) return false;
+ 	if ($old.parent.textContent !== $new.parent.textContent) return true;
+ 	if ($old.parentOffset !== 0 && $new.parentOffset === 0) return true;
+ 	const bothAtStart = $old.parentOffset === 0 && $new.parentOffset === 0;
+diff --git a/src/lib/utils/positions/isMisresolvedAfterStructuralChange.ts b/src/lib/utils/positions/isMisresolvedAfterStructuralChange.ts
+index 314a88c412b464cda95f989e11c8f9f94569d6df..ac134a94730893a74d7fc8131cb0239824e84d2a 100644
+--- a/src/lib/utils/positions/isMisresolvedAfterStructuralChange.ts
++++ b/src/lib/utils/positions/isMisresolvedAfterStructuralChange.ts
+@@ -1,6 +1,7 @@
+ import { Node } from 'prosemirror-model'
+ import { attrsEqual } from './attrsEqual.js'
+ import { findAbsolutePositionAfterStructuralChange } from './findAbsolutePositionAfterStructuralChange.js'
++import { hasDistinctiveAttrs } from './hasDistinctiveAttrs.js'
+ 
+ /** Detects a position that moved into a different block. */
+ export const isMisresolvedAfterStructuralChange = (
+@@ -20,6 +21,14 @@ export const isMisresolvedAfterStructuralChange = (
+   if (!$new.parent.isTextblock) {
+     return true
+   }
++  // Sigo: preserve Yjs relative selection when resolved inside the same uniquely identified block during concurrent same-block edits.
++  if (
++    $old.parent.type === $new.parent.type &&
++    attrsEqual($old.parent.attrs, $new.parent.attrs) &&
++    hasDistinctiveAttrs($old.parent)
++  ) {
++    return false
++  }
+   if ($old.parent.textContent !== $new.parent.textContent) {
+     return true
+   }

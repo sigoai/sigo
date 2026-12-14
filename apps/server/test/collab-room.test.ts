@@ -284,6 +284,9 @@ describe("CollabRoom collaborative rich-text kernel (Seam 1)", () => {
       await expect.poll(() => clientA.getMarkdown()).toContain("Bob concurrent edit");
       await expect.poll(() => clientB.getMarkdown()).toContain("Alice concurrent edit");
       expect(clientA.getMarkdown()).toBe(clientB.getMarkdown());
+      expect(clientA.getBlockIds()).toEqual(clientB.getBlockIds());
+      expect(clientA.getBlockIds().length).toBeGreaterThanOrEqual(2);
+      expect(new Set(clientA.getBlockIds()).size).toBe(clientA.getBlockIds().length);
 
       // 2. Awareness transmits cursor, selection, and member name.
       clientA.setLocalSelection({ anchor: 3, head: 12 });
@@ -418,6 +421,110 @@ describe("CollabRoom collaborative rich-text kernel (Seam 1)", () => {
       await expect.poll(() => clientD.getMarkdown()).toContain("Added after first wake");
     } finally {
       await clientD.destroy();
+    }
+  });
+
+  it("migrates legacy CollabRoom bodies missing blockId exactly once on load and preserves blockIds across Worker restarts", async () => {
+    const persistRoot = mkdtempSync(join(tmpdir(), "sigo-collab-blockid-migration-"));
+    tempDirs.push(persistRoot);
+    const service = await startService({ collabHost: true, persistRoot });
+    activeService = service;
+    const d1 = await service.d1();
+
+    const alice = await createTestAccount(d1, { name: "Alice", email: "alice-mig@example.com" });
+    const workspace = await createWorkspaceViaApi(service, alice.sessionToken, {
+      name: "Migration",
+      key: "MIG",
+    });
+
+    const syncSession = openWorkspaceSyncSession({
+      workspaceId: workspace.id,
+      serviceOrigin: service.origin.origin,
+      getToken: () => alice.sessionToken,
+      collections: [testTasksCollection],
+      connectWebSocket: createMiniflareSyncConnector(service),
+      fetch: createMiniflareFetch(service),
+    });
+    await syncSession.ready;
+
+    const taskId = "task-legacy-blockid-1";
+    await syncSession.mutate({
+      mutationId: "create-legacy-task",
+      type: "collab_test.create",
+      payload: { id: taskId, title: "Legacy body" },
+    });
+    syncSession.close();
+
+    const roomId = formatTaskDescriptionRoomId(taskId);
+    // Encoded legacy v1 Yjs snapshot (h2 "Legacy brief" + paragraph "Existing content before blockId", no blockId attrs).
+    const legacySnapshotBase64 =
+      "AQcqAAcBB2RlZmF1bHQDB2hlYWRpbmcHACoABgQAKgEMTGVnYWN5IGJyaWVmKAAqAAVsZXZlbAF9AocqAAMJcGFyYWdyYXBoBwAqDwYEACoQH0V4aXN0aW5nIGNvbnRlbnQgYmVmb3JlIGJsb2NrSWQA";
+    const seedRes = await service.fetch(
+      `/__test/seed-legacy-room?workspaceId=${encodeURIComponent(workspace.id)}&roomId=${encodeURIComponent(roomId)}`,
+      { method: "POST", body: legacySnapshotBase64 },
+    );
+    expect(seedRes.status).toBe(200);
+
+    // Restart so CollabRoom runs a fresh onLoad() against the seeded legacy SQLite snapshot.
+    await service.restart();
+
+    const inspectMigration = async () => {
+      const res = await service.fetch(
+        `/__test/inspect-room-migration?workspaceId=${encodeURIComponent(workspace.id)}&roomId=${encodeURIComponent(roomId)}`,
+      );
+      expect(res.status).toBe(200);
+      return z
+        .object({ schemaVersion: z.string().nullable(), migrationLogCount: z.number().int() })
+        .parse(await res.json());
+    };
+
+    const client1 = openCollabDocument({
+      workspaceId: workspace.id,
+      roomId,
+      serviceOrigin: service.origin.origin,
+      getToken: () => alice.sessionToken,
+      persistence: false,
+      connectWebSocket: createMiniflareCollabConnector(service),
+    });
+    let firstBlockIds: readonly string[] = [];
+    try {
+      await client1.synced;
+      await expect
+        .poll(() => client1.getMarkdown())
+        .toBe("## Legacy brief\n\nExisting content before blockId");
+      firstBlockIds = client1.getBlockIds();
+      expect(firstBlockIds).toHaveLength(2);
+      expect(new Set(firstBlockIds).size).toBe(2);
+      expect(await inspectMigration()).toEqual({ schemaVersion: "2", migrationLogCount: 1 });
+    } finally {
+      await client1.destroy();
+    }
+
+    // Wait for the server room's onClose compaction to flush before forcing a Worker restart.
+    await expect
+      .poll(() => inspectMigration())
+      .toEqual({ schemaVersion: "2", migrationLogCount: 0 });
+
+    // Restart again: second onLoad() sees schema_version = 2 and does NOT re-migrate.
+    await service.restart();
+
+    const client2 = openCollabDocument({
+      workspaceId: workspace.id,
+      roomId,
+      serviceOrigin: service.origin.origin,
+      getToken: () => alice.sessionToken,
+      persistence: false,
+      connectWebSocket: createMiniflareCollabConnector(service),
+    });
+    try {
+      await client2.synced;
+      await expect
+        .poll(() => client2.getMarkdown())
+        .toBe("## Legacy brief\n\nExisting content before blockId");
+      expect(client2.getBlockIds()).toEqual(firstBlockIds);
+      expect(await inspectMigration()).toEqual({ schemaVersion: "2", migrationLogCount: 0 });
+    } finally {
+      await client2.destroy();
     }
   });
 

@@ -42,9 +42,11 @@ const IDENTIFIER_SCOPE = /^(?:apps\/[^/]+\/src\/|contexts\/[^/]+\/src\/|packages
 const WORKSPACE_HOME = [
   /^contexts\/workspaces\//,
   /^contexts\/tasks\//,
+  /^contexts\/documents\//,
   /^packages\/collab\//,
   /^apps\/web\/src\/features\/workspaces\//,
   /^apps\/web\/src\/features\/tasks\//,
+  /^apps\/web\/src\/features\/documents\//,
   /^apps\/mobile\/src\/workspaces\//,
   /^apps\/server\/src\/workspaces-api(?:-.+)?\.ts$/,
   /^apps\/server\/src\/workspace-auth\.ts$/,
@@ -182,7 +184,7 @@ export function stringViolation(path, text) {
       // ADR-0064 adds Projects to shared Workspaces; the local workbench's unit remains Space.
       if (
         pattern.source === "\\bProjects\\b" &&
-        /^apps\/web\/src\/features\/(?:workspaces\/|tasks\/(?:workspace-task-bar-controls|workspace-tasks-sync-context)\.tsx$)/.test(
+        /^apps\/web\/src\/features\/(?:workspaces\/|documents\/|tasks\/(?:workspace-task-bar-controls|workspace-tasks-sync-context)\.tsx$)/.test(
           path,
         )
       )

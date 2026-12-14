@@ -2,7 +2,7 @@ import { getDeletedTaskInfo } from "@sigo/tasks/client";
 import { parseTaskIdentifier, type DeletedTaskInfo, type TaskRow } from "@sigo/tasks/contract";
 import { useWorkspaceTaskStatuses, useWorkspaceTasks } from "@sigo/tasks/headless";
 import type { WorkspaceProject } from "@sigo/workspaces/contract";
-import { CloudOff, Plus } from "lucide-react";
+import { CloudOff, CloudUpload, Plus } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { Tabs, TabsList, TabsTrigger } from "../../ui/index.ts";
@@ -30,18 +30,18 @@ export function WorkspaceTabsPill({
 }: {
   readonly workspaceName: string;
   readonly tab: "Tasks" | "Documents" | "Projects";
-  readonly onTabChange: (tab: "Tasks" | "Projects") => void;
+  readonly onTabChange: (tab: "Tasks" | "Projects" | "Documents") => void;
 }) {
   return (
     <Tabs
       value={tab}
       activationMode="manual"
       onValueChange={(next) => {
-        if (next === "Tasks" || next === "Projects") onTabChange(next);
+        if (next === "Tasks" || next === "Projects" || next === "Documents") onTabChange(next);
       }}
     >
       <TabsList aria-label={`${workspaceName} tabs`} className="h-8.5 min-w-0 gap-0.5 p-0.75">
-        {(["Tasks", "Projects"] as const).map((label) => (
+        {(["Tasks", "Projects", "Documents"] as const).map((label) => (
           <TabsTrigger
             key={label}
             value={label}
@@ -51,15 +51,6 @@ export function WorkspaceTabsPill({
             {label}
           </TabsTrigger>
         ))}
-        {tab === "Documents" && (
-          <TabsTrigger
-            value="Documents"
-            aria-controls="workspace-content-panel"
-            className="h-7 px-3 data-[state=active]:bg-fill-segment-on data-[state=active]:font-semibold"
-          >
-            Documents
-          </TabsTrigger>
-        )}
       </TabsList>
     </Tabs>
   );
@@ -67,21 +58,29 @@ export function WorkspaceTabsPill({
 
 export function WorkspaceOfflineStatus() {
   const ctx = useOptionalWorkspaceTasksSession();
-  if (!ctx || !ctx.isOffline) return null;
-  const { pendingCount } = ctx;
+  if (!ctx) return null;
+  const { isOffline, pendingCount } = ctx;
+  if (!isOffline && pendingCount <= 0) return null;
 
-  const label =
-    pendingCount > 0
-      ? `Offline \u00B7 ${String(pendingCount)} ${pendingCount === 1 ? "change" : "changes"} pending`
-      : "Offline";
+  const pendingLabel = `${String(pendingCount)} ${pendingCount === 1 ? "change" : "changes"} pending`;
+  const label = isOffline
+    ? pendingCount > 0
+      ? `Offline \u00B7 ${pendingLabel}`
+      : "Offline"
+    : pendingLabel;
 
   return (
     <span
       role="status"
       data-slot="workspace-offline-status"
+      data-state={isOffline ? "offline" : "pending"}
       className="inline-flex flex-none items-center gap-1.5 pr-2 text-label text-fg-subtle tabular-nums"
     >
-      <CloudOff aria-hidden="true" className="size-3.5" strokeWidth={1.5} />
+      {isOffline ? (
+        <CloudOff aria-hidden="true" className="size-3.5" strokeWidth={1.5} />
+      ) : (
+        <CloudUpload aria-hidden="true" className="size-3.5" strokeWidth={1.5} />
+      )}
       <span>{label}</span>
     </span>
   );

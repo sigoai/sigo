@@ -75,7 +75,9 @@ export function usePaletteItemHandlers({
     },
     openDocument: (ref) => {
       closeForNavigation();
-      void navigate(workspaceResourceLink(ref.workspaceId, { kind: "page", id: ref.documentId }));
+      void navigate(
+        workspaceResourceLink(ref.workspaceId, { kind: "document", id: ref.documentId }),
+      );
     },
     openComputer: (ref) => {
       closeForNavigation();

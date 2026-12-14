@@ -88,6 +88,13 @@ export function createTypedFacade<T extends Record<string, unknown>>(
       descriptor.rememberTyped?.(item);
       state.applyOptimistic(mutationId, { op: "upsert", item });
     },
+    applyOptimisticPatch: (mutationId, id, patch, when) =>
+      state.applyOptimistic(mutationId, {
+        op: "patch",
+        id,
+        patch,
+        ...(when !== undefined && { when }),
+      }),
     applyOptimisticDelete: (mutationId, id) =>
       state.applyOptimistic(mutationId, { op: "delete", id }),
     clearOptimistic: (mutationId) => state.clearOptimistic(mutationId),

@@ -1,4 +1,5 @@
 import type { ItemRef } from "@sigo/commands";
+import { parseDocumentLinkReference } from "@sigo/documents/contract";
 import { parseTaskIdentifier } from "@sigo/tasks/contract";
 import { parseProjectLinkReference } from "@sigo/workspaces/contract";
 import type { z } from "zod";
@@ -33,6 +34,12 @@ export interface PaletteDestinationInput {
     | {
         readonly workspaceId: string;
         readonly projectId: (reference: string) => string | undefined;
+      }
+    | undefined;
+  readonly documentReplica?:
+    | {
+        readonly workspaceId: string;
+        readonly documentId: (reference: string) => string | undefined;
       }
     | undefined;
   readonly space:
@@ -79,8 +86,14 @@ function workspaceDestination(input: PaletteDestinationInput): ItemRef | undefin
         (lookup?.by === "id" ? lookup.value : undefined);
       return projectId ? { kind: "project", workspaceId, projectId } : undefined;
     }
-    case "page":
-      return { kind: "document", workspaceId, documentId: resource.id };
+    case "document": {
+      const lookup = parseDocumentLinkReference(resource.id);
+      const replica = input.documentReplica;
+      const documentId =
+        (replica?.workspaceId === workspaceId ? replica.documentId(resource.id) : undefined) ??
+        (lookup?.by === "id" ? lookup.value : undefined);
+      return documentId ? { kind: "document", workspaceId, documentId } : undefined;
+    }
     case "design":
       // Designs are no Palette item.
       return undefined;

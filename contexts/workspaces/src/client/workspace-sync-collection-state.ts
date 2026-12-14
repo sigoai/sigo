@@ -1,10 +1,5 @@
 import { createCollection } from "@tanstack/db";
 
-import {
-  applyProjectOverlay,
-  workspaceProjectSchema,
-  type ProjectOverlay,
-} from "../project-contract.ts";
 import type { WorkspaceChangeRecord } from "../sync-contract.ts";
 import {
   stripVirtualProps,
@@ -13,6 +8,11 @@ import {
   type SyncWriter,
   type WorkspaceSyncCollectionEntry,
 } from "./workspace-sync-collections.ts";
+import {
+  applyFieldPatch,
+  matchesPatchConditions,
+  type WorkspacePatchCondition,
+} from "./workspace-sync-patch.ts";
 
 // Internal per-collection synced rows, optimistic overlay, and TanStack DB mirror.
 
@@ -118,10 +118,13 @@ export function createInternalCollection(
           case "delete":
             current = undefined;
             break;
-          case "project_overlay": {
+          case "patch": {
             if (!current) break;
-            const project = workspaceProjectSchema.parse(current);
-            current = applyProjectOverlay(project, op.overlay);
+            if (op.when && !matchesPatchConditions(current, op.when)) break;
+            const parsed = entry.parseEntry(applyFieldPatch(current, op.patch));
+            if (parsed && parsed.id === id) {
+              current = parsed.item;
+            }
             break;
           }
         }
@@ -262,7 +265,12 @@ export function createInternalCollection(
     op:
       | { readonly op: "upsert"; readonly item: Record<string, unknown> }
       | { readonly op: "delete"; readonly id: string }
-      | { readonly op: "project_overlay"; readonly overlay: ProjectOverlay },
+      | {
+          readonly op: "patch";
+          readonly id: string;
+          readonly patch: Record<string, unknown>;
+          readonly when?: readonly WorkspacePatchCondition[] | undefined;
+        },
   ): void {
     let ops = optimisticByMutation.get(mutationId);
     if (!ops) {
@@ -281,8 +289,13 @@ export function createInternalCollection(
       ops.push({ op: "delete", id: op.id });
       recomputeKeys([op.id]);
     } else {
-      ops.push({ ...op, id: op.overlay.id });
-      recomputeKeys([op.overlay.id]);
+      ops.push({
+        op: "patch",
+        id: op.id,
+        patch: op.patch,
+        ...(op.when !== undefined && { when: op.when }),
+      });
+      recomputeKeys([op.id]);
     }
   }
 

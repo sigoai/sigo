@@ -16,7 +16,12 @@ export {
   type CommandRegistry,
   type RunOutcome,
 } from "./registry.ts";
-export type { PaletteItem, PaletteItemAccessories, Scope } from "./palette-item.ts";
+export type {
+  PaletteFallbackMatch,
+  PaletteItem,
+  PaletteItemAccessories,
+  Scope,
+} from "./palette-item.ts";
 
 // SIGO-747: matching, ranking, Palette memory, and Favorites (pure, React-free).
 export {

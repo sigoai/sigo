@@ -1,4 +1,5 @@
-import { formatCollabRoomObjectName } from "@sigo/collab/schema";
+import { formatCollabRoomObjectName, type CollabRoomMetricEvent } from "@sigo/collab/schema";
+import { createWorkspaceDocumentsModule } from "@sigo/documents/server";
 import type { NamespaceMigrationSet } from "@sigo/sqlite-store";
 import {
   createProjectsWorkspaceModule,
@@ -219,6 +220,7 @@ export class WorkspaceStore extends BaseServerWorkspaceStore {
   ): readonly WorkspaceContentModule[] {
     return [
       createCollabTestTaskModule(),
+      createWorkspaceDocumentsModule(),
       createProjectsWorkspaceModule(),
       ...(env.COLLAB_ROOM
         ? [
@@ -237,6 +239,7 @@ export class CollabRoom extends BaseServerCollabRoom {
   private pendingPurgeFailure = false;
   private snapshotPause: Promise<void> | undefined;
   private releaseSnapshotPause: (() => void) | undefined;
+  private readonly recordedMetrics: CollabRoomMetricEvent[] = [];
 
   pauseNextSnapshot(): void {
     this.snapshotPause = new Promise<void>((resolve) => {
@@ -278,6 +281,19 @@ export class CollabRoom extends BaseServerCollabRoom {
     return 800;
   }
 
+  protected override compactionIdleMs(): number {
+    return 1_000;
+  }
+
+  protected override reportRoomMetrics(event: CollabRoomMetricEvent): void {
+    this.recordedMetrics.push(event);
+    super.reportRoomMetrics(event);
+  }
+
+  getRecordedMetrics(): readonly CollabRoomMetricEvent[] {
+    return this.recordedMetrics;
+  }
+
   override async disconnectMember(accountId: string, reason: string): Promise<number> {
     this.lifecycleRpcCount += 1;
     return super.disconnectMember(accountId, reason);
@@ -298,6 +314,32 @@ export class CollabRoom extends BaseServerCollabRoom {
 
   getLifecycleRpcCount(): number {
     return this.lifecycleRpcCount;
+  }
+
+  async seedLegacySnapshot(state: Uint8Array): Promise<void> {
+    await this.hasPersistedState();
+    this.ctx.storage.sql.exec("DELETE FROM collab_update_log");
+    this.ctx.storage.sql.exec("DELETE FROM collab_meta");
+    this.ctx.storage.sql.exec("INSERT INTO collab_meta (key, value) VALUES ('seeded', '1')");
+    this.ctx.storage.sql.exec(
+      "INSERT OR REPLACE INTO collab_snapshot (id, state, compacted_seq, updated_at) VALUES (1, ?, 1, 1000)",
+      state,
+    );
+  }
+
+  inspectMigrationState(): { schemaVersion: string | null; migrationLogCount: number } {
+    const versionRows = this.ctx.storage.sql
+      .exec("SELECT value FROM collab_meta WHERE key = 'schema_version'")
+      .toArray();
+    const first = versionRows[0] as { value?: unknown } | undefined;
+    const countRows = this.ctx.storage.sql
+      .exec("SELECT COUNT(*) AS cnt FROM collab_update_log WHERE actor_account_id IS NULL")
+      .toArray();
+    const countRow = countRows[0] as { cnt?: unknown } | undefined;
+    return {
+      schemaVersion: typeof first?.value === "string" ? first.value : null,
+      migrationLogCount: typeof countRow?.cnt === "number" ? countRow.cnt : 0,
+    };
   }
 }
 
@@ -350,6 +392,30 @@ export default {
       ).hasPersistedState();
       return Response.json({ hasState });
     }
+    if (url.pathname === "/__test/room-stats") {
+      const workspaceId = url.searchParams.get("workspaceId");
+      const roomId = url.searchParams.get("roomId");
+      if (!workspaceId || !roomId) {
+        return Response.json({ error: "missing_params" }, { status: 400 });
+      }
+      const stats = await env.COLLAB_ROOM.getByName(
+        formatCollabRoomObjectName(workspaceId, roomId),
+      ).getRoomStats();
+      return Response.json(stats);
+    }
+    if (url.pathname === "/__test/room-metrics") {
+      const workspaceId = url.searchParams.get("workspaceId");
+      const roomId = url.searchParams.get("roomId");
+      if (!workspaceId || !roomId) {
+        return Response.json({ error: "missing_params" }, { status: 400 });
+      }
+      const metrics = await (
+        env.COLLAB_ROOM.getByName(formatCollabRoomObjectName(workspaceId, roomId)) as unknown as {
+          getRecordedMetrics(): Promise<readonly CollabRoomMetricEvent[]>;
+        }
+      ).getRecordedMetrics();
+      return Response.json({ metrics });
+    }
     if (url.pathname === "/__test/room-rpc-count") {
       const workspaceId = url.searchParams.get("workspaceId");
       const roomId = url.searchParams.get("roomId");
@@ -362,6 +428,41 @@ export default {
         }
       ).getLifecycleRpcCount();
       return Response.json({ count });
+    }
+    if (url.pathname === "/__test/seed-legacy-room" && request.method === "POST") {
+      const workspaceId = url.searchParams.get("workspaceId");
+      const roomId = url.searchParams.get("roomId");
+      if (!workspaceId || !roomId) {
+        return Response.json({ error: "missing_params" }, { status: 400 });
+      }
+      const base64 = await request.text();
+      const binary = atob(base64);
+      const state = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i += 1) {
+        state[i] = binary.charCodeAt(i);
+      }
+      await (
+        env.COLLAB_ROOM.getByName(formatCollabRoomObjectName(workspaceId, roomId)) as unknown as {
+          seedLegacySnapshot(bytes: Uint8Array): Promise<void>;
+        }
+      ).seedLegacySnapshot(state);
+      return Response.json({ seeded: true });
+    }
+    if (url.pathname === "/__test/inspect-room-migration") {
+      const workspaceId = url.searchParams.get("workspaceId");
+      const roomId = url.searchParams.get("roomId");
+      if (!workspaceId || !roomId) {
+        return Response.json({ error: "missing_params" }, { status: 400 });
+      }
+      const info = await (
+        env.COLLAB_ROOM.getByName(formatCollabRoomObjectName(workspaceId, roomId)) as unknown as {
+          inspectMigrationState(): Promise<{
+            schemaVersion: string | null;
+            migrationLogCount: number;
+          }>;
+        }
+      ).inspectMigrationState();
+      return Response.json(info);
     }
     if (url.pathname === "/__test/list-rooms") {
       const workspaceId = url.searchParams.get("workspaceId");

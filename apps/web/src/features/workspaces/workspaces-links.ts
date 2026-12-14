@@ -1,3 +1,4 @@
+import { documentLinkReference } from "@sigo/documents/contract";
 import {
   projectLinkReference,
   workspaceBrowserSearch,
@@ -21,7 +22,7 @@ function withoutWorkspaceContent(previous: Record<string, unknown>): Record<stri
   const {
     workspaceSettings: _workspaceSettings,
     task: _task,
-    page: _page,
+    document: _document,
     design: _design,
     project: _project,
     tab: _tab,
@@ -42,16 +43,16 @@ export const workspaceBrowserSearchSchema = z.object({
   workspaces: workspaceSearchId,
   workspaceSettings: z.enum(WORKSPACE_SETTINGS_PAGES).optional().catch(undefined),
   task: workspaceSearchId,
-  page: workspaceSearchId,
+  document: workspaceSearchId,
   project: workspaceSearchId,
-  tab: z.literal("projects").optional().catch(undefined),
+  tab: z.enum(["projects", "documents"]).optional().catch(undefined),
   design: workspaceSearchId,
 });
 
 export function linkedWorkspaceResource(
   search: z.infer<typeof workspaceBrowserSearchSchema>,
 ): WorkspaceBrowserResource | undefined {
-  const entry = (["task", "page", "project", "design"] as const).find((kind) => search[kind]);
+  const entry = (["task", "document", "project", "design"] as const).find((kind) => search[kind]);
   const id = entry && search[entry];
   return entry && id ? { kind: entry, id } : undefined;
 }
@@ -72,6 +73,18 @@ export function workspaceSettingsLink(page: WorkspaceSettingsPage = "general") {
   return {
     to: ".",
     search: (previous: Record<string, unknown>) => ({ ...previous, workspaceSettings: page }),
+  } as const;
+}
+
+/** Opens the Members directory for the given Workspace while preserving the active resource underneath. */
+export function workspaceMembersLink(workspaceId: string) {
+  return {
+    to: ".",
+    search: (previous: Record<string, unknown>) => ({
+      ...previous,
+      workspaces: workspaceId,
+      workspaceSettings: "members" as const,
+    }),
   } as const;
 }
 
@@ -100,7 +113,7 @@ export function taskLink(workspaceId: string, taskKey: string) {
 /** Opens a Project or Document inside the Workspace while keeping the workbench mounted. */
 export function workspaceResourceLink(
   workspaceId: string,
-  resource: { readonly kind: "project" | "page"; readonly id: string },
+  resource: { readonly kind: "project" | "document"; readonly id: string },
 ) {
   return {
     to: ".",
@@ -122,8 +135,29 @@ export function projectsLink(workspaceId: string) {
   } as const;
 }
 
-export function documentLink(workspaceId: string, id: string) {
-  return workspaceResourceLink(workspaceId, { kind: "page", id });
+export function documentsLink(workspaceId: string) {
+  return {
+    to: ".",
+    search: (previous: Record<string, unknown>) => ({
+      ...withoutWorkspaceContent(previous),
+      workspaces: workspaceId,
+      tab: "documents" as const,
+    }),
+  } as const;
+}
+
+export function workspaceTabLink(workspaceId: string, tab: "Tasks" | "Projects" | "Documents") {
+  if (tab === "Projects") return projectsLink(workspaceId);
+  if (tab === "Documents") return documentsLink(workspaceId);
+  return workspacesLink(workspaceId);
+}
+
+export function documentLink(
+  workspaceId: string,
+  document: string | Parameters<typeof documentLinkReference>[0],
+) {
+  const id = typeof document === "string" ? document : documentLinkReference(document);
+  return workspaceResourceLink(workspaceId, { kind: "document", id });
 }
 
 export function projectLink(

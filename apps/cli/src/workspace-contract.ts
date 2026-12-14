@@ -1,3 +1,4 @@
+import { workspaceDocumentListItemSchema, workspaceDocumentSchema } from "@sigo/documents/contract";
 import {
   replicaTaskListRowSchema,
   workspaceReplicaAge,
@@ -9,8 +10,6 @@ import {
   taskViewProjectContextFields,
 } from "@sigo/tasks/contract";
 import {
-  workspaceDocumentListItemSchema,
-  workspaceDocumentSchema,
   canonicalWorkspaceProjectSchema,
   projectProgressSchema,
   workspaceSchema,
@@ -94,7 +93,7 @@ export const documentCreateOutputSchema = z.strictObject({
   id: z.uuid(),
   mutationId: z.uuid(),
   queued: z.boolean(),
-  document: workspaceDocumentSchema.optional(),
+  document: workspaceDocumentListItemSchema.optional(),
 });
 
 export const documentEditOutputSchema = z.strictObject({

@@ -30,6 +30,7 @@ import {
   type WorkspaceAlarmScheduler,
   type WorkspaceContentModule,
   type WorkspaceEntityBodyAdapter,
+  type WorkspaceEntityBodySnapshotInput,
   type WorkspaceEntityBodyState,
   type WorkspaceEntityLifecycleEvent,
   type WorkspaceHookContext,
@@ -59,6 +60,8 @@ export {
   type WorkspaceChangeInput,
   type WorkspaceContentModule,
   type WorkspaceEntityBodyAdapter,
+  type WorkspaceEntityBodyMentionReference,
+  type WorkspaceEntityBodySnapshotInput,
   type WorkspaceEntityBodyState,
   type WorkspaceEntityLifecycleEvent,
   type WorkspaceHookContext,
@@ -212,12 +215,17 @@ export class WorkspaceStoreKernel {
     readonly entityType: string;
     readonly entityId: string;
     readonly isOpen?: boolean | undefined;
+    readonly generation?: number | undefined;
   }): void {
     this.roomsRegistry.register(input);
   }
 
   setRoomOpen(roomId: string, open: boolean): void {
     this.roomsRegistry.setOpen(roomId, open);
+  }
+
+  setRoomGeneration(roomId: string, generation: number): void {
+    this.roomsRegistry.setGeneration(roomId, generation);
   }
 
   unregisterRoom(roomId: string): void {
@@ -293,23 +301,33 @@ export class WorkspaceStoreKernel {
    * Writes a derived markdown snapshot back to the owning content module inside a single transaction
    * and broadcasts any emitted change records to connected Workspace sync clients.
    */
-  async applyEntityBodySnapshot(input: {
-    readonly entityType: string;
-    readonly entityId: string;
-    readonly bodyKind: string;
-    readonly markdown: string;
-  }): Promise<boolean> {
+  async applyEntityBodySnapshot(
+    input: WorkspaceEntityBodySnapshotInput & { readonly entityType: string },
+  ): Promise<boolean> {
     this.ensureMigrated();
     if (readMeta(this.store, "deleted_at") !== undefined) return false;
     const adapter = this.bodyAdapters.get(input.entityType);
     if (!adapter) return false;
     const hookCtx = this.createHookContext(this.now());
+    const normalizedInput: WorkspaceEntityBodySnapshotInput & { readonly entityType: string } = {
+      entityType: input.entityType,
+      entityId: input.entityId,
+      bodyKind: input.bodyKind,
+      markdown: input.markdown,
+      ...(input.title !== undefined && { title: input.title }),
+      ...(input.plainText !== undefined && { plainText: input.plainText }),
+      ...(input.blockCount !== undefined && { blockCount: input.blockCount }),
+      ...(input.wordCount !== undefined && { wordCount: input.wordCount }),
+      ...(input.lastEditedBy !== undefined && { lastEditedBy: input.lastEditedBy }),
+      ...(input.lastEditedAt !== undefined && { lastEditedAt: input.lastEditedAt }),
+      ...(input.attachmentIds !== undefined && { attachmentIds: input.attachmentIds }),
+      ...(input.mentions !== undefined && { mentions: input.mentions }),
+    };
     await hookCtx.runSystemTransaction((txCtx) => {
-      adapter.applyBodyMarkdownSnapshot(txCtx, {
-        entityId: input.entityId,
-        bodyKind: input.bodyKind,
-        markdown: input.markdown,
-      });
+      adapter.applyBodyMarkdownSnapshot(txCtx, normalizedInput);
+      for (const mod of this.modules) {
+        mod.onBodySettled?.(txCtx, normalizedInput);
+      }
     });
     return true;
   }
@@ -384,5 +402,13 @@ export class WorkspaceStoreKernel {
   /** Handles scheduled alarms: Workspace 7-day purge and any content-module alarms. */
   onAlarm(): Promise<void> {
     return handleKernelAlarm(this.runtime);
+  }
+
+  /** Schedules `owner` for `atMs` only when no alarm for `owner` is already pending in `ws_alarms`. */
+  async ensureAlarmScheduled(owner: string, atMs: number): Promise<void> {
+    this.ensureMigrated();
+    const existing = this.store.get("SELECT 1 FROM ws_alarms WHERE owner = ?", owner);
+    if (existing) return;
+    await this.createHookContext(this.now()).scheduleAlarm(owner, atMs);
   }
 }
