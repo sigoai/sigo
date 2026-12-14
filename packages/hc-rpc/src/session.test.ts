@@ -562,9 +562,14 @@ describe("CoreRpcSession", () => {
     }
   });
 
-  test.each([true, false])(
-    "uses the initial grid only when core advertises size control (%s)",
-    async (supported) => {
+  test.each([
+    { supported: true, multiplexed: true },
+    { supported: true, multiplexed: false },
+    { supported: false, multiplexed: true },
+    { supported: false, multiplexed: false },
+  ])(
+    "uses the initial grid only with size control ($supported, multiplexed: $multiplexed)",
+    async ({ supported, multiplexed }) => {
       const requests: Record<string, unknown>[] = [];
       const core = await startFramedCore(
         (req, peer) => {
@@ -586,10 +591,12 @@ describe("CoreRpcSession", () => {
         },
         { features: supported ? ["size_control"] : [] },
       );
-      const session = await CoreRpcSession.connect(core.path, { requireFramed: true });
+      const session = multiplexed
+        ? await CoreRpcSession.connect(core.path, { requireFramed: true })
+        : undefined;
       const signal = new AbortController();
-      const stream = observeCore(core.path, session.coreId, "t1", signal.signal, {
-        streamSession: session,
+      const stream = observeCore(core.path, "core-1", "t1", signal.signal, {
+        ...(session && { streamSession: session }),
         initialGrid: { cols: 108, rows: 36 },
       });
       try {
@@ -619,7 +626,7 @@ describe("CoreRpcSession", () => {
       } finally {
         signal.abort();
         await stream.return(undefined);
-        session.close();
+        session?.close();
       }
     },
   );

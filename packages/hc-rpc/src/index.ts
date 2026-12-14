@@ -13,6 +13,7 @@ import {
   encodeJsonRpcRequest,
   FRAME_KIND,
   parseHandshakeResult,
+  parseSizeControlFlag,
   readReply,
 } from "./framing.ts";
 import { readSessionTerminal } from "./methods.ts";
@@ -599,6 +600,21 @@ function isUnavailableAttachError(error: unknown): boolean {
   );
 }
 
+function viewerAttachGrid(
+  address: string,
+  supportsSizeControl: boolean,
+  active: ActiveViewerSpec | undefined,
+  initialGrid: Grid | undefined,
+) {
+  // A Machine target can negotiate different features from the local core that forwards its stream.
+  const preferred = supportsSizeControl && !address.includes("/") ? initialGrid : undefined;
+  return {
+    grid: active?.grid ?? preferred ?? { cols: 80, rows: 24 },
+    observe: !active && !preferred,
+    sizeControl: preferred !== undefined,
+  };
+}
+
 async function openMultiplexedViewerBackend(options: {
   readonly coreId: string;
   readonly address: string;
@@ -609,16 +625,21 @@ async function openMultiplexedViewerBackend(options: {
   readonly history?: number;
 }): Promise<ViewerBackend | undefined> {
   const { coreId, address, signal, streamSession, active, initialGrid, history } = options;
-  const preferred = streamSession.sizeControl && !address.includes("/") ? initialGrid : undefined;
+  const { grid, observe, sizeControl } = viewerAttachGrid(
+    address,
+    streamSession.sizeControl,
+    active,
+    initialGrid,
+  );
   if (streamSession.coreId !== coreId) return undefined;
   let attached: Awaited<ReturnType<CoreRpcSession["attachTerminal"]>>;
   try {
     attached = await streamSession.attachTerminal({
       address,
-      ...(active?.grid ?? preferred ?? { cols: 80, rows: 24 }),
-      observe: !active && !preferred,
-      resizeNotifications: !active && !preferred,
-      ...(preferred && { sizeControl: true }),
+      ...grid,
+      observe,
+      resizeNotifications: observe,
+      sizeControl,
       ...(history !== undefined && history > 0 && { history }),
       timeoutMs: RPC_TIMEOUT_MS,
       signal,
@@ -674,7 +695,12 @@ async function openDedicatedViewerBackend(options: {
       socket.destroy();
       return undefined;
     }
-    const preferred = identity.sizeControl && !address.includes("/") ? initialGrid : undefined;
+    const { grid, observe, sizeControl } = viewerAttachGrid(
+      address,
+      identity.sizeControl,
+      active,
+      initialGrid,
+    );
     socket.write(
       encodeFrame(
         0,
@@ -682,10 +708,10 @@ async function openDedicatedViewerBackend(options: {
         Buffer.from(
           encodeJsonRpcRequest(2, "terminal.attach", {
             terminal: address,
-            ...(active?.grid ?? preferred ?? { cols: 80, rows: 24 }),
-            observe: !active && !preferred,
-            resize_notifications: !active && !preferred,
-            ...(preferred && { size_control: true, resumed: true }),
+            ...grid,
+            observe,
+            resize_notifications: observe,
+            ...(sizeControl && { size_control: true, resumed: true }),
             ...(history !== undefined && history > 0 && { history }),
           }),
         ),
@@ -724,7 +750,7 @@ async function openDedicatedViewerBackend(options: {
     return {
       terminal: { ...result.terminal },
       resizeNotifications: "resize_notifications" in result && result.resize_notifications === true,
-      sizeControl: "size_control" in result && result.size_control === true,
+      sizeControl: parseSizeControlFlag("size_control" in result ? result.size_control : undefined),
       automaticInput: "automatic_input" in result && result.automatic_input === true,
       isOpen: () => !socket.destroyed && socket.writable,
       async nextFrame() {
@@ -911,7 +937,10 @@ async function* streamViewer(options: {
         ) {
           if (
             (message.kind === RESIZE && message.data.length === 4) ||
-            (backend.sizeControl && message.kind === SIZE_CONTROL && message.data.length === 5)
+            (backend.sizeControl &&
+              message.kind === SIZE_CONTROL &&
+              message.data.length === 5 &&
+              (message.data[4] === 0 || message.data[4] === 1))
           ) {
             const cols = message.data.readUInt16LE(0);
             const rows = message.data.readUInt16LE(2);

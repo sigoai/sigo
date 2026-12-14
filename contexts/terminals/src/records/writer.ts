@@ -125,6 +125,7 @@ function writeFields(writer: Writer, record: TerminalRecord) {
       writer.str(reference.data.environmentId);
       writer.str(reference.data.coreId);
       writer.str(reference.data.address);
+      if (record.initialGrid && record.resume) outOfRange("mount mode");
       if (record.initialGrid) {
         const { cols, rows } = record.initialGrid;
         checkGrid(cols, rows);

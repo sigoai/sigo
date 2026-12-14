@@ -3,7 +3,7 @@
 # Desktop · Workbench · Terminal peek (TerminalPeek)
 
 - Source: [TerminalPeek.dc.html](../TerminalPeek.dc.html)
-- Source hash: `sha256:aec7691a83e0fb26`
+- Source hash: `sha256:80fa932d3fbcc05d`
 - Page title: Sigo Workbench · Terminal peek
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -16,12 +16,14 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `peek` | enum | observing / control / exited / loading / nested | "observing" |
+| `peek` | enum | observing / fitted / control / exited / loading / nested | "observing" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
+| peek=fitted | desktop | implemented | 0 |
+| peek=fitted | web | implemented | 0 |
 | peek=observing | desktop | implemented | 0 |
 | peek=control | desktop | implemented | 0 |
 | peek=exited | desktop | implemented | 0 |
@@ -37,6 +39,8 @@ State screenshots (run `pnpm design:render TerminalPeek` into `docs/design/expor
 
 | State | Theme | File |
 | --- | --- | --- |
+| peek=fitted | dark | `TerminalPeek/peek-fitted.dark.png` |
+| peek=fitted | light | `TerminalPeek/peek-fitted.light.png` |
 | peek=observing | dark | `TerminalPeek/peek-observing.dark.png` |
 | peek=observing | light | `TerminalPeek/peek-observing.light.png` |
 | peek=control | dark | `TerminalPeek/peek-control.dark.png` |
@@ -87,6 +91,8 @@ Only semantic elements, control flow (if / each) and component references are ke
         - each `{{l}}` as `seg` “{{seg.text}}”
     - if `{{canFit}}`
       - button type=“button” “Fit view”
+      - if `{{fitted}}`
+        - button type=“button” “Actual size”
   - if `{{isLoading}}`
     - div role=“status” aria-label=“Connecting to the terminal”
       - each `{{bars}}` as `b`
@@ -111,6 +117,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Close peek”
 - “Terminal output”
 - “Fit view”
+- “Actual size”
 - “Connecting to the terminal”
 
 ### Script (default data and state-switched copy)

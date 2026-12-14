@@ -12,12 +12,12 @@ import {
 } from "@playwright/test";
 import { z } from "zod";
 
+import { CoreRpcSession } from "#test-fixtures/hc-rpc";
 import {
   FINISHED_TERMINAL_SCREEN_PATH,
   terminalDirectorySchema,
 } from "#test-fixtures/terminals-contract";
 
-import { CoreRpcSession } from "../../packages/hc-rpc/src/index.ts";
 import { startCoreFaultProxy, type CoreFaultProxy } from "./core-fault-fixture.ts";
 import { coreRpc, layoutRpc, startCore, type ProbeReading } from "./core-fixture.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
@@ -56,18 +56,21 @@ async function peekFixture(
     useProxy,
     beforeEnvironment,
     native,
+    freshSize,
   }: {
     relayBrowser?: Browser;
     secondPane?: boolean;
     useProxy?: boolean;
     beforeEnvironment?: (root: string, runChild: RunChild) => void;
     native?: boolean;
+    freshSize?: boolean;
   } = {},
 ) {
   const root = mkdtempSync("/tmp/sigo-terminal-peek-");
   let files: ReturnType<typeof createFilesRepoFixture> | undefined;
   let core: Awaited<ReturnType<typeof startCore>> | undefined;
   let proxy: CoreFaultProxy | undefined;
+  let existingViewer: CoreRpcSession | undefined;
   try {
     files = createFilesRepoFixture();
     core = await startCore(join(root, "core"), "peek-parent", undefined, {
@@ -114,6 +117,22 @@ async function peekFixture(
         })
       ).result,
     ).toEqual({ version: 1 });
+    if (!freshSize) {
+      const session = await CoreRpcSession.connect(core.socketPath, { requireFramed: true });
+      if (session.sizeControl) {
+        existingViewer = session;
+        const address = core.extraAddresses[0];
+        if (!address) throw new Error("Missing Peek helper");
+        const viewer = await session.attachTerminal({
+          address,
+          cols: 200,
+          rows: 120,
+          observe: false,
+          resizeNotifications: false,
+        });
+        await viewer.nextFrame();
+      } else session.close();
+    }
     if (!core.runChild) throw new Error("Missing real-core launcher");
     beforeEnvironment?.(root, core.runChild);
     if (useProxy) proxy = await startCoreFaultProxy(core.socketPath, join(root, "proxy.sock"));
@@ -167,6 +186,7 @@ async function peekFixture(
       try {
         await proxy?.stop();
       } finally {
+        existingViewer?.close();
         await core?.stop();
       }
     } finally {
@@ -799,14 +819,18 @@ test("opens an oversized helper at actual size and fits only on demand", async (
 
     await peek.getByRole("button", { name: "Fit view" }).click();
     await expect.poll(scale).toBeLessThan(0.5);
+    await expect(peek.getByRole("textbox", { name: "Terminal input" })).toBeFocused();
     await expectCornerMarkers(page, peek, before.grid);
     await peek.getByRole("button", { name: "Actual size" }).click();
     await expect.poll(scale).toBeCloseTo(1);
     expect(await probe()).toEqual(before);
+    await page.keyboard.press("Escape");
+    await expect(peek).toBeHidden();
   });
 });
 
 async function verifyInitialPeekGrid(browserPage?: Page, relayBrowser?: Browser) {
+  test.setTimeout(60_000);
   await peekFixture(
     browserPage,
     "fullscreen",
@@ -817,6 +841,17 @@ async function verifyInitialPeekGrid(browserPage?: Page, relayBrowser?: Browser)
       test.skip(!supported, "Requires a core with size control");
 
       const before = await probe();
+      await page.evaluate(() => {
+        const observer = new MutationObserver(() => {
+          const notice = document.querySelector(
+            '.terminal-peek:not([inert]) .terminal-peek-observing[data-observing] [role="status"] + span',
+          );
+          if (!notice?.textContent) return;
+          observer.disconnect();
+          document.documentElement.dataset.firstPeekGrid = notice.textContent;
+        });
+        observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+      });
       await openObserving(helper, peek);
       await expect.poll(async () => (await probe()).grid[1]).toBeLessThan(80);
       const sized = await probe();
@@ -832,14 +867,17 @@ async function verifyInitialPeekGrid(browserPage?: Page, relayBrowser?: Browser)
           ),
         )
         .toBeCloseTo(1);
-      await expect(peek.getByText(`Size kept at ${sized.grid[0]}×${sized.grid[1]}`)).toBeVisible();
+      await expect(page.locator("html")).toHaveAttribute(
+        "data-first-peek-grid",
+        `Size kept at ${sized.grid[0]}×${sized.grid[1]}`,
+      );
       expect((await localTakes(page)).filter(({ address }) => address === "t8")).toEqual([]);
       await page.keyboard.press("a");
       await expect
         .poll(probe)
         .toMatchObject({ grid: sized.grid, keys: "61", winches: sized.winches });
     },
-    { native: !browserPage, ...(relayBrowser && { relayBrowser }) },
+    { native: !browserPage, freshSize: true, ...(relayBrowser && { relayBrowser }) },
   );
 }
 
@@ -857,61 +895,78 @@ test("sets the first Peek grid without taking input in Electron @desktop", async
 });
 
 test("preserves another core viewer's grid when opening a Peek", async ({ page }) => {
-  await peekFixture(page, "fullscreen", async ({ helper, peek, probe, socketPath }) => {
-    const session = await CoreRpcSession.connect(socketPath, { requireFramed: true });
-    try {
-      test.skip(!session.sizeControl, "Requires a core with size control");
-      const viewer = await session.attachTerminal({
-        address: "t8",
-        cols: 92,
-        rows: 30,
-        observe: false,
-        resizeNotifications: false,
-      });
-      await viewer.nextFrame();
-      await expect.poll(async () => (await probe()).grid).toEqual([92, 30]);
-      const before = await probe();
-      await openObserving(helper, peek);
-      await expect(peek.getByText("Size kept at 92×30")).toBeVisible();
-      expect(await probe()).toEqual(before);
-    } finally {
-      session.close();
-    }
-  });
+  await peekFixture(
+    page,
+    "fullscreen",
+    async ({ helper, peek, probe, socketPath }) => {
+      const session = await CoreRpcSession.connect(socketPath, { requireFramed: true });
+      try {
+        test.skip(!session.sizeControl, "Requires a core with size control");
+        const viewer = await session.attachTerminal({
+          address: "t8",
+          cols: 92,
+          rows: 30,
+          observe: false,
+          resizeNotifications: false,
+        });
+        await viewer.nextFrame();
+        await expect.poll(async () => (await probe()).grid).toEqual([92, 30]);
+        const before = await probe();
+        await openObserving(helper, peek);
+        await expect(peek.getByText("Size kept at 92×30")).toBeVisible();
+        expect(await probe()).toEqual(before);
+      } finally {
+        session.close();
+      }
+    },
+    { freshSize: true },
+  );
 });
 
 test("simultaneous first Peek views settle on one PTY grid", async ({ page }) => {
-  await peekFixture(page, "fullscreen", async ({ probe, helper, peek, socketPath }) => {
-    const session = await CoreRpcSession.connect(socketPath, { requireFramed: true });
-    const supported = session.sizeControl;
-    session.close();
-    test.skip(!supported, "Requires a core with size control");
+  test.setTimeout(60_000);
+  await peekFixture(
+    page,
+    "fullscreen",
+    async ({ root, probe, helper, peek, socketPath }) => {
+      const session = await CoreRpcSession.connect(socketPath, { requireFramed: true });
+      const supported = session.sizeControl;
+      session.close();
+      test.skip(!supported, "Requires a core with size control");
 
-    const second = await page.context().newPage();
-    try {
-      await second.setViewportSize({ width: 1080, height: 720 });
-      await second.goto(page.url());
-      const secondHelper = second
-        .getByRole("group", { name: "Helpers for peek-parent" })
-        .getByRole("link", { name: "peek-helper" });
-      const secondPeek = second.getByRole("dialog", { name: "peek-helper peek" });
-      await expect(secondHelper).toBeVisible();
-      const before = await probe();
-      await Promise.all([helper.click(), secondHelper.click()]);
-      await expect.poll(async () => (await probe()).grid[1]).toBeLessThan(80);
-      const sized = await probe();
-      const gridLabel = `Size kept at ${sized.grid[0]}×${sized.grid[1]}`;
-      await expect(peek.getByText(gridLabel)).toBeVisible();
-      await expect(secondPeek.getByText(gridLabel)).toBeVisible();
-      expect(await probe()).toEqual({
-        ...sized,
-        keys: before.keys,
-        winches: (before.winches ?? 0) + 1,
+      const secondEnvironment = await startLocalEnvironment({
+        root: join(root, "second-viewer"),
+        coreSocket: socketPath,
       });
-    } finally {
-      await second.close();
-    }
-  });
+      const second = await page.context().newPage();
+      try {
+        await second.setViewportSize({ width: 1080, height: 720 });
+        await secondEnvironment.signIn(second);
+        await second.goto(secondEnvironment.href);
+        const secondHelper = second
+          .getByRole("group", { name: "Helpers for peek-parent" })
+          .getByRole("link", { name: "peek-helper" });
+        const secondPeek = second.getByRole("dialog", { name: "peek-helper peek" });
+        await expect(secondHelper).toBeVisible();
+        const before = await probe();
+        await Promise.all([helper.click(), secondHelper.click()]);
+        await expect.poll(async () => (await probe()).grid[1]).toBeLessThan(80);
+        const sized = await probe();
+        const gridLabel = `Size kept at ${sized.grid[0]}×${sized.grid[1]}`;
+        await expect(peek.getByText(gridLabel)).toBeVisible();
+        await expect(secondPeek.getByText(gridLabel)).toBeVisible();
+        expect(await probe()).toEqual({
+          ...sized,
+          keys: before.keys,
+          winches: (before.winches ?? 0) + 1,
+        });
+      } finally {
+        await second.close();
+        await secondEnvironment.dispose();
+      }
+    },
+    { freshSize: true },
+  );
 });
 
 test("opens a helper's parent from its Peek header", async ({ page }) => {

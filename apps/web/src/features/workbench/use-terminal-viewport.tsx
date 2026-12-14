@@ -85,7 +85,9 @@ export function useTerminalViewport(registered: boolean, target: string, respons
   };
 
   function selectMode(mode: TerminalViewportMode) {
-    fittedScale.current = manager.current?.setMode(mode);
+    const current = manager.current;
+    fittedScale.current = current?.setMode(mode);
+    current?.focusAfterModeChange();
   }
 
   const controls = (

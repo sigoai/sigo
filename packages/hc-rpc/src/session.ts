@@ -17,6 +17,7 @@ import {
   MAX_MESSAGE_BYTES,
   parseHandshakeResult,
   parseJsonRpcMessage,
+  parseSizeControlFlag,
 } from "./framing.ts";
 
 export const DEFAULT_CONNECT_TIMEOUT_MS = 3_000;
@@ -755,6 +756,15 @@ export class CoreRpcSession {
           throw new CoreProtocolError("Unsupported core attach response.");
         }
         channelNumber = result.channel;
+        let sizeControl: boolean;
+        try {
+          sizeControl = parseSizeControlFlag(
+            "size_control" in result ? result.size_control : undefined,
+          );
+        } catch (error) {
+          closeLocal(true);
+          throw error;
+        }
         const previous = this.#attachChannels.get(channelNumber);
         previous?.onPeerClose();
         this.#closingChannels.delete(channelNumber);
@@ -764,7 +774,7 @@ export class CoreRpcSession {
           terminal: { ...result.terminal },
           resizeNotifications:
             "resize_notifications" in result && result.resize_notifications === true,
-          sizeControl: "size_control" in result && result.size_control === true,
+          sizeControl,
           automaticInput: "automatic_input" in result && result.automatic_input === true,
         };
       },

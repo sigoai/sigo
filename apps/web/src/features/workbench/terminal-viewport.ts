@@ -162,6 +162,15 @@ export class TerminalViewport {
     return this.#original ? undefined : this.#scale;
   }
 
+  focusAfterModeChange(): void {
+    if (!this.#responsiveFit) return;
+    withPassiveFocus(() => {
+      this.#terminal.focus();
+      if (!this.#viewport.contains(document.activeElement))
+        this.#viewport.focus({ preventScroll: true });
+    });
+  }
+
   /** Record visible history text before reflow. Restores the text to its original viewport row once the new page arrives and uniquely matches. */
   rememberReflow(cols: number): (() => boolean) | undefined {
     const reading = this.#reading;
@@ -214,7 +223,12 @@ export class TerminalViewport {
   }
 
   historySynced(): void {
-    if (this.#following && this.#targetTop !== this.#followTop()) this.#layout();
+    if (
+      this.#responsiveFit &&
+      this.#following &&
+      Math.abs(this.#targetTop - this.#followTop()) >= 1
+    )
+      this.#layout();
     else if (!this.#following && this.#reading?.cols !== this.#terminal.cols)
       this.#rememberReading();
   }
@@ -261,7 +275,7 @@ export class TerminalViewport {
     // Mode/frame already updated history, so even if browser has not committed scroll position yet, use the newly computed reading anchor next frame.
     if (this.#frame !== undefined) {
       this.#targetTop = next;
-      this.#following = Math.abs(this.#followTop() - next) < 1;
+      this.#following = this.#atFollowTop(next);
       this.#pendingHistoryPosition = true;
       const position = next / this.#lineHeight();
       const row = Math.floor(position);
@@ -342,6 +356,11 @@ export class TerminalViewport {
     );
   }
 
+  #atFollowTop(top: number): boolean {
+    const distance = this.#followTop() - top;
+    return (this.#responsiveFit ? Math.abs(distance) : distance) < 1;
+  }
+
   #lineHeight(): number {
     return this.#terminal.cellSize.height * this.#scale;
   }
@@ -397,7 +416,7 @@ export class TerminalViewport {
     this.#content.style.width = `${screenWidth}px`;
     this.#host.style.transform = `scale(${this.#scale})`;
 
-    if (this.#following && (offset === 0 || this.#pendingHistoryPosition)) {
+    if (this.#following && (this.#responsiveFit || offset === 0 || this.#pendingHistoryPosition)) {
       this.#targetTop = this.#followTop();
     } else if (
       this.#pendingHistoryPosition ||
@@ -462,7 +481,7 @@ export class TerminalViewport {
       Math.min(this.#history, Math.round((historyHeight - viewport.scrollTop) / line)),
     );
     this.#offset = offset;
-    this.#following = Math.abs(this.#followTop() - viewport.scrollTop) < 1;
+    this.#following = this.#atFollowTop(viewport.scrollTop);
     this.#rememberReading();
     const pinned = this.#following && this.#original && this.#ownsGrid();
     const letterbox =

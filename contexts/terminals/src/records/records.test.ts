@@ -332,6 +332,21 @@ describe("非法输入一律失败，不跳过继续", () => {
     ).toBe("accepted");
   });
 
+  test("rejects a resume mount with an initial grid", () => {
+    expect(
+      failure(() =>
+        encodeTerminalRecord({
+          kind: "mount",
+          mountId: 1,
+          visible: true,
+          reference,
+          resume: {},
+          initialGrid: { cols: 108, rows: 36 },
+        }),
+      ),
+    ).toBe("out_of_range");
+  });
+
   test("未知类型：没登记的类型码，以及另一方向的类型", () => {
     expect(failure(() => decodeTerminalRecords(bytes("01000000 7f"), "up"))).toBe("unknown_type");
     expect(failure(() => decodeTerminalRecords(bytes("01000000 00"), "down"))).toBe("unknown_type");
