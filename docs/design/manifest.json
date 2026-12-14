@@ -854,8 +854,8 @@
           "ticket": "SIGO-140"
         },
         {
-          "what": "The terminal body padding follows the existing terminal canvas spacing and does not take 14 / 16 from the character grid; fitCols's striped edge fill is not implemented; there is no one-time :focus-visible focus ring when keyboard-switching panes. The terminal body's default background follows the card surface (the whole card brightens when focused)",
-          "reason": "Body padding and canvas layout change PTY size calculation, so this ticket does not touch terminal size; the focus ring needs separate logic for brief display",
+          "what": "The terminal body padding follows the existing terminal canvas spacing and does not take 14 / 16 from the character grid; fitCols's striped edge fill is not implemented. The terminal body's default background follows the pane surface (surface-pane when focused, surface-pane-dim when unfocused, decision 0138).",
+          "reason": "Body padding and canvas layout change PTY size calculation, so terminal padding stays aligned with the terminal canvas.",
           "ticket": "SIGO-140"
         },
         {
@@ -911,8 +911,8 @@
           "ticket": "SIGO-140"
         },
         {
-          "what": "The terminal body padding follows the existing terminal canvas spacing and does not take 14 / 16 from the character grid; fitCols's striped edge fill is not implemented; there is no one-time :focus-visible focus ring when keyboard-switching panes. The terminal body's default background follows the card surface (the whole card brightens when focused)",
-          "reason": "Body padding and canvas layout change PTY size calculation, so this ticket does not touch terminal size; the focus ring needs separate logic for brief display",
+          "what": "The terminal body padding follows the existing terminal canvas spacing and does not take 14 / 16 from the character grid; fitCols's striped edge fill is not implemented. The terminal body's default background follows the pane surface (surface-pane when focused, surface-pane-dim when unfocused, decision 0138).",
+          "reason": "Body padding and canvas layout change PTY size calculation, so terminal padding stays aligned with the terminal canvas.",
           "ticket": "SIGO-140"
         },
         {

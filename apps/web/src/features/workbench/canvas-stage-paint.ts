@@ -16,6 +16,7 @@ import type { DividerGeometry, Rect } from "./pane-layout.ts";
 function sameChrome(a: PaneChrome, b: PaneChrome): boolean {
   return (
     a.focused === b.focused &&
+    Boolean(a.solo) === Boolean(b.solo) &&
     a.title === b.title &&
     a.subtitle === b.subtitle &&
     a.icon === b.icon &&

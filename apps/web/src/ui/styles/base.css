@@ -90,13 +90,16 @@
   opacity: 1;
 }
 
-/* Pane card (decision 0023): focus uses surface; the card exposes its current surface to the body.
-   The terminal uses it as its default background so the whole card brightens on focus, not just the header. */
+/* Pane card (decisions 0023 / 0138): focus uses dedicated pane background tokens; a solo visible pane uses surface-pane-solo
+   (recessed on dark so a full-window terminal stays calm, white on light). The card exposes its current surface to the body. */
 [data-slot="pane-card"] {
-  --pane-card-surface: var(--surface-card-dim);
+  --pane-card-surface: var(--surface-pane-dim);
 }
 [data-slot="pane-card"][data-focused="true"] {
-  --pane-card-surface: var(--surface-card);
+  --pane-card-surface: var(--surface-pane);
+}
+[data-slot="pane-card"][data-solo="true"] {
+  --pane-card-surface: var(--surface-pane-solo);
 }
 
 /* Pane drag grip (Decision 0082, PaneCard board): centered 40x18 hover grip rendered inside PaneCard header. */

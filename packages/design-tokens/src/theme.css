@@ -6,10 +6,13 @@
 .light {
   color-scheme: light;
   --surface-canvas: #FFFFFF;
-  --surface-ground: #EFEFF0;
+  --surface-ground: #E9E9EA;
   --fg: #18181B;
   --surface-card: #F9F9FA;
   --surface-card-dim: #F4F4F5;
+  --surface-pane: #FFFFFF;
+  --surface-pane-dim: #F4F4F5;
+  --surface-pane-solo: var(--surface-pane);
   --fg-on-card: var(--fg);
   --surface-popover: #FFFFFF;
   --fg-on-popover: var(--fg);
@@ -133,6 +136,9 @@
   --fg: #EDEDEF;
   --surface-card: #1D1D23;
   --surface-card-dim: #1A1A20;
+  --surface-pane: #1D1D23;
+  --surface-pane-dim: #15151A;
+  --surface-pane-solo: var(--surface-pane-dim);
   --fg-on-card: var(--fg);
   --surface-popover: #17171C;
   --fg-on-popover: var(--fg);
@@ -246,6 +252,9 @@
   --color-fg: var(--fg);
   --color-surface-card: var(--surface-card);
   --color-surface-card-dim: var(--surface-card-dim);
+  --color-surface-pane: var(--surface-pane);
+  --color-surface-pane-dim: var(--surface-pane-dim);
+  --color-surface-pane-solo: var(--surface-pane-solo);
   --color-surface-card-plain: var(--surface-card-plain);
   --color-fg-on-card: var(--fg-on-card);
   --color-surface-popover: var(--surface-popover);

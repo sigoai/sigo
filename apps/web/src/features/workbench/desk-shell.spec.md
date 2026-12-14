@@ -5,7 +5,7 @@ component: apps/web/src/features/workbench/desk-shell.tsx#DeskShell
 
 # DeskShell
 
-Full-window shell for the Desktop / Web workbench: sidebar (Inbox / Spaces), tab bar, and pane grid. Board [DeskShell](../../../../../docs/design/DeskShell.dc.html), reused by `MainCards`, `MainChat`, `DeskStatePanes`, `DeskPalette`, `DeskNewTerminal`, `DeskAddPhone`, and `DeskStateCoreLost`; design decisions [0010](../../../../../docs/design/decisions/0010-sidebar-inbox-spaces.md), [0021](../../../../../docs/design/decisions/0021-pane-card-shell.md), [0022](../../../../../docs/design/decisions/0022-pane-card-geometry.md), and [0063](../../../../../docs/design/decisions/0063-remove-workbench-status-bar.md). In code, `DeskShell` (`desk-shell.tsx`) owns the outer grid, sidebar collapse, and main-area dimming; `WorkbenchSidebar` renders the sidebar, and `WorkbenchArea` or the standalone terminal page supplies the tab bar (with `WorkbenchTabStatus` trailing indicators) and pane area.
+Full-window shell for the Desktop / Web workbench: sidebar (Inbox / Spaces), tab bar, and pane grid. Board [DeskShell](../../../../../docs/design/DeskShell.dc.html), reused by `MainCards`, `MainChat`, `DeskStatePanes`, `DeskPalette`, `DeskNewTerminal`, `DeskAddPhone`, and `DeskStateCoreLost`; design decisions [0010](../../../../../docs/design/decisions/0010-sidebar-inbox-spaces.md), [0021](../../../../../docs/design/decisions/0021-pane-card-shell.md), [0022](../../../../../docs/design/decisions/0022-pane-card-geometry.md), [0063](../../../../../docs/design/decisions/0063-remove-workbench-status-bar.md), and [0138](../../../../../docs/design/decisions/0138-pane-focus-by-background-only.md). In code, `DeskShell` (`desk-shell.tsx`) owns the outer grid, sidebar collapse, and main-area dimming; `WorkbenchSidebar` renders the sidebar, and `WorkbenchArea` or the standalone terminal page supplies the tab bar (with `WorkbenchTabStatus` trailing indicators) and pane area.
 
 ## Structure
 
@@ -75,7 +75,7 @@ Full-window shell for the Desktop / Web workbench: sidebar (Inbox / Spaces), tab
 
 ## Tokens
 
-- `surface-canvas`: window background
+- `surface-ground`: window background (`#050507` dark, `#E9E9EA` light; decisions 0021 / 0138)
 - `surface-vibrancy`: floating sidebar translucent material
 - `elevation-sidebar`: sidebar hairline border and soft shadow
 - `surface-float` + `elevation-rest` + `line-hair`: selected tab (decision 0086)
@@ -83,8 +83,10 @@ Full-window shell for the Desktop / Web workbench: sidebar (Inbox / Spaces), tab
 - `radius-panel`: sidebar and pane card corner radius
 - `radius-row`: sidebar row corner radius
 - `radius-tile`: Space tile corner radius
-- `surface-card`: focused card and `workNotice` surface
-- `surface-card-dim`: unfocused card surface
+- `surface-pane`: focused pane card surface in multi-pane grids (decision 0138)
+- `surface-pane-dim`: unfocused pane card surface (decision 0138)
+- `surface-pane-solo`: sole visible pane card surface (decision 0138)
+- `surface-card`: tooltip surface
 - `elevation-lift`: `workNotice` shadow
 - `fill-selected`: selected sidebar row
 - `fill-hover`: unselected tab hover

@@ -50,7 +50,7 @@ describe("PaneCard", () => {
     expect(mark.querySelector("svg")).not.toBeNull();
   });
 
-  test("focused card uses surface-card with elevation-rest and unstyled header", () => {
+  test("focused card uses surface-pane with no border or elevation-rest shadow and unstyled header", () => {
     render(
       <PaneCard
         status="active"
@@ -64,9 +64,8 @@ describe("PaneCard", () => {
     );
     const { card, head, content } = parts();
 
-    expect(card).toHaveClass("bg-surface-card", "shadow-rest", "rounded-panel", "z-1");
-    expect(card).not.toHaveClass("shadow-lift");
-    expect(card).not.toHaveClass("ring-1");
+    expect(card).toHaveClass("bg-surface-pane", "rounded-panel", "z-1");
+    expect(card).not.toHaveClass("shadow-rest", "shadow-lift", "ring-1", "ring-hairline");
     expect(card).toHaveAttribute("data-focused", "true");
     expect(head?.className).not.toMatch(/\bbg-/);
     expect(content?.className).not.toMatch(/opacity/);
@@ -78,7 +77,7 @@ describe("PaneCard", () => {
     expect(screen.getByRole("button", { name: "Pane menu" })).toBeInTheDocument();
   });
 
-  test("unfocused card uses surface-card-dim with elevation-rest and does not dim content", () => {
+  test("unfocused card uses surface-pane-dim with no border or shadow and does not dim content", () => {
     render(
       <PaneCard status="idle" focused={false} title="zsh">
         Terminal content
@@ -86,26 +85,50 @@ describe("PaneCard", () => {
     );
     const { card, content } = parts();
 
-    expect(card).toHaveClass("bg-surface-card-dim", "shadow-rest");
-    expect(card).not.toHaveClass("bg-surface-card");
+    expect(card).toHaveClass("bg-surface-pane-dim");
+    expect(card).not.toHaveClass("bg-surface-pane", "shadow-rest", "ring-1", "ring-hairline");
     expect(content?.className).not.toMatch(/opacity/);
     expect(content).toHaveTextContent("Terminal content");
     expect(screen.getByRole("button", { name: "zsh", pressed: false })).toBeInTheDocument();
   });
 
-  test("needs you status adds status-attention-ring whether focused or not", () => {
+  test("needs you status adds status-attention-ring only when unfocused (decisions 0116 / 0138)", () => {
     const { rerender } = render(
       <PaneCard status="attention" focused title="claude">
         x
       </PaneCard>,
     );
-    expect(parts().card).toHaveClass("ring-[1.5px]", "ring-status-attention-ring", "shadow-rest");
+    expect(parts().card).not.toHaveClass(
+      "ring-[1.5px]",
+      "ring-status-attention-ring",
+      "shadow-rest",
+    );
     rerender(
       <PaneCard status="attention" focused={false} title="claude">
         x
       </PaneCard>,
     );
-    expect(parts().card).toHaveClass("ring-[1.5px]", "ring-status-attention-ring", "shadow-rest");
+    expect(parts().card).toHaveClass("ring-[1.5px]", "ring-status-attention-ring");
+    expect(parts().card).not.toHaveClass("shadow-rest");
+  });
+
+  test("solo visible card uses surface-pane-solo while preserving semantic focused state and suppressing attention ring", () => {
+    render(
+      <PaneCard status="attention" focused solo title="zsh">
+        Terminal content
+      </PaneCard>,
+    );
+    const { card } = parts();
+    expect(card).toHaveClass("bg-surface-pane-solo", "rounded-panel");
+    expect(card).not.toHaveClass(
+      "bg-surface-pane",
+      "bg-surface-pane-dim",
+      "ring-status-attention-ring",
+      "shadow-rest",
+    );
+    expect(card).toHaveAttribute("data-focused", "true");
+    expect(card).toHaveAttribute("data-solo", "true");
+    expect(screen.getByRole("button", { name: "zsh", pressed: true })).toBeInTheDocument();
   });
 
   test("exited process and offline computer mute the title and annotate aria-label", () => {
@@ -232,7 +255,9 @@ describe("PaneCard terminal | chat body", () => {
     expect(
       screen.getByText("Terminal content").closest('[data-slot="pane-card-content"]'),
     ).toHaveAttribute("inert");
-    expect(parts().card).toHaveClass("ring-status-attention-ring", "rounded-panel");
+    expect(parts().card).toHaveClass("bg-surface-pane", "rounded-panel");
+    expect(parts().card).not.toHaveClass("ring-status-attention-ring", "shadow-rest");
+    expect(document.querySelector('[data-slot="pane-card-chat"]')).toHaveClass("bg-surface-pane");
     expect(screen.getByRole("region", { name: "claude terminal" })).toBe(parts().card);
   });
 

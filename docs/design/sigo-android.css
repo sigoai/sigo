@@ -9,6 +9,9 @@
   --fg: #E3E2E9;
   --surface-card: #1E1F25;
   --surface-card-dim: #1A1A20;
+  --surface-pane: #1D1D23;
+  --surface-pane-dim: #15151A;
+  --surface-pane-solo: var(--surface-pane-dim);
   --surface-card-plain: var(--surface-card);
   --fg-on-card: var(--fg);
   --surface-modal: #292A30;
@@ -113,10 +116,13 @@
   color-scheme: light;
   --surface-canvas: #FBF8FF;
   --surface-grouped: var(--surface-canvas);
-  --surface-ground: #EFEFF0;
+  --surface-ground: #E9E9EA;
   --fg: #1A1B21;
   --surface-card: #EFEDF4;
   --surface-card-dim: #F4F4F5;
+  --surface-pane: #FFFFFF;
+  --surface-pane-dim: #F4F4F5;
+  --surface-pane-solo: var(--surface-pane);
   --surface-card-plain: var(--surface-card);
   --fg-on-card: var(--fg);
   --surface-modal: #E4E1EA;

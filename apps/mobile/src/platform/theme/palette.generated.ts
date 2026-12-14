@@ -9,6 +9,9 @@ export interface GeneratedThemePalette {
   readonly fg: string;
   readonly surfaceCard: string;
   readonly surfaceCardDim: string;
+  readonly surfacePane: string;
+  readonly surfacePaneDim: string;
+  readonly surfacePaneSolo: string;
   readonly surfaceCardPlain: string;
   readonly fgOnCard: string;
   readonly surfaceModal: string;
@@ -126,6 +129,9 @@ export const generatedPalettes: {
       fg: "#FFFFFF",
       surfaceCard: "#1C1C1E",
       surfaceCardDim: "#1A1A20",
+      surfacePane: "#1D1D23",
+      surfacePaneDim: "#15151A",
+      surfacePaneSolo: "#15151A",
       surfaceCardPlain: "#1C1C1E",
       fgOnCard: "#FFFFFF",
       surfaceModal: "#1C1C1E",
@@ -231,10 +237,13 @@ export const generatedPalettes: {
     light: {
       surfaceCanvas: "#FFFFFF",
       surfaceGrouped: "#F2F2F7",
-      surfaceGround: "#EFEFF0",
+      surfaceGround: "#E9E9EA",
       fg: "#000000",
       surfaceCard: "#FFFFFF",
       surfaceCardDim: "#F4F4F5",
+      surfacePane: "#FFFFFF",
+      surfacePaneDim: "#F4F4F5",
+      surfacePaneSolo: "#FFFFFF",
       surfaceCardPlain: "#F2F2F7",
       fgOnCard: "#000000",
       surfaceModal: "#FFFFFF",
@@ -346,6 +355,9 @@ export const generatedPalettes: {
       fg: "#E3E2E9",
       surfaceCard: "#1E1F25",
       surfaceCardDim: "#1A1A20",
+      surfacePane: "#1D1D23",
+      surfacePaneDim: "#15151A",
+      surfacePaneSolo: "#15151A",
       surfaceCardPlain: "#1E1F25",
       fgOnCard: "#E3E2E9",
       surfaceModal: "#292A30",
@@ -445,10 +457,13 @@ export const generatedPalettes: {
     light: {
       surfaceCanvas: "#FBF8FF",
       surfaceGrouped: "#FBF8FF",
-      surfaceGround: "#EFEFF0",
+      surfaceGround: "#E9E9EA",
       fg: "#1A1B21",
       surfaceCard: "#EFEDF4",
       surfaceCardDim: "#F4F4F5",
+      surfacePane: "#FFFFFF",
+      surfacePaneDim: "#F4F4F5",
+      surfacePaneSolo: "#FFFFFF",
       surfaceCardPlain: "#EFEDF4",
       fgOnCard: "#1A1B21",
       surfaceModal: "#E4E1EA",
@@ -559,6 +574,9 @@ export const generatedThemeClassTokens = [
   { token: "fg", key: "fg", channels: true },
   { token: "surface-card", key: "surfaceCard", channels: true },
   { token: "surface-card-dim", key: "surfaceCardDim", channels: true },
+  { token: "surface-pane", key: "surfacePane", channels: true },
+  { token: "surface-pane-dim", key: "surfacePaneDim", channels: true },
+  { token: "surface-pane-solo", key: "surfacePaneSolo", channels: true },
   { token: "surface-card-plain", key: "surfaceCardPlain", channels: true },
   { token: "fg-on-card", key: "fgOnCard", channels: true },
   { token: "surface-modal", key: "surfaceModal", channels: true },

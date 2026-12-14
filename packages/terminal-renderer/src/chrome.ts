@@ -68,6 +68,7 @@ export interface ChromeTokens {
   readonly colors: {
     readonly cardFocused: ChromeColor;
     readonly card: ChromeColor;
+    readonly cardSolo?: ChromeColor | undefined;
     readonly rule: ChromeColor;
     readonly title: ChromeColor;
     readonly titleMuted: ChromeColor;
@@ -119,6 +120,8 @@ export type PaneChromeStatus = "attention" | "active" | "done" | "idle" | "exite
 /** Structured title bar content of one pane (no DOM involved). */
 export interface PaneChrome {
   readonly focused: boolean;
+  /** True when this pane is the sole visible pane on the tab stage (single-pane tab or zoomed pane, decision 0138). */
+  readonly solo?: boolean | undefined;
   readonly title: string;
   /** `agent · worktree · branch`, `<Device> just typed`, or the offline computer name. */
   readonly subtitle?: string | undefined;
@@ -349,7 +352,11 @@ export function layoutPaneChrome(
       width,
       height,
       radius: [radius, radius, 0, 0],
-      fill: chrome.focused ? colors.cardFocused : colors.card,
+      fill: chrome.solo
+        ? (colors.cardSolo ?? colors.cardFocused)
+        : chrome.focused
+          ? colors.cardFocused
+          : colors.card,
     },
     {
       kind: "rect",

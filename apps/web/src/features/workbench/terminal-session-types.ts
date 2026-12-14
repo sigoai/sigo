@@ -194,6 +194,8 @@ export interface TerminalObserverProps {
    * Terminal Peek has no Pane card.
    */
   cardFocused?: boolean;
+  /** True when the outer Pane card is the sole visible pane on the tab stage (decision 0138), so surface re-applies on split/zoom changes. */
+  cardSolo?: boolean | undefined;
   /**
    * Process exited (terminal ended in directory): stop connecting, keep the last frame visible when it exited, and omit control/disconnect notices;
    * the Pane provides the exit bar.

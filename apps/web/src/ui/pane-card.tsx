@@ -19,6 +19,8 @@ type PaneCardView = "terminal" | "chat";
  */
 interface PaneCardChrome {
   readonly focused: boolean;
+  /** True when this card is the sole visible pane on the tab stage (decision 0138). */
+  readonly solo?: boolean | undefined;
   readonly title: string;
   readonly subtitle: string | undefined;
   readonly agent: string | null | undefined;
@@ -37,12 +39,14 @@ const PaneCardChromeContext = createContext<
 >(undefined);
 
 interface PaneCardProps extends Omit<React.ComponentProps<"section">, "title"> {
-  /** Status icon; `attention` adds a `status-attention-ring`, `exited` swaps to a red cross and `fg-muted` title. */
+  /** Status icon; `attention` adds a `status-attention-ring` while unfocused (decisions 0024 / 0116), `exited` swaps to a red cross and `fg-muted` title. */
   status: PaneCardStatus;
   /** Identity of the terminal shown (see `StatusDot` `pingKey`); the header shows In progress as the shared braille spinner. */
   pingKey?: string | undefined;
-  /** Focused card: `surface-card`; unfocused: `surface-card-dim`. Both use `elevation-rest` (no lift on focus) and keep full content opacity. */
+  /** Focused card: `surface-pane`; unfocused: `surface-pane-dim`; solo visible pane: `surface-pane-solo` (decision 0138). No card border, hairline, or `elevation-rest`, and full content opacity. */
   focused: boolean;
+  /** Single visible pane in the tab (single-pane tab or zoomed pane, decision 0138): uses `surface-pane-solo` (`#15151A` dark, `#FFFFFF` light) while keeping semantic `focused` state. */
+  solo?: boolean | undefined;
   title: string;
   /** Agent running in this pane, as its display label (`claude`, `codex`, ...). Omitted or null: plain terminal, shown with the shell mark. */
   agent?: string | null | undefined;
@@ -81,11 +85,12 @@ interface PaneCardProps extends Omit<React.ComponentProps<"section">, "title"> {
 }
 
 /**
- * Workbench pane card (PaneCard board, decisions 0021-0027): 10px radius, 1px ring (from shadow token without affecting layout),
- * focus distinguished by surface only (same `elevation-rest` shadow) without reducing unfocused content opacity; amber outline when needs-you.
+ * Workbench pane card (PaneCard board, decisions 0021-0027, 0116, 0138): `radius-panel` corners, no outer border or `elevation-rest` shadow,
+ * focus distinguished by background contrast alone (`surface-pane` vs. `surface-pane-dim`) without reducing unfocused content opacity;
+ * 1.5px `status-attention-ring` only when `status="attention"` and unfocused.
  * Single-line 32px header (aligned with Herdr App): agent mark, title, subtitle, status icon, flex spacer, `actions`, menu.
  * Narrow cards truncate subtitle before title without wrapping, so the terminal body always receives full height.
- * Exposes `--pane-card-surface` to the body as the default terminal background so the entire card brightens together on focus (decision 0023).
+ * Exposes `--pane-card-surface` to the body as the default terminal background so the entire card brightens together on focus (decisions 0023 / 0138).
  * Static header ink carries `data-chrome-paint`: on the workbench single canvas the renderer draws the title bar natively from the structured content
  * published through `PaneCardChromeContext` (SIGO-529) and the marked DOM ink turns transparent, so pass header `actions` and `menu` with the same
  * marks on their static ink (text, icons) and leave interactive fills (hover, focus, open menu) unmarked.
@@ -94,6 +99,7 @@ function PaneCard({
   status,
   pingKey,
   focused,
+  solo = false,
   title,
   agent,
   meta,
@@ -134,6 +140,7 @@ function PaneCard({
   useLayoutEffect(() => {
     publish?.({
       focused,
+      ...(solo && { solo: true }),
       title,
       subtitle,
       agent,
@@ -147,6 +154,7 @@ function PaneCard({
   }, [
     publish,
     focused,
+    solo,
     title,
     subtitle,
     agent,
@@ -166,14 +174,14 @@ function PaneCard({
       aria-label={label}
       data-slot="pane-card"
       data-focused={focused}
+      data-solo={solo || undefined}
       data-status={status}
       data-drag-source={dragging || undefined}
       className={cn(
         "relative flex min-h-0 min-w-0 flex-col overflow-hidden text-body text-fg",
         "rounded-panel",
-        "shadow-rest",
-        focused ? "z-1 bg-surface-card" : "bg-surface-card-dim",
-        status === "attention" && "ring-[1.5px] ring-status-attention-ring",
+        solo ? "bg-surface-pane-solo" : focused ? "z-1 bg-surface-pane" : "bg-surface-pane-dim",
+        status === "attention" && !focused && "ring-[1.5px] ring-status-attention-ring",
         className,
       )}
     >
@@ -288,7 +296,7 @@ function PaneCard({
             data-slot="pane-card-chat"
             className={cn(
               "absolute inset-0 z-2 grid grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)]",
-              focused ? "bg-surface-card" : "bg-surface-card-dim",
+              solo ? "bg-surface-pane-solo" : focused ? "bg-surface-pane" : "bg-surface-pane-dim",
             )}
           >
             {chat}

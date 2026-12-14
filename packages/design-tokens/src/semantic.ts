@@ -16,6 +16,7 @@
  */
 import { CONTROL_TOKENS } from "./semantic-controls.ts";
 import type { ColorToken, ColorTokenName } from "./semantic-helpers.ts";
+import { PALETTE_TOKENS } from "./semantic-palettes.ts";
 import { PRESENCE_TOKENS } from "./semantic-presence.ts";
 import { SURFACE_TOKENS } from "./semantic-surfaces.ts";
 
@@ -23,6 +24,7 @@ export type { ColorToken, ColorTokenName } from "./semantic-helpers.ts";
 
 export const COLOR_TOKENS: Readonly<Record<ColorTokenName, ColorToken>> = {
   ...SURFACE_TOKENS,
+  ...PALETTE_TOKENS,
   ...PRESENCE_TOKENS,
   ...CONTROL_TOKENS,
 };

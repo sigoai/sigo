@@ -384,7 +384,7 @@ body{margin:0}
     <div style="{{gridStyle}}">
       <sc-for list="{{panes}}" as="p" hint-placeholder-count="3">
         <div style="{{p.cell}}">
-          <dc-import name="PaneCard" theme="{{theme}}" title="{{p.title}}" meta="{{p.meta}}" status="{{p.status}}" focused="{{p.focused}}" view="{{p.view}}" chat-available="{{p.chatAvailable}}" request-mode="{{requestMode}}" lines="{{p.lines}}" footer="{{p.footer}}" note="{{p.note}}" pty-size="{{p.ptySize}}" notice="{{p.notice}}" fit-cols="{{p.fitCols}}" exit="{{p.exit}}" offline="{{p.offline}}" summary="{{p.summary}}" diff-stat="{{p.diffStat}}" changes="{{p.changes}}" changes-state="{{p.changesState}}" menu="{{p.menu}}" drop="{{p.drop}}" transfer="{{p.transfer}}" marks="{{p.marks}}" interrupted="{{p.interrupted}}" on-focus="{{p.onFocus}}" on-view="{{p.onView}}" hint-size="100%,100%"></dc-import>
+          <dc-import name="PaneCard" theme="{{theme}}" title="{{p.title}}" meta="{{p.meta}}" status="{{p.status}}" focused="{{p.focused}}" solo="{{p.solo}}" view="{{p.view}}" chat-available="{{p.chatAvailable}}" request-mode="{{requestMode}}" lines="{{p.lines}}" footer="{{p.footer}}" note="{{p.note}}" pty-size="{{p.ptySize}}" notice="{{p.notice}}" fit-cols="{{p.fitCols}}" exit="{{p.exit}}" offline="{{p.offline}}" summary="{{p.summary}}" diff-stat="{{p.diffStat}}" changes="{{p.changes}}" changes-state="{{p.changesState}}" menu="{{p.menu}}" drop="{{p.drop}}" transfer="{{p.transfer}}" marks="{{p.marks}}" interrupted="{{p.interrupted}}" on-focus="{{p.onFocus}}" on-view="{{p.onView}}" hint-size="100%,100%"></dc-import>
         </div>
       </sc-for>
     </div>
@@ -741,6 +741,7 @@ class Component extends DCLogic {
       // paneProps = { <pane id>: { …PaneCard slots } }: overlay state on the default panes instead of re-copying the whole pane set
       ...((this.props.paneProps ?? {})[p.id] ?? {}),
       focused: focus === p.id,
+      solo: sourcePanes.length === 1,
       // Once the changes view ships, the header permanently shows +N −M (decision 0038); diffStats = { <pane id>: { added, removed } }
       diffStat: (this.props.diffStats ?? {})[p.id] ?? p.diffStat ?? null,
       view: views[p.id] ?? p.view ?? 'terminal',

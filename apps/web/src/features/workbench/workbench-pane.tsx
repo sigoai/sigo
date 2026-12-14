@@ -60,6 +60,7 @@ export const WorkbenchPane = memo(function WorkbenchPane({
   machineRecoveries,
   repository,
   focused,
+  solo = false,
   visible,
   computerActive,
   presented,
@@ -212,6 +213,7 @@ export const WorkbenchPane = memo(function WorkbenchPane({
           data-file-drop-active={showingFileDropOverlay || undefined}
           data-send-target={sendTargetHighlighted || undefined}
           focused={focused}
+          solo={solo}
           status={exited ? "exited" : (reported?.group ?? "idle")}
           pingKey={address ? inboxTerminalKey(reference) : undefined}
           title={title}
@@ -394,6 +396,7 @@ export const WorkbenchPane = memo(function WorkbenchPane({
         fileUpload.start(items, target, expected, computerName)
       }
       cardFocused={focused}
+      cardSolo={solo}
       visible={visible}
       presented={presented}
       exited={exited}

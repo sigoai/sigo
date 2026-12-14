@@ -269,6 +269,7 @@ export const WorkbenchTabPanel = memo(function WorkbenchTabPanel({
                 machineRecoveries={machineRecoveries}
                 repository={repository}
                 focused={focused === node.id}
+                solo={paneCount === 1 || expanded === node.id}
                 expanded={expanded === node.id}
                 zoomDisabled={!canZoom}
                 canDrag={canDrag}

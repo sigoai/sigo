@@ -26,6 +26,7 @@ const TOKENS: ChromeTokens = {
   colors: {
     cardFocused: color(1),
     card: color(2),
+    cardSolo: color(18),
     rule: color(3),
     title: color(4),
     titleMuted: color(5),
@@ -110,6 +111,8 @@ describe("layoutPaneChrome", () => {
     });
     const [dim] = primitivesFor(chrome({ focused: false }));
     expect(dim).toMatchObject({ fill: color(2) });
+    const [solo] = primitivesFor(chrome({ focused: true, solo: true }));
+    expect(solo).toMatchObject({ fill: color(18) });
   });
 
   test("places mark, title, subtitle, status dot, and menu like the PaneCard header", () => {
