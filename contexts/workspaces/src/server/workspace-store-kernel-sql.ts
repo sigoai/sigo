@@ -83,12 +83,14 @@ export const roomRowSchema: z.ZodObject<{
   entity_type: z.ZodString;
   entity_id: z.ZodString;
   is_open: z.ZodNumber;
+  generation: z.ZodNumber;
   created_at: z.ZodNumber;
 }> = z.object({
   room_id: z.string(),
   entity_type: z.string(),
   entity_id: z.string(),
   is_open: z.number().int(),
+  generation: z.number().int().positive(),
   created_at: z.number().int(),
 });
 export const alarmRowSchema: z.ZodObject<{

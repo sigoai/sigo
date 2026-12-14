@@ -1,29 +1,23 @@
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
-import * as decoding from "lib0/decoding";
 import * as encoding from "lib0/encoding";
 import * as awarenessProtocol from "y-protocols/awareness";
 import * as syncProtocol from "y-protocols/sync";
 import * as Y from "yjs";
 
+import { createCollabConnectionManager } from "./client-connection.ts";
 import { createCollabDocumentSync } from "./client-document-sync.ts";
 import { createCollabEditingApi } from "./client-edits.ts";
+import { replayGenerationDiff } from "./client-generation-replay.ts";
 import {
-  clearWorkspaceCollabStorage,
-  deleteCollabDocumentStorage,
   getDefaultCollabPersistence,
+  type CollabPersistedDocument,
   type CollabPersistencePort,
 } from "./client-persistence.ts";
 import {
   IDB_ORIGIN,
   LOCAL_ORIGIN,
-  MESSAGE_AWARENESS,
   MESSAGE_SYNC,
-  REMOTE_ORIGIN,
-  YPS_CUSTOM_PREFIX,
-  encodeWebSocketSubprotocolToken,
   defaultConnectWebSocket,
-  messageToBytes,
-  toWebSocketOrigin,
   readRemotePresences,
   applyServerWireMessage,
   type CollabConnectionStatus,
@@ -31,6 +25,7 @@ import {
   type CollabWebSocket,
   type OpenCollabDocumentOptions,
 } from "./client-support.ts";
+import { COLLAB_INITIAL_GENERATION, COLLAB_XML_FRAGMENT_NAME } from "./schema.ts";
 
 export type {
   CollabAwarenessUser,
@@ -44,12 +39,12 @@ export type {
   CollabWebSocket,
   OpenCollabDocumentOptions,
 } from "./client-support.ts";
-import { COLLAB_ROOM_PROTOCOL, COLLAB_XML_FRAGMENT_NAME, collabRoomPath } from "./schema.ts";
 
-// React-free client collaboration engine (ADR-0060):
+// React-free client collaboration engine (ADR-0060/0069):
 // The sole client module allowed to touch Yjs directly. Opens a rich-text body against `CollabRoom`
-// on the API origin (`/v1/workspaces/:id/rooms/:roomId`), persists Yjs state in IndexedDB for offline
-// editing and automatic merge on reconnect, manages awareness presence, and isolates local-only undo.
+// on the API origin (`/v1/workspaces/:id/rooms/:roomId`), persists Yjs state + room generation +
+// last-synced base in IndexedDB for offline editing and safe 3-way replay after room compaction,
+// manages awareness presence, and isolates local-only undo.
 
 export {
   COLLAB_IDB_NAME,
@@ -59,12 +54,35 @@ export {
   createIndexedDbCollabPersistence,
   deleteCollabDocumentStorage,
   hasLocalCollabDocument,
+  type CollabPersistedDocument,
   type CollabPersistencePort,
 } from "./client-persistence.ts";
 
+function createClientAwareness(doc: Y.Doc): awarenessProtocol.Awareness {
+  const awareness = new awarenessProtocol.Awareness(doc);
+  clearInterval(
+    (awareness as unknown as { _checkInterval?: ReturnType<typeof setInterval> })._checkInterval,
+  );
+  return awareness;
+}
+
+function createClientUndoManager(fragment: Y.XmlFragment): Y.UndoManager {
+  return new Y.UndoManager(fragment, {
+    trackedOrigins: new Set([LOCAL_ORIGIN, ySyncPluginKey, null]),
+  });
+}
+
+function encodeSyncUpdateFrame(update: Uint8Array): Uint8Array {
+  const encoder = encoding.createEncoder();
+  encoding.writeVarUint(encoder, MESSAGE_SYNC);
+  syncProtocol.writeUpdate(encoder, update);
+  return encoding.toUint8Array(encoder);
+}
+
 /**
  * Opens a collaborative rich-text body (`CollabRoom`) with IndexedDB offline persistence,
- * live Yjs sync + awareness, and a local-only UndoManager (ADR-0060).
+ * room generation tracking + 3-way block replay on `stale_generation`, live Yjs sync + awareness,
+ * and a local-only UndoManager (ADR-0060/0069).
  */
 export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDocumentSession {
   const field = options.field ?? COLLAB_XML_FRAGMENT_NAME;
@@ -79,34 +97,26 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
           maxDelayMs: options.reconnect?.maxDelayMs ?? 10_000,
         };
 
-  const doc = new Y.Doc();
-  const fragment = doc.getXmlFragment(field);
+  let activeDoc = new Y.Doc();
+  let activeFragment = activeDoc.getXmlFragment(field);
+  let activeAwareness = createClientAwareness(activeDoc);
+  let activeUndoManager = createClientUndoManager(activeFragment);
+  let syncedBaseDoc = new Y.Doc();
   const clientSessionId =
     typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
       ? crypto.randomUUID()
-      : String(doc.clientID);
-  const awareness = new awarenessProtocol.Awareness(doc);
-  clearInterval(
-    (awareness as unknown as { _checkInterval?: ReturnType<typeof setInterval> })._checkInterval,
-  );
-
-  // Track only local edits (never remote sync updates or IndexedDB hydration).
-  const undoManager = new Y.UndoManager(fragment, {
-    trackedOrigins: new Set([LOCAL_ORIGIN, ySyncPluginKey, null]),
-  });
+      : String(activeDoc.clientID);
 
   if (options.user) {
-    awareness.setLocalStateField("user", options.user);
+    activeAwareness.setLocalStateField("user", options.user);
   }
 
   let status: CollabConnectionStatus = options.online === false ? "offline" : "connecting";
   let readOnly = false;
+  let currentGeneration: number | null = null;
+  let pendingRecovery: { targetGeneration: number; baseState: Uint8Array } | null = null;
   let desiredOnline = options.online !== false;
   let destroyed = false;
-  let activeSocket: CollabWebSocket | null = null;
-  let connectingSocket = false;
-  let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
-  let reconnectAttempt = 0;
   let resolveSynced!: () => void;
   let rejectSynced!: (err: Error) => void;
   let syncedSettled = false;
@@ -115,24 +125,30 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
     resolveSynced = resolve;
     rejectSynced = reject;
   });
-  // Avoid unhandled rejections when callers only inspect status/callbacks.
   synced.catch(() => {});
 
   const listeners = new Set<() => void>();
   const awarenessListeners = new Set<() => void>();
-
   const notify = () => {
     for (const listener of listeners) listener();
   };
 
+  let connectionManager: ReturnType<typeof createCollabConnectionManager> | null = null;
+
   const sync = createCollabDocumentSync({
-    doc,
-    awareness,
+    doc: activeDoc,
+    awareness: activeAwareness,
     persistence,
     workspaceId: options.workspaceId,
     roomId: options.roomId,
+    getGeneration: () => currentGeneration,
+    getSyncedBase: () => {
+      const bytes = Y.encodeStateAsUpdate(syncedBaseDoc);
+      return bytes.byteLength > 2 ? bytes : null;
+    },
+    isRecovering: () => pendingRecovery !== null,
     isDestroyed: () => destroyed,
-    socket: () => activeSocket,
+    socket: () => connectionManager?.getActiveSocket() ?? null,
     notify,
   });
 
@@ -157,10 +173,37 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
     rejectSynced(new Error(message));
   };
 
+  const beginStaleGenerationRecovery = (serverGeneration: number | undefined) => {
+    const fallbackNext = (currentGeneration ?? COLLAB_INITIAL_GENERATION) + 1;
+    if (!pendingRecovery) {
+      pendingRecovery = {
+        targetGeneration: serverGeneration ?? fallbackNext,
+        baseState: Y.encodeStateAsUpdate(syncedBaseDoc),
+      };
+      return;
+    }
+    if (serverGeneration !== undefined) {
+      pendingRecovery.targetGeneration = serverGeneration;
+    }
+  };
+
   const handleServerWireMessage = (rawJson: string) => {
     const next = applyServerWireMessage(rawJson, {
       ...(options.onError && { onError: options.onError }),
       ...(options.onReadOnlyChange && { onReadOnlyChange: options.onReadOnlyChange }),
+      onGeneration: (generation) => {
+        if (pendingRecovery) {
+          pendingRecovery.targetGeneration = generation;
+          return;
+        }
+        if (currentGeneration !== generation) {
+          currentGeneration = generation;
+          sync.schedulePersist();
+        }
+      },
+      onStaleGeneration: (generation) => {
+        beginStaleGenerationRecovery(generation);
+      },
     });
     if (next !== undefined) {
       readOnly = next;
@@ -168,277 +211,202 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
     }
   };
 
-  const clearReconnectTimer = () => {
-    if (reconnectTimer !== undefined) {
-      clearTimeout(reconnectTimer);
-      reconnectTimer = undefined;
+  const finishGenerationRecovery = (
+    ws: CollabWebSocket,
+    recoveryDoc: Y.Doc,
+    recoverySyncedBase: Y.Doc,
+  ) => {
+    if (!pendingRecovery) return;
+    const { targetGeneration, baseState } = pendingRecovery;
+    const latestLocalState = Y.encodeStateAsUpdate(activeDoc);
+    const beforeReplayVector = Y.encodeStateVector(recoveryDoc);
+    const replay = replayGenerationDiff({
+      baseState: baseState.byteLength > 2 ? baseState : null,
+      localState: latestLocalState,
+      targetDoc: recoveryDoc,
+      field,
+      origin: LOCAL_ORIGIN,
+    });
+    if (replay.applied) {
+      const replayDelta = Y.encodeStateAsUpdate(recoveryDoc, beforeReplayVector);
+      if (replayDelta.byteLength > 2 && ws.readyState === 1) {
+        sync.sendPayload(encodeSyncUpdateFrame(replayDelta));
+      }
     }
-  };
 
-  const scheduleReconnect = () => {
-    if (destroyed || !desiredOnline || !reconnectConfig || status === "revoked") return;
-    clearReconnectTimer();
-    const delay = Math.min(
-      reconnectConfig.maxDelayMs,
-      reconnectConfig.initialDelayMs * 2 ** reconnectAttempt,
-    );
-    reconnectAttempt += 1;
-    reconnectTimer = setTimeout(() => {
-      reconnectTimer = undefined;
-      void openSocket();
-    }, delay);
-  };
-
-  const openSocket = async () => {
-    if (
-      destroyed ||
-      !desiredOnline ||
-      connectingSocket ||
-      activeSocket !== null ||
-      status === "revoked"
-    )
-      return;
-    connectingSocket = true;
-    setStatus("connecting");
-    try {
-      const token = await options.getToken();
-      if (destroyed || !desiredOnline) return;
-      if (!token) {
-        setStatus("disconnected");
-        scheduleReconnect();
-        return;
-      }
-
-      const wsUrl = `${toWebSocketOrigin(options.serviceOrigin)}${collabRoomPath(options.workspaceId, options.roomId)}?client=${encodeURIComponent(clientSessionId)}`;
-      const ws = await connectWebSocket(
-        wsUrl,
-        [COLLAB_ROOM_PROTOCOL, encodeWebSocketSubprotocolToken(token)],
-        {
-          Authorization: `Bearer ${token}`,
-        },
-      );
-
-      if (destroyed || !desiredOnline) {
-        ws.close(1000, "client_closed");
-        return;
-      }
-
-      activeSocket = ws;
-      reconnectAttempt = 0;
-      setStatus("connected");
-
-      ws.addEventListener("message", (event) => {
-        if (typeof event.data === "string") {
-          if (event.data.startsWith(YPS_CUSTOM_PREFIX)) {
-            handleServerWireMessage(event.data.slice(YPS_CUSTOM_PREFIX.length));
-          }
-          return;
-        }
-        const bytes = messageToBytes(event.data);
-        if (!bytes || bytes.byteLength === 0) return;
-
-        const decoder = decoding.createDecoder(bytes);
-        const msgType = decoding.readVarUint(decoder);
-        if (msgType === MESSAGE_SYNC) {
-          const encoder = encoding.createEncoder();
-          encoding.writeVarUint(encoder, MESSAGE_SYNC);
-          const syncType = syncProtocol.readSyncMessage(decoder, encoder, doc, REMOTE_ORIGIN);
-          if (encoding.length(encoder) > 1) {
-            sync.sendPayload(encoding.toUint8Array(encoder));
-          }
-          if (syncType === syncProtocol.messageYjsSyncStep2) {
-            markSynced();
-          }
-        } else if (msgType === MESSAGE_AWARENESS) {
-          const payload = decoding.readVarUint8Array(decoder);
-          awarenessProtocol.applyAwarenessUpdate(awareness, payload, REMOTE_ORIGIN);
-        }
-      });
-
-      ws.addEventListener("close", (event) => {
-        if (activeSocket === ws) activeSocket = null;
-        if (destroyed) return;
-
-        const code = event.code ?? 1000;
-        const reason = event.reason ?? "";
-
-        if (code === 4403) {
-          desiredOnline = false;
-          setStatus("revoked");
-          failSynced(reason || "member_removed");
-          if (persistence) {
-            void clearWorkspaceCollabStorage(options.workspaceId, persistence);
-          }
-          options.onRevoked?.(reason || "member_removed");
-          return;
-        }
-        if (code === 4404) {
-          desiredOnline = false;
-          setStatus(reason === "room_purged" ? "revoked" : "disconnected");
-          failSynced(reason || "room_closed");
-          if (reason === "room_purged" && persistence) {
-            void deleteCollabDocumentStorage(options.workspaceId, options.roomId, persistence);
-          }
-          return;
-        }
-
-        if (desiredOnline) {
-          setStatus("disconnected");
-          scheduleReconnect();
-        } else {
-          setStatus("offline");
-        }
-      });
-
-      // Kick off bidirectional Yjs sync and publish initial local awareness state.
-      sync.sendSyncStep1();
-      if (awareness.getLocalState() !== null) {
-        sync.sendAwarenessState([doc.clientID]);
-      }
-    } catch {
-      if (destroyed) return;
-      if (desiredOnline) {
-        setStatus("disconnected");
-        scheduleReconnect();
-      } else {
-        setStatus("offline");
-      }
-    } finally {
-      connectingSocket = false;
+    const prevLocalAwareness = activeAwareness.getLocalState();
+    const nextAwareness = createClientAwareness(recoveryDoc);
+    if (prevLocalAwareness !== null) {
+      nextAwareness.setLocalState({ ...prevLocalAwareness });
     }
+    const nextFragment = recoveryDoc.getXmlFragment(field);
+    const nextUndoManager = createClientUndoManager(nextFragment);
+
+    const oldDoc = activeDoc;
+    const oldAwareness = activeAwareness;
+    const oldUndoManager = activeUndoManager;
+    const oldSyncedBase = syncedBaseDoc;
+
+    activeDoc = recoveryDoc;
+    activeFragment = nextFragment;
+    activeAwareness = nextAwareness;
+    activeUndoManager = nextUndoManager;
+    syncedBaseDoc = recoverySyncedBase;
+    currentGeneration = targetGeneration;
+    pendingRecovery = null;
+    connectionManager?.resetStaleRetries();
+
+    sync.rebind(activeDoc, activeAwareness);
+    oldUndoManager.destroy();
+    oldAwareness.destroy();
+    oldDoc.destroy();
+    oldSyncedBase.destroy();
+
+    if (activeAwareness.getLocalState() !== null) {
+      sync.sendAwarenessState([activeDoc.clientID]);
+    }
+    sync.schedulePersist();
+    options.onGenerationChange?.(targetGeneration);
+    markSynced();
+    notify();
   };
+
+  connectionManager = createCollabConnectionManager({
+    workspaceId: options.workspaceId,
+    roomId: options.roomId,
+    serviceOrigin: options.serviceOrigin,
+    clientSessionId,
+    getToken: options.getToken,
+    connectWebSocket,
+    persistence,
+    reconnectConfig,
+    sync,
+    isDestroyed: () => destroyed,
+    isDesiredOnline: () => desiredOnline,
+    setDesiredOnline: (next) => {
+      desiredOnline = next;
+    },
+    getStatus: () => status,
+    setStatus,
+    markSynced,
+    failSynced,
+    getConnectGeneration: () =>
+      pendingRecovery ? pendingRecovery.targetGeneration : currentGeneration,
+    isRecovering: () => pendingRecovery !== null,
+    beginStaleGenerationRecovery,
+    finishGenerationRecovery,
+    handleServerWireMessage,
+    getActiveDoc: () => activeDoc,
+    getSyncedBaseDoc: () => syncedBaseDoc,
+    getActiveAwareness: () => activeAwareness,
+    ...(options.onRevoked && { onRevoked: options.onRevoked }),
+  });
 
   const localReady = (async () => {
     if (persistence) {
-      const saved = await persistence.load(options.workspaceId, options.roomId);
-      if (saved && saved.byteLength > 0 && !destroyed) {
-        Y.applyUpdate(doc, saved, IDB_ORIGIN);
+      const record: CollabPersistedDocument | null = persistence.loadRecord
+        ? await persistence.loadRecord(options.workspaceId, options.roomId)
+        : await persistence
+            .load(options.workspaceId, options.roomId)
+            .then((state) => (state ? { state } : null));
+      if (record && record.state.byteLength > 0 && !destroyed) {
+        Y.applyUpdate(activeDoc, record.state, IDB_ORIGIN);
+        currentGeneration = record.generation ?? COLLAB_INITIAL_GENERATION;
+        if (record.syncedBase && record.syncedBase.byteLength > 0) {
+          Y.applyUpdate(syncedBaseDoc, record.syncedBase, IDB_ORIGIN);
+        }
       }
     }
     if (desiredOnline && !destroyed) {
-      void openSocket();
+      void connectionManager.openSocket();
     }
   })();
 
-  const disconnectSocket = () => {
-    clearReconnectTimer();
-    if (activeSocket) {
-      const ws = activeSocket;
-      activeSocket = null;
-      try {
-        ws.close(1000, "client_offline");
-      } catch {
-        // Ignore close errors.
-      }
-    }
-  };
-
   return {
-    ...createCollabEditingApi(doc, fragment, undoManager, field),
+    ...createCollabEditingApi(
+      () => activeDoc,
+      () => activeFragment,
+      () => activeUndoManager,
+      field,
+    ),
     workspaceId: options.workspaceId,
     roomId: options.roomId,
-    document: doc,
-    awareness,
-    caretProvider: { awareness },
+    get document() {
+      return activeDoc;
+    },
+    get awareness() {
+      return activeAwareness;
+    },
+    caretProvider: {
+      get awareness() {
+        return activeAwareness;
+      },
+    },
     localReady,
     synced,
-
-    getStatus() {
-      return status;
-    },
-
-    isReadOnly() {
-      return readOnly;
-    },
-
+    getStatus: () => status,
+    getGeneration: () => currentGeneration,
+    isReadOnly: () => readOnly,
     subscribe(listener) {
       listeners.add(listener);
       return () => {
         listeners.delete(listener);
       };
     },
-
     subscribeAwareness(listener) {
       awarenessListeners.add(listener);
       return () => {
         awarenessListeners.delete(listener);
       };
     },
-
     setLocalUser(user) {
-      awareness.setLocalStateField("user", user);
+      activeAwareness.setLocalStateField("user", user);
     },
-
     setLocalSelection(selection) {
-      awareness.setLocalStateField("cursor", selection);
+      activeAwareness.setLocalStateField("cursor", selection);
     },
-
     getRemoteStates() {
-      return readRemotePresences(awareness, doc.clientID);
+      return readRemotePresences(activeAwareness, activeDoc.clientID);
     },
-
-    undo() {
-      if (undoManager.undoStack.length === 0) return false;
-      undoManager.undo();
-      return true;
-    },
-
-    redo() {
-      if (undoManager.redoStack.length === 0) return false;
-      undoManager.redo();
-      return true;
-    },
-
-    canUndo() {
-      return undoManager.undoStack.length > 0;
-    },
-
-    canRedo() {
-      return undoManager.redoStack.length > 0;
-    },
-
     connect() {
       if (destroyed || status === "revoked") return;
       desiredOnline = true;
-      void localReady.then(() => openSocket());
+      void localReady.then(() => connectionManager.openSocket());
     },
-
     disconnect() {
       if (destroyed) return;
       desiredOnline = false;
-      disconnectSocket();
+      connectionManager.disconnectSocket();
       setStatus("offline");
     },
-
     setOnline(online) {
       if (online) {
         if (destroyed || status === "revoked") return;
         desiredOnline = true;
-        void localReady.then(() => openSocket());
+        void localReady.then(() => connectionManager.openSocket());
       } else {
         if (destroyed) return;
         desiredOnline = false;
-        disconnectSocket();
+        connectionManager.disconnectSocket();
         setStatus("offline");
       }
     },
-
     async flushPersistence() {
       sync.schedulePersist();
       await sync.flush();
     },
-
     async destroy() {
       if (destroyed) return;
       await sync.flush();
       destroyed = true;
       desiredOnline = false;
-      disconnectSocket();
-      awarenessProtocol.removeAwarenessStates(awareness, [doc.clientID], LOCAL_ORIGIN);
+      connectionManager.disconnectSocket();
+      awarenessProtocol.removeAwarenessStates(activeAwareness, [activeDoc.clientID], LOCAL_ORIGIN);
       sync.dispose();
-      undoManager.destroy();
-      awareness.destroy();
-      doc.destroy();
+      activeUndoManager.destroy();
+      activeAwareness.destroy();
+      activeDoc.destroy();
+      syncedBaseDoc.destroy();
       failSynced("closed");
       setStatus("closed");
       listeners.clear();

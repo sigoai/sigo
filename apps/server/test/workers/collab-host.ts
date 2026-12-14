@@ -1,4 +1,4 @@
-import { formatCollabRoomObjectName } from "@sigo/collab/schema";
+import { formatCollabRoomObjectName, type CollabRoomMetricEvent } from "@sigo/collab/schema";
 import type { NamespaceMigrationSet } from "@sigo/sqlite-store";
 import {
   createProjectsWorkspaceModule,
@@ -237,6 +237,7 @@ export class CollabRoom extends BaseServerCollabRoom {
   private pendingPurgeFailure = false;
   private snapshotPause: Promise<void> | undefined;
   private releaseSnapshotPause: (() => void) | undefined;
+  private readonly recordedMetrics: CollabRoomMetricEvent[] = [];
 
   pauseNextSnapshot(): void {
     this.snapshotPause = new Promise<void>((resolve) => {
@@ -276,6 +277,19 @@ export class CollabRoom extends BaseServerCollabRoom {
 
   protected override revisionIdleMs(): number {
     return 800;
+  }
+
+  protected override compactionIdleMs(): number {
+    return 1_000;
+  }
+
+  protected override reportRoomMetrics(event: CollabRoomMetricEvent): void {
+    this.recordedMetrics.push(event);
+    super.reportRoomMetrics(event);
+  }
+
+  getRecordedMetrics(): readonly CollabRoomMetricEvent[] {
+    return this.recordedMetrics;
   }
 
   override async disconnectMember(accountId: string, reason: string): Promise<number> {
@@ -375,6 +389,30 @@ export default {
         formatCollabRoomObjectName(workspaceId, roomId),
       ).hasPersistedState();
       return Response.json({ hasState });
+    }
+    if (url.pathname === "/__test/room-stats") {
+      const workspaceId = url.searchParams.get("workspaceId");
+      const roomId = url.searchParams.get("roomId");
+      if (!workspaceId || !roomId) {
+        return Response.json({ error: "missing_params" }, { status: 400 });
+      }
+      const stats = await env.COLLAB_ROOM.getByName(
+        formatCollabRoomObjectName(workspaceId, roomId),
+      ).getRoomStats();
+      return Response.json(stats);
+    }
+    if (url.pathname === "/__test/room-metrics") {
+      const workspaceId = url.searchParams.get("workspaceId");
+      const roomId = url.searchParams.get("roomId");
+      if (!workspaceId || !roomId) {
+        return Response.json({ error: "missing_params" }, { status: 400 });
+      }
+      const metrics = await (
+        env.COLLAB_ROOM.getByName(formatCollabRoomObjectName(workspaceId, roomId)) as unknown as {
+          getRecordedMetrics(): Promise<readonly CollabRoomMetricEvent[]>;
+        }
+      ).getRecordedMetrics();
+      return Response.json({ metrics });
     }
     if (url.pathname === "/__test/room-rpc-count") {
       const workspaceId = url.searchParams.get("workspaceId");

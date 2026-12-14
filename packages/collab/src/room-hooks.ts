@@ -3,11 +3,14 @@ import { YServer } from "y-partyserver";
 
 import type { CollabAdmissionResult, CollabRoomIdentity } from "./room-support.ts";
 import {
+  COLLAB_COMPACTION_IDLE_MS,
+  COLLAB_COMPACTION_THRESHOLD_BYTES,
   COLLAB_MAX_STATE_BYTES,
   COLLAB_REVISION_IDLE_MS,
   COLLAB_SNAPSHOT_DEBOUNCE_MS,
   type CollabRevisionDetail,
   type CollabRevisionSummary,
+  type CollabRoomMetricEvent,
 } from "./schema.ts";
 
 /** Workspace-backed admission, registry, snapshot, and revision hooks implemented by the app room. */
@@ -27,10 +30,19 @@ export abstract class CollabRoomHooks<
   protected abstract getSeedMarkdown(identity: CollabRoomIdentity): Promise<string | null>;
 
   /** Records this room in `WorkspaceStore`'s `ws_rooms` registry. */
-  protected abstract registerRoomWithWorkspace(identity: CollabRoomIdentity): Promise<void>;
+  protected abstract registerRoomWithWorkspace(
+    identity: CollabRoomIdentity,
+    generation?: number,
+  ): Promise<void>;
 
   /** Updates this room's open/closed connection state in `WorkspaceStore`'s `ws_rooms` registry (ADR-0060). */
   protected abstract setRoomOpenState(identity: CollabRoomIdentity, open: boolean): Promise<void>;
+
+  /** Updates this room's current generation in `WorkspaceStore`'s `ws_rooms` registry (ADR-0069). */
+  protected abstract setRoomGeneration(
+    identity: CollabRoomIdentity,
+    generation: number,
+  ): Promise<void>;
 
   /** Writes the derived markdown snapshot back to `WorkspaceStore`. */
   protected abstract writeMarkdownSnapshot(
@@ -68,5 +80,18 @@ export abstract class CollabRoomHooks<
 
   protected maxStateBytes(): number {
     return COLLAB_MAX_STATE_BYTES;
+  }
+
+  protected compactionThresholdBytes(): number {
+    return COLLAB_COMPACTION_THRESHOLD_BYTES;
+  }
+
+  protected compactionIdleMs(): number {
+    return COLLAB_COMPACTION_IDLE_MS;
+  }
+
+  /** Emits a structured room state/compaction metric event (observable via Worker logs or test overrides). */
+  protected reportRoomMetrics(event: CollabRoomMetricEvent): void {
+    console.info(JSON.stringify(event));
   }
 }

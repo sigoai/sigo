@@ -210,6 +210,7 @@ export class WorkspaceStore extends DurableObject<WorkspaceStoreBindings> {
     readonly entityType: string;
     readonly entityId: string;
     readonly isOpen?: boolean | undefined;
+    readonly generation?: number | undefined;
   }): Promise<void> {
     await this.ensureMigrated();
     this.kernel.registerRoom(input);
@@ -218,6 +219,11 @@ export class WorkspaceStore extends DurableObject<WorkspaceStoreBindings> {
   async setRoomOpen(roomId: string, open: boolean): Promise<void> {
     await this.ensureMigrated();
     this.kernel.setRoomOpen(roomId, open);
+  }
+
+  async setRoomGeneration(roomId: string, generation: number): Promise<void> {
+    await this.ensureMigrated();
+    this.kernel.setRoomGeneration(roomId, generation);
   }
 
   async unregisterRoom(roomId: string): Promise<void> {

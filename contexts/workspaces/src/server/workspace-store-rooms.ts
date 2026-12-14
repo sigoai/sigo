@@ -12,39 +12,37 @@ export function createRoomsRegistry(deps: {
   readonly ensureMigrated: () => void;
 }): WorkspaceRoomRegistry {
   return {
-    register: ({ roomId, entityType, entityId, isOpen }) => {
+    register: ({ roomId, entityType, entityId, isOpen, generation }) => {
       deps.ensureMigrated();
+      const insertGeneration = generation !== undefined ? Math.max(1, Math.trunc(generation)) : 1;
+      const updates = ["entity_type = excluded.entity_type", "entity_id = excluded.entity_id"];
       if (isOpen !== undefined) {
-        deps.store.run(
-          `INSERT INTO ws_rooms (room_id, entity_type, entity_id, is_open, created_at)
-           VALUES (?, ?, ?, ?, ?)
-           ON CONFLICT(room_id) DO UPDATE SET
-             entity_type = excluded.entity_type,
-             entity_id = excluded.entity_id,
-             is_open = excluded.is_open`,
-          roomId,
-          entityType,
-          entityId,
-          isOpen ? 1 : 0,
-          deps.now(),
-        );
-        return;
+        updates.push("is_open = excluded.is_open");
+      }
+      if (generation !== undefined) {
+        updates.push("generation = excluded.generation");
       }
       deps.store.run(
-        `INSERT INTO ws_rooms (room_id, entity_type, entity_id, is_open, created_at)
-         VALUES (?, ?, ?, 0, ?)
+        `INSERT INTO ws_rooms (room_id, entity_type, entity_id, is_open, generation, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT(room_id) DO UPDATE SET
-           entity_type = excluded.entity_type,
-           entity_id = excluded.entity_id`,
+           ${updates.join(",\n           ")}`,
         roomId,
         entityType,
         entityId,
+        isOpen ? 1 : 0,
+        insertGeneration,
         deps.now(),
       );
     },
     setOpen: (roomId, open) => {
       deps.ensureMigrated();
       deps.store.run("UPDATE ws_rooms SET is_open = ? WHERE room_id = ?", open ? 1 : 0, roomId);
+    },
+    setGeneration: (roomId, generation) => {
+      deps.ensureMigrated();
+      const normalized = Math.max(1, Math.trunc(generation));
+      deps.store.run("UPDATE ws_rooms SET generation = ? WHERE room_id = ?", normalized, roomId);
     },
     unregister: (roomId) => {
       deps.ensureMigrated();
@@ -67,7 +65,7 @@ export function createRoomsRegistry(deps: {
       }
       const whereSql = clauses.length > 0 ? ` WHERE ${clauses.join(" AND ")}` : "";
       const rawRows = deps.store.all(
-        `SELECT room_id, entity_type, entity_id, is_open, created_at FROM ws_rooms${whereSql} ORDER BY created_at ASC`,
+        `SELECT room_id, entity_type, entity_id, is_open, generation, created_at FROM ws_rooms${whereSql} ORDER BY created_at ASC`,
         ...bindings,
       );
       return rawRows.map((raw): WorkspaceRoomRecord => {
@@ -77,6 +75,7 @@ export function createRoomsRegistry(deps: {
           entityType: parsed.entity_type,
           entityId: parsed.entity_id,
           isOpen: parsed.is_open === 1,
+          generation: parsed.generation,
           createdAt: parsed.created_at,
         };
       });

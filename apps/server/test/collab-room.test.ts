@@ -500,6 +500,11 @@ describe("CollabRoom collaborative rich-text kernel (Seam 1)", () => {
       await client1.destroy();
     }
 
+    // Wait for the server room's onClose compaction to flush before forcing a Worker restart.
+    await expect
+      .poll(() => inspectMigration())
+      .toEqual({ schemaVersion: "2", migrationLogCount: 0 });
+
     // Restart again: second onLoad() sees schema_version = 2 and does NOT re-migrate.
     await service.restart();
 

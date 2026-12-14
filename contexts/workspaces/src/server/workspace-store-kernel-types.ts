@@ -44,6 +44,7 @@ export interface WorkspaceRoomRecord {
   readonly entityType: string;
   readonly entityId: string;
   readonly isOpen: boolean;
+  readonly generation: number;
   readonly createdAt: number;
 }
 
@@ -53,8 +54,10 @@ export interface WorkspaceRoomRegistry {
     readonly entityType: string;
     readonly entityId: string;
     readonly isOpen?: boolean | undefined;
+    readonly generation?: number | undefined;
   }): void;
   setOpen(roomId: string, open: boolean): void;
+  setGeneration(roomId: string, generation: number): void;
   unregister(roomId: string): void;
   list(filter?: {
     readonly entityType?: string;

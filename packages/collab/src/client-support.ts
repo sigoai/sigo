@@ -45,6 +45,7 @@ export interface CollabSessionError {
   readonly message: string;
   readonly maxBytes?: number | undefined;
   readonly actualBytes?: number | undefined;
+  readonly generation?: number | undefined;
 }
 
 export interface CollabWebSocket {
@@ -83,6 +84,7 @@ export interface OpenCollabDocumentOptions {
   readonly onStatusChange?: ((status: CollabConnectionStatus) => void) | undefined;
   readonly onError?: ((error: CollabSessionError) => void) | undefined;
   readonly onReadOnlyChange?: ((readOnly: boolean) => void) | undefined;
+  readonly onGenerationChange?: ((generation: number) => void) | undefined;
   readonly onRevoked?: ((reason: string) => void) | undefined;
 }
 
@@ -104,6 +106,7 @@ export interface CollabDocumentSession {
   /** Resolves on the first completed server sync exchange (or rejects if closed/revoked first). */
   readonly synced: Promise<void>;
   getStatus(): CollabConnectionStatus;
+  getGeneration(): number | null;
   isReadOnly(): boolean;
   subscribe(listener: () => void): () => void;
   subscribeAwareness(listener: () => void): () => void;
@@ -116,6 +119,10 @@ export interface CollabDocumentSession {
   appendParagraph(text: string): void;
   /** Appends text to the end of the last paragraph (or creates a paragraph) as a local Yjs change. */
   insertTextAtEnd(text: string): void;
+  /** Replaces the text content of the top-level block matching `blockId` as a local Yjs change. */
+  updateBlockText(blockId: string, text: string): boolean;
+  /** Deletes the top-level block matching `blockId` as a local Yjs change. */
+  deleteBlock(blockId: string): boolean;
   getStateByteLength(): number;
   setLocalUser(user: CollabAwarenessUser): void;
   setLocalSelection(selection: CollabCursorSelection | null): void;
@@ -254,12 +261,14 @@ export function readRemotePresences(
   return result;
 }
 
-/** Apply one `__YPS:` wire message; returns the new read-only state, or undefined for errors/invalid payloads. */
+/** Apply one `__YPS:` wire message and dispatch typed callbacks for errors, roles, and room generations. */
 export function applyServerWireMessage(
   rawJson: string,
   handlers: {
     onError?: (error: CollabSessionError) => void;
     onReadOnlyChange?: (readOnly: boolean) => void;
+    onGeneration?: (generation: number) => void;
+    onStaleGeneration?: (generation: number | undefined) => void;
   },
 ): boolean | undefined {
   let parsedJson: unknown;
@@ -276,7 +285,15 @@ export function applyServerWireMessage(
       message: parsed.data.message,
       ...(parsed.data.maxBytes !== undefined && { maxBytes: parsed.data.maxBytes }),
       ...(parsed.data.actualBytes !== undefined && { actualBytes: parsed.data.actualBytes }),
+      ...(parsed.data.generation !== undefined && { generation: parsed.data.generation }),
     });
+    if (parsed.data.code === "stale_generation") {
+      handlers.onStaleGeneration?.(parsed.data.generation);
+    }
+    return undefined;
+  }
+  if (parsed.data.type === "generation") {
+    handlers.onGeneration?.(parsed.data.generation);
     return undefined;
   }
   handlers.onReadOnlyChange?.(parsed.data.readOnly);

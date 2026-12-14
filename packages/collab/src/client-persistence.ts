@@ -8,11 +8,19 @@ import { z } from "zod";
 export const COLLAB_IDB_NAME: string = "sigo-collab-docs";
 export const COLLAB_IDB_VERSION: number = 1;
 
+export interface CollabPersistedDocument {
+  readonly state: Uint8Array;
+  readonly generation?: number | undefined;
+  readonly syncedBase?: Uint8Array | undefined;
+}
+
 interface CollabDocumentRecord {
   readonly key: string;
   readonly workspaceId: string;
   readonly roomId: string;
   readonly state: Uint8Array;
+  readonly generation?: number | undefined;
+  readonly syncedBase?: Uint8Array | undefined;
   readonly updatedAt: number;
 }
 
@@ -33,6 +41,8 @@ const collabDocumentRecordSchema = z.object({
   workspaceId: z.string().min(1),
   roomId: z.string().min(1),
   state: collabStateBytesSchema,
+  generation: z.number().int().positive().optional(),
+  syncedBase: collabStateBytesSchema.optional(),
   updatedAt: z.number().finite(),
 });
 
@@ -49,6 +59,8 @@ interface CollabIdbSchema extends DBSchema {
 export interface CollabPersistencePort {
   load(workspaceId: string, roomId: string): Promise<Uint8Array | null>;
   save(workspaceId: string, roomId: string, state: Uint8Array): Promise<void>;
+  loadRecord?(workspaceId: string, roomId: string): Promise<CollabPersistedDocument | null>;
+  saveRecord?(workspaceId: string, roomId: string, record: CollabPersistedDocument): Promise<void>;
   deleteDocument(workspaceId: string, roomId: string): Promise<void>;
   clearWorkspace(workspaceId: string): Promise<void>;
   clearAll(): Promise<void>;
@@ -74,49 +86,74 @@ async function openCollabDb(dbName: string): Promise<IDBPDatabase<CollabIdbSchem
 export function createIndexedDbCollabPersistence(
   dbName: string = COLLAB_IDB_NAME,
 ): CollabPersistencePort {
+  const loadRecord = async (
+    workspaceId: string,
+    roomId: string,
+  ): Promise<CollabPersistedDocument | null> => {
+    const db = await openCollabDb(dbName);
+    if (!db) return null;
+    const key = docKey(workspaceId, roomId);
+    try {
+      const raw: unknown = await db.get("documents", key);
+      if (raw === undefined) return null;
+      const parsed = collabDocumentRecordSchema.safeParse(raw);
+      if (
+        !parsed.success ||
+        parsed.data.key !== key ||
+        parsed.data.workspaceId !== workspaceId ||
+        parsed.data.roomId !== roomId
+      ) {
+        try {
+          await db.delete("documents", key);
+        } catch {
+          // Best-effort eviction of corrupt IndexedDB document entry.
+        }
+        return null;
+      }
+      return {
+        state: parsed.data.state,
+        ...(parsed.data.generation !== undefined && { generation: parsed.data.generation }),
+        ...(parsed.data.syncedBase !== undefined && { syncedBase: parsed.data.syncedBase }),
+      };
+    } finally {
+      db.close();
+    }
+  };
+
+  const saveRecord = async (
+    workspaceId: string,
+    roomId: string,
+    record: CollabPersistedDocument,
+  ): Promise<void> => {
+    const db = await openCollabDb(dbName);
+    if (!db) return;
+    try {
+      await db.put("documents", {
+        key: docKey(workspaceId, roomId),
+        workspaceId,
+        roomId,
+        state: new Uint8Array(record.state),
+        ...(record.generation !== undefined && { generation: record.generation }),
+        ...(record.syncedBase !== undefined && { syncedBase: new Uint8Array(record.syncedBase) }),
+        updatedAt: Date.now(),
+      });
+    } finally {
+      db.close();
+    }
+  };
+
   return {
     async load(workspaceId, roomId) {
-      const db = await openCollabDb(dbName);
-      if (!db) return null;
-      const key = docKey(workspaceId, roomId);
-      try {
-        const raw: unknown = await db.get("documents", key);
-        if (raw === undefined) return null;
-        const parsed = collabDocumentRecordSchema.safeParse(raw);
-        if (
-          !parsed.success ||
-          parsed.data.key !== key ||
-          parsed.data.workspaceId !== workspaceId ||
-          parsed.data.roomId !== roomId
-        ) {
-          try {
-            await db.delete("documents", key);
-          } catch {
-            // Best-effort eviction of corrupt IndexedDB document entry.
-          }
-          return null;
-        }
-        return parsed.data.state;
-      } finally {
-        db.close();
-      }
+      const record = await loadRecord(workspaceId, roomId);
+      return record ? record.state : null;
     },
 
     async save(workspaceId, roomId, state) {
-      const db = await openCollabDb(dbName);
-      if (!db) return;
-      try {
-        await db.put("documents", {
-          key: docKey(workspaceId, roomId),
-          workspaceId,
-          roomId,
-          state: new Uint8Array(state),
-          updatedAt: Date.now(),
-        });
-      } finally {
-        db.close();
-      }
+      await saveRecord(workspaceId, roomId, { state });
     },
+
+    loadRecord,
+    saveRecord,
 
     async deleteDocument(workspaceId, roomId) {
       const db = await openCollabDb(dbName);

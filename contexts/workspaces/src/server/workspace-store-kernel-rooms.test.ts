@@ -43,3 +43,42 @@ it("tracks open vs closed rooms in ws_rooms so openOnly queries skip idle rooms 
     store.close();
   }
 });
+
+it("tracks room generations in ws_rooms with default 1, updates via setRoomGeneration, and preserves generation on re-register", () => {
+  const store = openNodeSqliteStore(":memory:");
+  try {
+    const kernel = new WorkspaceStoreKernel({ store });
+    kernel.registerRoom({
+      roomId: "task-description:t-gen",
+      entityType: "task",
+      entityId: "t-gen",
+    });
+
+    expect(kernel.listRooms()).toMatchObject([{ roomId: "task-description:t-gen", generation: 1 }]);
+
+    kernel.setRoomGeneration("task-description:t-gen", 2);
+    expect(kernel.listRooms()).toMatchObject([{ roomId: "task-description:t-gen", generation: 2 }]);
+
+    // Re-registering without an explicit generation keeps the current generation intact.
+    kernel.registerRoom({
+      roomId: "task-description:t-gen",
+      entityType: "task",
+      entityId: "t-gen",
+      isOpen: true,
+    });
+    expect(kernel.listRooms()).toMatchObject([
+      { roomId: "task-description:t-gen", isOpen: true, generation: 2 },
+    ]);
+
+    // Registering with an explicit generation updates it.
+    kernel.registerRoom({
+      roomId: "task-description:t-gen",
+      entityType: "task",
+      entityId: "t-gen",
+      generation: 3,
+    });
+    expect(kernel.listRooms()).toMatchObject([{ roomId: "task-description:t-gen", generation: 3 }]);
+  } finally {
+    store.close();
+  }
+});

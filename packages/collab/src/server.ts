@@ -3,7 +3,13 @@ import { toBase64UrlEncoded } from "lib0/buffer";
 import * as Y from "yjs";
 
 import { COLLAB_SCHEMA_VERSION, ensureYDocBlockIds } from "./block-ids.ts";
+import type { CollabRoomStats } from "./generation-contract.ts";
 import { COLLAB_MAX_STATE_BYTES, COLLAB_XML_FRAGMENT_NAME, markdownToYjsState } from "./schema.ts";
+import {
+  commitGenerationCompactionTx,
+  readGenerationMeta,
+  readRoomStatsTx,
+} from "./server-generation.ts";
 import {
   COLLAB_ROOM_DO_MIGRATIONS,
   parseEditorsJson,
@@ -26,9 +32,12 @@ export interface LoadedCollabState {
   readonly hasPersistedState: boolean;
   readonly seeded: boolean;
   readonly schemaVersion: number;
+  readonly generation: number;
   readonly latestSeq: number;
   readonly revisionDirty: boolean;
   readonly snapshotDirty: boolean;
+  readonly compactionDirty: boolean;
+  readonly stateBytes: number;
   readonly revisionEditors: readonly string[];
   readonly revisionEditorNames: Readonly<Record<string, string>>;
   readonly lastEditAt: number | null;
@@ -42,9 +51,11 @@ export interface CollabSchemaMigrationResult {
 export interface CollabRevisionPendingState {
   readonly dirty: boolean;
   readonly snapshotDirty: boolean;
+  readonly compactionDirty: boolean;
   readonly editors: readonly string[];
   readonly editorNames: Readonly<Record<string, string>>;
   readonly lastEditAt: number | null;
+  readonly lastActivityAt: number | null;
 }
 
 /**
@@ -119,8 +130,12 @@ export class CollabRoomStorage {
 
       const seeded = readMeta(tx, "seeded") === "1";
       const schemaVersion = parseOptionalInt(readMeta(tx, "schema_version")) ?? 1;
+      const generation = readGenerationMeta(tx);
       const revisionDirty = readMeta(tx, "revision_dirty") === "1";
       const snapshotDirty = readMeta(tx, "snapshot_dirty") === "1";
+      const compactionDirty = readMeta(tx, "compaction_dirty") === "1";
+      const stateBytes =
+        parseOptionalInt(readMeta(tx, "state_bytes")) ?? Y.encodeStateAsUpdate(doc).byteLength;
       const revisionEditors = parseEditorsJson(readMeta(tx, "revision_editors_json"));
       const revisionEditorNames = parseEditorNamesJson(readMeta(tx, "revision_editor_names_json"));
       const lastEditAt = parseOptionalInt(readMeta(tx, "revision_last_edit_at"));
@@ -129,9 +144,12 @@ export class CollabRoomStorage {
         hasPersistedState,
         seeded,
         schemaVersion,
+        generation,
         latestSeq,
         revisionDirty,
         snapshotDirty,
+        compactionDirty,
+        stateBytes,
         revisionEditors,
         revisionEditorNames,
         lastEditAt,
@@ -257,7 +275,9 @@ export class CollabRoomStorage {
       }
       writeMeta(tx, "snapshot_dirty", "1");
       writeMeta(tx, "revision_dirty", "1");
+      writeMeta(tx, "compaction_dirty", "1");
       writeMeta(tx, "revision_last_edit_at", String(input.now));
+      writeMeta(tx, "last_activity_at", String(input.now));
       writeMeta(tx, "revision_editors_json", JSON.stringify(editors));
       writeMeta(tx, "revision_editor_names_json", JSON.stringify(editorNames));
 
@@ -290,8 +310,52 @@ export class CollabRoomStorage {
       if (compactedSeq > 0) {
         tx.run("DELETE FROM collab_update_log WHERE seq <= ?", compactedSeq);
       }
+      writeMeta(tx, "state_bytes", String(state.byteLength));
       return { compactedSeq, stateBytes: state.byteLength };
     });
+  }
+
+  /** Returns the current room generation stored in `collab_meta` (defaults to 1). */
+  getGeneration(): number {
+    this.ensureMigrated();
+    return this.store.transaction((tx) => readGenerationMeta(tx));
+  }
+
+  /**
+   * Atomically replaces persisted Yjs state with a flattened new-generation snapshot, clears the
+   * update log, increments `generation`, and records compaction metrics in `collab_meta`.
+   */
+  commitGenerationCompaction(input: {
+    readonly flattenedState: Uint8Array;
+    readonly nextGeneration: number;
+    readonly beforeBytes: number;
+    readonly afterBytes: number;
+    readonly now: number;
+  }): { readonly generation: number; readonly stateBytes: number } {
+    this.ensureMigrated();
+    return this.store.transaction((tx) => commitGenerationCompactionTx(tx, input));
+  }
+
+  /** Marks compaction as checked/clean when flattening would not reduce state size. */
+  markCompactionClean(stateBytes: number): void {
+    this.ensureMigrated();
+    this.store.transaction((tx) => {
+      writeMeta(tx, "compaction_dirty", "0");
+      writeMeta(tx, "state_bytes", String(stateBytes));
+    });
+  }
+
+  /** Reads observable room generation, state size, and compaction stats. */
+  readStats(
+    doc: Y.Doc,
+    options?: {
+      readonly maxStateBytes?: number | undefined;
+      readonly compactionThresholdBytes?: number | undefined;
+      readonly openConnections?: number | undefined;
+    },
+  ): CollabRoomStats {
+    this.ensureMigrated();
+    return this.store.transaction((tx) => readRoomStatsTx(tx, doc, options));
   }
 
   readPendingState(): CollabRevisionPendingState {
@@ -299,9 +363,13 @@ export class CollabRoomStorage {
     return this.store.transaction((tx) => ({
       dirty: readMeta(tx, "revision_dirty") === "1",
       snapshotDirty: readMeta(tx, "snapshot_dirty") === "1",
+      compactionDirty: readMeta(tx, "compaction_dirty") === "1",
       editors: parseEditorsJson(readMeta(tx, "revision_editors_json")),
       editorNames: parseEditorNamesJson(readMeta(tx, "revision_editor_names_json")),
       lastEditAt: parseOptionalInt(readMeta(tx, "revision_last_edit_at")),
+      lastActivityAt:
+        parseOptionalInt(readMeta(tx, "last_activity_at")) ??
+        parseOptionalInt(readMeta(tx, "revision_last_edit_at")),
     }));
   }
 

@@ -212,12 +212,17 @@ export class WorkspaceStoreKernel {
     readonly entityType: string;
     readonly entityId: string;
     readonly isOpen?: boolean | undefined;
+    readonly generation?: number | undefined;
   }): void {
     this.roomsRegistry.register(input);
   }
 
   setRoomOpen(roomId: string, open: boolean): void {
     this.roomsRegistry.setOpen(roomId, open);
+  }
+
+  setRoomGeneration(roomId: string, generation: number): void {
+    this.roomsRegistry.setGeneration(roomId, generation);
   }
 
   unregisterRoom(roomId: string): void {
