@@ -1,8 +1,5 @@
 import { createBotConversationStore } from "@sigo/bots/client";
-import {
-  type BotConversationItem,
-  type BotSummary,
-} from "@sigo/bots/contract";
+import { type BotConversationItem, type BotSummary } from "@sigo/bots/contract";
 import {
   act,
   createElement,
@@ -658,5 +655,4 @@ describe("BotChatScreen (IOSBotChat)", () => {
     expect(byTestId(root, "ipad-bot-home-column")).toBeDefined();
     act(() => root.unmount());
   });
-
 });

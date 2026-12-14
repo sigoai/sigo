@@ -7,15 +7,15 @@ import { afterPaint } from "./after-paint.ts";
 import { tabKey } from "./canvas-stage.ts";
 import { layoutQuery } from "./layout-api.ts";
 import { containsPane, findPane } from "./layout-tree.tsx";
-import { sceneTiming } from "./scene-timing.ts";
 import { awaitTabRedraw } from "./pane-presize.ts";
 import { cancelPaneNavigation } from "./pane-requests.ts";
+import { sceneTiming } from "./scene-timing.ts";
 import { awaitRemoteTab } from "./use-remote-mounts.ts";
+import { focusWhenReady, type WindowWorkbenchTarget } from "./window-scene.ts";
 import { firstPane, spaceEntryTab } from "./workbench-area-frame.tsx";
 import type { WorkbenchScene } from "./workbench-layout-scene.ts";
 import { visiblePanel } from "./workbench-navigation-actions.tsx";
 import type { PresentResult } from "./workbench-selection.ts";
-import { focusWhenReady, type WindowWorkbenchTarget } from "./window-scene.ts";
 
 export function useWorkbenchPresentation(scene: WorkbenchScene) {
   const {

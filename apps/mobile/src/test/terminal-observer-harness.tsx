@@ -1,8 +1,7 @@
-import { act, useRef, useState, } from "react";
+import type { EnvironmentProjectionState, LocalCoreStatus } from "@sigo/environment/contract";
+import { act, useRef, useState } from "react";
 import { createRoot as createTestRoot, type Root, type TestInstance } from "test-renderer";
 import { afterEach, expect, vi } from "vitest";
-
-import type { EnvironmentProjectionState, LocalCoreStatus } from "@sigo/environment/contract";
 
 import type { EnvironmentConnection } from "../environment/connection.ts";
 import type { MobileEnvironmentProjectionState } from "../environment/environment-projection.ts";
@@ -277,4 +276,3 @@ export function makeEnvState(
     ...overrides,
   };
 }
-

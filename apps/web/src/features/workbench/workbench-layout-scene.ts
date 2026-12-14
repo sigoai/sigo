@@ -3,7 +3,6 @@
 // need is returned as one object so those layers stay focused on their own responsibility.
 import { spaceName as resolveSpaceName } from "@sigo/layout/client";
 import type { ControlHolder, TerminalDirectory } from "@sigo/terminals/contract";
-
 import { useQueryClient } from "@tanstack/react-query";
 import {
   use,
@@ -19,30 +18,27 @@ import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { useComputerInbox } from "../inbox/inbox-api.ts";
 import { useAppearance } from "../settings/appearance.ts";
 import { terminalFontFamily } from "../settings/terminal-appearance.ts";
-import { useComputers } from "./computers.ts";
 import { rememberWorktreeVisit } from "./compact-worktree.ts";
+import { useComputers } from "./computers.ts";
 import { useCoreLink } from "./core-link.ts";
-import { containsPane, findPane } from "./layout-tree.tsx";
 import { useLayout, useLayoutPushAvailable, useMovePaneUnsupported } from "./layout-api.ts";
 import { layoutReadable } from "./layout-status.ts";
-import {
-  isMachineTargetOffline,
-  useMachineTargetRecovery,
-} from "./machine-target-status.ts";
+import { containsPane, findPane } from "./layout-tree.tsx";
+import { isMachineTargetOffline, useMachineTargetRecovery } from "./machine-target-status.ts";
 import { usePaneFocusRecovery } from "./pane-focus-recovery.ts";
 import { requestPaneFocus } from "./pane-requests.ts";
 import { useRuntimeScope } from "./terminal-runtime/use-terminal-runtime.ts";
 import { useCanvasStage } from "./use-canvas-stage.ts";
 import { useOpenScene } from "./use-open-scene.ts";
-import { useWorkbenchPosition } from "./workbench-position.ts";
-import { visiblePanel } from "./workbench-navigation-actions.tsx";
+import { useWindowScene, WindowSceneRole } from "./window-scene.ts";
 import { firstPane } from "./workbench-area-frame.tsx";
-import { useWorkbenchStores } from "./workbench-stores.tsx";
 import { usePageVisible } from "./workbench-area-frame.tsx";
 import { useComputerClient, useWorkbench } from "./workbench-context.ts";
-import { paneIds } from "./workbench-tab-panel.tsx";
 import { directCreateKind } from "./workbench-layout-intent.ts";
-import { useWindowScene, WindowSceneRole } from "./window-scene.ts";
+import { visiblePanel } from "./workbench-navigation-actions.tsx";
+import { useWorkbenchPosition } from "./workbench-position.ts";
+import { useWorkbenchStores } from "./workbench-stores.tsx";
+import { paneIds } from "./workbench-tab-panel.tsx";
 
 export type Core = TerminalDirectory["cores"][number];
 export type TabSelection = { spaceId: string; tabId?: string };

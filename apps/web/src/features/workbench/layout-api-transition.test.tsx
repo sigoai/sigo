@@ -10,6 +10,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import type { EnvironmentClient } from "../environment/environment-api.ts";
 import { tabKey, type CanvasStage } from "./canvas-stage.ts";
 import { useLayout, useLayoutLive } from "./layout-api.ts";
+import type { Rect } from "./pane-layout.ts";
 import {
   WorkbenchFixture,
   blockNode,
@@ -18,7 +19,6 @@ import {
   rowSnapshot,
   swapIntent,
 } from "./testing/layout-api-helpers.tsx";
-import type { Rect } from "./pane-layout.ts";
 import { movePaneTransitionOptions } from "./use-pane-drag.ts";
 
 const requests = vi.hoisted(() => [] as { coreId: unknown }[]);

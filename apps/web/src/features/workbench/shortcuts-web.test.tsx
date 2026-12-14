@@ -3,8 +3,8 @@ import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 
 import { getKeyboardLayout } from "./keyboard-layout.ts";
-import { SplitRight, layoutConfirmed } from "./testing/shortcuts-helpers.tsx";
 import { startShortcuts, useShortcut } from "./shortcuts.ts";
+import { SplitRight, layoutConfirmed } from "./testing/shortcuts-helpers.tsx";
 
 test("Web 保留侧栏的可点击入口，工作台组合不切换侧栏", () => {
   const stop = startShortcuts(undefined);
@@ -466,4 +466,3 @@ test("Windows 标签直达接受 Shift 交付的数字，仅信任对应底键�
     Reflect.deleteProperty(navigator, "keyboard");
   }
 });
-

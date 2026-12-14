@@ -13,28 +13,28 @@ import {
   DialogTitle,
 } from "../../ui/index.ts";
 import { getCachedEnvironmentProjection } from "../environment/environment-projection.ts";
-import { EndTargetChanged } from "./layout-api.ts";
 import { EmptyWorkArea } from "./empty-work-area.tsx";
-import { requestPaneFocus } from "./pane-requests.ts";
+import { EndTargetChanged } from "./layout-api.ts";
 import { showsLayoutError } from "./layout-status.ts";
 import { machineTargetBannerText } from "./machine-target-status.ts";
 import { dialogComputers } from "./new-terminal.ts";
 import { NewTerminalDialog } from "./new-terminal.tsx";
 import { PaneInboxContext } from "./pane-inbox.ts";
+import { requestPaneFocus } from "./pane-requests.ts";
 import { ScratchEntrySlot } from "./scratch/scratch-entry.tsx";
 import { RuntimeScopeContext } from "./terminal-runtime/use-terminal-runtime.ts";
+import { EmptySpacePanel, WorkbenchAreaFrame } from "./workbench-area-frame.tsx";
+import type { WorkbenchArrangement } from "./workbench-layout-arrangement.tsx";
+import type { LayoutEditing } from "./workbench-layout-editing.ts";
+import type { WorkbenchFocus } from "./workbench-layout-focus.ts";
+import type { WorkbenchPaneHandlers } from "./workbench-layout-handlers.ts";
+import type { WorkbenchNavigation as WorkbenchNavigationActions } from "./workbench-layout-navigation.ts";
+import type { WorkbenchPanes } from "./workbench-layout-panes.ts";
+import type { WorkbenchScene } from "./workbench-layout-scene.ts";
+import type { WorkbenchSpaces } from "./workbench-layout-spaces.ts";
 import { WorkbenchNavigation } from "./workbench-navigation-actions.tsx";
 import { WorkbenchTabStatus } from "./workbench-status.tsx";
 import { WorkbenchTabPanel } from "./workbench-tab-panel.tsx";
-import { EmptySpacePanel, WorkbenchAreaFrame } from "./workbench-area-frame.tsx";
-import type { WorkbenchScene } from "./workbench-layout-scene.ts";
-import type { LayoutEditing } from "./workbench-layout-editing.ts";
-import type { WorkbenchPanes } from "./workbench-layout-panes.ts";
-import type { WorkbenchSpaces } from "./workbench-layout-spaces.ts";
-import type { WorkbenchNavigation as WorkbenchNavigationActions } from "./workbench-layout-navigation.ts";
-import type { WorkbenchArrangement } from "./workbench-layout-arrangement.tsx";
-import type { WorkbenchPaneHandlers } from "./workbench-layout-handlers.ts";
-import type { WorkbenchFocus } from "./workbench-layout-focus.ts";
 
 export function WorkbenchLayoutView({
   scene,

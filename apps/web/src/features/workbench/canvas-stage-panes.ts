@@ -3,8 +3,8 @@
 // follow only the presented tab; background tabs keep their sessions alive through the runtime.
 import type { TerminalGrid } from "@sigo/terminals/contract";
 
-import { paneChrome } from "./pane-insets.ts";
-import { paneGridFor } from "./pane-layout.ts";
+import { effectivePaneRects, place } from "./canvas-stage-geometry.ts";
+import { measurePane, relayout } from "./canvas-stage-layout.ts";
 import {
   dividerKey,
   isPresented,
@@ -15,8 +15,8 @@ import {
   type StageState,
   type TabKey,
 } from "./canvas-stage-model.ts";
-import { effectivePaneRects, place } from "./canvas-stage-geometry.ts";
-import { measurePane, relayout } from "./canvas-stage-layout.ts";
+import { paneChrome } from "./pane-insets.ts";
+import { paneGridFor } from "./pane-layout.ts";
 
 export function registerLeaf(
   state: StageState,

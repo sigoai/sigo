@@ -25,15 +25,8 @@ export interface LayoutEditing {
 }
 
 export function useLayoutEditing(scene: WorkbenchScene): LayoutEditing {
-  const {
-    layout,
-    edit,
-    disabled,
-    submittingRef,
-    refreshTerminals,
-    refreshLayout,
-    focusedNode,
-  } = scene;
+  const { layout, edit, disabled, submittingRef, refreshTerminals, refreshLayout, focusedNode } =
+    scene;
   function submit(
     intent: LayoutIntent,
     onApplied?: (created?: { tabId?: string; paneId?: string; focusedPaneId?: string }) => void,
@@ -107,6 +100,6 @@ export function useLayoutEditing(scene: WorkbenchScene): LayoutEditing {
       },
     );
   }
-    const canSplit = !disabled && focusedNode?.type === "block";
+  const canSplit = !disabled && focusedNode?.type === "block";
   return { submit, canSplit };
 }

@@ -4,13 +4,7 @@ import {
   type BotSummary,
   type CreateBotRequest,
 } from "@sigo/bots/contract";
-import {
-  act,
-  createElement,
-  useImperativeHandle,
-  type ReactNode,
-  type Ref,
-} from "react";
+import { act, createElement, useImperativeHandle, type ReactNode, type Ref } from "react";
 import { createRoot } from "test-renderer";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -488,7 +482,6 @@ describe("BotChatScreen (IOSBotChat)", () => {
     act(() => root.unmount());
   });
 
-
   it("keeps sheet free of extra computer selector chips, resolves the default online computer, closes, and resets state on reopen", async () => {
     const onClose = vi.fn();
     const onCreate = vi.fn(async () => undefined);
@@ -565,5 +558,4 @@ describe("BotChatScreen (IOSBotChat)", () => {
     expect(byTestId(root, "new-bot-name-input").props.value).toBe("Nova");
     act(() => root.unmount());
   });
-
 });

@@ -1,3 +1,5 @@
+import { nodeTerminals, type MovePaneIntent, type MovePaneTarget } from "@sigo/layout/contract";
+import { tabLabel } from "@sigo/terminals/contract";
 // Tab arrangement for one core workbench: live tab names, move/resize adjustment state, move-pane
 // submission, and the Tab bar element. Depends on scene, editing, and pane action hooks.
 import { toast } from "sonner";
@@ -5,19 +7,16 @@ import { toast } from "sonner";
 import { getCachedEnvironmentProjection } from "../environment/environment-projection.ts";
 import { useEnvironmentTabLabels } from "../environment/environment-terminal-store.ts";
 import { tabKey } from "./canvas-stage.ts";
-
 import { focusedDivider } from "./layout-tree.tsx";
-import { tabAgent, tabStatus } from "./tab-status.ts";
-import { nodeTerminals, type MovePaneIntent, type MovePaneTarget } from "@sigo/layout/contract";
-import { tabLabel } from "@sigo/terminals/contract";
 import { useShortcut } from "./shortcuts.ts";
+import { tabAgent, tabStatus } from "./tab-status.ts";
 import { movePaneTransitionOptions } from "./use-pane-drag.ts";
 import { useWorkbenchAdjustment } from "./workbench-adjustment.tsx";
-import { WorkbenchTabBar } from "./workbench-tabs.tsx";
 import type { LayoutEditing } from "./workbench-layout-editing.ts";
 import type { WorkbenchNavigation } from "./workbench-layout-navigation.ts";
-import type { WorkbenchSpaces } from "./workbench-layout-spaces.ts";
 import type { WorkbenchScene } from "./workbench-layout-scene.ts";
+import type { WorkbenchSpaces } from "./workbench-layout-spaces.ts";
+import { WorkbenchTabBar } from "./workbench-tabs.tsx";
 
 export function useWorkbenchArrangement(
   scene: WorkbenchScene,

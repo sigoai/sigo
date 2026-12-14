@@ -8,9 +8,9 @@ import type {
   SurfaceTitleBar,
 } from "@sigo/terminal-renderer/client";
 
-import type { DividerGeometry, Rect } from "./pane-layout.ts";
-import { dividerKey, isPresented, type StageState, type TabKey } from "./canvas-stage-model.ts";
 import { effectivePaneRects, place } from "./canvas-stage-geometry.ts";
+import { dividerKey, isPresented, type StageState, type TabKey } from "./canvas-stage-model.ts";
+import type { DividerGeometry, Rect } from "./pane-layout.ts";
 
 /** Title bar content equality (cards republish on every render; only real changes redraw). */
 function sameChrome(a: PaneChrome, b: PaneChrome): boolean {

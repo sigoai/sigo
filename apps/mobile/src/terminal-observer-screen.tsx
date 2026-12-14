@@ -2,8 +2,8 @@
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { TerminalConnectionBanner } from "./terminal-connection-banner.tsx";
-import { terminalHistory } from "./terminal-history.ts";
 import { TerminalHistoryKeys } from "./terminal-history-keys.tsx";
+import { terminalHistory } from "./terminal-history.ts";
 import type { ObserverControls } from "./terminal-observer-controls.tsx";
 import type { TerminalObserverProps } from "./terminal-observer-props.ts";
 import type { ObserverSession } from "./terminal-observer-session.ts";
@@ -243,7 +243,11 @@ export function TerminalObserverScreen({
       </View>
       {readingText && (
         <View
-          style={[StyleSheet.absoluteFill, styles.textPanel, { backgroundColor: colors.surfaceCanvas }]}
+          style={[
+            StyleSheet.absoluteFill,
+            styles.textPanel,
+            { backgroundColor: colors.surfaceCanvas },
+          ]}
           accessibilityViewIsModal
         >
           <Button size="regular" variant="secondary" onPress={() => setScreenText(undefined)}>

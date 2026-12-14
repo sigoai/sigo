@@ -3,6 +3,7 @@ import { Text } from "react-native";
 import { type TestInstance } from "test-renderer";
 import { describe, expect, it, vi } from "vitest";
 
+import { byTestID, messageView, NOW, render, textOf } from "../../test/chat-harness.ts";
 import { Bubble } from "./chat/Bubble.tsx";
 import { CardSlot, ChatCardRegistryProvider } from "./chat/CardSlot.tsx";
 import { ChatSurface, type ChatSurfaceLayout } from "./chat/ChatSurface.tsx";
@@ -13,7 +14,6 @@ import { ReactionBar } from "./chat/ReactionBar.tsx";
 import { ReplyPreview, ReplyQuote } from "./chat/ReplyPreview.tsx";
 import { RichText } from "./chat/RichText.tsx";
 import { TriggerPicker } from "./chat/TriggerPicker.tsx";
-import { byTestID, messageView, NOW, render, textOf } from "../../test/chat-harness.ts";
 
 vi.mock("react-native-reanimated", async () =>
   (await import("../../test/reanimated.ts")).createReanimatedMock(),

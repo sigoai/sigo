@@ -11,11 +11,11 @@ import type {
 } from "@sigo/terminal-renderer/client";
 import type { TerminalGrid } from "@sigo/terminals/contract";
 
+import type { AnimationPlaybackControls } from "../../ui/motion/index.ts";
 import type { DividerAccents } from "./divider-accents.ts";
 import type { MeasuredInsets, PaneInsetsMemory } from "./pane-insets.ts";
 import type { Rect, SplitDraft, TabGeometry } from "./pane-layout.ts";
 import type { PresizePlanner, PresizeRun } from "./pane-presize.ts";
-import type { AnimationPlaybackControls } from "../../ui/motion/index.ts";
 
 /** Input provided to the stage for one tab. */
 export interface StageTab {

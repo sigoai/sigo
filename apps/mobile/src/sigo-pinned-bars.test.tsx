@@ -2,6 +2,8 @@ import { act, createElement, useEffect, type ReactNode } from "react";
 import { createRoot } from "test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { headerSubviews, stackItemHeader } from "./page-header/testing.ts";
+import { botDrafts, terminalDrafts } from "./terminal-drafts.ts";
 import {
   accountHome,
   findAllText,
@@ -10,8 +12,6 @@ import {
   terminalChat,
   terminalObserver,
 } from "./test/sigo-shell-harness.tsx";
-import { headerSubviews, stackItemHeader } from "./page-header/testing.ts";
-import { botDrafts, terminalDrafts } from "./terminal-drafts.ts";
 
 const SERVICE = new URL("https://sigo.example");
 

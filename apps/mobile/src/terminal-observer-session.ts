@@ -4,18 +4,18 @@ import { type ControlHolder, type TerminalGrid } from "@sigo/terminals/contract"
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import type { TerminalPaneStatus } from "./environment/connection-scope.ts";
-import { useObserverLifecycleEffects } from "./terminal-observer-effects.ts";
-import { useObserverGrid } from "./terminal-observer-grid.ts";
 import { terminalFontSizeStore, terminalKeyBarPagesStore } from "./storage/preferences-storage.ts";
-import type { DraftSelection } from "./terminal-draft-selection.ts";
 import type { TerminalClipboardOperation } from "./terminal-clipboard-operation.ts";
+import type { DraftSelection } from "./terminal-draft-selection.ts";
 import { terminalDraftTargetFromLink, useTerminalDraft } from "./terminal-drafts.ts";
 import { useTerminalHistoryRecall } from "./terminal-history.ts";
 import { useKeyboardFitGrid } from "./terminal-keyboard-fit.ts";
 import { useTerminalClipboard } from "./terminal-observer-clipboard.ts";
 import { useTerminalObserverConnection } from "./terminal-observer-connect.ts";
+import { useObserverLifecycleEffects } from "./terminal-observer-effects.ts";
 import { useFontPreviewSize, useTerminalFontGesture } from "./terminal-observer-font.ts";
 import type { ObserverFrame } from "./terminal-observer-frame.ts";
+import { useObserverGrid } from "./terminal-observer-grid.ts";
 import { useTerminalInput } from "./terminal-observer-input.ts";
 import { useTerminalObserverModel } from "./terminal-observer-model.ts";
 import type { TerminalObserverProps } from "./terminal-observer-props.ts";
@@ -199,14 +199,14 @@ export function useObserverSession(props: TerminalObserverProps) {
 
   const fontGesture = useTerminalFontGesture(baseFontPoints !== undefined, setPreviewFontSize);
   const { measureGrid, measureGridForConnection, changeInputGrowth } = useObserverGrid({
-      bounds,
-      metrics,
-      viewer,
-      fontScale,
-      inputGrowth,
-      setPreferredGrid,
-      setRestLayout,
-    });
+    bounds,
+    metrics,
+    viewer,
+    fontScale,
+    inputGrowth,
+    setPreferredGrid,
+    setRestLayout,
+  });
 
   const initializeConnectionGrid = useEffectEvent(measureGridForConnection);
   const accessRequired = useEffectEvent(onAccessRequired);
@@ -239,8 +239,15 @@ export function useObserverSession(props: TerminalObserverProps) {
     enterDirectTyping,
   });
 
-  const { syncControl, receiveControl, sendDraft, takeControl, runCommand, sendKeys, sendPanelKeys } =
-    terminalInput;
+  const {
+    syncControl,
+    receiveControl,
+    sendDraft,
+    takeControl,
+    runCommand,
+    sendKeys,
+    sendPanelKeys,
+  } = terminalInput;
 
   const continueDirectInput = useEffectEvent(terminalInput.continueKeys);
   const controlChanged = useEffectEvent(receiveControl);
@@ -358,7 +365,9 @@ export function useObserverSession(props: TerminalObserverProps) {
     setLost,
     runCommand,
     // Native surface and clipboard plumbing.
-    active, visible, terminal,
+    active,
+    visible,
+    terminal,
     flowView,
     getReadingPosition,
     saveReadingPosition,

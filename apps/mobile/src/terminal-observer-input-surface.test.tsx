@@ -1,18 +1,8 @@
-import {
-  act,
-  createElement,
-  Fragment,
-  useImperativeHandle,
-  type ReactNode,
-  type Ref,
-} from "react";
+import { act, createElement, Fragment, useImperativeHandle, type ReactNode, type Ref } from "react";
 import { type TestInstance } from "test-renderer";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-  InputRejected,
-  openTerminalChannel,
-} from "./terminal-channel.ts";
+import { InputRejected, openTerminalChannel } from "./terminal-channel.ts";
 import { terminalDraftTargetFromLink } from "./terminal-drafts.ts";
 import { terminalHistory } from "./terminal-history.ts";
 import { terminalInputWays } from "./terminal-input-way.ts";

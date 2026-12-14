@@ -67,7 +67,9 @@ export function blockNode(id: string, terminal: string, weight?: number): Layout
   };
 }
 
-export function rowChildIds(data: { value?: { spaces?: { tabs?: { root?: LayoutNode }[] }[] } | null }) {
+export function rowChildIds(data: {
+  value?: { spaces?: { tabs?: { root?: LayoutNode }[] }[] } | null;
+}) {
   return data.value?.spaces?.[0]?.tabs?.[0]?.root?.children?.map((node) => node.id) ?? [];
 }
 

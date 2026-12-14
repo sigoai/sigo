@@ -73,9 +73,7 @@ export function nativeBack(renderer: ReturnType<typeof createRoot>) {
   act(() => (top?.props.onDismissed as () => void)());
 }
 
-export function dispatchBack(
-  backHandlers: { handler: () => boolean; active: boolean }[],
-): boolean {
+export function dispatchBack(backHandlers: { handler: () => boolean; active: boolean }[]): boolean {
   let handled = false;
   act(() => {
     for (const entry of backHandlers.toReversed()) {

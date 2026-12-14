@@ -1,18 +1,19 @@
+import { useLayoutEffect } from "react";
+
+import { captureFocus } from "./focus-return.ts";
 // Pane navigation and lifecycle shortcuts for one core workbench: zoom toggle, split/close/end
 // shortcuts, Tab selection, and the pending pane focus handoff after Tab switches.
 import { containsPane } from "./layout-tree.tsx";
 import { cancelPaneNavigation } from "./pane-requests.ts";
-import { captureFocus } from "./focus-return.ts";
 import { pausePaneInput, requestPaneFocus } from "./pane-requests.ts";
 import { useScratchFocused } from "./scratch/scratch-focus.ts";
-import { paneIds } from "./workbench-tab-panel.tsx";
-import { useLayoutEffect } from "react";
 import { useShortcut } from "./shortcuts.ts";
-import { visiblePanel } from "./workbench-navigation-actions.tsx";
 import type { LayoutEditing } from "./workbench-layout-editing.ts";
 import type { WorkbenchPanes } from "./workbench-layout-panes.ts";
-import type { WorkbenchSpaces } from "./workbench-layout-spaces.ts";
 import type { WorkbenchScene } from "./workbench-layout-scene.ts";
+import type { WorkbenchSpaces } from "./workbench-layout-spaces.ts";
+import { visiblePanel } from "./workbench-navigation-actions.tsx";
+import { paneIds } from "./workbench-tab-panel.tsx";
 
 export function useWorkbenchNavigation(
   scene: WorkbenchScene,

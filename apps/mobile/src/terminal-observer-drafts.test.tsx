@@ -13,10 +13,7 @@ import { type Root, type TestInstance } from "test-renderer";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { EnvironmentConnection } from "./environment/connection.ts";
-import {
-  openTerminalChannel,
-  type ChannelControl,
-} from "./terminal-channel.ts";
+import { openTerminalChannel, type ChannelControl } from "./terminal-channel.ts";
 import type { TerminalClipboardOperation } from "./terminal-clipboard-operation.ts";
 import { terminalDrafts, terminalDraftTargetFromLink } from "./terminal-drafts.ts";
 import { TerminalObserver } from "./terminal-observer.tsx";

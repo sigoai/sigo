@@ -1,10 +1,8 @@
 // Pane split, file-pane, and terminal lifecycle actions for one core workbench: direct split,
 // open-file pane, split-beside, created terminal routing, close/end pane, and per-pane viewers.
-import {
-  findFilePane,
-  layoutIds,
-} from "@sigo/layout/contract";
+import { findFilePane, layoutIds } from "@sigo/layout/contract";
 import type { ControlHolder } from "@sigo/terminals/contract";
+import { useEffect, useEffectEvent } from "react";
 
 import { useProvideOpenFilePane } from "../files/file-pane-requests.ts";
 import { locateTerminal } from "../inbox/use-inbox-navigation.ts";
@@ -13,13 +11,12 @@ import { containsPane, findPane } from "./layout-tree.tsx";
 import type { CreatedTerminal } from "./new-terminal.tsx";
 import { requestPaneFocus, useProvideSplitBeside } from "./pane-requests.ts";
 import { paneTerminals } from "./tab-status.ts";
-import { paneIds } from "./workbench-tab-panel.tsx";
 import { viewerNames } from "./viewer-presence.ts";
-import { useEffect, useEffectEvent } from "react";
-import { workbenchPosition } from "./workbench-position.ts";
-import { visiblePanel } from "./workbench-navigation-actions.tsx";
 import type { LayoutEditing } from "./workbench-layout-editing.ts";
 import type { WorkbenchScene } from "./workbench-layout-scene.ts";
+import { visiblePanel } from "./workbench-navigation-actions.tsx";
+import { workbenchPosition } from "./workbench-position.ts";
+import { paneIds } from "./workbench-tab-panel.tsx";
 
 export function useWorkbenchPanes(scene: WorkbenchScene, editing: LayoutEditing) {
   const { submit, canSplit } = editing;

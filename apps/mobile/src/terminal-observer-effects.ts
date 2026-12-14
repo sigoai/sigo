@@ -12,9 +12,9 @@ import {
 } from "react";
 import { AccessibilityInfo, AppState, BackHandler } from "react-native";
 
+import type { TerminalPaneStatus } from "./environment/connection-scope.ts";
 import type { MobileEnvironmentProjectionState } from "./environment/environment-projection.ts";
 import type { AccessRefusal } from "./environment/join.ts";
-import type { TerminalPaneStatus } from "./environment/connection-scope.ts";
 import {
   fitsGrid,
   type ChannelCommand,
@@ -44,9 +44,7 @@ export function useObserverLifecycleEffects(
     readonly fontScale: number;
     readonly setAutoReconnect: Dispatch<SetStateAction<number>>;
     readonly setLastFrameAt: (value: number) => void;
-    readonly setOtherInput: (
-      value: { holder?: ControlHolder | undefined } | undefined,
-    ) => void;
+    readonly setOtherInput: (value: { holder?: ControlHolder | undefined } | undefined) => void;
     readonly setLost: (value: { holder?: ControlHolder | undefined } | undefined) => void;
     readonly setScreenText: (value: string | undefined) => void;
     readonly measureGrid: () => void;

@@ -3,12 +3,12 @@
 // parking/unparking (SIGO-299, SIGO-462). Layout and painting are delegated to sibling modules.
 import type { LayoutNode } from "@sigo/layout/contract";
 
-import { DEFAULT_GAP, type StageState, type StageTab, type TabKey } from "./canvas-stage-model.ts";
-import type { SplitDraft } from "./pane-layout.ts";
 import { densityOf, readGap } from "./canvas-stage-geometry.ts";
 import { relayout } from "./canvas-stage-layout.ts";
+import { DEFAULT_GAP, type StageState, type StageTab, type TabKey } from "./canvas-stage-model.ts";
 import { syncTabObservers } from "./canvas-stage-panes.ts";
 import { cancelTransition } from "./canvas-stage-transition.ts";
+import type { SplitDraft } from "./pane-layout.ts";
 
 export function setTab(state: StageState, key: TabKey, tab: StageTab): void {
   const previous = state.tabs.get(key);
@@ -225,4 +225,3 @@ export function setGridDeferred(state: StageState, deferred: boolean): void {
   state.sidebarDeferred = deferred;
   if (!deferred) relayout(state, true);
 }
-

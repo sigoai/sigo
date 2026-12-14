@@ -1,15 +1,6 @@
 import { createBotConversationStore } from "@sigo/bots/client";
-import {
-  type BotConversationItem,
-  type BotSummary,
-} from "@sigo/bots/contract";
-import {
-  act,
-  createElement,
-  useImperativeHandle,
-  type ReactNode,
-  type Ref,
-} from "react";
+import { type BotConversationItem, type BotSummary } from "@sigo/bots/contract";
+import { act, createElement, useImperativeHandle, type ReactNode, type Ref } from "react";
 import { createRoot } from "test-renderer";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -374,7 +365,6 @@ describe("BotChatScreen (IOSBotChat)", () => {
     act(() => root.unmount());
   });
 
-
   it("handles Max daily allowance and Pro daily quota exhaustion via the shared headless helper", () => {
     const root = createRoot();
     // Max plan with remaining daily quota.
@@ -443,5 +433,4 @@ describe("BotChatScreen (IOSBotChat)", () => {
     expect(byTestId(root, "new-bot-upgrade-link").props.accessibilityLabel).toBe("Upgrade to Max");
     act(() => root.unmount());
   });
-
 });

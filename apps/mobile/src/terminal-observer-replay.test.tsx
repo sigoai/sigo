@@ -1,11 +1,4 @@
-import {
-  act,
-  createElement,
-  Fragment,
-  useImperativeHandle,
-  type ReactNode,
-  type Ref,
-} from "react";
+import { act, createElement, Fragment, useImperativeHandle, type ReactNode, type Ref } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { terminalFontSizeStore } from "./storage/preferences-storage.ts";

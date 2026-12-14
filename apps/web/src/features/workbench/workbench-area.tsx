@@ -8,10 +8,10 @@ import { settingsLink } from "../settings/settings-links.ts";
 import { EmptyWorkArea } from "./empty-work-area.tsx";
 import { ScratchEntrySlot } from "./scratch/scratch-entry.tsx";
 import { useWindowScene, WindowSceneRole } from "./window-scene.ts";
-import { useWorkbench } from "./workbench-context.ts";
-import { WorkbenchTabStatus } from "./workbench-status.tsx";
 import { WorkbenchAreaFrame } from "./workbench-area-frame.tsx";
+import { useWorkbench } from "./workbench-context.ts";
 import { CoreWorkbenchArea } from "./workbench-layout-core.tsx";
+import { WorkbenchTabStatus } from "./workbench-status.tsx";
 
 export function WorkbenchArea({
   directory,

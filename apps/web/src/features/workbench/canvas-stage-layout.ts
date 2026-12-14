@@ -3,6 +3,17 @@
 // canvas. Also owns viewport measurement and divider drag measurement. No React.
 import type { SurfacePane } from "@sigo/terminal-renderer/client";
 
+import { effectivePaneRects, lerpRect, paneScaleFor, place } from "./canvas-stage-geometry.ts";
+import {
+  NARROW,
+  TabTable,
+  type DividerMeasure,
+  type StagePane,
+  type StageState,
+  type TabKey,
+  type TabState,
+} from "./canvas-stage-model.ts";
+import { placeDivider, present } from "./canvas-stage-paint.ts";
 import {
   cardElementFor,
   clipRadiusFor,
@@ -20,22 +31,6 @@ import {
 } from "./pane-layout.ts";
 import { MIN_PANE_PIXELS } from "./split-weights.ts";
 import { minimumViewportSize } from "./terminal-viewport.ts";
-import {
-  NARROW,
-  TabTable,
-  type DividerMeasure,
-  type StagePane,
-  type StageState,
-  type TabKey,
-  type TabState,
-} from "./canvas-stage-model.ts";
-import {
-  effectivePaneRects,
-  lerpRect,
-  paneScaleFor,
-  place,
-} from "./canvas-stage-geometry.ts";
-import { placeDivider, present } from "./canvas-stage-paint.ts";
 
 /** Measure viewport position inside its card (only while actually laid out); returns true if changed. */
 export function measurePane(state: StageState, entry: StagePane): boolean {
@@ -191,7 +186,8 @@ export function relayout(state: StageState, measure = true): void {
     const paneRects = effectivePaneRects(state, key, tab);
     if (!paneRects) continue;
     const transition = state.transitions.get(key);
-    const gridDeferred = state.sidebarDeferred || state.shellMotionActive || transition !== undefined;
+    const gridDeferred =
+      state.sidebarDeferred || state.shellMotionActive || transition !== undefined;
     for (const [pane, rect] of paneRects) {
       const entry = state.panes.get(key, pane);
       // Panes not yet laid out (never-shown background tabs) borrow measured insets from panes with matching chrome (SIGO-296: bottom status bar differs by one bar height),
@@ -264,7 +260,9 @@ export function measureDivider(
 ): DividerMeasure | undefined {
   const tabState = state.tabs.get(tab);
   const geometry = tabState?.geometry;
-  const divider = geometry?.dividers.find((item) => item.splitId === splitId && item.index === index);
+  const divider = geometry?.dividers.find(
+    (item) => item.splitId === splitId && item.index === index,
+  );
   if (!tabState || !geometry || !divider) return undefined;
   const { vertical } = divider;
   const minimums = dividerMinimums(

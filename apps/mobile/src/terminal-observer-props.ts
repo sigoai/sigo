@@ -1,8 +1,8 @@
 // Public props of the mobile terminal observer (phone stack and iPad detail column).
 import type { Dispatch, SetStateAction } from "react";
 
-import type { MobileEnvironmentProjectionState } from "./environment/environment-projection.ts";
 import type { EnvironmentConnection } from "./environment/connection.ts";
+import type { MobileEnvironmentProjectionState } from "./environment/environment-projection.ts";
 import type { AccessRefusal } from "./environment/join.ts";
 import type { PageHeader } from "./page-header/page-header.ts";
 import type { TerminalClipboardOperation } from "./terminal-clipboard-operation.ts";

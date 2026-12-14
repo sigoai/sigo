@@ -4,8 +4,8 @@
 // cancels any transition on the same tab.
 import type { AnimationPlaybackControls } from "../../ui/motion/index.ts";
 import { animate, transitions } from "../../ui/motion/index.ts";
-import type { Rect } from "./pane-layout.ts";
-import { storedWeights } from "./pane-layout.ts";
+import { findNode, sameRect } from "./canvas-stage-geometry.ts";
+import { computeTabGeometry, relayout } from "./canvas-stage-layout.ts";
 import {
   prefersReducedMotion,
   type PaneTransition,
@@ -13,8 +13,8 @@ import {
   type StageState,
   type TabKey,
 } from "./canvas-stage-model.ts";
-import { findNode, sameRect } from "./canvas-stage-geometry.ts";
-import { computeTabGeometry, relayout } from "./canvas-stage-layout.ts";
+import type { Rect } from "./pane-layout.ts";
+import { storedWeights } from "./pane-layout.ts";
 
 /**
  * Explicitly transition panes in `tab` from `fromRects` to their computed layout geometry (FLIP, SIGO-435 / Decision 0082).
@@ -97,10 +97,7 @@ export function transitionPanes(
   }
 }
 
-export function cancelTransition(
-  state: StageState,
-  tab: TabKey,
-): PaneTransition | undefined {
+export function cancelTransition(state: StageState, tab: TabKey): PaneTransition | undefined {
   const active = state.transitions.get(tab);
   if (!active) return undefined;
   state.transitions.delete(tab);

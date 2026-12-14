@@ -2,15 +2,15 @@
 // swaps in the current implementations after commit, and each Pane subscribes to its own Inbox entry.
 import { useInsertionEffect, useLayoutEffect, useState } from "react";
 
-import { cancelPaneNavigation } from "./pane-requests.ts";
-import { PaneInbox } from "./pane-inbox.ts";
 import { focusedDivider } from "./layout-tree.tsx";
-import { PaneActions, type PaneActionHandlers } from "./workbench-tab-panel.tsx";
-import type { LayoutEditing } from "./workbench-layout-editing.ts";
+import { PaneInbox } from "./pane-inbox.ts";
+import { cancelPaneNavigation } from "./pane-requests.ts";
 import type { WorkbenchArrangement } from "./workbench-layout-arrangement.tsx";
+import type { LayoutEditing } from "./workbench-layout-editing.ts";
 import type { WorkbenchNavigation } from "./workbench-layout-navigation.ts";
 import type { WorkbenchPanes } from "./workbench-layout-panes.ts";
 import type { WorkbenchScene } from "./workbench-layout-scene.ts";
+import { PaneActions, type PaneActionHandlers } from "./workbench-tab-panel.tsx";
 
 export function useWorkbenchPaneHandlers(
   scene: WorkbenchScene,
@@ -23,14 +23,7 @@ export function useWorkbenchPaneHandlers(
   const { split, close, endTerminal, reportViewers } = panes;
   const { toggleZoom } = navigation;
   const { adjustment, movePane } = arrangement;
-  const {
-    refreshTerminals,
-    windowRole,
-    stores,
-    refreshLayout,
-    inbox,
-    focusPane,
-  } = scene;
+  const { refreshTerminals, windowRole, stores, refreshLayout, inbox, focusPane } = scene;
 
   // Pane operations are passed to memoized Tab panels via a stable reference (SIGO-298), swapping in this render's implementation after each commit.
   const handlers: PaneActionHandlers = {

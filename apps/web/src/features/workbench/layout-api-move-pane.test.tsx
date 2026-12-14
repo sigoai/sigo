@@ -565,4 +565,3 @@ test("non-move-pane intents do not apply speculative predictions while in flight
   await waitFor(() => expect(result.current.layout.data?.version).toBe(2));
   expect(rowChildIds(result.current.layout.data!)).toEqual(["p-b"]);
 });
-

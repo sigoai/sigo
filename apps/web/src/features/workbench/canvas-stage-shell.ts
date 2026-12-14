@@ -1,9 +1,9 @@
+import { relayout } from "./canvas-stage-layout.ts";
+import type { StageState } from "./canvas-stage-model.ts";
 // Zero-reflow shell motion (ADR-0010 Addendum): while the sidebar animates or a workbench panel is
 // dragged, record this stage's horizontal inset, pre-allocate the backing canvas width, and report PTY
 // grids once when the motion settles. No DOM layout reads on sync frames.
 import type { ShellFrameGeometry } from "./shell-motion.ts";
-import type { StageState } from "./canvas-stage-model.ts";
-import { relayout } from "./canvas-stage-layout.ts";
 
 /**
  * Enter zero-reflow shell motion mode (called by ShellMotionController on frame 0):

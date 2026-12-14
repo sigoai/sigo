@@ -1,9 +1,9 @@
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 // Terminal observer native frame: the mounted libghostty view, flow reading layer, pinch preview, and frame states.
 import { GestureDetector } from "react-native-gesture-handler";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
 
-import type { TerminalObserverProps } from "./terminal-observer-props.ts";
 import type { ObserverControls } from "./terminal-observer-controls.tsx";
+import type { TerminalObserverProps } from "./terminal-observer-props.ts";
 import type { ObserverSession } from "./terminal-observer-session.ts";
 import { terminalObserverStyles as styles } from "./terminal-observer-styles.ts";
 import { NativeTerminal } from "./terminal-observer-surface.ts";
@@ -71,8 +71,7 @@ export function TerminalObserverTerminalView({
         <View style={[styles.terminalPane, { backgroundColor: terminalColors.background }]}>
           <TerminalViewportScroll
             grid={
-              !displayedFlow &&
-              ((status === "observing" && !controlling) || reconnectingWithFrame)
+              !displayedFlow && ((status === "observing" && !controlling) || reconnectingWithFrame)
                 ? observedGrid && {
                     cols: observedGrid.cols,
                     cellWidth: observedGrid.cellWidth * fontScale,
@@ -86,7 +85,11 @@ export function TerminalObserverTerminalView({
             }}
             covered={displayedFlow !== undefined}
           >
-            <ScrollView nestedScrollEnabled pinchGestureEnabled={false} scrollEnabled={!scrollHistory}>
+            <ScrollView
+              nestedScrollEnabled
+              pinchGestureEnabled={false}
+              scrollEnabled={!scrollHistory}
+            >
               <View
                 style={{
                   width: viewport.width * fontScale,

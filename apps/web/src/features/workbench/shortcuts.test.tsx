@@ -2,7 +2,6 @@ import { fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { getKeyboardLayout } from "./keyboard-layout.ts";
-import { SplitRight } from "./testing/shortcuts-helpers.tsx";
 import {
   consumeFocusKey,
   registerTerminalComposition,
@@ -12,6 +11,7 @@ import {
   useShortcut,
   useShortcutTargets,
 } from "./shortcuts.ts";
+import { SplitRight } from "./testing/shortcuts-helpers.tsx";
 
 describe("统一键位层（Web）", () => {
   let stop: () => void;
@@ -401,4 +401,3 @@ describe("统一键位层（Web）", () => {
     expect(getByText("不能新建")).toBeTruthy();
   });
 });
-

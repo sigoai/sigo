@@ -3,15 +3,15 @@
 import type { TerminalLaunch, WorktreeReceipt } from "@sigo/layout/contract";
 import { layoutIds } from "@sigo/layout/contract";
 
+import { rememberedWorktreeTab } from "./compact-worktree.ts";
 import { useCreateSpaceAction } from "./create-space.ts";
 import { captureFocus } from "./focus-return.ts";
 import { focusedTerminalCwd } from "./focused-terminal.ts";
 import { layoutQuery } from "./layout-api.ts";
 import { useShortcut } from "./shortcuts.ts";
-import { rememberedWorktreeTab } from "./compact-worktree.ts";
-import { workbenchPosition } from "./workbench-position.ts";
 import type { LayoutEditing } from "./workbench-layout-editing.ts";
 import type { WorkbenchScene } from "./workbench-layout-scene.ts";
+import { workbenchPosition } from "./workbench-position.ts";
 
 export function useWorkbenchSpaces(scene: WorkbenchScene, editing: LayoutEditing) {
   const { submit } = editing;

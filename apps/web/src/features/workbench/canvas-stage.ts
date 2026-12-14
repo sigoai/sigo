@@ -20,12 +20,7 @@ import type { LayoutNode } from "@sigo/layout/contract";
 import type { PaneChrome, TerminalRendererSurface } from "@sigo/terminal-renderer/client";
 
 import { resolvedTheme } from "../settings/appearance.ts";
-import { DividerAccents } from "./divider-accents.ts";
-import { paneChromeTokens } from "./pane-chrome-tokens.ts";
-import { PaneInsetsMemory } from "./pane-insets.ts";
-import type { Rect } from "./pane-layout.ts";
-import { PresizePlanner } from "./pane-presize.ts";
-import type { ShellFrameGeometry, ShellStageObserver } from "./shell-motion.ts";
+import { relayout, measureDivider, paneRect, tabGeometry } from "./canvas-stage-layout.ts";
 import {
   TabTable,
   type DividerMeasure,
@@ -38,7 +33,7 @@ import {
   type StageTab,
   type TabKey,
 } from "./canvas-stage-model.ts";
-import { relayout, measureDivider, paneRect, tabGeometry } from "./canvas-stage-layout.ts";
+import { followFade, repaintChrome, setDimmedPane, setPaneChrome } from "./canvas-stage-paint.ts";
 import {
   predictGrid,
   registerDivider,
@@ -46,7 +41,12 @@ import {
   registerPane,
   setPaneViewport,
 } from "./canvas-stage-panes.ts";
-import { followFade, repaintChrome, setDimmedPane, setPaneChrome } from "./canvas-stage-paint.ts";
+import {
+  beginShellMotion,
+  endShellMotion,
+  ensureShellMaxWidth,
+  syncShellFrame,
+} from "./canvas-stage-shell.ts";
 import {
   prepare,
   present,
@@ -57,13 +57,13 @@ import {
   setGridDeferred,
   setTab,
 } from "./canvas-stage-tabs.ts";
-import {
-  beginShellMotion,
-  endShellMotion,
-  ensureShellMaxWidth,
-  syncShellFrame,
-} from "./canvas-stage-shell.ts";
 import { setDraft, transitionPanes } from "./canvas-stage-transition.ts";
+import { DividerAccents } from "./divider-accents.ts";
+import { paneChromeTokens } from "./pane-chrome-tokens.ts";
+import { PaneInsetsMemory } from "./pane-insets.ts";
+import type { Rect } from "./pane-layout.ts";
+import { PresizePlanner } from "./pane-presize.ts";
+import type { ShellFrameGeometry, ShellStageObserver } from "./shell-motion.ts";
 
 export type {
   DividerMeasure,

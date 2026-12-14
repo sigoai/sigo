@@ -1,6 +1,8 @@
 import { act, createElement, useEffect, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { botDrafts, terminalDrafts, terminalDraftTargetFromLink } from "./terminal-drafts.ts";
+import { terminalLink } from "./terminal-link.ts";
 import {
   accountHome,
   botChat,
@@ -13,8 +15,6 @@ import {
   terminalChat,
   terminalObserver,
 } from "./test/sigo-shell-harness.tsx";
-import { botDrafts, terminalDrafts, terminalDraftTargetFromLink } from "./terminal-drafts.ts";
-import { terminalLink } from "./terminal-link.ts";
 
 const SERVICE = new URL("https://sigo.example");
 

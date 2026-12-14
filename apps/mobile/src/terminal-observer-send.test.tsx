@@ -1,21 +1,10 @@
-import {
-  act,
-  createElement,
-  Fragment,
-  useImperativeHandle,
-  type ReactNode,
-  type Ref,
-} from "react";
+import { act, createElement, Fragment, useImperativeHandle, type ReactNode, type Ref } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PageHeaderSlotProvider, type PageHeaderPatch } from "./page-header/page-header-slot.tsx";
 import { publishInto } from "./page-header/testing.ts";
 import { terminalFontSizeStore } from "./storage/preferences-storage.ts";
-import {
-  InputRejected,
-  openTerminalChannel,
-  TakeRefused,
-} from "./terminal-channel.ts";
+import { InputRejected, openTerminalChannel, TakeRefused } from "./terminal-channel.ts";
 
 const mounts = vi.hoisted(() => ({ count: 0 }));
 /** A hardware keyboard the tests attach and detach. */

@@ -3,12 +3,12 @@ import { Text } from "react-native";
 import { type Root, type TestInstance } from "test-renderer";
 import { describe, expect, it, vi } from "vitest";
 
+import { byTestID, render, textOf } from "../../test/chat-harness.ts";
 import { ChatComposer } from "./chat-composer/ChatComposer.tsx";
 import {
   ChatThreadComposer,
   type ChatThreadComposerProps,
 } from "./chat-thread/ChatThreadComposer.tsx";
-import { byTestID, render, textOf } from "../../test/chat-harness.ts";
 
 vi.mock("react-native-reanimated", async () =>
   (await import("../../test/reanimated.ts")).createReanimatedMock(),
