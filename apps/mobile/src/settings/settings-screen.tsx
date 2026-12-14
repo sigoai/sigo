@@ -1,6 +1,7 @@
 import type { AccountProvider } from "@sigo/accounts/contract";
 import type { TerminalScheme } from "@sigo/design-tokens";
 import { useStore } from "@sigo/state/react";
+import type { TerminalReference } from "@sigo/terminals/contract";
 import { useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { ScreenStack, ScreenStackItem } from "react-native-screens";
@@ -228,7 +229,7 @@ function subpageHeader(
             : "Key bar";
   return {
     title,
-    titleMode: "standard",
+    titleMode: subpage === "models" ? "large" : "standard",
     backTitle: subpage === "device-confirm" ? "Account" : "Settings",
     right: [
       {
@@ -252,6 +253,7 @@ function SettingsSubpageItem({
   currentPlan,
   surfaceStyle,
   onConfirmDevice,
+  onOpenTerminal,
   onSignOut,
   onDeleteAccount,
   onBack,
@@ -264,6 +266,7 @@ function SettingsSubpageItem({
   readonly currentPlan: "free" | "pro" | "max";
   readonly surfaceStyle: { readonly backgroundColor: string };
   readonly onConfirmDevice: () => void;
+  readonly onOpenTerminal?: ((reference: TerminalReference, title?: string) => void) | undefined;
   readonly onSignOut?: (() => void) | undefined;
   readonly onDeleteAccount?: (() => Promise<void>) | undefined;
   readonly onBack: () => void;
@@ -335,7 +338,12 @@ function SettingsSubpageItem({
       ) : subpage === "plan" ? (
         <PaywallScreen currentPlan={currentPlan} onDone={onBack} scrollProps={scrollProps} />
       ) : subpage === "models" ? (
-        <ModelsScreen service={service} computers={computers} scrollProps={scrollProps} />
+        <ModelsScreen
+          service={service}
+          computers={computers}
+          scrollProps={scrollProps}
+          onOpenTerminal={onOpenTerminal}
+        />
       ) : (
         <KeyBarSettingsScreen scrollProps={scrollProps} />
       )}
@@ -352,6 +360,7 @@ export function SettingsScreen({
   onDone,
   onOpenAccount,
   onOpenComputer,
+  onOpenTerminal,
   onSignOut,
   onDeleteAccount,
 }: {
@@ -365,6 +374,7 @@ export function SettingsScreen({
   /** Legacy callback when account actions are hosted outside Settings; if signOut/delete handlers are provided, pushes Account subpage inside Settings. */
   onOpenAccount?: (() => void) | undefined;
   onOpenComputer: (computer: Computer) => void;
+  onOpenTerminal?: ((reference: TerminalReference, title?: string) => void) | undefined;
   onSignOut?: (() => void) | undefined;
   onDeleteAccount?: (() => Promise<void>) | undefined;
 }) {
@@ -585,6 +595,14 @@ export function SettingsScreen({
             currentPlan={cloudUsage.usage?.plan ?? "free"}
             surfaceStyle={surfaceStyle}
             onConfirmDevice={() => setSubpage("device-confirm")}
+            onOpenTerminal={
+              onOpenTerminal
+                ? (reference, title) => {
+                    onDone();
+                    onOpenTerminal(reference, title);
+                  }
+                : undefined
+            }
             onSignOut={onSignOut}
             onDeleteAccount={onDeleteAccount}
             onBack={() =>

@@ -474,7 +474,8 @@ export function BotModelSection({
   const [addProviderTarget, setAddProviderTarget] = useState<{
     readonly providerId?: ListedModelProviderId | undefined;
     readonly replaceCredentialId?: string | undefined;
-  }>({});
+    readonly requestKey: number;
+  }>({ requestKey: 0 });
   // Ticks the `Coding plans checked ... ago` footnote.
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -519,19 +520,21 @@ export function BotModelSection({
   }
 
   function openAddProvider() {
-    setAddProviderTarget({});
+    setAddProviderTarget((current) => ({ requestKey: current.requestKey + 1 }));
     void addProviderSheet.present();
   }
 
   function openReplaceCredential(credential: ModelCredentialSummary) {
-    if (credential.provider === "custom") {
+    const providerId = credential.provider;
+    if (providerId === "custom") {
       openAddProvider();
       return;
     }
-    setAddProviderTarget({
-      providerId: credential.provider,
+    setAddProviderTarget((current) => ({
+      providerId,
       replaceCredentialId: credential.id,
-    });
+      requestKey: current.requestKey + 1,
+    }));
     void addProviderSheet.present();
   }
 
@@ -558,8 +561,11 @@ export function BotModelSection({
         botName={botName}
         codingPlans={overview.codingPlans}
         credentials={overview.credentials}
+        botModels={overview.botModels}
+        initialStep={addProviderTarget.replaceCredentialId ? "replace" : "list"}
         initialProviderId={addProviderTarget.providerId}
-        initialReplaceCredentialId={addProviderTarget.replaceCredentialId}
+        initialCredentialId={addProviderTarget.replaceCredentialId}
+        requestKey={addProviderTarget.requestKey}
         onOpenTerminal={onOpenTerminal}
       />
     </>

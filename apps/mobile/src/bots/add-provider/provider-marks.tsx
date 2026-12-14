@@ -55,6 +55,23 @@ const GLYPH_SIZE = {
   lg: 28,
 } as const;
 
+export interface ProviderMarkIconProps {
+  readonly markId: AddProviderMarkId;
+  readonly size?: number;
+  readonly color?: string;
+}
+
+/** Bare monochrome provider glyph (used inside compact quick-pick chips on `IOSModels`). */
+export function ProviderMarkIcon({ markId, size = 14, color }: ProviderMarkIconProps) {
+  const colors = useThemeColors();
+  const glyph = PROVIDER_MARK_GLYPHS[markId];
+  return (
+    <Svg width={size} height={size} viewBox={glyph.viewBox}>
+      <Path fillRule="evenodd" d={glyph.path} fill={color ?? colors.fg} />
+    </Svg>
+  );
+}
+
 /** Monochrome provider mark on a neutral surface tile (Decision 0132). Never carries status or brand color. */
 export function ProviderMarkTile({
   markId,

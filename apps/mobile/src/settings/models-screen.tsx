@@ -1,466 +1,507 @@
-// Mobile Models settings screen (IOSSettings > Models, aligned with DeskModels and @sigo/model-access/headless).
-// Displays coding plans, BYOK / custom HTTPS credentials, and "What runs on what" for the selected online computer.
+// Mobile Settings > Models screen (`IOSModels`, ADR-0070 / Decision 0132).
+// Groups coding plans and API keys per computer, loads live balances on demand, and hosts
+// `AddProviderSheet` for adding, managing, replacing, disconnecting, and custom endpoints.
+import { startCodingPlanSignIn } from "@sigo/model-access/client";
 import {
-  BYOK_PROVIDER_IDS,
+  CODING_PLAN_SETUP,
+  botIdsUsingCodingPlan,
+  botIdsUsingCredential,
+  getModelProvider,
   getModelProviderLabel,
-  getRecommendedModelId,
-  type ByokProviderId,
+  type CliSubscriptionKind,
+  type CodingPlanReadiness,
+  type CredentialBalanceResult,
+  type ListedModelProviderId,
   type ModelAccessOverviewResponse,
   type ModelCredentialSummary,
 } from "@sigo/model-access/contract";
 import {
-  READINESS_DOT_CLASSES,
+  ADD_PROVIDER_CODING_PLANS,
+  credentialBalanceQueryOptions,
   modelAccessOverviewQueryOptions,
   readinessLabel,
   readinessTone,
-  useModelAccessMutations,
+  type ModelsPageQuickPick,
 } from "@sigo/model-access/headless";
-import { skipToken, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
-import { Alert, StyleSheet, Text, View } from "react-native";
+import type { TerminalReference } from "@sigo/terminals/contract";
+import { useMutation, useQueries } from "@tanstack/react-query";
+import { useRef } from "react";
+import { Alert, Linking } from "react-native";
 
 import type { Computer } from "../account/use-computers.ts";
+import { AddProviderSheet, type AddProviderInitialStep } from "../bots/add-provider/index.ts";
+import { useAccountBots } from "../bots/use-account-bots.ts";
 import { createMobileBotTransport } from "../environment-api.ts";
 import { relayConnectionFor } from "../environment/relay.ts";
-import { useThemeColors } from "../platform/theme/useThemeColors.ts";
-import { Button, Callout, FormScrollView, Input, SettingsGroup, SettingsRow } from "../ui/index.ts";
+import { useSheetWith } from "../ui/index.ts";
+import {
+  ModelsScreenSurface,
+  type ModelsComputerSectionView,
+  type ModelsProviderRowAction,
+  type ModelsProviderRowView,
+} from "./models-screen-surface.tsx";
 
-const PROVIDER_OPTIONS = BYOK_PROVIDER_IDS.map((value) => ({
-  value,
-  label: getModelProviderLabel(value),
-}));
+export {
+  ModelsScreenSurface,
+  type ModelsComputerSectionView,
+  type ModelsProviderRowAction,
+  type ModelsProviderRowView,
+  type ModelsScreenSurfaceProps,
+} from "./models-screen-surface.tsx";
 
-/** Concise summary shown on the Settings > Account > Models row. */
-export function summarizeModelsOverview(overview: ModelAccessOverviewResponse | undefined): string {
-  if (!overview) return "Sigo free model";
-  const workingCredential = overview.credentials.find((item) => item.verifiedAt !== null);
-  if (workingCredential) return getModelProviderLabel(workingCredential.provider);
-  const anyCredential = overview.credentials[0];
-  if (anyCredential) return `${getModelProviderLabel(anyCredential.provider)} · check key`;
-  const readyPlan = overview.codingPlans.find((plan) => plan.readiness.state === "ready");
-  if (readyPlan) return readyPlan.displayName;
-  return "Sigo free model";
+const CODING_PLAN_META_BY_ID = new Map(ADD_PROVIDER_CODING_PLANS.map((meta) => [meta.id, meta]));
+
+interface ModelsSheetRequest {
+  readonly environmentId: string;
+  readonly computerName: string;
+  readonly initialStep: AddProviderInitialStep;
+  readonly initialProviderId?: ListedModelProviderId | undefined;
+  readonly initialCredentialId?: string | undefined;
+  readonly requestKey: number;
 }
 
-/** Queries the first online computer's model overview so Settings can display the active model source. */
+/** Summarize model setup across one or more computer overviews for Settings > Account > Models. */
+export function summarizeModelsOverviews(
+  overviews: readonly (ModelAccessOverviewResponse | undefined)[],
+): string {
+  const readyLabels: string[] = [];
+  let hasAttention = false;
+  let hasSignInRequired = false;
+
+  for (const overview of overviews) {
+    if (!overview) continue;
+    for (const credential of overview.credentials) {
+      if (
+        credential.status === "invalid_key" ||
+        credential.status === "out_of_credit" ||
+        credential.verifiedAt === null
+      ) {
+        hasAttention = true;
+      } else {
+        readyLabels.push(
+          credential.provider === "custom"
+            ? credential.label || "Custom endpoint"
+            : getModelProviderLabel(credential.provider),
+        );
+      }
+    }
+    for (const plan of overview.codingPlans) {
+      if (plan.readiness.state === "ready") {
+        readyLabels.push(plan.displayName);
+      } else if (plan.readiness.state === "sign_in_required") {
+        hasSignInRequired = true;
+      }
+    }
+  }
+
+  if (hasAttention) return "Needs attention";
+  if (readyLabels.length === 1) return readyLabels[0] ?? "Not set up";
+  if (readyLabels.length > 1) return `${readyLabels.length} connected`;
+  if (hasSignInRequired) return "Sign in required";
+  return "Not set up";
+}
+
+/** Concise summary for a single computer overview (Settings > Account > Models row). */
+export function summarizeModelsOverview(overview: ModelAccessOverviewResponse | undefined): string {
+  return summarizeModelsOverviews(overview ? [overview] : []);
+}
+
+/** Queries online computers' model overviews so Settings shows an accurate Models summary. */
 export function useAccountModelsSummary(
   service: URL,
   computers: readonly Computer[] | undefined,
 ): string {
-  const online = computers?.find((computer) => computer.online);
-  const connection = online ? relayConnectionFor(service, online.id) : undefined;
-  const transport = connection ? createMobileBotTransport(connection) : undefined;
-  const base =
-    connection && transport
-      ? modelAccessOverviewQueryOptions(connection.id, transport, undefined, true)
-      : undefined;
-  const query = useQuery<ModelAccessOverviewResponse>({
-    queryKey: base ? base.queryKey : (["mobile", "models", "offline"] as const),
-    queryFn: base?.queryFn ?? skipToken,
-    staleTime: base?.staleTime ?? 10_000,
+  const onlineComputers = (computers ?? []).filter((computer) => computer.online);
+  const queries = useQueries({
+    queries: onlineComputers.map((computer) => {
+      const connection = relayConnectionFor(service, computer.id);
+      return modelAccessOverviewQueryOptions(
+        connection.id,
+        createMobileBotTransport(connection),
+        undefined,
+        true,
+      );
+    }),
   });
-  return summarizeModelsOverview(query.data);
+  return summarizeModelsOverviews(queries.map((query) => query.data));
 }
 
-function ReadinessDot({ state }: { readonly state: Parameters<typeof readinessTone>[0] }) {
-  return (
-    <View className="w-[30px] items-center justify-center">
-      <View className={`size-2.5 rounded-full ${READINESS_DOT_CLASSES[readinessTone(state)]}`} />
-    </View>
-  );
+function formatComputerHeaderName(computer: Computer): string {
+  if (!computer.online) {
+    return `${computer.name} · offline`;
+  }
+  return computer.name;
 }
 
-function AddCredentialForm({
-  onSubmit,
-  onCancel,
-  saving,
-  error,
-}: {
-  readonly onSubmit: (input: {
-    readonly provider: ByokProviderId;
-    readonly label: string;
-    readonly modelId: string;
-    readonly apiKey: string;
-    readonly baseUrl?: string;
-  }) => Promise<void>;
-  readonly onCancel: () => void;
-  readonly saving: boolean;
-  readonly error: string | undefined;
-}) {
-  const [provider, setProvider] = useState<ByokProviderId>("anthropic");
-  const [label, setLabel] = useState(getModelProviderLabel("anthropic"));
-  const [modelId, setModelId] = useState(getRecommendedModelId("anthropic"));
-  const [baseUrl, setBaseUrl] = useState("");
-  const [apiKey, setApiKey] = useState("");
+function maskedKey(credential: ModelCredentialSummary): string {
+  if (credential.keyLast4) return `••••${credential.keyLast4}`;
+  return credential.keyHint;
+}
 
-  function handleProviderChange(next: ByokProviderId) {
-    setProvider(next);
-    setLabel(getModelProviderLabel(next));
-    setModelId(getRecommendedModelId(next));
+function buildRowsForComputer(input: {
+  readonly overview: ModelAccessOverviewResponse | undefined;
+  readonly botNameById: ReadonlyMap<string, string>;
+  readonly balanceByCredentialId: ReadonlyMap<string, CredentialBalanceResult>;
+}): readonly ModelsProviderRowView[] {
+  const { overview, botNameById, balanceByCredentialId } = input;
+  if (!overview) return [];
+  const rows: ModelsProviderRowView[] = [];
+
+  for (const plan of overview.codingPlans) {
+    if (plan.readiness.state === "not_found") continue;
+    const meta = CODING_PLAN_META_BY_ID.get(plan.codingPlan);
+    const usedIds = botIdsUsingCodingPlan(overview.botModels, plan.codingPlan);
+    const usedNames = usedIds.map((id) => botNameById.get(id) ?? id);
+    const tone = readinessTone(plan.readiness.state);
+    const baseStatus = readinessLabel(plan.readiness);
+    const statusLabel =
+      plan.readiness.state === "ready" && usedNames.length > 0
+        ? `Ready · used by ${usedNames.join(", ")}`
+        : baseStatus;
+    const action: ModelsProviderRowAction | undefined =
+      plan.readiness.state === "sign_in_required"
+        ? {
+            kind: "sign_in",
+            label: "Sign in",
+            accessibilityLabel: `Sign in to ${plan.displayName}`,
+            primary: false,
+          }
+        : undefined;
+
+    rows.push({
+      id: `plan:${plan.codingPlan}`,
+      kind: "coding_plan",
+      markId: meta?.markId ?? "anthropic",
+      name: plan.displayName,
+      kindLabel: "Plan",
+      statusLabel,
+      tone,
+      ...(action !== undefined && { action }),
+      codingPlan: plan.codingPlan,
+    });
   }
 
-  const canSave =
-    label.trim().length > 0 &&
-    modelId.trim().length > 0 &&
-    apiKey.trim().length > 0 &&
-    (provider !== "custom" || baseUrl.trim().length > 0);
+  for (const credential of overview.credentials) {
+    const providerDef = getModelProvider(credential.provider);
+    const displayName =
+      credential.provider === "custom"
+        ? credential.label || "Custom endpoint"
+        : providerDef.displayName;
+    const usedIds = botIdsUsingCredential(overview.botModels, credential.id);
+    const usedNames = usedIds.map((id) => botNameById.get(id) ?? id);
+    const balance = balanceByCredentialId.get(credential.id);
+    const masked = maskedKey(credential);
 
-  return (
-    <View testID="models-add-key-form" className="gap-3 px-4 py-3">
-      <SettingsRow
-        label="Provider"
-        menu={{
-          title: "Model provider",
-          options: PROVIDER_OPTIONS,
-          value: provider,
-          onSelect: handleProviderChange,
-          testID: "models-provider-picker",
-        }}
-        last
-      />
-      <View className="gap-1">
-        <Text className="text-label font-medium text-fg-muted">Label</Text>
-        <Input
-          accessibilityLabel="Label"
-          value={label}
-          onChangeText={setLabel}
-          placeholder="Anthropic"
-          className="rounded-lg border border-line-input bg-surface-canvas px-3 py-2.5 text-body text-fg"
-          testID="models-label-input"
-        />
-      </View>
-      <View className="gap-1">
-        <Text className="text-label font-medium text-fg-muted">Model ID</Text>
-        <Input
-          accessibilityLabel="Model ID"
-          value={modelId}
-          onChangeText={setModelId}
-          autoCapitalize="none"
-          autoCorrect={false}
-          placeholder={getRecommendedModelId(provider) || "model-id"}
-          className="rounded-lg border border-line-input bg-surface-canvas px-3 py-2.5 font-mono text-body text-fg"
-          testID="models-model-id-input"
-        />
-      </View>
-      {provider === "custom" && (
-        <View className="gap-1">
-          <Text className="text-label font-medium text-fg-muted">Base URL</Text>
-          <Input
-            accessibilityLabel="Base URL"
-            value={baseUrl}
-            onChangeText={setBaseUrl}
-            autoCapitalize="none"
-            autoCorrect={false}
-            keyboardType="url"
-            placeholder="https://api.example.com/v1"
-            className="rounded-lg border border-line-input bg-surface-canvas px-3 py-2.5 font-mono text-body text-fg"
-            testID="models-base-url-input"
-          />
-        </View>
-      )}
-      <View className="gap-1">
-        <Text className="text-label font-medium text-fg-muted">API key</Text>
-        <Input
-          accessibilityLabel="API key"
-          value={apiKey}
-          onChangeText={setApiKey}
-          autoCapitalize="none"
-          autoCorrect={false}
-          secureTextEntry
-          placeholder="sk-..."
-          className="rounded-lg border border-line-input bg-surface-canvas px-3 py-2.5 font-mono text-body text-fg"
-          testID="models-api-key-input"
-        />
-      </View>
-      {error && (
-        <Callout tone="destructive" alert testID="models-save-error">
-          {error}
-        </Callout>
-      )}
-      <View className="flex-row gap-2.5 pt-1">
-        <View className="flex-1">
-          <Button variant="secondary" full onPress={onCancel} disabled={saving}>
-            Cancel
-          </Button>
-        </View>
-        <View className="flex-1">
-          <Button
-            variant="accent"
-            full
-            loading={saving}
-            disabled={!canSave}
-            testID="models-save-key"
-            onPress={() =>
-              void onSubmit({
-                provider,
-                label: label.trim(),
-                modelId: modelId.trim(),
-                apiKey: apiKey.trim(),
-                ...(provider === "custom" && { baseUrl: baseUrl.trim() }),
-              })
-            }
-          >
-            Save key
-          </Button>
-        </View>
-      </View>
-    </View>
-  );
-}
+    let statusLabel: string;
+    let tone: ModelsProviderRowView["tone"];
+    let action: ModelsProviderRowAction | undefined;
 
-function ComputerModelsContent({
-  service,
-  computer,
-}: {
-  readonly service: URL;
-  readonly computer: Computer;
-}) {
-  const colors = useThemeColors();
-  const connection = relayConnectionFor(service, computer.id);
-  const transport = createMobileBotTransport(connection);
-  const overviewQuery = useQuery(
-    modelAccessOverviewQueryOptions(connection.id, transport, undefined, true),
-  );
-  const { detectClis, upsertCredential, deleteCredential } = useModelAccessMutations(
-    connection.id,
-    transport,
-  );
-  const [addingKey, setAddingKey] = useState(false);
-  const [saveError, setSaveError] = useState<string>();
-
-  const overview = overviewQuery.data;
-  const activeSummary = summarizeModelsOverview(overview);
-  const hasOwnModel =
-    (overview?.credentials.some((item) => item.verifiedAt !== null) ?? false) ||
-    (overview?.codingPlans.some((plan) => plan.readiness.state === "ready") ?? false);
-
-  function confirmDelete(credential: ModelCredentialSummary) {
-    Alert.alert(
-      `Remove ${credential.label}?`,
-      "Bots using this key on this computer will pause until another model is selected.",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Remove",
-          style: "destructive",
-          onPress: () => deleteCredential.mutate(credential.id),
-        },
-      ],
-    );
-  }
-
-  async function handleSaveKey(input: {
-    readonly provider: ByokProviderId;
-    readonly label: string;
-    readonly modelId: string;
-    readonly apiKey: string;
-    readonly baseUrl?: string;
-  }) {
-    setSaveError(undefined);
-    try {
-      await upsertCredential.mutateAsync({
-        label: input.label,
-        provider: input.provider,
-        mode: input.provider === "custom" ? "custom_https" : "byok_api",
-        apiKey: input.apiKey,
-        modelId: input.modelId,
-        ...(input.baseUrl !== undefined && { baseUrl: input.baseUrl }),
-      });
-      setAddingKey(false);
-    } catch (error) {
-      setSaveError(error instanceof Error ? error.message : "Could not save API key.");
+    if (credential.status === "invalid_key" || credential.verifiedAt === null) {
+      statusLabel = `Key rejected · ${masked}`;
+      tone = "danger";
+      action = {
+        kind: "replace_key",
+        label: "Replace",
+        accessibilityLabel: `Replace ${displayName} key`,
+        primary: true,
+      };
+    } else if (credential.status === "out_of_credit") {
+      statusLabel = `Out of credit · ${masked}`;
+      tone = "attention";
+      if (providerDef.usageUrl) {
+        action = {
+          kind: "add_credit",
+          label: "Add credit",
+          accessibilityLabel: `Add credit on ${displayName}`,
+          primary: false,
+          url: providerDef.usageUrl,
+        };
+      }
+    } else {
+      tone = "done";
+      const middle =
+        balance?.status === "available" && balance.formatted ? balance.formatted : masked;
+      statusLabel =
+        usedNames.length > 0
+          ? `Working · ${middle} · ${usedNames.join(", ")}`
+          : `Working · ${middle}`;
     }
+
+    rows.push({
+      id: `cred:${credential.id}`,
+      kind: "api_key",
+      markId: credential.provider,
+      name: displayName,
+      kindLabel: "Key",
+      statusLabel,
+      tone,
+      ...(action !== undefined && { action }),
+      credentialId: credential.id,
+      ...(credential.provider !== "custom" && { providerId: credential.provider }),
+    });
   }
 
-  if (overviewQuery.isPending && !overview) {
-    return (
-      <SettingsGroup caption="Models">
-        <SettingsRow label={`Loading models on ${computer.name}…`} />
-      </SettingsGroup>
-    );
-  }
-
-  if (overviewQuery.isError && !overview) {
-    return (
-      <Callout
-        tone="destructive"
-        alert
-        action={{ label: "Retry", onPress: () => void overviewQuery.refetch() }}
-        testID="models-load-error"
-      >
-        {`Could not load model settings from ${computer.name}.`}
-      </Callout>
-    );
-  }
-
-  return (
-    <>
-      <SettingsGroup
-        caption="Coding plans"
-        footer={`Detected locally on ${computer.name}. Sigo runs coding agents with subscriptions you already pay for.`}
-      >
-        {overview?.codingPlans.map((plan) => (
-          <SettingsRow
-            key={plan.codingPlan}
-            label={plan.displayName}
-            sub={readinessLabel(plan.readiness)}
-            leading={<ReadinessDot state={plan.readiness.state} />}
-            testID={`models-plan-${plan.codingPlan}`}
-          />
-        ))}
-        <SettingsRow
-          label={detectClis.isPending ? "Checking coding plans…" : "Check coding plans now"}
-          onPress={() => {
-            if (!detectClis.isPending) detectClis.mutate();
-          }}
-          accessibilityRole="button"
-          testID="models-detect-clis"
-        />
-      </SettingsGroup>
-
-      <SettingsGroup
-        caption="Your own key"
-        footer="Anthropic, OpenAI, Google, OpenRouter, or custom HTTPS. Stored encrypted on this computer; your provider bills you directly."
-      >
-        {overview?.credentials.map((credential) => {
-          const verified = credential.verifiedAt !== null;
-          return (
-            <SettingsRow
-              key={credential.id}
-              label={credential.label}
-              sub={`${credential.modelId} · ${credential.keyHint}`}
-              leading={<ReadinessDot state={verified ? "ready" : "credential_rejected"} />}
-              value={
-                <Text
-                  className="text-label font-medium"
-                  style={{ color: verified ? colors.fgMuted : colors.statusAttention }}
-                >
-                  {verified ? "Working" : "Rejected"}
-                </Text>
-              }
-              onPress={() => confirmDelete(credential)}
-              accessibilityRole="button"
-              accessibilityLabel={`${credential.label}, ${verified ? "Working" : "Rejected"}, tap to remove`}
-              testID={`models-credential-${credential.id}`}
-            />
-          );
-        })}
-        {addingKey ? (
-          <AddCredentialForm
-            onSubmit={handleSaveKey}
-            onCancel={() => {
-              setAddingKey(false);
-              setSaveError(undefined);
-            }}
-            saving={upsertCredential.isPending}
-            error={saveError}
-          />
-        ) : (
-          <SettingsRow
-            label="Add API key"
-            chevron
-            onPress={() => setAddingKey(true)}
-            accessibilityRole="button"
-            testID="models-add-key"
-          />
-        )}
-      </SettingsGroup>
-
-      <SettingsGroup caption="What runs on what">
-        <SettingsRow
-          label="Chat with your Bots"
-          sub="Includes Bots working in your Workspaces"
-          value={activeSummary}
-        />
-        <SettingsRow
-          label="Routines"
-          sub="Bots that run on a schedule or trigger"
-          value={hasOwnModel ? activeSummary : "Needs your own model"}
-        />
-        <SettingsRow
-          label="Titles and summaries"
-          sub="Small background chores"
-          value="Sigo free model"
-        />
-      </SettingsGroup>
-    </>
-  );
+  return rows;
 }
 
 export function ModelsScreen({
   service,
   computers,
   scrollProps,
+  onOpenTerminal,
 }: {
   readonly service: URL;
   readonly computers: readonly Computer[] | undefined;
-  readonly scrollProps?: Record<string, unknown>;
+  readonly scrollProps?: Record<string, unknown> | undefined;
+  readonly onOpenTerminal?: ((reference: TerminalReference, title?: string) => void) | undefined;
 }) {
-  const onlineComputers = (computers ?? []).filter((computer) => computer.online);
-  const [selectedId, setSelectedId] = useState<string | undefined>(onlineComputers[0]?.id);
-  const activeComputer =
-    onlineComputers.find((computer) => computer.id === selectedId) ?? onlineComputers[0];
+  const allComputers = computers ?? [];
+  const onlineComputers = allComputers.filter((computer) => computer.online);
+  const accountBots = useAccountBots(service, allComputers, onlineComputers.length > 0);
+  const sheet = useSheetWith<ModelsSheetRequest>();
+  const requestSeqRef = useRef(0);
+
+  const overviewQueries = useQueries({
+    queries: onlineComputers.map((computer) => {
+      const connection = relayConnectionFor(service, computer.id);
+      return modelAccessOverviewQueryOptions(
+        connection.id,
+        createMobileBotTransport(connection),
+        undefined,
+        true,
+      );
+    }),
+  });
+
+  const overviewByEnv = new Map<string, ModelAccessOverviewResponse>();
+  onlineComputers.forEach((computer, index) => {
+    const data = overviewQueries[index]?.data;
+    if (data) overviewByEnv.set(computer.id, data);
+  });
+
+  const balanceTargets: Array<{
+    readonly environmentId: string;
+    readonly credential: ModelCredentialSummary;
+  }> = [];
+  for (const computer of onlineComputers) {
+    const overview = overviewByEnv.get(computer.id);
+    if (!overview) continue;
+    for (const credential of overview.credentials) {
+      if (
+        credential.status !== "invalid_key" &&
+        credential.status !== "out_of_credit" &&
+        credential.verifiedAt !== null &&
+        getModelProvider(credential.provider).supportsBalance
+      ) {
+        balanceTargets.push({ environmentId: computer.id, credential });
+      }
+    }
+  }
+
+  const balanceQueries = useQueries({
+    queries: balanceTargets.map(({ environmentId, credential }) => {
+      const connection = relayConnectionFor(service, environmentId);
+      return credentialBalanceQueryOptions(
+        connection.id,
+        createMobileBotTransport(connection),
+        credential.id,
+        true,
+      );
+    }),
+  });
+
+  const balanceByCredentialId = new Map<string, CredentialBalanceResult>();
+  balanceTargets.forEach(({ credential }, index) => {
+    const data = balanceQueries[index]?.data;
+    if (data) balanceByCredentialId.set(credential.id, data);
+  });
+
+  const botNameById = new Map(accountBots.entries.map((entry) => [entry.bot.id, entry.bot.name]));
+
+  const signInMutation = useMutation({
+    retry: false,
+    networkMode: "always",
+    mutationFn: async (input: {
+      readonly environmentId: string;
+      readonly codingPlan: CliSubscriptionKind;
+    }) => {
+      const connection = relayConnectionFor(service, input.environmentId);
+      const started = await startCodingPlanSignIn(createMobileBotTransport(connection), {
+        codingPlan: input.codingPlan,
+      });
+      return {
+        environmentId: input.environmentId,
+        codingPlan: input.codingPlan,
+        terminal: started.terminal,
+      };
+    },
+    onSuccess: ({ environmentId, codingPlan, terminal }) => {
+      const { displayName } = CODING_PLAN_SETUP[codingPlan];
+      onOpenTerminal?.({ environmentId, ...terminal }, `Sign in to ${displayName}`);
+    },
+    onError: (_error, variables) => {
+      const { displayName } = CODING_PLAN_SETUP[variables.codingPlan];
+      Alert.alert(`Could not sign in to ${displayName}`, "Could not open a terminal. Try again.");
+    },
+  });
+
+  const sections: ModelsComputerSectionView[] = allComputers.map((computer) => {
+    const overview = computer.online ? overviewByEnv.get(computer.id) : undefined;
+    const rows = computer.online
+      ? buildRowsForComputer({ overview, botNameById, balanceByCredentialId })
+      : [];
+    const bareMessage = !computer.online
+      ? "Offline. Its providers show when it reconnects."
+      : computer.name.toLowerCase().includes("cloud")
+        ? "Nothing connected yet. Bots here need their own key."
+        : "Nothing connected yet.";
+    return {
+      environmentId: computer.id,
+      displayName: formatComputerHeaderName(computer),
+      online: computer.online,
+      rows,
+      bareMessage,
+    };
+  });
+
+  const anyOnlinePending =
+    onlineComputers.length > 0 && overviewQueries.every((query) => query.isPending);
+  const allOnlineFailed =
+    onlineComputers.length > 0 && overviewQueries.every((query) => query.isError);
+  const totalConnectedRows = sections.reduce((sum, section) => sum + section.rows.length, 0);
+  const isEmpty = !anyOnlinePending && !allOnlineFailed && totalConnectedRows === 0;
+  const primaryOnline = onlineComputers[0];
+
+  function openSheet(
+    targetEnvId: string | undefined,
+    options: {
+      readonly initialStep: AddProviderInitialStep;
+      readonly initialProviderId?: ListedModelProviderId | undefined;
+      readonly initialCredentialId?: string | undefined;
+    },
+  ) {
+    const target =
+      (targetEnvId ? onlineComputers.find((item) => item.id === targetEnvId) : undefined) ??
+      primaryOnline;
+    if (!target) {
+      Alert.alert(
+        "No computer online",
+        "Bring a computer online to connect a provider or manage API keys.",
+      );
+      return;
+    }
+    requestSeqRef.current += 1;
+    void sheet.present({
+      environmentId: target.id,
+      computerName: target.name,
+      initialStep: options.initialStep,
+      initialProviderId: options.initialProviderId,
+      initialCredentialId: options.initialCredentialId,
+      requestKey: requestSeqRef.current,
+    });
+  }
+
+  function handleQuickPick(pick: ModelsPageQuickPick) {
+    if (!primaryOnline) {
+      Alert.alert(
+        "No computer online",
+        "Bring a computer online to connect a provider or sign in to a coding plan.",
+      );
+      return;
+    }
+    if (pick.kind === "api_key") {
+      openSheet(primaryOnline.id, {
+        initialStep: "connect",
+        initialProviderId: pick.id,
+      });
+      return;
+    }
+    const overview = overviewByEnv.get(primaryOnline.id);
+    const plan = overview?.codingPlans.find((item) => item.codingPlan === pick.id);
+    if (plan?.readiness.state === "sign_in_required") {
+      signInMutation.mutate({ environmentId: primaryOnline.id, codingPlan: pick.id });
+      return;
+    }
+    if (plan?.readiness.state === "not_found") {
+      void Linking.openURL(CODING_PLAN_SETUP[pick.id].installGuideUrl);
+      return;
+    }
+    openSheet(primaryOnline.id, { initialStep: "list" });
+  }
+
+  function handleSelectRow(environmentId: string, row: ModelsProviderRowView) {
+    if (row.kind !== "api_key" || !row.credentialId || !row.providerId) return;
+    openSheet(environmentId, {
+      initialStep: "manage",
+      initialProviderId: row.providerId,
+      initialCredentialId: row.credentialId,
+    });
+  }
+
+  function handleRowAction(
+    environmentId: string,
+    row: ModelsProviderRowView,
+    action: ModelsProviderRowAction,
+  ) {
+    if (action.kind === "replace_key" && row.credentialId && row.providerId) {
+      openSheet(environmentId, {
+        initialStep: "replace",
+        initialProviderId: row.providerId,
+        initialCredentialId: row.credentialId,
+      });
+      return;
+    }
+    if (action.kind === "sign_in" && row.codingPlan) {
+      signInMutation.mutate({ environmentId, codingPlan: row.codingPlan });
+    }
+  }
+
+  const activeSubject = sheet.subject;
+  const activeOverview = activeSubject ? overviewByEnv.get(activeSubject.environmentId) : undefined;
+  const activeCodingPlans: readonly CodingPlanReadiness[] = activeOverview?.codingPlans ?? [];
+  const activeCredentials: readonly ModelCredentialSummary[] = activeOverview?.credentials ?? [];
+  const activeBots = activeSubject
+    ? accountBots.entries
+        .filter((entry) => entry.environmentId === activeSubject.environmentId)
+        .map((entry) => ({ id: entry.bot.id, name: entry.bot.name }))
+    : [];
 
   return (
-    <FormScrollView
-      testID="settings-models"
-      style={styles.screen}
-      className="bg-surface-grouped"
-      contentContainerClassName="px-4 py-4 gap-5"
-      {...scrollProps}
-    >
-      <Text className="px-1 text-body text-fg-muted">
-        Models aren&apos;t part of your plan: Sigo doesn&apos;t sell model usage. Start on
-        Sigo&apos;s free model, or connect your own and your provider bills you directly.
-      </Text>
+    <>
+      <ModelsScreenSurface
+        isEmpty={isEmpty}
+        computers={sections}
+        loading={anyOnlinePending}
+        errorMessage={allOnlineFailed ? "Could not load models from your computers." : undefined}
+        scrollProps={scrollProps}
+        onRetry={() => {
+          for (const query of overviewQueries) {
+            void query.refetch();
+          }
+        }}
+        onOpenAddProvider={(envId) => openSheet(envId, { initialStep: "list" })}
+        onQuickPick={handleQuickPick}
+        onSelectRow={handleSelectRow}
+        onRowAction={handleRowAction}
+      />
 
-      {onlineComputers.length > 1 && activeComputer && (
-        <SettingsGroup caption="Computer">
-          <SettingsRow
-            label="Manage models on"
-            menu={{
-              title: "Choose computer",
-              options: onlineComputers.map((computer) => ({
-                value: computer.id,
-                label: computer.name,
-              })),
-              value: activeComputer.id,
-              onSelect: setSelectedId,
-              testID: "models-computer-picker",
-            }}
-          />
-        </SettingsGroup>
+      {activeSubject && (
+        <AddProviderSheet
+          controller={sheet.controller}
+          service={service}
+          environmentId={activeSubject.environmentId}
+          computerName={activeSubject.computerName}
+          codingPlans={activeCodingPlans}
+          credentials={activeCredentials}
+          bots={activeBots}
+          botModels={activeOverview?.botModels}
+          initialStep={activeSubject.initialStep}
+          initialProviderId={activeSubject.initialProviderId}
+          initialCredentialId={activeSubject.initialCredentialId}
+          requestKey={activeSubject.requestKey}
+          onOpenTerminal={onOpenTerminal}
+        />
       )}
-
-      {activeComputer ? (
-        <ComputerModelsContent service={service} computer={activeComputer} />
-      ) : (
-        <>
-          <Callout tone="neutral" testID="models-no-computer">
-            No computer is online. Bring a computer online to inspect coding plans or manage API
-            keys.
-          </Callout>
-          <SettingsGroup caption="What runs on what">
-            <SettingsRow
-              label="Chat with your Bots"
-              sub="Includes Bots working in your Workspaces"
-              value="Sigo free model"
-            />
-            <SettingsRow
-              label="Routines"
-              sub="Bots that run on a schedule or trigger"
-              value="Needs your own model"
-            />
-            <SettingsRow
-              label="Titles and summaries"
-              sub="Small background chores"
-              value="Sigo free model"
-            />
-          </SettingsGroup>
-        </>
-      )}
-    </FormScrollView>
+    </>
   );
 }
-
-const styles = StyleSheet.create({ screen: { flex: 1 } });

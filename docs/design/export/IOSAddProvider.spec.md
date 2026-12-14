@@ -23,7 +23,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| step=list / connect / filled / wrongProvider / verifying / connected / custom / manage / replace / disconnect, error=invalidKey | ios | partial | 2 |
+| step=list / connect / filled / wrongProvider / verifying / connected / custom / manage / replace / disconnect, error=invalidKey | ios | implemented | 0 |
 | step=failed, error=invalidKey / outOfCredit / rateLimited / modelUnavailable / toolUnsupported / network | ios | implemented | 0 |
 
 State screenshots (run `pnpm design:render IOSAddProvider` into `docs/design/export/IOSAddProvider/`, 2×, not committed):

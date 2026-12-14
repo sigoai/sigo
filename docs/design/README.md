@@ -28,7 +28,7 @@ The state column lists the switchable `data-props` attributes of the board, othe
 
 The implementation column is computed from the recorded conformance results (`conformance <passing>/<states>`, exceptions left out): implemented when every state passes, partial otherwise. Records without any compared state keep their hand-maintained status and legacy deviations until their first result.
 
-Coverage: 114 boards, 446 records, implemented 221, partial 139, not started 86; 22 computed from conformance, 424 hand-maintained.
+Coverage: 114 boards, 446 records, implemented 223, partial 138, not started 85; 22 computed from conformance, 424 hand-maintained.
 
 ### Foundations
 
@@ -471,8 +471,8 @@ Coverage: 114 boards, 446 records, implemented 221, partial 139, not started 86;
 |                                                                              | page=chat, sheet=settings, voice=idle, model=ready / keyReady / noModel / signIn / keyRejected, scroll=top                         | iOS      | [BotModelSection](../../apps/mobile/src/bots/bot-model-section.tsx), fixture `mobile-gallery:BotModelSection`                 | implemented                                      |
 |                                                                              | page=chat, sheet=none, voice=idle, turn=modelError / interrupted, scroll=top                                                       | iOS      | —                                                                                                                             | not started                                      |
 |                                                                              | page=chat / card, scroll=scrolled                                                                                                  | iOS      | [BotChatScreen](../../apps/mobile/src/bots/bot-chat-screen.tsx), fixture `manual:verify-mobile`                               | partial · exceptions 1                           |
-| [iOS · Models](./IOSModels.dc.html)                                          | view=empty / connected / attention                                                                                                 | iOS      | —                                                                                                                             | not started                                      |
-| [iOS · Add provider](./IOSAddProvider.dc.html)                               | step=list / connect / filled / wrongProvider / verifying / connected / custom / manage / replace / disconnect, error=invalidKey    | iOS      | [AddProviderSheet](../../apps/mobile/src/bots/add-provider/add-provider-sheet.tsx), fixture `mobile-gallery:AddProviderSheet` | partial · exceptions 2                           |
+| [iOS · Models](./IOSModels.dc.html)                                          | view=empty / connected / attention                                                                                                 | iOS      | [ModelsScreen](../../apps/mobile/src/settings/models-screen.tsx), fixture `mobile-gallery:ModelsScreen`                       | implemented                                      |
+| [iOS · Add provider](./IOSAddProvider.dc.html)                               | step=list / connect / filled / wrongProvider / verifying / connected / custom / manage / replace / disconnect, error=invalidKey    | iOS      | [AddProviderSheet](../../apps/mobile/src/bots/add-provider/add-provider-sheet.tsx), fixture `mobile-gallery:AddProviderSheet` | implemented                                      |
 |                                                                              | step=failed, error=invalidKey / outOfCredit / rateLimited / modelUnavailable / toolUnsupported / network                           | iOS      | [AddProviderSheet](../../apps/mobile/src/bots/add-provider/add-provider-sheet.tsx), fixture `mobile-gallery:AddProviderSheet` | implemented                                      |
 | [iOS · Upgrade (In-App Purchase)](./IOSPaywall.dc.html)                      | state=buy / onWeb, plan=pro / max, period=yearly / monthly                                                                         | iOS      | [PaywallScreen](../../apps/mobile/src/settings/paywall-screen.tsx), fixture `manual:verify-mobile`                            | partial · exceptions 1                           |
 | [iOS · Join a Workspace](./IOSWorkspaceJoin.dc.html)                         | state=ready / otherAccount / upgrade / expired / removed                                                                           | iOS      | [WorkspaceJoinSheet](../../apps/mobile/src/workspaces/workspace-join-sheet.tsx), fixture `manual:verify-mobile`               | implemented                                      |
@@ -956,11 +956,6 @@ Lines marked Legacy are deviations migrated from the hand-maintained manifest: i
 - Legacy: The former Observing strip retains its height and takes the terminal background.. Reason: The first takeover uses the settled viewport and sends one PTY size. (SIGO-453 · Desktop peek=control, Web peek=control)
 - Legacy: A cold or unpainted exit shows the retained plain-text screen. An available live frame keeps its VT styles.. Reason: herdr-core terminal.read returns text with normalized wrapping and trailing whitespace and omits VT attributes. (SIGO-453 · Desktop peek=exited, Web peek=exited)
 - Legacy: The loading presentation reserves the same status-strip height as the live view.. Reason: The first usable frame and input share a settled viewport. (SIGO-453 · Desktop peek=loading, Web peek=loading)
-
-### iOS · Add provider (IOSAddProvider)
-
-- Custom endpoint step inside IOSAddProvider. Reason: Scheduled for SIGO-809 (Stage 4); SIGO-808 implements list, connect, filled, wrongProvider, verifying, failed, and connected. (SIGO-809 · iOS step=custom, error=invalidKey)
-- Manage, replace, and disconnect steps inside IOSAddProvider. Reason: Scheduled for SIGO-809 (Stage 4); SIGO-808 implements list, connect, filled, wrongProvider, verifying, failed, and connected. (SIGO-809 · iOS step=manage / replace / disconnect, error=invalidKey)
 
 ### Desktop · Transfer a Workspace (DeskWorkspaceTransfer)
 

@@ -421,6 +421,10 @@ export function HomeTabs({
             setSettings(false);
             showInSpaces(computer);
           }}
+          onOpenTerminal={(reference, title) => {
+            setSettings(false);
+            openTerminal(reference, title);
+          }}
           onSignOut={onSignOut}
           onDeleteAccount={onDeleteAccount}
         />

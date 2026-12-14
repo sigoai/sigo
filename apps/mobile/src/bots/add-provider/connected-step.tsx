@@ -11,7 +11,9 @@ import { useThemeColors } from "../../platform/theme/useThemeColors.ts";
 import { Icon } from "../../ui/index.ts";
 
 export interface AddProviderConnectedStepProps {
-  readonly providerId: ListedModelProviderId;
+  readonly providerId: ListedModelProviderId | null;
+  readonly customDisplayName?: string | undefined;
+  readonly customModels?: readonly string[] | undefined;
   readonly computerName: string;
   readonly botName?: string | undefined;
   readonly selectedModelId: string;
@@ -26,6 +28,8 @@ export interface AddProviderConnectedStepProps {
  */
 export function AddProviderConnectedStep({
   providerId,
+  customDisplayName,
+  customModels,
   computerName,
   botName,
   selectedModelId,
@@ -36,16 +40,30 @@ export function AddProviderConnectedStep({
   const colors = useThemeColors();
   const [pickerExpanded, setPickerExpanded] = useState(false);
 
-  const provider = getModelProvider(providerId);
-  const activeModel = findCuratedModel(providerId, selectedModelId) ?? provider.models[0];
+  const provider = providerId ? getModelProvider(providerId) : null;
+  const activeModel =
+    providerId && provider
+      ? (findCuratedModel(providerId, selectedModelId) ?? provider.models[0])
+      : undefined;
   const modelDisplayName = activeModel?.displayName ?? selectedModelId;
-  const copy = addProviderFlowCopy({
-    providerId,
-    computerName,
-    botName,
-    modelId: activeModel?.id ?? selectedModelId,
-    modelDisplayName,
-  });
+  const listedCopy = providerId
+    ? addProviderFlowCopy({
+        providerId,
+        computerName,
+        botName,
+        modelId: activeModel?.id ?? selectedModelId,
+        modelDisplayName,
+      })
+    : null;
+  const connectedSummary =
+    listedCopy?.connectedSummary ??
+    (botName
+      ? `${customDisplayName ?? "Custom endpoint"} works on ${computerName}. ${botName} now thinks with ${modelDisplayName}.`
+      : `${customDisplayName ?? "Custom endpoint"} works on ${computerName}. Bots on that computer can use it right away.`);
+  const modelRowTitle = listedCopy?.modelRowTitle ?? (botName ? `Model for ${botName}` : "Model");
+  const modelRowSubtitle =
+    listedCopy?.modelRowSubtitle ?? `Served by ${customDisplayName ?? "custom endpoint"}.`;
+  const customPickerModels = customModels && customModels.length > 0 ? customModels : [];
 
   return (
     <View testID="add-provider-connected" className="flex-1 gap-3.5">
@@ -56,15 +74,15 @@ export function AddProviderConnectedStep({
         >
           <Icon accessible={false} name="checkmark" size={30} color={colors.statusDone} />
         </View>
-        <Text className="text-center text-title text-fg-muted">{copy.connectedSummary}</Text>
+        <Text className="text-center text-title text-fg-muted">{connectedSummary}</Text>
       </View>
 
-      {botName && provider.models.length > 0 && (
+      {botName && provider && provider.models.length > 0 && (
         <View className="gap-2">
           <Pressable
             testID="add-provider-model-picker"
             accessibilityRole="button"
-            accessibilityLabel={`${copy.modelRowTitle}, ${modelDisplayName}`}
+            accessibilityLabel={`${modelRowTitle}, ${modelDisplayName}`}
             accessibilityState={{ expanded: pickerExpanded, disabled: updatingModel }}
             disabled={updatingModel}
             onPress={() => setPickerExpanded((current) => !current)}
@@ -72,8 +90,8 @@ export function AddProviderConnectedStep({
             className="flex-row items-center gap-3 rounded-grouped bg-surface-card px-4 py-2"
           >
             <View className="min-w-0 flex-1">
-              <Text className="text-title text-fg">{copy.modelRowTitle}</Text>
-              <Text className="text-label text-fg-muted">{copy.modelRowSubtitle}</Text>
+              <Text className="text-title text-fg">{modelRowTitle}</Text>
+              <Text className="text-label text-fg-muted">{modelRowSubtitle}</Text>
             </View>
             <Text className="text-title text-fg-muted">{modelDisplayName}</Text>
             <Icon accessible={false} name="chevron-expand" size={14} color={colors.fgSubtle} />
@@ -83,7 +101,7 @@ export function AddProviderConnectedStep({
             <View
               testID="add-provider-model-options"
               accessibilityRole="radiogroup"
-              accessibilityLabel={copy.modelRowTitle}
+              accessibilityLabel={modelRowTitle}
               className="overflow-hidden rounded-grouped bg-surface-card"
             >
               {provider.models.map((model, index) => {
@@ -116,6 +134,74 @@ export function AddProviderConnectedStep({
                         {model.priceSummary ? ` · ${model.priceSummary}` : ""}
                       </Text>
                     </View>
+                    {selected && (
+                      <Icon accessible={false} name="checkmark" size={16} color={colors.accent} />
+                    )}
+                  </Pressable>
+                );
+              })}
+            </View>
+          )}
+        </View>
+      )}
+
+      {botName && !provider && (
+        <View className="gap-2">
+          <Pressable
+            testID="add-provider-model-picker"
+            accessibilityRole="button"
+            accessibilityLabel={`${modelRowTitle}, ${selectedModelId}`}
+            accessibilityState={{
+              expanded: pickerExpanded,
+              disabled: updatingModel || customPickerModels.length <= 1,
+            }}
+            disabled={updatingModel || customPickerModels.length <= 1}
+            onPress={() => setPickerExpanded((current) => !current)}
+            style={styles.modelRow}
+            className="flex-row items-center gap-3 rounded-grouped bg-surface-card px-4 py-2"
+          >
+            <View className="min-w-0 flex-1">
+              <Text className="text-title text-fg">{modelRowTitle}</Text>
+              <Text className="text-label text-fg-muted">{modelRowSubtitle}</Text>
+            </View>
+            <Text numberOfLines={1} className="font-mono text-body text-fg-muted">
+              {selectedModelId}
+            </Text>
+            {customPickerModels.length > 1 && (
+              <Icon accessible={false} name="chevron-expand" size={14} color={colors.fgSubtle} />
+            )}
+          </Pressable>
+
+          {pickerExpanded && customPickerModels.length > 1 && (
+            <View
+              testID="add-provider-model-options"
+              accessibilityRole="radiogroup"
+              accessibilityLabel={modelRowTitle}
+              className="overflow-hidden rounded-grouped bg-surface-card"
+            >
+              {customPickerModels.map((modelId, index) => {
+                const selected = modelId === selectedModelId;
+                return (
+                  <Pressable
+                    key={modelId}
+                    testID={`add-provider-model-option-${modelId}`}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: selected }}
+                    onPress={() => {
+                      onChangeModel(modelId);
+                      setPickerExpanded(false);
+                    }}
+                    style={[
+                      styles.optionRow,
+                      index > 0 && {
+                        borderTopWidth: StyleSheet.hairlineWidth,
+                        borderTopColor: colors.lineHair,
+                      },
+                    ]}
+                  >
+                    <Text numberOfLines={1} className="min-w-0 flex-1 font-mono text-body text-fg">
+                      {modelId}
+                    </Text>
                     {selected && (
                       <Icon accessible={false} name="checkmark" size={16} color={colors.accent} />
                     )}

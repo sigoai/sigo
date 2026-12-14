@@ -79,7 +79,7 @@ vi.mock("./use-mobile-cloud-usage.ts", () => ({
 }));
 vi.mock("./models-screen.tsx", () => ({
   ModelsScreen: "ModelsScreen",
-  useAccountModelsSummary: () => "Sigo free model",
+  useAccountModelsSummary: () => "Anthropic",
 }));
 vi.mock("./paywall-screen.tsx", () => ({
   PaywallScreen: "PaywallScreen",
@@ -295,7 +295,7 @@ it("displays Account sign-in provider, Plan, Models, Key bar, and Dictation and 
 
   expect(row("ziyi")?.props.sub).toBe("GitHub sign-in · official server");
   expect(row("Plan")?.props.value).toBe("Free");
-  expect(row("Models")?.props.value).toBe("Sigo free model");
+  expect(row("Models")?.props.value).toBe("Anthropic");
   expect(row("Key bar")?.props.value).toBe("3 pages · 18 keys");
   expect(row("Dictation")?.props.menu.value).toBe("on_device");
 
