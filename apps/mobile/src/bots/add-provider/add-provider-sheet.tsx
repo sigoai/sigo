@@ -3,6 +3,7 @@ import {
   CODING_PLAN_SETUP,
   botIdsUsingCredential,
   codingPlanTarget,
+  getCredentialDisplayName,
   getModelProvider,
   type CliSubscriptionKind,
   type CodingPlanReadiness,
@@ -170,9 +171,9 @@ export function AddProviderSheetSurface({
     (state.credentialId ? credentials.find((item) => item.id === state.credentialId) : undefined);
   const customDisplayName =
     state.connectedCredential?.provider === "custom"
-      ? state.connectedCredential.label
+      ? getCredentialDisplayName(state.connectedCredential)
       : currentCredential?.provider === "custom"
-        ? currentCredential.label
+        ? getCredentialDisplayName(currentCredential)
         : undefined;
   const title =
     state.step === "replace" || (state.mode === "replace" && state.step !== "manage")
@@ -290,9 +291,7 @@ export function AddProviderSheetSurface({
             botName={botName}
             selectedModelId={
               state.selectedModelId ??
-              (state.providerId
-                ? getModelProvider(state.providerId).recommendedModel
-                : (state.connectedCredential?.modelId ?? ""))
+              (state.providerId ? getModelProvider(state.providerId).recommendedModel : "")
             }
             updatingModel={updatingModel}
             onChangeModel={onChangeConnectedModel}
@@ -538,6 +537,7 @@ export function AddProviderSheet({
         codingPlans,
         credentials,
         excludeCredentialId: currentCredential.id,
+        botModels,
       })
     : [];
 

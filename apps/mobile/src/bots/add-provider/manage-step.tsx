@@ -1,5 +1,6 @@
 import {
   findCuratedModel,
+  getCredentialDisplayName,
   getModelProvider,
   type CredentialBalanceResult,
   type ModelCredentialSummary,
@@ -59,10 +60,7 @@ export function AddProviderManageStep({
 }: AddProviderManageStepProps) {
   const colors = useThemeColors();
   const providerDef = getModelProvider(credential.provider);
-  const displayName =
-    credential.provider === "custom"
-      ? credential.label || "Custom endpoint"
-      : providerDef.displayName;
+  const displayName = getCredentialDisplayName(credential);
   const usageUrl = providerDef.usageUrl;
   const usageHost = hostOf(usageUrl);
 
@@ -82,10 +80,8 @@ export function AddProviderManageStep({
           errorCode: recheckErrorCode,
           providerId: credential.provider,
           modelDisplayName:
-            findCuratedModel(
-              credential.provider,
-              credential.modelId || providerDef.recommendedModel,
-            )?.displayName ?? credential.modelId,
+            findCuratedModel(credential.provider, providerDef.recommendedModel)?.displayName ??
+            providerDef.recommendedModel,
           computerName,
         })
       : null;

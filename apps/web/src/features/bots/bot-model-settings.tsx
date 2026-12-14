@@ -2,8 +2,8 @@ import type { BotModelReadiness } from "@sigo/bots/contract";
 import {
   codingPlanTarget,
   findCuratedModel,
+  getCredentialDisplayName,
   getModelProvider,
-  getModelProviderLabel,
   getRecommendedModelId,
   type CliSubscriptionKind,
   type CodingPlanReadiness,
@@ -12,6 +12,7 @@ import {
   type ModelCredentialSummary,
   type ModelReadiness,
   type ModelReadinessState,
+  type ModelSlotConfig,
   type ModelSlotTarget,
 } from "@sigo/model-access/contract";
 import {
@@ -51,24 +52,8 @@ const VERIFIED_DATE_FORMATTER = new Intl.DateTimeFormat("en-US", {
 
 type CredentialDisplayStatus = Exclude<ModelCredentialStatus, "unverified">;
 
-function credentialDisplayName(credential: ModelCredentialSummary): string {
-  if (credential.provider !== "custom") {
-    return getModelProviderLabel(credential.provider);
-  }
-  if (credential.baseUrl) {
-    try {
-      return new URL(credential.baseUrl).host;
-    } catch {
-      // Fall back to the stored label when a legacy custom URL is malformed.
-    }
-  }
-  return credential.label || getModelProviderLabel("custom");
-}
-
 function credentialLast4(credential: ModelCredentialSummary): string {
-  if (credential.keyLast4.trim().length > 0) return credential.keyLast4.trim();
-  const hint = credential.keyHint.trim();
-  return hint.length >= 4 ? hint.slice(-4) : "";
+  return credential.keyLast4.trim();
 }
 
 function formatVerifiedDate(timestamp: number | null): string | null {
@@ -91,14 +76,14 @@ function describeCredentialStatus(credential: ModelCredentialSummary): {
       text: masked ? `Out of credit · ${masked}` : "Out of credit",
     };
   }
-  if (credential.status === "invalid_key" || credential.verifiedAt === null) {
+  if (credential.status === "invalid_key") {
     return {
       kind: "invalid_key",
       tone: "danger",
       text: masked ? `Key rejected · ${masked}` : "Key rejected",
     };
   }
-  const verifiedDate = formatVerifiedDate(credential.checkedAt ?? credential.verifiedAt);
+  const verifiedDate = formatVerifiedDate(credential.checkedAt);
   const parts: string[] = [];
   if (masked) parts.push(`API key ${masked}`);
   if (verifiedDate) parts.push(`verified ${verifiedDate}`);
@@ -242,7 +227,7 @@ function CredentialRow({
   readonly onSelectModel: (modelId: string) => void;
   readonly onReplace: () => void;
 }) {
-  const displayName = credentialDisplayName(credential);
+  const displayName = getCredentialDisplayName(credential);
   const status = describeCredentialStatus(credential);
   const providerDef = getModelProvider(credential.provider);
   const curatedModels = providerDef.models;
@@ -358,6 +343,7 @@ export interface BotModelSettingsSurfaceProps {
   readonly computerLabel: string;
   readonly codingPlans: readonly CodingPlanReadiness[];
   readonly credentials: readonly ModelCredentialSummary[];
+  readonly botModels?: readonly ModelSlotConfig[] | undefined;
   readonly brain?: ModelSlotTarget | undefined;
   readonly readiness?: ModelReadiness | BotModelReadiness | undefined;
   readonly now: number;
@@ -379,6 +365,7 @@ export function BotModelSettingsSurface({
   computerLabel,
   codingPlans,
   credentials,
+  botModels,
   brain,
   readiness,
   now,
@@ -433,10 +420,14 @@ export function BotModelSettingsSurface({
         </p>
         {credentials.map((credential, index) => {
           const selected = brain?.credentialId === credential.id;
+          const fallbackSlotModelId = botModels?.find(
+            (slot) => slot.brain.credentialId === credential.id && slot.brain.modelId.trim(),
+          )?.brain.modelId;
           const activeModelId =
             (selected ? brain?.modelId : undefined) ||
             getRecommendedModelId(credential.provider) ||
-            credential.modelId;
+            fallbackSlotModelId ||
+            "";
           return (
             <CredentialRow
               key={credential.id}
@@ -496,10 +487,11 @@ export function BotModelSettingsSection({
   const now = useNow();
   const overviewQuery = useModelAccessOverview(environmentId, botId);
   const { updateSlots } = useModelAccessMutations(environmentId);
-  const [addProviderOpen, setAddProviderOpen] = useState(false);
-  const [initialProviderId, setInitialProviderId] = useState<ListedModelProviderId | undefined>(
-    undefined,
-  );
+  const [addProviderLaunch, setAddProviderLaunch] = useState<{
+    readonly initialStep?: "list" | "connect" | "manage" | "replace" | undefined;
+    readonly initialProviderId?: ListedModelProviderId | undefined;
+    readonly initialCredentialId?: string | undefined;
+  } | null>(null);
 
   const signIn = useCodingPlanSignIn(environmentId);
 
@@ -553,17 +545,34 @@ export function BotModelSettingsSection({
   }
 
   function selectCredential(credential: ModelCredentialSummary) {
+    const fallbackSlotModelId = overview?.botModels?.find(
+      (slot) => slot.brain.credentialId === credential.id && slot.brain.modelId.trim(),
+    )?.brain.modelId;
     const modelId =
       (brain?.credentialId === credential.id ? brain.modelId : undefined) ||
       getRecommendedModelId(credential.provider) ||
-      credential.modelId;
+      fallbackSlotModelId ||
+      "";
+    if (!modelId) {
+      setAddProviderLaunch({ initialStep: "list" });
+      return;
+    }
     selectCredentialModel(credential, modelId);
   }
 
-  function openAddProvider(providerId?: ListedModelProviderId) {
-    setInitialProviderId(providerId);
-    setAddProviderOpen(true);
+  function openReplaceCredential(credential: ModelCredentialSummary) {
+    if (credential.provider === "custom") {
+      setAddProviderLaunch({ initialStep: "list" });
+      return;
+    }
+    setAddProviderLaunch({
+      initialStep: "replace",
+      initialProviderId: credential.provider,
+      initialCredentialId: credential.id,
+    });
   }
+
+  const knownBots = botName ? [{ id: botId, name: botName }] : undefined;
 
   return (
     <>
@@ -571,6 +580,7 @@ export function BotModelSettingsSection({
         computerLabel={computerLabel}
         codingPlans={overview.codingPlans}
         credentials={overview.credentials}
+        botModels={overview.botModels}
         brain={brain}
         readiness={readiness}
         now={now}
@@ -580,17 +590,14 @@ export function BotModelSettingsSection({
         onSignInCodingPlan={(codingPlan) => signIn.start(codingPlan)}
         onSelectCredential={selectCredential}
         onSelectCredentialModel={selectCredentialModel}
-        onReplaceCredential={(credential) =>
-          openAddProvider(credential.provider === "custom" ? undefined : credential.provider)
-        }
-        onOpenAddProvider={() => openAddProvider(undefined)}
+        onReplaceCredential={openReplaceCredential}
+        onOpenAddProvider={() => setAddProviderLaunch({ initialStep: "list" })}
       />
 
       <AddProviderDialog
-        open={addProviderOpen}
+        open={addProviderLaunch !== null}
         onOpenChange={(next) => {
-          setAddProviderOpen(next);
-          if (!next) setInitialProviderId(undefined);
+          if (!next) setAddProviderLaunch(null);
         }}
         environmentId={environmentId}
         computerName={computerLabel}
@@ -598,7 +605,11 @@ export function BotModelSettingsSection({
         botName={botName}
         codingPlans={overview.codingPlans}
         credentials={overview.credentials}
-        initialProviderId={initialProviderId}
+        bots={knownBots}
+        botModels={overview.botModels}
+        initialStep={addProviderLaunch?.initialStep}
+        initialProviderId={addProviderLaunch?.initialProviderId}
+        initialCredentialId={addProviderLaunch?.initialCredentialId}
       />
     </>
   );

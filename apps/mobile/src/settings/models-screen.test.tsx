@@ -168,15 +168,11 @@ vi.mock("../environment-api.ts", () => ({
           credential: {
             id: String(body["credentialId"]),
             environmentId: connection.id,
-            label: "Anthropic",
             provider: "anthropic",
             mode: "byok_api",
-            modelId: "claude-sonnet-4-6",
-            keyHint: "sk-a...88bb",
             keyLast4: "88bb",
             status: "ok",
             checkedAt: 2000,
-            verifiedAt: 2000,
             createdAt: 1000,
             updatedAt: 2000,
           },
@@ -260,15 +256,11 @@ function makeComputer(id: string, name: string, online: boolean): Computer {
 const ANTHROPIC_OK: ModelCredentialSummary = {
   id: "cred_anth",
   environmentId: "env_local",
-  label: "Anthropic",
   provider: "anthropic",
   mode: "byok_api",
-  modelId: "claude-sonnet-4-6",
-  keyHint: "sk-a...4f2a",
   keyLast4: "4f2a",
   status: "ok",
   checkedAt: 1000,
-  verifiedAt: 1000,
   createdAt: 1000,
   updatedAt: 1000,
 };
@@ -276,15 +268,11 @@ const ANTHROPIC_OK: ModelCredentialSummary = {
 const OPENROUTER_OK: ModelCredentialSummary = {
   id: "cred_or",
   environmentId: "env_local",
-  label: "OpenRouter",
   provider: "openrouter",
   mode: "byok_api",
-  modelId: "anthropic/claude-sonnet-4-6",
-  keyHint: "sk-o...91d0",
   keyLast4: "91d0",
   status: "ok",
   checkedAt: 1000,
-  verifiedAt: 1000,
   createdAt: 1000,
   updatedAt: 1000,
 };
@@ -292,15 +280,11 @@ const OPENROUTER_OK: ModelCredentialSummary = {
 const DEEPSEEK_OK: ModelCredentialSummary = {
   id: "cred_ds",
   environmentId: "env_cloud",
-  label: "DeepSeek",
   provider: "deepseek",
   mode: "byok_api",
-  modelId: "deepseek-chat",
-  keyHint: "sk-d...1234",
   keyLast4: "1234",
   status: "ok",
   checkedAt: 1000,
-  verifiedAt: 1000,
   createdAt: 1000,
   updatedAt: 1000,
 };
@@ -348,7 +332,7 @@ describe("ModelsScreen (IOSModels, SIGO-809)", () => {
     expect(
       summarizeModelsOverview(
         baseOverview({
-          credentials: [{ ...ANTHROPIC_OK, status: "invalid_key", verifiedAt: null }],
+          credentials: [{ ...ANTHROPIC_OK, status: "invalid_key" }],
         }),
       ),
     ).toBe("Needs attention");
@@ -606,7 +590,7 @@ describe("ModelsScreen (IOSModels, SIGO-809)", () => {
           },
         ],
         credentials: [
-          { ...ANTHROPIC_OK, status: "invalid_key", verifiedAt: null },
+          { ...ANTHROPIC_OK, status: "invalid_key" },
           { ...OPENROUTER_OK, status: "out_of_credit" },
         ],
         botModels: [

@@ -38,8 +38,6 @@ vi.mock("./model-access-api.ts", () => ({
     replaceCredential: { mutate: vi.fn(), isPending: false },
     recheckCredential: { mutate: vi.fn(), isPending: false },
     disconnectCredential: { mutate: vi.fn(), isPending: false },
-    upsertCredential: { mutate: vi.fn(), isPending: false },
-    deleteCredential: { mutate: vi.fn(), isPending: false },
     updateSlots: { mutate: updateSlots, isPending: false },
     clearQuota: { mutate: vi.fn(), isPending: false },
     signIn: { mutate: signInMutate, isPending: false },
@@ -78,15 +76,11 @@ function sampleCredential(overrides: Partial<ModelCredentialSummary> = {}): Mode
   return {
     id: "cred-1",
     environmentId: "env_local",
-    label: "Anthropic",
     provider: "anthropic",
     mode: "byok_api",
-    modelId: "claude-sonnet-4-6",
-    keyHint: "sk-a...4f2a",
     keyLast4: "4f2a",
     status: "ok",
     checkedAt: Date.UTC(2026, 11, 12, 12, 0),
-    verifiedAt: Date.UTC(2026, 11, 12, 12, 0),
     createdAt: 1,
     updatedAt: 1,
     ...overrides,
@@ -396,12 +390,11 @@ describe("Bot settings, Bot model section (ADR-0070, decision 0132)", () => {
     );
   });
 
-  test("a rejected API key shows Key rejected with last4, hides the Model picker, and Replace key opens AddProviderDialog for that provider", () => {
+  test("a rejected API key shows Key rejected with last4, hides the Model picker, and Replace key opens AddProviderDialog directly on the replace step", () => {
     overview = overviewWith({
       credentials: [
         sampleCredential({
           status: "invalid_key",
-          verifiedAt: null,
           checkedAt: null,
         }),
       ],
@@ -439,7 +432,7 @@ describe("Bot settings, Bot model section (ADR-0070, decision 0132)", () => {
     expect(within(group).queryByRole("button", { name: /^Model/ })).toBeNull();
 
     fireEvent.click(within(group).getByRole("button", { name: "Replace key" }));
-    expect(screen.getByRole("heading", { name: "Connect Anthropic" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Replace Anthropic key" })).toBeTruthy();
   });
 
   test("an out-of-credit API key shows Out of credit with Add credit link", () => {
@@ -485,12 +478,9 @@ describe("Bot settings, Bot model section (ADR-0070, decision 0132)", () => {
         sampleCredential(),
         sampleCredential({
           id: "cred-custom",
-          label: "Local Ollama",
           provider: "custom",
           mode: "custom_https",
           baseUrl: "https://llm.example.com:8443/v1",
-          modelId: "qwen2.5-coder",
-          keyHint: "sk-c...99aa",
           keyLast4: "99aa",
         }),
       ],

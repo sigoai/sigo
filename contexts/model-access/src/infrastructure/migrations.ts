@@ -356,5 +356,69 @@ export const MODEL_ACCESS_MIGRATIONS: NamespaceMigrationSet = {
         `;
       },
     },
+    {
+      version: 8,
+      name: "drop_legacy_credential_columns",
+      // ADR-0070 contract migration (SIGO-810):
+      // Rebuild `model_credentials` to drop legacy `label`, `model_id`, `key_hint`, and `verified_at`
+      // columns while preserving all credential rows, status/check timestamps, region, protocol,
+      // key_last4, and the partial unique index `model_credentials_env_provider_uniq`.
+      sql: (tx) => {
+        const columns = new Set(
+          tx.all("PRAGMA table_info(model_credentials)").map(({ name }) => name),
+        );
+        const hasLegacyColumns =
+          columns.has("label") ||
+          columns.has("model_id") ||
+          columns.has("key_hint") ||
+          columns.has("verified_at");
+        if (!hasLegacyColumns) {
+          return `
+            CREATE INDEX IF NOT EXISTS model_credentials_env_idx
+              ON model_credentials(environment_id, updated_at DESC);
+            CREATE UNIQUE INDEX IF NOT EXISTS model_credentials_env_provider_uniq
+              ON model_credentials(environment_id, provider)
+              WHERE provider <> 'custom';
+          `;
+        }
+        return `
+          CREATE TABLE model_credentials_v8 (
+            id TEXT PRIMARY KEY,
+            environment_id TEXT NOT NULL,
+            provider TEXT NOT NULL,
+            mode TEXT NOT NULL,
+            base_url TEXT,
+            key_last4 TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'unverified',
+            checked_at INTEGER,
+            region TEXT,
+            protocol TEXT,
+            encrypted_key_json TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL
+          );
+
+          INSERT INTO model_credentials_v8 (
+            id, environment_id, provider, mode, base_url,
+            key_last4, status, checked_at, region, protocol,
+            encrypted_key_json, created_at, updated_at
+          )
+          SELECT
+            id, environment_id, provider, mode, base_url,
+            key_last4, status, checked_at, region, protocol,
+            encrypted_key_json, created_at, updated_at
+          FROM model_credentials;
+
+          DROP TABLE model_credentials;
+          ALTER TABLE model_credentials_v8 RENAME TO model_credentials;
+
+          CREATE INDEX IF NOT EXISTS model_credentials_env_idx
+            ON model_credentials(environment_id, updated_at DESC);
+          CREATE UNIQUE INDEX IF NOT EXISTS model_credentials_env_provider_uniq
+            ON model_credentials(environment_id, provider)
+            WHERE provider <> 'custom';
+        `;
+      },
+    },
   ],
 };

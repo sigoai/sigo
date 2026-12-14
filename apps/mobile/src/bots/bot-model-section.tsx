@@ -3,8 +3,8 @@ import {
   CODING_PLAN_SETUP,
   codingPlanTarget,
   findCuratedModel,
+  getCredentialDisplayName,
   getModelProvider,
-  getModelProviderLabel,
   getRecommendedModelId,
   type CliSubscriptionKind,
   type CodingPlanReadiness,
@@ -58,7 +58,7 @@ function formatShortDate(timestamp: number | null): string | null {
 }
 
 function isCredentialRejected(credential: ModelCredentialSummary): boolean {
-  return credential.status === "invalid_key" || credential.verifiedAt === null;
+  return credential.status === "invalid_key";
 }
 
 function isCredentialOutOfCredit(credential: ModelCredentialSummary): boolean {
@@ -66,8 +66,7 @@ function isCredentialOutOfCredit(credential: ModelCredentialSummary): boolean {
 }
 
 function credentialLast4(credential: ModelCredentialSummary): string {
-  if (credential.keyLast4) return credential.keyLast4;
-  return credential.keyHint.slice(-4);
+  return credential.keyLast4.trim();
 }
 
 function credentialStatusDisplay(credential: ModelCredentialSummary): {
@@ -75,30 +74,27 @@ function credentialStatusDisplay(credential: ModelCredentialSummary): {
   readonly text: string;
 } {
   const last4 = credentialLast4(credential);
+  const masked = last4 ? `••••${last4}` : "";
   if (isCredentialRejected(credential)) {
     return {
       toneClass: READINESS_DOT_CLASSES.danger,
-      text: `Key rejected · ••••${last4}`,
+      text: masked ? `Key rejected · ${masked}` : "Key rejected",
     };
   }
   if (isCredentialOutOfCredit(credential)) {
     return {
       toneClass: READINESS_DOT_CLASSES.attention,
-      text: `Out of credit · ••••${last4}`,
+      text: masked ? `Out of credit · ${masked}` : "Out of credit",
     };
   }
-  const verifiedDate = formatShortDate(credential.checkedAt ?? credential.verifiedAt);
+  const verifiedDate = formatShortDate(credential.checkedAt);
+  const parts: string[] = [];
+  if (masked) parts.push(`API key ${masked}`);
+  if (verifiedDate) parts.push(`verified ${verifiedDate}`);
   return {
     toneClass: READINESS_DOT_CLASSES.done,
-    text: verifiedDate ? `API key ••••${last4} · verified ${verifiedDate}` : `API key ••••${last4}`,
+    text: parts.length > 0 ? parts.join(" · ") : "Ready",
   };
-}
-
-function credentialDisplayName(credential: ModelCredentialSummary): string {
-  if (credential.provider === "custom") {
-    return credential.label || "Custom endpoint";
-  }
-  return getModelProviderLabel(credential.provider);
 }
 
 function ReadinessNote({ readiness }: { readonly readiness: ModelReadiness | BotModelReadiness }) {
@@ -259,12 +255,16 @@ export function BotModelSectionSurface({
           const rejected = isCredentialRejected(credential);
           const outOfCredit = isCredentialOutOfCredit(credential);
           const status = credentialStatusDisplay(credential);
-          const displayName = credentialDisplayName(credential);
+          const displayName = getCredentialDisplayName(credential);
           const providerDef = getModelProvider(credential.provider);
+          const fallbackSlotModelId = overview.botModels?.find(
+            (slot) => slot.brain.credentialId === credential.id && slot.brain.modelId.trim(),
+          )?.brain.modelId;
           const activeModelId =
             (on ? brain?.modelId : undefined) ||
-            credential.modelId ||
-            getRecommendedModelId(credential.provider);
+            getRecommendedModelId(credential.provider) ||
+            fallbackSlotModelId ||
+            "";
           const curatedModel = findCuratedModel(credential.provider, activeModelId);
           const activeModelLabel = curatedModel?.displayName ?? activeModelId;
           const showPicker = on && !rejected && providerDef.models.length > 0;
@@ -506,8 +506,15 @@ export function BotModelSection({
   }
 
   function selectCredential(credential: ModelCredentialSummary, modelId?: string) {
+    const fallbackSlotModelId = overview?.botModels?.find(
+      (slot) => slot.brain.credentialId === credential.id && slot.brain.modelId.trim(),
+    )?.brain.modelId;
     const chosenModelId =
-      modelId || credential.modelId || getRecommendedModelId(credential.provider);
+      modelId || getRecommendedModelId(credential.provider) || fallbackSlotModelId || "";
+    if (!chosenModelId) {
+      openAddProvider();
+      return;
+    }
     updateSlots.mutate({
       botId,
       brain: {

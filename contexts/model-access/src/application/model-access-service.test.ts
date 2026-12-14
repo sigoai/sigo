@@ -5,7 +5,11 @@ import { join } from "node:path";
 import { openNodeSqliteStore, runNamespaceMigrations } from "@sigo/sqlite-store";
 import { afterEach, describe, expect, it } from "vitest";
 
-import type { ConsolidatedWakeBatch, QuotaWindowState } from "../contract.ts";
+import {
+  getCredentialDisplayName,
+  type ConsolidatedWakeBatch,
+  type QuotaWindowState,
+} from "../contract.ts";
 import { BOTS_TABLE_STUB } from "../infrastructure/bots-table-stub.test-support.ts";
 import { MODEL_ACCESS_MIGRATIONS } from "../infrastructure/migrations.ts";
 import { createModelAccessService } from "./model-access-service.ts";
@@ -227,10 +231,8 @@ describe("ModelAccessService & QuotaWindowState anti-storm coalescing", () => {
     try {
       // Rejects HTTP custom endpoint.
       await expect(
-        service.upsertCredential({
-          label: "Bad HTTP",
-          provider: "custom",
-          mode: "custom_https",
+        service.connectCustomEndpoint({
+          protocol: "openai-completions",
           apiKey: "sk-1234567890",
           baseUrl: "http://api.example.com/v1",
           modelId: "m1",
@@ -238,16 +240,16 @@ describe("ModelAccessService & QuotaWindowState anti-storm coalescing", () => {
       ).rejects.toMatchObject({ error: { kind: "endpoint_rejected" } });
 
       // Accepts compliant HTTPS custom endpoint.
-      const saved = await service.upsertCredential({
-        label: "Custom Gateway",
-        provider: "custom",
-        mode: "custom_https",
+      const connected = await service.connectCustomEndpoint({
+        protocol: "openai-completions",
         apiKey: "sk-custom-secret-9999",
         baseUrl: "https://gateway.example.com/v1",
         modelId: "my-tool-model",
       });
-      expect(saved.keyHint).toBe("sk-c...9999");
-      expect(saved.verifiedAt).not.toBeNull();
+      const saved = connected.credential;
+      expect(saved.keyLast4).toBe("9999");
+      expect(saved.status).toBe("ok");
+      expect(saved.checkedAt).not.toBeNull();
 
       // A Bot's Routines follow its Bot model unless set on their own.
       const endpoint = {
@@ -796,7 +798,7 @@ describe("ModelAccessService.connectCredential real verification (SIGO-803)", ()
     }
   });
 
-  it("upsertCredential for BYOK also probes before saving (no unverified verifiedAt bypass)", async () => {
+  it("connectCredential probes before saving and never leaves half-saved credentials on failure", async () => {
     let calls = 0;
     const fixture = createFixture(async () => {
       calls += 1;
@@ -808,10 +810,8 @@ describe("ModelAccessService.connectCredential real verification (SIGO-803)", ()
 
     try {
       await expect(
-        fixture.service.upsertCredential({
-          label: "Anthropic",
+        fixture.service.connectCredential({
           provider: "anthropic",
-          mode: "byok_api",
           apiKey: "sk-ant-invalid-0000",
           modelId: "claude-sonnet-4-6",
         }),
@@ -897,14 +897,13 @@ describe("ModelAccessService.connectCredential real verification (SIGO-803)", ()
       });
       expect(service.botModelReadiness("bot-status-1").state).toBe("ready");
 
-      // Transition to invalid_key clears verifiedAt and marks Key rejected.
+      // Transition to invalid_key marks Key rejected.
       nowMs += 5_000;
       expect(service.updateCredentialStatus(credId, "invalid_key")).toBe(true);
       expect(readinessChanges).toBe(3);
       expect(service.listCredentials()[0]).toMatchObject({
         id: credId,
         status: "invalid_key",
-        verifiedAt: null,
         checkedAt: nowMs,
       });
       expect(service.botModelReadiness("bot-status-1")).toMatchObject({
@@ -912,14 +911,13 @@ describe("ModelAccessService.connectCredential real verification (SIGO-803)", ()
         fix: { kind: "replace_key", credentialId: credId },
       });
 
-      // Recovery from invalid_key back to ok restores verifiedAt and readiness.
+      // Recovery from invalid_key back to ok restores readiness.
       nowMs += 5_000;
       expect(service.updateCredentialStatus(credId, "ok")).toBe(true);
       expect(readinessChanges).toBe(4);
       expect(service.listCredentials()[0]).toMatchObject({
         id: credId,
         status: "ok",
-        verifiedAt: nowMs,
         checkedAt: nowMs,
       });
       expect(service.botModelReadiness("bot-status-1").state).toBe("ready");
@@ -974,7 +972,7 @@ describe("ModelAccessService.connectCredential real verification (SIGO-803)", ()
         checkedAt: 1_750_000_000_000,
       });
 
-      // Replace with valid key: atomically updates secret, keyLast4, keyHint, status, checkedAt.
+      // Replace with valid key: atomically updates secret, keyLast4, status, checkedAt.
       validKeys.add("sk-ant-new-key-9e8b");
       now += 60_000;
       const replaced = await fixture.service.replaceCredential({
@@ -988,7 +986,6 @@ describe("ModelAccessService.connectCredential real verification (SIGO-803)", ()
         keyLast4: "9e8b",
         status: "ok",
         checkedAt: now,
-        verifiedAt: now,
       });
       expect(fixture.service.readDecryptedSecret(credId)).toBe("sk-ant-new-key-9e8b");
     } finally {
@@ -1041,7 +1038,6 @@ describe("ModelAccessService.connectCredential real verification (SIGO-803)", ()
           id: credential.id,
           status: "invalid_key",
           checkedAt: now,
-          verifiedAt: null,
         },
       });
 
@@ -1069,7 +1065,6 @@ describe("ModelAccessService.connectCredential real verification (SIGO-803)", ()
           id: credential.id,
           status: "ok",
           checkedAt: now,
-          verifiedAt: now,
         },
       });
     } finally {
@@ -1440,13 +1435,12 @@ describe("Custom endpoint discovery, tool verification, and multi-endpoint stora
       expect(first.credential).toMatchObject({
         provider: "custom",
         mode: "custom_https",
-        label: "ollama.example.com",
         baseUrl: "https://ollama.example.com/v1",
         protocol: "openai-completions",
-        modelId: "qwen2.5-coder:32b",
         status: "ok",
         keyLast4: "",
       });
+      expect(getCredentialDisplayName(first.credential)).toBe("ollama.example.com");
       expect(first.slots?.brain).toMatchObject({
         mode: "custom_https",
         provider: "custom",
@@ -1466,15 +1460,29 @@ describe("Custom endpoint discovery, tool verification, and multi-endpoint stora
       expect(second.credential).toMatchObject({
         provider: "custom",
         mode: "custom_https",
-        label: "gateway.example.com:8443",
         baseUrl: "https://gateway.example.com:8443/v1",
         protocol: "anthropic-messages",
-        modelId: "claude-gw-sonnet",
         status: "ok",
         keyLast4: "9876",
       });
+      expect(getCredentialDisplayName(second.credential)).toBe("gateway.example.com:8443");
       expect(second.credential.id).not.toBe(first.credential.id);
       expect(fixture.service.listCredentials()).toHaveLength(2);
+
+      // Rechecking and replacing a custom endpoint works without credential.modelId (reads Bot slot).
+      const rechecked = await fixture.service.recheckCredential({
+        credentialId: first.credential.id,
+      });
+      expect(rechecked.ok).toBe(true);
+      expect(rechecked.credential.status).toBe("ok");
+
+      const replaced = await fixture.service.replaceCredential({
+        credentialId: second.credential.id,
+        apiKey: "sk-gw-key-4321",
+        modelId: "claude-gw-sonnet",
+      });
+      expect(replaced.credential.keyLast4).toBe("4321");
+      expect(replaced.credential.status).toBe("ok");
     } finally {
       fixture.close();
     }

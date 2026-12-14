@@ -45,8 +45,6 @@ export const MODEL_ACCESS_API_PATHS: {
   readonly recheckCredential: "/api/models/credentials/recheck";
   readonly disconnectCredential: "/api/models/credentials/disconnect";
   readonly getCredentialBalance: "/api/models/credentials/balance";
-  readonly upsertCredential: "/api/models/credentials/upsert";
-  readonly deleteCredential: "/api/models/credentials/delete";
   readonly updateSlots: "/api/models/slots/update";
   readonly getQuota: "/api/models/quota";
   readonly reportQuota: "/api/models/quota/report";
@@ -64,8 +62,6 @@ export const MODEL_ACCESS_API_PATHS: {
   recheckCredential: "/api/models/credentials/recheck",
   disconnectCredential: "/api/models/credentials/disconnect",
   getCredentialBalance: "/api/models/credentials/balance",
-  upsertCredential: "/api/models/credentials/upsert",
-  deleteCredential: "/api/models/credentials/delete",
   updateSlots: "/api/models/slots/update",
   getQuota: "/api/models/quota",
   reportQuota: "/api/models/quota/report",
@@ -207,18 +203,14 @@ export const normalizedModelErrorSchema: z.ZodType<NormalizedModelError> = z.obj
 export interface ModelCredentialSummary {
   readonly id: string;
   readonly environmentId: string;
-  readonly label: string;
   readonly provider: ByokProviderId;
   readonly mode: "byok_api" | "custom_https";
   readonly baseUrl?: string | undefined;
-  readonly modelId: string;
-  readonly keyHint: string;
   readonly keyLast4: string;
   readonly status: ModelCredentialStatus;
   readonly checkedAt: number | null;
   readonly region?: ProviderEndpointRegion | undefined;
   readonly protocol?: ModelProviderProtocol | undefined;
-  readonly verifiedAt: number | null;
   readonly createdAt: number;
   readonly updatedAt: number;
 }
@@ -226,18 +218,14 @@ export interface ModelCredentialSummary {
 export const modelCredentialSummarySchema: z.ZodType<ModelCredentialSummary> = z.object({
   id: z.string().min(1).max(128),
   environmentId: z.string().min(1).max(128),
-  label: z.string().min(1).max(120),
   provider: byokProviderIdSchema,
   mode: z.enum(["byok_api", "custom_https"]),
   baseUrl: z.string().url().max(2048).optional(),
-  modelId: z.string().min(1).max(200),
-  keyHint: z.string().min(1).max(40),
   keyLast4: z.string().max(16),
   status: modelCredentialStatusSchema,
   checkedAt: z.number().int().nullable(),
   region: providerEndpointRegionSchema.optional(),
   protocol: modelProviderProtocolSchema.optional(),
-  verifiedAt: z.number().int().nullable(),
   createdAt: z.number().int(),
   updatedAt: z.number().int(),
 });
@@ -783,62 +771,6 @@ export const credentialBalanceResultSchema: z.ZodType<CredentialBalanceResult> =
   formatted: z.string().max(64).optional(),
 });
 
-export interface UpsertModelCredentialRequest {
-  readonly id?: string | undefined;
-  readonly label: string;
-  readonly provider: ByokProviderId;
-  readonly mode: "byok_api" | "custom_https";
-  readonly apiKey: string;
-  readonly baseUrl?: string | undefined;
-  readonly modelId: string;
-  readonly region?: ProviderEndpointRegion | undefined;
-  readonly protocol?: ModelProviderProtocol | undefined;
-}
-
-export const upsertModelCredentialRequestSchema: z.ZodType<UpsertModelCredentialRequest> = z.object(
-  {
-    id: z.string().min(1).max(128).optional(),
-    label: z.string().trim().min(1).max(120),
-    provider: byokProviderIdSchema,
-    mode: z.enum(["byok_api", "custom_https"]),
-    apiKey: z.string().trim().min(1).max(4096),
-    baseUrl: z.string().trim().min(1).max(2048).optional(),
-    modelId: z.string().trim().min(1).max(200),
-    region: providerEndpointRegionSchema.optional(),
-    protocol: modelProviderProtocolSchema.optional(),
-  },
-);
-
-export interface UpsertModelCredentialResponse {
-  readonly credential: ModelCredentialSummary;
-}
-
-export const upsertModelCredentialResponseSchema: z.ZodType<UpsertModelCredentialResponse> =
-  z.object({
-    credential: modelCredentialSummarySchema,
-  });
-
-export interface DeleteModelCredentialRequest {
-  readonly credentialId: string;
-}
-
-export const deleteModelCredentialRequestSchema: z.ZodType<DeleteModelCredentialRequest> = z.object(
-  {
-    credentialId: z.string().min(1).max(128),
-  },
-);
-
-export interface DeleteModelCredentialResponse {
-  readonly deleted: true;
-  readonly credentialId: string;
-}
-
-export const deleteModelCredentialResponseSchema: z.ZodType<DeleteModelCredentialResponse> =
-  z.object({
-    deleted: z.literal(true),
-    credentialId: z.string().min(1).max(128),
-  });
-
 /**
  * Save a Bot's model selection. A selection that is not ready is still saved; its readiness then
  * shows the fix. Without a saved selection, `brain` is required and `routineCheap` follows it.
@@ -919,16 +851,22 @@ export const clearQuotaResponseSchema: z.ZodType<ClearQuotaResponse> = z.object(
 
 // ---- Pure Helpers ----
 
-/** Return a safe non-secret hint for an API key without leaking its middle characters. */
-export function maskApiKey(rawKey: string): string {
-  const trimmed = rawKey.trim();
-  if (trimmed.length === 0) return "none";
-  if (trimmed.length <= 8) {
-    return `${trimmed.slice(0, 2)}...${trimmed.slice(-2)}`;
+/** Derive the user-facing display name for a stored credential (provider name, or host for custom endpoints). */
+export function getCredentialDisplayName(
+  credential: Pick<ModelCredentialSummary, "provider" | "baseUrl">,
+): string {
+  if (credential.provider !== "custom") {
+    return getModelProviderLabel(credential.provider);
   }
-  const prefix = trimmed.slice(0, Math.min(4, trimmed.length - 4));
-  const suffix = trimmed.slice(-4);
-  return `${prefix}...${suffix}`;
+  if (credential.baseUrl) {
+    try {
+      const host = new URL(credential.baseUrl).host;
+      if (host.length > 0) return host;
+    } catch {
+      // Fall back to the canonical provider label when a custom base URL cannot be parsed.
+    }
+  }
+  return getModelProviderLabel("custom");
 }
 
 /** Return the last four characters of an API key (or the full trimmed value when shorter). */

@@ -50,15 +50,11 @@ function selected(brain: ModelSlotTarget): ModelSlotConfig {
 const anthropicKey: ModelCredentialSummary = {
   id: "cred-1",
   environmentId: "env-1",
-  label: "Work key",
   provider: "anthropic",
   mode: "byok_api",
-  modelId: "claude-sonnet-4-5",
-  keyHint: "sk-a...1234",
   keyLast4: "1234",
   status: "ok",
   checkedAt: 10,
-  verifiedAt: 10,
   createdAt: 1,
   updatedAt: 1,
 };
@@ -171,7 +167,10 @@ describe("Model readiness of a Bot model (ADR-0057, decision 0122)", () => {
       credentialId: "cred-1",
     };
     const readiness = botModelReadiness(
-      input({ selection: selected(target), credentials: [{ ...anthropicKey, verifiedAt: null }] }),
+      input({
+        selection: selected(target),
+        credentials: [{ ...anthropicKey, status: "invalid_key" }],
+      }),
     );
     expect(readiness).toEqual({
       state: "credential_rejected",

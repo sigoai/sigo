@@ -66,9 +66,6 @@ function buildModelsForCredential(
       maxTokens: curated.maxTokens,
     });
   }
-  if (summary.modelId.trim()) {
-    add({ id: summary.modelId });
-  }
   for (const slotModelId of slotModelIds ?? []) {
     add({ id: slotModelId });
   }
@@ -96,9 +93,12 @@ export function syncCredentialsIntoBrainRegistry(
   const activeIds = new Set<string>();
   for (const { summary, apiKey } of modelAccess.listDecryptedCredentials()) {
     const providerId = providerIdForCredential(summary.id);
-    activeIds.add(providerId);
     const protocol = effectiveProtocolForCredential(summary);
     const models = buildModelsForCredential(summary, slotModelsByCredential.get(summary.id));
+    // Custom endpoints without any Bot slot referencing them yet have no curated models to register;
+    // selecting the endpoint on a Bot slot re-runs syncCredentialsIntoBrainRegistry via onCredentialsChanged.
+    if (models.length === 0) continue;
+    activeIds.add(providerId);
     const overrideBaseUrl =
       summary.provider !== "custom" ? providerBaseUrls?.[summary.provider] : undefined;
     const endpointBaseUrl =
@@ -210,7 +210,7 @@ export function recoverCredentialFromTurnSuccess(
   if (record.status !== "done") return;
   const credential = findCredentialForSlot(modelAccess, record.botId, record.modelSlot);
   if (!credential) return;
-  if (credential.status !== "ok" || credential.verifiedAt === null) {
+  if (credential.status !== "ok") {
     modelAccess.updateCredentialStatus(credential.id, "ok", record.finishedAt);
   }
 }

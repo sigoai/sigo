@@ -64,16 +64,12 @@ const SAMPLE_PLANS: readonly CodingPlanReadiness[] = [
 const SAMPLE_CONNECTED_CREDENTIAL: ModelCredentialSummary = {
   id: "cred_anth_gallery",
   environmentId: "env_local",
-  label: "Anthropic",
   provider: "anthropic",
   mode: "byok_api",
-  modelId: "claude-sonnet-4-6",
-  keyHint: "••••4f2a",
   keyLast4: "4f2a",
   status: "ok",
   checkedAt: SAMPLE_CHECKED_AT,
   protocol: "anthropic-messages",
-  verifiedAt: SAMPLE_CHECKED_AT,
   createdAt: SAMPLE_CHECKED_AT,
   updatedAt: SAMPLE_CHECKED_AT,
 };

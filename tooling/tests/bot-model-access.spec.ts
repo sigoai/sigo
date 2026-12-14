@@ -48,8 +48,8 @@ const RETIRED_COPY = [
   "Add custom endpoint",
 ];
 
-test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-804)", () => {
-  test.setTimeout(90_000);
+test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-804, SIGO-810)", () => {
+  test.setTimeout(120_000);
 
   test("readiness follows an external install, a used-up limit, and saved API keys", async ({
     page,
@@ -64,6 +64,7 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
     }
 
     const validAnthropicKey = "sk-ant-playwright-secret-99887766";
+    const replacementAnthropicKey = "sk-ant-playwright-rotated-55443322";
     const badAnthropicKey = "sk-ant-playwright-wrong-0000";
     const core = await startCore(join(root, "core"), "model-e2e");
     let fakeAnthropic: FakeModelProvider | undefined;
@@ -208,9 +209,16 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
       await designShot(page, "keyReady");
 
       const overviewText = await (await owner("/api/models/overview", {})).text();
-      expect(overviewText).toContain("Anthropic");
-      expect(overviewText).toContain("7766");
+      expect(overviewText).toContain('"provider":"anthropic"');
+      expect(overviewText).toContain('"keyLast4":"7766"');
       expect(overviewText).not.toContain(validAnthropicKey);
+      const parsedOverview = z
+        .object({ credentials: z.array(z.record(z.string(), z.unknown())) })
+        .parse(JSON.parse(overviewText));
+      expect(parsedOverview.credentials[0]).not.toHaveProperty("modelId");
+      expect(parsedOverview.credentials[0]).not.toHaveProperty("label");
+      expect(parsedOverview.credentials[0]).not.toHaveProperty("verifiedAt");
+      expect(parsedOverview.credentials[0]).not.toHaveProperty("keyHint");
 
       // 6c. Send a real message to Nova and verify it answers via the recommended Anthropic model.
       await page.locator('[data-slot="bot-header-capsule"]').click();
@@ -248,11 +256,84 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
         fakeAnthropic.requests.some((req) => !req.isProbe && req.model === "claude-opus-4-6"),
       ).toBe(true);
 
-      // 7. Custom endpoints on host daemon must still enforce public HTTPS (SSRF guard).
-      const plainHttpRes = await owner("/api/models/credentials/upsert", {
-        label: "Bad Plain HTTP",
-        provider: "custom",
-        mode: "custom_https",
+      // 6e. Runtime key revocation -> 401 marks Key rejected -> repair card Replace key -> recovers & answers.
+      fakeAnthropic.setValidApiKeys([replacementAnthropicKey]);
+      await composer.fill("Ping after revocation");
+      await composer.press("Enter");
+
+      const headerStatus = page.locator('[data-slot="bot-header-readiness"]');
+      await expect(headerStatus).toHaveText("Key rejected", { timeout: 20_000 });
+      const fixCard = page.locator('[data-slot="bot-model-fix-card"]');
+      await expect(fixCard).toBeVisible();
+      await expect(fixCard).toContainText("Anthropic rejected Nova's API key");
+
+      await fixCard.getByRole("button", { name: "Replace key" }).click();
+      await expect(addDialog).toBeVisible();
+      await expect(addDialog.getByRole("heading", { name: "Replace Anthropic key" })).toBeVisible();
+      await addDialog.getByLabel("New API key").fill(replacementAnthropicKey);
+      await addDialog.locator('[data-slot="add-provider-submit"]').click();
+      await expect(addDialog.locator('[data-slot="add-provider-manage"]')).toBeVisible({
+        timeout: 15_000,
+      });
+      await expect(addDialog).toContainText("••••3322");
+      await addDialog.getByRole("button", { name: "Close" }).click();
+      await expect(addDialog).toBeHidden();
+      await expect(headerStatus).toHaveCount(0);
+      await expect(fixCard).toHaveCount(0);
+
+      fakeAnthropic.setReplyText(({ model }) => `Anthropic recovered reply from ${model}`);
+      await composer.fill("Ping after replace");
+      await composer.press("Enter");
+      await expect(page.getByText("Anthropic recovered reply from claude-opus-4-6")).toBeVisible({
+        timeout: 20_000,
+      });
+
+      // 6f. Disconnect Anthropic via Settings > Models, switching Nova back to Codex atomically.
+      const modelsUrl = new URL(localEnv.href);
+      modelsUrl.searchParams.set("settings", "models");
+      await page.goto(modelsUrl.href, { waitUntil: "domcontentloaded" });
+      const modelsPage = page.locator('[data-slot="models-settings-page"]');
+      await expect(modelsPage).toBeVisible({ timeout: 15_000 });
+      const anthModelsRow = modelsPage.locator(
+        '[data-slot="models-provider-row"][data-provider-id="anthropic"]',
+      );
+      await expect(anthModelsRow).toBeVisible({ timeout: 15_000 });
+      await expect(anthModelsRow).toContainText("Used by Nova");
+      await anthModelsRow.locator('[data-slot="models-provider-row-trigger"]').click();
+      await expect(addDialog.locator('[data-slot="add-provider-manage"]')).toBeVisible();
+      await addDialog.locator('[data-slot="add-provider-disconnect-trigger"]').click();
+      await expect(addDialog.getByRole("heading", { name: "Disconnect Anthropic?" })).toBeVisible();
+      await expect(addDialog).toContainText("Nova uses it; choose what it thinks with instead.");
+      await expect(
+        addDialog.locator('[data-slot="add-provider-replacement-picker"]'),
+      ).toContainText("Codex · coding plan");
+      await addDialog.locator('[data-slot="add-provider-disconnect-confirm"]').click();
+      await expect(addDialog).toBeHidden({ timeout: 15_000 });
+      await expect(anthModelsRow).toHaveCount(0);
+
+      const botId = z
+        .object({ bots: z.array(z.object({ id: z.string() })).length(1) })
+        .parse(await (await owner("/api/bots", {})).json()).bots[0]?.id;
+      const afterDisconnect = z
+        .object({
+          credentials: z.array(z.unknown()),
+          botModel: z.object({
+            brain: z.object({ mode: z.string(), cliKind: z.string().optional() }),
+          }),
+        })
+        .parse(await (await owner("/api/models/overview", { botId })).json());
+      expect(afterDisconnect.credentials).toHaveLength(0);
+      expect(afterDisconnect.botModel.brain).toMatchObject({
+        mode: "subscription_cli",
+        cliKind: "codex",
+      });
+
+      // 7. Legacy credential write routes are removed and custom endpoints enforce public HTTPS (SSRF guard).
+      expect((await owner("/api/models/credentials/upsert", {})).status).toBe(404);
+      expect((await owner("/api/models/credentials/delete", {})).status).toBe(404);
+
+      const plainHttpRes = await owner("/api/models/credentials/connect-custom", {
+        protocol: "openai-completions",
         baseUrl: "http://api.example.com/v1",
         modelId: "gpt-4o-mini",
         apiKey: "sk-custom-test-1234",
@@ -260,10 +341,8 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
       expect(plainHttpRes.status).toBe(400);
       expect(await plainHttpRes.text()).toContain("HTTPS");
 
-      const loopbackRes = await owner("/api/models/credentials/upsert", {
-        label: "Bad Loopback",
-        provider: "custom",
-        mode: "custom_https",
+      const loopbackRes = await owner("/api/models/credentials/connect-custom", {
+        protocol: "openai-completions",
         baseUrl: "https://127.0.0.1:8443/v1",
         modelId: "gpt-4o-mini",
         apiKey: "sk-custom-test-1234",

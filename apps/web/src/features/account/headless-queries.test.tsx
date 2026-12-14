@@ -95,10 +95,12 @@ describe("Bot settings public queries", () => {
       read: (client: QueryClient, key: string, postJson: () => Promise<unknown>) =>
         client.fetchQuery(modelAccessOverviewQueryOptions(key, { postJson }, bot)),
       useWrite(postJson: () => Promise<unknown>) {
-        const { mutateAsync } = useModelAccessMutations(environment, { postJson }).deleteCredential;
-        return () => mutateAsync("credential-1");
+        const { mutateAsync } = useModelAccessMutations(environment, {
+          postJson,
+        }).disconnectCredential;
+        return () => mutateAsync({ credentialId: "credential-1" });
       },
-      response: { deleted: true, credentialId: "credential-1" },
+      response: { deleted: true, credentialId: "credential-1", updatedBotIds: [] },
       data: {
         environmentId: "same-id",
         credentials: [],

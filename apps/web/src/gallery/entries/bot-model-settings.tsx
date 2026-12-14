@@ -66,16 +66,12 @@ const AGY_NOT_FOUND = plan("antigravity", "Antigravity", {
 const ANTHROPIC_OK: ModelCredentialSummary = {
   id: "cred_anth_gallery",
   environmentId: "env_cloud",
-  label: "Anthropic",
   provider: "anthropic",
   mode: "byok_api",
-  modelId: "claude-sonnet-4-6",
-  keyHint: "sk-a...4f2a",
   keyLast4: "4f2a",
   status: "ok",
   checkedAt: VERIFIED_DEC_12,
   protocol: "anthropic-messages",
-  verifiedAt: VERIFIED_DEC_12,
   createdAt: 1,
   updatedAt: 1,
 };
@@ -83,7 +79,6 @@ const ANTHROPIC_OK: ModelCredentialSummary = {
 const ANTHROPIC_REJECTED: ModelCredentialSummary = {
   ...ANTHROPIC_OK,
   status: "invalid_key",
-  verifiedAt: null,
   checkedAt: null,
 };
 

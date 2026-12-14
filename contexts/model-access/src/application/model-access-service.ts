@@ -35,7 +35,6 @@ import {
   type ReplaceModelCredentialRequest,
   type ReplaceModelCredentialResponse,
   type UpdateModelSlotsRequest,
-  type UpsertModelCredentialRequest,
 } from "../contract.ts";
 import { resolveBotModel, type BotModelResolution } from "../domain/bot-model-resolution.ts";
 import type { HostLookupFn } from "../domain/endpoint-guard.ts";
@@ -46,7 +45,6 @@ import {
   discoverCustomEndpointModels,
   probeCustomEndpoint,
 } from "../infrastructure/custom-discovery.ts";
-import { probeCustomOpenAiEndpoint } from "../infrastructure/endpoint-probe.ts";
 import { loadOrCreateMasterKey } from "../infrastructure/envelope-crypto.ts";
 import {
   probeHostRuntimes,
@@ -173,8 +171,6 @@ export interface ModelAccessService {
   ): DisconnectModelCredentialResponse;
   /** Live on-demand remaining balance query for OpenRouter, DeepSeek, or Kimi (never persisted). */
   getCredentialBalance(request: GetCredentialBalanceRequest): Promise<CredentialBalanceResult>;
-  upsertCredential(request: UpsertModelCredentialRequest): Promise<ModelCredentialSummary>;
-  deleteCredential(credentialId: string): boolean;
 
   /** The Bot's saved model selection, or `undefined` when it has none. */
   getBotModel(botId: string): ModelSlotConfig | undefined;
@@ -245,6 +241,18 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
       credentials: store.listCredentials(),
       quotaWindows: store.listQuotaWindows(),
     });
+  }
+
+  function findSlotModelIdForCredential(credentialId: string): string | undefined {
+    for (const config of store.listBotModels()) {
+      if (config.brain.credentialId === credentialId && config.brain.modelId.trim()) {
+        return config.brain.modelId.trim();
+      }
+      if (config.routineCheap.credentialId === credentialId && config.routineCheap.modelId.trim()) {
+        return config.routineCheap.modelId.trim();
+      }
+    }
+    return undefined;
   }
 
   /** Concurrent callers (Bot runtime load, the Create menu) share one login shell probe. */
@@ -351,21 +359,18 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
         throw new ModelAccessError(probe.error);
       }
 
-      const verifiedAt = clock();
+      const checkedAt = clock();
       let saved: ModelCredentialSummary;
       try {
-        saved = store.upsertCredential({
-          label: providerDef.displayName,
+        saved = store.saveCredential({
           provider: request.provider,
           mode: "byok_api",
           apiKey: request.apiKey,
-          modelId: probe.modelId,
           status: "ok",
-          checkedAt: verifiedAt,
+          checkedAt,
           ...(probe.region !== undefined && { region: probe.region }),
           protocol: providerDef.protocol,
-          verifiedAt,
-          now: verifiedAt,
+          now: checkedAt,
         });
       } catch (error: unknown) {
         if (error instanceof Error && /UNIQUE constraint failed/i.test(error.message)) {
@@ -394,7 +399,7 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
           botId: request.botId,
           brain,
           ...(routineCheap !== undefined && { routineCheap }),
-          now: verifiedAt,
+          now: checkedAt,
         });
         readiness = readinessOf(request.botId);
       }
@@ -450,19 +455,16 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
         throw new ModelAccessError(probe.error);
       }
 
-      const verifiedAt = clock();
-      const saved = store.upsertCredential({
-        label: probe.displayName,
+      const checkedAt = clock();
+      const saved = store.saveCredential({
         provider: "custom",
         mode: "custom_https",
         apiKey,
         baseUrl: probe.normalizedUrl,
-        modelId: request.modelId,
         status: "ok",
-        checkedAt: verifiedAt,
+        checkedAt,
         protocol: request.protocol,
-        verifiedAt,
-        now: verifiedAt,
+        now: checkedAt,
       });
 
       let slots: ModelSlotConfig | undefined;
@@ -479,7 +481,7 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
           botId: request.botId,
           brain,
           ...(routineCheap !== undefined && { routineCheap }),
-          now: verifiedAt,
+          now: checkedAt,
         });
         readiness = readinessOf(request.botId);
       }
@@ -507,7 +509,7 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
         });
       }
 
-      let resolvedRegion = existing.region;
+      let resolvedRegion: ProviderEndpointRegion | undefined = existing.region;
       if (existing.provider === "custom" || existing.baseUrl) {
         if (!existing.baseUrl) {
           throw new ModelAccessError({
@@ -518,10 +520,36 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
             billingMode: existing.mode,
           });
         }
-        const probe = await probeCustomOpenAiEndpoint({
+        const protocol = existing.protocol ?? "openai-completions";
+        let probeModelId = request.modelId?.trim() || findSlotModelIdForCredential(existing.id);
+        if (!probeModelId) {
+          const discovered = await discoverCustomEndpointModels({
+            baseUrl: existing.baseUrl,
+            protocol,
+            apiKey: request.apiKey,
+            ...(options.fetchFn !== undefined && { fetchFn: options.fetchFn }),
+            ...(options.lookupHost !== undefined && { lookupHost: options.lookupHost }),
+            ...(options.allowLoopbackForTests !== undefined && {
+              allowLoopbackForTests: options.allowLoopbackForTests,
+            }),
+          });
+          if (!discovered.ok) throw new ModelAccessError(discovered.error);
+          probeModelId = discovered.models[0];
+        }
+        if (!probeModelId) {
+          throw new ModelAccessError({
+            kind: "invalid_request",
+            code: "model_unavailable",
+            message: "No model was found on this custom endpoint to verify the key.",
+            retryable: false,
+            billingMode: existing.mode,
+          });
+        }
+        const probe = await probeCustomEndpoint({
           baseUrl: existing.baseUrl,
+          protocol,
           apiKey: request.apiKey,
-          modelId: request.modelId?.trim() || existing.modelId,
+          modelId: probeModelId,
           ...(options.fetchFn !== undefined && { fetchFn: options.fetchFn }),
           ...(options.lookupHost !== undefined && { lookupHost: options.lookupHost }),
           ...(options.allowLoopbackForTests !== undefined && {
@@ -535,7 +563,7 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
         const probe = await probeModelProvider({
           provider: existing.provider,
           apiKey: request.apiKey,
-          modelId: request.modelId?.trim() || existing.modelId || providerDef.recommendedModel,
+          modelId: request.modelId?.trim() || providerDef.recommendedModel,
           ...(options.fetchFn !== undefined && { fetchFn: options.fetchFn }),
           ...(baseUrlOverride !== undefined && { baseUrlOverride }),
         });
@@ -549,7 +577,6 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
         apiKey: request.apiKey,
         status: "ok",
         checkedAt: now,
-        verifiedAt: now,
         ...(resolvedRegion !== undefined && { region: resolvedRegion }),
         now,
       });
@@ -589,24 +616,52 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
         if (!existing.baseUrl) {
           errorCode = "network_error";
         } else {
-          const probe = await probeCustomOpenAiEndpoint({
-            baseUrl: existing.baseUrl,
-            apiKey,
-            modelId: existing.modelId,
-            ...(options.fetchFn !== undefined && { fetchFn: options.fetchFn }),
-            ...(options.lookupHost !== undefined && { lookupHost: options.lookupHost }),
-            ...(options.allowLoopbackForTests !== undefined && {
-              allowLoopbackForTests: options.allowLoopbackForTests,
-            }),
-          });
-          probeOk = probe.ok;
-          if (!probe.ok) {
-            errorCode =
-              probe.error.kind === "auth_failed"
-                ? "invalid_key"
-                : probe.error.kind === "tool_probe_failed"
-                  ? "tool_unsupported"
-                  : "network_error";
+          const protocol = existing.protocol ?? "openai-completions";
+          let probeModelId = findSlotModelIdForCredential(existing.id);
+          if (!probeModelId) {
+            const discovered = await discoverCustomEndpointModels({
+              baseUrl: existing.baseUrl,
+              protocol,
+              ...(apiKey.length > 0 && { apiKey }),
+              ...(options.fetchFn !== undefined && { fetchFn: options.fetchFn }),
+              ...(options.lookupHost !== undefined && { lookupHost: options.lookupHost }),
+              ...(options.allowLoopbackForTests !== undefined && {
+                allowLoopbackForTests: options.allowLoopbackForTests,
+              }),
+            });
+            if (discovered.ok) {
+              probeModelId = discovered.models[0];
+            } else {
+              errorCode = discovered.error.kind === "auth_failed" ? "invalid_key" : "network_error";
+            }
+          }
+          if (probeModelId) {
+            const probe = await probeCustomEndpoint({
+              baseUrl: existing.baseUrl,
+              protocol,
+              ...(apiKey.length > 0 && { apiKey }),
+              modelId: probeModelId,
+              ...(options.fetchFn !== undefined && { fetchFn: options.fetchFn }),
+              ...(options.lookupHost !== undefined && { lookupHost: options.lookupHost }),
+              ...(options.allowLoopbackForTests !== undefined && {
+                allowLoopbackForTests: options.allowLoopbackForTests,
+              }),
+            });
+            probeOk = probe.ok;
+            if (!probe.ok) {
+              errorCode =
+                probe.error.kind === "auth_failed"
+                  ? "invalid_key"
+                  : probe.error.kind === "billing_disabled"
+                    ? "out_of_credit"
+                    : probe.error.kind === "rate_limited"
+                      ? "rate_limited"
+                      : probe.error.kind === "tool_probe_failed"
+                        ? "tool_unsupported"
+                        : "network_error";
+            }
+          } else if (errorCode === undefined) {
+            errorCode = "model_unavailable";
           }
         }
       } else {
@@ -615,7 +670,7 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
         const probe = await probeModelProvider({
           provider: existing.provider,
           apiKey,
-          modelId: existing.modelId || providerDef.recommendedModel,
+          modelId: providerDef.recommendedModel,
           ...(options.fetchFn !== undefined && { fetchFn: options.fetchFn }),
           ...(baseUrlOverride !== undefined && { baseUrlOverride }),
         });
@@ -635,13 +690,11 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
           : errorCode === "out_of_credit"
             ? "out_of_credit"
             : existing.status;
-      const nextVerifiedAt = probeOk ? now : errorCode === "invalid_key" ? null : undefined;
 
       const updated = store.updateCredentialCheckStatus({
         id: existing.id,
         status: nextStatus,
         checkedAt: now,
-        ...(nextVerifiedAt !== undefined && { verifiedAt: nextVerifiedAt }),
         ...(resolvedRegion !== undefined && { region: resolvedRegion }),
         now,
       });
@@ -733,125 +786,6 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
         ...(baseUrlOverride !== undefined && { baseUrlOverride }),
       });
     },
-    async upsertCredential(request: UpsertModelCredentialRequest): Promise<ModelCredentialSummary> {
-      const now = clock();
-      let normalizedBaseUrl = request.baseUrl;
-      let resolvedRegion: ProviderEndpointRegion | undefined = request.region;
-      let resolvedProtocol = request.protocol;
-      let verifiedAt: number | null = null;
-
-      if (request.mode === "custom_https") {
-        if (!request.baseUrl) {
-          throw new ModelAccessError({
-            kind: "invalid_request",
-            code: "base_url_required",
-            message: "Custom HTTPS endpoints require a base URL.",
-            retryable: false,
-            billingMode: "custom_https",
-          });
-        }
-        const probe = await probeCustomOpenAiEndpoint({
-          baseUrl: request.baseUrl,
-          apiKey: request.apiKey,
-          modelId: request.modelId,
-          ...(options.fetchFn !== undefined && { fetchFn: options.fetchFn }),
-          ...(options.lookupHost !== undefined && { lookupHost: options.lookupHost }),
-          ...(options.allowLoopbackForTests !== undefined && {
-            allowLoopbackForTests: options.allowLoopbackForTests,
-          }),
-        });
-        if (!probe.ok) {
-          throw new ModelAccessError(probe.error);
-        }
-        normalizedBaseUrl = probe.normalizedUrl;
-        verifiedAt = clock();
-      } else if (request.baseUrl) {
-        // Optional custom base URL on BYOK still goes through SSRF/HTTPS validation.
-        const probe = await probeCustomOpenAiEndpoint({
-          baseUrl: request.baseUrl,
-          apiKey: request.apiKey,
-          modelId: request.modelId,
-          ...(options.fetchFn !== undefined && { fetchFn: options.fetchFn }),
-          ...(options.lookupHost !== undefined && { lookupHost: options.lookupHost }),
-          ...(options.allowLoopbackForTests !== undefined && {
-            allowLoopbackForTests: options.allowLoopbackForTests,
-          }),
-        });
-        if (!probe.ok) {
-          throw new ModelAccessError(probe.error);
-        }
-        normalizedBaseUrl = probe.normalizedUrl;
-        verifiedAt = clock();
-      } else {
-        if (request.provider === "custom") {
-          throw new ModelAccessError({
-            kind: "invalid_request",
-            code: "base_url_required",
-            message: "Custom endpoints require a base URL.",
-            retryable: false,
-            billingMode: request.mode,
-          });
-        }
-        const providerDef = getModelProvider(request.provider);
-        const baseUrlOverride = options.providerBaseUrls?.[request.provider];
-        const probe = await probeModelProvider({
-          provider: request.provider,
-          apiKey: request.apiKey,
-          modelId: request.modelId || providerDef.recommendedModel,
-          ...(options.fetchFn !== undefined && { fetchFn: options.fetchFn }),
-          ...(baseUrlOverride !== undefined && { baseUrlOverride }),
-        });
-        if (!probe.ok) {
-          throw new ModelAccessError(probe.error);
-        }
-        resolvedRegion = probe.region ?? request.region;
-        resolvedProtocol = request.protocol ?? providerDef.protocol;
-        verifiedAt = clock();
-      }
-
-      let saved: ModelCredentialSummary;
-      try {
-        saved = store.upsertCredential({
-          ...(request.id !== undefined && { id: request.id }),
-          label: request.label,
-          provider: request.provider,
-          mode: request.mode,
-          apiKey: request.apiKey,
-          ...(normalizedBaseUrl !== undefined && { baseUrl: normalizedBaseUrl }),
-          modelId: request.modelId,
-          status: "ok",
-          checkedAt: verifiedAt,
-          ...(resolvedRegion !== undefined && { region: resolvedRegion }),
-          ...(resolvedProtocol !== undefined && { protocol: resolvedProtocol }),
-          verifiedAt,
-          now,
-        });
-      } catch (error: unknown) {
-        if (error instanceof Error && /UNIQUE constraint failed/i.test(error.message)) {
-          throw new ModelAccessError({
-            kind: "invalid_request",
-            code: "provider_already_connected",
-            message: `A credential for "${request.provider}" is already connected on this computer.`,
-            retryable: false,
-            billingMode: request.mode,
-          });
-        }
-        throw error;
-      }
-      options.onCredentialsChanged?.();
-      readinessInputsChanged();
-      return saved;
-    },
-
-    deleteCredential(credentialId: string): boolean {
-      const deleted = store.deleteCredential(credentialId);
-      if (deleted) {
-        options.onCredentialsChanged?.();
-        readinessInputsChanged();
-      }
-      return deleted;
-    },
-
     botModelReadiness: readinessOf,
 
     updateCredentialStatus(

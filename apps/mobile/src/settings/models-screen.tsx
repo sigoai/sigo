@@ -6,8 +6,8 @@ import {
   CODING_PLAN_SETUP,
   botIdsUsingCodingPlan,
   botIdsUsingCredential,
+  getCredentialDisplayName,
   getModelProvider,
-  getModelProviderLabel,
   type CliSubscriptionKind,
   type CodingPlanReadiness,
   type CredentialBalanceResult,
@@ -71,18 +71,10 @@ export function summarizeModelsOverviews(
   for (const overview of overviews) {
     if (!overview) continue;
     for (const credential of overview.credentials) {
-      if (
-        credential.status === "invalid_key" ||
-        credential.status === "out_of_credit" ||
-        credential.verifiedAt === null
-      ) {
+      if (credential.status === "invalid_key" || credential.status === "out_of_credit") {
         hasAttention = true;
       } else {
-        readyLabels.push(
-          credential.provider === "custom"
-            ? credential.label || "Custom endpoint"
-            : getModelProviderLabel(credential.provider),
-        );
+        readyLabels.push(getCredentialDisplayName(credential));
       }
     }
     for (const plan of overview.codingPlans) {
@@ -134,8 +126,7 @@ function formatComputerHeaderName(computer: Computer): string {
 }
 
 function maskedKey(credential: ModelCredentialSummary): string {
-  if (credential.keyLast4) return `••••${credential.keyLast4}`;
-  return credential.keyHint;
+  return credential.keyLast4 ? `••••${credential.keyLast4}` : "";
 }
 
 function buildRowsForComputer(input: {
@@ -183,10 +174,7 @@ function buildRowsForComputer(input: {
 
   for (const credential of overview.credentials) {
     const providerDef = getModelProvider(credential.provider);
-    const displayName =
-      credential.provider === "custom"
-        ? credential.label || "Custom endpoint"
-        : providerDef.displayName;
+    const displayName = getCredentialDisplayName(credential);
     const usedIds = botIdsUsingCredential(overview.botModels, credential.id);
     const usedNames = usedIds.map((id) => botNameById.get(id) ?? id);
     const balance = balanceByCredentialId.get(credential.id);
@@ -196,8 +184,8 @@ function buildRowsForComputer(input: {
     let tone: ModelsProviderRowView["tone"];
     let action: ModelsProviderRowAction | undefined;
 
-    if (credential.status === "invalid_key" || credential.verifiedAt === null) {
-      statusLabel = `Key rejected · ${masked}`;
+    if (credential.status === "invalid_key") {
+      statusLabel = masked ? `Key rejected · ${masked}` : "Key rejected";
       tone = "danger";
       action = {
         kind: "replace_key",
@@ -206,7 +194,7 @@ function buildRowsForComputer(input: {
         primary: true,
       };
     } else if (credential.status === "out_of_credit") {
-      statusLabel = `Out of credit · ${masked}`;
+      statusLabel = masked ? `Out of credit · ${masked}` : "Out of credit";
       tone = "attention";
       if (providerDef.usageUrl) {
         action = {
@@ -221,10 +209,10 @@ function buildRowsForComputer(input: {
       tone = "done";
       const middle =
         balance?.status === "available" && balance.formatted ? balance.formatted : masked;
-      statusLabel =
-        usedNames.length > 0
-          ? `Working · ${middle} · ${usedNames.join(", ")}`
-          : `Working · ${middle}`;
+      const parts = ["Working"];
+      if (middle) parts.push(middle);
+      if (usedNames.length > 0) parts.push(usedNames.join(", "));
+      statusLabel = parts.join(" · ");
     }
 
     rows.push({
@@ -290,7 +278,6 @@ export function ModelsScreen({
       if (
         credential.status !== "invalid_key" &&
         credential.status !== "out_of_credit" &&
-        credential.verifiedAt !== null &&
         getModelProvider(credential.provider).supportsBalance
       ) {
         balanceTargets.push({ environmentId: computer.id, credential });

@@ -10,16 +10,12 @@ import { ModelsSettingsPageView, type ModelsComputerSectionView } from "./models
 const SAMPLE_CREDENTIAL: ModelCredentialSummary = {
   id: "cred_anth",
   environmentId: "env_local",
-  label: "Anthropic",
   provider: "anthropic",
   mode: "byok_api",
-  modelId: "claude-sonnet-4-6",
-  keyHint: "sk-a...4f2a",
   keyLast4: "4f2a",
   status: "ok",
   checkedAt: 1_750_000_000_000,
   protocol: "anthropic-messages",
-  verifiedAt: 1_750_000_000_000,
   createdAt: 1_750_000_000_000,
   updatedAt: 1_750_000_000_000,
 };

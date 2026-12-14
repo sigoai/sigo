@@ -369,7 +369,7 @@ export function addProviderFlowReducer(
           errorCode: null,
           credentialId: action.credential.id,
           connectedCredential: action.credential,
-          selectedModelId: action.modelId ?? state.selectedModelId ?? action.credential.modelId,
+          selectedModelId: action.modelId ?? state.selectedModelId,
           pickingFallbackModel: false,
         };
       }
@@ -385,7 +385,7 @@ export function addProviderFlowReducer(
         errorCode: null,
         credentialId: action.credential.id,
         connectedCredential: action.credential,
-        selectedModelId: action.modelId ?? state.selectedModelId ?? action.credential.modelId,
+        selectedModelId: action.modelId ?? state.selectedModelId,
         pickingFallbackModel: false,
       };
 

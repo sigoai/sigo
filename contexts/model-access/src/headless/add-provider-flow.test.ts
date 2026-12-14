@@ -31,16 +31,12 @@ import {
 const CONNECTED_ANTHROPIC: ModelCredentialSummary = {
   id: "cred_anth_1",
   environmentId: "env_local",
-  label: "Anthropic",
   provider: "anthropic",
   mode: "byok_api",
-  modelId: "claude-sonnet-4-6",
-  keyHint: "sk-a...4f2a",
   keyLast4: "4f2a",
   status: "ok",
   checkedAt: 1_750_000_000_000,
   protocol: "anthropic-messages",
-  verifiedAt: 1_750_000_000_000,
   createdAt: 1_750_000_000_000,
   updatedAt: 1_750_000_000_000,
 };
@@ -490,7 +486,6 @@ describe("Add provider manage, replace, and disconnect headless flow (SIGO-805)"
     const updatedCred: ModelCredentialSummary = {
       ...CONNECTED_ANTHROPIC,
       keyLast4: "9e8b",
-      keyHint: "sk-a...9e8b",
     };
     state = addProviderFlowReducer(state, { type: "set_api_key", apiKey: "sk-ant-good-9e8b" });
     expect(state.step).toBe("replace");

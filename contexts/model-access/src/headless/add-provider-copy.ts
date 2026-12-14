@@ -2,6 +2,7 @@ import {
   LISTED_MODEL_PROVIDER_IDS,
   codingPlanTarget,
   findCuratedModel,
+  getCredentialDisplayName,
   getModelProvider,
   getProviderEndpoint,
   type ByokProviderId,
@@ -10,6 +11,7 @@ import {
   type CredentialBalanceResult,
   type ListedModelProviderId,
   type ModelCredentialSummary,
+  type ModelSlotConfig,
   type ModelSlotTarget,
   type ProviderProbeErrorCode,
 } from "../contract.ts";
@@ -530,38 +532,46 @@ export function formatCredentialStatusLine(
     readonly now?: number | undefined;
   },
 ): CredentialStatusLine {
-  const masked = credential.keyLast4 ? `••••${credential.keyLast4}` : credential.keyHint;
+  const masked = credential.keyLast4 ? `••••${credential.keyLast4}` : "";
   const rel =
     credential.checkedAt !== null
       ? formatRelativeCheckTime(credential.checkedAt, options?.now)
       : null;
 
   if (credential.status === "invalid_key") {
+    const parts = [rel ? `Key rejected ${rel}` : "Key rejected"];
+    if (masked) parts.push(masked);
     return {
-      label: rel ? `Key rejected ${rel} · ${masked}` : `Key rejected · ${masked}`,
+      label: parts.join(" · "),
       tone: "danger",
     };
   }
   if (credential.status === "out_of_credit") {
     return {
-      label: `Out of credit · ${masked}`,
+      label: masked ? `Out of credit · ${masked}` : "Out of credit",
       tone: "attention",
     };
   }
   if (options?.balanceFormatted) {
+    const parts = ["Working"];
+    if (masked) parts.push(masked);
+    parts.push(options.balanceFormatted);
     return {
-      label: `Working · ${masked} · ${options.balanceFormatted}`,
+      label: parts.join(" · "),
       tone: "done",
     };
   }
   if (rel) {
+    const parts = ["Working"];
+    if (masked) parts.push(masked);
+    parts.push(`checked ${rel}`);
     return {
-      label: `Working · ${masked} · checked ${rel}`,
+      label: parts.join(" · "),
       tone: "done",
     };
   }
   return {
-    label: `Working · ${masked}`,
+    label: masked ? `Working · ${masked}` : "Working",
     tone: "done",
   };
 }
@@ -589,7 +599,7 @@ export function buildManageCredentialFacts(input: {
   const providerDef = getModelProvider(credential.provider);
   const endpointHost = isListed
     ? (getProviderEndpoint(credential.provider, credential.region)?.host ?? "the provider")
-    : hostOf(credential.baseUrl, credential.label);
+    : hostOf(credential.baseUrl, getCredentialDisplayName(credential));
 
   const rel =
     credential.checkedAt !== null ? formatRelativeCheckTime(credential.checkedAt, now) : null;
@@ -606,7 +616,7 @@ export function buildManageCredentialFacts(input: {
     statusTone = "done";
   }
 
-  const keyDisplay = credential.keyLast4 ? `••••${credential.keyLast4}` : credential.keyHint;
+  const keyDisplay = credential.keyLast4 ? `••••${credential.keyLast4}` : "No key";
   const usedByDisplay = usedByBotNames.length > 0 ? usedByBotNames.join(", ") : "No Bots";
 
   const rows: ManageCredentialFactRow[] = [
@@ -687,6 +697,7 @@ export function buildReplacementModelOptions(input: {
   readonly codingPlans: readonly CodingPlanReadiness[];
   readonly credentials: readonly ModelCredentialSummary[];
   readonly excludeCredentialId: string;
+  readonly botModels?: readonly ModelSlotConfig[] | undefined;
 }): readonly ReplacementModelOption[] {
   const options: ReplacementModelOption[] = [];
 
@@ -704,12 +715,16 @@ export function buildReplacementModelOptions(input: {
     if (cred.id === input.excludeCredentialId) continue;
     if (cred.status === "invalid_key") continue;
     const providerDef = getModelProvider(cred.provider);
-    const modelId = providerDef.recommendedModel || cred.modelId;
+    const slotModelId = input.botModels?.find(
+      (slot) => slot.brain.credentialId === cred.id && slot.brain.modelId.trim().length > 0,
+    )?.brain.modelId;
+    const modelId = providerDef.recommendedModel || slotModelId || "";
+    if (!modelId) continue;
     const modelLabel =
       cred.provider === "custom"
         ? modelId
         : (findCuratedModel(cred.provider, modelId)?.displayName ?? modelId);
-    const providerName = cred.provider === "custom" ? cred.label : providerDef.displayName;
+    const providerName = getCredentialDisplayName(cred);
     options.push({
       key: `cred:${cred.id}`,
       label: `${providerName} · ${modelLabel}`,

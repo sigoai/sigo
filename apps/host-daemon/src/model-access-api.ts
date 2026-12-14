@@ -6,7 +6,6 @@ import {
   clearQuotaRequestSchema,
   connectCustomEndpointRequestSchema,
   connectModelCredentialRequestSchema,
-  deleteModelCredentialRequestSchema,
   disconnectModelCredentialRequestSchema,
   discoverCustomModelsRequestSchema,
   getCredentialBalanceRequestSchema,
@@ -16,7 +15,6 @@ import {
   reportQuotaRequestSchema,
   startCodingPlanSignInRequestSchema,
   updateModelSlotsRequestSchema,
-  upsertModelCredentialRequestSchema,
 } from "@sigo/model-access/contract";
 import { ModelAccessError } from "@sigo/model-access/server";
 
@@ -160,25 +158,6 @@ export const MODEL_ACCESS_ROUTES: Readonly<Record<string, BotScopeRoute>> = {
     } catch (error: unknown) {
       return sendModelError(res, error);
     }
-  }),
-
-  [MODEL_ACCESS_API_PATHS.upsertCredential]: modelRoute(async (_req, res, options, body) => {
-    const parsed = upsertModelCredentialRequestSchema.safeParse(body);
-    if (!parsed.success) return reject(res, 400, "invalid_request");
-    try {
-      const credential = await options.modelAccess.upsertCredential(parsed.data);
-      return send(res, 200, { credential });
-    } catch (error: unknown) {
-      return sendModelError(res, error);
-    }
-  }),
-
-  [MODEL_ACCESS_API_PATHS.deleteCredential]: modelRoute(async (_req, res, options, body) => {
-    const parsed = deleteModelCredentialRequestSchema.safeParse(body);
-    if (!parsed.success) return reject(res, 400, "invalid_request");
-    const deleted = options.modelAccess.deleteCredential(parsed.data.credentialId);
-    if (!deleted) return reject(res, 404, "credential_not_found");
-    return send(res, 200, { deleted: true, credentialId: parsed.data.credentialId });
   }),
 
   [MODEL_ACCESS_API_PATHS.updateSlots]: modelRoute(async (_req, res, options, body) => {

@@ -9,7 +9,6 @@ import {
   cliSubscriptionKindSchema,
   extractKeyLast4,
   hostRuntimeStatusSchema,
-  maskApiKey,
   modelCredentialStatusSchema,
   modelProviderProtocolSchema,
   modelSlotTargetSchema,
@@ -32,19 +31,15 @@ import { openEnvelope, sealEnvelope } from "./envelope-crypto.ts";
 const credentialRowSchema = z.object({
   id: z.string(),
   environment_id: z.string(),
-  label: z.string(),
   provider: byokProviderIdSchema,
   mode: z.enum(["byok_api", "custom_https"]),
   base_url: z.string().nullable(),
-  model_id: z.string(),
-  key_hint: z.string(),
   key_last4: z.string(),
   status: modelCredentialStatusSchema,
   checked_at: z.number().int().nullable(),
   region: providerEndpointRegionSchema.nullable(),
   protocol: modelProviderProtocolSchema.nullable(),
   encrypted_key_json: z.string(),
-  verified_at: z.number().int().nullable(),
   created_at: z.number().int(),
   updated_at: z.number().int(),
 });
@@ -96,19 +91,16 @@ const hostRuntimeRowSchema = z.object({
 const stringArraySchema = z.array(z.string());
 const payloadObjectSchema = z.record(z.string(), z.unknown());
 
-export interface UpsertCredentialStoreInput {
+export interface SaveCredentialStoreInput {
   readonly id?: string | undefined;
-  readonly label: string;
   readonly provider: ByokProviderId;
   readonly mode: "byok_api" | "custom_https";
   readonly apiKey: string;
   readonly baseUrl?: string | undefined;
-  readonly modelId: string;
   readonly status?: ModelCredentialStatus | undefined;
   readonly checkedAt?: number | null | undefined;
   readonly region?: ProviderEndpointRegion | undefined;
   readonly protocol?: ModelProviderProtocol | undefined;
-  readonly verifiedAt: number | null;
   readonly now: number;
 }
 
@@ -117,7 +109,6 @@ export interface ReplaceCredentialSecretStoreInput {
   readonly apiKey: string;
   readonly status: ModelCredentialStatus;
   readonly checkedAt: number;
-  readonly verifiedAt: number;
   readonly region?: ProviderEndpointRegion | undefined;
   readonly now: number;
 }
@@ -126,7 +117,6 @@ export interface UpdateCredentialCheckStatusStoreInput {
   readonly id: string;
   readonly status: ModelCredentialStatus;
   readonly checkedAt: number;
-  readonly verifiedAt?: number | null | undefined;
   readonly region?: ProviderEndpointRegion | undefined;
   readonly now: number;
 }
@@ -173,8 +163,8 @@ export interface ModelAccessStore {
   readonly environmentId: string;
   listCredentials(executor?: SqliteExecutor): ModelCredentialSummary[];
   getCredential(id: string, executor?: SqliteExecutor): ModelCredentialSummary | undefined;
-  upsertCredential(
-    input: UpsertCredentialStoreInput,
+  saveCredential(
+    input: SaveCredentialStoreInput,
     executor?: SqliteExecutor,
   ): ModelCredentialSummary;
   /** Atomically replace an existing credential's encrypted key and verification metadata. */
@@ -196,7 +186,6 @@ export interface ModelAccessStore {
     readonly replacement?: ModelSlotTarget | undefined;
     readonly now: number;
   }): DisconnectCredentialStoreResult;
-  deleteCredential(id: string, executor?: SqliteExecutor): boolean;
   readDecryptedSecret(id: string, executor?: SqliteExecutor): string | undefined;
 
   /** The Bot model, with `routineCheap` resolved to the Bot model when no Routine model was set. */
@@ -243,18 +232,14 @@ function mapCredentialRow(row: unknown): ModelCredentialSummary {
   return {
     id: parsed.id,
     environmentId: parsed.environment_id,
-    label: parsed.label,
     provider: parsed.provider,
     mode: parsed.mode,
     ...(parsed.base_url !== null && { baseUrl: parsed.base_url }),
-    modelId: parsed.model_id,
-    keyHint: parsed.key_hint,
     keyLast4: parsed.key_last4,
     status: parsed.status,
     checkedAt: parsed.checked_at,
     ...(parsed.region !== null && { region: parsed.region }),
     ...(parsed.protocol !== null && { protocol: parsed.protocol }),
-    verifiedAt: parsed.verified_at,
     createdAt: parsed.created_at,
     updatedAt: parsed.updated_at,
   };
@@ -367,7 +352,7 @@ export function createModelAccessStore(
       return row ? mapCredentialRow(row) : undefined;
     },
 
-    upsertCredential(input, executor) {
+    saveCredential(input, executor) {
       const exec = execOf(executor);
       const id = input.id ?? `cred_${randomBytes(6).toString("hex")}`;
       const existing = exec.get(
@@ -377,49 +362,39 @@ export function createModelAccessStore(
       );
       const existingCreatedAt = existing?.["created_at"];
       const createdAt = typeof existingCreatedAt === "number" ? existingCreatedAt : input.now;
-      const keyHint = maskApiKey(input.apiKey);
       const keyLast4 = extractKeyLast4(input.apiKey);
-      const status: ModelCredentialStatus =
-        input.status ?? (input.verifiedAt === null ? "invalid_key" : "ok");
-      const checkedAt = input.checkedAt !== undefined ? input.checkedAt : input.verifiedAt;
+      const status: ModelCredentialStatus = input.status ?? "ok";
+      const checkedAt = input.checkedAt !== undefined ? input.checkedAt : input.now;
       const encrypted = sealEnvelope(input.apiKey, masterKey, credentialAad(environmentId, id));
 
       exec.run(
         `INSERT INTO model_credentials (
-          id, environment_id, label, provider, mode, base_url, model_id,
-          key_hint, key_last4, status, checked_at, region, protocol,
-          encrypted_key_json, verified_at, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          id, environment_id, provider, mode, base_url,
+          key_last4, status, checked_at, region, protocol,
+          encrypted_key_json, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
-          label = excluded.label,
           provider = excluded.provider,
           mode = excluded.mode,
           base_url = excluded.base_url,
-          model_id = excluded.model_id,
-          key_hint = excluded.key_hint,
           key_last4 = excluded.key_last4,
           status = excluded.status,
           checked_at = excluded.checked_at,
           region = excluded.region,
           protocol = excluded.protocol,
           encrypted_key_json = excluded.encrypted_key_json,
-          verified_at = excluded.verified_at,
           updated_at = excluded.updated_at`,
         id,
         environmentId,
-        input.label,
         input.provider,
         input.mode,
         input.baseUrl ?? null,
-        input.modelId,
-        keyHint,
         keyLast4,
         status,
         checkedAt,
         input.region ?? null,
         input.protocol ?? null,
         encrypted,
-        input.verifiedAt,
         createdAt,
         input.now,
       );
@@ -436,7 +411,6 @@ export function createModelAccessStore(
         environmentId,
       );
       if (!existing) return undefined;
-      const keyHint = maskApiKey(input.apiKey);
       const keyLast4 = extractKeyLast4(input.apiKey);
       const encrypted = sealEnvelope(
         input.apiKey,
@@ -451,20 +425,16 @@ export function createModelAccessStore(
             : null;
       exec.run(
         `UPDATE model_credentials
-         SET key_hint = ?,
-             key_last4 = ?,
+         SET key_last4 = ?,
              status = ?,
              checked_at = ?,
-             verified_at = ?,
              region = ?,
              encrypted_key_json = ?,
              updated_at = ?
          WHERE id = ? AND environment_id = ?`,
-        keyHint,
         keyLast4,
         input.status,
         input.checkedAt,
-        input.verifiedAt,
         nextRegion,
         encrypted,
         input.now,
@@ -482,17 +452,11 @@ export function createModelAccessStore(
     updateCredentialCheckStatus(input, executor) {
       const exec = execOf(executor);
       const existing = exec.get(
-        "SELECT verified_at, region FROM model_credentials WHERE id = ? AND environment_id = ?",
+        "SELECT region FROM model_credentials WHERE id = ? AND environment_id = ?",
         input.id,
         environmentId,
       );
       if (!existing) return undefined;
-      const nextVerifiedAt =
-        input.verifiedAt !== undefined
-          ? input.verifiedAt
-          : typeof existing["verified_at"] === "number"
-            ? existing["verified_at"]
-            : null;
       const nextRegion =
         input.region !== undefined
           ? input.region
@@ -503,13 +467,11 @@ export function createModelAccessStore(
         `UPDATE model_credentials
          SET status = ?,
              checked_at = ?,
-             verified_at = ?,
              region = ?,
              updated_at = ?
          WHERE id = ? AND environment_id = ?`,
         input.status,
         input.checkedAt,
-        nextVerifiedAt,
         nextRegion,
         input.now,
         input.id,
@@ -587,15 +549,6 @@ export function createModelAccessStore(
       });
     },
 
-    deleteCredential(id, executor) {
-      const res = execOf(executor).run(
-        "DELETE FROM model_credentials WHERE id = ? AND environment_id = ?",
-        id,
-        environmentId,
-      );
-      return res.changes > 0;
-    },
-
     readDecryptedSecret(id, executor) {
       const row = execOf(executor).get(
         "SELECT * FROM model_credentials WHERE id = ? AND environment_id = ?",
@@ -651,7 +604,7 @@ export function createModelAccessStore(
     updateCredentialStatus(id, status, checkedAt, executor) {
       const exec = execOf(executor);
       const existing = exec.get(
-        "SELECT status, checked_at, verified_at, updated_at FROM model_credentials WHERE id = ? AND environment_id = ?",
+        "SELECT status, checked_at, updated_at FROM model_credentials WHERE id = ? AND environment_id = ?",
         id,
         environmentId,
       );
@@ -659,28 +612,16 @@ export function createModelAccessStore(
       const previousStatus = modelCredentialStatusSchema.parse(existing["status"]);
       const previousCheckedAt =
         typeof existing["checked_at"] === "number" ? existing["checked_at"] : null;
-      const previousVerifiedAt =
-        typeof existing["verified_at"] === "number" ? existing["verified_at"] : null;
       const previousUpdatedAt =
         typeof existing["updated_at"] === "number" ? existing["updated_at"] : Date.now();
       const nextCheckedAt = checkedAt === undefined ? previousCheckedAt : checkedAt;
-      const nextVerifiedAt =
-        status === "invalid_key"
-          ? null
-          : status === "ok"
-            ? (previousVerifiedAt ?? nextCheckedAt ?? Date.now())
-            : previousVerifiedAt;
       const nextUpdatedAt = nextCheckedAt ?? previousUpdatedAt;
-      const changed =
-        previousStatus !== status ||
-        (status === "invalid_key" && previousVerifiedAt !== null) ||
-        (status === "ok" && previousVerifiedAt === null);
+      const changed = previousStatus !== status;
 
       const res = exec.run(
-        "UPDATE model_credentials SET status = ?, checked_at = ?, verified_at = ?, updated_at = ? WHERE id = ? AND environment_id = ?",
+        "UPDATE model_credentials SET status = ?, checked_at = ?, updated_at = ? WHERE id = ? AND environment_id = ?",
         status,
         nextCheckedAt,
-        nextVerifiedAt,
         nextUpdatedAt,
         id,
         environmentId,

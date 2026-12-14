@@ -62,16 +62,12 @@ const DEFAULT_PLANS: readonly CodingPlanReadiness[] = [
 const ANTHROPIC_OK_CREDENTIAL: ModelCredentialSummary = {
   id: "cred_anth_1",
   environmentId: "env_local",
-  label: "Anthropic",
   provider: "anthropic",
   mode: "byok_api",
-  modelId: "claude-sonnet-4-6",
-  keyHint: "sk-a...4f2a",
   keyLast4: "4f2a",
   status: "ok",
   checkedAt: Date.UTC(2026, 11, 12),
   protocol: "anthropic-messages",
-  verifiedAt: Date.UTC(2026, 11, 12),
   createdAt: Date.UTC(2026, 11, 12),
   updatedAt: Date.UTC(2026, 11, 12),
 };
@@ -79,7 +75,6 @@ const ANTHROPIC_OK_CREDENTIAL: ModelCredentialSummary = {
 const ANTHROPIC_REJECTED_CREDENTIAL: ModelCredentialSummary = {
   ...ANTHROPIC_OK_CREDENTIAL,
   status: "invalid_key",
-  verifiedAt: null,
 };
 
 const MANAGE_NOW = Date.UTC(2026, 11, 12) + 120_000;

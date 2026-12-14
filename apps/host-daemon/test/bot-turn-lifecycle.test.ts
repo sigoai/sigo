@@ -18,9 +18,9 @@ import {
   type GetBotResponse,
 } from "@sigo/bots/contract";
 import {
+  connectCustomEndpoint,
   detectCliAgents,
   updateModelSlots,
-  upsertModelCredential,
 } from "@sigo/model-access/client";
 import { codingPlanTarget } from "@sigo/model-access/contract";
 import type { LoginShellPort } from "@sigo/model-access/server";
@@ -299,10 +299,8 @@ function hangingEndpoint(turn: "silent" | "stall_after_text") {
 }
 
 async function selectCustomEndpoint(transport: BotApiTransport, botId: string) {
-  const saved = await upsertModelCredential(transport, {
-    label: "Gateway",
-    provider: "custom",
-    mode: "custom_https",
+  const saved = await connectCustomEndpoint(transport, {
+    protocol: "openai-completions",
     apiKey: "sk-live-secret-key-abcd",
     baseUrl: "https://api.example.com/v1",
     modelId: "gateway-model",

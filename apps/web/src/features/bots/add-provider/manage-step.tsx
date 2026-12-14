@@ -57,16 +57,15 @@ export function AddProviderManageStep({
     now,
   });
 
+  const recommendedModelId = getModelProvider(credential.provider).recommendedModel;
   const errorPresentation =
     recheckErrorCode !== null && credential.provider !== "custom"
       ? getProviderProbeErrorPresentation({
           errorCode: recheckErrorCode,
           providerId: credential.provider,
           modelDisplayName:
-            findCuratedModel(
-              credential.provider,
-              credential.modelId || getModelProvider(credential.provider).recommendedModel,
-            )?.displayName ?? credential.modelId,
+            findCuratedModel(credential.provider, recommendedModelId)?.displayName ??
+            recommendedModelId,
           computerName,
         })
       : null;

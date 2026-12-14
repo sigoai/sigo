@@ -2,6 +2,7 @@ import type { BrainModelRef } from "@sigo/bot-tooling";
 
 import {
   brainAdapterForCliKind,
+  getRecommendedModelId,
   subscriptionKeyForCli,
   type DetectedCliAgent,
   type ModelCredentialSummary,
@@ -79,7 +80,7 @@ function resolveCredentialTarget(
       billingMode: target.mode,
     });
   }
-  if (credential.status === "invalid_key" || credential.verifiedAt === null) {
+  if (credential.status === "invalid_key") {
     return fail({
       kind: "auth_failed",
       code: "credential_rejected",
@@ -99,7 +100,7 @@ function resolveCredentialTarget(
       detail: "Save the credential again in the Bot model settings.",
     });
   }
-  const modelId = target.modelId.trim() || credential.modelId;
+  const modelId = target.modelId.trim() || getRecommendedModelId(credential.provider);
   return { ok: true, model: { provider: providerId, modelId } };
 }
 

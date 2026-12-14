@@ -55,8 +55,7 @@ test.describe("Bot runtime credential health and repair cards (SIGO-807)", () =>
       const section = homePanel.locator('[data-slot="bot-model-settings"]');
       await expect(section).toBeVisible();
 
-      await section.locator('[data-slot="bot-model-type"][data-type="byok_api"]').click();
-      await section.locator('[data-slot="add-credential-toggle"]').click();
+      await section.locator('[data-slot="add-provider-row-button"]').click();
       const addDialog = page.locator('[data-slot="add-provider-dialog"]');
       await expect(addDialog).toBeVisible();
       await addDialog
@@ -97,26 +96,22 @@ test.describe("Bot runtime credential health and repair cards (SIGO-807)", () =>
       await expect(replaceFixBtn).toBeVisible();
       await page.screenshot({ path: test.info().outputPath("e2e-key-rejected.png") });
 
-      // 3. Click Replace key on the fix card -> opens Bot model settings -> replace with working key.
+      // 3. Click Replace key on the fix card -> opens AddProviderDialog directly on the replace step.
       await replaceFixBtn.click();
-      await expect(section).toBeVisible();
-      const savedRow = section.locator('[data-slot="saved-credential-row"]');
-      await expect(savedRow.locator('[data-slot="model-readiness"]')).toHaveText("Key rejected");
-      await savedRow.getByRole("button", { name: "Replace key" }).click();
+      await expect(addDialog).toBeVisible();
+      await expect(addDialog.getByRole("heading", { name: "Replace Anthropic key" })).toBeVisible();
+      await addDialog.getByLabel("New API key").fill(replacementKey);
+      await addDialog.locator('[data-slot="add-provider-submit"]').click();
 
-      const credForm = section.locator('[data-slot="add-credential-form"]');
-      await expect(credForm).toBeVisible();
-      await credForm.getByLabel("API key").fill(replacementKey);
-      await credForm.getByRole("button", { name: "Replace key" }).click();
-
-      await expect(savedRow.locator('[data-slot="model-readiness"]')).toHaveText("Ready", {
+      await expect(addDialog.locator('[data-slot="add-provider-manage"]')).toBeVisible({
         timeout: 15_000,
       });
-      await expect(savedRow).toContainText("sk-a...4444");
-      await expect(savedRow).not.toContainText(replacementKey);
+      await expect(addDialog).toContainText("••••4444");
+      await expect(addDialog).not.toContainText(replacementKey);
+      await addDialog.getByRole("button", { name: "Close" }).click();
+      await expect(addDialog).toBeHidden();
 
-      // Close settings -> fix card & header warning are gone -> Iris answers again.
-      await page.locator('[data-slot="bot-header-capsule"]').click();
+      // Fix card & header warning are gone -> Iris answers again.
       await expect(headerStatus).toHaveCount(0);
       await expect(fixCard).toHaveCount(0);
 

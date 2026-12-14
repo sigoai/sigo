@@ -46,15 +46,11 @@ function credential(
   return {
     id,
     environmentId: "env-1",
-    label: id,
     provider,
     mode,
-    modelId: "model-from-credential",
-    keyHint: "sk-a...1234",
     keyLast4: "1234",
     status: "ok",
     checkedAt: 1,
-    verifiedAt: 1,
     createdAt: 1,
     updatedAt: 1,
     ...overrides,
@@ -231,7 +227,7 @@ describe("resolveBotModel", () => {
     test("migrated unverified credential remains usable while invalid_key is rejected", () => {
       const migrated = credential("cred-migrated", mode, provider, {
         status: "unverified",
-        verifiedAt: 100,
+        checkedAt: 100,
       });
       expect(
         resolveBotModel(
@@ -253,7 +249,7 @@ describe("resolveBotModel", () => {
 
       const rejected = credential("cred-rejected", mode, provider, {
         status: "invalid_key",
-        verifiedAt: 100,
+        checkedAt: 100,
       });
       expect(
         expectError(

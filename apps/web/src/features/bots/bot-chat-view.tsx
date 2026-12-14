@@ -10,6 +10,7 @@ import {
   botReplyText,
 } from "@sigo/bots/contract";
 import { formatQuotaResetTime } from "@sigo/cloud-environments/headless";
+import { botComputerName } from "@sigo/model-access/headless";
 import {
   applySlashSkillSelection,
   filterSlashSkills,
@@ -46,6 +47,7 @@ import { SlashSkillMenu } from "../skills/slash-skill-menu.tsx";
 import { useNow } from "../workbench/use-now.ts";
 import { useWorkbench } from "../workbench/workbench-context.ts";
 import { workbenchLink } from "../workbench/workbench-links.ts";
+import { AddProviderDialog } from "./add-provider/index.ts";
 import { ActivitySummaryRow, BotLiveActivity } from "./bot-activity-row.tsx";
 import { BotFirstMessagePrompts } from "./bot-first-message.tsx";
 import { BotHomePanel } from "./bot-home-panel.tsx";
@@ -61,6 +63,7 @@ import { BotReplyMarkdown } from "./bot-reply-markdown.tsx";
 import { BotTimeline, type BotTimelineHandle } from "./bot-timeline.tsx";
 import { isModelNotReadyRefusal, useBotAvoidWake, useBotConversation } from "./bots-api.ts";
 import { launchAuthenticatedPreview } from "./live-preview-launch.ts";
+import { useModelAccessOverview } from "./model-access-api.ts";
 import { useDiscoveryRefreshOnFocus } from "./use-discovery-refresh.ts";
 
 const BOT_SESSION_CARD =
@@ -185,6 +188,7 @@ export function BotChatView({
   const cloudUsage = useCloudUsage();
   const [homeOpen, setHomeOpen] = useState(false);
   const [homeSettingsOpen, setHomeSettingsOpen] = useState(false);
+  const [replaceCredentialId, setReplaceCredentialId] = useState<string | null>(null);
   const [migrationDirection, setMigrationDirection] = useState<"to_cloud" | "to_local" | null>(
     null,
   );
@@ -252,6 +256,11 @@ export function BotChatView({
   } = useBotConversation(environmentId, botId, { avoidWake, active: !waitingForUsage });
 
   const canReadLive = !waitingForUsage && readOnlySource === "live";
+  const replaceOverview = useModelAccessOverview(
+    environmentId,
+    botId,
+    canReadLive && replaceCredentialId !== null,
+  );
   // Model readiness stays current on its own: app focus refreshes host runtime discovery (ADR-0057).
   useDiscoveryRefreshOnFocus(environmentId, canReadLive);
   const { skills } = useBotSkills(environmentId, botId, canReadLive);
@@ -947,6 +956,7 @@ export function BotChatView({
                   runtime={bot.runtime}
                   readiness={modelReadiness}
                   onOpenModelSettings={openBotSettings}
+                  onReplaceKey={(credentialId) => setReplaceCredentialId(credentialId)}
                 />
               )}
               <SlashSkillMenu
@@ -1051,6 +1061,35 @@ export function BotChatView({
           }
         />
       )}
+
+      {replaceCredentialId !== null &&
+        replaceOverview.data !== undefined &&
+        (() => {
+          const target = replaceOverview.data.credentials.find(
+            (candidate) => candidate.id === replaceCredentialId,
+          );
+          const listedProviderId =
+            target && target.provider !== "custom" ? target.provider : undefined;
+          return (
+            <AddProviderDialog
+              open
+              onOpenChange={(open) => {
+                if (!open) setReplaceCredentialId(null);
+              }}
+              environmentId={environmentId}
+              computerName={botComputerName(bot.runtime)}
+              botId={bot.id}
+              botName={bot.name}
+              codingPlans={replaceOverview.data.codingPlans}
+              credentials={replaceOverview.data.credentials}
+              bots={[{ id: bot.id, name: bot.name }]}
+              botModels={replaceOverview.data.botModels}
+              initialStep={listedProviderId ? "replace" : "list"}
+              initialProviderId={listedProviderId}
+              initialCredentialId={listedProviderId ? target?.id : undefined}
+            />
+          );
+        })()}
 
       <BotMigrationDialog
         open={migrationDirection !== null}

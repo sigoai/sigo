@@ -2,6 +2,7 @@ import {
   CODING_PLAN_SETUP,
   botIdsUsingCredential,
   codingPlanTarget,
+  getCredentialDisplayName,
   getModelProvider,
   type CliSubscriptionKind,
   type CodingPlanReadiness,
@@ -151,8 +152,15 @@ export function AddProviderDialogSurface({
   onSelectReplacement = NOOP,
   onConfirmDisconnect = NOOP,
 }: AddProviderDialogSurfaceProps) {
+  const currentCredential =
+    (state.credentialId ? credentials.find((item) => item.id === state.credentialId) : undefined) ??
+    (state.connectedCredential?.id === state.credentialId ? state.connectedCredential : undefined);
   const customDisplayName =
-    state.connectedCredential?.provider === "custom" ? state.connectedCredential.label : undefined;
+    state.connectedCredential?.provider === "custom"
+      ? getCredentialDisplayName(state.connectedCredential)
+      : currentCredential?.provider === "custom"
+        ? getCredentialDisplayName(currentCredential)
+        : undefined;
   const title = addProviderStepTitle(state.step, state.providerId, state.mode, customDisplayName);
   const provider = state.providerId ? getModelProvider(state.providerId) : null;
   const isBusy = state.step === "verifying" || state.customVerifying;
@@ -167,9 +175,6 @@ export function AddProviderDialogSurface({
         state.step === "replace")) ||
     (state.step === "done" && state.connectedCredential?.provider === "custom");
   const groups = buildAddProviderListGroups({ codingPlans, credentials });
-  const currentCredential =
-    (state.credentialId ? credentials.find((item) => item.id === state.credentialId) : undefined) ??
-    (state.connectedCredential?.id === state.credentialId ? state.connectedCredential : undefined);
   const isReplaceFlow = state.step === "replace" || state.mode === "replace";
 
   return (
@@ -285,9 +290,7 @@ export function AddProviderDialogSurface({
             botName={botName}
             selectedModelId={
               state.selectedModelId ??
-              (state.providerId
-                ? getModelProvider(state.providerId).recommendedModel
-                : (state.connectedCredential?.modelId ?? ""))
+              (state.providerId ? getModelProvider(state.providerId).recommendedModel : "")
             }
             updatingModel={updatingModel}
             onChangeModel={onChangeConnectedModel}
@@ -489,6 +492,7 @@ export function AddProviderDialog({
         codingPlans,
         credentials,
         excludeCredentialId: currentCredential.id,
+        botModels,
       })
     : [];
 

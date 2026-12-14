@@ -10,7 +10,6 @@ import {
   clearQuotaWindow,
   connectCustomEndpoint,
   connectModelCredential,
-  deleteModelCredential,
   detectCliAgents,
   disconnectModelCredential,
   discoverCustomModels,
@@ -20,7 +19,6 @@ import {
   replaceModelCredential,
   startCodingPlanSignIn,
   updateModelSlots,
-  upsertModelCredential,
   type ModelAccessApiTransport,
 } from "../client.ts";
 import type {
@@ -34,7 +32,6 @@ import type {
   RecheckModelCredentialRequest,
   ReplaceModelCredentialRequest,
   UpdateModelSlotsRequest,
-  UpsertModelCredentialRequest,
 } from "../contract.ts";
 
 function overviewKey(key: string, botId?: string) {
@@ -106,8 +103,6 @@ export interface ModelAccessMutations {
     typeof disconnectModelCredential,
     DisconnectModelCredentialRequest
   >;
-  readonly upsertCredential: Mutation<typeof upsertModelCredential, UpsertModelCredentialRequest>;
-  readonly deleteCredential: Mutation<typeof deleteModelCredential, string>;
   readonly updateSlots: Mutation<typeof updateModelSlots, UpdateModelSlotsRequest>;
   readonly clearQuota: Mutation<typeof clearQuotaWindow, string>;
   /** Open the terminal that signs in to a coding plan; readiness follows on the Bot stream when it exits. */
@@ -180,19 +175,6 @@ export function useModelAccessMutations(
     onSuccess: invalidate,
   });
 
-  const upsertCredential = useMutation({
-    ...policy,
-    mutationFn: (request: UpsertModelCredentialRequest) =>
-      upsertModelCredential(transport, request),
-    onSuccess: invalidate,
-  });
-
-  const deleteCredential = useMutation({
-    ...policy,
-    mutationFn: (credentialId: string) => deleteModelCredential(transport, credentialId),
-    onSuccess: invalidate,
-  });
-
   const updateSlots = useMutation({
     ...policy,
     mutationFn: (request: UpdateModelSlotsRequest) => updateModelSlots(transport, request),
@@ -224,8 +206,6 @@ export function useModelAccessMutations(
     replaceCredential,
     recheckCredential,
     disconnectCredential,
-    upsertCredential,
-    deleteCredential,
     updateSlots,
     clearQuota,
     signIn,

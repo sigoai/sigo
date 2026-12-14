@@ -16,7 +16,6 @@ import {
   clearQuotaWindow,
   connectCustomEndpoint,
   connectModelCredential,
-  deleteModelCredential,
   detectCliAgents,
   disconnectModelCredential,
   discoverCustomModels,
@@ -27,10 +26,9 @@ import {
   replaceModelCredential,
   reportQuotaWindow,
   updateModelSlots,
-  upsertModelCredential,
   type ModelAccessApiTransport,
 } from "@sigo/model-access/client";
-import { codingPlanTarget } from "@sigo/model-access/contract";
+import { codingPlanTarget, getCredentialDisplayName } from "@sigo/model-access/contract";
 import {
   DISABLED_NATIVE_BRAIN_TOOLS,
   type CliSubprocessEvent,
@@ -230,11 +228,13 @@ describe("Host daemon model-access API, CLI brain provider, and Waiting: quota i
     expect(detected.recommendedCodingCli).toBe("codex");
     expect(detected.detectedClis.find((c) => c.id === "codex")?.detected).toBe(true);
 
+    // 1b. Legacy credential write routes have been removed (SIGO-810).
+    expect((await rawPost("/api/models/credentials/upsert", {})).status).toBe(404);
+    expect((await rawPost("/api/models/credentials/delete", {})).status).toBe(404);
+
     // 2. Rejects non-HTTPS URL.
-    const badHttp = await rawPost("/api/models/credentials/upsert", {
-      label: "Plain HTTP",
-      provider: "custom",
-      mode: "custom_https",
+    const badHttp = await rawPost("/api/models/credentials/connect-custom", {
+      protocol: "openai-completions",
       apiKey: "sk-1234567890",
       baseUrl: "http://api.example.com/v1",
       modelId: "custom-tool-v1",
@@ -243,10 +243,8 @@ describe("Host daemon model-access API, CLI brain provider, and Waiting: quota i
     expect(await badHttp.json()).toMatchObject({ error: "https_required" });
 
     // 3. Rejects private IP URL.
-    const badPrivate = await rawPost("/api/models/credentials/upsert", {
-      label: "Private IP",
-      provider: "custom",
-      mode: "custom_https",
+    const badPrivate = await rawPost("/api/models/credentials/connect-custom", {
+      protocol: "openai-completions",
       apiKey: "sk-1234567890",
       baseUrl: "https://127.0.0.1:8443/v1",
       modelId: "custom-tool-v1",
@@ -256,10 +254,8 @@ describe("Host daemon model-access API, CLI brain provider, and Waiting: quota i
 
     // 4. Rejects HTTP redirect.
     stubMode = "redirect";
-    const badRedirect = await rawPost("/api/models/credentials/upsert", {
-      label: "Redirect",
-      provider: "custom",
-      mode: "custom_https",
+    const badRedirect = await rawPost("/api/models/credentials/connect-custom", {
+      protocol: "openai-completions",
       apiKey: "sk-1234567890",
       baseUrl: "https://api.example.com/v1",
       modelId: "custom-tool-v1",
@@ -269,28 +265,24 @@ describe("Host daemon model-access API, CLI brain provider, and Waiting: quota i
 
     // 5. Rejects model failing tool-call probe.
     stubMode = "no_tools";
-    const badNoTools = await rawPost("/api/models/credentials/upsert", {
-      label: "No tools",
-      provider: "custom",
-      mode: "custom_https",
+    const badNoTools = await rawPost("/api/models/credentials/connect-custom", {
+      protocol: "openai-completions",
       apiKey: "sk-1234567890",
       baseUrl: "https://api.example.com/v1",
       modelId: "custom-tool-v1",
     });
-    expect(badNoTools.status).toBe(400);
-    expect(await badNoTools.json()).toMatchObject({ error: "tool_call_unsupported" });
+    expect(badNoTools.status).toBe(422);
+    expect(await badNoTools.json()).toMatchObject({ error: "tool_unsupported" });
 
     // 6. Accepts compliant custom HTTPS endpoint and routes a live Bot brain turn through it!
     stubMode = "ok";
-    const saved = await upsertModelCredential(modelTransport, {
-      label: "Custom HTTPS Gateway",
-      provider: "custom",
-      mode: "custom_https",
+    const saved = await connectCustomEndpoint(modelTransport, {
+      protocol: "openai-completions",
       apiKey: "sk-live-secret-key-abcd",
       baseUrl: "https://api.example.com/v1",
       modelId: "custom-tool-v1",
     });
-    expect(saved.credential.keyHint).toBe("sk-l...abcd");
+    expect(saved.credential.keyLast4).toBe("abcd");
 
     const createdBot = await createBot(botTransport, {
       name: "Gateway Bot",
@@ -350,8 +342,11 @@ describe("Host daemon model-access API, CLI brain provider, and Waiting: quota i
       await Promise.all(streams);
     }
 
-    // Deleting the credential must NOT silently fall back to faux/hosted!
-    await deleteModelCredential(modelTransport, saved.credential.id);
+    // Disconnecting the credential requires a replacement model for the Bot using it and deletes the key.
+    await disconnectModelCredential(modelTransport, {
+      credentialId: saved.credential.id,
+      replacement: codingPlanTarget("codex"),
+    });
     const overviewAfterDelete = await getModelAccessOverview(modelTransport);
     expect(overviewAfterDelete.credentials).toHaveLength(0);
   });
@@ -782,10 +777,8 @@ describe("Bot model resolution through the Host daemon (ADR-0057)", () => {
     });
 
     // Save ONE OpenAI credential on this computer.
-    const savedOpenAi = await upsertModelCredential(modelTransport, {
-      label: "OpenAI",
+    const savedOpenAi = await connectModelCredential(modelTransport, {
       provider: "openai",
-      mode: "byok_api",
       apiKey: "sk-proj-shared-key-9999",
       modelId: "gpt-5",
     });
@@ -874,15 +867,13 @@ describe("Bot model resolution through the Host daemon (ADR-0057)", () => {
       )
       .toBe(true);
 
-    // Kimi with region "cn" resolves its China endpoint from the shared provider registry.
-    const savedKimi = await upsertModelCredential(modelTransport, {
-      label: "Kimi",
+    // Kimi automatically falls back to its China endpoint when international returns 401.
+    const savedKimi = await connectModelCredential(modelTransport, {
       provider: "kimi",
-      mode: "byok_api",
       apiKey: "sk-kimi-cn-key-7777",
       modelId: "kimi-k2.5",
-      region: "cn",
     });
+    expect(savedKimi.credential.region).toBe("cn");
     const botKimi = await createBot(botTransport, {
       name: "KimiBot",
       preset: "blank",
@@ -1126,10 +1117,11 @@ describe("Bot model resolution through the Host daemon (ADR-0057)", () => {
     expect(connected.credential).toMatchObject({
       provider: "custom",
       mode: "custom_https",
-      label: "anth-gw.example.com",
+      baseUrl: "https://anth-gw.example.com/v1",
       protocol: "anthropic-messages",
       status: "ok",
     });
+    expect(getCredentialDisplayName(connected.credential)).toBe("anth-gw.example.com");
     expect(connected.readiness?.state).toBe("ready");
 
     await sendBotMessage(botTransport, {

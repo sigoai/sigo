@@ -129,19 +129,22 @@ describe("model-access migrations, envelope encryption, and store", () => {
     const { sqlite, store, masterKey } = setupStore();
     try {
       const secretApiKey = "sk-ant-secret-key-9876543210-abcdef";
-      const saved = store.upsertCredential({
+      const saved = store.saveCredential({
         id: "cred-anthropic",
-        label: "Personal Anthropic",
         provider: "anthropic",
         mode: "byok_api",
         apiKey: secretApiKey,
-        modelId: "claude-sonnet-4-5",
-        verifiedAt: 1_700_000_000_000,
+        status: "ok",
+        checkedAt: 1_700_000_000_000,
         now: 1_700_000_000_000,
       });
 
-      expect(saved.keyHint).toBe("sk-a...cdef");
+      expect(saved.keyLast4).toBe("cdef");
       expect("apiKey" in saved).toBe(false);
+      expect("modelId" in saved).toBe(false);
+      expect("label" in saved).toBe(false);
+      expect("verifiedAt" in saved).toBe(false);
+      expect("keyHint" in saved).toBe(false);
 
       // Raw database row must hold only ciphertext, never the plaintext secret.
       const rawRow = sqlite.get(
@@ -521,7 +524,7 @@ describe("model-access migrations, envelope encryption, and store", () => {
         }),
       );
 
-      // Run v7 migration.
+      // Run v7 + v8 migrations end-to-end from v6.
       runNamespaceMigrations(sqlite, [BOTS_TABLE_STUB, MODEL_ACCESS_MIGRATIONS]);
 
       const storeEnv1 = createModelAccessStore(sqlite, "env-1", masterKey);
@@ -582,26 +585,233 @@ describe("model-access migrations, envelope encryption, and store", () => {
       // Repeatability: running namespace migrations again is a clean no-op.
       const secondRun = runNamespaceMigrations(sqlite, [BOTS_TABLE_STUB, MODEL_ACCESS_MIGRATIONS]);
       expect(secondRun.applied).toEqual([]);
+    } finally {
+      sqlite.close();
+    }
+  });
 
-      // Re-running v7 SQL after post-migration changes is also safe and idempotent.
-      storeEnv1.upsertBotModel({
-        botId: "bot_a",
-        brain: {
-          mode: "byok_api",
-          provider: "anthropic",
-          modelId: "claude-haiku-4-5",
-          credentialId: "cred_ant_recent",
-        },
-        now: 9_000,
+  it("migrates v7 credentials to v8: drops legacy columns while preserving rows, secrets, metadata, and partial unique index", () => {
+    const dir = mkdtempSync(join(tmpdir(), "sigo-model-v8-"));
+    dirs.push(dir);
+    const sqlite = openNodeSqliteStore(join(dir, "bots.sqlite"), { privateDir: true });
+    try {
+      const throughV7 = {
+        ...MODEL_ACCESS_MIGRATIONS,
+        migrations: MODEL_ACCESS_MIGRATIONS.migrations.filter((m) => m.version <= 7),
+      };
+      runNamespaceMigrations(sqlite, [BOTS_TABLE_STUB, throughV7]);
+      const masterKey = loadOrCreateMasterKey(dir);
+
+      const insertV7Row = (row: {
+        id: string;
+        env: string;
+        label: string;
+        provider: string;
+        mode: string;
+        baseUrl: string | null;
+        modelId: string;
+        keyHint: string;
+        keyLast4: string;
+        status: string;
+        checkedAt: number | null;
+        region: string | null;
+        protocol: string | null;
+        verifiedAt: number | null;
+        createdAt: number;
+        updatedAt: number;
+      }) => {
+        sqlite.run(
+          `INSERT INTO model_credentials (
+            id, environment_id, label, provider, mode, base_url, model_id,
+            key_hint, key_last4, status, checked_at, region, protocol,
+            encrypted_key_json, verified_at, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          row.id,
+          row.env,
+          row.label,
+          row.provider,
+          row.mode,
+          row.baseUrl,
+          row.modelId,
+          row.keyHint,
+          row.keyLast4,
+          row.status,
+          row.checkedAt,
+          row.region,
+          row.protocol,
+          sealEnvelope(
+            `secret-${row.id}`,
+            masterKey,
+            `sigo:model-credential:v1:${row.env}:${row.id}`,
+          ),
+          row.verifiedAt,
+          row.createdAt,
+          row.updatedAt,
+        );
+      };
+
+      insertV7Row({
+        id: "cred_kimi_cn",
+        env: "env-1",
+        label: "Kimi",
+        provider: "kimi",
+        mode: "byok_api",
+        baseUrl: null,
+        modelId: "kimi-k2.5",
+        keyHint: "sk-k...7788",
+        keyLast4: "7788",
+        status: "ok",
+        checkedAt: 10_000,
+        region: "cn",
+        protocol: "openai-completions",
+        verifiedAt: 10_000,
+        createdAt: 9_000,
+        updatedAt: 10_000,
       });
-      sqlite.run("UPDATE model_credentials SET status = 'ok' WHERE id = ?", "cred_ant_recent");
+      insertV7Row({
+        id: "cred_oai_bad",
+        env: "env-1",
+        label: "OpenAI",
+        provider: "openai",
+        mode: "byok_api",
+        baseUrl: null,
+        modelId: "gpt-5.4",
+        keyHint: "sk-p...1122",
+        keyLast4: "1122",
+        status: "invalid_key",
+        checkedAt: 11_000,
+        region: null,
+        protocol: "openai-completions",
+        verifiedAt: null,
+        createdAt: 8_000,
+        updatedAt: 11_000,
+      });
+      insertV7Row({
+        id: "cred_ds_nocredit",
+        env: "env-1",
+        label: "DeepSeek",
+        provider: "deepseek",
+        mode: "byok_api",
+        baseUrl: null,
+        modelId: "deepseek-chat",
+        keyHint: "sk-d...3344",
+        keyLast4: "3344",
+        status: "out_of_credit",
+        checkedAt: 12_000,
+        region: null,
+        protocol: "openai-completions",
+        verifiedAt: 9_500,
+        createdAt: 8_500,
+        updatedAt: 12_000,
+      });
+      insertV7Row({
+        id: "cred_custom_anth",
+        env: "env-1",
+        label: "gw.internal",
+        provider: "custom",
+        mode: "custom_https",
+        baseUrl: "https://gw.internal/v1",
+        modelId: "claude-gw-sonnet",
+        keyHint: "sk-g...5566",
+        keyLast4: "5566",
+        status: "ok",
+        checkedAt: 13_000,
+        region: null,
+        protocol: "anthropic-messages",
+        verifiedAt: 13_000,
+        createdAt: 9_500,
+        updatedAt: 13_000,
+      });
+
+      // Apply v8 migration.
+      const appliedV8 = runNamespaceMigrations(sqlite, [BOTS_TABLE_STUB, MODEL_ACCESS_MIGRATIONS]);
+      expect(appliedV8.applied).toEqual([
+        {
+          namespace: MODEL_ACCESS_NAMESPACE,
+          version: 8,
+          name: "drop_legacy_credential_columns",
+        },
+      ]);
+
+      // Legacy columns are gone; canonical v8 columns remain.
+      const columns = sqlite
+        .all("PRAGMA table_info(model_credentials)")
+        .map((row) => String(row["name"]))
+        .sort();
+      expect(columns).toEqual([
+        "base_url",
+        "checked_at",
+        "created_at",
+        "encrypted_key_json",
+        "environment_id",
+        "id",
+        "key_last4",
+        "mode",
+        "protocol",
+        "provider",
+        "region",
+        "status",
+        "updated_at",
+      ]);
+
+      // All rows, metadata, and encrypted secrets survive intact.
+      const store = createModelAccessStore(sqlite, "env-1", masterKey);
+      expect(store.getCredential("cred_kimi_cn")).toEqual({
+        id: "cred_kimi_cn",
+        environmentId: "env-1",
+        provider: "kimi",
+        mode: "byok_api",
+        keyLast4: "7788",
+        status: "ok",
+        checkedAt: 10_000,
+        region: "cn",
+        protocol: "openai-completions",
+        createdAt: 9_000,
+        updatedAt: 10_000,
+      });
+      expect(store.readDecryptedSecret("cred_kimi_cn")).toBe("secret-cred_kimi_cn");
+      expect(store.getCredential("cred_oai_bad")).toMatchObject({
+        status: "invalid_key",
+        checkedAt: 11_000,
+        keyLast4: "1122",
+      });
+      expect(store.getCredential("cred_ds_nocredit")).toMatchObject({
+        status: "out_of_credit",
+        checkedAt: 12_000,
+        keyLast4: "3344",
+      });
+      expect(store.getCredential("cred_custom_anth")).toMatchObject({
+        baseUrl: "https://gw.internal/v1",
+        protocol: "anthropic-messages",
+        keyLast4: "5566",
+      });
+
+      // Partial unique index `model_credentials_env_provider_uniq` is preserved after table rebuild.
+      expect(() =>
+        store.saveCredential({
+          id: "cred_kimi_dup",
+          provider: "kimi",
+          mode: "byok_api",
+          apiKey: "sk-kimi-dup-9999",
+          now: 20_000,
+        }),
+      ).toThrow(/UNIQUE constraint failed/i);
+
+      // Re-running v8 migration is safe and idempotent.
       sqlite.run(
-        "DELETE FROM schema_migrations WHERE namespace = ? AND version = 7",
+        "DELETE FROM schema_migrations WHERE namespace = ? AND version = 8",
         MODEL_ACCESS_NAMESPACE,
       );
-      runNamespaceMigrations(sqlite, [BOTS_TABLE_STUB, MODEL_ACCESS_MIGRATIONS]);
-      expect(storeEnv1.getBotModel("bot_a")?.brain.modelId).toBe("claude-haiku-4-5");
-      expect(storeEnv1.getCredential("cred_ant_recent")?.status).toBe("ok");
+      const rerun = runNamespaceMigrations(sqlite, [BOTS_TABLE_STUB, MODEL_ACCESS_MIGRATIONS]);
+      expect(rerun.applied).toEqual([
+        {
+          namespace: MODEL_ACCESS_NAMESPACE,
+          version: 8,
+          name: "drop_legacy_credential_columns",
+        },
+      ]);
+      expect(store.listCredentials()).toHaveLength(4);
+      expect(store.readDecryptedSecret("cred_custom_anth")).toBe("secret-cred_custom_anth");
     } finally {
       sqlite.close();
     }
@@ -610,42 +820,36 @@ describe("model-access migrations, envelope encryption, and store", () => {
   it("enforces at most one credential per listed provider per environment while allowing multiple custom endpoints", () => {
     const { sqlite, store, masterKey } = setupStore();
     try {
-      const firstAnthropic = store.upsertCredential({
+      const firstAnthropic = store.saveCredential({
         id: "cred-ant-1",
-        label: "Anthropic",
         provider: "anthropic",
         mode: "byok_api",
         apiKey: "sk-ant-first-1111",
-        modelId: "claude-sonnet-4-6",
-        verifiedAt: 1_000,
+        checkedAt: 1_000,
         now: 1_000,
       });
       expect(firstAnthropic.keyLast4).toBe("1111");
       expect(firstAnthropic.status).toBe("ok");
 
       // Updating the same credential ID in place succeeds.
-      const updated = store.upsertCredential({
+      const updated = store.saveCredential({
         id: "cred-ant-1",
-        label: "Anthropic",
         provider: "anthropic",
         mode: "byok_api",
         apiKey: "sk-ant-replaced-2222",
-        modelId: "claude-sonnet-4-6",
-        verifiedAt: 2_000,
+        checkedAt: 2_000,
         now: 2_000,
       });
       expect(updated.keyLast4).toBe("2222");
 
       // Inserting a second listed-provider credential in the same environment violates the partial unique index.
       expect(() =>
-        store.upsertCredential({
+        store.saveCredential({
           id: "cred-ant-2",
-          label: "Second Anthropic",
           provider: "anthropic",
           mode: "byok_api",
           apiKey: "sk-ant-second-3333",
-          modelId: "claude-opus-4-6",
-          verifiedAt: 3_000,
+          checkedAt: 3_000,
           now: 3_000,
         }),
       ).toThrow(/UNIQUE constraint failed/i);
@@ -653,41 +857,35 @@ describe("model-access migrations, envelope encryption, and store", () => {
       // A different environment can store its own credential for the same listed provider.
       const otherEnvStore = createModelAccessStore(sqlite, "env-local-2", masterKey);
       expect(
-        otherEnvStore.upsertCredential({
+        otherEnvStore.saveCredential({
           id: "cred-ant-env2",
-          label: "Anthropic Env 2",
           provider: "anthropic",
           mode: "byok_api",
           apiKey: "sk-ant-env2-4444",
-          modelId: "claude-sonnet-4-6",
-          verifiedAt: 3_000,
+          checkedAt: 3_000,
           now: 3_000,
         }).id,
       ).toBe("cred-ant-env2");
 
       // Multiple custom endpoints in the same environment are allowed.
-      const custom1 = store.upsertCredential({
+      const custom1 = store.saveCredential({
         id: "cred-custom-1",
-        label: "Ollama",
         provider: "custom",
         mode: "custom_https",
         baseUrl: "https://ollama.example.com/v1",
         apiKey: "sk-custom-1111",
-        modelId: "qwen2.5-coder:32b",
         protocol: "openai-completions",
-        verifiedAt: 4_000,
+        checkedAt: 4_000,
         now: 4_000,
       });
-      const custom2 = store.upsertCredential({
+      const custom2 = store.saveCredential({
         id: "cred-custom-2",
-        label: "Anthropic Proxy",
         provider: "custom",
         mode: "custom_https",
         baseUrl: "https://proxy.example.com",
         apiKey: "sk-custom-2222",
-        modelId: "claude-sonnet-4-6",
         protocol: "anthropic-messages",
-        verifiedAt: 5_000,
+        checkedAt: 5_000,
         now: 5_000,
       });
       expect([custom1.protocol, custom2.protocol]).toEqual([

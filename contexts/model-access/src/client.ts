@@ -6,7 +6,6 @@ import {
   connectCustomEndpointResponseSchema,
   connectModelCredentialResponseSchema,
   credentialBalanceResultSchema,
-  deleteModelCredentialResponseSchema,
   detectCliAgentsResponseSchema,
   disconnectModelCredentialResponseSchema,
   discoverCustomModelsResponseSchema,
@@ -18,7 +17,6 @@ import {
   reportQuotaResponseSchema,
   startCodingPlanSignInResponseSchema,
   updateModelSlotsResponseSchema,
-  upsertModelCredentialResponseSchema,
   type ClearQuotaRequest,
   type ClearQuotaResponse,
   type ConnectCustomEndpointRequest,
@@ -26,7 +24,6 @@ import {
   type ConnectModelCredentialRequest,
   type ConnectModelCredentialResponse,
   type CredentialBalanceResult,
-  type DeleteModelCredentialResponse,
   type DetectCliAgentsResponse,
   type DisconnectModelCredentialRequest,
   type DisconnectModelCredentialResponse,
@@ -47,8 +44,6 @@ import {
   type StartCodingPlanSignInResponse,
   type UpdateModelSlotsRequest,
   type UpdateModelSlotsResponse,
-  type UpsertModelCredentialRequest,
-  type UpsertModelCredentialResponse,
 } from "./contract.ts";
 
 const modelAccessErrorBodySchema = z.object({
@@ -228,34 +223,6 @@ export async function getCredentialBalance(
     signal,
   );
   return credentialBalanceResultSchema.parse(raw);
-}
-
-/** Save an encrypted BYOK API key or SSRF-verified custom HTTPS OpenAI-compatible endpoint. */
-export async function upsertModelCredential(
-  transport: ModelAccessApiTransport,
-  request: UpsertModelCredentialRequest,
-  signal?: AbortSignal,
-): Promise<UpsertModelCredentialResponse> {
-  const raw = await transport.postJson(
-    MODEL_ACCESS_API_PATHS.upsertCredential,
-    { ...request },
-    signal,
-  );
-  return upsertModelCredentialResponseSchema.parse(raw);
-}
-
-/** Delete an environment-scoped model credential. */
-export async function deleteModelCredential(
-  transport: ModelAccessApiTransport,
-  credentialId: string,
-  signal?: AbortSignal,
-): Promise<DeleteModelCredentialResponse> {
-  const raw = await transport.postJson(
-    MODEL_ACCESS_API_PATHS.deleteCredential,
-    { credentialId },
-    signal,
-  );
-  return deleteModelCredentialResponseSchema.parse(raw);
 }
 
 /** Update environment default or per-Bot `ModelSlotConfig`. */

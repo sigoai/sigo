@@ -5,6 +5,8 @@ status: accepted
 # Feature Plans, Own Models, and One Billing Channel
 
 > **Revised 2026-12-10 by [ADR-0052](./0052-workspace-membership-invitations-and-join-quota.md).** Workspaces have no member or guest limits. A Free account owns 1 Workspace and joins at most 1 other Workspace as a Member, whatever the Owner's plan; joining as a Guest is never limited. The `Members per Workspace` and `Guests` rows and the Members freeze rule no longer apply.
+>
+> **Revised 2026-12-14 by [ADR-0070](./0070-model-providers-and-verified-api-keys.md).** The BYOK provider list under "Model access is separate from the plan" now covers Anthropic, OpenAI, Google Gemini, OpenRouter, DeepSeek, Kimi, and Custom endpoints, with real pre-save verification and per-Bot model selection.
 
 Date: 2026-12-09. Decided by the owner.
 
@@ -56,7 +58,7 @@ Cloud computer time resets daily. It is fair use and is never sold on its own. S
 
 - A Bot chats through one of three sources:
   - **Sigo's free model**: a small daily allowance, identical on every plan.
-  - **Your own key**: an Anthropic, OpenAI, DeepSeek or OpenRouter key.
+  - **Your own key**: an Anthropic, OpenAI, DeepSeek or OpenRouter key (revised by [ADR-0070](./0070-model-providers-and-verified-api-keys.md) to Anthropic, OpenAI, Google Gemini, OpenRouter, DeepSeek, Kimi, and Custom endpoints).
   - **Coding plan**: a subscription the person already pays for, through the adapter in [ADR-0032](./0032-stateful-subscription-cli-provider-adapter-and-quota-coalescing.md).
 - With their own key or plan, the provider bills the person directly. Sigo adds no markup and does not resell usage.
 - Upgrading never enlarges the free allowance. When it runs out, the Bot pauses until the daily reset or until the person connects their own model. Every model problem points to **Models** and never to **Upgrade**. This includes a used-up free allowance, a Routine without its own model, a rejected key, and a provider account out of credit.

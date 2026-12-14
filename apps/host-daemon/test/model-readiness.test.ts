@@ -11,11 +11,11 @@ import {
 } from "@sigo/bots/client";
 import type { BotModelReadiness, BotStreamEvent } from "@sigo/bots/contract";
 import {
+  connectCustomEndpoint,
   detectCliAgents,
   getModelAccessOverview,
   reportQuotaWindow,
   updateModelSlots,
-  upsertModelCredential,
   type ModelAccessApiTransport,
 } from "@sigo/model-access/client";
 import type { LoginShellPort } from "@sigo/model-access/server";
@@ -240,10 +240,8 @@ describe("Model readiness in the Bot view and stream (ADR-0057)", () => {
       lookupHost: async () => [{ address: "93.184.216.34", family: 4 }],
       fetchFn: stubFetch,
     });
-    const saved = await upsertModelCredential(models, {
-      label: "Gateway",
-      provider: "custom",
-      mode: "custom_https",
+    const saved = await connectCustomEndpoint(models, {
+      protocol: "openai-completions",
       apiKey: "sk-live-secret-key-abcd",
       baseUrl: "https://api.example.com/v1",
       modelId: "gateway-model",
