@@ -116,6 +116,10 @@ Two distinct actions in a pane menu. **Close** (`Close pane (keep running)` / `C
 **Workbench scene**:
 The displayed workbench tab and its pane layout, content, and focus, with an optional Peek over the pane grid. A workbench with no Spaces shows an empty scene.
 
+**Right rail**:
+The single contextual side panel slot on the right edge of the desktop and web workbench shell, mirroring the left navigation sidebar on `surface-ground`. It hosts one surface per active view (`Files` on a **Space**, **Bot home** on a **Bot conversation**, or none on views without a right panel) with a persistent top-right toggle anchor and spring-driven open, collapse, resize, and overlay transitions ([ADR-0071](./docs/adr/0071-unified-contextual-right-rail.md), [Design Decision 0133](./docs/design/decisions/0133-unified-flat-right-rail-and-bot-home.md)).
+_Avoid_: Right drawer, side card, secondary sidebar, inspector panel (in UI copy)
+
 **Scratch terminal**:
 The single kept-alive shell of a Files root that is summoned over the workbench and hidden again without changing the layout, shared by every trusted device of its environment. It is not a pane and stays out of Inbox and terminal lists until opened as a pane, when it becomes an ordinary terminal. User-facing UI calls it **Scratch**.
 _Avoid_: Quick terminal, Terminal panel, Popup terminal, Temp terminal
@@ -409,6 +413,10 @@ _Avoid_: Local bot, cloud bot (as distinct bot types), robot, owner bot
 **Bot conversation**:
 The single, continuous conversation between a bot and its owner where requests, updates, collapsed activity, decision cards, and settings cards appear. A bot never opens side threads.
 _Avoid_: Thread, bot session, chat room
+
+**Bot home**:
+The **Right rail** view for a **Bot conversation**, hosting its grouped Tasks, Materials (delivery evidence, `SOUL.md`, `MEMORY.md`, skills), and Bot settings ([Design Decision 0051](./docs/design/decisions/0051-bot-home-and-sidebar.md), [Design Decision 0133](./docs/design/decisions/0133-unified-flat-right-rail-and-bot-home.md)).
+_Avoid_: Bot home card, bot side drawer, bot info panel
 
 **Bot turn**:
 One wake-to-idle reasoning cycle in which a bot processes a user message, trigger, run event, or card resolution inside its bot conversation. It ends done, stopped by its owner (`Stopped`), or failed with an `Error` decision card.
