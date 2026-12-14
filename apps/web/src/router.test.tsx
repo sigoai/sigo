@@ -1,6 +1,6 @@
 import type { AccountSession } from "@sigo/accounts/contract";
 import { accountQueryKeys } from "@sigo/accounts/headless";
-import { ENVIRONMENT_STREAM_PATH } from "@sigo/environment/contract";
+import { ENVIRONMENT_HELLO_PATH } from "@sigo/environment/contract";
 import { queryKeys, remoteEnvironmentKey } from "@sigo/state/react";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
@@ -8,7 +8,6 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import type { DesktopWorkbench } from "./features/desktop/desktop-workbench.ts";
-import { LocalOwnerRequired } from "./features/environment/channel-port.ts";
 import * as channelWorker from "./features/environment/channel-worker-bridge.ts";
 import { resetEnvironmentProjectionStores } from "./features/environment/environment-projection.ts";
 import { createAppRouter, detectRouterContext, type RouterContext } from "./router.tsx";
@@ -487,47 +486,22 @@ describe("本机环境连接 × Host 两个维度（ADR-0014）", () => {
   });
 
   test("a missing Local owner session prompts the browser to reopen the workbench", async () => {
-    const topic = vi.fn(() => {
-      throw new LocalOwnerRequired();
+    const attached = vi.spyOn(channelWorker, "attachWebChannel").mockImplementation(() => {
+      throw new Error("Unexpected Local owner channel.");
     });
-    const attached = vi.spyOn(channelWorker, "attachWebChannel").mockReturnValue({
-      fetch: vi.fn(async () => {
-        throw new Error("Unexpected fetch.");
-      }),
-      open: () => {
-        throw new Error("Unexpected feature stream.");
-      },
-      topic,
-      followInbox: () => () => {},
-      approvalStatus: () => ({ state: { status: "offline" } }),
-      cancelApproval: async () => {},
-      probe() {},
-      detach() {},
-      retire() {},
-    });
-    const NodeRequest = Request;
+    const hello = new URL(ENVIRONMENT_HELLO_PATH, window.location.origin);
     vi.stubGlobal(
-      "Request",
-      class extends NodeRequest {
-        constructor(input: RequestInfo | URL, init?: RequestInit) {
-          super(typeof input === "string" ? new URL(input, window.location.href) : input, init);
-        }
-      },
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input) === hello.href) return new Response(null, { status: 403 });
+        throw new TypeError("offline");
+      }),
     );
     const history = createMemoryHistory({ initialEntries: [`/computers/${LOCAL}`] });
     try {
       render(<RouterProvider router={createAppRouter(localBrowser(), history)} />);
       expect(await screen.findByRole("heading", { name: "Reopen local workbench" })).toBeVisible();
-      expect(topic).toHaveBeenCalledWith(
-        { path: ENVIRONMENT_STREAM_PATH },
-        expect.any(AbortSignal),
-        undefined,
-      );
-      expect(attached).toHaveBeenCalledWith(
-        expect.objectContaining({ type: "local", environmentId: LOCAL }),
-        expect.any(Object),
-        false,
-      );
+      expect(attached).not.toHaveBeenCalled();
     } finally {
       attached.mockRestore();
       resetEnvironmentProjectionStores();

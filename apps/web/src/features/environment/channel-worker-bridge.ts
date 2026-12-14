@@ -110,6 +110,7 @@ export function attachWebChannel(
   const inboxListeners = new Set<(state: InboxState, access: ChannelState) => void>();
   const topicListeners = new Map<string, (state: TopicState<unknown>) => void>();
   const gateListeners = new Set<(error: Error) => void>();
+  const topicFailures = new Set<(error: Error) => void>();
   let channelState: ChannelState = { status: "connecting" };
   let inbox: InboxState = { live: false };
   let review: WaitingApproval | undefined;
@@ -141,9 +142,18 @@ export function attachWebChannel(
     if (review) return new WebApprovalPending(review);
   }
 
+  function topicGate(error = gate()): Error | undefined {
+    return (
+      error ??
+      (channelState.failure === "unreachable" ? new Error("The Computer is offline.") : undefined)
+    );
+  }
+
   function updateGate() {
     const error = gate();
     if (error) for (const listener of gateListeners) listener(error);
+    const topicError = topicGate(error);
+    if (topicError) for (const listener of topicFailures) listener(topicError);
   }
 
   function publishInbox() {
@@ -330,13 +340,13 @@ export function attachWebChannel(
       return topicUpdates((push, fail) => {
         const request = crypto.randomUUID();
         topicListeners.set(request, push);
-        gateListeners.add(fail);
-        const denied = gate();
+        topicFailures.add(fail);
+        const denied = topicGate();
         if (denied) fail(denied);
         else send({ kind: "topic-open", id, request, target, ...(seed && { seed }) });
         return () => {
           topicListeners.delete(request);
-          gateListeners.delete(fail);
+          topicFailures.delete(fail);
           send({ kind: "topic-close", id, request });
         };
       }, active);

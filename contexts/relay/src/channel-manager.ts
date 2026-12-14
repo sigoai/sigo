@@ -38,7 +38,11 @@ export type ChannelStatus =
 
 export interface ChannelState {
   readonly status: ChannelStatus;
-  readonly failure?: "revoked" | "certificate" | "owner-required";
+  readonly failure?: "revoked" | "certificate" | "owner-required" | "unreachable";
+}
+
+function hasBlockingFailure({ failure }: ChannelState): boolean {
+  return failure !== undefined && failure !== "unreachable";
 }
 
 export class ChannelRevoked extends Error {
@@ -268,9 +272,12 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
       update(target, { status: "update-required" });
       return;
     }
-    update(target, {
-      status: error instanceof ChannelPendingTrust ? "pending-approval" : "offline",
-    });
+    update(
+      target,
+      error instanceof ChannelPendingTrust
+        ? { status: "pending-approval" }
+        : { status: "offline", failure: "unreachable" },
+    );
     if (
       !foreground ||
       !target.topics.size ||
@@ -512,7 +519,7 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
       clearTimeout(topic.retry);
       topic.set(preserve ? { ...topic.state, live: false } : { live: false });
     }
-    if (!target.state.failure) update(target, { status: "offline" });
+    if (!hasBlockingFailure(target.state)) update(target, { status: "offline" });
   }
 
   function disconnect(environmentId: string) {
@@ -659,7 +666,7 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
       if (
         !foreground ||
         !target ||
-        target.state.failure ||
+        hasBlockingFailure(target.state) ||
         (!target.topics.size && !target.operations)
       )
         return;
@@ -686,7 +693,7 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
         if (attempt?.session && target.state.status === "live") {
           heartbeat(target, attempt);
           attempt.heartbeat = setInterval(() => heartbeat(target, attempt), HEARTBEAT_MS);
-        } else if (!attempt && target.topics.size && !target.state.failure) {
+        } else if (!attempt && target.topics.size && !hasBlockingFailure(target.state)) {
           void start(target).catch(() => {});
         }
         idle(target);

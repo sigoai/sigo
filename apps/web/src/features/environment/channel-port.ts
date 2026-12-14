@@ -195,7 +195,7 @@ export const channelPortOutputSchema = z.discriminatedUnion("kind", [
     id,
     state: z.object({
       status: z.enum(["connecting", "live", "offline", "update-required", "pending-approval"]),
-      failure: z.enum(["revoked", "certificate", "owner-required"]).optional(),
+      failure: z.enum(["revoked", "certificate", "owner-required", "unreachable"]).optional(),
     }),
   }),
   z.object({

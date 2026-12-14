@@ -932,7 +932,8 @@ function ComputerMain({
   if (logout.isError) errorText = "Could not sign out. Please try again.";
   const update =
     environment.error instanceof EnvironmentUpdateRequired ? environment.error : undefined;
-  if (update?.action === "update_client") {
+  const showDaemonUpdateCard = update?.action === "update_daemon" && (!local || desktop);
+  if (update && !showDaemonUpdateCard) {
     errorText =
       update.action === "update_client" && !desktop
         ? "Reload this page to get the latest version of Sigo."
@@ -965,7 +966,7 @@ function ComputerMain({
           <AlertDescription>{errorText}</AlertDescription>
         </Alert>
       )}
-      {update?.action === "update_daemon" && (
+      {showDaemonUpdateCard && (
         <Card asChild>
           <section aria-labelledby="update-computer-heading">
             <CardHeader>

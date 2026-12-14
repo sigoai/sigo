@@ -1,5 +1,15 @@
-import { assertEnvironmentCurrent, EnvironmentUpdateRequired } from "@sigo/environment/client";
-import { ENVIRONMENT_STREAM_PATH } from "@sigo/environment/contract";
+import {
+  assertEnvironmentCurrent,
+  EnvironmentHelloRefused,
+  environmentProtocolSession,
+  EnvironmentUpdateRequired,
+  requestEnvironmentHello,
+} from "@sigo/environment/client";
+import {
+  ENVIRONMENT_HELLO_PATH,
+  ENVIRONMENT_STREAM_PATH,
+  environmentHello,
+} from "@sigo/environment/contract";
 import type { PrewarmIntent } from "@sigo/relay/channel-client";
 import { remoteEnvironmentKey } from "@sigo/state";
 import {
@@ -17,6 +27,7 @@ import {
 } from "@sigo/terminals/contract";
 import ky, { type KyInstance } from "ky";
 
+import { version } from "../../../package.json";
 import { pageHrefOr, pageOrigin } from "../account/page-location.ts";
 import { readDesktopBridge } from "../desktop/desktop-workbench.ts";
 import { requestDesktopSecureChannel } from "../desktop/secure-channel-link.ts";
@@ -28,7 +39,7 @@ import {
   webAccess,
   type WebAccessLease,
 } from "../security/access-scopes.ts";
-import { channelAccountId } from "./channel-port.ts";
+import { channelAccountId, LocalOwnerRequired } from "./channel-port.ts";
 import {
   attachWebChannel,
   WebApprovalPending,
@@ -78,6 +89,12 @@ const METADATA_PATHS: ReadonlySet<string> = new Set([
   "/api/bots/stream",
 ]);
 
+const localProtocol = environmentProtocolSession(
+  environmentHello(import.meta.env.VITE_SIGO_RELEASE_SHA || version),
+  (hello, signal) =>
+    requestEnvironmentHello(fetch, new URL(ENVIRONMENT_HELLO_PATH, pageOrigin()), hello, signal),
+);
+
 function createClient(target: EnvironmentTarget, verification?: AbortSignal): EnvironmentClient {
   const access =
     target.via === "relay" && !verification
@@ -103,6 +120,15 @@ function createClient(target: EnvironmentTarget, verification?: AbortSignal): En
     const desktop = readDesktopBridge();
     if (target.via === "local") {
       if (desktop && !desktop.secureChannel) throw new EnvironmentUpdateRequired("update_client");
+      if (!desktop) {
+        try {
+          await localProtocol.ready();
+        } catch (error) {
+          if (error instanceof EnvironmentHelloRefused && error.status === 403)
+            throw new LocalOwnerRequired();
+          throw error;
+        }
+      }
       const url = new URL(pageHrefOr(pageOrigin()));
       return attachWebChannel(
         {
@@ -355,8 +381,12 @@ export async function reconnectRemoteEnvironment(
     signal.throwIfAborted();
     await authorizeWebEnvironment(scope);
     signal.throwIfAborted();
+    // Keep foreground demand on the pending channel while replacing the verification attachment.
+    const next = environmentClient(client.target);
+    await next.channel();
+    signal.throwIfAborted();
     reusable = true;
-    return environmentClient(client.target);
+    return next;
   } finally {
     if (reusable) channel.detach();
     else channel.retire();
