@@ -3,7 +3,7 @@
 # Desktop · Workspace · Documents (DeskWorkspaceDocuments)
 
 - Source: [DeskWorkspaceDocuments.dc.html](../DeskWorkspaceDocuments.dc.html)
-- Source hash: `sha256:57f2fb71a9913357`
+- Source hash: `sha256:fb0aa6dbdd3c9c77`
 - Page title: Desktop · Workspace · Documents
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,14 +17,14 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | empty / editing / slash / mention / tree-menu / offline / sync-error / trash / backlinks / comments / history / suggestion / info | "editing" |
+| `state` | enum | empty / editing / slash / mention / tree-menu / offline / sync-error / save-error / trash / backlinks / comments / history / suggestion / info | "editing" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=empty / editing / slash / mention / tree-menu / offline / sync-error / trash / backlinks / comments / history / suggestion / info, platform=desktop | desktop | partial | 1 |
-| state=empty / editing / slash / mention / tree-menu / offline / sync-error / trash / backlinks / comments / history / suggestion / info, platform=web | web | partial | 1 |
+| state=empty / editing / slash / mention / tree-menu / offline / sync-error / save-error / trash / backlinks / comments / history / suggestion / info, platform=desktop | desktop | partial | 1 |
+| state=empty / editing / slash / mention / tree-menu / offline / sync-error / save-error / trash / backlinks / comments / history / suggestion / info, platform=web | web | partial | 1 |
 
 State screenshots (run `pnpm design:render DeskWorkspaceDocuments` into `docs/design/export/DeskWorkspaceDocuments/`, 2×, not committed):
 
@@ -44,6 +44,8 @@ State screenshots (run `pnpm design:render DeskWorkspaceDocuments` into `docs/de
 | platform=desktop, state=offline | light | `DeskWorkspaceDocuments/platform-desktop__state-offline.light.png` |
 | platform=desktop, state=sync-error | dark | `DeskWorkspaceDocuments/platform-desktop__state-sync-error.dark.png` |
 | platform=desktop, state=sync-error | light | `DeskWorkspaceDocuments/platform-desktop__state-sync-error.light.png` |
+| platform=desktop, state=save-error | dark | `DeskWorkspaceDocuments/platform-desktop__state-save-error.dark.png` |
+| platform=desktop, state=save-error | light | `DeskWorkspaceDocuments/platform-desktop__state-save-error.light.png` |
 | platform=desktop, state=trash | dark | `DeskWorkspaceDocuments/platform-desktop__state-trash.dark.png` |
 | platform=desktop, state=trash | light | `DeskWorkspaceDocuments/platform-desktop__state-trash.light.png` |
 | platform=desktop, state=backlinks | dark | `DeskWorkspaceDocuments/platform-desktop__state-backlinks.dark.png` |
@@ -70,6 +72,8 @@ State screenshots (run `pnpm design:render DeskWorkspaceDocuments` into `docs/de
 | platform=web, state=offline | light | `DeskWorkspaceDocuments/platform-web__state-offline.light.png` |
 | platform=web, state=sync-error | dark | `DeskWorkspaceDocuments/platform-web__state-sync-error.dark.png` |
 | platform=web, state=sync-error | light | `DeskWorkspaceDocuments/platform-web__state-sync-error.light.png` |
+| platform=web, state=save-error | dark | `DeskWorkspaceDocuments/platform-web__state-save-error.dark.png` |
+| platform=web, state=save-error | light | `DeskWorkspaceDocuments/platform-web__state-save-error.light.png` |
 | platform=web, state=trash | dark | `DeskWorkspaceDocuments/platform-web__state-trash.dark.png` |
 | platform=web, state=trash | light | `DeskWorkspaceDocuments/platform-web__state-trash.light.png` |
 | platform=web, state=backlinks | dark | `DeskWorkspaceDocuments/platform-web__state-backlinks.dark.png` |
@@ -86,11 +90,11 @@ State screenshots (run `pnpm design:render DeskWorkspaceDocuments` into `docs/de
 ## Shared components
 
 - **DeskShell** (theme={{theme}}, platform={{platform}}, bots=populated, workspaces={{shellWorkspaces}}, workspaces-active=true)
-- **DeskWorkspaceBar** (theme={{theme}}, platform={{platform}}, tab=documents, menu=closed, workspace={{barWorkspace}}, offline={{barOffline}})
+- **DeskWorkspaceBar** (theme={{theme}}, platform={{platform}}, tab=documents, menu=closed, workspace={{barWorkspace}}, offline={{barOffline}}, pending={{barPending}})
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-bot-`, `--fg-bot-1`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-subtle`, `--fill-diff-added`, `--fill-diff-removed`, `--fill-faint`, `--fill-hover`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--label-teal`, `--label-violet`, `--line-control`, `--line-hair`, `--line-input`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--status-active`, `--status-attention-dim`, `--surface-card`, `--surface-ground`, `--surface-popover`, `--syntax-comment`, `--syntax-function`, `--syntax-keyword`, `--syntax-plain`, `--syntax-string`
+`--accent`, `--danger`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-bot-`, `--fg-bot-1`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-on-presence`, `--fg-subtle`, `--fill-diff-added`, `--fill-diff-removed`, `--fill-faint`, `--fill-hover`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line-control`, `--line-hair`, `--line-input`, `--line-overlay`, `--line-presence-1`, `--line-presence-2`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--status-active`, `--status-attention-dim`, `--surface-card`, `--surface-ground`, `--surface-popover`, `--syntax-comment`, `--syntax-function`, `--syntax-keyword`, `--syntax-plain`, `--syntax-string`
 
 ## Structure
 
@@ -173,10 +177,10 @@ Only semantic elements, control flow (if / each) and component references are ke
           - “2”
       - article aria-label=“Checkout runbook”
         - if `{{showSyncError}}`
-          - div role=“alert”
+          - div role=“{{syncRole}}”
             - svg
-            - “Changes could not sync”
-            - “Editing is paused. Your 3 unsynced changes are kept {{deviceName}} and sync when you retry.”
+            - “{{syncTitle}}”
+            - “{{syncBody}}”
             - button type=“button” “Retry”
         - if `{{showSuggestion}}`
           - div role=“region” aria-label=“Suggestion from Iris”
@@ -345,8 +349,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “History”
 - “Comments, 2 open threads”
 - “2”
-- “Changes could not sync”
-- “Editing is paused. Your 3 unsynced changes are kept {{deviceName}} and sync when you retry.”
 - “Retry”
 - “Suggestion from Iris”
 - “Bot: Iris”
@@ -538,11 +540,16 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Leen or the Owner can restore”
 - “Old refund flow”
 - “With 1 nested Document · deleted by you, 27 days ago · 3 days left”
+- “in this browser”
+- “on this computer”
 - “Personal”
 - “No Document open”
 - “Trash”
 - “Document editor”
 - “Offline. Showing the Documents kept in this browser.”
 - “Offline. Showing the Documents kept on this computer.”
-- “in this browser”
-- “on this computer”
+- “Changes cannot be saved”
+- “Editing is paused. Storage in this browser is full.”
+- “Editing is paused. This computer is out of disk space.”
+- “Keep editing. Changes are saved”
+- “and sync when you retry.”

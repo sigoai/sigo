@@ -2,7 +2,7 @@
 
 # Sigo Token Reference
 
-113 semantic tokens shared by name across web, mobile, and design boards (CSS variable `--<token>`; web Tailwind utilities `bg-<token>` / `text-<token>` / `shadow-<level>`; mobile palette keys in camelCase). The web mode also serves desktop.
+118 semantic tokens shared by name across web, mobile, and design boards (CSS variable `--<token>`; web Tailwind utilities `bg-<token>` / `text-<token>` / `shadow-<level>`; mobile palette keys in camelCase). The web mode also serves desktop.
 
 Value columns: `→ x` aliases token `x` in the same mode; `—` means absent in that mode (reasons live in `packages/design-tokens/src`). See the header comment in `packages/design-tokens/src/semantic.ts` for naming rules, and [tokens.dtcg.json](./tokens.dtcg.json) for the DTCG interchange output.
 
@@ -25,7 +25,7 @@ Value columns: `→ x` aliases token `x` in the same mode; `—` means absent in
 | `surface-tooltip` | → `surface-popover` | `#18181B` | → `surface-modal` | → `surface-modal` | → `surface-modal` | → `surface-modal` | Tooltip surface: web dark follows surface-popover, web light is an inverted dark chip. | Not for text, borders or small fills; pick the surface of the layer you are on. |
 | `surface-float` | → `surface-popover` | → `surface-popover` | → `surface-modal` | → `surface-modal` | → `surface-modal` | → `surface-modal` | Opaque surface for controls floating above content. Web aliases surface-popover. | Not for text, borders or small fills; pick the surface of the layer you are on. |
 
-## Foregrounds `fg` / `fg-*` (25)
+## Foregrounds `fg` / `fg-*` (26)
 
 | token | web dark | web light | iOS dark | iOS light | Android dark | Android light | Usage | Avoid |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -52,10 +52,11 @@ Value columns: `→ x` aliases token `x` in the same mode; `—` means absent in
 | `fg-bot-3` | `#F472B6` | `#BE185D` | `#F472B6` | `#BE185D` | `#F472B6` | `#BE185D` | Bot avatar halftone dots, rose accent (decision 0052). | Not for agent or task status, links or selection; only the dots of a Bot avatar. |
 | `fg-bot-4` | `#B5C46A` | `#5B6B1A` | `#B5C46A` | `#5B6B1A` | `#B5C46A` | `#5B6B1A` | Bot avatar halftone dots, olive accent (decision 0052). | Not for agent or task status, links or selection; only the dots of a Bot avatar. |
 | `fg-bot-5` | `#AEB6C4` | `#4B5563` | `#AEB6C4` | `#4B5563` | `#AEB6C4` | `#4B5563` | Bot avatar halftone dots, slate accent (decision 0052). | Not for agent or task status, links or selection; only the dots of a Bot avatar. |
+| `fg-on-presence` | `#0B0B0D` | `#FFFFFF` | `#0B0B0D` | `#FFFFFF` | `#0B0B0D` | `#FFFFFF` | Name tag text on a line-presence-* fill. | Not on any fill other than line-presence-*. |
 | `fg-on-tooltip` | → `fg-on-popover` | `#FAFAFA` | → `fg` | → `fg` | → `fg` | → `fg` | Text on tooltip. | Not on any fill other than tooltip. |
 | `fg-disabled` | → `fg-muted` | → `fg-muted` | → `fg-muted` | → `fg-muted` | → `fg-muted` | → `fg-muted` | Label of a disabled control whose fill is fill-regular: only the fill dims, never the text. | Not for fills, borders or dividers. |
 
-## Lines `line` / `line-*` (12)
+## Lines `line` / `line-*` (16)
 
 | token | web dark | web light | iOS dark | iOS light | Android dark | Android light | Usage | Avoid |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -65,6 +66,10 @@ Value columns: `→ x` aliases token `x` in the same mode; `—` means absent in
 | `line-focus` | → `accent` | → `accent` | → `accent` | → `accent` | → `accent` | → `accent` | Focus ring. Follows the accent. | Not for text or area fills. |
 | `line-glass` | — | — | `rgba(255,255,255,0.16)` | `rgba(0,0,0,0.08)` | — | — | Outer hairline of a glass surface. | Not for text or area fills. |
 | `line-glass-highlight` | — | — | `rgba(255,255,255,0.08)` | `rgba(255,255,255,0.9)` | — | — | Top inner highlight of a glass surface. | Not for text or area fills. |
+| `line-presence-1` | `#C084FC` | `#7E22CE` | `#C084FC` | `#7E22CE` | `#C084FC` | `#7E22CE` | Remote person presence, purple: caret, name tag fill, avatar ring, and the remote selection as a 24% wash (decision 0077). | Not for Space labels, Bot avatars, status, links or focus; only another person's live presence in an editor. |
+| `line-presence-2` | `#2DD4BF` | `#0F766E` | `#2DD4BF` | `#0F766E` | `#2DD4BF` | `#0F766E` | Remote person presence, teal: caret, name tag fill, avatar ring, and the remote selection as a 24% wash (decision 0077). | Not for Space labels, Bot avatars, status, links or focus; only another person's live presence in an editor. |
+| `line-presence-3` | `#F472B6` | `#BE185D` | `#F472B6` | `#BE185D` | `#F472B6` | `#BE185D` | Remote person presence, pink: caret, name tag fill, avatar ring, and the remote selection as a 24% wash (decision 0077). | Not for Space labels, Bot avatars, status, links or focus; only another person's live presence in an editor. |
+| `line-presence-4` | `#38BDF8` | `#0369A1` | `#38BDF8` | `#0369A1` | `#38BDF8` | `#0369A1` | Remote person presence, sky: caret, name tag fill, avatar ring, and the remote selection as a 24% wash (decision 0077). | Not for Space labels, Bot avatars, status, links or focus; only another person's live presence in an editor. |
 | `line-well` | `color-mix(in oklch, transparent, var(--fg) 11%)` | `color-mix(in oklch, transparent, var(--fg) 11%)` | `color-mix(in oklch, transparent, var(--fg) 11%)` | `color-mix(in oklch, transparent, var(--fg) 11%)` | `color-mix(in oklch, transparent, var(--fg) 11%)` | `color-mix(in oklch, transparent, var(--fg) 11%)` | Input-well border at rest: foreground at 11% alpha. | Not for text or area fills. |
 | `line-well-focus` | `color-mix(in oklch, transparent, var(--fg) 26%)` | `color-mix(in oklch, transparent, var(--fg) 26%)` | `color-mix(in oklch, transparent, var(--fg) 26%)` | `color-mix(in oklch, transparent, var(--fg) 26%)` | `color-mix(in oklch, transparent, var(--fg) 26%)` | `color-mix(in oklch, transparent, var(--fg) 26%)` | Input-well border while focused: foreground at 26% alpha. | Not for text or area fills. |
 | `line-control` | `color-mix(in oklch, transparent, var(--fg) 32%)` | `color-mix(in oklch, transparent, var(--fg) 30%)` | `color-mix(in oklch, transparent, var(--fg) 32%)` | `color-mix(in oklch, transparent, var(--fg) 30%)` | `color-mix(in oklch, transparent, var(--fg) 32%)` | `color-mix(in oklch, transparent, var(--fg) 30%)` | Unchecked checkbox and radio ring drawn on a transparent fill. | Not for text or area fills. |

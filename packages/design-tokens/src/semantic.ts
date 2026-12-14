@@ -150,6 +150,23 @@ function labelDot(name: string, dark: string, light: string): ColorToken {
   };
 }
 
+/** Surfaces a remote person's caret and avatar ring are drawn over: the Document and Task editors sit on cards. */
+const PRESENCE_SURFACES = ["surface-canvas", "surface-card", "surface-card-dim"] as const;
+
+/**
+ * Presence colors (decision 0077): one color per remote person in a live editor, shared across all three platforms.
+ * The same color draws the caret, the name tag fill, the avatar ring, and (as a 24% wash) the remote selection.
+ */
+function presence(name: string, dark: string, light: string): ColorToken {
+  return {
+    usage: `Remote person presence, ${name}: caret, name tag fill, avatar ring, and the remote selection as a 24% wash (decision 0077).`,
+    avoid:
+      "Not for Space labels, Bot avatars, status, links or focus; only another person's live presence in an editor.",
+    values: same(dark, light),
+    contrast: { on: [...PRESENCE_SURFACES], role: "icon" },
+  };
+}
+
 /** Semantic color token names, also the web CSS variable names `--<name>`. */
 export type ColorTokenName =
   | "surface-canvas"
@@ -226,6 +243,11 @@ export type ColorTokenName =
   | "label-teal"
   | "label-blue"
   | "label-violet"
+  | "line-presence-1"
+  | "line-presence-2"
+  | "line-presence-3"
+  | "line-presence-4"
+  | "fg-on-presence"
   | "line-well"
   | "line-well-focus"
   | "line-control"
@@ -639,6 +661,21 @@ export const COLOR_TOKENS: Readonly<Record<ColorTokenName, ColorToken>> = {
   "label-teal": labelDot("teal", "#2DD4BF", "#0F766E"),
   "label-blue": labelDot("blue", "#60A5FA", "#2563EB"),
   "label-violet": labelDot("violet", "#A78BFA", "#7C3AED"),
+
+  // -- Live presence (decision 0077): remote people's carets, selections, and avatar rings; assigned in join order and reused after four --
+  "line-presence-1": presence("purple", "#C084FC", "#7E22CE"),
+  "line-presence-2": presence("teal", "#2DD4BF", "#0F766E"),
+  "line-presence-3": presence("pink", "#F472B6", "#BE185D"),
+  "line-presence-4": presence("sky", "#38BDF8", "#0369A1"),
+  "fg-on-presence": {
+    usage: "Name tag text on a line-presence-* fill.",
+    avoid: "Not on any fill other than line-presence-*.",
+    values: same("#0B0B0D", "#FFFFFF"),
+    contrast: {
+      on: ["line-presence-1", "line-presence-2", "line-presence-3", "line-presence-4"],
+      role: "text",
+    },
+  },
 
   // -- Controls --
   "line-well": {

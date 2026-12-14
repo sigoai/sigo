@@ -10,6 +10,8 @@ date: 2026-12-06
 > 2026-12-06, owner-approved defaults for the `Documents` tab of a Workspace. Builds on [ADR-0034](../../adr/0034-board-docs-and-designs.md) and fills in the `Documents` card that [0076](./0076-workspace-top-bar-tasks-documents-designs.md) left as a placeholder. Drawn in the `DeskWorkspaceDocuments` board.
 >
 > 2026-12-14, revised in place to match [ADR-0069](../../adr/0069-documents-architecture.md): editing is live with carets and presence, the conflict dialog is withdrawn, sync status is always visible, the block set grows, mention chips and Backlinks are added, the tree gets a row context menu and Trash, comments survive deleted text as `Original text removed`, and Suggestions are applied per change. Each section names the ADR-0069 delivery stage that builds it: **M1** foundation, **M2** revisions and comments, **M3** Bot reading, Read receipts, and Suggestions.
+>
+> 2026-12-14, second revision: a sync failure no longer pauses editing (local-first); only a device that cannot save locally pauses it, in the new `save-error` state. Presence colors move to the `line-presence-*` tokens, and the Workspace bar gains an online `pending` label.
 
 ## Background
 
@@ -50,10 +52,11 @@ date: 2026-12-06
 
 ### Live collaboration and sync status (M1)
 
-- Editing is live for everyone. Other people's **carets and selections** show in their presence color with a name tag, and the Document header shows a **presence stack**: the avatars of everyone else in the Document, ringed in the same color. There is no presence token yet, so the board borrows the label palette, as `DeskTaskDetail` co-editing does.
+- Editing is live for everyone. Other people's **carets and selections** show in their presence color with a name tag, and the Document header shows a **presence stack**: the avatars of everyone else in the Document, ringed in the same color. Presence colors are the `line-presence-1` to `line-presence-4` tokens, assigned in join order and reused after four; the name tag text is `fg-on-presence`, and a remote selection is a 24% wash of the color. `DeskTaskDetail` co-editing uses the same tokens.
 - There is **no conflict dialog**: concurrent edits always merge, including edits to the same block.
-- **Sync status is always visible** when the Document is not fully synced, using the Workspace bar's quiet label from [0124](./0124-tasks-first-release.md): `Offline · 3 changes pending` offline, and `3 changes pending` while online changes wait to sync. Offline, editing keeps working against the local copy, presence is hidden, and the tree lists only the Documents kept on the device, with a note: `Offline. Showing the Documents kept on this computer.` (`in this browser` on the Web). Partly downloaded Documents are hidden.
-- A **sync failure is never silent**: a blocking banner sits above the title (`Changes could not sync`, `Editing is paused. Your 3 unsynced changes are kept on this computer and sync when you retry.`) with `Retry`. The body dims and stays read-only until the changes sync.
+- **Sync status is always visible** when the Document is not fully synced, using the Workspace bar's quiet label from [0124](./0124-tasks-first-release.md): `Offline · 3 changes pending` offline (`offline`), and `3 changes pending` while online changes wait to sync (the bar's `pending` variant). Offline, editing keeps working against the local copy, presence is hidden, and the tree lists only the Documents kept on the device, with a note: `Offline. Showing the Documents kept on this computer.` (`in this browser` on the Web). Partly downloaded Documents are hidden.
+- A **sync failure is never silent, and it does not stop editing** (local-first): a banner sits above the title until the changes sync (`3 changes not synced`, `Keep editing. Changes are saved on this computer and sync when you retry.`, `in this browser` on the Web) with `Retry`, and the bar shows `3 changes pending`. The banner cannot be dismissed; the count follows the unsynced changes, and editing keeps saving locally. Presence is hidden until the Document reconnects.
+- **Editing pauses only when the device cannot save either**, for example when browser storage is full: the banner reads `Changes cannot be saved`, `Editing is paused. Storage in this browser is full.` (`This computer is out of disk space.` on Desktop) with `Retry`, and the body dims and stays read-only until saving works again.
 - `Available offline` in the row menu keeps a Document and the Documents nested under it on this device; recently opened Documents are kept too.
 
 ### Backlinks (M1)
@@ -101,7 +104,7 @@ date: 2026-12-06
 
 ## Consequences
 
-- Board `DeskWorkspaceDocuments` has the states `empty`, `editing` (remote carets, a remote selection, presence, chips), `slash`, `mention`, `tree-menu`, `offline`, `sync-error`, `trash` (with the restore notice), `backlinks` (M1); `comments` and `history` (M2); `suggestion` and `info` (M3). The `conflict` state is removed. The top bar comes from the shared `DeskWorkspaceBar` component, whose `offline` prop draws the sync label.
+- Board `DeskWorkspaceDocuments` has the states `empty`, `editing` (remote carets, a remote selection, presence, chips), `slash`, `mention`, `tree-menu`, `offline`, `sync-error` (editing continues), `save-error` (editing paused), `trash` (with the restore notice), `backlinks` (M1); `comments` and `history` (M2); `suggestion` and `info` (M3). The `conflict` state is removed. The top bar comes from the shared `DeskWorkspaceBar` component: its `offline` prop draws `Offline · N changes pending`, and its `pending` prop draws `N changes pending` while online (`sync-error`, `save-error`).
 - The `Documents` placeholder in `DeskTaskList` (`tab=documents`) stays as a placeholder; the real screen lives in `DeskWorkspaceDocuments`.
-- Presence colors borrow the label palette until a presence token exists in `packages/design-tokens`.
+- Presence colors are the `line-presence-*` and `fg-on-presence` tokens in `packages/design-tokens`.
 - Open: the `Designs` tab and mobile Documents.

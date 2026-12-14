@@ -70,6 +70,11 @@
   --label-teal: #0F766E;
   --label-blue: #2563EB;
   --label-violet: #7C3AED;
+  --line-presence-1: #7E22CE;
+  --line-presence-2: #0F766E;
+  --line-presence-3: #BE185D;
+  --line-presence-4: #0369A1;
+  --fg-on-presence: #FFFFFF;
   --line-well: color-mix(in oklch, transparent, var(--fg) 11%);
   --line-well-focus: color-mix(in oklch, transparent, var(--fg) 26%);
   --line-control: color-mix(in oklch, transparent, var(--fg) 30%);
@@ -187,6 +192,11 @@
   --label-teal: #2DD4BF;
   --label-blue: #60A5FA;
   --label-violet: #A78BFA;
+  --line-presence-1: #C084FC;
+  --line-presence-2: #2DD4BF;
+  --line-presence-3: #F472B6;
+  --line-presence-4: #38BDF8;
+  --fg-on-presence: #0B0B0D;
   --line-well: color-mix(in oklch, transparent, var(--fg) 11%);
   --line-well-focus: color-mix(in oklch, transparent, var(--fg) 26%);
   --line-control: color-mix(in oklch, transparent, var(--fg) 32%);
@@ -302,6 +312,11 @@
   --color-label-teal: var(--label-teal);
   --color-label-blue: var(--label-blue);
   --color-label-violet: var(--label-violet);
+  --color-line-presence-1: var(--line-presence-1);
+  --color-line-presence-2: var(--line-presence-2);
+  --color-line-presence-3: var(--line-presence-3);
+  --color-line-presence-4: var(--line-presence-4);
+  --color-fg-on-presence: var(--fg-on-presence);
   --color-line-well: var(--line-well);
   --color-line-well-focus: var(--line-well-focus);
   --color-line-control: var(--line-control);

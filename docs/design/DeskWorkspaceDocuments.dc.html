@@ -24,9 +24,9 @@ body{margin:0}
   <!-- Window ground over the DeskShell main area, so its pane cards do not show around the Workspace card (decision 0070) -->
   <div aria-hidden="true" style="position: absolute; top: 0; right: 0; bottom: 0; left: 264px; background: var(--surface-ground)"></div>
 
-  <!-- Shared Workspace top bar (decision 0076) with Documents selected; its quiet sync label (decision 0124) is the Documents sync status: Offline · N changes pending -->
+  <!-- Shared Workspace top bar (decision 0076) with Documents selected; its quiet sync label (decision 0124) is the Documents sync status: Offline · N changes pending offline, N changes pending online -->
   <div style="position: absolute; inset: 0; z-index: 10; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr)">
-    <dc-import name="DeskWorkspaceBar" theme="{{theme}}" platform="{{platform}}" tab="documents" menu="closed" workspace="{{barWorkspace}}" offline="{{barOffline}}" hint-size="100%,900px"></dc-import>
+    <dc-import name="DeskWorkspaceBar" theme="{{theme}}" platform="{{platform}}" tab="documents" menu="closed" workspace="{{barWorkspace}}" offline="{{barOffline}}" pending="{{barPending}}" hint-size="100%,900px"></dc-import>
   </div>
 
   <!-- Workspace card (decisions 0070 / 0077): Document tree on the left, editor on the right -->
@@ -176,13 +176,13 @@ body{margin:0}
           <article aria-label="Checkout runbook" style="flex: 1; min-width: 0; overflow: hidden; box-sizing: border-box; padding: 20px 24px 24px">
             <div style="{{innerStyle}}">
 
-              <!-- Blocking sync error (ADR-0069): a sync failure is never silent; editing pauses and unsynced changes stay on this device -->
+              <!-- Sync error (ADR-0069, local-first): a sync failure is never silent, but editing continues and saves on this device; editing pauses only when the device cannot save either -->
               <sc-if value="{{showSyncError}}" hint-placeholder-val="{{ false }}">
-                <div role="alert" style="display: flex; align-items: center; gap: 12px; margin: 0 0 20px 44px; padding: 10px 12px; box-sizing: border-box; border-radius: var(--radius-card); background: var(--status-attention-dim); box-shadow: inset 0 0 0 1px var(--line-hair)">
+                <div role="{{syncRole}}" style="display: flex; align-items: center; gap: 12px; margin: 0 0 20px 44px; padding: 10px 12px; box-sizing: border-box; border-radius: var(--radius-card); background: var(--status-attention-dim); box-shadow: inset 0 0 0 1px var(--line-hair)">
                   <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--danger)"><path d="M8 1.75l6.5 11.5h-13z"></path><path d="M8 6.25v3M8 11.25h.01"></path></svg>
                   <div style="flex: 1; min-width: 0; display: flex; flex-direction: column">
-                    <span style="font-weight: 600">Changes could not sync</span>
-                    <span style="font-size: 12px; line-height: 16px; color: var(--fg-muted)">Editing is paused. Your 3 unsynced changes are kept {{deviceName}} and sync when you retry.</span>
+                    <span style="font-weight: 600">{{syncTitle}}</span>
+                    <span style="font-size: 12px; line-height: 16px; color: var(--fg-muted)">{{syncBody}}</span>
                   </div>
                   <button type="button" style="height: 28px; flex: none; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); background: var(--accent); color: var(--fg-on-accent); font: inherit; font-weight: 600">Retry</button>
                 </div>
@@ -463,7 +463,7 @@ body{margin:0}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["empty","editing","slash","mention","tree-menu","offline","sync-error","trash","backlinks","comments","history","suggestion","info"],"default":"editing"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["empty","editing","slash","mention","tree-menu","offline","sync-error","save-error","trash","backlinks","comments","history","suggestion","info"],"default":"editing"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'light';
@@ -476,6 +476,8 @@ class Component extends DCLogic {
     const treeMenu = state === 'tree-menu';
     const offline = state === 'offline';
     const syncError = state === 'sync-error';
+    // Save error: this device cannot save locally either (for example browser storage is full), so editing pauses
+    const saveError = state === 'save-error';
     const trash = state === 'trash';
     const backlinksState = state === 'backlinks';
     const comments = state === 'comments';
@@ -511,12 +513,12 @@ class Component extends DCLogic {
       half: 'M8 4.5a3.5 3.5 0 0 1 0 7z'
     };
 
-    // Presence colors: there is no presence token yet, so carets borrow the label palette, as in DeskTaskDetail co-editing
-    const P = { mei: 'var(--label-violet)', leen: 'var(--label-teal)' };
+    // Presence colors (line-presence-*, decision 0077), assigned in join order: Mei first, then Leen, as in DeskTaskDetail co-editing
+    const P = { mei: 'var(--line-presence-1)', leen: 'var(--line-presence-2)' };
     const caret = (name, color) => ({
       caret: true, caretName: name, caretLabel: name + ' is editing here',
       caretStyle: 'position: relative; display: inline-block; width: 2px; height: 20px; margin: 0 -1px; vertical-align: -4px; background: ' + color + ';',
-      tagStyle: 'position: absolute; bottom: 100%; left: 0; padding: 0 5px; border-radius: var(--radius-inner); background: ' + color + '; color: var(--fg-on-accent); font-size: 11px; line-height: 16px; font-weight: 600; white-space: nowrap;'
+      tagStyle: 'position: absolute; bottom: 100%; left: 0; padding: 0 5px; border-radius: var(--radius-inner); background: ' + color + '; color: var(--fg-on-presence); font-size: 11px; line-height: 16px; font-weight: 600; white-space: nowrap;'
     });
 
     // Inline text styles: unchanged, Suggestion additions and removals (diff tokens), the highlight of a comment anchor, a remote selection, and syntax-highlighted code
@@ -583,7 +585,7 @@ class Component extends DCLogic {
     const blocks = backlinksState ? tail : head;
 
     const margin = comments ? 260 : 0;
-    const rowStyle = 'position: relative; display: grid; grid-template-columns: 44px minmax(0, 1fr)' + (margin ? ' ' + margin + 'px' : '') + '; column-gap: ' + (margin ? 16 : 0) + 'px; align-items: start;' + (syncError ? ' opacity: .6;' : '');
+    const rowStyle = 'position: relative; display: grid; grid-template-columns: 44px minmax(0, 1fr)' + (margin ? ' ' + margin + 'px' : '') + '; column-gap: ' + (margin ? 16 : 0) + 'px; align-items: start;' + (saveError ? ' opacity: .6;' : '');
     const textBase = 'flex: 1; min-width: 0; font-size: 15px; line-height: 26px; overflow-wrap: anywhere;';
     const cell = (text, headRow) => ({ text, role: headRow ? 'columnheader' : 'cell', style: 'padding: 6px 10px; box-shadow: inset -1px -1px 0 var(--line-hair);' + (headRow ? ' background: var(--fill-faint); font-weight: 600;' : '') });
     const rows = blocks.map((b) => {
@@ -696,20 +698,26 @@ class Component extends DCLogic {
 
     const btn = (on) => 'height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 13px; ' + (on ? 'background: var(--fill-selected); color: var(--fg); font-weight: 500;' : 'background: transparent; color: var(--fg-muted);');
 
+    const deviceName = platform === 'web' ? 'in this browser' : 'on this computer';
+
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform,
       shellWorkspaces: isEmpty ? 'solo' : 'shared', barWorkspace: isEmpty ? 'personal' : 'payments', workspaceName: isEmpty ? 'Personal' : 'Payments',
-      barOffline: offline,
+      barOffline: offline, barPending: syncError || saveError,
       editorLabel: isEmpty ? 'No Document open' : trash ? 'Trash' : 'Document editor',
       isEmpty, isTrash: trash, hasDocument: !isEmpty && !trash, tree, rows, slashItems, mentionItems, revisions, receipts, trashRows, backlinks, presence, irisDots: botDots(1),
       showTreeMenu: treeMenu, treeMenu: treeMenuItems,
       showOfflineNote: offline, offlineNote: platform === 'web' ? 'Offline. Showing the Documents kept in this browser.' : 'Offline. Showing the Documents kept on this computer.',
-      deviceName: platform === 'web' ? 'in this browser' : 'on this computer',
       trashPressed: String(trash), trashBtn: 'height: 30px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); font: inherit; text-align: left; ' + (trash ? 'background: var(--fill-selected); color: var(--fg); font-weight: 500;' : 'background: transparent; color: var(--fg-muted);'),
-      showPresence: !offline && !syncError && !history, showSyncError: syncError,
+      showPresence: !offline && !syncError && !saveError && !history, showSyncError: syncError || saveError,
+      syncRole: saveError ? 'alert' : 'status',
+      syncTitle: saveError ? 'Changes cannot be saved' : '3 changes not synced',
+      syncBody: saveError
+        ? (platform === 'web' ? 'Editing is paused. Storage in this browser is full.' : 'Editing is paused. This computer is out of disk space.')
+        : 'Keep editing. Changes are saved ' + deviceName + ' and sync when you retry.',
       showSuggestion: suggestion, showViewing: history, showHistory: history, showMargin: comments, showInfo: info, showToast: trash,
       showTitle: !backlinksState, showBacklinks: backlinksState, docIcon: G.book,
-      titleBlock: 'margin-left: 44px;' + (syncError ? ' opacity: .6;' : ''),
+      titleBlock: 'margin-left: 44px;' + (saveError ? ' opacity: .6;' : ''),
       innerStyle: 'margin: 0 auto; max-width: ' + (margin ? 936 : 740) + 'px;' + (backlinksState ? ' padding-top: 12px;' : ''),
       infoExpanded: String(info), historyPressed: String(history), commentsPressed: String(comments),
       editedBtn: 'height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; background: ' + (info ? 'var(--fill-selected)' : 'transparent') + '; color: var(--fg-muted);',
