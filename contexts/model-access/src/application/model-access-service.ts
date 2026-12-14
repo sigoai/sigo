@@ -15,6 +15,7 @@ import {
   type GetQuotaResponse,
   type ListedModelProviderId,
   type ModelAccessOverviewResponse,
+  type ModelCredentialStatus,
   type ModelCredentialSummary,
   type ModelReadiness,
   type ModelSlotConfig,
@@ -115,6 +116,15 @@ export interface ModelAccessService {
   getOverview(botId?: string): ModelAccessOverviewResponse;
   /** The Bot's Model readiness on this environment (ADR-0057). */
   botModelReadiness(botId: string): ModelReadiness;
+  /**
+   * Update a saved credential's health status from runtime or verification outcomes (ADR-0070).
+   * Fires `onReadinessInputsChanged` whenever the status transitions.
+   */
+  updateCredentialStatus(
+    credentialId: string,
+    status: ModelCredentialStatus,
+    checkedAt?: number,
+  ): boolean;
   /** Record that a provider rejected a saved credential (for example HTTP 401 during a turn). */
   markCredentialRejected(credentialId: string): void;
   listCredentials(): ModelCredentialSummary[];
@@ -478,8 +488,19 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
 
     botModelReadiness: readinessOf,
 
+    updateCredentialStatus(
+      credentialId: string,
+      status: ModelCredentialStatus,
+      checkedAt?: number,
+    ): boolean {
+      const effectiveCheckedAt = checkedAt ?? clock();
+      const result = store.updateCredentialStatus(credentialId, status, effectiveCheckedAt);
+      if (result.changed) readinessInputsChanged();
+      return result.updated;
+    },
+
     markCredentialRejected(credentialId: string): void {
-      if (store.markCredentialRejected(credentialId)) readinessInputsChanged();
+      this.updateCredentialStatus(credentialId, "invalid_key");
     },
 
     getBotModel(botId: string): ModelSlotConfig | undefined {

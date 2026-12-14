@@ -328,7 +328,13 @@ export type ModelReadinessFix =
     }
   | { readonly kind: "sign_in"; readonly codingPlan: CliSubscriptionKind; readonly command: string }
   | { readonly kind: "wait_for_reset"; readonly resetsAt: number | null }
-  | { readonly kind: "replace_key"; readonly credentialId?: string | undefined };
+  | { readonly kind: "replace_key"; readonly credentialId?: string | undefined }
+  | {
+      readonly kind: "add_credit";
+      readonly credentialId?: string | undefined;
+      readonly providerName?: string | undefined;
+      readonly billingUrl?: string | undefined;
+    };
 
 export const modelReadinessFixSchema: z.ZodType<ModelReadinessFix> = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("open_model_settings") }),
@@ -345,6 +351,12 @@ export const modelReadinessFixSchema: z.ZodType<ModelReadinessFix> = z.discrimin
   }),
   z.object({ kind: z.literal("wait_for_reset"), resetsAt: z.number().int().nullable() }),
   z.object({ kind: z.literal("replace_key"), credentialId: z.string().min(1).max(128).optional() }),
+  z.object({
+    kind: z.literal("add_credit"),
+    credentialId: z.string().min(1).max(128).optional(),
+    providerName: z.string().min(1).max(120).optional(),
+    billingUrl: z.string().url().max(400).optional(),
+  }),
 ]);
 
 export interface ModelReadiness {

@@ -2,6 +2,7 @@ import {
   CLI_SUBSCRIPTION_KINDS,
   CODING_PLAN_SETUP,
   brainAdapterForCliKind,
+  getModelProvider,
   subscriptionKeyForCli,
   type CliSubscriptionKind,
   type CodingPlanReadiness,
@@ -62,6 +63,7 @@ function stateForError(error: NormalizedModelError): ModelReadinessState {
     case "sign_in_required":
       return "sign_in_required";
     case "quota_exhausted":
+    case "billing_disabled":
       return "limit_reached";
     case "credential_missing":
     case "auth_failed":
@@ -75,12 +77,26 @@ function fixFor(
   state: ModelReadinessState,
   target: ModelSlotTarget,
   quotaWindows: readonly QuotaWindowState[],
+  credentials: readonly ModelCredentialSummary[],
 ): ModelReadinessFix | null {
   if (state === "ready") return null;
   if (state === "credential_rejected") {
     return {
       kind: "replace_key",
       ...(target.credentialId !== undefined && { credentialId: target.credentialId }),
+    };
+  }
+  if (state === "limit_reached" && (target.mode === "byok_api" || target.mode === "custom_https")) {
+    const credential = target.credentialId
+      ? credentials.find((item) => item.id === target.credentialId)
+      : credentials.find((item) => item.mode === target.mode && item.provider === target.provider);
+    const providerDef = credential ? getModelProvider(credential.provider) : undefined;
+    const credentialId = credential?.id ?? target.credentialId;
+    return {
+      kind: "add_credit",
+      ...(credentialId !== undefined && { credentialId }),
+      ...(providerDef !== undefined && { providerName: providerDef.displayName }),
+      ...(providerDef?.usageUrl !== undefined && { billingUrl: providerDef.usageUrl }),
     };
   }
   if (target.mode !== "subscription_cli" || state === "no_model") {
@@ -122,7 +138,7 @@ export function botModelReadiness(input: ModelReadinessInput): ModelReadiness {
     ...(target.mode === "subscription_cli" && { codingPlan: target.cliKind ?? "claude-code" }),
     ...((target.mode === "byok_api" || target.mode === "custom_https") &&
       target.credentialId !== undefined && { credentialId: target.credentialId }),
-    fix: fixFor(state, target, input.quotaWindows),
+    fix: fixFor(state, target, input.quotaWindows, input.credentials),
     checkedAt,
   };
 }

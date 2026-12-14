@@ -113,6 +113,10 @@ export {
   classifyProviderProbeHttpError,
 } from "./domain/provider-probe-errors.ts";
 export {
+  classifyRuntimeCredentialFailure,
+  type RuntimeCredentialHealthUpdate,
+} from "./domain/runtime-credential-status.ts";
+export {
   isCredentialProviderId,
   providerIdForCredential,
   resolveBotModel,

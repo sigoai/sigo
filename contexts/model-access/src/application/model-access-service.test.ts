@@ -822,4 +822,114 @@ describe("ModelAccessService.connectCredential real verification (SIGO-803)", ()
       fixture.close();
     }
   });
+
+  it("updateCredentialStatus transitions ok -> invalid_key / out_of_credit -> ok and notifies only on change", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sigo-model-status-"));
+    dirs.push(dir);
+    const sqlite = openNodeSqliteStore(join(dir, "bots.sqlite"), { privateDir: true });
+    runNamespaceMigrations(sqlite, [BOTS_TABLE_STUB, MODEL_ACCESS_MIGRATIONS]);
+    let nowMs = 1_750_000_000_000;
+    let readinessChanges = 0;
+    const service = createModelAccessService({
+      sqlite,
+      environmentId: "env-status",
+      stateDirectory: dir,
+      loginShell: { run: async () => "" },
+      fetchFn: async () => anthropicToolOkResponse(),
+      now: () => nowMs,
+      onReadinessInputsChanged: () => {
+        readinessChanges += 1;
+      },
+    });
+
+    try {
+      const connected = await service.connectCredential({
+        provider: "anthropic",
+        apiKey: "sk-ant-status-test-9999",
+        botId: "bot-status-1",
+      });
+      const credId = connected.credential.id;
+      readinessChanges = 0;
+
+      // Transition to out_of_credit updates readiness (for both brain and routineCheap slots) and notifies.
+      nowMs += 5_000;
+      expect(service.updateCredentialStatus(credId, "out_of_credit")).toBe(true);
+      expect(readinessChanges).toBe(1);
+      expect(service.listCredentials()[0]).toMatchObject({
+        id: credId,
+        status: "out_of_credit",
+        checkedAt: nowMs,
+      });
+      expect(service.botModelReadiness("bot-status-1")).toMatchObject({
+        state: "limit_reached",
+        credentialId: credId,
+        fix: {
+          kind: "add_credit",
+          credentialId: credId,
+          providerName: "Anthropic",
+          billingUrl: "https://console.anthropic.com/settings/billing",
+        },
+      });
+      expect(
+        service.resolveBotModel({
+          botId: "bot-status-1",
+          slot: "routineCheap",
+          registeredProviders: new Set([`cred:${credId}`]),
+        }),
+      ).toMatchObject({
+        ok: false,
+        error: { error: { kind: "billing_disabled", code: "out_of_credit" } },
+      });
+
+      // Repeating the same status does not fire redundant readiness notifications.
+      nowMs += 1_000;
+      expect(service.updateCredentialStatus(credId, "out_of_credit")).toBe(true);
+      expect(readinessChanges).toBe(1);
+
+      // Recovery back to ok restores readiness and fires notification once.
+      nowMs += 5_000;
+      expect(service.updateCredentialStatus(credId, "ok")).toBe(true);
+      expect(readinessChanges).toBe(2);
+      expect(service.listCredentials()[0]).toMatchObject({
+        id: credId,
+        status: "ok",
+        checkedAt: nowMs,
+      });
+      expect(service.botModelReadiness("bot-status-1").state).toBe("ready");
+
+      // Transition to invalid_key clears verifiedAt and marks Key rejected.
+      nowMs += 5_000;
+      expect(service.updateCredentialStatus(credId, "invalid_key")).toBe(true);
+      expect(readinessChanges).toBe(3);
+      expect(service.listCredentials()[0]).toMatchObject({
+        id: credId,
+        status: "invalid_key",
+        verifiedAt: null,
+        checkedAt: nowMs,
+      });
+      expect(service.botModelReadiness("bot-status-1")).toMatchObject({
+        state: "credential_rejected",
+        fix: { kind: "replace_key", credentialId: credId },
+      });
+
+      // Recovery from invalid_key back to ok restores verifiedAt and readiness.
+      nowMs += 5_000;
+      expect(service.updateCredentialStatus(credId, "ok")).toBe(true);
+      expect(readinessChanges).toBe(4);
+      expect(service.listCredentials()[0]).toMatchObject({
+        id: credId,
+        status: "ok",
+        verifiedAt: nowMs,
+        checkedAt: nowMs,
+      });
+      expect(service.botModelReadiness("bot-status-1").state).toBe("ready");
+
+      // Missing credential returns false without notifying.
+      expect(service.updateCredentialStatus("cred_missing", "invalid_key")).toBe(false);
+      expect(readinessChanges).toBe(4);
+    } finally {
+      service.close();
+      sqlite.close();
+    }
+  });
 });

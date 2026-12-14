@@ -6,6 +6,7 @@ import { chatEntries } from "./entries/chat.tsx";
 import { formEntries } from "./entries/forms.tsx";
 import { layoutEntries } from "./entries/layout.tsx";
 import { limitNoticeEntries } from "./entries/limit-notice.tsx";
+import { modelNeededCardEntries } from "./entries/model-needed-card.tsx";
 import { overlayEntries } from "./entries/overlays.tsx";
 import { patternEntries } from "./entries/patterns.tsx";
 import { workspaceShareEntries } from "./entries/workspace-share.tsx";
@@ -20,6 +21,7 @@ export const GALLERY: Record<GalleryId, GalleryEntry> = {
   ...formEntries,
   ...layoutEntries,
   ...limitNoticeEntries,
+  ...modelNeededCardEntries,
   ...overlayEntries,
   ...patternEntries,
   ...workspaceShareEntries,

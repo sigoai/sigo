@@ -12,9 +12,9 @@ import {
   type QuotaWindowState,
 } from "@sigo/model-access/contract";
 import {
+  classifyRuntimeCredentialFailure,
   isCredentialProviderId,
   isQuotaExhaustionMessage,
-  normalizeModelError,
   parseQuotaResetTimestamp,
   providerIdForCredential,
   type ModelAccessService,
@@ -145,23 +145,79 @@ export function resolveBotBrainModelRef(options: {
   throw resolution.error;
 }
 
+function findCredentialForSlot(
+  modelAccess: ModelAccessService,
+  botId: string,
+  modelSlot: "brain" | "routineCheap" = "brain",
+): ModelCredentialSummary | undefined {
+  const selection = modelAccess.getBotModel(botId);
+  const target = modelSlot === "routineCheap" ? selection?.routineCheap : selection?.brain;
+  if (target?.mode !== "byok_api" && target?.mode !== "custom_https") return undefined;
+  const credentials = modelAccess.listCredentials();
+  return target.credentialId !== undefined
+    ? credentials.find((item) => item.id === target.credentialId)
+    : credentials.find((item) => item.mode === target.mode && item.provider === target.provider);
+}
+
 /**
- * When a Bot turn failed because the provider rejected the Bot's API key or custom endpoint key,
- * record it so Model readiness shows `Key rejected` until the key is replaced (ADR-0057).
+ * Update the credential's health status (`invalid_key` or `out_of_credit`) when a Bot or Routine
+ * turn fails with an auth or billing/quota error from the provider (ADR-0070).
+ */
+export function updateCredentialStatusFromTurnFailure(
+  modelAccess: ModelAccessService,
+  failure: {
+    readonly botId: string;
+    readonly modelSlot?: "brain" | "routineCheap" | undefined;
+    readonly detail?: string | undefined;
+    readonly error?: unknown;
+  },
+): void {
+  const credential = findCredentialForSlot(modelAccess, failure.botId, failure.modelSlot);
+  if (!credential) return;
+  const nextStatus = classifyRuntimeCredentialFailure({
+    provider: credential.provider,
+    error: failure.error,
+    detail: failure.detail,
+  });
+  if (nextStatus !== null) {
+    modelAccess.updateCredentialStatus(credential.id, nextStatus);
+  }
+}
+
+/**
+ * Automatically recover a credential's status back to `ok` after a Bot or Routine turn completes
+ * successfully (ADR-0070).
+ */
+export function recoverCredentialFromTurnSuccess(
+  modelAccess: ModelAccessService,
+  record: {
+    readonly botId: string;
+    readonly modelSlot?: "brain" | "routineCheap" | undefined;
+    readonly status: string;
+    readonly finishedAt?: number | undefined;
+  },
+): void {
+  if (record.status !== "done") return;
+  const credential = findCredentialForSlot(modelAccess, record.botId, record.modelSlot);
+  if (!credential) return;
+  if (credential.status !== "ok" || credential.verifiedAt === null) {
+    modelAccess.updateCredentialStatus(credential.id, "ok", record.finishedAt);
+  }
+}
+
+/**
+ * Compatibility wrapper for updating a credential's status on turn failure.
  */
 export function markRejectedCredential(
   modelAccess: ModelAccessService,
   failure: {
     readonly botId: string;
+    readonly modelSlot?: "brain" | "routineCheap" | undefined;
     readonly detail?: string | undefined;
     readonly error?: unknown;
   },
 ): void {
-  const target = modelAccess.getBotModel(failure.botId)?.brain;
-  if (target?.mode !== "byok_api" && target?.mode !== "custom_https") return;
-  if (target.credentialId === undefined) return;
-  const normalized = normalizeModelError(failure.error ?? failure.detail ?? "", target.mode);
-  if (normalized.kind === "auth_failed") modelAccess.markCredentialRejected(target.credentialId);
+  updateCredentialStatusFromTurnFailure(modelAccess, failure);
 }
 
 /**

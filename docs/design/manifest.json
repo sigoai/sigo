@@ -7880,8 +7880,37 @@
         "kind": "all|dailyUsedUp|routineNeedsKey|keyRejected|outOfCredit"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/bots/bot-model-fix-card.tsx#BotModelFixCard"
+      },
+      "fixture": "gallery:model-needed-card",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "kind": "all"
+          },
+          "what": "Gallery renders keyRejected and outOfCredit individually rather than the combined four-card showcase including hidden free-model variants.",
+          "reason": "Sigo's hosted Free model is hidden per ADR-0057 and out of scope for SIGO-801/SIGO-807.",
+          "ticket": "SIGO-807"
+        },
+        {
+          "state": {
+            "kind": "dailyUsedUp"
+          },
+          "what": "Free-model daily quota card is not rendered.",
+          "reason": "Sigo's hosted Free model is hidden per ADR-0057 and out of scope for SIGO-801/SIGO-807.",
+          "ticket": "SIGO-807"
+        },
+        {
+          "state": {
+            "kind": "routineNeedsKey"
+          },
+          "what": "Free-model Routine key prompt card is not rendered.",
+          "reason": "Sigo's hosted Free model is hidden per ADR-0057 and out of scope for SIGO-801/SIGO-807.",
+          "ticket": "SIGO-807"
+        }
+      ]
     },
     {
       "board": "ModelNeededCard",
@@ -7889,8 +7918,37 @@
         "kind": "all|dailyUsedUp|routineNeedsKey|keyRejected|outOfCredit"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/bots/bot-model-fix-card.tsx#BotModelFixCard"
+      },
+      "fixture": "gallery:model-needed-card",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "kind": "all"
+          },
+          "what": "Gallery renders keyRejected and outOfCredit individually rather than the combined four-card showcase including hidden free-model variants.",
+          "reason": "Sigo's hosted Free model is hidden per ADR-0057 and out of scope for SIGO-801/SIGO-807.",
+          "ticket": "SIGO-807"
+        },
+        {
+          "state": {
+            "kind": "dailyUsedUp"
+          },
+          "what": "Free-model daily quota card is not rendered.",
+          "reason": "Sigo's hosted Free model is hidden per ADR-0057 and out of scope for SIGO-801/SIGO-807.",
+          "ticket": "SIGO-807"
+        },
+        {
+          "state": {
+            "kind": "routineNeedsKey"
+          },
+          "what": "Free-model Routine key prompt card is not rendered.",
+          "reason": "Sigo's hosted Free model is hidden per ADR-0057 and out of scope for SIGO-801/SIGO-807.",
+          "ticket": "SIGO-807"
+        }
+      ]
     },
     {
       "board": "PlanBanner",
