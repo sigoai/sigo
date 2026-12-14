@@ -5,6 +5,7 @@ import {
   isTerminalEditShortcut,
   isTerminalViewShortcut,
   matchEffectiveShortcut,
+  type ShortcutId,
 } from "@sigo/keymap";
 import type { DesktopPageZoom } from "@sigo/keymap/desktop-contract";
 
@@ -40,6 +41,16 @@ export function nativePasteChord(event: KeyboardEvent, configuration: ShortcutCo
   );
 }
 
+export function isTerminalViewportCommand(id: ShortcutId) {
+  return (
+    isTerminalViewShortcut(id) ||
+    id === "terminal-search" ||
+    id === "redraw-terminal" ||
+    id === "copy" ||
+    id === "paste"
+  );
+}
+
 export function matchWebAction(
   event: KeyboardEvent,
   configuration: ShortcutConfiguration,
@@ -52,7 +63,7 @@ export function matchWebAction(
     shortcutPress(event),
     (id) =>
       viewportOnly
-        ? (isTerminalViewShortcut(id) || id === "terminal-search") && shortcutAvailableNow(id)
+        ? isTerminalViewportCommand(id) && shortcutAvailableNow(id)
         : isTerminalEditShortcut(id) || shortcutAvailableNow(id),
   );
 }

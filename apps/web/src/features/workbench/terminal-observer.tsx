@@ -74,9 +74,13 @@ export function TerminalObserver({
   const owned = runtime?.session;
   const { attempt, setAttempt, retry } = useTerminalRetry(owned, setStatus);
   const [imageError, setImageError] = useState("");
+  const [canRedraw, setCanRedraw] = useState(false);
   const onThisComputer = useWorkbench().localEnvironmentId !== undefined;
 
-  const reportViewers = useEffectEvent((viewers: readonly ControlHolder[]) => onViewers?.(viewers));
+  const reportViewers = useEffectEvent((viewers: readonly ControlHolder[]) => {
+    setCanRedraw(connection.current?.localVt?.canRedraw() ?? false);
+    onViewers?.(viewers);
+  });
 
   // Viewport is hidden before the screen appears (cannot receive focus), so defer focus fulfillment until viewing starts.
   const windowRole = use(WindowSceneRole);
@@ -224,6 +228,7 @@ export function TerminalObserver({
 
   useShortcut("redraw-terminal", () => (session.current?.redraw() ? undefined : false), {
     registered: canUseTerminal,
+    available: canRedraw,
     availableNow: () => session.current?.canRedraw() ?? false,
     target: actionTarget,
     viewport,

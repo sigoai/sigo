@@ -36,6 +36,7 @@ import {
 import {
   desktopSystemPaste,
   dispatchPageZoom,
+  isTerminalViewportCommand,
   matchWebAction,
   matchWebWorkbenchAction,
   nativePasteChord,
@@ -274,11 +275,7 @@ export function startShortcuts(
           scope,
           press,
           (id) =>
-            (!viewportOnly ||
-              isTerminalViewShortcut(id) ||
-              id === "copy" ||
-              id === "paste" ||
-              id === "terminal-search") &&
+            (!viewportOnly || isTerminalViewportCommand(id)) &&
             (!palette || isPaletteEntry(id)) &&
             (isTerminalEditShortcut(id) ? scope === "terminal" : shortcutAvailableNow(id)),
         ),

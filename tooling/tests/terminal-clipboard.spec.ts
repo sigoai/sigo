@@ -530,11 +530,17 @@ test("macOS Command+V takes control of an Observing Terminal Peek and pastes onc
       });
       const peek = page.locator(".terminal-peek");
       await expect(peek.getByRole("status").filter({ hasText: /^Observing/u })).toBeVisible();
+      const redrawEnabled = () =>
+        app.evaluate(
+          ({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById("redraw-terminal")?.enabled,
+        );
+      await expect.poll(redrawEnabled).toBe(false);
       const before = await probe();
       await nativeKey(app, "V", ["meta"]);
       const pasted = Buffer.from("\x1b[200~peek_paste_witness\x1b[201~").toString("hex");
       await expect.poll(probe).toMatchObject({ pid: before.pid, keys: before.keys + pasted });
       await expect(peek.getByRole("status").filter({ hasText: /^Observing/u })).toHaveCount(0);
+      await expect.poll(redrawEnabled).toBe(true);
     },
     "bracketed-paste",
     "peek",

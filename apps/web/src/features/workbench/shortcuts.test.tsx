@@ -106,9 +106,13 @@ describe("统一键位层（Web）", () => {
       output.focus();
       fireEvent.keyDown(output, { key: "F", code: "KeyF", ctrlKey: true, shiftKey: true });
       expect(search).toHaveBeenCalledTimes(1);
-      input.focus();
-      fireEvent.keyDown(input, { key: "F8", code: "F8", ctrlKey: true });
+      const redrawKey = { key: "F8", code: "F8", ctrlKey: true };
+      fireEvent.keyDown(output, redrawKey);
+      fireEvent.keyUp(output, redrawKey);
       expect(redraw).toHaveBeenCalledTimes(1);
+      input.focus();
+      fireEvent.keyDown(input, redrawKey);
+      expect(redraw).toHaveBeenCalledTimes(2);
     } finally {
       detach();
       if (saved === null) localStorage.removeItem(storageKey);
