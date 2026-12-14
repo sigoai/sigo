@@ -2,6 +2,7 @@ import { runNamespaceMigrations, type SqliteStore } from "@sigo/sqlite-store";
 import { toBase64UrlEncoded } from "lib0/buffer";
 import * as Y from "yjs";
 
+import { COLLAB_SCHEMA_VERSION, ensureYDocBlockIds } from "./block-ids.ts";
 import { COLLAB_MAX_STATE_BYTES, COLLAB_XML_FRAGMENT_NAME, markdownToYjsState } from "./schema.ts";
 import {
   COLLAB_ROOM_DO_MIGRATIONS,
@@ -24,12 +25,18 @@ import { checkMergedUpdateSize } from "./server-updates.ts";
 export interface LoadedCollabState {
   readonly hasPersistedState: boolean;
   readonly seeded: boolean;
+  readonly schemaVersion: number;
   readonly latestSeq: number;
   readonly revisionDirty: boolean;
   readonly snapshotDirty: boolean;
   readonly revisionEditors: readonly string[];
   readonly revisionEditorNames: Readonly<Record<string, string>>;
   readonly lastEditAt: number | null;
+}
+
+export interface CollabSchemaMigrationResult {
+  readonly migrated: boolean;
+  readonly backfilled: boolean;
 }
 
 export interface CollabRevisionPendingState {
@@ -111,6 +118,7 @@ export class CollabRoomStorage {
       }
 
       const seeded = readMeta(tx, "seeded") === "1";
+      const schemaVersion = parseOptionalInt(readMeta(tx, "schema_version")) ?? 1;
       const revisionDirty = readMeta(tx, "revision_dirty") === "1";
       const snapshotDirty = readMeta(tx, "snapshot_dirty") === "1";
       const revisionEditors = parseEditorsJson(readMeta(tx, "revision_editors_json"));
@@ -120,6 +128,7 @@ export class CollabRoomStorage {
       return {
         hasPersistedState,
         seeded,
+        schemaVersion,
         latestSeq,
         revisionDirty,
         snapshotDirty,
@@ -127,6 +136,41 @@ export class CollabRoomStorage {
         revisionEditorNames,
         lastEditAt,
       };
+    });
+  }
+
+  /**
+   * One-time body schema migration on room load (ADR-0069): backfills missing/duplicate `blockId`
+   * attributes on legacy bodies without altering content, markdown snapshots, or revision dirtiness.
+   */
+  migrateSchemaIfNeeded(
+    doc: Y.Doc,
+    now: number,
+    field: string = COLLAB_XML_FRAGMENT_NAME,
+  ): CollabSchemaMigrationResult {
+    this.ensureMigrated();
+    return this.store.transaction((tx) => {
+      const currentVersion = parseOptionalInt(readMeta(tx, "schema_version")) ?? 1;
+      if (currentVersion >= COLLAB_SCHEMA_VERSION) {
+        return { migrated: false, backfilled: false };
+      }
+      const fixupUpdate = ensureYDocBlockIds(doc, { field, origin: "collab-schema-migrate" });
+      if (fixupUpdate !== null) {
+        const snapRaw = tx.get("SELECT state, compacted_seq FROM collab_snapshot WHERE id = 1");
+        const compactedSeq = snapRaw ? parseSnapshotRow(snapRaw).compacted_seq : 0;
+        const maxRaw = tx.get("SELECT MAX(seq) AS max_seq FROM collab_update_log");
+        const logMaxSeq = (maxRaw ? parseMaxSeqRow(maxRaw).max_seq : null) ?? 0;
+        const nextSeq = Math.max(compactedSeq, logMaxSeq) + 1;
+        tx.run(
+          "INSERT INTO collab_update_log (seq, update_blob, actor_account_id, created_at) VALUES (?, ?, ?, ?)",
+          nextSeq,
+          fixupUpdate,
+          null,
+          now,
+        );
+      }
+      writeMeta(tx, "schema_version", String(COLLAB_SCHEMA_VERSION));
+      return { migrated: true, backfilled: fixupUpdate !== null };
     });
   }
 
@@ -165,6 +209,7 @@ export class CollabRoomStorage {
         now,
       );
       writeMeta(tx, "seeded", "1");
+      writeMeta(tx, "schema_version", String(COLLAB_SCHEMA_VERSION));
       writeMeta(tx, "snapshot_dirty", "0");
       writeMeta(tx, "revision_dirty", "0");
       Y.applyUpdate(doc, update, "collab-seed");
@@ -178,6 +223,7 @@ export class CollabRoomStorage {
     readonly actorAccountId: string | null;
     readonly actorName?: string | null | undefined;
     readonly now: number;
+    readonly schemaVersion?: number | undefined;
   }): { readonly seq: number } {
     this.ensureMigrated();
     return this.store.transaction((tx) => {
@@ -203,6 +249,12 @@ export class CollabRoomStorage {
       }
 
       writeMeta(tx, "seeded", "1");
+      if (input.schemaVersion !== undefined) {
+        const existingVersion = parseOptionalInt(readMeta(tx, "schema_version")) ?? 0;
+        if (existingVersion < input.schemaVersion) {
+          writeMeta(tx, "schema_version", String(input.schemaVersion));
+        }
+      }
       writeMeta(tx, "snapshot_dirty", "1");
       writeMeta(tx, "revision_dirty", "1");
       writeMeta(tx, "revision_last_edit_at", String(input.now));
@@ -296,9 +348,14 @@ export {
 
 export {
   buildReplaceDocumentUpdate,
+  checkAndNormalizeIncomingUpdate,
   checkMergedUpdateSize,
   yDocToMarkdown,
 } from "./server-updates.ts";
-export type { MergedSizeCheckResult, ReplaceDocumentUpdateResult } from "./server-updates.ts";
+export type {
+  MergedSizeCheckResult,
+  NormalizedUpdateCheckResult,
+  ReplaceDocumentUpdateResult,
+} from "./server-updates.ts";
 
 export { COLLAB_REVISIONS_MIGRATIONS, COLLAB_ROOM_DO_MIGRATIONS } from "./server-schema.ts";

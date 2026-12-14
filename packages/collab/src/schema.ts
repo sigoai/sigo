@@ -26,6 +26,8 @@ import { prosemirrorJSONToYXmlFragment, yXmlFragmentToProsemirrorJSON } from "@t
 import * as Y from "yjs";
 import { z } from "zod";
 
+import { createCollabUniqueIdExtension } from "./block-id-extension.ts";
+import { ensureJsonBlockIds } from "./block-ids.ts";
 import { isWithinCollabSizeLimit } from "./schema-routes.ts";
 
 // Shared rich-text collaboration schema, route contracts, and DOM-free markdown <-> Yjs conversions (ADR-0060).
@@ -269,6 +271,7 @@ export function createCollabExtensions(): AnyExtension[] {
     Blockquote,
     Link.configure({ openOnClick: false }),
     Image,
+    createCollabUniqueIdExtension(),
     UnsupportedTableMarkdownFallback,
     Markdown,
   ];
@@ -384,7 +387,7 @@ function encodeMarkdownState(markdown: string, field: string, clientId?: number)
   try {
     if (clientId !== undefined) doc.clientID = clientId;
     if (markdown.trim().length > 0) {
-      const json = markdownToProseMirrorJson(markdown);
+      const json = ensureJsonBlockIds(markdownToProseMirrorJson(markdown));
       const schema = getCollabProseMirrorSchema();
       const fragment = doc.getXmlFragment(field);
       prosemirrorJSONToYXmlFragment(schema, json, fragment);
@@ -415,6 +418,18 @@ export function yjsStateToMarkdown(
     doc.destroy();
   }
 }
+
+export {
+  COLLAB_BLOCK_ID_ATTRIBUTE,
+  COLLAB_BLOCK_NODE_TYPES,
+  COLLAB_SCHEMA_VERSION,
+  collectJsonBlockIds,
+  createCollabBlockId,
+  ensureJsonBlockIds,
+  isCollabBlockNodeType,
+  isValidBlockId,
+  stripBlockIds,
+} from "./block-ids.ts";
 
 export {
   DOCUMENT_EDIT_REQUEST_MAX_BYTES,

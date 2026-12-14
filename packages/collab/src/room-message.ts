@@ -6,8 +6,8 @@ import * as syncProtocol from "y-protocols/sync";
 import * as Y from "yjs";
 
 import { MESSAGE_SYNC, readConnectionState, sendFrame, toUint8Array } from "./room-support.ts";
-import type { CollabWireMessage } from "./schema.ts";
-import { checkMergedUpdateSize, type CollabRoomStorage } from "./server.ts";
+import { COLLAB_SCHEMA_VERSION, type CollabWireMessage } from "./schema.ts";
+import { checkAndNormalizeIncomingUpdate, type CollabRoomStorage } from "./server.ts";
 
 export interface RoomMessageHost {
   readonly document: Y.Doc;
@@ -66,7 +66,7 @@ export function handleRoomMessage(
   if (update.byteLength === 0) return;
 
   const maxBytes = host.maxStateBytes();
-  const sizeCheck = checkMergedUpdateSize(host.document, update, maxBytes);
+  const sizeCheck = checkAndNormalizeIncomingUpdate(host.document, update, maxBytes);
   if (!sizeCheck.allowed) {
     host.sendWireMessage(connection, {
       type: "error",
@@ -83,13 +83,14 @@ export function handleRoomMessage(
 
   // Persist to SQLite update log BEFORE applying/broadcasting (ADR-0060).
   host.collabStorage.appendUpdate({
-    update,
+    update: sizeCheck.normalizedUpdate,
     actorAccountId: state?.accountId ?? null,
     actorName: state?.displayName ?? null,
     now,
+    schemaVersion: COLLAB_SCHEMA_VERSION,
   });
   void host.scheduleAlarm(now);
 
   // Applying to `this.document` triggers `YServer`'s broadcast and debounced `onSave()`.
-  Y.applyUpdate(host.document, update, connection);
+  Y.applyUpdate(host.document, sizeCheck.normalizedUpdate, connection);
 }

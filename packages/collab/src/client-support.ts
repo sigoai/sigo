@@ -108,6 +108,8 @@ export interface CollabDocumentSession {
   subscribe(listener: () => void): () => void;
   subscribeAwareness(listener: () => void): () => void;
   getMarkdown(): string;
+  /** Returns all blockId values in document order across every block in the shared fragment. */
+  getBlockIds(): readonly string[];
   /** Applies a full markdown replacement as a local Yjs change (never used for initial server seeding). */
   setMarkdown(markdown: string): void;
   /** Appends a paragraph node as a local Yjs change (preserves concurrent sibling edits). */

@@ -19,6 +19,7 @@ import {
 } from "./room-support.ts";
 import {
   COLLAB_ROOM_PROTOCOL,
+  COLLAB_SCHEMA_VERSION,
   COLLAB_SNAPSHOT_DEBOUNCE_MS,
   parseCollabRoomId,
   parseCollabRoomObjectName,
@@ -161,6 +162,9 @@ export abstract class BaseCollabRoom<
     this.collabStorage.ensureMigrated(() => this.now());
     const loaded = this.collabStorage.loadIntoDoc(this.document);
     if (loaded.hasPersistedState || loaded.seeded) {
+      if (loaded.schemaVersion < COLLAB_SCHEMA_VERSION) {
+        this.collabStorage.migrateSchemaIfNeeded(this.document, this.now());
+      }
       this.pendingSeedMarkdown = null;
       return;
     }
