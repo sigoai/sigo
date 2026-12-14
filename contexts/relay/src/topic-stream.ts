@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { readChannelEvents } from "./channel-stream.ts";
 import { applyTopicPatch } from "./topic-patch.ts";
 import {
   topicCursorSchema,
@@ -7,8 +8,6 @@ import {
   type TopicCursor,
   type TopicState,
 } from "./topic.ts";
-
-const MAX_FRAME_BYTES = 4 * 1024 * 1024;
 
 const topicFrame = z.discriminatedUnion("kind", [
   z.looseObject({ kind: z.literal("snapshot"), cursor: topicCursorSchema }),
@@ -36,26 +35,9 @@ export function sameTopicCursor(a: TopicCursor | undefined, b: TopicCursor): boo
 
 export async function* readTopicFrames(
   chunks: AsyncIterable<Uint8Array>,
-  maxFrameBytes: number = MAX_FRAME_BYTES,
+  maxFrameBytes?: number,
 ): AsyncGenerator<TopicFrame> {
-  const decoder = new TextDecoder("utf-8", { fatal: true });
-  let pending = "";
-  let bytes = 0;
-  for await (const chunk of chunks) {
-    for (let start = 0; start < chunk.length;) {
-      const newline = chunk.indexOf(10, start);
-      const end = newline === -1 ? chunk.length : newline;
-      bytes += end - start;
-      if (bytes > maxFrameBytes) throw new Error("Topic publication exceeds the frame limit.");
-      pending += decoder.decode(chunk.subarray(start, end), { stream: newline === -1 });
-      if (newline === -1) break;
-      yield topicFrame.parse(JSON.parse(pending));
-      pending = "";
-      bytes = 0;
-      start = end + 1;
-    }
-  }
-  if (bytes || decoder.decode()) throw new Error("Incomplete topic publication.");
+  for await (const event of readChannelEvents(chunks, maxFrameBytes)) yield topicFrame.parse(event);
 }
 
 export class TopicUnavailable extends Error {}

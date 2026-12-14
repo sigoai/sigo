@@ -91,21 +91,28 @@ export async function readChannelJson(body: ChannelRead["body"]): Promise<unknow
   return json ? JSON.parse(json) : undefined;
 }
 
-export async function* readChannelEvents(body: ChannelRead["body"]): AsyncGenerator {
+export async function* readChannelEvents(
+  body: AsyncIterable<Uint8Array>,
+  maxEventBytes: number = MAX_JSON_BYTES,
+): AsyncGenerator {
   const decoder = new TextDecoder("utf-8", { fatal: true });
   let pending = "";
-  for await (const bytes of body) {
-    pending += decoder.decode(bytes, { stream: true });
-    let start = 0;
-    for (let end = pending.indexOf("\n"); end >= 0; end = pending.indexOf("\n", start)) {
-      if (end - start > MAX_JSON_BYTES) throw new Error("Topic publication exceeds the limit.");
-      yield JSON.parse(pending.slice(start, end));
+  let bytes = 0;
+  for await (const chunk of body) {
+    for (let start = 0; start < chunk.length;) {
+      const newline = chunk.indexOf(10, start);
+      const end = newline === -1 ? chunk.length : newline;
+      bytes += end - start;
+      if (bytes > maxEventBytes) throw new Error("Topic publication exceeds the frame limit.");
+      pending += decoder.decode(chunk.subarray(start, end), { stream: newline === -1 });
+      if (newline === -1) break;
+      yield JSON.parse(pending) as unknown;
+      pending = "";
+      bytes = 0;
       start = end + 1;
     }
-    pending = pending.slice(start);
-    if (pending.length > MAX_JSON_BYTES) throw new Error("Topic publication exceeds the limit.");
   }
-  if (pending + decoder.decode()) throw new Error("Incomplete topic publication.");
+  if (bytes || decoder.decode()) throw new Error("Incomplete topic publication.");
 }
 
 export async function requestChannelSession(

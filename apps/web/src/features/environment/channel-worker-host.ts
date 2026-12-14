@@ -231,7 +231,7 @@ const connectRelay: ScopeConnect = (scope, read, mark, enrollment) => {
       const probe = carrier(signal);
       try {
         await probe.paired;
-        throw new ChannelCertificateRejected();
+        throw new Error("The Environment channel certificate is not available yet.");
       } finally {
         probe.carrier.close();
       }

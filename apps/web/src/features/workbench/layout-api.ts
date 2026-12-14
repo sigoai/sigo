@@ -135,8 +135,7 @@ async function isServerOutcomeUnknown(error: HTTPError): Promise<boolean> {
 /**
  * Layout query for one core on a computer; the sidebar aggregates multiple cores per computer and shares the same cache via useQueries across computers.
  * Do not query before a computer or core is selected (no placement in modal) to avoid hitting the environment with an empty coreId.
- * External changes are written immediately by `useLayoutLive` push; polling here is only a fallback when push breaks (older environments, during reconnect),
- * and also refreshes time-varying repository projections (branch, behind count).
+ * The live topic refreshes existing layouts and repository projections, including after reconnect.
  */
 export function layoutQuery(
   client: EnvironmentClient | undefined,
@@ -147,6 +146,7 @@ export function layoutQuery(
   return queryOptions({
     queryKey: layoutKey(client, coreId),
     enabled: Boolean(client && coreId && !client.access?.signal.aborted) && enabled,
+    ...(client?.topic && { staleTime: Infinity }),
     retry: false,
     queryFn: async ({ signal }) => {
       if (!client) throw new Error("Missing computer.");
@@ -158,7 +158,7 @@ export function layoutQuery(
         .json();
       return parseLayoutView(reply);
     },
-    // A polling response may arrive after a newer push snapshot.
+    // A snapshot request may finish after a newer live update.
     structuralSharing: (current, next) =>
       mergeLayoutView(current as LayoutView | undefined, next as LayoutView),
   });

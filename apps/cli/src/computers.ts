@@ -373,7 +373,7 @@ function reportRemoteFailure(code: RemoteComputerError, id: string): never {
       throw new CliFailure(
         "failed",
         "Update this computer. The selected Computer service is too old to connect.",
-        "Run sigo update on that Computer and restart its Host daemon.",
+        "Run sigo update on that Computer and restart its Host daemon. If it still runs the old version, install the latest signed Sigo package locally and start the service again.",
       );
     case "computer_version_unknown":
       throw new CliFailure(

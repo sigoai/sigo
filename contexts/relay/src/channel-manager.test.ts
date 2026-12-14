@@ -18,6 +18,7 @@ import {
   type TopicState,
   TopicReader,
 } from "./channel-client.ts";
+import { readChannelEvents } from "./channel-stream.ts";
 import { RelayCloseError } from "./client.ts";
 import { CHANNEL_PING_PATH, RELAY_V2_CLOSE, topicCursorSchema } from "./contract.ts";
 
@@ -42,6 +43,22 @@ const topic: ChannelTopic<string> = {
     return { kind: "snapshot", cursor: frame.cursor, apply: () => z.string().parse(frame.value) };
   },
 };
+
+test("topic limits apply to UTF-8 bytes across transport chunks", async () => {
+  const value = { title: "\u00e9\u00e9" };
+  const serialized = encode(value);
+  async function* body() {
+    yield serialized.subarray(0, serialized.length - 3);
+    yield serialized.subarray(serialized.length - 3);
+    yield Uint8Array.of(10);
+  }
+  const events = readChannelEvents(body(), serialized.length);
+  expect((await events.next()).value).toEqual(value);
+  expect((await events.next()).done).toBe(true);
+  await expect(readChannelEvents(body(), serialized.length - 1).next()).rejects.toThrow(
+    "Topic publication exceeds the frame limit.",
+  );
+});
 
 test("shared subscribers resume their applied cursor after a drop without replaying a mutation", async () => {
   const keys = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, [

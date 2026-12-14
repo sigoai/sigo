@@ -16,6 +16,7 @@ import {
   MUX_HEADER,
   RESET,
   type StreamOptions,
+  type StreamPriority,
 } from "./mux-frames.ts";
 
 export interface Stream {
@@ -26,8 +27,8 @@ export interface Stream {
   readonly finished: Promise<void>;
   /** Aborted on stream reset or channel failure. */
   readonly signal: AbortSignal;
-  /** Wait until all chunks are sent. Keep bytes immutable until this settles. One write per stream at a time. */
-  send(bytes: Bytes): Promise<void>;
+  /** Wait until all chunks are sent. Keep bytes immutable until this settles. Background terminal output yields to metadata. */
+  send(bytes: Bytes, backgroundTerminal?: boolean): Promise<void>;
   /** Finish this sending half after any pending write. */
   close(): void;
   /** Abort both sending and receiving halves. */
@@ -48,6 +49,7 @@ interface Outgoing {
   reserved: number;
   offset: number;
   written: Deferred<void>;
+  backgroundTerminal: boolean;
 }
 
 interface Incoming {
@@ -119,7 +121,13 @@ export class MuxStream implements Stream {
     this.#opened = true;
   }
 
-  async send(bytes: Bytes): Promise<void> {
+  get priority(): StreamPriority {
+    return this.#outgoing?.backgroundTerminal && this.options.priority === "interactive-terminal"
+      ? "background-terminal"
+      : this.options.priority;
+  }
+
+  async send(bytes: Bytes, backgroundTerminal: boolean = false): Promise<void> {
     if (this.#failure) throw this.#failure;
     if (this.#closing || this.#outgoing || bytes.length > MAX_STREAM_MESSAGE) {
       throw new Error("Stream cannot accept this message.");
@@ -133,6 +141,7 @@ export class MuxStream implements Stream {
       reserved,
       offset: 0,
       written: deferred<void>(),
+      backgroundTerminal,
     };
     this.#outgoing = message;
     if (compress) {

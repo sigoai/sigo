@@ -1,3 +1,5 @@
+import { CONVERSATIONS_CHANNEL_PATH } from "@sigo/conversations/contract";
+import { FILES_CHANNEL_PATH } from "@sigo/files/contract";
 import {
   ChannelPendingTrust,
   ChannelRevoked,
@@ -117,7 +119,16 @@ export function serveChannelOperation(
         compressible: input.priority === "metadata",
       });
     } else {
-      upgrade = await manager.openStream(key, input.path, { priority: input.priority }, signal);
+      upgrade = await manager.openStream(
+        key,
+        input.path,
+        {
+          priority: input.priority,
+          compressible:
+            input.path === FILES_CHANNEL_PATH || input.path === CONVERSATIONS_CHANNEL_PATH,
+        },
+        signal,
+      );
       opened = await readChannelStream(upgrade);
     }
     signal.throwIfAborted();

@@ -40,6 +40,7 @@ const budget = {
   terminalFirstFrame: 2000,
 };
 const activeSpace = '[data-scene-role="active"] [data-scene-space="probe-space"]:not([hidden])';
+const cachedSpaceRow = '[data-slot="space-row"][data-space-id="probe-space"]';
 const offlineMarker = '[data-slot="offline-snapshot"]';
 
 const listed = z.object({
@@ -100,7 +101,7 @@ async function trackWorkbenchPaint(
 ) {
   const trigger = computerLink(environmentId);
   await page.evaluate(
-    ({ trigger, ready, scene, offlineMarker, offline, scenario }) => {
+    ({ trigger, ready, scene, cachedSpaceRow, offlineMarker, offline, scenario }) => {
       const start = `${scenario}:open`;
       const painted = `${scenario}:painted`;
       performance.clearMarks(start);
@@ -113,7 +114,7 @@ async function trackWorkbenchPaint(
         Boolean(document.querySelector(selector)?.getClientRects().length);
       const readyToPaint = () =>
         offline
-          ? visible(offlineMarker)
+          ? visible(offlineMarker) && visible(cachedSpaceRow)
           : document.querySelector(ready) && visible(scene) && !visible(offlineMarker);
       const observer = new MutationObserver(() => {
         if (!performance.getEntriesByName(start).length || !readyToPaint()) return;
@@ -132,6 +133,7 @@ async function trackWorkbenchPaint(
       trigger,
       ready: phaseSelector(environmentId, "live:environment"),
       scene: activeSpace,
+      cachedSpaceRow,
       offlineMarker,
       offline,
       scenario,
@@ -199,32 +201,33 @@ test("Relay experience stays within live and terminal budgets over a fixed brows
   }
   try {
     const webOrigin = await web.ready;
-    await withComputers(
-      async (fixture) => {
-        const { from, id, run, service, to } = fixture;
-        let sourceId = "";
-        await expect
-          .poll(() => {
-            const source = listed
-              .parse(JSON.parse(run(from, "computer", "list").stdout))
-              .computers.find((computer) => computer.local);
-            sourceId = source?.id ?? "";
-            return source?.online;
-          })
-          .toBe(true);
-        await seedSinglePaneSpace(fixture.sourceSocket);
-        await seedSinglePaneSpace(fixture.destinationSocket);
-        const catalog = new URL("/", webOrigin);
-        catalog.searchParams.set("service", service.origin.origin);
-        const devices = () =>
-          deviceList
-            .parse(JSON.parse(run(to, "device", "list").stdout))
-            .devices.filter(({ kind }) => kind === "browser")
-            .map(({ id }) => id);
-        const relay = await shapeSecureInboxRelay(service.relayOrigin, delayMs);
-        const targetFlights = () => relay.flights.filter((flight) => flight.environmentId === id);
-        try {
-          for (let sample = 0; sample < samples; sample += 1) {
+    // A sample owns its Relay and Computers so earlier socket drops and device grants cannot affect enrollment.
+    for (let sample = 0; sample < samples; sample += 1) {
+      await withComputers(
+        async (fixture) => {
+          const { from, id, run, service, to } = fixture;
+          let sourceId = "";
+          await expect
+            .poll(() => {
+              const source = listed
+                .parse(JSON.parse(run(from, "computer", "list").stdout))
+                .computers.find((computer) => computer.local);
+              sourceId = source?.id ?? "";
+              return source?.online;
+            })
+            .toBe(true);
+          await seedSinglePaneSpace(fixture.sourceSocket);
+          await seedSinglePaneSpace(fixture.destinationSocket);
+          const catalog = new URL("/", webOrigin);
+          catalog.searchParams.set("service", service.origin.origin);
+          const devices = () =>
+            deviceList
+              .parse(JSON.parse(run(to, "device", "list").stdout))
+              .devices.filter(({ kind }) => kind === "browser")
+              .map(({ id }) => id);
+          const relay = await shapeSecureInboxRelay(service.relayOrigin, delayMs);
+          const targetFlights = () => relay.flights.filter((flight) => flight.environmentId === id);
+          try {
             const context = await browser.newContext();
             try {
               await useRelayProxy(context, service.origin, relay);
@@ -242,6 +245,7 @@ test("Relay experience stays within live and terminal budgets over a fixed brows
               const enrolledBefore = devices();
               const enrollmentFlights = targetFlights().length;
               const enroll = await context.newPage();
+              await enroll.bringToFront();
               await signInAs(enroll, service, fixture.browserAccountSession);
               await enroll.goto(catalog.href);
               const pairing = await openForPaint(enroll, id, "first-enrollment");
@@ -259,6 +263,7 @@ test("Relay experience stays within live and terminal budgets over a fixed brows
               await expect.poll(() => admitted[0]?.browser.destroyed).toBe(true);
 
               const page = await context.newPage();
+              await page.bringToFront();
               const screen = await captureScreen(page);
               await page.goto(catalog.href);
               const beforeCold = targetFlights().length;
@@ -273,6 +278,10 @@ test("Relay experience stays within live and terminal budgets over a fixed brows
                 newlyEnrolled,
               );
 
+              const input = page.getByRole("textbox", { name: "Terminal input" });
+              await input.focus();
+              const coldControl = await phaseTime(page, id, "terminal-control", cold.started);
+              record("terminal-open-control", { "terminal-control": coldControl - cold.started });
               const terminal = await phaseTime(page, id, "terminal-first-frame", cold.started);
               await expect.poll(screen).toContain("KEYS[");
               record("terminal-first-frame", {
@@ -293,7 +302,6 @@ test("Relay experience stays within live and terminal budgets over a fixed brows
                 await expect(page.getByText(/just typed in this terminal/)).toBeVisible();
                 await page.bringToFront();
 
-                const input = page.getByRole("textbox", { name: "Terminal input" });
                 const before = await fixture.destinationProbe();
                 await input.evaluate((element) => {
                   document.addEventListener(
@@ -349,13 +357,13 @@ test("Relay experience stays within live and terminal budgets over a fixed brows
               relay.restore();
               await context.close();
             }
+          } finally {
+            await relay.close();
           }
-        } finally {
-          await relay.close();
-        }
-      },
-      { webOrigin, destinationRequiresApproval: false },
-    );
+        },
+        { webOrigin, destinationRequiresApproval: false },
+      );
+    }
   } finally {
     await web.dispose();
   }
@@ -630,30 +638,32 @@ test("a previously seen Computer paints its offline snapshot before live confirm
   browser,
 }, testInfo) => {
   test.skip(!process.env.SIGO_TEST_HC, "Requires isolated herdr-core.");
-  test.setTimeout(150_000);
+  test.setTimeout(240_000);
   const web = startAccountWebHost();
   const readings: number[] = [];
+  const sceneReadings: number[] = [];
   try {
     const webOrigin = await web.ready;
-    await withComputers(
-      async ({
-        id,
-        service,
-        destinationSocket,
-        browserAccountSession,
-        stopDestination,
-        restartDestination,
-      }) => {
-        await seedSinglePaneSpace(destinationSocket);
-        const catalog = new URL("/", webOrigin);
-        catalog.searchParams.set("service", service.origin.origin);
-        const proxy = await shapeSecureInboxRelay(service.relayOrigin, delayMs);
-        try {
-          for (let sample = 0; sample < samples; sample++) {
+    for (let sample = 0; sample < samples; sample++) {
+      await withComputers(
+        async ({
+          id,
+          service,
+          destinationSocket,
+          browserAccountSession,
+          stopDestination,
+          restartDestination,
+        }) => {
+          await seedSinglePaneSpace(destinationSocket);
+          const catalog = new URL("/", webOrigin);
+          catalog.searchParams.set("service", service.origin.origin);
+          const proxy = await shapeSecureInboxRelay(service.relayOrigin, delayMs);
+          try {
             const context = await browser.newContext();
             try {
               await useRelayProxy(context, service.origin, proxy);
               const page = await context.newPage();
+              await page.bringToFront();
               await signInAs(page, service, browserAccountSession);
               await page.goto(catalog.href);
               const link = page.locator(computerLink(id)).first();
@@ -713,6 +723,8 @@ test("a previously seen Computer paints its offline snapshot before live confirm
                 await expect(link).toHaveText("Open snapshot");
                 const { started, painted } = await openForPaint(page, id, "offline-snapshot", true);
                 readings.push(painted - started);
+                await expect(page.locator(activeSpace)).toBeVisible();
+                sceneReadings.push((await afterPaint(page)) - started);
                 await expect(page.locator(offlineMarker)).toContainText(
                   "This snapshot is not live.",
                 );
@@ -737,13 +749,13 @@ test("a previously seen Computer paints its offline snapshot before live confirm
             } finally {
               await context.close();
             }
+          } finally {
+            await proxy.close();
           }
-        } finally {
-          await proxy.close();
-        }
-      },
-      { webOrigin, destinationRequiresApproval: false },
-    );
+        },
+        { webOrigin, destinationRequiresApproval: false },
+      );
+    }
   } finally {
     await web.dispose();
   }
@@ -752,6 +764,8 @@ test("a previously seen Computer paints its offline snapshot before live confirm
     mode: "enforced",
     browserRelayDelayMsPerDirection: delayMs,
     samples: readings.map((value) => Number(value.toFixed(2))),
+    sceneSamples: sceneReadings.map((value) => Number(value.toFixed(2))),
+    sceneP95: Number(percentile(sceneReadings, 0.95).toFixed(2)),
     p50: Number(percentile(readings, 0.5).toFixed(2)),
     p95: Number(p95.toFixed(2)),
     budget: budget.offlinePaint,

@@ -1,6 +1,6 @@
 {
-  "at": "2026-12-14T03:49:16.166Z",
-  "commit": "9f59514d153b6d88cdca93bf6f0d76c86b55b82a",
+  "at": "2026-12-14T04:45:35.393Z",
+  "commit": "33f85d454c879c68d33c6f953ca6f2a617a3f677",
   "platform": "darwin",
   "arch": "arm64",
   "cpu": "Apple M2 Max",
@@ -8,97 +8,98 @@
   "protocolRoundTrips": 1,
   "readings": [
     {
-      "carrier": 234.33021485805511,
-      "handshake": 26.199951171875,
-      "inbox": 28.099853515625,
-      "paint": 159.20500004291534,
+      "carrier": 334.674765586853,
+      "handshake": 27.2001953125,
+      "inbox": 29.2001953125,
+      "paint": 182.90499997138977,
       "snapshotBytes": 1018,
-      "initialConnectionBytes": 2855,
-      "unchangedResumeBytes": 6135
+      "initialConnectionBytes": 2555,
+      "unchangedResumeBytes": 8727
     },
     {
-      "carrier": 227.80017578601837,
-      "handshake": 25.599853515625,
-      "inbox": 27.2998046875,
-      "paint": 1008.4500000476837,
-      "snapshotBytes": 1017,
-      "initialConnectionBytes": 2120,
-      "unchangedResumeBytes": 6705
+      "carrier": 378.27491211891174,
+      "handshake": 46.300048828125,
+      "inbox": 50,
+      "paint": 198.5699999332428,
+      "snapshotBytes": 1018,
+      "initialConnectionBytes": 2029,
+      "unchangedResumeBytes": 7304
     },
     {
-      "carrier": 233.72002935409546,
-      "handshake": 24,
-      "inbox": 26.199951171875,
-      "paint": 151.6599999666214,
-      "snapshotBytes": 1016,
+      "carrier": 249.71007823944092,
+      "handshake": 25.699951171875,
+      "inbox": 27.800048828125,
+      "paint": 167.63000011444092,
+      "snapshotBytes": 1018,
       "initialConnectionBytes": 2117,
-      "unchangedResumeBytes": 6092
+      "unchangedResumeBytes": 5850
     },
     {
-      "carrier": 338.9950976371765,
-      "handshake": 28.39990234375,
-      "inbox": 30.199951171875,
-      "paint": 170.8049999475479,
-      "snapshotBytes": 1018,
-      "initialConnectionBytes": 2115,
-      "unchangedResumeBytes": 6104
+      "carrier": 282.8149803876877,
+      "handshake": 35.199951171875,
+      "inbox": 37.800048828125,
+      "paint": 166.0899999141693,
+      "snapshotBytes": 1015,
+      "initialConnectionBytes": 3443,
+      "unchangedResumeBytes": 8562
     },
     {
-      "carrier": 432.40499997138977,
-      "handshake": 29.39990234375,
-      "inbox": 31.599853515625,
-      "paint": 241.8199999332428,
+      "carrier": 282.3049706220627,
+      "handshake": 25.60009765625,
+      "inbox": 27.5,
+      "paint": 187.91999995708466,
       "snapshotBytes": 1018,
-      "initialConnectionBytes": 2464,
-      "unchangedResumeBytes": 6634
+      "initialConnectionBytes": 2119,
+      "unchangedResumeBytes": 6128
     },
     {
-      "carrier": 358.20993173122406,
-      "handshake": 50.10009765625,
-      "inbox": 52.39990234375,
-      "paint": 201.09500002861023,
-      "snapshotBytes": 1018,
-      "initialConnectionBytes": 1498,
-      "unchangedResumeBytes": 6691
+      "carrier": 269.57993161678314,
+      "handshake": 58,
+      "inbox": 59.699951171875,
+      "paint": 164.94999992847443,
+      "snapshotBytes": 1017,
+      "initialConnectionBytes": 2022,
+      "unchangedResumeBytes": 6233
     },
     {
-      "carrier": 560.8700293302536,
-      "handshake": 37.699951171875,
-      "inbox": 39.7998046875,
-      "paint": 231.5700000524521,
+      "carrier": 246.68995118141174,
+      "handshake": 26.699951171875,
+      "inbox": 28.800048828125,
+      "paint": 166.74500000476837,
       "snapshotBytes": 1018,
-      "initialConnectionBytes": 2122,
-      "unchangedResumeBytes": 7004
+      "initialConnectionBytes": 2148,
+      "unchangedResumeBytes": 6163
     }
   ],
   "summary": {
     "carrier": {
-      "p50": 339,
-      "p95": 560.9
+      "p50": 282.3,
+      "p95": 378.3
     },
     "handshake": {
-      "p50": 28.4,
-      "p95": 50.1
+      "p50": 27.2,
+      "p95": 58
     },
     "inbox": {
-      "p50": 30.2,
-      "p95": 52.4
+      "p50": 29.2,
+      "p95": 59.7
     },
     "paint": {
-      "p50": 201.1,
-      "p95": 1008.5
+      "p50": 167.6,
+      "p95": 198.6
     },
     "snapshotBytes": {
       "p50": 1018,
       "p95": 1018
     },
     "initialConnectionBytes": {
-      "p50": 2120,
-      "p95": 2855
+      "p50": 2119,
+      "p95": 3443
     },
     "unchangedResumeBytes": {
-      "p50": 6634,
-      "p95": 7004
+      "p50": 6233,
+      "p95": 8727
     }
-  }
+  },
+  "source": "SIGO-750 review fixes applied to the integration worktree"
 }

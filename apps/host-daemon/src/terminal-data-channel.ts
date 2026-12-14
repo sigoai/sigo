@@ -53,7 +53,7 @@ const MAX_BACKLOG_BYTES = 16 * 1024 * 1024;
 /** Remote peer of the channel: implemented by the transport layer. */
 export interface RecordTransport {
   /** Send encoded record bytes and return current pending writable bytes. */
-  send(bytes: Uint8Array): number;
+  send(bytes: Uint8Array, background?: boolean): number;
   /** Resolves when pending bytes drain (or connection closes). */
   drained(): Promise<void>;
   /** Close the connection (after `end` record has been sent); called once. */
@@ -181,7 +181,7 @@ class DataChannel implements OpenChannel {
     this.#transport = transport;
     this.#release = release;
     this.#outputScheduler = new TerminalOutputScheduler({
-      send: (bytes) => this.#sendRaw(bytes),
+      send: (bytes, background) => this.#sendRaw(bytes, background),
       drained: () => this.#transport.drained(),
       highWaterBytes: HIGH_WATER_BYTES,
       bulkHighWaterBytes: BULK_HIGH_WATER_BYTES,
@@ -273,9 +273,9 @@ class DataChannel implements OpenChannel {
   }
 
   /** Send encoded record bytes and return pending byte count; end channel if backlog exceeds limit. */
-  #sendRaw(bytes: Uint8Array): number {
+  #sendRaw(bytes: Uint8Array, background = false): number {
     if (this.#ended) return 0;
-    const pending = this.#transport.send(bytes);
+    const pending = this.#transport.send(bytes, background);
     if (pending > MAX_BACKLOG_BYTES) this.end("backlog");
     return pending;
   }

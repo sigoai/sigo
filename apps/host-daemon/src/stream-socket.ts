@@ -189,7 +189,7 @@ export async function handleChannelUpgrade(
     get closed() {
       return closing || lifetime.aborted;
     },
-    send(bytes) {
+    send(bytes, backgroundTerminal) {
       if (socket.closed) return 0;
       if (
         bytes.length > maxMessageBytes ||
@@ -203,7 +203,7 @@ export async function handleChannelUpgrade(
       pendingFrames++;
       const frame = Uint8Array.from(bytes);
       pending = pending
-        .then(() => stream.send(frame))
+        .then(() => stream.send(frame, terminal && backgroundTerminal))
         .finally(() => {
           pendingBytes -= frame.length;
           pendingFrames--;

@@ -174,8 +174,9 @@ export function ComputerUpdateCallout({
     </Callout>
   ) : (
     <Callout tone="warning" alert title="Update this computer" testID={testID}>
-      On the computer, install the latest Sigo Desktop app or run sigo update in a terminal. Then
-      reopen this computer on your phone.
+      On the computer, update Sigo Desktop. For a command-line installation, run sigo update and
+      restart the Computer service. If the service still runs the old version, install the latest
+      signed Sigo package locally and start the service again.
     </Callout>
   );
 }

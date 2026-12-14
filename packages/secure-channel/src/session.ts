@@ -287,7 +287,7 @@ class MuxSession implements Session {
     let chosen: MuxStream | undefined;
     let rank = Infinity;
     for (const stream of this.#streams.values()) {
-      const priority = prioritize(stream.options.priority);
+      const priority = prioritize(stream.priority);
       if (priority < rank && stream.ready) {
         chosen = stream;
         rank = priority;

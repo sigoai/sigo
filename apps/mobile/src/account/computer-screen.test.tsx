@@ -3,6 +3,7 @@ import type { EnvironmentStreamEvent, LocalCoreStatus } from "@sigo/environment/
 import { createTestQueryClient } from "@sigo/state/testing";
 import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
+import { Text } from "react-native";
 import { createRoot, type Root, type TestInstance } from "test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -109,9 +110,11 @@ vi.mock("../ui/index.ts", async () => {
   };
 });
 
+import type { EnvironmentConnection } from "../environment/connection.ts";
 import { resetEnvironmentProjectionStores } from "../environment/environment-projection.ts";
 import { AccessRefused } from "../environment/join.ts";
 import { ComputerScreen } from "./computer-screen.tsx";
+import { useComputerLayouts } from "./use-computer-layouts.ts";
 
 const LOCAL_OK: LocalCoreStatus = {
   state: "connected",
@@ -208,6 +211,58 @@ describe("ComputerScreen unified environment projection stream and failure scope
   afterEach(() => {
     resetEnvironmentProjectionStores();
     queryClient.clear();
+  });
+
+  it("resumes a layout cursor after foregrounding without a full layout request", async () => {
+    const cursor = { generation: "0ac42c3c-6eb3-4346-98e4-31a73b3d5b55", seq: 1 };
+    const value = { core: { version: 3, value: { spaces: [] } } };
+    const topic = vi.fn<NonNullable<EnvironmentConnection["topic"]>>(
+      async function* (_path, _parameters, signal) {
+        yield { cursor, value, live: true };
+        if (!signal.aborted)
+          await new Promise<void>((resolve) =>
+            signal.addEventListener("abort", () => resolve(), { once: true }),
+          );
+      },
+    );
+    const connection: EnvironmentConnection = { ...fakeConn, topic };
+    function Catalog({ active, recovery }: { active: boolean; recovery: number }) {
+      const { views } = useComputerLayouts(connection, [{ coreId: "core" }], active, recovery);
+      return <Text testID="layout-version">{views[0]?.version}</Text>;
+    }
+    const renderer = createRoot({ textComponentTypes: ["Text"] });
+    async function render(active: boolean, recovery: number) {
+      await act(async () => {
+        renderer.render(
+          <QueryClientProvider client={queryClient}>
+            <Catalog active={active} recovery={recovery} />
+          </QueryClientProvider>,
+        );
+      });
+      await flush();
+    }
+    try {
+      await render(true, 0);
+      expect(topic).toHaveBeenCalledExactlyOnceWith(
+        "/api/layout/watch",
+        { coreIds: ["core"] },
+        expect.any(AbortSignal),
+        undefined,
+      );
+      await render(false, 0);
+      await render(true, 1);
+      expect(topic).toHaveBeenCalledTimes(2);
+      expect(topic).toHaveBeenLastCalledWith(
+        "/api/layout/watch",
+        { coreIds: ["core"] },
+        expect.any(AbortSignal),
+        { cursor, value },
+      );
+      expect(textOf(byTestID(renderer, "layout-version"))).toBe("3");
+      expect(listLayoutMock).not.toHaveBeenCalled();
+    } finally {
+      act(() => renderer.unmount());
+    }
   });
 
   it.each([

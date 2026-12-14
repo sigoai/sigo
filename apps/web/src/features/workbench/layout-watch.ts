@@ -8,7 +8,7 @@ import { useEffect } from "react";
 
 import { type EnvironmentClient } from "../environment/environment-api.ts";
 import { webOfflineSnapshot } from "../security/offline-snapshot.ts";
-import { layoutKey, layoutLiveKey } from "./layout-keys.ts";
+import { layoutKey, layoutLiveKey, layoutSnapshotTopic } from "./layout-keys.ts";
 import { mergeLayoutView } from "./layout-prediction.ts";
 
 /** Layout stream reconnect interval: starts fast then backs off up to 10 s; rendered layouts stay available while push is down. */
@@ -35,12 +35,12 @@ export function useLayoutLiveBatch(
     .sort()
     .join("\0");
 
-  const snapshotKey = Array.from(new Set(snapshotCoreIds.filter(Boolean)))
-    .sort()
-    .join("\0");
+  const snapshotTopic = snapshotCoreIds.some(Boolean)
+    ? layoutSnapshotTopic(snapshotCoreIds)
+    : undefined;
   useEffect(() => {
-    if (!client || !snapshotKey) return;
-    const snapshot = webOfflineSnapshot(client.access, "layout:" + snapshotKey, 512 * 1024);
+    if (!client || !snapshotTopic) return;
+    const snapshot = webOfflineSnapshot(client.access, snapshotTopic, 512 * 1024);
     const lifetime = new AbortController();
     void snapshot
       ?.read()
@@ -51,7 +51,7 @@ export function useLayoutLiveBatch(
       })
       .catch(() => {});
     return () => lifetime.abort();
-  }, [client, snapshotKey, queryClient]);
+  }, [client, snapshotTopic, queryClient]);
 
   useEffect(() => {
     const targets = coreKey ? coreKey.split("\0") : [];

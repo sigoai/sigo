@@ -1,7 +1,13 @@
 import { useRefreshAccountEnvironments } from "@sigo/accounts/headless";
+import {
+  environmentStreamEventSchema,
+  type EnvironmentStreamEvent,
+} from "@sigo/environment/contract";
+import { parseLayoutViews, type LayoutView } from "@sigo/layout/client";
 import type { AccountEnvironments } from "@sigo/relay/contract";
-import { useSuspenseQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { offlineSnapshotTtl } from "@sigo/state";
+import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { Link, useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
 import { Alert, AlertDescription, Button, cn } from "../../ui/index.ts";
@@ -10,9 +16,16 @@ import { AccountHeader, LaptopIcon } from "../account/account-chrome.tsx";
 import { DeleteAccountSection } from "../account/account-deletion.tsx";
 import { accountEnvironmentsQuery } from "../account/account-session.ts";
 import { environmentClient } from "../environment/environment-api.ts";
+import { getEnvironmentProjectionStore } from "../environment/environment-projection.ts";
 import { browserRelayAccount } from "../environment/remote-connection.ts";
-import { getWebAccessLease } from "../security/access-scopes.ts";
+import {
+  canUseWebLease,
+  getWebAccessLease,
+  webSnapshotAccount,
+  type WebAccessLease,
+} from "../security/access-scopes.ts";
 import { webOfflineSnapshot } from "../security/offline-snapshot.ts";
+import { layoutKey, layoutSnapshotTopic } from "../workbench/layout-keys.ts";
 import { workbenchLink } from "../workbench/workbench-links.ts";
 import { removableComputer, RemoveComputerDialog, useComputerRemoval } from "./remove-computer.tsx";
 
@@ -25,6 +38,14 @@ import { removableComputer, RemoveComputerDialog, useComputerRemoval } from "./r
 // confirm dialog (decision 0103).
 
 type Environment = AccountEnvironments["environments"][0];
+interface CachedComputer {
+  scope: string;
+  accountId: string;
+  lease: WebAccessLease;
+  event: Extract<EnvironmentStreamEvent, { kind: "snapshot" }>;
+  savedAt: number;
+  layout: { savedAt: number; views: Record<string, LayoutView> } | undefined;
+}
 
 function day(date: Date) {
   return date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
@@ -68,26 +89,72 @@ function EnvironmentRow({
   const { id, online } = environment;
   const serviceOrigin = service.origin;
   const snapshotScope = JSON.stringify([serviceOrigin, id]);
-  const [cachedScope, setCachedScope] = useState<string>();
+  const [cached, setCached] = useState<CachedComputer>();
+  const queryClient = useQueryClient();
+  const router = useRouter();
+  const accountId = webSnapshotAccount(serviceOrigin);
   useEffect(() => {
     if (online) return;
     const lease = getWebAccessLease({ origin: serviceOrigin, environmentId: id });
+    if (!accountId) return;
     const cache = webOfflineSnapshot(lease, "environment", 512 * 1024);
     const controller = new AbortController();
-    void cache?.read().then((snapshot) => {
-      if (snapshot && !controller.signal.aborted && !lease.signal.aborted)
-        setCachedScope(snapshotScope);
+    void cache?.read().then(async (snapshot) => {
+      if (!snapshot || controller.signal.aborted || !canUseWebLease(lease)) return;
+      const parsed = environmentStreamEventSchema.safeParse(snapshot.value);
+      if (!parsed.success || parsed.data.kind !== "snapshot") return;
+      const coreIds = parsed.data.directory.cores.map(({ coreId }) => coreId);
+      const [layout] = await Promise.all([
+        webOfflineSnapshot(lease, layoutSnapshotTopic(coreIds), 512 * 1024)
+          ?.read()
+          .then(
+            (record) =>
+              record && { savedAt: record.savedAt, views: parseLayoutViews(record.value) },
+          )
+          .catch(() => undefined),
+        router
+          .preloadRoute({ ...workbenchLink(id), search: { service: serviceOrigin } })
+          .catch(() => undefined),
+      ]);
+      if (!controller.signal.aborted && canUseWebLease(lease))
+        setCached({
+          scope: snapshotScope,
+          accountId,
+          lease,
+          event: parsed.data,
+          savedAt: snapshot.savedAt,
+          layout,
+        });
     });
     return () => controller.abort();
-  }, [id, online, serviceOrigin, snapshotScope]);
+  }, [accountId, id, online, router, serviceOrigin, snapshotScope]);
   const { status, meta } = describe(environment, now);
-  function warm(intent: "pointer" | "focus") {
-    environmentClient({
+  function client() {
+    return environmentClient({
       via: "relay",
       service,
-      environmentId: environment.id,
+      environmentId: id,
       account: browserRelayAccount(service),
-    }).prewarm?.(intent);
+    });
+  }
+  function openCached() {
+    if (
+      !cached ||
+      cached.scope !== snapshotScope ||
+      !canUseWebLease(cached.lease) ||
+      webSnapshotAccount(serviceOrigin) !== cached.accountId ||
+      cached.savedAt + offlineSnapshotTtl <= Date.now()
+    )
+      return;
+    const target = client();
+    if (!target.access || !canUseWebLease(target.access)) return;
+    getEnvironmentProjectionStore(target).applyOfflineSnapshot(cached.event, cached.savedAt);
+    if (!cached.layout || cached.layout.savedAt + offlineSnapshotTtl <= Date.now()) return;
+    for (const [coreId, view] of Object.entries(cached.layout.views))
+      queryClient.setQueryData<LayoutView>(
+        layoutKey(target, coreId),
+        (previous) => previous ?? view,
+      );
   }
   const content = (
     <>
@@ -116,8 +183,8 @@ function EnvironmentRow({
       {environment.online ? (
         <Link
           {...workbenchLink(environment.id)}
-          onPointerEnter={() => warm("pointer")}
-          onFocus={() => warm("focus")}
+          onPointerEnter={() => client().prewarm?.("pointer")}
+          onFocus={() => client().prewarm?.("focus")}
           className={cn(row, "text-fg no-underline hover:bg-fill-hover")}
         >
           {content}
@@ -127,14 +194,17 @@ function EnvironmentRow({
         <div className={row}>
           {/* Offline content fades; Remove stays at full strength (decision 0103). */}
           <span className="flex min-w-0 flex-1 items-center gap-3.5 opacity-60">{content}</span>
-          {cachedScope === snapshotScope && (
-            <Link
-              {...workbenchLink(environment.id)}
-              className="flex-none text-label text-fg-muted hover:text-fg hover:underline"
-            >
-              Open snapshot
-            </Link>
-          )}
+          {cached?.scope === snapshotScope &&
+            cached.accountId === accountId &&
+            cached.savedAt + offlineSnapshotTtl > now && (
+              <Link
+                {...workbenchLink(environment.id)}
+                onClick={openCached}
+                className="flex-none text-label text-fg-muted hover:text-fg hover:underline"
+              >
+                Open snapshot
+              </Link>
+            )}
           {onRemove && (
             <Button
               type="button"

@@ -976,8 +976,10 @@ function ComputerMain({
             </CardHeader>
             <CardContent>
               <p>
-                On this computer, update Sigo Desktop or run <code>sigo update</code> if you
-                installed Sigo from the command line.
+                On this computer, update Sigo Desktop. For a command-line installation, run{" "}
+                <code>sigo update</code> and restart the Computer service. If the service still runs
+                the old version, install the latest signed Sigo package locally and start the
+                service again.
               </p>
             </CardContent>
           </section>

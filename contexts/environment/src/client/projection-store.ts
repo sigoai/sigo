@@ -293,29 +293,34 @@ export class EnvironmentProjectionStore {
     void this.#options.transport
       .loadSnapshot?.(signal)
       .then((cached) => {
-        if (
-          !cached ||
-          signal.aborted ||
-          this.#state.projection ||
-          this.#isRefused() ||
-          this.#state.status === "approval" ||
-          this.#state.status === "disconnected" ||
-          cached.savedAt + offlineSnapshotTtl <= Date.now()
-        )
-          return;
-        const applied = reduceEnvironmentStreamEvent(undefined, cached.event);
-        if (applied.kind === "resync") return;
-        this.#publish({
-          ...this.#state,
-          status: "ready",
-          projection: applied.state,
-          offlineSnapshotAt: cached.savedAt,
-          updatedAt: cached.savedAt,
-          transportScope: "reconnecting",
-          streamDisconnected: true,
-        });
+        if (cached && !signal.aborted) this.applyOfflineSnapshot(cached.event, cached.savedAt);
       })
       .catch(() => {});
+  }
+
+  /** Seed an authorized cached projection before starting its live subscription. */
+  applyOfflineSnapshot(event: EnvironmentStreamEvent, savedAt: number): void {
+    if (
+      this.#disposed ||
+      this.#blocked ||
+      this.#state.projection ||
+      this.#isRefused() ||
+      this.#state.status === "approval" ||
+      this.#state.status === "disconnected" ||
+      savedAt + offlineSnapshotTtl <= Date.now()
+    )
+      return;
+    const applied = reduceEnvironmentStreamEvent(undefined, event);
+    if (applied.kind === "resync") return;
+    this.#publish({
+      ...this.#state,
+      status: "ready",
+      projection: applied.state,
+      offlineSnapshotAt: savedAt,
+      updatedAt: savedAt,
+      transportScope: "reconnecting",
+      streamDisconnected: true,
+    });
   }
 
   #startFollowing(leader?: AbortSignal): void {

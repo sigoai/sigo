@@ -2,7 +2,7 @@ import { parseLayoutViews, type LayoutView } from "@sigo/layout/client";
 import { offlineSnapshotMatches } from "@sigo/state";
 import { queryKeys } from "@sigo/state/react";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useEffectEvent, useRef } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { listLayout, subscribeLayouts } from "../environment-api.ts";
 import type { EnvironmentConnection } from "../environment/connection.ts";
@@ -32,7 +32,8 @@ function isCoreQueryable(core: LayoutCore): boolean {
  * Live layouts for each core on a computer (SIGO-201 / SIGO-263). Query cache is keyed by computer and core:
  * - `enabled` is false when Spaces is hidden, the app is backgrounded, or the environment/local core is known offline, avoiding relay traffic;
  * - offline or identity-mismatched machine targets pause layout requests, preserve stale layouts, and resume automatically when back online;
- * - `recoveryToken` increments when the environment projection stream or core recovers, triggering an immediate reconciliation after an interruption.
+ * - Cursor-capable connections use the subscription for initial state and recovery.
+ * - The recovery token reconciles request-only connections after an interruption.
  */
 export function useComputerLayouts(
   connection: EnvironmentConnection,
@@ -40,6 +41,13 @@ export function useComputerLayouts(
   enabled: boolean,
   recoveryToken = 0,
 ): ComputerLayouts {
+  const streaming = connection.topic !== undefined;
+  const [retryToken, setRetryToken] = useState(0);
+  const [liveResult, setLiveResult] = useState<{
+    connection: EnvironmentConnection;
+    key: string;
+    missing: ReadonlySet<string>;
+  }>();
   const queries = useQueries({
     queries: cores.map((core) => {
       const coreEnabled = enabled && isCoreQueryable(core);
@@ -47,7 +55,7 @@ export function useComputerLayouts(
         queryKey: queryKeys.environment(connection.id, "layout", core.coreId),
         queryFn: ({ signal }: { signal: AbortSignal }) =>
           listLayout(connection, core.coreId, signal),
-        enabled: coreEnabled,
+        enabled: coreEnabled && !streaming,
         retry: false,
       };
     }),
@@ -58,6 +66,7 @@ export function useComputerLayouts(
     .filter(isCoreQueryable)
     .map(({ coreId }) => coreId)
     .sort();
+  const topicKey = JSON.stringify(ids);
   const snapshotKey = JSON.stringify(cores.map(({ coreId }) => coreId).sort());
   useEffect(() => {
     const snapshot = mobileOfflineSnapshot(connection.access, "layout:" + snapshotKey, 512 * 1024);
@@ -77,27 +86,37 @@ export function useComputerLayouts(
   }, [connection, queryClient, snapshotKey]);
   useLiveTopic<Record<string, LayoutView>>({
     connection,
-    key: JSON.stringify(ids),
+    key: topicKey,
     active: enabled && ids.length > 0,
+    retryToken,
     async *subscribe(reader, signal) {
-      const snapshot = mobileOfflineSnapshot(
-        connection.access,
-        "layout:" + JSON.stringify(ids),
-        512 * 1024,
-      );
+      const snapshot = mobileOfflineSnapshot(connection.access, "layout:" + topicKey, 512 * 1024);
       const cached = reader.seed ? undefined : await snapshot?.read();
       const seed = cached?.cursor ? { cursor: cached.cursor, value: cached.value } : undefined;
       if (signal.aborted) return;
-      for await (const layouts of subscribeLayouts(connection, ids, reader, signal, seed)) {
-        const current = reader.seed;
-        snapshot?.save(
-          layouts,
-          offlineSnapshotMatches(layouts, current?.value) ? current?.cursor : undefined,
-        );
-        yield layouts;
+      try {
+        for await (const layouts of subscribeLayouts(connection, ids, reader, signal, seed)) {
+          const current = reader.seed;
+          snapshot?.save(
+            layouts,
+            offlineSnapshotMatches(layouts, current?.value) ? current?.cursor : undefined,
+          );
+          yield layouts;
+        }
+      } catch (error) {
+        if (!signal.aborted && streaming) {
+          setLiveResult({ connection, key: topicKey, missing: new Set(ids) });
+        }
+        throw error;
       }
     },
     publish: (layouts) => {
+      if (streaming)
+        setLiveResult({
+          connection,
+          key: topicKey,
+          missing: new Set(ids.filter((id) => !Object.hasOwn(layouts, id))),
+        });
       for (const [coreId, view] of Object.entries(layouts))
         queryClient.setQueryData<LayoutView>(
           queryKeys.environment(connection.id, "layout", coreId),
@@ -107,32 +126,38 @@ export function useComputerLayouts(
   });
 
   const lastRecovery = useRef(recoveryToken);
-  const refetchAll = useEffectEvent(() => {
+  function refetchAll() {
     for (const [index, query] of queries.entries()) {
       const core = cores[index];
       if (core && isCoreQueryable(core)) {
         void query.refetch();
       }
     }
-  });
+  }
+  const refetchAfterRecovery = useEffectEvent(refetchAll);
   useEffect(() => {
-    if (!enabled || recoveryToken === lastRecovery.current) return;
+    if (!enabled || streaming || recoveryToken === lastRecovery.current) return;
     lastRecovery.current = recoveryToken;
-    refetchAll();
-  }, [enabled, recoveryToken]);
+    refetchAfterRecovery();
+  }, [enabled, recoveryToken, streaming]);
 
-  const failedCoreIds = new Set(
-    cores.flatMap(({ coreId }, index) => (queries[index]?.isError ? [coreId] : [])),
-  );
+  const current =
+    liveResult?.connection === connection && liveResult.key === topicKey ? liveResult : undefined;
+  const failedCoreIds = streaming
+    ? (current?.missing ?? new Set<string>())
+    : new Set(cores.flatMap(({ coreId }, index) => (queries[index]?.isError ? [coreId] : [])));
   return {
     views: queries.map(({ data }) => data),
     ...layoutFailureState(cores, failedCoreIds),
     loading: queries.some((query, index) => {
       const core = cores[index];
-      return Boolean(core && isCoreQueryable(core) && query.isPending);
+      return Boolean(core && isCoreQueryable(core) && query.isPending && (!streaming || !current));
     }),
     retry: () => {
-      refetchAll();
+      if (streaming) {
+        setLiveResult(undefined);
+        setRetryToken((token) => token + 1);
+      } else refetchAll();
     },
   };
 }

@@ -177,12 +177,12 @@ const connect: ChannelManagerOptions["connect"] = async (key, early, signal) => 
   const { pin, certificate } = target;
   const carrier = (attemptSignal: AbortSignal) =>
     openRelayCarrier(relay, environmentId, token, attemptSignal, openSocket);
-  if (!pin || !certificate) {
+  if (!pin || !certificate || certificate.notAfter <= Date.now()) {
     // Only Relay can distinguish a reachable legacy Host from an offline Computer without a certificate.
     const { carrier: transport, paired } = carrier(prepare);
     try {
       await paired;
-      throw new ChannelCertificateRejected();
+      throw new Error("The Environment channel certificate is not available yet.");
     } finally {
       transport.close();
     }

@@ -46,7 +46,7 @@ test("an open stream preserves message boundaries through directional key rotati
   initiator.close();
 });
 
-test("50 MiB of bulk data yields to an interactive byte at the next writable frame", async () => {
+test("bulk and background terminal output yield to interactive input and metadata", async () => {
   const [client, host] = createMemoryCarrierPair();
   const wire: number[] = [];
   let wait: Promise<void> | undefined;
@@ -85,15 +85,19 @@ test("50 MiB of bulk data yields to an interactive byte at the next writable fra
   responder.onStream((stream) => remote.set(stream.id, stream));
   const bulk = initiator.openStream({ priority: "bulk" });
   const interactive = initiator.openStream({ priority: "interactive-terminal" });
+  const background = initiator.openStream({ priority: "interactive-terminal" });
+  const metadata = initiator.openStream({ priority: "metadata" });
   const payload = new Uint8Array(50 * 1024 * 1024);
   payload[0] = 1;
   payload[payload.length - 1] = 2;
   const sending = bulk.send(payload);
   await firstBulk;
   const small = interactive.send(Uint8Array.of(19));
+  const hidden = background.send(Uint8Array.of(21), true);
+  const status = metadata.send(Uint8Array.of(22));
   resume();
-  await small;
-  expect(wire.slice(0, 2)).toEqual([bulk.id, interactive.id]);
+  await Promise.all([small, hidden, status]);
+  expect(wire.slice(0, 4)).toEqual([bulk.id, interactive.id, metadata.id, background.id]);
   const interactiveMessages = remote.get(interactive.id)!.messages[Symbol.asyncIterator]();
   expect((await interactiveMessages.next()).value).toEqual(Uint8Array.of(19));
   const bulkMessages = remote.get(bulk.id)!.messages[Symbol.asyncIterator]();

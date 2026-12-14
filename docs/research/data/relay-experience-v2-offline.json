@@ -1,8 +1,11 @@
 {
   "mode": "enforced",
   "browserRelayDelayMsPerDirection": 10,
-  "samples": [78.32, 61.82, 78.55, 61.92, 61.91, 61.77, 76.8],
-  "p50": 61.92,
-  "p95": 78.55,
-  "budget": 100
+  "samples": [11.25, 12.78, 5.79, 6.12, 9.87, 8.94, 10.84],
+  "sceneSamples": [197.72, 232.43, 244.19, 242.41, 198.28, 247.68, 247],
+  "sceneP95": 247.68,
+  "p50": 9.87,
+  "p95": 12.78,
+  "budget": 100,
+  "source": "SIGO-750 review fixes applied to the integration worktree"
 }

@@ -1,5 +1,5 @@
 import { TopicReader } from "@sigo/relay/channel-client";
-import { useEffect, useEffectEvent } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 
 import type { EnvironmentConnection } from "../environment/connection.ts";
 
@@ -28,12 +28,19 @@ export function useLiveTopic<Value>(options: {
   const { connection, key, active, retryToken } = options;
   const subscribe = useEffectEvent(options.subscribe);
   const publish = useEffectEvent(options.publish);
+  const current = useRef<{
+    connection: EnvironmentConnection;
+    key: string;
+    reader: TopicReader<Value>;
+  }>(undefined);
 
   useEffect(() => {
+    if (current.current?.connection !== connection || current.current.key !== key)
+      current.current = { connection, key, reader: new TopicReader<Value>() };
     if (!active) return;
     const lifetime = new AbortController();
     const { signal } = lifetime;
-    const reader = new TopicReader<Value>();
+    const { reader } = current.current;
     let retry = 500;
     async function run() {
       while (!signal.aborted) {
