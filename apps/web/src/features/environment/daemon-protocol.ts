@@ -11,10 +11,16 @@ export const DAEMON_PROTOCOL: DaemonProtocol =
 
 export function createOrpcLocalProtocolExchange(
   origin: () => string,
-  fetchFn: typeof fetch = fetch,
+  fetchFn?: typeof fetch,
 ): (hello: EnvironmentHello, signal: AbortSignal) => Promise<unknown> {
   return (hello, signal) =>
-    requestEnvironmentHello(fetchFn, new URL(ENVIRONMENT_HELLO_PATH, origin()), hello, signal);
+    requestEnvironmentHello(
+      // Resolve global fetch lazily so test stubs installed after module load are honored.
+      fetchFn ?? globalThis.fetch,
+      new URL(ENVIRONMENT_HELLO_PATH, origin()),
+      hello,
+      signal,
+    );
 }
 
 export function createProtoLocalProtocolExchange(
