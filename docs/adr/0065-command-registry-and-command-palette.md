@@ -4,6 +4,8 @@ status: accepted
 
 # Command Registry and Command Palette as the Universal Entry Point
 
+Workbench terminal Command targeting is specified in [ADR-0073](./0073-terminal-command-routing-by-focus.md).
+
 Date: 2026-12-12. Decided by the agent on delegation from the owner under the brief "best possible user experience, systematic, no legacy constraints", revised after review, and accepted by the owner.
 
 Reaching a Space, Bot, Task, or Command today means clicking through the sidebar or scanning an unranked palette whose commands are assembled separately from `packages/keymap`. We make every user-visible action a registered **Command**, and make the **Command palette** the one keyboard-first way to find any **Palette item** and run Commands on it, with one model shared by desktop, web, and mobile. The approach follows Raycast: one entry, nouns in the list, verbs in an action panel, ranking that learns, and nothing that makes the user wait.

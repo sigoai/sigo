@@ -3,7 +3,7 @@ import { ChevronDown, ChevronUp, X } from "lucide-react";
 import { useId, useLayoutEffect, useRef, type KeyboardEvent } from "react";
 
 import { Button, Input } from "../../ui/index.ts";
-import { consumeFocusKey, isApple, runShortcut } from "./shortcuts.ts";
+import { consumeFocusKey, isApple } from "./shortcuts.ts";
 
 /** Search query limit (characters): the local terminal engine scans screen by screen, so overly long queries are pointless. */
 const MAX_TERMINAL_SEARCH_QUERY = 1024;
@@ -101,8 +101,7 @@ export function TerminalSearchBar({
       search(query);
       return;
     }
-    if (canStep && consumeFocusKey(event.nativeEvent))
-      runShortcut(event.shiftKey ? "search-previous" : "search-next");
+    if (canStep && consumeFocusKey(event.nativeEvent)) step(event.shiftKey ? -1 : 1);
   }
 
   return (

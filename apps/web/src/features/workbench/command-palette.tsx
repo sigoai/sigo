@@ -17,6 +17,7 @@ import {
   type Scope,
 } from "@sigo/commands";
 import { isShortcutId } from "@sigo/keymap";
+import { useStore } from "@sigo/state/react";
 import { useRef, useState, type KeyboardEvent } from "react";
 
 import {
@@ -43,6 +44,7 @@ import { useCurrentDestination } from "./palette-memory-sync.tsx";
 import { panelActions } from "./palette-panel-actions.ts";
 import { PaletteFooter, PaletteResultGroups, ScopeChip } from "./palette-results.tsx";
 import { choosePaletteShortcut } from "./palette-shortcut-choice.ts";
+import { terminalCommandRevision } from "./shortcut-registry.ts";
 import { canRunShortcut, useShortcutHint } from "./shortcuts.ts";
 import { useWorkbenchCommands, type PresentedAction } from "./use-action-presentation.ts";
 import { useNow } from "./use-now.ts";
@@ -123,10 +125,13 @@ export function CommandPalette({
     memory,
   });
   const stores = useWorkbenchStores();
+  useStore(terminalCommandRevision, (revision) => (open ? revision : 0));
+  const terminalFocus = stores.attachments.overlayFocus?.target ?? null;
   usePaletteNewSpace({ visible, filtered, selectedSpace });
   // Command rows come from the Workbench Command registry (ADR-0065, SIGO-735).
   const commands = useWorkbenchCommands({
     botsHidden,
+    terminalFocus,
     palette: {
       addPhone: () => {
         setAddingPhone(generation);
@@ -288,7 +293,14 @@ export function CommandPalette({
       search.enter(itemScope("space"));
       return;
     }
-    if (isShortcutId(row.id)) choosePaletteShortcut(row.id, { stores, closeFor, onOpenChange });
+    if (isShortcutId(row.id))
+      choosePaletteShortcut(row.id, {
+        stores,
+        closeFor,
+        onOpenChange,
+        terminalFocus,
+        restoreFocus: () => restoreFocus(generation),
+      });
     else commands.run(row.id);
   }
 

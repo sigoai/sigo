@@ -35,6 +35,8 @@ export interface RegisteredShortcut {
 type ShortcutHandlers = Map<ShortcutId, Set<RegisteredShortcut>>;
 
 const standaloneHandlers: ShortcutHandlers = new Map();
+const terminalCommands = new WeakMap<Element, Map<ShortcutId, RegisteredShortcut>>();
+export const terminalCommandRevision = createStore(() => 0);
 // One host key listener routes events to the Workbench containing document focus.
 const mountedScopes = new Set<WorkbenchStores>();
 let layoutConfirmed: ReadonlySet<ShortcutId> = new Set();
@@ -103,7 +105,36 @@ export function register(
   };
 }
 
+export function registerTerminalCommand(
+  viewport: HTMLElement,
+  id: ShortcutId,
+  handler: RegisteredShortcut,
+) {
+  const commands = terminalCommands.get(viewport) ?? new Map<ShortcutId, RegisteredShortcut>();
+  terminalCommands.set(viewport, commands);
+  commands.set(id, handler);
+  terminalCommandRevision.setState((revision) => revision + 1, true);
+  return () => {
+    if (commands.get(id) !== handler) return;
+    commands.delete(id);
+    if (commands.size === 0) terminalCommands.delete(viewport);
+    terminalCommandRevision.setState((revision) => revision + 1, true);
+  };
+}
+
+export function terminalCommandScope(
+  focus: Element | null,
+): ReadonlyMap<ShortcutId, RegisteredShortcut> | undefined {
+  if (!focus?.isConnected || focus.closest("[inert], [hidden]")) return;
+  for (let element: Element | null = focus; element; element = element.parentElement) {
+    const commands = terminalCommands.get(element);
+    if (commands) return commands;
+  }
+}
+
 export function shortcutTarget(id: ShortcutId, stores = activeScope()) {
+  const terminal = terminalCommandScope(document.activeElement)?.get(id);
+  if (terminal) return terminal;
   const targets = stores?.attachments.shortcutHandlers.get(id) ?? standaloneHandlers.get(id);
   if (targets?.size === 1) return targets.values().next().value;
 }

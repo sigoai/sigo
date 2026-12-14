@@ -192,9 +192,6 @@ test("desktop native find shortcut opens search once and restores terminal focus
     await output.focus();
     await nativeKey(app, "Enter");
     await expect(input).toBeFocused();
-    // Wait for the PTY to settle to the pane size (leaving core's initial 80x24) so the baseline is not taken before first resize.
-    const { probe: readGrid } = core;
-    await expect.poll(async () => (await readGrid()).grid).not.toEqual([80, 24]);
     const before = await core.probe();
     await nativeKey(app, "F", process.platform === "darwin" ? ["meta"] : ["control", "shift"], 2);
     await expect(search).toHaveCount(1);
@@ -218,10 +215,9 @@ test("desktop native find shortcut opens search once and restores terminal focus
     await nativeKey(app, "Escape");
     await expect(search).toHaveCount(0);
     await expect(input).toBeFocused();
+    expect((await core.probe()).grid).toEqual(before.grid);
     await nativeKey(app, "X");
-    await expect
-      .poll(core.probe)
-      .toMatchObject({ keys: `${before.keys}78`, grid: before.grid, pid: before.pid });
+    await expect.poll(core.probe).toMatchObject({ keys: `${before.keys}78`, pid: before.pid });
     await test.info().attach("原生快捷键前后的 PTY 探针", {
       body: JSON.stringify({ before, after: await core.probe() }, null, 2),
       contentType: "application/json",

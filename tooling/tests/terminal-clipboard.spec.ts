@@ -16,7 +16,8 @@ import {
   seedSinglePaneSpace,
   startCore,
 } from "./core-fixture.ts";
-import { launchDesktop } from "./desktop-fixture.ts";
+import { withNativeClipboardProbe } from "./desktop-clipboard-probe.ts";
+import type { launchDesktop } from "./desktop-fixture.ts";
 import { nativeKey, type Modifier } from "./desktop-keyboard.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 import { calibratedExitKey } from "./terminal-keyboard-fixture.ts";
@@ -330,51 +331,6 @@ test("选中即复制设置可访问且刷新保留", async ({ page }) => {
   });
 });
 
-async function withNativeClipboardProbe(
-  verify: (
-    app: Awaited<ReturnType<typeof launchDesktop>>,
-    page: Page,
-    probe: Awaited<ReturnType<typeof startCore>>["probe"],
-    core: Awaited<ReturnType<typeof startCore>>,
-    root: string,
-  ) => Promise<void>,
-  mode: "bracketed-paste" | "keyboard-events" = "bracketed-paste",
-) {
-  const root = mkdtempSync("/tmp/sigo-native-clipboard-");
-  const coreRoot = join(root, "core 终端");
-  const socket = join(coreRoot, "herdr-core", "default.sock");
-  let core: Awaited<ReturnType<typeof startCore>> | undefined;
-  let app: Awaited<ReturnType<typeof launchDesktop>> | undefined;
-  try {
-    core = await startCore(coreRoot, "native-clipboard-probe", socket, { mode });
-    app = await launchDesktop(coreRoot, undefined, { env: { HC_SOCKET: socket } });
-    const page = await app.firstWindow();
-    await page.getByRole("link", { name: "native-clipboard-probe", exact: true }).click();
-    const output = page.getByRole("region", { name: "Terminal screen" }).first();
-    await output.focus();
-    await nativeKey(app, "Enter");
-    await expect(output).toHaveAttribute("data-terminal-input-active", "true");
-    await expect
-      .poll(() =>
-        app?.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById("paste")?.enabled),
-      )
-      .toBe(true);
-    await verify(app, page, core.probe, core, root);
-  } finally {
-    await cleanUp(
-      async () => {
-        const desktop = app;
-        if (!desktop) return;
-        await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.close());
-        await expect.poll(() => desktop.windows().length).toBe(0);
-        await desktop.close();
-      },
-      () => core?.stop(),
-      () => rmSync(root, { recursive: true, force: true }),
-    );
-  }
-}
-
 async function focusNativeClipboardWindow(app: Awaited<ReturnType<typeof launchDesktop>>) {
   await expect
     .poll(() =>
@@ -559,6 +515,30 @@ test("Desktop clipboard stub delivers once via native menu and returns rejection
     });
     expect(rejected).toBe(true);
   });
+});
+
+test("macOS Command+V takes control of an Observing Terminal Peek and pastes once @desktop", async () => {
+  test.skip(
+    !hc || process.env.SIGO_TEST_DESKTOP !== "1" || process.platform !== "darwin",
+    "Requires macOS Electron and an isolated real core.",
+  );
+  await withNativeClipboardProbe(
+    async (app, page, probe) => {
+      await app.evaluate(({ clipboard }) => {
+        Object.defineProperty(clipboard, "read", { value: async () => [] });
+        Object.defineProperty(clipboard, "readText", { value: async () => "peek_paste_witness" });
+      });
+      const peek = page.locator(".terminal-peek");
+      await expect(peek.getByRole("status").filter({ hasText: /^Observing/u })).toBeVisible();
+      const before = await probe();
+      await nativeKey(app, "V", ["meta"]);
+      const pasted = Buffer.from("\x1b[200~peek_paste_witness\x1b[201~").toString("hex");
+      await expect.poll(probe).toMatchObject({ pid: before.pid, keys: before.keys + pasted });
+      await expect(peek.getByRole("status").filter({ hasText: /^Observing/u })).toHaveCount(0);
+    },
+    "bracketed-paste",
+    "peek",
+  );
 });
 
 test("本机浏览器原生事件形态使 core 落盘，PTY 仅收到一次图片路径 @image-paste-web", async ({

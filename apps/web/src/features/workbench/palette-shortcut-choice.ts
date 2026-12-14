@@ -1,5 +1,6 @@
 import { isNavigationShortcut, type ShortcutId } from "@sigo/keymap";
 
+import { terminalCommandScope } from "./shortcut-registry.ts";
 import { captureTargetedShortcut, runShortcut, shortcutAvailableNow } from "./shortcuts.ts";
 import type { WorkbenchStores } from "./workbench-stores.tsx";
 
@@ -13,12 +14,22 @@ export interface PaletteShortcutChoice {
   readonly closeFor: (run?: () => boolean) => void;
   /** Closes the palette without a follow-up. */
   readonly onOpenChange: () => void;
+  readonly terminalFocus?: HTMLElement | null;
+  readonly restoreFocus?: () => void;
 }
 
 export function choosePaletteShortcut(
   id: ShortcutId,
-  { stores, closeFor, onOpenChange }: PaletteShortcutChoice,
+  { stores, closeFor, onOpenChange, terminalFocus, restoreFocus }: PaletteShortcutChoice,
 ): void {
+  const terminal = terminalCommandScope(terminalFocus ?? null);
+  if (terminal?.has(id) && restoreFocus) {
+    closeFor(() => {
+      restoreFocus();
+      return terminalCommandScope(document.activeElement) === terminal && runShortcut(id, stores);
+    });
+    return;
+  }
   if (
     id === "new-tab" ||
     id === "rename-tab" ||

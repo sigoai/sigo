@@ -177,7 +177,12 @@ export function TerminalPeek({
       tabIndex={-1}
       style={geometry}
       onKeyDownCapture={(event) => {
-        if (event.nativeEvent.isComposing || event.defaultPrevented) return;
+        if (
+          event.nativeEvent.isComposing ||
+          event.defaultPrevented ||
+          (event.target instanceof Element && event.target.closest("[data-terminal-search]"))
+        )
+          return;
         if (
           event.key === "Enter" &&
           (event.metaKey || (!isApple && event.ctrlKey)) &&

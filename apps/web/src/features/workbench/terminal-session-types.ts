@@ -16,6 +16,7 @@ import type { terminalLook } from "../settings/terminal-appearance.ts";
 import type { TargetLoss } from "./machine-target-status.ts";
 import type { PaneConnection } from "./pane-chrome.tsx";
 import type { WorkbenchTerminalSession } from "./terminal-runtime/workbench-terminal-session.ts";
+import type { PaneFontSize } from "./use-pane-font-size.ts";
 import type { PanePosition } from "./workbench-position.ts";
 
 /** Overlay session policy: Peek stays passive until input, whereas Scratch takes control on open (Decision 0113). */
@@ -176,7 +177,7 @@ export interface TerminalObserverProps {
   /** Layout Pane: scroll position is persisted locally under this key; omitted in Terminal Peek. */
   viewportKey?: string;
   /** Per-Pane font size (from the Pane menu); falls back to appearance preferences when unset. */
-  paneFontSize?: number | undefined;
+  paneFont?: PaneFontSize | undefined;
   /** Layout Panes place size and control hints in their own header bar; Terminal Peek owns its own header. */
   frame?: (chrome: TerminalChrome, view: ReactNode) => ReactNode;
   localFilePaths: boolean;

@@ -55,7 +55,8 @@ import {
   setKeyboardLayout,
   setKeyboardLayoutMap,
   shortcutAvailableNow,
-  shortcutTarget,
+  terminalCommandRevision,
+  terminalCommandScope,
 } from "./shortcut-registry.ts";
 import {
   hasTerminalComposition,
@@ -180,7 +181,7 @@ function onKeyDown(
   if (terminal) confirmOptionLayoutKey(event);
   const id = desktop
     ? (desktop.action ??
-      (terminal && desktopSystemPaste(event, configuration) ? "paste" : undefined) ??
+      (terminalViewport && desktopSystemPaste(event, configuration) ? "paste" : undefined) ??
       (terminal && desktop.systemCopy ? "copy" : undefined))
     : terminal
       ? matchWebAction(event, configuration)
@@ -216,7 +217,13 @@ function onKeyDown(
     return;
   }
   consumedKeys.set(identity, id);
-  if (desktop && terminal && target && id === "paste" && nativePasteChord(event, configuration))
+  if (
+    desktop &&
+    terminalViewport &&
+    target &&
+    id === "paste" &&
+    nativePasteChord(event, configuration)
+  )
     setNativePasteGesture({ target, identity });
   consume(event);
 }
@@ -254,7 +261,8 @@ export function startShortcuts(
   const native =
     desktop &&
     startDesktopShortcuts(desktop.shortcuts, {
-      available: (id) => shortcutTarget(id)?.available ?? false,
+      available: shortcutAvailableNow,
+      usesTerminalView: (id) => terminalCommandScope(document.activeElement)?.has(id) ?? false,
       isTerminalInput,
       isTerminalOutput,
       match: (press, scope, palette, viewportOnly) =>
@@ -264,7 +272,10 @@ export function startShortcuts(
           scope,
           press,
           (id) =>
-            (!viewportOnly || isTerminalViewShortcut(id)) &&
+            (!viewportOnly ||
+              isTerminalViewShortcut(id) ||
+              id === "paste" ||
+              id === "terminal-search") &&
             (!palette || isPaletteEntry(id)) &&
             (isTerminalEditShortcut(id) ? scope === "terminal" : shortcutAvailableNow(id)),
         ),
@@ -289,9 +300,11 @@ export function startShortcuts(
       isComposing: terminalIsComposing,
       subscribe: (listener) => {
         const stopTargets = hostTargets.subscribe(listener);
+        const stopTerminalCommands = terminalCommandRevision.subscribe(listener);
         const stopBindings = configurations.subscribe(listener);
         return () => {
           stopTargets();
+          stopTerminalCommands();
           stopBindings();
         };
       },

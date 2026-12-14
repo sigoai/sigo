@@ -6,6 +6,7 @@ import {
   type PresentedActionId,
 } from "./command-presentation.ts";
 import { useFocusedTerminal } from "./focused-terminal.ts";
+import { terminalCommandScope } from "./shortcut-registry.ts";
 import { useShortcutConfiguration, useShortcutTargets } from "./shortcuts.ts";
 import {
   WORKBENCH_COMMANDS,
@@ -22,6 +23,7 @@ export function useWorkbenchCommands(options?: {
   readonly botsHidden?: boolean | undefined;
   readonly palette?: PaletteCommandActions | undefined;
   readonly items?: PaletteItemHandlers | undefined;
+  readonly terminalFocus?: HTMLElement | null | undefined;
 }): {
   actions: PresentedAction[];
   run: (id: PresentedActionId) => RunOutcome;
@@ -32,13 +34,14 @@ export function useWorkbenchCommands(options?: {
 } {
   const { host, localEnvironmentId } = useWorkbench();
   const targets = useShortcutTargets();
+  const terminalCommands = terminalCommandScope(options?.terminalFocus ?? null);
   const configuration = useShortcutConfiguration();
   const { platform } = configuration.environment;
   const terminal = useFocusedTerminal();
   const terminalExit = configuration.environment.terminalExit;
   const context: WorkbenchCommandContext = {
     platform: platform === "other" ? "linux" : platform,
-    handler: (id) => targets.get(id),
+    handler: (id) => terminalCommands?.get(id) ?? targets.get(id),
     terminalInput: { focused: !!terminal, exitCalibrated: !!terminalExit },
     localComputer: localEnvironmentId !== undefined,
     botsHidden: options?.botsHidden ?? false,

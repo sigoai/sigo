@@ -35,8 +35,8 @@ export function useTerminalViewport(registered: boolean, target: string, respons
     return manager.current?.canScrollHistory(action) ?? false;
   }
 
-  const up = { registered, target, available: state.canScrollUp };
-  const down = { registered, target, available: state.canScrollDown };
+  const up = { registered, target, viewport, available: state.canScrollUp };
+  const down = { registered, target, viewport, available: state.canScrollDown };
   useShortcut("scroll-page-up", () => scroll("scroll-page-up"), {
     ...up,
     availableNow: () => availableNow("scroll-page-up"),

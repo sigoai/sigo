@@ -85,7 +85,7 @@ export const WorkbenchPane = memo(function WorkbenchPane({
   const stores = useWorkbenchStores();
   const activeFilesDrag = useActiveFilesDrag();
   const sendTargetHighlighted = useIsSendTargetHighlighted(paneId, live ? reference : undefined);
-  const font = usePaneFontSize(`${viewportKey}:font`, live && visible && focused);
+  const font = usePaneFontSize(`${viewportKey}:font`);
   // Process has exited (DeskStatePanes): keep the screen and show exit code, Rerun, and Close pane in the footer.
   const exited = entry?.state === "finished" && !!address;
   const coreLink = useCoreLink();
@@ -383,7 +383,7 @@ export const WorkbenchPane = memo(function WorkbenchPane({
   return live || exited ? (
     <TerminalObserver
       viewportKey={viewportKey}
-      paneFontSize={font.size}
+      paneFont={font}
       reference={reference}
       title={title}
       inboxEntry={reported}
