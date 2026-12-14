@@ -59,7 +59,7 @@ export function ComputerWorkbench() {
         </WorkbenchContext>
       ) : context.host ? (
         <div className="flex min-h-dvh w-full flex-col">
-          {context.host.titleBar === "inset" && (
+          {context.host.titleBar !== "native" && (
             <div
               aria-hidden="true"
               data-slot="desktop-titlebar-clearance"

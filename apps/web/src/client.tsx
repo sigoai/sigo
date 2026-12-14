@@ -13,8 +13,9 @@ import { startMotionActivity } from "./ui/lib/motion-activity.ts";
 const desktop = readDesktopBridge();
 // Apply theme and density to the root element first so the initial paint uses the user's preferences.
 startAppearance();
-// macOS desktop windows have no system title bar: styles use this flag to reserve space for traffic lights and define the drag region.
-if (desktop?.titleBar === "inset") document.documentElement.dataset.titlebar = "inset";
+// Desktop windows without a system title bar: styles use this flag to reserve the window-control corner and define the drag region.
+if (desktop && desktop.titleBar !== "native")
+  document.documentElement.dataset.titlebar = desktop.titleBar;
 // Unified shortcut layer: the whole page listens once for keys, and components attach handlers via useShortcut.
 startShortcuts(desktop);
 // Pause decorative CSS motion (In progress status ping) while the window is unfocused or hidden (ADR-0049).

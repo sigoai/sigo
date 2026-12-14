@@ -29,8 +29,17 @@ export interface DesktopWorkbench {
   service: unknown;
   /** Name of this computer (unvalidated): device label advertised when connecting to other computers via Relay. */
   deviceName: unknown;
-  /** `inset`: macOS window has no system title bar; traffic lights overlap the top-left corner, so the page must reserve space and provide a drag region. */
-  titleBar: "inset" | "native";
+  /**
+   * No system title bar, so the page reserves the window-control corner and provides a drag region:
+   * `inset` (macOS) traffic lights overlap the top-left corner; `custom` (Windows) the page draws the window controls top-right.
+   */
+  titleBar: "inset" | "custom" | "native";
+  /** Window controls for `titleBar: "custom"`; `maximized` and its change events are unvalidated. */
+  windowControls?: {
+    run(action: "minimize" | "toggle-maximize" | "close"): void;
+    maximized(): Promise<unknown>;
+    onMaximizedChange(listener: (maximized: unknown) => void): () => void;
+  };
   /** Requests a Local owner carrier from the main process, delivered through preload. */
   secureChannel?: { connect(request: string): void };
   /** Absolute native path of a dropped File, or an empty string when it has no backing file. */
