@@ -5,7 +5,9 @@ export {
 export {
   createDocumentOptimistically,
   deleteDocumentOptimistically,
+  moveDocumentOptimistically,
   restoreDocumentOptimistically,
+  setDocumentIconOptimistically,
   setDocumentProjectOptimistically,
   type DeleteDocumentOptimisticallyHandle,
   type RestoreDocumentOptimisticallyHandle,

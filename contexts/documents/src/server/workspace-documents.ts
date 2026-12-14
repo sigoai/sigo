@@ -9,11 +9,14 @@ import { z } from "zod";
 import {
   CREATE_DOCUMENT_MUTATION,
   DELETE_DOCUMENT_MUTATION,
+  DOCUMENT_TREE_CHECKSUM_QUERY,
   DOCUMENTS_COLLECTION,
   GET_DOCUMENT_QUERY,
   LIST_DOCUMENTS_QUERY,
   LIST_TRASH_DOCUMENTS_QUERY,
+  MOVE_DOCUMENT_MUTATION,
   RESTORE_DOCUMENT_MUTATION,
+  SET_DOCUMENT_ICON_MUTATION,
   SET_DOCUMENT_PROJECT_MUTATION,
   createDocumentInputSchema,
   createWorkspaceDocumentListItem,
@@ -37,6 +40,11 @@ import {
   recordDocumentEvent,
 } from "./workspace-document-lifecycle.ts";
 import { DOCUMENTS_MIGRATIONS } from "./workspace-documents-migrations.ts";
+import {
+  handleMoveDocument,
+  handleSetDocumentIcon,
+  readDocumentTreeChecksum,
+} from "./workspace-documents-tree.ts";
 
 const documentWithContentColumns = `${documentListColumns},
   COALESCE(c.markdown, '') AS markdown,
@@ -148,6 +156,8 @@ export function createWorkspaceDocumentsModule(): WorkspaceContentModule {
         emitDocument(ctx, document);
         return { document };
       },
+      [MOVE_DOCUMENT_MUTATION]: (ctx, payload) => handleMoveDocument(ctx, payload),
+      [SET_DOCUMENT_ICON_MUTATION]: (ctx, payload) => handleSetDocumentIcon(ctx, payload),
       [SET_DOCUMENT_PROJECT_MUTATION]: (ctx, payload) => {
         const parsed = setDocumentProjectInputSchema.safeParse(payload);
         if (!parsed.success) {
@@ -196,6 +206,7 @@ export function createWorkspaceDocumentsModule(): WorkspaceContentModule {
       [GET_DOCUMENT_QUERY]: ({ store }, input) =>
         readDocumentWithContent(store, z.uuid().parse(input)),
       [LIST_TRASH_DOCUMENTS_QUERY]: listTrashDocuments,
+      [DOCUMENT_TREE_CHECKSUM_QUERY]: ({ store }) => readDocumentTreeChecksum(store),
     },
     onAlarm: purgeExpiredDocuments,
     readSnapshot: (tx) => [

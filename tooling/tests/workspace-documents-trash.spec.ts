@@ -143,12 +143,14 @@ test("Document soft delete, live read-only and seamless Undo, Trash permissions,
     await meiPage.keyboard.type("Initial drill note.");
     await expect(meiBody).toContainText("Initial drill note.");
 
-    // 2. Leen deletes "Checkout runbook" (with 1 nested child) -> NO confirm dialog, Undo toast appears!
+    // 2. Leen deletes "Checkout runbook" (with 1 nested child) via DocumentRowMenu -> NO confirm dialog, Undo toast appears!
     const runbookRow = leenPage.locator(
       `[data-slot="document-tree-row"][data-document-id="${runbookId}"]`,
     );
-    await runbookRow.hover();
-    await runbookRow.locator('[data-slot="document-tree-delete"]').click();
+    await runbookRow.click({ button: "right" });
+    const rowMenu = leenPage.locator('[data-slot="document-row-menu"]');
+    await expect(rowMenu).toBeVisible();
+    await rowMenu.getByRole("menuitem", { name: "Delete" }).click();
 
     await expect(leenPage.getByRole("dialog")).toHaveCount(0);
     const undoToast = leenPage.locator('[data-slot="task-toast"]');

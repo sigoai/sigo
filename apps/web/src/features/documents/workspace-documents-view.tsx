@@ -2,19 +2,22 @@ import {
   createDocumentOptimistically,
   deleteDocumentOptimistically,
   documentsCollectionDescriptor,
+  moveDocumentOptimistically,
   restoreDocumentOptimistically,
+  setDocumentIconOptimistically,
 } from "@sigo/documents/client";
 import {
   canRestoreDocument,
   createDocumentId,
   documentLinkReference,
   findLinkedDocument,
+  type MoveDocumentInput,
   type WorkspaceDocumentListItem,
 } from "@sigo/documents/contract";
 import { useWorkspaceDocuments } from "@sigo/documents/headless";
-import { Plus } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 
+import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import {
   TaskUndoToast,
   useOptionalWorkspaceTasksSession,
@@ -35,7 +38,15 @@ import {
   documentAncestorIds,
   documentBreadcrumb,
 } from "./document-tree-model.ts";
+import { readExpandedDocumentIds, writeExpandedDocumentIds } from "./document-tree-storage.ts";
 import { DocumentTree } from "./document-tree.tsx";
+import {
+  WorkspaceDocumentDialogs,
+  WorkspaceNewDocumentButton,
+  copyWorkspaceDocumentLink,
+} from "./workspace-document-actions.tsx";
+
+export { WorkspaceNewDocumentButton };
 
 // Workspace `Documents` tab (Decision 0077, ADR-0069):
 // Two-column card with left Document tree (240px) and right collaborative editor / empty state / Trash.
@@ -47,6 +58,13 @@ export interface WorkspaceDocumentsViewProps {
     workspaceId: string,
     document: WorkspaceDocumentListItem,
   ) => void;
+  readonly isDocumentAvailableOffline?:
+    | ((document: WorkspaceDocumentListItem) => boolean)
+    | undefined;
+  readonly onToggleDocumentAvailableOffline?:
+    | ((document: WorkspaceDocumentListItem) => void)
+    | undefined;
+  readonly onDeleteDocument?: ((document: WorkspaceDocumentListItem) => void) | undefined;
 }
 
 export function WorkspaceDocumentsView(props: WorkspaceDocumentsViewProps) {
@@ -55,40 +73,13 @@ export function WorkspaceDocumentsView(props: WorkspaceDocumentsViewProps) {
   return <WorkspaceDocumentsLoaded {...props} />;
 }
 
-export function WorkspaceNewDocumentButton({
-  onCreated,
-}: {
-  readonly onCreated: (document: WorkspaceDocumentListItem) => void;
-}) {
-  const ctx = useOptionalWorkspaceTasksSession();
-  if (!ctx || !ctx.canMutate) return null;
-  const { session, currentAccountId } = ctx;
-
-  function handleCreate() {
-    const id = createDocumentId();
-    const mutation = createDocumentOptimistically(session, { id, title: "" }, currentAccountId);
-    trackPendingDocumentCreate(id, mutation);
-    const created = session.getCollection(documentsCollectionDescriptor).get(id);
-    if (created) onCreated(created);
-  }
-
-  return (
-    <button
-      type="button"
-      data-slot="workspace-new-document-button"
-      onClick={handleCreate}
-      className="inline-flex h-7.5 flex-none cursor-pointer items-center gap-1.5 rounded-capsule border-0 bg-accent pr-3.5 pl-3 text-body font-semibold text-fg-on-accent outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-line-focus"
-    >
-      <Plus aria-hidden="true" className="size-3" strokeWidth={2} />
-      <span>New Document</span>
-    </button>
-  );
-}
-
 function WorkspaceDocumentsLoaded({
   selectedReference,
   onOpenDocument,
   onCanonicalizeDocument,
+  isDocumentAvailableOffline,
+  onToggleDocumentAvailableOffline,
+  onDeleteDocument,
 }: WorkspaceDocumentsViewProps) {
   const {
     workspace,
@@ -107,15 +98,32 @@ function WorkspaceDocumentsLoaded({
     getAuthToken,
     setCollabRoomActive,
   } = useWorkspaceTasksSession();
+  const bridge = useDesktopBridge();
   const documentsQuery = useWorkspaceDocuments(session);
   const allDocuments = documentsQuery.items;
   const active = activeDocuments(allDocuments);
 
-  const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() =>
+    readExpandedDocumentIds(serviceOrigin, workspace.id),
+  );
   const [trackedExpandedForId, setTrackedExpandedForId] = useState<string | undefined>(undefined);
   const [trashOpen, setTrashOpen] = useState(false);
   const [justCreatedId, setJustCreatedId] = useState<string | null>(null);
   const [clockNow, setClockNow] = useState(() => Date.now());
+  const [focusTitleRequest, setFocusTitleRequest] = useState<{
+    readonly documentId: string;
+    readonly nonce: number;
+  } | null>(null);
+  const [moveDialogDocId, setMoveDialogDocId] = useState<string | null>(null);
+  const [iconDialogDocId, setIconDialogDocId] = useState<string | null>(null);
+
+  function updateExpandedIds(updater: (prev: ReadonlySet<string>) => Set<string>): void {
+    setExpandedIds((prev) => {
+      const next = updater(prev);
+      writeExpandedDocumentIds(serviceOrigin, workspace.id, next);
+      return next;
+    });
+  }
 
   useEffect(() => {
     const timer = setInterval(() => setClockNow(Date.now()), 60_000);
@@ -138,6 +146,7 @@ function WorkspaceDocumentsLoaded({
       const next = new Set(expandedIds);
       for (const id of ancestors) next.add(id);
       setExpandedIds(next);
+      writeExpandedDocumentIds(serviceOrigin, workspace.id, next);
     }
   }
 
@@ -182,7 +191,7 @@ function WorkspaceDocumentsLoaded({
     setTrashOpen(false);
     setJustCreatedId(id);
     if (parent) {
-      setExpandedIds((prev) => {
+      updateExpandedIds((prev) => {
         const next = new Set(prev);
         next.add(parent.id);
         return next;
@@ -228,13 +237,60 @@ function WorkspaceDocumentsLoaded({
   }
 
   function handleToggleExpand(documentId: string) {
-    setExpandedIds((prev) => {
+    updateExpandedIds((prev) => {
       const next = new Set(prev);
       if (next.has(documentId)) next.delete(documentId);
       else next.add(documentId);
       return next;
     });
   }
+
+  function handleMoveDocument(input: MoveDocumentInput) {
+    if (!canMutate) return;
+    if (input.parentId !== null) {
+      updateExpandedIds((prev) => {
+        if (prev.has(input.parentId!)) return new Set(prev);
+        const next = new Set(prev);
+        next.add(input.parentId!);
+        return next;
+      });
+    }
+    // Rejection rollback and user toast are handled centrally by `session.onMutationRejected`.
+    void moveDocumentOptimistically(session, input).catch(() => undefined);
+  }
+
+  function handleRenameDocument(document: WorkspaceDocumentListItem) {
+    if (!canMutate) return;
+    setTrashOpen(false);
+    setJustCreatedId(null);
+    onOpenDocument(document);
+    setFocusTitleRequest((prev) => ({
+      documentId: document.id,
+      nonce: (prev?.nonce ?? 0) + 1,
+    }));
+  }
+
+  async function handleCopyDocumentLink(document: WorkspaceDocumentListItem): Promise<void> {
+    const notice = await copyWorkspaceDocumentLink({
+      workspaceId: workspace.id,
+      serviceOrigin,
+      document,
+      clipboard: bridge?.clipboard,
+    });
+    showInfoToast(notice);
+  }
+
+  function handleSetIcon(documentId: string, icon: string | null) {
+    if (!canMutate) return;
+    void setDocumentIconOptimistically(session, { id: documentId, icon }).catch(() => undefined);
+  }
+
+  const moveDialogDocument = moveDialogDocId
+    ? (active.find((doc) => doc.id === moveDialogDocId) ?? null)
+    : null;
+  const iconDialogDocument = iconDialogDocId
+    ? (active.find((doc) => doc.id === iconDialogDocId) ?? null)
+    : null;
 
   const trashItems = buildDocumentTrashItems(allDocuments, {
     currentAccountId,
@@ -270,6 +326,7 @@ function WorkspaceDocumentsLoaded({
     <div data-slot="workspace-documents-view" className="relative flex min-h-0 flex-1">
       <DocumentTree
         nodes={treeNodes}
+        activeDocuments={active}
         selectedDocumentId={selectedDocument && !isSelectedDeleted ? selectedDocument.id : null}
         trashOpen={trashOpen}
         canMutate={canMutate}
@@ -277,7 +334,14 @@ function WorkspaceDocumentsLoaded({
         onToggleExpand={handleToggleExpand}
         onCreateRoot={() => createDocument()}
         onAddChild={(parent) => createDocument(parent)}
-        onDeleteDocument={handleDeleteDocument}
+        onMoveDocument={handleMoveDocument}
+        onRenameDocument={handleRenameDocument}
+        onOpenMoveDialog={(doc) => setMoveDialogDocId(doc.id)}
+        onCopyDocumentLink={(doc) => void handleCopyDocumentLink(doc)}
+        onOpenIconDialog={(doc) => setIconDialogDocId(doc.id)}
+        isDocumentAvailableOffline={isDocumentAvailableOffline}
+        onToggleDocumentAvailableOffline={onToggleDocumentAvailableOffline}
+        onDeleteDocument={onDeleteDocument ?? handleDeleteDocument}
         onToggleTrash={() => setTrashOpen((open) => !open)}
       />
 
@@ -319,6 +383,16 @@ function WorkspaceDocumentsLoaded({
           isOffline={isOffline}
           readOnly={!canMutate || isSelectedDeleted}
           autoFocusTitle={justCreatedId === selectedDocument.id}
+          focusTitleNonce={
+            focusTitleRequest?.documentId === selectedDocument.id
+              ? focusTitleRequest.nonce
+              : undefined
+          }
+          onOpenIconPicker={
+            canMutate && !isSelectedDeleted
+              ? () => setIconDialogDocId(selectedDocument.id)
+              : undefined
+          }
           getToken={getAuthToken}
           onSelectDocument={handleSelectDocument}
           onActiveRoomChange={setCollabRoomActive}
@@ -330,6 +404,15 @@ function WorkspaceDocumentsLoaded({
         <section aria-label="Document editor" className="flex min-w-0 flex-1 flex-col" />
       )}
 
+      <WorkspaceDocumentDialogs
+        activeDocuments={active}
+        moveDialogDocument={moveDialogDocument}
+        iconDialogDocument={iconDialogDocument}
+        onMoveDocument={handleMoveDocument}
+        onCloseMoveDialog={() => setMoveDialogDocId(null)}
+        onSetIcon={handleSetIcon}
+        onCloseIconDialog={() => setIconDialogDocId(null)}
+      />
       {toastNotice && (
         <TaskUndoToast notice={toastNotice} onUndo={undoLast} onDismiss={dismissToast} />
       )}

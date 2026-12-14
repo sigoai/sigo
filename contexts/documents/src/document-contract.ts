@@ -14,6 +14,8 @@ import {
 
 export const DOCUMENTS_COLLECTION = "documents" as const;
 export const CREATE_DOCUMENT_MUTATION = "documents.create" as const;
+export const MOVE_DOCUMENT_MUTATION = "documents.move" as const;
+export const SET_DOCUMENT_ICON_MUTATION = "documents.set_icon" as const;
 export const SET_DOCUMENT_PROJECT_MUTATION = "documents.set_project" as const;
 export const DELETE_DOCUMENT_MUTATION = "documents.delete" as const;
 export const RESTORE_DOCUMENT_MUTATION = "documents.restore" as const;
@@ -21,6 +23,7 @@ export const RESTORE_DOCUMENT_MUTATION = "documents.restore" as const;
 export const LIST_DOCUMENTS_QUERY = "documents.list" as const;
 export const GET_DOCUMENT_QUERY = "documents.get" as const;
 export const LIST_TRASH_DOCUMENTS_QUERY = "documents.list_trash" as const;
+export const DOCUMENT_TREE_CHECKSUM_QUERY = "documents.tree_checksum" as const;
 
 /** Deleted Documents stay in Trash for 30 days before permanent purge (ADR-0069). */
 export const DOCUMENT_RESTORE_WINDOW_MS: number = 30 * 24 * 60 * 60 * 1000;
@@ -63,13 +66,37 @@ export type WorkspaceDocument = WorkspaceDocumentListItem & {
   revisionNumber: number;
 };
 
+export const documentIconSchema: z.ZodType<string> = z.string().trim().min(1).max(64);
+
 export const createDocumentInputSchema: z.ZodType<CreateDocumentInput> = z.object({
   id: documentIdSchema,
   title: z.string().trim().max(256),
   parentId: documentIdSchema.optional(),
   projectId: documentIdSchema.optional(),
   sortKey: documentSortKeySchema.optional(),
-  icon: z.string().trim().min(1).max(64).nullable().optional(),
+  icon: documentIconSchema.nullable().optional(),
+});
+
+export interface MoveDocumentInput {
+  id: string;
+  parentId: string | null;
+  sortKey: string;
+}
+
+export const moveDocumentInputSchema: z.ZodType<MoveDocumentInput> = z.object({
+  id: documentIdSchema,
+  parentId: documentIdSchema.nullable(),
+  sortKey: documentSortKeySchema,
+});
+
+export interface SetDocumentIconInput {
+  id: string;
+  icon: string | null;
+}
+
+export const setDocumentIconInputSchema: z.ZodType<SetDocumentIconInput> = z.object({
+  id: documentIdSchema,
+  icon: documentIconSchema.nullable(),
 });
 
 export interface SetDocumentProjectInput {
@@ -116,6 +143,14 @@ export const createDocumentResultSchema: z.ZodType<{ document: WorkspaceDocument
   z.object({
     document: workspaceDocumentListItemSchema,
   });
+
+export const moveDocumentResultSchema: z.ZodType<{
+  document: WorkspaceDocumentListItem;
+  treeChecksum: string;
+}> = z.object({
+  document: workspaceDocumentListItemSchema,
+  treeChecksum: z.string().min(1),
+});
 
 export interface DeleteDocumentInput {
   id: string;
