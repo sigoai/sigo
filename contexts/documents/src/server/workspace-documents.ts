@@ -3,15 +3,17 @@ import {
   readActiveProject,
   WorkspaceStoreError,
   type WorkspaceContentModule,
-  type WorkspaceMutationContext,
 } from "@sigo/workspaces/server";
 import { z } from "zod";
 
 import {
   CREATE_DOCUMENT_MUTATION,
+  DOCUMENT_TREE_CHECKSUM_QUERY,
   DOCUMENTS_COLLECTION,
   GET_DOCUMENT_QUERY,
   LIST_DOCUMENTS_QUERY,
+  MOVE_DOCUMENT_MUTATION,
+  SET_DOCUMENT_ICON_MUTATION,
   SET_DOCUMENT_PROJECT_MUTATION,
   createDocumentInputSchema,
   createWorkspaceDocumentListItem,
@@ -22,13 +24,22 @@ import {
   type WorkspaceDocumentListItem,
 } from "../document-contract.ts";
 import { documentShortIdFromId, generateTrailingSortKey } from "../document-ids.ts";
+import { SEARCH_DOCUMENTS_QUERY } from "../document-search.ts";
+import {
+  deleteDocumentSearchIndex,
+  handleSearchDocumentsQuery,
+  upsertDocumentSearchIndex,
+} from "./document-search-index.ts";
 import { DOCUMENTS_MIGRATIONS } from "./workspace-documents-migrations.ts";
-
-const documentListColumns = `d.id, d.short_id AS shortId, d.parent_id AS parentId, d.sort_key AS sortKey,
-  d.project_id AS projectId, d.title, d.icon, d.created_by AS createdBy,
-  d.last_edited_by AS lastEditedBy, d.last_edited_at AS lastEditedAt,
-  d.deleted_at AS deletedAt, d.deleted_by AS deletedBy, d.deleted_by_name AS deletedByName,
-  d.delete_root_id AS deleteRootId, d.created_at AS createdAt, d.updated_at AS updatedAt`;
+import {
+  documentListColumns,
+  emitDocument,
+  handleMoveDocument,
+  handleSetDocumentIcon,
+  readDocumentMeta,
+  readDocumentTreeChecksum,
+  recordDocumentEvent,
+} from "./workspace-documents-tree.ts";
 
 const documentReturningColumns = `id, short_id AS shortId, parent_id AS parentId, sort_key AS sortKey,
   project_id AS projectId, title, icon, created_by AS createdBy,
@@ -45,11 +56,6 @@ const documentWithContentColumns = `${documentListColumns},
 
 const maxSortKeyRowSchema = z.object({ maxSortKey: z.string().nullable() });
 const bodyStateRowSchema = z.object({ title: z.string(), deletedAt: z.number().int().nullable() });
-
-function readDocumentMeta(tx: SqliteExecutor, id: string): WorkspaceDocumentListItem | null {
-  const raw = tx.get(`SELECT ${documentListColumns} FROM documents d WHERE d.id = ?`, id);
-  return raw ? workspaceDocumentListItemSchema.parse(raw) : null;
-}
 
 function readDocumentWithContent(tx: SqliteExecutor, id: string): WorkspaceDocument | null {
   const raw = tx.get(
@@ -80,44 +86,6 @@ function assertActiveProject(tx: SqliteExecutor, projectId: string): void {
   if (!readActiveProject(tx, projectId)) {
     throw new WorkspaceStoreError("NOT_FOUND", "No active Project matches that ID.");
   }
-}
-
-function emitDocument(
-  ctx: Pick<WorkspaceMutationContext, "emitChange">,
-  document: WorkspaceDocumentListItem,
-): void {
-  ctx.emitChange({
-    collection: DOCUMENTS_COLLECTION,
-    entityId: document.id,
-    op: "upsert",
-    payload: document,
-  });
-}
-
-function recordDocumentEvent(
-  tx: SqliteExecutor,
-  input: {
-    readonly documentId: string;
-    readonly kind: string;
-    readonly actorType: "member" | "bot" | "system";
-    readonly actorId: string | null;
-    readonly onBehalfOf?: string | null | undefined;
-    readonly payload: Record<string, unknown>;
-    readonly now: number;
-  },
-): void {
-  tx.run(
-    `INSERT INTO document_events (id, document_id, kind, actor_type, actor_id, on_behalf_of, payload_json, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    crypto.randomUUID(),
-    input.documentId,
-    input.kind,
-    input.actorType,
-    input.actorId,
-    input.onBehalfOf ?? null,
-    JSON.stringify(input.payload),
-    input.now,
-  );
 }
 
 export function createWorkspaceDocumentsModule(): WorkspaceContentModule {
@@ -189,6 +157,11 @@ export function createWorkspaceDocumentsModule(): WorkspaceContentModule {
           document.id,
           ctx.now,
         );
+        upsertDocumentSearchIndex(ctx.tx, {
+          documentId: document.id,
+          title: document.title,
+          plainText: "",
+        });
         recordDocumentEvent(ctx.tx, {
           documentId: document.id,
           kind: "created",
@@ -204,6 +177,8 @@ export function createWorkspaceDocumentsModule(): WorkspaceContentModule {
         emitDocument(ctx, document);
         return { document };
       },
+      [MOVE_DOCUMENT_MUTATION]: (ctx, payload) => handleMoveDocument(ctx, payload),
+      [SET_DOCUMENT_ICON_MUTATION]: (ctx, payload) => handleSetDocumentIcon(ctx, payload),
       [SET_DOCUMENT_PROJECT_MUTATION]: (ctx, payload) => {
         const parsed = setDocumentProjectInputSchema.safeParse(payload);
         if (!parsed.success) {
@@ -249,6 +224,8 @@ export function createWorkspaceDocumentsModule(): WorkspaceContentModule {
           .map((raw) => workspaceDocumentListItemSchema.parse(raw)),
       [GET_DOCUMENT_QUERY]: ({ store }, input) =>
         readDocumentWithContent(store, z.uuid().parse(input)),
+      [DOCUMENT_TREE_CHECKSUM_QUERY]: ({ store }) => readDocumentTreeChecksum(store),
+      [SEARCH_DOCUMENTS_QUERY]: handleSearchDocumentsQuery,
     },
     readSnapshot: (tx) => [
       {
@@ -311,6 +288,15 @@ export function createWorkspaceDocumentsModule(): WorkspaceContentModule {
 
           const nextTitle =
             input.title !== undefined ? input.title.trim().slice(0, 256) : current.title;
+          if (current.deletedAt === null) {
+            upsertDocumentSearchIndex(ctx.tx, {
+              documentId: input.entityId,
+              title: nextTitle,
+              plainText,
+            });
+          } else {
+            deleteDocumentSearchIndex(ctx.tx, input.entityId);
+          }
           const nextLastEditedBy =
             input.lastEditedBy !== undefined ? input.lastEditedBy : current.lastEditedBy;
           const nextLastEditedAt =

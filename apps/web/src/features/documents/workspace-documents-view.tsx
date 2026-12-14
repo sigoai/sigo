@@ -1,27 +1,43 @@
 import {
   createDocumentOptimistically,
   documentsCollectionDescriptor,
+  moveDocumentOptimistically,
+  setDocumentIconOptimistically,
 } from "@sigo/documents/client";
 import {
   createDocumentId,
   documentLinkReference,
   findLinkedDocument,
+  type MoveDocumentInput,
   type WorkspaceDocumentListItem,
 } from "@sigo/documents/contract";
 import { useWorkspaceDocuments } from "@sigo/documents/headless";
 import { Plus } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 
-import { useOptionalWorkspaceTasksSession, useWorkspaceTasksSession } from "../tasks/index.ts";
+import { pageHrefOr } from "../account/page-location.ts";
+import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
+import {
+  copyTextToClipboard,
+  TaskUndoToast,
+  useOptionalWorkspaceTasksSession,
+  useWorkspaceTasksSession,
+} from "../tasks/index.ts";
+import { buildWorkspaceResourceShareUrl } from "../tasks/task-detail-helpers.ts";
 import { trackPendingDocumentCreate } from "./document-create-tracker.ts";
 import { DocumentEditor } from "./document-editor.tsx";
 import { DocumentEmptyState } from "./document-empty-state.tsx";
+import { DocumentIconDialog } from "./document-icons.tsx";
+import { DocumentMoveDialog } from "./document-move-dialog.tsx";
+import { computeMoveIntoParentPayload } from "./document-tree-dnd.ts";
 import {
   activeDocuments,
   buildDocumentTree,
+  displayDocumentTitle,
   documentAncestorIds,
   documentBreadcrumb,
 } from "./document-tree-model.ts";
+import { readExpandedDocumentIds, writeExpandedDocumentIds } from "./document-tree-storage.ts";
 import { DocumentTree } from "./document-tree.tsx";
 
 // Workspace `Documents` tab (Decision 0077, ADR-0069):
@@ -34,6 +50,13 @@ export interface WorkspaceDocumentsViewProps {
     workspaceId: string,
     document: WorkspaceDocumentListItem,
   ) => void;
+  readonly isDocumentAvailableOffline?:
+    | ((document: WorkspaceDocumentListItem) => boolean)
+    | undefined;
+  readonly onToggleDocumentAvailableOffline?:
+    | ((document: WorkspaceDocumentListItem) => void)
+    | undefined;
+  readonly onDeleteDocument?: ((document: WorkspaceDocumentListItem) => void) | undefined;
 }
 
 export function WorkspaceDocumentsView(props: WorkspaceDocumentsViewProps) {
@@ -76,6 +99,9 @@ function WorkspaceDocumentsLoaded({
   selectedReference,
   onOpenDocument,
   onCanonicalizeDocument,
+  isDocumentAvailableOffline,
+  onToggleDocumentAvailableOffline,
+  onDeleteDocument,
 }: WorkspaceDocumentsViewProps) {
   const {
     workspace,
@@ -85,16 +111,37 @@ function WorkspaceDocumentsLoaded({
     currentAccountId,
     canMutate,
     isOffline,
+    toastNotice,
+    undoLast,
+    showInfoToast,
+    dismissToast,
     getAuthToken,
     setCollabRoomActive,
   } = useWorkspaceTasksSession();
+  const bridge = useDesktopBridge();
   const documentsQuery = useWorkspaceDocuments(session);
   const active = activeDocuments(documentsQuery.items);
 
-  const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() =>
+    readExpandedDocumentIds(serviceOrigin, workspace.id),
+  );
   const [trackedExpandedForId, setTrackedExpandedForId] = useState<string | undefined>(undefined);
   const [trashOpen, setTrashOpen] = useState(false);
   const [justCreatedId, setJustCreatedId] = useState<string | null>(null);
+  const [focusTitleRequest, setFocusTitleRequest] = useState<{
+    readonly documentId: string;
+    readonly nonce: number;
+  } | null>(null);
+  const [moveDialogDocId, setMoveDialogDocId] = useState<string | null>(null);
+  const [iconDialogDocId, setIconDialogDocId] = useState<string | null>(null);
+
+  function updateExpandedIds(updater: (prev: ReadonlySet<string>) => Set<string>): void {
+    setExpandedIds((prev) => {
+      const next = updater(prev);
+      writeExpandedDocumentIds(serviceOrigin, workspace.id, next);
+      return next;
+    });
+  }
 
   const linkedDocument = selectedReference
     ? findLinkedDocument(active, selectedReference)
@@ -108,6 +155,7 @@ function WorkspaceDocumentsLoaded({
       const next = new Set(expandedIds);
       for (const id of ancestors) next.add(id);
       setExpandedIds(next);
+      writeExpandedDocumentIds(serviceOrigin, workspace.id, next);
     }
   }
 
@@ -146,7 +194,7 @@ function WorkspaceDocumentsLoaded({
     setTrashOpen(false);
     setJustCreatedId(id);
     if (parent) {
-      setExpandedIds((prev) => {
+      updateExpandedIds((prev) => {
         const next = new Set(prev);
         next.add(parent.id);
         return next;
@@ -163,13 +211,76 @@ function WorkspaceDocumentsLoaded({
   }
 
   function handleToggleExpand(documentId: string) {
-    setExpandedIds((prev) => {
+    updateExpandedIds((prev) => {
       const next = new Set(prev);
       if (next.has(documentId)) next.delete(documentId);
       else next.add(documentId);
       return next;
     });
   }
+
+  function handleMoveDocument(input: MoveDocumentInput) {
+    if (!canMutate) return;
+    if (input.parentId !== null) {
+      updateExpandedIds((prev) => {
+        if (prev.has(input.parentId!)) return new Set(prev);
+        const next = new Set(prev);
+        next.add(input.parentId!);
+        return next;
+      });
+    }
+    // Rejection rollback and user toast are handled centrally by `session.onMutationRejected`.
+    void moveDocumentOptimistically(session, input).catch(() => undefined);
+  }
+
+  function handleRenameDocument(document: WorkspaceDocumentListItem) {
+    if (!canMutate) return;
+    setTrashOpen(false);
+    setJustCreatedId(null);
+    onOpenDocument(document);
+    setFocusTitleRequest((prev) => ({
+      documentId: document.id,
+      nonce: (prev?.nonce ?? 0) + 1,
+    }));
+  }
+
+  async function handleCopyDocumentLink(document: WorkspaceDocumentListItem): Promise<void> {
+    const href = new URL(pageHrefOr("https://sigo.sh/"));
+    const service = href.searchParams.get("service");
+    const base = new URL("/", href);
+    if (service) base.searchParams.set("service", service);
+    const url = buildWorkspaceResourceShareUrl(
+      base.href,
+      workspace.id,
+      { kind: "document", id: documentLinkReference(document) },
+      { serviceOrigin },
+    );
+    try {
+      const clipboard = bridge?.clipboard;
+      const copied = clipboard
+        ? await clipboard.writeText(url).then(() => true)
+        : await copyTextToClipboard(url);
+      if (copied) {
+        showInfoToast(`Copied link to ${displayDocumentTitle(document.title)}`);
+        return;
+      }
+    } catch {
+      // Clipboard may be denied or unavailable in this browser context.
+    }
+    showInfoToast("Could not copy the Document link.");
+  }
+
+  function handleSetIcon(documentId: string, icon: string | null) {
+    if (!canMutate) return;
+    void setDocumentIconOptimistically(session, { id: documentId, icon }).catch(() => undefined);
+  }
+
+  const moveDialogDocument = moveDialogDocId
+    ? (active.find((doc) => doc.id === moveDialogDocId) ?? null)
+    : null;
+  const iconDialogDocument = iconDialogDocId
+    ? (active.find((doc) => doc.id === iconDialogDocId) ?? null)
+    : null;
 
   const memberSelf = members.find((member) => member.you || member.accountId === currentAccountId);
   const currentUser = {
@@ -181,9 +292,10 @@ function WorkspaceDocumentsLoaded({
   const breadcrumb = selectedDocument ? documentBreadcrumb(active, selectedDocument.id) : [];
 
   return (
-    <div data-slot="workspace-documents-view" className="flex min-h-0 flex-1">
+    <div data-slot="workspace-documents-view" className="relative flex min-h-0 flex-1">
       <DocumentTree
         nodes={treeNodes}
+        activeDocuments={active}
         selectedDocumentId={selectedDocument?.id ?? null}
         trashOpen={trashOpen}
         canMutate={canMutate}
@@ -191,6 +303,14 @@ function WorkspaceDocumentsLoaded({
         onToggleExpand={handleToggleExpand}
         onCreateRoot={() => createDocument()}
         onAddChild={(parent) => createDocument(parent)}
+        onMoveDocument={handleMoveDocument}
+        onRenameDocument={handleRenameDocument}
+        onOpenMoveDialog={(doc) => setMoveDialogDocId(doc.id)}
+        onCopyDocumentLink={(doc) => void handleCopyDocumentLink(doc)}
+        onOpenIconDialog={(doc) => setIconDialogDocId(doc.id)}
+        isDocumentAvailableOffline={isDocumentAvailableOffline}
+        onToggleDocumentAvailableOffline={onToggleDocumentAvailableOffline}
+        onDeleteDocument={onDeleteDocument}
         onToggleTrash={() => setTrashOpen((open) => !open)}
       />
 
@@ -240,12 +360,52 @@ function WorkspaceDocumentsLoaded({
           isOffline={isOffline}
           readOnly={!canMutate}
           autoFocusTitle={justCreatedId === selectedDocument.id}
+          focusTitleNonce={
+            focusTitleRequest?.documentId === selectedDocument.id
+              ? focusTitleRequest.nonce
+              : undefined
+          }
+          onOpenIconPicker={canMutate ? () => setIconDialogDocId(selectedDocument.id) : undefined}
           getToken={getAuthToken}
           onSelectDocument={handleSelectDocument}
           onActiveRoomChange={setCollabRoomActive}
         />
       ) : (
         <section aria-label="Document editor" className="flex min-w-0 flex-1 flex-col" />
+      )}
+
+      <DocumentMoveDialog
+        open={moveDialogDocument !== null}
+        sourceDocument={moveDialogDocument}
+        documents={active}
+        onSelectTargetParent={(targetParentId) => {
+          if (!moveDialogDocument) return;
+          const payload = computeMoveIntoParentPayload(
+            active,
+            moveDialogDocument.id,
+            targetParentId,
+          );
+          if (payload) handleMoveDocument(payload);
+        }}
+        onOpenChange={(open) => {
+          if (!open) setMoveDialogDocId(null);
+        }}
+      />
+
+      {iconDialogDocument && (
+        <DocumentIconDialog
+          open={true}
+          documentTitle={displayDocumentTitle(iconDialogDocument.title)}
+          currentIcon={iconDialogDocument.icon}
+          onSelectIcon={(icon) => handleSetIcon(iconDialogDocument.id, icon)}
+          onOpenChange={(open) => {
+            if (!open) setIconDialogDocId(null);
+          }}
+        />
+      )}
+
+      {toastNotice && (
+        <TaskUndoToast notice={toastNotice} onUndo={undoLast} onDismiss={dismissToast} />
       )}
     </div>
   );

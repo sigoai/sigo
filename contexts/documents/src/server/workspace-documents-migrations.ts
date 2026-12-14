@@ -1,9 +1,17 @@
 import type { NamespaceMigrationSet } from "@sigo/sqlite-store";
+import { z } from "zod";
 
 import { DOCUMENTS_COLLECTION } from "../document-contract.ts";
+import { segmentDocumentSearchText } from "../document-search-tokenizer.ts";
 
 // Forward-only SQLite migrations for the `documents` namespace in `WorkspaceStore` (ADR-0069).
-// Every table and index uses the `document_` prefix (or the primary table name `documents`).
+// Every table, index, and trigger uses the `document_` prefix (or the primary table name `documents`).
+
+const searchBackfillRowSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  plainText: z.string(),
+});
 
 export const DOCUMENTS_MIGRATIONS: NamespaceMigrationSet = {
   namespace: "documents",
@@ -131,6 +139,42 @@ export const DOCUMENTS_MIGRATIONS: NamespaceMigrationSet = {
         CREATE INDEX document_delete_root_idx ON documents (delete_root_id);
         CREATE INDEX document_events_document_idx ON document_events (document_id, created_at);
       `,
+    },
+    {
+      version: 5,
+      name: "create_document_search_fts5",
+      sql: (tx) => {
+        tx.exec(`
+          CREATE VIRTUAL TABLE document_search USING fts5(
+            document_id UNINDEXED,
+            title,
+            body,
+            tokenize = 'unicode61 remove_diacritics 2'
+          );
+
+          CREATE TRIGGER document_search_on_purge
+          AFTER DELETE ON documents
+          BEGIN
+            DELETE FROM document_search WHERE document_id = OLD.id;
+          END;
+        `);
+        const rows = tx.all(`
+          SELECT d.id, d.title, COALESCE(c.plain_text, '') AS plainText
+          FROM documents d
+          LEFT JOIN document_contents c ON c.document_id = d.id
+          WHERE d.deleted_at IS NULL
+        `);
+        for (const raw of rows) {
+          const row = searchBackfillRowSchema.parse(raw);
+          tx.run(
+            "INSERT INTO document_search (document_id, title, body) VALUES (?, ?, ?)",
+            row.id,
+            segmentDocumentSearchText(row.title),
+            segmentDocumentSearchText(row.plainText),
+          );
+        }
+        return "";
+      },
     },
   ],
 };

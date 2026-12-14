@@ -21,6 +21,7 @@ import {
   type DocumentPresenceEntry,
   type JoinOrderPresencePalette,
 } from "./document-presence.ts";
+import { upsertWorkspaceDocumentSearchBody } from "./document-search-registry.ts";
 import { displayDocumentTitle } from "./document-tree-model.ts";
 
 // Manages the live `CollabDocumentSession` for one open Document, local optimistic title projection
@@ -37,6 +38,8 @@ export interface DocumentEditorProps {
   readonly isOffline: boolean;
   readonly readOnly: boolean;
   readonly autoFocusTitle: boolean;
+  readonly focusTitleNonce?: number | undefined;
+  readonly onOpenIconPicker?: (() => void) | undefined;
   readonly getToken: () => Promise<string>;
   readonly onSelectDocument: (document: WorkspaceDocumentListItem) => void;
   readonly onActiveRoomChange?: ((roomId: string, active: boolean) => void) | undefined;
@@ -88,6 +91,8 @@ export function DocumentEditor({
   isOffline,
   readOnly,
   autoFocusTitle,
+  focusTitleNonce,
+  onOpenIconPicker,
   getToken,
   onSelectDocument,
   onActiveRoomChange,
@@ -286,6 +291,35 @@ export function DocumentEditor({
     return active.session.subscribeAwareness(refresh);
   }, [active, isOffline, userAccountId]);
 
+  // Incrementally sync open Document body plain text into this Workspace's local MiniSearch index.
+  useEffect(() => {
+    if (!active) return;
+    const collabSession = active.session;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const indexBody = () => {
+      const latest = latestDocumentRef.current;
+      const liveTitle = collabSession.getTitle().trim();
+      upsertWorkspaceDocumentSearchBody(workspaceId, latest.id, collabSession.getPlainText(), {
+        title: liveTitle.length > 0 ? liveTitle : latest.title,
+        shortId: latest.shortId,
+      });
+    };
+    indexBody();
+    void collabSession.synced.then(indexBody).catch(() => undefined);
+    const unsubscribe = collabSession.subscribe(() => {
+      if (timer !== null) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = null;
+        indexBody();
+      }, 300);
+    });
+    return () => {
+      if (timer !== null) clearTimeout(timer);
+      unsubscribe();
+      indexBody();
+    };
+  }, [active, workspaceId]);
+
   const effectiveReadOnly = readOnly || sessionReadOnly;
   const activeAwarenessUser: CollabAwarenessUser | undefined = effectiveReadOnly
     ? undefined
@@ -341,6 +375,8 @@ export function DocumentEditor({
           title={displayDocumentTitle(document.title)}
           icon={document.icon}
           autoFocusTitle={autoFocusTitle}
+          focusTitleNonce={focusTitleNonce}
+          onOpenIconPicker={onOpenIconPicker}
           getToken={getToken}
           awarenessUser={activeAwarenessUser}
           sizeLimitWarning={sizeLimitWarning}
