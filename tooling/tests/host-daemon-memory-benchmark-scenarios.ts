@@ -241,11 +241,9 @@ export async function runWorkspaceOutboxScenario(params: {
   const peak = await peakMonitor.stop();
   const afterDrain = await sampleProcessTreeMemory(daemonPid);
 
-  // `site.service.restart()` also restarts the local Relay worker; wait until Relay serves a challenge again.
+  // `site.service.restart()` also restarts the local Relay worker; wait until Relay serves a Secure channel again.
   await expect(async () => {
-    const reply = await environmentRequest(environment.target, "/api/challenge", {
-      purpose: "connect",
-    });
+    const reply = await environmentRequest(environment.target, "/api/approval");
     expect(reply.status).toBe(200);
   }).toPass({ timeout: 25_000 });
 

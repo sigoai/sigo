@@ -310,9 +310,9 @@ export class TerminalOutputScheduler {
       }
       const bytesBefore = queue.bytes;
       this.#sendFromQueue(queue, now, canBypassWater ? queue.bytes : this.#maxBatchBytes);
-      if (queue.mountId === this.#focusedMountId) {
+      if (queue.mountId === this.#focusedMountId && bytesBefore >= this.#maxChunkBytes) {
         this.#interactiveYieldUntil = 0;
-        if (bytesBefore >= this.#maxChunkBytes) this.#focusedLastBulkAt = now;
+        this.#focusedLastBulkAt = now;
       }
       return undefined;
     }

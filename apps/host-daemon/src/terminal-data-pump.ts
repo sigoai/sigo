@@ -97,6 +97,9 @@ export class DataChannel implements OpenChannel {
       drained: () => this.#transport.drained(),
       highWaterBytes: HIGH_WATER_BYTES,
       bulkHighWaterBytes: BULK_HIGH_WATER_BYTES,
+      // Bound single Relay mux messages to one bulk high-water chunk (64 KiB) so stop-and-wait flow control
+      // never blocks urgent input receipts behind 256 KiB background batches (SIGO-769).
+      ...(access.relay && { maxBatchBytes: BULK_HIGH_WATER_BYTES }),
     });
     this.#inputContext = {
       access,
@@ -190,7 +193,7 @@ export class DataChannel implements OpenChannel {
     this.#lifetime.abort();
     this.#release();
     if (reason) {
-      this.#transport.send(encodeTerminalRecord({ kind: "end", reason }));
+      this.#transport.send(encodeTerminalRecord({ kind: "end", reason }), false, true);
       this.#transport.close(reason);
     }
   }
@@ -203,16 +206,17 @@ export class DataChannel implements OpenChannel {
   }
 
   /** Send encoded record bytes and return pending byte count; end channel if backlog exceeds limit. */
-  #sendRaw(bytes: Uint8Array, background = false): number {
+  #sendRaw(bytes: Uint8Array, background = false, barrier = false): number {
     if (this.#ended) return 0;
-    const pending = this.#transport.send(bytes, background);
+    const pending = this.#transport.send(bytes, background, barrier);
     if (pending > MAX_BACKLOG_BYTES) this.end("backlog");
     return pending;
   }
 
   /** Send a downstream control record (bypasses output micro-batching) and return pending byte count; end channel on excessive backlog. */
   #send(record: DownstreamRecord): number {
-    const pending = this.#sendRaw(encodeTerminalRecord(record));
+    const barrier = record.kind === "size" || record.kind === "unmounted" || record.kind === "end";
+    const pending = this.#sendRaw(encodeTerminalRecord(record), false, barrier);
     this.#outputScheduler.notePending(pending);
     return pending;
   }
