@@ -303,6 +303,10 @@ export class Access {
     return this.#store.deviceEnrollment(deviceId);
   }
 
+  recordChannelActivity(deviceId: string, enrollment: number | null): void {
+    this.#store.touchDevice(deviceId, enrollment);
+  }
+
   registerChannelNotificationDevice(
     device: string,
     write: (database: DatabaseSync, device: string) => void,

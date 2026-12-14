@@ -404,7 +404,7 @@ export class AccessStore {
   }
 
   /** Record device last-active time at one-minute granularity. */
-  touchDevice(deviceId: string): void {
-    touchDevice(this.#db, deviceId);
+  touchDevice(deviceId: string, enrollment?: number | null): void {
+    touchDevice(this.#db, deviceId, enrollment);
   }
 }

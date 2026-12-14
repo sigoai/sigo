@@ -93,6 +93,17 @@ export function createChannelAcceptor(options: ChannelAcceptorOptions): {
       let early: EarlyIntent | undefined;
       let commitment: string | undefined;
       let challenge: string | undefined;
+      let authenticated = false;
+
+      function recordActivity() {
+        const current = device;
+        const admittedEnrollment = enrollment;
+        if (!authenticated || !trusted || !current || admittedEnrollment === undefined) return;
+        // An unavailable Access worker must not interrupt an authenticated channel for activity metadata.
+        void Promise.resolve()
+          .then(() => options.access.recordChannelActivity(current.id, admittedEnrollment))
+          .catch(() => {});
+      }
 
       function trust(current: { id: string }) {
         lifetime.throwIfAborted();
@@ -111,6 +122,7 @@ export function createChannelAcceptor(options: ChannelAcceptorOptions): {
           throw new DeviceTrustRevoked();
         trusted = true;
         clearTimeout(pendingExpiry);
+        recordActivity();
       }
 
       const session = await acceptResponder(carrier, {
@@ -170,7 +182,6 @@ export function createChannelAcceptor(options: ChannelAcceptorOptions): {
       }
       const identity = device;
       const publicKey = session.peerDevice.publicKey;
-      let authenticated = false;
       let enrollmentRunning = false;
       let pendingReceipt: string | undefined;
       let approvalGranted = false;
@@ -254,6 +265,7 @@ export function createChannelAcceptor(options: ChannelAcceptorOptions): {
       void session.authenticated.then(
         () => {
           authenticated = true;
+          recordActivity();
         },
         () => {},
       );
@@ -271,6 +283,7 @@ export function createChannelAcceptor(options: ChannelAcceptorOptions): {
       });
       if (early && caller.active()) startEarly(session, early, caller);
       await session.closed;
+      recordActivity();
     } catch (error) {
       carrier.close(error);
     } finally {

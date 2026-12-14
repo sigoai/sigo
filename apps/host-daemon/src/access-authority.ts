@@ -16,6 +16,7 @@ type AuthorityMethods = Pick<
   | "redeemChannelTicket"
   | "decideChannelApproval"
   | "channelTrustedDevices"
+  | "recordChannelActivity"
   | "changeChannelPolicy"
   | "confirmChannelDevice"
   | "revokeChannelDevice"

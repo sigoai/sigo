@@ -177,7 +177,9 @@ test("new device triggers local and Web notices; Not me, revoke terminates sessi
 
 test("That's me dismisses notice; device list shows name, type, added method, and last active", async () => {
   const tablet = await createDevice();
-  expect((await joinAs(tablet, { name: "iPad Air", kind: "tablet" })).status).toBe(200);
+  const joined = await joinAs(tablet, { name: "iPad Air", kind: "tablet" });
+  expect(joined.status).toBe(200);
+  if (!joined.session) throw new Error("Missing approved device channel.");
   const notice = newDeviceNotice(trusted, "iPad Air");
   await expect(notice).toBeVisible({ timeout: 15_000 });
   await expect(
@@ -194,6 +196,10 @@ test("That's me dismisses notice; device list shows name, type, added method, an
   const row = list.getByRole("listitem", { name: "iPad Air" });
   await expect(row).toContainText("Tablet");
   await expect(row).toContainText("Account sign-in · ");
+  await expect(row).toContainText("Online");
+  joined.session.close();
+  await joined.session.closed;
+  await trusted.reload();
   await expect(row).toContainText("just now");
   await expect(row.getByRole("button", { name: "Revoke", exact: true })).toBeVisible();
   await expect(list.getByRole("listitem", { name: "Pixel 8" })).toHaveCount(0);

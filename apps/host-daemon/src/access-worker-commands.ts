@@ -149,6 +149,11 @@ const commands = {
   channelTrustedDevices: command(deviceId, trustedDevicesSchema.optional(), ({ access }, id) =>
     access.channelTrustedDevices(id),
   ),
+  recordChannelActivity: command(
+    z.strictObject({ deviceId, enrollment: z.number().int().nullable() }),
+    voidReply,
+    ({ access }, { deviceId, enrollment }) => access.recordChannelActivity(deviceId, enrollment),
+  ),
   changeChannelPolicy: command(
     z.strictObject({ deviceId, policy: accessPolicySchema }),
     bool,
@@ -279,6 +284,8 @@ export function createAccessWorkerClient(
       ),
     channelTrustedDevices: (id) =>
       invoke("channelTrustedDevices", commands.channelTrustedDevices, id),
+    recordChannelActivity: (deviceId, enrollment) =>
+      invoke("recordChannelActivity", commands.recordChannelActivity, { deviceId, enrollment }),
     changeChannelPolicy: (deviceId, policy) =>
       invoke("changeChannelPolicy", commands.changeChannelPolicy, { deviceId, policy }),
     confirmChannelDevice: (actingDeviceId, deviceId) =>

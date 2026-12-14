@@ -160,9 +160,16 @@ export function transaction<T>(db: DatabaseSync, run: () => T): T {
 }
 
 /** Record device last-active time at one-minute granularity. */
-export function touchDevice(db: DatabaseSync, deviceId: string): void {
+export function touchDevice(db: DatabaseSync, deviceId: string, enrollment?: number | null): void {
   const now = Date.now();
   db.prepare(
-    "UPDATE devices SET last_active_at = ? WHERE id = ? AND (last_active_at IS NULL OR last_active_at <= ?)",
-  ).run(now, deviceId, now - ACTIVITY_RESOLUTION_MS);
+    `UPDATE devices SET last_active_at = ?
+     WHERE id = ? AND (? OR added_at IS ?) AND (last_active_at IS NULL OR last_active_at <= ?)`,
+  ).run(
+    now,
+    deviceId,
+    enrollment === undefined ? 1 : 0,
+    enrollment ?? null,
+    now - ACTIVITY_RESOLUTION_MS,
+  );
 }
