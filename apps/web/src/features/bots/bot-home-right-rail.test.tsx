@@ -111,6 +111,7 @@ vi.mock("../routines/triggers-and-automations-section.tsx", () => ({
 
 vi.mock("../connectors/connected-services-section.tsx", () => ({
   ConnectedServicesSection: () => null,
+  RemoteMcpServerRows: () => null,
 }));
 
 vi.mock("../skills/skills-api.ts", () => ({

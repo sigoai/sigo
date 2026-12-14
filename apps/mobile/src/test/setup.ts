@@ -2,10 +2,11 @@ import { vi } from "vitest";
 
 (globalThis as { __DEV__?: boolean }).__DEV__ = true;
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-// Use Node's numeric timer handles to schedule and cancel frames in React Native tests.
+// Node returns a Timeout object, while browser timers use numeric handles.
 if (typeof globalThis.requestAnimationFrame === "undefined") {
+  const toFrameHandle = (handle: number | NodeJS.Timeout) => Number(handle);
   globalThis.requestAnimationFrame = (callback) =>
-    Number(setTimeout(() => callback(performance.now()), 0));
+    toFrameHandle(setTimeout(() => callback(performance.now()), 0));
   globalThis.cancelAnimationFrame = (handle) => clearTimeout(handle);
 }
 
