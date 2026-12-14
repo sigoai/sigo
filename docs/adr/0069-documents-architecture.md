@@ -31,7 +31,7 @@ Documents are the Workspace's knowledge base on Web and Desktop. The backend can
 ### Live collaboration
 
 - Editing is live for everyone with remote carets, selections, and presence avatars. There is no conflict dialog: Design Decision 0077's `Keep mine` / `Keep theirs` flow and its "no realtime cursors" scope are withdrawn.
-- Sync state is always visible: `Offline`, `N changes pending`, and a blocking error when a sync fails. A sync failure is never silent.
+- Sync state is always visible: `Offline`, `N changes pending`, and a persistent banner with `Retry` when a sync fails. A sync failure is never silent and never stops editing: changes keep saving on the device. Editing pauses only when the device itself cannot save them.
 - **Room generations**: a room's identity carries a generation. When a body is idle and its Yjs state exceeds about 250 KB, the room flattens it into a fresh state under the next generation. A client on an older generation is refused; it replays its unsynced edits as block-level content patches against the new generation instead of dropping them. The 512 KB cap stays; state size is measured per body. This prevents the history inflation that made Outline documents unopenable.
 
 ### Tree, trash, and links
