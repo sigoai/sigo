@@ -27,20 +27,23 @@ import {
   cn,
 } from "../../ui/index.ts";
 import { BotHomeMaterialsTab } from "./bot-home-materials.tsx";
-import { BotHomeSettingsTab } from "./bot-home-settings.tsx";
 import { BotHomeTasksTab } from "./bot-home-tasks.tsx";
 import type { SaveBotDocumentFn } from "./bot-materials-section.tsx";
+import { BotSettingsView } from "./bot-settings-view.tsx";
 
 type HomeTab = "tasks" | "materials";
 
 const EMPTY_DECISION_CARDS: readonly BotDecisionCardView[] = [];
 const EMPTY_PROOFS: readonly BotDeliveryProof[] = [];
 
+const HEADER_BUTTON_CLASS =
+  "grid size-row-dense cursor-pointer place-items-center rounded-capsule border-0 bg-transparent transition-colors outline-none hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus";
+
 /**
  * Collapsible right-hand Bot home panel (DeskBotChat board, Decision 0051).
  * Hosts the grouped Tasks tab (`Needs you`, `In progress`, `Planned`, folded `Done N`),
- * Materials tab (viewing and editing SOUL.md & MEMORY.md), and Bot settings
- * (autonomy level, non-delegable guardrails, pause/resume, delete confirmation).
+ * Materials tab (viewing and editing SOUL.md & MEMORY.md), and the Bot settings view
+ * (`BotSettingsView`; pause/resume and delete with confirmation live in its More menu).
  */
 export function BotHomePanel({
   environmentId,
@@ -69,6 +72,7 @@ export function BotHomePanel({
   onSettingsOpenChange,
   triggersAndAutomationsSlot,
   connectedServicesSlot,
+  remoteMcpServersSlot,
   initialSettingsOpen = false,
   modelReadiness,
 }: {
@@ -100,6 +104,8 @@ export function BotHomePanel({
   onSettingsOpenChange?: ((open: boolean) => void) | undefined;
   triggersAndAutomationsSlot?: ReactNode | undefined;
   connectedServicesSlot?: ReactNode | undefined;
+  /** Remote MCP server rows for the Advanced group of Bot settings. */
+  remoteMcpServersSlot?: ReactNode | undefined;
   /** Open straight into Bot settings (for example from `Open model settings` on an `Error` card). */
   initialSettingsOpen?: boolean | undefined;
 }) {
@@ -162,92 +168,111 @@ export function BotHomePanel({
       id="bot-home"
       data-slot="bot-home-panel"
       aria-label={`${bot.name} home`}
-      className="m-2 ml-0 flex w-85 flex-none flex-col overflow-hidden rounded-panel bg-surface-card ring-1 ring-line-hair"
+      className="ring-hairline m-2 ml-0 flex w-85 flex-none flex-col overflow-hidden rounded-panel bg-surface-card shadow-rest ring-line-hair"
     >
-      <div className="flex items-center justify-end gap-1 px-2.5 pt-2.5">
-        <button
-          type="button"
-          aria-label="Bot settings"
-          aria-pressed={settingsOpen}
-          onClick={() => {
-            setEditingKind(null);
-            setSettingsOpen((open) => !open);
-          }}
-          className={cn(
-            "grid size-7 cursor-pointer place-items-center rounded-capsule border-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-focus",
-            settingsOpen
-              ? "bg-fill-strong text-fg"
-              : "bg-transparent text-fg-subtle hover:bg-fill-hover hover:text-fg",
-          )}
-        >
-          <Settings aria-hidden="true" className="size-4" />
-        </button>
-        <button
-          type="button"
-          aria-label="Collapse home"
-          onClick={onClose}
-          className="grid size-7 cursor-pointer place-items-center rounded-capsule border-0 bg-transparent text-fg-subtle transition-colors outline-none hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
-        >
-          <X aria-hidden="true" className="size-3.5" />
-        </button>
-      </div>
-
-      {/* Bot identity header */}
-      <div className="flex flex-col items-center gap-1.5 px-5 pb-4">
-        <BotAvatar
-          seed={bot.avatar.seed}
-          tone={bot.avatar.tone}
-          size="lg"
-          muted={isPaused || Boolean(offlineInfo)}
-        />
-        <h2 className="m-0 mt-0.5 text-title font-bold text-fg">{bot.name}</h2>
-        <span data-slot="bot-home-status" className="text-body text-fg-muted">
-          {statusLine}
-        </span>
-        {showWarning80 && (
-          <span data-slot="bot-home-quota-notice" className="text-label text-fg-subtle">
-            {remainingPct}% cloud time left today
-          </span>
-        )}
-
-        {!settingsOpen && !editingKind && (
-          <div
-            role="tablist"
-            aria-label="Home"
-            className="mt-2 flex gap-0.5 rounded-capsule bg-fill-regular p-0.5"
+      {settingsOpen ? (
+        <div className="flex h-row-comfy flex-none items-center gap-0.5 px-2.5">
+          <button
+            type="button"
+            aria-label="Back to home"
+            onClick={() => setSettingsOpen(false)}
+            className={cn(HEADER_BUTTON_CLASS, "text-fg-muted")}
           >
-            {(
-              [
-                { id: "tasks", label: "Tasks" },
-                { id: "materials", label: "Materials" },
-              ] as const
-            ).map((item) => {
-              const selected = tab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={selected}
-                  onClick={() => setTab(item.id)}
-                  className={cn(
-                    "h-7 cursor-pointer rounded-capsule border-0 px-4 text-body transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-focus",
-                    selected
-                      ? "bg-fill-segment-on font-semibold text-fg"
-                      : "bg-transparent font-normal text-fg-muted hover:text-fg",
-                  )}
-                >
-                  {item.label}
-                </button>
-              );
-            })}
+            <ArrowLeft aria-hidden="true" className="size-4" />
+          </button>
+          <h2 className="m-0 flex-1 text-body font-semibold text-fg">Settings</h2>
+          <button
+            type="button"
+            aria-label="Collapse home"
+            onClick={onClose}
+            className={cn(HEADER_BUTTON_CLASS, "text-fg-subtle")}
+          >
+            <X aria-hidden="true" className="size-3.5" />
+          </button>
+        </div>
+      ) : (
+        <>
+          <div className="flex items-center justify-end gap-1 px-2.5 pt-2.5">
+            <button
+              type="button"
+              aria-label="Bot settings"
+              aria-pressed={false}
+              onClick={() => {
+                setEditingKind(null);
+                setSettingsOpen(true);
+              }}
+              className={cn(HEADER_BUTTON_CLASS, "text-fg-subtle")}
+            >
+              <Settings aria-hidden="true" className="size-4" />
+            </button>
+            <button
+              type="button"
+              aria-label="Collapse home"
+              onClick={onClose}
+              className={cn(HEADER_BUTTON_CLASS, "text-fg-subtle")}
+            >
+              <X aria-hidden="true" className="size-3.5" />
+            </button>
           </div>
-        )}
-      </div>
+
+          {/* Bot identity header */}
+          <div className="flex flex-col items-center gap-1.5 px-5 pb-4">
+            <BotAvatar
+              seed={bot.avatar.seed}
+              tone={bot.avatar.tone}
+              size="lg"
+              muted={isPaused || Boolean(offlineInfo)}
+            />
+            <h2 className="m-0 mt-0.5 text-title font-bold text-fg">{bot.name}</h2>
+            <span data-slot="bot-home-status" className="text-body text-fg-muted">
+              {statusLine}
+            </span>
+            {showWarning80 && (
+              <span data-slot="bot-home-quota-notice" className="text-label text-fg-subtle">
+                {remainingPct}% cloud time left today
+              </span>
+            )}
+
+            {!editingKind && (
+              <div
+                role="tablist"
+                aria-label="Home"
+                className="mt-2 flex gap-0.5 rounded-capsule bg-fill-segment p-0.5"
+              >
+                {(
+                  [
+                    { id: "tasks", label: "Tasks" },
+                    { id: "materials", label: "Materials" },
+                  ] as const
+                ).map((item) => {
+                  const selected = tab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={selected}
+                      onClick={() => setTab(item.id)}
+                      className={cn(
+                        "h-7 cursor-pointer rounded-capsule border-0 px-4 text-body transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-focus",
+                        selected
+                          ? "bg-fill-segment-on font-semibold text-fg"
+                          : "bg-transparent font-normal text-fg-muted hover:text-fg",
+                      )}
+                    >
+                      {item.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </>
+      )}
 
       <div className="flex min-h-0 flex-1 flex-col gap-4.5 overflow-auto px-4 pb-4">
         {settingsOpen ? (
-          <BotHomeSettingsTab
+          <BotSettingsView
             environmentId={environmentId}
             bot={bot}
             modelReadiness={modelReadiness}
@@ -255,12 +280,13 @@ export function BotHomePanel({
             updatingBot={updatingBot}
             updatingPolicy={updatingPolicy}
             deletingBot={deletingBot}
-            triggersAndAutomationsSlot={triggersAndAutomationsSlot}
-            connectedServicesSlot={connectedServicesSlot}
             onTogglePause={onTogglePause}
             onUpdateAutonomy={onUpdateAutonomy}
-            onDeleteRequest={() => setConfirmDeleteOpen(true)}
+            onRequestDelete={() => setConfirmDeleteOpen(true)}
             onOpenMigration={onOpenMigration}
+            triggersAndAutomationsSlot={triggersAndAutomationsSlot}
+            connectedServicesSlot={connectedServicesSlot}
+            remoteMcpServersSlot={remoteMcpServersSlot}
           />
         ) : activeDocument ? (
           <section

@@ -20,6 +20,7 @@ function render(ui: ReactElement) {
 }
 
 const updateSlots = vi.fn();
+const upsertCredential = vi.fn();
 const detect = vi.fn();
 const signInMutate = vi.fn();
 const openTerminal = vi.fn();
@@ -30,7 +31,7 @@ vi.mock("./model-access-api.ts", () => ({
   useModelAccessOverview: () => ({ data: overview, isError: false, refetch: vi.fn() }),
   useModelAccessMutations: () => ({
     detectClis: { mutate: detect, isPending: false },
-    upsertCredential: { mutate: vi.fn(), isPending: false },
+    upsertCredential: { mutate: upsertCredential, isPending: false },
     deleteCredential: { mutate: vi.fn(), isPending: false },
     updateSlots: { mutate: updateSlots, isPending: false },
     clearQuota: { mutate: vi.fn(), isPending: false },
@@ -79,13 +80,14 @@ function overviewWith(partial: Partial<ModelAccessOverviewResponse>): ModelAcces
 
 beforeEach(() => {
   updateSlots.mockReset();
+  upsertCredential.mockReset();
   detect.mockReset();
   signInMutate.mockReset();
   openTerminal.mockReset();
 });
 
-describe("Bot settings, Bot model section (decision 0122)", () => {
-  test("lists each coding plan with its readiness and fix, without retired copy", () => {
+describe("Bot settings, Bot model section (decisions 0122, 0132)", () => {
+  test("lists each coding plan in one list with its readiness and fix, without mode tabs or retired copy", () => {
     overview = overviewWith({
       readiness: { state: "no_model", fix: { kind: "open_model_settings" }, checkedAt: Date.now() },
     });
@@ -99,14 +101,14 @@ describe("Bot settings, Bot model section (decision 0122)", () => {
 
     expect(screen.getByRole("heading", { name: "Bot model" })).toBeTruthy();
     for (const label of ["Coding plan", "API key", "Custom endpoint"]) {
-      expect(screen.getByRole("radio", { name: label })).toBeTruthy();
+      expect(screen.queryByRole("radio", { name: label })).toBeNull();
     }
     expect(
       screen.getByText(
-        "No coding plan is ready on this computer yet. Sign in to one below, or use an API key.",
+        "Nothing on this computer can answer yet. Sign in to a coding plan or add a provider.",
       ),
     ).toBeTruthy();
-    const plans = screen.getByRole("radiogroup", { name: "Coding plan" });
+    const plans = screen.getByRole("radiogroup", { name: "Bot model" });
     const claude = within(plans).getByRole("radio", { name: "Claude Code" });
     expect(claude.getAttribute("aria-checked")).toBe("false");
     expect(within(plans).getByText("Sign in required")).toBeTruthy();
@@ -115,9 +117,7 @@ describe("Bot settings, Bot model section (decision 0122)", () => {
     expect(
       within(plans).getAllByRole("link", { name: "Install guide" })[0]?.getAttribute("href"),
     ).toBe("https://example.com/codex");
-    expect(
-      screen.getByText(/Checked on this computer just now\. Routines use the same model\./),
-    ).toBeTruthy();
+    expect(screen.getByText("Routines use the same model.")).toBeTruthy();
     expect(detect).toHaveBeenCalled();
 
     const text = container.textContent ?? "";
@@ -191,7 +191,7 @@ describe("Bot settings, Bot model section (decision 0122)", () => {
 
     expect(screen.getByRole("radio", { name: "Codex" }).getAttribute("aria-checked")).toBe("true");
     expect(screen.getByText(/^Limit reached · resets /)).toBeTruthy();
-    expect(screen.queryByText(/No coding plan is ready/)).toBeNull();
+    expect(screen.queryByText(/can answer yet/)).toBeNull();
   });
 
   test("a rejected API key shows Key rejected and offers Replace key", () => {
@@ -235,12 +235,79 @@ describe("Bot settings, Bot model section (decision 0122)", () => {
       />,
     );
 
-    expect(screen.getByRole("radio", { name: "API key" }).getAttribute("aria-checked")).toBe(
-      "true",
-    );
+    const row = screen.getByRole("radio", { name: "Work Anthropic" });
+    expect(row.getAttribute("aria-checked")).toBe("true");
     expect(screen.getByText("Key rejected")).toBeTruthy();
+    expect(screen.getByText("claude-sonnet-4-5")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Replace key" }));
     expect(screen.getByLabelText("API key", { selector: "input" })).toBeTruthy();
+    expect(screen.queryByRole("combobox", { name: "Provider" })).toBeNull();
+  });
+
+  test("a verified API key reads API key with its last four characters", () => {
+    overview = overviewWith({
+      credentials: [
+        {
+          id: "cred-2",
+          environmentId: "env_local",
+          label: "Anthropic key",
+          provider: "anthropic",
+          mode: "byok_api",
+          modelId: "claude-sonnet-4-5",
+          keyHint: "sk-a...4f2a",
+          verifiedAt: 1,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+    });
+    render(
+      <BotModelSettingsSection
+        environmentId="env_local"
+        botId="bot_1"
+        computerLabel="this computer"
+      />,
+    );
+
+    expect(screen.getByText("API key ••••4f2a")).toBeTruthy();
+    expect(screen.queryByText("claude-sonnet-4-5")).toBeNull();
+  });
+
+  test("Add provider… opens one form that saves an API key or a custom endpoint", () => {
+    overview = overviewWith({});
+    render(
+      <BotModelSettingsSection
+        environmentId="env_local"
+        botId="bot_1"
+        computerLabel="this computer"
+      />,
+    );
+
+    const add = screen.getByRole("button", { name: "Add provider…" });
+    expect(add.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(add);
+    expect(add.getAttribute("aria-expanded")).toBe("true");
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Provider" }), {
+      target: { value: "custom" },
+    });
+    fireEvent.change(screen.getByLabelText("Endpoint URL"), {
+      target: { value: "https://api.example.com/v1" },
+    });
+    fireEvent.change(screen.getByLabelText("API key", { selector: "input" }), {
+      target: { value: "sk-custom-1234" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Verify & save" }));
+
+    expect(upsertCredential).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mode: "custom_https",
+        provider: "custom",
+        baseUrl: "https://api.example.com/v1",
+        apiKey: "sk-custom-1234",
+      }),
+      expect.anything(),
+    );
   });
   test("Sign in opens the terminal on the Bot's computer that runs the agent's login command", () => {
     overview = overviewWith({});
@@ -252,7 +319,7 @@ describe("Bot settings, Bot model section (decision 0122)", () => {
       />,
     );
 
-    const plans = screen.getByRole("radiogroup", { name: "Coding plan" });
+    const plans = screen.getByRole("radiogroup", { name: "Bot model" });
     fireEvent.click(within(plans).getByRole("button", { name: "Sign in" }));
 
     expect(signInMutate).toHaveBeenCalledTimes(1);

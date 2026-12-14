@@ -2,7 +2,7 @@ import { formatBotRelativeTime, type BotDocument, type BotDocumentKind } from "@
 import { FileText, Upload } from "lucide-react";
 import { useRef, useState, type ChangeEvent } from "react";
 
-import { cn, toast } from "../../ui/index.ts";
+import { cn, INSET_GROUP_CLASS, INSET_GROUP_DIVIDER_CLASS, toast } from "../../ui/index.ts";
 import {
   formatBotMaterialImportRejection,
   formatBotMaterialImportSuccess,
@@ -130,7 +130,7 @@ export function BotMaterialsSection({
           className="sr-only"
         />
       </div>
-      <div className="overflow-hidden rounded-card bg-fill-regular">
+      <div className={INSET_GROUP_CLASS}>
         {documents.map((doc, index) => (
           <button
             key={doc.kind}
@@ -140,17 +140,17 @@ export function BotMaterialsSection({
             onClick={() => onOpenDocument(doc)}
             className={cn(
               "flex h-12 w-full cursor-pointer items-center gap-2.5 border-0 bg-transparent px-3 text-left text-fg transition-colors outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus",
-              index > 0 && "border-t border-line-hair",
+              index > 0 && INSET_GROUP_DIVIDER_CLASS,
             )}
           >
-            <span className="grid size-7 flex-none place-items-center rounded-tile bg-surface-card text-fg-muted">
-              <FileText aria-hidden="true" className="size-3.5" />
+            <span className="grid w-4 flex-none place-items-center text-fg-subtle">
+              <FileText aria-hidden="true" className="size-3.75" />
             </span>
             <span className="flex min-w-0 flex-1 flex-col">
               <span className="truncate font-mono text-label font-medium text-fg">
                 {doc.fileName}
               </span>
-              <span className="truncate text-caption text-fg-subtle">
+              <span className="truncate text-label text-fg-subtle">
                 {formatDocumentMeta(doc, botName, memoryNoteCount, now)}
               </span>
             </span>

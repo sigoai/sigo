@@ -10,7 +10,10 @@ import type {
 import type { CloudUsageSummary } from "@sigo/cloud-environments/contract";
 import type { ReactNode } from "react";
 
-import { ConnectedServicesSection } from "../connectors/connected-services-section.tsx";
+import {
+  ConnectedServicesSection,
+  RemoteMcpServerRows,
+} from "../connectors/connected-services-section.tsx";
 import { TriggersAndAutomationsSection } from "../routines/triggers-and-automations-section.tsx";
 import { BotHomePanel } from "./bot-home-panel.tsx";
 import { BotMigrationDialog } from "./bot-migration-dialog.tsx";
@@ -107,11 +110,18 @@ export function BotChatHome({
       offlineInfo={offlineInfo}
       triggersAndAutomationsSlot={
         canReadLive && (
-          <TriggersAndAutomationsSection environmentId={environmentId} botId={bot.id} />
+          <TriggersAndAutomationsSection
+            environmentId={environmentId}
+            botId={bot.id}
+            botName={bot.name}
+          />
         )
       }
       connectedServicesSlot={
         canReadLive && <ConnectedServicesSection environmentId={environmentId} botId={bot.id} />
+      }
+      remoteMcpServersSlot={
+        canReadLive && <RemoteMcpServerRows environmentId={environmentId} botId={bot.id} />
       }
     />
   );

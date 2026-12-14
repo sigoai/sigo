@@ -80,13 +80,13 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637)", () 
       await expect(section).toBeVisible();
 
       // 2. No coding plan is installed: the Bot has no model and Codex reads `Not found`.
-      const plans = section.getByRole("radiogroup", { name: "Coding plan" });
+      const plans = section.getByRole("radiogroup", { name: "Bot model" });
       const codexRow = section.locator('[data-slot="coding-plan-row"][data-coding-plan="codex"]');
-      await expect(section).toContainText("No coding plan is ready on this computer yet.");
+      await expect(section).toContainText("Nothing on this computer can answer yet.");
       await expect(codexRow.locator('[data-slot="model-readiness"]')).toHaveText("Not found");
       await expect(codexRow.getByRole("link", { name: "Install guide" })).toBeVisible();
-      await expect(section.locator('[data-slot="bot-model-footnote"]')).toContainText(
-        "Checked on this computer",
+      await expect(section.locator('[data-slot="bot-model-footnote"]')).toHaveText(
+        "Routines use the same model.",
       );
       for (const retired of RETIRED_COPY) {
         await expect(homePanel).not.toContainText(retired);
@@ -98,9 +98,11 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637)", () 
       writeFileSync(codexShim, "#!/bin/sh\necho 'codex 0.99.0'\n", { mode: 0o755 });
       chmodSync(codexShim, 0o755);
       await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-      await expect(codexRow.locator('[data-slot="model-readiness"]')).toHaveText("Ready", {
-        timeout: 20_000,
-      });
+      await expect(codexRow.locator('[data-slot="model-readiness"]')).toHaveAttribute(
+        "data-state",
+        "ready",
+        { timeout: 20_000 },
+      );
 
       // 4. Choose Codex as the Bot model.
       await plans.getByRole("radio", { name: "Codex" }).click();
@@ -108,7 +110,7 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637)", () 
         "aria-checked",
         "true",
       );
-      await expect(section).not.toContainText("No coding plan is ready");
+      await expect(section).not.toContainText("can answer yet");
       await designShot(page, "ready");
 
       // 5. Codex reports its limit used up: readiness is pushed as `Limit reached` with the reset.
@@ -125,11 +127,13 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637)", () 
       expect(
         (await owner("/api/models/quota/clear", { subscriptionKey: "cli:codex" })).status,
       ).toBe(200);
-      await expect(codexRow.locator('[data-slot="model-readiness"]')).toHaveText("Ready");
+      await expect(codexRow.locator('[data-slot="model-readiness"]')).toHaveAttribute(
+        "data-state",
+        "ready",
+      );
 
       // 6. Save an API key: only the masked hint is ever shown or returned.
-      await section.locator('[data-slot="bot-model-type"][data-type="byok_api"]').click();
-      await section.locator('[data-slot="add-credential-toggle"]').click();
+      await section.locator('[data-slot="add-provider-row"]').click();
       const form = section.locator('[data-slot="add-credential-form"]');
       const secretKey = "sk-ant-playwright-secret-99887766";
       await form.getByLabel("Label").fill("Work Anthropic");
@@ -140,7 +144,7 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637)", () 
       const savedRow = section.locator('[data-slot="saved-credential-row"]');
       await expect(savedRow).toHaveCount(1);
       await expect(savedRow).toContainText("Work Anthropic");
-      await expect(savedRow).toContainText("sk-a...7766");
+      await expect(savedRow).toContainText("API key ••••7766");
       await expect(savedRow).not.toContainText(secretKey);
       await expect(section.getByRole("radio", { name: "Work Anthropic" })).toHaveAttribute(
         "aria-checked",
@@ -151,8 +155,8 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637)", () 
       expect(overviewText).not.toContain(secretKey);
 
       // 7. Custom endpoints must be public HTTPS (SSRF guard).
-      await section.locator('[data-slot="bot-model-type"][data-type="custom_https"]').click();
-      await section.locator('[data-slot="add-credential-toggle"]').click();
+      await section.locator('[data-slot="add-provider-row"]').click();
+      await form.getByLabel("Provider").selectOption("custom");
       await form.getByLabel("Label").fill("Bad Plain HTTP");
       await form.getByLabel("Endpoint URL").fill("http://api.example.com/v1");
       await form.getByLabel("Model ID").fill("gpt-4o-mini");
@@ -235,7 +239,7 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637)", () 
         { timeout: 20_000 },
       );
       await section
-        .getByRole("radiogroup", { name: "Coding plan" })
+        .getByRole("radiogroup", { name: "Bot model" })
         .getByRole("radio", {
           name: "Codex",
         })
@@ -278,7 +282,10 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637)", () 
           await page.locator('[data-slot="bot-header-capsule"]').click();
         await homePanel.getByRole("button", { name: "Bot settings" }).click();
       }
-      await expect(codexRow.locator('[data-slot="model-readiness"]')).toHaveText("Ready");
+      await expect(codexRow.locator('[data-slot="model-readiness"]')).toHaveAttribute(
+        "data-state",
+        "ready",
+      );
     } finally {
       await localEnv?.dispose();
       await core.stop();

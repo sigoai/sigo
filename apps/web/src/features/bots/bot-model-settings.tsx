@@ -4,18 +4,17 @@ import {
   type CliSubscriptionKind,
   type ModelCredentialSummary,
 } from "@sigo/model-access/contract";
-import {
-  botModelTypeOf,
-  readinessCheckedNote,
-  type BotModelType,
-} from "@sigo/model-access/headless";
 import { Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { Button, SegmentedToggleGroup, SegmentedToggleGroupItem, toast } from "../../ui/index.ts";
-import { useNow } from "../workbench/use-now.ts";
+import { INSET_GROUP_CLASS, INSET_GROUP_DIVIDER_CLASS, cn, toast } from "../../ui/index.ts";
 import { BotCredentialForm } from "./bot-credential-form.tsx";
-import { CodingPlanRow, CredentialRow } from "./bot-model-rows.tsx";
+import { CodingPlanRow, CredentialRow, MARK_BOX } from "./bot-model-rows.tsx";
+import {
+  BOT_SETTINGS_ROW_BUTTON_CLASS,
+  BOT_SETTINGS_ROW_CLASS,
+  BotSettingsSection,
+} from "./bot-settings-section.tsx";
 import {
   ModelAccessRequestError,
   useModelAccessMutations,
@@ -24,17 +23,11 @@ import {
 import { useCodingPlanSignIn } from "./use-coding-plan-sign-in.ts";
 import { useDiscoveryRefreshOnMount } from "./use-discovery-refresh.ts";
 
-const TYPE_LABELS: Readonly<Record<BotModelType, string>> = {
-  plan: "Coding plan",
-  byok_api: "API key",
-  custom_https: "Custom endpoint",
-};
-
 /**
- * `Bot model` section of Bot settings (ADR-0057, decision 0122): `Coding plan` / `API key` /
- * `Custom endpoint`. Every coding plan shows its Model readiness on the Bot's computer and the one
- * action that fixes it; a selection that is not ready can still be saved. There is no hosted option
- * and no manual scan: opening the section refreshes host runtime discovery.
+ * `Bot model` section of Bot settings (ADR-0057, decisions 0122 and 0132): one list of coding plans
+ * and saved keys, each with its readiness on the Bot's computer and the one action that fixes it; a
+ * selection that is not ready can still be saved. `Add provider…` adds an API key or custom endpoint.
+ * There is no hosted option and no manual scan: opening the section refreshes host runtime discovery.
  */
 export function BotModelSettingsSection({
   environmentId,
@@ -49,11 +42,9 @@ export function BotModelSettingsSection({
   /** Model readiness pushed on the Bot stream; newer than the overview when present. */
   modelReadiness?: BotModelReadiness | undefined;
 }) {
-  const now = useNow();
   const overviewQuery = useModelAccessOverview(environmentId, botId);
   const { upsertCredential, deleteCredential, updateSlots } =
     useModelAccessMutations(environmentId);
-  const [chosenType, setChosenType] = useState<BotModelType | undefined>(undefined);
   const [form, setForm] = useState<{ readonly replaceId?: string } | undefined>(undefined);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -71,19 +62,17 @@ export function BotModelSettingsSection({
   const overview = overviewQuery.data;
   if (!overview) {
     return (
-      <section aria-label="Bot model" className="flex flex-col gap-2">
-        <h3 className="m-0 px-1 text-body font-bold text-fg">Bot model</h3>
-        <div className="rounded-card bg-fill-regular px-3 py-2.5 text-caption text-fg-subtle">
+      <BotSettingsSection label="Bot model">
+        <div className={cn(INSET_GROUP_CLASS, BOT_SETTINGS_ROW_CLASS, "text-fg-subtle")}>
           {overviewQuery.isError ? "Could not load the Bot model." : "Loading the Bot model…"}
         </div>
-      </section>
+      </BotSettingsSection>
     );
   }
 
   const brain = overview.botModel?.brain;
-  const modelType = chosenType ?? botModelTypeOf(brain?.mode);
   const readiness = modelReadiness ?? overview.readiness;
-  const credentials = overview.credentials.filter((item) => item.mode === modelType);
+  const { codingPlans, credentials } = overview;
 
   function selectCodingPlan(codingPlan: CliSubscriptionKind) {
     updateSlots.mutate(
@@ -128,121 +117,79 @@ export function BotModelSettingsSection({
     });
   }
 
+  const addingProvider = form !== undefined && form.replaceId === undefined;
   return (
-    <section data-slot="bot-model-settings" aria-label="Bot model" className="flex flex-col gap-2">
-      <h3 className="m-0 px-1 text-body font-bold text-fg">Bot model</h3>
-      <SegmentedToggleGroup
-        type="single"
-        segmentSize="sm"
-        aria-label="Bot model type"
-        value={modelType}
-        onValueChange={(next) => {
-          if (next === "plan" || next === "byok_api" || next === "custom_https") {
-            setChosenType(next);
-            setForm(undefined);
-          }
-        }}
-        className="flex w-full"
-      >
-        {(["plan", "byok_api", "custom_https"] as const).map((type) => (
-          <SegmentedToggleGroupItem
-            key={type}
-            value={type}
-            data-slot="bot-model-type"
-            data-type={type}
-            className="flex-1 px-1 text-label whitespace-nowrap"
-          >
-            {TYPE_LABELS[type]}
-          </SegmentedToggleGroupItem>
+    <BotSettingsSection
+      label="Bot model"
+      data-slot="bot-model-settings"
+      description={
+        readiness?.state === "no_model"
+          ? `Nothing on ${computerLabel} can answer yet. Sign in to a coding plan or add a provider.`
+          : undefined
+      }
+    >
+      <div role="radiogroup" aria-label="Bot model" className={INSET_GROUP_CLASS}>
+        {codingPlans.map((plan, index) => (
+          <CodingPlanRow
+            key={plan.codingPlan}
+            plan={plan}
+            first={index === 0}
+            selected={brain?.mode === "subscription_cli" && brain.cliKind === plan.codingPlan}
+            disabled={updateSlots.isPending}
+            onSelect={() => selectCodingPlan(plan.codingPlan)}
+            onSignIn={() => signIn.start(plan.codingPlan)}
+            signingIn={signIn.pending}
+          />
         ))}
-      </SegmentedToggleGroup>
-
-      {modelType === "plan" ? (
-        <>
-          {readiness?.state === "no_model" && (
-            <p className="m-0 px-1 text-caption text-fg-muted">
-              No coding plan is ready on {computerLabel} yet. Sign in to one below, or use an API
-              key.
-            </p>
+        {credentials.map((credential, index) => (
+          <CredentialRow
+            key={credential.id}
+            credential={credential}
+            first={codingPlans.length === 0 && index === 0}
+            selected={brain?.credentialId === credential.id}
+            disabled={updateSlots.isPending}
+            onSelect={() => selectCredential(credential)}
+            onReplace={() => setForm({ replaceId: credential.id })}
+            onDelete={() =>
+              deleteCredential.mutate(credential.id, {
+                onSuccess: () => toast.success(`Removed ${credential.label}`),
+              })
+            }
+          />
+        ))}
+        <button
+          type="button"
+          data-slot="add-provider-row"
+          aria-expanded={addingProvider}
+          onClick={() => setForm(addingProvider ? undefined : {})}
+          className={cn(
+            BOT_SETTINGS_ROW_BUTTON_CLASS,
+            "text-fg-muted",
+            codingPlans.length + credentials.length > 0 && INSET_GROUP_DIVIDER_CLASS,
           )}
-          <div
-            role="radiogroup"
-            aria-label="Coding plan"
-            className="overflow-hidden rounded-card bg-fill-regular"
-          >
-            {overview.codingPlans.map((plan, index) => (
-              <CodingPlanRow
-                key={plan.codingPlan}
-                plan={plan}
-                first={index === 0}
-                selected={brain?.mode === "subscription_cli" && brain.cliKind === plan.codingPlan}
-                disabled={updateSlots.isPending}
-                onSelect={() => selectCodingPlan(plan.codingPlan)}
-                onSignIn={() => signIn.start(plan.codingPlan)}
-                signingIn={signIn.pending}
-              />
-            ))}
-          </div>
-        </>
-      ) : (
-        <>
-          {credentials.length > 0 && (
-            <div
-              role="radiogroup"
-              aria-label={TYPE_LABELS[modelType]}
-              className="overflow-hidden rounded-card bg-fill-regular"
-            >
-              {credentials.map((credential, index) => (
-                <CredentialRow
-                  key={credential.id}
-                  credential={credential}
-                  first={index === 0}
-                  selected={brain?.credentialId === credential.id}
-                  disabled={updateSlots.isPending}
-                  onSelect={() => selectCredential(credential)}
-                  onReplace={() => setForm({ replaceId: credential.id })}
-                  onDelete={() =>
-                    deleteCredential.mutate(credential.id, {
-                      onSuccess: () => toast.success(`Removed ${credential.label}`),
-                    })
-                  }
-                />
-              ))}
-            </div>
-          )}
-          {form ? (
-            <BotCredentialForm
-              key={`${modelType}-${form.replaceId ?? "new"}`}
-              mode={modelType}
-              replacing={overview.credentials.find((item) => item.id === form.replaceId)}
-              saving={upsertCredential.isPending}
-              error={formError}
-              onCancel={() => {
-                setForm(undefined);
-                setFormError(null);
-              }}
-              onSave={saveCredential}
-            />
-          ) : (
-            <Button
-              type="button"
-              size="small"
-              variant="secondary"
-              data-slot="add-credential-toggle"
-              className="self-start"
-              onClick={() => setForm({})}
-            >
-              <Plus aria-hidden="true" className="size-3" />
-              {modelType === "byok_api" ? "Add API key" : "Add custom endpoint"}
-            </Button>
-          )}
-        </>
+        >
+          <span className={MARK_BOX}>
+            <Plus aria-hidden="true" className="size-3.5" />
+          </span>
+          Add provider…
+        </button>
+      </div>
+      {form && (
+        <BotCredentialForm
+          key={form.replaceId ?? "new"}
+          replacing={credentials.find((item) => item.id === form.replaceId)}
+          saving={upsertCredential.isPending}
+          error={formError}
+          onCancel={() => {
+            setForm(undefined);
+            setFormError(null);
+          }}
+          onSave={saveCredential}
+        />
       )}
-
-      <p data-slot="bot-model-footnote" className="m-0 px-1 text-caption text-fg-subtle">
-        Checked on {computerLabel} {readinessCheckedNote(readiness?.checkedAt ?? null, now)}.
+      <p data-slot="bot-model-footnote" className="m-0 px-1 text-label text-fg-subtle">
         Routines use the same model.
       </p>
-    </section>
+    </BotSettingsSection>
   );
 }

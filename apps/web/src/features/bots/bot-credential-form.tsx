@@ -8,7 +8,7 @@ import {
 } from "@sigo/model-access/contract";
 import { useState } from "react";
 
-import { Button } from "../../ui/index.ts";
+import { Button, cn, INSET_GROUP_CLASS } from "../../ui/index.ts";
 
 export type CredentialMode = Extract<ModelAccessMode, "byok_api" | "custom_https">;
 
@@ -32,18 +32,17 @@ const FIELD =
   "h-8 rounded-capsule border-0 bg-fill-regular px-3 text-caption text-fg outline-none placeholder:text-fg-subtle focus-visible:ring-2 focus-visible:ring-line-focus";
 
 /**
- * Add or replace an API key or custom endpoint for the Bot model section. Host daemon verifies it
- * (HTTPS, SSRF guard, and tool-call probe for endpoints) before saving.
+ * Add a provider (an API key, or `Custom endpoint` for an HTTPS endpoint) or replace a saved key for
+ * the Bot model section. Host daemon verifies it (HTTPS, SSRF guard, and tool-call probe for
+ * endpoints) before saving.
  */
 export function BotCredentialForm({
-  mode,
   replacing,
   saving,
   error,
   onCancel,
   onSave,
 }: {
-  mode: CredentialMode;
   /** The saved credential whose key is being replaced, if any. */
   replacing?: ModelCredentialSummary | undefined;
   saving: boolean;
@@ -51,9 +50,10 @@ export function BotCredentialForm({
   onCancel: () => void;
   onSave: (request: UpsertModelCredentialRequest) => void;
 }) {
-  const initialProvider: ByokProviderId =
-    replacing?.provider ?? (mode === "custom_https" ? "custom" : "anthropic");
+  const initialProvider: ByokProviderId = replacing?.provider ?? "anthropic";
   const [provider, setProvider] = useState<ByokProviderId>(initialProvider);
+  const mode: CredentialMode =
+    replacing?.mode === "custom_https" || provider === "custom" ? "custom_https" : "byok_api";
   const [label, setLabel] = useState(replacing?.label ?? "");
   const [apiKey, setApiKey] = useState("");
   const [baseUrl, setBaseUrl] = useState(replacing?.baseUrl ?? "");
@@ -78,7 +78,7 @@ export function BotCredentialForm({
     onSave({
       ...(replacing !== undefined && { id: replacing.id }),
       label: label.trim() || `${PROVIDER_LABELS[provider]} key`,
-      provider: mode === "custom_https" ? "custom" : provider,
+      provider,
       mode,
       apiKey: trimmedKey,
       ...(trimmedUrl ? { baseUrl: trimmedUrl } : {}),
@@ -90,9 +90,9 @@ export function BotCredentialForm({
   return (
     <div
       data-slot="add-credential-form"
-      className="flex flex-col gap-2 rounded-card bg-fill-regular p-3"
+      className={cn(INSET_GROUP_CLASS, "flex flex-col gap-2 p-3")}
     >
-      {mode === "byok_api" && (
+      {!replacing && (
         <label className="flex flex-col gap-1">
           <span className="text-caption text-fg-muted">Provider</span>
           <select
@@ -106,7 +106,7 @@ export function BotCredentialForm({
             }}
             className={FIELD}
           >
-            {BYOK_PROVIDER_IDS.filter((id) => id !== "custom").map((id) => (
+            {BYOK_PROVIDER_IDS.map((id) => (
               <option key={id} value={id}>
                 {PROVIDER_LABELS[id]}
               </option>

@@ -5345,18 +5345,31 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/bots/bot-model-settings.tsx#BotModelSettingsSection"
+        "component": "apps/web/src/features/bots/bot-settings-view.tsx#BotSettingsView"
       },
       "fixture": "e2e:tooling/tests/bot-model-access.spec.ts#readiness follows an external install, a used-up limit, and saved API keys",
-      "status": "partial",
+      "status": "implemented",
       "exceptions": [
         {
           "state": {
             "panel": "settings"
           },
-          "what": "The Bot home panel keeps its avatar header instead of a `Settings` title, and Triggers and automations, Connected services, Delegated-answer level, and Guardrails follow the Bot model section; the board draws only Bot model and Runtime environment.",
-          "reason": "SIGO-637 only rebuilds the Bot model section; the rest of Bot settings predates this board state and is unchanged.",
-          "ticket": "SIGO-637"
+          "what": "Coding plan rows show the coloured AgentMark (Claude Code, Codex, Antigravity) instead of the board's monochrome Anthropic, OpenAI, and Gemini marks.",
+          "reason": "Coding plans are agents; AgentMark is the shared agent identity used in the Inbox and pane headers, so the same agent reads the same everywhere."
+        },
+        {
+          "state": {
+            "panel": "settings"
+          },
+          "what": "API key rows are named by the saved key's label (for example `Anthropic key`) and show a delete button on hover or focus; the chosen key's `Model` is the saved model ID as text, not a menu; `Add provider…` opens the existing inline form (Provider, Label, Model ID, API key; `Custom endpoint` adds Endpoint URL) instead of the DeskAddProvider dialog.",
+          "reason": "Keys still carry a label and one model ID, there is no curated model catalog, and the DeskAddProvider flow (decision 0132) is not built yet; deleting a key must stay reachable without the Manage page."
+        },
+        {
+          "state": {
+            "panel": "settings"
+          },
+          "what": "Connected services reads `Stored encrypted locally.`, Remote MCP servers are listed as rows under the Advanced header row instead of one chevron row with their count, and an expanded connected service shows its access level, `Re-authorize`, and `Disconnect` inline.",
+          "reason": "The wording stays true for where Connections are stored today, and there is no sub-navigation inside the Bot home panel for a connection or server detail page."
         }
       ]
     },
@@ -5382,18 +5395,31 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/bots/bot-model-settings.tsx#BotModelSettingsSection"
+        "component": "apps/web/src/features/bots/bot-settings-view.tsx#BotSettingsView"
       },
       "fixture": "e2e:tooling/tests/bot-model-access.spec.ts#readiness follows an external install, a used-up limit, and saved API keys",
-      "status": "partial",
+      "status": "implemented",
       "exceptions": [
         {
           "state": {
             "panel": "settings"
           },
-          "what": "The Bot home panel keeps its avatar header instead of a `Settings` title, and Triggers and automations, Connected services, Delegated-answer level, and Guardrails follow the Bot model section; the board draws only Bot model and Runtime environment.",
-          "reason": "SIGO-637 only rebuilds the Bot model section; the rest of Bot settings predates this board state and is unchanged.",
-          "ticket": "SIGO-637"
+          "what": "Coding plan rows show the coloured AgentMark (Claude Code, Codex, Antigravity) instead of the board's monochrome Anthropic, OpenAI, and Gemini marks.",
+          "reason": "Coding plans are agents; AgentMark is the shared agent identity used in the Inbox and pane headers, so the same agent reads the same everywhere."
+        },
+        {
+          "state": {
+            "panel": "settings"
+          },
+          "what": "API key rows are named by the saved key's label (for example `Anthropic key`) and show a delete button on hover or focus; the chosen key's `Model` is the saved model ID as text, not a menu; `Add provider…` opens the existing inline form (Provider, Label, Model ID, API key; `Custom endpoint` adds Endpoint URL) instead of the DeskAddProvider dialog.",
+          "reason": "Keys still carry a label and one model ID, there is no curated model catalog, and the DeskAddProvider flow (decision 0132) is not built yet; deleting a key must stay reachable without the Manage page."
+        },
+        {
+          "state": {
+            "panel": "settings"
+          },
+          "what": "Connected services reads `Stored encrypted locally.`, Remote MCP servers are listed as rows under the Advanced header row instead of one chevron row with their count, and an expanded connected service shows its access level, `Re-authorize`, and `Disconnect` inline.",
+          "reason": "The wording stays true for where Connections are stored today, and there is no sub-navigation inside the Bot home panel for a connection or server detail page."
         }
       ]
     },

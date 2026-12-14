@@ -6,7 +6,7 @@ import {
 import { formatTriggerKindLabel } from "@sigo/routines/headless";
 import { X } from "lucide-react";
 
-import { Button, cn } from "../../ui/index.ts";
+import { Button, cn, INSET_GROUP_CLASS } from "../../ui/index.ts";
 import type { RoutineFormState } from "./routine-form.ts";
 
 export function RoutineEditorForm({
@@ -25,7 +25,7 @@ export function RoutineEditorForm({
   return (
     <div
       data-slot="routine-editor-form"
-      className="flex flex-col gap-2.5 rounded-card bg-fill-regular p-3 ring-1 ring-line-hair"
+      className={cn(INSET_GROUP_CLASS, "flex flex-col gap-2.5 p-3")}
     >
       <div className="flex items-center justify-between">
         <span className="text-label font-semibold text-fg">
@@ -55,7 +55,7 @@ export function RoutineEditorForm({
       <div
         role="radiogroup"
         aria-label="Trigger type"
-        className="grid grid-cols-3 gap-1 rounded-capsule bg-surface-card p-0.5 ring-1 ring-line-hair"
+        className="grid grid-cols-3 gap-1 rounded-capsule bg-fill-segment p-0.5"
       >
         {(["schedule", "condition", "webhook"] as const).map((kind) => {
           const active = form.triggerKind === kind;
@@ -83,7 +83,7 @@ export function RoutineEditorForm({
 
       {form.triggerKind === "schedule" && (
         <div className="flex flex-col gap-1.5">
-          <div className="flex gap-1.5">
+          <div className="flex gap-0.5 self-start rounded-capsule bg-fill-segment p-0.5">
             <button
               type="button"
               data-slot="routine-schedule-mode-cron"
@@ -92,7 +92,7 @@ export function RoutineEditorForm({
                 "h-6 cursor-pointer rounded-capsule border-0 px-2.5 text-caption",
                 form.scheduleKind === "cron"
                   ? "bg-fill-segment-on font-semibold text-fg"
-                  : "bg-surface-card text-fg-muted",
+                  : "bg-transparent text-fg-muted",
               )}
             >
               Cron
@@ -105,7 +105,7 @@ export function RoutineEditorForm({
                 "h-6 cursor-pointer rounded-capsule border-0 px-2.5 text-caption",
                 form.scheduleKind === "interval"
                   ? "bg-fill-segment-on font-semibold text-fg"
-                  : "bg-surface-card text-fg-muted",
+                  : "bg-transparent text-fg-muted",
               )}
             >
               Interval
@@ -138,7 +138,7 @@ export function RoutineEditorForm({
 
       {form.triggerKind === "condition" && (
         <div className="flex flex-col gap-1.5">
-          <div className="flex gap-1.5">
+          <div className="flex gap-0.5 self-start rounded-capsule bg-fill-segment p-0.5">
             <button
               type="button"
               data-slot="routine-condition-source-repo"
@@ -147,7 +147,7 @@ export function RoutineEditorForm({
                 "h-6 cursor-pointer rounded-capsule border-0 px-2.5 text-caption",
                 form.conditionSourceKind === "repository"
                   ? "bg-fill-segment-on font-semibold text-fg"
-                  : "bg-surface-card text-fg-muted",
+                  : "bg-transparent text-fg-muted",
               )}
             >
               Repository
@@ -160,7 +160,7 @@ export function RoutineEditorForm({
                 "h-6 cursor-pointer rounded-capsule border-0 px-2.5 text-caption",
                 form.conditionSourceKind === "connector"
                   ? "bg-fill-segment-on font-semibold text-fg"
-                  : "bg-surface-card text-fg-muted",
+                  : "bg-transparent text-fg-muted",
               )}
             >
               Connected service

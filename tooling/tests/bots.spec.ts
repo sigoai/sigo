@@ -343,11 +343,11 @@ test.describe("Bots (SIGO-370)", () => {
       await setTheme(pageA, "dark");
       await capturePair(pageA, "DeskBotNew__firstMessage");
 
-      // Clicking "View" on the guardrails line opens Bot Home directly in Settings showing Guardrails.
+      // Clicking "View" on the guardrails line opens Bot Home directly in Settings with the Guardrails row.
       await guardrailsLine.getByRole("button", { name: "View" }).click();
       const initialHomePanel = pageA.locator('[data-slot="bot-home-panel"]');
       await expect(initialHomePanel).toBeVisible();
-      await expect(initialHomePanel.getByRole("region", { name: "Guardrails" })).toBeVisible();
+      await expect(initialHomePanel.locator('[data-slot="bot-guardrails-toggle"]')).toBeVisible();
       await initialHomePanel.getByRole("button", { name: "Collapse home" }).click();
       await expect(initialHomePanel).toBeHidden();
 
@@ -471,7 +471,8 @@ test.describe("Bots (SIGO-370)", () => {
       await pageA.locator('[data-slot="bot-header-capsule"]').click();
       await expect(homePanel).toBeVisible();
       await homePanel.getByRole("button", { name: "Bot settings" }).click();
-      await homePanel.locator('[data-slot="bot-pause-button"]').click();
+      await homePanel.getByRole("button", { name: /^More actions for / }).click();
+      await pageA.locator('[data-slot="bot-pause-button"]').click();
       await expect(pageA.getByText("PR Shipper is paused")).toBeVisible({ timeout: 10_000 });
       // Currently open paused Bot is NOT folded into "Paused 1".
       await expect(botRowA).toBeVisible();
@@ -505,7 +506,8 @@ test.describe("Bots (SIGO-370)", () => {
       await pageA.locator('[data-slot="bot-header-capsule"]').click();
       await expect(homePanel).toBeVisible();
       await homePanel.getByRole("button", { name: "Bot settings" }).click();
-      await homePanel.locator('[data-slot="bot-delete-button"]').click();
+      await homePanel.getByRole("button", { name: /^More actions for / }).click();
+      await pageA.locator('[data-slot="bot-delete-button"]').click();
       const confirmDialog = pageA.getByRole("alertdialog");
       await expect(confirmDialog).toBeVisible();
       await confirmDialog.getByRole("button", { name: "Delete Bot" }).click();

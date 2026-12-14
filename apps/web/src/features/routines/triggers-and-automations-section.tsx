@@ -1,7 +1,20 @@
-import { BellOff, Check, Copy, Plus, X } from "lucide-react";
+import { Check, Copy, X } from "lucide-react";
 import { useState } from "react";
 
-import { Button, cn, toast } from "../../ui/index.ts";
+import {
+  Button,
+  cn,
+  INSET_GROUP_CLASS,
+  INSET_GROUP_DIVIDER_CLASS,
+  Switch,
+  toast,
+} from "../../ui/index.ts";
+import {
+  BOT_SETTINGS_ROW_CLASS,
+  BOT_SETTINGS_TEXT_ACTION_CLASS,
+  BotSettingsRowText,
+  BotSettingsSection,
+} from "../bots/bot-settings-section.tsx";
 import { RoutineEditorForm } from "./routine-editor.tsx";
 import {
   buildTriggerFromForm,
@@ -20,9 +33,11 @@ import { useBotRoutines } from "./routines-api.ts";
 export function TriggersAndAutomationsSection({
   environmentId,
   botId,
+  botName,
 }: {
   readonly environmentId: string;
   readonly botId: string;
+  readonly botName: string;
 }) {
   const { data, isLoading, create, update, toggle, remove, setMuted } = useBotRoutines(
     environmentId,
@@ -35,14 +50,14 @@ export function TriggersAndAutomationsSection({
   } | null>(null);
   const [copiedUrl, setCopiedUrl] = useState(false);
 
+  const description = `Wake ${botName} on a schedule, condition, or webhook.`;
   if (isLoading || !data) {
     return (
-      <section aria-label="Triggers and automations" className="flex flex-col gap-1.5">
-        <h3 className="m-0 px-1 text-body font-bold text-fg">Triggers and automations</h3>
-        <div className="rounded-card bg-fill-regular px-3 py-2.5 text-body-sm text-fg-subtle">
+      <BotSettingsSection label="Triggers and automations" description={description}>
+        <div className={cn(INSET_GROUP_CLASS, BOT_SETTINGS_ROW_CLASS, "text-fg-subtle")}>
           Loading routines…
         </div>
-      </section>
+      </BotSettingsSection>
     );
   }
 
@@ -132,25 +147,25 @@ export function TriggersAndAutomationsSection({
     );
   }
 
-  return (
-    <section
-      aria-label="Triggers and automations"
-      data-slot="bot-triggers-and-automations"
-      className="flex flex-col gap-2"
+  const addRoutineButton = (
+    <button
+      type="button"
+      data-slot="routine-add-button"
+      aria-expanded={form?.mode === "create"}
+      onClick={() => setForm(form ? null : defaultFormState())}
+      className={BOT_SETTINGS_TEXT_ACTION_CLASS}
     >
-      <div className="flex items-center justify-between px-1">
-        <h3 className="m-0 text-body font-bold text-fg">Triggers and automations</h3>
-        <button
-          type="button"
-          data-slot="routine-add-button"
-          onClick={() => setForm(form ? null : defaultFormState())}
-          className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-capsule border-0 bg-fill-regular px-2 text-caption font-medium text-fg hover:bg-fill-hover"
-        >
-          <Plus aria-hidden="true" className="size-3" />
-          <span>Add routine</span>
-        </button>
-      </div>
+      Add routine
+    </button>
+  );
 
+  return (
+    <BotSettingsSection
+      label="Triggers and automations"
+      data-slot="bot-triggers-and-automations"
+      description={description}
+      action={routines.length > 0 ? addRoutineButton : undefined}
+    >
       {/* One-time Webhook URL reveal banner (never shown again after dismissal or reload) */}
       {oneTimeUrl && (
         <div
@@ -207,34 +222,6 @@ export function TriggersAndAutomationsSection({
         </div>
       )}
 
-      {/* Per-Bot push notification mute (suppresses alerts without suppressing conversation runs) */}
-      <div className="flex items-center justify-between gap-2 rounded-card bg-fill-regular px-3 py-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <BellOff aria-hidden="true" className="size-3.5 flex-none text-fg-muted" />
-          <div className="flex min-w-0 flex-col">
-            <span className="text-body-sm font-medium text-fg">Mute routine notifications</span>
-            <span className="text-caption text-fg-subtle">
-              Silences push alerts; outputs still appear in conversation
-            </span>
-          </div>
-        </div>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={muted}
-          aria-label="Mute routine notifications"
-          data-slot="routine-bot-mute-switch"
-          disabled={setMuted.isPending}
-          onClick={() => setMuted.mutate(!muted)}
-          className={cn(
-            "inline-flex h-6 cursor-pointer items-center rounded-capsule border-0 px-2.5 text-caption font-medium ring-1 ring-line-hair transition-colors disabled:opacity-50",
-            muted ? "bg-fill-strong text-fg" : "bg-surface-popover text-fg-muted hover:text-fg",
-          )}
-        >
-          {muted ? "Muted" : "On"}
-        </button>
-      </div>
-
       {form && (
         <RoutineEditorForm
           form={form}
@@ -245,29 +232,47 @@ export function TriggersAndAutomationsSection({
         />
       )}
 
-      <RoutineList
-        routines={routines}
-        togglePending={toggle.isPending}
-        removePending={remove.isPending}
-        onToggle={(routine) =>
-          toggle.mutate({
-            routineId: routine.id,
-            enabled: !routine.enabled,
-            expectedVersion: routine.version,
-          })
-        }
-        onEdit={(routine) => setForm(formStateFromRoutine(routine))}
-        onDelete={(routine) =>
-          remove.mutate(
-            { routineId: routine.id, expectedVersion: routine.version },
-            {
-              onSuccess() {
-                toast.success(`Deleted routine "${routine.name}".`);
+      <div className={INSET_GROUP_CLASS}>
+        <RoutineList
+          routines={routines}
+          emptyAction={addRoutineButton}
+          togglePending={toggle.isPending}
+          removePending={remove.isPending}
+          onToggle={(routine, enabled) =>
+            toggle.mutate({
+              routineId: routine.id,
+              enabled,
+              expectedVersion: routine.version,
+            })
+          }
+          onEdit={(routine) => setForm(formStateFromRoutine(routine))}
+          onDelete={(routine) =>
+            remove.mutate(
+              { routineId: routine.id, expectedVersion: routine.version },
+              {
+                onSuccess() {
+                  toast.success(`Deleted routine "${routine.name}".`);
+                },
               },
-            },
-          )
-        }
-      />
-    </section>
+            )
+          }
+        />
+        {/* Per-Bot push notification mute (suppresses alerts without suppressing conversation runs) */}
+        <div className={cn(BOT_SETTINGS_ROW_CLASS, INSET_GROUP_DIVIDER_CLASS)}>
+          <BotSettingsRowText
+            title="Mute routine notifications"
+            sub="Results still appear in the conversation"
+          />
+          <Switch
+            aria-label="Mute routine notifications"
+            data-slot="routine-bot-mute-switch"
+            size="md"
+            checked={muted}
+            disabled={setMuted.isPending}
+            onCheckedChange={(next) => setMuted.mutate(next)}
+          />
+        </div>
+      </div>
+    </BotSettingsSection>
   );
 }
