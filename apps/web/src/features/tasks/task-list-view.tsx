@@ -1,26 +1,29 @@
 import {
   TASK_PRIORITY_LABELS,
-  type TaskCategoryGroup,
   type TaskListFilters,
   type TaskListScope,
   type TaskPriority,
   type TaskRow,
   type TaskStatusCategory,
-  type TaskStatusRow,
 } from "@sigo/tasks/contract";
 import { useFilteredWorkspaceTasks, useWorkspaceTasks } from "@sigo/tasks/headless";
 import { sortWorkspaceProjects, type WorkspaceProject } from "@sigo/workspaces/contract";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ChevronDown, ChevronRight } from "lucide-react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-import { cn } from "../../ui/index.ts";
 import {
   isActiveProject,
   useWorkspaceProjects,
 } from "../workspaces/projects/workspace-projects.ts";
 import { ProjectTaskKanban } from "./project-task-kanban.tsx";
 import { formatShortDueDate, TaskStatusGlyph } from "./task-glyphs.tsx";
+import { TaskListEmptyState, TaskListFirstLoad } from "./task-list-first-load.tsx";
+import {
+  buildFallbackVirtualRows,
+  formatTaskRefForToast,
+  itemRowHeight,
+} from "./task-list-items.ts";
 import { TaskListRow, type ActiveRowPickerKind } from "./task-list-row.tsx";
 import {
   hasActiveTaskFilters,
@@ -29,135 +32,15 @@ import {
   type TaskLayout,
 } from "./task-list-toolbar.tsx";
 import { TaskProjectLabel } from "./task-project-picker.tsx";
-import { isEditableShortcutTarget, isTaskComposingKey } from "./task-undo-stack.ts";
 import { TaskUndoToast } from "./task-undo-toast.tsx";
+import { useTaskListKeyboard } from "./use-task-list-keyboard.ts";
+import { useTaskListRows } from "./use-task-list-rows.ts";
 import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
 // Virtualized Workspace Task list matching DeskTaskList (Decisions 0071, 0072, 0073, 0124; SIGO-653).
 // Renders category groups (Started -> Unstarted -> Backlog) and folded Completed / Canceled rows,
 // My tasks / All tasks switch, 4 filters, keyboard navigation + S/P/A/Shift+D/C/Cmd+Z shortcuts,
 // first-load progress bar (zero spinners), empty state, and floating Undo / rejection toast.
-
-type VirtualListItem =
-  | {
-      readonly kind: "open-header";
-      readonly group: TaskCategoryGroup;
-      readonly status?: TaskStatusRow;
-    }
-  | {
-      readonly kind: "closed-header";
-      readonly group: TaskCategoryGroup;
-      readonly expanded: boolean;
-    }
-  | {
-      readonly kind: "project-header";
-      readonly project: WorkspaceProject | undefined;
-      readonly count: number;
-    }
-  | { readonly kind: "task"; readonly task: TaskRow };
-
-const FIRST_LOAD_SKELETON_WIDTHS = [
-  "w-3/5",
-  "w-1/2",
-  "w-2/3",
-  "w-2/5",
-  "w-7/12",
-  "w-5/12",
-] as const;
-
-function flattenGroups(
-  groups: readonly TaskCategoryGroup[],
-  expandedClosed: ReadonlySet<TaskStatusCategory>,
-  statuses?: readonly TaskStatusRow[],
-): VirtualListItem[] {
-  const items: VirtualListItem[] = [];
-  for (const group of groups) {
-    if (group.isClosed) {
-      const expanded = expandedClosed.has(group.category);
-      items.push({ kind: "closed-header", group, expanded });
-      if (expanded) {
-        for (const task of group.tasks) {
-          items.push({ kind: "task", task });
-        }
-      }
-    } else if (statuses) {
-      for (const status of statuses) {
-        if (status.category !== group.category) continue;
-        const matching = group.tasks.filter((task) => task.statusId === status.id);
-        if (matching.length === 0) continue;
-        items.push({
-          kind: "open-header",
-          status,
-          group: { ...group, label: status.name, tasks: matching, count: matching.length },
-        });
-        for (const task of matching) items.push({ kind: "task", task });
-      }
-      const unknown = group.tasks.filter(
-        (task) => !statuses.some(({ id }) => id === task.statusId),
-      );
-      if (unknown.length > 0) {
-        items.push({
-          kind: "open-header",
-          group: { ...group, tasks: unknown, count: unknown.length },
-        });
-        for (const task of unknown) items.push({ kind: "task", task });
-      }
-    } else {
-      items.push({ kind: "open-header", group });
-      for (const task of group.tasks) {
-        items.push({ kind: "task", task });
-      }
-    }
-  }
-  return items;
-}
-
-function flattenProjects(
-  groups: readonly TaskCategoryGroup[],
-  projects: ReadonlyMap<string, WorkspaceProject>,
-): VirtualListItem[] {
-  const grouped = new Map<string | null, TaskRow[]>();
-  for (const { tasks } of groups) {
-    for (const task of tasks) {
-      const id = task.projectId !== null && projects.has(task.projectId) ? task.projectId : null;
-      const group = grouped.get(id);
-      if (group) group.push(task);
-      else grouped.set(id, [task]);
-    }
-  }
-  const items: VirtualListItem[] = [];
-  for (const [id, project] of [...projects, [null, undefined]] as const) {
-    const tasks = grouped.get(id);
-    if (!tasks) continue;
-    items.push({ kind: "project-header", project, count: tasks.length });
-    for (const task of tasks) items.push({ kind: "task", task });
-  }
-  return items;
-}
-
-function itemRowHeight(item: VirtualListItem | undefined): number {
-  if (!item) return 36;
-  if (item.kind === "open-header" || item.kind === "project-header") return 42;
-  if (item.kind === "closed-header") return 38;
-  return 36;
-}
-
-function buildFallbackVirtualRows(items: readonly VirtualListItem[], limit: number) {
-  const rows: { readonly key: number; readonly index: number; readonly start: number }[] = [];
-  let offset = 0;
-  const count = Math.min(items.length, limit);
-  for (let index = 0; index < count; index += 1) {
-    rows.push({ key: index, index, start: offset });
-    offset += itemRowHeight(items[index]);
-  }
-  return { rows, totalHeight: offset };
-}
-
-function formatTaskRefForToast(task: TaskRow, workspaceKey: string): string {
-  if (task.identifier) return task.identifier;
-  if (task.number !== null) return `${workspaceKey}-${String(task.number)}`;
-  return task.title;
-}
 
 export interface TaskListViewProps {
   readonly onOpenTask: (task: TaskRow) => void;
@@ -180,54 +63,7 @@ export function TaskListView(props: TaskListViewProps) {
   // First-load progress state: shown ONLY on first open of a Workspace on this device with an empty replica.
   // Returned BEFORE subscribing to `useFilteredWorkspaceTasks` so 10,000-Task snapshot streaming never sorts on progress ticks.
   if (isFirstLoad) {
-    const loaded = loadProgress?.loaded ?? 0;
-    const total = loadProgress?.total ?? 0;
-    const percent = total > 0 ? Math.min(100, Math.round((loaded / total) * 100)) : 12;
-    const countCopy =
-      total > 0
-        ? `${loaded.toLocaleString("en-US")} of ${total.toLocaleString("en-US")} Tasks`
-        : "Preparing local copy";
-
-    return (
-      <section
-        aria-label="Getting Tasks ready"
-        aria-busy="true"
-        className="flex min-h-0 w-full flex-1 flex-col gap-3.5 px-4 pt-4 pb-5"
-      >
-        <div
-          role="progressbar"
-          aria-label="Tasks downloaded to this device"
-          aria-valuemin={0}
-          aria-valuemax={total > 0 ? total : 100}
-          aria-valuenow={total > 0 ? loaded : percent}
-          className="flex flex-col gap-2 pb-1.5"
-        >
-          <div className="flex items-baseline gap-2 text-body">
-            <span className="font-medium text-fg">
-              Getting {workspace.name} ready on this device
-            </span>
-            <span className="flex-1" />
-            <span className="text-label text-fg-subtle tabular-nums">{countCopy}</span>
-          </div>
-          <span
-            aria-hidden="true"
-            className="block h-1 overflow-hidden rounded-capsule bg-fill-regular"
-          >
-            <span
-              className="block h-full rounded-capsule bg-accent transition-[width] duration-150"
-              style={{ width: `${String(percent)}%` }}
-            />
-          </span>
-        </div>
-        {FIRST_LOAD_SKELETON_WIDTHS.map((widthClass) => (
-          <div key={widthClass} className="flex items-center gap-2.5">
-            <span className="size-3.5 flex-none rounded-capsule bg-fill-regular" />
-            <span className="h-2.5 w-11 flex-none rounded-capsule bg-fill-regular" />
-            <span className={cn("h-2.5 rounded-capsule bg-fill-regular", widthClass)} />
-          </div>
-        ))}
-      </section>
-    );
+    return <TaskListFirstLoad workspaceName={workspace.name} loadProgress={loadProgress} />;
   }
 
   return <TaskListLoaded {...props} />;
@@ -303,40 +139,18 @@ function TaskListLoaded({
     now,
   });
 
-  const statusById = new Map<string, TaskStatusRow>();
-  for (const status of filtered.statuses) {
-    statusById.set(status.id, status);
-  }
-  const memberNameById = new Map<string, string>();
-  for (const member of members) {
-    memberNameById.set(member.accountId, member.name);
-  }
-
-  const flatItems =
-    grouping === "project" && !isProjectList
-      ? flattenProjects(filtered.groups, projectsById)
-      : flattenGroups(
-          filtered.groups,
-          expandedClosed,
-          isProjectList ? filtered.statuses : undefined,
-        );
-  const visibleTaskIds: string[] = [];
-  const visibleTaskIdSet = new Set<string>();
-  for (const item of flatItems) {
-    if (item.kind === "task") {
-      visibleTaskIds.push(item.task.id);
-      visibleTaskIdSet.add(item.task.id);
-    }
-  }
-
-  const activeTaskId =
-    selectedTaskId && visibleTaskIdSet.has(selectedTaskId)
-      ? selectedTaskId
-      : (visibleTaskIds[0] ?? null);
-
-  const openTaskCount = filtered.groups
-    .filter((group) => !group.isClosed)
-    .reduce((sum, group) => sum + group.count, 0);
+  const statusById = new Map(filtered.statuses.map((status) => [status.id, status]));
+  const { flatItems, visibleTaskIds, activeTaskId, memberNameById, openTaskCount } =
+    useTaskListRows({
+      groups: filtered.groups,
+      statuses: filtered.statuses,
+      grouping,
+      isProjectList,
+      expandedClosed,
+      projectsById,
+      selectedTaskId,
+      members,
+    });
 
   const scrollRef = useRef<HTMLDivElement>(null);
   // oxlint-disable-next-line react-hooks-js/incompatible-library, react/incompatible-library -- TanStack Virtual useVirtualizer returns non-memoizable helpers and is not passed to memoized children
@@ -357,122 +171,22 @@ function TaskListLoaded({
     }
   }
 
-  const handleWindowKeyDown = useEffectEvent((event: KeyboardEvent) => {
-    if (isTaskComposingKey(event) || event.defaultPrevented) return;
-    if (newTaskOpen) return;
-    if (isEditableShortcutTarget(event.target)) return;
-    if (event.target instanceof Element && event.target.closest('[role="dialog"], [role="menu"]')) {
-      return;
-    }
-
-    const key = event.key;
-    const lower = key.toLowerCase();
-    const hasModifier = event.metaKey || event.ctrlKey || event.altKey;
-
-    // `C`: open New Task dialog anywhere in a Workspace (non-Guest).
-    if (!hasModifier && !event.shiftKey && lower === "c") {
-      if (!canMutate) return;
-      event.preventDefault();
-      openNewTask(undefined, projectId);
-      return;
-    }
-
-    if (isProjectList && layout === "kanban" && !(event.metaKey || event.ctrlKey)) return;
-
-    // List navigation (`ArrowDown`/`J`, `ArrowUp`/`K`, `Enter`).
-    if (!hasModifier && !event.shiftKey && (key === "ArrowDown" || lower === "j")) {
-      if (visibleTaskIds.length === 0) return;
-      event.preventDefault();
-      const currentIdx = activeTaskId ? visibleTaskIds.indexOf(activeTaskId) : -1;
-      const nextId = visibleTaskIds[Math.min(visibleTaskIds.length - 1, currentIdx + 1)];
-      if (nextId) {
-        setSelectedTaskId(nextId);
-        scrollToTask(nextId);
-      }
-      return;
-    }
-
-    if (!hasModifier && !event.shiftKey && (key === "ArrowUp" || lower === "k")) {
-      if (visibleTaskIds.length === 0) return;
-      event.preventDefault();
-      const currentIdx = activeTaskId ? visibleTaskIds.indexOf(activeTaskId) : 0;
-      const prevId = visibleTaskIds[Math.max(0, currentIdx - 1)];
-      if (prevId) {
-        setSelectedTaskId(prevId);
-        scrollToTask(prevId);
-      }
-      return;
-    }
-
-    if (!hasModifier && !event.shiftKey && key === "Enter" && activeTaskId) {
-      if (event.target instanceof HTMLButtonElement || event.target instanceof HTMLAnchorElement) {
-        return;
-      }
-      const task = flatItems.find(
-        (item): item is Extract<VirtualListItem, { kind: "task" }> =>
-          item.kind === "task" && item.task.id === activeTaskId,
-      )?.task;
-      if (task) {
-        event.preventDefault();
-        onOpenTask(task);
-      }
-      return;
-    }
-
-    if (!canMutate || !activeTaskId) return;
-
-    // Single-key row property shortcuts (`S`, `P`, `A`, `Shift D`) and Delete (`Meta+Backspace`).
-    if (!hasModifier && !event.shiftKey && lower === "s") {
-      event.preventDefault();
-      setSelectedTaskId(activeTaskId);
-      scrollToTask(activeTaskId);
-      setActivePicker({ taskId: activeTaskId, kind: "status" });
-      return;
-    }
-    if (!hasModifier && !event.shiftKey && lower === "p") {
-      event.preventDefault();
-      setSelectedTaskId(activeTaskId);
-      scrollToTask(activeTaskId);
-      setActivePicker({ taskId: activeTaskId, kind: "priority" });
-      return;
-    }
-    if (!hasModifier && !event.shiftKey && lower === "a") {
-      event.preventDefault();
-      setSelectedTaskId(activeTaskId);
-      scrollToTask(activeTaskId);
-      setActivePicker({ taskId: activeTaskId, kind: "owner" });
-      return;
-    }
-    if (!hasModifier && event.shiftKey && lower === "d") {
-      event.preventDefault();
-      setSelectedTaskId(activeTaskId);
-      scrollToTask(activeTaskId);
-      setActivePicker({ taskId: activeTaskId, kind: "dueDate" });
-      return;
-    }
-    if (
-      (event.metaKey || event.ctrlKey) &&
-      !event.altKey &&
-      !event.shiftKey &&
-      key === "Backspace"
-    ) {
-      const task = flatItems.find(
-        (item): item is Extract<VirtualListItem, { kind: "task" }> =>
-          item.kind === "task" && item.task.id === activeTaskId,
-      )?.task;
-      if (task) {
-        event.preventDefault();
-        setActivePicker(null);
-        deleteTask(task);
-      }
-    }
+  useTaskListKeyboard({
+    canMutate,
+    newTaskOpen,
+    isProjectList,
+    layout,
+    projectId,
+    flatItems,
+    visibleTaskIds,
+    activeTaskId,
+    onOpenTask,
+    openNewTask,
+    deleteTask,
+    setSelectedTaskId,
+    setActivePicker,
+    scrollToTask,
   });
-
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    window.addEventListener("keydown", handleWindowKeyDown);
-    return () => window.removeEventListener("keydown", handleWindowKeyDown);
-  }, []);
 
   function toggleClosedGroup(category: TaskStatusCategory) {
     setExpandedClosed((current) => {
@@ -606,35 +320,13 @@ function TaskListLoaded({
           onChangeStatus={handleChangeStatus}
         />
       ) : flatItems.length === 0 ? (
-        <section
-          aria-label="No matching Tasks"
-          className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-10 pb-16 text-center"
-        >
-          <p className="m-0 text-body font-medium text-fg">
-            {isProjectList && !hasFilters
-              ? "No Tasks in this Project yet"
-              : effectiveScope === "mine" && !hasFilters
-                ? "No Tasks assigned to you yet"
-                : "No Tasks match these filters"}
-          </p>
-          {hasFilters ? (
-            <button
-              type="button"
-              onClick={() => changeFilters({})}
-              className="h-7.5 cursor-pointer rounded-capsule border-0 bg-fill-regular px-3.5 text-label font-medium text-fg hover:bg-fill-strong"
-            >
-              Clear filters
-            </button>
-          ) : effectiveScope === "mine" ? (
-            <button
-              type="button"
-              onClick={() => setScope("all")}
-              className="h-7.5 cursor-pointer rounded-capsule border-0 bg-fill-regular px-3.5 text-label font-medium text-fg hover:bg-fill-strong"
-            >
-              Show all tasks
-            </button>
-          ) : null}
-        </section>
+        <TaskListEmptyState
+          isProjectList={isProjectList}
+          hasFilters={hasFilters}
+          scope={effectiveScope}
+          onClearFilters={() => changeFilters({})}
+          onShowAll={() => setScope("all")}
+        />
       ) : (
         <section
           ref={scrollRef}

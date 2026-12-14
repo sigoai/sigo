@@ -1,0 +1,282 @@
+// Shared client collaboration types, websocket token helpers, and awareness schemas.
+import * as awarenessProtocol from "y-protocols/awareness";
+import * as Y from "yjs";
+import { z } from "zod";
+
+import type { CollabPersistencePort } from "./client-persistence.ts";
+import { collabWireMessageSchema, type CollabErrorCode } from "./schema.ts";
+
+export const MESSAGE_SYNC = 0;
+export const MESSAGE_AWARENESS = 1;
+export const YPS_CUSTOM_PREFIX = "__YPS:";
+export const LOCAL_ORIGIN = "sigo-collab-local";
+export const REMOTE_ORIGIN = "sigo-collab-remote";
+export const IDB_ORIGIN = "sigo-collab-idb";
+
+export type CollabConnectionStatus =
+  | "connecting"
+  | "connected"
+  | "synced"
+  | "offline"
+  | "disconnected"
+  | "revoked"
+  | "closed";
+
+export interface CollabAwarenessUser {
+  readonly name: string;
+  readonly color?: string | undefined;
+  readonly accountId?: string | undefined;
+}
+
+export interface CollabCursorSelection {
+  readonly anchor: number;
+  readonly head: number;
+}
+
+export interface CollabRemotePresence {
+  readonly clientId: number;
+  readonly user: CollabAwarenessUser | null;
+  readonly cursor: CollabCursorSelection | null;
+  readonly raw: Readonly<Record<string, unknown>>;
+}
+
+export interface CollabSessionError {
+  readonly code: CollabErrorCode;
+  readonly message: string;
+  readonly maxBytes?: number | undefined;
+  readonly actualBytes?: number | undefined;
+}
+
+export interface CollabWebSocket {
+  readonly readyState: number;
+  send(data: string | ArrayBuffer | ArrayBufferView): void;
+  close(code?: number, reason?: string): void;
+  addEventListener(
+    type: "open" | "message" | "close" | "error",
+    listener: (event: { data?: unknown; code?: number; reason?: string }) => void,
+  ): void;
+}
+
+export type CollabConnectWebSocket = (
+  wsUrl: string,
+  protocols: readonly string[],
+  headers: Readonly<Record<string, string>>,
+) => Promise<CollabWebSocket>;
+
+export interface OpenCollabDocumentOptions {
+  readonly workspaceId: string;
+  readonly roomId: string;
+  readonly serviceOrigin: string;
+  readonly getToken: () => string | null | Promise<string | null>;
+  readonly field?: string | undefined;
+  readonly user?: CollabAwarenessUser | undefined;
+  readonly online?: boolean | undefined;
+  readonly persistence?: CollabPersistencePort | false | undefined;
+  readonly connectWebSocket?: CollabConnectWebSocket | undefined;
+  readonly reconnect?:
+    | {
+        readonly initialDelayMs?: number | undefined;
+        readonly maxDelayMs?: number | undefined;
+      }
+    | false
+    | undefined;
+  readonly onStatusChange?: ((status: CollabConnectionStatus) => void) | undefined;
+  readonly onError?: ((error: CollabSessionError) => void) | undefined;
+  readonly onReadOnlyChange?: ((readOnly: boolean) => void) | undefined;
+  readonly onRevoked?: ((reason: string) => void) | undefined;
+}
+
+export interface CollabCaretProvider {
+  readonly awareness: awarenessProtocol.Awareness;
+}
+
+export interface CollabDocumentSession {
+  readonly workspaceId: string;
+  readonly roomId: string;
+  /** Live Yjs document handle for Tiptap `Collaboration.configure({ document })`. */
+  readonly document: Y.Doc;
+  /** Live Yjs Awareness handle for cursors, selections, and member names. */
+  readonly awareness: awarenessProtocol.Awareness;
+  /** Drop-in `provider` object for Tiptap `CollaborationCaret.configure({ provider })`. */
+  readonly caretProvider: CollabCaretProvider;
+  /** Resolves once locally persisted IndexedDB state has loaded into `document`. */
+  readonly localReady: Promise<void>;
+  /** Resolves on the first completed server sync exchange (or rejects if closed/revoked first). */
+  readonly synced: Promise<void>;
+  getStatus(): CollabConnectionStatus;
+  isReadOnly(): boolean;
+  subscribe(listener: () => void): () => void;
+  subscribeAwareness(listener: () => void): () => void;
+  getMarkdown(): string;
+  /** Applies a full markdown replacement as a local Yjs change (never used for initial server seeding). */
+  setMarkdown(markdown: string): void;
+  /** Appends a paragraph node as a local Yjs change (preserves concurrent sibling edits). */
+  appendParagraph(text: string): void;
+  /** Appends text to the end of the last paragraph (or creates a paragraph) as a local Yjs change. */
+  insertTextAtEnd(text: string): void;
+  getStateByteLength(): number;
+  setLocalUser(user: CollabAwarenessUser): void;
+  setLocalSelection(selection: CollabCursorSelection | null): void;
+  getRemoteStates(): readonly CollabRemotePresence[];
+  undo(): boolean;
+  redo(): boolean;
+  canUndo(): boolean;
+  canRedo(): boolean;
+  connect(): void;
+  disconnect(): void;
+  setOnline(online: boolean): void;
+  flushPersistence(): Promise<void>;
+  destroy(): Promise<void>;
+}
+
+const awarenessUserSchema = z.object({
+  name: z.string(),
+  color: z.string().optional(),
+  accountId: z.string().optional(),
+});
+
+const awarenessCursorSchema = z.object({
+  anchor: z.number(),
+  head: z.number(),
+});
+
+const SAFE_WS_SUBPROTOCOL_TOKEN = /^[A-Za-z0-9._-]+$/;
+const B64U_TOKEN_PREFIX = "b64u.";
+
+export function encodeWebSocketSubprotocolToken(token: string): string {
+  if (SAFE_WS_SUBPROTOCOL_TOKEN.test(token) && !token.startsWith(B64U_TOKEN_PREFIX)) {
+    return token;
+  }
+  const bytes = new TextEncoder().encode(token);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]!);
+  }
+  const base64url = btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+  return `${B64U_TOKEN_PREFIX}${base64url}`;
+}
+
+export function toWebSocketOrigin(serviceOrigin: string): string {
+  const url = new URL(serviceOrigin);
+  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+  return url.origin;
+}
+
+export function defaultConnectWebSocket(
+  wsUrl: string,
+  protocols: readonly string[],
+): Promise<CollabWebSocket> {
+  return new Promise<CollabWebSocket>((resolve, reject) => {
+    const ws = new WebSocket(wsUrl, [...protocols]);
+    ws.binaryType = "arraybuffer";
+    const onOpen = () => {
+      cleanup();
+      resolve({
+        get readyState() {
+          return ws.readyState;
+        },
+        send(data) {
+          if (typeof data === "string" || data instanceof ArrayBuffer) {
+            ws.send(data);
+            return;
+          }
+          const copy = new Uint8Array(data.byteLength);
+          copy.set(new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
+          ws.send(copy);
+        },
+        close(code, reason) {
+          ws.close(code, reason);
+        },
+        addEventListener(type, listener) {
+          if (type === "message") {
+            ws.addEventListener("message", (event) => listener({ data: event.data }));
+          } else if (type === "close") {
+            ws.addEventListener("close", (event) =>
+              listener({ code: event.code, reason: event.reason }),
+            );
+          } else if (type === "error") {
+            ws.addEventListener("error", () => listener({}));
+          } else {
+            ws.addEventListener("open", () => listener({}));
+          }
+        },
+      });
+    };
+    const onError = () => {
+      cleanup();
+      reject(new Error("CollabRoom WebSocket connection failed."));
+    };
+    const onClose = (event: CloseEvent) => {
+      cleanup();
+      reject(new Error(`CollabRoom WebSocket closed during handshake (${String(event.code)}).`));
+    };
+    const cleanup = () => {
+      ws.removeEventListener("open", onOpen);
+      ws.removeEventListener("error", onError);
+      ws.removeEventListener("close", onClose);
+    };
+    ws.addEventListener("open", onOpen);
+    ws.addEventListener("error", onError);
+    ws.addEventListener("close", onClose);
+  });
+}
+
+export function messageToBytes(raw: unknown): Uint8Array | null {
+  if (raw instanceof Uint8Array) return raw;
+  if (raw instanceof ArrayBuffer) return new Uint8Array(raw);
+  if (ArrayBuffer.isView(raw)) {
+    return new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+  }
+  return null;
+}
+
+/** Read remote awareness states with validated user and cursor fields. */
+export function readRemotePresences(
+  awareness: awarenessProtocol.Awareness,
+  localClientId: number,
+): CollabRemotePresence[] {
+  const result: CollabRemotePresence[] = [];
+  for (const [clientId, rawState] of awareness.getStates()) {
+    if (clientId === localClientId) continue;
+    if (typeof rawState !== "object" || rawState === null) continue;
+    const record = rawState as Record<string, unknown>;
+    const parsedUser = awarenessUserSchema.safeParse(record["user"]);
+    const parsedCursor = awarenessCursorSchema.safeParse(record["cursor"]);
+    result.push({
+      clientId,
+      user: parsedUser.success ? parsedUser.data : null,
+      cursor: parsedCursor.success ? parsedCursor.data : null,
+      raw: record,
+    });
+  }
+  return result;
+}
+
+/** Apply one `__YPS:` wire message; returns the new read-only state, or undefined for errors/invalid payloads. */
+export function applyServerWireMessage(
+  rawJson: string,
+  handlers: {
+    onError?: (error: CollabSessionError) => void;
+    onReadOnlyChange?: (readOnly: boolean) => void;
+  },
+): boolean | undefined {
+  let parsedJson: unknown;
+  try {
+    parsedJson = JSON.parse(rawJson);
+  } catch {
+    return undefined;
+  }
+  const parsed = collabWireMessageSchema.safeParse(parsedJson);
+  if (!parsed.success) return undefined;
+  if (parsed.data.type === "error") {
+    handlers.onError?.({
+      code: parsed.data.code,
+      message: parsed.data.message,
+      ...(parsed.data.maxBytes !== undefined && { maxBytes: parsed.data.maxBytes }),
+      ...(parsed.data.actualBytes !== undefined && { actualBytes: parsed.data.actualBytes }),
+    });
+    return undefined;
+  }
+  handlers.onReadOnlyChange?.(parsed.data.readOnly);
+  return parsed.data.readOnly;
+}

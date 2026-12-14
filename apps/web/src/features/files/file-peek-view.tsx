@@ -1,8 +1,6 @@
 import { isMarkdownPath, type LineRange } from "@sigo/code-view";
-import type { FilesChangeEntry, FilesFileReadMeta } from "@sigo/files/contract";
-import { useVirtualizer } from "@tanstack/react-virtual";
+import type { FilesChangeEntry } from "@sigo/files/contract";
 import {
-  useRef,
   useState,
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
@@ -10,46 +8,26 @@ import {
   type RefObject,
 } from "react";
 
-import { CodeLineViewer } from "./code-line-viewer.tsx";
-import { buildFileActionMenuItems, FilePeekMoreMenu } from "./file-actions-menu.tsx";
+import { buildFileActionMenuItems } from "./file-actions-menu.tsx";
 import type { FileDiffViewState } from "./file-diff-query.ts";
-import { FileDiffCounts, FileDiffView } from "./file-diff-view.tsx";
-import {
-  detectLanguageLabel,
-  formatFileSize,
-  formatImageFormatLabel,
-  splitPathNameAndDir,
-  type FileReadViewState,
-} from "./file-read-query.ts";
-import { FileSelectionToolbar } from "./file-selection-toolbar.tsx";
+import { FilePeekBody } from "./file-peek-body.tsx";
+import { FilePeekFooter, FilePeekHeader } from "./file-peek-chrome.tsx";
+import { computeFooterInfo, type FilePeekTextViewerProps } from "./file-peek-text.tsx";
+import { splitPathNameAndDir, type FileReadViewState } from "./file-read-query.ts";
 import {
   computeFileStatusStrip,
-  FileBlobImageViewer,
-  FileLoadingSkeleton,
   FileViewModeTabs,
   type FileStatusStrip,
 } from "./file-view-shared.tsx";
-import { MarkdownPreview } from "./markdown-preview.tsx";
 import type { SyntaxHighlightClient } from "./syntax-highlight-client.ts";
+
+export { FilePeekPlainTextViewer, type FilePeekTextViewerProps } from "./file-peek-text.tsx";
 
 // Peek sheet view (Decision 0081, FilePeek & FilePeekWide boards, SIGO-421):
 // renders header/status/footer immediately from first metadata frame, plain virtualized lines (with a clean
 // `renderTextContent` slot for SIGO-424 syntax highlighting/Markdown and SIGO-428 diff), fitted non-upscaled
 // image preview via object URL (SVG strictly as <img>, never inlined), binary metadata-only state,
 // loading skeletons, deleted (`gone`) retention notice, and oversized truncation notice.
-
-const LINE_HEIGHT = 20;
-
-/** Extension point for SIGO-424 (Shiki syntax highlighting & Markdown preview) and SIGO-428 (Diff). */
-export interface FilePeekTextViewerProps {
-  readonly path: string;
-  readonly meta: FilesFileReadMeta;
-  readonly text: string;
-  readonly lines: readonly string[];
-  readonly gone: boolean;
-  readonly onOpenFileLink?: ((targetPath: string) => void) | undefined;
-  readonly highlightClient?: SyntaxHighlightClient | undefined;
-}
 
 export type MarkdownViewMode = "preview" | "source";
 export type FilePeekViewMode = "file" | "diff";
@@ -119,148 +97,6 @@ export interface FilePeekSheetProps {
   readonly overlayMode?: "fixed" | "inline" | undefined;
   readonly style?: CSSProperties | undefined;
   readonly nowMs?: number | undefined;
-}
-
-function FileHeaderIcon() {
-  return (
-    <svg
-      width={16}
-      height={16}
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.25}
-      strokeLinejoin="round"
-      aria-hidden="true"
-      className="file-peek-file-icon"
-    >
-      <path d="M4 2.5h5l3 3V13a.5.5 0 01-.5.5h-7A.5.5 0 014 13z" />
-      <path d="M9 2.5v3h3" />
-    </svg>
-  );
-}
-
-function MoreActionsIcon() {
-  return (
-    <svg width={16} height={16} viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-      <circle cx="3.5" cy="8" r="1.1" />
-      <circle cx="8" cy="8" r="1.1" />
-      <circle cx="12.5" cy="8" r="1.1" />
-    </svg>
-  );
-}
-
-function ClosePeekIcon() {
-  return (
-    <svg
-      width={14}
-      height={14}
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.5}
-      strokeLinecap="round"
-      aria-hidden="true"
-    >
-      <path d="M4 4l8 8M12 4l-8 8" />
-    </svg>
-  );
-}
-
-/** Virtualized plain-text line viewer (default text body until SIGO-424 plugs in Shiki highlighting). */
-export function FilePeekPlainTextViewer({
-  lines,
-  gone,
-}: {
-  readonly lines: readonly string[];
-  readonly gone: boolean;
-}) {
-  const scrollRef = useRef<HTMLDivElement>(null);
-
-  // oxlint-disable-next-line react-hooks-js/incompatible-library, react/incompatible-library -- TanStack Virtual useVirtualizer returns non-memoizable helpers and is not passed to memoized children
-  const virtualizer = useVirtualizer({
-    count: lines.length,
-    getScrollElement: () => scrollRef.current,
-    estimateSize: () => LINE_HEIGHT,
-    overscan: 16,
-  });
-
-  const virtualItems = virtualizer.getVirtualItems();
-  const renderedItems =
-    virtualItems.length > 0
-      ? virtualItems
-      : lines.slice(0, 120).map((_, index) => ({
-          index,
-          start: index * LINE_HEIGHT,
-          key: index,
-        }));
-
-  return (
-    <div
-      ref={scrollRef}
-      role="region"
-      aria-label="File content"
-      className="file-peek-code-scroll"
-      data-slot="file-peek-code"
-    >
-      <div
-        className="file-peek-code-canvas"
-        style={{ height: Math.max(virtualizer.getTotalSize(), renderedItems.length * LINE_HEIGHT) }}
-      >
-        {renderedItems.map((item) => {
-          const text = lines[item.index] ?? "";
-          return (
-            <div
-              key={item.key}
-              className="file-peek-code-line"
-              data-gone={gone || undefined}
-              style={{ top: item.start }}
-            >
-              <span aria-hidden="true" className="file-peek-line-num">
-                {item.index + 1}
-              </span>
-              <span aria-hidden="true" className="file-peek-line-sign">
-                {" "}
-              </span>
-              <span className="file-peek-line-text">{text || " "}</span>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-function computeFooterInfo(
-  path: string,
-  readState: FileReadViewState,
-  computerName: string | undefined,
-  imageDims: { readonly width: number; readonly height: number } | null,
-): string {
-  const meta = readState.meta;
-  if (readState.status === "loading" && !meta) {
-    return computerName ? `Reading from ${computerName}` : "Reading from this computer";
-  }
-  if (!meta) return "";
-  if (meta.kind === "binary") {
-    return `Binary · ${formatFileSize(meta.size)}`;
-  }
-  if (meta.kind === "image") {
-    const fmt = formatImageFormatLabel(meta.mime);
-    const sizeLabel = formatFileSize(meta.size);
-    return imageDims
-      ? `${fmt} · ${imageDims.width} × ${imageDims.height} · ${sizeLabel}`
-      : `${fmt} · ${sizeLabel}`;
-  }
-  const lang = detectLanguageLabel(path, meta.mime);
-  if (meta.truncated) {
-    return `${lang} · ${formatFileSize(meta.size)}`;
-  }
-  if (readState.status === "loading") {
-    return computerName ? `Reading from ${computerName}` : "Reading from this computer";
-  }
-  const lineCount = meta.lineCount ?? readState.document?.lines?.length ?? 0;
-  return `${lang} · ${lineCount.toLocaleString("en-US")} ${lineCount === 1 ? "line" : "lines"}`;
 }
 
 export function FilePeekSheet({
@@ -460,74 +296,29 @@ export function FilePeekSheet({
         />
       )}
 
-      <header
-        data-slot="file-peek-header"
-        data-draggable-pin={(canPin && Boolean(onHeaderDragStart)) || undefined}
-        data-dragging-pin={draggingHeader || undefined}
-        className="file-peek-header"
-        onPointerDown={canPin ? onHeaderDragStart : undefined}
-      >
-        <FileHeaderIcon />
-        <div className="file-peek-heading">
-          <h2 className="file-peek-name" data-gone={isGone || undefined}>
-            {name}
-          </h2>
-          <span className="file-peek-dir" title={dir}>
-            {dir}
-          </span>
-        </div>
-
-        {diffCounts && <FileDiffCounts added={diffCounts.added} removed={diffCounts.removed} />}
-
-        {effectiveHeaderTabs}
-
-        {canPin && (
-          <button
-            type="button"
-            title="Open as pane ↵"
-            className="file-peek-pin-btn"
-            onClick={onOpenAsPane}
-          >
-            Open as pane
-            <kbd className="file-peek-kbd-inline">↵</kbd>
-          </button>
-        )}
-
-        <FilePeekMoreMenu
-          name={name}
-          items={moreMenuItems}
-          onOpenChange={onMoreMenuOpenChange}
-          handlers={{
-            onPeek,
-            onOpenAsPane,
-            onInsertPath,
-            onCopyPath,
-            onCopyRelativePath,
-            onOpenInEditor,
-            onRevealInFinder,
-          }}
-          trigger={
-            <button
-              type="button"
-              aria-label="More actions"
-              title="Copy path, Open in editor, Reveal in Finder"
-              className="file-peek-icon-btn"
-            >
-              <MoreActionsIcon />
-            </button>
-          }
-        />
-
-        <button
-          type="button"
-          aria-label="Close peek"
-          title="Close Esc"
-          className="file-peek-icon-btn"
-          onClick={onClose}
-        >
-          <ClosePeekIcon />
-        </button>
-      </header>
+      <FilePeekHeader
+        name={name}
+        dir={dir}
+        isGone={isGone}
+        canPin={canPin}
+        diffCounts={diffCounts}
+        headerTabs={effectiveHeaderTabs}
+        moreMenuItems={moreMenuItems}
+        moreMenuHandlers={{
+          onPeek,
+          onOpenAsPane,
+          onInsertPath,
+          onCopyPath,
+          onCopyRelativePath,
+          onOpenInEditor,
+          onRevealInFinder,
+        }}
+        onMoreMenuOpenChange={onMoreMenuOpenChange}
+        onOpenAsPane={onOpenAsPane}
+        onClose={onClose}
+        onHeaderDragStart={onHeaderDragStart}
+        draggingHeader={draggingHeader}
+      />
 
       {strip && (
         <p role="status" className="file-peek-strip" data-slot="file-peek-strip">
@@ -537,137 +328,39 @@ export function FilePeekSheet({
         </p>
       )}
 
-      <div className="file-peek-body">
-        {isDiffActive && diffState ? (
-          <FileDiffView
-            path={path}
-            diffState={diffState}
-            fileText={readState.document?.text}
-            sensitive={meta?.sensitive}
-            selectedRange={selectedRange}
-            justWrittenRanges={justWrittenRanges}
-            targetLine={targetLine}
-            highlightClient={highlightClient}
-          />
-        ) : (
-          <>
-            {readState.status === "loading" && <FileLoadingSkeleton dataSlot="file-peek-loading" />}
+      <FilePeekBody
+        path={path}
+        name={name}
+        readState={readState}
+        isGone={isGone}
+        isDiffActive={isDiffActive}
+        diffState={diffState}
+        isMarkdownReady={isMarkdownReady}
+        markdownMode={markdownMode}
+        localActionsAllowed={localActionsAllowed}
+        showingCodeViewer={showingCodeViewer}
+        selectedRange={selectedRange}
+        justWrittenRanges={justWrittenRanges}
+        targetLine={targetLine}
+        highlightClient={highlightClient}
+        targetTerminalName={targetTerminalName}
+        canInsertPath={canInsertPath}
+        sendingSelection={sendingSelection}
+        codeScroll={codeScroll}
+        onRevealInFinder={onRevealInFinder}
+        onCopyPath={onCopyPath}
+        onLinePointerDown={onLinePointerDown}
+        onLinePointerEnter={onLinePointerEnter}
+        onSendSelection={onSendSelection}
+        onCopySelection={onCopySelection}
+        onSendHoverChange={onSendHoverChange}
+        onScrollChange={(top, height) => setCodeScroll({ top, height })}
+        onDimensions={(dims) => setImageDims(dims ? { path, ...dims } : null)}
+        onOpenFileLink={onOpenFileLink}
+        renderTextContent={renderTextContent}
+      />
 
-            {readState.status === "error" && (
-              <div role="status" className="file-peek-binary" data-slot="file-peek-error">
-                <span className="file-peek-binary-title">{readState.error.message}</span>
-                <span className="file-peek-binary-meta">{path}</span>
-              </div>
-            )}
-
-            {(readState.status === "ready" || readState.status === "gone") &&
-              readState.document.meta.kind === "binary" && (
-                <div role="status" className="file-peek-binary" data-slot="file-peek-binary">
-                  <span className="file-peek-binary-title">Binary file, no preview</span>
-                  <span className="file-peek-binary-meta">
-                    {name} · {formatFileSize(readState.document.meta.size)}
-                  </span>
-                  <div className="file-peek-binary-actions">
-                    {localActionsAllowed && (
-                      <button
-                        type="button"
-                        className="file-peek-quiet-btn"
-                        onClick={onRevealInFinder}
-                      >
-                        Reveal in Finder
-                      </button>
-                    )}
-                    <button type="button" className="file-peek-quiet-btn" onClick={onCopyPath}>
-                      Copy path
-                    </button>
-                  </div>
-                </div>
-              )}
-
-            {(readState.status === "ready" || readState.status === "gone") &&
-              readState.document.meta.kind === "image" && (
-                <FileBlobImageViewer
-                  key={`${path}:${readState.document.readAt}`}
-                  name={name}
-                  document={readState.document}
-                  dataSlot="file-peek-image"
-                  onDimensions={(dims) => setImageDims(dims ? { path, ...dims } : null)}
-                />
-              )}
-
-            {(readState.status === "ready" || readState.status === "gone") &&
-              readState.document.meta.kind === "text" &&
-              (renderTextContent ? (
-                renderTextContent({
-                  path,
-                  meta: readState.document.meta,
-                  text: readState.document.text ?? "",
-                  lines: readState.document.lines ?? [],
-                  gone: isGone,
-                  onOpenFileLink,
-                  highlightClient,
-                })
-              ) : isMarkdownReady && markdownMode === "preview" ? (
-                <MarkdownPreview
-                  path={path}
-                  text={readState.document.text ?? ""}
-                  sensitive={readState.document.meta.sensitive}
-                  onOpenFileLink={onOpenFileLink}
-                  highlightClient={highlightClient}
-                />
-              ) : (
-                <CodeLineViewer
-                  path={path}
-                  text={readState.document.text ?? ""}
-                  lines={readState.document.lines ?? []}
-                  gone={isGone}
-                  sensitive={readState.document.meta.sensitive}
-                  selectedRange={selectedRange}
-                  justWrittenRanges={justWrittenRanges}
-                  targetLine={targetLine}
-                  highlightClient={highlightClient}
-                  onLinePointerDown={onLinePointerDown}
-                  onLinePointerEnter={onLinePointerEnter}
-                  onScrollChange={(top, height) => setCodeScroll({ top, height })}
-                />
-              ))}
-
-            {showingCodeViewer && selectedRange && onSendSelection && onCopySelection && (
-              <FileSelectionToolbar
-                path={path}
-                range={selectedRange}
-                targetTerminalName={targetTerminalName}
-                canSend={canInsertPath}
-                sending={sendingSelection}
-                scrollTop={codeScroll.top}
-                viewportHeight={codeScroll.height}
-                onSend={onSendSelection}
-                onCopy={onCopySelection}
-                onSendHoverChange={onSendHoverChange}
-              />
-            )}
-          </>
-        )}
-      </div>
-
-      <footer className="file-peek-footer" data-slot="file-peek-footer">
-        <span className="file-peek-hint">
-          <kbd className="file-peek-hint-kbd">Esc</kbd>
-          Close
-        </span>
-        {canPin && (
-          <span className="file-peek-hint">
-            <kbd className="file-peek-hint-kbd">↵</kbd>
-            Open as pane
-          </span>
-        )}
-        <span className="file-peek-hint">
-          <kbd className="file-peek-hint-kbd">↑ ↓</kbd>
-          Browse files
-        </span>
-        <span className="file-peek-footer-spacer" />
-        <span className="file-peek-info">{footerInfo}</span>
-      </footer>
+      <FilePeekFooter canPin={canPin} footerInfo={footerInfo} />
     </section>
   );
 }

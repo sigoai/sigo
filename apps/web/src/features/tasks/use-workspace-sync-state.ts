@@ -1,0 +1,252 @@
+import { clearWorkspaceCollabStorage } from "@sigo/collab/client";
+import { createStore } from "@sigo/state";
+import { useStore } from "@sigo/state/react";
+import { TASK_SYNC_COLLECTIONS } from "@sigo/tasks/client";
+import { WORKSPACE_CONTENT_SYNC_COLLECTIONS } from "@sigo/workspaces/client";
+import type { Workspace, WorkspaceRole } from "@sigo/workspaces/contract";
+import {
+  openWorkspaceSyncSession,
+  type WorkspaceMutationRejection,
+  type WorkspaceSyncProgress,
+  type WorkspaceSyncSession,
+} from "@sigo/workspaces/headless";
+import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
+
+import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
+import {
+  clearNewTaskDraft,
+  clearPendingNewTaskCollabIds,
+  rememberSyncedWorkspaceId,
+} from "./task-draft-storage.ts";
+import {
+  TOAST_AUTO_DISMISS_MS,
+  createSyncTokenProvider,
+  formatMutationRejectionMessage,
+  readSessionSyncFields,
+  type ActiveSessionSnapshot,
+  type TaskToastNotice,
+} from "./workspace-tasks-sync-helpers.ts";
+
+const workspaceSyncCollections = [...TASK_SYNC_COLLECTIONS, ...WORKSPACE_CONTENT_SYNC_COLLECTIONS];
+
+interface UseWorkspaceSyncStateOptions {
+  readonly workspace: Workspace | undefined;
+  readonly sessionOverride: WorkspaceSyncSession | undefined;
+  readonly serviceOrigin: string;
+  readonly bridge: DesktopWorkbench | undefined;
+  readonly initialFirstLoad: boolean | undefined;
+  readonly initialProgress: WorkspaceSyncProgress | null | undefined;
+  readonly initialToast: TaskToastNotice | null | undefined;
+  readonly onAccessRevoked: ((reason: string) => void) | undefined;
+  readonly onRoleChanged: ((role: WorkspaceRole) => void) | undefined;
+  readonly undoStackRef: RefObject<{ remove(mutationId: string): void; clear(): void }>;
+}
+
+export function useWorkspaceSyncState({
+  workspace,
+  sessionOverride,
+  serviceOrigin,
+  bridge,
+  initialFirstLoad,
+  initialProgress,
+  initialToast,
+  onAccessRevoked,
+  onRoleChanged,
+  undoStackRef,
+}: UseWorkspaceSyncStateOptions) {
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toastIdRef = useRef(1);
+
+  const [store] = useState(() =>
+    createStore<ActiveSessionSnapshot>(() => ({
+      workspaceId: sessionOverride && workspace ? workspace.id : null,
+      session: sessionOverride ?? null,
+      ...readSessionSyncFields(sessionOverride ?? null),
+      replicaPhase: initialFirstLoad ? "first-load" : sessionOverride ? "ready" : "hydrating",
+      loadProgress: initialProgress ?? null,
+      toastNotice: initialToast ?? null,
+    })),
+  );
+  const activeState = useStore(store, (state) => state);
+
+  function showToast(notice: Omit<TaskToastNotice, "id">): void {
+    if (toastTimerRef.current !== null) {
+      clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+    const id = toastIdRef.current;
+    toastIdRef.current += 1;
+    store.setState({ toastNotice: { ...notice, id } });
+    toastTimerRef.current = setTimeout(() => {
+      toastTimerRef.current = null;
+      if (store.getState().toastNotice?.id === id) {
+        store.setState({ toastNotice: null });
+      }
+    }, TOAST_AUTO_DISMISS_MS);
+  }
+
+  function dismissToast(): void {
+    if (toastTimerRef.current !== null) {
+      clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+    store.setState({ toastNotice: null });
+  }
+
+  const handleRevoked = useEffectEvent((revokedWorkspaceId: string, reason: string) => {
+    clearNewTaskDraft(serviceOrigin, revokedWorkspaceId);
+    clearPendingNewTaskCollabIds(serviceOrigin, revokedWorkspaceId);
+    void clearWorkspaceCollabStorage(revokedWorkspaceId);
+    onAccessRevoked?.(reason);
+  });
+
+  const handleRoleChanged = useEffectEvent((nextRole: WorkspaceRole) => {
+    if (workspace?.role !== nextRole) {
+      onRoleChanged?.(nextRole);
+    }
+  });
+
+  const handleRejected = useEffectEvent((rejection: WorkspaceMutationRejection) => {
+    undoStackRef.current.remove(rejection.mutationId);
+    showToast({
+      kind: "rejected",
+      message: formatMutationRejectionMessage(rejection),
+      undoable: false,
+    });
+  });
+
+  const workspaceId = workspace?.id ?? null;
+
+  useEffect(() => {
+    if (toastTimerRef.current !== null) {
+      clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+    undoStackRef.current.clear();
+
+    if (!workspaceId) {
+      store.setState({
+        workspaceId: null,
+        session: null,
+        ...readSessionSyncFields(null),
+        replicaPhase: "hydrating",
+        loadProgress: null,
+        toastNotice: null,
+      });
+      return;
+    }
+
+    if (sessionOverride) {
+      store.setState({
+        workspaceId,
+        session: sessionOverride,
+        ...readSessionSyncFields(sessionOverride),
+        replicaPhase: initialFirstLoad ? "first-load" : "ready",
+        loadProgress: initialProgress ?? null,
+        toastNotice: initialToast ?? null,
+      });
+      const unsubSync = sessionOverride.subscribe(() => {
+        store.setState(readSessionSyncFields(sessionOverride));
+      });
+      const unsubRejected = sessionOverride.onMutationRejected((rejection) => {
+        handleRejected(rejection);
+      });
+      return () => {
+        unsubSync();
+        unsubRejected();
+      };
+    }
+
+    if (!serviceOrigin) {
+      store.setState({
+        workspaceId: null,
+        session: null,
+        ...readSessionSyncFields(null),
+        replicaPhase: "hydrating",
+        loadProgress: null,
+        toastNotice: null,
+      });
+      return;
+    }
+
+    let cancelled = false;
+    rememberSyncedWorkspaceId(serviceOrigin, workspaceId);
+    const nextSession = openWorkspaceSyncSession({
+      workspaceId,
+      serviceOrigin,
+      getToken: createSyncTokenProvider(new URL(serviceOrigin), bridge),
+      collections: workspaceSyncCollections,
+      onProgress: (progress) => {
+        if (!cancelled) store.setState({ loadProgress: progress });
+      },
+      onAccessRevoked: (reason) => {
+        if (!cancelled) handleRevoked(workspaceId, reason);
+      },
+    });
+
+    store.setState({
+      workspaceId,
+      session: nextSession,
+      ...readSessionSyncFields(nextSession),
+      replicaPhase: "hydrating",
+      loadProgress: null,
+      toastNotice: null,
+    });
+
+    let lastReportedRole: WorkspaceRole | null = null;
+    const unsubSync = nextSession.subscribe(() => {
+      if (cancelled) return;
+      const fields = readSessionSyncFields(nextSession);
+      store.setState(fields);
+      if (fields.role !== null && fields.role !== lastReportedRole) {
+        lastReportedRole = fields.role;
+        handleRoleChanged(fields.role);
+      }
+    });
+    const unsubRejected = nextSession.onMutationRejected((rejection) => {
+      if (!cancelled) handleRejected(rejection);
+    });
+
+    void nextSession.localReady.then(() => {
+      if (cancelled) return;
+      // Cached open (seq > 0) or already synced paints immediately with zero skeleton (Decision 0124).
+      if (nextSession.getSeq() > 0 || nextSession.getStatus() === "synced") {
+        store.setState({ replicaPhase: "ready" });
+      } else {
+        store.setState({ replicaPhase: "first-load" });
+      }
+    });
+    void nextSession.ready
+      .then(() => {
+        if (cancelled) return;
+        store.setState({ replicaPhase: "ready", loadProgress: null });
+      })
+      .catch(() => {
+        if (cancelled) return;
+        store.setState({ replicaPhase: "ready" });
+      });
+
+    return () => {
+      cancelled = true;
+      unsubSync();
+      unsubRejected();
+      if (toastTimerRef.current !== null) {
+        clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = null;
+      }
+      nextSession.close();
+    };
+  }, [
+    bridge,
+    initialFirstLoad,
+    initialProgress,
+    initialToast,
+    serviceOrigin,
+    sessionOverride,
+    store,
+    undoStackRef,
+    workspaceId,
+  ]);
+
+  return { store, activeState, showToast, dismissToast };
+}

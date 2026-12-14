@@ -4,18 +4,14 @@ import type {
   InboxEntry,
   InboxMarkAction,
   InboxRequest,
-  OperationApproval,
-  OperationApprovalDecision,
   TerminalReference,
 } from "@sigo/terminals/contract";
 import type { AccountNotification, WorkspaceInboxItem } from "@sigo/workspaces/contract";
 import { useEffect, useState, type ReactNode } from "react";
-import { ScrollView, StyleSheet, View } from "react-native";
+import { ScrollView } from "react-native";
 
 import { NoComputerGuide } from "../account/no-computer-guide.tsx";
 import type { SelectedBotRef } from "../bots/bots-list-screen.tsx";
-import { decideOperationApproval, markInboxEntry } from "../environment-api.ts";
-import { relayConnectionFor } from "../environment/relay.ts";
 import { usePageHeader } from "../page-header/page-header-slot.tsx";
 import { PageStack } from "../page-header/page-stack.tsx";
 import { usePageScrolled } from "../page-header/use-page-scrolled.ts";
@@ -32,40 +28,26 @@ import {
 import type { AccountInboxFeed, ComputerInbox } from "./account-inbox-feed.ts";
 import { ComputerUnreachable } from "./computer-unreachable.tsx";
 import { BotInboxSections } from "./inbox-bot-rows.tsx";
-import { inboxFilterStore } from "./inbox-filter-store.ts";
+import { Degraded } from "./inbox-degraded.tsx";
+import { inboxFilterStore, selectInboxFilter as setFilter } from "./inbox-filter-store.ts";
 import { HandoffCard } from "./inbox-handoff.tsx";
 import { InboxFilterChips, inboxPageHeader } from "./inbox-header.tsx";
 import { InboxPushRegistration } from "./inbox-push-registration.tsx";
 import type { RowContext } from "./inbox-rows.tsx";
 import { InboxSections } from "./inbox-sections.tsx";
-import {
-  accountInboxView,
-  connectionMessage,
-  effectiveFilter,
-  inboxEntryForReference,
-  inboxFallbackForReference,
-  terminalPlace,
-  type ComputerFilter,
-  type DegradedComputer,
-} from "./inbox-view.ts";
+import { accountInboxView, connectionMessage, effectiveFilter } from "./inbox-view.ts";
+import { inboxVisibility } from "./inbox-visibility.ts";
 import type { WorkspaceInboxHandlers } from "./inbox-workspace-rows.tsx";
 import { QuickReply } from "./quick-reply.tsx";
-import { useVerification, type InboxVerification } from "./use-inbox-verification.ts";
+import { useInboxActions } from "./use-inbox-actions.ts";
+import { useInboxVerificationState } from "./use-inbox-verification-state.ts";
+import type { InboxVerification } from "./use-inbox-verification.ts";
 
 export { useVerification, type InboxVerification } from "./use-inbox-verification.ts";
 
 // Mobile Inbox tab (IOSInbox / AndroidInbox): online entries merge by agent state, offline entries show pre-disconnect state grouped by computer;
 // the pinned native bar (phone tab, or the iPad sidebar column bar, decision 0126) filters by computer. Tapping a notification or blocked entry first verifies with that computer that the request is still active before opening the terminal.
 // Read and snooze marks live on each computer (Inbox marks) and stay consistent across Trusted devices; this view sends marks and receives updates over the Inbox stream.
-
-/** Chooses the Inbox Computer filter (kept across narrow <-> split remounts). */
-function setFilter(next: ComputerFilter) {
-  inboxFilterStore.setState(next, true);
-}
-
-function sameTerminal(a: TerminalReference, b: TerminalReference) {
-  return a.environmentId === b.environmentId && a.coreId === b.coreId && a.address === b.address;
-}
 
 /**
  * Quick reply opened inline in the right pane on wide windows (iPad split): Inbox hands off the entry, request, and menu actions,
@@ -94,19 +76,9 @@ const EMPTY_BOT_TASKS: readonly BotTaskInboxEntry[] = [];
 const EMPTY_WORKSPACE_ITEMS: readonly WorkspaceInboxItem[] = [];
 const EMPTY_WORKSPACE_NOTIFICATIONS: readonly AccountNotification[] = [];
 
-/** Account computer list loading and onboarding state for InboxScreen. */
-export interface InboxComputersState {
-  /** False while the account computer list is still loading so the zero-computer guide does not flash. */
-  loaded: boolean;
-  /** True when `/v1/account/environments` failed to load (excluding session expiry). */
-  failed: boolean;
-  /** Refetch the account computer list. */
-  onRetry: () => void;
-  /** Signed-in account name shown in the zero-computer guide. */
-  accountName?: string | undefined;
-  /** Confirm the `sigo login` device code on this phone from the zero-computer guide. */
-  onConfirmDevice?: (() => void) | undefined;
-}
+import type { InboxComputersState } from "./inbox-visibility.ts";
+
+export type { InboxComputersState } from "./inbox-visibility.ts";
 
 export function InboxScreen({
   service,
@@ -175,32 +147,16 @@ export function InboxScreen({
   const platform = useMobilePlatform();
   const { scrolled, scrollProps } = usePageScrolled();
   const chosen = useStore(inboxFilterStore, (current) => current);
-  /** Open Quick reply: triggered by long-pressing a Needs you entry or from a notification (entry is the current one for that terminal). */
-  const [replying, setReplying] = useState<{ entry: InboxEntry; request: InboxRequest }>();
-  /** Notification wants to open Quick reply; wait for that computer's Inbox to arrive before finding the entry. */
-  const [pendingReply, setPendingReply] = useState(
-    initialVerification?.reply ? initialVerification : undefined,
-  );
   const [markFailed, setMarkFailed] = useState(false);
   const now = useNow();
-  const verification = useVerification(
+  const { verification, replying, setReplying } = useInboxVerificationState({
     service,
-    initialVerification?.reply ? undefined : initialVerification,
-    openVerified,
-  );
-  if (pendingReply?.reply) {
-    const { environmentId, reply } = pendingReply;
-    const computer = inboxes.find(({ computer }) => computer.id === environmentId);
-    if (computer?.inbox || computer?.refused) {
-      setPendingReply(undefined);
-      const entry = computer.inbox?.entries.find(({ reference }) =>
-        sameTerminal(reference, reply.reference),
-      );
-      // Terminal is gone: fall back to verification to explain why.
-      if (entry) setReplying({ entry, request: reply });
-      else verification.verify({ environmentId, target: { request: reply } });
-    }
-  }
+    inboxes,
+    feed,
+    initialVerification,
+    openTerminal,
+  });
+
   const filter = effectiveFilter(chosen, inboxes);
   const view = accountInboxView(inboxes, filter);
   const { handoff } = view;
@@ -231,100 +187,19 @@ export function InboxScreen({
     visibleWorkspaceNotifications.length +
     approvals.length;
   const hasEntries = entries > 0 || view.offline.length > 0;
-  function isConnected(reference: TerminalReference): boolean {
-    return !!feed.connectionToken(reference.environmentId);
-  }
-
-  function decide(approval: OperationApproval, decision: OperationApprovalDecision) {
-    const environmentId = approval.terminal.environmentId;
-    const token = feed.connectionToken(environmentId);
-    return decideOperationApproval(
-      relayConnectionFor(service, environmentId),
-      approval.id,
-      decision,
-      () => !!token && feed.connectionToken(environmentId) === token,
-    );
-  }
-
-  /** Send a mark once; show a notice on failure without optimistically mutating local style (the computer is source of truth). */
-  function mark(entry: InboxEntry, action: InboxMarkAction, quiet = false) {
-    const token = feed.connectionToken(entry.reference.environmentId);
-    if (!token) return;
-    setMarkFailed(false);
-    markInboxEntry(
-      relayConnectionFor(service, entry.reference.environmentId),
-      entry,
-      action,
-      AbortSignal.timeout(15_000),
-      () => feed.connectionToken(entry.reference.environmentId) === token,
-    ).catch(() => {
-      if (!quiet) setMarkFailed(true);
-    });
-  }
-
-  /** Terminal subtitle uses only actual folder basename and computer name; if cwd is missing, the header falls back to address · core. */
-  function placeOf(entry: InboxEntry) {
-    const computer = inboxes.find(
-      ({ computer: candidate }) => candidate.id === entry.reference.environmentId,
-    )?.computer;
-    return terminalPlace(entry, computer?.name);
-  }
-
-  /** After verification returns only a terminal reference, look up the Inbox entry to restore title and cwd; fall back to address if not found. */
-  function openVerified(reference: TerminalReference) {
-    const snapshot = feed.snapshot();
-    const status = snapshot.find(({ computer }) => computer.id === reference.environmentId);
-    // Before initial subscription settles, standalone verification may still open the terminal; if known offline, refused, or failed, stay in Inbox.
-    if (status && (!status.computer.online || status.refused || status.failure)) return;
-    const entry = inboxEntryForReference(snapshot, reference);
-    if (entry) return openTerminal(entry.reference, entry.title, placeOf(entry));
-    const fallback = inboxFallbackForReference(snapshot, reference);
-    if (fallback) return openTerminal(fallback.reference, fallback.title);
-    openTerminal(reference);
-  }
-
-  function open(entry: InboxEntry) {
-    if (!isConnected(entry.reference)) return;
-    // Mark read on tap; if saving fails, still open the terminal and retry on next tap.
-    if (!entry.mark.read && entry.group !== "done") mark(entry, "read", true);
-    if (entry.state !== "blocked") {
-      // User switched to another terminal: cancel in-flight verification so a late result cannot hijack navigation (SIGO-202 A5).
-      verification.cancel();
-      return openTerminal(entry.reference, entry.title, placeOf(entry));
-    }
-    verification.verify({
-      environmentId: entry.reference.environmentId,
-      target: entry.request ? { request: entry.request } : { terminal: entry.reference },
-    });
-  }
-
-  function openDirect(entry: InboxEntry) {
-    if (!isConnected(entry.reference)) return;
-    verification.cancel();
-    openTerminal(entry.reference, entry.title, placeOf(entry));
-  }
-
-  function quickReply(entry: InboxEntry) {
-    if (!entry.request || !isConnected(entry.reference)) return;
-    verification.cancel();
-    if (!onInlineReply) return setReplying({ entry, request: entry.request });
-    const computer = view.computers.get(entry.reference.environmentId);
-    onInlineReply({
+  const { isConnected, decide, mark, open, openDirect, quickReply, showEntryInSpaces, placeOf } =
+    useInboxActions({
+      service,
       feed,
-      entry,
-      request: entry.request,
-      computerName: computer?.name ?? "",
-      onMark: (action) => mark(entry, action),
-      onShowInSpaces: () =>
-        showInSpaces({ id: entry.reference.environmentId, name: computer?.name ?? "" }),
+      inboxes,
+      verification,
+      openTerminal,
+      showInSpaces,
+      onInlineReply,
+      computers: view.computers,
+      setReplying,
+      setMarkFailed,
     });
-  }
-
-  function showEntryInSpaces(entry: InboxEntry) {
-    verification.cancel();
-    const computer = view.computers.get(entry.reference.environmentId);
-    showInSpaces({ id: entry.reference.environmentId, name: computer?.name ?? "" });
-  }
 
   const context: RowContext = {
     service,
@@ -341,23 +216,17 @@ export function InboxScreen({
     onShowInSpaces: showEntryInSpaces,
   };
   const replyComputer = replying && view.computers.get(replying.entry.reference.environmentId);
-  const computersLoaded = computersState?.loaded ?? true;
-  const computersFailed =
-    Boolean(computersState?.failed) && !computersLoaded && inboxes.length === 0;
-  const loadingComputers = !computersLoaded && !computersFailed && inboxes.length === 0;
-  const waiting =
-    loadingComputers || (!hasEntries && view.degraded.length === 0 && view.loading > 0);
-  const showEmpty =
-    !waiting &&
-    !computersFailed &&
-    !hasEntries &&
-    view.degraded.length === 0 &&
-    view.refused.length === 0 &&
-    view.unreachable.length === 0;
-  const accountName = computersState?.accountName;
-  const onConfirmDevice = computersState?.onConfirmDevice;
-  const showNoComputerGuide =
-    showEmpty && inboxes.length === 0 && accountName !== undefined && onConfirmDevice !== undefined;
+  const { computersFailed, waiting, showEmpty, accountName, onConfirmDevice, showNoComputerGuide } =
+    inboxVisibility({
+      computersState,
+      inboxes,
+      hasEntries,
+      degradedCount: view.degraded.length,
+      loading: view.loading,
+      refusedCount: view.refused.length,
+      unreachableCount: view.unreachable.length,
+    });
+
   const header = inboxPageHeader({
     inboxes,
     filter,
@@ -470,7 +339,7 @@ export function InboxScreen({
               }}
             />
           ))}
-          {showNoComputerGuide && (
+          {showNoComputerGuide && accountName !== undefined && onConfirmDevice !== undefined && (
             <NoComputerGuide name={accountName} onConfirmDevice={onConfirmDevice} />
           )}
           {showEmpty && !showNoComputerGuide && (
@@ -540,46 +409,3 @@ export function InboxScreen({
   if (sidebar) return content;
   return <PageStack header={header}>{content}</PageStack>;
 }
-
-function Degraded({
-  degraded: { computer, terminals },
-  single,
-  disabled,
-  openTerminal,
-}: {
-  degraded: DegradedComputer;
-  single: boolean;
-  disabled: boolean;
-  openTerminal: (reference: TerminalReference, title?: string) => void;
-}) {
-  return (
-    <View style={styles.degraded} testID={`inbox-empty-${computer.id}`}>
-      <EmptyState
-        icon="file-tray-outline"
-        title={`No agent status reported from ${single ? "this computer" : computer.name}`}
-        text={
-          terminals.length
-            ? "You can open any running terminal below directly."
-            : "No terminals are currently running."
-        }
-      />
-      {terminals.map(({ reference, title }) => (
-        <Button
-          key={reference.coreId + reference.address}
-          variant="secondary"
-          size="regular"
-          full
-          accessibilityLabel={`Open terminal ${title}`}
-          disabled={disabled}
-          onPress={() => openTerminal(reference, title)}
-        >
-          {title}
-        </Button>
-      ))}
-    </View>
-  );
-}
-
-const styles = StyleSheet.create({
-  degraded: { gap: 8 },
-});

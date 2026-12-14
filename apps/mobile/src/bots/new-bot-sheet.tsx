@@ -17,12 +17,13 @@ import {
   type NewBotRuntimeChoice,
 } from "@sigo/cloud-environments/headless";
 import { useState } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Modal, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import type { AccountComputer } from "../inbox/account-inbox-feed.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { BotAvatar, Button, Callout, Icon, Input } from "../ui/index.ts";
+import { newBotSheetStyles as styles } from "./new-bot-sheet-styles.ts";
 
 function initialAvatarForCount(count: number): BotAvatarModel {
   let avatar: BotAvatarModel = DEFAULT_NEW_BOT_AVATAR;
@@ -397,40 +398,3 @@ export function NewBotModal({
     </Modal>
   );
 }
-
-const styles = StyleSheet.create({
-  grabberRow: { alignItems: "center", paddingTop: 8, paddingBottom: 2 },
-  grabber: { width: 36, height: 5, borderRadius: 999 },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    paddingHorizontal: 20,
-    paddingTop: 12,
-    paddingBottom: 8,
-  },
-  closeButton: {
-    width: 30,
-    height: 30,
-    borderRadius: 999,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  body: { gap: 20, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 24 },
-  avatarWrap: { position: "relative", flexShrink: 0 },
-  avatarSwapButton: {
-    position: "absolute",
-    right: -4,
-    bottom: -4,
-    width: 24,
-    height: 24,
-    borderRadius: 999,
-    borderWidth: StyleSheet.hairlineWidth,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  runtimeCard: { gap: 3, borderRadius: 16 },
-  runtimeCardSelected: { borderWidth: 2, paddingHorizontal: 14, paddingVertical: 12 },
-  runtimeCardUnselected: { borderWidth: 0, paddingHorizontal: 16, paddingVertical: 14 },
-  footer: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 20 },
-});

@@ -1,19 +1,40 @@
 // Single-threaded wrapper around wasm libghostty-vt: hosts multiple terminals in one wasm instance. Shared by the parser worker and Node tests.
 // React-free, uses only WebAssembly and TextEncoder/TextDecoder.
 
+import { CELL_WORDS, EXTRA_WORDS, INFO, INFO_WORDS, PLACEMENT_WORDS } from "./layout.ts";
+import type {
+  SearchMatch,
+  SearchResult,
+  VtEvent,
+  VtFrame,
+  VtHistory,
+  VtImage,
+} from "./vt-types.ts";
 import {
-  CELL_WORDS,
-  CURSOR,
-  CURSOR_STYLES,
-  EXTRA_WORDS,
-  INFO,
-  INFO_WORDS,
-  PLACEMENT_WORDS,
-  decodeExtras,
-  rawRowText,
-  type CursorStyle,
-} from "./layout.ts";
+  FUNCTIONS,
+  clampPixels,
+  clampSize,
+  clampU32,
+  defaultScrollbackBytes,
+  type VtExports,
+} from "./vt-wasm.ts";
 import { bindWasmExports } from "./wasm-exports.ts";
+
+export { frameCursor, packedLines } from "./vt-decode.ts";
+export { defaultScrollbackBytes } from "./vt-wasm.ts";
+export type {
+  ScreenStamp,
+  SearchMatch,
+  SearchPoint,
+  SearchResult,
+  StampedHistory,
+  StampedSearch,
+  VtCursor,
+  VtEvent,
+  VtFrame,
+  VtHistory,
+  VtImage,
+} from "./vt-types.ts";
 
 /** Maximum bytes fed into wasm in a single call (ADR-0028: slice writes into <=64 KB chunks). */
 export const WRITE_SLICE_BYTES: number = 64 * 1024;
@@ -27,172 +48,10 @@ export const BACKGROUND_SCROLLBACK_LINES = 2000;
 /** Scrollback bytes retained for background terminals (2 MB, proportional to line budget). */
 export const BACKGROUND_SCROLLBACK_BYTES = 2_000_000;
 
-const DEFAULT_BYTES_PER_SCROLLBACK_LINE = 1000;
-
-interface VtExports {
-  readonly memory: WebAssembly.Memory;
-  ghostty_wasm_alloc(len: number): number;
-  ghostty_wasm_free(ptr: number, len: number): void;
-  sigo_vt_new(
-    cols: number,
-    rows: number,
-    scrollback: number,
-    scrollbackBytes: number,
-    trackOutputCwd: boolean,
-  ): number;
-  sigo_vt_free(term: number): void;
-  sigo_vt_set_scrollback(term: number, lines: number, maxBytes: number): void;
-  sigo_vt_write(term: number, ptr: number, len: number): void;
-  sigo_vt_resize(
-    term: number,
-    cols: number,
-    rows: number,
-    cellWidth: number,
-    cellHeight: number,
-  ): number;
-  sigo_vt_placements(term: number): number;
-  sigo_vt_image(term: number, id: number, maxSide: number, maxBytes: number): number;
-  sigo_vt_image_info(term: number): number;
-  sigo_vt_info(term: number): number;
-  sigo_vt_events(term: number): number;
-  sigo_vt_events_len(term: number): number;
-  sigo_vt_events_clear(term: number): void;
-  sigo_vt_answers(term: number): number;
-  sigo_vt_answers_len(term: number): number;
-  sigo_vt_answers_clear(term: number): void;
-  sigo_vt_buffer(term: number, which: number, history: number): number;
-  sigo_vt_capture(term: number, full: number): number;
-  sigo_vt_has_history_state(term: number): number;
-  sigo_vt_history(term: number, start: number, count: number): number;
-  sigo_vt_search(
-    term: number,
-    needle: number,
-    len: number,
-    caseSensitive: number,
-    out: number,
-    cap: number,
-  ): number;
-}
-
-const FUNCTIONS = [
-  "ghostty_wasm_alloc",
-  "ghostty_wasm_free",
-  "sigo_vt_new",
-  "sigo_vt_free",
-  "sigo_vt_set_scrollback",
-  "sigo_vt_write",
-  "sigo_vt_resize",
-  "sigo_vt_info",
-  "sigo_vt_events",
-  "sigo_vt_events_len",
-  "sigo_vt_events_clear",
-  "sigo_vt_answers",
-  "sigo_vt_answers_len",
-  "sigo_vt_answers_clear",
-  "sigo_vt_buffer",
-  "sigo_vt_capture",
-  "sigo_vt_has_history_state",
-  "sigo_vt_history",
-  "sigo_vt_search",
-  "sigo_vt_placements",
-  "sigo_vt_image",
-  "sigo_vt_image_info",
-] as const;
-
 /** Largest exported kitty image side (device pixels); larger images are subsampled by an integer step (WebGL2 guarantees 4096). */
 export const IMAGE_MAX_SIDE = 4096;
 /** Largest exported kitty image (RGBA bytes); larger images are subsampled by an integer step. */
 export const IMAGE_MAX_BYTES: number = 16 * 1024 * 1024;
-
-/**
- * Pixels of one kitty image (copied, safe to retain): 8-bit RGBA, straight alpha, `width` x `height`. `imageWidth` x `imageHeight`
- * is the original size that placement source rects refer to (larger when subsampled). `generation` is the low 32 bits of the image stamp.
- */
-export interface VtImage {
-  readonly id: number;
-  readonly generation: number;
-  readonly width: number;
-  readonly height: number;
-  readonly imageWidth: number;
-  readonly imageHeight: number;
-  readonly rgba: Uint8Array<ArrayBuffer>;
-}
-
-/** Program actions requested via VT. Clipboard only accepts text written by OSC 52; reads are always rejected. */
-export type VtEvent =
-  | { readonly kind: "bell" }
-  | { readonly kind: "title"; readonly title: string }
-  | {
-      readonly kind: "clipboard";
-      readonly target: "standard" | "selection" | "primary";
-      readonly text: string;
-    };
-
-export interface VtCursor {
-  readonly x: number;
-  readonly y: number;
-  readonly inViewport: boolean;
-  readonly visible: boolean;
-  readonly blinking: boolean;
-  readonly style: CursorStyle;
-}
-
-/**
- * Result of a screen capture. `cells`, `extras`, and `dirty` are views into wasm memory valid only until the next runtime call:
- * callers must copy them immediately. Rows with `dirty[y] === 1` were re-packed in this capture.
- */
-export interface VtFrame {
-  readonly cols: number;
-  readonly rows: number;
-  readonly full: boolean;
-  readonly dirtyRows: number;
-  readonly info: Uint32Array;
-  readonly cells: Uint32Array;
-  readonly extras: Uint32Array;
-  readonly dirty: Uint8Array;
-  /** Packed kitty placements (`info[INFO.placements]` x PLACEMENT_WORDS u32s, layout.ts `PLACEMENT`). */
-  readonly placements: Uint32Array;
-}
-
-/** Packed scrollback rows (copied, safe to retain): `rows` rows x `cols` columns, same format as screen. */
-export interface VtHistory {
-  readonly start: number;
-  readonly rows: number;
-  readonly cols: number;
-  readonly cells: Uint32Array;
-  readonly extras: Uint32Array;
-}
-
-export interface SearchPoint {
-  readonly x: number;
-  /** Full coordinate: 0 is the oldest scrollback line. */
-  readonly y: number;
-}
-
-export interface SearchMatch {
-  readonly start: SearchPoint;
-  readonly end: SearchPoint;
-}
-
-export interface SearchResult {
-  readonly total: number;
-  /** Ordered newest to oldest (descending start), at most `limit` matches. */
-  readonly matches: readonly SearchMatch[];
-}
-
-/**
- * Screen SAB state corresponding to a history or search result (SIGO-287): the worker publishes pending screen updates before reading;
- * `frame` is the SAB frame number at that moment and `scrollback` is its scrollback count. When `held` is true, the program has
- * synchronized output (DEC 2026) enabled so the SAB lags behind terminal state and result coordinates do not match the current screen; retry later.
- */
-export interface ScreenStamp {
-  readonly frame: number;
-  readonly scrollback: number;
-  readonly held: boolean;
-}
-
-export type StampedHistory = VtHistory & ScreenStamp;
-export type StampedSearch = SearchResult & ScreenStamp;
 
 const encoder = new TextEncoder();
 const NO_PLACEMENTS = new Uint32Array(0);
@@ -256,23 +115,6 @@ export class VtRuntime {
 export async function createVtRuntime(module: WebAssembly.Module): Promise<VtRuntime> {
   const instance = await WebAssembly.instantiate(module, {});
   return new VtRuntime(instance);
-}
-
-function clampSize(value: number): number {
-  return Math.max(1, Math.min(0xffff, Math.floor(value)));
-}
-
-function clampU32(value: number): number {
-  return Number.isFinite(value) ? Math.max(0, Math.min(0xffff_ffff, Math.floor(value))) : 0;
-}
-
-/** Proportional default byte cap matching Herdr.app (1000 bytes per line: 10 MB for 10,000 lines, 2 MB for 2,000 lines, 0 for 0). */
-export function defaultScrollbackBytes(lines: number): number {
-  return clampU32(clampU32(lines) * DEFAULT_BYTES_PER_SCROLLBACK_LINE);
-}
-
-function clampPixels(value: number): number {
-  return Number.isFinite(value) ? Math.max(0, Math.min(0xffff, Math.round(value))) : 0;
 }
 
 export class VtTerminal {
@@ -567,44 +409,4 @@ export class VtTerminal {
     this.#handle = 0;
     this.#release();
   }
-}
-
-/** Cursor state from a screen capture. */
-export function frameCursor(info: Uint32Array): VtCursor {
-  const flags = info[INFO.cursorFlags] ?? 0;
-  return {
-    x: info[INFO.cursorX] ?? 0,
-    y: info[INFO.cursorY] ?? 0,
-    inViewport: (flags & CURSOR.inViewport) !== 0,
-    visible: (flags & CURSOR.visible) !== 0,
-    blinking: (flags & CURSOR.blinking) !== 0,
-    style: CURSOR_STYLES[info[INFO.cursorStyle] ?? 1] ?? "block",
-  };
-}
-
-/**
- * Text of packed rows (for tests and copy), with trailing whitespace trimmed. When `unwrap` is true, soft-wrapped lines
- * are joined with the following row into a single logical line (matching core's `terminal.read`).
- */
-export function packedLines(
-  cells: Uint32Array,
-  extras: Uint32Array,
-  cols: number,
-  rows: number,
-  { unwrap = false }: { unwrap?: boolean } = {},
-): string[] {
-  const lines: string[] = [];
-  let carry: string | undefined;
-  for (let y = 0; y < rows; y += 1) {
-    const row = decodeExtras(extras, y * EXTRA_WORDS);
-    const offset = y * cols * CELL_WORDS;
-    if (unwrap && row.wrapped) {
-      carry = (carry ?? "") + rawRowText(cells, cols, row, offset);
-      continue;
-    }
-    lines.push(((carry ?? "") + rawRowText(cells, cols, row, offset)).trimEnd());
-    carry = undefined;
-  }
-  if (carry !== undefined) lines.push(carry.trimEnd());
-  return lines;
 }

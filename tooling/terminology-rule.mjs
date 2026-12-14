@@ -46,9 +46,9 @@ const WORKSPACE_HOME = [
   /^apps\/web\/src\/features\/workspaces\//,
   /^apps\/web\/src\/features\/tasks\//,
   /^apps\/mobile\/src\/workspaces\//,
-  /^apps\/server\/src\/workspaces-api\.ts$/,
+  /^apps\/server\/src\/workspaces-api(?:-.+)?\.ts$/,
   /^apps\/server\/src\/workspace-auth\.ts$/,
-  /^apps\/server\/src\/workspace-store\.ts$/,
+  /^apps\/server\/src\/workspace-store(?:-.+)?\.ts$/,
   /^apps\/server\/src\/collab-room\.ts$/,
   /^apps\/server\/src\/collab-rooms-module\.ts$/,
 ];
@@ -74,7 +74,7 @@ const WORKSPACE_CONSUMERS = [
   /^apps\/web\/src\/features\/account\/account-(?:api\.ts|deletion\.tsx|session\.ts)$/,
   /^apps\/web\/src\/features\/desktop\/use-desktop\.ts$/,
   /^apps\/web\/src\/features\/security\/access-scopes\.ts$/,
-  /^apps\/web\/src\/features\/workbench\/(?:command-palette|palette-memory-sync|workbench-(?:chrome|links|page|sidebar))\.tsx?$/,
+  /^apps\/web\/src\/features\/workbench\/(?:command-palette|palette-memory-sync|workbench-(?:chrome|frame-main|links|page|sidebar))\.tsx?$/,
   /^apps\/web\/src\/ui\/limit-notice\.tsx$/,
   // Palette item refs (ADR-0065) identify Tasks, Projects, and Documents by their Workspace.
   /^packages\/commands\/src\/item-ref\.ts$/,

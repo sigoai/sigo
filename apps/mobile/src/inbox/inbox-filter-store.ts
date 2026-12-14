@@ -9,3 +9,8 @@ import type { ComputerFilter } from "./inbox-view.ts";
 export const inboxFilterStore = createStore<ComputerFilter>(() => ({ kind: "all" }), {
   register: true,
 });
+
+/** Chooses the Inbox Computer filter (kept across narrow <-> split remounts). */
+export function selectInboxFilter(next: ComputerFilter): void {
+  inboxFilterStore.setState(next, true);
+}
