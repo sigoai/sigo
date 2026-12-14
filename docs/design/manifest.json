@@ -644,7 +644,7 @@
       "target": {
         "component": "apps/web/src/features/inbox/inbox-sidebar.tsx#InboxPanel"
       },
-      "fixture": "e2e:tooling/tests/secure-inbox.spec.ts#a trusted Web Inbox paints through Relay in one exchange and keeps rows during recovery @perf",
+      "fixture": "e2e:tooling/tests/secure-inbox.spec.ts#a trusted Web Inbox receives authenticated data in one Relay exchange and keeps rows during recovery",
       "status": "partial",
       "exceptions": [
         {
