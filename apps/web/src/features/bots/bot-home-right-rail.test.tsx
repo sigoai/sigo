@@ -297,36 +297,44 @@ describe("BotHomePanel flat surface and 44px 3-mode header (SIGO-816)", () => {
     // No redundant Collapse home (X) button.
     expect(screen.queryByRole("button", { name: "Collapse home" })).toBeNull();
 
-    // Mode 1: Default Home header has "Home" title and "Bot settings" gear; centered identity header is visible.
+    // Mode 1 (decision 0137): the title-bar row is empty; the card holds the corner "Bot settings" gear and the
+    // centered identity, and there is no "Home" title.
     const header = document.querySelector<HTMLElement>('[data-slot="bot-home-header"]');
     expect(header).not.toBeNull();
     expect(header).toHaveClass("bot-home-rail-header");
-    expect(screen.getByRole("heading", { name: "Home" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "Bot settings" })).toBeVisible();
+    expect(header?.childElementCount).toBe(0);
+    const card = document.querySelector<HTMLElement>('[data-slot="bot-home-card"]');
+    expect(card?.contains(screen.getByRole("button", { name: "Bot settings" }))).toBe(true);
+    expect(screen.queryByRole("heading", { name: "Home" })).toBeNull();
+    expect(screen.getByRole("tablist", { name: "Home" })).toBeVisible();
     expect(document.querySelector('[data-slot="bot-home-identity"]')).not.toBeNull();
+    const scroller = document.querySelector<HTMLElement>('[data-slot="bot-home-scroll"]');
+    expect(scroller).toHaveClass("thin-scroll");
 
-    // Mode 2: Settings view shows Back button + "Settings" title in 44px header and hides centered identity header.
+    // Mode 2: Settings view shows Back button + "Settings" title in the card bar and hides the centered identity.
     fireEvent.click(screen.getByRole("button", { name: "Bot settings" }));
     expect(screen.getByRole("button", { name: "Back to Home" })).toBeVisible();
     expect(screen.getByRole("heading", { name: "Settings" })).toBeVisible();
-    expect(screen.queryByRole("heading", { name: "Home" })).toBeNull();
+    expect(screen.queryByRole("tablist", { name: "Home" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Bot settings" })).toBeNull();
     expect(document.querySelector('[data-slot="bot-home-identity"]')).toBeNull();
 
     // Clicking Back to Home returns cleanly to Home view with identity header visible.
     fireEvent.click(screen.getByRole("button", { name: "Back to Home" }));
-    expect(screen.getByRole("heading", { name: "Home" })).toBeVisible();
+    expect(screen.getByRole("tablist", { name: "Home" })).toBeVisible();
     expect(document.querySelector('[data-slot="bot-home-identity"]')).not.toBeNull();
 
-    // Mode 3: Document editor view shows Back to Materials + monospace filename + Save in the 44px header and hides identity header.
+    // Mode 3: Document editor view shows Back to Materials + monospace filename + Save in the card bar and hides identity header.
     const soulRow = document.querySelector<HTMLButtonElement>(
       '[data-slot="bot-material-row"][data-doc-kind="soul"]',
     );
     expect(soulRow).not.toBeNull();
     fireEvent.click(soulRow!);
-    expect(header?.contains(screen.getByRole("button", { name: "Back to Materials" }))).toBe(true);
-    expect(header?.contains(screen.getByRole("heading", { name: "SOUL.md" }))).toBe(true);
-    expect(header?.contains(screen.getByRole("button", { name: "Save" }))).toBe(true);
+    const bar = document.querySelector<HTMLElement>('[data-slot="bot-home-card-bar"]');
+    expect(card?.contains(bar)).toBe(true);
+    expect(bar?.contains(screen.getByRole("button", { name: "Back to Materials" }))).toBe(true);
+    expect(bar?.contains(screen.getByRole("heading", { name: "SOUL.md" }))).toBe(true);
+    expect(bar?.contains(screen.getByRole("button", { name: "Save" }))).toBe(true);
     expect(document.querySelector('[data-slot="bot-home-identity"]')).toBeNull();
 
     // Editing enables Save; clicking Back returns to Materials with identity header restored.
@@ -335,7 +343,7 @@ describe("BotHomePanel flat surface and 44px 3-mode header (SIGO-816)", () => {
     fireEvent.change(editor!, { target: { value: "# Iris updated" } });
     expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "Back to Materials" }));
-    expect(screen.getByRole("heading", { name: "Home" })).toBeVisible();
+    expect(screen.getByRole("tablist", { name: "Home" })).toBeVisible();
     expect(document.querySelector('[data-slot="bot-home-identity"]')).not.toBeNull();
   });
 });
@@ -585,7 +593,7 @@ describe("BotChatView DeskShell right-rail portal integration (SIGO-816)", () =>
     fireEvent.click(screen.getByRole("button", { name: "Hide Bot home" }));
     expect(shell).toHaveAttribute("data-right-rail", "closed");
     fireEvent.click(screen.getByRole("button", { name: "Show Bot home" }));
-    expect(screen.getByRole("heading", { name: "Home" })).toBeVisible();
+    expect(screen.getByRole("tablist", { name: "Home" })).toBeVisible();
     expect(railHost.querySelector('[data-slot="bot-home-identity"]')).not.toBeNull();
 
     // Close again, then click Open model settings on BotModelFix -> opens straight into Settings!
@@ -627,12 +635,12 @@ describe("BotChatView DeskShell right-rail portal integration (SIGO-816)", () =>
 
     // Switch to Bot B (Nova) while Bot home remains open -> shows Nova Home.
     view.rerender(renderBot(secondBot));
-    expect(screen.getByRole("heading", { name: "Home" })).toBeVisible();
+    expect(screen.getByRole("tablist", { name: "Home" })).toBeVisible();
     expect(railHost.querySelector('[data-slot="bot-home-identity"]')).not.toBeNull();
 
     // Switch back to Bot A (Iris) -> must land on Iris Home, not stale Settings!
     view.rerender(renderBot(sampleBot));
-    expect(screen.getByRole("heading", { name: "Home" })).toBeVisible();
+    expect(screen.getByRole("tablist", { name: "Home" })).toBeVisible();
     expect(screen.queryByRole("heading", { name: "Settings" })).toBeNull();
     expect(railHost.querySelector('[data-slot="bot-home-identity"]')).not.toBeNull();
   });

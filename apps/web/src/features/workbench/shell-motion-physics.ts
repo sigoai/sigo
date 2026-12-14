@@ -264,6 +264,11 @@ export function applyShellCss(
   style.setProperty("--shell-right", `${rightLayoutWidth.toFixed(2)}px`);
   style.setProperty("--shell-right-width", `${rightEffectiveWidth}px`);
   style.setProperty("--shell-right-visual", `${rightPos.toFixed(2)}px`);
+  // The Toaster mounts outside the shell; it reads the rail width from the root to keep clear of an open rail.
+  shell.ownerDocument.documentElement.style.setProperty(
+    "--shell-right-visual",
+    `${rightPos.toFixed(2)}px`,
+  );
   style.setProperty("--shell-left-progress", leftProgress.toFixed(4));
   style.setProperty("--shell-right-progress", rightProgress.toFixed(4));
   style.setProperty("--shell-right-layout-progress", rightLayoutProgress.toFixed(4));

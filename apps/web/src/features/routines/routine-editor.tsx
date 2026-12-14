@@ -1,34 +1,43 @@
-import {
-  type ConditionOperator,
-  type RepositoryConditionMetric,
-  type RoutineModelSlot,
-} from "@sigo/routines/contract";
 import { formatTriggerKindLabel } from "@sigo/routines/headless";
 import { X } from "lucide-react";
 
 import { Button, cn, INSET_GROUP_CLASS } from "../../ui/index.ts";
+import { BOT_SETTINGS_INPUT_CLASS } from "../bots/bot-settings-section.tsx";
 import type { RoutineFormState } from "./routine-form.ts";
+import {
+  ConditionFields,
+  Field,
+  FieldGroup,
+  ScheduleFields,
+  WebhookFields,
+  type SetForm,
+} from "./routine-trigger-fields.tsx";
 
+/** Create or edit form of one Routine (`DeskBotChat` `panel=settings`, decision 0137). */
 export function RoutineEditorForm({
   form,
   setForm,
   createPending,
   updatePending,
   onSubmit,
+  onDelete,
 }: {
   readonly form: RoutineFormState;
   readonly setForm: (next: RoutineFormState | null) => void;
   readonly createPending: boolean;
   readonly updatePending: boolean;
   readonly onSubmit: () => void;
+  /** Asks to delete the routine being edited; shown only in edit mode. */
+  readonly onDelete: () => void;
 }) {
+  const set: SetForm = (patch) => setForm({ ...form, ...patch });
   return (
     <div
       data-slot="routine-editor-form"
-      className={cn(INSET_GROUP_CLASS, "flex flex-col gap-2.5 p-3")}
+      className={cn(INSET_GROUP_CLASS, "flex flex-col gap-3 p-3")}
     >
-      <div className="flex items-center justify-between">
-        <span className="text-label font-semibold text-fg">
+      <div className="-my-0.5 -mr-1 flex items-center justify-between">
+        <span className="text-body font-semibold text-fg">
           {form.mode === "create" ? "New routine" : "Edit routine"}
         </span>
         <button
@@ -41,300 +50,93 @@ export function RoutineEditorForm({
         </button>
       </div>
 
-      <input
-        type="text"
-        value={form.name}
-        onChange={(event) => setForm({ ...form, name: event.target.value })}
-        aria-label="Routine name"
-        placeholder="Routine name (e.g. Morning triage)"
-        data-slot="routine-name-input"
-        className="h-7.5 rounded-capsule border-0 bg-surface-popover px-3 text-body-sm text-fg ring-1 ring-line-hair outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
-      />
-
-      {/* Trigger kind selector */}
-      <div
-        role="radiogroup"
-        aria-label="Trigger type"
-        className="grid grid-cols-3 gap-1 rounded-capsule bg-fill-segment p-0.5"
-      >
-        {(["schedule", "condition", "webhook"] as const).map((kind) => {
-          const active = form.triggerKind === kind;
-          return (
-            <button
-              key={kind}
-              type="button"
-              role="radio"
-              aria-checked={active}
-              data-slot="routine-trigger-kind-option"
-              data-trigger-kind={kind}
-              onClick={() => setForm({ ...form, triggerKind: kind })}
-              className={cn(
-                "h-6.5 cursor-pointer rounded-capsule border-0 text-caption transition-colors",
-                active
-                  ? "bg-fill-segment-on font-semibold text-fg"
-                  : "bg-transparent font-normal text-fg-muted hover:text-fg",
-              )}
-            >
-              {formatTriggerKindLabel(kind)}
-            </button>
-          );
-        })}
-      </div>
-
-      {form.triggerKind === "schedule" && (
-        <div className="flex flex-col gap-1.5">
-          <div className="flex gap-0.5 self-start rounded-capsule bg-fill-segment p-0.5">
-            <button
-              type="button"
-              data-slot="routine-schedule-mode-cron"
-              onClick={() => setForm({ ...form, scheduleKind: "cron" })}
-              className={cn(
-                "h-6 cursor-pointer rounded-capsule border-0 px-2.5 text-caption",
-                form.scheduleKind === "cron"
-                  ? "bg-fill-segment-on font-semibold text-fg"
-                  : "bg-transparent text-fg-muted",
-              )}
-            >
-              Cron
-            </button>
-            <button
-              type="button"
-              data-slot="routine-schedule-mode-interval"
-              onClick={() => setForm({ ...form, scheduleKind: "interval" })}
-              className={cn(
-                "h-6 cursor-pointer rounded-capsule border-0 px-2.5 text-caption",
-                form.scheduleKind === "interval"
-                  ? "bg-fill-segment-on font-semibold text-fg"
-                  : "bg-transparent text-fg-muted",
-              )}
-            >
-              Interval
-            </button>
-          </div>
-          {form.scheduleKind === "cron" ? (
-            <input
-              type="text"
-              value={form.cron}
-              onChange={(event) => setForm({ ...form, cron: event.target.value })}
-              aria-label="Cron expression (UTC)"
-              placeholder="0 9 * * 1-5"
-              data-slot="routine-cron-input"
-              className="h-7 rounded-capsule border-0 bg-surface-popover px-3 font-mono text-caption text-fg ring-1 ring-line-hair outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
-            />
-          ) : (
-            <input
-              type="number"
-              min={1}
-              value={form.intervalMinutes}
-              onChange={(event) => setForm({ ...form, intervalMinutes: event.target.value })}
-              aria-label="Interval minutes"
-              placeholder="Minutes"
-              data-slot="routine-interval-input"
-              className="h-7 rounded-capsule border-0 bg-surface-popover px-3 text-caption text-fg ring-1 ring-line-hair outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
-            />
-          )}
-        </div>
-      )}
-
-      {form.triggerKind === "condition" && (
-        <div className="flex flex-col gap-1.5">
-          <div className="flex gap-0.5 self-start rounded-capsule bg-fill-segment p-0.5">
-            <button
-              type="button"
-              data-slot="routine-condition-source-repo"
-              onClick={() => setForm({ ...form, conditionSourceKind: "repository" })}
-              className={cn(
-                "h-6 cursor-pointer rounded-capsule border-0 px-2.5 text-caption",
-                form.conditionSourceKind === "repository"
-                  ? "bg-fill-segment-on font-semibold text-fg"
-                  : "bg-transparent text-fg-muted",
-              )}
-            >
-              Repository
-            </button>
-            <button
-              type="button"
-              data-slot="routine-condition-source-connector"
-              onClick={() => setForm({ ...form, conditionSourceKind: "connector" })}
-              className={cn(
-                "h-6 cursor-pointer rounded-capsule border-0 px-2.5 text-caption",
-                form.conditionSourceKind === "connector"
-                  ? "bg-fill-segment-on font-semibold text-fg"
-                  : "bg-transparent text-fg-muted",
-              )}
-            >
-              Connected service
-            </button>
-          </div>
-          {form.conditionSourceKind === "repository" ? (
-            <div className="flex gap-1.5">
-              <input
-                type="text"
-                value={form.repoPath}
-                onChange={(event) => setForm({ ...form, repoPath: event.target.value })}
-                aria-label="Repository path"
-                placeholder="Repository path"
-                data-slot="routine-repo-path-input"
-                className="h-7 min-w-0 flex-1 rounded-capsule border-0 bg-surface-popover px-2.5 font-mono text-caption text-fg ring-1 ring-line-hair"
-              />
-              <select
-                aria-label="Repository metric"
-                value={form.repoMetric}
-                onChange={(event) =>
-                  setForm({
-                    ...form,
-                    repoMetric: event.target.value as RepositoryConditionMetric,
-                  })
-                }
-                className="h-7 rounded-capsule border-0 bg-surface-popover px-2 text-caption text-fg ring-1 ring-line-hair"
-              >
-                <option value="behind_count">Behind count</option>
-                <option value="dirty_files">Dirty files</option>
-                <option value="branch_changed">Branch changed</option>
-                <option value="ci_failed">CI failed</option>
-                <option value="open_prs">Open PRs</option>
-              </select>
-            </div>
-          ) : (
-            <div className="flex flex-col gap-1.5">
-              <input
-                type="text"
-                value={form.connectionId}
-                onChange={(event) => setForm({ ...form, connectionId: event.target.value })}
-                aria-label="Connection ID"
-                placeholder="Connection ID"
-                data-slot="routine-connection-id-input"
-                className="h-7 rounded-capsule border-0 bg-surface-popover px-2.5 font-mono text-caption text-fg ring-1 ring-line-hair"
-              />
-              <div className="flex gap-1.5">
-                <input
-                  type="text"
-                  value={form.connectorToolName}
-                  onChange={(event) => setForm({ ...form, connectorToolName: event.target.value })}
-                  aria-label="View-only connector tool"
-                  placeholder="github_list_issues"
-                  className="h-7 min-w-0 flex-1 rounded-capsule border-0 bg-surface-popover px-2.5 font-mono text-caption text-fg ring-1 ring-line-hair"
-                />
-                <input
-                  type="text"
-                  value={form.connectorMetric}
-                  onChange={(event) => setForm({ ...form, connectorMetric: event.target.value })}
-                  aria-label="Metric name"
-                  placeholder="open_issues"
-                  className="h-7 w-28 rounded-capsule border-0 bg-surface-popover px-2.5 text-caption text-fg ring-1 ring-line-hair"
-                />
-              </div>
-            </div>
-          )}
-          <div className="flex gap-1.5">
-            <select
-              aria-label="Condition operator"
-              value={form.operator}
-              onChange={(event) =>
-                setForm({ ...form, operator: event.target.value as ConditionOperator })
-              }
-              className="h-7 rounded-capsule border-0 bg-surface-popover px-2 text-caption text-fg ring-1 ring-line-hair"
-            >
-              <option value="gte">&gt;=</option>
-              <option value="gt">&gt;</option>
-              <option value="lte">&lt;=</option>
-              <option value="lt">&lt;</option>
-              <option value="increased">Increased by</option>
-              <option value="changed">Changed</option>
-            </select>
-            {form.operator !== "changed" && (
-              <>
-                <input
-                  type="number"
-                  value={form.threshold}
-                  onChange={(event) => setForm({ ...form, threshold: event.target.value })}
-                  aria-label="Threshold"
-                  placeholder="Threshold"
-                  data-slot="routine-threshold-input"
-                  className="h-7 w-20 rounded-capsule border-0 bg-surface-popover px-2.5 text-caption text-fg ring-1 ring-line-hair"
-                />
-                <input
-                  type="number"
-                  value={form.rearmThreshold}
-                  onChange={(event) => setForm({ ...form, rearmThreshold: event.target.value })}
-                  aria-label="Re-arm threshold (optional hysteresis)"
-                  placeholder="Re-arm (auto)"
-                  data-slot="routine-rearm-input"
-                  className="h-7 min-w-0 flex-1 rounded-capsule border-0 bg-surface-popover px-2.5 text-caption text-fg ring-1 ring-line-hair"
-                />
-              </>
-            )}
-          </div>
-          <span className="text-caption text-fg-subtle">
-            Checked deterministically without calling a model. Captures an initial Armed baseline
-            without firing on creation or wake.
-          </span>
-        </div>
-      )}
-
-      {form.triggerKind === "webhook" && (
-        <div className="flex flex-col gap-1.5">
-          <span className="text-caption text-fg-subtle">
-            Generates a sealed X25519 URL shown once on creation. Incoming payloads are marked as
-            untrusted external content.
-          </span>
-          <input
-            type="text"
-            value={form.hmacHeader}
-            onChange={(event) => setForm({ ...form, hmacHeader: event.target.value })}
-            aria-label="HMAC signature header (optional)"
-            placeholder="HMAC header (e.g. x-hub-signature-256)"
-            data-slot="routine-hmac-header-input"
-            className="h-7 rounded-capsule border-0 bg-surface-popover px-2.5 font-mono text-caption text-fg ring-1 ring-line-hair"
-          />
-          <input
-            type="password"
-            value={form.hmacSecret}
-            onChange={(event) => setForm({ ...form, hmacSecret: event.target.value })}
-            aria-label="HMAC signing secret (optional)"
-            placeholder="Optional HMAC secret (stored encrypted locally)"
-            data-slot="routine-hmac-secret-input"
-            className="h-7 rounded-capsule border-0 bg-surface-popover px-2.5 text-caption text-fg ring-1 ring-line-hair"
-          />
-        </div>
-      )}
-
-      <textarea
-        value={form.instructions}
-        onChange={(event) => setForm({ ...form, instructions: event.target.value })}
-        aria-label="Routine instructions"
-        placeholder="Instructions for the Bot when this trigger fires…"
-        rows={3}
-        data-slot="routine-instructions-input"
-        className="resize-none rounded-inner border-0 bg-surface-popover p-2.5 text-body-sm text-fg ring-1 ring-line-hair outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
-      />
-
-      <div className="flex items-center gap-2">
-        <select
-          aria-label="Model slot"
-          value={form.modelSlot}
-          onChange={(event) =>
-            setForm({ ...form, modelSlot: event.target.value as RoutineModelSlot })
-          }
-          data-slot="routine-model-slot-select"
-          className="h-7 flex-1 rounded-capsule border-0 bg-surface-popover px-2.5 text-caption text-fg ring-1 ring-line-hair"
-        >
-          <option value="routineCheap">Fast routine model</option>
-          <option value="brain">Main brain model</option>
-        </select>
+      <Field label="Name">
         <input
-          type="number"
-          min={0}
-          value={form.cooldownMinutes}
-          onChange={(event) => setForm({ ...form, cooldownMinutes: event.target.value })}
-          aria-label="Push cooldown in minutes"
-          placeholder="Cooldown (min)"
-          data-slot="routine-cooldown-input"
-          className="h-7 w-24 rounded-capsule border-0 bg-surface-popover px-2.5 text-caption text-fg ring-1 ring-line-hair"
+          type="text"
+          value={form.name}
+          onChange={(event) => set({ name: event.target.value })}
+          placeholder="Morning triage"
+          data-slot="routine-name-input"
+          className={BOT_SETTINGS_INPUT_CLASS}
         />
-      </div>
+      </Field>
 
-      <div className="flex justify-end gap-1.5">
+      <FieldGroup label="Trigger">
+        <div
+          role="radiogroup"
+          aria-label="Trigger type"
+          className="grid grid-cols-3 gap-1 rounded-capsule bg-fill-segment p-0.5"
+        >
+          {(["schedule", "condition", "webhook"] as const).map((kind) => {
+            const active = form.triggerKind === kind;
+            return (
+              <button
+                key={kind}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                data-slot="routine-trigger-kind-option"
+                data-trigger-kind={kind}
+                onClick={() => set({ triggerKind: kind })}
+                className={cn(
+                  "h-6.5 cursor-pointer rounded-capsule border-0 text-label transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-focus",
+                  active
+                    ? "bg-fill-segment-on font-semibold text-fg"
+                    : "bg-transparent font-normal text-fg-muted hover:text-fg",
+                )}
+              >
+                {formatTriggerKindLabel(kind)}
+              </button>
+            );
+          })}
+        </div>
+      </FieldGroup>
+
+      {form.triggerKind === "schedule" && <ScheduleFields form={form} set={set} />}
+      {form.triggerKind === "condition" && <ConditionFields form={form} set={set} />}
+      {form.triggerKind === "webhook" && <WebhookFields form={form} set={set} />}
+
+      <Field label="Instructions">
+        <textarea
+          value={form.instructions}
+          onChange={(event) => set({ instructions: event.target.value })}
+          placeholder="What should the Bot do when this runs?"
+          rows={3}
+          data-slot="routine-instructions-input"
+          className={cn(BOT_SETTINGS_INPUT_CLASS, "h-auto resize-none py-2")}
+        />
+      </Field>
+
+      <FieldGroup label="Notifications">
+        <div className="flex items-center gap-1.5 text-body text-fg-muted">
+          At most every
+          <input
+            type="number"
+            min={0}
+            aria-label="Minutes between notifications"
+            value={form.cooldownMinutes}
+            onChange={(event) => set({ cooldownMinutes: event.target.value })}
+            data-slot="routine-cooldown-input"
+            className={cn(BOT_SETTINGS_INPUT_CLASS, "w-16 flex-none")}
+          />
+          min
+        </div>
+      </FieldGroup>
+
+      <div className="flex items-center gap-1.5">
+        {form.mode === "edit" && (
+          <Button
+            type="button"
+            size="small"
+            variant="ghost"
+            data-slot="routine-form-delete-button"
+            onClick={onDelete}
+            className="-ml-2.5 text-danger hover:text-danger"
+          >
+            Delete
+          </Button>
+        )}
+        <span className="flex-1" />
         <Button type="button" size="small" variant="ghost" onClick={() => setForm(null)}>
           Cancel
         </Button>

@@ -1033,6 +1033,46 @@ body:has(> [data-slot="desktop-update-restarting"])
 .workbench-right-rail-surface[hidden] {
   display: none;
 }
+/* Bot home keeps its own card (decisions 0134, 0137): 6px from the window edges like the Bot conversation card, and 2px
+   in from the rail edge, so the 8px gap to the conversation card ends inside the rail where the resize handle lives. */
+.bot-home-surface {
+  padding: 0 6px 6px 2px;
+}
+.bot-home-card {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+/* Back + title (+ actions) at the top of the card in Settings and the document editor. */
+.bot-home-card-bar {
+  height: 44px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px 0 6px;
+}
+/* Home view: the settings gear sits in the card's top-right corner, beside the Bot identity, and never scrolls. */
+.bot-home-settings-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 1;
+}
+/* Toasts stay over the work area while a docked right rail (Bot home, Files) is open: the rail is where the user just
+   acted, and a toast there would cover its next control. An overlay drawer fills the window, so toasts stay put. */
+html:has(.workbench-shell[data-right-rail="open"]:not([data-right-rail-overlay]))
+  [data-sonner-toaster][data-x-position="right"] {
+  right: calc(var(--offset-right) + var(--shell-right-visual, 0px));
+}
+/* The track clips, so the hover line fills the 2px of the gap the rail owns, flush with the card, card-high. */
+.workbench-right-rail-track:has(> #bot-home) .workbench-right-rail-resize-handle::after {
+  left: 0;
+  bottom: 6px;
+}
 /* Bot conversation 44px surface-ground header aligned to the y = 22px title centerline (Decision 0133). */
 .bot-chat-header {
   position: relative;

@@ -104,7 +104,6 @@ describe("BotHomePanel settings view (DeskBotChat panel=settings)", () => {
 
     expect(screen.getByRole("heading", { name: "Settings" })).toBeTruthy();
     expect(screen.queryByRole("tablist", { name: "Home" })).toBeNull();
-    expect(screen.getByText("Runs on this computer")).toBeTruthy();
     for (const section of ["Autonomy", "Advanced"]) {
       expect(screen.getByRole("region", { name: section })).toBeTruthy();
     }
@@ -171,12 +170,13 @@ describe("BotHomePanel settings view (DeskBotChat panel=settings)", () => {
     expect(screen.getByText("No unapproved merge to main branch")).toBeTruthy();
   });
 
-  test("Runtime environment sits under Advanced with Move…", async () => {
+  test("Runs on sits under Advanced with Move…", async () => {
     const user = userEvent.setup();
     const { onOpenMigration } = renderSettings();
 
     const advanced = screen.getByRole("region", { name: "Advanced" });
-    expect(advanced.textContent).toContain("Runtime environment");
+    expect(advanced.textContent).toContain("Runs on");
+    expect(advanced.textContent).toContain("This computer");
     await user.click(screen.getByRole("button", { name: "Move…" }));
     expect(onOpenMigration).toHaveBeenCalledWith("to_cloud");
   });

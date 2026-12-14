@@ -10,7 +10,7 @@ import { isolatedCore, space, writeSpaces } from "./workbench-route-fixture.ts";
 // SIGO-376 Playwright E2E covering:
 // - First-run onboarding `Connect services` SettingsCard after Bot creation (GitHub/Linear)
 // - Authorizing a first-party Connection inline via SettingsCard, verifying Connected state, and settling card via Done
-// - Bot settings `Connected services`: per-Bot grant controls (`Off` / `Read` / `Write` + `Auto own-writes`)
+// - Bot settings `Connected services`: per-Bot access controls (`No access` / `Read` / `Read and write` + `Auto-approve own writes`)
 // - Owner-added remote MCP server: Inspect tools -> Approve and freeze (`McpFrozenManifest`) ->
 //   silent upstream schema drift -> Check for changes shows drift banner & disables drifted tool -> Approve updated manifest
 // - Conversational `SettingsCard` ("Connect GitHub") on a second Bot reusing the shared environment Connection
@@ -199,7 +199,9 @@ test.describe("External Connectors: SettingsCard, Connected services, and frozen
       });
       await expect(mcpRow).toHaveAttribute("data-has-drift", "true");
 
-      // Owner reviews and approves updated manifest -> drift clears.
+      // Owner reviews and approves updated manifest -> drift clears. The drift toast is still up; it sits left of the
+      // open Bot home (decision 0137), so it never covers the button.
+      await expect(page.locator("[data-sonner-toast]").first()).toBeVisible();
       await mcpRow.locator('[data-slot="mcp-approve-drift-button"]').click();
       await expect(mcpRow.locator('[data-slot="mcp-drift-banner"]')).toHaveCount(0, {
         timeout: 10_000,

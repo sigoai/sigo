@@ -1,7 +1,16 @@
+import type { RoutineSummary } from "@sigo/routines/contract";
 import { Check, Copy, X } from "lucide-react";
 import { useState } from "react";
 
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
   Button,
   cn,
   INSET_GROUP_CLASS,
@@ -49,6 +58,7 @@ export function TriggersAndAutomationsSection({
     readonly url: string;
   } | null>(null);
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<RoutineSummary | null>(null);
 
   const description = `Wake ${botName} on a schedule, condition, or webhook.`;
   if (isLoading || !data) {
@@ -129,6 +139,19 @@ export function TriggersAndAutomationsSection({
         },
         onError() {
           toast.error("Could not update routine (it may have changed concurrently).");
+        },
+      },
+    );
+  }
+
+  function confirmDelete(routine: RoutineSummary) {
+    setPendingDelete(null);
+    remove.mutate(
+      { routineId: routine.id, expectedVersion: routine.version },
+      {
+        onSuccess() {
+          if (form?.editingId === routine.id) setForm(null);
+          toast.success(`Deleted routine "${routine.name}".`);
         },
       },
     );
@@ -229,6 +252,10 @@ export function TriggersAndAutomationsSection({
           createPending={create.isPending}
           updatePending={update.isPending}
           onSubmit={handleSubmit}
+          onDelete={() => {
+            const editing = routines.find((routine) => routine.id === form.editingId);
+            if (editing) setPendingDelete(editing);
+          }}
         />
       )}
 
@@ -246,16 +273,7 @@ export function TriggersAndAutomationsSection({
             })
           }
           onEdit={(routine) => setForm(formStateFromRoutine(routine))}
-          onDelete={(routine) =>
-            remove.mutate(
-              { routineId: routine.id, expectedVersion: routine.version },
-              {
-                onSuccess() {
-                  toast.success(`Deleted routine "${routine.name}".`);
-                },
-              },
-            )
-          }
+          onDelete={setPendingDelete}
         />
         {/* Per-Bot push notification mute (suppresses alerts without suppressing conversation runs) */}
         <div className={cn(BOT_SETTINGS_ROW_CLASS, INSET_GROUP_DIVIDER_CLASS)}>
@@ -273,6 +291,34 @@ export function TriggersAndAutomationsSection({
           />
         </div>
       </div>
+
+      <AlertDialog
+        open={pendingDelete !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingDelete(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete &ldquo;{pendingDelete?.name}&rdquo;?</AlertDialogTitle>
+            <AlertDialogDescription>
+              The Bot stops running it. This can&rsquo;t be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              data-slot="routine-delete-confirm"
+              onClick={() => {
+                if (pendingDelete) confirmDelete(pendingDelete);
+              }}
+            >
+              Delete routine
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </BotSettingsSection>
   );
 }

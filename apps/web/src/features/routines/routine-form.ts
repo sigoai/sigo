@@ -9,6 +9,16 @@ import {
   type RoutineTriggerKind,
 } from "@sigo/routines/contract";
 
+import {
+  localOffsetMinutes,
+  presetToUtcCron,
+  utcCronToPreset,
+  type SchedulePreset,
+} from "./routine-schedule.ts";
+
+/** How a schedule repeats in the form: a local-time preset, an interval, or a raw UTC cron. */
+export type RoutineRepeat = SchedulePreset | "interval" | "cron";
+
 export interface RoutineFormState {
   readonly mode: "create" | "edit";
   readonly editingId?: string | undefined;
@@ -16,7 +26,9 @@ export interface RoutineFormState {
   readonly name: string;
   readonly instructions: string;
   readonly triggerKind: RoutineTriggerKind;
-  readonly scheduleKind: "cron" | "interval";
+  readonly repeat: RoutineRepeat;
+  /** Local `HH:MM` of a preset schedule. */
+  readonly time: string;
   readonly cron: string;
   readonly intervalMinutes: string;
   readonly conditionSourceKind: "repository" | "connector";
@@ -41,7 +53,8 @@ export function defaultFormState(): RoutineFormState {
     name: "",
     instructions: "",
     triggerKind: "schedule",
-    scheduleKind: "cron",
+    repeat: "weekdays",
+    time: "09:00",
     cron: "0 9 * * 1-5",
     intervalMinutes: "60",
     conditionSourceKind: "repository",
@@ -61,7 +74,10 @@ export function defaultFormState(): RoutineFormState {
   };
 }
 
-export function formStateFromRoutine(routine: RoutineSummary): RoutineFormState {
+export function formStateFromRoutine(
+  routine: RoutineSummary,
+  offsetMinutes: number = localOffsetMinutes(),
+): RoutineFormState {
   const base = defaultFormState();
   const baseWithCommon: RoutineFormState = {
     ...base,
@@ -76,10 +92,14 @@ export function formStateFromRoutine(routine: RoutineSummary): RoutineFormState 
   };
 
   if (routine.trigger.kind === "schedule") {
+    const cron = routine.trigger.cron ?? base.cron;
+    const preset =
+      routine.trigger.scheduleKind === "cron" ? utcCronToPreset(cron, offsetMinutes) : null;
     return {
       ...baseWithCommon,
-      scheduleKind: routine.trigger.scheduleKind,
-      cron: routine.trigger.cron ?? base.cron,
+      repeat: routine.trigger.scheduleKind === "interval" ? "interval" : (preset?.preset ?? "cron"),
+      time: preset?.time ?? base.time,
+      cron,
       intervalMinutes: String(
         Math.max(1, Math.round((routine.trigger.intervalMs ?? 3_600_000) / 60_000)),
       ),
@@ -111,10 +131,16 @@ export function formStateFromRoutine(routine: RoutineSummary): RoutineFormState 
   };
 }
 
-export function buildTriggerFromForm(form: RoutineFormState): RoutineTriggerInput | null {
+export function buildTriggerFromForm(
+  form: RoutineFormState,
+  offsetMinutes: number = localOffsetMinutes(),
+): RoutineTriggerInput | null {
   if (form.triggerKind === "schedule") {
-    if (form.scheduleKind === "cron") {
-      const cron = form.cron.trim();
+    if (form.repeat !== "interval") {
+      const cron =
+        form.repeat === "cron"
+          ? form.cron.trim()
+          : presetToUtcCron(form.repeat, form.time, offsetMinutes);
       if (!cron) return null;
       return { kind: "schedule", scheduleKind: "cron", cron, timezone: "UTC" };
     }

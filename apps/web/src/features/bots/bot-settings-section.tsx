@@ -25,6 +25,13 @@ export const BOT_SETTINGS_FIX_ACTION_CLASS = cn(
   "text-accent hover:text-accent",
 );
 
+/** Text input, select or textarea in a Bot settings form (decision 0137): 30px, inner radius, hairline ring. */
+export const BOT_SETTINGS_INPUT_CLASS =
+  "h-7.5 w-full min-w-0 rounded-inner border-0 bg-surface-popover px-2.5 text-body text-fg ring-1 ring-line-hair outline-none placeholder:text-fg-subtle focus-visible:ring-2 focus-visible:ring-line-focus disabled:opacity-50";
+
+/** Visible label above a Bot settings form field (decision 0137); placeholders never stand in for labels. */
+export const BOT_SETTINGS_FIELD_LABEL_CLASS = "text-label font-medium text-fg-muted";
+
 /** Title and optional second line of a Bot settings row. */
 export function BotSettingsRowText({
   title,

@@ -103,6 +103,7 @@ test.describe("Standing Routines: conversational SettingsCard and Triggers and a
       // 6. Create a Schedule Routine via Triggers and automations form.
       await section.locator('[data-slot="routine-add-button"]').click();
       await section.locator('[data-slot="routine-name-input"]').fill("Morning triage");
+      await section.locator('[data-slot="routine-repeat-select"]').selectOption("cron");
       await section.locator('[data-slot="routine-cron-input"]').fill("0 9 * * 1-5");
       await section
         .locator('[data-slot="routine-instructions-input"]')
@@ -121,8 +122,8 @@ test.describe("Standing Routines: conversational SettingsCard and Triggers and a
       await scheduleRow.locator('[data-slot="routine-toggle-switch"]').click();
       await expect(scheduleRow).toHaveAttribute("data-enabled", "true");
 
-      // Edit the Schedule routine name.
-      await scheduleRow.locator('[data-slot="routine-edit-button"]').click();
+      // Edit the Schedule routine name: the row itself opens its form (decision 0137).
+      await scheduleRow.locator('[data-slot="routine-open-button"]').click();
       await section.locator('[data-slot="routine-name-input"]').fill("Morning triage updated");
       await section.locator('[data-slot="routine-save-button"]').click();
       await expect(scheduleRow).toContainText("Morning triage updated");
@@ -150,8 +151,10 @@ test.describe("Standing Routines: conversational SettingsCard and Triggers and a
       await muteSwitch.click();
       await expect(muteSwitch).toHaveAttribute("aria-checked", "true");
 
-      // 9. Delete the Condition routine and verify API persistence.
-      await conditionRow.locator('[data-slot="routine-delete-button"]').click();
+      // 9. Delete the Condition routine from its More menu; deleting always confirms first.
+      await conditionRow.locator('[data-slot="routine-more-button"]').click();
+      await page.locator('[data-slot="routine-delete-button"]').click();
+      await page.locator('[data-slot="routine-delete-confirm"]').click();
       await expect(conditionRow).toHaveCount(0);
 
       const finalRes = await owner("/api/routines", { botId: bot.id });

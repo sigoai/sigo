@@ -324,6 +324,10 @@ describe("ShellMotionController physics and choreography", () => {
       expect(controller.getCurrentFrame().rightVisualWidth).toBe(300);
       expect(shell.style.getPropertyValue("--shell-right-width")).toBe("300px");
       expect(shell.style.getPropertyValue("--shell-right-visual")).toBe("300.00px");
+      // Mirrored on the root for the Toaster, which mounts outside the shell.
+      expect(document.documentElement.style.getPropertyValue("--shell-right-visual")).toBe(
+        "300.00px",
+      );
       expect(shell.style.getPropertyValue("--shell-right-opacity")).toBe("1.0000");
       expect(shell.style.getPropertyValue("--shell-right-shift")).toBe("0.00px");
       expect(shell.style.getPropertyValue("--shell-files-width")).toBe("");
