@@ -1,6 +1,6 @@
 import type { AccessRefusal, WaitingApproval } from "@sigo/access/client";
 import type { ApprovalStatus } from "@sigo/access/contract";
-import { createKeyedStore, createStore, type KeyedStore } from "@sigo/state";
+import { createKeyedStore, createStore, offlineSnapshotTtl, type KeyedStore } from "@sigo/state";
 
 import type {
   ClientTransportScope,
@@ -50,6 +50,7 @@ export interface EnvironmentProjectionStoreState {
   readonly nextRetryAt: number | null;
   readonly recoveries: number;
   readonly renewing: boolean;
+  readonly offlineSnapshotAt?: number;
 }
 
 export const INITIAL_ENVIRONMENT_PROJECTION: EnvironmentProjectionStoreState = {
@@ -90,6 +91,9 @@ export interface ProjectionTransport {
   open(
     signal: AbortSignal,
   ): AsyncIterable<EnvironmentStreamEvent> | Promise<AsyncIterable<EnvironmentStreamEvent>>;
+  loadSnapshot?(
+    signal: AbortSignal,
+  ): Promise<{ event: EnvironmentStreamEvent; savedAt: number } | undefined>;
   classify?(error: unknown): ProjectionFailure | Promise<ProjectionFailure>;
   pollApproval?(
     signal: AbortSignal,
@@ -147,6 +151,7 @@ export class EnvironmentProjectionStore {
   readonly #terminals = createKeyedStore<string, ProjectedTerminal>({ equals: Object.is });
   #state = INITIAL_ENVIRONMENT_PROJECTION;
   #retainers = 0;
+  #snapshotExpiry: ReturnType<typeof setTimeout> | undefined;
   #releaseTimer: ReturnType<typeof setTimeout> | undefined;
   #controller: AbortController | undefined;
   #coordinator: StreamCoordinatorConnection | undefined;
@@ -210,10 +215,10 @@ export class EnvironmentProjectionStore {
     if (this.#disposed || this.#blocked) return;
     this.#stop();
     this.#forceSnapshotReset = true;
-    const { projection, updatedAt, recoveries } = this.#state;
+    const { projection, updatedAt, recoveries, offlineSnapshotAt } = this.#state;
     this.#publish({
       ...INITIAL_ENVIRONMENT_PROJECTION,
-      ...(projection && { status: "ready", projection, updatedAt, recoveries }),
+      ...(projection && { status: "ready", projection, updatedAt, recoveries, offlineSnapshotAt }),
     });
     if (this.#retainers > 0) this.#start();
   }
@@ -283,11 +288,42 @@ export class EnvironmentProjectionStore {
     }
   }
 
+  loadOfflineSnapshot(signal: AbortSignal): void {
+    if (this.#disposed || this.#blocked || this.#state.projection || this.#isRefused()) return;
+    void this.#options.transport
+      .loadSnapshot?.(signal)
+      .then((cached) => {
+        if (
+          !cached ||
+          signal.aborted ||
+          this.#state.projection ||
+          this.#isRefused() ||
+          this.#state.status === "approval" ||
+          this.#state.status === "disconnected" ||
+          cached.savedAt + offlineSnapshotTtl <= Date.now()
+        )
+          return;
+        const applied = reduceEnvironmentStreamEvent(undefined, cached.event);
+        if (applied.kind === "resync") return;
+        this.#publish({
+          ...this.#state,
+          status: "ready",
+          projection: applied.state,
+          offlineSnapshotAt: cached.savedAt,
+          updatedAt: cached.savedAt,
+          transportScope: "reconnecting",
+          streamDisconnected: true,
+        });
+      })
+      .catch(() => {});
+  }
+
   #startFollowing(leader?: AbortSignal): void {
     this.#controller?.abort();
     const controller = new AbortController();
     this.#controller = controller;
     const signal = leader ? AbortSignal.any([controller.signal, leader]) : controller.signal;
+    this.loadOfflineSnapshot(signal);
     void this.#follow(signal).finally(() => {
       if (this.#controller === controller) this.#controller = undefined;
     });
@@ -323,6 +359,22 @@ export class EnvironmentProjectionStore {
     );
     const next = projection === raw.projection ? raw : { ...raw, projection };
     this.#state = next;
+    if (next.offlineSnapshotAt !== current.offlineSnapshotAt) {
+      clearTimeout(this.#snapshotExpiry);
+      this.#snapshotExpiry = undefined;
+      if (next.offlineSnapshotAt !== undefined) {
+        this.#snapshotExpiry = setTimeout(
+          () => {
+            this.#publish({
+              ...INITIAL_ENVIRONMENT_PROJECTION,
+              transportScope: this.#state.transportScope,
+              streamDisconnected: true,
+            });
+          },
+          Math.max(0, next.offlineSnapshotAt + offlineSnapshotTtl - Date.now()),
+        );
+      }
+    }
     const topologyChanged = !sameTopologyState(this.#topology.getState(), next);
     this.#terminals.batch(() => {
       this.#indexTerminals(current.projection, projection);

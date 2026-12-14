@@ -105,10 +105,16 @@ export class TopicReader<Value> {
       changes(before: Value, changes: unknown): Value;
     },
     signal: AbortSignal,
+    seed?: { cursor: TopicCursor; value: unknown },
   ): AsyncGenerator<Value> {
     const attempt = ++this.#attempt;
     let opening = true;
-    let staged = this.#current;
+    let staged =
+      this.#current ??
+      (seed && {
+        cursor: seed.cursor,
+        value: decode.snapshot({ value: seed.value }),
+      });
     const cursor = staged?.cursor;
     const request = { subscription: true as const, ...(cursor && { cursor }) };
     for await (const frame of readTopicFrames(open(request))) {

@@ -2,6 +2,7 @@ import { useRefreshAccountEnvironments } from "@sigo/accounts/headless";
 import type { AccountEnvironments } from "@sigo/relay/contract";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
 
 import { Alert, AlertDescription, Button, cn } from "../../ui/index.ts";
 import { AccountSessionExpired, removeAccountEnvironment } from "../account/account-api.ts";
@@ -10,6 +11,8 @@ import { DeleteAccountSection } from "../account/account-deletion.tsx";
 import { accountEnvironmentsQuery } from "../account/account-session.ts";
 import { environmentClient } from "../environment/environment-api.ts";
 import { browserRelayAccount } from "../environment/remote-connection.ts";
+import { getWebAccessLease } from "../security/access-scopes.ts";
+import { webOfflineSnapshot } from "../security/offline-snapshot.ts";
 import { workbenchLink } from "../workbench/workbench-links.ts";
 import { removableComputer, RemoveComputerDialog, useComputerRemoval } from "./remove-computer.tsx";
 
@@ -62,6 +65,21 @@ function EnvironmentRow({
   now: number;
   onRemove: (() => void) | undefined;
 }) {
+  const { id, online } = environment;
+  const serviceOrigin = service.origin;
+  const snapshotScope = JSON.stringify([serviceOrigin, id]);
+  const [cachedScope, setCachedScope] = useState<string>();
+  useEffect(() => {
+    if (online) return;
+    const lease = getWebAccessLease({ origin: serviceOrigin, environmentId: id });
+    const cache = webOfflineSnapshot(lease, "environment", 512 * 1024);
+    const controller = new AbortController();
+    void cache?.read().then((snapshot) => {
+      if (snapshot && !controller.signal.aborted && !lease.signal.aborted)
+        setCachedScope(snapshotScope);
+    });
+    return () => controller.abort();
+  }, [id, online, serviceOrigin, snapshotScope]);
   const { status, meta } = describe(environment, now);
   function warm(intent: "pointer" | "focus") {
     environmentClient({
@@ -109,6 +127,14 @@ function EnvironmentRow({
         <div className={row}>
           {/* Offline content fades; Remove stays at full strength (decision 0103). */}
           <span className="flex min-w-0 flex-1 items-center gap-3.5 opacity-60">{content}</span>
+          {cachedScope === snapshotScope && (
+            <Link
+              {...workbenchLink(environment.id)}
+              className="flex-none text-label text-fg-muted hover:text-fg hover:underline"
+            >
+              Open snapshot
+            </Link>
+          )}
           {onRemove && (
             <Button
               type="button"

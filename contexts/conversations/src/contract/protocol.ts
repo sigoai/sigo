@@ -7,6 +7,7 @@ import {
 } from "@sigo/terminals/contract";
 import { z } from "zod";
 
+import { conversationDisplaySnapshotSchema } from "../offline-display.ts";
 import { conversationUnavailableReasonSchema } from "./availability.ts";
 import { conversationEntrySchema } from "./entry.ts";
 
@@ -184,9 +185,19 @@ export const conversationConfigFailureSchema: z.ZodEnum<{
 }> = z.enum(["forbidden", "unavailable", "not_open", "failed", "unknown"]);
 export type ConversationConfigFailure = z.infer<typeof conversationConfigFailureSchema>;
 
+const displayModeSchema: z.ZodEnum<{ metadata: "metadata"; text: "text" }> = z.enum([
+  "metadata",
+  "text",
+]);
+const displayResumeSchema: z.ZodObject<{
+  mode: typeof displayModeSchema;
+  cursor: z.ZodOptional<typeof topicCursorSchema>;
+}> = z.object({ mode: displayModeSchema, cursor: topicCursorSchema.optional() });
 const conversationResumeSchema: z.ZodObject<{
   cursor: z.ZodOptional<typeof topicCursorSchema>;
-}> = z.object({ cursor: topicCursorSchema.optional() });
+  display: z.ZodOptional<typeof displayResumeSchema>;
+}> = z.object({ cursor: topicCursorSchema.optional(), display: displayResumeSchema.optional() });
+export type ConversationResume = z.infer<typeof conversationResumeSchema>;
 
 export const conversationsRequestSchema: z.ZodDiscriminatedUnion<
   [
@@ -333,6 +344,13 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
     }>,
     z.ZodObject<{
       id: z.ZodNumber;
+      op: z.ZodLiteral<"display">;
+      value: typeof conversationDisplaySnapshotSchema;
+      cursor: typeof topicCursorSchema;
+      from: z.ZodOptional<typeof topicCursorSchema>;
+    }>,
+    z.ZodObject<{
+      id: z.ZodNumber;
       op: z.ZodLiteral<"not_started">;
       config: z.ZodOptional<typeof configOptionsSchema>;
     }>,
@@ -437,6 +455,13 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
     from: topicCursorSchema.optional(),
   }),
   // The agent has no conversation yet; the subscription stays open and sends `opened` once one starts.
+  z.object({
+    id: requestIdSchema,
+    op: z.literal("display"),
+    value: conversationDisplaySnapshotSchema,
+    cursor: topicCursorSchema,
+    from: topicCursorSchema.optional(),
+  }),
   z.object({
     id: requestIdSchema,
     op: z.literal("not_started"),

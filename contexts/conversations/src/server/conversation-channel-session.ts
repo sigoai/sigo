@@ -1,7 +1,6 @@
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import type { TopicCursor } from "@sigo/relay/contract";
 import { sameTerminalReference, type TerminalReference } from "@sigo/terminals/contract";
 
 import {
@@ -15,12 +14,14 @@ import {
   decodeUnknownConversationsRequest,
   type ConversationConfigOption,
   type ConversationEntry,
+  type ConversationResume,
   type ConversationSendFailure,
   type ConversationStopFailure,
   type ConversationsEndReason,
   type ConversationsResponse,
   type ConversationUnavailableReason,
 } from "../contract.ts";
+import { conversationDisplayMessages, projectConversationDisplay } from "../offline-display.ts";
 import { connectBridge } from "./bridge-feed.ts";
 import { bridgeAgentFor } from "./bridge-protocol.ts";
 import { listClaudeCommands } from "./claude-commands.ts";
@@ -185,7 +186,7 @@ export function createConversationChannelSession(
   async function open(
     id: number,
     reference: TerminalReference,
-    resume?: { cursor?: TopicCursor | undefined },
+    resume?: ConversationResume,
   ): Promise<void> {
     try {
       await openConversation(id, reference, resume);
@@ -199,7 +200,7 @@ export function createConversationChannelSession(
   async function openConversation(
     id: number,
     reference: TerminalReference,
-    resume?: { cursor?: TopicCursor | undefined },
+    resume?: ConversationResume,
   ): Promise<void> {
     /** What the subscription was last told while it waits: not started, or signed out. */
     let told: "not_started" | "agent_signed_out" | undefined;
@@ -331,14 +332,29 @@ export function createConversationChannelSession(
   async function startConversation(
     id: number,
     start: (feed: FeedCallbacks) => Promise<ConversationFeed>,
-    resume?: { cursor?: TopicCursor | undefined },
+    resume?: ConversationResume,
   ): Promise<void> {
     let unreadable = false;
     const reference = references.get(id);
     // The transcript is already live while the feed reads its initial settings.
     const early: ConversationEntry[][] = [];
     let replay: ReturnType<ConversationReplays["open"]> | undefined;
+    let display: { id: string; replay: ReturnType<ConversationReplays["open"]> } | undefined;
+    const displayRequest = resume?.display;
     function sendEntries(entries: ConversationEntry[]) {
+      if (display && displayRequest) {
+        const projected = conversationDisplayMessages(entries, displayRequest.mode);
+        if (projected.length > 0) {
+          const change = display.replay.advance(projected);
+          if (change)
+            send({
+              id,
+              op: "display",
+              value: projectConversationDisplay(display.id, projected, displayRequest.mode),
+              ...change,
+            });
+        }
+      }
       const update = replay?.advance(entries);
       if (replay && !update) return;
       send({ id, op: "entries", entries, ...update });
@@ -382,6 +398,25 @@ export function createConversationChannelSession(
         more,
         resume.cursor,
       );
+    if (options.replay && reference && displayRequest) {
+      const projected = conversationDisplayMessages(entries, displayRequest.mode);
+      const next = options.replay.streams.open(
+        JSON.stringify([options.replay.scope, "display", displayRequest.mode]),
+        reference,
+        conversationId,
+        projected,
+        more,
+        displayRequest.cursor,
+      );
+      display = { id: conversationId, replay: next };
+      send({
+        id,
+        op: "display",
+        value: projectConversationDisplay(conversationId, next.entries, displayRequest.mode),
+        cursor: next.cursor,
+        ...(next.from && { from: next.from }),
+      });
+    }
     send({
       id,
       op: "opened",

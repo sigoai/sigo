@@ -129,30 +129,28 @@ export function SpacesHome({
       {computers && orderedComputers.length === 0 && (
         <NoComputerGuide name={accountName} onConfirmDevice={onConfirmDevice} />
       )}
-      {orderedComputers.map((computer) =>
-        computer.online ? (
-          <OnlineComputerSection
-            key={computer.id}
-            service={service}
-            computer={computer}
-            active={
-              active &&
-              demanded.has(
-                remoteEnvironmentKey({ origin: service.origin, environmentId: computer.id }),
-              )
-            }
-            terminalShowsConnection={terminalEnvironmentId === computer.id}
-            networkEpoch={networkEpoch + refreshEpoch}
-            statusLookup={statusLookup}
-            showEmptyState={orderedComputers.length === 1}
-            onOpenSpace={onOpenSpace}
-            onOpenTerminal={onOpenTerminal}
-            onSpacesIndex={onSpacesIndex}
-          />
-        ) : (
-          <OfflineComputerSection key={computer.id} computer={computer} now={now} />
-        ),
-      )}
+      {orderedComputers.map((computer) => (
+        <OnlineComputerSection
+          key={computer.id}
+          service={service}
+          computer={computer}
+          active={
+            active &&
+            computer.online &&
+            demanded.has(
+              remoteEnvironmentKey({ origin: service.origin, environmentId: computer.id }),
+            )
+          }
+          now={now}
+          terminalShowsConnection={terminalEnvironmentId === computer.id}
+          networkEpoch={networkEpoch + refreshEpoch}
+          statusLookup={statusLookup}
+          showEmptyState={orderedComputers.length === 1}
+          onOpenSpace={onOpenSpace}
+          onOpenTerminal={onOpenTerminal}
+          onSpacesIndex={onSpacesIndex}
+        />
+      ))}
     </SpacesScrollView>
   );
 }
@@ -212,6 +210,7 @@ function OnlineComputerSection({
   service,
   computer,
   active,
+  now,
   terminalShowsConnection,
   networkEpoch,
   statusLookup,
@@ -223,6 +222,7 @@ function OnlineComputerSection({
   readonly service: URL;
   readonly computer: Computer;
   readonly active: boolean;
+  readonly now: number;
   readonly terminalShowsConnection: boolean;
   readonly networkEpoch: number;
   readonly statusLookup: PaneStatusLookup;
@@ -239,11 +239,8 @@ function OnlineComputerSection({
 }) {
   const connection = relayConnectionFor(service, computer.id);
   const [cancelling, setCancelling] = useState(false);
-  const { state, projection, banner, readAt, recoveries, reconnecting, retry } = useComputerAccess(
-    connection,
-    active,
-    networkEpoch,
-  );
+  const { state, projection, banner, readAt, recoveries, reconnecting, offlineSnapshotAt, retry } =
+    useComputerAccess(connection, active, networkEpoch, !computer.online);
   const requests = useApprovalRequests(
     connection,
     active && isMobileForegroundComputer(connection.id) && state.kind === "ready" && !reconnecting,
@@ -298,14 +295,18 @@ function OnlineComputerSection({
       });
   }
 
+  if (!computer.online && !directory)
+    return <OfflineComputerSection computer={computer} now={now} />;
+
   const headerTone: "online" | "attention" | "offline" =
     state.kind === "waiting" || state.kind === "refused" || state.kind === "update-required"
       ? "attention"
-      : state.kind === "failed" || showReconnect
+      : state.kind === "failed" || showReconnect || !computer.online
         ? "offline"
         : "online";
-  const headerVia =
-    state.kind === "waiting"
+  const headerVia = !computer.online
+    ? computerStatus(computer, now)
+    : state.kind === "waiting"
       ? "Needs approval"
       : state.kind === "refused"
         ? "Access refused"
@@ -325,6 +326,11 @@ function OnlineComputerSection({
         tone={headerTone}
         testID={`spaces-computer-header-${computer.id}`}
       />
+      {offlineSnapshotAt !== undefined && (
+        <Callout tone="neutral" testID={`spaces-computer-offline-snapshot-${computer.id}`}>
+          Showing last known state. This snapshot is not live.
+        </Callout>
+      )}
       {state.kind === "loading" && (
         <SkeletonList
           count={2}

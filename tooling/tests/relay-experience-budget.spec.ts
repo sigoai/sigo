@@ -526,3 +526,150 @@ test("resume after forced socket drop transfers no layout-sized snapshot for unc
     { destinationRequiresApproval: false },
   );
 });
+
+test("a previously seen Computer paints its offline snapshot before live confirmation", async ({
+  browser,
+}, testInfo) => {
+  test.skip(!process.env.SIGO_TEST_HC, "Requires isolated herdr-core.");
+  test.setTimeout(150_000);
+  const web = startAccountWebHost();
+  const readings: number[] = [];
+  try {
+    const webOrigin = await web.ready;
+    await withComputers(
+      async ({
+        id,
+        service,
+        destinationSocket,
+        browserAccountSession,
+        stopDestination,
+        restartDestination,
+      }) => {
+        await seedSinglePaneSpace(destinationSocket);
+        const catalog = new URL("/", webOrigin);
+        catalog.searchParams.set("service", service.origin.origin);
+        const linkSelector = `a[href^="/computers/${id}"]`;
+        const marker = '[data-slot="offline-snapshot"]';
+        for (let sample = 0; sample < samples; sample++) {
+          const page = await browser.newPage();
+          try {
+            await signInAs(page, service, browserAccountSession);
+            await page.goto(catalog.href);
+            const link = page.locator(linkSelector).first();
+            const screen = await captureScreen(page);
+            await link.click();
+            await expect(workbenchMark(page, id, "live:environment")).toBeVisible();
+            await expect.poll(screen).toContain("KEYS[");
+            const snapshots = () =>
+              page.evaluate(async () => {
+                if (
+                  !(await indexedDB.databases()).some(
+                    ({ name }) => name === "sigo.offline-snapshots.v1",
+                  )
+                )
+                  return [];
+                return new Promise<{ topic: string; encoded: string }[]>((resolve, reject) => {
+                  const opened = indexedDB.open("sigo.offline-snapshots.v1", 1);
+                  opened.addEventListener("error", () => reject(opened.error), { once: true });
+                  opened.addEventListener(
+                    "success",
+                    () => {
+                      const db = opened.result;
+                      const transaction = db.transaction("snapshot", "readonly");
+                      const read = transaction.objectStore("snapshot").getAll();
+                      transaction.addEventListener(
+                        "complete",
+                        () => {
+                          db.close();
+                          resolve(read.result);
+                        },
+                        { once: true },
+                      );
+                      transaction.addEventListener(
+                        "abort",
+                        () => {
+                          db.close();
+                          reject(transaction.error);
+                        },
+                        { once: true },
+                      );
+                    },
+                    { once: true },
+                  );
+                });
+              });
+            await expect
+              .poll(async () =>
+                (await snapshots())
+                  .filter(({ encoded }) => "cursor" in JSON.parse(encoded))
+                  .map(({ topic }) => topic),
+              )
+              .toEqual(expect.arrayContaining(["environment", "inbox"]));
+            expect(JSON.stringify(await snapshots())).not.toContain("KEYS[");
+            await stopDestination();
+            try {
+              await page.goto(catalog.href);
+              await expect(link).toBeVisible();
+              const measurement = page.evaluate(
+                ({ linkSelector, marker }) =>
+                  new Promise<number>((resolve, reject) => {
+                    let intent: number;
+                    const timeout = window.setTimeout(() => {
+                      observer.disconnect();
+                      reject(new Error("No offline snapshot appeared after open intent."));
+                    }, 8000);
+                    document.querySelector(linkSelector)?.addEventListener(
+                      "click",
+                      () => {
+                        intent = performance.now();
+                      },
+                      { once: true, capture: true },
+                    );
+                    const observer = new MutationObserver(() => {
+                      if (intent === undefined || !document.querySelector(marker)) return;
+                      observer.disconnect();
+                      window.clearTimeout(timeout);
+                      requestAnimationFrame(() =>
+                        requestAnimationFrame(() => resolve(performance.now() - intent)),
+                      );
+                    });
+                    observer.observe(document, { subtree: true, childList: true });
+                  }),
+                { linkSelector, marker },
+              );
+              await link.click();
+              readings.push(await measurement);
+              await expect(page.locator(marker)).toBeVisible();
+              await expect(workbenchMark(page, id, "live:environment")).toHaveCount(0);
+              if (sample === 0)
+                await page.screenshot({ path: testInfo.outputPath("offline-snapshot.png") });
+            } finally {
+              await restartDestination();
+            }
+            await expect(workbenchMark(page, id, "live:environment")).toBeVisible({
+              timeout: 30_000,
+            });
+            await expect(page.locator(marker)).toHaveCount(0);
+            if (sample === samples - 1) {
+              await page.goto(catalog.href);
+              await page.getByRole("button", { name: "Sign out", exact: true }).click();
+              await expect(page.getByRole("heading", { name: "Sign in to Sigo" })).toBeVisible();
+              await expect.poll(snapshots).toEqual([]);
+            }
+          } finally {
+            await page.close();
+          }
+        }
+      },
+      { webOrigin, destinationRequiresApproval: false },
+    );
+  } finally {
+    await web.dispose();
+  }
+  const p95 = percentile(readings, 0.95);
+  await testInfo.attach("offline-snapshot", {
+    body: JSON.stringify({ mode: "record", samples: readings, p95 }, null, 2),
+    contentType: "application/json",
+  });
+  if (perfLane) expect(p95).toBeLessThan(100);
+});

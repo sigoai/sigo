@@ -2243,6 +2243,14 @@
       },
       "fixture": "e2e:tooling/tests/accounts.spec.ts#Web signs in with GitHub to empty My computers, stays signed in on reload, and invalidates session on sign out",
       "status": "partial",
+      "exceptions": [
+        {
+          "state": {},
+          "what": "An offline Computer with a local snapshot offers Open snapshot beside Remove",
+          "reason": "The offline row predates durable Computer snapshots. Opening a saved view leaves the offline status and removal affordance visible.",
+          "ticket": "SIGO-761"
+        }
+      ],
       "legacyDeviations": [
         {
           "what": "The header 'Add computer' action button, per-computer 'N needs you' attention capsule, core/terminal count metadata, and 'Awaiting approval' row state are not yet implemented on Web",
@@ -3085,6 +3093,16 @@
       },
       "fixture": "mobile-gallery:ChatThread",
       "status": "implemented",
+      "exceptions": [
+        {
+          "state": {
+            "status": "open"
+          },
+          "what": "A saved offline thread shows its recent messages with a stale-state callout and no composer",
+          "reason": "The board shows an interactive conversation on a live Computer. Sending, tools, and conversation history beyond the saved window require its confirmed subscription.",
+          "ticket": "SIGO-761"
+        }
+      ],
       "legacyDeviations": [
         {
           "what": "The header shows the title, the view switch and the back button but no pane dots or pane map",
@@ -3297,6 +3315,14 @@
           "what": "Incompatible Computers show an update-required callout with local update instructions",
           "reason": "The Computers in the Spaces board are connected. A protocol mismatch needs update guidance before Spaces can be loaded.",
           "ticket": "SIGO-758"
+        },
+        {
+          "state": {
+            "scroll": "top"
+          },
+          "what": "Previously saved Spaces remain visible under a dim offline Computer header and a stale-state callout",
+          "reason": "Saved layout metadata can be displayed without waking an offline Computer. The callout keeps it distinct from current session state.",
+          "ticket": "SIGO-761"
         }
       ]
     },
@@ -3330,6 +3356,14 @@
           },
           "what": "SpaceDetail pushes onto the native navigation stack (decision 0118/0126) so the bottom tab bar hides while browsing a Space's live pane map and system swipe-back returns to Spaces",
           "reason": "Native push/pop gives Space detail full vertical height for live pane thumbnails and keeps back navigation symmetric with Bot chat and Terminal"
+        },
+        {
+          "state": {
+            "tab": "split|single"
+          },
+          "what": "An offline Space shows its saved pane layout with a stale-state callout and a preview placeholder",
+          "reason": "Cached layout and terminal metadata remain usable for navigating to a saved conversation. Terminal previews and edits require the live Computer.",
+          "ticket": "SIGO-761"
         }
       ]
     },
@@ -3573,6 +3607,12 @@
           "what": "Space and terminal details reuse the Computer update callout for a known protocol mismatch",
           "reason": "Opening a Space or terminal directly still requires a compatible Computer. The offline board covers retryable failures.",
           "ticket": "SIGO-758"
+        },
+        {
+          "state": {},
+          "what": "A neutral callout labels previously saved Computer detail and Chat content until the live topic confirms",
+          "reason": "The Inbox board represents a disconnected Inbox. A usable Computer detail or conversation snapshot needs a persistent stale marker while it remains visible.",
+          "ticket": "SIGO-761"
         }
       ]
     },

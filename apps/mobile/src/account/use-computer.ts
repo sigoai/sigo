@@ -54,6 +54,7 @@ export interface ComputerAccessSnapshot {
   readonly banner: ComputerConnectionBanner | undefined;
   readonly readAt: number;
   readonly recoveries: number;
+  readonly offlineSnapshotAt?: number;
   readonly reconnecting: boolean;
   readonly retry: () => void;
 }
@@ -70,6 +71,7 @@ export function useComputerAccess(
   connection: EnvironmentConnection,
   enabled = true,
   networkEpoch = 0,
+  loadOffline = false,
 ): ComputerAccessSnapshot {
   useEffect(() => {
     if (enabled) connection.enableEnrollment?.();
@@ -78,7 +80,7 @@ export function useComputerAccess(
     state: storeState,
     retry,
     reconnectNow,
-  } = useEnvironmentProjection(connection, enabled, networkEpoch);
+  } = useEnvironmentProjection(connection, enabled, networkEpoch, undefined, loadOffline);
   const reconnect = useEffectEvent(reconnectNow);
   useEffect(() => {
     if (enabled && connection.enableEnrollment) reconnect();
@@ -103,6 +105,9 @@ export function useComputerAccess(
     banner: resolveComputerBanner(storeState),
     readAt: storeState.updatedAt,
     recoveries: storeState.recoveries,
+    ...(storeState.offlineSnapshotAt !== undefined && {
+      offlineSnapshotAt: storeState.offlineSnapshotAt,
+    }),
     reconnecting:
       storeState.transport === "reconnecting" || storeState.transport === "relay_disconnected",
     retry: () => {

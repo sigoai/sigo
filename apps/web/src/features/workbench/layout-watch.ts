@@ -1,11 +1,13 @@
 import { parseLayoutViews, type LayoutView } from "@sigo/layout/client";
 import { TopicReader, topicBody } from "@sigo/relay/channel-client";
-import { applyTopicPatch } from "@sigo/relay/contract";
+import { applyTopicPatch, type TopicCursor } from "@sigo/relay/contract";
+import { offlineSnapshotMatches } from "@sigo/state";
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { HTTPError } from "ky";
 import { useEffect } from "react";
 
 import { type EnvironmentClient } from "../environment/environment-api.ts";
+import { webOfflineSnapshot } from "../security/offline-snapshot.ts";
 import { layoutKey, layoutLiveKey } from "./layout-keys.ts";
 import { mergeLayoutView } from "./layout-prediction.ts";
 
@@ -25,6 +27,7 @@ export function useLayoutLiveBatch(
   coreIds: readonly string[],
   /** False when computer is offline or machine target is disconnected: skip push and re-attach on recovery (SIGO-195 review A5). */
   enabled = true,
+  snapshotCoreIds: readonly string[] = coreIds,
 ): void {
   const streaming = enabled;
   const queryClient = useQueryClient();
@@ -32,12 +35,32 @@ export function useLayoutLiveBatch(
     .sort()
     .join("\0");
 
+  const snapshotKey = Array.from(new Set(snapshotCoreIds.filter(Boolean)))
+    .sort()
+    .join("\0");
+  useEffect(() => {
+    if (!client || !snapshotKey) return;
+    const snapshot = webOfflineSnapshot(client.access, "layout:" + snapshotKey, 512 * 1024);
+    const lifetime = new AbortController();
+    void snapshot
+      ?.read()
+      .then((cached) => {
+        if (!cached || lifetime.signal.aborted || client.access?.signal.aborted) return;
+        for (const [id, view] of Object.entries(parseLayoutViews(cached.value)))
+          queryClient.setQueryData<LayoutView>(layoutKey(client, id), (current) => current ?? view);
+      })
+      .catch(() => {});
+    return () => lifetime.abort();
+  }, [client, snapshotKey, queryClient]);
+
   useEffect(() => {
     const targets = coreKey ? coreKey.split("\0") : [];
     const firstTarget = targets[0];
     if (!client || !streaming || !firstTarget || client.access?.signal.aborted) return;
     const activeClient = client;
     const reader = new TopicReader<Record<string, LayoutView>>();
+    const snapshot = webOfflineSnapshot(client.access, "layout:" + coreKey, 512 * 1024);
+    let seed: { cursor: TopicCursor; value: unknown } | undefined;
     const setLive = (targetCoreId: string, value: boolean) => {
       if (!activeClient.access?.signal.aborted)
         queryClient.setQueryData(layoutLiveKey(activeClient, targetCoreId), value);
@@ -57,17 +80,31 @@ export function useLayoutLiveBatch(
     async function connect() {
       try {
         let unsupported = false;
+        if (!seed && snapshot) {
+          const cached = await snapshot.read();
+          if (cached?.cursor) seed = { cursor: cached.cursor, value: cached.value };
+        }
+        controller.signal.throwIfAborted();
         async function* updates() {
           if (activeClient.topic) {
             for await (const state of activeClient.topic(
               { path: "/api/layout/watch", coreIds: targets },
               controller.signal,
+              seed,
             )) {
               if (!state.live) {
                 setAllLive(false);
                 continue;
               }
-              yield parseLayoutViews(state.value);
+              const layouts = parseLayoutViews(state.value);
+              if (state.cursor) {
+                seed = { cursor: state.cursor, value: state.value };
+                snapshot?.save(
+                  layouts,
+                  offlineSnapshotMatches(layouts, state.value) ? state.cursor : undefined,
+                );
+              }
+              yield layouts;
             }
             return;
           }

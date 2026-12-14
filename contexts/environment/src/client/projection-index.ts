@@ -240,7 +240,8 @@ export function sameTopologyState(
     a.retryAttempt !== b.retryAttempt ||
     a.nextRetryAt !== b.nextRetryAt ||
     a.recoveries !== b.recoveries ||
-    a.renewing !== b.renewing
+    a.renewing !== b.renewing ||
+    a.offlineSnapshotAt !== b.offlineSnapshotAt
   ) {
     return false;
   }

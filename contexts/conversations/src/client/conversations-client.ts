@@ -20,6 +20,24 @@ import {
   type ConversationsErrorCode,
   type ConversationUnavailableReason,
 } from "../contract.ts";
+import {
+  appendConversationDisplay,
+  conversationDisplaySnapshotSchema,
+  type ConversationDisplayMode,
+  type ConversationDisplaySnapshot,
+} from "../offline-display.ts";
+
+export interface ConversationDisplayCache {
+  read(): Promise<
+    { value: unknown; cursor?: TopicCursor | undefined; savedAt?: number } | undefined
+  >;
+  save(value: ConversationDisplaySnapshot, cursor: TopicCursor): void;
+}
+
+export interface ConversationDisplayOptions {
+  readonly cache: ConversationDisplayCache;
+  readonly mode: ConversationDisplayMode;
+}
 
 // React-free Chat channel client (ADR-0012, SIGO-490): one multiplexed channel per Environment, one subscription
 // per watched terminal, deduplicated by entry source id. Platform shells inject the transport. A dropped channel
@@ -68,7 +86,11 @@ export interface ConversationsClientOptions {
 
 export interface ConversationsClient {
   /** Starts (or joins) a subscription; returns the unsubscribe function. The listener runs on every change. */
-  watch(reference: TerminalReference, listener: (state: ConversationState) => void): () => void;
+  watch(
+    reference: TerminalReference,
+    listener: (state: ConversationState) => void,
+    display?: ConversationDisplayOptions,
+  ): () => void;
   getState(reference: TerminalReference): ConversationState;
   /** Opens a subscription that ended in `error` again; any other state is left alone. */
   retry(reference: TerminalReference): void;
@@ -129,6 +151,8 @@ interface Subscription {
   readonly reference: TerminalReference;
   state: ConversationState;
   cursor?: TopicCursor;
+  readonly display?: ConversationDisplayOptions | undefined;
+  displayBase?: { cursor: TopicCursor; value: ConversationDisplaySnapshot };
   /** Publish the first open state with its settings when they arrive in the next frame. */
   opening?: Extract<ConversationState, { status: "open" }>;
   readonly listeners: Set<(state: ConversationState) => void>;
@@ -184,12 +208,44 @@ export function createConversationsClient(
   const bySubscriptionId = (id: number): Subscription | undefined =>
     [...subscriptions.values()].find((subscription) => subscription.id === id);
   const sendOpen = (subscription: Subscription): void => {
-    sendFrame({
-      id: subscription.id,
-      op: "open",
-      reference: subscription.reference,
-      resume: { ...(subscription.cursor && { cursor: subscription.cursor }) },
-    });
+    const { id, display, reference } = subscription;
+    const attempt = connection;
+    const send = () => {
+      if (
+        disposed ||
+        attempt !== connection ||
+        id !== subscription.id ||
+        subscriptions.get(conversationKey(reference)) !== subscription
+      )
+        return;
+      const displayCursor = subscription.displayBase?.cursor;
+      sendFrame({
+        id,
+        op: "open",
+        reference,
+        resume: {
+          ...(subscription.cursor && { cursor: subscription.cursor }),
+          ...(display && {
+            display: { mode: display.mode, ...(displayCursor && { cursor: displayCursor }) },
+          }),
+        },
+      });
+    };
+    if (!display || subscription.displayBase) return send();
+    void display.cache
+      .read()
+      .then((record) => {
+        if (attempt !== connection || id !== subscription.id) return;
+        const parsed = conversationDisplaySnapshotSchema.safeParse(record?.value);
+        if (
+          record?.cursor &&
+          parsed.success &&
+          (display.mode === "text" || parsed.data.entries.length === 0)
+        )
+          subscription.displayBase = { cursor: record.cursor, value: parsed.data };
+      })
+      .catch(() => {})
+      .then(send);
   };
 
   /** Drops the current connection; `final` closes every subscription, otherwise they reload after a reconnect. */
@@ -337,6 +393,27 @@ export function createConversationsClient(
     }
     const subscription = bySubscriptionId(frame.id);
     if (!subscription) return;
+    if (frame.op === "display") {
+      const display = subscription.display;
+      if (!display || (display.mode === "metadata" && frame.value.entries.length > 0)) return;
+      const previous = subscription.displayBase;
+      if (
+        frame.from &&
+        (!previous ||
+          !matches(previous.cursor, frame.from) ||
+          previous.value.conversationId !== frame.value.conversationId)
+      ) {
+        delete subscription.displayBase;
+        return;
+      }
+      const value =
+        frame.from && previous
+          ? appendConversationDisplay(previous.value, frame.value)
+          : frame.value;
+      subscription.displayBase = { cursor: frame.cursor, value };
+      display.cache.save(value, frame.cursor);
+      return;
+    }
     if (frame.op === "opened") {
       const previous = subscription.state;
       if (
@@ -402,7 +479,7 @@ export function createConversationsClient(
       const seen = new Set(subscription.state.entries.map(({ id }) => id));
       const fresh = frame.entries.filter(({ id }) => !seen.has(id));
       if (frame.cursor) subscription.cursor = frame.cursor;
-      if (fresh.length === 0) return;
+      if (fresh.length === 0 && !frame.cursor) return;
       setState(subscription, {
         ...subscription.state,
         entries: [...subscription.state.entries, ...fresh],
@@ -422,7 +499,7 @@ export function createConversationsClient(
   };
 
   return {
-    watch(reference, listener) {
+    watch(reference, listener, display) {
       const key = conversationKey(reference);
       let subscription = subscriptions.get(key);
       if (subscription?.state.status === "closed") subscription = undefined;
@@ -430,6 +507,7 @@ export function createConversationsClient(
         subscription = {
           id: nextId++,
           reference: { ...reference },
+          display,
           state: { status: "loading" },
           listeners: new Set(),
         };

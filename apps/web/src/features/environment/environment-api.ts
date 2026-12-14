@@ -4,6 +4,7 @@ import type { PrewarmIntent } from "@sigo/relay/channel-client";
 import { remoteEnvironmentKey } from "@sigo/state";
 import {
   FINISHED_TERMINAL_SCREEN_PATH,
+  INBOX_DISPLAY_SUBSCRIPTION_PATH,
   finishedTerminalScreenSchema,
   SCRATCH_REMOVE_PATH,
   SCRATCH_SUMMON_PATH,
@@ -72,6 +73,7 @@ export function environmentKey(target: EnvironmentTarget): string {
 
 const METADATA_PATHS: ReadonlySet<string> = new Set([
   ENVIRONMENT_STREAM_PATH,
+  INBOX_DISPLAY_SUBSCRIPTION_PATH,
   "/api/layout/watch",
   "/api/bots/stream",
 ]);

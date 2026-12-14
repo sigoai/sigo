@@ -6,10 +6,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   createConversationsClient,
+  type ConversationDisplayCache,
   type ConversationState,
   type ConversationsTransportEvents,
 } from "./client.ts";
-import { decodeConversationsRequest } from "./contract.ts";
+import { decodeConversationsRequest, decodeConversationsResponse } from "./contract.ts";
 import { createConversationChannelSession } from "./server/conversation-channel-session.ts";
 import { ConversationReplays } from "./server/conversation-replay.ts";
 
@@ -163,6 +164,86 @@ describe("conversations client", () => {
       stop();
       store.dispose();
     }
+  });
+
+  it("applies a display cursor across cold observers without using the display base for interactive history", async () => {
+    let replay = new ConversationReplays();
+    let stored: Awaited<ReturnType<ConversationDisplayCache["read"]>>;
+    const cache: ConversationDisplayCache = {
+      read: async () => stored,
+      save(value, cursor) {
+        stored = { value, cursor };
+      },
+    };
+    const replies = vi.fn();
+    const sent = vi.fn();
+    const output = () =>
+      replies.mock.calls.map(([reply]) => reply).filter((reply) => reply.op === "display");
+    async function visit(mode: "text" | "metadata" = "text") {
+      const before = output().length;
+      const client = createConversationsClient({
+        connect(events) {
+          const session = createConversationChannelSession({
+            claudeHome: home,
+            resolveTerminal: async () => ({ app: "claude-code", pid: 100 }),
+            replay: { streams: replay, scope: "device-enrollment" },
+            send: sent,
+            transport: {
+              send(text) {
+                replies(decodeConversationsResponse(text));
+                events.message(text);
+              },
+              close: events.close,
+            },
+          });
+          queueMicrotask(events.open);
+          return { send: (bytes) => session.receive(bytes), close: () => session.close() };
+        },
+      });
+      const release = client.watch(REF, () => {}, { mode, cache });
+      try {
+        await expect.poll(output).toHaveLength(before + 1);
+        await expect.poll(() => client.getState(REF).status).toBe("open");
+        return client.getState(REF);
+      } finally {
+        release();
+        client.dispose();
+      }
+    }
+
+    await visit();
+    expect(output()[0]).toMatchObject({
+      value: { entries: [{ id: "u1", text: "one" }], count: 1 },
+    });
+    const originalCursor = stored?.cursor;
+    await visit();
+    expect(output()[1]).toMatchObject({
+      from: originalCursor,
+      cursor: originalCursor,
+      value: { entries: [], count: 0 },
+    });
+    await appendFile(transcript, user("u2", "two"));
+    const live = await visit();
+    expect(output()[2]).toMatchObject({
+      from: originalCursor,
+      value: { entries: [{ id: "u2" }], count: 1 },
+    });
+    expect(stored?.value).toMatchObject({ entries: [{ id: "u1" }, { id: "u2" }], count: 2 });
+    expect(live.status === "open" && live.entries.map(({ id }) => id)).toEqual(["u1", "u2"]);
+    expect(sent).not.toHaveBeenCalled();
+
+    replay = new ConversationReplays();
+    await visit();
+    expect(output()[3]).not.toHaveProperty("from");
+    expect(output()[3]).toMatchObject({
+      value: { entries: [{ id: "u1" }, { id: "u2" }], count: 2 },
+    });
+
+    stored = undefined;
+    await visit("metadata");
+    expect(output()[4]).toMatchObject({ value: { entries: [], count: 2 } });
+    expect(JSON.stringify(stored)).not.toContain('"two"');
+    expect(decodeConversationsRequest(JSON.stringify(output()[4]))).toBeUndefined();
   });
 
   it("publishes known settings with the first open state each time Chat is shown", async () => {

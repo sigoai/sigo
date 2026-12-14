@@ -21,7 +21,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| — | ios | implemented | 2 |
+| — | ios | implemented | 3 |
 
 State screenshots (run `pnpm design:render IOSStateOffline` into `docs/design/export/IOSStateOffline/`, 2×, not committed):
 

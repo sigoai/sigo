@@ -1,10 +1,12 @@
-import type { LayoutView } from "@sigo/layout/client";
+import { parseLayoutViews, type LayoutView } from "@sigo/layout/client";
+import { offlineSnapshotMatches } from "@sigo/state";
 import { queryKeys } from "@sigo/state/react";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useRef } from "react";
 
 import { listLayout, subscribeLayouts } from "../environment-api.ts";
 import type { EnvironmentConnection } from "../environment/connection.ts";
+import { mobileOfflineSnapshot } from "../security/offline-snapshot.ts";
 import { layoutFailureState, type LayoutCore } from "./space-views.ts";
 import { useLiveTopic } from "./use-live-topic.ts";
 
@@ -56,11 +58,45 @@ export function useComputerLayouts(
     .filter(isCoreQueryable)
     .map(({ coreId }) => coreId)
     .sort();
+  const snapshotKey = JSON.stringify(cores.map(({ coreId }) => coreId).sort());
+  useEffect(() => {
+    const snapshot = mobileOfflineSnapshot(connection.access, "layout:" + snapshotKey, 512 * 1024);
+    const controller = new AbortController();
+    void snapshot
+      ?.read()
+      .then((cached) => {
+        if (!cached || controller.signal.aborted || connection.access?.signal.aborted) return;
+        for (const [id, view] of Object.entries(parseLayoutViews(cached.value)))
+          queryClient.setQueryData<LayoutView>(
+            queryKeys.environment(connection.id, "layout", id),
+            (previous) => previous ?? view,
+          );
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [connection, queryClient, snapshotKey]);
   useLiveTopic<Record<string, LayoutView>>({
     connection,
     key: JSON.stringify(ids),
     active: enabled && ids.length > 0,
-    subscribe: (reader, signal) => subscribeLayouts(connection, ids, reader, signal),
+    async *subscribe(reader, signal) {
+      const snapshot = mobileOfflineSnapshot(
+        connection.access,
+        "layout:" + JSON.stringify(ids),
+        512 * 1024,
+      );
+      const cached = reader.seed ? undefined : await snapshot?.read();
+      const seed = cached?.cursor ? { cursor: cached.cursor, value: cached.value } : undefined;
+      if (signal.aborted) return;
+      for await (const layouts of subscribeLayouts(connection, ids, reader, signal, seed)) {
+        const current = reader.seed;
+        snapshot?.save(
+          layouts,
+          offlineSnapshotMatches(layouts, current?.value) ? current?.cursor : undefined,
+        );
+        yield layouts;
+      }
+    },
     publish: (layouts) => {
       for (const [coreId, view] of Object.entries(layouts))
         queryClient.setQueryData<LayoutView>(

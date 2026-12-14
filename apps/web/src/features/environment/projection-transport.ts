@@ -11,9 +11,11 @@ import {
 } from "@sigo/environment/contract";
 import { measureTopic, TopicUnavailable } from "@sigo/relay/channel-client";
 import type { TopicCursor } from "@sigo/relay/contract";
+import { offlineSnapshotMatches } from "@sigo/state";
 import { HTTPError } from "ky";
 
 import { clearWebEnvironment } from "../security/access-scopes.ts";
+import { webOfflineSnapshot } from "../security/offline-snapshot.ts";
 import { LocalOwnerRequired } from "./channel-port.ts";
 import { WebApprovalPending } from "./channel-worker-bridge.ts";
 import type { EnvironmentClient } from "./environment-api.ts";
@@ -57,9 +59,37 @@ export function webProjectionTransport(
   current: () => EnvironmentClient,
 ): ProjectionTransport {
   let seed: { cursor: TopicCursor; value: unknown } | undefined;
+  let persist: ReturnType<typeof webOfflineSnapshot>;
+  let hydration: ReturnType<NonNullable<ProjectionTransport["loadSnapshot"]>> | undefined;
+
+  function loadSnapshot(signal: AbortSignal) {
+    if (hydration) return hydration;
+    const request = (async () => {
+      persist ??= webOfflineSnapshot(current().access, "environment", 512 * 1024);
+      const cached = await persist?.read();
+      if (!cached || signal.aborted) return undefined;
+      const event = environmentStreamEventSchema.safeParse(cached.value);
+      if (!event.success || event.data.kind !== "snapshot") return undefined;
+      if (cached.cursor && !seed) seed = { cursor: cached.cursor, value: cached.value };
+      return {
+        event: { ...event.data, ...(cached.cursor && { incarnation: cached.cursor.generation }) },
+        savedAt: cached.savedAt,
+      };
+    })();
+    hydration = request;
+    void request
+      .finally(() => {
+        if (hydration === request) hydration = undefined;
+      })
+      .catch(() => {});
+    return request;
+  }
   return {
     via,
+    loadSnapshot,
     async open(signal) {
+      await loadSnapshot(signal);
+      signal.throwIfAborted();
       const client = current();
       async function* followEnvironment() {
         if (!client.topic) {
@@ -83,6 +113,11 @@ export function webProjectionTransport(
           const event = environmentStreamEventSchema.parse(state.value);
           if (event.kind !== "snapshot") throw new Error("Invalid Environment topic publication.");
           seed = { cursor: state.cursor, value: state.value };
+          persist ??= webOfflineSnapshot(client.access, "environment", 512 * 1024);
+          if (persist) {
+            const exact = offlineSnapshotMatches(event, state.value);
+            persist.save(event, exact ? state.cursor : undefined);
+          }
           wasLive = true;
           yield { ...event, incarnation: state.cursor.generation };
         }

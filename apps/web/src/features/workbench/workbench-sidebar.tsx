@@ -73,7 +73,12 @@ function ComputerLayoutLive({
   const watchableCoreIds = cores
     .filter((core) => layoutReadable(status, core.machine))
     .map((core) => core.coreId);
-  useLayoutLiveBatch(client, watchableCoreIds, watchableCoreIds.length > 0);
+  useLayoutLiveBatch(
+    client,
+    watchableCoreIds,
+    watchableCoreIds.length > 0,
+    cores.map(({ coreId }) => coreId),
+  );
   return (
     <>
       {cores.map((core) => (

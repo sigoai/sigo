@@ -10,6 +10,7 @@ import {
   toChatEntries,
   useAgentSettings,
   useConversation,
+  useOfflineConversation,
 } from "@sigo/conversations/headless";
 import type { ProjectedTerminalProgram } from "@sigo/environment/contract";
 import { chatFileSearch } from "@sigo/files/client";
@@ -21,7 +22,7 @@ import {
   type TerminalInbox,
   type TerminalReference,
 } from "@sigo/terminals/contract";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useMemo, useEffectEvent, useState } from "react";
 import { View } from "react-native";
 import { toByteArray } from "react-native-quick-base64";
 
@@ -33,6 +34,7 @@ import { sendCardReply } from "./inbox/card-reply.ts";
 import { useNow } from "./inbox/inbox-screen.tsx";
 import { usePageHeader } from "./page-header/page-header-slot.tsx";
 import type { PageHeader } from "./page-header/page-header.ts";
+import { mobileOfflineSnapshot } from "./security/offline-snapshot.ts";
 import {
   CLIPBOARD_FAILURES,
   type TerminalClipboardOperation,
@@ -129,7 +131,19 @@ export function TerminalChat({
 }) {
   usePageHeader(pageHeader);
   const client = active ? conversationsClientFor(environment) : undefined;
-  const state = useConversation(client, reference);
+  const { address, coreId, environmentId } = reference;
+  const cache = useMemo(
+    () =>
+      mobileOfflineSnapshot(
+        environment.access,
+        "conversation:" + JSON.stringify([environmentId, coreId, address]),
+        128 * 1024,
+      ),
+    [address, coreId, environment.access, environmentId],
+  );
+  const state = useConversation(client, reference, cache, true);
+  const savedEntries = useOfflineConversation(state, cache, environment.access?.signal);
+  const saved = Boolean(savedEntries?.length);
   const { entry, others } = useTerminalInbox(environment, reference, active);
   const [draft, setDraft] = useTerminalDraft(draftTarget, "chat", {
     accessSignal: environment.access?.signal,
@@ -265,10 +279,20 @@ export function TerminalChat({
           </Callout>
         </View>
       )}
+      {saved && (
+        <View className="px-[16px] pb-[8px]">
+          <Callout tone="warning" testID="chat-offline-snapshot">
+            Showing last known messages. This snapshot is not live.
+          </Callout>
+        </View>
+      )}
       <ChatThread
         // While the agent waits on the user, the current turn keeps its steps in view (decision 0102).
-        entries={state.status === "open" ? toChatEntries(state.entries, request !== undefined) : []}
-        status={status}
+        entries={toChatEntries(
+          state.status === "open" ? state.entries : (savedEntries ?? []),
+          request !== undefined,
+        )}
+        status={saved ? "open" : status}
         statusDetail={detail}
         onRetry={retry ? () => client?.retry(reference) : undefined}
         request={prompt && { ...prompt, waitedSince: entry?.since ?? null, now, others }}
@@ -281,6 +305,7 @@ export function TerminalChat({
         agentName={chatAgentName(entry?.agent)}
         draft={draft}
         onDraftChange={setDraft}
+        offlineSnapshot={saved}
         onSend={send}
         // Stop shows while core reports the agent working (SIGO-511).
         onStop={client && state.status === "open" && entry?.state === "working" ? stop : undefined}

@@ -9,15 +9,18 @@ import {
   type EnvironmentRefusal,
   type ProjectionFailure,
 } from "@sigo/environment/client";
-import type {
-  ClientTransportScope,
-  EnvironmentProjectionState,
-  EnvironmentStreamEvent,
+import {
+  environmentStreamEventSchema,
+  type ClientTransportScope,
+  type EnvironmentProjectionState,
+  type EnvironmentStreamEvent,
 } from "@sigo/environment/contract";
 import { TopicReader, TopicUnavailable } from "@sigo/relay/channel-client";
+import { offlineSnapshotMatches } from "@sigo/state";
 
 import { readApprovalStatus, subscribeEnvironment } from "../environment-api.ts";
 import { clearMobileEnvironment, mobileAccess } from "../security/access-scopes.ts";
+import { mobileOfflineSnapshot } from "../security/offline-snapshot.ts";
 import { EnvironmentError, type EnvironmentConnection } from "./connection.ts";
 import { AccessRefused, ApprovalPending, type WaitingApproval } from "./join.ts";
 import type { ComputerRefusal } from "./open-computer.ts";
@@ -38,6 +41,7 @@ export interface MobileEnvironmentProjectionState {
   readonly updatedAt: number;
   readonly disconnectedAt: number | undefined;
   readonly recoveries: number;
+  readonly offlineSnapshotAt?: number;
 }
 
 export interface EnvironmentProjectionStoreOptions {
@@ -106,6 +110,7 @@ export function toMobileProjection(
     updatedAt: state.updatedAt,
     disconnectedAt: state.disconnectedAt || undefined,
     recoveries: state.recoveries,
+    ...(state.offlineSnapshotAt !== undefined && { offlineSnapshotAt: state.offlineSnapshotAt }),
   };
 }
 
@@ -114,14 +119,54 @@ export function createMobileProjectionStore(
   options: EnvironmentProjectionStoreOptions = {},
 ): EnvironmentProjectionStore {
   const reader = new TopicReader<EnvironmentStreamEvent>();
-  const subscribe =
-    options.subscribe ??
-    ((environment, signal) => subscribeEnvironment(environment, signal, reader));
+  let persist: ReturnType<typeof mobileOfflineSnapshot>;
+  let hydration:
+    | Promise<{ event: EnvironmentStreamEvent; savedAt: number } | undefined>
+    | undefined;
+  let cachedSeed: typeof reader.seed;
+  function loadSnapshot(signal: AbortSignal) {
+    if (hydration) return hydration;
+    const request = (async () => {
+      persist ??= mobileOfflineSnapshot(connection.access, "environment", 512 * 1024);
+      const cached = await persist?.read();
+      if (!cached || signal.aborted) return undefined;
+      const event = environmentStreamEventSchema.safeParse(cached.value);
+      if (!event.success || event.data.kind !== "snapshot") return undefined;
+      if (cached.cursor) cachedSeed = { cursor: cached.cursor, value: cached.value };
+      return {
+        event: { ...event.data, ...(cached.cursor && { incarnation: cached.cursor.generation }) },
+        savedAt: cached.savedAt,
+      };
+    })();
+    hydration = request;
+    void request
+      .finally(() => {
+        if (hydration === request) hydration = undefined;
+      })
+      .catch(() => {});
+    return request;
+  }
+  async function* follow(signal: AbortSignal) {
+    await loadSnapshot(signal);
+    if (signal.aborted) return;
+    for await (const event of subscribeEnvironment(connection, signal, reader, cachedSeed)) {
+      persist ??= mobileOfflineSnapshot(connection.access, "environment", 512 * 1024);
+      const seed = reader.seed;
+      const raw = environmentStreamEventSchema.safeParse(seed?.value);
+      if (persist && raw.success) {
+        const exact = offlineSnapshotMatches(raw.data, seed?.value);
+        persist.save(raw.data, exact ? seed?.cursor : undefined);
+      }
+      yield event;
+    }
+  }
   const readApproval = options.readApproval ?? readApprovalStatus;
   return createEnvironmentProjectionStore({
     transport: {
       via: "relay",
-      open: (signal) => subscribe(connection, signal),
+      open: (signal) =>
+        options.subscribe ? options.subscribe(connection, signal) : follow(signal),
+      ...(!options.subscribe && { loadSnapshot }),
       classify,
       pollApproval: (signal, approval) => readApproval(connection, signal, approval.waiting),
       probeAccess: (signal) => connection.join(signal),

@@ -40,6 +40,7 @@ import {
 } from "@sigo/relay/contract";
 import { createStore, remoteEnvironmentKey } from "@sigo/state";
 import {
+  INBOX_DISPLAY_SUBSCRIPTION_PATH,
   MAX_TERMINAL_RECORDS_MESSAGE_BYTES,
   TERMINAL_RECORDS_PATH,
 } from "@sigo/terminals/contract";
@@ -335,6 +336,7 @@ function makeTarget(service: URL, environmentId: string, enrollmentOnly = false)
       const metadata =
         path === ENVIRONMENT_STREAM_PATH ||
         path === INBOX_PATHS.stream ||
+        path === INBOX_DISPLAY_SUBSCRIPTION_PATH ||
         path === "/api/layout/watch" ||
         (path === "/api/terminal/previews" && !!body && "subscription" in body);
       const response = await run(scope, (active) =>

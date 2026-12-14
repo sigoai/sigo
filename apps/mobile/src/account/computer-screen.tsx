@@ -66,11 +66,8 @@ export function ComputerScreen({
 }) {
   const connection = relayConnectionFor(service, environmentId);
   const [cancelling, setCancelling] = useState(false);
-  const { state, projection, banner, readAt, recoveries, reconnecting, retry } = useComputerAccess(
-    connection,
-    active,
-    networkEpoch,
-  );
+  const { state, projection, banner, readAt, recoveries, reconnecting, offlineSnapshotAt, retry } =
+    useComputerAccess(connection, active, networkEpoch);
   const requests = useApprovalRequests(
     connection,
     active && state.kind === "ready" && !reconnecting,
@@ -147,7 +144,15 @@ export function ComputerScreen({
       projection={projection}
       banner={banner}
       recoveries={recoveries}
-      approvals={approvals}
+      approvals={
+        offlineSnapshotAt === undefined ? (
+          approvals
+        ) : (
+          <Callout tone="neutral" testID="computer-offline-snapshot">
+            Showing last known state. This snapshot is not live.
+          </Callout>
+        )
+      }
       active={active}
       terminalShowsConnection={terminalShowsConnection}
       retryConnection={retry}

@@ -22,7 +22,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| tab=split / single | ios | implemented | 1 |
+| tab=split / single | ios | implemented | 2 |
 
 State screenshots (run `pnpm design:render IOSSpaceDetail` into `docs/design/export/IOSSpaceDetail/`, 2×, not committed):
 
