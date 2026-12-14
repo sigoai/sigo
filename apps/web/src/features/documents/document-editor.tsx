@@ -44,6 +44,8 @@ export interface DocumentEditorProps {
   readonly isDesktop?: boolean | undefined;
   readonly readOnly: boolean;
   readonly autoFocusTitle: boolean;
+  readonly focusTitleNonce?: number | undefined;
+  readonly onOpenIconPicker?: (() => void) | undefined;
   readonly getToken: () => Promise<string>;
   readonly onSelectDocument: (document: WorkspaceDocumentListItem) => void;
   readonly onActiveRoomChange?: ((roomId: string, active: boolean) => void) | undefined;
@@ -110,6 +112,8 @@ export function DocumentEditor({
   isDesktop = false,
   readOnly,
   autoFocusTitle,
+  focusTitleNonce,
+  onOpenIconPicker,
   getToken,
   onSelectDocument,
   onActiveRoomChange,
@@ -398,6 +402,8 @@ export function DocumentEditor({
           title={displayDocumentTitle(document.title)}
           icon={document.icon}
           autoFocusTitle={autoFocusTitle}
+          focusTitleNonce={focusTitleNonce}
+          onOpenIconPicker={onOpenIconPicker}
           getToken={getToken}
           awarenessUser={activeAwarenessUser}
           onSizeLimitRejected={() => setSizeRejected(true)}

@@ -13,7 +13,7 @@ import {
 import type { Editor } from "@tiptap/core";
 import { Placeholder } from "@tiptap/extensions";
 import { EditorContent, useEditor } from "@tiptap/react";
-import { AlertTriangle, FileText } from "lucide-react";
+import { AlertTriangle } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import {
@@ -41,6 +41,7 @@ import {
   uploadDocumentImages,
   type DocumentSlashState,
 } from "./document-collab-helpers.ts";
+import { DocumentIconTileControl } from "./document-icons.tsx";
 import type { JoinOrderPresencePalette } from "./document-presence.ts";
 
 // Live collaborative Document surface (Decision 0077, ADR-0069):
@@ -57,6 +58,8 @@ export interface DocumentCollabSurfaceProps {
   readonly title: string;
   readonly icon: string | null;
   readonly autoFocusTitle: boolean;
+  readonly focusTitleNonce?: number | undefined;
+  readonly onOpenIconPicker?: (() => void) | undefined;
   readonly getToken: () => Promise<string>;
   readonly awarenessUser: CollabAwarenessUser | undefined;
   readonly onSizeLimitRejected?: (() => void) | undefined;
@@ -77,6 +80,8 @@ export function DocumentCollabSurface({
   title,
   icon,
   autoFocusTitle,
+  focusTitleNonce,
+  onOpenIconPicker,
   getToken,
   awarenessUser,
   onSizeLimitRejected,
@@ -321,6 +326,11 @@ export function DocumentCollabSurface({
     }
   }, [bodyEditor, effectiveReadOnly, titleEditor]);
 
+  useEffect(() => {
+    if (!focusTitleNonce || effectiveReadOnly || !titleEditor || titleEditor.isDestroyed) return;
+    titleEditor.commands.focus("all");
+  }, [effectiveReadOnly, focusTitleNonce, titleEditor]);
+
   const activeSlashCommand = effectiveReadOnly ? null : slashCommand;
   const slashItems = activeSlashCommand ? filterSlashBlockItems(activeSlashCommand.query) : [];
 
@@ -354,15 +364,11 @@ export function DocumentCollabSurface({
           data-paused={paused ? "true" : undefined}
           className={paused ? "opacity-60" : undefined}
         >
-          {icon && (
-            <span
-              aria-hidden="true"
-              data-slot="document-icon-tile"
-              className="mb-2.5 grid size-11 flex-none place-items-center rounded-card bg-fill-regular text-fg-muted"
-            >
-              <FileText className="size-6" strokeWidth={1.2} />
-            </span>
-          )}
+          <DocumentIconTileControl
+            icon={icon}
+            readOnly={effectiveReadOnly}
+            onOpenIconPicker={onOpenIconPicker}
+          />
 
           <div
             className="sigo-doc-title-editor mb-3.5"

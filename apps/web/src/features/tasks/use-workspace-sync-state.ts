@@ -14,6 +14,7 @@ import {
 import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
 
 import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
+import { clearExpandedDocumentIds } from "../documents/document-tree-storage.ts";
 import {
   clearNewTaskDraft,
   clearPendingNewTaskCollabIds,
@@ -101,6 +102,7 @@ export function useWorkspaceSyncState({
   const handleRevoked = useEffectEvent((revokedWorkspaceId: string, reason: string) => {
     clearNewTaskDraft(serviceOrigin, revokedWorkspaceId);
     clearPendingNewTaskCollabIds(serviceOrigin, revokedWorkspaceId);
+    clearExpandedDocumentIds(serviceOrigin, revokedWorkspaceId);
     void clearWorkspaceCollabStorage(revokedWorkspaceId);
     onAccessRevoked?.(reason);
   });
