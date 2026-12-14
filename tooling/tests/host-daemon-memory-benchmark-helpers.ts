@@ -7,8 +7,6 @@ import { promisify } from "node:util";
 
 import { z } from "zod";
 
-import { openStreamThroughRelay } from "#test-fixtures/relay-client";
-
 import {
   decodeDownstreamRecord,
   encodeTerminalRecords,
@@ -33,7 +31,12 @@ import {
   type PrimaryMemoryMetric,
   type ProcessMemorySample,
 } from "../bench/host-daemon-memory-metrics.ts";
-import { proveDevice, type EnvironmentTarget, type TestDevice } from "./environment-client.ts";
+import {
+  openTestStream,
+  type EnvironmentTarget,
+  type TestEnvironmentChannel,
+  type TestDevice,
+} from "./environment-client.ts";
 
 const runExecFile = promisify(execFile);
 const VMMAP_MAX_BUFFER = 16 * 1024 * 1024;
@@ -388,24 +391,14 @@ export async function openMeasuredLocalChannel(
 export async function openMeasuredRelayChannel(
   target: EnvironmentTarget,
   device: TestDevice,
-  session: string,
+  session: TestEnvironmentChannel,
 ): Promise<MeasuredRecordsChannel> {
-  const proof = await proveDevice(target, device, "observe", session);
-  const controller = new AbortController();
-  const tunnel = await openStreamThroughRelay(
-    {
-      relay: target.relay,
-      environmentId: target.environmentId,
-      pin: target.pin,
-      credential: target.accountToken,
-      openSocket: (url, protocols) =>
-        new WebSocket(url, {
-          protocols,
-          headers: { Origin: target.webOrigin },
-        } as unknown as string[]),
-    },
-    { path: TERMINAL_RECORDS_PATH, body: JSON.stringify(proof), session },
-    controller.signal,
+  const tunnel = await openTestStream(
+    target,
+    device,
+    session,
+    TERMINAL_RECORDS_PATH,
+    "interactive-terminal",
   );
   if (tunnel.head.status !== 200) {
     tunnel.close();
@@ -418,7 +411,6 @@ export async function openMeasuredRelayChannel(
         sending = sending.then(() => tunnel.send(bytes)).catch(() => undefined);
       },
       close() {
-        controller.abort();
         tunnel.close();
       },
     },

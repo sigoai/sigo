@@ -55,15 +55,13 @@ test("compiled daemon negotiates with the local workbench and CLI status", async
       paths.push(address.pathname);
   });
   const hello = page.waitForResponse((response) => new URL(response.url()).pathname === helloPath);
-  const directory = page.waitForRequest(
-    (request) => new URL(request.url()).pathname === "/api/environment/stream",
-  );
   await page.goto(daemon.url);
   expect(await (await hello).json()).toMatchObject({
     daemon: { protocolVersion: [1] },
     result: { kind: "compatible", protocolVersion: 1, features: [] },
   });
-  await directory;
+  await expect(page.getByRole("region", { name: "herdr-core not found" })).toBeVisible();
+  expect(paths).not.toContain("/api/environment/stream");
   expect(paths.slice(0, 2)).toEqual(["/api/local/session", helloPath]);
   expect(paths.filter((path) => path === helloPath)).toHaveLength(1);
 });

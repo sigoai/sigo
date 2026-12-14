@@ -1,4 +1,3 @@
-import { shouldShowPlanBadge } from "@sigo/cloud-environments/headless";
 import { sidebarCommandTitle } from "@sigo/commands";
 import { useStore } from "@sigo/state/react";
 import { Link, useSearch } from "@tanstack/react-router";
@@ -7,9 +6,9 @@ import { Layers, PanelLeft, Plus, Search, Settings } from "lucide-react";
 import { cn } from "../../ui/index.ts";
 import { AccountIcon } from "../account/account-chrome.tsx";
 import { useBrowserAccountSession } from "../account/account-session.ts";
-import { useCloudUsage } from "../cloud/cloud-api.ts";
 import { useDesktopAccount } from "../desktop/use-desktop.ts";
 import { AddPhoneFooterButton } from "../devices/desktop-add-phone.tsx";
+import { formatPendingDeviceNotices } from "../devices/desktop-devices.tsx";
 import { useSettingsLink } from "../settings/use-settings-link.ts";
 import { workspacesLink } from "../workspaces/workspaces-links.ts";
 import { rememberSidebarCollapsed } from "./chrome-preferences.ts";
@@ -18,8 +17,8 @@ import { runShortcut, useShortcutHint, useShortcutTargets } from "./shortcuts.ts
 import { useWorkbench } from "./workbench-context.ts";
 import { useWorkbenchStores } from "./workbench-stores.tsx";
 
-// Sidebar chrome (DeskShell board, decisions 0055 / 0058 / 0084): 44px header with a pinned sidebar toggle and new-terminal button,
-// full-width Search capsule, and 60px borderless footer (signed-in account row or Add phone + Account + Settings).
+// Sidebar chrome (DeskShell board, decisions 0055 / 0058 / 0069 / 0080 / 0084): 44px header with a pinned sidebar toggle and new-terminal button,
+// full-width Search capsule, and borderless footer (52px Labs + utilities when signed in; 60px Add phone + Account + Settings when signed out).
 
 const HEADER_ICON_BUTTON =
   "grid size-7.5 flex-none cursor-pointer place-items-center rounded-capsule border-0 bg-transparent text-fg-muted transition-colors duration-fast ease-standard hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none disabled:cursor-default disabled:opacity-40";
@@ -139,17 +138,13 @@ export function SidebarAnchorControls({
   );
 }
 
-/** Signed-in account display name for the sidebar footer (Desktop IPC account or browser account session). */
-function useFooterAccountName(): string | undefined {
+/** Whether this workbench shell has a signed-in account (Desktop IPC account or browser account session). */
+function useFooterSignedIn(): boolean {
   const workbench = useWorkbench();
   const desktopAccount = useDesktopAccount();
   const browserSession = useBrowserAccountSession(workbench.host ? undefined : workbench.service);
-  if (workbench.host) {
-    if (desktopAccount.data?.kind !== "signed_in") return undefined;
-    return desktopAccount.data.account.name || desktopAccount.data.account.email || undefined;
-  }
-  const user = browserSession.data?.user;
-  return user ? user.name || user.email || undefined : undefined;
+  if (workbench.host) return desktopAccount.data?.kind === "signed_in";
+  return Boolean(browserSession.data?.user);
 }
 
 /** Labs entry to the shared Workspaces view (decision 0069): a layers glyph that stays highlighted while the view is open. */
@@ -169,7 +164,11 @@ function WorkspacesFooterButton() {
   );
 }
 
-/** Sidebar footer (DeskShell board, 60px, borderless): signed-in account row or Add phone + Account and devices + Settings. */
+/**
+ * Sidebar footer (DeskShell board, decisions 0069 / 0080):
+ * - Signed in (52px): Labs icon group on the left, utilities (Add phone + Settings) on the right; account lives in Settings.
+ * - Signed out (60px): Add phone + Account and devices + Settings.
+ */
 export function WorkbenchFooter({
   noticeCount,
   addPhone,
@@ -180,71 +179,34 @@ export function WorkbenchFooter({
   addPhone: boolean;
 }) {
   const account = useSettingsLink("account");
-  const plan = useSettingsLink("plan");
   const settings = useSettingsLink();
-  const accountName = useFooterAccountName();
-  const cloudUsage = useCloudUsage();
-  const planBadge = shouldShowPlanBadge({
-    signedIn: cloudUsage.signedIn,
-    cloudUsage: cloudUsage.data,
-  });
-  const accountLabel = noticeCount
-    ? `Account and devices, ${noticeCount} pending ${noticeCount === 1 ? "device notice" : "device notices"}`
-    : "Account and devices";
+  const signedIn = useFooterSignedIn();
   // The hint follows the effective `settings` binding (custom, disabled, or platform default), never a fixed chord.
   const settingsHint = useShortcutHint("settings");
   const settingsTitle = settingsHint ? `Settings ${settingsHint}` : "Settings";
-  const initial = accountName?.trim().slice(0, 1).toUpperCase() ?? "";
+  const pendingSuffix = noticeCount ? `, ${formatPendingDeviceNotices(noticeCount)}` : "";
+  const settingsLabel = signedIn ? `Settings${pendingSuffix}` : "Settings";
+  const accountLabel = `Account and devices${pendingSuffix}`;
   return (
     <div
       aria-label="Footer"
-      className="flex h-15 flex-none items-center gap-1 pr-3 pl-2.5"
+      className={cn(
+        "flex flex-none items-center",
+        signedIn ? "h-13 gap-0.5 px-3" : "h-15 gap-1 pr-3 pl-2.5",
+      )}
       data-slot="workbench-footer"
     >
-      {accountName ? (
+      {signedIn ? (
         <>
-          <WorkspacesFooterButton />
-          <div className="flex min-w-0 flex-1 items-center gap-1">
-            <Link
-              {...account}
-              data-workbench-settings=""
-              aria-label={accountLabel}
-              title="Account and devices"
-              className="relative flex h-11 min-w-0 flex-1 items-center gap-2.5 rounded-row px-1.5 text-fg! no-underline hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
-            >
-              <span
-                aria-hidden="true"
-                className="grid size-7.5 flex-none place-items-center rounded-capsule bg-fill-strong text-body font-semibold text-fg"
-              >
-                {initial}
-              </span>
-              <span className="min-w-0 truncate text-body-lg font-semibold">{accountName}</span>
-              {noticeCount > 0 && (
-                <span
-                  aria-hidden="true"
-                  data-slot="notice-dot"
-                  className="absolute top-1.5 left-7 size-2 rounded-capsule bg-status-attention"
-                />
-              )}
-            </Link>
-            {planBadge && (
-              <Link
-                {...plan}
-                data-workbench-settings=""
-                data-slot="account-plan-badge"
-                aria-label={`Plan and usage (${planBadge})`}
-                title="Plan and usage"
-                className="inline-flex h-5 flex-none items-center rounded-capsule bg-fill-strong px-2 text-caption font-semibold text-fg-muted! no-underline transition-colors hover:bg-fill-hover hover:text-fg! focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
-              >
-                {planBadge}
-              </Link>
-            )}
+          <div role="group" aria-label="Labs" className="flex items-center gap-0.5">
+            <WorkspacesFooterButton />
           </div>
+          <span className="flex-1" />
           {addPhone && <AddPhoneFooterButton iconOnly />}
         </>
       ) : (
         <>
-          {addPhone && (
+          {addPhone ? (
             <Link
               {...account}
               data-workbench-settings=""
@@ -267,17 +229,15 @@ export function WorkbenchFooter({
               </svg>
               <span className="flex-1 text-left">Add phone</span>
             </Link>
+          ) : (
+            <span className="flex-1" />
           )}
           <Link
             {...account}
             data-workbench-settings=""
             aria-label={accountLabel}
             title="Account and devices"
-            className={cn(
-              HEADER_ICON_BUTTON,
-              "relative text-fg-muted! no-underline",
-              !addPhone && "flex-1",
-            )}
+            className={cn(HEADER_ICON_BUTTON, "relative text-fg-muted! no-underline")}
           >
             <AccountIcon />
             {noticeCount > 0 && (
@@ -293,15 +253,18 @@ export function WorkbenchFooter({
       <Link
         {...settings}
         data-workbench-settings=""
-        aria-label="Settings"
+        aria-label={settingsLabel}
         title={settingsTitle}
-        className={cn(
-          HEADER_ICON_BUTTON,
-          "text-fg-muted! no-underline",
-          !addPhone && !accountName && "flex-1",
-        )}
+        className={cn(HEADER_ICON_BUTTON, "relative text-fg-muted! no-underline")}
       >
         <Settings width={17} height={17} aria-hidden="true" />
+        {signedIn && noticeCount > 0 && (
+          <span
+            aria-hidden="true"
+            data-slot="notice-dot"
+            className="absolute top-1 right-1 size-2 rounded-capsule bg-status-attention"
+          />
+        )}
       </Link>
     </div>
   );

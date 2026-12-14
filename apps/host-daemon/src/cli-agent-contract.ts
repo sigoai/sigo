@@ -1,5 +1,3 @@
-import { proofSchema } from "@sigo/access/contract";
-import { environmentLinkGenerationSchema, isRelayId } from "@sigo/relay/contract";
 import {
   inboxEntryIdentitySchema,
   inboxEntrySchema,
@@ -18,7 +16,9 @@ import { z } from "zod";
 
 import {
   remoteComputerResultSchema,
+  remoteComputerLinkSchema,
   remoteComputerRoutingSchema,
+  type RemoteComputerLink,
   type RemoteComputerRejection,
   type RemoteComputerRouting,
 } from "./remote-computer-contract.ts";
@@ -79,38 +79,19 @@ export const agentCallSchema: z.ZodType<AgentCall> = z.discriminatedUnion("scope
   }),
 ]);
 
-interface LinkIdentity {
-  id: string;
-  generation: string;
-}
-
-interface RemoteAgentRequest extends z.infer<typeof proofSchema> {
-  generation: string;
-  source: LinkIdentity;
-}
-
-const linkIdentity = z.strictObject({
-  id: z.string().refine(isRelayId),
-  generation: environmentLinkGenerationSchema,
+const channelAgentRead = remoteComputerLinkSchema.extend({
+  operation: z.discriminatedUnion("action", [list, wait]),
 });
-const remoteAgentRequest = z.strictObject({
-  ...proofSchema.shape,
-  generation: environmentLinkGenerationSchema,
-  source: linkIdentity,
-});
-
-export const remoteAgentReadSchema: z.ZodType<RemoteAgentRequest & { operation: AgentRead }> =
-  remoteAgentRequest.extend({ operation: z.discriminatedUnion("action", [list, wait]) });
-
-export const remoteAgentWriteSchema: z.ZodType<
-  RemoteAgentRequest & {
-    operation: AgentWrite;
-    admission: 1;
-  }
-> = remoteAgentRequest.extend({
+const channelAgentWrite = remoteComputerLinkSchema.extend({
   operation: z.discriminatedUnion("action", [reply, stop]),
   admission: z.literal(1),
 });
+
+export const channelAgentReadSchema: z.ZodType<RemoteComputerLink & { operation: AgentRead }> =
+  channelAgentRead;
+export const channelAgentWriteSchema: z.ZodType<
+  RemoteComputerLink & { operation: AgentWrite; admission: 1 }
+> = channelAgentWrite;
 
 export function isAgentWrite(operation: AgentOperation): operation is AgentWrite {
   return operation.action === "reply" || operation.action === "stop";

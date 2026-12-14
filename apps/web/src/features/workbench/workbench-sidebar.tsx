@@ -59,7 +59,7 @@ function LayoutLiveIndicator({
   );
 }
 
-/** Mounted on the persistent sidebar layer so collapsing Spaces does not unmount it (SIGO-196): multiple local cores on one computer share a single `/api/layout/watch` stream. */
+/** Mounted on the persistent sidebar layer so collapsing Spaces does not unmount it (SIGO-196): eligible local and Machine target cores on one Computer share a single `/api/layout/watch` stream. */
 function ComputerLayoutLive({
   environmentId,
   cores,
@@ -71,9 +71,14 @@ function ComputerLayoutLive({
 }) {
   const client = useComputerClient(environmentId);
   const watchableCoreIds = cores
-    .filter((core) => layoutReadable(status, core.machine) && !core.machine)
+    .filter((core) => layoutReadable(status, core.machine))
     .map((core) => core.coreId);
-  useLayoutLiveBatch(client, watchableCoreIds, watchableCoreIds.length > 0);
+  useLayoutLiveBatch(
+    client,
+    watchableCoreIds,
+    watchableCoreIds.length > 0,
+    cores.map(({ coreId }) => coreId),
+  );
   return (
     <>
       {cores.map((core) => (
@@ -81,7 +86,7 @@ function ComputerLayoutLive({
           key={core.coreId}
           environmentId={environmentId}
           coreId={core.coreId}
-          enabled={layoutReadable(status, core.machine) && !core.machine}
+          enabled={layoutReadable(status, core.machine)}
         />
       ))}
     </>
@@ -89,7 +94,7 @@ function ComputerLayoutLive({
 }
 
 // DeskShell board sidebar (decisions 0055 / 0058 / 0084): 44px header with collapse + new-terminal buttons,
-// capsule Search bar, upper Spaces (max 45%), lower Inbox (fills remaining height), and 60px borderless footer.
+// capsule Search bar, upper Spaces (max 45%), lower Inbox (fills remaining height), and borderless footer.
 // Both sections collapse and scroll independently; collapsed state is saved by the shell.
 // Spaces group by computer (ComputerSpaces), not by core. When signed in, desktop aggregates all computers on the account (SIGO-112),
 // and the "All computers" dropdown in the Spaces header filters Inbox, Spaces, and Cmd+K to a single computer.
@@ -144,7 +149,7 @@ export function WorkbenchSidebar({
   const { filter, setFilter } = useComputerFilter();
   const visible = visibleComputers(computers, signedIn ? filter : "all");
   const visibleEnvIds = visible.map(({ environmentId }) => environmentId);
-  const inboxes = useInboxes(visibleEnvIds);
+  const inboxes = useInboxes(visibleEnvIds, workbench.environmentId);
   const {
     bots: fetchedBots,
     presenceByEnv,

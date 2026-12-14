@@ -4,13 +4,13 @@ import {
   formatVerificationCode,
   grantCommitmentMessage,
   verificationCodeMessage,
-  type DeviceProof,
+  type DeviceKey,
 } from "../contract.ts";
 
 /** Environment-side verification code: the Environment's own public key, device public key, Environment-issued grant challenge, and device-revealed commitment nonce. */
 export function verificationCode(
   environmentKey: string,
-  deviceKey: DeviceProof["key"],
+  deviceKey: DeviceKey,
   challenge: string,
   nonce: string,
 ): string {
@@ -22,11 +22,7 @@ export function verificationCode(
 }
 
 /** Whether the revealed nonce and device key match the commitment submitted when requesting the challenge. */
-export function opensCommitment(
-  commitment: string,
-  deviceKey: DeviceProof["key"],
-  nonce: string,
-): boolean {
+export function opensCommitment(commitment: string, deviceKey: DeviceKey, nonce: string): boolean {
   return (
     createHash("sha256").update(grantCommitmentMessage(deviceKey, nonce)).digest("base64url") ===
     commitment

@@ -1,51 +1,29 @@
 import { ServiceDiscovery } from "@sigo/access/server";
 import { RELAY_PREVIEW_REQUEST, RELAY_WEBHOOK_DELIVER } from "@sigo/cloud-environments/contract";
 import { loadRelayIdentity, runRelayConnector } from "@sigo/environment/server";
-import { relayEnvironmentPath, type StreamTunnelRoute } from "@sigo/relay/contract";
+import { relayV2EnvironmentPath } from "@sigo/relay/contract";
+import type { Carrier } from "@sigo/secure-channel";
 import { z } from "zod";
 
 import { runAuxiliaryWorker } from "./auxiliary-worker.ts";
 import { readJson, reject, send } from "./http-io.ts";
+import {
+  forwardRelayChannel,
+  relayChannelBridgeSchema,
+  type RelayChannelBridgeAddress,
+} from "./relay-channel-bridge.ts";
 import { MAX_INTERNAL_BODY_BYTES, sendParent, type WorkerConfig } from "./worker-transport.ts";
 
 export interface RelayWorkerActivation {
   readonly service?: string | undefined;
-  readonly port: number;
-  readonly tunnelKey: string;
-  readonly streamRoutes: readonly StreamTunnelRoute[];
   readonly standby?: boolean | undefined;
+  readonly channelBridge?: RelayChannelBridgeAddress | undefined;
 }
 
 const activationSchema: z.ZodType<RelayWorkerActivation> = z.object({
   service: z.url().optional(),
-  port: z.number().int().positive().max(65535),
-  tunnelKey: z.string().regex(/^[a-zA-Z0-9_-]{43}$/),
   standby: z.boolean().optional(),
-  streamRoutes: z.array(
-    z
-      .object({
-        path: z.string(),
-        protocol: z.string(),
-        contentType: z.string().optional(),
-        maxMessageBytes: z.number().positive().optional(),
-        maxPendingDownstreamBytes: z.number().positive().optional(),
-        unavailableError: z.string().optional(),
-        downstreamFraming: z.enum(["raw", "message"]).optional(),
-      })
-      .transform((route): StreamTunnelRoute => ({
-        path: route.path,
-        protocol: route.protocol,
-        ...(route.contentType !== undefined && { contentType: route.contentType }),
-        ...(route.maxMessageBytes !== undefined && { maxMessageBytes: route.maxMessageBytes }),
-        ...(route.maxPendingDownstreamBytes !== undefined && {
-          maxPendingDownstreamBytes: route.maxPendingDownstreamBytes,
-        }),
-        ...(route.unavailableError !== undefined && { unavailableError: route.unavailableError }),
-        ...(route.downstreamFraming !== undefined && {
-          downstreamFraming: route.downstreamFraming,
-        }),
-      })),
-  ),
+  channelBridge: relayChannelBridgeSchema.optional(),
 });
 
 const outgoingSchema = z.object({ frame: z.string(), epoch: z.number().int().positive() });
@@ -53,6 +31,7 @@ const outgoingSchema = z.object({ frame: z.string(), epoch: z.number().int().pos
 interface StandbyRegistration {
   readonly prepared: Latch;
   readonly accepted: Latch;
+  readonly promotion: Latch;
   commit?: () => void;
   signal?: AbortSignal;
   published: boolean;
@@ -95,11 +74,12 @@ export async function runRelayWorker(path: string, config: WorkerConfig): Promis
   return runAuxiliaryWorker(path, {
     role: "relay",
     async activate(request) {
-      const { service, port, tunnelKey, streamRoutes, standby } = activationSchema.parse(
+      const { service, standby, channelBridge } = activationSchema.parse(
         await readJson(request, MAX_INTERNAL_BODY_BYTES),
       );
       await quiesce();
       if (!service) return;
+      if (!channelBridge) throw new Error("Relay requires a Secure channel bridge.");
       const identity = await loadRelayIdentity(config.stateDirectory);
       controller = new AbortController();
       const { signal } = controller;
@@ -108,7 +88,7 @@ export async function runRelayWorker(path: string, config: WorkerConfig): Promis
       if (standby) {
         const probeSignal = AbortSignal.any([signal, AbortSignal.timeout(4_000)]);
         standbyRelay = await discovery.relay(service, probeSignal);
-        const path = relayEnvironmentPath(config.environmentId) + "/companion-standby";
+        const path = relayV2EnvironmentPath(config.environmentId) + "/host?standby=1";
         const response = await fetch(new URL(path, standbyRelay), {
           redirect: "error",
           signal: probeSignal,
@@ -122,6 +102,7 @@ export async function runRelayWorker(path: string, config: WorkerConfig): Promis
         candidate = {
           prepared: latch(),
           accepted: latch(),
+          promotion: latch(),
           published: false,
         };
         registration = candidate;
@@ -135,8 +116,13 @@ export async function runRelayWorker(path: string, config: WorkerConfig): Promis
               : Promise.resolve(standbyRelay),
           environmentId: config.environmentId,
           identity,
-          local: { port, origin: new URL(`http://127.0.0.1:${port}`), tunnelKey },
-          streamRoutes,
+          channelKeyPublication: {
+            service: new URL(service),
+            directory: config.stateDirectory,
+            ...(staged && { promoted: staged.promotion.promise }),
+          },
+          acceptChannel: (carrier: Carrier, signal: AbortSignal) =>
+            forwardRelayChannel(channelBridge, carrier, signal),
           ...(staged && {
             standby: {
               onPrepared(commit, signal) {
@@ -205,6 +191,7 @@ export async function runRelayWorker(path: string, config: WorkerConfig): Promis
           if (!registration || connection?.aborted !== false)
             return reject(response, 503, "relay_unavailable");
           registration.published = true;
+          registration.promotion.resolve();
         }
         return send(response, 200, {});
       }

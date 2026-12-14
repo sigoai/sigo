@@ -170,7 +170,7 @@ function ChatToolRow({
         </div>
       )}
       {expanded && tool.block && (
-        <ToolBlock
+        <ChatToolBody
           block={tool.block}
           failed={tool.status === "failed"}
           renderLines={renderLines}
@@ -181,7 +181,8 @@ function ChatToolRow({
   );
 }
 
-function ToolBlock({
+/** An open tool row's body: one code surface and its footer (decision 0088); the background strip opens to it too. */
+function ChatToolBody({
   block,
   failed,
   renderLines,
@@ -300,5 +301,5 @@ function ChatToolLines({
   ));
 }
 
-export { CHAT_TOOL_ROW_CLASS, ChatToolLines, ChatToolRow };
+export { CHAT_TOOL_ROW_CLASS, ChatToolBody, ChatToolLines, ChatToolRow };
 export type { ChatTool, ChatToolBlock, ChatToolLine, ChatToolOpen, ChatToolSpan, RenderToolLines };

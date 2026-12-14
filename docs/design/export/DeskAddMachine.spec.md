@@ -3,7 +3,7 @@
 # Desktop · Add remote machine (DeskAddMachine)
 
 - Source: [DeskAddMachine.dc.html](../DeskAddMachine.dc.html)
-- Source hash: `sha256:338de6b482f9a174`
+- Source hash: `sha256:415840fccdf8a804`
 - Page title: Sigo add remote machine
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -53,7 +53,7 @@ State screenshots (run `pnpm design:render DeskAddMachine` into `docs/design/exp
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-lift`, `--elevation-modal`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-danger`, `--fg-subtle`, `--fg-terminal`, `--fill-faint`, `--fill-regular`, `--fill-scrim`, `--fill-segment-on`, `--fill-selected`, `--font-mono`, `--font-sans`, `--line-focus`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--status-active`, `--status-done`, `--status-idle`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-terminal`
+`--accent`, `--danger`, `--elevation-lift`, `--elevation-modal`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-danger`, `--fg-subtle`, `--fg-terminal`, `--fill-faint`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-selected`, `--font-mono`, `--font-sans`, `--line-focus`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--status-active`, `--status-done`, `--status-idle`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-terminal`
 
 ## Structure
 

@@ -3,22 +3,15 @@ import wasmUrl from "@sigo/terminal-vt/ghostty-vt.wasm?url";
 // the main thread compiles wasm libghostty-vt once, passes it to the worker's parse engine, and keeps a small
 // instance solely for key encoding. The main thread never receives raw terminal bytes: the worker returns only screen SAB, PTY size, and control state.
 import { inputEncoders, type KeyEncoder, type MouseEncoder } from "@sigo/terminal-vt/input";
-import {
-  TERMINAL_RECORDS_PATH,
-  type TerminalImageType,
-  type TerminalReference,
-} from "@sigo/terminals/contract";
+import { type TerminalImageType, type TerminalReference } from "@sigo/terminals/contract";
 import type { TerminalGrid } from "@sigo/terminals/contract";
 
-import { pageOrigin } from "../../account/page-location.ts";
-import { readDesktopBridge } from "../../desktop/desktop-workbench.ts";
-import { requestDesktopRecordLink } from "../../desktop/terminal-records.ts";
-import { localEnvironmentProtocol } from "../../environment/protocol-session.ts";
 import {
   fromChannelSchema,
   type FromChannel,
   type RecordLinkOffer,
   type ToChannel,
+  type ViewerColors,
 } from "./channel-protocol.ts";
 
 type Reply = Extract<FromChannel, { t: "history" | "search" | "failed" }>;
@@ -60,6 +53,8 @@ export interface LocalMount {
   capture(): void;
   /** Cell size in device pixels for kitty image geometry in the local VT (SIGO-304). */
   setCellSize(width: number, height: number): void;
+  /** Default colors this pane draws, for core's answers to color queries (OSC 10/11/12). */
+  setColors(colors: ViewerColors): void;
   setVisible(visible: boolean): void;
   /** Notify local channel and parse worker when pane gains focus to boost scheduling priority for this mount (SIGO-323). */
   focus(): void;
@@ -107,20 +102,6 @@ export interface LocalChannel {
  */
 export function localPresentationAvailable(): boolean {
   return typeof crossOriginIsolated === "boolean" && crossOriginIsolated;
-}
-
-/**
- * Data channel transport: Desktop asks the main process (direct MessagePort when hosting Host daemon, otherwise its loopback WebSocket);
- * browser uses same-origin WebSocket (cookies sent automatically).
- */
-async function recordLink(): Promise<RecordLinkOffer> {
-  const desktop = readDesktopBridge();
-  const requested = desktop && requestDesktopRecordLink(desktop);
-  if (requested) return requested;
-  await localEnvironmentProtocol.ready();
-  const url = new URL(TERMINAL_RECORDS_PATH, pageOrigin());
-  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-  return { kind: "websocket", url: url.href };
 }
 
 let channel: Promise<LocalChannel> | undefined;
@@ -188,8 +169,8 @@ async function createLocalChannel(): Promise<LocalChannel> {
     }
     if (message.t === "link") {
       const route = message.route;
-      const source = sources.get(route) ?? recordLink;
-      void source()
+      const source = sources.get(route);
+      void (source?.() ?? Promise.resolve({ kind: "unavailable" } as const))
         .catch((): RecordLinkOffer => ({ kind: "unavailable" }))
         .then((link) => post({ t: "link", route, link }, link.kind === "port" ? [link.port] : []));
       return;
@@ -255,6 +236,7 @@ async function createLocalChannel(): Promise<LocalChannel> {
         resize: (cols, rows) => post({ t: "resize", mountId: id, cols, rows }),
         capture: () => post({ t: "capture", mountId: id }),
         setCellSize: (width, height) => post({ t: "cell", mountId: id, width, height }),
+        setColors: (colors) => post({ t: "colors", mountId: id, ...colors }),
         redraw: (cols, rows) => post({ t: "redraw", mountId: id, cols, rows }),
         setVisible: (next) => post({ t: "visibility", mountId: id, visible: next }),
         focus: () => post({ t: "focus", mountId: id }),

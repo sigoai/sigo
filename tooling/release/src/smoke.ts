@@ -43,7 +43,7 @@ export async function smoke(origins: Origins): Promise<void> {
   }
 
   await expectStatus(`${origins.api}/v1/account/environments/${fixtureId}/grant`, 401, "POST");
-  await expectStatus(`${origins.relay}/v1/environments/${fixtureId}/browser`, 426);
+  await expectStatus(`${origins.relay}/v2/environments/${fixtureId}/client`, 426);
   await expectStatus(`${origins.relay}/.well-known/sigo`, 404);
   await expectStatus(`${origins.web}/`, 200);
 }

@@ -40,9 +40,10 @@ export class FilesReplayStreams {
     open: (transport: FilesChannelTransport) => FilesChannelSession,
   ): FilesReplaySubscription {
     const cursor = request.resume?.cursor;
-    const previous = cursor && this.#streams.get(cursor.id);
+    const previous =
+      cursor && this.#streams.get("generation" in cursor ? cursor.generation : cursor.id);
     if (cursor && previous?.canResume(scope, request, cursor.seq))
-      return previous.attach(request.id, cursor.seq, sink);
+      return previous.attach(request.id, cursor.seq, sink, request.resume?.topic === true);
     if (cursor && previous?.detached && previous.matches(scope, request)) previous.close();
 
     if (this.#streams.size >= MAX_STREAMS) {
@@ -55,7 +56,7 @@ export class FilesReplayStreams {
     }
     const stream = new FileWatchReplay(scope, request, (id) => this.#streams.delete(id));
     if (this.#streams.size < MAX_STREAMS) this.#streams.set(stream.id, stream);
-    const subscription = stream.attach(request.id, undefined, sink);
+    const subscription = stream.attach(request.id, undefined, sink, request.resume?.topic === true);
     stream.start(open);
     return {
       ...subscription,
@@ -110,11 +111,17 @@ class FileWatchReplay {
     );
   }
 
-  attach(id: number, seq: number | undefined, sink: Sink): FilesReplaySubscription {
+  attach(id: number, seq: number | undefined, sink: Sink, topic: boolean): FilesReplaySubscription {
     clearTimeout(this.#timer);
     const attached: Sink = (header) => {
       if (header.op === "watch.ok" || header.op === "changes.watch.ok")
-        return sink({ ...header, id, resume: { id: this.id, resumed: seq !== undefined } });
+        return sink({
+          ...header,
+          id,
+          resume: topic
+            ? { generation: this.id, through: this.#seq, resumed: seq !== undefined }
+            : { id: this.id, resumed: seq !== undefined },
+        });
       return sink({ ...header, id });
     };
     this.#sink = attached;

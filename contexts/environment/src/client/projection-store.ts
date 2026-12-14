@@ -1,140 +1,34 @@
-import type { AccessRefusal, WaitingApproval } from "@sigo/access/client";
-import type { ApprovalStatus } from "@sigo/access/contract";
 import { createKeyedStore, createStore, type KeyedStore } from "@sigo/state";
 
-import type {
-  ClientTransportScope,
-  EnvironmentProjectionState,
-  EnvironmentStreamEvent,
-  ProjectedTerminal,
-} from "../contract.ts";
-import { sameTopologyState, shareProjectionState, terminalStoreKey } from "./projection-index.ts";
-import { EnvironmentUpdateRequired } from "./protocol-session.ts";
+import type { EnvironmentStreamEvent, ProjectedTerminal } from "../contract.ts";
+import { pollProjectionApproval } from "./projection-approval.ts";
+import { sameTopologyState, shareProjectionState } from "./projection-index.ts";
 import {
-  computeEnvironmentStreamRetryDelay,
-  DEFAULT_APPROVAL_POLL_MS,
-  pauseWithWake,
-  reduceEnvironmentStreamEvent,
-  type EnvironmentStreamRetryOptions,
-} from "./stream-recovery.ts";
+  applyStreamEvent,
+  disconnectedState,
+  indexTerminals,
+  hasUnseededProjection,
+  isProjectionRefused,
+  offlineProjectionState,
+  expiredProjectionState,
+  scheduleOfflineExpiry,
+  retryingProjectionState,
+  signedOutProjectionState,
+  refusedState,
+} from "./projection-store-transitions.ts";
+import {
+  INITIAL_ENVIRONMENT_PROJECTION,
+  type EnvironmentProjectionStoreOptions,
+  type EnvironmentProjectionStoreState,
+  type EnvironmentRefusal,
+  type ProjectionFailure,
+  type ProjectionView,
+  type StreamCoordinatorConnection,
+} from "./projection-store-types.ts";
+import { EnvironmentUpdateRequired } from "./protocol-session.ts";
+import { computeEnvironmentStreamRetryDelay, pauseWithWake } from "./stream-recovery.ts";
 
-export type EnvironmentRefusal = AccessRefusal | "approval_denied";
-
-export type EnvironmentProjectionStatus =
-  | "connecting"
-  | "ready"
-  | "error"
-  | "local_unauthorized"
-  | "approval"
-  | "refused"
-  | "disconnected";
-
-export interface EnvironmentApproval {
-  readonly waiting: WaitingApproval;
-  readonly environmentName: string;
-}
-
-export interface EnvironmentProjectionStoreState {
-  readonly status: EnvironmentProjectionStatus;
-  readonly transportScope: ClientTransportScope;
-  readonly coreUnavailable: boolean;
-  readonly projection: EnvironmentProjectionState | undefined;
-  readonly approval: EnvironmentApproval | undefined;
-  readonly refusal: EnvironmentRefusal | undefined;
-  readonly updatedAt: number;
-  readonly errorUpdatedAt: number;
-  readonly disconnectedAt: number;
-  readonly error: unknown;
-  readonly streamDisconnected: boolean;
-  readonly retryAttempt: number;
-  readonly nextRetryAt: number | null;
-  readonly recoveries: number;
-  readonly renewing: boolean;
-}
-
-export const INITIAL_ENVIRONMENT_PROJECTION: EnvironmentProjectionStoreState = {
-  status: "connecting",
-  transportScope: "reconnecting",
-  coreUnavailable: false,
-  projection: undefined,
-  approval: undefined,
-  refusal: undefined,
-  updatedAt: 0,
-  errorUpdatedAt: 0,
-  disconnectedAt: 0,
-  error: null,
-  streamDisconnected: false,
-  retryAttempt: 0,
-  nextRetryAt: null,
-  recoveries: 0,
-  renewing: false,
-};
-
-type AccessOutcome =
-  | { readonly kind: "joined" }
-  | { readonly kind: "approval"; readonly approval: EnvironmentApproval }
-  | { readonly kind: "refused"; readonly reason: EnvironmentRefusal };
-
-export type ProjectionFailure =
-  | Exclude<AccessOutcome, { kind: "joined" }>
-  | {
-      readonly kind: "unauthorized";
-      readonly renew?: (signal: AbortSignal) => Promise<AccessOutcome>;
-    }
-  | { readonly kind: "core_unavailable" }
-  | { readonly kind: "transport" }
-  | { readonly kind: "update_required" };
-
-export interface ProjectionTransport {
-  readonly via: "local" | "relay";
-  open(
-    signal: AbortSignal,
-  ): AsyncIterable<EnvironmentStreamEvent> | Promise<AsyncIterable<EnvironmentStreamEvent>>;
-  classify?(error: unknown): ProjectionFailure | Promise<ProjectionFailure>;
-  pollApproval?(signal: AbortSignal): Promise<ApprovalStatus | undefined>;
-  probeAccess?(signal: AbortSignal): Promise<void>;
-  onRefused?(reason: EnvironmentRefusal): void;
-}
-
-export interface StreamCoordinatorPort {
-  start(handlers: {
-    lead(signal: AbortSignal): void;
-    receive(state: EnvironmentProjectionStoreState): void;
-    reconnect(): void;
-    current(): EnvironmentProjectionStoreState;
-  }): StreamCoordinatorConnection;
-}
-
-interface StreamCoordinatorConnection {
-  publish(state: EnvironmentProjectionStoreState): void;
-  requestReconnect(): void;
-  dispose(): void;
-}
-
-export interface EnvironmentProjectionStoreOptions {
-  readonly transport: ProjectionTransport;
-  readonly coordinator?: StreamCoordinatorPort;
-  readonly retention?: {
-    readonly graceMs?: number;
-    readonly preserveSnapshot?: boolean;
-  };
-  readonly onFirstRetain?: () => void;
-  readonly onDispose?: () => void;
-  readonly retry?: EnvironmentStreamRetryOptions;
-  readonly approvalPollMs?: number;
-  readonly probeTimeoutMs?: number;
-}
-
-export interface ProjectionView {
-  getState(): EnvironmentProjectionStoreState;
-  getInitialState(): EnvironmentProjectionStoreState;
-  subscribe(
-    listener: (
-      state: EnvironmentProjectionStoreState,
-      previous: EnvironmentProjectionStoreState,
-    ) => void,
-  ): () => void;
-}
+export * from "./projection-store-types.ts";
 
 /** Own one Environment's connection and its independently subscribed terminal metadata. */
 export class EnvironmentProjectionStore {
@@ -144,6 +38,7 @@ export class EnvironmentProjectionStore {
   readonly #terminals = createKeyedStore<string, ProjectedTerminal>({ equals: Object.is });
   #state = INITIAL_ENVIRONMENT_PROJECTION;
   #retainers = 0;
+  #snapshotExpiry: ReturnType<typeof setTimeout> | undefined;
   #releaseTimer: ReturnType<typeof setTimeout> | undefined;
   #controller: AbortController | undefined;
   #coordinator: StreamCoordinatorConnection | undefined;
@@ -193,8 +88,10 @@ export class EnvironmentProjectionStore {
   }
 
   reconnect(options: { force?: boolean; probe?: boolean } = {}): void {
-    if (this.#disposed || this.#blocked || (!options.force && this.#isRefused())) return;
-    if (options.force && this.#isRefused()) this.#publish(INITIAL_ENVIRONMENT_PROJECTION);
+    if (this.#disposed || this.#blocked || (!options.force && isProjectionRefused(this.#state)))
+      return;
+    if (options.force && isProjectionRefused(this.#state))
+      this.#publish(INITIAL_ENVIRONMENT_PROJECTION);
     if (options.probe) {
       const { streamDisconnected, status, coreUnavailable } = this.#state;
       if (!streamDisconnected && !coreUnavailable && status !== "error") return;
@@ -207,24 +104,14 @@ export class EnvironmentProjectionStore {
     if (this.#disposed || this.#blocked) return;
     this.#stop();
     this.#forceSnapshotReset = true;
-    const { projection, updatedAt, recoveries } = this.#state;
-    this.#publish({
-      ...INITIAL_ENVIRONMENT_PROJECTION,
-      ...(projection && { status: "ready", projection, updatedAt, recoveries }),
-    });
+    this.#publish(retryingProjectionState(this.#state));
     if (this.#retainers > 0) this.#start();
   }
 
   signOut(refusal?: EnvironmentRefusal): void {
     this.#blocked = true;
     this.#stop();
-    this.#publish({
-      ...INITIAL_ENVIRONMENT_PROJECTION,
-      status: refusal ? "refused" : "disconnected",
-      refusal,
-      transportScope: "unauthorized",
-      streamDisconnected: true,
-    });
+    this.#publish(signedOutProjectionState(refusal));
   }
 
   clearSignOut(): void {
@@ -252,17 +139,18 @@ export class EnvironmentProjectionStore {
   #release(): void {
     this.#releaseTimer = undefined;
     this.#stop();
-    if (!this.#options.retention?.preserveSnapshot && !this.#blocked && !this.#isRefused()) {
+    if (
+      !this.#options.retention?.preserveSnapshot &&
+      !this.#blocked &&
+      !isProjectionRefused(this.#state)
+    ) {
       this.#publish(INITIAL_ENVIRONMENT_PROJECTION);
     }
   }
 
-  #isRefused(): boolean {
-    return this.#state.status === "refused" || this.#state.status === "local_unauthorized";
-  }
-
   #start(): void {
-    if (this.#blocked || this.#isRefused() || this.#controller || this.#coordinator) return;
+    if (this.#blocked || isProjectionRefused(this.#state) || this.#controller || this.#coordinator)
+      return;
     if (this.#options.coordinator) {
       this.#coordinator = this.#options.coordinator.start({
         lead: (signal) => this.#startFollowing(signal),
@@ -270,7 +158,7 @@ export class EnvironmentProjectionStore {
           if (!this.#blocked && !this.#disposed) this.#publish(state, false);
         },
         reconnect: () => {
-          if (this.#isRefused()) this.#publish(INITIAL_ENVIRONMENT_PROJECTION);
+          if (isProjectionRefused(this.#state)) this.#publish(INITIAL_ENVIRONMENT_PROJECTION);
           this.#wakeOrStart();
         },
         current: this.getSnapshot,
@@ -280,11 +168,29 @@ export class EnvironmentProjectionStore {
     }
   }
 
+  loadOfflineSnapshot(signal: AbortSignal): void {
+    if (this.#disposed || this.#blocked || !hasUnseededProjection(this.#state)) return;
+    void this.#options.transport
+      .loadSnapshot?.(signal)
+      .then((cached) => {
+        if (cached && !signal.aborted) this.applyOfflineSnapshot(cached.event, cached.savedAt);
+      })
+      .catch(() => {});
+  }
+
+  /** Seed an authorized cached projection before starting its live subscription. */
+  applyOfflineSnapshot(event: EnvironmentStreamEvent, savedAt: number): void {
+    if (this.#disposed || this.#blocked || !hasUnseededProjection(this.#state)) return;
+    const state = offlineProjectionState(this.#state, event, savedAt);
+    if (state) this.#publish(state);
+  }
+
   #startFollowing(leader?: AbortSignal): void {
     this.#controller?.abort();
     const controller = new AbortController();
     this.#controller = controller;
     const signal = leader ? AbortSignal.any([controller.signal, leader]) : controller.signal;
+    this.loadOfflineSnapshot(signal);
     void this.#follow(signal).finally(() => {
       if (this.#controller === controller) this.#controller = undefined;
     });
@@ -320,9 +226,15 @@ export class EnvironmentProjectionStore {
     );
     const next = projection === raw.projection ? raw : { ...raw, projection };
     this.#state = next;
+    if (next.offlineSnapshotAt !== current.offlineSnapshotAt) {
+      clearTimeout(this.#snapshotExpiry);
+      this.#snapshotExpiry = scheduleOfflineExpiry(next.offlineSnapshotAt, () =>
+        this.#publish(expiredProjectionState(this.#state)),
+      );
+    }
     const topologyChanged = !sameTopologyState(this.#topology.getState(), next);
     this.#terminals.batch(() => {
-      this.#indexTerminals(current.projection, projection);
+      indexTerminals(this.#terminals, current.projection, projection);
       if (topologyChanged) this.#topology.setState(next, true);
       if (
         topologyChanged ||
@@ -333,33 +245,6 @@ export class EnvironmentProjectionStore {
       }
     });
     if (broadcast) this.#coordinator?.publish(next);
-  }
-
-  #indexTerminals(
-    previous: EnvironmentProjectionState | undefined,
-    next: EnvironmentProjectionState | undefined,
-  ): void {
-    if (previous?.directory === next?.directory) return;
-    if (!next) {
-      this.#terminals.clear();
-      return;
-    }
-    const previousCores = new Map(previous?.directory.cores.map((core) => [core.coreId, core]));
-    for (const core of next.directory.cores) {
-      const old = previousCores.get(core.coreId);
-      previousCores.delete(core.coreId);
-      if (old?.terminals === core.terminals) continue;
-      const removed = new Set(old?.terminals.map(({ address }) => address));
-      for (const terminal of core.terminals) {
-        removed.delete(terminal.address);
-        this.#terminals.set(terminalStoreKey(core.coreId, terminal.address), terminal);
-      }
-      for (const address of removed) this.#terminals.delete(terminalStoreKey(core.coreId, address));
-    }
-    for (const core of previousCores.values()) {
-      for (const terminal of core.terminals)
-        this.#terminals.delete(terminalStoreKey(core.coreId, terminal.address));
-    }
   }
 
   async #follow(signal: AbortSignal): Promise<void> {
@@ -440,7 +325,13 @@ export class EnvironmentProjectionStore {
         return;
       }
       if (kind.kind === "approval") {
-        const outcome = await this.#pollApproval(kind.approval, reading);
+        const outcome = await pollProjectionApproval(kind.approval, reading, {
+          transport: this.#options.transport,
+          interval: this.#options.approvalPollMs,
+          publish: (state) => this.#publish({ ...state, recoveries: this.#state.recoveries }),
+          wait: (delay, signal) => this.#wait(delay, signal),
+          classify: (error) => this.#classify(error),
+        });
         if (reading.aborted) continue;
         if (outcome instanceof EnvironmentUpdateRequired) {
           this.#disconnect(false, outcome, ++attempt, null);
@@ -466,25 +357,13 @@ export class EnvironmentProjectionStore {
   }
 
   #apply(event: EnvironmentStreamEvent): boolean {
-    const current = this.#state;
-    const result = reduceEnvironmentStreamEvent(current.projection, event, {
-      forceReset: this.#forceSnapshotReset,
-      hadDisconnection: current.streamDisconnected || current.coreUnavailable,
-    });
-    if (result.kind === "resync") {
+    const result = applyStreamEvent(this.#state, event, this.#forceSnapshotReset);
+    if (result.resync) {
       this.#forceSnapshotReset = true;
       return false;
     }
     this.#forceSnapshotReset = false;
-    this.#publish({
-      ...INITIAL_ENVIRONMENT_PROJECTION,
-      status: "ready",
-      transportScope: "connected",
-      projection: result.state,
-      updatedAt: Date.now(),
-      errorUpdatedAt: current.errorUpdatedAt,
-      recoveries: current.recoveries + Number(result.recovered && current.projection !== undefined),
-    });
+    this.#publish(result.state);
     return true;
   }
 
@@ -506,52 +385,10 @@ export class EnvironmentProjectionStore {
     return (await this.#options.transport.classify?.(error)) ?? { kind: "transport" };
   }
 
-  async #pollApproval(
-    approval: EnvironmentApproval,
-    signal: AbortSignal,
-  ): Promise<EnvironmentRefusal | EnvironmentUpdateRequired | undefined> {
-    let expiresAt = approval.waiting.expiresAt;
-    while (!signal.aborted) {
-      this.#publish({
-        ...INITIAL_ENVIRONMENT_PROJECTION,
-        status: "approval",
-        transportScope: "unauthorized",
-        approval: { ...approval, waiting: { ...approval.waiting, expiresAt } },
-        updatedAt: Date.now(),
-        streamDisconnected: true,
-        recoveries: this.#state.recoveries,
-      });
-      await this.#wait(this.#options.approvalPollMs ?? DEFAULT_APPROVAL_POLL_MS, signal);
-      if (signal.aborted) return undefined;
-      try {
-        const status = await this.#options.transport.pollApproval?.(signal);
-        if (!status || status.state === "approved" || status.state === "expired") return undefined;
-        if (status.state === "denied") return "approval_denied";
-        expiresAt = status.expiresAt;
-      } catch (error) {
-        if (error instanceof EnvironmentUpdateRequired) return error;
-        const result = await this.#classify(error);
-        if (result.kind === "unauthorized") return "grant_rejected";
-        if (result.kind === "refused") return result.reason;
-      }
-    }
-    return undefined;
-  }
-
   #refuse(reason: EnvironmentRefusal | undefined, error: unknown): void {
-    const via = this.#options.transport.via;
-    const refusal = reason ?? (via === "relay" ? "grant_rejected" : undefined);
-    this.#publish({
-      ...INITIAL_ENVIRONMENT_PROJECTION,
-      status: refusal ? "refused" : "local_unauthorized",
-      transportScope: "unauthorized",
-      refusal,
-      error,
-      errorUpdatedAt: Date.now(),
-      disconnectedAt: Date.now(),
-      streamDisconnected: true,
-      recoveries: this.#state.recoveries,
-    });
+    const refusal =
+      reason ?? (this.#options.transport.via === "relay" ? "grant_rejected" : undefined);
+    this.#publish(refusedState(this.#state, this.#options.transport.via, reason, error));
     if (refusal) this.#options.transport.onRefused?.(refusal);
   }
 
@@ -561,25 +398,14 @@ export class EnvironmentProjectionStore {
     attempt: number,
     delay: number | null,
   ): void {
-    const current = this.#state;
-    const now = Date.now();
-    this.#publish({
-      ...current,
-      status: current.projection ? "ready" : coreUnavailable ? "connecting" : "error",
-      transportScope: coreUnavailable
-        ? "connected"
-        : this.#options.transport.via === "local"
-          ? "host_daemon_unavailable"
-          : "relay_disconnected",
-      coreUnavailable,
-      error,
-      errorUpdatedAt: now,
-      disconnectedAt: current.disconnectedAt || now,
-      streamDisconnected: !coreUnavailable,
-      retryAttempt: attempt,
-      nextRetryAt: delay === null ? null : now + delay,
-      renewing: false,
-    });
+    this.#publish(
+      disconnectedState(this.#state, this.#options.transport.via, {
+        coreUnavailable,
+        error,
+        attempt,
+        delay,
+      }),
+    );
   }
 
   async #wait(delay: number, signal: AbortSignal): Promise<boolean> {

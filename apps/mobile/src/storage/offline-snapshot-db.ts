@@ -1,0 +1,122 @@
+import {
+  offlineSnapshotBytes,
+  offlineSnapshotKey,
+  offlineSnapshotTtl,
+  type OfflineSnapshotScope,
+} from "@sigo/state";
+import { AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY, getItemAsync, setItemAsync } from "expo-secure-store";
+import type { SQLiteDatabase } from "expo-sqlite";
+
+const DATABASE = "sigo-offline-snapshots.db";
+const KEY = "sigo.offline-snapshots.database.v1";
+const keyOptions = { keychainAccessible: AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY };
+const MAX_CONVERSATIONS = 20;
+const MAX_CONVERSATION_BYTES = 2 * 1024 * 1024;
+let database: SQLiteDatabase | undefined;
+let pending: Promise<unknown> = Promise.resolve();
+
+function serialized<T>(work: () => Promise<T>): Promise<T> {
+  const result = pending.then(work);
+  pending = result.catch(() => {});
+  return result;
+}
+
+async function open(create: boolean): Promise<SQLiteDatabase | undefined> {
+  if (database) return database;
+  let key = await getItemAsync(KEY, keyOptions);
+  if (!key && create) {
+    const { getRandomBytesAsync } = await import("expo-crypto");
+    key = Array.from(await getRandomBytesAsync(32), (byte) =>
+      byte.toString(16).padStart(2, "0"),
+    ).join("");
+    await setItemAsync(KEY, key, keyOptions);
+  }
+  if (!key) return undefined;
+  if (!/^[0-9a-f]{64}$/.test(key)) throw new Error("The Offline snapshot key is invalid.");
+  const { openDatabaseAsync } = await import("expo-sqlite");
+  const next = await openDatabaseAsync(DATABASE);
+  try {
+    const cipher = await next.getFirstAsync<{ cipher_version?: string }>("PRAGMA cipher_version");
+    if (!cipher?.cipher_version) throw new Error("Encrypted SQLite is unavailable.");
+    await next.execAsync(`PRAGMA key = "x'${key}'";`);
+    await next.execAsync(
+      "CREATE TABLE IF NOT EXISTS snapshot (key TEXT PRIMARY KEY, origin TEXT NOT NULL, account TEXT NOT NULL, environment TEXT NOT NULL, topic TEXT NOT NULL, encoded TEXT NOT NULL, bytes INTEGER NOT NULL, saved INTEGER NOT NULL); " +
+        "CREATE INDEX IF NOT EXISTS snapshot_scope ON snapshot (origin, account, environment);",
+    );
+    database = next;
+    return next;
+  } catch (error) {
+    await next.closeAsync();
+    throw error;
+  }
+}
+
+export function readMobileOfflineSnapshot(scope: OfflineSnapshotScope, topic: string) {
+  return serialized(async () => {
+    const db = await open(false);
+    const row = await db?.getFirstAsync<{ encoded: string }>(
+      "SELECT encoded FROM snapshot WHERE key = ?",
+      offlineSnapshotKey(scope, topic),
+    );
+    return row?.encoded;
+  });
+}
+
+export function writeMobileOfflineSnapshot(
+  scope: OfflineSnapshotScope,
+  topic: string,
+  encoded: string,
+) {
+  return serialized(async () => {
+    const db = await open(true);
+    if (!db) return;
+    await db.withTransactionAsync(async () => {
+      const now = Date.now();
+      await db.runAsync("DELETE FROM snapshot WHERE saved <= ?", now - offlineSnapshotTtl);
+      await db.runAsync(
+        "INSERT OR REPLACE INTO snapshot (key, origin, account, environment, topic, encoded, bytes, saved) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        offlineSnapshotKey(scope, topic),
+        scope.origin,
+        scope.accountId,
+        scope.environmentId,
+        topic,
+        encoded,
+        offlineSnapshotBytes(encoded),
+        now,
+      );
+      if (!topic.startsWith("conversation:")) return;
+      const rows = await db.getAllAsync<{ key: string; bytes: number }>(
+        "SELECT key, bytes FROM snapshot WHERE origin = ? AND account = ? AND topic LIKE 'conversation:%' ORDER BY saved DESC, key",
+        scope.origin,
+        scope.accountId,
+      );
+      let bytes = 0;
+      for (const [index, row] of rows.entries()) {
+        bytes += row.bytes;
+        if (index >= MAX_CONVERSATIONS || bytes > MAX_CONVERSATION_BYTES)
+          await db.runAsync("DELETE FROM snapshot WHERE key = ?", row.key);
+      }
+    });
+  });
+}
+
+export function deleteMobileOfflineSnapshot(scope: OfflineSnapshotScope, topic: string) {
+  return serialized(async () => {
+    const db = await open(false);
+    await db?.runAsync("DELETE FROM snapshot WHERE key = ?", offlineSnapshotKey(scope, topic));
+  });
+}
+
+export function eraseMobileOfflineSnapshots(scope: { origin: string; environmentId?: string }) {
+  return serialized(async () => {
+    const db = await open(false);
+    if (!db) return;
+    if (scope.environmentId)
+      await db.runAsync(
+        "DELETE FROM snapshot WHERE origin = ? AND environment = ?",
+        scope.origin,
+        scope.environmentId,
+      );
+    else await db.runAsync("DELETE FROM snapshot WHERE origin = ?", scope.origin);
+  });
+}

@@ -117,18 +117,18 @@ describe("Files working-tree changes projection (React-free client)", () => {
     ]);
     expect(summary).toEqual({ fileCount: 6, added: 46, removed: 12 });
     expect(formatFilesChangesSummary(summary)).toEqual({
-      text: "6 changed files",
+      text: "6 files · relative to HEAD",
       added: "+46",
       removed: "\u221212",
     });
 
     expect(formatFilesChangesSummary({ fileCount: 1, added: 3, removed: 0 })).toEqual({
-      text: "1 changed file",
+      text: "1 file · relative to HEAD",
       added: "+3",
       removed: "\u22120",
     });
     expect(formatFilesChangesSummary({ fileCount: 0, added: 0, removed: 0 })).toEqual({
-      text: "0 changed files",
+      text: "0 files · relative to HEAD",
       added: "+0",
       removed: "\u22120",
     });

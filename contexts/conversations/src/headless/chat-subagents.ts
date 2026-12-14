@@ -1,5 +1,5 @@
 import type { ConversationEntry } from "../contract.ts";
-import { clockTime, type ToolCall, type ToolResult } from "./chat-tools.ts";
+import { clockTime, spanMs, type ToolCall, type ToolResult } from "./chat-tools.ts";
 import type { ChatSubagent, ChatSubagentStatus, ChatSubagentTool } from "./chat-view-types.ts";
 
 // Subagents in the Chat view (decision 0089): the group an Agent call becomes, its nested tools, and the notice a
@@ -52,9 +52,10 @@ export function subagentGroup(
   const finish = background ? notice : result;
   // shortcut: a running subagent's time is as of its latest record, not a ticking clock; tick it if users ask.
   const ms = finish?.durationMs ?? spanMs(call.at, nested.at(-1)?.at);
+  const toolCount = finish?.toolCount ?? calls.length;
   const meta = [
     background ? "Background" : "",
-    plural(finish?.toolCount ?? calls.length, "tool"),
+    plural(toolCount, "tool"),
     ms === undefined ? "" : agentDuration(ms),
   ];
   const running = status === "running";
@@ -64,6 +65,8 @@ export function subagentGroup(
     type: agentType(call),
     task: call.text,
     meta: meta.filter(Boolean).join(" · "),
+    toolCount,
+    ...(ms !== undefined && { durationMs: ms }),
     status,
     ...(background && { background }),
     ...(running && last && { activity: { verb: verbOf(last), subject: subjectOf(last) } }),
@@ -160,11 +163,6 @@ function agentType(call: ToolCall): string {
 
 function firstLine(text: string): string {
   return text.split("\n")[0] ?? "";
-}
-
-function spanMs(from: string | undefined, to: string | undefined): number | undefined {
-  const ms = from && to ? Date.parse(to) - Date.parse(from) : Number.NaN;
-  return Number.isFinite(ms) && ms >= 0 ? ms : undefined;
 }
 
 /** How long a subagent ran, as the board writes it: `31 s`, `1 m 12 s`, `2 m`, `1 h 5 m`. */

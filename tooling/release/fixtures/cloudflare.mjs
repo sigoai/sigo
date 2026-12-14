@@ -260,7 +260,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     if (target === "server" && url.pathname.endsWith("/grant") && options?.method === "POST") {
       return new Response(null, { status: 401 });
     }
-    if (target === "relay" && url.pathname.endsWith("/browser"))
+    if (
+      target === "relay" &&
+      url.pathname.startsWith("/v2/environments/") &&
+      url.pathname.endsWith("/client")
+    )
       return new Response(null, { status: 426 });
     if (target === "web" && url.pathname === "/") {
       record(`smoke ${environment} web`);

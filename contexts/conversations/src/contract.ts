@@ -45,6 +45,7 @@ export {
   type ConversationConfigFailure,
   type ConversationConfigOption,
   type ConversationImageFailure,
+  type ConversationResume,
   type ConversationSendFailure,
   type ConversationStopFailure,
   type ConversationsEndReason,

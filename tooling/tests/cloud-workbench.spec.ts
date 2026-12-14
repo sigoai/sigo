@@ -526,9 +526,14 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
       const workbenchHref = `${localEnv.href}?service=${encodeURIComponent(service.origin.origin)}`;
       await page.goto(workbenchHref, { waitUntil: "domcontentloaded" });
 
-      // 1. Verify sidebar shows Pro badge on signed-in account row + Spaces Cloud group (`Hibernated`)!
+      // 1. Verify sidebar footer shows no account or plan badge + Spaces Cloud group (`Hibernated`), while Settings account card shows Pro!
       const sidebar = page.getByRole("complementary", { name: "Sidebar" });
-      await expect(sidebar.locator('[data-slot="account-plan-badge"]')).toHaveText("Pro");
+      await expect(sidebar.locator('[data-slot="account-plan-badge"]')).toHaveCount(0);
+      await sidebar.getByRole("link", { name: /^Settings/ }).click();
+      await expect(
+        page.locator('[data-slot="settings-account-card"] [data-slot="account-plan-badge"]'),
+      ).toHaveText("Pro");
+      await page.getByRole("button", { name: "Close settings" }).click();
       const cloudSpacesGroup = sidebar.locator('[data-slot="computer-spaces"][data-cloud="true"]');
       await expect(cloudSpacesGroup).toBeVisible();
       await expect(cloudSpacesGroup.locator('[data-slot="cloud-env-status"]')).toHaveText(
@@ -677,8 +682,12 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
       expect(restoreProRes.status).toBe(200);
       await page.reload({ waitUntil: "domcontentloaded" });
 
-      // 3. Click `Pro` badge -> opens Settings -> `Plan and usage` (`pro` daily state)!
-      await sidebar.locator('[data-slot="account-plan-badge"]').click();
+      // 3. Open Settings -> `Plan and usage` (`pro` daily state)!
+      await sidebar.getByRole("link", { name: /^Settings/ }).click();
+      await page
+        .getByRole("navigation", { name: "Settings" })
+        .getByRole("link", { name: "Plan and usage" })
+        .click();
       const planPanel = page.locator('[data-slot="plan-and-usage"]');
       await expect(planPanel).toHaveAttribute("data-plan-state", "pro");
       await expect(planPanel).toContainText("Local environments are free forever");
@@ -712,9 +721,9 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
         await page.screenshot({ path: join(reviewOut, "DeskPlanUsage--pro.png") });
       }
 
-      // Close settings, verify Pro badge in sidebar, open Iris (Hibernated Cloud Bot -> ZERO WAKE!), verify 80% notice in Bot Home + Load earlier messages!
+      // Close settings, confirm sidebar stays free of plan badge, open Iris (Hibernated Cloud Bot -> ZERO WAKE!), verify 80% notice in Bot Home + Load earlier messages!
       await page.getByRole("button", { name: "Close settings" }).click();
-      await expect(sidebar.locator('[data-slot="account-plan-badge"]')).toHaveText("Pro");
+      await expect(sidebar.locator('[data-slot="account-plan-badge"]')).toHaveCount(0);
       await sidebar.locator(`[data-slot="bot-row"][data-bot-id="${cloudBotId}"]`).click();
       await expect(
         page.getByText("Fixed pointerup handling on checkout and opened PR #42."),
@@ -831,8 +840,11 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
         "max",
       );
       await expect(page.locator('[data-slot="plan-and-usage"]')).toContainText("/ 4 hours");
+      await expect(
+        page.locator('[data-slot="settings-account-card"] [data-slot="account-plan-badge"]'),
+      ).toHaveText("Max");
       await page.getByRole("button", { name: "Close settings" }).click();
-      await expect(sidebar.locator('[data-slot="account-plan-badge"]')).toHaveText("Max");
+      await expect(sidebar.locator('[data-slot="account-plan-badge"]')).toHaveCount(0);
     } finally {
       await context.close();
       await localEnv?.dispose();

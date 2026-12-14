@@ -210,6 +210,7 @@ export function TerminalPeek({
       }}
     >
       <header
+        data-slot="terminal-peek-header"
         className="flex h-10 flex-none items-center gap-2 border-b border-line-hair px-3 data-draggable-pin:cursor-grab"
         data-draggable-pin={onHeaderDragStart !== undefined || undefined}
         onPointerDown={onHeaderDragStart}

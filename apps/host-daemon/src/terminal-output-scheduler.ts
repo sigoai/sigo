@@ -5,6 +5,7 @@ import {
   type DownstreamRecord,
 } from "@sigo/terminals/contract";
 
+import { HiddenMountPolicy } from "./terminal-output-hidden.ts";
 import {
   clearMountQueue,
   createMountQueue,
@@ -14,6 +15,8 @@ import {
   waitQueueSpace,
   type MountQueue,
 } from "./terminal-output-queue.ts";
+
+export { HIDDEN_FLUSH_MS, HIDDEN_SETTLE_MS } from "./terminal-output-hidden.ts";
 
 // Downstream output scheduler for the terminal data channel (SIGO-323):
 // 1. Short-window micro-batching (<= 1 ms or 64 KiB full); idle first packets and interactive echo flush at 0 ms.
@@ -36,13 +39,9 @@ const INTERACTIVE_BYTES = 4 * 1024;
 const BULK_COMPETING_PACE_MS = 4;
 const INTERACTIVE_YIELD_MS = 16;
 const FOCUSED_BULK_WINDOW_MS = 50;
-/** How long output of a hidden mount may wait so ticks coalesce into one record. */
-export const HIDDEN_FLUSH_MS = 500;
-/** After a mount or size change, hidden output flows unheld this long (attach snapshot, SIGWINCH redraw). */
-export const HIDDEN_SETTLE_MS = 1000;
 
 export interface OutputSchedulerOptions {
-  send(bytes: Uint8Array): number;
+  send(bytes: Uint8Array, background: boolean): number;
   drained(): Promise<void>;
   highWaterBytes: number;
   bulkHighWaterBytes: number;
@@ -70,10 +69,8 @@ export class TerminalOutputScheduler {
   readonly #queues = new Map<number, MountQueue>();
   /** Underlying terminal key for each registered mount (duplicate mounts of the same terminal in background Spaces do not throttle each other). */
   readonly #knownMounts = new Map<number, string>();
-  /** Mounts whose pane is hidden on the client. */
-  readonly #hidden = new Set<number>();
-  /** Hidden mounts whose output flows unheld until this time (Date.now). */
-  readonly #unheldUntil = new Map<number, number>();
+  /** Hidden-mount coalescing policy (SIGO-524 follow-up C1). */
+  readonly #hidden = new HiddenMountPolicy();
   #focusedMountId: number | undefined;
   #focusedLastBulkAt = Number.NEGATIVE_INFINITY;
   #pendingBytes = 0;
@@ -118,18 +115,12 @@ export class TerminalOutputScheduler {
 
   /** The client's pane for this mount was hidden or shown; showing it sends held output at once. */
   setHidden(mountId: number, hidden: boolean): void {
-    if (hidden) {
-      this.#hidden.add(mountId);
-      return;
-    }
-    this.#unheldUntil.delete(mountId);
-    if (!this.#hidden.delete(mountId)) return;
-    this.flushMount(mountId);
+    if (this.#hidden.setHidden(mountId, hidden)) this.flushMount(mountId);
   }
 
   /** The stream (re)started or the PTY changed size: the following snapshot or redraw is not held (see HIDDEN_SETTLE_MS). */
   settle(mountId: number): void {
-    if (this.#hidden.has(mountId)) this.#unheldUntil.set(mountId, Date.now() + HIDDEN_SETTLE_MS);
+    this.#hidden.settle(mountId, Date.now());
   }
 
   clearFocus(mountId: number): void {
@@ -176,8 +167,7 @@ export class TerminalOutputScheduler {
   /** Client explicitly unmounted: discard unsent buffered output for this mount and clear focus. */
   dropMount(mountId: number): void {
     this.#knownMounts.delete(mountId);
-    this.#hidden.delete(mountId);
-    this.#unheldUntil.delete(mountId);
+    this.#hidden.forget(mountId);
     this.clearFocus(mountId);
     const queue = this.#queues.get(mountId);
     if (!queue) return;
@@ -195,7 +185,6 @@ export class TerminalOutputScheduler {
     this.#queues.clear();
     this.#knownMounts.clear();
     this.#hidden.clear();
-    this.#unheldUntil.clear();
     this.#focusedMountId = undefined;
   }
 
@@ -266,20 +255,6 @@ export class TerminalOutputScheduler {
     return focusedKey !== undefined && focusedKey === this.#knownMounts.get(mountId);
   }
 
-  /** Milliseconds a hidden mount's queue still coalesces, or undefined when it may be sent now. */
-  #holdFor(queue: MountQueue, now: number): number | undefined {
-    if (!this.#hidden.has(queue.mountId) || queue.immediate || queue.interactivePending)
-      return undefined;
-    if (queue.bytes >= this.#maxChunkBytes) return undefined;
-    const unheldUntil = this.#unheldUntil.get(queue.mountId);
-    if (unheldUntil !== undefined) {
-      if (now < unheldUntil) return undefined;
-      this.#unheldUntil.delete(queue.mountId);
-    }
-    const left = queue.queuedAt + HIDDEN_FLUSH_MS - now;
-    return left > 0 ? left : undefined;
-  }
-
   #partitionQueues(now: number): {
     priority: MountQueue[];
     normal: MountQueue[];
@@ -290,7 +265,7 @@ export class TerminalOutputScheduler {
     let heldMs: number | undefined;
     for (const queue of this.#queues.values()) {
       if (queue.bytes === 0) continue;
-      const hold = this.#holdFor(queue, now);
+      const hold = this.#hidden.holdFor(queue, this.#maxChunkBytes, now);
       if (hold !== undefined) {
         heldMs = minDelay(heldMs, hold);
         continue;
@@ -401,7 +376,7 @@ export class TerminalOutputScheduler {
 
     if (records.length === 0) return { blockedByWater, bypassDelayMs: undefined, waterDelayMs };
     this.#roundRobinCursor = (start + 1) % normal.length;
-    this.#transmit(records);
+    this.#transmit(records, true);
     if (sentCompeting) this.#bulkResumeAt = now + BULK_COMPETING_PACE_MS;
     for (const queue of touched) {
       queue.lastFlushAt = now;
@@ -455,7 +430,11 @@ export class TerminalOutputScheduler {
     const records: DownstreamRecord[] = [];
     takeRecords(queue, records, Math.max(1, maxBytes), this.#maxChunkBytes, false);
     if (records.length === 0) return;
-    this.#transmit(records);
+    this.#transmit(
+      records,
+      this.#hidden.isHidden(queue.mountId) ||
+        !(this.#isFocusedTerminal(queue.mountId) || queue.interactivePending),
+    );
     queue.lastFlushAt = now;
     if (queue.bytes === 0) {
       queue.interactivePending = false;
@@ -464,12 +443,12 @@ export class TerminalOutputScheduler {
     releaseWaiters(queue, this.#disposed, this.#mountQueueLimitBytes);
   }
 
-  #transmit(records: readonly DownstreamRecord[]): void {
+  #transmit(records: readonly DownstreamRecord[], background: boolean): void {
     const [first] = records;
     if (!first) return;
     const encoded =
       records.length === 1 ? encodeTerminalRecord(first) : encodeTerminalRecords(records);
-    this.#pendingBytes = this.#options.send(encoded);
+    this.#pendingBytes = this.#options.send(encoded, background);
     this.#pendingSeq += 1;
   }
 }

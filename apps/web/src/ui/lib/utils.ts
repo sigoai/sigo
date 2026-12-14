@@ -16,6 +16,7 @@ const twMerge = extendTailwindMerge({
         "body-sm",
         "body",
         "body-lg",
+        "body-xl",
         "title",
         "title-lg",
         "headline",

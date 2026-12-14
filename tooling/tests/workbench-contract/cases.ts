@@ -55,8 +55,6 @@ export interface Context {
   env: ContractEnvironment;
   /** Identity label used by the transport (Local owner / Trusted device). */
   identity: string;
-  /** Whether this identity must submit device proof for workbench endpoints; 403 cases branch on capability rather than display name. */
-  proofRequired: boolean;
   /** Client used to read the directory; new cases reuse it to avoid issuing extra device grants and hitting Relay rate limits. */
   setupClient: WorkbenchClient;
   core: ContractCore;
@@ -142,9 +140,9 @@ export const CONTRACT_CASES: readonly ContractCase[] = [
   {
     id: "environment-stream",
     title: "统一环境投影流：首帧带版本快照、增量推送创建/退出、重连收新快照并校验权限",
-    async run({ setupClient: client, core, coreId, proofRequired }) {
-      // Trusted device without directory proof is rejected (403); Local owner connects normally without proof.
-      if (proofRequired) expect(await client.probe(ENVIRONMENT_STREAM_PATH)).toBe(403);
+    async run({ setupClient: client, core, coreId, env }) {
+      if (env.untrustedRequest)
+        expect(await env.untrustedRequest(ENVIRONMENT_STREAM_PATH)).toBe(401);
 
       const stream = await client.stream(ENVIRONMENT_STREAM_PATH);
       expect(stream.status, JSON.stringify(stream.body)).toBe(200);
@@ -292,9 +290,9 @@ export const CONTRACT_CASES: readonly ContractCase[] = [
   {
     id: "layout-watch",
     title: "布局推送：多条流与 Inbox 共用 core 订阅，外部写入后收到新快照",
-    async run({ setupClient: client, core, coreId, coreEventSessions, proofRequired }) {
-      // Trusted device without proof is rejected; Local owner is proven by transport and enters normally without proof.
-      if (proofRequired) expect(await client.probe("/api/layout/watch", { coreId })).toBe(403);
+    async run({ setupClient: client, core, coreId, coreEventSessions, env }) {
+      if (env.untrustedRequest)
+        expect(await env.untrustedRequest("/api/layout/watch", { coreId })).toBe(401);
 
       // Each owning Core session already has a shared subscription, with no dedicated document connections.
       async function expectSharedEvents() {
@@ -433,10 +431,15 @@ export const CONTRACT_CASES: readonly ContractCase[] = [
     title: "请求体超过 4096 字节：413 payload_too_large，不处理",
     async run({ env, coreId }) {
       const client = await env.client("contract-oversized");
-      const reply = await client.requestText(
+      const request = client.requestText(
         "/api/layout",
         JSON.stringify({ coreId, padding: "x".repeat(5000) }),
       );
+      if (client.holder.kind === "device") {
+        await expect(request).rejects.toThrow("Peer reset stream.");
+        return;
+      }
+      const reply = await request;
       expect({ status: reply.status, body: reply.body }).toEqual({
         status: 413,
         body: { error: "payload_too_large" },
@@ -561,7 +564,6 @@ export function defineWorkbenchContract(transport: WorkbenchTransport): void {
       context = {
         env,
         identity: transport.identity,
-        proofRequired: transport.proofRequired,
         setupClient,
         core,
         coreEventSessions: transport.coreEventSessions,

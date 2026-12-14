@@ -1,14 +1,15 @@
-import { openStreamThroughRelay } from "#test-fixtures/relay-client";
-
 import {
   CONVERSATIONS_CHANNEL_PATH,
   CONVERSATIONS_CHANNEL_PROTOCOL,
   decodeConversationsResponse,
-  MAX_CONVERSATIONS_MESSAGE_BYTES,
   type ConversationsResponse,
 } from "../../contexts/conversations/src/contract.ts";
-import type { EnvironmentTarget, TestDevice } from "./environment-client.ts";
-import { proveDevice } from "./environment-client.ts";
+import {
+  openTestStream,
+  type EnvironmentTarget,
+  type TestDevice,
+  type TestEnvironmentChannel,
+} from "./environment-client.ts";
 
 // Node-side Chat channel helpers: Host daemon loopback WebSocket and the Relay streaming tunnel (ADR-0012, SIGO-490).
 
@@ -128,50 +129,33 @@ export async function openLoopbackConversationsChannel(
 export async function openRelayConversationsChannel(
   target: EnvironmentTarget,
   device: TestDevice | null,
-  session: string | null,
+  session: TestEnvironmentChannel | null,
   proof?: unknown,
 ): Promise<{ status: number; channel?: TestConversationsChannel & { ended: Promise<void> } }> {
-  if (proof === undefined) {
-    if (!device) throw new Error("Provide either a device or an explicit proof.");
-    proof = await proveDevice(target, device, "observe", session);
-  }
-  const controller = new AbortController();
-  const tunnel = await openStreamThroughRelay(
-    {
-      relay: target.relay,
-      environmentId: target.environmentId,
-      pin: target.pin,
-      credential: target.accountToken,
-      openSocket: (url, protocols) =>
-        new WebSocket(url, {
-          protocols,
-          headers: { Origin: target.webOrigin },
-        } as unknown as string[]),
-    },
-    {
-      path: CONVERSATIONS_CHANNEL_PATH,
-      body: JSON.stringify(proof),
-      session,
-      maxMessageBytes: MAX_CONVERSATIONS_MESSAGE_BYTES,
-      downstreamFraming: "message",
-    },
-    controller.signal,
+  const stream = await openTestStream(
+    target,
+    device,
+    session,
+    CONVERSATIONS_CHANNEL_PATH,
+    "metadata",
+    proof,
   );
-  if (tunnel.head.status !== 200) {
-    tunnel.close();
-    return { status: tunnel.head.status };
+
+  if (stream.head.status !== 200) {
+    stream.close();
+    return { status: stream.head.status };
   }
   const frames: ConversationsResponse[] = [];
   const decoder = new TextDecoder();
   const ended = (async () => {
     try {
-      for await (const chunk of tunnel.body) {
+      for await (const chunk of stream.body) {
         const frame = decodeConversationsResponse(decoder.decode(chunk));
         if (!frame) throw new Error("Chat channel sent an invalid frame.");
         frames.push(frame);
       }
     } catch {
-      // Tunnel closed or interrupted.
+      // Secure channel stream closed or interrupted.
     }
   })();
   let sendChain = Promise.resolve();
@@ -182,11 +166,10 @@ export async function openRelayConversationsChannel(
       ended,
       send: (frame) => {
         const bytes = new TextEncoder().encode(JSON.stringify(frame));
-        sendChain = sendChain.then(() => tunnel.send(bytes)).catch(() => undefined);
+        sendChain = sendChain.then(() => stream.send(bytes)).catch(() => undefined);
       },
       close: () => {
-        controller.abort();
-        tunnel.close();
+        stream.close();
       },
     },
   };

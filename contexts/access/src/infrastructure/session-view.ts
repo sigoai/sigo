@@ -4,13 +4,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { openSqliteReader } from "@sigo/sqlite-store";
 
-import { ACCESS_DATABASE_FILE, digest } from "./access-database.ts";
-
-export interface AccessSessionViewRow {
-  deviceId: string;
-  name: string | null;
-  expiresAt: number;
-}
+import { ACCESS_DATABASE_FILE } from "./access-database.ts";
 
 /** Stable supervisor read path. This connection never migrates or opens any attached database. */
 export class AccessSessionView {
@@ -29,20 +23,14 @@ export class AccessSessionView {
     return this.#database;
   }
 
-  session(token: string): AccessSessionViewRow | undefined {
-    const row = this.#open()
-      .prepare(
-        `SELECT devices.id, devices.name, sessions.expires_at
-         FROM sessions JOIN devices ON devices.id = sessions.device_id
-         WHERE sessions.digest = ? AND sessions.expires_at > ?`,
-      )
-      .get(digest(token), Date.now());
-    if (typeof row?.id !== "string" || typeof row.expires_at !== "number") return;
-    return {
-      deviceId: row.id,
-      name: typeof row.name === "string" ? row.name : null,
-      expiresAt: row.expires_at,
-    };
+  trustedDevice(deviceId: string): { name: string | null } | undefined {
+    const row = this.#open().prepare("SELECT name FROM devices WHERE id = ?").get(deviceId);
+    if (row) return { name: typeof row.name === "string" ? row.name : null };
+  }
+
+  deviceEnrollment(deviceId: string): number | null | undefined {
+    const row = this.#open().prepare("SELECT added_at FROM devices WHERE id = ?").get(deviceId);
+    if (row) return typeof row.added_at === "number" ? row.added_at : null;
   }
 
   trustedDeviceIds(): string[] {

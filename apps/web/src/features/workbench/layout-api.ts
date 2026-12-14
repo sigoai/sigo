@@ -10,11 +10,8 @@ import { useStore } from "@sigo/state/react";
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { HTTPError } from "ky";
 
-import {
-  workbenchProof,
-  type EnvironmentClient,
-  type WorkbenchProof,
-} from "../environment/environment-api.ts";
+import { EnvironmentRequestUnsent } from "../environment/channel-worker-bridge.ts";
+import { type EnvironmentClient } from "../environment/environment-api.ts";
 import { layoutKey } from "./layout-keys.ts";
 import {
   beginMovePanePrediction,
@@ -138,34 +135,30 @@ async function isServerOutcomeUnknown(error: HTTPError): Promise<boolean> {
 /**
  * Layout query for one core on a computer; the sidebar aggregates multiple cores per computer and shares the same cache via useQueries across computers.
  * Do not query before a computer or core is selected (no placement in modal) to avoid hitting the environment with an empty coreId.
- * External changes are written immediately by `useLayoutLive` push; polling here is only a fallback when push breaks (older environments, during reconnect),
- * and also refreshes time-varying repository projections (branch, behind count).
+ * The live topic refreshes existing layouts and repository projections, including after reconnect.
  */
 export function layoutQuery(
   client: EnvironmentClient | undefined,
   coreId: string,
-  /** False when computer is offline, awaiting approval, or machine target is disconnected: skip polling and re-enable on recovery (SIGO-195 review A5). */
+  /** False when computer is offline, awaiting approval, or machine target is disconnected: pause reads and re-enable on recovery (SIGO-195 review A5). */
   enabled = true,
 ) {
   return queryOptions({
     queryKey: layoutKey(client, coreId),
     enabled: Boolean(client && coreId && !client.access?.signal.aborted) && enabled,
+    ...(client?.topic && { staleTime: Infinity }),
     retry: false,
-    // Keep 5 s even while `/api/layout/watch` is live: push carries no repository projections (branch, behind count,
-    // worktree list), and this read reaches the core, so a frozen local core surfaces within seconds instead of at the idle heartbeat.
-    refetchInterval: enabled ? 5000 : false,
     queryFn: async ({ signal }) => {
       if (!client) throw new Error("Missing computer.");
-      const { proof, lease } = await workbenchProof(client, "layout-read", signal);
-      const reply = await lease.api
+      const reply = await client.api
         .post("/api/layout", {
-          json: { ...proof, coreId },
+          json: { coreId },
           signal,
         })
         .json();
       return parseLayoutView(reply);
     },
-    // A polling response may arrive after a newer push snapshot.
+    // A snapshot request may finish after a newer live update.
     structuralSharing: (current, next) =>
       mergeLayoutView(current as LayoutView | undefined, next as LayoutView),
   });
@@ -183,20 +176,10 @@ async function sendLayoutEdit(
     if (!computer) {
       throw new LayoutWriteUnsent("Not connected to the target computer; request was not sent.");
     }
-    let proved: WorkbenchProof;
     try {
-      proved = await workbenchProof(computer, "layout-edit");
-    } catch (error) {
-      if (error instanceof HTTPError) throw error;
-      throw new LayoutWriteUnsent(
-        "Request was not sent. Check your connection and try again.",
-        error,
-      );
-    }
-    try {
-      const reply = await proved.lease.api
+      const reply = await computer.api
         .post("/api/layout/edit", {
-          json: { ...proved.proof, coreId, version: expected, intent },
+          json: { coreId, version: expected, intent },
         })
         .json();
       return layoutReceiptSchema.parse(reply);
@@ -211,6 +194,7 @@ async function sendLayoutEdit(
         if (await isServerOutcomeUnknown(error)) throw new LayoutWriteOutcomeUnknown();
         throw error;
       }
+      if (error instanceof EnvironmentRequestUnsent) throw new LayoutWriteUnsent(undefined, error);
       // Request was sent but no HTTP receipt arrived (disconnect, timeout, connection reset): classify as outcome unknown, never auto-replay.
       throw new LayoutWriteOutcomeUnknown();
     }

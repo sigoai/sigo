@@ -9,7 +9,12 @@ import { PlaceholderUserIcon } from "../account/account-chrome.tsx";
 import { useBrowserAccountSession } from "../account/account-session.ts";
 import { useCloudUsage } from "../cloud/cloud-api.ts";
 import { useDesktopAccount } from "../desktop/use-desktop.ts";
-import { DesktopDevices } from "../devices/desktop-devices.tsx";
+import {
+  DesktopDevices,
+  formatPendingDeviceNotices,
+  useDeviceNoticeCount,
+} from "../devices/desktop-devices.tsx";
+import { useNewDevices } from "../devices/use-devices.ts";
 import { isComposingKey, useShortcut } from "../workbench/shortcuts.ts";
 import { useWorkbench } from "../workbench/workbench-context.ts";
 import { useWorkbenchOverlays } from "../workbench/workbench-overlays.tsx";
@@ -85,9 +90,12 @@ function useSettingsAccountCard(): { signedIn: boolean; name: string; planBadge?
 export function DeskSettingsNav({
   section,
   sections,
+  noticeCount = 0,
 }: {
   section: SettingsSection;
   sections: readonly SettingsSection[];
+  /** Pending device notices (unconfirmed new devices and approval requests) shown on the top Account card. */
+  noticeCount?: number;
 }) {
   const accountCard = useSettingsAccountCard();
   const hasAccount = sections.includes("account");
@@ -111,20 +119,38 @@ export function DeskSettingsNav({
         >
           <span
             aria-hidden="true"
-            className="grid size-7 flex-none place-items-center rounded-capsule bg-fill-strong text-label font-semibold text-fg"
+            className="relative grid size-7 flex-none place-items-center rounded-capsule bg-fill-strong text-label font-semibold text-fg"
           >
             {accountCard.signedIn ? (
               initial
             ) : (
               <PlaceholderUserIcon size={14} strokeWidth={1.4} className="text-fg-muted" />
             )}
+            {noticeCount > 0 && (
+              <span
+                aria-hidden="true"
+                data-slot="notice-dot"
+                className="absolute -top-0.5 -right-0.5 size-2 rounded-capsule bg-status-attention"
+              />
+            )}
           </span>
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="truncate font-semibold">{accountCard.name}</span>{" "}
             <span className="text-caption text-fg-subtle">Account</span>
+            {noticeCount > 0 && (
+              <span className="sr-only">, {formatPendingDeviceNotices(noticeCount)}</span>
+            )}
           </span>
           {accountCard.signedIn && accountCard.planBadge && (
-            <span className="inline-flex h-4.5 flex-none items-center rounded-capsule bg-accent-dim px-1.75 text-caption font-semibold text-accent">
+            <span
+              data-slot="account-plan-badge"
+              className={cn(
+                "inline-flex h-4.5 flex-none items-center rounded-capsule px-1.75 text-caption font-semibold",
+                accountCard.planBadge === "Free"
+                  ? "bg-fill-strong text-fg-muted"
+                  : "bg-accent-dim text-accent",
+              )}
+            >
               {accountCard.planBadge}
             </span>
           )}
@@ -212,7 +238,15 @@ function OpenSettingsDialog({
   sections: readonly SettingsSection[];
 }) {
   const navigate = useNavigate();
+  const { client } = useWorkbench();
   const { captureFocus, restoreFocus } = useWorkbenchOverlays();
+  // Read cached Relay notices without starting a second poller; local owner notices share the owner-devices cache.
+  const newDevices = useNewDevices(false);
+  const deviceNotices = useDeviceNoticeCount();
+  const webNoticeCount = newDevices.data
+    ? newDevices.data.approvals.length + newDevices.data.devices.length
+    : 0;
+  const noticeCount = client.target.via === "relay" ? webNoticeCount : deviceNotices;
   // This instance spans one open session; switching sections keeps it mounted, while closing and reopening starts a new generation.
   const generation = useRef<number | undefined>(undefined);
   return (
@@ -252,7 +286,7 @@ function OpenSettingsDialog({
       >
         <aside className="flex flex-none flex-col gap-3 bg-surface-card-dim max-sm:pt-4 sm:w-52 sm:py-4">
           <DialogTitle className="px-4.5 text-body-lg font-semibold">Settings</DialogTitle>
-          <DeskSettingsNav section={section} sections={sections} />
+          <DeskSettingsNav section={section} sections={sections} noticeCount={noticeCount} />
         </aside>
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <header

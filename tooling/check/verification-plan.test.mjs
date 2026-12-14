@@ -161,6 +161,21 @@ test.each([
     ["apps/web/src/settings.ts"],
   ],
   [
+    "apps/web/src/features/environment/channel.worker.ts",
+    [
+      "static",
+      "types",
+      "test",
+      "test-discovery",
+      "test-web",
+      "test-integration",
+      "test-browser",
+      "gallery-linux",
+      "e2e",
+    ],
+    ["apps/web/src/features/environment/channel.worker.ts"],
+  ],
+  [
     "apps/server/src/routes.ts",
     ["static", "types", "test", "test-discovery", "test-integration", "e2e"],
     undefined,

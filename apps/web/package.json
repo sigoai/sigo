@@ -9,6 +9,7 @@
   "scripts": {
     "build": "vite build",
     "test": "vitest run",
+    "test:browser": "vitest run --config vitest.browser.config.ts",
     "types:check": "tsc --noEmit"
   },
   "devDependencies": {
@@ -31,6 +32,7 @@
     "@sigo/model-access": "workspace:*",
     "@sigo/relay": "workspace:*",
     "@sigo/routines": "workspace:*",
+    "@sigo/secure-channel": "workspace:*",
     "@sigo/skills": "workspace:*",
     "@sigo/state": "workspace:*",
     "@sigo/streaming-render": "workspace:*",
@@ -58,6 +60,7 @@
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "6.3.0",
+    "@vitest/browser-playwright": "5.1.1",
     "class-variance-authority": "^0.7.0",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",

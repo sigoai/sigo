@@ -166,6 +166,7 @@ test.describe("External Connectors: SettingsCard, Connected services, and frozen
         '[data-slot="settings-connector-row"][data-connector-id="github"]',
       );
       await expect(settingsGithubRow).toContainText("@octocat");
+      await settingsGithubRow.locator('[data-slot="settings-connector-details-toggle"]').click();
 
       // Toggle Bot A's GitHub grant to Read, then back to Write.
       await settingsGithubRow
@@ -175,17 +176,18 @@ test.describe("External Connectors: SettingsCard, Connected services, and frozen
         settingsGithubRow.locator('[data-slot="connector-grant-option"][data-grant-level="read"]'),
       ).toHaveAttribute("aria-checked", "true");
 
-      // Owner-added remote MCP server: inspect -> freeze -> drift -> re-approve.
-      await connectedServices.locator('[data-slot="mcp-add-toggle"]').click();
-      await connectedServices.locator('[data-slot="mcp-url-input"]').fill(mcpStub.url);
-      await connectedServices.locator('[data-slot="mcp-inspect-button"]').click();
+      // Owner-added remote MCP server (Advanced group): inspect -> freeze -> drift -> re-approve.
+      const advanced = homePanel.getByRole("region", { name: "Advanced" });
+      await advanced.locator('[data-slot="mcp-add-toggle"]').click();
+      await advanced.locator('[data-slot="mcp-url-input"]').fill(mcpStub.url);
+      await advanced.locator('[data-slot="mcp-inspect-button"]').click();
 
-      const preview = connectedServices.locator('[data-slot="mcp-inspect-preview"]');
+      const preview = advanced.locator('[data-slot="mcp-inspect-preview"]');
       await expect(preview).toBeVisible({ timeout: 10_000 });
       await expect(preview.locator('[data-slot="mcp-preview-tool"]')).toContainText("search_docs");
       await preview.locator('[data-slot="mcp-save-button"]').click();
 
-      const mcpRow = connectedServices.locator('[data-slot="mcp-connection-row"]');
+      const mcpRow = advanced.locator('[data-slot="mcp-connection-row"]');
       await expect(mcpRow).toBeVisible({ timeout: 10_000 });
       await expect(mcpRow).toHaveAttribute("data-has-drift", "false");
 

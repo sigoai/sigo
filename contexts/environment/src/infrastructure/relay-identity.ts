@@ -1,8 +1,6 @@
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { encodeEnvironmentKey } from "@sigo/relay-tunnel";
-
 const algorithm = { name: "ECDSA", namedCurve: "P-256" };
 
 export async function loadRelayIdentity(directory: string): Promise<{
@@ -25,7 +23,7 @@ export async function loadRelayIdentity(directory: string): Promise<{
     if (!key.get()) {
       database
         .prepare("INSERT OR IGNORE INTO relay_identity VALUES (1, ?, ?)")
-        .run(new Uint8Array(privateKey), encodeEnvironmentKey(publicKey));
+        .run(new Uint8Array(privateKey), Buffer.from(publicKey).toString("base64url"));
     }
     const entry = key.get();
     if (!(entry?.secret instanceof Uint8Array) || typeof entry.public !== "string")

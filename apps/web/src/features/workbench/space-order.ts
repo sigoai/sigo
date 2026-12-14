@@ -7,7 +7,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { HTTPError } from "ky";
 import { useEffect, useRef, useState } from "react";
 
-import { workbenchProof, type EnvironmentClient } from "../environment/environment-api.ts";
+import { type EnvironmentClient } from "../environment/environment-api.ts";
 import { mergeLayoutView, type LayoutView } from "./layout-api.ts";
 import { layoutKey } from "./layout-keys.ts";
 
@@ -93,12 +93,10 @@ export function useSpaceOrdering(
       if (!client) throw new Error("Missing computer.");
       let expected = version;
       for (let attempt = 0; attempt < 5; attempt++) {
-        const { proof, lease } = await workbenchProof(client, "layout-edit");
         try {
-          const reply = await lease.api
+          const reply = await client.api
             .post("/api/layout/edit", {
               json: {
-                ...proof,
                 coreId,
                 version: expected,
                 intent: { kind: "reorder-spaces", order },

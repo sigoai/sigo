@@ -5,6 +5,7 @@ import {
   environmentLinkETag,
   bootstrapGrantPath,
   bootstrapGrantResponseSchema,
+  verifyChannelKeyCertificate,
   type AccountEnvironments,
   type DeviceKey,
 } from "@sigo/relay/contract";
@@ -210,7 +211,21 @@ export class AccountApi {
       signal,
     });
     if (!response.ok) throw new AccountRequestError("Environments unavailable.", response.status);
-    return accountEnvironmentsSchema.parse(await response.json());
+    const directory = accountEnvironmentsSchema.parse(await response.json());
+    const environments = await Promise.all(
+      directory.environments.map(async ({ channelKeyCertificate, ...environment }) => {
+        const verified = channelKeyCertificate
+          ? await verifyChannelKeyCertificate(channelKeyCertificate, {
+              environmentId: environment.id,
+              identityPin: environment.publicKey,
+            })
+          : undefined;
+        return verified
+          ? { ...environment, channelKeyCertificate: verified.certificate }
+          : environment;
+      }),
+    );
+    return { ...directory, environments };
   }
 
   /**

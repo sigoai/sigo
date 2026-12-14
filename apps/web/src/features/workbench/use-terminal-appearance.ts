@@ -1,7 +1,9 @@
-// Appearance effects for a terminal observation pane: update renderer font/size in place, swap card surface on focus, and reconnect on palette change (one effect per source).
+// Appearance effects for a terminal observation pane: update renderer font/size in place, swap card surface on focus, reconnect on palette change,
+// and report the pane's colors to core on scheme or theme change (one effect per source).
 import type { RefObject } from "react";
 import { useEffect, useEffectEvent } from "react";
 
+import type { ResolvedTheme } from "../settings/appearance.ts";
 import type { TerminalLook } from "../settings/terminal-appearance.ts";
 import { cardSurface, type ViewerConnection } from "./terminal-session-types.ts";
 import type { TerminalSession } from "./terminal-session.ts";
@@ -15,12 +17,23 @@ export interface TerminalAppearanceOptions {
   fontFamily: string;
   cardFocused: boolean | undefined;
   look: TerminalLook;
+  theme: ResolvedTheme;
   retry: () => void;
 }
 
 export function useTerminalAppearance(options: TerminalAppearanceOptions): void {
-  const { session, connection, viewport, visible, fontSize, fontFamily, cardFocused, look, retry } =
-    options;
+  const {
+    session,
+    connection,
+    viewport,
+    visible,
+    fontSize,
+    fontFamily,
+    cardFocused,
+    look,
+    theme,
+    retry,
+  } = options;
 
   // Update font family and size directly on the renderer. When not holding control, scale locally without sending a resize so the computer's PTY stays unchanged.
   const applyFont = useEffectEvent(() => session.current?.applyFont());
@@ -52,4 +65,11 @@ export function useTerminalAppearance(options: TerminalAppearanceOptions): void 
   useEffect(() => {
     repaintForLook();
   }, [look, visible]);
+
+  // Core answers programs' color queries (OSC 10/11/12) from reported colors and tells programs that asked to hear of changes (997):
+  // report them on every scheme or theme change, also when the reconnect above is skipped.
+  const reportColors = useEffectEvent(() => connection.current?.localVt?.colorsChanged());
+  useEffect(() => {
+    reportColors();
+  }, [look, theme]);
 }

@@ -10,12 +10,13 @@ import {
 } from "@sigo/conversations/contract";
 import {
   createConversationChannelSession,
+  ConversationReplays,
   type ConversationChannelSession,
   type ConversationChannelTransport,
   type ConversationTerminalFacts,
 } from "@sigo/conversations/server";
 import type { CoreSessions } from "@sigo/environment/server";
-import type { StreamTunnelRoute } from "@sigo/relay/contract";
+import type { StreamRoute } from "@sigo/relay/contract";
 import { CODEX_CHAT_LABEL, type TerminalReference } from "@sigo/terminals/contract";
 import type { TerminalControl } from "@sigo/terminals/server";
 import { z } from "zod";
@@ -42,13 +43,11 @@ const terminalFactsSchema = z.object({
   labels: z.record(z.string(), z.string()).nullish(),
 });
 
-export const CONVERSATIONS_STREAM_ROUTE: StreamTunnelRoute = {
+export const CONVERSATIONS_STREAM_ROUTE: StreamRoute = {
   path: CONVERSATIONS_CHANNEL_PATH,
   protocol: CONVERSATIONS_CHANNEL_PROTOCOL,
   contentType: CONVERSATIONS_CHANNEL_CONTENT_TYPE,
   maxMessageBytes: MAX_CONVERSATIONS_MESSAGE_BYTES,
-  downstreamFraming: "message",
-  unavailableError: "conversations_unavailable",
 };
 
 export interface ConversationsChannelsOptions {
@@ -67,6 +66,7 @@ export interface ConversationsChannelsOptions {
 
 export class ConversationsChannels {
   readonly #options: ConversationsChannelsOptions;
+  readonly #replay = new ConversationReplays();
   readonly #sessions = new Set<ConversationChannelSession>();
 
   constructor(options: ConversationsChannelsOptions) {
@@ -108,6 +108,7 @@ export class ConversationsChannels {
     let cleanup: (() => void) | undefined;
     const session = createConversationChannelSession({
       transport,
+      replay: { streams: this.#replay, scope: access.outputReplayScope ?? access.controlScopeId },
       claudeHome: this.#options.claudeHome ?? join(homedir(), ".claude"),
       codexReports: this.#options.codexReports,
       bridges: this.#options.chatBridges,

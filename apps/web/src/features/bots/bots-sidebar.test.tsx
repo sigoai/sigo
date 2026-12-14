@@ -16,17 +16,26 @@ import { WorkbenchContext, type Workbench } from "../workbench/workbench-context
 import { createWorkbenchStores, WorkbenchStoresProvider } from "../workbench/workbench-stores.tsx";
 import { BotsSidebarContent } from "./bots-sidebar.tsx";
 
-function renderInWorkbench(ui: React.ReactNode) {
+function renderInWorkbench(ui: React.ReactNode, { signedIn = false } = {}) {
   const queryClient = createTestQueryClient();
   const host = {
     titleBar: "native" as const,
     onAccountChange: () => () => undefined,
-    account: async () => ({
-      kind: "signed_out" as const,
-      server: "api.sigo.sh",
-      official: true,
-      providers: ["github", "google"],
-    }),
+    account: async () =>
+      signedIn
+        ? {
+            kind: "signed_in" as const,
+            account: { name: "Ada Lovelace", email: "ada@example.com" },
+            server: "api.sigo.sh",
+            official: true,
+            link: "linked" as const,
+          }
+        : {
+            kind: "signed_out" as const,
+            server: "api.sigo.sh",
+            official: true,
+            providers: ["github", "google"],
+          },
   } as unknown as DesktopWorkbench;
 
   const workbench: Workbench = {
@@ -101,5 +110,26 @@ describe("signed-out sidebar entries (DeskShell bots=signedOut)", () => {
 
     const accountLink = screen.getByRole("link", { name: "Account and devices" });
     expect(accountLink).toBeVisible();
+  });
+
+  test("signed-in WorkbenchFooter shows Labs Workspaces and utilities with no account info, badging pending notices on Settings", async () => {
+    const { router } = renderInWorkbench(<WorkbenchFooter noticeCount={2} addPhone />, {
+      signedIn: true,
+    });
+
+    const workspacesLink = await screen.findByRole("link", { name: "Workspaces" });
+    expect(workspacesLink).toBeVisible();
+    expect(screen.getByRole("group", { name: "Labs" })).toContainElement(workspacesLink);
+    expect(screen.getByRole("button", { name: "Add phone" })).toBeVisible();
+
+    expect(screen.queryByText("Ada Lovelace")).toBeNull();
+    expect(screen.queryByRole("link", { name: /Account and devices/ })).toBeNull();
+    expect(document.querySelector('[data-slot="account-plan-badge"]')).toBeNull();
+
+    const settingsLink = screen.getByRole("link", { name: "Settings, 2 pending device notices" });
+    expect(settingsLink).toBeVisible();
+    expect(settingsLink.querySelector('[data-slot="notice-dot"]')).not.toBeNull();
+    fireEvent.click(settingsLink);
+    expect(router.state.location.search).toEqual({ settings: "general" });
   });
 });

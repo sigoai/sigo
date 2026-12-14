@@ -1,5 +1,3 @@
-import type { IncomingMessage, ServerResponse } from "node:http";
-
 import {
   MODEL_ACCESS_API_PATHS,
   PROVIDER_PROBE_ERROR_CODES,
@@ -22,11 +20,11 @@ import type { BotRuntimeApiOptions } from "./api-context.ts";
 import type { BotScopeRoute } from "./bot-route-auth.ts";
 import { createBotScopeRoute } from "./bot-route-auth.ts";
 import { SignInCoreUnavailable } from "./coding-plan-sign-in.ts";
-import { reject, send } from "./http-io.ts";
+import { type ApiRequest, type ApiResponse, reject, send } from "./http-io.ts";
 
 const PROBE_ERROR_CODE_SET = new Set<string>(PROVIDER_PROBE_ERROR_CODES);
 
-function sendModelError(response: ServerResponse, error: unknown): void {
+function sendModelError(response: ApiResponse, error: unknown): void {
   if (error instanceof ModelAccessError) {
     // Never return HTTP 401 for external provider key rejections: 401 signals an expired Sigo AccessSession.
     const status =
@@ -51,8 +49,8 @@ function sendModelError(response: ServerResponse, error: unknown): void {
 
 function modelRoute(
   action: (
-    request: IncomingMessage,
-    response: ServerResponse,
+    request: ApiRequest,
+    response: ApiResponse,
     options: BotRuntimeApiOptions,
     body: unknown,
   ) => Promise<void>,

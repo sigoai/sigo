@@ -56,3 +56,17 @@ export function workspaceJoinWorkbenchUrl(
   if (link.service) url.searchParams.set("service", link.service);
   return url.href;
 }
+
+/** Routes a Desktop deep link to the join flow or the Account sign-in handler. */
+export function routeDesktopDeepLink(
+  raw: string,
+  workbenchOrigin: string,
+  handlers: { openJoin(url: string): void; handleAccount(url: string): void },
+): void {
+  const join = parseWorkspaceJoinDeepLink(raw);
+  if (join) {
+    handlers.openJoin(workspaceJoinWorkbenchUrl(workbenchOrigin, join));
+    return;
+  }
+  handlers.handleAccount(raw);
+}

@@ -14,11 +14,7 @@ import { queryKeys } from "@sigo/state/react";
 import { useQuery } from "@tanstack/react-query";
 
 import type { ChatUsage } from "../../ui/index.ts";
-import {
-  environmentKey,
-  workbenchProof,
-  type EnvironmentClient,
-} from "../environment/environment-api.ts";
+import { environmentKey, type EnvironmentClient } from "../environment/environment-api.ts";
 import { agoLabel } from "../workbench/pane-status.ts";
 import { useNow } from "../workbench/use-now.ts";
 
@@ -97,9 +93,9 @@ export function useChatUsage(
     queryFn: async ({ signal }) => {
       if (!agent) throw new Error("No agent limits for this terminal.");
       const deadline = AbortSignal.any([signal, AbortSignal.timeout(40_000)]);
-      const { proof, lease } = await workbenchProof(client, "layout-read", deadline);
-      const reply = await lease.api
-        .post(AGENT_LIMITS_PATH, { json: { ...proof, coreId, agents: [agent] }, signal: deadline })
+
+      const reply = await client.api
+        .post(AGENT_LIMITS_PATH, { json: { coreId, agents: [agent] }, signal: deadline })
         .json();
       return agentLimitsResponseSchema.parse(reply)[agent] ?? null;
     },

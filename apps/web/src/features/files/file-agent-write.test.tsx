@@ -207,12 +207,6 @@ describe("FilesTreeView & FilePeekSheet live agent write UI", () => {
     });
     expect(screen.getByRole("img", { name: "An agent is writing this file" })).toBeTruthy();
 
-    // Visible in Changed files only mode too (DeskFiles `files=changed`).
-    act(() => {
-      model.setChangedOnly(true);
-    });
-    expect(screen.getByRole("img", { name: "An agent is writing this file" })).toBeTruthy();
-
     // Hidden while offline (DeskFiles `files=offline`).
     act(() => {
       model.setOffline(true);

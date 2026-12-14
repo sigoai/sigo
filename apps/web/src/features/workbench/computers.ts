@@ -304,5 +304,10 @@ export function mergeInboxes(
         ...(handoff && { handoff }),
       }
     : undefined;
-  return { inbox, disconnected: current >= 0 && Boolean(states[current]?.disconnected) };
+  const connection = states[current]?.connection;
+  return {
+    inbox,
+    disconnected: current >= 0 && Boolean(states[current]?.disconnected),
+    ...(connection && { connection }),
+  };
 }

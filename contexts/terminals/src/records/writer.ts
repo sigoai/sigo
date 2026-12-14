@@ -6,6 +6,7 @@ import { terminalReferenceSchema } from "../reference.ts";
 import {
   checkBytes,
   checkCell,
+  checkColors,
   checkGrid,
   checkFileUpload,
   checkId,
@@ -179,6 +180,12 @@ function writeFields(writer: Writer, record: TerminalRecord) {
       checkCell(record.width, record.height);
       writer.u16(record.width);
       writer.u16(record.height);
+      return;
+    case "colors":
+      checkColors(record);
+      writer.u32(record.fg);
+      writer.u32(record.bg);
+      writer.u32(record.cursor);
       return;
     case "reply":
       checkId(record.epoch, "epoch");

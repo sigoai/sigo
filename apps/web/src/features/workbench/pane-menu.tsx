@@ -1,13 +1,4 @@
-import {
-  Ellipsis,
-  Maximize2,
-  Minimize2,
-  Move,
-  SquareSplitHorizontal,
-  SquareSplitVertical,
-  Type,
-  X,
-} from "lucide-react";
+import { Ellipsis } from "lucide-react";
 import {
   cloneElement,
   isValidElement,
@@ -25,42 +16,11 @@ import { createPortal } from "react-dom";
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuSeparator,
-  DropdownMenuShortcut,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
   usePortalContainer,
 } from "../../ui/index.ts";
-import { TERMINAL_FONT_SIZE } from "../settings/appearance.ts";
-import { useShortcutConfiguration } from "./shortcuts.ts";
+import { PaneMenuItems } from "./pane-menu-items.tsx";
 import type { PaneFontSize } from "./use-pane-font-size.ts";
-import { commandTitle } from "./workbench-commands.ts";
-
-// Pane menu (roadmap cleanup: zoom, font size, and close moved from inline text buttons into the menu).
-// The same menu items serve both the title-bar `...` dropdown and the pane context menu.
-// SIGO-461: While closed, neither `PaneMenuButton` nor `PaneContextMenu` mounts a Radix `Menu` root (avoiding 188 idle
-// capture-phase `document` keydown listeners and menu item trees across 94 panes), while keeping the exact 24x24 `...`
-// button box and `data-chrome-paint` ellipsis SVG in the DOM for 100% frame-0 single-canvas header parity.
-
-const PANE_FONT_SIZES = Array.from(
-  { length: TERMINAL_FONT_SIZE.max - TERMINAL_FONT_SIZE.min + 1 },
-  (_, index) => TERMINAL_FONT_SIZE.min + index,
-);
-
-const TOUCH_LONG_PRESS_MS = 700;
-
-function clearAllTouchTimers(timers: Set<ReturnType<typeof setTimeout>>): void {
-  for (const timer of timers) clearTimeout(timer);
-  timers.clear();
-}
-
-const TRIGGER_CLASS =
-  "grid size-6 flex-none place-items-center rounded-capsule border-0 bg-transparent p-0 text-fg-subtle hover:bg-fill-hover data-[state=open]:bg-fill-hover";
 
 export interface PaneMenuProps {
   expanded: boolean;
@@ -87,138 +47,21 @@ export interface PaneMenuView {
   onView: (view: "terminal" | "chat") => void;
 }
 
-function PaneMenuItems({
-  expanded,
-  zoomDisabled,
-  onToggleExpand,
-  split,
-  resize,
-  font,
-  close,
-  end,
-  view,
-}: PaneMenuProps) {
-  const { labels } = useShortcutConfiguration();
-  const closeHint = labels("close-pane")[0];
-  const zoomHint = labels("toggle-pane-zoom")[0];
-  const splitRightHint = labels("split-right")[0];
-  const splitDownHint = labels("split-down")[0];
-  const increaseHint = labels("font-increase").join(" / ");
-  const decreaseHint = labels("font-decrease").join(" / ");
-  const resetHint = labels("font-reset").join(" / ");
-  return (
-    <>
-      {view && (
-        <>
-          <DropdownMenuRadioGroup
-            aria-label="View"
-            value={view.current}
-            onValueChange={(value) => view.onView(value === "chat" ? "chat" : "terminal")}
-          >
-            <DropdownMenuRadioItem value="terminal">Terminal</DropdownMenuRadioItem>
-            <DropdownMenuRadioItem value="chat" disabled={!view.chatAvailable}>
-              Chat
-              {!view.chatAvailable && <span className="text-fg-subtle"> ({view.reason})</span>}
-            </DropdownMenuRadioItem>
-          </DropdownMenuRadioGroup>
-          <DropdownMenuSeparator />
-        </>
-      )}
-      {split && (
-        <>
-          <DropdownMenuItem disabled={split.disabled} onSelect={() => split.onSplit("right")}>
-            <SquareSplitHorizontal aria-hidden="true" />
-            Split right
-            {splitRightHint && (
-              <DropdownMenuShortcut aria-hidden="true">{splitRightHint}</DropdownMenuShortcut>
-            )}
-          </DropdownMenuItem>
-          <DropdownMenuItem disabled={split.disabled} onSelect={() => split.onSplit("down")}>
-            <SquareSplitVertical aria-hidden="true" />
-            Split down
-            {splitDownHint && (
-              <DropdownMenuShortcut aria-hidden="true">{splitDownHint}</DropdownMenuShortcut>
-            )}
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-        </>
-      )}
-      <DropdownMenuItem disabled={zoomDisabled} onSelect={onToggleExpand}>
-        {expanded ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
-        {expanded ? "Restore split" : "Zoom pane"}
-        {zoomHint && <DropdownMenuShortcut aria-hidden="true">{zoomHint}</DropdownMenuShortcut>}
-      </DropdownMenuItem>
-      {resize && (
-        <DropdownMenuItem disabled={resize.disabled} onSelect={resize.onStart}>
-          <Move aria-hidden="true" />
-          Resize pane
-        </DropdownMenuItem>
-      )}
-      {font && (
-        <DropdownMenuSub>
-          <DropdownMenuSubTrigger>
-            <Type aria-hidden="true" />
-            Font size
-          </DropdownMenuSubTrigger>
-          <DropdownMenuSubContent>
-            <DropdownMenuRadioGroup
-              aria-label="Terminal font size"
-              value={String(font.size ?? font.defaultSize)}
-            >
-              {PANE_FONT_SIZES.map((size) => (
-                <DropdownMenuRadioItem
-                  key={size}
-                  value={String(size)}
-                  onSelect={() => font.change(size)}
-                >
-                  {size} px
-                </DropdownMenuRadioItem>
-              ))}
-            </DropdownMenuRadioGroup>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              disabled={font.size === undefined}
-              onSelect={() => font.change(undefined)}
-            >
-              Follow appearance ({font.defaultSize} px)
-              {resetHint && (
-                <DropdownMenuShortcut aria-hidden="true">{resetHint}</DropdownMenuShortcut>
-              )}
-            </DropdownMenuItem>
-            <DropdownMenuItem disabled={!font.canIncrease} onSelect={font.increase}>
-              {commandTitle("font-increase")}
-              {increaseHint && (
-                <DropdownMenuShortcut aria-hidden="true">{increaseHint}</DropdownMenuShortcut>
-              )}
-            </DropdownMenuItem>
-            <DropdownMenuItem disabled={!font.canDecrease} onSelect={font.decrease}>
-              {commandTitle("font-decrease")}
-              {decreaseHint && (
-                <DropdownMenuShortcut aria-hidden="true">{decreaseHint}</DropdownMenuShortcut>
-              )}
-            </DropdownMenuItem>
-          </DropdownMenuSubContent>
-        </DropdownMenuSub>
-      )}
-      {close && (
-        <>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem disabled={close.disabled} onSelect={close.onClose}>
-            <X aria-hidden="true" />
-            Close pane <span className="text-fg-subtle">(keep running)</span>
-            {closeHint && <DropdownMenuShortcut>{closeHint}</DropdownMenuShortcut>}
-          </DropdownMenuItem>
-          {end && (
-            <DropdownMenuItem variant="destructive" disabled={end.disabled} onSelect={end.onEnd}>
-              <X aria-hidden="true" />
-              End terminal
-            </DropdownMenuItem>
-          )}
-        </>
-      )}
-    </>
-  );
+const TOUCH_LONG_PRESS_MS = 700;
+
+function clearAllTouchTimers(timers: Set<ReturnType<typeof setTimeout>>): void {
+  for (const timer of timers) clearTimeout(timer);
+  timers.clear();
 }
+
+const TRIGGER_CLASS =
+  "grid size-6 flex-none place-items-center rounded-capsule border-0 bg-transparent p-0 text-fg-subtle hover:bg-fill-hover data-[state=open]:bg-fill-hover";
+
+// Pane menu (roadmap cleanup: zoom, font size, and close moved from inline text buttons into the menu).
+// The same menu items serve both the title-bar `...` dropdown and the pane context menu.
+// SIGO-461: While closed, neither `PaneMenuButton` nor `PaneContextMenu` mounts a Radix `Menu` root (avoiding 188 idle
+// capture-phase `document` keydown listeners and menu item trees across 94 panes), while keeping the exact 24x24 `...`
+// button box and `data-chrome-paint` ellipsis SVG in the DOM for 100% frame-0 single-canvas header parity.
 
 function focusFirstMenuItem(content: HTMLElement): void {
   const first = content.querySelector<HTMLElement>('[role^="menuitem"]:not([data-disabled])');

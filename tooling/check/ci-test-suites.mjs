@@ -10,7 +10,14 @@ const imagePasteWeb = "@image-paste-web";
 
 export const unitSuiteProjects = {
   "test-web": ["web"],
-  "test-browser": ["terminal-renderer", "terminal-view", "terminal-vt"],
+  "test-browser": [
+    "secure-channel",
+    "secure-channel-browser",
+    "web-browser",
+    "terminal-renderer",
+    "terminal-view",
+    "terminal-vt",
+  ],
 };
 
 function vitestRun(projects) {
@@ -40,6 +47,8 @@ export const suites = {
   },
   e2e: { command: web, count: shards.e2e.length, env: { SIGO_TEST_SOFTWARE_WEBGL: "1" } },
   "e2e-real-core": {
+    // SIGO_TEST_HC enables the fixed-RTT Relay experience budgets in this Web suite.
+    // SIGO_TEST_PERF remains unset because frame budgets require dedicated hardware.
     command: web,
     count: shards["e2e-real-core"].length,
     env: { SIGO_TEST_WORKERS: "1" },

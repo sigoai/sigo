@@ -1,0 +1,107 @@
+import type { Session, Stream, StreamOptions } from "@sigo/secure-channel";
+
+import type { ChannelRequestOptions, Entry } from "./channel-manager-state.ts";
+import { openChannelStream, readChannelStream, type ChannelRead } from "./channel-stream.ts";
+
+interface ChannelOperations {
+  openOperation: (
+    environmentId: string,
+    path: string,
+    options: Omit<StreamOptions, "metadata">,
+    input: Parameters<typeof openChannelStream>[3],
+    signal?: AbortSignal,
+    beforeSend?: () => void,
+  ) => Promise<Stream>;
+  openRequest: (
+    environmentId: string,
+    path: string,
+    body: unknown,
+    options?: ChannelRequestOptions,
+  ) => Promise<ChannelRead>;
+}
+
+export function createChannelOperations(
+  entry: (environmentId: string) => Entry,
+  start: (target: Entry) => Promise<Session>,
+  retainOperation: (target: Entry) => () => void,
+): ChannelOperations {
+  async function activeSession(target: Entry, signal?: AbortSignal): Promise<Session> {
+    signal?.throwIfAborted();
+    const ready = start(target);
+    if (!signal) return ready;
+    let abort: (() => void) | undefined;
+    const canceled = new Promise<never>((_, reject) => {
+      abort = () => reject(signal.reason);
+      if (signal.aborted) abort();
+      else signal.addEventListener("abort", abort, { once: true });
+    });
+    try {
+      return await Promise.race([ready, canceled]);
+    } finally {
+      if (abort) signal.removeEventListener("abort", abort);
+    }
+  }
+
+  async function openOperation(
+    environmentId: string,
+    path: string,
+    options: Omit<StreamOptions, "metadata">,
+    input: Parameters<typeof openChannelStream>[3],
+    signal?: AbortSignal,
+    beforeSend?: () => void,
+  ) {
+    signal?.throwIfAborted();
+    const target = entry(environmentId);
+    const release = retainOperation(target);
+    try {
+      const session = await activeSession(target, signal);
+      signal?.throwIfAborted();
+      beforeSend?.();
+      const stream = await openChannelStream(session, path, options, input, signal);
+      void stream.finished.then(release);
+      return stream;
+    } catch (error) {
+      release();
+      throw error;
+    }
+  }
+
+  async function openRequest(
+    environmentId: string,
+    path: string,
+    body: unknown,
+    options: ChannelRequestOptions = {},
+  ): Promise<ChannelRead> {
+    const stream = await openOperation(
+      environmentId,
+      path,
+      {
+        priority: options.priority ?? "control",
+        ...(options.compressible !== undefined && { compressible: options.compressible }),
+      },
+      { method: "POST", body },
+      options.signal,
+      () => options.beforeSend?.(),
+    );
+    try {
+      const response = await readChannelStream(stream);
+      return {
+        head: response.head,
+        body: {
+          async *[Symbol.asyncIterator]() {
+            try {
+              yield* response.body;
+            } finally {
+              stream.reset();
+            }
+          },
+        },
+      };
+    } catch (error) {
+      stream.reset();
+      throw error;
+    }
+  }
+
+  return { openOperation, openRequest };
+}

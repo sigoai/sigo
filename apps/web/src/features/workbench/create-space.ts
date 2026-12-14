@@ -13,7 +13,7 @@ import { useRef } from "react";
 import { z } from "zod";
 
 import { toast } from "../../ui/index.ts";
-import { workbenchProof, type EnvironmentClient } from "../environment/environment-api.ts";
+import { type EnvironmentClient } from "../environment/environment-api.ts";
 import { layoutQuery, mergeLayoutView, type LayoutView } from "./layout-api.ts";
 import { useOpenScene } from "./use-open-scene.ts";
 
@@ -155,10 +155,9 @@ export async function createSpaceInLayout(
   const { spaceId, paneId } = layoutIds({ id });
   let version = (await queryClient.ensureQueryData(layoutQuery(client, coreId))).version;
   for (let attempt = 0; attempt < 5; attempt++) {
-    const { proof, lease } = await workbenchProof(client, "layout-edit");
     try {
-      const reply = await lease.api
-        .post("/api/layout/edit", { json: { ...proof, coreId, version, intent } })
+      const reply = await client.api
+        .post("/api/layout/edit", { json: { coreId, version, intent } })
         .json();
       const receipt = layoutReceiptSchema.parse(reply);
       await queryClient.cancelQueries({ queryKey });

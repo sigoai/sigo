@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,6 +22,8 @@ import {
   botReplyText,
 } from "@sigo/bots/contract";
 import type { BotStreamEvent } from "@sigo/bots/contract";
+import { readTopicFrames, topicBody } from "@sigo/relay/channel-client";
+import type { TopicCursor } from "@sigo/relay/contract";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
 import { startHostDaemon, type HostDaemon } from "../src/daemon.ts";
@@ -167,6 +170,51 @@ describe("Host daemon Bots API & Pi brain integration", () => {
         controller.abort();
       },
     });
+  });
+
+  test("resumes Bots with only the missing events, confirms an unchanged cursor, and snapshots a stale cursor", async () => {
+    const { transport } = await startTestHostDaemon();
+    const open = async (cursor?: TopicCursor) => {
+      const response = await transport.openStream(BOT_API_PATHS.stream, {
+        protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION,
+        subscription: true,
+        cursor,
+      });
+      expect(response.status).toBe(200);
+      if (!response.body) throw new Error("Awaiting a Bots topic body.");
+      return readTopicFrames(topicBody(response.body));
+    };
+
+    const initial = await open();
+    const snapshot = (await initial.next()).value;
+    if (!snapshot || snapshot.kind !== "snapshot") throw new Error("Missing Bots snapshot.");
+    expect((await initial.next()).value).toEqual({ kind: "caught-up", cursor: snapshot.cursor });
+    await initial.return(undefined);
+
+    const same = await open(snapshot.cursor);
+    expect((await same.next()).value).toEqual({ kind: "caught-up", cursor: snapshot.cursor });
+    await same.return(undefined);
+
+    const { bot } = await createBot(transport, {
+      name: "Topic update",
+      preset: "blank",
+      avatar: { seed: 1, tone: 1 },
+    });
+    const resumed = await open(snapshot.cursor);
+    const delta = (await resumed.next()).value;
+    expect(delta).toMatchObject({ kind: "changes", from: snapshot.cursor });
+    expect(JSON.stringify(delta)).toContain(bot.id);
+    if (!delta || delta.kind !== "changes") throw new Error("Missing Bots changes.");
+    expect((await resumed.next()).value).toEqual({ kind: "caught-up", cursor: delta.cursor });
+    await resumed.return(undefined);
+
+    const stale = await open({ generation: randomUUID(), seq: 1 });
+    expect((await stale.next()).value).toMatchObject({
+      kind: "snapshot",
+      cursor: delta.cursor,
+      value: { bots: [expect.objectContaining({ id: bot.id })] },
+    });
+    await stale.return(undefined);
   });
 
   test("creates Bot, streams memory-updating turn with receipt, steers active turn, persists across restart, and deletes cleanly", async () => {

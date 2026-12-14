@@ -4,25 +4,19 @@ import {
   type DownstreamRecord,
   type UpstreamRecord,
 } from "@sigo/terminals/contract";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   EnvironmentError,
-  type DeviceSigner,
   type EnvironmentConnection,
   type RecordsTunnel,
 } from "./environment/connection.ts";
-import { proveDevice } from "./environment/join.ts";
 import {
   ChannelClosed,
   InputRejected,
   openTerminalChannel,
   TakeRefused,
 } from "./terminal-channel.ts";
-
-vi.mock("./environment/join.ts", () => ({
-  proveDevice: vi.fn(async () => ({ challenge: "c", key: "k", signature: "s" })),
-}));
 
 const reference = { environmentId: "env", coreId: "core", address: "t1" };
 
@@ -89,11 +83,8 @@ function environment(...tunnels: FakeTunnel[]) {
   const connection: EnvironmentConnection = {
     id: "env",
     post: vi.fn(),
-    // Signing key is only passed to the mocked proveDevice, so its contents do not matter.
-    device: vi.fn(async () => ({}) as DeviceSigner),
     join: vi.fn(async () => undefined),
     openRecords: open,
-    lease: () => ({ session: null, post: connection.post, openRecords: open }),
   };
   return connection;
 }
@@ -115,8 +106,6 @@ const control = (
 });
 
 describe("openTerminalChannel", () => {
-  beforeEach(() => vi.mocked(proveDevice).mockClear());
-
   it("requests retained history and delivers control, size, and raw output in order", async () => {
     const tunnel = new FakeTunnel();
     tunnel.push(hello);
@@ -291,32 +280,15 @@ describe("openTerminalChannel", () => {
     await expect(take).rejects.toBeInstanceOf(ChannelClosed);
   });
 
-  it("挑战因没有会话被拒（冷启动）时先接入环境再打开", async () => {
-    const accepted = new FakeTunnel();
-    accepted.push(hello);
-    const env = environment(accepted);
-    vi.mocked(proveDevice).mockRejectedValueOnce(new EnvironmentError(401));
-    await openTerminalChannel(env, reference, true, new AbortController().signal);
-    expect(env.join).toHaveBeenCalledTimes(1);
-    expect(proveDevice).toHaveBeenCalledTimes(2);
-  });
-
-  it("接不上本机数据通道时先接入环境（带上被拒的会话租约）再重试一次；仍接不上按状态抛错", async () => {
+  it("resets a refused records stream without reopening it or rejoining", async () => {
     const refused = new FakeTunnel(502);
-    const accepted = new FakeTunnel();
-    accepted.push(hello);
-    const env = environment(refused, accepted);
-    await openTerminalChannel(env, reference, true, new AbortController().signal);
-    expect(env.join).toHaveBeenCalledTimes(1);
-    expect(refused.closed).toBe(true);
-
-    expect(vi.mocked(env.join).mock.calls[0]?.[1]).toBeDefined();
-
-    const env2 = environment(new FakeTunnel(502), new FakeTunnel(403), new FakeTunnel(200));
+    const connection = environment(refused, new FakeTunnel());
     await expect(
-      openTerminalChannel(env2, reference, true, new AbortController().signal),
-    ).rejects.toEqual(new EnvironmentError(403));
-    expect(env2.join).toHaveBeenCalledTimes(1);
+      openTerminalChannel(connection, reference, true, new AbortController().signal),
+    ).rejects.toEqual(new EnvironmentError(502));
+    expect(refused.closed).toBe(true);
+    expect(connection.openRecords).toHaveBeenCalledTimes(1);
+    expect(connection.join).not.toHaveBeenCalled();
   });
 
   it("图片按 32 KiB 切片带代次发出，等 paste 结果；中止时发取消", async () => {

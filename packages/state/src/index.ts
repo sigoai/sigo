@@ -18,3 +18,15 @@ export {
   type AccessLifecycle,
   type AccessLifecycleCoordinator,
 } from "./access-lifecycle.ts";
+
+export {
+  decodeOfflineSnapshot,
+  encodeOfflineSnapshot,
+  offlineSnapshotBytes,
+  offlineSnapshotKey,
+  offlineSnapshotMatches,
+  offlineSnapshotTtl,
+  type OfflineSnapshot,
+  type OfflineSnapshotCursor,
+  type OfflineSnapshotScope,
+} from "./offline-snapshot.ts";

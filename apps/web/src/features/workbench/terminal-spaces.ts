@@ -58,7 +58,11 @@ export function useTerminalSpaceNames(
   const current = useWorkbench();
   const layouts = useQueries({
     queries: cores.map(({ environmentId, core, enabled }) =>
-      layoutQuery(computerClient(current, environmentId), core.coreId, enabled),
+      layoutQuery(
+        computerClient(current, environmentId),
+        core.coreId,
+        enabled && environmentId === current.environmentId,
+      ),
     ),
   });
   return terminalSpaceNames(

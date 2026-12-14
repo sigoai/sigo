@@ -137,7 +137,7 @@ test("local workbench uses /computers/<id>, reload keeps Space, history preserve
     // none of them may increase across forward/back navigation.
     const reconnects = async () =>
       (await tunnel.requests()).filter(({ path }) =>
-        ["/api/connect", "/api/grant", "/api/inbox/stream"].includes(path),
+        ["/api/grant", "/api/inbox/stream"].includes(path),
       ).length;
     const accountCalls: string[] = [];
     const onRequest = (request: { url(): string }) => {

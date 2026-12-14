@@ -1,5 +1,5 @@
-// Must run first: Hermes lacks crypto.subtle by default, and the Relay handshake (@sigo/relay-tunnel
-// HPKE and ECDSA) reads globalThis.crypto on first call; install() registers native quick-crypto as WebCrypto.
+// Must run first: Hermes lacks crypto.subtle by default, and the Secure channel reads globalThis.crypto.
+// install() registers native quick-crypto as WebCrypto.
 import { install } from "react-native-quick-crypto";
 
 install();

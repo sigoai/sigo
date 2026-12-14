@@ -60,11 +60,23 @@ interface ChatTool {
   counts?: { added: number; removed: number } | undefined;
   /** Started in the background, so it runs on after the turn until its notice (decision 0121). */
   background?: boolean | undefined;
+  /** What the background strip says about it (decision 0136); set with `background`. */
+  backgroundTask?: ChatBackgroundTask | undefined;
   /** Thinking body: paragraphs of prose. */
   thoughts?: readonly string[] | undefined;
   /** Every other body: one code surface with a footer. */
   block?: ChatToolBlock | undefined;
   defaultExpanded?: boolean | undefined;
+}
+
+/** A command or monitor started in the background, as the background strip names it (decision 0136). */
+interface ChatBackgroundTask {
+  /** What it was started to do: the call's own description, when it has one. */
+  description?: string | undefined;
+  /** The line under it: the command or the monitor's script, or how it failed. */
+  latest: string;
+  /** How long it ran, from its call to the notice that ended it. */
+  durationMs?: number | undefined;
 }
 
 type ChatSubagentStatus = "running" | "done" | "failed" | "interrupted";
@@ -85,6 +97,9 @@ interface ChatSubagent {
   task: string;
   /** Tool count and time, with `Background ·` in front for a background subagent. */
   meta: string;
+  /** The tools and time in `meta` as numbers, for the background strip (decision 0136). */
+  toolCount?: number | undefined;
+  durationMs?: number | undefined;
   status: ChatSubagentStatus;
   background?: boolean | undefined;
   /** While it runs: its latest action, a verb and what it acts on. */
@@ -192,6 +207,7 @@ type ChatEntry =
     };
 
 export type {
+  ChatBackgroundTask,
   ChatChangedFile,
   ChatEntry,
   ChatPlanTask,

@@ -97,7 +97,8 @@ export function BotTimeline({
       >
         <div
           ref={contentRef}
-          className="mx-auto mt-auto flex w-full max-w-170 flex-none flex-col gap-4 px-8 pt-4 pb-4"
+          // The session Chat's reading column (ChatThread and DeskBotChat boards): at most 720 with 20px gutters.
+          className="mx-auto mt-auto box-border flex w-full max-w-180 flex-none flex-col gap-5 px-5 pt-5 pb-4"
         >
           {children}
         </div>

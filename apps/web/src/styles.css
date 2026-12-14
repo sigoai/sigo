@@ -670,7 +670,7 @@
   left: 12px;
 }
 .workbench-anchor-right {
-  right: 10px;
+  right: calc(10px + var(--window-controls-width));
 }
 /* Title bar (decision 0084): the 38px tabs row plus the pane area's 6px outer margin make the 44px line; 32px tabs sit 6px from the window top
    and 6px above the cards, centered on the traffic lights. The first tab lines up with the card's left edge. */
@@ -680,12 +680,13 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 6px calc(6px + (1 - var(--shell-right-layout-progress)) * 38px) 0
+  padding: 6px
+    calc(6px + (1 - var(--shell-right-layout-progress)) * (38px + var(--window-controls-width))) 0
     calc(6px + (1 - var(--shell-left-progress)) * 78px);
   font-size: 13px;
 }
 .workbench-shell:not([data-files]) .workbench-tabs {
-  padding-right: 6px;
+  padding-right: calc(6px + var(--window-controls-width));
 }
 /* Collapsed-only tab-bar controls reveal in lockstep with the sidebar track so tabs move monotonically without a frame-0 back-jump. */
 .workbench-tabs-reveal {
@@ -785,12 +786,39 @@ body:has(> [data-slot="desktop-update-restarting"])
   display: none;
 }
 
-/* macOS desktop window has no system title bar (hiddenInset): the sidebar top row, empty tab bar space, Files rail header, and top header drag the window,
-   leaving room on the left of the header for traffic lights; interactive controls inside do not drag. */
+/* Desktop windows have no system title bar (macOS hiddenInset, Windows titleBarStyle hidden): the sidebar top row, empty tab bar space, Files rail header, and top header
+   drag the window; interactive controls inside do not drag. macOS traffic lights sit on the left, Windows window controls on the right. */
 .window-drag {
   display: none;
 }
-:root[data-titlebar="inset"] {
+:root {
+  --window-controls-width: 0px;
+}
+/* Windows window controls (WindowControls): three 28px icon buttons, each with a 4px gap before it, pinned right of the rail toggle. */
+:root[data-titlebar="custom"] {
+  --window-controls-width: 96px;
+}
+/* Same right inset and 44px centerline as the rail toggle anchor; below the modal scrim so dialogs dim them with the page. */
+.window-controls {
+  position: fixed;
+  top: 0;
+  right: 10px;
+  z-index: calc(var(--z-modal) - 1);
+  height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  pointer-events: none;
+  -webkit-app-region: no-drag;
+}
+.window-control {
+  pointer-events: auto;
+}
+.window-control[data-close]:hover {
+  background: var(--danger);
+  color: var(--fg-on-danger);
+}
+:root[data-titlebar] {
   /* Electron still registers clipped background tab bars whose drag regions would cover foreground buttons. */
   &
     :is(
@@ -814,16 +842,6 @@ body:has(> [data-slot="desktop-update-restarting"])
   & .workbench-anchor :is(a, button, input, select, textarea, [role="button"]) {
     -webkit-app-region: no-drag;
   }
-  /* Pin the left toggle right beside macOS traffic lights, and keep tab bar leading space monotonically clear of traffic lights + toggle. */
-  & .workbench-anchor-left {
-    left: 84px;
-  }
-  & .workbench-tabs {
-    padding-left: calc(6px + (1 - var(--shell-left-progress)) * 114px);
-  }
-  & body > #root > header {
-    padding-left: 84px;
-  }
   & .window-drag {
     display: block;
     position: fixed;
@@ -834,8 +852,20 @@ body:has(> [data-slot="desktop-update-restarting"])
     -webkit-app-region: drag;
   }
 }
+:root[data-titlebar="inset"] {
+  /* Pin the left toggle right beside macOS traffic lights, and keep tab bar leading space monotonically clear of traffic lights + toggle. */
+  & .workbench-anchor-left {
+    left: 84px;
+  }
+  & .workbench-tabs {
+    padding-left: calc(6px + (1 - var(--shell-left-progress)) * 114px);
+  }
+  & body > #root > header {
+    padding-left: 84px;
+  }
+}
 
-/* Narrow viewports stack regions vertically; placed after :root[data-titlebar="inset"] so narrow rules win on desktop narrow windows too. */
+/* Narrow viewports stack regions vertically; placed after :root[data-titlebar] so narrow rules win on desktop narrow windows too. */
 @media (max-width: 720px) {
   .workbench-shell {
     grid-template-columns: minmax(0, 1fr);
@@ -859,7 +889,7 @@ body:has(> [data-slot="desktop-update-restarting"])
   }
   /* Keep the 44px top row on narrow viewports so top-left and top-right pinned anchors never overlap Search or New terminal. */
   .workbench-titlebar {
-    padding: 0 46px 0 48px;
+    padding: 0 calc(46px + var(--window-controls-width)) 0 48px;
   }
   :root[data-titlebar="inset"] .workbench-titlebar {
     padding-left: 120px;
@@ -868,7 +898,7 @@ body:has(> [data-slot="desktop-update-restarting"])
     padding: 6px 6px 0;
   }
   .workbench-shell[data-sidebar="collapsed"] .workbench-tabs {
-    padding: 6px 44px 0 48px;
+    padding: 6px calc(44px + var(--window-controls-width)) 0 48px;
   }
   :root[data-titlebar="inset"] .workbench-shell .workbench-tabs {
     padding-left: 6px;
@@ -886,7 +916,7 @@ body:has(> [data-slot="desktop-update-restarting"])
     left: 84px;
   }
   .workbench-anchor-right {
-    right: 10px;
+    right: calc(10px + var(--window-controls-width));
   }
   .workbench-shell[data-sidebar="collapsed"] {
     grid-template-columns: minmax(0, 1fr);
@@ -993,10 +1023,10 @@ body:has(> [data-slot="desktop-update-restarting"])
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 0 32px 0 12px;
+  padding: 0 calc(32px + var(--window-controls-width)) 0 12px;
 }
 .files-rail-header[data-inline-toggle="true"] {
-  padding-right: 0;
+  padding-right: var(--window-controls-width);
 }
 .files-rail-actions {
   display: flex;
@@ -1013,7 +1043,8 @@ body:has(> [data-slot="desktop-update-restarting"])
 .files-rail-spacer {
   flex: 1;
 }
-.files-icon-btn {
+.files-icon-btn,
+.window-control {
   flex: none;
   width: 28px;
   height: 28px;
@@ -1029,7 +1060,8 @@ body:has(> [data-slot="desktop-update-restarting"])
     background-color var(--duration-fast) var(--ease-standard),
     color var(--duration-fast) var(--ease-standard);
 }
-.files-icon-btn:hover {
+.files-icon-btn:hover,
+.window-control:hover {
   background: var(--fill-hover);
   color: var(--fg);
 }
@@ -1038,6 +1070,7 @@ body:has(> [data-slot="desktop-update-restarting"])
   color: var(--fg);
 }
 .files-icon-btn:focus-visible,
+.window-control:focus-visible,
 .files-pin-btn:focus-visible,
 .files-tree-row:focus-visible {
   outline: 2px solid var(--line-focus);

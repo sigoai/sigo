@@ -137,10 +137,10 @@ test("带本机主人 cookie 的请求进到工作台接口；没有 cookie 一�
   expect(anonymous.status).toBe(403);
   expect(await anonymous.json()).toEqual({ error: "local_owner_required" });
   // Device enrollment endpoint is also closed to the local browser: trusted devices connect only via Relay tunnel.
-  const challenge = await fetch(new URL("/api/challenge", origin), {
+  const challenge = await fetch(new URL("/api/approval", origin), {
     method: "POST",
     headers: { Origin: origin, "Content-Type": "application/json" },
-    body: JSON.stringify({ purpose: "ticket" }),
+    body: JSON.stringify({}),
   });
   expect(challenge.status).toBe(403);
   // Forged local owner cookie also gets 403.

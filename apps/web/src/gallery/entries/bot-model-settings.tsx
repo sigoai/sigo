@@ -108,7 +108,6 @@ function PanelDemo({
         credentials={credentials}
         brain={brain}
         readiness={readiness}
-        now={NOW}
         onSelectCodingPlan={noop}
         onSignInCodingPlan={noop}
         onSelectCredential={noop}

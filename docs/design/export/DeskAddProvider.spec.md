@@ -3,7 +3,7 @@
 # Desktop · Add provider (DeskAddProvider)
 
 - Source: [DeskAddProvider.dc.html](../DeskAddProvider.dc.html)
-- Source hash: `sha256:876d4a819bfe882e`
+- Source hash: `sha256:da2dd04536f7c7ed`
 - Page title: Desktop · Add provider
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -104,7 +104,7 @@ State screenshots (run `pnpm design:render DeskAddProvider` into `docs/design/ex
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--fill-scrim`, `--fill-segment-on`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line-control`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-tile`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-ground`
+`--accent`, `--danger`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line-control`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-tile`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-ground`
 
 ## Structure
 

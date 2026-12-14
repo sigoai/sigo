@@ -5,22 +5,25 @@ import {
   CLAUDE_CODE_APP,
   CODEX_APP,
   type ConversationCommand,
+  type ConversationEntry,
   type ConversationImageFailure,
   type ConversationSendFailure,
   type ConversationConfigFailure,
   type ConversationStopFailure,
   type ConversationUnavailableReason,
 } from "@sigo/conversations/contract";
-import { useConversation } from "@sigo/conversations/headless";
+import { useConversation, useOfflineConversation } from "@sigo/conversations/headless";
 import { createPersistedStore } from "@sigo/state";
 import type { TerminalImageType, TerminalReference } from "@sigo/terminals/contract";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { z } from "zod";
 
 import type { PaneCardView } from "../../ui/index.ts";
-import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
+import { readDesktopBridge } from "../desktop/desktop-workbench.ts";
 import type { EnvironmentClient } from "../environment/environment-api.ts";
 import { localPreferenceStorage } from "../preferences/local-preference-storage.ts";
+import { desktopOfflineLease } from "../security/access-scopes.ts";
+import { webOfflineSnapshot } from "../security/offline-snapshot.ts";
 import {
   readViewportPreference,
   saveViewportPreference,
@@ -38,6 +41,7 @@ export interface PaneChat {
   /** A command or request needs the terminal in this pane only. */
   readonly openTerminal: () => void;
   readonly conversation: ConversationState;
+  readonly offlineEntries?: readonly ConversationEntry[] | undefined;
   /** Opens the conversation again after an error. */
   readonly retry: () => void;
   /** Types a message into the terminal (paste plus Enter) while its Chat shows. */
@@ -139,13 +143,21 @@ export function usePaneChat(
     setStored(PANE_VIEW_STORED[view]);
     saveViewportPreference(viewKey, PANE_VIEW_STORED[view]);
   };
-  const desktop = useDesktopBridge();
   const missing = missingChatSource(app, chatHook);
-  const available = live && missing === undefined;
-  const shown = shownView(stored, app, available) === "chat";
+  const canFollow = live && missing === undefined;
+  const desktop = Boolean(readDesktopBridge());
+  const lease =
+    client.access ?? (desktop ? desktopOfflineLease(reference.environmentId) : undefined);
+  const topic = "conversation:" + JSON.stringify([reference.coreId, reference.address]);
+  const cache = useMemo(() => webOfflineSnapshot(lease, topic, 128 * 1024), [lease, topic]);
+  const chosen = shownView(stored, app, canFollow || desktop) === "chat";
   // The registry caches one client per Environment, so this lookup is idempotent.
-  const conversations = shown ? getConversationsClient(client, desktop) : undefined;
-  const conversation = useConversation(conversations, reference);
+  const conversations = chosen && canFollow ? getConversationsClient(client) : undefined;
+  const conversation = useConversation(conversations, reference, cache, desktop);
+  const cached = useOfflineConversation(conversation, cache, lease?.signal);
+  const offlineEntries = desktop && cached?.length ? cached : undefined;
+  const available = canFollow || offlineEntries !== undefined;
+  const shown = chosen && available;
   return {
     view: shown ? "chat" : "terminal",
     available,
@@ -161,6 +173,7 @@ export function usePaneChat(
     },
     openTerminal: () => showView("terminal"),
     conversation,
+    offlineEntries,
     retry: () => conversations?.retry(reference),
     send: (text) => conversations?.send(reference, text) ?? Promise.resolve("not_open"),
     stop: () => conversations?.stop(reference) ?? Promise.resolve("not_open"),

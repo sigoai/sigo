@@ -1,5 +1,6 @@
 import type { ConversationState } from "@sigo/conversations/client";
 import type {
+  ConversationEntry,
   ConversationSendFailure,
   ConversationUnavailableReason,
 } from "@sigo/conversations/contract";
@@ -171,22 +172,30 @@ export type PaneChatAgent = Pick<
 /** Chat view body for a pane: the read-only conversation and any request waiting on the user, or why Chat cannot show one. */
 export function PaneChatBody({
   state,
+  offlineEntries,
   request,
   activity,
   files,
   agent,
   agentName,
+  agentApp,
+  where,
   usage,
   onTerminal,
   onRetry,
 }: {
   readonly state: ConversationState;
+  readonly offlineEntries?: readonly ConversationEntry[] | undefined;
   readonly request: ChatRequestState;
   readonly activity?: ChatActivity | undefined;
   readonly files?: PaneChatFiles | undefined;
   readonly agent: PaneChatAgent;
   /** The agent named in the composer (`chatAgentName`). */
   readonly agentName?: string | undefined;
+  /** The agent's identifier as core reports it (`status.app`), for its mark when no conversation has started. */
+  readonly agentApp?: string | null | undefined;
+  /** The terminal's folder and branch, said when no conversation has started. */
+  readonly where?: string | undefined;
   /** The agent's limits for the ring under the composer (`useChatUsage`). */
   readonly usage?: ChatUsage | undefined;
   readonly onTerminal: () => void;
@@ -205,6 +214,25 @@ export function PaneChatBody({
     free: !activity && !request.request && state.status === "open",
     turn: state.status === "open" ? state.entries.at(-1)?.id : undefined,
   });
+  if (offlineEntries)
+    return (
+      <section
+        className="flex h-full flex-col gap-3 overflow-y-auto p-4"
+        data-slot="chat-offline-snapshot"
+      >
+        <p className="text-sm text-fg-muted" role="status">
+          Showing last known messages. This snapshot is not live.
+        </p>
+        {offlineEntries.map(
+          (entry) =>
+            "text" in entry && (
+              <p key={entry.id} className="text-sm break-words whitespace-pre-wrap">
+                {entry.text}
+              </p>
+            ),
+        )}
+      </section>
+    );
   return (
     <ChatThread
       bare
@@ -215,6 +243,8 @@ export function PaneChatBody({
           : []
       }
       {...threadStatus(state, onRetry)}
+      agent={agentApp}
+      where={where}
       renderMarkdown={(text) => (
         <MarkdownContent
           path=""

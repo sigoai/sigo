@@ -1,233 +1,85 @@
-import { MOBILE_APP_ORIGIN } from "@sigo/accounts/contract";
+import { AddDeviceRefused } from "@sigo/access/client";
+import { type ChannelTicket } from "@sigo/access/contract";
 import {
-  CONVERSATIONS_CHANNEL_PATH,
-  MAX_CONVERSATIONS_MESSAGE_BYTES,
-} from "@sigo/conversations/contract";
-import { environmentProtocolSession, readEnvironmentHello } from "@sigo/environment/client";
-import {
-  ENVIRONMENT_HELLO_PATH,
-  ENVIRONMENT_STREAM_PATH,
-  environmentHello,
-} from "@sigo/environment/contract";
-import { FILES_CHANNEL_PATH, MAX_FILES_FRAME_BYTES } from "@sigo/files/contract";
-import {
-  openStreamThroughRelay,
-  requestThroughRelay,
-  type RelayTunnelTarget,
-} from "@sigo/relay/client";
-import { remoteEnvironmentKey } from "@sigo/state";
-import {
-  MAX_TERMINAL_RECORDS_MESSAGE_BYTES,
-  TERMINAL_RECORDS_PATH,
-} from "@sigo/terminals/contract";
+  ChannelPendingTrust,
+  ChannelPrewarm,
+  createChannelManager,
+  markPhase,
+  type PrewarmIntent,
+} from "@sigo/relay/channel-client";
+import type { ChannelManager } from "@sigo/relay/channel-client";
+import { CHANNEL_PING_PATH } from "@sigo/relay/contract";
+import { createStore } from "@sigo/state";
 
-import app from "../../app.json";
-import { accountApi } from "../account/account-api.ts";
-import { readServiceRelay } from "../account/service-relay.ts";
-import { forgetConversationsClients } from "../conversations-channel.ts";
-import { forgetFilesClients } from "../files-channel.ts";
 import { authorizeMobileEnvironment, mobileAccess } from "../security/access-scopes.ts";
-import type { EnvironmentConnection } from "./connection.ts";
-import { loadOrCreateDevice } from "./device-key.ts";
-import { mobileDeviceLabel } from "./device-label.ts";
-import { resetEnvironmentProjectionStores } from "./environment-projection.ts";
-import { AccessRefused, joinEnvironment } from "./join.ts";
-import { countRelayTraffic } from "./relay-traffic.ts";
-import { sessionConnection } from "./session-connection.ts";
+import { EnvironmentError, type EnvironmentConnection } from "./connection.ts";
+import { AccessRefused } from "./join.ts";
+import { createMobileConnector } from "./relay-connect.ts";
+import { channelKey, lightEnvironment, makeTarget, type Target } from "./relay-target.ts";
+const targets = new Map<string, Target>();
+const connections = new Map<string, Target>();
+const speculative = new Set<string>();
 
-// Connect to a computer under the account via Relay: one E2E encrypted tunnel per `/api/*` request, and one long-lived tunnel for the terminal data channel (shared with Web via
-// @sigo/relay/client).
-// The Relay origin comes from the Service's discovery document (ADR-0040); the environment public key (pin) and account JWT come from the account service;
-// by default the app trusts the pin returned by the service (ADR-0002 "Consequences").
-
-/** Account JWT expires after 15 minutes; refresh early so it does not expire mid-handshake. */
-const TOKEN_REFRESH_MS = 10 * 60 * 1000;
-
-/** React Native's WebSocket accepts request headers in its 3rd argument; DOM types lack this overload. */
-type NativeWebSocket = new (
-  url: string,
-  protocols: string[],
-  options: { headers: Record<string, string> },
-) => WebSocket;
-
-function openSocket(url: URL, protocols: string[]) {
-  // React Native's runtime WebSocket constructor accepts an extra options argument beyond the DOM type.
-  const Socket = WebSocket as unknown as NativeWebSocket;
-  // Relay only allows Web origins and the app's own origin; the app explicitly passes its own scheme.
-  return new Socket(url.href, protocols, { headers: { Origin: MOBILE_APP_ORIGIN } });
-}
-
-/**
- * `knownPin`: a verified environment public key (matching the QR code fingerprint when scanning); this connection uses only this pin without fetching from the account service.
- */
-export function relayConnection(
-  service: URL,
-  environmentId: string,
-  knownPin?: string,
-  enrollment = false,
-): EnvironmentConnection {
-  let pin: Promise<string> | undefined =
-    knownPin === undefined ? undefined : Promise.resolve(knownPin);
-  let credential: { value: Promise<string>; issuedAt: number } | undefined;
-  const scope = `relay:${service.origin}|${environmentId}`;
-  const access = mobileAccess.lease({
-    origin: service.origin,
-    environmentId: enrollment ? "" : environmentId,
-  });
-  access.signal.addEventListener(
-    "abort",
-    () => {
-      pin = undefined;
-      credential = undefined;
+const manager: ChannelManager = createChannelManager({
+  connect: createMobileConnector(targets, speculative, () => manager),
+  mobile: true,
+  retryPendingTrust: (key) => !speculative.has(key),
+  ...(__DEV__ && {
+    mark(key, phase) {
+      const target = targets.get(key);
+      if (target) markPhase(target.environmentId, phase);
     },
-    { once: true },
-  );
-  const account = accountApi(service);
+  }),
+});
 
-  function readPin(signal: AbortSignal) {
-    pin ??= account.readEnvironments(signal).then(({ environments }) => {
-      const found = environments.find(({ id }) => id === environmentId);
-      if (!found) throw new AccessRefused("not_in_account");
-      return found.publicKey;
-    });
-    // Do not cache failures so the next attempt retries.
-    pin.catch(() => {
-      pin = undefined;
-    });
-    return pin;
-  }
-
-  function readCredential(signal: AbortSignal) {
-    if (!credential || Date.now() - credential.issuedAt > TOKEN_REFRESH_MS) {
-      const value = account.readAccountToken(signal);
-      credential = { value, issuedAt: Date.now() };
-      value.catch(() => {
-        if (credential?.value === value) credential = undefined;
-      });
-    }
-    return credential.value;
-  }
-
-  async function target(path: string, signal: AbortSignal): Promise<RelayTunnelTarget> {
-    const [relay, environmentPin, token] = await Promise.all([
-      readServiceRelay(service, signal),
-      readPin(signal),
-      readCredential(signal),
-    ]);
-    signal.throwIfAborted();
-    return {
-      relay,
-      environmentId,
-      pin: environmentPin,
-      credential: token,
-      openSocket: countRelayTraffic(path, openSocket),
-    };
-  }
-
-  const protocol = environmentProtocolSession(
-    environmentHello(app.expo.version),
-    async (hello, signal) => {
-      const response = await requestThroughRelay(
-        await target(ENVIRONMENT_HELLO_PATH, signal),
-        { path: ENVIRONMENT_HELLO_PATH, body: JSON.stringify(hello), session: null },
-        signal,
-      );
-      try {
-        return await readEnvironmentHello(response.head.status, response.body);
-      } finally {
-        response.close();
-      }
-    },
-    access.signal,
-  );
-
-  return sessionConnection({
-    id: remoteEnvironmentKey({ origin: service.origin, environmentId }),
-    access,
-    transport: {
-      async request(path, payload, session, signal, beforeSend) {
-        await protocol.ready(signal);
-        const response = await requestThroughRelay(
-          await target(path, signal),
-          { path, body: JSON.stringify(payload), session },
-          signal,
-          beforeSend,
-        ).catch((error: unknown) => {
-          if (!signal.aborted) protocol.reset();
-          throw error;
-        });
-        if (response.head.status === 503) protocol.reset();
-        const body =
-          path === ENVIRONMENT_STREAM_PATH && response.head.status === 200
-            ? (async function* () {
-                try {
-                  yield* response.body;
-                } finally {
-                  if (!signal.aborted) protocol.reset();
-                }
-              })()
-            : response.body;
-        return { ...response, body, status: response.head.status, session: response.head.session };
-      },
-      async openRecords(proof, session, signal, channel = "terminal") {
-        await protocol.ready(signal);
-        const route =
-          channel === "conversations"
-            ? {
-                path: CONVERSATIONS_CHANNEL_PATH,
-                maxMessageBytes: MAX_CONVERSATIONS_MESSAGE_BYTES,
-                downstreamFraming: "message" as const,
-              }
-            : channel === "files"
-              ? {
-                  path: FILES_CHANNEL_PATH,
-                  maxMessageBytes: MAX_FILES_FRAME_BYTES,
-                  downstreamFraming: "message" as const,
-                }
-              : {
-                  path: TERMINAL_RECORDS_PATH,
-                  maxMessageBytes: MAX_TERMINAL_RECORDS_MESSAGE_BYTES,
-                };
-        return openStreamThroughRelay(
-          await target(route.path, signal),
-          { ...route, body: proof, session },
-          signal,
-        );
-      },
-    },
-    device: () => loadOrCreateDevice(scope),
-    async join(post, signal) {
-      const device = await loadOrCreateDevice(scope);
-      await joinEnvironment(
-        post,
-        device,
-        (key, grantSignal) => account.requestBootstrapGrant(environmentId, key, grantSignal),
-        signal,
-        mobileDeviceLabel(),
-        { pin: readPin },
-      );
-    },
-  });
-}
-
-const connections = new Map<string, EnvironmentConnection>();
-
-/** Reuse one connection per computer so AccessSession and account JWT caches are shared. */
 export function relayConnectionFor(service: URL, environmentId: string): EnvironmentConnection {
-  const key = `${service.origin}|${environmentId}`;
-  let connection = connections.get(key);
+  const id = channelKey(service, environmentId);
+  let target = connections.get(id);
   if (
-    !connection ||
-    (connection.access?.signal.aborted &&
-      !mobileAccess.isClosed({ origin: service.origin, environmentId }))
+    !target ||
+    (target.lifetime.aborted && !mobileAccess.isClosed({ origin: service.origin, environmentId }))
   ) {
-    connection = relayConnection(service, environmentId);
-    connections.set(key, connection);
+    target = makeTarget(service, environmentId, false, { targets, speculative, manager });
+    connections.set(id, target);
   }
-  return connection;
+  if (!targets.has(id) && !target.lifetime.aborted) targets.set(id, target);
+  return target.connection;
 }
 
-/** A user-requested reconnect verifies the restored device before reopening cached access. */
+async function verifyRestored(target: Target, signal: AbortSignal, allowEnrollment = false) {
+  const { service, environmentId, connection } = target;
+  const active = AbortSignal.any([signal, target.lifetime]);
+  const ping = () => manager.request(connection.id, CHANNEL_PING_PATH, {}, { signal: active });
+  try {
+    await ping().catch((error: unknown) => {
+      // Owner restoration removes the revocation marker. A verified untrusted reply then
+      // permits this explicit reconnect to attempt enrollment with a fresh grant.
+      if (
+        !allowEnrollment ||
+        !(error instanceof ChannelPendingTrust) ||
+        targets.get(connection.id) !== target
+      )
+        throw error;
+      target.enroll = true;
+      return ping();
+    });
+    active.throwIfAborted();
+    if (targets.get(connection.id) !== target)
+      throw new EnvironmentError(503, "channel_unavailable");
+    await authorizeMobileEnvironment({ origin: service.origin, environmentId });
+    active.throwIfAborted();
+  } finally {
+    if (targets.get(connection.id) === target) {
+      manager.disconnect(connection.id);
+      targets.delete(connection.id);
+      const previous = connections.get(connection.id);
+      if (previous && !previous.lifetime.aborted) targets.set(connection.id, previous);
+    }
+  }
+  return relayConnectionFor(service, environmentId);
+}
+
+/** A user-requested reconnect verifies restored device trust before reopening cached access. */
 export async function reconnectMobileEnvironment(service: URL, environmentId: string) {
   const current = relayConnectionFor(service, environmentId);
   const signal = AbortSignal.timeout(10_000);
@@ -235,29 +87,148 @@ export async function reconnectMobileEnvironment(service: URL, environmentId: st
     await current.join(signal);
     return current;
   }
-  const verification = relayConnection(service, environmentId, undefined, true);
-  await verification.join(signal);
-  verification.access?.signal.throwIfAborted();
-  await authorizeMobileEnvironment({ origin: service.origin, environmentId });
-  verification.access?.signal.throwIfAborted();
-  return relayConnectionFor(service, environmentId);
+  const pending = targets.get(current.id)?.restoration;
+  if (pending) return pending;
+  const target = makeTarget(service, environmentId, true, { targets, speculative, manager });
+  manager.disconnect(current.id);
+  targets.set(current.id, target);
+  target.restoration = verifyRestored(target, signal, true);
+  return target.restoration;
 }
 
-/**
- * Create an isolated enrollment connection using the public key verified against the QR fingerprint.
- */
-export function pinnedRelayConnection(
+/** Redeem one Add phone ticket, using only the environment identity verified from its QR code. */
+export async function redeemMobileTicket(
   service: URL,
   environmentId: string,
   pin: string,
-): EnvironmentConnection {
-  return relayConnection(service, environmentId, pin, true);
+  ticket: ChannelTicket,
+  signal: AbortSignal,
+) {
+  const id = channelKey(service, environmentId);
+  manager.disconnect(id);
+  const target = makeTarget(service, environmentId, true, { targets, speculative, manager });
+  target.pin = pin;
+  target.ticket = ticket;
+  targets.set(id, target);
+  try {
+    await verifyRestored(target, signal);
+  } catch (error) {
+    if (error instanceof AccessRefused && error.reason === "device_revoked")
+      throw new AddDeviceRefused("device_revoked");
+    throw error;
+  }
 }
 
-/** Drop cached connections (AccessSession, account JWT) and shared environment projection streams on sign-out. Device keys are kept so the next sign-in remains the same Trusted device. */
-export function forgetRelayConnections(): void {
-  resetEnvironmentProjectionStores();
-  forgetConversationsClients();
-  forgetFilesClients();
-  connections.clear();
+export function probeMobileChannels() {
+  for (const [id, target] of targets) {
+    if (!target.lifetime.aborted) manager.probe(id);
+  }
 }
+
+const candidates = new Map<string, { service: URL; environmentId: string }>();
+const wanted = new Map<string, string>();
+let current: string | undefined;
+export const mobileChannelDemand = createStore((): ReadonlySet<string> => new Set());
+
+function publishDemand() {
+  const ids = new Set([...speculative, ...(current ? [current] : [])]);
+  const previous = mobileChannelDemand.getState();
+  if (previous.size !== ids.size || [...ids].some((id) => !previous.has(id)))
+    mobileChannelDemand.setState(ids, true);
+}
+
+const prewarm = new ChannelPrewarm((key) => {
+  const candidate = candidates.get(key);
+  if (!candidate) return () => {};
+  const connection = relayConnectionFor(candidate.service, candidate.environmentId);
+  if (connection.access?.signal.aborted) return () => {};
+  speculative.add(key);
+  publishDemand();
+  const release = manager.subscribe(key, lightEnvironment, () => {});
+  return () => {
+    speculative.delete(key);
+    release();
+    if (key !== current) manager.pause(key);
+    publishDemand();
+  };
+});
+
+function requestMobilePrewarm(service: URL, environmentId: string, intent: PrewarmIntent) {
+  const key = channelKey(service, environmentId);
+  candidates.set(key, { service, environmentId });
+  wanted.set(key, service.origin);
+  prewarm.set(key, key, intent);
+}
+
+/** Call before handling a verified notification's navigation. */
+export function prewarmMobileNotification(service: URL, environmentId: string) {
+  if (__DEV__) markPhase(environmentId, "prewarm:notification");
+  requestMobilePrewarm(service, environmentId, "notification");
+}
+
+export function selectMobileComputer(service: URL, environmentId: string | undefined) {
+  const next = environmentId ? channelKey(service, environmentId) : undefined;
+  if (next === current) return;
+  const previous = current ? candidates.get(current) : undefined;
+  current = next;
+  if (next && environmentId) {
+    candidates.set(next, { service, environmentId });
+    prewarm.set("current", next, "current");
+    targets.get(next)?.connection.enableEnrollment?.();
+    manager.probe(next);
+  } else prewarm.delete("current");
+  if (previous?.service.origin === service.origin)
+    requestMobilePrewarm(previous.service, previous.environmentId, "recent");
+  publishDemand();
+}
+
+/** The Account list is advisory. The authenticated connector verifies that a speculative target is online. */
+export function syncMobilePrewarm(
+  service: URL,
+  environments: readonly { id: string; online: boolean; lastSeenAt?: Date | null }[],
+) {
+  const recent = environments
+    .filter(({ id, online }) => online && channelKey(service, id) !== current)
+    .sort((a, b) => (b.lastSeenAt?.getTime() ?? 0) - (a.lastSeenAt?.getTime() ?? 0))
+    .slice(0, 4);
+  const enabled = new Set(
+    environments.filter(({ online }) => online).map(({ id }) => channelKey(service, id)),
+  );
+  for (const [key, origin] of wanted) {
+    if (origin !== service.origin || !enabled.has(key)) {
+      prewarm.delete(key);
+      wanted.delete(key);
+      if (key !== current) candidates.delete(key);
+    }
+  }
+  for (const { id } of recent) {
+    const key = channelKey(service, id);
+    if (!wanted.has(key)) requestMobilePrewarm(service, id, "recent");
+  }
+}
+
+export function isMobileForegroundComputer(connectionId: string): boolean {
+  return current === connectionId;
+}
+
+export function setMobileChannelForeground(active: boolean) {
+  manager.setForeground(active);
+}
+
+mobileAccess.listen((scope) => {
+  for (const [key, { service }] of candidates) {
+    if (
+      service.origin !== scope.origin ||
+      (scope.kind === "environment" && key !== channelKey(service, scope.environmentId))
+    )
+      continue;
+    prewarm.delete(key);
+    wanted.delete(key);
+    candidates.delete(key);
+  }
+  if (current && !candidates.has(current)) {
+    current = undefined;
+    prewarm.delete("current");
+    publishDemand();
+  }
+});

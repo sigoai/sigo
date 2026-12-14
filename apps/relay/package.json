@@ -22,7 +22,11 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "5.20260730.1",
-    "@sigo/relay-tunnel": "workspace:*",
+    "@sigo/access": "workspace:*",
+    "@sigo/environment": "workspace:*",
+    "@sigo/host-daemon": "workspace:*",
+    "@sigo/secure-channel": "workspace:*",
+    "@sigo/terminals": "workspace:*",
     "@sigo/typescript-config": "workspace:*",
     "@types/node": "^26.0.0",
     "miniflare": "4.20260730.0",

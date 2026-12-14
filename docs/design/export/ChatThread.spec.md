@@ -3,7 +3,7 @@
 # Component · ChatThread desktop chat (ChatThread)
 
 - Source: [ChatThread.dc.html](../ChatThread.dc.html)
-- Source hash: `sha256:fa374c278d6a5ec3`
+- Source hash: `sha256:0a17a163f8360303`
 - Page title: Component · Desk chat view
 - Group: Shared components
 - Preview size: 640 × 620
@@ -49,6 +49,10 @@ Manifest records (`docs/design/manifest.json`):
 | status=open, activity=none, requestMode=options, plan=folded | web | implemented | 0 |
 | status=open, activity=none, plan=done | desktop | implemented | 0 |
 | status=open, activity=none, plan=done | web | implemented | 0 |
+| status=open, activity=agents / collapsed, plan=none | desktop | implemented | 0 |
+| status=open, activity=agents, plan=done | desktop | implemented | 0 |
+| status=open, activity=agents / collapsed, plan=none | web | implemented | 0 |
+| status=open, activity=agents, plan=done | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render ChatThread` into `docs/design/export/ChatThread/`, 2×, not committed):
 
@@ -86,6 +90,12 @@ State screenshots (run `pnpm design:render ChatThread` into `docs/design/export/
 | requestMode=options, status=open, activity=none, plan=folded | light | `ChatThread/requestMode-options__status-open__activity-none__plan-folded.light.png` |
 | status=open, activity=none, plan=done | dark | `ChatThread/status-open__activity-none__plan-done.dark.png` |
 | status=open, activity=none, plan=done | light | `ChatThread/status-open__activity-none__plan-done.light.png` |
+| status=open, activity=agents, plan=none | dark | `ChatThread/status-open__activity-agents__plan-none.dark.png` |
+| status=open, activity=agents, plan=none | light | `ChatThread/status-open__activity-agents__plan-none.light.png` |
+| status=open, activity=collapsed, plan=none | dark | `ChatThread/status-open__activity-collapsed__plan-none.dark.png` |
+| status=open, activity=collapsed, plan=none | light | `ChatThread/status-open__activity-collapsed__plan-none.light.png` |
+| status=open, activity=agents, plan=done | dark | `ChatThread/status-open__activity-agents__plan-done.dark.png` |
+| status=open, activity=agents, plan=done | light | `ChatThread/status-open__activity-agents__plan-done.light.png` |
 
 ## Shared components
 
@@ -118,7 +128,7 @@ Only semantic elements, control flow (if / each) and component references are ke
         - “Ran 1 command, read 1 file, edited 1 file”
   - if `{{planDone}}`
     - button aria-expanded=“false” type=“button”
-      - “Worked for 4m 12s”
+      - “{{workedFor}}”
       - svg
     - button aria-expanded=“false” type=“button”
       - svg
@@ -167,13 +177,12 @@ Only semantic elements, control flow (if / each) and component references are ke
           - svg
           - svg
           - “Ran 1 command, read 1 file, edited 1 file”
-        - each `{{agents}}` as `a`
-          - section aria-label=“Subagent {{a.type}}, running”
-            - button aria-label=“{{a.label}}” type=“button”
-              - svg
-              - “{{a.type}}”
-              - “{{a.task}}”
-              - “{{a.meta}}”
+        - each `{{bgStarted}}` as `a`
+          - button aria-label=“{{a.label}}” aria-expanded=“false” type=“button”
+            - svg
+            - svg
+            - “Started in background”
+            - “{{a.type}} · {{a.task}}”
   - if `{{jumpToLatest}}`
     - button type=“button”
       - svg
@@ -189,16 +198,16 @@ Only semantic elements, control flow (if / each) and component references are ke
 - if `{{hasNotice}}`
   - section role=“status” aria-label=“{{notice.title}}”
     - if `{{isNotStarted}}`
-      - “Claude Code”
+      - img
+      - “What should we work on?”
+      - “Claude Code in this terminal ·”
       - “~/Documents/GitHub/sigo · feat/sigo-13”
-      - ul
-        - li
-          - kbd “/”
-          - “Commands and skills”
-        - li
-          - kbd “@”
-          - “Files and folders”
-      - “Messages you send here start a conversation in this terminal.”
+      - button type=“button”
+        - “/”
+        - “Commands and skills”
+      - button type=“button”
+        - “@”
+        - “Files and folders”
     - if `{{isProblem}}`
       - if `{{isUnavailable}}`
         - svg
@@ -231,6 +240,26 @@ Only semantic elements, control flow (if / each) and component references are ke
       - “Tasks {{planCount}}”
       - “· {{curTask}}”
       - svg
+- if `{{bgOpen}}`
+  - section aria-label=“Background work”
+    - ul
+      - each `{{bgItems}}` as `b`
+        - li
+          - button aria-label=“{{b.label}}” type=“button”
+            - svg
+            - “{{b.name}}”
+            - “{{b.desc}}”
+            - “{{b.meta}}”
+            - svg
+            - svg
+            - “{{b.latest}}”
+          - button aria-label=“Dismiss {{b.name}}” type=“button” title=“Dismiss”
+            - svg
+- if `{{bgFolded}}`
+  - section aria-label=“Background work”
+    - button aria-expanded=“false” type=“button”
+      - “{{bgSummary}}”
+      - svg
 - if `{{hasComposer}}`
   - if `{{showRequest}}`
     - component **RequestCard**
@@ -261,7 +290,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “5a993123”
 - “. Standards and Spec reviews are running in parallel.”
 - “Ran 1 command, read 1 file, edited 1 file”
-- “Worked for 4m 12s”
 - “Edit”
 - “apps/web/src/ui/chat-thread.tsx”
 - “+4”
@@ -277,25 +305,29 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Queued”
 - “Also add a CHANGELOG entry when you're done.”
 - “Running”
-- “Subagent {{a.type}}, running”
+- “Started in background”
+- “{{a.type}} · {{a.task}}”
 - “3 new messages”
 - “Loading conversation”
 - “Why does a message I send here take a few seconds to show up?”
 - “Thinking”
 - “0s”
-- “Claude Code”
+- “What should we work on?”
+- “Claude Code in this terminal ·”
 - “~/Documents/GitHub/sigo · feat/sigo-13”
 - “/”
 - “Commands and skills”
 - “@”
 - “Files and folders”
-- “Messages you send here start a conversation in this terminal.”
 - “ENOENT: no such file or directory, open '~/.claude/projects/-Users-me-sigo/4f1c9e2a.jsonl'”
 - “Try again”
 - “Open in terminal”
 - “Tasks”
 - “Tasks {{planCount}}”
 - “· {{curTask}}”
+- “Background work”
+- “Dismiss {{b.name}}”
+- “Dismiss”
 - “Add image or file”
 - “Message Claude Code”
 - “Send”
@@ -318,25 +350,45 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Claude Code 2.3.0 is newer than this Sigo supports. The terminal still works.”
 - “Couldn't load this conversation”
 - “Reading the transcript failed. The terminal is unaffected.”
+- “M2 4a2 2 0 1 0 4 0a2 2 0 1 0-4 0M2 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0M10 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0M4 6v4M6 12h4M5.4 5.4L10.6 10.6”
+- “M3.5 2.5h9a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2zM4.5 6l2 2-2 2M8.5 10h3”
+- “M1.5 8h3l2-4.5 3 9 2-4.5h3”
+- “Redesign Bot settings board”
+- “running 6 minutes 34 seconds, 41 tools”
+- “Bash sed -n 20,30p docs/design/DeskBotChat.dc.html”
+- “Explore”
+- “Find every record kind Claude Code writes to transcripts”
+- “running 2 minutes 14 seconds, 9 tools”
+- “Read contexts/conversations/src/claude-transcript.ts”
+- “Command”
+- “Run the full check”
+- “Finished · 8m 12s”
+- “finished after 8 minutes 12 seconds”
+- “pnpm check”
+- “Monitor”
+- “Watch the gallery build for errors”
+- “Failed”
+- “error TS2322: Type 'string' is not assignable to type 'ChatToolStatus'.”
+- “. Open transcript”
+- “data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPkNsYXVkZSBDb2RlPC90aXRsZT48cGF0aCBjbGlwLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik0yMC45OTggMTAuOTQ5SDI0djMuMTAyaC0zdjMuMDI4aC0xLjQ4N1YyMEgxOHYtMi45MjFoLTEuNDg3VjIwSDE1di0yLjkyMUg5VjIwSDcuNDg4di0yLjkyMUg2VjIwSDQuNDg3di0yLjkyMUgzVjE0LjA1SDBWMTAuOTVoM1Y1aDE3Ljk5OHY1Ljk0OXpNNiAxMC45NDloMS40ODhWOC4xMDJINnYyLjg0N3ptMTAuNTEgMEgxOFY4LjEwMmgtMS40OXYyLjg0N3oiIGZpbGw9IiNEOTc3NTciIGZpbGwtcnVsZT0iZXZlbm9kZCI+PC9wYXRoPjwvc3ZnPg==”
 - “export interface ChatTool {”
 - “Model”
 - “Opus 5.5”
 - “Effort”
 - “High”
 - “1m 02s”
-- “1m 02s ·”
-- “Explore”
-- “Find every record kind Claude Code writes to transcripts”
-- “2m 14s · 18.4k tokens · 9 tools”
-- “Explore, running 2 minutes 14 seconds, 18.4k tokens, 9 tools”
-- “Review”
-- “Check ChatThread against its board”
-- “Review, running 48 seconds, 6.1k tokens, 4 tools”
+- “1m 02s · 4 agents”
+- “8m 40s · 2 agents”
+- “Started”
+- “, running”
+- “Worked for 4m 12s”
+- “running in the background”
 - “Answer in the terminal to continue”
 - “Pick an option to continue”
 - “Message Claude Code”
 - “Reading chat-thread.tsx”
 - “Thinking”
+- “Check ChatThread against its board”
 - “SIGO-19”
 - “mobile forms”
 - “SIGO-20”

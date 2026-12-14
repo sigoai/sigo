@@ -15,7 +15,7 @@ Section navigation in the left column of the Settings modal. Board [DeskSettings
 - Right column: section heading (15 / 700) and circular close button with no bottom border; scrollable content area below, max width 720, padding 16 / 32 / 32, group gap 22.
 - Narrow screens (`< sm`) fill the viewport and move the left column into a horizontally scrollable top bar.
 - Changes apply immediately with no Save button. `Esc`, backdrop click, close button, and browser Back all dismiss the modal.
-- Entry points: sidebar footer gear (default section), account button (Account & devices), `⌘K` Settings, desktop `⌘,`.
+- Entry points: sidebar footer gear (default section), signed-out footer account button (Account & devices), `⌘K` Settings, desktop `⌘,`. The account card at the top of the Settings nav holds the user's avatar, name, plan tag, and pending device notice badge.
 
 ## Structure
 

@@ -1,50 +1,39 @@
 import type { AccountProvider } from "@sigo/accounts/contract";
-import type { TerminalScheme } from "@sigo/design-tokens";
 import { useStore } from "@sigo/state/react";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { useEffect, useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet } from "react-native";
 import { ScreenStack, ScreenStackItem } from "react-native-screens";
 
-import { DeleteAccountGroup } from "../account/account-deletion.tsx";
 import { computerStatus } from "../account/computer-status.ts";
-import { DeviceConfirmScreen } from "../account/device-confirm.tsx";
 import { isOfficial } from "../account/service-choice.ts";
-import { SpacesScrollContext } from "../account/spaces-scroll.tsx";
 import type { Computer } from "../account/use-computers.ts";
 import type { ComputerInbox } from "../inbox/account-inbox-feed.ts";
 import { useNativeHeaderConfig } from "../page-header/native-header-config.tsx";
-import type { PageHeader } from "../page-header/page-header.ts";
 import { ScreenModal } from "../page-header/screen-modal.tsx";
 import { usePageScrolled } from "../page-header/use-page-scrolled.ts";
 import { useMobilePlatform } from "../platform/theme/themeState.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { syncPushPreference } from "../push-notifications.ts";
 import {
-  appearancePreferenceStore,
   dictationModeStore,
   lastSignInProviderStore,
-  terminalFontSizeStore,
   terminalKeyBarPagesStore,
-  terminalSchemeStore,
-  type AppearancePreference,
   type DictationMode,
 } from "../storage/preferences-storage.ts";
-import {
-  Callout,
-  FormScrollView,
-  Icon,
-  SettingsGroup,
-  SettingsRow,
-  Toggle,
-  type IconName,
-} from "../ui/index.ts";
-import { formatKeyBarSummary, KeyBarSettingsScreen } from "./key-bar-settings-screen.tsx";
-import { ModelsScreen, useAccountModelsSummary } from "./models-screen.tsx";
+import { Callout, FormScrollView, SettingsGroup, SettingsRow, Toggle } from "../ui/index.ts";
+import { formatKeyBarSummary } from "./key-bar-settings-screen.tsx";
+import { useAccountModelsSummary } from "./models-screen.tsx";
 import { openNotificationSettings, useNotificationStatus } from "./notification-status.ts";
-import { PaywallScreen } from "./paywall-screen.tsx";
 import { setPreference, usePreferences } from "./preferences.ts";
 import { flushPreferencePending, markPreferencePending } from "./push-preference-sync.ts";
+import { AccountBadge, LookSettings, RowIcon, StatusDot } from "./settings-appearance.tsx";
+import {
+  settingsPageHeader,
+  SettingsSubpageItem,
+  type SettingsSubpage,
+} from "./settings-page-headers.tsx";
+import { settingsStyles as styles } from "./settings-styles.ts";
 import { useMobileCloudUsage } from "./use-mobile-cloud-usage.ts";
 
 // Settings screen follows the IOSSettings board on iOS and Android (design decisions 0061 & 0126).
@@ -53,23 +42,6 @@ import { useMobileCloudUsage } from "./use-mobile-cloud-usage.ts";
 // ScreenStack modal with M3 top app bar; hardware back pops any open subpage first, then closes Settings
 // ahead of the navigation shell.
 // See docs/design/manifest.json for remaining transport/OS exceptions (LAN direct, ADR-0007 Needs you system link).
-
-type SettingsSubpage = "account" | "device-confirm" | "plan" | "models" | "key-bar";
-
-const fontSizeOptions = [10, 11, 12, 13, 14, 16, 18, 20, 24];
-
-const appearanceOptions: readonly { value: AppearancePreference; label: string }[] = [
-  { value: "system", label: "System" },
-  { value: "light", label: "Light" },
-  { value: "dark", label: "Dark" },
-];
-
-const terminalSchemeOptions: readonly { value: TerminalScheme; label: string }[] = [
-  { value: "theme", label: "Follow appearance" },
-  { value: "sigo", label: "Sigo" },
-  { value: "contrast", label: "High contrast" },
-  { value: "paper", label: "Paper" },
-];
 
 const PROVIDER_SIGN_IN_LABEL: Record<AccountProvider, string> = {
   github: "GitHub sign-in",
@@ -97,56 +69,6 @@ function accountSubtitle(
   return `${lead} · ${server}`;
 }
 
-type BadgeTone = "accent" | "subtle" | "orange" | "done" | "violet" | "danger";
-
-function LookSettings() {
-  const appearance = useStore(appearancePreferenceStore, (value) => value);
-  const terminalScheme = useStore(terminalSchemeStore, (value) => value);
-  const size = useStore(terminalFontSizeStore, (value) => value);
-  const sizes = [...new Set([...fontSizeOptions, size])].sort((left, right) => left - right);
-  return (
-    <SettingsGroup
-      caption="Look"
-      footer="Pinch the terminal to change the font size. Only this phone changes; the computer keeps its own size."
-    >
-      <SettingsRow
-        label="Appearance"
-        leading={<RowIcon name="contrast-outline" tone="accent" />}
-        menu={{
-          title: "Appearance",
-          options: appearanceOptions,
-          value: appearance,
-          onSelect: (value) => appearancePreferenceStore.setState(value),
-          testID: "settings-appearance",
-        }}
-      />
-      <SettingsRow
-        label="Terminal theme"
-        leading={<RowIcon name="terminal-outline" tone="subtle" />}
-        menu={{
-          title: "Terminal theme",
-          options: terminalSchemeOptions,
-          value: terminalScheme,
-          onSelect: (value) => terminalSchemeStore.setState(value),
-          testID: "settings-terminal-theme",
-        }}
-      />
-      <SettingsRow
-        label="Font"
-        leading={<RowIcon name="text-outline" tone="subtle" />}
-        menu={{
-          title: "Terminal font size",
-          options: sizes.map((points) => ({ value: String(points), label: `${points} pt` })),
-          value: String(size),
-          displayValue: `JetBrains Mono · ${size} pt`,
-          onSelect: (value) => terminalFontSizeStore.setState(Number(value)),
-          testID: "settings-terminal-font",
-        }}
-      />
-    </SettingsGroup>
-  );
-}
-
 /** Subtitle for a computer row: when online, include the number of terminals in its Inbox. */
 function computerSub(computer: Computer, inbox: ComputerInbox | undefined, now: number) {
   const status = computerStatus(computer, now);
@@ -154,201 +76,6 @@ function computerSub(computer: Computer, inbox: ComputerInbox | undefined, now: 
   const { entries, fallback } = inbox.inbox;
   const count = (fallback ?? entries).length;
   return `${status} · ${count === 1 ? "1 terminal" : `${count} terminals`}`;
-}
-
-function RowIcon({ name, tone }: { name: IconName; tone: BadgeTone }) {
-  const colors = useThemeColors();
-  const backgroundColor = {
-    accent: colors.accent,
-    subtle: colors.fgSubtle,
-    orange: colors.labelOrange,
-    done: colors.statusDone,
-    violet: colors.labelViolet,
-    danger: colors.danger,
-  }[tone];
-  return (
-    <View style={[styles.rowIcon, { backgroundColor }]}>
-      <Icon accessible={false} name={name} size={18} color={colors.fillSwitchThumb} />
-    </View>
-  );
-}
-
-function AccountBadge() {
-  const colors = useThemeColors();
-  return (
-    <View style={[styles.accountBadge, { backgroundColor: colors.accentDim }]}>
-      <View style={[styles.accountDot, { backgroundColor: colors.accent }]} />
-    </View>
-  );
-}
-
-function StatusDot({ online }: { online: boolean }) {
-  const colors = useThemeColors();
-  return (
-    <View style={styles.dotBox}>
-      <View
-        style={[styles.dot, { backgroundColor: online ? colors.statusDone : colors.fgSubtle }]}
-      />
-    </View>
-  );
-}
-
-/** Native navigation bar description for the Settings sheet root. */
-function settingsPageHeader(onDone: () => void, scrolled: boolean): PageHeader {
-  return {
-    title: "Settings",
-    titleMode: "large",
-    right: [
-      {
-        kind: "button",
-        title: "Done",
-        accessibilityLabel: "Done",
-        variant: "done",
-        onPress: onDone,
-        testID: "settings-done",
-      },
-    ],
-    scrolled,
-  };
-}
-
-function subpageHeader(
-  subpage: SettingsSubpage,
-  onDone: () => void,
-  scrolled: boolean,
-): PageHeader {
-  const title =
-    subpage === "account"
-      ? "Account"
-      : subpage === "device-confirm"
-        ? "Confirm sign-in"
-        : subpage === "plan"
-          ? "Plan"
-          : subpage === "models"
-            ? "Models"
-            : "Key bar";
-  return {
-    title,
-    titleMode: subpage === "models" ? "large" : "standard",
-    backTitle: subpage === "device-confirm" ? "Account" : "Settings",
-    right: [
-      {
-        kind: "button",
-        title: "Done",
-        accessibilityLabel: "Done",
-        variant: "done",
-        onPress: onDone,
-        testID: "settings-subpage-done",
-      },
-    ],
-    scrolled,
-  };
-}
-
-function SettingsSubpageItem({
-  subpage,
-  service,
-  account,
-  computers,
-  currentPlan,
-  surfaceStyle,
-  onConfirmDevice,
-  onOpenTerminal,
-  onSignOut,
-  onDeleteAccount,
-  onBack,
-  onDone,
-}: {
-  readonly subpage: SettingsSubpage;
-  readonly service: URL;
-  readonly account: { name: string; email: string };
-  readonly computers: readonly Computer[] | undefined;
-  readonly currentPlan: "free" | "pro" | "max";
-  readonly surfaceStyle: { readonly backgroundColor: string };
-  readonly onConfirmDevice: () => void;
-  readonly onOpenTerminal?: ((reference: TerminalReference, title?: string) => void) | undefined;
-  readonly onSignOut?: (() => void) | undefined;
-  readonly onDeleteAccount?: (() => Promise<void>) | undefined;
-  readonly onBack: () => void;
-  readonly onDone: () => void;
-}) {
-  const { scrolled, scrollProps } = usePageScrolled();
-  const headerConfig = useNativeHeaderConfig(subpageHeader(subpage, onDone, scrolled));
-  return (
-    <ScreenStackItem
-      screenId={`settings-${subpage}`}
-      activityState={2}
-      style={StyleSheet.absoluteFill}
-      contentStyle={surfaceStyle}
-      headerConfig={headerConfig}
-      stackPresentation="push"
-      stackAnimation="default"
-      gestureEnabled
-      fullScreenSwipeEnabled={false}
-      onDismissed={onBack}
-    >
-      {subpage === "account" ? (
-        <FormScrollView
-          testID="settings-account-screen"
-          style={styles.screen}
-          className="bg-surface-grouped"
-          contentContainerClassName="px-4 py-4 gap-5"
-          {...scrollProps}
-        >
-          <SettingsGroup caption="Account">
-            <SettingsRow label={account.name} sub={`${account.email} · ${service.host}`} />
-            <SettingsRow
-              label="Confirm computer sign-in"
-              sub="Enter the device code shown by sigo login"
-              chevron
-              accessibilityRole="button"
-              onPress={onConfirmDevice}
-              testID="confirm-device-code"
-            />
-          </SettingsGroup>
-          {onSignOut && (
-            <SettingsGroup>
-              <SettingsRow
-                label="Sign out"
-                destructive
-                onPress={() => {
-                  onDone();
-                  onSignOut();
-                }}
-                accessibilityRole="button"
-                testID="settings-sign-out"
-              />
-            </SettingsGroup>
-          )}
-          {onDeleteAccount && (
-            <DeleteAccountGroup
-              name={account.name}
-              computers={computers?.length}
-              onDelete={async () => {
-                await onDeleteAccount();
-                onDone();
-              }}
-            />
-          )}
-        </FormScrollView>
-      ) : subpage === "device-confirm" ? (
-        <SpacesScrollContext value={scrollProps}>
-          <DeviceConfirmScreen service={service} accountName={account.name} onDone={onBack} />
-        </SpacesScrollContext>
-      ) : subpage === "plan" ? (
-        <PaywallScreen currentPlan={currentPlan} onDone={onBack} scrollProps={scrollProps} />
-      ) : subpage === "models" ? (
-        <ModelsScreen
-          service={service}
-          computers={computers}
-          scrollProps={scrollProps}
-          onOpenTerminal={onOpenTerminal}
-        />
-      ) : (
-        <KeyBarSettingsScreen scrollProps={scrollProps} />
-      )}
-    </ScreenStackItem>
-  );
 }
 
 export function SettingsScreen({
@@ -619,24 +346,3 @@ export function SettingsScreen({
     </ScreenModal>
   );
 }
-
-const styles = StyleSheet.create({
-  screen: { flex: 1 },
-  rowIcon: {
-    width: 30,
-    height: 30,
-    borderRadius: 8,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  accountBadge: {
-    width: 30,
-    height: 30,
-    borderRadius: 999,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  accountDot: { width: 12, height: 12, borderRadius: 999 },
-  dotBox: { width: 30, height: 30, alignItems: "center", justifyContent: "center" },
-  dot: { width: 9, height: 9, borderRadius: 999 },
-});

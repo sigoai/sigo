@@ -575,21 +575,21 @@
   margin: 0;
 }
 
-/* Headings never drop below the 14/22 body (decision 0116); h2 is the board's 15/22. */
+/* Headings never drop below the 15/24 body (ChatThread board); h1 and h2 sit 2px and 1px above it, as on ChatBlocks. */
 .file-peek-markdown[data-variant="chat"] :is(h1, h2, h3, h4, h5, h6) {
   margin: 4px 0 0;
-  font-size: 14px;
-  line-height: 22px;
+  font-size: inherit;
+  line-height: inherit;
 }
 
 .file-peek-markdown[data-variant="chat"] h1 {
-  font-size: 16px;
-  line-height: 24px;
+  font-size: 17px;
+  line-height: 26px;
 }
 
 .file-peek-markdown[data-variant="chat"] h2 {
-  font-size: 15px;
-  line-height: 22px;
+  font-size: 16px;
+  line-height: 24px;
 }
 
 .file-peek-markdown[data-variant="chat"] h1 + p {
@@ -606,7 +606,7 @@
 
 .file-peek-markdown[data-variant="chat"] .file-peek-md-inline-code {
   padding: 1px 6px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--accent);
 }
 

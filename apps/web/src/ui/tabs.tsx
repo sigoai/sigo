@@ -27,10 +27,10 @@ const tabsListVariants = cva(
   {
     variants: {
       variant: {
-        default: "rounded-capsule bg-fill-regular p-[2px]",
+        default: "rounded-capsule bg-fill-segment p-[2px]",
         line: "gap-1 rounded-none bg-transparent",
         big: "gap-8 rounded-none bg-transparent p-0",
-        secondary: "rounded-capsule bg-fill-regular p-[2px]",
+        secondary: "rounded-capsule bg-fill-segment p-[2px]",
         third: "gap-0 rounded-none bg-transparent p-0",
       },
       size: {

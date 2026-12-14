@@ -17,6 +17,14 @@ function readArgument(prefix: string) {
 const page = globalThis as typeof globalThis & {
   postMessage(message: unknown, targetOrigin: string, transfer: readonly unknown[]): void;
 };
+electron.ipcRenderer.on(
+  "secure-channel-link",
+  (event, data: { request: unknown; link: unknown }) => {
+    page.postMessage({ sigo: "secure-channel-link", request: data.request, link: data.link }, "*", [
+      ...event.ports,
+    ]);
+  },
+);
 electron.ipcRenderer.on("terminal-records-link", (event, link: unknown) => {
   page.postMessage({ sigo: "terminal-records-link", link }, "*", [...event.ports]);
 });
@@ -33,8 +41,18 @@ electron.contextBridge.exposeInMainWorld("desktopWorkbench", {
   // Active Account service origin (null when unset) and this computer's name: used by the renderer when opening other Environments under the Account via Relay (SIGO-167).
   service: typeof serviceOrigin === "string" ? serviceOrigin : null,
   deviceName: readArgument("--sigo-device-name=") ?? null,
-  // macOS windows have no system title bar (hiddenInset); the workbench reserves space for traffic lights and drag region.
-  titleBar: process.platform === "darwin" ? "inset" : "native",
+  // No system title bar on macOS (hiddenInset traffic lights, left) or Windows (page-drawn window controls, right): the workbench reserves that corner and the drag region.
+  titleBar:
+    process.platform === "darwin" ? "inset" : process.platform === "win32" ? "custom" : "native",
+  windowControls: {
+    run: (action: string) => electron.ipcRenderer.send("workbench-window-control", action),
+    maximized: (): Promise<unknown> => electron.ipcRenderer.invoke("workbench-window-maximized"),
+    onMaximizedChange: (listener: (maximized: unknown) => void): (() => void) => {
+      const notify = (_event: unknown, maximized: unknown) => listener(maximized);
+      electron.ipcRenderer.on("window-maximized", notify);
+      return () => electron.ipcRenderer.off("window-maximized", notify);
+    },
+  },
   // App shortcuts are handled by the page; the native menu syncs enabled state and dispatches actions through the Host bridge.
   shortcuts: {
     sync: (snapshot: unknown): Promise<void> =>
@@ -57,6 +75,10 @@ electron.contextBridge.exposeInMainWorld("desktopWorkbench", {
     readText: (): Promise<unknown> => electron.ipcRenderer.invoke("workbench-clipboard-read-text"),
     writeText: (text: string): Promise<void> =>
       electron.ipcRenderer.invoke("workbench-clipboard-write-text", text),
+  },
+  secureChannel: {
+    connect: (request: string): void =>
+      electron.ipcRenderer.send("secure-channel-connect", request),
   },
   // Terminal data channel: request one from the main process; the reply arrives on window as `{sigo: "terminal-records-link"}` (see above).
   terminalRecords: {

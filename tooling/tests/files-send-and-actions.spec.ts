@@ -8,6 +8,7 @@ import {
   type ControlRecord,
 } from "../../contexts/terminals/src/contract.ts";
 import { captureScreen, layoutRpc, startCore } from "./core-fixture.ts";
+import type { TestEnvironmentChannel } from "./environment-client.ts";
 import {
   createDevice,
   environmentRequest,
@@ -175,7 +176,7 @@ async function readScreenKeysForPane(
 async function observeRelayTerminal(
   target: EnvironmentTarget,
   device: TestDevice,
-  session: string,
+  session: TestEnvironmentChannel,
   coreId: string,
   address: string,
 ) {
@@ -685,7 +686,9 @@ test.describe("Files send-to-terminal, drag-to-pane, and path actions (SIGO-431)
       await expect(rowMenu.getByRole("menuitem", { name: "Reveal in Finder" })).toHaveCount(0);
 
       // Click Insert path -> sends exact path to focused terminal without Enter.
-      await rowMenu.getByRole("menuitem", { name: /Insert path/ }).click();
+      const insertPath = rowMenu.getByRole("menuitem", { name: /Insert path/ });
+      await expect(insertPath).toBeEnabled();
+      await insertPath.click();
       await expect(rowMenu).toBeHidden();
       const expectedHex = hexUtf8(rowPath);
       const probeExtra = core.probeExtra;
@@ -741,6 +744,18 @@ test.describe("Files send-to-terminal, drag-to-pane, and path actions (SIGO-431)
         service: null,
         deviceName: "MacBook Pro",
         titleBar: "native",
+        secureChannel: {
+          connect(request: string) {
+            window.postMessage(
+              {
+                sigo: "secure-channel-link",
+                request,
+                link: { kind: "websocket", origin: location.origin },
+              },
+              location.origin,
+            );
+          },
+        },
         shortcuts: {
           sync: async () => {},
           result: async () => {},

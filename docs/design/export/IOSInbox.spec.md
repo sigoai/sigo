@@ -26,7 +26,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| handoff=true / false, pins=none, workspaceItems=false, scroll=top, computerFilter=closed | ios | partial | 0 |
+| handoff=true / false, pins=none, workspaceItems=false, scroll=top, computerFilter=closed | ios | partial | 1 |
 | handoff=true / false, pins=pinned / menu, workspaceItems=false, scroll=top, computerFilter=closed | ios | not-started | 0 |
 | handoff=true / false, pins=none, workspaceItems=true, scroll=top, computerFilter=closed | ios | implemented | 0 |
 | scroll=scrolled | ios | partial | 1 |

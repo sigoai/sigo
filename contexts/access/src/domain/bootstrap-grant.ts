@@ -8,7 +8,7 @@ import {
 } from "@sigo/relay/contract";
 import { z } from "zod";
 
-import type { DeviceProof } from "../contract.ts";
+import type { DeviceKey } from "../contract.ts";
 
 // BootstrapGrant validation rules (ADR-0002): signed by the Service's signing key (Ed25519,
 // published via JWKS), dedicated typ, iss matching the linked Service, sub matching the linked
@@ -71,7 +71,7 @@ export function grantKeyId(grant: string): string | undefined {
 }
 
 /** RFC 7638 thumbprint of the device public key, matched against the grant's `cnf.jkt`. */
-export function deviceKeyThumbprint(key: DeviceProof["key"]): string {
+export function deviceKeyThumbprint(key: DeviceKey): string {
   return createHash("sha256").update(deviceKeyThumbprintInput(key)).digest("base64url");
 }
 
@@ -79,7 +79,7 @@ export function deviceKeyThumbprint(key: DeviceProof["key"]): string {
 export function verifyBootstrapGrant(
   grant: string,
   key: ServiceKey,
-  device: DeviceProof["key"],
+  device: DeviceKey,
   expected: GrantExpectation,
 ): AcceptedGrant | undefined {
   const parts = grant.split(".");

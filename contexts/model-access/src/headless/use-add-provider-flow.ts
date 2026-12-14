@@ -1,15 +1,11 @@
 import { useEffect, useReducer, useRef, useState } from "react";
 
-import { ModelAccessRequestError } from "../client.ts";
 import {
   CODING_PLAN_SETUP,
-  botIdsUsingCredential,
   codingPlanTarget,
-  getModelProvider,
   type CliSubscriptionKind,
   type CodingPlanReadiness,
   type ModelProviderProtocol,
-  type ProviderProbeErrorCode,
 } from "../contract.ts";
 import {
   buildInitialAddProviderFlowState,
@@ -20,12 +16,14 @@ import {
 } from "./add-provider-controller-types.ts";
 import type { AddProviderListRow } from "./add-provider-copy.ts";
 import {
-  addProviderFlowReducer,
-  effectiveCustomModelId,
-  extractCustomEndpointError,
-  extractProviderProbeErrorCode,
-} from "./add-provider-flow.ts";
-import { buildReplacementModelOptions } from "./manage-provider-copy.ts";
+  deriveAddProviderView,
+  submitCustomEndpointFlow,
+  submitDisconnectCredentialFlow,
+  submitProviderKeyFlow,
+  submitRecheckCredentialFlow,
+  type RecheckErrorState,
+} from "./add-provider-flow-actions.ts";
+import { addProviderFlowReducer, extractCustomEndpointError } from "./add-provider-flow.ts";
 
 export type {
   AddProviderBalanceTarget,
@@ -66,21 +64,10 @@ export function useAddProviderFlow(options: UseAddProviderFlowOptions): AddProvi
     onManageCredential,
   } = options;
 
-  const {
-    connectCredential,
-    discoverCustomModels,
-    connectCustomEndpoint,
-    replaceCredential,
-    recheckCredential,
-    disconnectCredential,
-    updateSlots,
-  } = mutations;
+  const { discoverCustomModels, recheckCredential, disconnectCredential, updateSlots } = mutations;
 
   const discoverySeqRef = useRef(0);
-  const [recheckError, setRecheckError] = useState<{
-    readonly credentialId: string;
-    readonly errorCode: ProviderProbeErrorCode;
-  } | null>(null);
+  const [recheckError, setRecheckError] = useState<RecheckErrorState | null>(null);
 
   const [state, dispatch] = useReducer(addProviderFlowReducer, undefined, () =>
     buildInitialAddProviderFlowState({ initialStep, initialProviderId, initialCredentialId }),
@@ -94,39 +81,16 @@ export function useAddProviderFlow(options: UseAddProviderFlowOptions): AddProvi
     );
   }, [open, initialStep, initialProviderId, initialCredentialId, requestKey]);
 
-  const currentCredential =
-    (state.connectedCredential?.id === state.credentialId
-      ? state.connectedCredential
-      : undefined) ??
-    (state.credentialId ? credentials.find((item) => item.id === state.credentialId) : undefined);
-
-  const supportsBalance =
-    currentCredential !== undefined && getModelProvider(currentCredential.provider).supportsBalance;
-
-  const balanceTarget = {
-    credentialId: currentCredential?.id ?? "",
-    enabled: open && state.step === "manage" && supportsBalance && Boolean(currentCredential?.id),
-    supportsBalance,
-  };
-
-  const botNameById = new Map(bots.map((item) => [item.id, item.name]));
-  const usedByBotIds = currentCredential
-    ? botIdsUsingCredential(botModels, currentCredential.id)
-    : [];
-  const usedByBotNames = usedByBotIds.map((id) => botNameById.get(id) ?? id);
-  const replacementOptions = currentCredential
-    ? buildReplacementModelOptions({
-        codingPlans,
-        credentials,
-        excludeCredentialId: currentCredential.id,
-        botModels,
-      })
-    : [];
-
-  const recheckErrorCode =
-    open && state.step === "manage" && recheckError?.credentialId === state.credentialId
-      ? recheckError.errorCode
-      : null;
+  const { balanceTarget, usedByBotNames, replacementOptions, recheckErrorCode } =
+    deriveAddProviderView({
+      open,
+      state,
+      credentials,
+      codingPlans,
+      bots,
+      botModels,
+      recheckError,
+    });
 
   const isBusy = state.step === "verifying" || state.customVerifying;
 
@@ -229,141 +193,6 @@ export function useAddProviderFlow(options: UseAddProviderFlowOptions): AddProvi
     }
   }
 
-  function handleCustomSubmit() {
-    const baseUrl = state.customBaseUrl.trim();
-    const modelId = effectiveCustomModelId(state);
-    if (!baseUrl || !modelId) return;
-    const apiKey = state.customApiKey.trim();
-    dispatch({ type: "custom_submit_start" });
-    connectCustomEndpoint.mutate(
-      {
-        baseUrl,
-        protocol: state.customProtocol,
-        ...(apiKey.length > 0 && { apiKey }),
-        modelId,
-        ...(botId !== undefined && { botId }),
-      },
-      {
-        onSuccess(response) {
-          dispatch({
-            type: "submit_success",
-            credential: response.credential,
-            modelId: response.slots?.brain.modelId ?? modelId,
-          });
-        },
-        onError(error) {
-          const extracted = extractCustomEndpointError(error);
-          dispatch({
-            type: "custom_submit_failure",
-            errorCode: extracted.code,
-            message: extracted.message,
-          });
-        },
-      },
-    );
-  }
-
-  function handleSubmit() {
-    if (!state.providerId) return;
-    const providerId = state.providerId;
-    const apiKey = state.apiKey.trim();
-    const recommendedModel =
-      providerId === "custom" ? undefined : getModelProvider(providerId).recommendedModel;
-    const modelId = state.selectedModelId ?? recommendedModel;
-    dispatch({ type: "submit_start" });
-
-    if (state.mode === "replace" && state.credentialId) {
-      replaceCredential.mutate(
-        {
-          credentialId: state.credentialId,
-          apiKey,
-          ...(modelId !== undefined && modelId.trim().length > 0 && { modelId }),
-        },
-        {
-          onSuccess(response) {
-            setRecheckError(null);
-            dispatch({ type: "submit_success", credential: response.credential });
-          },
-          onError(error) {
-            dispatch({ type: "submit_failure", errorCode: extractProviderProbeErrorCode(error) });
-          },
-        },
-      );
-      return;
-    }
-
-    if (providerId === "custom") return;
-
-    connectCredential.mutate(
-      {
-        provider: providerId,
-        apiKey,
-        ...(modelId !== undefined && { modelId }),
-        ...(botId !== undefined && { botId }),
-      },
-      {
-        onSuccess(response) {
-          dispatch({
-            type: "submit_success",
-            credential: response.credential,
-            modelId: response.slots?.brain.modelId ?? modelId,
-          });
-        },
-        onError(error) {
-          dispatch({ type: "submit_failure", errorCode: extractProviderProbeErrorCode(error) });
-        },
-      },
-    );
-  }
-
-  function handleCheckAgain() {
-    if (!state.credentialId) return;
-    const targetCredentialId = state.credentialId;
-    setRecheckError(null);
-    recheckCredential.mutate(
-      { credentialId: targetCredentialId },
-      {
-        onSuccess(response) {
-          setRecheckError(
-            response.ok
-              ? null
-              : {
-                  credentialId: targetCredentialId,
-                  errorCode: response.errorCode ?? "network_error",
-                },
-          );
-        },
-        onError(error) {
-          setRecheckError({
-            credentialId: targetCredentialId,
-            errorCode: extractProviderProbeErrorCode(error),
-          });
-        },
-      },
-    );
-  }
-
-  function handleConfirmDisconnect() {
-    if (!state.credentialId) return;
-    const replacement = usedByBotNames.length > 0 ? state.replacementTarget : null;
-    disconnectCredential.mutate(
-      {
-        credentialId: state.credentialId,
-        ...(replacement !== null && { replacement }),
-      },
-      {
-        onSuccess: () => onClose(),
-        onError(error) {
-          const message =
-            error instanceof ModelAccessRequestError
-              ? error.message
-              : "Could not disconnect this provider.";
-          dispatch({ type: "disconnect_failure", message });
-        },
-      },
-    );
-  }
-
   function handleChangeConnectedModel(modelId: string) {
     dispatch({ type: "select_model", modelId });
     const cred = state.connectedCredential;
@@ -399,7 +228,14 @@ export function useAddProviderFlow(options: UseAddProviderFlowOptions): AddProvi
       onSwitchProvider: () => dispatch({ type: "switch_to_detected_provider" }),
       onOpenModelPicker: () => dispatch({ type: "open_model_picker" }),
       onSelectModel: (modelId) => dispatch({ type: "select_model", modelId }),
-      onSubmit: handleSubmit,
+      onSubmit: () =>
+        submitProviderKeyFlow({
+          state,
+          botId,
+          mutations,
+          dispatch,
+          onClearRecheckError: () => setRecheckError(null),
+        }),
       onChangeConnectedModel: handleChangeConnectedModel,
       onDone: onClose,
     },
@@ -416,7 +252,7 @@ export function useAddProviderFlow(options: UseAddProviderFlowOptions): AddProvi
       onManualModelChange: (modelId) => dispatch({ type: "set_custom_manual_model_id", modelId }),
       onRefreshModels: () =>
         runCustomDiscovery(state.customBaseUrl, state.customProtocol, state.customApiKey),
-      onSubmit: handleCustomSubmit,
+      onSubmit: () => submitCustomEndpointFlow({ state, botId, mutations, dispatch }),
     },
     manageActions: {
       onOpenDisconnect: () => {
@@ -428,7 +264,12 @@ export function useAddProviderFlow(options: UseAddProviderFlowOptions): AddProvi
           initialReplacement: replacementOptions[0]?.target ?? null,
         });
       },
-      onCheckAgain: handleCheckAgain,
+      onCheckAgain: () =>
+        submitRecheckCredentialFlow({
+          credentialId: state.credentialId,
+          mutations,
+          setRecheckError,
+        }),
       onOpenReplace: () => {
         if (!state.providerId || !state.credentialId) return;
         setRecheckError(null);
@@ -439,7 +280,14 @@ export function useAddProviderFlow(options: UseAddProviderFlowOptions): AddProvi
         });
       },
       onSelectReplacement: (target) => dispatch({ type: "set_replacement_target", target }),
-      onConfirmDisconnect: handleConfirmDisconnect,
+      onConfirmDisconnect: () =>
+        submitDisconnectCredentialFlow({
+          state,
+          usedByBotCount: usedByBotNames.length,
+          mutations,
+          dispatch,
+          onClose,
+        }),
     },
   };
 }

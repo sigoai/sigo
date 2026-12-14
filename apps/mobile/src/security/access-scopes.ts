@@ -1,5 +1,6 @@
 import { AccessRefused } from "@sigo/access/client";
-import { accountSessionCleanup } from "@sigo/accounts/headless";
+import { accountSessionSchema } from "@sigo/accounts/contract";
+import { accountQueryKeys, accountSessionCleanup } from "@sigo/accounts/headless";
 import { botCleanup } from "@sigo/bots/headless";
 import { cloudStatusCleanup } from "@sigo/cloud-environments/headless";
 import type { InboxSnapshotCache } from "@sigo/environment/client";
@@ -30,6 +31,17 @@ import {
 import { terminalInputStorage } from "../storage/terminal-input-storage.ts";
 import { botDrafts, terminalDrafts } from "../terminal-drafts.ts";
 import { terminalHistory } from "../terminal-history.ts";
+
+let snapshotQueries: QueryClient | undefined;
+
+export function mobileSnapshotAccount(origin: string): string | undefined {
+  const session = accountSessionSchema.safeParse(
+    snapshotQueries?.getQueryData(accountQueryKeys.session(origin)),
+  );
+  if (session.success && session.data && session.data.session.expiresAt.getTime() > Date.now())
+    return session.data.user.id;
+  return undefined;
+}
 
 const snapshotKeys = z.record(z.string(), z.string().regex(/^[A-Za-z0-9_-]{43}$/));
 const pending = new Map<string, Promise<unknown>>();
@@ -76,6 +88,7 @@ async function eraseKeys(scope: AccessScopeCleanup, affected: readonly RemoteAcc
     affected.flatMap(({ environmentId }) => legacyKey(environmentId) ?? []),
   );
   const results = await Promise.allSettled([
+    import("../storage/offline-snapshot-db.ts").then((db) => db.eraseMobileOfflineSnapshots(scope)),
     Promise.resolve().then(() => {
       eraseInboxSnapshots(scope);
     }),
@@ -241,5 +254,10 @@ const accessCleanupParticipants = [
 ];
 
 export function bindMobileAccessQueries(client: QueryClient): () => void {
-  return mobileLifecycle.bindQueries(client, accessCleanupParticipants);
+  snapshotQueries = client;
+  const unbind = mobileLifecycle.bindQueries(client, accessCleanupParticipants);
+  return () => {
+    if (snapshotQueries === client) snapshotQueries = undefined;
+    unbind();
+  };
 }

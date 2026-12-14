@@ -109,8 +109,9 @@ test.describe("Bot tasks, Runs, Guardrails, Decision cards, Inbox & Queue (SIGO-
       const homePanelA = pageA.locator('[data-slot="bot-home-panel"]');
       await expect(homePanelA).toBeVisible();
       await homePanelA.getByRole("button", { name: "Bot settings" }).click();
+      await homePanelA.locator('[data-slot="bot-guardrails-toggle"]').click();
       await expect(homePanelA.locator('[data-slot="bot-guardrail-row"]')).toHaveCount(3);
-      await homePanelA.getByRole("button", { name: "Bot settings" }).click();
+      await homePanelA.getByRole("button", { name: "Back to home" }).click();
       await homePanelA.getByRole("button", { name: "Collapse home" }).click();
 
       // 2. Launch BotTask #1 in real isolated herdr-core emitting:

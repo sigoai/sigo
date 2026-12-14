@@ -18,7 +18,7 @@ type Env = ApiEnv & RelayEnv;
 
 export default {
   fetch(request, env, context) {
-    if (isRelayPath(new URL(request.url))) return handleRelayRequest(request, env);
+    if (isRelayPath(new URL(request.url))) return handleRelayRequest(request, env, context);
     const relay: RelayControlPort = createRelayControl(env.ENVIRONMENT_RELAY);
     return handleApiRequest(request, env, relay, {
       waitUntil: (promise) => context.waitUntil(promise),

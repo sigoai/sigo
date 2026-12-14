@@ -1,163 +1,36 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
-import { createRequire } from "node:module";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
+import { installApiProbe } from "./api-probe.ts";
 import { evidenceDir, layoutRpc, startCore } from "./core-fixture.ts";
-import { launchDesktop } from "./desktop-fixture.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 import { waitForScene } from "./scene-fixture.ts";
-
 // SIGO-199: Worktree entry. Sidebar Computer header lists checkouts in the current Space's real repository:
 // checkouts that already have a Space enter the existing Space and terminal without opening a second shell; checkouts without a Space create one at that checkout directory;
 // creating a new Worktree enters its Space directly, and failures can be retried while reusing the already-created Worktree.
 // Expected values come from independent sources: the test creates git repos and Worktrees itself, layout comes from core's plan, and directory, branch, terminal cwd, and Space count are verified against git and the layout document.
 // Defaults to protocol fixture (terminal.run can inject startup failures); real core cases require SIGO_TEST_HC.
-
-const hc = process.env.SIGO_TEST_HC;
-
-// Worktree dialog accessibility: run axe (WCAG 2.x A/AA) on the dialog and check violations only within this scope.
-const axeSource = readFileSync(
-  createRequire(import.meta.url).resolve("axe-core/axe.min.js"),
-  "utf8",
-);
-const AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
-
-type AxeViolation = { id: string; nodes: { target: unknown[] }[] };
-
-async function dialogViolations(page: Page): Promise<AxeViolation[]> {
-  // Workbench page has a CSP that blocks inline scripts; evaluate via runtime execution.
-  await page.evaluate(axeSource);
-  return page.evaluate(async (tags) => {
-    const { axe } = window as unknown as {
-      axe: {
-        run: (context: string, options: unknown) => Promise<{ violations: AxeViolation[] }>;
-      };
-    };
-    const result = await axe.run('[data-slot="dialog-content"]', {
-      runOnly: { type: "tag", values: tags },
-    });
-    return result.violations;
-  }, AXE_TAGS);
-}
-
-type Git = (cwd: string, ...args: string[]) => string;
-
-function gitRunner(root: string): Git {
-  const env = {
-    PATH: process.env.PATH ?? "",
-    HOME: root,
-    GIT_CONFIG_NOSYSTEM: "1",
-    GIT_AUTHOR_NAME: "t",
-    GIT_AUTHOR_EMAIL: "t@example.com",
-    GIT_COMMITTER_NAME: "t",
-    GIT_COMMITTER_EMAIL: "t@example.com",
-  };
-  return (cwd, ...args) => execFileSync("git", args, { env, cwd, encoding: "utf8", stdio: "pipe" });
-}
-
-/** Main checkout `<root>/sigo` with a linked Worktree `sigo-feat` (feat/x) and a `sigo-idle` without a Space. */
-function repository(root: string, git: Git) {
-  const repo = join(root, "sigo");
-  git(root, "init", "-q", "-b", "main", repo);
-  git(repo, "commit", "-q", "--allow-empty", "-m", "first");
-  git(repo, "worktree", "add", "-q", "-b", "feat/x", join(root, "sigo-feat"));
-  git(repo, "worktree", "add", "-q", "-b", "idle", join(root, "sigo-idle"));
-  return {
-    repo,
-    feat: join(root, "sigo-feat"),
-    idle: join(root, "sigo-idle"),
-    target: (name: string) => join(root, "sigo.worktrees", name),
-  };
-}
-
-/** One Space; when given multiple terminals, each gets one Tab with the first Tab named Main. */
-function space(id: string, name: string, terminals: string | readonly string[], folder: string) {
-  const list = typeof terminals === "string" ? [terminals] : terminals;
-  return {
-    id,
-    name,
-    folder,
-    tabs: list.map((terminal, index) => ({
-      id: `tb-${id}-${index}`,
-      name: index === 0 ? "Main" : `Tab ${index + 1}`,
-      root: {
-        type: "row",
-        id: `tb-${id}-${index}`,
-        children: [{ id: `p-${id}-${index}`, type: "block", content: { terminal } }],
-      },
-    })),
-  };
-}
-
-async function writeSpaces(socket: string, spaces: object[]) {
-  const reply = await layoutRpc(socket, "doc.set", { version: 0, value: { spaces } });
-  expect(reply.result).toEqual({ version: 1 });
-}
-
-async function readSpaces(socket: string) {
-  return (
-    (await layoutRpc(socket, "doc.get")).result as {
-      value: {
-        spaces: { id: string; folder?: string; tabs: { id: string; root: unknown }[] }[];
-      };
-    }
-  ).value.spaces;
-}
-
-function coreCliEnv(root: string, socket: string) {
-  return {
-    PATH: process.env.PATH ?? "",
-    HOME: root,
-    HC_SOCKET: socket,
-    XDG_RUNTIME_DIR: root,
-    XDG_CONFIG_HOME: root,
-    XDG_STATE_HOME: root,
-    XDG_DATA_HOME: root,
-    XDG_CACHE_HOME: root,
-  };
-}
-
-/** Verify terminal count and cwd in real core mode; fixture mode uses `core.runs`. */
-function terminalCount(root: string, socket: string): number {
-  return (
-    JSON.parse(
-      execFileSync(hc!, ["ls", "--json"], {
-        env: coreCliEnv(root, socket),
-        cwd: root,
-        encoding: "utf8",
-      }),
-    ) as { terminals: unknown[] }
-  ).terminals.length;
-}
-
-function terminalFacts(root: string, socket: string, address: string) {
-  return JSON.parse(
-    execFileSync(hc!, ["get", address, "--json"], {
-      env: coreCliEnv(root, socket),
-      cwd: root,
-      encoding: "utf8",
-    }),
-  ) as { state: string; cwd?: string; labels?: Record<string, string> };
-}
-
-const groupOf = (page: Page) => page.locator('[data-slot="computer-spaces"]');
-const rows = (page: Page) => page.locator('[data-slot="space-row"]');
-const row = (page: Page, id: string) =>
-  page.locator(`[data-slot="space-row"][data-space-id="${id}"]`);
-
-/** Open the Worktree entry from the group header. */
-async function openWorktrees(page: Page) {
-  await groupOf(page).getByRole("button", { name: "Open or create worktree" }).click();
-  return page.getByRole("dialog", { name: "Worktrees" });
-}
-
-/** A checkout button in the dialog (by path). */
-const choice = (dialog: ReturnType<Page["getByRole"]>, path: string) =>
-  dialog.locator(`[data-slot="worktree-choice"][data-worktree-path="${path}"]`);
+import {
+  choice,
+  dialogViolations,
+  createMenuButton,
+  gitRunner,
+  hc,
+  openHeaderWorktree,
+  openWorktrees,
+  readSpaces,
+  repository,
+  row,
+  rows,
+  space,
+  terminalCount,
+  terminalFacts,
+  writeSpaces,
+} from "./worktree-entry-fixture.ts";
 
 test("工作树入口：已有 Space 直接进入不开 shell，没有 Space 的检出以该目录新建并归组", async ({
   page,
@@ -600,23 +473,6 @@ test.describe("真实 core", () => {
   });
 });
 
-const createMenuButton = (page: Page) => page.getByRole("button", { name: "Create", exact: true });
-
-async function openHeaderWorktree(page: Page, action: "New worktree" | "Open worktree") {
-  await createMenuButton(page).focus();
-  await page.keyboard.press("Enter");
-  const menu = page.getByRole("menu");
-  const item = menu.getByRole("menuitem", { name: action });
-  await expect(item).not.toContainText("Checking Git");
-  await expect(item).toBeEnabled();
-  await page.keyboard.press("End");
-  await expect(menu.getByRole("menuitem", { name: "Open worktree" })).toBeFocused();
-  if (action === "New worktree") await page.keyboard.press("ArrowUp");
-  await expect(item).toBeFocused();
-  await page.keyboard.press("Enter");
-  return page.getByRole("dialog", { name: action });
-}
-
 for (const lostReceipt of [false, true]) {
   const failure = lostReceipt ? "a lost shell receipt" : "a shell failure";
   test(`Header worktree creation reuses the checkout after ${failure}`, async ({ page }) => {
@@ -857,14 +713,7 @@ test("Header worktree entry rejects replaced checkouts and converges across clie
       { name: "plain-shell", cwd: root },
     ],
   });
-  let held = () => {};
-  const replyHeld = new Promise<void>((resolve) => {
-    held = resolve;
-  });
-  let release = () => {};
-  const releaseReply = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const probe = await installApiProbe(page);
   let local: LocalEnvironment | undefined;
   try {
     await writeSpaces(socket, [
@@ -923,79 +772,24 @@ test("Header worktree entry rejects replaced checkouts and converges across clie
     const branch = create.getByRole("textbox", { name: "Branch name" });
     await branch.fill("idle");
     await expect(create.getByRole("button", { name: "Open worktree" })).toBeEnabled();
-    await page.route("**/api/worktrees/enter", async (route) => {
-      const response = await route.fetch();
-      held();
-      await releaseReply;
-      await route.fulfill({ response });
-    });
+    await probe.holdReply("/api/worktrees/enter");
     await Promise.all([branch.press("Enter"), openFilter.press("Enter")]);
-    await replyHeld;
+    await expect.poll(probe.held).toBe(1);
     await expect(open).toHaveCount(0);
     const idleSpace = (await readSpaces(socket)).find(({ folder }) => folder === repo.idle);
     expect(idleSpace).toBeDefined();
     await expect(row(other, idleSpace!.id)).toHaveAttribute("aria-pressed", "true");
     await page.keyboard.press("Escape");
     await row(page, "sp-plain").click();
-    release();
+    await probe.release();
     await expect(row(page, "sp-plain")).toHaveAttribute("aria-pressed", "true");
     expect(core.runs).toHaveLength(1);
     expect((await readSpaces(socket)).filter(({ folder }) => folder === repo.idle)).toHaveLength(1);
     await other.close();
   } finally {
-    release();
+    await probe.release();
     try {
       await local?.dispose();
-    } finally {
-      try {
-        await core.stop();
-      } finally {
-        rmSync(root, { recursive: true, force: true });
-      }
-    }
-  }
-});
-
-test("Desktop opens a worktree from the header Create menu @desktop", async () => {
-  test.skip(
-    !hc || process.env.SIGO_TEST_DESKTOP !== "1",
-    "Requires Electron and an isolated real core.",
-  );
-  test.setTimeout(90_000);
-  const root = realpathSync(mkdtempSync("/tmp/scwd-"));
-  const git = gitRunner(root);
-  const repo = repository(root, git);
-  const coreRoot = join(root, "core");
-  const socket = join(coreRoot, "herdr-core", "default.sock");
-  const core = await startCore(coreRoot, "desktop-worktree", socket, {
-    extraTerminals: [{ name: "main-shell", cwd: repo.repo }],
-  });
-  let app: Awaited<ReturnType<typeof launchDesktop>> | undefined;
-  try {
-    const [main] = core.extraAddresses;
-    expect(main).toBeTruthy();
-    await writeSpaces(socket, [space("sp-main", "sigo", main!, repo.repo)]);
-    const before = terminalCount(root, socket);
-    app = await launchDesktop(coreRoot, undefined, { env: { HC_SOCKET: socket } });
-    const page = await app.firstWindow();
-    await expect(row(page, "sp-main")).toHaveAttribute("aria-pressed", "true");
-    const dialog = await openHeaderWorktree(page, "Open worktree");
-    const filter = dialog.getByRole("combobox", { name: "Filter worktrees" });
-    await expect(filter).toBeFocused();
-    await filter.fill("idle");
-    await expect(dialog.getByRole("option")).toContainText(repo.idle);
-    await filter.press("Enter");
-    await expect(dialog).toHaveCount(0);
-    const idleSpace = (await readSpaces(socket)).find(({ folder }) => folder === repo.idle);
-    expect(idleSpace?.tabs).toHaveLength(1);
-    await expect(row(page, idleSpace!.id)).toHaveAttribute("aria-pressed", "true");
-    expect(terminalCount(root, socket)).toBe(before + 1);
-    const address = JSON.stringify(idleSpace?.tabs).match(/"terminal":"([^"]+)"/)?.[1];
-    expect(terminalFacts(root, socket, address!)).toMatchObject({ cwd: repo.idle, state: "live" });
-    await page.screenshot({ path: join(evidenceDir("SIGO-443"), "compact-desktop-opened.png") });
-  } finally {
-    try {
-      await app?.close();
     } finally {
       try {
         await core.stop();

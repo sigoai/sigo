@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { describe, expect, onTestFinished, test, vi } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import { ChatThread, type ChatEntry } from "./chat-thread.tsx";
 
@@ -286,7 +286,53 @@ describe("ChatThread", () => {
     expect(
       within(screen.getByRole("region", { name: "Conversation" })).getByText("start here"),
     ).toBeInTheDocument();
-    expect(screen.queryByText("No conversation yet")).toBeNull();
+    expect(screen.queryByText("What should we work on?")).toBeNull();
+  });
+
+  test("an empty conversation names the agent and where it runs, and its pills open the composer's menus", async () => {
+    const listCommands = vi.fn(async () => [{ name: "review", description: "Review changes" }]);
+    const searchFiles = vi.fn(async () => [{ mention: "README.md", name: "README.md", dir: "" }]);
+    render(
+      <ChatThread
+        entries={[]}
+        status="notStarted"
+        agent="claude"
+        where="~/sigo · main"
+        composer={{ agentName: "Claude Code", listCommands, searchFiles }}
+        onSend={() => Promise.resolve(true)}
+        onKey={vi.fn()}
+        onTerminal={vi.fn()}
+      />,
+    );
+    const intro = screen.getByRole("status", { name: "What should we work on?" });
+    expect(intro).toHaveTextContent("Claude Code in this terminal · ~/sigo · main");
+    expect(intro.querySelector('[data-agent="claude"]')).not.toBeNull();
+    const input = screen.getByRole("textbox", { name: "Message Claude Code" });
+    fireEvent.click(screen.getByRole("button", { name: "Commands and skills" }));
+    expect(input).toHaveValue("/");
+    expect(input).toHaveFocus();
+    await vi.waitFor(() => expect(listCommands).toHaveBeenCalled());
+    fireEvent.change(input, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Files and folders" }));
+    expect(input).toHaveValue("@");
+    expect(input).toHaveFocus();
+    await vi.waitFor(() => expect(searchFiles).toHaveBeenCalledWith("", expect.anything()));
+  });
+
+  test("an empty conversation offers no pill for a menu the composer lacks", () => {
+    render(
+      <ChatThread
+        entries={[]}
+        status="notStarted"
+        onSend={() => Promise.resolve(true)}
+        onKey={vi.fn()}
+        onTerminal={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("status", { name: "What should we work on?" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Commands and skills|Files and folders/ }),
+    ).toBeNull();
   });
 
   test("Stop before the answer takes the message out of the stream and back into the field", async () => {
@@ -607,16 +653,7 @@ describe("ChatThread", () => {
     expect(done.textContent).toContain("Board and code match.");
   });
 
-  test("points a finished background subagent to its notice, which previews the result", () => {
-    // jsdom has no scrollIntoView; define it for this test only.
-    const scrollIntoView = vi.fn();
-    Object.defineProperty(Element.prototype, "scrollIntoView", {
-      value: scrollIntoView,
-      configurable: true,
-    });
-    onTestFinished(() => {
-      Reflect.deleteProperty(Element.prototype, "scrollIntoView");
-    });
+  test("draws a background subagent as one row where it started, opening to what it did (decision 0136)", () => {
     renderThread({
       entries: [
         {
@@ -626,32 +663,27 @@ describe("ChatThread", () => {
             type: "Review",
             task: "Check ChatThread",
             meta: "Background · 6 tools · 1 m 12 s",
-            status: "done",
+            status: "running",
             background: true,
-            finished: { time: "12:48", notice: "f1" },
-            tools: [],
-            result: "Board and code match.",
+            activity: { verb: "Read", subject: "chat-thread.tsx" },
+            tools: [
+              { id: "n1", label: "Read", summary: "chat-thread.tsx · 40 lines", status: "done" },
+            ],
           },
-        },
-        {
-          kind: "notice",
-          id: "f1",
-          text: "Review finished",
-          detail: "in the background, 1 m 12 s",
-          preview: "Board and code match.",
-          tone: "done",
-          time: "12:48",
         },
       ],
     });
-    const group = screen.getByRole("region", { name: "Background subagent Review, done" });
-    expect(group.textContent).toContain("Finished at 12:48 · Result below");
-    const notice = screen.getByRole("region", { name: "Review finished" });
-    expect(notice.textContent).toContain("Review finished · in the background, 1 m 12 s");
-    expect(notice.textContent).toContain("Board and code match.");
-    fireEvent.click(screen.getByRole("button", { name: "Result below" }));
-    expect(scrollIntoView).toHaveBeenCalledTimes(1);
-    expect(scrollIntoView.mock.contexts[0]).toBe(notice);
+    const stream = screen.getByRole("region", { name: "Conversation" });
+    // No live card: the latest action and the counts are the strip's.
+    expect(within(stream).queryByRole("region", { name: /subagent/i })).toBeNull();
+    expect(within(stream).queryByText("Read chat-thread.tsx")).toBeNull();
+    const row = within(stream).getByRole("button", {
+      name: "Started in background Review · Check ChatThread, running",
+    });
+    expect(row).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(row);
+    expect(within(stream).getByText("chat-thread.tsx · 40 lines")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Background work" })).toBeInTheDocument();
   });
 
   test("draws a command in monospace with what it printed", () => {

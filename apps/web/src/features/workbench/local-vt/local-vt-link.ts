@@ -26,10 +26,11 @@ import type {
 } from "../terminal-session-types.ts";
 import { exposeTerminalScreenHooks, registerTerminalScreen } from "../terminal-test-hooks.ts";
 import type { AttachTerminalViewport } from "../terminal-viewport.ts";
-import { localChannel, type LocalChannel, type RecordLinkSource } from "./local-channel.ts";
+import { localChannel, type RecordLinkSource } from "./local-channel.ts";
 import { LocalVtAttention } from "./local-vt-attention.ts";
 import { LocalVtInput } from "./local-vt-input.ts";
 import { LocalVtStream } from "./local-vt-stream.ts";
+import { viewerColors } from "./local-vt-view.ts";
 import type { RemoteMountPolicy } from "./remote-mounts.ts";
 
 export interface LocalVtPorts {
@@ -41,6 +42,7 @@ export interface LocalVtPorts {
   readonly peek?: PeekSessionPolicy;
   readonly signal: AbortSignal;
   readonly reference: TerminalReference;
+  readonly link: RecordLinkSource;
   readonly fileLinks?: TerminalFileAction | undefined;
   readonly viewport: () => HTMLDivElement | null;
   readonly host: () => HTMLDivElement | null;
@@ -70,8 +72,6 @@ export interface LocalVtPorts {
 
 export interface RemoteVtPorts {
   readonly policy: RemoteMountPolicy;
-  /** Transport material for this environment (called once per channel open). */
-  readonly link: RecordLinkSource;
   readonly revoked?: () => void;
 }
 
@@ -84,7 +84,7 @@ export async function observeLocalVt(
   exposeTerminalScreenHooks();
   const channel = await localChannel();
   if (ports.signal.aborted) return () => renderer.dispose();
-  if (ports.remote) routeRemote(channel, ports.reference.environmentId, ports.remote.link);
+  channel.route(ports.reference.environmentId, ports.link);
   const stream = new LocalVtStream({ element, renderer, channel, ports });
   const attention = new LocalVtAttention({
     ...ports,
@@ -139,6 +139,7 @@ export async function observeLocalVt(
       // A newly mounted viewport may complete a held attention claim.
       attention.resized();
     },
+    colorsChanged: () => stream.mount?.setColors(viewerColors(ports.viewport())),
     cellChanged() {
       // Pane size did not change, so ResizeObserver will not fire: stage relayouts with the new cell size (followLayout provides grid), or the terminal re-measures its viewport if the stage is unavailable.
       if (ports.stage) ports.stage.relayout();
@@ -250,17 +251,4 @@ function listenForAttention(
       document.removeEventListener("visibilitychange", onVisibility);
     },
   };
-}
-
-/** Register transport source for a remote environment (once per environment). */
-const routedComputers = new WeakMap<LocalChannel, Set<string>>();
-function routeRemote(channel: LocalChannel, environmentId: string, link: RecordLinkSource) {
-  let routed = routedComputers.get(channel);
-  if (!routed) {
-    routed = new Set();
-    routedComputers.set(channel, routed);
-  }
-  if (routed.has(environmentId)) return;
-  routed.add(environmentId);
-  channel.route(environmentId, link);
 }

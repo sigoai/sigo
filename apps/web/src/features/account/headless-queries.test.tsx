@@ -1,3 +1,5 @@
+import { createECDH, generateKeyPairSync, randomUUID, sign, webcrypto } from "node:crypto";
+
 import { ownerDevicesQueryOptions, useOwnerDeviceAction } from "@sigo/access/headless";
 import { AccountApi, AccountSessionExpired } from "@sigo/accounts/client";
 import {
@@ -183,6 +185,80 @@ describe("Account, Access, and Cloud query policy", () => {
       environments: [],
     });
     expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  test("directory refresh verifies certificates and keeps a newer certificate across out-of-order responses", async () => {
+    vi.stubGlobal("crypto", webcrypto);
+    const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+    const pinJwk = publicKey.export({ format: "jwk" });
+    const identityPin = Buffer.concat([
+      Buffer.of(4),
+      Buffer.from(pinJwk.x ?? "", "base64url"),
+      Buffer.from(pinJwk.y ?? "", "base64url"),
+    ]).toString("base64url");
+    const environmentId = randomUUID();
+    const now = Date.now();
+    const certificate = (notAfter: number, signer = privateKey) => {
+      const publicKey = createECDH("prime256v1").generateKeys().toString("base64url");
+      const signature = sign(
+        "sha256",
+        Buffer.from(
+          `Sigo channel key certificate\0${environmentId}\u00002\0${publicKey}\0${notAfter}`,
+        ),
+        { key: signer, dsaEncoding: "ieee-p1363" },
+      ).toString("base64url");
+      return { environmentId, protocolVersion: 2, publicKey, notAfter, signature };
+    };
+    const old = certificate(now + 30_000);
+    const current = certificate(now + 60_000);
+    const wrongSigner = certificate(
+      now + 90_000,
+      generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey,
+    );
+    const expired = certificate(now - 1);
+    const generation = randomUUID();
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockImplementationOnce(() => directory(wrongSigner))
+        .mockImplementationOnce(() => directory(current))
+        .mockImplementationOnce(() => directory(wrongSigner))
+        .mockImplementationOnce(() => directory(old))
+        .mockImplementationOnce(() => directory(expired)),
+    );
+    function directory(channelKeyCertificate: ReturnType<typeof certificate>) {
+      return Response.json({
+        quota: 3,
+        environments: [
+          {
+            id: environmentId,
+            name: "Studio",
+            publicKey: identityPin,
+            generation,
+            linkedAt: new Date(now),
+            online: true,
+            latencyMs: null,
+            lastSeenAt: null,
+            channelKeyCertificate,
+          },
+        ],
+      });
+    }
+    const client = queryClient();
+    const api = new AccountApi(new URL(service), { bearer: () => "test-session" });
+    const options = {
+      ...accountEnvironmentsQueryOptions(service, (signal) => api.readEnvironments(signal)),
+      staleTime: 0,
+    };
+    const read = async () =>
+      (await client.fetchQuery(options)).environments[0]?.channelKeyCertificate;
+    await expect(read()).resolves.toBeUndefined();
+    await expect(read()).resolves.toEqual(current);
+    await expect(read()).resolves.toEqual(current);
+    await expect(read()).resolves.toEqual(current);
+    await resetServiceAccountQueries(client, service);
+    await expect(read()).resolves.toBeUndefined();
   });
 
   test("refreshing an expired Account session does not replay its rejected directory read", async () => {

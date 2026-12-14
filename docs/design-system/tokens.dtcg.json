@@ -1013,12 +1013,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            1,
-            1,
-            1
+            0,
+            0,
+            0
           ],
-          "alpha": 0.05,
-          "hex": "#ffffff"
+          "alpha": 0.22,
+          "hex": "#000000"
         },
         "$description": "Neutral track of a segmented control and neutral notice strips on cards (pane-card layout)."
       },
@@ -1026,12 +1026,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.1647,
-            0.1647,
-            0.1961
+            0.2118,
+            0.2118,
+            0.2431
           ],
           "alpha": 1,
-          "hex": "#2a2a32"
+          "hex": "#36363e"
         },
         "$description": "Flat selected thumb of any segmented control or capsule tab track (tab bar, Terminal | Chat, settings segments); never paired with a shadow (decision 0059)."
       },
@@ -1042,6 +1042,19 @@
       "surface-float": {
         "$value": "{web-dark.color.surface-popover}",
         "$description": "Opaque surface for controls floating above content. Web aliases surface-popover."
+      },
+      "surface-group": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.1686,
+            0.1686,
+            0.1922
+          ],
+          "alpha": 1,
+          "hex": "#2b2b31"
+        },
+        "$description": "Grouped settings section inside a surface-card panel (Bot settings, Settings pages): light is a white card above the off-white panel, dark is one step lighter than the card."
       },
       "fg-disabled": {
         "$value": "{web-dark.color.fg-muted}",
@@ -1620,12 +1633,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.9098,
-            0.9098,
-            0.9216
+            0.9373,
+            0.9373,
+            0.9412
           ],
           "alpha": 1,
-          "hex": "#e8e8eb"
+          "hex": "#efeff0"
         },
         "$description": "Window ground of the pane-card layout: sidebar, tab bar, status bar and the gaps between cards sit directly on it."
       },
@@ -1646,12 +1659,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            1,
-            1,
-            1
+            0.9765,
+            0.9765,
+            0.9804
           ],
           "alpha": 1,
-          "hex": "#ffffff"
+          "hex": "#f9f9fa"
         },
         "$description": "Raised panels and grouped sections (web --surface, iOS card, Android surface-container)."
       },
@@ -1659,12 +1672,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.9843,
-            0.9843,
-            0.9882
+            0.9569,
+            0.9569,
+            0.9608
           ],
           "alpha": 1,
-          "hex": "#fbfbfc"
+          "hex": "#f4f4f5"
         },
         "$description": "Unfocused pane card surface. Focus is the brighter card surface plus the lift shadow; content never dims."
       },
@@ -1732,12 +1745,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.3216,
-            0.3216,
-            0.3569
+            0.2353,
+            0.2549,
+            0.2863
           ],
           "alpha": 1,
-          "hex": "#52525b"
+          "hex": "#3c4149"
         },
         "$description": "Secondary text: labels, column headers, timestamps."
       },
@@ -2018,7 +2031,16 @@
         "$description": "Text on a danger fill."
       },
       "fg-diff-added": {
-        "$value": "{web-light.color.status-done}",
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.0784,
+            0.4784,
+            0.2275
+          ],
+          "alpha": 1,
+          "hex": "#147a3a"
+        },
         "$description": "Added lines and the +N count in the read-only changes view (decision 0038). Follows the done green, but means added lines rather than Done."
       },
       "fill-diff-added": {
@@ -2035,7 +2057,16 @@
         "$description": "Tint behind an added line in a unified diff."
       },
       "fg-diff-removed": {
-        "$value": "{web-light.color.danger}",
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.8039,
+            0.1373,
+            0.1373
+          ],
+          "alpha": 1,
+          "hex": "#cd2323"
+        },
         "$description": "Removed lines and the −N count in the read-only changes view. Follows danger, but a removed line is not an error."
       },
       "fill-diff-removed": {
@@ -2617,6 +2648,19 @@
         "$value": "{web-light.color.surface-popover}",
         "$description": "Opaque surface for controls floating above content. Web aliases surface-popover."
       },
+      "surface-group": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            1,
+            1,
+            1
+          ],
+          "alpha": 1,
+          "hex": "#ffffff"
+        },
+        "$description": "Grouped settings section inside a surface-card panel (Bot settings, Settings pages): light is a white card above the off-white panel, dark is one step lighter than the card."
+      },
       "fg-disabled": {
         "$value": "{web-light.color.fg-muted}",
         "$description": "Label of a disabled control whose fill is fill-regular: only the fill dims, never the text."
@@ -3014,7 +3058,7 @@
                 0,
                 0
               ],
-              "alpha": 0.06,
+              "alpha": 0.08,
               "hex": "#000000"
             },
             "offsetX": {
@@ -3165,6 +3209,7 @@
           "fg-on-popover": "UI surface does not exist on mobile (desktop-only)",
           "surface-vibrancy": "UI surface does not exist on mobile (desktop-only)",
           "fill-hover": "UI surface does not exist on mobile (desktop-only)",
+          "surface-group": "UI surface does not exist on mobile (desktop-only)",
           "elevation-card-hover": "No pointer hover on mobile",
           "elevation-sidebar": "iPad sidebar sits flush against the edge and does not float"
         }
@@ -4203,12 +4248,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            1,
-            1,
-            1
+            0,
+            0,
+            0
           ],
-          "alpha": 0.05,
-          "hex": "#ffffff"
+          "alpha": 0.22,
+          "hex": "#000000"
         },
         "$description": "Neutral track of a segmented control and neutral notice strips on cards (pane-card layout)."
       },
@@ -4216,12 +4261,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.1647,
-            0.1647,
-            0.1961
+            0.2118,
+            0.2118,
+            0.2431
           ],
           "alpha": 1,
-          "hex": "#2a2a32"
+          "hex": "#36363e"
         },
         "$description": "Flat selected thumb of any segmented control or capsule tab track (tab bar, Terminal | Chat, settings segments); never paired with a shadow (decision 0059)."
       },
@@ -4617,6 +4662,7 @@
           "fg-on-popover": "UI surface does not exist on mobile (desktop-only)",
           "surface-vibrancy": "UI surface does not exist on mobile (desktop-only)",
           "fill-hover": "UI surface does not exist on mobile (desktop-only)",
+          "surface-group": "UI surface does not exist on mobile (desktop-only)",
           "elevation-card-hover": "No pointer hover on mobile",
           "elevation-sidebar": "iPad sidebar sits flush against the edge and does not float"
         }
@@ -4654,12 +4700,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.9098,
-            0.9098,
-            0.9216
+            0.9373,
+            0.9373,
+            0.9412
           ],
           "alpha": 1,
-          "hex": "#e8e8eb"
+          "hex": "#efeff0"
         },
         "$description": "Window ground of the pane-card layout: sidebar, tab bar, status bar and the gaps between cards sit directly on it."
       },
@@ -4693,12 +4739,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.9843,
-            0.9843,
-            0.9882
+            0.9569,
+            0.9569,
+            0.9608
           ],
           "alpha": 1,
-          "hex": "#fbfbfc"
+          "hex": "#f4f4f5"
         },
         "$description": "Unfocused pane card surface. Focus is the brighter card surface plus the lift shadow; content never dims."
       },
@@ -6021,7 +6067,7 @@
                 0,
                 0
               ],
-              "alpha": 0.06,
+              "alpha": 0.08,
               "hex": "#000000"
             },
             "offsetX": {
@@ -6094,6 +6140,7 @@
           "surface-glass": "Surface does not exist on Android boards; M3 uses surface-container / state layers",
           "line-glass": "Surface does not exist on Android boards; M3 uses surface-container / state layers",
           "line-glass-highlight": "Surface does not exist on Android boards; M3 uses surface-container / state layers",
+          "surface-group": "UI surface does not exist on mobile (desktop-only)",
           "elevation-card-hover": "No pointer hover on mobile",
           "elevation-sidebar": "Android has no floating sidebar",
           "elevation-floating": "Android tab bar is docked to the bottom (M3 NavigationBar), not floating"
@@ -7037,12 +7084,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            1,
-            1,
-            1
+            0,
+            0,
+            0
           ],
-          "alpha": 0.05,
-          "hex": "#ffffff"
+          "alpha": 0.22,
+          "hex": "#000000"
         },
         "$description": "Neutral track of a segmented control and neutral notice strips on cards (pane-card layout)."
       },
@@ -7050,12 +7097,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.1647,
-            0.1647,
-            0.1961
+            0.2118,
+            0.2118,
+            0.2431
           ],
           "alpha": 1,
-          "hex": "#2a2a32"
+          "hex": "#36363e"
         },
         "$description": "Flat selected thumb of any segmented control or capsule tab track (tab bar, Terminal | Chat, settings segments); never paired with a shadow (decision 0059)."
       },
@@ -7415,6 +7462,7 @@
           "surface-glass": "Surface does not exist on Android boards; M3 uses surface-container / state layers",
           "line-glass": "Surface does not exist on Android boards; M3 uses surface-container / state layers",
           "line-glass-highlight": "Surface does not exist on Android boards; M3 uses surface-container / state layers",
+          "surface-group": "UI surface does not exist on mobile (desktop-only)",
           "elevation-card-hover": "No pointer hover on mobile",
           "elevation-sidebar": "Android has no floating sidebar",
           "elevation-floating": "Android tab bar is docked to the bottom (M3 NavigationBar), not floating"
@@ -7444,12 +7492,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.9098,
-            0.9098,
-            0.9216
+            0.9373,
+            0.9373,
+            0.9412
           ],
           "alpha": 1,
-          "hex": "#e8e8eb"
+          "hex": "#efeff0"
         },
         "$description": "Window ground of the pane-card layout: sidebar, tab bar, status bar and the gaps between cards sit directly on it."
       },
@@ -7483,12 +7531,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.9843,
-            0.9843,
-            0.9882
+            0.9569,
+            0.9569,
+            0.9608
           ],
           "alpha": 1,
-          "hex": "#fbfbfc"
+          "hex": "#f4f4f5"
         },
         "$description": "Unfocused pane card surface. Focus is the brighter card surface plus the lift shadow; content never dims."
       },
@@ -8724,7 +8772,7 @@
                 0,
                 0
               ],
-              "alpha": 0.06,
+              "alpha": 0.08,
               "hex": "#000000"
             },
             "offsetX": {

@@ -3,7 +3,7 @@
 # Desktop · Workbench · Scratch terminal (ScratchTerminal)
 
 - Source: [ScratchTerminal.dc.html](../ScratchTerminal.dc.html)
-- Source hash: `sha256:411d9580d429d376`
+- Source hash: `sha256:725fbf5639d0263b`
 - Page title: Sigo Workbench · Scratch terminal
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -59,7 +59,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - component **DeskShell**
 - button aria-label=“{{entry.label}}” aria-pressed=“{{entry.pressed}}” type=“button” title=“{{entry.title}}”
   - svg
-  - kbd “⌃`”
+  - “Scratch”
 - if `{{hasFilePeek}}`
   - section role=“dialog” aria-label=“orders.ts peek” aria-modal=“false”
     - header
@@ -99,7 +99,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Template
 
-- “⌃`”
+- “Scratch”
 - “orders.ts peek”
 - “orders.ts”
 - “src/api/orders.ts”
@@ -110,7 +110,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Scratch · {{root}}”
 - “Resize Scratch”
 - “Drag to resize”
-- “Scratch”
 - “· {{root}}”
 - “⌘↵”
 - “{{zoomLabel}} ⌘⇧↵”
@@ -125,7 +124,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Computer offline”
 - “Hide Scratch ⌃`”
 - “Scratch ⌃`”
-- “Disabled while the computer is offline. The tooltip reads Computer offline; the tab strip shows no text label.”
+- “Disabled while the computer is offline. The tooltip reads Computer offline; the Scratch label stays.”
 - “Toggle the Scratch terminal of this Files root”
 - “~/repos/”
 - “git status -sb”

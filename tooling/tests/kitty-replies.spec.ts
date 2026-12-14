@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { expect, test, type Page } from "@playwright/test";
 
@@ -17,10 +18,12 @@ import { startLocalEnvironment, type LocalEnvironment } from "./local-environmen
 // isolated core only while this client holds the terminal. The probe asks what `kitten icat` asks first (kitty support query and
 // CSI 14 t window pixels) and counts the answers the program actually receives, so a lost answer shows as 0 and a duplicate as 2.
 // With kitty installed, real `kitten icat` detects support through those answers and draws an image that follows its text.
+// The holder's default colors reach core the same way (FACTS), so core answers OSC 11 with what the pane draws.
 
 test.setTimeout(240_000);
 
 const hc = process.env.SIGO_TEST_HC;
+const colorProbe = fileURLToPath(new URL("./color-probe.py", import.meta.url));
 
 /** Lines on screen that are a probe result, in order. */
 async function results(screen: () => Promise<string>) {
@@ -129,6 +132,29 @@ test("a held terminal answers kitty queries exactly once with window pixels from
     ]);
     await second.screenshot({ path: join(evidenceDir("SIGO-353"), "kitty-probe-handoff.png") });
     await second.close();
+  } finally {
+    await scene.dispose();
+  }
+});
+
+test("core answers OSC 11 with the holder's focused card surface and tells a mode-2031 program when the theme switches", async ({
+  page,
+}) => {
+  test.skip(!hc, "needs SIGO_TEST_HC: color answers come from a real core");
+  const scene = await setUp("color-replies");
+  try {
+    // Follow-system theme: the emulated scheme switches it.
+    await page.emulateMedia({ colorScheme: "dark" });
+    await scene.local.signIn(page);
+    const screen = await openShell(page, scene.local);
+    await type(page, `python3 -u ${colorProbe} 20`);
+    // Dark `--surface-card` (#1D1D23), as Codex reads it before drawing its message blocks.
+    await expect.poll(screen).toContain("color-bg=rgb:1d1d/1d1d/2323");
+    await page.emulateMedia({ colorScheme: "light" });
+    // Light `--surface-card` (#F9F9FA) after core's 997 push.
+    await expect
+      .poll(screen, { timeout: 15_000 })
+      .toMatch(/color-push=2\s+color-bg=rgb:f9f9\/f9f9\/fafa/);
   } finally {
     await scene.dispose();
   }

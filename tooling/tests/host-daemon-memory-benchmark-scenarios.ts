@@ -14,7 +14,11 @@ import {
   type RealClientRestartPath,
 } from "../bench/host-daemon-memory-metrics.ts";
 import { captureScreen, type startCore } from "./core-fixture.ts";
-import { environmentRequest, type TestDevice } from "./environment-client.ts";
+import {
+  environmentRequest,
+  type TestEnvironmentChannel,
+  type TestDevice,
+} from "./environment-client.ts";
 import { runSigoCapture } from "./host-daemon-fixture.ts";
 import {
   measureInputReceipts,
@@ -262,7 +266,7 @@ export async function runSustainedOutputScenario(params: {
   root: string;
   core: IsolatedCore;
   device: TestDevice;
-  session: string;
+  session: TestEnvironmentChannel;
   daemonPid: number;
   receiptSamples: number;
 }): Promise<HostDaemonBenchmarkRun["scenarios"]["sustainedOutput"]> {
@@ -388,7 +392,7 @@ export async function runScriptExplicitReattachScenario(params: {
   root: string;
   core: IsolatedCore;
   device: TestDevice;
-  session: string;
+  session: TestEnvironmentChannel;
   samples: number;
 }): Promise<HostDaemonBenchmarkRun["scenarios"]["ordinaryRestart"]["scriptExplicitReattach"]> {
   const { environment, root, core, device, session, samples } = params;
@@ -491,7 +495,7 @@ async function measureSingleRealClientRestart(params: {
   environment: LinkedEnvironment;
   core: IsolatedCore;
   device: TestDevice;
-  session: string;
+  session: TestEnvironmentChannel;
   kind: "local" | "relay";
   sampleIndex: number;
 }): Promise<{ outcome: RealClientRestartOutcome; probePidPreserved: boolean }> {
@@ -623,7 +627,7 @@ export async function runRealClientAutoReconnectScenario(params: {
   environment: LinkedEnvironment;
   core: IsolatedCore;
   device: TestDevice;
-  session: string;
+  session: TestEnvironmentChannel;
   samples: number;
 }): Promise<HostDaemonBenchmarkRun["scenarios"]["ordinaryRestart"]["realClientAutoReconnect"]> {
   const { browser, environment, core, device, session, samples } = params;

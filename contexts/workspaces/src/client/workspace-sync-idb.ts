@@ -1,98 +1,46 @@
-import { deleteDB, openDB, wrap, type IDBPDatabase } from "idb";
-import { z } from "zod";
+import type { IDBPDatabase } from "idb";
 
-import { workspaceRoleSchema, type WorkspaceRole } from "../contract.ts";
+import type { WorkspaceRole } from "../contract.ts";
 import type { WorkspaceChangeRecord } from "../sync-contract.ts";
-
-/** Structural subset of `IDBFactory` so non-DOM TypeScript targets (Node/Workers) typecheck cleanly. */
-export interface WorkspaceSyncIdbFactory {
-  open(name: string, version?: number): unknown;
-  deleteDatabase(name: string): unknown;
-}
-
-interface RawIdbOpenRequest {
-  result: unknown;
-  error: unknown;
-  onupgradeneeded: ((event: unknown) => void) | null;
-  onsuccess: ((event: unknown) => void) | null;
-  onblocked?: ((event: unknown) => void) | null;
-  addEventListener(type: string, listener: (event: unknown) => void): void;
-}
-
-function isIdbFactory(value: unknown): value is WorkspaceSyncIdbFactory {
-  return (
-    value !== null &&
-    typeof value === "object" &&
-    typeof Reflect.get(value, "open") === "function" &&
-    typeof Reflect.get(value, "deleteDatabase") === "function"
-  );
-}
-
-function isRawIdbRequest(value: unknown): value is RawIdbOpenRequest {
-  return (
-    value !== null &&
-    typeof value === "object" &&
-    typeof Reflect.get(value, "addEventListener") === "function"
-  );
-}
-
-/** Returns `globalThis.indexedDB` when present without relying on DOM ambient types. */
-export function readGlobalIndexedDb(): WorkspaceSyncIdbFactory | undefined {
-  const candidate: unknown = Reflect.get(globalThis, "indexedDB");
-  return isIdbFactory(candidate) ? candidate : undefined;
-}
+import {
+  deleteWithFactory,
+  openWithFactory,
+  readGlobalIndexedDb,
+  workspaceSyncDbName,
+  type WorkspaceSyncIdbFactory,
+} from "./workspace-sync-idb-factory.ts";
+import {
+  META_LEADER_KEY,
+  META_SNAPSHOT_KEY,
+  META_STATE_KEY,
+  META_STORE,
+  OUTBOX_STORE,
+  ROWS_STORE,
+  extractItemId,
+  isPlainRecord,
+  recordSchema,
+  rowPrimaryKey,
+  storedLeaderLeaseSchema,
+  storedMetaStateSchema,
+  storedOutboxRecordSchema,
+  storedRowRecordSchema,
+  storedSnapshotRecordSchema,
+} from "./workspace-sync-idb-schema.ts";
 
 // Per-Workspace IndexedDB persistence for the local replica, `seq` cursor, outbox entries,
 // and multi-tab leader lease (ADR-0059, SIGO-650).
 // Database name: `sigo-workspace-sync:v1:<encoded serviceOrigin>:<encoded workspaceId>`.
 // Object stores: `meta` (state + leader lease), `rows` (collection entity rows), `outbox` (persisted mutations).
 
-export const WORKSPACE_SYNC_IDB_VERSION = 1;
-export const WORKSPACE_SYNC_IDB_PREFIX = "sigo-workspace-sync:v1:";
-
-const META_STORE = "meta";
-const ROWS_STORE = "rows";
-const OUTBOX_STORE = "outbox";
-const BY_COLLECTION_INDEX = "byCollection";
-
-const META_STATE_KEY = "state";
-const META_LEADER_KEY = "leader";
-const META_SNAPSHOT_KEY = "snapshot";
-
-const storedMetaStateSchema = z.object({
-  key: z.literal(META_STATE_KEY),
-  workspaceId: z.string(),
-  workspaceKey: z.string(),
-  seq: z.number().int().min(0),
-  role: workspaceRoleSchema.nullable().optional(),
-  updatedAt: z.number().int(),
-});
-
-const storedLeaderLeaseSchema = z.object({
-  key: z.literal(META_LEADER_KEY),
-  tabId: z.string().min(1),
-  expiresAt: z.number().int(),
-});
-
-const recordSchema = z.record(z.string(), z.unknown());
-
-const storedSnapshotRecordSchema = z.object({
-  key: z.literal(META_SNAPSHOT_KEY),
-  collections: z.record(z.string(), z.array(recordSchema)),
-});
-
-const storedRowRecordSchema = z.object({
-  pk: z.string(),
-  collection: z.string().min(1),
-  id: z.string().min(1),
-  op: z.enum(["upsert", "delete"]).optional(),
-  item: recordSchema.nullable(),
-});
-
-const storedOutboxRecordSchema = z.object({
-  key: z.string().min(1),
-  value: z.string(),
-});
+export {
+  WORKSPACE_SYNC_IDB_PREFIX,
+  WORKSPACE_SYNC_IDB_VERSION,
+  deleteWorkspaceSyncReplica,
+  readGlobalIndexedDb,
+  workspaceSyncDbName,
+  type DeleteWorkspaceSyncReplicaOptions,
+  type WorkspaceSyncIdbFactory,
+} from "./workspace-sync-idb-factory.ts";
 
 /** Storage adapter shape compatible with `@tanstack/offline-transactions` `StorageAdapter`. */
 export interface WorkspaceSyncOutboxStorageAdapter {
@@ -140,139 +88,6 @@ export interface CreateIndexedDbWorkspaceStorageOptions {
   readonly dbName?: string | undefined;
   readonly indexedDB?: WorkspaceSyncIdbFactory | undefined;
   readonly now?: (() => number) | undefined;
-}
-
-export interface DeleteWorkspaceSyncReplicaOptions {
-  readonly workspaceId: string;
-  readonly serviceOrigin: string;
-  readonly dbName?: string | undefined;
-  readonly indexedDB?: WorkspaceSyncIdbFactory | undefined;
-}
-
-/** Canonical per-Workspace IndexedDB database name scoped by Service origin and Workspace id. */
-export function workspaceSyncDbName(serviceOrigin: string, workspaceId: string): string {
-  return `${WORKSPACE_SYNC_IDB_PREFIX}${encodeURIComponent(serviceOrigin)}:${encodeURIComponent(workspaceId)}`;
-}
-
-function rowPrimaryKey(collection: string, id: string): string {
-  return `${collection}\0${id}`;
-}
-
-function upgradeWrappedWorkspaceSyncDb(db: IDBPDatabase): void {
-  if (!db.objectStoreNames.contains(META_STORE)) {
-    db.createObjectStore(META_STORE, { keyPath: "key" });
-  }
-  if (!db.objectStoreNames.contains(ROWS_STORE)) {
-    const store = db.createObjectStore(ROWS_STORE, { keyPath: "pk" });
-    store.createIndex(BY_COLLECTION_INDEX, "collection", { unique: false });
-  }
-  if (!db.objectStoreNames.contains(OUTBOX_STORE)) {
-    db.createObjectStore(OUTBOX_STORE, { keyPath: "key" });
-  }
-}
-
-function isWrappedDatabase(value: unknown): value is IDBPDatabase {
-  return (
-    value !== null &&
-    typeof value === "object" &&
-    typeof Reflect.get(value, "transaction") === "function" &&
-    typeof Reflect.get(value, "close") === "function"
-  );
-}
-
-function wrapDatabase(rawDb: unknown): IDBPDatabase {
-  const wrapped: unknown = Reflect.apply(wrap, undefined, [rawDb]);
-  if (!isWrappedDatabase(wrapped)) {
-    throw new Error("Failed to wrap IndexedDB database handle.");
-  }
-  return wrapped;
-}
-
-function openWithFactory(
-  factory: WorkspaceSyncIdbFactory,
-  dbName: string,
-  onVersionChange: () => void,
-): Promise<IDBPDatabase> {
-  const globalFactory = readGlobalIndexedDb();
-  if (globalFactory && factory === globalFactory) {
-    return openDB(dbName, WORKSPACE_SYNC_IDB_VERSION, {
-      upgrade(db) {
-        upgradeWrappedWorkspaceSyncDb(db);
-      },
-      blocking() {
-        onVersionChange();
-      },
-    });
-  }
-
-  return new Promise((resolve, reject) => {
-    const request = factory.open(dbName, WORKSPACE_SYNC_IDB_VERSION);
-    if (!isRawIdbRequest(request)) {
-      reject(new Error(`Invalid IndexedDB open request for ${dbName}`));
-      return;
-    }
-    request.onupgradeneeded = () => {
-      upgradeWrappedWorkspaceSyncDb(wrapDatabase(request.result));
-    };
-    request.onsuccess = () => {
-      const wrapped = wrapDatabase(request.result);
-      wrapped.addEventListener("versionchange", () => {
-        wrapped.close();
-        onVersionChange();
-      });
-      resolve(wrapped);
-    };
-    request.addEventListener("error", () => {
-      reject(
-        request.error instanceof Error
-          ? request.error
-          : new Error(`Failed to open Workspace sync IndexedDB: ${dbName}`),
-      );
-    });
-  });
-}
-
-function deleteWithFactory(factory: WorkspaceSyncIdbFactory, dbName: string): Promise<void> {
-  const globalFactory = readGlobalIndexedDb();
-  if (globalFactory && factory === globalFactory) {
-    return deleteDB(dbName);
-  }
-  return new Promise((resolve, reject) => {
-    const request = factory.deleteDatabase(dbName);
-    if (!isRawIdbRequest(request)) {
-      resolve();
-      return;
-    }
-    request.onsuccess = () => resolve();
-    request.onblocked = () => resolve();
-    request.addEventListener("error", () => {
-      reject(
-        request.error instanceof Error
-          ? request.error
-          : new Error(`Failed to delete Workspace sync IndexedDB: ${dbName}`),
-      );
-    });
-  });
-}
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function extractItemId(item: Record<string, unknown>, fallbackIndex: number): string {
-  const id = item["id"];
-  if (typeof id === "string" && id.length > 0) return id;
-  return `row-${String(fallbackIndex)}`;
-}
-
-/** Deletes a Workspace's local IndexedDB replica, cursor, and persisted outbox. */
-export async function deleteWorkspaceSyncReplica(
-  options: DeleteWorkspaceSyncReplicaOptions,
-): Promise<void> {
-  const factory = options.indexedDB ?? readGlobalIndexedDb();
-  if (!factory) return;
-  const dbName = options.dbName ?? workspaceSyncDbName(options.serviceOrigin, options.workspaceId);
-  await deleteWithFactory(factory, dbName);
 }
 
 /** Creates an `idb`-backed IndexedDB store for one Workspace's local replica, outbox, and leader lease. */

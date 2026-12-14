@@ -392,3 +392,10 @@ export {
   terminalPaletteItems,
   type TerminalPaletteSnapshot,
 } from "./palette-items.ts";
+
+export {
+  INBOX_DISPLAY_SUBSCRIPTION_PATH,
+  cachedInboxSnapshotSchema,
+  offlineInboxValue,
+  type OfflineInboxSnapshot,
+} from "./offline-inbox.ts";

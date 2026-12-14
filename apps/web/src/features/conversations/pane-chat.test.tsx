@@ -426,8 +426,7 @@ describe("PaneChatBody", () => {
 
   test("says no conversation has started yet, without sending the user away", () => {
     renderBody({ status: "notStarted" });
-    // The composer keeps its own (empty) status line for upload progress.
-    expect(screen.getByText(/No conversation yet/).closest('[role="status"]')).not.toBeNull();
+    expect(screen.getByRole("status", { name: "What should we work on?" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Open in terminal" })).toBeNull();
     // The first message starts the conversation, so the composer is there before any entry.
     expect(screen.getByRole("textbox", { name: "Message claude" })).toBeTruthy();

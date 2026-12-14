@@ -1,150 +1,39 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 
 import type { SqliteExecutor, SqliteStore } from "@sigo/sqlite-store";
-import { z } from "zod";
 
-import {
-  brainAdapterForCliKind,
-  byokProviderIdSchema,
-  cliSubscriptionKindSchema,
-  extractKeyLast4,
-  hostRuntimeStatusSchema,
-  modelCredentialStatusSchema,
-  modelProviderProtocolSchema,
-  modelSlotTargetSchema,
-  providerEndpointRegionSchema,
-  quotaWindowStatusSchema,
-  type ByokProviderId,
-  type CoalescedQuotaEvent,
-  type DetectedCliAgent,
-  type ModelCredentialStatus,
-  type ModelCredentialSummary,
-  type ModelProviderProtocol,
-  type ModelSlotConfig,
-  type ModelSlotTarget,
-  type ProviderEndpointRegion,
-  type QuotaWindowState,
-  type QuotaWindowStatus,
+import type {
+  CoalescedQuotaEvent,
+  DetectedCliAgent,
+  ModelSlotConfig,
+  ModelSlotTarget,
+  QuotaWindowState,
+  QuotaWindowStatus,
 } from "../contract.ts";
-import { openEnvelope, sealEnvelope } from "./envelope-crypto.ts";
+import {
+  createCredentialStoreMethods,
+  type CredentialStoreMethods,
+  type DisconnectCredentialStoreResult,
+  type ReplaceCredentialSecretStoreInput,
+  type SaveCredentialStoreInput,
+  type UpdateCredentialCheckStatusStoreInput,
+} from "./model-access-store-credentials.ts";
+import {
+  ProviderCredentialConflictError,
+  mapBotModelRow,
+  mapHostRuntimeRow,
+  mapQuotaQueueRow,
+  mapQuotaWindowRow,
+  parseBotModelRow,
+} from "./model-access-store-rows.ts";
 
-const SQLITE_CONSTRAINT_UNIQUE = 2067;
-
-/** Raised when saving a listed-provider credential collides with the per-environment unique index. */
-export class ProviderCredentialConflictError extends Error {
-  readonly provider: ByokProviderId;
-
-  constructor(provider: ByokProviderId) {
-    super(`A credential for "${provider}" already exists on this environment.`);
-    this.name = "ProviderCredentialConflictError";
-    this.provider = provider;
-  }
-}
-
-function isSqliteUniqueConstraintError(error: unknown): boolean {
-  if (!error || typeof error !== "object") return false;
-  const code = Reflect.get(error, "code");
-  const errcode = Reflect.get(error, "errcode");
-  return code === "ERR_SQLITE_ERROR" && errcode === SQLITE_CONSTRAINT_UNIQUE;
-}
-
-const credentialRowSchema = z.object({
-  id: z.string(),
-  environment_id: z.string(),
-  provider: byokProviderIdSchema,
-  mode: z.enum(["byok_api", "custom_https"]),
-  base_url: z.string().nullable(),
-  key_last4: z.string(),
-  status: modelCredentialStatusSchema,
-  checked_at: z.number().int().nullable(),
-  region: providerEndpointRegionSchema.nullable(),
-  protocol: modelProviderProtocolSchema.nullable(),
-  encrypted_key_json: z.string(),
-  created_at: z.number().int(),
-  updated_at: z.number().int(),
-});
-
-const botModelRowSchema = z.object({
-  bot_id: z.string(),
-  brain_json: z.string(),
-  routine_cheap_json: z.string().nullable(),
-  updated_at: z.number().int(),
-});
-
-const quotaWindowRowSchema = z.object({
-  subscription_key: z.string(),
-  environment_id: z.string(),
-  status: quotaWindowStatusSchema,
-  exhausted_at: z.number().int().nullable(),
-  resets_at: z.number().int().nullable(),
-  probe_count: z.number().int(),
-  reason: z.string().nullable(),
-  affected_bot_ids_json: z.string(),
-  updated_at: z.number().int(),
-});
-
-const quotaQueueRowSchema = z.object({
-  id: z.string(),
-  subscription_key: z.string(),
-  target_key: z.string(),
-  bot_id: z.string(),
-  task_id: z.string().nullable(),
-  routine_id: z.string().nullable(),
-  source: z.string(),
-  entity_key: z.string(),
-  latest_payload_json: z.string(),
-  event_count: z.number().int(),
-  first_seen_at: z.number().int(),
-  last_seen_at: z.number().int(),
-});
-
-const hostRuntimeRowSchema = z.object({
-  agent_id: cliSubscriptionKindSchema,
-  binary: z.string(),
-  display_name: z.string(),
-  status: hostRuntimeStatusSchema,
-  executable_path: z.string().nullable(),
-  version: z.string().nullable(),
-  updated_at: z.number().int(),
-});
-
-const stringArraySchema = z.array(z.string());
-const payloadObjectSchema = z.record(z.string(), z.unknown());
-
-export interface SaveCredentialStoreInput {
-  readonly id?: string | undefined;
-  readonly provider: ByokProviderId;
-  readonly mode: "byok_api" | "custom_https";
-  readonly apiKey: string;
-  readonly baseUrl?: string | undefined;
-  readonly status?: ModelCredentialStatus | undefined;
-  readonly checkedAt?: number | null | undefined;
-  readonly region?: ProviderEndpointRegion | undefined;
-  readonly protocol?: ModelProviderProtocol | undefined;
-  readonly now: number;
-}
-
-export interface ReplaceCredentialSecretStoreInput {
-  readonly id: string;
-  readonly apiKey: string;
-  readonly status: ModelCredentialStatus;
-  readonly checkedAt: number;
-  readonly region?: ProviderEndpointRegion | undefined;
-  readonly now: number;
-}
-
-export interface UpdateCredentialCheckStatusStoreInput {
-  readonly id: string;
-  readonly status: ModelCredentialStatus;
-  readonly checkedAt: number;
-  readonly region?: ProviderEndpointRegion | undefined;
-  readonly now: number;
-}
-
-export type DisconnectCredentialStoreResult =
-  | { readonly kind: "not_found" }
-  | { readonly kind: "in_use"; readonly botIds: readonly string[] }
-  | { readonly kind: "disconnected"; readonly updatedBotIds: readonly string[] };
+export {
+  ProviderCredentialConflictError,
+  type DisconnectCredentialStoreResult,
+  type ReplaceCredentialSecretStoreInput,
+  type SaveCredentialStoreInput,
+  type UpdateCredentialCheckStatusStoreInput,
+};
 
 export interface UpsertBotModelStoreInput {
   readonly botId: string;
@@ -178,35 +67,9 @@ export interface EnqueueQuotaEventStoreInput {
 }
 
 /** Authoritative SQLite store for `@sigo/model-access` tables in `bots.sqlite`. */
-export interface ModelAccessStore {
+export interface ModelAccessStore extends CredentialStoreMethods {
   readonly sqlite: SqliteStore;
   readonly environmentId: string;
-  listCredentials(executor?: SqliteExecutor): ModelCredentialSummary[];
-  getCredential(id: string, executor?: SqliteExecutor): ModelCredentialSummary | undefined;
-  saveCredential(
-    input: SaveCredentialStoreInput,
-    executor?: SqliteExecutor,
-  ): ModelCredentialSummary;
-  /** Atomically replace an existing credential's encrypted key and verification metadata. */
-  replaceCredentialSecret(
-    input: ReplaceCredentialSecretStoreInput,
-    executor?: SqliteExecutor,
-  ): ModelCredentialSummary | undefined;
-  /** Update status and check timestamps after a live recheck without modifying the secret. */
-  updateCredentialCheckStatus(
-    input: UpdateCredentialCheckStatusStoreInput,
-    executor?: SqliteExecutor,
-  ): ModelCredentialSummary | undefined;
-  /**
-   * Atomically rewire affected Bot models to `replacement` (when provided) and delete the
-   * credential in a single SQLite transaction. Returns `in_use` if Bots use it without a replacement.
-   */
-  disconnectCredential(input: {
-    readonly credentialId: string;
-    readonly replacement?: ModelSlotTarget | undefined;
-    readonly now: number;
-  }): DisconnectCredentialStoreResult;
-  readDecryptedSecret(id: string, executor?: SqliteExecutor): string | undefined;
 
   /** The Bot model, with `routineCheap` resolved to the Bot model when no Routine model was set. */
   getBotModel(botId: string, executor?: SqliteExecutor): ModelSlotConfig | undefined;
@@ -215,15 +78,6 @@ export interface ModelAccessStore {
   listBotModels(executor?: SqliteExecutor): ModelSlotConfig[];
   upsertBotModel(input: UpsertBotModelStoreInput, executor?: SqliteExecutor): ModelSlotConfig;
   deleteBotModel(botId: string, executor?: SqliteExecutor): boolean;
-  /** Update a saved credential's health status and check timestamp (ADR-0070). */
-  updateCredentialStatus(
-    id: string,
-    status: ModelCredentialStatus,
-    checkedAt?: number | null,
-    executor?: SqliteExecutor,
-  ): { readonly updated: boolean; readonly changed: boolean };
-  /** Mark a saved credential as rejected by its provider; saving it again clears the mark. */
-  markCredentialRejected(id: string, executor?: SqliteExecutor): boolean;
 
   listQuotaWindows(executor?: SqliteExecutor): QuotaWindowState[];
   getQuotaWindow(subscriptionKey: string, executor?: SqliteExecutor): QuotaWindowState | undefined;
@@ -243,105 +97,6 @@ export interface ModelAccessStore {
   saveCliDetections(agents: readonly DetectedCliAgent[], executor?: SqliteExecutor): void;
 }
 
-function credentialAad(environmentId: string, credentialId: string): string {
-  return `sigo:model-credential:v1:${environmentId}:${credentialId}`;
-}
-
-function mapCredentialRow(row: unknown): ModelCredentialSummary {
-  const parsed = credentialRowSchema.parse(row);
-  return {
-    id: parsed.id,
-    environmentId: parsed.environment_id,
-    provider: parsed.provider,
-    mode: parsed.mode,
-    ...(parsed.base_url !== null && { baseUrl: parsed.base_url }),
-    keyLast4: parsed.key_last4,
-    status: parsed.status,
-    checkedAt: parsed.checked_at,
-    ...(parsed.region !== null && { region: parsed.region }),
-    ...(parsed.protocol !== null && { protocol: parsed.protocol }),
-    createdAt: parsed.created_at,
-    updatedAt: parsed.updated_at,
-  };
-}
-
-function mapBotModelRow(row: unknown): ModelSlotConfig {
-  const parsed = botModelRowSchema.parse(row);
-  const brain = modelSlotTargetSchema.parse(JSON.parse(parsed.brain_json));
-  return {
-    botId: parsed.bot_id,
-    brain,
-    routineCheap: routineOverrideOf(parsed) ?? brain,
-    updatedAt: parsed.updated_at,
-  };
-}
-
-function routineOverrideOf(row: z.infer<typeof botModelRowSchema>): ModelSlotTarget | undefined {
-  return row.routine_cheap_json === null
-    ? undefined
-    : modelSlotTargetSchema.parse(JSON.parse(row.routine_cheap_json));
-}
-
-function countQueuedForSubscription(subscriptionKey: string, exec: SqliteExecutor): number {
-  const row = exec.get(
-    "SELECT COALESCE(SUM(event_count), 0) AS total FROM model_quota_queue WHERE subscription_key = ?",
-    subscriptionKey,
-  );
-  const total = row?.["total"];
-  return typeof total === "number" ? total : 0;
-}
-
-function mapQuotaWindowRow(row: unknown, exec: SqliteExecutor): QuotaWindowState {
-  const parsed = quotaWindowRowSchema.parse(row);
-  const affectedBotIds = stringArraySchema.parse(JSON.parse(parsed.affected_bot_ids_json));
-  return {
-    subscriptionKey: parsed.subscription_key,
-    environmentId: parsed.environment_id,
-    status: parsed.status,
-    exhaustedAt: parsed.exhausted_at,
-    resetsAt: parsed.resets_at,
-    probeCount: parsed.probe_count,
-    reason: parsed.reason,
-    affectedBotIds,
-    queuedCount: countQueuedForSubscription(parsed.subscription_key, exec),
-    updatedAt: parsed.updated_at,
-  };
-}
-
-function mapQuotaQueueRow(row: unknown): CoalescedQuotaEvent {
-  const parsed = quotaQueueRowSchema.parse(row);
-  return {
-    id: parsed.id,
-    subscriptionKey: parsed.subscription_key,
-    targetKey: parsed.target_key,
-    botId: parsed.bot_id,
-    ...(parsed.task_id !== null && { taskId: parsed.task_id }),
-    ...(parsed.routine_id !== null && { routineId: parsed.routine_id }),
-    source: parsed.source,
-    entityKey: parsed.entity_key,
-    latestPayload: payloadObjectSchema.parse(JSON.parse(parsed.latest_payload_json)),
-    eventCount: parsed.event_count,
-    firstSeenAt: parsed.first_seen_at,
-    lastSeenAt: parsed.last_seen_at,
-  };
-}
-
-function mapHostRuntimeRow(row: unknown): DetectedCliAgent {
-  const parsed = hostRuntimeRowSchema.parse(row);
-  return {
-    id: parsed.agent_id,
-    binary: parsed.binary,
-    displayName: parsed.display_name,
-    detected: parsed.status !== "not_found",
-    status: parsed.status,
-    ...(parsed.executable_path !== null && { executablePath: parsed.executable_path }),
-    ...(parsed.version !== null && { version: parsed.version }),
-    brainAdapterKind: brainAdapterForCliKind(parsed.agent_id),
-    codingRunCommand: parsed.binary,
-    updatedAt: parsed.updated_at,
-  };
-}
-
 export function createModelAccessStore(
   sqlite: SqliteStore,
   environmentId: string,
@@ -354,238 +109,7 @@ export function createModelAccessStore(
   return {
     sqlite,
     environmentId,
-
-    listCredentials(executor) {
-      const rows = execOf(executor).all(
-        "SELECT * FROM model_credentials WHERE environment_id = ? ORDER BY updated_at DESC, id ASC",
-        environmentId,
-      );
-      return rows.map((row) => mapCredentialRow(row));
-    },
-
-    getCredential(id, executor) {
-      const row = execOf(executor).get(
-        "SELECT * FROM model_credentials WHERE id = ? AND environment_id = ?",
-        id,
-        environmentId,
-      );
-      return row ? mapCredentialRow(row) : undefined;
-    },
-
-    saveCredential(input, executor) {
-      const exec = execOf(executor);
-      const id = input.id ?? `cred_${randomBytes(6).toString("hex")}`;
-      const existing = exec.get(
-        "SELECT created_at FROM model_credentials WHERE id = ? AND environment_id = ?",
-        id,
-        environmentId,
-      );
-      const existingCreatedAt = existing?.["created_at"];
-      const createdAt = typeof existingCreatedAt === "number" ? existingCreatedAt : input.now;
-      const keyLast4 = extractKeyLast4(input.apiKey);
-      const status: ModelCredentialStatus = input.status ?? "ok";
-      const checkedAt = input.checkedAt !== undefined ? input.checkedAt : input.now;
-      const encrypted = sealEnvelope(input.apiKey, masterKey, credentialAad(environmentId, id));
-
-      try {
-        exec.run(
-          `INSERT INTO model_credentials (
-          id, environment_id, provider, mode, base_url,
-          key_last4, status, checked_at, region, protocol,
-          encrypted_key_json, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(id) DO UPDATE SET
-          provider = excluded.provider,
-          mode = excluded.mode,
-          base_url = excluded.base_url,
-          key_last4 = excluded.key_last4,
-          status = excluded.status,
-          checked_at = excluded.checked_at,
-          region = excluded.region,
-          protocol = excluded.protocol,
-          encrypted_key_json = excluded.encrypted_key_json,
-          updated_at = excluded.updated_at`,
-          id,
-          environmentId,
-          input.provider,
-          input.mode,
-          input.baseUrl ?? null,
-          keyLast4,
-          status,
-          checkedAt,
-          input.region ?? null,
-          input.protocol ?? null,
-          encrypted,
-          createdAt,
-          input.now,
-        );
-      } catch (error: unknown) {
-        if (isSqliteUniqueConstraintError(error)) {
-          throw new ProviderCredentialConflictError(input.provider);
-        }
-        throw error;
-      }
-      const row = exec.get("SELECT * FROM model_credentials WHERE id = ?", id);
-      if (!row) throw new Error(`Failed to persist model credential "${id}".`);
-      return mapCredentialRow(row);
-    },
-
-    replaceCredentialSecret(input, executor) {
-      const exec = execOf(executor);
-      const existing = exec.get(
-        "SELECT region FROM model_credentials WHERE id = ? AND environment_id = ?",
-        input.id,
-        environmentId,
-      );
-      if (!existing) return undefined;
-      const keyLast4 = extractKeyLast4(input.apiKey);
-      const encrypted = sealEnvelope(
-        input.apiKey,
-        masterKey,
-        credentialAad(environmentId, input.id),
-      );
-      const nextRegion =
-        input.region !== undefined
-          ? input.region
-          : typeof existing["region"] === "string"
-            ? existing["region"]
-            : null;
-      exec.run(
-        `UPDATE model_credentials
-         SET key_last4 = ?,
-             status = ?,
-             checked_at = ?,
-             region = ?,
-             encrypted_key_json = ?,
-             updated_at = ?
-         WHERE id = ? AND environment_id = ?`,
-        keyLast4,
-        input.status,
-        input.checkedAt,
-        nextRegion,
-        encrypted,
-        input.now,
-        input.id,
-        environmentId,
-      );
-      const row = exec.get(
-        "SELECT * FROM model_credentials WHERE id = ? AND environment_id = ?",
-        input.id,
-        environmentId,
-      );
-      return row ? mapCredentialRow(row) : undefined;
-    },
-
-    updateCredentialCheckStatus(input, executor) {
-      const exec = execOf(executor);
-      const existing = exec.get(
-        "SELECT region FROM model_credentials WHERE id = ? AND environment_id = ?",
-        input.id,
-        environmentId,
-      );
-      if (!existing) return undefined;
-      const nextRegion =
-        input.region !== undefined
-          ? input.region
-          : typeof existing["region"] === "string"
-            ? existing["region"]
-            : null;
-      exec.run(
-        `UPDATE model_credentials
-         SET status = ?,
-             checked_at = ?,
-             region = ?,
-             updated_at = ?
-         WHERE id = ? AND environment_id = ?`,
-        input.status,
-        input.checkedAt,
-        nextRegion,
-        input.now,
-        input.id,
-        environmentId,
-      );
-      const row = exec.get(
-        "SELECT * FROM model_credentials WHERE id = ? AND environment_id = ?",
-        input.id,
-        environmentId,
-      );
-      return row ? mapCredentialRow(row) : undefined;
-    },
-
-    disconnectCredential(input) {
-      return sqlite.transaction((tx): DisconnectCredentialStoreResult => {
-        const existing = tx.get(
-          "SELECT id FROM model_credentials WHERE id = ? AND environment_id = ?",
-          input.credentialId,
-          environmentId,
-        );
-        if (!existing) return { kind: "not_found" };
-
-        const rawRows = tx.all("SELECT * FROM model_bot_models ORDER BY bot_id ASC");
-        const affected: Array<{
-          readonly botId: string;
-          readonly brain: ModelSlotTarget;
-          readonly routineOverride: ModelSlotTarget | undefined;
-        }> = [];
-
-        for (const rawRow of rawRows) {
-          const parsed = botModelRowSchema.parse(rawRow);
-          const brain = modelSlotTargetSchema.parse(JSON.parse(parsed.brain_json));
-          const routineOverride = routineOverrideOf(parsed);
-          const usesInBrain = brain.credentialId === input.credentialId;
-          const usesInRoutine = routineOverride?.credentialId === input.credentialId;
-          if (usesInBrain || usesInRoutine) {
-            affected.push({ botId: parsed.bot_id, brain, routineOverride });
-          }
-        }
-
-        if (affected.length > 0 && input.replacement === undefined) {
-          return { kind: "in_use", botIds: affected.map((item) => item.botId) };
-        }
-
-        const updatedBotIds: string[] = [];
-        if (input.replacement !== undefined) {
-          for (const item of affected) {
-            const nextBrain =
-              item.brain.credentialId === input.credentialId ? input.replacement : item.brain;
-            const nextRoutine =
-              item.routineOverride?.credentialId === input.credentialId
-                ? input.replacement
-                : item.routineOverride;
-            tx.run(
-              `UPDATE model_bot_models
-               SET brain_json = ?,
-                   routine_cheap_json = ?,
-                   updated_at = ?
-               WHERE bot_id = ?`,
-              JSON.stringify(nextBrain),
-              nextRoutine === undefined ? null : JSON.stringify(nextRoutine),
-              input.now,
-              item.botId,
-            );
-            updatedBotIds.push(item.botId);
-          }
-        }
-
-        tx.run(
-          "DELETE FROM model_credentials WHERE id = ? AND environment_id = ?",
-          input.credentialId,
-          environmentId,
-        );
-        return { kind: "disconnected", updatedBotIds };
-      });
-    },
-
-    readDecryptedSecret(id, executor) {
-      const row = execOf(executor).get(
-        "SELECT * FROM model_credentials WHERE id = ? AND environment_id = ?",
-        id,
-        environmentId,
-      );
-      if (!row) return undefined;
-      const parsed = credentialRowSchema.parse(row);
-      return openEnvelope(parsed.encrypted_key_json, masterKey, credentialAad(environmentId, id));
-    },
+    ...createCredentialStoreMethods(sqlite, environmentId, masterKey),
 
     getBotModel(botId, executor) {
       const row = execOf(executor).get("SELECT * FROM model_bot_models WHERE bot_id = ?", botId);
@@ -594,7 +118,7 @@ export function createModelAccessStore(
 
     getRoutineModelOverride(botId, executor) {
       const row = execOf(executor).get("SELECT * FROM model_bot_models WHERE bot_id = ?", botId);
-      return row ? routineOverrideOf(botModelRowSchema.parse(row)) : undefined;
+      return row ? parseBotModelRow(row).routineOverride : undefined;
     },
 
     listBotModels(executor) {
@@ -626,38 +150,6 @@ export function createModelAccessStore(
       return (
         execOf(executor).run("DELETE FROM model_bot_models WHERE bot_id = ?", botId).changes > 0
       );
-    },
-
-    updateCredentialStatus(id, status, checkedAt, executor) {
-      const exec = execOf(executor);
-      const existing = exec.get(
-        "SELECT status, checked_at, updated_at FROM model_credentials WHERE id = ? AND environment_id = ?",
-        id,
-        environmentId,
-      );
-      if (!existing) return { updated: false, changed: false };
-      const previousStatus = modelCredentialStatusSchema.parse(existing["status"]);
-      const previousCheckedAt =
-        typeof existing["checked_at"] === "number" ? existing["checked_at"] : null;
-      const previousUpdatedAt =
-        typeof existing["updated_at"] === "number" ? existing["updated_at"] : Date.now();
-      const nextCheckedAt = checkedAt === undefined ? previousCheckedAt : checkedAt;
-      const nextUpdatedAt = nextCheckedAt ?? previousUpdatedAt;
-      const changed = previousStatus !== status;
-
-      const res = exec.run(
-        "UPDATE model_credentials SET status = ?, checked_at = ?, updated_at = ? WHERE id = ? AND environment_id = ?",
-        status,
-        nextCheckedAt,
-        nextUpdatedAt,
-        id,
-        environmentId,
-      );
-      return { updated: res.changes > 0, changed: res.changes > 0 && changed };
-    },
-
-    markCredentialRejected(id, executor) {
-      return this.updateCredentialStatus(id, "invalid_key", undefined, executor).updated;
     },
 
     listQuotaWindows(executor) {

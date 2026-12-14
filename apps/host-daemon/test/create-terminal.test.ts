@@ -4,78 +4,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { RepositoryProjector } from "@sigo/environment/server";
-import type { LayoutEdit, LayoutIntent } from "@sigo/layout/contract";
-import { layoutEditSchema, layoutIds } from "@sigo/layout/contract";
+import { layoutIds } from "@sigo/layout/contract";
 import { createTerminal, type CoreDocuments, type TerminalLauncher } from "@sigo/layout/server";
 import { describe, expect, test } from "vitest";
 
 import { coreTerminalLauncher } from "../src/workbench.ts";
+import { create, fakeLauncher, seed, SHELL, type Loose } from "./create-terminal-fixtures.ts";
 import { memoryDocStore } from "./memory-doc-store.ts";
 
 // Layout server for terminal creation (ADR-0008, SIGO-111): create-terminal starts the terminal first and writes the layout afterward, killing the terminal if layout write fails;
 // worktree identifiers only match worktrees in the Space's repository projection. Documents use an in-memory doc.set stub; cwd, process, labels,
 // and login shell PATH of the created terminal are verified against a real core in tooling/tests/create-terminal.spec.ts.
-
-const SHELL = "/bin/zsh";
-
-const seed = {
-  spaces: [
-    {
-      id: "sp-a",
-      name: "sigo",
-      folder: "",
-      tabs: [
-        {
-          id: "tb-1",
-          name: "收尾",
-          root: {
-            id: "tb-1",
-            type: "row",
-            children: [{ id: "p-1", type: "block", content: { terminal: "t7" } }],
-          },
-        },
-      ],
-    },
-  ],
-  futureLayout: { keep: true },
-};
-
-type CreateEdit = LayoutEdit & { intent: Extract<LayoutIntent, { kind: "create-terminal" }> };
-
-function create(
-  version: number,
-  intent: Omit<CreateEdit["intent"], "kind" | "id"> & { id?: string },
-) {
-  // Parse through the wire schema, matching the request body received by the environment.
-  const edit = layoutEditSchema.parse({
-    coreId: "core",
-    version,
-    intent: { kind: "create-terminal", id: crypto.randomUUID(), ...intent },
-  });
-  if (edit.intent.kind !== "create-terminal") throw new Error("not create-terminal");
-  return { ...edit, intent: edit.intent };
-}
-
-/** Record launched and killed terminals; cwd defaults to /work (worktree resolution is tested by the repository test below). */
-function fakeLauncher(cwd: (worktree: string | null) => string | undefined = () => "/work") {
-  const runs: { argv: string[]; cwd: string | null; labels: Record<string, string> }[] = [];
-  const kills: string[] = [];
-  const launcher: TerminalLauncher = {
-    cwd: async (_space, worktree) => cwd(worktree),
-    addWorktree: async () => ({ rejected: "failed" }),
-    run: async (request) => {
-      runs.push(request);
-      return { address: `t${100 + runs.length}`, cwd: request.cwd ?? "/work" };
-    },
-    kill: async (address) => {
-      kills.push(address);
-    },
-  };
-  return { launcher, runs, kills };
-}
-
-// Access unknown fields by path in assertions.
-type Loose = any;
 
 describe("create-terminal 接布局文档", () => {
   const setup = () => {

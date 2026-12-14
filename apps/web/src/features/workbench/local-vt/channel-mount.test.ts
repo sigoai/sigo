@@ -469,6 +469,32 @@ test("query answers and cell pixels wait for a revision-2 Host daemon (SIGO-353)
   ).toEqual(["18x36", "reply", "20x40", "20x40"]);
 });
 
+test("colors wait for a revision-7 Host daemon, go once per value, and again on a fresh stream", () => {
+  const { mount, sent, channel } = setup({ revision: 6 });
+  const dark = { fg: 0xededef, bg: 0x1d1d23, cursor: 0xededef };
+  const light = { fg: 0x18181b, bg: 0xf9f9fa, cursor: 0x18181b };
+  const colors = () => sent.filter((record) => record.kind === "colors");
+  mount.open();
+  mount.setCell(18, 36);
+  mount.setColors(dark);
+  // A revision-6 Host daemon decodes strictly: it gets the cell but never a colors record.
+  expect(sent.filter((record) => record.kind === "cell")).toHaveLength(1);
+  expect(colors()).toEqual([]);
+
+  channel.revision = 7;
+  mount.negotiated();
+  mount.setColors({ ...dark });
+  mount.setColors(light);
+  mount.open();
+  expect(colors()).toEqual([
+    { kind: "colors", mountId: 7, ...dark },
+    { kind: "colors", mountId: 7, ...light },
+    { kind: "colors", mountId: 7, ...light },
+  ]);
+  // The fresh stream also gets the cell again, after its mount record.
+  expect(sent.slice(-3).map((record) => record.kind)).toEqual(["mount", "cell", "colors"]);
+});
+
 test.each([
   { revision: 3, local: true, timed: true },
   { revision: 2, local: true, timed: false },

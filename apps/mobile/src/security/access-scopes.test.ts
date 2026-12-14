@@ -42,6 +42,7 @@ vi.mock("expo-sqlite/kv-store", () => ({
 }));
 
 vi.mock("expo-secure-store", () => ({
+  AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 4,
   getItemAsync: vi.fn(async (name: string) => storage.get(name) ?? null),
   setItemAsync: vi.fn(async (name: string, value: string) => {
     storage.set(name, value);

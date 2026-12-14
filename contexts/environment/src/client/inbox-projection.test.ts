@@ -214,7 +214,7 @@ describe("AccountInboxStore cache port", () => {
     store.dispose();
   });
 
-  test("hydrates from cache on cold start when cloud presence reports online: true but the relay stream fails", async () => {
+  test("hydrates from cache on cold start while an online Computer connects and keeps it through a Relay failure", async () => {
     const stored = new Map<string, FakeInbox>([["vps", { items: ["Cached before outage"] }]]);
     const cache: InboxSnapshotCache<FakeInbox> = {
       load: vi.fn((id: string) => stored.get(id)),
@@ -230,8 +230,9 @@ describe("AccountInboxStore cache port", () => {
     store.resume();
     store.sync([{ id: "vps", name: "vps-tokyo", online: true }]);
 
-    // No cache load while the initial live connection attempt is still in flight.
-    expect(cache.load).not.toHaveBeenCalled();
+    await tick();
+    expect(store.snapshot()[0]?.connected).toBe(false);
+    expect(store.snapshot()[0]?.inbox).toEqual({ items: ["Cached before outage"] });
 
     streams.push("vps", new Error("relay unreachable"));
     await tick();

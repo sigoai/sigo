@@ -3,13 +3,7 @@ import { trustedAccessQueryOptions, useAccessMutation } from "@sigo/access/headl
 import { useQuery } from "@tanstack/react-query";
 import { HTTPError } from "ky";
 
-import { loadDeviceKey } from "../environment/device-key.ts";
-import { proveDevice } from "../environment/device-proof.ts";
-import {
-  environmentKey,
-  leaseSession,
-  type EnvironmentClient,
-} from "../environment/environment-api.ts";
+import { environmentKey, type EnvironmentClient } from "../environment/environment-api.ts";
 import { useWorkbench } from "../workbench/workbench-context.ts";
 
 /** How often a Trusted device re-reads the device list to discover newly connected devices and approval requests. */
@@ -17,13 +11,9 @@ const NOTICE_REFRESH_MS = 5_000;
 
 async function readNewDevices(client: EnvironmentClient, signal: AbortSignal) {
   const none = { devices: [], approvals: [] };
-  const key = await loadDeviceKey(client.keyScope);
-  if (!key) return none;
   try {
-    const lease = leaseSession(client);
-    const proof = await proveDevice(lease, "devices", key, signal);
     const { currentDeviceId, devices, approvals } = trustedDevicesSchema.parse(
-      await lease.api.post("/api/devices", { json: proof, signal }).json(),
+      await client.api.post("/api/devices", { json: {}, signal }).json(),
     );
     return {
       devices: devices.filter(({ id, confirmed }) => !confirmed && id !== currentDeviceId),
@@ -58,21 +48,15 @@ async function act(
   purpose: "confirm" | "revoke" | "approve" | "deny",
   deviceId: string,
 ) {
-  const key = await loadDeviceKey(client.keyScope);
-  if (!key) throw new Error("Missing device key.");
   const path = purpose === "approve" || purpose === "deny" ? "approvals" : "devices";
-  const lease = leaseSession(client);
-  await lease.api.post(`/api/${path}/${purpose}`, {
-    json: { ...(await proveDevice(lease, purpose, key)), deviceId },
+  await client.api.post(`/api/${path}/${purpose}`, {
+    json: { deviceId },
   });
 }
 
 async function changePolicy(client: EnvironmentClient, policy: AccessPolicy) {
-  const key = await loadDeviceKey(client.keyScope);
-  if (!key) throw new Error("Missing device key.");
-  const lease = leaseSession(client);
-  await lease.api.post("/api/policy", {
-    json: { ...(await proveDevice(lease, "policy", key)), policy },
+  await client.api.post("/api/policy", {
+    json: { policy },
   });
 }
 

@@ -110,15 +110,12 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
       const modelGroup = section.getByRole("radiogroup", { name: "Bot model" });
       const codexRow = section.locator('[data-slot="coding-plan-row"][data-coding-plan="codex"]');
       await expect(section).toContainText(
-        "Nothing on this computer can answer yet. Sign in to a coding plan, or add a provider with your API key.",
+        "Nothing on this computer can answer yet. Sign in to a coding plan or add a provider.",
       );
       await expect(codexRow.locator('[data-slot="model-readiness"]')).toHaveText("Not found");
       await expect(codexRow.getByRole("link", { name: "Install guide" })).toBeVisible();
-      await expect(section.locator('[data-slot="bot-model-footnote"]')).toContainText(
-        "Coding plans checked on this computer",
-      );
-      await expect(section.locator('[data-slot="bot-model-footnote"]')).toContainText(
-        "API keys stay on that computer. Routines use the same model.",
+      await expect(section.locator('[data-slot="bot-model-footnote"]')).toHaveText(
+        "Routines use the same model.",
       );
       for (const retired of RETIRED_COPY) {
         await expect(homePanel).not.toContainText(retired);
@@ -130,9 +127,13 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
       writeFileSync(codexShim, "#!/bin/sh\necho 'codex 0.99.0'\n", { mode: 0o755 });
       chmodSync(codexShim, 0o755);
       await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-      await expect(codexRow.locator('[data-slot="model-readiness"]')).toHaveText("Ready", {
-        timeout: 20_000,
-      });
+      await expect(codexRow.locator('[data-slot="model-readiness"]')).toHaveAttribute(
+        "data-state",
+        "ready",
+        {
+          timeout: 20_000,
+        },
+      );
 
       // 4. Choose Codex as the Bot model.
       await modelGroup.getByRole("radio", { name: "Codex" }).click();
@@ -157,7 +158,10 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
       expect(
         (await owner("/api/models/quota/clear", { subscriptionKey: "cli:codex" })).status,
       ).toBe(200);
-      await expect(codexRow.locator('[data-slot="model-readiness"]')).toHaveText("Ready");
+      await expect(codexRow.locator('[data-slot="model-readiness"]')).toHaveAttribute(
+        "data-state",
+        "ready",
+      );
 
       // 6. Add provider row at the end of the radio list verifies API keys against Anthropic before
       // saving; wrong key fails without saving, valid key connects and switches Nova to the
@@ -466,7 +470,10 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
           await page.locator('[data-slot="bot-header-capsule"]').click();
         await homePanel.getByRole("button", { name: "Bot settings" }).click();
       }
-      await expect(codexRow.locator('[data-slot="model-readiness"]')).toHaveText("Ready");
+      await expect(codexRow.locator('[data-slot="model-readiness"]')).toHaveAttribute(
+        "data-state",
+        "ready",
+      );
     } finally {
       await localEnv?.dispose();
       await core.stop();

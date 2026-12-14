@@ -45,7 +45,7 @@ body{margin:0}
     </sc-if>
     <span style="flex: 1"></span>
     <sc-if value="{{hasViewSwitch}}" hint-placeholder-val="{{ false }}">
-      <div role="tablist" aria-label="View" style="flex: none; display: flex; padding: 2px; border-radius: var(--radius-capsule); background: var(--fill-regular)">
+      <div role="tablist" aria-label="View" style="flex: none; display: flex; padding: 2px; border-radius: var(--radius-capsule); background: var(--fill-segment)">
         <sc-for list="{{viewTabs}}" as="vt" hint-placeholder-count="2">
           <button type="button" role="tab" aria-selected="{{vt.selected}}" onClick="{{vt.select}}" style="{{vt.style}}">{{vt.label}}</button>
         </sc-for>

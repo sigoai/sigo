@@ -1,7 +1,6 @@
 import type { TerminalDirectory } from "@sigo/terminals/contract";
 import { Eye } from "lucide-react";
 
-import { devInstance } from "../environment/dev-instance.ts";
 import { isDirectoryStale } from "./directory-freshness.ts";
 import { viewersLabel } from "./viewer-presence.ts";
 
@@ -27,7 +26,7 @@ export function WorkbenchTabStatus({
 }) {
   const viewerText = viewersLabel(viewers);
   const stale = isDirectoryStale(directory);
-  if (!viewerText && !stale && !devInstance) return null;
+  if (!viewerText && !stale) return null;
 
   return (
     <div
@@ -52,15 +51,6 @@ export function WorkbenchTabStatus({
           className="flex-none text-fg-muted"
         >
           Directory syncing
-        </span>
-      )}
-      {devInstance && (
-        <span
-          data-slot="status-dev-instance"
-          title={devInstance.branch}
-          className="min-w-0 truncate text-fg-muted"
-        >
-          Dev · {devInstance.name}
         </span>
       )}
     </div>

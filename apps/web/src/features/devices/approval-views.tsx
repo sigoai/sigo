@@ -1,3 +1,4 @@
+import type { WaitingApproval } from "@sigo/access/client";
 import type { AccessPolicy, PendingApproval } from "@sigo/access/contract";
 
 import {
@@ -8,7 +9,6 @@ import {
   SettingsRow,
   Switch,
 } from "../../ui/index.ts";
-import type { WaitingApproval } from "../environment/remote-access.ts";
 import { DeviceIcon, KIND_LABELS } from "./device-views.tsx";
 
 // "New-device approval": request banners and toggle on a Trusted device (showRequest branch and bottom

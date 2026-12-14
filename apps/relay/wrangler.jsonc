@@ -7,7 +7,7 @@
   "send_metrics": false,
   "main": "src/index.ts",
   "compatibility_date": "2026-02-01",
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_flags": ["nodejs_compat", "enable_request_signal"],
   "workers_dev": false,
   "preview_urls": false,
   // Shared Service database, read only: Environment links, webhook route owners, and the API's public signing keys.

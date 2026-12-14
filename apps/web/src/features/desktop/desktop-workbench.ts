@@ -29,21 +29,19 @@ export interface DesktopWorkbench {
   service: unknown;
   /** Name of this computer (unvalidated): device label advertised when connecting to other computers via Relay. */
   deviceName: unknown;
-  /** `inset`: macOS window has no system title bar; traffic lights overlap the top-left corner, so the page must reserve space and provide a drag region. */
-  titleBar: "inset" | "native";
   /**
-   * Terminal data channel (ADR-0028, SIGO-289): `connect` requests a link from the main process, which
-   * replies asynchronously via a `{sigo: "terminal-records-link"}` window message (carrying a MessagePort
-   * when Host daemon is managed). See `terminal-records.ts`.
+   * No system title bar, so the page reserves the window-control corner and provides a drag region:
+   * `inset` (macOS) traffic lights overlap the top-left corner; `custom` (Windows) the page draws the window controls top-right.
    */
-  terminalRecords?: { connect(): void };
-  /**
-   * Files channel (ADR-0038, SIGO-420): `connect` requests a link from the main process, which
-   * replies asynchronously via a `{sigo: "files-channel-link"}` window message.
-   */
-  filesChannel?: { connect(): void };
-  /** Chat channel (ADR-0012, SIGO-490): negotiated like the Files channel, replying via `{sigo: "conversations-channel-link"}`. */
-  conversationsChannel?: { connect(): void };
+  titleBar: "inset" | "custom" | "native";
+  /** Window controls for `titleBar: "custom"`; `maximized` and its change events are unvalidated. */
+  windowControls?: {
+    run(action: "minimize" | "toggle-maximize" | "close"): void;
+    maximized(): Promise<unknown>;
+    onMaximizedChange(listener: (maximized: unknown) => void): () => void;
+  };
+  /** Requests a Local owner carrier from the main process, delivered through preload. */
+  secureChannel?: { connect(request: string): void };
   /** Absolute native path of a dropped File, or an empty string when it has no backing file. */
   getPathForFile?: (file: File) => string;
   /** Local-only OS file actions for this computer (ADR-0038, Decision 0081, SIGO-431). */

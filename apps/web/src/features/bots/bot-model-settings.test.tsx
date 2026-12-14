@@ -114,7 +114,7 @@ beforeEach(() => {
 });
 
 describe("Bot settings, Bot model section (ADR-0070, decision 0132)", () => {
-  test("renders a single radio list with Coding plans, API keys, Add provider, noModel guidance, and updated footnote without mode tabs or retired copy", () => {
+  test("renders a single radio list with readiness, an Add provider action, and guidance", () => {
     overview = overviewWith({
       readiness: { state: "no_model", fix: { kind: "open_model_settings" }, checkedAt: Date.now() },
     });
@@ -137,14 +137,11 @@ describe("Bot settings, Bot model section (ADR-0070, decision 0132)", () => {
     // noModel guidance matches DeskBotChat.dc.html
     expect(
       screen.getByText(
-        "Nothing on this computer can answer yet. Sign in to a coding plan, or add a provider with your API key.",
+        "Nothing on this computer can answer yet. Sign in to a coding plan or add a provider.",
       ),
     ).toBeTruthy();
 
-    // Single radiogroup contains Coding plans, API keys heading, and Add provider row
     const group = screen.getByRole("radiogroup", { name: "Bot model" });
-    expect(within(group).getByText("Coding plans")).toBeTruthy();
-    expect(within(group).getByText("API keys")).toBeTruthy();
     expect(
       within(group).getByRole("radio", { name: "Claude Code" }).getAttribute("aria-checked"),
     ).toBe("false");
@@ -154,14 +151,9 @@ describe("Bot settings, Bot model section (ADR-0070, decision 0132)", () => {
     expect(
       within(group).getAllByRole("link", { name: "Install guide" })[0]?.getAttribute("href"),
     ).toBe("https://example.com/codex");
-    expect(within(group).getByRole("button", { name: "Add provider" })).toBeTruthy();
+    expect(within(group).getByRole("button", { name: "Add provider…" })).toBeTruthy();
 
-    // Footnote matches DeskBotChat.dc.html
-    expect(
-      screen.getByText(
-        /Coding plans checked on this computer just now\. API keys stay on that computer\. Routines use the same model\./,
-      ),
-    ).toBeTruthy();
+    expect(screen.getByText("Routines use the same model.")).toBeTruthy();
     expect(detect).toHaveBeenCalled();
 
     const text = container.textContent ?? "";
@@ -287,7 +279,7 @@ describe("Bot settings, Bot model section (ADR-0070, decision 0132)", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Add provider" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add provider…" }));
     expect(screen.getByRole("heading", { name: "Add provider" })).toBeTruthy();
   });
 

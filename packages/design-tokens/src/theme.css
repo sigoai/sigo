@@ -6,17 +6,17 @@
 .light {
   color-scheme: light;
   --surface-canvas: #FFFFFF;
-  --surface-ground: #E8E8EB;
+  --surface-ground: #EFEFF0;
   --fg: #18181B;
-  --surface-card: #FFFFFF;
-  --surface-card-dim: #FBFBFC;
+  --surface-card: #F9F9FA;
+  --surface-card-dim: #F4F4F5;
   --fg-on-card: var(--fg);
   --surface-popover: #FFFFFF;
   --fg-on-popover: var(--fg);
   --surface-modal: #F1F1F3;
   --surface-sidebar: #F7F7F8;
   --surface-vibrancy: color-mix(in oklch, transparent, var(--surface-sidebar) 78%);
-  --fg-muted: #52525B;
+  --fg-muted: #3C4149;
   --fg-subtle: #5F5F69;
   --line-hair: rgba(0,0,0,0.07);
   --line: rgba(0,0,0,0.1);
@@ -41,9 +41,9 @@
   --status-attention-ring: rgba(220,38,38,0.32);
   --danger: #DC2626;
   --fg-on-danger: #FFFFFF;
-  --fg-diff-added: var(--status-done);
+  --fg-diff-added: #147A3A;
   --fill-diff-added: color-mix(in oklch, transparent, var(--status-done) 14%);
-  --fg-diff-removed: var(--danger);
+  --fg-diff-removed: #CD2323;
   --fill-diff-removed: color-mix(in oklch, transparent, var(--danger) 14%);
   --fill-scrim: rgba(24,24,27,0.28);
   --surface-terminal: #FCFCFD;
@@ -92,6 +92,7 @@
   --fill-segment-on: #FFFFFF;
   --fill-chip: var(--surface-card);
   --surface-float: var(--surface-popover);
+  --surface-group: #FFFFFF;
   --fg-disabled: var(--fg-muted);
   --fill-switch-off: rgba(0,0,0,0.14);
   --fill-switch-on: var(--accent);
@@ -111,7 +112,7 @@
   --elevation-modal: 0 24px 70px -18px rgba(0, 0, 0, 0.22);
   --elevation-card-hover: 0 6px 18px rgba(20, 40, 35, 0.1);
   --elevation-lift: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.05), 0 8px 24px rgba(0, 0, 0, 0.08);
-  --elevation-rest: 0 0 0 1px rgba(0, 0, 0, 0.06);
+  --elevation-rest: 0 0 0 1px rgba(0, 0, 0, 0.08);
   --elevation-sidebar: 0 0 0 0.5px rgba(0, 0, 0, 0.07), 0 0 0 1px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.05), 0 8px 24px rgba(0, 0, 0, 0.08);
   --duration-instant: 100ms;
   --duration-fast: 150ms;
@@ -210,10 +211,11 @@
   --fill-strong: color-mix(in oklch, transparent, var(--fg) 12%);
   --fill-regular: color-mix(in oklch, transparent, var(--fg) 8%);
   --fill-faint: color-mix(in oklch, transparent, var(--fg) 4%);
-  --fill-segment: rgba(255,255,255,0.05);
-  --fill-segment-on: #2A2A32;
+  --fill-segment: rgba(0,0,0,0.22);
+  --fill-segment-on: #36363E;
   --fill-chip: var(--surface-card);
   --surface-float: var(--surface-popover);
+  --surface-group: #2B2B31;
   --fg-disabled: var(--fg-muted);
   --fill-switch-off: rgba(255,255,255,0.16);
   --fill-switch-on: var(--accent);
@@ -330,6 +332,7 @@
   --color-fill-segment: var(--fill-segment);
   --color-fill-segment-on: var(--fill-segment-on);
   --color-fill-chip: var(--fill-chip);
+  --color-surface-group: var(--surface-group);
   --color-fg-disabled: var(--fg-disabled);
   --color-fill-switch-off: var(--fill-switch-off);
   --color-fill-switch-on: var(--fill-switch-on);
@@ -390,6 +393,8 @@
   --text-body--line-height: 1.125rem;
   --text-body-lg: 0.875rem;
   --text-body-lg--line-height: 1.25rem;
+  --text-body-xl: 0.9375rem;
+  --text-body-xl--line-height: 1.5rem;
   --text-title: 1rem;
   --text-title--line-height: 1.375rem;
   --text-title-lg: 1.125rem;

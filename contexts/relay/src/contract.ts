@@ -1,40 +1,37 @@
 import { z } from "zod";
 
-export const RELAY_PROTOCOL = "sigo-v1";
-export const MAX_TUNNELS = 64;
-export const MAX_RELAY_REQUEST_BODY = 4096;
-export { MAX_TUNNEL_FRAME, TUNNEL_TIMEOUT_MS } from "@sigo/relay-tunnel/limits";
+import { channelKeyCertificateSchema } from "./channel-key-certificate.ts";
+
 export {
-  DEFAULT_MAX_STREAM_MESSAGE_BYTES,
-  DEFAULT_MAX_STREAM_PENDING_DOWNSTREAM_BYTES,
-  MAX_DOWNSTREAM_STREAM_PIECE,
-  MAX_STREAM_PIECE,
-  splitStreamMessage,
-  StreamMessageAssembler,
-  streamPiece,
-  type StreamDownstreamFraming,
-  type StreamTunnelRoute,
-} from "./stream-tunnel.ts";
-export const TUNNEL_HEARTBEAT_MS = 10_000;
-export const TUNNEL_IDLE_MS: number = 3 * TUNNEL_HEARTBEAT_MS;
-export const responseFrame = {
-  headers: 1,
-  data: 2,
-  end: 3,
-  heartbeat: 4,
+  CHANNEL_KEY_CERTIFICATE_LIFETIME_MS,
+  CHANNEL_KEY_PROTOCOL_VERSION,
+  channelKeyCertificateMessage,
+  channelKeyCertificateSchema,
+  verifyChannelKeyCertificate,
+  type ChannelKeyCertificate,
+} from "./channel-key-certificate.ts";
+
+export const RELAY_PROTOCOL_V2 = "sigo-v2";
+export const RELAY_PAIRED = "paired";
+export const RELAY_DATA_RECEIPT = "receipt ";
+export const RELAY_DATA_RECEIVED = "received";
+export const RELAY_POOL = "pool ";
+export const RELAY_DIAL = "dial ";
+export const RELAY_V2_POOL_SIZE = 2;
+export const RELAY_V2_DIAL_LIMIT = 4;
+export const RELAY_V2_DIAL_TIMEOUT_MS = 5_000;
+export const RELAY_V2_MAX_FRAME: number = 64 * 1024;
+export const RELAY_V2_WINDOW_FRAMES = 16;
+export const RELAY_V2_WINDOW_BYTES: number = 256 * 1024;
+export const RELAY_V2_CLOSE = {
+  environment_offline: 4404,
+  environment_update_required: 4406,
+  relay_dial_timeout: 4410,
+  relay_overloaded: 4429,
 } as const;
-
-export interface TunnelRequest {
-  path: string;
-  body: string;
-  session: string | null;
-}
-
-export interface TunnelResponseHead {
-  status: number;
-  contentType: string;
-  session?: string | null;
-}
+export const MAX_RELAY_CHANNELS = 64;
+export const MAX_RELAY_REQUEST_BODY = 4096;
+export { DEFAULT_MAX_STREAM_MESSAGE_BYTES, type StreamRoute } from "./stream-route.ts";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -81,12 +78,12 @@ export function relaySocketUrl(origin: URL, path: string): URL {
   return url;
 }
 
-export function relayEnvironmentPath(id: string) {
-  return `/v1/environments/${id}`;
+export function relayV2EnvironmentPath(id: string) {
+  return `/v2/environments/${id}`;
 }
 
 // ---- Host daemon connecting to EnvironmentRelay: the environment private key signs a one-time challenge issued by the Relay instead of using a shared connector secret. ----
-// Upgrade request: `/v1/environments/<id>/companion?key=<environment public key>`, subprotocol is only RELAY_PROTOCOL.
+// Upgrade request: `/v2/environments/<id>/host?key=<environment public key>`, with the Relay v2 subprotocol.
 // Relay -> Host daemon: `challenge <nonce>`; Host daemon -> Relay: `proof <signature>`; Relay -> Host daemon: `ready`.
 // Afterwards Host daemon reports round-trip time to the Relay on heartbeats: `latency <ms>`. Relay closes with 1008 on invalid signature.
 
@@ -101,14 +98,13 @@ export const RELAY_LATENCY = "latency ";
 export const MAX_RELAY_LATENCY_MS = 60_000;
 
 /** Challenge signature payload: ECDSA P-256, SHA-256, P1363. Binds the environment and Relay-issued nonce so signatures cannot be reused across environments or replayed. */
-// Keep the v1 proof domain byte-for-byte for existing daemons and self-hosted Relay.
 export function hostDaemonChallengeMessage(
   environmentId: string,
   nonce: string,
   standby = false,
 ): string {
-  const audience = standby ? "companion-standby" : "companion";
-  return `Sigo relay v1 ${audience}\0${environmentId}\0${nonce}`;
+  const audience = standby ? "host-standby" : "host";
+  return `Sigo relay v2 ${audience}\0${environmentId}\0${nonce}`;
 }
 
 // ---- Environment-signed HTTP requests: when Host daemon calls a service directly without going through the Relay (e.g. push gateway), it signs the request with the environment private key. ----
@@ -162,6 +158,18 @@ export function readAccountEnvironmentPath(pathname: string): string | undefined
   return isRelayId(id) ? id : undefined;
 }
 
+const CHANNEL_KEY_PATH_SUFFIX = "/channel-key";
+
+/** PUT with a signed channel key certificate to rotate the current certificate of an active link. */
+export function accountEnvironmentChannelKeyPath(environmentId: string): string {
+  return accountEnvironmentPath(environmentId) + CHANNEL_KEY_PATH_SUFFIX;
+}
+
+export function readAccountEnvironmentChannelKeyPath(pathname: string): string | undefined {
+  if (pathname.endsWith(CHANNEL_KEY_PATH_SUFFIX))
+    return readAccountEnvironmentPath(pathname.slice(0, -CHANNEL_KEY_PATH_SUFFIX.length));
+}
+
 /** The strong ETag `If-Match` carries for one persisted EnvironmentLink generation. */
 export function environmentLinkETag(generation: string): string {
   return `"${generation}"`;
@@ -177,6 +185,17 @@ export function readEnvironmentLinkETag(etag: string | null): string | undefined
 export const environmentLinkGenerationSchema: z.ZodString = z
   .string()
   .refine((value) => isRelayId(value) || /^legacy-\d+$/.test(value));
+
+export const relayLinkSchema: z.ZodObject<{
+  accountId: z.ZodString;
+  publicKey: z.ZodString;
+  generation: z.ZodString;
+}> = z.object({
+  accountId: z.string().min(1),
+  publicKey: z.string().refine(isEnvironmentKey),
+  generation: environmentLinkGenerationSchema,
+});
+export type RelayLink = z.infer<typeof relayLinkSchema>;
 
 /**
  * Proof of key possession payload when registering an EnvironmentLink: signed by the environment private key (ECDSA P-256, SHA-256, P1363).
@@ -196,12 +215,14 @@ export const environmentLinkRequestSchema: z.ZodObject<{
   publicKey: z.ZodString;
   name: z.ZodString;
   proof: z.ZodString;
+  channelKeyCertificate: z.ZodOptional<typeof channelKeyCertificateSchema>;
 }> = z.object({
   environmentId: z.string().regex(uuid),
   publicKey: z.string().regex(/^[A-Za-z0-9_-]{87}$/),
   name: z.string().trim().min(1).max(MAX_ENVIRONMENT_NAME),
   // base64url of a 64-byte P1363 signature.
   proof: z.string().regex(/^[A-Za-z0-9_-]{86}$/),
+  channelKeyCertificate: channelKeyCertificateSchema.optional(),
 });
 /** Request body for renaming an existing EnvironmentLink by its generation. */
 export const environmentRenameSchema: z.ZodObject<{ name: z.ZodString }> = z.strictObject({
@@ -250,6 +271,7 @@ export const environmentLinkErrorSchema: z.ZodDiscriminatedUnion<
         link_changed: "link_changed";
         link_precondition_required: "link_precondition_required";
         unlink_pending: "unlink_pending";
+        link_pending: "link_pending";
       }>;
     }>,
   ],
@@ -269,6 +291,7 @@ export const environmentLinkErrorSchema: z.ZodDiscriminatedUnion<
       "link_changed",
       "link_precondition_required",
       "unlink_pending",
+      "link_pending",
     ]),
   }),
 ]);
@@ -279,6 +302,7 @@ export type EnvironmentLinkError = z.infer<typeof environmentLinkErrorSchema>;
  * `online` indicates Host daemon is currently connected to the Relay; `latencyMs` is Host daemon-to-Relay round-trip time (null when offline);
  * `lastSeenAt` is the most recent time seen online on the Relay (null if never connected).
  * `publicKey` is the registered environment public key: devices use it to verify the environment signature in the end-to-end handshake (implicitly trusting the linked Service).
+ * `channelKeyCertificate` is the latest published static channel key certificate, when available.
  * `generation` identifies the persisted link instance; `DELETE` sends it as `If-Match` to remove that computer (absent from older Services).
  */
 export const accountEnvironmentsSchema: z.ZodObject<{
@@ -293,6 +317,7 @@ export const accountEnvironmentsSchema: z.ZodObject<{
       latencyMs: z.ZodNullable<z.ZodNumber>;
       lastSeenAt: z.ZodNullable<z.ZodCoercedDate>;
       generation: z.ZodOptional<typeof environmentLinkGenerationSchema>;
+      channelKeyCertificate: z.ZodCatch<z.ZodOptional<typeof channelKeyCertificateSchema>>;
     }>
   >;
 }> = z.object({
@@ -307,6 +332,7 @@ export const accountEnvironmentsSchema: z.ZodObject<{
       latencyMs: z.number().int().nonnegative().nullable(),
       lastSeenAt: z.coerce.date().nullable(),
       generation: environmentLinkGenerationSchema.optional(),
+      channelKeyCertificate: channelKeyCertificateSchema.optional().catch(undefined),
     }),
   ),
 });
@@ -352,7 +378,7 @@ export type EnvironmentLinkStatus = z.infer<typeof environmentLinkStatusSchema>;
 // Issued only when the session account owns the EnvironmentLink; otherwise 404 `unknown_environment` (without leaking environment ownership).
 // The grant is a JWT signed by the Service signing key (published via JWKS): header `typ` is BOOTSTRAP_GRANT_TYPE; `iss` is Service origin,
 // `sub` is account id, `aud` is environment id, `cnf.jkt` is the RFC 7638 thumbprint of the device public key, `jti` is random, and `exp - iat` is 60 seconds.
-// The device sends the grant along with proof of key possession to the environment inside an end-to-end encrypted tunnel (`/api/grant`); Access verifies and redeems it once.
+// The device sends the grant along with proof of key possession to the environment over the Secure channel after acknowledging the authenticated Host reply; Access verifies and redeems it once.
 
 export const BOOTSTRAP_GRANT_TYPE = "sigo-grant+jwt";
 export const BOOTSTRAP_GRANT_LIFETIME_SECONDS = 60;
@@ -424,3 +450,23 @@ export const bootstrapGrantClaimsSchema: z.ZodObject<{
   link_generation: environmentLinkGenerationSchema.optional(),
 });
 export type BootstrapGrantClaims = z.infer<typeof bootstrapGrantClaimsSchema>;
+
+export {
+  topicCursorSchema,
+  topicRequestSchema,
+  type ChannelTopic,
+  type TopicCursor,
+  type TopicPublication,
+  type TopicState,
+} from "./topic.ts";
+export {
+  CHANNEL_PING_PATH,
+  MOBILE_CHANNEL_IDLE_MS,
+  channelAccessReplySchema,
+} from "./channel-protocol.ts";
+export {
+  LOCAL_CHANNEL_FRAME_BYTES,
+  LOCAL_CHANNEL_PATH,
+  LOCAL_CHANNEL_PROTOCOL,
+} from "./channel-protocol.ts";
+export { applyTopicPatch, diffTopicValue } from "./topic-patch.ts";
