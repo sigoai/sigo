@@ -3,6 +3,7 @@ import { beginChannelGrant } from "@sigo/access/channel-client";
 import { AddDeviceRefused } from "@sigo/access/client";
 import { DEVICE_ACCESS_PATHS } from "@sigo/access/contract";
 import { MOBILE_APP_ORIGIN } from "@sigo/accounts/contract";
+import { EnvironmentUpdateRequired } from "@sigo/environment/client";
 import {
   ChannelCertificateRejected,
   ChannelPendingTrust,
@@ -21,6 +22,7 @@ import { readBearer } from "../account/account-client.ts";
 import { readServiceRelay } from "../account/service-relay.ts";
 import { clearMobileEnvironment } from "../security/access-scopes.ts";
 import { EnvironmentError } from "./connection.ts";
+import { daemonProtocol, negotiateMobileDaemonHello } from "./daemon-protocol.ts";
 import { loadDevice, loadOrCreateDevice } from "./device-key.ts";
 import { mobileDeviceLabel } from "./device-label.ts";
 import { AccessRefused } from "./join.ts";
@@ -173,8 +175,17 @@ export function createMobileConnector(
 
     let connected;
     try {
+      delete target.updateRequired;
       connected = await connector(early, active);
+      if (daemonProtocol === "proto") {
+        await negotiateMobileDaemonHello(connected.session, active);
+      }
     } catch (error) {
+      if (error instanceof EnvironmentUpdateRequired) {
+        target.updateRequired = error;
+        connected?.session.close(error);
+        throw error;
+      }
       if (error instanceof ChannelRevoked) return revoked(target);
       if (error instanceof ChannelPendingTrust) target.trusted = false;
       throw error;

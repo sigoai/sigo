@@ -31,3 +31,6 @@ docs/design/export/*/
 .pnpm-store/
 
 /apps/cli/dist-bin/
+
+# Generated Protobuf
+packages/daemon-protocol/src/gen/

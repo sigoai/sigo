@@ -11,8 +11,16 @@ import {
   hostDaemonStatusSchema,
   type HostDaemonHolder,
 } from "@sigo/environment/contract";
+import { EnvironmentUpdateRequired } from "@sigo/environment/protocol-session";
 import { LOCAL_CHANNEL_PATH } from "@sigo/relay/contract";
 import { z } from "zod";
+
+import {
+  daemonProtocol,
+  negotiateDesktopProtoHello,
+  type DaemonProtocol,
+  type DesktopProtoCarrierFactory,
+} from "./daemon-protocol.ts";
 
 // Desktop main process acting as a local Host daemon client (ADR-0014): reads the local credential in the state directory to sign a one-time token,
 // exchanges it at `POST /api/local/session` for a Local owner cookie, and forwards requests over loopback. The cookie stays in the main process
@@ -89,6 +97,10 @@ export class HostDaemonUnavailable extends Error {
 export interface HostDaemonClientOptions {
   stateDirectory: string;
   appVersion?: string;
+  /** Build-time daemon protocol mode (defaults to `"orpc"`). */
+  protocol?: DaemonProtocol;
+  /** Optional local mux carrier factory used when `protocol === "proto"`. */
+  openProtoCarrier?: DesktopProtoCarrierFactory;
   /**
    * Wait until a Host daemon is serving the state directory (`HostDaemonManager.whenServing` in desktop); requests arriving during restart queue here.
    * When unset, requests are sent immediately.
@@ -131,10 +143,20 @@ export class HostDaemonClient {
   readonly #whenServing: (signal: AbortSignal) => Promise<void>;
   #credential: LocalCredential | undefined;
   readonly appVersion: string;
+  readonly protocol: DaemonProtocol;
+  readonly openProtoCarrier: DesktopProtoCarrierFactory | undefined;
 
-  constructor({ stateDirectory, whenServing, appVersion = "0.0.0" }: HostDaemonClientOptions) {
+  constructor({
+    stateDirectory,
+    whenServing,
+    appVersion = "0.0.0",
+    protocol = daemonProtocol(),
+    openProtoCarrier,
+  }: HostDaemonClientOptions) {
     this.#stateDirectory = stateDirectory;
     this.appVersion = appVersion;
+    this.protocol = protocol;
+    this.openProtoCarrier = openProtoCarrier;
     this.#whenServing = whenServing ?? (() => Promise.resolve());
   }
 
@@ -174,6 +196,8 @@ export class OwnerSession {
   readonly #client: HostDaemonClient;
   /** This session's cookie and its paired credential; if the credential changes, the cookie becomes invalid. */
   #cookie: { credential: LocalCredential; value: string } | undefined;
+  /** Cached proto `hello` negotiation for the current credential when `protocol === "proto"`. */
+  #protoHello: { credential: LocalCredential; ready: Promise<void> } | undefined;
 
   constructor(client: HostDaemonClient) {
     this.#client = client;
@@ -217,6 +241,7 @@ export class OwnerSession {
           fresh = true;
           continue;
         }
+        if (error instanceof EnvironmentUpdateRequired) throw error;
         throw new HostDaemonUnavailable(error);
       }
       if (attempt > 0 || response.status !== 403) return response;
@@ -239,6 +264,9 @@ export class OwnerSession {
     agent: Agent | false,
   ): Promise<Response> {
     const cookie = await this.#redeem(credential, request.signal);
+    if (this.#client.protocol === "proto") {
+      await this.#ensureProtoHello(credential, cookie, request.signal);
+    }
     const origin = credential.origin.origin;
     const headers: Record<string, string> = { Origin: origin, Cookie: cookie };
     if (request.contentType) headers["Content-Type"] = request.contentType;
@@ -268,6 +296,31 @@ export class OwnerSession {
     if (response.status === 204) return true;
     if (response.status === 404) return false;
     throw new HostDaemonUnavailable(new Error(`local channel ${response.status}`));
+  }
+
+  async #ensureProtoHello(
+    credential: LocalCredential,
+    cookie: string,
+    signal: AbortSignal,
+  ): Promise<void> {
+    if (this.#protoHello?.credential === credential) {
+      await this.#protoHello.ready;
+      return;
+    }
+    const ready = negotiateDesktopProtoHello(
+      { origin: credential.origin, cookie },
+      this.#client.appVersion,
+      signal,
+      this.#client.openProtoCarrier,
+    );
+    const entry = { credential, ready };
+    this.#protoHello = entry;
+    try {
+      await ready;
+    } catch (error) {
+      if (this.#protoHello === entry) this.#protoHello = undefined;
+      throw error;
+    }
   }
 
   /** Cookie for this session under this credential; if missing, exchange a one-time token. */

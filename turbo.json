@@ -3,10 +3,47 @@
   "globalDependencies": [".nvmrc", "tooling/typescript-config/base.json"],
   "globalEnv": ["NODE_ENV", "SIGO_CI_RUNTIME"],
   "tasks": {
+    "//#proto:gen": {
+      "inputs": [
+        "proto/**",
+        "buf.yaml",
+        "buf.gen.yaml",
+        "packages/daemon-protocol/scripts/generate.mjs"
+      ],
+      "outputs": ["packages/daemon-protocol/src/gen/**"]
+    },
+    "@sigo/daemon-protocol#build": {
+      "dependsOn": ["^build", "//#proto:gen"],
+      "outputs": ["dist/**"]
+    },
+    "@sigo/daemon-protocol#build:static": {
+      "dependsOn": ["//#proto:gen"],
+      "cache": false,
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/tooling/check/build-static-exports.mjs"],
+      "outputs": ["dist/**/*.d.ts"]
+    },
+    "@sigo/daemon-protocol#types:check": {
+      "dependsOn": ["^types:check", "//#proto:gen"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/tooling/check/build-static-exports.mjs"],
+      "outputs": []
+    },
+    "@sigo/daemon-protocol#test": {
+      "dependsOn": ["^build", "//#proto:gen"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/pnpm-lock.yaml",
+        "$TURBO_ROOT$/pnpm-workspace.yaml",
+        "$TURBO_ROOT$/tsconfig.json",
+        "$TURBO_ROOT$/vitest.config.ts",
+        "$TURBO_ROOT$/tooling/check/run-unit-tests.mjs",
+        "$TURBO_ROOT$/tooling/state-test-setup.ts"
+      ],
+      "outputs": []
+    },
     "build": {
       "dependsOn": ["^build"],
       "outputs": ["dist/**"],
-      "env": ["VITE_*", "SIGO_RELEASE_SHA"]
+      "env": ["VITE_*", "EXPO_PUBLIC_SIGO_DAEMON_PROTOCOL", "SIGO_RELEASE_SHA"]
     },
     "build:static": {
       "cache": false,
