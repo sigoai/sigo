@@ -5,8 +5,9 @@ import {
   CollaborationCaret,
   type CollaborationCaretOptions,
 } from "@tiptap/extension-collaboration-caret";
-import type { DecorationAttrs } from "@tiptap/pm/view";
-import { ySyncPluginKey } from "@tiptap/y-tiptap";
+import type { DecorationAttrs, EditorView } from "@tiptap/pm/view";
+import { ySyncPluginKey, yUndoPluginKey } from "@tiptap/y-tiptap";
+import type * as Y from "yjs";
 
 import type { CollabPersistencePort } from "./client-persistence.ts";
 import { getDefaultCollabPersistence, hasLocalCollabDocument } from "./client-persistence.ts";
@@ -86,6 +87,53 @@ function defaultRenderSelection(user: Record<string, unknown>): DecorationAttrs 
   };
 }
 
+// When two editors (`title` + `default`) share one session-owned `Y.UndoManager`, individual editor
+// views must never call `undoManager.destroy()` on unmount (e.g., React StrictMode double-mount),
+// which would drop `undoManager` from `trackedOrigins` and break Redo.
+const SharedUndoCollaboration = Collaboration.extend({
+  addProseMirrorPlugins() {
+    const plugins = this.parent?.() ?? [];
+    const sharedUndoManager = (
+      this.options as { yUndoOptions?: { undoManager?: Y.UndoManager } } | undefined
+    )?.yUndoOptions?.undoManager;
+    if (!sharedUndoManager) return plugins;
+
+    for (const plugin of plugins) {
+      if (plugin.spec.key !== yUndoPluginKey) continue;
+      plugin.spec.view = (view: EditorView) => {
+        // Ensure self-origin tracking stays active so Undo always pushes onto Redo.
+        sharedUndoManager.trackedOrigins.add(sharedUndoManager);
+        const onStackItemAdded = ({
+          stackItem,
+        }: {
+          stackItem: { meta: Map<unknown, unknown> };
+        }) => {
+          const syncState = ySyncPluginKey.getState(view.state) as
+            | { binding?: { beforeTransactionSelection?: unknown } }
+            | undefined;
+          const undoState = yUndoPluginKey.getState(view.state) as
+            | { prevSel?: unknown }
+            | undefined;
+          const binding = syncState?.binding;
+          if (!binding) return;
+          const selection =
+            sharedUndoManager.undoing || sharedUndoManager.redoing
+              ? binding.beforeTransactionSelection
+              : undoState?.prevSel;
+          stackItem.meta.set(binding, selection);
+        };
+        sharedUndoManager.on("stack-item-added", onStackItemAdded);
+        return {
+          destroy: () => {
+            sharedUndoManager.off("stack-item-added", onStackItemAdded);
+          },
+        };
+      };
+    }
+    return plugins;
+  },
+});
+
 /**
  * Builds the Tiptap `Collaboration` + `CollaborationCaret` extensions bound to a live
  * `CollabDocumentSession` while keeping all Yjs / `@tiptap/y-tiptap` imports quarantined inside `@sigo/collab`.
@@ -102,8 +150,10 @@ export function createCollabBindingExtensions(
       }
     : {};
 
+  const collaborationExt = options.useSharedUndoManager ? SharedUndoCollaboration : Collaboration;
+
   return [
-    Collaboration.configure({
+    collaborationExt.configure({
       document: options.session.document,
       field,
       yUndoOptions: {

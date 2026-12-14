@@ -25,7 +25,10 @@ import {
   TableControlsToolbar,
   withCollabBlockViews,
 } from "./collab-block-views.tsx";
+import { DocumentBlockHandle } from "./document-block-handle.tsx";
 import {
+  DOCUMENT_BODY_EDITOR_ATTRS,
+  DOCUMENT_TITLE_EDITOR_ATTRS,
   checkCollabSizeCap,
   handleDocumentBodyDragOver,
   handleDocumentBodyDrop,
@@ -210,7 +213,7 @@ export function DocumentCollabSurface({
       onUploadImages: startImageUploads,
     });
 
-  const callbacksRef = useRef({
+  const callbacks = {
     getToken,
     onLocalTitleEdit,
     onLocalBodyEdit,
@@ -219,19 +222,10 @@ export function DocumentCollabSurface({
     checkSizeCap,
     handleBodyPaste,
     handleBodyDrop,
-  });
-
+  };
+  const callbacksRef = useRef(callbacks);
   useEffect(() => {
-    callbacksRef.current = {
-      getToken,
-      onLocalTitleEdit,
-      onLocalBodyEdit,
-      syncSlashMenu,
-      handleBodyKeyDown,
-      checkSizeCap,
-      handleBodyPaste,
-      handleBodyDrop,
-    };
+    callbacksRef.current = callbacks;
   });
 
   const renderCaret = (user: Record<string, unknown>) => renderDocumentPresenceCaret(user, palette);
@@ -255,15 +249,17 @@ export function DocumentCollabSurface({
       Placeholder.configure({ placeholder: "Untitled" }),
     ],
     editorProps: {
-      attributes: {
-        role: "textbox",
-        "aria-label": "Document title",
-        "aria-multiline": "false",
-        "data-slot": "document-title-editor",
-      },
+      attributes: DOCUMENT_TITLE_EDITOR_ATTRS,
       handleKeyDown: (_view, event) =>
-        handleDocumentTitleKeyDown(event, () => bodyEditorRef.current),
+        handleDocumentTitleKeyDown(
+          event,
+          () => bodyEditorRef.current,
+          () => session.undoManager.stopCapturing(),
+        ),
       handleTextInput: (_view, _from, _to, text) => callbacksRef.current.checkSizeCap(text),
+    },
+    onBlur() {
+      session.undoManager.stopCapturing();
     },
     onUpdate({ editor }) {
       callbacksRef.current.onLocalTitleEdit(editor.getText().replace(/\r?\n+/g, " "));
@@ -288,12 +284,7 @@ export function DocumentCollabSurface({
       }),
     ],
     editorProps: {
-      attributes: {
-        role: "textbox",
-        "aria-multiline": "true",
-        "aria-label": "Document body",
-        "data-slot": "document-body-editor",
-      },
+      attributes: DOCUMENT_BODY_EDITOR_ATTRS,
       handleKeyDown: (_view, event) => callbacksRef.current.handleBodyKeyDown(event),
       handleTextInput: (_view, _from, _to, text) => callbacksRef.current.checkSizeCap(text),
       handlePaste: (_view, event) => callbacksRef.current.handleBodyPaste(event),
@@ -361,7 +352,13 @@ export function DocumentCollabSurface({
             <EditorContent editor={titleEditor} />
           </div>
 
-          <div ref={bodyContainerRef} className="relative flex flex-col gap-2.5">
+          <div ref={bodyContainerRef} className="relative -ml-11 flex flex-col gap-2.5 pl-11">
+            <DocumentBlockHandle
+              editor={bodyEditor}
+              containerRef={bodyContainerRef}
+              readOnly={effectiveReadOnly}
+            />
+
             {inTable && <TableControlsToolbar editor={bodyEditor} readOnly={effectiveReadOnly} />}
 
             <div

@@ -21,6 +21,7 @@ import {
   markdownToYjsState,
   yjsStateToMarkdown,
 } from "./schema.ts";
+import { checkAndNormalizeIncomingUpdate } from "./server-updates.ts";
 
 function createUniqueIdPlugin(editable = true): Plugin {
   const extensions = createCollabExtensions();
@@ -314,6 +315,121 @@ describe("@sigo/collab blockId schema and editor plugin", () => {
       expect(ensureYDocBlockIds(doc)).toBeNull();
     } finally {
       doc.destroy();
+    }
+  });
+
+  it("preserves blockIds on atomic top-level drag reorder (including nested blocks) and internal ProseMirror move drops", () => {
+    const { state: initialState, plugin } = docFromJson({
+      type: "doc",
+      content: [
+        {
+          type: "callout",
+          attrs: { variant: "NOTE", blockId: "callout-1" },
+          content: [
+            {
+              type: "paragraph",
+              attrs: { blockId: "callout-inner-1" },
+              content: [{ type: "text", text: "Important note" }],
+            },
+          ],
+        },
+        {
+          type: "paragraph",
+          attrs: { blockId: "para-2" },
+          content: [{ type: "text", text: "Second block" }],
+        },
+        {
+          type: "paragraph",
+          attrs: { blockId: "para-3" },
+          content: [{ type: "text", text: "Third block" }],
+        },
+      ],
+    });
+
+    // 1. Atomic top-level reorder: move callout (index 0) after third block.
+    const movedNode = initialState.doc.child(0);
+    const deleteTr = initialState.tr.delete(0, movedNode.nodeSize);
+    const insertPos = deleteTr.mapping.map(initialState.doc.content.size);
+    const reorderedState = initialState.apply(deleteTr.insert(insertPos, movedNode));
+
+    expect(topBlockIds(reorderedState)).toEqual(["para-2", "para-3", "callout-1"]);
+    const movedCallout = reorderedState.doc.child(2);
+    expect(movedCallout.type.name).toBe("callout");
+    expect(movedCallout.attrs[COLLAB_BLOCK_ID_ATTRIBUTE]).toBe("callout-1");
+    expect(movedCallout.child(0).attrs[COLLAB_BLOCK_ID_ATTRIBUTE]).toBe("callout-inner-1");
+
+    // 2. Internal ProseMirror drag move (`view.dragging.move === true`) from an external gutter handle
+    // must NOT strip blockIds in transformPasted, even when dragSourceElement is outside view.dom.parentElement.
+    const handleDrop = plugin.props.handleDOMEvents?.drop;
+    const transformPasted = plugin.props.transformPasted;
+    expect(handleDrop).toBeDefined();
+    expect(transformPasted).toBeDefined();
+
+    const fakeView = {
+      dom: { parentElement: { id: "editor-parent" } },
+      dragging: { move: true },
+    };
+    handleDrop?.(
+      fakeView as never,
+      {
+        altKey: false,
+        ctrlKey: false,
+        dataTransfer: { effectAllowed: "copyMove", dropEffect: "move" },
+      } as never,
+    );
+    const moveSlice = new Slice(Fragment.from(initialState.doc.child(1)), 0, 0);
+    const afterMoveTransform = transformPasted?.(moveSlice, fakeView as never, false) ?? moveSlice;
+    expect(afterMoveTransform.content.firstChild?.attrs[COLLAB_BLOCK_ID_ATTRIBUTE]).toBe("para-2");
+
+    // 3. Copy-drag (`altKey: true` or `effectAllowed: "copy"`) MUST strip blockIds so copy gets a fresh ID.
+    handleDrop?.(
+      fakeView as never,
+      {
+        altKey: true,
+        ctrlKey: false,
+        dataTransfer: { effectAllowed: "copyMove", dropEffect: "copy" },
+      } as never,
+    );
+    const copySlice = new Slice(Fragment.from(initialState.doc.child(1)), 0, 0);
+    const afterCopyTransform = transformPasted?.(copySlice, fakeView as never, false) ?? copySlice;
+    expect(afterCopyTransform.content.firstChild?.attrs[COLLAB_BLOCK_ID_ATTRIBUTE]).toBeNull();
+  });
+
+  it("preserves moved blockId across server checkAndNormalizeIncomingUpdate when a client reorders blocks", () => {
+    const serverDoc = new Y.Doc();
+    const clientDoc = new Y.Doc();
+    try {
+      const seed = markdownToYjsState("Alpha\n\nBeta\n\nGamma");
+      Y.applyUpdate(serverDoc, seed);
+      Y.applyUpdate(clientDoc, seed);
+
+      const initialIds = collectYDocBlockIds(clientDoc);
+      expect(initialIds).toHaveLength(3);
+
+      // Simulate moving the first block ("Alpha") to the end in one Yjs transaction.
+      const beforeVector = Y.encodeStateVector(clientDoc);
+      const fragment = clientDoc.getXmlFragment(COLLAB_XML_FRAGMENT_NAME);
+      clientDoc.transact(() => {
+        const first = fragment.get(0) as Y.XmlElement;
+        const firstId = first.getAttribute(COLLAB_BLOCK_ID_ATTRIBUTE);
+        const firstText = String((first.get(0) as Y.XmlText).toString());
+        fragment.delete(0, 1);
+        const moved = new Y.XmlElement("paragraph");
+        moved.setAttribute(COLLAB_BLOCK_ID_ATTRIBUTE, firstId);
+        moved.insert(0, [new Y.XmlText(firstText)]);
+        fragment.push([moved]);
+      });
+      const reorderUpdate = Y.encodeStateAsUpdate(clientDoc, beforeVector);
+
+      const checked = checkAndNormalizeIncomingUpdate(serverDoc, reorderUpdate);
+      expect(checked.allowed).toBe(true);
+      Y.applyUpdate(serverDoc, checked.normalizedUpdate);
+
+      expect(collectYDocBlockIds(serverDoc)).toEqual([initialIds[1], initialIds[2], initialIds[0]]);
+      expect(yjsStateToMarkdown(Y.encodeStateAsUpdate(serverDoc))).toBe("Beta\n\nGamma\n\nAlpha");
+    } finally {
+      serverDoc.destroy();
+      clientDoc.destroy();
     }
   });
 });

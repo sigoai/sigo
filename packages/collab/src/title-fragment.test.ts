@@ -1,9 +1,14 @@
 import { openNodeSqliteStore } from "@sigo/sqlite-store";
-import { isMisresolvedAfterStructuralChange } from "@tiptap/y-tiptap";
+import { isMisresolvedAfterStructuralChange, ySyncPluginKey } from "@tiptap/y-tiptap";
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 
-import { openCollabDocument, sanitizeCollabCaretColor } from "./client.ts";
+import { REMOTE_ORIGIN } from "./client-support.ts";
+import {
+  createCollabBindingExtensions,
+  openCollabDocument,
+  sanitizeCollabCaretColor,
+} from "./client.ts";
 import { COLLAB_XML_FRAGMENT_NAME, getCollabProseMirrorSchema } from "./schema.ts";
 import { CollabRoomStorage, yDocToMarkdown } from "./server.ts";
 import {
@@ -179,5 +184,146 @@ describe("Collaborative title fragment, seeding, dual-fragment undo, and presenc
     });
     // Remote peer inserted 7 chars at start; local caret mapped from 12 -> 19 inside the same blockId.
     expect(isMisresolvedAfterStructuralChange(oldDoc, newDoc, 12, 19)).toBe(false);
+  });
+
+  it("keeps Undo/Redo local-only across title and body when a peer edits concurrently (including inside a local paragraph)", async () => {
+    const sessionA = openCollabDocument({
+      workspaceId: "ws-1",
+      roomId: "document-body:019b0000-0000-7000-8000-abcdef012346",
+      serviceOrigin: "https://api.example.test",
+      getToken: () => "tok-a",
+      online: false,
+      persistence: false,
+      extraUndoFields: [COLLAB_TITLE_FRAGMENT_NAME],
+    });
+    const sessionB = openCollabDocument({
+      workspaceId: "ws-1",
+      roomId: "document-body:019b0000-0000-7000-8000-abcdef012346",
+      serviceOrigin: "https://api.example.test",
+      getToken: () => "tok-b",
+      online: false,
+      persistence: false,
+      extraUndoFields: [COLLAB_TITLE_FRAGMENT_NAME],
+    });
+
+    const syncDocs = () => {
+      const diffA = Y.encodeStateAsUpdate(
+        sessionA.document,
+        Y.encodeStateVector(sessionB.document),
+      );
+      const diffB = Y.encodeStateAsUpdate(
+        sessionB.document,
+        Y.encodeStateVector(sessionA.document),
+      );
+      if (diffA.byteLength > 2) Y.applyUpdate(sessionB.document, diffA, REMOTE_ORIGIN);
+      if (diffB.byteLength > 2) Y.applyUpdate(sessionA.document, diffB, REMOTE_ORIGIN);
+    };
+
+    try {
+      await Promise.all([sessionA.localReady, sessionB.localReady]);
+
+      // 1. A sets initial title and creates a body paragraph, then syncs to B.
+      sessionA.setTitle("Alpha");
+      sessionA.undoManager.stopCapturing();
+      sessionA.appendParagraph("A-text");
+      sessionA.undoManager.stopCapturing();
+      syncDocs();
+
+      // 2. B appends to the SAME paragraph A created AND appends to the title, plus adds B's own paragraph.
+      const bBodyFrag = sessionB.document.getXmlFragment(COLLAB_XML_FRAGMENT_NAME);
+      const bFirstPara = bBodyFrag.get(0) as Y.XmlElement;
+      const bFirstText = bFirstPara.get(0) as Y.XmlText;
+      sessionB.document.transact(() => {
+        bFirstText.insert(bFirstText.length, " + B-inline");
+      }, ySyncPluginKey);
+      const bTitleFrag = sessionB.document.getXmlFragment(COLLAB_TITLE_FRAGMENT_NAME);
+      const bTitlePara = bTitleFrag.get(0) as Y.XmlElement;
+      const bTitleText = bTitlePara.get(0) as Y.XmlText;
+      sessionB.document.transact(() => {
+        bTitleText.insert(bTitleText.length, " B-title");
+      }, ySyncPluginKey);
+      sessionB.appendParagraph("B-own-block");
+      syncDocs();
+
+      expect(sessionA.getTitle()).toBe("Alpha B-title");
+      expect(sessionA.getMarkdown()).toContain("A-text + B-inline");
+      expect(sessionA.getMarkdown()).toContain("B-own-block");
+
+      // 3. A's first Undo removes A's body text ("A-text") WITHOUT deleting B's inline text or B's own block!
+      expect(sessionA.undo()).toBe(true);
+      syncDocs();
+      expect(sessionA.getMarkdown()).not.toContain("A-text");
+      expect(sessionA.getMarkdown()).toContain("B-inline");
+      expect(sessionA.getMarkdown()).toContain("B-own-block");
+      expect(sessionB.getMarkdown()).toContain("B-inline");
+      expect(sessionB.getMarkdown()).toContain("B-own-block");
+
+      // 4. A's second Undo removes A's title text ("Alpha") WITHOUT deleting B's title edit ("B-title")!
+      expect(sessionA.undo()).toBe(true);
+      syncDocs();
+      expect(sessionA.getTitle()).not.toContain("Alpha");
+      expect(sessionA.getTitle()).toContain("B-title");
+      expect(sessionB.getTitle()).toContain("B-title");
+
+      // 5. A has no more undo steps (B's edits were never pushed to A's undo stack).
+      expect(sessionA.canUndo()).toBe(false);
+
+      // 6. A's Redo restores A's title and body edits while keeping all of B's edits intact.
+      expect(sessionA.redo()).toBe(true);
+      expect(sessionA.redo()).toBe(true);
+      syncDocs();
+      expect(sessionA.getTitle()).toContain("Alpha");
+      expect(sessionA.getTitle()).toContain("B-title");
+      expect(sessionA.getMarkdown()).toContain("A-text");
+      expect(sessionA.getMarkdown()).toContain("B-inline");
+      expect(sessionA.getMarkdown()).toContain("B-own-block");
+    } finally {
+      await Promise.all([sessionA.destroy(), sessionB.destroy()]);
+    }
+  });
+
+  it("ignores addToHistory: false transactions and preserves shared UndoManager trackedOrigins across dual-editor view unmounts", async () => {
+    const session = openCollabDocument({
+      workspaceId: "ws-1",
+      roomId: "document-body:019b0000-0000-7000-8000-abcdef012347",
+      serviceOrigin: "https://api.example.test",
+      getToken: () => "tok",
+      online: false,
+      persistence: false,
+      extraUndoFields: [COLLAB_TITLE_FRAGMENT_NAME],
+    });
+    try {
+      await session.localReady;
+
+      // Transactions tagged `addToHistory: false` must NOT enter the undo stack.
+      session.document.transact((tr) => {
+        tr.meta.set("addToHistory", false);
+        const frag = session.document.getXmlFragment(COLLAB_XML_FRAGMENT_NAME);
+        const p = new Y.XmlElement("paragraph");
+        p.insert(0, [new Y.XmlText("Metadata fixup")]);
+        frag.push([p]);
+      }, ySyncPluginKey);
+      expect(session.canUndo()).toBe(false);
+
+      // Shared UndoManager bindings must NOT destroy `session.undoManager` or drop self from `trackedOrigins`
+      // when title and body editor views unmount (e.g. React StrictMode double-mount).
+      const titleBindings = createCollabBindingExtensions({
+        session,
+        field: COLLAB_TITLE_FRAGMENT_NAME,
+        useSharedUndoManager: true,
+      });
+      const bodyBindings = createCollabBindingExtensions({
+        session,
+        field: COLLAB_XML_FRAGMENT_NAME,
+        useSharedUndoManager: true,
+      });
+      expect(titleBindings.length).toBe(2);
+      expect(bodyBindings.length).toBe(2);
+
+      // Verify `session.undoManager` keeps itself in `trackedOrigins` so redo works reliably.
+      expect(session.undoManager.trackedOrigins.has(session.undoManager)).toBe(true);
+    } finally {
+      await session.destroy();
+    }
   });
 });

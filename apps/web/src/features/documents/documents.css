@@ -15,6 +15,18 @@
   top: calc(var(--doc-menu-y, 0) * 1px);
 }
 
+.sigo-doc-block-handle {
+  top: calc(var(--doc-handle-y, 0) * 1px);
+}
+
+.sigo-doc-block-drop-line {
+  top: calc(var(--doc-drop-y, 0) * 1px);
+}
+
+.sigo-doc-block-submenu {
+  max-height: min(380px, calc(100vh - 24px));
+}
+
 .sigo-doc-presence-avatar {
   box-shadow:
     0 0 0 2px var(--surface-card),

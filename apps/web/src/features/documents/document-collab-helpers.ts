@@ -224,13 +224,29 @@ export function handleDocumentBodyDragOver(event: DragEvent): boolean {
   return true;
 }
 
+export const DOCUMENT_TITLE_EDITOR_ATTRS: Readonly<Record<string, string>> = {
+  role: "textbox",
+  "aria-label": "Document title",
+  "aria-multiline": "false",
+  "data-slot": "document-title-editor",
+};
+
+export const DOCUMENT_BODY_EDITOR_ATTRS: Readonly<Record<string, string>> = {
+  role: "textbox",
+  "aria-multiline": "true",
+  "aria-label": "Document body",
+  "data-slot": "document-body-editor",
+};
+
 export function handleDocumentTitleKeyDown(
   event: KeyboardEvent,
   getBodyEditor: () => Editor | null,
+  onBeforeFocusBody?: () => void,
 ): boolean {
   if (event.key !== "Enter") return false;
   event.preventDefault();
   event.stopPropagation();
+  onBeforeFocusBody?.();
   requestAnimationFrame(() => {
     getBodyEditor()?.commands.focus("start");
   });

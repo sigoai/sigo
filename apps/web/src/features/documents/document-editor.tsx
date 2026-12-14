@@ -14,6 +14,7 @@ import type { WorkspaceMember } from "@sigo/workspaces/contract";
 import type { WorkspaceSyncSession } from "@sigo/workspaces/headless";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 
+import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { pickCollabPresenceColor } from "../tasks/task-attachments.ts";
 import { DocumentCollabSurface } from "./document-collab-surface.tsx";
 import { getPendingDocumentCreate } from "./document-create-tracker.ts";
@@ -98,6 +99,7 @@ export function DocumentEditor({
   bannerSlot,
   afterBodySlot,
 }: DocumentEditorProps) {
+  const bridge = useDesktopBridge();
   const roomId = formatDocumentBodyRoomId(document.id);
   const scopeKey = `${workspaceId}:${roomId}:${serviceOrigin}`;
   const [trackedScopeKey, setTrackedScopeKey] = useState(scopeKey);
@@ -381,6 +383,8 @@ export function DocumentEditor({
         readOnly={effectiveReadOnly}
         now={clockNow}
         onSelectDocument={onSelectDocument}
+        getMarkdown={active ? () => active.session.getMarkdown() : undefined}
+        clipboard={bridge?.clipboard}
       />
 
       {active ? (

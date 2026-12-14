@@ -1,4 +1,4 @@
-import { ySyncPluginKey } from "@tiptap/y-tiptap";
+import { defaultDeleteFilter, defaultProtectedNodes, ySyncPluginKey } from "@tiptap/y-tiptap";
 import * as encoding from "lib0/encoding";
 import * as awarenessProtocol from "y-protocols/awareness";
 import * as syncProtocol from "y-protocols/sync";
@@ -34,6 +34,8 @@ export function createClientUndoManager(
   ];
   return new Y.UndoManager(scopes, {
     trackedOrigins: new Set([LOCAL_ORIGIN, ySyncPluginKey, null]),
+    deleteFilter: (item) => defaultDeleteFilter(item, defaultProtectedNodes),
+    captureTransaction: (transaction) => transaction.meta.get("addToHistory") !== false,
   });
 }
 
