@@ -19,7 +19,8 @@
     "docs/design/canvas.json",
     "docs/design/export/*.spec.md",
     "docs/design/export/*/shots.json",
-    "docs/design/literal-colors.baseline.json"
+    "docs/design/literal-colors.baseline.json",
+    "crates/herdr-client/contracts/**"
   ],
   "overrides": [
     {

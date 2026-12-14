@@ -12,13 +12,13 @@ runs:
     - id: install
       shell: bash
       env:
-        # Single pin for every CI job that runs real-core regressions.
-        HC_VERSION: "0.1.22"
-        HC_SHA256_LINUX_X64: 3054ec3992ce80c5715d721caa9dcefa6056721d15dc113f4750afce763ba5df
-        HC_SHA256_LINUX_ARM64: 98757985245d45f8d73dd85e68b139b7f167c28488bb89edd9834c3f5a5cf4cf
-        HC_SHA256_MACOS_ARM64: 90798daadefa8d126b90ef0bcdbe9c7dda9c6cfbf011a247065ab5da348f350e
-        HC_SHA256_MACOS_X64: 35144041969e870ddb4edcd2fd08fd26dfe5cee7d18e6b48adb276f90a48aa19
-        HC_SHA256_WINDOWS_X64: 37cae9d6c522e205efcdb55a42d354285f41b8cbb4c6e60fb505b73b151966c9
+        # Single pin for every CI job that runs real-core regressions (kept in sync with herdr.lock.toml).
+        HC_VERSION: "0.1.23"
+        HC_SHA256_LINUX_X64: c2779a183d8dae5183e08a3492b7fcb24e95d5da26386428365a884a9c02066d
+        HC_SHA256_LINUX_ARM64: 7ea2d4a3ed1d5b8b93331f72666aabf6e219dc73c1791a84ab4ff4a6ef93483d
+        HC_SHA256_MACOS_ARM64: 42627cb9328d181b80aaa82f64e4f404fd7df12f9f8c723269d7208d5ea76d09
+        HC_SHA256_MACOS_X64: e0fb56a1ed6209bfff082ad78344e2b5847fbe3122db55df355d5bbb4c2a8e33
+        HC_SHA256_WINDOWS_X64: 453e31fdb4827b087ae0e8e596e73882fe66be0d6c9e9d27afe4a90f8b31d723
       run: |
         set -euo pipefail
         case "$RUNNER_OS-$RUNNER_ARCH" in

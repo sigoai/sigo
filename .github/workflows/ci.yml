@@ -159,7 +159,10 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: .
+      - uses: ./.github/actions/setup-herdr-core
       - run: pnpm rust:check
+      - name: Run herdr-client real-hc contract tests
+        run: cargo test --locked -p herdr-client --test real_hc_contract -- --nocapture
       - name: Build static Linux musl release binary
         run: cargo build --release --locked --target x86_64-unknown-linux-musl -p sigo
       - name: Enforce <= 15 MiB executable size budget with cargo-bloat
