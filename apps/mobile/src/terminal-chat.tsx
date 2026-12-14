@@ -1,16 +1,20 @@
 import {
+  CHAT_ANSWER_FAILURE_COPY,
   CHAT_IMAGE_FAILURE_COPY,
   CHAT_IMAGES_REFUSED,
   CHAT_SEND_FAILURE_COPY,
   CHAT_CONFIG_FAILURE_COPY,
   CHAT_STOP_FAILURE_COPY,
   chatAgentName,
+  chatAsked,
   chatPrompt,
+  chatPromptKeys,
   chatViewStatus,
   toChatEntries,
   useAgentSettings,
   useConversation,
   useOfflineConversation,
+  type ChatPrompt,
 } from "@sigo/conversations/headless";
 import type { ProjectedTerminalProgram } from "@sigo/environment/contract";
 import { chatFileSearch } from "@sigo/files/client";
@@ -68,6 +72,11 @@ export function hasChatSource(
     program.key === "claude" ||
     ((program.key === "codex" || program.key === "antigravity") && chatHook)
   );
+}
+
+/** The card's content: `asked` is how Chat answers, not something the card draws. */
+function shownPrompt({ asked: _asked, ...prompt }: ChatPrompt): Omit<ChatPrompt, "asked"> {
+  return prompt;
 }
 
 /** This terminal's Inbox entry and how many others wait, followed while `enabled`. */
@@ -154,14 +163,23 @@ export function TerminalChat({
   const setNotice = (text: string, terminal = false) => setNoticeState({ text, terminal });
   const now = useNow();
   const request = entry?.state === "blocked" && entry.request ? entry.request : undefined;
-  // The question and its options as the agent's adapter reports them (decision 0131).
+  // The question that was answered from here, which the conversation can still show open (decision 0131).
+  const [answered, setAnswered] = useState<string>();
+  // The question and its options as the agent's adapter reports them (decision 0131): an Inbox request's, else a
+  // question the agent asked without stopping for it, while it works.
+  const asked =
+    !request && state.status === "open"
+      ? chatAsked(state.entries, entry?.state === "working")
+      : undefined;
   const prompt =
-    request &&
-    entry &&
-    chatPrompt(state.status === "open" ? state.entries : undefined, {
-      ...entry,
-      blockedAt: request.blockedAt,
-    });
+    request && entry
+      ? chatPrompt(state.status === "open" ? state.entries : undefined, {
+          ...entry,
+          blockedAt: request.blockedAt,
+        })
+      : asked?.asked === answered
+        ? undefined
+        : asked;
   const { status, detail, retry } = chatViewStatus(state);
   const viewing = state.status === "open";
   const reportViewing = useEffectEvent((value: boolean) => onViewing?.(value));
@@ -242,9 +260,26 @@ export function TerminalChat({
     };
   }
 
+  /** Answers a question the agent did not stop for through the conversation, which checks it is still open. */
+  function answer(entry: string, keys: readonly string[]) {
+    if (!client) return;
+    setSending(true);
+    setNotice("");
+    void client.answer(reference, entry, keys).then((outcome) => {
+      setSending(false);
+      if (outcome === "sent" || outcome === "stale") setAnswered(entry);
+      if (outcome !== "sent") setNotice(CHAT_ANSWER_FAILURE_COPY[outcome], true);
+    });
+  }
+
   function onKey(key: string) {
-    const input = quickReplyInputSchema.safeParse({ kind: "key", key });
-    if (!request || sending || !input.success || input.data.kind !== "key") return;
+    if (sending || !prompt) return;
+    const keys = chatPromptKeys(prompt, key);
+    if (prompt.asked !== undefined) return answer(prompt.asked, keys);
+    // Quick reply sends one key per request; no Inbox request's options name more.
+    const key1 = keys.length === 1 ? keys[0] : undefined;
+    const input = quickReplyInputSchema.safeParse({ kind: "key", key: key1 });
+    if (!request || !input.success || input.data.kind !== "key") return;
     setSending(true);
     setNotice("");
     void sendCardReply({
@@ -290,12 +325,20 @@ export function TerminalChat({
         // While the agent waits on the user, the current turn keeps its steps in view (decision 0102).
         entries={toChatEntries(
           state.status === "open" ? state.entries : (savedEntries ?? []),
-          request !== undefined,
+          prompt !== undefined,
         )}
         status={saved ? "open" : status}
         statusDetail={detail}
         onRetry={retry ? () => client?.retry(reference) : undefined}
-        request={prompt && { ...prompt, waitedSince: entry?.since ?? null, now, others }}
+        request={
+          prompt && {
+            ...shownPrompt(prompt),
+            // A question asked mid-turn: the agent is working, not waiting.
+            waitedSince: prompt.asked === undefined ? (entry?.since ?? null) : null,
+            now,
+            others,
+          }
+        }
         loadingOlder={state.status === "open" && state.older === "loading"}
         onLoadOlder={
           state.status === "open" && state.older === "available"

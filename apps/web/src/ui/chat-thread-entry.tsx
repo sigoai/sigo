@@ -90,7 +90,9 @@ export function ChatEntryView({
     case "compaction":
       return <CompactionBoundary entry={entry} renderMarkdown={renderMarkdown} />;
     case "notice":
-      return <NoticeRow entry={entry} />;
+      // A background task's "completed" notice draws nothing on web (decision 0136): the strip shows the finish and the
+      // agent's next answer reports it. Failures, stops and monitor events keep their row.
+      return entry.tone === "done" ? null : <NoticeRow entry={entry} />;
     case "subagent":
       // A background subagent's progress is in the strip; the stream keeps where it started (decision 0136).
       return entry.agent.background ? (

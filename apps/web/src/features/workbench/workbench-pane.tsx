@@ -117,6 +117,7 @@ export const WorkbenchPane = memo(function WorkbenchPane({
     attention,
     chat.view === "chat",
     chat.conversation.status === "open" ? chat.conversation.entries : undefined,
+    chat.answer,
   );
   const chatActivity = useChatActivity(
     reported,
@@ -257,6 +258,7 @@ export const WorkbenchPane = memo(function WorkbenchPane({
             <PaneChatBody
               state={chat.conversation}
               offlineEntries={chat.offlineEntries}
+              connecting={chat.connecting}
               request={chatRequest}
               activity={chatActivity}
               files={{

@@ -7,6 +7,7 @@ import {
 } from "../contract.ts";
 import { conversationDisplayMessages, projectConversationDisplay } from "../offline-display.ts";
 import { type ConversationFeed } from "./claude-feed.ts";
+import { openQuestion, type AskedQuestion } from "./conversation-channel-answer.ts";
 import type {
   ConversationChannelSessionOptions,
   FeedCallbacks,
@@ -24,6 +25,8 @@ interface OpeningOptions {
   notStartedPollMs: number;
   send: (frame: ConversationsResponse) => void;
   stopFeed: (id: number) => void;
+  /** Kept up to date with the entries the subscription is sent, which an answer checks against. */
+  asks: Map<number, AskedQuestion | undefined>;
 }
 export async function startConversationFeed(
   deps: OpeningOptions,
@@ -41,6 +44,7 @@ export async function startConversationFeed(
     notStartedPollMs,
     send,
     stopFeed,
+    asks,
   } = deps;
   let unreadable = false;
   const reference = references.get(id);
@@ -50,6 +54,7 @@ export async function startConversationFeed(
   let display: { id: string; replay: ReturnType<ConversationReplays["open"]> } | undefined;
   const displayRequest = resume?.display;
   function sendEntries(entries: ConversationEntry[]) {
+    asks.set(id, openQuestion(asks.get(id), entries));
     if (display && displayRequest) {
       const projected = conversationDisplayMessages(entries, displayRequest.mode);
       if (projected.length > 0) {
@@ -96,6 +101,7 @@ export async function startConversationFeed(
   }
   feeds.set(id, feed);
   const { conversationId, entries, more } = feed.opening;
+  asks.set(id, openQuestion(undefined, entries));
   const config = feed.config?.() ?? [];
   if (options.replay && reference && resume)
     replay = options.replay.streams.open(

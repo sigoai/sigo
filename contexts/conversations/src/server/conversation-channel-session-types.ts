@@ -3,6 +3,8 @@ import { type TerminalReference } from "@sigo/terminals/contract";
 import {
   CLAUDE_CODE_APP,
   CODEX_APP,
+  type AnswerKey,
+  type ConversationAnswerFailure,
   type ConversationConfigOption,
   type ConversationEntry,
   type ConversationSendFailure,
@@ -17,6 +19,8 @@ import { type SaveChatImage } from "./image-uploads.ts";
 export interface ConversationTerminalFacts {
   /** `status.app` the terminal reports over OSC 7501; undefined for a plain shell. */
   readonly app: string | undefined;
+  /** `status.state` it reports (`working`, `blocked`, ...), when it does. */
+  readonly state?: string | undefined;
   /** `foreground.pid`: the program itself when launched as a single command. */
   readonly pid: number | undefined;
   /** The terminal runs on a remote machine, so its pid and transcript are not on this computer. */
@@ -99,6 +103,20 @@ export interface ConversationChannelSessionOptions {
         reference: TerminalReference,
         signal: AbortSignal,
       ) => Promise<"stopped" | ConversationStopFailure>)
+    | undefined;
+  /**
+   * Presses `keys` one after another to answer a question the agent asked at `since` (ms) without stopping for it
+   * (decision 0131), each only while `open` still says so; refused as `stale` once anyone typed into the terminal
+   * through Sigo since it was asked. Omitted, every answer is refused as `forbidden`.
+   */
+  readonly answer?:
+    | ((
+        reference: TerminalReference,
+        keys: readonly AnswerKey[],
+        since: number,
+        open: () => Promise<boolean>,
+        signal: AbortSignal,
+      ) => Promise<"sent" | ConversationAnswerFailure>)
     | undefined;
   /** The terminal's screen as text, for what an agent shows only there (decision 0127); omitted, nothing is read. */
   readonly readScreen?:

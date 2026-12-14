@@ -196,6 +196,82 @@ describe("TerminalControl stops the agent's turn from Chat (SIGO-511)", () => {
   });
 });
 
+describe("TerminalControl answers a question the agent did not stop for (decision 0131)", () => {
+  const PHONE = { kind: "device", name: "Phone" } as const;
+  function control(input: (value: unknown) => Promise<void>) {
+    const core = {
+      coreId: "core-1",
+      directory: { terminals: [{ address: "t1", state: "live" }] },
+      input: (_address: string, value: unknown) => input(value),
+    };
+    return new TerminalControl({ find: async () => core } as unknown as CoreSessions, "env-1");
+  }
+  const KEYS = ["shift+left", "2"];
+  const signal = () => AbortSignal.timeout(5000);
+
+  test("one key at a time, a pause apart so the panel is drawn first, then credits the answerer", async () => {
+    const typed: { value: unknown; at: number }[] = [];
+    const answerer = control(async (value) => void typed.push({ value, at: Date.now() }));
+    let checks = 0;
+    const open = async () => (checks += 1) > 0;
+    await expect(answerer.answerQuestion(REFERENCE, PHONE, KEYS, 1, open, signal())).resolves.toBe(
+      "sent",
+    );
+    expect(typed.map((key) => key.value)).toEqual([{ keys: ["shift+left"] }, { keys: ["2"] }]);
+    // Codex ignored a digit sent in the same write as the Shift+Left that opened its panel.
+    expect((typed[1]?.at ?? 0) - (typed[0]?.at ?? 0)).toBeGreaterThanOrEqual(200);
+    expect(checks).toBe(2);
+    expect(answerer.handlerSince(REFERENCE, 0)).toMatchObject({ holder: PHONE, input: null });
+    // A second answer to the same question finds it typed over since it was asked.
+    await expect(answerer.answerQuestion(REFERENCE, PHONE, KEYS, 1, open, signal())).resolves.toBe(
+      "stale",
+    );
+    expect(typed).toHaveLength(2);
+  });
+
+  test("stops before a key once the question closed, and credits only what went in", async () => {
+    const typed: unknown[] = [];
+    const closed = control(async (value) => void typed.push(value));
+    await expect(
+      closed.answerQuestion(REFERENCE, PHONE, KEYS, 1, async () => false, signal()),
+    ).resolves.toBe("stale");
+    expect(typed).toEqual([]);
+    expect(closed.handlerSince(REFERENCE, 0)).toBeNull();
+    // The turn ended between the keys: the digit is not sent into the composer.
+    let open = true;
+    const closing = control(async (value) => {
+      typed.push(value);
+      open = false;
+    });
+    await expect(
+      closing.answerQuestion(REFERENCE, PHONE, KEYS, 1, async () => open, signal()),
+    ).resolves.toBe("stale");
+    expect(typed).toEqual([{ keys: ["shift+left"] }]);
+    expect(closing.handlerSince(REFERENCE, 0)).toMatchObject({ holder: PHONE });
+  });
+
+  test("claims the question before its first key, so a second device's answer racing it is stale", async () => {
+    const typed: unknown[] = [];
+    const answerer = control(async (value) => void typed.push(value));
+    const open = async () => true;
+    const LAPTOP = { kind: "device", name: "Laptop" } as const;
+    const [first, second] = await Promise.all([
+      answerer.answerQuestion(REFERENCE, PHONE, KEYS, 1, open, signal()),
+      answerer.answerQuestion(REFERENCE, LAPTOP, ["shift+left", "1"], 1, open, signal()),
+    ]);
+    expect([first, second]).toEqual(["sent", "stale"]);
+    expect(typed).toEqual([{ keys: ["shift+left"] }, { keys: ["2"] }]);
+  });
+
+  test("maps a missing terminal, and gives the claim back", async () => {
+    const gone = new TerminalControl(failingCore(new TerminalUnavailable()), "env-1");
+    await expect(
+      gone.answerQuestion(REFERENCE, PHONE, KEYS, 1, async () => true, signal()),
+    ).resolves.toBe("unavailable");
+    expect(gone.handlerSince(REFERENCE, 0)).toBeNull();
+  });
+});
+
 describe("TerminalControl takeover from another holder", () => {
   // hc sizes a terminal to its last active viewer and falls back to 200x120 when none is attached:
   // detaching the previous holder before the taker attaches walks the PTY through that fallback, so the program sees two SIGWINCHes (SIGO-355).

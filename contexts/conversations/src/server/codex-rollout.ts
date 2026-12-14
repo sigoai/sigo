@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import type { ConversationEntry } from "../contract/entry.ts";
+import type { ConversationAsk, ConversationEntry } from "../contract/entry.ts";
 import { versionWithin } from "./claude-session.ts";
 import { cut, firstString, inputLines, keptHunks, TOOL_OUTPUT_MAX_CHARS } from "./claude-tools.ts";
 import type { TranscriptLineResult } from "./transcript-tail.ts";
@@ -45,6 +45,10 @@ const itemSchema = z.discriminatedUnion("type", [
     type: z.literal("AgentMessage"),
     id: idSchema,
     content: z.array(textPartSchema),
+    // `request_user_input_async` (0.177): the message is the question, recorded when asked, and its text repeats them.
+    questions: z
+      .array(z.looseObject({ title: z.string(), options: z.array(z.string()).nullish() }))
+      .nullish(),
   }),
   z.looseObject({ type: z.literal("Reasoning"), id: idSchema, summary_text: z.array(z.string()) }),
   z.looseObject({
@@ -221,11 +225,15 @@ function itemEntries(
   switch (item.type) {
     case "UserMessage": {
       const text = joinText(item.content, "text");
-      return text ? [{ id: item.id, kind: "user", text, ...stamp }] : [];
+      // An answer picked in Codex's question panel reads as what was picked, not its envelope.
+      return text
+        ? [{ id: item.id, kind: "user", text: questionReply(text) ?? text, ...stamp }]
+        : [];
     }
     case "AgentMessage": {
       const text = joinText(item.content, "Text");
-      return text ? [{ id: item.id, kind: "assistant", text, ...stamp }] : [];
+      const ask = askOf(item.questions);
+      return text ? [{ id: item.id, kind: "assistant", text, ...(ask && { ask }), ...stamp }] : [];
     }
     case "Reasoning":
       // Codex keeps most reasoning private (no summary); only a summary is worth a row.
@@ -298,6 +306,53 @@ function itemEntries(
     case "ContextCompaction":
       return [{ id: item.id, kind: "compaction", text: "", ...stamp }];
   }
+}
+
+/**
+ * The first of Codex's async questions, for the request card (decision 0131). Its options wait in a panel Shift+Left
+ * opens (`⇧← to answer`), where digits pick by position, so each is answered with Shift+Left, then its number. Codex
+ * numbers its own `Other` row after them, which the card's `Other reply…` matches. Several questions, or more options
+ * than digits, stay in the terminal.
+ */
+function askOf(
+  questions: Extract<Item, { type: "AgentMessage" }>["questions"],
+): ConversationAsk | undefined {
+  const first = questions?.[0];
+  if (!first?.title.trim()) return undefined;
+  const options = (first.options ?? []).slice(0, 16);
+  const several = (questions?.length ?? 0) > 1 || options.length > 9;
+  return {
+    question: first.title.slice(0, 4096),
+    options: options.map((label, index) =>
+      several
+        ? { label: label.slice(0, 512) }
+        : { label: label.slice(0, 512), keys: ["shift+left", String(index + 1)] },
+    ),
+    ...(several && { several: true as const }),
+  };
+}
+
+/**
+ * The answers in Codex's reply to its async questions (`<send_user_message_question_reply>` around a JSON list of
+ * `{answer, question, questionItemId}`), one per line; undefined for any other message.
+ */
+function questionReply(text: string): string | undefined {
+  const body =
+    /^<send_user_message_question_reply>([\s\S]*)<\/send_user_message_question_reply>$/.exec(
+      text.trim(),
+    )?.[1];
+  if (body === undefined) return undefined;
+  let json: unknown;
+  try {
+    json = JSON.parse(body);
+  } catch {
+    return undefined;
+  }
+  const replies = z
+    .array(z.looseObject({ answer: z.string() }))
+    .min(1)
+    .safeParse(json);
+  return replies.success ? replies.data.map((reply) => reply.answer).join("\n") : undefined;
 }
 
 type ToolCallFields = Omit<Extract<ConversationEntry, { kind: "tool_call" }>, "id" | "kind" | "at">;

@@ -31,6 +31,7 @@ const fake = vi.hoisted(() => ({
   preview: vi.fn(async () => ({ status: "current" })),
   reply: vi.fn(async () => ({ status: "sent" })),
   stop: vi.fn(async (): Promise<string> => "not_stopped"),
+  answer: vi.fn(async (): Promise<string> => "sent"),
   setConfig: vi.fn(async (): Promise<string> => "failed"),
   commands: vi.fn(async () => [{ name: "compact", description: "Compact the conversation" }]),
   upload: vi.fn(async (): Promise<{ path: string } | string> => ({ path: "'/tmp/sigo-chat.png'" })),
@@ -49,6 +50,7 @@ vi.mock("./conversations-channel.ts", () => {
     send: fake.send,
     uploadImage: fake.upload,
     stop: fake.stop,
+    answer: fake.answer,
     setConfig: fake.setConfig,
     commands: fake.commands,
     loadOlder: vi.fn(),
@@ -351,6 +353,46 @@ test("offers Stop only while the agent works; when core saw no stop it says so a
   expect(callout?.props.children).toBe("Stop didn't take effect: the agent is still working.");
   act(() => callout?.props.action.onPress());
   expect(onTerminal).toHaveBeenCalled();
+  fake.inbox = undefined;
+});
+
+test("a question the agent did not stop for is answered through the conversation while it works (decision 0131)", async () => {
+  fake.state = {
+    status: "open",
+    conversationId: "c1",
+    entries: [
+      { kind: "user", id: "u1", text: "pick a color" },
+      {
+        kind: "assistant",
+        id: "call_q1",
+        text: "Which color?",
+        ask: {
+          question: "Which color?",
+          options: [
+            { label: "Red", keys: ["shift+left", "1"] },
+            { label: "Green", keys: ["shift+left", "2"] },
+          ],
+        },
+      },
+    ],
+  };
+  fake.inbox = {
+    entries: [entry(reference, { state: "working", kind: null, message: null, request: null })],
+    fallback: null,
+  };
+  const renderer = await screen();
+  await vi.waitFor(() =>
+    expect(thread(renderer).props.request).toMatchObject({ question: "Which color?" }),
+  );
+  expect(thread(renderer).props.request.options).toMatchObject([
+    { key: "1", text: "Red" },
+    { key: "2", text: "Green" },
+    { key: "3", text: "Other reply…", opensTerminal: true },
+  ]);
+  await act(async () => thread(renderer).props.onKey("2"));
+  expect(fake.answer).toHaveBeenCalledWith(reference, "call_q1", ["shift+left", "2"]);
+  expect(fake.reply).not.toHaveBeenCalled();
+  expect(thread(renderer).props.request).toBeUndefined();
   fake.inbox = undefined;
 });
 

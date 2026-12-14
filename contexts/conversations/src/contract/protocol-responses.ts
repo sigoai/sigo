@@ -8,6 +8,7 @@ import {
   configOptionsSchema,
   CONVERSATIONS_MAX_COMMANDS,
   CONVERSATIONS_MAX_SUGGESTION_CHARS,
+  conversationAnswerFailureSchema,
   conversationCommandSchema,
   conversationConfigFailureSchema,
   conversationImageFailureSchema,
@@ -127,6 +128,13 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
       seq: z.ZodNumber;
       reason: typeof conversationConfigFailureSchema;
     }>,
+    z.ZodObject<{ id: z.ZodNumber; op: z.ZodLiteral<"answered">; seq: z.ZodNumber }>,
+    z.ZodObject<{
+      id: z.ZodNumber;
+      op: z.ZodLiteral<"answer_failed">;
+      seq: z.ZodNumber;
+      reason: typeof conversationAnswerFailureSchema;
+    }>,
   ]
 > = z.discriminatedUnion("op", [
   z.object({
@@ -233,6 +241,14 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
     op: z.literal("config_failed"),
     seq: requestIdSchema,
     reason: conversationConfigFailureSchema,
+  }),
+  /** Every key of an `answer` went in. */
+  z.object({ id: requestIdSchema, op: z.literal("answered"), seq: requestIdSchema }),
+  z.object({
+    id: requestIdSchema,
+    op: z.literal("answer_failed"),
+    seq: requestIdSchema,
+    reason: conversationAnswerFailureSchema,
   }),
 ]);
 export type ConversationsResponse = z.infer<typeof conversationsResponseSchema>;

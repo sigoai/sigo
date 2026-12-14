@@ -1,11 +1,14 @@
 import { topicCursorSchema } from "@sigo/relay/contract";
 import {
   MAX_TERMINAL_IMAGE_BYTES,
+  QUICK_REPLY_KEYS,
   TERMINAL_IMAGE_CHUNK_BYTES,
   terminalImageTypeSchema,
   terminalReferenceSchema,
 } from "@sigo/terminals/contract";
 import { z } from "zod";
+
+import { ANSWER_MAX_KEYS } from "./entry.ts";
 
 // Chat channel wire contract (ADR-0012, SIGO-490). One message = one UTF-8 JSON object
 // (message-framed Relay stream tunnel, like the Files channel). Validated with Zod at both ends.
@@ -195,6 +198,20 @@ const conversationResumeSchema: z.ZodObject<{
 }> = z.object({ cursor: topicCursorSchema.optional(), display: displayResumeSchema.optional() });
 export type ConversationResume = z.infer<typeof conversationResumeSchema>;
 
+/**
+ * Named keys an answer may press (decision 0131): Quick reply's, and Shift+Left, which opens Codex's question panel.
+ * Never bytes, so an answer cannot type anything else.
+ */
+export const ANSWER_KEYS: readonly [...typeof QUICK_REPLY_KEYS, "shift+left"] = [
+  ...QUICK_REPLY_KEYS,
+  "shift+left",
+];
+export type AnswerKey = (typeof ANSWER_KEYS)[number];
+export const answerKeysSchema: z.ZodArray<z.ZodEnum<{ [K in AnswerKey]: K }>> = z
+  .array(z.enum(ANSWER_KEYS))
+  .min(1)
+  .max(ANSWER_MAX_KEYS);
+
 export const conversationsRequestSchema: z.ZodDiscriminatedUnion<
   [
     z.ZodObject<{
@@ -222,6 +239,13 @@ export const conversationsRequestSchema: z.ZodDiscriminatedUnion<
       seq: z.ZodNumber;
       configId: z.ZodString;
       value: z.ZodString;
+    }>,
+    z.ZodObject<{
+      id: z.ZodNumber;
+      op: z.ZodLiteral<"answer">;
+      seq: z.ZodNumber;
+      entry: z.ZodString;
+      keys: typeof answerKeysSchema;
     }>,
   ]
 > = z.discriminatedUnion("op", [
@@ -257,6 +281,17 @@ export const conversationsRequestSchema: z.ZodDiscriminatedUnion<
     seq: requestIdSchema,
     configId: z.string().min(1).max(128),
     value: configValueSchema,
+  }),
+  /**
+   * Presses `keys` one after another to answer the question the agent asked in message `entry` without stopping for it
+   * (decision 0131); Host daemon checks before each key that it is still open.
+   */
+  z.object({
+    id: requestIdSchema,
+    op: z.literal("answer"),
+    seq: requestIdSchema,
+    entry: z.string().min(1).max(256),
+    keys: answerKeysSchema,
   }),
 ]);
 export type ConversationsRequest = z.infer<typeof conversationsRequestSchema>;
@@ -295,6 +330,20 @@ export const conversationStopFailureSchema: z.ZodEnum<{
   unknown: "unknown";
 }> = z.enum(["not_stopped", "forbidden", "unavailable", "not_open", "unknown"]);
 export type ConversationStopFailure = z.infer<typeof conversationStopFailureSchema>;
+
+/**
+ * Why an answer did not go in whole: the question is no longer open (answered, typed over through Sigo, or its turn
+ * ended), this caller may not control terminals, the terminal cannot take input, the subscription is not open, or the
+ * outcome is unknown (check the terminal; never resent).
+ */
+export const conversationAnswerFailureSchema: z.ZodEnum<{
+  stale: "stale";
+  forbidden: "forbidden";
+  unavailable: "unavailable";
+  not_open: "not_open";
+  unknown: "unknown";
+}> = z.enum(["stale", "forbidden", "unavailable", "not_open", "unknown"]);
+export type ConversationAnswerFailure = z.infer<typeof conversationAnswerFailureSchema>;
 
 /**
  * Why a pasted image was not saved: this caller may not control terminals, it is not an image of a supported type,

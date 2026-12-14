@@ -1,5 +1,6 @@
 export { AGY_BRIDGE_APP, ANTIGRAVITY_APP, CLAUDE_CODE_APP, CODEX_APP } from "./contract/agents.ts";
 export {
+  ANSWER_MAX_KEYS,
   PLAN_MAX_TASKS,
   PLAN_TASK_MAX_CHARS,
   conversationEntrySchema,
@@ -27,6 +28,9 @@ export {
   conversationCommandSchema,
   conversationConfigFailureSchema,
   conversationConfigOptionSchema,
+  ANSWER_KEYS,
+  answerKeysSchema,
+  conversationAnswerFailureSchema,
   conversationImageFailureSchema,
   conversationMessageTextSchema,
   conversationSendFailureSchema,
@@ -41,6 +45,8 @@ export {
   isUnknownConversationsResponse,
   MAX_CONVERSATION_MESSAGE_CHARS,
   MAX_CONVERSATIONS_MESSAGE_BYTES,
+  type AnswerKey,
+  type ConversationAnswerFailure,
   type ConversationCommand,
   type ConversationConfigFailure,
   type ConversationConfigOption,

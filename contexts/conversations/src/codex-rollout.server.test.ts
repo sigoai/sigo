@@ -210,6 +210,85 @@ describe("Codex rollout", () => {
     ).toBe("malformed");
   });
 
+  // Key sets of real 0.177.4 records (a probe with a mock model, 2026-12-14); the text is synthetic.
+  const item = (second: number, value: Record<string, unknown>) =>
+    JSON.stringify({
+      timestamp: at(second),
+      ordinal: second,
+      type: "event_msg",
+      payload: {
+        type: "item_completed",
+        thread_id: "t1",
+        turn_id: "turn1",
+        item: value,
+        started_at_ms: 1,
+        completed_at_ms: 2,
+      },
+    });
+  const asking = (questions: unknown[]) =>
+    item(9, {
+      type: "AgentMessage",
+      id: "call_q1",
+      content: [{ type: "Text", text: "Which account?\n- The shared one\n- My own" }],
+      phase: "final_answer",
+      delivery: "async",
+      questions,
+    });
+
+  it("keeps the question of Codex's request_user_input_async on its message, answered from its panel", () => {
+    const asked = { title: "Which account?", options: ["The shared one", "My own"] };
+    expect(parseAll(asking([asked]))).toEqual([
+      {
+        id: "call_q1",
+        kind: "assistant",
+        text: "Which account?\n- The shared one\n- My own",
+        // Shift+Left opens the panel (`⇧← to answer`), where a digit picks by position.
+        ask: {
+          question: "Which account?",
+          options: [
+            { label: "The shared one", keys: ["shift+left", "1"] },
+            { label: "My own", keys: ["shift+left", "2"] },
+          ],
+        },
+        at: at(9),
+      },
+    ]);
+    expect(parseAll(asking([{ title: "Which account?", options: null }]))[0]).toMatchObject({
+      ask: { question: "Which account?", options: [] },
+    });
+    // Several questions are answered one after another in the panel, which only the terminal can follow.
+    expect(parseAll(asking([asked, { title: "Which region?", options: ["EU"] }]))[0]).toMatchObject(
+      {
+        ask: {
+          question: "Which account?",
+          options: [{ label: "The shared one" }, { label: "My own" }],
+          several: true,
+        },
+      },
+    );
+  });
+
+  it("shows the answer picked in Codex's question panel as the user's message, not its envelope", () => {
+    const reply = (text: string) =>
+      item(12, {
+        type: "UserMessage",
+        id: "u2",
+        client_id: "c2",
+        content: [{ type: "text", text, text_elements: [] }],
+      });
+    const id = JSON.stringify(["request_user_input_async", "call_q1", 0]);
+    const envelope = `<send_user_message_question_reply>\n${JSON.stringify([
+      { answer: "My own", question: "Which account?", questionItemId: id },
+    ])}\n</send_user_message_question_reply>`;
+    expect(parseAll(reply(envelope))).toEqual([
+      { id: "u2", kind: "user", text: "My own", at: at(12) },
+    ]);
+    // Anything else in the envelope stays as written.
+    const broken =
+      "<send_user_message_question_reply>\nnot json\n</send_user_message_question_reply>";
+    expect(parseAll(reply(broken))[0]).toMatchObject({ text: broken });
+  });
+
   it("declares the Codex versions it reads", () => {
     expect(supportedCodexVersion("0.174.0")).toBe(true);
     expect(supportedCodexVersion("0.175.0")).toBe(true);

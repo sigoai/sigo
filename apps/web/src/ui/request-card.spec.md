@@ -5,7 +5,7 @@ component: apps/web/src/ui/request-card.tsx#RequestCard
 
 # RequestCard (Desktop)
 
-The question an agent is blocked on, shown inside the Chat composer above its text field: elapsed wait time, the question, and response controls. Board [RequestCard](../../../../docs/design/RequestCard.dc.html) (`platform=desk`), placed by [ChatThread](./chat-thread.spec.md); iOS uses mobile [RequestCard](../../../mobile/src/ui/patterns/request-card/RequestCard.spec.md). Design decisions [0031](../../../../docs/design/decisions/0031-chat-request-card.md), [0116](../../../../docs/design/decisions/0116-chat-quiet-by-default.md), [0117](../../../../docs/design/decisions/0117-chat-task-board-and-status-line.md).
+The question an agent is blocked on, or one it asked without stopping while it still works (Codex's async question, decision [0131](../../../../docs/design/decisions/0131-chat-request-card-one-shape-from-agent-adapters.md); no wait time then), shown inside the Chat composer above its text field: elapsed wait time, the question, and response controls. Board [RequestCard](../../../../docs/design/RequestCard.dc.html) (`platform=desk`), placed by [ChatThread](./chat-thread.spec.md); iOS uses mobile [RequestCard](../../../mobile/src/ui/patterns/request-card/RequestCard.spec.md). Design decisions [0031](../../../../docs/design/decisions/0031-chat-request-card.md), [0116](../../../../docs/design/decisions/0116-chat-quiet-by-default.md), [0117](../../../../docs/design/decisions/0117-chat-task-board-and-status-line.md).
 
 ## Structure
 
