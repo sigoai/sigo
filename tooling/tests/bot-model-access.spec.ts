@@ -18,6 +18,7 @@ import {
 } from "../../contexts/bots/src/contract.ts";
 import { startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
+import { startFakeModelProvider, type FakeModelProvider } from "./fake-model-provider.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 
 // SIGO-374 / SIGO-637: the Bot settings `Bot model` section (ADR-0057, decision 0122).
@@ -52,11 +53,24 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637)", () 
       writeFileSync(join(root, profile), `export PATH="${fakeBin}:$PATH"\n`);
     }
 
+    const validAnthropicKey = "sk-ant-playwright-secret-99887766";
+    const badAnthropicKey = "sk-ant-playwright-wrong-0000";
     const core = await startCore(join(root, "core"), "model-e2e");
+    let fakeAnthropic: FakeModelProvider | undefined;
     let localEnv: LocalEnvironment | undefined;
 
     try {
-      localEnv = await startLocalEnvironment({ root, coreSocket: core.socketPath });
+      fakeAnthropic = await startFakeModelProvider({
+        validApiKeys: [validAnthropicKey],
+        replyText: ({ model }) => `Anthropic verified reply from ${model}`,
+      });
+      localEnv = await startLocalEnvironment({
+        root,
+        coreSocket: core.socketPath,
+        env: {
+          SIGO_MODEL_PROVIDER_BASE_URLS: JSON.stringify({ anthropic: fakeAnthropic.baseUrl }),
+        },
+      });
       await page.emulateMedia({ colorScheme: "dark" });
       await localEnv.signIn(page);
       const owner = await localEnv.owner();
@@ -127,32 +141,78 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637)", () 
       ).toBe(200);
       await expect(codexRow.locator('[data-slot="model-readiness"]')).toHaveText("Ready");
 
-      // 6. Save an API key: only the masked hint is ever shown or returned.
+      // 6. Add provider verifies API keys against Anthropic before saving; wrong key fails without
+      // saving, valid key connects and switches Nova to the recommended model, and Nova answers.
       await section.locator('[data-slot="bot-model-type"][data-type="byok_api"]').click();
       await section.locator('[data-slot="add-credential-toggle"]').click();
-      const form = section.locator('[data-slot="add-credential-form"]');
-      const secretKey = "sk-ant-playwright-secret-99887766";
-      await form.getByLabel("Label").fill("Work Anthropic");
-      await form.getByLabel("Model ID").fill("claude-sonnet-4-5");
-      await form.getByLabel("API key").fill(secretKey);
-      await form.getByRole("button", { name: "Verify & save" }).click();
+      const addDialog = page.locator('[data-slot="add-provider-dialog"]');
+      await expect(addDialog).toBeVisible();
+      await addDialog
+        .locator('[data-slot="add-provider-row"][data-provider-id="anthropic"]')
+        .click();
+      await expect(addDialog.getByRole("heading", { name: "Connect Anthropic" })).toBeVisible();
+
+      // 6a. Paste a wrong key -> single-line error, raw body & key never leaked, nothing saved.
+      await addDialog.getByLabel("API key").fill(badAnthropicKey);
+      await addDialog.locator('[data-slot="add-provider-submit"]').click();
+      const addError = addDialog.locator('[data-slot="add-provider-error"]');
+      await expect(addError).toBeVisible({ timeout: 15_000 });
+      await expect(addError).toContainText("Anthropic didn't accept this key.");
+      await expect(addError).not.toContainText(badAnthropicKey);
+      await expect(addError).not.toContainText("fake provider");
+      const overviewAfterFail = z
+        .object({ credentials: z.array(z.unknown()) })
+        .parse(await (await owner("/api/models/overview", {})).json());
+      expect(overviewAfterFail.credentials).toHaveLength(0);
+
+      // 6b. Paste a valid key -> verifies, connects, switches Nova to recommended model.
+      await addDialog.getByLabel("API key").fill(validAnthropicKey);
+      await addDialog.locator('[data-slot="add-provider-submit"]').click();
+      await expect(addDialog.getByRole("heading", { name: "Anthropic connected" })).toBeVisible({
+        timeout: 15_000,
+      });
+      await expect(addDialog).toContainText(
+        "The key works on this computer. Nova now thinks with Claude Sonnet 4.6.",
+      );
+      await addDialog.locator('[data-slot="add-provider-done"]').click();
+      await expect(addDialog).toBeHidden();
 
       const savedRow = section.locator('[data-slot="saved-credential-row"]');
       await expect(savedRow).toHaveCount(1);
-      await expect(savedRow).toContainText("Work Anthropic");
+      await expect(savedRow).toContainText("Anthropic");
       await expect(savedRow).toContainText("sk-a...7766");
-      await expect(savedRow).not.toContainText(secretKey);
-      await expect(section.getByRole("radio", { name: "Work Anthropic" })).toHaveAttribute(
+      await expect(savedRow).not.toContainText(validAnthropicKey);
+      await expect(section.getByRole("radio", { name: "Anthropic" })).toHaveAttribute(
         "aria-checked",
         "true",
       );
       const overviewText = await (await owner("/api/models/overview", {})).text();
-      expect(overviewText).toContain("Work Anthropic");
-      expect(overviewText).not.toContain(secretKey);
+      expect(overviewText).toContain("Anthropic");
+      expect(overviewText).toContain("7766");
+      expect(overviewText).not.toContain(validAnthropicKey);
+
+      // 6c. Send a real message to Nova and verify it answers via the recommended Anthropic model.
+      await page.locator('[data-slot="bot-header-capsule"]').click();
+      const composer = page.getByLabel("Message Nova");
+      await expect(composer).toBeVisible();
+      await composer.fill("Ping Anthropic");
+      await composer.press("Enter");
+      await expect(page.getByText("Anthropic verified reply from claude-sonnet-4-6")).toBeVisible({
+        timeout: 20_000,
+      });
+      expect(
+        fakeAnthropic.requests.some((req) => !req.isProbe && req.model === "claude-sonnet-4-6"),
+      ).toBe(true);
+
+      // Re-open Bot settings for step 7.
+      await page.locator('[data-slot="bot-header-capsule"]').click();
+      await homePanel.getByRole("button", { name: "Bot settings" }).click();
+      await expect(section).toBeVisible();
 
       // 7. Custom endpoints must be public HTTPS (SSRF guard).
       await section.locator('[data-slot="bot-model-type"][data-type="custom_https"]').click();
       await section.locator('[data-slot="add-credential-toggle"]').click();
+      const form = section.locator('[data-slot="add-credential-form"]');
       await form.getByLabel("Label").fill("Bad Plain HTTP");
       await form.getByLabel("Endpoint URL").fill("http://api.example.com/v1");
       await form.getByLabel("Model ID").fill("gpt-4o-mini");
@@ -166,6 +226,7 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637)", () 
       await form.getByRole("button", { name: "Cancel" }).click();
     } finally {
       await localEnv?.dispose();
+      await fakeAnthropic?.close();
       await core.stop();
       rmSync(root, { recursive: true, force: true });
     }

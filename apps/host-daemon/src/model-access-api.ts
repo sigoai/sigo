@@ -2,7 +2,9 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 
 import {
   MODEL_ACCESS_API_PATHS,
+  PROVIDER_PROBE_ERROR_CODES,
   clearQuotaRequestSchema,
+  connectModelCredentialRequestSchema,
   deleteModelCredentialRequestSchema,
   modelAccessOverviewRequestSchema,
   reportQuotaRequestSchema,
@@ -18,14 +20,22 @@ import { createBotScopeRoute } from "./bot-route-auth.ts";
 import { SignInCoreUnavailable } from "./coding-plan-sign-in.ts";
 import { reject, send } from "./http-io.ts";
 
+const PROBE_ERROR_CODE_SET = new Set<string>(PROVIDER_PROBE_ERROR_CODES);
+
 function sendModelError(response: ServerResponse, error: unknown): void {
   if (error instanceof ModelAccessError) {
+    // Never return HTTP 401 for external provider key rejections: 401 signals an expired Sigo AccessSession.
     const status =
-      error.error.kind === "auth_failed" ? 401 : error.error.kind === "circuit_open" ? 503 : 400;
+      error.error.kind === "circuit_open"
+        ? 503
+        : PROBE_ERROR_CODE_SET.has(error.error.code)
+          ? 422
+          : 400;
+    const { detail: _omitted, ...sanitized } = error.error;
     return send(response, status, {
-      error: error.error.code,
-      message: error.error.message,
-      normalizedError: error.error,
+      error: sanitized.code,
+      message: sanitized.message,
+      normalizedError: sanitized,
     });
   }
   throw error;
@@ -55,6 +65,20 @@ export const MODEL_ACCESS_ROUTES: Readonly<Record<string, BotScopeRoute>> = {
   [MODEL_ACCESS_API_PATHS.detectCli]: modelRoute(async (_req, res, options) => {
     const detected = await options.modelAccess.detectCliAgents();
     return send(res, 200, detected);
+  }),
+
+  [MODEL_ACCESS_API_PATHS.connectCredential]: modelRoute(async (_req, res, options, body) => {
+    const parsed = connectModelCredentialRequestSchema.safeParse(body);
+    if (!parsed.success) return reject(res, 400, "invalid_request");
+    if (parsed.data.botId !== undefined && !options.bots.getBot(parsed.data.botId)) {
+      return reject(res, 404, "bot_not_found");
+    }
+    try {
+      const connected = await options.modelAccess.connectCredential(parsed.data);
+      return send(res, 200, connected);
+    } catch (error: unknown) {
+      return sendModelError(res, error);
+    }
   }),
 
   [MODEL_ACCESS_API_PATHS.upsertCredential]: modelRoute(async (_req, res, options, body) => {

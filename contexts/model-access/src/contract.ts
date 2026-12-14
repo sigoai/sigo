@@ -36,6 +36,7 @@ export const MODEL_ACCESS_TABLE_PREFIX = "model_" as const;
 export const MODEL_ACCESS_API_PATHS: {
   readonly overview: "/api/models/overview";
   readonly detectCli: "/api/models/cli/detect";
+  readonly connectCredential: "/api/models/credentials/connect";
   readonly upsertCredential: "/api/models/credentials/upsert";
   readonly deleteCredential: "/api/models/credentials/delete";
   readonly updateSlots: "/api/models/slots/update";
@@ -46,6 +47,7 @@ export const MODEL_ACCESS_API_PATHS: {
 } = {
   overview: "/api/models/overview",
   detectCli: "/api/models/cli/detect",
+  connectCredential: "/api/models/credentials/connect",
   upsertCredential: "/api/models/credentials/upsert",
   deleteCredential: "/api/models/credentials/delete",
   updateSlots: "/api/models/slots/update",
@@ -120,6 +122,20 @@ export const MODEL_CREDENTIAL_STATUSES = [
 export type ModelCredentialStatus = (typeof MODEL_CREDENTIAL_STATUSES)[number];
 export const modelCredentialStatusSchema: z.ZodType<ModelCredentialStatus> =
   z.enum(MODEL_CREDENTIAL_STATUSES);
+
+/** Normalized failure codes returned when verifying a provider API key before saving (ADR-0070). */
+export const PROVIDER_PROBE_ERROR_CODES = [
+  "invalid_key",
+  "out_of_credit",
+  "rate_limited",
+  "model_unavailable",
+  "tool_unsupported",
+  "network_error",
+] as const;
+export type ProviderProbeErrorCode = (typeof PROVIDER_PROBE_ERROR_CODES)[number];
+export const providerProbeErrorCodeSchema: z.ZodType<ProviderProbeErrorCode> = z.enum(
+  PROVIDER_PROBE_ERROR_CODES,
+);
 
 /** Model slot types consumed by Bot brain turns and Stage 5 Routine cheap condition checks. */
 export const MODEL_SLOT_KINDS = ["brain", "routineCheap"] as const;
@@ -538,6 +554,37 @@ export const startCodingPlanSignInResponseSchema: z.ZodType<StartCodingPlanSignI
       address: z.string().min(1).max(256),
     }),
     command: z.string().min(1).max(256),
+  });
+
+/** Connect a listed model provider by verifying its API key before saving (ADR-0070). */
+export interface ConnectModelCredentialRequest {
+  readonly provider: ListedModelProviderId;
+  readonly apiKey: string;
+  /** Optional model override to probe instead of the provider's recommended model. */
+  readonly modelId?: string | undefined;
+  /** Optional Bot whose `brain` slot switches to this provider's model on success. */
+  readonly botId?: string | undefined;
+}
+
+export const connectModelCredentialRequestSchema: z.ZodType<ConnectModelCredentialRequest> =
+  z.object({
+    provider: listedModelProviderIdSchema,
+    apiKey: z.string().trim().min(1).max(4096),
+    modelId: z.string().trim().min(1).max(200).optional(),
+    botId: z.string().min(1).max(128).optional(),
+  });
+
+export interface ConnectModelCredentialResponse {
+  readonly credential: ModelCredentialSummary;
+  readonly slots?: ModelSlotConfig | undefined;
+  readonly readiness?: ModelReadiness | undefined;
+}
+
+export const connectModelCredentialResponseSchema: z.ZodType<ConnectModelCredentialResponse> =
+  z.object({
+    credential: modelCredentialSummarySchema,
+    slots: modelSlotConfigSchema.optional(),
+    readiness: modelReadinessSchema.optional(),
   });
 
 export interface UpsertModelCredentialRequest {

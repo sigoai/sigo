@@ -404,6 +404,7 @@ export function BotHomePanel({
             <BotModelSettingsSection
               environmentId={environmentId}
               botId={bot.id}
+              botName={bot.name}
               computerLabel={botComputerName(bot.runtime)}
               modelReadiness={modelReadiness}
             />

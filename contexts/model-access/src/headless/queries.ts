@@ -8,6 +8,7 @@ import {
 
 import {
   clearQuotaWindow,
+  connectModelCredential,
   deleteModelCredential,
   detectCliAgents,
   getModelAccessOverview,
@@ -18,6 +19,7 @@ import {
 } from "../client.ts";
 import type {
   CliSubscriptionKind,
+  ConnectModelCredentialRequest,
   ModelAccessOverviewResponse,
   UpdateModelSlotsRequest,
   UpsertModelCredentialRequest,
@@ -49,6 +51,10 @@ type Mutation<F extends (...args: never[]) => Promise<unknown>, Input> = UseMuta
 
 export interface ModelAccessMutations {
   readonly detectClis: Mutation<typeof detectCliAgents, void>;
+  readonly connectCredential: Mutation<
+    typeof connectModelCredential,
+    ConnectModelCredentialRequest
+  >;
   readonly upsertCredential: Mutation<typeof upsertModelCredential, UpsertModelCredentialRequest>;
   readonly deleteCredential: Mutation<typeof deleteModelCredential, string>;
   readonly updateSlots: Mutation<typeof updateModelSlots, UpdateModelSlotsRequest>;
@@ -75,6 +81,13 @@ export function useModelAccessMutations(
   const detectClis = useMutation({
     ...policy,
     mutationFn: () => detectCliAgents(transport),
+    onSuccess: invalidate,
+  });
+
+  const connectCredential = useMutation({
+    ...policy,
+    mutationFn: (request: ConnectModelCredentialRequest) =>
+      connectModelCredential(transport, request),
     onSuccess: invalidate,
   });
 
@@ -116,6 +129,7 @@ export function useModelAccessMutations(
 
   return {
     detectClis,
+    connectCredential,
     upsertCredential,
     deleteCredential,
     updateSlots,

@@ -50,7 +50,7 @@ import {
   type CoreReport,
   type CoreSource,
 } from "@sigo/environment/server";
-import { subscriptionKeyForCli } from "@sigo/model-access/contract";
+import { subscriptionKeyForCli, type ListedModelProviderId } from "@sigo/model-access/contract";
 import {
   type LoginShellPort,
   type HostLookupFn,
@@ -244,6 +244,7 @@ export interface HostDaemonOptions {
     /** Coding plan subprocess port; production uses the Node implementation, tests inject a fake here. */
     readonly cliSubprocess?: CliSubprocessPort | undefined;
     readonly fetchFn?: typeof globalThis.fetch | undefined;
+    readonly providerBaseUrls?: Partial<Record<ListedModelProviderId, string>> | undefined;
     readonly lookupHost?: HostLookupFn | undefined;
     readonly allowLoopbackForTests?: boolean | undefined;
     readonly masterKey?: Uint8Array | undefined;

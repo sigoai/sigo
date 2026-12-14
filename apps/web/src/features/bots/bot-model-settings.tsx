@@ -28,6 +28,7 @@ import {
   toast,
 } from "../../ui/index.ts";
 import { useNow } from "../workbench/use-now.ts";
+import { AddProviderDialog } from "./add-provider/index.ts";
 import { BotCredentialForm } from "./bot-credential-form.tsx";
 import {
   ModelAccessRequestError,
@@ -232,11 +233,14 @@ function CredentialRow({
 export function BotModelSettingsSection({
   environmentId,
   botId,
+  botName,
   computerLabel,
   modelReadiness,
 }: {
   environmentId: string;
   botId: string;
+  /** Bot name shown in the `Add provider` connected confirmation step. */
+  botName?: string | undefined;
   /** How sentences name the Bot's computer, for example `this computer`. */
   computerLabel: string;
   /** Model readiness pushed on the Bot stream; newer than the overview when present. */
@@ -249,6 +253,7 @@ export function BotModelSettingsSection({
   const [chosenType, setChosenType] = useState<BotModelType | undefined>(undefined);
   const [form, setForm] = useState<{ readonly replaceId?: string } | undefined>(undefined);
   const [formError, setFormError] = useState<string | null>(null);
+  const [addProviderOpen, setAddProviderOpen] = useState(false);
 
   const signIn = useCodingPlanSignIn(environmentId);
 
@@ -423,14 +428,35 @@ export function BotModelSettingsSection({
               variant="secondary"
               data-slot="add-credential-toggle"
               className="self-start"
-              onClick={() => setForm({})}
+              onClick={() => {
+                if (modelType === "byok_api") {
+                  setAddProviderOpen(true);
+                } else {
+                  setForm({});
+                }
+              }}
             >
               <Plus aria-hidden="true" className="size-3" />
-              {modelType === "byok_api" ? "Add API key" : "Add custom endpoint"}
+              {modelType === "byok_api" ? "Add provider" : "Add custom endpoint"}
             </Button>
           )}
         </>
       )}
+
+      <AddProviderDialog
+        open={addProviderOpen}
+        onOpenChange={setAddProviderOpen}
+        environmentId={environmentId}
+        computerName={computerLabel}
+        botId={botId}
+        botName={botName}
+        codingPlans={overview.codingPlans}
+        credentials={overview.credentials}
+        onSelectCustomEndpoint={() => {
+          setChosenType("custom_https");
+          setForm({});
+        }}
+      />
 
       <p data-slot="bot-model-footnote" className="m-0 px-1 text-caption text-fg-subtle">
         Checked on {computerLabel} {readinessCheckedNote(readiness?.checkedAt ?? null, now)}.

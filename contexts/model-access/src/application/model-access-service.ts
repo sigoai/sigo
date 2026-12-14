@@ -3,18 +3,23 @@ import type { SqliteStore } from "@sigo/sqlite-store";
 import {
   autoPickedCodingPlan,
   codingPlanTarget,
+  getModelProvider,
   pickRecommendedCodingCli,
   subscriptionKeyForCli,
   type CoalescedQuotaEvent,
   type CodingCliChoice,
+  type ConnectModelCredentialRequest,
+  type ConnectModelCredentialResponse,
   type ConsolidatedWakeBatch,
   type DetectedCliAgent,
   type GetQuotaResponse,
+  type ListedModelProviderId,
   type ModelAccessOverviewResponse,
   type ModelCredentialSummary,
   type ModelReadiness,
   type ModelSlotConfig,
   type ModelSlotKind,
+  type ProviderEndpointRegion,
   type QuotaWindowState,
   type UpdateModelSlotsRequest,
   type UpsertModelCredentialRequest,
@@ -36,6 +41,7 @@ import {
   createModelAccessStore,
   type ModelAccessStore,
 } from "../infrastructure/model-access-store.ts";
+import { probeModelProvider } from "../infrastructure/provider-probe.ts";
 import {
   createQuotaManager,
   type EnqueueQuotaEventInput,
@@ -52,8 +58,10 @@ export interface ModelAccessServiceOptions {
   readonly masterKey?: Uint8Array | undefined;
   /** The environment's login shell, which host runtime discovery runs in (ADR-0057). */
   readonly loginShell: LoginShellPort;
-  /** Injectable fetch function for custom endpoint tool-call probes. */
+  /** Injectable fetch function for provider and custom endpoint tool-call probes. */
   readonly fetchFn?: typeof globalThis.fetch | undefined;
+  /** Optional base URL overrides per listed provider (for local HTTP endpoint overrides). */
+  readonly providerBaseUrls?: Partial<Record<ListedModelProviderId, string>> | undefined;
   /** Injectable DNS lookup for SSRF guard testing. */
   readonly lookupHost?: HostLookupFn | undefined;
   /** Strictly for automated loopback HTTPS provider stub tests. */
@@ -112,6 +120,10 @@ export interface ModelAccessService {
   listCredentials(): ModelCredentialSummary[];
   listDecryptedCredentials(): DecryptedModelCredential[];
   readDecryptedSecret(credentialId: string): string | undefined;
+  /** Verify a listed provider API key against the provider before saving, optionally switching a Bot to its model. */
+  connectCredential(
+    request: ConnectModelCredentialRequest,
+  ): Promise<ConnectModelCredentialResponse>;
   upsertCredential(request: UpsertModelCredentialRequest): Promise<ModelCredentialSummary>;
   deleteCredential(credentialId: string): boolean;
 
@@ -258,10 +270,99 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
       return store.readDecryptedSecret(credentialId);
     },
 
+    async connectCredential(
+      request: ConnectModelCredentialRequest,
+    ): Promise<ConnectModelCredentialResponse> {
+      const existingForProvider = store
+        .listCredentials()
+        .find((item) => item.provider === request.provider);
+      if (existingForProvider) {
+        throw new ModelAccessError({
+          kind: "invalid_request",
+          code: "provider_already_connected",
+          message: `A credential for "${request.provider}" is already connected on this computer.`,
+          retryable: false,
+          billingMode: "byok_api",
+        });
+      }
+
+      const providerDef = getModelProvider(request.provider);
+      const modelId = request.modelId?.trim() || providerDef.recommendedModel;
+      const baseUrlOverride = options.providerBaseUrls?.[request.provider];
+      const probe = await probeModelProvider({
+        provider: request.provider,
+        apiKey: request.apiKey,
+        modelId,
+        ...(options.fetchFn !== undefined && { fetchFn: options.fetchFn }),
+        ...(baseUrlOverride !== undefined && { baseUrlOverride }),
+      });
+      if (!probe.ok) {
+        throw new ModelAccessError(probe.error);
+      }
+
+      const verifiedAt = clock();
+      let saved: ModelCredentialSummary;
+      try {
+        saved = store.upsertCredential({
+          label: providerDef.displayName,
+          provider: request.provider,
+          mode: "byok_api",
+          apiKey: request.apiKey,
+          modelId: probe.modelId,
+          status: "ok",
+          checkedAt: verifiedAt,
+          ...(probe.region !== undefined && { region: probe.region }),
+          protocol: providerDef.protocol,
+          verifiedAt,
+          now: verifiedAt,
+        });
+      } catch (error: unknown) {
+        if (error instanceof Error && /UNIQUE constraint failed/i.test(error.message)) {
+          throw new ModelAccessError({
+            kind: "invalid_request",
+            code: "provider_already_connected",
+            message: `A credential for "${request.provider}" is already connected on this computer.`,
+            retryable: false,
+            billingMode: "byok_api",
+          });
+        }
+        throw error;
+      }
+
+      let slots: ModelSlotConfig | undefined;
+      let readiness: ModelReadiness | undefined;
+      if (request.botId !== undefined) {
+        const brain = {
+          mode: "byok_api" as const,
+          provider: request.provider,
+          modelId: probe.modelId,
+          credentialId: saved.id,
+        };
+        const routineCheap = store.getRoutineModelOverride(request.botId);
+        slots = store.upsertBotModel({
+          botId: request.botId,
+          brain,
+          ...(routineCheap !== undefined && { routineCheap }),
+          now: verifiedAt,
+        });
+        readiness = readinessOf(request.botId);
+      }
+
+      options.onCredentialsChanged?.();
+      readinessInputsChanged();
+      return {
+        credential: saved,
+        ...(slots !== undefined && { slots }),
+        ...(readiness !== undefined && { readiness }),
+      };
+    },
+
     async upsertCredential(request: UpsertModelCredentialRequest): Promise<ModelCredentialSummary> {
       const now = clock();
       let normalizedBaseUrl = request.baseUrl;
-      let verifiedAt: number | null = now;
+      let resolvedRegion: ProviderEndpointRegion | undefined = request.region;
+      let resolvedProtocol = request.protocol;
+      let verifiedAt: number | null = null;
 
       if (request.mode === "custom_https") {
         if (!request.baseUrl) {
@@ -305,6 +406,31 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
         }
         normalizedBaseUrl = probe.normalizedUrl;
         verifiedAt = clock();
+      } else {
+        if (request.provider === "custom") {
+          throw new ModelAccessError({
+            kind: "invalid_request",
+            code: "base_url_required",
+            message: "Custom endpoints require a base URL.",
+            retryable: false,
+            billingMode: request.mode,
+          });
+        }
+        const providerDef = getModelProvider(request.provider);
+        const baseUrlOverride = options.providerBaseUrls?.[request.provider];
+        const probe = await probeModelProvider({
+          provider: request.provider,
+          apiKey: request.apiKey,
+          modelId: request.modelId || providerDef.recommendedModel,
+          ...(options.fetchFn !== undefined && { fetchFn: options.fetchFn }),
+          ...(baseUrlOverride !== undefined && { baseUrlOverride }),
+        });
+        if (!probe.ok) {
+          throw new ModelAccessError(probe.error);
+        }
+        resolvedRegion = probe.region ?? request.region;
+        resolvedProtocol = request.protocol ?? providerDef.protocol;
+        verifiedAt = clock();
       }
 
       let saved: ModelCredentialSummary;
@@ -317,8 +443,10 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
           apiKey: request.apiKey,
           ...(normalizedBaseUrl !== undefined && { baseUrl: normalizedBaseUrl }),
           modelId: request.modelId,
-          ...(request.region !== undefined && { region: request.region }),
-          ...(request.protocol !== undefined && { protocol: request.protocol }),
+          status: "ok",
+          checkedAt: verifiedAt,
+          ...(resolvedRegion !== undefined && { region: resolvedRegion }),
+          ...(resolvedProtocol !== undefined && { protocol: resolvedProtocol }),
           verifiedAt,
           now,
         });

@@ -30,6 +30,7 @@ vi.mock("./model-access-api.ts", () => ({
   useModelAccessOverview: () => ({ data: overview, isError: false, refetch: vi.fn() }),
   useModelAccessMutations: () => ({
     detectClis: { mutate: detect, isPending: false },
+    connectCredential: { mutate: vi.fn(), isPending: false },
     upsertCredential: { mutate: vi.fn(), isPending: false },
     deleteCredential: { mutate: vi.fn(), isPending: false },
     updateSlots: { mutate: updateSlots, isPending: false },
@@ -273,5 +274,21 @@ describe("Bot settings, Bot model section (decision 0122)", () => {
       coreId: "core_1",
       address: "t-sign-in",
     });
+  });
+
+  test("clicking Add provider under API key opens the Add provider dialog", () => {
+    overview = overviewWith({});
+    render(
+      <BotModelSettingsSection
+        environmentId="env_local"
+        botId="bot_1"
+        botName="Iris"
+        computerLabel="this computer"
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("radio", { name: "API key" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add provider" }));
+    expect(screen.getByRole("heading", { name: "Add provider" })).toBeTruthy();
   });
 });

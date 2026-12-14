@@ -16,6 +16,7 @@ import {
   type LayoutIntent,
   type VersionedLayout,
 } from "@sigo/layout/contract";
+import { ModelAccessRequestError, parseModelAccessErrorBody } from "@sigo/model-access/client";
 import {
   inboxOpenResponseSchema,
   type InboxTarget,
@@ -403,6 +404,17 @@ export function createMobileBotTransport(environment: EnvironmentConnection): Bo
       return await postWithDevice(environment, path, "bots", body, signal);
     } catch (error) {
       if (error instanceof EnvironmentError) {
+        if (path.startsWith("/api/models/")) {
+          const parsed = parseModelAccessErrorBody(error.body);
+          if (parsed) {
+            throw new ModelAccessRequestError(
+              parsed.code,
+              parsed.message,
+              error.status,
+              parsed.normalizedError,
+            );
+          }
+        }
         throw botConversationRejection(path, error.status, error.code) ?? error;
       }
       throw error;
@@ -411,7 +423,8 @@ export function createMobileBotTransport(environment: EnvironmentConnection): Bo
 
   return {
     async postJson(path, body, signal) {
-      const effectiveSignal = signal ?? AbortSignal.timeout(25_000);
+      // Provider key verification probes have a 30s timeout on Host daemon; keep Mobile above that.
+      const effectiveSignal = signal ?? AbortSignal.timeout(45_000);
       const reply = await postBot(path, body, effectiveSignal);
       return readJson(reply);
     },

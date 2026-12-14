@@ -34,6 +34,7 @@ export {
   MODEL_SLOT_KINDS,
   NORMALIZED_MODEL_ERROR_KINDS,
   PROVIDER_ENDPOINT_REGIONS,
+  PROVIDER_PROBE_ERROR_CODES,
   QUOTA_WINDOW_STATUSES,
   brainAdapterForCliKind,
   cliKindForBrainAdapter,
@@ -56,6 +57,8 @@ export {
   type CoalescedQuotaEvent,
   type CodingCliChoice,
   type CodingPlanReadiness,
+  type ConnectModelCredentialRequest,
+  type ConnectModelCredentialResponse,
   type ConsolidatedWakeBatch,
   type CuratedModelDefinition,
   type DeleteModelCredentialRequest,
@@ -82,6 +85,7 @@ export {
   type NormalizedModelError,
   type NormalizedModelErrorKind,
   type ProviderEndpointRegion,
+  type ProviderProbeErrorCode,
   type QuotaWindowState,
   type QuotaWindowStatus,
   type ReportQuotaRequest,
@@ -104,6 +108,10 @@ export {
   normalizeModelError,
   parseQuotaResetTimestamp,
 } from "./domain/error-normalization.ts";
+export {
+  buildProviderProbeError,
+  classifyProviderProbeHttpError,
+} from "./domain/provider-probe-errors.ts";
 export {
   isCredentialProviderId,
   providerIdForCredential,
@@ -132,6 +140,12 @@ export {
   type EndpointProbeOptions,
   type EndpointProbeResult,
 } from "./infrastructure/endpoint-probe.ts";
+export {
+  PROVIDER_PROBE_TIMEOUT_MS,
+  probeModelProvider,
+  type ProviderProbeOptions,
+  type ProviderProbeResult,
+} from "./infrastructure/provider-probe.ts";
 export {
   loadOrCreateMasterKey,
   openEnvelope,

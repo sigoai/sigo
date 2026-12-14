@@ -6,6 +6,7 @@ import {
   subscriptionKeyForCli,
   type CliSubscriptionKind,
   type ConsolidatedWakeBatch,
+  type ListedModelProviderId,
   type ModelCredentialSummary,
   type ModelProviderProtocol,
   type QuotaWindowState,
@@ -82,6 +83,7 @@ export function syncCredentialsIntoBrainRegistry(
   modelAccess: ModelAccessService,
   registry: BrainProviderRegistryHandle,
   fetchFn?: typeof globalThis.fetch,
+  providerBaseUrls?: Partial<Record<ListedModelProviderId, string>>,
 ): void {
   const slotModelsByCredential = collectSlotModelsByCredential(modelAccess);
   const activeIds = new Set<string>();
@@ -90,8 +92,12 @@ export function syncCredentialsIntoBrainRegistry(
     activeIds.add(providerId);
     const protocol = effectiveProtocolForCredential(summary);
     const models = buildModelsForCredential(summary, slotModelsByCredential.get(summary.id));
+    const overrideBaseUrl =
+      summary.provider !== "custom" ? providerBaseUrls?.[summary.provider] : undefined;
     const endpointBaseUrl =
-      summary.baseUrl ?? getProviderEndpoint(summary.provider, summary.region)?.baseUrl;
+      summary.baseUrl ??
+      overrideBaseUrl ??
+      getProviderEndpoint(summary.provider, summary.region)?.baseUrl;
 
     if (protocol === "anthropic-messages") {
       registry.registerAnthropicByokProvider({

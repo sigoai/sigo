@@ -1,6 +1,7 @@
 import type { GalleryId } from "./catalog.ts";
 import { accessTokenEntries } from "./entries/access-tokens.tsx";
 import { actionEntries } from "./entries/actions.tsx";
+import { addProviderEntries } from "./entries/add-provider.tsx";
 import { chatEntries } from "./entries/chat.tsx";
 import { formEntries } from "./entries/forms.tsx";
 import { layoutEntries } from "./entries/layout.tsx";
@@ -14,6 +15,7 @@ import type { GalleryEntry } from "./entry.ts";
 export const GALLERY: Record<GalleryId, GalleryEntry> = {
   ...accessTokenEntries,
   ...actionEntries,
+  ...addProviderEntries,
   ...chatEntries,
   ...formEntries,
   ...layoutEntries,

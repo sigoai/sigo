@@ -1,11 +1,14 @@
-import type { ModelAccessApiTransport } from "@sigo/model-access/client";
+import {
+  ModelAccessRequestError,
+  parseModelAccessErrorBody,
+  type ModelAccessApiTransport,
+} from "@sigo/model-access/client";
 import {
   useModelAccessMutations as useSharedModelAccess,
   modelAccessOverviewQueryOptions,
 } from "@sigo/model-access/headless";
 import { useQuery } from "@tanstack/react-query";
 import { HTTPError } from "ky";
-import { z } from "zod";
 
 import {
   computerClient,
@@ -15,23 +18,7 @@ import {
 } from "../environment/environment-api.ts";
 import { useWorkbench } from "../workbench/workbench-context.ts";
 
-const errorBodySchema = z.object({
-  error: z.string().optional(),
-  message: z.string().optional(),
-});
-
-/** Typed client error preserving Host daemon's stable error code and user-readable validation message. */
-export class ModelAccessRequestError extends Error {
-  readonly code: string;
-  readonly status: number;
-
-  constructor(code: string, message: string, status: number) {
-    super(message);
-    this.name = "ModelAccessRequestError";
-    this.code = code;
-    this.status = status;
-  }
-}
+export { ModelAccessRequestError };
 
 /** Build a `ModelAccessApiTransport` over an `EnvironmentClient` (reuses `"bots"` access proof). */
 export function createWebModelAccessTransport(client: EnvironmentClient): ModelAccessApiTransport {
@@ -47,14 +34,15 @@ export function createWebModelAccessTransport(client: EnvironmentClient): ModelA
           .json();
       } catch (error: unknown) {
         if (error instanceof HTTPError) {
-          const parsed = errorBodySchema.safeParse(
+          const parsed = parseModelAccessErrorBody(
             await error.response.json().catch(() => undefined),
           );
-          if (parsed.success && (parsed.data.message || parsed.data.error)) {
+          if (parsed) {
             throw new ModelAccessRequestError(
-              parsed.data.error ?? "model_request_failed",
-              parsed.data.message ?? parsed.data.error ?? "Request failed.",
+              parsed.code,
+              parsed.message,
               error.response.status,
+              parsed.normalizedError,
             );
           }
         }

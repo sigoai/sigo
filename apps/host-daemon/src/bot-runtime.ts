@@ -28,7 +28,12 @@ import {
   loadOrCreateVaultMasterKey,
 } from "@sigo/connectors/server";
 import { CoreSessions, environmentName, loadRelayIdentity } from "@sigo/environment/server";
-import { cliKindForBrainAdapter, subscriptionKeyForCli } from "@sigo/model-access/contract";
+import {
+  cliKindForBrainAdapter,
+  listedModelProviderIdSchema,
+  subscriptionKeyForCli,
+  type ListedModelProviderId,
+} from "@sigo/model-access/contract";
 import {
   MODEL_ACCESS_MIGRATIONS,
   createModelAccessService,
@@ -56,6 +61,7 @@ import {
   SKILLS_TOOL_PACK_NAME,
 } from "@sigo/skills/server";
 import { openNodeSqliteStore, runNamespaceMigrations } from "@sigo/sqlite-store";
+import { z } from "zod";
 
 import { createBotPushSource, type BotPushSourceHandle } from "./bot-push-alerts.ts";
 import { createBotRunSupervisor } from "./bot-run-supervisor.ts";
@@ -116,6 +122,23 @@ export function checkBotRuntimeStorage(open: typeof openNodeSqliteStore): string
   } finally {
     store.close();
   }
+}
+
+const providerBaseUrlsEnvSchema = z.partialRecord(listedModelProviderIdSchema, z.string().url());
+
+function readProviderBaseUrlOverrides(
+  env: NodeJS.ProcessEnv,
+): Partial<Record<ListedModelProviderId, string>> | undefined {
+  const raw = env.SIGO_MODEL_PROVIDER_BASE_URLS;
+  if (!raw) return undefined;
+  let parsedJson: unknown;
+  try {
+    parsedJson = JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+  const parsed = providerBaseUrlsEnvSchema.safeParse(parsedJson);
+  return parsed.success ? parsed.data : undefined;
 }
 
 /** Everything `createBotRuntime` needs from the Host daemon composition root. */
@@ -193,6 +216,8 @@ export async function createBotRuntime(deps: BotRuntimeDeps): Promise<BotRuntime
     onOpenGuardrailDecision: connectorGuardrailBridge.openGuardrailDecision,
   });
 
+  const providerBaseUrls =
+    options.modelAccess?.providerBaseUrls ?? readProviderBaseUrlOverrides(process.env);
   const modelAccess = createModelAccessService({
     sqlite: botsSqlite,
     environmentId,
@@ -204,6 +229,7 @@ export async function createBotRuntime(deps: BotRuntimeDeps): Promise<BotRuntime
     ...(options.modelAccess?.fetchFn !== undefined && {
       fetchFn: options.modelAccess.fetchFn,
     }),
+    ...(providerBaseUrls !== undefined && { providerBaseUrls }),
     ...(options.modelAccess?.lookupHost !== undefined && {
       lookupHost: options.modelAccess.lookupHost,
     }),
@@ -215,7 +241,12 @@ export async function createBotRuntime(deps: BotRuntimeDeps): Promise<BotRuntime
     }),
     ...(options.modelAccess?.now !== undefined && { now: options.modelAccess.now }),
     onCredentialsChanged: () => {
-      syncCredentialsIntoBrainRegistry(modelAccess, providerRegistry, options.modelAccess?.fetchFn);
+      syncCredentialsIntoBrainRegistry(
+        modelAccess,
+        providerRegistry,
+        options.modelAccess?.fetchFn,
+        providerBaseUrls,
+      );
     },
     onReadinessInputsChanged: () => botsRef?.publishModelReadiness(),
     onQuotaExhausted: async (window) => {
@@ -241,7 +272,12 @@ export async function createBotRuntime(deps: BotRuntimeDeps): Promise<BotRuntime
   recordModelTimeout = (report) => botTurnLog.recordModelTimeout(report);
   modelAccessRef = modelAccess;
   await modelAccess.detectCliAgents();
-  syncCredentialsIntoBrainRegistry(modelAccess, providerRegistry, options.modelAccess?.fetchFn);
+  syncCredentialsIntoBrainRegistry(
+    modelAccess,
+    providerRegistry,
+    options.modelAccess?.fetchFn,
+    providerBaseUrls,
+  );
   const botRunSupervisor = createBotRunSupervisor({
     environmentId,
     stateDirectory,

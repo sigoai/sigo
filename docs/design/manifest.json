@@ -7597,8 +7597,33 @@
         "error": "invalidKey"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/bots/add-provider/add-provider-dialog.tsx#AddProviderDialog"
+      },
+      "fixture": "gallery:add-provider",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "desktop",
+            "step": "custom",
+            "error": "invalidKey"
+          },
+          "what": "Custom endpoint step inside DeskAddProvider",
+          "reason": "Scheduled for SIGO-806 (Stage 3); SIGO-803 implements list, connect, filled, wrongProvider, verifying, failed, and connected.",
+          "ticket": "SIGO-806"
+        },
+        {
+          "state": {
+            "platform": "desktop",
+            "step": "manage|replace|disconnect",
+            "error": "invalidKey"
+          },
+          "what": "Manage, replace, and disconnect steps inside DeskAddProvider",
+          "reason": "Scheduled for SIGO-805 (Stage 3); SIGO-803 implements list, connect, filled, wrongProvider, verifying, failed, and connected.",
+          "ticket": "SIGO-805"
+        }
+      ]
     },
     {
       "board": "DeskAddProvider",
@@ -7608,8 +7633,11 @@
         "error": "invalidKey|outOfCredit|rateLimited|modelUnavailable|toolUnsupported|network"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/bots/add-provider/add-provider-dialog.tsx#AddProviderDialog"
+      },
+      "fixture": "gallery:add-provider",
+      "status": "implemented"
     },
     {
       "board": "DeskAddProvider",
@@ -7619,8 +7647,33 @@
         "error": "invalidKey"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/bots/add-provider/add-provider-dialog.tsx#AddProviderDialog"
+      },
+      "fixture": "gallery:add-provider",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "web",
+            "step": "custom",
+            "error": "invalidKey"
+          },
+          "what": "Custom endpoint step inside DeskAddProvider",
+          "reason": "Scheduled for SIGO-806 (Stage 3); SIGO-803 implements list, connect, filled, wrongProvider, verifying, failed, and connected.",
+          "ticket": "SIGO-806"
+        },
+        {
+          "state": {
+            "platform": "web",
+            "step": "manage|replace|disconnect",
+            "error": "invalidKey"
+          },
+          "what": "Manage, replace, and disconnect steps inside DeskAddProvider",
+          "reason": "Scheduled for SIGO-805 (Stage 3); SIGO-803 implements list, connect, filled, wrongProvider, verifying, failed, and connected.",
+          "ticket": "SIGO-805"
+        }
+      ]
     },
     {
       "board": "DeskAddProvider",
@@ -7630,8 +7683,11 @@
         "error": "invalidKey|outOfCredit|rateLimited|modelUnavailable|toolUnsupported|network"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/bots/add-provider/add-provider-dialog.tsx#AddProviderDialog"
+      },
+      "fixture": "gallery:add-provider",
+      "status": "implemented"
     },
     {
       "board": "IOSModels",

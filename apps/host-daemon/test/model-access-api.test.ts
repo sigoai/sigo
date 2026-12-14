@@ -14,6 +14,7 @@ import {
 import { botReplyText } from "@sigo/bots/contract";
 import {
   clearQuotaWindow,
+  connectModelCredential,
   deleteModelCredential,
   detectCliAgents,
   getModelAccessOverview,
@@ -715,6 +716,31 @@ describe("Bot model resolution through the Host daemon (ADR-0057)", () => {
       const url =
         typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       const rawBody = typeof init?.body === "string" ? init.body : "{}";
+      if (rawBody.includes("sigo_probe_echo")) {
+        if (url.includes("api.moonshot.ai")) {
+          return Response.json(
+            { error: { type: "invalid_authentication_error", message: "cn-only key" } },
+            { status: 401 },
+          );
+        }
+        return Response.json({
+          choices: [
+            {
+              finish_reason: "tool_calls",
+              message: {
+                role: "assistant",
+                tool_calls: [
+                  {
+                    id: "call_probe",
+                    type: "function",
+                    function: { name: "sigo_probe_echo", arguments: '{"ok":true}' },
+                  },
+                ],
+              },
+            },
+          ],
+        });
+      }
       const parsedBody = JSON.parse(rawBody) as { model?: unknown };
       const requestedModel = typeof parsedBody.model === "string" ? parsedBody.model : "unknown";
       outboundRequests.push({ url, model: requestedModel });
@@ -885,5 +911,84 @@ describe("Bot model resolution through the Host daemon (ADR-0057)", () => {
       { url: "https://api.openai.com/v1/chat/completions", model: "o4-mini" },
       { url: "https://api.moonshot.cn/v1/chat/completions", model: "kimi-k2-turbo-preview" },
     ]);
+  });
+
+  test("POST /api/models/credentials/connect returns HTTP 422 with sanitized error on failure and saves + switches Bot on success", async () => {
+    const validKey = "sk-ant-valid-connect-9876";
+    const badKey = "sk-ant-bad-connect-0000";
+    const stubFetch: typeof globalThis.fetch = async (_input, init) => {
+      const headers = new Headers(init?.headers);
+      if (headers.get("x-api-key") !== validKey) {
+        return Response.json(
+          {
+            type: "error",
+            error: {
+              type: "authentication_error",
+              message: `RAW_PROVIDER_BODY_${badKey}`,
+            },
+          },
+          { status: 401 },
+        );
+      }
+      return Response.json({
+        id: "msg_probe",
+        type: "message",
+        role: "assistant",
+        stop_reason: "tool_use",
+        content: [
+          { type: "tool_use", id: "toolu_1", name: "sigo_probe_echo", input: { ok: true } },
+        ],
+      });
+    };
+
+    const { rawPost, botTransport, modelTransport } = await startTestHostDaemon({
+      modelAccess: {
+        loginShell: fakeLoginShell({}),
+        fetchFn: stubFetch,
+      },
+    });
+    const created = await createBot(botTransport, {
+      name: "Iris",
+      preset: "blank",
+      avatar: { seed: 4, tone: 1 },
+    });
+
+    // Invalid key -> HTTP 422 (never 401!), sanitized error, nothing saved.
+    const failed = await rawPost("/api/models/credentials/connect", {
+      provider: "anthropic",
+      apiKey: badKey,
+      botId: created.bot.id,
+    });
+    expect(failed.status).toBe(422);
+    const failedText = await failed.text();
+    expect(failedText).not.toContain("RAW_PROVIDER_BODY");
+    expect(failedText).not.toContain(badKey);
+    expect(JSON.parse(failedText)).toMatchObject({
+      error: "invalid_key",
+      normalizedError: { kind: "auth_failed", code: "invalid_key" },
+    });
+    expect(
+      (await getModelAccessOverview(modelTransport, { botId: created.bot.id })).credentials,
+    ).toHaveLength(0);
+
+    // Valid key -> HTTP 200, keyLast4 only, Bot switched to recommended model.
+    const connected = await connectModelCredential(modelTransport, {
+      provider: "anthropic",
+      apiKey: validKey,
+      botId: created.bot.id,
+    });
+    expect(connected.credential).toMatchObject({
+      provider: "anthropic",
+      status: "ok",
+      keyLast4: "9876",
+    });
+    expect(JSON.stringify(connected)).not.toContain(validKey);
+    expect(connected.slots?.brain).toMatchObject({
+      mode: "byok_api",
+      provider: "anthropic",
+      modelId: "claude-sonnet-4-6",
+      credentialId: connected.credential.id,
+    });
+    expect(connected.readiness?.state).toBe("ready");
   });
 });
