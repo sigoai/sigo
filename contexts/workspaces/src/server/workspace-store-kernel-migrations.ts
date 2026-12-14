@@ -87,5 +87,12 @@ export const WORKSPACE_STORE_KERNEL_MIGRATIONS: NamespaceMigrationSet = {
         CREATE INDEX ws_rooms_open_idx ON ws_rooms (is_open);
       `,
     },
+    {
+      version: 5,
+      name: "add_ws_rooms_generation",
+      sql: `
+        ALTER TABLE ws_rooms ADD COLUMN generation INTEGER NOT NULL DEFAULT 1;
+      `,
+    },
   ],
 };

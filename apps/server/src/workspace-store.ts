@@ -211,6 +211,7 @@ export class WorkspaceStore extends DurableObject<WorkspaceStoreBindings> {
     readonly entityType: string;
     readonly entityId: string;
     readonly isOpen?: boolean | undefined;
+    readonly generation?: number | undefined;
   }): Promise<void> {
     await this.ensureMigrated();
     this.kernel.registerRoom(input);
@@ -219,6 +220,11 @@ export class WorkspaceStore extends DurableObject<WorkspaceStoreBindings> {
   async setRoomOpen(roomId: string, open: boolean): Promise<void> {
     await this.ensureMigrated();
     this.kernel.setRoomOpen(roomId, open);
+  }
+
+  async setRoomGeneration(roomId: string, generation: number): Promise<void> {
+    await this.ensureMigrated();
+    this.kernel.setRoomGeneration(roomId, generation);
   }
 
   async unregisterRoom(roomId: string): Promise<void> {
@@ -268,8 +274,7 @@ export class WorkspaceStore extends DurableObject<WorkspaceStoreBindings> {
   ): Promise<string | null> {
     await this.ensureReady(workspaceId);
     const bodyState = this.kernel.getEntityBodyState(entityType, entityId, bodyKind);
-    if (!bodyState.exists || bodyState.deleted) return null;
-    return bodyState.seedMarkdown;
+    return bodyState.exists && !bodyState.deleted ? bodyState.seedMarkdown : null;
   }
 
   /** Reads optional initial Document title seed for a cold `CollabRoom` wake (ADR-0069). */

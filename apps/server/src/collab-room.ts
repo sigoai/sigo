@@ -88,11 +88,15 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
     );
   }
 
-  protected override async registerRoomWithWorkspace(identity: CollabRoomIdentity): Promise<void> {
+  protected override async registerRoomWithWorkspace(
+    identity: CollabRoomIdentity,
+    generation?: number,
+  ): Promise<void> {
     await this.roomEnv.WORKSPACE_STORE.getByName(identity.workspaceId).registerRoom({
       roomId: identity.roomId,
       entityType: identity.entityType,
       entityId: identity.entityId,
+      ...(generation !== undefined && { generation }),
     });
   }
 
@@ -103,6 +107,16 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
     await this.roomEnv.WORKSPACE_STORE.getByName(identity.workspaceId).setRoomOpen(
       identity.roomId,
       open,
+    );
+  }
+
+  protected override async setRoomGeneration(
+    identity: CollabRoomIdentity,
+    generation: number,
+  ): Promise<void> {
+    await this.roomEnv.WORKSPACE_STORE.getByName(identity.workspaceId).setRoomGeneration(
+      identity.roomId,
+      generation,
     );
   }
 

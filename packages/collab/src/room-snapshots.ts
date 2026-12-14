@@ -1,20 +1,25 @@
-// Debounced markdown snapshot back-write, revision closing, and idle alarm scheduling for a collab room.
+// Debounced markdown snapshot back-write, revision closing, idle compaction, and alarm scheduling.
 import type { Connection } from "partyserver";
-import type * as Y from "yjs";
+import * as Y from "yjs";
 
 import type { CollabBodySettledPayload, CollabRoomIdentity } from "./room-support.ts";
+import type { CollabRoomMetricEvent } from "./schema.ts";
 import type { CollabRoomStorage } from "./server.ts";
 import { yDocToMarkdown } from "./server.ts";
 import { deriveCollabBodyStats, yDocReadTitle } from "./title-fragment.ts";
 
 export interface RoomSnapshotHost {
-  readonly document: Y.Doc;
+  getDocument(): Y.Doc;
   readonly collabStorage: CollabRoomStorage;
   isPurged(): boolean;
   resolveIdentity(): CollabRoomIdentity | null;
+  currentGeneration(): number;
   now(): number;
   snapshotDebounceMs(): number;
   revisionIdleMs(): number;
+  compactionIdleMs(): number;
+  compactionThresholdBytes(): number;
+  maxStateBytes(): number;
   writeMarkdownSnapshot(
     identity: CollabRoomIdentity,
     markdown: string,
@@ -28,6 +33,8 @@ export interface RoomSnapshotHost {
       readonly editorNames?: Readonly<Record<string, string>> | undefined;
     },
   ): Promise<unknown>;
+  compactGenerationIfNeeded(now: number): Promise<boolean>;
+  reportRoomMetrics(event: CollabRoomMetricEvent): void;
   getAlarm(): Promise<number | null>;
   setAlarm(target: number): Promise<void>;
   deleteAlarm(): Promise<void>;
@@ -35,7 +42,7 @@ export interface RoomSnapshotHost {
   setRoomOpenState(identity: CollabRoomIdentity, open: boolean): Promise<void>;
 }
 
-/** Single-flight snapshot flushes and revision closing for one room instance. */
+/** Single-flight snapshot flushes, revision closing, and idle compaction for one room instance. */
 export class RoomSnapshots {
   readonly #host: RoomSnapshotHost;
   #snapshotFlush: Promise<void> | undefined;
@@ -46,7 +53,8 @@ export class RoomSnapshots {
 
   async save(): Promise<void> {
     const now = this.#host.now();
-    this.#host.collabStorage.compact(this.#host.document, now);
+    const { stateBytes } = this.#host.collabStorage.compact(this.#host.getDocument(), now);
+    this.#emitStateMetric(stateBytes);
     await this.flushIfDirty(now);
     await this.scheduleAlarmForPendingWork(now);
   }
@@ -55,32 +63,58 @@ export class RoomSnapshots {
     const now = this.#host.now();
     const pending = this.#host.collabStorage.readPendingState();
     if (pending.snapshotDirty) {
-      this.#host.collabStorage.compact(this.#host.document, now);
+      const { stateBytes } = this.#host.collabStorage.compact(this.#host.getDocument(), now);
+      this.#emitStateMetric(stateBytes);
       await this.flushIfDirty(now);
     }
     const refreshed = this.#host.collabStorage.readPendingState();
     if (refreshed.dirty && refreshed.lastEditAt !== null) {
       if (now >= refreshed.lastEditAt + this.#host.revisionIdleMs()) {
         await this.closePendingRevision(now);
-      } else {
-        await this.#host.setAlarm(refreshed.lastEditAt + this.#host.revisionIdleMs());
       }
     }
+    const afterRevision = this.#host.collabStorage.readPendingState();
+    if (afterRevision.compactionDirty) {
+      const stateBytes = Y.encodeStateAsUpdate(this.#host.getDocument()).byteLength;
+      if (stateBytes > this.#host.compactionThresholdBytes()) {
+        const hasOpen = this.#countOpenConnections() > 0;
+        const idleDue =
+          !hasOpen ||
+          (afterRevision.lastActivityAt !== null &&
+            now >= afterRevision.lastActivityAt + this.#host.compactionIdleMs());
+        if (idleDue) {
+          await this.#host.compactGenerationIfNeeded(now);
+        }
+      }
+    }
+    await this.scheduleAlarmForPendingWork(now);
   }
 
   async scheduleAlarmForPendingWork(now: number): Promise<void> {
     if (this.#host.isPurged()) return;
     const pending = this.#host.collabStorage.readPendingState();
+    let earliest: number | null = null;
+    const consider = (target: number) => {
+      if (earliest === null || target < earliest) earliest = target;
+    };
+
     if (pending.snapshotDirty) {
-      const target = now + this.#host.snapshotDebounceMs();
-      const existing = await this.#host.getAlarm();
-      if (existing === null || existing > target) {
-        await this.#host.setAlarm(target);
-      }
-      return;
+      consider(now + this.#host.snapshotDebounceMs());
     }
     if (pending.dirty && pending.lastEditAt !== null) {
-      await this.#host.setAlarm(pending.lastEditAt + this.#host.revisionIdleMs());
+      consider(pending.lastEditAt + this.#host.revisionIdleMs());
+    }
+    if (pending.compactionDirty && pending.lastActivityAt !== null) {
+      const stateBytes = Y.encodeStateAsUpdate(this.#host.getDocument()).byteLength;
+      if (stateBytes > this.#host.compactionThresholdBytes()) {
+        consider(pending.lastActivityAt + this.#host.compactionIdleMs());
+      }
+    }
+
+    if (earliest === null) return;
+    const existing = await this.#host.getAlarm();
+    if (existing === null || existing > earliest) {
+      await this.#host.setAlarm(earliest);
     }
   }
 
@@ -97,7 +131,7 @@ export class RoomSnapshots {
     await this.flushIfDirty(now);
     const consumed = this.#host.collabStorage.consumePendingRevision(now);
     if (!consumed) return false;
-    const markdown = yDocToMarkdown(this.#host.document);
+    const markdown = yDocToMarkdown(this.#host.getDocument());
     await this.#host.recordRevision(identity, {
       markdown,
       editorAccountIds: consumed.editors,
@@ -106,22 +140,43 @@ export class RoomSnapshots {
     return true;
   }
 
-  /** Close pending work once the last open socket leaves (ADR-0060). */
+  /** Close pending work and compact if oversized once the last open socket leaves (ADR-0060/0069). */
   async flushIfRoomEmpty(closingConnectionId?: string): Promise<void> {
+    if (this.#countOpenConnections(closingConnectionId) > 0) return;
+
+    const now = this.#host.now();
+    const { stateBytes } = this.#host.collabStorage.compact(this.#host.getDocument(), now);
+    this.#emitStateMetric(stateBytes);
+    await this.flushIfDirty(now);
+    await this.closePendingRevision(now);
+    await this.#host.compactGenerationIfNeeded(now);
+    await this.#host.deleteAlarm();
+    const identity = this.#host.resolveIdentity();
+    if (identity) await this.#host.setRoomOpenState(identity, false);
+  }
+
+  #countOpenConnections(closingConnectionId?: string): number {
     let remainingOpen = 0;
     for (const conn of this.#host.getConnections()) {
       if (closingConnectionId !== undefined && conn.id === closingConnectionId) continue;
       if (conn.readyState === 1) remainingOpen += 1;
     }
-    if (remainingOpen > 0) return;
+    return remainingOpen;
+  }
 
-    const now = this.#host.now();
-    this.#host.collabStorage.compact(this.#host.document, now);
-    await this.flushIfDirty(now);
-    await this.closePendingRevision(now);
-    await this.#host.deleteAlarm();
+  #emitStateMetric(stateBytes: number): void {
     const identity = this.#host.resolveIdentity();
-    if (identity) await this.#host.setRoomOpenState(identity, false);
+    if (!identity) return;
+    this.#host.reportRoomMetrics({
+      event: "collab_room_state",
+      workspaceId: identity.workspaceId,
+      roomId: identity.roomId,
+      entityType: identity.entityType,
+      entityId: identity.entityId,
+      generation: this.#host.currentGeneration(),
+      stateBytes,
+      maxStateBytes: this.#host.maxStateBytes(),
+    });
   }
 
   async #writePending(now: number): Promise<void> {
@@ -129,8 +184,8 @@ export class RoomSnapshots {
     const identity = host.resolveIdentity();
     if (!identity) return;
     const isDocument = identity.entityType === "document";
-    const readMarkdown = () => yDocToMarkdown(host.document);
-    const readTitle = () => yDocReadTitle(host.document);
+    const readMarkdown = () => yDocToMarkdown(host.getDocument());
+    const readTitle = () => yDocReadTitle(host.getDocument());
 
     while (!host.isPurged() && host.collabStorage.readPendingState().snapshotDirty) {
       const pending = host.collabStorage.readPendingState();
@@ -140,7 +195,7 @@ export class RoomSnapshots {
         ? {
             markdown,
             ...(title !== undefined && { title }),
-            ...deriveCollabBodyStats(host.document, markdown),
+            ...deriveCollabBodyStats(host.getDocument(), markdown),
             lastEditedBy: pending.lastEditorAccountId,
             lastEditedAt: pending.lastEditAt ?? now,
           }

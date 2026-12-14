@@ -60,6 +60,9 @@ export interface CollabConnectionState {
   readonly role: CollabMemberRole;
   readonly displayName?: string | null | undefined;
   readonly clientSessionId?: string | undefined;
+  readonly generation?: number | undefined;
+  readonly requestedGeneration?: number | undefined;
+  readonly staleGeneration?: boolean | undefined;
 }
 
 const collabConnectionStateSchema: z.ZodType<CollabConnectionState> = z.object({
@@ -67,7 +70,19 @@ const collabConnectionStateSchema: z.ZodType<CollabConnectionState> = z.object({
   role: z.enum(["owner", "member", "guest"]),
   displayName: z.string().min(1).nullable().optional(),
   clientSessionId: z.string().min(1).optional(),
+  generation: z.number().int().positive().optional(),
+  requestedGeneration: z.number().int().positive().optional(),
+  staleGeneration: z.boolean().optional(),
 });
+
+/** Parses `?generation=<n>` query parameter as a positive integer, or returns undefined if absent/invalid. */
+export function parseRequestedGeneration(raw: string | null): number | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  if (!/^[1-9]\d*$/.test(trimmed)) return undefined;
+  const parsed = Number.parseInt(trimmed, 10);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined;
+}
 
 export function adaptStorage(storage: DurableObjectStorage): DurableObjectSqliteStorage {
   return {

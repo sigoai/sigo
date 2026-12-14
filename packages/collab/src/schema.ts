@@ -142,53 +142,6 @@ export type CollabRoomRouteMatch =
       readonly revisionId: string;
     };
 
-export const collabErrorCodeSchema: z.ZodEnum<{
-  size_limit_exceeded: "size_limit_exceeded";
-  read_only: "read_only";
-  not_found: "not_found";
-  unauthorized: "unauthorized";
-  invalid_room: "invalid_room";
-  restore_failed: "restore_failed";
-}> = z.enum([
-  "size_limit_exceeded",
-  "read_only",
-  "not_found",
-  "unauthorized",
-  "invalid_room",
-  "restore_failed",
-]);
-export type CollabErrorCode = z.infer<typeof collabErrorCodeSchema>;
-
-export const collabWireMessageSchema: z.ZodDiscriminatedUnion<
-  readonly [
-    z.ZodObject<{
-      type: z.ZodLiteral<"error">;
-      code: typeof collabErrorCodeSchema;
-      message: z.ZodString;
-      maxBytes: z.ZodOptional<z.ZodNumber>;
-      actualBytes: z.ZodOptional<z.ZodNumber>;
-    }>,
-    z.ZodObject<{
-      type: z.ZodLiteral<"role_changed">;
-      readOnly: z.ZodBoolean;
-    }>,
-  ],
-  "type"
-> = z.discriminatedUnion("type", [
-  z.object({
-    type: z.literal("error"),
-    code: collabErrorCodeSchema,
-    message: z.string(),
-    maxBytes: z.number().int().positive().optional(),
-    actualBytes: z.number().int().nonnegative().optional(),
-  }),
-  z.object({
-    type: z.literal("role_changed"),
-    readOnly: z.boolean(),
-  }),
-]);
-export type CollabWireMessage = z.infer<typeof collabWireMessageSchema>;
-
 export const collabRevisionSummarySchema: z.ZodObject<{
   id: z.ZodString;
   roomId: z.ZodString;
@@ -418,6 +371,20 @@ export function yjsStateToMarkdown(
     doc.destroy();
   }
 }
+
+export {
+  COLLAB_COMPACTION_IDLE_MS,
+  COLLAB_COMPACTION_THRESHOLD_BYTES,
+  COLLAB_INITIAL_GENERATION,
+  COLLAB_STALE_GENERATION_CLOSE_CODE,
+  COLLAB_TITLE_XML_FRAGMENT_NAME,
+  collabErrorCodeSchema,
+  collabWireMessageSchema,
+  type CollabErrorCode,
+  type CollabRoomMetricEvent,
+  type CollabRoomStats,
+  type CollabWireMessage,
+} from "./generation-contract.ts";
 
 export {
   COLLAB_BLOCK_ID_ATTRIBUTE,

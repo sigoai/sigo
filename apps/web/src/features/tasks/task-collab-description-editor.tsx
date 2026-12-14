@@ -124,11 +124,13 @@ export function CollabBodyEditor({
   const [sessionReadOnly, setSessionReadOnly] = useState(false);
   const [sizeLimitWarning, setSizeLimitWarning] = useState<string | null>(null);
   const [retryOnlineEpoch, setRetryOnlineEpoch] = useState(0);
+  const [generationEpoch, setGenerationEpoch] = useState(0);
 
   if (scopeKey !== trackedScopeKey) {
     setTrackedScopeKey(scopeKey);
     setSizeLimitWarning(null);
     setSessionReadOnly(false);
+    setGenerationEpoch(0);
     setGate(
       sessionOverride
         ? {
@@ -206,6 +208,9 @@ export function CollabBodyEditor({
         },
         onReadOnlyChange: (nextReadOnly) => {
           if (!cancelled) handleReadOnlyChange(nextReadOnly);
+        },
+        onGenerationChange: (nextGeneration) => {
+          if (!cancelled) setGenerationEpoch(nextGeneration);
         },
       });
       openedSession = nextSession;
@@ -366,11 +371,12 @@ export function CollabBodyEditor({
   }
 
   const activeSession = sessionOverride ?? (gate.kind === "ready" ? gate.session : null);
-  const activeSessionKey = sessionOverride
+  const baseSessionKey = sessionOverride
     ? `override:${workspaceId}:${roomId}`
     : gate.kind === "ready"
       ? gate.sessionKey
       : null;
+  const activeSessionKey = baseSessionKey ? `${baseSessionKey}:g${String(generationEpoch)}` : null;
 
   if (!activeSession || !activeSessionKey || waitingForBrief) return preview;
 

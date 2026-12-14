@@ -101,6 +101,7 @@ export function DocumentEditor({
   const [sessionReadOnly, setSessionReadOnly] = useState(false);
   const [sizeLimitWarning, setSizeLimitWarning] = useState<string | null>(null);
   const [remotePresence, setRemotePresence] = useState<readonly DocumentPresenceEntry[]>([]);
+  const [generationEpoch, setGenerationEpoch] = useState(0);
   const [clockNow, setClockNow] = useState(() => Date.now());
 
   if (scopeKey !== trackedScopeKey) {
@@ -109,6 +110,7 @@ export function DocumentEditor({
     setSessionReadOnly(false);
     setSizeLimitWarning(null);
     setRemotePresence([]);
+    setGenerationEpoch(0);
   }
 
   const latestDocumentRef = useRef(document);
@@ -177,6 +179,9 @@ export function DocumentEditor({
         },
         onReadOnlyChange: (nextReadOnly) => {
           if (!cancelled) setSessionReadOnly(nextReadOnly);
+        },
+        onGenerationChange: (nextGeneration) => {
+          if (!cancelled) setGenerationEpoch(nextGeneration);
         },
       });
       openedSession = nextSession;
@@ -326,7 +331,7 @@ export function DocumentEditor({
 
       {active ? (
         <DocumentCollabSurface
-          key={active.sessionKey}
+          key={`${active.sessionKey}:g${String(generationEpoch)}`}
           session={active.session}
           palette={active.palette}
           workspaceId={workspaceId}
