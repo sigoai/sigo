@@ -1161,8 +1161,8 @@ test("本机页面键盘访问快捷键设置和命令面板", async ({ page }) 
     await query.press("Escape");
     await expect(collapsedTrigger).toBeFocused();
 
-    // The local page reads its directory from the shared environment stream (SIGO-262), not `/api/terminals`.
-    await page.route("**/api/environment/stream", (route) =>
+    // Reject the Local owner capability check before opening the Secure channel.
+    await page.route("**/api/protocol/hello", (route) =>
       route.fulfill({ status: 403, json: { error: "local_unauthorized" } }),
     );
     await page.goto(url.href);

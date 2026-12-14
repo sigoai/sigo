@@ -1,11 +1,11 @@
 // SIGO-262 Web access unified connection status and recovery E2E acceptance:
-// 1. Local browser subscribes to /api/environment/stream (versioned snapshot + incremental deltas + zero steady-state /api/terminals polling);
+// 1. Local browser subscribes to the Environment topic (versioned snapshot, incremental deltas, and zero steady-state /api/terminals polling).
 //    when directory lags, panes keep exchanging I/O with no global disconnect banner; dropping one pane's stream in a dual-pane layout pauses only that pane while keeping its last frame,
 //    the other pane keeps working, and recovery gates input on the interrupted pane until a new first frame arrives and input control is acquired (verified via exact probe bytes).
-// 2. Trusted Web client via Relay subscribes to /api/environment/stream (preserving E2EE with zero plaintext leakage in Relay frames),
+// 2. Trusted Web client via Relay subscribes to the Environment topic with no plaintext leakage in Relay frames,
 //    distinguishing environment transport interruption (Host daemon stop/restart) from remote computer host core loss (Relay intact while core freezes/recovers).
 // 3. Machine target drop isolation and recovery on relayed Web: only that Machine target pauses while local and other targets keep exchanging I/O.
-// 4. Revoking the Access session immediately terminates the /api/environment/stream subscription, old sessions can no longer read protected directories,
+// 4. Revoking the device terminates its Environment subscription and prevents further protected reads,
 //    and the client immediately detects authorization invalidation, clears the protected directory, and stops silent retries.
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -172,9 +172,11 @@ test("本机浏览器：统一环境投影流无周期轮询、目录落后窗�
 
     const beforePid = await readProbePid(core);
 
-    // 1. Verify local browser subscribes to /api/environment/stream with zero /api/terminals polling beyond the old 5s interval.
+    // 1. Verify the Local topic subscription and zero /api/terminals polling beyond the old 5s interval.
     await expect
-      .poll(async () => (await probe.requests(ENVIRONMENT_STREAM_PATH)).length, { timeout: 10_000 })
+      .poll(async () => (await probe.topicOpens(ENVIRONMENT_STREAM_PATH)).length, {
+        timeout: 10_000,
+      })
       .toBeGreaterThanOrEqual(1);
     const terminalListBefore = (await probe.requests("/api/terminals")).length;
     const coreListBefore = proxy.stats().methodCounts["terminal.list"] ?? 0;
@@ -215,7 +217,7 @@ test("本机浏览器：统一环境投影流无周期轮询、目录落后窗�
       .toBe(1);
 
     // 4. Induce single-pane terminal stream interruption (cut only pane 1 t7's terminal.attach channel without touching pane 2 or shared control/environment streams):
-    const envStreamBeforePaneDrop = (await probe.requests(ENVIRONMENT_STREAM_PATH)).length;
+    const envStreamBeforePaneDrop = (await probe.topicOpens(ENVIRONMENT_STREAM_PATH)).length;
     const connectionNotices = await page.evaluateHandle(() => {
       const seen: string[] = [];
       const selector = '[data-slot="workbench-connection-banner"], [data-slot="pane-stream-lost"]';
@@ -244,7 +246,7 @@ test("本机浏览器：统一环境投影流无周期轮询、目录落后窗�
     expect(await readProbeKeys(core)).toBe(keysBeforeGate);
     await expect(primaryViewport).toHaveAttribute("data-pane-scope", "live", { timeout: 10_000 });
     expect(await connectionNotices.jsonValue()).toEqual([]);
-    expect((await probe.requests(ENVIRONMENT_STREAM_PATH)).length).toBe(envStreamBeforePaneDrop);
+    expect((await probe.topicOpens(ENVIRONMENT_STREAM_PATH)).length).toBe(envStreamBeforePaneDrop);
 
     await expect(primaryViewport).not.toHaveAttribute("data-recovery-gated", "true", {
       timeout: 10_000,
@@ -304,9 +306,11 @@ test("经中继受信 Web：端到端加密环境流无明文泄漏，区分传�
 
     const beforePid = await readProbePid(core);
 
-    // 1. Verify /api/environment/stream is subscribed via Relay with zero periodic /api/terminals polling and zero plaintext leakage in Relay frames.
+    // 1. Verify the Relay topic subscription without periodic /api/terminals polling or plaintext leakage.
     await expect
-      .poll(async () => (await probe.requests(ENVIRONMENT_STREAM_PATH)).length, { timeout: 10_000 })
+      .poll(async () => (await probe.topicOpens(ENVIRONMENT_STREAM_PATH)).length, {
+        timeout: 10_000,
+      })
       .toBeGreaterThanOrEqual(1);
     const terminalsCallsBefore = (await probe.requests("/api/terminals")).length;
     await page.waitForTimeout(5_500);
@@ -586,8 +590,8 @@ test("撤销 Access 会话后立即结束 /api/environment/stream 订阅，客�
     await seedSinglePaneSpace(core.socketPath, "t7");
     linked = await startLinkedEnvironment({ browser, root, coreSocket: core.socketPath });
 
-    // 1. Protocol layer: Node-side trusted device opens encrypted /api/environment/stream via Relay and receives the initial snapshot;
-    //    revoking that device's session immediately terminates the stream, and subsequent requests to /api/environment/stream or /api/terminals with the old session fail with 401.
+    // 1. Node receives the initial snapshot over a Secure channel. Revocation closes the subscription
+    // and fences a fresh connection from that device.
     const nodeDevice = await createDevice();
     const nodeSession = await linked.trust(nodeDevice, { name: "Node Probe", kind: "browser" });
     const dirProof = await proveDevice(linked.target, nodeDevice, "directory", nodeSession);
@@ -603,7 +607,7 @@ test("撤销 Access 会话后立即结束 /api/environment/stream 订阅，客�
     );
     expect(firstNodeEvent.kind).toBe("snapshot");
 
-    // 2. Browser layer: trusted Web client stays on the workbench directory page subscribed to /api/environment/stream.
+    // 2. The trusted Web Workbench subscribes to the Environment topic.
     const ctx = await browser.newContext();
     try {
       const page = await ctx.newPage();
@@ -615,7 +619,7 @@ test("撤销 Access 会话后立即结束 /api/environment/stream 订阅，客�
       const pane = page.locator('[data-slot="pane-card"]');
       await expect(pane).toHaveCount(1, { timeout: 25_000 });
       await expect
-        .poll(async () => (await probe.requests(ENVIRONMENT_STREAM_PATH)).length, {
+        .poll(async () => (await probe.topicOpens(ENVIRONMENT_STREAM_PATH)).length, {
           timeout: 10_000,
         })
         .toBeGreaterThanOrEqual(1);
@@ -662,9 +666,9 @@ test("撤销 Access 会话后立即结束 /api/environment/stream 订阅，客�
       await expect(page.getByText("revoked on this computer")).toBeVisible();
       await expect(page.locator("canvas")).toHaveCount(0);
 
-      const streamCountAfterRevoke = (await probe.requests(ENVIRONMENT_STREAM_PATH)).length;
+      const streamCountAfterRevoke = (await probe.topicOpens(ENVIRONMENT_STREAM_PATH)).length;
       await page.waitForTimeout(2_000);
-      expect((await probe.requests(ENVIRONMENT_STREAM_PATH)).length).toBe(streamCountAfterRevoke);
+      expect((await probe.topicOpens(ENVIRONMENT_STREAM_PATH)).length).toBe(streamCountAfterRevoke);
     } finally {
       nodeStream.close();
       await ctx.close();

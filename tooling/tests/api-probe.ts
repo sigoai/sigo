@@ -20,6 +20,11 @@ interface RelayResponseGate extends RequestMatch {
 
 interface ApiProbe {
   requests: ApiRequestRecord[];
+  topicOpens: string[];
+  releaseTopicOpens(): void;
+  holdTopicState(path: string): void;
+  heldTopicStates(): number;
+  releaseTopicStates(): void;
   hold(path: string, match?: string): void;
   lose(path: string, match?: string): void;
   holdReply(path: string, match?: string): void;
@@ -38,12 +43,20 @@ declare global {
 
 interface ApiProbeOptions {
   initialHold?: RequestMatch;
+  initialTopicHold?: string;
+  observeTopicStates?: boolean;
   relayResponses?: boolean;
   relayEmptyResponse?: RequestMatch & { status: number };
 }
 
 function probe(config: ApiProbeOptions) {
   const requests: ApiRequestRecord[] = [];
+  const topicOpens: string[] = [];
+  const topicPaths = new Map<string, string>();
+  const heldTopicOpens: (() => void)[] = [];
+  const heldTopicStates: (() => void)[] = [];
+  let heldTopicOpenPath = config.initialTopicHold;
+  let nextHeldTopicState: string | undefined;
   const rules: {
     path: string;
     match?: string | undefined;
@@ -96,6 +109,49 @@ function probe(config: ApiProbeOptions) {
   // The Workbench sends one request port to the Worker. Proxy only ports whose replies are being
   // measured or held so other operations keep their normal path and backpressure.
   const nativePost = MessagePort.prototype.postMessage;
+  const addPortListener = MessagePort.prototype.addEventListener;
+  if (config.observeTopicStates)
+    Reflect.set(
+      MessagePort.prototype,
+      "addEventListener",
+      function (
+        this: MessagePort,
+        type: string,
+        listener: EventListenerOrEventListenerObject | null,
+        options?: boolean | AddEventListenerOptions,
+      ) {
+        if (type !== "message" || typeof listener !== "function")
+          return addPortListener.call(this, type, listener, options);
+        addPortListener.call(
+          this,
+          type,
+          (event: MessageEvent<unknown>) => {
+            const data = event.data;
+            if (
+              nextHeldTopicState &&
+              data &&
+              typeof data === "object" &&
+              "kind" in data &&
+              data.kind === "topic-state" &&
+              "request" in data &&
+              typeof data.request === "string" &&
+              topicPaths.get(data.request) === nextHeldTopicState &&
+              "state" in data &&
+              data.state &&
+              typeof data.state === "object" &&
+              "live" in data.state &&
+              data.state.live === true
+            ) {
+              nextHeldTopicState = undefined;
+              heldTopicStates.push(() => listener.call(this, event));
+              return;
+            }
+            listener.call(this, event);
+          },
+          options,
+        );
+      },
+    );
   Reflect.set(
     MessagePort.prototype,
     "postMessage",
@@ -108,6 +164,27 @@ function probe(config: ApiProbeOptions) {
         if (Array.isArray(transfer)) nativePost.call(this, data, { transfer });
         else nativePost.call(this, data, transfer);
       };
+      if (
+        data &&
+        typeof data === "object" &&
+        "kind" in data &&
+        data.kind === "topic-open" &&
+        "target" in data &&
+        data.target &&
+        typeof data.target === "object" &&
+        "path" in data.target &&
+        typeof data.target.path === "string" &&
+        "request" in data &&
+        typeof data.request === "string"
+      ) {
+        topicOpens.push(data.target.path);
+        topicPaths.set(data.request, data.target.path);
+        if (data.target.path === heldTopicOpenPath) {
+          heldTopicOpens.push(direct);
+          return;
+        }
+        return direct();
+      }
       if (
         !data ||
         typeof data !== "object" ||
@@ -206,6 +283,18 @@ function probe(config: ApiProbeOptions) {
 
   window.apiProbe = {
     requests,
+    topicOpens,
+    releaseTopicOpens() {
+      heldTopicOpenPath = undefined;
+      for (const send of heldTopicOpens.splice(0)) send();
+    },
+    holdTopicState(path) {
+      nextHeldTopicState = path;
+    },
+    heldTopicStates: () => heldTopicStates.length,
+    releaseTopicStates() {
+      for (const deliver of heldTopicStates.splice(0)) deliver();
+    },
     hold: (path, match) => rules.push({ path, match, action: "hold" }),
     lose: (path, match) => rules.push({ path, match, action: "lose" }),
     holdReply: (path, match) => rules.push({ path, match, action: "hold-reply" }),
@@ -224,6 +313,16 @@ function probe(config: ApiProbeOptions) {
 export async function installApiProbe(page: Page, options: ApiProbeOptions = {}) {
   await page.addInitScript(probe, options);
   return {
+    topicOpens: (path: string) =>
+      page.evaluate(
+        (value) => (window.apiProbe?.topicOpens ?? []).filter((p) => p === value),
+        path,
+      ),
+    releaseTopicOpens: () => page.evaluate(() => window.apiProbe?.releaseTopicOpens()),
+    holdTopicState: (path: string) =>
+      page.evaluate((value) => window.apiProbe?.holdTopicState(value), path),
+    heldTopicStates: () => page.evaluate(() => window.apiProbe?.heldTopicStates() ?? 0),
+    releaseTopicStates: () => page.evaluate(() => window.apiProbe?.releaseTopicStates()),
     /** Sent `/api/*` requests (optionally filtered by path). */
     requests: (path?: string) =>
       page.evaluate(
