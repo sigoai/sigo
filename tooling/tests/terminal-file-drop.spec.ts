@@ -35,6 +35,18 @@ async function withDropProbe(
       Reflect.set(window, "desktopWorkbench", {
         service: null,
         titleBar: "native",
+        secureChannel: {
+          connect(request: string) {
+            window.postMessage(
+              {
+                sigo: "secure-channel-link",
+                request,
+                link: { kind: "websocket", origin: location.origin },
+              },
+              location.origin,
+            );
+          },
+        },
         shortcuts: { sync: async () => {}, onCommand: () => () => {} },
         account: async () => ({ kind: "signed_out" }),
         environments: async () => undefined,

@@ -742,6 +742,18 @@ test.describe("Files send-to-terminal, drag-to-pane, and path actions (SIGO-431)
         service: null,
         deviceName: "MacBook Pro",
         titleBar: "native",
+        secureChannel: {
+          connect(request: string) {
+            window.postMessage(
+              {
+                sigo: "secure-channel-link",
+                request,
+                link: { kind: "websocket", origin: location.origin },
+              },
+              location.origin,
+            );
+          },
+        },
         shortcuts: {
           sync: async () => {},
           result: async () => {},
