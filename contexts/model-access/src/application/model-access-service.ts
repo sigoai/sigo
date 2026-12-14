@@ -13,9 +13,13 @@ import {
   type ConnectModelCredentialRequest,
   type ConnectModelCredentialResponse,
   type ConsolidatedWakeBatch,
+  type CredentialBalanceResult,
   type DetectedCliAgent,
+  type DisconnectModelCredentialRequest,
+  type DisconnectModelCredentialResponse,
   type DiscoverCustomModelsRequest,
   type DiscoverCustomModelsResponse,
+  type GetCredentialBalanceRequest,
   type GetQuotaResponse,
   type ListedModelProviderId,
   type ModelAccessOverviewResponse,
@@ -26,6 +30,10 @@ import {
   type ModelSlotKind,
   type ProviderEndpointRegion,
   type QuotaWindowState,
+  type RecheckModelCredentialRequest,
+  type RecheckModelCredentialResponse,
+  type ReplaceModelCredentialRequest,
+  type ReplaceModelCredentialResponse,
   type UpdateModelSlotsRequest,
   type UpsertModelCredentialRequest,
 } from "../contract.ts";
@@ -33,6 +41,7 @@ import { resolveBotModel, type BotModelResolution } from "../domain/bot-model-re
 import type { HostLookupFn } from "../domain/endpoint-guard.ts";
 import { ModelAccessError } from "../domain/model-access-error.ts";
 import { botModelReadiness, codingPlanReadiness } from "../domain/model-readiness.ts";
+import { fetchCredentialBalance } from "../infrastructure/balance-fetch.ts";
 import {
   discoverCustomEndpointModels,
   probeCustomEndpoint,
@@ -149,6 +158,21 @@ export interface ModelAccessService {
   connectCustomEndpoint(
     request: ConnectCustomEndpointRequest,
   ): Promise<ConnectCustomEndpointResponse>;
+  // Credential management (SIGO-805)
+  /** Probe a new API key first and atomically swap it into an existing credential only on success. */
+  replaceCredential(
+    request: ReplaceModelCredentialRequest,
+  ): Promise<ReplaceModelCredentialResponse>;
+  /** Re-probe a stored credential and refresh its status and `checkedAt`. */
+  recheckCredential(
+    request: RecheckModelCredentialRequest,
+  ): Promise<RecheckModelCredentialResponse>;
+  /** Rewire affected Bots (when required) and delete a credential in one SQLite transaction. */
+  disconnectCredential(
+    request: DisconnectModelCredentialRequest,
+  ): DisconnectModelCredentialResponse;
+  /** Live on-demand remaining balance query for OpenRouter, DeepSeek, or Kimi (never persisted). */
+  getCredentialBalance(request: GetCredentialBalanceRequest): Promise<CredentialBalanceResult>;
   upsertCredential(request: UpsertModelCredentialRequest): Promise<ModelCredentialSummary>;
   deleteCredential(credentialId: string): boolean;
 
@@ -264,6 +288,7 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
       const discovery = store.listCliDetections();
       const credentials = store.listCredentials();
       const quotaWindows = store.listQuotaWindows();
+      const botModels = store.listBotModels();
       const botModel = botId ? store.getBotModel(botId) : undefined;
       return {
         environmentId: options.environmentId,
@@ -271,6 +296,7 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
         detectedClis: currentDetectedClis(),
         codingPlans: codingPlanReadiness({ discovery, credentials, quotaWindows }),
         ...(botModel !== undefined && { botModel }),
+        botModels,
         ...(botId !== undefined && { readiness: readinessOf(botId) }),
         quotaWindows,
       };
@@ -467,6 +493,246 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
       };
     },
 
+    // Credential management (SIGO-805)
+    async replaceCredential(
+      request: ReplaceModelCredentialRequest,
+    ): Promise<ReplaceModelCredentialResponse> {
+      const existing = store.getCredential(request.credentialId);
+      if (!existing) {
+        throw new ModelAccessError({
+          kind: "credential_missing",
+          code: "credential_not_found",
+          message: "That credential was not found on this computer.",
+          retryable: false,
+        });
+      }
+
+      let resolvedRegion = existing.region;
+      if (existing.provider === "custom" || existing.baseUrl) {
+        if (!existing.baseUrl) {
+          throw new ModelAccessError({
+            kind: "invalid_request",
+            code: "base_url_required",
+            message: "Custom endpoints require a base URL.",
+            retryable: false,
+            billingMode: existing.mode,
+          });
+        }
+        const probe = await probeCustomOpenAiEndpoint({
+          baseUrl: existing.baseUrl,
+          apiKey: request.apiKey,
+          modelId: request.modelId?.trim() || existing.modelId,
+          ...(options.fetchFn !== undefined && { fetchFn: options.fetchFn }),
+          ...(options.lookupHost !== undefined && { lookupHost: options.lookupHost }),
+          ...(options.allowLoopbackForTests !== undefined && {
+            allowLoopbackForTests: options.allowLoopbackForTests,
+          }),
+        });
+        if (!probe.ok) throw new ModelAccessError(probe.error);
+      } else {
+        const providerDef = getModelProvider(existing.provider);
+        const baseUrlOverride = options.providerBaseUrls?.[existing.provider];
+        const probe = await probeModelProvider({
+          provider: existing.provider,
+          apiKey: request.apiKey,
+          modelId: request.modelId?.trim() || existing.modelId || providerDef.recommendedModel,
+          ...(options.fetchFn !== undefined && { fetchFn: options.fetchFn }),
+          ...(baseUrlOverride !== undefined && { baseUrlOverride }),
+        });
+        if (!probe.ok) throw new ModelAccessError(probe.error);
+        resolvedRegion = probe.region ?? existing.region;
+      }
+
+      const now = clock();
+      const updated = store.replaceCredentialSecret({
+        id: existing.id,
+        apiKey: request.apiKey,
+        status: "ok",
+        checkedAt: now,
+        verifiedAt: now,
+        ...(resolvedRegion !== undefined && { region: resolvedRegion }),
+        now,
+      });
+      if (!updated) {
+        throw new ModelAccessError({
+          kind: "credential_missing",
+          code: "credential_not_found",
+          message: "That credential was not found on this computer.",
+          retryable: false,
+        });
+      }
+
+      options.onCredentialsChanged?.();
+      readinessInputsChanged();
+      return { credential: updated };
+    },
+
+    async recheckCredential(
+      request: RecheckModelCredentialRequest,
+    ): Promise<RecheckModelCredentialResponse> {
+      const existing = store.getCredential(request.credentialId);
+      const apiKey = existing ? store.readDecryptedSecret(existing.id) : undefined;
+      if (!existing || apiKey === undefined) {
+        throw new ModelAccessError({
+          kind: "credential_missing",
+          code: "credential_not_found",
+          message: "That credential was not found on this computer.",
+          retryable: false,
+        });
+      }
+
+      let probeOk = false;
+      let errorCode: RecheckModelCredentialResponse["errorCode"];
+      let resolvedRegion = existing.region;
+
+      if (existing.provider === "custom" || existing.baseUrl) {
+        if (!existing.baseUrl) {
+          errorCode = "network_error";
+        } else {
+          const probe = await probeCustomOpenAiEndpoint({
+            baseUrl: existing.baseUrl,
+            apiKey,
+            modelId: existing.modelId,
+            ...(options.fetchFn !== undefined && { fetchFn: options.fetchFn }),
+            ...(options.lookupHost !== undefined && { lookupHost: options.lookupHost }),
+            ...(options.allowLoopbackForTests !== undefined && {
+              allowLoopbackForTests: options.allowLoopbackForTests,
+            }),
+          });
+          probeOk = probe.ok;
+          if (!probe.ok) {
+            errorCode =
+              probe.error.kind === "auth_failed"
+                ? "invalid_key"
+                : probe.error.kind === "tool_probe_failed"
+                  ? "tool_unsupported"
+                  : "network_error";
+          }
+        }
+      } else {
+        const providerDef = getModelProvider(existing.provider);
+        const baseUrlOverride = options.providerBaseUrls?.[existing.provider];
+        const probe = await probeModelProvider({
+          provider: existing.provider,
+          apiKey,
+          modelId: existing.modelId || providerDef.recommendedModel,
+          ...(options.fetchFn !== undefined && { fetchFn: options.fetchFn }),
+          ...(baseUrlOverride !== undefined && { baseUrlOverride }),
+        });
+        probeOk = probe.ok;
+        if (probe.ok) {
+          resolvedRegion = probe.region ?? existing.region;
+        } else {
+          errorCode = probe.errorCode;
+        }
+      }
+
+      const now = clock();
+      const nextStatus = probeOk
+        ? "ok"
+        : errorCode === "invalid_key"
+          ? "invalid_key"
+          : errorCode === "out_of_credit"
+            ? "out_of_credit"
+            : existing.status;
+      const nextVerifiedAt = probeOk ? now : errorCode === "invalid_key" ? null : undefined;
+
+      const updated = store.updateCredentialCheckStatus({
+        id: existing.id,
+        status: nextStatus,
+        checkedAt: now,
+        ...(nextVerifiedAt !== undefined && { verifiedAt: nextVerifiedAt }),
+        ...(resolvedRegion !== undefined && { region: resolvedRegion }),
+        now,
+      });
+      if (!updated) {
+        throw new ModelAccessError({
+          kind: "credential_missing",
+          code: "credential_not_found",
+          message: "That credential was not found on this computer.",
+          retryable: false,
+        });
+      }
+
+      if (updated.status !== existing.status || updated.region !== existing.region) {
+        options.onCredentialsChanged?.();
+      }
+      readinessInputsChanged();
+      return {
+        credential: updated,
+        ok: probeOk,
+        ...(errorCode !== undefined && { errorCode }),
+      };
+    },
+
+    disconnectCredential(
+      request: DisconnectModelCredentialRequest,
+    ): DisconnectModelCredentialResponse {
+      if (request.replacement?.credentialId === request.credentialId) {
+        throw new ModelAccessError({
+          kind: "invalid_request",
+          code: "invalid_replacement_model",
+          message: "Choose a different model than the credential being disconnected.",
+          retryable: false,
+        });
+      }
+
+      const outcome = store.disconnectCredential({
+        credentialId: request.credentialId,
+        ...(request.replacement !== undefined && { replacement: request.replacement }),
+        now: clock(),
+      });
+
+      if (outcome.kind === "not_found") {
+        throw new ModelAccessError({
+          kind: "credential_missing",
+          code: "credential_not_found",
+          message: "That credential was not found on this computer.",
+          retryable: false,
+        });
+      }
+      if (outcome.kind === "in_use") {
+        throw new ModelAccessError({
+          kind: "invalid_request",
+          code: "credential_in_use",
+          message: "Choose a replacement model for the Bots using this key before disconnecting.",
+          retryable: false,
+        });
+      }
+
+      options.onCredentialsChanged?.();
+      readinessInputsChanged();
+      return {
+        deleted: true,
+        credentialId: request.credentialId,
+        updatedBotIds: outcome.updatedBotIds,
+      };
+    },
+
+    async getCredentialBalance(
+      request: GetCredentialBalanceRequest,
+    ): Promise<CredentialBalanceResult> {
+      const existing = store.getCredential(request.credentialId);
+      const apiKey = existing ? store.readDecryptedSecret(existing.id) : undefined;
+      if (!existing || apiKey === undefined) {
+        throw new ModelAccessError({
+          kind: "credential_missing",
+          code: "credential_not_found",
+          message: "That credential was not found on this computer.",
+          retryable: false,
+        });
+      }
+      const baseUrlOverride =
+        existing.provider === "custom" ? undefined : options.providerBaseUrls?.[existing.provider];
+      return fetchCredentialBalance({
+        credentialId: existing.id,
+        provider: existing.provider,
+        apiKey,
+        ...(existing.region !== undefined && { region: existing.region }),
+        ...(options.fetchFn !== undefined && { fetchFn: options.fetchFn }),
+        ...(baseUrlOverride !== undefined && { baseUrlOverride }),
+      });
+    },
     async upsertCredential(request: UpsertModelCredentialRequest): Promise<ModelCredentialSummary> {
       const now = clock();
       let normalizedBaseUrl = request.baseUrl;

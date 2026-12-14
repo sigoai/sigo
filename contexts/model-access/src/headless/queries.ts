@@ -12,8 +12,12 @@ import {
   connectModelCredential,
   deleteModelCredential,
   detectCliAgents,
+  disconnectModelCredential,
   discoverCustomModels,
+  getCredentialBalance,
   getModelAccessOverview,
+  recheckModelCredential,
+  replaceModelCredential,
   startCodingPlanSignIn,
   updateModelSlots,
   upsertModelCredential,
@@ -23,14 +27,22 @@ import type {
   CliSubscriptionKind,
   ConnectCustomEndpointRequest,
   ConnectModelCredentialRequest,
+  CredentialBalanceResult,
+  DisconnectModelCredentialRequest,
   DiscoverCustomModelsRequest,
   ModelAccessOverviewResponse,
+  RecheckModelCredentialRequest,
+  ReplaceModelCredentialRequest,
   UpdateModelSlotsRequest,
   UpsertModelCredentialRequest,
 } from "../contract.ts";
 
 function overviewKey(key: string, botId?: string) {
   return queryKeys.environment(key, "model-access", "overview", botId ?? null);
+}
+
+function balanceKey(key: string, credentialId: string) {
+  return queryKeys.environment(key, "model-access", "balance", credentialId);
 }
 
 export function modelAccessOverviewQueryOptions(
@@ -44,6 +56,22 @@ export function modelAccessOverviewQueryOptions(
     queryFn: ({ signal }) => getModelAccessOverview(transport, botId ? { botId } : {}, signal),
     enabled,
     staleTime: 10_000,
+  };
+}
+
+/** Live on-demand balance query for OpenRouter, DeepSeek, or Kimi credentials (never persisted). */
+export function credentialBalanceQueryOptions(
+  key: string,
+  transport: ModelAccessApiTransport,
+  credentialId: string,
+  enabled = true,
+): UseQueryOptions<CredentialBalanceResult> {
+  return {
+    queryKey: balanceKey(key, credentialId),
+    queryFn: ({ signal }) => getCredentialBalance(transport, { credentialId }, signal),
+    enabled,
+    staleTime: 30_000,
+    retry: false,
   };
 }
 
@@ -64,6 +92,19 @@ export interface ModelAccessMutations {
   readonly connectCustomEndpoint: Mutation<
     typeof connectCustomEndpoint,
     ConnectCustomEndpointRequest
+  >;
+  // Credential management (SIGO-805)
+  readonly replaceCredential: Mutation<
+    typeof replaceModelCredential,
+    ReplaceModelCredentialRequest
+  >;
+  readonly recheckCredential: Mutation<
+    typeof recheckModelCredential,
+    RecheckModelCredentialRequest
+  >;
+  readonly disconnectCredential: Mutation<
+    typeof disconnectModelCredential,
+    DisconnectModelCredentialRequest
   >;
   readonly upsertCredential: Mutation<typeof upsertModelCredential, UpsertModelCredentialRequest>;
   readonly deleteCredential: Mutation<typeof deleteModelCredential, string>;
@@ -87,6 +128,10 @@ export function useModelAccessMutations(
     queryClient.invalidateQueries({
       queryKey: queryKeys.environment(key, "model-access", "overview"),
     });
+  const invalidateAll = () =>
+    queryClient.invalidateQueries({
+      queryKey: queryKeys.environment(key, "model-access"),
+    });
 
   const detectClis = useMutation({
     ...policy,
@@ -98,7 +143,28 @@ export function useModelAccessMutations(
     ...policy,
     mutationFn: (request: ConnectModelCredentialRequest) =>
       connectModelCredential(transport, request),
-    onSuccess: invalidate,
+    onSuccess: invalidateAll,
+  });
+
+  const replaceCredential = useMutation({
+    ...policy,
+    mutationFn: (request: ReplaceModelCredentialRequest) =>
+      replaceModelCredential(transport, request),
+    onSuccess: invalidateAll,
+  });
+
+  const recheckCredential = useMutation({
+    ...policy,
+    mutationFn: (request: RecheckModelCredentialRequest) =>
+      recheckModelCredential(transport, request),
+    onSuccess: invalidateAll,
+  });
+
+  const disconnectCredential = useMutation({
+    ...policy,
+    mutationFn: (request: DisconnectModelCredentialRequest) =>
+      disconnectModelCredential(transport, request),
+    onSuccess: invalidateAll,
   });
 
   // Custom endpoint (SIGO-806)
@@ -155,6 +221,9 @@ export function useModelAccessMutations(
     connectCredential,
     discoverCustomModels: discoverCustomModelsMutation,
     connectCustomEndpoint: connectCustomEndpointMutation,
+    replaceCredential,
+    recheckCredential,
+    disconnectCredential,
     upsertCredential,
     deleteCredential,
     updateSlots,

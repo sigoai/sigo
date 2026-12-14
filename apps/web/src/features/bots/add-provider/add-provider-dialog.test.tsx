@@ -22,10 +22,14 @@ const signInStart = vi.fn();
 
 vi.mock("../model-access-api.ts", () => ({
   ModelAccessRequestError,
+  useCredentialBalance: () => ({ data: undefined, isPending: false }),
   useModelAccessMutations: () => ({
     connectCredential: { mutate: connectMutate, isPending: false },
     discoverCustomModels: { mutate: discoverCustomMutate, isPending: false },
     connectCustomEndpoint: { mutate: connectCustomMutate, isPending: false },
+    replaceCredential: { mutate: vi.fn(), isPending: false },
+    recheckCredential: { mutate: vi.fn(), isPending: false },
+    disconnectCredential: { mutate: vi.fn(), isPending: false },
     updateSlots: { mutate: updateSlotsMutate, isPending: false },
     detectClis: { mutate: vi.fn(), isPending: false },
     upsertCredential: { mutate: vi.fn(), isPending: false },

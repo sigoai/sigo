@@ -56,6 +56,14 @@ export const KNOWN_VIOLATIONS: readonly KnownViolation[] = [
       "Expires in N days uses status-attention text on fill-regular (4.27, board DeskAccessTokens; same token pair as number-field)",
   },
   {
+    entry: "models-page",
+    rule: "color-contrast",
+    themes: light,
+    nodes: 4,
+    reason:
+      "Sign in required, Key rejected, and Out of credit rows use status-attention/danger text on fill-regular (4.27, board DeskModels; same token pair as access-tokens and number-field)",
+  },
+  {
     entry: "chat-tool-row",
     rule: "color-contrast",
     themes: light,

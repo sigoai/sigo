@@ -4,6 +4,7 @@ import {
   type ModelAccessApiTransport,
 } from "@sigo/model-access/client";
 import {
+  credentialBalanceQueryOptions,
   useModelAccessMutations as useSharedModelAccess,
   modelAccessOverviewQueryOptions,
 } from "@sigo/model-access/headless";
@@ -64,6 +65,18 @@ export function useModelAccessOverview(environmentId: string, botId?: string, en
       environmentKey(client.target),
       createWebModelAccessTransport(client),
       botId,
+      enabled,
+    ),
+  );
+}
+
+export function useCredentialBalance(environmentId: string, credentialId: string, enabled = true) {
+  const client = computerClient(useWorkbench(), environmentId);
+  return useQuery(
+    credentialBalanceQueryOptions(
+      environmentKey(client.target),
+      createWebModelAccessTransport(client),
+      credentialId,
       enabled,
     ),
   );

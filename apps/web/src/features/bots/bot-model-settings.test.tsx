@@ -29,9 +29,15 @@ let overview: ModelAccessOverviewResponse;
 vi.mock("./model-access-api.ts", () => ({
   ModelAccessRequestError: class extends Error {},
   useModelAccessOverview: () => ({ data: overview, isError: false, refetch: vi.fn() }),
+  useCredentialBalance: () => ({ data: undefined, isPending: false }),
   useModelAccessMutations: () => ({
     detectClis: { mutate: detect, isPending: false },
     connectCredential: { mutate: vi.fn(), isPending: false },
+    discoverCustomModels: { mutate: vi.fn(), isPending: false },
+    connectCustomEndpoint: { mutate: vi.fn(), isPending: false },
+    replaceCredential: { mutate: vi.fn(), isPending: false },
+    recheckCredential: { mutate: vi.fn(), isPending: false },
+    disconnectCredential: { mutate: vi.fn(), isPending: false },
     upsertCredential: { mutate: vi.fn(), isPending: false },
     deleteCredential: { mutate: vi.fn(), isPending: false },
     updateSlots: { mutate: updateSlots, isPending: false },

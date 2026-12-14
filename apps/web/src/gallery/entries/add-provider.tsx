@@ -1,26 +1,39 @@
-import type {
-  CodingPlanReadiness,
-  ModelCredentialSummary,
-  ModelReadiness,
-  ProviderProbeErrorCode,
+import {
+  codingPlanTarget,
+  type CodingPlanReadiness,
+  type ModelCredentialSummary,
+  type ModelReadiness,
+  type ProviderProbeErrorCode,
 } from "@sigo/model-access/contract";
 import {
   createInitialAddProviderState,
   type AddProviderFlowState,
+  type ReplacementModelOption,
 } from "@sigo/model-access/headless";
 
 import { AddProviderDialogSurface } from "../../features/bots/add-provider/index.ts";
 import type { GalleryGroup } from "../entry.ts";
 import { GalleryState } from "../gallery-frame.tsx";
 
-// DeskAddProvider (ADR-0070, Decision 0132, SIGO-803): covers list, connect, filled, wrongProvider,
-// verifying, failed (x6 normalized errors), and connected states.
+// DeskAddProvider (ADR-0070, Decision 0132, SIGO-803 / SIGO-805 / SIGO-806): covers list, connect, filled,
+// wrongProvider, verifying, failed (x6 normalized errors), connected, custom, manage, replace, and disconnect states.
 
 const noop = () => undefined;
 
 const SAMPLE_COMPUTER = "leendeMacBook-Pro";
 const SAMPLE_BOT = "Iris";
 const SAMPLE_FILLED_KEY = "•".repeat(38);
+const SAMPLE_NOW = 1_750_000_120_000;
+const SAMPLE_CHECKED_AT = SAMPLE_NOW - 2 * 60_000;
+const SAMPLE_USED_BY_BOTS = ["Iris", "Atlas"] as const;
+const SAMPLE_REPLACEMENT_OPTIONS: readonly ReplacementModelOption[] = [
+  {
+    key: "plan:codex",
+    label: "Codex · coding plan",
+    tone: "done",
+    target: codingPlanTarget("codex"),
+  },
+];
 
 function plan(
   codingPlan: CodingPlanReadiness["codingPlan"],
@@ -58,11 +71,11 @@ const SAMPLE_CONNECTED_CREDENTIAL: ModelCredentialSummary = {
   keyHint: "••••4f2a",
   keyLast4: "4f2a",
   status: "ok",
-  checkedAt: 1,
+  checkedAt: SAMPLE_CHECKED_AT,
   protocol: "anthropic-messages",
-  verifiedAt: 1,
-  createdAt: 1,
-  updatedAt: 1,
+  verifiedAt: SAMPLE_CHECKED_AT,
+  createdAt: SAMPLE_CHECKED_AT,
+  updatedAt: SAMPLE_CHECKED_AT,
 };
 
 const EMPTY_CREDENTIALS: readonly ModelCredentialSummary[] = [];
@@ -93,6 +106,9 @@ function SurfaceDemo({
       onSubmit={noop}
       onChangeConnectedModel={noop}
       onDone={noop}
+      usedByBotNames={SAMPLE_USED_BY_BOTS}
+      replacementOptions={SAMPLE_REPLACEMENT_OPTIONS}
+      now={SAMPLE_NOW}
     />
   );
 }
@@ -213,6 +229,41 @@ function AddProviderGallery() {
             customDiscoveryStatus: "loaded",
             selectedModelId: "qwen2.5-coder:32b",
           })}
+        />
+      </GalleryState>
+
+      <GalleryState title="Manage connected provider" code="step=manage">
+        <SurfaceDemo
+          state={createInitialAddProviderState({
+            step: "manage",
+            providerId: "anthropic",
+            credentialId: SAMPLE_CONNECTED_CREDENTIAL.id,
+          })}
+          credentials={[SAMPLE_CONNECTED_CREDENTIAL]}
+        />
+      </GalleryState>
+
+      <GalleryState title="Replace API key" code="step=replace">
+        <SurfaceDemo
+          state={createInitialAddProviderState({
+            step: "replace",
+            mode: "replace",
+            providerId: "anthropic",
+            credentialId: SAMPLE_CONNECTED_CREDENTIAL.id,
+          })}
+          credentials={[SAMPLE_CONNECTED_CREDENTIAL]}
+        />
+      </GalleryState>
+
+      <GalleryState title="Disconnect provider" code="step=disconnect">
+        <SurfaceDemo
+          state={createInitialAddProviderState({
+            step: "disconnect",
+            providerId: "anthropic",
+            credentialId: SAMPLE_CONNECTED_CREDENTIAL.id,
+            replacementTarget: codingPlanTarget("codex"),
+          })}
+          credentials={[SAMPLE_CONNECTED_CREDENTIAL]}
         />
       </GalleryState>
     </div>
