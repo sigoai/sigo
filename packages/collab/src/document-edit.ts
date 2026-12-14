@@ -7,6 +7,14 @@ import {
 import { digest } from "lib0/hash/sha256";
 import * as Y from "yjs";
 
+import {
+  COLLAB_BLOCK_ID_ATTRIBUTE,
+  collectYDocBlockIds,
+  ensureJsonBlockIds,
+  ensureYDocBlockIds,
+  isValidBlockId,
+  stripBlockIds,
+} from "./block-ids.ts";
 import type { DocumentBlockConflict } from "./document-contract.ts";
 import {
   COLLAB_XML_FRAGMENT_NAME,
@@ -74,7 +82,9 @@ function retainsAttributes(
 }
 
 function blockKey(content: JSONContent): string {
-  return key(getCollabProseMirrorSchema().nodeFromJSON(content).toJSON());
+  return key(
+    stripBlockIds(getCollabProseMirrorSchema().nodeFromJSON(content).toJSON() as JSONContent),
+  );
 }
 
 /** An opaque block is excluded from the editable Markdown projection and survives every save. */
@@ -85,24 +95,36 @@ function representableMarkdown(content: JSONContent): string | undefined {
     const markdown = blockMarkdown([normalized]);
     if (!markdown) return;
     const roundTrip = markdownToProseMirrorJson(markdown).content;
-    if (roundTrip?.length === 1 && key(roundTrip[0]) === key(normalized)) return markdown;
+    if (
+      roundTrip?.length === 1 &&
+      roundTrip[0] !== undefined &&
+      key(stripBlockIds(roundTrip[0])) === key(stripBlockIds(normalized))
+    ) {
+      return markdown;
+    }
   } catch {
     // Live collaborative nodes may contain richer structure than the Markdown editor can render.
   }
 }
 
+function resolveBlockAnchorId(fragment: Y.XmlFragment, block: JSONContent, index: number): string {
+  const blockId = block.attrs?.[COLLAB_BLOCK_ID_ATTRIBUTE];
+  if (isValidBlockId(blockId)) return blockId;
+  const item = Y.createRelativePositionFromTypeIndex(fragment, index).item;
+  if (!item) throw new Error("Invalid Document block anchor.");
+  return `yjs:${String(item.client)}:${String(item.clock)}`;
+}
+
 function blocks(fragment: Y.XmlFragment): Block[] {
   const content = yXmlFragmentToProsemirrorJSON(fragment).content as JSONContent[];
   return content.map((block, index) => {
-    const item = Y.createRelativePositionFromTypeIndex(fragment, index).item;
-    if (!item) throw new Error("Invalid Document block anchor.");
     const markdown = representableMarkdown(block);
     return {
-      id: `${item.client}:${item.clock}`,
+      id: resolveBlockAnchorId(fragment, block, index),
       index,
       content: block,
       markdown,
-      key: key(block),
+      key: key(stripBlockIds(block)),
     };
   });
 }
@@ -269,6 +291,7 @@ export function buildDocumentBlockUpdate(
     if (!pending.length) return { kind: "unchanged" };
 
     const before = Y.encodeStateVector(scratch);
+    const usedIds = new Set<string>(collectYDocBlockIds(scratch));
     const material = new Y.Doc();
     try {
       const staging = material.getXmlFragment(COLLAB_XML_FRAGMENT_NAME);
@@ -277,10 +300,25 @@ export function buildDocumentBlockUpdate(
           .toReversed()
           .sort((a, b) => b.index - a.index || Number(b.remove) - Number(a.remove))) {
           const existing = change.remove ? fragment.get(change.index) : undefined;
+          const existingBlockId =
+            existing instanceof Y.XmlElement
+              ? existing.getAttribute(COLLAB_BLOCK_ID_ATTRIBUTE)
+              : undefined;
           const desired = change.content.length === 1 ? change.content[0] : undefined;
           const schema = getCollabProseMirrorSchema();
           if (existing instanceof Y.XmlElement && desired && existing.nodeName === desired.type) {
-            updateYFragment(scratch, existing, schema.nodeFromJSON(desired), {
+            const preservedId = isValidBlockId(existingBlockId) ? existingBlockId : undefined;
+            if (preservedId !== undefined) usedIds.delete(preservedId);
+            const desiredWithIds = ensureJsonBlockIds(
+              preservedId !== undefined
+                ? {
+                    ...desired,
+                    attrs: { ...desired.attrs, [COLLAB_BLOCK_ID_ATTRIBUTE]: preservedId },
+                  }
+                : desired,
+              usedIds,
+            );
+            updateYFragment(scratch, existing, schema.nodeFromJSON(desiredWithIds), {
               mapping: new Map(),
               isOMark: new Map(),
             });
@@ -288,18 +326,35 @@ export function buildDocumentBlockUpdate(
           }
           if (change.remove) fragment.delete(change.index);
           if (!change.content.length) continue;
+          const preservedReplacementId =
+            change.remove && change.content.length === 1 && isValidBlockId(existingBlockId)
+              ? existingBlockId
+              : undefined;
+          if (preservedReplacementId !== undefined) usedIds.delete(preservedReplacementId);
+          const contentWithIds = change.content.map((node, idx) =>
+            ensureJsonBlockIds(
+              idx === 0 && preservedReplacementId !== undefined
+                ? {
+                    ...node,
+                    attrs: { ...node.attrs, [COLLAB_BLOCK_ID_ATTRIBUTE]: preservedReplacementId },
+                  }
+                : node,
+              usedIds,
+            ),
+          );
           staging.delete(0, staging.length);
           prosemirrorJSONToYXmlFragment(
             schema,
             {
               type: "doc",
-              content: [...change.content],
+              content: contentWithIds,
             },
             staging,
           );
           fragment.insert(change.index, cloneRichNodes(staging));
         }
       });
+      ensureYDocBlockIds(scratch);
     } finally {
       material.destroy();
     }

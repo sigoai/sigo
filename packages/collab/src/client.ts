@@ -334,7 +334,7 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
   };
 
   return {
-    ...createCollabEditingApi(doc, fragment, undoManager),
+    ...createCollabEditingApi(doc, fragment, undoManager, field),
     workspaceId: options.workspaceId,
     roomId: options.roomId,
     document: doc,

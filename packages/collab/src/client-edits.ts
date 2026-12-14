@@ -3,6 +3,12 @@ import type { JSONContent } from "@tiptap/core";
 import { prosemirrorJSONToYXmlFragment, yXmlFragmentToProsemirrorJSON } from "@tiptap/y-tiptap";
 import * as Y from "yjs";
 
+import {
+  COLLAB_BLOCK_ID_ATTRIBUTE,
+  collectYDocBlockIds,
+  createCollabBlockId,
+  ensureJsonBlockIds,
+} from "./block-ids.ts";
 import { LOCAL_ORIGIN } from "./client-support.ts";
 import {
   getCollabProseMirrorSchema,
@@ -12,6 +18,7 @@ import {
 
 export interface CollabEditingApi {
   getMarkdown(): string;
+  getBlockIds(): readonly string[];
   setMarkdown(markdown: string): void;
   appendParagraph(text: string): void;
   insertTextAtEnd(text: string): void;
@@ -27,12 +34,17 @@ export function createCollabEditingApi(
   doc: Y.Doc,
   fragment: Y.XmlFragment,
   undoManager: Y.UndoManager,
+  field?: string,
 ): CollabEditingApi {
   return {
     getMarkdown() {
       if (fragment.length === 0) return "";
       const json = yXmlFragmentToProsemirrorJSON(fragment) as JSONContent;
       return proseMirrorJsonToMarkdown(json);
+    },
+
+    getBlockIds() {
+      return collectYDocBlockIds(doc, field);
     },
 
     setMarkdown(markdown) {
@@ -42,7 +54,11 @@ export function createCollabEditingApi(
           fragment.delete(0, fragment.length);
         }
         if (markdown.trim().length > 0) {
-          prosemirrorJSONToYXmlFragment(schema, markdownToProseMirrorJson(markdown), fragment);
+          prosemirrorJSONToYXmlFragment(
+            schema,
+            ensureJsonBlockIds(markdownToProseMirrorJson(markdown)),
+            fragment,
+          );
         }
       }, LOCAL_ORIGIN);
     },
@@ -50,6 +66,7 @@ export function createCollabEditingApi(
     appendParagraph(text) {
       doc.transact(() => {
         const paragraph = new Y.XmlElement("paragraph");
+        paragraph.setAttribute(COLLAB_BLOCK_ID_ATTRIBUTE, createCollabBlockId());
         if (text.length > 0) {
           const xmlText = new Y.XmlText();
           xmlText.insert(0, text);
@@ -75,6 +92,7 @@ export function createCollabEditingApi(
           return;
         }
         const paragraph = new Y.XmlElement("paragraph");
+        paragraph.setAttribute(COLLAB_BLOCK_ID_ATTRIBUTE, createCollabBlockId());
         const xmlText = new Y.XmlText();
         xmlText.insert(0, text);
         paragraph.insert(0, [xmlText]);

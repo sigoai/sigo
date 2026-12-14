@@ -299,6 +299,32 @@ export class CollabRoom extends BaseServerCollabRoom {
   getLifecycleRpcCount(): number {
     return this.lifecycleRpcCount;
   }
+
+  async seedLegacySnapshot(state: Uint8Array): Promise<void> {
+    await this.hasPersistedState();
+    this.ctx.storage.sql.exec("DELETE FROM collab_update_log");
+    this.ctx.storage.sql.exec("DELETE FROM collab_meta");
+    this.ctx.storage.sql.exec("INSERT INTO collab_meta (key, value) VALUES ('seeded', '1')");
+    this.ctx.storage.sql.exec(
+      "INSERT OR REPLACE INTO collab_snapshot (id, state, compacted_seq, updated_at) VALUES (1, ?, 1, 1000)",
+      state,
+    );
+  }
+
+  inspectMigrationState(): { schemaVersion: string | null; migrationLogCount: number } {
+    const versionRows = this.ctx.storage.sql
+      .exec("SELECT value FROM collab_meta WHERE key = 'schema_version'")
+      .toArray();
+    const first = versionRows[0] as { value?: unknown } | undefined;
+    const countRows = this.ctx.storage.sql
+      .exec("SELECT COUNT(*) AS cnt FROM collab_update_log WHERE actor_account_id IS NULL")
+      .toArray();
+    const countRow = countRows[0] as { cnt?: unknown } | undefined;
+    return {
+      schemaVersion: typeof first?.value === "string" ? first.value : null,
+      migrationLogCount: typeof countRow?.cnt === "number" ? countRow.cnt : 0,
+    };
+  }
 }
 
 const observedDoLookups = {
@@ -362,6 +388,41 @@ export default {
         }
       ).getLifecycleRpcCount();
       return Response.json({ count });
+    }
+    if (url.pathname === "/__test/seed-legacy-room" && request.method === "POST") {
+      const workspaceId = url.searchParams.get("workspaceId");
+      const roomId = url.searchParams.get("roomId");
+      if (!workspaceId || !roomId) {
+        return Response.json({ error: "missing_params" }, { status: 400 });
+      }
+      const base64 = await request.text();
+      const binary = atob(base64);
+      const state = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i += 1) {
+        state[i] = binary.charCodeAt(i);
+      }
+      await (
+        env.COLLAB_ROOM.getByName(formatCollabRoomObjectName(workspaceId, roomId)) as unknown as {
+          seedLegacySnapshot(bytes: Uint8Array): Promise<void>;
+        }
+      ).seedLegacySnapshot(state);
+      return Response.json({ seeded: true });
+    }
+    if (url.pathname === "/__test/inspect-room-migration") {
+      const workspaceId = url.searchParams.get("workspaceId");
+      const roomId = url.searchParams.get("roomId");
+      if (!workspaceId || !roomId) {
+        return Response.json({ error: "missing_params" }, { status: 400 });
+      }
+      const info = await (
+        env.COLLAB_ROOM.getByName(formatCollabRoomObjectName(workspaceId, roomId)) as unknown as {
+          inspectMigrationState(): Promise<{
+            schemaVersion: string | null;
+            migrationLogCount: number;
+          }>;
+        }
+      ).inspectMigrationState();
+      return Response.json(info);
     }
     if (url.pathname === "/__test/list-rooms") {
       const workspaceId = url.searchParams.get("workspaceId");
