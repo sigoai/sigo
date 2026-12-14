@@ -8,7 +8,7 @@ import { PUSH_REGISTRATION_CASCADE } from "@sigo/notifications/server";
 import { Notifications } from "@sigo/notifications/server";
 
 import type { AccessAuthority } from "./access-authority.ts";
-import { createAccessSupervisor } from "./access-supervisor.ts";
+import type { AccessSupervisor } from "./access-supervisor.ts";
 import { signEnvironmentMessage } from "./bot-runtime.ts";
 import type { HostDaemonOptions } from "./daemon-contract.ts";
 import { approvalRequestNotice, newDeviceNotice } from "./notices.ts";
@@ -28,7 +28,7 @@ export interface DaemonAccessOptions {
 /** Device trust/session authority, notifications, and Service discovery for one Host daemon. */
 export interface DaemonAccess {
   readonly access: AccessAuthority;
-  readonly accessSupervisor: ReturnType<typeof createAccessSupervisor> | undefined;
+  readonly accessSupervisor: AccessSupervisor | undefined;
   readonly localAccess: Access | undefined;
   readonly notifications: Notifications;
   readonly serviceDiscovery: ServiceDiscovery;
@@ -37,14 +37,13 @@ export interface DaemonAccess {
 
 export function createDaemonAccess(deps: DaemonAccessOptions): DaemonAccess {
   const { options, stateDirectory, environmentId, identity, log } = deps;
-  const shutdown = { signal: deps.shutdown };
   const serviceDiscovery = new ServiceDiscovery();
 
   const directExpo = options.pushOrigin !== undefined || options.pushAccessToken !== undefined;
   const notifications = new Notifications(stateDirectory, {
     expoOrigin: options.pushOrigin,
     expoAccessToken: options.pushAccessToken,
-    accessPrunesRegistrations: options.workers !== undefined,
+    accessPrunesRegistrations: false,
     gateway: directExpo
       ? undefined
       : {
@@ -56,37 +55,10 @@ export function createDaemonAccess(deps: DaemonAccessOptions): DaemonAccess {
           sign: (message) => signEnvironmentMessage(identity.signingKey, message),
         },
   });
-  const accessSupervisor =
-    options.workers &&
-    createAccessSupervisor({
-      executable: options.workers.executable,
-      config: { stateDirectory, environmentId },
-      activation: { environmentKey: identity.publicKey, gatewayCredentials: !directExpo },
-      signal: shutdown.signal,
-      log,
-      onEvent(event) {
-        switch (event.type) {
-          case "new_device":
-            log(newDeviceNotice({ id: event.id, label: event.label }));
-            break;
-          case "approval_request":
-            log(approvalRequestNotice(event.request));
-            break;
-          case "push_changed":
-            notifications.sync();
-            break;
-        }
-      },
-      onUnavailable() {
-        deps.getStreamsSupervisor()?.dropRemote();
-        deps.closeChannels();
-      },
-    });
-
-  const localAccess = accessSupervisor ? undefined : createLocalAccess();
-  const resolvedAccess = accessSupervisor?.access ?? localAccess;
-  if (!resolvedAccess) throw new Error("Missing Access authority.");
-  const access: AccessAuthority = resolvedAccess;
+  // Access runs in the resident Host daemon process (ADR-0067, SIGO-769).
+  const accessSupervisor: AccessSupervisor | undefined = undefined;
+  const localAccess = createLocalAccess();
+  const access: AccessAuthority = localAccess;
   function createLocalAccess(): Access {
     return new Access(
       stateDirectory,

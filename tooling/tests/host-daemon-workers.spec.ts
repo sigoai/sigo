@@ -137,10 +137,11 @@ test("the same local and encrypted Relay terminal streams survive Runtime worker
     await expect.poll(() => localLive.output(1).toString()).toContain("KEYS[]");
     const before = await core.probe();
     const runtimePids = () => activeWorkerPids(hostDaemon.output(), "Runtime");
-    const streams = activeWorkerPids(hostDaemon.output(), "Streams");
-    const relay = activeWorkerPids(hostDaemon.output(), "Relay");
-    expect(streams).toHaveLength(1);
-    expect(relay).toHaveLength(1);
+    // Access, Streams, Relay, and Workspace replica run inside the single resident Host daemon process (SIGO-769).
+    expect(activeWorkerPids(hostDaemon.output(), "Streams")).toEqual([]);
+    expect(activeWorkerPids(hostDaemon.output(), "Relay")).toEqual([]);
+    expect(activeWorkerPids(hostDaemon.output(), "Access")).toEqual([]);
+    expect(activeWorkerPids(hostDaemon.output(), "Replica")).toEqual([]);
     // On-demand Runtime stays stopped until Bot/Routine demand wakes it.
     expect(runtimePids()).toEqual([]);
     expect((await owner("/api/bots")).status).toBe(200);
@@ -174,8 +175,10 @@ test("the same local and encrypted Relay terminal streams survive Runtime worker
     expect((await owner("/api/bots")).status).toBe(200);
     await expect.poll(runtimePids).toHaveLength(2);
     expect(runtimePids()[1]).not.toBe(runtimePid);
-    expect(activeWorkerPids(hostDaemon.output(), "Streams")).toEqual(streams);
-    expect(activeWorkerPids(hostDaemon.output(), "Relay")).toEqual(relay);
+    expect(activeWorkerPids(hostDaemon.output(), "Streams")).toEqual([]);
+    expect(activeWorkerPids(hostDaemon.output(), "Relay")).toEqual([]);
+    expect(activeWorkerPids(hostDaemon.output(), "Access")).toEqual([]);
+    expect(activeWorkerPids(hostDaemon.output(), "Replica")).toEqual([]);
     await expect
       .poll(hostDaemon.output, { timeout: 10_000 })
       .toContain("Runtime worker idle; stopped");

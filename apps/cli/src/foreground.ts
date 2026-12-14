@@ -18,6 +18,7 @@ import type { CliContext } from "./context.ts";
 import { CliFailure } from "./output.ts";
 import { selectedRuntime } from "./runtime-store.ts";
 import { updateLocalRuntime } from "./update-command.ts";
+import { startLocalWorkspaceWorker } from "./workspace-replica-worker.ts";
 
 const next = "sigo daemon run";
 const socketPaths = z.array(z.string().refine(isAbsolute));
@@ -123,11 +124,11 @@ export async function foreground(context: CliContext): Promise<void> {
       ...(runtime.compiledExecutable && {
         workers: {
           executable: runtime.compiledExecutable,
-          replica: true,
           currentExecutable: () => selectedRuntime(homedir()).catch(() => undefined),
           watchCurrent: Boolean(runtime.release?.key) || process.env.SIGO_DAEMON_MANAGED === "1",
           ...(runtimeIdleMs !== undefined && { idleTimeoutMs: runtimeIdleMs }),
         },
+        startReplica: () => startLocalWorkspaceWorker(context),
       }),
       appVersion: version,
       allowRemoteWrites: (process.env.SIGO_ALLOW_REMOTE_WRITES ?? "1") === "1",

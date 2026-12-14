@@ -69,9 +69,9 @@ export function createRuntimeSupervisor(
   options: RuntimeSupervisorOptions,
   config: WorkerConfig,
   log: (message: string) => void,
-  streams: StreamsSupervisor,
-  access: Pick<AccessSupervisor, "prepareUpgrade">,
-  relay: Pick<RelaySupervisor, "start" | "prepare">,
+  streams?: StreamsSupervisor,
+  access?: Pick<AccessSupervisor, "prepareUpgrade">,
+  relay?: Pick<RelaySupervisor, "start" | "prepare">,
 ): RuntimeSupervisor {
   const shutdown = new AbortController();
   const clock = options.now ?? (() => Date.now());
@@ -195,6 +195,7 @@ export function createRuntimeSupervisor(
   }
 
   async function rollForward() {
+    if (!streams || !access || !relay) return;
     const target = await options.currentExecutable?.();
     if (!target || target === state.executable || target === state.rejectedExecutable) return;
     const previous = state.active;
@@ -376,9 +377,9 @@ export function createRuntimeSupervisor(
       forwarding.serveRoute(request, response, route, caller, api),
     async start() {
       await enqueue(async () => {
-        await streams.start(state.executable);
+        await streams?.start(state.executable);
         await startReplica(state.executable);
-        await relay.start();
+        await relay?.start();
         await demand.reconcileDemandLocked();
       });
       if (options.watchCurrent) {
@@ -394,7 +395,7 @@ export function createRuntimeSupervisor(
       timers.dispose();
       await state.operations;
       if (state.active) state.expectedExits.add(state.active);
-      await Promise.all([state.active?.process.stop(), streams.stop(), replica?.stop()]);
+      await Promise.all([state.active?.process.stop(), streams?.stop(), replica?.stop()]);
     },
   };
 }

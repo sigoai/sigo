@@ -7,11 +7,9 @@ import type { HostDaemonOptions } from "./daemon-contract.ts";
 import type { NativeOperations } from "./daemon-native-operations.ts";
 import type { DaemonProtocol } from "./daemon-protocol.ts";
 import type { InstanceLock } from "./instance-lock.ts";
-import { createRelaySupervisor } from "./relay-supervisor.ts";
 import type { RelaySupervisor } from "./relay-supervisor.ts";
 import { createRuntimeSupervisor } from "./runtime-supervisor.ts";
 import type { RuntimeSupervisor } from "./runtime-supervisor.ts";
-import { createStreamsSupervisor } from "./streams-supervisor.ts";
 import type { StreamsSupervisor } from "./streams-supervisor.ts";
 import type { WorkerConfig } from "./worker-transport.ts";
 
@@ -38,7 +36,7 @@ export interface DaemonSupervisorsOptions {
   acceptChannel: (carrier: Carrier, signal: AbortSignal) => Promise<void>;
 }
 
-/** Independently supervised Runtime, Streams, and Relay workers (packaged hosts only). */
+/** Independently supervised on-demand Runtime worker; Streams and Relay run in-process (ADR-0067, SIGO-769). */
 export interface DaemonSupervisors {
   readonly streamsSupervisor: StreamsSupervisor | undefined;
   readonly relaySupervisor: RelaySupervisor | undefined;
@@ -46,47 +44,11 @@ export interface DaemonSupervisors {
 }
 
 export function createDaemonSupervisors(deps: DaemonSupervisorsOptions): DaemonSupervisors {
-  const streamsSupervisor =
-    deps.options.workers &&
-    createStreamsSupervisor({
-      config: deps.workerConfig,
-      protocol: deps.protocol,
-      holder: deps.holder,
-      diagnostics: deps.readDiagnostics,
-      ownerDevice: deps.native.ownerDevice,
-      remoteComputer: deps.native.nativeRemoteComputer,
-      ownerWorkbench: deps.native.ownerWorkbench,
-      ownerAttach: deps.native.ownerAttach,
-      terminalWrite: deps.native.terminalWrite,
-      agentCommand: (call, signal, caller) => deps.getAgentCommand()(call, signal, caller),
-      log: deps.log,
-    });
-  const relaySupervisor =
-    deps.options.workers &&
-    createRelaySupervisor({
-      executable: deps.options.workers?.executable ?? "",
-      config: deps.workerConfig,
-      activation: () => ({
-        service: deps.serviceOrigin()?.origin,
-      }),
-      log: deps.log,
-      onReady: deps.onRelayReady,
-      onFrame: deps.onRelayControl,
-      acceptChannel: deps.acceptChannel,
-    });
+  const streamsSupervisor: StreamsSupervisor | undefined = undefined;
+  const relaySupervisor: RelaySupervisor | undefined = undefined;
   const runtimeSupervisor =
     deps.options.workers &&
-    streamsSupervisor &&
-    deps.accessSupervisor &&
-    relaySupervisor &&
-    createRuntimeSupervisor(
-      deps.options.workers,
-      deps.workerConfig,
-      deps.log,
-      streamsSupervisor,
-      deps.accessSupervisor,
-      relaySupervisor,
-    );
+    createRuntimeSupervisor(deps.options.workers, deps.workerConfig, deps.log);
 
   return { streamsSupervisor, relaySupervisor, runtimeSupervisor };
 }

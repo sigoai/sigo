@@ -355,6 +355,7 @@ async function runHostDaemon(
   const readCoreDiagnostics = () => lifecycle.readCoreDiagnostics();
   const credential = lifecycle.credential;
   relayLink = createDaemonRelayLink({
+    stateDirectory,
     environmentId,
     identity,
     shutdown: shutdown.signal,

@@ -61,7 +61,7 @@ function relayCheck(relay: HostDaemonDiagnostics["relay"]): DoctorCheck {
     return fail(
       "relay",
       "relay_unverified",
-      "The Relay worker could not confirm its connection state. Check the Host daemon logs.",
+      "The Host daemon could not confirm its Relay connection state. Check the Host daemon logs.",
       logs,
     );
   if (relay === "unconfigured")

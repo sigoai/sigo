@@ -150,10 +150,12 @@ export async function createDaemonLifecycle(
     .catch((error: unknown) => backgroundFailed("Inbox marks loop", error));
   let notifying: Promise<void> | undefined;
   let stopProtocolSocket: (() => Promise<void>) | undefined;
+  let replica: { stop(): Promise<void> } | undefined;
   const closed = new Promise<void>((resolve) => deps.server.once("close", resolve)).then(
     async () => {
       for (const stopped of await Promise.allSettled([
         stopProtocolSocket?.(),
+        replica?.stop(),
         deps.relaySupervisor?.stop(),
         deps.runtimeSupervisor?.stop(),
       ])) {
@@ -219,6 +221,21 @@ export async function createDaemonLifecycle(
     deps.local.origin = new URL(`http://127.0.0.1:${deps.local.port}`);
     if (deps.runtimeSupervisor) await deps.runtimeSupervisor.start();
     else if (!deps.lazyBotRuntime) await deps.loadBotRuntime();
+    if (deps.options.startReplica) {
+      try {
+        replica = await deps.options.startReplica(deps.stateDirectory);
+        if (replica && deps.shutdown.signal.aborted) {
+          await replica.stop().catch(() => undefined);
+          replica = undefined;
+        }
+      } catch (error: unknown) {
+        deps.log(
+          `Workspace replica failed to start; Workspace sync is unavailable: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
+    }
     // The native CLI Unix domain socket endpoint is POSIX-only; Windows Desktop uses loopback HTTP and MessagePort.
     if (!deps.streamsSupervisor && typeof process.getuid === "function")
       stopProtocolSocket = await startProtocolSocket(
