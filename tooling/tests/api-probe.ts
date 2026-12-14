@@ -120,13 +120,14 @@ function probe(config: ApiProbeOptions) {
         listener: EventListenerOrEventListenerObject | null,
         options?: boolean | AddEventListenerOptions,
       ) {
+        if (!listener) return;
         if (type !== "message" || typeof listener !== "function")
           return addPortListener.call(this, type, listener, options);
         addPortListener.call(
           this,
           type,
-          (event: MessageEvent<unknown>) => {
-            const data = event.data;
+          (event) => {
+            const data: unknown = event instanceof MessageEvent ? event.data : undefined;
             if (
               nextHeldTopicState &&
               data &&

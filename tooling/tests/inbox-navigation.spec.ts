@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
-import { expect, test as base, type Locator, type Page } from "@playwright/test";
+import { expect, test as base, type Locator } from "@playwright/test";
 
 import { installApiProbe } from "./api-probe.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
