@@ -20,7 +20,7 @@ body{margin:0}
   <sc-if value="{{isOpen}}" hint-placeholder-val="{{ true }}">
   <!-- Reading column (decision 0096): at most 720 wide with its gutters, centred, so body text stops at 680 (0055) in wide panes; the list still scrolls edge to edge -->
   <div style="{{s.list}}">
-  <div style="width: 100%; max-width: 720px; box-sizing: border-box; margin: auto auto 0; padding: 16px 20px 14px; display: flex; flex-direction: column; gap: 16px; font-size: 14px; line-height: 22px">
+  <div style="width: 100%; max-width: 720px; box-sizing: border-box; margin: auto auto 0; padding: 20px 20px 16px; display: flex; flex-direction: column; gap: 20px; font-size: 15px; line-height: 24px">
     <!-- Scrolled to the top: older entries page in by cursor (ADR-0012); the row holds its place so the list does not jump -->
     <sc-if value="{{loadingOlder}}" hint-placeholder-val="{{ false }}">
       <div role="status" style="height: 24px; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 11px; line-height: 16px; color: var(--fg-subtle)">
@@ -33,7 +33,7 @@ body{margin:0}
       <span>New conversation · 10:12</span>
       <span style="flex: 1; height: 1px; background: var(--line-hair)"></span>
     </div>
-    <div style="align-self: flex-end; max-width: 78%; padding: 8px 14px; border-radius: var(--radius-bubble); background: var(--fill-regular)">Wrap up SIGO-13: merge the remaining sub-tickets, run check, then tick acceptance in the issue tracker.</div>
+    <div style="align-self: flex-end; max-width: 78%; padding: 10px 16px; border-radius: var(--radius-bubble); background: var(--fill-regular)">Wrap up SIGO-13: merge the remaining sub-tickets, run check, then tick acceptance in the issue tracker.</div>
     <sc-if value="{{notDone}}" hint-placeholder-val="{{ true }}">
     <p style="margin: 0">SIGO-22 merged into the integration branch <code style="font-family: var(--font-mono); font-size: 12px; padding: 1px 6px; border-radius: var(--radius-inner); background: var(--fill-regular); color: var(--accent)">5a993123</code>. Standards and Spec reviews are running in parallel.</p>
     <!-- A run of calls folds into one quiet line, worded as a group line even for one call (decisions 0101, 0119); while the agent works the turn shows only its text, and the line sits behind the live row (decision 0120) -->
@@ -46,9 +46,9 @@ body{margin:0}
     </sc-if>
     </sc-if>
     <sc-if value="{{planDone}}" hint-placeholder-val="{{ false }}">
-    <!-- The turn ended: its work folds into one line (decision 0102), and its edits follow it with their short diffs, before the answer (decision 0119) -->
-    <button type="button" aria-expanded="false" style="height: 24px; display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; font: inherit; font-size: 12px; line-height: 16px; color: var(--fg-subtle); text-align: left">
-      <span style="flex: none">Worked for 4m 12s</span>
+    <!-- The turn ended: its work folds into one line (decision 0102) that counts the background work still running (decision 0121), and its edits follow it with their short diffs, before the answer (decision 0119) -->
+    <button type="button" aria-expanded="false" style="height: 24px; display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; font: inherit; font-size: 13px; line-height: 18px; color: var(--fg-subtle); text-align: left">
+      <span style="flex: none">{{workedFor}}</span>
       <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M6 4l4 4-4 4"></path></svg>
       <span style="flex: 1; height: 1px; background: var(--line-hair)"></span>
     </button>
@@ -95,7 +95,7 @@ body{margin:0}
     </sc-if>
     <!-- Sent while the agent works: shown at once, dimmed, until the agent's transcript records it (decision 0117) -->
     <sc-if value="{{planOpen}}" hint-placeholder-val="{{ false }}">
-    <div style="align-self: flex-end; max-width: 78%; padding: 8px 14px; border-radius: var(--radius-bubble); background: var(--fill-regular); opacity: 0.55"><span style="display: block; font-size: 11px; line-height: 16px; color: var(--fg-subtle)">Queued</span>Also add a CHANGELOG entry when you're done.</div>
+    <div style="align-self: flex-end; max-width: 78%; padding: 10px 16px; border-radius: var(--radius-bubble); background: var(--fill-regular); opacity: 0.55"><span style="display: block; font-size: 11px; line-height: 16px; color: var(--fg-subtle)">Queued</span>Also add a CHANGELOG entry when you're done.</div>
     </sc-if>
       <!-- Live row (decisions 0117, 0119, 0120): the stream's last row while the agent or its subagents work; the turn's calls sit behind it. The small Sigo mark (0042) traces its S (boards draw the still frame); the text says what the agent does now, as the Claude app does: the latest call in flight, else Thinking; the time counts from the user's last message; running subagents are counted -->
     <sc-if value="{{hasLive}}" hint-placeholder-val="{{ false }}">
@@ -114,16 +114,15 @@ body{margin:0}
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"></path><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"></path><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"></path></svg>
               <span style="flex: none; color: var(--fg-muted)">Ran 1 command, read 1 file, edited 1 file</span>
             </button>
-          <sc-for list="{{agents}}" as="a" hint-placeholder-count="2">
-            <section aria-label="Subagent {{a.type}}, running" style="border-radius: var(--radius-row); background: var(--fill-faint); box-shadow: inset 0 0 0 .5px var(--line-hair)">
-            <button type="button" aria-label="{{a.label}}" style="{{s.agentRow}}">
-              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><circle cx="4" cy="4" r="2"></circle><circle cx="4" cy="12" r="2"></circle><circle cx="12" cy="12" r="2"></circle><path d="M4 6v4M6 12h4M5.4 5.4L10.6 10.6"></path></svg>
-              <span style="flex: none; color: var(--fg-muted); font-weight: 500">{{a.type}}</span>
-              <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-subtle)">{{a.task}}</span>
-              <span style="flex: none; color: var(--fg-subtle); font-variant-numeric: tabular-nums">{{a.meta}}</span>
+          <!-- A background subagent's call stays one row among the turn's calls; its live progress sits in the background strip above the composer, not here -->
+          <sc-for list="{{bgStarted}}" as="a" hint-placeholder-count="2">
+            <button type="button" aria-expanded="false" aria-label="{{a.label}}" style="{{toolRow}}">
+              <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg>
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="{{agentIcon}}"></path></svg>
+              <span style="flex: none; color: var(--fg-muted)">Started in background</span>
+              <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-subtle)">{{a.type}} · {{a.task}}</span>
               <span aria-hidden="true" style="flex: none; width: 6px; height: 6px; border-radius: var(--radius-capsule); background: var(--status-active)"></span>
             </button>
-            </section>
           </sc-for>
           </div>
         </sc-if>
@@ -142,7 +141,7 @@ body{margin:0}
 
   <!-- Loading: a skeleton in the shape of a conversation, bottom-aligned like the list -->
   <sc-if value="{{isLoading}}" hint-placeholder-val="{{ false }}">
-    <div role="status" aria-busy="true" aria-label="Loading conversation" style="flex: 1; min-height: 0; width: 100%; max-width: 720px; box-sizing: border-box; margin: 0 auto; padding: 16px 20px 14px; display: flex; flex-direction: column; justify-content: flex-end; gap: 14px">
+    <div role="status" aria-busy="true" aria-label="Loading conversation" style="flex: 1; min-height: 0; width: 100%; max-width: 720px; box-sizing: border-box; margin: 0 auto; padding: 20px 20px 16px; display: flex; flex-direction: column; justify-content: flex-end; gap: 14px">
       <div style="align-self: flex-end; width: 46%; height: 36px; border-radius: var(--radius-bubble); background: var(--fill-faint)"></div>
       <div style="display: flex; flex-direction: column; gap: 8px"><div style="{{s.bar}} width: 92%"></div><div style="{{s.bar}} width: 84%"></div><div style="{{s.bar}} width: 58%"></div></div>
       <div style="display: flex; flex-direction: column; gap: 6px"><div style="{{s.toolBar}} width: 44%"></div><div style="{{s.toolBar}} width: 36%"></div></div>
@@ -153,8 +152,8 @@ body{margin:0}
 
   <!-- The first message of a new conversation, just sent (decision 0119): it shows at once as a plain bubble with the live row under it, before the agent's transcript records it; no notice to leave and nothing animates in -->
   <sc-if value="{{isSent}}" hint-placeholder-val="{{ false }}">
-    <div style="flex: 1; min-height: 0; width: 100%; max-width: 720px; box-sizing: border-box; margin: 0 auto; padding: 16px 20px 14px; display: flex; flex-direction: column; justify-content: flex-end; gap: 16px; font-size: 14px; line-height: 22px">
-      <div style="align-self: flex-end; max-width: 78%; padding: 8px 14px; border-radius: var(--radius-bubble); background: var(--fill-regular)">Why does a message I send here take a few seconds to show up?</div>
+    <div style="flex: 1; min-height: 0; width: 100%; max-width: 720px; box-sizing: border-box; margin: 0 auto; padding: 20px 20px 16px; display: flex; flex-direction: column; justify-content: flex-end; gap: 16px; font-size: 14px; line-height: 22px">
+      <div style="align-self: flex-end; max-width: 78%; padding: 10px 16px; border-radius: var(--radius-bubble); background: var(--fill-regular)">Why does a message I send here take a few seconds to show up?</div>
       <section aria-label="Running" style="margin: 0 -8px; font-size: 12px; line-height: 16px">
         <div style="{{s.actRow}}">
           <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" style="flex: none"><path d="{{mark.lo}}" fill="var(--accent)" opacity="0.35"></path><path d="{{mark.mid}}" fill="var(--accent)" opacity="0.7"></path><path d="{{mark.hi}}" fill="var(--accent)"></path></svg>
@@ -167,19 +166,19 @@ body{margin:0}
 
   <!-- No conversation yet, Chat unavailable, or the transcript failed to load (decision 0119): one flat block at the bottom of the reading column, left-aligned like the stream it stands for -->
   <sc-if value="{{hasNotice}}" hint-placeholder-val="{{ false }}">
-    <div style="flex: 1; min-height: 0; width: 100%; max-width: 720px; box-sizing: border-box; margin: 0 auto; padding: 16px 20px 14px; display: flex; flex-direction: column; justify-content: flex-end">
+    <div style="flex: 1; min-height: 0; width: 100%; max-width: 720px; box-sizing: border-box; margin: 0 auto; padding: 20px 20px 16px; display: flex; flex-direction: column; justify-content: flex-end">
       <section role="status" aria-label="{{notice.title}}" style="{{s.notice}}">
-        <!-- No conversation yet: the agent, where it runs, and the menus its input opens -->
+        <!-- No conversation yet: no frame and no generic icon. The agent's own mark (brand mark, decision 0042), one friendly line, where it runs, and the two menus as pills that put / or @ into the composer -->
         <sc-if value="{{isNotStarted}}" hint-placeholder-val="{{ false }}">
-          <div style="display: flex; flex-direction: column; gap: 2px">
-            <span style="font-size: 14px; line-height: 22px; font-weight: 500">Claude Code</span>
-            <span style="font-family: var(--font-mono); font-size: 12px; line-height: 18px; color: var(--fg-subtle)">~/Documents/GitHub/sigo · feat/sigo-13</span>
+          <img src="{{agentMark}}" alt="" width="28" height="28" style="display: block; width: 28px; height: 28px">
+          <div style="display: flex; flex-direction: column; gap: 4px">
+            <span style="font-size: 18px; line-height: 26px; font-weight: 600; letter-spacing: -0.01em">What should we work on?</span>
+            <span style="font-size: 13px; line-height: 20px; color: var(--fg-subtle)">Claude Code in this terminal · <span style="font-family: var(--font-mono); font-size: 12px">~/Documents/GitHub/sigo · feat/sigo-13</span></span>
           </div>
-          <ul style="margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: 12px; line-height: 18px; color: var(--fg-muted)">
-            <li style="display: flex; align-items: center; gap: 8px"><kbd style="{{s.key}}">/</kbd>Commands and skills</li>
-            <li style="display: flex; align-items: center; gap: 8px"><kbd style="{{s.key}}">@</kbd>Files and folders</li>
-          </ul>
-          <span style="font-size: 12px; line-height: 18px; color: var(--fg-subtle)">Messages you send here start a conversation in this terminal.</span>
+          <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 2px">
+            <button type="button" style="{{s.hintPill}}"><span style="{{s.hintKey}}">/</span>Commands and skills</button>
+            <button type="button" style="{{s.hintPill}}"><span style="{{s.hintKey}}">@</span>Files and folders</button>
+          </div>
         </sc-if>
         <!-- Unavailable or failed: the title with a small mark, what is wrong, the reason when there is one, then the actions -->
         <sc-if value="{{isProblem}}" hint-placeholder-val="{{ false }}">
@@ -229,6 +228,39 @@ body{margin:0}
       </button>
     </section>
   </sc-if>
+  <!-- Background strip: background subagents, commands and monitors live here, apart from the turn's calls, under the task board and above the composer, flat like the board (decision 0117). One row per item: its bare mark, name, description, tools and time, a running dot; its latest action under it in mono. A row opens the item's transcript. It stays across turns until each item ends: a finished item shows a check and its time briefly, then leaves; a failed one keeps a danger mark and Failed until dismissed (decision 0121). Three or more running fold to one summary line; open, at most three rows show and the rest scroll -->
+  <sc-if value="{{bgOpen}}" hint-placeholder-val="{{ false }}">
+    <section aria-label="Background work" style="{{s.strip}}">
+      <ul style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column">
+        <sc-for list="{{bgItems}}" as="b" hint-placeholder-count="2">
+          <li style="padding: 0 12px"><div style="{{b.inner}}">
+            <button type="button" aria-label="{{b.label}}" style="{{s.bgRow}}">
+              <span style="height: 22px; display: flex; align-items: center; gap: 8px">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{b.markStyle}}"><path d="{{b.mark}}"></path></svg>
+                <span style="flex: none; color: var(--fg); font-weight: 600">{{b.name}}</span>
+                <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{b.desc}}</span>
+                <span style="{{b.metaStyle}}">{{b.meta}}</span>
+                <span aria-hidden="true" style="{{b.dot}}"></span>
+                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true" style="{{b.check}}"><path d="M3.5 8.4l3 3 6-6.6" stroke="var(--status-done)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+                <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{b.chevron}}"><path d="M6 4l4 4-4 4"></path></svg>
+              </span>
+              <span style="display: block; padding-left: 22px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: var(--font-mono); font-size: 12px; line-height: 18px; color: var(--fg-subtle)">{{b.latest}}</span>
+            </button>
+            <button type="button" aria-label="Dismiss {{b.name}}" title="Dismiss" style="{{b.dismiss}}"><svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button>
+          </div></li>
+        </sc-for>
+      </ul>
+    </section>
+  </sc-if>
+  <sc-if value="{{bgFolded}}" hint-placeholder-val="{{ false }}">
+    <section aria-label="Background work" style="{{s.boardFolded}}">
+      <button type="button" aria-expanded="false" style="{{s.boardHeadFolded}}">
+        <span aria-hidden="true" style="flex: none; width: 16px; display: grid; place-items: center"><span style="width: 6px; height: 6px; border-radius: var(--radius-capsule); background: var(--status-active)"></span></span>
+        <span style="flex: 1; min-width: 0; font-weight: 500">{{bgSummary}}</span>
+        <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle); transform: rotate(-90deg)"><path d="M6 4l4 4-4 4"></path></svg>
+      </button>
+    </section>
+  </sc-if>
   <!-- Message input (decisions 0055, 0097, 0119): a one-row floating box (+, text, Send) with the agent's settings and usage in an unframed row under it. An open question sits inside the box, above the row (decision 0117) -->
   <sc-if value="{{hasComposer}}" hint-placeholder-val="{{ true }}">
   <div style="margin: 10px 12px 6px; display: flex; flex-direction: column; gap: 6px">
@@ -242,9 +274,9 @@ body{margin:0}
         <button type="button" aria-label="Add image or file" aria-haspopup="menu" style="width: 28px; height: 28px; margin: 2px 0; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted)">
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg>
         </button>
-        <label style="flex: 1; min-width: 0; display: flex; padding: 5px 4px">
+        <label style="flex: 1; min-width: 0; display: flex; padding: 4px 4px">
           <span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Message Claude Code</span>
-          <textarea rows="1" placeholder="{{placeholder}}" style="flex: 1; height: 22px; resize: none; border: 0; outline: none; background: transparent; color: var(--fg); font: inherit; font-size: 14px; line-height: 22px"></textarea>
+          <textarea rows="1" placeholder="{{placeholder}}" style="flex: 1; height: 24px; resize: none; border: 0; outline: none; background: transparent; color: var(--fg); font: inherit; font-size: 15px; line-height: 24px"></textarea>
         </label>
         <button type="button" aria-label="Send" title="Send (⏎) · New line (⇧⏎)" style="width: 32px; height: 32px; flex: none; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-muted)">
           <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3M3.5 7.5L8 3l4.5 4.5"></path></svg>
@@ -319,9 +351,41 @@ class Component extends DCLogic {
       signStyle: 'flex: none; width: 14px; color: ' + (sign === '+' ? 'var(--fg-diff-added)' : sign === '-' ? 'var(--fg-diff-removed)' : 'transparent') + ';'
     });
     // The agent works: subagents run, or a plan is in progress (decision 0119 draws the live row then)
-    const working = status === 'open' && (activity !== 'none' || plan === 'open');
+    // A finished turn (plan done) has no live row; its background work stays in the strip (decision 0121)
+    const working = status === 'open' && plan !== 'done' && (activity !== 'none' || plan === 'open');
     // Waiting on a question: no live row then; the question sits in the composer (decision 0117)
     const asking = status === 'open' && activity === 'none' && (plan === 'none' || plan === 'folded');
+    // Background work (decision 0121): bare 16px marks for a subagent, a command and a monitor
+    const icons = {
+      agent: 'M2 4a2 2 0 1 0 4 0a2 2 0 1 0-4 0M2 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0M10 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0M4 6v4M6 12h4M5.4 5.4L10.6 10.6',
+      command: 'M3.5 2.5h9a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2zM4.5 6l2 2-2 2M8.5 10h3',
+      monitor: 'M1.5 8h3l2-4.5 3 9 2-4.5h3'
+    };
+    const hasBg = status === 'open' && activity !== 'none';
+    const bgRunning = [
+      { kind: 'agent', name: 'general-purpose', desc: 'Redesign Bot settings board', meta: '41 tools · 6m 34s', spoken: 'running 6 minutes 34 seconds, 41 tools', latest: 'Bash sed -n 20,30p docs/design/DeskBotChat.dc.html' },
+      { kind: 'agent', name: 'Explore', desc: 'Find every record kind Claude Code writes to transcripts', meta: '9 tools · 2m 14s', spoken: 'running 2 minutes 14 seconds, 9 tools', latest: 'Read contexts/conversations/src/claude-transcript.ts' }
+    ];
+    // After the turn ended: one still running, one that just finished (it leaves shortly), one that failed (it stays until dismissed)
+    const bgEnded = [
+      bgRunning[0],
+      { kind: 'command', state: 'finished', name: 'Command', desc: 'Run the full check', meta: 'Finished · 8m 12s', spoken: 'finished after 8 minutes 12 seconds', latest: 'pnpm check' },
+      { kind: 'monitor', state: 'failed', name: 'Monitor', desc: 'Watch the gallery build for errors', meta: 'Failed', spoken: 'failed', latest: "error TS2322: Type 'string' is not assignable to type 'ChatToolStatus'." }
+    ];
+    const bgItems = (plan === 'done' ? bgEnded : bgRunning).map((b, i) => {
+      const st = b.state ?? 'running';
+      return {
+        name: b.name, desc: b.desc, meta: b.meta, latest: b.latest, mark: icons[b.kind],
+        label: b.name + ', ' + b.desc + ', ' + b.spoken + '. Open transcript',
+        inner: 'display: flex; align-items: flex-start; gap: 4px;' + (i ? ' box-shadow: inset 0 1px 0 var(--line-hair);' : ''),
+        markStyle: 'flex: none; color: ' + (st === 'failed' ? 'var(--danger)' : 'var(--fg-subtle)') + ';',
+        metaStyle: 'flex: none; font-size: 12px; font-variant-numeric: tabular-nums; color: ' + (st === 'failed' ? 'var(--danger)' : 'var(--fg-subtle)') + ';',
+        dot: st === 'running' ? 'flex: none; width: 6px; height: 6px; border-radius: var(--radius-capsule); background: var(--status-active);' : 'display: none;',
+        check: shown(st === 'finished'),
+        chevron: st === 'failed' ? 'display: none;' : 'flex: none; color: var(--fg-subtle);',
+        dismiss: st === 'failed' ? 'width: 24px; height: 24px; margin: 7px -7px 0 0; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-subtle);' : 'display: none;'
+      };
+    });
     // Selector look from decisions 0109 and 0114; it takes a choice while the agent works too, switching once it is idle (decision 0120)
     const control = (setting, label) => ({
       label, title: setting, aria: setting + ': ' + label,
@@ -329,6 +393,7 @@ class Component extends DCLogic {
     });
     return {
       isOpen: status === 'open', isSent: status === 'sent', isLoading: status === 'loading', isNotStarted: status === 'notStarted', isUnavailable: status === 'unavailable', isError: status === 'error',
+      agentMark: "data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPkNsYXVkZSBDb2RlPC90aXRsZT48cGF0aCBjbGlwLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik0yMC45OTggMTAuOTQ5SDI0djMuMTAyaC0zdjMuMDI4aC0xLjQ4N1YyMEgxOHYtMi45MjFoLTEuNDg3VjIwSDE1di0yLjkyMUg5VjIwSDcuNDg4di0yLjkyMUg2VjIwSDQuNDg3di0yLjkyMUgzVjE0LjA1SDBWMTAuOTVoM1Y1aDE3Ljk5OHY1Ljk0OXpNNiAxMC45NDloMS40ODhWOC4xMDJINnYyLjg0N3ptMTAuNTEgMEgxOFY4LjEwMmgtMS40OXYyLjg0N3oiIGZpbGw9IiNEOTc3NTciIGZpbGwtcnVsZT0iZXZlbm9kZCI+PC9wYXRoPjwvc3ZnPg==",
       hasNotice: status in notices, notice: notices[status] ?? notices.notStarted,
       isProblem: status === 'unavailable' || status === 'error',
       diff: [
@@ -344,12 +409,12 @@ class Component extends DCLogic {
       // Working line: none / agents (subagent rows open) / collapsed (the line alone, the default)
       hasLive: working, notDone: !(status === 'open' && plan === 'done'),
       quietRun: !(status === 'open' && plan === 'done') && !working,
-      liveFacts: activity === 'none' ? '1m 02s' : '1m 02s · ' + (activity === 'collapsed' ? '4 agents' : '2 agents'),
+      liveFacts: activity === 'none' ? '1m 02s' : activity === 'collapsed' ? '1m 02s · 4 agents' : '8m 40s · 2 agents',
       activityOpen: activity === 'agents', activityOpenAttr: activity === 'agents' ? 'true' : 'false',
-      agents: [
-        { type: 'Explore', task: 'Find every record kind Claude Code writes to transcripts', meta: '2m 14s · 18.4k tokens · 9 tools', label: 'Explore, running 2 minutes 14 seconds, 18.4k tokens, 9 tools' },
-        { type: 'Review', task: 'Check ChatThread against its board', meta: '48s · 6.1k tokens · 4 tools', label: 'Review, running 48 seconds, 6.1k tokens, 4 tools' }
-      ],
+      // Background work: none / agents (two background subagents; the live row open shows where they started, the strip shows each one) / collapsed (four running: the strip folds to its summary line)
+      bgStarted: bgRunning.map((b) => ({ type: b.name, task: b.desc, label: 'Started ' + b.name + ' in background: ' + b.desc + ', running' })),
+      agentIcon: icons.agent, bgItems, bgOpen: hasBg && activity === 'agents', bgFolded: hasBg && activity === 'collapsed', bgSummary: '4 running in the background',
+      workedFor: 'Worked for 4m 12s' + (activity === 'none' ? '' : ' · ' + (activity === 'collapsed' ? 4 : 1) + ' running in the background'),
       // The board draws the working line without a question; a question sits inside the composer (decision 0117)
       showRequest: asking,
       // Core refuses messages while the agent waits on a request, so the placeholder says how to go on (decision 0117)
@@ -359,12 +424,13 @@ class Component extends DCLogic {
       // Asking: the agent waits, so the folded row shows the task's ring and its plain text, not the spinner and activeForm
       curTask: planTasks[Math.min(doneCount, 3)].text,
       // The latest call in flight (decision 0120): the Review subagent started last; with none, Thinking
-      step: activity === 'none' ? 'Reading chat-thread.tsx' : plan === 'none' ? 'Thinking' : 'Check ChatThread against its board',
+      step: activity === 'none' ? 'Reading chat-thread.tsx' : plan === 'none' || activity === 'agents' ? 'Thinking' : 'Check ChatThread against its board',
       loadingOlder: this.props.loadingOlder ?? false,
       jumpToLatest: this.props.jumpToLatest ?? false,
       s: {
         actRow: 'height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 8px; border: 0; border-radius: var(--radius-row); background: transparent; font: inherit; font-size: 12px; text-align: left; color: var(--fg-muted);',
-        agentRow: 'width: 100%; height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 26px; border: 0; border-radius: var(--radius-row); background: transparent; font: inherit; font-size: 12px; line-height: 16px; text-align: left; color: var(--fg-muted);',
+        strip: 'margin: 0 12px 8px; border-radius: var(--radius-card); background: var(--surface-card); box-shadow: inset 0 0 0 1px var(--line-hair); font-size: 14px; line-height: 22px;',
+        bgRow: 'flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 8px 0; border: 0; background: transparent; font: inherit; text-align: left; color: var(--fg-muted);',
         board: 'margin: 0 12px 8px; padding: 6px 12px; border-radius: var(--radius-card); background: var(--surface-card); box-shadow: inset 0 0 0 1px var(--line-hair); font-size: 14px; line-height: 22px;',
         boardHead: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0; border: 0; background: transparent; color: var(--fg); font: inherit; text-align: left;',
         boardFolded: 'margin: 0 12px 8px; padding: 0 12px; border-radius: var(--radius-card); background: var(--surface-card); box-shadow: inset 0 0 0 1px var(--line-hair); font-size: 14px; line-height: 22px;',
@@ -379,7 +445,9 @@ class Component extends DCLogic {
         diffMore: 'width: 100%; height: 26px; margin-top: 6px; padding: 0 12px 0 58px; border: 0; box-shadow: inset 0 1px 0 var(--line-hair); background: transparent; color: var(--fg-subtle); font: inherit; font-family: var(--font-sans); font-size: 11px; text-align: left;',
         // Still frame of the running row's shimmer (decision 0119): fg-muted with the lighter band on the middle of the text
         shimmer: 'min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: linear-gradient(90deg, var(--fg-muted) 30%, var(--fg) 50%, var(--fg-muted) 70%); -webkit-background-clip: text; background-clip: text; color: transparent;',
-        notice: 'display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: var(--radius-card); box-shadow: inset 0 0 0 1px var(--line-hair);',
+        notice: status === 'notStarted' ? 'display: flex; flex-direction: column; gap: 12px; padding: 0 0 8px;' : 'display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: var(--radius-card); box-shadow: inset 0 0 0 1px var(--line-hair);',
+        hintPill: 'height: 30px; display: inline-flex; align-items: center; gap: 8px; padding: 0 12px 0 6px; border: 0; border-radius: var(--radius-capsule); background: transparent; box-shadow: inset 0 0 0 1px var(--line); font: inherit; font-size: 13px; color: var(--fg-muted);',
+        hintKey: 'min-width: 20px; height: 20px; display: inline-grid; place-items: center; border-radius: var(--radius-capsule); background: var(--fill-regular); font-family: ' + mono + '; font-size: 12px; line-height: 1; color: var(--fg);',
         key: 'min-width: 20px; height: 20px; box-sizing: border-box; display: inline-grid; place-items: center; padding: 0 5px; border-radius: var(--radius-inner); background: var(--fill-regular); box-shadow: inset 0 -1px 0 var(--line-hair); font-family: ' + mono + '; font-size: 12px; line-height: 1; color: var(--fg);',
         reason: 'display: block; padding: 6px 10px; border-radius: var(--radius-row); background: var(--fill-faint); font-family: ' + mono + '; font-size: 11px; line-height: 16px; color: var(--fg-muted); white-space: pre-wrap; word-break: break-all; user-select: text;',
         primary: 'height: 28px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-primary); color: var(--fg-on-primary); font: inherit; font-size: 12px; font-weight: 500;',

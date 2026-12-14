@@ -17,21 +17,17 @@ describe("MessageComposer", () => {
     expect(input).toHaveValue("");
   });
 
-  test("ignores blank draft; renders attach and voice buttons only when callbacks are provided", () => {
+  test("ignores blank draft; renders the attach button only when its callback is provided", () => {
     const onSend = vi.fn();
     const onAttach = vi.fn();
     const { rerender } = render(<MessageComposer label="Message" onSend={onSend} />);
     expect(screen.queryByRole("button", { name: "Add attachment" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Hold to speak" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(onSend).not.toHaveBeenCalled();
 
-    rerender(
-      <MessageComposer label="Message" onSend={onSend} onAttach={onAttach} onVoice={vi.fn()} />,
-    );
+    rerender(<MessageComposer label="Message" onSend={onSend} onAttach={onAttach} />);
     fireEvent.click(screen.getByRole("button", { name: "Add attachment" }));
     expect(onAttach).toHaveBeenCalledOnce();
-    expect(screen.getByRole("button", { name: "Hold to speak" })).toBeInTheDocument();
   });
 
   test("disables input and send button when disabled", () => {

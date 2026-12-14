@@ -100,7 +100,8 @@ export function BotChatComposer({
   onClaimedWebhookUrlChange,
 }: BotChatComposerProps) {
   return (
-    <div className="mx-auto flex w-full max-w-170 flex-none flex-col gap-2 px-8 pt-2 pb-5">
+    // The session Chat's reading column (DeskBotChat board)
+    <div className="mx-auto box-border flex w-full max-w-180 flex-none flex-col gap-2 px-3 pt-2.5 pb-3">
       {claimedWebhookUrl && (
         <div
           data-slot="chat-one-time-webhook-url"

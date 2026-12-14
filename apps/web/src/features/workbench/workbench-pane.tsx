@@ -276,6 +276,12 @@ export const WorkbenchPane = memo(function WorkbenchPane({
               }}
               agent={chat}
               agentName={chatAgentName(reported?.agent)}
+              agentApp={reported?.agent}
+              // shortcut: the full cwd, not `~`-relative (the pane has no home dir); pass it here when the pane gets one.
+              where={
+                [reported?.cwd ?? entry?.cwd, worktreeInfo?.branch].filter(Boolean).join(" · ") ||
+                undefined
+              }
               usage={chatUsage}
               onTerminal={chat.openTerminal}
               onRetry={chat.retry}

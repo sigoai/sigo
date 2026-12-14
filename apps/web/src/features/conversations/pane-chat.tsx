@@ -178,6 +178,8 @@ export function PaneChatBody({
   files,
   agent,
   agentName,
+  agentApp,
+  where,
   usage,
   onTerminal,
   onRetry,
@@ -190,6 +192,10 @@ export function PaneChatBody({
   readonly agent: PaneChatAgent;
   /** The agent named in the composer (`chatAgentName`). */
   readonly agentName?: string | undefined;
+  /** The agent's identifier as core reports it (`status.app`), for its mark when no conversation has started. */
+  readonly agentApp?: string | null | undefined;
+  /** The terminal's folder and branch, said when no conversation has started. */
+  readonly where?: string | undefined;
   /** The agent's limits for the ring under the composer (`useChatUsage`). */
   readonly usage?: ChatUsage | undefined;
   readonly onTerminal: () => void;
@@ -237,6 +243,8 @@ export function PaneChatBody({
           : []
       }
       {...threadStatus(state, onRetry)}
+      agent={agentApp}
+      where={where}
       renderMarkdown={(text) => (
         <MarkdownContent
           path=""

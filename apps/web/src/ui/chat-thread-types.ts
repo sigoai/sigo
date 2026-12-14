@@ -25,6 +25,10 @@ export interface ChatThreadProps {
   entries: readonly ChatEntry[];
   /** Replaces the message list while the conversation loads, has not started, or cannot be shown (default `open`). */
   status?: ChatStatus | undefined;
+  /** The agent's identifier as core reports it (`status.app`), for its mark when no conversation has started. */
+  agent?: string | null | undefined;
+  /** Where the agent runs, said when no conversation has started: its folder and branch, such as `~/sigo · main`. */
+  where?: string | undefined;
   /** Body line of the `unavailable` / `error` message, such as the reason; each status has a default. */
   statusDetail?: string | undefined;
   /** `error` state's `Try again`; the button is hidden without it. */

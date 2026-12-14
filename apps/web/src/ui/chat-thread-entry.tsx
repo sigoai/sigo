@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 
+import { ChatBackgroundStartRow } from "./chat-background-strip.tsx";
 import { ChatChangesRow } from "./chat-changes-row.tsx";
 import { ChatPlanRow } from "./chat-plan-row.tsx";
 import { ChatSubagentGroup, chatNoticeAnchor } from "./chat-subagent-group.tsx";
@@ -60,7 +61,7 @@ export function ChatEntryView({
                 // Spans lack stable ids: an entire message is appended chunk by chunk (decision 0033) with no middle insertions, so order is identity.
                 // oxlint-disable-next-line react/no-array-index-key -- spans are appended in order, so index is identity
                 key={index}
-                className="rounded-inner bg-fill-regular px-1.5 py-px font-mono text-label text-accent"
+                className="rounded-inner bg-fill-regular px-1.5 py-px font-mono text-body text-accent"
               >
                 {span.code}
               </code>
@@ -91,7 +92,12 @@ export function ChatEntryView({
     case "notice":
       return <NoticeRow entry={entry} />;
     case "subagent":
-      return <ChatSubagentGroup id={entry.id} agent={entry.agent} />;
+      // A background subagent's progress is in the strip; the stream keeps where it started (decision 0136).
+      return entry.agent.background ? (
+        <ChatBackgroundStartRow agent={entry.agent} />
+      ) : (
+        <ChatSubagentGroup id={entry.id} agent={entry.agent} />
+      );
     case "command":
       return <CommandRow entry={entry} />;
     case "tools":
@@ -197,7 +203,7 @@ function WorkFold({
         type="button"
         aria-expanded={expanded}
         onClick={() => setExpanded(!expanded)}
-        className="flex h-6 w-full cursor-pointer items-center gap-2.5 rounded-row border-0 bg-transparent p-0 text-label text-fg-subtle hover:text-fg-muted focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
+        className="flex h-6 w-full cursor-pointer items-center gap-2.5 rounded-row border-0 bg-transparent p-0 text-body text-fg-subtle hover:text-fg-muted focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
       >
         <span className="flex flex-none items-center gap-1">
           {entry.label}

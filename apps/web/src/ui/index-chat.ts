@@ -1,4 +1,9 @@
 export { ChatThread } from "./chat-thread.tsx";
+export {
+  ChatBackgroundStartRow,
+  ChatBackgroundStrip,
+  type ChatBackgroundItem,
+} from "./chat-background-strip.tsx";
 export type { AttachChatImage } from "./chat-composer-images.tsx";
 export type {
   ChatCommand,

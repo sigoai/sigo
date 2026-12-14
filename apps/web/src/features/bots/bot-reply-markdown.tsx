@@ -56,7 +56,12 @@ const COMPONENTS: Components = {
   a: BotLink,
   pre: BotPre,
   code: "code",
-  inlineCode: ({ children }) => <code className="file-peek-md-inline-code">{children}</code>,
+  // The session Chat's inline code (ChatThread board): mono 13px in accent on fill-regular.
+  inlineCode: ({ children }) => (
+    <code className="rounded-inner bg-fill-regular px-1.5 py-px font-mono text-body text-accent">
+      {children}
+    </code>
+  ),
   table: BotTable,
   p: "p",
   strong: "strong",
@@ -82,7 +87,7 @@ function splitLiveMarkdown(source: string): string[] {
 export function BotReplyMarkdown({ text, live = false }: { text: string; live?: boolean }) {
   return (
     <Streamdown
-      className="flex min-w-0 flex-col gap-2.5 text-body-lg wrap-break-word text-fg [&_:is(h1,h2,h3,h4,h5,h6)]:font-semibold [&_:is(ol,ul)]:pl-5 [&_:is(td,th)]:border [&_:is(td,th)]:border-line-hair [&_:is(td,th)]:px-3 [&_:is(td,th)]:py-1 [&_blockquote]:border-l [&_blockquote]:border-line-hair [&_blockquote]:pl-3 [&_h1]:text-title-lg [&_h2]:text-title [&_ol]:list-decimal [&_th]:bg-fill-regular [&_ul]:list-disc"
+      className="flex min-w-0 flex-col gap-2.5 text-body-xl wrap-break-word text-fg [&_:is(h1,h2,h3,h4,h5,h6)]:font-semibold [&_:is(ol,ul)]:pl-5 [&_:is(td,th)]:border [&_:is(td,th)]:border-line-hair [&_:is(td,th)]:px-3 [&_:is(td,th)]:py-1 [&_blockquote]:border-l [&_blockquote]:border-line-hair [&_blockquote]:pl-3 [&_h1]:text-title-lg [&_h2]:text-title [&_ol]:list-decimal [&_th]:bg-fill-regular [&_ul]:list-disc"
       mode={live ? "streaming" : "static"}
       parseIncompleteMarkdown={false}
       parseMarkdownIntoBlocksFn={splitLiveMarkdown}

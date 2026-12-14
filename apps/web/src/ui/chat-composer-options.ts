@@ -11,6 +11,12 @@ export interface ChatHandBack {
   readonly text: string;
 }
 
+/** What ChatThread asks of the composer from outside it. */
+export interface ChatComposerHandle {
+  /** Puts `/` at the start of the draft or `@` at the caret and focuses the field, so that menu opens. */
+  openMenu: (key: "/" | "@") => void;
+}
+
 /** What the composer can do beyond typing; each part is left out when its callback is missing. */
 export interface ChatComposerOptions {
   /** The agent the draft goes to, named in the box (default `claude`). */
@@ -52,4 +58,5 @@ export interface ChatComposerSlotProps {
   question?: React.ReactNode;
   /** While set, sending is refused and this is the placeholder, such as `Pick an option to continue`. */
   refused?: string | undefined;
+  ref?: React.Ref<ChatComposerHandle> | undefined;
 }

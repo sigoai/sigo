@@ -1,7 +1,14 @@
-import { ArrowUp, Mic, Plus, Square } from "lucide-react";
+import { ArrowUp, Plus, Square } from "lucide-react";
 import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "./dropdown-menu.tsx";
+import {
+  COMPOSER_BOX_CLASS,
+  COMPOSER_FIELD_CLASS,
+  COMPOSER_PLUS_CLASS,
+  COMPOSER_SLOT_CLASS,
+  COMPOSER_TEXT_CLASS,
+} from "./lib/composer-look.ts";
 import { cn } from "./lib/utils.ts";
 import { Spinner } from "./spinner.tsx";
 
@@ -21,19 +28,15 @@ type MessageComposerProps = {
   onAttach?: () => void;
   /** Menu items for the leading "+" button, in place of a direct attachment action. */
   actions?: ReactNode;
-  /** Shows the microphone button (hold to speak) only when provided. */
-  onVoice?: () => void;
   disabled?: boolean;
   /** Keeps the draft editable but disables Send (for example while the Bot model is not ready). */
   sendDisabled?: boolean;
   className?: string;
 };
 
-const ROUND_BUTTON =
-  "grid size-9 flex-none cursor-pointer place-items-center rounded-capsule border-0 bg-fill-regular text-fg-muted transition-colors outline-none hover:bg-fill-strong hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus disabled:cursor-not-allowed disabled:opacity-50 [&_svg]:size-4";
-
 /**
- * Capsule message composer (ADR-0055): floating large capsule with leading "+", middle textarea, and trailing mic + solid circular send button.
+ * Bot chat composer (DeskBotChat board, ADR-0055): the session Chat composer's one-row box (decision 0119) with a ghost
+ * "+", the textarea, and a solid circular Send.
  * Enter sends, Shift+Enter inserts a newline; Enter during IME composition only confirms the candidate and does not send.
  */
 function MessageComposer({
@@ -46,7 +49,6 @@ function MessageComposer({
   stopping = false,
   onAttach,
   actions,
-  onVoice,
   disabled = false,
   sendDisabled = false,
   className,
@@ -75,8 +77,9 @@ function MessageComposer({
       data-slot="message-composer"
       data-disabled={disabled || undefined}
       className={cn(
-        // Single-line height is 48 with 24px radius (half height); keep 24px radius when expanding to multiple lines instead of becoming a large pill.
-        "flex min-h-12 w-full items-end gap-2 rounded-bubble bg-surface-popover py-1.5 pr-1.5 pl-2.5 shadow-rest ring-[0.5px] ring-line-hair",
+        // `+` and Send stay on the draft's last line as it grows.
+        "flex w-full items-end gap-1",
+        COMPOSER_BOX_CLASS,
         className,
       )}
     >
@@ -85,9 +88,9 @@ function MessageComposer({
           <DropdownMenuTrigger
             aria-label="Message actions"
             disabled={disabled}
-            className={ROUND_BUTTON}
+            className={COMPOSER_PLUS_CLASS}
           >
-            <Plus aria-hidden="true" />
+            <Plus aria-hidden="true" className="size-4" strokeWidth={1.5} />
           </DropdownMenuTrigger>
           <DropdownMenuContent
             side="top"
@@ -106,12 +109,12 @@ function MessageComposer({
           aria-label="Add attachment"
           disabled={disabled}
           onClick={onAttach}
-          className={ROUND_BUTTON}
+          className={COMPOSER_PLUS_CLASS}
         >
-          <Plus aria-hidden="true" />
+          <Plus aria-hidden="true" className="size-4" strokeWidth={1.5} />
         </button>
       ) : null}
-      <label className="flex min-w-0 flex-1 self-center">
+      <label className={COMPOSER_FIELD_CLASS}>
         <span className="sr-only">{label}</span>
         <textarea
           ref={input}
@@ -121,20 +124,9 @@ function MessageComposer({
           onChange={(event) => updateDraft(event.target.value)}
           onKeyDown={onKeyDown}
           placeholder={placeholder}
-          className="field-sizing-content max-h-40 min-h-6 flex-1 resize-none border-0 bg-transparent px-1 text-body-lg text-fg outline-none placeholder:text-fg-subtle disabled:cursor-not-allowed"
+          className={COMPOSER_TEXT_CLASS}
         />
       </label>
-      {onVoice && (
-        <button
-          type="button"
-          aria-label="Hold to speak"
-          disabled={disabled}
-          onClick={onVoice}
-          className={ROUND_BUTTON}
-        >
-          <Mic aria-hidden="true" />
-        </button>
-      )}
       {onStop && !draft.trim() ? (
         <button
           type="button"
@@ -142,7 +134,10 @@ function MessageComposer({
           title="Stop the Bot's turn"
           disabled={disabled || stopping}
           onClick={onStop}
-          className="grid size-8 flex-none cursor-pointer place-items-center self-center rounded-capsule border-0 bg-fill-primary text-fg-on-primary outline-none hover:bg-fill-primary/90 focus-visible:ring-2 focus-visible:ring-line-focus disabled:cursor-default"
+          className={cn(
+            COMPOSER_SLOT_CLASS,
+            "cursor-pointer bg-fill-primary text-fg-on-primary hover:bg-fill-primary/90 disabled:cursor-default",
+          )}
         >
           {stopping ? (
             <Spinner className="size-3.5" />
@@ -157,13 +152,14 @@ function MessageComposer({
           disabled={disabled || sendDisabled}
           onClick={send}
           className={cn(
-            "grid size-9 flex-none cursor-pointer place-items-center rounded-capsule border-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-offset-2 focus-visible:ring-offset-surface-popover disabled:cursor-not-allowed",
+            COMPOSER_SLOT_CLASS,
+            "cursor-pointer disabled:cursor-not-allowed",
             sendDisabled
               ? "bg-fill-faint text-fg-disabled"
               : "bg-fill-primary text-fg-on-primary hover:bg-fill-primary/90 disabled:opacity-50",
           )}
         >
-          <ArrowUp aria-hidden="true" className="size-4" strokeWidth={2.25} />
+          <ArrowUp aria-hidden="true" className="size-4" strokeWidth={1.9} />
         </button>
       )}
     </div>

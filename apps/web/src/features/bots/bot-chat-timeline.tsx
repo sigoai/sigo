@@ -216,7 +216,7 @@ export function BotChatTimeline({
               data-slot="bot-user-message"
               data-steered={item.steered ? "true" : undefined}
               data-reply-card={item.replyToCardId}
-              className="flex max-w-[78%] flex-col gap-1 self-end rounded-bubble bg-fill-regular px-4 py-2 text-body-lg whitespace-pre-wrap text-fg"
+              className="flex max-w-[78%] flex-col gap-1 self-end rounded-bubble bg-fill-regular px-4 py-2.5 text-body-xl whitespace-pre-wrap text-fg"
             >
               {item.replyToCardId && (
                 <span className="inline-flex items-center gap-1 text-caption text-fg-subtle">

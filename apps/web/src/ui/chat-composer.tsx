@@ -1,10 +1,23 @@
-import { ArrowUp, AtSign, ImagePlus, Plus, Square } from "lucide-react";
-import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useId,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type * as React from "react";
 
-import { COMPOSER_CONTROLS, MENTION, SEARCH_DELAY_MS, SLOT } from "./chat-composer-constants.ts";
+import {
+  ComposerPlusMenu,
+  ComposerSendButton,
+  ComposerStopButton,
+} from "./chat-composer-buttons.tsx";
+import { COMPOSER_CONTROLS, MENTION, SEARCH_DELAY_MS } from "./chat-composer-constants.ts";
 import { CHAT_IMAGE_TYPES, ComposerImages, useComposerImages } from "./chat-composer-images.tsx";
 import type {
+  ChatComposerHandle,
   ChatComposerOptions,
   ChatComposerSlotProps,
   ChatHandBack,
@@ -24,13 +37,11 @@ import {
 import { ChatSettingMenus } from "./chat-composer-settings.tsx";
 import { ChatUsageRing } from "./chat-usage-ring.tsx";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "./dropdown-menu.tsx";
+  COMPOSER_BOX_CLASS,
+  COMPOSER_FIELD_CLASS,
+  COMPOSER_TEXT_CLASS,
+} from "./lib/composer-look.ts";
 import { cn } from "./lib/utils.ts";
-import { Spinner } from "./spinner.tsx";
 
 /**
  * A one-row box (decision 0119): `+`, the draft, then Send (or Stop); images and an open question sit above the row
@@ -55,6 +66,7 @@ function ChatComposer({
   suggestion,
   question,
   refused,
+  ref,
 }: ChatComposerOptions & ChatComposerSlotProps) {
   const [draft, setDraft] = useState("");
   const [stopping, setStopping] = useState(false);
@@ -192,6 +204,20 @@ function ChatComposer({
     nextCaret.current = caret + at.length;
   }
 
+  useImperativeHandle(ref, () => ({
+    openMenu(key) {
+      if (key === "@") mentionFile();
+      else {
+        // Commands are read from the start of the draft, as in Claude Code's own input.
+        if (!draft.startsWith("/")) setDraft(`/${draft}`);
+        setCaret(1);
+        nextCaret.current = 1;
+        commandMenu.reset();
+      }
+      input.current?.focus();
+    },
+  }));
+
   function onKeyDown(event: React.KeyboardEvent<HTMLTextAreaElement>) {
     if (event.nativeEvent.isComposing) return;
     if (menu) {
@@ -236,75 +262,22 @@ function ChatComposer({
     input.current?.focus();
   };
   const plus = (attachImage || imagesRefused || searchFiles) && (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        aria-label="Add image or file"
-        className="my-0.5 grid size-7 flex-none cursor-pointer place-items-center rounded-capsule border-0 bg-transparent p-0 text-fg-muted hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none data-[state=open]:bg-fill-hover"
-      >
-        <Plus aria-hidden="true" className="size-4" strokeWidth={1.6} />
-      </DropdownMenuTrigger>
-      {/* Back to the draft, so typing goes on after a choice. */}
-      <DropdownMenuContent align="start" side="top" onCloseAutoFocus={focusDraft}>
-        {attachImage && !imagesRefused && (
-          <DropdownMenuItem onSelect={() => picker.current?.click()}>
-            <ImagePlus aria-hidden="true" />
-            Attach image…
-          </DropdownMenuItem>
-        )}
-        {imagesRefused && (
-          <DropdownMenuItem disabled className="items-start">
-            <ImagePlus aria-hidden="true" />
-            <span className="flex flex-col">
-              Attach image…
-              <span className="text-caption text-fg-subtle">{imagesRefused}</span>
-            </span>
-          </DropdownMenuItem>
-        )}
-        {searchFiles && (
-          <DropdownMenuItem onSelect={mentionFile}>
-            <AtSign aria-hidden="true" />
-            Reference a file
-          </DropdownMenuItem>
-        )}
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <ComposerPlusMenu
+      onAttachImage={attachImage && (() => picker.current?.click())}
+      imagesRefused={imagesRefused}
+      onMentionFile={searchFiles && mentionFile}
+      onCloseAutoFocus={focusDraft}
+    />
   );
   const slot =
     onStop && blank ? (
-      // While the agent works, an empty draft has nothing to send: the slot stops the turn instead (0108).
-      <button
-        type="button"
-        aria-label={stopping ? "Stopping" : "Stop"}
-        title="Stop the agent's turn"
-        disabled={stopping}
-        onClick={stop}
-        className={cn(
-          SLOT,
-          "cursor-pointer bg-fill-primary text-fg-on-primary hover:bg-fill-primary/90 disabled:cursor-default",
-        )}
-      >
-        {stopping ? (
-          <Spinner className="size-3.5" />
-        ) : (
-          <Square aria-hidden="true" className="size-3" fill="currentColor" strokeWidth={0} />
-        )}
-      </button>
+      <ComposerStopButton stopping={stopping} onClick={stop} />
     ) : (
-      <button
-        type="button"
-        aria-label="Send"
-        title="Send (⏎) · New line (⇧⏎)"
+      <ComposerSendButton
         disabled={blank || refused !== undefined}
+        muted={Boolean(blank || refused)}
         onClick={send}
-        className={cn(
-          SLOT,
-          blank || refused
-            ? "cursor-default bg-fill-regular text-fg-muted"
-            : "cursor-pointer bg-fill-primary text-fg-on-primary hover:bg-fill-primary/90",
-        )}
-      >
-        <ArrowUp aria-hidden="true" className="size-3.5" strokeWidth={1.9} />
-      </button>
+      />
     );
   const shownSettings = settings && onSetting && settings.length > 0;
   return (
@@ -325,7 +298,7 @@ function ChatComposer({
           event.preventDefault();
           event.stopPropagation();
         }}
-        className="relative box-border flex flex-col gap-2 rounded-card bg-surface-popover p-1.5 shadow-rest ring-[0.5px] ring-line-hair"
+        className={cn("relative box-border flex flex-col gap-2", COMPOSER_BOX_CLASS)}
       >
         {menu === "commands" && (
           <CommandPicker
@@ -353,7 +326,7 @@ function ChatComposer({
         {/* One row: `+` and Send stay on the draft's last line as it grows (decision 0119). */}
         <div className="flex items-end gap-1">
           {plus}
-          <label className="flex min-w-0 flex-1 px-1 py-1.25">
+          <label className={COMPOSER_FIELD_CLASS}>
             <span className="sr-only">Message {agentName}</span>
             <textarea
               ref={input}
@@ -389,7 +362,7 @@ function ChatComposer({
               aria-activedescendant={menu ? `${listId}-${active}` : undefined}
               placeholder={refused ?? suggestion ?? `Message ${agentName}`}
               aria-describedby={suggestion && !refused && !draft ? suggestionHint : undefined}
-              className="field-sizing-content max-h-44 min-h-5.5 flex-1 resize-none border-0 bg-transparent p-0 text-body-lg leading-5.5 text-fg outline-none placeholder:text-fg-subtle"
+              className={COMPOSER_TEXT_CLASS}
             />
           </label>
           {suggestion && (
@@ -439,4 +412,4 @@ function ChatComposer({
 }
 
 export { ChatComposer };
-export type { ChatComposerOptions, ChatHandBack };
+export type { ChatComposerHandle, ChatComposerOptions, ChatHandBack };

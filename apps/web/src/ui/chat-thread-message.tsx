@@ -49,13 +49,13 @@ export function UserMessage({
         </div>
       )}
       {entry.queued ? (
-        <div className="rounded-bubble bg-fill-faint px-3.5 py-2 text-fg-muted">
+        <div className="rounded-bubble bg-fill-faint px-4 py-2.5 text-fg-muted">
           <span className="block text-caption">Queued</span>
           {words}
         </div>
       ) : (
         <>
-          {text && <div className="rounded-bubble bg-fill-regular px-3.5 py-2">{words}</div>}
+          {text && <div className="rounded-bubble bg-fill-regular px-4 py-2.5">{words}</div>}
           <MessageActions text={entry.text} time={entry.time} onCopy={onCopy} side="end" />
         </>
       )}
