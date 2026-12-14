@@ -13,6 +13,7 @@ import {
   toWebSocketOrigin,
   type CollabConnectWebSocket,
   type CollabConnectionStatus,
+  type CollabSyncError,
   type CollabWebSocket,
 } from "./client-support.ts";
 import { createSocketMessageDispatcher } from "./client-sync-handler.ts";
@@ -54,12 +55,14 @@ export interface CollabConnectionManagerOptions {
   readonly getActiveDoc: () => Y.Doc;
   readonly getSyncedBaseDoc: () => Y.Doc;
   readonly getActiveAwareness: () => awarenessProtocol.Awareness;
+  readonly onSyncError?: ((error: CollabSyncError) => void) | undefined;
   readonly onRevoked?: ((reason: string) => void) | undefined;
 }
 
 export interface CollabConnectionManager {
   getActiveSocket(): CollabWebSocket | null;
   openSocket(): Promise<void>;
+  retrySocket(): Promise<void>;
   disconnectSocket(): void;
   resetStaleRetries(): void;
 }
@@ -148,6 +151,10 @@ export function createCollabConnectionManager(
       }
       if (!token) {
         dispatcher.cleanup();
+        options.onSyncError?.({
+          code: "unauthorized",
+          message: "Authentication token unavailable.",
+        });
         options.setStatus("disconnected");
         scheduleReconnect();
         return;
@@ -209,6 +216,11 @@ export function createCollabConnectionManager(
               options.roomId,
               options.persistence,
             );
+          } else {
+            options.onSyncError?.({
+              code: "server_error",
+              message: reason || "Room closed.",
+            });
           }
           return;
         }
@@ -226,6 +238,10 @@ export function createCollabConnectionManager(
         }
 
         if (options.isDesiredOnline()) {
+          options.onSyncError?.({
+            code: "connection_failed",
+            message: reason || "Connection to sync server was interrupted.",
+          });
           options.setStatus("disconnected");
           scheduleReconnect();
         } else {
@@ -237,10 +253,17 @@ export function createCollabConnectionManager(
       if (!options.isRecovering() && options.getActiveAwareness().getLocalState() !== null) {
         options.sync.sendAwarenessState([options.getActiveDoc().clientID]);
       }
-    } catch {
+    } catch (error: unknown) {
       dispatcher.cleanup();
       if (options.isDestroyed()) return;
       if (options.isDesiredOnline()) {
+        options.onSyncError?.({
+          code: "connection_failed",
+          message:
+            error instanceof Error && error.message.trim().length > 0
+              ? error.message
+              : "Could not connect to sync server.",
+        });
         options.setStatus("disconnected");
         scheduleReconnect();
       } else {
@@ -264,9 +287,20 @@ export function createCollabConnectionManager(
     }
   };
 
+  const retrySocket = async (): Promise<void> => {
+    if (options.isDestroyed() || options.getStatus() === "revoked") return;
+    clearReconnectTimer();
+    reconnectAttempt = 0;
+    if (activeSocket && options.getStatus() !== "synced") {
+      disconnectSocket();
+    }
+    await openSocket();
+  };
+
   return {
     getActiveSocket: () => activeSocket,
     openSocket,
+    retrySocket,
     disconnectSocket,
     resetStaleRetries: () => {
       staleGenerationRetries = 0;

@@ -19,7 +19,7 @@ export interface SocketSyncHandlerHost {
   getSyncedBaseDoc(): Y.Doc;
   getActiveAwareness(): awarenessProtocol.Awareness;
   isRecovering(): boolean;
-  sendPayload(payload: Uint8Array): void;
+  sendPayload(payload: Uint8Array): boolean;
   schedulePersist(): void;
   markSynced(): void;
   finishGenerationRecovery(recoveryDoc: Y.Doc, recoverySyncedBase: Y.Doc): void;
@@ -39,6 +39,7 @@ export function createSocketMessageDispatcher(
   let recoveryDoc: Y.Doc | null = recovering ? new Y.Doc() : null;
   let recoverySyncedBase: Y.Doc | null = recovering ? new Y.Doc() : null;
   let serverHasAllLocal = false;
+  let syncSendFailed = false;
 
   const handleRecoverySync = (syncType: number, decoder: decoding.Decoder) => {
     if (!recoveryDoc || !recoverySyncedBase) return;
@@ -82,7 +83,11 @@ export function createSocketMessageDispatcher(
       encoding.writeVarUint(encoder, MESSAGE_SYNC);
       encoding.writeVarUint(encoder, syncProtocol.messageYjsSyncStep2);
       encoding.writeVarUint8Array(encoder, diffToServer);
-      host.sendPayload(encoding.toUint8Array(encoder));
+      if (host.sendPayload(encoding.toUint8Array(encoder))) {
+        serverHasAllLocal = true;
+      } else {
+        syncSendFailed = true;
+      }
       return;
     }
     if (syncType === syncProtocol.messageYjsSyncStep2) {
@@ -98,7 +103,9 @@ export function createSocketMessageDispatcher(
         }
       }
       host.schedulePersist();
-      host.markSynced();
+      if (!syncSendFailed) {
+        host.markSynced();
+      }
       return;
     }
     if (syncType === syncProtocol.messageYjsUpdate) {

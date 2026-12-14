@@ -85,8 +85,10 @@ function WorkspaceDocumentsLoaded({
     currentAccountId,
     canMutate,
     isOffline,
+    isDesktop,
     getAuthToken,
     setCollabRoomActive,
+    setCollabPendingCount,
   } = useWorkspaceTasksSession();
   const documentsQuery = useWorkspaceDocuments(session);
   const active = activeDocuments(documentsQuery.items);
@@ -180,6 +182,12 @@ function WorkspaceDocumentsLoaded({
   const isEmpty = active.length === 0 && !trashOpen;
   const breadcrumb = selectedDocument ? documentBreadcrumb(active, selectedDocument.id) : [];
 
+  const offlineNote = isOffline
+    ? isDesktop
+      ? "Offline. Showing the Documents kept on this computer."
+      : "Offline. Showing the Documents kept in this browser."
+    : null;
+
   return (
     <div data-slot="workspace-documents-view" className="flex min-h-0 flex-1">
       <DocumentTree
@@ -187,6 +195,7 @@ function WorkspaceDocumentsLoaded({
         selectedDocumentId={selectedDocument?.id ?? null}
         trashOpen={trashOpen}
         canMutate={canMutate}
+        offlineNote={offlineNote}
         onSelectDocument={handleSelectDocument}
         onToggleExpand={handleToggleExpand}
         onCreateRoot={() => createDocument()}
@@ -238,11 +247,13 @@ function WorkspaceDocumentsLoaded({
           members={members}
           currentUser={currentUser}
           isOffline={isOffline}
+          isDesktop={isDesktop}
           readOnly={!canMutate}
           autoFocusTitle={justCreatedId === selectedDocument.id}
           getToken={getAuthToken}
           onSelectDocument={handleSelectDocument}
           onActiveRoomChange={setCollabRoomActive}
+          onPendingChangesChange={setCollabPendingCount}
         />
       ) : (
         <section aria-label="Document editor" className="flex min-w-0 flex-1 flex-col" />
