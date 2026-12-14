@@ -209,7 +209,9 @@ jobs:
           contains(fromJSON(needs.plan.outputs.jobs), 'e2e') ||
           contains(fromJSON(needs.plan.outputs.jobs), 'e2e-real-core') ||
           contains(fromJSON(needs.plan.outputs.jobs), 'desktop')
-        run: pnpm static:prepare
+        run: |
+          pnpm static:prepare
+          pnpm --filter @sigo/host-daemon build
       - id: discovery
         name: Audit selected suite and shard coverage
         env:
