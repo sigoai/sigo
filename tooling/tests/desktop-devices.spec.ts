@@ -11,6 +11,7 @@ import { launchDesktop, signInDesktop } from "./desktop-fixture.ts";
 import {
   createDevice,
   environmentRequest,
+  openTestChannel,
   proveGrant,
   verificationCode,
   type EnvironmentTarget,
@@ -178,7 +179,11 @@ test("desktop Account and devices: account and computers, new device notice, app
   const ipadRow = devices.getByRole("listitem", { name: "iPad Air" });
   await ipadRow.getByRole("button", { name: "Revoke", exact: true }).click();
   await expect(ipadRow).toHaveCount(0);
-  expect((await environmentRequest(target, "/api/devices", {}, session)).status).toBe(401);
+  if (!session) throw new Error("Missing approved device channel.");
+  await session.closed;
+  const revokedChannel = await openTestChannel(target, ipad);
+  expect(revokedChannel.status.status).toBe("revoked");
+  await revokedChannel.session.closed;
   expect(runDevices(env).output).not.toContain("iPad Air");
 
   // Toggle off writes locally.

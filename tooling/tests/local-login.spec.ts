@@ -144,6 +144,7 @@ test("local page signs in, opens remote computer over relay, keeps local direct,
     const groups = page.locator('[data-slot="computer-spaces"]');
     await expect(groups).toHaveCount(2, { timeout: 30_000 });
     await expect(groups.nth(1)).toHaveAttribute("data-status", "online", { timeout: 30_000 });
+    await expect(page.getByRole("link", { name: "local-probe" })).toBeVisible();
 
     // 5. Open a Terminal on the other computer: probe receives no bytes while Observing; first input takes control.
     const screen = await captureScreen(page);
@@ -158,8 +159,9 @@ test("local page signs in, opens remote computer over relay, keeps local direct,
     await expect.poll(async () => (await remote.probe()).keys).toBe("42");
     expect((await local.probe()).keys).toBe("");
 
-    // 6. Network check: local computer directory syncs over same-origin `/api/environment/stream`; Relay WebSocket opens only to the other computer.
-    expect(localApi).toContain(`${url.origin}/api/environment/stream`);
+    // 6. Local topics use the loopback owner channel. Only the other Computer uses Relay.
+    expect(localApi).toContain(`${url.origin}/api/protocol/hello`);
+    expect(localApi).not.toContain(`${url.origin}/api/environment/stream`);
     expect(relay.flights.length).toBeGreaterThan(0);
     expect(new Set(relay.flights.map(({ environmentId }) => environmentId))).toEqual(
       new Set([remoteId]),

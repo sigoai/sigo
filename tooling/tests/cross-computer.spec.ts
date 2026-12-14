@@ -22,6 +22,7 @@ import type { TestEnvironmentChannel } from "./environment-client.ts";
 import {
   createDevice,
   environmentRequest,
+  openTestChannel,
   proveDevice,
   proveGrant,
   type TestDevice,
@@ -433,13 +434,11 @@ test.describe("经中继对另一台电脑新建 Space 和终端", () => {
 
     // Revoke the Trusted device on that computer: its existing session is invalidated and subsequent creates are rejected.
     expect((await runDevicesAsync(env, "revoke", deviceId(env, "MacBook Pro"))).code).toBe(0);
-    const revoked = await edit(
-      trusted,
-      session,
-      createSpace("revoked"),
-      await proveDevice(target, trusted, "layout-edit"),
-    );
-    expect(revoked.status).toBe(401);
+    await session.closed;
+    const revoked = await openTestChannel(target, trusted);
+    expect(revoked.status.status).toBe("revoked");
+    await revoked.session.closed;
+    await expect(edit(trusted, session, createSpace("revoked"))).rejects.toThrow();
     await unchanged();
   });
 });

@@ -8,8 +8,10 @@ import { createTestAccount, type TestAccount } from "../../apps/server/test/acco
 import { signInAs, startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { captureScreen, startCore } from "./core-fixture.ts";
 import {
+  commitGrant,
   createDevice,
   environmentRequest,
+  openTestChannel,
   proveDevice,
   proveGrant,
   type EnvironmentTarget,
@@ -163,18 +165,14 @@ test("new device triggers local and Web notices; Not me, revoke terminates sessi
   await notice.getByRole("button", { name: "Not me, revoke" }).click();
   await expect(notice).toHaveCount(0);
 
-  const after = await environmentRequest(
-    target,
-    "/api/devices",
-    await proveDevice(target, phone, "devices", session).catch(() => ({})),
-    session,
-  );
-  expect(after.status).toBe(401);
-  expect(pushRegistrations()).toBe(0);
-  // A new grant from the account cannot re-authorize a revoked device.
-  const again = await joinAs(phone, { name: "Pixel 8", kind: "phone" });
-  expect(again.status).toBe(403);
-  expect(again.body).toEqual({ error: "device_revoked" });
+  if (!session) throw new Error("Missing approved device channel.");
+  await session.closed;
+  await expect.poll(pushRegistrations).toBe(0);
+  // An enrollment attempt after revocation is denied at the authenticated handshake.
+  const { commitment } = await commitGrant(phone);
+  const reopened = await openTestChannel(target, phone, commitment);
+  expect(reopened.status.status).toBe("revoked");
+  await reopened.session.closed;
 });
 
 test("That's me dismisses notice; device list shows name, type, added method, and last active", async () => {

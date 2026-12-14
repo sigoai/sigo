@@ -12,6 +12,7 @@ import { cleanUp, startCore } from "./core-fixture.ts";
 import {
   createDevice,
   environmentRequest,
+  openTestChannel,
   proveGrant,
   verificationCode,
   type EnvironmentTarget,
@@ -189,9 +190,11 @@ test("local browser manages devices: Add phone QR, approval toggle, code approva
     const ipadRow = devices.getByRole("listitem", { name: "iPad Air" });
     await ipadRow.getByRole("button", { name: "Revoke", exact: true }).click();
     await expect(ipadRow).toHaveCount(0);
-    expect(
-      (await environmentRequest(target, "/api/devices", {}, asked.session ?? null)).status,
-    ).toBe(401);
+    if (!asked.session) throw new Error("Missing approved device channel.");
+    await asked.session.closed;
+    const revokedChannel = await openTestChannel(target, ipad);
+    expect(revokedChannel.status.status).toBe("revoked");
+    await revokedChannel.session.closed;
     expect(runDevices(env).output).toMatch(/Revoked or denied \(1\)/);
     const revoked = devices.getByRole("region", { name: "Revoked or denied devices" });
     await revoked.getByRole("button", { name: "Restore" }).click();
