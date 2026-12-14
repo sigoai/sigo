@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import {
   chmodSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readlinkSync,
@@ -276,7 +277,16 @@ test("compiled attach wakes only the selected Cloud Computer and waits for the o
 /** Interrupt only native client connections. The daemon, Relay and destination core remain live. */
 async function nativeProxy(stateDirectory: string) {
   const stable = environmentSocketPath(stateDirectory);
-  const original = readlinkSync(stable);
+  const wasSymlink = lstatSync(stable).isSymbolicLink();
+  const originalLink = wasSymlink ? readlinkSync(stable) : undefined;
+  const movedSocket = wasSymlink
+    ? undefined
+    : join(
+        dirname(stable),
+        `${basename(stable).slice(0, 26)}-orig-${randomBytes(6).toString("hex")}.sock`,
+      );
+  if (movedSocket) renameSync(stable, movedSocket);
+  const upstreamPath = originalLink ? join(dirname(stable), originalLink) : movedSocket!;
   const name = `${basename(stable).slice(0, 32)}-${randomBytes(8).toString("hex")}.sock`;
   const path = join(dirname(stable), name);
   const redirect = `${path}.link`;
@@ -289,7 +299,7 @@ async function nativeProxy(stateDirectory: string) {
       client.destroy();
       return;
     }
-    const upstream = createConnection(join(dirname(stable), original));
+    const upstream = createConnection(upstreamPath);
     connections.set(client, upstream);
     client.once("close", () => {
       connections.delete(client);
@@ -318,12 +328,18 @@ async function nativeProxy(stateDirectory: string) {
       disconnected = false;
     },
     async close() {
-      if (readlinkSync(stable) === name) {
-        symlinkSync(original, redirect);
-        renameSync(redirect, stable);
+      const current = lstatSync(stable, { throwIfNoEntry: false });
+      if (current?.isSymbolicLink() && readlinkSync(stable) === name) {
+        if (originalLink) {
+          symlinkSync(originalLink, redirect);
+          renameSync(redirect, stable);
+        } else if (movedSocket) {
+          renameSync(movedSocket, stable);
+        }
       }
       for (const client of connections.keys()) client.destroy();
       await new Promise<void>((resolve) => server.close(() => resolve()));
+      rmSync(path, { force: true });
     },
   };
 }
