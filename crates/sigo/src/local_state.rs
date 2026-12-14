@@ -7,10 +7,11 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 #[cfg(unix)]
 use std::os::unix::fs::DirBuilderExt;
 
-use rusqlite::{Connection, ErrorCode as SqliteErrorCode, OpenFlags, params};
+use rusqlite::{Connection, ErrorCode as SqliteErrorCode, params};
 use sigo_service_client::signing::{
     CHANNEL_KEY_CERTIFICATE_LIFETIME_MS, ChannelKeyCertificate, EnvironmentSigner,
 };
+use sigo_store::open_query_only_existing;
 use uuid::Uuid;
 
 const ENVIRONMENT_DB_FILE: &str = "environment.sqlite";
@@ -28,17 +29,36 @@ pub struct LocalAccountLink {
 }
 
 pub fn cli_state_dir() -> PathBuf {
-    if let Ok(explicit) = std::env::var("SIGO_STATE_DIR")
-        && !explicit.is_empty()
-    {
-        return PathBuf::from(explicit);
-    }
-    if let Ok(home) = std::env::var("HOME")
-        && !home.is_empty()
-    {
-        return PathBuf::from(home).join(".sigo");
-    }
-    PathBuf::from(".sigo")
+    sigo_daemon::paths::default_state_dir()
+}
+
+/// Formats a Unix epoch timestamp in milliseconds as an ISO-8601 UTC string (`YYYY-MM-DDTHH:MM:SS.sssZ`).
+pub fn format_iso_utc_ms(ms: i64) -> String {
+    let clamped = ms.max(0) as u64;
+    let total_secs = clamped / 1_000;
+    let millis = clamped % 1_000;
+    let secs_of_day = total_secs % 86_400;
+    let days = (total_secs / 86_400) as i64;
+    let (year, month, day) = civil_from_days(days);
+    let hour = secs_of_day / 3_600;
+    let minute = (secs_of_day % 3_600) / 60;
+    let second = secs_of_day % 60;
+    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}.{millis:03}Z")
+}
+
+/// Howard Hinnant's civil-from-days algorithm (days since 1970-01-01 -> (year, month, day)).
+fn civil_from_days(days_since_epoch: i64) -> (i64, u32, u32) {
+    let z = days_since_epoch + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if m <= 2 { y + 1 } else { y };
+    (year, m as u32, d as u32)
 }
 
 pub fn now_unix_ms() -> i64 {
@@ -67,8 +87,7 @@ pub fn read_local_account_link(state_dir: &Path) -> Option<LocalAccountLink> {
     if !db_path.exists() {
         return None;
     }
-    let conn = Connection::open_with_flags(&db_path, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
-    let _ = conn.busy_timeout(Duration::from_millis(5000));
+    let conn = open_query_only_existing(&db_path, -1024, Duration::from_millis(5000)).ok()?;
     let has_table: bool = conn
         .query_row(
             "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'account_link'",
@@ -116,8 +135,7 @@ pub fn read_environment_id_if_exists(state_dir: &Path) -> Option<String> {
     if !db_path.exists() {
         return None;
     }
-    let conn = Connection::open_with_flags(&db_path, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
-    let _ = conn.busy_timeout(Duration::from_millis(5000));
+    let conn = open_query_only_existing(&db_path, -1024, Duration::from_millis(5000)).ok()?;
     conn.query_row(
         "SELECT id FROM environment WHERE singleton = 1",
         [],

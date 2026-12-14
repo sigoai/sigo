@@ -1,20 +1,34 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
+import { createServer as createNetServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
 import { environmentSocketPath } from "../../apps/host-daemon/src/protocol-client.ts";
-import { startProtocolSocket } from "../../apps/host-daemon/src/protocol-socket.ts";
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { createdPersonalAccessTokenSchema } from "../../contexts/accounts/src/contract.ts";
+import {
+  createDaemonRpcServer,
+  DaemonRpcError,
+  EnvironmentService,
+  StatusCode,
+  UPDATE_CLIENT_DOMAIN_CODE,
+} from "../../packages/daemon-protocol/src/index.ts";
+import { openLocalSession, type Carrier } from "../../packages/secure-channel/src/index.ts";
+import { MAX_SECURE_CHANNEL_FRAME } from "../../packages/secure-channel/src/limits.ts";
 import { startLocalService } from "./account-fixture.ts";
 import { startCore } from "./core-fixture.ts";
-import { compiledSigo, runHostDaemon, runSigoCapture } from "./host-daemon-fixture.ts";
+import {
+  compiledSigo,
+  runHostDaemon,
+  runSigoCapture,
+  rustDaemonSocketPath,
+} from "./host-daemon-fixture.ts";
 
 test("doctor reports independent checks for a fresh Computer and leaves it untouched", () => {
   const home = mkdtempSync(join(tmpdir(), "sigo-doctor-"));
@@ -153,7 +167,8 @@ test("doctor reports live Core, Relay, and signed-in account checks and identifi
     for (const value of [token, account.sessionToken, "Doctor private account", core.socketPath])
       expect(healthy.stdout.includes(value)).toBe(false);
 
-    const socket = environmentSocketPath(state);
+    const rustSocket = rustDaemonSocketPath(state);
+    const socket = existsSync(rustSocket) ? rustSocket : environmentSocketPath(state);
     chmodSync(socket, 0o666);
     try {
       const unsafe = await runDoctor(automation, "--offline");
@@ -216,14 +231,111 @@ test("doctor reports live Core, Relay, and signed-in account checks and identifi
   }
 });
 
+function createUnixFramedCarrier(socket: Socket): Carrier {
+  let buffer: Buffer = Buffer.alloc(0);
+  let closed = false;
+  const messageListeners = new Set<(bytes: Uint8Array<ArrayBuffer>) => void>();
+  const closeListeners = new Set<(reason?: unknown) => void>();
+
+  const emitClose = (reason?: unknown) => {
+    if (closed) return;
+    closed = true;
+    for (const listener of closeListeners) listener(reason);
+  };
+
+  socket.on("data", (chunk: Buffer) => {
+    buffer = buffer.length === 0 ? chunk : Buffer.concat([buffer, chunk]);
+    while (buffer.length >= 4) {
+      const len = buffer.readUInt32BE(0);
+      if (len === 0 || len > MAX_SECURE_CHANNEL_FRAME) {
+        socket.destroy(new Error("Invalid framed length."));
+        return;
+      }
+      if (buffer.length < 4 + len) return;
+      const frame = new Uint8Array(new ArrayBuffer(len));
+      frame.set(buffer.subarray(4, 4 + len));
+      buffer = buffer.subarray(4 + len);
+      for (const listener of messageListeners) listener(frame);
+    }
+  });
+  socket.on("close", () => emitClose(new Error("Unix socket closed.")));
+  socket.on("error", (err) => emitClose(err));
+
+  return {
+    maxFrameSize: MAX_SECURE_CHANNEL_FRAME,
+    async open() {},
+    async writable() {},
+    async send(bytes) {
+      if (closed) throw new Error("Carrier closed.");
+      const header = Buffer.allocUnsafe(4);
+      header.writeUInt32BE(bytes.byteLength, 0);
+      await new Promise<void>((resolve, reject) => {
+        socket.write(Buffer.concat([header, Buffer.from(bytes)]), (err) => {
+          if (err) reject(err);
+          else resolve();
+        });
+      });
+    },
+    onMessage(listener) {
+      messageListeners.add(listener);
+      return () => {
+        messageListeners.delete(listener);
+      };
+    },
+    onClose(listener) {
+      closeListeners.add(listener);
+      if (closed) listener(new Error("Carrier closed."));
+      return () => {
+        closeListeners.delete(listener);
+      };
+    },
+    close() {
+      emitClose();
+      socket.destroy();
+    },
+  };
+}
+
+async function startIncompatibleProtoHelloServer(socketPath: string): Promise<() => Promise<void>> {
+  mkdirSync(dirname(socketPath), { recursive: true, mode: 0o700 });
+  chmodSync(dirname(socketPath), 0o700);
+  rmSync(socketPath, { force: true });
+
+  const sockets = new Set<Socket>();
+  const server = createNetServer((socket) => {
+    sockets.add(socket);
+    socket.on("close", () => sockets.delete(socket));
+    const carrier = createUnixFramedCarrier(socket);
+    void openLocalSession(carrier, "responder").then((session) => {
+      const rpc = createDaemonRpcServer(session);
+      rpc.handleUnary(EnvironmentService.method.hello, () => {
+        throw new DaemonRpcError(
+          StatusCode.FAILED_PRECONDITION,
+          UPDATE_CLIENT_DOMAIN_CODE,
+          "Update the CLI to negotiate with the Host daemon.",
+          { daemon_version: "2.0.0" },
+        );
+      });
+    });
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(socketPath, () => resolve());
+  });
+  chmodSync(socketPath, 0o600);
+
+  return async () => {
+    for (const socket of sockets) socket.destroy();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    rmSync(socketPath, { force: true });
+  };
+}
+
 test("doctor separates incompatible protocol from an unavailable daemon", async () => {
   const home = mkdtempSync(join(tmpdir(), "sigo-doctor-hello-"));
-  const socket = environmentSocketPath(home);
-  const stop = await startProtocolSocket(
-    home,
-    { protocolVersion: [2], appVersion: "2.0.0", features: [] },
-    { host: "cli", pid: process.pid, startedAt: Date.now() },
-  );
+  const socket = rustDaemonSocketPath(home);
+  const stop = await startIncompatibleProtoHelloServer(socket);
   try {
     const env = { PATH: process.env.PATH, HOME: home, SIGO_STATE_DIR: home };
     const { checks } = await runDoctor(env, "--offline");

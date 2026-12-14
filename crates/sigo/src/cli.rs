@@ -4,8 +4,9 @@ use serde::Serialize;
 
 use crate::codes::{ErrorCode, ExitCode};
 use crate::completion_scripts::{self, CompletionShell};
+use crate::daemon::DaemonServiceAction;
 use crate::output::{CliError, OutputWriter};
-use crate::{account, status, version};
+use crate::{account, daemon, doctor, status, version};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -663,15 +664,31 @@ pub fn dispatch(args: &[String], output: &mut OutputWriter<'_>) -> ExitCode {
             ExitCode::Success
         }
         Command::Status => status::run_status(output),
+        Command::Doctor { offline } => doctor::run_doctor(offline, output),
         Command::Overview => {
             status::run_overview(output);
             ExitCode::Success
         }
-        Command::Open { .. } => output.failure(&CliError::new(
-            ErrorCode::ComputerOffline,
-            "Computer service is not running.",
-            "sigo daemon run",
-        )),
+        Command::Open { print } => daemon::run_open(print, output),
+        Command::Start => daemon::run_foreground(output),
+        Command::Daemon { command } => match command {
+            DaemonCommand::Run => daemon::run_foreground(output),
+            DaemonCommand::Install => {
+                daemon::run_service_action(DaemonServiceAction::Install, output)
+            }
+            DaemonCommand::Uninstall => {
+                daemon::run_service_action(DaemonServiceAction::Uninstall, output)
+            }
+            DaemonCommand::Start => daemon::run_service_action(DaemonServiceAction::Start, output),
+            DaemonCommand::Stop => daemon::run_service_action(DaemonServiceAction::Stop, output),
+            DaemonCommand::Restart => {
+                daemon::run_service_action(DaemonServiceAction::Restart, output)
+            }
+            DaemonCommand::Status => {
+                daemon::run_service_action(DaemonServiceAction::Status, output)
+            }
+            DaemonCommand::Logs => daemon::run_service_action(DaemonServiceAction::Logs, output),
+        },
         _ => output.failure(&CliError::new(
             ErrorCode::Failed,
             "This command is not yet implemented in the Rust CLI.",
