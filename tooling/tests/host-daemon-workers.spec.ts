@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -8,12 +8,12 @@ import { environmentSocketPath } from "../../apps/host-daemon/src/protocol-socke
 import { ownerDevicesSchema } from "../../contexts/access/src/contract.ts";
 import { terminalDirectorySchema } from "../../contexts/terminals/src/contract.ts";
 import { captureScreen, cleanUp, coreRpc, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
-import { createDevice, environmentRequest, openTestChannel } from "./environment-client.ts";
+import { createDevice, openTestChannel } from "./environment-client.ts";
 import { runHostDaemon, runSigoCapture } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 import { localOwnerFetch } from "./local-environment.ts";
 import { openDeviceRecords, openRecordsChannel, type RecordsChannel } from "./records-channel.ts";
-import { activeWorkerPids, stageWorkerRelease } from "./worker-upgrade-fixture.ts";
+import { activeWorkerPids } from "./worker-upgrade-fixture.ts";
 
 test("a crashed runtime worker restarts independently of the Computer service", async () => {
   const home = mkdtempSync(join(tmpdir(), "sigo-workers-"));
@@ -282,122 +282,14 @@ test("CLI revoke fences a live Relay stream and pre-revocation terminal cursors"
   }
 });
 
-test("Access recovery closes old channels and resumes Relay output without moving Core or owner streams", async ({
-  browser,
-}) => {
-  test.skip(!process.env.SIGO_TEST_HC, "Requires SIGO_TEST_HC and the isolated PTY probe.");
-  test.setTimeout(90_000);
-  const root = mkdtempSync("/tmp/sigo-access-recovery-");
-  const core = await startCore(join(root, "core"), "access-recovery-probe");
-  let linked: LinkedEnvironment | undefined;
-  let remote: RecordsChannel | undefined;
-  let local: RecordsChannel | undefined;
-  let resumed: RecordsChannel | undefined;
-  try {
-    linked = await startLinkedEnvironment({ browser, root, coreSocket: core.socketPath });
-    const { env, hostDaemon, target } = linked;
-    const origin = await hostDaemon.origin;
-    const owner = await localOwnerFetch(join(root, "state"), origin);
-    const directory = terminalDirectorySchema.parse(await (await owner("/api/terminals")).json());
-    const coreId = directory.cores[0]?.coreId;
-    if (!coreId) throw new Error("Missing isolated core.");
-    const reference = { environmentId: target.environmentId, coreId, address: "t7" };
-    const device = await createDevice();
-    const session = await linked.trust(device);
-    const open = await openDeviceRecords(target, device, session);
-    remote = open.channel;
-    if (!remote) throw new Error("Missing Relay terminal channel.");
-    const before = remote;
-    local = await openRecordsChannel(origin, owner.cookie);
-    const ownerChannel = local;
-    before.send({ kind: "mount", mountId: 1, visible: true, reference, resume: {} });
-    ownerChannel.send({ kind: "mount", mountId: 1, visible: true, reference });
-    await expect.poll(() => before.output(1).toString()).toContain("KEYS[]");
-    await expect.poll(() => ownerChannel.output(1).toString()).toContain("KEYS[]");
-    const started = before.records.find((record) => record.kind === "resume_started");
-    if (!started) throw new Error("Missing Relay terminal cursor.");
-    const accessPids = () => activeWorkerPids(hostDaemon.output(), "Access");
-    const [accessPid] = accessPids();
-    if (!accessPid || accessPid === hostDaemon.pid)
-      throw new Error("Missing separate Access worker.");
-    const serving = () =>
-      (["Runtime", "Relay", "Streams"] as const).map((role) =>
-        activeWorkerPids(hostDaemon.output(), role),
-      );
-    const peers = serving();
-    const corePid = (await core.probe()).pid;
-
-    process.kill(accessPid, "SIGSTOP");
-    try {
-      const challenge = await environmentRequest(target, "/api/devices", {}, session);
-      expect(challenge).toMatchObject({ status: 503, body: { error: "access_unavailable" } });
-      expect((await owner("/api/terminals")).status).toBe(200);
-      await coreRpc(core.socketPath, "terminal.send", {
-        terminal: "t7",
-        text: "r",
-        force: true,
-        wait: false,
-      });
-      await expect.poll(() => before.output(1).toString()).toContain("KEYS[720d]");
-      await expect.poll(() => ownerChannel.output(1).toString()).toContain("KEYS[720d]");
-    } finally {
-      process.kill(accessPid, "SIGKILL");
-    }
-    const cursor = { id: started.id, offset: before.output(1).length };
-    await expect.poll(accessPids).toHaveLength(2);
-    expect(accessPids()[1]).not.toBe(accessPid);
-    expect(serving()).toEqual(peers);
-    expect(runSigoCapture(env, ["status", "--json"]).stdout).toContain(`"pid":${hostDaemon.pid}`);
-    await session.closed;
-    expect(before.records.filter((record) => record.kind === "end")).toEqual([]);
-
-    await coreRpc(core.socketPath, "terminal.send", {
-      terminal: "t7",
-      text: "s",
-      force: true,
-      wait: false,
-    });
-    await expect.poll(() => ownerChannel.output(1).toString()).toContain("KEYS[720d730d]");
-    const reopened = await openDeviceRecords(target, device, null);
-    resumed = reopened.channel;
-    if (!resumed) throw new Error("Failed to resume the Relay terminal channel.");
-    const after = resumed;
-    after.send({ kind: "mount", mountId: 1, visible: true, reference, resume: { cursor } });
-    await expect.poll(() => after.output(1).toString()).toContain("KEYS[720d730d]");
-    expect(after.records).toContainEqual({
-      kind: "resume_started",
-      mountId: 1,
-      ...cursor,
-      snapshot: false,
-    });
-    expect(
-      after
-        .output(1)
-        .toString()
-        .match(/KEYS\[720d730d\]/g),
-    ).toHaveLength(1);
-    expect(after.output(1).toString()).not.toContain("KEYS[720d]");
-    expect((await core.probe()).pid).toBe(corePid);
-  } finally {
-    remote?.close();
-    local?.close();
-    resumed?.close();
-    await cleanUp(
-      () => linked?.dispose(),
-      () => core.stop(),
-      () => rmSync(root, { recursive: true, force: true }),
-    );
-  }
-});
-
-test("linked worker promotion retains Relay on rollback and resumes the trusted terminal on cutover", async ({
+test("full Host daemon restart preserves the trusted Relay workbench terminal and original Core PTY", async ({
   browser,
   page,
 }) => {
   test.skip(!process.env.SIGO_TEST_HC, "Requires SIGO_TEST_HC and the isolated PTY probe.");
   test.setTimeout(90_000);
-  const root = mkdtempSync("/tmp/sigo-access-upgrade-");
-  const core = await startCore(join(root, "core"), "access-upgrade-probe");
+  const root = mkdtempSync("/tmp/sigo-relay-restart-");
+  const core = await startCore(join(root, "core"), "relay-restart-probe");
   let linked: LinkedEnvironment | undefined;
   let remote: RecordsChannel | undefined;
   let resumed: RecordsChannel | undefined;
@@ -407,7 +299,6 @@ test("linked worker promotion retains Relay on rollback and resumes the trusted 
       browser,
       root,
       coreSocket: core.socketPath,
-      env: { SIGO_DAEMON_MANAGED: "1" },
     });
     const { hostDaemon, target } = linked;
     const origin = await hostDaemon.origin;
@@ -416,6 +307,7 @@ test("linked worker promotion retains Relay on rollback and resumes the trusted 
     const coreId = directory.cores[0]?.coreId;
     if (!coreId) throw new Error("Missing isolated core.");
     const reference = { environmentId: target.environmentId, coreId, address: "t7" };
+
     const device = await createDevice();
     const session = await linked.trust(device);
     remote = (await openDeviceRecords(target, device, session)).channel;
@@ -423,50 +315,24 @@ test("linked worker promotion retains Relay on rollback and resumes the trusted 
     const initial = remote;
     initial.send({ kind: "mount", mountId: 1, visible: true, reference, resume: {} });
     await expect.poll(() => initial.output(1).toString()).toContain("KEYS[]");
+    const started = initial.records.find((record) => record.kind === "resume_started");
+    if (!started) throw new Error("Missing Relay terminal cursor.");
+
     const screen = await captureScreen(page);
     await linked.signIn(page);
     await page.goto(linked.remoteHref);
-    await page.getByRole("link", { name: "access-upgrade-probe" }).click();
+    await page.getByRole("link", { name: "relay-restart-probe" }).click();
     await linked.confirmDevices(page);
     await expect.poll(screen).toContain("KEYS[]");
-    await page.evaluate(() => {
-      const notices: string[] = [];
-      const banner = '[data-slot="workbench-connection-banner"], [data-slot="pane-lost-bar"]';
-      Reflect.set(globalThis, "relayUpgradeNotices", notices);
-      new MutationObserver((records) => {
-        for (const record of records) {
-          for (const node of record.addedNodes) {
-            if (!(node instanceof Element)) continue;
-            const notice = node.matches(banner) ? node : node.querySelector(banner);
-            if (notice) notices.push(notice.textContent ?? "");
-          }
-        }
-      }).observe(document.body, { childList: true, subtree: true });
-    });
-    const started = initial.records.find((record) => record.kind === "resume_started");
-    if (!started) throw new Error("Missing Relay terminal cursor.");
-    const accessPids = () => activeWorkerPids(hostDaemon.output(), "Access");
-    const [baseline] = accessPids();
-    expect(baseline).toBeDefined();
-    const relayPids = activeWorkerPids(hostDaemon.output(), "Relay");
-    const corePid = (await core.probe()).pid;
-    stageWorkerRelease(root, "legacy-access", "missing-storage");
-    await expect.poll(hostDaemon.output).toContain("The Access schema changed");
-    expect(accessPids()).toEqual([baseline]);
-    const stillTrusted = await openDeviceRecords(target, device, session);
-    expect(stillTrusted.channel).toBeDefined();
-    stillTrusted.channel?.close();
 
-    stageWorkerRelease(root, "access-fault", "activation-fails");
-    await expect
-      .poll(hostDaemon.output)
-      .toContain("Runtime worker upgrade rolled back: Worker /activate failed (503).");
-    await expect.poll(accessPids).toEqual([baseline, baseline]);
-    expect(activeWorkerPids(hostDaemon.output(), "Streams")).toHaveLength(1);
-    expect(activeWorkerPids(hostDaemon.output(), "Relay")).toEqual(relayPids);
-    const rollback = await openDeviceRecords(target, device, session);
-    expect(rollback.status).toBe(200);
-    rollback.channel?.close();
+    // Access, Streams, Relay, and Replica remain in-process inside the single resident daemon (SIGO-769).
+    expect(activeWorkerPids(hostDaemon.output(), "Access")).toEqual([]);
+    expect(activeWorkerPids(hostDaemon.output(), "Relay")).toEqual([]);
+    expect(activeWorkerPids(hostDaemon.output(), "Streams")).toEqual([]);
+    expect(activeWorkerPids(hostDaemon.output(), "Replica")).toEqual([]);
+
+    const beforeDaemonPid = hostDaemon.pid;
+    const corePid = (await core.probe()).pid;
     await coreRpc(core.socketPath, "terminal.send", {
       terminal: "t7",
       text: "f",
@@ -475,134 +341,49 @@ test("linked worker promotion retains Relay on rollback and resumes the trusted 
     });
     await expect.poll(() => initial.output(1).toString()).toContain("KEYS[660d]");
     await expect.poll(screen).toContain("KEYS[660d]");
-
-    const disconnect = initial.closed;
-    stageWorkerRelease(root, "access-ready");
-    await expect.poll(accessPids).toHaveLength(3);
-    expect(accessPids().at(-1)).not.toBe(baseline);
-    await disconnect;
-    const interruptedAt = performance.now();
-    const activeRelayPids = () => activeWorkerPids(hostDaemon.output(), "Relay");
-    await expect.poll(activeRelayPids).toHaveLength(2);
-    expect(activeRelayPids().at(-1)).not.toBe(relayPids[0]);
-    await session.closed;
     const cursor = { id: started.id, offset: initial.output(1).length };
+
+    // Full Host daemon restart replaces legacy hot-worker promotion (ADR-0067, SIGO-770).
+    await linked.restartHostDaemon();
+    expect(linked.hostDaemon.pid).not.toBe(beforeDaemonPid);
+    expect(activeWorkerPids(linked.hostDaemon.output(), "Access")).toEqual([]);
+    expect(activeWorkerPids(linked.hostDaemon.output(), "Relay")).toEqual([]);
+    expect(activeWorkerPids(linked.hostDaemon.output(), "Streams")).toEqual([]);
+    expect(activeWorkerPids(linked.hostDaemon.output(), "Replica")).toEqual([]);
+
     await coreRpc(core.socketPath, "terminal.send", {
       terminal: "t7",
       text: "s",
       force: true,
       wait: false,
     });
+
+    // Existing Relay workbench auto-reconnects without manual reload and attaches to the same Core PTY.
+    await expect.poll(screen, { timeout: 10_000 }).toContain("KEYS[660d730d]");
+
+    // Persisted trusted device reopens a Relay stream and recovers via fresh snapshot after daemon restart.
     resumed = (await openDeviceRecords(target, device, null)).channel;
-    if (!resumed) throw new Error("Could not resume using the persisted trusted session.");
+    if (!resumed) throw new Error("Could not resume using the persisted trusted device.");
     const after = resumed;
     after.send({ kind: "mount", mountId: 1, visible: true, reference, resume: { cursor } });
     await expect.poll(() => after.output(1).toString()).toContain("KEYS[660d730d]");
-    const reconnectMs = Math.round(performance.now() - interruptedAt);
-    expect(reconnectMs).toBeLessThan(2_000);
-    expect(after.records).toContainEqual({
-      kind: "resume_started",
-      mountId: 1,
-      ...cursor,
-      snapshot: false,
-    });
-    expect(
-      after
-        .output(1)
-        .toString()
-        .match(/KEYS\[660d730d\]/g),
-    ).toHaveLength(1);
-    // The browser may resize the PTY after reconnect, causing a fresh redraw of its previous state.
-    expect(after.output(1).toString()).not.toContain("KEYS[]");
-    await expect.poll(screen, { intervals: [20], timeout: 2_000 }).toContain("KEYS[660d730d]");
-    expect(await page.evaluate(() => Reflect.get(globalThis, "relayUpgradeNotices"))).toEqual([]);
-    await expect(page.locator('[data-slot="inbox-connection"]')).toHaveCount(0);
+    const resumedStart = after.records.find((record) => record.kind === "resume_started");
+    expect(resumedStart).toMatchObject({ snapshot: true, offset: 0 });
+    expect(resumedStart?.id).not.toBe(cursor.id);
+
+    const viewport = page.getByRole("region", { name: "Terminal screen" });
+    await viewport.click();
+    await page.keyboard.type("ab");
+    await expect
+      .poll(async () => (await core.probe()).keys, { timeout: 10_000 })
+      .toBe("660d730d6162");
     expect((await core.probe()).pid).toBe(corePid);
-    await test.info().attach("relay-promotion", {
-      body: JSON.stringify({
-        reconnectMs,
-        relayPids: activeRelayPids(),
-      }),
-      contentType: "application/json",
-    });
   } finally {
     remote?.close();
     resumed?.close();
     await cleanUp(
       () => linked?.dispose(),
       () => core.stop(),
-      () => rmSync(root, { recursive: true, force: true }),
-    );
-  }
-});
-
-test("a Service rejecting Relay standby keeps the serving registration during promotion", async ({
-  browser,
-}) => {
-  const root = mkdtempSync("/tmp/sigo-relay-no-standby-");
-  let linked: LinkedEnvironment | undefined;
-  try {
-    linked = await startLinkedEnvironment({
-      browser,
-      root,
-      coreSocket: join(root, "absent-core.sock"),
-      env: { SIGO_DAEMON_MANAGED: "1" },
-      rejectStandbyRegistration: true,
-    });
-    const { hostDaemon, target } = linked;
-    const relayPids = () => activeWorkerPids(hostDaemon.output(), "Relay");
-    const accessPids = () => activeWorkerPids(hostDaemon.output(), "Access");
-    const runtimePids = () => activeWorkerPids(hostDaemon.output(), "Runtime");
-    const oldPids = relayPids();
-    expect(oldPids).toHaveLength(1);
-    stageWorkerRelease(root, "relay-no-standby");
-    await expect.poll(hostDaemon.output).toContain("Keeping the current Relay worker.");
-    await expect.poll(accessPids).toHaveLength(2);
-    expect(runtimePids()).toEqual([]);
-    expect(relayPids()).toEqual(oldPids);
-    expect((await environmentRequest(target, "/api/approval")).status).toBe(200);
-  } finally {
-    await cleanUp(
-      () => linked?.dispose(),
-      () => rmSync(root, { recursive: true, force: true }),
-    );
-  }
-});
-
-test("a release remains eligible when the serving Relay exits during preparation", async ({
-  browser,
-}) => {
-  const root = mkdtempSync("/tmp/sigo-relay-race-");
-  let linked: LinkedEnvironment | undefined;
-  try {
-    linked = await startLinkedEnvironment({
-      browser,
-      root,
-      coreSocket: join(root, "absent-core.sock"),
-      env: { SIGO_DAEMON_MANAGED: "1" },
-    });
-    const { hostDaemon, target } = linked;
-    const relayPids = () => activeWorkerPids(hostDaemon.output(), "Relay");
-    const accessPids = () => activeWorkerPids(hostDaemon.output(), "Access");
-    const runtimePids = () => activeWorkerPids(hostDaemon.output(), "Runtime");
-    const [servingRelay] = relayPids();
-    if (!servingRelay) throw new Error("Missing serving Relay PID.");
-
-    stageWorkerRelease(root, "relay-generation-race", "relay-preparation-paused");
-    await expect.poll(() => existsSync(join(root, "relay-preparation-paused"))).toBe(true);
-    process.kill(servingRelay, "SIGKILL");
-    await expect.poll(hostDaemon.output).toContain("Relay worker exited");
-    writeFileSync(join(root, "relay-preparation-proceed"), "");
-
-    await expect.poll(hostDaemon.output).toContain("Relay generation changed during preparation.");
-    await expect.poll(relayPids).toHaveLength(3);
-    await expect.poll(accessPids).toHaveLength(2);
-    expect(runtimePids()).toEqual([]);
-    expect(new Set(relayPids()).size).toBe(3);
-    expect((await environmentRequest(target, "/api/approval")).status).toBe(200);
-  } finally {
-    await cleanUp(
-      () => linked?.dispose(),
       () => rmSync(root, { recursive: true, force: true }),
     );
   }
