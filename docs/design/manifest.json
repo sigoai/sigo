@@ -6742,7 +6742,7 @@
     {
       "board": "DeskWorkspaceDocuments",
       "state": {
-        "state": "empty|editing|slash|comments|history|conflict|suggestion|info",
+        "state": "empty|editing|slash|mention|tree-menu|offline|sync-error|trash|backlinks|comments|history|suggestion|info",
         "platform": "desktop"
       },
       "platform": "desktop",
@@ -6765,7 +6765,7 @@
     {
       "board": "DeskWorkspaceDocuments",
       "state": {
-        "state": "empty|editing|slash|comments|history|conflict|suggestion|info",
+        "state": "empty|editing|slash|mention|tree-menu|offline|sync-error|trash|backlinks|comments|history|suggestion|info",
         "platform": "web"
       },
       "platform": "web",
