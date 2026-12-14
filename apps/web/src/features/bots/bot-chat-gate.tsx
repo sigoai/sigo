@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 
 import { Button, buttonVariants, cn, Skeleton } from "../../ui/index.ts";
 import { workbenchLink } from "../workbench/workbench-links.ts";
-import { BOT_SESSION_CARD } from "./bot-chat-cards.tsx";
+import { BOT_STATUS_CARD } from "./bot-chat-cards.tsx";
 
 export interface BotChatFailure {
   readonly kind?: string | undefined;
@@ -30,7 +30,7 @@ export function BotChatGate({
       <main
         aria-label="Loading Bot session"
         className={cn(
-          BOT_SESSION_CARD,
+          BOT_STATUS_CARD,
           "col-span-full row-span-full items-center justify-center gap-3 p-8",
         )}
       >
@@ -46,7 +46,7 @@ export function BotChatGate({
       data-slot={failure?.kind === "not_found" ? "bot-not-found" : "bot-conversation-error"}
       aria-label={title}
       className={cn(
-        BOT_SESSION_CARD,
+        BOT_STATUS_CARD,
         "col-span-full row-span-full items-center justify-center gap-3 p-8 text-center",
       )}
     >

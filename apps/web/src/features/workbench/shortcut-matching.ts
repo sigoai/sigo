@@ -87,7 +87,9 @@ export function matchWebWorkbenchAction(
         // Root search (ADR-0065) works from anywhere outside editors and dialogs, Workspaces included.
         id === "command-palette" ||
         (inScratch && id === "toggle-pane-zoom") ||
-        (peekRoot ? id === "next-attention" : !inPeek && id === "toggle-files")) &&
+        (peekRoot
+          ? id === "next-attention"
+          : !inPeek && (id === "toggle-files" || id === "toggle-right-panel"))) &&
       shortcutAvailableNow(id),
   );
 }

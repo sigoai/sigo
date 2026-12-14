@@ -120,3 +120,74 @@ test("snapshots with unknown Command ids or menus are ignored", () => {
   expect(item("format-disk")).toBeUndefined();
   expect(item("toggle-sidebar")).toBeUndefined();
 });
+
+test("View menu renders toggle-right-panel with dynamic contextual titles, bindings, and disabled state on none views", () => {
+  const menu = createDesktopShortcutMenu();
+  const target = window();
+  menu.attach(target.view as never);
+
+  menu.sync({
+    document: DOCUMENT,
+    generation: 1,
+    scope: "workbench",
+    available: ["toggle-right-panel", "toggle-files"],
+    menu: [
+      { action: "toggle-right-panel", menu: "view", title: "Show files", labels: ["⌥⌘B"] },
+      { action: "toggle-files", menu: "view", title: "Files", labels: ["⇧⌘E"] },
+    ],
+  });
+  expect(item("toggle-right-panel")).toMatchObject({
+    label: "Show files  ⌥⌘B",
+    enabled: true,
+  });
+  expect(submenu("View").map(({ id }) => id)).toEqual(
+    expect.arrayContaining(["toggle-right-panel", "toggle-files"]),
+  );
+
+  menu.sync({
+    document: DOCUMENT,
+    generation: 2,
+    scope: "workbench",
+    available: ["toggle-right-panel"],
+    menu: [
+      { action: "toggle-right-panel", menu: "view", title: "Hide Bot home", labels: ["⌥⌘B"] },
+      { action: "toggle-files", menu: "view", title: "Files", labels: ["⇧⌘E"] },
+    ],
+  });
+  expect(item("toggle-right-panel")).toMatchObject({
+    label: "Hide Bot home  ⌥⌘B",
+    enabled: true,
+  });
+  expect(item("toggle-files")).toMatchObject({
+    label: "Files  ⇧⌘E",
+    enabled: false,
+  });
+  item("toggle-right-panel")?.click?.(undefined as never, undefined, undefined as never);
+  expect(target.send).toHaveBeenCalledWith(shortcutChannels.command, {
+    document: DOCUMENT,
+    generation: 2,
+    request: 1,
+    action: "toggle-right-panel",
+  });
+
+  menu.sync({
+    document: DOCUMENT,
+    generation: 3,
+    scope: "workbench",
+    available: [],
+    menu: [
+      {
+        action: "toggle-right-panel",
+        menu: "view",
+        title: "Toggle right panel",
+        labels: ["Ctrl+Alt+B"],
+      },
+    ],
+  });
+  expect(item("toggle-right-panel")).toMatchObject({
+    label: "Toggle right panel  Ctrl+Alt+B",
+    enabled: false,
+  });
+  item("toggle-right-panel")?.click?.(undefined as never, undefined, undefined as never);
+  expect(target.send).toHaveBeenCalledTimes(1);
+});

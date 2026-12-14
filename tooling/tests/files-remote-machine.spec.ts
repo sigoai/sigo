@@ -478,7 +478,7 @@ test.describe("Remote machine Files protocol & UI (SIGO-427, fixture)", () => {
         .locator('[data-slot="sidebar-spaces"] [data-slot="space-row"]')
         .filter({ hasText: "Remote Plain" })
         .click();
-      await page.locator("[data-files-toggle]").click();
+      await page.locator("[data-right-rail-toggle]").click();
       await expect(page.locator('[data-slot="files-rail"]')).toContainText(
         "Not available on remote machines",
       );

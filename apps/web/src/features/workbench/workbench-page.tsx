@@ -3,7 +3,7 @@ import { useStore } from "@sigo/state/react";
 import { sameTerminalReference, type TerminalReference } from "@sigo/terminals/contract";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useMatch, useRouter } from "@tanstack/react-router";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { useCloudUsage } from "../cloud/cloud-api.ts";
 import {
@@ -16,14 +16,13 @@ import { useDeviceNoticeCount } from "../devices/desktop-devices.tsx";
 import { useNewDevices } from "../devices/use-devices.ts";
 import { computerClient } from "../environment/environment-api.ts";
 import { RelayTimingOverlay } from "../environment/relay-timing-overlay.tsx";
-import { environmentQuery, useEnvironmentQuery } from "../environment/use-environment.ts";
+import { useEnvironmentQuery } from "../environment/use-environment.ts";
 import {
   isFilePanePinningEnabled,
   useRegisterFilePeekOpener,
   type OpenFilePaneOptions,
 } from "../files/file-pane-requests.ts";
 import type { FilePeekTarget } from "../files/file-peek-state.ts";
-import { useFilesRailOpen } from "../files/files-rail-state.ts";
 import { FilesRail } from "../files/files-rail.tsx";
 import { locateTerminal } from "../inbox/use-inbox-navigation.ts";
 import { remoteFilesScope, webAccess } from "../security/access-scopes.ts";
@@ -50,9 +49,11 @@ import { openFilePaneAsWorkbenchPane } from "./workbench-frame-file-pane.ts";
 import { useFilePeek } from "./workbench-frame-file-peek-state.ts";
 import { WorkbenchFilePeek } from "./workbench-frame-file-peek.tsx";
 import { WorkbenchFrameMain } from "./workbench-frame-main.tsx";
+import { useWorkbenchRightRail } from "./workbench-frame-right-rail.ts";
 import {
   peekSceneKey,
   useCurrentBot,
+  useInitialSceneHandoff,
   useInvalidSpaceRedirect,
   useReconcileTerminalPeek,
   useSelectedSpace,
@@ -99,10 +100,6 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
   const environment = useEnvironmentQuery("terminals", !avoidWakeFrame);
   const { collapsed: sidebarCollapsed, toggle: toggleSidebar } = useSidebarCollapsed();
   useShortcut("toggle-sidebar", toggleSidebar, { sidebarCollapsed });
-  const { open: filesOpen, toggle: toggleFiles, setOpen: setFilesOpen } = useFilesRailOpen();
-  // Files is the right rail of Spaces only; Bots and Workspaces hide it without forgetting the saved choice (ADR-0071).
-  const filesSurface = !currentBot.page && search.workspaces === undefined;
-  useShortcut("toggle-files", toggleFiles, { available: filesSurface });
   const [filesModel] = useState<FilesTreeModel>(() => createFilesTreeModel());
   useEffect(
     () =>
@@ -163,8 +160,6 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
     requestedSpace?.spaceId,
     resolved.invalid && state.phase === "idle",
   );
-  // Direct-entry targets in a new window (shared links or modified-click tabs) also go through window handoff once: focus the target terminal and select the linked tab.
-  const entered = useRef(false);
   const cache = useQueryClient();
   const initialCore = initial && directory?.cores.find((core) => core.coreId === initial.coreId);
   const initialLive =
@@ -174,28 +169,7 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
     !!initialCore &&
     resolved.layoutKnown &&
     !resolved.invalid;
-  useLayoutEffect(() => {
-    if (!initial || !initialLive || entered.current || state.phase !== "idle") return;
-    // Modified-click tabs may open in the background: wait until the page is visible before moving focus.
-    function start() {
-      if (!initial || document.hidden || entered.current) return;
-      entered.current = true;
-      const target = initial;
-      void windowScene.open({
-        resolve(signal, retry) {
-          if (!retry) return target;
-          return cache.fetchQuery(environmentQuery(client, host, "terminals")).then(() => {
-            signal.throwIfAborted();
-            return target;
-          });
-        },
-        navigate: async () => {},
-      });
-    }
-    start();
-    document.addEventListener("visibilitychange", start);
-    return () => document.removeEventListener("visibilitychange", start);
-  }, [initial, initialLive, state.phase, windowScene, client, cache, host]);
+  useInitialSceneHandoff({ initial, initialLive, phase: state.phase, windowScene, cache });
   // Which computer is presented in place (selection store), falling back to the URL. Subscribe only to environmentId so switching Spaces or tabs does not rerender the frame.
   const { selection } = windowScene;
   const chosenEnvironment = useStore(selection.store, ({ choice }) => choice?.environmentId);
@@ -312,22 +286,33 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
   // The Inbox and Spaces sidebar is available after the computer is trusted.
   // Keep sidebar and footer on local workbenches (desktop and local browser) even when the local core or main computer is unreachable so Account, Settings, and other computers remain accessible,
   // unless the local credential itself was rejected (`local_unauthorized`).
+  const hasSidebar = Boolean(
+    directory || ((desktop || local) && data?.kind !== "local_unauthorized") || currentBot.page,
+  );
+  const { filesRailState, rightRailProfile, activeRightRail, rightRailOpen } =
+    useWorkbenchRightRail({
+      chromeStore,
+      environmentId,
+      currentBot,
+      hasSidebar,
+      coverViewOpen: Boolean(search.workspaces),
+      legacyTerminalRoute: Boolean(legacyEntry),
+      hasDirectory: Boolean(directory),
+    });
   const { sidebar, leftAnchor, rightAnchor } = frameChrome({
+    hasSidebar,
     directory,
     directoryOffline,
     sidebarCollapsed,
     selectedSpace,
     environmentId,
     currentBot,
-    filesOpen,
-    filesSurface,
+    rightRailProfile,
+    rightRailOpen,
     noticeCount: client.target.via === "relay" ? webNoticeCount : deviceNotices,
     addPhone: localEnvironmentId !== undefined,
     desktop,
-    localEnvironment: local,
-    unauthorized: data?.kind === "local_unauthorized",
   });
-  const filesShown = Boolean(sidebar) && filesSurface && filesOpen;
   const filePanePinningEnabled = isFilePanePinningEnabled();
   const openTargetAsFilePane = (target: FilePeekTarget, options?: OpenFilePaneOptions) =>
     openFilePaneAsWorkbenchPane({
@@ -343,9 +328,10 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
 
   const filesRail = sidebar ? (
     <FilesRail
-      open={filesShown}
+      open={rightRailProfile === "files" && filesRailState.open}
+      hidden={rightRailProfile !== "files"}
       keepMounted={true}
-      onClose={() => setFilesOpen(false)}
+      onClose={() => filesRailState.setOpen(false)}
       computerOffline={directoryOffline}
       computerName={directory?.name}
       model={filesModel}
@@ -371,9 +357,10 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
           sidebar={sidebar}
           sidebarCollapsed={sidebarCollapsed}
           banner={requiredUpdate ? <DesktopRequiredUpdateBanner /> : undefined}
-          filesRail={filesRail}
-          filesOpen={filesShown}
-          onFilesOpenChange={setFilesOpen}
+          rightRail={filesRail}
+          rightRailProfile={rightRailProfile}
+          rightRailOpen={rightRailOpen}
+          onRightRailOpenChange={activeRightRail?.setOpen}
           leftAnchor={leftAnchor}
           rightAnchor={rightAnchor}
         >
@@ -395,7 +382,7 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
             pinnedPeek={pinnedPeek}
             directory={directory}
             sidebarOpen={Boolean(sidebar)}
-            filesOpen={filesShown}
+            rightRailOpen={rightRailOpen}
             sidebarCollapsed={sidebarCollapsed}
             scratch={scratch}
             scratchVisible={scratchVisible}
@@ -410,7 +397,7 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
             target={filePeekTarget}
             peekState={peekState}
             model={filesModel}
-            railOpen={filesShown}
+            railOpen={rightRailOpen}
             sidebarCollapsed={sidebarCollapsed}
             directoryName={directory?.name}
             filePanePinningEnabled={filePanePinningEnabled}

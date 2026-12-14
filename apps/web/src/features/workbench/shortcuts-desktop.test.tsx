@@ -543,3 +543,110 @@ test("palette, custom key, and native menu all run the registered toggle-sidebar
     else localStorage.setItem(key, previous);
   }
 });
+
+test("Desktop publishes dynamic View menu titles for toggle-right-panel and routes Cmd+Option+B and Ctrl+Alt+B", async () => {
+  for (const { userAgent, keyPress, expectedLabel } of [
+    {
+      userAgent: "Macintosh",
+      keyPress: { key: "∫", code: "KeyB", metaKey: true, altKey: true },
+      expectedLabel: "⌥⌘B",
+    },
+    {
+      userAgent: "Windows",
+      keyPress: { key: "b", code: "KeyB", ctrlKey: true, altKey: true },
+      expectedLabel: "Ctrl+Alt+B",
+    },
+  ]) {
+    const ua = vi.spyOn(navigator, "userAgent", "get").mockReturnValue(userAgent);
+    const source = new EventTarget();
+    Object.defineProperty(source, "getLayoutMap", {
+      value: async () => new Map([["KeyB", "b"]]),
+    });
+    Object.defineProperty(navigator, "keyboard", { value: source, configurable: true });
+    const sync = vi.fn(async (_snapshot: DesktopShortcutSnapshot) => {});
+    const result = vi.fn(async (_result: unknown) => {});
+    const stop = startShortcuts({
+      shortcuts: {
+        sync,
+        result,
+        onCommand: () => () => {},
+      },
+    });
+    const toggleRight = vi.fn();
+    function Surface({ profile, open }: { profile: "files" | "bot-home" | "none"; open: boolean }) {
+      useShortcut("toggle-right-panel", toggleRight, {
+        available: profile !== "none",
+        rightPanel: { surface: profile, open },
+      });
+      return <button type="button">Focus target</button>;
+    }
+    try {
+      const { getByRole, rerender, unmount } = render(<Surface profile="files" open={false} />);
+      const target = getByRole("button", { name: "Focus target" });
+      target.focus();
+      const snapshot = () => sync.mock.calls.at(-1)?.[0];
+
+      await waitFor(() =>
+        expect(snapshot()?.menu).toContainEqual({
+          action: "toggle-right-panel",
+          menu: "view",
+          title: "Show files",
+          labels: [expectedLabel],
+        }),
+      );
+      expect(snapshot()?.available).toContain("toggle-right-panel");
+
+      expect(fireEvent.keyDown(target, keyPress)).toBe(false);
+      expect(fireEvent.keyUp(target, keyPress)).toBe(false);
+      expect(toggleRight).toHaveBeenCalledTimes(1);
+
+      rerender(<Surface profile="files" open={true} />);
+      await waitFor(() =>
+        expect(snapshot()?.menu).toContainEqual({
+          action: "toggle-right-panel",
+          menu: "view",
+          title: "Hide files",
+          labels: [expectedLabel],
+        }),
+      );
+
+      rerender(<Surface profile="bot-home" open={false} />);
+      await waitFor(() =>
+        expect(snapshot()?.menu).toContainEqual({
+          action: "toggle-right-panel",
+          menu: "view",
+          title: "Show Bot home",
+          labels: [expectedLabel],
+        }),
+      );
+
+      rerender(<Surface profile="bot-home" open={true} />);
+      await waitFor(() =>
+        expect(snapshot()?.menu).toContainEqual({
+          action: "toggle-right-panel",
+          menu: "view",
+          title: "Hide Bot home",
+          labels: [expectedLabel],
+        }),
+      );
+
+      rerender(<Surface profile="none" open={false} />);
+      await waitFor(() =>
+        expect(snapshot()?.menu).toContainEqual({
+          action: "toggle-right-panel",
+          menu: "view",
+          title: "Toggle right panel",
+          labels: [expectedLabel],
+        }),
+      );
+      expect(snapshot()?.available).not.toContain("toggle-right-panel");
+      expect(fireEvent.keyDown(target, keyPress)).toBe(true);
+      expect(toggleRight).toHaveBeenCalledTimes(1);
+      unmount();
+    } finally {
+      stop();
+      Reflect.deleteProperty(navigator, "keyboard");
+      ua.mockRestore();
+    }
+  }
+});

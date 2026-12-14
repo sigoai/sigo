@@ -508,29 +508,29 @@
   }
 }
 
-/* DeskShell has a 264px sidebar, a 44px title bar (38px tabs row + 6px pane margin), and a resizable Files rail.
-   The shell sits directly on the ground; only panes are cards (decisions 0021, 0055, 0058, 0081, 0084).
+/* DeskShell has a 264px sidebar, a 44px title bar (38px tabs row + 6px pane margin), and a resizable contextual Right rail.
+   The shell sits directly on the ground; only panes are cards (decisions 0021, 0055, 0058, 0081, 0084, 0133).
    ShellMotionController updates wide-screen track widths and rail visuals in lockstep with CanvasStage. */
 .workbench-shell {
   --shell-left: 264px;
   --shell-right: 0px;
-  --shell-files-width: 288px;
-  --shell-files-visual: 0px;
+  --shell-right-width: 288px;
+  --shell-right-visual: 0px;
   --shell-left-progress: 1;
   --shell-right-progress: 0;
   --shell-right-layout-progress: 0;
   --shell-sidebar-opacity: 1;
   --shell-sidebar-shift: 0px;
-  --shell-files-opacity: 0;
-  --shell-files-shift: 0px;
+  --shell-right-opacity: 0;
+  --shell-right-shift: 0px;
   position: relative;
   display: grid;
   grid-template-columns: var(--shell-left) minmax(0, 1fr) var(--shell-right);
   grid-template-rows: 38px auto minmax(0, 1fr);
   grid-template-areas:
-    "sidebar tabs files"
-    "sidebar banner files"
-    "sidebar panes files";
+    "sidebar tabs right-rail"
+    "sidebar banner right-rail"
+    "sidebar panes right-rail";
   height: 100dvh;
   background: var(--surface-ground);
 }
@@ -685,7 +685,7 @@
     calc(6px + (1 - var(--shell-left-progress)) * 78px);
   font-size: 13px;
 }
-.workbench-shell:not([data-files]) .workbench-tabs {
+.workbench-shell:not([data-right-rail]) .workbench-tabs {
   padding-right: calc(6px + var(--window-controls-width));
 }
 /* Collapsed-only tab-bar controls reveal in lockstep with the sidebar track so tabs move monotonically without a frame-0 back-jump. */
@@ -786,7 +786,7 @@ body:has(> [data-slot="desktop-update-restarting"])
   display: none;
 }
 
-/* Desktop windows have no system title bar (macOS hiddenInset, Windows titleBarStyle hidden): the sidebar top row, empty tab bar space, Files rail header, and top header
+/* Desktop windows have no system title bar (macOS hiddenInset, Windows titleBarStyle hidden): the sidebar top row, empty tab bar space, Bot chat header, right-rail headers, and top header
    drag the window; interactive controls inside do not drag. macOS traffic lights sit on the left, Windows window controls on the right. */
 .window-drag {
   display: none;
@@ -825,11 +825,14 @@ body:has(> [data-slot="desktop-update-restarting"])
       .workbench-titlebar,
       .workbench-tabs,
       .files-rail-header,
+      .bot-home-rail-header,
+      [data-slot="bot-chat-header"],
       body > #root > header,
       .window-drag
     ):not(
       [data-sidebar="collapsed"] .workbench-titlebar,
-      [data-files="closed"] .files-rail-header,
+      [data-right-rail-phase="collapsed"] .files-rail-header,
+      [data-right-rail-phase="collapsed"] .bot-home-rail-header,
       [data-scene-role="hidden"] *,
       [data-layer-hidden] *
     ) {
@@ -859,6 +862,9 @@ body:has(> [data-slot="desktop-update-restarting"])
   }
   & .workbench-tabs {
     padding-left: calc(6px + (1 - var(--shell-left-progress)) * 114px);
+  }
+  & .bot-chat-header {
+    padding-left: calc(42px + (1 - var(--shell-left-progress, 1)) * 78px);
   }
   & body > #root > header {
     padding-left: 84px;
@@ -940,10 +946,10 @@ body:has(> [data-slot="desktop-update-restarting"])
   isolation: isolate;
 }
 
-/* Files rail (Decision 0081, DeskFiles board): flat full-height right rail mirroring the left sidebar.
-   Spring-driven outer track with fixed-width inner container, asymmetric opacity + micro-parallax, and left-edge drag resize. */
-.workbench-files-track {
-  grid-area: files;
+/* Contextual Right rail (ADR-0071, Decisions 0081 & 0133): flat full-height right rail mirroring the left sidebar.
+   Spring-driven outer track with fixed-width inner host, asymmetric opacity + micro-parallax, and left-edge drag resize. */
+.workbench-right-rail-track {
+  grid-area: right-rail;
   position: relative;
   min-width: 0;
   min-height: 0;
@@ -952,31 +958,38 @@ body:has(> [data-slot="desktop-update-restarting"])
   display: flex;
   justify-content: flex-start;
 }
-.workbench-files-inner {
-  width: var(--shell-files-width);
+.workbench-right-rail-inner {
+  width: var(--shell-right-width);
   height: 100%;
   flex: none;
-  opacity: var(--shell-files-opacity);
-  transform: translate3d(var(--shell-files-shift), 0, 0);
+  opacity: var(--shell-right-opacity);
+  transform: translate3d(var(--shell-right-shift), 0, 0);
   will-change: transform, opacity;
 }
-.workbench-shell[data-files-overlay="true"] .workbench-files-track {
+.workbench-right-rail-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  background: var(--fill-scrim);
+  opacity: var(--shell-right-progress);
+}
+.workbench-shell[data-right-rail-overlay="true"] .workbench-right-rail-track {
   position: absolute;
   top: 0;
   right: 0;
   bottom: 0;
-  width: var(--shell-files-visual);
+  width: var(--shell-right-visual);
   z-index: 4;
   background: var(--surface-ground);
   box-shadow:
     -1px 0 0 var(--line-hair),
     var(--shadow-overlay);
 }
-.workbench-shell[data-files-phase="collapsed"] .workbench-files-track {
+.workbench-shell[data-right-rail-phase="collapsed"] .workbench-right-rail-track {
   visibility: hidden;
   content-visibility: hidden;
 }
-.workbench-files-resize-handle {
+.workbench-right-rail-resize-handle {
   position: absolute;
   top: 0;
   bottom: 0;
@@ -987,7 +1000,7 @@ body:has(> [data-slot="desktop-update-restarting"])
   touch-action: none;
   outline: none;
 }
-.workbench-files-resize-handle::after {
+.workbench-right-rail-resize-handle::after {
   content: "";
   position: absolute;
   top: 44px;
@@ -999,12 +1012,12 @@ body:has(> [data-slot="desktop-update-restarting"])
   opacity: 0;
   transition: opacity var(--duration-fast) var(--ease-standard);
 }
-.workbench-files-resize-handle:hover::after,
-.workbench-files-resize-handle:focus-visible::after,
-.workbench-shell[data-shell-dragging="true"] .workbench-files-resize-handle::after {
+.workbench-right-rail-resize-handle:hover::after,
+.workbench-right-rail-resize-handle:focus-visible::after,
+.workbench-shell[data-shell-dragging="true"] .workbench-right-rail-resize-handle::after {
   opacity: 0.7;
 }
-.workbench-files-rail {
+.workbench-right-rail-surface {
   width: 100%;
   height: 100%;
   display: flex;
@@ -1017,7 +1030,22 @@ body:has(> [data-slot="desktop-update-restarting"])
   line-height: 18px;
   color: var(--fg);
 }
-.files-rail-header {
+.workbench-right-rail-surface[hidden] {
+  display: none;
+}
+/* Bot conversation 44px surface-ground header aligned to the y = 22px title centerline (Decision 0133). */
+.bot-chat-header {
+  position: relative;
+  height: 44px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 calc(42px + var(--window-controls-width)) 0
+    calc(42px + (1 - var(--shell-left-progress, 1)) * 42px);
+}
+.files-rail-header,
+.bot-home-rail-header {
   height: 44px;
   flex: none;
   display: flex;
@@ -1033,17 +1061,17 @@ body:has(> [data-slot="desktop-update-restarting"])
   align-items: center;
   gap: 2px;
 }
-.files-rail-title {
+.right-rail-title {
   margin: 0;
   font-size: 13px;
   line-height: 18px;
   font-weight: 600;
   color: var(--fg);
 }
-.files-rail-spacer {
+.right-rail-spacer {
   flex: 1;
 }
-.files-icon-btn,
+.right-rail-icon-btn,
 .window-control {
   flex: none;
   width: 28px;
@@ -1060,16 +1088,16 @@ body:has(> [data-slot="desktop-update-restarting"])
     background-color var(--duration-fast) var(--ease-standard),
     color var(--duration-fast) var(--ease-standard);
 }
-.files-icon-btn:hover,
+.right-rail-icon-btn:hover,
 .window-control:hover {
   background: var(--fill-hover);
   color: var(--fg);
 }
-.files-icon-btn[data-active="true"] {
+.right-rail-icon-btn[data-active="true"] {
   background: var(--fill-selected);
   color: var(--fg);
 }
-.files-icon-btn:focus-visible,
+.right-rail-icon-btn:focus-visible,
 .window-control:focus-visible,
 .files-pin-btn:focus-visible,
 .files-tree-row:focus-visible {
@@ -1336,42 +1364,24 @@ body:has(> [data-slot="desktop-update-restarting"])
   color: var(--fg-subtle);
 }
 @media (max-width: 720px) {
-  .workbench-shell[data-files="open"] {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto 38px auto minmax(0, 1fr) 40dvh;
-    grid-template-areas:
-      "sidebar"
-      "tabs"
-      "banner"
-      "panes"
-      "files";
+  .workbench-right-rail-track {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: var(--shell-right-visual);
+    max-width: max(240px, calc(100vw - 48px));
+    z-index: 4;
+    background: var(--surface-ground);
+    box-shadow:
+      -1px 0 0 var(--line-hair),
+      var(--shadow-overlay);
   }
-  .workbench-shell[data-sidebar="collapsed"][data-files="open"] {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: 38px auto minmax(0, 1fr) 40dvh;
-    grid-template-areas:
-      "tabs"
-      "banner"
-      "panes"
-      "files";
+  .workbench-right-rail-inner {
+    width: min(var(--shell-right-width), max(240px, calc(100vw - 48px)));
   }
-  .workbench-files-track {
-    display: block;
-    overflow: hidden;
-  }
-  .workbench-shell[data-files="closed"] .workbench-files-track {
+  .workbench-right-rail-resize-handle {
     display: none;
-  }
-  .workbench-files-inner {
-    width: auto;
-    opacity: 1;
-    transform: none;
-  }
-  .workbench-files-resize-handle {
-    display: none;
-  }
-  .workbench-files-rail {
-    width: auto;
   }
 }
 #desktop-update-frame {

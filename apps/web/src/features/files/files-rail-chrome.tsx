@@ -1,23 +1,5 @@
 import { cn } from "../../ui/index.ts";
-import { runShortcut, useShortcutHint } from "../workbench/shortcuts.ts";
-import { useWorkbenchStores } from "../workbench/workbench-stores.tsx";
-
-function PanelRightIcon() {
-  return (
-    <svg
-      width={16}
-      height={16}
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.4}
-      aria-hidden="true"
-    >
-      <rect x="2" y="3" width="12" height="10" rx="2" />
-      <path d="M10 3v10" />
-    </svg>
-  );
-}
+import { PanelRightIcon } from "../workbench/workbench-chrome.tsx";
 
 function FilterIcon() {
   return (
@@ -105,27 +87,6 @@ function PinIcon() {
   );
 }
 
-/** Persistent top-right Files rail toggle anchor pinned at the shell root (mirrors left sidebar toggle); runs the `toggle-files` Command. */
-export function FilesRailToggleButton({ open }: { readonly open: boolean }) {
-  const stores = useWorkbenchStores();
-  const hint = useShortcutHint("toggle-files");
-  const label = open ? "Hide files" : "Show files";
-  return (
-    <button
-      type="button"
-      data-files-toggle=""
-      data-active={open || undefined}
-      aria-label={label}
-      aria-pressed={open}
-      title={hint ? `Files ${hint}` : "Files"}
-      onClick={() => runShortcut("toggle-files", stores)}
-      className="files-icon-btn"
-    >
-      <PanelRightIcon />
-    </button>
-  );
-}
-
 export function FilesRailTabs({
   changedOnly,
   changeCount,
@@ -188,12 +149,12 @@ export function FilesRailHeaderActions({
       {showInlineClose && onClose && (
         <button
           type="button"
-          data-files-toggle=""
+          data-right-rail-toggle=""
           aria-label="Hide files"
           aria-pressed={true}
           title={hint ? `Files ${hint}` : "Files"}
           onClick={onClose}
-          className="files-icon-btn"
+          className="right-rail-icon-btn"
           data-active="true"
         >
           <PanelRightIcon />

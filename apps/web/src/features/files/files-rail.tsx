@@ -49,8 +49,6 @@ import { joinRootAndRelativePath } from "./files-send-to-terminal.ts";
 import { FilesTreeView, type FilesTreeContextMenuRequest } from "./files-tree-view.tsx";
 import { useFilesRailData, useFilesRailPrefetch } from "./use-files-rail-data.ts";
 
-export { FilesRailToggleButton } from "./files-rail-chrome.tsx";
-
 // Files rail (Decision 0081, DeskFiles board): flat full-height rail on the right mirroring the left sidebar.
 // Follows the focused pane's Files root (Git top-level or cwd outside a repository), preserves independent
 // per-root expansion/selection/scroll, supports pinning, and shows the Computer name only for remote computers.
@@ -58,6 +56,8 @@ export { FilesRailToggleButton } from "./files-rail-chrome.tsx";
 
 export interface FilesRailProps {
   readonly open: boolean;
+  /** Hide and mark inert when another right-rail profile is active while keeping tree state mounted. */
+  readonly hidden?: boolean | undefined;
   /** Optional close callback when rendered standalone outside DeskShell's persistent right anchor. */
   readonly onClose?: (() => void) | undefined;
   /** Keep the DOM tree hibernated after the first open so collapse animations and reopens have zero flicker. */
@@ -82,6 +82,7 @@ export interface FilesRailProps {
 
 export function FilesRail({
   open,
+  hidden = false,
   onClose,
   keepMounted = false,
   computerOffline = false,
@@ -117,7 +118,7 @@ export function FilesRail({
   const stores = useWorkbenchStores();
   const focusedTerminal = useFocusedTerminal();
   const focusedRoot = useFocusedRoot();
-  const hint = useShortcutHint("toggle-files");
+  const hint = useShortcutHint("toggle-right-panel");
 
   const effectiveRoot = resolveEffectiveFocusedRoot(focusedRoot, focusedTerminal);
 
@@ -266,7 +267,9 @@ export function FilesRail({
       <aside
         aria-label="Files"
         aria-hidden="true"
-        className="workbench-files-rail"
+        hidden={hidden || undefined}
+        inert={hidden || undefined}
+        className="workbench-right-rail-surface"
         data-slot="files-rail"
       />
     );
@@ -290,8 +293,10 @@ export function FilesRail({
   return (
     <aside
       aria-label="Files"
-      aria-hidden={!open || undefined}
-      className="workbench-files-rail"
+      aria-hidden={!open || hidden || undefined}
+      hidden={hidden || undefined}
+      inert={hidden || undefined}
+      className="workbench-right-rail-surface"
       data-slot="files-rail"
       onKeyDown={handleRailKeyDown}
     >

@@ -55,6 +55,7 @@ test("桌面三平台逐项声明父规格的默认组合、别名与作用域",
     settings: ["workbench", "Meta+Comma", "Ctrl+Comma", ""],
     "keyboard-settings": ["workbench", "", "", ""],
     "toggle-sidebar": ["workbench", "Meta+b", "Ctrl+Shift+b", "Ctrl+Shift+b"],
+    "toggle-right-panel": ["workbench", "Meta+Alt+b", "Ctrl+Alt+b", "Ctrl+Alt+b"],
     "toggle-files": ["workbench", "Meta+Shift+e", "", ""],
     "toggle-scratch": ["workbench", "Ctrl+`", "Ctrl+`", "Ctrl+`"],
     "next-attention": ["workbench", "Meta+j", "", ""],
@@ -131,7 +132,14 @@ test("binding, space, and numpad labels are all English", () => {
   expect(shortcutChordLabel("Ctrl+Shift+NumpadSubtract", "linux")).toBe("Ctrl+Shift+Numpad -");
   expect(DESKTOP_COMMAND_IDS).toContain("new-tab");
   expect(DESKTOP_COMMAND_IDS).toContain("new-terminal");
+  expect(DESKTOP_COMMAND_IDS).toContain("toggle-right-panel");
   expect(DESKTOP_COMMAND_IDS).toContain("toggle-scratch");
+  expect(desktopShortcutBindings("toggle-right-panel", "macos", true)).toEqual(["⌥⌘B"]);
+  expect(desktopShortcutBindings("toggle-right-panel", "windows", true)).toEqual(["Ctrl+Alt+B"]);
+  expect(desktopShortcutBindings("toggle-right-panel", "linux", true)).toEqual(["Ctrl+Alt+B"]);
+  expect(desktopShortcutBindings("toggle-right-panel", "macos", false)).toEqual([
+    keyboardLayoutUnconfirmed,
+  ]);
   expect(desktopShortcutBindings("toggle-scratch", "macos", true)).toEqual(["⌃`"]);
   expect(desktopShortcutBindings("toggle-scratch", "windows", true)).toEqual(["Ctrl+`"]);
   expect(desktopShortcutBindings("toggle-scratch", "linux", true)).toEqual(["Ctrl+`"]);

@@ -73,7 +73,6 @@ const sampleDocs: readonly BotDocument[] = [
 describe("BotHomePanel settings view (DeskBotChat panel=settings)", () => {
   function renderSettings(overrides: Partial<Parameters<typeof BotHomePanel>[0]> = {}) {
     const handlers = {
-      onClose: vi.fn(),
       onTogglePause: vi.fn(),
       onUpdateAutonomy: vi.fn(),
       onDelete: vi.fn(),
@@ -99,9 +98,9 @@ describe("BotHomePanel settings view (DeskBotChat panel=settings)", () => {
     return handlers;
   }
 
-  test("shows Back, Settings, and close in the header and returns home on Back", async () => {
+  test("shows Settings and returns home using the header Back button", async () => {
     const user = userEvent.setup();
-    const { onClose } = renderSettings();
+    renderSettings();
 
     expect(screen.getByRole("heading", { name: "Settings" })).toBeTruthy();
     expect(screen.queryByRole("tablist", { name: "Home" })).toBeNull();
@@ -110,9 +109,7 @@ describe("BotHomePanel settings view (DeskBotChat panel=settings)", () => {
       expect(screen.getByRole("region", { name: section })).toBeTruthy();
     }
 
-    await user.click(screen.getByRole("button", { name: "Collapse home" }));
-    expect(onClose).toHaveBeenCalledTimes(1);
-    await user.click(screen.getByRole("button", { name: "Back to home" }));
+    await user.click(screen.getByRole("button", { name: "Back to Home" }));
     expect(screen.getByRole("tablist", { name: "Home" })).toBeTruthy();
   });
 

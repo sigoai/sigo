@@ -54,7 +54,9 @@ export function isHardProtectedShortcut(press: ShortcutPress): boolean {
     press.isComposing ||
     press.altGraph ||
     ["Dead", "Process"].includes(press.key) ||
-    (press.ctrlKey && press.altKey && /^\P{C}$/u.test(press.key))
+    // Preserve AltGr-produced non-ASCII symbols/diacritics delivered via synthesized Ctrl+Alt on Windows,
+    // while allowing genuine Ctrl+Alt+<ASCII letter> workbench shortcuts such as Ctrl+Alt+B.
+    (press.ctrlKey && press.altKey && /^\P{C}$/u.test(press.key) && !/^[a-z]$/i.test(press.key))
   );
 }
 

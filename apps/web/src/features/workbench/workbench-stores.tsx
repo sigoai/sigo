@@ -7,7 +7,11 @@ import { ModalStackProvider } from "../../ui/modal-stack-provider.tsx";
 import { createModalStackStore } from "../../ui/modal-stack-store.ts";
 import type { OpenFilePaneTarget } from "../files/file-pane-requests.ts";
 import type { FilePeekTarget } from "../files/file-peek-state.ts";
-import { readFilesRailOpen, readSidebarCollapsed } from "./chrome-preferences.ts";
+import {
+  readBotHomeRailOpen,
+  readFilesRailOpen,
+  readSidebarCollapsed,
+} from "./chrome-preferences.ts";
 import type { FocusedTerminal } from "./focused-terminal.ts";
 import type { MovePaneTracker } from "./layout-prediction.ts";
 import type { DropZone } from "./pane-drop-zone.ts";
@@ -52,10 +56,18 @@ export interface WorkbenchPaletteState {
   readonly scope?: Scope | undefined;
 }
 
+export interface BotRightRailTarget {
+  readonly environmentId: string;
+  readonly botId: string;
+}
+
 export interface WorkbenchChromeState {
   shortcutTargets: ReadonlyMap<ShortcutId, RegisteredShortcut>;
   sidebarCollapsed: boolean;
   filesOpen: boolean;
+  botHomeOpen: boolean;
+  /** Active Bot conversation that failed to load (hides right rail until recovered or switched). */
+  botHomeBlockedFor: BotRightRailTarget | null;
   position: WorkbenchPosition | undefined;
   peek: WorkbenchPeekState;
   palette: WorkbenchPaletteState | undefined;
@@ -142,6 +154,8 @@ export function createWorkbenchStores() {
     shortcutTargets: new Map(),
     sidebarCollapsed: readSidebarCollapsed(),
     filesOpen: readFilesRailOpen(),
+    botHomeOpen: readBotHomeRailOpen(),
+    botHomeBlockedFor: null,
     position: undefined,
     peek: { target: null, restoreFocus: true },
     palette: undefined,
@@ -184,6 +198,7 @@ export function createWorkbenchStores() {
       true,
     );
     chromeStore.setState({
+      botHomeBlockedFor: null,
       peek: chromeStore.getInitialState().peek,
       palette: undefined,
       position: undefined,

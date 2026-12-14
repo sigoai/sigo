@@ -452,8 +452,8 @@ test("DeskShell sidebar animates collapse and expand under default motion and se
     // Expanded initial state: settled with no animation and persistent left/right toggle anchors pinned.
     await expect(shell).toHaveAttribute("data-sidebar", "expanded");
     await expect(shell).toHaveAttribute("data-sidebar-phase", "expanded");
-    await expect(shell).toHaveAttribute("data-files", "closed");
-    await expect(shell).toHaveAttribute("data-files-phase", "collapsed");
+    await expect(shell).toHaveAttribute("data-right-rail", "closed");
+    await expect(shell).toHaveAttribute("data-right-rail-phase", "collapsed");
     await expect(breadcrumb).toHaveCount(0);
 
     // Collapsing sidebar uses spring motion, keeps the persistent left toggle stationary and focused, and reveals Space breadcrumb.
@@ -500,8 +500,8 @@ test("DeskShell sidebar animates collapse and expand under default motion and se
       return { right: Math.round(r.right), top: Math.round(r.top) };
     });
     await showFilesButton.click();
-    await expect(shell).toHaveAttribute("data-files", "open");
-    await expect(shell).toHaveAttribute("data-files-phase", "expanded");
+    await expect(shell).toHaveAttribute("data-right-rail", "open");
+    await expect(shell).toHaveAttribute("data-right-rail-phase", "expanded");
     const hideFilesButton = page.getByRole("button", { name: "Hide files" });
     await expect(hideFilesButton).toBeFocused();
     const rightAnchorAfter = await hideFilesButton.evaluate((el) => {
@@ -510,8 +510,8 @@ test("DeskShell sidebar animates collapse and expand under default motion and se
     });
     expect(rightAnchorAfter).toEqual(rightAnchorBefore);
     await hideFilesButton.click();
-    await expect(shell).toHaveAttribute("data-files", "closed");
-    await expect(shell).toHaveAttribute("data-files-phase", "collapsed");
+    await expect(shell).toHaveAttribute("data-right-rail", "closed");
+    await expect(shell).toHaveAttribute("data-right-rail-phase", "collapsed");
 
     // Reduced motion settles immediately for both rails.
     await page.emulateMedia({ reducedMotion: "reduce" });
@@ -659,6 +659,133 @@ test("WorkbenchTabBar sliding thumb animates between tabs under default motion a
     } finally {
       try {
         if (started) core.stop();
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+  }
+});
+
+test("DeskShell right rail opens as a full-height overlay drawer on <=720px and medium-narrow viewports with scrim, Escape dismiss, and focus return", async ({
+  page,
+}) => {
+  test.skip(!hc, "Real core binary not provided (SIGO_TEST_HC)");
+  test.setTimeout(90_000);
+  const root = mkdtempSync("/tmp/sigo-narrow-overlay-");
+  const socket = join(root, "hc.sock");
+  const { start, stop } = isolatedCore(root, socket);
+  let local: LocalEnvironment | undefined;
+  let started = false;
+  try {
+    const { shell: terminal } = start();
+    started = true;
+    await writeSpaces(socket, [space("sp-alpha", "alpha", terminal)]);
+    local = await startLocalEnvironment({ root, coreSocket: socket });
+    await local.signIn(page);
+    await page.setViewportSize({ width: 840, height: 900 });
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.goto(local.href);
+    await expectSpace(page, "alpha");
+
+    const shell = page.locator(".workbench-shell");
+    const track = page.locator('[data-slot="right-rail-track"]');
+    const scrim = page.locator('[data-slot="right-rail-scrim"]');
+    const resizeHandle = page.locator('[data-slot="right-rail-resize-handle"]');
+    const rightToggle = page.locator(".workbench-anchor-right [data-right-rail-toggle]");
+
+    // Medium-narrow desktop (840px, >720px): opens as full-height right overlay with scrim and active drag-resize handle.
+    await rightToggle.click();
+    await expect(shell).toHaveAttribute("data-right-rail", "open");
+    await expect(shell).toHaveAttribute("data-right-rail-overlay", "true");
+    await expect(shell).toHaveAttribute("data-right-rail-phase", "expanded");
+    await expect(scrim).toBeVisible();
+    await expect(resizeHandle).toBeVisible();
+
+    const mediumBox = await track.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return {
+        top: Math.round(r.top),
+        right: Math.round(r.right),
+        bottom: Math.round(r.bottom),
+        width: Math.round(r.width),
+      };
+    });
+    expect(mediumBox.top).toBe(0);
+    expect(mediumBox.bottom).toBe(900);
+    expect(mediumBox.right).toBe(840);
+    expect(mediumBox.width).toBe(288);
+
+    // Left-edge drag-resize stays active in medium-narrow overlay and widens then closes past snap threshold.
+    const handleBox = await resizeHandle.boundingBox();
+    expect(handleBox).not.toBeNull();
+    await page.mouse.move(handleBox!.x + handleBox!.width / 2, handleBox!.y + 200);
+    await page.mouse.down();
+    await page.mouse.move(handleBox!.x - 52, handleBox!.y + 200, { steps: 4 });
+    await page.mouse.up();
+    await expect
+      .poll(() => track.evaluate((el) => Math.round(el.getBoundingClientRect().width)))
+      .toBeGreaterThan(320);
+
+    // Clicking scrim dismisses the overlay drawer and returns keyboard focus to the right anchor toggle.
+    await scrim.click({ position: { x: 20, y: 450 } });
+    await expect(shell).toHaveAttribute("data-right-rail", "closed");
+    await expect(shell).toHaveAttribute("data-right-rail-phase", "collapsed");
+    await expect(scrim).toHaveCount(0);
+    await expect(rightToggle).toBeFocused();
+
+    // Pressing Escape also dismisses the overlay drawer and returns keyboard focus to the right anchor toggle.
+    await rightToggle.click();
+    await expect(shell).toHaveAttribute("data-right-rail-phase", "expanded");
+    await page.keyboard.press("Escape");
+    await expect(shell).toHaveAttribute("data-right-rail", "closed");
+    await expect(shell).toHaveAttribute("data-right-rail-phase", "collapsed");
+    await expect(rightToggle).toBeFocused();
+
+    // Narrow viewport (<=720px, 390x844): full-height right overlay (never bottom 40dvh), width clamped to <= vw - 48 and >= 240, resize handle hidden.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await rightToggle.click();
+    await expect(shell).toHaveAttribute("data-right-rail", "open");
+    await expect(shell).toHaveAttribute("data-right-rail-overlay", "true");
+    await expect(shell).toHaveAttribute("data-right-rail-phase", "expanded");
+    await expect(scrim).toBeVisible();
+    await expect(resizeHandle).toHaveCount(0);
+
+    const narrowBox = await track.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return {
+        top: Math.round(r.top),
+        right: Math.round(r.right),
+        bottom: Math.round(r.bottom),
+        width: Math.round(r.width),
+      };
+    });
+    expect(narrowBox.top).toBe(0);
+    expect(narrowBox.bottom).toBe(844);
+    expect(narrowBox.right).toBe(390);
+    expect(narrowBox.width).toBeGreaterThanOrEqual(240);
+    expect(narrowBox.width).toBeLessThanOrEqual(390 - 48);
+
+    // Clicking left 48px dismiss band closes drawer and focuses right anchor.
+    await scrim.click({ position: { x: 20, y: 420 } });
+    await expect(shell).toHaveAttribute("data-right-rail", "closed");
+    await expect(shell).toHaveAttribute("data-right-rail-phase", "collapsed");
+    await expect(rightToggle).toBeFocused();
+
+    // Reduced motion settles narrow overlay open and close immediately.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await rightToggle.click();
+    await expect(shell).toHaveAttribute("data-right-rail-phase", "expanded");
+    await expect(shell).not.toHaveAttribute("data-shell-animating");
+    await page.keyboard.press("Escape");
+    await expect(shell).toHaveAttribute("data-right-rail-phase", "collapsed");
+    await expect(shell).not.toHaveAttribute("data-shell-animating");
+    await expect(rightToggle).toBeFocused();
+  } finally {
+    try {
+      await local?.dispose();
+    } finally {
+      try {
+        if (started) stop();
       } finally {
         rmSync(root, { recursive: true, force: true });
       }

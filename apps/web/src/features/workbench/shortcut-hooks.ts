@@ -1,3 +1,4 @@
+import type { RightPanelSurface } from "@sigo/commands";
 import type { ShortcutId } from "@sigo/keymap";
 import { useStore } from "@sigo/state/react";
 import { use, useLayoutEffect, useEffectEvent } from "react";
@@ -24,6 +25,7 @@ export function useShortcut(
     availableNow,
     registered = true,
     sidebarCollapsed = false,
+    rightPanel,
     target,
     targetLabel,
     unavailableReason,
@@ -32,6 +34,7 @@ export function useShortcut(
     availableNow?: () => boolean;
     registered?: boolean;
     sidebarCollapsed?: boolean;
+    rightPanel?: { readonly surface: RightPanelSurface; readonly open: boolean } | undefined;
     target?: string;
     targetLabel?: string;
     unavailableReason?: string;
@@ -42,6 +45,8 @@ export function useShortcut(
   const role = use(WindowSceneRole);
   const checkAvailability = useEffectEvent(() => availableNow?.() ?? available);
   const checksAvailability = availableNow !== undefined;
+  const rightPanelSurface = rightPanel?.surface;
+  const rightPanelOpen = rightPanel?.open;
   useLayoutEffect(
     () =>
       registered && role === "active"
@@ -52,6 +57,9 @@ export function useShortcut(
               available,
               availableNow: checksAvailability ? () => checkAvailability() : undefined,
               sidebarCollapsed,
+              ...(rightPanelSurface !== undefined && {
+                rightPanel: { surface: rightPanelSurface, open: Boolean(rightPanelOpen) },
+              }),
               target,
               targetLabel,
               unavailableReason,
@@ -66,6 +74,8 @@ export function useShortcut(
       registered,
       role,
       sidebarCollapsed,
+      rightPanelSurface,
+      rightPanelOpen,
       target,
       targetLabel,
       unavailableReason,

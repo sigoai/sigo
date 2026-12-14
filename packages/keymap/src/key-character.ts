@@ -16,6 +16,21 @@ export function macosShiftBracket(
   if (mapped === "]" && key === "}") return "]";
 }
 
+/** macOS Meta+Alt letter chords (such as Cmd+Option+B) deliver an Option-modified glyph like "∫"; confirm against the layout base letter. */
+export function macosMetaAltLetter(
+  mapped: string | undefined,
+  { metaKey, altKey, ctrlKey, shiftKey, key }: TerminalFocusKey,
+): string | undefined {
+  if (!metaKey || !altKey || ctrlKey || shiftKey || mapped === undefined) return;
+  const base = desktopLayoutCharacter(mapped);
+  const delivered = desktopLayoutCharacter(key);
+  if (!base || !delivered || !/^[a-z]$/.test(base)) return;
+  if (delivered === base) return base;
+  // Reject conflicting ASCII letters when the layout changed before refresh, while accepting Option-modified glyphs such as "∫".
+  if (/^[a-z]$/.test(delivered)) return;
+  return base;
+}
+
 // getLayoutMap only reports base keys. Only accept known Shift characters for US and UK number keys here.
 const windowsShiftSymbols: Readonly<Record<string, readonly string[]>> = {
   "1": ["!"],

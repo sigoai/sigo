@@ -2,8 +2,11 @@ import { Lock } from "lucide-react";
 
 import { Button } from "../../ui/index.ts";
 
-export const BOT_SESSION_CARD =
+export const BOT_STATUS_CARD =
   "ring-hairline m-2 ml-3 flex min-h-0 min-w-0 max-w-none flex-1 flex-col overflow-hidden rounded-panel bg-surface-card p-0 shadow-rest ring-line-hair";
+
+export const BOT_SESSION_CARD =
+  "ring-hairline flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-panel bg-surface-card p-0 shadow-rest ring-line-hair";
 
 /**
  * Offline strip rendered directly above the composer when a local Bot's computer is offline (DeskBotChat `env=localOffline`).

@@ -10,7 +10,12 @@ import {
   type ShortcutPress,
 } from "./binding-trigger.ts";
 import { isTerminalEditShortcut, isTerminalFontShortcut } from "./desktop-defaults.ts";
-import { desktopFontCharacter, macosShiftBracket, windowsTabCharacter } from "./key-character.ts";
+import {
+  desktopFontCharacter,
+  macosMetaAltLetter,
+  macosShiftBracket,
+  windowsTabCharacter,
+} from "./key-character.ts";
 import { matchWebShortcut } from "./web-shortcuts.ts";
 
 function windowsTabDigit(binding: Binding, environment: ShortcutBindingEnvironment) {
@@ -47,6 +52,22 @@ function macosTabBracket(
     return macosShiftBracket(environment.layout?.get(press.code), press);
 }
 
+function macosDefaultMetaAltLetter(
+  binding: Binding,
+  environment: ShortcutBindingEnvironment,
+  press: ShortcutPress,
+) {
+  if (
+    environment.host === "desktop" &&
+    environment.platform === "macos" &&
+    binding.origin === "default" &&
+    binding.trigger.kind === "character" &&
+    binding.trigger.modifiers.includes("Meta") &&
+    binding.trigger.modifiers.includes("Alt")
+  )
+    return macosMetaAltLetter(environment.layout?.get(press.code), press);
+}
+
 export function inferredDefault(
   binding: Binding,
   environment: ShortcutBindingEnvironment,
@@ -57,7 +78,8 @@ export function inferredDefault(
     press.key !== binding.trigger.key &&
     (Boolean(windowsTabDigit(binding, environment)) ||
       fontUsesLayout(binding, environment) ||
-      macosTabBracket(binding, environment, press) === binding.trigger.key)
+      macosTabBracket(binding, environment, press) === binding.trigger.key ||
+      macosDefaultMetaAltLetter(binding, environment, press) === binding.trigger.key)
   );
 }
 
@@ -138,6 +160,8 @@ export function matchesBinding(
     ? windowsTabCharacter(press.key, mapped)
     : fontUsesLayout(binding, environment)
       ? desktopFontCharacter(press.key, mapped, press.shiftKey)
-      : (macosTabBracket(binding, environment, press) ?? press.character);
+      : (macosTabBracket(binding, environment, press) ??
+        macosDefaultMetaAltLetter(binding, environment, press) ??
+        press.character);
   return matchesShortcutTrigger(trigger, press, desktopDefault ? (character ?? "") : press.key);
 }

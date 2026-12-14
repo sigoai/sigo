@@ -25,26 +25,26 @@ body{margin:0}
   <!-- Window ground over the DeskShell main area, so its pane cards do not show around the Bot session card (decision 0079) -->
   <div aria-hidden="true" style="position: absolute; top: 0; right: 0; bottom: 0; left: 264px; background: var(--surface-ground)"></div>
 
-  <!-- Main area per decision 0079: the Bot session is an inset card on surface-ground like pane cards and Workspace screens (0070), with the Home panel as a second card beside it; toolbar floats over content (name capsule + round tool buttons); body max width 680; input is a floating capsule (MessageComposer) -->
+  <!-- Main area per decisions 0079 and 0133 (ADR-0071): the Bot conversation sits in an inset surface-card below a 44px surface-ground header aligned to y = 22px; Bot home moves into the flat surface-ground Right rail; one pinned top-right PanelRight anchor stays at fixed window coordinates -->
   <sc-if value="{{showConversation}}" hint-placeholder-val="{{ true }}">
-  <main aria-label="Iris session" style="position: absolute; top: 8px; right: 8px; bottom: 8px; left: 276px; display: flex; gap: 8px">
-    <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: 0 0 0 .5px var(--line-hair), var(--elevation-rest); overflow: hidden;">
-      <header style="height: 52px; flex: none; display: flex; align-items: center; justify-content: center; position: relative; padding: 0 16px">
-        <button type="button" aria-expanded="{{panelOpen}}" aria-controls="bot-home" style="{{pillStyle}}">
-          <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="{{avatarSmall}}" style="fill: var(--fg-bot-1)"></path></svg>
-          <span style="font-weight: 600">Iris</span>
-          <span style="font-size: 12px; font-weight: 400; color: var(--fg-subtle)">{{pillNote}}</span>
-          <!-- Model readiness in the header (decision 0122): quiet while Ready; any other readiness shows one dot and its name -->
-          <sc-if value="{{notReady}}" hint-placeholder-val="{{ false }}">
-            <span role="status" style="display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 500; color: var(--fg-muted)"><span aria-hidden="true" style="{{readyDot}}"></span>{{readinessLabel}}</span>
-          </sc-if>
-        </button>
-        <span style="position: absolute; right: 16px; display: flex; gap: 8px">
-          <button type="button" aria-label="Home" aria-pressed="{{panelOpen}}" aria-controls="bot-home" style="{{toolBtn}}">
-            <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2"></rect><path d="M10 3v10"></path></svg>
-          </button>
-        </span>
-      </header>
+  <div style="position: absolute; top: 0; right: 10px; height: 44px; z-index: 5; display: flex; align-items: center">
+    <button type="button" aria-label="{{rightRailToggleLabel}}" aria-pressed="{{panelOpen}}" aria-controls="bot-home" title="Bot home ⌥⌘B" style="{{rightRailToggleBtn}}">
+      <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2"></rect><path d="M10 3v10"></path></svg>
+    </button>
+  </div>
+  <main aria-label="Iris session" style="{{mainStyle}}">
+    <header style="height: 44px; flex: none; display: flex; align-items: center; justify-content: center; padding: 0 42px">
+      <button type="button" aria-expanded="{{panelOpen}}" aria-controls="bot-home" style="{{pillStyle}}">
+        <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="{{avatarSmall}}" style="fill: var(--fg-bot-1)"></path></svg>
+        <span style="font-weight: 600">Iris</span>
+        <span style="font-size: 12px; font-weight: 400; color: var(--fg-subtle)">{{pillNote}}</span>
+        <!-- Model readiness in the header (decision 0122): quiet while Ready; any other readiness shows one dot and its name -->
+        <sc-if value="{{notReady}}" hint-placeholder-val="{{ false }}">
+          <span role="status" style="display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 500; color: var(--fg-muted)"><span aria-hidden="true" style="{{readyDot}}"></span>{{readinessLabel}}</span>
+        </sc-if>
+      </button>
+    </header>
+    <div style="flex: 1; min-height: 0; display: flex; flex-direction: column; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: 0 0 0 .5px var(--line-hair), var(--elevation-rest); overflow: hidden;">
 
       <div style="flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end">
         <div style="width: 100%; max-width: 720px; margin: 0 auto; box-sizing: border-box; padding: 20px 20px 16px; display: flex; flex-direction: column; gap: 20px; font-size: 15px; line-height: 24px">
@@ -142,46 +142,42 @@ body{margin:0}
         </sc-if>
       </div>
     </div>
+  </main>
 
-    <sc-if value="{{hasPanel}}" hint-placeholder-val="{{ true }}">
-      <!-- Home panel: same floating rounded panel as the sidebar (surface-vibrancy + elevation-sidebar); lists are inset grouped -->
-      <aside id="bot-home" aria-label="Iris home" style="width: 340px; flex: none; display: flex; flex-direction: column; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: 0 0 0 .5px var(--line-hair), var(--elevation-rest); overflow: hidden">
-        <!-- Settings view header (decision 0133): 44px line with Back and the view title; the collapse button stays where Home has it -->
-        <sc-if value="{{isSettings}}" hint-placeholder-val="{{ false }}">
-        <div style="height: 44px; flex: none; box-sizing: border-box; display: flex; align-items: center; gap: 2px; padding: 0 10px">
-          <button type="button" aria-label="Back to home" style="{{backBtn}}">
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 8H3M7.5 3.5 3 8l4.5 4.5"></path></svg>
-          </button>
-          <h2 style="flex: 1; margin: 0; font-size: 13px; line-height: 18px; font-weight: 600">Settings</h2>
-          <button type="button" aria-label="Collapse home" style="{{iconBtn}}">
-            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg>
-          </button>
-        </div>
-        </sc-if>
+  <sc-if value="{{hasPanel}}" hint-placeholder-val="{{ true }}">
+    <!-- Bot home Right rail (ADR-0071, decision 0133): flat full-height rail on surface-ground with a 44px header cleared for the pinned top-right anchor; grouped sections keep rounded-card bg-fill-regular -->
+    <aside id="bot-home" aria-label="Iris home" style="position: absolute; top: 0; right: 0; bottom: 0; width: 340px; box-sizing: border-box; display: flex; flex-direction: column; padding: 0 8px 8px 0; background: transparent; overflow: hidden">
+      <header style="height: 44px; flex: none; display: flex; align-items: center; gap: 2px; padding: 0 32px 0 12px">
         <sc-if value="{{isHome}}" hint-placeholder-val="{{ true }}">
-        <div style="display: flex; justify-content: flex-end; gap: 4px; padding: 10px 10px 0">
-          <button type="button" aria-label="Bot settings" aria-pressed="{{settingsPressed}}" style="{{settingsBtn}}">
+          <h2 style="margin: 0; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--fg)">Home</h2>
+          <span style="flex: 1"></span>
+          <button type="button" aria-label="Bot settings" style="{{railIconBtn}}">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"></path></svg>
           </button>
-          <button type="button" aria-label="Collapse home" style="{{iconBtn}}">
-            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg>
-          </button>
-        </div>
-        <div style="display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 0 20px 16px">
-          <svg width="64" height="64" viewBox="0 0 24 24" aria-hidden="true"><path d="{{avatarLarge}}" style="fill: var(--fg-bot-1)"></path></svg>
-          <h2 style="margin: 2px 0 0; font-size: 20px; line-height: 25px; font-weight: 700">Iris</h2>
-          <span style="font-size: 13px; color: var(--fg-muted)">{{homeStatus}}</span>
-          <sc-if value="{{hasUsageHint}}" hint-placeholder-val="{{ false }}">
-            <span style="font-size: 12px; color: var(--fg-subtle)">12 min of cloud computer left today</span>
-          </sc-if>
-          <div role="tablist" aria-label="Home" style="margin-top: 8px; display: flex; gap: 2px; padding: 2px; border-radius: var(--radius-capsule); background: var(--fill-segment)">
-            <sc-for list="{{tabs}}" as="t" hint-placeholder-count="2">
-              <button type="button" role="tab" aria-selected="{{t.selected}}" style="{{t.style}}">{{t.label}}</button>
-            </sc-for>
-          </div>
-        </div>
         </sc-if>
-        <div style="flex: 1; min-height: 0; overflow: hidden auto; padding: 0 16px 16px; display: flex; flex-direction: column; gap: 18px">
+        <sc-if value="{{isSettings}}" hint-placeholder-val="{{ false }}">
+          <button type="button" aria-label="Back to Home" style="{{backBtn}}">
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 3.5L3 8l4.5 4.5"></path><path d="M3 8h10"></path></svg>
+          </button>
+          <h2 style="margin: 0; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--fg)">Settings</h2>
+        </sc-if>
+      </header>
+      <sc-if value="{{isHome}}" hint-placeholder-val="{{ true }}">
+      <div style="display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 4px 12px 16px 12px">
+        <svg width="64" height="64" viewBox="0 0 24 24" aria-hidden="true"><path d="{{avatarLarge}}" style="fill: var(--fg-bot-1)"></path></svg>
+        <p style="margin: 2px 0 0; font-size: 20px; line-height: 25px; font-weight: 700">Iris</p>
+        <span style="font-size: 13px; color: var(--fg-muted)">{{homeStatus}}</span>
+        <sc-if value="{{hasUsageHint}}" hint-placeholder-val="{{ false }}">
+          <span style="font-size: 12px; color: var(--fg-subtle)">12 min of cloud computer left today</span>
+        </sc-if>
+        <div role="tablist" aria-label="Home" style="margin-top: 8px; display: flex; gap: 2px; padding: 2px; border-radius: var(--radius-capsule); background: var(--fill-segment)">
+          <sc-for list="{{tabs}}" as="t" hint-placeholder-count="2">
+            <button type="button" role="tab" aria-selected="{{t.selected}}" style="{{t.style}}">{{t.label}}</button>
+          </sc-for>
+        </div>
+      </div>
+      </sc-if>
+      <div style="flex: 1; min-height: 0; overflow: hidden; padding: 4px 4px 8px 12px; display: flex; flex-direction: column; gap: 18px">
           <!-- Bot settings (decisions 0132, 0134; redesigned 2026-12-14). One pattern for every section: a 13px semibold label (quiet text action on its right when the group has rows), an optional one-line 12px description, then a surface-group group with 12px inset dividers. Rows are 44px minimum: label 13px fg, optional 12px fg-subtle line, the control on the right (Switch for on/off, value menu for a choice, chevron for a detail, text button for an action). Order follows how often people change things; rarely changed items sit under Advanced. Pause and Delete live in the identity row's More menu. The view scrolls; the board shows its top -->
           <sc-if value="{{isSettings}}" hint-placeholder-val="{{ false }}">
           <div style="flex: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; padding-top: 2px">
@@ -351,7 +347,7 @@ body{margin:0}
               </a>
             </div>
           </sc-if>
-          <sc-if value="{{isLibrary}}" hint-placeholder-val="{{ false }}">
+          <sc-if value="{{isMaterials}}" hint-placeholder-val="{{ false }}">
             <section aria-label="Delivery evidence" style="display: flex; flex-direction: column; gap: 6px">
               <h3 style="{{groupHead}}">Delivery evidence</h3>
               <div style="{{groupBox}}">
@@ -385,10 +381,9 @@ body{margin:0}
               </div>
             </section>
           </sc-if>
-        </div>
-      </aside>
-    </sc-if>
-  </main>
+      </div>
+    </aside>
+  </sc-if>
   </sc-if>
   <sc-if value="{{hasFailure}}" hint-placeholder-val="{{ false }}">
     <main aria-label="{{failureTitle}}" style="position: absolute; top: 8px; right: 8px; bottom: 8px; left: 276px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 32px; text-align: center; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: 0 0 0 .5px var(--line-hair), var(--elevation-rest)">
@@ -404,7 +399,7 @@ body{margin:0}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"panel":{"editor":"enum","options":["closed","tasks","library","settings"],"default":"closed"},"env":{"editor":"enum","options":["online","localOffline","quotaExhausted"],"default":"online"},"model":{"editor":"enum","options":["ready","keyReady","noModel","notFound","signIn","limitReached","keyRejected"],"default":"ready"},"turn":{"editor":"enum","options":["normal","modelError","interrupted"],"default":"normal"},"failure":{"editor":"enum","options":["none","incompatible","invalid","missing","offline","connection"],"default":"none"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"panel":{"editor":"enum","options":["closed","tasks","materials","settings"],"default":"closed"},"env":{"editor":"enum","options":["online","localOffline","quotaExhausted"],"default":"online"},"model":{"editor":"enum","options":["ready","keyReady","noModel","notFound","signIn","limitReached","keyRejected"],"default":"ready"},"turn":{"editor":"enum","options":["normal","modelError","interrupted"],"default":"normal"},"failure":{"editor":"enum","options":["none","incompatible","invalid","missing","offline","connection"],"default":"none"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -498,6 +493,8 @@ class Component extends DCLogic {
     const homeStatus = env === 'localOffline' ? 'MacBook offline · 2 events queued'
       : env === 'quotaExhausted' ? 'Paused · cloud time used up today'
       : '1 task in progress · cloud computer';
+    const railIconBtn = 'flex: none; width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--fg-muted);';
+    const railIconBtnOn = 'flex: none; width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-inner); background: var(--fill-selected); color: var(--fg);';
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
       failureTitle: failureCopy[0], failureDescription: failureCopy[1], canRetry: failure !== 'missing',
@@ -507,19 +504,20 @@ class Component extends DCLogic {
       shellBots: env === 'online' ? 'populated' : env,
       avatarSmall: botDots(1), avatarLarge: botDots(1, 11),
       panelOpen: open ? 'true' : 'false', hasPanel: open,
+      mainStyle: 'position: absolute; top: 0; bottom: 0; left: 264px; right: ' + (open ? '340px' : '0px') + '; box-sizing: border-box; display: flex; flex-direction: column; padding: 0 6px 6px 6px;',
+      rightRailToggleLabel: open ? 'Hide Bot home' : 'Show Bot home',
+      rightRailToggleBtn: open ? railIconBtnOn : railIconBtn,
+      railIconBtn,
+      backBtn: 'flex: none; width: 28px; height: 28px; margin-left: -6px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--fg-muted);',
       pillNote: env === 'localOffline' ? 'Local · offline' : env === 'quotaExhausted' ? 'Cloud computer · paused' : 'Cloud computer',
-      pillStyle: 'height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 14px 0 8px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 14px; color: var(--fg); background: var(--surface-float); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair);',
-      toolBtn: 'width: 34px; height: 34px; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); color: ' + (open ? 'var(--fg)' : 'var(--fg-muted)') + '; background: ' + (open ? 'var(--fill-strong)' : 'var(--surface-float)') + '; box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair);',
+      pillStyle: 'height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 14px 0 8px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 14px; color: var(--fg); background: var(--surface-float); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair);',
       roundBtn: 'width: 36px; height: 36px; flex: none; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-muted);',
-      iconBtn: 'width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-subtle);',
       groupHead: 'margin: 0; padding: 0 4px; font-size: 13px; line-height: 18px; font-weight: 700;',
       groupBox: 'border-radius: var(--radius-card); background: var(--surface-group); box-shadow: var(--elevation-rest); overflow: hidden;',
       isOffline: env === 'localOffline', isLocked: env === 'quotaExhausted', hasInput: env !== 'quotaExhausted',
       homeStatus, hasUsageHint: env === 'online',
-      tabs: [tab('tasks', 'Tasks'), tab('library', 'Library')],
-      isTasks: panel === 'tasks', isLibrary: panel === 'library', isSettings: settings, isHome: !settings,
-      settingsPressed: settings ? 'true' : 'false',
-      settingsBtn: 'width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: ' + (settings ? 'var(--fill-strong)' : 'transparent') + '; color: ' + (settings ? 'var(--fg)' : 'var(--fg-subtle)') + ';',
+      tabs: [tab('tasks', 'Tasks'), tab('materials', 'Materials')],
+      isTasks: panel === 'tasks', isMaterials: panel === 'materials', isSettings: settings, isHome: !settings,
       notReady: !ready, readinessLabel: readinessLabels[model], readyDot: dotStyle(model),
       hasFix: !ready && env !== 'quotaExhausted', fix,
       sendDisabled: ready ? 'false' : 'true',

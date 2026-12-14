@@ -111,8 +111,8 @@ test.describe("Bot tasks, Runs, Guardrails, Decision cards, Inbox & Queue (SIGO-
       await homePanelA.getByRole("button", { name: "Bot settings" }).click();
       await homePanelA.locator('[data-slot="bot-guardrails-toggle"]').click();
       await expect(homePanelA.locator('[data-slot="bot-guardrail-row"]')).toHaveCount(3);
-      await homePanelA.getByRole("button", { name: "Back to home" }).click();
-      await homePanelA.getByRole("button", { name: "Collapse home" }).click();
+      await homePanelA.getByRole("button", { name: "Back to Home" }).click();
+      await pageA.getByRole("button", { name: "Hide Bot home" }).click();
 
       // 2. Launch BotTask #1 in real isolated herdr-core emitting:
       //    (a) routine question -> auto-answered via DelegatedAnswer
@@ -222,7 +222,7 @@ test.describe("Bot tasks, Runs, Guardrails, Decision cards, Inbox & Queue (SIGO-
       await homePanelA.getByRole("tab", { name: "Tasks" }).click();
       await expect(homePanelA.locator('[data-slot="bot-home-task-row"]')).toHaveCount(1);
       await capturePair(pageA, "DeskBotChat__panel-tasks");
-      await homePanelA.getByRole("button", { name: "Collapse home" }).click();
+      await pageA.getByRole("button", { name: "Hide Bot home" }).click();
 
       // Verify Guardrail NEVER approves on bare Enter!
       const approveBtnA = guardrailCardA.locator('[data-slot="decision-approve-button"]');

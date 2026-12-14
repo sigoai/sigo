@@ -5222,7 +5222,7 @@
       "board": "DeskBotChat",
       "state": {
         "platform": "desktop",
-        "panel": "closed|tasks|library",
+        "panel": "closed|tasks|materials",
         "env": "online",
         "model": "ready",
         "turn": "normal",
@@ -5250,13 +5250,6 @@
           "what": "The active turn has a live activity row above its reply. The settled disclosure reads 'Worked for 6m' for a six-minute turn",
           "reason": "Decision 0125 specifies the live disclosure and duration copy. The board shows only the settled disclosure and uses 'Worked 6m'.",
           "ticket": "SIGO-674"
-        }
-      ],
-      "legacyDeviations": [
-        {
-          "what": "Right-hand Bot home panel labels the second tab 'Materials' (per Decision 0051) instead of 'Library'",
-          "reason": "Decision 0051 specifies 'Materials' as the canonical tab name for Delivery evidence, SOUL.md, and MEMORY.md",
-          "ticket": "SIGO-373"
         }
       ]
     },
@@ -5310,13 +5303,6 @@
           "what": "The active turn has a live activity row above its reply. The settled disclosure reads 'Worked for 6m' for a six-minute turn",
           "reason": "Decision 0125 specifies the live disclosure and duration copy. The board shows only the settled disclosure and uses 'Worked 6m'.",
           "ticket": "SIGO-674"
-        }
-      ],
-      "legacyDeviations": [
-        {
-          "what": "Right-hand Bot home panel labels the second tab 'Materials' (per Decision 0051) instead of 'Library'",
-          "reason": "Decision 0051 specifies 'Materials' as the canonical tab name for Delivery evidence, SOUL.md, and MEMORY.md",
-          "ticket": "SIGO-373"
         }
       ]
     },

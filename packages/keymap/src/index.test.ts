@@ -232,6 +232,58 @@ describe("桌面默认解析", () => {
       resolveDesktopShortcut({ ...ctrlBackquote, character: "`" }, "linux", ["toggle-scratch"]),
     ).toBe("toggle-scratch");
   });
+
+  test("toggle-right-panel defaults to Meta+Alt+b on Apple and Ctrl+Alt+b on non-Apple across Web and Desktop", () => {
+    const macChar = { ...press("KeyB", { metaKey: true, altKey: true }), key: "b" };
+    // macOS Option+Cmd+B delivers the Option-modified symbol "∫" on US QWERTY layouts.
+    const macOptionGlyph = { ...press("KeyB", { metaKey: true, altKey: true }), key: "∫" };
+    const pc = { ...press("KeyB", { ctrlKey: true, altKey: true }), key: "b" };
+
+    expect(isShortcutId("toggle-right-panel")).toBe(true);
+    expect(desktopShortcutLabel("toggle-right-panel", "macos")).toBe("⌥⌘B");
+    expect(desktopShortcutLabel("toggle-right-panel", "windows")).toBe("Ctrl+Alt+B");
+    expect(desktopShortcutLabel("toggle-right-panel", "linux")).toBe("Ctrl+Alt+B");
+    expect(webShortcutChord("toggle-right-panel", true)).toBe("Meta+Alt+KeyB");
+    expect(webShortcutChord("toggle-right-panel", false)).toBe("Ctrl+Alt+KeyB");
+
+    expect(matchWebShortcut(macChar, true)).toBe("toggle-right-panel");
+    expect(matchWebShortcut(macOptionGlyph, true)).toBe("toggle-right-panel");
+    expect(matchWebShortcut(macOptionGlyph, true, "b")).toBe("toggle-right-panel");
+    expect(
+      matchWebShortcut({ ...press("KeyN", { metaKey: true, altKey: true }), key: "∫" }, true, "b"),
+    ).toBe("toggle-right-panel");
+    expect(matchWebShortcut({ ...macOptionGlyph, key: "и" }, true, "и")).toBeUndefined();
+    expect(matchWebShortcut({ ...macOptionGlyph, key: "и" }, true)).toBeUndefined();
+    expect(matchWebShortcut({ ...macChar, key: "a" }, true, "b")).toBeUndefined();
+    expect(matchWebShortcut({ ...macChar, shiftKey: true }, true)).toBeUndefined();
+
+    expect(matchWebShortcut(pc, false)).toBe("toggle-right-panel");
+    expect(matchWebShortcut({ ...pc, key: "B" }, false, "b")).toBe("toggle-right-panel");
+    expect(matchWebShortcut(pc, false, "a")).toBeUndefined();
+    expect(matchWebShortcut({ ...pc, shiftKey: true }, false)).toBeUndefined();
+    expect(matchWebShortcut({ ...pc, key: "Ð" }, false)).toBeUndefined();
+
+    expect(isWebHostKey(macOptionGlyph, true, { browser: "chromium", platform: "macos" })).toBe(
+      false,
+    );
+    expect(isWebHostKey(macOptionGlyph, true, { browser: "firefox", platform: "macos" })).toBe(
+      false,
+    );
+    expect(isWebHostKey(pc, false, { browser: "chromium", platform: "windows" })).toBe(false);
+    expect(isWebHostKey(pc, false, { browser: "firefox", platform: "linux" })).toBe(false);
+
+    expect(
+      resolveDesktopShortcut({ ...macOptionGlyph, character: "b" }, "macos", [
+        "toggle-right-panel",
+      ]),
+    ).toBe("toggle-right-panel");
+    expect(
+      resolveDesktopShortcut({ ...pc, character: "b" }, "windows", ["toggle-right-panel"]),
+    ).toBe("toggle-right-panel");
+    expect(resolveDesktopShortcut({ ...pc, character: "b" }, "linux", ["toggle-right-panel"])).toBe(
+      "toggle-right-panel",
+    );
+  });
 });
 
 describe("binding layer only (ADR-0065, SIGO-737)", () => {

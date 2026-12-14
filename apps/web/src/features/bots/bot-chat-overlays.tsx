@@ -2,7 +2,6 @@ import type {
   BotDecisionCardView,
   BotDeliveryProof,
   BotDocument,
-  BotDocumentKind,
   BotModelReadiness,
   BotSummary,
   BotTask,
@@ -18,6 +17,8 @@ import {
 import { TriggersAndAutomationsSection } from "../routines/triggers-and-automations-section.tsx";
 import { AddProviderDialog } from "./add-provider/index.ts";
 import { BotHomePanel } from "./bot-home-panel.tsx";
+import { BotHomeRightRailPortal } from "./bot-home-right-rail-portal.tsx";
+import type { SaveBotDocumentFn } from "./bot-materials-section.tsx";
 import { BotMigrationDialog } from "./bot-migration-dialog.tsx";
 import { BotProofDiffDialog, BotProofMediaDialog } from "./bot-proof-viewers.tsx";
 import { useModelAccessOverview } from "./model-access-api.ts";
@@ -25,6 +26,8 @@ import type { BotChatDiffViewer, BotChatMediaViewer } from "./use-bot-proof-view
 
 interface BotChatHomeProps {
   readonly open: boolean;
+  readonly insideDeskShell: boolean;
+  readonly shouldMountPanel: boolean;
   readonly settingsOpen: boolean;
   readonly environmentId: string;
   readonly bot: BotSummary;
@@ -40,13 +43,12 @@ interface BotChatHomeProps {
   readonly updatingBot: boolean;
   readonly updatingPolicy: boolean;
   readonly deletingBot: boolean;
-  readonly onClose: () => void;
   readonly onSettingsOpenChange: (open: boolean) => void;
   readonly onSelectTask: (taskId: string) => void;
   readonly onOpenProofDiff: (proof: BotDeliveryProof) => void;
   readonly onOpenProofMedia: (proof: BotDeliveryProof) => void;
   readonly onOpenProofPreview: (proof: BotDeliveryProof) => void;
-  readonly onSaveDocument: (kind: BotDocumentKind, content: string) => Promise<void>;
+  readonly onSaveDocument: SaveBotDocumentFn;
   readonly onTogglePause: () => void;
   readonly onUpdateAutonomy: (level: BotSummary["autonomyLevel"]) => void;
   readonly onDelete: () => void;
@@ -56,6 +58,8 @@ interface BotChatHomeProps {
 
 export function BotChatHome({
   open,
+  insideDeskShell,
+  shouldMountPanel,
   settingsOpen,
   environmentId,
   bot,
@@ -71,7 +75,6 @@ export function BotChatHome({
   updatingBot,
   updatingPolicy,
   deletingBot,
-  onClose,
   onSettingsOpenChange,
   onSelectTask,
   onOpenProofDiff,
@@ -83,50 +86,54 @@ export function BotChatHome({
   onDelete,
   onOpenMigration,
 }: BotChatHomeProps) {
-  if (!open) return null;
   return (
-    <BotHomePanel
-      modelReadiness={modelReadiness}
-      environmentId={environmentId}
-      bot={bot}
-      tasks={tasks}
-      decisionCards={decisionCards}
-      proofs={proofs}
-      documents={documents}
-      savingDocument={savingDocument}
-      updatingBot={updatingBot}
-      updatingPolicy={updatingPolicy}
-      deletingBot={deletingBot}
-      onClose={onClose}
-      settingsOpen={settingsOpen}
-      onSettingsOpenChange={onSettingsOpenChange}
-      onSelectTask={onSelectTask}
-      onOpenProofDiff={onOpenProofDiff}
-      onOpenProofMedia={onOpenProofMedia}
-      onOpenProofPreview={onOpenProofPreview}
-      onSaveDocument={onSaveDocument}
-      onTogglePause={onTogglePause}
-      onUpdateAutonomy={onUpdateAutonomy}
-      onDelete={onDelete}
-      onOpenMigration={onOpenMigration}
-      cloudUsage={cloudUsage}
-      offlineInfo={offlineInfo}
-      triggersAndAutomationsSlot={
-        canReadLive && (
-          <TriggersAndAutomationsSection
-            environmentId={environmentId}
-            botId={bot.id}
-            botName={bot.name}
-          />
-        )
-      }
-      connectedServicesSlot={
-        canReadLive && <ConnectedServicesSection environmentId={environmentId} botId={bot.id} />
-      }
-      remoteMcpServersSlot={
-        canReadLive && <RemoteMcpServerRows environmentId={environmentId} botId={bot.id} />
-      }
-    />
+    <BotHomeRightRailPortal open={open} insideDeskShell={insideDeskShell}>
+      {shouldMountPanel ? (
+        <BotHomePanel
+          key={bot.id}
+          open={open}
+          modelReadiness={modelReadiness}
+          environmentId={environmentId}
+          bot={bot}
+          tasks={tasks}
+          decisionCards={decisionCards}
+          proofs={proofs}
+          documents={documents}
+          savingDocument={savingDocument}
+          updatingBot={updatingBot}
+          updatingPolicy={updatingPolicy}
+          deletingBot={deletingBot}
+          settingsOpen={settingsOpen}
+          onSettingsOpenChange={onSettingsOpenChange}
+          onSelectTask={onSelectTask}
+          onOpenProofDiff={onOpenProofDiff}
+          onOpenProofMedia={onOpenProofMedia}
+          onOpenProofPreview={onOpenProofPreview}
+          onSaveDocument={onSaveDocument}
+          onTogglePause={onTogglePause}
+          onUpdateAutonomy={onUpdateAutonomy}
+          onDelete={onDelete}
+          onOpenMigration={onOpenMigration}
+          cloudUsage={cloudUsage}
+          offlineInfo={offlineInfo}
+          triggersAndAutomationsSlot={
+            canReadLive && (
+              <TriggersAndAutomationsSection
+                environmentId={environmentId}
+                botId={bot.id}
+                botName={bot.name}
+              />
+            )
+          }
+          connectedServicesSlot={
+            canReadLive && <ConnectedServicesSection environmentId={environmentId} botId={bot.id} />
+          }
+          remoteMcpServersSlot={
+            canReadLive && <RemoteMcpServerRows environmentId={environmentId} botId={bot.id} />
+          }
+        />
+      ) : null}
+    </BotHomeRightRailPortal>
   );
 }
 

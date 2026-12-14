@@ -10,7 +10,7 @@ import {
 } from "@sigo/bots/contract";
 import type { CloudUsageSummary } from "@sigo/cloud-environments/contract";
 import { remainingQuotaPercent } from "@sigo/cloud-environments/headless";
-import { ArrowLeft, Settings, X } from "lucide-react";
+import { ArrowLeft, Settings } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import {
@@ -36,14 +36,11 @@ type HomeTab = "tasks" | "materials";
 const EMPTY_DECISION_CARDS: readonly BotDecisionCardView[] = [];
 const EMPTY_PROOFS: readonly BotDeliveryProof[] = [];
 
-const HEADER_BUTTON_CLASS =
-  "grid size-row-dense cursor-pointer place-items-center rounded-capsule border-0 bg-transparent transition-colors outline-none hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus";
-
 /**
- * Collapsible right-hand Bot home panel (DeskBotChat board, Decision 0051).
- * Hosts the grouped Tasks tab (`Needs you`, `In progress`, `Planned`, folded `Done N`),
- * Materials tab (viewing and editing SOUL.md & MEMORY.md), and the Bot settings view
- * (`BotSettingsView`; pause/resume and delete with confirmation live in its More menu).
+ * Flat right-rail Bot home panel (DeskBotChat board, ADR-0071, Decisions 0051 & 0133).
+ * Hosts the 44px contextual header (Home / Settings / Document editor), grouped Tasks tab
+ * (`Needs you`, `In progress`, `Planned`, folded `Done N`), Materials tab (viewing and editing
+ * SOUL.md & MEMORY.md), and Bot settings (model, routines, connectors, autonomy, guardrails, lifecycle).
  */
 export function BotHomePanel({
   environmentId,
@@ -56,7 +53,7 @@ export function BotHomePanel({
   updatingBot,
   updatingPolicy,
   deletingBot,
-  onClose,
+  open = true,
   onSelectTask,
   onOpenProofDiff,
   onOpenProofMedia,
@@ -88,7 +85,8 @@ export function BotHomePanel({
   updatingBot: boolean;
   updatingPolicy: boolean;
   deletingBot: boolean;
-  onClose: () => void;
+  /** Whether the hosting DeskShell right rail is currently open; sets `aria-hidden` while hibernated. */
+  open?: boolean | undefined;
   onSelectTask: (taskId: string) => void;
   onOpenProofDiff?: (proof: BotDeliveryProof) => void;
   onOpenProofMedia?: (proof: BotDeliveryProof) => void;
@@ -165,112 +163,127 @@ export function BotHomePanel({
 
   return (
     <aside
-      id="bot-home"
       data-slot="bot-home-panel"
       aria-label={`${bot.name} home`}
-      className="ring-hairline m-2 ml-0 flex w-85 flex-none flex-col overflow-hidden rounded-panel bg-surface-card shadow-rest ring-line-hair"
+      aria-hidden={!open || undefined}
+      className="workbench-right-rail-surface"
     >
-      {settingsOpen ? (
-        <div className="flex h-row-comfy flex-none items-center gap-0.5 px-2.5">
-          <button
-            type="button"
-            aria-label="Back to home"
-            onClick={() => setSettingsOpen(false)}
-            className={cn(HEADER_BUTTON_CLASS, "text-fg-muted")}
-          >
-            <ArrowLeft aria-hidden="true" className="size-4" />
-          </button>
-          <h2 className="m-0 flex-1 text-body font-semibold text-fg">Settings</h2>
-          <button
-            type="button"
-            aria-label="Collapse home"
-            onClick={onClose}
-            className={cn(HEADER_BUTTON_CLASS, "text-fg-subtle")}
-          >
-            <X aria-hidden="true" className="size-3.5" />
-          </button>
-        </div>
-      ) : (
-        <>
-          <div className="flex items-center justify-end gap-1 px-2.5 pt-2.5">
+      <header data-slot="bot-home-header" className="bot-home-rail-header">
+        {settingsOpen ? (
+          <>
+            <button
+              type="button"
+              aria-label="Back to Home"
+              onClick={() => {
+                setEditingKind(null);
+                setSettingsOpen(false);
+              }}
+              className="right-rail-icon-btn -ml-1.5"
+            >
+              <ArrowLeft aria-hidden="true" className="size-4" />
+            </button>
+            <h2 className="right-rail-title">Settings</h2>
+          </>
+        ) : activeDocument ? (
+          <>
+            <button
+              type="button"
+              aria-label="Back to Materials"
+              onClick={() => setEditingKind(null)}
+              className="right-rail-icon-btn -ml-1.5"
+            >
+              <ArrowLeft aria-hidden="true" className="size-4" />
+            </button>
+            <h2 className="m-0 min-w-0 flex-1 truncate font-mono text-body font-semibold text-fg">
+              {activeDocument.fileName}
+            </h2>
+            <Button
+              type="button"
+              size="small"
+              variant="primary"
+              disabled={savingDocument || draft === activeDocument.content}
+              onClick={() => void saveEditor()}
+              className="mr-1 h-7 px-3"
+            >
+              {savingDocument ? "Saving…" : "Save"}
+            </Button>
+          </>
+        ) : (
+          <>
+            <h2 className="right-rail-title">Home</h2>
+            <span className="right-rail-spacer" />
             <button
               type="button"
               aria-label="Bot settings"
-              aria-pressed={false}
               onClick={() => {
                 setEditingKind(null);
                 setSettingsOpen(true);
               }}
-              className={cn(HEADER_BUTTON_CLASS, "text-fg-subtle")}
+              className="right-rail-icon-btn"
             >
               <Settings aria-hidden="true" className="size-4" />
             </button>
-            <button
-              type="button"
-              aria-label="Collapse home"
-              onClick={onClose}
-              className={cn(HEADER_BUTTON_CLASS, "text-fg-subtle")}
-            >
-              <X aria-hidden="true" className="size-3.5" />
-            </button>
-          </div>
+          </>
+        )}
+      </header>
 
-          {/* Bot identity header */}
-          <div className="flex flex-col items-center gap-1.5 px-5 pb-4">
-            <BotAvatar
-              seed={bot.avatar.seed}
-              tone={bot.avatar.tone}
-              size="lg"
-              muted={isPaused || Boolean(offlineInfo)}
-            />
-            <h2 className="m-0 mt-0.5 text-title font-bold text-fg">{bot.name}</h2>
-            <span data-slot="bot-home-status" className="text-body text-fg-muted">
-              {statusLine}
+      {/* Bot identity header: shown only on default Home view (Tasks / Materials) per Decision 0133 */}
+      {!settingsOpen && !activeDocument && (
+        <div
+          data-slot="bot-home-identity"
+          className="flex flex-none flex-col items-center gap-1.5 px-3 pt-1 pb-4"
+        >
+          <BotAvatar
+            seed={bot.avatar.seed}
+            tone={bot.avatar.tone}
+            size="lg"
+            muted={isPaused || Boolean(offlineInfo)}
+          />
+          <p className="m-0 mt-0.5 text-title font-bold text-fg">{bot.name}</p>
+          <span data-slot="bot-home-status" className="text-body text-fg-muted">
+            {statusLine}
+          </span>
+          {showWarning80 && (
+            <span data-slot="bot-home-quota-notice" className="text-label text-fg-subtle">
+              {remainingPct}% cloud time left today
             </span>
-            {showWarning80 && (
-              <span data-slot="bot-home-quota-notice" className="text-label text-fg-subtle">
-                {remainingPct}% cloud time left today
-              </span>
-            )}
+          )}
 
-            {!editingKind && (
-              <div
-                role="tablist"
-                aria-label="Home"
-                className="mt-2 flex gap-0.5 rounded-capsule bg-fill-segment p-0.5"
-              >
-                {(
-                  [
-                    { id: "tasks", label: "Tasks" },
-                    { id: "materials", label: "Materials" },
-                  ] as const
-                ).map((item) => {
-                  const selected = tab === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={selected}
-                      onClick={() => setTab(item.id)}
-                      className={cn(
-                        "h-7 cursor-pointer rounded-capsule border-0 px-4 text-body transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-focus",
-                        selected
-                          ? "bg-fill-segment-on font-semibold text-fg"
-                          : "bg-transparent font-normal text-fg-muted hover:text-fg",
-                      )}
-                    >
-                      {item.label}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+          <div
+            role="tablist"
+            aria-label="Home"
+            className="mt-2 flex gap-0.5 rounded-capsule bg-fill-segment p-0.5"
+          >
+            {(
+              [
+                { id: "tasks", label: "Tasks" },
+                { id: "materials", label: "Materials" },
+              ] as const
+            ).map((item) => {
+              const selected = tab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => setTab(item.id)}
+                  className={cn(
+                    "h-7 cursor-pointer rounded-capsule border-0 px-4 text-body transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-focus",
+                    selected
+                      ? "bg-fill-segment-on font-semibold text-fg"
+                      : "bg-transparent font-normal text-fg-muted hover:text-fg",
+                  )}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
           </div>
-        </>
+        </div>
       )}
 
-      <div className="flex min-h-0 flex-1 flex-col gap-4.5 overflow-auto px-4 pb-4">
+      <div className="flex min-h-0 flex-1 flex-col gap-4.5 overflow-auto pt-1 pr-1 pb-2 pl-3">
         {settingsOpen ? (
           <BotSettingsView
             environmentId={environmentId}
@@ -291,30 +304,8 @@ export function BotHomePanel({
         ) : activeDocument ? (
           <section
             aria-label={`Edit ${activeDocument.fileName}`}
-            className="flex min-h-0 flex-1 flex-col gap-3"
+            className="flex min-h-0 flex-1 flex-col"
           >
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                aria-label="Back to Materials"
-                onClick={() => setEditingKind(null)}
-                className="grid size-7 cursor-pointer place-items-center rounded-capsule border-0 bg-fill-regular text-fg-muted transition-colors outline-none hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
-              >
-                <ArrowLeft aria-hidden="true" className="size-3.5" />
-              </button>
-              <h3 className="m-0 flex-1 font-mono text-body font-semibold text-fg">
-                {activeDocument.fileName}
-              </h3>
-              <Button
-                type="button"
-                size="small"
-                variant="primary"
-                disabled={savingDocument || draft === activeDocument.content}
-                onClick={() => void saveEditor()}
-              >
-                {savingDocument ? "Saving…" : "Save"}
-              </Button>
-            </div>
             <label className="flex min-h-0 flex-1 flex-col">
               <span className="sr-only">{activeDocument.fileName} contents</span>
               <textarea

@@ -147,6 +147,13 @@ test.describe("Bots (SIGO-370)", () => {
         await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(
           kind === "missing" ? 0 : 1,
         );
+        // Failed / missing Bot hides the contextual right rail and persistent top-right anchor.
+        await expect(page.locator(".workbench-shell")).toHaveAttribute(
+          "data-right-rail-profile",
+          "none",
+        );
+        await expect(page.locator(".workbench-shell")).not.toHaveAttribute("data-right-rail");
+        await expect(page.locator("[data-right-rail-toggle]")).toHaveCount(0);
         if (process.env.SIGO_DESIGN_SHOTS) {
           for (const theme of ["dark", "light"] as const) {
             await setTheme(page, theme);
@@ -166,6 +173,11 @@ test.describe("Bots (SIGO-370)", () => {
       failure = "none";
       await page.getByRole("button", { name: "Try again" }).click();
       await expect(page.getByRole("main", { name: "Iris session" })).toBeVisible();
+      await expect(page.locator(".workbench-shell")).toHaveAttribute(
+        "data-right-rail-profile",
+        "bot-home",
+      );
+      await expect(page.getByRole("button", { name: "Show Bot home" })).toBeVisible();
     } finally {
       await context.close();
       await localEnv?.dispose();
@@ -348,7 +360,7 @@ test.describe("Bots (SIGO-370)", () => {
       const initialHomePanel = pageA.locator('[data-slot="bot-home-panel"]');
       await expect(initialHomePanel).toBeVisible();
       await expect(initialHomePanel.locator('[data-slot="bot-guardrails-toggle"]')).toBeVisible();
-      await initialHomePanel.getByRole("button", { name: "Collapse home" }).click();
+      await pageA.getByRole("button", { name: "Hide Bot home" }).click();
       await expect(initialHomePanel).toBeHidden();
 
       // Clicking a starter sends it as the first user message and hides starters permanently (including after reload).
@@ -468,7 +480,7 @@ test.describe("Bots (SIGO-370)", () => {
       await expect(botRowB).toHaveAttribute("data-unread", "false", { timeout: 15_000 });
 
       // 7. Pause Bot: currently open paused Bot stays visible; navigating away folds it into "Paused 1".
-      await pageA.locator('[data-slot="bot-header-capsule"]').click();
+      // Bot home open state persists across Space <-> Bot navigation via sigo:bot-home-rail-open.
       await expect(homePanel).toBeVisible();
       await homePanel.getByRole("button", { name: "Bot settings" }).click();
       await homePanel.getByRole("button", { name: /^More actions for / }).click();
@@ -503,7 +515,6 @@ test.describe("Bots (SIGO-370)", () => {
       await expect(sidebarA.getByText("Bots", { exact: true })).toBeVisible();
 
       // 9. Delete Bot via confirmation dialog -> removes Bot from sidebar, redirects to workbench, and deletes files on disk.
-      await pageA.locator('[data-slot="bot-header-capsule"]').click();
       await expect(homePanel).toBeVisible();
       await homePanel.getByRole("button", { name: "Bot settings" }).click();
       await homePanel.getByRole("button", { name: /^More actions for / }).click();
@@ -633,9 +644,8 @@ test.describe("Bot Materials import (SIGO-644)", () => {
       expect(readFileSync(join(botDir, "SOUL.md"), "utf8")).toBe(editedSoul);
       expect(readFileSync(join(botDir, "MEMORY.md"), "utf8")).toBe(memoryContent);
 
-      // Reload confirms imported Materials persist cleanly.
+      // Reload confirms imported Materials and Bot home open state persist cleanly.
       await page.reload({ waitUntil: "domcontentloaded" });
-      await page.locator('[data-slot="bot-header-capsule"]').click();
       await expect(homePanel).toBeVisible();
       await homePanel.locator('[data-slot="bot-material-row"][data-doc-kind="memory"]').click();
       await expect(homePanel.locator('[data-slot="bot-document-editor"]')).toHaveValue(

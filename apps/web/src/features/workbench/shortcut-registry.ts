@@ -1,4 +1,4 @@
-import { runCommand } from "@sigo/commands";
+import { runCommand, type RightPanelSurface } from "@sigo/commands";
 import type { ShortcutId } from "@sigo/keymap";
 import { createStore } from "@sigo/state";
 
@@ -26,6 +26,7 @@ export interface RegisteredShortcut {
   available: boolean;
   availableNow: (() => boolean) | undefined;
   sidebarCollapsed: boolean;
+  rightPanel?: { readonly surface: RightPanelSurface; readonly open: boolean } | undefined;
   target: string | undefined;
   targetLabel?: string | undefined;
   unavailableReason?: string | undefined;

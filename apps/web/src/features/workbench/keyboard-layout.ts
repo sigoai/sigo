@@ -1,4 +1,9 @@
-import { desktopLayoutCharacter, macosShiftBracket, type DesktopPlatform } from "@sigo/keymap";
+import {
+  desktopLayoutCharacter,
+  macosMetaAltLetter,
+  macosShiftBracket,
+  type DesktopPlatform,
+} from "@sigo/keymap";
 import { createStore } from "@sigo/state";
 
 function keyboardLayoutSource() {
@@ -123,6 +128,8 @@ export function semanticCharacter(
   const base = mapped === undefined ? undefined : desktopLayoutCharacter(mapped);
   const delivered = desktopLayoutCharacter(event.key);
   if (base === undefined || delivered === undefined) return undefined;
+  const metaAltLetter = platform === "macos" ? macosMetaAltLetter(base, event) : undefined;
+  if (metaAltLetter) return metaAltLetter;
   if (/^\p{Letter}$/u.test(base) || /^\p{Letter}$/u.test(delivered))
     return base === delivered ? base : undefined;
   const bracket = platform === "macos" ? macosShiftBracket(base, event) : undefined;

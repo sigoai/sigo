@@ -3,7 +3,7 @@
 # Desktop · Bot session (DeskBotChat)
 
 - Source: [DeskBotChat.dc.html](../DeskBotChat.dc.html)
-- Source hash: `sha256:7bb3c5584d967913`
+- Source hash: `sha256:b111614cb9908af0`
 - Page title: Desktop · Bot session
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | desktop / web | "desktop" |
-| `panel` | enum | closed / tasks / library / settings | "closed" |
+| `panel` | enum | closed / tasks / materials / settings | "closed" |
 | `env` | enum | online / localOffline / quotaExhausted | "online" |
 | `model` | enum | ready / keyReady / noModel / notFound / signIn / limitReached / keyRejected | "ready" |
 | `turn` | enum | normal / modelError / interrupted | "normal" |
@@ -30,7 +30,7 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desktop, panel=closed, failure=incompatible / invalid / missing / connection | desktop | implemented | 0 |
 | platform=desktop, panel=closed, failure=offline | desktop | implemented | 0 |
 | platform=web, panel=closed, failure=incompatible / invalid / missing / offline / connection | web | implemented | 0 |
-| platform=desktop, panel=closed / tasks / library, env=online, model=ready, turn=normal, failure=none | desktop | implemented | 2 |
+| platform=desktop, panel=closed / tasks / materials, env=online, model=ready, turn=normal, failure=none | desktop | implemented | 2 |
 | platform=desktop, panel=closed, env=localOffline / quotaExhausted | desktop | implemented | 0 |
 | platform=web, panel=tasks, env=online | web | implemented | 2 |
 | platform=desktop, panel=closed, env=online, model=noModel / notFound / signIn / limitReached / keyRejected | desktop | implemented | 0 |
@@ -66,8 +66,8 @@ State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export
 | platform=desktop, panel=closed, env=online, model=ready, turn=normal, failure=none | light | `DeskBotChat/platform-desktop__panel-closed__env-online__model-ready__turn-normal__failure-none.light.png` |
 | platform=desktop, panel=tasks, env=online, model=ready, turn=normal, failure=none | dark | `DeskBotChat/platform-desktop__panel-tasks__env-online__model-ready__turn-normal__failure-none.dark.png` |
 | platform=desktop, panel=tasks, env=online, model=ready, turn=normal, failure=none | light | `DeskBotChat/platform-desktop__panel-tasks__env-online__model-ready__turn-normal__failure-none.light.png` |
-| platform=desktop, panel=library, env=online, model=ready, turn=normal, failure=none | dark | `DeskBotChat/platform-desktop__panel-library__env-online__model-ready__turn-normal__failure-none.dark.png` |
-| platform=desktop, panel=library, env=online, model=ready, turn=normal, failure=none | light | `DeskBotChat/platform-desktop__panel-library__env-online__model-ready__turn-normal__failure-none.light.png` |
+| platform=desktop, panel=materials, env=online, model=ready, turn=normal, failure=none | dark | `DeskBotChat/platform-desktop__panel-materials__env-online__model-ready__turn-normal__failure-none.dark.png` |
+| platform=desktop, panel=materials, env=online, model=ready, turn=normal, failure=none | light | `DeskBotChat/platform-desktop__panel-materials__env-online__model-ready__turn-normal__failure-none.light.png` |
 | platform=desktop, panel=closed, env=localOffline | dark | `DeskBotChat/platform-desktop__panel-closed__env-localOffline.dark.png` |
 | platform=desktop, panel=closed, env=localOffline | light | `DeskBotChat/platform-desktop__panel-closed__env-localOffline.light.png` |
 | platform=desktop, panel=closed, env=quotaExhausted | dark | `DeskBotChat/platform-desktop__panel-closed__env-quotaExhausted.dark.png` |
@@ -115,7 +115,7 @@ State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-rest`, `--fg`, `--fg-bot-1`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-primary`, `--fg-subtle`, `--fg-terminal`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-segment`, `--fill-segment-on`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line-hair`, `--radius-bubble`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--status-active`, `--status-attention`, `--status-done`, `--status-idle`, `--surface-canvas`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-group`, `--surface-terminal`
+`--accent`, `--danger`, `--elevation-rest`, `--fg`, `--fg-bot-1`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-primary`, `--fg-subtle`, `--fg-terminal`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-segment`, `--fill-segment-on`, `--fill-selected`, `--fill-switch-off`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line-hair`, `--radius-bubble`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--status-active`, `--status-attention`, `--status-done`, `--status-idle`, `--surface-canvas`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-group`, `--surface-terminal`
 
 ## Structure
 
@@ -123,6 +123,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - component **DeskShell**
 - if `{{showConversation}}`
+  - button aria-label=“{{rightRailToggleLabel}}” aria-pressed=“{{panelOpen}}” type=“button” title=“Bot home ⌥⌘B”
+    - svg
   - main aria-label=“Iris session”
     - header
       - button aria-expanded=“{{panelOpen}}” type=“button”
@@ -131,8 +133,6 @@ Only semantic elements, control flow (if / each) and component references are ke
         - “{{pillNote}}”
         - if `{{notReady}}`
           - span role=“status” “{{readinessLabel}}”
-      - button aria-label=“Home” aria-pressed=“{{panelOpen}}” type=“button”
-        - svg
     - “Linear ENG-212: the pay button in Safari does nothing when clicked; please fix.”
     - p
       - “Got it, created task”
@@ -185,136 +185,135 @@ Only semantic elements, control flow (if / each) and component references are ke
         - textarea placeholder=“Assign work, ask a follow-up, or say a settings change”
       - button aria-label=“Send” type=“button”
         - svg
-    - if `{{hasPanel}}`
-      - aside aria-label=“Iris home”
+  - if `{{hasPanel}}`
+    - aside aria-label=“Iris home”
+      - header
+        - if `{{isHome}}`
+          - h2 “Home”
+          - button aria-label=“Bot settings” type=“button”
+            - svg
         - if `{{isSettings}}`
-          - button aria-label=“Back to home” type=“button”
+          - button aria-label=“Back to Home” type=“button”
             - svg
           - h2 “Settings”
-          - button aria-label=“Collapse home” type=“button”
-            - svg
-        - if `{{isHome}}`
-          - button aria-label=“Bot settings” aria-pressed=“{{settingsPressed}}” type=“button”
-            - svg
-          - button aria-label=“Collapse home” type=“button”
-            - svg
+      - if `{{isHome}}`
+        - svg
+        - p “Iris”
+        - “{{homeStatus}}”
+        - if `{{hasUsageHint}}` “12 min of cloud computer left today”
+        - div role=“tablist” aria-label=“Home”
+          - each `{{tabs}}` as `t`
+            - button role=“tab” aria-selected=“{{t.selected}}” type=“button” “{{t.label}}”
+      - if `{{isSettings}}`
+        - svg
+        - “Iris”
+        - “Runs on the cloud computer”
+        - button aria-label=“More actions for Iris” type=“button”
           - svg
-          - h2 “Iris”
-          - “{{homeStatus}}”
-          - if `{{hasUsageHint}}` “12 min of cloud computer left today”
-          - div role=“tablist” aria-label=“Home”
-            - each `{{tabs}}` as `t`
-              - button role=“tab” aria-selected=“{{t.selected}}” type=“button” “{{t.label}}”
-        - if `{{isSettings}}`
-          - svg
-          - “Iris”
-          - “Runs on the cloud computer”
-          - button aria-label=“More actions for Iris” type=“button”
+        - section aria-label=“Bot model”
+          - h3 “Bot model”
+          - if `{{hasPlanLead}}`
+            - p “Nothing on the cloud computer can answer yet. Sign in to a coding plan or add a provider.”
+          - div role=“radiogroup” aria-label=“Bot model”
+            - each `{{models}}` as `m`
+              - div role=“radio” aria-label=“{{m.name}}” aria-checked=“{{m.on}}”
+                - svg
+                - “{{m.name}}”
+                - “{{m.sub}}”
+                - if `{{m.hasAction}}`
+                  - button type=“button” “{{m.action}}”
+                - svg
+              - if `{{m.showPicker}}`
+                - “Model”
+                - button aria-label=“Model” type=“button”
+                  - “{{m.model}}”
+                  - svg
+            - button type=“button”
+              - svg
+              - “Add provider…”
+          - p “{{modelFootnote}}”
+        - section aria-label=“Autonomy”
+          - h3 “Autonomy”
+          - “Delegated answers”
+          - button aria-label=“Delegated-answer level” type=“button”
+            - “Routine questions”
             - svg
-          - section aria-label=“Bot model”
-            - h3 “Bot model”
-            - if `{{hasPlanLead}}`
-              - p “Nothing on the cloud computer can answer yet. Sign in to a coding plan or add a provider.”
-            - div role=“radiogroup” aria-label=“Bot model”
-              - each `{{models}}` as `m`
-                - div role=“radio” aria-label=“{{m.name}}” aria-checked=“{{m.on}}”
-                  - svg
-                  - “{{m.name}}”
-                  - “{{m.sub}}”
-                  - if `{{m.hasAction}}`
-                    - button type=“button” “{{m.action}}”
-                  - svg
-                - if `{{m.showPicker}}`
-                  - “Model”
-                  - button aria-label=“Model” type=“button”
-                    - “{{m.model}}”
-                    - svg
-              - button type=“button”
-                - svg
-                - “Add provider…”
-            - p “{{modelFootnote}}”
-          - section aria-label=“Autonomy”
-            - h3 “Autonomy”
-            - “Delegated answers”
-            - button aria-label=“Delegated-answer level” type=“button”
-              - “Routine questions”
-              - svg
-            - p “Answers routine engineering prompts for you; asks you on product choices.”
-            - a
-              - “Guardrails”
-              - “Always need your approval”
-              - “4 active”
-              - svg
-          - section aria-label=“Triggers and automations”
-            - h3 “Triggers and automations”
-            - p “Wake Iris on a schedule, condition, or webhook.”
-            - “No routines yet”
-            - button type=“button” “Add routine”
-            - “Mute routine notifications”
-            - “Results still appear in the conversation”
-            - button role=“switch” aria-label=“Mute routine notifications” aria-checked=“false” type=“button”
-          - section aria-label=“Connected services”
-            - h3 “Connected services”
-            - p “Stored encrypted on the cloud computer.”
-            - each `{{services}}` as `s`
-              - span role=“img” aria-label=“{{s.name}}”
-                - svg
-              - “{{s.name}}”
-              - if `{{s.connected}}`
-                - “{{s.account}}”
-                - svg
-              - if `{{s.offer}}`
-                - button type=“button” “Connect”
-          - section aria-label=“Advanced”
-            - h3 “Advanced”
-            - “Remote MCP servers”
-            - “None yet”
-            - button type=“button” “Add server”
-            - “Runtime environment”
-            - “Cloud computer”
-            - button type=“button” “Move…”
-        - if `{{isTasks}}`
-          - each `{{taskGroups}}` as `g`
-            - section aria-label=“{{g.label}}”
-              - h3
-                - “{{g.label}}”
-                - “{{g.count}}”
-              - each `{{g.items}}` as `i`
-                - a
-                  - if `{{i.needs}}`
-                    - svg
-                  - if `{{i.work}}`
-                  - if `{{i.wait}}`
-                    - svg
-                  - if `{{i.plan}}`
-                    - svg
-                  - “{{i.id}}”
-                  - “{{i.title}}”
-                  - if `{{i.hasTag}}` “{{i.tag}}”
+          - p “Answers routine engineering prompts for you; asks you on product choices.”
           - a
+            - “Guardrails”
+            - “Always need your approval”
+            - “4 active”
             - svg
-            - “Done 12”
-            - svg
-        - if `{{isLibrary}}`
-          - section aria-label=“Delivery evidence”
-            - h3 “Delivery evidence”
-            - each `{{deliverables}}` as `d`
+        - section aria-label=“Triggers and automations”
+          - h3 “Triggers and automations”
+          - p “Wake Iris on a schedule, condition, or webhook.”
+          - “No routines yet”
+          - button type=“button” “Add routine”
+          - “Mute routine notifications”
+          - “Results still appear in the conversation”
+          - button role=“switch” aria-label=“Mute routine notifications” aria-checked=“false” type=“button”
+        - section aria-label=“Connected services”
+          - h3 “Connected services”
+          - p “Stored encrypted on the cloud computer.”
+          - each `{{services}}` as `s`
+            - span role=“img” aria-label=“{{s.name}}”
+              - svg
+            - “{{s.name}}”
+            - if `{{s.connected}}`
+              - “{{s.account}}”
+              - svg
+            - if `{{s.offer}}`
+              - button type=“button” “Connect”
+        - section aria-label=“Advanced”
+          - h3 “Advanced”
+          - “Remote MCP servers”
+          - “None yet”
+          - button type=“button” “Add server”
+          - “Runtime environment”
+          - “Cloud computer”
+          - button type=“button” “Move…”
+      - if `{{isTasks}}`
+        - each `{{taskGroups}}` as `g`
+          - section aria-label=“{{g.label}}”
+            - h3
+              - “{{g.label}}”
+              - “{{g.count}}”
+            - each `{{g.items}}` as `i`
               - a
-                - if `{{d.isPr}}`
+                - if `{{i.needs}}`
                   - svg
-                - if `{{d.isShot}}`
+                - if `{{i.work}}`
+                - if `{{i.wait}}`
                   - svg
-                - if `{{d.isPreview}}`
+                - if `{{i.plan}}`
                   - svg
-                - “{{d.title}}”
-                - “{{d.meta}}”
-          - section aria-label=“Rules and memory”
-            - h3 “Rules and memory”
-            - each `{{docs}}` as `f`
-              - a
+                - “{{i.id}}”
+                - “{{i.title}}”
+                - if `{{i.hasTag}}` “{{i.tag}}”
+        - a
+          - svg
+          - “Done 12”
+          - svg
+      - if `{{isMaterials}}`
+        - section aria-label=“Delivery evidence”
+          - h3 “Delivery evidence”
+          - each `{{deliverables}}` as `d`
+            - a
+              - if `{{d.isPr}}`
                 - svg
-                - “{{f.name}}”
-                - “{{f.meta}}”
+              - if `{{d.isShot}}`
+                - svg
+              - if `{{d.isPreview}}`
+                - svg
+              - “{{d.title}}”
+              - “{{d.meta}}”
+        - section aria-label=“Rules and memory”
+          - h3 “Rules and memory”
+          - each `{{docs}}` as `f`
+            - a
+              - svg
+              - “{{f.name}}”
+              - “{{f.meta}}”
 - if `{{hasFailure}}`
   - main aria-label=“{{failureTitle}}”
     - h1 “{{failureTitle}}”
@@ -327,9 +326,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Template
 
+- “Bot home ⌥⌘B”
 - “Iris session”
 - “Iris”
-- “Home”
 - “Linear ENG-212: the pay button in Safari does nothing when clicked; please fix.”
 - “Got it, created task”
 - “ZIO-41”
@@ -353,10 +352,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Assign work, ask a follow-up, or say a settings change”
 - “Send”
 - “Iris home”
-- “Back to home”
-- “Settings”
-- “Collapse home”
+- “Home”
 - “Bot settings”
+- “Back to Home”
+- “Settings”
 - “12 min of cloud computer left today”
 - “Runs on the cloud computer”
 - “More actions for Iris”
@@ -452,11 +451,13 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Slack”
 - “MacBook offline · 2 events queued”
 - “Paused · cloud time used up today”
+- “Hide Bot home”
+- “Show Bot home”
 - “Local · offline”
 - “Cloud computer · paused”
 - “Cloud computer”
 - “Tasks”
-- “Library”
+- “Materials”
 - “Routines use the same model.”
 - “Needs you”
 - “ZIO-41”

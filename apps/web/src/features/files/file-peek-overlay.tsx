@@ -319,7 +319,7 @@ function FilePeekOverlayOpen({
       },
       keepOpenSelectors: [
         '[data-slot="files-rail"]',
-        '[data-slot="files-resize-handle"]',
+        '[data-slot="right-rail-resize-handle"]',
         '[data-slot="shell-right-anchor"]',
         '[data-slot="file-peek-menu"]',
         '[data-slot="files-row-menu"]',

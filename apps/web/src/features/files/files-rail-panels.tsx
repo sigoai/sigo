@@ -70,7 +70,7 @@ export function FilesRailHeader({
             model.setChangedOnly(true);
           }}
         />
-        <span className="files-rail-spacer" />
+        <span className="right-rail-spacer" />
         <FilesRailHeaderActions hint={hint} showInlineClose={showInlineClose} onClose={onClose} />
       </header>
 

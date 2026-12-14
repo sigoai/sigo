@@ -168,6 +168,10 @@ export {
 export {
   bindingScopeLabel,
   desktopMenuOf,
+  rightPanelCommandTitle,
   SHORTCUT_COMMAND_COPY,
   sidebarCommandTitle,
+  type ActiveRightRailProfile,
+  type RightPanelSurface,
+  type RightRailProfile,
 } from "./shortcut-command-copy.ts";

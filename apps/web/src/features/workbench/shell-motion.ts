@@ -1,29 +1,29 @@
-// Unified React-free dual-rail spring motion controller for DeskShell (left sidebar + right Files rail).
+// Unified React-free dual-rail spring motion controller for DeskShell (left sidebar + contextual Right rail).
 // Drives CSS custom properties/transforms and active CanvasStage frames in the same requestAnimationFrame tick
 // so DOM chrome and the single WebGPU/WebGL2 canvas commit on the same vsync with zero per-frame React renders.
-import { createPersistedStore } from "@sigo/state";
-import { z } from "zod";
-
-import { localPreferenceStorage } from "../preferences/local-preference-storage.ts";
 import { RightRailDrag } from "./shell-motion-drag.ts";
+import { ShellMotionObservers } from "./shell-motion-observers.ts";
 import {
   applyShellCss,
   buildSnapshot,
-  clampFilesRailWidth,
+  clampRightRailWidth,
   currentFrame,
   defaultNarrowViewport,
   defaultReducedMotion,
+  effectiveRightWidth,
   makeRail,
   maxMainWidth,
   overlayActive,
   SETTLE_POSITION_EPS,
-  snapshotChanged,
   stepRail,
 } from "./shell-motion-physics.ts";
+import { readStoredRightRailWidth, writeStoredRightRailWidth } from "./shell-motion-storage.ts";
 import {
-  FILES_DEFAULT_WIDTH,
+  NARROW_SHELL_MAX_WIDTH,
   SIDEBAR_DEFAULT_WIDTH,
+  type ActiveRightRailProfile,
   type MutableRail,
+  type RightRailProfile,
   type ShellFrameGeometry,
   type ShellMotionOptions,
   type ShellMotionSnapshot,
@@ -31,52 +31,34 @@ import {
   type ShellStageObserver,
 } from "./shell-motion-types.ts";
 
-export { FILES_DEFAULT_WIDTH, SIDEBAR_DEFAULT_WIDTH };
 export {
-  FILES_FLING_CLOSE_VELOCITY,
-  FILES_MAX_WIDTH,
-  FILES_MIN_WIDTH,
-  FILES_SNAP_CLOSE_WIDTH,
   MIN_STAGE_WIDTH_FOR_PUSH,
+  NARROW_SHELL_MAX_WIDTH,
   NARROW_SHELL_MEDIA,
+  OVERLAY_LEFT_CLEARANCE_PX,
+  OVERLAY_MIN_WIDTH_PX,
+  RIGHT_RAIL_FLING_CLOSE_VELOCITY,
+  RIGHT_RAIL_PROFILES,
+  RIGHT_RAIL_SNAP_CLOSE_WIDTH,
+  SIDEBAR_DEFAULT_WIDTH,
+  type ActiveRightRailProfile,
   type RailPhase,
   type RailState,
+  type RightRailProfile,
+  type RightRailProfileSpec,
   type ShellFrameGeometry,
   type ShellMotionOptions,
   type ShellMotionSnapshot,
   type ShellRailSide,
   type ShellStageObserver,
 } from "./shell-motion-types.ts";
-export { clampFilesRailWidth, railChoreography, stepSpring } from "./shell-motion-physics.ts";
-
-const filesWidth = createPersistedStore({
-  key: { name: "sigo:files-rail-width", medium: "localStorage", retention: "device" },
-  schema: z.number().finite().transform(clampFilesRailWidth),
-  storage: localPreferenceStorage,
-  defaultValue: FILES_DEFAULT_WIDTH,
-  decode: Number,
-  encode: String,
-  register: true,
-});
-
-/** Read the device preference when a shell controller is created. */
-export function readStoredFilesRailWidth(): number {
-  return filesWidth.getState();
-}
-
-/** Persist the settled width after an explicit resize. */
-export function writeStoredFilesRailWidth(width: number): void {
-  try {
-    filesWidth.setState(width);
-  } catch {
-    // The current shell already owns its live width.
-  }
-}
+export { clampRightRailWidth, railChoreography, stepSpring } from "./shell-motion-physics.ts";
+export { readStoredRightRailWidth, writeStoredRightRailWidth } from "./shell-motion-storage.ts";
 
 /**
  * Dual-rail spring motion controller mounted once per DeskShell.
- * Manages left sidebar and right Files rail animations, pointer/keyboard resizing with velocity handoff,
- * automatic narrow-desktop overlay fallback, and synchronous CanvasStage frame commits.
+ * Manages left sidebar and multi-profile contextual Right rail animations, pointer/keyboard resizing
+ * with velocity handoff, automatic narrow-desktop overlay fallback, and synchronous CanvasStage commits.
  */
 export class ShellMotionController {
   readonly #left: MutableRail;
@@ -84,47 +66,63 @@ export class ShellMotionController {
   readonly #skipAnimations: boolean;
   readonly #isReducedMotion: () => boolean;
   readonly #isNarrowViewport: () => boolean;
+  readonly #profileWidths: Partial<Record<ActiveRightRailProfile, number>> = {};
   readonly #drag: RightRailDrag;
+  readonly #observers: ShellMotionObservers;
 
+  #rightProfile: RightRailProfile;
+  #narrow = false;
   #shell: HTMLElement | null = null;
   #rafId = 0;
   #lastTimestamp = 0;
-  #motionActive = false;
   #shellWidth = 0;
-
-  readonly #stages = new Set<ShellStageObserver>();
-  readonly #listeners = new Set<() => void>();
-  readonly #frameListeners = new Set<(frame: ShellFrameGeometry) => void>();
-  #snapshot: ShellMotionSnapshot;
 
   constructor(options: ShellMotionOptions) {
     this.#skipAnimations = options.skipAnimations ?? false;
     this.#isReducedMotion = options.isReducedMotion ?? defaultReducedMotion;
     this.#isNarrowViewport = options.isNarrowViewport ?? defaultNarrowViewport;
+    this.#rightProfile = options.rightProfile ?? "files";
     this.#left = makeRail(options.leftOpen, SIDEBAR_DEFAULT_WIDTH);
-    this.#right = makeRail(
-      options.rightOpen,
-      clampFilesRailWidth(options.rightWidth ?? readStoredFilesRailWidth()),
-    );
-    this.#snapshot = this.#buildSnapshot();
+    if (this.#rightProfile === "none") {
+      this.#right = makeRail(false, 0);
+    } else {
+      const initialWidth = clampRightRailWidth(
+        this.#rightProfile,
+        options.rightWidth ?? readStoredRightRailWidth(this.#rightProfile),
+      );
+      if (options.rightWidth !== undefined) {
+        this.#profileWidths[this.#rightProfile] = initialWidth;
+      }
+      this.#right = makeRail(options.rightOpen, initialWidth);
+    }
+    this.#recomputeOverlay();
+    this.#observers = new ShellMotionObservers(this.#buildSnapshot());
+    this.snapshotStore = this.#observers.snapshotStore;
     this.#drag = new RightRailDrag({
       right: this.#right,
+      rightProfile: () => this.#rightProfile,
       leftPosition: () => this.#left.position,
       shellWidth: () => this.#shellWidth,
-      narrow: () => this.#isNarrowViewport(),
+      narrow: () => this.#isNarrowLayout(),
       measure: () => this.#measureShell(),
       recomputeOverlay: () => this.#recomputeOverlay(),
+      effectiveRightWidth: () => this.#effectiveRightWidth(),
       applyCss: () => this.#applyCssVariables(),
       syncFrame: () => this.#syncStagesFrame(),
       syncSnapshot: () => this.#syncSnapshotIfChanged(),
       schedule: () => this.#scheduleFrame(),
       settle: (rail) => this.#settleRailNow(rail),
-      skipMotion: () => this.#shouldSkipMotion(),
+      skipMotion: () => this.#shouldSkipMotion("right"),
       ensureMotion: (width) => this.#ensureMotionStarted(width),
       maxMainWidth: () => this.#maxMainWidth(),
-      persistWidth: writeStoredFilesRailWidth,
+      persistWidth: (profile, width) => {
+        this.#profileWidths[profile] = width;
+        writeStoredRightRailWidth(profile, width);
+      },
     });
   }
+
+  readonly snapshotStore: ShellMotionObservers["snapshotStore"];
 
   /** Attach the DeskShell root element and write initial CSS custom properties synchronously. */
   attach(shell: HTMLElement | null): void {
@@ -132,6 +130,7 @@ export class ShellMotionController {
     if (!shell) return;
     this.#measureShell();
     this.#recomputeOverlay();
+    this.#syncRightEffectiveWidth();
     this.#applyCssVariables();
     this.#syncSnapshotIfChanged();
   }
@@ -140,128 +139,171 @@ export class ShellMotionController {
   handleViewportChange(): void {
     this.#measureShell();
     const prevOverlay = this.#right.overlay;
+    const prevNarrow = this.#narrow;
+    const prevRightPosition = this.#right.position;
+    const prevRightTarget = this.#right.target;
     this.#recomputeOverlay();
-    if (this.#isNarrowViewport() && this.#isAnyMoving()) {
-      this.#settleAllImmediately();
-      return;
+    this.#syncRightEffectiveWidth();
+    if (
+      this.#narrow &&
+      (this.#left.dragging || this.#left.phase === "expanding" || this.#left.phase === "collapsing")
+    ) {
+      this.#left.dragging = false;
+      this.#settleRailNow(this.#left);
+    }
+    if (this.#narrow && this.#right.dragging) {
+      this.endRightDrag(true);
     }
     this.#applyCssVariables();
-    if (prevOverlay !== this.#right.overlay) {
+    if (
+      prevOverlay !== this.#right.overlay ||
+      prevRightPosition !== this.#right.position ||
+      prevRightTarget !== this.#right.target
+    ) {
+      this.#observers.notifyFrameListeners(this.#currentFrame());
+    }
+    if (prevOverlay !== this.#right.overlay || prevNarrow !== this.#narrow) {
       this.#syncSnapshotIfChanged();
     }
   }
 
   /** Register an active CanvasStage to receive synchronous same-frame geometry updates. */
   registerStage(stage: ShellStageObserver): () => void {
-    this.#stages.add(stage);
-    if (this.#motionActive) {
-      const frame = this.#currentFrame();
-      stage.beginShellMotion(this.#maxMainWidth(), frame);
-      stage.syncShellFrame(frame);
-    }
-    return () => {
-      this.#stages.delete(stage);
-    };
+    return this.#observers.registerStage(
+      stage,
+      () => this.#maxMainWidth(),
+      () => this.#currentFrame(),
+    );
   }
 
   /** Subscribe to discrete phase/drag/overlay snapshots (exposed to React via snapshotStore). */
-  subscribe = (listener: () => void): (() => void) => {
-    this.#listeners.add(listener);
-    return () => {
-      this.#listeners.delete(listener);
-    };
-  };
+  subscribe = (listener: () => void): (() => void) => this.#observers.subscribe(listener);
 
-  /** Subscribe to per-frame geometry ticks (used by FilePeek to track live rail edges without React re-renders). */
+  /** Subscribe to per-frame geometry ticks (used by Peek/Scratch to track live rail edges without React re-renders). */
   subscribeFrame(listener: (frame: ShellFrameGeometry) => void): () => void {
-    this.#frameListeners.add(listener);
-    return () => {
-      this.#frameListeners.delete(listener);
-    };
+    return this.#observers.subscribeFrame(listener);
   }
 
-  getSnapshot = (): ShellMotionSnapshot => this.#snapshot;
-
-  readonly snapshotStore = {
-    getState: this.getSnapshot,
-    getInitialState: this.getSnapshot,
-    subscribe: (listener: (next: ShellMotionSnapshot, previous: ShellMotionSnapshot) => void) => {
-      let previous = this.#snapshot;
-      return this.subscribe(() => {
-        const next = this.#snapshot;
-        const before = previous;
-        previous = next;
-        listener(next, before);
-      });
-    },
-  };
+  getSnapshot = (): ShellMotionSnapshot => this.#observers.getSnapshot();
 
   /** Current live frame geometry (zero DOM reads during active motion). */
   getCurrentFrame(): ShellFrameGeometry {
     return this.#currentFrame();
   }
 
-  /** Update target open state for left sidebar or right Files rail; preserves velocity when interrupted mid-flight. */
+  /**
+   * Switch the active right-rail profile (`files`, `bot-home`, or `none`).
+   * Changing profiles snaps immediately to the destination profile's open state and width (never sliding
+   * an unrelated surface across the incoming route); staying on the same profile animates via `setOpen`.
+   */
+  setRightProfile(profile: RightRailProfile, open: boolean, width?: number): void {
+    if (profile === this.#rightProfile) {
+      if (profile === "none") return;
+      this.setOpen("right", open);
+      return;
+    }
+
+    this.#rightProfile = profile;
+    const nextOpen = profile !== "none" && open;
+    const nextFullWidth =
+      profile === "none"
+        ? 0
+        : clampRightRailWidth(
+            profile,
+            width ?? this.#profileWidths[profile] ?? readStoredRightRailWidth(profile),
+          );
+    if (profile !== "none" && width !== undefined) {
+      this.#profileWidths[profile] = nextFullWidth;
+    }
+
+    this.#right.open = nextOpen;
+    this.#right.dragging = false;
+    this.#right.fullWidth = nextFullWidth;
+    this.#measureShell();
+    this.#recomputeOverlay();
+    const nextTarget = nextOpen ? this.#effectiveRightWidth() : 0;
+    this.#right.target = nextTarget;
+    this.#right.position = nextTarget;
+    this.#right.velocity = 0;
+    this.#right.phase = nextOpen ? "expanded" : "collapsed";
+
+    if (this.#isAnyMoving()) {
+      this.#ensureMotionStarted(this.#maxMainWidth());
+      this.#applyCssVariables();
+      this.#syncStagesFrame();
+    } else if (this.#observers.motionActive) {
+      this.#finishMotion();
+    } else {
+      this.#applyCssVariables();
+      this.#observers.notifyFrameListeners(this.#currentFrame());
+    }
+    this.#syncSnapshotIfChanged();
+  }
+
+  /** Update target open state for left sidebar or active right rail; preserves velocity when interrupted mid-flight. */
   setOpen(side: ShellRailSide, open: boolean): void {
+    if (side === "right" && this.#rightProfile === "none") return;
     const rail = side === "left" ? this.#left : this.#right;
     if (rail.open === open && !rail.dragging) return;
 
     rail.open = open;
     rail.dragging = false;
-    rail.target = open ? rail.fullWidth : 0;
 
     this.#measureShell();
     this.#recomputeOverlay();
+    rail.target = open ? (side === "right" ? this.#effectiveRightWidth() : rail.fullWidth) : 0;
+    if (side === "left") {
+      this.#syncRightEffectiveWidth();
+    }
 
-    if (this.#shouldSkipMotion() || Math.abs(rail.position - rail.target) <= SETTLE_POSITION_EPS) {
+    if (
+      this.#shouldSkipMotion(side) ||
+      Math.abs(rail.position - rail.target) <= SETTLE_POSITION_EPS
+    ) {
       this.#settleRailNow(rail);
       return;
     }
 
     rail.phase = open ? "expanding" : "collapsing";
-    this.#ensureMotionStarted(this.#maxMainWidth());
-    this.#applyCssVariables();
-    this.#syncStagesFrame();
-    this.#syncSnapshotIfChanged();
-    this.#scheduleFrame();
+    this.#startMotionPass();
   }
 
-  /** Resize right Files rail via keyboard separator controls and persist the new width. */
+  /** Resize the active right rail via keyboard separator controls and persist the new width for its profile. */
   resizeRightByKeyboard(nextWidth: number): number {
-    if (!this.#right.open) return this.#right.fullWidth;
+    if (this.#rightProfile === "none" || this.#isNarrowLayout() || !this.#right.open) {
+      return this.#right.fullWidth;
+    }
     this.#measureShell();
-    const clamped = clampFilesRailWidth(nextWidth);
+    const clamped = clampRightRailWidth(this.#rightProfile, nextWidth);
     this.#right.fullWidth = clamped;
-    this.#right.target = clamped;
-    writeStoredFilesRailWidth(clamped);
+    this.#profileWidths[this.#rightProfile] = clamped;
+    writeStoredRightRailWidth(this.#rightProfile, clamped);
     this.#recomputeOverlay();
+    const target = this.#effectiveRightWidth();
+    this.#right.target = target;
     if (
-      this.#shouldSkipMotion() ||
-      Math.abs(this.#right.position - clamped) <= SETTLE_POSITION_EPS
+      this.#shouldSkipMotion("right") ||
+      Math.abs(this.#right.position - target) <= SETTLE_POSITION_EPS
     ) {
       this.#settleRailNow(this.#right);
       return clamped;
     }
-    this.#right.phase = clamped >= this.#right.position ? "expanding" : "collapsing";
-    this.#ensureMotionStarted(this.#maxMainWidth());
-    this.#applyCssVariables();
-    this.#syncStagesFrame();
-    this.#syncSnapshotIfChanged();
-    this.#scheduleFrame();
+    this.#right.phase = target >= this.#right.position ? "expanding" : "collapsing";
+    this.#startMotionPass();
     return clamped;
   }
 
-  /** Begin pointer drag-resize on the right Files rail left edge; pre-allocates backing store for full drag range. */
+  /** Begin pointer drag-resize on the right rail left edge; pre-allocates backing store for full drag range. */
   startRightDrag(clientX: number, timestamp: number): void {
     this.#drag.start(clientX, timestamp);
   }
 
-  /** Update right Files rail width directly from pointer movement (1:1 tracking with tactile rubber-band near close). */
+  /** Update right rail width directly from pointer movement (1:1 tracking with tactile rubber-band near close). */
   moveRightDrag(clientX: number, timestamp: number): void {
     this.#drag.move(clientX, timestamp);
   }
 
-  /** Finish pointer drag-resize; returns whether the drag should snap the Files rail closed. */
+  /** Finish pointer drag-resize; returns whether the drag should snap the right rail closed. */
   endRightDrag(cancelled = false): { readonly shouldClose: boolean; readonly width: number } {
     return this.#drag.end(cancelled);
   }
@@ -278,14 +320,44 @@ export class ShellMotionController {
   /** Permanently detach listeners and cancel animation frames (for non-React callers / tests). */
   dispose(): void {
     this.pause();
-    this.#stages.clear();
-    this.#listeners.clear();
-    this.#frameListeners.clear();
+    this.#observers.clear();
     this.#shell = null;
   }
 
-  #shouldSkipMotion(): boolean {
-    return this.#skipAnimations || this.#isReducedMotion() || this.#isNarrowViewport();
+  #startMotionPass(): void {
+    this.#ensureMotionStarted(this.#maxMainWidth());
+    this.#applyCssVariables();
+    this.#syncStagesFrame();
+    this.#syncSnapshotIfChanged();
+    this.#scheduleFrame();
+  }
+
+  #isNarrowLayout(): boolean {
+    return (
+      this.#isNarrowViewport() ||
+      (this.#shellWidth > 0 && this.#shellWidth <= NARROW_SHELL_MAX_WIDTH)
+    );
+  }
+
+  #effectiveRightWidth(): number {
+    return effectiveRightWidth(this.#right.fullWidth, this.#right.overlay, this.#shellWidth);
+  }
+
+  #syncRightEffectiveWidth(): void {
+    if (this.#right.dragging) return;
+    const nextTarget = this.#right.open ? this.#effectiveRightWidth() : 0;
+    this.#right.target = nextTarget;
+    if (this.#right.phase === "expanded") {
+      this.#right.position = nextTarget;
+    } else if (this.#right.phase === "expanding" && this.#right.position > nextTarget) {
+      this.#right.position = nextTarget;
+    }
+  }
+
+  #shouldSkipMotion(side: ShellRailSide): boolean {
+    return (
+      this.#skipAnimations || this.#isReducedMotion() || (side === "left" && this.#isNarrowLayout())
+    );
   }
 
   #isAnyMoving(): boolean {
@@ -305,8 +377,10 @@ export class ShellMotionController {
   }
 
   #recomputeOverlay(): void {
+    this.#narrow = this.#isNarrowLayout();
     this.#right.overlay = overlayActive({
-      narrow: this.#isNarrowViewport(),
+      profile: this.#rightProfile,
+      narrow: this.#narrow,
       shellWidth: this.#shellWidth,
       leftOpen: this.#left.open,
       leftFullWidth: this.#left.fullWidth,
@@ -315,33 +389,15 @@ export class ShellMotionController {
   }
 
   #maxMainWidth(): number {
-    return maxMainWidth({
-      shellWidth: this.#shellWidth,
-      left: this.#left,
-      right: this.#right,
-    });
+    return maxMainWidth({ shellWidth: this.#shellWidth, left: this.#left, right: this.#right });
   }
 
   #currentFrame(): ShellFrameGeometry {
-    return currentFrame({
-      shellWidth: this.#shellWidth,
-      left: this.#left,
-      right: this.#right,
-    });
+    return currentFrame({ shellWidth: this.#shellWidth, left: this.#left, right: this.#right });
   }
 
-  #ensureMotionStarted(maxMainWidth: number): void {
-    if (!this.#motionActive) {
-      this.#motionActive = true;
-      const frame = this.#currentFrame();
-      for (const stage of this.#stages) {
-        stage.beginShellMotion(maxMainWidth, frame);
-      }
-      return;
-    }
-    for (const stage of this.#stages) {
-      stage.ensureShellMaxWidth(maxMainWidth);
-    }
+  #ensureMotionStarted(maxMainWidthPx: number): void {
+    this.#observers.ensureMotionStarted(maxMainWidthPx, () => this.#currentFrame());
   }
 
   #settleRailNow(rail: MutableRail): void {
@@ -349,48 +405,21 @@ export class ShellMotionController {
     rail.velocity = 0;
     rail.phase = rail.open ? "expanded" : "collapsed";
     this.#applyCssVariables();
-    if (!this.#isAnyMoving() && this.#motionActive) {
+    if (!this.#isAnyMoving() && this.#observers.motionActive) {
       this.#finishMotion();
     } else {
-      this.#notifyFrameListeners();
+      this.#observers.notifyFrameListeners(this.#currentFrame());
     }
-    this.#syncSnapshotIfChanged();
-  }
-
-  #settleAllImmediately(): void {
-    for (const rail of [this.#left, this.#right]) {
-      rail.dragging = false;
-      rail.position = rail.target;
-      rail.velocity = 0;
-      rail.phase = rail.open ? "expanded" : "collapsed";
-    }
-    this.#finishMotion();
     this.#syncSnapshotIfChanged();
   }
 
   #syncStagesFrame(): void {
-    const frame = this.#currentFrame();
-    if (this.#shellWidth > 0) {
-      for (const stage of this.#stages) {
-        stage.syncShellFrame(frame);
-      }
-    }
-    this.#notifyFrameListeners(frame);
-  }
-
-  #notifyFrameListeners(frame = this.#currentFrame()): void {
-    for (const listener of this.#frameListeners) listener(frame);
+    this.#observers.syncStagesFrame(this.#shellWidth, this.#currentFrame());
   }
 
   #finishMotion(): void {
     this.pause();
-    if (!this.#motionActive) return;
-    this.#motionActive = false;
-    this.#applyCssVariables();
-    this.#notifyFrameListeners();
-    for (const stage of this.#stages) {
-      stage.endShellMotion();
-    }
+    this.#observers.endMotion(() => this.#applyCssVariables(), this.#currentFrame());
   }
 
   #scheduleFrame(resetTimestamp = true): void {
@@ -420,17 +449,23 @@ export class ShellMotionController {
   };
 
   #applyCssVariables(): void {
-    applyShellCss(this.#shell, { left: this.#left, right: this.#right });
+    applyShellCss(this.#shell, {
+      left: this.#left,
+      right: this.#right,
+      rightEffectiveWidth: this.#effectiveRightWidth(),
+    });
   }
 
   #buildSnapshot(): ShellMotionSnapshot {
-    return buildSnapshot(this.#left, this.#right);
+    return buildSnapshot({
+      left: this.#left,
+      right: this.#right,
+      rightProfile: this.#rightProfile,
+      narrow: this.#narrow,
+    });
   }
 
   #syncSnapshotIfChanged(): void {
-    const next = this.#buildSnapshot();
-    if (!snapshotChanged(this.#snapshot, next)) return;
-    this.#snapshot = next;
-    for (const listener of this.#listeners) listener();
+    this.#observers.syncSnapshotIfChanged(this.#buildSnapshot());
   }
 }
