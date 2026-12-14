@@ -167,7 +167,7 @@ test("the same encrypted Relay terminal stream survives Runtime worker failure",
   }
 });
 
-test("CLI revoke fences a live Relay stream and proofs issued before revocation", async ({
+test("CLI revoke fences a live Relay stream and pre-revocation terminal cursors", async ({
   browser,
 }) => {
   test.skip(!process.env.SIGO_TEST_HC, "Requires SIGO_TEST_HC and the isolated PTY probe.");
@@ -205,6 +205,17 @@ test("CLI revoke fences a live Relay stream and proofs issued before revocation"
     const control = await live.control(1, 1);
     expect(control).toMatchObject({ take: "taken", owner: "self" });
 
+    const reference = { environmentId: target.environmentId, coreId, address: "t7" };
+    const archived = (await openDeviceRecords(target, device, session)).channel;
+    if (!archived) throw new Error("Missing archival terminal stream.");
+    archived.send({ kind: "mount", mountId: 1, visible: true, reference, resume: {} });
+    await expect.poll(() => archived.output(1).toString()).toContain("KEYS[]");
+    const started = archived.records.find((record) => record.kind === "resume_started");
+    if (!started) throw new Error("Missing archival cursor.");
+    const cursor = { id: started.id, offset: archived.output(1).length };
+    archived.close();
+    await archived.closed;
+
     const result = runSigoCapture(env, ["device", "revoke", id, "--yes", "--json"]);
     expect(result.code, result.output).toBe(0);
 
@@ -222,6 +233,18 @@ test("CLI revoke fences a live Relay stream and proofs issued before revocation"
       wait: false,
     });
     await expect.poll(async () => (await core.probe()).keys).toBe("730d");
+    const restored = runSigoCapture(env, ["device", "restore", id, "--json"]);
+    expect(restored.code, restored.output).toBe(0);
+    const reenrolled = await linked.trust(device);
+    const replacement = (await openDeviceRecords(target, device, reenrolled)).channel;
+    if (!replacement) throw new Error("Missing terminal stream after device re-enrollment.");
+    replacement.send({ kind: "mount", mountId: 1, visible: true, reference, resume: { cursor } });
+    await expect.poll(() => replacement.output(1).toString()).toContain("KEYS[730d]");
+    const resumed = replacement.records.find((record) => record.kind === "resume_started");
+    expect(resumed).toMatchObject({ snapshot: true, offset: 0 });
+    expect(resumed?.id).not.toBe(cursor.id);
+    replacement.close();
+    reenrolled.close();
   } finally {
     channel?.close();
     await cleanUp(
@@ -232,7 +255,7 @@ test("CLI revoke fences a live Relay stream and proofs issued before revocation"
   }
 });
 
-test("Access recovery discards old proofs and resumes Relay output without moving Core or owner streams", async ({
+test("Access recovery closes old channels and resumes Relay output without moving Core or owner streams", async ({
   browser,
 }) => {
   test.skip(!process.env.SIGO_TEST_HC, "Requires SIGO_TEST_HC and the isolated PTY probe.");
@@ -381,12 +404,14 @@ test("linked worker promotion retains Relay on rollback and resumes the trusted 
     await expect.poll(screen).toContain("KEYS[]");
     await page.evaluate(() => {
       const notices: string[] = [];
+      const banner = '[data-slot="workbench-connection-banner"], [data-slot="pane-lost-bar"]';
       Reflect.set(globalThis, "relayUpgradeNotices", notices);
       new MutationObserver((records) => {
         for (const record of records) {
           for (const node of record.addedNodes) {
-            const text = node.textContent ?? "";
-            if (/Reconnecting|Connection lost/i.test(text)) notices.push(text);
+            if (!(node instanceof Element)) continue;
+            const notice = node.matches(banner) ? node : node.querySelector(banner);
+            if (notice) notices.push(notice.textContent ?? "");
           }
         }
       }).observe(document.body, { childList: true, subtree: true });
@@ -464,6 +489,7 @@ test("linked worker promotion retains Relay on rollback and resumes the trusted 
     expect(after.output(1).toString()).not.toContain("KEYS[]");
     await expect.poll(screen, { intervals: [20], timeout: 2_000 }).toContain("KEYS[660d730d]");
     expect(await page.evaluate(() => Reflect.get(globalThis, "relayUpgradeNotices"))).toEqual([]);
+    await expect(page.locator('[data-slot="inbox-connection"]')).toHaveCount(0);
     expect((await core.probe()).pid).toBe(corePid);
     await test.info().attach("relay-promotion", {
       body: JSON.stringify({

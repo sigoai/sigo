@@ -179,6 +179,10 @@ export function createAccessSupervisor(options: AccessSupervisorOptions): Access
         if (!active || active.signal.aborted) return "reject";
         return sessions.channelDeviceTrust(device);
       },
+      channelDeviceEnrollment(deviceId) {
+        if (!active || active.signal.aborted) return;
+        return sessions.channelDeviceEnrollment(deviceId);
+      },
       channelDeviceName(device) {
         if (!active || active.signal.aborted) return undefined;
         return sessions.channelDeviceName(device);

@@ -91,7 +91,7 @@ export function createRemoteComputers(options: RemoteComputersOptions): RemoteCo
       target?.generation !== command.generation
     )
       return { kind: "error", code: "link_changed" };
-    if (!target.online) return { kind: "error", code: "computer_offline" };
+    // The directory is advisory. Relay admission reports offline or a known incompatible registration.
 
     const assertCurrent = () => {
       options.shutdown.throwIfAborted();

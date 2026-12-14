@@ -27,6 +27,14 @@ export class AccessSessionWatches {
     }
   }
 
+  channelDeviceEnrollment(deviceId: string): number | null | undefined {
+    try {
+      return this.#view.deviceEnrollment(deviceId);
+    } catch {
+      return undefined;
+    }
+  }
+
   trustedDeviceIds(): string[] {
     return this.#view.trustedDeviceIds();
   }

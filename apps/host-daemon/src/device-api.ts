@@ -133,9 +133,11 @@ export function channelAccess(
   caller: ChannelCaller,
   options: Pick<DeviceContext["options"], "watchCore">,
 ): WorkbenchAccess {
+  const terminalReplayScope = caller.terminalReplayScope();
   return {
     relay: true,
     controlScopeId: caller.scope,
+    ...(terminalReplayScope && { terminalReplayScope }),
     holder: () => ({ kind: "device", name: caller.deviceName() ?? null }),
     active: () => caller.active(),
     mayControl: () => caller.active(),

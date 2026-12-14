@@ -3,7 +3,11 @@ import type { PushRegistrationForGatewayInput } from "@sigo/notifications/contra
 
 type SessionQueries = Pick<
   Access,
-  "trustedDeviceIds" | "watchAccessSession" | "channelDeviceName" | "channelDeviceTrust"
+  | "trustedDeviceIds"
+  | "watchAccessSession"
+  | "channelDeviceName"
+  | "channelDeviceTrust"
+  | "channelDeviceEnrollment"
 >;
 
 type AuthorityMethods = Pick<
@@ -53,5 +57,12 @@ export interface PushRegistrationAuthority {
 export class AccessUnavailable extends Error {
   constructor() {
     super("Access authority unavailable.");
+  }
+}
+
+/** The transport ended while device trust may still hold. */
+export class SecureChannelInterrupted extends Error {
+  constructor(cause: unknown) {
+    super("Secure channel transport interrupted.", { cause });
   }
 }

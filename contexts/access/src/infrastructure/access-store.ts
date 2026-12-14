@@ -288,6 +288,11 @@ export class AccessStore {
     if (row) return { name: typeof row.name === "string" ? row.name : null };
   }
 
+  deviceEnrollment(deviceId: string): number | null | undefined {
+    const row = this.#db.prepare("SELECT added_at FROM devices WHERE id = ?").get(deviceId);
+    if (row) return typeof row.added_at === "number" ? row.added_at : null;
+  }
+
   trustedDeviceIds(): string[] {
     return this.#db
       .prepare("SELECT id FROM devices ORDER BY id")

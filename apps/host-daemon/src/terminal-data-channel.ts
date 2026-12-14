@@ -20,7 +20,11 @@ import {
 } from "@sigo/terminals/contract";
 import { TerminalUnavailable, type TerminalControl } from "@sigo/terminals/server";
 
-import type { MaybeAsync } from "./access-authority.ts";
+import {
+  AccessUnavailable,
+  SecureChannelInterrupted,
+  type MaybeAsync,
+} from "./access-authority.ts";
 import { MountImages, openImageLanding, type OpenImageLanding } from "./terminal-data-images.ts";
 import { OutputBudget } from "./terminal-output-budget.ts";
 import { TerminalOutputScheduler } from "./terminal-output-scheduler.ts";
@@ -239,9 +243,17 @@ class DataChannel implements OpenChannel {
     this.#ended = true;
     this.#outputScheduler.dispose();
     this.#cleanup?.();
+    const interruption = this.#lifetime.signal.reason;
+    const retainReplay =
+      reason === undefined ||
+      reason === "backlog" ||
+      (reason === "session_ended" &&
+        this.#access.terminalReplayScope !== undefined &&
+        (interruption instanceof AccessUnavailable ||
+          interruption instanceof SecureChannelInterrupted));
     for (const mount of this.#mounts.values()) {
       mount.images?.dispose();
-      mount.replay?.release(reason === undefined || reason === "backlog");
+      mount.replay?.release(retainReplay);
       mount.controller.abort();
     }
     this.#mounts.clear();
@@ -553,7 +565,10 @@ class DataChannel implements OpenChannel {
       mount.replay = this.#replay.open(
         this.#options.terminalControl,
         reference,
-        this.#access.controlScopeId,
+        {
+          output: this.#access.terminalReplayScope ?? this.#access.controlScopeId,
+          input: this.#access.controlScopeId,
+        },
         historyFor(mount),
         resume.cursor,
       );

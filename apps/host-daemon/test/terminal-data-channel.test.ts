@@ -298,6 +298,53 @@ test("a reconnect replays only missing bytes without attaching another core obse
   }
 });
 
+test("a fresh channel can replay output without inheriting input authority", async () => {
+  const { channels, echo } = fakeCore({ t1: [Uint8Array.of(0x41)] });
+  const access = { ...ownerAccess(), terminalReplayScope: "device-enrollment" };
+  const first = peer();
+  const original = channels.open(
+    { ...access, controlScopeId: "original-channel" },
+    first.transport,
+  );
+  try {
+    send(original, {
+      kind: "mount",
+      mountId: 1,
+      visible: true,
+      reference: reference("t1"),
+      resume: {},
+    });
+    await expect.poll(() => first.output(1)).toBe("41");
+    const started = first.records.find((record) => record.kind === "resume_started");
+    if (!started) throw new Error("Missing stream cursor.");
+    original.close();
+    echo("t1", Uint8Array.of(0x42));
+    const second = peer();
+    const replacement = channels.open(
+      { ...access, controlScopeId: "replacement-channel" },
+      second.transport,
+    );
+    send(
+      replacement,
+      {
+        kind: "mount",
+        mountId: 1,
+        visible: true,
+        reference: reference("t1"),
+        resume: { cursor: { id: started.id, offset: 1 } },
+      },
+      { kind: "take", mountId: 1, takeId: 1, cols: 80, rows: 24, resume: true },
+    );
+    await expect.poll(() => second.output(1)).toBe("42");
+    expect(second.records).toContainEqual({ ...started, offset: 1, snapshot: false });
+    await expect
+      .poll(() => second.records.find((record) => record.kind === "control" && record.takeId === 1))
+      .toMatchObject({ take: "conflict" });
+  } finally {
+    channels.closeAll("shutdown");
+  }
+});
+
 test("an expired output window falls back to a new snapshot and refuses a guarded take", async () => {
   const { channels, echo } = fakeCore({ t1: [Uint8Array.of(0x41)] });
   const access = ownerAccess();
@@ -1105,6 +1152,7 @@ async function trustedDevice() {
       lifetime: lifetime.signal,
       active: () => !lifetime.signal.aborted && access.channelDeviceTrust(deviceId) === "trusted",
       deviceName: () => access.channelDeviceName(deviceId),
+      terminalReplayScope: () => undefined,
       redeemGrant: () => Promise.resolve("invalid_grant"),
       redeemTicket: () => Promise.resolve("invalid_ticket"),
       approvalStatus: () => Promise.resolve({ state: "expired" }),

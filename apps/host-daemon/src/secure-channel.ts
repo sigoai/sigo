@@ -18,7 +18,11 @@ import {
   type Stream,
 } from "@sigo/secure-channel";
 
-import { AccessUnavailable, type AccessAuthority } from "./access-authority.ts";
+import {
+  AccessUnavailable,
+  SecureChannelInterrupted,
+  type AccessAuthority,
+} from "./access-authority.ts";
 import type { ChannelCaller } from "./api-context.ts";
 import {
   ChannelRequest,
@@ -68,9 +72,13 @@ export function createChannelAcceptor(options: ChannelAcceptorOptions): {
       return;
     }
     const channel = new AbortController();
-    const lifetime = AbortSignal.any([signal, options.signal, channel.signal]);
+    const lifetime = AbortSignal.any([options.signal, channel.signal]);
+    const interrupt = (reason: unknown) => channel.abort(new SecureChannelInterrupted(reason));
+    const onDisconnect = () => interrupt(signal.reason);
+    if (signal.aborted) onDisconnect();
+    else signal.addEventListener("abort", onDisconnect, { once: true });
     const onAbort = () => carrier.close(lifetime.reason);
-    const stop = carrier.onClose((reason) => channel.abort(reason));
+    const stop = carrier.onClose(interrupt);
     let unwatch = noop;
     let pendingExpiry: ReturnType<typeof setTimeout> | undefined;
     live.add(channel);
@@ -79,6 +87,7 @@ export function createChannelAcceptor(options: ChannelAcceptorOptions): {
       lifetime.addEventListener("abort", onAbort, { once: true });
       let device: ReturnType<typeof identifyChannelDevice> | undefined;
       let trusted = false;
+      let enrollment: number | null | undefined;
       let knownRevoked = false;
       let early: EarlyIntent | undefined;
       let commitment: string | undefined;
@@ -96,7 +105,8 @@ export function createChannelAcceptor(options: ChannelAcceptorOptions): {
           unsubscribe();
         };
         lifetime.throwIfAborted();
-        if (options.access.channelDeviceTrust(current.id) !== "trusted")
+        enrollment = options.access.channelDeviceEnrollment(current.id);
+        if (enrollment === undefined || options.access.channelDeviceTrust(current.id) !== "trusted")
           throw new DeviceTrustRevoked();
         trusted = true;
         clearTimeout(pendingExpiry);
@@ -174,8 +184,10 @@ export function createChannelAcceptor(options: ChannelAcceptorOptions): {
         active: () =>
           trusted &&
           !lifetime.aborted &&
-          options.access.channelDeviceName(identity.id) !== undefined,
+          options.access.channelDeviceEnrollment(identity.id) === enrollment,
         deviceName: () => options.access.channelDeviceName(identity.id),
+        terminalReplayScope: () =>
+          enrollment === undefined ? undefined : JSON.stringify([identity.id, enrollment]),
         async redeemGrant(input: ChannelGrant, signal: AbortSignal) {
           if (
             !authenticated ||
@@ -255,6 +267,7 @@ export function createChannelAcceptor(options: ChannelAcceptorOptions): {
       clearTimeout(pendingExpiry);
       unwatch();
       lifetime.removeEventListener("abort", onAbort);
+      signal.removeEventListener("abort", onDisconnect);
       stop();
       live.delete(channel);
     }

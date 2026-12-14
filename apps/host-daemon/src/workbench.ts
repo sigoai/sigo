@@ -576,6 +576,8 @@ const WORKTREE_REJECTIONS = {
 
 export interface WorkbenchAccess {
   controlScopeId: string;
+  /** Scope used only to read retained terminal output after a fresh Secure channel handshake. */
+  terminalReplayScope?: string;
   relay?: boolean;
   /**
    * Whether terminals in this Environment may be controlled. Terminal creation and takeover share this check (ADR-0008: permission equals takeover).

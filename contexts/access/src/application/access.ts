@@ -299,6 +299,10 @@ export class Access {
     return this.#store.trustedDevice(deviceId)?.name;
   }
 
+  channelDeviceEnrollment(deviceId: string): number | null | undefined {
+    return this.#store.deviceEnrollment(deviceId);
+  }
+
   registerChannelNotificationDevice(
     device: string,
     write: (database: DatabaseSync, device: string) => void,

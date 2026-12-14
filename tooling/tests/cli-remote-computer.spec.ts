@@ -38,7 +38,7 @@ test("compiled CLI distinguishes legacy, offline and unverified Computer version
       );
       expect(unknown.stdout).toContain("Wait for the Computer to finish connecting");
     },
-    { restoreRetiredHost: true },
+    { restoreRetiredHost: true, bindings: { SIGO_ENVIRONMENT_QUOTA: "4" } },
   );
 });
 
