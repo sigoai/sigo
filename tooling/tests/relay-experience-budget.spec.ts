@@ -1,8 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { once } from "node:events";
 import { writeFile } from "node:fs/promises";
-import { connect, createServer, type Socket } from "node:net";
 import { arch, cpus, platform, release } from "node:os";
 
 import { expect, test, type Page } from "@playwright/test";
@@ -18,6 +16,7 @@ import {
   valueTopic,
   type TopicState,
 } from "../../contexts/relay/src/channel-client.ts";
+import { bootstrapGrantPath } from "../../contexts/relay/src/contract.ts";
 import {
   TERMINAL_PREVIEWS_PATH,
   terminalPreviewKey,
@@ -25,31 +24,50 @@ import {
 import { signInAs, startAccountWebHost } from "./account-fixture.ts";
 import { captureScreen, coreRpc, layoutRpc, seedSinglePaneSpace } from "./core-fixture.ts";
 import { createDevice } from "./environment-client.ts";
-import { perfLane } from "./perf-lane.ts";
 import { fixtureSecureChannel, withComputers } from "./remote-computer-fixture.ts";
-import { shapeSecureInboxRelay } from "./secure-inbox-relay-proxy.ts";
+import { shapeSecureInboxRelay, useRelayProxy } from "./secure-inbox-relay-proxy.ts";
+
+// Playwright's DOM snapshots and trace recording add work during the timed render.
+test.use({ trace: "off" });
 
 const delayMs = 10;
-const samples = perfLane ? 7 : 1;
+const realCore = Boolean(process.env.SIGO_TEST_HC);
+const samples = realCore ? 7 : 1;
+const budget = {
+  offlinePaint: 100,
+  enrollmentLivePaint: 1800,
+  trustedLivePaint: 1400,
+  terminalFirstFrame: 2000,
+};
+const activeSpace = '[data-scene-role="active"] [data-scene-space="probe-space"]:not([hidden])';
+const offlineMarker = '[data-slot="offline-snapshot"]';
 
 const listed = z.object({
   computers: z.array(z.object({ id: z.string(), local: z.boolean(), online: z.boolean() })),
 });
+const deviceList = z.object({
+  devices: z.array(z.object({ id: z.string(), kind: z.string().nullable() })),
+});
+
+function phaseSelector(environmentId: string, phase: string) {
+  return `[aria-label="Relay timing"][data-environment="${environmentId}"] [data-phase="${phase}"]`;
+}
 
 function workbenchMark(page: Page, environmentId: string, phase: string) {
-  return page.locator(
-    `[aria-label="Relay timing"][data-environment="${environmentId}"] [data-phase="${phase}"]`,
-  );
+  return page.locator(phaseSelector(environmentId, phase));
 }
 
 async function phaseTime(page: Page, environmentId: string, phase: string, after: number) {
   let at = -1;
-  const locator = workbenchMark(page, environmentId, phase);
   await expect
     .poll(
       async () => {
-        at = Number(
-          (await locator.all()).length === 1 ? await locator.getAttribute("data-at") : -1,
+        at = await page.evaluate(
+          (selector) => {
+            const value = document.querySelector(selector)?.getAttribute("data-at");
+            return value === null || value === undefined ? -1 : Number(value);
+          },
+          phaseSelector(environmentId, phase),
         );
         return at;
       },
@@ -70,6 +88,82 @@ function afterPaint(page: Page): Promise<number> {
   );
 }
 
+function computerLink(environmentId: string) {
+  return `a[href^="/computers/${environmentId}"]`;
+}
+
+async function trackWorkbenchPaint(
+  page: Page,
+  environmentId: string,
+  scenario: string,
+  offline = false,
+) {
+  const trigger = computerLink(environmentId);
+  await page.evaluate(
+    ({ trigger, ready, scene, offlineMarker, offline, scenario }) => {
+      const start = `${scenario}:open`;
+      const painted = `${scenario}:painted`;
+      performance.clearMarks(start);
+      performance.clearMarks(painted);
+      document.querySelector(trigger)?.addEventListener("click", () => performance.mark(start), {
+        capture: true,
+        once: true,
+      });
+      const visible = (selector: string) =>
+        Boolean(document.querySelector(selector)?.getClientRects().length);
+      const readyToPaint = () =>
+        offline
+          ? visible(offlineMarker)
+          : document.querySelector(ready) && visible(scene) && !visible(offlineMarker);
+      const observer = new MutationObserver(() => {
+        if (!performance.getEntriesByName(start).length || !readyToPaint()) return;
+        observer.disconnect();
+        requestAnimationFrame((frameStart) => {
+          if (!readyToPaint()) return;
+          // Confirm the milestone survived a render opportunity before reporting that frame.
+          requestAnimationFrame(() => {
+            if (readyToPaint()) performance.mark(painted, { startTime: frameStart });
+          });
+        });
+      });
+      observer.observe(document, { childList: true, subtree: true, attributes: true });
+    },
+    {
+      trigger,
+      ready: phaseSelector(environmentId, "live:environment"),
+      scene: activeSpace,
+      offlineMarker,
+      offline,
+      scenario,
+    },
+  );
+}
+
+const reading = (page: Page, mark: string) =>
+  page.evaluate((mark) => performance.getEntriesByName(mark).at(-1)?.startTime ?? -1, mark);
+
+async function openForPaint(page: Page, id: string, scenario: string, offline = false) {
+  const link = page.locator(computerLink(id)).first();
+  await expect(link).toBeVisible();
+  await trackWorkbenchPaint(page, id, scenario, offline);
+  if (offline) await link.click();
+  // Activate a live link without a preceding hover or focus prewarm.
+  else await link.evaluate<void, undefined, HTMLAnchorElement>((anchor) => anchor.click());
+  const started = await reading(page, `${scenario}:open`);
+  expect(started, `${scenario} click captured`).toBeGreaterThan(0);
+  let painted = -1;
+  await expect
+    .poll(
+      async () => {
+        painted = await reading(page, `${scenario}:painted`);
+        return painted;
+      },
+      { timeout: 20_000, message: `${scenario} DOM ready across a paint` },
+    )
+    .toBeGreaterThan(started);
+  return { started, painted };
+}
+
 async function project(page: Page, environmentId: string, started: number) {
   const carrier = await phaseTime(page, environmentId, "carrier-connected", started);
   const handshake = await phaseTime(page, environmentId, "handshake-complete", carrier);
@@ -83,64 +177,12 @@ async function project(page: Page, environmentId: string, started: number) {
   };
 }
 
-async function shapeBrowserRelay(page: Page, service: URL, relay: URL) {
-  const sockets = new Set<Socket>();
-  const proxy = createServer((browser) => {
-    const host = connect(Number(relay.port), relay.hostname);
-    for (const socket of [browser, host]) {
-      socket.setNoDelay(true);
-      sockets.add(socket);
-      socket.on("error", () => socket.destroy());
-      socket.on("close", () => sockets.delete(socket));
-    }
-    browser.on("close", () => host.destroy());
-    host.on("close", () => browser.destroy());
-    function forward(from: Socket, to: Socket) {
-      from.on("data", (data: Buffer) => {
-        setTimeout(() => {
-          if (!to.destroyed) to.write(data);
-        }, delayMs);
-      });
-    }
-    forward(browser, host);
-    forward(host, browser);
-  });
-  proxy.listen(0, "127.0.0.1");
-  await once(proxy, "listening");
-  const address = proxy.address();
-  if (!address || typeof address === "string") throw new Error("Missing Relay fixture address.");
-  const discovery = new URL("/.well-known/sigo", service);
-  await page.route(discovery.href, async (route) => {
-    const response = await route.fetch();
-    const metadata = z.looseObject({ relay: z.url() }).parse(await response.json());
-    await route.fulfill({
-      response,
-      json: { ...metadata, relay: `http://127.0.0.1:${address.port}` },
-    });
-  });
-  const drop = () => {
-    for (const socket of sockets) socket.destroy();
-  };
-  return {
-    drop() {
-      expect(sockets.size).toBeGreaterThan(0);
-      drop();
-    },
-    close() {
-      drop();
-      return new Promise<void>((resolve, reject) => {
-        proxy.close((error) => (error ? reject(error) : resolve()));
-      });
-    },
-  };
-}
-
 function percentile(values: number[], fraction: number) {
-  const sorted = [...values].sort((a, b) => a - b);
-  return Number(sorted[Math.ceil(sorted.length * fraction) - 1]?.toFixed(1));
+  const sorted = values.toSorted((a, b) => a - b);
+  return sorted[Math.ceil(sorted.length * fraction) - 1] ?? Number.NaN;
 }
 
-test("Relay experience records phase timings over a fixed browser Relay link", async ({
+test("Relay experience stays within live and terminal budgets over a fixed browser Relay link", async ({
   browser,
 }, testInfo) => {
   test.setTimeout(240_000);
@@ -159,7 +201,7 @@ test("Relay experience records phase timings over a fixed browser Relay link", a
     const webOrigin = await web.ready;
     await withComputers(
       async (fixture) => {
-        const { from, id, run, service } = fixture;
+        const { from, id, run, service, to } = fixture;
         let sourceId = "";
         await expect
           .poll(() => {
@@ -174,96 +216,142 @@ test("Relay experience records phase timings over a fixed browser Relay link", a
         await seedSinglePaneSpace(fixture.destinationSocket);
         const catalog = new URL("/", webOrigin);
         catalog.searchParams.set("service", service.origin.origin);
-        for (let sample = 0; sample < samples; sample += 1) {
-          const page = await browser.newPage();
-          const relay = await shapeBrowserRelay(page, service.origin, service.relayOrigin);
-          try {
-            const screen = await captureScreen(page);
-            let grants = 0;
-            page.on("request", (request) => {
-              if (request.method() === "POST" && new URL(request.url()).pathname.endsWith("/grant"))
-                grants += 1;
-            });
-            await signInAs(page, service, fixture.browserAccountSession);
-            const link = (environmentId: string) =>
-              page.locator(`a[href^="/computers/${environmentId}"]`).first();
-            const activeSpace = page
-              .locator('[data-scene-role="active"] [data-scene-space="probe-space"]:not([hidden])')
-              .first();
-            await page.goto(catalog.href);
-            await expect(link(id)).toBeVisible();
-            const pairing = await now(page);
-            await link(id).click();
-            const pairedProjection = await project(page, id, pairing);
-            await expect(activeSpace).toBeVisible();
-            record("first-enrollment", {
-              ...pairedProjection,
-              "live-painted": (await afterPaint(page)) - pairing,
-            });
-            await expect.poll(screen).toContain("KEYS[");
+        const devices = () =>
+          deviceList
+            .parse(JSON.parse(run(to, "device", "list").stdout))
+            .devices.filter(({ kind }) => kind === "browser")
+            .map(({ id }) => id);
+        const relay = await shapeSecureInboxRelay(service.relayOrigin, delayMs);
+        const targetFlights = () => relay.flights.filter((flight) => flight.environmentId === id);
+        try {
+          for (let sample = 0; sample < samples; sample += 1) {
+            const context = await browser.newContext();
+            try {
+              await useRelayProxy(context, service.origin, relay);
+              const isGrant = (request: { method(): string; url(): string }) =>
+                request.method() === "POST" &&
+                request.url() === new URL(bootstrapGrantPath(id), service.origin).href;
+              let requestedGrants = 0;
+              let successfulGrants = 0;
+              context.on("request", (request) => {
+                if (isGrant(request)) requestedGrants += 1;
+              });
+              context.on("response", (response) => {
+                if (response.ok() && isGrant(response.request())) successfulGrants += 1;
+              });
+              const enrolledBefore = devices();
+              const enrollmentFlights = targetFlights().length;
+              const enroll = await context.newPage();
+              await signInAs(enroll, service, fixture.browserAccountSession);
+              await enroll.goto(catalog.href);
+              const pairing = await openForPaint(enroll, id, "first-enrollment");
+              record("first-enrollment", {
+                ...(await project(enroll, id, pairing.started)),
+                "live-painted": pairing.painted - pairing.started,
+              });
+              expect(requestedGrants).toBe(1);
+              expect(successfulGrants).toBe(1);
+              const newlyEnrolled = devices().filter((device) => !enrolledBefore.includes(device));
+              expect(newlyEnrolled).toHaveLength(1);
+              const admitted = targetFlights().slice(enrollmentFlights);
+              expect(admitted).toHaveLength(1);
+              await enroll.close();
+              await expect.poll(() => admitted[0]?.browser.destroyed).toBe(true);
 
-            expect(grants).toBe(1);
-            await page.goto(catalog.href);
-            await expect(link(id)).toBeVisible();
-            const cold = await now(page);
-            await link(id).click();
-            const coldProjection = await project(page, id, cold);
-            await expect(activeSpace).toBeVisible();
-            record("trusted-cold-open", {
-              ...coldProjection,
-              "live-painted": (await afterPaint(page)) - cold,
-            });
-            expect(grants).toBe(1);
-            const terminal = await phaseTime(page, id, "terminal-first-frame", cold);
-            await expect.poll(screen).toContain("KEYS[");
-            record("terminal-first-frame", {
-              "terminal-first-frame": terminal - cold,
-              "terminal-painted": (await afterPaint(page)) - cold,
-            });
+              const page = await context.newPage();
+              const screen = await captureScreen(page);
+              await page.goto(catalog.href);
+              const beforeCold = targetFlights().length;
+              const cold = await openForPaint(page, id, "trusted-cold-open");
+              expect(targetFlights()).toHaveLength(beforeCold + 1);
+              record("trusted-cold-open", {
+                ...(await project(page, id, cold.started)),
+                "live-painted": cold.painted - cold.started,
+              });
+              expect(requestedGrants).toBe(1);
+              expect(devices().filter((device) => !enrolledBefore.includes(device))).toEqual(
+                newlyEnrolled,
+              );
 
-            const before = (await fixture.destinationProbe()).keys;
-            await page.getByRole("textbox", { name: "Terminal input" }).fill("a");
-            await expect
-              .poll(async () => (await fixture.destinationProbe()).keys)
-              .toBe(before + "61");
-            record("terminal-control", {
-              "terminal-control": (await phaseTime(page, id, "terminal-control", cold)) - cold,
-            });
+              const terminal = await phaseTime(page, id, "terminal-first-frame", cold.started);
+              await expect.poll(screen).toContain("KEYS[");
+              record("terminal-first-frame", {
+                "terminal-first-frame": terminal - cold.started,
+                "terminal-painted": (await afterPaint(page)) - cold.started,
+              });
 
-            const recover = await now(page);
-            relay.drop();
-            const recovered = await project(page, id, recover);
-            record("socket-recovery", {
-              ...recovered,
-              resumed: (await phaseTime(page, id, "resumed", recover)) - recover,
-              "live-painted": (await afterPaint(page)) - recover,
-            });
+              const writer = await context.newPage();
+              try {
+                await writer.goto(catalog.href);
+                await openForPaint(writer, id, "second-viewer");
+                const writerInput = writer.getByRole("textbox", { name: "Terminal input" });
+                const beforeWriter = await fixture.destinationProbe();
+                await writerInput.press("b");
+                await expect
+                  .poll(fixture.destinationProbe)
+                  .toMatchObject({ pid: beforeWriter.pid, keys: beforeWriter.keys + "62" });
+                await expect(page.getByText(/just typed in this terminal/)).toBeVisible();
+                await page.bringToFront();
 
-            // Hosted Web has one Computer per workbench. Return through browser history so
-            // the second open keeps the same browser runtime and previously trusted device.
-            await page.goBack();
-            await expect(link(sourceId)).toBeVisible();
-            await link(sourceId).click();
-            await project(page, sourceId, 0);
-            await expect(activeSpace).toBeVisible();
-            await page.goBack();
-            await expect(link(id)).toBeVisible();
-            await link(id).click();
-            await expect(workbenchMark(page, id, "live:environment")).toBeVisible();
-            await expect(activeSpace).toBeVisible();
-            await page.goBack();
-            await expect(link(sourceId)).toBeVisible();
-            const switchStarted = await now(page);
-            await link(sourceId).click();
-            await expect(workbenchMark(page, sourceId, "live:environment")).toBeVisible();
-            await expect(activeSpace).toBeVisible();
-            record("warm-switch", { "live-painted": (await afterPaint(page)) - switchStarted });
-            if (sample === 0)
-              await page.screenshot({ path: testInfo.outputPath("relay-timing-overlay.png") });
-          } finally {
-            await page.close();
-            await relay.close();
+                const input = page.getByRole("textbox", { name: "Terminal input" });
+                const before = await fixture.destinationProbe();
+                await input.evaluate((element) => {
+                  document.addEventListener(
+                    "keydown",
+                    (event) => {
+                      if (event.target === element && event.key === "a")
+                        performance.mark("terminal-input-intent");
+                    },
+                    { capture: true, once: true },
+                  );
+                });
+                await input.press("a");
+                const inputIntent = await reading(page, "terminal-input-intent");
+                expect(inputIntent).toBeGreaterThan(terminal);
+                await expect
+                  .poll(fixture.destinationProbe)
+                  .toMatchObject({ pid: before.pid, keys: before.keys + "61" });
+                const control = await phaseTime(page, id, "terminal-control", inputIntent);
+                record("terminal-control", { "terminal-control": control - inputIntent });
+              } finally {
+                await writer.close();
+              }
+
+              const recover = await now(page);
+              relay.drop();
+              await expect(page.locator('[data-slot="workbench-connection-banner"]')).toBeVisible();
+              await expect(page.locator(activeSpace)).toBeVisible();
+              await expect.poll(screen).toContain("KEYS[");
+              relay.restore();
+              await page.evaluate(() => window.dispatchEvent(new Event("online")));
+              const resumed = await phaseTime(page, id, "resumed", recover);
+              await expect(page.locator(activeSpace)).toBeVisible();
+              record("socket-recovery", {
+                resumed: resumed - recover,
+                "live-painted": (await afterPaint(page)) - recover,
+              });
+
+              await page.goBack();
+              await openForPaint(page, sourceId, "warm-up-source");
+              await page.goBack();
+              const warmFlights = targetFlights();
+              const retained = warmFlights.at(-1);
+              expect(retained?.browser.destroyed).toBe(false);
+              const warm = await openForPaint(page, id, "warm-switch");
+              expect(targetFlights()).toEqual(warmFlights);
+              expect(retained?.browser.destroyed).toBe(false);
+              const warmCarrier = await phaseTime(page, id, "carrier-connected", 0);
+              expect(warmCarrier).toBeLessThan(warm.started);
+              record("warm-switch", { "live-painted": warm.painted - warm.started });
+              if (sample === 0)
+                await page.screenshot({ path: testInfo.outputPath("relay-timing-overlay.png") });
+            } finally {
+              relay.restore();
+              await context.close();
+            }
           }
+        } finally {
+          await relay.close();
         }
       },
       { webOrigin, destinationRequiresApproval: false },
@@ -273,8 +361,8 @@ test("Relay experience records phase timings over a fixed browser Relay link", a
   }
 
   const report = {
-    mode: "record",
-    protocol: "v1 per-request Relay tunnels",
+    mode: realCore ? "enforced" : "fixture",
+    protocol: "v2 Secure channel",
     commit: execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(),
     machine: {
       arch: arch(),
@@ -287,8 +375,10 @@ test("Relay experience records phase timings over a fixed browser Relay link", a
       browserRelayDelayMsPerDirection: delayMs,
       samples,
       percentile: "nearest rank",
-      core: process.env.SIGO_TEST_HC ? "isolated herdr-core" : "protocol fixture",
+      core: realCore ? "isolated herdr-core" : "protocol fixture",
+      unit: "ms",
     },
+    budget,
     scenarios: Object.fromEntries(
       [...readings].map(([scenario, phases]) => [
         scenario,
@@ -296,23 +386,32 @@ test("Relay experience records phase timings over a fixed browser Relay link", a
           [...phases].map(([name, values]) => [
             name,
             {
-              samples: values.length,
-              p50: percentile(values, 0.5),
-              p95: percentile(values, 0.95),
+              samples: values.map((value) => Number(value.toFixed(2))),
+              p50: Number(percentile(values, 0.5).toFixed(2)),
+              p95: Number(percentile(values, 0.95).toFixed(2)),
             },
           ]),
         ),
       ]),
     ),
   };
-  await writeFile(
-    testInfo.outputPath("relay-experience.json"),
-    `${JSON.stringify(report, null, 2)}\n`,
-  );
-  await testInfo.attach("relay-experience", {
-    body: JSON.stringify(report),
-    contentType: "application/json",
-  });
+  const path = testInfo.outputPath("relay-experience.json");
+  await writeFile(path, `${JSON.stringify(report, null, 2)}\n`);
+  await testInfo.attach("relay-experience", { path, contentType: "application/json" });
+  if (realCore) {
+    const p95 = (scenario: string, phase: string) =>
+      percentile(readings.get(scenario)?.get(phase) ?? [], 0.95);
+    expect(p95("first-enrollment", "live-painted"), "enrollment live paint p95").toBeLessThan(
+      budget.enrollmentLivePaint,
+    );
+    expect(p95("trusted-cold-open", "live-painted"), "trusted cold live paint p95").toBeLessThan(
+      budget.trustedLivePaint,
+    );
+    expect(
+      p95("terminal-first-frame", "terminal-first-frame"),
+      "terminal first-frame p95",
+    ).toBeLessThan(budget.terminalFirstFrame);
+  }
 });
 
 test("resume after forced socket drop transfers no layout-sized snapshot for unchanged topics", async () => {
@@ -548,117 +647,99 @@ test("a previously seen Computer paints its offline snapshot before live confirm
         await seedSinglePaneSpace(destinationSocket);
         const catalog = new URL("/", webOrigin);
         catalog.searchParams.set("service", service.origin.origin);
-        const linkSelector = `a[href^="/computers/${id}"]`;
-        const marker = '[data-slot="offline-snapshot"]';
-        for (let sample = 0; sample < samples; sample++) {
-          const page = await browser.newPage();
-          try {
-            await signInAs(page, service, browserAccountSession);
-            await page.goto(catalog.href);
-            const link = page.locator(linkSelector).first();
-            const screen = await captureScreen(page);
-            await link.click();
-            await expect(workbenchMark(page, id, "live:environment")).toBeVisible();
-            await expect.poll(screen).toContain("KEYS[");
-            const snapshots = () =>
-              page.evaluate(async () => {
-                if (
-                  !(await indexedDB.databases()).some(
-                    ({ name }) => name === "sigo.offline-snapshots.v1",
-                  )
-                )
-                  return [];
-                return new Promise<{ topic: string; encoded: string }[]>((resolve, reject) => {
-                  const opened = indexedDB.open("sigo.offline-snapshots.v1", 1);
-                  opened.addEventListener("error", () => reject(opened.error), { once: true });
-                  opened.addEventListener(
-                    "success",
-                    () => {
-                      const db = opened.result;
-                      const transaction = db.transaction("snapshot", "readonly");
-                      const read = transaction.objectStore("snapshot").getAll();
-                      transaction.addEventListener(
-                        "complete",
-                        () => {
-                          db.close();
-                          resolve(read.result);
-                        },
-                        { once: true },
-                      );
-                      transaction.addEventListener(
-                        "abort",
-                        () => {
-                          db.close();
-                          reject(transaction.error);
-                        },
-                        { once: true },
-                      );
-                    },
-                    { once: true },
-                  );
-                });
-              });
-            await expect
-              .poll(async () =>
-                (await snapshots())
-                  .filter(({ encoded }) => "cursor" in JSON.parse(encoded))
-                  .map(({ topic }) => topic),
-              )
-              .toEqual(expect.arrayContaining(["environment", "inbox"]));
-            expect(JSON.stringify(await snapshots())).not.toContain("KEYS[");
-            await stopDestination();
+        const proxy = await shapeSecureInboxRelay(service.relayOrigin, delayMs);
+        try {
+          for (let sample = 0; sample < samples; sample++) {
+            const context = await browser.newContext();
             try {
+              await useRelayProxy(context, service.origin, proxy);
+              const page = await context.newPage();
+              await signInAs(page, service, browserAccountSession);
               await page.goto(catalog.href);
-              await expect(link).toBeVisible();
-              const measurement = page.evaluate(
-                ({ linkSelector, marker }) =>
-                  new Promise<number>((resolve, reject) => {
-                    let intent: number;
-                    const timeout = window.setTimeout(() => {
-                      observer.disconnect();
-                      reject(new Error("No offline snapshot appeared after open intent."));
-                    }, 8000);
-                    document.querySelector(linkSelector)?.addEventListener(
-                      "click",
-                      () => {
-                        intent = performance.now();
-                      },
-                      { once: true, capture: true },
-                    );
-                    const observer = new MutationObserver(() => {
-                      if (intent === undefined || !document.querySelector(marker)) return;
-                      observer.disconnect();
-                      window.clearTimeout(timeout);
-                      requestAnimationFrame(() =>
-                        requestAnimationFrame(() => resolve(performance.now() - intent)),
-                      );
-                    });
-                    observer.observe(document, { subtree: true, childList: true });
-                  }),
-                { linkSelector, marker },
-              );
+              const link = page.locator(computerLink(id)).first();
+              const screen = await captureScreen(page);
               await link.click();
-              readings.push(await measurement);
-              await expect(page.locator(marker)).toBeVisible();
-              await expect(workbenchMark(page, id, "live:environment")).toHaveCount(0);
-              if (sample === 0)
-                await page.screenshot({ path: testInfo.outputPath("offline-snapshot.png") });
+              await expect(workbenchMark(page, id, "live:environment")).toBeVisible();
+              await expect.poll(screen).toContain("KEYS[");
+              const snapshots = () =>
+                page.evaluate(async () => {
+                  if (
+                    !(await indexedDB.databases()).some(
+                      ({ name }) => name === "sigo.offline-snapshots.v1",
+                    )
+                  )
+                    return [];
+                  return new Promise<{ topic: string; encoded: string }[]>((resolve, reject) => {
+                    const opened = indexedDB.open("sigo.offline-snapshots.v1", 1);
+                    opened.addEventListener("error", () => reject(opened.error), { once: true });
+                    opened.addEventListener(
+                      "success",
+                      () => {
+                        const db = opened.result;
+                        const transaction = db.transaction("snapshot", "readonly");
+                        const read = transaction.objectStore("snapshot").getAll();
+                        transaction.addEventListener(
+                          "complete",
+                          () => {
+                            db.close();
+                            resolve(read.result);
+                          },
+                          { once: true },
+                        );
+                        transaction.addEventListener(
+                          "abort",
+                          () => {
+                            db.close();
+                            reject(transaction.error);
+                          },
+                          { once: true },
+                        );
+                      },
+                      { once: true },
+                    );
+                  });
+                });
+              await expect
+                .poll(async () =>
+                  (await snapshots())
+                    .filter(({ encoded }) => "cursor" in JSON.parse(encoded))
+                    .map(({ topic }) => topic),
+                )
+                .toEqual(expect.arrayContaining(["environment", "inbox"]));
+              expect(JSON.stringify(await snapshots())).not.toContain("KEYS[");
+              await stopDestination();
+              try {
+                await page.goto(catalog.href);
+                await expect(link).toHaveText("Open snapshot");
+                const { started, painted } = await openForPaint(page, id, "offline-snapshot", true);
+                readings.push(painted - started);
+                await expect(page.locator(offlineMarker)).toContainText(
+                  "This snapshot is not live.",
+                );
+                await expect(workbenchMark(page, id, "live:environment")).toHaveCount(0);
+                expect(await screen()).not.toContain("KEYS[");
+                if (sample === 0)
+                  await page.screenshot({ path: testInfo.outputPath("offline-snapshot.png") });
+              } finally {
+                await restartDestination();
+              }
+              await page.evaluate(() => window.dispatchEvent(new Event("online")));
+              await expect(workbenchMark(page, id, "live:environment")).toBeVisible({
+                timeout: 30_000,
+              });
+              await expect(page.locator(offlineMarker)).toHaveCount(0);
+              if (sample === samples - 1) {
+                await page.goto(catalog.href);
+                await page.getByRole("button", { name: "Sign out", exact: true }).click();
+                await expect(page.getByRole("heading", { name: "Sign in to Sigo" })).toBeVisible();
+                await expect.poll(snapshots).toEqual([]);
+              }
             } finally {
-              await restartDestination();
+              await context.close();
             }
-            await expect(workbenchMark(page, id, "live:environment")).toBeVisible({
-              timeout: 30_000,
-            });
-            await expect(page.locator(marker)).toHaveCount(0);
-            if (sample === samples - 1) {
-              await page.goto(catalog.href);
-              await page.getByRole("button", { name: "Sign out", exact: true }).click();
-              await expect(page.getByRole("heading", { name: "Sign in to Sigo" })).toBeVisible();
-              await expect.poll(snapshots).toEqual([]);
-            }
-          } finally {
-            await page.close();
           }
+        } finally {
+          await proxy.close();
         }
       },
       { webOrigin, destinationRequiresApproval: false },
@@ -667,9 +748,16 @@ test("a previously seen Computer paints its offline snapshot before live confirm
     await web.dispose();
   }
   const p95 = percentile(readings, 0.95);
-  await testInfo.attach("offline-snapshot", {
-    body: JSON.stringify({ mode: "record", samples: readings, p95 }, null, 2),
-    contentType: "application/json",
-  });
-  if (perfLane) expect(p95).toBeLessThan(100);
+  const report = {
+    mode: "enforced",
+    browserRelayDelayMsPerDirection: delayMs,
+    samples: readings.map((value) => Number(value.toFixed(2))),
+    p50: Number(percentile(readings, 0.5).toFixed(2)),
+    p95: Number(p95.toFixed(2)),
+    budget: budget.offlinePaint,
+  };
+  const path = testInfo.outputPath("offline-snapshot.json");
+  await writeFile(path, `${JSON.stringify(report, null, 2)}\n`);
+  await testInfo.attach("offline-snapshot", { path, contentType: "application/json" });
+  expect(p95, "offline snapshot paint p95").toBeLessThan(budget.offlinePaint);
 });

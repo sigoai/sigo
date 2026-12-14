@@ -1,0 +1,8 @@
+{
+  "mode": "enforced",
+  "browserRelayDelayMsPerDirection": 10,
+  "samples": [78.32, 61.82, 78.55, 61.92, 61.91, 61.77, 76.8],
+  "p50": 61.92,
+  "p95": 78.55,
+  "budget": 100
+}

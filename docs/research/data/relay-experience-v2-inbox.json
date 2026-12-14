@@ -1,0 +1,104 @@
+{
+  "at": "2026-12-14T03:49:16.166Z",
+  "commit": "9f59514d153b6d88cdca93bf6f0d76c86b55b82a",
+  "platform": "darwin",
+  "arch": "arm64",
+  "cpu": "Apple M2 Max",
+  "delayMs": 10,
+  "protocolRoundTrips": 1,
+  "readings": [
+    {
+      "carrier": 234.33021485805511,
+      "handshake": 26.199951171875,
+      "inbox": 28.099853515625,
+      "paint": 159.20500004291534,
+      "snapshotBytes": 1018,
+      "initialConnectionBytes": 2855,
+      "unchangedResumeBytes": 6135
+    },
+    {
+      "carrier": 227.80017578601837,
+      "handshake": 25.599853515625,
+      "inbox": 27.2998046875,
+      "paint": 1008.4500000476837,
+      "snapshotBytes": 1017,
+      "initialConnectionBytes": 2120,
+      "unchangedResumeBytes": 6705
+    },
+    {
+      "carrier": 233.72002935409546,
+      "handshake": 24,
+      "inbox": 26.199951171875,
+      "paint": 151.6599999666214,
+      "snapshotBytes": 1016,
+      "initialConnectionBytes": 2117,
+      "unchangedResumeBytes": 6092
+    },
+    {
+      "carrier": 338.9950976371765,
+      "handshake": 28.39990234375,
+      "inbox": 30.199951171875,
+      "paint": 170.8049999475479,
+      "snapshotBytes": 1018,
+      "initialConnectionBytes": 2115,
+      "unchangedResumeBytes": 6104
+    },
+    {
+      "carrier": 432.40499997138977,
+      "handshake": 29.39990234375,
+      "inbox": 31.599853515625,
+      "paint": 241.8199999332428,
+      "snapshotBytes": 1018,
+      "initialConnectionBytes": 2464,
+      "unchangedResumeBytes": 6634
+    },
+    {
+      "carrier": 358.20993173122406,
+      "handshake": 50.10009765625,
+      "inbox": 52.39990234375,
+      "paint": 201.09500002861023,
+      "snapshotBytes": 1018,
+      "initialConnectionBytes": 1498,
+      "unchangedResumeBytes": 6691
+    },
+    {
+      "carrier": 560.8700293302536,
+      "handshake": 37.699951171875,
+      "inbox": 39.7998046875,
+      "paint": 231.5700000524521,
+      "snapshotBytes": 1018,
+      "initialConnectionBytes": 2122,
+      "unchangedResumeBytes": 7004
+    }
+  ],
+  "summary": {
+    "carrier": {
+      "p50": 339,
+      "p95": 560.9
+    },
+    "handshake": {
+      "p50": 28.4,
+      "p95": 50.1
+    },
+    "inbox": {
+      "p50": 30.2,
+      "p95": 52.4
+    },
+    "paint": {
+      "p50": 201.1,
+      "p95": 1008.5
+    },
+    "snapshotBytes": {
+      "p50": 1018,
+      "p95": 1018
+    },
+    "initialConnectionBytes": {
+      "p50": 2120,
+      "p95": 2855
+    },
+    "unchangedResumeBytes": {
+      "p50": 6634,
+      "p95": 7004
+    }
+  }
+}

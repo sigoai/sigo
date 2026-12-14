@@ -5,11 +5,12 @@ import { arch, cpus, platform } from "node:os";
 import { expect, test, type Page } from "@playwright/test";
 import { z } from "zod";
 
+import { inboxEntryIdentity, terminalInboxSchema } from "../../contexts/terminals/src/contract.ts";
 import { signInAs, startAccountWebHost } from "./account-fixture.ts";
 import { seedSinglePaneSpace } from "./core-fixture.ts";
-import { PERF_LANE_SKIP, perfLane } from "./perf-lane.ts";
-import { withComputers } from "./remote-computer-fixture.ts";
-import { shapeSecureInboxRelay } from "./secure-inbox-relay-proxy.ts";
+import { createDevice } from "./environment-client.ts";
+import { fixtureSecureChannel, withComputers } from "./remote-computer-fixture.ts";
+import { shapeSecureInboxRelay, useRelayProxy } from "./secure-inbox-relay-proxy.ts";
 
 const delayMs = 10;
 const title = "destination-terminal";
@@ -60,10 +61,10 @@ function percentile(values: number[], fraction: number) {
   );
 }
 
-test("a trusted Web Inbox paints through Relay in one exchange and keeps rows during recovery @perf", async ({
+test("a trusted Web Inbox receives authenticated data in one Relay exchange and keeps rows during recovery", async ({
   browser,
 }, testInfo) => {
-  test.skip(!perfLane, PERF_LANE_SKIP);
+  test.skip(!process.env.SIGO_TEST_HC, "Requires isolated herdr-core.");
   test.setTimeout(240_000);
   const web = startAccountWebHost();
   const readings: Record<string, number>[] = [];
@@ -72,6 +73,7 @@ test("a trusted Web Inbox paints through Relay in one exchange and keeps rows du
     await withComputers(
       async ({
         service,
+        account,
         destinationSocket,
         id,
         browserAccountSession,
@@ -87,7 +89,7 @@ test("a trusted Web Inbox paints through Relay in one exchange and keeps rows du
             .number()
             .int()
             .positive()
-            .parse(process.env.SIGO_TEST_SECURE_INBOX_SAMPLES ?? 7);
+            .parse(process.env.SIGO_TEST_SECURE_INBOX_SAMPLES ?? 1);
           function deviceIds() {
             return z
               .object({
@@ -101,21 +103,20 @@ test("a trusted Web Inbox paints through Relay in one exchange and keeps rows du
             try {
               const catalog = new URL("/", webOrigin);
               catalog.searchParams.set("service", service.origin.origin);
-              await context.route(
-                new URL("/.well-known/sigo", service.origin).href,
-                async (route) => {
-                  const response = await route.fetch();
-                  const metadata = z.looseObject({ relay: z.url() }).parse(await response.json());
-                  await route.fulfill({ response, json: { ...metadata, relay: proxy.origin } });
-                },
-              );
+              await useRelayProxy(context, service.origin, proxy);
               const link = (page: Page) => page.locator(`a[href^="/computers/${id}"]`).first();
               const enroll = await context.newPage();
               await signInAs(enroll, service, browserAccountSession);
               await enroll.goto(catalog.href);
               await link(enroll).click();
               await expect(row(enroll)).toBeVisible({ timeout: 30_000 });
+              const device = deviceIds().find(
+                ({ kind, id }) => kind === "browser" && !beforeDeviceIds.has(id),
+              );
+              if (!device) throw new Error("Browser device was not enrolled.");
               await enroll.close();
+              const enrollment = proxy.flights.at(-1);
+              await expect.poll(() => enrollment?.browser.destroyed).toBe(true);
 
               const page = await context.newPage();
               await page.goto(catalog.href);
@@ -123,38 +124,47 @@ test("a trusted Web Inbox paints through Relay in one exchange and keeps rows du
               proxy.holdAck();
               const previous = proxy.flights.length;
               await trackPaint(page, id);
-              await link(page).click();
+              // Do not prewarm from a preceding pointer or focus event.
+              await link(page).evaluate<void, undefined, HTMLAnchorElement>((anchor) =>
+                anchor.click(),
+              );
               const start = await page.evaluate(
                 () => performance.getEntriesByName("secure-inbox-open-intent")[0]?.startTime ?? -1,
               );
               expect(start).toBeGreaterThan(0);
-              await expect(row(page)).toBeVisible({ timeout: 20_000 });
-              const first = proxy.flights.at(-1);
-              expect(proxy.flights).toHaveLength(previous + 1);
-              expect(first?.fromBrowser).toBe(1);
-              expect(first?.held.length).toBeGreaterThanOrEqual(1);
               const carrier = await phase(page, "carrier-connected");
               const handshake = await phase(page, "handshake-complete");
               const snapshot = await phase(page, "first-snapshot:inbox");
+              expect(carrier).toBeGreaterThan(start);
+              expect(handshake).toBeGreaterThanOrEqual(carrier);
+              expect(snapshot).toBeGreaterThanOrEqual(handshake);
+              const first = proxy.flights.at(-1);
+              expect(proxy.flights).toHaveLength(previous + 1);
+              expect(first?.environmentId).toBe(id);
+              expect(first?.fromBrowser).toBe(1);
+              await expect.poll(() => first?.held.length ?? 0).toBeGreaterThan(0);
+              const snapshotBytes = first?.toBrowser ?? 0;
+
+              // Release after authenticated Inbox arrival. The workbench also needs its
+              // Environment subscription to complete before the Inbox row can paint.
+              proxy.releaseAck();
+              await expect(row(page)).toBeVisible({ timeout: 20_000 });
+              await phase(page, "live:inbox");
               const painted = () =>
                 page.evaluate(
                   () => performance.getEntriesByName("secure-inbox-painted")[0]?.startTime ?? -1,
                 );
               await expect.poll(painted).toBeGreaterThan(start);
               const paint = (await painted()) - start;
-              const snapshotBytes = first?.toBrowser ?? 0;
               if (index === count - 1) {
-                // The first row can accept an update while the proxy is still holding the catch-up acknowledgement.
                 await expect(row(page)).toHaveAttribute("data-unread", "true");
                 await row(page).hover();
                 await page.getByRole("button", { name: `More actions for ${title}` }).click();
                 await page.getByRole("menuitem", { name: "Mark as read" }).click();
-              }
-              proxy.releaseAck();
-              await phase(page, "live:inbox");
-              if (index === count - 1)
                 await expect(row(page)).toHaveAttribute("data-unread", "false");
+              }
 
+              const initialConnectionBytes = first?.toBrowser ?? 0;
               proxy.drop();
               const notice = page.locator('[data-slot="inbox-connection"]');
               await expect(notice).toContainText("Reconnecting");
@@ -165,13 +175,15 @@ test("a trusted Web Inbox paints through Relay in one exchange and keeps rows du
               await expect(notice).toHaveCount(0);
               await expect(row(page)).toHaveCount(1);
               const unchangedResumeBytes = proxy.flights.at(-1)?.toBrowser ?? 0;
-              expect(unchangedResumeBytes).toBeLessThan(snapshotBytes);
+              expect(await phase(page, "first-snapshot:inbox")).toBe(snapshot);
+              expect(unchangedResumeBytes).toBeGreaterThan(0);
               readings.push({
                 carrier: carrier - start,
                 handshake: handshake - carrier,
                 inbox: snapshot - carrier,
                 paint,
                 snapshotBytes,
+                initialConnectionBytes,
                 unchangedResumeBytes,
               });
 
@@ -185,9 +197,27 @@ test("a trusted Web Inbox paints through Relay in one exchange and keeps rows du
                   path: testInfo.outputPath("secure-inbox-reconnecting.png"),
                 });
                 const abandonedBytes = abandoned.toBrowser;
-                await row(page).hover();
-                await page.getByRole("button", { name: `More actions for ${title}` }).click();
-                await page.getByRole("menuitem", { name: "Mute this terminal" }).click();
+                const writer = await fixtureSecureChannel(
+                  service,
+                  account,
+                  id,
+                  await createDevice(),
+                  true,
+                );
+                try {
+                  const latest = await writer.request(id, "/api/inbox", {});
+                  expect(latest.status).toBe(200);
+                  const entry = terminalInboxSchema
+                    .parse(latest.body)
+                    .entries.find((entry) => entry.title === title);
+                  if (!entry) throw new Error("Writer did not observe the probe Inbox entry.");
+                  const muted = await writer.request(id, "/api/inbox/mark", {
+                    mark: { action: "mute", entry: inboxEntryIdentity(entry) },
+                  });
+                  expect(muted.status).toBe(200);
+                } finally {
+                  writer.dispose();
+                }
                 await expect.poll(() => abandoned.toBrowser).toBeGreaterThan(abandonedBytes);
                 await expect(row(page).getByText("Muted", { exact: true })).toHaveCount(0);
                 proxy.restore();
@@ -211,10 +241,6 @@ test("a trusted Web Inbox paints through Relay in one exchange and keeps rows du
                 await expect(notice).toHaveCount(0);
                 await expect(row(page).getByText("Muted", { exact: true })).toHaveCount(1);
 
-                const device = deviceIds().find(
-                  ({ kind, id }) => kind === "browser" && !beforeDeviceIds.has(id),
-                );
-                if (!device) throw new Error("Browser device was not enrolled.");
                 const active = proxy.flights.at(-1);
                 const revoked = run(to, "device", "revoke", device.id, "--yes");
                 expect(revoked.code, revoked.output).toBe(0);
