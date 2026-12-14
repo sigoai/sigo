@@ -80,7 +80,11 @@ export function attachWorkbenchShortcuts(stores: WorkbenchStores) {
   };
 }
 
-function activeScope(focus = document.activeElement): WorkbenchStores | undefined {
+function focusedElement() {
+  return typeof document === "undefined" ? null : document.activeElement;
+}
+
+function activeScope(focus = focusedElement()): WorkbenchStores | undefined {
   for (const scope of mountedScopes) {
     if (scope.attachments.root?.contains(focus)) return scope;
   }
@@ -160,11 +164,7 @@ export function captureTerminalCommands(
   return { focus, scope, available };
 }
 
-export function shortcutTarget(
-  id: ShortcutId,
-  stores = activeScope(),
-  focus = document.activeElement,
-) {
+export function shortcutTarget(id: ShortcutId, stores = activeScope(), focus = focusedElement()) {
   const terminal = terminalCommandScope(focus, stores)?.get(id);
   if (terminal) return terminal;
   const targets = stores?.attachments.shortcutHandlers.get(id) ?? standaloneHandlers.get(id);
