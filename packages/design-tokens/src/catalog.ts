@@ -23,10 +23,6 @@ export interface TokenEntry {
  * The dangling-token check allows tokens listed here; once referenced, the reason is stale and the check requires removing it.
  */
 export const RETAINED_TOKENS: Readonly<Record<string, string>> = {
-  "line-presence-3":
-    "Third presence color (decision 0077); boards draw at most two remote people today, and live editors assign colors in join order.",
-  "line-presence-4":
-    "Fourth presence color (decision 0077); boards draw at most two remote people today, and live editors assign colors in join order.",
   "line-card":
     "页面级卡片外沿 1px ring 规格（web 深色透明）；当前卡片外沿由 elevation-rest 承担，设置页分组卡片对齐画板时再定取舍。",
   "elevation-card-hover":
