@@ -4,6 +4,8 @@ status: accepted
 
 # Client-Local Terminal Presentation: Always-Mounted Terminals, Local VT, and a Single Canvas
 
+> The transport section describing Relay tunnels and per-channel opening is superseded by the Secure channel. Terminal records, local VT, and presentation retain their existing contracts. See [ADR-0066](./0066-one-secure-channel-per-device-and-environment.md).
+
 Same-machine benchmarks ([terminal-presentation-p0.md](../research/terminal-presentation-p0.md)) showed that clicking Space, Tab, or Inbox in Sigo took ~100 ms to update the sidebar and 200–850 ms for the main pane—with 4–5 intermediate frames on first click—whereas Herdr App updated sidebar and main pane on the exact same frame in 31–63 ms with zero intermediate frames. The browser itself was not slow (toggling a background color in Chromium on the same screen took 9–22 ms). The gap was architectural: VT lived solely in Terminal Host ([ADR-0017](./0017-terminal-host-owns-terminal-state.md)), forcing every switch to take control, resize core, wait for Host redraw (`REPAINT_WAIT` 200 ms), and pass the whole-scene commit gate ([ADR-0025](./0025-unified-workbench-scene-handoff.md)). By contrast, Herdr App (native Rust + GPUI, one Metal surface, in-process libghostty) keeps every terminal mounted with local VT so switching is just a paint.
 
 We set Herdr App's responsiveness as our floor and adopt its architecture: **raw bytes from core stream directly into client-local libghostty, all local terminals stay mounted, sizes resolve locally first, and the main area draws on a single canvas.** Terminal Host is removed completely. No dual paths: all three platforms share one presentation pipeline and one binary wire record format.

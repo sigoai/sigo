@@ -29,6 +29,7 @@ import type { TerminalReference } from "../reference.ts";
 //                    never replayed (SIGO-353)
 //   0x0c traced input: same fields as 0x06, requests a timestamped receipt (revision 3, local Dev HUD).
 //   0x0e resume mount: same mount fields as 0x01, then cursor-present u8 and (if present) stream ID str16 and byte offset f64.
+//   0x10 initial grid mount: same mount fields as 0x01, then cols u16 and rows u16.
 //   0x0f resume take: same fields as 0x04, refuses to displace another holder or take a replacement terminal.
 //   0x0d file_upload mountId u32, pasteId u32, epoch u32, total u32, offset u32, name str16, bytes (0..32 KiB)
 // Downstream:
@@ -60,8 +61,10 @@ import type { TerminalReference } from "../reference.ts";
  * - 3: opt-in local input timing (0x0c upstream, 0x4a downstream).
  * - 4: file landing without PTY input (0x0d upstream, 0x4b downstream).
  * - 5: opt-in resumable mounts and guarded takes.
+ * - 6: initial grid on a fresh resumable mount.
  */
-export const TERMINAL_RECORDS_VERSION = 5;
+export const TERMINAL_RECORDS_VERSION = 6;
+export const TERMINAL_RECORDS_INITIAL_GRID_VERSION = 6;
 export const TERMINAL_RECORDS_RESUME_VERSION = 5;
 export const TERMINAL_RECORDS_FILE_VERSION = 4;
 export const TERMINAL_RECORDS_TRACE_VERSION = 3;
@@ -183,6 +186,7 @@ export type UpstreamRecord =
       /** Initial screen only without core's recent history (native mobile terminal reuses the observe stream's first screen to save relay traffic). */
       screenOnly?: boolean;
       resume?: { cursor?: TerminalResumeCursor };
+      initialGrid?: { cols: number; rows: number };
     }
   | { kind: "unmount"; mountId: number }
   | { kind: "visibility"; mountId: number; visible: boolean }

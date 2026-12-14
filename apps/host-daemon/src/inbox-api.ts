@@ -1,6 +1,3 @@
-import type { ServerResponse } from "node:http";
-
-import { proofSchema } from "@sigo/access/contract";
 import {
   INBOX_PATHS,
   inboxTargetSchema,
@@ -12,6 +9,9 @@ import {
   inboxPreviewRequestSchema,
   inboxReplyRequestSchema,
   inboxResumeRequestSchema,
+  inboxSubscriptionRequestSchema,
+  INBOX_DISPLAY_SUBSCRIPTION_PATH,
+  INBOX_SUBSCRIPTION_PATH,
   OPERATION_APPROVAL_PATH,
   operationApprovalDecisionSchema,
   requestIdentity,
@@ -27,11 +27,13 @@ import type {
   DeviceHandler,
   OwnerHandler,
 } from "./api-context.ts";
-import { readJson, reject, send, writeResponse } from "./http-io.ts";
-import { streamInbox } from "./workbench.ts";
+import { channelAccess } from "./device-api.ts";
+import { type ApiResponse, readJson, reject, send, writeResponse } from "./http-io.ts";
+import { streamInboxDisplayTopic, streamInboxTopic } from "./inbox-topic.ts";
+import { streamInbox, type WorkbenchAccess } from "./workbench.ts";
 
 // Inbox and push registration (ADR-0007, ADR-0014). Local owner sends no proof and replies as "This computer";
-// Trusted devices include device proof on every call, reply as the device, and record alert delivery and read state.
+// Trusted devices reply as the authenticated channel device and record alert delivery and read state.
 // Push registration belongs to Trusted devices only.
 
 /** Maximum wait time for core during a Quick reply (verify, send, and re-read round trips). */
@@ -43,7 +45,7 @@ const QUICK_REPLY_TIMEOUT_MS = 15_000;
  */
 async function quickReply(
   path: string,
-  response: ServerResponse,
+  response: ApiResponse,
   { coreSessions, environmentId, terminalControl, watchCore }: ApiOptions,
   body: unknown,
   device: {
@@ -89,7 +91,7 @@ async function quickReply(
 }
 
 async function applyInboxMark(
-  response: ServerResponse,
+  response: ApiResponse,
   { marks, coreSessions, environmentId, watchCore }: ApiOptions,
   body: unknown,
   active: () => boolean,
@@ -154,38 +156,33 @@ const ownerOpen: OwnerHandler = async ({ request, response, options, caller }) =
 
 // ---- Trusted device ----
 
-/** Trusted device Inbox request: active session, notification device verified with a valid proof, and raw request body. */
+/** Trusted device Inbox request: active channel, verified notification device, and raw request body. */
 type DeviceInboxHandler = (
-  context: DeviceContext & { session: string },
+  context: DeviceContext,
   device: string,
   body: unknown,
+  access: WorkbenchAccess,
 ) => Promise<void>;
 
-/** Trusted device Inbox routes require a current session and a fresh Inbox proof. */
+/** Trusted device Inbox routes require a current Access session. */
 function deviceInbox(run: DeviceInboxHandler): DeviceHandler {
   return async (context) => {
-    const { request, response, options, session } = context;
-    if (!session || !options.access.hasSession(session))
-      return reject(response, 401, "session_required");
+    const { request, response, options, channel } = context;
+    const auth = channelAccess(channel, options);
+    if (!auth.active()) return reject(response, 401, "session_required");
     const body = await readJson(request);
-    const proof = proofSchema.safeParse(body);
-    if (!proof.success) return reject(response, 400, "invalid_request");
-    const device = await options.access.authorizeNotificationDevice("inbox", session, proof.data);
-    if (!device || !options.access.hasSession(session))
-      return reject(response, 403, "invalid_proof");
-    return run({ ...context, session }, device, body);
+    if (!auth.active()) return reject(response, 401, "session_required");
+    return run(context, channel.deviceId, body, auth);
   };
 }
 
-const devicePushRegister: DeviceHandler = async ({ request, response, options, session }) => {
-  if (!session || !options.access.hasSession(session))
-    return reject(response, 401, "session_required");
-  const body = await readJson(request);
-  const proof = proofSchema.safeParse(body);
-  const registration = pushRegistrationForGatewaySchema.safeParse(body);
-  if (!proof.success || !registration.success) return reject(response, 400, "invalid_request");
-  if (!(await options.registerPush(session, proof.data, registration.data)))
-    return reject(response, 403, "invalid_proof");
+const devicePushRegister: DeviceHandler = async ({ request, response, options, channel }) => {
+  if (!channel.active()) return reject(response, 401, "session_required");
+  const registration = pushRegistrationForGatewaySchema.safeParse(await readJson(request));
+  if (!registration.success) return reject(response, 400, "invalid_request");
+  if (!channel.active()) return reject(response, 401, "session_required");
+  const applied = await options.registerChannelPush(channel.deviceId, registration.data);
+  if (!applied) return reject(response, 403, "invalid_proof");
   return send(response, 200, { registered: true });
 };
 
@@ -195,46 +192,28 @@ const deviceInboxList = deviceInbox(async ({ response, options }) => {
   return send(response, 200, projected.inbox);
 });
 
-const deviceMark = deviceInbox(async ({ response, options, session }, _device, body) =>
-  applyInboxMark(response, options, body, () => options.access.hasSession(session)),
+const deviceMark = deviceInbox(async ({ response, options }, _device, body, auth) =>
+  applyInboxMark(response, options, body, auth.active),
 );
 
-const deviceQuickReply = deviceInbox(async ({ response, options, session, path }, device, body) =>
+const deviceQuickReply = deviceInbox(async ({ response, options, path }, device, body, auth) =>
   quickReply(path, response, options, body, {
-    holder: { kind: "device", name: options.access.sessionDeviceName(session) ?? null },
-    active: () => options.access.hasSession(session),
-    watchSession: (controller) => options.access.watchAccessSession(session, controller),
+    holder: auth.holder(),
+    active: auth.active,
+    watchSession: auth.watch,
     // This device is replying: mark its received alert as read so it will not receive "handled elsewhere" afterward.
     replied: (answered) => options.notifications.recordReplied(device, answered),
   }),
 );
 
-const deviceStream = deviceInbox(async ({ response, options, session }, _device, body) => {
+const deviceStream = deviceInbox(async ({ response, options }, _device, body, auth) => {
   const request = inboxResumeRequestSchema.safeParse(body);
   if (!request.success) return reject(response, 400, "invalid_request");
-  return writeResponse(
-    response,
-    streamInbox(
-      options.inbox,
-      {
-        active: () => options.access.hasSession(session),
-        watch(controller) {
-          const unwatchSession = options.access.watchAccessSession(session, controller);
-          const unwatchCore = options.watchCore(controller);
-          return () => {
-            unwatchSession();
-            unwatchCore();
-          };
-        },
-      },
-      undefined,
-      request.data.resume,
-    ),
-  );
+  return writeResponse(response, streamInbox(options.inbox, auth, undefined, request.data.resume));
 });
 
-const deviceOpen = deviceInbox(async ({ response, options, session }, device, body) => {
-  const { notifications, coreSessions, environmentId, access } = options;
+const deviceOpen = deviceInbox(async ({ response, options }, device, body, auth) => {
+  const { notifications, coreSessions, environmentId } = options;
   const target = inboxTargetSchema.safeParse(body);
   if (!target.success) return reject(response, 400, "invalid_request");
   const deliveryId = "deliveryId" in target.data ? target.data.deliveryId : undefined;
@@ -252,7 +231,7 @@ const deviceOpen = deviceInbox(async ({ response, options, session }, device, bo
         : inbox.resolve(pending),
     () => ({ status: "core_unavailable" }) as const,
   );
-  if (!access.hasSession(session)) return reject(response, 401, "session_required");
+  if (!auth.active()) return reject(response, 401, "session_required");
   // Opened from an alert while the Request is still current: mark as read across all devices.
   if (deliveryId && result.status === "current" && "createdAt" in pending)
     options.marks.mark("read", requestIdentity(pending));
@@ -280,30 +259,26 @@ const ownerApproval: OwnerHandler = async ({ request, response, options, caller,
   }
 };
 
-const deviceApproval: DeviceHandler = async ({ request, response, options, session }) => {
-  if (!session || !options.access.hasSession(session))
-    return reject(response, 401, "session_required");
+const deviceApproval: DeviceHandler = async (context) => {
+  const { request, response, options, channel } = context;
+  const auth = channelAccess(channel, options);
+  if (!auth.active()) return reject(response, 401, "session_required");
   const body = await readJson(request);
-  const proof = proofSchema.safeParse(body);
   const decision = operationApprovalDecisionSchema.safeParse(
     typeof body === "object" && body && "approval" in body ? body.approval : undefined,
   );
-  if (!proof.success || !decision.success) return reject(response, 400, "invalid_request");
-  const active = () => options.access.hasSession(session);
-  if (
-    !(await options.access.authorizeSession("operation-approval", session, proof.data)) ||
-    !active()
-  )
-    return reject(response, 403, "invalid_proof");
+  if (!decision.success) return reject(response, 400, "invalid_request");
+  if (!auth.active()) return reject(response, 401, "session_required");
   const revoked = new AbortController();
-  const stop = options.access.watchAccessSession(session, revoked);
+  const stop = auth.watch(revoked);
   try {
+    const holder = auth.holder();
     const result = await options.operationApprovals.decide(
       decision.data.requestId,
       decision.data.decision,
       {
-        active,
-        label: options.access.sessionDeviceName(session) ?? "Trusted device",
+        active: auth.active,
+        label: (holder.kind === "device" ? holder.name : null) ?? "Trusted device",
         signal: revoked.signal,
       },
     );
@@ -319,6 +294,7 @@ export const INBOX_ROUTES: Readonly<Record<string, ApiRoute>> = {
   [INBOX_PATHS.inbox]: { owner: ownerInbox, device: deviceInboxList },
   [OPERATION_APPROVAL_PATH]: { owner: ownerApproval, device: deviceApproval },
   [INBOX_PATHS.stream]: {
+    early: "subscribe",
     owner: async ({ request, response, options, access }) => {
       const resume = inboxResumeRequestSchema.safeParse((await readJson(request)) ?? {});
       if (!resume.success) return reject(response, 400, "invalid_request");
@@ -328,6 +304,39 @@ export const INBOX_ROUTES: Readonly<Record<string, ApiRoute>> = {
       );
     },
     device: deviceStream,
+  },
+  [INBOX_SUBSCRIPTION_PATH]: {
+    early: "subscribe",
+    maxBodyBytes: 256,
+    owner: async ({ request, response, options, access }) => {
+      const input = inboxSubscriptionRequestSchema.safeParse(await readJson(request));
+      if (!input.success) return reject(response, 400, "invalid_request");
+      return writeResponse(response, streamInboxTopic(options.inbox, access, input.data.cursor));
+    },
+    device: deviceInbox(async ({ response, options }, _device, body, access) => {
+      const input = inboxSubscriptionRequestSchema.safeParse(body);
+      if (!input.success) return reject(response, 400, "invalid_request");
+      return writeResponse(response, streamInboxTopic(options.inbox, access, input.data.cursor));
+    }),
+  },
+  [INBOX_DISPLAY_SUBSCRIPTION_PATH]: {
+    maxBodyBytes: 256,
+    owner: async ({ request, response, options, access }) => {
+      const input = inboxSubscriptionRequestSchema.safeParse(await readJson(request));
+      if (!input.success) return reject(response, 400, "invalid_request");
+      return writeResponse(
+        response,
+        streamInboxDisplayTopic(options.inbox, access, input.data.cursor),
+      );
+    },
+    device: deviceInbox(async ({ response, options }, _device, body, access) => {
+      const input = inboxSubscriptionRequestSchema.safeParse(body);
+      if (!input.success) return reject(response, 400, "invalid_request");
+      return writeResponse(
+        response,
+        streamInboxDisplayTopic(options.inbox, access, input.data.cursor),
+      );
+    }),
   },
   [INBOX_PATHS.mark]: {
     owner: async ({ request, response, options, caller }) =>

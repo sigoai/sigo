@@ -1,3 +1,7 @@
+import { parseTopicFrame, sameTopicCursor } from "@sigo/relay/channel-client";
+import type { TopicCursor } from "@sigo/relay/contract";
+import { z } from "zod";
+
 import type { BotApiTransport } from "../client.ts";
 import {
   BOT_API_PATHS,
@@ -14,6 +18,12 @@ import {
 
 /** Maximum single NDJSON event line length accepted from `/api/bots/stream` (fail closed on overflow). */
 export const MAX_BOT_STREAM_LINE_BYTES: number = 512 * 1024;
+const streamEvents = z.array(botStreamEventSchema).max(128);
+
+interface BotResume {
+  cursor?: TopicCursor;
+  onCaughtUp?: (() => void) | undefined;
+}
 
 /**
  * Consume the NDJSON `/api/bots/stream` response line-by-line with strict Zod validation
@@ -25,11 +35,16 @@ export async function streamBots(
     readonly botId?: string | undefined;
     readonly signal?: AbortSignal | undefined;
     readonly onEvent: (event: BotStreamEvent) => void;
+    readonly resume?: BotResume;
   },
 ): Promise<void> {
   const response = await transport.openStream(
     BOT_API_PATHS.stream,
-    { botId: options.botId, protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION },
+    {
+      botId: options.botId,
+      protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION,
+      ...(options.resume && { subscription: true, cursor: options.resume.cursor }),
+    },
     options.signal,
   );
   if (!response.ok || !response.body) {
@@ -48,6 +63,42 @@ export async function streamBots(
   let line = "";
   let lineBytes = 0;
   let openingFrame = true;
+  let staged = options.resume?.cursor;
+  const pending: BotStreamEvent[] = [];
+  function applyTopic(raw: unknown) {
+    const frame = parseTopicFrame(raw);
+    if (frame.kind === "caught-up") {
+      if (!sameTopicCursor(staged, frame.cursor))
+        throw new BotConversationError("invalid_response");
+      for (const event of pending.splice(0)) options.onEvent(event);
+      if (options.resume) options.resume.cursor = frame.cursor;
+      options.resume?.onCaughtUp?.();
+      openingFrame = false;
+      return;
+    }
+    if (staged?.generation === frame.cursor.generation && staged.seq >= frame.cursor.seq) return;
+    let events: BotStreamEvent[];
+    if (frame.kind === "snapshot") {
+      requireBotConversationVersion(frame.value, "protocolVersion");
+      const snapshot = parseBotConversationData(botStreamEventSchema, frame.value);
+      if (snapshot.kind !== "snapshot") throw new BotConversationError("invalid_response");
+      pending.length = 0;
+      events = [snapshot];
+    } else {
+      if (!sameTopicCursor(staged, frame.from) || frame.from.generation !== frame.cursor.generation)
+        throw new BotConversationError("invalid_response");
+      events = streamEvents.parse(frame.changes);
+    }
+    staged = frame.cursor;
+    if (openingFrame) {
+      if (pending.length + events.length > 128) throw new BotConversationError("invalid_response");
+      pending.push(...events);
+    } else {
+      for (const event of events) options.onEvent(event);
+      if (options.resume) options.resume.cursor = frame.cursor;
+    }
+  }
+
   const abortRead = () => void reader.cancel().catch(() => undefined);
   if (options.signal?.aborted) abortRead();
   options.signal?.addEventListener("abort", abortRead, { once: true });
@@ -72,13 +123,17 @@ export async function streamBots(
           } catch (error) {
             throw new BotConversationError("invalid_response", error);
           }
-          if (openingFrame) requireBotConversationVersion(raw, "protocolVersion");
-          const event = parseBotConversationData(botStreamEventSchema, raw);
-          if (openingFrame && event.kind !== "snapshot") {
-            throw new BotConversationError("invalid_response");
+          if (options.resume && typeof raw === "object" && raw !== null && "cursor" in raw) {
+            applyTopic(raw);
+          } else {
+            if (openingFrame) requireBotConversationVersion(raw, "protocolVersion");
+            const event = parseBotConversationData(botStreamEventSchema, raw);
+            if (openingFrame && event.kind !== "snapshot")
+              throw new BotConversationError("invalid_response");
+            if (options.resume) delete options.resume.cursor;
+            openingFrame = false;
+            options.onEvent(event);
           }
-          openingFrame = false;
-          options.onEvent(event);
         }
         line = "";
         lineBytes = 0;
@@ -115,15 +170,23 @@ export async function runBotStream(
     readonly signal: AbortSignal;
     readonly onEvent: (event: BotStreamEvent) => void;
     readonly onDisconnect: (error?: BotConversationError) => void;
+    readonly onCaughtUp?: () => void;
   },
 ): Promise<void> {
   const { signal, botId, onEvent, onDisconnect } = options;
   let attempt = 0;
+  const resume: BotResume = {
+    onCaughtUp() {
+      attempt = 0;
+      options.onCaughtUp?.();
+    },
+  };
   while (!signal.aborted) {
     try {
       await streamBots(transport, {
         botId,
         signal,
+        resume,
         onEvent(event) {
           if (signal.aborted) return;
           attempt = 0;

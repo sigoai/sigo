@@ -793,6 +793,71 @@
         },
         "$description": "Space label dot, violet (decision 0072)."
       },
+      "line-presence-1": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.7529,
+            0.5176,
+            0.9882
+          ],
+          "alpha": 1,
+          "hex": "#c084fc"
+        },
+        "$description": "Remote person presence, purple: caret, name tag fill, avatar ring, and the remote selection as a 24% wash (decision 0077)."
+      },
+      "line-presence-2": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.1765,
+            0.8314,
+            0.749
+          ],
+          "alpha": 1,
+          "hex": "#2dd4bf"
+        },
+        "$description": "Remote person presence, teal: caret, name tag fill, avatar ring, and the remote selection as a 24% wash (decision 0077)."
+      },
+      "line-presence-3": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.9569,
+            0.4471,
+            0.7137
+          ],
+          "alpha": 1,
+          "hex": "#f472b6"
+        },
+        "$description": "Remote person presence, pink: caret, name tag fill, avatar ring, and the remote selection as a 24% wash (decision 0077)."
+      },
+      "line-presence-4": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.2196,
+            0.7412,
+            0.9725
+          ],
+          "alpha": 1,
+          "hex": "#38bdf8"
+        },
+        "$description": "Remote person presence, sky: caret, name tag fill, avatar ring, and the remote selection as a 24% wash (decision 0077)."
+      },
+      "fg-on-presence": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.0431,
+            0.0431,
+            0.051
+          ],
+          "alpha": 1,
+          "hex": "#0b0b0d"
+        },
+        "$description": "Name tag text on a line-presence-* fill."
+      },
       "line-well": {
         "$value": {
           "colorSpace": "srgb",
@@ -2310,6 +2375,71 @@
           "hex": "#7c3aed"
         },
         "$description": "Space label dot, violet (decision 0072)."
+      },
+      "line-presence-1": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.4941,
+            0.1333,
+            0.8078
+          ],
+          "alpha": 1,
+          "hex": "#7e22ce"
+        },
+        "$description": "Remote person presence, purple: caret, name tag fill, avatar ring, and the remote selection as a 24% wash (decision 0077)."
+      },
+      "line-presence-2": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.0588,
+            0.4627,
+            0.4314
+          ],
+          "alpha": 1,
+          "hex": "#0f766e"
+        },
+        "$description": "Remote person presence, teal: caret, name tag fill, avatar ring, and the remote selection as a 24% wash (decision 0077)."
+      },
+      "line-presence-3": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.7451,
+            0.0941,
+            0.3647
+          ],
+          "alpha": 1,
+          "hex": "#be185d"
+        },
+        "$description": "Remote person presence, pink: caret, name tag fill, avatar ring, and the remote selection as a 24% wash (decision 0077)."
+      },
+      "line-presence-4": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.0118,
+            0.4118,
+            0.6314
+          ],
+          "alpha": 1,
+          "hex": "#0369a1"
+        },
+        "$description": "Remote person presence, sky: caret, name tag fill, avatar ring, and the remote selection as a 24% wash (decision 0077)."
+      },
+      "fg-on-presence": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            1,
+            1,
+            1
+          ],
+          "alpha": 1,
+          "hex": "#ffffff"
+        },
+        "$description": "Name tag text on a line-presence-* fill."
       },
       "line-well": {
         "$value": {
@@ -3853,6 +3983,71 @@
         },
         "$description": "Space label dot, violet (decision 0072)."
       },
+      "line-presence-1": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.7529,
+            0.5176,
+            0.9882
+          ],
+          "alpha": 1,
+          "hex": "#c084fc"
+        },
+        "$description": "Remote person presence, purple: caret, name tag fill, avatar ring, and the remote selection as a 24% wash (decision 0077)."
+      },
+      "line-presence-2": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.1765,
+            0.8314,
+            0.749
+          ],
+          "alpha": 1,
+          "hex": "#2dd4bf"
+        },
+        "$description": "Remote person presence, teal: caret, name tag fill, avatar ring, and the remote selection as a 24% wash (decision 0077)."
+      },
+      "line-presence-3": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.9569,
+            0.4471,
+            0.7137
+          ],
+          "alpha": 1,
+          "hex": "#f472b6"
+        },
+        "$description": "Remote person presence, pink: caret, name tag fill, avatar ring, and the remote selection as a 24% wash (decision 0077)."
+      },
+      "line-presence-4": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.2196,
+            0.7412,
+            0.9725
+          ],
+          "alpha": 1,
+          "hex": "#38bdf8"
+        },
+        "$description": "Remote person presence, sky: caret, name tag fill, avatar ring, and the remote selection as a 24% wash (decision 0077)."
+      },
+      "fg-on-presence": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.0431,
+            0.0431,
+            0.051
+          ],
+          "alpha": 1,
+          "hex": "#0b0b0d"
+        },
+        "$description": "Name tag text on a line-presence-* fill."
+      },
       "line-well": {
         "$value": {
           "colorSpace": "srgb",
@@ -5240,6 +5435,71 @@
         },
         "$description": "Space label dot, violet (decision 0072)."
       },
+      "line-presence-1": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.4941,
+            0.1333,
+            0.8078
+          ],
+          "alpha": 1,
+          "hex": "#7e22ce"
+        },
+        "$description": "Remote person presence, purple: caret, name tag fill, avatar ring, and the remote selection as a 24% wash (decision 0077)."
+      },
+      "line-presence-2": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.0588,
+            0.4627,
+            0.4314
+          ],
+          "alpha": 1,
+          "hex": "#0f766e"
+        },
+        "$description": "Remote person presence, teal: caret, name tag fill, avatar ring, and the remote selection as a 24% wash (decision 0077)."
+      },
+      "line-presence-3": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.7451,
+            0.0941,
+            0.3647
+          ],
+          "alpha": 1,
+          "hex": "#be185d"
+        },
+        "$description": "Remote person presence, pink: caret, name tag fill, avatar ring, and the remote selection as a 24% wash (decision 0077)."
+      },
+      "line-presence-4": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.0118,
+            0.4118,
+            0.6314
+          ],
+          "alpha": 1,
+          "hex": "#0369a1"
+        },
+        "$description": "Remote person presence, sky: caret, name tag fill, avatar ring, and the remote selection as a 24% wash (decision 0077)."
+      },
+      "fg-on-presence": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            1,
+            1,
+            1
+          ],
+          "alpha": 1,
+          "hex": "#ffffff"
+        },
+        "$description": "Name tag text on a line-presence-* fill."
+      },
       "line-well": {
         "$value": {
           "colorSpace": "srgb",
@@ -6566,6 +6826,71 @@
         },
         "$description": "Space label dot, violet (decision 0072)."
       },
+      "line-presence-1": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.7529,
+            0.5176,
+            0.9882
+          ],
+          "alpha": 1,
+          "hex": "#c084fc"
+        },
+        "$description": "Remote person presence, purple: caret, name tag fill, avatar ring, and the remote selection as a 24% wash (decision 0077)."
+      },
+      "line-presence-2": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.1765,
+            0.8314,
+            0.749
+          ],
+          "alpha": 1,
+          "hex": "#2dd4bf"
+        },
+        "$description": "Remote person presence, teal: caret, name tag fill, avatar ring, and the remote selection as a 24% wash (decision 0077)."
+      },
+      "line-presence-3": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.9569,
+            0.4471,
+            0.7137
+          ],
+          "alpha": 1,
+          "hex": "#f472b6"
+        },
+        "$description": "Remote person presence, pink: caret, name tag fill, avatar ring, and the remote selection as a 24% wash (decision 0077)."
+      },
+      "line-presence-4": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.2196,
+            0.7412,
+            0.9725
+          ],
+          "alpha": 1,
+          "hex": "#38bdf8"
+        },
+        "$description": "Remote person presence, sky: caret, name tag fill, avatar ring, and the remote selection as a 24% wash (decision 0077)."
+      },
+      "fg-on-presence": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.0431,
+            0.0431,
+            0.051
+          ],
+          "alpha": 1,
+          "hex": "#0b0b0d"
+        },
+        "$description": "Name tag text on a line-presence-* fill."
+      },
       "line-well": {
         "$value": {
           "colorSpace": "srgb",
@@ -7821,6 +8146,71 @@
           "hex": "#7c3aed"
         },
         "$description": "Space label dot, violet (decision 0072)."
+      },
+      "line-presence-1": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.4941,
+            0.1333,
+            0.8078
+          ],
+          "alpha": 1,
+          "hex": "#7e22ce"
+        },
+        "$description": "Remote person presence, purple: caret, name tag fill, avatar ring, and the remote selection as a 24% wash (decision 0077)."
+      },
+      "line-presence-2": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.0588,
+            0.4627,
+            0.4314
+          ],
+          "alpha": 1,
+          "hex": "#0f766e"
+        },
+        "$description": "Remote person presence, teal: caret, name tag fill, avatar ring, and the remote selection as a 24% wash (decision 0077)."
+      },
+      "line-presence-3": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.7451,
+            0.0941,
+            0.3647
+          ],
+          "alpha": 1,
+          "hex": "#be185d"
+        },
+        "$description": "Remote person presence, pink: caret, name tag fill, avatar ring, and the remote selection as a 24% wash (decision 0077)."
+      },
+      "line-presence-4": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.0118,
+            0.4118,
+            0.6314
+          ],
+          "alpha": 1,
+          "hex": "#0369a1"
+        },
+        "$description": "Remote person presence, sky: caret, name tag fill, avatar ring, and the remote selection as a 24% wash (decision 0077)."
+      },
+      "fg-on-presence": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            1,
+            1,
+            1
+          ],
+          "alpha": 1,
+          "hex": "#ffffff"
+        },
+        "$description": "Name tag text on a line-presence-* fill."
       },
       "line-well": {
         "$value": {

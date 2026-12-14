@@ -638,6 +638,28 @@
     {
       "board": "DeskShell",
       "state": {
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/inbox/inbox-sidebar.tsx#InboxPanel"
+      },
+      "fixture": "e2e:tooling/tests/secure-inbox.spec.ts#a trusted Web Inbox receives authenticated data in one Relay exchange and keeps rows during recovery",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "web"
+          },
+          "what": "The hosted Secure channel Inbox shows a reconnecting notice above retained rows until the Host confirms the catch-up cursor, or an update notice when the Computer requires a compatible Host daemon.",
+          "reason": "ADR-0066 requires retained rows to remain visible and marked stale during recovery, and distinguishes incompatible Hosts from offline Hosts.",
+          "ticket": "SIGO-756"
+        }
+      ]
+    },
+    {
+      "board": "DeskShell",
+      "state": {
         "platform": "web",
         "focus": "claude",
         "claudeView": "terminal",
@@ -652,6 +674,19 @@
       "fixture": "manual:verify-web",
       "status": "partial",
       "exceptions": [
+        {
+          "state": {
+            "platform": "web",
+            "focus": "claude",
+            "claudeView": "terminal",
+            "requestMode": "options",
+            "sidebarCollapsed": "false",
+            "bots": "signedOut"
+          },
+          "what": "Development builds display local Relay phase timings for the active remote Computer in the workbench.",
+          "reason": "ADR-0066 requires on-device diagnostics during development. Release builds omit the display.",
+          "ticket": "SIGO-751"
+        },
         {
           "state": {
             "platform": "web",
@@ -2208,6 +2243,14 @@
       },
       "fixture": "e2e:tooling/tests/accounts.spec.ts#Web signs in with GitHub to empty My computers, stays signed in on reload, and invalidates session on sign out",
       "status": "partial",
+      "exceptions": [
+        {
+          "state": {},
+          "what": "An offline Computer with a local snapshot offers Open snapshot beside Remove",
+          "reason": "The offline row predates durable Computer snapshots. Opening a saved view leaves the offline status and removal affordance visible.",
+          "ticket": "SIGO-761"
+        }
+      ],
       "legacyDeviations": [
         {
           "what": "The header 'Add computer' action button, per-computer 'N needs you' attention capsule, core/terminal count metadata, and 'Awaiting approval' row state are not yet implemented on Web",
@@ -2724,6 +2767,14 @@
           "what": "A transport or pane-stream failure uses the short recovery card.",
           "reason": "Socket selection and core connection logs only apply when the local core fails.",
           "ticket": "SIGO-679"
+        },
+        {
+          "state": {
+            "phase": "warning"
+          },
+          "what": "A confirmed Host daemon protocol mismatch uses the Update this computer card with local update instructions.",
+          "reason": "The version mismatch is reported before a Secure channel handshake. Retrying without updating cannot restore the connection.",
+          "ticket": "SIGO-757"
         }
       ]
     },
@@ -2747,6 +2798,14 @@
           "what": "The local browser shows socket selection and diagnostics for a local core failure.",
           "reason": "A local browser can resolve its core directly. A browser connected via Relay uses the short recovery card shown here.",
           "ticket": "SIGO-679"
+        },
+        {
+          "state": {
+            "phase": "warning"
+          },
+          "what": "A confirmed Host daemon protocol mismatch uses the Update this computer card with local update instructions.",
+          "reason": "The version mismatch is reported before a Secure channel handshake. Retrying without updating cannot restore the connection.",
+          "ticket": "SIGO-757"
         }
       ]
     },
@@ -2765,6 +2824,20 @@
       },
       "fixture": "manual:verify-mobile",
       "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "handoff": "false",
+            "pins": "none",
+            "workspaceItems": "false",
+            "scroll": "top",
+            "computerFilter": "closed"
+          },
+          "what": "Development builds display local Relay phase timings for the selected remote Computer in Inbox.",
+          "reason": "ADR-0066 requires on-device diagnostics during development. Release builds omit the display.",
+          "ticket": "SIGO-751"
+        }
+      ],
       "legacyDeviations": [
         {
           "what": "The summary card has landed; still no real Space / worktree mapping (the description line uses the cwd directory name + computer name); core has no last-summary field for non-blocked states, so in-progress / done cards show no summary; the helper is still an indented row under the card; the board's state PNG is still pending capture",
@@ -2879,6 +2952,20 @@
       "fixture": "manual:verify-mobile",
       "status": "partial",
       "exceptions": [
+        {
+          "state": {
+            "mode": "observe",
+            "input": "box",
+            "composer": "line",
+            "prompt": "none",
+            "interrupted": "none",
+            "pinch": "false",
+            "scroll": "top"
+          },
+          "what": "Development builds display local Relay phase timings for the remote Computer while viewing a terminal.",
+          "reason": "ADR-0066 requires on-device diagnostics during development. Release builds omit the display.",
+          "ticket": "SIGO-751"
+        },
         {
           "state": {
             "mode": "observe",
@@ -3006,6 +3093,16 @@
       },
       "fixture": "mobile-gallery:ChatThread",
       "status": "implemented",
+      "exceptions": [
+        {
+          "state": {
+            "status": "open"
+          },
+          "what": "A saved offline thread shows its recent messages with a stale-state callout and no composer",
+          "reason": "The board shows an interactive conversation on a live Computer. Sending, tools, and conversation history beyond the saved window require its confirmed subscription.",
+          "ticket": "SIGO-761"
+        }
+      ],
       "legacyDeviations": [
         {
           "what": "The header shows the title, the view switch and the back button but no pane dots or pane map",
@@ -3210,6 +3307,22 @@
           },
           "what": "Primary checkout Space rows also render live status-colored tab mini-maps when they have open tabs, and extra rows show remote hc machine status or unplaced hc run terminals; mobile connections currently show cross-network relay until LAN direct is built",
           "reason": "Users working directly on a primary checkout without worktrees need the same live agent status visibility, remote hc machine failures and unplaced terminals must remain reachable, and mobile currently routes through the encrypted Relay"
+        },
+        {
+          "state": {
+            "scroll": "top"
+          },
+          "what": "Incompatible Computers show an update-required callout with local update instructions",
+          "reason": "The Computers in the Spaces board are connected. A protocol mismatch needs update guidance before Spaces can be loaded.",
+          "ticket": "SIGO-758"
+        },
+        {
+          "state": {
+            "scroll": "top"
+          },
+          "what": "Previously saved Spaces remain visible under a dim offline Computer header and a stale-state callout",
+          "reason": "Saved layout metadata can be displayed without waking an offline Computer. The callout keeps it distinct from current session state.",
+          "ticket": "SIGO-761"
         }
       ]
     },
@@ -3243,6 +3356,14 @@
           },
           "what": "SpaceDetail pushes onto the native navigation stack (decision 0118/0126) so the bottom tab bar hides while browsing a Space's live pane map and system swipe-back returns to Spaces",
           "reason": "Native push/pop gives Space detail full vertical height for live pane thumbnails and keeps back navigation symmetric with Bot chat and Terminal"
+        },
+        {
+          "state": {
+            "tab": "split|single"
+          },
+          "what": "An offline Space shows its saved pane layout with a stale-state callout and a preview placeholder",
+          "reason": "Cached layout and terminal metadata remain usable for navigating to a saved conversation. Terminal previews and edits require the live Computer.",
+          "ticket": "SIGO-761"
         }
       ]
     },
@@ -3480,6 +3601,18 @@
           "what": "The Computer detail callout identifies the peer that needs an update on a protocol version mismatch",
           "reason": "The Inbox offline board depicts retryable connection loss. Protocol incompatibility requires an update.",
           "ticket": "SIGO-685"
+        },
+        {
+          "state": {},
+          "what": "Space and terminal details reuse the Computer update callout for a known protocol mismatch",
+          "reason": "Opening a Space or terminal directly still requires a compatible Computer. The offline board covers retryable failures.",
+          "ticket": "SIGO-758"
+        },
+        {
+          "state": {},
+          "what": "A neutral callout labels previously saved Computer detail and Chat content until the live topic confirms",
+          "reason": "The Inbox board represents a disconnected Inbox. A usable Computer detail or conversation snapshot needs a persistent stale marker while it remains visible.",
+          "ticket": "SIGO-761"
         }
       ]
     },
@@ -3575,6 +3708,17 @@
       },
       "fixture": "manual:verify-mobile",
       "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "pins": "none",
+            "scroll": "top"
+          },
+          "what": "Development builds display local Relay phase timings for the selected remote Computer in Inbox.",
+          "reason": "ADR-0066 requires on-device diagnostics during development. Release builds omit the display.",
+          "ticket": "SIGO-751"
+        }
+      ],
       "legacyDeviations": [
         {
           "what": "The summary card has landed; still no real Space / worktree mapping (the description line uses the cwd directory name + computer name); core has no last-summary field for non-blocked states, so in-progress / done cards show no summary; the helper is still an indented row under the card; the board's state PNG is still pending capture",
@@ -5123,14 +5267,14 @@
         "platform": "desktop",
         "panel": "settings",
         "env": "online",
-        "model": "ready|noModel|notFound|signIn|limitReached|keyRejected"
+        "model": "ready|keyReady|noModel|notFound|signIn|limitReached|keyRejected"
       },
       "platform": "desktop",
       "target": {
         "component": "apps/web/src/features/bots/bot-model-settings.tsx#BotModelSettingsSection"
       },
       "fixture": "e2e:tooling/tests/bot-model-access.spec.ts#readiness follows an external install, a used-up limit, and saved API keys",
-      "status": "implemented",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -5167,7 +5311,7 @@
         "component": "apps/web/src/features/bots/bot-model-settings.tsx#BotModelSettingsSection"
       },
       "fixture": "e2e:tooling/tests/bot-model-access.spec.ts#readiness follows an external install, a used-up limit, and saved API keys",
-      "status": "implemented",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -5464,7 +5608,7 @@
         "page": "chat",
         "sheet": "settings",
         "voice": "idle",
-        "model": "ready|noModel|signIn|keyRejected",
+        "model": "ready|keyReady|noModel|signIn|keyRejected",
         "scroll": "top"
       },
       "platform": "ios",
@@ -5472,7 +5616,7 @@
         "component": "apps/mobile/src/bots/bot-model-section.tsx#BotModelSection"
       },
       "fixture": "manual:verify-mobile",
-      "status": "implemented"
+      "status": "partial"
     },
     {
       "board": "IOSBotChat",
@@ -6344,6 +6488,7 @@
         "primary": "true|false",
         "platform": "desktop",
         "offline": "false",
+        "pending": "false",
         "guest": "false"
       },
       "platform": "desktop",
@@ -6374,6 +6519,7 @@
         "primary": "true|false",
         "platform": "web",
         "offline": "false",
+        "pending": "false",
         "guest": "false"
       },
       "platform": "web",
@@ -6403,6 +6549,7 @@
         "workspace": "payments",
         "primary": "true|false",
         "offline": "true|false",
+        "pending": "false",
         "guest": "true|false",
         "platform": "desktop"
       },
@@ -6437,6 +6584,7 @@
         "workspace": "payments",
         "primary": "true|false",
         "offline": "true|false",
+        "pending": "false",
         "guest": "true|false",
         "platform": "web"
       },
@@ -6472,6 +6620,7 @@
         "primary": "true|false",
         "platform": "desktop",
         "offline": "true|false",
+        "pending": "false",
         "guest": "true|false"
       },
       "platform": "desktop",
@@ -6500,6 +6649,7 @@
         "primary": "true|false",
         "platform": "web",
         "offline": "true|false",
+        "pending": "false",
         "guest": "true|false"
       },
       "platform": "web",
@@ -6518,6 +6668,38 @@
           "ticket": "SIGO-726"
         }
       ]
+    },
+    {
+      "board": "DeskWorkspaceBar",
+      "state": {
+        "tab": "tasks|projects|documents|designs",
+        "menu": "closed",
+        "workspace": "payments",
+        "primary": "true|false",
+        "offline": "false",
+        "pending": "true",
+        "guest": "true|false",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskWorkspaceBar",
+      "state": {
+        "tab": "tasks|projects|documents|designs",
+        "menu": "closed",
+        "workspace": "payments",
+        "primary": "true|false",
+        "offline": "false",
+        "pending": "true",
+        "guest": "true|false",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskProjectList",
@@ -6742,7 +6924,7 @@
     {
       "board": "DeskWorkspaceDocuments",
       "state": {
-        "state": "empty|editing|slash|comments|history|conflict|suggestion|info",
+        "state": "empty|editing|slash|mention|tree-menu|offline|sync-error|save-error|trash|backlinks|comments|history|suggestion|info",
         "platform": "desktop"
       },
       "platform": "desktop",
@@ -6765,7 +6947,7 @@
     {
       "board": "DeskWorkspaceDocuments",
       "state": {
-        "state": "empty|editing|slash|comments|history|conflict|suggestion|info",
+        "state": "empty|editing|slash|mention|tree-menu|offline|sync-error|save-error|trash|backlinks|comments|history|suggestion|info",
         "platform": "web"
       },
       "platform": "web",
@@ -7242,6 +7424,30 @@
     {
       "board": "TerminalPeek",
       "state": {
+        "peek": "fitted"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workbench/peek/terminal-peek.tsx#TerminalPeek"
+      },
+      "status": "implemented",
+      "fixture": "e2e:tooling/tests/terminal-peek.spec.ts#opens an oversized helper at actual size and fits only on demand"
+    },
+    {
+      "board": "TerminalPeek",
+      "state": {
+        "peek": "fitted"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workbench/peek/terminal-peek.tsx#TerminalPeek"
+      },
+      "status": "implemented",
+      "fixture": "e2e:tooling/tests/terminal-peek.spec.ts#opens an oversized helper at actual size and fits only on demand"
+    },
+    {
+      "board": "TerminalPeek",
+      "state": {
         "peek": "observing"
       },
       "platform": "desktop",
@@ -7511,7 +7717,7 @@
       "board": "DeskModels",
       "state": {
         "platform": "desktop",
-        "source": "free|freeUsedUp|ownKey|keyRejected"
+        "view": "empty|connected|attention"
       },
       "platform": "desktop",
       "target": {},
@@ -7521,9 +7727,82 @@
       "board": "DeskModels",
       "state": {
         "platform": "web",
-        "source": "free|freeUsedUp|ownKey|keyRejected"
+        "view": "empty|connected|attention"
       },
       "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskAddProvider",
+      "state": {
+        "platform": "desktop",
+        "step": "list|connect|filled|wrongProvider|verifying|connected|custom|manage|replace|disconnect",
+        "error": "invalidKey"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskAddProvider",
+      "state": {
+        "platform": "desktop",
+        "step": "failed",
+        "error": "invalidKey|outOfCredit|rateLimited|modelUnavailable|toolUnsupported|network"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskAddProvider",
+      "state": {
+        "platform": "web",
+        "step": "list|connect|filled|wrongProvider|verifying|connected|custom|manage|replace|disconnect",
+        "error": "invalidKey"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskAddProvider",
+      "state": {
+        "platform": "web",
+        "step": "failed",
+        "error": "invalidKey|outOfCredit|rateLimited|modelUnavailable|toolUnsupported|network"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSModels",
+      "state": {
+        "view": "empty|connected|attention"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSAddProvider",
+      "state": {
+        "step": "list|connect|filled|wrongProvider|verifying|connected|custom|manage|replace|disconnect",
+        "error": "invalidKey"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSAddProvider",
+      "state": {
+        "step": "failed",
+        "error": "invalidKey|outOfCredit|rateLimited|modelUnavailable|toolUnsupported|network"
+      },
+      "platform": "ios",
       "target": {},
       "status": "not-started"
     },

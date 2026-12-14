@@ -8,8 +8,10 @@ import { createTestAccount, type TestAccount } from "../../apps/server/test/acco
 import { signInAs, startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { captureScreen, startCore } from "./core-fixture.ts";
 import {
+  commitGrant,
   createDevice,
   environmentRequest,
+  openTestChannel,
   proveDevice,
   proveGrant,
   type EnvironmentTarget,
@@ -119,6 +121,7 @@ test.beforeAll(async ({ browser }) => {
     environmentId: environment.id,
     pin: environment.publicKey,
     accountToken: await accountToken(owner),
+    account: { service: site.service.origin, session: owner.sessionToken },
   };
   const href = new URL(site.entry);
   href.pathname = `/computers/${environment.id}`;
@@ -162,27 +165,25 @@ test("new device triggers local and Web notices; Not me, revoke terminates sessi
   await notice.getByRole("button", { name: "Not me, revoke" }).click();
   await expect(notice).toHaveCount(0);
 
-  const after = await environmentRequest(
-    target,
-    "/api/devices",
-    await proveDevice(target, phone, "devices", session).catch(() => ({})),
-    session,
-  );
-  expect(after.status).toBe(401);
-  expect(pushRegistrations()).toBe(0);
-  // A new grant from the account cannot re-authorize a revoked device.
-  const again = await joinAs(phone, { name: "Pixel 8", kind: "phone" });
-  expect(again.status).toBe(403);
-  expect(again.body).toEqual({ error: "device_revoked" });
+  if (!session) throw new Error("Missing approved device channel.");
+  await session.closed;
+  await expect.poll(pushRegistrations).toBe(0);
+  // An enrollment attempt after revocation is denied at the authenticated handshake.
+  const { commitment } = await commitGrant(phone);
+  const reopened = await openTestChannel(target, phone, commitment);
+  expect(reopened.status.status).toBe("revoked");
+  await reopened.session.closed;
 });
 
 test("That's me dismisses notice; device list shows name, type, added method, and last active", async () => {
   const tablet = await createDevice();
-  expect((await joinAs(tablet, { name: "iPad Air", kind: "tablet" })).status).toBe(200);
+  const joined = await joinAs(tablet, { name: "iPad Air", kind: "tablet" });
+  expect(joined.status).toBe(200);
+  if (!joined.session) throw new Error("Missing approved device channel.");
   const notice = newDeviceNotice(trusted, "iPad Air");
   await expect(notice).toBeVisible({ timeout: 15_000 });
   await expect(
-    trusted.getByLabel("Footer").getByRole("link", { name: /Account and devices/ }),
+    trusted.getByLabel("Footer").getByRole("link", { name: /^Settings/ }),
   ).toHaveAccessibleName(/1 pending device notice/);
   await notice.getByRole("button", { name: "That's me", exact: true }).click();
   await expect(notice).toHaveCount(0);
@@ -190,11 +191,19 @@ test("That's me dismisses notice; device list shows name, type, added method, an
   await expect(trusted.getByRole("link", { name: "device-probe" })).toBeVisible();
   await expect(newDeviceNotice(trusted, "iPad Air")).toHaveCount(0);
 
-  await trusted.getByRole("link", { name: /Account and devices/ }).click();
+  await trusted
+    .getByLabel("Footer")
+    .getByRole("link", { name: /^Settings/ })
+    .click();
+  await trusted.locator('[data-slot="settings-account-card"]').click();
   const list = trusted.getByRole("region", { name: "Devices that can access this computer" });
   const row = list.getByRole("listitem", { name: "iPad Air" });
   await expect(row).toContainText("Tablet");
   await expect(row).toContainText("Account sign-in · ");
+  await expect(row).toContainText("Online");
+  joined.session.close();
+  await joined.session.closed;
+  await trusted.reload();
   await expect(row).toContainText("just now");
   await expect(row.getByRole("button", { name: "Revoke", exact: true })).toBeVisible();
   await expect(list.getByRole("listitem", { name: "Pixel 8" })).toHaveCount(0);

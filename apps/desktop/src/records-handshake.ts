@@ -2,7 +2,7 @@ import { DESKTOP_WORKBENCH_HOST, DESKTOP_WORKBENCH_SCHEME } from "@sigo/accounts
 import { parseCollabRoomId, readCollabRoomRoute } from "@sigo/collab/schema";
 import { CONVERSATIONS_CHANNEL_PATH } from "@sigo/conversations/contract";
 import { FILES_CHANNEL_PATH } from "@sigo/files/contract";
-import { isRelayId } from "@sigo/relay/contract";
+import { isRelayId, LOCAL_CHANNEL_PATH } from "@sigo/relay/contract";
 import { TERMINAL_RECORDS_PATH } from "@sigo/terminals/contract";
 import { readWorkspaceSyncRoute } from "@sigo/workspaces/contract";
 
@@ -16,6 +16,7 @@ import { readWorkspaceSyncRoute } from "@sigo/workspaces/contract";
 
 const WORKBENCH_ORIGIN = `${DESKTOP_WORKBENCH_SCHEME}://${DESKTOP_WORKBENCH_HOST}`;
 const ALLOWED_STREAM_PATHS: ReadonlySet<string> = new Set([
+  LOCAL_CHANNEL_PATH,
   TERMINAL_RECORDS_PATH,
   FILES_CHANNEL_PATH,
   CONVERSATIONS_CHANNEL_PATH,
@@ -75,10 +76,10 @@ export function isRelaySocket(requestUrl: string, relay: URL | undefined): boole
   if (url.host !== relay.host || url.search || url.username || url.password) return false;
   const [, version, collection, id, role, extra] = url.pathname.split("/");
   return (
-    version === "v1" &&
+    version === "v2" &&
+    role === "client" &&
     collection === "environments" &&
     isRelayId(id) &&
-    role === "browser" &&
     extra === undefined
   );
 }

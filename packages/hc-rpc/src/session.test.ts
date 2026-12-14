@@ -14,7 +14,6 @@ import {
   execSessionProgram,
   FRAME_KIND,
   observeCore,
-  openActiveCore,
   probeCoreAlive,
   readSessionMachines,
   type CoreSessionNotification,
@@ -46,6 +45,7 @@ async function startFramedCore(
     coreName?: string | null;
     acceptFramed?: boolean;
     hangHello?: boolean;
+    features?: string[];
   } = {},
 ): Promise<{ path: string; sockets: Set<Socket> }> {
   const path = join(root, `core-${servers.length + 1}.sock`);
@@ -123,6 +123,7 @@ async function startFramedCore(
           peer.sendReply(parsed.id, {
             generation: 1,
             framed: useFramed,
+            ...(options.features && { features: options.features }),
             core: { id: coreId, ...(coreName !== null && { name: coreName }) },
           });
           framed = useFramed;
@@ -560,6 +561,75 @@ describe("CoreRpcSession", () => {
     }
   });
 
+  test.each([
+    { supported: true, multiplexed: true },
+    { supported: true, multiplexed: false },
+    { supported: false, multiplexed: true },
+    { supported: false, multiplexed: false },
+  ])(
+    "uses the initial grid only with size control ($supported, multiplexed: $multiplexed)",
+    async ({ supported, multiplexed }) => {
+      const requests: Record<string, unknown>[] = [];
+      const core = await startFramedCore(
+        (req, peer) => {
+          if (req.method !== "terminal.attach") return;
+          requests.push(req.params);
+          peer.sendReply(req.id, {
+            channel: 1,
+            terminal: { address: "t1", cols: 200, rows: 120 },
+            ...(supported ? { size_control: true } : { resize_notifications: true }),
+          });
+          peer.sendRaw(
+            encodeFrame(
+              1,
+              supported ? FRAME_KIND.SIZE_CONTROL : FRAME_KIND.RESIZE,
+              Buffer.from(supported ? [108, 0, 36, 0, 1] : [200, 0, 120, 0]),
+            ),
+          );
+          peer.sendRaw(encodeFrame(1, FRAME_KIND.DATA, Buffer.from("first paint")));
+        },
+        { features: supported ? ["size_control"] : [] },
+      );
+      const session = multiplexed
+        ? await CoreRpcSession.connect(core.path, { requireFramed: true })
+        : undefined;
+      const signal = new AbortController();
+      const stream = observeCore(core.path, "core-1", "t1", signal.signal, {
+        ...(session && { streamSession: session }),
+        initialGrid: { cols: 108, rows: 36 },
+      });
+      try {
+        const first = await stream.next();
+        expect(requests).toEqual([
+          supported
+            ? {
+                terminal: "t1",
+                cols: 108,
+                rows: 36,
+                observe: false,
+                resize_notifications: false,
+                size_control: true,
+                resumed: true,
+              }
+            : { terminal: "t1", cols: 80, rows: 24, observe: true, resize_notifications: true },
+        ]);
+        expect(first.value).toEqual({
+          kind: "resize",
+          cols: supported ? 108 : 200,
+          rows: supported ? 36 : 120,
+        });
+        expect((await stream.next()).value).toEqual({
+          kind: "data",
+          data: Buffer.from("first paint"),
+        });
+      } finally {
+        signal.abort();
+        await stream.return(undefined);
+        session?.close();
+      }
+    },
+  );
+
   test("observeCore 在 resize_notifications: false 时复用传入的共享 CoreRpcSession 轮询尺寸而不新建连接", async () => {
     let totalConnections = 0;
     let gridCalls = 0;
@@ -749,105 +819,4 @@ describe("CoreRpcSession", () => {
     abort.abort();
     await reading;
   });
-
-  test.each([
-    [true, FRAME_KIND.AUTOMATIC_INPUT],
-    [false, FRAME_KIND.DATA],
-    [undefined, FRAME_KIND.DATA],
-  ] as const)(
-    "active stream sends query answers per automatic_input=%s and cell pixels as FACTS (SIGO-353)",
-    async (automatic, answerKind) => {
-      const path = join(root, `core-active-${String(automatic)}.sock`);
-      const frames: { kind: number; payload: Buffer }[] = [];
-      const attaches: Record<string, unknown>[] = [];
-      const server = createServer((socket) => {
-        activeSockets.add(socket);
-        socket.on("error", () => socket.destroy());
-        socket.once("close", () => activeSockets.delete(socket));
-        let framed = false;
-        let buf: Buffer = Buffer.alloc(0);
-        socket.on("data", (chunk: Buffer) => {
-          buf = Buffer.concat([buf, chunk]);
-          while (buf.length > 0) {
-            let payload: Buffer;
-            if (framed) {
-              if (buf.length < 9) return;
-              const channel = buf.readUInt32LE(0);
-              const kind = buf.readUInt8(4);
-              const length = buf.readUInt32LE(5);
-              if (buf.length < 9 + length) return;
-              payload = buf.subarray(9, 9 + length);
-              buf = buf.subarray(9 + length);
-              if (channel === 1) {
-                // CREDIT returns the first paint's bytes; only commands matter here.
-                if (kind !== FRAME_KIND.CREDIT)
-                  frames.push({ kind, payload: Buffer.from(payload) });
-                continue;
-              }
-            } else {
-              const nl = buf.indexOf(10);
-              if (nl < 0) return;
-              payload = buf.subarray(0, nl);
-              buf = buf.subarray(nl + 1);
-            }
-            const req = JSON.parse(payload.toString()) as FramedRequest;
-            const send = (reply: object) => {
-              const json = Buffer.from(JSON.stringify(reply));
-              if (framed) socket.write(encodeFrame(0, FRAME_KIND.DATA, json));
-              else socket.write(Buffer.concat([json, Buffer.from("\n")]));
-            };
-            if (req.method === "hello") {
-              send({
-                jsonrpc: "2.0",
-                id: req.id,
-                result: { generation: 1, framed: true, core: { id: "core-active", name: "mac" } },
-              });
-              framed = true;
-            } else if (req.method === "terminal.attach") {
-              attaches.push(req.params);
-              send({
-                jsonrpc: "2.0",
-                id: req.id,
-                result: {
-                  channel: 1,
-                  resize_notifications: true,
-                  ...(automatic !== undefined && { automatic_input: automatic }),
-                  terminal: { address: "t1", cols: 80, rows: 24 },
-                },
-              });
-              socket.write(encodeFrame(1, FRAME_KIND.DATA, Buffer.from("first paint")));
-            }
-          }
-        });
-      });
-      server.listen(path);
-      await once(server, "listening");
-      servers.push(server);
-
-      const abort = new AbortController();
-      const active = await openActiveCore(
-        path,
-        "core-active",
-        "t1",
-        { cols: 80, rows: 24 },
-        abort.signal,
-      );
-      expect(attaches).toEqual([expect.objectContaining({ observe: false })]);
-      // The single active channel forwards its own screen bytes instead of discarding them (ADR-0049 decision 8).
-      const first = await active.events.next();
-      expect(first.done).toBe(false);
-      expect(first.value).toEqual({ kind: "data", data: Buffer.from("first paint") });
-      expect(active.send({ kind: "facts", cell: [18, 36] })).toBe(true);
-      expect(active.send({ kind: "automatic", data: Buffer.from("\x1b_Gi=1;OK\x1b\\") })).toBe(
-        true,
-      );
-      await expect.poll(() => frames.length).toBe(2);
-      expect(frames[0]?.kind).toBe(FRAME_KIND.FACTS);
-      expect(JSON.parse(frames[0]?.payload.toString() ?? "")).toEqual({ cell: [18, 36] });
-      expect(frames[1]?.kind).toBe(answerKind);
-      expect(frames[1]?.payload.toString()).toBe("\x1b_Gi=1;OK\x1b\\");
-      abort.abort();
-      expect((await active.events.next()).done).toBe(true);
-    },
-  );
 });

@@ -349,6 +349,25 @@ describe("删除账号", () => {
     assert.equal((await requestGrant(service, owner.sessionToken, environment.id)).status, 401);
   });
 
+  test("deletes exact link generations above the default Computer quota", async () => {
+    service = await startService();
+    const db = await service.d1();
+    const owner = await createTestAccount(db);
+    const source = createEnvironment();
+    const insert =
+      "INSERT INTO environment_links (environment_id, account_id, public_key, linked_at, generation) VALUES (?, ?, ?, ?, ?)";
+    await db.batch(
+      Array.from({ length: 52 }, () =>
+        db
+          .prepare(insert)
+          .bind(randomUUID(), owner.accountId, source.publicKey, Date.now(), randomUUID()),
+      ),
+    );
+    assert.equal((await rowsOf(service, owner.accountId)).environment_links, 52);
+    assert.equal((await deleteAccount(service, owner.sessionToken)).status, 200);
+    assert.equal((await rowsOf(service, owner.accountId)).environment_links, 0);
+  });
+
   test("pending Account deletion prevents Live Activity re-registration", async () => {
     service = await startService({ relayCleanupUnavailable: true });
     const db = await service.d1();

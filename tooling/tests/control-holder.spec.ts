@@ -8,6 +8,7 @@ import {
   type ControlRecord,
 } from "../../contexts/terminals/src/contract.ts";
 import { seedSinglePaneSpace, startCore } from "./core-fixture.ts";
+import type { TestEnvironmentChannel } from "./environment-client.ts";
 import {
   createDevice,
   environmentRequest,
@@ -28,7 +29,11 @@ test.setTimeout(120_000);
 const GRID = { cols: 80, rows: 24 };
 
 /** Find the core hosting probe t7 from the Environment's terminal directory (real core IDs are not names). */
-async function probeCore(target: EnvironmentTarget, device: TestDevice, session: string) {
+async function probeCore(
+  target: EnvironmentTarget,
+  device: TestDevice,
+  session: TestEnvironmentChannel,
+) {
   let coreId: string | undefined;
   await expect(async () => {
     const proof = await proveDevice(target, device, "directory", session);
@@ -47,7 +52,7 @@ async function probeCore(target: EnvironmentTarget, device: TestDevice, session:
 async function observe(
   target: EnvironmentTarget,
   device: TestDevice,
-  session: string,
+  session: TestEnvironmentChannel,
   coreId: string,
 ) {
   const reference = { environmentId: target.environmentId, coreId, address: "t7" };

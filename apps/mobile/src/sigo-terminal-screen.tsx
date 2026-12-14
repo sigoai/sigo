@@ -1,0 +1,273 @@
+// Mobile terminal detail screen: access refusal recovery, Chat/terminal view switch, and the observer handoff.
+import { useStore } from "@sigo/state/react";
+import { shownTitle } from "@sigo/terminals/contract";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { View } from "react-native";
+
+import { ComputerUpdateCallout, refusalMessages } from "./account/computer-screen.tsx";
+import type { EnvironmentConnection } from "./environment/connection.ts";
+import { useEnvironmentProjection } from "./environment/environment-projection.ts";
+import { AccessRefused, type AccessRefusal } from "./environment/join.ts";
+import { reconnectMobileEnvironment, relayConnectionFor } from "./environment/relay.ts";
+import { useNow, type InlineQuickReply } from "./inbox/inbox-screen.tsx";
+import { folderName } from "./inbox/inbox-view.ts";
+import { QuickReply } from "./inbox/quick-reply.tsx";
+import { PageHeaderDeclaration } from "./page-header/page-header-slot.tsx";
+import { clearMobileEnvironment } from "./security/access-scopes.ts";
+import { sigoStyles as styles } from "./sigo-styles.ts";
+import { terminalPageHeader, type TerminalView } from "./split/terminal-page-header.tsx";
+import {
+  chooseTerminalView,
+  terminalViewKey,
+  terminalViewsStore,
+} from "./storage/preferences-storage.ts";
+import { hasChatSource, TerminalChat } from "./terminal-chat.tsx";
+import type { TerminalClipboardOperation } from "./terminal-clipboard-operation.ts";
+import { terminalDraftTargetFromLink } from "./terminal-drafts.ts";
+import { terminalPlaceSubtitle, type TerminalLink, type TerminalPlace } from "./terminal-link.ts";
+import { TerminalObserver } from "./terminal-observer.tsx";
+import { forgetClosedPanes, livePaneSignature } from "./terminal-pane-input.ts";
+import { Button, Callout, FormScrollView } from "./ui/index.ts";
+
+export function TerminalScreen({
+  link,
+  title,
+  place,
+  active,
+  resume,
+  networkEpoch,
+  fromInbox,
+  tablet,
+  headerHidden,
+  visible,
+  onInbox,
+  onSpaces,
+  onViewing,
+  keyboardInput,
+}: {
+  link: TerminalLink;
+  title: string;
+  place: TerminalPlace | undefined;
+  active: boolean;
+  resume: number;
+  networkEpoch: number;
+  fromInbox: boolean;
+  /** iPad split layout (no phone key bar or Spaces jump; the detail column bar has no back button). */
+  tablet: boolean;
+  /** Hide the phone bar in landscape when the keyboard is shown. */
+  headerHidden: boolean;
+  visible: boolean;
+  /** Chat view RequestCard "N more" jump: clears the detail stack and switches to Inbox. */
+  onInbox: () => void;
+  /** Disconnected / identity-mismatch banner recovery action: clears the detail stack and switches to Spaces. */
+  onSpaces: () => void;
+  onViewing: (viewing: boolean) => void;
+  /** iPad split layout: terminal view receives hardware keyboard directly; first keypress triggers implicit take control. */
+  keyboardInput: boolean;
+}) {
+  const [attempt, setAttempt] = useState(0);
+  const [refusal, setRefusal] = useState<AccessRefusal>();
+  const [replyUnconfirmed, setReplyUnconfirmed] = useState(false);
+  const [reauthorized, setReauthorized] = useState<EnvironmentConnection>();
+  const environment = reauthorized ?? relayConnectionFor(link.service, link.environmentId);
+  const draftTarget = terminalDraftTargetFromLink(link);
+  // Remembered per terminal on this phone; Chat until a view is chosen.
+  const chosenView =
+    useStore(terminalViewsStore, (views) => views[terminalViewKey(link.reference)]) ?? "chat";
+  const projection = useEnvironmentProjection(
+    environment,
+    active && !refusal,
+    networkEpoch,
+    link.reference,
+  );
+  // Terminal screen mounts per link; paste operations and notices stay on the screen, preserving feedback across disconnects and background switches.
+  const latestPaste = useRef<TerminalClipboardOperation | undefined>(undefined);
+  const folder = folderName(projection.terminal?.cwd ?? null);
+  const [pasteNotice, setPasteNotice] = useState("");
+  const accessSignal = environment.access?.signal;
+  // Drafts are cleared synchronously by `mobileAccess` via `terminalDrafts.bindAccess`; reset local screen UI state here.
+  const resetTransientState = useEffectEvent(() => {
+    setReplyUnconfirmed(false);
+    setPasteNotice("");
+    latestPaste.current = undefined;
+  });
+  useEffect(() => {
+    accessSignal?.addEventListener("abort", resetTransientState, { once: true });
+    return () => accessSignal?.removeEventListener("abort", resetTransientState);
+  }, [accessSignal]);
+  // A pane that a fresh directory no longer lists has closed: drop its stored draft and send history (SIGO-716).
+  const directory =
+    projection.state.phase === "ready" ? projection.state.projection?.directory : undefined;
+  const livePanes = livePaneSignature(directory);
+  const forgetClosed = useEffectEvent(() => {
+    if (!directory) return;
+    forgetClosedPanes(
+      { origin: draftTarget.serviceOrigin, environmentId: draftTarget.environmentId },
+      directory,
+    );
+  });
+  useEffect(() => {
+    if (livePanes !== "") forgetClosed();
+  }, [livePanes]);
+
+  async function reconnectRefused() {
+    try {
+      setReauthorized(await reconnectMobileEnvironment(link.service, link.environmentId));
+      setRefusal(undefined);
+      setAttempt((current) => current + 1);
+    } catch (error) {
+      if (error instanceof AccessRefused) setRefusal(error.reason);
+    }
+  }
+
+  const accessRefusal = refusal ?? projection.state.refusal;
+  if (accessRefusal) {
+    const subtitle = terminalPlaceSubtitle(place, link.reference.address, link.reference.coreId);
+    return (
+      <View style={styles.screen}>
+        <PageHeaderDeclaration header={terminalPageHeader({ title, subtitle })} />
+        <FormScrollView contentContainerClassName="p-4 gap-3">
+          <Callout tone="destructive" alert testID="terminal-refused">
+            {refusalMessages[accessRefusal]}
+          </Callout>
+          {pasteNotice && (
+            <Callout tone="warning" alert testID="terminal-paste-notice">
+              {pasteNotice}
+            </Callout>
+          )}
+          <Button variant="ghost" onPress={() => void reconnectRefused()}>
+            Reconnect
+          </Button>
+        </FormScrollView>
+      </View>
+    );
+  }
+
+  // An agent terminal with Chat opens in Chat (decision 0034); the title switches views (decision 0095). Without a Chat
+  // source (another program, or the agent exited) the terminal view shows.
+  if (projection.state.updateAction) {
+    const subtitle = terminalPlaceSubtitle(place, link.reference.address, link.reference.coreId);
+    return (
+      <View style={styles.screen}>
+        <PageHeaderDeclaration header={terminalPageHeader({ title, subtitle })} />
+        <FormScrollView contentContainerClassName="p-4 gap-3">
+          <ComputerUpdateCallout
+            action={projection.state.updateAction}
+            testID="terminal-update-required"
+          />
+        </FormScrollView>
+      </View>
+    );
+  }
+
+  const chatAvailable =
+    projection.terminal?.state === "live" &&
+    hasChatSource(projection.terminal.program, projection.terminal.chatHook === true);
+  const view: TerminalView = chatAvailable ? chosenView : "terminal";
+  const viewSwitch = chatAvailable
+    ? {
+        current: view,
+        onSelect: (next: TerminalView) => chooseTerminalView(link.reference, next),
+      }
+    : undefined;
+  const viewTitle =
+    projection.terminal?.name || shownTitle(projection.terminal?.title ?? "") || title;
+  const shownPlace = folder ? { ...place, folder } : place;
+  const subtitle = terminalPlaceSubtitle(shownPlace, link.reference.address, link.reference.coreId);
+  // Native bar described here and published by the view (the observer adds `More`), on the phone stack and in the
+  // iPad split detail column alike.
+  const pageHeader = terminalPageHeader({
+    title: viewTitle,
+    subtitle,
+    view: viewSwitch,
+    hidden: headerHidden,
+  });
+  if (view === "chat")
+    return (
+      <TerminalChat
+        environment={environment}
+        reference={link.reference}
+        draftTarget={draftTarget}
+        cwd={projection.terminal?.cwd}
+        active={active}
+        onTerminal={() => chooseTerminalView(link.reference, "terminal")}
+        onInbox={onInbox}
+        onViewing={onViewing}
+        pageHeader={pageHeader}
+      />
+    );
+
+  return (
+    <TerminalObserver
+      // Keep key and mount across backgrounding and reconnects: preserve the last native terminal frame until the new generation's first frame is ready.
+      active={active}
+      link={link}
+      environment={environment}
+      environmentState={projection.state}
+      place={shownPlace}
+      hint={fromInbox ? "Check the request in the terminal before sending a reply." : undefined}
+      replyUnconfirmed={replyUnconfirmed}
+      setReplyUnconfirmed={setReplyUnconfirmed}
+      clipboardFeedback={{
+        pasteNotice,
+        setPasteNotice,
+        isCurrentPaste: (paste) => latestPaste.current === paste,
+        rememberPaste: (paste) => {
+          latestPaste.current = paste;
+        },
+      }}
+      pageHeader={pageHeader}
+      onSpaces={onSpaces}
+      onViewing={onViewing}
+      tablet={tablet}
+      headerHidden={headerHidden}
+      visible={visible}
+      // Computers sign in via account delegation; show the reason when refused.
+      onAccessRequired={(reason = "grant_rejected") => {
+        if (environment.access)
+          void clearMobileEnvironment(environment.access, new AccessRefused(reason));
+        setRefusal(reason);
+      }}
+      onRetry={() => {
+        projection.reconnectNow();
+        setAttempt((current) => current + 1);
+      }}
+      reconnectToken={attempt + resume + networkEpoch}
+      keyboardInput={keyboardInput}
+    />
+  );
+}
+
+/** Inline quick reply inside the iPad split right pane (long-pressing Inbox in wide windows does not open a modal sheet). */
+export function InlineReplyPanel({
+  service,
+  reply,
+  onClose,
+  onOpenTerminal,
+}: {
+  service: URL;
+  reply: InlineQuickReply;
+  onClose: () => void;
+  onOpenTerminal: () => void;
+}) {
+  const now = useNow();
+  return (
+    <QuickReply
+      key={JSON.stringify(reply.request)}
+      inline
+      service={service}
+      feed={reply.feed}
+      entry={reply.entry}
+      request={reply.request}
+      computerName={reply.computerName}
+      now={now}
+      onClose={onClose}
+      onOpenTerminal={onOpenTerminal}
+      onMark={reply.onMark}
+      onShowInSpaces={() => {
+        onClose();
+        reply.onShowInSpaces();
+      }}
+    />
+  );
+}

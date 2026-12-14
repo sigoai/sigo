@@ -2,6 +2,7 @@ import { trustedDevicesQueryOptions, useAccessMutation } from "@sigo/access/head
 import type { EnvironmentProjectionState } from "@sigo/environment/contract";
 import { useConnectionNotice } from "@sigo/environment/headless";
 import { useQuery } from "@tanstack/react-query";
+import { useEffect, useEffectEvent } from "react";
 
 import { decideApproval, listDevices } from "../environment-api.ts";
 import {
@@ -9,13 +10,18 @@ import {
   type ComputerConnectionBanner,
 } from "../environment/connection-scope.ts";
 import type { EnvironmentConnection } from "../environment/connection.ts";
+import type { MobileEnvironmentProjectionState } from "../environment/environment-projection-store.ts";
 import { useEnvironmentProjection } from "../environment/environment-projection.ts";
 import type { ComputerAccess } from "../environment/open-computer.ts";
 
 export type ComputerState =
   | ComputerAccess
   | { kind: "loading" }
-  | { kind: "failed"; message?: string };
+  | { kind: "failed" }
+  | {
+      kind: "update-required";
+      action: NonNullable<MobileEnvironmentProjectionState["updateAction"]>;
+    };
 
 export function useComputerConnectionNotice(
   banner: ComputerConnectionBanner | undefined,
@@ -48,6 +54,7 @@ export interface ComputerAccessSnapshot {
   readonly banner: ComputerConnectionBanner | undefined;
   readonly readAt: number;
   readonly recoveries: number;
+  readonly offlineSnapshotAt?: number;
   readonly reconnecting: boolean;
   readonly retry: () => void;
 }
@@ -56,7 +63,7 @@ export interface ComputerAccessSnapshot {
  * Open a computer (SIGO-263):
  * - Trusted devices subscribe to the Host daemon unified environment projection stream `POST /api/environment/stream` (snapshot + deltas),
  *   eliminating steady-state 5s polling of `/api/terminals`.
- * - When the computer requires approval for new devices, stays on the pending approval view and polls `/api/approval` every 2s while waiting.
+ * - When the Computer requires approval, its Secure channel tracks the verification code and current status.
  * - Background/foreground transitions (`enabled`) pause/resume the stream to save power, reconnecting on foreground or network recovery (`networkEpoch`).
  * - When device authorization is revoked, immediately stops the stream, clears protected directory data, and enters `refused`.
  */
@@ -64,12 +71,24 @@ export function useComputerAccess(
   connection: EnvironmentConnection,
   enabled = true,
   networkEpoch = 0,
+  loadOffline = false,
 ): ComputerAccessSnapshot {
-  const { state: storeState, retry } = useEnvironmentProjection(connection, enabled, networkEpoch);
+  useEffect(() => {
+    if (enabled) connection.enableEnrollment?.();
+  }, [connection, enabled]);
+  const {
+    state: storeState,
+    retry,
+    reconnectNow,
+  } = useEnvironmentProjection(connection, enabled, networkEpoch, undefined, loadOffline);
+  const reconnect = useEffectEvent(reconnectNow);
+  useEffect(() => {
+    if (enabled && connection.enableEnrollment) reconnect();
+  }, [connection, enabled]);
 
   let state: ComputerState = { kind: "loading" };
-  if (storeState.updateMessage) {
-    state = { kind: "failed", message: storeState.updateMessage };
+  if (storeState.updateAction) {
+    state = { kind: "update-required", action: storeState.updateAction };
   } else if (storeState.phase === "ready" && storeState.projection) {
     state = { kind: "ready", directory: storeState.projection.directory };
   } else if (storeState.phase === "waiting" && storeState.waiting) {
@@ -86,9 +105,15 @@ export function useComputerAccess(
     banner: resolveComputerBanner(storeState),
     readAt: storeState.updatedAt,
     recoveries: storeState.recoveries,
+    ...(storeState.offlineSnapshotAt !== undefined && {
+      offlineSnapshotAt: storeState.offlineSnapshotAt,
+    }),
     reconnecting:
       storeState.transport === "reconnecting" || storeState.transport === "relay_disconnected",
-    retry,
+    retry: () => {
+      connection.enableEnrollment?.();
+      retry();
+    },
   };
 }
 

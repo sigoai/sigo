@@ -10,7 +10,6 @@ import { z } from "zod";
 import {
   computerClient,
   environmentKey,
-  workbenchProof,
   type EnvironmentClient,
 } from "../environment/environment-api.ts";
 import { useWorkbench } from "../workbench/workbench-context.ts";
@@ -37,11 +36,10 @@ export class ModelAccessRequestError extends Error {
 export function createWebModelAccessTransport(client: EnvironmentClient): ModelAccessApiTransport {
   return {
     async postJson(path, body, signal) {
-      const { proof, lease } = await workbenchProof(client, "bots", signal, { join: true });
       try {
-        return await lease.api
+        return await client.api
           .post(path, {
-            json: { ...proof, ...body },
+            json: { ...body },
             ...(signal && { signal }),
           })
           .json();

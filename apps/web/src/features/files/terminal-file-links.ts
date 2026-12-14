@@ -23,7 +23,7 @@ export interface TerminalFileLinkActionOptions {
 export function createTerminalFileLinkAction(
   options: TerminalFileLinkActionOptions,
 ): TerminalFileAction {
-  const { client, desktopBridge, reference, computerName, terminalTitle } = options;
+  const { client, reference, computerName, terminalTitle } = options;
   const openPeek = options.openPeek;
 
   return async (
@@ -32,7 +32,7 @@ export function createTerminalFileLinkAction(
     signal?: AbortSignal,
   ): Promise<boolean> => {
     if (signal?.aborted) return false;
-    const channelClient = getFilesChannelClient(client, desktopBridge);
+    const channelClient = getFilesChannelClient(client);
     if (!channelClient.resolveTerminalPath) return false;
 
     const target: FilesTerminalPathTarget =

@@ -1,5 +1,3 @@
-import type { IncomingMessage, ServerResponse } from "node:http";
-
 import {
   MODEL_ACCESS_API_PATHS,
   clearQuotaRequestSchema,
@@ -16,9 +14,9 @@ import type { BotRuntimeApiOptions } from "./api-context.ts";
 import type { BotScopeRoute } from "./bot-route-auth.ts";
 import { createBotScopeRoute } from "./bot-route-auth.ts";
 import { SignInCoreUnavailable } from "./coding-plan-sign-in.ts";
-import { reject, send } from "./http-io.ts";
+import { type ApiRequest, type ApiResponse, reject, send } from "./http-io.ts";
 
-function sendModelError(response: ServerResponse, error: unknown): void {
+function sendModelError(response: ApiResponse, error: unknown): void {
   if (error instanceof ModelAccessError) {
     const status =
       error.error.kind === "auth_failed" ? 401 : error.error.kind === "circuit_open" ? 503 : 400;
@@ -33,8 +31,8 @@ function sendModelError(response: ServerResponse, error: unknown): void {
 
 function modelRoute(
   action: (
-    request: IncomingMessage,
-    response: ServerResponse,
+    request: ApiRequest,
+    response: ApiResponse,
     options: BotRuntimeApiOptions,
     body: unknown,
   ) => Promise<void>,

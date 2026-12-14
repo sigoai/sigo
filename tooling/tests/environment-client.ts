@@ -1,212 +1,294 @@
-// Node-side client for a device accessing an Environment through Relay: shares the same E2E encrypted tunnel (`relay-tunnel`)
-// as Web's relay-api, while letting tests directly control request path, body, and AccessSession to craft replay, wrong-aud,
-// wrong-cnf, and other rejection scenarios.
+import { CHANNEL_ENROLLMENT_INTENT } from "../../contexts/access/src/contract.ts";
+// Node-side Secure channel client for isolated acceptance fixtures.
+import { AccountApi } from "../../contexts/accounts/src/client.ts";
 import {
-  openBrowserChannel,
-  TunnelSocket,
-  waitForTunnel,
-} from "../../packages/relay-tunnel/src/index.ts";
+  openChannelStream,
+  openRelayCarrier,
+  readChannelStream,
+  requestChannelSession,
+} from "../../contexts/relay/src/channel-client.ts";
+import {
+  channelAccessReplySchema,
+  verifyChannelKeyCertificate,
+  type ChannelKeyCertificate,
+} from "../../contexts/relay/src/contract.ts";
+import { openInitiator, type Session } from "../../packages/secure-channel/src/index.ts";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
 export interface EnvironmentTarget {
-  /** Relay origin from Service discovery: browser tunnels open there, never on the API origin (ADR-0040). */
   relay: URL;
   webOrigin: string;
   environmentId: string;
-  /** Environment public key (raw public key base64url registered in EnvironmentLink), used to verify the Environment's greeting signature. */
   pin: string;
-  /** Account JWT (`GET /api/auth/token`), checked by Relay to permit the browser tunnel. */
   accountToken: string;
+  account?: { service: URL; session: string };
+  certificate?: ChannelKeyCertificate;
+}
+
+export type TestEnvironmentChannel = Session;
+
+export async function openTestChannel(
+  target: EnvironmentTarget,
+  device: TestDevice,
+  commitment?: string,
+  lifetime?: AbortSignal,
+) {
+  const deadline = AbortSignal.timeout(15_000);
+  const certificate = target.certificate ?? (await readCertificate(target, deadline));
+  const key = await verifyChannelKeyCertificate(certificate, {
+    environmentId: target.environmentId,
+    identityPin: target.pin,
+  });
+  if (!key) throw new Error("Missing certified Environment channel key.");
+  const { carrier } = openRelayCarrier(
+    target.relay,
+    target.environmentId,
+    target.accountToken,
+    lifetime ?? AbortSignal.timeout(180_000),
+    (url, protocols) =>
+      new WebSocket(url, {
+        protocols,
+        headers: { Origin: target.webOrigin },
+      } as unknown as string[]),
+  );
+  const close = () => carrier.close();
+  deadline.addEventListener("abort", close, { once: true });
+  try {
+    const session = await openInitiator(carrier, {
+      environmentKey: { publicKey: key.publicKey, environmentId: target.environmentId },
+      device,
+      requestCertificateRefresh: true,
+      ...(commitment && {
+        earlyData: {
+          operation: CHANNEL_ENROLLMENT_INTENT,
+          payload: encoder.encode(JSON.stringify({ commitment })),
+        },
+      }),
+    });
+    const status = channelAccessReplySchema.parse(
+      JSON.parse(decoder.decode(session.reply ?? new Uint8Array())),
+    );
+    await session.authenticated;
+    return { session, status };
+  } catch (error) {
+    carrier.close();
+    throw error;
+  } finally {
+    deadline.removeEventListener("abort", close);
+  }
+}
+
+async function readCertificate(target: EnvironmentTarget, signal: AbortSignal) {
+  if (!target.account) return;
+  const { service, session } = target.account;
+  const api = new AccountApi(service, { bearer: () => session });
+  while (!signal.aborted) {
+    const directory = await api.readEnvironments(signal);
+    const certificate = directory.environments.find(
+      ({ id }) => id === target.environmentId,
+    )?.channelKeyCertificate;
+    if (certificate) return certificate;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  signal.throwIfAborted();
 }
 
 export interface EnvironmentReply {
   status: number;
-  /** AccessSession issued by the Environment in the encrypted response header; null clears it, undefined means unchanged. */
-  session: string | null | undefined;
   body: unknown;
+  /** The live, authenticated channel for subsequent requests on this connection. */
+  session: TestEnvironmentChannel | undefined;
 }
 
-/** Sends a single tunnel request (one WebSocket per request) and reads the full response. */
+const fixtureChannel = Symbol("fixtureChannel");
+interface ChannelContext {
+  readonly [fixtureChannel]: TestEnvironmentChannel;
+}
+
+function channelFrom(input: unknown): TestEnvironmentChannel | undefined {
+  if (input && typeof input === "object" && fixtureChannel in input)
+    return (input as ChannelContext)[fixtureChannel];
+}
+
 export async function environmentRequest(
   target: EnvironmentTarget,
   path: string,
   body: unknown = {},
-  session: string | null = null,
+  session?: TestEnvironmentChannel | null,
 ): Promise<EnvironmentReply> {
-  const url = new URL(`/v1/environments/${target.environmentId}/browser`, target.relay);
-  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-  const socket = new WebSocket(url, {
-    protocols: ["sigo-v1", target.accountToken],
-    headers: { Origin: target.webOrigin },
-  } as unknown as string[]);
-  const signal = AbortSignal.timeout(15_000);
-  const tunnel = new TunnelSocket(socket, signal);
-  try {
-    await waitForTunnel(socket, signal);
-    const payload = encoder.encode(JSON.stringify({ path, body: JSON.stringify(body), session }));
-    const channel = await openBrowserChannel(
-      target.environmentId,
-      target.pin,
-      await tunnel.read(signal),
-      payload,
-    );
-    await tunnel.send(channel.encrypted, signal);
-    const head = await channel.decrypt(await tunnel.read(signal));
-    if (head[0] !== 1) throw new Error("Missing response head.");
-    const { status, session: next } = JSON.parse(decoder.decode(head.subarray(1))) as {
-      status: number;
-      session?: string | null;
-    };
-    const chunks: Uint8Array[] = [];
-    while (true) {
-      const frame = await channel.decrypt(await tunnel.read(signal));
-      if (frame[0] === 2) chunks.push(frame.subarray(1));
-      else if (frame[0] === 3) break;
+  let channel = session ?? channelFrom(body);
+  if (!channel) {
+    const temporary = await openTestChannel(target, await createDevice());
+    channel = temporary.session;
+    try {
+      const reply = await requestChannelSession(channel, path, body, AbortSignal.timeout(15_000));
+      return { status: reply.status, body: reply.body, session: undefined };
+    } finally {
+      channel.close();
     }
-    const text = decoder.decode(Buffer.concat(chunks));
-    return { status, session: next, body: text ? (JSON.parse(text) as unknown) : undefined };
-  } finally {
-    tunnel.close();
+  }
+  const reply = await requestChannelSession(channel, path, body, AbortSignal.timeout(15_000));
+  return { status: reply.status, body: reply.body, session: channel };
+}
+
+export async function openTestStream(
+  target: EnvironmentTarget,
+  device: TestDevice | null,
+  session: TestEnvironmentChannel | null,
+  path: string,
+  priority: "interactive-terminal" | "metadata" | "bulk",
+  proof?: unknown,
+) {
+  const controller = new AbortController();
+  let dedicated: TestEnvironmentChannel | undefined;
+  try {
+    const channel =
+      session ??
+      channelFrom(proof) ??
+      (device ? (dedicated = (await openTestChannel(target, device)).session) : undefined);
+    if (!channel)
+      return {
+        head: { status: 401 },
+        body: [],
+        close: () => controller.abort(),
+        send: () => Promise.reject(new Error("The fixture channel is unavailable.")),
+      };
+    const stream = await openChannelStream(
+      channel,
+      path,
+      { priority },
+      { method: "UPGRADE" },
+      controller.signal,
+    );
+    const reply = await readChannelStream(stream);
+    return {
+      ...reply,
+      close() {
+        controller.abort();
+        dedicated?.close();
+      },
+      send: (bytes: Uint8Array) => stream.send(new Uint8Array(bytes)),
+    };
+  } catch (error) {
+    controller.abort();
+    dedicated?.close();
+    throw error;
   }
 }
 
-/**
- * Opens a tunnel stream (NDJSON): returns the status code and parsed JSON lines. `close` closes the tunnel;
- * `lines` finishes cleanly when the Environment ends the stream.
- */
+export async function environmentFetch(
+  _target: EnvironmentTarget,
+  path: string,
+  body: string,
+  session: TestEnvironmentChannel | null,
+  signal: AbortSignal,
+): Promise<{ response: Response; session: TestEnvironmentChannel }> {
+  if (!session) throw new Error("The fixture must open a Secure channel before sending requests.");
+  const stream = await openChannelStream(
+    session,
+    path,
+    { priority: "control" },
+    {
+      method: "POST",
+      body: JSON.parse(body || "{}"),
+    },
+    signal,
+  );
+  const { head, body: chunks } = await readChannelStream(stream);
+  const iterator = chunks[Symbol.asyncIterator]();
+  const responseBody = new ReadableStream<Uint8Array<ArrayBuffer>>({
+    async pull(controller) {
+      const chunk = await iterator.next();
+      if (chunk.done) controller.close();
+      else controller.enqueue(chunk.value);
+    },
+    async cancel() {
+      stream.reset();
+      await iterator.return?.();
+    },
+  });
+  const empty = head.status === 204 || head.status === 205 || head.status === 304;
+  if (empty) stream.reset();
+  return {
+    response: new Response(empty ? null : responseBody, {
+      status: head.status,
+      headers: { "content-type": head.headers["content-type"] ?? "application/json" },
+    }),
+    session,
+  };
+}
+
 export async function environmentStream(
   target: EnvironmentTarget,
   path: string,
   body: unknown = {},
-  session: string | null = null,
+  session?: TestEnvironmentChannel | null,
 ): Promise<{ status: number; lines: AsyncGenerator; close(): void }> {
-  const url = new URL(`/v1/environments/${target.environmentId}/browser`, target.relay);
-  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-  const socket = new WebSocket(url, {
-    protocols: ["sigo-v1", target.accountToken],
-    headers: { Origin: target.webOrigin },
-  } as unknown as string[]);
   const controller = new AbortController();
-  const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(120_000)]);
-  const tunnel = new TunnelSocket(socket, signal);
-  await waitForTunnel(socket, signal);
-  const payload = encoder.encode(JSON.stringify({ path, body: JSON.stringify(body), session }));
-  const channel = await openBrowserChannel(
-    target.environmentId,
-    target.pin,
-    await tunnel.read(signal),
-    payload,
+  const { response } = await environmentFetch(
+    target,
+    path,
+    JSON.stringify(body),
+    session ?? channelFrom(body) ?? null,
+    AbortSignal.any([controller.signal, AbortSignal.timeout(120_000)]),
   );
-  await tunnel.send(channel.encrypted, signal);
-  const head = await channel.decrypt(await tunnel.read(signal));
-  if (head[0] !== 1) throw new Error("Missing response head.");
-  const { status } = JSON.parse(decoder.decode(head.subarray(1))) as { status: number };
   async function* lines() {
     let pending = "";
+    const decode = new TextDecoder();
+    const reader = response.body?.getReader();
     try {
+      if (!reader) return;
       while (true) {
-        const frame = await channel.decrypt(await tunnel.read(signal));
-        if (frame[0] === 3) break;
-        if (frame[0] !== 2) continue;
-        pending += decoder.decode(frame.subarray(1), { stream: true });
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        pending += decode.decode(chunk.value, { stream: true });
         for (let end = pending.indexOf("\n"); end !== -1; end = pending.indexOf("\n")) {
           yield JSON.parse(pending.slice(0, end)) as unknown;
           pending = pending.slice(end + 1);
         }
       }
     } finally {
-      tunnel.close();
+      await reader?.cancel();
     }
   }
-  return {
-    status,
-    lines: lines(),
-    close() {
-      controller.abort();
-      tunnel.close();
-    },
-  };
+  return { status: response.status, lines: lines(), close: () => controller.abort() };
 }
 
-/**
- * Sends a single tunnel request and wraps the reply in a Web `Response` (streaming body): used as the Relay transport for
- * workbench API contract tests, matching the reply shape of the desktop protocol and loopback. `session` is the AccessSession
- * issued by the Environment in the encrypted response header (same semantics as `environmentRequest`).
- * Cancelling the response body or aborting `signal` closes the tunnel.
- */
-export async function environmentFetch(
+/** Associates the authenticated fixture channel with its request body. */
+export async function readTestDeviceTrust(target: EnvironmentTarget, device: TestDevice) {
+  const connection = await openTestChannel(target, device);
+  connection.session.close();
+  return connection.status.status;
+}
+
+export async function proveDevice(
   target: EnvironmentTarget,
-  path: string,
-  body: string,
-  session: string | null,
-  signal: AbortSignal,
-): Promise<{ response: Response; session: string | null | undefined }> {
-  const url = new URL(`/v1/environments/${target.environmentId}/browser`, target.relay);
-  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-  const socket = new WebSocket(url, {
-    protocols: ["sigo-v1", target.accountToken],
-    headers: { Origin: target.webOrigin },
-  } as unknown as string[]);
-  const closed = new AbortController();
-  const open = AbortSignal.any([signal, closed.signal]);
-  const tunnel = new TunnelSocket(socket, open);
-  try {
-    await waitForTunnel(socket, open);
-    const payload = encoder.encode(JSON.stringify({ path, body, session }));
-    const channel = await openBrowserChannel(
-      target.environmentId,
-      target.pin,
-      await tunnel.read(open),
-      payload,
-    );
-    await tunnel.send(channel.encrypted, open);
-    const head = await channel.decrypt(await tunnel.read(open));
-    if (head[0] !== 1) throw new Error("Missing response head.");
-    const parsed = JSON.parse(decoder.decode(head.subarray(1))) as {
-      status: number;
-      contentType?: string;
-      session?: string | null;
-    };
-    const stream = new ReadableStream<Uint8Array>({
-      async pull(controller) {
-        try {
-          while (true) {
-            const frame = await channel.decrypt(await tunnel.read(open));
-            if (frame[0] === 3) {
-              tunnel.close();
-              controller.close();
-              return;
-            }
-            if (frame[0] === 2) {
-              controller.enqueue(frame.slice(1));
-              return;
-            }
-          }
-        } catch (error) {
-          tunnel.close();
-          controller.error(error);
-        }
-      },
-      cancel() {
-        closed.abort();
-        tunnel.close();
-      },
-    });
-    const empty = parsed.status === 204 || parsed.status === 205 || parsed.status === 304;
-    if (empty) tunnel.close();
-    return {
-      response: new Response(empty ? null : stream, {
-        status: parsed.status,
-        headers: { "Content-Type": parsed.contentType ?? "application/json" },
-      }),
-      session: parsed.session,
-    };
-  } catch (error) {
-    tunnel.close();
-    throw error;
+  device: TestDevice,
+  _purpose: string,
+  session?: TestEnvironmentChannel | null,
+) {
+  if (session) return { [fixtureChannel]: session };
+  const opened = await openTestChannel(target, device);
+  return { [fixtureChannel]: opened.session };
+}
+
+export async function proveGrant(
+  target: EnvironmentTarget,
+  device: TestDevice,
+  handshake?: GrantCommitment,
+) {
+  const { nonce, commitment } = handshake ?? (await commitGrant(device));
+  const { session, status } = await openTestChannel(target, device, commitment);
+  const challenge = "challenge" in status && status.challenge;
+  if (!challenge && status.status !== "trusted") {
+    session.close();
+    throw new Error("The Environment did not issue an enrollment challenge.");
   }
+  const prepared = { [fixtureChannel]: session, nonce, challenge: challenge || "" };
+  Object.defineProperty(prepared, "challenge", { enumerable: false });
+  return prepared;
 }
 
 /** Device: non-exportable P-256 signing key, matching the device key in browser IndexedDB. */
@@ -219,6 +301,7 @@ export async function createDevice() {
   const key = { kty: "EC" as const, crv: "P-256" as const, x: jwk.x ?? "", y: jwk.y ?? "" };
   return {
     key,
+    publicKey: new Uint8Array(await crypto.subtle.exportKey("raw", keys.publicKey)),
     /** Signs an arbitrary message with the device private key (P1363), for clients that assemble proofs manually (e.g. QR flow). */
     async sign(message: Uint8Array) {
       return new Uint8Array(
@@ -229,31 +312,9 @@ export async function createDevice() {
         ),
       );
     },
-    /** Device proof: signs `Sigo device proof v1\n<purpose>\n<challenge>` (P1363). */
-    async prove(purpose: string, challenge: string) {
-      const signature = await crypto.subtle.sign(
-        { name: "ECDSA", hash: "SHA-256" },
-        keys.privateKey,
-        encoder.encode(`Sigo device proof v1\n${purpose}\n${challenge}`),
-      );
-      return { challenge, key, signature: Buffer.from(signature).toString("base64url") };
-    },
   };
 }
 export type TestDevice = Awaited<ReturnType<typeof createDevice>>;
-
-/** Fetches a challenge and signs it to produce a device proof for a given purpose. */
-export async function proveDevice(
-  target: EnvironmentTarget,
-  device: TestDevice,
-  purpose: string,
-  session: string | null = null,
-) {
-  const reply = await environmentRequest(target, "/api/challenge", { purpose }, session);
-  const { challenge } = reply.body as { challenge: string };
-  if (reply.status !== 200) throw new Error(`challenge ${reply.status}`);
-  return device.prove(purpose, challenge);
-}
 
 /**
  * One-time nonce and its commitment generated by the device after pinning the Environment public key (`pin`) and before
@@ -273,22 +334,6 @@ export type GrantCommitment = Awaited<ReturnType<typeof commitGrant>>;
 
 export function randomToken() {
   return Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
-}
-
-/** Fetches a grant challenge with a commitment and signs it; present the returned proof together with `nonce` to `/api/grant`. */
-export async function proveGrant(
-  target: EnvironmentTarget,
-  device: TestDevice,
-  handshake?: GrantCommitment,
-) {
-  const { nonce, commitment } = handshake ?? (await commitGrant(device));
-  const reply = await environmentRequest(target, "/api/challenge", {
-    purpose: "grant",
-    commitment,
-  });
-  if (reply.status !== 200) throw new Error(`challenge ${reply.status}`);
-  const { challenge } = reply.body as { challenge: string };
-  return { ...(await device.prove("grant", challenge)), nonce };
 }
 
 /**

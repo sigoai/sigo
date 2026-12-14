@@ -1,0 +1,115 @@
+import { type TerminalReference } from "@sigo/terminals/contract";
+
+import {
+  CLAUDE_CODE_APP,
+  CODEX_APP,
+  type ConversationConfigOption,
+  type ConversationEntry,
+  type ConversationSendFailure,
+  type ConversationStopFailure,
+  type ConversationsEndReason,
+  type ConversationUnavailableReason,
+} from "../contract.ts";
+import { type ConversationFeed } from "./claude-feed.ts";
+import type { ConversationReplays } from "./conversation-replay.ts";
+import { type SaveChatImage } from "./image-uploads.ts";
+
+export interface ConversationTerminalFacts {
+  /** `status.app` the terminal reports over OSC 7501; undefined for a plain shell. */
+  readonly app: string | undefined;
+  /** `foreground.pid`: the program itself when launched as a single command. */
+  readonly pid: number | undefined;
+  /** The terminal runs on a remote machine, so its pid and transcript are not on this computer. */
+  readonly remoteMachine?: boolean | undefined;
+  /** The launch token Sigo labelled a Codex terminal with when it added the Chat hook; checked before use. */
+  readonly codexChat?: string | undefined;
+}
+
+/** A conversation found and ready to follow, or why there is none (yet). */
+export type Opening =
+  | { readonly ok: true; readonly start: (callbacks: FeedCallbacks) => Promise<ConversationFeed> }
+  | { readonly ok: false; readonly reason: ConversationUnavailableReason };
+
+/** What every feed gets from the channel: how much to open with, how often to poll, and where entries go. */
+export interface FeedCallbacks {
+  readonly latestCount: number;
+  readonly pollMs: number;
+  readonly onEntries: (entries: readonly ConversationEntry[]) => void;
+  readonly onUnreadable: () => void;
+  /** The agent's settings changed: a Chat bridge's agent reported it, or Claude Code's or Codex's record says so. */
+  readonly onConfig: (options: readonly ConversationConfigOption[]) => void;
+  /** Types text into the agent's terminal as a Chat message goes (paste plus Enter): how a setting's command is sent. */
+  readonly type: (text: string) => Promise<"sent" | ConversationSendFailure>;
+}
+
+export interface ConversationChannelTransport {
+  send(text: string): void;
+  close(reason: ConversationsEndReason): void;
+}
+
+/** No conversation yet: Claude writes its transcript, and Codex runs its hook, on the first message. */
+export const NOT_STARTED_REASONS: ReadonlySet<ConversationUnavailableReason> = new Set([
+  "no_session_for_pid",
+  "transcript_not_found",
+]);
+
+/**
+ * The agent process whose settings Chat offers before its first message: Codex by the token Sigo launched it with,
+ * Claude Code by its pid. A new token means another process, whose settings are read again.
+ */
+export function startToken(facts: ConversationTerminalFacts | undefined): string | undefined {
+  if (!facts || facts.remoteMachine) return undefined;
+  if (facts.app === CODEX_APP) return facts.codexChat;
+  return facts.app === CLAUDE_CODE_APP && facts.pid !== undefined
+    ? `claude:${facts.pid}`
+    : undefined;
+}
+
+export interface ConversationChannelSessionOptions {
+  readonly replay?: { streams: ConversationReplays; scope: string } | undefined;
+  readonly transport: ConversationChannelTransport;
+  readonly claudeHome: string;
+  /** Folder the Codex Chat hook reports into (see `codexChatHookArgs`); omitted, Codex has no Chat. */
+  readonly codexReports?: string | undefined;
+  /** Folder Chat bridges listen in, one socket per bridge process ID; omitted, bridge terminals have no Chat. */
+  readonly bridges?: string | undefined;
+  /** Whether this device may type into terminals, which a message handed to a Chat bridge needs too; omitted, it may not. */
+  readonly mayControl?: (() => boolean) | undefined;
+  readonly latestCount?: number | undefined;
+  /** How often a subscription without a conversation yet, or a new conversation without a transcript yet, checks again (default 1 s). */
+  readonly notStartedPollMs?: number | undefined;
+  readonly resolveTerminal: (
+    reference: TerminalReference,
+    signal: AbortSignal,
+  ) => Promise<ConversationTerminalFacts | undefined>;
+  /** Types a message into the terminal as paste plus Enter; omitted, every send is refused as `forbidden`. */
+  readonly send?:
+    | ((
+        reference: TerminalReference,
+        text: string,
+        signal: AbortSignal,
+      ) => Promise<"sent" | ConversationSendFailure>)
+    | undefined;
+  /**
+   * Stops the agent's turn with the program's own stop key (SIGO-511); omitted, every Stop is refused as `forbidden`.
+   * Resolves `not_stopped` when the key went in but the agent kept working.
+   */
+  readonly stop?:
+    | ((
+        reference: TerminalReference,
+        signal: AbortSignal,
+      ) => Promise<"stopped" | ConversationStopFailure>)
+    | undefined;
+  /** The terminal's screen as text, for what an agent shows only there (decision 0127); omitted, nothing is read. */
+  readonly readScreen?:
+    | ((reference: TerminalReference, signal: AbortSignal) => Promise<string | undefined>)
+    | undefined;
+  /** Saves an image pasted into the composer next to the terminal; omitted, every image is refused as `forbidden`. */
+  readonly saveImage?: SaveChatImage | undefined;
+}
+
+export interface ConversationChannelSession {
+  receive(data: string | Uint8Array): void;
+  end(reason: ConversationsEndReason): void;
+  close(): void;
+}

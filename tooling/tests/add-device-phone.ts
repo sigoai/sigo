@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 
 import type { TestService } from "../../apps/server/test/service.ts";
 import type { AddDevicePort } from "../../contexts/access/src/client.ts";
-import { environmentRequest, type TestDevice } from "./environment-client.ts";
+import { environmentRequest, openTestChannel, type TestDevice } from "./environment-client.ts";
 
 // Node-side "phone": after scanning, runs the real @sigo/access/client flow (same code as the mobile app).
 // Both Account Service and Relay are local Workers; `pinFromService` simulates a compromised Service swapping the environment public key.
@@ -42,8 +42,8 @@ export function nodePhone(options: NodePhoneOptions) {
       return found && (options.pinFromService ?? found.publicKey);
     },
     sha256: (bytes) => createHash("sha256").update(bytes).digest(),
-    async post(pin, path, body) {
-      opened.push(path);
+    async redeem(pin, body, signal) {
+      opened.push("/api/ticket");
       const token =
         accountToken ??
         (await service
@@ -51,21 +51,24 @@ export function nodePhone(options: NodePhoneOptions) {
           .then(async (response) => ((await response.json()) as { token: string }).token));
       accountToken = token;
       if (!token) throw new Error("Missing account token.");
-      const reply = await environmentRequest(
-        {
-          relay: service.relayOrigin,
-          webOrigin: options.webOrigin,
-          environmentId: options.environmentId,
-          pin,
-          accountToken: token,
-        },
-        path,
-        body,
-        null,
-      );
-      return { status: reply.status, body: reply.body };
+      if (!bearer) throw new Error("Missing Account session.");
+      const target = {
+        relay: service.relayOrigin,
+        webOrigin: options.webOrigin,
+        environmentId: options.environmentId,
+        pin,
+        accountToken: token,
+        account: { service: service.origin, session: bearer },
+      };
+      const { session, status } = await openTestChannel(target, device, undefined, signal);
+      try {
+        if (status.status === "revoked") return { status: 403, body: { error: "device_revoked" } };
+        const reply = await environmentRequest(target, "/api/ticket", body, session);
+        return { status: reply.status, body: reply.body };
+      } finally {
+        session.close();
+      }
     },
-    device: { key: device.key, sign: (message) => device.sign(message) },
     label: { name: "iPhone 17 Pro", kind: "phone" },
   };
   return { port, opened };

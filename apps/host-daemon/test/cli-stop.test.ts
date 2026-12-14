@@ -41,6 +41,10 @@ async function silentRelay() {
   });
   const server = createServer((_request, response) => response.writeHead(404).end());
   server.on("upgrade", (request, socket: Socket) => {
+    if (!request.url?.startsWith("/v2/")) {
+      socket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
+      return;
+    }
     openSockets.add(socket);
     socket.once("close", () => openSockets.delete(socket));
     socket.on("error", () => socket.destroy());
@@ -115,7 +119,7 @@ afterEach(async () => {
   root = undefined;
 });
 
-test("sigo start connects to the discovered Relay origin and still exits promptly on SIGTERM when Relay ignores the close handshake", async () => {
+test("sigo start discovers the Relay and exits on SIGTERM when Relay ignores the close handshake", async () => {
   root = mkdtempSync(join(tmpdir(), "sigo-cli-stop-"));
   const stateDirectory = join(root, "state");
   const relay = await silentRelay();
@@ -149,7 +153,7 @@ test("sigo start connects to the discovered Relay origin and still exits promptl
   });
   // The Relay connection goes to the discovered Relay origin, never to the Service origin.
   expect(new URL(await relay.connected, relay.origin).pathname).toBe(
-    `/v1/environments/${environmentId}/companion`,
+    `/v2/environments/${environmentId}/host`,
   );
   expect(service.upgrades).toEqual([]);
   await expect.poll(() => output, { timeout: 10_000 }).toMatch(/Listening at /);

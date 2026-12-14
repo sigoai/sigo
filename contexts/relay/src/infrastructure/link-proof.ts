@@ -5,12 +5,7 @@ import {
   environmentLinkMessage,
   environmentRequestMessage,
 } from "../contract.ts";
-
-function decodeBase64Url(value: string) {
-  return Uint8Array.from(atob(value.replaceAll("-", "+").replaceAll("_", "/")), (char) =>
-    char.charCodeAt(0),
-  );
-}
+import { verifyEnvironmentSignature } from "../environment-signature.ts";
 
 /**
  * Verifies the proof of key possession for registering an EnvironmentLink: an ECDSA P-256 signature from the environment private key over environmentLinkMessage.
@@ -84,25 +79,4 @@ function encodeBase64Url(bytes: Uint8Array) {
     .replaceAll("+", "-")
     .replaceAll("/", "_")
     .replace(/=+$/, "");
-}
-
-async function verifyEnvironmentSignature(publicKey: string, signature: string, message: string) {
-  try {
-    const key = await crypto.subtle.importKey(
-      "raw",
-      decodeBase64Url(publicKey),
-      { name: "ECDSA", namedCurve: "P-256" },
-      false,
-      ["verify"],
-    );
-    return await crypto.subtle.verify(
-      { name: "ECDSA", hash: "SHA-256" },
-      key,
-      decodeBase64Url(signature),
-      new TextEncoder().encode(message),
-    );
-  } catch {
-    // Unparseable public key or signature: treat proof as invalid.
-    return false;
-  }
 }

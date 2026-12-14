@@ -1,0 +1,229 @@
+import { WebCors, type AccountService, type AccountServiceConfig } from "@sigo/accounts/server";
+import {
+  COLLAB_ROOM_PROTOCOL,
+  DOCUMENT_EDIT_REQUEST_MAX_BYTES,
+  formatCollabRoomObjectName,
+  parseCollabRoomId,
+  saveDocumentEditInputSchema,
+  type CollabRoomRouteMatch,
+} from "@sigo/collab/schema";
+import { readWorkspaceRosterSnapshot } from "@sigo/workspaces/server";
+
+import type { CollabRoom } from "./collab-room.ts";
+import type { Database } from "./database.ts";
+import {
+  authenticateWorkspaceToken,
+  isAllowedWorkspaceOrigin,
+  readBearerToken,
+  readWebSocketCredential,
+} from "./workspace-auth.ts";
+import type { WorkspaceStore } from "./workspace-store.ts";
+import {
+  rateLimitedResponse,
+  rpcErrorResponse,
+  WORKSPACES_RATE_LIMIT,
+} from "./workspaces-api-shared.ts";
+
+// Collab room routes: hibernating WebSocket admission for the editor, plus HTTP document edit reads/writes
+// and revision list/restore. Membership is checked in D1 before any `CollabRoom` DO is instantiated.
+
+async function readDocumentEditBody(request: Request): Promise<unknown> {
+  const reader = request.body?.getReader();
+  if (!reader) return;
+  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
+  let length = 0;
+  const parts: string[] = [];
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      length += value.length;
+      if (length > DOCUMENT_EDIT_REQUEST_MAX_BYTES) {
+        await reader.cancel();
+        return;
+      }
+      parts.push(decoder.decode(value, { stream: true }));
+    }
+    parts.push(decoder.decode());
+    return JSON.parse(parts.join(""));
+  } catch {
+    await reader.cancel().catch(() => undefined);
+    return undefined;
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+export async function handleCollabRoomApi(
+  request: Request,
+  route: CollabRoomRouteMatch,
+  deps: {
+    db: Database;
+    accounts: AccountService;
+    config: AccountServiceConfig;
+    workspaceStore: DurableObjectNamespace<WorkspaceStore>;
+    collabRooms: DurableObjectNamespace<CollabRoom>;
+  },
+  cors: WebCors,
+): Promise<Response> {
+  const { db, accounts, config, workspaceStore, collabRooms } = deps;
+  const parsedRoom = parseCollabRoomId(route.roomId);
+  if (!parsedRoom) {
+    return route.mode === "ws"
+      ? new Response(null, { status: 404 })
+      : cors.apply(request, new Response(null, { status: 404 }));
+  }
+
+  const objectName = formatCollabRoomObjectName(route.workspaceId, route.roomId);
+
+  if (route.mode === "ws") {
+    if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+      return new Response(null, { status: 426 });
+    }
+    if (!isAllowedWorkspaceOrigin(config.webOrigin, request.headers.get("Origin"))) {
+      return new Response(null, { status: 403 });
+    }
+    const token = readWebSocketCredential(request, COLLAB_ROOM_PROTOCOL);
+    if (!token) return new Response(null, { status: 401 });
+    const accountId = await authenticateWorkspaceToken(accounts, token);
+    if (!accountId) return new Response(null, { status: 401 });
+
+    // Pre-check D1 existence & active membership BEFORE instantiating any DO so forged workspaceIds
+    // never allocate Durable Object SQLite storage (SIGO-647 #15, SIGO-651).
+    const snapshot = await readWorkspaceRosterSnapshot(db, route.workspaceId);
+    if (
+      !snapshot ||
+      snapshot.deletedAt !== null ||
+      !snapshot.members.some((member) => member.accountId === accountId)
+    ) {
+      return new Response(null, { status: 404 });
+    }
+
+    // ADR-0060: CollabRoom still verifies the Account session itself and asks WorkspaceStore for role & body state.
+    return collabRooms.getByName(objectName).fetch(request);
+  }
+
+  if (!(await accounts.consumeRateLimit(request, WORKSPACES_RATE_LIMIT))) {
+    return rateLimitedResponse(cors, request);
+  }
+
+  const token = readBearerToken(request);
+  const accountId = token ? await authenticateWorkspaceToken(accounts, token) : undefined;
+  if (!accountId) {
+    return cors.apply(request, rpcErrorResponse("UNAUTHORIZED", 401, "session_required"));
+  }
+
+  // Pre-check D1 existence & active membership before touching WorkspaceStore / CollabRoom DOs.
+  const snapshot = await readWorkspaceRosterSnapshot(db, route.workspaceId);
+  if (
+    !snapshot ||
+    snapshot.deletedAt !== null ||
+    !snapshot.members.some((member) => member.accountId === accountId)
+  ) {
+    return cors.apply(request, rpcErrorResponse("NOT_FOUND", 404, "Room not found."));
+  }
+
+  const store = workspaceStore.getByName(route.workspaceId);
+  const admission = await store.getCollabAdmission(
+    route.workspaceId,
+    accountId,
+    parsedRoom.entityType,
+    parsedRoom.entityId,
+    parsedRoom.bodyKind,
+  );
+  if (!admission.allowed) {
+    return cors.apply(request, rpcErrorResponse("NOT_FOUND", 404, "Room not found."));
+  }
+
+  if (route.mode === "document" && parsedRoom.entityType === "document") {
+    const room = collabRooms.getByName(objectName);
+    const respond = (value: unknown, status: number) =>
+      cors.apply(
+        request,
+        Response.json(value, { status, headers: { "Cache-Control": "no-store" } }),
+      );
+    if (request.method === "GET") {
+      const snapshot = await room.readDocumentEdit(accountId);
+      return snapshot ? respond(snapshot, 200) : respond({ error: "not_found" }, 404);
+    }
+    if (request.method === "POST") {
+      if (admission.role === "guest") return respond({ error: "guest_read_only" }, 403);
+      const parsed = saveDocumentEditInputSchema.safeParse(await readDocumentEditBody(request));
+      if (!parsed.success) return respond({ error: "invalid_edit" }, 400);
+      const result = await room.saveDocumentEdit(accountId, parsed.data);
+      if (result.kind === "saved") return respond(result, 200);
+      if (result.kind === "conflict") return respond(result, 409);
+      const statuses = {
+        not_found: 404,
+        read_only: 403,
+        invalid_edit: 400,
+        size_limit_exceeded: 413,
+      };
+      return respond(result, statuses[result.code]);
+    }
+  }
+
+  if (parsedRoom.entityType === "document") {
+    return cors.apply(request, new Response(null, { status: 405 }));
+  }
+
+  if (route.mode === "list_revisions" && request.method === "GET") {
+    const revisions = await store.listCollabRevisions(route.workspaceId, route.roomId);
+    return cors.apply(
+      request,
+      Response.json({ revisions }, { headers: { "Cache-Control": "no-store" } }),
+    );
+  }
+
+  if (route.mode === "get_revision" && request.method === "GET") {
+    const revision = await store.getCollabRevision(
+      route.workspaceId,
+      route.revisionId,
+      route.roomId,
+    );
+    if (!revision) {
+      return cors.apply(request, rpcErrorResponse("NOT_FOUND", 404, "Revision not found."));
+    }
+    return cors.apply(
+      request,
+      Response.json({ revision }, { headers: { "Cache-Control": "no-store" } }),
+    );
+  }
+
+  if (route.mode === "restore_revision" && request.method === "POST") {
+    if (admission.role === "guest") {
+      return cors.apply(
+        request,
+        Response.json(
+          { error: "guest_read_only", message: "Guests have read-only access." },
+          { status: 403, headers: { "Cache-Control": "no-store" } },
+        ),
+      );
+    }
+    const restored = await collabRooms.getByName(objectName).restoreRevision({
+      revisionId: route.revisionId,
+      actorAccountId: accountId,
+      ...(admission.displayName !== undefined && { actorName: admission.displayName }),
+    });
+    if (!restored.ok) {
+      const status =
+        restored.code === "not_found" ? 404 : restored.code === "size_limit_exceeded" ? 413 : 400;
+      return cors.apply(
+        request,
+        Response.json(
+          { error: restored.code, message: restored.message },
+          { status, headers: { "Cache-Control": "no-store" } },
+        ),
+      );
+    }
+    return cors.apply(
+      request,
+      Response.json(
+        { revision: restored.revision, markdown: restored.markdown },
+        { headers: { "Cache-Control": "no-store" } },
+      ),
+    );
+  }
+
+  return cors.apply(request, new Response(null, { status: 405 }));
+}

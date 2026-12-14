@@ -17,6 +17,14 @@ function readArgument(prefix: string) {
 const page = globalThis as typeof globalThis & {
   postMessage(message: unknown, targetOrigin: string, transfer: readonly unknown[]): void;
 };
+electron.ipcRenderer.on(
+  "secure-channel-link",
+  (event, data: { request: unknown; link: unknown }) => {
+    page.postMessage({ sigo: "secure-channel-link", request: data.request, link: data.link }, "*", [
+      ...event.ports,
+    ]);
+  },
+);
 electron.ipcRenderer.on("terminal-records-link", (event, link: unknown) => {
   page.postMessage({ sigo: "terminal-records-link", link }, "*", [...event.ports]);
 });
@@ -57,6 +65,10 @@ electron.contextBridge.exposeInMainWorld("desktopWorkbench", {
     readText: (): Promise<unknown> => electron.ipcRenderer.invoke("workbench-clipboard-read-text"),
     writeText: (text: string): Promise<void> =>
       electron.ipcRenderer.invoke("workbench-clipboard-write-text", text),
+  },
+  secureChannel: {
+    connect: (request: string): void =>
+      electron.ipcRenderer.send("secure-channel-connect", request),
   },
   // Terminal data channel: request one from the main process; the reply arrives on window as `{sigo: "terminal-records-link"}` (see above).
   terminalRecords: {

@@ -1,5 +1,3 @@
-import type { IncomingMessage, ServerResponse } from "node:http";
-
 import {
   checkConditionsRequestSchema,
   claimProposalWebhookUrlRequestSchema,
@@ -19,9 +17,9 @@ import { RoutineServiceError } from "@sigo/routines/server";
 import type { BotRuntimeApiOptions } from "./api-context.ts";
 import type { BotScopeRoute } from "./bot-route-auth.ts";
 import { createBotScopeRoute } from "./bot-route-auth.ts";
-import { reject, send } from "./http-io.ts";
+import { type ApiRequest, type ApiResponse, reject, send } from "./http-io.ts";
 
-function handleRoutineError(response: ServerResponse, error: unknown): void {
+function handleRoutineError(response: ApiResponse, error: unknown): void {
   if (error instanceof RoutineServiceError) {
     if (error.code === "routine_not_found" || error.code === "proposal_not_found") {
       return reject(response, 404, error.code);
@@ -36,8 +34,8 @@ function handleRoutineError(response: ServerResponse, error: unknown): void {
 
 function routineRoute(
   action: (
-    request: IncomingMessage,
-    response: ServerResponse,
+    request: ApiRequest,
+    response: ApiResponse,
     options: BotRuntimeApiOptions,
     body: unknown,
   ) => Promise<void>,

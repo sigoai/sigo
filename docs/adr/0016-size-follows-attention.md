@@ -21,7 +21,7 @@ Follow herdr-app and herdr-core's ordered size control: the grid belongs to the 
 
 ## Terminal Peek exception
 
-A [Terminal Peek](../design/decisions/0083-terminal-peek.md) opens in Observing. Opening, foregrounding, focusing, and resizing its viewport leave the PTY at its current dimensions. The first key, paste, or terminal-screen click requests control and the Peek grid. That action's input is delivered under the acknowledged ownership generation. After taking control, the PTY follows geometry changes while the Peek holds control. If another viewer takes over, the next deliberate input can reclaim control.
+A [Terminal Peek](../design/decisions/0083-terminal-peek.md) opens in Observing. A first passive attach can offer its measured grid to a size-control core. The core can apply that grid before replay when the terminal has no established size or leader. Foregrounding, focusing, and resizing an Observing Peek leave the PTY at its current dimensions. The first key, paste, or terminal-screen click requests control and the Peek grid. That action's input is delivered under the acknowledged ownership generation. After taking control, the PTY follows geometry changes while the Peek holds control. If another viewer takes over, the next deliberate input can reclaim control.
 
 ## Considered options
 

@@ -46,6 +46,7 @@ export function useAccountBots(
   service: URL,
   computers: readonly AccountComputer[] | undefined,
   active: boolean,
+  currentEnvironmentId?: string,
 ): AccountBotsSnapshot {
   const queryClient = useQueryClient();
   const origin = service.origin;
@@ -82,7 +83,10 @@ export function useAccountBots(
       name: computer.name,
       quotaExhausted,
       avoidWake:
-        !computer.online || quotaExhausted || (cloud !== undefined && cloud.state !== "running"),
+        computer.id !== currentEnvironmentId ||
+        !computer.online ||
+        quotaExhausted ||
+        (cloud !== undefined && cloud.state !== "running"),
     });
   });
   const { catalogs, entries: inboxTasks } = useAccountBotQueries(

@@ -1,5 +1,3 @@
-import type { ServerResponse } from "node:http";
-
 import {
   BOT_API_PATHS,
   getProofDiffRequestSchema,
@@ -13,9 +11,9 @@ import { BotServiceError } from "@sigo/bots/server";
 import type { BotRuntimeApiOptions } from "./api-context.ts";
 import type { BotScopeRoute } from "./bot-route-auth.ts";
 import { createBotScopeRoute } from "./bot-route-auth.ts";
-import { reject, send } from "./http-io.ts";
+import { type ApiResponse, reject, send } from "./http-io.ts";
 
-function handleDeliveryError(response: ServerResponse, error: unknown): void {
+function handleDeliveryError(response: ApiResponse, error: unknown): void {
   if (error instanceof BotServiceError) {
     if (error.code === "bot_not_found" || error.code === "task_not_found") {
       return reject(response, 404, error.code);
@@ -26,7 +24,7 @@ function handleDeliveryError(response: ServerResponse, error: unknown): void {
 }
 
 async function handleSubmitDelivery(
-  response: ServerResponse,
+  response: ApiResponse,
   options: BotRuntimeApiOptions,
   body: unknown,
 ): Promise<void> {
@@ -41,7 +39,7 @@ async function handleSubmitDelivery(
 }
 
 async function handleListProofs(
-  response: ServerResponse,
+  response: ApiResponse,
   options: BotRuntimeApiOptions,
   body: unknown,
 ): Promise<void> {
@@ -54,7 +52,7 @@ async function handleListProofs(
 }
 
 async function handleGetProofDiff(
-  response: ServerResponse,
+  response: ApiResponse,
   options: BotRuntimeApiOptions,
   body: unknown,
 ): Promise<void> {
@@ -79,7 +77,7 @@ async function handleGetProofDiff(
 }
 
 async function handleOpenOrWakePreview(
-  response: ServerResponse,
+  response: ApiResponse,
   options: BotRuntimeApiOptions,
   body: unknown,
   actorId: string,

@@ -217,30 +217,60 @@ async function delayReconnectReplay(worker: Worker, mountId: number) {
     let resumed = false;
     let delayed = false;
 
-    const decrypt = crypto.subtle.decrypt.bind(crypto.subtle);
-    crypto.subtle.decrypt = async (algorithm, key, data) => {
-      const plain = await decrypt(algorithm, key, data);
-      if (delayed || plain.byteLength < 10) return plain;
-      const bytes = new DataView(plain);
-      // The relay data frame (0x02) contains length-prefixed terminal records.
-      if (bytes.getUint8(0) !== 0x02) return plain;
-      for (let offset = 1; offset + 9 <= plain.byteLength;) {
-        const recordBytes = bytes.getUint32(offset, true);
-        if (recordBytes < 5 || offset + 4 + recordBytes > plain.byteLength) break;
-        if (bytes.getUint32(offset + 5, true) === targetMount) {
-          const kind = bytes.getUint8(offset + 4);
-          if (kind === 0x4c) resumed = true;
-          if (kind === 0x44 && resumed) {
-            delayed = true;
-            await new Promise((resolve) => setTimeout(resolve, 150));
-            Reflect.set(globalThis, "sigoReplayReleased", true);
-            break;
-          }
-        }
-        offset += 4 + recordBytes;
-      }
-      return plain;
-    };
+    const subscribe = MessagePort.prototype.addEventListener;
+    Reflect.set(
+      MessagePort.prototype,
+      "addEventListener",
+      function (
+        this: MessagePort,
+        type: string,
+        callback: EventListenerOrEventListenerObject | null,
+        options?: boolean | AddEventListenerOptions,
+      ) {
+        if (!callback) return;
+        if (type !== "message" || typeof callback !== "function")
+          return subscribe.call(this, type, callback, options);
+        subscribe.call(
+          this,
+          type,
+          (event: Event) => {
+            const frame: unknown = event instanceof MessageEvent ? event.data : undefined;
+            if (
+              delayed ||
+              !frame ||
+              typeof frame !== "object" ||
+              !("kind" in frame) ||
+              frame.kind !== "data" ||
+              !("bytes" in frame) ||
+              !(frame.bytes instanceof ArrayBuffer)
+            ) {
+              callback.call(this, event);
+              return;
+            }
+            const bytes = new DataView(frame.bytes);
+            for (let offset = 0; offset + 9 <= bytes.byteLength;) {
+              const recordBytes = bytes.getUint32(offset, true);
+              if (recordBytes < 5 || offset + 4 + recordBytes > bytes.byteLength) break;
+              if (bytes.getUint32(offset + 5, true) === targetMount) {
+                const kind = bytes.getUint8(offset + 4);
+                if (kind === 0x4c) resumed = true;
+                if (kind === 0x44 && resumed) {
+                  delayed = true;
+                  setTimeout(() => {
+                    Reflect.set(globalThis, "sigoReplayReleased", true);
+                    callback.call(this, event);
+                  }, 150);
+                  return;
+                }
+              }
+              offset += 4 + recordBytes;
+            }
+            callback.call(this, event);
+          },
+          options,
+        );
+      },
+    );
   }, mountId);
 }
 

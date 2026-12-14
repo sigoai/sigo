@@ -1,0 +1,132 @@
+{
+  "mode": "record",
+  "protocol": "v1 per-request Relay tunnels",
+  "commit": "a52e840e7491f4d313bd35bf1291d8df9561eef9",
+  "machine": {
+    "arch": "arm64",
+    "os": "darwin",
+    "release": "27.2.0",
+    "cpu": "Apple M2 Max",
+    "browser": "159.0.8154.6"
+  },
+  "method": {
+    "browserRelayDelayMsPerDirection": 10,
+    "samples": 7,
+    "percentile": "nearest rank",
+    "core": "isolated herdr-core"
+  },
+  "scenarios": {
+    "first-enrollment": {
+      "carrier-connected": {
+        "samples": 7,
+        "p50": 1170.6,
+        "p95": 1306.7
+      },
+      "handshake-complete": {
+        "samples": 7,
+        "p50": 37.3,
+        "p95": 48.4
+      },
+      "first-snapshot:environment": {
+        "samples": 7,
+        "p50": 2.6,
+        "p95": 4.2
+      },
+      "live:environment": {
+        "samples": 7,
+        "p50": 1209.2,
+        "p95": 1351.1
+      },
+      "live-painted": {
+        "samples": 7,
+        "p50": 1988.9,
+        "p95": 2484.6
+      }
+    },
+    "trusted-cold-open": {
+      "carrier-connected": {
+        "samples": 7,
+        "p50": 482,
+        "p95": 1390.8
+      },
+      "handshake-complete": {
+        "samples": 7,
+        "p50": 35.6,
+        "p95": 51.2
+      },
+      "first-snapshot:environment": {
+        "samples": 7,
+        "p50": 1.6,
+        "p95": 2
+      },
+      "live:environment": {
+        "samples": 7,
+        "p50": 523.6,
+        "p95": 1441.3
+      },
+      "live-painted": {
+        "samples": 7,
+        "p50": 1275.7,
+        "p95": 2408.4
+      }
+    },
+    "terminal-first-frame": {
+      "terminal-first-frame": {
+        "samples": 7,
+        "p50": 2011.4,
+        "p95": 3476.3
+      },
+      "terminal-painted": {
+        "samples": 7,
+        "p50": 2517.4,
+        "p95": 4423.4
+      }
+    },
+    "terminal-control": {
+      "terminal-control": {
+        "samples": 7,
+        "p50": 1978.5,
+        "p95": 3437
+      }
+    },
+    "socket-recovery": {
+      "carrier-connected": {
+        "samples": 7,
+        "p50": 254.4,
+        "p95": 571
+      },
+      "handshake-complete": {
+        "samples": 7,
+        "p50": 48.6,
+        "p95": 80.4
+      },
+      "first-snapshot:environment": {
+        "samples": 7,
+        "p50": 2.5,
+        "p95": 4
+      },
+      "live:environment": {
+        "samples": 7,
+        "p50": 289.2,
+        "p95": 626.1
+      },
+      "resumed": {
+        "samples": 7,
+        "p50": 289.2,
+        "p95": 626.1
+      },
+      "live-painted": {
+        "samples": 7,
+        "p50": 460.2,
+        "p95": 1022.4
+      }
+    },
+    "warm-switch": {
+      "live-painted": {
+        "samples": 7,
+        "p50": 108.9,
+        "p95": 150.4
+      }
+    }
+  }
+}

@@ -1,141 +1,33 @@
-import {
-  MAX_TERMINAL_IMAGE_BYTES,
-  TERMINAL_IMAGE_CHUNK_BYTES,
-  type TerminalImageType,
-  type TerminalReference,
-} from "@sigo/terminals/contract";
+import { MAX_TERMINAL_IMAGE_BYTES, TERMINAL_IMAGE_CHUNK_BYTES } from "@sigo/terminals/contract";
 
 import {
-  decodeConversationsResponse,
-  isUnknownConversationsResponse,
   type ConversationCommand,
   type ConversationConfigFailure,
-  type ConversationConfigOption,
-  type ConversationEntry,
   type ConversationImageFailure,
   type ConversationSendFailure,
   type ConversationStopFailure,
   type ConversationsEndReason,
-  type ConversationsErrorCode,
-  type ConversationUnavailableReason,
 } from "../contract.ts";
+import { conversationDisplaySnapshotSchema } from "../offline-display.ts";
+import { createConversationReceiver } from "./conversations-client-receive.ts";
+import {
+  conversationKey,
+  encoder,
+  LOADING,
+  type Subscription,
+  type ConversationState,
+  type ConversationsClient,
+  type ConversationsClientOptions,
+  type ConversationsTransport,
+  type ConversationsTransportEvents,
+} from "./conversations-client-types.ts";
+export * from "./conversations-client-types.ts";
 
-// React-free Chat channel client (ADR-0012, SIGO-490): one multiplexed channel per Environment, one subscription
-// per watched terminal, deduplicated by entry source id. Platform shells inject the transport. A dropped channel
-// reconnects with backoff and reopens every watched conversation, like the Files channel client.
-
-export type ConversationState =
-  | { readonly status: "loading" }
-  /** The agent has no conversation yet; becomes `open` by itself once one starts. */
-  | { readonly status: "notStarted"; readonly config?: readonly ConversationConfigOption[] }
-  | {
-      readonly status: "open";
-      readonly conversationId: string;
-      readonly entries: readonly ConversationEntry[];
-      /** Earlier entries exist (`available`) or are on their way (`loading`); absent once everything is shown. */
-      readonly older?: "available" | "loading" | undefined;
-      /** The agent takes no images, so the composer attaches none (a Chat bridge whose agent declares no image input). */
-      readonly images?: false | undefined;
-      /** The agent's settings, one selector each. */
-      readonly config?: readonly ConversationConfigOption[] | undefined;
-    }
-  | { readonly status: "unavailable"; readonly reason: ConversationUnavailableReason }
-  | { readonly status: "error"; readonly code: ConversationsErrorCode }
-  | { readonly status: "closed"; readonly reason?: ConversationsEndReason };
-
-export interface ConversationsTransportEvents {
-  open(): void;
-  message(data: string | Uint8Array): void;
-  close(): void;
-}
-
-export interface ConversationsTransport {
-  send(bytes: Uint8Array<ArrayBuffer>): void;
-  close(): void;
-}
-
-export interface ConversationsClientOptions {
-  /** Opens the transport; call `events.open()` once it can send. May be async, and may throw. */
-  readonly connect: (
-    events: ConversationsTransportEvents,
-  ) => ConversationsTransport | Promise<ConversationsTransport>;
-  /** The channel ended for a reason the shell should act on (for example `access_revoked`). */
-  readonly onEnd?: ((reason: ConversationsEndReason) => void) | undefined;
-  readonly reconnectBaseDelayMs?: number | undefined;
-  readonly reconnectMaxDelayMs?: number | undefined;
-}
-
-export interface ConversationsClient {
-  /** Starts (or joins) a subscription; returns the unsubscribe function. The listener runs on every change. */
-  watch(reference: TerminalReference, listener: (state: ConversationState) => void): () => void;
-  getState(reference: TerminalReference): ConversationState;
-  /** Opens a subscription that ended in `error` again; any other state is left alone. */
-  retry(reference: TerminalReference): void;
-  /**
-   * Types `text` into the watched terminal as paste plus Enter (ADR-0012). Only while its Chat is open or waiting for
-   * a first message; a dropped channel answers `unknown`, and nothing is ever resent.
-   */
-  send(reference: TerminalReference, text: string): Promise<"sent" | ConversationSendFailure>;
-  /**
-   * Stops the agent's current turn with its own stop key (SIGO-511), under the same conditions as `send`; a dropped
-   * channel answers `unknown`.
-   */
-  stop(reference: TerminalReference): Promise<"stopped" | ConversationStopFailure>;
-  /**
-   * Uploads an image pasted into the composer and saves it next to the watched terminal (decision 0090); resolves with
-   * its path quoted for the terminal's shell. Aborting `signal` cancels it; a dropped channel answers `failed`.
-   */
-  uploadImage(
-    reference: TerminalReference,
-    image: { readonly type: TerminalImageType; readonly bytes: Uint8Array },
-    signal?: AbortSignal,
-  ): Promise<{ readonly path: string } | ConversationImageFailure>;
-  /**
-   * Switches an agent setting, including one offered before the first message. On success the new settings
-   * are already in the state. A dropped channel answers `unknown`.
-   */
-  setConfig(
-    reference: TerminalReference,
-    configId: string,
-    value: string,
-  ): Promise<"set" | ConversationConfigFailure>;
-  /** Asks for the page before the earliest entry shown, while the open conversation has `older: "available"`. */
-  loadOlder(reference: TerminalReference): void;
-  /** The slash commands the watched terminal's agent takes, for the composer's `/` menu; empty when Chat is not open. */
-  commands(reference: TerminalReference): Promise<readonly ConversationCommand[]>;
-  /**
-   * The message the watched terminal's agent suggests sending next, read from its own input (decision 0127); none when
-   * it shows none, Chat is not open, or the channel drops.
-   */
-  suggestion(reference: TerminalReference): Promise<string | undefined>;
-  dispose(): void;
-}
-
-/** Stable key of a terminal across clients and hooks. */
-export function conversationKey({ environmentId, coreId, address }: TerminalReference): string {
-  return `${environmentId}/${coreId}/${address}`;
-}
-
-/** End reasons after which reconnecting cannot help: the device lost access, or the peers disagree on the protocol. */
-const FINAL_END_REASONS: ReadonlySet<ConversationsEndReason> = new Set([
-  "access_revoked",
-  "protocol_error",
-]);
-
-interface Subscription {
-  /** Wire id on the current connection; replaced when the channel reconnects. */
-  id: number;
-  readonly reference: TerminalReference;
-  state: ConversationState;
-  /** Publish the first open state with its settings when they arrive in the next frame. */
-  opening?: Extract<ConversationState, { status: "open" }>;
-  readonly listeners: Set<(state: ConversationState) => void>;
-}
-
-const encoder = new TextEncoder();
-
-/** One object, so React's repeated store reads of an unwatched terminal see the same state. */
-const LOADING: ConversationState = { status: "loading" };
+const setState = (subscription: Subscription, state: ConversationState): void => {
+  delete subscription.opening;
+  subscription.state = state;
+  for (const listener of subscription.listeners) listener(state);
+};
 
 export function createConversationsClient(
   options: ConversationsClientOptions,
@@ -170,15 +62,47 @@ export function createConversationsClient(
     pending.push(encoder.encode(JSON.stringify(frame)));
     flush();
   };
-  const setState = (subscription: Subscription, state: ConversationState): void => {
-    delete subscription.opening;
-    subscription.state = state;
-    for (const listener of subscription.listeners) listener(state);
-  };
   const bySubscriptionId = (id: number): Subscription | undefined =>
     [...subscriptions.values()].find((subscription) => subscription.id === id);
   const sendOpen = (subscription: Subscription): void => {
-    sendFrame({ id: subscription.id, op: "open", reference: subscription.reference });
+    const { id, display, reference } = subscription;
+    const attempt = connection;
+    const send = () => {
+      if (
+        disposed ||
+        attempt !== connection ||
+        id !== subscription.id ||
+        subscriptions.get(conversationKey(reference)) !== subscription
+      )
+        return;
+      const displayCursor = subscription.displayBase?.cursor;
+      sendFrame({
+        id,
+        op: "open",
+        reference,
+        resume: {
+          ...(subscription.cursor && { cursor: subscription.cursor }),
+          ...(display && {
+            display: { mode: display.mode, ...(displayCursor && { cursor: displayCursor }) },
+          }),
+        },
+      });
+    };
+    if (!display || subscription.displayBase) return send();
+    void display.cache
+      .read()
+      .then((record) => {
+        if (attempt !== connection || id !== subscription.id) return;
+        const parsed = conversationDisplaySnapshotSchema.safeParse(record?.value);
+        if (
+          record?.cursor &&
+          parsed.success &&
+          (display.mode === "text" || parsed.data.entries.length === 0)
+        )
+          subscription.displayBase = { cursor: record.cursor, value: parsed.data };
+      })
+      .catch(() => {})
+      .then(send);
   };
 
   /** Drops the current connection; `final` closes every subscription, otherwise they reload after a reconnect. */
@@ -212,8 +136,13 @@ export function createConversationsClient(
       }
       return;
     }
-    for (const subscription of subscriptions.values())
-      setState(subscription, { status: "loading" });
+    for (const subscription of subscriptions.values()) {
+      delete subscription.opening;
+      if (subscription.state.status === "open" && subscription.cursor) {
+        if (subscription.state.older === "loading")
+          setState(subscription, { ...subscription.state, older: "available" });
+      } else setState(subscription, { status: "loading" });
+    }
     if (subscriptions.size > 0) scheduleReconnect();
   };
 
@@ -267,109 +196,21 @@ export function createConversationsClient(
       );
   };
 
-  const receive = (data: string | Uint8Array): void => {
-    const frame = decodeConversationsResponse(data);
-    // A newer Host daemon's message this client does not know is skipped, not a broken channel.
-    if (!frame)
-      return isUnknownConversationsResponse(data) ? undefined : disconnect("protocol_error");
-    if (frame.op === "unsupported") {
-      // An older Host daemon without this request: it settles as not available, never retried.
-      if (frame.seq === undefined) return;
-      sends.get(frame.seq)?.("unavailable");
-      stops.get(frame.seq)?.("unavailable");
-      configs.get(frame.seq)?.("unavailable");
-      images.get(frame.seq)?.("unavailable");
-      commandLists.get(frame.seq)?.([]);
-      suggestions.get(frame.seq)?.(undefined);
-      for (const pending of [sends, stops, configs, images, commandLists, suggestions])
-        pending.delete(frame.seq);
-      return;
-    }
-    if (frame.op === "end") {
-      options.onEnd?.(frame.reason);
-      return disconnect(FINAL_END_REASONS.has(frame.reason) ? frame.reason : undefined);
-    }
-    if (frame.op === "sent" || frame.op === "send_failed") {
-      sends.get(frame.seq)?.(frame.op === "sent" ? "sent" : frame.reason);
-      sends.delete(frame.seq);
-      return;
-    }
-    if (frame.op === "stopped" || frame.op === "stop_failed") {
-      stops.get(frame.seq)?.(frame.op === "stopped" ? "stopped" : frame.reason);
-      stops.delete(frame.seq);
-      return;
-    }
-    if (frame.op === "config_set" || frame.op === "config_failed") {
-      configs.get(frame.seq)?.(frame.op === "config_set" ? "set" : frame.reason);
-      configs.delete(frame.seq);
-      return;
-    }
-    if (frame.op === "commands") {
-      commandLists.get(frame.seq)?.(frame.commands);
-      commandLists.delete(frame.seq);
-      return;
-    }
-    if (frame.op === "suggestion") {
-      suggestions.get(frame.seq)?.(frame.text);
-      suggestions.delete(frame.seq);
-      return;
-    }
-    if (frame.op === "image_saved" || frame.op === "image_failed") {
-      images.get(frame.seq)?.(frame.op === "image_saved" ? { path: frame.path } : frame.reason);
-      images.delete(frame.seq);
-      return;
-    }
-    const subscription = bySubscriptionId(frame.id);
-    if (!subscription) return;
-    if (frame.op === "opened") {
-      const opened: ConversationState = {
-        status: "open",
-        conversationId: frame.conversationId,
-        entries: frame.entries,
-        ...(frame.more && { older: "available" as const }),
-        ...(frame.images === false && { images: false as const }),
-      };
-      if (frame.configFollows) subscription.opening = opened;
-      else setState(subscription, opened);
-    } else if (frame.op === "older") {
-      const state = subscription.state;
-      if (state.status !== "open") return;
-      const seen = new Set(state.entries.map(({ id }) => id));
-      setState(subscription, {
-        status: "open",
-        conversationId: state.conversationId,
-        entries: [...frame.entries.filter(({ id }) => !seen.has(id)), ...state.entries],
-        ...(frame.more && { older: "available" as const }),
-        ...(state.images === false && { images: false as const }),
-        ...(state.config && { config: state.config }),
-      });
-    } else if (frame.op === "config") {
-      const state = subscription.opening ?? subscription.state;
-      if (state.status !== "open" && state.status !== "notStarted") return;
-      setState(subscription, { ...state, config: frame.options });
-    } else if (frame.op === "entries") {
-      if (subscription.state.status !== "open") return;
-      const seen = new Set(subscription.state.entries.map(({ id }) => id));
-      const fresh = frame.entries.filter(({ id }) => !seen.has(id));
-      if (fresh.length === 0) return;
-      setState(subscription, {
-        ...subscription.state,
-        entries: [...subscription.state.entries, ...fresh],
-      });
-    } else if (frame.op === "not_started") {
-      setState(subscription, {
-        status: "notStarted",
-        ...(frame.config && { config: frame.config }),
-      });
-    } else if (frame.op === "unavailable") {
-      setState(subscription, { status: "unavailable", reason: frame.reason });
-    } else {
-      setState(subscription, { status: "error", code: frame.code });
-    }
-  };
+  const receive = createConversationReceiver({
+    onEnd: options.onEnd,
+    sends,
+    stops,
+    configs,
+    images,
+    commandLists,
+    suggestions,
+    disconnect,
+    bySubscriptionId,
+    setState,
+  });
 
   return {
-    watch(reference, listener) {
+    watch(reference, listener, display) {
       const key = conversationKey(reference);
       let subscription = subscriptions.get(key);
       if (subscription?.state.status === "closed") subscription = undefined;
@@ -377,6 +218,7 @@ export function createConversationsClient(
         subscription = {
           id: nextId++,
           reference: { ...reference },
+          display,
           state: { status: "loading" },
           listeners: new Set(),
         };

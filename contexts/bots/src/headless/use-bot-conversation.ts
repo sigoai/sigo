@@ -119,6 +119,7 @@ export function useBotConversationSubscription(
     void runBotStream(client.transport, {
       botId,
       signal: controller.signal,
+      onCaughtUp: () => conversation.resume(),
       onEvent(event) {
         if (event.kind === "heartbeat") return;
         if (event.kind === "snapshot" && event.environmentId !== client.environmentId) return;

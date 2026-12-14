@@ -885,6 +885,28 @@
       "title": "Desktop · Task search",
       "expand": "fill",
       "is_interactive": true
+    },
+    "DeskAddProvider.dc.html": {
+      "x": 63520,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Add provider",
+      "expand": "fill"
+    },
+    "IOSModels.dc.html": {
+      "x": 3290,
+      "y": 2464,
+      "w": 390,
+      "h": 844,
+      "title": "iOS · Models"
+    },
+    "IOSAddProvider.dc.html": {
+      "x": 3760,
+      "y": 2464,
+      "w": 390,
+      "h": 844,
+      "title": "iOS · Add provider"
     }
   },
   "createdOnFiles": {
@@ -991,6 +1013,8 @@
     "IOSSpaceDetail.dc.html",
     "IOSSearch.dc.html",
     "IOSSettings.dc.html",
+    "IOSAddProvider.dc.html",
+    "IOSModels.dc.html",
     "IOSPair.dc.html",
     "IOSStateReconnect.dc.html",
     "IOSStateLostControl.dc.html",
@@ -1077,6 +1101,7 @@
     "LimitNotice.dc.html",
     "DeskCheckout.dc.html",
     "DeskModels.dc.html",
+    "DeskAddProvider.dc.html",
     "ModelNeededCard.dc.html",
     "DeskDowngrade.dc.html",
     "PlanBanner.dc.html",

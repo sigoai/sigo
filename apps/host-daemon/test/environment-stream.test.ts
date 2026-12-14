@@ -18,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { startHostDaemon, type HostDaemon } from "../src/daemon.ts";
 import { handleEnvironmentStream } from "../src/environment-stream.ts";
+import { readOnChange, TopicReplay } from "../src/topic-replay.ts";
 import type { WorkbenchAccess } from "../src/workbench.ts";
 
 let root: string;
@@ -495,4 +496,41 @@ describe("Host daemon /api/environment/stream", () => {
       sessions.close();
     }
   });
+});
+
+test("overlapping subscribers share one ordered read and observe invalidation during the opening read", async () => {
+  let resolveInitial!: (value: number) => void;
+  const initial = new Promise<number>((resolve) => {
+    resolveInitial = resolve;
+  });
+  const controller = new AbortController();
+  const read = vi.fn<() => Promise<number>>().mockReturnValueOnce(initial).mockResolvedValue(2);
+  let invalidate: () => void = () => {};
+  const source = {
+    open(signal: AbortSignal) {
+      return readOnChange(signal, read, (notify) => {
+        invalidate = notify;
+        return () => {};
+      });
+    },
+  };
+  const topic = new TopicReplay<number>();
+  const first = topic.subscribe(source, controller.signal);
+  const second = topic.subscribe(source, controller.signal);
+  try {
+    const opening = [first.next(), second.next()] as const;
+    await expect.poll(() => read.mock.calls.length).toBe(1);
+    invalidate();
+    resolveInitial(1);
+    const [a, b] = await Promise.all(opening);
+    expect(a.value).toBe(b.value);
+    expect(a.value).toMatchObject({ cursor: { seq: 1 }, value: 1 });
+    const [nextA, nextB] = await Promise.all([first.next(), second.next()]);
+    expect(nextA.value).toBe(nextB.value);
+    expect(nextA.value).toMatchObject({ cursor: { seq: 2 }, value: 2 });
+    expect(read).toHaveBeenCalledTimes(2);
+  } finally {
+    controller.abort();
+    await Promise.all([first.return(undefined), second.return(undefined)]);
+  }
 });

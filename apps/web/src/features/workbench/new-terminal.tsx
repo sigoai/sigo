@@ -2,21 +2,15 @@ import { layoutIds } from "@sigo/layout/contract";
 import { queryKeys } from "@sigo/state/react";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { HTTPError } from "ky";
-import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 
 import {
   Alert,
   AlertDescription,
-  Button,
   Dialog,
   DialogContent,
   DialogDescription,
   DialogTitle,
-  Input,
-  Kbd,
-  Label,
-  SegmentedToggleGroup,
-  SegmentedToggleGroupItem,
 } from "../../ui/index.ts";
 import { computerClient, environmentKey } from "../environment/environment-api.ts";
 import { computerSpaces } from "./computer-spaces.ts";
@@ -27,11 +21,17 @@ import {
   LayoutWriteUnsent,
   useLayout,
 } from "./layout-api.ts";
+import { readLastRun, saveLastRun, submitOnModEnter } from "./new-terminal-defaults.ts";
+import { NewTerminalFooter } from "./new-terminal-footer.tsx";
+import { creationOutcome, type CreatedTerminal } from "./new-terminal-outcome.ts";
+import { NewTerminalPlacement } from "./new-terminal-placement.tsx";
+import { NewTerminalProgram } from "./new-terminal-program.tsx";
+import { NewTerminalTaskName } from "./new-terminal-task-name.tsx";
+import { NewTerminalWhere } from "./new-terminal-where.tsx";
 import {
   canSplit,
   createTerminalIntent,
   defaultTarget,
-  isRunPresetId,
   parseWorktreeDraft,
   presetOf,
   reconcileTerminalCreation,
@@ -42,16 +42,13 @@ import {
   type FocusedPane,
   type PendingTerminalCreation,
   type PlacementChoice,
-  type RunPresetId,
   type DialogComputer,
   type TerminalTarget,
   type WorktreeDraft,
   createFailure,
 } from "./new-terminal.ts";
-import { NewWorktreeFields } from "./new-worktree-fields.tsx";
-import { canRunShortcut, isComposingKey } from "./shortcuts.ts";
+import { isComposingKey } from "./shortcuts.ts";
 import { isApple } from "./shortcuts.ts";
-import { TargetPicker } from "./terminal-target-picker.tsx";
 import { useWorkbench } from "./workbench-context.ts";
 
 // New terminal dialog (DeskNewTerminal board, ADR-0008): choose target (computer / Space / worktree),
@@ -62,45 +59,7 @@ import { useWorkbench } from "./workbench-context.ts";
 // create-terminal intent is sent via Web's Relay client and checked by that computer's Access for
 // Trusted device authorization; each Web page opens one computer.
 
-const LAST_RUN_KEY = "sigo:new-terminal:last-run";
-
-function readLastRun(): RunPresetId | undefined {
-  try {
-    const stored = localStorage.getItem(LAST_RUN_KEY);
-    return isRunPresetId(stored) ? stored : undefined;
-  } catch {
-    // Storage may be unavailable in private browsing or restricted contexts; fall back to default preset.
-    return undefined;
-  }
-}
-
-function saveLastRun(id: RunPresetId | undefined) {
-  try {
-    if (id) localStorage.setItem(LAST_RUN_KEY, id);
-  } catch {
-    // Failing to persist the last-used preset only affects the default selection.
-  }
-}
-
-/** Cmd+Enter (Ctrl+Enter on Windows / Linux) submits; ignores Enter during IME composition. */
-function submitOnModEnter(event: KeyboardEvent<HTMLFormElement>) {
-  if (
-    event.key !== "Enter" ||
-    !(event.metaKey || event.ctrlKey) ||
-    !canRunShortcut(event.nativeEvent)
-  )
-    return;
-  event.preventDefault();
-  event.currentTarget.requestSubmit();
-}
-
-export interface CreatedTerminal {
-  environmentId: string;
-  coreId: string;
-  spaceId: string;
-  tabId: string | undefined;
-  paneId: string;
-}
+export type { CreatedTerminal } from "./new-terminal-outcome.ts";
 
 export function NewTerminalDialog({
   computers,
@@ -363,55 +322,21 @@ export function NewTerminalDialog({
     );
   }
 
-  let problem = "";
-  let outcomeBanner:
-    | {
-        readonly tone: "default" | "destructive";
-        readonly text: string;
-        readonly openCreated?: CreatedTerminal;
-      }
-    | undefined;
-  if (pendingUnknown && reconciliation) {
-    if (reconciliation.status === "checking") {
-      outcomeBanner = {
-        tone: "default",
-        text: "Creation outcome unknown. Checking the shared directory; do not create again.",
-      };
-    } else if (reconciliation.status === "found_in_layout") {
-      outcomeBanner = {
-        tone: "default",
-        text: "Confirmed in the shared directory and layout that the terminal was created.",
-        openCreated: {
-          environmentId: pendingUnknown.environmentId,
-          coreId: pendingUnknown.coreId,
-          spaceId: pendingUnknown.spaceId,
-          tabId: reconciliation.tabId ?? pendingUnknown.tabId,
-          paneId: reconciliation.paneId,
-        },
-      };
-    } else if (reconciliation.status === "found_in_directory") {
-      outcomeBanner = {
-        tone: "default",
-        text: `Found the new terminal (${reconciliation.address}) in the shared directory. Do not create again.`,
-      };
-    } else {
-      outcomeBanner = {
-        tone: "destructive",
-        text: "Checked the shared directory after reconnecting and did not find a new terminal. You can submit again.",
-      };
-    }
-  } else if (!targets.length && layouts.every(({ data }) => data))
-    problem = "No Spaces on this computer yet. Create one from the sidebar first.";
-  else if (draftProblem) problem = draftProblem;
-  else if (layout.isError) problem = "Could not read this Space's layout. Try again later.";
-  else if (edit.error) problem = rejection ?? "Could not create terminal. Please try again.";
-  else if (edit.data?.obsolete)
-    problem = "The pane to split is no longer there. Choose another placement.";
-
-  const submitBlockedByUnknown =
-    pendingUnknown !== undefined &&
-    reconciliation !== undefined &&
-    reconciliation.status !== "not_found";
+  const {
+    problem,
+    banner: outcomeBanner,
+    submitBlocked: submitBlockedByUnknown,
+  } = creationOutcome({
+    pendingUnknown,
+    reconciliation,
+    targets,
+    layoutsLoaded: layouts.every(({ data }) => data),
+    draftProblem,
+    layoutIsError: layout.isError,
+    editError: edit.error,
+    rejection,
+    obsolete: Boolean(edit.data?.obsolete),
+  });
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -438,115 +363,34 @@ export function NewTerminalDialog({
           onKeyDown={submitOnModEnter}
         >
           <div className="flex flex-col gap-4.5 px-5.5 pt-3 pb-5">
-            <div className="flex flex-col gap-1.5">
-              <span id={ids.where} className="text-label font-medium text-fg-muted">
-                Where
-              </span>
-              <TargetPicker
-                labelledBy={ids.where}
-                computer={target?.computer ?? computers[0]?.name ?? "This computer"}
-                targets={targets}
-                target={target}
-                onChoose={choose}
-              />
-              <NewWorktreeFields
-                target={target}
-                draft={drafting}
-                onDraft={(draft) => {
-                  setWorktreeDraft(draft);
-                  setDraftProblem("");
-                }}
-              />
-            </div>
+            <NewTerminalWhere
+              labelledBy={ids.where}
+              computers={computers}
+              targets={targets}
+              target={target}
+              draft={drafting}
+              onChoose={choose}
+              onDraft={(draft) => {
+                setWorktreeDraft(draft);
+                setDraftProblem("");
+              }}
+            />
 
-            <div className="flex flex-col gap-1.5">
-              <span className="text-label font-medium text-fg-muted">Program</span>
-              <div role="radiogroup" aria-label="Program" className="grid grid-cols-4 gap-1.5">
-                {RUN_PRESETS.map((preset) => {
-                  const sub =
-                    preset.id === "shell"
-                      ? "Login shell"
-                      : preset.id === lastRun
-                        ? "Last used"
-                        : "";
-                  return (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={checked === preset.id}
-                      onClick={() => setCommand(preset.command)}
-                      className="flex h-13 min-w-0 cursor-pointer flex-col items-start justify-center gap-0.5 rounded-card border-0 bg-fill-regular px-3 text-left text-fg transition-colors hover:bg-fill-strong focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none aria-checked:bg-fill-selected aria-checked:ring-2 aria-checked:ring-accent"
-                    >
-                      <span className="max-w-full truncate font-medium">{preset.label}</span>
-                      {sub && <span className="text-caption text-fg-subtle">{sub}</span>}
-                    </button>
-                  );
-                })}
-              </div>
-              <Label htmlFor={ids.command} className="sr-only">
-                Command
-              </Label>
-              <Input
-                id={ids.command}
-                value={command}
-                placeholder="Start a login shell, or enter a command to run"
-                maxLength={1000}
-                spellCheck={false}
-                autoComplete="off"
-                className="h-8.5 border-0 px-3.5 font-mono text-label focus-within:ring-2 focus-within:ring-line-focus"
-                onChange={(event) => setCommand(event.currentTarget.value)}
-              />
-            </div>
+            <NewTerminalProgram
+              commandId={ids.command}
+              command={command}
+              checked={checked}
+              lastRun={lastRun}
+              onCommand={setCommand}
+            />
 
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor={ids.name} className="text-label font-medium text-fg-muted">
-                Task name{" "}
-                <span className="font-normal text-fg-subtle">
-                  optional; the agent updates it itself
-                </span>
-              </Label>
-              <Input
-                id={ids.name}
-                name="name"
-                maxLength={100}
-                placeholder="e.g. SIGO-23 implementation"
-                autoComplete="off"
-                className="h-8.5 border-0 px-3.5 text-body focus-within:ring-2 focus-within:ring-line-focus"
-              />
-            </div>
+            <NewTerminalTaskName inputId={ids.name} />
 
-            <div className="flex flex-col gap-1.5">
-              <span className="text-label font-medium text-fg-muted">Place</span>
-              <SegmentedToggleGroup
-                type="single"
-                segmentSize="sm"
-                aria-label="Placement"
-                className="h-8.5 w-full"
-                value={where}
-                onValueChange={(value) => {
-                  if (value === "tab" || value === "right" || value === "down") setPlacement(value);
-                }}
-              >
-                <SegmentedToggleGroupItem value="tab" className="h-full flex-1 text-body">
-                  New tab
-                </SegmentedToggleGroupItem>
-                <SegmentedToggleGroupItem
-                  value="right"
-                  className="h-full flex-1 text-body"
-                  disabled={!splittable}
-                >
-                  Split right
-                </SegmentedToggleGroupItem>
-                <SegmentedToggleGroupItem
-                  value="down"
-                  className="h-full flex-1 text-body"
-                  disabled={!splittable}
-                >
-                  Split below
-                </SegmentedToggleGroupItem>
-              </SegmentedToggleGroup>
-            </div>
+            <NewTerminalPlacement
+              where={where}
+              splittable={splittable}
+              onPlacement={setPlacement}
+            />
 
             {outcomeBanner && (
               <Alert
@@ -564,40 +408,16 @@ export function NewTerminalDialog({
             )}
           </div>
 
-          <div className="flex items-center gap-2 px-5.5 pt-3.5 pb-4.5">
-            <span className="flex-1 text-body-sm text-fg-subtle">
-              Terminals run in the core and keep running when the window is closed
-            </span>
-            <Button
-              type="button"
-              variant="secondary"
-              className="px-4 text-body font-medium"
-              onClick={onClose}
-            >
-              {reconciliation?.status === "found_in_directory" ? "Close" : "Cancel"}
-            </Button>
-            {outcomeBanner?.openCreated ? (
-              <Button
-                type="button"
-                variant="accent"
-                className="px-4 text-body font-semibold"
-                onClick={() => onCreated(outcomeBanner.openCreated!)}
-              >
-                Open new terminal
-              </Button>
-            ) : (
-              <Button
-                type="submit"
-                variant="accent"
-                className="gap-2 px-4 text-body font-semibold"
-                disabled={!target || !layout.data || edit.isPending || submitBlockedByUnknown}
-                loading={edit.isPending || reconciliation?.status === "checking"}
-              >
-                {reconciliation?.status === "not_found" ? "Create again" : "Create"}
-                <Kbd variant="plain">{isApple ? "⌘↵" : "Ctrl+↵"}</Kbd>
-              </Button>
-            )}
-          </div>
+          <NewTerminalFooter
+            banner={outcomeBanner}
+            createdInDirectory={reconciliation?.status === "found_in_directory"}
+            creating={edit.isPending}
+            checking={reconciliation?.status === "checking"}
+            submitDisabled={!target || !layout.data || edit.isPending || submitBlockedByUnknown}
+            isApple={isApple}
+            onClose={onClose}
+            onCreated={onCreated}
+          />
         </form>
       </DialogContent>
     </Dialog>

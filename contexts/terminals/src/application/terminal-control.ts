@@ -1,15 +1,8 @@
 import { randomUUID } from "node:crypto";
 
-import {
-  CoreRpcError,
-  isCoreFailure,
-  isWriteOutcomeUnknown,
-  type CoreObservationRoute,
-  type CoreSessions,
-} from "@sigo/environment/server";
+import { type CoreObservationRoute, type CoreSessions } from "@sigo/environment/server";
 
 import {
-  MAX_VIEWERS,
   type ControlHolder,
   type ControlReceipt,
   type ControlVersion,
@@ -19,82 +12,28 @@ import {
   type TerminalGrid,
   type TerminalReference,
 } from "../contract.ts";
-import { findLiveTerminal, TerminalUnavailable } from "../infrastructure/core-directory.ts";
+import { TerminalUnavailable } from "../infrastructure/core-directory.ts";
 import {
-  coreChannelOpener,
-  TerminalStreams,
-  type TerminalChannelOpener,
-  type TerminalStreamEvent,
-  type TerminalStreamLease,
-  type TerminalStreamsOptions,
-} from "./terminal-streams.ts";
+  controlEvent,
+  publish as publishGroup,
+  recordHandler,
+  release as releaseLease,
+} from "./terminal-control-presence.ts";
+import {
+  COMPUTER,
+  isTerminalUnavailable,
+  targetKey,
+  type ControlLease,
+  type Observer,
+  type TerminalControlOptions,
+  type TerminalObservers,
+  type TerminalTarget,
+} from "./terminal-control-types.ts";
+import { TerminalInputController } from "./terminal-input.ts";
+import { coreChannelOpener, TerminalStreams } from "./terminal-streams.ts";
+import type { TerminalStreamEvent } from "./terminal-streams.ts";
 
-interface Observer {
-  reference: TerminalReference;
-  session: string;
-  /** Identity of this observe stream as shown to other viewers (presence projection). */
-  viewer: ControlHolder;
-  visible: boolean;
-  visibilityRevision: number;
-  group: TerminalObservers;
-  publish: (event: TerminalControlEvent) => void;
-}
-
-interface ControlLease {
-  streamId: string;
-  holder: ControlHolder;
-  receipt: string;
-  controller: AbortController;
-  active?: TerminalStreamLease;
-  suspended?: boolean;
-}
-
-interface TerminalObservers {
-  key: string;
-  target: TerminalTarget;
-  generation: string;
-  streams: Set<string>;
-  lease?: ControlLease;
-}
-
-/** Location of a terminal within an environment (omits environmentId since each TerminalControl serves one environment). */
-export interface TerminalTarget {
-  coreId: string;
-  address: string;
-}
-
-export interface TerminalControlOptions {
-  /**
-   * Called when a party opens an observe stream for a terminal; `viewer` is its identity in the presence projection
-   * (Host daemon only clears handoffs pointing to it when a device opens it, not when the Local owner does).
-   */
-  onObserve?: (target: TerminalTarget, viewer: ControlHolder) => void;
-  /** Underlying channel opener (tests substitute a fake core); defaults to the environment's core sessions. */
-  channels?: TerminalChannelOpener;
-  streams?: TerminalStreamsOptions;
-}
-
-function targetKey({ coreId, address }: TerminalTarget) {
-  return JSON.stringify([coreId, address]);
-}
-
-const COMPUTER: ControlHolder = { kind: "computer" };
-
-/** Keep control records only for the most recent terminals (bounded); oldest-updated entries are evicted first. */
-const MAX_CONTROL_RECORDS = 512;
-
-/**
- * What empties the agent's own input before a Chat message is typed (decision 0119 §8): Claude Code and Codex delete a
- * line, or the line break before it, per Ctrl+U, and ignore it on an empty input. Claude Code puts a message stopped
- * before its answer back there, and text typed in the terminal view stays there; either would be sent with the message.
- * shortcut: a fixed count clears at most 32 lines; count the lines left behind if longer drafts turn up.
- */
-const CLEAR_AGENT_INPUT: readonly string[] = Array.from({ length: 64 }, () => "ctrl+u");
-
-/** Maps Quick reply input to core named keys or pasted text (core key names match the allowlist). */
-export function coreInputOf(input: QuickReplyInput): { keys: string[] } | { text: string } {
-  return input.kind === "key" ? { keys: [input.key] } : { text: input.text };
-}
+export * from "./terminal-control-types.ts";
 
 export class TerminalControl {
   readonly #observers = new Map<string, Observer>();
@@ -109,6 +48,7 @@ export class TerminalControl {
   private readonly options: TerminalControlOptions;
   /** Single underlying core stream per terminal shared by observers and leases (ADR-0049 decision 8). */
   readonly #streams: TerminalStreams;
+  readonly #input: TerminalInputController;
 
   constructor(
     coreSessions: CoreSessions,
@@ -122,6 +62,45 @@ export class TerminalControl {
       options.channels ?? coreChannelOpener(coreSessions, environmentId),
       options.streams,
     );
+    this.#input = new TerminalInputController({
+      coreSessions,
+      environmentId,
+      records: this.#records,
+      replied: this.#replied,
+      terminals: this.#terminals,
+      observers: this.#observers,
+      publish: (group) => publishGroup(group, this.#observers, this.#replied),
+      release: (group, lease) => releaseLease(group, lease, this.#observers, this.#replied),
+    });
+  }
+
+  /** Quick reply: takes control as `holder` and sends input directly to core (without creating a viewer or resizing the PTY). */
+  reply(
+    reference: TerminalReference,
+    holder: ControlHolder,
+    input: QuickReplyInput,
+    signal: AbortSignal,
+  ): Promise<"sent" | "unavailable" | "unknown"> {
+    return this.#input.reply(reference, holder, input, signal);
+  }
+
+  /** A message from the Chat composer: the agent's input emptied, then pasted plus Enter; never resizes the PTY. */
+  send(
+    reference: TerminalReference,
+    holder: ControlHolder,
+    text: string,
+    signal: AbortSignal,
+  ): Promise<"sent" | "blocked" | "unavailable" | "unknown"> {
+    return this.#input.send(reference, holder, text, signal);
+  }
+
+  /** Stop from the Chat composer: core presses the program's own stop key and reports the outcome. */
+  interrupt(
+    reference: TerminalReference,
+    holder: ControlHolder,
+    signal: AbortSignal,
+  ): Promise<"stopped" | "not_stopped" | "unavailable" | "unknown"> {
+    return this.#input.interrupt(reference, holder, signal);
   }
 
   /**
@@ -132,7 +111,7 @@ export class TerminalControl {
     reference: TerminalReference,
     signal: AbortSignal,
     onRoute?: (route: CoreObservationRoute) => void,
-    options?: { history?: number },
+    options?: { history?: number; initialGrid?: TerminalGrid },
   ): AsyncGenerator<TerminalStreamEvent> {
     if (reference.environmentId !== this.environmentId) {
       // oxlint-disable-next-line require-yield -- another environment's terminal is never attached here
@@ -179,14 +158,14 @@ export class TerminalControl {
     });
     group.streams.add(streamId);
     // New stream receives current state; existing streams see this party added to presence (generation unchanged so in-progress takeovers are unaffected).
-    this.#publish(group);
+    publishGroup(group, this.#observers, this.#replied);
     if (visible) this.options.onObserve?.(group.target, viewer);
     return () => {
       if (!this.#observers.delete(streamId)) return;
       group.streams.delete(streamId);
       const lease = group.lease;
-      if (lease?.streamId === streamId) this.#release(group, lease);
-      else this.#publish(group);
+      if (lease?.streamId === streamId) releaseLease(group, lease, this.#observers, this.#replied);
+      else publishGroup(group, this.#observers, this.#replied);
       if (!group.streams.size) this.#terminals.delete(key);
     };
   }
@@ -214,9 +193,11 @@ export class TerminalControl {
     const observer = this.#observers.get(streamId);
     if (!observer || observer.session !== session) return undefined;
     const { group } = observer;
-    if (revision <= observer.visibilityRevision) return this.#event(group, streamId);
+    if (revision <= observer.visibilityRevision)
+      return controlEvent(group, streamId, this.#observers, this.#replied);
     observer.visibilityRevision = revision;
-    if (observer.visible === visible) return this.#event(group, streamId);
+    if (observer.visible === visible)
+      return controlEvent(group, streamId, this.#observers, this.#replied);
     observer.visible = visible;
     const lease = group.lease;
     if (!visible && lease?.streamId === streamId) {
@@ -224,11 +205,11 @@ export class TerminalControl {
         // Keep the active core connection to preserve PTY dimensions; immediately invalidate stale input receipts on hidden panes.
         lease.suspended = true;
         group.generation = randomUUID();
-        this.#publish(group);
-      } else this.#release(group, lease);
-    } else this.#publish(group);
+        publishGroup(group, this.#observers, this.#replied);
+      } else releaseLease(group, lease, this.#observers, this.#replied);
+    } else publishGroup(group, this.#observers, this.#replied);
     if (visible) this.options.onObserve?.(group.target, observer.viewer);
-    return this.#event(group, streamId);
+    return controlEvent(group, streamId, this.#observers, this.#replied);
   }
 
   /** `holder` is the taking party's identity shown to other viewers. Taking control also reclaims any Quick reply hold. */
@@ -252,15 +233,15 @@ export class TerminalControl {
       previous.active
     ) {
       if (!previous.active.send({ kind: "resize", ...grid })) {
-        this.#release(group, previous);
+        releaseLease(group, previous, this.#observers, this.#replied);
         return "unavailable";
       }
       previous.suspended = false;
       previous.receipt = randomUUID();
       group.generation = randomUUID();
       this.#replied.delete(group.key);
-      this.#record(group.key, { holder, at: Date.now(), input: null });
-      this.#publish(group);
+      recordHandler(this.#records, group.key, { holder, at: Date.now(), input: null });
+      publishGroup(group, this.#observers, this.#replied);
       return { generation: group.generation, receipt: previous.receipt };
     }
     const lease: ControlLease = {
@@ -272,7 +253,7 @@ export class TerminalControl {
     // Advance generation before crossing the async boundary to open the active stream; old streams can no longer write from this point.
     group.generation = randomUUID();
     group.lease = lease;
-    this.#publish(group);
+    publishGroup(group, this.#observers, this.#replied);
 
     try {
       const { signal } = lease.controller;
@@ -281,13 +262,13 @@ export class TerminalControl {
       lease.active = active;
       // Reclaim the Quick reply hold only after takeover succeeds: if takeover fails, it stays intact.
       this.#replied.delete(group.key);
-      void active.closed.then(() => this.#release(group, lease));
-      this.#record(group.key, { holder, at: Date.now(), input: null });
-      this.#publish(group);
+      void active.closed.then(() => releaseLease(group, lease, this.#observers, this.#replied));
+      recordHandler(this.#records, group.key, { holder, at: Date.now(), input: null });
+      publishGroup(group, this.#observers, this.#replied);
       return { generation: group.generation, receipt: lease.receipt };
     } catch (error) {
       if (group.lease !== lease) return "conflict";
-      this.#release(group, lease);
+      releaseLease(group, lease, this.#observers, this.#replied);
       if (!isTerminalUnavailable(error)) throw error;
       return "unavailable";
     } finally {
@@ -326,7 +307,7 @@ export class TerminalControl {
         return "conflict";
       if (previous.active.send({ kind: "resize", ...grid }))
         return { generation: group.generation, receipt: previous.receipt };
-      this.#release(group, previous);
+      releaseLease(group, previous, this.#observers, this.#replied);
       return "unavailable";
     }
     if (this.#shownElsewhere(group, reference.streamId)) return "conflict";
@@ -349,11 +330,11 @@ export class TerminalControl {
       const active = await this.#streams.acquire(observer.reference, grid, signal);
       if (group.lease !== lease) return "conflict";
       lease.active = active;
-      void active.closed.then(() => this.#release(group, lease));
+      void active.closed.then(() => releaseLease(group, lease, this.#observers, this.#replied));
       return { generation: group.generation, receipt: lease.receipt };
     } catch (error) {
       if (group.lease !== lease) return "conflict";
-      this.#release(group, lease);
+      releaseLease(group, lease, this.#observers, this.#replied);
       if (!isTerminalUnavailable(error)) throw error;
       return "unavailable";
     }
@@ -376,7 +357,7 @@ export class TerminalControl {
     reference: ControlVersion & ControlReceipt,
     grid: TerminalGrid,
   ): "accepted" | "conflict" | "unavailable" | "unknown" {
-    return this.#send(session, reference, { kind: "resize", ...grid });
+    return this.#input.write(session, reference, { kind: "resize", ...grid });
   }
 
   /**
@@ -410,7 +391,11 @@ export class TerminalControl {
     data: Uint8Array,
     onWritten?: (at: number) => void,
   ): "accepted" | "conflict" | "unavailable" | "unknown" {
-    return this.#send(session, reference, { kind: "data", data, ...(onWritten && { onWritten }) });
+    return this.#input.write(session, reference, {
+      kind: "data",
+      data,
+      ...(onWritten && { onWritten }),
+    });
   }
 
   /**
@@ -422,7 +407,7 @@ export class TerminalControl {
     reference: ControlVersion & ControlReceipt,
     data: Uint8Array,
   ): "accepted" | "conflict" | "unavailable" | "unknown" {
-    return this.#send(session, reference, { kind: "automatic", data });
+    return this.#input.write(session, reference, { kind: "automatic", data });
   }
 
   /**
@@ -453,144 +438,9 @@ export class TerminalControl {
     }
   }
 
-  #send(
-    session: string,
-    reference: ControlVersion & ControlReceipt,
-    command: Parameters<TerminalStreamLease["send"]>[0],
-  ): "accepted" | "conflict" | "unavailable" | "unknown" {
-    const held = this.#heldLease(session, reference);
-    if (!held) return "conflict";
-    const { group, lease, active } = held;
-    try {
-      if (!active.send(command)) return "unavailable";
-    } catch (error) {
-      // Write sent but receipt lost (SIGO-260): outcome unknown; caller must not retry automatically.
-      if (isWriteOutcomeUnknown(error)) return "unknown";
-      return "unavailable";
-    }
-    if (command.kind === "data")
-      this.#record(group.key, { holder: lease.holder, at: Date.now(), input: null });
-    return "accepted";
-  }
-
-  /** Whether this stream currently holds input control with this receipt (not suspended): checked when receiving image chunks on the data channel, writes no bytes. */
+  /** Whether this stream currently holds input control with this receipt (not suspended). */
   holds(session: string, reference: ControlVersion & ControlReceipt): boolean {
-    return this.#heldLease(session, reference) !== undefined;
-  }
-
-  /** Returns the terminal group and lease when this stream holds active (non-suspended) input control with this receipt. */
-  #heldLease(session: string, reference: ControlVersion & ControlReceipt) {
-    const group = this.#authorizedObserver(session, reference)?.group;
-    const lease = group?.lease;
-    if (
-      !group ||
-      !lease?.active ||
-      lease.suspended ||
-      lease.streamId !== reference.streamId ||
-      lease.receipt !== reference.receipt
-    )
-      return undefined;
-    return { group, lease, active: lease.active };
-  }
-
-  /**
-   * Quick reply: takes control as `holder` and sends input directly to core (without creating a viewer or resizing the PTY).
-   * Once input is delivered, any control held through this instance is released and all viewers see `holder` in control until someone takes control again;
-   * if delivery fails, the current holder is unchanged. Caller must verify the request is still current first.
-   */
-  async reply(
-    reference: TerminalReference,
-    holder: ControlHolder,
-    input: QuickReplyInput,
-    signal: AbortSignal,
-  ): Promise<"sent" | "unavailable" | "unknown"> {
-    const key = targetKey(reference);
-    const previous = this.#records.get(key);
-    // Credit the reply before sending: the agent can leave blocked before the write resolves, and a stale check
-    // landing in between must already name this holder. An unknown outcome may have been delivered, so it keeps the credit.
-    this.#record(key, { holder, at: Date.now(), input });
-    try {
-      const core = await findLiveTerminal(this.coreSessions, this.environmentId, reference, signal);
-      await core.input(reference.address, coreInputOf(input), signal);
-    } catch (error) {
-      if (isWriteOutcomeUnknown(error)) return "unknown";
-      if (previous) this.#record(key, previous);
-      else this.#records.delete(key);
-      if (!isTerminalUnavailable(error)) throw error;
-      return "unavailable";
-    }
-    this.#replied.set(key, holder);
-    const group = this.#terminals.get(key);
-    if (group?.lease) this.#release(group, group.lease);
-    else if (group) {
-      group.generation = randomUUID();
-      this.#publish(group);
-    }
-    return "sent";
-  }
-
-  /**
-   * A message from the Chat composer (ADR-0012): the agent's input emptied, then pasted plus Enter, refused by core
-   * while the agent waits on a request. What Chat sends is what its composer holds (decision 0119 §8). It never resizes
-   * the PTY: a held lease keeps its viewer (and so the size); with none, `holder` takes input ownership as a Quick reply
-   * does.
-   */
-  async send(
-    reference: TerminalReference,
-    holder: ControlHolder,
-    text: string,
-    signal: AbortSignal,
-  ): Promise<"sent" | "blocked" | "unavailable" | "unknown"> {
-    try {
-      const core = await findLiveTerminal(this.coreSessions, this.environmentId, reference, signal);
-      // A request that opens in between ignores Ctrl+U (no agent binds it there); core then refuses the text.
-      await core.input(reference.address, { keys: CLEAR_AGENT_INPUT }, signal);
-      await core.input(reference.address, { text, unlessBlocked: true }, signal);
-    } catch (error) {
-      if (isWriteOutcomeUnknown(error)) return "unknown";
-      if (error instanceof CoreRpcError && error.kind === "blocked") return "blocked";
-      if (!isTerminalUnavailable(error)) throw error;
-      return "unavailable";
-    }
-    this.#credit(reference, holder);
-    return "sent";
-  }
-
-  /** Input from Chat reached the terminal: `holder` handled it and, with no lease held, now owns input. */
-  #credit(reference: TerminalReference, holder: ControlHolder) {
-    const key = targetKey(reference);
-    this.#record(key, { holder, at: Date.now(), input: null });
-    const group = this.#terminals.get(key);
-    if (!group?.lease) {
-      this.#replied.set(key, holder);
-      if (group) {
-        group.generation = randomUUID();
-        this.#publish(group);
-      }
-    }
-  }
-
-  /**
-   * Stop from the Chat composer (SIGO-511): core presses the program's own stop key and reports whether the turn
-   * stopped. Like `send`, it never resizes the PTY and, with no lease held, gives `holder` input ownership.
-   */
-  async interrupt(
-    reference: TerminalReference,
-    holder: ControlHolder,
-    signal: AbortSignal,
-  ): Promise<"stopped" | "not_stopped" | "unavailable" | "unknown"> {
-    let outcome: string;
-    try {
-      const core = await findLiveTerminal(this.coreSessions, this.environmentId, reference, signal);
-      if (!core.interrupt) return "unavailable";
-      ({ outcome } = await core.interrupt(reference.address, signal));
-    } catch (error) {
-      if (isWriteOutcomeUnknown(error)) return "unknown";
-      if (!isTerminalUnavailable(error)) throw error;
-      return "unavailable";
-    }
-    this.#credit(reference, holder);
-    return outcome === "stopped" ? "stopped" : "not_stopped";
+    return this.#input.holds(session, reference);
   }
 
   /** Party that handled the request via Sigo after it entered blocked (`since`); earlier records belong to prior requests and do not count. */
@@ -615,74 +465,4 @@ export class TerminalControl {
       return observer;
     return undefined;
   }
-
-  #release(group: TerminalObservers, lease: ControlLease) {
-    if (group.lease !== lease) return;
-    delete group.lease;
-    group.generation = randomUUID();
-    lease.controller.abort();
-    this.#publish(group);
-  }
-
-  #publish(group: TerminalObservers) {
-    for (const streamId of group.streams)
-      this.#observers.get(streamId)?.publish(this.#event(group, streamId));
-  }
-
-  /** All parties observing this terminal, one entry per access session (in order of opening). */
-  #localViewers(group: TerminalObservers, except?: string): Map<string, ControlHolder> {
-    const viewers = new Map<string, ControlHolder>();
-    for (const streamId of group.streams) {
-      const observer = this.#observers.get(streamId);
-      if (observer?.visible && observer.session !== except && !viewers.has(observer.session))
-        viewers.set(observer.session, observer.viewer);
-    }
-    return viewers;
-  }
-
-  #event(group: TerminalObservers, streamId: string): TerminalControlEvent {
-    const presence = this.#presence(group, streamId);
-    return presence.length
-      ? { ...this.#control(group, streamId), viewers: presence }
-      : this.#control(group, streamId);
-  }
-
-  /** Other parties currently observing this terminal besides the stream receiving this event (one entry per access session). */
-  #presence(group: TerminalObservers, streamId: string): ControlHolder[] {
-    const session = this.#observers.get(streamId)?.session;
-    return [...this.#localViewers(group, session).values()].slice(0, MAX_VIEWERS);
-  }
-
-  #control(group: TerminalObservers, streamId: string): TerminalControlEvent {
-    const lease = group.lease;
-    const observer = this.#observers.get(streamId);
-    const visibilityRevision = observer?.visibilityRevision;
-    const version = {
-      kind: "control",
-      streamId,
-      generation: group.generation,
-      ...(visibilityRevision && { visibilityRevision }),
-    } as const;
-    if (lease?.active && !lease.suspended)
-      return lease.streamId === streamId
-        ? { ...version, owner: "self" }
-        : { ...version, owner: "other", holder: lease.holder };
-    const replied = this.#replied.get(group.key);
-    if (replied) return { ...version, owner: "other", holder: replied };
-    return { ...version, owner: "none" };
-  }
-
-  #record(key: string, record: InboxHandler) {
-    this.#records.delete(key);
-    this.#records.set(key, record);
-    if (this.#records.size > MAX_CONTROL_RECORDS) {
-      const oldest = this.#records.keys().next();
-      if (!oldest.done) this.#records.delete(oldest.value);
-    }
-  }
-}
-
-/** Terminal or its core is currently unavailable (missing, finished, unreachable, protocol error, timeout); all other errors are bugs and rethrown. */
-function isTerminalUnavailable(error: unknown): boolean {
-  return error instanceof TerminalUnavailable || isCoreFailure(error);
 }

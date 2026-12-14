@@ -54,6 +54,7 @@ test("round trips an empty upload and a landing path without adding a PTY write"
 
 const upstream: UpstreamRecord[] = [
   { kind: "mount", mountId: 1, visible: true, reference },
+  { kind: "mount", mountId: 4, visible: true, reference, initialGrid: { cols: 108, rows: 36 } },
   { kind: "mount", mountId: 2, visible: false, reference: { ...reference, address: "dev/t3" } },
   { kind: "mount", mountId: 3, visible: true, reference, screenOnly: true },
   { kind: "unmount", mountId: 1 },
@@ -329,6 +330,21 @@ describe("非法输入一律失败，不跳过继续", () => {
         ),
       ),
     ).toBe("accepted");
+  });
+
+  test("rejects a resume mount with an initial grid", () => {
+    expect(
+      failure(() =>
+        encodeTerminalRecord({
+          kind: "mount",
+          mountId: 1,
+          visible: true,
+          reference,
+          resume: {},
+          initialGrid: { cols: 108, rows: 36 },
+        }),
+      ),
+    ).toBe("out_of_range");
   });
 
   test("未知类型：没登记的类型码，以及另一方向的类型", () => {

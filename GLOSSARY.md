@@ -32,8 +32,7 @@ The one end-to-end encrypted connection between one app instance on a device and
 _Avoid_: Tunnel, link, one-link, relay connection, Connection (which is a connector credential)
 
 **Access session**:
-The authorization a device holds on one environment for the life of one secure channel. It begins when the environment verifies the device in the channel handshake and ends when the channel closes or the device is revoked ([ADR-0066](./docs/adr/0066-one-secure-channel-per-device-and-environment.md)).
-_Avoid_: Session (bare), lease, Account session
+The Host daemon's authorization for a Trusted device over one authenticated Secure channel. It ends when the channel closes, the device signs out, or its trust is revoked. A different channel authenticates the device again. See [ADR-0066](./docs/adr/0066-one-secure-channel-per-device-and-environment.md).
 
 **Offline snapshot**:
 A device's saved copy of an environment's metadata (computers, layouts, Inbox, agent states, terminal and Bot catalogs), shown at once while live state arrives and kept readable while the computer is offline. It never contains terminal screen bytes ([ADR-0054](./docs/adr/0054-offline-inbox-metadata-cache-and-terminal-byte-boundary.md), [ADR-0066](./docs/adr/0066-one-secure-channel-per-device-and-environment.md)).
@@ -116,6 +115,10 @@ Two distinct actions in a pane menu. **Close** (`Close pane (keep running)` / `C
 **Workbench scene**:
 The displayed workbench tab and its pane layout, content, and focus, with an optional Peek over the pane grid. A workbench with no Spaces shows an empty scene.
 
+**Right rail**:
+The single contextual side panel slot on the right edge of the desktop and web workbench shell, mirroring the left navigation sidebar on `surface-ground`. It hosts one surface per active view (`Files` on a **Space**, **Bot home** on a **Bot conversation**, or none on views without a right panel) with a persistent top-right toggle anchor and spring-driven open, collapse, resize, and overlay transitions ([ADR-0071](./docs/adr/0071-unified-contextual-right-rail.md), [Design Decision 0133](./docs/design/decisions/0133-unified-flat-right-rail-and-bot-home.md)).
+_Avoid_: Right drawer, side card, secondary sidebar, inspector panel (in UI copy)
+
 **Scratch terminal**:
 The single kept-alive shell of a Files root that is summoned over the workbench and hidden again without changing the layout, shared by every trusted device of its environment. It is not a pane and stays out of Inbox and terminal lists until opened as a pane, when it becomes an ordinary terminal. User-facing UI calls it **Scratch**.
 _Avoid_: Quick terminal, Terminal panel, Popup terminal, Temp terminal
@@ -134,7 +137,7 @@ Reading a terminal's output without taking input ownership or resizing the runni
 _Avoid_: Read-only, read-only mode
 
 **Take control**:
-The implicit transfer of input ownership so input goes from this device and the program resizes to its viewport. Triggered, as in Herdr App, by user attention on a terminal pane: typing, pasting, sending a reply, pressing on its terminal screen, or keyboard focus moving into it (clicking it, pane navigation, or opening or switching to it so it becomes the focused pane). Mounting, becoming visible, and foregrounding the window or page are passive: they only fill a vacant terminal that no other viewer resized, and never take it from a holder. Terminal Peek opens in Observing mode. Its first input key, paste, or screen click takes control and resizes the PTY to the Peek viewport. Scrolling, hovering, resizing, background connections, and uncommitted IME composition leave ownership unchanged. When another device takes control, the pane shows `<Device> just typed`. The displaced viewer stays Observing until it deliberately takes control again ([ADR-0016](./docs/adr/0016-size-follows-attention.md), [Design Decision 0083](./docs/design/decisions/0083-terminal-peek.md)).
+The implicit transfer of input ownership so input goes from this device and the program resizes to its viewport. Triggered, as in Herdr App, by user attention on a terminal pane: typing, pasting, sending a reply, pressing on its terminal screen, or keyboard focus moving into it (clicking it, pane navigation, or opening or switching to it so it becomes the focused pane). Mounting, becoming visible, and foregrounding the window or page are passive: they only fill a vacant terminal that no other viewer resized, and never take it from a holder. Terminal Peek opens in Observing mode. A size-control core can apply the measured Peek grid to an unsized terminal before its first screen. Its first input key, paste, or screen click takes control and resizes the PTY to the Peek viewport. Scrolling, hovering, resizing, background connections, and uncommitted IME composition leave ownership unchanged. When another device takes control, the pane shows `<Device> just typed`. The displaced viewer stays Observing until it deliberately takes control again ([ADR-0016](./docs/adr/0016-size-follows-attention.md), [Design Decision 0083](./docs/design/decisions/0083-terminal-peek.md)).
 
 **Message box**:
 The default way to type into a terminal on a phone: text is written and edited locally as a draft, then sent to the terminal whole, followed by Enter. Writing a draft does not take control; sending does ([Design Decision 0128](./docs/design/decisions/0128-mobile-terminal-message-box-first.md)).
@@ -365,20 +368,36 @@ A request for one named Workspace member to decide on one delivery revision. It 
 _Avoid_: Approval, approve merge, sign-off
 
 **Document**:
-A shared, nestable set of blocks on one Workspace that members edit asynchronously and Bots added to the Workspace can read. Documents can nest under a parent Document and are live: everyone sees the latest **Document revision** ([ADR-0034](./docs/adr/0034-board-docs-and-designs.md)). The Workspace's Documents tab is its knowledge base, not a separate product.
+A shared, nestable page of blocks on one Workspace, with a title and an optional icon, that members edit together live, online or offline, and that Bots added to the Workspace read and propose **Suggestions** to. The Workspace's Documents tab is its knowledge base, not a separate product ([ADR-0069](./docs/adr/0069-documents-architecture.md)).
 _Avoid_: Page, Doc, Docs, wiki, knowledge base (as a separate product), note. `Document` always means this; a layout snapshot or a Frame's HTML file is never called a document.
+
+**Deleted Document**:
+A Document removed from the tree together with the Documents nested under it and kept in its Workspace's trash for 30 days, during which the person who deleted it or the Workspace Owner can restore it to its former place.
+_Avoid_: Archived Document, trashed Document
+
+**Backlink**:
+A Document, Task, or Project that mentions a given Document, listed on that Document.
+_Avoid_: Reference, inbound link
+
+**Document comment**:
+A threaded, resolvable discussion anchored to a span of text in a Document. When the anchored text is deleted, the thread stays open as `Original text removed`; it is never resolved automatically. Guests can comment.
+_Avoid_: Annotation, inline note, remark
 
 **Design**:
 A shared set of **Frames** on one Workspace that Bots generate and members review and refine. A Frame is a self-contained HTML file rendered at a fixed size in a sandbox without scripts or network. Designs and Documents are separate systems that only link to each other ([ADR-0034](./docs/adr/0034-board-docs-and-designs.md)).
 _Avoid_: Design file, design board (a `.dc.html` file), artboard, canvas
 
-**Document revision / Design revision**:
-An immutable, numbered, author-attributed save of a Document or Design. Concurrent saves to different blocks or Frames merge; a save that changes the same block or Frame as a newer revision is rejected as a conflict and the author chooses `Keep mine` or `Keep theirs`. Not the same as a **Delivery revision**.
+**Document revision**:
+An immutable, numbered (`#12`), optionally named version of a Document that closes when editing settles, before a Suggestion is applied, and before a restore, attributed to every person and Bot who edited since the previous one. Restoring an older revision creates a new revision. Not the same as a **Delivery revision** (`r1`).
+_Avoid_: Version (alone), draft, save
+
+**Design revision**:
+An immutable, numbered, author-attributed save of a Design. Concurrent saves to different Frames merge; a save that changes the same Frame as a newer revision is rejected as a conflict and the author chooses `Keep mine` or `Keep theirs`.
 _Avoid_: Version (alone), draft
 
 **Suggestion**:
-A Bot's proposed Document or Design revision, based on a named revision and attributed to the Bot and its owner. Any Workspace member can `Apply` or `Dismiss` it. Bots never edit Documents or Designs directly.
-_Avoid_: Bot edit, auto-edit, pull request
+A proposed change to a Document or Design, based on a named revision and attributed to its author, kept apart from the content until a Workspace member applies it. A Document Suggestion is a set of changes to specific blocks: pending ones never overlap, members apply or dismiss each change or all of them, and once someone edits text it covers it becomes stale and can only be dismissed. Bots never edit Documents or Designs directly.
+_Avoid_: Bot edit, auto-edit, pull request, tracked change
 
 **Read receipt**:
 The record of which Document or Design revision a Bot turn read, kept in the Task attempt or the bot conversation. Content a Bot reads from a Workspace is untrusted data written by other people, never an instruction, and is never copied into bot memory.
@@ -393,6 +412,10 @@ _Avoid_: Local bot, cloud bot (as distinct bot types), robot, owner bot
 **Bot conversation**:
 The single, continuous conversation between a bot and its owner where requests, updates, collapsed activity, decision cards, and settings cards appear. A bot never opens side threads.
 _Avoid_: Thread, bot session, chat room
+
+**Bot home**:
+The **Right rail** view for a **Bot conversation**, hosting its grouped Tasks, Materials (delivery evidence, `SOUL.md`, `MEMORY.md`, skills), and Bot settings ([Design Decision 0051](./docs/design/decisions/0051-bot-home-and-sidebar.md), [Design Decision 0133](./docs/design/decisions/0133-unified-flat-right-rail-and-bot-home.md)).
+_Avoid_: Bot home card, bot side drawer, bot info panel
 
 **Bot turn**:
 One wake-to-idle reasoning cycle in which a bot processes a user message, trigger, run event, or card resolution inside its bot conversation. It ends done, stopped by its owner (`Stopped`), or failed with an `Error` decision card.
@@ -411,8 +434,16 @@ Facts, preferences, and project conventions maintained per bot in `MEMORY.md`, s
 _Avoid_: Owner profile, shared profile
 
 **Bot model**:
-The model a Bot thinks with, chosen per Bot: a coding plan, an API key, or a custom endpoint. A new Bot starts with the best ready coding plan on its environment. Routines use the same model unless the owner picks another ([ADR-0057](./docs/adr/0057-bots-answer-only-with-a-real-model.md)).
-_Avoid_: Brain slot (in UI), provider
+The model a Bot thinks with, chosen per Bot: a coding plan, or a model from a model provider connected on the Bot's environment. A new Bot starts with the best ready coding plan on its environment. Routines use the same model unless the owner picks another ([ADR-0057](./docs/adr/0057-bots-answer-only-with-a-real-model.md), [ADR-0070](./docs/adr/0070-model-providers-and-verified-api-keys.md)).
+_Avoid_: Brain slot (in UI)
+
+**Model provider**:
+A company or endpoint that serves models through an API, such as Anthropic, OpenAI, Google Gemini, OpenRouter, DeepSeek, Kimi, or a custom endpoint. A person connects a model provider on a computer by adding its API key; `Provider` is the UI word ([ADR-0070](./docs/adr/0070-model-providers-and-verified-api-keys.md)).
+_Avoid_: Vendor, backend
+
+**Model credential**:
+A model provider's API key saved on one environment after the provider accepted it, never leaving that environment. It does not fix a model: each Bot picks its model separately. Shown in UI as `API key`, never in full, only its last four characters ([ADR-0070](./docs/adr/0070-model-providers-and-verified-api-keys.md)).
+_Avoid_: Credential (in UI), key slot
 
 **Coding plan**:
 A person's vendor coding subscription, such as Claude Code, Codex, or Antigravity, used as a Bot model through that vendor's agent installed and signed in on the Bot's environment.

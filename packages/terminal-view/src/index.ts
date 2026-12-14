@@ -8,6 +8,7 @@ export type {
   TerminalAppearanceUpdate,
   TerminalTheme,
 } from "./appearance.ts";
+export { measureCell } from "./metrics.ts";
 export { mountTerminalView } from "./view.ts";
 export type {
   ExternalRendererLook,

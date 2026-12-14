@@ -120,10 +120,6 @@ function fakeConnection(overrides: Partial<EnvironmentConnection> = {}): Environ
     id: "relay:test|env-1",
     paths,
     joinMock,
-    device: async () => ({
-      key: { kty: "EC", crv: "P-256", x: "x".repeat(43), y: "y".repeat(43) },
-      sign: async () => new Uint8Array(64),
-    }),
     post: async (path): Promise<EnvironmentReply> => {
       paths.push(path);
       return {
@@ -135,9 +131,6 @@ function fakeConnection(overrides: Partial<EnvironmentConnection> = {}): Environ
       };
     },
     join: (signal) => joinMock(signal),
-    lease() {
-      return { session: null, post: (...args) => this.post(...args) };
-    },
     ...overrides,
   };
 }

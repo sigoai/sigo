@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>iOS · Add provider</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<!-- Add provider (ADR-0070): the shared connect flow as a large sheet over Settings > Models (IOSModels) or the Bot settings sheet. Same steps and copy as DeskAddProvider; the key travels to the computer through the device's secure channel (ADR-0066) -->
+<div class="{{themeClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-grouped); color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; font-size: 17px; line-height: 22px; -webkit-font-smoothing: antialiased">
+  <div aria-hidden="true" style="position: absolute; top: 106px; left: 20px; font-size: 34px; line-height: 41px; font-weight: 700">Models</div>
+  <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
+  <section role="dialog" aria-modal="true" aria-label="{{title}}" style="position: absolute; left: 0; right: 0; top: 62px; bottom: 0; display: flex; flex-direction: column; border-radius: 38px 38px 0 0; background: var(--surface-grouped); box-shadow: var(--elevation-modal); overflow: hidden">
+    <span aria-hidden="true" style="position: absolute; left: 50%; top: 6px; width: 36px; height: 5px; margin-left: -18px; border-radius: 999px; background: var(--fill-strong)"></span>
+    <header style="flex: none; height: 64px; display: flex; align-items: center; gap: 10px; padding: 12px 16px 0">
+      <sc-if value="{{hasBack}}" hint-placeholder-val="{{ false }}">
+        <button type="button" aria-label="Back to providers" style="{{circleBtn}}"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5"></path></svg></button>
+      </sc-if>
+      <sc-if value="{{noBack}}" hint-placeholder-val="{{ true }}">
+        <button type="button" aria-label="Close" style="{{circleBtn}}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button>
+      </sc-if>
+      <h2 style="flex: 1; min-width: 0; margin: 0; text-align: center; font-size: 17px; line-height: 22px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{title}}</h2>
+      <span aria-hidden="true" style="width: 44px; flex: none"></span>
+    </header>
+
+    <div style="flex: 1; min-height: 0; overflow: hidden; padding: 8px 16px 34px; display: flex; flex-direction: column; gap: 14px">
+
+      <!-- Step: list -->
+      <sc-if value="{{isList}}" hint-placeholder-val="{{ true }}">
+        <p style="margin: 0; padding: 0 4px; font-size: 15px; line-height: 20px; color: var(--fg-muted)">Connect a model on {{computer}}. Keys go to that computer through Sigo’s secure channel, never to Sigo’s servers.</p>
+        <sc-for list="{{groups}}" as="g" hint-placeholder-count="3">
+          <section aria-label="{{g.label}}" style="display: flex; flex-direction: column; gap: 6px">
+            <h3 style="margin: 0; padding: 0 4px; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--fg-muted)">{{g.label}}</h3>
+            <div style="border-radius: 22px; background: var(--surface-card); overflow: hidden">
+              <sc-for list="{{g.rows}}" as="r" hint-placeholder-count="3">
+                <button type="button" style="{{r.rowStyle}}">
+                  <span role="img" aria-label="{{r.name}}" style="{{tile}}"><svg width="17" height="17" viewBox="{{r.vb}}" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="{{r.d}}"></path></svg></span>
+                  <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; text-align: left">
+                    <span style="font-size: 17px; line-height: 22px">{{r.name}}</span>
+                    <span style="font-size: 13px; line-height: 17px; color: var(--fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.desc}}</span>
+                  </span>
+                  <sc-if value="{{r.hasStatus}}" hint-placeholder-val="{{ false }}">
+                    <span aria-label="{{r.status}}" style="{{r.dot}}"></span>
+                  </sc-if>
+                  <svg width="8" height="13" viewBox="0 0 8 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M1.5 1.5l5 5-5 5"></path></svg>
+                </button>
+              </sc-for>
+            </div>
+          </section>
+        </sc-for>
+      </sc-if>
+
+      <!-- Steps: connect / replace and their states -->
+      <sc-if value="{{isKeyForm}}" hint-placeholder-val="{{ false }}">
+        <div style="display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 4px 0">
+          <span role="img" aria-label="Anthropic" style="{{bigTile}}"><svg width="28" height="28" viewBox="{{headMark.vb}}" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="{{headMark.d}}"></path></svg></span>
+          <p style="margin: 0; padding: 0 8px; text-align: center; font-size: 15px; line-height: 20px; color: var(--fg-muted)">{{formLead}}</p>
+        </div>
+        <sc-if value="{{isReplace}}" hint-placeholder-val="{{ false }}">
+          <div style="min-height: 48px; display: flex; align-items: center; padding: 0 16px; border-radius: 14px; background: var(--surface-card)">
+            <span style="flex: 1; color: var(--fg-muted)">Current key</span>
+            <span style="font-family: 'JetBrains Mono', monospace; font-size: 15px">••••4f2a</span>
+          </div>
+        </sc-if>
+        <label style="display: flex; flex-direction: column; gap: 6px">
+          <span style="padding: 0 4px; font-size: 13px; font-weight: 600; color: var(--fg-muted)">{{fieldLabel}}</span>
+          <span style="{{fieldStyle}}">
+            <input type="password" aria-label="{{fieldLabel}}" aria-invalid="{{invalid}}" placeholder="Paste your key" value="{{fieldValue}}" style="flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; color: var(--fg); font-family: 'JetBrains Mono', monospace; font-size: 15px">
+            <sc-if value="{{showPaste}}" hint-placeholder-val="{{ true }}"><button type="button" style="{{pasteBtn}}">Paste</button></sc-if>
+            <sc-if value="{{showClear}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Clear key" style="width: 28px; height: 28px; flex: none; display: grid; place-items: center; border: 0; border-radius: 999px; background: var(--fill-key); color: var(--fg-muted)"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button></sc-if>
+          </span>
+        </label>
+        <sc-if value="{{hasSwitch}}" hint-placeholder-val="{{ false }}">
+          <div role="status" style="display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; background: var(--surface-card)">
+            <span role="img" aria-label="OpenRouter" style="{{tile}}"><svg width="17" height="17" viewBox="{{orMark.vb}}" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="{{orMark.d}}"></path></svg></span>
+            <span style="flex: 1; font-size: 15px; line-height: 20px">This looks like an <strong>OpenRouter</strong> key.</span>
+            <button type="button" style="{{pasteBtn}}">Switch</button>
+          </div>
+        </sc-if>
+        <sc-if value="{{isFailed}}" hint-placeholder-val="{{ false }}">
+          <p role="alert" style="margin: -4px 0 0; padding: 0 4px; display: flex; gap: 6px; font-size: 13px; line-height: 18px">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true" style="flex: none; margin-top: 2px; color: {{errorTone}}"><circle cx="8" cy="8" r="6.25"></circle><path d="M8 4.75v3.75M8 11h.01"></path></svg>
+            <span><span style="font-weight: 600; color: {{errorTone}}">{{errorTitle}}.</span> <span style="color: var(--fg-muted)">{{errorBody}}</span><sc-if value="{{hasErrorAction}}" hint-placeholder-val="{{ true }}"> <a href="#" style="font-weight: 500; color: var(--accent); text-decoration: none">{{errorAction}}</a></sc-if></span>
+          </p>
+        </sc-if>
+        <sc-if value="{{isVerifying}}" hint-placeholder-val="{{ false }}">
+          <p role="status" style="margin: 0; padding: 0 4px; display: flex; align-items: center; gap: 8px; font-size: 15px; line-height: 20px; color: var(--fg-muted)">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" style="flex: none"><path d="M8 2a6 6 0 1 1-6 6"></path></svg>
+            {{computer}} is sending a one-token test to {{host}}…
+          </p>
+        </sc-if>
+        <sc-if value="{{showHelp}}" hint-placeholder-val="{{ true }}">
+          <div style="border-radius: 22px; background: var(--surface-card); overflow: hidden">
+            <a href="#" style="min-height: 48px; display: flex; align-items: center; gap: 8px; padding: 0 16px; color: var(--accent); text-decoration: none; font-size: 17px; white-space: nowrap">Get a key on {{keyHost}}<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h7v7M13 3L4 12"></path></svg></a>
+          </div>
+          <p style="margin: -6px 0 0; padding: 0 16px; font-size: 13px; line-height: 18px; color: var(--fg-muted)">Keys stay encrypted on {{computer}} and are only sent to {{host}}; Sigo’s servers never see them. A monthly limit in the Anthropic Console caps what a busy Bot can spend.</p>
+        </sc-if>
+        <span style="flex: 1"></span>
+        <button type="button" aria-disabled="{{submitDisabled}}" style="{{submitStyle}}">
+          <sc-if value="{{isVerifying}}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 2a6 6 0 1 1-6 6"></path></svg></sc-if>
+          {{submitLabel}}
+        </button>
+      </sc-if>
+
+      <!-- Step: custom endpoint -->
+      <sc-if value="{{isCustom}}" hint-placeholder-val="{{ false }}">
+        <p style="margin: 0; padding: 0 4px; font-size: 15px; line-height: 20px; color: var(--fg-muted)">Any server that speaks the OpenAI or Anthropic API, such as Ollama, LM Studio, vLLM or a company gateway. The model must support tool calls.</p>
+        <div style="border-radius: 22px; background: var(--surface-card); overflow: hidden">
+          <label style="min-height: 52px; display: flex; flex-direction: column; justify-content: center; padding: 6px 16px"><span style="font-size: 13px; color: var(--fg-muted)">Base URL</span><input type="url" aria-label="Base URL" value="https://llm.internal.example.com/v1" style="{{inputStyle}}"></label>
+          <label style="min-height: 52px; display: flex; align-items: center; gap: 8px; padding: 6px 16px; border-top: 0.5px solid var(--line-hair)"><span style="flex: 1; display: flex; flex-direction: column"><span style="font-size: 13px; color: var(--fg-muted)">API key · optional</span><input type="password" aria-label="API key" value="••••••••••••••••" style="{{inputStyle}}"></span><button type="button" style="{{pasteBtn}}">Paste</button></label>
+        </div>
+        <div role="radiogroup" aria-label="API format" style="display: flex; padding: 2px; border-radius: 10px; background: var(--fill-segment)">
+          <button type="button" role="radio" aria-checked="true" style="{{segOn}}">OpenAI API</button>
+          <button type="button" role="radio" aria-checked="false" style="{{segOff}}">Anthropic API</button>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 6px">
+          <span style="padding: 0 4px; font-size: 13px; font-weight: 600; color: var(--fg-muted)">Model · 3 found</span>
+          <div role="listbox" aria-label="Model" style="border-radius: 22px; background: var(--surface-card); overflow: hidden">
+            <sc-for list="{{customModels}}" as="m" hint-placeholder-count="3">
+              <div role="option" aria-selected="{{m.on}}" style="{{m.rowStyle}}">
+                <span style="flex: 1; font-family: 'JetBrains Mono', monospace; font-size: 15px">{{m.id}}</span>
+                <sc-if value="{{m.isOn}}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--accent)"><path d="M3 8.5l3.2 3L13 5"></path></svg></sc-if>
+              </div>
+            </sc-for>
+          </div>
+        </div>
+        <span style="flex: 1"></span>
+        <button type="button" style="{{primaryBtn}}">Verify and connect</button>
+      </sc-if>
+
+      <!-- Step: connected -->
+      <sc-if value="{{isDone}}" hint-placeholder-val="{{ false }}">
+        <div style="display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 32px 8px 8px; text-align: center">
+          <span aria-hidden="true" style="width: 64px; height: 64px; display: grid; place-items: center; border-radius: 999px; background: var(--status-done-dim); color: var(--status-done)"><svg width="30" height="30" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3.2 3L13 5"></path></svg></span>
+          <p style="margin: 0; font-size: 17px; line-height: 22px; color: var(--fg-muted)">The key works on {{computer}}. Iris now thinks with Claude Sonnet 5.5.</p>
+        </div>
+        <button type="button" aria-haspopup="listbox" style="min-height: 60px; display: flex; align-items: center; gap: 12px; padding: 8px 16px; border: 0; border-radius: 22px; background: var(--surface-card); color: var(--fg); font: inherit; text-align: left">
+          <span style="flex: 1; display: flex; flex-direction: column"><span style="font-size: 17px">Model for Iris</span><span style="font-size: 13px; line-height: 17px; color: var(--fg-muted)">Recommended: fast, strong at code and tool use.</span></span>
+          <span style="font-size: 17px; color: var(--fg-muted)">Sonnet 5.5</span>
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M5 6l3-3 3 3M5 10l3 3 3-3"></path></svg>
+        </button>
+        <span style="flex: 1"></span>
+        <button type="button" style="{{primaryBtn}}">Done</button>
+      </sc-if>
+
+      <!-- Step: manage -->
+      <sc-if value="{{isManage}}" hint-placeholder-val="{{ false }}">
+        <div style="display: flex; flex-direction: column; align-items: center; padding: 4px 0">
+          <span role="img" aria-label="Anthropic" style="{{bigTile}}"><svg width="28" height="28" viewBox="{{headMark.vb}}" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="{{headMark.d}}"></path></svg></span>
+        </div>
+        <div style="border-radius: 22px; background: var(--surface-card); overflow: hidden">
+          <sc-for list="{{facts}}" as="f" hint-placeholder-count="5">
+            <div style="{{f.rowStyle}}">
+              <span style="flex: none; color: var(--fg-muted)">{{f.label}}</span>
+              <span style="{{f.valueStyle}}"><sc-if value="{{f.hasDot}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{okDot}}"></span></sc-if>{{f.value}}</span>
+            </div>
+          </sc-for>
+        </div>
+        <div style="border-radius: 22px; background: var(--surface-card); overflow: hidden">
+          <button type="button" style="{{listBtn}}">Check again</button>
+          <button type="button" style="{{listBtn}}; border-top: 0.5px solid var(--line-hair)">Check usage on console.anthropic.com</button>
+          <button type="button" style="{{listBtn}}; border-top: 0.5px solid var(--line-hair); color: var(--danger)">Disconnect</button>
+        </div>
+        <span style="flex: 1"></span>
+        <button type="button" style="{{primaryBtn}}">Replace key</button>
+      </sc-if>
+
+      <!-- Step: disconnect -->
+      <sc-if value="{{isDisconnect}}" hint-placeholder-val="{{ false }}">
+        <p style="margin: 0; padding: 0 4px; font-size: 15px; line-height: 20px; color: var(--fg-muted)">The key is deleted from {{computer}}. Iris and Atlas use it; choose what they think with instead.</p>
+        <button type="button" aria-haspopup="listbox" style="min-height: 52px; display: flex; align-items: center; gap: 10px; padding: 0 16px; border: 0; border-radius: 22px; background: var(--surface-card); color: var(--fg); font: inherit; font-size: 17px; text-align: left">
+          <span style="flex: 1; color: var(--fg-muted)">Switch to</span>
+          <span aria-hidden="true" style="{{okDot}}"></span><span>Codex</span>
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M5 6l3-3 3 3M5 10l3 3 3-3"></path></svg>
+        </button>
+        <span style="flex: 1"></span>
+        <button type="button" style="{{dangerBtn}}">Disconnect Anthropic</button>
+        <button type="button" style="{{ghostBtn}}">Cancel</button>
+      </sc-if>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"step":{"editor":"enum","options":["list","connect","filled","wrongProvider","verifying","failed","connected","custom","manage","replace","disconnect"],"default":"list"},"error":{"editor":"enum","options":["invalidKey","outOfCredit","rateLimited","modelUnavailable","toolUnsupported","network"],"default":"invalidKey"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    const step = this.props.step ?? 'list';
+    const error = this.props.error ?? 'invalidKey';
+    const M = {"anthropic": {"vb": "0 0 35 24", "d": "M-0.00143743 24L9.56656 -1.90735e-06H15.0546L24.6226 24H19.2626L17.3106 18.96H7.29456L5.34256 24H-0.00143743ZM9.02256 14.496H15.5826L12.3026 6.064L9.02256 14.496ZM29.0386 24L19.4706 -1.90735e-06H24.7186L34.2866 24H29.0386Z"}, "openai": {"vb": "24 24 132 132", "d": "M75.91 73.628V62.232c0-.96.36-1.68 1.199-2.16l22.912-13.194c3.119-1.8 6.838-2.639 10.676-2.639 14.394 0 23.511 11.157 23.511 23.032 0 .839 0 1.799-.12 2.758l-23.752-13.914c-1.439-.84-2.879-.84-4.318 0L75.91 73.627Zm53.499 44.383v-27.23c0-1.68-.72-2.88-2.159-3.719L97.142 69.55l9.836-5.638c.839-.48 1.559-.48 2.399 0l22.912 13.195c6.598 3.839 11.035 11.995 11.035 19.912 0 9.116-5.397 17.513-13.915 20.992v.001Zm-60.577-23.99-9.836-5.758c-.84-.48-1.2-1.2-1.2-2.16v-26.39c0-12.834 9.837-22.55 23.152-22.55 5.039 0 9.716 1.679 13.676 4.678L70.993 55.516c-1.44.84-2.16 2.039-2.16 3.719v34.787-.002Zm21.173 12.234L75.91 98.339V81.546l14.095-7.917 14.094 7.917v16.793l-14.094 7.916Zm9.056 36.467c-5.038 0-9.716-1.68-13.675-4.678l23.631-13.676c1.439-.839 2.159-2.038 2.159-3.718V85.863l9.956 5.757c.84.48 1.2 1.2 1.2 2.16v26.389c0 12.835-9.957 22.552-23.27 22.552v.001Zm-28.43-26.75L47.72 102.778c-6.599-3.84-11.036-11.996-11.036-19.913 0-9.236 5.518-17.513 14.034-20.992v27.35c0 1.68.72 2.879 2.16 3.718l29.989 17.393-9.837 5.638c-.84.48-1.56.48-2.399 0Zm-1.318 19.673c-13.555 0-23.512-10.196-23.512-22.792 0-.959.12-1.919.24-2.879l23.63 13.675c1.44.84 2.88.84 4.32 0l30.108-17.392v11.395c0 .96-.361 1.68-1.2 2.16l-22.912 13.194c-3.119 1.8-6.837 2.639-10.675 2.639Zm29.748 14.274c14.515 0 26.63-10.316 29.39-23.991 13.434-3.479 22.071-16.074 22.071-28.91 0-8.396-3.598-16.553-10.076-22.43.6-2.52.96-5.039.96-7.557 0-17.153-13.915-29.99-29.989-29.99-3.239 0-6.358.48-9.477 1.56-5.398-5.278-12.835-8.637-20.992-8.637-14.515 0-26.63 10.316-29.39 23.991-13.434 3.48-22.07 16.074-22.07 28.91 0 8.396 3.598 16.553 10.075 22.431-.6 2.519-.96 5.038-.96 7.556 0 17.154 13.915 29.989 29.99 29.989 3.238 0 6.357-.479 9.476-1.559 5.397 5.278 12.835 8.637 20.992 8.637Z"}, "openrouter": {"vb": "19.82 17.199 365.556 258.298", "d": "M303.9475,17.19926c42.79734,0,77.48933,34.69327,77.48933,77.48933s-34.69199,77.48933-77.48933,77.48933l76.86166,76.86244c9.76367,9.76313,2.84903,26.45667-10.95697,26.45667h-220.88335c-71.32686,0-129.14889-57.82202-129.14889-129.14889S77.64197,17.19926,148.96884,17.19926h154.97866ZM148.96884,68.85881c-42.79607,0-77.48933,34.69327-77.48933,77.48933s34.69327,77.48933,77.48933,77.48933,77.48933-34.69327,77.48933-77.48933-34.69327-77.48933-77.48933-77.48933Z"}, "deepseek": {"vb": "0 0 63.1196 46.4033", "d": "M62.4575 3.89441C61.7888 3.56726 61.501 4.1908 61.1101 4.50769C60.9763 4.60999 60.863 4.7428 60.75 4.86548C59.7727 5.9082 58.6311 6.59302 57.1394 6.51123C54.9587 6.38855 53.0969 7.07349 51.4512 8.73975C51.1013 6.68506 49.939 5.45837 48.1699 4.67126C47.2441 4.26233 46.3081 3.85352 45.6599 2.96411C45.2073 2.33032 45.084 1.625 44.8577 0.929932C44.7136 0.510864 44.5696 0.081543 44.0862 0.0098877C43.5615 -0.0718994 43.3557 0.367676 43.1501 0.735718C42.3271 2.2384 42.0083 3.89441 42.0391 5.5708C42.1111 9.34277 43.7056 12.3481 46.8738 14.4846C47.2336 14.73 47.3264 14.9753 47.2131 15.333C46.9971 16.0691 46.74 16.7847 46.5137 17.5206C46.3696 17.9908 46.1538 18.093 45.6497 17.8887C43.9114 17.1628 42.4094 16.0895 41.0825 14.7913C38.8298 12.6139 36.7932 10.2117 34.2524 8.33081C33.6558 7.89124 33.0593 7.48242 32.4421 7.09399C29.8499 4.57922 32.7815 2.5144 33.4604 2.26904C34.1702 2.01343 33.7073 1.1344 31.4133 1.14465C29.1196 1.15479 27.0212 1.92151 24.3467 2.94373C23.9558 3.09705 23.5444 3.20947 23.1226 3.30151C20.6951 2.84143 18.1748 2.73926 15.5415 3.03577C10.5835 3.58777 6.62329 5.92859 3.7124 9.92554C0.215088 14.73 -0.60791 20.1886 0.400146 25.8824C1.45972 31.8828 4.5249 36.8508 9.23608 40.7354C14.1221 44.7629 19.7488 46.7357 26.1675 46.3575C30.0659 46.1327 34.4067 45.6113 39.303 41.4713C40.5374 42.0847 41.8335 42.33 43.9834 42.514C45.6394 42.6674 47.2336 42.4323 48.468 42.1766C50.4019 41.7678 50.2683 39.9789 49.5688 39.6517C43.9009 37.0144 45.1455 38.0878 44.0142 37.2189C46.8943 33.8148 51.2351 30.278 52.9324 18.8188C53.0662 17.9091 52.9529 17.3367 52.9324 16.6006C52.9221 16.1509 53.0249 15.9771 53.5393 15.9259C54.9587 15.7625 56.3372 15.3739 57.6023 14.6788C61.2747 12.6753 62.7559 9.38367 63.1055 5.43799C63.157 4.83484 63.0952 4.2113 62.4575 3.89441ZM30.4568 39.4065C24.9639 35.0927 22.2998 33.6718 21.199 33.7332C20.1704 33.7944 20.3557 34.97 20.5818 35.7367C20.8186 36.493 21.1272 37.0144 21.5591 37.6788C21.8574 38.1184 22.0632 38.7727 21.2607 39.2633C19.4915 40.3571 16.416 38.8953 16.272 38.8237C12.6924 36.718 9.69897 33.9375 7.59033 30.1349C5.55347 26.4753 4.37061 22.5499 4.17529 18.3589C4.12378 17.3468 4.42212 16.989 5.43018 16.8051C6.75708 16.5597 8.12524 16.5087 9.45215 16.7029C15.0581 17.5206 19.8311 20.025 23.8323 23.9913C26.116 26.2504 27.844 28.9491 29.6235 31.5864C31.5164 34.3873 33.553 37.0553 36.145 39.2429C37.0605 40.0095 37.791 40.5922 38.4905 41.0215C36.3816 41.2567 32.8638 41.3077 30.4568 39.4065ZM33.0901 22.4886C33.0901 22.0388 33.4502 21.681 33.9026 21.681C34.0056 21.681 34.0981 21.7015 34.1804 21.7322C34.2935 21.7731 34.3965 21.8344 34.4788 21.9264C34.6228 22.0695 34.7051 22.2739 34.7051 22.4886C34.7051 22.9384 34.345 23.2961 33.8923 23.2961C33.4397 23.2961 33.0901 22.9384 33.0901 22.4886ZM41.2676 26.6798C40.7432 26.8944 40.2185 27.0784 39.7144 27.0989C38.9326 27.1398 38.0789 26.8229 37.616 26.4344C36.896 25.8313 36.3816 25.494 36.1658 24.441C36.073 23.9913 36.1245 23.2961 36.2068 22.8975C36.3921 22.0388 36.1863 21.4868 35.5793 20.986C35.0857 20.577 34.4583 20.4646 33.769 20.4646C33.5117 20.4646 33.2751 20.3522 33.1003 20.2601C32.8123 20.1171 32.5757 19.7593 32.802 19.3197C32.874 19.1766 33.2239 18.8291 33.3062 18.7677C34.2422 18.2362 35.3223 18.4099 36.3201 18.8086C37.2458 19.1869 37.9453 19.882 38.9534 20.8633C39.9819 22.0491 40.167 22.3762 40.7534 23.2655C41.2163 23.9607 41.6379 24.6761 41.926 25.494C42.1008 26.0051 41.8745 26.4242 41.2676 26.6798Z"}, "opencode_go": {"vb": "128 96 256 320", "d": "M384 416H128V96H384V416ZM320 160H192V352H320V160Z"}, "gemini": {"vb": "0 0 24 24", "d": "M12 0C12 6.627 17.373 12 24 12C17.373 12 12 17.373 12 24C12 17.373 6.627 12 0 12C6.627 12 12 6.627 12 0Z"}, "kimi": {"vb": "0 0 24 24", "d": "M4 3h4.2v7.6L15.4 3h5.3l-8.1 8.4L21 21h-5.3l-6.1-7.1-1.4 1.4V21H4V3Z"}, "custom": {"vb": "0 0 24 24", "d": "M3 3h18v8H3V3Zm2 2v4h14V5H5Zm-2 8h18v8H3v-8Zm2 2v4h14v-4H5Zm2-9h2v2H7V6Zm0 10h2v2H7v-2Z"}};
+    const computer = 'leendeMacBook-Pro', host = 'api.anthropic.com', keyHost = 'console.anthropic.com';
+    const sep = ' border-top: 0.5px solid var(--line-hair);';
+    const big = 'width: 100%; height: 50px; flex: none; display: flex; align-items: center; justify-content: center; gap: 8px; border: 0; border-radius: 999px; font: inherit; font-size: 17px; font-weight: 600;';
+    const primaryBtn = big + ' background: var(--accent); color: var(--fg-on-accent);';
+    const disabledBtn = big + ' background: var(--fill-faint); color: var(--fg-disabled);';
+    const dangerBtn = big + ' background: var(--danger); color: var(--fg-on-danger);';
+    const ghostBtn = big + ' background: transparent; color: var(--fg);';
+    const dot = (c) => 'width: 8px; height: 8px; flex: none; border-radius: 999px; background: ' + c + ';';
+    const seg = (on) => 'flex: 1; height: 32px; border: 0; border-radius: 8px; font: inherit; font-size: 15px; ' + (on ? 'font-weight: 600; background: var(--fill-segment-on); color: var(--fg);' : 'font-weight: 500; background: transparent; color: var(--fg-muted);');
+
+    const row = (mark, name, desc, status) => ({ name, desc, vb: M[mark].vb, d: M[mark].d,
+      hasStatus: !!status, status: status ? status[0] : '', dot: status ? dot(status[1]) : '' });
+    const groups = [
+      { label: 'Coding plans', rows: [
+        row('anthropic', 'Claude Code', 'Claude Pro or Max plan', ['Sign in required', 'var(--status-attention)']),
+        row('openai', 'Codex', 'ChatGPT Plus, Pro or Business plan', ['Ready', 'var(--status-done)']),
+        row('gemini', 'Antigravity', 'Google AI plan', null)] },
+      { label: 'API keys', rows: [
+        row('anthropic', 'Anthropic', 'Claude models, direct from Anthropic', ['Connected', 'var(--status-done)']),
+        row('openai', 'OpenAI', 'GPT models, direct from OpenAI', null),
+        row('gemini', 'Google Gemini', 'Gemini models from Google AI Studio', null),
+        row('openrouter', 'OpenRouter', 'One key for models from many makers', null),
+        row('deepseek', 'DeepSeek', 'DeepSeek V4 models at low cost', null),
+        row('kimi', 'Kimi', 'Kimi K3 models from Moonshot AI', null)] },
+      { label: 'Self-hosted', rows: [
+        row('custom', 'Custom endpoint', 'Ollama, LM Studio, vLLM or a gateway', null)] }
+    ].map((g) => Object.assign(g, { rows: g.rows.map((r, i) => Object.assign(r, {
+      rowStyle: 'width: 100%; min-height: 56px; display: flex; align-items: center; gap: 12px; padding: 7px 16px; border: 0; background: transparent; color: var(--fg); font: inherit;' + (i ? sep : '') })) }));
+
+    const keyForm = ['connect', 'filled', 'wrongProvider', 'verifying', 'failed', 'replace'].includes(step);
+    const filled = step !== 'connect' && step !== 'replace';
+    const failed = step === 'failed', verifying = step === 'verifying', replace = step === 'replace';
+    const errors = {
+      invalidKey: ['Anthropic didn’t accept this key', 'Check that you copied all of it, or create a new key.', 'Open console', 'var(--danger)'],
+      outOfCredit: ['This key has no credit left', 'The key is valid, but the Anthropic account behind it is out of credit. Add credit, then try again.', 'Add credit', 'var(--status-attention)'],
+      rateLimited: ['Anthropic is busy with this key', 'It is rate-limiting requests right now. Try again in a minute; nothing was saved.', 'Try again', 'var(--status-attention)'],
+      modelUnavailable: ['This key can’t use Claude Sonnet 5.5', 'Your Anthropic account may need a higher usage tier. Connect anyway and pick another model, or raise your tier.', 'Pick a model', 'var(--status-attention)'],
+      toolUnsupported: ['Claude Sonnet 5.5 answered without calling tools', 'Bots need tool calls. A proxy in between may strip them. Use a direct key or another model.', '', 'var(--status-attention)'],
+      network: ['Couldn’t reach ' + host, computer + ' had no answer within 30 seconds. Check its network, VPN or proxy, then try again.', 'Try again', 'var(--status-attention)']
+    }[error];
+    const titles = { list: 'Add provider', connect: 'Connect Anthropic', filled: 'Connect Anthropic', wrongProvider: 'Connect Anthropic', verifying: 'Connect Anthropic', failed: 'Connect Anthropic',
+      connected: 'Anthropic connected', custom: 'Custom endpoint', manage: 'Anthropic', replace: 'Replace key', disconnect: 'Disconnect Anthropic?' };
+    const canSubmit = filled && !verifying && step !== 'wrongProvider';
+    const fieldBase = 'height: 52px; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 16px; border-radius: 14px; background: var(--surface-card);';
+
+    const facts = [
+      ['Status', 'Working · 2 min ago', true],
+      ['API key', '••••4f2a', false],
+      ['Saved on', computer, false],
+      ['Sent only to', host, false],
+      ['Used by', 'Iris, Atlas', false]
+    ].map(([label, value, hasDot], i) => ({ label, value, hasDot,
+      rowStyle: 'min-height: 48px; display: flex; align-items: center; gap: 12px; padding: 0 16px; font-size: 17px;' + (i ? sep : ''),
+      valueStyle: 'flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;' + (label === 'API key' ? " font-family: 'JetBrains Mono', monospace; font-size: 15px;" : '') }));
+
+    const customModels = ['qwen2.5-coder:32b', 'llama3.3:70b', 'deepseek-r1:32b'].map((id, i) => ({ id, on: i === 0 ? 'true' : 'false', isOn: i === 0,
+      rowStyle: 'min-height: 48px; display: flex; align-items: center; gap: 8px; padding: 0 16px;' + (i ? sep : '') }));
+
+    return {
+      theme, themeClass: theme === 'light' ? 'si-light' : 'si-dark',
+      computer, host, keyHost, title: titles[step],
+      hasBack: step !== 'list' && step !== 'connected', noBack: step === 'list' || step === 'connected',
+      headMark: M.anthropic, orMark: M.openrouter,
+      isList: step === 'list', groups,
+      isKeyForm: keyForm, isReplace: replace,
+      formLead: replace ? 'Paste the new key. Your current key keeps working until the new one passes.' : 'Paste an API key from your Anthropic Console. Sigo checks it with Anthropic before saving.',
+      fieldLabel: replace ? 'New API key' : 'API key',
+      fieldValue: !filled ? '' : step === 'wrongProvider' ? 'sk-or-v1-8f2c••••••••91d0' : 'sk-ant-api03-Qm7x••••••••4f2a',
+      invalid: failed && error === 'invalidKey' ? 'true' : 'false',
+      fieldStyle: fieldBase + (failed && error === 'invalidKey' ? ' box-shadow: inset 0 0 0 1.5px var(--danger);' : verifying ? ' opacity: .6;' : filled ? ' box-shadow: inset 0 0 0 1.5px var(--accent);' : ''),
+      showPaste: !filled, showClear: filled && !verifying, hasSwitch: step === 'wrongProvider',
+      isFailed: failed, errorTitle: errors[0], errorBody: errors[1], errorAction: errors[2], hasErrorAction: !!errors[2], errorTone: errors[3],
+      isVerifying: verifying, showHelp: !failed && !verifying && step !== 'wrongProvider',
+      submitLabel: verifying ? 'Verifying…' : replace ? 'Verify and replace' : 'Verify and connect',
+      submitDisabled: canSubmit ? 'false' : 'true', submitStyle: canSubmit ? primaryBtn : disabledBtn,
+      isCustom: step === 'custom', customModels,
+      inputStyle: "width: 100%; border: 0; outline: 0; padding: 0; background: transparent; color: var(--fg); font-family: 'JetBrains Mono', monospace; font-size: 15px; line-height: 20px",
+      segOn: seg(true), segOff: seg(false),
+      isDone: step === 'connected', isManage: step === 'manage', facts, isDisconnect: step === 'disconnect',
+      okDot: dot('var(--status-done)'),
+      primaryBtn, dangerBtn, ghostBtn,
+      listBtn: 'width: 100%; min-height: 48px; display: flex; align-items: center; padding: 0 16px; border: 0; background: transparent; color: var(--accent); font: inherit; font-size: 17px; text-align: left',
+      pasteBtn: 'height: 34px; flex: none; padding: 0 14px; border: 0; border-radius: 999px; background: var(--fill-key); color: var(--fg); font: inherit; font-size: 15px; font-weight: 600',
+      circleBtn: 'width: 44px; height: 44px; flex: none; display: grid; place-items: center; border: 0; border-radius: 999px; background: var(--fill-key); color: var(--fg)',
+      tile: 'width: 34px; height: 34px; flex: none; display: grid; place-items: center; border-radius: 9px; background: var(--fill-key); color: var(--fg)',
+      bigTile: 'width: 60px; height: 60px; display: grid; place-items: center; border-radius: 16px; background: var(--surface-card); color: var(--fg)'
+    };
+  }
+}
+</script>
+</body>
+</html>

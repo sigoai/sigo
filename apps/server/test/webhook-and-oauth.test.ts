@@ -18,7 +18,7 @@ import { createEnvironment, link, unlink, type TestEnvironment } from "./environ
 import { startService, TEST_CLOUD_ADMIN_SECRET, type TestService } from "./service.ts";
 
 const WEB = "https://web.test";
-const RELAY_PROTOCOL = "sigo-v1";
+const RELAY_PROTOCOL = "sigo-v2";
 
 function signEnvRequest(
   environment: TestEnvironment,
@@ -46,7 +46,7 @@ async function connectHostDaemon(
   service: TestService,
   environment: TestEnvironment,
 ): Promise<HostDaemonSocket> {
-  const path = `/v1/environments/${environment.id}/companion?key=${environment.publicKey}`;
+  const path = `/v2/environments/${environment.id}/host?key=${environment.publicKey}`;
   const response = await service.dispatchRelay(path, {
     headers: {
       Upgrade: "websocket",
@@ -61,6 +61,7 @@ async function connectHostDaemon(
   const waiters: ((message: string) => void)[] = [];
   ws.addEventListener("message", ({ data }) => {
     const text = typeof data === "string" ? data : new TextDecoder().decode(data);
+    if (text.startsWith("pool ")) return;
     const waiter = waiters.shift();
     if (waiter) waiter(text);
     else messages.push(text);
@@ -74,14 +75,10 @@ async function connectHostDaemon(
   const challenge = await next();
   assert.ok(challenge.startsWith("challenge "));
   const nonce = challenge.slice("challenge ".length);
-  const proof = sign(
-    "sha256",
-    Buffer.from(`Sigo relay v1 companion\0${environment.id}\0${nonce}`),
-    {
-      key: environment.signingKey,
-      dsaEncoding: "ieee-p1363",
-    },
-  ).toString("base64url");
+  const proof = sign("sha256", Buffer.from(`Sigo relay v2 host\0${environment.id}\0${nonce}`), {
+    key: environment.signingKey,
+    dsaEncoding: "ieee-p1363",
+  }).toString("base64url");
   ws.send(`proof ${proof}`);
   assert.equal(await next(), "ready");
   return {

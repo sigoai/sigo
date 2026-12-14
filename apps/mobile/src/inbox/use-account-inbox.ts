@@ -1,14 +1,15 @@
 import { AccountInboxStore, type AccountComputer } from "@sigo/environment/client";
 import { useAccountInbox as useInbox } from "@sigo/environment/headless";
-import { InboxResume } from "@sigo/terminals/client";
+import { InboxResume, MAX_INBOX_SNAPSHOT_BYTES, readOfflineInbox } from "@sigo/terminals/client";
 import { useEffect, useState } from "react";
 
 import { refusalMessages } from "../account/computer-screen.tsx";
-import { subscribeInbox } from "../environment-api.ts";
+import { subscribeInbox, syncOfflineInbox } from "../environment-api.ts";
 import { AccessRefused, ApprovalPending } from "../environment/join.ts";
 import { relayConnectionFor } from "../environment/relay.ts";
 import { clearStalePresented } from "../push-notifications.ts";
-import { createMobileInboxSnapshotCache } from "../security/access-scopes.ts";
+import { mobileOfflineSnapshot } from "../security/offline-snapshot.ts";
+import { removeInboxSnapshot } from "../storage/inbox-snapshot-cache.ts";
 import type { ComputerInbox } from "./account-inbox-feed.ts";
 import { accountInboxesStore } from "./account-inboxes-store.ts";
 
@@ -40,19 +41,52 @@ export function useAccountInbox(
   service: URL,
   computers: readonly AccountComputer[] | undefined,
   active: boolean,
+  liveIds?: ReadonlySet<string>,
 ) {
   const [feed] = useState(() => {
     const resumes = new WeakMap<ReturnType<typeof relayConnectionFor>, InboxResume>();
+    const snapshots = new Map<string, NonNullable<ReturnType<typeof mobileOfflineSnapshot>>>();
+    function snapshot(environmentId: string) {
+      const existing = snapshots.get(environmentId);
+      if (existing) return existing;
+      const storage = mobileOfflineSnapshot(
+        relayConnectionFor(service, environmentId).access,
+        "inbox",
+        MAX_INBOX_SNAPSHOT_BYTES,
+      );
+      if (storage) snapshots.set(environmentId, storage);
+      return storage;
+    }
     return new AccountInboxStore(
-      (environmentId, signal) => {
+      async function* (environmentId, signal) {
         const connection = relayConnectionFor(service, environmentId);
         const resume = resumes.get(connection) ?? new InboxResume();
         resumes.set(connection, resume);
-        return subscribeInbox(connection, signal, resume);
+        const cache = snapshot(environmentId);
+        const display = new AbortController();
+        const displaySignal = AbortSignal.any([signal, display.signal]);
+        if (cache) void syncOfflineInbox(connection, cache, displaySignal).catch(() => undefined);
+        try {
+          yield* subscribeInbox(connection, signal, resume);
+        } finally {
+          display.abort();
+        }
       },
       refusalOf,
       undefined,
-      createMobileInboxSnapshotCache(service.origin),
+      {
+        async load(environmentId) {
+          const storage = snapshot(environmentId);
+          if (!storage) return undefined;
+          removeInboxSnapshot({ origin: service.origin, environmentId });
+          return readOfflineInbox((await storage.read())?.value);
+        },
+        save: () => undefined,
+        remove(environmentId) {
+          snapshot(environmentId)?.remove();
+          snapshots.delete(environmentId);
+        },
+      },
     );
   });
   useEffect(() => {
@@ -62,8 +96,8 @@ export function useAccountInbox(
   }, [feed, active]);
   // React Query's structural sharing preserves array identity across unchanged refetches, so sync runs only when the computer list actually changes.
   useEffect(() => {
-    if (computers) feed.sync(computers);
-  }, [feed, computers]);
+    if (computers) feed.sync(computers, liveIds);
+  }, [feed, computers, liveIds]);
   const inboxes = useInbox(feed);
   useEffect(() => {
     // Replace the array so Zustand preserves its iterable shape.

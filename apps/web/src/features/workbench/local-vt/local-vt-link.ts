@@ -26,7 +26,7 @@ import type {
 } from "../terminal-session-types.ts";
 import { exposeTerminalScreenHooks, registerTerminalScreen } from "../terminal-test-hooks.ts";
 import type { AttachTerminalViewport } from "../terminal-viewport.ts";
-import { localChannel, type LocalChannel, type RecordLinkSource } from "./local-channel.ts";
+import { localChannel, type RecordLinkSource } from "./local-channel.ts";
 import { LocalVtAttention } from "./local-vt-attention.ts";
 import { LocalVtInput } from "./local-vt-input.ts";
 import { LocalVtStream } from "./local-vt-stream.ts";
@@ -41,6 +41,7 @@ export interface LocalVtPorts {
   readonly peek?: PeekSessionPolicy;
   readonly signal: AbortSignal;
   readonly reference: TerminalReference;
+  readonly link: RecordLinkSource;
   readonly fileLinks?: TerminalFileAction | undefined;
   readonly viewport: () => HTMLDivElement | null;
   readonly host: () => HTMLDivElement | null;
@@ -70,8 +71,6 @@ export interface LocalVtPorts {
 
 export interface RemoteVtPorts {
   readonly policy: RemoteMountPolicy;
-  /** Transport material for this environment (called once per channel open). */
-  readonly link: RecordLinkSource;
   readonly revoked?: () => void;
 }
 
@@ -84,7 +83,7 @@ export async function observeLocalVt(
   exposeTerminalScreenHooks();
   const channel = await localChannel();
   if (ports.signal.aborted) return () => renderer.dispose();
-  if (ports.remote) routeRemote(channel, ports.reference.environmentId, ports.remote.link);
+  channel.route(ports.reference.environmentId, ports.link);
   const stream = new LocalVtStream({ element, renderer, channel, ports });
   const attention = new LocalVtAttention({
     ...ports,
@@ -250,17 +249,4 @@ function listenForAttention(
       document.removeEventListener("visibilitychange", onVisibility);
     },
   };
-}
-
-/** Register transport source for a remote environment (once per environment). */
-const routedComputers = new WeakMap<LocalChannel, Set<string>>();
-function routeRemote(channel: LocalChannel, environmentId: string, link: RecordLinkSource) {
-  let routed = routedComputers.get(channel);
-  if (!routed) {
-    routed = new Set();
-    routedComputers.set(channel, routed);
-  }
-  if (routed.has(environmentId)) return;
-  routed.add(environmentId);
-  channel.route(environmentId, link);
 }

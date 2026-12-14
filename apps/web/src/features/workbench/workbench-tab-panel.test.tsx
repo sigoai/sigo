@@ -128,7 +128,9 @@ describe("WorkbenchTabPanel per-pane terminal subscription isolation", () => {
     if (!baseWorkbench) throw new Error("Expected local workbench fixture");
 
     const client: EnvironmentClient = {
-      ...baseWorkbench.client,
+      target: baseWorkbench.client.target,
+      connection: baseWorkbench.client.connection,
+      channel: baseWorkbench.client.channel,
       api: ky.create({ retry: 0, timeout: false, fetch: mockFetch }),
     };
     const workbench = { ...baseWorkbench, client };
@@ -398,7 +400,9 @@ describe("WorkbenchTabPanel per-pane terminal subscription isolation", () => {
     });
     if (!baseWorkbench) throw new Error("Expected local workbench fixture");
     const client: EnvironmentClient = {
-      ...baseWorkbench.client,
+      target: baseWorkbench.client.target,
+      connection: baseWorkbench.client.connection,
+      channel: baseWorkbench.client.channel,
       api: ky.create({ retry: 0, timeout: false, fetch: mockFetch }),
     };
     const workbench = { ...baseWorkbench, client };

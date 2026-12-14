@@ -55,9 +55,10 @@ body{margin:0}
 
               <section style="display: flex; flex-direction: column; gap: 8px">
                 <h2 style="{{sectionTitle}}">How to use a token</h2>
-                <div style="{{group}}">
+                <!-- Reference content, not settings: no group fill, so snippets are the only filled surface -->
+                <div style="display: flex; flex-direction: column; gap: 14px; padding: 4px 0 0 12px">
                   <sc-for list="{{usage}}" as="u" hint-placeholder-count="3">
-                    <div style="{{u.rowStyle}} flex-direction: column; align-items: stretch; gap: 6px">
+                    <div style="display: flex; flex-direction: column; gap: 6px">
                       <span style="font-weight: 500">{{u.title}}</span>
                       <code style="{{snippet}}">{{u.code}}</code>
                     </div>
@@ -226,7 +227,7 @@ class Component extends DCLogic {
       { title: 'Link a computer without a browser', code: 'sigo computer link --token <token>' },
       { title: 'Or set it in the environment for scripts and CI', code: 'SIGO_TOKEN=<token> sigo computer link' },
       { title: 'Call the Sigo API', code: 'Authorization: Bearer <token>' }
-    ].map((u, i) => ({ ...u, rowStyle: rowAt(i === 0) }));
+    ];
     const noExpiry = view === 'noExpiry';
     const expiries = ['7 days', '30 days', '90 days', '1 year', 'No expiry'].map((label) => {
       const on = noExpiry ? label === 'No expiry' : label === '90 days';

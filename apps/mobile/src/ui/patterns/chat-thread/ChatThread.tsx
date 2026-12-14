@@ -14,48 +14,33 @@ import {
   type ReactNode,
   type SetStateAction,
 } from "react";
-import {
-  ActivityIndicator,
-  Platform,
-  Text,
-  View,
-  type NativeScrollEvent,
-  type NativeSyntheticEvent,
-} from "react-native";
+import { Platform, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import {
   KeyboardChatScrollView,
   KeyboardController,
   type KeyboardChatScrollViewRef,
 } from "react-native-keyboard-controller";
-import Animated, { FadeIn, FadeOut, useAnimatedStyle } from "react-native-reanimated";
 
 import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
-import type { IconName } from "../../foundation/iconName.ts";
-import { motionDurations } from "../../foundation/motionTokens.ts";
-import { surfaceFade } from "../../foundation/surfaceFade.ts";
-import { Button } from "../../primitives/button/Button.tsx";
-import { GlassBackdrop } from "../../primitives/glass-backdrop/GlassBackdrop.tsx";
-import { GlassIconButton } from "../../primitives/glass-icon-button/GlassIconButton.tsx";
-import { Icon } from "../../primitives/icon/Icon.tsx";
 import { Skeleton, SkeletonBlocks } from "../../primitives/skeleton/Skeleton.tsx";
-import { ChatSurface, type ChatSurfaceLayout } from "../chat/ChatSurface.tsx";
-import { RequestCard, type RequestCardProps } from "../request-card/RequestCard.tsx";
-import { ChatCommandPicker } from "./ChatCommandPicker.tsx";
+import { ChatSurface } from "../chat/ChatSurface.tsx";
+import type { RequestCardProps } from "../request-card/RequestCard.tsx";
 import { ChatEntryView } from "./ChatEntryView.tsx";
-import { ChatFilePicker } from "./ChatFilePicker.tsx";
-import { ChatSettings } from "./ChatSettings.tsx";
+import { useChatThreadComposerBottomInset } from "./ChatThreadComposer.tsx";
+import { ChatThreadFooter } from "./ChatThreadFooter.tsx";
 import {
-  ChatThreadComposer,
-  ChatThreadComposerAttach,
-  useChatThreadComposerBottomInset,
-} from "./ChatThreadComposer.tsx";
+  CHAT_THREAD_NOTICES,
+  FooterSpace,
+  OlderPill,
+  StatusNotice,
+  type ChatStatus,
+} from "./ChatThreadNotices.tsx";
 import type { ChatEntry } from "./chatThreadTypes.ts";
+
+export type { ChatStatus } from "./ChatThreadNotices.tsx";
 
 /** Request card data; callbacks are supplied by ChatThread's `onKey` / `onTerminal` / `onInbox`. */
 export type ChatRequest = Omit<RequestCardProps, "onKey" | "onTerminal" | "onInbox">;
-
-/** What the thread shows (decision 0091): the conversation, a skeleton, or a notice instead of it. */
-export type ChatStatus = "open" | "loading" | "notStarted" | "unavailable" | "error";
 
 export interface ChatThreadProps {
   readonly entries: readonly ChatEntry[];
@@ -68,6 +53,7 @@ export interface ChatThreadProps {
   readonly request?: ChatRequest | undefined;
   /** Send the composer text (trimmed, non-empty); resolves false when it did not go out, and the text comes back. */
   readonly onSend: (text: string) => Promise<boolean>;
+  readonly offlineSnapshot?: boolean | undefined;
   /** Key or option pressed on the request card. */
   readonly onKey: (key: string) => void;
   /** "Open in terminal" and "Handle in terminal": switch to the terminal view. */
@@ -105,27 +91,6 @@ export interface ChatThreadProps {
   readonly onDraftChange?: Dispatch<SetStateAction<string>> | undefined;
 }
 
-const NOTICES: Record<
-  Exclude<ChatStatus, "open" | "loading">,
-  { readonly icon: IconName; readonly title: string; readonly detail: string }
-> = {
-  notStarted: {
-    icon: "chatbubbles-outline",
-    title: "No conversation yet",
-    detail: "Messages you send here start one in this terminal.",
-  },
-  unavailable: {
-    icon: "ban-outline",
-    title: "Chat isn't available for this terminal",
-    detail: "The terminal view still works.",
-  },
-  error: {
-    icon: "warning-outline",
-    title: "Couldn't load this conversation",
-    detail: "Reading the transcript failed. The terminal is unaffected.",
-  },
-};
-
 /** `@` and what follows it right before the caret, as in Claude Code's own input. */
 const MENTION = /(?:^|\s)@([^\s@]*)$/;
 const SEARCH_DELAY_MS = 120;
@@ -142,10 +107,6 @@ const END_GAP = 12;
 const DISMISS_DRAG = 16;
 /** The list shows even if it has not landed at the end by then. */
 const LANDING_FALLBACK_MS = 1000;
-/** "Jump to latest" floats this far above the footer's top edge. */
-const JUMP_OFFSET = 52;
-const JUMP_IN = FadeIn.duration(motionDurations.jumpToLatest);
-const JUMP_OUT = FadeOut.duration(motionDurations.jumpToLatest);
 /** Text-line bars under the first bubble, as on the board (static classes so NativeWind sees them). */
 const SKELETON = [
   "w-[92%]",
@@ -164,6 +125,7 @@ export function ChatThread({
   onRetry,
   request,
   onSend,
+  offlineSnapshot = false,
   onKey,
   onTerminal,
   onInbox,
@@ -337,7 +299,8 @@ export function ChatThread({
     scroll.current?.scrollToEnd({ animated: true });
   }
 
-  const showComposer = status === "open" || status === "loading" || status === "notStarted";
+  const showComposer =
+    !offlineSnapshot && (status === "open" || status === "loading" || status === "notStarted");
   const listShown = status === "open";
   const jumpShown = listShown && landed && !following && entries.length > 0;
   // A list with nothing to land on (or a slow inset) shows anyway after a moment.
@@ -346,87 +309,48 @@ export function ChatThread({
     const timer = setTimeout(() => setLanded(true), LANDING_FALLBACK_MS);
     return () => clearTimeout(timer);
   }, [listShown, landed]);
-  const notice = status !== "open" && status !== "loading" ? NOTICES[status] : undefined;
+  const notice =
+    status !== "open" && status !== "loading" ? CHAT_THREAD_NOTICES[status] : undefined;
   return (
     <ChatSurface
       footerKeyboardInset={composerBottomInset}
       footer={
         showComposer ? (
-          <View
-            style={{
-              experimental_backgroundImage: surfaceFade(colors.surfaceCanvas, "bottom", 45),
+          <ChatThreadFooter
+            fadeColor={colors.surfaceCanvas}
+            composer={{
+              draft,
+              setDraft,
+              selection,
+              setSelection,
+              onCaret: setCaret,
+              agentName,
+              onSend: send,
+              onStop,
+              stopping,
+              setStopping,
+              status,
+              onAttachRefused,
+              attach,
+              track,
+              onAttach,
             }}
-          >
-            {jumpShown && <JumpToLatest onPress={jumpToLatest} />}
-            <View className="gap-[10px]">
-              {request && (
-                <View className="px-[12px]">
-                  <RequestCard
-                    {...request}
-                    onKey={onKey}
-                    onTerminal={onTerminal}
-                    onInbox={onInbox}
-                  />
-                </View>
-              )}
-              {suggestions.length > 0 && <ChatFilePicker files={suggestions} onPick={pick} />}
-              {commandMatches.length > 0 && (
-                <ChatCommandPicker commands={commandMatches} onPick={pickCommand} />
-              )}
-              {settings && settings.length > 0 && onSetting && (
-                <ChatSettings settings={settings} onSetting={onSetting} />
-              )}
-              {uploading > 0 && (
-                <Text className="mx-[26px] text-[13px] leading-[18px] text-fg-subtle">
-                  {uploading === 1 ? "Uploading 1 image" : `Uploading ${uploading} images`}
-                </Text>
-              )}
-            </View>
-            <ChatThreadComposer
-              value={draft}
-              onChangeText={setDraft}
-              selection={selection}
-              onSelectionChange={({ nativeEvent }) => {
-                setCaret(nativeEvent.selection.end);
-                setSelection(undefined);
-              }}
-              placeholder={`Message ${agentName}`}
-              onSend={send}
-              // While the agent works, an empty draft has nothing to send: Stop takes Send's place (0108).
-              onStop={
-                onStop !== undefined && draft.trim() === "" && uploading === 0
-                  ? () => {
-                      if (stopping) return;
-                      setStopping(true);
-                      void onStop().finally(() => setStopping(false));
-                    }
-                  : undefined
-              }
-              stopLabel={stopping ? "Stopping" : "Stop"}
-              ready={status === "open" || status === "notStarted"}
-              sending={uploading > 0}
-              sendingLabel="Uploading image"
-              leading={
-                onAttachRefused ? (
-                  <ChatThreadComposerAttach
-                    testID="chat-thread-composer-upload-refused"
-                    label="Attach image or paste screenshot"
-                    onPress={onAttachRefused}
-                    refused
-                  />
-                ) : attach ? (
-                  attach(track)
-                ) : onAttach ? (
-                  <ChatThreadComposerAttach
-                    testID="chat-thread-composer-upload-pick"
-                    label="Attach image or paste screenshot"
-                    onPress={onAttach}
-                  />
-                ) : undefined
-              }
-              testID="chat-thread-composer"
-            />
-          </View>
+            overlays={{
+              request,
+              onKey,
+              onTerminal,
+              onInbox,
+              suggestions,
+              onPick: pick,
+              commandMatches,
+              onPickCommand: pickCommand,
+              settings,
+              onSetting,
+              uploading,
+              jumpShown,
+              onJumpToLatest: jumpToLatest,
+            }}
+          />
         ) : null
       }
     >
@@ -525,100 +449,5 @@ export function ChatThread({
         )
       }
     </ChatSurface>
-  );
-}
-
-/** Room under the skeleton for the composer floating over it, following its height. */
-function FooterSpace({ layout }: { readonly layout: ChatSurfaceLayout }) {
-  const { footerOverlap } = layout;
-  const style = useAnimatedStyle(() => ({ height: footerOverlap.value }));
-  return <Animated.View style={style} />;
-}
-
-function JumpToLatest({ onPress }: { readonly onPress: () => void }) {
-  return (
-    <Animated.View
-      entering={JUMP_IN}
-      exiting={JUMP_OUT}
-      pointerEvents="box-none"
-      className="absolute inset-x-0 items-center"
-      style={{ top: -JUMP_OFFSET }}
-    >
-      <GlassIconButton
-        name="chevron-down"
-        accessibilityLabel="Jump to latest"
-        onPress={onPress}
-        testID="chat-thread-jump"
-      />
-    </Animated.View>
-  );
-}
-
-function OlderPill() {
-  const colors = useThemeColors();
-  return (
-    <View className="absolute inset-x-0 top-[8px] items-center" pointerEvents="none">
-      <View
-        accessibilityRole="progressbar"
-        accessibilityLabel="Loading earlier messages"
-        className="h-[30px] flex-row items-center gap-[8px] overflow-hidden rounded-full border-[0.5px] border-line-glass px-[12px]"
-      >
-        <GlassBackdrop shape="capsule" />
-        <ActivityIndicator size="small" color={colors.fgMuted} />
-        <Text className="text-label text-fg-muted">Loading earlier messages</Text>
-      </View>
-    </View>
-  );
-}
-
-function StatusNotice({
-  status,
-  notice,
-  detail,
-  onRetry,
-  onTerminal,
-}: {
-  readonly status: ChatStatus;
-  readonly notice: (typeof NOTICES)[keyof typeof NOTICES];
-  readonly detail: string | undefined;
-  readonly onRetry: (() => void) | undefined;
-  readonly onTerminal: () => void;
-}) {
-  const colors = useThemeColors();
-  return (
-    <View
-      accessibilityRole="summary"
-      testID="chat-thread-status"
-      className="flex-1 items-center justify-center gap-[8px] px-[36px] pb-[24px]"
-    >
-      <View className="mb-[6px] h-[52px] w-[52px] items-center justify-center rounded-full bg-fill-faint">
-        <Icon
-          name={notice.icon}
-          size={22}
-          color={status === "error" ? colors.danger : colors.fgMuted}
-        />
-      </View>
-      <Text accessibilityRole="header" className="text-center text-title font-semibold text-fg">
-        {notice.title}
-      </Text>
-      <Text className="text-center text-body text-fg-muted">{detail ?? notice.detail}</Text>
-      {status !== "notStarted" && (
-        <View className="mt-[8px] flex-row gap-[8px]">
-          {status === "error" && onRetry && (
-            <Button variant="primary" size="large" onPress={onRetry} testID="chat-thread-retry">
-              Try again
-            </Button>
-          )}
-          <Button
-            variant="secondary"
-            size="large"
-            onPress={onTerminal}
-            testID="chat-thread-terminal"
-          >
-            Open in terminal
-          </Button>
-        </View>
-      )}
-    </View>
   );
 }

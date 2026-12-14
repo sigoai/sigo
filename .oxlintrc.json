@@ -105,6 +105,26 @@
   },
   "overrides": [
     {
+      "files": ["**/*.{ts,tsx,mts,cts}"],
+      // Generated TypeScript stays linted for other rules; its length is determined by its inputs.
+      "excludeFiles": [
+        "apps/mobile/src/platform/theme/*.generated.ts",
+        "contexts/notifications/src/email/templates.generated.ts"
+      ],
+      "rules": {
+        "eslint/max-lines": ["error", { "max": 400, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": [
+        "**/*.{test,spec}.{ts,tsx,mts,cts}",
+        "**/{test,tests,testing,__tests__,__fixtures__,__mocks__,e2e}/**/*.{ts,tsx,mts,cts}"
+      ],
+      "rules": {
+        "eslint/max-lines": ["error", { "max": 800, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
       // Server runtimes handle untrusted network, storage, and core replies directly; narrow with schemas instead of assertions.
       "files": [
         "apps/relay/src/**",

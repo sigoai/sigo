@@ -361,3 +361,13 @@ export function machineStatusText(
     }
   }
 }
+
+/** The current views included by a single layout subscription. */
+export function parseLayoutViews(input: unknown): Record<string, LayoutView> {
+  return Object.fromEntries(
+    Object.entries(z.record(z.string(), z.unknown()).parse(input)).map(([coreId, view]) => [
+      coreId,
+      parseLayoutView(view),
+    ]),
+  );
+}

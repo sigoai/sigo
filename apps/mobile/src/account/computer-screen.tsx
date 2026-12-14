@@ -24,6 +24,7 @@ import {
   useApprovalRequests,
   useComputerAccess,
   useComputerConnectionNotice,
+  type ComputerState,
 } from "./use-computer.ts";
 
 // Opens a computer: subscribes to the unified Environment projection stream via Relay (Trusted devices connect
@@ -65,21 +66,18 @@ export function ComputerScreen({
 }) {
   const connection = relayConnectionFor(service, environmentId);
   const [cancelling, setCancelling] = useState(false);
-  const { state, projection, banner, readAt, recoveries, reconnecting, retry } = useComputerAccess(
-    connection,
-    active,
-    networkEpoch,
-  );
+  const { state, projection, banner, readAt, recoveries, reconnecting, offlineSnapshotAt, retry } =
+    useComputerAccess(connection, active, networkEpoch);
   const requests = useApprovalRequests(
     connection,
     active && state.kind === "ready" && !reconnecting,
   );
 
   function cancel() {
-    if (cancelling) return;
+    if (cancelling || state.kind !== "waiting") return;
     setCancelling(true);
     // Leave even if cancel fails: the request expires naturally after 10 minutes and issues a new code next time.
-    cancelApproval(connection, AbortSignal.timeout(10_000))
+    cancelApproval(connection, AbortSignal.timeout(10_000), state.waiting.code)
       .catch(() => undefined)
       .then(onLeave, onLeave);
   }
@@ -115,11 +113,17 @@ export function ComputerScreen({
         </Callout>
       </SpacesScrollView>
     );
+  if (state.kind === "update-required")
+    return (
+      <SpacesScrollView className="bg-surface-grouped" contentContainerClassName="p-4">
+        <ComputerUpdateCallout action={state.action} testID="computer-update-required" />
+      </SpacesScrollView>
+    );
   if (state.kind === "failed")
     return (
       <SpacesScrollView className="bg-surface-grouped" contentContainerClassName="p-4">
         <Callout tone="destructive" alert action={retryAction} testID="computer-failed">
-          {state.message ?? "Could not reach this computer. Please try again."}
+          Computer offline. Check that it is on and connected to the internet.
         </Callout>
       </SpacesScrollView>
     );
@@ -140,12 +144,40 @@ export function ComputerScreen({
       projection={projection}
       banner={banner}
       recoveries={recoveries}
-      approvals={approvals}
+      approvals={
+        offlineSnapshotAt === undefined ? (
+          approvals
+        ) : (
+          <Callout tone="neutral" testID="computer-offline-snapshot">
+            Showing last known state. This snapshot is not live.
+          </Callout>
+        )
+      }
       active={active}
       terminalShowsConnection={terminalShowsConnection}
       retryConnection={retry}
       onOpenTerminal={onOpenTerminal}
     />
+  );
+}
+
+export function ComputerUpdateCallout({
+  action,
+  testID,
+}: {
+  action: Extract<ComputerState, { kind: "update-required" }>["action"];
+  testID: string;
+}) {
+  return action === "update_client" ? (
+    <Callout tone="warning" alert title="Update Sigo on this phone" testID={testID}>
+      Install the latest Sigo app and reopen this computer.
+    </Callout>
+  ) : (
+    <Callout tone="warning" alert title="Update this computer" testID={testID}>
+      On the computer, update Sigo Desktop. For a command-line installation, run sigo update and
+      restart the Computer service. If the service still runs the old version, install the latest
+      signed Sigo package locally and start the service again.
+    </Callout>
   );
 }
 

@@ -1,17 +1,12 @@
 import {
   AccessSessionView,
   DeviceTrustRevoked,
-  type AccessSessionViewRow,
+  type AccessSessionBinding,
 } from "@sigo/access/server";
-
-interface SessionWatch {
-  readonly session: string;
-  readonly deviceId: string;
-}
 
 export class AccessSessionWatches {
   readonly #view: AccessSessionView;
-  readonly #connections = new Map<AbortController, SessionWatch>();
+  readonly #connections = new Map<AbortController, string>();
   #unwatch: (() => void) | undefined;
   #retry: NodeJS.Timeout | undefined;
 
@@ -19,21 +14,25 @@ export class AccessSessionWatches {
     this.#view = new AccessSessionView(directory);
   }
 
-  #read(session: string): AccessSessionViewRow | undefined {
+  channelDeviceTrust(deviceId: string): "trusted" | "untrusted" | "reject" {
+    if (this.#view.revoked(deviceId)) return "reject";
+    return this.#view.trustedDevice(deviceId) ? "trusted" : "untrusted";
+  }
+
+  channelDeviceName(deviceId: string): string | null | undefined {
     try {
-      return this.#view.session(session);
+      return this.#view.trustedDevice(deviceId)?.name;
     } catch {
-      // A blocked read cannot admit a device or authorize input.
       return undefined;
     }
   }
 
-  hasSession(session: string): boolean {
-    return this.#read(session) !== undefined;
-  }
-
-  deviceName(session: string): string | null | undefined {
-    return this.#read(session)?.name;
+  channelDeviceEnrollment(deviceId: string): number | null | undefined {
+    try {
+      return this.#view.deviceEnrollment(deviceId);
+    } catch {
+      return undefined;
+    }
   }
 
   trustedDeviceIds(): string[] {
@@ -41,20 +40,17 @@ export class AccessSessionWatches {
   }
 
   onlineDevices(): ReadonlySet<string> {
-    return new Set([...this.#connections.values()].map(({ deviceId }) => deviceId));
+    return new Set(this.#connections.values());
   }
 
-  watch(session: string, controller: AbortController): () => void {
-    const row = this.#read(session);
-    if (!row) {
+  watch({ deviceId }: AccessSessionBinding, controller: AbortController): () => void {
+    if (this.channelDeviceName(deviceId) === undefined) {
       controller.abort();
       return () => undefined;
     }
-    this.#connections.set(controller, { session, deviceId: row.deviceId });
+    this.#connections.set(controller, deviceId);
     this.#unwatch ??= this.#view.watch(() => this.#recheck());
-    const expiry = setTimeout(() => controller.abort(), Math.max(0, row.expiresAt - Date.now()));
     return () => {
-      clearTimeout(expiry);
       this.#connections.delete(controller);
       if (this.#connections.size === 0) this.#stopWatching();
     };
@@ -62,23 +58,15 @@ export class AccessSessionWatches {
 
   revoke(deviceId: string): void {
     for (const [connection, active] of this.#connections) {
-      if (active.deviceId === deviceId) connection.abort(new DeviceTrustRevoked());
-    }
-  }
-
-  disconnect(session: string): void {
-    for (const [connection, active] of this.#connections) {
-      if (active.session === session) connection.abort();
+      if (active === deviceId) connection.abort(new DeviceTrustRevoked());
     }
   }
 
   #recheck(): void {
     try {
-      for (const [connection, active] of this.#connections) {
-        if (this.#view.session(active.session)?.deviceId === active.deviceId) continue;
-        connection.abort(
-          this.#view.revoked(active.deviceId) ? new DeviceTrustRevoked() : undefined,
-        );
+      for (const [connection, deviceId] of this.#connections) {
+        if (this.#view.trustedDevice(deviceId)) continue;
+        connection.abort(this.#view.revoked(deviceId) ? new DeviceTrustRevoked() : undefined);
       }
     } catch {
       // A rollback-journal reader can contend during commit. Retry the durable-state check.

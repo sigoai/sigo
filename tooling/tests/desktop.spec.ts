@@ -97,6 +97,7 @@ test("desktop discovers local core offline, edits layout and terminal, and resto
         "shortcuts",
         // Terminal data channel (ADR-0028, SIGO-289): needs a direct port or loopback address to Host daemon; data bypasses the main process.
         "terminalRecords",
+        "secureChannel",
         // Files channel and local-only OS file actions (ADR-0038, decision 0081, SIGO-431).
         "filesChannel",
         "files",

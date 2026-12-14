@@ -125,7 +125,13 @@ function writeFields(writer: Writer, record: TerminalRecord) {
       writer.str(reference.data.environmentId);
       writer.str(reference.data.coreId);
       writer.str(reference.data.address);
-      if (record.resume) {
+      if (record.initialGrid && record.resume) outOfRange("mount mode");
+      if (record.initialGrid) {
+        const { cols, rows } = record.initialGrid;
+        checkGrid(cols, rows);
+        writer.u16(cols);
+        writer.u16(rows);
+      } else if (record.resume) {
         const cursor = record.resume.cursor;
         writer.u8(cursor ? 1 : 0);
         if (cursor) writer.cursor(cursor.id, cursor.offset);
@@ -273,11 +279,13 @@ export function encodeTerminalRecord(record: TerminalRecord): Uint8Array<ArrayBu
     writer.u8(0x4a);
   else
     writer.u8(
-      record.kind === "mount" && record.resume
-        ? 0x0e
-        : record.kind === "take" && record.resume
-          ? 0x0f
-          : TYPE_CODES[record.kind],
+      record.kind === "mount" && record.initialGrid
+        ? 0x10
+        : record.kind === "mount" && record.resume
+          ? 0x0e
+          : record.kind === "take" && record.resume
+            ? 0x0f
+            : TYPE_CODES[record.kind],
     );
   writeFields(writer, record);
   return writer.finish();

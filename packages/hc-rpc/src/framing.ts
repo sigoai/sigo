@@ -1,5 +1,7 @@
 import type { Socket } from "node:net";
 
+import { z } from "zod";
+
 import { CoreProtocolError, CoreRpcError } from "./errors.ts";
 
 export const MAX_MESSAGE_BYTES: number = 4 * 1024 * 1024;
@@ -15,6 +17,7 @@ export const FRAME_KIND = {
   FACTS: 5,
   /** Terminal-generated answers to program queries; not counted as human activity. Use only when attach reported `automatic_input`. */
   AUTOMATIC_INPUT: 6,
+  SIZE_CONTROL: 7,
 } as const;
 
 export type FrameKind = (typeof FRAME_KIND)[keyof typeof FRAME_KIND];
@@ -68,6 +71,7 @@ export interface CoreHandshakeIdentity {
   id: string;
   name: string | null;
   framed: boolean;
+  sizeControl: boolean;
 }
 
 export function parseHandshakeResult(result: unknown): CoreHandshakeIdentity {
@@ -88,7 +92,23 @@ export function parseHandshakeResult(result: unknown): CoreHandshakeIdentity {
   const name =
     "name" in result.core && typeof result.core.name === "string" ? result.core.name : null;
   const framed = "framed" in result && result.framed === true;
-  return { id: result.core.id, name, framed };
+  const features = coreFeatures.safeParse("features" in result ? result.features : undefined);
+  if (!features.success) throw new CoreProtocolError("Invalid core features.");
+  return {
+    id: result.core.id,
+    name,
+    framed,
+    sizeControl: features.data?.includes("size_control") ?? false,
+  };
+}
+
+const coreFeatures = z.array(z.string()).optional();
+const sizeControlFlag = z.boolean().optional();
+
+export function parseSizeControlFlag(value: unknown): boolean {
+  const parsed = sizeControlFlag.safeParse(value);
+  if (!parsed.success) throw new CoreProtocolError("Invalid core size-control reply.");
+  return parsed.data === true;
 }
 
 export type JsonRpcIncoming =

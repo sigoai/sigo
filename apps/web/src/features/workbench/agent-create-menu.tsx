@@ -15,11 +15,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuShortcut,
 } from "../../ui/index.ts";
-import {
-  environmentKey,
-  workbenchProof,
-  type EnvironmentClient,
-} from "../environment/environment-api.ts";
+import { environmentKey, type EnvironmentClient } from "../environment/environment-api.ts";
 
 const names: Record<AgentPreset, string> = {
   claude: "Claude Code",
@@ -61,10 +57,10 @@ export function AgentCreateMenu({
       if (!client) throw new Error("Missing computer.");
       // Discovery checks each agent's version and sign-in, which takes longer than finding it.
       const deadline = AbortSignal.any([signal, AbortSignal.timeout(12_000)]);
-      const { proof, lease } = await workbenchProof(client, "layout-edit", deadline);
-      const reply = await lease.api
+
+      const reply = await client.api
         .post(AGENT_AVAILABILITY_PATH, {
-          json: { ...proof, coreId },
+          json: { coreId },
           signal: deadline,
         })
         .json();

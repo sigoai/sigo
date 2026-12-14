@@ -1,7 +1,13 @@
 import { useStore } from "@sigo/state/react";
 import type { TerminalReference } from "@sigo/terminals/contract";
+import { useMemo } from "react";
 
-import { conversationKey, type ConversationsClient, type ConversationState } from "../client.ts";
+import {
+  conversationKey,
+  type ConversationDisplayCache,
+  type ConversationsClient,
+  type ConversationState,
+} from "../client.ts";
 
 // React hook shared by Web, Desktop, and Mobile (ADR-0012, SIGO-490): zero JSX, zero DOM.
 
@@ -49,8 +55,25 @@ function storeFor(client: ConversationsClient, reference: TerminalReference): Co
 export function useConversation(
   client: ConversationsClient | undefined,
   reference: TerminalReference,
+  cache?: ConversationDisplayCache,
+  keepText = false,
 ): ConversationState {
-  return useStore(client ? storeFor(client, reference) : idleStore, (state) => state);
+  const { environmentId, coreId, address } = reference;
+  const store = useMemo(() => {
+    if (!client) return idleStore;
+    const target = { environmentId, coreId, address };
+    if (!cache) return storeFor(client, target);
+    return {
+      subscribe: (listener: () => void) =>
+        client.watch(target, listener, {
+          cache,
+          mode: keepText ? "text" : "metadata",
+        }),
+      getState: () => client.getState(target),
+      getInitialState: () => IDLE,
+    };
+  }, [address, cache, client, coreId, environmentId, keepText]);
+  return useStore(store, (state) => state);
 }
 
 export { mentionParts, sentImages } from "./chat-attachments.ts";
@@ -71,3 +94,4 @@ export {
 } from "./chat-status.ts";
 export { SETTING_CONFIRM_MS, useAgentSettings } from "./use-agent-settings.ts";
 export { SUGGESTION_READS_MS, useAgentSuggestion } from "./use-agent-suggestion.ts";
+export { useOfflineConversation } from "./use-offline-conversation.ts";

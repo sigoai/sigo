@@ -1,0 +1,164 @@
+import {
+  Maximize2,
+  Minimize2,
+  Move,
+  SquareSplitHorizontal,
+  SquareSplitVertical,
+  Type,
+  X,
+} from "lucide-react";
+
+import {
+  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuShortcut,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+} from "../../ui/index.ts";
+import { TERMINAL_FONT_SIZE } from "../settings/appearance.ts";
+import type { PaneMenuProps } from "./pane-menu.tsx";
+import { useShortcutConfiguration } from "./shortcuts.ts";
+import { commandTitle } from "./workbench-commands.ts";
+
+// Items shared by the pane `...` dropdown and the pane context menu (SIGO-461): rendered only while a menu is open.
+
+const PANE_FONT_SIZES = Array.from(
+  { length: TERMINAL_FONT_SIZE.max - TERMINAL_FONT_SIZE.min + 1 },
+  (_, index) => TERMINAL_FONT_SIZE.min + index,
+);
+
+export function PaneMenuItems({
+  expanded,
+  zoomDisabled,
+  onToggleExpand,
+  split,
+  resize,
+  font,
+  close,
+  end,
+  view,
+}: PaneMenuProps) {
+  const { labels } = useShortcutConfiguration();
+  const closeHint = labels("close-pane")[0];
+  const zoomHint = labels("toggle-pane-zoom")[0];
+  const splitRightHint = labels("split-right")[0];
+  const splitDownHint = labels("split-down")[0];
+  const increaseHint = labels("font-increase").join(" / ");
+  const decreaseHint = labels("font-decrease").join(" / ");
+  const resetHint = labels("font-reset").join(" / ");
+  return (
+    <>
+      {view && (
+        <>
+          <DropdownMenuRadioGroup
+            aria-label="View"
+            value={view.current}
+            onValueChange={(value) => view.onView(value === "chat" ? "chat" : "terminal")}
+          >
+            <DropdownMenuRadioItem value="terminal">Terminal</DropdownMenuRadioItem>
+            <DropdownMenuRadioItem value="chat" disabled={!view.chatAvailable}>
+              Chat
+              {!view.chatAvailable && <span className="text-fg-subtle"> ({view.reason})</span>}
+            </DropdownMenuRadioItem>
+          </DropdownMenuRadioGroup>
+          <DropdownMenuSeparator />
+        </>
+      )}
+      {split && (
+        <>
+          <DropdownMenuItem disabled={split.disabled} onSelect={() => split.onSplit("right")}>
+            <SquareSplitHorizontal aria-hidden="true" />
+            Split right
+            {splitRightHint && (
+              <DropdownMenuShortcut aria-hidden="true">{splitRightHint}</DropdownMenuShortcut>
+            )}
+          </DropdownMenuItem>
+          <DropdownMenuItem disabled={split.disabled} onSelect={() => split.onSplit("down")}>
+            <SquareSplitVertical aria-hidden="true" />
+            Split down
+            {splitDownHint && (
+              <DropdownMenuShortcut aria-hidden="true">{splitDownHint}</DropdownMenuShortcut>
+            )}
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+        </>
+      )}
+      <DropdownMenuItem disabled={zoomDisabled} onSelect={onToggleExpand}>
+        {expanded ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
+        {expanded ? "Restore split" : "Zoom pane"}
+        {zoomHint && <DropdownMenuShortcut aria-hidden="true">{zoomHint}</DropdownMenuShortcut>}
+      </DropdownMenuItem>
+      {resize && (
+        <DropdownMenuItem disabled={resize.disabled} onSelect={resize.onStart}>
+          <Move aria-hidden="true" />
+          Resize pane
+        </DropdownMenuItem>
+      )}
+      {font && (
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger>
+            <Type aria-hidden="true" />
+            Font size
+          </DropdownMenuSubTrigger>
+          <DropdownMenuSubContent>
+            <DropdownMenuRadioGroup
+              aria-label="Terminal font size"
+              value={String(font.size ?? font.defaultSize)}
+            >
+              {PANE_FONT_SIZES.map((size) => (
+                <DropdownMenuRadioItem
+                  key={size}
+                  value={String(size)}
+                  onSelect={() => font.change(size)}
+                >
+                  {size} px
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              disabled={font.size === undefined}
+              onSelect={() => font.change(undefined)}
+            >
+              Follow appearance ({font.defaultSize} px)
+              {resetHint && (
+                <DropdownMenuShortcut aria-hidden="true">{resetHint}</DropdownMenuShortcut>
+              )}
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={!font.canIncrease} onSelect={font.increase}>
+              {commandTitle("font-increase")}
+              {increaseHint && (
+                <DropdownMenuShortcut aria-hidden="true">{increaseHint}</DropdownMenuShortcut>
+              )}
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={!font.canDecrease} onSelect={font.decrease}>
+              {commandTitle("font-decrease")}
+              {decreaseHint && (
+                <DropdownMenuShortcut aria-hidden="true">{decreaseHint}</DropdownMenuShortcut>
+              )}
+            </DropdownMenuItem>
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+      )}
+      {close && (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem disabled={close.disabled} onSelect={close.onClose}>
+            <X aria-hidden="true" />
+            Close pane <span className="text-fg-subtle">(keep running)</span>
+            {closeHint && <DropdownMenuShortcut>{closeHint}</DropdownMenuShortcut>}
+          </DropdownMenuItem>
+          {end && (
+            <DropdownMenuItem variant="destructive" disabled={end.disabled} onSelect={end.onEnd}>
+              <X aria-hidden="true" />
+              End terminal
+            </DropdownMenuItem>
+          )}
+        </>
+      )}
+    </>
+  );
+}

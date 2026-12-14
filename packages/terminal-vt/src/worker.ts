@@ -1,15 +1,24 @@
 // Parser worker: hosts multiple terminals in one wasm instance, feeds bytes, captures screens into each terminal's SAB, and forwards events (ADR-0028).
 // Platform-independent: browser Worker and Node worker_threads both connect via WorkerScope.
-import { INFO, PLACEMENT, PLACEMENT_WORDS, modeBit } from "./layout.ts";
+import { INFO, modeBit } from "./layout.ts";
 import { parseToWorker, type FromWorker, type ToWorker } from "./protocol.ts";
 import { ScreenWriter } from "./screen.ts";
+import { createVtRuntime, WRITE_SLICE_BYTES, type VtRuntime } from "./vt.ts";
+import { postEvents, reply, sendImages, stamp } from "./worker-messages.ts";
 import {
-  createVtRuntime,
-  WRITE_SLICE_BYTES,
-  type ScreenStamp,
-  type VtRuntime,
-  type VtTerminal,
-} from "./vt.ts";
+  DEFERRED_CAPTURE_MAX_MS,
+  capacity,
+  compactCapacity,
+  initialCapacity,
+  placedImages,
+  type Mounted,
+} from "./worker-mount.ts";
+
+export {
+  DEFERRED_CAPTURE_MAX_MS,
+  SCREEN_COMPACT_FLOOR_CELLS,
+  SCREEN_SHRINK_RATIO,
+} from "./worker-mount.ts";
 
 /** Worker-side messaging endpoint. */
 export interface WorkerScope {
@@ -31,91 +40,6 @@ export const PUBLISH_INTERVAL_MS = 8;
 const PUMP_MAX_SLICES_PER_TURN = 4;
 /** Time budget (ms) per pump turn for consecutive slice feeding before yielding to the event loop. */
 const PUMP_SLICE_BUDGET_MS = 2;
-
-interface Mounted {
-  readonly vt: VtTerminal;
-  screen: ScreenWriter;
-  readonly queue: Uint8Array[];
-  queued: number;
-  /** Diagnostics only: marks waiting for their bytes to be parsed, then for a frame to be published. */
-  traceWrites?: { id: number; remaining: number }[] | undefined;
-  traces?: number[] | undefined;
-  dirty: boolean;
-  /** Timestamp when synchronized output began; undefined when inactive. */
-  heldSince: number | undefined;
-  /** Dirty rows were consumed during synchronized output; requires a full screen publish once released. */
-  needsFull: boolean;
-  /** Timestamp of the last publish (`clock.now()`); coalescing interval is measured from here. */
-  publishedAt: number;
-  /** Kitty images whose pixels were sent, by image id -> generation; pruned to the placed set on every publish (SIGO-304). */
-  readonly images: Map<number, number>;
-  /**
-   * No output fed yet. A blank grid larger than the hinted SAB (the unheld 200x120 before Presize) is not published, so the
-   * SAB only grows once real output needs the larger grid (ADR-0049 decision 4).
-   */
-  pristine: boolean;
-  /**
-   * Hidden mount not yet at its pane's grid (the core's unheld 200x120 before Presize): captures wait for the first resize, an
-   * explicit `capture`, or {@link DEFERRED_CAPTURE_MAX_MS}. A capture at that grid leaves about 2.5 MiB of wasm pages per terminal
-   * that wasm memory never returns (SIGO-524 follow-up M1). Bytes are still parsed and events still flow.
-   */
-  deferred: ReturnType<typeof setTimeout> | undefined;
-}
-
-/** Longest a hidden mount's capture is deferred when neither Presize nor showing the pane releases it. */
-export const DEFERRED_CAPTURE_MAX_MS = 30_000;
-
-/** Image id -> generation referenced by packed placements. */
-function placedImages(placements: Uint32Array): Map<number, number> {
-  const placed = new Map<number, number>();
-  for (let base = 0; base + PLACEMENT_WORDS <= placements.length; base += PLACEMENT_WORDS)
-    placed.set(
-      placements[base + PLACEMENT.image] ?? 0,
-      placements[base + PLACEMENT.generation] ?? 0,
-    );
-  return placed;
-}
-
-/** Pad screen buffer capacity relative to grid size so small window resizes avoid reallocating the SAB. */
-function capacity(value: number): number {
-  return Math.ceil((value * 5) / 4 / 8) * 8;
-}
-
-/** A shrink to a grid covering less than this share of the SAB's cell capacity reallocates a compact SAB (ADR-0049 decision 4). */
-export const SCREEN_SHRINK_RATIO = 0.5;
-/** SABs at or below this cell capacity are already compact and never shrink further. */
-export const SCREEN_COMPACT_FLOOR_CELLS: number = 80 * 24;
-
-/**
- * First SAB capacity: hinted mounts get exactly the layout-predicted grid, even when the mount grid is the larger unheld
- * 200x120 (a later publish grows the SAB if output arrives before Presize); unhinted mounts pad the grid.
- */
-function initialCapacity(
-  cols: number,
-  rows: number,
-  hint: { readonly cols: number; readonly rows: number } | undefined,
-): readonly [number, number] {
-  if (!hint) return [capacity(cols), capacity(rows)];
-  return [hint.cols, hint.rows];
-}
-
-/**
- * Compact capacity for a grid that fits `screen`, or undefined when the SAB should stay: the grid must cover less than
- * {@link SCREEN_SHRINK_RATIO} of a capacity above the floor, and the padded compact capacity must actually be smaller
- * (padding small grids to multiples of 8 can leave them under half of their own fresh capacity).
- */
-function compactCapacity(
-  screen: ScreenWriter,
-  cols: number,
-  rows: number,
-): readonly [number, number] | undefined {
-  const cells = screen.capCols * screen.capRows;
-  if (cells <= SCREEN_COMPACT_FLOOR_CELLS || cols * rows >= cells * SCREEN_SHRINK_RATIO)
-    return undefined;
-  const compactCols = Math.min(capacity(cols), screen.capCols);
-  const compactRows = Math.min(capacity(rows), screen.capRows);
-  return compactCols * compactRows < cells ? [compactCols, compactRows] : undefined;
-}
 
 /** Clock used for coalescing intervals; tests inject a fake clock so interval expiry is deterministic rather than wall-clock timed. */
 export interface PublishClock {
@@ -173,7 +97,7 @@ export function startVtWorker(scope: WorkerScope, clock: PublishClock = performa
     entry.dirty = false;
     if (entry.deferred) {
       entry.needsFull = true;
-      postEvents(id, entry);
+      postEvents(post, id, entry);
       return;
     }
     const frame = entry.vt.capture(force || entry.needsFull);
@@ -214,16 +138,8 @@ export function startVtWorker(scope: WorkerScope, clock: PublishClock = performa
       post({ t: "tracedFrame", id, frame: published, traces: entry.traces });
       entry.traces = undefined;
     }
-    sendImages(id, entry, placed, published);
-    postEvents(id, entry, events);
-  }
-
-  function postEvents(id: string, entry: Mounted, events = entry.vt.takeEvents()) {
-    for (const event of events) {
-      if (event.kind === "bell") post({ t: "bell", id });
-      else if (event.kind === "title") post({ t: "title", id, title: event.title });
-      else post({ t: "clipboard", id, target: event.target, text: event.text });
-    }
+    sendImages(post, id, entry, placed, published);
+    postEvents(post, id, entry, events);
   }
 
   /** End a deferred capture: publish the whole screen at the current grid. */
@@ -233,32 +149,6 @@ export function startVtWorker(scope: WorkerScope, clock: PublishClock = performa
     entry.deferred = undefined;
     entry.dirty = true;
     publish(id, entry, true);
-  }
-
-  /** Send pixels for placed images the reader does not have yet; forget images no longer placed so a later placement resends them. */
-  function sendImages(id: string, entry: Mounted, placed: Map<number, number>, frame: number) {
-    for (const image of entry.images.keys()) if (!placed.has(image)) entry.images.delete(image);
-    for (const [image, generation] of placed) {
-      if (entry.images.get(image) === generation) continue;
-      const pixels = entry.vt.image(image);
-      if (!pixels || pixels.width === 0 || pixels.height === 0) continue;
-      entry.images.set(image, pixels.generation);
-      post(
-        {
-          t: "image",
-          id,
-          image,
-          generation: pixels.generation,
-          frame,
-          width: pixels.width,
-          height: pixels.height,
-          imageWidth: pixels.imageWidth,
-          imageHeight: pixels.imageHeight,
-          rgba: pixels.rgba,
-        },
-        [pixels.rgba.buffer],
-      );
-    }
   }
 
   /** Publish when the focused terminal drains or the publish interval has elapsed; coalesce unfocused continuous output across the interval. */
@@ -357,36 +247,6 @@ export function startVtWorker(scope: WorkerScope, clock: PublishClock = performa
     if (pending) schedule();
     else if (due !== Number.POSITIVE_INFINITY) scheduleDeferred(due);
     if (flushing) for (const req of flushes.splice(0)) post({ t: "reply", req, value: null });
-  }
-
-  function reply(req: number, run: () => unknown) {
-    try {
-      const value = run();
-      const transfer =
-        typeof value === "object" &&
-        value !== null &&
-        "cells" in value &&
-        value.cells instanceof Uint32Array
-          ? [
-              value.cells.buffer,
-              ...("extras" in value && value.extras instanceof Uint32Array
-                ? [value.extras.buffer]
-                : []),
-            ]
-          : [];
-      post({ t: "reply", req, value }, transfer);
-    } catch (error) {
-      post({ t: "failed", req, reason: error instanceof Error ? error.message : String(error) });
-    }
-  }
-
-  /** SAB frame corresponding to the result; marked held when synchronized output holds publishing (dirty rows consumed before full redraw) so SAB lags behind terminal state. */
-  function stamp(entry: Mounted): ScreenStamp {
-    return {
-      frame: entry.screen.frame,
-      scrollback: entry.screen.scrollback,
-      held: entry.needsFull,
-    };
   }
 
   function mounted(id: string): Mounted {
@@ -501,7 +361,7 @@ export function startVtWorker(scope: WorkerScope, clock: PublishClock = performa
         terminals.get(message.id)?.vt.setScrollback(message.lines, message.maxBytes);
         return;
       case "history":
-        return reply(message.req, () => {
+        return reply(post, message.req, () => {
           const entry = mounted(message.id);
           release(message.id, entry);
           // Feed and publish previously delivered bytes first: reading history consumes terminal dirty flags, and results must align with the same SAB frame.
@@ -510,7 +370,7 @@ export function startVtWorker(scope: WorkerScope, clock: PublishClock = performa
           return { ...entry.vt.history(message.start, message.count), ...stamp(entry) };
         });
       case "search":
-        return reply(message.req, () => {
+        return reply(post, message.req, () => {
           const entry = mounted(message.id);
           release(message.id, entry);
           // Matches cover all previously delivered bytes; coordinates reflect current terminal state, so publish first for the caller to align with the same frame (SIGO-287).
@@ -529,7 +389,7 @@ export function startVtWorker(scope: WorkerScope, clock: PublishClock = performa
         schedule();
         return;
       case "stats":
-        return reply(message.req, () => ({
+        return reply(post, message.req, () => ({
           memoryBytes: runtime?.memoryBytes ?? 0,
           terminals: terminals.size,
         }));

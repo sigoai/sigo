@@ -1,0 +1,250 @@
+import { z } from "zod";
+
+import { workspaceColorSchema } from "../domain/workspace-color.ts";
+import { accountIdSchema, workspaceIdSchema, workspaceInviteRoleSchema } from "./foundation.ts";
+
+// The account-level Workspace Inbox: actionable rows that need a person (invitation, Access request,
+// ownership transfer) and informational notifications that clear when read (ADR-0052).
+
+/** Minimal Workspace identity carried by account-level Inbox items and informational notifications. */
+export const workspaceInboxWorkspaceSchema: z.ZodObject<{
+  id: z.ZodString;
+  name: z.ZodString;
+  color: typeof workspaceColorSchema;
+}> = z.object({
+  id: workspaceIdSchema,
+  name: z.string(),
+  color: workspaceColorSchema,
+});
+export type WorkspaceInboxWorkspace = z.infer<typeof workspaceInboxWorkspaceSchema>;
+
+/**
+ * Pending email invitation surfaced in the invitee's Inbox `Needs you` group when their verified email matches
+ * (ADR-0052, SIGO-586). Derived live from `workspace_invitations`; resolves on every device once accepted or declined.
+ */
+export const workspaceInboxInvitationItemSchema: z.ZodObject<{
+  kind: z.ZodLiteral<"invitation">;
+  id: z.ZodString;
+  workspace: typeof workspaceInboxWorkspaceSchema;
+  inviterName: z.ZodString;
+  role: typeof workspaceInviteRoleSchema;
+  canJoin: z.ZodBoolean;
+  createdAt: z.ZodNumber;
+  expiresAt: z.ZodNumber;
+}> = z.object({
+  kind: z.literal("invitation"),
+  id: workspaceIdSchema,
+  workspace: workspaceInboxWorkspaceSchema,
+  inviterName: z.string(),
+  role: workspaceInviteRoleSchema,
+  canJoin: z.boolean(),
+  createdAt: z.number().int(),
+  expiresAt: z.number().int(),
+});
+export type WorkspaceInboxInvitationItem = z.infer<typeof workspaceInboxInvitationItemSchema>;
+
+/**
+ * Pending non-member Access request surfaced in Inbox `Needs you` for every member who can invite
+ * (Owner always; Member while `Members can invite` is on; never Guests). Derived live from `workspace_access_requests`.
+ */
+export const workspaceInboxAccessRequestItemSchema: z.ZodObject<{
+  kind: z.ZodLiteral<"access_request">;
+  id: z.ZodString;
+  workspace: typeof workspaceInboxWorkspaceSchema;
+  requester: z.ZodObject<{
+    accountId: z.ZodString;
+    name: z.ZodString;
+    email: z.ZodString;
+  }>;
+  message: z.ZodNullable<z.ZodString>;
+  createdAt: z.ZodNumber;
+}> = z.object({
+  kind: z.literal("access_request"),
+  id: workspaceIdSchema,
+  workspace: workspaceInboxWorkspaceSchema,
+  requester: z.object({
+    accountId: accountIdSchema,
+    name: z.string(),
+    email: z.string(),
+  }),
+  message: z.string().nullable(),
+  createdAt: z.number().int(),
+});
+export type WorkspaceInboxAccessRequestItem = z.infer<typeof workspaceInboxAccessRequestItemSchema>;
+
+/**
+ * Pending ownership transfer surfaced in the designated Member's Inbox `Needs you` group (ADR-0046, ADR-0052).
+ * Derived live from `workspace_ownership_transfers`; resolves across every device once accepted, declined, or canceled.
+ */
+export const workspaceInboxOwnershipTransferItemSchema: z.ZodObject<{
+  kind: z.ZodLiteral<"ownership_transfer">;
+  id: z.ZodString;
+  workspace: typeof workspaceInboxWorkspaceSchema;
+  fromName: z.ZodString;
+  canOwn: z.ZodBoolean;
+  ownedWorkspaceCount: z.ZodNumber;
+  createdAt: z.ZodNumber;
+}> = z.object({
+  kind: z.literal("ownership_transfer"),
+  id: workspaceIdSchema,
+  workspace: workspaceInboxWorkspaceSchema,
+  fromName: z.string(),
+  canOwn: z.boolean(),
+  ownedWorkspaceCount: z.number().int().min(0),
+  createdAt: z.number().int(),
+});
+export type WorkspaceInboxOwnershipTransferItem = z.infer<
+  typeof workspaceInboxOwnershipTransferItemSchema
+>;
+
+/** Actionable Workspace items in the account-level Inbox `Needs you` group (ADR-0052). */
+export const workspaceInboxItemSchema: z.ZodDiscriminatedUnion<
+  [
+    typeof workspaceInboxInvitationItemSchema,
+    typeof workspaceInboxAccessRequestItemSchema,
+    typeof workspaceInboxOwnershipTransferItemSchema,
+  ]
+> = z.discriminatedUnion("kind", [
+  workspaceInboxInvitationItemSchema,
+  workspaceInboxAccessRequestItemSchema,
+  workspaceInboxOwnershipTransferItemSchema,
+]);
+export type WorkspaceInboxItem = z.infer<typeof workspaceInboxItemSchema>;
+
+export const invitationAcceptedNotificationSchema: z.ZodObject<{
+  id: z.ZodString;
+  kind: z.ZodLiteral<"invitation_accepted">;
+  workspace: typeof workspaceInboxWorkspaceSchema;
+  actorName: z.ZodString;
+  createdAt: z.ZodNumber;
+}> = z.object({
+  id: workspaceIdSchema,
+  kind: z.literal("invitation_accepted"),
+  workspace: workspaceInboxWorkspaceSchema,
+  actorName: z.string(),
+  createdAt: z.number().int(),
+});
+export type InvitationAcceptedNotification = z.infer<typeof invitationAcceptedNotificationSchema>;
+
+export const removedFromWorkspaceNotificationSchema: z.ZodObject<{
+  id: z.ZodString;
+  kind: z.ZodLiteral<"removed_from_workspace">;
+  workspace: typeof workspaceInboxWorkspaceSchema;
+  createdAt: z.ZodNumber;
+}> = z.object({
+  id: workspaceIdSchema,
+  kind: z.literal("removed_from_workspace"),
+  workspace: workspaceInboxWorkspaceSchema,
+  createdAt: z.number().int(),
+});
+export type RemovedFromWorkspaceNotification = z.infer<
+  typeof removedFromWorkspaceNotificationSchema
+>;
+
+export const accessRequestApprovedNotificationSchema: z.ZodObject<{
+  id: z.ZodString;
+  kind: z.ZodLiteral<"access_request_approved">;
+  workspace: typeof workspaceInboxWorkspaceSchema;
+  actorName: z.ZodString;
+  createdAt: z.ZodNumber;
+}> = z.object({
+  id: workspaceIdSchema,
+  kind: z.literal("access_request_approved"),
+  workspace: workspaceInboxWorkspaceSchema,
+  actorName: z.string(),
+  createdAt: z.number().int(),
+});
+export type AccessRequestApprovedNotification = z.infer<
+  typeof accessRequestApprovedNotificationSchema
+>;
+
+export const accessRequestDeclinedNotificationSchema: z.ZodObject<{
+  id: z.ZodString;
+  kind: z.ZodLiteral<"access_request_declined">;
+  workspace: typeof workspaceInboxWorkspaceSchema;
+  actorName: z.ZodString;
+  createdAt: z.ZodNumber;
+}> = z.object({
+  id: workspaceIdSchema,
+  kind: z.literal("access_request_declined"),
+  workspace: workspaceInboxWorkspaceSchema,
+  actorName: z.string(),
+  createdAt: z.number().int(),
+});
+export type AccessRequestDeclinedNotification = z.infer<
+  typeof accessRequestDeclinedNotificationSchema
+>;
+
+export const transferAcceptedNotificationSchema: z.ZodObject<{
+  id: z.ZodString;
+  kind: z.ZodLiteral<"transfer_accepted">;
+  workspace: typeof workspaceInboxWorkspaceSchema;
+  actorName: z.ZodString;
+  createdAt: z.ZodNumber;
+}> = z.object({
+  id: workspaceIdSchema,
+  kind: z.literal("transfer_accepted"),
+  workspace: workspaceInboxWorkspaceSchema,
+  actorName: z.string(),
+  createdAt: z.number().int(),
+});
+export type TransferAcceptedNotification = z.infer<typeof transferAcceptedNotificationSchema>;
+
+export const transferDeclinedNotificationSchema: z.ZodObject<{
+  id: z.ZodString;
+  kind: z.ZodLiteral<"transfer_declined">;
+  workspace: typeof workspaceInboxWorkspaceSchema;
+  actorName: z.ZodString;
+  createdAt: z.ZodNumber;
+}> = z.object({
+  id: workspaceIdSchema,
+  kind: z.literal("transfer_declined"),
+  workspace: workspaceInboxWorkspaceSchema,
+  actorName: z.string(),
+  createdAt: z.number().int(),
+});
+export type TransferDeclinedNotification = z.infer<typeof transferDeclinedNotificationSchema>;
+
+/** Unread account-level informational notifications shown in Inbox `Done` and cleared when read (ADR-0052). */
+export const accountNotificationSchema: z.ZodDiscriminatedUnion<
+  [
+    typeof invitationAcceptedNotificationSchema,
+    typeof removedFromWorkspaceNotificationSchema,
+    typeof accessRequestApprovedNotificationSchema,
+    typeof accessRequestDeclinedNotificationSchema,
+    typeof transferAcceptedNotificationSchema,
+    typeof transferDeclinedNotificationSchema,
+  ]
+> = z.discriminatedUnion("kind", [
+  invitationAcceptedNotificationSchema,
+  removedFromWorkspaceNotificationSchema,
+  accessRequestApprovedNotificationSchema,
+  accessRequestDeclinedNotificationSchema,
+  transferAcceptedNotificationSchema,
+  transferDeclinedNotificationSchema,
+]);
+export type AccountNotification = z.infer<typeof accountNotificationSchema>;
+
+export const workspaceInboxOutputSchema: z.ZodObject<{
+  items: z.ZodArray<typeof workspaceInboxItemSchema>;
+  notifications: z.ZodArray<typeof accountNotificationSchema>;
+}> = z.object({
+  items: z.array(workspaceInboxItemSchema),
+  notifications: z.array(accountNotificationSchema),
+});
+export type WorkspaceInboxOutput = z.infer<typeof workspaceInboxOutputSchema>;
+
+export const markNotificationReadInputSchema: z.ZodObject<{ notificationId: z.ZodString }> =
+  z.object({
+    notificationId: workspaceIdSchema,
+  });
+export type MarkNotificationReadInput = z.infer<typeof markNotificationReadInputSchema>;
+
+export const markNotificationReadOutputSchema: z.ZodObject<{
+  id: z.ZodString;
+  readAt: z.ZodNumber;
+}> = z.object({
+  id: workspaceIdSchema,
+  readAt: z.number().int(),
+});
+export type MarkNotificationReadOutput = z.infer<typeof markNotificationReadOutputSchema>;

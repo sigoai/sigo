@@ -6,7 +6,7 @@ import {
   type DeviceLabel,
   type TicketStatus,
 } from "../contract.ts";
-import { createSession, digest, newToken, transaction } from "./access-database.ts";
+import { digest, newToken, transaction } from "./access-database.ts";
 
 // AddDeviceTicket ("Add phone" QR code): issued locally by the environment; scanning devices redeem it to become confirmed trusted devices.
 
@@ -37,14 +37,14 @@ export class AddDeviceTickets {
   /**
    * Redeems a ticket (equivalent to approval): in a single transaction, consumes the ticket,
    * registers the device as a confirmed trusted device (or marks an already-trusted device as confirmed),
-   * withdraws any pending approval requests for it, and creates an AccessSession.
+   * and withdraws any pending approval requests for it.
    * Returns "invalid" if the ticket is missing, already redeemed, or expired; returns "revoked" if the device was revoked locally without consuming the ticket.
    */
   redeem(
     ticket: string,
     deviceId: string,
     label: DeviceLabel | undefined,
-  ): { session: string } | "invalid" | "revoked" {
+  ): "trusted" | "invalid" | "revoked" {
     return transaction(this.#db, () => {
       const now = Date.now();
       if (
@@ -70,9 +70,7 @@ export class AddDeviceTickets {
       this.#db
         .prepare("DELETE FROM pending_approvals WHERE device_id = ? AND denied_at IS NULL")
         .run(deviceId);
-      const session = createSession(this.#db, deviceId);
-      if (!session) throw new Error("Could not create an access session.");
-      return { session };
+      return "trusted";
     });
   }
 

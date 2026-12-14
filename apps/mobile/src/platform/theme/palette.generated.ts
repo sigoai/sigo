@@ -73,6 +73,11 @@ export interface GeneratedThemePalette {
   readonly labelTeal: string;
   readonly labelBlue: string;
   readonly labelViolet: string;
+  readonly linePresence1: string;
+  readonly linePresence2: string;
+  readonly linePresence3: string;
+  readonly linePresence4: string;
+  readonly fgOnPresence: string;
   readonly lineWell: string;
   readonly lineWellFocus: string;
   readonly lineControl: string;
@@ -185,6 +190,11 @@ export const generatedPalettes: {
       labelTeal: "#2DD4BF",
       labelBlue: "#60A5FA",
       labelViolet: "#A78BFA",
+      linePresence1: "#C084FC",
+      linePresence2: "#2DD4BF",
+      linePresence3: "#F472B6",
+      linePresence4: "#38BDF8",
+      fgOnPresence: "#0B0B0D",
       lineWell: "rgba(255,255,255,0.11)",
       lineWellFocus: "rgba(255,255,255,0.26)",
       lineControl: "rgba(255,255,255,0.32)",
@@ -289,6 +299,11 @@ export const generatedPalettes: {
       labelTeal: "#0F766E",
       labelBlue: "#2563EB",
       labelViolet: "#7C3AED",
+      linePresence1: "#7E22CE",
+      linePresence2: "#0F766E",
+      linePresence3: "#BE185D",
+      linePresence4: "#0369A1",
+      fgOnPresence: "#FFFFFF",
       lineWell: "rgba(0,0,0,0.11)",
       lineWellFocus: "rgba(0,0,0,0.26)",
       lineControl: "rgba(0,0,0,0.3)",
@@ -389,6 +404,11 @@ export const generatedPalettes: {
       labelTeal: "#2DD4BF",
       labelBlue: "#60A5FA",
       labelViolet: "#A78BFA",
+      linePresence1: "#C084FC",
+      linePresence2: "#2DD4BF",
+      linePresence3: "#F472B6",
+      linePresence4: "#38BDF8",
+      fgOnPresence: "#0B0B0D",
       lineWell: "rgba(227,226,233,0.11)",
       lineWellFocus: "rgba(227,226,233,0.26)",
       lineControl: "rgba(227,226,233,0.32)",
@@ -487,6 +507,11 @@ export const generatedPalettes: {
       labelTeal: "#0F766E",
       labelBlue: "#2563EB",
       labelViolet: "#7C3AED",
+      linePresence1: "#7E22CE",
+      linePresence2: "#0F766E",
+      linePresence3: "#BE185D",
+      linePresence4: "#0369A1",
+      fgOnPresence: "#FFFFFF",
       lineWell: "rgba(26,27,33,0.11)",
       lineWellFocus: "rgba(26,27,33,0.26)",
       lineControl: "rgba(26,27,33,0.3)",
@@ -598,6 +623,11 @@ export const generatedThemeClassTokens = [
   { token: "label-teal", key: "labelTeal", channels: true },
   { token: "label-blue", key: "labelBlue", channels: true },
   { token: "label-violet", key: "labelViolet", channels: true },
+  { token: "line-presence-1", key: "linePresence1", channels: true },
+  { token: "line-presence-2", key: "linePresence2", channels: true },
+  { token: "line-presence-3", key: "linePresence3", channels: true },
+  { token: "line-presence-4", key: "linePresence4", channels: true },
+  { token: "fg-on-presence", key: "fgOnPresence", channels: true },
   { token: "line-well", key: "lineWell", channels: false },
   { token: "line-well-focus", key: "lineWellFocus", channels: false },
   { token: "line-control", key: "lineControl", channels: false },

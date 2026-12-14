@@ -9,11 +9,11 @@ import {
 } from "../../contexts/terminals/src/contract.ts";
 import { layoutRpc, startCore } from "./core-fixture.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
+import type { TestEnvironmentChannel } from "./environment-client.ts";
 import {
   createDevice,
   environmentRequest,
   proveDevice,
-  randomToken,
   type EnvironmentTarget,
   type TestDevice,
 } from "./environment-client.ts";
@@ -29,7 +29,11 @@ import { openDeviceRecords } from "./records-channel.ts";
 test.setTimeout(120_000);
 
 /** Find the core containing probe t7 from the environment's terminal directory (real core ID is not its name). */
-async function probeCore(target: EnvironmentTarget, device: TestDevice, session: string) {
+async function probeCore(
+  target: EnvironmentTarget,
+  device: TestDevice,
+  session: TestEnvironmentChannel,
+) {
   let coreId: string | undefined;
   await expect(async () => {
     const proof = await proveDevice(target, device, "directory", session);
@@ -48,7 +52,7 @@ async function probeCore(target: EnvironmentTarget, device: TestDevice, session:
 async function observe(
   target: EnvironmentTarget,
   device: TestDevice,
-  session: string,
+  session: TestEnvironmentChannel,
   coreId: string,
 ) {
   const reference = { environmentId: target.environmentId, coreId, address: "t7" };
@@ -100,26 +104,12 @@ test("受信设备在控制记录里看到别的受信设备在看，关掉后�
       expect(b.state.control?.viewers).toEqual([{ kind: "device", name: "Ada 的 iPhone" }]);
       expect(b2.state.control?.viewers).toEqual([{ kind: "device", name: "Ada 的 iPhone" }]);
 
-      // Untrusted device has no session: cannot even obtain an observe challenge, and self-signed proof cannot open the data channel.
-      const challenged = await environmentRequest(target, "/api/challenge", { purpose: "observe" });
+      // Admission proves the account. A separate device key still needs trust to observe.
+      const challenged = await environmentRequest(target, "/api/devices", {});
       expect(challenged.status).toBe(401);
-      const refused = await openDeviceRecords(
-        target,
-        stranger,
-        null,
-        await stranger.prove("observe", randomToken()),
-      );
-      expect(refused.status).not.toBe(200);
+      const refused = await openDeviceRecords(target, stranger, null);
+      expect(refused.status).toBe(401);
       expect(refused.channel).toBeUndefined();
-      // Borrowing a trusted device's session and signing with its own key: proof mismatch is also rejected.
-      const borrowed = await openDeviceRecords(
-        target,
-        stranger,
-        phoneSession,
-        await proveDevice(target, stranger, "observe", phoneSession),
-      );
-      expect(borrowed.status).not.toBe(200);
-      expect(borrowed.channel).toBeUndefined();
       // Rejected requests do not enter the presence projection. Ordering barrier: open another trusted stream (iPad) after the rejected ones;
       // control events arrive in order on the phone stream, so by the time the phone sees iPad, any mutation from rejected requests would already have been delivered.
       const c = await observe(target, tablet, tabletSession, coreId);
@@ -273,7 +263,7 @@ test("桌面：渲染进程离开终端页后释放挂载，手机看到的在�
     app = await launchDesktop(root, linked.site.service.origin);
     const target = linked.target;
     await expect(async () => {
-      const reply = await environmentRequest(target, "/api/challenge", { purpose: "connect" });
+      const reply = await environmentRequest(target, "/api/approval", {});
       expect(reply.status).toBe(200);
     }).toPass({ timeout: 30_000 });
 

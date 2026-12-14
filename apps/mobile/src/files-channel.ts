@@ -4,10 +4,9 @@ import type { EnvironmentConnection } from "./environment/connection.ts";
 import { openObserveTransport } from "./observe-transport.ts";
 import { clearMobileEnvironment } from "./security/access-scopes.ts";
 
-// Files on the phone, for Chat's `@` picker (SIGO-501): one multiplexed Files channel per computer connection, through
-// the Relay tunnel like Chat.
+// The Chat file picker uses a multiplexed Files stream on the Computer's Secure channel.
 
-const clients = new Map<EnvironmentConnection, FilesChannelClient>();
+const clients = new WeakMap<EnvironmentConnection, FilesChannelClient>();
 
 /** The Files channel client for a computer connection; it connects on its first request. */
 export function filesClientFor(environment: EnvironmentConnection): FilesChannelClient {
@@ -20,12 +19,9 @@ export function filesClientFor(environment: EnvironmentConnection): FilesChannel
         void clearMobileEnvironment(environment.access);
     },
   });
+  const signal = environment.access?.signal;
+  if (signal?.aborted) created.dispose();
+  else signal?.addEventListener("abort", () => created.dispose(), { once: true });
   clients.set(environment, created);
   return created;
-}
-
-/** Close every Files channel (sign-out). */
-export function forgetFilesClients(): void {
-  for (const client of clients.values()) client.dispose();
-  clients.clear();
 }

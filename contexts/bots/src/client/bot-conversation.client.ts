@@ -55,6 +55,7 @@ export interface BotConversationStore {
   apply(event: BotStreamEvent): void;
   patch(update: (view: BotConversationViewState) => BotConversationViewState): void;
   disconnect(): void;
+  resume(): void;
   reset(): void;
   loadEarlier(reader: BotSnapshotReaderPort, environmentId: string): Promise<void>;
 }
@@ -182,6 +183,10 @@ export function createBotConversationStore(
     patch(update) {
       const state = store.getState();
       if (state.online && !state.live.deleted) store.setState({ live: update(state.live) });
+    },
+    resume() {
+      const state = store.getState();
+      if (state.live.bot && !state.online) store.setState({ online: true });
     },
     disconnect() {
       if (store.getState().online) store.setState({ online: false });

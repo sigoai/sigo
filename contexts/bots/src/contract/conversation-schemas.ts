@@ -1,0 +1,171 @@
+import { z } from "zod";
+
+import {
+  botActivityEntrySchema,
+  botReplyPartSchema,
+  type BotActivityEntry,
+  type BotReplyPart,
+} from "./bot-summary-schemas.ts";
+import { botDocumentKindSchema, botIdSchema, type BotDocumentKind } from "./core-schemas.ts";
+
+/** Normalized item in a Bot's single continuous BotConversation (persisted in `bot_conversation_items`). */
+export type BotConversationItem =
+  | {
+      readonly kind: "user_message";
+      readonly id: string;
+      readonly botId: string;
+      readonly seq: number;
+      readonly turnId: string;
+      readonly text: string;
+      readonly steered?: boolean | undefined;
+      readonly replyToCardId?: string | undefined;
+      readonly replyToTaskNumber?: number | undefined;
+      readonly replyToTitle?: string | undefined;
+      readonly createdAt: number;
+    }
+  | {
+      readonly kind: "assistant_message";
+      readonly id: string;
+      readonly botId: string;
+      readonly seq: number;
+      readonly turnId: string;
+      readonly parts: readonly BotReplyPart[];
+      readonly durationMs?: number | undefined;
+      readonly createdAt: number;
+    }
+  | {
+      readonly kind: "activity_summary";
+      readonly id: string;
+      readonly botId: string;
+      readonly seq: number;
+      readonly turnId: string;
+      readonly label: string;
+      readonly durationMs: number;
+      readonly entries: readonly BotActivityEntry[];
+      readonly createdAt: number;
+    }
+  | {
+      readonly kind: "system_notice";
+      readonly id: string;
+      readonly botId: string;
+      readonly seq: number;
+      readonly code: "created" | "paused" | "resumed" | "migrated" | "stopped";
+      readonly text: string;
+      readonly createdAt: number;
+    }
+  | {
+      readonly kind: "decision_card";
+      readonly id: string;
+      readonly botId: string;
+      readonly seq: number;
+      readonly cardId: string;
+      readonly taskId?: string | undefined;
+      readonly taskNumber?: number | undefined;
+      readonly createdAt: number;
+    };
+
+export const botConversationItemSchema: z.ZodType<BotConversationItem> = z.discriminatedUnion(
+  "kind",
+  [
+    z.object({
+      kind: z.literal("user_message"),
+      id: z.string().min(1).max(128),
+      botId: botIdSchema,
+      seq: z.number().int().positive(),
+      turnId: z.string().min(1).max(128),
+      text: z.string(),
+      steered: z.boolean().optional(),
+      replyToCardId: z.string().min(1).max(128).optional(),
+      replyToTaskNumber: z.number().int().positive().optional(),
+      replyToTitle: z.string().max(200).optional(),
+      createdAt: z.number().int(),
+    }),
+    z.object({
+      kind: z.literal("assistant_message"),
+      id: z.string().min(1).max(128),
+      botId: botIdSchema,
+      seq: z.number().int().positive(),
+      turnId: z.string().min(1).max(128),
+      parts: z.array(botReplyPartSchema),
+      durationMs: z.number().int().nonnegative().optional(),
+      createdAt: z.number().int(),
+    }),
+    z.object({
+      kind: z.literal("activity_summary"),
+      id: z.string().min(1).max(128),
+      botId: botIdSchema,
+      seq: z.number().int().positive(),
+      turnId: z.string().min(1).max(128),
+      label: z.string().min(1).max(120),
+      durationMs: z.number().int().nonnegative(),
+      entries: z.array(botActivityEntrySchema),
+      createdAt: z.number().int(),
+    }),
+    z.object({
+      kind: z.literal("system_notice"),
+      id: z.string().min(1).max(128),
+      botId: botIdSchema,
+      seq: z.number().int().positive(),
+      code: z.enum(["created", "paused", "resumed", "migrated", "stopped"]),
+      text: z.string().min(1).max(400),
+      createdAt: z.number().int(),
+    }),
+    z.object({
+      kind: z.literal("decision_card"),
+      id: z.string().min(1).max(128),
+      botId: botIdSchema,
+      seq: z.number().int().positive(),
+      cardId: z.string().min(1).max(128),
+      taskId: z.string().min(1).max(128).optional(),
+      taskNumber: z.number().int().positive().optional(),
+      createdAt: z.number().int(),
+    }),
+  ],
+);
+
+/** Maximum character length for `SOUL.md` and `MEMORY.md` Bot documents. */
+export const MAX_BOT_DOCUMENT_CHARS = 256_000;
+
+/**
+ * Terminal states of a Bot turn (ADR-0057): every turn leaves `running` for one of these.
+ * `failed` = the Bot model could not answer; `interrupted` = Host daemon restarted mid-turn;
+ * `unanswered` = superseded by steering or nothing to answer; `aborted` = stopped on purpose.
+ */
+export const BOT_TURN_TERMINAL_STATUSES = [
+  "done",
+  "failed",
+  "interrupted",
+  "unanswered",
+  "aborted",
+] as const;
+export type BotTurnTerminalStatus = (typeof BOT_TURN_TERMINAL_STATUSES)[number];
+
+/** Editable Bot document (`SOUL.md` or `MEMORY.md`) stored on disk inside the Bot directory. */
+export interface BotDocument {
+  readonly kind: BotDocumentKind;
+  readonly fileName: "SOUL.md" | "MEMORY.md";
+  readonly content: string;
+  readonly updatedAt: number;
+  readonly updatedBy: "user" | "bot";
+}
+
+export const botDocumentSchema: z.ZodType<BotDocument> = z.object({
+  kind: botDocumentKindSchema,
+  fileName: z.enum(["SOUL.md", "MEMORY.md"]),
+  content: z.string().max(MAX_BOT_DOCUMENT_CHARS),
+  updatedAt: z.number().int(),
+  updatedBy: z.enum(["user", "bot"]),
+});
+
+/** Snapshot of an in-flight BotTurn while streaming. */
+export interface ActiveBotTurn {
+  readonly turnId: string;
+  readonly startedAt: number;
+  readonly parts: readonly BotReplyPart[];
+}
+
+export const activeBotTurnSchema: z.ZodType<ActiveBotTurn> = z.object({
+  turnId: z.string().min(1).max(128),
+  startedAt: z.number().int(),
+  parts: z.array(botReplyPartSchema),
+});

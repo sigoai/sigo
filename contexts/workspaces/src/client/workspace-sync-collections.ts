@@ -1,0 +1,153 @@
+import type { Collection } from "@tanstack/db";
+import { z } from "zod";
+
+import type { ProjectOverlay } from "../project-contract.ts";
+import type { WorkspaceChangeRecord } from "../sync-contract.ts";
+
+// Collection vocabulary for the Workspace sync client: collection descriptors, the public typed facade,
+// and the internal synced/optimistic row state each collection keeps.
+
+export interface WorkspaceSyncCollectionEntry {
+  readonly name: string;
+  readonly readKey?: ((item: Record<string, unknown>) => string | undefined) | undefined;
+  readonly parseEntry: (
+    raw: unknown,
+  ) => { readonly id: string; readonly item: Record<string, unknown> } | undefined;
+}
+
+export interface WorkspaceSyncCollectionDescriptor<
+  T extends Record<string, unknown>,
+> extends WorkspaceSyncCollectionEntry {
+  readonly schema: z.ZodType<T>;
+  readonly getKey: (item: T) => string;
+  readonly readTyped?: ((item: Record<string, unknown>) => T | undefined) | undefined;
+  readonly rememberTyped?: ((item: T) => void) | undefined;
+  readonly getCachedFacade?:
+    | ((owner: object, create: () => WorkspaceSyncCollection<T>) => WorkspaceSyncCollection<T>)
+    | undefined;
+}
+
+/** Creates a typed, runtime-validated collection descriptor for `openWorkspaceSyncSession` and `getCollection`. */
+export function defineWorkspaceCollection<T extends Record<string, unknown>>(config: {
+  readonly name: string;
+  readonly schema: z.ZodType<T>;
+  readonly getKey: (item: T) => string;
+  /** Optional fast structural validator for hot 10k-row snapshot paths; falls back to `schema.safeParse`. */
+  readonly fastParse?: ((raw: unknown) => T | undefined) | undefined;
+}): WorkspaceSyncCollectionDescriptor<T> {
+  const { fastParse } = config;
+  const validatedItems = new WeakMap<Record<string, unknown>, T>();
+  const facadesByOwner = new WeakMap<object, WorkspaceSyncCollection<T>>();
+  return {
+    name: config.name,
+    schema: config.schema,
+    getKey: config.getKey,
+    readKey: (item) => {
+      const known = validatedItems.get(item);
+      return known !== undefined ? config.getKey(known) : undefined;
+    },
+    readTyped: (item) => validatedItems.get(item),
+    rememberTyped: (item) => {
+      validatedItems.set(item, item);
+    },
+    getCachedFacade: (owner, create) => {
+      const existing = facadesByOwner.get(owner);
+      if (existing) return existing;
+      const next = create();
+      facadesByOwner.set(owner, next);
+      return next;
+    },
+    parseEntry: (raw: unknown) => {
+      if (fastParse) {
+        const fast = fastParse(raw);
+        if (fast !== undefined) {
+          validatedItems.set(fast, fast);
+          return { id: config.getKey(fast), item: fast };
+        }
+      }
+      const parsed = config.schema.safeParse(raw);
+      if (!parsed.success) return undefined;
+      validatedItems.set(parsed.data, parsed.data);
+      return { id: config.getKey(parsed.data), item: parsed.data };
+    },
+  };
+}
+
+export interface WorkspaceSyncCollection<T extends Record<string, unknown>> {
+  readonly name: string;
+  get(id: string): T | undefined;
+  has(id: string): boolean;
+  list(): readonly T[];
+  getState(): readonly T[];
+  getInitialState(): readonly T[];
+  readonly size: number;
+  subscribe(listener: () => void): () => void;
+  applyOptimisticUpsert(mutationId: string, item: T): void;
+  applyOptimisticDelete(mutationId: string, id: string): void;
+  clearOptimistic(mutationId: string): void;
+}
+
+export interface SyncWriter<T extends Record<string, unknown>> {
+  begin: (options?: { snapshot?: boolean }) => void;
+  write: (
+    message:
+      | { type: "insert"; value: T }
+      | { type: "update"; value: T }
+      | { type: "delete"; key: string },
+  ) => void;
+  commit: () => void;
+  markReady: () => void;
+}
+
+export type InternalOptimisticOp =
+  | { readonly op: "upsert"; readonly id: string; readonly item: Record<string, unknown> }
+  | { readonly op: "delete"; readonly id: string }
+  | { readonly op: "project_overlay"; readonly id: string; readonly overlay: ProjectOverlay };
+
+export interface InternalCollectionState {
+  readonly entry: WorkspaceSyncCollectionEntry;
+  readonly tanstack: Collection<Record<string, unknown>, string>;
+  readonly syncedRows: Map<string, Record<string, unknown>>;
+  readonly effectiveRows: Map<string, Record<string, unknown>>;
+  readonly renderedKeys: Set<string>;
+  readonly optimisticOrder: string[];
+  readonly optimisticByMutation: Map<string, InternalOptimisticOp[]>;
+  readonly listeners: Set<() => void>;
+  writer: SyncWriter<Record<string, unknown>> | null;
+  getCachedList(): readonly Record<string, unknown>[];
+  isReady(): boolean;
+  recomputeKeys(ids: Iterable<string>): void;
+  replaceAllSynced(items: readonly Record<string, unknown>[]): void;
+  upsertSyncedBatch(items: readonly Record<string, unknown>[]): string[];
+  pruneSyncedExcept(keepIds: ReadonlySet<string>): void;
+  applySyncedChange(change: WorkspaceChangeRecord): void;
+  applyOptimistic(
+    mutationId: string,
+    op:
+      | { readonly op: "upsert"; readonly item: Record<string, unknown> }
+      | { readonly op: "delete"; readonly id: string }
+      | { readonly op: "project_overlay"; readonly overlay: ProjectOverlay },
+  ): void;
+  clearOptimistic(mutationId: string): void;
+  clearAll(): void;
+}
+
+export function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+export function stripVirtualProps(item: Record<string, unknown>): Record<string, unknown> {
+  const clean: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(item)) {
+    if (
+      key === "$collectionId" ||
+      key === "$hasPendingWrites" ||
+      key === "$key" ||
+      key === "$origin"
+    ) {
+      continue;
+    }
+    clean[key] = value;
+  }
+  return clean;
+}

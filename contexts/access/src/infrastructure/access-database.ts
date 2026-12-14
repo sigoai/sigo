@@ -5,9 +5,8 @@ import { DatabaseSync } from "node:sqlite";
 
 import { assertPrivateStateDirectory, openSqliteReader } from "@sigo/sqlite-store";
 
-// Opening and migrating access.sqlite, plus shared token hashing, transactions, and session writes across stores.
+// Opening and migrating access.sqlite, plus shared receipt hashing and transactions.
 
-export const SESSION_LIFETIME_SECONDS: number = 8 * 60 * 60;
 /** Write granularity for last-active timestamps: at most one write per minute per device. */
 const ACTIVITY_RESOLUTION_MS = 60 * 1000;
 
@@ -80,6 +79,8 @@ export function openAccessDatabase(
   assertPrivateStateDirectory(directory);
   const db = new DatabaseSync(join(directory, ACCESS_DATABASE_FILE));
   try {
+    // Keep the historical session table definition for installed supervisors'
+    // schema checks. The Secure channel never writes or authenticates a row.
     db.exec(`
     PRAGMA busy_timeout = 5000;
     PRAGMA foreign_keys = ON;
@@ -159,22 +160,16 @@ export function transaction<T>(db: DatabaseSync, run: () => T): T {
 }
 
 /** Record device last-active time at one-minute granularity. */
-export function touchDevice(db: DatabaseSync, deviceId: string): void {
+export function touchDevice(db: DatabaseSync, deviceId: string, enrollment?: number | null): void {
   const now = Date.now();
   db.prepare(
-    "UPDATE devices SET last_active_at = ? WHERE id = ? AND (last_active_at IS NULL OR last_active_at <= ?)",
-  ).run(now, deviceId, now - ACTIVITY_RESOLUTION_MS);
-}
-
-/** Create an AccessSession for a TrustedDevice (cleaning up expired sessions); returns undefined if the device does not exist. */
-export function createSession(db: DatabaseSync, deviceId: string): string | undefined {
-  const session = newToken();
-  const now = Date.now();
-  db.prepare("DELETE FROM sessions WHERE expires_at <= ?").run(now);
-  const inserted = db
-    .prepare("INSERT INTO sessions SELECT ?, id, ? FROM devices WHERE id = ?")
-    .run(digest(session), now + SESSION_LIFETIME_SECONDS * 1000, deviceId);
-  if (inserted.changes !== 1) return undefined;
-  touchDevice(db, deviceId);
-  return session;
+    `UPDATE devices SET last_active_at = ?
+     WHERE id = ? AND (? OR added_at IS ?) AND (last_active_at IS NULL OR last_active_at <= ?)`,
+  ).run(
+    now,
+    deviceId,
+    enrollment === undefined ? 1 : 0,
+    enrollment ?? null,
+    now - ACTIVITY_RESOLUTION_MS,
+  );
 }

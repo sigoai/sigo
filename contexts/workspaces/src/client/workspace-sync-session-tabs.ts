@@ -1,0 +1,107 @@
+import { WorkspaceSyncMutationRejectedError } from "./workspace-sync-outbox.ts";
+import type { SyncSessionRuntime } from "./workspace-sync-session-runtime.ts";
+import type { TabSyncMessage } from "./workspace-tab-coordinator.ts";
+
+// Applies BroadcastChannel messages from the leader tab to follower tabs.
+
+export function handleTabMessage(runtime: SyncSessionRuntime, message: TabSyncMessage): void {
+  if (runtime.closed || runtime.revoked) return;
+  switch (message.type) {
+    case "hello": {
+      if (runtime.leader && runtime.tabCoordinator) {
+        runtime.tabCoordinator.broadcast({
+          type: "leader_state",
+          senderId: runtime.tabCoordinator.tabId,
+          status: runtime.status,
+          seq: runtime.seq,
+          workspaceKey: runtime.workspaceKey,
+          role: runtime.role,
+          pendingCount: runtime.pendingCount,
+        });
+      }
+      return;
+    }
+    case "leader_state": {
+      if (runtime.leader) return;
+      if (message.seq > runtime.seq) runtime.seq = message.seq;
+      if (message.workspaceKey) runtime.workspaceKey = message.workspaceKey;
+      if (message.role !== null) runtime.role = message.role;
+      runtime.setPendingCount(message.pendingCount);
+      runtime.setStatus(message.status);
+      if (message.status === "synced") {
+        void runtime.hydrateFromStorage().then(() => {
+          runtime.resolveReady();
+        });
+      }
+      return;
+    }
+    case "outbox_enqueued": {
+      runtime.applyOptimisticOps(message.mutationId, message.optimistic);
+      runtime.setPendingCount(message.pendingCount);
+      runtime.notifySession();
+      if (runtime.leader) {
+        void runtime.drainOutbox();
+      }
+      return;
+    }
+    case "outbox_settled": {
+      const { ack } = message;
+      runtime.applyMutationAck(
+        message.mutationId,
+        ack.deduplicated && ack.seq <= runtime.seq ? [] : ack.changes,
+      );
+      if (message.ack.seq > runtime.seq) runtime.seq = message.ack.seq;
+      runtime.setPendingCount(message.pendingCount);
+      const waiter = runtime.mutationWaiters.get(message.mutationId);
+      if (waiter) {
+        runtime.mutationWaiters.delete(message.mutationId);
+        waiter.resolve(message.ack);
+      }
+      runtime.notifySession();
+      return;
+    }
+    case "outbox_rejected": {
+      runtime.clearOptimisticEverywhere(message.rejection.mutationId);
+      runtime.setPendingCount(message.pendingCount);
+      runtime.emitRejection(message.rejection);
+      const waiter = runtime.mutationWaiters.get(message.rejection.mutationId);
+      if (waiter) {
+        runtime.mutationWaiters.delete(message.rejection.mutationId);
+        waiter.reject(new WorkspaceSyncMutationRejectedError(message.rejection));
+      }
+      runtime.notifySession();
+      return;
+    }
+    case "delta_applied": {
+      if (runtime.leader) return;
+      const col = runtime.collectionsByName.get(message.change.collection);
+      if (col) col.applySyncedChange(message.change);
+      if (message.seq > runtime.seq) runtime.seq = message.seq;
+      runtime.notifySession();
+      return;
+    }
+    case "snapshot_applied": {
+      if (runtime.leader) return;
+      runtime.seq = message.seq;
+      runtime.workspaceKey = message.workspaceKey;
+      if (message.role !== null) runtime.role = message.role;
+      void runtime.hydrateFromStorage().then(() => {
+        runtime.notifySession();
+      });
+      return;
+    }
+    case "roster_updated": {
+      runtime.workspaceKey = message.workspaceKey;
+      runtime.role = message.role;
+      runtime.notifySession();
+      return;
+    }
+    case "access_revoked": {
+      void runtime.handleRevoked(message.reason, true);
+      return;
+    }
+    case "leader_released": {
+      return;
+    }
+  }
+}

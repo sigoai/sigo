@@ -4,6 +4,8 @@ status: accepted
 
 # Files: an Environment-Side Read-Only Files Context over One Multiplexed Files Channel
 
+> The sections describing Relay tunnels and the local WebSocket bridge are superseded by the Secure channel. Files retains its Environment-side ownership and binary message contract. See [ADR-0066](./0066-one-secure-channel-per-device-and-environment.md).
+
 Design decision [0081](../design/decisions/0081-files-rail-peek-and-file-pane.md) adds a Files rail, a peek, and file panes. Files live on the Environment, not on the viewing device, and Web, Desktop, and later mobile must read them through the same path, often over the Relay. Facts verified on 2026-12-07:
 
 - `herdr-core` 0.1.23 has `file.read` (text only, by line, 8 MB cap, `on` for machine targets) and `machine.exec` (argv, 8 MB stdout, 60 s), but no directory listing, stat, byte read, or watch.

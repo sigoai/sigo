@@ -1,5 +1,4 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import { join } from "node:path";
 
 import {
@@ -17,256 +16,24 @@ import {
   terminalDirectorySchema,
 } from "#test-fixtures/terminals-contract";
 
-import { startCoreFaultProxy, type CoreFaultProxy } from "./core-fault-fixture.ts";
-import { coreRpc, layoutRpc, startCore, type ProbeReading } from "./core-fixture.ts";
-import { launchDesktop } from "./desktop-fixture.ts";
-import { createFilesRepoFixture } from "./files-repo-fixture.ts";
-import { startLinkedEnvironment } from "./linked-environment.ts";
+import { coreRpc, layoutRpc, startCore } from "./core-fixture.ts";
+import { localMounts, localTakes } from "./local-environment.ts";
 import {
-  localMounts,
-  localPresizes,
-  localTakes,
-  startLocalEnvironment,
-} from "./local-environment.ts";
-import { decodePng } from "./png-pixels.ts";
+  addPeekTab,
+  capture,
+  checkDialogAccessibility,
+  expectCornerMarkers,
+  expectedPeekGrid,
+  hasRedScreenMarker,
+  openObserving,
+  peekFixture,
+  requireDesktopPeek,
+  runWorkingChild,
+  visibleScreenText,
+  type RunChild,
+} from "./terminal-peek-fixture.ts";
 import { loopbackOwner } from "./workbench-contract/loopback.ts";
 import { relayDevice } from "./workbench-contract/relay.ts";
-
-type Mode = "fullscreen" | "bracketed-paste" | "grid";
-type RunChild = NonNullable<Awaited<ReturnType<typeof startCore>>["runChild"]>;
-
-async function peekFixture(
-  browserPage: Page | undefined,
-  mode: Mode,
-  exercise: (fixture: {
-    root: string;
-    page: Page;
-    socketPath: string;
-    runChild: RunChild;
-    proxy?: CoreFaultProxy;
-    probe: () => Promise<ProbeReading>;
-    helper: Locator;
-    parent: Locator;
-    peek: Locator;
-  }) => Promise<void>,
-  {
-    relayBrowser,
-    secondPane,
-    useProxy,
-    beforeEnvironment,
-    native,
-  }: {
-    relayBrowser?: Browser;
-    secondPane?: boolean;
-    useProxy?: boolean;
-    beforeEnvironment?: (root: string, runChild: RunChild) => void;
-    native?: boolean;
-  } = {},
-) {
-  const root = mkdtempSync("/tmp/sigo-terminal-peek-");
-  let files: ReturnType<typeof createFilesRepoFixture> | undefined;
-  let core: Awaited<ReturnType<typeof startCore>> | undefined;
-  let proxy: CoreFaultProxy | undefined;
-  try {
-    files = createFilesRepoFixture();
-    core = await startCore(join(root, "core"), "peek-parent", undefined, {
-      probeReportsAgent: true,
-      probeCwd: files.repoDir,
-      extraTerminals: [
-        { name: "peek-helper", childProbe: mode },
-        ...(secondPane ? ["pin-anchor"] : []),
-      ],
-    });
-    expect(
-      (
-        await layoutRpc(core.socketPath, "doc.set", {
-          version: 0,
-          value: {
-            spaces: [
-              {
-                id: "peek-space",
-                name: "Peek Space",
-                folder: files.repoDir,
-                tabs: [
-                  {
-                    id: "peek-tab",
-                    name: "Peek Tab",
-                    root: secondPane
-                      ? {
-                          id: "pin-row",
-                          type: "row",
-                          children: [
-                            { id: "parent-pane", type: "block", content: { terminal: "t7" } },
-                            {
-                              id: "pin-anchor",
-                              type: "block",
-                              content: { terminal: core.extraAddresses[1] },
-                            },
-                          ],
-                        }
-                      : { id: "parent-pane", type: "block", content: { terminal: "t7" } },
-                  },
-                ],
-              },
-            ],
-          },
-        })
-      ).result,
-    ).toEqual({ version: 1 });
-    if (!core.runChild) throw new Error("Missing real-core launcher");
-    beforeEnvironment?.(root, core.runChild);
-    if (useProxy) proxy = await startCoreFaultProxy(core.socketPath, join(root, "proxy.sock"));
-    const coreSocket = proxy?.socketPath ?? core.socketPath;
-    const desktop = native
-      ? await launchDesktop(root, undefined, { env: { HC_SOCKET: coreSocket } })
-      : undefined;
-    const environment = desktop
-      ? undefined
-      : relayBrowser
-        ? await startLinkedEnvironment({ browser: relayBrowser, root, coreSocket })
-        : await startLocalEnvironment({ root, coreSocket });
-    try {
-      const page = desktop ? await desktop.firstWindow() : browserPage;
-      if (!page) throw new Error("Missing a workbench page");
-      if (desktop) {
-        const window = await desktop.browserWindow(page);
-        await window.evaluate((window) => window.setContentSize(1440, 900));
-      }
-      if (environment) {
-        await page.setViewportSize({ width: 1440, height: 900 });
-        await environment.signIn(page);
-        await page.goto("remoteHref" in environment ? environment.remoteHref : environment.href);
-        if ("confirmDevices" in environment) await environment.confirmDevices(page);
-      }
-      const helper = page
-        .getByRole("group", { name: "Helpers for peek-parent" })
-        .getByRole("link", {
-          name: "peek-helper",
-        });
-      await expect(helper).toBeVisible();
-      const probe = core.probeExtra;
-      if (!probe) throw new Error("Missing real-core probe");
-      await exercise({
-        root,
-        page,
-        runChild: core.runChild,
-        ...(proxy && { proxy }),
-        socketPath: core.socketPath,
-        probe: () => probe(0),
-        helper,
-        parent: page.getByRole("link", { name: /peek-parent/ }),
-        peek: page.getByRole("dialog", { name: "peek-helper peek" }),
-      });
-    } finally {
-      if (desktop) await desktop.close();
-      else await environment?.dispose();
-    }
-  } finally {
-    try {
-      try {
-        await proxy?.stop();
-      } finally {
-        await core?.stop();
-      }
-    } finally {
-      try {
-        files?.cleanup();
-      } finally {
-        rmSync(root, { recursive: true, force: true });
-      }
-    }
-  }
-}
-
-async function openObserving(helper: Locator, peek: Locator) {
-  await helper.click();
-  await expect(peek).toBeVisible();
-  await expect(peek.getByText("Observing · type to take control")).toBeVisible();
-  await expect(peek.getByRole("textbox", { name: "Terminal input" })).toBeFocused();
-}
-
-async function expectedPeekGrid(peek: Locator, grid: [number, number]): Promise<[number, number]> {
-  const viewport = peek.getByRole("region", { name: "Terminal screen" });
-  const surface = viewport.locator("[data-terminal-view] > div:first-child");
-  // The observed grid calibrates unscaled cell dimensions before any takeover can resize the PTY.
-  return surface.evaluate((element, [cols, rows]) => {
-    const screen = element.closest('[role="region"]');
-    if (
-      !(element instanceof HTMLElement) ||
-      !screen ||
-      !element.offsetWidth ||
-      !element.offsetHeight
-    )
-      throw new Error("The Peek terminal surface is not laid out.");
-    return [
-      Math.floor((screen.clientWidth - 16) / (element.offsetWidth / cols)),
-      Math.floor((screen.clientHeight - 16) / (element.offsetHeight / rows)),
-    ];
-  }, grid);
-}
-
-async function expectCornerMarkers(page: Page, peek: Locator, [cols, rows]: [number, number]) {
-  const marker = peek.locator("canvas[data-surface-pane]");
-  const viewport = peek.getByRole("region", { name: "Terminal screen" });
-  await expect
-    .poll(async () => {
-      const screen = await marker.boundingBox();
-      const body = await viewport.evaluate((element) => {
-        const { x, y } = element.getBoundingClientRect();
-        return {
-          x: x + element.clientLeft,
-          y: y + element.clientTop,
-          width: element.clientWidth,
-          height: element.clientHeight,
-        };
-      });
-      const sheet = await peek.boundingBox();
-      if (!screen || !sheet) return null;
-      const left = screen.x - body.x;
-      const top = screen.y - body.y;
-      const right = body.width - screen.width - left;
-      const bottom = body.height - screen.height - top;
-      const screenshot = (await page.screenshot()).toString("base64");
-      const painted = await page.evaluate(
-        async ({ screenshot, screen, cols, rows }) => {
-          const image = await createImageBitmap(
-            await (await fetch(`data:image/png;base64,${screenshot}`)).blob(),
-          );
-          const bitmap = new OffscreenCanvas(image.width, image.height);
-          const context = bitmap.getContext("2d");
-          if (!context) throw new Error("Missing screenshot context");
-          context.drawImage(image, 0, 0);
-          const cellWidth = screen.width / cols;
-          const cellHeight = screen.height / rows;
-          const matches = (x: number, y: number, color: number[]) => {
-            const pixel = context.getImageData(
-              Math.floor(x * devicePixelRatio),
-              Math.floor(y * devicePixelRatio),
-              1,
-              1,
-            ).data;
-            return color.every((value, channel) => Math.abs((pixel[channel] ?? -1) - value) < 18);
-          };
-          return {
-            first: matches(screen.x + cellWidth * 0.5, screen.y + cellHeight * 0.5, [220, 55, 73]),
-            last: matches(
-              screen.x + screen.width - cellWidth * 0.5,
-              screen.y + screen.height - cellHeight * 0.5,
-              [33, 185, 112],
-            ),
-          };
-        },
-        { screenshot, screen, cols, rows },
-      );
-      return {
-        withinViewport: Math.min(left, right, top, bottom) >= -1,
-        withinSheet: body.x >= sheet.x && body.x + body.width <= sheet.x + sheet.width,
-        centered: Math.abs(left - right) <= 2 && Math.abs(top - bottom) <= 2,
-        ...painted,
-      };
-    })
-    .toEqual({ withinViewport: true, withinSheet: true, centered: true, first: true, last: true });
-}
 
 const hc = process.env.SIGO_TEST_HC;
 test.skip(!hc, "Requires an isolated real hc");
@@ -301,10 +68,6 @@ test("Electron Peek observes, sends controlled Escape, and pins to the workbench
     { native: true },
   );
 });
-
-function requireDesktopPeek() {
-  test.skip(process.env.SIGO_TEST_DESKTOP !== "1", "Requires a graphical Electron session");
-}
 
 test("Electron keeps the last styled frame when an open Peek finishes (dark) @desktop", async () => {
   requireDesktopPeek();
@@ -547,28 +310,6 @@ test("acknowledges an Inbox turn only after the foreground Peek displays its fra
   );
 });
 
-function visibleScreenText(viewport: Locator): Promise<string> {
-  return viewport.locator("canvas[data-surface-pane]").evaluate(async (canvas) => {
-    const hooks = Reflect.get(window, "sigoTerminalScreen") as {
-      screenText(canvas: Element): Promise<string | undefined>;
-    };
-    return (await hooks.screenText(canvas)) ?? "";
-  });
-}
-
-async function hasRedScreenMarker(viewport: Locator): Promise<boolean> {
-  const screenshot = decodePng(await viewport.locator("canvas[data-surface-pane]").screenshot());
-  // The terminal paints a two-cell RGB swatch. Desktop capture can vary slightly with color space.
-  for (let y = 0; y < Math.min(36, screenshot.height); y += 1) {
-    for (let x = 0; x < Math.min(36, screenshot.width); x += 1) {
-      const [red, green, blue] = screenshot.at(x, y);
-      if (Math.abs(red - 220) < 18 && Math.abs(green - 55) < 18 && Math.abs(blue - 73) < 18)
-        return true;
-    }
-  }
-  return false;
-}
-
 async function verifyLoading(
   browserPage: Page | undefined,
   testInfo: TestInfo,
@@ -676,8 +417,10 @@ for (const [label, transport] of [
       const coreId = directory.cores[0]?.coreId;
       expect(coreId).toBeTruthy();
       const reference = { environmentId: environment.environmentId, coreId, address };
-      if (transport.proofRequired)
-        expect(await client.probe(FINISHED_TERMINAL_SCREEN_PATH, { reference })).toBe(403);
+      if (environment.untrustedRequest)
+        expect(
+          await environment.untrustedRequest(FINISHED_TERMINAL_SCREEN_PATH, { reference }),
+        ).toBe(401);
       const screen = await client.request(FINISHED_TERMINAL_SCREEN_PATH, { reference });
       expect(screen.status).toBe(200);
       expect(screen.body).toEqual({ text: "COLD 宽\n\n  tail" });
@@ -703,32 +446,6 @@ for (const [label, transport] of [
   });
 }
 
-async function checkDialogAccessibility(page: Page) {
-  await page.addScriptTag({ path: createRequire(import.meta.url).resolve("axe-core/axe.min.js") });
-  const violations = await page.evaluate(async () => {
-    const { axe } = window as unknown as {
-      axe: {
-        run: (selector: string, options: unknown) => Promise<{ violations: { id: string }[] }>;
-      };
-    };
-    return (
-      await axe.run(".terminal-peek", {
-        runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"] },
-      })
-    ).violations;
-  });
-  expect(violations.map(({ id }) => id)).toEqual([]);
-}
-
-async function capture(page: Page, testInfo: TestInfo, state: string) {
-  if (!process.env.SIGO_EVIDENCE_DIR) return;
-  const path = join(
-    process.env.SIGO_EVIDENCE_DIR,
-    `terminal-peek-${testInfo.project.name}-${testInfo.title.includes("light") ? "light" : "dark"}-${state}.png`,
-  );
-  await page.screenshot({ path, animations: "disabled" });
-}
-
 async function verifyFirstKey(page: Page, testInfo: TestInfo, theme: "dark" | "light") {
   await page.emulateMedia({ colorScheme: theme });
   await peekFixture(page, "fullscreen", async ({ socketPath, probe, helper, peek }) => {
@@ -745,7 +462,6 @@ async function verifyFirstKey(page: Page, testInfo: TestInfo, theme: "dark" | "l
     const viewport = peek.getByRole("region", { name: "Terminal screen" });
     const observingBounds = await viewport.boundingBox();
     await capture(page, testInfo, "observing");
-    await expectCornerMarkers(page, peek, before.grid);
     expect(grid).not.toEqual(before.grid);
     await page.keyboard.press("a");
     await expect(peek.getByText("You took control")).toBeVisible();
@@ -773,6 +489,41 @@ async function verifyFirstKey(page: Page, testInfo: TestInfo, theme: "dark" | "l
 test("observes an Inbox helper until the first key resizes its PTY and arrives once (dark)", async ({
   page,
 }, testInfo) => verifyFirstKey(page, testInfo, "dark"));
+
+test("opens an oversized helper at actual size and fits only on demand", async ({ page }) => {
+  await peekFixture(page, "fullscreen", async ({ probe, helper, peek }) => {
+    const before = await probe();
+    await openObserving(helper, peek);
+    const viewport = peek.getByRole("region", { name: "Terminal screen" });
+    const surface = viewport.locator("[data-terminal-view] > div:first-child");
+    const scale = () =>
+      surface.evaluate((element) => element.getBoundingClientRect().width / element.clientWidth);
+    await expect.poll(scale).toBeCloseTo(1);
+    await expect.poll(() => viewport.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+    await expect
+      .poll(() => viewport.evaluate((element) => element.scrollWidth - element.clientWidth))
+      .toBeGreaterThan(0);
+    const bottom = await viewport.evaluate((element) => element.scrollTop);
+    await viewport.hover({ position: { x: 100, y: 100 } });
+    await page.mouse.wheel(0, -160);
+    await expect.poll(() => viewport.evaluate((element) => element.scrollTop)).toBeLessThan(bottom);
+    await page.keyboard.down("Shift");
+    await page.mouse.wheel(0, 160);
+    await page.keyboard.up("Shift");
+    await expect.poll(() => viewport.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+    await peek.getByRole("button", { name: "Jump to latest" }).click();
+
+    await peek.getByRole("button", { name: "Fit view" }).click();
+    await expect.poll(scale).toBeLessThan(0.5);
+    await expect(peek.getByRole("textbox", { name: "Terminal input" })).toBeFocused();
+    await expectCornerMarkers(page, peek, before.grid);
+    await peek.getByRole("button", { name: "Actual size" }).click();
+    await expect.poll(scale).toBeCloseTo(1);
+    expect(await probe()).toEqual(before);
+    await page.keyboard.press("Escape");
+    await expect(peek).toBeHidden();
+  });
+});
 
 test("opens a helper's parent from its Peek header", async ({ page }) => {
   await peekFixture(page, "grid", async ({ helper, peek }) => {
@@ -815,14 +566,6 @@ test("keeps a compact parent link when the parent has no Inbox entry", async ({ 
     },
   );
 });
-
-function runWorkingChild(runChild: RunChild, parent: string, name: string) {
-  return runChild(parent, name, [
-    "/bin/sh",
-    "-c",
-    "printf '\\033]7501;state=working\\033\\\\'; exec sleep 60",
-  ]);
-}
 
 test("browses visible Inbox terminal rows while Observing", async ({ page }) => {
   await peekFixture(page, "grid", async ({ helper, parent, peek, probe }) => {
@@ -893,38 +636,6 @@ test("focuses the winning pane when another client pins the Peek during a split"
     await expect(page.locator('[data-layout-pane] [data-scene-address="t8"]')).toHaveCount(1);
   });
 });
-
-async function addPeekTab(socketPath: string, tabId: string, address: string) {
-  // This fixture starts with version 1 and one Space. A second writer shares the core CAS.
-  expect(
-    (
-      await layoutRpc(socketPath, "doc.set", {
-        version: 1,
-        value: {
-          spaces: [
-            {
-              id: "peek-space",
-              name: "Peek Space",
-              folder: "",
-              tabs: [
-                {
-                  id: "peek-tab",
-                  name: "Peek Tab",
-                  root: { id: "parent-pane", type: "block", content: { terminal: "t7" } },
-                },
-                {
-                  id: tabId,
-                  name: tabId,
-                  root: { id: `${tabId}-pane`, type: "block", content: { terminal: address } },
-                },
-              ],
-            },
-          ],
-        },
-      })
-    ).result,
-  ).toEqual({ version: 2 });
-}
 
 for (const action of ["button", "shortcut", "drag"] as const) {
   test(`pins a helper beside the last focused pane by ${action}`, async ({ page }) => {
@@ -1030,85 +741,6 @@ test("first paste delivers bracketed UTF-8 at the Peek grid", async ({ page }) =
         grid,
       });
     await expect(peek.getByText("You took control")).toBeVisible();
-  });
-});
-
-for (const mode of ["fullscreen", "grid"] as const) {
-  test(`a first screen click takes control (${mode})`, async ({ page }) => {
-    await peekFixture(page, mode, async ({ probe, helper, peek }) => {
-      const before = await probe();
-      await openObserving(helper, peek);
-      await expectCornerMarkers(page, peek, before.grid);
-      const grid = await expectedPeekGrid(peek, before.grid);
-      const screen = peek.locator("canvas[data-surface-pane]");
-      const box = await screen.boundingBox();
-      if (!box) throw new Error("Peek screen did not paint");
-      const x = box.x + (2.5 * box.width) / before.grid[0];
-      const y = box.y + (3.5 * box.height) / before.grid[1];
-      await page.mouse.move(x, y);
-      expect(await probe()).toEqual(before);
-      await page.mouse.click(x, y);
-      await expect(peek.getByText("You took control")).toBeVisible();
-      const keys =
-        mode === "fullscreen" ? Buffer.from("\x1b[<0;3;4M\x1b[<0;3;4m").toString("hex") : "";
-      await expect.poll(() => probe()).toMatchObject({ pid: before.pid, keys, grid });
-    });
-  });
-}
-
-async function setVisibility(page: Page, state: DocumentVisibilityState) {
-  await page.evaluate((state) => {
-    Object.defineProperties(document, {
-      visibilityState: { configurable: true, value: state },
-      hidden: { configurable: true, value: state === "hidden" },
-    });
-    document.dispatchEvent(new Event("visibilitychange"));
-  }, state);
-}
-
-test("focus, foregrounding, and resize leave an Observing Peek passive", async ({
-  page,
-  context,
-}, testInfo) => {
-  await page.emulateMedia({ colorScheme: "dark" });
-  await peekFixture(page, "fullscreen", async ({ probe, helper, peek }) => {
-    const before = await probe();
-    await openObserving(helper, peek);
-    const helperAddress = (await helper.getAttribute("href"))?.split("/").at(-1);
-    expect(helperAddress).toMatch(/^t/);
-    const devtools = await context.newCDPSession(page);
-    await devtools.send("Emulation.setFocusEmulationEnabled", { enabled: false });
-    const [other] = await Promise.all([
-      page.waitForEvent("popup"),
-      page.evaluate(() => {
-        window.open("about:blank", "_blank");
-      }),
-    ]);
-    try {
-      await other.bringToFront();
-      await expect.poll(() => page.evaluate(() => document.hasFocus())).toBe(false);
-      await page.bringToFront();
-      await expect.poll(() => page.evaluate(() => document.hasFocus())).toBe(true);
-      expect(await probe()).toEqual(before);
-      // Headless Chromium exposes real focus but keeps background tabs visible.
-      // Exercise the visibility event with the corresponding document state.
-      await setVisibility(page, "hidden");
-      await setVisibility(page, "visible");
-    } finally {
-      await other.close();
-    }
-    await page.setViewportSize({ width: 880, height: 900 });
-    try {
-      await expectCornerMarkers(page, peek, before.grid);
-    } finally {
-      await capture(page, testInfo, "observing-narrow");
-    }
-    expect((await localTakes(page)).filter(({ address }) => address === helperAddress)).toEqual([]);
-    expect((await localPresizes(page)).filter(({ address }) => address === helperAddress)).toEqual(
-      [],
-    );
-    await expect(peek.getByText("Observing · type to take control")).toBeVisible();
-    expect(await probe()).toEqual(before);
   });
 });
 

@@ -3,10 +3,13 @@
 // Local Computers and relayed remote Computers share the exact same path.
 import type { TerminalFileAction } from "@sigo/terminal-view";
 import type { ControlHolder, TerminalGrid, TerminalReference } from "@sigo/terminals/contract";
+import {
+  MAX_TERMINAL_RECORDS_MESSAGE_BYTES,
+  TERMINAL_RECORDS_PATH,
+} from "@sigo/terminals/contract";
 import type { Dispatch, SetStateAction } from "react";
 
 import type { EnvironmentClient } from "../environment/environment-api.ts";
-import { relayRecordsOffer } from "../environment/relay-records.ts";
 import { RemoteAccessRefused } from "../environment/remote-access.ts";
 import { clearWebEnvironment } from "../security/access-scopes.ts";
 import type { CanvasStage, StagePosition } from "./canvas-stage.ts";
@@ -187,6 +190,15 @@ export function startTerminalSession(ports: TerminalSessionPorts): TerminalSessi
       viewer,
       signal,
       reference,
+      async link() {
+        const channel = await client.channel();
+        const port = channel.open(
+          TERMINAL_RECORDS_PATH,
+          "interactive-terminal",
+          MAX_TERMINAL_RECORDS_MESSAGE_BYTES,
+        );
+        return { kind: "port", port, remote: client.target.via === "relay" };
+      },
       viewport: () => ports.viewport(),
       host: () => ports.host(),
       fontSize: () => ports.fontSize(),
@@ -207,7 +219,6 @@ export function startTerminalSession(ports: TerminalSessionPorts): TerminalSessi
         client.target.via === "relay"
           ? {
               policy: remoteMountPolicy(reference.environmentId),
-              link: () => relayRecordsOffer(client),
               revoked() {
                 if (client.access)
                   void clearWebEnvironment(

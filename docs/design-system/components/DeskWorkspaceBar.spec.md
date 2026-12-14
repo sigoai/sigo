@@ -26,6 +26,7 @@ The Workspace top bar on the window ground above the Workspace card: Workspace s
 - `workspace`: payments / personal
 - `primary`: true / false
 - `offline`: true / false (decision 0124: a quiet `Offline · 3 changes pending` label before the members stack; no banner)
+- `pending`: true / false (online, but local changes have not synced yet: the same quiet label reads `3 changes pending` with an upload cloud and no `Offline` prefix; `offline=true` wins)
 - `guest`: true / false (decision 0124: the viewer is a Guest, so `Invite` and the primary button are left out, never shown disabled)
 
 The selected tab is a flat `fill-segment-on` thumb with no shadow. An open menu shows its trigger with `fill-selected`. `primary=false` hides the primary button (an empty Task list carries its actions in the body instead).
@@ -40,6 +41,7 @@ The selected tab is a flat `fill-segment-on` thumb with no shadow. An open menu 
 | `workspace` | —    | Pending: comes from the current Workspace (name, key, color tile, membership). |
 | `primary`   | —    | Pending: hidden when the selected tab shows its own empty-state action.        |
 | `offline`   | —    | Pending: the Workspace replica is offline; the label counts unsynced changes.  |
+| `pending`   | —    | Pending: online with unsynced changes (for example a Document sync failure).   |
 | `guest`     | —    | Pending: the viewer's Workspace role is `Guest`.                               |
 
 ## Tokens

@@ -1,0 +1,161 @@
+// SQLite migrations, row schemas, and value helpers shared by collab storage and revision stores.
+import type { NamespaceMigrationSet, SqliteExecutor } from "@sigo/sqlite-store";
+import { z } from "zod";
+
+/** Forward-only SQLite migrations owned by each `CollabRoom` Durable Object (`collab_` prefix). */
+export const COLLAB_ROOM_DO_MIGRATIONS: NamespaceMigrationSet = {
+  namespace: "collab-room",
+  prefix: "collab_",
+  migrations: [
+    {
+      version: 1,
+      name: "create_collab_room_storage",
+      sql: `
+        CREATE TABLE collab_meta (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL
+        );
+
+        CREATE TABLE collab_snapshot (
+          id INTEGER PRIMARY KEY CHECK (id = 1),
+          state BLOB NOT NULL,
+          compacted_seq INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+
+        CREATE TABLE collab_update_log (
+          seq INTEGER PRIMARY KEY AUTOINCREMENT,
+          update_blob BLOB NOT NULL,
+          actor_account_id TEXT,
+          created_at INTEGER NOT NULL
+        );
+      `,
+    },
+  ],
+};
+
+/** Forward-only SQLite migrations for Description revisions stored inside `WorkspaceStore` (`collab_` prefix). */
+export const COLLAB_REVISIONS_MIGRATIONS: NamespaceMigrationSet = {
+  namespace: "collab-revisions",
+  prefix: "collab_",
+  migrations: [
+    {
+      version: 1,
+      name: "create_collab_revisions",
+      sql: `
+        CREATE TABLE collab_revisions (
+          id TEXT PRIMARY KEY,
+          room_id TEXT NOT NULL,
+          entity_type TEXT NOT NULL,
+          entity_id TEXT NOT NULL,
+          revision_number INTEGER NOT NULL,
+          markdown TEXT,
+          r2_key TEXT,
+          byte_length INTEGER NOT NULL,
+          editor_account_ids_json TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        );
+
+        CREATE INDEX collab_revisions_room_idx ON collab_revisions (room_id, revision_number DESC);
+        CREATE INDEX collab_revisions_entity_idx ON collab_revisions (entity_type, entity_id);
+      `,
+    },
+    {
+      version: 2,
+      name: "add_collab_revision_editor_names",
+      sql: `
+        ALTER TABLE collab_revisions ADD COLUMN editor_names_json TEXT NOT NULL DEFAULT '{}';
+      `,
+    },
+  ],
+};
+
+export function toUint8Array(raw: unknown): Uint8Array {
+  if (raw instanceof Uint8Array) return raw;
+  if (raw instanceof ArrayBuffer) return new Uint8Array(raw);
+  if (ArrayBuffer.isView(raw)) {
+    return new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+  }
+  throw new Error("Expected SQLite BLOB as Uint8Array or ArrayBuffer.");
+}
+
+const metaValueRowSchema = z.object({ value: z.string() });
+const snapshotRowSchema = z.object({
+  state: z.unknown(),
+  compacted_seq: z.number().int().nonnegative(),
+});
+const updateLogRowSchema = z.object({
+  seq: z.number().int().positive(),
+  update_blob: z.unknown(),
+});
+const maxSeqRowSchema = z.object({
+  max_seq: z.number().int().nullable(),
+});
+const stringArraySchema = z.array(z.string());
+const editorNamesRecordSchema = z.record(z.string(), z.string());
+
+export interface SnapshotRow {
+  readonly state: unknown;
+  readonly compacted_seq: number;
+}
+
+export interface UpdateLogRow {
+  readonly seq: number;
+  readonly update_blob: unknown;
+}
+
+export interface MaxSeqRow {
+  readonly max_seq: number | null;
+}
+
+export function parseSnapshotRow(raw: unknown): SnapshotRow {
+  return snapshotRowSchema.parse(raw);
+}
+
+export function parseUpdateLogRow(raw: unknown): UpdateLogRow {
+  return updateLogRowSchema.parse(raw);
+}
+
+export function parseMaxSeqRow(raw: unknown): MaxSeqRow {
+  return maxSeqRowSchema.parse(raw);
+}
+
+export function readMeta(tx: SqliteExecutor, key: string): string | undefined {
+  const row = tx.get("SELECT value FROM collab_meta WHERE key = ?", key);
+  if (!row) return undefined;
+  return metaValueRowSchema.parse(row).value;
+}
+
+export function writeMeta(tx: SqliteExecutor, key: string, value: string): void {
+  tx.run(
+    "INSERT INTO collab_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    key,
+    value,
+  );
+}
+
+export function parseEditorsJson(raw: string | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const parsed = stringArraySchema.safeParse(JSON.parse(raw) as unknown);
+    return parsed.success ? parsed.data : [];
+  } catch {
+    return [];
+  }
+}
+
+export function parseEditorNamesJson(raw: string | undefined): Record<string, string> {
+  if (!raw) return {};
+  try {
+    const parsed = editorNamesRecordSchema.safeParse(JSON.parse(raw) as unknown);
+    return parsed.success ? parsed.data : {};
+  } catch {
+    return {};
+  }
+}
+
+export function parseOptionalInt(raw: string | undefined): number | null {
+  if (raw === undefined) return null;
+  const n = Number.parseInt(raw, 10);
+  return Number.isFinite(n) ? n : null;
+}

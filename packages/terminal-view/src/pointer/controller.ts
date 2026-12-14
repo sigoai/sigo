@@ -10,20 +10,28 @@
 //   through only four methods, so a custom selection model matching that shape (`PointerPaint.setSelection`) avoids constructing it.
 import type { TerminalModel } from "../model.ts";
 import type { TerminalFileAction, TerminalMouseEvent, TerminalViewOptions } from "../view-api.ts";
-import type { CellPoint } from "./cells.ts";
 import { ContextMenuPrep } from "./context-menu.ts";
+import {
+  activateAt,
+  activationEvent,
+  fileModifier,
+  pointAt,
+  pressedFile,
+  releasedOnFile,
+  report,
+  reporting,
+  scrollbarAt,
+  selectWord,
+} from "./controller-support.ts";
 import { LinkHover } from "./link-hover.ts";
 import type { ViewportLink } from "./link-hover.ts";
 import type { Link } from "./links.ts";
-import { mouseModes, reportsMouse } from "./mouse-report.ts";
-import type { MouseReport } from "./mouse-report.ts";
 import type { PointerPaint } from "./paint.ts";
 import { isMacPlatform } from "./platform.ts";
-import { offsetForDrag, offsetForTrackClick, onThumb, scrollbarGeometry } from "./scrollbar.ts";
+import { offsetForDrag, offsetForTrackClick, onThumb } from "./scrollbar.ts";
 import type { ScrollbarGeometry } from "./scrollbar.ts";
 import { Selection } from "./selection.ts";
 import type { ViewportSelection } from "./selection.ts";
-import { smartRangeAt } from "./smart-word.ts";
 
 export interface PointerHost {
   readonly root: HTMLElement;
@@ -60,11 +68,11 @@ type Drag =
       readonly kind: "select";
       /** Whether a selection existed before pointer down: determines whether a click-clear emits an empty selection event. */
       readonly hadSelection: boolean;
-      readonly file: Link | null;
+      readonly file: readonly Link[] | null;
       readonly activation?: MouseEvent;
       moved: boolean;
     }
-  | { readonly kind: "file"; readonly file: Link; moved: boolean }
+  | { readonly kind: "file"; readonly file: readonly Link[]; moved: boolean }
   | { readonly kind: "report"; readonly button: number }
   | { readonly kind: "activate"; readonly press: MouseEvent; moved: boolean }
   | {
@@ -73,20 +81,6 @@ type Drag =
       readonly startY: number;
       readonly startOffset: number;
     };
-
-/** Clamp a pixel offset inside cell `index` (matching coordinates computed from cell index). */
-function withinCell(offset: number, cell: number, index: number): number {
-  return Math.min(Math.max(offset, index * cell), (index + 1) * cell - 0.001);
-}
-
-/** Local report button code -> semantic event button (3 = motion with no button pressed). */
-const MOUSE_BUTTONS: Readonly<Record<number, TerminalMouseEvent["button"]>> = {
-  0: "left",
-  1: "middle",
-  2: "right",
-  64: "wheelUp",
-  65: "wheelDown",
-};
 
 // Maximum wheel reports per scroll gesture when converting wheel events to mouse reports (matches arrow-key cap in full-screen apps).
 const MAX_WHEEL_REPORTS = 5;
@@ -159,14 +153,14 @@ export class PointerController {
 
   /** Whether this wheel event will be converted to a mouse report (program enabled reporting and Shift is not held). */
   reportsWheel(event: WheelEvent): boolean {
-    return !event.shiftKey && this.#reporting();
+    return !event.shiftKey && reporting(this.#host);
   }
 
   /** Report converted integer line count, negative for up. */
   reportWheel(event: WheelEvent, lines: number): void {
     const button = lines < 0 ? 64 : 65;
     for (let index = 0; index < Math.min(Math.abs(lines), MAX_WHEEL_REPORTS); index++) {
-      this.#report(event, "press", button);
+      report(this.#host, event, "press", button);
     }
   }
 
@@ -197,7 +191,11 @@ export class PointerController {
   refresh(): void {
     const position = this.#lastHover;
     if (position && this.#links.trackingFile)
-      this.#links.hoverAt(this.#pointAt(position), true, !position.shiftKey && this.#reporting());
+      this.#links.hoverAt(
+        pointAt(this.#host, this.#selection, position),
+        true,
+        !position.shiftKey && reporting(this.#host),
+      );
   }
 
   /** Hovered link position is invalidated after viewport scroll; recompute on next pointer move. */
@@ -228,195 +226,6 @@ export class PointerController {
     this.#links.dispose();
   }
 
-  /** Viewport cell under the pointer (during sub-line scroll the screen shifts down by `fraction` rows, exposing row -1 at the top). */
-  #cellAt(event: MouseEvent): { col: number; row: number } {
-    const { x, y } = this.#position(event);
-    const top = this.#host.fraction() > 0 ? -1 : 0;
-    return {
-      col: Math.max(0, Math.min(this.#host.cols() - 1, Math.floor(x))),
-      row: Math.max(top, Math.min(this.#host.rows() - 1, Math.floor(y))),
-    };
-  }
-
-  /** Pointer position in the viewport measured in cells (with sub-cell fraction; unclamped). */
-  #position(event: MouseEvent): { x: number; y: number } {
-    const rect = this.#host.canvas.getBoundingClientRect();
-    // Derive cell from the actual display rect so selection, links, and mouse reports still hit the same cell when the viewer is uniformly scaled (SIGO-195).
-    return {
-      x: ((event.clientX - rect.left) / rect.width) * this.#host.cols(),
-      y: ((event.clientY - rect.top) / rect.height) * this.#host.rows() - this.#host.fraction(),
-    };
-  }
-
-  #pointAt(event: MouseEvent): CellPoint {
-    const { col, row } = this.#cellAt(event);
-    return this.#selection.toAbsolute(row, col);
-  }
-
-  #reporting(): boolean {
-    return mouseModes(this.#host.terminal()).tracking !== "off";
-  }
-
-  #report(event: MouseEvent, action: MouseReport["action"], button: number) {
-    const modes = mouseModes(this.#host.terminal());
-    if (!reportsMouse(modes, action, button)) return;
-    const { col, row } = this.#cellAt(event);
-    this.#host.emitMouse(this.#mouseEvent(event, action, button, col, row));
-  }
-
-  /**
-   * Semantic event for the same report (SIGO-186): CSS pixel position within the grid (clamped to the grid to match
-   * cell coordinates) and cell dimensions. Modifiers match local encoding, reporting only Alt and Ctrl
-   * (Shift is reserved to bypass reporting and use local selection).
-   */
-  #mouseEvent(
-    event: MouseEvent,
-    action: MouseReport["action"],
-    button: number,
-    col: number,
-    row: number,
-  ): TerminalMouseEvent {
-    const point = this.#position(event);
-    const { width, height } = this.#host.paint.getMetrics();
-    const named = MOUSE_BUTTONS[button];
-    return {
-      action: action === "move" ? "motion" : action,
-      ...(named && { button: named }),
-      mods: (event.altKey ? 4 : 0) | (event.ctrlKey ? 2 : 0),
-      x: withinCell(point.x * width, width, col),
-      y: withinCell(point.y * height, height, row),
-      cellWidth: width,
-      cellHeight: height,
-    };
-  }
-
-  #scrollbarAt(event: MouseEvent): ScrollbarGeometry | null {
-    if (!this.#scrollbarShown) return null;
-    const rect = this.#host.canvas.getBoundingClientRect();
-    const geometry = scrollbarGeometry(
-      rect.width,
-      rect.height,
-      this.#host.rows(),
-      this.#host.historyScrollbackLength(),
-      this.#host.offset(),
-    );
-    return event.clientX - rect.left >= geometry.hitLeft ? geometry : null;
-  }
-
-  #activationEvent(event: MouseEvent): boolean {
-    return (
-      event.button === 0 && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey
-    );
-  }
-
-  #activateAt(press: MouseEvent, release: MouseEvent): void {
-    if (!this.#activationEvent(release)) return;
-    const rect = this.#host.canvas.getBoundingClientRect();
-    if (
-      release.clientX < rect.left ||
-      release.clientX >= rect.right ||
-      release.clientY < rect.top ||
-      release.clientY >= rect.bottom
-    )
-      return;
-    const first = this.#cellAt(press);
-    const last = this.#cellAt(release);
-    this.#host.screenClick?.activate(
-      this.#mouseEvent(press, "press", 0, first.col, first.row),
-      this.#mouseEvent(release, "release", 0, last.col, last.row),
-    );
-  }
-
-  #onMouseDown = (event: MouseEvent) => {
-    const scrollbar = event.button === 0 ? this.#scrollbarAt(event) : null;
-    if (scrollbar) {
-      event.preventDefault();
-      const y = event.clientY - this.#host.canvas.getBoundingClientRect().top;
-      if (!onThumb(scrollbar, y)) this.#host.setOffset(offsetForTrackClick(scrollbar, y));
-      this.#startDrag({
-        kind: "scrollbar",
-        geometry: scrollbar,
-        startY: event.clientY,
-        startOffset: this.#host.offset(),
-      });
-      return;
-    }
-    const pending = this.#host.screenClick?.pending();
-    const activate = pending && event.detail === 1 && this.#activationEvent(event);
-    if (!event.shiftKey && event.button <= 2 && this.#reporting()) {
-      const file = this.#pressedFile(event, true);
-      if (file) {
-        this.#startDrag({ kind: "file", file, moved: false });
-        return;
-      }
-      // Program took over the mouse: skip local selection; default behavior is prevented by the view root and focus still lands on the textarea.
-      event.preventDefault();
-      if (pending) {
-        if (activate) this.#startDrag({ kind: "activate", press: event, moved: false });
-        return;
-      }
-      this.#report(event, "press", event.button);
-      this.#startDrag({ kind: "report", button: event.button });
-      return;
-    }
-    const mac = isMacPlatform();
-    // On macOS, Ctrl + left-click is right-click: the browser will show a native context menu, so prepare for it here without opening links or starting selection.
-    if (event.button === 2 || (mac && event.button === 0 && event.ctrlKey)) {
-      this.#menu.prepare(event, this.#selection.text());
-      return;
-    }
-    if (event.button !== 0) return;
-    const point = this.#pointAt(event);
-    const file = this.#pressedFile(event, false);
-    if (!file && (event.metaKey || (!mac && event.ctrlKey)) && this.#links.openUrl(point)) return;
-    const hadSelection = this.#selection.text() !== "";
-    if (event.detail === 2) this.#selectWord(point);
-    else if (event.detail >= 3) this.#selection.selectLine(point.row);
-    else if (event.shiftKey && this.#selection.hasSelection()) this.#selection.extendTo(point);
-    else this.#selection.set(point, point);
-    this.#host.requestRender();
-    this.#startDrag({
-      kind: "select",
-      hadSelection,
-      file,
-      ...(activate && !file && { activation: event }),
-      moved: event.detail >= 2 || event.shiftKey,
-    });
-  };
-
-  #fileModifier(event: MouseEvent | KeyboardEvent): boolean {
-    return isMacPlatform() ? event.metaKey && !event.ctrlKey : event.ctrlKey || event.metaKey;
-  }
-
-  #pressedFile(event: MouseEvent, verified: boolean): Link | null {
-    if (!this.#host.fileLinks || event.button !== 0 || !this.#fileModifier(event)) return null;
-    return this.#links.fileAt(this.#pointAt(event), verified);
-  }
-
-  #releasedOnFile(event: MouseEvent, pressed: Link): boolean {
-    if (event.button !== 0 || !this.#fileModifier(event)) return false;
-    const rect = this.#host.canvas.getBoundingClientRect();
-    if (
-      event.clientX < rect.left ||
-      event.clientX >= rect.right ||
-      event.clientY < rect.top ||
-      event.clientY >= rect.bottom
-    )
-      return false;
-    return this.#links.openFile(this.#pointAt(event), pressed);
-  }
-
-  /** Double-click word selection: select the entire span when over a URL / path (Ghostty Surface double-click rule, SIGO-192), otherwise by word. */
-  #selectWord(point: CellPoint) {
-    const smart = smartRangeAt(this.#host.terminal(), point);
-    if (smart)
-      this.#selection.set(
-        { row: point.row, col: smart.startCol },
-        { row: point.row, col: smart.endCol },
-      );
-    else this.#selection.selectWord(point);
-  }
-
   #startDrag(drag: Drag) {
     this.#endDrag();
     this.#drag = drag;
@@ -437,25 +246,29 @@ export class PointerController {
   #onHover = (event: MouseEvent) => {
     if (this.#drag || event.buttons !== 0) return;
     if (this.#host.fileLinks) this.#lastHover = event;
-    const reporting = !event.shiftKey && this.#reporting();
+    const reports = !event.shiftKey && reporting(this.#host);
     const ownsFileHover = this.#links.hoverAt(
-      this.#pointAt(event),
-      this.#fileModifier(event),
-      reporting,
+      pointAt(this.#host, this.#selection, event),
+      fileModifier(event),
+      reports,
     );
-    if (reporting && !ownsFileHover) this.#report(event, "move", 3);
+    if (reports && !ownsFileHover) report(this.#host, event, "move", 3);
   };
 
   #onModifier = (event: KeyboardEvent) => {
     const position = this.#lastHover;
     const relevantKey = event.key === "Meta" || (!isMacPlatform() && event.key === "Control");
     if (!position || !relevantKey) return;
-    const active = this.#fileModifier(event);
+    const active = fileModifier(event);
     if (this.#drag) {
       if (!active) this.#links.reset();
       return;
     }
-    this.#links.hoverAt(this.#pointAt(position), active, !position.shiftKey && this.#reporting());
+    this.#links.hoverAt(
+      pointAt(this.#host, this.#selection, position),
+      active,
+      !position.shiftKey && reporting(this.#host),
+    );
   };
 
   #clearHover = () => {
@@ -485,11 +298,69 @@ export class PointerController {
     this.#host.requestRender();
   };
 
+  #onMouseDown = (event: MouseEvent) => {
+    const scrollbar =
+      event.button === 0 ? scrollbarAt(this.#host, event, this.#scrollbarShown) : null;
+    if (scrollbar) {
+      event.preventDefault();
+      const y = event.clientY - this.#host.canvas.getBoundingClientRect().top;
+      if (!onThumb(scrollbar, y)) this.#host.setOffset(offsetForTrackClick(scrollbar, y));
+      this.#startDrag({
+        kind: "scrollbar",
+        geometry: scrollbar,
+        startY: event.clientY,
+        startOffset: this.#host.offset(),
+      });
+      return;
+    }
+    const pending = this.#host.screenClick?.pending();
+    const activate = pending && event.detail === 1 && activationEvent(event);
+    if (!event.shiftKey && event.button <= 2 && reporting(this.#host)) {
+      const file = pressedFile(this.#host, this.#selection, this.#links, event, true);
+      if (file) {
+        this.#startDrag({ kind: "file", file, moved: false });
+        return;
+      }
+      // Program took over the mouse: skip local selection; default behavior is prevented by the view root and focus still lands on the textarea.
+      event.preventDefault();
+      if (pending) {
+        if (activate) this.#startDrag({ kind: "activate", press: event, moved: false });
+        return;
+      }
+      report(this.#host, event, "press", event.button);
+      this.#startDrag({ kind: "report", button: event.button });
+      return;
+    }
+    const mac = isMacPlatform();
+    // On macOS, Ctrl + left-click is right-click: the browser will show a native context menu, so prepare for it here without opening links or starting selection.
+    if (event.button === 2 || (mac && event.button === 0 && event.ctrlKey)) {
+      this.#menu.prepare(event, this.#selection.text());
+      return;
+    }
+    if (event.button !== 0) return;
+    const point = pointAt(this.#host, this.#selection, event);
+    const file = pressedFile(this.#host, this.#selection, this.#links, event, false);
+    if (!file && (event.metaKey || (!mac && event.ctrlKey)) && this.#links.openUrl(point)) return;
+    const hadSelection = this.#selection.text() !== "";
+    if (event.detail === 2) selectWord(this.#host, this.#selection, point);
+    else if (event.detail >= 3) this.#selection.selectLine(point.row);
+    else if (event.shiftKey && this.#selection.hasSelection()) this.#selection.extendTo(point);
+    else this.#selection.set(point, point);
+    this.#host.requestRender();
+    this.#startDrag({
+      kind: "select",
+      hadSelection,
+      file,
+      ...(activate && !file && { activation: event }),
+      moved: event.detail >= 2 || event.shiftKey,
+    });
+  };
+
   #onDragMove = (event: MouseEvent) => {
     const drag = this.#drag;
     if (!drag) return;
     if (drag.kind === "report") {
-      this.#report(event, "move", drag.button);
+      report(this.#host, event, "move", drag.button);
       return;
     }
     if (drag.kind === "scrollbar") {
@@ -500,7 +371,7 @@ export class PointerController {
     }
     drag.moved = true;
     if (drag.kind === "file" || drag.kind === "activate") return;
-    this.#selection.extendTo(this.#pointAt(event));
+    this.#selection.extendTo(pointAt(this.#host, this.#selection, event));
     this.#host.requestRender();
     const rect = this.#host.canvas.getBoundingClientRect();
     if (event.clientY < rect.top) this.#startAutoScroll(-1);
@@ -536,24 +407,28 @@ export class PointerController {
     if (!drag) return;
     this.#endDrag();
     if (drag.kind === "report") {
-      this.#report(event, "release", drag.button);
+      report(this.#host, event, "release", drag.button);
       return;
     }
     if (drag.kind === "activate") {
-      if (!drag.moved) this.#activateAt(drag.press, event);
+      if (!drag.moved) activateAt(this.#host, drag.press, event);
       return;
     }
     if (drag.kind === "scrollbar") {
       this.#host.requestRender();
       return;
     }
-    if (!drag.moved && drag.file && this.#releasedOnFile(event, drag.file)) {
+    if (
+      !drag.moved &&
+      drag.file &&
+      releasedOnFile(this.#host, this.#selection, this.#links, event, drag.file)
+    ) {
       this.clearSelection();
       return;
     }
     if (drag.kind === "file") return;
     if (!drag.moved) {
-      if (drag.activation) this.#activateAt(drag.activation, event);
+      if (drag.activation) activateAt(this.#host, drag.activation, event);
       // Single click: clear selection without leaving a single-cell highlight.
       this.#selection.clear();
       this.#host.requestRender();
@@ -565,7 +440,7 @@ export class PointerController {
   };
 
   #onContextMenu = (event: MouseEvent) => {
-    if (!event.shiftKey && this.#reporting()) {
+    if (!event.shiftKey && reporting(this.#host)) {
       // Right-click was already forwarded to the program as a mouse report.
       event.preventDefault();
       return;

@@ -10,7 +10,7 @@ import {
   type TerminalReference,
 } from "../../contexts/terminals/src/contract.ts";
 import { layoutRpc, startCore } from "./core-fixture.ts";
-import { createDevice, proveDevice } from "./environment-client.ts";
+import { createDevice, openTestChannel } from "./environment-client.ts";
 import {
   openLoopbackFilesChannel,
   openPortFilesChannel,
@@ -315,7 +315,7 @@ test.describe("Files channel protocol matrix (transport x identity)", () => {
     }
   });
 
-  test("Relay streaming tunnel: trusted observe device succeeds, untrusted/wrong-purpose rejected, revocation closes open channel immediately", async ({
+  test("Relay Files requires device trust and closes immediately on revocation", async ({
     browser,
   }) => {
     const root = mkdtempSync("/tmp/sf-rl-");
@@ -335,14 +335,14 @@ test.describe("Files channel protocol matrix (transport x identity)", () => {
       const trusted = await createDevice();
       const session = await linked.trust(trusted, { name: "Test Phone", kind: "phone" });
 
-      // Untrusted / no-session caller is rejected (Relay bridge maps refused local WS upgrade to 502).
-      const noSession = await openRelayFilesChannel(linked.target, null, null, {});
-      expect(noSession.status).toBe(502);
-
-      // Wrong proof purpose ("directory" instead of "observe") is rejected.
-      const wrongProof = await proveDevice(linked.target, trusted, "directory", session);
-      const wrongPurpose = await openRelayFilesChannel(linked.target, null, session, wrongProof);
-      expect(wrongPurpose.status).toBe(502);
+      const untrusted = await openTestChannel(linked.target, await createDevice());
+      try {
+        expect(untrusted.status.status).toBe("untrusted");
+        const denied = await openRelayFilesChannel(linked.target, null, untrusted.session);
+        expect(denied.status).toBe(401);
+      } finally {
+        untrusted.session.close();
+      }
 
       // Look up terminal references via local owner on Host daemon.
       const origin = await linked.hostDaemon.origin;
@@ -364,7 +364,7 @@ test.describe("Files channel protocol matrix (transport x identity)", () => {
       const repoRef = await findTerminalReference(fetchDir, "repo-term");
       const nonRepoRef = await findTerminalReference(fetchDir, "plain-term");
 
-      // Trusted observe device succeeds over Relay streaming tunnel.
+      // A Trusted device can open Files on its authenticated Secure channel.
       const opened = await openRelayFilesChannel(linked.target, trusted, session);
       expect(opened.status).toBe(200);
       if (!opened.channel) throw new Error("Expected open Relay Files channel.");
@@ -414,7 +414,7 @@ test.describe("Files channel protocol matrix (transport x identity)", () => {
         expect(Buffer.compare(Buffer.from(pngReply.bytes), largePngBytes)).toBe(0);
         expect(opened.channel.client.getState().endReason).toBeUndefined();
 
-        // Revoking the device immediately terminates the active Files channel with access_revoked.
+        // Revoking the device closes the multiplexed session, including its open Files stream.
         const listed = runDevices(linked.env);
         expect(listed.code, listed.output).toBe(0);
         const [deviceMatch] = [...listed.output.matchAll(/^\s*([0-9a-f]{12})\s/gm)];
@@ -423,12 +423,16 @@ test.describe("Files channel protocol matrix (transport x identity)", () => {
 
         const revoked = await runDevicesAsync(linked.env, "revoke", deviceMatch[1]);
         expect(revoked.code, revoked.output).toBe(0);
-        const endReason = await opened.channel.ended;
-        expect(endReason).toBe("access_revoked");
+        await expect(opened.channel.ended).resolves.toBe("closed");
+        await session.closed;
 
-        // Re-opening after revocation is rejected.
-        const afterRevoke = await openRelayFilesChannel(linked.target, null, session, {});
-        expect(afterRevoke.status).toBe(502);
+        const afterRevoke = await openTestChannel(linked.target, trusted);
+        try {
+          expect(afterRevoke.status.status).toBe("revoked");
+          await afterRevoke.session.closed;
+        } finally {
+          afterRevoke.session.close();
+        }
       } finally {
         opened.channel.close();
       }

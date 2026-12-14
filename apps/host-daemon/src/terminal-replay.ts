@@ -39,16 +39,17 @@ export class TerminalReplay {
   open(
     control: TerminalControl,
     reference: TerminalReference,
-    scope: string,
+    scope: { output: string; input: string },
     history: number | undefined,
     cursor?: TerminalResumeCursor,
+    initialGrid?: TerminalGrid,
   ): ReplayAttachment {
     const previous = cursor && this.#streams.get(cursor.id);
-    if (cursor && previous?.canResume(scope, reference, cursor.offset))
-      return previous.attach(cursor.offset, false);
+    if (cursor && previous?.canResume(scope.output, reference, cursor.offset))
+      return previous.attach(cursor.offset, false, scope.input);
     if (
       previous?.detached &&
-      previous.scope === scope &&
+      previous.scope === scope.output &&
       sameTerminal(previous.reference, reference)
     )
       previous.close();
@@ -60,12 +61,12 @@ export class TerminalReplay {
         }
       }
     }
-    const stream = new ReplayStream(control, reference, scope, history, (id) =>
+    const stream = new ReplayStream(control, reference, scope.output, history, initialGrid, (id) =>
       this.#streams.delete(id),
     );
     // At capacity, live viewers can still mount. Their streams are closed immediately when disconnected.
     if (this.#streams.size < MAX_STREAMS) this.#streams.set(stream.id, stream);
-    const opened = stream.attach(0, true);
+    const opened = stream.attach(0, true, scope.input);
     return {
       ...opened,
       release: (retain: boolean) => opened.release(retain && this.#streams.has(stream.id)),
@@ -93,7 +94,7 @@ class ReplayStream {
   #wakeReader: (() => void) | undefined;
   #wakeWriter: (() => void) | undefined;
   #done = false;
-  #inputFence: object | null = null;
+  #inputFence: { scope: string; holder: object | null } | undefined;
   readonly #control: TerminalControl;
   #error: unknown;
 
@@ -102,6 +103,7 @@ class ReplayStream {
     reference: TerminalReference,
     scope: string,
     history: number | undefined,
+    initialGrid: TerminalGrid | undefined,
     drop: (id: string) => void,
   ) {
     this.#control = control;
@@ -119,7 +121,10 @@ class ReplayStream {
           this.close();
         }
       },
-      history === undefined ? {} : { history },
+      {
+        ...(history !== undefined && { history }),
+        ...(initialGrid && { initialGrid }),
+      },
     );
     void this.#pump(events);
   }
@@ -140,7 +145,7 @@ class ReplayStream {
     );
   }
 
-  attach(offset: number, snapshot: boolean): ReplayAttachment {
+  attach(offset: number, snapshot: boolean, inputScope: string): ReplayAttachment {
     clearTimeout(this.#timer);
     const index = snapshot
       ? 0
@@ -158,7 +163,8 @@ class ReplayStream {
       allowsInput: () =>
         !snapshot &&
         !this.#done &&
-        this.#inputFence === this.#control.handlerSince(this.reference, 0),
+        this.#inputFence?.scope === inputScope &&
+        this.#inputFence.holder === this.#control.handlerSince(this.reference, 0),
       events: this.#read(
         offset,
         snapshot ? undefined : (entry?.grid ?? this.#grid),
@@ -168,7 +174,10 @@ class ReplayStream {
         if (attachment.signal.aborted) return;
         attachment.abort();
         this.#readAt = undefined;
-        this.#inputFence = this.#control.handlerSince(this.reference, 0);
+        this.#inputFence = {
+          scope: inputScope,
+          holder: this.#control.handlerSince(this.reference, 0),
+        };
         this.#wakeReader?.();
         this.#wakeWriter?.();
         if (!retain || this.#done) this.close();

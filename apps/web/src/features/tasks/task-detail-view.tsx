@@ -7,60 +7,31 @@ import {
 } from "@sigo/tasks/contract";
 import { useWorkspaceTaskStatuses, useWorkspaceTasks } from "@sigo/tasks/headless";
 import type { WorkspaceProject } from "@sigo/workspaces/contract";
-import { MoreHorizontal } from "lucide-react";
-import {
-  useEffect,
-  useEffectEvent,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type ReactNode,
-} from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuShortcut,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
-  DropdownMenuTrigger,
-} from "../../ui/index.ts";
-import { pageHrefOr } from "../account/page-location.ts";
 import {
   isActiveProject,
   useWorkspaceProjects,
 } from "../workspaces/projects/workspace-projects.ts";
 import { TaskActivityTimeline } from "./task-activity-timeline.tsx";
 import { TaskDescriptionSection } from "./task-description-section.tsx";
-import {
-  buildTaskShareUrl,
-  copyTextToClipboard,
-  waitForConfirmedTaskNumber,
-} from "./task-detail-helpers.ts";
+import { TaskDetailHeader } from "./task-detail-header.tsx";
 import {
   TaskDetailPropertiesSidebar,
   TaskDetailPropertyChips,
   type DetailPickerKind,
 } from "./task-detail-properties.tsx";
 import { formatShortDueDate } from "./task-glyphs.tsx";
-import { TaskProjectOptions } from "./task-project-picker.tsx";
-import {
-  isAppleTaskKeyboard,
-  isEditableShortcutTarget,
-  isTaskComposingKey,
-} from "./task-undo-stack.ts";
+import { isTaskComposingKey } from "./task-undo-stack.ts";
 import { TaskUndoToast } from "./task-undo-toast.tsx";
+import { useTaskDetailActions } from "./use-task-detail-actions.ts";
+import { formatTaskRef, useIsNarrowDetail } from "./use-task-detail-layout.ts";
 import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
 // Workspace Task detail view matching DeskTaskDetail (`planned`, `menu`, `owner-cleared`, `guest`,
 // `width=narrow`; Decisions 0066, 0072, 0075, 0124; SIGO-654).
 // Exposes `renderDescription` and `renderHistoryPanel` slots so SIGO-655 swaps in Tiptap 3 + Yjs
 // collaborative editing and Description history with minimal diff.
-
-const NARROW_CONTAINER_THRESHOLD = 860;
 
 export interface TaskDetailDescriptionSlotProps {
   readonly task: TaskRow;
@@ -93,43 +64,6 @@ export interface TaskDetailViewProps {
     | undefined;
   /** Optional callback fired when Description history opens or closes. */
   readonly onHistoryOpenChange?: ((open: boolean) => void) | undefined;
-}
-
-function formatTaskRef(task: TaskRow, workspaceKey: string): string {
-  if (task.identifier) return task.identifier;
-  if (task.number !== null) return `${workspaceKey}-${String(task.number)}`;
-  return task.title;
-}
-
-function useIsNarrowDetail(
-  containerRef: React.RefObject<HTMLDivElement | null>,
-  forceNarrow: boolean | undefined,
-): boolean {
-  const [measuredNarrow, setMeasuredNarrow] = useState(false);
-
-  useEffect(() => {
-    if (forceNarrow !== undefined) return;
-    const node = containerRef.current;
-    if (!node) return;
-
-    const update = () => {
-      const width = node.clientWidth;
-      if (width > 0) {
-        setMeasuredNarrow(width < NARROW_CONTAINER_THRESHOLD);
-      }
-    };
-
-    update();
-    if (typeof ResizeObserver !== "undefined") {
-      const observer = new ResizeObserver(update);
-      observer.observe(node);
-      return () => observer.disconnect();
-    }
-    window.addEventListener("resize", update);
-    return () => window.removeEventListener("resize", update);
-  }, [containerRef, forceNarrow]);
-
-  return forceNarrow ?? measuredNarrow;
 }
 
 export function TaskDetailView({
@@ -172,7 +106,6 @@ export function TaskDetailView({
   const statuses = statusesQuery.items;
   const containerRef = useRef<HTMLDivElement>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
-  const copyAbortRef = useRef<AbortController | null>(null);
 
   const isNarrow = useIsNarrowDetail(containerRef, forceNarrow);
   const [activePicker, setActivePicker] = useState<DetailPickerKind | null>(null);
@@ -196,13 +129,6 @@ export function TaskDetailView({
     const timer = setInterval(() => setClockNow(Date.now()), 60_000);
     return () => clearInterval(timer);
   }, [fixedNow]);
-
-  useEffect(() => {
-    return () => {
-      copyAbortRef.current?.abort();
-      copyAbortRef.current = null;
-    };
-  }, [task.id]);
 
   function updateHistoryOpen(nextOpen: boolean) {
     setHistoryOpen(nextOpen);
@@ -319,100 +245,20 @@ export function TaskDetailView({
     handleChangeStatus(canceledStatus.id);
   }
 
-  function copyWithConfirmedNumber(kind: "link" | "id") {
-    copyAbortRef.current?.abort();
-    const controller = new AbortController();
-    copyAbortRef.current = controller;
-
-    void waitForConfirmedTaskNumber(session, task.id, controller.signal)
-      .then(async (confirmed) => {
-        if (controller.signal.aborted) return;
-        let text: string;
-        let toastText: string;
-        if (kind === "id") {
-          text = confirmed.identifier;
-          toastText = `Copied ${confirmed.identifier}`;
-        } else {
-          const href = pageHrefOr("https://sigo.sh/");
-          text = buildTaskShareUrl(href, workspace.id, confirmed.identifier, { serviceOrigin });
-          toastText = `Copied link to ${confirmed.identifier}`;
-        }
-        await copyTextToClipboard(text);
-        if (!controller.signal.aborted) {
-          showInfoToast(toastText);
-        }
-      })
-      .catch(() => {
-        // Ignore aborted waits when the user navigates away or starts a new copy request.
-      });
-  }
-
-  const handleWindowKeyDown = useEffectEvent((event: globalThis.KeyboardEvent) => {
-    if (isTaskComposingKey(event) || event.defaultPrevented) return;
-    if (newTaskOpen || menuOpen || activePicker !== null) return;
-    if (isEditableShortcutTarget(event.target)) return;
-    if (event.target instanceof Element && event.target.closest('[role="dialog"]')) {
-      return;
-    }
-
-    const mod = event.metaKey || event.ctrlKey;
-    if (mod && event.shiftKey && !event.altKey && (event.key === "," || event.key === "<")) {
-      event.preventDefault();
-      copyWithConfirmedNumber("link");
-      return;
-    }
-    if (mod && !event.shiftKey && !event.altKey && event.key === ".") {
-      event.preventDefault();
-      copyWithConfirmedNumber("id");
-      return;
-    }
-
-    if (!canMutate) return;
-
-    if (mod && !event.shiftKey && !event.altKey && event.key === "Backspace") {
-      event.preventDefault();
-      handleDeleteTask();
-      return;
-    }
-    if (mod || event.altKey) return;
-
-    const lower = event.key.toLowerCase();
-    if (lower === "c" && !event.shiftKey) {
-      event.preventDefault();
-      openNewTask();
-      return;
-    }
-    if (lower === "s" && !event.shiftKey) {
-      event.preventDefault();
-      setActivePicker("status");
-      return;
-    }
-    if (lower === "p" && !event.shiftKey) {
-      event.preventDefault();
-      setActivePicker("priority");
-      return;
-    }
-    if (lower === "a" && !event.shiftKey) {
-      event.preventDefault();
-      setActivePicker("owner");
-      return;
-    }
-    if (lower === "d" && event.shiftKey) {
-      event.preventDefault();
-      setActivePicker("dueDate");
-    }
+  const { copyWithConfirmedNumber, copyLinkHint, copyIdHint, deleteHint } = useTaskDetailActions({
+    task,
+    session,
+    workspace,
+    serviceOrigin,
+    showInfoToast,
+    canMutate,
+    newTaskOpen,
+    menuOpen,
+    activePicker,
+    setActivePicker,
+    openNewTask,
+    onDeleteTask: handleDeleteTask,
   });
-
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const listener = (event: globalThis.KeyboardEvent) => handleWindowKeyDown(event);
-    window.addEventListener("keydown", listener);
-    return () => window.removeEventListener("keydown", listener);
-  }, []);
-
-  const copyLinkHint = isAppleTaskKeyboard ? "\u2318\u21E7," : "Ctrl+Shift+,";
-  const copyIdHint = isAppleTaskKeyboard ? "\u2318." : "Ctrl+.";
-  const deleteHint = isAppleTaskKeyboard ? "\u2318\u232B" : "Ctrl+Bksp";
 
   const createdEventActorName = eventsOverride?.find((ev) => ev.kind === "created")?.actorName;
 
@@ -442,86 +288,31 @@ export function TaskDetailView({
       aria-label={`Task ${displayIdentifier} ${task.title}`}
       className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-surface-card text-body text-fg"
     >
-      {/* Header: breadcrumb + More actions menu */}
-      <header className="flex h-11 flex-none items-center gap-2 pr-3 pl-4">
-        <nav
-          aria-label="Breadcrumb"
-          className="flex min-w-0 items-center gap-1.5 text-body text-fg-subtle"
-        >
-          <button
-            type="button"
-            onClick={project && onOpenProject ? () => onOpenProject(project) : onCloseTask}
-            className="cursor-pointer truncate rounded-inner border-0 bg-transparent px-1 py-0.5 text-body text-fg-muted outline-none hover:bg-fill-regular hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
-          >
-            {project?.name ?? workspace.name}
-          </button>
-          <span aria-hidden="true">/</span>
-          <span
-            aria-current="page"
-            {...(pendingNumber && { "aria-label": "Number pending" })}
-            className={
-              pendingNumber
-                ? "flex-none text-fg-subtle tabular-nums"
-                : "flex-none text-fg-muted tabular-nums"
-            }
-          >
-            {displayIdentifier}
-          </span>
-        </nav>
-
-        <span className="flex-1" />
-
-        <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-          <DropdownMenuTrigger asChild>
-            <button
-              type="button"
-              aria-label="More actions"
-              className="grid size-7.5 flex-none cursor-pointer place-items-center rounded-capsule border-0 bg-transparent text-fg-muted outline-none hover:bg-fill-regular hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus data-[state=open]:bg-fill-selected"
-            >
-              <MoreHorizontal aria-hidden="true" className="size-4" />
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" aria-label="More actions" className="w-60">
-            <DropdownMenuItem onSelect={() => copyWithConfirmedNumber("link")}>
-              <span>Copy link</span>
-              <DropdownMenuShortcut>{copyLinkHint}</DropdownMenuShortcut>
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => copyWithConfirmedNumber("id")}>
-              <span>Copy ID</span>
-              <DropdownMenuShortcut>{copyIdHint}</DropdownMenuShortcut>
-            </DropdownMenuItem>
-            {(renderHistoryPanel !== undefined || canMutate) && <DropdownMenuSeparator />}
-            {renderHistoryPanel !== undefined && (
-              <DropdownMenuItem onSelect={() => updateHistoryOpen(!historyOpen)}>
-                <span>{historyOpen ? "Hide description history" : "Show description history"}</span>
-              </DropdownMenuItem>
-            )}
-            {canMutate && task.parentTaskId === null && (
-              <DropdownMenuSub>
-                <DropdownMenuSubTrigger>Move to Project</DropdownMenuSubTrigger>
-                <DropdownMenuSubContent aria-label="Move to Project">
-                  <TaskProjectOptions
-                    projects={projects}
-                    projectId={project?.id ?? null}
-                    onChange={handleChangeProject}
-                  />
-                </DropdownMenuSubContent>
-              </DropdownMenuSub>
-            )}
-            {canCancelTask && (
-              <DropdownMenuItem onSelect={handleCancelTask}>
-                <span>Cancel Task</span>
-              </DropdownMenuItem>
-            )}
-            {canMutate && (
-              <DropdownMenuItem variant="destructive" onSelect={handleDeleteTask}>
-                <span>Delete Task</span>
-                <DropdownMenuShortcut>{deleteHint}</DropdownMenuShortcut>
-              </DropdownMenuItem>
-            )}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </header>
+      <TaskDetailHeader
+        workspaceName={workspace.name}
+        project={project}
+        displayIdentifier={displayIdentifier}
+        pendingNumber={pendingNumber}
+        menuOpen={menuOpen}
+        onMenuOpenChange={setMenuOpen}
+        copyLinkHint={copyLinkHint}
+        copyIdHint={copyIdHint}
+        deleteHint={deleteHint}
+        onCopyLink={() => copyWithConfirmedNumber("link")}
+        onCopyId={() => copyWithConfirmedNumber("id")}
+        canMutate={canMutate}
+        parentTaskId={task.parentTaskId}
+        canCancelTask={canCancelTask}
+        projects={projects}
+        historyPanelAvailable={renderHistoryPanel !== undefined}
+        historyOpen={historyOpen}
+        onToggleHistory={() => updateHistoryOpen(!historyOpen)}
+        onCancelTask={handleCancelTask}
+        onDeleteTask={handleDeleteTask}
+        onCloseTask={onCloseTask}
+        onOpenProject={onOpenProject}
+        onChangeProject={handleChangeProject}
+      />
 
       {/* Main split body: left column (Title + narrow chips + Description + Activity), right Properties/History column */}
       <div className={isNarrow ? "flex min-h-0 flex-1 flex-col" : "flex min-h-0 flex-1"}>

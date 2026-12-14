@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
-import { expect, test, type WebSocket } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { addWorkspaceMember } from "../../apps/server/test/workspaces.ts";
@@ -9,6 +9,7 @@ import { signInAs, startAccountSite, type AccountSite } from "./account-fixture.
 import { captureScreen, readProbe, startCore } from "./core-fixture.ts";
 import { createDevice, environmentRequest, proveGrant } from "./environment-client.ts";
 import { runHostDaemon, runDevices, runLogin, runStatus } from "./host-daemon-fixture.ts";
+import { shapeSecureInboxRelay, useRelayProxy } from "./secure-inbox-relay-proxy.ts";
 
 // Account deletion: deleting an account in Web unlinks all EnvironmentLinks in the cloud; local `sigo status`
 // shows "Account unlinked", and the Environment retains its TrustedDevices.
@@ -16,12 +17,15 @@ import { runHostDaemon, runDevices, runLogin, runStatus } from "./host-daemon-fi
 
 let site: AccountSite | undefined;
 let root: string | undefined;
+let relay: Awaited<ReturnType<typeof shapeSecureInboxRelay>> | undefined;
 let core: Awaited<ReturnType<typeof startCore>> | undefined;
 let hostDaemon: ReturnType<typeof runHostDaemon> | undefined;
 let login: ReturnType<typeof runLogin> | undefined;
 
 test.afterEach(async () => {
   login?.stop();
+  await relay?.close();
+  relay = undefined;
   await hostDaemon?.stop();
   await core?.stop();
   await site?.dispose();
@@ -92,6 +96,7 @@ test("deleting account in Web unlinks environment while keeping trusted devices 
     environmentId: environment.id,
     pin: environment.publicKey,
     accountToken: ((await tokenResponse.json()) as { token: string }).token,
+    account: { service: site.service.origin, session: account.sessionToken },
   };
   const device = await createDevice();
   const grant = await site.service.fetch(`/v1/account/environments/${environment.id}/grant`, {
@@ -112,15 +117,14 @@ test("deleting account in Web unlinks environment while keeping trusted devices 
 
   const viewer = await page.context().newPage();
   const screen = await captureScreen(viewer);
-  const relaySockets: WebSocket[] = [];
-  viewer.on("websocket", (socket) => {
-    if (new URL(socket.url()).pathname.endsWith("/browser")) relaySockets.push(socket);
-  });
+  const observedRelay = await shapeSecureInboxRelay(site.service.relayOrigin, 0);
+  relay = observedRelay;
+  await useRelayProxy(viewer, site.service.origin, observedRelay);
   await viewer.goto(site.entry);
   await viewer.getByRole("list", { name: "Computers" }).getByRole("link").click();
   await viewer.getByRole("link", { name: "account-deletion-probe" }).click();
   await expect.poll(screen).toContain("KEYS[]");
-  const activeSockets = relaySockets.filter((socket) => !socket.isClosed());
+  const activeSockets = observedRelay.flights.filter(({ browser }) => !browser.destroyed);
   expect(activeSockets.length).toBeGreaterThan(0);
   const monitor = core.monitor;
   if (process.env.SIGO_TEST_HC) expect(monitor).toBeDefined();
@@ -135,7 +139,7 @@ test("deleting account in Web unlinks environment while keeping trusted devices 
   await dialog.getByRole("button", { name: "Delete account" }).click();
   await expect(page.getByRole("heading", { name: "Sign in to Sigo" })).toBeVisible();
   await expect(page.getByRole("status")).toContainText("Account deleted");
-  await expect.poll(() => activeSockets.every((socket) => socket.isClosed())).toBe(true);
+  await expect.poll(() => activeSockets.every(({ browser }) => browser.destroyed)).toBe(true);
   const refused = await site.service.fetch(`/v1/account/environments/${environment.id}/grant`, {
     method: "POST",
     headers: {

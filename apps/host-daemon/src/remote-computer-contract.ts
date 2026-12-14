@@ -1,9 +1,4 @@
-import {
-  type DeviceProof,
-  proofSchema,
-  trustedDevicesSchema,
-  type TrustedDevices,
-} from "@sigo/access/contract";
+import { trustedDevicesSchema, type TrustedDevices } from "@sigo/access/contract";
 import {
   environmentLinkGenerationSchema,
   environmentRenameSchema,
@@ -22,6 +17,36 @@ import {
 export const REMOTE_COMPUTER_FEATURE = "remote-computer";
 export const REMOTE_RUNTIME_UPDATE_FEATURE = "remote-runtime-update";
 export const REMOTE_RUNTIME_UPDATE_PATH = "/api/runtime/update";
+export const CLI_COMPUTER_STATUS_PATH = "/api/cli/computer/status";
+
+export interface RemoteComputerLink {
+  generation: string;
+  source: { id: string; generation: string };
+}
+
+export const remoteComputerLinkSchema: z.ZodObject<
+  {
+    generation: typeof environmentLinkGenerationSchema;
+    source: z.ZodObject<
+      { id: z.ZodString; generation: typeof environmentLinkGenerationSchema },
+      z.core.$strict
+    >;
+  },
+  z.core.$strict
+> = z.strictObject({
+  generation: environmentLinkGenerationSchema,
+  source: z.strictObject({
+    id: z.string().refine(isRelayId),
+    generation: environmentLinkGenerationSchema,
+  }),
+});
+
+const channelRuntimeUpdate = remoteComputerLinkSchema.extend({
+  admission: z.literal(1),
+});
+
+export const channelRuntimeUpdateSchema: z.ZodType<RemoteComputerLink & { admission: 1 }> =
+  channelRuntimeUpdate;
 
 export interface RemoteComputerRouting {
   service: string;
@@ -95,22 +120,6 @@ export const remoteComputerCommandSchema: z.ZodType<RemoteComputerCommand> = z.d
   ],
 );
 
-interface RemoteRuntimeUpdateRequest extends DeviceProof {
-  admission: 1;
-  generation: string;
-  source: { id: string; generation: string };
-}
-
-export const remoteRuntimeUpdateRequestSchema: z.ZodType<RemoteRuntimeUpdateRequest> =
-  proofSchema.extend({
-    admission: z.literal(1),
-    generation: environmentLinkGenerationSchema,
-    source: z.object({
-      id: z.string().refine(isRelayId),
-      generation: environmentLinkGenerationSchema,
-    }),
-  });
-
 export type RemoteComputerError =
   | "account_mismatch"
   | "sign_in_required"
@@ -123,6 +132,7 @@ export type RemoteComputerError =
   | "update_client"
   | "update_daemon"
   | "update_unavailable"
+  | "computer_version_unknown"
   | "unconfirmed"
   | "unlink_pending"
   | "failed";
@@ -172,6 +182,7 @@ export const remoteComputerResultSchema: z.ZodType<RemoteComputerResult> = z.dis
         "update_client",
         "update_daemon",
         "update_unavailable",
+        "computer_version_unknown",
         "unconfirmed",
         "unlink_pending",
         "failed",

@@ -14,6 +14,7 @@ export const ELECTRON_EXEC_ENV = "SIGO_ELECTRON_EXEC";
  */
 export const hostMessageSchema = z.union([
   z.literal("stop"),
+  z.strictObject({ kind: z.literal("secure-channel"), cookie: z.string().min(1).max(4096) }),
   z.strictObject({ kind: z.literal("records"), cookie: z.string().min(1).max(4096) }),
   z.strictObject({ kind: z.literal("files"), cookie: z.string().min(1).max(4096) }),
   z.strictObject({ kind: z.literal("conversations"), cookie: z.string().min(1).max(4096) }),

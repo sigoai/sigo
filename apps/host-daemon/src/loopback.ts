@@ -1,12 +1,8 @@
-import { timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 // Host daemon loopback listener (ADR-0014): binds only to 127.0.0.1 and serves the Local workbench page,
-// local auth endpoint, workbench APIs, and Relay tunnel requests. All requests pass these Host / Origin rules before dispatching by caller.
-
-/** Header carried by requests forwarded through the Relay tunnel: value is an in-memory random string generated on each Host daemon start, never persisted. */
-export const TUNNEL_HEADER = "x-sigo-tunnel";
+// local auth endpoint, and workbench APIs. All requests pass these Host / Origin rules before dispatching by caller.
 
 /** Loopback page origin: `http://127.0.0.1:<port>` or `http://localhost:<port>`. */
 const loopbackOrigin = /^http:\/\/(?:127\.0\.0\.1|localhost):\d{1,5}$/;
@@ -35,14 +31,6 @@ export function loopbackRefusal(
   if (origin === `http://${host}` || (origin !== undefined && pageOrigins.has(origin)))
     return undefined;
   return "wrong_origin";
-}
-
-/** Whether the request came through this Host daemon's Relay tunnel (constant-time comparison). */
-export function isTunnelRequest(header: string | string[] | undefined, key: string): boolean {
-  if (typeof header !== "string") return false;
-  const given = Buffer.from(header);
-  const expected = Buffer.from(key);
-  return given.length === expected.length && timingSafeEqual(given, expected);
 }
 
 /** Security headers for API replies: not a page, no content allowed. */

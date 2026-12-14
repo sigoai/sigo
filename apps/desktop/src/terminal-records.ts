@@ -21,6 +21,11 @@ import {
 //   so the worker connects directly just like a browser; the Local owner cookie is kept from the
 //   page and injected here during the handshake (see `records-handshake.ts`).
 
+export const secureChannels = {
+  connect: "secure-channel-connect",
+  link: "secure-channel-link",
+} as const;
+
 export const terminalRecordsChannels = {
   /** Renderer -> main process: request a data channel (when worker opens or reconnects). */
   connect: "terminal-records-connect",
@@ -55,6 +60,7 @@ export interface RecordsWindow {
 }
 
 export interface TerminalRecordsOptions {
+  openHostedSecureChannel?(port: MessagePortMain, cookie: string): boolean;
   /** Hand a terminal-records port to managed Host daemon; returns false when not managed. */
   openHosted(port: MessagePortMain, cookie: string): boolean;
   /** Hand a Files channel port to managed Host daemon; returns false when not managed. */
@@ -111,6 +117,37 @@ export class TerminalRecords {
         () => callback({ cancel: true }),
       );
     });
+  }
+
+  /** Transfer a managed carrier or describe the authenticated loopback carrier for a CLI Host daemon. */
+  async connectSecureChannel(current: RecordsWindow, request: string): Promise<void> {
+    const deliver = (
+      link:
+        | { kind: "port" | "unavailable" | "update-required" }
+        | { kind: "websocket"; origin: string },
+      ports: MessagePortMain[] = [],
+    ) => {
+      if (current.contents.isDestroyed() || current.lifetime.aborted)
+        for (const port of ports) port.close();
+      else current.contents.postMessage(secureChannels.link, { request, link }, ports);
+    };
+    const signal = AbortSignal.any([current.lifetime, AbortSignal.timeout(OWNER_TIMEOUT_MS)]);
+    try {
+      const owner = await current.owner.owner(signal);
+      const { port1, port2 } = new MessageChannelMain();
+      if (this.#options.openHostedSecureChannel?.(port1, owner.cookie)) {
+        deliver({ kind: "port" }, [port2]);
+        return;
+      }
+      port1.close();
+      port2.close();
+      if (await current.owner.hasSecureChannel(owner, signal))
+        deliver({ kind: "websocket", origin: owner.origin.origin });
+      else deliver({ kind: "update-required" });
+    } catch (error) {
+      if (!signal.aborted) console.error(error);
+      deliver({ kind: "unavailable" });
+    }
   }
 
   /** Reply to the window with a data channel (port or loopback URL); delivered to the page via preload. */

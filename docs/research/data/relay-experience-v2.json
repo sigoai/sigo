@@ -1,0 +1,127 @@
+{
+  "mode": "enforced",
+  "protocol": "v2 Secure channel",
+  "commit": "33f85d454c879c68d33c6f953ca6f2a617a3f677",
+  "machine": {
+    "arch": "arm64",
+    "os": "darwin",
+    "release": "27.2.0",
+    "cpu": "Apple M2 Max",
+    "browser": "159.0.8154.6"
+  },
+  "method": {
+    "browserRelayDelayMsPerDirection": 10,
+    "samples": 7,
+    "percentile": "nearest rank",
+    "core": "isolated herdr-core",
+    "unit": "ms"
+  },
+  "budget": {
+    "offlinePaint": 100,
+    "enrollmentLivePaint": 1800,
+    "trustedLivePaint": 1400,
+    "terminalFirstFrame": 2000
+  },
+  "scenarios": {
+    "first-enrollment": {
+      "carrier-connected": {
+        "samples": [255.68, 194.45, 191.1, 241.5, 195.75, 223.34, 204.75],
+        "p50": 204.75,
+        "p95": 255.68
+      },
+      "handshake-complete": {
+        "samples": [109.3, 99.6, 92.5, 97.8, 94.5, 108.6, 100.5],
+        "p50": 99.6,
+        "p95": 109.3
+      },
+      "first-snapshot:environment": {
+        "samples": [81.01, 78.08, 75.51, 76.82, 71.57, 81.9, 77.17],
+        "p50": 77.17,
+        "p95": 81.9
+      },
+      "live:environment": {
+        "samples": [446, 372.14, 359.13, 416.14, 361.83, 413.85, 382.45],
+        "p50": 382.45,
+        "p95": 446
+      },
+      "live-painted": {
+        "samples": [611.2, 495.79, 475.73, 536.55, 491.91, 547, 513.15],
+        "p50": 513.15,
+        "p95": 611.2
+      }
+    },
+    "trusted-cold-open": {
+      "carrier-connected": {
+        "samples": [230.15, 285.71, 214.24, 254.93, 214.66, 263.3, 229.73],
+        "p50": 230.15,
+        "p95": 285.71
+      },
+      "handshake-complete": {
+        "samples": [25.3, 37.2, 26.5, 39.1, 26.5, 28.4, 33.8],
+        "p50": 28.4,
+        "p95": 39.1
+      },
+      "first-snapshot:environment": {
+        "samples": [74.71, 75.4, 71.42, 79.21, 83.67, 77.18, 74.24],
+        "p50": 75.4,
+        "p95": 83.67
+      },
+      "live:environment": {
+        "samples": [330.19, 398.35, 312.18, 373.25, 324.86, 368.91, 337.82],
+        "p50": 337.82,
+        "p95": 398.35
+      },
+      "live-painted": {
+        "samples": [326.03, 404.95, 320.7, 379.54, 318.73, 375.94, 346.06],
+        "p50": 346.06,
+        "p95": 404.95
+      }
+    },
+    "terminal-open-control": {
+      "terminal-control": {
+        "samples": [814.19, 947.95, 903.13, 858.24, 800.93, 990.79, 825.42],
+        "p50": 858.24,
+        "p95": 990.79
+      }
+    },
+    "terminal-first-frame": {
+      "terminal-first-frame": {
+        "samples": [766.24, 840.58, 1008.37, 815.85, 761.98, 1083.39, 912.45],
+        "p50": 840.58,
+        "p95": 1083.39
+      },
+      "terminal-painted": {
+        "samples": [882.05, 994.13, 1275.78, 983.87, 872.13, 1115.53, 967.63],
+        "p50": 983.87,
+        "p95": 1275.78
+      }
+    },
+    "terminal-control": {
+      "terminal-control": {
+        "samples": [78.59, 76.75, 83.41, 70.17, 78.32, 77.84, 89.06],
+        "p50": 78.32,
+        "p95": 89.06
+      }
+    },
+    "socket-recovery": {
+      "resumed": {
+        "samples": [3449.14, 3420.35, 3434.35, 3420.96, 3437.28, 3416.32, 3421.22],
+        "p50": 3421.22,
+        "p95": 3449.14
+      },
+      "live-painted": {
+        "samples": [3495.13, 3468.28, 3475.22, 3501.73, 3490.53, 3466.53, 3495.01],
+        "p50": 3490.53,
+        "p95": 3501.73
+      }
+    },
+    "warm-switch": {
+      "live-painted": {
+        "samples": [7.91, 12.82, 23.32, 13.84, 24.36, 14.09, 14.78],
+        "p50": 14.09,
+        "p95": 24.36
+      }
+    }
+  },
+  "source": "SIGO-750 review fixes applied to the integration worktree"
+}
