@@ -18,6 +18,7 @@ export const WEB: Schemes<
   FamilyPalette & {
     readonly sidebar: string;
     readonly popover: string;
+    readonly group: string;
     readonly selected: string;
     readonly hover: string;
     readonly primary: string;
@@ -30,6 +31,8 @@ export const WEB: Schemes<
     card: "#1D1D23",
     modal: "#1B1B20",
     popover: "#17171C",
+    // card + 8% toward foreground, as a literal: Chromium drops the hue of near-grey oklch mixes and renders them pink
+    group: "#2B2B31",
     foreground: "#EDEDEF",
     muted: "#A1A1AA",
     text3: "#8B8B95",
@@ -55,11 +58,12 @@ export const WEB: Schemes<
   light: {
     background: "#FFFFFF",
     sidebar: "#F7F7F8",
-    card: "#FFFFFF",
+    card: "#F9F9FA",
     modal: "#F1F1F3",
     popover: "#FFFFFF",
+    group: "#FFFFFF",
     foreground: "#18181B",
-    muted: "#52525B",
+    muted: "#3C4149",
     text3: "#5F5F69",
     hair: "rgba(0,0,0,0.07)",
     border: "rgba(0,0,0,0.1)",
@@ -97,13 +101,15 @@ export const CARD_SCHEME: Schemes<{
   dark: {
     ground: "#050507",
     cardDim: "#1A1A20",
-    segBg: "rgba(255,255,255,0.05)",
-    segOn: "#2A2A32",
+    // Dark segmented controls: a recessed track and a lighter thumb, so the selection reads on card, group and ground
+    // without a shadow (decision 0059) while fg-muted on the thumb keeps 4.5:1.
+    segBg: "rgba(0,0,0,0.22)",
+    segOn: "#36363E",
     needsRing: "rgba(248,113,113,0.45)",
   },
   light: {
-    ground: "#E8E8EB",
-    cardDim: "#FBFBFC",
+    ground: "#EFEFF0",
+    cardDim: "#F4F4F5",
     segBg: "rgba(0,0,0,0.05)",
     segOn: "#FFFFFF",
     needsRing: "rgba(220,38,38,0.32)",

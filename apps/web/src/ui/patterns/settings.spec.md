@@ -9,8 +9,8 @@ Inset grouped settings layout primitives (`SettingsSection`, `SettingsGroup`, `S
 ## Structure
 
 - `SettingsSection` (`data-slot="settings-section"`): `<section>` linked via `aria-labelledby` to an `h2` section heading (`label` 600 `fg-subtle`, left inset `pl-3`), optional `description` below the heading, optional right-aligned `actions`, and vertical stack (`gap-2`) of body children.
-- `SettingsGroup` (`data-slot="settings-group"`): borderless inset grouped container on `fill-regular` with `rounded-card` (12px) and no drop shadow.
-- `SettingsRow` (`data-slot="settings-row"`): row inside a `SettingsGroup`, `min-h-row-comfy` (44px), `px-panel-p` (16px) padding, with a 16px left-inset `line-hair` top divider on every row after the first (`not-first:ml-panel-p not-first:border-t not-first:border-line-hair not-first:pl-0`). Supports optional `leading`, `label`, `description`, and control `children`.
+- `SettingsGroup` (`data-slot="settings-group"`): inset grouped container on `surface-group` with `rounded-card` (12px) and `shadow-rest` (`INSET_GROUP_CLASS`, decision 0134): white above the off-white panel in light, one step lighter than the panel in dark.
+- `SettingsRow` (`data-slot="settings-row"`): row inside a `SettingsGroup`, `min-h-row-comfy` (44px), `px-panel-p` (16px) padding, with a `line-hair` top divider inset 16px on both sides on every row after the first (`not-first:mx-panel-p not-first:border-t not-first:border-line-hair not-first:px-0`), so a divider never touches the group edge. Supports optional `leading`, `label`, `description`, and control `children`.
 - `SettingsChoiceGroup` (`data-slot="settings-choice-group"`): equal-width horizontal grid (`gap-3`) built on Radix `RadioGroup`.
 - `SettingsChoiceCard` (`data-slot="settings-choice-card"`): radio option card on `surface-card` (`rounded-card`, `p-2`) with an optional decorative `preview` above a medium label.
 
@@ -32,7 +32,8 @@ Unchecked choice cards draw a `0.5px` `line-hair` ring (`ring-[0.5px] ring-line-
 
 ## Tokens
 
-- `fill-regular`: inset grouped container background
+- `surface-group`: inset grouped container background
+- `elevation-rest` (`shadow-rest`): inset grouped container edge
 - `surface-card`: choice card background
 - `fg`: row label and choice card title text
 - `fg-muted`: row description and passive control text
@@ -50,7 +51,7 @@ Unchecked choice cards draw a `0.5px` `line-hair` ring (`ring-[0.5px] ring-line-
 
 ## Do not
 
-- Do not hand-roll settings section headers (`pl-3 text-label font-semibold text-fg-subtle`), inset groups (`rounded-card bg-fill-regular`), or row dividers (`not-first:ml-4 not-first:border-t not-first:border-line-hair`) in shell code when these primitives apply.
+- Do not hand-roll settings section headers (`pl-3 text-label font-semibold text-fg-subtle`), inset groups (use `SettingsGroup` or `INSET_GROUP_CLASS`), or row dividers (`SettingsRow` or `INSET_GROUP_DIVIDER_CLASS`) in shell code when these primitives apply.
 - Do not add drop shadows or outer 1px borders to `SettingsGroup`.
 
 ## Deviations

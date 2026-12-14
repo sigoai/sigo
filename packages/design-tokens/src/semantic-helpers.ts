@@ -257,6 +257,7 @@ export const CONTROL_TOKEN_NAMES = [
   "fill-segment-on",
   "fill-chip",
   "surface-float",
+  "surface-group",
   "fg-disabled",
   "fill-switch-off",
   "fill-switch-on",

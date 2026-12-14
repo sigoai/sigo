@@ -85,8 +85,8 @@
   --fill-strong: rgba(120,120,128,0.16);
   --fill-regular: rgba(120,120,128,0.08);
   --fill-faint: rgba(118,118,128,0.06);
-  --fill-segment: rgba(255,255,255,0.05);
-  --fill-segment-on: #2A2A32;
+  --fill-segment: rgba(0,0,0,0.22);
+  --fill-segment-on: #36363E;
   --fill-chip: var(--surface-modal);
   --surface-float: var(--surface-modal);
   --fg-disabled: var(--fg-muted);
@@ -113,10 +113,10 @@
   color-scheme: light;
   --surface-canvas: #FBF8FF;
   --surface-grouped: var(--surface-canvas);
-  --surface-ground: #E8E8EB;
+  --surface-ground: #EFEFF0;
   --fg: #1A1B21;
   --surface-card: #EFEDF4;
-  --surface-card-dim: #FBFBFC;
+  --surface-card-dim: #F4F4F5;
   --surface-card-plain: var(--surface-card);
   --fg-on-card: var(--fg);
   --surface-modal: #E4E1EA;
@@ -215,5 +215,5 @@
   --elevation-overlay: 0px 4px 16px rgba(0,0,0,0.1);
   --elevation-modal: 0px -2px 24px rgba(0,0,0,0.12);
   --elevation-lift: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.05), 0 8px 24px rgba(0, 0, 0, 0.08);
-  --elevation-rest: 0 0 0 1px rgba(0, 0, 0, 0.06);
+  --elevation-rest: 0 0 0 1px rgba(0, 0, 0, 0.08);
 }

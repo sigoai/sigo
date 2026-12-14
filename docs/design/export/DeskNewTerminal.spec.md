@@ -3,7 +3,7 @@
 # Desktop · New terminal (DeskNewTerminal)
 
 - Source: [DeskNewTerminal.dc.html](../DeskNewTerminal.dc.html)
-- Source hash: `sha256:b70e0bad06943ffc`
+- Source hash: `sha256:2817ce02516b7f73`
 - Page title: Sigo · New terminal
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -37,7 +37,7 @@ State screenshots (run `pnpm design:render DeskNewTerminal` into `docs/design/ex
 
 ## Token
 
-`--accent`, `--elevation-modal`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-tile-1`, `--fg-subtle`, `--fill-regular`, `--fill-scrim`, `--fill-segment-on`, `--fill-selected`, `--font-mono`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-tile`, `--surface-card`, `--surface-ground`, `--tile-1`
+`--accent`, `--elevation-modal`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-tile-1`, `--fg-subtle`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-selected`, `--font-mono`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-tile`, `--surface-card`, `--surface-ground`, `--tile-1`
 
 ## Structure
 

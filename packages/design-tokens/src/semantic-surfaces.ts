@@ -59,6 +59,7 @@ export const SURFACE_TOKENS: Readonly<Record<SurfaceColorTokenName, ColorToken>>
         "surface-ground",
         "surface-card-dim",
         "fill-segment-on",
+        "surface-group",
       ],
       role: "text",
     },
@@ -129,7 +130,13 @@ export const SURFACE_TOKENS: Readonly<Record<SurfaceColorTokenName, ColorToken>>
     // surface-ground is excluded from the general gate: iOS light secondary text on MainCards ground is only 4.36:1 and mobile has no screen drawn on ground yet;
     // the web surface-ground pairing is asserted by the web card-scheme unit test.
     contrast: {
-      on: ["surface-canvas", "surface-card", "surface-card-dim", "fill-segment-on"],
+      on: [
+        "surface-canvas",
+        "surface-card",
+        "surface-card-dim",
+        "fill-segment-on",
+        "surface-group",
+      ],
       role: "text",
     },
   },
@@ -138,7 +145,7 @@ export const SURFACE_TOKENS: Readonly<Record<SurfaceColorTokenName, ColorToken>>
     avoid: "Not for essential information or body text.",
     values: family("text3"),
     contrast: {
-      on: ["surface-canvas", "surface-card", "surface-ground", "surface-card-dim"],
+      on: ["surface-canvas", "surface-card", "surface-ground", "surface-card-dim", "surface-group"],
       role: "icon",
     },
   },

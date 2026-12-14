@@ -86,10 +86,11 @@
   --fill-strong: color-mix(in oklch, transparent, var(--fg) 12%);
   --fill-regular: color-mix(in oklch, transparent, var(--fg) 8%);
   --fill-faint: color-mix(in oklch, transparent, var(--fg) 4%);
-  --fill-segment: rgba(255,255,255,0.05);
-  --fill-segment-on: #2A2A32;
+  --fill-segment: rgba(0,0,0,0.22);
+  --fill-segment-on: #36363E;
   --fill-chip: var(--surface-card);
   --surface-float: var(--surface-popover);
+  --surface-group: #2B2B31;
   --fg-disabled: var(--fg-muted);
   --fill-switch-off: rgba(255,255,255,0.16);
   --fill-switch-on: var(--accent);
@@ -124,17 +125,17 @@
 .sd-light {
   color-scheme: light;
   --surface-canvas: #FFFFFF;
-  --surface-ground: #E8E8EB;
+  --surface-ground: #EFEFF0;
   --fg: #18181B;
-  --surface-card: #FFFFFF;
-  --surface-card-dim: #FBFBFC;
+  --surface-card: #F9F9FA;
+  --surface-card-dim: #F4F4F5;
   --fg-on-card: var(--fg);
   --surface-popover: #FFFFFF;
   --fg-on-popover: var(--fg);
   --surface-modal: #F1F1F3;
   --surface-sidebar: #F7F7F8;
   --surface-vibrancy: color-mix(in oklch, transparent, var(--surface-sidebar) 78%);
-  --fg-muted: #52525B;
+  --fg-muted: #3C4149;
   --fg-subtle: #5F5F69;
   --line-hair: rgba(0,0,0,0.07);
   --line: rgba(0,0,0,0.1);
@@ -210,6 +211,7 @@
   --fill-segment-on: #FFFFFF;
   --fill-chip: var(--surface-card);
   --surface-float: var(--surface-popover);
+  --surface-group: #FFFFFF;
   --fg-disabled: var(--fg-muted);
   --fill-switch-off: rgba(0,0,0,0.14);
   --fill-switch-on: var(--accent);
@@ -229,7 +231,7 @@
   --elevation-modal: 0 24px 70px -18px rgba(0, 0, 0, 0.22);
   --elevation-card-hover: 0 6px 18px rgba(20, 40, 35, 0.1);
   --elevation-lift: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.05), 0 8px 24px rgba(0, 0, 0, 0.08);
-  --elevation-rest: 0 0 0 1px rgba(0, 0, 0, 0.06);
+  --elevation-rest: 0 0 0 1px rgba(0, 0, 0, 0.08);
   --elevation-sidebar: 0 0 0 0.5px rgba(0, 0, 0, 0.07), 0 0 0 1px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.05), 0 8px 24px rgba(0, 0, 0, 0.08);
   --radius-panel: 16px;
   --radius-card: 12px;

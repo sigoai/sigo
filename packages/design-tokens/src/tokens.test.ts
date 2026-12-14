@@ -93,10 +93,10 @@ test("关键槽取画板值", () => {
 test("卡片方案 token 取 MainCards 画板值，web 与 mobile 都产出", () => {
   // Expected values copied from docs/design/README.md (pane cards) and Foundations board, not derived from source.
   const expected: Record<string, readonly [dark: string, light: string]> = {
-    "surface-ground": ["#050507", "#E8E8EB"],
-    "surface-card-dim": ["#1A1A20", "#FBFBFC"],
-    "fill-segment": ["rgba(255,255,255,0.05)", "rgba(0,0,0,0.05)"],
-    "fill-segment-on": ["#2A2A32", "#FFFFFF"],
+    "surface-ground": ["#050507", "#EFEFF0"],
+    "surface-card-dim": ["#1A1A20", "#F4F4F5"],
+    "fill-segment": ["rgba(0,0,0,0.22)", "rgba(0,0,0,0.05)"],
+    "fill-segment-on": ["#36363E", "#FFFFFF"],
     "status-attention-ring": ["rgba(248,113,113,0.45)", "rgba(220,38,38,0.32)"],
   };
   for (const [name, [dark, light]] of Object.entries(expected)) {
@@ -107,14 +107,14 @@ test("卡片方案 token 取 MainCards 画板值，web 与 mobile 都产出", ()
     assert.ok(tokenLiteral(name, "ios-dark"), `ios ${name}`);
   }
   assert.equal(tokenLiteral("surface-card", "web-dark"), "#1D1D23");
-  assert.equal(tokenLiteral("surface-card", "web-light"), "#FFFFFF");
+  assert.equal(tokenLiteral("surface-card", "web-light"), "#F9F9FA");
   assert.equal(tokenLiteral("fg-subtle", "web-dark"), "#8B8B95");
   assert.equal(tokenLiteral("fg-subtle", "web-light"), "#5F5F69");
   assert.equal(
     ELEVATION.lift["web-dark"],
     "inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 0 0 1px rgba(255, 255, 255, 0.1), 0 10px 28px rgba(0, 0, 0, 0.55)",
   );
-  assert.equal(ELEVATION.rest["web-light"], "0 0 0 1px rgba(0, 0, 0, 0.06)");
+  assert.equal(ELEVATION.rest["web-light"], "0 0 0 1px rgba(0, 0, 0, 0.08)");
   for (const mode of ["ios-dark", "android-light"] as const) {
     assert.ok(ELEVATION.lift[mode], mode);
     assert.ok(ELEVATION.rest[mode], mode);
