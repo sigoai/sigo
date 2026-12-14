@@ -377,6 +377,7 @@ async function runHostDaemon(
       runtimeSupervisor.onRelayFrame(frame);
       return true;
     },
+    hasRuntimeSupervisor: () => runtimeSupervisor !== undefined,
     botFrame(frame, sendFrame) {
       const runtime = getBotRuntime();
       if (runtime) return runtime.routinesRuntime.onRelayControlFrame(frame, sendFrame);

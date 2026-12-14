@@ -17,8 +17,6 @@ const TAKE_RECEIPT_TIMEOUT_MS = 5000;
 export interface ResumePorts {
   readonly mountId: number;
   readonly visible: () => boolean;
-  readonly owner: () => ControlRecord["owner"];
-  readonly holding: () => boolean;
   readonly engineMounted: () => boolean;
   readonly drawn: () => TerminalGrid | undefined;
   /** Refuse input during a stream restart. */
@@ -31,6 +29,8 @@ export interface ResumePorts {
   post(message: FromChannel): void;
   /** Clear local-first size and drop ownership (stream detached). */
   clearHeld(): void;
+  /** Replacement snapshot needs a fresh screen: drop the engine grid so the next size mounts it again. */
+  resetScreen(): void;
   /** Start the take-receipt timeout for a resumed take. */
   armTakeTimeout(): void;
   writeReplayedInput(data: Uint8Array): void;
@@ -121,6 +121,7 @@ export class MountResume {
   #replaceScreen(): boolean {
     if (!this.#disconnected) return false;
     this.#ports.clearHeld();
+    this.#ports.resetScreen();
     this.#reconnectInput.reject();
     return true;
   }

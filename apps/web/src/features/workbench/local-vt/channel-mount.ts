@@ -97,8 +97,6 @@ export class ChannelMount {
     this.#resume = new MountResume({
       mountId: id,
       visible: () => this.#visible,
-      owner: () => this.#owner,
-      holding: () => this.#holding,
       engineMounted: () => this.#sizing.engineMounted,
       drawn: () => this.#sizing.drawn,
       restarting: () => this.#restarting,
@@ -114,6 +112,7 @@ export class ChannelMount {
         this.#owner = "none";
         this.#sizing.clearLocal();
       },
+      resetScreen: () => this.#sizing.resetScreen(),
       armTakeTimeout: () => {
         this.#takeTimer = setTimeout(() => this.#takeTimedOut(), TAKE_RECEIPT_TIMEOUT_MS);
       },

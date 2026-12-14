@@ -26,6 +26,8 @@ export interface DaemonRelayLinkOptions {
   readonly onReady: (sendFrame: (frame: string) => void) => void;
   readonly preview: (request: PreviewProxyRequest) => Promise<PreviewProxyResponse>;
   readonly runtimeFrame: (frame: string) => boolean;
+  /** An on-demand Runtime supervisor owns webhook delivery frames; in daemon Bot runtime is only the fallback. */
+  readonly hasRuntimeSupervisor: () => boolean;
   readonly botFrame: (frame: string, sendFrame: (frame: string) => void) => boolean;
 }
 
@@ -124,6 +126,8 @@ export function createDaemonRelayLink(deps: DaemonRelayLinkOptions): DaemonRelay
         });
       return true;
     }
+    if (deps.runtimeFrame(frame)) return true;
+    if (deps.hasRuntimeSupervisor()) return false;
     return deps.botFrame(frame, sendFrame);
   }
 

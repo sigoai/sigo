@@ -67,6 +67,11 @@ export class LocalVtStream {
       this.#latency = new LatencyPresentation(parts.renderer, parts.ports.signal);
     const { reference } = parts.ports;
     this.#address = remoteMountKey(reference.coreId, reference.address);
+    // Mount policy must exist before #events captures it in its host object.
+    this.#policy = new StreamMountPolicy({
+      remote: Boolean(parts.ports.remote),
+      peek: Boolean(parts.ports.peek),
+    });
     this.#follower = new ScreenFollower({
       signal: parts.ports.signal,
       renderer: parts.renderer,
@@ -80,10 +85,6 @@ export class LocalVtStream {
       onRestored: () => undefined,
     });
     this.#events = this.#createEvents();
-    this.#policy = new StreamMountPolicy({
-      remote: Boolean(parts.ports.remote),
-      peek: Boolean(parts.ports.peek),
-    });
   }
 
   /** Connect takeover and input (circular references wired once after construction). */
