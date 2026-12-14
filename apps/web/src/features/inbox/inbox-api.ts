@@ -130,22 +130,37 @@ function inboxState({
 }
 
 /** Inbox for a single computer; returns empty when no computer is selected yet. */
-export function useComputerInbox(environmentId: string | undefined): InboxState {
+export function useComputerInbox(environmentId: string | undefined, active = true): InboxState {
   const current = useWorkbench();
   const source = environmentId
     ? inboxStore(computerClient(current, environmentId), current.host)
     : undefined;
-  const [inbox] = useInboxProjections([source]);
+  const [inbox] = useInboxProjections([source], active);
   return inbox ? inboxState(inbox) : EMPTY_INBOX;
 }
 
 /** Sidebar summary across computers in the same order as the input Environment IDs. */
-export function useInboxes(environmentIds: readonly string[]): readonly InboxState[] {
+export function useInboxes(
+  environmentIds: readonly string[],
+  foreground?: string,
+): readonly InboxState[] {
   const current = useWorkbench();
   const sources = environmentIds.map((environmentId) =>
     inboxStore(computerClient(current, environmentId), current.host),
   );
-  return useInboxProjections(sources).map(inboxState);
+  const retained = useInboxProjections(
+    sources.map((source, index) =>
+      !foreground || environmentIds[index] === foreground ? source : undefined,
+    ),
+  );
+  const snapshots = useInboxProjections(sources, false);
+  return snapshots.map((snapshot, index) =>
+    inboxState(
+      !foreground || environmentIds[index] === foreground
+        ? (retained[index] ?? snapshot)
+        : snapshot,
+    ),
+  );
 }
 
 /**

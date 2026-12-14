@@ -9,7 +9,7 @@ import {
 } from "@sigo/access/contract";
 import { DeviceTrustRevoked, identifyChannelDevice } from "@sigo/access/server";
 import type { EnvironmentChannelKey } from "@sigo/environment/server";
-import { CHANNEL_PING_PATH } from "@sigo/relay/contract";
+import { CHANNEL_PING_PATH, MOBILE_CHANNEL_IDLE_MS } from "@sigo/relay/contract";
 import {
   acceptResponder,
   type Carrier,
@@ -81,6 +81,7 @@ export function createChannelAcceptor(options: ChannelAcceptorOptions): {
     const stop = carrier.onClose(interrupt);
     let unwatch = noop;
     let pendingExpiry: ReturnType<typeof setTimeout> | undefined;
+    let mobileIdle: ReturnType<typeof setTimeout> | undefined;
     live.add(channel);
     try {
       lifetime.throwIfAborted();
@@ -256,8 +257,17 @@ export function createChannelAcceptor(options: ChannelAcceptorOptions): {
         },
         () => {},
       );
+      function touchMobile() {
+        clearTimeout(mobileIdle);
+        mobileIdle = setTimeout(
+          () => interrupt(new Error("Mobile Secure channel heartbeat expired.")),
+          MOBILE_CHANNEL_IDLE_MS,
+        ).unref();
+      }
       session.onStream((stream) => {
-        void session.authenticated.then(() => receive(stream, caller)).catch(() => stream.reset());
+        void session.authenticated
+          .then(() => receive(stream, caller, touchMobile))
+          .catch(() => stream.reset());
       });
       if (early && caller.active()) startEarly(session, early, caller);
       await session.closed;
@@ -265,6 +275,7 @@ export function createChannelAcceptor(options: ChannelAcceptorOptions): {
       carrier.close(error);
     } finally {
       clearTimeout(pendingExpiry);
+      clearTimeout(mobileIdle);
       unwatch();
       lifetime.removeEventListener("abort", onAbort);
       signal.removeEventListener("abort", onDisconnect);
@@ -273,7 +284,7 @@ export function createChannelAcceptor(options: ChannelAcceptorOptions): {
     }
   }
 
-  async function receive(stream: Stream, caller: ChannelCaller) {
+  async function receive(stream: Stream, caller: ChannelCaller, touchMobile: () => void) {
     const route = channelRouteSchema.safeParse(decodeChannelJson(stream.options.metadata));
     if (!route.success) return stream.reset();
     if (route.data.method === "UPGRADE") {
@@ -293,6 +304,16 @@ export function createChannelAcceptor(options: ChannelAcceptorOptions): {
       const end = await input.next();
       if (body.done || !end.done) return stream.reset();
       clearTimeout(timer);
+      if (route.data.path === CHANNEL_PING_PATH && scoped.active()) {
+        const heartbeat = decodeChannelJson(body.value);
+        if (
+          typeof heartbeat === "object" &&
+          heartbeat &&
+          "mobile" in heartbeat &&
+          heartbeat.mobile === true
+        )
+          touchMobile();
+      }
       await serve(stream, route.data.path, body.value, scoped);
     } finally {
       clearTimeout(timer);

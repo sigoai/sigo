@@ -40,6 +40,7 @@ export function useAccountInbox(
   service: URL,
   computers: readonly AccountComputer[] | undefined,
   active: boolean,
+  liveIds?: ReadonlySet<string>,
 ) {
   const [feed] = useState(() => {
     const resumes = new WeakMap<ReturnType<typeof relayConnectionFor>, InboxResume>();
@@ -62,8 +63,8 @@ export function useAccountInbox(
   }, [feed, active]);
   // React Query's structural sharing preserves array identity across unchanged refetches, so sync runs only when the computer list actually changes.
   useEffect(() => {
-    if (computers) feed.sync(computers);
-  }, [feed, computers]);
+    if (computers) feed.sync(computers, liveIds);
+  }, [feed, computers, liveIds]);
   const inboxes = useInbox(feed);
   useEffect(() => {
     // Replace the array so Zustand preserves its iterable shape.

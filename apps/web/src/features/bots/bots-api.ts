@@ -170,6 +170,7 @@ export function useAccountBots(
       const cloudState = meta?.cloudState ?? cloud?.state;
       const quotaExhausted = Boolean(meta?.quotaExhausted || (isCloud && usage?.exhausted));
       const avoidWake =
+        (live && id !== workbench.environmentId && id !== workbench.localEnvironmentId) ||
         Boolean(meta?.offline) ||
         quotaExhausted ||
         (cloudState !== undefined && cloudState !== "running");

@@ -11,6 +11,7 @@ const native = vi.hoisted(() => {
     keyboard: [] as (() => void)[],
     remove: vi.fn(),
     probe: vi.fn(),
+    foreground: vi.fn(),
   };
 });
 
@@ -44,7 +45,10 @@ vi.mock("expo-notifications", () => ({
   DEFAULT_ACTION_IDENTIFIER: "default",
   getLastNotificationResponse: () => null,
 }));
-vi.mock("./environment/relay.ts", () => ({ probeMobileChannels: native.probe }));
+vi.mock("./environment/relay.ts", () => ({
+  probeMobileChannels: native.probe,
+  setMobileChannelForeground: native.foreground,
+}));
 vi.mock("./notification-actions.ts", () => ({
   flushPendingMarks: vi.fn(),
   OPEN_QUICK_REPLY: "reply",
@@ -66,6 +70,7 @@ beforeEach(() => {
   native.keyboard.length = 0;
   native.remove.mockClear();
   native.probe.mockClear();
+  native.foreground.mockClear();
 });
 
 test("isolates Mobile roots and ignores stale native callbacks and startup snapshots after reattach", async () => {
@@ -102,5 +107,6 @@ test("isolates Mobile roots and ignores stale native callbacks and startup snaps
   detachAgain();
   detachRight();
   expect(native.remove).toHaveBeenCalledTimes(15);
-  expect(native.probe).toHaveBeenCalledTimes(2);
+  expect(native.probe).toHaveBeenCalledOnce();
+  expect(native.foreground.mock.calls).toEqual([[true], [true], [false], [true], [true]]);
 });

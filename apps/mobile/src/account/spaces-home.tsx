@@ -1,11 +1,17 @@
 import { computerSpaces } from "@sigo/layout/client";
+import { remoteEnvironmentKey } from "@sigo/state";
+import { useStore } from "@sigo/state/react";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { useEffect, useEffectEvent, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
 import { cancelApproval } from "../environment-api.ts";
 import { mobileDeviceLabel } from "../environment/device-label.ts";
-import { relayConnectionFor } from "../environment/relay.ts";
+import {
+  isMobileForegroundComputer,
+  mobileChannelDemand,
+  relayConnectionFor,
+} from "../environment/relay.ts";
 import type { ComputerInbox } from "../inbox/account-inbox-feed.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import type { TerminalPlace } from "../terminal-link.ts";
@@ -76,6 +82,7 @@ export function SpacesHome({
   const [refreshEpoch, setRefreshEpoch] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const statusLookup = buildPaneStatusLookup(inboxes);
+  const demanded = useStore(mobileChannelDemand, (keys) => keys);
 
   function handleRefresh() {
     setRefreshing(true);
@@ -128,7 +135,12 @@ export function SpacesHome({
             key={computer.id}
             service={service}
             computer={computer}
-            active={active}
+            active={
+              active &&
+              demanded.has(
+                remoteEnvironmentKey({ origin: service.origin, environmentId: computer.id }),
+              )
+            }
             terminalShowsConnection={terminalEnvironmentId === computer.id}
             networkEpoch={networkEpoch + refreshEpoch}
             statusLookup={statusLookup}
@@ -234,7 +246,7 @@ function OnlineComputerSection({
   );
   const requests = useApprovalRequests(
     connection,
-    active && state.kind === "ready" && !reconnecting,
+    active && isMobileForegroundComputer(connection.id) && state.kind === "ready" && !reconnecting,
   );
   const directory = state.kind === "ready" ? state.directory : undefined;
   const cores = directory?.cores ?? [];

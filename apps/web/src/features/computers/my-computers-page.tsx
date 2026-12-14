@@ -8,6 +8,8 @@ import { AccountSessionExpired, removeAccountEnvironment } from "../account/acco
 import { AccountHeader, LaptopIcon } from "../account/account-chrome.tsx";
 import { DeleteAccountSection } from "../account/account-deletion.tsx";
 import { accountEnvironmentsQuery } from "../account/account-session.ts";
+import { environmentClient } from "../environment/environment-api.ts";
+import { browserRelayAccount } from "../environment/remote-connection.ts";
 import { workbenchLink } from "../workbench/workbench-links.ts";
 import { removableComputer, RemoveComputerDialog, useComputerRemoval } from "./remove-computer.tsx";
 
@@ -51,14 +53,24 @@ function describe(environment: Environment, now: number) {
 
 function EnvironmentRow({
   environment,
+  service,
   now,
   onRemove,
 }: {
   environment: Environment;
+  service: URL;
   now: number;
   onRemove: (() => void) | undefined;
 }) {
   const { status, meta } = describe(environment, now);
+  function warm(intent: "pointer" | "focus") {
+    environmentClient({
+      via: "relay",
+      service,
+      environmentId: environment.id,
+      account: browserRelayAccount(service),
+    }).prewarm?.(intent);
+  }
   const content = (
     <>
       <span className="grid size-9 flex-none place-items-center rounded-tile bg-fill-regular text-fg-muted">
@@ -86,6 +98,8 @@ function EnvironmentRow({
       {environment.online ? (
         <Link
           {...workbenchLink(environment.id)}
+          onPointerEnter={() => warm("pointer")}
+          onFocus={() => warm("focus")}
           className={cn(row, "text-fg no-underline hover:bg-fill-hover")}
         >
           {content}
@@ -156,6 +170,7 @@ function EnvironmentList({ service }: { service: URL }) {
               <EnvironmentRow
                 key={environment.id}
                 environment={environment}
+                service={service}
                 now={environments.dataUpdatedAt}
                 onRemove={computer && (() => removal.start(computer))}
               />

@@ -7,6 +7,7 @@ import {
   type CertifiedChannelOptions,
   type ConnectedChannel,
 } from "@sigo/relay/channel-client";
+import { CHANNEL_PING_PATH } from "@sigo/relay/contract";
 import { afterEach, expect, test, vi } from "vitest";
 
 const fixture = vi.hoisted(() => ({
@@ -72,7 +73,9 @@ vi.mock("@sigo/relay/channel-client", async (original) => ({
         const lifetime = new AbortController();
         const finished = Promise.withResolvers<void>();
         const encoder = new TextEncoder();
-        fixture.endpoints.push(JSON.parse(new TextDecoder().decode(streamOptions.metadata)));
+        const metadata = new TextDecoder().decode(streamOptions.metadata);
+        const ping = metadata.includes(CHANNEL_PING_PATH);
+        if (!ping) fixture.endpoints.push(JSON.parse(metadata));
         return {
           id: fixture.endpoints.length,
           options: streamOptions,
@@ -80,8 +83,8 @@ vi.mock("@sigo/relay/channel-client", async (original) => ({
           finished: finished.promise,
           messages: {
             async *[Symbol.asyncIterator]() {
-              yield encoder.encode(JSON.stringify({ status: 200, headers: {} }));
-              yield encoder.encode('{"fixture":true}');
+              yield encoder.encode(JSON.stringify({ status: ping ? 204 : 200, headers: {} }));
+              if (!ping) yield encoder.encode('{"fixture":true}');
             },
           },
           async send() {},
@@ -137,9 +140,11 @@ vi.mock("../security/access-scopes.ts", () => ({
           : fixture.scope.signal,
     }),
     isClosed: () => fixture.fenced,
+    listen: vi.fn(),
   },
 }));
 vi.mock("./device-key.ts", () => ({
+  loadDevice: async () => ({ publicKey: new Uint8Array(65) }),
   loadOrCreateDevice: async () => ({ publicKey: new Uint8Array(65) }),
 }));
 vi.mock("./device-label.ts", () => ({

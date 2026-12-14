@@ -144,7 +144,7 @@ export function WorkbenchSidebar({
   const { filter, setFilter } = useComputerFilter();
   const visible = visibleComputers(computers, signedIn ? filter : "all");
   const visibleEnvIds = visible.map(({ environmentId }) => environmentId);
-  const inboxes = useInboxes(visibleEnvIds);
+  const inboxes = useInboxes(visibleEnvIds, workbench.environmentId);
   const {
     bots: fetchedBots,
     presenceByEnv,

@@ -99,6 +99,7 @@ export function PaletteResultRow({
   showKind = true,
   switchHint,
   onSelect,
+  onPointerEnter,
 }: {
   result: PaletteResult;
   /** Entry chord shown on the selected row while Spaces quick switch is armed (DeskPalette `spaces-switching`). */
@@ -108,6 +109,7 @@ export function PaletteResultRow({
   /** Cached Bot summary behind a Bot row, for its avatar. */
   bot?: BotSummary | undefined;
   onSelect: () => void;
+  onPointerEnter?: (() => void) | undefined;
 }) {
   const { item, kind, highlight, id } = result;
   const status = item.accessories?.agentState;
@@ -121,6 +123,7 @@ export function PaletteResultRow({
       value={id}
       disabled={item.accessories?.unavailable !== undefined}
       onSelect={onSelect}
+      onPointerEnter={onPointerEnter}
       data-kind={item.ref.kind}
       className="gap-3 px-3 py-0 data-[disabled=true]:opacity-100"
     >

@@ -29,6 +29,8 @@ import {
 } from "@sigo/relay/channel-client";
 import {
   BOOTSTRAP_GRANT_TYPE,
+  CHANNEL_PING_PATH,
+  MOBILE_CHANNEL_IDLE_MS,
   channelKeyCertificateMessage,
   LOCAL_CHANNEL_PATH,
   LOCAL_CHANNEL_PROTOCOL,
@@ -46,7 +48,7 @@ import {
   type EarlyIntent,
   type Stream,
 } from "@sigo/secure-channel";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { startHostDaemon, type HostDaemon } from "../src/daemon.ts";
 import { listenRelayChannelBridge, forwardRelayChannel } from "../src/relay-channel-bridge.ts";
@@ -249,6 +251,43 @@ async function coreFixture(path: string, count = 0) {
     await new Promise<void>((resolve) => listener.close(() => resolve()));
   });
 }
+
+test("a frozen Mobile peer is reclaimed without expiring an unrelated channel", async () => {
+  const setup = await fixture();
+  const access = new Access(setup.directory);
+  const device = await deviceSigner();
+  const mobile = await setup.connect(device);
+  expect(
+    await request(mobile, DEVICE_ACCESS_PATHS.ticket, { ticket: access.issueTicket().ticket }),
+  ).toMatchObject({ headers: { status: 200 } });
+  const other = await setup.connect(device);
+  let reclaimed = false;
+  void mobile.closed.then(() => {
+    reclaimed = true;
+  });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    expect(await request(mobile, CHANNEL_PING_PATH, { mobile: true })).toMatchObject({
+      headers: { status: 204 },
+    });
+    await vi.advanceTimersByTimeAsync(MOBILE_CHANNEL_IDLE_MS - 1);
+    expect(reclaimed).toBe(false);
+    expect(await request(mobile, CHANNEL_PING_PATH, { mobile: true })).toMatchObject({
+      headers: { status: 204 },
+    });
+    await vi.advanceTimersByTimeAsync(MOBILE_CHANNEL_IDLE_MS - 1);
+    expect(reclaimed).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await mobile.closed;
+    expect(reclaimed).toBe(true);
+    expect(await request(other, CHANNEL_PING_PATH)).toMatchObject({ headers: { status: 204 } });
+  } finally {
+    vi.useRealTimers();
+    mobile.close();
+    other.close();
+    access.close();
+  }
+});
 
 test("a trusted Inbox subscription emits its snapshot before the transport ACK", async () => {
   const setup = await fixture({ core: true });

@@ -140,6 +140,7 @@ function directCreateKind(intent: LayoutIntent | undefined): "split" | "tab" | u
 
 export function WorkbenchArea({
   directory,
+  computerActive,
   selectedSpace,
   sidebarCollapsed = false,
   refreshTerminals,
@@ -148,6 +149,7 @@ export function WorkbenchArea({
   notices,
 }: {
   directory: TerminalDirectory;
+  computerActive: boolean;
   /** Space selected in sidebar Spaces (the `space` URL param); defaults to the first Space of the first core. */
   selectedSpace: { coreId: string; spaceId: string } | undefined;
   /** Whether the sidebar is collapsed; shows the Space tile and name in the tab bar when true (decision 0055). */
@@ -210,6 +212,7 @@ export function WorkbenchArea({
         <WindowSceneRole value={front ? role : "hidden"}>
           <CoreWorkbenchArea
             directory={directory}
+            computerActive={computerActive}
             core={core}
             workbenchActive={role === "active"}
             spaceId={selectedSpace?.coreId === core.coreId ? selectedSpace.spaceId : undefined}
@@ -287,6 +290,7 @@ function WorkbenchAreaFrame({
 
 function CoreWorkbenchArea({
   directory,
+  computerActive,
   core,
   workbenchActive,
   spaceId,
@@ -297,6 +301,7 @@ function CoreWorkbenchArea({
   notices,
 }: {
   directory: TerminalDirectory;
+  computerActive: boolean;
   core: Core;
   workbenchActive: boolean;
   spaceId: string | undefined;
@@ -345,12 +350,16 @@ function CoreWorkbenchArea({
     edit,
     movePane: submitMovePane,
     refresh: refreshLayout,
-  } = useLayout(client, core.coreId, !coreLink.lost && layoutReadable("online", core.machine));
+  } = useLayout(
+    client,
+    core.coreId,
+    computerActive && !coreLink.lost && layoutReadable("online", core.machine),
+  );
   const movePaneUnsupported = useMovePaneUnsupported(environmentId);
   const cache = useQueryClient();
   // New terminals can target other online Computers under the Account (F6b); after creation, router switches to that Computer's workbench.
   const { computers } = useComputers(directory);
-  const { inbox } = useComputerInbox(environmentId);
+  const { inbox } = useComputerInbox(environmentId, computerActive);
   // Space is selected from the sidebar via the URL; this only tracks the selected Tab per Space. When switching here after creating a terminal from a terminal page or another core,
   // select the Tab containing the new Pane waiting for focus (which Tab that is is unknown until layout loads, so track by paneId).
   const [selection, setSelection] = useState<
@@ -529,7 +538,7 @@ function CoreWorkbenchArea({
     coreId: core.coreId,
     client,
     stage,
-    spaces: layout.data?.value?.spaces ?? NO_SPACES,
+    spaces: (computerActive && layout.data?.value?.spaces) || NO_SPACES,
     // The runtime shows only this Tab's sessions and keeps a relayed Environment's selected Space mounted.
     selection: { space: space?.id, tab: tab?.id, hidden: windowRole === "hidden" },
     recoveries: coreLink.recoveries + machineRecoveries,
@@ -1765,7 +1774,10 @@ function CoreWorkbenchArea({
                     stage={stage}
                     layoutVersion={layout.data?.version}
                     visible={visible}
-                    live={visible && pageVisible && !coreLink.lost && !machineOffline}
+                    computerActive={computerActive}
+                    live={
+                      computerActive && visible && pageVisible && !coreLink.lost && !machineOffline
+                    }
                     focused={visible ? focused : undefined}
                     expanded={panelExpanded}
                     canZoom={visible && canZoom}

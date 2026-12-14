@@ -157,6 +157,7 @@ export interface TabPanelProps {
   visible: boolean;
   /** Foreground, page visible, and core connected: Panes can gain attention (take control). Always false for background Tabs. */
   live: boolean;
+  computerActive?: boolean;
   /** Focused Pane of the foreground Tab; undefined for background Tabs. */
   focused: string | undefined;
   /** Zoomed Pane in the foreground Tab. */
@@ -189,6 +190,7 @@ export const WorkbenchTabPanel = memo(function WorkbenchTabPanel({
   layoutVersion,
   visible,
   live,
+  computerActive = true,
   focused,
   expanded,
   canZoom,
@@ -331,6 +333,7 @@ export const WorkbenchTabPanel = memo(function WorkbenchTabPanel({
                 resizeVisible={visible && !expanded}
                 resizeDisabled={!adjustable || !focusedDivider(root, node.id)}
                 visible={live}
+                computerActive={computerActive}
                 presented={presented}
                 closeDisabled={disabled}
                 actions={actions}
@@ -360,6 +363,7 @@ const WorkbenchPane = memo(function WorkbenchPane({
   repository,
   focused,
   visible,
+  computerActive,
   presented,
   expanded,
   zoomDisabled,
@@ -386,6 +390,7 @@ const WorkbenchPane = memo(function WorkbenchPane({
   repository: RepositoryProjection | undefined;
   focused: boolean;
   visible: boolean;
+  computerActive: boolean;
   presented: boolean;
   expanded: boolean;
   zoomDisabled: boolean;
@@ -442,7 +447,7 @@ const WorkbenchPane = memo(function WorkbenchPane({
   const chat = usePaneChat(
     client,
     reference,
-    live,
+    live && computerActive,
     reported?.agent,
     entry?.chatHook === true,
     `${viewportKey}:view`,

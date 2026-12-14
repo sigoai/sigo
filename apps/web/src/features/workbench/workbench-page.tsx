@@ -205,6 +205,9 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
     currentBot.page &&
     currentCloudEnv !== undefined &&
     (currentCloudEnv.state !== "running" || Boolean(cloudUsage.data?.exhausted));
+  useEffect(() => {
+    if (!avoidWakeFrame && client.target.via === "relay") return client.retainRoute?.();
+  }, [avoidWakeFrame, client]);
   const environment = useEnvironmentQuery("terminals", !avoidWakeFrame);
   const { collapsed: sidebarCollapsed, toggle: toggleSidebar } = useSidebarCollapsed();
   useShortcut("toggle-sidebar", toggleSidebar, { sidebarCollapsed });
@@ -720,9 +723,15 @@ function ComputerSlot({
     bot.page &&
     slotCloudEnv !== undefined &&
     (slotCloudEnv.state !== "running" || Boolean(cloudUsage.data?.exhausted));
+  useEffect(() => {
+    if ((request || role === "active") && !avoidWakeSlot && client.target.via === "relay")
+      return client.retainRoute?.();
+  }, [request, role, avoidWakeSlot, client]);
   const environment = useEnvironmentQuery("terminals", !avoidWakeSlot);
   const trusted = environment.data?.kind === "directory" || environment.data?.kind === "devices";
-  const newDevices = useNewDevices(trusted && client.target.via === "relay");
+  const newDevices = useNewDevices(
+    trusted && (role !== "hidden" || Boolean(request)) && client.target.via === "relay",
+  );
   const refused = Boolean(environment.data && !trusted);
   const directory = environment.data?.kind === "directory" ? environment.data.directory : undefined;
   const targetCoreId = request?.target?.coreId;
@@ -1111,6 +1120,7 @@ function ComputerMain({
           <WindowSceneRole value={workbenchPage ? role : "hidden"}>
             <WorkbenchArea
               directory={result.directory}
+              computerActive={local || role !== "hidden" || openingWorkbench}
               selectedSpace={selectedSpace}
               sidebarCollapsed={sidebarCollapsed}
               refreshTerminals={environment.refetch}

@@ -4,6 +4,7 @@ import {
   markPhase,
   topicUpdates,
   type ChannelState,
+  type PrewarmIntent,
   type TopicState,
 } from "@sigo/relay/channel-client";
 import type { DeviceKey, TopicCursor } from "@sigo/relay/contract";
@@ -91,6 +92,7 @@ export interface WebChannelAttachment {
   };
   cancelApproval(signal: AbortSignal): Promise<void>;
   probe(): void;
+  demand?(value: PrewarmIntent | "current"): void;
   detach(): void;
   retire(): void;
 }
@@ -99,6 +101,7 @@ export function attachWebChannel(
   scope: WorkbenchChannelScope,
   authority: ChannelAuthority,
   desktop: boolean,
+  warm?: PrewarmIntent,
 ): WebChannelAttachment {
   const port = portForPage(desktop);
   const id = crypto.randomUUID();
@@ -212,7 +215,14 @@ export function attachWebChannel(
     { signal },
   );
   window.addEventListener("online", probe, { signal });
-  document.addEventListener("visibilitychange", probe, { signal });
+  document.addEventListener(
+    "visibilitychange",
+    () => {
+      send({ kind: "visibility", id, visible: !document.hidden });
+      if (!document.hidden) probe();
+    },
+    { signal },
+  );
   window.addEventListener(
     "pagehide",
     (event) => {
@@ -220,7 +230,7 @@ export function attachWebChannel(
     },
     { signal },
   );
-  send({ kind: "attach", id, scope });
+  send({ kind: "attach", id, scope, visible: !document.hidden, ...(warm && { warm }) });
 
   function open(command: Operation): MessagePort {
     signal.throwIfAborted();
@@ -356,6 +366,7 @@ export function attachWebChannel(
       });
     },
     probe,
+    demand: (demand) => send({ kind: "demand", id, demand }),
     detach,
     retire() {
       send({ kind: "retire", id });

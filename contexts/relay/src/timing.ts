@@ -7,6 +7,7 @@ export type RelayPhase =
   | `live:${string}`
   | "terminal-first-frame"
   | "terminal-control"
+  | "prewarm:notification"
   | "resumed";
 
 export interface RelayPhaseMark {

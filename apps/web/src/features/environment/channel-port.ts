@@ -106,6 +106,7 @@ export function channelAccountId(token: string, service: string): string | undef
 const credentialSchema = z.object({
   relay: z.url(),
   token: z.string().refine(isAccountToken),
+  online: z.boolean().optional(),
   certificate: channelKeyCertificateSchema.optional(),
 });
 export type CarrierCredential = z.infer<typeof credentialSchema>;
@@ -124,6 +125,14 @@ export const channelPortInputSchema = z.discriminatedUnion("kind", [
     kind: z.literal("attach"),
     id,
     scope: z.union([localScopeSchema, channelScopeSchema]),
+    visible: z.boolean().optional(),
+    warm: z.enum(["recent", "pointer", "focus", "notification"]).optional(),
+  }),
+  z.object({ kind: z.literal("visibility"), id, visible: z.boolean() }),
+  z.object({
+    kind: z.literal("demand"),
+    id,
+    demand: z.enum(["current", "recent", "pointer", "focus", "notification"]),
   }),
   z.object({
     kind: z.literal("topic-open"),

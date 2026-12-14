@@ -11,7 +11,12 @@ import {
   type ChannelRead,
   type ChannelResponseHead,
 } from "./channel-stream.ts";
-import { CHANNEL_PING_PATH, RELAY_V2_CLOSE, type TopicCursor } from "./contract.ts";
+import {
+  CHANNEL_PING_PATH,
+  MOBILE_CHANNEL_IDLE_MS,
+  RELAY_V2_CLOSE,
+  type TopicCursor,
+} from "./contract.ts";
 import { RelayCloseError } from "./data-carrier.ts";
 import type { RelayPhase } from "./timing.ts";
 import type { ChannelTopic, TopicPublication, TopicState } from "./topic.ts";
@@ -73,6 +78,8 @@ export interface ConnectedChannel {
 }
 
 export interface ChannelManagerOptions {
+  readonly mobile?: boolean;
+  retryPendingTrust?(environmentId: string): boolean;
   connect(
     environmentId: string,
     early: EarlyIntent | undefined,
@@ -117,6 +124,8 @@ export interface ChannelManager {
     signal?: AbortSignal,
   ): Promise<Stream>;
   probe(environmentId: string): void;
+  setForeground(active: boolean): void;
+  pause(environmentId: string): void;
   disconnect(environmentId: string): void;
   dispose(): void;
 }
@@ -203,6 +212,8 @@ interface Entry {
 
 export function createChannelManager(options: ChannelManagerOptions): ChannelManager {
   const entries = new Map<string, Entry>();
+  let foreground = true;
+  let mobileIdle: ReturnType<typeof setTimeout> | undefined;
 
   function entry(environmentId: string) {
     let existing = entries.get(environmentId);
@@ -260,7 +271,13 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
     update(target, {
       status: error instanceof ChannelPendingTrust ? "pending-approval" : "offline",
     });
-    if (!target.topics.size) return;
+    if (
+      !foreground ||
+      !target.topics.size ||
+      (error instanceof ChannelPendingTrust &&
+        options.retryPendingTrust?.(target.environmentId) === false)
+    )
+      return;
     target.retry = setTimeout(() => void start(target).catch(() => {}), target.delay);
     target.delay = Math.min(RETRY_MAX_MS, target.delay * 2);
   }
@@ -351,9 +368,15 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
       .catch(() => retryTopic(target, attempt, topic));
   }
 
-  function heartbeat(target: Entry, attempt: Attempt) {
+  function heartbeat(target: Entry, attempt: Attempt, announceMobile = false) {
     const session = attempt.session;
-    if (!session || attempt.probing || target.state.status !== "live") return;
+    if (
+      (!foreground && !announceMobile) ||
+      !session ||
+      attempt.probing ||
+      target.state.status !== "live"
+    )
+      return;
     attempt.probing = true;
     void (async () => {
       const age = performance.now() - (attempt.lastAlive ?? performance.now());
@@ -367,7 +390,7 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
           session,
           CHANNEL_PING_PATH,
           { priority: "control" },
-          { method: "POST", body: {} },
+          { method: "POST", body: options.mobile ? { mobile: true } : {} },
         );
         const { head } = await readChannelStream(stream);
         if (head.status !== 204) throw new Error("Secure channel heartbeat refused.");
@@ -435,7 +458,10 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
         }
         attempt.lastAlive = performance.now();
         update(target, { status: "live" });
-        attempt.heartbeat = setInterval(() => heartbeat(target, attempt), HEARTBEAT_MS);
+        if (foreground) {
+          attempt.heartbeat = setInterval(() => heartbeat(target, attempt), HEARTBEAT_MS);
+        }
+        if (options.mobile) heartbeat(target, attempt, true);
         for (const topic of target.topics.values()) {
           if (topic !== first) requestTopic(target, attempt, session, topic);
         }
@@ -450,7 +476,12 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
   }
 
   function idle(target: Entry) {
-    if (target.operations || target.topics.size || entries.get(target.environmentId) !== target)
+    if (
+      !foreground ||
+      target.operations ||
+      target.topics.size ||
+      entries.get(target.environmentId) !== target
+    )
       return;
     clearTimeout(target.retry);
     clearTimeout(target.idle);
@@ -469,7 +500,7 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
     };
   }
 
-  function stop(target: Entry) {
+  function stop(target: Entry, preserve = false) {
     clearTimeout(target.retry);
     clearTimeout(target.idle);
     const attempt = target.attempt;
@@ -479,7 +510,7 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
     attempt?.session?.close();
     for (const topic of target.topics.values()) {
       clearTimeout(topic.retry);
-      topic.set({ live: false });
+      topic.set(preserve ? { ...topic.state, live: false } : { live: false });
     }
     if (!target.state.failure) update(target, { status: "offline" });
   }
@@ -625,12 +656,49 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
     },
     probe(environmentId) {
       const target = entries.get(environmentId);
-      if (!target || target.state.failure || (!target.topics.size && !target.operations)) return;
+      if (
+        !foreground ||
+        !target ||
+        target.state.failure ||
+        (!target.topics.size && !target.operations)
+      )
+        return;
       if (target.attempt) heartbeat(target, target.attempt);
       else void start(target).catch(() => {});
     },
+    setForeground(active) {
+      if (!options.mobile || active === foreground) return;
+      foreground = active;
+      clearTimeout(mobileIdle);
+      if (!active) {
+        for (const target of entries.values()) {
+          clearTimeout(target.idle);
+          clearTimeout(target.retry);
+          clearInterval(target.attempt?.heartbeat);
+        }
+        mobileIdle = setTimeout(() => {
+          for (const target of entries.values()) stop(target, true);
+        }, MOBILE_CHANNEL_IDLE_MS);
+        return;
+      }
+      for (const target of entries.values()) {
+        const attempt = target.attempt;
+        if (attempt?.session && target.state.status === "live") {
+          heartbeat(target, attempt);
+          attempt.heartbeat = setInterval(() => heartbeat(target, attempt), HEARTBEAT_MS);
+        } else if (!attempt && target.topics.size && !target.state.failure) {
+          void start(target).catch(() => {});
+        }
+        idle(target);
+      }
+    },
+    pause(environmentId) {
+      const target = entries.get(environmentId);
+      if (target) stop(target, true);
+    },
     disconnect,
     dispose() {
+      clearTimeout(mobileIdle);
       for (const environmentId of entries.keys()) disconnect(environmentId);
     },
   };

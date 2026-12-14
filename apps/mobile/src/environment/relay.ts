@@ -18,6 +18,7 @@ import { INBOX_PATHS } from "@sigo/notifications/contract";
 import {
   ChannelCertificateRejected,
   ChannelPendingTrust,
+  ChannelPrewarm,
   ChannelRevoked,
   createCertifiedChannelConnector,
   createChannelManager,
@@ -28,6 +29,7 @@ import {
   requestChannelSession,
   type ChannelManagerOptions,
   type ChannelTopic,
+  type PrewarmIntent,
   topicUpdates,
   valueTopic,
 } from "@sigo/relay/channel-client";
@@ -36,7 +38,7 @@ import {
   RELAY_V2_CLOSE,
   type ChannelKeyCertificate,
 } from "@sigo/relay/contract";
-import { remoteEnvironmentKey } from "@sigo/state";
+import { createStore, remoteEnvironmentKey } from "@sigo/state";
 import {
   MAX_TERMINAL_RECORDS_MESSAGE_BYTES,
   TERMINAL_RECORDS_PATH,
@@ -52,7 +54,7 @@ import {
   mobileAccess,
 } from "../security/access-scopes.ts";
 import { EnvironmentError, type EnvironmentConnection, type StreamChannel } from "./connection.ts";
-import { loadOrCreateDevice } from "./device-key.ts";
+import { loadDevice, loadOrCreateDevice } from "./device-key.ts";
 import { mobileDeviceLabel } from "./device-label.ts";
 import { AccessRefused, ApprovalPending, type WaitingApproval } from "./join.ts";
 import { countRelayTraffic } from "./relay-traffic.ts";
@@ -111,6 +113,7 @@ interface Target {
 
 const targets = new Map<string, Target>();
 const connections = new Map<string, Target>();
+const speculative = new Set<string>();
 
 function channelKey(service: URL, environmentId: string) {
   return remoteEnvironmentKey({ origin: service.origin, environmentId });
@@ -134,6 +137,8 @@ const connect: ChannelManagerOptions["connect"] = async (key, early, signal) => 
   const target = targets.get(key);
   if (!target) throw new EnvironmentError(401);
   const { service, environmentId } = target;
+  const warmOnly = () => speculative.has(key);
+  const scope = `relay:${service.origin}|${environmentId}`;
   const active = AbortSignal.any([signal, target.lifetime]);
   const prepare = AbortSignal.any([active, AbortSignal.timeout(ADMISSION_TIMEOUT_MS)]);
   prepare.throwIfAborted();
@@ -158,9 +163,10 @@ const connect: ChannelManagerOptions["connect"] = async (key, early, signal) => 
           target.credential = { token, issuedAt: Date.now() };
           return token;
         }),
-    loadOrCreateDevice(`relay:${service.origin}|${environmentId}`),
+    warmOnly() ? loadDevice(scope) : loadOrCreateDevice(scope),
   ]);
   prepare.throwIfAborted();
+  if (!device || (entry && warmOnly() && !entry.online)) throw new ChannelPendingTrust();
   if (entry) {
     if (target.pin && target.pin !== entry.publicKey) throw new ChannelCertificateRejected();
     target.pin = entry.publicKey;
@@ -203,6 +209,7 @@ const connect: ChannelManagerOptions["connect"] = async (key, early, signal) => 
       },
     }),
     ...(target.enroll &&
+      !warmOnly() &&
       !ticket && {
         enrollment: (attemptSignal) =>
           beginChannelGrant(
@@ -270,6 +277,8 @@ const connect: ChannelManagerOptions["connect"] = async (key, early, signal) => 
 
 const manager = createChannelManager({
   connect,
+  mobile: true,
+  retryPendingTrust: (key) => !speculative.has(key),
   ...(__DEV__ && {
     mark(key, phase) {
       const target = targets.get(key);
@@ -347,7 +356,10 @@ function makeTarget(service: URL, environmentId: string, enrollmentOnly = false)
       };
     },
     topic(path, parameters, signal, seed) {
-      const definition = valueTopic(path, parameters);
+      const definition =
+        path === ENVIRONMENT_STREAM_PATH && Object.keys(parameters).length === 0
+          ? lightEnvironment
+          : valueTopic(path, parameters);
       const key = definition.key ?? path;
       const lifetime = access?.signal ? AbortSignal.any([signal, access.signal]) : signal;
       return topicUpdates((push, fail) => {
@@ -416,7 +428,7 @@ function makeTarget(service: URL, environmentId: string, enrollmentOnly = false)
       await run(signal, (active) => manager.request(id, CHANNEL_PING_PATH, {}, { signal: active }));
     },
     enableEnrollment() {
-      if (!target.trusted) target.enroll = true;
+      if (!target.trusted && !speculative.has(id)) target.enroll = true;
     },
     approvalStatus(waiting) {
       const pending = target.pending;
@@ -554,3 +566,112 @@ export function probeMobileChannels() {
     if (!target.lifetime.aborted) manager.probe(id);
   }
 }
+
+const lightEnvironment = valueTopic(ENVIRONMENT_STREAM_PATH, {});
+const candidates = new Map<string, { service: URL; environmentId: string }>();
+const wanted = new Map<string, string>();
+let current: string | undefined;
+export const mobileChannelDemand = createStore((): ReadonlySet<string> => new Set());
+
+function publishDemand() {
+  const ids = new Set([...speculative, ...(current ? [current] : [])]);
+  const previous = mobileChannelDemand.getState();
+  if (previous.size !== ids.size || [...ids].some((id) => !previous.has(id)))
+    mobileChannelDemand.setState(ids, true);
+}
+
+const prewarm = new ChannelPrewarm((key) => {
+  const candidate = candidates.get(key);
+  if (!candidate) return () => {};
+  const connection = relayConnectionFor(candidate.service, candidate.environmentId);
+  if (connection.access?.signal.aborted) return () => {};
+  speculative.add(key);
+  publishDemand();
+  const release = manager.subscribe(key, lightEnvironment, () => {});
+  return () => {
+    speculative.delete(key);
+    release();
+    if (key !== current) manager.pause(key);
+    publishDemand();
+  };
+});
+
+function requestMobilePrewarm(service: URL, environmentId: string, intent: PrewarmIntent) {
+  const key = channelKey(service, environmentId);
+  candidates.set(key, { service, environmentId });
+  wanted.set(key, service.origin);
+  prewarm.set(key, key, intent);
+}
+
+/** Call before handling a verified notification's navigation. */
+export function prewarmMobileNotification(service: URL, environmentId: string) {
+  if (__DEV__) markPhase(environmentId, "prewarm:notification");
+  requestMobilePrewarm(service, environmentId, "notification");
+}
+
+export function selectMobileComputer(service: URL, environmentId: string | undefined) {
+  const next = environmentId ? channelKey(service, environmentId) : undefined;
+  if (next === current) return;
+  const previous = current ? candidates.get(current) : undefined;
+  current = next;
+  if (next && environmentId) {
+    candidates.set(next, { service, environmentId });
+    prewarm.set("current", next, "current");
+    targets.get(next)?.connection.enableEnrollment?.();
+    manager.probe(next);
+  } else prewarm.delete("current");
+  if (previous?.service.origin === service.origin)
+    requestMobilePrewarm(previous.service, previous.environmentId, "recent");
+  publishDemand();
+}
+
+/** The Account list is advisory. The authenticated connector verifies that a speculative target is online. */
+export function syncMobilePrewarm(
+  service: URL,
+  environments: readonly { id: string; online: boolean; lastSeenAt?: Date | null }[],
+) {
+  const recent = environments
+    .filter(({ id, online }) => online && channelKey(service, id) !== current)
+    .sort((a, b) => (b.lastSeenAt?.getTime() ?? 0) - (a.lastSeenAt?.getTime() ?? 0))
+    .slice(0, 4);
+  const enabled = new Set(
+    environments.filter(({ online }) => online).map(({ id }) => channelKey(service, id)),
+  );
+  for (const [key, origin] of wanted) {
+    if (origin !== service.origin || !enabled.has(key)) {
+      prewarm.delete(key);
+      wanted.delete(key);
+      if (key !== current) candidates.delete(key);
+    }
+  }
+  for (const { id } of recent) {
+    const key = channelKey(service, id);
+    if (!wanted.has(key)) requestMobilePrewarm(service, id, "recent");
+  }
+}
+
+export function isMobileForegroundComputer(connectionId: string): boolean {
+  return current === connectionId;
+}
+
+export function setMobileChannelForeground(active: boolean) {
+  manager.setForeground(active);
+}
+
+mobileAccess.listen((scope) => {
+  for (const [key, { service }] of candidates) {
+    if (
+      service.origin !== scope.origin ||
+      (scope.kind === "environment" && key !== channelKey(service, scope.environmentId))
+    )
+      continue;
+    prewarm.delete(key);
+    wanted.delete(key);
+    candidates.delete(key);
+  }
+  if (current && !candidates.has(current)) {
+    current = undefined;
+    prewarm.delete("current");
+    publishDemand();
+  }
+});

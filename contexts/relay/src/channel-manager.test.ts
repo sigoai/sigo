@@ -414,3 +414,77 @@ test("a temporarily unavailable Inbox retries without interrupting other Environ
     manager.dispose();
   }
 });
+
+test("Mobile reuses a background channel, probes immediately, and resumes an expired cursor", async () => {
+  const requests: unknown[] = [];
+  const heartbeats: unknown[] = [];
+  const servers: Session[] = [];
+  const light = valueTopic("/api/environment/stream");
+  const manager = createChannelManager({
+    mobile: true,
+    async connect() {
+      const [client, host] = createMemoryCarrierPair();
+      const [session, server] = await Promise.all([
+        openLocalSession(client, "initiator"),
+        openLocalSession(host, "responder"),
+      ]);
+      servers.push(server);
+      server.onStream((stream) => {
+        void (async () => {
+          const { path } = metadata.parse(decode(stream.options.metadata));
+          for await (const bytes of stream.messages) {
+            const body = decode(bytes);
+            if (path === CHANNEL_PING_PATH) heartbeats.push(body);
+            else requests.push(body);
+          }
+          const ping = path === CHANNEL_PING_PATH;
+          await stream.send(encode({ status: ping ? 204 : 200, headers: {} }));
+          if (ping) stream.close();
+          else {
+            const next =
+              requests.length === 1
+                ? JSON.stringify({ kind: "snapshot", cursor, value: { name: "Ready" } }) + "\n"
+                : "";
+            await stream.send(
+              new TextEncoder().encode(
+                next +
+                  JSON.stringify({
+                    kind: "caught-up",
+                    cursor,
+                  }) +
+                  "\n",
+              ),
+            );
+          }
+        })().catch(() => stream.reset());
+      });
+      return { session };
+    },
+  });
+  try {
+    let state: TopicState<unknown> | undefined;
+    manager.subscribe("computer", light, (next) => {
+      state = next;
+    });
+    await expect.poll(() => state?.live).toBe(true);
+    await expect.poll(() => heartbeats).toEqual([{ mobile: true }]);
+
+    manager.setForeground(false);
+    manager.setForeground(true);
+    await expect.poll(() => heartbeats.length).toBe(2);
+    expect(servers).toHaveLength(1);
+
+    manager.setForeground(false);
+    servers[0]?.close();
+    await expect.poll(() => state?.live).toBe(false);
+    expect(state?.cursor).toEqual(cursor);
+    expect(servers).toHaveLength(1);
+
+    manager.setForeground(true);
+    await expect.poll(() => state?.live).toBe(true);
+    expect(requests).toEqual([{ subscription: true }, { subscription: true, cursor }]);
+    expect(servers).toHaveLength(2);
+  } finally {
+    manager.dispose();
+  }
+});

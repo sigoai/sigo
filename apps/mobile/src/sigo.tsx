@@ -46,7 +46,11 @@ import type { SelectedBotRef } from "./bots/bots-list-screen.tsx";
 import type { EnvironmentConnection } from "./environment/connection.ts";
 import { useEnvironmentProjection } from "./environment/environment-projection.ts";
 import { AccessRefused, type AccessRefusal } from "./environment/join.ts";
-import { reconnectMobileEnvironment, relayConnectionFor } from "./environment/relay.ts";
+import {
+  prewarmMobileNotification,
+  reconnectMobileEnvironment,
+  relayConnectionFor,
+} from "./environment/relay.ts";
 import { accountInboxesStore } from "./inbox/account-inboxes-store.ts";
 import { useNow, type InboxVerification, type InlineQuickReply } from "./inbox/inbox-screen.tsx";
 import { folderName, terminalPlace } from "./inbox/inbox-view.ts";
@@ -563,6 +567,8 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
       });
       return;
     }
+    const computer = bot?.environmentId ?? environmentId;
+    if (computer) prewarmMobileNotification(pushService, computer);
     if (bot) {
       setNav((current) =>
         openBotFromPush(current, {
@@ -646,6 +652,11 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
       split={layout.split}
       selected={layout.split && terminalVisible ? topTerminal.link.reference : undefined}
       selectedBot={layout.split && topBot ? topBot.ref : undefined}
+      currentEnvironmentId={
+        topTerminal?.link.reference.environmentId ??
+        topBot?.ref.environmentId ??
+        (top?.kind === "space" ? top.target.environmentId : undefined)
+      }
       viewed={
         terminalVisible &&
         topTerminal &&

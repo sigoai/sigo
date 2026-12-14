@@ -17,7 +17,7 @@ import {
 import { createContext, use, useEffect, useEffectEvent } from "react";
 import { AppState, Keyboard } from "react-native";
 
-import { probeMobileChannels } from "./environment/relay.ts";
+import { probeMobileChannels, setMobileChannelForeground } from "./environment/relay.ts";
 import { flushPendingMarks, OPEN_QUICK_REPLY } from "./notification-actions.ts";
 import { isBotQuestionAction, pushActionIntent } from "./push-actions.ts";
 import { CONFIRM_ACTIONS_IN_APP, decodePush, decodeWorkspacePush } from "./push-notifications.ts";
@@ -54,7 +54,7 @@ export function createAppSignals() {
       const { foreground } = store.getState();
       if (current && active !== foreground.active) {
         store.setState({ foreground: { active, resume: foreground.resume + Number(active) } });
-        if (active) probeMobileChannels();
+        setMobileChannelForeground(active);
       }
     }
     function setNetwork(next: {
@@ -92,7 +92,11 @@ export function createAppSignals() {
     if (initial) queue(initial);
     setKeyboard(Keyboard.isVisible?.() ?? false);
     const appStateNow = AppState.currentState;
-    if (appStateNow) setForeground(appStateNow === "active");
+    if (appStateNow) {
+      const active = appStateNow === "active";
+      if (active === store.getState().foreground.active) setMobileChannelForeground(active);
+      else setForeground(active);
+    }
     void Network.getNetworkStateAsync?.()
       .then((state) => {
         if (!receivedNetworkEvent) setNetwork(state);

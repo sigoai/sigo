@@ -83,7 +83,11 @@ export function ComputerSpaces({
   const openWorkbench = useOpenScene();
   const layouts = useQueries({
     queries: cores.map((core) =>
-      layoutQuery(client, core.coreId, coreLayoutReadable(status, core)),
+      layoutQuery(
+        client,
+        core.coreId,
+        (computer.current || computer.local) && coreLayoutReadable(status, core),
+      ),
     ),
   });
   const queryClient = useQueryClient();
@@ -260,6 +264,12 @@ export function ComputerSpaces({
   return (
     <section
       aria-label={name}
+      onPointerEnter={() => {
+        if (!computer.current && status === "online") client.prewarm?.("pointer");
+      }}
+      onFocus={() => {
+        if (!computer.current && status === "online") client.prewarm?.("focus");
+      }}
       data-slot="computer-spaces"
       data-status={status}
       data-cloud={computer.isCloud ? "true" : undefined}

@@ -216,6 +216,7 @@ export class AccountInboxStore<T> {
   readonly #state = createStore((): readonly ComputerInbox<T>[] => []);
   #computers = new Map<string, ComputerProjection<T>>();
   #active = false;
+  #liveIds?: ReadonlySet<string> | undefined;
   #syncing = false;
   #disposed = false;
   readonly #follow: FollowInbox<T>;
@@ -239,8 +240,12 @@ export class AccountInboxStore<T> {
     this.#cache = cache;
   }
 
-  sync(computers: readonly AccountComputer[]): void {
+  sync(
+    computers: readonly AccountComputer[],
+    liveIds: ReadonlySet<string> | undefined = this.#liveIds,
+  ): void {
     if (this.#disposed) return;
+    this.#liveIds = liveIds;
     this.#syncing = true;
     const previous = this.#computers;
     const next = new Map<string, ComputerProjection<T>>();
@@ -248,13 +253,14 @@ export class AccountInboxStore<T> {
       for (const computer of computers) {
         const entry = previous.get(computer.id) ?? this.#create(computer);
         entry.computer = computer;
-        if (this.#active && computer.online) entry.release ??= entry.store.retain();
+        if (this.#active && computer.online && (!liveIds || liveIds.has(computer.id)))
+          entry.release ??= entry.store.retain();
         else {
           entry.release?.();
           entry.release = undefined;
         }
         next.set(computer.id, entry);
-        if (!computer.online) this.#hydrate(entry);
+        this.#hydrate(entry);
       }
       this.#computers = next;
       for (const [id, entry] of previous) {

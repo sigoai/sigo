@@ -1,8 +1,10 @@
 import { beginChannelGrant } from "@sigo/access/channel-client";
 import { AccessRefused, type WaitingApproval } from "@sigo/access/client";
+import { ENVIRONMENT_STREAM_PATH } from "@sigo/environment/contract";
 import {
   ChannelCertificateRejected,
   ChannelPendingTrust,
+  ChannelPrewarm,
   createChannelManager,
   createCertifiedChannelConnector,
   createLocalPortChannelCarrier,
@@ -12,12 +14,15 @@ import {
   RelayCloseError,
   type ChannelManagerOptions,
   type ChannelTopic,
+  type PrewarmIntent,
+  type TopicState,
   valueTopic,
   type RelayPhase,
 } from "@sigo/relay/channel-client";
-import type { DeviceKey } from "@sigo/relay/contract";
+import type { DeviceKey, TopicCursor } from "@sigo/relay/contract";
 import { LOCAL_CHANNEL_PATH, RELAY_V2_CLOSE } from "@sigo/relay/contract";
 import { inboxChannelTopic } from "@sigo/terminals/client";
+import type { TerminalInbox } from "@sigo/terminals/contract";
 
 import { serveChannelOperation } from "./channel-operation.ts";
 import {
@@ -47,9 +52,20 @@ interface Attachment {
   readonly port: ChannelPort;
   readonly binding: Binding;
   readonly lifetime: AbortController;
-  readonly stop: (() => void)[];
-  readonly topics: Map<string, () => void>;
+  readonly topics: Map<string, OwnerTopic>;
+  demand: PrewarmIntent | "current";
+  activity: AbortController;
+  hiddenTimer?: ReturnType<typeof setTimeout> | undefined;
+  inbox?: (() => void) | undefined;
+  inboxSeed?: { cursor: TopicCursor; value: TerminalInbox } | undefined;
+  observe?: (() => void) | undefined;
   readonly pending: Map<string, (reply?: OwnerReply, port?: MessagePort) => void>;
+}
+
+interface OwnerTopic {
+  readonly light: boolean;
+  start(): () => void;
+  stop?: (() => void) | undefined;
 }
 
 interface Binding {
@@ -57,6 +73,7 @@ interface Binding {
   readonly scope: WorkbenchChannelScope;
   readonly owners: Set<Attachment>;
   readonly connect: ChannelManagerOptions["connect"];
+  warm: boolean;
   idle?: ReturnType<typeof setTimeout> | undefined;
   review?: WaitingApproval | undefined;
   refusal?: RemoteRefusal | undefined;
@@ -64,6 +81,27 @@ interface Binding {
 }
 
 const IDLE_MS = 2_000;
+const HIDDEN_MS = 5 * 60_000;
+const noOp = () => {};
+
+function foreground(owner: Attachment) {
+  return owner.demand === "current" && !owner.activity.signal.aborted;
+}
+
+function hasForeground(binding: Binding) {
+  return [...binding.owners].some(foreground);
+}
+
+function syncTopics(owner: Attachment) {
+  for (const topic of owner.topics.values()) {
+    if (foreground(owner) || (topic.light && owner.binding.warm && !owner.activity.signal.aborted))
+      topic.stop ??= topic.start();
+    else {
+      topic.stop?.();
+      topic.stop = undefined;
+    }
+  }
+}
 
 function scopeKey(scope: WorkbenchChannelScope) {
   return "type" in scope
@@ -102,18 +140,20 @@ function requestOwner(owner: Attachment, query: OwnerQuery, signal: AbortSignal)
 
 async function readCredential(binding: Binding, scope: ChannelScope, signal: AbortSignal) {
   const credential = await Promise.any(
-    [...binding.owners].map(async (owner) => {
-      const { reply } = await requestOwner(owner, { kind: "credentials" }, signal);
-      if (reply.kind === "credentials" && reply.refusal)
-        throw new RemoteAccessRefused(reply.refusal);
-      if (
-        reply.kind === "credentials" &&
-        reply.credential &&
-        channelAccountId(reply.credential.token, scope.service) === scope.accountId
-      )
-        return reply.credential;
-      throw new Error("The attachment did not provide a credential in scope.");
-    }),
+    [...binding.owners]
+      .filter((owner) => !owner.activity.signal.aborted)
+      .map(async (owner) => {
+        const { reply } = await requestOwner(owner, { kind: "credentials" }, signal);
+        if (reply.kind === "credentials" && reply.refusal)
+          throw new RemoteAccessRefused(reply.refusal);
+        if (
+          reply.kind === "credentials" &&
+          reply.credential &&
+          channelAccountId(reply.credential.token, scope.service) === scope.accountId
+        )
+          return reply.credential;
+        throw new Error("The attachment did not provide a credential in scope.");
+      }),
   ).catch((error: unknown) => {
     if (error instanceof AggregateError) {
       const refusal = error.errors.find((reason: unknown) => reason instanceof RemoteAccessRefused);
@@ -142,6 +182,7 @@ function notifyApproval(owner: Attachment) {
 }
 
 interface Enrollment {
+  allowed(): boolean;
   issueGrant(key: DeviceKey, signal: AbortSignal): Promise<string>;
   pending(review: WaitingApproval, cancel: (signal: AbortSignal) => Promise<void>): void;
   review(review?: WaitingApproval, refusal?: RemoteRefusal): void;
@@ -158,6 +199,7 @@ const connectRelay: ScopeConnect = (scope, read, mark, enrollment) => {
   const keyScope = `device:${scope.service}:${scope.environmentId}`;
   let connector: ReturnType<typeof createCertifiedChannelConnector> | undefined;
   let configuredCertificate: ChannelScope["certificate"];
+  let configuredForForeground = false;
   let credential: CarrierCredential;
   let newDevice = false;
   let refused = false;
@@ -168,6 +210,7 @@ const connectRelay: ScopeConnect = (scope, read, mark, enrollment) => {
   return async (_id, early, signal) => {
     if (refused) throw new ChannelPendingTrust();
     credential = await read(signal);
+    if (credential.online === false && !enrollment.allowed()) throw new ChannelPendingTrust();
     const certificate = credential.certificate ?? scope.certificate;
     function carrier(active: AbortSignal) {
       const connection = openRelayCarrier(
@@ -183,6 +226,7 @@ const connectRelay: ScopeConnect = (scope, read, mark, enrollment) => {
       return connection;
     }
     if (!certificate || certificate.notAfter <= Date.now()) {
+      if (!enrollment.allowed()) throw new ChannelPendingTrust();
       // The Relay can identify an active legacy Host before Noise, independently of a missing directory certificate.
       const probe = carrier(signal);
       try {
@@ -196,12 +240,14 @@ const connectRelay: ScopeConnect = (scope, read, mark, enrollment) => {
     async function configure(allowGrant: boolean) {
       if (!certificate) throw new ChannelCertificateRejected();
       const existing = await loadDeviceKey(keyScope);
+      if (!existing && !enrollment.allowed()) throw new ChannelPendingTrust();
       const keys = existing ?? (await getOrCreateDeviceKey(keyScope));
       const device = await channelDeviceSigner(keys);
       const key = await devicePublicKey(keys);
       signal.throwIfAborted();
       newDevice = allowGrant || !existing;
       configuredCertificate = certificate;
+      configuredForForeground = enrollment.allowed();
       connector = createCertifiedChannelConnector({
         ...scope,
         certificate,
@@ -215,8 +261,10 @@ const connectRelay: ScopeConnect = (scope, read, mark, enrollment) => {
                 pin: scope.identityPin,
                 sha256: async (bytes) =>
                   new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(bytes))),
-                issueGrant: (publicKey, grantSignal) =>
-                  enrollment.issueGrant(publicKey, grantSignal ?? active),
+                issueGrant(publicKey, grantSignal) {
+                  if (!enrollment.allowed()) throw new ChannelPendingTrust();
+                  return enrollment.issueGrant(publicKey, grantSignal ?? active);
+                },
                 ...(scope.label && { label: scope.label }),
                 pending(review, cancel) {
                   submitted = true;
@@ -236,7 +284,9 @@ const connectRelay: ScopeConnect = (scope, read, mark, enrollment) => {
     }
 
     let open =
-      connector && configuredCertificate?.signature === certificate.signature
+      connector &&
+      configuredForForeground === enrollment.allowed() &&
+      configuredCertificate?.signature === certificate.signature
         ? connector
         : await configure(false);
     try {
@@ -244,7 +294,13 @@ const connectRelay: ScopeConnect = (scope, read, mark, enrollment) => {
       try {
         connected = await open(early, signal);
       } catch (error) {
-        if (!(error instanceof ChannelPendingTrust) || newDevice || submitted) throw error;
+        if (
+          !(error instanceof ChannelPendingTrust) ||
+          newDevice ||
+          submitted ||
+          !enrollment.allowed()
+        )
+          throw error;
         open = await configure(true);
         connected = await open(undefined, signal);
       }
@@ -289,6 +345,10 @@ export function createChannelWorkerHost(
       return binding.connect(binding.scope.environmentId, intent, signal);
     },
     mark,
+    retryPendingTrust: (key) => {
+      const binding = bindings.get(key);
+      return binding !== undefined && hasForeground(binding);
+    },
   });
 
   function mark(key: string, phase: RelayPhase) {
@@ -297,7 +357,8 @@ export function createChannelWorkerHost(
     if (!binding || !parsed.success) return;
     const at = performance.timeOrigin + performance.now();
     for (const owner of binding.owners)
-      send(owner.port, { kind: "phase", id: owner.id, phase: parsed.data, at });
+      if (!owner.activity.signal.aborted)
+        send(owner.port, { kind: "phase", id: owner.id, phase: parsed.data, at });
   }
 
   function localConnect(
@@ -359,6 +420,7 @@ export function createChannelWorkerHost(
       key,
       scope,
       owners: new Set(),
+      warm: false,
       connect:
         "type" in scope
           ? (...args) => localConnect(binding, scope)(...args)
@@ -369,8 +431,9 @@ export function createChannelWorkerHost(
                 if (bindings.get(key) === binding) mark(key, phase);
               },
               {
+                allowed: () => hasForeground(binding),
                 async issueGrant(publicKey, signal) {
-                  const owner = binding.owners.values().next().value;
+                  const owner = [...binding.owners].find(foreground);
                   if (!owner) throw new Error("No Account attachment for device enrollment.");
                   const { reply } = await requestOwner(
                     owner,
@@ -402,22 +465,110 @@ export function createChannelWorkerHost(
     manager.disconnect(binding.key);
   }
 
-  function detach(owner: Attachment) {
-    const { binding } = owner;
-    owner.lifetime.abort();
-    for (const callback of owner.pending.values()) callback();
-    for (const stop of owner.topics.values()) stop();
-    owner.topics.clear();
-    for (const stop of owner.stop) stop();
-    binding.owners.delete(owner);
-    if (binding.owners.size) return;
-    binding.idle = setTimeout(() => retire(binding), IDLE_MS);
-  }
-
   const topicDefinitions = new Map<
     string,
     { definition: ChannelTopic<unknown>; references: number }
   >();
+
+  function subscribeValue(
+    binding: Binding,
+    definition: ChannelTopic<unknown>,
+    publish: (state: TopicState<unknown>) => void,
+    seed?: { cursor: TopicCursor; value: unknown },
+  ) {
+    const key = definition.key ?? definition.path;
+    const entry = topicDefinitions.get(key) ?? { definition, references: 0 };
+    topicDefinitions.set(key, entry);
+    entry.references++;
+    const stop = manager.subscribe(binding.key, entry.definition, publish, seed);
+    return () => {
+      stop();
+      if (--entry.references === 0) topicDefinitions.delete(key);
+    };
+  }
+
+  const prewarm = new ChannelPrewarm((key) => {
+    const binding = bindings.get(key);
+    if (!binding || "type" in binding.scope) return noOp;
+    binding.warm = true;
+    const stop = subscribeValue(binding, valueTopic(ENVIRONMENT_STREAM_PATH, {}), noOp);
+    for (const owner of binding.owners) syncTopics(owner);
+    return () => {
+      binding.warm = false;
+      for (const owner of binding.owners) syncTopics(owner);
+      if (hasForeground(binding)) {
+        // Leave the first value available while the routed view attaches its own topic.
+        setTimeout(stop, IDLE_MS);
+      } else {
+        stop();
+        manager.pause(key);
+      }
+    };
+  });
+
+  function sync(owner: Attachment) {
+    const binding = owner.binding;
+    const active = foreground(owner);
+    if (owner.activity.signal.aborted) {
+      owner.observe?.();
+      owner.observe = undefined;
+    } else {
+      owner.observe ??= manager.observe(binding.key, (state) =>
+        send(owner.port, { kind: "status", id: owner.id, state }),
+      );
+    }
+    if (active && !owner.inbox) {
+      owner.inbox = manager.subscribe(
+        binding.key,
+        inboxChannelTopic,
+        (state) => {
+          if (state.cursor && state.value)
+            owner.inboxSeed = { cursor: state.cursor, value: state.value };
+          else if (state.value === undefined && !state.cursor) owner.inboxSeed = undefined;
+          send(owner.port, { kind: "inbox", id: owner.id, state });
+        },
+        owner.inboxSeed,
+      );
+    } else if (!active) {
+      owner.inbox?.();
+      owner.inbox = undefined;
+    }
+    syncTopics(owner);
+    if (owner.activity.signal.aborted) prewarm.delete(owner.id);
+    else prewarm.set(owner.id, binding.key, owner.demand);
+    if (!hasForeground(binding) && !binding.warm) manager.pause(binding.key);
+  }
+
+  function postponeHiddenRelease(owner: Attachment, visible: boolean) {
+    if (visible) {
+      clearTimeout(owner.hiddenTimer);
+      owner.hiddenTimer = undefined;
+      if (!owner.activity.signal.aborted) return;
+      owner.activity = new AbortController();
+      notifyApproval(owner);
+      sync(owner);
+    } else if (!owner.hiddenTimer && !owner.activity.signal.aborted) {
+      owner.hiddenTimer = setTimeout(() => {
+        owner.hiddenTimer = undefined;
+        owner.activity.abort();
+        for (const callback of owner.pending.values()) callback();
+        sync(owner);
+      }, HIDDEN_MS);
+    }
+  }
+
+  function detach(owner: Attachment) {
+    const { binding } = owner;
+    clearTimeout(owner.hiddenTimer);
+    owner.lifetime.abort();
+    owner.activity.abort();
+    for (const callback of owner.pending.values()) callback();
+    binding.owners.delete(owner);
+    sync(owner);
+    owner.topics.clear();
+    if (binding.owners.size) return;
+    binding.idle = setTimeout(() => retire(binding), IDLE_MS);
+  }
 
   return (port) => {
     const attachments = new Map<string, Attachment>();
@@ -441,12 +592,12 @@ export function createChannelWorkerHost(
           });
           return;
         }
-        const { key } = binding;
         const created: Attachment = {
           id: input.id,
           port,
           binding,
-          stop: [],
+          demand: input.warm ?? "current",
+          activity: new AbortController(),
           pending: new Map(),
           topics: new Map(),
           lifetime: new AbortController(),
@@ -454,12 +605,8 @@ export function createChannelWorkerHost(
         attachments.set(input.id, created);
         binding.owners.add(created);
         notifyApproval(created);
-        created.stop.push(
-          manager.observe(key, (state) => send(port, { kind: "status", id: input.id, state })),
-          manager.subscribe(key, inboxChannelTopic, (state) =>
-            send(port, { kind: "inbox", id: input.id, state }),
-          ),
-        );
+        sync(created);
+        postponeHiddenRelease(created, input.visible ?? true);
         return;
       }
       if (!owner) {
@@ -476,8 +623,17 @@ export function createChannelWorkerHost(
         else peer?.close();
         return;
       }
+      if (input.kind === "visibility") {
+        postponeHiddenRelease(owner, input.visible);
+        return;
+      }
+      if (input.kind === "demand") {
+        owner.demand = input.demand;
+        sync(owner);
+        return;
+      }
       if (input.kind === "topic-close") {
-        owner.topics.get(input.request)?.();
+        owner.topics.get(input.request)?.stop?.();
         owner.topics.delete(input.request);
         return;
       }
@@ -490,28 +646,32 @@ export function createChannelWorkerHost(
           return;
         const { path, ...parameters } = input.target;
         const definition = valueTopic(path, parameters);
-        const key = definition.key ?? path;
-        const entry = topicDefinitions.get(key) ?? { definition, references: 0 };
-        topicDefinitions.set(key, entry);
-        entry.references++;
-        const stop = manager.subscribe(
-          owner.binding.key,
-          entry.definition,
-          (state) =>
-            send(port, { kind: "topic-state", id: input.id, request: input.request, state }),
+        let seed =
           input.seed && "value" in input.seed
             ? { cursor: input.seed.cursor, value: input.seed.value }
-            : undefined,
-        );
-        owner.topics.set(input.request, () => {
-          stop();
-          if (--entry.references === 0) topicDefinitions.delete(key);
-        });
+            : undefined;
+        const topic: OwnerTopic = {
+          light: path === ENVIRONMENT_STREAM_PATH || path === "/api/layout/watch",
+          start: () =>
+            subscribeValue(
+              owner.binding,
+              definition,
+              (state) => {
+                if (state.cursor && state.value !== undefined)
+                  seed = { cursor: state.cursor, value: state.value };
+                else if (!state.cursor) seed = undefined;
+                send(port, { kind: "topic-state", id: input.id, request: input.request, state });
+              },
+              seed,
+            ),
+        };
+        owner.topics.set(input.request, topic);
+        syncTopics(owner);
         return;
       }
       if (input.kind === "request" || input.kind === "upgrade") {
-        if (peer && bindings.get(owner.binding.key) === owner.binding)
-          serveChannelOperation(manager, owner.binding.key, input, peer, owner.lifetime.signal);
+        if (peer && foreground(owner) && bindings.get(owner.binding.key) === owner.binding)
+          serveChannelOperation(manager, owner.binding.key, input, peer, owner.activity.signal);
         else peer?.close();
         return;
       }
@@ -544,7 +704,11 @@ export function createChannelWorkerHost(
         );
         return;
       }
-      if (input.kind === "probe" && bindings.get(owner.binding.key) === owner.binding)
+      if (
+        input.kind === "probe" &&
+        !owner.activity.signal.aborted &&
+        bindings.get(owner.binding.key) === owner.binding
+      )
         manager.probe(owner.binding.key);
       if (input.kind === "retire") retire(owner.binding);
       if (input.kind === "retire" || input.kind === "detach") {

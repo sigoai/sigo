@@ -17,7 +17,7 @@ import {
   type Scope,
 } from "@sigo/commands";
 import { isNavigationShortcut, isShortcutId, type ShortcutId } from "@sigo/keymap";
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import {
   Command,
@@ -30,6 +30,7 @@ import {
   DialogTitle,
 } from "../../ui/index.ts";
 import { AddPhoneDialog } from "../devices/desktop-add-phone.tsx";
+import { computerClient } from "../environment/environment-api.ts";
 import { visibleComputers, type Computer } from "./computers.ts";
 import { usePaletteAccount } from "./palette-account.ts";
 import { PaletteActionPanel } from "./palette-action-panel.tsx";
@@ -203,6 +204,18 @@ export function CommandPalette({
         : (results[0]?.id ?? ""),
   });
   const { selected, selectedResult } = selection;
+  const focusRef = selectedResult?.item.ref;
+  const selectedComputer =
+    focusRef?.kind === "computer"
+      ? computers.find((computer) => computer.environmentId === focusRef.environmentId)
+      : undefined;
+  const focusedClient =
+    open && selectedComputer?.status === "online"
+      ? computerClient(workbench, selectedComputer.environmentId)
+      : undefined;
+  useEffect(() => {
+    focusedClient?.prewarm?.("focus");
+  }, [focusedClient]);
   const { platform } = commands.context;
   // One alternate-open check feeds the footer hint, the action panel, and Cmd+Enter.
   const alternate =
@@ -415,6 +428,15 @@ export function CommandPalette({
                 switchHint={quickSwitch.switching ? spacesHint : undefined}
                 bot={sources.bot}
                 onChoose={choose}
+                onPointerIntent={(result) => {
+                  const ref = result.item.ref;
+                  if (ref.kind !== "computer") return;
+                  const computer = computers.find(
+                    ({ environmentId }) => environmentId === ref.environmentId,
+                  );
+                  if (computer?.status === "online")
+                    computerClient(workbench, ref.environmentId).prewarm?.("pointer");
+                }}
               />
             </CommandList>
             <PaletteFooter

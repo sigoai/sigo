@@ -1,5 +1,6 @@
 import { assertEnvironmentCurrent, EnvironmentUpdateRequired } from "@sigo/environment/client";
 import { ENVIRONMENT_STREAM_PATH } from "@sigo/environment/contract";
+import type { PrewarmIntent } from "@sigo/relay/channel-client";
 import { remoteEnvironmentKey } from "@sigo/state";
 import {
   FINISHED_TERMINAL_SCREEN_PATH,
@@ -56,6 +57,8 @@ export interface EnvironmentClient {
   readonly connection: RemoteConnection | undefined;
   readonly access?: WebAccessLease | undefined;
   channel(): Promise<WebChannelAttachment>;
+  prewarm?(intent: PrewarmIntent): void;
+  retainRoute?(): () => void;
   readonly topic?: WebChannelAttachment["topic"];
 }
 
@@ -83,6 +86,9 @@ function createClient(target: EnvironmentTarget, verification?: AbortSignal): En
     target.via === "relay" ? remoteConnection(target, target.account, lifetime) : undefined;
   let attachment: Promise<WebChannelAttachment> | undefined;
   let attached: WebChannelAttachment | undefined;
+  let foreground = false;
+  let routeReferences = 0;
+  const available = new Set<(next: WebChannelAttachment) => void>();
 
   function assertAccess() {
     lifetime?.throwIfAborted();
@@ -90,7 +96,7 @@ function createClient(target: EnvironmentTarget, verification?: AbortSignal): En
       throw new DOMException("Access scope is closed.", "AbortError");
   }
 
-  async function attach(): Promise<WebChannelAttachment> {
+  async function attach(warm?: PrewarmIntent): Promise<WebChannelAttachment> {
     assertAccess();
     const desktop = readDesktopBridge();
     if (target.via === "local") {
@@ -151,6 +157,7 @@ function createClient(target: EnvironmentTarget, verification?: AbortSignal): En
           return {
             relay: relay.origin,
             token: credential,
+            online: current.online,
             certificate: current.channelKeyCertificate,
           };
         },
@@ -162,18 +169,20 @@ function createClient(target: EnvironmentTarget, verification?: AbortSignal): En
         }),
       },
       !!desktop,
+      warm,
     );
   }
 
-  function channel() {
+  function acquire(warm?: PrewarmIntent) {
     assertAccess();
-    attachment ??= attach()
+    attachment ??= attach(warm)
       .then((next) => {
         if (lifetime?.aborted) {
           next.detach();
           lifetime.throwIfAborted();
         }
         attached = next;
+        for (const inform of available) inform(next);
         return next;
       })
       .catch((error: unknown) => {
@@ -181,6 +190,44 @@ function createClient(target: EnvironmentTarget, verification?: AbortSignal): En
         throw error;
       });
     return attachment;
+  }
+
+  async function channel() {
+    foreground = true;
+    const next = await acquire();
+    if (foreground) next.demand?.("current");
+    return next;
+  }
+
+  function prewarm(intent: PrewarmIntent) {
+    if (target.via !== "relay" || foreground || lifetime?.aborted) return;
+    void Promise.resolve()
+      .then(() => {
+        if (!foreground)
+          return acquire(intent).then((next) => {
+            if (!foreground) next.demand?.(intent);
+          });
+      })
+      .catch(() => undefined);
+  }
+
+  async function backgroundAttachment(signal: AbortSignal) {
+    const active = lifetime ? AbortSignal.any([signal, lifetime]) : signal;
+    active.throwIfAborted();
+    if (attached) return attached;
+    return new Promise<WebChannelAttachment>((resolve, reject) => {
+      const abort = () => {
+        available.delete(ready);
+        reject(active.reason);
+      };
+      const ready = (next: WebChannelAttachment) => {
+        available.delete(ready);
+        active.removeEventListener("abort", abort);
+        resolve(next);
+      };
+      available.add(ready);
+      active.addEventListener("abort", abort, { once: true });
+    });
   }
 
   if (access && !access.signal.aborted) {
@@ -200,9 +247,24 @@ function createClient(target: EnvironmentTarget, verification?: AbortSignal): En
     access,
     connection,
     channel,
-    async *topic(target, signal, seed) {
-      const attachment = await channel();
-      yield* attachment.topic(target, signal, seed);
+    prewarm,
+    retainRoute() {
+      routeReferences++;
+      foreground = true;
+      if (attached) attached.demand?.("current");
+      else if (available.size) void channel().catch(() => undefined);
+      return () => {
+        if (--routeReferences) return;
+        foreground = false;
+        if (target.via === "relay") attached?.demand?.("recent");
+      };
+    },
+    async *topic(topic, signal, seed) {
+      const attachment =
+        target.via === "relay" && !foreground
+          ? await backgroundAttachment(signal)
+          : await channel();
+      yield* attachment.topic(topic, signal, seed);
     },
     api: ky.create({
       retry: 0,

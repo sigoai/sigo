@@ -459,7 +459,11 @@ export {
   type TopicPublication,
   type TopicState,
 } from "./topic.ts";
-export { CHANNEL_PING_PATH, channelAccessReplySchema } from "./channel-protocol.ts";
+export {
+  CHANNEL_PING_PATH,
+  MOBILE_CHANNEL_IDLE_MS,
+  channelAccessReplySchema,
+} from "./channel-protocol.ts";
 export {
   LOCAL_CHANNEL_FRAME_BYTES,
   LOCAL_CHANNEL_PATH,
