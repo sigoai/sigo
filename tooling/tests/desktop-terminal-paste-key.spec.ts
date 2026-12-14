@@ -37,7 +37,7 @@ for (const enhanced of [false, true]) {
       await output.focus();
       await nativeKey(app, "V", ["control"]);
       await expect(output).toBeFocused();
-      await nativeKey(app, "Enter");
+      await output.click();
       await expect(input).toBeFocused();
       // A normal key completes the initial takeover before we measure the Ctrl+V gesture.
       await nativeKey(app, "X");
