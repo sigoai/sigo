@@ -88,7 +88,8 @@ function paletteUsesKey(event: KeyboardEvent): boolean {
 
 interface ShortcutActions {
   available(id: ShortcutId): boolean;
-  usesTerminalView(id: DesktopCommandId): boolean;
+  workbenchCommands(): object;
+  terminalView(focus: Element | null): { has(id: ShortcutId): boolean } | undefined;
   isTerminalInput(element: Element | null): boolean;
   isTerminalOutput(element: Element): boolean;
   match(
@@ -130,11 +131,15 @@ export function startDesktopShortcuts(
   let bindingsChanged = true;
   let focusChanged = false;
   let focus: Element | null;
+  let terminalView: ReturnType<ShortcutActions["terminalView"]>;
+  let workbenchCommands: object | undefined;
   let page: string;
 
   function readState() {
     const element = document.activeElement;
     const scope = focusedScope(element, actions.isTerminalInput(element));
+    const view = actions.terminalView(element);
+    const commands = actions.workbenchCommands();
     const palette = element
       ?.closest("[role=dialog], [role=menu], [role=alertdialog]")
       ?.matches("[data-command-palette]");
@@ -149,11 +154,17 @@ export function startDesktopShortcuts(
     const path = window.location.href;
     const checkBindings = bindingsChanged;
     bindingsChanged = false;
-    const newFocus = focusChanged || focus !== element || page !== path || state?.scope !== scope;
+    const newFocus =
+      focusChanged ||
+      focus !== element ||
+      terminalView !== view ||
+      page !== path ||
+      state?.scope !== scope;
     focusChanged = false;
     if (
       state &&
       !newFocus &&
+      workbenchCommands === commands &&
       state.menu.every(
         ({ action, title, labels }, index) =>
           title === titles[index] &&
@@ -164,6 +175,8 @@ export function startDesktopShortcuts(
       return state;
     if (newFocus) firstGenerationForFocus = generation + 1;
     focus = element;
+    terminalView = view;
+    workbenchCommands = commands;
     page = path;
     const next: DesktopShortcutSnapshot = {
       document: documentId,
@@ -241,7 +254,7 @@ export function startDesktopShortcuts(
     const current = readState();
     const stale =
       command.generation !== current.generation &&
-      (!actions.usesTerminalView(command.action) ||
+      (!terminalView?.has(command.action) ||
         command.generation < firstGenerationForFocus ||
         command.generation > current.generation);
     // Independent menu changes can race an action on the same terminal view.
@@ -315,7 +328,7 @@ export function startDesktopShortcuts(
             : undefined,
         systemCopy:
           platform === "macos" &&
-          current.scope === "terminal" &&
+          (current.scope === "terminal" || output) &&
           resolveDesktopShortcut({ ...press, character: delivered }, platform, ["copy"]) === "copy",
         forwardSidebar:
           actions.passes(bindingPress) ||

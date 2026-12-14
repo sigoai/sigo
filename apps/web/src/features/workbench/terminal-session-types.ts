@@ -104,13 +104,19 @@ export interface ViewerConnection {
      * Image paste over the data channel (SIGO-288): returns whether the path was written; upload, format, or path failures throw ImagePasteFailure.
      * `bracketed` is DEC 2004 at initiation; aborting `signal` cancels an uncommitted paste.
      */
-    pasteImage(image: Blob, bracketed: boolean, signal: AbortSignal): Promise<"written" | "unsent">;
+    pasteImage(
+      image: Blob,
+      bracketed: boolean,
+      signal: AbortSignal,
+      isCurrent: () => boolean,
+    ): Promise<"written" | "unsent">;
     /** Current control ownership snapshot for guarded paste conflict checks (SIGO-431). */
     controlSnapshot(): TerminalControlSnapshot;
     captureMount(): () => boolean;
     bindFileUpload(
       expected: TerminalControlSnapshot,
       signal: AbortSignal,
+      originFocus?: Element,
     ): TerminalFileUploadBinding | undefined;
     /**
      * Guarded single-line text paste over the terminal data channel (ADR-0028, Decision 0012, SIGO-431):

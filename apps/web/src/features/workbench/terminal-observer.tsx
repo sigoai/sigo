@@ -110,7 +110,7 @@ export function TerminalObserver({
     focusOutput: keyboard.focusOutput,
   });
   const searchHint = useShortcutHint("terminal-search", keyboard.desktop);
-  const fontCommand = { viewport, registered: canUseTerminal && !!paneFont };
+  const fontCommand = { viewport, target: actionTarget, registered: canUseTerminal && !!paneFont };
   useShortcut("font-increase", () => paneFont?.increase(), {
     ...fontCommand,
     available: paneFont?.canIncrease ?? false,

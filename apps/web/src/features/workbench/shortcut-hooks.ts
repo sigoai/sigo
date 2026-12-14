@@ -65,7 +65,7 @@ export function useShortcut(
       unavailableReason,
     };
     if (!viewport) return register(id, handler, stores);
-    if (viewport.current) return registerTerminalCommand(viewport.current, id, handler);
+    if (viewport.current) return registerTerminalCommand(viewport.current, id, handler, stores);
   }, [
     id,
     available,

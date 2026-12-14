@@ -41,6 +41,7 @@ import {
   nativePasteChord,
 } from "./shortcut-matching.ts";
 import {
+  activeActionTargets,
   commandContext,
   commandLabel,
   configurations,
@@ -55,7 +56,6 @@ import {
   setKeyboardLayout,
   setKeyboardLayoutMap,
   shortcutAvailableNow,
-  terminalCommandRevision,
   terminalCommandScope,
 } from "./shortcut-registry.ts";
 import {
@@ -182,10 +182,11 @@ function onKeyDown(
   const id = desktop
     ? (desktop.action ??
       (terminalViewport && desktopSystemPaste(event, configuration) ? "paste" : undefined) ??
-      (terminal && desktop.systemCopy ? "copy" : undefined))
+      (desktop.systemCopy ? "copy" : undefined))
     : terminal
       ? matchWebAction(event, configuration)
-      : matchWebWorkbenchAction(event, configuration);
+      : ((terminalViewport ? matchWebAction(event, configuration, true) : undefined) ??
+        matchWebWorkbenchAction(event, configuration));
   if (terminal && id && isTerminalEditShortcut(id)) {
     markEditingKey(event, id);
     forwardHostKey(event);
@@ -262,7 +263,8 @@ export function startShortcuts(
     desktop &&
     startDesktopShortcuts(desktop.shortcuts, {
       available: shortcutAvailableNow,
-      usesTerminalView: (id) => terminalCommandScope(document.activeElement)?.has(id) ?? false,
+      workbenchCommands: activeActionTargets,
+      terminalView: terminalCommandScope,
       isTerminalInput,
       isTerminalOutput,
       match: (press, scope, palette, viewportOnly) =>
@@ -274,6 +276,7 @@ export function startShortcuts(
           (id) =>
             (!viewportOnly ||
               isTerminalViewShortcut(id) ||
+              id === "copy" ||
               id === "paste" ||
               id === "terminal-search") &&
             (!palette || isPaletteEntry(id)) &&
@@ -300,11 +303,9 @@ export function startShortcuts(
       isComposing: terminalIsComposing,
       subscribe: (listener) => {
         const stopTargets = hostTargets.subscribe(listener);
-        const stopTerminalCommands = terminalCommandRevision.subscribe(listener);
         const stopBindings = configurations.subscribe(listener);
         return () => {
           stopTargets();
-          stopTerminalCommands();
           stopBindings();
         };
       },

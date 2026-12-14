@@ -1,9 +1,10 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { expect, test } from "@playwright/test";
 
-import { cleanUp, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
+import { cleanUp, readProbe, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
 import { nativeKey } from "./desktop-keyboard.ts";
 import { readCoreScreen } from "./scratch-terminal-fixture.ts";
@@ -22,6 +23,8 @@ test("macOS Command+V pastes once into Scratch while the layout pane stays selec
   let app: Awaited<ReturnType<typeof launchDesktop>> | undefined;
   try {
     core = await startCore(join(root, "core"), "scratch-paste-layout", socket, { probeCwd: root });
+    const monitor = join(root, "scratch.sock");
+    const scratchProbe = () => readProbe(monitor);
     await seedSinglePaneSpace(socket);
     app = await launchDesktop(root, undefined, { env: { HC_SOCKET: socket } });
     await app.evaluate(({ app, BrowserWindow, clipboard }) => {
@@ -48,14 +51,26 @@ test("macOS Command+V pastes once into Scratch while the layout pane stays selec
     await expect(input).toBeFocused();
     const address = await sheet.getAttribute("data-scratch-address");
     if (!address) throw new Error("Scratch has no terminal address");
-    const screen = () => readCoreScreen(socket, address);
+    await expect.poll(() => readCoreScreen(socket, address)).toMatch(/\S/u);
+    const probePath = fileURLToPath(
+      new URL("../../docs/prototypes/dual-viewer/probe.py", import.meta.url),
+    );
+    const args = [probePath, monitor].map((path) => "'" + path.replaceAll("'", "'\\''") + "'");
+    await page.keyboard.insertText(`exec python3 ${args.join(" ")}`);
+    await nativeKey(app, "Enter");
+    await expect.poll(() => scratchProbe().catch(() => undefined)).toBeDefined();
+    const scratch = await scratchProbe();
+    const expectedScratch = (text: string) => ({
+      pid: scratch.pid,
+      keys: scratch.keys + Buffer.from(text).toString("hex"),
+    });
     await nativeKey(app, "X");
-    await expect.poll(screen).toMatch(/x\s*$/u);
+    await expect.poll(scratchProbe).toMatchObject(expectedScratch("x"));
 
     await nativeKey(app, "V", ["meta"]);
-    await expect.poll(screen).toMatch(/xscratch_paste_witness\s*$/u);
+    await expect.poll(scratchProbe).toMatchObject(expectedScratch("xscratch_paste_witness"));
     await nativeKey(app, "Y");
-    await expect.poll(screen).toMatch(/xscratch_paste_witnessy\s*$/u);
+    await expect.poll(scratchProbe).toMatchObject(expectedScratch("xscratch_paste_witnessy"));
 
     const menuEnabled = () =>
       app!.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById("paste")?.enabled);
@@ -66,7 +81,8 @@ test("macOS Command+V pastes once into Scratch while the layout pane stays selec
     await input.focus();
     await expect.poll(menuEnabled).toBe(true);
     await app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById("paste")?.click());
-    await expect.poll(screen).toMatch(/xscratch_paste_witnessyscratch_paste_witness\s*$/u);
+    const pasted = "xscratch_paste_witnessyscratch_paste_witness";
+    await expect.poll(scratchProbe).toMatchObject(expectedScratch(pasted));
 
     await app.evaluate(() => Reflect.set(globalThis, "holdScratchPaste", true));
     await nativeKey(app, "V", ["meta"]);
@@ -80,7 +96,7 @@ test("macOS Command+V pastes once into Scratch while the layout pane stays selec
       Reflect.set(globalThis, "holdScratchPaste", false);
     });
     await nativeKey(app, "Z");
-    await expect.poll(screen).toMatch(/xscratch_paste_witnessyscratch_paste_witnessz\s*$/u);
+    await expect.poll(scratchProbe).toMatchObject(expectedScratch(pasted + "z"));
 
     const palette = page.getByRole("dialog", { name: "Command palette" });
     const paletteInput = palette.getByRole("combobox");
@@ -116,7 +132,7 @@ test("macOS Command+V pastes once into Scratch while the layout pane stays selec
       .poll(async () => (await core!.probe()).keys)
       .toBe(before.keys + Buffer.from("scratch_paste_witness").toString("hex"));
     await expect(sheet).toBeVisible();
-    expect(await screen()).toMatch(/xscratch_paste_witnessyscratch_paste_witnessz\s*$/u);
+    expect(await scratchProbe()).toMatchObject(expectedScratch(pasted + "z"));
   } finally {
     await cleanUp(
       () => app?.close(),

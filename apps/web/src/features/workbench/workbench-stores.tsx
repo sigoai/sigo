@@ -17,7 +17,7 @@ import type { MovePaneTracker } from "./layout-prediction.ts";
 import type { DropZone } from "./pane-drop-zone.ts";
 import type { PaneFocusRequest, SplitBeside } from "./pane-requests.ts";
 import type { PeekTarget } from "./peek/peek-target.ts";
-import type { RegisteredShortcut } from "./shortcuts.ts";
+import type { CapturedTerminalCommands, RegisteredShortcut } from "./shortcut-registry.ts";
 import type { ActiveFilesDrag, TerminalPaneTargetHandle } from "./terminal-pane-targets.ts";
 import type { TerminalRuntimeHost } from "./terminal-runtime/workbench-terminal-session.ts";
 import { WindowSceneContext, WindowSceneHandoff, type WindowSceneState } from "./window-scene.ts";
@@ -54,6 +54,7 @@ export interface WorkbenchPaletteState {
   readonly open: boolean;
   /** Scope the palette opens in (`⌘⇧P` opens Commands); the root when absent. */
   readonly scope?: Scope | undefined;
+  readonly terminalCommands?: CapturedTerminalCommands | undefined;
 }
 
 export interface BotRightRailTarget {
@@ -63,6 +64,7 @@ export interface BotRightRailTarget {
 
 export interface WorkbenchChromeState {
   shortcutTargets: ReadonlyMap<ShortcutId, RegisteredShortcut>;
+  terminalCommandRevision: number;
   sidebarCollapsed: boolean;
   filesOpen: boolean;
   botHomeOpen: boolean;
@@ -152,6 +154,7 @@ export function createWorkbenchStores() {
   }));
   const chromeStore = createStore<WorkbenchChromeState>(() => ({
     shortcutTargets: new Map(),
+    terminalCommandRevision: 0,
     sidebarCollapsed: readSidebarCollapsed(),
     filesOpen: readFilesRailOpen(),
     botHomeOpen: readBotHomeRailOpen(),
@@ -173,10 +176,16 @@ export function createWorkbenchStores() {
     redraw?: AbortController | undefined;
     remoteWait?: AbortController | undefined;
     shortcutHandlers: Map<ShortcutId, Set<RegisteredShortcut>>;
+    terminalCommands: WeakMap<Element, Map<ShortcutId, RegisteredShortcut>>;
     peekObservers: Map<string, () => void>;
     /** Autonomous terminal runtime of this window (ADR-0049), created on first use. */
     terminalRuntime?: TerminalRuntimeHost | undefined;
-  } = { epoch: {}, peekObservers: new Map(), shortcutHandlers: new Map() };
+  } = {
+    epoch: {},
+    peekObservers: new Map(),
+    shortcutHandlers: new Map(),
+    terminalCommands: new WeakMap(),
+  };
   function reset(localEnvironmentId?: string) {
     const registration = layoutInteractionStore.getState().filePane;
     const filePane = registration?.environmentId === localEnvironmentId ? registration : undefined;
@@ -234,6 +243,7 @@ export function createWorkbenchStores() {
       scene.selection.dispose();
       terminalTargets.clear();
       attachments.shortcutHandlers.clear();
+      attachments.terminalCommands = new WeakMap();
       for (const stop of attachments.peekObservers.values()) stop();
       attachments.terminalRuntime?.dispose();
       attachments.terminalRuntime = undefined;

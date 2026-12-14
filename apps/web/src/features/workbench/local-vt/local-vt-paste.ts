@@ -55,14 +55,20 @@ export class LocalVtPaste {
    * Image paste (ADR-0027): user-initiated paste counts as intentional input and takes control first just like keys.
    * Cancels any unsubmitted paste when `signal` aborts (pane switch, blur, or subsequent action).
    */
-  readonly pasteImage = async (image: Blob, bracketed: boolean, signal: AbortSignal) => {
+  readonly pasteImage = async (
+    image: Blob,
+    bracketed: boolean,
+    signal: AbortSignal,
+    isCurrent: () => boolean,
+  ) => {
     checkTerminalImageSize(image.size);
     const type = terminalImageTypeSchema.safeParse(image.type);
     if (!type.success) return terminalImagePasteResult("invalid");
     const data = new Uint8Array(await image.arrayBuffer());
     signal.throwIfAborted();
     const target = this.#ports.mount();
-    if (!target || this.#ports.paused()) return terminalImagePasteResult("rejected");
+    if (!target || !isCurrent() || this.#ports.paused())
+      return terminalImagePasteResult("rejected");
     this.#ports.attention.takeForInput();
     const pasteId = target.pasteImage(type.data, bracketed, data);
     const result = await new Promise<PasteResult | "unknown">((resolve) => {
@@ -84,6 +90,7 @@ export class LocalVtPaste {
   readonly bindFileUpload = (
     expected: TerminalControlSnapshot,
     outer: AbortSignal,
+    originFocus?: Element,
   ): TerminalFileUploadBinding | undefined => {
     const { viewer, attention, mount, paused, element } = this.#ports;
     const target = mount();
@@ -102,6 +109,7 @@ export class LocalVtPaste {
     if (
       !target ||
       !visible() ||
+      (originFocus !== undefined && document.activeElement !== originFocus) ||
       initial.owner === "other" ||
       expected.owner !== initial.owner ||
       expected.epoch !== initial.epoch ||
@@ -121,6 +129,7 @@ export class LocalVtPaste {
     viewer.cancelClipboard = cancel;
     signal.addEventListener("abort", detach, { once: true });
     window.addEventListener("blur", cancel, { signal });
+    originFocus?.addEventListener("blur", cancel, { signal });
     document.addEventListener(
       "visibilitychange",
       () => {

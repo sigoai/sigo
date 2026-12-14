@@ -97,7 +97,7 @@ export function useTerminalClipboard(
     const { terminal, localVt: local, visibilityRevision, inputRevision } = viewer;
     const expectedControl = local?.controlSnapshot();
     const originMount = local?.captureMount();
-    const originFocus = document.activeElement;
+    const originFocus = document.activeElement ?? undefined;
     const originViewport = viewport.current;
     const listen = { signal };
     viewer.signal.addEventListener("abort", cancel, listen);
@@ -125,6 +125,7 @@ export function useTerminalClipboard(
     );
 
     function current() {
+      const control = local?.controlSnapshot();
       return (
         !signal.aborted &&
         connection.current === viewer &&
@@ -134,7 +135,8 @@ export function useTerminalClipboard(
         viewer.inputRevision === inputRevision &&
         viewer.localVt === local &&
         (!originMount || originMount()) &&
-        local?.controlSnapshot().epoch === expectedControl?.epoch &&
+        control?.epoch === expectedControl?.epoch &&
+        control?.owner === expectedControl?.owner &&
         isShortcutTarget("paste", target) &&
         document.activeElement === originFocus
       );
@@ -179,7 +181,8 @@ export function useTerminalClipboard(
             content.items,
             local && {
               getControlSnapshot: () => local.controlSnapshot(),
-              bindFileUpload: (expected, signal) => local.bindFileUpload(expected, signal),
+              bindFileUpload: (expected, signal) =>
+                local.bindFileUpload(expected, signal, originFocus),
             },
             expectedControl,
           );
@@ -192,7 +195,7 @@ export function useTerminalClipboard(
         }
         if (terminal.pasteBlocked || expectedControl.owner === "other") return;
         release();
-        const binding = local.bindFileUpload(expectedControl, viewer.signal);
+        const binding = local.bindFileUpload(expectedControl, viewer.signal, originFocus);
         if (!binding) {
           const control = local.controlSnapshot();
           reportImage(
@@ -230,7 +233,12 @@ export function useTerminalClipboard(
         return;
       }
       // Images are sent over the data channel for Host daemon to write to disk, and the path is written under the control generation (SIGO-288, ADR-0027).
-      const result = await local.pasteImage(content, terminal.pasteMode === "bracketed", signal);
+      const result = await local.pasteImage(
+        content,
+        terminal.pasteMode === "bracketed",
+        signal,
+        current,
+      );
       if (!ownsFeedback()) return;
       if (result === "written") reportImage("");
       else if (!signal.aborted) reportImage(terminalImageNotice.unsent);
