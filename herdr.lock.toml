@@ -1,0 +1,24 @@
+# Pinned third-party contracts for herdr-core and herdr-app (ADR-0072).
+# Verified at compile time by crates/herdr-client/build.rs and in CI against the pinned hc binary.
+# See docs/herdr-contracts.md for the upgrade procedure.
+
+[herdr_core]
+version = "0.1.23"
+openrpc_path = "crates/herdr-client/contracts/released.openrpc.json"
+openrpc_sha256 = "7bc905ce0b0f8a1d36a2064db7a54ded631090253da1b6e5149a12bd5dee22fa"
+
+[herdr_core.archives]
+linux_x86_64 = "c2779a183d8dae5183e08a3492b7fcb24e95d5da26386428365a884a9c02066d"
+linux_aarch64 = "7ea2d4a3ed1d5b8b93331f72666aabf6e219dc73c1791a84ab4ff4a6ef93483d"
+macos_aarch64 = "42627cb9328d181b80aaa82f64e4f404fd7df12f9f8c723269d7208d5ea76d09"
+macos_x86_64 = "e0fb56a1ed6209bfff082ad78344e2b5847fbe3122db55df355d5bbb4c2a8e33"
+windows_x86_64 = "453e31fdb4827b087ae0e8e596e73882fe66be0d6c9e9d27afe4a90f8b31d723"
+
+[herdr_app]
+repository = "https://github.com/herdrdev/herdr-app"
+commit = "be056017fb72d48012b5c2074abab6e370cf9686"
+labels_doc = "docs/labels.md"
+programs_path = "crates/herdr-client/contracts/herdr-app-programs.json"
+programs_sha256 = "8a6d02fab787b305488cab12614d6ef8190cdd2dbbecbfc5011f6317de23f5a6"
+tab_label_rules_path = "crates/herdr-client/contracts/herdr-app-tab-label.json"
+tab_label_rules_sha256 = "ad322478f8bc4fcc270fd6b5155db5d62897d7cce738366e3607ef6b559da280"
