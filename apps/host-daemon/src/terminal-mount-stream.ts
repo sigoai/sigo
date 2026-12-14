@@ -25,15 +25,30 @@ export interface MountStreamContext {
   send(record: DownstreamRecord): number;
 }
 
-/** Report the mount's cell pixels to core on its lease's active stream (SIGO-353); no lease or no cell yet means nothing to send. */
+/**
+ * Report the mount's cell pixels and default colors to core on its lease's active stream (SIGO-353); no lease or nothing declared yet
+ * means nothing to send. Core pushes a color change to programs only when the background differs, so resending colors is harmless.
+ */
 export function reportFacts(ctx: MountStreamContext, mount: Mount): void {
-  const { lease, streamId, cell } = mount;
-  if (!lease || !streamId || !cell || !ctx.access.mayControl()) return;
+  const { lease, streamId, cell, colors } = mount;
+  if (!lease || !streamId || (!cell && !colors) || !ctx.access.mayControl()) return;
   ctx.options.terminalControl.facts(
     ctx.access.controlScopeId,
     { streamId, receipt: lease.receipt },
-    cell,
+    {
+      ...(cell && { cell }),
+      ...(colors && {
+        fg: hexColor(colors.fg),
+        bg: hexColor(colors.bg),
+        cursor: hexColor(colors.cursor),
+      }),
+    },
   );
+}
+
+/** Core accepts only `#rrggbb`. */
+function hexColor(value: number): string {
+  return `#${value.toString(16).padStart(6, "0")}`;
 }
 
 export async function streamMount(ctx: MountStreamContext, mount: Mount): Promise<void> {

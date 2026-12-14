@@ -14,7 +14,8 @@
 // - Program query answers from the local VT (SIGO-353, kitty graphics only) go upstream only while this client holds input control (owner self, no take
 //   or retake pending) and only on a Host daemon that announced record revision 2; observers drop them. They share the input sequence space and are
 //   receipted, but a rejected or unknown answer is dropped, never replayed: it belongs to the query it followed, and the new holder answers later queries.
-// - Cell pixels go to Host daemon as a `cell` record (revision 2) whenever they change or the mount (re)opens; Host daemon reports them to core only under a lease.
+// - Cell pixels (`cell`, revision 2) and default colors (`colors`, revision 7) go to Host daemon whenever they change or the mount (re)opens
+//   (`MountFacts`); Host daemon reports them to core only under a lease.
 // Epoch, takeId, seq, and chunking are reconciled by MountUplink in `@sigo/terminals/client` (shared with mobile).
 // Independent of transport and parse engine: effects go through ports so unit tests drive this directly.
 import { MountUplink } from "@sigo/terminals/client";
@@ -29,6 +30,7 @@ import {
   type UpstreamRecord,
 } from "@sigo/terminals/contract";
 
+import { MountFacts } from "./channel-mount-facts.ts";
 import { MountFileUpload } from "./channel-mount-file-upload.ts";
 import { handleReceipt } from "./channel-mount-receipt.ts";
 import { reportUnknown, reportUnsent, rejectPaste } from "./channel-mount-report.ts";
@@ -36,7 +38,7 @@ import { MountResume, RESUME_TAKE_ID, TAKE_RECEIPT_TIMEOUT_MS } from "./channel-
 import { MountSizing } from "./channel-mount-sizing.ts";
 import { MountTrace } from "./channel-mount-trace.ts";
 import { sendings, type Sending, type Tracked } from "./channel-mount-types.ts";
-import type { FromChannel, ToChannel } from "./channel-protocol.ts";
+import type { FromChannel, ToChannel, ViewerColors } from "./channel-protocol.ts";
 
 export { TAKE_RECEIPT_TIMEOUT_MS };
 
@@ -79,9 +81,7 @@ export class ChannelMount {
   #restarting = false;
   /** Held by this client before stream restart: ask main thread to retake once new stream control arrives. */
   #retakeAfterRestart = false;
-  /** Cell size in device pixels from the renderer, and the value last sent to Host daemon on the current stream. */
-  #cell: { width: number; height: number } | undefined;
-  #sentCell: { width: number; height: number } | undefined;
+  readonly #facts: MountFacts;
 
   constructor(
     id: number,
@@ -94,6 +94,11 @@ export class ChannelMount {
     this.#reference = reference;
     this.#ports = ports;
     this.#uplink = new MountUplink(id);
+    this.#facts = new MountFacts(
+      id,
+      () => this.#ports.revision(),
+      (record) => this.#ports.send(record),
+    );
     this.#resume = new MountResume({
       mountId: id,
       visible: () => this.#visible,
@@ -169,7 +174,7 @@ export class ChannelMount {
     return this.#uplink.pendingTake !== undefined || this.#awaitingTake;
   }
 
-  /** Mount this terminal on Host daemon (a fresh stream on Host daemon knows no cell size yet, so it is sent again). */
+  /** Mount this terminal on Host daemon (a fresh stream on Host daemon knows no cell size or colors yet, so they are sent again). */
   open() {
     this.#ports.send({
       kind: "mount",
@@ -177,8 +182,7 @@ export class ChannelMount {
       visible: this.#visible,
       reference: this.#reference,
     });
-    this.#sentCell = undefined;
-    this.#sendCell();
+    this.#facts.reopened();
   }
 
   /** Opt in after the peer advertises support, keeping old peers on the original mount record. */
@@ -206,13 +210,17 @@ export class ChannelMount {
 
   /** Host daemon's `hello` arrived on this mount's channel: send what its revision accepts. */
   negotiated() {
-    this.#sendCell();
+    this.#facts.send();
   }
 
   /** Renderer cell size in device pixels (SIGO-304); reported to Host daemon for core's pixel-size answers (SIGO-353). */
   setCell(width: number, height: number) {
-    this.#cell = { width, height };
-    this.#sendCell();
+    this.#facts.setCell({ width, height });
+  }
+
+  /** The pane's default colors; reported to Host daemon for core's color answers (OSC 10/11/12). */
+  setColors(colors: ViewerColors) {
+    this.#facts.setColors(colors);
   }
 
   /**
@@ -227,14 +235,6 @@ export class ChannelMount {
 
   #accepts(): boolean {
     return (this.#ports.revision() ?? 0) >= TERMINAL_RECORDS_REPLY_VERSION;
-  }
-
-  #sendCell() {
-    const cell = this.#cell;
-    if (!cell || cell.width < 1 || cell.height < 1 || !this.#accepts()) return;
-    if (this.#sentCell?.width === cell.width && this.#sentCell.height === cell.height) return;
-    this.#sentCell = cell;
-    this.#ports.send({ kind: "cell", mountId: this.id, width: cell.width, height: cell.height });
   }
 
   /** Terminal is blank after engine rebuild: unmount and remount the same mountId so Host daemon restarts from a full screen. */

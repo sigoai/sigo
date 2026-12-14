@@ -78,6 +78,7 @@ export {
   type OpenActiveCoreOptions,
   type SendViewerCommand,
   type ViewerCommand,
+  type ViewerDisplay,
 } from "./viewer.ts";
 export {
   callSessionDocument,

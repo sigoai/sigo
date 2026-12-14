@@ -214,7 +214,8 @@ export function TerminalObserver({
     unavailableReason: "Type in this terminal first to take control before redrawing.",
   });
 
-  const look = terminalLook(appearance, useResolvedTheme());
+  const theme = useResolvedTheme();
+  const look = terminalLook(appearance, theme);
   useTerminalAppearance({
     session,
     connection,
@@ -224,6 +225,7 @@ export function TerminalObserver({
     fontFamily,
     cardFocused,
     look,
+    theme,
     retry,
   });
 

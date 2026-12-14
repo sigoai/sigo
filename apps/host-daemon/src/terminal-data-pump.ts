@@ -224,8 +224,8 @@ export class DataChannel implements OpenChannel {
     }
     const mount = this.#mounts.get(record.mountId);
     if (!mount) {
-      // A late cell size changes nothing and needs no answer.
-      if (record.kind === "cell") return;
+      // A late cell size or color report changes nothing and needs no answer.
+      if (record.kind === "cell" || record.kind === "colors") return;
       // Late records on an unmounted or ended mount: tell the client it is gone without closing the channel; input, image chunks, and replies still receive receipts.
       if (record.kind === "input" || record.kind === "image" || record.kind === "reply")
         rejectInput(this.#inputContext, record, "unmounted");
@@ -304,6 +304,10 @@ export class DataChannel implements OpenChannel {
         return;
       case "cell":
         mount.cell = { width: record.width, height: record.height };
+        reportFacts(this.#streamContext, mount);
+        return;
+      case "colors":
+        mount.colors = { fg: record.fg, bg: record.bg, cursor: record.cursor };
         reportFacts(this.#streamContext, mount);
         return;
       case "reply":

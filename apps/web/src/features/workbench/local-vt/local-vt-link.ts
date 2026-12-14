@@ -30,6 +30,7 @@ import { localChannel, type RecordLinkSource } from "./local-channel.ts";
 import { LocalVtAttention } from "./local-vt-attention.ts";
 import { LocalVtInput } from "./local-vt-input.ts";
 import { LocalVtStream } from "./local-vt-stream.ts";
+import { viewerColors } from "./local-vt-view.ts";
 import type { RemoteMountPolicy } from "./remote-mounts.ts";
 
 export interface LocalVtPorts {
@@ -138,6 +139,7 @@ export async function observeLocalVt(
       // A newly mounted viewport may complete a held attention claim.
       attention.resized();
     },
+    colorsChanged: () => stream.mount?.setColors(viewerColors(ports.viewport())),
     cellChanged() {
       // Pane size did not change, so ResizeObserver will not fire: stage relayouts with the new cell size (followLayout provides grid), or the terminal re-measures its viewport if the stage is unavailable.
       if (ports.stage) ports.stage.relayout();

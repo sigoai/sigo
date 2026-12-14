@@ -242,6 +242,7 @@ for (const change of ["mount", "control epoch"] as const) {
         pasteImage: vi.fn(),
         visibilityChanged: vi.fn(),
         viewportChanged: vi.fn(),
+        colorsChanged: vi.fn(),
         cellChanged: vi.fn(),
         redraw: vi.fn(),
         canRedraw: vi.fn(),

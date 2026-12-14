@@ -149,7 +149,7 @@ export function fakeCore(
               command.kind === "data" || command.kind === "automatic"
                 ? `${command.kind} ${Buffer.from(command.data).toString("hex")}`
                 : command.kind === "facts"
-                  ? `facts ${command.cell.join("x")}`
+                  ? `facts ${JSON.stringify(command.display)}`
                   : `resize ${command.cols}x${command.rows}`,
           });
           if (command.kind === "data") command.onWritten?.(DIAGNOSTIC_WRITE_TIME);

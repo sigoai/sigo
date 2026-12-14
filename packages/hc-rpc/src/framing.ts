@@ -13,7 +13,10 @@ export const FRAME_KIND = {
   CLOSE: 2,
   RESIZE: 3,
   FOCUS: 4,
-  /** Viewer display facts as JSON (`{"cell":[w,h]}` cell pixels); core answers pixel-size queries from them (SIGO-353). */
+  /**
+   * Viewer display facts as JSON (`{"cell":[w,h],"fg":"#rrggbb","bg":"#rrggbb","cursor":"#rrggbb"}`, every field optional, merged by core):
+   * core answers pixel-size (SIGO-353) and color queries (OSC 10/11/12, CSI ? 996 n) from the lease holder's facts.
+   */
   FACTS: 5,
   /** Terminal-generated answers to program queries; not counted as human activity. Use only when attach reported `automatic_input`. */
   AUTOMATIC_INPUT: 6,

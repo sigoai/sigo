@@ -124,6 +124,8 @@ export interface ViewerConnection {
      * the Pane actually enters the screen.
      */
     visibilityChanged(visible: boolean): void;
+    /** Theme or terminal scheme changed: report the new default colors core answers color queries with (OSC 10/11/12). */
+    colorsChanged(): void;
     /** Font size or family changed: cell size changed while Pane size did not; reflow cols/rows to the new cell size (and resize PTY if holding control). */
     cellChanged(): void;
     /** Shell viewport mounted or unmounted (runtime-owned session, ADR-0049): rebind the scroll viewport, stage measurement, and resize observation. */

@@ -351,7 +351,7 @@ export class TerminalStreams {
       if (owner && !sameGrid(owner.grid, channel.grid)) {
         if (channel.send?.({ kind: "resize", ...owner.grid })) channel.grid = owner.grid;
       }
-      if (owner?.cell) channel.send?.({ kind: "facts", cell: owner.cell });
+      if (owner?.display) channel.send?.({ kind: "facts", display: owner.display });
       // Core sized the PTY to this channel: observers on other active channels see no RESIZE frame for it.
       if (channel.grid) activeResized(stream, channel.grid);
     }

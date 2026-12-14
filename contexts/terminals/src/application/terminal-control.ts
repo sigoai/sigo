@@ -411,13 +411,17 @@ export class TerminalControl {
   }
 
   /**
-   * Report this stream's cell size in device pixels to core (FACTS, SIGO-353) on the active stream its lease opened, suspended or not:
-   * core answers pixel-size queries from the active viewer's facts. Returns conflict when this stream holds no lease with this receipt.
+   * Report this stream's display to core (FACTS, SIGO-353) on the active stream its lease opened, suspended or not: cell size in device
+   * pixels and default colors as `#rrggbb`, each optional (core keeps omitted fields). Core answers pixel-size and color queries from the
+   * active viewer's facts. Returns conflict when this stream holds no lease with this receipt.
    */
   facts(
     session: string,
     reference: { streamId: string; receipt: string },
-    cell: { width: number; height: number },
+    {
+      cell,
+      ...colors
+    }: { cell?: { width: number; height: number }; fg?: string; bg?: string; cursor?: string },
   ): "accepted" | "conflict" | "unavailable" {
     const observer = this.#observers.get(reference.streamId);
     const lease = observer?.group.lease;
@@ -430,9 +434,8 @@ export class TerminalControl {
     )
       return "conflict";
     try {
-      return lease.active.send({ kind: "facts", cell: [cell.width, cell.height] })
-        ? "accepted"
-        : "unavailable";
+      const display = { ...(cell && { cell: [cell.width, cell.height] as const }), ...colors };
+      return lease.active.send({ kind: "facts", display }) ? "accepted" : "unavailable";
     } catch {
       return "unavailable";
     }

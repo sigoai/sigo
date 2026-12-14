@@ -8,6 +8,7 @@ import {
   MAX_TERMINAL_OUTPUT_CHUNK_BYTES,
   MAX_TERMINAL_RECORD_BYTES,
   MAX_TERMINAL_REPLY_BYTES,
+  TERMINAL_RECORDS_COLORS_VERSION,
   TERMINAL_RECORDS_REPLY_VERSION,
   TERMINAL_RECORDS_VERSION,
   TerminalRecordError,
@@ -86,6 +87,8 @@ const upstream: UpstreamRecord[] = [
   { kind: "budget", bytesPerSecond: 2 * 1024 * 1024 },
   { kind: "budget", bytesPerSecond: 0 },
   { kind: "cell", mountId: 1, width: 18, height: 36 },
+  { kind: "colors", mountId: 1, fg: 0xededef, bg: 0x1d1d23, cursor: 0 },
+  { kind: "colors", mountId: 1, fg: 0, bg: 0xffffff, cursor: 0xffffff },
   {
     kind: "reply",
     mountId: 1,
@@ -244,6 +247,23 @@ describe("往返编解码", () => {
     ).toBe(wire("10000000 0b 02000000 03000000 07000000 1b5f47"));
   });
 
+  test("revision 7 colors match the documented wire layout", () => {
+    // colors 0x11: mountId u32, fg u32, bg u32, cursor u32 (0xRRGGBB each).
+    expect(
+      hex(
+        encodeTerminalRecord({
+          kind: "colors",
+          mountId: 2,
+          fg: 0xededef,
+          bg: 0x1d1d23,
+          cursor: 0xffffff,
+        }),
+      ),
+    ).toBe(wire("11000000 11 02000000 efeded00 231d1d00 ffffff00"));
+    expect(TERMINAL_RECORDS_COLORS_VERSION).toBe(7);
+    expect(TERMINAL_RECORDS_VERSION).toBeGreaterThanOrEqual(TERMINAL_RECORDS_COLORS_VERSION);
+  });
+
   test("流式读取：记录被拆在任意位置也能拼回", () => {
     const wire = encodeTerminalRecords(downstream);
     const reader = new TerminalRecordReader(decodeDownstreamRecord);
@@ -382,6 +402,7 @@ describe("非法输入一律失败，不跳过继续", () => {
 
   test.each([
     ["cell width 0", "up", "09000000 0a 01000000 0000 2400"],
+    ["colors bg above 0xFFFFFF", "up", "11000000 11 01000000 00000000 00000001 00000000"],
     ["empty reply", "up", "0d000000 0b 01000000 01000000 01000000"],
     ["reply seq 0", "up", "0e000000 0b 01000000 01000000 00000000 1b"],
     ["mountId 为 0", "up", "05000000 02 00000000"],
@@ -412,6 +433,15 @@ describe("非法输入一律失败，不跳过继续", () => {
     ["持有者种类越界", "down", "10000000 46 01000000 01000000 00000000 00 02 00"],
   ] as const)("越界：%s", (_name, direction, wire) => {
     expect(failure(() => decodeTerminalRecords(bytes(wire), direction))).toBe("out_of_range");
+  });
+
+  test("colors outside 0..0xFFFFFF fail to encode", () => {
+    const colors = { kind: "colors", mountId: 1, fg: 0, bg: 0, cursor: 0 } as const;
+    expect(failure(() => encodeTerminalRecord({ ...colors, fg: -1 }))).toBe("out_of_range");
+    expect(failure(() => encodeTerminalRecord({ ...colors, cursor: 0x1000000 }))).toBe(
+      "out_of_range",
+    );
+    expect(failure(() => encodeTerminalRecord({ ...colors, bg: 0.5 }))).toBe("out_of_range");
   });
 
   test("图片分片越过声明的总长即失败", () => {

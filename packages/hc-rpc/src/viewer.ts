@@ -20,13 +20,13 @@ export type CoreObserveEvent =
 export type Grid = { cols: number; rows: number };
 /**
  * Commands on an active (takeover) stream. `automatic` is a terminal's answer to a program query (SIGO-353): sent as AUTOMATIC_INPUT when
- * the attach reported `automatic_input`, otherwise as DATA. `facts` reports the viewer's cell size in device pixels (FACTS frame).
+ * the attach reported `automatic_input`, otherwise as DATA. `facts` reports the viewer's display (FACTS frame): core merges it field by field.
  */
 export type ViewerCommand =
   | { kind: "data"; data: Uint8Array; onWritten?: (epochMs: number) => void }
   | { kind: "automatic"; data: Uint8Array }
   | ({ kind: "resize" } & Grid)
-  | { kind: "facts"; cell: CellPixels };
+  | { kind: "facts"; display: ViewerDisplay };
 export type SendViewerCommand = (command: ViewerCommand) => boolean;
 
 export interface CoreAttachedInstance {
@@ -72,6 +72,17 @@ export function observeCore(
 
 /** Viewer cell size in device pixels: `[width, height]` (core `Display.cell`). */
 export type CellPixels = readonly [number, number];
+
+/**
+ * Viewer display facts (core `Display`): cell pixels and default colors as `#rrggbb` (core ignores `#rgb` and names). Core answers pixel-size
+ * and color queries (CSI 14/16 t, OSC 10/11/12, CSI ? 996 n) from the lease holder's facts and keeps fields a report omits.
+ */
+export interface ViewerDisplay {
+  cell?: CellPixels;
+  fg?: string;
+  bg?: string;
+  cursor?: string;
+}
 
 export interface OpenActiveCoreOptions {
   /** Optional persistent framed stream session to multiplex this active/presize `terminal.attach` channel onto. */
@@ -244,11 +255,7 @@ async function* streamViewer(options: {
             true,
           );
         } else if (command.kind === "facts") {
-          written = backend.writeFrame(
-            FACTS,
-            Buffer.from(JSON.stringify({ cell: command.cell })),
-            true,
-          );
+          written = backend.writeFrame(FACTS, Buffer.from(JSON.stringify(command.display)), true);
         } else {
           const size = Buffer.allocUnsafe(4);
           size.writeUInt16LE(command.cols);

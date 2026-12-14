@@ -293,6 +293,11 @@ export function createChannelHandlers(state: ChannelWorkerState): ChannelWorkerH
         mount.setCell(message.width, message.height);
         return;
       }
+      case "colors":
+        state.mounts
+          .get(message.mountId)
+          ?.setColors({ fg: message.fg, bg: message.bg, cursor: message.cursor });
+        return;
       case "redraw":
         if (state.mounts.has(message.mountId))
           state.watchRedraw(message.mountId, { cols: message.cols, rows: message.rows });

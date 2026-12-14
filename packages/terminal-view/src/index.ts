@@ -1,6 +1,6 @@
 // Public entrypoint of @sigo/terminal-view: the single terminal view implementation for Web and desktop (ADR-0013).
 // Does not expose internal input element, pointer layer, or screen-reader layer.
-export { ANSI_SLOTS, InvalidTerminalAppearance } from "./appearance.ts";
+export { ANSI_SLOTS, InvalidTerminalAppearance, wasmColor } from "./appearance.ts";
 export type {
   AnsiSlot,
   CursorStyle,

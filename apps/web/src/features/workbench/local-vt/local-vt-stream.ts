@@ -244,7 +244,7 @@ export class LocalVtStream {
     this.#detachViewport?.dispose();
     this.#detachViewport = undefined;
     if (!container) return;
-    applySurface(this.#parts, view);
+    applySurface(this.#parts, view, this.#mount);
     bindViewport(this.#parts, view, model, this.#attention)?.reveal();
   }
 
