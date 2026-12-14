@@ -23,6 +23,31 @@ export {
   type WorkspaceDocumentSearchIndex,
 } from "./client/document-search-index.ts";
 export {
+  DOCUMENT_OFFLINE_REASONS_DB_NAME,
+  DOCUMENT_OFFLINE_REASONS_DB_VERSION,
+  DOCUMENT_OFFLINE_REASONS_STORE_NAME,
+  clearAllDocumentOfflineReasons,
+  clearWorkspaceDocumentOfflineReasons,
+  createIndexedDbDocumentOfflineReasonsPersistence,
+  documentOfflineDownloadStateSchema,
+  documentOfflineReasonKey,
+  getDefaultDocumentOfflineReasonsPersistence,
+  type DocumentOfflineDownloadState,
+  type DocumentOfflineReasonRecord,
+  type DocumentOfflineReasonsPersistencePort,
+} from "./client/document-offline-reasons-persistence.ts";
+export {
+  DOCUMENT_OFFLINE_RECENT_MAX_AGE_MS,
+  DOCUMENT_OFFLINE_RECENT_MAX_COUNT,
+  createWorkspaceDocumentOfflineReasonsStore,
+  hasAnyOfflineReason,
+  isDocumentOfflineReady,
+  type CreateWorkspaceDocumentOfflineReasonsStoreOptions,
+  type DocumentOfflineMutationResult,
+  type DocumentOfflineOpenResult,
+  type WorkspaceDocumentOfflineReasonsStore,
+} from "./client/document-offline-reasons.ts";
+export {
   DOCUMENT_SEARCH_INDEX_DB_NAME,
   DOCUMENT_SEARCH_INDEX_DB_VERSION,
   DOCUMENT_SEARCH_INDEX_SCHEMA_VERSION,

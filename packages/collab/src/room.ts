@@ -16,13 +16,15 @@ import {
   setRoomEntityDeletedSockets,
   updateRoomMemberRoleSockets,
 } from "./room-connect.ts";
-import { readDocumentEdit, saveDocumentEdit, type DocumentEditHost } from "./room-document-edit.ts";
+import { readDocumentEdit, saveDocumentEdit } from "./room-document-edit.ts";
 import { CollabRoomHooks } from "./room-hooks.ts";
 import { handleRoomMessage } from "./room-message.ts";
+import { syncOfflineRoomState, type SyncOfflineRoomStateResult } from "./room-offline-sync.ts";
 import { restoreCollabRevision } from "./room-revisions.ts";
 import { RoomSnapshots } from "./room-snapshots.ts";
 import {
   adaptStorage,
+  loadCollabRoomState,
   readConnectionState,
   type CollabConnectionState,
   type CollabMemberRole,
@@ -31,11 +33,11 @@ import {
 } from "./room-support.ts";
 import {
   COLLAB_INITIAL_GENERATION,
-  COLLAB_SCHEMA_VERSION,
   COLLAB_SNAPSHOT_DEBOUNCE_MS,
   parseCollabRoomId,
   parseCollabRoomObjectName,
   type CollabRoomStats,
+  type CollabRoomSyncRequest,
   type SaveDocumentEditInput,
   type SaveDocumentEditResult,
   type CollabWireMessage,
@@ -148,43 +150,21 @@ export abstract class BaseCollabRoom<
 
   override async onLoad(): Promise<void> {
     this.purged = false;
-    this.collabStorage.ensureMigrated(() => this.now());
-    const loaded = this.collabStorage.loadIntoDoc(this.document);
-    this.roomGeneration = loaded.generation;
-    if (loaded.hasPersistedState || loaded.seeded) {
-      if (loaded.schemaVersion < COLLAB_SCHEMA_VERSION) {
-        this.collabStorage.migrateSchemaIfNeeded(this.document, this.now());
-      }
-      this.pendingSeedMarkdown = null;
-      this.pendingSeedTitle = null;
-      return;
-    }
-
-    const identity = this.resolveIdentity();
-    if (!identity) return;
-
-    const seedMarkdown =
-      this.pendingSeedMarkdown !== undefined
-        ? this.pendingSeedMarkdown
-        : await this.getSeedMarkdown(identity);
-    const seedTitle =
-      this.pendingSeedTitle !== undefined
-        ? this.pendingSeedTitle
-        : await this.getSeedTitle(identity);
-    this.pendingSeedMarkdown = null;
-    this.pendingSeedTitle = null;
-
-    const hasSeedMarkdown = seedMarkdown !== null && seedMarkdown.trim().length > 0;
-    const hasSeedTitle = seedTitle !== null && seedTitle.trim().length > 0;
-    if (hasSeedMarkdown || hasSeedTitle) {
-      this.collabStorage.seedOnce(
-        this.document,
-        { markdown: seedMarkdown, title: seedTitle },
-        this.now(),
-        null,
-        this.maxStateBytes(),
-      );
-    }
+    this.roomGeneration = await loadCollabRoomState({
+      document: this.document,
+      collabStorage: this.collabStorage,
+      resolveIdentity: () => this.resolveIdentity(),
+      pendingSeedMarkdown: this.pendingSeedMarkdown,
+      pendingSeedTitle: this.pendingSeedTitle,
+      clearPendingSeeds: () => {
+        this.pendingSeedMarkdown = null;
+        this.pendingSeedTitle = null;
+      },
+      getSeedMarkdown: (identity) => this.getSeedMarkdown(identity),
+      getSeedTitle: (identity) => this.getSeedTitle(identity),
+      now: () => this.now(),
+      maxStateBytes: () => this.maxStateBytes(),
+    });
   }
 
   override onConnect(connection: Connection, ctx: ConnectionContext): void {
@@ -406,7 +386,7 @@ export abstract class BaseCollabRoom<
   /** Returns the live detached editor base, including the opaque Yjs block anchors. */
   async readDocumentEdit(accountId: string): Promise<{ base: string; markdown: string } | null> {
     await this.__unsafe_ensureInitialized();
-    return readDocumentEdit(this.documentEditHost(), accountId);
+    return readDocumentEdit(this.rpcHost(), accountId);
   }
 
   /** Checks and applies the detached edit without yielding between live comparison and append. */
@@ -415,20 +395,33 @@ export abstract class BaseCollabRoom<
     input: SaveDocumentEditInput,
   ): Promise<SaveDocumentEditResult> {
     await this.__unsafe_ensureInitialized();
-    return saveDocumentEdit(this.documentEditHost(), accountId, input);
+    return saveDocumentEdit(this.rpcHost(), accountId, input);
   }
 
-  private documentEditHost(): DocumentEditHost {
+  /** Performs an incremental state-vector offline sync against the room's live Yjs state. */
+  async syncOfflineState(
+    accountId: string,
+    input: CollabRoomSyncRequest,
+  ): Promise<SyncOfflineRoomStateResult> {
+    await this.__unsafe_ensureInitialized();
+    return syncOfflineRoomState(this.rpcHost(), accountId, input);
+  }
+
+  private rpcHost() {
     return {
       document: this.document,
+      getDocument: () => this.document,
       collabStorage: this.collabStorage,
       isPurged: () => this.purged,
       resolveIdentity: () => this.resolveIdentity(),
-      admitMember: (identity, accountId) => this.admitMember(identity, accountId),
-      registerRoomWithWorkspace: (identity) => this.registerRoomWithWorkspace(identity),
+      admitMember: (identity: CollabRoomIdentity, accountId: string) =>
+        this.admitMember(identity, accountId),
+      registerRoomWithWorkspace: (identity: CollabRoomIdentity, gen?: number) =>
+        this.registerRoomWithWorkspace(identity, gen),
+      currentGeneration: () => this.roomGeneration,
       maxStateBytes: () => this.maxStateBytes(),
       now: () => this.now(),
-      scheduleAlarm: (now) => this.snapshots.scheduleAlarmForPendingWork(now),
+      scheduleAlarm: (now: number) => this.snapshots.scheduleAlarmForPendingWork(now),
     };
   }
 
@@ -439,6 +432,7 @@ export abstract class BaseCollabRoom<
   }
 }
 
+export type { SyncOfflineRoomStateResult } from "./room-offline-sync.ts";
 export type {
   CollabAdmissionResult,
   CollabBodySettledPayload,

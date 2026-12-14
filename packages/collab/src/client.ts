@@ -416,6 +416,12 @@ export {
   type LocalCollabDocumentBody,
 } from "./client-local-bodies.ts";
 export {
+  CollabOfflineSyncError,
+  syncOfflineCollabDocument,
+  type CollabOfflineSyncResult,
+  type SyncOfflineCollabDocumentOptions,
+} from "./client-offline-sync.ts";
+export {
   getCollabRevision,
   listCollabRevisions,
   restoreCollabRevision,

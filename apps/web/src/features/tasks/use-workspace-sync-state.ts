@@ -15,6 +15,10 @@ import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "rea
 
 import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
 import {
+  ensureDocumentOfflineReasonsHydrated,
+  eraseWorkspaceDocumentOfflineReasons,
+} from "../documents/document-offline-manager.ts";
+import {
   ensureDocumentSearchIndexHydrated,
   eraseWorkspaceDocumentSearchIndex,
   syncWorkspaceDocumentSearchMetadata,
@@ -110,6 +114,7 @@ export function useWorkspaceSyncState({
     clearExpandedDocumentIds(serviceOrigin, revokedWorkspaceId);
     void clearWorkspaceCollabStorage(revokedWorkspaceId);
     void eraseWorkspaceDocumentSearchIndex(revokedWorkspaceId);
+    void eraseWorkspaceDocumentOfflineReasons(revokedWorkspaceId);
     onAccessRevoked?.(reason);
   });
 
@@ -230,6 +235,7 @@ export function useWorkspaceSyncState({
       if (!cancelled) syncWorkspaceDocumentSearchMetadata(workspaceId, docsCollection.list());
     };
     void ensureDocumentSearchIndexHydrated(workspaceId).then(syncDocIndex);
+    void ensureDocumentOfflineReasonsHydrated(workspaceId);
     const unsubDocs = docsCollection.subscribe(syncDocIndex);
 
     void nextSession.localReady.then(() => {

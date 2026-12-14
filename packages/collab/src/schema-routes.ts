@@ -65,6 +65,11 @@ export function collabRoomPath(workspaceId: string, roomId: string): string {
   return `${WORKSPACES_BASE_PATH}/${encodeURIComponent(workspaceId)}/rooms/${encodeURIComponent(roomId)}`;
 }
 
+/** API-origin state-vector offline sync path (`/v1/workspaces/:id/rooms/:roomId/sync`). */
+export function collabRoomSyncPath(workspaceId: string, roomId: string): string {
+  return `${collabRoomPath(workspaceId, roomId)}/sync`;
+}
+
 /** R2 object key for an overflowed Description revision body (`workspaces/<id>/revisions/<revId>.md`). */
 export function collabRevisionR2Key(workspaceId: string, revisionId: string): string {
   return `workspaces/${workspaceId}/revisions/${revisionId}.md`;
@@ -189,6 +194,7 @@ export function readCollabRoomRoute(pathname: string): CollabRoomRouteMatch | un
   }
   if (parts.length === 4 && parts[3] === "document")
     return { workspaceId, roomId, mode: "document" };
+  if (parts.length === 4 && parts[3] === "sync") return { workspaceId, roomId, mode: "sync" };
   if (parts.length === 4 && parts[3] === "revisions") {
     return { workspaceId, roomId, mode: "list_revisions" };
   }

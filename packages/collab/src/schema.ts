@@ -74,16 +74,21 @@ export const COLLAB_ATTACHMENT_ALLOWED_MIME_TYPES: readonly [
 ] = ["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif"];
 
 export {
+  COLLAB_ROOM_SYNC_MAX_REQUEST_BYTES,
   collabBodyKindSchema,
   collabEntityTypeSchema,
   collabRevisionDetailSchema,
   collabRevisionSummarySchema,
+  collabRoomSyncRequestSchema,
+  collabRoomSyncResponseSchema,
   workspaceAttachmentUploadResponseSchema,
   type CollabBodyKind,
   type CollabEntityType,
   type CollabRevisionDetail,
   type CollabRevisionSummary,
   type CollabRoomRouteMatch,
+  type CollabRoomSyncRequest,
+  type CollabRoomSyncResponse,
   type ParsedCollabRoomId,
   type ParsedCollabRoomObjectName,
   type WorkspaceAttachmentRouteMatch,
@@ -367,6 +372,7 @@ export * from "./title-fragment.ts";
 export {
   collabRevisionR2Key,
   collabRoomPath,
+  collabRoomSyncPath,
   extractWorkspaceAttachmentIds,
   formatCollabRoomObjectName,
   formatDocumentBodyRoomId,

@@ -27,6 +27,10 @@ import {
   type LocalTitleOverlay,
 } from "./document-editor-helpers.ts";
 import {
+  markDocumentOfflineDownloadComplete,
+  recordDocumentOpenedOffline,
+} from "./document-offline-manager.ts";
+import {
   createJoinOrderPresencePalette,
   projectRemoteCollaborators,
   type DocumentPresenceEntry,
@@ -164,6 +168,9 @@ export function DocumentEditor({
     const palette = createJoinOrderPresencePalette();
     const pendingCreate = getPendingDocumentCreate(document.id);
     notifyActiveRoom(roomId, true);
+    void recordDocumentOpenedOffline(workspaceId, document.id, {
+      ...(pendingCreate && { markComplete: true, syncedAt: null }),
+    });
 
     async function mountSession(): Promise<void> {
       const nextSession = openCollabDocument({
@@ -193,6 +200,16 @@ export function DocumentEditor({
           }
         });
       }
+
+      void nextSession.synced
+        .then(async () => {
+          if (cancelled) return;
+          await nextSession.flushPersistence();
+          if (!cancelled) {
+            await markDocumentOfflineDownloadComplete(workspaceId, document.id);
+          }
+        })
+        .catch(() => undefined);
 
       await nextSession.localReady;
       if (cancelled) {

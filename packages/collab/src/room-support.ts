@@ -1,9 +1,16 @@
 // Shared constants, connection state, and wire helpers for the BaseCollabRoom Durable Object (room.ts).
 import type { DurableObjectSqliteStorage } from "@sigo/sqlite-store";
 import type { Connection, WSMessage } from "partyserver";
+import type * as Y from "yjs";
 import { z } from "zod";
 
-import type { CollabBodyKind, CollabEntityType, CollabRevisionSummary } from "./schema.ts";
+import {
+  COLLAB_SCHEMA_VERSION,
+  type CollabBodyKind,
+  type CollabEntityType,
+  type CollabRevisionSummary,
+} from "./schema.ts";
+import type { CollabRoomStorage } from "./server.ts";
 
 export const MESSAGE_SYNC = 0;
 export const WS_READY_STATE_CONNECTING = 0;
@@ -133,4 +140,51 @@ export function sendFrame(connection: Connection, payload: Uint8Array): void {
   } catch {
     // Ignore transient send errors on sockets tearing down concurrently.
   }
+}
+
+export async function loadCollabRoomState(host: {
+  readonly document: Y.Doc;
+  readonly collabStorage: CollabRoomStorage;
+  resolveIdentity(): CollabRoomIdentity | null;
+  readonly pendingSeedMarkdown: string | null | undefined;
+  readonly pendingSeedTitle: string | null | undefined;
+  clearPendingSeeds(): void;
+  getSeedMarkdown(identity: CollabRoomIdentity): Promise<string | null>;
+  getSeedTitle(identity: CollabRoomIdentity): Promise<string | null>;
+  now(): number;
+  maxStateBytes(): number;
+}): Promise<number> {
+  host.collabStorage.ensureMigrated(() => host.now());
+  const loaded = host.collabStorage.loadIntoDoc(host.document);
+  if (loaded.hasPersistedState || loaded.seeded) {
+    if (loaded.schemaVersion < COLLAB_SCHEMA_VERSION) {
+      host.collabStorage.migrateSchemaIfNeeded(host.document, host.now());
+    }
+    host.clearPendingSeeds();
+    return loaded.generation;
+  }
+
+  const identity = host.resolveIdentity();
+  if (!identity) return loaded.generation;
+
+  const seedMarkdown =
+    host.pendingSeedMarkdown !== undefined
+      ? host.pendingSeedMarkdown
+      : await host.getSeedMarkdown(identity);
+  const seedTitle =
+    host.pendingSeedTitle !== undefined ? host.pendingSeedTitle : await host.getSeedTitle(identity);
+  host.clearPendingSeeds();
+
+  const hasSeedMarkdown = seedMarkdown !== null && seedMarkdown.trim().length > 0;
+  const hasSeedTitle = seedTitle !== null && seedTitle.trim().length > 0;
+  if (hasSeedMarkdown || hasSeedTitle) {
+    host.collabStorage.seedOnce(
+      host.document,
+      { markdown: seedMarkdown, title: seedTitle },
+      host.now(),
+      null,
+      host.maxStateBytes(),
+    );
+  }
+  return loaded.generation;
 }

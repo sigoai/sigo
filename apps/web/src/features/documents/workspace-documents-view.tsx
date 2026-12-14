@@ -1,14 +1,6 @@
-import {
-  createDocumentOptimistically,
-  deleteDocumentOptimistically,
-  documentsCollectionDescriptor,
-  moveDocumentOptimistically,
-  restoreDocumentOptimistically,
-  setDocumentIconOptimistically,
-} from "@sigo/documents/client";
+import { moveDocumentOptimistically, setDocumentIconOptimistically } from "@sigo/documents/client";
 import {
   canRestoreDocument,
-  createDocumentId,
   documentLinkReference,
   findLinkedDocument,
   type MoveDocumentInput,
@@ -23,14 +15,14 @@ import {
   useOptionalWorkspaceTasksSession,
   useWorkspaceTasksSession,
 } from "../tasks/index.ts";
-import { trackPendingDocumentCreate } from "./document-create-tracker.ts";
 import { DocumentEditor } from "./document-editor.tsx";
 import { DocumentEmptyState } from "./document-empty-state.tsx";
 import {
-  buildDocumentTrashItems,
-  formatDeleteUndoToastMessage,
-  formatRestoreTopLevelNotice,
-} from "./document-trash-model.ts";
+  DocumentNotFoundState,
+  DocumentOfflineUnavailable,
+  formatOfflineTreeNote,
+} from "./document-offline-unavailable.tsx";
+import { buildDocumentTrashItems } from "./document-trash-model.ts";
 import { DocumentTrashView } from "./document-trash-view.tsx";
 import {
   activeDocuments,
@@ -40,10 +32,14 @@ import {
 } from "./document-tree-model.ts";
 import { readExpandedDocumentIds, writeExpandedDocumentIds } from "./document-tree-storage.ts";
 import { DocumentTree } from "./document-tree.tsx";
+import { useDocumentOffline } from "./use-document-offline.ts";
 import {
   WorkspaceDocumentDialogs,
   WorkspaceNewDocumentButton,
   copyWorkspaceDocumentLink,
+  createWorkspaceDocumentEntry,
+  deleteWorkspaceDocumentWithUndo,
+  restoreWorkspaceDocumentWithNotice,
 } from "./workspace-document-actions.tsx";
 
 export { WorkspaceNewDocumentButton };
@@ -89,6 +85,7 @@ function WorkspaceDocumentsLoaded({
     currentAccountId,
     role,
     canMutate,
+    syncStatus,
     isOffline,
     isDesktop,
     toastNotice,
@@ -140,9 +137,25 @@ function WorkspaceDocumentsLoaded({
   const linkedDocument =
     linkedDocumentAny && linkedDocumentAny.deletedAt === null ? linkedDocumentAny : undefined;
 
+  const offline = useDocumentOffline({
+    workspaceId: workspace.id,
+    serviceOrigin,
+    allDocuments,
+    activeDocuments: active,
+    selectedDocumentId: linkedDocument?.id,
+    isOffline,
+    syncStatus,
+    workspacePendingCount: session.getPendingCount(),
+    getAuthToken,
+  });
+
+  const visibleDocuments = isOffline
+    ? active.filter((doc) => offline.isOfflineReady(doc.id))
+    : active;
+
   const selectedId = trashOpen ? undefined : (linkedDocument?.id ?? undefined);
   if (selectedId && selectedId !== trackedExpandedForId) {
-    const ancestors = documentAncestorIds(active, selectedId);
+    const ancestors = documentAncestorIds(visibleDocuments, selectedId);
     setTrackedExpandedForId(selectedId);
     if (ancestors.length > 0 && !ancestors.every((id) => expandedIds.has(id))) {
       const next = new Set(expandedIds);
@@ -152,7 +165,7 @@ function WorkspaceDocumentsLoaded({
     }
   }
 
-  const treeNodes = buildDocumentTree(active, expandedIds);
+  const treeNodes = buildDocumentTree(visibleDocuments, expandedIds);
   const fallbackDocument = treeNodes[0]?.document;
   const selectedDocument = trashOpen ? undefined : (linkedDocumentAny ?? fallbackDocument);
 
@@ -179,56 +192,34 @@ function WorkspaceDocumentsLoaded({
 
   function createDocument(parent?: WorkspaceDocumentListItem) {
     if (!canMutate) return;
-    const id = createDocumentId();
-    const mutation = createDocumentOptimistically(
+    const { id, document: created } = createWorkspaceDocumentEntry({
+      workspaceId: workspace.id,
       session,
-      {
-        id,
-        title: "",
-        ...(parent && { parentId: parent.id }),
-      },
-      currentAccountId,
-    );
-    trackPendingDocumentCreate(id, mutation);
+      accountId: currentAccountId,
+      ...(parent && { parentId: parent.id }),
+    });
     setTrashOpen(false);
     setJustCreatedId(id);
     if (parent) {
-      updateExpandedIds((prev) => {
-        const next = new Set(prev);
-        next.add(parent.id);
-        return next;
-      });
+      updateExpandedIds((prev) => new Set(prev).add(parent.id));
     }
-    const created = session.getCollection(documentsCollectionDescriptor).get(id);
     if (created) onOpenDocument(created);
   }
 
   function handleRestoreDocument(document: WorkspaceDocumentListItem) {
     if (!canMutate) return;
-    const handle = restoreDocumentOptimistically(session, document.id);
-    if (!handle) return;
-    void handle.confirmed
-      .then((result) => {
-        if (result.movedToTopLevel) {
-          showInfoToast(
-            formatRestoreTopLevelNotice(result.document.title, result.formerParentTitle),
-          );
-        }
-      })
-      .catch(() => undefined);
+    restoreWorkspaceDocumentWithNotice(session, document.id, showInfoToast);
   }
 
   function handleDeleteDocument(document: WorkspaceDocumentListItem) {
     if (!canMutate) return;
-    const handle = deleteDocumentOptimistically(session, document.id, {
+    deleteWorkspaceDocumentWithUndo({
+      session,
+      document,
       accountId: currentAccountId,
-      name: memberSelf?.name ?? null,
-    });
-    if (!handle) return;
-    void handle.confirmed.catch(() => undefined);
-    const label = formatDeleteUndoToastMessage(document.title, handle.nestedCount);
-    recordWorkspaceUndo(handle.mutationId, label, () => {
-      handleRestoreDocument(handle.document);
+      memberName: memberSelf?.name ?? null,
+      recordWorkspaceUndo,
+      showInfoToast,
     });
   }
 
@@ -250,12 +241,7 @@ function WorkspaceDocumentsLoaded({
   function handleMoveDocument(input: MoveDocumentInput) {
     if (!canMutate) return;
     if (input.parentId !== null) {
-      updateExpandedIds((prev) => {
-        if (prev.has(input.parentId!)) return new Set(prev);
-        const next = new Set(prev);
-        next.add(input.parentId!);
-        return next;
-      });
+      updateExpandedIds((prev) => new Set(prev).add(input.parentId!));
     }
     // Rejection rollback and user toast are handled centrally by `session.onMutationRejected`.
     void moveDocumentOptimistically(session, input).catch(() => undefined);
@@ -318,23 +304,36 @@ function WorkspaceDocumentsLoaded({
     });
 
   const isEmpty = active.length === 0 && !trashOpen && !isSelectedDeleted;
+  const isSelectedOfflineUnavailable =
+    isOffline &&
+    !trashOpen &&
+    !isSelectedDeleted &&
+    selectedDocument !== undefined &&
+    !offline.isOfflineReady(selectedDocument.id);
+  const hasNoOfflineDocuments =
+    isOffline &&
+    !trashOpen &&
+    !isSelectedDeleted &&
+    active.length > 0 &&
+    visibleDocuments.length === 0;
+  const resolveAvailableOffline =
+    isDocumentAvailableOffline ?? ((doc: WorkspaceDocumentListItem) => offline.isPinned(doc.id));
+  const resolveToggleAvailableOffline =
+    onToggleDocumentAvailableOffline ??
+    ((doc: WorkspaceDocumentListItem) => offline.togglePinned(doc));
   const breadcrumb = selectedDocument
     ? documentBreadcrumb(allDocuments, selectedDocument.id, {
         includeDeleted: isSelectedDeleted,
       })
     : [];
 
-  const offlineNote = isOffline
-    ? isDesktop
-      ? "Offline. Showing the Documents kept on this computer."
-      : "Offline. Showing the Documents kept in this browser."
-    : null;
+  const offlineNote = formatOfflineTreeNote(isOffline, isDesktop);
 
   return (
     <div data-slot="workspace-documents-view" className="relative flex min-h-0 flex-1">
       <DocumentTree
         nodes={treeNodes}
-        activeDocuments={active}
+        activeDocuments={visibleDocuments}
         selectedDocumentId={selectedDocument && !isSelectedDeleted ? selectedDocument.id : null}
         trashOpen={trashOpen}
         canMutate={canMutate}
@@ -348,8 +347,8 @@ function WorkspaceDocumentsLoaded({
         onOpenMoveDialog={(doc) => setMoveDialogDocId(doc.id)}
         onCopyDocumentLink={(doc) => void handleCopyDocumentLink(doc)}
         onOpenIconDialog={(doc) => setIconDialogDocId(doc.id)}
-        isDocumentAvailableOffline={isDocumentAvailableOffline}
-        onToggleDocumentAvailableOffline={onToggleDocumentAvailableOffline}
+        isDocumentAvailableOffline={resolveAvailableOffline}
+        onToggleDocumentAvailableOffline={resolveToggleAvailableOffline}
         onDeleteDocument={onDeleteDocument ?? handleDeleteDocument}
         onToggleTrash={() => setTrashOpen((open) => !open)}
       />
@@ -372,14 +371,14 @@ function WorkspaceDocumentsLoaded({
           />
         </section>
       ) : selectedReference && !linkedDocumentAny && documentsQuery.isReady ? (
-        <section aria-label="Document not found" className="flex min-w-0 flex-1 flex-col">
-          <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-10 pb-24 text-center">
-            <h2 className="m-0 text-title font-semibold text-fg">Document not found</h2>
-            <p className="m-0 max-w-90 text-body text-fg-muted">
-              This Document does not exist in {workspace.name} or has been removed.
-            </p>
-          </div>
-        </section>
+        <DocumentNotFoundState workspaceName={workspace.name} />
+      ) : isSelectedOfflineUnavailable ? (
+        <DocumentOfflineUnavailable
+          isDesktop={isDesktop}
+          interrupted={offline.isDownloading(selectedDocument.id)}
+        />
+      ) : hasNoOfflineDocuments && !selectedDocument ? (
+        <DocumentOfflineUnavailable isDesktop={isDesktop} interrupted={false} noOfflineDocuments />
       ) : selectedDocument ? (
         <DocumentEditor
           workspaceId={workspace.id}

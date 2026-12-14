@@ -1,4 +1,16 @@
 export {
+  ensureDocumentOfflineReasonsHydrated,
+  eraseAllDocumentOfflineReasons,
+  eraseWorkspaceDocumentOfflineReasons,
+  isDocumentAvailableOfflineReady,
+  isDocumentPinnedOffline,
+  markDocumentOfflineDownloadComplete,
+  reconcileWorkspaceDocumentOfflineTree,
+  recordDocumentOpenedOffline,
+  syncRetainedWorkspaceDocuments,
+  toggleDocumentAvailableOffline,
+} from "./document-offline-manager.ts";
+export {
   ensureDocumentSearchIndexHydrated,
   eraseAllDocumentSearchIndexes,
   eraseWorkspaceDocumentSearchIndex,

@@ -61,7 +61,7 @@ export type CollabRoomRouteMatch =
   | {
       readonly workspaceId: string;
       readonly roomId: string;
-      readonly mode: "ws" | "document";
+      readonly mode: "ws" | "document" | "sync";
     }
   | {
       readonly workspaceId: string;
@@ -119,3 +119,70 @@ export const collabRevisionDetailSchema: z.ZodObject<{
   markdown: z.string(),
 });
 export type CollabRevisionDetail = z.infer<typeof collabRevisionDetailSchema>;
+
+export const COLLAB_ROOM_SYNC_MAX_REQUEST_BYTES: number = 1024 * 1024;
+
+export const collabRoomSyncRequestSchema: z.ZodObject<{
+  stateVector: z.ZodOptional<z.ZodString>;
+  deleteSetHash: z.ZodOptional<z.ZodString>;
+  generation: z.ZodOptional<z.ZodNumber>;
+  update: z.ZodOptional<z.ZodString>;
+}> = z.object({
+  stateVector: z
+    .string()
+    .min(1)
+    .max(128 * 1024)
+    .optional(),
+  deleteSetHash: z.string().min(1).max(128).optional(),
+  generation: z.number().int().positive().optional(),
+  update: z.string().min(1).max(COLLAB_ROOM_SYNC_MAX_REQUEST_BYTES).optional(),
+});
+export type CollabRoomSyncRequest = z.infer<typeof collabRoomSyncRequestSchema>;
+
+export type CollabRoomSyncResponse =
+  | {
+      readonly kind: "up_to_date";
+      readonly changed: false;
+      readonly generation: number;
+      readonly pushed: boolean;
+    }
+  | {
+      readonly kind: "delta";
+      readonly changed: true;
+      readonly generation: number;
+      readonly update: string;
+      readonly pushed: boolean;
+    }
+  | {
+      readonly kind: "stale_generation";
+      readonly changed: true;
+      readonly staleGeneration: true;
+      readonly generation: number;
+      readonly state: string;
+    };
+
+export const collabRoomSyncResponseSchema: z.ZodType<CollabRoomSyncResponse> = z.discriminatedUnion(
+  "kind",
+  [
+    z.object({
+      kind: z.literal("up_to_date"),
+      changed: z.literal(false),
+      generation: z.number().int().positive(),
+      pushed: z.boolean(),
+    }),
+    z.object({
+      kind: z.literal("delta"),
+      changed: z.literal(true),
+      generation: z.number().int().positive(),
+      update: z.string().min(1),
+      pushed: z.boolean(),
+    }),
+    z.object({
+      kind: z.literal("stale_generation"),
+      changed: z.literal(true),
+      staleGeneration: z.literal(true),
+      generation: z.number().int().positive(),
+      state: z.string().min(1),
+    }),
+  ],
+);

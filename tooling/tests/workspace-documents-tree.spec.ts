@@ -333,6 +333,21 @@ test("Document tree drag-and-drop, cycle rollback, offline replay, expand persis
     await expect(treeRow(leenPage, incidentLogId)).toHaveCount(0);
 
     // 7. Offline move replays on reconnect and syncs to Leen.
+    //    Per ADR-0069 / SIGO-800, offline tree lists only Documents kept on this device: mark targets Available offline first.
+    for (const docId of [gettingStartedId, onboardingId, architectureId]) {
+      const syncDone = meiPage.waitForResponse(
+        (res) => res.url().includes(`/rooms/document-body%3A${docId}/sync`) && res.status() === 200,
+      );
+      await treeRow(meiPage, docId).click({ button: "right" });
+      const pinToggle = meiPage
+        .locator('[data-slot="document-row-menu"]')
+        .getByRole("menuitemcheckbox", { name: "Available offline" });
+      await pinToggle.click();
+      await expect(pinToggle).toHaveAttribute("aria-checked", "true");
+      await meiPage.keyboard.press("Escape");
+      await syncDone;
+    }
+
     await meiContext.setOffline(true);
     await treeRow(meiPage, gettingStartedId).click({ button: "right" });
     await meiPage
