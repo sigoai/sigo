@@ -13,6 +13,7 @@ import {
   hasCargo,
   hasWasmTarget,
   packageRoot,
+  workspaceRoot,
 } from "./toolchain.ts";
 
 const out = join(packageRoot, "wasm");
@@ -58,7 +59,7 @@ if (!bindgen) {
 execFileSync(
   "cargo",
   ["build", "--release", "--locked", "--target", WASM_TARGET, "-p", "sigo-terminal-renderer"],
-  { cwd: packageRoot, stdio: "inherit" },
+  { cwd: workspaceRoot, stdio: "inherit" },
 );
 rmSync(out, { recursive: true, force: true });
 execFileSync(
@@ -69,7 +70,7 @@ execFileSync(
     "--no-typescript",
     "--out-dir",
     out,
-    join(packageRoot, "target", WASM_TARGET, "release", "sigo_terminal_renderer.wasm"),
+    join(workspaceRoot, "target", WASM_TARGET, "release", "sigo_terminal_renderer.wasm"),
   ],
   { stdio: "inherit" },
 );

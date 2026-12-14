@@ -1,0 +1,207 @@
+use std::process::Command;
+
+fn sigo_bin() -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_sigo"));
+    cmd.env_remove("SIGO_TOKEN");
+    cmd.env_remove("SIGO_WORKSPACE");
+    cmd
+}
+
+#[test]
+fn help_and_json_help_follow_contract() {
+    let human = sigo_bin().arg("--help").output().unwrap();
+    assert_eq!(human.status.code(), Some(0));
+    let stdout = String::from_utf8(human.stdout).unwrap();
+    assert!(stdout.contains("completion"));
+    assert!(stdout.contains("version"));
+    assert!(stdout.contains("status"));
+    assert!(stdout.contains("--json"));
+    assert!(human.stderr.is_empty());
+
+    let alias = sigo_bin().arg("help").output().unwrap();
+    assert_eq!(alias.status.code(), Some(0));
+    assert_eq!(String::from_utf8(alias.stdout).unwrap(), stdout);
+
+    let json = sigo_bin().args(["--help", "--json"]).output().unwrap();
+    assert_eq!(json.status.code(), Some(0));
+    assert!(json.stderr.is_empty());
+    let value: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(value["schemaVersion"], 1);
+    assert_eq!(value["type"], "help");
+    assert_eq!(value["text"].as_str().unwrap(), stdout.trim_end());
+}
+
+#[test]
+fn version_command_supports_human_and_json_output() {
+    let human = sigo_bin().arg("version").output().unwrap();
+    assert_eq!(human.status.code(), Some(0));
+    assert!(human.stderr.is_empty());
+    let expected = format!("{}\n", env!("CARGO_PKG_VERSION"));
+    assert_eq!(String::from_utf8(human.stdout).unwrap(), expected);
+
+    let json = sigo_bin().args(["version", "--json"]).output().unwrap();
+    assert_eq!(json.status.code(), Some(0));
+    assert!(json.stderr.is_empty());
+    let value: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(
+        value,
+        serde_json::json!({
+            "schemaVersion": 1,
+            "type": "version",
+            "version": env!("CARGO_PKG_VERSION"),
+            "signed": false
+        })
+    );
+}
+
+#[test]
+fn completion_scripts_support_bash_zsh_fish_and_json() {
+    for shell in ["bash", "zsh", "fish"] {
+        let script = sigo_bin().args(["completion", shell]).output().unwrap();
+        assert_eq!(script.status.code(), Some(0));
+        assert!(script.stderr.is_empty());
+        let text = String::from_utf8(script.stdout).unwrap();
+        assert!(text.contains(&format!("__complete {shell}")));
+
+        let json = sigo_bin()
+            .args(["completion", shell, "--json"])
+            .output()
+            .unwrap();
+        assert_eq!(json.status.code(), Some(0));
+        assert!(json.stderr.is_empty());
+        let value: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+        assert_eq!(
+            value,
+            serde_json::json!({
+                "schemaVersion": 1,
+                "type": "completion",
+                "shell": shell,
+                "script": text
+            })
+        );
+    }
+}
+
+#[test]
+fn unknown_command_reports_usage_error_and_typo_suggestion() {
+    let human = sigo_bin().arg("stats").output().unwrap();
+    assert_eq!(human.status.code(), Some(2));
+    assert!(human.stdout.is_empty());
+    let stderr = String::from_utf8(human.stderr).unwrap();
+    assert!(
+        stderr.contains("Did you mean status"),
+        "stderr was: {stderr}"
+    );
+    assert!(stderr.contains("Next: sigo --help"), "stderr was: {stderr}");
+
+    let json = sigo_bin().args(["stats", "--json"]).output().unwrap();
+    assert_eq!(json.status.code(), Some(2));
+    assert!(json.stderr.is_empty());
+    let value: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(value["schemaVersion"], 1);
+    assert_eq!(value["type"], "error");
+    assert_eq!(value["error"]["code"], "usage");
+    assert_eq!(value["error"]["next"], "sigo --help");
+    assert!(
+        value["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("Did you mean status")
+    );
+}
+
+#[test]
+fn status_and_bare_overview_run_in_fresh_state() {
+    let unique = format!(
+        "sigo-cli-test-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    );
+    let temp = std::env::temp_dir().join(unique);
+    let state = temp.join("state");
+
+    let status_out = sigo_bin()
+        .arg("status")
+        .env("HOME", &temp)
+        .env("SIGO_STATE_DIR", &state)
+        .output()
+        .unwrap();
+    assert_eq!(status_out.status.code(), Some(0));
+    let text = String::from_utf8(status_out.stdout).unwrap();
+    assert!(text.contains("Computer service is not running."));
+
+    let status_json = sigo_bin()
+        .args(["status", "--json"])
+        .env("HOME", &temp)
+        .env("SIGO_STATE_DIR", &state)
+        .output()
+        .unwrap();
+    assert_eq!(status_json.status.code(), Some(0));
+    let value: serde_json::Value = serde_json::from_slice(&status_json.stdout).unwrap();
+    assert_eq!(
+        value,
+        serde_json::json!({
+            "schemaVersion": 1,
+            "type": "status",
+            "holder": null,
+            "link": "not_linked",
+            "service": null,
+            "trustedDevices": 0
+        })
+    );
+
+    let overview = sigo_bin()
+        .env("HOME", &temp)
+        .env("SIGO_STATE_DIR", &state)
+        .output()
+        .unwrap();
+    assert_eq!(overview.status.code(), Some(0));
+    let overview_text = String::from_utf8(overview.stdout).unwrap();
+    assert!(overview_text.contains("Computer service is not running."));
+    assert!(overview_text.contains("sigo daemon run"));
+}
+
+#[test]
+fn no_color_suppresses_ansi_escapes_for_help_and_errors() {
+    for value in ["1", ""] {
+        let help = sigo_bin()
+            .arg("--help")
+            .env("NO_COLOR", value)
+            .env("CLICOLOR_FORCE", "1")
+            .output()
+            .unwrap();
+        assert_eq!(help.status.code(), Some(0));
+        assert!(!String::from_utf8(help.stdout).unwrap().contains('\x1b'));
+
+        let err = sigo_bin()
+            .arg("stats")
+            .env("NO_COLOR", value)
+            .env("CLICOLOR_FORCE", "1")
+            .output()
+            .unwrap();
+        assert_eq!(err.status.code(), Some(2));
+        assert!(!String::from_utf8(err.stderr).unwrap().contains('\x1b'));
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_binary_does_not_link_security_or_core_foundation() {
+    let output = Command::new("otool")
+        .args(["-L", env!("CARGO_BIN_EXE_sigo")])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let libs = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        !libs.contains("Security.framework"),
+        "Security.framework must not be linked into sigo startup path:\n{libs}"
+    );
+    assert!(
+        !libs.contains("CoreFoundation.framework"),
+        "CoreFoundation.framework must not be linked into sigo startup path:\n{libs}"
+    );
+}
