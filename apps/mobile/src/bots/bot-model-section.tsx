@@ -2,40 +2,106 @@ import type { BotModelReadiness } from "@sigo/bots/contract";
 import {
   CODING_PLAN_SETUP,
   codingPlanTarget,
+  findCuratedModel,
+  getModelProvider,
+  getModelProviderLabel,
+  getRecommendedModelId,
   type CliSubscriptionKind,
   type CodingPlanReadiness,
+  type ListedModelProviderId,
+  type ModelAccessOverviewResponse,
   type ModelCredentialSummary,
   type ModelReadiness,
-  type ModelReadinessState,
 } from "@sigo/model-access/contract";
 import {
   READINESS_DOT_CLASSES,
-  botModelTypeOf,
   modelAccessOverviewQueryOptions,
   readinessAction,
   readinessCheckedNote,
   readinessLabel,
   readinessTone,
   useModelAccessMutations,
-  type BotModelType,
 } from "@sigo/model-access/headless";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { Alert, Linking, Pressable, Text, View } from "react-native";
+import { Alert, Linking, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { createMobileBotTransport } from "../environment-api.ts";
 import { relayConnectionFor } from "../environment/relay.ts";
-import { Button, Segmented } from "../ui/index.ts";
+import { useThemeColors } from "../platform/theme/useThemeColors.ts";
+import { Button, Icon, useSheet } from "../ui/index.ts";
+import { AddProviderSheet, ProviderMarkTile } from "./add-provider/index.ts";
 import { useDiscoveryRefreshOnMount, useRefetchOnReadinessPush } from "./use-discovery-refresh.ts";
 
-const TYPE_OPTIONS = [
-  { value: "plan", label: "Coding plan" },
-  { value: "byok_api", label: "API key" },
-  { value: "custom_https", label: "Custom endpoint" },
-] as const satisfies readonly { value: BotModelType; label: string }[];
+const SHORT_DATE_MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+] as const;
 
-function ReadinessNote({ readiness }: { readiness: ModelReadiness | BotModelReadiness }) {
+function formatShortDate(timestamp: number | null): string | null {
+  if (timestamp === null || !Number.isFinite(timestamp) || timestamp <= 0) return null;
+  const date = new Date(timestamp);
+  const month = SHORT_DATE_MONTHS[date.getUTCMonth()];
+  if (!month) return null;
+  return `${month} ${date.getUTCDate()}`;
+}
+
+function isCredentialRejected(credential: ModelCredentialSummary): boolean {
+  return credential.status === "invalid_key" || credential.verifiedAt === null;
+}
+
+function isCredentialOutOfCredit(credential: ModelCredentialSummary): boolean {
+  return credential.status === "out_of_credit";
+}
+
+function credentialLast4(credential: ModelCredentialSummary): string {
+  if (credential.keyLast4) return credential.keyLast4;
+  return credential.keyHint.slice(-4);
+}
+
+function credentialStatusDisplay(credential: ModelCredentialSummary): {
+  readonly toneClass: string;
+  readonly text: string;
+} {
+  const last4 = credentialLast4(credential);
+  if (isCredentialRejected(credential)) {
+    return {
+      toneClass: READINESS_DOT_CLASSES.danger,
+      text: `Key rejected · ••••${last4}`,
+    };
+  }
+  if (isCredentialOutOfCredit(credential)) {
+    return {
+      toneClass: READINESS_DOT_CLASSES.attention,
+      text: `Out of credit · ••••${last4}`,
+    };
+  }
+  const verifiedDate = formatShortDate(credential.checkedAt ?? credential.verifiedAt);
+  return {
+    toneClass: READINESS_DOT_CLASSES.done,
+    text: verifiedDate ? `API key ••••${last4} · verified ${verifiedDate}` : `API key ••••${last4}`,
+  };
+}
+
+function credentialDisplayName(credential: ModelCredentialSummary): string {
+  if (credential.provider === "custom") {
+    return credential.label || "Custom endpoint";
+  }
+  return getModelProviderLabel(credential.provider);
+}
+
+function ReadinessNote({ readiness }: { readonly readiness: ModelReadiness | BotModelReadiness }) {
   return (
     <View className="flex-row items-center gap-1.5" testID={`readiness-${readiness.state}`}>
       <View
@@ -46,10 +112,11 @@ function ReadinessNote({ readiness }: { readiness: ModelReadiness | BotModelRead
   );
 }
 
-function RadioMark({ on }: { on: boolean }) {
+function RadioMark({ on }: { readonly on: boolean }) {
   return (
     <View
-      className={`size-[22px] items-center justify-center rounded-full border-2 ${on ? "border-accent" : "border-line-control"}`}
+      style={styles.radioOuter}
+      className={`items-center justify-center rounded-full border-2 ${on ? "border-accent" : "border-line-control"}`}
     >
       {on && <View className="size-3 rounded-full bg-accent" />}
     </View>
@@ -86,19 +153,305 @@ function PlanFixButton({
   return null;
 }
 
-function credentialState(credential: ModelCredentialSummary): ModelReadinessState {
-  return credential.verifiedAt === null ? "credential_rejected" : "ready";
+export interface BotModelSectionSurfaceProps {
+  readonly overview: ModelAccessOverviewResponse;
+  readonly computerLabel: string;
+  readonly readiness?: ModelReadiness | BotModelReadiness | undefined;
+  readonly now: number;
+  readonly signingIn?: boolean | undefined;
+  readonly onSelectCodingPlan: (codingPlan: CliSubscriptionKind) => void;
+  readonly onSignInCodingPlan: (codingPlan: CliSubscriptionKind) => void;
+  readonly onSelectCredential: (credential: ModelCredentialSummary, modelId?: string) => void;
+  readonly onReplaceCredential: (credential: ModelCredentialSummary) => void;
+  readonly onAddProvider: () => void;
 }
 
 /**
- * `Bot model` section of mobile Bot settings (ADR-0057, decision 0122, IOSBotChat sheet=settings):
- * `Coding plan` / `API key` / `Custom endpoint`, each coding plan with its Model readiness and fix.
- * Opening it refreshes host runtime discovery on the Bot's computer.
+ * Pure presentation surface of `IOSBotChat` `sheet=settings` Bot model section (ADR-0070, Decision 0132).
+ * Single radio list of `Coding plans` + `API keys` with an inline curated `Model` picker under the
+ * selected API key and an `Add provider` row at the bottom. Rendered live and in Mobile Gallery.
+ */
+export function BotModelSectionSurface({
+  overview,
+  computerLabel,
+  readiness: readinessProp,
+  now,
+  signingIn = false,
+  onSelectCodingPlan,
+  onSignInCodingPlan,
+  onSelectCredential,
+  onReplaceCredential,
+  onAddProvider,
+}: BotModelSectionSurfaceProps) {
+  const colors = useThemeColors();
+  const [expandedCredentialId, setExpandedCredentialId] = useState<string | null>(null);
+
+  const brain = overview.botModel?.brain;
+  const readiness = readinessProp ?? overview.readiness;
+
+  return (
+    <View className="gap-2" testID="bot-model-section">
+      <Text accessibilityRole="header" className="px-1 text-label font-semibold text-fg-subtle">
+        Bot model
+      </Text>
+
+      {readiness?.state === "no_model" && (
+        <Text className="px-1 text-label text-fg-muted">
+          {`Nothing on ${computerLabel} can answer yet. Sign in to a coding plan, or add a provider with your API key.`}
+        </Text>
+      )}
+
+      <View
+        accessibilityRole="radiogroup"
+        accessibilityLabel="Bot model"
+        className="overflow-hidden rounded-card bg-surface-card"
+      >
+        <Text className="px-3.5 pt-2.5 text-caption font-semibold text-fg-subtle">
+          Coding plans
+        </Text>
+        {overview.codingPlans.map((plan, index) => {
+          const on = brain?.mode === "subscription_cli" && brain.cliKind === plan.codingPlan;
+          return (
+            <View
+              key={plan.codingPlan}
+              testID={`coding-plan-${plan.codingPlan}`}
+              style={[
+                styles.radioRow,
+                index > 0 && {
+                  borderTopWidth: StyleSheet.hairlineWidth,
+                  borderTopColor: colors.lineHair,
+                },
+              ]}
+            >
+              <Pressable
+                accessibilityRole="radio"
+                accessibilityLabel={plan.displayName}
+                accessibilityState={{ checked: on }}
+                onPress={() => onSelectCodingPlan(plan.codingPlan)}
+                className="flex-1 flex-row items-center gap-3"
+              >
+                <RadioMark on={on} />
+                <View className="min-w-0 flex-1">
+                  <Text className="text-title text-fg">{plan.displayName}</Text>
+                  <ReadinessNote readiness={plan.readiness} />
+                </View>
+              </Pressable>
+              <PlanFixButton
+                plan={plan}
+                onSignIn={() => onSignInCodingPlan(plan.codingPlan)}
+                signingIn={signingIn}
+              />
+            </View>
+          );
+        })}
+
+        <View
+          style={{
+            borderTopWidth: StyleSheet.hairlineWidth,
+            borderTopColor: colors.lineHair,
+          }}
+        >
+          <Text className="px-3.5 pt-2.5 text-caption font-semibold text-fg-subtle">API keys</Text>
+        </View>
+
+        {overview.credentials.map((credential, index) => {
+          const on = brain?.credentialId === credential.id;
+          const rejected = isCredentialRejected(credential);
+          const outOfCredit = isCredentialOutOfCredit(credential);
+          const status = credentialStatusDisplay(credential);
+          const displayName = credentialDisplayName(credential);
+          const providerDef = getModelProvider(credential.provider);
+          const activeModelId =
+            (on ? brain?.modelId : undefined) ||
+            credential.modelId ||
+            getRecommendedModelId(credential.provider);
+          const curatedModel = findCuratedModel(credential.provider, activeModelId);
+          const activeModelLabel = curatedModel?.displayName ?? activeModelId;
+          const showPicker = on && !rejected && providerDef.models.length > 0;
+          const pickerOpen = showPicker && expandedCredentialId === credential.id;
+
+          return (
+            <View
+              key={credential.id}
+              testID={`credential-row-${credential.id}`}
+              style={
+                index > 0
+                  ? {
+                      borderTopWidth: StyleSheet.hairlineWidth,
+                      borderTopColor: colors.lineHair,
+                    }
+                  : undefined
+              }
+            >
+              <View style={styles.radioRow}>
+                <Pressable
+                  accessibilityRole="radio"
+                  accessibilityLabel={displayName}
+                  accessibilityState={{ checked: on }}
+                  onPress={() => onSelectCredential(credential, activeModelId)}
+                  className="flex-1 flex-row items-center gap-3"
+                >
+                  <RadioMark on={on} />
+                  <ProviderMarkTile
+                    markId={credential.provider}
+                    label={displayName}
+                    size="sm"
+                    decorative
+                  />
+                  <View className="min-w-0 flex-1">
+                    <Text className="text-title text-fg">{displayName}</Text>
+                    <View className="flex-row items-center gap-1.5">
+                      <View className={`size-2 shrink-0 rounded-full ${status.toneClass}`} />
+                      <Text numberOfLines={1} className="min-w-0 flex-1 text-label text-fg-muted">
+                        {status.text}
+                      </Text>
+                    </View>
+                  </View>
+                </Pressable>
+                {rejected ? (
+                  <Button
+                    size="small"
+                    variant="secondary"
+                    testID={`credential-replace-${credential.id}`}
+                    onPress={() => onReplaceCredential(credential)}
+                  >
+                    Replace key
+                  </Button>
+                ) : outOfCredit && providerDef.usageUrl ? (
+                  <Button
+                    size="small"
+                    variant="secondary"
+                    testID={`credential-credit-${credential.id}`}
+                    onPress={() => {
+                      if (providerDef.usageUrl) void Linking.openURL(providerDef.usageUrl);
+                    }}
+                  >
+                    Add credit
+                  </Button>
+                ) : null}
+              </View>
+
+              {showPicker && (
+                <View style={styles.pickerContainer} className="gap-1.5">
+                  <Pressable
+                    testID={`bot-model-picker-${credential.id}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Model, ${activeModelLabel}`}
+                    accessibilityState={{ expanded: pickerOpen }}
+                    onPress={() =>
+                      setExpandedCredentialId((current) =>
+                        current === credential.id ? null : credential.id,
+                      )
+                    }
+                    style={styles.pickerPill}
+                    className="flex-row items-center gap-2 rounded-lg bg-fill-key px-3"
+                  >
+                    <Text className="text-body text-fg-muted">Model</Text>
+                    <Text
+                      numberOfLines={1}
+                      className="min-w-0 flex-1 text-right text-body font-medium text-fg"
+                    >
+                      {activeModelLabel}
+                    </Text>
+                    <Icon
+                      accessible={false}
+                      name="chevron-expand"
+                      size={12}
+                      color={colors.fgSubtle}
+                    />
+                  </Pressable>
+
+                  {pickerOpen && (
+                    <View
+                      testID={`bot-model-options-${credential.id}`}
+                      accessibilityRole="radiogroup"
+                      accessibilityLabel={`Model for ${displayName}`}
+                      className="overflow-hidden rounded-lg bg-fill-key"
+                    >
+                      {providerDef.models.map((model, modelIndex) => {
+                        const selected = model.id === activeModelId;
+                        return (
+                          <Pressable
+                            key={model.id}
+                            testID={`bot-model-option-${model.id}`}
+                            accessibilityRole="radio"
+                            accessibilityState={{ checked: selected }}
+                            onPress={() => {
+                              onSelectCredential(credential, model.id);
+                              setExpandedCredentialId(null);
+                            }}
+                            style={[
+                              styles.modelOptionRow,
+                              modelIndex > 0 && {
+                                borderTopWidth: StyleSheet.hairlineWidth,
+                                borderTopColor: colors.lineHair,
+                              },
+                            ]}
+                          >
+                            <View className="min-w-0 flex-1">
+                              <Text className="text-body font-medium text-fg">
+                                {model.displayName}
+                                {model.recommended ? " · Recommended" : ""}
+                              </Text>
+                              <Text className="text-caption text-fg-muted">
+                                {`${Math.round(model.contextWindow / 1000)}k context`}
+                                {model.priceSummary ? ` · ${model.priceSummary}` : ""}
+                              </Text>
+                            </View>
+                            {selected && (
+                              <Icon
+                                accessible={false}
+                                name="checkmark"
+                                size={16}
+                                color={colors.accent}
+                              />
+                            )}
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  )}
+                </View>
+              )}
+            </View>
+          );
+        })}
+
+        <Pressable
+          testID="bot-model-add-provider"
+          accessibilityRole="button"
+          accessibilityLabel="Add provider"
+          onPress={onAddProvider}
+          style={[
+            styles.addProviderRow,
+            {
+              borderTopWidth: StyleSheet.hairlineWidth,
+              borderTopColor: colors.lineHair,
+            },
+          ]}
+        >
+          <Icon accessible={false} name="add" size={18} color={colors.accent} />
+          <Text className="text-title text-accent">Add provider</Text>
+        </Pressable>
+      </View>
+
+      <Text className="px-1 text-label text-fg-subtle">
+        {`Coding plans checked on ${computerLabel} ${readinessCheckedNote(readiness?.checkedAt ?? null, now)}. API keys stay on that computer. Routines use the same model.`}
+      </Text>
+    </View>
+  );
+}
+
+/**
+ * `Bot model` section of mobile Bot settings (ADR-0057, ADR-0070, Decision 0132, IOSBotChat sheet=settings):
+ * Single radio list of coding plans and connected API keys, inline curated model picker under the chosen
+ * API key, and direct `Add provider` sheet entry. Opening it refreshes host runtime discovery.
  */
 export function BotModelSection({
   service,
   environmentId,
   botId,
+  botName,
   computerLabel,
   modelReadiness,
   onOpenTerminal,
@@ -106,6 +459,7 @@ export function BotModelSection({
   readonly service: URL;
   readonly environmentId: string;
   readonly botId: string;
+  readonly botName?: string | undefined;
   readonly computerLabel: string;
   readonly modelReadiness?: BotModelReadiness | undefined;
   /** Shows a terminal of this computer in the terminal view, as Bot cards do. */
@@ -116,8 +470,12 @@ export function BotModelSection({
   const overviewQuery = useQuery(modelAccessOverviewQueryOptions(connection.id, transport, botId));
   const { updateSlots } = useModelAccessMutations(connection.id, transport);
   const signIn = useCodingPlanSignIn(service, environmentId, computerLabel, onOpenTerminal);
-  const [chosenType, setChosenType] = useState<BotModelType | undefined>(undefined);
-  // Ticks the `Checked ... ago` footnote.
+  const addProviderSheet = useSheet();
+  const [addProviderTarget, setAddProviderTarget] = useState<{
+    readonly providerId?: ListedModelProviderId | undefined;
+    readonly replaceCredentialId?: string | undefined;
+  }>({});
+  // Ticks the `Coding plans checked ... ago` footnote.
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30_000);
@@ -139,11 +497,6 @@ export function BotModelSection({
     );
   }
 
-  const brain = overview.botModel?.brain;
-  const modelType = chosenType ?? botModelTypeOf(brain?.mode);
-  const readiness = modelReadiness ?? overview.readiness;
-  const credentials = overview.credentials.filter((item) => item.mode === modelType);
-
   function selectCodingPlan(codingPlan: CliSubscriptionKind) {
     updateSlots.mutate({
       botId,
@@ -151,115 +504,65 @@ export function BotModelSection({
     });
   }
 
-  function selectCredential(credential: ModelCredentialSummary) {
+  function selectCredential(credential: ModelCredentialSummary, modelId?: string) {
+    const chosenModelId =
+      modelId || credential.modelId || getRecommendedModelId(credential.provider);
     updateSlots.mutate({
       botId,
       brain: {
         mode: credential.mode,
         provider: credential.provider,
-        modelId: credential.modelId,
+        modelId: chosenModelId,
         credentialId: credential.id,
       },
     });
   }
 
+  function openAddProvider() {
+    setAddProviderTarget({});
+    void addProviderSheet.present();
+  }
+
+  function openReplaceCredential(credential: ModelCredentialSummary) {
+    if (credential.provider === "custom") {
+      openAddProvider();
+      return;
+    }
+    setAddProviderTarget({
+      providerId: credential.provider,
+      replaceCredentialId: credential.id,
+    });
+    void addProviderSheet.present();
+  }
+
   return (
-    <View className="gap-2" testID="bot-model-section">
-      <Text accessibilityRole="header" className="px-1 text-label font-semibold text-fg-subtle">
-        Bot model
-      </Text>
-      <Segmented
-        options={TYPE_OPTIONS}
-        value={modelType}
-        onChange={setChosenType}
-        small
-        testID="bot-model-type"
+    <>
+      <BotModelSectionSurface
+        overview={overview}
+        computerLabel={computerLabel}
+        readiness={modelReadiness ?? overview.readiness}
+        now={now}
+        signingIn={signIn.pending}
+        onSelectCodingPlan={selectCodingPlan}
+        onSignInCodingPlan={(codingPlan) => signIn.start(codingPlan)}
+        onSelectCredential={selectCredential}
+        onReplaceCredential={openReplaceCredential}
+        onAddProvider={openAddProvider}
       />
-      {readiness?.state === "no_model" && modelType === "plan" && (
-        <Text className="px-1 text-label text-fg-muted">
-          No coding plan is ready on {computerLabel} yet. Sign in to one below, or use an API key.
-        </Text>
-      )}
-      {modelType === "plan" ? (
-        <View
-          accessibilityRole="radiogroup"
-          className="overflow-hidden rounded-card bg-surface-card"
-        >
-          {overview.codingPlans.map((plan, index) => {
-            const on = brain?.mode === "subscription_cli" && brain.cliKind === plan.codingPlan;
-            return (
-              <View
-                key={plan.codingPlan}
-                testID={`coding-plan-${plan.codingPlan}`}
-                className={`min-h-[60px] flex-row items-center gap-3 px-3.5 py-2 ${index > 0 ? "border-t border-line-hair" : ""}`}
-              >
-                <Pressable
-                  accessibilityRole="radio"
-                  accessibilityLabel={plan.displayName}
-                  accessibilityState={{ checked: on }}
-                  onPress={() => selectCodingPlan(plan.codingPlan)}
-                  className="flex-1 flex-row items-center gap-3"
-                >
-                  <RadioMark on={on} />
-                  <View className="min-w-0 flex-1">
-                    <Text className="text-body text-fg">{plan.displayName}</Text>
-                    <ReadinessNote readiness={plan.readiness} />
-                  </View>
-                </Pressable>
-                <PlanFixButton
-                  plan={plan}
-                  onSignIn={() => signIn.start(plan.codingPlan)}
-                  signingIn={signIn.pending}
-                />
-              </View>
-            );
-          })}
-        </View>
-      ) : credentials.length === 0 ? (
-        <Text className="rounded-card bg-surface-card p-3.5 text-label text-fg-subtle">
-          Add {modelType === "byok_api" ? "an API key" : "a custom endpoint"} in Sigo on a computer.
-        </Text>
-      ) : (
-        <View
-          accessibilityRole="radiogroup"
-          className="overflow-hidden rounded-card bg-surface-card"
-        >
-          {credentials.map((credential, index) => {
-            const on = brain?.credentialId === credential.id;
-            const state = credentialState(credential);
-            return (
-              <Pressable
-                key={credential.id}
-                accessibilityRole="radio"
-                accessibilityLabel={credential.label}
-                accessibilityState={{ checked: on }}
-                onPress={() => selectCredential(credential)}
-                className={`min-h-[60px] flex-row items-center gap-3 px-3.5 py-2 ${index > 0 ? "border-t border-line-hair" : ""}`}
-              >
-                <RadioMark on={on} />
-                <View className="min-w-0 flex-1">
-                  <Text className="text-body text-fg">{credential.label}</Text>
-                  <Text numberOfLines={1} className="font-mono text-caption text-fg-subtle">
-                    {credential.modelId} · {credential.keyHint}
-                  </Text>
-                  <ReadinessNote
-                    readiness={{
-                      state,
-                      fix: state === "ready" ? null : { kind: "replace_key" },
-                      checkedAt: null,
-                    }}
-                  />
-                </View>
-              </Pressable>
-            );
-          })}
-        </View>
-      )}
-      <Text className="px-1 text-label text-fg-subtle">
-        Checked on {computerLabel} {readinessCheckedNote(readiness?.checkedAt ?? null, now)}.
-        Routines use the same model.
-      </Text>
-    </View>
+      <AddProviderSheet
+        controller={addProviderSheet}
+        service={service}
+        environmentId={environmentId}
+        computerName={computerLabel}
+        botId={botId}
+        botName={botName}
+        codingPlans={overview.codingPlans}
+        credentials={overview.credentials}
+        initialProviderId={addProviderTarget.providerId}
+        initialReplaceCredentialId={addProviderTarget.replaceCredentialId}
+        onOpenTerminal={onOpenTerminal}
+      />
+    </>
   );
 }
 
@@ -291,3 +594,42 @@ export function useCodingPlanSignIn(
     },
   };
 }
+
+const styles = StyleSheet.create({
+  radioOuter: {
+    width: 22,
+    height: 22,
+    flexShrink: 0,
+  },
+  radioRow: {
+    minHeight: 60,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  pickerContainer: {
+    marginLeft: 34,
+    marginRight: 14,
+    marginBottom: 10,
+  },
+  pickerPill: {
+    minHeight: 40,
+  },
+  modelOptionRow: {
+    minHeight: 48,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  addProviderRow: {
+    minHeight: 48,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingHorizontal: 14,
+  },
+});

@@ -5471,8 +5471,8 @@
       "target": {
         "component": "apps/mobile/src/bots/bot-model-section.tsx#BotModelSection"
       },
-      "fixture": "manual:verify-mobile",
-      "status": "partial"
+      "fixture": "mobile-gallery:BotModelSection",
+      "status": "implemented"
     },
     {
       "board": "IOSBotChat",
@@ -7667,8 +7667,31 @@
         "error": "invalidKey"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/add-provider/add-provider-sheet.tsx#AddProviderSheet"
+      },
+      "fixture": "mobile-gallery:AddProviderSheet",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "step": "custom",
+            "error": "invalidKey"
+          },
+          "what": "Custom endpoint step inside IOSAddProvider",
+          "reason": "Scheduled for SIGO-809 (Stage 4); SIGO-808 implements list, connect, filled, wrongProvider, verifying, failed, and connected.",
+          "ticket": "SIGO-809"
+        },
+        {
+          "state": {
+            "step": "manage|replace|disconnect",
+            "error": "invalidKey"
+          },
+          "what": "Manage, replace, and disconnect steps inside IOSAddProvider",
+          "reason": "Scheduled for SIGO-809 (Stage 4); SIGO-808 implements list, connect, filled, wrongProvider, verifying, failed, and connected.",
+          "ticket": "SIGO-809"
+        }
+      ]
     },
     {
       "board": "IOSAddProvider",
@@ -7677,8 +7700,11 @@
         "error": "invalidKey|outOfCredit|rateLimited|modelUnavailable|toolUnsupported|network"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/add-provider/add-provider-sheet.tsx#AddProviderSheet"
+      },
+      "fixture": "mobile-gallery:AddProviderSheet",
+      "status": "implemented"
     },
     {
       "board": "DeskWorkspaceShare",
