@@ -163,6 +163,13 @@ export interface ModelAccessStore {
   listBotModels(executor?: SqliteExecutor): ModelSlotConfig[];
   upsertBotModel(input: UpsertBotModelStoreInput, executor?: SqliteExecutor): ModelSlotConfig;
   deleteBotModel(botId: string, executor?: SqliteExecutor): boolean;
+  /** Update a saved credential's health status and check timestamp (ADR-0070). */
+  updateCredentialStatus(
+    id: string,
+    status: ModelCredentialStatus,
+    checkedAt?: number | null,
+    executor?: SqliteExecutor,
+  ): { readonly updated: boolean; readonly changed: boolean };
   /** Mark a saved credential as rejected by its provider; saving it again clears the mark. */
   markCredentialRejected(id: string, executor?: SqliteExecutor): boolean;
 
@@ -439,14 +446,48 @@ export function createModelAccessStore(
       );
     },
 
-    markCredentialRejected(id, executor) {
-      return (
-        execOf(executor).run(
-          "UPDATE model_credentials SET verified_at = NULL, status = 'invalid_key' WHERE id = ? AND environment_id = ?",
-          id,
-          environmentId,
-        ).changes > 0
+    updateCredentialStatus(id, status, checkedAt, executor) {
+      const exec = execOf(executor);
+      const existing = exec.get(
+        "SELECT status, checked_at, verified_at, updated_at FROM model_credentials WHERE id = ? AND environment_id = ?",
+        id,
+        environmentId,
       );
+      if (!existing) return { updated: false, changed: false };
+      const previousStatus = modelCredentialStatusSchema.parse(existing["status"]);
+      const previousCheckedAt =
+        typeof existing["checked_at"] === "number" ? existing["checked_at"] : null;
+      const previousVerifiedAt =
+        typeof existing["verified_at"] === "number" ? existing["verified_at"] : null;
+      const previousUpdatedAt =
+        typeof existing["updated_at"] === "number" ? existing["updated_at"] : Date.now();
+      const nextCheckedAt = checkedAt === undefined ? previousCheckedAt : checkedAt;
+      const nextVerifiedAt =
+        status === "invalid_key"
+          ? null
+          : status === "ok"
+            ? (previousVerifiedAt ?? nextCheckedAt ?? Date.now())
+            : previousVerifiedAt;
+      const nextUpdatedAt = nextCheckedAt ?? previousUpdatedAt;
+      const changed =
+        previousStatus !== status ||
+        (status === "invalid_key" && previousVerifiedAt !== null) ||
+        (status === "ok" && previousVerifiedAt === null);
+
+      const res = exec.run(
+        "UPDATE model_credentials SET status = ?, checked_at = ?, verified_at = ?, updated_at = ? WHERE id = ? AND environment_id = ?",
+        status,
+        nextCheckedAt,
+        nextVerifiedAt,
+        nextUpdatedAt,
+        id,
+        environmentId,
+      );
+      return { updated: res.changes > 0, changed: res.changes > 0 && changed };
+    },
+
+    markCredentialRejected(id, executor) {
+      return this.updateCredentialStatus(id, "invalid_key", undefined, executor).updated;
     },
 
     listQuotaWindows(executor) {

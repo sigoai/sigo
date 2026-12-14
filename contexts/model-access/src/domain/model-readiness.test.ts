@@ -181,6 +181,62 @@ describe("Model readiness of a Bot model (ADR-0057, decision 0122)", () => {
     });
   });
 
+  test("an API key marked out_of_credit uses limit_reached with an add_credit fix and provider billing URL", () => {
+    const target: ModelSlotTarget = {
+      mode: "byok_api",
+      provider: "anthropic",
+      modelId: "claude-sonnet-4-6",
+      credentialId: "cred-1",
+    };
+    const readiness = botModelReadiness(
+      input({
+        selection: selected(target),
+        credentials: [{ ...anthropicKey, status: "out_of_credit" }],
+      }),
+    );
+    expect(readiness).toEqual({
+      state: "limit_reached",
+      credentialId: "cred-1",
+      fix: {
+        kind: "add_credit",
+        credentialId: "cred-1",
+        providerName: "Anthropic",
+        billingUrl: "https://console.anthropic.com/settings/billing",
+      },
+      checkedAt: 5_000,
+    });
+  });
+
+  test("a custom endpoint marked out_of_credit omits billingUrl in its add_credit fix", () => {
+    const customCred: ModelCredentialSummary = {
+      ...anthropicKey,
+      id: "cred-custom",
+      provider: "custom",
+      mode: "custom_https",
+      baseUrl: "https://llm.internal.example/v1",
+      status: "out_of_credit",
+    };
+    const target: ModelSlotTarget = {
+      mode: "custom_https",
+      provider: "custom",
+      modelId: "llama-3",
+      credentialId: "cred-custom",
+    };
+    const readiness = botModelReadiness(
+      input({ selection: selected(target), credentials: [customCred] }),
+    );
+    expect(readiness).toEqual({
+      state: "limit_reached",
+      credentialId: "cred-custom",
+      fix: {
+        kind: "add_credit",
+        credentialId: "cred-custom",
+        providerName: "Custom endpoint",
+      },
+      checkedAt: 5_000,
+    });
+  });
+
   test("a deleted API key is a rejected credential too, and a saved one is Ready", () => {
     const target: ModelSlotTarget = {
       mode: "byok_api",

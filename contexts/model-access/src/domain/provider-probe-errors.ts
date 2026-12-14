@@ -1,5 +1,5 @@
 import type {
-  ListedModelProviderId,
+  ByokProviderId,
   ModelAccessMode,
   NormalizedModelError,
   ProviderProbeErrorCode,
@@ -76,7 +76,7 @@ const RATE_LIMIT_CODE_PATTERN = /rate_limit|too_many_requests|overloaded_error/i
  * `network_error`). Raw provider error text is inspected locally and never returned.
  */
 export function classifyProviderProbeHttpError(input: {
-  readonly provider: ListedModelProviderId;
+  readonly provider: ByokProviderId;
   readonly httpStatus: number;
   readonly rawBody: unknown;
 }): ProviderProbeErrorCode {

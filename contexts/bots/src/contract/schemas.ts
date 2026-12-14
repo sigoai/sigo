@@ -639,7 +639,13 @@ export type BotModelReadinessFix =
     }
   | { readonly kind: "sign_in"; readonly codingPlan: BotCodingPlan; readonly command: string }
   | { readonly kind: "wait_for_reset"; readonly resetsAt: number | null }
-  | { readonly kind: "replace_key"; readonly credentialId?: string | undefined };
+  | { readonly kind: "replace_key"; readonly credentialId?: string | undefined }
+  | {
+      readonly kind: "add_credit";
+      readonly credentialId?: string | undefined;
+      readonly providerName?: string | undefined;
+      readonly billingUrl?: string | undefined;
+    };
 
 export interface BotModelReadiness {
   readonly state: BotModelReadinessState;
@@ -673,6 +679,12 @@ export const botModelReadinessSchema: z.ZodType<BotModelReadiness> = z.object({
       z.object({
         kind: z.literal("replace_key"),
         credentialId: z.string().min(1).max(128).optional(),
+      }),
+      z.object({
+        kind: z.literal("add_credit"),
+        credentialId: z.string().min(1).max(128).optional(),
+        providerName: z.string().min(1).max(120).optional(),
+        billingUrl: z.string().url().max(400).optional(),
       }),
     ])
     .nullable(),

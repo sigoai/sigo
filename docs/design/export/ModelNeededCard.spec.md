@@ -22,8 +22,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| kind=all / dailyUsedUp / routineNeedsKey / keyRejected / outOfCredit | desktop | not-started | 0 |
-| kind=all / dailyUsedUp / routineNeedsKey / keyRejected / outOfCredit | web | not-started | 0 |
+| kind=all / dailyUsedUp / routineNeedsKey / keyRejected / outOfCredit | desktop | partial | 3 |
+| kind=all / dailyUsedUp / routineNeedsKey / keyRejected / outOfCredit | web | partial | 3 |
 
 State screenshots (run `pnpm design:render ModelNeededCard` into `docs/design/export/ModelNeededCard/`, 2×, not committed):
 

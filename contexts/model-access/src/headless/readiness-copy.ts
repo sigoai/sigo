@@ -26,6 +26,9 @@ export function readinessLabel(
   readiness: ModelReadiness,
   formatTime: (epochMs: number) => string = defaultFormatTime,
 ): string {
+  if (readiness.fix?.kind === "add_credit") {
+    return "Out of credit";
+  }
   const label = LABELS[readiness.state];
   if (readiness.fix?.kind === "wait_for_reset" && readiness.fix.resetsAt !== null) {
     return `${label} · resets ${formatTime(readiness.fix.resetsAt)}`;
@@ -85,6 +88,8 @@ export function readinessAction(fix: ModelReadinessFix | null): string | undefin
       return "Sign in";
     case "replace_key":
       return "Replace key";
+    case "add_credit":
+      return "Add credit";
     default:
       return undefined;
   }
@@ -95,12 +100,15 @@ export type ReadinessFixActionKind =
   | "open_model_settings"
   | "install_guide"
   | "sign_in"
-  | "replace_key";
+  | "replace_key"
+  | "add_credit";
 
 export interface ReadinessFixAction {
   readonly kind: ReadinessFixActionKind;
   readonly label: string;
   readonly primary: boolean;
+  /** External destination URL when the action opens a provider page (for example `Add credit`). */
+  readonly href?: string | undefined;
 }
 
 /** The fix card shown in the composer position while readiness is not `Ready` (decision 0122). */
@@ -185,6 +193,23 @@ export function readinessFixCopy(
       };
     }
     case "limit_reached": {
+      if (fix?.kind === "add_credit") {
+        const providerName = context.providerName ?? fix.providerName ?? "Your provider";
+        const billingUrl = fix.billingUrl;
+        return {
+          title: `${botName} paused: your ${providerName} account is out of credit`,
+          body: compact
+            ? `${providerName} bills you directly. Add credit there, or switch to another model.`
+            : `${providerName} bills you directly, so Sigo can't top it up. Add credit there, or switch to another model.`,
+          actions:
+            billingUrl !== undefined
+              ? [
+                  otherModel(false),
+                  { kind: "add_credit", label: "Add credit", primary: true, href: billingUrl },
+                ]
+              : [otherModel(true)],
+        };
+      }
       const resetsAt = fix?.kind === "wait_for_reset" ? fix.resetsAt : null;
       const time = resetsAt === null ? undefined : formatTime(resetsAt);
       return {

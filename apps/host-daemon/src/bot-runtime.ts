@@ -74,11 +74,12 @@ import type { HostDaemonOptions } from "./daemon.ts";
 import { createLocalLoginShell, loginShellCodingPlanLaunch } from "./host-login-shell.ts";
 import {
   findBotsUsingSubscription,
-  markRejectedCredential,
+  recoverCredentialFromTurnSuccess,
   resolveBotBrainModelRef,
   resumeCoalescedQuotaBatches,
   suspendTasksForQuotaWindow,
   syncCredentialsIntoBrainRegistry,
+  updateCredentialStatusFromTurnFailure,
 } from "./model-access-runtime.ts";
 import { createRoutinesRuntime } from "./routines-runtime.ts";
 import { createSkillsBotBridge } from "./skills-api.ts";
@@ -515,6 +516,7 @@ export async function createBotRuntime(deps: BotRuntimeDeps): Promise<BotRuntime
     onTurnTainted: (botId) => botsRef?.markTurnTainted(botId),
   });
   botBrainEngineRef = botBrainEngine;
+  const turnSlotsByTurnId = new Map<string, "brain" | "routineCheap">();
   const bots = createBotService({
     environmentId,
     environmentName: environmentName(),
@@ -549,11 +551,21 @@ export async function createBotRuntime(deps: BotRuntimeDeps): Promise<BotRuntime
     preprocessUserMessage: (msg) =>
       routinesRuntime.scrubUserMessage(msg.text, skillsBridge.preprocessUserMessage(msg)),
     describeTurnFailure: (input) => {
-      markRejectedCredential(modelAccess, input);
+      updateCredentialStatusFromTurnFailure(modelAccess, {
+        ...input,
+        modelSlot: turnSlotsByTurnId.get(input.turnId),
+      });
       return botTurnLog.describeTurnFailure(input);
     },
-    onTurnStarted: (record) => botTurnLog.recordTurnStarted(record),
-    onTurnSettled: (record) => botTurnLog.recordTurnSettled(record),
+    onTurnStarted: (record) => {
+      turnSlotsByTurnId.set(record.turnId, record.modelSlot);
+      botTurnLog.recordTurnStarted(record);
+    },
+    onTurnSettled: (record) => {
+      turnSlotsByTurnId.delete(record.turnId);
+      recoverCredentialFromTurnSuccess(modelAccess, record);
+      botTurnLog.recordTurnSettled(record);
+    },
     onRecoveryFailure: (botId, phase, error) =>
       console.error(`Bot ${botId} turn recovery (${phase}) failed:`, error),
     modelReadiness: (botId) => modelAccess.botModelReadiness(botId),

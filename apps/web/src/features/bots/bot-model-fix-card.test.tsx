@@ -70,6 +70,66 @@ describe("Bot model readiness in the Bot session (decision 0122)", () => {
     expect(onOpenModelSettings).toHaveBeenCalledTimes(2);
   });
 
+  test("the fix card for an out-of-credit key links to the provider billing page and offers another model", () => {
+    const onOpenModelSettings = vi.fn();
+    const outOfCreditReadiness: BotModelReadiness = {
+      state: "limit_reached",
+      credentialId: "cred-1",
+      fix: {
+        kind: "add_credit",
+        credentialId: "cred-1",
+        providerName: "Anthropic",
+        billingUrl: "https://console.anthropic.com/settings/billing",
+      },
+      checkedAt: 1,
+    };
+    const { rerender } = render(<BotReadinessStatus readiness={outOfCreditReadiness} />);
+    expect(screen.getByRole("status")).toHaveTextContent("Out of credit");
+
+    rerender(
+      <BotModelFix
+        environmentId="env-1"
+        botId="bot-1"
+        botName="Iris"
+        runtime="local"
+        readiness={outOfCreditReadiness}
+        onOpenModelSettings={onOpenModelSettings}
+      />,
+    );
+    expect(
+      screen.getByRole("status", { name: "Iris paused: your Anthropic account is out of credit" }),
+    ).toBeVisible();
+    const addCreditLink = screen.getByRole("link", { name: "Add credit" });
+    expect(addCreditLink).toHaveAttribute("href", "https://console.anthropic.com/settings/billing");
+    expect(addCreditLink).toHaveAttribute("target", "_blank");
+    fireEvent.click(screen.getByRole("button", { name: "Choose another model" }));
+    expect(onOpenModelSettings).toHaveBeenCalledTimes(1);
+  });
+
+  test("Replace key invokes onReplaceKey when supplied", () => {
+    const onReplaceKey = vi.fn();
+    const onOpenModelSettings = vi.fn();
+    render(
+      <BotModelFix
+        environmentId="env-1"
+        botId="bot-1"
+        botName="Iris"
+        runtime="local"
+        readiness={{
+          state: "credential_rejected",
+          credentialId: "cred-1",
+          fix: { kind: "replace_key", credentialId: "cred-1" },
+          checkedAt: 1,
+        }}
+        onOpenModelSettings={onOpenModelSettings}
+        onReplaceKey={onReplaceKey}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Replace key" }));
+    expect(onReplaceKey).toHaveBeenCalledWith("cred-1");
+    expect(onOpenModelSettings).not.toHaveBeenCalled();
+  });
+
   test("Sign in opens the coding plan's sign-in terminal", () => {
     render(
       <BotModelFix

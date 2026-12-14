@@ -70,6 +70,15 @@ function resolveCredentialTarget(
       billingMode: target.mode,
     });
   }
+  if (credential.status === "out_of_credit") {
+    return fail({
+      kind: "billing_disabled",
+      code: "out_of_credit",
+      message: `The provider account for the selected ${label} is out of credit. Add credit with the provider or choose another model.`,
+      retryable: true,
+      billingMode: target.mode,
+    });
+  }
   if (credential.status === "invalid_key" || credential.verifiedAt === null) {
     return fail({
       kind: "auth_failed",
