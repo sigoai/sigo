@@ -2,9 +2,11 @@ import {
   openCollabDocument,
   type CollabAwarenessUser,
   type CollabDocumentSession,
-  type CollabSessionError,
+  type CollabSyncState,
 } from "@sigo/collab/client";
 import {
+  COLLAB_MAX_STATE_BYTES,
+  COLLAB_SIZE_WARNING_THRESHOLD_BYTES,
   COLLAB_TITLE_FRAGMENT_NAME,
   formatDocumentBodyRoomId,
   type CollabReadOnlyReason,
@@ -26,6 +28,7 @@ import {
   type JoinOrderPresencePalette,
 } from "./document-presence.ts";
 import { upsertWorkspaceDocumentSearchBody } from "./document-search-registry.ts";
+import { DocumentSyncBanner } from "./document-sync-banner.tsx";
 import { DocumentDeletedBanner } from "./document-trash-view.tsx";
 import { displayDocumentTitle } from "./document-tree-model.ts";
 
@@ -41,6 +44,7 @@ export interface DocumentEditorProps {
   readonly members: readonly WorkspaceMember[];
   readonly currentUser: { readonly accountId: string | null; readonly name: string };
   readonly isOffline: boolean;
+  readonly isDesktop?: boolean | undefined;
   readonly readOnly: boolean;
   readonly autoFocusTitle: boolean;
   readonly focusTitleNonce?: number | undefined;
@@ -51,9 +55,23 @@ export interface DocumentEditorProps {
   readonly deleteRootDocument?: WorkspaceDocumentListItem | undefined;
   readonly canRestoreDeleted?: boolean | undefined;
   readonly onRestoreDeleted?: ((document: WorkspaceDocumentListItem) => void) | undefined;
+  readonly onPendingChangesChange?: ((roomId: string, count: number) => void) | undefined;
   readonly bannerSlot?: ReactNode;
   readonly afterBodySlot?: ReactNode;
 }
+
+const INITIAL_SYNC_STATE: CollabSyncState = {
+  status: "connecting",
+  pendingChangesCount: 0,
+  syncError: null,
+  saveError: null,
+  size: {
+    bytes: 0,
+    maxBytes: COLLAB_MAX_STATE_BYTES,
+    warningThresholdBytes: COLLAB_SIZE_WARNING_THRESHOLD_BYTES,
+    status: "ok",
+  },
+};
 
 interface ActiveDocSession {
   readonly session: CollabDocumentSession;
@@ -97,6 +115,7 @@ export function DocumentEditor({
   members,
   currentUser,
   isOffline,
+  isDesktop = false,
   readOnly,
   autoFocusTitle,
   focusTitleNonce,
@@ -107,6 +126,7 @@ export function DocumentEditor({
   deleteRootDocument,
   canRestoreDeleted,
   onRestoreDeleted,
+  onPendingChangesChange,
   bannerSlot,
   afterBodySlot,
 }: DocumentEditorProps) {
@@ -118,7 +138,9 @@ export function DocumentEditor({
   const [sessionReadOnlyReason, setSessionReadOnlyReason] = useState<CollabReadOnlyReason | null>(
     null,
   );
-  const [sizeLimitWarning, setSizeLimitWarning] = useState<string | null>(null);
+  const [syncState, setSyncState] = useState<CollabSyncState>(INITIAL_SYNC_STATE);
+  const [sizeRejected, setSizeRejected] = useState(false);
+  const [retrying, setRetrying] = useState(false);
   const [remotePresence, setRemotePresence] = useState<readonly DocumentPresenceEntry[]>([]);
   const [generationEpoch, setGenerationEpoch] = useState(0);
   const [clockNow, setClockNow] = useState(() => Date.now());
@@ -128,7 +150,9 @@ export function DocumentEditor({
     setActive(null);
     setSessionReadOnly(false);
     setSessionReadOnlyReason(null);
-    setSizeLimitWarning(null);
+    setSyncState(INITIAL_SYNC_STATE);
+    setSizeRejected(false);
+    setRetrying(false);
     setRemotePresence([]);
     setGenerationEpoch(0);
   }
@@ -162,13 +186,8 @@ export function DocumentEditor({
   const notifyActiveRoom = useEffectEvent((activeRoomId: string, isActive: boolean) => {
     onActiveRoomChange?.(activeRoomId, isActive);
   });
-
-  const handleCollabError = useEffectEvent((error: CollabSessionError) => {
-    if (error.code === "size_limit_exceeded") {
-      setSizeLimitWarning(
-        "This Document has reached the 512 KB size limit. Remove content before adding more.",
-      );
-    }
+  const notifyPendingChanges = useEffectEvent((activeRoomId: string, count: number) => {
+    onPendingChangesChange?.(activeRoomId, count);
   });
 
   useEffect(() => {
@@ -194,9 +213,6 @@ export function DocumentEditor({
         extraUndoFields: [COLLAB_TITLE_FRAGMENT_NAME],
         user: readCurrentAwarenessUser(),
         online: !readCurrentOffline() && !pendingCreate,
-        onError: (error) => {
-          if (!cancelled) handleCollabError(error);
-        },
         onReadOnlyChange: (nextReadOnly, reason) => {
           if (!cancelled) {
             setSessionReadOnly(nextReadOnly);
@@ -224,6 +240,7 @@ export function DocumentEditor({
       }
 
       const sessionKey = `doc:${workspaceId}:${roomId}:${String(Date.now())}`;
+      setSyncState(nextSession.getSyncState());
       setActive({ session: nextSession, sessionKey, palette });
     }
 
@@ -232,6 +249,7 @@ export function DocumentEditor({
     return () => {
       cancelled = true;
       notifyActiveRoom(roomId, false);
+      notifyPendingChanges(roomId, 0);
       const collection = syncSession.getCollection(documentsCollectionDescriptor);
       const overlayKey = `${LOCAL_TITLE_OVERLAY_PREFIX}${document.id}`;
       const pendingOverlay = localTitleOverlayRef.current;
@@ -293,11 +311,28 @@ export function DocumentEditor({
     });
   }, [active, readOnly, userAccountId, userColor, userName]);
 
-  // Subscribe to remote awareness changes and project header presence stack in join order.
+  // Subscribe to session sync/save/size state and report pending changes to the Workspace bar.
   useEffect(() => {
     if (!active) return;
     const refresh = () => {
-      if (isOffline) {
+      const next = active.session.getSyncState();
+      setSyncState(next);
+      notifyPendingChanges(roomId, next.pendingChangesCount);
+      if (next.size.bytes < next.size.maxBytes - 1024) {
+        setSizeRejected(false);
+      }
+    };
+    refresh();
+    return active.session.subscribe(refresh);
+  }, [active, roomId]);
+
+  // Subscribe to remote awareness changes and project header presence stack in join order.
+  // Presence is hidden while offline, during sync errors, or when local saving is paused (Decision 0077).
+  const hidePresence = isOffline || syncState.syncError !== null || syncState.saveError !== null;
+  useEffect(() => {
+    if (!active) return;
+    const refresh = () => {
+      if (hidePresence) {
         setRemotePresence([]);
         return;
       }
@@ -307,7 +342,7 @@ export function DocumentEditor({
     };
     refresh();
     return active.session.subscribeAwareness(refresh);
-  }, [active, isOffline, userAccountId]);
+  }, [active, hidePresence, userAccountId]);
 
   // Incrementally sync open Document body plain text into this Workspace's local MiniSearch index.
   useEffect(() => {
@@ -340,13 +375,31 @@ export function DocumentEditor({
 
   const isDeleted = document.deletedAt !== null || sessionReadOnlyReason === "deleted";
   const effectiveReadOnly = readOnly || sessionReadOnly || isDeleted;
-  const activeAwarenessUser: CollabAwarenessUser | undefined = effectiveReadOnly
-    ? undefined
-    : {
-        name: userName,
-        color: userColor,
-        ...(userAccountId ? { accountId: userAccountId } : {}),
-      };
+  const savePaused = syncState.saveError !== null;
+  const activeAwarenessUser: CollabAwarenessUser | undefined =
+    effectiveReadOnly || savePaused
+      ? undefined
+      : {
+          name: userName,
+          color: userColor,
+          ...(userAccountId ? { accountId: userAccountId } : {}),
+        };
+
+  function handleRetrySync(): void {
+    if (!active || retrying) return;
+    setRetrying(true);
+    void active.session.retrySync().finally(() => {
+      setRetrying(false);
+    });
+  }
+
+  function handleRetrySave(): void {
+    if (!active || retrying) return;
+    setRetrying(true);
+    void active.session.retrySave().finally(() => {
+      setRetrying(false);
+    });
+  }
 
   const deletedBanner = isDeleted ? (
     <DocumentDeletedBanner
@@ -357,14 +410,6 @@ export function DocumentEditor({
       onRestore={onRestoreDeleted}
     />
   ) : null;
-
-  const combinedBannerSlot =
-    deletedBanner || bannerSlot ? (
-      <>
-        {deletedBanner}
-        {bannerSlot}
-      </>
-    ) : undefined;
 
   function handleLocalTitleEdit(nextTitle: string): void {
     const trimmed = nextTitle.trim().slice(0, 256);
@@ -409,6 +454,7 @@ export function DocumentEditor({
           serviceOrigin={serviceOrigin}
           isOffline={isOffline}
           readOnly={effectiveReadOnly}
+          paused={savePaused}
           title={displayDocumentTitle(document.title)}
           icon={document.icon}
           autoFocusTitle={autoFocusTitle}
@@ -416,11 +462,27 @@ export function DocumentEditor({
           onOpenIconPicker={onOpenIconPicker}
           getToken={getToken}
           awarenessUser={activeAwarenessUser}
-          sizeLimitWarning={sizeLimitWarning}
-          onSizeLimitWarningChange={setSizeLimitWarning}
+          onSizeLimitRejected={() => setSizeRejected(true)}
           onLocalTitleEdit={handleLocalTitleEdit}
           onLocalBodyEdit={handleLocalBodyEdit}
-          bannerSlot={combinedBannerSlot}
+          bannerSlot={
+            <>
+              {deletedBanner}
+              <DocumentSyncBanner
+                isOffline={isOffline}
+                isDesktop={isDesktop}
+                pendingChangesCount={syncState.pendingChangesCount}
+                syncError={syncState.syncError}
+                saveError={syncState.saveError}
+                size={syncState.size}
+                sizeRejected={sizeRejected}
+                retrying={retrying}
+                onRetrySync={handleRetrySync}
+                onRetrySave={handleRetrySave}
+              />
+              {bannerSlot}
+            </>
+          }
           afterBodySlot={afterBodySlot}
         />
       ) : (

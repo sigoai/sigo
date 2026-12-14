@@ -39,6 +39,9 @@ export const COLLAB_XML_FRAGMENT_NAME: string = "default";
 /** Maximum Yjs document state size per collaborative rich-text body (512 KB, ADR-0060). */
 export const COLLAB_MAX_STATE_BYTES: number = 512 * 1024;
 
+/** Approaching-limit warning threshold (~78% of 512 KB = 400 KB, SIGO-798). */
+export const COLLAB_SIZE_WARNING_THRESHOLD_BYTES: number = 400 * 1024;
+
 /** WebSocket subprotocol negotiated on `/v1/workspaces/:id/rooms/:roomId`. */
 export const COLLAB_ROOM_PROTOCOL: string = "sigo-collab-room.v1";
 
@@ -429,10 +432,12 @@ export {
   formatDocumentBodyRoomId,
   formatProjectBriefRoomId,
   formatTaskDescriptionRoomId,
+  getCollabSizeStatus,
   isAllowedCollabAttachmentMimeType,
   isValidWorkspaceAttachmentId,
   isWithinCollabSizeLimit,
   measureYjsStateBytes,
+  type CollabSizeStatus,
   parseCollabRoomId,
   parseCollabRoomObjectName,
   readCollabRoomRoute,

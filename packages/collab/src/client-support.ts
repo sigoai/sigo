@@ -8,6 +8,7 @@ import {
   collabWireMessageSchema,
   type CollabErrorCode,
   type CollabReadOnlyReason,
+  type CollabSizeStatus,
 } from "./schema.ts";
 
 export const MESSAGE_SYNC = 0;
@@ -52,6 +53,31 @@ export interface CollabSessionError {
   readonly generation?: number | undefined;
 }
 
+export interface CollabPersistenceError {
+  readonly code: "quota_exceeded" | "storage_error";
+  readonly message: string;
+}
+
+export interface CollabSyncError {
+  readonly code: "connection_failed" | "send_failed" | "server_error" | "unauthorized";
+  readonly message: string;
+}
+
+export interface CollabSizeState {
+  readonly bytes: number;
+  readonly maxBytes: number;
+  readonly warningThresholdBytes: number;
+  readonly status: CollabSizeStatus;
+}
+
+export interface CollabSyncState {
+  readonly status: CollabConnectionStatus;
+  readonly pendingChangesCount: number;
+  readonly syncError: CollabSyncError | null;
+  readonly saveError: CollabPersistenceError | null;
+  readonly size: CollabSizeState;
+}
+
 export interface CollabWebSocket {
   readonly readyState: number;
   send(data: string | ArrayBuffer | ArrayBufferView): void;
@@ -88,6 +114,9 @@ export interface OpenCollabDocumentOptions {
     | undefined;
   readonly onStatusChange?: ((status: CollabConnectionStatus) => void) | undefined;
   readonly onError?: ((error: CollabSessionError) => void) | undefined;
+  readonly onSaveError?: ((error: CollabPersistenceError | null) => void) | undefined;
+  readonly onSyncError?: ((error: CollabSyncError | null) => void) | undefined;
+  readonly onPendingChangesChange?: ((count: number) => void) | undefined;
   readonly onReadOnlyChange?:
     | ((readOnly: boolean, reason?: CollabReadOnlyReason) => void)
     | undefined;
@@ -115,6 +144,10 @@ export interface CollabDocumentSession {
   /** Resolves on the first completed server sync exchange (or rejects if closed/revoked first). */
   readonly synced: Promise<void>;
   getStatus(): CollabConnectionStatus;
+  getSyncState(): CollabSyncState;
+  getPendingChangesCount(): number;
+  getSaveError(): CollabPersistenceError | null;
+  getSyncError(): CollabSyncError | null;
   getGeneration(): number | null;
   isReadOnly(): boolean;
   getReadOnlyReason(): CollabReadOnlyReason | null;
@@ -150,6 +183,8 @@ export interface CollabDocumentSession {
   connect(): void;
   disconnect(): void;
   setOnline(online: boolean): void;
+  retrySync(): Promise<void>;
+  retrySave(): Promise<boolean>;
   flushPersistence(): Promise<void>;
   destroy(): Promise<void>;
 }

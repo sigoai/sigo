@@ -2,31 +2,26 @@ import * as awarenessProtocol from "y-protocols/awareness";
 import * as Y from "yjs";
 
 import { createCollabConnectionManager } from "./client-connection.ts";
-import {
-  createCollabDocBundle,
-  destroyCollabDocBundle,
-  encodeSyncUpdateFrame,
-} from "./client-doc-state.ts";
+import { createCollabDocBundle, destroyCollabDocBundle } from "./client-doc-state.ts";
 import { createCollabDocumentSync } from "./client-document-sync.ts";
 import { createCollabEditingApi } from "./client-edits.ts";
-import { replayGenerationDiff } from "./client-generation-replay.ts";
+import { getDefaultCollabPersistence, type CollabPersistencePort } from "./client-persistence.ts";
 import {
-  getDefaultCollabPersistence,
-  type CollabPersistedDocument,
-  type CollabPersistencePort,
-} from "./client-persistence.ts";
+  dispatchServerWireMessage,
+  hydrateLocalCollabDoc,
+  replayAndBuildRecoveryHandles,
+} from "./client-session-helpers.ts";
 import {
-  IDB_ORIGIN,
   LOCAL_ORIGIN,
   REMOTE_ORIGIN,
   defaultConnectWebSocket,
   readRemotePresences,
-  applyServerWireMessage,
   type CollabConnectionStatus,
   type CollabDocumentSession,
   type CollabWebSocket,
   type OpenCollabDocumentOptions,
 } from "./client-support.ts";
+import { createCollabSyncStateTracker } from "./client-sync-state.ts";
 import {
   COLLAB_INITIAL_GENERATION,
   COLLAB_XML_FRAGMENT_NAME,
@@ -40,8 +35,12 @@ export type {
   CollabConnectionStatus,
   CollabCursorSelection,
   CollabDocumentSession,
+  CollabPersistenceError,
   CollabRemotePresence,
   CollabSessionError,
+  CollabSizeState,
+  CollabSyncError,
+  CollabSyncState,
   CollabWebSocket,
   OpenCollabDocumentOptions,
 } from "./client-support.ts";
@@ -123,6 +122,15 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
 
   let connectionManager: ReturnType<typeof createCollabConnectionManager> | null = null;
 
+  const syncState = createCollabSyncStateTracker({
+    notify,
+    ...(options.onSaveError && { onSaveError: options.onSaveError }),
+    ...(options.onSyncError && { onSyncError: options.onSyncError }),
+    ...(options.onPendingChangesChange && {
+      onPendingChangesChange: options.onPendingChangesChange,
+    }),
+  });
+
   const sync = createCollabDocumentSync({
     doc: bundle.doc,
     awareness: bundle.awareness,
@@ -134,11 +142,28 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
       const bytes = Y.encodeStateAsUpdate(syncedBaseDoc);
       return bytes.byteLength > 2 ? bytes : null;
     },
+    getLocalEditSeq: () => syncState.getLocalEditSeq(),
+    isSynced: () => status === "synced",
     isRecovering: () => pendingRecovery !== null,
     isDestroyed: () => destroyed,
     socket: () => connectionManager?.getActiveSocket() ?? null,
     notify,
     notifyAwareness,
+    onLocalEdit: (sent) => {
+      syncState.recordLocalEdit(sent);
+    },
+    onStateBytesChange: (bytes) => {
+      syncState.updateStateBytes(bytes);
+    },
+    onPersistSuccess: (seq) => {
+      syncState.recordPersistSuccess(seq);
+    },
+    onPersistError: (err) => {
+      syncState.recordPersistFailure(err);
+    },
+    onSendError: (err) => {
+      syncState.recordSyncFailure(err);
+    },
   });
 
   const setStatus = (next: CollabConnectionStatus) => {
@@ -153,6 +178,7 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
       syncedSettled = true;
       resolveSynced();
     }
+    syncState.recordSynced();
     setStatus("synced");
   };
 
@@ -199,7 +225,8 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
   };
 
   const handleServerWireMessage = (rawJson: string) => {
-    const next = applyServerWireMessage(rawJson, {
+    const next = dispatchServerWireMessage(rawJson, {
+      syncState,
       onError: (error) => {
         if (error.code === "read_only") {
           hadReadOnlyRejection = true;
@@ -217,9 +244,7 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
           sync.schedulePersist();
         }
       },
-      onStaleGeneration: (generation) => {
-        beginStaleGenerationRecovery(generation);
-      },
+      onStaleGeneration: beginStaleGenerationRecovery,
     });
     if (next !== undefined) {
       readOnly = next.readOnly;
@@ -239,28 +264,37 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
   ) => {
     if (!pendingRecovery) return;
     const { targetGeneration, baseState } = pendingRecovery;
-    const latestLocalState = Y.encodeStateAsUpdate(bundle.doc);
-    const beforeReplayVector = Y.encodeStateVector(recoveryDoc);
-    const replay = replayGenerationDiff({
-      baseState: baseState.byteLength > 2 ? baseState : null,
-      localState: latestLocalState,
-      targetDoc: recoveryDoc,
+    const handles = replayAndBuildRecoveryHandles({
+      ws,
+      activeDoc: bundle.doc,
+      activeAwareness: bundle.awareness,
+      recoveryDoc,
+      baseState,
       field,
-      origin: LOCAL_ORIGIN,
+      ...(options.extraUndoFields && { extraUndoFields: options.extraUndoFields }),
+      sync,
     });
-    if (replay.applied) {
-      const replayDelta = Y.encodeStateAsUpdate(recoveryDoc, beforeReplayVector);
-      if (replayDelta.byteLength > 2 && ws.readyState === 1) {
-        sync.sendPayload(encodeSyncUpdateFrame(replayDelta));
-      }
-    }
 
+    const oldBundle = bundle;
     const oldSyncedBase = syncedBaseDoc;
+
+    bundle = {
+      doc: recoveryDoc,
+      fragment: handles.fragment,
+      awareness: handles.awareness,
+      undoManager: handles.undoManager,
+    };
     syncedBaseDoc = recoverySyncedBase;
     currentGeneration = targetGeneration;
     pendingRecovery = null;
     connectionManager?.resetStaleRetries();
-    swapActiveDoc(recoveryDoc);
+
+    sync.rebind(bundle.doc, bundle.awareness);
+    syncState.updateStateBytes(Y.encodeStateAsUpdate(bundle.doc).byteLength);
+    destroyCollabDocBundle(oldBundle);
+    if (bundle.awareness.getLocalState() !== null) {
+      sync.sendAwarenessState([bundle.doc.clientID]);
+    }
     oldSyncedBase.destroy();
     sync.schedulePersist();
     options.onGenerationChange?.(targetGeneration);
@@ -296,22 +330,25 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
     getActiveDoc: () => bundle.doc,
     getSyncedBaseDoc: () => syncedBaseDoc,
     getActiveAwareness: () => bundle.awareness,
+    onSyncError: (error) => {
+      syncState.recordSyncFailure(error);
+    },
     ...(options.onRevoked && { onRevoked: options.onRevoked }),
   });
 
   const localReady = (async () => {
     if (persistence) {
-      const record: CollabPersistedDocument | null = persistence.loadRecord
-        ? await persistence.loadRecord(options.workspaceId, options.roomId)
-        : await persistence
-            .load(options.workspaceId, options.roomId)
-            .then((state) => (state ? { state } : null));
-      if (record && record.state.byteLength > 0 && !destroyed) {
-        Y.applyUpdate(bundle.doc, record.state, IDB_ORIGIN);
-        currentGeneration = record.generation ?? COLLAB_INITIAL_GENERATION;
-        if (record.syncedBase && record.syncedBase.byteLength > 0) {
-          Y.applyUpdate(syncedBaseDoc, record.syncedBase, IDB_ORIGIN);
-        }
+      const hydratedGeneration = await hydrateLocalCollabDoc({
+        persistence,
+        workspaceId: options.workspaceId,
+        roomId: options.roomId,
+        activeDoc: bundle.doc,
+        syncedBaseDoc,
+        syncState,
+        isDestroyed: () => destroyed,
+      });
+      if (hydratedGeneration !== null) {
+        currentGeneration = hydratedGeneration;
       }
     }
     if (desiredOnline && !destroyed) {
@@ -345,6 +382,10 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
     localReady,
     synced,
     getStatus: () => status,
+    getSyncState: () => syncState.getSnapshot(status),
+    getPendingChangesCount: () => syncState.getPendingChangesCount(),
+    getSaveError: () => syncState.getSaveError(),
+    getSyncError: () => syncState.getSyncError(),
     getGeneration: () => currentGeneration,
     isReadOnly: () => readOnly,
     getReadOnlyReason: () => readOnlyReason,
@@ -367,6 +408,7 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
     disconnect() {
       if (destroyed) return;
       desiredOnline = false;
+      syncState.clearSyncError();
       connectionManager.disconnectSocket();
       setStatus("offline");
     },
@@ -375,12 +417,23 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
       desiredOnline = online;
       if (online) void localReady.then(() => connectionManager.openSocket());
       else {
+        syncState.clearSyncError();
         connectionManager.disconnectSocket();
         setStatus("offline");
       }
     },
+    async retrySync() {
+      if (destroyed || status === "revoked") return;
+      desiredOnline = true;
+      await localReady;
+      if (destroyed) return;
+      await connectionManager.retrySocket();
+    },
+    async retrySave() {
+      if (destroyed) return false;
+      return sync.persistNow();
+    },
     async flushPersistence() {
-      sync.schedulePersist();
       await sync.flush();
     },
     async destroy() {

@@ -4,6 +4,7 @@ import { z } from "zod";
 import {
   COLLAB_ATTACHMENT_ALLOWED_MIME_TYPES,
   COLLAB_MAX_STATE_BYTES,
+  COLLAB_SIZE_WARNING_THRESHOLD_BYTES,
   type CollabRoomRouteMatch,
   type ParsedCollabRoomId,
   type ParsedCollabRoomObjectName,
@@ -204,12 +205,25 @@ export function readCollabRoomRoute(pathname: string): CollabRoomRouteMatch | un
   return undefined;
 }
 
+export type CollabSizeStatus = "ok" | "approaching" | "exceeded";
+
 /** Returns whether a serialized Yjs state byte length fits within the 512 KB cap. */
 export function isWithinCollabSizeLimit(
   byteLength: number,
   maxBytes: number = COLLAB_MAX_STATE_BYTES,
 ): boolean {
   return byteLength <= maxBytes;
+}
+
+/** Classifies a serialized Yjs state size against the approaching-limit warning and 512 KB cap. */
+export function getCollabSizeStatus(
+  byteLength: number,
+  maxBytes: number = COLLAB_MAX_STATE_BYTES,
+  warningThresholdBytes: number = COLLAB_SIZE_WARNING_THRESHOLD_BYTES,
+): CollabSizeStatus {
+  if (byteLength > maxBytes) return "exceeded";
+  if (byteLength >= warningThresholdBytes) return "approaching";
+  return "ok";
 }
 
 /** Measures the byte length of a serialized Yjs state update. */

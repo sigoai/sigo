@@ -1,7 +1,12 @@
 import { openCollabDocument } from "@sigo/collab/client";
 import { formatTaskDescriptionRoomId } from "@sigo/collab/schema";
 import { parseDocumentMoveCycleConflict } from "@sigo/documents/contract";
-import { parseDeletedTaskConflict, type UpdateTaskOptimisticallyInput } from "@sigo/tasks/client";
+import {
+  parseDeletedTaskConflict,
+  type CreateTaskOptimisticallyHandle,
+  type CreateTaskOptimisticallyInput,
+  type UpdateTaskOptimisticallyInput,
+} from "@sigo/tasks/client";
 import type { ResolvedTask, TaskRow } from "@sigo/tasks/contract";
 import type { Workspace, WorkspaceMember, WorkspaceRole } from "@sigo/workspaces/contract";
 import type {
@@ -182,6 +187,81 @@ export interface TaskToastNotice {
   readonly kind: "undo" | "rejected" | "info";
   readonly message: string;
   readonly undoable: boolean;
+}
+
+export interface WorkspaceTasksContextValue {
+  readonly workspace: Workspace;
+  readonly serviceOrigin: string;
+  readonly session: WorkspaceSyncSession;
+  readonly members: readonly WorkspaceMember[];
+  readonly currentAccountId: string | null;
+  readonly role: WorkspaceRole;
+  readonly canMutate: boolean;
+  readonly syncStatus: WorkspaceSyncStatus;
+  readonly sessionSeq: number;
+  readonly workspaceKey: string;
+  readonly pendingCount: number;
+  readonly isOffline: boolean;
+  readonly isDesktop: boolean;
+  readonly isHydrating: boolean;
+  readonly isFirstLoad: boolean;
+  readonly loadProgress: WorkspaceSyncProgress | null;
+  readonly toastNotice: TaskToastNotice | null;
+  readonly newTaskOpen: boolean;
+  readonly newTaskInitialTitle: string | undefined;
+  readonly newTaskInitialProjectId: string | undefined;
+  readonly taskProjectFilterId: string | undefined;
+  readonly setTaskProjectFilterId: (id: string | undefined) => void;
+  readonly setNewTaskOpen: (open: boolean) => void;
+  readonly openNewTask: (initialTitle?: string, initialProjectId?: string) => void;
+  readonly createTask: (input: CreateTaskOptimisticallyInput) => CreateTaskOptimisticallyHandle;
+  readonly updateTask: (
+    task: TaskRow,
+    patch: Omit<UpdateTaskOptimisticallyInput, "id">,
+    toastMessage: string,
+  ) => void;
+  readonly deleteTask: (task: TaskRow) => void;
+  readonly restoreTask: (taskId: string, optimisticTask?: TaskRow) => Promise<TaskRow | null>;
+  readonly resolveTaskIdentifier: (
+    identifier: string,
+    workspaceId?: string,
+  ) => Promise<ResolvedTask | null>;
+  readonly undoLast: () => void;
+  readonly recordWorkspaceUndo: (mutationId: string, label: string, undo: () => void) => void;
+  readonly showInfoToast: (message: string) => void;
+  readonly dismissToast: () => void;
+  readonly getAuthToken: () => Promise<string>;
+  readonly setCollabRoomActive: (roomId: string, active: boolean) => void;
+  readonly setCollabPendingCount: (roomId: string, count: number) => void;
+  readonly queueNewTaskCollabSync: (
+    taskId: string,
+    descriptionMarkdown: string,
+    confirmed: Promise<TaskRow>,
+  ) => Promise<void>;
+}
+
+export interface CollabPendingCountsState {
+  readonly workspaceId: string | null;
+  readonly counts: Readonly<Record<string, number>>;
+}
+
+export function updateCollabPendingCounts(
+  prev: CollabPendingCountsState,
+  workspaceId: string | null,
+  roomId: string,
+  count: number,
+): CollabPendingCountsState {
+  const normalized = Math.max(0, Math.floor(count));
+  const currentCounts = prev.workspaceId === workspaceId ? prev.counts : {};
+  const existing = currentCounts[roomId] ?? 0;
+  if (existing === normalized && prev.workspaceId === workspaceId) return prev;
+  const nextCounts = { ...currentCounts };
+  if (normalized === 0) {
+    delete nextCounts[roomId];
+  } else {
+    nextCounts[roomId] = normalized;
+  }
+  return { workspaceId, counts: nextCounts };
 }
 
 export interface WorkspaceTasksSyncProviderProps {

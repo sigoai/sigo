@@ -25,6 +25,7 @@ export interface DocumentTreeProps {
   readonly selectedDocumentId: string | null;
   readonly trashOpen: boolean;
   readonly canMutate: boolean;
+  readonly offlineNote?: string | null | undefined;
   readonly onSelectDocument: (document: WorkspaceDocumentListItem) => void;
   readonly onToggleExpand: (documentId: string) => void;
   readonly onCreateRoot: () => void;
@@ -55,6 +56,7 @@ export function DocumentTree({
   selectedDocumentId,
   trashOpen,
   canMutate,
+  offlineNote,
   onSelectDocument,
   onToggleExpand,
   onCreateRoot,
@@ -274,6 +276,15 @@ export function DocumentTree({
           onSetIcon={() => onOpenIconDialog(menuDocument)}
           onClose={() => setMenuState(null)}
         />
+      )}
+
+      {offlineNote && (
+        <p
+          data-slot="document-tree-offline-note"
+          className="m-0 mb-1.5 flex-none p-2 text-label text-fg-subtle"
+        >
+          {offlineNote}
+        </p>
       )}
 
       {canMutate && (

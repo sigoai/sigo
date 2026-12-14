@@ -9,9 +9,6 @@ import { presenceKeyForUser, type JoinOrderPresencePalette } from "./document-pr
 
 // Caret/selection DOM renderers and attachment upload orchestration for Document collaborative editing (Decision 0077).
 
-export const DOCUMENT_SIZE_LIMIT_MESSAGE =
-  "This Document has reached the 512 KB size limit. Remove content before adding more.";
-
 export function uploadDocumentImages(options: {
   readonly files: readonly File[];
   readonly readOnly: boolean;

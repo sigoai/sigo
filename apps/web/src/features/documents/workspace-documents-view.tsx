@@ -90,6 +90,7 @@ function WorkspaceDocumentsLoaded({
     role,
     canMutate,
     isOffline,
+    isDesktop,
     toastNotice,
     undoLast,
     recordWorkspaceUndo,
@@ -97,6 +98,7 @@ function WorkspaceDocumentsLoaded({
     dismissToast,
     getAuthToken,
     setCollabRoomActive,
+    setCollabPendingCount,
   } = useWorkspaceTasksSession();
   const bridge = useDesktopBridge();
   const documentsQuery = useWorkspaceDocuments(session);
@@ -322,6 +324,12 @@ function WorkspaceDocumentsLoaded({
       })
     : [];
 
+  const offlineNote = isOffline
+    ? isDesktop
+      ? "Offline. Showing the Documents kept on this computer."
+      : "Offline. Showing the Documents kept in this browser."
+    : null;
+
   return (
     <div data-slot="workspace-documents-view" className="relative flex min-h-0 flex-1">
       <DocumentTree
@@ -330,6 +338,7 @@ function WorkspaceDocumentsLoaded({
         selectedDocumentId={selectedDocument && !isSelectedDeleted ? selectedDocument.id : null}
         trashOpen={trashOpen}
         canMutate={canMutate}
+        offlineNote={offlineNote}
         onSelectDocument={handleSelectDocument}
         onToggleExpand={handleToggleExpand}
         onCreateRoot={() => createDocument()}
@@ -381,6 +390,7 @@ function WorkspaceDocumentsLoaded({
           members={members}
           currentUser={currentUser}
           isOffline={isOffline}
+          isDesktop={isDesktop}
           readOnly={!canMutate || isSelectedDeleted}
           autoFocusTitle={justCreatedId === selectedDocument.id}
           focusTitleNonce={
@@ -399,6 +409,7 @@ function WorkspaceDocumentsLoaded({
           deleteRootDocument={deleteRootDocument}
           canRestoreDeleted={canRestoreSelected}
           onRestoreDeleted={handleRestoreDocument}
+          onPendingChangesChange={setCollabPendingCount}
         />
       ) : (
         <section aria-label="Document editor" className="flex min-w-0 flex-1 flex-col" />
