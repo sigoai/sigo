@@ -90,21 +90,25 @@ function SurfaceDemo({
       botName={SAMPLE_BOT}
       codingPlans={SAMPLE_PLANS}
       credentials={credentials}
-      onBack={noop}
-      onClose={noop}
-      onSelectRow={noop}
-      onApiKeyChange={noop}
-      onPasteClick={noop}
-      onClearClick={noop}
-      onSwitchProvider={noop}
-      onOpenModelPicker={noop}
-      onSelectModel={noop}
-      onSubmit={noop}
-      onChangeConnectedModel={noop}
-      onDone={noop}
-      usedByBotNames={SAMPLE_USED_BY_BOTS}
-      replacementOptions={SAMPLE_REPLACEMENT_OPTIONS}
-      now={SAMPLE_NOW}
+      actions={{
+        onBack: noop,
+        onClose: noop,
+        onSelectRow: noop,
+        onApiKeyChange: noop,
+        onPasteClick: noop,
+        onClearClick: noop,
+        onSwitchProvider: noop,
+        onOpenModelPicker: noop,
+        onSelectModel: noop,
+        onSubmit: noop,
+        onChangeConnectedModel: noop,
+        onDone: noop,
+      }}
+      manage={{
+        usedByBotNames: SAMPLE_USED_BY_BOTS,
+        replacementOptions: SAMPLE_REPLACEMENT_OPTIONS,
+        now: SAMPLE_NOW,
+      }}
     />
   );
 }

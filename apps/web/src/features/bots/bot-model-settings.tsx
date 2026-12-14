@@ -5,10 +5,9 @@ import {
   getCredentialDisplayName,
   getModelProvider,
   getRecommendedModelId,
+  type ByokProviderId,
   type CliSubscriptionKind,
   type CodingPlanReadiness,
-  type ListedModelProviderId,
-  type ModelCredentialStatus,
   type ModelCredentialSummary,
   type ModelReadiness,
   type ModelReadinessState,
@@ -17,11 +16,11 @@ import {
 } from "@sigo/model-access/contract";
 import {
   READINESS_DOT_CLASSES,
+  describeBotModelCredentialStatus,
   readinessAction,
   readinessCheckedNote,
   readinessLabel,
   readinessTone,
-  type ReadinessTone,
 } from "@sigo/model-access/headless";
 import { ChevronDown, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -43,56 +42,6 @@ import { useDiscoveryRefreshOnMount } from "./use-discovery-refresh.ts";
 
 const SMALL_ACTION =
   "inline-flex h-6.5 flex-none cursor-pointer items-center rounded-capsule border-0 bg-surface-popover px-3 text-label font-medium text-fg no-underline shadow-rest ring-1 ring-line-hair transition-colors outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus disabled:cursor-default disabled:text-fg-disabled";
-
-const VERIFIED_DATE_FORMATTER = new Intl.DateTimeFormat("en-US", {
-  month: "short",
-  day: "numeric",
-  timeZone: "UTC",
-});
-
-type CredentialDisplayStatus = Exclude<ModelCredentialStatus, "unverified">;
-
-function credentialLast4(credential: ModelCredentialSummary): string {
-  return credential.keyLast4.trim();
-}
-
-function formatVerifiedDate(timestamp: number | null): string | null {
-  if (timestamp === null || !Number.isFinite(timestamp)) return null;
-  return VERIFIED_DATE_FORMATTER.format(new Date(timestamp));
-}
-
-function describeCredentialStatus(credential: ModelCredentialSummary): {
-  readonly kind: CredentialDisplayStatus;
-  readonly tone: ReadinessTone;
-  readonly text: string;
-} {
-  const last4 = credentialLast4(credential);
-  const masked = last4 ? `••••${last4}` : "";
-
-  if (credential.status === "out_of_credit") {
-    return {
-      kind: "out_of_credit",
-      tone: "attention",
-      text: masked ? `Out of credit · ${masked}` : "Out of credit",
-    };
-  }
-  if (credential.status === "invalid_key") {
-    return {
-      kind: "invalid_key",
-      tone: "danger",
-      text: masked ? `Key rejected · ${masked}` : "Key rejected",
-    };
-  }
-  const verifiedDate = formatVerifiedDate(credential.checkedAt);
-  const parts: string[] = [];
-  if (masked) parts.push(`API key ${masked}`);
-  if (verifiedDate) parts.push(`verified ${verifiedDate}`);
-  return {
-    kind: "ok",
-    tone: "done",
-    text: parts.length > 0 ? parts.join(" · ") : "Ready",
-  };
-}
 
 function codingPlansCheckedAtOf(
   readiness: ModelReadiness | BotModelReadiness | undefined,
@@ -228,7 +177,7 @@ function CredentialRow({
   readonly onReplace: () => void;
 }) {
   const displayName = getCredentialDisplayName(credential);
-  const status = describeCredentialStatus(credential);
+  const status = describeBotModelCredentialStatus(credential);
   const providerDef = getModelProvider(credential.provider);
   const curatedModels = providerDef.models;
   const activeCurated = findCuratedModel(credential.provider, activeModelId);
@@ -489,7 +438,7 @@ export function BotModelSettingsSection({
   const { updateSlots } = useModelAccessMutations(environmentId);
   const [addProviderLaunch, setAddProviderLaunch] = useState<{
     readonly initialStep?: "list" | "connect" | "manage" | "replace" | undefined;
-    readonly initialProviderId?: ListedModelProviderId | undefined;
+    readonly initialProviderId?: ByokProviderId | undefined;
     readonly initialCredentialId?: string | undefined;
   } | null>(null);
 
@@ -509,8 +458,22 @@ export function BotModelSettingsSection({
     return (
       <section aria-label="Bot model" className="flex flex-col gap-2">
         <h3 className="m-0 px-1 text-body font-bold text-fg">Bot model</h3>
-        <div className="rounded-card bg-fill-regular px-3 py-2.5 text-label text-fg-subtle">
-          {overviewQuery.isError ? "Could not load the Bot model." : "Loading the Bot model…"}
+        <div
+          {...(overviewQuery.isError && { role: "alert" })}
+          className="flex items-center justify-between gap-2 rounded-card bg-fill-regular px-3 py-2.5 text-label text-fg-subtle"
+        >
+          <span>
+            {overviewQuery.isError ? "Could not load the Bot model." : "Loading the Bot model…"}
+          </span>
+          {overviewQuery.isError && (
+            <button
+              type="button"
+              onClick={() => void overviewQuery.refetch()}
+              className={SMALL_ACTION}
+            >
+              Try again
+            </button>
+          )}
         </div>
       </section>
     );
@@ -561,10 +524,6 @@ export function BotModelSettingsSection({
   }
 
   function openReplaceCredential(credential: ModelCredentialSummary) {
-    if (credential.provider === "custom") {
-      setAddProviderLaunch({ initialStep: "list" });
-      return;
-    }
     setAddProviderLaunch({
       initialStep: "replace",
       initialProviderId: credential.provider,

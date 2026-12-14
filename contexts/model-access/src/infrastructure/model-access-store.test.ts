@@ -13,7 +13,7 @@ import {
 import { BOTS_TABLE_STUB } from "./bots-table-stub.test-support.ts";
 import { loadOrCreateMasterKey, openEnvelope, sealEnvelope } from "./envelope-crypto.ts";
 import { MODEL_ACCESS_MIGRATIONS } from "./migrations.ts";
-import { createModelAccessStore } from "./model-access-store.ts";
+import { ProviderCredentialConflictError, createModelAccessStore } from "./model-access-store.ts";
 
 describe("model-access migrations, envelope encryption, and store", () => {
   const dirs: string[] = [];
@@ -795,7 +795,7 @@ describe("model-access migrations, envelope encryption, and store", () => {
           apiKey: "sk-kimi-dup-9999",
           now: 20_000,
         }),
-      ).toThrow(/UNIQUE constraint failed/i);
+      ).toThrow(ProviderCredentialConflictError);
 
       // Re-running v8 migration is safe and idempotent.
       sqlite.run(
@@ -852,7 +852,7 @@ describe("model-access migrations, envelope encryption, and store", () => {
           checkedAt: 3_000,
           now: 3_000,
         }),
-      ).toThrow(/UNIQUE constraint failed/i);
+      ).toThrow(ProviderCredentialConflictError);
 
       // A different environment can store its own credential for the same listed provider.
       const otherEnvStore = createModelAccessStore(sqlite, "env-local-2", masterKey);

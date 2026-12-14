@@ -8,19 +8,19 @@ import {
   botIdsUsingCredential,
   getCredentialDisplayName,
   getModelProvider,
+  type ByokProviderId,
   type CliSubscriptionKind,
   type CodingPlanReadiness,
   type CredentialBalanceResult,
-  type ListedModelProviderId,
   type ModelAccessOverviewResponse,
   type ModelCredentialSummary,
 } from "@sigo/model-access/contract";
 import {
   ADD_PROVIDER_CODING_PLANS,
-  credentialBalanceQueryOptions,
   modelAccessOverviewQueryOptions,
   readinessLabel,
   readinessTone,
+  useComputerModelsOverviews,
   type ModelsPageQuickPick,
 } from "@sigo/model-access/headless";
 import type { TerminalReference } from "@sigo/terminals/contract";
@@ -55,7 +55,7 @@ interface ModelsSheetRequest {
   readonly environmentId: string;
   readonly computerName: string;
   readonly initialStep: AddProviderInitialStep;
-  readonly initialProviderId?: ListedModelProviderId | undefined;
+  readonly initialProviderId?: ByokProviderId | undefined;
   readonly initialCredentialId?: string | undefined;
   readonly requestKey: number;
 }
@@ -225,7 +225,7 @@ function buildRowsForComputer(input: {
       tone,
       ...(action !== undefined && { action }),
       credentialId: credential.id,
-      ...(credential.provider !== "custom" && { providerId: credential.provider }),
+      providerId: credential.provider,
     });
   }
 
@@ -249,59 +249,17 @@ export function ModelsScreen({
   const sheet = useSheetWith<ModelsSheetRequest>();
   const requestSeqRef = useRef(0);
 
-  const overviewQueries = useQueries({
-    queries: onlineComputers.map((computer) => {
-      const connection = relayConnectionFor(service, computer.id);
-      return modelAccessOverviewQueryOptions(
-        connection.id,
-        createMobileBotTransport(connection),
-        undefined,
-        true,
-      );
-    }),
-  });
-
-  const overviewByEnv = new Map<string, ModelAccessOverviewResponse>();
-  onlineComputers.forEach((computer, index) => {
-    const data = overviewQueries[index]?.data;
-    if (data) overviewByEnv.set(computer.id, data);
-  });
-
-  const balanceTargets: Array<{
-    readonly environmentId: string;
-    readonly credential: ModelCredentialSummary;
-  }> = [];
-  for (const computer of onlineComputers) {
-    const overview = overviewByEnv.get(computer.id);
-    if (!overview) continue;
-    for (const credential of overview.credentials) {
-      if (
-        credential.status !== "invalid_key" &&
-        credential.status !== "out_of_credit" &&
-        getModelProvider(credential.provider).supportsBalance
-      ) {
-        balanceTargets.push({ environmentId: computer.id, credential });
-      }
-    }
-  }
-
-  const balanceQueries = useQueries({
-    queries: balanceTargets.map(({ environmentId, credential }) => {
-      const connection = relayConnectionFor(service, environmentId);
-      return credentialBalanceQueryOptions(
-        connection.id,
-        createMobileBotTransport(connection),
-        credential.id,
-        true,
-      );
-    }),
-  });
-
-  const balanceByCredentialId = new Map<string, CredentialBalanceResult>();
-  balanceTargets.forEach(({ credential }, index) => {
-    const data = balanceQueries[index]?.data;
-    if (data) balanceByCredentialId.set(credential.id, data);
-  });
+  const { overviewByEnv, balanceByCredentialId, anyOnlinePending, allOnlineFailed, retryAll } =
+    useComputerModelsOverviews(
+      onlineComputers.map((computer) => {
+        const connection = relayConnectionFor(service, computer.id);
+        return {
+          environmentId: computer.id,
+          queryKey: connection.id,
+          transport: createMobileBotTransport(connection),
+        };
+      }),
+    );
 
   const botNameById = new Map(accountBots.entries.map((entry) => [entry.bot.id, entry.bot.name]));
 
@@ -339,9 +297,7 @@ export function ModelsScreen({
       : [];
     const bareMessage = !computer.online
       ? "Offline. Its providers show when it reconnects."
-      : computer.name.toLowerCase().includes("cloud")
-        ? "Nothing connected yet. Bots here need their own key."
-        : "Nothing connected yet.";
+      : "Nothing connected yet.";
     return {
       environmentId: computer.id,
       displayName: formatComputerHeaderName(computer),
@@ -351,10 +307,6 @@ export function ModelsScreen({
     };
   });
 
-  const anyOnlinePending =
-    onlineComputers.length > 0 && overviewQueries.every((query) => query.isPending);
-  const allOnlineFailed =
-    onlineComputers.length > 0 && overviewQueries.every((query) => query.isError);
   const totalConnectedRows = sections.reduce((sum, section) => sum + section.rows.length, 0);
   const isEmpty = !anyOnlinePending && !allOnlineFailed && totalConnectedRows === 0;
   const primaryOnline = onlineComputers[0];
@@ -363,7 +315,7 @@ export function ModelsScreen({
     targetEnvId: string | undefined,
     options: {
       readonly initialStep: AddProviderInitialStep;
-      readonly initialProviderId?: ListedModelProviderId | undefined;
+      readonly initialProviderId?: ByokProviderId | undefined;
       readonly initialCredentialId?: string | undefined;
     },
   ) {
@@ -461,11 +413,7 @@ export function ModelsScreen({
         loading={anyOnlinePending}
         errorMessage={allOnlineFailed ? "Could not load models from your computers." : undefined}
         scrollProps={scrollProps}
-        onRetry={() => {
-          for (const query of overviewQueries) {
-            void query.refetch();
-          }
-        }}
+        onRetry={retryAll}
         onOpenAddProvider={(envId) => openSheet(envId, { initialStep: "list" })}
         onQuickPick={handleQuickPick}
         onSelectRow={handleSelectRow}

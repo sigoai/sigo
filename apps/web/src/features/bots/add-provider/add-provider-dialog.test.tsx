@@ -17,6 +17,9 @@ import { AddProviderDialog } from "./add-provider-dialog.tsx";
 const connectMutate = vi.fn();
 const discoverCustomMutate = vi.fn();
 const connectCustomMutate = vi.fn();
+const replaceMutate = vi.fn();
+const recheckMutate = vi.fn();
+const disconnectMutate = vi.fn();
 const updateSlotsMutate = vi.fn();
 const signInStart = vi.fn();
 
@@ -27,9 +30,9 @@ vi.mock("../model-access-api.ts", () => ({
     connectCredential: { mutate: connectMutate, isPending: false },
     discoverCustomModels: { mutate: discoverCustomMutate, isPending: false },
     connectCustomEndpoint: { mutate: connectCustomMutate, isPending: false },
-    replaceCredential: { mutate: vi.fn(), isPending: false },
-    recheckCredential: { mutate: vi.fn(), isPending: false },
-    disconnectCredential: { mutate: vi.fn(), isPending: false },
+    replaceCredential: { mutate: replaceMutate, isPending: false },
+    recheckCredential: { mutate: recheckMutate, isPending: false },
+    disconnectCredential: { mutate: disconnectMutate, isPending: false },
     updateSlots: { mutate: updateSlotsMutate, isPending: false },
     detectClis: { mutate: vi.fn(), isPending: false },
     clearQuota: { mutate: vi.fn(), isPending: false },
@@ -71,6 +74,9 @@ beforeEach(() => {
   connectMutate.mockReset();
   discoverCustomMutate.mockReset();
   connectCustomMutate.mockReset();
+  replaceMutate.mockReset();
+  recheckMutate.mockReset();
+  disconnectMutate.mockReset();
   updateSlotsMutate.mockReset();
   signInStart.mockReset();
 });
@@ -353,6 +359,101 @@ describe("AddProviderDialog (DeskAddProvider, SIGO-803)", () => {
       screen.getByRole("heading", { name: "llm.internal.example.com connected" }),
     ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  test("manages, replaces key on, and disconnects a connected custom endpoint", () => {
+    const customCred = {
+      id: "cred_custom_1",
+      environmentId: "env_local",
+      provider: "custom" as const,
+      mode: "custom_https" as const,
+      baseUrl: "https://llm.internal.example.com/v1",
+      keyLast4: "",
+      status: "ok" as const,
+      checkedAt: 1_750_000_000_000,
+      protocol: "anthropic-messages" as const,
+      createdAt: 1_750_000_000_000,
+      updatedAt: 1_750_000_000_000,
+    };
+    const onOpenChange = vi.fn();
+    render(
+      <AddProviderDialog
+        open
+        onOpenChange={onOpenChange}
+        environmentId="env_local"
+        computerName="leendeMacBook-Pro"
+        codingPlans={CODING_PLANS}
+        credentials={[customCred]}
+        bots={[{ id: "bot_iris", name: "Iris" }]}
+        botModels={[
+          {
+            botId: "bot_iris",
+            brain: {
+              mode: "custom_https",
+              provider: "custom",
+              modelId: "qwen2.5-coder:32b",
+              credentialId: customCred.id,
+            },
+            routineCheap: {
+              mode: "custom_https",
+              provider: "custom",
+              modelId: "qwen2.5-coder:32b",
+              credentialId: customCred.id,
+            },
+            updatedAt: 1,
+          },
+        ]}
+        initialStep="manage"
+        initialProviderId="custom"
+        initialCredentialId={customCred.id}
+      />,
+    );
+
+    expect(screen.getByRole("heading", { name: "llm.internal.example.com" })).toBeTruthy();
+    expect(screen.getByText("https://llm.internal.example.com/v1")).toBeTruthy();
+    expect(screen.getByText("Anthropic API")).toBeTruthy();
+    expect(screen.getByText("Optional / None")).toBeTruthy();
+
+    // Replace key flow on custom endpoint.
+    fireEvent.click(screen.getByRole("button", { name: "Replace key" }));
+    expect(
+      screen.getByRole("heading", { name: "Replace llm.internal.example.com key" }),
+    ).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("New API key"), {
+      target: { value: "sk-custom-rotated-9999" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Verify and replace" }));
+    expect(replaceMutate).toHaveBeenCalledTimes(1);
+    const [replaceReq, replaceHandlers] = replaceMutate.mock.calls[0] as [
+      { credentialId: string; apiKey: string },
+      { onSuccess: (res: unknown) => void },
+    ];
+    expect(replaceReq).toEqual({
+      credentialId: "cred_custom_1",
+      apiKey: "sk-custom-rotated-9999",
+    });
+    act(() => {
+      replaceHandlers.onSuccess({ credential: { ...customCred, keyLast4: "9999" } });
+    });
+    expect(screen.getByRole("heading", { name: "llm.internal.example.com" })).toBeTruthy();
+
+    // Disconnect flow on custom endpoint.
+    fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
+    expect(
+      screen.getByRole("heading", { name: "Disconnect llm.internal.example.com?" }),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Disconnect llm.internal.example.com" }));
+    expect(disconnectMutate).toHaveBeenCalledTimes(1);
+    const [disconnectReq, disconnectHandlers] = disconnectMutate.mock.calls[0] as [
+      { credentialId: string; replacement?: unknown },
+      { onSuccess: () => void },
+    ];
+    expect(disconnectReq.credentialId).toBe("cred_custom_1");
+    expect(disconnectReq.replacement).toMatchObject({ mode: "subscription_cli" });
+    act(() => {
+      disconnectHandlers.onSuccess();
+    });
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 });

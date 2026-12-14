@@ -1,4 +1,4 @@
-import type { CliSubscriptionKind, ListedModelProviderId } from "@sigo/model-access/contract";
+import type { ByokProviderId, CliSubscriptionKind } from "@sigo/model-access/contract";
 import {
   MODELS_PAGE_QUICK_PICKS,
   READINESS_DOT_CLASSES,
@@ -30,7 +30,7 @@ export interface ModelsProviderRowView {
   readonly tone: ReadinessTone;
   readonly action?: ModelsProviderRowAction | undefined;
   readonly credentialId?: string | undefined;
-  readonly providerId?: ListedModelProviderId | undefined;
+  readonly providerId?: ByokProviderId | undefined;
   readonly codingPlan?: CliSubscriptionKind | undefined;
 }
 

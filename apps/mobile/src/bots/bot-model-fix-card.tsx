@@ -103,6 +103,8 @@ export function BotModelFixCard({
                   void Linking.openURL(fix.guideUrl);
                 } else if (action.kind === "sign_in" && fix?.kind === "sign_in") {
                   onSignIn(fix.codingPlan);
+                } else if (action.kind === "add_credit" && action.href) {
+                  void Linking.openURL(action.href);
                 } else {
                   onOpenModelSettings();
                 }

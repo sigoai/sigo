@@ -1,5 +1,3 @@
-import { z } from "zod";
-
 import {
   getModelProvider,
   type ListedModelProviderId,
@@ -13,12 +11,16 @@ import {
   buildProviderProbeError,
   classifyProviderProbeHttpError,
 } from "../domain/provider-probe-errors.ts";
+import {
+  ANTHROPIC_API_VERSION,
+  PROVIDER_PROBE_TIMEOUT_MS,
+  buildProbeBody,
+  buildProbeEndpointUrl,
+  hasToolCallResponse,
+  readResponseBodySafely,
+} from "./probe-http.ts";
 
-/** Default 30-second verification timeout (ADR-0070); probes never retry. */
-export const PROVIDER_PROBE_TIMEOUT_MS = 30_000;
-
-const PROBE_TOOL_NAME = "sigo_probe_echo";
-const ANTHROPIC_API_VERSION = "2023-06-01";
+export { PROVIDER_PROBE_TIMEOUT_MS };
 
 export interface ProviderProbeOptions {
   readonly provider: ListedModelProviderId;
@@ -42,49 +44,6 @@ export type ProviderProbeResult =
       readonly error: NormalizedModelError;
     };
 
-const anthropicToolResponseSchema = z.object({
-  content: z.array(
-    z.object({
-      type: z.string(),
-      name: z.string().optional(),
-    }),
-  ),
-  stop_reason: z.string().nullable().optional(),
-});
-
-const openAiToolResponseSchema = z.object({
-  choices: z
-    .array(
-      z.object({
-        finish_reason: z.string().nullable().optional(),
-        message: z.object({
-          tool_calls: z
-            .array(
-              z.object({
-                function: z
-                  .object({
-                    name: z.string().min(1),
-                  })
-                  .optional(),
-              }),
-            )
-            .optional(),
-        }),
-      }),
-    )
-    .min(1),
-});
-
-function buildEndpointUrl(baseUrl: string, protocol: ModelProviderProtocol): string {
-  const trimmed = baseUrl.replace(/\/+$/, "");
-  if (protocol === "anthropic-messages") {
-    if (trimmed.endsWith("/v1/messages")) return trimmed;
-    if (trimmed.endsWith("/v1")) return `${trimmed}/messages`;
-    return `${trimmed}/v1/messages`;
-  }
-  return trimmed.endsWith("/chat/completions") ? trimmed : `${trimmed}/chat/completions`;
-}
-
 function buildProbeRequest(input: {
   readonly provider: ListedModelProviderId;
   readonly protocol: ModelProviderProtocol;
@@ -99,88 +58,23 @@ function buildProbeRequest(input: {
         "x-api-key": apiKey,
         "anthropic-version": ANTHROPIC_API_VERSION,
       },
-      body: JSON.stringify({
-        model: modelId,
-        max_tokens: 1,
-        messages: [{ role: "user", content: "ping" }],
-        tools: [
-          {
-            name: PROBE_TOOL_NAME,
-            description: "Connectivity and tool-call capability probe.",
-            input_schema: {
-              type: "object",
-              properties: { ok: { type: "boolean" } },
-              additionalProperties: false,
-            },
-          },
-        ],
-        tool_choice: { type: "tool", name: PROBE_TOOL_NAME },
-      }),
+      body: buildProbeBody({ protocol, modelId, maxTokens: 1 }),
     };
   }
 
   // OpenAI GPT-5 models require max_completion_tokens rather than max_tokens.
-  const tokenBudget = provider === "openai" ? { max_completion_tokens: 16 } : { max_tokens: 1 };
-
   return {
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${apiKey}`,
     },
-    body: JSON.stringify({
-      model: modelId,
-      ...tokenBudget,
-      messages: [{ role: "user", content: "ping" }],
-      tools: [
-        {
-          type: "function",
-          function: {
-            name: PROBE_TOOL_NAME,
-            description: "Connectivity and tool-call capability probe.",
-            parameters: {
-              type: "object",
-              properties: { ok: { type: "boolean" } },
-              additionalProperties: false,
-            },
-          },
-        },
-      ],
-      tool_choice: { type: "function", function: { name: PROBE_TOOL_NAME } },
+    body: buildProbeBody({
+      protocol,
+      modelId,
+      maxTokens: provider === "openai" ? 16 : 1,
+      useCompletionTokens: provider === "openai",
     }),
   };
-}
-
-function hasToolCallResponse(
-  body: unknown,
-  protocol: ModelProviderProtocol,
-): "ok" | "tool_unsupported" | "malformed" {
-  if (protocol === "anthropic-messages") {
-    const parsed = anthropicToolResponseSchema.safeParse(body);
-    if (!parsed.success) return "malformed";
-    const hasToolBlock = parsed.data.content.some((block) => block.type === "tool_use");
-    if (hasToolBlock || parsed.data.stop_reason === "tool_use") return "ok";
-    return "tool_unsupported";
-  }
-
-  const parsed = openAiToolResponseSchema.safeParse(body);
-  if (!parsed.success) return "malformed";
-  const choice = parsed.data.choices[0];
-  if (!choice) return "malformed";
-  const toolCalls = choice.message.tool_calls;
-  if ((toolCalls && toolCalls.length > 0) || choice.finish_reason === "tool_calls") {
-    return "ok";
-  }
-  return "tool_unsupported";
-}
-
-async function readResponseBodySafely(response: Response): Promise<unknown> {
-  const text = await response.text().catch(() => "");
-  if (!text) return undefined;
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    return text;
-  }
 }
 
 async function probeSingleEndpoint(input: {
@@ -192,7 +86,7 @@ async function probeSingleEndpoint(input: {
   readonly fetchFn: typeof globalThis.fetch;
   readonly timeoutMs: number;
 }): Promise<ProviderProbeResult> {
-  const url = buildEndpointUrl(input.endpoint.baseUrl, input.protocol);
+  const url = buildProbeEndpointUrl(input.endpoint.baseUrl, input.protocol);
   const request = buildProbeRequest({
     provider: input.provider,
     protocol: input.protocol,
@@ -210,6 +104,7 @@ async function probeSingleEndpoint(input: {
       body: request.body,
     });
   } catch {
+    // Transport failures and timeouts normalize to `network_error` without leaking host details.
     return {
       ok: false,
       errorCode: "network_error",

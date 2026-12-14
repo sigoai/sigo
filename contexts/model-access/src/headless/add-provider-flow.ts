@@ -3,6 +3,7 @@ import {
   detectProviderFromApiKey,
   getRecommendedModelId,
   providerProbeErrorCodeSchema,
+  type ByokProviderId,
   type ListedModelProviderId,
   type ModelCredentialSummary,
   type ModelProviderProtocol,
@@ -32,7 +33,7 @@ export type CustomModelDiscoveryStatus = "idle" | "loading" | "loaded" | "error"
 
 export interface AddProviderFlowState {
   readonly step: AddProviderStep;
-  readonly providerId: ListedModelProviderId | null;
+  readonly providerId: ByokProviderId | null;
   readonly apiKey: string;
   readonly selectedModelId: string | null;
   readonly detectedOtherProvider: ListedModelProviderId | null;
@@ -67,17 +68,17 @@ export type AddProviderFlowAction =
   | { readonly type: "select_custom" }
   | {
       readonly type: "open_manage";
-      readonly providerId: ListedModelProviderId;
+      readonly providerId: ByokProviderId;
       readonly credentialId: string;
     }
   | {
       readonly type: "open_replace";
-      readonly providerId: ListedModelProviderId;
+      readonly providerId: ByokProviderId;
       readonly credentialId: string;
     }
   | {
       readonly type: "open_disconnect";
-      readonly providerId: ListedModelProviderId;
+      readonly providerId: ByokProviderId;
       readonly credentialId: string;
       readonly initialReplacement?: ModelSlotTarget | null | undefined;
     }
@@ -143,9 +144,9 @@ export function createInitialAddProviderState(
 
 function detectMismatchedProvider(
   apiKey: string,
-  currentProviderId: ListedModelProviderId | null,
+  currentProviderId: ByokProviderId | null,
 ): ListedModelProviderId | null {
-  if (!currentProviderId) return null;
+  if (!currentProviderId || currentProviderId === "custom") return null;
   const detected = detectProviderFromApiKey(apiKey);
   if (!detected || detected === "custom" || detected === currentProviderId) return null;
   return detected;
@@ -225,7 +226,8 @@ export function addProviderFlowReducer(
         step: "manage",
         providerId: action.providerId,
         credentialId: action.credentialId,
-        selectedModelId: getRecommendedModelId(action.providerId),
+        selectedModelId:
+          action.providerId === "custom" ? null : getRecommendedModelId(action.providerId),
       });
 
     case "open_replace":
@@ -233,7 +235,8 @@ export function addProviderFlowReducer(
         step: "replace",
         providerId: action.providerId,
         credentialId: action.credentialId,
-        selectedModelId: getRecommendedModelId(action.providerId),
+        selectedModelId:
+          action.providerId === "custom" ? null : getRecommendedModelId(action.providerId),
         mode: "replace",
       });
 

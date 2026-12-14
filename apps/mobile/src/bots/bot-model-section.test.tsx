@@ -9,6 +9,7 @@ const requests: Array<{ path: string; body: Record<string, unknown> }> = [];
 const sheetPresent = vi.fn();
 const sheetCancel = vi.fn();
 let overview: ModelAccessOverviewResponse;
+let failOverview = false;
 
 vi.mock("react-native", async () => {
   const { createElement: h } = await import("react");
@@ -93,7 +94,10 @@ vi.mock("../environment-api.ts", () => ({
   createMobileBotTransport: () => ({
     async postJson(path: string, body: Record<string, unknown>) {
       requests.push({ path, body });
-      if (path === "/api/models/overview") return overview;
+      if (path === "/api/models/overview") {
+        if (failOverview) throw new Error("Network unavailable");
+        return overview;
+      }
       if (path === "/api/models/sign-in") {
         return {
           terminal: { coreId: "core_1", address: "t-sign-in" },
@@ -436,5 +440,50 @@ describe("mobile Bot settings, Bot model section (IOSBotChat sheet=settings, ADR
     expect(
       root.container.queryAll((node) => node.props.testID === "bot-model-picker-cred_anth_1"),
     ).toHaveLength(0);
+  });
+
+  it("shows a Try again button when overview fails to load and refetches when pressed", async () => {
+    failOverview = true;
+    const client = createTestQueryClient();
+    const root = createRoot();
+    await act(async () => {
+      root.render(
+        createElement(
+          QueryClientProvider,
+          { client },
+          createElement(BotModelSection, {
+            service: new URL("https://sigo.example"),
+            environmentId: "env_local",
+            botId: "bot_1",
+            botName: "Iris",
+            computerLabel: "this computer",
+            onOpenTerminal: vi.fn(),
+          }),
+        ),
+      );
+    });
+    await flush();
+
+    expect(allTexts(root)).toContain("Could not load the Bot model.");
+    const retry = root.container.queryAll((node) => node.props.testID === "bot-model-retry")[0];
+    expect(retry).toBeDefined();
+
+    failOverview = false;
+    overview = {
+      environmentId: "env_local",
+      credentials: [],
+      detectedClis: [],
+      codingPlans: [
+        {
+          codingPlan: "codex",
+          displayName: "Codex",
+          readiness: { state: "ready", codingPlan: "codex", fix: null, checkedAt: Date.now() },
+        },
+      ],
+      quotaWindows: [],
+    };
+    await act(async () => retry?.props.onPress());
+    await flush();
+    expect(allTexts(root)).toContain("Codex");
   });
 });

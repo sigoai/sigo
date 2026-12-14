@@ -6,15 +6,16 @@ import {
   getCredentialDisplayName,
   getModelProvider,
   getRecommendedModelId,
+  type ByokProviderId,
   type CliSubscriptionKind,
   type CodingPlanReadiness,
-  type ListedModelProviderId,
   type ModelAccessOverviewResponse,
   type ModelCredentialSummary,
   type ModelReadiness,
 } from "@sigo/model-access/contract";
 import {
   READINESS_DOT_CLASSES,
+  describeBotModelCredentialStatus,
   modelAccessOverviewQueryOptions,
   readinessAction,
   readinessCheckedNote,
@@ -33,69 +34,6 @@ import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { Button, Icon, useSheet } from "../ui/index.ts";
 import { AddProviderSheet, ProviderMarkTile } from "./add-provider/index.ts";
 import { useDiscoveryRefreshOnMount, useRefetchOnReadinessPush } from "./use-discovery-refresh.ts";
-
-const SHORT_DATE_MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-] as const;
-
-function formatShortDate(timestamp: number | null): string | null {
-  if (timestamp === null || !Number.isFinite(timestamp) || timestamp <= 0) return null;
-  const date = new Date(timestamp);
-  const month = SHORT_DATE_MONTHS[date.getUTCMonth()];
-  if (!month) return null;
-  return `${month} ${date.getUTCDate()}`;
-}
-
-function isCredentialRejected(credential: ModelCredentialSummary): boolean {
-  return credential.status === "invalid_key";
-}
-
-function isCredentialOutOfCredit(credential: ModelCredentialSummary): boolean {
-  return credential.status === "out_of_credit";
-}
-
-function credentialLast4(credential: ModelCredentialSummary): string {
-  return credential.keyLast4.trim();
-}
-
-function credentialStatusDisplay(credential: ModelCredentialSummary): {
-  readonly toneClass: string;
-  readonly text: string;
-} {
-  const last4 = credentialLast4(credential);
-  const masked = last4 ? `••••${last4}` : "";
-  if (isCredentialRejected(credential)) {
-    return {
-      toneClass: READINESS_DOT_CLASSES.danger,
-      text: masked ? `Key rejected · ${masked}` : "Key rejected",
-    };
-  }
-  if (isCredentialOutOfCredit(credential)) {
-    return {
-      toneClass: READINESS_DOT_CLASSES.attention,
-      text: masked ? `Out of credit · ${masked}` : "Out of credit",
-    };
-  }
-  const verifiedDate = formatShortDate(credential.checkedAt);
-  const parts: string[] = [];
-  if (masked) parts.push(`API key ${masked}`);
-  if (verifiedDate) parts.push(`verified ${verifiedDate}`);
-  return {
-    toneClass: READINESS_DOT_CLASSES.done,
-    text: parts.length > 0 ? parts.join(" · ") : "Ready",
-  };
-}
 
 function ReadinessNote({ readiness }: { readonly readiness: ModelReadiness | BotModelReadiness }) {
   return (
@@ -252,9 +190,9 @@ export function BotModelSectionSurface({
 
         {overview.credentials.map((credential, index) => {
           const on = brain?.credentialId === credential.id;
-          const rejected = isCredentialRejected(credential);
-          const outOfCredit = isCredentialOutOfCredit(credential);
-          const status = credentialStatusDisplay(credential);
+          const status = describeBotModelCredentialStatus(credential);
+          const rejected = status.kind === "invalid_key";
+          const outOfCredit = status.kind === "out_of_credit";
           const displayName = getCredentialDisplayName(credential);
           const providerDef = getModelProvider(credential.provider);
           const fallbackSlotModelId = overview.botModels?.find(
@@ -301,7 +239,9 @@ export function BotModelSectionSurface({
                   <View className="min-w-0 flex-1">
                     <Text className="text-title text-fg">{displayName}</Text>
                     <View className="flex-row items-center gap-1.5">
-                      <View className={`size-2 shrink-0 rounded-full ${status.toneClass}`} />
+                      <View
+                        className={`size-2 shrink-0 rounded-full ${READINESS_DOT_CLASSES[status.tone]}`}
+                      />
                       <Text numberOfLines={1} className="min-w-0 flex-1 text-label text-fg-muted">
                         {status.text}
                       </Text>
@@ -472,7 +412,7 @@ export function BotModelSection({
   const signIn = useCodingPlanSignIn(service, environmentId, computerLabel, onOpenTerminal);
   const addProviderSheet = useSheet();
   const [addProviderTarget, setAddProviderTarget] = useState<{
-    readonly providerId?: ListedModelProviderId | undefined;
+    readonly providerId?: ByokProviderId | undefined;
     readonly replaceCredentialId?: string | undefined;
     readonly requestKey: number;
   }>({ requestKey: 0 });
@@ -491,9 +431,24 @@ export function BotModelSection({
     return (
       <View className="gap-2" testID="bot-model-section">
         <Text className="px-1 text-label font-semibold text-fg-subtle">Bot model</Text>
-        <Text className="rounded-card bg-surface-card p-3.5 text-label text-fg-subtle">
-          {overviewQuery.isError ? "Could not load the Bot model." : "Loading the Bot model…"}
-        </Text>
+        <View
+          accessibilityRole={overviewQuery.isError ? "alert" : undefined}
+          className="flex-row items-center justify-between gap-2 rounded-card bg-surface-card p-3.5"
+        >
+          <Text className="min-w-0 flex-1 text-label text-fg-subtle">
+            {overviewQuery.isError ? "Could not load the Bot model." : "Loading the Bot model…"}
+          </Text>
+          {overviewQuery.isError && (
+            <Button
+              size="small"
+              variant="secondary"
+              testID="bot-model-retry"
+              onPress={() => void overviewQuery.refetch()}
+            >
+              Try again
+            </Button>
+          )}
+        </View>
       </View>
     );
   }
@@ -532,13 +487,8 @@ export function BotModelSection({
   }
 
   function openReplaceCredential(credential: ModelCredentialSummary) {
-    const providerId = credential.provider;
-    if (providerId === "custom") {
-      openAddProvider();
-      return;
-    }
     setAddProviderTarget((current) => ({
-      providerId,
+      providerId: credential.provider,
       replaceCredentialId: credential.id,
       requestKey: current.requestKey + 1,
     }));

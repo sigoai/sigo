@@ -91,6 +91,7 @@ test.describe("Custom endpoint flow (SIGO-806)", () => {
         coreSocket: core.socketPath,
         env: {
           NODE_EXTRA_CA_CERTS: tls.certPath,
+          SIGO_TEST_MODE: "1",
           SIGO_CUSTOM_ENDPOINT_ALLOW_LOOPBACK: "1",
         },
       });

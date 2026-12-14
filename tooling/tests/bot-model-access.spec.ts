@@ -79,6 +79,7 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
         root,
         coreSocket: core.socketPath,
         env: {
+          SIGO_TEST_MODE: "1",
           SIGO_MODEL_PROVIDER_BASE_URLS: JSON.stringify({ anthropic: fakeAnthropic.baseUrl }),
         },
       });

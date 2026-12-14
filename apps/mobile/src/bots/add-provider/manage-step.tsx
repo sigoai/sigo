@@ -75,14 +75,18 @@ export function AddProviderManageStep({
   }).filter((fact) => fact.label !== "Spending");
 
   const errorPresentation =
-    recheckErrorCode !== null && credential.provider !== "custom"
+    recheckErrorCode !== null
       ? getProviderProbeErrorPresentation({
           errorCode: recheckErrorCode,
           providerId: credential.provider,
           modelDisplayName:
-            findCuratedModel(credential.provider, providerDef.recommendedModel)?.displayName ??
-            providerDef.recommendedModel,
+            credential.provider === "custom"
+              ? "this model"
+              : (findCuratedModel(credential.provider, providerDef.recommendedModel)?.displayName ??
+                providerDef.recommendedModel),
           computerName,
+          customDisplayName: credential.provider === "custom" ? displayName : undefined,
+          customBaseUrl: credential.baseUrl,
         })
       : null;
 

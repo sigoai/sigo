@@ -74,6 +74,7 @@ import type { HostDaemonOptions } from "./daemon.ts";
 import { createLocalLoginShell, loginShellCodingPlanLaunch } from "./host-login-shell.ts";
 import {
   findBotsUsingSubscription,
+  prepareCredentialForTurn,
   recoverCredentialFromTurnSuccess,
   resolveBotBrainModelRef,
   resumeCoalescedQuotaBatches,
@@ -127,19 +128,44 @@ export function checkBotRuntimeStorage(open: typeof openNodeSqliteStore): string
 
 const providerBaseUrlsEnvSchema = z.partialRecord(listedModelProviderIdSchema, z.string().url());
 
-function readProviderBaseUrlOverrides(
+function isLoopbackOverrideUrl(rawUrl: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    // Malformed override URLs fail closed so production traffic cannot be redirected.
+    return false;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+  const host = parsed.hostname.toLowerCase();
+  return host === "127.0.0.1" || host === "localhost" || host === "::1" || host === "[::1]";
+}
+
+/**
+ * Read loopback-only provider base URL overrides for automated tests.
+ * Ignored outside explicit test mode, in managed/packaged daemons, or if any URL is non-loopback.
+ */
+export function readProviderBaseUrlOverrides(
   env: NodeJS.ProcessEnv,
 ): Partial<Record<ListedModelProviderId, string>> | undefined {
+  if (env.SIGO_DAEMON_MANAGED === "1" || env.SIGO_PACKAGED === "1") return undefined;
+  const testMode = env.SIGO_TEST_MODE === "1" || env.NODE_ENV === "test";
+  if (!testMode) return undefined;
   const raw = env.SIGO_MODEL_PROVIDER_BASE_URLS;
   if (!raw) return undefined;
   let parsedJson: unknown;
   try {
     parsedJson = JSON.parse(raw);
   } catch {
+    // Ignore malformed JSON in the test-only override env var instead of crashing daemon boot.
     return undefined;
   }
   const parsed = providerBaseUrlsEnvSchema.safeParse(parsedJson);
-  return parsed.success ? parsed.data : undefined;
+  if (!parsed.success) return undefined;
+  for (const url of Object.values(parsed.data)) {
+    if (url !== undefined && !isLoopbackOverrideUrl(url)) return undefined;
+  }
+  return parsed.data;
 }
 
 /** Everything `createBotRuntime` needs from the Host daemon composition root. */
@@ -569,6 +595,8 @@ export async function createBotRuntime(deps: BotRuntimeDeps): Promise<BotRuntime
     onRecoveryFailure: (botId, phase, error) =>
       console.error(`Bot ${botId} turn recovery (${phase}) failed:`, error),
     modelReadiness: (botId) => modelAccess.botModelReadiness(botId),
+    prepareModelForTurn: ({ botId, modelSlot }) =>
+      prepareCredentialForTurn(modelAccess, botId, modelSlot),
     refreshModelReadiness: async () => {
       await modelAccess.refreshHostRuntimes();
     },

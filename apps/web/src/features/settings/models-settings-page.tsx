@@ -5,23 +5,22 @@ import {
   botIdsUsingCredential,
   getCredentialDisplayName,
   getModelProvider,
+  type ByokProviderId,
   type CliSubscriptionKind,
   type CodingPlanReadiness,
   type CredentialBalanceResult,
-  type ListedModelProviderId,
   type ModelAccessOverviewResponse,
   type ModelCredentialSummary,
 } from "@sigo/model-access/contract";
 import {
   ADD_PROVIDER_CODING_PLANS,
-  credentialBalanceQueryOptions,
   formatCredentialStatusLine,
-  modelAccessOverviewQueryOptions,
   readinessLabel,
   readinessTone,
+  useComputerModelsOverviews,
   type ModelsPageQuickPick,
 } from "@sigo/model-access/headless";
-import { useMutation, useQueries } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { toast } from "../../ui/index.ts";
@@ -52,7 +51,7 @@ interface DialogRequest {
   readonly environmentId: string;
   readonly computerName: string;
   readonly initialStep?: "list" | "connect" | "manage" | "replace" | "disconnect" | undefined;
-  readonly initialProviderId?: ListedModelProviderId | undefined;
+  readonly initialProviderId?: ByokProviderId | undefined;
   readonly initialCredentialId?: string | undefined;
 }
 
@@ -133,7 +132,7 @@ function buildRowsForComputer(input: {
       meta: usedNames.length > 0 ? `Used by ${usedNames.join(", ")}` : "",
       ...(action !== undefined && { action }),
       credentialId: cred.id,
-      ...(cred.provider !== "custom" && { providerId: cred.provider }),
+      providerId: cred.provider,
     });
   }
 
@@ -178,60 +177,17 @@ export function ModelsSettingsPage() {
     true,
   );
 
-  const overviewQueries = useQueries({
-    queries: onlineComputers.map((computer) => {
-      const client = computerClient(workbench, computer.environmentId);
-      return modelAccessOverviewQueryOptions(
-        environmentKey(client.target),
-        createWebModelAccessTransport(client),
-        undefined,
-        true,
-      );
-    }),
-  });
-
-  const overviewByEnv = new Map<string, ModelAccessOverviewResponse>();
-  onlineComputers.forEach((computer, index) => {
-    const data = overviewQueries[index]?.data;
-    if (data) overviewByEnv.set(computer.environmentId, data);
-  });
-
-  // Live on-demand balance queries for OpenRouter, DeepSeek, and Kimi credentials on online computers.
-  const balanceTargets: Array<{
-    readonly environmentId: string;
-    readonly credential: ModelCredentialSummary;
-  }> = [];
-  for (const computer of onlineComputers) {
-    const overview = overviewByEnv.get(computer.environmentId);
-    if (!overview) continue;
-    for (const credential of overview.credentials) {
-      if (
-        credential.status !== "invalid_key" &&
-        credential.status !== "out_of_credit" &&
-        getModelProvider(credential.provider).supportsBalance
-      ) {
-        balanceTargets.push({ environmentId: computer.environmentId, credential });
-      }
-    }
-  }
-
-  const balanceQueries = useQueries({
-    queries: balanceTargets.map(({ environmentId, credential }) => {
-      const client = computerClient(workbench, environmentId);
-      return credentialBalanceQueryOptions(
-        environmentKey(client.target),
-        createWebModelAccessTransport(client),
-        credential.id,
-        true,
-      );
-    }),
-  });
-
-  const balanceByCredentialId = new Map<string, CredentialBalanceResult>();
-  balanceTargets.forEach(({ credential }, index) => {
-    const data = balanceQueries[index]?.data;
-    if (data) balanceByCredentialId.set(credential.id, data);
-  });
+  const { overviewByEnv, balanceByCredentialId, anyOnlinePending, allOnlineFailed, retryAll } =
+    useComputerModelsOverviews(
+      onlineComputers.map((computer) => {
+        const client = computerClient(workbench, computer.environmentId);
+        return {
+          environmentId: computer.environmentId,
+          queryKey: environmentKey(client.target),
+          transport: createWebModelAccessTransport(client),
+        };
+      }),
+    );
 
   const botNameById = new Map(bots.map((bot) => [bot.id, bot.name]));
   const [dialogRequest, setDialogRequest] = useState<DialogRequest | null>(null);
@@ -277,10 +233,6 @@ export function ModelsSettingsPage() {
     };
   });
 
-  const anyOnlinePending =
-    onlineComputers.length > 0 && overviewQueries.every((query) => query.isPending);
-  const allOnlineFailed =
-    onlineComputers.length > 0 && overviewQueries.every((query) => query.isError);
   const totalConnectedRows = sections.reduce((sum, section) => sum + section.rows.length, 0);
   const isEmpty = !anyOnlinePending && !allOnlineFailed && totalConnectedRows === 0;
 
@@ -368,11 +320,7 @@ export function ModelsSettingsPage() {
         computers={sections}
         loading={anyOnlinePending}
         errorMessage={allOnlineFailed ? "Couldn't load models for this computer." : undefined}
-        onRetry={() => {
-          for (const query of overviewQueries) {
-            void query.refetch();
-          }
-        }}
+        onRetry={retryAll}
         onOpenAddProvider={(envId) => openDialog(envId, { initialStep: "list" })}
         onQuickPick={handleQuickPick}
         onSelectRow={handleSelectRow}

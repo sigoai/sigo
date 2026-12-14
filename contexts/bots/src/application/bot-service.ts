@@ -188,6 +188,14 @@ export interface BotServiceOptions {
   /** Model readiness of a Bot, computed by Host daemon from Model access (ADR-0057). */
   readonly modelReadiness?: (botId: string) => BotModelReadiness;
   /**
+   * Optional pre-turn check before a Bot or Routine turn executes (for example re-probing a
+   * migrated `unverified` credential on first use or re-checking an `out_of_credit` key).
+   */
+  readonly prepareModelForTurn?: (input: {
+    readonly botId: string;
+    readonly modelSlot: "brain" | "routineCheap";
+  }) => Promise<void>;
+  /**
    * Run host runtime discovery again before a send is refused for a Bot model that is not
    * `Ready`, so an agent installed or signed in outside Sigo is noticed by that send (ADR-0057).
    */
@@ -923,7 +931,11 @@ export function createBotService(options: BotServiceOptions): BotService {
       );
     }
     const readinessOf = options.modelReadiness;
-    if (!readinessOf || readinessOf(bot.id).state === "ready") return;
+    if (!readinessOf) return;
+    if (options.prepareModelForTurn) {
+      await options.prepareModelForTurn({ botId: bot.id, modelSlot: "brain" });
+    }
+    if (readinessOf(bot.id).state === "ready") return;
     await options.refreshModelReadiness?.().catch(() => undefined);
     const readiness = readinessOf(bot.id);
     if (readiness.state === "ready") return;
@@ -2023,6 +2035,12 @@ export function createBotService(options: BotServiceOptions): BotService {
     };
     let handle: BrainSubmissionHandle;
     try {
+      if (options.prepareModelForTurn) {
+        await options.prepareModelForTurn({
+          botId: input.botId,
+          modelSlot: input.modelSlot ?? "brain",
+        });
+      }
       await options.engine.ensureBotSession(input.botId, routineConfig);
       const tracker = await ensureTracker(
         input.botId,

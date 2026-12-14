@@ -3,6 +3,8 @@ import { act, createElement } from "react";
 import { createRoot } from "test-renderer";
 import { describe, expect, it, vi } from "vitest";
 
+const openURL = vi.fn();
+
 vi.mock("react-native", async () => {
   const { createElement: h } = await import("react");
   const host = (name: string) => (props: Record<string, unknown>) =>
@@ -12,7 +14,7 @@ vi.mock("react-native", async () => {
     Text: host("Text"),
     Pressable: host("Pressable"),
     Alert: { alert: vi.fn() },
-    Linking: { openURL: vi.fn() },
+    Linking: { openURL },
   };
 });
 vi.mock("../ui/index.ts", async () => {
@@ -122,5 +124,74 @@ describe("mobile Bot model fix card (IOSBotChat model axis)", () => {
       );
     });
     expect(root.container.queryAll((node) => node.type === "Text")).toHaveLength(0);
+  });
+
+  it("Add credit opens the provider billing URL and falls back to model settings when no URL is present", async () => {
+    openURL.mockReset();
+    const onOpenModelSettings = vi.fn();
+    const root = createRoot();
+    await act(async () => {
+      root.render(
+        createElement(BotModelFixCard, {
+          botName: "Iris",
+          runtime: "local",
+          readiness: {
+            state: "limit_reached",
+            credentialId: "cred_anth_1",
+            fix: {
+              kind: "add_credit",
+              credentialId: "cred_anth_1",
+              providerName: "Anthropic",
+              billingUrl: "https://console.anthropic.com/settings/billing",
+            },
+            checkedAt: 1,
+          },
+          onOpenModelSettings,
+          onSignIn: vi.fn(),
+          signingIn: false,
+        }),
+      );
+    });
+
+    const addCredit = root.container.queryAll(
+      (node) => node.type === "Button" && node.props.testID === "bot-chat-model-fix-add_credit",
+    )[0];
+    expect(addCredit).toBeDefined();
+    await act(async () => addCredit?.props.onPress());
+    expect(openURL).toHaveBeenCalledWith("https://console.anthropic.com/settings/billing");
+    expect(onOpenModelSettings).not.toHaveBeenCalled();
+
+    // Without billingUrl, falls back cleanly to opening model settings.
+    openURL.mockReset();
+    await act(async () => {
+      root.render(
+        createElement(BotModelFixCard, {
+          botName: "Iris",
+          runtime: "local",
+          readiness: {
+            state: "limit_reached",
+            credentialId: "cred_custom_1",
+            fix: {
+              kind: "add_credit",
+              credentialId: "cred_custom_1",
+              providerName: "Custom endpoint",
+            },
+            checkedAt: 1,
+          },
+          onOpenModelSettings,
+          onSignIn: vi.fn(),
+          signingIn: false,
+        }),
+      );
+    });
+
+    const fallbackBtn = root.container.queryAll(
+      (node) =>
+        node.type === "Button" && node.props.testID === "bot-chat-model-fix-open_model_settings",
+    )[0];
+    expect(fallbackBtn).toBeDefined();
+    await act(async () => fallbackBtn?.props.onPress());
+    expect(openURL).not.toHaveBeenCalled();
+    expect(onOpenModelSettings).toHaveBeenCalledOnce();
   });
 });

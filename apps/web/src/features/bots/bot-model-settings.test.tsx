@@ -24,11 +24,17 @@ const updateSlots = vi.fn();
 const detect = vi.fn();
 const signInMutate = vi.fn();
 const openTerminal = vi.fn();
-let overview: ModelAccessOverviewResponse;
+const overviewRefetch = vi.fn();
+let overview: ModelAccessOverviewResponse | undefined;
+let overviewError = false;
 
 vi.mock("./model-access-api.ts", () => ({
   ModelAccessRequestError: class extends Error {},
-  useModelAccessOverview: () => ({ data: overview, isError: false, refetch: vi.fn() }),
+  useModelAccessOverview: () => ({
+    data: overview,
+    isError: overviewError,
+    refetch: overviewRefetch,
+  }),
   useCredentialBalance: () => ({ data: undefined, isPending: false }),
   useModelAccessMutations: () => ({
     detectClis: { mutate: detect, isPending: false },
@@ -103,6 +109,8 @@ beforeEach(() => {
   detect.mockReset();
   signInMutate.mockReset();
   openTerminal.mockReset();
+  overviewRefetch.mockReset();
+  overviewError = false;
 });
 
 describe("Bot settings, Bot model section (ADR-0070, decision 0132)", () => {
@@ -520,5 +528,44 @@ describe("Bot settings, Bot model section (ADR-0070, decision 0132)", () => {
     ).toBe("true");
     expect(within(group).getByText("API key ••••99aa · verified Dec 12")).toBeTruthy();
     expect(within(group).queryByRole("button", { name: /^Model/ })).toBeNull();
+  });
+
+  test("offers a Try again retry control when the overview query fails and supports replacing rejected custom endpoints", () => {
+    overview = undefined;
+    overviewError = true;
+    const { rerender } = render(
+      <BotModelSettingsSection
+        environmentId="env_local"
+        botId="bot_1"
+        computerLabel="this computer"
+      />,
+    );
+
+    expect(screen.getByText("Could not load the Bot model.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(overviewRefetch).toHaveBeenCalledTimes(1);
+
+    overviewError = false;
+    overview = overviewWith({
+      credentials: [
+        sampleCredential({
+          id: "cred-custom-bad",
+          provider: "custom",
+          mode: "custom_https",
+          baseUrl: "https://llm.example.com/v1",
+          keyLast4: "99aa",
+          status: "invalid_key",
+        }),
+      ],
+    });
+    rerender(
+      <BotModelSettingsSection
+        environmentId="env_local"
+        botId="bot_1"
+        computerLabel="this computer"
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Replace key" }));
+    expect(screen.getByRole("heading", { name: "Replace llm.example.com key" })).toBeTruthy();
   });
 });

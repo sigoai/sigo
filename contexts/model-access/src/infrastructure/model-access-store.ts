@@ -28,6 +28,26 @@ import {
 } from "../contract.ts";
 import { openEnvelope, sealEnvelope } from "./envelope-crypto.ts";
 
+const SQLITE_CONSTRAINT_UNIQUE = 2067;
+
+/** Raised when saving a listed-provider credential collides with the per-environment unique index. */
+export class ProviderCredentialConflictError extends Error {
+  readonly provider: ByokProviderId;
+
+  constructor(provider: ByokProviderId) {
+    super(`A credential for "${provider}" already exists on this environment.`);
+    this.name = "ProviderCredentialConflictError";
+    this.provider = provider;
+  }
+}
+
+function isSqliteUniqueConstraintError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const code = Reflect.get(error, "code");
+  const errcode = Reflect.get(error, "errcode");
+  return code === "ERR_SQLITE_ERROR" && errcode === SQLITE_CONSTRAINT_UNIQUE;
+}
+
 const credentialRowSchema = z.object({
   id: z.string(),
   environment_id: z.string(),
@@ -367,8 +387,9 @@ export function createModelAccessStore(
       const checkedAt = input.checkedAt !== undefined ? input.checkedAt : input.now;
       const encrypted = sealEnvelope(input.apiKey, masterKey, credentialAad(environmentId, id));
 
-      exec.run(
-        `INSERT INTO model_credentials (
+      try {
+        exec.run(
+          `INSERT INTO model_credentials (
           id, environment_id, provider, mode, base_url,
           key_last4, status, checked_at, region, protocol,
           encrypted_key_json, created_at, updated_at
@@ -384,20 +405,26 @@ export function createModelAccessStore(
           protocol = excluded.protocol,
           encrypted_key_json = excluded.encrypted_key_json,
           updated_at = excluded.updated_at`,
-        id,
-        environmentId,
-        input.provider,
-        input.mode,
-        input.baseUrl ?? null,
-        keyLast4,
-        status,
-        checkedAt,
-        input.region ?? null,
-        input.protocol ?? null,
-        encrypted,
-        createdAt,
-        input.now,
-      );
+          id,
+          environmentId,
+          input.provider,
+          input.mode,
+          input.baseUrl ?? null,
+          keyLast4,
+          status,
+          checkedAt,
+          input.region ?? null,
+          input.protocol ?? null,
+          encrypted,
+          createdAt,
+          input.now,
+        );
+      } catch (error: unknown) {
+        if (isSqliteUniqueConstraintError(error)) {
+          throw new ProviderCredentialConflictError(input.provider);
+        }
+        throw error;
+      }
       const row = exec.get("SELECT * FROM model_credentials WHERE id = ?", id);
       if (!row) throw new Error(`Failed to persist model credential "${id}".`);
       return mapCredentialRow(row);

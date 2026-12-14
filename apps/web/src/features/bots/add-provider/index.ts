@@ -19,4 +19,3 @@ export {
   type ProviderMarkIconProps,
   type ProviderMarkTileProps,
 } from "./provider-marks.tsx";
-export { AddProviderReplaceStep, type AddProviderReplaceStepProps } from "./replace-step.tsx";

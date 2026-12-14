@@ -11,6 +11,7 @@ import {
   buildManageCredentialFacts,
   buildReplacementModelOptions,
   customEndpointModelCountLabel,
+  describeBotModelCredentialStatus,
   formatBotNameListAnd,
   formatCredentialStatusLine,
   formatRelativeCheckTime,
@@ -656,5 +657,97 @@ describe("Add provider manage, replace, and disconnect headless flow (SIGO-805)"
       "Anthropic key",
       "OpenRouter key",
     ]);
+  });
+
+  it("supports managing, replacing, and disconnecting custom endpoints and formats their facts and status", () => {
+    const customCred: ModelCredentialSummary = {
+      id: "cred_custom_1",
+      environmentId: "env_local",
+      provider: "custom",
+      mode: "custom_https",
+      baseUrl: "https://llm.internal.example.com/v1",
+      keyLast4: "",
+      status: "ok",
+      checkedAt: 1_750_000_000_000,
+      protocol: "anthropic-messages",
+      createdAt: 1_750_000_000_000,
+      updatedAt: 1_750_000_000_000,
+    };
+
+    let state = addProviderFlowReducer(createInitialAddProviderState(), {
+      type: "open_manage",
+      providerId: "custom",
+      credentialId: customCred.id,
+    });
+    expect(state.step).toBe("manage");
+    expect(state.providerId).toBe("custom");
+    expect(state.credentialId).toBe(customCred.id);
+    expect(addProviderStepTitle("manage", "custom", "connect", "llm.internal.example.com")).toBe(
+      "llm.internal.example.com",
+    );
+
+    state = addProviderFlowReducer(state, {
+      type: "open_replace",
+      providerId: "custom",
+      credentialId: customCred.id,
+    });
+    expect(state.step).toBe("replace");
+    expect(state.mode).toBe("replace");
+    expect(addProviderStepTitle("replace", "custom", "replace", "llm.internal.example.com")).toBe(
+      "Replace llm.internal.example.com key",
+    );
+
+    // Custom endpoints do not flag another provider's key prefix as mismatched.
+    state = addProviderFlowReducer(state, {
+      type: "set_api_key",
+      apiKey: "sk-ant-custom-gw-1234",
+    });
+    expect(state.detectedOtherProvider).toBeNull();
+    expect(canSubmitAddProviderKey(state)).toBe(true);
+
+    state = addProviderFlowReducer(state, {
+      type: "open_disconnect",
+      providerId: "custom",
+      credentialId: customCred.id,
+    });
+    expect(state.step).toBe("disconnect");
+    expect(
+      addProviderStepTitle("disconnect", "custom", "connect", "llm.internal.example.com"),
+    ).toBe("Disconnect llm.internal.example.com?");
+
+    const facts = buildManageCredentialFacts({
+      credential: customCred,
+      computerName: "leendeMacBook-Pro",
+      usedByBotNames: ["Iris"],
+      now: 1_750_000_120_000,
+    });
+    expect(facts).toEqual([
+      { label: "Status", value: "Working · checked 2 min ago", dotTone: "done" },
+      { label: "API key", value: "Optional / None", mono: true },
+      { label: "Saved on", value: "leendeMacBook-Pro · encrypted" },
+      { label: "Sent only to", value: "https://llm.internal.example.com/v1" },
+      { label: "Protocol", value: "Anthropic API" },
+      { label: "Used by", value: "Iris" },
+    ]);
+
+    expect(describeBotModelCredentialStatus(CONNECTED_ANTHROPIC)).toEqual({
+      kind: "ok",
+      tone: "done",
+      text: "API key ••••4f2a · verified Jun 15",
+    });
+    expect(
+      describeBotModelCredentialStatus({ ...CONNECTED_ANTHROPIC, status: "out_of_credit" }),
+    ).toEqual({
+      kind: "out_of_credit",
+      tone: "attention",
+      text: "Out of credit · ••••4f2a",
+    });
+    expect(
+      describeBotModelCredentialStatus({ ...CONNECTED_ANTHROPIC, status: "invalid_key" }),
+    ).toEqual({
+      kind: "invalid_key",
+      tone: "danger",
+      text: "Key rejected · ••••4f2a",
+    });
   });
 });

@@ -97,21 +97,25 @@ function renderAddProviderState(
         botName="Iris"
         codingPlans={DEFAULT_PLANS}
         credentials={credentials}
-        usedByBotNames={["Iris", "Atlas"]}
-        replacementOptions={DISCONNECT_REPLACEMENTS}
-        now={MANAGE_NOW}
-        onBack={noop}
-        onClose={noop}
-        onSelectRow={noop}
-        onApiKeyChange={noop}
-        onPasteClick={noop}
-        onClearClick={noop}
-        onSwitchProvider={noop}
-        onOpenModelPicker={noop}
-        onSelectModel={noop}
-        onSubmit={noop}
-        onChangeConnectedModel={noop}
-        onDone={noop}
+        manage={{
+          usedByBotNames: ["Iris", "Atlas"],
+          replacementOptions: DISCONNECT_REPLACEMENTS,
+          now: MANAGE_NOW,
+        }}
+        actions={{
+          onBack: noop,
+          onClose: noop,
+          onSelectRow: noop,
+          onApiKeyChange: noop,
+          onPasteClick: noop,
+          onClearClick: noop,
+          onSwitchProvider: noop,
+          onOpenModelPicker: noop,
+          onSelectModel: noop,
+          onSubmit: noop,
+          onChangeConnectedModel: noop,
+          onDone: noop,
+        }}
       />
     </View>
   );

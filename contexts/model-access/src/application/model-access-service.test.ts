@@ -1487,4 +1487,62 @@ describe("Custom endpoint discovery, tool verification, and multi-endpoint stora
       fixture.close();
     }
   });
+
+  it("preserves model_unavailable when rechecking a custom endpoint whose model was removed", async () => {
+    let modelRemoved = false;
+    const fixture = createCustomFixture({
+      fetchFn: async () => {
+        if (modelRemoved) {
+          return Response.json(
+            {
+              error: {
+                code: "model_not_found",
+                message: "The model `retired-model` does not exist",
+              },
+            },
+            { status: 404 },
+          );
+        }
+        return Response.json({
+          id: "chatcmpl_probe_ok",
+          choices: [
+            {
+              index: 0,
+              finish_reason: "tool_calls",
+              message: {
+                role: "assistant",
+                tool_calls: [
+                  {
+                    id: "call_1",
+                    type: "function",
+                    function: { name: "sigo_probe_echo", arguments: '{"ok":true}' },
+                  },
+                ],
+              },
+            },
+          ],
+        });
+      },
+    });
+
+    try {
+      const connected = await fixture.service.connectCustomEndpoint({
+        baseUrl: "https://gateway.example.com/v1",
+        protocol: "openai-completions",
+        apiKey: "sk-gw-key-1111",
+        modelId: "retired-model",
+        botId: "bot-custom-recheck",
+      });
+      modelRemoved = true;
+
+      const rechecked = await fixture.service.recheckCredential({
+        credentialId: connected.credential.id,
+      });
+      expect(rechecked.ok).toBe(false);
+      expect(rechecked.errorCode).toBe("model_unavailable");
+      expect(rechecked.credential.status).toBe("ok");
+    } finally {
+      fixture.close();
+    }
+  });
 });

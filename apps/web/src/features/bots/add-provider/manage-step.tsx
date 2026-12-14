@@ -1,5 +1,6 @@
 import {
   findCuratedModel,
+  getCredentialDisplayName,
   getModelProvider,
   type CredentialBalanceResult,
   type ModelCredentialSummary,
@@ -58,15 +59,21 @@ export function AddProviderManageStep({
   });
 
   const recommendedModelId = getModelProvider(credential.provider).recommendedModel;
+  const customDisplayName =
+    credential.provider === "custom" ? getCredentialDisplayName(credential) : undefined;
   const errorPresentation =
-    recheckErrorCode !== null && credential.provider !== "custom"
+    recheckErrorCode !== null
       ? getProviderProbeErrorPresentation({
           errorCode: recheckErrorCode,
           providerId: credential.provider,
           modelDisplayName:
-            findCuratedModel(credential.provider, recommendedModelId)?.displayName ??
-            recommendedModelId,
+            credential.provider === "custom"
+              ? "this model"
+              : (findCuratedModel(credential.provider, recommendedModelId)?.displayName ??
+                recommendedModelId),
           computerName,
+          customDisplayName,
+          customBaseUrl: credential.baseUrl,
         })
       : null;
 

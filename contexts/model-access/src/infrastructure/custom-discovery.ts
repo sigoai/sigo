@@ -10,10 +10,15 @@ import {
   buildProviderProbeError,
   classifyProviderProbeHttpError,
 } from "../domain/provider-probe-errors.ts";
-import { PROVIDER_PROBE_TIMEOUT_MS } from "./provider-probe.ts";
+import {
+  ANTHROPIC_API_VERSION,
+  PROVIDER_PROBE_TIMEOUT_MS,
+  buildProbeBody,
+  buildProbeEndpointUrl,
+  hasToolCallResponse,
+  readResponseBodySafely,
+} from "./probe-http.ts";
 
-const PROBE_TOOL_NAME = "sigo_probe_echo";
-const ANTHROPIC_API_VERSION = "2023-06-01";
 const DISCOVERY_TIMEOUT_MS = 15_000;
 
 export interface CustomModelsDiscoveryOptions {
@@ -34,7 +39,7 @@ export type CustomModelsDiscoveryResult =
     }
   | {
       readonly ok: false;
-      readonly errorCode: string;
+      readonly errorCode: ProviderProbeErrorCode;
       readonly error: NormalizedModelError;
     };
 
@@ -58,7 +63,7 @@ export type CustomEndpointProbeResult =
     }
   | {
       readonly ok: false;
-      readonly errorCode: string;
+      readonly errorCode: ProviderProbeErrorCode;
       readonly error: NormalizedModelError;
     };
 
@@ -70,39 +75,6 @@ const modelsListItemSchema = z.object({
 const modelsListPayloadSchema = z.object({
   data: z.array(modelsListItemSchema).optional(),
   models: z.array(modelsListItemSchema).optional(),
-});
-
-const anthropicToolResponseSchema = z.object({
-  content: z.array(
-    z.object({
-      type: z.string(),
-      name: z.string().optional(),
-    }),
-  ),
-  stop_reason: z.string().nullable().optional(),
-});
-
-const openAiToolResponseSchema = z.object({
-  choices: z
-    .array(
-      z.object({
-        finish_reason: z.string().nullable().optional(),
-        message: z.object({
-          tool_calls: z
-            .array(
-              z.object({
-                function: z
-                  .object({
-                    name: z.string().min(1),
-                  })
-                  .optional(),
-              }),
-            )
-            .optional(),
-        }),
-      }),
-    )
-    .min(1),
 });
 
 function buildCustomModelsUrl(normalizedUrl: string, protocol: ModelProviderProtocol): string {
@@ -120,16 +92,6 @@ function buildCustomModelsUrl(normalizedUrl: string, protocol: ModelProviderProt
     return `${trimmed.slice(0, -"/chat/completions".length)}/models`;
   }
   return `${trimmed}/models`;
-}
-
-function buildCustomProbeUrl(normalizedUrl: string, protocol: ModelProviderProtocol): string {
-  const trimmed = normalizedUrl.replace(/\/+$/, "");
-  if (protocol === "anthropic-messages") {
-    if (trimmed.endsWith("/v1/messages")) return trimmed;
-    if (trimmed.endsWith("/v1")) return `${trimmed}/messages`;
-    return `${trimmed}/v1/messages`;
-  }
-  return trimmed.endsWith("/chat/completions") ? trimmed : `${trimmed}/chat/completions`;
 }
 
 function buildAuthHeaders(
@@ -151,16 +113,6 @@ function buildAuthHeaders(
     headers.Authorization = `Bearer ${trimmedKey}`;
   }
   return headers;
-}
-
-async function readResponseBodySafely(response: Response): Promise<unknown> {
-  const text = await response.text().catch(() => "");
-  if (!text) return undefined;
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    return text;
-  }
 }
 
 function redirectRejectedError(httpStatus: number): NormalizedModelError {
@@ -189,72 +141,6 @@ function extractModelIds(payload: unknown): readonly string[] {
   return models;
 }
 
-function hasToolCallResponse(
-  body: unknown,
-  protocol: ModelProviderProtocol,
-): "ok" | "tool_unsupported" | "malformed" {
-  if (protocol === "anthropic-messages") {
-    const parsed = anthropicToolResponseSchema.safeParse(body);
-    if (!parsed.success) return "malformed";
-    const hasToolBlock = parsed.data.content.some((block) => block.type === "tool_use");
-    if (hasToolBlock || parsed.data.stop_reason === "tool_use") return "ok";
-    return "tool_unsupported";
-  }
-
-  const parsed = openAiToolResponseSchema.safeParse(body);
-  if (!parsed.success) return "malformed";
-  const choice = parsed.data.choices[0];
-  if (!choice) return "malformed";
-  const toolCalls = choice.message.tool_calls;
-  if ((toolCalls && toolCalls.length > 0) || choice.finish_reason === "tool_calls") {
-    return "ok";
-  }
-  return "tool_unsupported";
-}
-
-function buildProbePayload(protocol: ModelProviderProtocol, modelId: string): string {
-  if (protocol === "anthropic-messages") {
-    return JSON.stringify({
-      model: modelId,
-      max_tokens: 64,
-      messages: [{ role: "user", content: "ping" }],
-      tools: [
-        {
-          name: PROBE_TOOL_NAME,
-          description: "Connectivity and tool-call capability probe.",
-          input_schema: {
-            type: "object",
-            properties: { ok: { type: "boolean" } },
-            additionalProperties: false,
-          },
-        },
-      ],
-      tool_choice: { type: "tool", name: PROBE_TOOL_NAME },
-    });
-  }
-
-  return JSON.stringify({
-    model: modelId,
-    max_tokens: 64,
-    messages: [{ role: "user", content: "ping" }],
-    tools: [
-      {
-        type: "function",
-        function: {
-          name: PROBE_TOOL_NAME,
-          description: "Connectivity and tool-call capability probe.",
-          parameters: {
-            type: "object",
-            properties: { ok: { type: "boolean" } },
-            additionalProperties: false,
-          },
-        },
-      },
-    ],
-    tool_choice: { type: "function", function: { name: PROBE_TOOL_NAME } },
-  });
-}
-
 /**
  * Fetch live `/models` from an SSRF-validated custom OpenAI- or Anthropic-compatible HTTPS endpoint.
  * API key is optional; redirects are rejected; raw upstream error bodies are never forwarded.
@@ -269,7 +155,7 @@ export async function discoverCustomEndpointModels(
     }),
   });
   if (!validated.ok) {
-    return { ok: false, errorCode: validated.error.code, error: validated.error };
+    return { ok: false, errorCode: "network_error", error: validated.error };
   }
 
   const fetchFn = options.fetchFn ?? globalThis.fetch;
@@ -286,6 +172,7 @@ export async function discoverCustomEndpointModels(
       headers,
     });
   } catch {
+    // Transport and timeout failures during optional model listing normalize to `network_error`.
     return {
       ok: false,
       errorCode: "network_error",
@@ -295,7 +182,7 @@ export async function discoverCustomEndpointModels(
 
   if (response.redirected || (response.status >= 300 && response.status < 400)) {
     const error = redirectRejectedError(response.status);
-    return { ok: false, errorCode: error.code, error };
+    return { ok: false, errorCode: "network_error", error };
   }
 
   if (!response.ok) {
@@ -336,14 +223,18 @@ export async function probeCustomEndpoint(
     }),
   });
   if (!validated.ok) {
-    return { ok: false, errorCode: validated.error.code, error: validated.error };
+    return { ok: false, errorCode: "network_error", error: validated.error };
   }
 
   const fetchFn = options.fetchFn ?? globalThis.fetch;
   const timeoutMs = options.timeoutMs ?? PROVIDER_PROBE_TIMEOUT_MS;
-  const url = buildCustomProbeUrl(validated.normalizedUrl, options.protocol);
+  const url = buildProbeEndpointUrl(validated.normalizedUrl, options.protocol);
   const headers = buildAuthHeaders(options.protocol, options.apiKey, true);
-  const body = buildProbePayload(options.protocol, options.modelId);
+  const body = buildProbeBody({
+    protocol: options.protocol,
+    modelId: options.modelId,
+    maxTokens: 64,
+  });
 
   let response: Response;
   try {
@@ -355,6 +246,7 @@ export async function probeCustomEndpoint(
       body,
     });
   } catch {
+    // Transport and timeout failures normalize to `network_error` without leaking internal socket details.
     return {
       ok: false,
       errorCode: "network_error",
@@ -364,7 +256,7 @@ export async function probeCustomEndpoint(
 
   if (response.redirected || (response.status >= 300 && response.status < 400)) {
     const error = redirectRejectedError(response.status);
-    return { ok: false, errorCode: error.code, error };
+    return { ok: false, errorCode: "network_error", error };
   }
 
   if (!response.ok) {

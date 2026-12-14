@@ -167,6 +167,7 @@ export async function fetchCredentialBalance(
       },
     });
   } catch {
+    // Optional balance probe failures degrade cleanly to `unavailable` without disrupting management UI.
     return {
       credentialId: options.credentialId,
       provider: options.provider,
@@ -186,6 +187,7 @@ export async function fetchCredentialBalance(
   try {
     body = (await response.json()) as unknown;
   } catch {
+    // Non-JSON balance responses degrade cleanly to `unavailable`.
     return {
       credentialId: options.credentialId,
       provider: options.provider,

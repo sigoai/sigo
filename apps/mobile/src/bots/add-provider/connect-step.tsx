@@ -1,7 +1,7 @@
 import {
   findCuratedModel,
   getModelProvider,
-  type ListedModelProviderId,
+  type ByokProviderId,
 } from "@sigo/model-access/contract";
 import {
   addProviderFlowCopy,
@@ -18,8 +18,10 @@ import { ProviderMarkTile } from "./provider-marks.tsx";
 
 export interface AddProviderConnectStepProps {
   readonly state: AddProviderFlowState;
-  readonly providerId: ListedModelProviderId;
+  readonly providerId: ByokProviderId;
   readonly computerName: string;
+  readonly customDisplayName?: string | undefined;
+  readonly customBaseUrl?: string | undefined;
   readonly currentKeyLast4?: string | undefined;
   readonly onApiKeyChange: (apiKey: string) => void;
   readonly onPasteClick: () => void;
@@ -38,6 +40,8 @@ export function AddProviderConnectStep({
   state,
   providerId,
   computerName,
+  customDisplayName,
+  customBaseUrl,
   currentKeyLast4,
   onApiKeyChange,
   onPasteClick,
@@ -50,13 +54,18 @@ export function AddProviderConnectStep({
   const colors = useThemeColors();
   const provider = getModelProvider(providerId);
   const activeModelId = state.selectedModelId ?? provider.recommendedModel;
-  const activeModel = findCuratedModel(providerId, activeModelId) ?? provider.models[0];
+  const activeModel =
+    providerId === "custom"
+      ? undefined
+      : (findCuratedModel(providerId, activeModelId) ?? provider.models[0]);
   const modelDisplayName = activeModel?.displayName ?? activeModelId;
   const copy = addProviderFlowCopy({
     providerId,
     computerName,
     modelId: activeModelId,
     modelDisplayName,
+    customDisplayName,
+    customBaseUrl,
   });
 
   const isReplace = state.mode === "replace" || state.step === "replace";
@@ -84,6 +93,8 @@ export function AddProviderConnectStep({
           providerId,
           modelDisplayName,
           computerName,
+          customDisplayName,
+          customBaseUrl,
         })
       : null;
 
@@ -107,7 +118,15 @@ export function AddProviderConnectStep({
   return (
     <View testID="add-provider-connect" className="flex-1 gap-3.5">
       <View className="items-center gap-2.5 py-1">
-        <ProviderMarkTile markId={providerId} label={provider.displayName} size="lg" />
+        <ProviderMarkTile
+          markId={providerId}
+          label={
+            providerId === "custom"
+              ? (customDisplayName ?? provider.displayName)
+              : provider.displayName
+          }
+          size="lg"
+        />
         <Text className="px-2 text-center text-body text-fg-muted">
           {isReplace ? copy.replaceLead : copy.connectLead}
         </Text>

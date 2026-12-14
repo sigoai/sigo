@@ -934,4 +934,118 @@ describe("mobile AddProviderSheet manage, replace, disconnect, and custom steps 
     });
     expect(allTexts(root)).toContain("llm.internal.example.com connected");
   });
+
+  it("manages, replaces key on, and disconnects a connected custom endpoint", async () => {
+    const customCred = {
+      id: "cred_custom_1",
+      environmentId: "env_local",
+      provider: "custom" as const,
+      mode: "custom_https" as const,
+      baseUrl: "https://llm.internal.example.com/v1",
+      keyLast4: "",
+      status: "ok" as const,
+      checkedAt: Date.now() - 60_000,
+      protocol: "anthropic-messages" as const,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    nextReplaceResult = {
+      ok: true,
+      response: { credential: { ...customCred, keyLast4: "4321" } },
+    };
+    nextDisconnectResult = {
+      ok: true,
+      response: { deleted: true, credentialId: customCred.id, updatedBotIds: ["bot_iris"] },
+    };
+    const client = createTestQueryClient();
+    const root = createRoot();
+    await act(async () => {
+      root.render(
+        createElement(
+          QueryClientProvider,
+          { client },
+          createElement(AddProviderSheet, {
+            controller: mockController(),
+            service: new URL("https://sigo.example"),
+            environmentId: "env_local",
+            computerName: "leendeMacBook-Pro",
+            codingPlans: CODING_PLANS,
+            credentials: [customCred],
+            bots: [{ id: "bot_iris", name: "Iris" }],
+            botModels: [
+              {
+                botId: "bot_iris",
+                brain: {
+                  mode: "custom_https",
+                  provider: "custom",
+                  modelId: "llama3.3:70b",
+                  credentialId: customCred.id,
+                },
+                routineCheap: {
+                  mode: "custom_https",
+                  provider: "custom",
+                  modelId: "llama3.3:70b",
+                  credentialId: customCred.id,
+                },
+                updatedAt: 1,
+              },
+            ],
+            initialStep: "manage",
+            initialProviderId: "custom",
+            initialCredentialId: customCred.id,
+          }),
+        ),
+      );
+    });
+    await flush();
+
+    const manageTexts = allTexts(root);
+    expect(manageTexts).toContain("llm.internal.example.com");
+    expect(manageTexts).toContain("https://llm.internal.example.com/v1");
+    expect(manageTexts).toContain("Anthropic API");
+    expect(manageTexts).toContain("Optional / None");
+
+    // Replace key flow on custom endpoint.
+    await act(async () => {
+      root.container
+        .queryAll((node) => node.props.testID === "add-provider-replace-trigger")[0]
+        ?.props.onPress();
+    });
+    await act(async () => {
+      root.container
+        .queryAll((node) => node.props.testID === "add-provider-key-input")[0]
+        ?.props.onChangeText("sk-custom-rotated-4321");
+    });
+    await act(async () => {
+      root.container
+        .queryAll((node) => node.props.testID === "add-provider-submit")[0]
+        ?.props.onPress();
+    });
+    await flush();
+
+    expect(postRequests.find((r) => r.path === "/api/models/credentials/replace")?.body).toEqual({
+      credentialId: "cred_custom_1",
+      apiKey: "sk-custom-rotated-4321",
+    });
+
+    // Disconnect flow on custom endpoint.
+    await act(async () => {
+      root.container
+        .queryAll((node) => node.props.testID === "add-provider-disconnect-trigger")[0]
+        ?.props.onPress();
+    });
+    expect(allTexts(root)).toContain("Disconnect llm.internal.example.com?");
+    await act(async () => {
+      root.container
+        .queryAll((node) => node.props.testID === "add-provider-disconnect-confirm")[0]
+        ?.props.onPress();
+    });
+    await flush();
+
+    expect(
+      postRequests.find((r) => r.path === "/api/models/credentials/disconnect")?.body,
+    ).toMatchObject({
+      credentialId: "cred_custom_1",
+    });
+  });
 });

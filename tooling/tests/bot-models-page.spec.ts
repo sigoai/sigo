@@ -46,6 +46,7 @@ test.describe("Settings > Models: manage, replace key, check again, and disconne
         root,
         coreSocket: core.socketPath,
         env: {
+          SIGO_TEST_MODE: "1",
           SIGO_MODEL_PROVIDER_BASE_URLS: JSON.stringify({ anthropic: fakeAnthropic.baseUrl }),
         },
       });

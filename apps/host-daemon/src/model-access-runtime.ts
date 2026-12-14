@@ -12,6 +12,8 @@ import {
   type QuotaWindowState,
 } from "@sigo/model-access/contract";
 import {
+  ModelAccessError,
+  buildProviderProbeError,
   classifyRuntimeCredentialFailure,
   isCredentialProviderId,
   isQuotaExhaustionMessage,
@@ -216,18 +218,33 @@ export function recoverCredentialFromTurnSuccess(
 }
 
 /**
- * Compatibility wrapper for updating a credential's status on turn failure.
+ * Re-probe a migrated `unverified` credential on first use or an `out_of_credit` credential
+ * before a Bot or Routine turn executes (ADR-0070):
+ * - Migrated `unverified` keys run the 1-token dummy-tool probe (including Kimi region detection)
+ *   and transition to `ok`, `invalid_key`, or `out_of_credit`, failing cleanly if tool calling or
+ *   the model is unsupported.
+ * - `out_of_credit` keys re-check once so topped-up accounts automatically recover to `ok` and
+ *   proceed on the next Bot or Routine run.
  */
-export function markRejectedCredential(
+export async function prepareCredentialForTurn(
   modelAccess: ModelAccessService,
-  failure: {
-    readonly botId: string;
-    readonly modelSlot?: "brain" | "routineCheap" | undefined;
-    readonly detail?: string | undefined;
-    readonly error?: unknown;
-  },
-): void {
-  updateCredentialStatusFromTurnFailure(modelAccess, failure);
+  botId: string,
+  modelSlot: "brain" | "routineCheap" = "brain",
+): Promise<void> {
+  const credential = findCredentialForSlot(modelAccess, botId, modelSlot);
+  if (!credential) return;
+  if (credential.status !== "unverified" && credential.status !== "out_of_credit") return;
+
+  const result = await modelAccess.recheckCredential({ credentialId: credential.id });
+  if (
+    credential.status === "unverified" &&
+    !result.ok &&
+    result.errorCode !== undefined &&
+    result.errorCode !== "invalid_key" &&
+    result.errorCode !== "out_of_credit"
+  ) {
+    throw new ModelAccessError(buildProviderProbeError(result.errorCode, credential.mode));
+  }
 }
 
 /**
