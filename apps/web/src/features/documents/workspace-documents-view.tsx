@@ -23,6 +23,7 @@ import {
   useOptionalWorkspaceTasksSession,
   useWorkspaceTasksSession,
 } from "../tasks/index.ts";
+import { DocumentBacklinks } from "./document-backlinks.tsx";
 import { trackPendingDocumentCreate } from "./document-create-tracker.ts";
 import { DocumentEditor } from "./document-editor.tsx";
 import { DocumentEmptyState } from "./document-empty-state.tsx";
@@ -410,6 +411,9 @@ function WorkspaceDocumentsLoaded({
           canRestoreDeleted={canRestoreSelected}
           onRestoreDeleted={handleRestoreDocument}
           onPendingChangesChange={setCollabPendingCount}
+          afterBodySlot={
+            !isSelectedDeleted ? <DocumentBacklinks documentId={selectedDocument.id} /> : undefined
+          }
         />
       ) : (
         <section aria-label="Document editor" className="flex min-w-0 flex-1 flex-col" />

@@ -60,6 +60,7 @@ export {
   type WorkspaceChangeInput,
   type WorkspaceContentModule,
   type WorkspaceEntityBodyAdapter,
+  type WorkspaceEntityBodyMentionReference,
   type WorkspaceEntityBodySnapshotInput,
   type WorkspaceEntityBodyState,
   type WorkspaceEntityLifecycleEvent,
@@ -308,18 +309,25 @@ export class WorkspaceStoreKernel {
     const adapter = this.bodyAdapters.get(input.entityType);
     if (!adapter) return false;
     const hookCtx = this.createHookContext(this.now());
+    const normalizedInput: WorkspaceEntityBodySnapshotInput & { readonly entityType: string } = {
+      entityType: input.entityType,
+      entityId: input.entityId,
+      bodyKind: input.bodyKind,
+      markdown: input.markdown,
+      ...(input.title !== undefined && { title: input.title }),
+      ...(input.plainText !== undefined && { plainText: input.plainText }),
+      ...(input.blockCount !== undefined && { blockCount: input.blockCount }),
+      ...(input.wordCount !== undefined && { wordCount: input.wordCount }),
+      ...(input.lastEditedBy !== undefined && { lastEditedBy: input.lastEditedBy }),
+      ...(input.lastEditedAt !== undefined && { lastEditedAt: input.lastEditedAt }),
+      ...(input.attachmentIds !== undefined && { attachmentIds: input.attachmentIds }),
+      ...(input.mentions !== undefined && { mentions: input.mentions }),
+    };
     await hookCtx.runSystemTransaction((txCtx) => {
-      adapter.applyBodyMarkdownSnapshot(txCtx, {
-        entityId: input.entityId,
-        bodyKind: input.bodyKind,
-        markdown: input.markdown,
-        ...(input.title !== undefined && { title: input.title }),
-        ...(input.plainText !== undefined && { plainText: input.plainText }),
-        ...(input.blockCount !== undefined && { blockCount: input.blockCount }),
-        ...(input.wordCount !== undefined && { wordCount: input.wordCount }),
-        ...(input.lastEditedBy !== undefined && { lastEditedBy: input.lastEditedBy }),
-        ...(input.lastEditedAt !== undefined && { lastEditedAt: input.lastEditedAt }),
-      });
+      adapter.applyBodyMarkdownSnapshot(txCtx, normalizedInput);
+      for (const mod of this.modules) {
+        mod.onBodySettled?.(txCtx, normalizedInput);
+      }
     });
     return true;
   }

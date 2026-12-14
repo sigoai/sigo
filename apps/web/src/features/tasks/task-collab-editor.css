@@ -444,3 +444,70 @@
     transparent
   );
 }
+
+/* Inline mention chips (Member, Task, Document, Project) matching DeskWorkspaceDocuments (Decision 0077, ADR-0069) */
+.sigo-mention-chip-wrap {
+  display: inline;
+  vertical-align: baseline;
+}
+
+.sigo-mention-chip-member {
+  color: var(--accent);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.sigo-mention-chip-member.sigo-mention-chip-deleted {
+  color: var(--fg-subtle);
+  text-decoration: line-through;
+}
+
+.sigo-mention-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
+  margin: 0 1px;
+  border: 0;
+  border-radius: var(--radius-inner);
+  background: var(--fill-regular);
+  color: var(--fg);
+  font-family: inherit;
+  font-size: var(--text-body-sm);
+  line-height: 22px;
+  font-weight: 500;
+  white-space: nowrap;
+  vertical-align: baseline;
+  transition: background var(--duration-fast) var(--ease-standard);
+}
+
+button.sigo-mention-chip {
+  cursor: pointer;
+}
+
+button.sigo-mention-chip:hover {
+  background: var(--fill-hover);
+}
+
+button.sigo-mention-chip:focus-visible {
+  outline: 2px solid var(--line-focus);
+  outline-offset: 1px;
+}
+
+.sigo-mention-chip-meta {
+  font-weight: 400;
+  color: var(--fg-subtle);
+}
+
+.sigo-mention-chip.sigo-mention-chip-deleted {
+  background: var(--fill-faint);
+  color: var(--fg-subtle);
+  cursor: default;
+}
+
+.sigo-mention-chip-deleted-badge {
+  font-size: var(--text-caption);
+  font-weight: 500;
+  color: var(--fg-subtle);
+  text-decoration: none;
+}

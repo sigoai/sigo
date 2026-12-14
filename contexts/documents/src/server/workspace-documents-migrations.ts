@@ -176,5 +176,25 @@ export const DOCUMENTS_MIGRATIONS: NamespaceMigrationSet = {
         return "";
       },
     },
+    {
+      version: 6,
+      name: "create_document_backlinks",
+      sql: `
+        CREATE TABLE document_backlinks (
+          target_document_id TEXT NOT NULL,
+          source_type TEXT NOT NULL CHECK (source_type IN ('document', 'task', 'project')),
+          source_id TEXT NOT NULL,
+          excerpt TEXT NOT NULL,
+          updated_at INTEGER NOT NULL,
+          PRIMARY KEY (target_document_id, source_type, source_id)
+        );
+
+        CREATE INDEX document_backlinks_source_idx
+          ON document_backlinks (source_type, source_id);
+
+        CREATE INDEX document_backlinks_target_idx
+          ON document_backlinks (target_document_id, updated_at DESC);
+      `,
+    },
   ],
 };

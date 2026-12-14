@@ -18,6 +18,7 @@ export {
   createIndexedDbDocumentSearchPersistence,
   createWorkspaceDocumentSearchIndex,
   documentsCollectionDescriptor,
+  listDocumentBacklinks,
   searchWorkspaceDocuments,
   setDocumentProjectOptimistically,
   type CreateWorkspaceDocumentSearchIndexOptions,

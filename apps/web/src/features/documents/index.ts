@@ -78,3 +78,24 @@ export {
   type DocumentSlashItem,
   type DocumentSlashMenuProps,
 } from "./document-slash-menu.tsx";
+export {
+  CollabMentionNavigationProvider,
+  WorkspaceMentionNavigationProvider,
+  useOptionalCollabMentionNavigation,
+  type CollabMentionNavigation,
+} from "./collab-mention-context.tsx";
+export { DocumentBacklinks, type DocumentBacklinksProps } from "./document-backlinks.tsx";
+export {
+  MENTION_PICKER_GROUPS,
+  DocumentMentionMenu,
+  WorkspaceMentionPickerBridge,
+  applyMentionItem,
+  buildMentionPickerItems,
+  findActiveMentionCommand,
+  type ActiveMentionCommand,
+  type DocumentMentionMenuProps,
+  type EditorMentionHandle,
+  type MentionPickerGroup,
+  type MentionPickerItem,
+  type WorkspaceMentionPickerBridgeProps,
+} from "./document-mention-menu.tsx";

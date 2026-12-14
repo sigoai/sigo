@@ -208,6 +208,12 @@ export interface WorkspaceEntityBodyState {
   readonly seedTitle?: string | null | undefined;
 }
 
+export interface WorkspaceEntityBodyMentionReference {
+  readonly targetKind: "member" | "task" | "document" | "project";
+  readonly targetId: string;
+  readonly excerpt: string;
+}
+
 export interface WorkspaceEntityBodySnapshotInput {
   readonly entityId: string;
   readonly bodyKind: string;
@@ -219,6 +225,7 @@ export interface WorkspaceEntityBodySnapshotInput {
   readonly lastEditedBy?: string | null | undefined;
   readonly lastEditedAt?: number | null | undefined;
   readonly attachmentIds?: readonly string[] | undefined;
+  readonly mentions?: readonly WorkspaceEntityBodyMentionReference[] | undefined;
 }
 
 export interface WorkspaceEntityBodyAdapter {
@@ -239,6 +246,12 @@ export interface WorkspaceContentModule {
     | undefined;
   readonly queries?: Readonly<Record<string, WorkspaceQueryHandler>> | undefined;
   readonly bodyAdapters?: readonly WorkspaceEntityBodyAdapter[] | undefined;
+  readonly onBodySettled?:
+    | ((
+        ctx: WorkspaceSystemTxContext,
+        input: WorkspaceEntityBodySnapshotInput & { readonly entityType: string },
+      ) => void)
+    | undefined;
   readonly hooks?: WorkspaceLifecycleHooks | undefined;
   readonly onClearProjectReferences?:
     | ((ctx: WorkspaceSystemTxContext, projectId: string) => void)

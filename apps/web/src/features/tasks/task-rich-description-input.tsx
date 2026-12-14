@@ -9,6 +9,10 @@ import { EditorContent, useEditor } from "@tiptap/react";
 import { useEffect, useRef, useState } from "react";
 
 import { withCollabBlockViews } from "../documents/collab-block-views.tsx";
+import {
+  WorkspaceMentionPickerBridge,
+  type EditorMentionHandle,
+} from "../documents/document-mention-menu.tsx";
 import { uploadWorkspaceAttachment, validateAttachmentFile } from "./task-attachments.ts";
 import { TaskAttachmentUploadCard, type PendingAttachmentUpload } from "./task-collab-image.tsx";
 import {
@@ -51,6 +55,7 @@ export function TaskRichDescriptionInput({
   const containerRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const editorRef = useRef<Editor | null>(null);
+  const mentionHandleRef = useRef<EditorMentionHandle | null>(null);
   const lastEmittedRef = useRef(value);
   const uploadIdRef = useRef(1);
   const slashStateRef = useRef<{
@@ -118,6 +123,7 @@ export function TaskRichDescriptionInput({
   }
 
   function syncSlashMenu(editor: Editor) {
+    mentionHandleRef.current?.sync(editor);
     const found = findActiveSlashCommand(editor);
     if (!found) {
       setSlashCommand(null);
@@ -178,6 +184,9 @@ export function TaskRichDescriptionInput({
         "data-slot": label === "Brief" ? "new-project-brief-editor" : "new-task-description-editor",
       },
       handleKeyDown(_view, event) {
+        if (mentionHandleRef.current?.handleKeyDown(event, editorRef.current)) {
+          return true;
+        }
         const activeSlash = slashStateRef.current;
         if (!activeSlash) return false;
         const { items, selectedIndex, command } = activeSlash;
@@ -280,6 +289,13 @@ export function TaskRichDescriptionInput({
           }}
         />
       )}
+
+      <WorkspaceMentionPickerBridge
+        editor={editor}
+        containerRef={containerRef}
+        readOnly={false}
+        handleRef={mentionHandleRef}
+      />
 
       {canUpload && (
         <input

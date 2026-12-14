@@ -19,6 +19,7 @@ import {
   CODE_BLOCK_LANGUAGE_OPTIONS,
   createCollabCodeHighlightPlugin,
 } from "./collab-code-highlight.ts";
+import { MentionChipNodeView } from "./collab-mention-view.tsx";
 
 // Shared Web NodeViews and table controls for the complete ADR-0069 block set:
 // Toggle (collapsible even in read-only mode), Callout (5 GitHub alert variants),
@@ -324,6 +325,13 @@ export function withCollabBlockViews(
       return extensible.extend({
         addNodeView() {
           return ReactNodeViewRenderer(CodeBlockNodeView);
+        },
+      });
+    }
+    if (ext.name === "mentionChip" && extensible.extend) {
+      return extensible.extend({
+        addNodeView() {
+          return ReactNodeViewRenderer(MentionChipNodeView);
         },
       });
     }

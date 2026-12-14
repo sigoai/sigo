@@ -1,0 +1,177 @@
+import type { JSONContent } from "@tiptap/core";
+import { describe, expect, it } from "vitest";
+import * as Y from "yjs";
+
+import {
+  COLLAB_MENTION_KINDS,
+  deriveCollabBodyStats,
+  extractMentionReferences,
+  formatCollabMentionUrl,
+  markdownToProseMirrorJson,
+  markdownToYjsState,
+  parseCollabMentionUrl,
+  proseMirrorJsonToMarkdown,
+  yjsStateToMarkdown,
+} from "./schema.ts";
+
+function findMentionNodes(node: JSONContent): JSONContent[] {
+  const found: JSONContent[] = [];
+  if (node.type === "mentionChip") found.push(node);
+  if (Array.isArray(node.content)) {
+    for (const child of node.content) {
+      found.push(...findMentionNodes(child));
+    }
+  }
+  return found;
+}
+
+describe("mentionChip extension and canonical Sigo GFM round-trip", () => {
+  it("formats and parses canonical sigo:// mention URLs for all four kinds", () => {
+    expect(COLLAB_MENTION_KINDS).toEqual(["member", "task", "document", "project"]);
+    for (const kind of COLLAB_MENTION_KINDS) {
+      const id = `01941234-5678-7abc-8def-0123456789ab`;
+      const url = formatCollabMentionUrl(kind, id);
+      expect(url).toBe(`sigo://${kind}/${id}`);
+      expect(parseCollabMentionUrl(url)).toEqual({ kind, targetId: id });
+    }
+    expect(parseCollabMentionUrl("https://sigo.sh/docs")).toBeNull();
+    expect(parseCollabMentionUrl("sigo://unknown/123")).toBeNull();
+    expect(parseCollabMentionUrl("sigo://document/")).toBeNull();
+  });
+
+  it("round-trips all four mention chip kinds losslessly through GFM Markdown and Yjs", () => {
+    const markdown = [
+      "Owner: [@Mei](sigo://member/acc-1). Tracks [PAY-41 Safari pay button](sigo://task/task-41) in [Safari checkout](sigo://project/proj-9) and [Checkout runbook](sigo://document/doc-7).",
+      "",
+      "External [Sigo Docs](https://sigo.sh/docs) stay normal links.",
+    ].join("\n");
+
+    const parsed = markdownToProseMirrorJson(markdown);
+    const chips = findMentionNodes(parsed);
+    expect(chips).toHaveLength(4);
+    expect(chips.map((chip) => chip.attrs)).toEqual([
+      { kind: "member", targetId: "acc-1", label: "Mei" },
+      { kind: "task", targetId: "task-41", label: "PAY-41 Safari pay button" },
+      { kind: "project", targetId: "proj-9", label: "Safari checkout" },
+      { kind: "document", targetId: "doc-7", label: "Checkout runbook" },
+    ]);
+
+    const serialized = proseMirrorJsonToMarkdown(parsed);
+    expect(serialized).toBe(markdown);
+
+    const yjsState = markdownToYjsState(markdown);
+    expect(yjsStateToMarkdown(yjsState)).toBe(markdown);
+  });
+
+  it("supports mention chips inside headings, callouts, toggles, and inline-only table cells", () => {
+    const markdown = [
+      "## Review with [@Leen](sigo://member/acc-2)",
+      "",
+      "> [!NOTE]",
+      "> Follow [Checkout runbook](sigo://document/doc-1) before deploy.",
+      "",
+      "<details>",
+      "<summary>Details for [PAY-41 Safari pay button](sigo://task/task-41)</summary>",
+      "",
+      "Coordinate with [Safari checkout](sigo://project/proj-9).",
+      "",
+      "</details>",
+      "",
+      "| Area | Reference |",
+      "| --- | --- |",
+      "| Payments | [Refund policy](sigo://document/doc-2) |",
+    ].join("\n");
+
+    const parsed = markdownToProseMirrorJson(markdown);
+    const chips = findMentionNodes(parsed);
+    expect(chips.map((chip) => chip.attrs)).toEqual([
+      { kind: "member", targetId: "acc-2", label: "Leen" },
+      { kind: "document", targetId: "doc-1", label: "Checkout runbook" },
+      { kind: "task", targetId: "task-41", label: "PAY-41 Safari pay button" },
+      { kind: "project", targetId: "proj-9", label: "Safari checkout" },
+      { kind: "document", targetId: "doc-2", label: "Refund policy" },
+    ]);
+
+    const roundTripped = proseMirrorJsonToMarkdown(parsed);
+    const reparsed = markdownToProseMirrorJson(roundTripped);
+    expect(findMentionNodes(reparsed).map((chip) => chip.attrs)).toEqual(
+      chips.map((chip) => chip.attrs),
+    );
+  });
+
+  it("escapes and unescapes brackets in mention labels losslessly", () => {
+    const doc: JSONContent = {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [
+            { type: "text", text: "See " },
+            {
+              type: "mentionChip",
+              attrs: { kind: "document", targetId: "doc-brackets", label: "Spec [v2]" },
+            },
+            { type: "text", text: "." },
+          ],
+        },
+      ],
+    };
+    const markdown = proseMirrorJsonToMarkdown(doc);
+    expect(markdown).toBe("See [Spec \\[v2\\]](sigo://document/doc-brackets).");
+
+    const reparsed = markdownToProseMirrorJson(markdown);
+    expect(findMentionNodes(reparsed).map((chip) => chip.attrs)).toEqual([
+      { kind: "document", targetId: "doc-brackets", label: "Spec [v2]" },
+    ]);
+  });
+
+  it("extractMentionReferences returns deduplicated references with clean one-line excerpts from JSON, Y.Doc, and Markdown", () => {
+    const markdown = [
+      "Steps are in [Checkout runbook](sigo://document/doc-1). Roll back first if pay stops.",
+      "",
+      "Owner: [@Mei](sigo://member/acc-1). Also check [Checkout runbook](sigo://document/doc-1) again.",
+      "",
+      "| Step | Link |",
+      "| --- | --- |",
+      "| Postmortem | [Incident log](sigo://document/doc-2) |",
+    ].join("\n");
+
+    const fromMarkdown = extractMentionReferences(markdown);
+    expect(fromMarkdown).toEqual([
+      {
+        targetKind: "document",
+        targetId: "doc-1",
+        label: "Checkout runbook",
+        excerpt: "Steps are in Checkout runbook. Roll back first if pay stops.",
+      },
+      {
+        targetKind: "member",
+        targetId: "acc-1",
+        label: "Mei",
+        excerpt: "Owner: @Mei. Also check Checkout runbook again.",
+      },
+      {
+        targetKind: "document",
+        targetId: "doc-2",
+        label: "Incident log",
+        excerpt: "Incident log",
+      },
+    ]);
+
+    const json = markdownToProseMirrorJson(markdown);
+    expect(extractMentionReferences(json)).toEqual(fromMarkdown);
+
+    const state = markdownToYjsState(markdown);
+    const ydoc = new Y.Doc();
+    try {
+      Y.applyUpdate(ydoc, state);
+      expect(extractMentionReferences(ydoc)).toEqual(fromMarkdown);
+      const stats = deriveCollabBodyStats(ydoc, markdown);
+      expect(stats.plainText).toContain("Checkout runbook");
+      expect(stats.plainText).toContain("@Mei");
+      expect(stats.wordCount).toBeGreaterThan(10);
+    } finally {
+      ydoc.destroy();
+    }
+  });
+});

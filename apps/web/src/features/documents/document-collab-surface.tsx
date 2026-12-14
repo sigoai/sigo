@@ -15,10 +15,7 @@ import { Placeholder } from "@tiptap/extensions";
 import { EditorContent, useEditor } from "@tiptap/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
-import {
-  extractImageFiles,
-  measureSlashMenuPosition,
-} from "../tasks/task-collab-description-helpers.ts";
+import { measureSlashMenuPosition } from "../tasks/task-collab-description-helpers.ts";
 import {
   TaskAttachmentUploadCard,
   type PendingAttachmentUpload,
@@ -30,9 +27,11 @@ import {
 } from "./collab-block-views.tsx";
 import {
   checkCollabSizeCap,
+  handleDocumentBodyDragOver,
   handleDocumentBodyDrop,
   handleDocumentBodyPaste,
   handleDocumentSlashKeyDown,
+  handleDocumentTitleKeyDown,
   renderDocumentPresenceCaret,
   renderDocumentPresenceSelection,
   resolveDocumentSlashState,
@@ -40,6 +39,10 @@ import {
   type DocumentSlashState,
 } from "./document-collab-helpers.ts";
 import { DocumentIconTileControl } from "./document-icons.tsx";
+import {
+  WorkspaceMentionPickerBridge,
+  type EditorMentionHandle,
+} from "./document-mention-menu.tsx";
 import type { JoinOrderPresencePalette } from "./document-presence.ts";
 import {
   applyDocumentSlashItem,
@@ -56,6 +59,7 @@ export interface DocumentCollabSurfaceProps {
   readonly session: CollabDocumentSession;
   readonly palette: JoinOrderPresencePalette;
   readonly workspaceId: string;
+  readonly documentId?: string | undefined;
   readonly serviceOrigin: string;
   readonly isOffline: boolean;
   readonly readOnly: boolean;
@@ -78,6 +82,7 @@ export function DocumentCollabSurface({
   session,
   palette,
   workspaceId,
+  documentId,
   serviceOrigin,
   isOffline,
   readOnly,
@@ -100,6 +105,7 @@ export function DocumentCollabSurface({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const uploadIdRef = useRef(1);
   const bodyEditorRef = useRef<Editor | null>(null);
+  const mentionHandleRef = useRef<EditorMentionHandle | null>(null);
   const slashStateRef = useRef<DocumentSlashState | null>(null);
   const dismissedSlashFromRef = useRef<number | null>(null);
 
@@ -142,6 +148,7 @@ export function DocumentCollabSurface({
 
   function syncSlashMenu(editor: Editor) {
     setInTable(!effectiveReadOnly && editor.isActive("table"));
+    mentionHandleRef.current?.sync(editor);
     const { next, resetDismissed } = resolveDocumentSlashState(
       editor,
       effectiveReadOnly,
@@ -158,6 +165,9 @@ export function DocumentCollabSurface({
   }
 
   function handleBodyKeyDown(event: KeyboardEvent): boolean {
+    if (mentionHandleRef.current?.handleKeyDown(event, bodyEditorRef.current)) {
+      return true;
+    }
     if (
       !effectiveReadOnly &&
       event.key === "Enter" &&
@@ -251,15 +261,8 @@ export function DocumentCollabSurface({
         "aria-multiline": "false",
         "data-slot": "document-title-editor",
       },
-      handleKeyDown: (_view, event) => {
-        if (event.key !== "Enter") return false;
-        event.preventDefault();
-        event.stopPropagation();
-        requestAnimationFrame(() => {
-          bodyEditorRef.current?.commands.focus("start");
-        });
-        return true;
-      },
+      handleKeyDown: (_view, event) =>
+        handleDocumentTitleKeyDown(event, () => bodyEditorRef.current),
       handleTextInput: (_view, _from, _to, text) => callbacksRef.current.checkSizeCap(text),
     },
     onUpdate({ editor }) {
@@ -296,13 +299,7 @@ export function DocumentCollabSurface({
       handlePaste: (_view, event) => callbacksRef.current.handleBodyPaste(event),
       handleDrop: (_view, event) => callbacksRef.current.handleBodyDrop(event),
       handleDOMEvents: {
-        dragover: (_view, event) => {
-          if (extractImageFiles(event.dataTransfer).length > 0) {
-            event.preventDefault();
-            return true;
-          }
-          return false;
-        },
+        dragover: (_view, event) => handleDocumentBodyDragOver(event),
       },
     },
     onUpdate: ({ editor }) => {
@@ -394,6 +391,14 @@ export function DocumentCollabSurface({
                 }}
               />
             )}
+
+            <WorkspaceMentionPickerBridge
+              editor={bodyEditor}
+              containerRef={bodyContainerRef}
+              readOnly={effectiveReadOnly}
+              currentDocumentId={documentId}
+              handleRef={mentionHandleRef}
+            />
           </div>
         </div>
 

@@ -3,7 +3,12 @@ import type { DurableObjectSqliteStorage } from "@sigo/sqlite-store";
 import type { Connection, WSMessage } from "partyserver";
 import { z } from "zod";
 
-import type { CollabBodyKind, CollabEntityType, CollabRevisionSummary } from "./schema.ts";
+import type {
+  CollabBodyKind,
+  CollabEntityType,
+  CollabMentionReference,
+  CollabRevisionSummary,
+} from "./schema.ts";
 
 export const MESSAGE_SYNC = 0;
 export const WS_READY_STATE_CONNECTING = 0;
@@ -34,6 +39,7 @@ export interface CollabBodySettledPayload {
   readonly lastEditedBy?: string | null | undefined;
   readonly lastEditedAt?: number | null | undefined;
   readonly attachmentIds?: readonly string[] | undefined;
+  readonly mentions?: readonly CollabMentionReference[] | undefined;
 }
 
 export interface CollabRoomIdentity {

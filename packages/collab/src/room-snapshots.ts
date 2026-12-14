@@ -3,7 +3,11 @@ import type { Connection } from "partyserver";
 import * as Y from "yjs";
 
 import type { CollabBodySettledPayload, CollabRoomIdentity } from "./room-support.ts";
-import { extractWorkspaceAttachmentIds, type CollabRoomMetricEvent } from "./schema.ts";
+import {
+  extractMentionReferences,
+  extractWorkspaceAttachmentIds,
+  type CollabRoomMetricEvent,
+} from "./schema.ts";
 import type { CollabRoomStorage } from "./server.ts";
 import { yDocToMarkdown } from "./server.ts";
 import { deriveCollabBodyStats, yDocReadTitle } from "./title-fragment.ts";
@@ -192,6 +196,7 @@ export class RoomSnapshots {
       const markdown = readMarkdown();
       const title = isDocument ? readTitle() : undefined;
       const attachmentIds = extractWorkspaceAttachmentIds(markdown, identity.workspaceId);
+      const mentions = extractMentionReferences(host.getDocument());
       const settled: CollabBodySettledPayload = isDocument
         ? {
             markdown,
@@ -200,10 +205,12 @@ export class RoomSnapshots {
             lastEditedBy: pending.lastEditorAccountId,
             lastEditedAt: pending.lastEditAt ?? now,
             attachmentIds,
+            mentions,
           }
         : {
             markdown,
             attachmentIds,
+            mentions,
           };
       await host.writeMarkdownSnapshot(identity, markdown, settled);
       // Updates can arrive while the WorkspaceStore write is in flight.
