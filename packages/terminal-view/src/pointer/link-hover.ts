@@ -2,7 +2,7 @@
 import type { TerminalModel } from "../model.ts";
 import type { TerminalFileAction } from "../view-api.ts";
 import type { CellPoint } from "./cells.ts";
-import { linkAt } from "./links.ts";
+import { linksAt } from "./links.ts";
 import type { Link } from "./links.ts";
 import type { PointerPaint } from "./paint.ts";
 
@@ -34,6 +34,26 @@ function sameLink(left: Link | null, right: Link | null): boolean {
   );
 }
 
+function sameLinks(left: readonly Link[], right: readonly Link[]): boolean {
+  return (
+    left.length === right.length &&
+    left.every((link, index) => sameLink(link, right[index] ?? null))
+  );
+}
+
+async function firstAvailableFile(
+  action: TerminalFileAction,
+  mode: "check" | "open",
+  links: readonly Link[],
+  signal: AbortSignal,
+): Promise<Link | null> {
+  for (const link of links) {
+    if (signal.aborted) break;
+    if (link.file && (await action(mode, link.file, signal))) return link;
+  }
+  return null;
+}
+
 function abortController(controller: AbortController | null): null {
   controller?.abort();
   return null;
@@ -49,7 +69,7 @@ export interface ViewportLink {
 export class LinkHover {
   readonly #host: LinkHoverHost;
   #hovered: Link | null = null;
-  #candidate: Link | null = null;
+  #candidates: readonly Link[] = [];
   #checkAbort: AbortController | null = null;
   #openAbort: AbortController | null = null;
 
@@ -60,7 +80,7 @@ export class LinkHover {
   /** Clear hover visual state and cancel any in-flight hover verification without aborting an active open. */
   reset(): void {
     this.#checkAbort = abortController(this.#checkAbort);
-    this.#candidate = null;
+    this.#candidates = [];
     this.hover(null);
   }
 
@@ -71,36 +91,37 @@ export class LinkHover {
   }
 
   get trackingFile(): boolean {
-    return this.#candidate !== null;
+    return this.#candidates.length > 0;
   }
 
   /** True only when the file currently under the pointer has been verified. */
   hoverAt(point: CellPoint, meta: boolean, filesOnly = false): boolean {
     const action = this.#host.fileLinks;
-    const hit = linkAt(this.#host.terminal(), point, meta && Boolean(action));
+    const hits = linksAt(this.#host.terminal(), point, meta && Boolean(action));
+    const hit = hits[0] ?? null;
     const link = filesOnly && !hit?.file ? null : hit;
     if (!link?.file || !action) {
       this.#checkAbort = abortController(this.#checkAbort);
-      this.#candidate = null;
+      this.#candidates = [];
       this.hover(link);
       return false;
     }
-    if (sameLink(link, this.#candidate)) return sameLink(link, this.#hovered);
+    if (sameLinks(hits, this.#candidates)) return hits.some((hit) => sameLink(hit, this.#hovered));
     this.#checkAbort = abortController(this.#checkAbort);
     const controller = new AbortController();
     this.#checkAbort = controller;
-    this.#candidate = link;
+    this.#candidates = hits;
     this.hover(null);
-    void action("check", link.file, controller.signal).then(
-      (allowed) => {
+    void firstAvailableFile(action, "check", hits, controller.signal).then(
+      (verified) => {
         if (this.#checkAbort === controller) this.#checkAbort = null;
         if (
           !controller.signal.aborted &&
-          allowed &&
-          this.#candidate === link &&
-          sameLink(link, linkAt(this.#host.terminal(), point, true))
+          verified &&
+          this.#candidates === hits &&
+          sameLinks(hits, linksAt(this.#host.terminal(), point, true))
         )
-          this.hover(link);
+          this.hover(verified);
       },
       () => {
         if (this.#checkAbort === controller) this.#checkAbort = null;
@@ -109,20 +130,22 @@ export class LinkHover {
     return false;
   }
 
-  fileAt(point: CellPoint, verified: boolean): Link | null {
+  fileAt(point: CellPoint, verified: boolean): readonly Link[] | null {
     if (!this.#host.fileLinks) return null;
-    const hit = linkAt(this.#host.terminal(), point, true);
-    return hit?.file && (!verified || sameLink(hit, this.#hovered)) ? hit : null;
+    const hits = linksAt(this.#host.terminal(), point, true);
+    if (!hits[0]?.file || (verified && !hits.some((hit) => sameLink(hit, this.#hovered))))
+      return null;
+    return hits;
   }
 
-  openFile(point: CellPoint, pressed: Link): boolean {
+  openFile(point: CellPoint, pressed: readonly Link[]): boolean {
     const action = this.#host.fileLinks;
-    const hit = this.fileAt(point, false);
-    if (!hit?.file || !action || !sameLink(hit, pressed)) return false;
+    const hits = this.fileAt(point, false);
+    if (!hits || !action || !sameLinks(hits, pressed)) return false;
     this.#openAbort = abortController(this.#openAbort);
     const controller = new AbortController();
     this.#openAbort = controller;
-    void action("open", hit.file, controller.signal).then(
+    void firstAvailableFile(action, "open", hits, controller.signal).then(
       () => {
         if (this.#openAbort === controller) this.#openAbort = null;
       },
@@ -135,7 +158,7 @@ export class LinkHover {
 
   /** Keep the existing web link gesture independent of the desktop file action. */
   openUrl(point: CellPoint): boolean {
-    const link = linkAt(this.#host.terminal(), point);
+    const [link] = linksAt(this.#host.terminal(), point);
     if (!link) return false;
     // Matches the Terminal package: open in a new window without an opener.
     window.open(link.uri, "_blank", "noopener,noreferrer");

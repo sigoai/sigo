@@ -60,11 +60,11 @@ type Drag =
       readonly kind: "select";
       /** Whether a selection existed before pointer down: determines whether a click-clear emits an empty selection event. */
       readonly hadSelection: boolean;
-      readonly file: Link | null;
+      readonly file: readonly Link[] | null;
       readonly activation?: MouseEvent;
       moved: boolean;
     }
-  | { readonly kind: "file"; readonly file: Link; moved: boolean }
+  | { readonly kind: "file"; readonly file: readonly Link[]; moved: boolean }
   | { readonly kind: "report"; readonly button: number }
   | { readonly kind: "activate"; readonly press: MouseEvent; moved: boolean }
   | {
@@ -388,12 +388,12 @@ export class PointerController {
     return isMacPlatform() ? event.metaKey && !event.ctrlKey : event.ctrlKey || event.metaKey;
   }
 
-  #pressedFile(event: MouseEvent, verified: boolean): Link | null {
+  #pressedFile(event: MouseEvent, verified: boolean): readonly Link[] | null {
     if (!this.#host.fileLinks || event.button !== 0 || !this.#fileModifier(event)) return null;
     return this.#links.fileAt(this.#pointAt(event), verified);
   }
 
-  #releasedOnFile(event: MouseEvent, pressed: Link): boolean {
+  #releasedOnFile(event: MouseEvent, pressed: readonly Link[]): boolean {
     if (event.button !== 0 || !this.#fileModifier(event)) return false;
     const rect = this.#host.canvas.getBoundingClientRect();
     if (
