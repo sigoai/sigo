@@ -314,7 +314,12 @@ export const SURFACE_TOKENS: Readonly<Record<SurfaceColorTokenName, ColorToken>>
   "fg-diff-added": {
     usage:
       "Added lines and the +N count in the read-only changes view (decision 0038). Follows the done green, but means added lines rather than Done.",
-    values: same(ref("status-done")),
+    // Web light is a shade darker than status-done: the small mono +N/-N text must reach 4.5:1 on a hovered row of the light card.
+    values: modes(
+      [ref("status-done"), "#147A3A"],
+      [ref("status-done"), ref("status-done")],
+      [ref("status-done"), ref("status-done")],
+    ),
     contrast: STATUS_CONTRAST,
   },
   "fill-diff-added": {
@@ -324,7 +329,12 @@ export const SURFACE_TOKENS: Readonly<Record<SurfaceColorTokenName, ColorToken>>
   "fg-diff-removed": {
     usage:
       "Removed lines and the −N count in the read-only changes view. Follows danger, but a removed line is not an error.",
-    values: same(ref("danger")),
+    // Web light is a shade darker than danger: the small mono +N/-N text must reach 4.5:1 on a hovered row of the light card.
+    values: modes(
+      [ref("danger"), "#CD2323"],
+      [ref("danger"), ref("danger")],
+      [ref("danger"), ref("danger")],
+    ),
     contrast: STATUS_CONTRAST,
   },
   "fill-diff-removed": {

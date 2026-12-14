@@ -2031,7 +2031,16 @@
         "$description": "Text on a danger fill."
       },
       "fg-diff-added": {
-        "$value": "{web-light.color.status-done}",
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.0784,
+            0.4784,
+            0.2275
+          ],
+          "alpha": 1,
+          "hex": "#147a3a"
+        },
         "$description": "Added lines and the +N count in the read-only changes view (decision 0038). Follows the done green, but means added lines rather than Done."
       },
       "fill-diff-added": {
@@ -2048,7 +2057,16 @@
         "$description": "Tint behind an added line in a unified diff."
       },
       "fg-diff-removed": {
-        "$value": "{web-light.color.danger}",
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.8039,
+            0.1373,
+            0.1373
+          ],
+          "alpha": 1,
+          "hex": "#cd2323"
+        },
         "$description": "Removed lines and the −N count in the read-only changes view. Follows danger, but a removed line is not an error."
       },
       "fill-diff-removed": {

@@ -41,9 +41,9 @@
   --status-attention-ring: rgba(220,38,38,0.32);
   --danger: #DC2626;
   --fg-on-danger: #FFFFFF;
-  --fg-diff-added: var(--status-done);
+  --fg-diff-added: #147A3A;
   --fill-diff-added: color-mix(in oklch, transparent, var(--status-done) 14%);
-  --fg-diff-removed: var(--danger);
+  --fg-diff-removed: #CD2323;
   --fill-diff-removed: color-mix(in oklch, transparent, var(--danger) 14%);
   --fill-scrim: rgba(24,24,27,0.28);
   --surface-terminal: #FCFCFD;
