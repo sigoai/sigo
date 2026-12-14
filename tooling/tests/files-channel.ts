@@ -23,7 +23,7 @@ import {
 } from "./environment-client.ts";
 
 // Node-side Files channel test helpers across all three transports (ADR-0038, SIGO-420):
-// loopback WebSocket, Desktop MessagePort (`openLocalFiles` + `serveRecordPort`), and Relay streaming tunnel.
+// loopback WebSocket, Desktop MessagePort (`openLocalFiles` + `serveRecordPort`), and the Secure channel over Relay.
 
 export interface TestFilesChannel {
   readonly client: FilesChannelClient;
@@ -194,7 +194,7 @@ export function openPortFilesChannel(
   return { status: 200, channel: bridge.channel };
 }
 
-/** Open a Files channel over the Relay end-to-end encrypted streaming tunnel as a Trusted device. */
+/** Open a Files stream over a Secure channel carried by Relay. */
 export async function openRelayFilesChannel(
   target: EnvironmentTarget,
   device: TestDevice | null,
