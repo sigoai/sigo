@@ -32,5 +32,8 @@ docs/design/export/*/
 
 /apps/cli/dist-bin/
 
+# Rust workspace
+/target/
+
 # Generated Protobuf
 packages/daemon-protocol/src/gen/

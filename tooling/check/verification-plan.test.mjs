@@ -453,3 +453,16 @@ test("uses the execution plan only after incremental CI is enabled", () => {
   ]);
   expect(run("incremental", ["ci:full"])).toEqual(matrix);
 });
+
+test.each(["crates/sigo/src/main.rs", "Cargo.toml", "deny.toml", "rust-toolchain.toml"])(
+  "selects the rust check for root workspace Rust file %s",
+  (file) => {
+    const repo = repository();
+    const base = repo.commit();
+    const candidate = repo.commit({ [file]: "rust change" });
+    const plan = planVerification({ cwd: repo.cwd, base, candidate });
+    expect(plan.fallbackReasons).toEqual([]);
+    expect(plan.checks.rust?.reasons).toEqual([file]);
+    expect(plan.jobs).toEqual(["static", "types", "rust", "test", "test-discovery"]);
+  },
+);

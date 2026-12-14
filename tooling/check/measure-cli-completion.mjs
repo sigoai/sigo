@@ -1,7 +1,8 @@
-import { spawnSync } from "node:child_process";
-import { appendFileSync, mkdtempSync, rmSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 import {
@@ -16,8 +17,32 @@ import {
   saveAccountLink,
 } from "../../contexts/environment/src/infrastructure/account-link.ts";
 
-const executable = process.argv[2]
-  ? resolve(process.argv[2])
+let executableArg;
+let budgetMs = 50;
+let deltaBudgetMs = 5;
+let sampleCount = 30;
+let baselineArg;
+
+const cliArgs = process.argv.slice(2);
+for (let i = 0; i < cliArgs.length; i++) {
+  const arg = cliArgs[i];
+  if (arg === "--budget-p50") {
+    budgetMs = Number(cliArgs[++i]);
+  } else if (arg === "--delta-budget-p50") {
+    deltaBudgetMs = Number(cliArgs[++i]);
+  } else if (arg === "--samples") {
+    sampleCount = Number(cliArgs[++i]);
+  } else if (arg === "--baseline") {
+    baselineArg = cliArgs[++i];
+  } else if (!arg.startsWith("-") && executableArg === undefined) {
+    executableArg = arg;
+  } else {
+    throw new Error(`Unknown option: ${arg}`);
+  }
+}
+
+const executable = executableArg
+  ? resolve(executableArg)
   : fileURLToPath(new URL("../../apps/cli/dist-bin/sigo", import.meta.url));
 const home = mkdtempSync(join(tmpdir(), "sigo-completion-"));
 const state = join(home, "state");
@@ -33,9 +58,23 @@ const env = {
   SIGO_STATE_DIR: state,
   SIGO_SERVICE_ORIGIN: scope.service,
 };
-const budgetMs = 50;
-const sampleCount = 30;
 const now = Date.now();
+const FLOOR_FALLBACK_THRESHOLD_MS = 2;
+
+function resolveBaseline(workDir) {
+  if (!baselineArg) return undefined;
+  if (baselineArg !== "auto") return resolve(baselineArg);
+  if (process.platform === "linux") return "/bin/true";
+  const source = join(workDir, "trivial.c");
+  const binary = join(workDir, "trivial");
+  writeFileSync(source, "int main(void) { return 0; }\n");
+  try {
+    execFileSync("cc", ["-O2", source, "-o", binary], { stdio: "ignore" });
+    return binary;
+  } catch {
+    return "/usr/bin/true";
+  }
+}
 
 function seedCache() {
   publishCompletionScope(state, scope);
@@ -107,8 +146,24 @@ function sample(args, expected) {
   return elapsed;
 }
 
+function sampleBaseline(baseline) {
+  const start = performance.now();
+  const result = spawnSync(baseline, [], {
+    cwd: home,
+    env,
+    encoding: "utf8",
+    timeout: 5_000,
+  });
+  const elapsed = performance.now() - start;
+  if (result.status !== 0) {
+    throw new Error(`${baseline} exited ${result.status}`);
+  }
+  return elapsed;
+}
+
 try {
   seedCache();
+  const baseline = resolveBaseline(home);
   const lanes = [
     { args: ["bash", "computer", "view", "Build"], expected: "Build station\n" },
     { args: ["zsh", "task", "view", "PAY-499"], expected: "PAY-499\tReconcile invoices 499\n" },
@@ -119,20 +174,47 @@ try {
     },
   ];
   const first = sample(lanes[0].args, lanes[0].expected);
+  if (baseline) sampleBaseline(baseline);
   const lines = [
     `Sigo completion on ${process.platform}/${process.arch}, ${sampleCount} serial compiled launches per resource.`,
     `The first binary launch took ${first.toFixed(1)} ms. Steady-state medians include process startup and local cache reads.`,
   ];
   for (const { args, expected } of lanes) {
-    const samples = Array.from({ length: sampleCount }, () => sample(args, expected)).sort(
-      (first, second) => first - second,
-    );
+    const samples = [];
+    const baselineSamples = [];
+    const deltas = [];
+    for (let i = 0; i < sampleCount; i++) {
+      if (baseline) {
+        const floor = sampleBaseline(baseline);
+        const measured = sample(args, expected);
+        baselineSamples.push(floor);
+        samples.push(measured);
+        deltas.push(measured - floor);
+      } else {
+        samples.push(sample(args, expected));
+      }
+    }
+    samples.sort((first, second) => first - second);
     const median = samples[Math.ceil(sampleCount / 2) - 1];
     const p95 = samples[Math.ceil(sampleCount * 0.95) - 1];
-    lines.push(
-      `${args[1]} (${args[0]}): p50=${median.toFixed(1)} ms, p95=${p95.toFixed(1)} ms (budget ${budgetMs} ms p50)`,
-    );
-    if (median > budgetMs) process.exitCode = 1;
+    if (baseline) {
+      baselineSamples.sort((first, second) => first - second);
+      deltas.sort((first, second) => first - second);
+      const floorP50 = baselineSamples[Math.ceil(sampleCount / 2) - 1];
+      const deltaP50 = deltas[Math.ceil(sampleCount / 2) - 1];
+      const usePairedGate = floorP50 > FLOOR_FALLBACK_THRESHOLD_MS;
+      lines.push(
+        usePairedGate
+          ? `${args[1]} (${args[0]}): p50=${median.toFixed(2)} ms, p95=${p95.toFixed(2)} ms | floor p50=${floorP50.toFixed(2)} ms (> ${FLOOR_FALLBACK_THRESHOLD_MS} ms), paired delta p50=${deltaP50.toFixed(2)} ms (budget ${deltaBudgetMs} ms p50)`
+          : `${args[1]} (${args[0]}): p50=${median.toFixed(2)} ms, p95=${p95.toFixed(2)} ms | floor p50=${floorP50.toFixed(2)} ms (budget ${budgetMs} ms p50)`,
+      );
+      if (usePairedGate ? deltaP50 > deltaBudgetMs : median > budgetMs) process.exitCode = 1;
+    } else {
+      lines.push(
+        `${args[1]} (${args[0]}): p50=${median.toFixed(1)} ms, p95=${p95.toFixed(1)} ms (budget ${budgetMs} ms p50)`,
+      );
+      if (median > budgetMs) process.exitCode = 1;
+    }
   }
   const summary = lines.join("\n") + "\n";
   process.stdout.write(summary);

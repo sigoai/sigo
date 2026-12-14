@@ -147,10 +147,33 @@ jobs:
           rust-components: rustfmt, clippy
           terminal-vt: "false"
           playwright-cache: "false"
+      - name: Install Linux musl target and Rust audit tools
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends musl-tools
+          rustup target add x86_64-unknown-linux-musl
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny,cargo-bloat
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: packages/terminal-renderer
+          workspaces: .
       - run: pnpm rust:check
+      - name: Build static Linux musl release binary
+        run: cargo build --release --locked --target x86_64-unknown-linux-musl -p sigo
+      - name: Enforce <= 15 MiB executable size budget with cargo-bloat
+        run: node tooling/check/rust-size-budget.mjs --target x86_64-unknown-linux-musl --require-bloat
+      - name: Require Rust CLI cold-start budgets (p50 <= 5 ms, p99 <= 15 ms)
+        run: >-
+          node tooling/check/measure-cli-startup.mjs
+          target/x86_64-unknown-linux-musl/release/sigo
+          --budget-p50 5 --budget-p99 15 --warmup 1 --samples 100 --baseline auto
+      - name: Require Rust CLI dynamic completion budgets (p50 <= 5 ms)
+        run: >-
+          node --conditions=@sigo/source tooling/check/measure-cli-completion.mjs
+          target/x86_64-unknown-linux-musl/release/sigo
+          --budget-p50 5 --baseline auto
   test:
     needs: plan
     if: contains(fromJSON(needs.plan.outputs.jobs), 'test')
