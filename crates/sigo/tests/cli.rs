@@ -205,3 +205,82 @@ fn macos_binary_does_not_link_security_or_core_foundation() {
         "CoreFoundation.framework must not be linked into sigo startup path:\n{libs}"
     );
 }
+
+#[test]
+fn account_commands_enforce_exit_codes_and_local_validation() {
+    let unique = format!(
+        "sigo-account-test-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    );
+    let temp = std::env::temp_dir().join(unique);
+    let state = temp.join("state");
+
+    // Signed-out whoami -> exit 3 (sign_in_required) with schemaVersion 1.
+    let whoami = sigo_bin()
+        .args(["whoami", "--json"])
+        .env("HOME", &temp)
+        .env("SIGO_STATE_DIR", &state)
+        .env("SIGO_SERVICE_ORIGIN", "http://127.0.0.1:1")
+        .output()
+        .unwrap();
+    assert_eq!(whoami.status.code(), Some(3));
+    let body: serde_json::Value = serde_json::from_slice(&whoami.stdout).unwrap();
+    assert_eq!(body["schemaVersion"], 1);
+    assert_eq!(body["type"], "error");
+    assert_eq!(body["error"]["code"], "sign_in_required");
+    assert_eq!(body["error"]["next"], "sigo login");
+
+    // Invalid SIGO_SERVICE_ORIGIN -> exit 2 (usage).
+    let bad_origin = sigo_bin()
+        .args(["whoami", "--json"])
+        .env("HOME", &temp)
+        .env("SIGO_STATE_DIR", &state)
+        .env("SIGO_SERVICE_ORIGIN", "http://example.com/path")
+        .output()
+        .unwrap();
+    assert_eq!(bad_origin.status.code(), Some(2));
+    let body: serde_json::Value = serde_json::from_slice(&bad_origin.stdout).unwrap();
+    assert_eq!(body["error"]["code"], "usage");
+
+    // Malformed PAT fails locally (exit 1) without contacting the unreachable service.
+    let bad_pat = sigo_bin()
+        .args(["login", "--token", "sigo_pat_short", "--json"])
+        .env("HOME", &temp)
+        .env("SIGO_STATE_DIR", &state)
+        .env("SIGO_SERVICE_ORIGIN", "http://127.0.0.1:1")
+        .output()
+        .unwrap();
+    assert_eq!(bad_pat.status.code(), Some(1));
+    let body: serde_json::Value = serde_json::from_slice(&bad_pat.stdout).unwrap();
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("not a Sigo personal access token")
+    );
+
+    // Passing SIGO_TOKEN together with --token -> exit 2 (usage).
+    let conflict_env = sigo_bin()
+        .args(["login", "--token", "sigo_pat_short", "--json"])
+        .env("HOME", &temp)
+        .env("SIGO_STATE_DIR", &state)
+        .env("SIGO_SERVICE_ORIGIN", "http://127.0.0.1:1")
+        .env("SIGO_TOKEN", "sigo_pat_short")
+        .output()
+        .unwrap();
+    assert_eq!(conflict_env.status.code(), Some(2));
+    let body: serde_json::Value = serde_json::from_slice(&conflict_env.stdout).unwrap();
+    assert_eq!(body["error"]["code"], "usage");
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("Unset SIGO_TOKEN")
+    );
+
+    let _ = std::fs::remove_dir_all(&temp);
+}

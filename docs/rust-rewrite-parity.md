@@ -347,7 +347,7 @@ The review added these subsystems to the rewrite scope. Each row points to the c
 
 All 232 Playwright specs in `tooling/tests` are classified below (`gallery.spec.ts` is excluded by the Playwright config).
 
-**`CLI`, runnable with `SIGO_TEST_CLI` before the client switch (11):** `cli-account`, `cli-agent`, `cli-documents`, `cli-terminal-write`, `cli-web-links`, `cli-workspace`, `daemon-service`, `sigo-cli`, `single-instance`, `token-login`, `workspace-replica-ondemand`. `cli-account` and `cli-web-links` open the Web sign-in and Workspace pages, which talk only to the Service.
+**`CLI`, runnable with `SIGO_TEST_CLI` before the client switch (11):** `cli-account`, `cli-agent`, `cli-documents`, `cli-terminal-write`, `cli-web-links`, `cli-workspace`, `daemon-service`, `sigo-cli`, `single-instance`, `token-login`, `workspace-replica-ondemand`. `cli-account` and `cli-web-links` open the Web sign-in and Workspace pages, which talk only to the Service. As of SIGO-826, `cli-account` (all 2 tests) and the 6 non-daemon tests of `token-login` pass with `SIGO_TEST_CLI` pointing at the Rust binary; the 7th test in `token-login` (`compiled Computer commands distinguish this Computer from other account links`) depends on `sigo daemon run`, `computer list`/`view`/`rename`/`unlink`, and `device` commands (Stage 4).
 
 **`CLI*` (6):**
 

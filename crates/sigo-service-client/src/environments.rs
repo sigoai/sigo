@@ -1,0 +1,447 @@
+//! Environment links, channel-key rotation, link-status checks, bootstrap grants,
+//! and `Sigo-Environment` signed HTTP requests.
+
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, ETAG, IF_MATCH};
+use serde::{Deserialize, Serialize};
+
+use crate::ServiceClient;
+use crate::error::{ServiceError, ServiceResult};
+use crate::signing::{
+    ChannelKeyCertificate, DeviceKeyJwk, EnvironmentSigner, format_environment_auth_header,
+};
+
+pub const ACCOUNT_ENVIRONMENTS_PATH: &str = "/v1/account/environments";
+pub const ENVIRONMENT_LINK_STATUS_PATH: &str = "/v1/environment-link";
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountEnvironment {
+    pub id: String,
+    pub name: String,
+    pub public_key: String,
+    pub linked_at: serde_json::Value,
+    pub online: bool,
+    pub latency_ms: Option<u64>,
+    pub last_seen_at: Option<serde_json::Value>,
+    #[serde(default)]
+    pub generation: Option<String>,
+    #[serde(default)]
+    pub channel_key_certificate: Option<ChannelKeyCertificate>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AccountEnvironments {
+    pub quota: u64,
+    pub environments: Vec<AccountEnvironment>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnvironmentLinkRequest {
+    pub environment_id: String,
+    pub public_key: String,
+    pub name: String,
+    pub proof: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub channel_key_certificate: Option<ChannelKeyCertificate>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EnvironmentTakenReason {
+    OtherAccount,
+    KeyChanged,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EnvironmentLinkOutcome {
+    Linked {
+        environment_id: String,
+    },
+    QuotaReached {
+        quota: u64,
+    },
+    EnvironmentTaken {
+        reason: Option<EnvironmentTakenReason>,
+    },
+    UnlinkPending,
+    LinkPending,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnvironmentLinkStatusRequest {
+    pub environment_id: String,
+    pub account_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub include_active: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub public_key: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EnvironmentLinkStatus {
+    pub linked: bool,
+    pub active: Option<bool>,
+    pub key_matches: Option<bool>,
+    pub generation: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct EnvironmentLinkedBody {
+    environment_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct EnvironmentLinkErrorBody {
+    error: String,
+    #[serde(default)]
+    quota: Option<u64>,
+    #[serde(default)]
+    reason: Option<EnvironmentTakenReason>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct EnvironmentLinkStatusBody {
+    linked: bool,
+    #[serde(default)]
+    active: Option<bool>,
+    #[serde(default)]
+    key_matches: Option<bool>,
+}
+
+#[derive(Serialize)]
+struct RenameBody<'a> {
+    name: &'a str,
+}
+
+#[derive(Serialize)]
+struct BootstrapGrantRequest<'a> {
+    key: &'a DeviceKeyJwk,
+}
+
+#[derive(Deserialize)]
+struct BootstrapGrantResponse {
+    grant: String,
+}
+
+pub fn format_etag(generation: &str) -> String {
+    format!("\"{generation}\"")
+}
+
+pub fn parse_etag(etag: &str) -> Option<String> {
+    let inner = etag.strip_prefix('"')?.strip_suffix('"')?;
+    if inner.is_empty() {
+        return None;
+    }
+    Some(inner.to_owned())
+}
+
+fn now_unix_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+impl ServiceClient {
+    /// Lists the Account's linked Environments (`GET /v1/account/environments`).
+    pub async fn list_environments(&self, bearer: &str) -> ServiceResult<AccountEnvironments> {
+        let url = self.endpoint(ACCOUNT_ENVIRONMENTS_PATH)?;
+        let response = self.http().get(url).bearer_auth(bearer).send().await?;
+        let status = response.status();
+        if status.as_u16() == 401 {
+            return Err(ServiceError::Unauthorized);
+        }
+        if status.as_u16() == 429 {
+            return Err(ServiceError::RateLimited);
+        }
+        if !status.is_success() {
+            return Err(ServiceError::Status {
+                status: status.as_u16(),
+                code: None,
+                message: None,
+            });
+        }
+        response
+            .json::<AccountEnvironments>()
+            .await
+            .map_err(|err| ServiceError::InvalidResponse(err.to_string()))
+    }
+
+    /// Links an Environment to the signed-in Account (`POST /v1/account/environments`).
+    pub async fn link_environment(
+        &self,
+        bearer: &str,
+        request: &EnvironmentLinkRequest,
+    ) -> ServiceResult<EnvironmentLinkOutcome> {
+        let url = self.endpoint(ACCOUNT_ENVIRONMENTS_PATH)?;
+        let response = self
+            .http()
+            .post(url)
+            .bearer_auth(bearer)
+            .json(request)
+            .send()
+            .await?;
+        let status = response.status().as_u16();
+        if status == 401 {
+            return Err(ServiceError::Unauthorized);
+        }
+        if status == 429 {
+            return Err(ServiceError::RateLimited);
+        }
+        if (200..300).contains(&status) {
+            let body: EnvironmentLinkedBody = response
+                .json()
+                .await
+                .map_err(|err| ServiceError::InvalidResponse(err.to_string()))?;
+            return Ok(EnvironmentLinkOutcome::Linked {
+                environment_id: body.environment_id,
+            });
+        }
+        let err_body = response.json::<EnvironmentLinkErrorBody>().await.ok();
+        if let Some(body) = err_body {
+            match body.error.as_str() {
+                "quota_reached" => {
+                    return Ok(EnvironmentLinkOutcome::QuotaReached {
+                        quota: body.quota.unwrap_or(0),
+                    });
+                }
+                "environment_taken" => {
+                    return Ok(EnvironmentLinkOutcome::EnvironmentTaken {
+                        reason: body.reason,
+                    });
+                }
+                "unlink_pending" => return Ok(EnvironmentLinkOutcome::UnlinkPending),
+                "link_pending" => return Ok(EnvironmentLinkOutcome::LinkPending),
+                other => {
+                    return Err(ServiceError::Status {
+                        status,
+                        code: Some(other.to_owned()),
+                        message: None,
+                    });
+                }
+            }
+        }
+        Err(ServiceError::Status {
+            status,
+            code: None,
+            message: None,
+        })
+    }
+
+    /// Renames a linked Environment (`PATCH /v1/account/environments/:id`, guarded by `If-Match`).
+    pub async fn rename_environment(
+        &self,
+        bearer: &str,
+        environment_id: &str,
+        generation: &str,
+        name: &str,
+    ) -> ServiceResult<()> {
+        let url = self.endpoint(&format!("{ACCOUNT_ENVIRONMENTS_PATH}/{environment_id}"))?;
+        let response = self
+            .http()
+            .patch(url)
+            .bearer_auth(bearer)
+            .header(IF_MATCH, format_etag(generation))
+            .json(&RenameBody { name })
+            .send()
+            .await?;
+        match response.status().as_u16() {
+            204 => Ok(()),
+            401 => Err(ServiceError::Unauthorized),
+            412 => Err(ServiceError::PreconditionFailed),
+            429 => Err(ServiceError::RateLimited),
+            status => {
+                let code = response
+                    .json::<EnvironmentLinkErrorBody>()
+                    .await
+                    .ok()
+                    .map(|b| b.error);
+                Err(ServiceError::Status {
+                    status,
+                    code,
+                    message: None,
+                })
+            }
+        }
+    }
+
+    /// Unlinks an Environment (`DELETE /v1/account/environments/:id`, guarded by `If-Match`).
+    pub async fn unlink_environment(
+        &self,
+        bearer: &str,
+        environment_id: &str,
+        generation: &str,
+    ) -> ServiceResult<()> {
+        let url = self.endpoint(&format!("{ACCOUNT_ENVIRONMENTS_PATH}/{environment_id}"))?;
+        let response = self
+            .http()
+            .delete(url)
+            .bearer_auth(bearer)
+            .header(IF_MATCH, format_etag(generation))
+            .send()
+            .await?;
+        match response.status().as_u16() {
+            204 => Ok(()),
+            401 => Err(ServiceError::Unauthorized),
+            412 => Err(ServiceError::PreconditionFailed),
+            429 => Err(ServiceError::RateLimited),
+            status => {
+                let code = response
+                    .json::<EnvironmentLinkErrorBody>()
+                    .await
+                    .ok()
+                    .map(|b| b.error);
+                Err(ServiceError::Status {
+                    status,
+                    code,
+                    message: None,
+                })
+            }
+        }
+    }
+
+    /// Publishes a rotated channel key certificate (`PUT /v1/account/environments/:id/channel-key`).
+    pub async fn rotate_channel_key(
+        &self,
+        environment_id: &str,
+        certificate: &ChannelKeyCertificate,
+    ) -> ServiceResult<()> {
+        let url = self.endpoint(&format!(
+            "{ACCOUNT_ENVIRONMENTS_PATH}/{environment_id}/channel-key"
+        ))?;
+        let response = self.http().put(url).json(certificate).send().await?;
+        match response.status().as_u16() {
+            204 => Ok(()),
+            404 => Err(ServiceError::NotFound),
+            429 => Err(ServiceError::RateLimited),
+            status => {
+                let code = response
+                    .json::<EnvironmentLinkErrorBody>()
+                    .await
+                    .ok()
+                    .map(|b| b.error);
+                Err(ServiceError::Status {
+                    status,
+                    code,
+                    message: None,
+                })
+            }
+        }
+    }
+
+    /// Checks whether an Environment is still linked to an Account (`POST /v1/environment-link`).
+    pub async fn environment_link_status(
+        &self,
+        request: &EnvironmentLinkStatusRequest,
+    ) -> ServiceResult<EnvironmentLinkStatus> {
+        let url = self.endpoint(ENVIRONMENT_LINK_STATUS_PATH)?;
+        let response = self.http().post(url).json(request).send().await?;
+        let status = response.status().as_u16();
+        if status == 429 {
+            return Err(ServiceError::RateLimited);
+        }
+        if !(200..300).contains(&status) {
+            return Err(ServiceError::Status {
+                status,
+                code: None,
+                message: None,
+            });
+        }
+        let generation = response
+            .headers()
+            .get(ETAG)
+            .and_then(|v| v.to_str().ok())
+            .and_then(parse_etag);
+        let body: EnvironmentLinkStatusBody = response
+            .json()
+            .await
+            .map_err(|err| ServiceError::InvalidResponse(err.to_string()))?;
+        Ok(EnvironmentLinkStatus {
+            linked: body.linked,
+            active: body.active,
+            key_matches: body.key_matches,
+            generation,
+        })
+    }
+
+    /// Requests a 60s BootstrapGrant JWT (`POST /v1/account/environments/:id/grant`).
+    pub async fn request_bootstrap_grant(
+        &self,
+        bearer: &str,
+        environment_id: &str,
+        device_key: &DeviceKeyJwk,
+    ) -> ServiceResult<String> {
+        let url = self.endpoint(&format!(
+            "{ACCOUNT_ENVIRONMENTS_PATH}/{environment_id}/grant"
+        ))?;
+        let response = self
+            .http()
+            .post(url)
+            .bearer_auth(bearer)
+            .json(&BootstrapGrantRequest { key: device_key })
+            .send()
+            .await?;
+        match response.status().as_u16() {
+            200 => {
+                let body: BootstrapGrantResponse = response
+                    .json()
+                    .await
+                    .map_err(|err| ServiceError::InvalidResponse(err.to_string()))?;
+                if body.grant.is_empty() || body.grant.len() > 4096 {
+                    return Err(ServiceError::InvalidResponse(
+                        "invalid bootstrap grant length".to_owned(),
+                    ));
+                }
+                Ok(body.grant)
+            }
+            401 => Err(ServiceError::Unauthorized),
+            404 => Err(ServiceError::NotFound),
+            429 => Err(ServiceError::RateLimited),
+            status => {
+                let code = response
+                    .json::<EnvironmentLinkErrorBody>()
+                    .await
+                    .ok()
+                    .map(|b| b.error);
+                Err(ServiceError::Status {
+                    status,
+                    code,
+                    message: None,
+                })
+            }
+        }
+    }
+
+    /// Sends an HTTP request authenticated with `Authorization: Sigo-Environment <ms>.<sig>`.
+    pub async fn signed_environment_request(
+        &self,
+        signer: &EnvironmentSigner,
+        method: reqwest::Method,
+        path: &str,
+        body: Vec<u8>,
+    ) -> ServiceResult<reqwest::Response> {
+        let url = self.endpoint(path)?;
+        let header = format_environment_auth_header(
+            signer,
+            method.as_str(),
+            url.path(),
+            &body,
+            now_unix_ms(),
+        )?;
+        let mut req = self
+            .http()
+            .request(method, url)
+            .header(AUTHORIZATION, header);
+        if !body.is_empty() {
+            req = req.header(CONTENT_TYPE, "application/json").body(body);
+        }
+        Ok(req.send().await?)
+    }
+}

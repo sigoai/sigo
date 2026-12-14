@@ -101,6 +101,12 @@ impl<'a> OutputWriter<'a> {
         }
     }
 
+    pub fn progress(&mut self, message: &str) {
+        if !message.is_empty() {
+            let _ = writeln!(self.stderr, "{}", message.trim_end_matches('\n'));
+        }
+    }
+
     pub fn failure(&mut self, error: &CliError) -> ExitCode {
         if self.json {
             self.record(&ErrorRecord {
