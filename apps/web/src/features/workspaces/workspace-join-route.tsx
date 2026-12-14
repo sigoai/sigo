@@ -233,7 +233,7 @@ function WorkspaceJoinWithService({
     };
   }, [joinedWorkspace, localEnvironmentId, navigate, queryClient, service]);
 
-  const previewPending = linkPreview.isPending || invitationPreview.isPending;
+  const previewPending = isLink ? linkPreview.isPending : invitationPreview.isPending;
   const refetchPreview = async (): Promise<void> => {
     await (isLink ? linkPreview.refetch() : invitationPreview.refetch());
   };
