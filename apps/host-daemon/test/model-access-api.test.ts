@@ -14,9 +14,11 @@ import {
 import { botReplyText } from "@sigo/bots/contract";
 import {
   clearQuotaWindow,
+  connectCustomEndpoint,
   connectModelCredential,
   deleteModelCredential,
   detectCliAgents,
+  discoverCustomModels,
   getModelAccessOverview,
   getQuotaStatus,
   reportQuotaWindow,
@@ -990,5 +992,162 @@ describe("Bot model resolution through the Host daemon (ADR-0057)", () => {
       credentialId: connected.credential.id,
     });
     expect(connected.readiness?.state).toBe("ready");
+  });
+
+  test("discovers custom models, enforces tool probe, registers Anthropic-compatible custom endpoint (keyless), and answers Bot turns (SIGO-806)", async () => {
+    const publicLookup = async () => [{ address: "93.184.216.34", family: 4 }];
+    let allowTools = false;
+    const turnRequests: Array<{ readonly url: string; readonly model: string }> = [];
+
+    const stubFetch: typeof globalThis.fetch = async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const method = init?.method ?? "GET";
+
+      if (method === "GET" && url.endsWith("/models")) {
+        return Response.json({
+          data: [{ id: "claude-gw-sonnet" }, { id: "claude-gw-haiku" }],
+        });
+      }
+
+      const rawBody = typeof init?.body === "string" ? init.body : "";
+      const parsed = rawBody ? (JSON.parse(rawBody) as { model?: string }) : {};
+      const model = parsed.model ?? "unknown";
+
+      if (rawBody.includes("sigo_probe_echo")) {
+        if (!allowTools) {
+          return Response.json({
+            id: "msg_no_tool",
+            type: "message",
+            role: "assistant",
+            stop_reason: "end_turn",
+            content: [{ type: "text", text: "No tools supported here" }],
+          });
+        }
+        return Response.json({
+          id: "msg_probe_ok",
+          type: "message",
+          role: "assistant",
+          stop_reason: "tool_use",
+          content: [
+            { type: "tool_use", id: "toolu_1", name: "sigo_probe_echo", input: { ok: true } },
+          ],
+        });
+      }
+
+      turnRequests.push({ url, model });
+      const sse = [
+        `event: message_start\ndata: ${JSON.stringify({
+          type: "message_start",
+          message: {
+            id: "msg_custom_1",
+            type: "message",
+            role: "assistant",
+            content: [],
+            model,
+            stop_reason: null,
+            stop_sequence: null,
+            usage: { input_tokens: 10, output_tokens: 1 },
+          },
+        })}\n\n`,
+        `event: content_block_start\ndata: ${JSON.stringify({
+          type: "content_block_start",
+          index: 0,
+          content_block: { type: "text", text: "" },
+        })}\n\n`,
+        `event: content_block_delta\ndata: ${JSON.stringify({
+          type: "content_block_delta",
+          index: 0,
+          delta: { type: "text_delta", text: `Anthropic custom reply from ${model}` },
+        })}\n\n`,
+        `event: content_block_stop\ndata: ${JSON.stringify({
+          type: "content_block_stop",
+          index: 0,
+        })}\n\n`,
+        `event: message_delta\ndata: ${JSON.stringify({
+          type: "message_delta",
+          delta: { stop_reason: "end_turn", stop_sequence: null },
+          usage: { output_tokens: 8 },
+        })}\n\n`,
+        `event: message_stop\ndata: ${JSON.stringify({ type: "message_stop" })}\n\n`,
+      ].join("");
+      return new Response(sse, {
+        status: 200,
+        headers: { "Content-Type": "text/event-stream" },
+      });
+    };
+
+    const { rawPost, botTransport, modelTransport } = await startTestHostDaemon({
+      modelAccess: {
+        loginShell: fakeLoginShell({}),
+        lookupHost: publicLookup,
+        fetchFn: stubFetch,
+      },
+    });
+    const created = await createBot(botTransport, {
+      name: "CustomBot",
+      preset: "blank",
+      avatar: { seed: 5, tone: 2 },
+    });
+
+    // 1. Discover models on Anthropic-compatible custom endpoint (with /v1 suffix, keyless).
+    const discovered = await discoverCustomModels(modelTransport, {
+      baseUrl: "https://anth-gw.example.com/v1",
+      protocol: "anthropic-messages",
+    });
+    expect(discovered).toEqual({
+      normalizedBaseUrl: "https://anth-gw.example.com/v1",
+      models: ["claude-gw-sonnet", "claude-gw-haiku"],
+    });
+
+    // 2. Rejects tool_unsupported with HTTP 422 without saving.
+    const rejected = await rawPost("/api/models/credentials/connect-custom", {
+      baseUrl: "https://anth-gw.example.com/v1",
+      protocol: "anthropic-messages",
+      modelId: "claude-gw-sonnet",
+      botId: created.bot.id,
+    });
+    expect(rejected.status).toBe(422);
+    expect(await rejected.json()).toMatchObject({ error: "tool_unsupported" });
+    expect((await getModelAccessOverview(modelTransport)).credentials).toHaveLength(0);
+
+    // 3. Connects when tool calling passes, registers Anthropic-compatible custom provider, and Bot answers.
+    allowTools = true;
+    const connected = await connectCustomEndpoint(modelTransport, {
+      baseUrl: "https://anth-gw.example.com/v1",
+      protocol: "anthropic-messages",
+      modelId: "claude-gw-sonnet",
+      botId: created.bot.id,
+    });
+    expect(connected.credential).toMatchObject({
+      provider: "custom",
+      mode: "custom_https",
+      label: "anth-gw.example.com",
+      protocol: "anthropic-messages",
+      status: "ok",
+    });
+    expect(connected.readiness?.state).toBe("ready");
+
+    await sendBotMessage(botTransport, {
+      botId: created.bot.id,
+      text: "Hello custom Anthropic",
+      operationId: "op-custom-anth-1",
+    });
+    await expect
+      .poll(async () =>
+        (await getBot(botTransport, created.bot.id)).items.some(
+          (item) =>
+            item.kind === "assistant_message" &&
+            botReplyText(item.parts) === "Anthropic custom reply from claude-gw-sonnet",
+        ),
+      )
+      .toBe(true);
+
+    // Verify /v1 was not double-appended by Anthropic SDK.
+    expect(
+      turnRequests.map((req) => {
+        const parsedUrl = new URL(req.url);
+        return { endpoint: `${parsedUrl.origin}${parsedUrl.pathname}`, model: req.model };
+      }),
+    ).toEqual([{ endpoint: "https://anth-gw.example.com/v1/messages", model: "claude-gw-sonnet" }]);
   });
 });

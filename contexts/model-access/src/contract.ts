@@ -37,6 +37,9 @@ export const MODEL_ACCESS_API_PATHS: {
   readonly overview: "/api/models/overview";
   readonly detectCli: "/api/models/cli/detect";
   readonly connectCredential: "/api/models/credentials/connect";
+  // Custom endpoint (SIGO-806)
+  readonly discoverCustomModels: "/api/models/custom/models";
+  readonly connectCustomEndpoint: "/api/models/credentials/connect-custom";
   readonly upsertCredential: "/api/models/credentials/upsert";
   readonly deleteCredential: "/api/models/credentials/delete";
   readonly updateSlots: "/api/models/slots/update";
@@ -48,6 +51,9 @@ export const MODEL_ACCESS_API_PATHS: {
   overview: "/api/models/overview",
   detectCli: "/api/models/cli/detect",
   connectCredential: "/api/models/credentials/connect",
+  // Custom endpoint (SIGO-806)
+  discoverCustomModels: "/api/models/custom/models",
+  connectCustomEndpoint: "/api/models/credentials/connect-custom",
   upsertCredential: "/api/models/credentials/upsert",
   deleteCredential: "/api/models/credentials/delete",
   updateSlots: "/api/models/slots/update",
@@ -587,6 +593,56 @@ export const connectModelCredentialResponseSchema: z.ZodType<ConnectModelCredent
     readiness: modelReadinessSchema.optional(),
   });
 
+// Custom endpoint (SIGO-806)
+
+/** Discover live model IDs from a custom OpenAI- or Anthropic-compatible HTTPS endpoint (ADR-0070). */
+export interface DiscoverCustomModelsRequest {
+  readonly baseUrl: string;
+  readonly protocol: ModelProviderProtocol;
+  readonly apiKey?: string | undefined;
+}
+
+export const discoverCustomModelsRequestSchema: z.ZodType<DiscoverCustomModelsRequest> = z.object({
+  baseUrl: z.string().trim().min(1).max(2048),
+  protocol: modelProviderProtocolSchema,
+  apiKey: z.string().trim().max(4096).optional(),
+});
+
+export interface DiscoverCustomModelsResponse {
+  readonly normalizedBaseUrl: string;
+  readonly models: readonly string[];
+}
+
+export const discoverCustomModelsResponseSchema: z.ZodType<DiscoverCustomModelsResponse> = z.object(
+  {
+    normalizedBaseUrl: z.string().url().max(2048),
+    models: z.array(z.string().min(1).max(200)),
+  },
+);
+
+/** Verify tool-call capability on a custom OpenAI- or Anthropic-compatible endpoint before saving. */
+export interface ConnectCustomEndpointRequest {
+  readonly baseUrl: string;
+  readonly protocol: ModelProviderProtocol;
+  readonly apiKey?: string | undefined;
+  readonly modelId: string;
+  readonly botId?: string | undefined;
+}
+
+export const connectCustomEndpointRequestSchema: z.ZodType<ConnectCustomEndpointRequest> = z.object(
+  {
+    baseUrl: z.string().trim().min(1).max(2048),
+    protocol: modelProviderProtocolSchema,
+    apiKey: z.string().trim().max(4096).optional(),
+    modelId: z.string().trim().min(1).max(200),
+    botId: z.string().min(1).max(128).optional(),
+  },
+);
+
+export type ConnectCustomEndpointResponse = ConnectModelCredentialResponse;
+export const connectCustomEndpointResponseSchema: z.ZodType<ConnectCustomEndpointResponse> =
+  connectModelCredentialResponseSchema;
+
 export interface UpsertModelCredentialRequest {
   readonly id?: string | undefined;
   readonly label: string;
@@ -726,6 +782,7 @@ export const clearQuotaResponseSchema: z.ZodType<ClearQuotaResponse> = z.object(
 /** Return a safe non-secret hint for an API key without leaking its middle characters. */
 export function maskApiKey(rawKey: string): string {
   const trimmed = rawKey.trim();
+  if (trimmed.length === 0) return "none";
   if (trimmed.length <= 8) {
     return `${trimmed.slice(0, 2)}...${trimmed.slice(-2)}`;
   }

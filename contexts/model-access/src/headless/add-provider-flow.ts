@@ -5,6 +5,7 @@ import {
   providerProbeErrorCodeSchema,
   type ListedModelProviderId,
   type ModelCredentialSummary,
+  type ModelProviderProtocol,
   type ProviderProbeErrorCode,
 } from "../contract.ts";
 
@@ -26,6 +27,8 @@ export const ADD_PROVIDER_STEPS = [
 ] as const;
 export type AddProviderStep = (typeof ADD_PROVIDER_STEPS)[number];
 
+export type CustomModelDiscoveryStatus = "idle" | "loading" | "loaded" | "error";
+
 export interface AddProviderFlowState {
   readonly step: AddProviderStep;
   readonly providerId: ListedModelProviderId | null;
@@ -37,6 +40,17 @@ export interface AddProviderFlowState {
   readonly credentialId: string | null;
   readonly connectedCredential: ModelCredentialSummary | null;
   readonly pickingFallbackModel: boolean;
+  // Custom endpoint (SIGO-806)
+  readonly customBaseUrl: string;
+  readonly customProtocol: ModelProviderProtocol;
+  readonly customApiKey: string;
+  readonly customDiscoveredModels: readonly string[];
+  readonly customDiscoveryStatus: CustomModelDiscoveryStatus;
+  readonly customDiscoveryError: string | null;
+  readonly customManualModelId: string;
+  readonly customVerifying: boolean;
+  readonly customErrorCode: string | null;
+  readonly customErrorMessage: string | null;
 }
 
 export type AddProviderFlowAction =
@@ -69,7 +83,21 @@ export type AddProviderFlowAction =
       readonly credential: ModelCredentialSummary;
       readonly modelId?: string | undefined;
     }
-  | { readonly type: "submit_failure"; readonly errorCode: ProviderProbeErrorCode };
+  | { readonly type: "submit_failure"; readonly errorCode: ProviderProbeErrorCode }
+  // Custom endpoint (SIGO-806)
+  | { readonly type: "set_custom_base_url"; readonly baseUrl: string }
+  | { readonly type: "set_custom_protocol"; readonly protocol: ModelProviderProtocol }
+  | { readonly type: "set_custom_api_key"; readonly apiKey: string }
+  | { readonly type: "custom_discovery_start" }
+  | { readonly type: "custom_discovery_success"; readonly models: readonly string[] }
+  | { readonly type: "custom_discovery_failure"; readonly message: string }
+  | { readonly type: "set_custom_manual_model_id"; readonly modelId: string }
+  | { readonly type: "custom_submit_start" }
+  | {
+      readonly type: "custom_submit_failure";
+      readonly errorCode: string;
+      readonly message?: string | undefined;
+    };
 
 export function createInitialAddProviderState(
   initial?: Partial<AddProviderFlowState>,
@@ -85,6 +113,16 @@ export function createInitialAddProviderState(
     credentialId: null,
     connectedCredential: null,
     pickingFallbackModel: false,
+    customBaseUrl: "",
+    customProtocol: "openai-completions",
+    customApiKey: "",
+    customDiscoveredModels: [],
+    customDiscoveryStatus: "idle",
+    customDiscoveryError: null,
+    customManualModelId: "",
+    customVerifying: false,
+    customErrorCode: null,
+    customErrorMessage: null,
     ...initial,
   };
 }
@@ -108,6 +146,26 @@ export function canSubmitAddProviderKey(state: AddProviderFlowState): boolean {
   if (state.apiKey.trim().length === 0) return false;
   if (state.detectedOtherProvider !== null) return false;
   return true;
+}
+
+/** Return the active model ID for the custom endpoint step (discovered selection or manual fallback). */
+export function effectiveCustomModelId(state: AddProviderFlowState): string {
+  if (
+    state.customDiscoveredModels.length > 0 &&
+    state.selectedModelId !== null &&
+    state.customDiscoveredModels.includes(state.selectedModelId)
+  ) {
+    return state.selectedModelId;
+  }
+  return state.customManualModelId.trim();
+}
+
+/** Whether the custom endpoint form may submit a tool-call verification request right now. */
+export function canSubmitCustomEndpoint(state: AddProviderFlowState): boolean {
+  if (state.step !== "connect-custom") return false;
+  if (state.customVerifying) return false;
+  if (state.customBaseUrl.trim().length === 0) return false;
+  return effectiveCustomModelId(state).length > 0;
 }
 
 /** Pure step reducer for the shared Add provider flow (Web, Desktop, Mobile). */
@@ -156,7 +214,12 @@ export function addProviderFlowReducer(
       });
 
     case "back": {
-      if (state.step === "verifying" || state.step === "done" || state.step === "list") {
+      if (
+        state.step === "verifying" ||
+        state.step === "done" ||
+        state.step === "list" ||
+        state.customVerifying
+      ) {
         return state;
       }
       if (
@@ -253,6 +316,10 @@ export function addProviderFlowReducer(
         ...state,
         step: "done",
         apiKey: "",
+        customApiKey: "",
+        customVerifying: false,
+        customErrorCode: null,
+        customErrorMessage: null,
         detectedOtherProvider: null,
         errorCode: null,
         credentialId: action.credential.id,
@@ -267,7 +334,114 @@ export function addProviderFlowReducer(
         step: "failed",
         errorCode: action.errorCode,
       };
+
+    // Custom endpoint (SIGO-806)
+    case "set_custom_base_url": {
+      if (state.customVerifying) return state;
+      return {
+        ...state,
+        customBaseUrl: action.baseUrl,
+        customErrorCode: null,
+        customErrorMessage: null,
+      };
+    }
+
+    case "set_custom_protocol": {
+      if (state.customVerifying) return state;
+      return {
+        ...state,
+        customProtocol: action.protocol,
+        customErrorCode: null,
+        customErrorMessage: null,
+      };
+    }
+
+    case "set_custom_api_key": {
+      if (state.customVerifying) return state;
+      return {
+        ...state,
+        customApiKey: action.apiKey,
+        customErrorCode: null,
+        customErrorMessage: null,
+      };
+    }
+
+    case "custom_discovery_start":
+      return {
+        ...state,
+        customDiscoveryStatus: "loading",
+        customDiscoveryError: null,
+      };
+
+    case "custom_discovery_success": {
+      const nextModelId =
+        state.selectedModelId !== null && action.models.includes(state.selectedModelId)
+          ? state.selectedModelId
+          : (action.models[0] ?? null);
+      return {
+        ...state,
+        customDiscoveredModels: action.models,
+        customDiscoveryStatus: "loaded",
+        customDiscoveryError: null,
+        selectedModelId: nextModelId,
+      };
+    }
+
+    case "custom_discovery_failure":
+      return {
+        ...state,
+        customDiscoveredModels: [],
+        customDiscoveryStatus: "error",
+        customDiscoveryError: action.message,
+        selectedModelId: null,
+      };
+
+    case "set_custom_manual_model_id": {
+      if (state.customVerifying) return state;
+      return {
+        ...state,
+        customManualModelId: action.modelId,
+        customErrorCode: null,
+        customErrorMessage: null,
+      };
+    }
+
+    case "custom_submit_start": {
+      if (!canSubmitCustomEndpoint(state)) return state;
+      return {
+        ...state,
+        customVerifying: true,
+        customErrorCode: null,
+        customErrorMessage: null,
+      };
+    }
+
+    case "custom_submit_failure":
+      return {
+        ...state,
+        step: "connect-custom",
+        customVerifying: false,
+        customErrorCode: action.errorCode,
+        customErrorMessage: action.message ?? null,
+      };
   }
+}
+
+/** Extract structured code and message for custom endpoint discovery or verification errors. */
+export function extractCustomEndpointError(error: unknown): {
+  readonly code: string;
+  readonly message: string;
+} {
+  if (error instanceof ModelAccessRequestError) {
+    return {
+      code: error.normalizedError?.code ?? error.code,
+      message: error.normalizedError?.message ?? error.message,
+    };
+  }
+  if (error instanceof Error) {
+    return { code: "network_error", message: error.message };
+  }
+  return { code: "network_error", message: "Could not reach the endpoint." };
 }
 
 /** Extract a normalized `ProviderProbeErrorCode` from a client mutation error; defaults to `network_error`. */

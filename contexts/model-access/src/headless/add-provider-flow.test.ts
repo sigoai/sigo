@@ -4,13 +4,19 @@ import { ModelAccessRequestError } from "../client.ts";
 import type { CodingPlanReadiness, ModelCredentialSummary } from "../contract.ts";
 import {
   addProviderFlowCopy,
+  addProviderStepTitle,
   buildAddProviderListGroups,
+  customEndpointModelCountLabel,
+  getCustomEndpointErrorPresentation,
   getProviderProbeErrorPresentation,
 } from "./add-provider-copy.ts";
 import {
   addProviderFlowReducer,
   canSubmitAddProviderKey,
+  canSubmitCustomEndpoint,
   createInitialAddProviderState,
+  effectiveCustomModelId,
+  extractCustomEndpointError,
   extractProviderProbeErrorCode,
 } from "./add-provider-flow.ts";
 
@@ -302,5 +308,136 @@ describe("Add provider headless copy & list groups (SIGO-803)", () => {
     expect(copy.verifyingStatus).toBe(
       "leendeMacBook-Pro is sending a one-token test to api.anthropic.com…",
     );
+  });
+});
+
+describe("Add provider custom endpoint headless flow & copy (SIGO-806)", () => {
+  it("transitions list -> connect-custom -> discovery -> tool_unsupported -> done and supports manual fallback", () => {
+    let state = createInitialAddProviderState();
+    state = addProviderFlowReducer(state, { type: "select_custom" });
+    expect(state.step).toBe("connect-custom");
+    expect(state.customProtocol).toBe("openai-completions");
+    expect(canSubmitCustomEndpoint(state)).toBe(false);
+
+    // Fill Base URL and switch to Anthropic API.
+    state = addProviderFlowReducer(state, {
+      type: "set_custom_base_url",
+      baseUrl: "https://llm.internal.example.com/v1",
+    });
+    state = addProviderFlowReducer(state, {
+      type: "set_custom_protocol",
+      protocol: "anthropic-messages",
+    });
+    expect(state.customProtocol).toBe("anthropic-messages");
+    expect(canSubmitCustomEndpoint(state)).toBe(false);
+
+    // Discovery succeeds -> auto-selects first model and enables submit (even without API key!).
+    state = addProviderFlowReducer(state, { type: "custom_discovery_start" });
+    expect(state.customDiscoveryStatus).toBe("loading");
+    state = addProviderFlowReducer(state, {
+      type: "custom_discovery_success",
+      models: ["qwen2.5-coder:32b", "llama3.3:70b"],
+    });
+    expect(state.customDiscoveryStatus).toBe("loaded");
+    expect(effectiveCustomModelId(state)).toBe("qwen2.5-coder:32b");
+    expect(canSubmitCustomEndpoint(state)).toBe(true);
+
+    // Pick second discovered model.
+    state = addProviderFlowReducer(state, { type: "select_model", modelId: "llama3.3:70b" });
+    expect(effectiveCustomModelId(state)).toBe("llama3.3:70b");
+
+    // Submit starts -> blocks back/submit; tool_unsupported returns to connect-custom with error.
+    state = addProviderFlowReducer(state, { type: "custom_submit_start" });
+    expect(state.customVerifying).toBe(true);
+    expect(canSubmitCustomEndpoint(state)).toBe(false);
+    expect(addProviderFlowReducer(state, { type: "back" }).step).toBe("connect-custom");
+
+    state = addProviderFlowReducer(state, {
+      type: "custom_submit_failure",
+      errorCode: "tool_unsupported",
+      message: "The model answered without calling tools.",
+    });
+    expect(state.customVerifying).toBe(false);
+    expect(state.step).toBe("connect-custom");
+    expect(state.customErrorCode).toBe("tool_unsupported");
+
+    // Discovery failure falls back cleanly to manual model ID input.
+    state = addProviderFlowReducer(state, {
+      type: "custom_discovery_failure",
+      message: "Could not load models.",
+    });
+    expect(state.customDiscoveryStatus).toBe("error");
+    expect(state.customDiscoveredModels).toEqual([]);
+    expect(canSubmitCustomEndpoint(state)).toBe(false);
+
+    state = addProviderFlowReducer(state, {
+      type: "set_custom_manual_model_id",
+      modelId: "manual-tool-model",
+    });
+    expect(effectiveCustomModelId(state)).toBe("manual-tool-model");
+    expect(canSubmitCustomEndpoint(state)).toBe(true);
+
+    // Submit succeeds -> done, clears secret custom API key.
+    state = addProviderFlowReducer(state, {
+      type: "set_custom_api_key",
+      apiKey: "sk-custom-secret-9999",
+    });
+    state = addProviderFlowReducer(state, { type: "custom_submit_start" });
+    state = addProviderFlowReducer(state, {
+      type: "submit_success",
+      credential: {
+        ...CONNECTED_ANTHROPIC,
+        id: "cred_custom_1",
+        provider: "custom",
+        mode: "custom_https",
+        label: "llm.internal.example.com",
+        baseUrl: "https://llm.internal.example.com/v1",
+        modelId: "manual-tool-model",
+        protocol: "anthropic-messages",
+      },
+      modelId: "manual-tool-model",
+    });
+    expect(state.step).toBe("done");
+    expect(state.customApiKey).toBe("");
+    expect(state.customVerifying).toBe(false);
+    expect(addProviderStepTitle("done", null, "connect", "llm.internal.example.com")).toBe(
+      "llm.internal.example.com connected",
+    );
+  });
+
+  it("formats custom endpoint model counts and error presentations cleanly", () => {
+    expect(customEndpointModelCountLabel("loaded", 3)).toBe("· 3 found");
+    expect(customEndpointModelCountLabel("loading", 0)).toBe("· loading…");
+    expect(customEndpointModelCountLabel("error", 0)).toBe("· enter manually");
+
+    const toolErr = getCustomEndpointErrorPresentation({
+      errorCode: "tool_unsupported",
+      modelId: "llama3.3:70b",
+      baseUrl: "https://llm.internal.example.com/v1",
+      computerName: "leendeMacBook-Pro",
+    });
+    expect(toolErr).toMatchObject({
+      tone: "attention",
+      title: "llama3.3:70b answered without calling tools",
+    });
+
+    const httpsErr = getCustomEndpointErrorPresentation({
+      errorCode: "https_required",
+      message: "Custom endpoints must use HTTPS; plain HTTP URLs are rejected.",
+      modelId: "llama3.3:70b",
+      baseUrl: "http://llm.internal.example.com/v1",
+      computerName: "leendeMacBook-Pro",
+    });
+    expect(httpsErr).toMatchObject({
+      tone: "danger",
+      outlineBaseUrl: true,
+      title: "Custom endpoints must use HTTPS",
+    });
+
+    expect(
+      extractCustomEndpointError(
+        new ModelAccessRequestError("https_required", "Custom endpoints must use HTTPS.", 400),
+      ),
+    ).toEqual({ code: "https_required", message: "Custom endpoints must use HTTPS." });
   });
 });

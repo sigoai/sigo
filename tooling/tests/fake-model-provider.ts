@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { createServer as createHttpsServer } from "node:https";
 import type { AddressInfo } from "node:net";
 
 export type FakeProviderFailureMode =
@@ -23,6 +24,8 @@ export interface FakeModelProviderOptions {
     | ((input: { readonly model: string; readonly body: unknown }) => string)
     | string;
   readonly models?: readonly string[];
+  /** Optional TLS key/cert to serve over HTTPS (`https://127.0.0.1:<port>`) for custom endpoint E2E tests. */
+  readonly tls?: { readonly key: string; readonly cert: string } | undefined;
 }
 
 export interface FakeModelProvider {
@@ -156,7 +159,7 @@ export async function startFakeModelProvider(
   const listedModels = options.models ?? ["claude-sonnet-4-6", "claude-haiku-4-5", "gpt-5"];
   const requests: RecordedProviderRequest[] = [];
 
-  const server = createServer((req, res) => {
+  const requestHandler = (req: IncomingMessage, res: ServerResponse) => {
     void (async () => {
       const url = req.url ?? "/";
       const method = req.method ?? "GET";
@@ -299,14 +302,19 @@ export async function startFakeModelProvider(
       }
       return writeOpenAiSse(res, model, text);
     })();
-  });
+  };
+
+  const server = options.tls
+    ? createHttpsServer(options.tls, requestHandler)
+    : createServer(requestHandler);
 
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
     server.listen(0, "127.0.0.1", () => resolve());
   });
   const address = server.address() as AddressInfo;
-  const baseUrl = `http://127.0.0.1:${address.port}`;
+  const scheme = options.tls ? "https" : "http";
+  const baseUrl = `${scheme}://127.0.0.1:${address.port}`;
 
   return {
     baseUrl,

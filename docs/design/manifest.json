@@ -7606,16 +7606,6 @@
         {
           "state": {
             "platform": "desktop",
-            "step": "custom",
-            "error": "invalidKey"
-          },
-          "what": "Custom endpoint step inside DeskAddProvider",
-          "reason": "Scheduled for SIGO-806 (Stage 3); SIGO-803 implements list, connect, filled, wrongProvider, verifying, failed, and connected.",
-          "ticket": "SIGO-806"
-        },
-        {
-          "state": {
-            "platform": "desktop",
             "step": "manage|replace|disconnect",
             "error": "invalidKey"
           },
@@ -7653,16 +7643,6 @@
       "fixture": "gallery:add-provider",
       "status": "partial",
       "exceptions": [
-        {
-          "state": {
-            "platform": "web",
-            "step": "custom",
-            "error": "invalidKey"
-          },
-          "what": "Custom endpoint step inside DeskAddProvider",
-          "reason": "Scheduled for SIGO-806 (Stage 3); SIGO-803 implements list, connect, filled, wrongProvider, verifying, failed, and connected.",
-          "ticket": "SIGO-806"
-        },
         {
           "state": {
             "platform": "web",

@@ -142,6 +142,9 @@ export async function foreground(context: CliContext): Promise<void> {
       ...(process.env.SIGO_EXPO_ACCESS_TOKEN && {
         pushAccessToken: process.env.SIGO_EXPO_ACCESS_TOKEN,
       }),
+      ...(process.env.SIGO_CUSTOM_ENDPOINT_ALLOW_LOOPBACK === "1" && {
+        modelAccess: { allowLoopbackForTests: true },
+      }),
       ...(inboxSnoozeMs !== undefined && { inboxSnoozeMs }),
       ...(output.json && { log: (message) => output.progress(message) }),
     }).catch(async (error: unknown) => {

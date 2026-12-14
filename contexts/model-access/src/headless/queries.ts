@@ -8,9 +8,11 @@ import {
 
 import {
   clearQuotaWindow,
+  connectCustomEndpoint,
   connectModelCredential,
   deleteModelCredential,
   detectCliAgents,
+  discoverCustomModels,
   getModelAccessOverview,
   startCodingPlanSignIn,
   updateModelSlots,
@@ -19,7 +21,9 @@ import {
 } from "../client.ts";
 import type {
   CliSubscriptionKind,
+  ConnectCustomEndpointRequest,
   ConnectModelCredentialRequest,
+  DiscoverCustomModelsRequest,
   ModelAccessOverviewResponse,
   UpdateModelSlotsRequest,
   UpsertModelCredentialRequest,
@@ -55,6 +59,12 @@ export interface ModelAccessMutations {
     typeof connectModelCredential,
     ConnectModelCredentialRequest
   >;
+  // Custom endpoint (SIGO-806)
+  readonly discoverCustomModels: Mutation<typeof discoverCustomModels, DiscoverCustomModelsRequest>;
+  readonly connectCustomEndpoint: Mutation<
+    typeof connectCustomEndpoint,
+    ConnectCustomEndpointRequest
+  >;
   readonly upsertCredential: Mutation<typeof upsertModelCredential, UpsertModelCredentialRequest>;
   readonly deleteCredential: Mutation<typeof deleteModelCredential, string>;
   readonly updateSlots: Mutation<typeof updateModelSlots, UpdateModelSlotsRequest>;
@@ -88,6 +98,19 @@ export function useModelAccessMutations(
     ...policy,
     mutationFn: (request: ConnectModelCredentialRequest) =>
       connectModelCredential(transport, request),
+    onSuccess: invalidate,
+  });
+
+  // Custom endpoint (SIGO-806)
+  const discoverCustomModelsMutation = useMutation({
+    ...policy,
+    mutationFn: (request: DiscoverCustomModelsRequest) => discoverCustomModels(transport, request),
+  });
+
+  const connectCustomEndpointMutation = useMutation({
+    ...policy,
+    mutationFn: (request: ConnectCustomEndpointRequest) =>
+      connectCustomEndpoint(transport, request),
     onSuccess: invalidate,
   });
 
@@ -130,6 +153,8 @@ export function useModelAccessMutations(
   return {
     detectClis,
     connectCredential,
+    discoverCustomModels: discoverCustomModelsMutation,
+    connectCustomEndpoint: connectCustomEndpointMutation,
     upsertCredential,
     deleteCredential,
     updateSlots,

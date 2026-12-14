@@ -24,9 +24,9 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, step=list / connect / filled / wrongProvider / verifying / connected / custom / manage / replace / disconnect, error=invalidKey | desktop | partial | 2 |
+| platform=desktop, step=list / connect / filled / wrongProvider / verifying / connected / custom / manage / replace / disconnect, error=invalidKey | desktop | partial | 1 |
 | platform=desktop, step=failed, error=invalidKey / outOfCredit / rateLimited / modelUnavailable / toolUnsupported / network | desktop | implemented | 0 |
-| platform=web, step=list / connect / filled / wrongProvider / verifying / connected / custom / manage / replace / disconnect, error=invalidKey | web | partial | 2 |
+| platform=web, step=list / connect / filled / wrongProvider / verifying / connected / custom / manage / replace / disconnect, error=invalidKey | web | partial | 1 |
 | platform=web, step=failed, error=invalidKey / outOfCredit / rateLimited / modelUnavailable / toolUnsupported / network | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render DeskAddProvider` into `docs/design/export/DeskAddProvider/`, 2×, not committed):

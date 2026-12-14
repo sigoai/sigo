@@ -57,6 +57,8 @@ export {
   type CoalescedQuotaEvent,
   type CodingCliChoice,
   type CodingPlanReadiness,
+  type ConnectCustomEndpointRequest,
+  type ConnectCustomEndpointResponse,
   type ConnectModelCredentialRequest,
   type ConnectModelCredentialResponse,
   type ConsolidatedWakeBatch,
@@ -65,6 +67,8 @@ export {
   type DeleteModelCredentialResponse,
   type DetectCliAgentsResponse,
   type DetectedCliAgent,
+  type DiscoverCustomModelsRequest,
+  type DiscoverCustomModelsResponse,
   type HostRuntimeStatus,
   type GetQuotaResponse,
   type ListedModelProviderId,
@@ -135,6 +139,14 @@ export {
   type HostRuntimeProbe,
   type LoginShellPort,
 } from "./infrastructure/host-runtime-discovery.ts";
+export {
+  discoverCustomEndpointModels,
+  probeCustomEndpoint,
+  type CustomEndpointProbeOptions,
+  type CustomEndpointProbeResult,
+  type CustomModelsDiscoveryOptions,
+  type CustomModelsDiscoveryResult,
+} from "./infrastructure/custom-discovery.ts";
 export {
   probeCustomOpenAiEndpoint,
   type EndpointProbeOptions,

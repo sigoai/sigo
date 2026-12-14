@@ -15,7 +15,9 @@ import {
 } from "../../../ui/index.ts";
 
 export interface AddProviderConnectedStepProps {
-  readonly providerId: ListedModelProviderId;
+  readonly providerId: ListedModelProviderId | null;
+  readonly customDisplayName?: string | undefined;
+  readonly customModels?: readonly string[] | undefined;
   readonly computerName: string;
   readonly botName?: string | undefined;
   readonly selectedModelId: string;
@@ -30,6 +32,8 @@ export interface AddProviderConnectedStepProps {
  */
 export function AddProviderConnectedStep({
   providerId,
+  customDisplayName,
+  customModels,
   computerName,
   botName,
   selectedModelId,
@@ -37,16 +41,30 @@ export function AddProviderConnectedStep({
   onChangeModel,
   onDone,
 }: AddProviderConnectedStepProps) {
-  const provider = getModelProvider(providerId);
-  const activeModel = findCuratedModel(providerId, selectedModelId) ?? provider.models[0];
+  const provider = providerId ? getModelProvider(providerId) : null;
+  const activeModel =
+    providerId && provider
+      ? (findCuratedModel(providerId, selectedModelId) ?? provider.models[0])
+      : undefined;
   const modelDisplayName = activeModel?.displayName ?? selectedModelId;
-  const copy = addProviderFlowCopy({
-    providerId,
-    computerName,
-    botName,
-    modelId: activeModel?.id ?? selectedModelId,
-    modelDisplayName,
-  });
+  const listedCopy = providerId
+    ? addProviderFlowCopy({
+        providerId,
+        computerName,
+        botName,
+        modelId: activeModel?.id ?? selectedModelId,
+        modelDisplayName,
+      })
+    : null;
+  const connectedSummary =
+    listedCopy?.connectedSummary ??
+    (botName
+      ? `${customDisplayName ?? "Custom endpoint"} works on ${computerName}. ${botName} now thinks with ${modelDisplayName}.`
+      : `${customDisplayName ?? "Custom endpoint"} works on ${computerName}. Bots on that computer can use it right away.`);
+  const modelRowTitle = listedCopy?.modelRowTitle ?? (botName ? `Model for ${botName}` : "Model");
+  const modelRowSubtitle =
+    listedCopy?.modelRowSubtitle ?? `Served by ${customDisplayName ?? "custom endpoint"}.`;
+  const customPickerModels = customModels && customModels.length > 0 ? customModels : [];
 
   return (
     <div data-slot="add-provider-connected" className="flex flex-col gap-3.5">
@@ -57,15 +75,15 @@ export function AddProviderConnectedStep({
         >
           <Check className="size-5" />
         </span>
-        <p className="m-0 max-w-95 text-body leading-4.75 text-fg-muted">{copy.connectedSummary}</p>
+        <p className="m-0 max-w-95 text-body leading-4.75 text-fg-muted">{connectedSummary}</p>
       </div>
 
-      {botName && provider.models.length > 0 && (
+      {botName && provider && provider.models.length > 0 && (
         <div className="overflow-hidden rounded-card bg-fill-regular">
           <div className="flex min-h-12 items-center gap-2.5 px-3 py-2">
             <span className="flex min-w-0 flex-1 flex-col">
-              <span className="font-semibold text-fg">{copy.modelRowTitle}</span>
-              <span className="text-label text-fg-muted">{copy.modelRowSubtitle}</span>
+              <span className="font-semibold text-fg">{modelRowTitle}</span>
+              <span className="text-label text-fg-muted">{modelRowSubtitle}</span>
             </span>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -101,6 +119,43 @@ export function AddProviderConnectedStep({
                 </DropdownMenuRadioGroup>
               </DropdownMenuContent>
             </DropdownMenu>
+          </div>
+        </div>
+      )}
+
+      {botName && !provider && (
+        <div className="overflow-hidden rounded-card bg-fill-regular">
+          <div className="flex min-h-12 items-center gap-2.5 px-3 py-2">
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="font-semibold text-fg">{modelRowTitle}</span>
+              <span className="text-label text-fg-muted">{modelRowSubtitle}</span>
+            </span>
+            {customPickerModels.length > 1 ? (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    disabled={updatingModel}
+                    data-slot="add-provider-model-picker"
+                    className="inline-flex h-6.5 flex-none cursor-pointer items-center gap-1.5 rounded-capsule border-0 bg-surface-popover px-2.5 font-mono text-label font-medium whitespace-nowrap text-fg shadow-rest ring-1 ring-line-hair transition-colors outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus disabled:cursor-default disabled:opacity-60"
+                  >
+                    {selectedModelId}
+                    <ChevronDown aria-hidden="true" className="size-2.5 text-fg-subtle" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuRadioGroup value={selectedModelId} onValueChange={onChangeModel}>
+                    {customPickerModels.map((modelId) => (
+                      <DropdownMenuRadioItem key={modelId} value={modelId}>
+                        <span className="font-mono text-label">{modelId}</span>
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : (
+              <span className="font-mono text-label text-fg">{selectedModelId}</span>
+            )}
           </div>
         </div>
       )}

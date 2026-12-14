@@ -8,10 +8,14 @@ import {
   subscriptionKeyForCli,
   type CoalescedQuotaEvent,
   type CodingCliChoice,
+  type ConnectCustomEndpointRequest,
+  type ConnectCustomEndpointResponse,
   type ConnectModelCredentialRequest,
   type ConnectModelCredentialResponse,
   type ConsolidatedWakeBatch,
   type DetectedCliAgent,
+  type DiscoverCustomModelsRequest,
+  type DiscoverCustomModelsResponse,
   type GetQuotaResponse,
   type ListedModelProviderId,
   type ModelAccessOverviewResponse,
@@ -28,6 +32,10 @@ import { resolveBotModel, type BotModelResolution } from "../domain/bot-model-re
 import type { HostLookupFn } from "../domain/endpoint-guard.ts";
 import { ModelAccessError } from "../domain/model-access-error.ts";
 import { botModelReadiness, codingPlanReadiness } from "../domain/model-readiness.ts";
+import {
+  discoverCustomEndpointModels,
+  probeCustomEndpoint,
+} from "../infrastructure/custom-discovery.ts";
 import { probeCustomOpenAiEndpoint } from "../infrastructure/endpoint-probe.ts";
 import { loadOrCreateMasterKey } from "../infrastructure/envelope-crypto.ts";
 import {
@@ -124,6 +132,13 @@ export interface ModelAccessService {
   connectCredential(
     request: ConnectModelCredentialRequest,
   ): Promise<ConnectModelCredentialResponse>;
+  // Custom endpoint (SIGO-806)
+  /** Fetch live `/models` from an SSRF-validated custom OpenAI- or Anthropic-compatible HTTPS endpoint. */
+  discoverCustomModels(request: DiscoverCustomModelsRequest): Promise<DiscoverCustomModelsResponse>;
+  /** Verify tool-call capability on a custom HTTPS endpoint before saving, optionally switching a Bot. */
+  connectCustomEndpoint(
+    request: ConnectCustomEndpointRequest,
+  ): Promise<ConnectCustomEndpointResponse>;
   upsertCredential(request: UpsertModelCredentialRequest): Promise<ModelCredentialSummary>;
   deleteCredential(credentialId: string): boolean;
 
@@ -336,6 +351,91 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
           mode: "byok_api" as const,
           provider: request.provider,
           modelId: probe.modelId,
+          credentialId: saved.id,
+        };
+        const routineCheap = store.getRoutineModelOverride(request.botId);
+        slots = store.upsertBotModel({
+          botId: request.botId,
+          brain,
+          ...(routineCheap !== undefined && { routineCheap }),
+          now: verifiedAt,
+        });
+        readiness = readinessOf(request.botId);
+      }
+
+      options.onCredentialsChanged?.();
+      readinessInputsChanged();
+      return {
+        credential: saved,
+        ...(slots !== undefined && { slots }),
+        ...(readiness !== undefined && { readiness }),
+      };
+    },
+
+    // Custom endpoint (SIGO-806)
+    async discoverCustomModels(
+      request: DiscoverCustomModelsRequest,
+    ): Promise<DiscoverCustomModelsResponse> {
+      const result = await discoverCustomEndpointModels({
+        baseUrl: request.baseUrl,
+        protocol: request.protocol,
+        ...(request.apiKey !== undefined && { apiKey: request.apiKey }),
+        ...(options.fetchFn !== undefined && { fetchFn: options.fetchFn }),
+        ...(options.lookupHost !== undefined && { lookupHost: options.lookupHost }),
+        ...(options.allowLoopbackForTests !== undefined && {
+          allowLoopbackForTests: options.allowLoopbackForTests,
+        }),
+      });
+      if (!result.ok) {
+        throw new ModelAccessError(result.error);
+      }
+      return {
+        normalizedBaseUrl: result.normalizedUrl,
+        models: result.models,
+      };
+    },
+
+    async connectCustomEndpoint(
+      request: ConnectCustomEndpointRequest,
+    ): Promise<ConnectCustomEndpointResponse> {
+      const apiKey = request.apiKey?.trim() ?? "";
+      const probe = await probeCustomEndpoint({
+        baseUrl: request.baseUrl,
+        protocol: request.protocol,
+        ...(apiKey.length > 0 && { apiKey }),
+        modelId: request.modelId,
+        ...(options.fetchFn !== undefined && { fetchFn: options.fetchFn }),
+        ...(options.lookupHost !== undefined && { lookupHost: options.lookupHost }),
+        ...(options.allowLoopbackForTests !== undefined && {
+          allowLoopbackForTests: options.allowLoopbackForTests,
+        }),
+      });
+      if (!probe.ok) {
+        throw new ModelAccessError(probe.error);
+      }
+
+      const verifiedAt = clock();
+      const saved = store.upsertCredential({
+        label: probe.displayName,
+        provider: "custom",
+        mode: "custom_https",
+        apiKey,
+        baseUrl: probe.normalizedUrl,
+        modelId: request.modelId,
+        status: "ok",
+        checkedAt: verifiedAt,
+        protocol: request.protocol,
+        verifiedAt,
+        now: verifiedAt,
+      });
+
+      let slots: ModelSlotConfig | undefined;
+      let readiness: ModelReadiness | undefined;
+      if (request.botId !== undefined) {
+        const brain = {
+          mode: "custom_https" as const,
+          provider: "custom",
+          modelId: request.modelId,
           credentialId: saved.id,
         };
         const routineCheap = store.getRoutineModelOverride(request.botId);
