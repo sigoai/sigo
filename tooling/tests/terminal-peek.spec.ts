@@ -17,6 +17,7 @@ import {
   terminalDirectorySchema,
 } from "#test-fixtures/terminals-contract";
 
+import { CoreRpcSession } from "../../packages/hc-rpc/src/index.ts";
 import { startCoreFaultProxy, type CoreFaultProxy } from "./core-fault-fixture.ts";
 import { coreRpc, layoutRpc, startCore, type ProbeReading } from "./core-fixture.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
@@ -745,7 +746,6 @@ async function verifyFirstKey(page: Page, testInfo: TestInfo, theme: "dark" | "l
     const viewport = peek.getByRole("region", { name: "Terminal screen" });
     const observingBounds = await viewport.boundingBox();
     await capture(page, testInfo, "observing");
-    await expectCornerMarkers(page, peek, before.grid);
     expect(grid).not.toEqual(before.grid);
     await page.keyboard.press("a");
     await expect(peek.getByText("You took control")).toBeVisible();
@@ -773,6 +773,146 @@ async function verifyFirstKey(page: Page, testInfo: TestInfo, theme: "dark" | "l
 test("observes an Inbox helper until the first key resizes its PTY and arrives once (dark)", async ({
   page,
 }, testInfo) => verifyFirstKey(page, testInfo, "dark"));
+
+test("opens an oversized helper at actual size and fits only on demand", async ({ page }) => {
+  await peekFixture(page, "fullscreen", async ({ probe, helper, peek }) => {
+    const before = await probe();
+    await openObserving(helper, peek);
+    const viewport = peek.getByRole("region", { name: "Terminal screen" });
+    const surface = viewport.locator("[data-terminal-view] > div:first-child");
+    const scale = () =>
+      surface.evaluate((element) => element.getBoundingClientRect().width / element.clientWidth);
+    await expect.poll(scale).toBeCloseTo(1);
+    await expect.poll(() => viewport.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+    await expect
+      .poll(() => viewport.evaluate((element) => element.scrollWidth - element.clientWidth))
+      .toBeGreaterThan(0);
+    const bottom = await viewport.evaluate((element) => element.scrollTop);
+    await viewport.hover({ position: { x: 100, y: 100 } });
+    await page.mouse.wheel(0, -160);
+    await expect.poll(() => viewport.evaluate((element) => element.scrollTop)).toBeLessThan(bottom);
+    await page.keyboard.down("Shift");
+    await page.mouse.wheel(0, 160);
+    await page.keyboard.up("Shift");
+    await expect.poll(() => viewport.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+    await peek.getByRole("button", { name: "Jump to latest" }).click();
+
+    await peek.getByRole("button", { name: "Fit view" }).click();
+    await expect.poll(scale).toBeLessThan(0.5);
+    await expectCornerMarkers(page, peek, before.grid);
+    await peek.getByRole("button", { name: "Actual size" }).click();
+    await expect.poll(scale).toBeCloseTo(1);
+    expect(await probe()).toEqual(before);
+  });
+});
+
+async function verifyInitialPeekGrid(browserPage?: Page, relayBrowser?: Browser) {
+  await peekFixture(
+    browserPage,
+    "fullscreen",
+    async ({ page, probe, helper, peek, socketPath }) => {
+      const session = await CoreRpcSession.connect(socketPath, { requireFramed: true });
+      const supported = session.sizeControl;
+      session.close();
+      test.skip(!supported, "Requires a core with size control");
+
+      const before = await probe();
+      await openObserving(helper, peek);
+      await expect.poll(async () => (await probe()).grid[1]).toBeLessThan(80);
+      const sized = await probe();
+      expect(sized.grid[0]).toBeGreaterThan(60);
+      expect(sized.keys).toBe(before.keys);
+      expect(sized.winches).toBe((before.winches ?? 0) + 1);
+      const viewport = peek.getByRole("region", { name: "Terminal screen" });
+      const surface = viewport.locator("[data-terminal-view] > div:first-child");
+      await expect
+        .poll(() =>
+          surface.evaluate(
+            (element) => element.getBoundingClientRect().width / element.clientWidth,
+          ),
+        )
+        .toBeCloseTo(1);
+      await expect(peek.getByText(`Size kept at ${sized.grid[0]}×${sized.grid[1]}`)).toBeVisible();
+      expect((await localTakes(page)).filter(({ address }) => address === "t8")).toEqual([]);
+      await page.keyboard.press("a");
+      await expect
+        .poll(probe)
+        .toMatchObject({ grid: sized.grid, keys: "61", winches: sized.winches });
+    },
+    { native: !browserPage, ...(relayBrowser && { relayBrowser }) },
+  );
+}
+
+test("sets the first Peek grid without taking input over loopback", async ({ page }) => {
+  await verifyInitialPeekGrid(page);
+});
+
+test("sets the first Peek grid without taking input over relay", async ({ page, browser }) => {
+  await verifyInitialPeekGrid(page, browser);
+});
+
+test("sets the first Peek grid without taking input in Electron @desktop", async () => {
+  requireDesktopPeek();
+  await verifyInitialPeekGrid();
+});
+
+test("preserves another core viewer's grid when opening a Peek", async ({ page }) => {
+  await peekFixture(page, "fullscreen", async ({ helper, peek, probe, socketPath }) => {
+    const session = await CoreRpcSession.connect(socketPath, { requireFramed: true });
+    try {
+      test.skip(!session.sizeControl, "Requires a core with size control");
+      const viewer = await session.attachTerminal({
+        address: "t8",
+        cols: 92,
+        rows: 30,
+        observe: false,
+        resizeNotifications: false,
+      });
+      await viewer.nextFrame();
+      await expect.poll(async () => (await probe()).grid).toEqual([92, 30]);
+      const before = await probe();
+      await openObserving(helper, peek);
+      await expect(peek.getByText("Size kept at 92×30")).toBeVisible();
+      expect(await probe()).toEqual(before);
+    } finally {
+      session.close();
+    }
+  });
+});
+
+test("simultaneous first Peek views settle on one PTY grid", async ({ page }) => {
+  await peekFixture(page, "fullscreen", async ({ probe, helper, peek, socketPath }) => {
+    const session = await CoreRpcSession.connect(socketPath, { requireFramed: true });
+    const supported = session.sizeControl;
+    session.close();
+    test.skip(!supported, "Requires a core with size control");
+
+    const second = await page.context().newPage();
+    try {
+      await second.setViewportSize({ width: 1080, height: 720 });
+      await second.goto(page.url());
+      const secondHelper = second
+        .getByRole("group", { name: "Helpers for peek-parent" })
+        .getByRole("link", { name: "peek-helper" });
+      const secondPeek = second.getByRole("dialog", { name: "peek-helper peek" });
+      await expect(secondHelper).toBeVisible();
+      const before = await probe();
+      await Promise.all([helper.click(), secondHelper.click()]);
+      await expect.poll(async () => (await probe()).grid[1]).toBeLessThan(80);
+      const sized = await probe();
+      const gridLabel = `Size kept at ${sized.grid[0]}×${sized.grid[1]}`;
+      await expect(peek.getByText(gridLabel)).toBeVisible();
+      await expect(secondPeek.getByText(gridLabel)).toBeVisible();
+      expect(await probe()).toEqual({
+        ...sized,
+        keys: before.keys,
+        winches: (before.winches ?? 0) + 1,
+      });
+    } finally {
+      await second.close();
+    }
+  });
+});
 
 test("opens a helper's parent from its Peek header", async ({ page }) => {
   await peekFixture(page, "grid", async ({ helper, peek }) => {
@@ -1038,6 +1178,7 @@ for (const mode of ["fullscreen", "grid"] as const) {
     await peekFixture(page, mode, async ({ probe, helper, peek }) => {
       const before = await probe();
       await openObserving(helper, peek);
+      await peek.getByRole("button", { name: "Fit view" }).click();
       await expectCornerMarkers(page, peek, before.grid);
       const grid = await expectedPeekGrid(peek, before.grid);
       const screen = peek.locator("canvas[data-surface-pane]");
@@ -1099,7 +1240,14 @@ test("focus, foregrounding, and resize leave an Observing Peek passive", async (
     }
     await page.setViewportSize({ width: 880, height: 900 });
     try {
-      await expectCornerMarkers(page, peek, before.grid);
+      const surface = peek.locator("[data-terminal-view] > div:first-child");
+      await expect
+        .poll(() =>
+          surface.evaluate(
+            (element) => element.getBoundingClientRect().width / element.clientWidth,
+          ),
+        )
+        .toBeCloseTo(1);
     } finally {
       await capture(page, testInfo, "observing-narrow");
     }

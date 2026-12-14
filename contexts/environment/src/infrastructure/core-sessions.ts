@@ -64,6 +64,7 @@ export {
 /** Extra observe options. `history`: main-screen history lines requested from core to replay before first paint on attach (SIGO-287, used by local VT). */
 export interface CoreObserveOptions {
   readonly history?: number;
+  readonly initialGrid?: CoreGrid;
 }
 export type {
   CoreFileReadRequest,
@@ -112,12 +113,13 @@ export interface CoreObservationRoute extends CoreAttachedInstance {
 
 /** Attach options shared by Observing and active channels: replayed history and the route the attached instance reports. */
 function attachOptions(
-  options: { history?: number } | undefined,
+  options: CoreObserveOptions | undefined,
   onRoute: ((route: CoreObservationRoute) => void) | undefined,
   route: Omit<CoreObservationRoute, keyof CoreAttachedInstance>,
-): { history?: number; onInstance?: (instance: CoreAttachedInstance) => void } {
+): Pick<ObserveCoreOptions, "history" | "initialGrid" | "onInstance"> {
   return {
     ...(options?.history && { history: options.history }),
+    ...(options?.initialGrid && { initialGrid: options.initialGrid }),
     ...(onRoute && { onInstance: (instance) => onRoute({ ...instance, ...route }) }),
   };
 }

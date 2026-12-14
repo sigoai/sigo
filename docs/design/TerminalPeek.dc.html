@@ -20,7 +20,7 @@ body{margin:0}
     <dc-import name="DeskShell" theme="{{theme}}" focus="claude" bots="signedOut" inbox="{{inbox}}" hint-size="100%,900px"></dc-import>
   </div>
 
-  <!-- Terminal peek (decision 0083): a transient sheet that covers the pane grid exactly, below the tab bar, with no scrim. It opens Observing: the picture is fitted to the sheet and the PTY keeps its size. The first key press, paste or send takes control and reflows the PTY to the sheet. One peek at a time, shared with File peek. -->
+  <!-- Terminal peek (decision 0083): a transient sheet that covers the pane grid exactly, below the tab bar, with no scrim. It opens Observing: the picture uses the terminal font size and scrolls if the existing grid overflows. The first key press, paste or send takes control and reflows the PTY to the sheet. One peek at a time, shared with File peek. -->
   <section role="dialog" aria-modal="false" aria-label="{{t.title}} peek" style="{{peekStyle}}">
     <header style="height: 40px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 14px; box-shadow: inset 0 -1px 0 var(--line-hair)">
       <img src="{{t.icon}}" alt="" aria-hidden="true" width="16" height="16" style="width: 16px; height: 16px; flex: none; display: block">
@@ -54,12 +54,15 @@ body{margin:0}
 
     <div style="flex: 1; min-height: 0; position: relative; overflow: hidden; background: var(--surface-card)">
       <sc-if value="{{hasScreen}}" hint-placeholder-val="{{ true }}">
-        <!-- Observing: the remote PTY keeps its size; the picture is scaled down to fit and letterboxed, never cropped. In control the grid matches the sheet. -->
+        <!-- Observing uses the normal terminal font size. The viewport scrolls to reveal an oversized grid. In control the grid matches the sheet. -->
         <div role="region" aria-label="Terminal output" style="{{screenStyle}}">
           <sc-for list="{{lines}}" as="l" hint-placeholder-count="24">
-            <div style="height: 20px; white-space: pre; overflow: hidden"><sc-for list="{{l}}" as="seg" hint-placeholder-count="2"><span style="{{seg.style}}">{{seg.text}}</span></sc-for></div>
+            <div style="height: 20px; white-space: pre; width: max-content"><sc-for list="{{l}}" as="seg" hint-placeholder-count="2"><span style="{{seg.style}}">{{seg.text}}</span></sc-for></div>
           </sc-for>
         </div>
+        <sc-if value="{{canFit}}" hint-placeholder-val="{{ false }}">
+          <button type="button" style="position: absolute; right: 16px; bottom: 8px; height: 28px; padding-inline: 10px; border: 1px solid var(--line-hair); border-radius: var(--radius-capsule); background: var(--surface-float); color: var(--fg); font-size: 12px">Fit view</button>
+        </sc-if>
       </sc-if>
       <sc-if value="{{isLoading}}" hint-placeholder-val="{{ false }}">
         <div role="status" aria-label="Connecting to the terminal" style="padding: 18px 16px 0; display: flex; flex-direction: column; gap: 12px">
@@ -83,7 +86,7 @@ body{margin:0}
 <script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"peek":{"editor":"enum","options":["observing","control","exited","loading","nested"],"default":"observing"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
-    // Terminal peek (decision 0083). peek: observing = just opened from a helper row in Inbox, the PTY keeps its size and the picture is fitted /
+    // Terminal peek (decision 0083). peek: observing = just opened from a helper row in Inbox, the PTY keeps its existing size and the picture uses the normal font size /
     // control = after the first key press, the PTY reflows to the sheet and Esc belongs to the terminal / exited = the helper has finished, the last screen stays readable /
     // loading = header first, screen later / nested = a helper of a helper, nested one level deeper in Inbox.
     const state = this.props.peek ?? 'observing';
@@ -98,7 +101,7 @@ class Component extends DCLogic {
       status: statusOf[0],
       dotStyle: 'width: 6px; height: 6px; border-radius: var(--radius-capsule); background: ' + statusOf[1] + ';',
       icon: codex,
-      info: state === 'control' ? '128×38' : state === 'loading' ? '' : '175×54 · fitted'
+      info: state === 'control' ? '128×38' : state === 'loading' ? '' : '175×54'
     };
     const c = (text, tone) => ({ text, style: 'color: ' + ({ dim: 'var(--fg-subtle)', done: 'var(--status-done)', active: 'var(--status-active)', accent: 'var(--accent)', attention: 'var(--status-attention)', cursor: 'var(--fg); background: var(--fg);' }[tone] || 'var(--fg)') + ';' });
     const codexScreen = [
@@ -152,9 +155,7 @@ class Component extends DCLogic {
       ? codexScreen.slice(0, 16).concat([[], [c('› ', 'dim'), c('also rerun the flaky positions spec'), c(' ', 'cursor')]])
       : codexScreen;
     const lines = nested ? shardScreen : exited ? doneScreen : typed;
-    const fitted = state !== 'control';
-    // Observing: 175×54 PTY scaled to the sheet width, so text is slightly smaller than in control; empty space below is letterbox, never a crop.
-    const screenStyle = 'padding: 12px 16px; font-family: var(--font-mono); line-height: 20px; ' + (fitted ? 'font-size: 11px; color: var(--fg);' : 'font-size: 12.5px; color: var(--fg);');
+    const screenStyle = 'box-sizing: border-box; height: 100%; overflow: auto; padding: 12px 16px; font-family: var(--font-mono); line-height: 20px; font-size: 12.5px; color: var(--fg);';
 
     const strips = {
       observing: { text: 'Observing · type to take control', right: 'Size kept at 175×54 for MacBook Pro' },
@@ -171,7 +172,7 @@ class Component extends DCLogic {
       // Covers the pane grid exactly (left edge of the grid to the window edge), below the tab bar; outset by 1px so a covered pane's ring does not show.
       peekStyle: 'position: absolute; z-index: 3; top: 51px; bottom: 7px; left: 275px; right: 7px; box-sizing: border-box; display: flex; flex-direction: column; border: 1px solid var(--line-overlay); border-radius: var(--radius-card); background: var(--surface-modal); box-shadow: var(--elevation-overlay); overflow: hidden;',
       t, lines, screenStyle,
-      hasScreen: state !== 'loading', isLoading: state === 'loading',
+      hasScreen: state !== 'loading', isLoading: state === 'loading', canFit: state === 'observing' || nested,
       hasStrip: !!strips[state], strip: strips[state] ?? { text: '', right: '' },
       hasViewer: state === 'control', viewer: 'You took control',
       closeTitle: state === 'control' ? 'Close' : 'Close Esc',

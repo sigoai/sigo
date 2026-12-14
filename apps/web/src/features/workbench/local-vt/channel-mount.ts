@@ -21,6 +21,7 @@ import { MountUplink, ReconnectInput } from "@sigo/terminals/client";
 import {
   TERMINAL_IMAGE_CHUNK_BYTES,
   TERMINAL_RECORDS_FILE_VERSION,
+  TERMINAL_RECORDS_INITIAL_GRID_VERSION,
   TERMINAL_RECORDS_REPLY_VERSION,
   TERMINAL_RECORDS_RESUME_VERSION,
   type FileUploadStatus,
@@ -77,6 +78,7 @@ export interface ChannelMountPorts {
   resizeEngine(grid: TerminalGrid): void;
   /** Record-set revision this mount's Host daemon announced in `hello` (undefined until it arrives, SIGO-353). */
   revision(): number | undefined;
+  initialGrid?: TerminalGrid | undefined;
 }
 
 const same = (a: TerminalGrid | undefined, b: TerminalGrid | undefined) =>
@@ -170,7 +172,16 @@ export class ChannelMount {
   prepareMount(record: Extract<UpstreamRecord, { kind: "mount" }>): UpstreamRecord {
     this.#sentVisible = this.#visible;
     const mount = { ...record, visible: this.#visible };
-    return (this.#ports.revision() ?? 0) >= TERMINAL_RECORDS_RESUME_VERSION
+    const { initialGrid } = this.#ports;
+    const revision = this.#ports.revision() ?? 0;
+    if (
+      revision >= TERMINAL_RECORDS_INITIAL_GRID_VERSION &&
+      initialGrid &&
+      !this.#cursor &&
+      this.#visible
+    )
+      return { ...mount, initialGrid };
+    return revision >= TERMINAL_RECORDS_RESUME_VERSION
       ? { ...mount, resume: this.#cursor ? { cursor: this.#cursor } : {} }
       : mount;
   }

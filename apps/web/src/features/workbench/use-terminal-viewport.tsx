@@ -11,7 +11,7 @@ import {
 } from "./terminal-viewport.ts";
 
 /** Delegate the terminal instance and DOM to TerminalViewport; React only renders display mode and jump-to-latest controls. */
-export function useTerminalViewport(registered: boolean, target: string, autoFit = false) {
+export function useTerminalViewport(registered: boolean, target: string, responsiveFit = false) {
   const host = useRef<HTMLDivElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const manager = useRef<TerminalViewport | null>(null);
@@ -65,7 +65,7 @@ export function useTerminalViewport(registered: boolean, target: string, autoFit
       setState,
       historyRows,
       ownsGrid,
-      autoFit,
+      responsiveFit,
     );
     manager.current = current;
     return {
@@ -101,7 +101,7 @@ export function useTerminalViewport(registered: boolean, target: string, autoFit
           Jump to latest
         </Button>
       )}
-      {!autoFit && (state.canFit || !state.original) && (
+      {(state.canFit || !state.original) && (
         <Button
           type="button"
           variant="float"
@@ -114,7 +114,7 @@ export function useTerminalViewport(registered: boolean, target: string, autoFit
           Fit view
         </Button>
       )}
-      {!autoFit && !state.original && (
+      {!state.original && (
         <Button
           type="button"
           variant="float"

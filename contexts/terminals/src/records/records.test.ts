@@ -54,6 +54,7 @@ test("round trips an empty upload and a landing path without adding a PTY write"
 
 const upstream: UpstreamRecord[] = [
   { kind: "mount", mountId: 1, visible: true, reference },
+  { kind: "mount", mountId: 4, visible: true, reference, initialGrid: { cols: 108, rows: 36 } },
   { kind: "mount", mountId: 2, visible: false, reference: { ...reference, address: "dev/t3" } },
   { kind: "mount", mountId: 3, visible: true, reference, screenOnly: true },
   { kind: "unmount", mountId: 1 },

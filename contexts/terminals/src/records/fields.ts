@@ -34,7 +34,7 @@ export const TYPE_CODES: Readonly<Record<TerminalRecord["kind"], number>> = {
 };
 
 export const UPSTREAM_CODES: ReadonlySet<number> = new Set([
-  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
 ]);
 
 export function outOfRange(detail: string): never {

@@ -3,13 +3,19 @@
 // policy (SIGO-293): retain the old screen on disconnect and remount with backoff, swapping in the new screen only once the first frame arrives;
 // terminate immediately and clear the screen on revocation. Mount events are routed to takeover (LocalVtAttention) and input (LocalVtInput).
 import type { TerminalRenderer } from "@sigo/terminal-renderer/client";
-import { mountTerminalView, type TerminalFileLink, type TerminalView } from "@sigo/terminal-view";
+import {
+  measureCell,
+  mountTerminalView,
+  type TerminalFileLink,
+  type TerminalView,
+} from "@sigo/terminal-view";
 import { HEADER } from "@sigo/terminal-vt/screen";
 import { reconnectInputNotice } from "@sigo/terminals/client";
 import type { TerminalGrid } from "@sigo/terminals/contract";
 
 import { isDevHudEnabled, latencyTracer } from "../../dev-hud/dev-hud-runtime.ts";
 import { currentTerminalLook } from "../../settings/terminal-appearance.ts";
+import { paneGridFor } from "../pane-layout.ts";
 import { isForwardedHostKey, terminalKeyPolicy } from "../shortcuts.ts";
 import { terminalClipboardWrite } from "../terminal-clipboard.ts";
 import { cardSurface } from "../terminal-session-types.ts";
@@ -172,7 +178,8 @@ export class LocalVtStream {
     const { position, stage } = this.#parts.ports;
     const viewport = this.#parts.ports.viewport();
     const at = position ?? viewport;
-    const sizeHint = at ? stage?.predictGrid(at) : undefined;
+    const initialGrid = this.#initialPeekGrid(viewport);
+    const sizeHint = initialGrid ?? (at ? stage?.predictGrid(at) : undefined);
     const attached: LocalMount = this.#parts.channel.mount(
       this.#parts.ports.reference,
       this.drawing(),
@@ -184,6 +191,7 @@ export class LocalVtStream {
         trackOutputCwd: Boolean(this.#parts.ports.fileLinks),
         retainFinalScreen: this.#policy.retainsFinalScreen,
         ...(sizeHint && { sizeHint }),
+        ...(initialGrid && { initialGrid }),
         // Only panes the stage will presize may defer their first capture: Presize (or its no-op) ends the deferral. A hidden
         // workbench layer pauses presizing, so its panes capture at once (SIGO-524 follow-up M1).
         ...(this.#policy.presizes && stage?.presizing && { deferCapture: true }),
@@ -193,6 +201,17 @@ export class LocalVtStream {
     this.#mountAbort = new AbortController();
     // New mount needs the current cell size (#syncCell runs in the follow pass).
     this.#wake();
+  }
+
+  #initialPeekGrid(viewport: HTMLElement | null): TerminalGrid | undefined {
+    const { ports } = this.#parts;
+    if (!ports.peek || ports.peek.takeControlOnOpen || !this.drawing() || !viewport) return;
+    const { clientWidth: width, clientHeight: height } = viewport;
+    if (!width || !height) return;
+    return paneGridFor(
+      { width, height },
+      measureCell(currentTerminalLook().fontFamily, ports.fontSize()),
+    );
   }
 
   /** Detach stream (unmounted by policy or disconnected on remote environment): retain last frame and clear takeover state. */

@@ -15,6 +15,7 @@ export const FRAME_KIND = {
   FACTS: 5,
   /** Terminal-generated answers to program queries; not counted as human activity. Use only when attach reported `automatic_input`. */
   AUTOMATIC_INPUT: 6,
+  SIZE_CONTROL: 7,
 } as const;
 
 export type FrameKind = (typeof FRAME_KIND)[keyof typeof FRAME_KIND];
@@ -68,6 +69,7 @@ export interface CoreHandshakeIdentity {
   id: string;
   name: string | null;
   framed: boolean;
+  sizeControl: boolean;
 }
 
 export function parseHandshakeResult(result: unknown): CoreHandshakeIdentity {
@@ -88,7 +90,11 @@ export function parseHandshakeResult(result: unknown): CoreHandshakeIdentity {
   const name =
     "name" in result.core && typeof result.core.name === "string" ? result.core.name : null;
   const framed = "framed" in result && result.framed === true;
-  return { id: result.core.id, name, framed };
+  const sizeControl =
+    "features" in result &&
+    Array.isArray(result.features) &&
+    result.features.includes("size_control");
+  return { id: result.core.id, name, framed, sizeControl };
 }
 
 export type JsonRpcIncoming =

@@ -502,6 +502,7 @@ function handle(message: ToChannel) {
           },
           resizeEngine: (grid) => engine?.resize(id, grid.cols, grid.rows),
           revision: () => routes.get(key)?.revision,
+          initialGrid: message.initialGrid,
         },
       );
       mounts.set(mountId, mount);

@@ -114,6 +114,7 @@ export interface CoreTerminalAttachOptions {
   readonly rows: number;
   readonly observe: boolean;
   readonly resizeNotifications: boolean;
+  readonly sizeControl?: boolean;
   /** Main-screen history lines requested before first paint on observe attach. */
   readonly history?: number;
   /** Per-call RPC timeout (ms) for the `terminal.attach` request itself. */
@@ -131,6 +132,7 @@ export interface CoreTerminalChannel {
   readonly channel: number;
   readonly terminal: Record<string, unknown>;
   readonly resizeNotifications: boolean;
+  readonly sizeControl: boolean;
   readonly automaticInput: boolean;
   readonly state: "open" | "closed";
   nextFrame(): Promise<CoreTerminalChannelFrame | undefined>;
@@ -230,6 +232,7 @@ export class CoreRpcSession {
   readonly path: string;
   readonly coreId: string;
   readonly coreName: string | null;
+  readonly sizeControl: boolean;
   readonly framed: boolean;
   readonly generation: number;
   readonly closed: Promise<CoreSessionError>;
@@ -272,6 +275,7 @@ export class CoreRpcSession {
     socket: Socket;
     coreId: string;
     coreName: string | null;
+    sizeControl: boolean;
     framed: boolean;
     generation: number;
     remainder: Buffer;
@@ -288,6 +292,7 @@ export class CoreRpcSession {
     this.#socket = init.socket;
     this.coreId = init.coreId;
     this.coreName = init.coreName;
+    this.sizeControl = init.sizeControl;
     this.framed = init.framed;
     this.generation = init.generation;
     this.#buffer = init.remainder;
@@ -363,6 +368,7 @@ export class CoreRpcSession {
         socket,
         coreId: identity.id,
         coreName: identity.name,
+        sizeControl: identity.sizeControl,
         framed: identity.framed,
         generation,
         remainder,
@@ -649,6 +655,7 @@ export class CoreRpcSession {
       rows: options.rows,
       observe: options.observe,
       resize_notifications: options.resizeNotifications,
+      ...(options.sizeControl && { size_control: true, resumed: true }),
       ...(options.history !== undefined && options.history > 0 && { history: options.history }),
     };
 
@@ -719,6 +726,7 @@ export class CoreRpcSession {
           channel: number;
           terminal: Record<string, unknown>;
           resizeNotifications: boolean;
+          sizeControl: boolean;
           automaticInput: boolean;
         }
       | undefined;
@@ -756,6 +764,7 @@ export class CoreRpcSession {
           terminal: { ...result.terminal },
           resizeNotifications:
             "resize_notifications" in result && result.resize_notifications === true,
+          sizeControl: "size_control" in result && result.size_control === true,
           automaticInput: "automatic_input" in result && result.automatic_input === true,
         };
       },
@@ -774,6 +783,7 @@ export class CoreRpcSession {
       channel: ready.channel,
       terminal: ready.terminal,
       resizeNotifications: ready.resizeNotifications,
+      sizeControl: ready.sizeControl,
       automaticInput: ready.automaticInput,
       get state() {
         return localClosed || peerClosed || failure ? "closed" : "open";
@@ -1231,7 +1241,11 @@ export class CoreRpcSession {
               if (attachChannel) {
                 this.#lastActivityAt = Date.now();
                 this.#scheduleIdleProbe();
-                if (kind === FRAME_KIND.DATA || kind === FRAME_KIND.RESIZE) {
+                if (
+                  kind === FRAME_KIND.DATA ||
+                  kind === FRAME_KIND.RESIZE ||
+                  kind === FRAME_KIND.SIZE_CONTROL
+                ) {
                   attachChannel.pushFrame(kind, Buffer.from(payload));
                 } else if (kind === FRAME_KIND.CLOSE) {
                   attachChannel.onPeerClose();

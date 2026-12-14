@@ -3,7 +3,7 @@
 # Desktop · Workbench · Terminal peek (TerminalPeek)
 
 - Source: [TerminalPeek.dc.html](../TerminalPeek.dc.html)
-- Source hash: `sha256:d7cb8d38de0e59d4`
+- Source hash: `sha256:aec7691a83e0fb26`
 - Page title: Sigo Workbench · Terminal peek
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -54,7 +54,7 @@ State screenshots (run `pnpm design:render TerminalPeek` into `docs/design/expor
 
 ## Token
 
-`--accent`, `--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-subtle`, `--fill-regular`, `--font-mono`, `--font-sans`, `--line-hair`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--status-active`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-modal`
+`--accent`, `--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-subtle`, `--fill-regular`, `--font-mono`, `--font-sans`, `--line-hair`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--status-active`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-modal`
 
 ## Structure
 
@@ -85,6 +85,8 @@ Only semantic elements, control flow (if / each) and component references are ke
     - div role=“region” aria-label=“Terminal output”
       - each `{{lines}}` as `l`
         - each `{{l}}` as `seg` “{{seg.text}}”
+    - if `{{canFit}}`
+      - button type=“button” “Fit view”
   - if `{{isLoading}}`
     - div role=“status” aria-label=“Connecting to the terminal”
       - each `{{bars}}` as `b`
@@ -108,6 +110,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Copy address, Stop, Remove”
 - “Close peek”
 - “Terminal output”
+- “Fit view”
 - “Connecting to the terminal”
 
 ### Script (default data and state-switched copy)

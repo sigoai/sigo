@@ -533,6 +533,7 @@ class DataChannel implements OpenChannel {
     visible,
     screenOnly = false,
     resume,
+    initialGrid,
   }: Extract<UpstreamRecord, { kind: "mount" }>) {
     if (this.#mounts.has(id)) return this.end("protocol_error");
     if (this.#mounts.size >= MAX_MOUNTS) {
@@ -549,13 +550,14 @@ class DataChannel implements OpenChannel {
       epoch: 0,
       ...pendingWatch(),
     };
-    if (resume)
+    if (resume || initialGrid)
       mount.replay = this.#replay.open(
         this.#options.terminalControl,
         reference,
         this.#access.controlScopeId,
         historyFor(mount),
-        resume.cursor,
+        resume?.cursor,
+        visible ? initialGrid : undefined,
       );
     this.#mounts.set(id, mount);
     this.#outputScheduler.registerMount(

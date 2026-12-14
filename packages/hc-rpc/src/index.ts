@@ -107,13 +107,16 @@ export {
 } from "./methods.ts";
 
 const RPC_TIMEOUT_MS = 3000;
-const { DATA, CREDIT, CLOSE, RESIZE, FACTS, AUTOMATIC_INPUT } = FRAME_KIND;
+const { DATA, CREDIT, CLOSE, RESIZE, SIZE_CONTROL, FACTS, AUTOMATIC_INPUT } = FRAME_KIND;
 
-async function helloFramed(socket: Socket, reader: CoreReader): Promise<string> {
+async function helloFramed(
+  socket: Socket,
+  reader: CoreReader,
+): Promise<ReturnType<typeof parseHandshakeResult>> {
   socket.write(encodeJsonRpcRequest(1, "hello", { generation: 1, framed: true }) + "\n");
   const identity = parseHandshakeResult(readReply(await reader.line(), 1));
   if (!identity.framed) throw new CoreProtocolError("Unsupported core handshake.");
-  return identity.id;
+  return identity;
 }
 
 interface LandedTerminalFile {
@@ -199,7 +202,7 @@ export async function openCoreFileTransfer(
     return terminalForeground("foreground" in value ? value.foreground : undefined);
   }
   try {
-    if ((await helloFramed(socket, reader)) !== coreId) throw new CoreIdentityChangedError();
+    if ((await helloFramed(socket, reader)).id !== coreId) throw new CoreIdentityChangedError();
     await instance();
     begun = true;
     const reply = await call("terminal.put_begin", { terminal: address, name, bytes, transfer });
@@ -309,7 +312,7 @@ export async function putMachineTerminalFile(
   }
   try {
     socket.setTimeout(RPC_TIMEOUT_MS, () => socket.destroy());
-    if ((await helloFramed(socket, reader)) !== route.hostCoreId || !(await matchingInstance(2)))
+    if ((await helloFramed(socket, reader)).id !== route.hostCoreId || !(await matchingInstance(2)))
       return;
     socket.setTimeout(0);
     const reply = await call(3, "terminal.put", { terminal, name, data: bytes.toString("base64") });
@@ -353,6 +356,8 @@ export interface CoreAttachedInstance {
 }
 
 export interface ObserveCoreOptions {
+  /** Preferred first grid, applied only if a size-control core accepts the passive attach. */
+  initialGrid?: Grid;
   /** Optional shared control session to the local core to reuse, avoiding extra connections when polling remote/legacy core sizes. */
   session?: CoreRpcSession;
   /** Optional persistent framed stream session to multiplex this `terminal.attach` channel onto. */
@@ -382,6 +387,7 @@ export function observeCore(
     ...(options?.session && { sharedSession: options.session }),
     ...(options?.onInstance && { onInstance: options.onInstance }),
     ...(options?.history !== undefined && { history: options.history }),
+    ...(options?.initialGrid && { initialGrid: options.initialGrid }),
   });
 }
 
@@ -576,6 +582,7 @@ interface ActiveViewerSpec {
 interface ViewerBackend {
   readonly terminal: Record<string, unknown>;
   readonly resizeNotifications: boolean;
+  readonly sizeControl: boolean;
   readonly automaticInput: boolean;
   isOpen(): boolean;
   nextFrame(): Promise<{ readonly kind: number; readonly data: Buffer } | undefined>;
@@ -598,17 +605,20 @@ async function openMultiplexedViewerBackend(options: {
   readonly signal: AbortSignal;
   readonly streamSession: CoreRpcSession;
   readonly active?: ActiveViewerSpec;
+  readonly initialGrid?: Grid;
   readonly history?: number;
 }): Promise<ViewerBackend | undefined> {
-  const { coreId, address, signal, streamSession, active, history } = options;
+  const { coreId, address, signal, streamSession, active, initialGrid, history } = options;
+  const preferred = streamSession.sizeControl && !address.includes("/") ? initialGrid : undefined;
   if (streamSession.coreId !== coreId) return undefined;
   let attached: Awaited<ReturnType<CoreRpcSession["attachTerminal"]>>;
   try {
     attached = await streamSession.attachTerminal({
       address,
-      ...(active?.grid ?? { cols: 80, rows: 24 }),
-      observe: !active,
-      resizeNotifications: !active,
+      ...(active?.grid ?? preferred ?? { cols: 80, rows: 24 }),
+      observe: !active && !preferred,
+      resizeNotifications: !active && !preferred,
+      ...(preferred && { sizeControl: true }),
       ...(history !== undefined && history > 0 && { history }),
       timeoutMs: RPC_TIMEOUT_MS,
       signal,
@@ -622,6 +632,7 @@ async function openMultiplexedViewerBackend(options: {
   return {
     terminal: attached.terminal,
     resizeNotifications: attached.resizeNotifications,
+    sizeControl: attached.sizeControl,
     automaticInput: attached.automaticInput,
     isOpen: () => attached.state === "open",
     nextFrame: () => attached.nextFrame(),
@@ -646,9 +657,10 @@ async function openDedicatedViewerBackend(options: {
   readonly address: string;
   readonly signal: AbortSignal;
   readonly active?: ActiveViewerSpec;
+  readonly initialGrid?: Grid;
   readonly history?: number;
 }): Promise<ViewerBackend | undefined> {
-  const { path, coreId, address, signal, active, history } = options;
+  const { path, coreId, address, signal, active, initialGrid, history } = options;
   const socket = createConnection({ path, signal });
   const reader = new CoreReader(socket);
   const attachTimeout = setTimeout(
@@ -657,10 +669,12 @@ async function openDedicatedViewerBackend(options: {
   );
   try {
     // Verify identity on the same connection used for attach so a swapped socket after directory lookup is rejected.
-    if ((await helloFramed(socket, reader)) !== coreId) {
+    const identity = await helloFramed(socket, reader);
+    if (identity.id !== coreId) {
       socket.destroy();
       return undefined;
     }
+    const preferred = identity.sizeControl && !address.includes("/") ? initialGrid : undefined;
     socket.write(
       encodeFrame(
         0,
@@ -668,9 +682,10 @@ async function openDedicatedViewerBackend(options: {
         Buffer.from(
           encodeJsonRpcRequest(2, "terminal.attach", {
             terminal: address,
-            ...(active?.grid ?? { cols: 80, rows: 24 }),
-            observe: !active,
-            resize_notifications: !active,
+            ...(active?.grid ?? preferred ?? { cols: 80, rows: 24 }),
+            observe: !active && !preferred,
+            resize_notifications: !active && !preferred,
+            ...(preferred && { size_control: true, resumed: true }),
             ...(history !== undefined && history > 0 && { history }),
           }),
         ),
@@ -709,6 +724,7 @@ async function openDedicatedViewerBackend(options: {
     return {
       terminal: { ...result.terminal },
       resizeNotifications: "resize_notifications" in result && result.resize_notifications === true,
+      sizeControl: "size_control" in result && result.size_control === true,
       automaticInput: "automatic_input" in result && result.automatic_input === true,
       isOpen: () => !socket.destroyed && socket.writable,
       async nextFrame() {
@@ -745,6 +761,7 @@ async function* streamViewer(options: {
   readonly signal: AbortSignal;
   readonly streamSession?: CoreRpcSession;
   readonly active?: ActiveViewerSpec;
+  readonly initialGrid?: Grid;
   readonly sharedSession?: CoreRpcSession;
   readonly onInstance?: (instance: CoreAttachedInstance) => void;
   readonly history?: number;
@@ -756,6 +773,7 @@ async function* streamViewer(options: {
     signal,
     streamSession,
     active,
+    initialGrid,
     sharedSession,
     onInstance,
     history,
@@ -767,6 +785,7 @@ async function* streamViewer(options: {
         signal,
         streamSession,
         ...(active && { active }),
+        ...(initialGrid && { initialGrid }),
         ...(history !== undefined && { history }),
       })
     : await openDedicatedViewerBackend({
@@ -775,6 +794,7 @@ async function* streamViewer(options: {
         address,
         signal,
         ...(active && { active }),
+        ...(initialGrid && { initialGrid }),
         ...(history !== undefined && { history }),
       });
   if (!backend) return;
@@ -813,7 +833,7 @@ async function* streamViewer(options: {
         : undefined;
     // Legacy cores and remote cores forwarded via `hc machine` do not push resize notifications (`resize_notifications: false`);
     // poll terminal facts periodically and emit a resize when dimensions change (SIGO-200).
-    const tracksGrid = !active && !backend.resizeNotifications;
+    const tracksGrid = !active && !backend.resizeNotifications && !backend.sizeControl;
     let hasGrid = false;
     let lastGrid: Grid | undefined;
     if (tracksGrid && reported(attachedGrid)) {
@@ -889,7 +909,10 @@ async function* streamViewer(options: {
           message;
           message = await backend.nextFrame()
         ) {
-          if (message.kind === RESIZE && message.data.length === 4) {
+          if (
+            (message.kind === RESIZE && message.data.length === 4) ||
+            (backend.sizeControl && message.kind === SIZE_CONTROL && message.data.length === 5)
+          ) {
             const cols = message.data.readUInt16LE(0);
             const rows = message.data.readUInt16LE(2);
             if (!cols || !rows) throw new CoreProtocolError("Invalid core grid.");

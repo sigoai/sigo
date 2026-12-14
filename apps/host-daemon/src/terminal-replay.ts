@@ -42,6 +42,7 @@ export class TerminalReplay {
     scope: string,
     history: number | undefined,
     cursor?: TerminalResumeCursor,
+    initialGrid?: TerminalGrid,
   ): ReplayAttachment {
     const previous = cursor && this.#streams.get(cursor.id);
     if (cursor && previous?.canResume(scope, reference, cursor.offset))
@@ -60,7 +61,7 @@ export class TerminalReplay {
         }
       }
     }
-    const stream = new ReplayStream(control, reference, scope, history, (id) =>
+    const stream = new ReplayStream(control, reference, scope, history, initialGrid, (id) =>
       this.#streams.delete(id),
     );
     // At capacity, live viewers can still mount. Their streams are closed immediately when disconnected.
@@ -102,6 +103,7 @@ class ReplayStream {
     reference: TerminalReference,
     scope: string,
     history: number | undefined,
+    initialGrid: TerminalGrid | undefined,
     drop: (id: string) => void,
   ) {
     this.#control = control;
@@ -119,7 +121,10 @@ class ReplayStream {
           this.close();
         }
       },
-      history === undefined ? {} : { history },
+      {
+        ...(history !== undefined && { history }),
+        ...(initialGrid && { initialGrid }),
+      },
     );
     void this.#pump(events);
   }

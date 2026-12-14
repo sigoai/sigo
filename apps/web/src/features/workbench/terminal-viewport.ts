@@ -16,6 +16,7 @@ interface HistoryRows {
   scrollbackText(offset: number): string | undefined;
   findCachedHistoryRow(fragment: string): number | undefined;
   isHistoryTrimmed?(): boolean;
+  getCursor?(): { y: number };
 }
 export type AttachTerminalViewport = (
   view: TerminalView,
@@ -88,7 +89,7 @@ export class TerminalViewport {
   readonly #observer: ResizeObserver;
   readonly #unsubscribe: () => void;
   #original: boolean;
-  readonly #autoFit: boolean;
+  readonly #responsiveFit: boolean;
   #canFit = false;
   #scale = 1;
   #lastLineHeight = 0;
@@ -122,10 +123,10 @@ export class TerminalViewport {
     onChange: (state: TerminalViewportState) => void,
     historyRows: HistoryRows,
     ownsGrid: () => boolean,
-    autoFit = false,
+    responsiveFit = false,
   ) {
     this.#ownsGrid = ownsGrid;
-    this.#autoFit = autoFit;
+    this.#responsiveFit = responsiveFit;
     const content = host.closest<HTMLElement>(".terminal-scroll-content");
     if (!content) throw new Error("Terminal view is missing scroll content container.");
     this.#viewport = viewport;
@@ -145,6 +146,8 @@ export class TerminalViewport {
     this.#observer.observe(host);
     viewport.addEventListener("scroll", this.#onScroll);
     viewport.addEventListener("wheel", this.#onWheel, { passive: false });
+    if (responsiveFit)
+      viewport.addEventListener("wheel", this.#onObservingWheel, { capture: true, passive: false });
     this.#layout();
   }
 
@@ -211,7 +214,9 @@ export class TerminalViewport {
   }
 
   historySynced(): void {
-    if (!this.#following && this.#reading?.cols !== this.#terminal.cols) this.#rememberReading();
+    if (this.#following && this.#targetTop !== this.#followTop()) this.#layout();
+    else if (!this.#following && this.#reading?.cols !== this.#terminal.cols)
+      this.#rememberReading();
   }
 
   /**
@@ -256,7 +261,7 @@ export class TerminalViewport {
     // Mode/frame already updated history, so even if browser has not committed scroll position yet, use the newly computed reading anchor next frame.
     if (this.#frame !== undefined) {
       this.#targetTop = next;
-      this.#following = this.#bottom() - next < 1;
+      this.#following = Math.abs(this.#followTop() - next) < 1;
       this.#pendingHistoryPosition = true;
       const position = next / this.#lineHeight();
       const row = Math.floor(position);
@@ -289,7 +294,7 @@ export class TerminalViewport {
       "scroll-page-up": Math.max(0, top - page),
       "scroll-page-down": Math.min(bottom, top + page),
       "scroll-top": 0,
-      "scroll-bottom": bottom,
+      "scroll-bottom": this.#followTop(),
     }[action];
     if (Math.abs(next - top) >= 1) return next;
   }
@@ -308,6 +313,7 @@ export class TerminalViewport {
     this.#observer.disconnect();
     this.#viewport.removeEventListener("scroll", this.#onScroll);
     this.#viewport.removeEventListener("wheel", this.#onWheel);
+    this.#viewport.removeEventListener("wheel", this.#onObservingWheel, true);
   }
 
   /**
@@ -316,6 +322,24 @@ export class TerminalViewport {
    */
   #bottom(): number {
     return Math.max(0, this.#contentHeight - this.#viewport.clientHeight);
+  }
+
+  #followTop(): number {
+    const cursor =
+      this.#responsiveFit && this.#original && !this.#ownsGrid() && !this.#historyScrollBlocked
+        ? this.#historyRows.getCursor?.()
+        : undefined;
+    if (!cursor) return this.#bottom();
+    // The primary screen often has blank rows after the cursor at the core's headless size.
+    return Math.max(
+      0,
+      Math.min(
+        this.#bottom(),
+        (this.#history + cursor.y + 1) * this.#lineHeight() +
+          this.#padding() * 2 -
+          this.#viewport.clientHeight,
+      ),
+    );
   }
 
   #lineHeight(): number {
@@ -335,8 +359,7 @@ export class TerminalViewport {
     const width = terminal.cols * terminal.cellSize.width;
     const height = terminal.rows * terminal.cellSize.height;
     const previousLine = this.#lastLineHeight || this.#lineHeight();
-    if (this.#autoFit) {
-      this.#original = this.#ownsGrid();
+    if (this.#responsiveFit) {
       this.#scale = this.#original ? 1 : this.#fitScale();
       this.#host.style.left = this.#original
         ? ""
@@ -375,7 +398,7 @@ export class TerminalViewport {
     this.#host.style.transform = `scale(${this.#scale})`;
 
     if (this.#following && (offset === 0 || this.#pendingHistoryPosition)) {
-      this.#targetTop = historyHeight + screenHeight - viewport.clientHeight;
+      this.#targetTop = this.#followTop();
     } else if (
       this.#pendingHistoryPosition ||
       (previousHistory !== this.#history && !this.#following)
@@ -439,11 +462,11 @@ export class TerminalViewport {
       Math.min(this.#history, Math.round((historyHeight - viewport.scrollTop) / line)),
     );
     this.#offset = offset;
-    this.#following = this.#bottom() - viewport.scrollTop < 1;
+    this.#following = Math.abs(this.#followTop() - viewport.scrollTop) < 1;
     this.#rememberReading();
     const pinned = this.#following && this.#original && this.#ownsGrid();
     const letterbox =
-      this.#autoFit && !this.#original
+      this.#responsiveFit && !this.#original
         ? Math.max(
             0,
             (viewport.clientHeight - this.#padding() * 2 - this.#terminal.rows * line) / 2,
@@ -496,6 +519,22 @@ export class TerminalViewport {
     this.#updateFrame();
   };
 
+  #onObservingWheel = (event: WheelEvent): void => {
+    if (this.#ownsGrid() || event.ctrlKey) return;
+    // Leave passive gestures to the native viewport, even when a TUI requested mouse reporting.
+    event.stopPropagation();
+    if (event.shiftKey && this.#viewport.scrollWidth > this.#viewport.clientWidth) {
+      event.preventDefault();
+      this.#viewport.scrollLeft += (event.deltaX || event.deltaY) * this.#wheelFactor(event);
+    }
+  };
+
+  #wheelFactor(event: WheelEvent): number {
+    if (event.deltaMode === WheelEvent.DOM_DELTA_LINE) return this.#lineHeight();
+    if (event.deltaMode === WheelEvent.DOM_DELTA_PAGE) return this.#viewport.clientHeight;
+    return 1;
+  }
+
   #onWheel = (event: WheelEvent): void => {
     // Never move the local viewport for wheel events already handled by the program. Shift always stays with local panning without switching roles at boundaries.
     if (event.defaultPrevented || event.ctrlKey) return;
@@ -508,12 +547,7 @@ export class TerminalViewport {
         this.#updateFrame();
       }
     }
-    const factor =
-      event.deltaMode === WheelEvent.DOM_DELTA_LINE
-        ? this.#lineHeight()
-        : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
-          ? viewport.clientHeight
-          : 1;
+    const factor = this.#wheelFactor(event);
     if (event.shiftKey) {
       event.preventDefault();
       if (this.#historyScrollBlocked && viewport.scrollHeight > viewport.clientHeight)

@@ -361,12 +361,7 @@ export function TerminalPeek({
           </span>
         )}
         {ownsInput && <span>Click outside to close</span>}
-        {ready && gridLabel && (
-          <span className="ml-auto font-mono">
-            {gridLabel}
-            {observing && " · fitted"}
-          </span>
-        )}
+        {ready && gridLabel && <span className="ml-auto font-mono">{gridLabel}</span>}
       </footer>
       <PeekPaneDropPreview target={paneDropTarget} slot="terminal-peek-pin-drop" />
     </section>

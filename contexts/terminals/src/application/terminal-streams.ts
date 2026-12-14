@@ -58,6 +58,7 @@ export interface TerminalChannelOpener {
     signal: AbortSignal,
     onRoute: (route: CoreObservationRoute) => void,
     history: number | undefined,
+    initialGrid?: TerminalGrid,
   ): AsyncGenerator<TerminalStreamEvent>;
   /** Active channel sized to `grid` (PTY follows the last attached active channel). */
   active(
@@ -78,15 +79,11 @@ export function coreChannelOpener(
   environmentId: string,
 ): TerminalChannelOpener {
   return {
-    observe: (reference, signal, onRoute, history) =>
-      observeTerminal(
-        coreSessions,
-        environmentId,
-        reference,
-        signal,
-        onRoute,
-        history === undefined ? {} : { history },
-      ),
+    observe: (reference, signal, onRoute, history, initialGrid) =>
+      observeTerminal(coreSessions, environmentId, reference, signal, onRoute, {
+        ...(history !== undefined && { history }),
+        ...(initialGrid && { initialGrid }),
+      }),
     active: (reference, grid, signal, onRoute, history) =>
       openActiveTerminal(coreSessions, environmentId, reference, grid, signal, onRoute, history),
     watchSizes: (listener) =>
@@ -133,6 +130,7 @@ interface Lease {
 }
 
 interface Channel {
+  readonly initialGrid?: TerminalGrid;
   readonly mode: "observe" | "active";
   readonly owner: Lease | undefined;
   readonly history: number | undefined;
@@ -232,7 +230,7 @@ export class TerminalStreams {
     reference: TerminalReference,
     signal: AbortSignal,
     onRoute?: (route: CoreObservationRoute) => void,
-    options: { history?: number } = {},
+    options: { history?: number; initialGrid?: TerminalGrid } = {},
   ): AsyncGenerator<TerminalStreamEvent> {
     const stream = signal.aborted ? undefined : this.#stream(reference);
     const subscriber: Subscriber = {
@@ -250,7 +248,7 @@ export class TerminalStreams {
       signal.addEventListener("abort", () => this.#unsubscribe(stream, subscriber), {
         once: true,
       });
-      this.#join(stream, subscriber);
+      this.#join(stream, subscriber, options.initialGrid);
     }
     return this.#read(subscriber);
   }
@@ -314,7 +312,7 @@ export class TerminalStreams {
   }
 
   /** Put a new observer on the target channel when it has not delivered anything yet, otherwise on a fresh channel. */
-  #join(stream: Stream, subscriber: Subscriber) {
+  #join(stream: Stream, subscriber: Subscriber, initialGrid?: TerminalGrid) {
     const target = stream.channels.at(-1);
     if (
       target &&
@@ -326,7 +324,7 @@ export class TerminalStreams {
       return;
     }
     if (!target) {
-      this.#reconcile(stream, subscriber.history);
+      this.#reconcile(stream, subscriber.history, initialGrid);
       const opened = stream.channels.at(-1);
       if (opened) this.#assign(subscriber, opened);
       return;
@@ -358,7 +356,7 @@ export class TerminalStreams {
   }
 
   /** Bring the channel set in line with the stream's lease and observers. */
-  #reconcile(stream: Stream, history?: number) {
+  #reconcile(stream: Stream, history?: number, initialGrid?: TerminalGrid) {
     if (!stream.lease && !stream.subscribers.size) {
       this.#closeStream(stream);
       return;
@@ -373,14 +371,14 @@ export class TerminalStreams {
         stream,
         lease
           ? { mode: "active", owner: lease, history }
-          : { mode: "observe", owner: undefined, history },
+          : { mode: "observe", owner: undefined, history, ...(initialGrid && { initialGrid }) },
       );
     this.#scheduleCutover(stream);
   }
 
   #open(
     stream: Stream,
-    spec: Pick<Channel, "mode" | "owner" | "history">,
+    spec: Pick<Channel, "mode" | "owner" | "history" | "initialGrid">,
     beforeTarget = false,
   ): Channel {
     const channel: Channel = {
@@ -433,7 +431,15 @@ export class TerminalStreams {
         events = opened.events;
         this.#markAttached(stream, channel);
       } else {
-        events = this.#opener.observe(stream.reference, signal, onRoute, channel.history);
+        events = channel.initialGrid
+          ? this.#opener.observe(
+              stream.reference,
+              signal,
+              onRoute,
+              channel.history,
+              channel.initialGrid,
+            )
+          : this.#opener.observe(stream.reference, signal, onRoute, channel.history);
       }
       for await (const event of events) {
         if (signal.aborted) break;
