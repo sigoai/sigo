@@ -1,9 +1,14 @@
 // Shared mutable state for the on-demand Runtime supervisor and its worker-pool and demand modules.
 import type { BotPushSource } from "@sigo/notifications/server";
 
-import type { RuntimeWorkerHandle } from "./runtime-upgrade.ts";
 import type { RuntimeWakeScheduler } from "./runtime-wake-scheduler.ts";
 import type { RuntimeQuotaWindow, runtimeEventSchema } from "./runtime-worker-contract.ts";
+import type { WorkerProcess } from "./worker-process.ts";
+
+export interface RuntimeWorkerHandle {
+  readonly process: WorkerProcess;
+  forwardEvents(): void;
+}
 
 type RuntimeStateEvent = Extract<ReturnType<typeof runtimeEventSchema.parse>, { type: "state" }>;
 
@@ -18,11 +23,9 @@ export interface RuntimeSupervisorState {
   readonly expectedExits: WeakSet<RuntimeWorkerHandle>;
   readonly pushListeners: Set<() => void>;
   active: RuntimeWorkerHandle | undefined;
-  cutover: Promise<void> | undefined;
   quiescing: Promise<void> | undefined;
   executable: string;
   lastStorage: string | undefined;
-  rejectedExecutable: string | undefined;
   relaySend: ((frame: string) => void) | undefined;
   hasResetConditionBaselines: boolean;
   inFlightRequests: number;

@@ -5,7 +5,7 @@ import { type TopicCursor } from "./contract.ts";
 import type { RelayPhase } from "./timing.ts";
 import type { ChannelTopic, TopicPublication, TopicState } from "./topic.ts";
 
-const RETRY_MIN_MS = 500;
+export const CHANNEL_RETRY_MIN_MS = 150;
 
 export type ChannelStatus =
   | "connecting"
@@ -123,7 +123,7 @@ export class TopicBinding<Value> {
   staged: TopicState<Value> | undefined;
   stream?: Stream | undefined;
   retry?: ReturnType<typeof setTimeout> | undefined;
-  delay: number = RETRY_MIN_MS;
+  delay: number = CHANNEL_RETRY_MIN_MS;
 
   constructor(definition: ChannelTopic<Value>, seed?: { cursor: TopicCursor; value: Value }) {
     this.definition = definition;

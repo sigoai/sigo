@@ -87,11 +87,11 @@ describe("StreamMountPolicy", () => {
     expect(local().unmounted("core_unavailable", true)).toEqual({ kind: "remount-later" });
   });
 
-  test("remount backoff doubles from 500 ms up to 8 s and resets once a first screen arrives", () => {
+  test("remount backoff doubles from 150 ms up to 8 s and resets once a first screen arrives", () => {
     const policy = relay();
-    const delays = Array.from({ length: 7 }, () => policy.nextRetryDelay());
-    expect(delays).toEqual([500, 1000, 2000, 4000, 8000, 8000, 8000]);
+    const delays = Array.from({ length: 8 }, () => policy.nextRetryDelay());
+    expect(delays).toEqual([150, 300, 600, 1200, 2400, 4800, 8000, 8000]);
     policy.firstScreen();
-    expect(policy.nextRetryDelay()).toBe(500);
+    expect(policy.nextRetryDelay()).toBe(150);
   });
 });

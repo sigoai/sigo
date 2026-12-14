@@ -1,15 +1,15 @@
 import type { Session, Stream } from "@sigo/secure-channel";
 
-import type {
-  Attempt,
-  ChannelManagerOptions,
-  Entry,
-  TopicBinding,
+import {
+  CHANNEL_RETRY_MIN_MS,
+  type Attempt,
+  type ChannelManagerOptions,
+  type Entry,
+  type TopicBinding,
 } from "./channel-manager-state.ts";
 import { openChannelStream, readChannelEvents, readChannelStream } from "./channel-stream.ts";
 
 const TOPIC_CATCH_UP_MS = 15_000;
-const RETRY_MIN_MS = 500;
 const TOPIC_RETRY_MAX_MS = 5_000;
 
 interface ChannelTopics {
@@ -88,8 +88,8 @@ export function channelTopics(mark: ChannelManagerOptions["mark"]): ChannelTopic
         if (frame.kind === "caught-up" && catchingUp) {
           clearTimeout(timer);
           catchingUp = false;
-          target.delay = RETRY_MIN_MS;
-          topic.delay = RETRY_MIN_MS;
+          target.delay = CHANNEL_RETRY_MIN_MS;
+          topic.delay = CHANNEL_RETRY_MIN_MS;
           mark?.(target.environmentId, `live:${name}`);
           if (resumed) mark?.(target.environmentId, "resumed");
         }

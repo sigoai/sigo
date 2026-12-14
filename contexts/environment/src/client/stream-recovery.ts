@@ -8,7 +8,7 @@ import {
 // - Unified exponential backoff on disconnect, wakeable wait, local core disconnection detection, and event stream reduction (including gap resync and recovery counter).
 
 /** Default minimum backoff after Environment projection stream disconnect (ms). */
-export const DEFAULT_ENVIRONMENT_STREAM_RETRY_MIN_MS: number = 500;
+export const DEFAULT_ENVIRONMENT_STREAM_RETRY_MIN_MS: number = 150;
 /** Default maximum backoff after Environment projection stream disconnect (ms). */
 export const DEFAULT_ENVIRONMENT_STREAM_RETRY_MAX_MS: number = 15_000;
 /** Default polling interval while waiting for new device approval (ms). */

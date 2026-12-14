@@ -178,7 +178,7 @@ test("sigo start 打印本机地址：不登录看到终端、Spaces、Inbox，�
   }
 });
 
-test("Host daemon restart invalidates the old cookie and token and sigo open issues a fresh URL", async ({
+test("Host daemon restart preserves the persisted owner cookie while rotating local-owner.key invalidates it and sigo open issues a fresh URL", async ({
   page,
 }) => {
   const root = mkdtempSync("/tmp/hb-local-");
@@ -209,10 +209,18 @@ test("Host daemon restart invalidates the old cookie and token and sigo open iss
     expect(stopped.code).toBe(5);
     expect(stopped.output).toContain("Computer service is not running");
 
-    // Restart with the same state directory (different port): old cookie is no longer recognized.
+    // Ordinary restart with the same state directory keeps the persisted local-owner.key valid (ADR-0068, SIGO-770).
     hostDaemon = runHostDaemon(env);
     const restarted = await printedUrl(hostDaemon);
     await page.goto(new URL(new URL(workbench).pathname, restarted.origin).href);
+    await expectWorkbench(page);
+
+    // Rotating local-owner.key invalidates existing cookies on restart and requires a fresh `sigo open` URL.
+    await hostDaemon.stop();
+    rmSync(join(env.SIGO_STATE_DIR!, "local-owner.key"), { force: true });
+    hostDaemon = runHostDaemon(env);
+    const rotated = await printedUrl(hostDaemon);
+    await page.goto(new URL(new URL(workbench).pathname, rotated.origin).href);
     await expect(page.getByRole("heading", { name: "Reopen local workbench" })).toBeVisible({
       timeout: 20_000,
     });
@@ -222,7 +230,7 @@ test("Host daemon restart invalidates the old cookie and token and sigo open iss
     expect(opened.code).toBe(0);
     const href = /^(http:\/\/127\.0\.0\.1:\d+\/\?token=\S+)$/m.exec(opened.output)?.[1];
     expect(href).toBeDefined();
-    expect(new URL(href!).origin).toBe(restarted.origin);
+    expect(new URL(href!).origin).toBe(rotated.origin);
     await page.goto(href!);
     await expectWorkbench(page);
     expect(new URL(page.url()).searchParams.has("token")).toBe(false);
