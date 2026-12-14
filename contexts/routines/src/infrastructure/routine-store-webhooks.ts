@@ -71,11 +71,17 @@ export interface WebhookMethods {
     executor?: SqliteExecutor,
   ): InboundDeliveryRecord;
 
-  consumeQueuedDeliveries(
+  listQueuedDeliveries(
     routineId: string | undefined,
-    now: number,
     executor?: SqliteExecutor,
   ): InboundDeliveryRecord[];
+
+  markDeliveryStatus(
+    deliveryId: string,
+    status: "processed" | "expired",
+    processedAt: number,
+    executor?: SqliteExecutor,
+  ): void;
 }
 export function createWebhookMethods(
   options: {
@@ -323,9 +329,8 @@ export function createWebhookMethods(
     );
   }
 
-  function consumeQueuedDeliveries(
+  function listQueuedDeliveries(
     routineId: string | undefined,
-    now: number,
     executor?: SqliteExecutor,
   ): InboundDeliveryRecord[] {
     const db = ex(executor);
@@ -341,15 +346,21 @@ export function createWebhookMethods(
            WHERE status = 'queued'
            ORDER BY received_at ASC`,
         );
-    const records = rows.map((raw) => mapDeliveryRow(raw));
-    for (const rec of records) {
-      db.run(
-        "UPDATE routine_inbound_deliveries SET status = 'processed', processed_at = ? WHERE delivery_id = ?",
-        now,
-        rec.deliveryId,
-      );
-    }
-    return records;
+    return rows.map((raw) => mapDeliveryRow(raw));
+  }
+
+  function markDeliveryStatus(
+    deliveryId: string,
+    status: "processed" | "expired",
+    processedAt: number,
+    executor?: SqliteExecutor,
+  ): void {
+    ex(executor).run(
+      "UPDATE routine_inbound_deliveries SET status = ?, processed_at = ? WHERE delivery_id = ?",
+      status,
+      processedAt,
+      deliveryId,
+    );
   }
 
   return {
@@ -361,6 +372,7 @@ export function createWebhookMethods(
     findDeliveryByDedupKey,
     recordDelivery,
     coalesceQueuedDelivery,
-    consumeQueuedDeliveries,
+    listQueuedDeliveries,
+    markDeliveryStatus,
   };
 }

@@ -3,7 +3,7 @@
 # Desktop · Personal access tokens (DeskAccessTokens)
 
 - Source: [DeskAccessTokens.dc.html](../DeskAccessTokens.dc.html)
-- Source hash: `sha256:c0fed14a4296ecd2`
+- Source hash: `sha256:602e6ef10aeadc32`
 - Page title: Desktop · Personal access tokens
 - Group: Desktop / Web
 - Preview size: 1440 × 900

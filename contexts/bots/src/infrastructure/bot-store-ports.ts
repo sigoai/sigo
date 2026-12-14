@@ -41,6 +41,52 @@ export function createToolIdempotencyPort(sqlite: SqliteStore): ToolIdempotencyP
         updatedAt: row.updated_at,
       };
     },
+    recordInFlight(record: ToolIdempotencyRecord): void {
+      sqlite.run(
+        `INSERT INTO bot_tool_idempotency (bot_id, pi_tool_call_id, tool_name, status, result_json, task_id, signal_key, updated_at)
+         VALUES (?, ?, ?, 'in_flight', NULL, ?, ?, ?)
+         ON CONFLICT (bot_id, pi_tool_call_id) DO UPDATE SET
+           status = 'in_flight',
+           task_id = COALESCE(excluded.task_id, bot_tool_idempotency.task_id),
+           signal_key = COALESCE(excluded.signal_key, bot_tool_idempotency.signal_key),
+           updated_at = excluded.updated_at`,
+        record.botId,
+        record.piToolCallId,
+        record.toolName,
+        record.taskId ?? null,
+        record.signalKey ?? null,
+        record.updatedAt,
+      );
+    },
+    markInFlightUncertain(botId: string, updatedAt: number): readonly ToolIdempotencyRecord[] {
+      return sqlite.transaction((tx) => {
+        const rawRows = tx.all(
+          "SELECT * FROM bot_tool_idempotency WHERE bot_id = ? AND status = 'in_flight' ORDER BY updated_at ASC",
+          botId,
+        );
+        const rows: ToolIdempotencyRecord[] = [];
+        for (const raw of rawRows) {
+          const row = parseIdempotencyRow(raw);
+          rows.push({
+            botId: row.bot_id,
+            piToolCallId: row.pi_tool_call_id,
+            toolName: row.tool_name,
+            status: "uncertain",
+            ...(row.task_id !== null && { taskId: row.task_id }),
+            ...(row.signal_key !== null && { signalKey: row.signal_key }),
+            updatedAt,
+          });
+        }
+        if (rows.length > 0) {
+          tx.run(
+            "UPDATE bot_tool_idempotency SET status = 'uncertain', updated_at = ? WHERE bot_id = ? AND status = 'in_flight'",
+            updatedAt,
+            botId,
+          );
+        }
+        return rows;
+      });
+    },
     recordCommitted(record: ToolIdempotencyRecord): void {
       sqlite.run(
         `INSERT INTO bot_tool_idempotency (bot_id, pi_tool_call_id, tool_name, status, result_json, task_id, signal_key, updated_at)

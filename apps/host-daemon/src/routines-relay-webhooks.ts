@@ -20,6 +20,8 @@ export interface RelayWebhookBridgeOptions {
   readonly signEnvironmentMessage: (message: string) => Promise<string>;
   readonly now: () => number;
   readonly fetch: typeof globalThis.fetch;
+  /** Count one intake pass as daemon activity so an on-demand Runtime does not idle out mid-flight. */
+  readonly trackActivity: <T>(run: () => Promise<T>) => Promise<T>;
 }
 
 export interface RelayWebhookBridge {
@@ -72,34 +74,36 @@ export function createRelayWebhookBridge(options: RelayWebhookBridgeOptions): Re
   };
 
   async function drainMailbox(): Promise<number> {
-    const origin = options.serviceOrigin();
-    if (!origin) return 0;
-    const path = environmentWebhookMailboxPath(options.environmentId);
-    const auth = await buildSignedEnvAuthHeader("GET", path, "");
-    const res = await options.fetch(new URL(path, origin), {
-      method: "GET",
-      headers: { Authorization: auth },
-    });
-    if (!res.ok) return 0;
-    const parsed = webhookMailboxResponseSchema.safeParse(await res.json());
-    if (!parsed.success) return 0;
+    return options.trackActivity(async () => {
+      const origin = options.serviceOrigin();
+      if (!origin) return 0;
+      const path = environmentWebhookMailboxPath(options.environmentId);
+      const auth = await buildSignedEnvAuthHeader("GET", path, "");
+      const res = await options.fetch(new URL(path, origin), {
+        method: "GET",
+        headers: { Authorization: auth },
+      });
+      if (!res.ok) return 0;
+      const parsed = webhookMailboxResponseSchema.safeParse(await res.json());
+      if (!parsed.success) return 0;
 
-    let processed = 0;
-    for (const delivery of parsed.data.deliveries) {
-      const result = await options.service().ingestSealedWebhook(delivery);
-      if (result.ack) {
-        const ackPath = environmentWebhookAckPath(options.environmentId, delivery.deliveryId);
-        const ackAuth = await buildSignedEnvAuthHeader("POST", ackPath, "");
-        await options
-          .fetch(new URL(ackPath, origin), {
-            method: "POST",
-            headers: { Authorization: ackAuth },
-          })
-          .catch(() => undefined);
+      let processed = 0;
+      for (const delivery of parsed.data.deliveries) {
+        const result = await options.service().ingestSealedWebhook(delivery);
+        if (result.ack) {
+          const ackPath = environmentWebhookAckPath(options.environmentId, delivery.deliveryId);
+          const ackAuth = await buildSignedEnvAuthHeader("POST", ackPath, "");
+          await options
+            .fetch(new URL(ackPath, origin), {
+              method: "POST",
+              headers: { Authorization: ackAuth },
+            })
+            .catch(() => undefined);
+        }
+        processed += 1;
       }
-      processed += 1;
-    }
-    return processed;
+      return processed;
+    });
   }
 
   return {
@@ -107,8 +111,7 @@ export function createRelayWebhookBridge(options: RelayWebhookBridgeOptions): Re
     drainMailbox,
     onRelayReady(sendFrame) {
       void options
-        .service()
-        .syncUnregisteredWebhookRoutes()
+        .trackActivity(() => options.service().syncUnregisteredWebhookRoutes())
         .catch(() => undefined);
       sendFrame(RELAY_WEBHOOK_DRAIN);
       void drainMailbox().catch(() => undefined);
@@ -126,13 +129,16 @@ export function createRelayWebhookBridge(options: RelayWebhookBridgeOptions): Re
       if (!parsed.success) return true;
 
       void options
-        .service()
-        .ingestSealedWebhook(parsed.data)
-        .then((res) => {
-          if (res.ack) {
-            sendFrame(`${RELAY_WEBHOOK_ACK}${parsed.data.deliveryId}`);
-          }
-        })
+        .trackActivity(() =>
+          options
+            .service()
+            .ingestSealedWebhook(parsed.data)
+            .then((res) => {
+              if (res.ack) {
+                sendFrame(`${RELAY_WEBHOOK_ACK}${parsed.data.deliveryId}`);
+              }
+            }),
+        )
         .catch(() => {
           // Leave unacked so the next reconnect/drain retries delivery safely.
         });

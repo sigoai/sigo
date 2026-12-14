@@ -171,16 +171,23 @@ export function createWebhookOperations(runtime: RoutineServiceRuntime): Webhook
       };
     }
 
-    // 7. Immediate untrusted execution.
+    // 7. Immediate untrusted execution: persist as `queued` first so a mid-turn crash recovers cleanly without losing the delivery.
+    const compactSummary = JSON.stringify({
+      method: plaintext.method,
+      path: "/wh/redacted",
+      headers: plaintext.headers,
+      body: rawBodyText.slice(0, 4000),
+    });
     store.recordDelivery({
       deliveryId: delivery.deliveryId,
       routineId: routine.id,
       routeId: delivery.routeId,
       botId: routine.botId,
       dedupKey,
-      status: "processed",
+      status: "queued",
       receivedAt: delivery.receivedAt,
-      processedAt: now,
+      processedAt: null,
+      payloadSummary: compactSummary,
       entityKey,
       now,
     });
@@ -201,6 +208,10 @@ export function createWebhookOperations(runtime: RoutineServiceRuntime): Webhook
       tainted: true,
       now,
     });
+
+    if (runResult.executed || runResult.queued) {
+      store.markDeliveryStatus(delivery.deliveryId, "processed", now);
+    }
 
     return {
       outcome: runResult.queued ? "coalesced" : "processed",

@@ -60,6 +60,8 @@ export interface PreviewSessionStore {
   redeem(grantToken: string): RedeemedPreviewSession | undefined;
   /** Validate a `/preview/app/<sessionId>/` cookie and return the loopback target origin. */
   authorize(sessionId: string, cookieHeader: string | undefined): string | undefined;
+  /** True while any unexpired grant or session exists. */
+  hasActiveSessions(): boolean;
   clear(): void;
 }
 
@@ -166,6 +168,11 @@ export function createPreviewSessionStore(
         return undefined;
       }
       return session.targetOrigin;
+    },
+
+    hasActiveSessions() {
+      pruneExpired(clock());
+      return grants.size > 0 || sessions.size > 0;
     },
 
     clear() {

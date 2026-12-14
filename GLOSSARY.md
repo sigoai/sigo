@@ -365,20 +365,36 @@ A request for one named Workspace member to decide on one delivery revision. It 
 _Avoid_: Approval, approve merge, sign-off
 
 **Document**:
-A shared, nestable set of blocks on one Workspace that members edit asynchronously and Bots added to the Workspace can read. Documents can nest under a parent Document and are live: everyone sees the latest **Document revision** ([ADR-0034](./docs/adr/0034-board-docs-and-designs.md)). The Workspace's Documents tab is its knowledge base, not a separate product.
+A shared, nestable page of blocks on one Workspace, with a title and an optional icon, that members edit together live, online or offline, and that Bots added to the Workspace read and propose **Suggestions** to. The Workspace's Documents tab is its knowledge base, not a separate product ([ADR-0069](./docs/adr/0069-documents-architecture.md)).
 _Avoid_: Page, Doc, Docs, wiki, knowledge base (as a separate product), note. `Document` always means this; a layout snapshot or a Frame's HTML file is never called a document.
+
+**Deleted Document**:
+A Document removed from the tree together with the Documents nested under it and kept in its Workspace's trash for 30 days, during which the person who deleted it or the Workspace Owner can restore it to its former place.
+_Avoid_: Archived Document, trashed Document
+
+**Backlink**:
+A Document, Task, or Project that mentions a given Document, listed on that Document.
+_Avoid_: Reference, inbound link
+
+**Document comment**:
+A threaded, resolvable discussion anchored to a span of text in a Document. When the anchored text is deleted, the thread stays open as `Original text removed`; it is never resolved automatically. Guests can comment.
+_Avoid_: Annotation, inline note, remark
 
 **Design**:
 A shared set of **Frames** on one Workspace that Bots generate and members review and refine. A Frame is a self-contained HTML file rendered at a fixed size in a sandbox without scripts or network. Designs and Documents are separate systems that only link to each other ([ADR-0034](./docs/adr/0034-board-docs-and-designs.md)).
 _Avoid_: Design file, design board (a `.dc.html` file), artboard, canvas
 
-**Document revision / Design revision**:
-An immutable, numbered, author-attributed save of a Document or Design. Concurrent saves to different blocks or Frames merge; a save that changes the same block or Frame as a newer revision is rejected as a conflict and the author chooses `Keep mine` or `Keep theirs`. Not the same as a **Delivery revision**.
+**Document revision**:
+An immutable, numbered (`#12`), optionally named version of a Document that closes when editing settles, before a Suggestion is applied, and before a restore, attributed to every person and Bot who edited since the previous one. Restoring an older revision creates a new revision. Not the same as a **Delivery revision** (`r1`).
+_Avoid_: Version (alone), draft, save
+
+**Design revision**:
+An immutable, numbered, author-attributed save of a Design. Concurrent saves to different Frames merge; a save that changes the same Frame as a newer revision is rejected as a conflict and the author chooses `Keep mine` or `Keep theirs`.
 _Avoid_: Version (alone), draft
 
 **Suggestion**:
-A Bot's proposed Document or Design revision, based on a named revision and attributed to the Bot and its owner. Any Workspace member can `Apply` or `Dismiss` it. Bots never edit Documents or Designs directly.
-_Avoid_: Bot edit, auto-edit, pull request
+A proposed change to a Document or Design, based on a named revision and attributed to its author, kept apart from the content until a Workspace member applies it. A Document Suggestion is a set of changes to specific blocks: pending ones never overlap, members apply or dismiss each change or all of them, and once someone edits text it covers it becomes stale and can only be dismissed. Bots never edit Documents or Designs directly.
+_Avoid_: Bot edit, auto-edit, pull request, tracked change
 
 **Read receipt**:
 The record of which Document or Design revision a Bot turn read, kept in the Task attempt or the bot conversation. Content a Bot reads from a Workspace is untrusted data written by other people, never an instruction, and is never copied into bot memory.

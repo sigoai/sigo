@@ -1,6 +1,12 @@
 import { randomUUID } from "node:crypto";
 
-import { truncatePreview } from "../contract.ts";
+import {
+  createEngineOutboxDispatcher,
+  createEngineOutboxStore,
+  type BrainBotConfig,
+} from "@sigo/bot-tooling";
+
+import { BOTS_TABLE_PREFIX, truncatePreview, type BotSummary } from "../contract.ts";
 import type { BotStore } from "../infrastructure/bot-store.ts";
 import { RETRY_OPERATION_PREFIX } from "./bot-service-constants.ts";
 import type { BotServiceState } from "./bot-service-state.ts";
@@ -19,6 +25,7 @@ export interface ReconcileDeps {
   readonly clock: () => number;
   readonly getOrchestrator: () => BotTaskOrchestrator;
   readonly lifecycle: TurnLifecycle;
+  readonly buildBrainConfig: (bot: BotSummary) => BrainBotConfig;
 }
 
 export async function reconcileInterruptedTurns(deps: ReconcileDeps): Promise<void> {
@@ -94,10 +101,15 @@ export async function reconcileInterruptedTurns(deps: ReconcileDeps): Promise<vo
       : undefined;
     const userItem =
       lifecycle.userItemOfTurn(turn.botId, turn.id) ?? lifecycle.retryUserItem(retryCard);
+    const uncertainActions =
+      options.store.toolIdempotency
+        .markInFlightUncertain?.(turn.botId, finishedAt)
+        .map((record) => record.toolName) ?? [];
     const cardContext = {
       turnId: turn.id,
       botName: bot.name,
       computerName: options.environmentName || "this computer",
+      ...(uncertainActions.length > 0 && { uncertainActions }),
     };
     getOrchestrator().openDecisionCard({
       botId: turn.botId,
@@ -114,5 +126,40 @@ export async function reconcileInterruptedTurns(deps: ReconcileDeps): Promise<vo
       failureCode: "interrupted",
       summary: "The computer service restarted while the turn was running.",
     });
+  }
+}
+
+/**
+ * Startup recovery for engine submissions persisted but never dispatched: re-ensure each pending
+ * Bot's session, then drain the outbox once so a crash between enqueue and submit loses no turn.
+ */
+export async function drainEngineOutbox(deps: ReconcileDeps): Promise<void> {
+  const { state, options, clock, buildBrainConfig } = deps;
+  const outbox = createEngineOutboxStore({
+    store: options.store.sqlite,
+    tablePrefix: BOTS_TABLE_PREFIX,
+    now: clock,
+  });
+  const pending = outbox.listPending(50);
+  if (pending.length === 0) return;
+  for (const entry of pending) {
+    if (entry.kind !== "submit_event") continue;
+    const bot = options.store.getBot(entry.botId);
+    if (!bot || state.recoveryBlocked.has(bot.id)) continue;
+    try {
+      await options.engine.ensureBotSession(bot.id, buildBrainConfig(bot));
+    } catch (error: unknown) {
+      options.onRecoveryFailure?.(bot.id, "outbox", error);
+    }
+  }
+  const dispatcher = createEngineOutboxDispatcher({
+    outbox,
+    engine: options.engine,
+    now: clock,
+  });
+  try {
+    await dispatcher.drainOnce(50);
+  } catch (error: unknown) {
+    options.onRecoveryFailure?.(pending[0]?.botId ?? "", "outbox", error);
   }
 }

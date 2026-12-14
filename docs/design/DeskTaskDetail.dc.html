@@ -147,7 +147,7 @@ body{margin:0}
             </sc-if>
             <!-- Edited live together (decision 0124, ADR-0060): other people's carets and selections show with their names; there are no save or conflict states -->
             <sc-if value="{{currentText}}" hint-placeholder-val="{{ true }}">
-            <p style="margin: 0; font-size: 14px; line-height: 22px; color: var(--fg)">The pay button on the checkout page does not respond to clicks in <span style="{{selectionStyle}}">Safari 17</span><sc-if value="{{coEditing}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="Mei is editing here" style="position: relative; display: inline-block; width: 2px; height: 18px; margin: 0 -1px; vertical-align: -3px; background: var(--label-violet)"><span aria-hidden="true" style="position: absolute; bottom: 100%; left: 0; padding: 0 5px; border-radius: var(--radius-inner); background: var(--label-violet); color: var(--fg-on-accent); font-size: 11px; line-height: 16px; font-weight: 600; white-space: nowrap">Mei</span></span></sc-if>. Customers on Safari cannot complete payment.</p>
+            <p style="margin: 0; font-size: 14px; line-height: 22px; color: var(--fg)">The pay button on the checkout page does not respond to clicks in <span style="{{selectionStyle}}">Safari 17</span><sc-if value="{{coEditing}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="Mei is editing here" style="position: relative; display: inline-block; width: 2px; height: 18px; margin: 0 -1px; vertical-align: -3px; background: var(--line-presence-1)"><span aria-hidden="true" style="position: absolute; bottom: 100%; left: 0; padding: 0 5px; border-radius: var(--radius-inner); background: var(--line-presence-1); color: var(--fg-on-presence); font-size: 11px; line-height: 16px; font-weight: 600; white-space: nowrap">Mei</span></span></sc-if>. Customers on Safari cannot complete payment.</p>
             </sc-if>
             <ul style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px">
               <sc-for list="{{criteria}}" as="c" hint-placeholder-count="3">
@@ -721,8 +721,8 @@ class Component extends DCLogic {
         ['Image', 'Upload or paste', 'M2.5 3.5h11v9h-11zM2.5 10.5l3-3 3 3 2-2 3 3M10 6.25h.01']
       ].map(([name, hint, d], i) => ({ name, hint, d, style: 'height: 40px; display: flex; align-items: center; gap: 10px; padding: 0 8px; border-radius: var(--radius-inner); ' + (i === 0 ? 'background: var(--fill-selected);' : '') })),
       isDeleted, showTask: !isDeleted, coEditing, editable: !guest,
-      // Mei's selection uses her caret color; there is no presence token yet, so co-editing borrows the label palette
-      selectionStyle: coEditing ? 'border-radius: var(--radius-inner); background: color-mix(in srgb, var(--label-violet) 24%, transparent);' : '',
+      // Mei's selection is a 24% wash of her presence color (line-presence-1), the same color as her caret
+      selectionStyle: coEditing ? 'border-radius: var(--radius-inner); background: color-mix(in srgb, var(--line-presence-1) 24%, transparent);' : '',
       avatarNobody: 'width: 18px; height: 18px; flex: none; box-sizing: border-box; border-radius: var(--radius-capsule); border: 1px dashed var(--fg-subtle);',
       windowStyle: 'position: absolute; top: 0; bottom: 0; left: 0; overflow: hidden; ' + (narrow ? 'width: 1100px; box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair);' : 'right: 0;'),
       hasCard: (inReview || state === 'accepted') && !isDeleted, cardViewer, cardState, cardHint: cardState === 'resolved' ? '100%,44px' : '100%,860px',

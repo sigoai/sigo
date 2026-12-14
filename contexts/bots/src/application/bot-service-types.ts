@@ -93,6 +93,10 @@ export interface BotServiceOptions {
    * `Ready`, so an agent installed or signed in outside Sigo is noticed by that send (ADR-0057).
    */
   readonly refreshModelReadiness?: () => Promise<void>;
-  readonly onRecoveryFailure?: (botId: string, phase: "read" | "abort", error: unknown) => void;
+  readonly onRecoveryFailure?: (
+    botId: string,
+    phase: "read" | "abort" | "outbox",
+    error: unknown,
+  ) => void;
   readonly now?: () => number;
 }

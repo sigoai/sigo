@@ -8,7 +8,7 @@ import { reject } from "./http-io.ts";
 import { MAX_WORKBENCH_BODY_BYTES } from "./workbench.ts";
 import { workerRequest } from "./worker-transport.ts";
 
-/** The Runtime worker process a request should be forwarded to; throws when none is active. */
+/** The Runtime worker process a request should be forwarded to. */
 export interface RuntimeForwardTarget {
   readonly path: string;
   readonly signal: AbortSignal;
@@ -17,10 +17,17 @@ export interface RuntimeForwardTarget {
 export interface RuntimeForwardingPort {
   /** Supervisor shutdown signal: aborts every in-flight forward. */
   readonly shutdown: AbortSignal;
-  /** Current Runtime worker, throwing `Runtime worker is unavailable.` when none is active. */
-  target(): RuntimeForwardTarget;
+  /**
+   * Resolve the active Runtime worker, starting an on-demand one when idle exit already stopped it.
+   * Throws `Runtime worker is unavailable.` when no worker can be admitted.
+   */
+  target(signal?: AbortSignal): Promise<RuntimeForwardTarget>;
   /** Upgrade cutover gate, resolved when the new generation accepts admissions. */
   cutover(): Promise<void> | undefined;
+  /** Count an admitted request so the supervisor cancels idle exit while it runs. */
+  requestStarted(): void;
+  /** Release an admitted request and reschedule idle/wake timers. */
+  requestFinished(): void;
   log(message: string): void;
 }
 
@@ -57,6 +64,7 @@ export function createRuntimeForwarding(port: RuntimeForwardingPort): RuntimeFor
       port.shutdown,
       ...(authorization ? [authorization.signal] : []),
     ]);
+    port.requestStarted();
     try {
       const cutover = port.cutover();
       if (authorization && cutover) {
@@ -67,7 +75,10 @@ export function createRuntimeForwarding(port: RuntimeForwardingPort): RuntimeFor
       signal.throwIfAborted();
       if (authorization && !authorization.active())
         return reject(response, 401, "session_required");
-      const current = port.target();
+      const current = await port.target(signal);
+      signal.throwIfAborted();
+      if (authorization && !authorization.active())
+        return reject(response, 401, "session_required");
       const upstream = await workerRequest(current.path, path, {
         body,
         signal: AbortSignal.any([signal, current.signal]),
@@ -75,11 +86,13 @@ export function createRuntimeForwarding(port: RuntimeForwardingPort): RuntimeFor
       response.writeHead(upstream.statusCode ?? 502, upstream.headers);
       await pipeline(upstream, response);
     } catch {
+      // Upstream disconnect, abort, or Runtime unavailability maps to 503 before headers are sent.
       if (!response.headersSent && !response.destroyed)
         reject(response, 503, "runtime_unavailable");
       else response.destroy();
     } finally {
       response.off("close", abort);
+      port.requestFinished();
     }
   }
 

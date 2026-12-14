@@ -100,7 +100,7 @@ const idempotencyRowSchema = z.object({
   bot_id: z.string(),
   pi_tool_call_id: z.string(),
   tool_name: z.string(),
-  status: z.enum(["committed", "parked"]),
+  status: z.enum(["committed", "parked", "in_flight", "uncertain"]),
   result_json: z.string().nullable(),
   task_id: z.string().nullable(),
   signal_key: z.string().nullable(),
@@ -247,7 +247,7 @@ export interface IdempotencyRow {
   readonly bot_id: string;
   readonly pi_tool_call_id: string;
   readonly tool_name: string;
-  readonly status: "committed" | "parked";
+  readonly status: "committed" | "parked" | "in_flight" | "uncertain";
   readonly result_json: string | null;
   readonly task_id: string | null;
   readonly signal_key: string | null;

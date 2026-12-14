@@ -6344,6 +6344,7 @@
         "primary": "true|false",
         "platform": "desktop",
         "offline": "false",
+        "pending": "false",
         "guest": "false"
       },
       "platform": "desktop",
@@ -6374,6 +6375,7 @@
         "primary": "true|false",
         "platform": "web",
         "offline": "false",
+        "pending": "false",
         "guest": "false"
       },
       "platform": "web",
@@ -6403,6 +6405,7 @@
         "workspace": "payments",
         "primary": "true|false",
         "offline": "true|false",
+        "pending": "false",
         "guest": "true|false",
         "platform": "desktop"
       },
@@ -6437,6 +6440,7 @@
         "workspace": "payments",
         "primary": "true|false",
         "offline": "true|false",
+        "pending": "false",
         "guest": "true|false",
         "platform": "web"
       },
@@ -6472,6 +6476,7 @@
         "primary": "true|false",
         "platform": "desktop",
         "offline": "true|false",
+        "pending": "false",
         "guest": "true|false"
       },
       "platform": "desktop",
@@ -6500,6 +6505,7 @@
         "primary": "true|false",
         "platform": "web",
         "offline": "true|false",
+        "pending": "false",
         "guest": "true|false"
       },
       "platform": "web",
@@ -6518,6 +6524,38 @@
           "ticket": "SIGO-726"
         }
       ]
+    },
+    {
+      "board": "DeskWorkspaceBar",
+      "state": {
+        "tab": "tasks|projects|documents|designs",
+        "menu": "closed",
+        "workspace": "payments",
+        "primary": "true|false",
+        "offline": "false",
+        "pending": "true",
+        "guest": "true|false",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskWorkspaceBar",
+      "state": {
+        "tab": "tasks|projects|documents|designs",
+        "menu": "closed",
+        "workspace": "payments",
+        "primary": "true|false",
+        "offline": "false",
+        "pending": "true",
+        "guest": "true|false",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskProjectList",
@@ -6742,7 +6780,7 @@
     {
       "board": "DeskWorkspaceDocuments",
       "state": {
-        "state": "empty|editing|slash|comments|history|conflict|suggestion|info",
+        "state": "empty|editing|slash|mention|tree-menu|offline|sync-error|save-error|trash|backlinks|comments|history|suggestion|info",
         "platform": "desktop"
       },
       "platform": "desktop",
@@ -6765,7 +6803,7 @@
     {
       "board": "DeskWorkspaceDocuments",
       "state": {
-        "state": "empty|editing|slash|comments|history|conflict|suggestion|info",
+        "state": "empty|editing|slash|mention|tree-menu|offline|sync-error|save-error|trash|backlinks|comments|history|suggestion|info",
         "platform": "web"
       },
       "platform": "web",

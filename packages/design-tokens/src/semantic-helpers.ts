@@ -136,6 +136,23 @@ export function labelDot(name: string, dark: string, light: string): ColorToken 
   };
 }
 
+/** Surfaces a remote person's caret and avatar ring are drawn over: the Document and Task editors sit on cards. */
+const PRESENCE_SURFACES = ["surface-canvas", "surface-card", "surface-card-dim"] as const;
+
+/**
+ * Presence colors (decision 0077): one color per remote person in a live editor, shared across all three platforms.
+ * The same color draws the caret, the name tag fill, the avatar ring, and (as a 24% wash) the remote selection.
+ */
+export function presence(name: string, dark: string, light: string): ColorToken {
+  return {
+    usage: `Remote person presence, ${name}: caret, name tag fill, avatar ring, and the remote selection as a 24% wash (decision 0077).`,
+    avoid:
+      "Not for Space labels, Bot avatars, status, links or focus; only another person's live presence in an editor.",
+    values: same(dark, light),
+    contrast: { on: [...PRESENCE_SURFACES], role: "icon" },
+  };
+}
+
 /** Semantic color token names, also the web CSS variable names `--<name>`. */
 export const SURFACE_TOKEN_NAMES = [
   "surface-canvas",
@@ -214,6 +231,14 @@ export const SURFACE_TOKEN_NAMES = [
   "label-violet",
 ] as const;
 
+export const PRESENCE_TOKEN_NAMES = [
+  "line-presence-1",
+  "line-presence-2",
+  "line-presence-3",
+  "line-presence-4",
+  "fg-on-presence",
+] as const;
+
 export const CONTROL_TOKEN_NAMES = [
   "line-well",
   "line-well-focus",
@@ -251,4 +276,5 @@ export const CONTROL_TOKEN_NAMES = [
 
 export type SurfaceColorTokenName = (typeof SURFACE_TOKEN_NAMES)[number];
 export type ControlColorTokenName = (typeof CONTROL_TOKEN_NAMES)[number];
-export type ColorTokenName = SurfaceColorTokenName | ControlColorTokenName;
+export type PresenceColorTokenName = (typeof PRESENCE_TOKEN_NAMES)[number];
+export type ColorTokenName = SurfaceColorTokenName | ControlColorTokenName | PresenceColorTokenName;

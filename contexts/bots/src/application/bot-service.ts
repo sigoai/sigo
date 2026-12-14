@@ -20,7 +20,7 @@ import type { BotService } from "./bot-service-interface.ts";
 import { createBotMigration } from "./bot-service-migration.ts";
 import { createServiceOperations, type ServiceOperations } from "./bot-service-ops.ts";
 import { createReadiness } from "./bot-service-readiness.ts";
-import { reconcileInterruptedTurns } from "./bot-service-reconcile.ts";
+import { drainEngineOutbox, reconcileInterruptedTurns } from "./bot-service-reconcile.ts";
 import { createSendOperations } from "./bot-service-send.ts";
 import { createBotServiceState, emitEvent, nextRevision } from "./bot-service-state.ts";
 import { executeSystemTurn } from "./bot-service-system-turn.ts";
@@ -142,14 +142,18 @@ export function createBotService(options: BotServiceOptions): BotService {
   });
   orchestrator.recoverPendingDecisions();
 
-  const reconciled = reconcileInterruptedTurns({
+  const reconcileDeps = {
     state,
     options,
     store: options.store,
     clock,
     getOrchestrator: () => orchestrator,
     lifecycle,
-  });
+    buildBrainConfig: buildConfig,
+  };
+  const reconciled = reconcileInterruptedTurns(reconcileDeps).then(() =>
+    drainEngineOutbox(reconcileDeps),
+  );
 
   const readiness = createReadiness({ state, options, emit, nextRev });
 

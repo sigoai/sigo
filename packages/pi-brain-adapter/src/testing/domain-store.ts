@@ -145,12 +145,34 @@ export function openBotsDomainStore(dbPath: string): BotDomainStore {
         botId: String(row["bot_id"]),
         piToolCallId: String(row["pi_tool_call_id"]),
         toolName: String(row["tool_name"]),
-        status: row["status"] === "parked" ? "parked" : "committed",
+        status:
+          row["status"] === "parked" ||
+          row["status"] === "in_flight" ||
+          row["status"] === "uncertain"
+            ? row["status"]
+            : "committed",
         ...(resultJson !== null && { result: JSON.parse(resultJson) as BotToolResult }),
         ...(typeof row["task_id"] === "string" && { taskId: row["task_id"] }),
         ...(typeof row["signal_key"] === "string" && { signalKey: row["signal_key"] }),
         updatedAt: Number(row["updated_at"]),
       };
+    },
+    recordInFlight(record: ToolIdempotencyRecord): void {
+      sqlite.run(
+        `INSERT INTO bot_tool_idempotency (bot_id, pi_tool_call_id, tool_name, status, result_json, task_id, signal_key, updated_at)
+         VALUES (?, ?, ?, 'in_flight', NULL, ?, ?, ?)
+         ON CONFLICT (bot_id, pi_tool_call_id) DO UPDATE SET
+           status = 'in_flight',
+           task_id = COALESCE(excluded.task_id, bot_tool_idempotency.task_id),
+           signal_key = COALESCE(excluded.signal_key, bot_tool_idempotency.signal_key),
+           updated_at = excluded.updated_at`,
+        record.botId,
+        record.piToolCallId,
+        record.toolName,
+        record.taskId ?? null,
+        record.signalKey ?? null,
+        record.updatedAt,
+      );
     },
     recordCommitted(record: ToolIdempotencyRecord): void {
       sqlite.run(

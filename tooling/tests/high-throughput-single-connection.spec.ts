@@ -137,8 +137,8 @@ test("高吞吐多客户端并发：单共享控制连接、单事件订阅、�
     // 2. Under sustained high-throughput output, record steady-state baseline counts and run concurrent multi-client reads/writes (layout read/write + terminal observation and input).
     await new Promise((resolve) => setTimeout(resolve, 400));
     const beforeSteady = proxy.stats();
-    expect(beforeSteady.activeControlConnections).toBe(2);
-    expect(beforeSteady.eventChannelsPerConnection).toEqual([1, 1]);
+    expect(beforeSteady.activeControlConnections).toBe(1);
+    expect(beforeSteady.eventChannelsPerConnection).toEqual([1]);
     const listBefore = beforeSteady.methodCounts["terminal.list"] ?? 0;
 
     const layoutReads = await Promise.all(
@@ -173,7 +173,7 @@ test("高吞吐多客户端并发：单共享控制连接、单事件订阅、�
     expect(taken).toMatchObject({ take: "taken", owner: "self" });
     const streaming = proxy.stats();
     expect(streaming.activeControlConnections).toBe(beforeSteady.activeControlConnections);
-    expect(streaming.eventChannelsPerConnection).toEqual([1, 1]);
+    expect(streaming.eventChannelsPerConnection).toEqual([1]);
     expect(streaming.activeTerminalConnections).toBe(1);
     let seq = 0;
 
@@ -199,7 +199,7 @@ test("高吞吐多客户端并发：单共享控制连接、单事件订阅、�
     expect(afterSteady.activeControlConnections).toBe(beforeSteady.activeControlConnections);
     expect(afterSteady.activeTerminalConnections).toBe(streaming.activeTerminalConnections);
     expect(afterSteady.framedConnections).toBe(streaming.framedConnections);
-    expect(afterSteady.eventChannelsPerConnection).toEqual([1, 1]);
+    expect(afterSteady.eventChannelsPerConnection).toEqual([1]);
     expect(afterSteady.methodCounts["terminal.list"] ?? 0).toBe(listBefore);
 
     // Collect real Host daemon process RSS memory and a redacted connection log sample.

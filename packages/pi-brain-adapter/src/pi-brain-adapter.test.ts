@@ -207,6 +207,109 @@ describe("@sigo/pi-brain-adapter dual-SQLite tracer bullet", () => {
     }
   });
 
+  test("records external_send and unsafe-replay tools in_flight before executing and blocks auto-retry with an uncertain outcome after interruption", async () => {
+    const dir = createTempDir();
+    const domain = openBotsDomainStore(join(dir, "bots.sqlite"));
+    const engineDbPath = join(dir, "pi-engine.sqlite");
+
+    try {
+      const registry = createBotToolPackRegistry();
+      let externalSends = 0;
+      let statusSeenDuringExecute: string | undefined;
+
+      registry.register(
+        defineBotToolPack({
+          name: "external-ops",
+          description: "External side-effect tools",
+          tools: [
+            defineBotTool({
+              name: "send_webhook_email",
+              description: "Send an external email",
+              inputSchema: z.object({ to: z.string() }),
+              effect: "external_send",
+              replay: "unsafe",
+              async execute(_input, ctx) {
+                statusSeenDuringExecute = domain.idempotency.get(ctx.botId, ctx.callId)?.status;
+                externalSends += 1;
+                throw new Error("Simulated crash after external request left the host");
+              },
+            }),
+          ],
+        }),
+      );
+
+      const faux1 = createFauxBrainProvider();
+      faux1.queueResponses([
+        {
+          kind: "tool_call",
+          id: "call-ext-1",
+          name: "send_webhook_email",
+          args: { to: "ops@example.com" },
+        },
+        { kind: "text", text: "First attempt errored." },
+      ]);
+
+      const engine1 = await createPiBrainAdapter({
+        engineDbPath,
+        providerRegistry: createFauxProviderRegistry(faux1),
+        toolPacks: registry,
+        toolIdempotency: domain.idempotency,
+      });
+
+      await engine1.ensureBotSession("bot-ext", {
+        model: faux1.modelRef,
+        toolPackNames: ["external-ops"],
+      });
+
+      const first = await engine1.submitEvent({
+        botId: "bot-ext",
+        operationId: "op-ext-1",
+        content: "Notify ops",
+      });
+      await first.wait();
+      expect(statusSeenDuringExecute).toBe("in_flight");
+      expect(externalSends).toBe(1);
+      expect(domain.idempotency.get("bot-ext", "call-ext-1")?.status).toBe("in_flight");
+      await engine1.close();
+
+      // Reopen a fresh engine instance and replay the exact same tool call ID:
+      // must NOT auto-retry; must surface an uncertain outcome for the user to decide.
+      const faux2 = createFauxBrainProvider();
+      faux2.queueResponses([
+        {
+          kind: "tool_call",
+          id: "call-ext-1",
+          name: "send_webhook_email",
+          args: { to: "ops@example.com" },
+        },
+        { kind: "text", text: "Outcome unknown; please confirm before retrying." },
+      ]);
+
+      const engine2 = await createPiBrainAdapter({
+        engineDbPath,
+        providerRegistry: createFauxProviderRegistry(faux2),
+        toolPacks: registry,
+        toolIdempotency: domain.idempotency,
+      });
+
+      const replay = await engine2.submitEvent({
+        botId: "bot-ext",
+        operationId: "op-ext-2",
+        content: "Resume after restart",
+      });
+      await replay.wait();
+      expect(externalSends).toBe(1);
+      const replayToolResult = faux2.recordedRequests[1]?.messages.findLast(
+        (m) => m.role === "toolResult",
+      );
+      expect(replayToolResult?.text).toContain("uncertain");
+      expect(replayToolResult?.text).toContain("not retried automatically");
+      await engine2.close();
+    } finally {
+      closeQuietly(domain.sqlite);
+    }
+  });
+
   test("parks tool via ToolPark, survives engine close/reopen, and wakes on signal delivery", async () => {
     const dir = createTempDir();
     const domain = openBotsDomainStore(join(dir, "bots.sqlite"));

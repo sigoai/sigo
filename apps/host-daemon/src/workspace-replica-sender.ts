@@ -38,6 +38,8 @@ export function startWorkspaceOutbox(options: {
   readonly store: WorkspaceReplicaStore;
   readonly signal: AbortSignal;
   readonly canSend: () => boolean;
+  readonly exitWhenEmpty?: boolean;
+  readonly fetch?: typeof globalThis.fetch | undefined;
 }): { readonly wake: () => void; readonly done: Promise<void> } {
   const { scope, store, signal } = options;
   let notify: (() => void) | undefined;
@@ -59,6 +61,7 @@ export function startWorkspaceOutbox(options: {
     while (!signal.aborted && options.canSend()) {
       const entry = store.nextMutation(scope);
       if (!entry) {
+        if (options.exitWhenEmpty) return;
         await idle();
         continue;
       }
@@ -75,6 +78,7 @@ export function startWorkspaceOutbox(options: {
         workspaceId: entry.workspace_id,
         serviceOrigin: scope.service,
         getToken: () => scope.bearer,
+        ...(options.fetch !== undefined && { fetch: options.fetch }),
       });
       try {
         const ack = workspaceMutateOutputSchema.parse(
