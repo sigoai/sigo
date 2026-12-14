@@ -134,6 +134,9 @@ importers:
       '@parcel/watcher':
         specifier: 2.6.0
         version: 2.6.0
+      '@sigo/golden-vectors':
+        specifier: workspace:*
+        version: link:../../packages/golden-vectors
       '@sigo/typescript-config':
         specifier: workspace:*
         version: link:../../tooling/typescript-config
@@ -364,6 +367,9 @@ importers:
       '@sigo/relay':
         specifier: workspace:*
         version: link:../../contexts/relay
+      '@sigo/secure-channel':
+        specifier: workspace:*
+        version: link:../../packages/secure-channel
       '@sigo/state':
         specifier: workspace:*
         version: link:../../packages/state
@@ -1272,6 +1278,9 @@ importers:
         specifier: ^4.3.6
         version: 4.6.7
     devDependencies:
+      '@sigo/golden-vectors':
+        specifier: workspace:*
+        version: link:../../packages/golden-vectors
       '@sigo/typescript-config':
         specifier: workspace:*
         version: link:../../tooling/typescript-config
@@ -1444,6 +1453,9 @@ importers:
         specifier: ^4.3.6
         version: 4.6.7
     devDependencies:
+      '@sigo/golden-vectors':
+        specifier: workspace:*
+        version: link:../../packages/golden-vectors
       '@sigo/typescript-config':
         specifier: workspace:*
         version: link:../../tooling/typescript-config
@@ -1703,6 +1715,12 @@ importers:
         specifier: workspace:*
         version: link:../../tooling/typescript-config
 
+  packages/golden-vectors:
+    devDependencies:
+      '@sigo/typescript-config':
+        specifier: workspace:*
+        version: link:../../tooling/typescript-config
+
   packages/hc-rpc:
     dependencies:
       zod:
@@ -1760,6 +1778,12 @@ importers:
         specifier: 0.8.3
         version: 0.8.3
     devDependencies:
+      '@noble/curves':
+        specifier: 2.4.0
+        version: 2.4.0
+      '@sigo/golden-vectors':
+        specifier: workspace:*
+        version: link:../golden-vectors
       '@sigo/typescript-config':
         specifier: workspace:*
         version: link:../../tooling/typescript-config
@@ -1772,6 +1796,9 @@ importers:
       vitest:
         specifier: 5.1.1
         version: 5.1.1(@types/node@26.6.11)(@vitest/browser-playwright@5.1.1)(@vitest/ui@5.1.1)(jsdom@27.4.0(@noble/hashes@2.4.0))(vite@8.3.8(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1))
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
   packages/sqlite-store:
     dependencies:

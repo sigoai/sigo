@@ -14,6 +14,11 @@
       "types": "./src/carrier.ts",
       "import": "./dist/carrier.js"
     },
+    "./device-signature": {
+      "@sigo/source": "./src/device-signature.ts",
+      "types": "./src/device-signature.ts",
+      "import": "./dist/device-signature.js"
+    },
     "./limits": {
       "@sigo/source": "./src/limits.ts",
       "types": "./src/limits.ts",
@@ -29,9 +34,12 @@
     "fflate": "0.8.3"
   },
   "devDependencies": {
+    "@noble/curves": "2.4.0",
+    "@sigo/golden-vectors": "workspace:*",
     "@sigo/typescript-config": "workspace:*",
     "@vitest/browser-playwright": "5.1.1",
     "playwright": "1.65.1",
-    "vitest": "5.1.1"
+    "vitest": "5.1.1",
+    "zod": "^4.6.7"
   }
 }

@@ -44,6 +44,7 @@
   },
   "devDependencies": {
     "@parcel/watcher": "2.6.0",
+    "@sigo/golden-vectors": "workspace:*",
     "@sigo/typescript-config": "workspace:*"
   }
 }

@@ -56,6 +56,7 @@
     "check:run": "pnpm format:check && pnpm terms:check && node packages/terminal-vt/scripts/ghostty.ts --check-patches && pnpm lint && pnpm types:check && pnpm rust:check && pnpm test:unit",
     "rust:check": "pnpm --filter @sigo/terminal-renderer rust:check",
     "terms:check": "node tooling/check/terminology.mjs",
+    "vectors:generate": "SIGO_GOLDEN_VECTORS=write vitest run --project secure-channel --project terminals --project layout --project cli golden && oxfmt packages/golden-vectors/vectors",
     "check:full": "node tooling/check/check.mjs",
     "check:full:run": "pnpm check && pnpm build:e2e && pnpm test:e2e && PLAYWRIGHT_JSON_OUTPUT_FILE=\"$SIGO_CHECK_GALLERY_REPORT\" pnpm test:gallery",
     "ticket": "node tooling/ticket/cli.mjs",

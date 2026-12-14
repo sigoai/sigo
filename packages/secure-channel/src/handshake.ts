@@ -1,5 +1,6 @@
 import { ascii8, type Bytes, concat, readAscii } from "./bytes.ts";
 import { type Carrier, CarrierInbox } from "./carrier.ts";
+import { DEVICE_SIGNATURE_SIZE, normalizeDeviceSignature } from "./device-signature.ts";
 import { AUTHENTICATION_TIMEOUT_MS, MAX_EARLY_PAYLOAD, MAX_HANDSHAKE_PAYLOAD } from "./limits.ts";
 import type { StreamOptions } from "./mux-frames.ts";
 import {
@@ -16,8 +17,7 @@ import { noiseTransport, type RekeyOptions, type Transport, validateRekey } from
 
 const CERTIFIED_KEY_PREFACE = 0x02;
 const MAX_CERTIFICATE_BYTES = 1024;
-const SIGNATURE_SIZE = 64;
-const INTENT_OFFSET = POINT_SIZE + SIGNATURE_SIZE;
+const INTENT_OFFSET = POINT_SIZE + DEVICE_SIGNATURE_SIZE;
 
 export interface EnvironmentKey {
   environmentId: string;
@@ -28,7 +28,7 @@ export interface EnvironmentKey {
 export interface DeviceSigner {
   /** Uncompressed P-256 ECDSA public key. */
   publicKey: Bytes;
-  /** Sign with ECDSA-SHA256 and return the 64-byte WebCrypto signature. */
+  /** Sign with ECDSA-SHA256 and return the 64-byte P1363 signature; the channel sends its low-S form. */
   sign(bytes: Bytes): Promise<Bytes>;
 }
 
@@ -184,8 +184,11 @@ export function negotiateInitiator(
     const { state, ephemeral, point } = await initialize(environmentKey);
     await state.mixHash(point);
     await state.mixKey(await dh(ephemeral.privateKey, environmentKey.publicKey));
-    const signature = await device.sign(state.signatureInput(deviceKey, intent));
-    if (signature.length !== SIGNATURE_SIZE) throw new Error("Invalid device signature length.");
+    const signed = await device.sign(state.signatureInput(deviceKey, intent));
+    if (signed.length !== DEVICE_SIGNATURE_SIZE)
+      throw new Error("Invalid device signature length.");
+    // ADR-0072: the Rust responder accepts only low-S signatures; WebCrypto may return either form.
+    const signature = normalizeDeviceSignature(signed);
     const encrypted = await state.encryptAndHash(concat(deviceKey, signature, intent));
     await inbox.writable();
     const preface = options.requestCertificateRefresh

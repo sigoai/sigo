@@ -18,6 +18,7 @@ export default defineConfig({
       "contexts/accounts/vitest.config.ts",
       "contexts/relay/vitest.config.ts",
       "contexts/terminals/vitest.config.ts",
+      "contexts/layout/vitest.config.ts",
       "contexts/environment/vitest.config.ts",
       "contexts/files/vitest.config.ts",
       "contexts/conversations/vitest.config.ts",

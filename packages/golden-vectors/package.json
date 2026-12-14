@@ -1,0 +1,16 @@
+{
+  "name": "@sigo/golden-vectors",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Language-neutral golden test vectors exported from the TypeScript implementations for the Rust rewrite (ADR-0072).",
+  "type": "module",
+  "exports": {
+    "./io": "./io.ts"
+  },
+  "scripts": {
+    "types:check": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@sigo/typescript-config": "workspace:*"
+  }
+}
