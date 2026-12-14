@@ -94,6 +94,9 @@ importers:
       '@sigo/conversations':
         specifier: workspace:*
         version: link:../../contexts/conversations
+      '@sigo/documents':
+        specifier: workspace:*
+        version: link:../../contexts/documents
       '@sigo/environment':
         specifier: workspace:*
         version: link:../../contexts/environment
@@ -234,6 +237,9 @@ importers:
       '@sigo/conversations':
         specifier: workspace:*
         version: link:../../contexts/conversations
+      '@sigo/documents':
+        specifier: workspace:*
+        version: link:../../contexts/documents
       '@sigo/environment':
         specifier: workspace:*
         version: link:../../contexts/environment
@@ -652,6 +658,9 @@ importers:
       '@sigo/collab':
         specifier: workspace:*
         version: link:../../packages/collab
+      '@sigo/documents':
+        specifier: workspace:*
+        version: link:../../contexts/documents
       '@sigo/notifications':
         specifier: workspace:*
         version: link:../../contexts/notifications
@@ -771,6 +780,9 @@ importers:
       '@sigo/design-tokens':
         specifier: workspace:*
         version: link:../../packages/design-tokens
+      '@sigo/documents':
+        specifier: workspace:*
+        version: link:../../contexts/documents
       '@sigo/environment':
         specifier: workspace:*
         version: link:../../contexts/environment
@@ -1175,6 +1187,31 @@ importers:
         version: link:../../tooling/typescript-config
       '@types/react':
         specifier: ^19.2.0
+        version: 19.3.0
+
+  contexts/documents:
+    dependencies:
+      '@sigo/commands':
+        specifier: workspace:*
+        version: link:../../packages/commands
+      '@sigo/sqlite-store':
+        specifier: workspace:*
+        version: link:../../packages/sqlite-store
+      '@sigo/workspaces':
+        specifier: workspace:*
+        version: link:../workspaces
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@sigo/typescript-config':
+        specifier: workspace:*
+        version: link:../../tooling/typescript-config
+      '@types/react':
+        specifier: ^19.3.0
+        version: 19.3.0
+      react:
+        specifier: 19.3.0
         version: 19.3.0
 
   contexts/environment:

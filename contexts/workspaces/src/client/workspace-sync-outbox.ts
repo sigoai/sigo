@@ -8,63 +8,62 @@ import {
 import { z } from "zod";
 
 import {
-  DELETE_PROJECT_MUTATION,
-  PROJECTS_COLLECTION,
-  RESTORE_PROJECT_MUTATION,
-  UPDATE_PROJECT_MUTATION,
-  projectOverlaySchema,
-  updateProjectInputSchema,
-  workspaceProjectSchema,
-  type ProjectOverlay,
-} from "../project-contract.ts";
-import {
   WORKSPACE_SYNC_ERROR_CODES,
   type WorkspaceMutateInput,
   type WorkspaceSyncErrorCode,
 } from "../sync-contract.ts";
 import type { WorkspaceSyncOutboxStorageAdapter } from "./workspace-sync-idb.ts";
+import {
+  workspacePatchConditionSchema,
+  type WorkspacePatchCondition,
+} from "./workspace-sync-patch.ts";
 
 // Persistent FIFO mutation outbox built on `@tanstack/offline-transactions` (`OutboxManager`,
 // `DefaultRetryPolicy`, `NonRetriableError`) backed by IndexedDB storage (ADR-0059, SIGO-650).
 
-export const workspaceOptimisticOpSchema: z.ZodDiscriminatedUnion<
-  readonly [
-    z.ZodObject<{
-      collection: z.ZodString;
-      op: z.ZodLiteral<"upsert">;
-      item: z.ZodRecord<z.ZodString, z.ZodUnknown>;
-    }>,
-    z.ZodObject<{
-      collection: z.ZodString;
-      op: z.ZodLiteral<"delete">;
-      id: z.ZodString;
-    }>,
-    z.ZodObject<{
-      collection: z.ZodLiteral<typeof PROJECTS_COLLECTION>;
-      op: z.ZodLiteral<"project_overlay">;
-      overlay: typeof projectOverlaySchema;
-    }>,
-  ],
-  "op"
-> = z.discriminatedUnion("op", [
-  z.object({
-    collection: z.string().min(1),
-    op: z.literal("upsert"),
-    item: z.record(z.string(), z.unknown()),
-  }),
-  z.object({
-    collection: z.string().min(1),
-    op: z.literal("delete"),
-    id: z.string().min(1),
-  }),
-  z.object({
-    collection: z.literal(PROJECTS_COLLECTION),
-    op: z.literal("project_overlay"),
-    overlay: projectOverlaySchema,
-  }),
-]);
+export type WorkspaceOptimisticOp =
+  | {
+      readonly collection: string;
+      readonly op: "upsert";
+      readonly item: Record<string, unknown>;
+    }
+  | {
+      readonly collection: string;
+      readonly op: "delete";
+      readonly id: string;
+    }
+  | {
+      readonly collection: string;
+      readonly op: "patch";
+      readonly id: string;
+      readonly patch: Record<string, unknown>;
+      readonly when?: readonly WorkspacePatchCondition[] | undefined;
+    };
 
-export type WorkspaceOptimisticOp = z.infer<typeof workspaceOptimisticOpSchema>;
+export const workspaceOptimisticOpSchema: z.ZodType<WorkspaceOptimisticOp> = z.discriminatedUnion(
+  "op",
+  [
+    z.object({
+      collection: z.string().min(1),
+      op: z.literal("upsert"),
+      item: z.record(z.string(), z.unknown()),
+    }),
+    z.object({
+      collection: z.string().min(1),
+      op: z.literal("delete"),
+      id: z.string().min(1),
+    }),
+    z.object({
+      collection: z.string().min(1),
+      op: z.literal("patch"),
+      id: z.string().min(1),
+      patch: z.record(z.string(), z.unknown()),
+      when: z.array(workspacePatchConditionSchema).optional(),
+    }),
+  ],
+);
+
+export { workspacePatchConditionSchema, type WorkspacePatchCondition };
 
 export interface WorkspaceClientMutateInput extends WorkspaceMutateInput {
   readonly optimistic?: readonly WorkspaceOptimisticOp[] | undefined;
@@ -228,42 +227,6 @@ export function createMemoryOutboxStorage(): WorkspaceSyncOutboxStorageAdapter {
   };
 }
 
-function rebaseLegacyProjectOp(
-  type: string,
-  payload: unknown,
-  op: WorkspaceOptimisticOp,
-): WorkspaceOptimisticOp {
-  if (op.collection !== PROJECTS_COLLECTION || op.op !== "upsert") return op;
-  const parsed = workspaceProjectSchema.safeParse(op.item);
-  if (!parsed.success) return op;
-  const project = parsed.data;
-  const { id, updatedAt: now } = project;
-  let overlay: ProjectOverlay;
-  switch (type) {
-    case UPDATE_PROJECT_MUTATION: {
-      const input = updateProjectInputSchema.safeParse(payload);
-      if (!input.success || input.data.id !== id) return op;
-      overlay = { kind: "update", id, input: input.data, now };
-      break;
-    }
-    case DELETE_PROJECT_MUTATION:
-      overlay = {
-        kind: "delete",
-        id,
-        now,
-        actorId: project.deletedBy,
-        actorName: project.deletedByName,
-      };
-      break;
-    case RESTORE_PROJECT_MUTATION:
-      overlay = { kind: "restore", id, now };
-      break;
-    default:
-      return op;
-  }
-  return { collection: PROJECTS_COLLECTION, op: "project_overlay", overlay };
-}
-
 function toPersistedOutboxEntry(tx: OfflineTransaction): PersistedOutboxEntry | null {
   const parsed = outboxMetadataSchema.safeParse(tx.metadata);
   if (!parsed.success) return null;
@@ -271,9 +234,7 @@ function toPersistedOutboxEntry(tx: OfflineTransaction): PersistedOutboxEntry | 
     mutationId: parsed.data.mutationId,
     type: parsed.data.type,
     payload: parsed.data.payload,
-    optimistic: parsed.data.optimistic.map((op) =>
-      rebaseLegacyProjectOp(parsed.data.type, parsed.data.payload, op),
-    ),
+    optimistic: parsed.data.optimistic,
     enqueueSeq: parsed.data.enqueueSeq,
     createdAtMs: tx.createdAt.getTime(),
     retryCount: tx.retryCount,

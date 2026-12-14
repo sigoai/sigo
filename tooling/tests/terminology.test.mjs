@@ -112,12 +112,17 @@ test("space identifiers are blocked inside Workspace code; herdr fields elsewher
   for (const [path, name] of [
     ["contexts/workspaces/src/domain/membership.ts", "SpaceMembership"],
     ["contexts/workspaces/src/infrastructure/schema.ts", "spaceMemberships"],
+    ["contexts/documents/src/document-contract.ts", "SpaceDocument"],
     ["apps/web/src/features/workspaces/workspace-switcher.tsx", "currentSpace"],
     ["apps/mobile/src/workspaces/workspace-join-sheet.tsx", "SPACE_LIMIT"],
     ["apps/server/src/workspaces-api.ts", "spacesRouter"],
   ]) {
     assert.ok(identifierViolation(path, name), `should block ${name} in ${path}`);
   }
+  assert.equal(
+    identifierViolation("contexts/documents/src/document-contract.ts", "WorkspaceDocument"),
+    null,
+  );
   // Words that merely contain "space".
   assert.equal(identifierViolation("contexts/workspaces/src/domain/x.ts", "namespace"), null);
   assert.equal(identifierViolation("contexts/workspaces/src/domain/x.ts", "spacer"), null);

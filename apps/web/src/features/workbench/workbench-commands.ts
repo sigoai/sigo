@@ -13,6 +13,7 @@ import {
   SHORTCUT_COMMAND_COPY,
   sidebarCommandTitle,
 } from "@sigo/commands";
+import { OPEN_DOCUMENT_COMMAND } from "@sigo/documents/contract";
 import { OPEN_COMPUTER_COMMAND } from "@sigo/environment/contract";
 import {
   DESKTOP_COMMAND_IDS,
@@ -26,11 +27,7 @@ import {
 import { OPEN_SPACE_COMMAND } from "@sigo/layout/contract";
 import { OPEN_TASK_COMMAND } from "@sigo/tasks/contract";
 import { OPEN_TERMINAL_COMMAND, OPEN_TERMINAL_RIGHT_PANE_COMMAND } from "@sigo/terminals/contract";
-import {
-  OPEN_DOCUMENT_COMMAND,
-  OPEN_PROJECT_COMMAND,
-  OPEN_WORKSPACE_COMMAND,
-} from "@sigo/workspaces/contract";
+import { OPEN_PROJECT_COMMAND, OPEN_WORKSPACE_COMMAND } from "@sigo/workspaces/contract";
 
 import { OPEN_SETTINGS_PAGE_COMMAND } from "../settings/settings-links.ts";
 

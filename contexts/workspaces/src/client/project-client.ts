@@ -17,12 +17,15 @@ import {
   projectMutationResultSchema,
   updateProjectInputSchema,
   type CreateProjectInput,
-  type ProjectOverlay,
   type UpdateProjectInput,
   type WorkspaceProject,
 } from "../project-contract.ts";
 import { projectsCollectionDescriptor } from "./workspace-content-collections.ts";
-import type { WorkspaceOptimisticOp, WorkspaceSyncSession } from "./workspace-sync-client.ts";
+import type {
+  WorkspaceOptimisticOp,
+  WorkspacePatchCondition,
+  WorkspaceSyncSession,
+} from "./workspace-sync-client.ts";
 
 export async function resolveProjectByWorkspaceKey({
   serviceOrigin,
@@ -66,7 +69,7 @@ function mutateProject(
     | typeof RESTORE_PROJECT_MUTATION,
   payload: { id: string },
   project: WorkspaceProject,
-  optimistic: WorkspaceOptimisticOp,
+  optimistic: readonly WorkspaceOptimisticOp[],
 ) {
   const mutationId = crypto.randomUUID();
   const confirmed = session
@@ -74,7 +77,7 @@ function mutateProject(
       mutationId,
       type,
       payload,
-      optimistic: [optimistic],
+      optimistic,
     })
     .then(({ result }) => projectMutationResultSchema.parse(result).project);
   return { project, mutationId, confirmed };
@@ -87,11 +90,71 @@ export function createProjectOptimistically(
 ): ProjectMutationHandle {
   const payload = createProjectInputSchema.parse(input);
   const project = createWorkspaceProject(payload, accountId, Date.now());
-  return mutateProject(session, CREATE_PROJECT_MUTATION, payload, project, {
-    collection: PROJECTS_COLLECTION,
-    op: "upsert",
-    item: project,
-  });
+  return mutateProject(session, CREATE_PROJECT_MUTATION, payload, project, [
+    {
+      collection: PROJECTS_COLLECTION,
+      op: "upsert",
+      item: project,
+    },
+  ]);
+}
+
+const ACTIVE_PROJECT_CONDITION: WorkspacePatchCondition = {
+  field: "deletedAt",
+  op: "eq",
+  value: null,
+};
+const DELETED_PROJECT_CONDITION: WorkspacePatchCondition = {
+  field: "deletedAt",
+  op: "neq",
+  value: null,
+};
+
+function projectPatchOp(
+  id: string,
+  patch: Record<string, unknown>,
+  when: readonly WorkspacePatchCondition[],
+): WorkspaceOptimisticOp {
+  return { collection: PROJECTS_COLLECTION, op: "patch", id, patch, when };
+}
+
+function projectUpdatePatchOps(payload: UpdateProjectInput, now: number): WorkspaceOptimisticOp[] {
+  const { id, ...rawFields } = payload;
+  const fields: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(rawFields)) {
+    if (value !== undefined) fields[key] = value;
+  }
+  const ops: WorkspaceOptimisticOp[] = [];
+  if (payload.status === "in_progress") {
+    ops.push(
+      projectPatchOp(id, { startedAt: now }, [
+        ACTIVE_PROJECT_CONDITION,
+        { field: "status", op: "neq", value: "in_progress" },
+        { field: "startedAt", op: "eq", value: null },
+      ]),
+    );
+    ops.push(projectPatchOp(id, { ...fields, closedAt: null }, [ACTIVE_PROJECT_CONDITION]));
+  } else if (payload.status === "completed" || payload.status === "canceled") {
+    ops.push(
+      projectPatchOp(id, { closedAt: now }, [
+        ACTIVE_PROJECT_CONDITION,
+        { field: "status", op: "neq", value: payload.status },
+        { field: "closedAt", op: "eq", value: null },
+      ]),
+    );
+    ops.push(projectPatchOp(id, fields, [ACTIVE_PROJECT_CONDITION]));
+  } else if (payload.status !== undefined) {
+    ops.push(projectPatchOp(id, { ...fields, closedAt: null }, [ACTIVE_PROJECT_CONDITION]));
+  } else {
+    ops.push(projectPatchOp(id, fields, [ACTIVE_PROJECT_CONDITION]));
+  }
+  ops.push(
+    projectPatchOp(id, { updatedAt: now }, [
+      ACTIVE_PROJECT_CONDITION,
+      { field: "updatedAt", op: "lt", value: now },
+    ]),
+  );
+  return ops;
 }
 
 export function updateProjectOptimistically(
@@ -101,13 +164,13 @@ export function updateProjectOptimistically(
   const payload = updateProjectInputSchema.parse(input);
   const current = session.getCollection(projectsCollectionDescriptor).get(payload.id);
   if (!current || current.deletedAt !== null) return;
-  const overlay = { kind: "update", id: payload.id, input: payload, now: Date.now() } as const;
+  const now = Date.now();
   return mutateProject(
     session,
     UPDATE_PROJECT_MUTATION,
     payload,
-    applyProjectOverlay(current, overlay),
-    projectOverlayOp(overlay),
+    applyProjectOverlay(current, { kind: "update", id: payload.id, input: payload, now }),
+    projectUpdatePatchOps(payload, now),
   );
 }
 
@@ -119,19 +182,29 @@ export function deleteProjectOptimistically(
   const payload = projectLifecycleInputSchema.parse({ id });
   const current = session.getCollection(projectsCollectionDescriptor).get(id);
   if (!current || current.deletedAt !== null) return;
-  const overlay = {
-    kind: "delete",
-    id,
-    now: Date.now(),
-    actorId: actor.accountId,
-    actorName: actor.name,
-  } as const;
+  const now = Date.now();
   return mutateProject(
     session,
     DELETE_PROJECT_MUTATION,
     payload,
-    applyProjectOverlay(current, overlay),
-    projectOverlayOp(overlay),
+    applyProjectOverlay(current, {
+      kind: "delete",
+      id,
+      now,
+      actorId: actor.accountId,
+      actorName: actor.name,
+    }),
+    [
+      projectPatchOp(id, { updatedAt: now }, [
+        ACTIVE_PROJECT_CONDITION,
+        { field: "updatedAt", op: "lt", value: now },
+      ]),
+      projectPatchOp(
+        id,
+        { deletedAt: now, deletedBy: actor.accountId, deletedByName: actor.name },
+        [ACTIVE_PROJECT_CONDITION],
+      ),
+    ],
   );
 }
 
@@ -142,18 +215,22 @@ export function restoreProjectOptimistically(
   const payload = projectLifecycleInputSchema.parse({ id });
   const current = session.getCollection(projectsCollectionDescriptor).get(id);
   if (!current || current.deletedAt === null) return;
-  const overlay = { kind: "restore", id, now: Date.now() } as const;
+  const now = Date.now();
   return mutateProject(
     session,
     RESTORE_PROJECT_MUTATION,
     payload,
-    applyProjectOverlay(current, overlay),
-    projectOverlayOp(overlay),
+    applyProjectOverlay(current, { kind: "restore", id, now }),
+    [
+      projectPatchOp(id, { updatedAt: now }, [
+        DELETED_PROJECT_CONDITION,
+        { field: "updatedAt", op: "lt", value: now },
+      ]),
+      projectPatchOp(id, { deletedAt: null, deletedBy: null, deletedByName: null }, [
+        DELETED_PROJECT_CONDITION,
+      ]),
+    ],
   );
-}
-
-function projectOverlayOp(overlay: ProjectOverlay): WorkspaceOptimisticOp {
-  return { collection: PROJECTS_COLLECTION, op: "project_overlay", overlay };
 }
 
 export function optimisticProjectAutoStart(
@@ -164,5 +241,19 @@ export function optimisticProjectAutoStart(
   if (projectId === null) return [];
   const project = session.getCollection(projectsCollectionDescriptor).get(projectId);
   if (!project || project.deletedAt !== null) return [];
-  return [projectOverlayOp({ kind: "auto_start", id: projectId, now })];
+  const autoStartWhen: readonly WorkspacePatchCondition[] = [
+    ACTIVE_PROJECT_CONDITION,
+    { field: "status", op: "in", values: ["backlog", "planned"] },
+  ];
+  return [
+    projectPatchOp(projectId, { startedAt: now }, [
+      ...autoStartWhen,
+      { field: "startedAt", op: "eq", value: null },
+    ]),
+    projectPatchOp(projectId, { updatedAt: now }, [
+      ...autoStartWhen,
+      { field: "updatedAt", op: "lt", value: now },
+    ]),
+    projectPatchOp(projectId, { status: "in_progress", closedAt: null }, autoStartWhen),
+  ];
 }

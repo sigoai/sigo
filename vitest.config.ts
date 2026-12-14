@@ -30,6 +30,7 @@ export default defineConfig({
       "contexts/cloud-environments/vitest.config.ts",
       "contexts/workspaces/vitest.config.ts",
       "contexts/tasks/vitest.config.ts",
+      "contexts/documents/vitest.config.ts",
       "packages/brand/vitest.config.ts",
       "packages/code-view/vitest.config.ts",
       "packages/collab/vitest.config.ts",

@@ -29,6 +29,7 @@
     "@sigo/cloud-environments": "workspace:*",
     "@sigo/collab": "workspace:*",
     "@sigo/conversations": "workspace:*",
+    "@sigo/documents": "workspace:*",
     "@sigo/environment": "workspace:*",
     "@sigo/host-daemon": "workspace:*",
     "@sigo/notifications": "workspace:*",

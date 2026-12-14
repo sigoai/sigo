@@ -1,10 +1,10 @@
 import { encodeHibernationRPCEvent } from "@orpc/server/hibernation";
+import { createWorkspaceDocumentsModule } from "@sigo/documents/server";
 import type { DurableObjectSqliteStorage, SqliteStore } from "@sigo/sqlite-store";
 import { createTasksWorkspaceModule } from "@sigo/tasks/server";
 import { workspaceRoleSchema } from "@sigo/workspaces/contract";
 import {
   createProjectsWorkspaceModule,
-  createWorkspaceDocumentsModule,
   WorkspaceStoreKernel,
   type WorkspaceAlarmScheduler,
   type WorkspaceContentModule,

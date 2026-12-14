@@ -1,3 +1,8 @@
+import {
+  DOCUMENTS_COLLECTION,
+  workspaceDocumentSchema,
+  type WorkspaceDocument,
+} from "@sigo/documents/contract";
 import type { SqliteExecutor } from "@sigo/sqlite-store";
 import {
   TASK_COMMENTS_COLLECTION,
@@ -11,9 +16,6 @@ import {
   type TaskStatusRow,
 } from "@sigo/tasks/contract";
 import {
-  DOCUMENTS_COLLECTION,
-  workspaceDocumentSchema,
-  type WorkspaceDocument,
   PROJECTS_COLLECTION,
   PROJECT_EVENTS_COLLECTION,
   projectEventSchema,

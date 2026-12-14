@@ -1,8 +1,8 @@
 import type { Collection } from "@tanstack/db";
 import { z } from "zod";
 
-import type { ProjectOverlay } from "../project-contract.ts";
 import type { WorkspaceChangeRecord } from "../sync-contract.ts";
+import type { WorkspacePatchCondition } from "./workspace-sync-patch.ts";
 
 // Collection vocabulary for the Workspace sync client: collection descriptors, the public typed facade,
 // and the internal synced/optimistic row state each collection keeps.
@@ -83,6 +83,12 @@ export interface WorkspaceSyncCollection<T extends Record<string, unknown>> {
   readonly size: number;
   subscribe(listener: () => void): () => void;
   applyOptimisticUpsert(mutationId: string, item: T): void;
+  applyOptimisticPatch(
+    mutationId: string,
+    id: string,
+    patch: Partial<T>,
+    when?: readonly WorkspacePatchCondition[],
+  ): void;
   applyOptimisticDelete(mutationId: string, id: string): void;
   clearOptimistic(mutationId: string): void;
 }
@@ -102,7 +108,12 @@ export interface SyncWriter<T extends Record<string, unknown>> {
 export type InternalOptimisticOp =
   | { readonly op: "upsert"; readonly id: string; readonly item: Record<string, unknown> }
   | { readonly op: "delete"; readonly id: string }
-  | { readonly op: "project_overlay"; readonly id: string; readonly overlay: ProjectOverlay };
+  | {
+      readonly op: "patch";
+      readonly id: string;
+      readonly patch: Record<string, unknown>;
+      readonly when?: readonly WorkspacePatchCondition[] | undefined;
+    };
 
 export interface InternalCollectionState {
   readonly entry: WorkspaceSyncCollectionEntry;
@@ -126,7 +137,12 @@ export interface InternalCollectionState {
     op:
       | { readonly op: "upsert"; readonly item: Record<string, unknown> }
       | { readonly op: "delete"; readonly id: string }
-      | { readonly op: "project_overlay"; readonly overlay: ProjectOverlay },
+      | {
+          readonly op: "patch";
+          readonly id: string;
+          readonly patch: Record<string, unknown>;
+          readonly when?: readonly WorkspacePatchCondition[] | undefined;
+        },
   ): void;
   clearOptimistic(mutationId: string): void;
   clearAll(): void;

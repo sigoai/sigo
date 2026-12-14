@@ -2,7 +2,7 @@ import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { describe, expect, it } from "vitest";
 
-import { createProjectsWorkspaceModule, createWorkspaceDocumentsModule } from "../server.ts";
+import { createProjectsWorkspaceModule } from "../server.ts";
 import {
   createProjectOptimistically,
   deleteProjectOptimistically,
@@ -12,7 +12,6 @@ import {
 import { createTestHarness, itemsDescriptor } from "./testing/workspace-sync-harness.ts";
 import {
   WORKSPACE_CONTENT_SYNC_COLLECTIONS,
-  documentsCollectionDescriptor,
   projectEventsCollectionDescriptor,
   projectsCollectionDescriptor,
 } from "./workspace-content-collections.ts";
@@ -159,11 +158,11 @@ describe("WorkspaceSyncClient offline replica and undo", () => {
 
   it("keeps offline rows and reloads preexisting Projects when the replica adds collections", async () => {
     const harness = createTestHarness({
-      modules: [createProjectsWorkspaceModule(), createWorkspaceDocumentsModule()],
+      modules: [createProjectsWorkspaceModule()],
     });
     const workspaceId = "ws-upgrade";
     const projectId = "660a1cdc-c11b-4c1f-98ac-ba8c680e45f9";
-    const documentId = "2ab836ba-b760-4385-bc12-19717943871d";
+    const preexistingProjectId = "2ab836ba-b760-4385-bc12-19717943871d";
     const indexedDB = new IDBFactory();
     const options = {
       workspaceId,
@@ -189,11 +188,11 @@ describe("WorkspaceSyncClient offline replica and undo", () => {
       for (const mutation of [
         { type: "items.create", payload: { id: "i-1", title: "Cached item" } },
         { type: "projects.create", payload: { id: projectId, name: "Payments" } },
-        { type: "documents.create", payload: { id: documentId, title: "Brief" } },
+        { type: "projects.create", payload: { id: preexistingProjectId, name: "Billing" } },
       ]) {
         await harness.kernel.executeMutation({
           ...mutation,
-          mutationId: mutation.type,
+          mutationId: `${mutation.type}:${mutation.payload.id}`,
           accountId: "alice",
         });
       }
@@ -219,17 +218,21 @@ describe("WorkspaceSyncClient offline replica and undo", () => {
       expect(upgraded.getCollection(projectsCollectionDescriptor).get(projectId)?.name).toBe(
         "Payments v2",
       );
+      expect(
+        upgraded.getCollection(projectsCollectionDescriptor).get(preexistingProjectId),
+      ).toBeUndefined();
       expect(upgraded.getCollection(projectEventsCollectionDescriptor).list()).toHaveLength(1);
 
       harness.setOnline(true);
       upgraded.reconnect();
       await upgraded.ready;
-      expect(upgraded.getCollection(documentsCollectionDescriptor).get(documentId)?.projectId).toBe(
-        null,
-      );
+      expect(
+        upgraded.getCollection(projectsCollectionDescriptor).get(preexistingProjectId)?.name,
+      ).toBe("Billing");
       expect(upgraded.getCollection(projectEventsCollectionDescriptor).list()).toEqual(
         expect.arrayContaining([
           expect.objectContaining({ kind: "name", fromValue: null, toValue: "Payments" }),
+          expect.objectContaining({ kind: "name", fromValue: null, toValue: "Billing" }),
           expect.objectContaining({ kind: "name", fromValue: "Payments", toValue: "Payments v2" }),
         ]),
       );

@@ -1,9 +1,4 @@
 import {
-  DOCUMENTS_COLLECTION,
-  workspaceDocumentListItemSchema,
-  type WorkspaceDocumentListItem,
-} from "../document-contract.ts";
-import {
   PROJECTS_COLLECTION,
   PROJECT_EVENTS_COLLECTION,
   projectEventSchema,
@@ -31,15 +26,7 @@ export const projectEventsCollectionDescriptor: WorkspaceSyncCollectionDescripto
     getKey: (event) => event.id,
   });
 
-export const documentsCollectionDescriptor: WorkspaceSyncCollectionDescriptor<WorkspaceDocumentListItem> =
-  defineWorkspaceCollection({
-    name: DOCUMENTS_COLLECTION,
-    schema: workspaceDocumentListItemSchema,
-    getKey: (document) => document.id,
-  });
-
 export const WORKSPACE_CONTENT_SYNC_COLLECTIONS: readonly WorkspaceSyncCollectionEntry[] = [
   projectsCollectionDescriptor,
   projectEventsCollectionDescriptor,
-  documentsCollectionDescriptor,
 ];

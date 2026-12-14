@@ -180,6 +180,16 @@ export function checkBoundary(root, file, specifier) {
       return "Only @sigo/files/server may import @sigo/environment/server (ADR-0038).";
     }
   }
+  // ADR-0069: enforce the Workspace context DAG (workspaces <- tasks <- documents).
+  if (
+    source.tier === "contexts" &&
+    destination.tier === "contexts" &&
+    workspaceContextRank.has(source.name) &&
+    workspaceContextRank.has(name) &&
+    workspaceContextRank.get(name) > workspaceContextRank.get(source.name)
+  ) {
+    return "Workspace contexts must follow the DAG: workspaces <- tasks <- documents (ADR-0069).";
+  }
   // ADR-0031: enforce the Bot foundation package DAG (sqlite-store <- decision-protocol <- bot-tooling <- pi-brain-adapter).
   if (
     source.tier === "packages" &&
@@ -255,6 +265,13 @@ const botEnvironmentContexts = new Set([
 const cloudEnvironmentAllowedContexts = new Set([
   "@sigo/accounts/contract",
   "@sigo/relay/contract",
+]);
+
+/** Dependency rank for Workspace contexts (lower rank may not import higher rank; ADR-0069). */
+const workspaceContextRank = new Map([
+  ["workspaces", 0],
+  ["tasks", 1],
+  ["documents", 2],
 ]);
 
 /** Dependency rank for the four Bot foundation packages (lower rank may not import higher rank). */

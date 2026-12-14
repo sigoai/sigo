@@ -414,6 +414,7 @@ export {
   type WorkspaceClientMutateInput,
   type WorkspaceMutationRejection,
   type WorkspaceOptimisticOp,
+  type WorkspacePatchCondition,
 } from "./workspace-sync-outbox.ts";
 export type { WorkspaceSyncPersistedState } from "./workspace-sync-idb.ts";
 export type {

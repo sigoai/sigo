@@ -1,10 +1,9 @@
 import {
   createDocumentOptimistically,
-  documentsCollectionDescriptor,
   setDocumentProjectOptimistically,
-} from "@sigo/workspaces/client";
-import type { WorkspaceDocumentListItem } from "@sigo/workspaces/contract";
-import { useWorkspaceSyncCollection } from "@sigo/workspaces/headless";
+} from "@sigo/documents/client";
+import type { WorkspaceDocumentListItem } from "@sigo/documents/contract";
+import { useWorkspaceDocuments } from "@sigo/documents/headless";
 import { Link } from "@tanstack/react-router";
 import { FileText, Plus } from "lucide-react";
 import { useState } from "react";
@@ -29,7 +28,7 @@ export function useProjectDocuments({
   project,
   workspaceContext: { session },
 }: ProjectDetailSlotProps) {
-  const { items } = useWorkspaceSyncCollection(session, documentsCollectionDescriptor);
+  const { items } = useWorkspaceDocuments(session);
   const documents: WorkspaceDocumentListItem[] = [];
   const childrenByParent = new Map<string, WorkspaceDocumentListItem[]>();
   if (isActiveProject(project)) {

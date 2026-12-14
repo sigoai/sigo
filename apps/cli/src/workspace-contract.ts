@@ -1,3 +1,4 @@
+import { workspaceDocumentListItemSchema, workspaceDocumentSchema } from "@sigo/documents/contract";
 import {
   replicaTaskListRowSchema,
   workspaceReplicaAge,
@@ -9,8 +10,6 @@ import {
   taskViewProjectContextFields,
 } from "@sigo/tasks/contract";
 import {
-  workspaceDocumentListItemSchema,
-  workspaceDocumentSchema,
   canonicalWorkspaceProjectSchema,
   projectProgressSchema,
   workspaceSchema,

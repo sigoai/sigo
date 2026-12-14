@@ -10,6 +10,7 @@ export interface CreateDocumentInput {
   parentId?: string | undefined;
   projectId?: string | undefined;
 }
+
 // A type alias (not an interface) so list rows fit `Record<string, unknown>` sync collections.
 export type WorkspaceDocumentListItem = {
   id: string;
@@ -19,6 +20,7 @@ export type WorkspaceDocumentListItem = {
   createdAt: number;
   updatedAt: number;
 };
+
 export type WorkspaceDocument = WorkspaceDocumentListItem & {
   markdown: string;
 };
@@ -51,6 +53,7 @@ const documentListItem = z.object({
   createdAt: z.number().int(),
   updatedAt: z.number().int(),
 });
+
 export const workspaceDocumentListItemSchema: z.ZodType<WorkspaceDocumentListItem> =
   documentListItem;
 export const workspaceDocumentSchema: z.ZodType<WorkspaceDocument> = documentListItem.extend({

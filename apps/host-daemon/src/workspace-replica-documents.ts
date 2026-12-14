@@ -1,4 +1,3 @@
-import type { SqliteExecutor } from "@sigo/sqlite-store";
 import {
   CREATE_DOCUMENT_MUTATION,
   DOCUMENTS_COLLECTION,
@@ -6,10 +5,11 @@ import {
   createWorkspaceDocument,
   workspaceDocumentListItemSchema,
   workspaceDocumentSchema,
-  type Workspace,
   type WorkspaceDocument,
   type WorkspaceDocumentListItem,
-} from "@sigo/workspaces/contract";
+} from "@sigo/documents/contract";
+import type { SqliteExecutor } from "@sigo/sqlite-store";
+import type { Workspace } from "@sigo/workspaces/contract";
 import { z } from "zod";
 
 import type { ReplicaDocumentsRead, WorkspaceReplicaRead } from "./workspace-replica-contract.ts";

@@ -7,9 +7,9 @@ import { z } from "zod";
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { addWorkspaceMember } from "../../apps/server/test/workspaces.ts";
+import { CREATE_DOCUMENT_MUTATION } from "../../contexts/documents/src/contract.ts";
 import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.ts";
 import {
-  CREATE_DOCUMENT_MUTATION,
   CREATE_PROJECT_MUTATION,
   projectLinkReference,
   workspaceProjectSchema,

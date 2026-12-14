@@ -17,7 +17,7 @@ import {
   createDocumentInputSchema,
   createDocumentResultSchema,
   type WorkspaceDocumentListItem,
-} from "@sigo/workspaces/contract";
+} from "@sigo/documents/contract";
 
 import { resolveAccount } from "./account-session.ts";
 import type { CliContext } from "./context.ts";

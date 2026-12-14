@@ -108,7 +108,6 @@ export {
   type WorkspaceSyncRpcContext,
 } from "./server/workspace-sync-router.ts";
 
-export { createWorkspaceDocumentsModule } from "./server/workspace-documents.ts";
 export {
   createProjectsWorkspaceModule,
   persistProjectUpdate,

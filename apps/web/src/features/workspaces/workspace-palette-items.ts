@@ -1,13 +1,10 @@
 import type { PaletteItem } from "@sigo/commands";
+import { documentsCollectionDescriptor } from "@sigo/documents/client";
+import { documentPaletteItems, type WorkspaceDocumentListItem } from "@sigo/documents/contract";
+import { projectsCollectionDescriptor } from "@sigo/workspaces/client";
 import {
-  documentsCollectionDescriptor,
-  projectsCollectionDescriptor,
-} from "@sigo/workspaces/client";
-import {
-  documentPaletteItems,
   projectPaletteItems,
   workspacePaletteItems,
-  type WorkspaceDocumentListItem,
   type WorkspaceProject,
 } from "@sigo/workspaces/contract";
 

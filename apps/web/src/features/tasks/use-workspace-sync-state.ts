@@ -1,4 +1,5 @@
 import { clearWorkspaceCollabStorage } from "@sigo/collab/client";
+import { DOCUMENT_SYNC_COLLECTIONS } from "@sigo/documents/client";
 import { createStore } from "@sigo/state";
 import { useStore } from "@sigo/state/react";
 import { TASK_SYNC_COLLECTIONS } from "@sigo/tasks/client";
@@ -27,7 +28,11 @@ import {
   type TaskToastNotice,
 } from "./workspace-tasks-sync-helpers.ts";
 
-const workspaceSyncCollections = [...TASK_SYNC_COLLECTIONS, ...WORKSPACE_CONTENT_SYNC_COLLECTIONS];
+const workspaceSyncCollections = [
+  ...TASK_SYNC_COLLECTIONS,
+  ...DOCUMENT_SYNC_COLLECTIONS,
+  ...WORKSPACE_CONTENT_SYNC_COLLECTIONS,
+];
 
 interface UseWorkspaceSyncStateOptions {
   readonly workspace: Workspace | undefined;

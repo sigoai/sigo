@@ -1,6 +1,6 @@
 import { documentEditPath, documentEditSnapshotSchema } from "@sigo/collab/schema";
+import { GET_DOCUMENT_QUERY, workspaceDocumentSchema } from "@sigo/documents/contract";
 import { createWorkspaceHttpClient } from "@sigo/workspaces/client";
-import { GET_DOCUMENT_QUERY, workspaceDocumentSchema } from "@sigo/workspaces/contract";
 import { workspacesQueryKeys } from "@sigo/workspaces/headless";
 import { useQuery } from "@tanstack/react-query";
 

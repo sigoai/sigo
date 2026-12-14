@@ -6,8 +6,8 @@ import { expect, test, type Page } from "@playwright/test";
 import { createTestAccount, type TestAccount } from "../../apps/server/test/accounts.ts";
 import type { TestService } from "../../apps/server/test/service.ts";
 import { addWorkspaceMember } from "../../apps/server/test/workspaces.ts";
+import { CREATE_DOCUMENT_MUTATION } from "../../contexts/documents/src/contract.ts";
 import {
-  CREATE_DOCUMENT_MUTATION,
   CREATE_PROJECT_MUTATION,
   workspaceSyncRpcBasePath,
 } from "../../contexts/workspaces/src/contract.ts";

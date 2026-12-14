@@ -1,4 +1,10 @@
 import type { SqliteExecutor } from "@sigo/sqlite-store";
+import {
+  readActiveProject,
+  WorkspaceStoreError,
+  type WorkspaceContentModule,
+  type WorkspaceMutationContext,
+} from "@sigo/workspaces/server";
 import { z } from "zod";
 
 import {
@@ -14,12 +20,6 @@ import {
   workspaceDocumentSchema,
   type WorkspaceDocument,
 } from "../document-contract.ts";
-import { readActiveProject } from "./workspace-projects.ts";
-import {
-  WorkspaceStoreError,
-  type WorkspaceContentModule,
-  type WorkspaceMutationContext,
-} from "./workspace-store-kernel.ts";
 
 const documentListColumns = `id, title, parent_id AS parentId, project_id AS projectId,
   created_at AS createdAt, updated_at AS updatedAt`;
