@@ -12,8 +12,8 @@ import { decideOperationApproval, markInboxEntry } from "../environment-api.ts";
 import { relayConnectionFor } from "../environment/relay.ts";
 import type { TerminalPlace } from "../terminal-link.ts";
 import type { AccountInboxFeed, ComputerInbox } from "./account-inbox-feed.ts";
+import { inboxPlaceOf } from "./inbox-place.ts";
 import type { InlineQuickReply } from "./inbox-screen.tsx";
-import { inboxEntryForReference, inboxFallbackForReference, terminalPlace } from "./inbox-view.ts";
 import type { useVerification } from "./use-inbox-verification.ts";
 
 export function useInboxActions({
@@ -76,25 +76,8 @@ export function useInboxActions({
     });
   }
 
-  /** Terminal subtitle uses only actual folder basename and computer name; if cwd is missing, the header falls back to address · core. */
   function placeOf(entry: InboxEntry) {
-    const computer = inboxes.find(
-      ({ computer: candidate }) => candidate.id === entry.reference.environmentId,
-    )?.computer;
-    return terminalPlace(entry, computer?.name);
-  }
-
-  /** After verification returns only a terminal reference, look up the Inbox entry to restore title and cwd; fall back to address if not found. */
-  function openVerified(reference: TerminalReference) {
-    const snapshot = feed.snapshot();
-    const status = snapshot.find(({ computer }) => computer.id === reference.environmentId);
-    // Before initial subscription settles, standalone verification may still open the terminal; if known offline, refused, or failed, stay in Inbox.
-    if (status && (!status.computer.online || status.refused || status.failure)) return;
-    const entry = inboxEntryForReference(snapshot, reference);
-    if (entry) return openTerminal(entry.reference, entry.title, placeOf(entry));
-    const fallback = inboxFallbackForReference(snapshot, reference);
-    if (fallback) return openTerminal(fallback.reference, fallback.title);
-    openTerminal(reference);
+    return inboxPlaceOf(entry, inboxes);
   }
 
   function open(entry: InboxEntry) {
@@ -145,7 +128,6 @@ export function useInboxActions({
     decide,
     mark,
     placeOf,
-    openVerified,
     open,
     openDirect,
     quickReply,

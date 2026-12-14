@@ -9,7 +9,7 @@ import { useState } from "react";
 
 import type { TerminalPlace } from "../terminal-link.ts";
 import type { AccountInboxFeed, ComputerInbox } from "./account-inbox-feed.ts";
-import { inboxEntryForReference, inboxFallbackForReference, terminalPlace } from "./inbox-view.ts";
+import { inboxPlaceOf, openInboxVerified } from "./inbox-place.ts";
 import { useVerification, type InboxVerification } from "./use-inbox-verification.ts";
 
 export function useInboxVerificationState({
@@ -37,23 +37,12 @@ export function useInboxVerificationState({
   );
 
   function placeOf(entry: InboxEntry) {
-    const computer = inboxes.find(
-      ({ computer: candidate }) => candidate.id === entry.reference.environmentId,
-    )?.computer;
-    return terminalPlace(entry, computer?.name);
+    return inboxPlaceOf(entry, inboxes);
   }
 
   /** After verification returns only a terminal reference, restore title and cwd; fall back to address. */
   function openVerified(reference: TerminalReference) {
-    const snapshot = feed.snapshot();
-    const status = snapshot.find(({ computer }) => computer.id === reference.environmentId);
-    // Before initial subscription settles, standalone verification may still open the terminal; if known offline, refused, or failed, stay in Inbox.
-    if (status && (!status.computer.online || status.refused || status.failure)) return;
-    const entry = inboxEntryForReference(snapshot, reference);
-    if (entry) return openTerminal(entry.reference, entry.title, placeOf(entry));
-    const fallback = inboxFallbackForReference(snapshot, reference);
-    if (fallback) return openTerminal(fallback.reference, fallback.title);
-    openTerminal(reference);
+    openInboxVerified({ feed, reference, placeOf, openTerminal });
   }
 
   const verification = useVerification(

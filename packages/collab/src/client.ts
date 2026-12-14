@@ -34,6 +34,7 @@ import {
 
 export type {
   CollabAwarenessUser,
+  CollabCaretProvider,
   CollabConnectWebSocket,
   CollabConnectionStatus,
   CollabCursorSelection,
