@@ -1,9 +1,4 @@
-import {
-  type DeviceProof,
-  proofSchema,
-  trustedDevicesSchema,
-  type TrustedDevices,
-} from "@sigo/access/contract";
+import { trustedDevicesSchema, type TrustedDevices } from "@sigo/access/contract";
 import {
   environmentLinkGenerationSchema,
   environmentRenameSchema,
@@ -124,15 +119,6 @@ export const remoteComputerCommandSchema: z.ZodType<RemoteComputerCommand> = z.d
     remoteComputerUnlinkAction.extend(remoteComputerRoutingSchema.shape),
   ],
 );
-
-interface RemoteRuntimeUpdateRequest extends DeviceProof {
-  admission: 1;
-  generation: string;
-  source: { id: string; generation: string };
-}
-
-export const remoteRuntimeUpdateRequestSchema: z.ZodType<RemoteRuntimeUpdateRequest> =
-  proofSchema.extend(channelRuntimeUpdate.shape);
 
 export type RemoteComputerError =
   | "account_mismatch"

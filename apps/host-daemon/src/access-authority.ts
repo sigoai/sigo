@@ -1,22 +1,13 @@
-import type { DeviceProof } from "@sigo/access/contract";
 import type { Access } from "@sigo/access/server";
 import type { PushRegistrationForGatewayInput } from "@sigo/notifications/contract";
 
 type SessionQueries = Pick<
   Access,
-  | "hasSession"
-  | "mayControlTerminals"
-  | "sessionDeviceName"
-  | "trustedDeviceIds"
-  | "watchAccessSession"
-  | "channelDeviceName"
-  | "channelDeviceTrust"
+  "trustedDeviceIds" | "watchAccessSession" | "channelDeviceName" | "channelDeviceTrust"
 >;
 
 type AuthorityMethods = Pick<
   Access,
-  | "issueChallenge"
-  | "redeemGrant"
   | "redeemChannelGrant"
   | "redeemChannelTicket"
   | "decideChannelApproval"
@@ -25,27 +16,18 @@ type AuthorityMethods = Pick<
   | "confirmChannelDevice"
   | "revokeChannelDevice"
   | "issueTicket"
-  | "redeemTicket"
   | "ticketStatus"
   | "cancelTicket"
   | "approvalStatus"
-  | "changePolicy"
   | "setLocalPolicy"
-  | "decideApproval"
   | "approveLocal"
   | "denyLocal"
-  | "connect"
-  | "authorizeSession"
-  | "authorizeNotificationDevice"
-  | "trustedDevices"
-  | "confirmDevice"
-  | "revokeDevice"
   | "ownerDevices"
   | "runOwnerDeviceCommand"
   | "confirmLocalDevice"
   | "revokeKnownLocalDevice"
   | "restoreLocalDevice"
-  | "disconnect"
+  | "clearApprovalReceipt"
 >;
 
 export type MaybeAsync<T> = T | Promise<T>;
@@ -63,11 +45,6 @@ export type AccessAuthority = SessionQueries & AccessOperations;
 export interface PushRegistrationAuthority {
   registerChannelPush(
     deviceId: string,
-    registration: PushRegistrationForGatewayInput,
-  ): MaybeAsync<boolean>;
-  registerPush(
-    session: string,
-    proof: DeviceProof,
     registration: PushRegistrationForGatewayInput,
   ): MaybeAsync<boolean>;
 }

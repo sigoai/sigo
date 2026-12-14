@@ -30,6 +30,8 @@ Before supervisor replacement, allow the Workspace outbox to settle and take a c
 
 ## Rehearsal entry point
 
+Run the legacy case in the archived coexistence checkout at `ede2ad0f` with that revision's built API, Relay and packed self-host Workers. The hard-cut Worker returns 404 for the retired upgrade routes.
+
 Use Linux arm64 for the original 0.1.9 package and an arm64 candidate. Verify both executables against their signed manifests before launch. Obtain the candidate and signed single-target envelope through an authorized private signing process. A production tag or release dispatch for the rehearsal would invoke the production publish workflow.
 
 Prepare the disposable Linux guest with Node, pnpm, a dependency-installed checkout, built API and Relay Workers, and the pinned isolated `hc` executable. During the rehearsal, disable guest egress and map `updates.sigo.sh` to guest loopback. Use a guest-only TLS certificate for that hostname and its CA in a directory containing `server.pem`, `server.key`, and `ca.pem`. Keep TLS and release signature verification enabled. The runner rejects a host resolution outside loopback and stages only the provided files.

@@ -1,12 +1,11 @@
-import { generateKeyPairSync, sign, type KeyObject } from "node:crypto";
+import { generateKeyPairSync } from "node:crypto";
 import { once } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { proofMessage, type DeviceProof, type ProofPurpose } from "@sigo/access/contract";
-import { Access, SESSION_LIFETIME_SECONDS } from "@sigo/access/server";
+import { Access } from "@sigo/access/server";
 import { CoreSessions, type CoreSession } from "@sigo/environment/server";
 import { encodeFrame, FRAME_KIND } from "@sigo/hc-rpc";
 import {
@@ -25,7 +24,7 @@ import {
 import { TerminalControl } from "@sigo/terminals/server";
 import { afterEach, expect, test, vi } from "vitest";
 
-import { deviceAccess } from "../src/device-api.ts";
+import { channelAccess } from "../src/device-api.ts";
 import { TerminalDataChannels } from "../src/terminal-data-channel.ts";
 import type { OpenImageLanding } from "../src/terminal-data-images.ts";
 import { TERMINAL_RECORDS_STREAM_ROUTE } from "../src/terminal-records-socket.ts";
@@ -1084,74 +1083,55 @@ test("本机主人会话失效：通道以 session_ended 结束", async () => {
 
 // ---- Trusted device: real Access ----
 
-function signedProof(
-  purpose: ProofPurpose,
-  challenge: string,
-  key: { privateKey: KeyObject; publicKey: KeyObject },
-): DeviceProof {
-  const jwk = key.publicKey.export({ format: "jwk" });
-  const signature = sign("sha256", Buffer.from(proofMessage(purpose, challenge)), {
-    key: key.privateKey,
-    dsaEncoding: "ieee-p1363",
-  });
-  return {
-    challenge,
-    key: { kty: "EC", crv: "P-256", x: String(jwk.x), y: String(jwk.y) },
-    signature: signature.toString("base64url"),
-  };
-}
-
-/** A Trusted device joined via ticket on real Access: returns session and device key. */
+/** A Trusted device joined via a ticket redeemed on an authenticated channel. */
 async function trustedDevice() {
   const root = mkdtempSync(join(tmpdir(), "sigo-data-channel-"));
   roots.push(root);
   const access = new Access(root);
   const key = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  const rawKey = key.publicKey.export({ format: "der", type: "spki" }).subarray(-65);
   const { ticket } = access.issueTicket();
-  const challenge = access.issueChallenge("ticket");
-  if (!challenge) throw new Error("拿不到挑战。");
-  const redeemed = access.redeemTicket({ ...signedProof("ticket", challenge, key), ticket });
-  if (typeof redeemed === "string") throw new Error(`ticket 兑换失败：${redeemed}`);
+  expect(access.redeemChannelTicket({ ticket }, rawKey)).toBe("trusted");
   const deviceId = access.listDevices()[0]?.id;
-  if (!deviceId) throw new Error("没有受信设备。");
-  /** Present an `observe` proof for this device's session. */
-  const observeProof = () => {
-    const issued = access.issueChallenge("observe", redeemed.session);
-    if (!issued) throw new Error("拿不到挑战。");
-    return signedProof("observe", issued, key);
+  if (!deviceId) throw new Error("Missing Trusted device.");
+  const lifetime = new AbortController();
+  const unwatch = access.watchAccessSession({ deviceId }, lifetime);
+  const workbench = channelAccess(
+    {
+      kind: "channel",
+      scope: "fixture-channel",
+      deviceId,
+      publicKey: rawKey.toString("base64url"),
+      lifetime: lifetime.signal,
+      active: () => !lifetime.signal.aborted && access.channelDeviceTrust(deviceId) === "trusted",
+      deviceName: () => access.channelDeviceName(deviceId),
+      redeemGrant: () => Promise.resolve("invalid_grant"),
+      redeemTicket: () => Promise.resolve("invalid_ticket"),
+      approvalStatus: () => Promise.resolve({ state: "expired" }),
+      cancelPendingApproval: () => Promise.resolve(false),
+      disconnect: () => lifetime.abort(),
+    },
+    { watchCore: () => () => undefined },
+  );
+  return {
+    access,
+    deviceId,
+    root,
+    workbench,
+    disconnect: () => lifetime.abort(),
+    close() {
+      unwatch();
+      access.close();
+    },
   };
-  return { access, root, session: redeemed.session, deviceId, observeProof };
 }
 
-function deviceWorkbenchAccess(access: Access, session: string | undefined) {
-  return deviceAccess({
-    options: { access, watchCore: () => () => undefined },
-    session,
-  });
-}
-
-test("受信设备出示 observe 证明才能打开；撤权时已开通道立即以 access_revoked 结束", async () => {
+test("a Trusted device's Secure channel opens records and revocation ends the channel", async () => {
   const { channels, released } = fakeCore({ t1: [Uint8Array.of(0x41)] });
   const device = await trustedDevice();
   try {
-    const workbench = deviceWorkbenchAccess(device.access, device.session);
-    // Missing proof, wrong proof, or missing session: none can open.
-    expect(await channels.authorize(workbench, undefined)).toBe("invalid_request");
-    const other = generateKeyPairSync("ec", { namedCurve: "P-256" });
-    const forged = signedProof(
-      "observe",
-      device.access.issueChallenge("observe", device.session) ?? "",
-      other,
-    );
-    expect(await channels.authorize(workbench, forged)).toBe("invalid_proof");
-    expect(
-      await channels.authorize(
-        deviceWorkbenchAccess(device.access, undefined),
-        device.observeProof(),
-      ),
-    ).toBe("session_required");
-
-    expect(await channels.authorize(workbench, device.observeProof())).toBeUndefined();
+    const { workbench } = device;
+    expect(await channels.authorize(workbench, undefined)).toBeUndefined();
     const client = peer();
     const channel = channels.open(workbench, client.transport);
     send(channel, { kind: "mount", mountId: 1, visible: true, reference: reference("t1") });
@@ -1161,10 +1141,10 @@ test("受信设备出示 observe 证明才能打开；撤权时已开通道立�
     expect(client.ended).toEqual(["access_revoked"]);
     expect(client.records.at(-1)).toEqual({ kind: "end", reason: "access_revoked" });
     await expect.poll(() => released).toEqual(["t1"]);
-    // After revocation, presenting a proof with the same session still cannot open.
+    // A revoked channel can no longer open records.
     expect(await channels.authorize(workbench, undefined)).toBe("session_required");
   } finally {
-    device.access.close();
+    device.close();
   }
 });
 
@@ -1177,8 +1157,8 @@ test("另一个进程（sigo devices revoke）撤销设备：已开通道靠文�
   // Wait on the close event after revoke rather than expect.poll (poll advances timers under fake clocks, which would let polling pass).
   vi.useFakeTimers({ toFake: ["setTimeout", "setInterval"] });
   try {
-    const workbench = deviceWorkbenchAccess(device.access, device.session);
-    expect(await channels.authorize(workbench, device.observeProof())).toBeUndefined();
+    const { workbench } = device;
+    expect(await channels.authorize(workbench, undefined)).toBeUndefined();
     const client = peer();
     const channel = channels.open(workbench, client.transport);
     send(channel, { kind: "mount", mountId: 1, visible: true, reference: reference("t1") });
@@ -1190,32 +1170,21 @@ test("另一个进程（sigo devices revoke）撤销设备：已开通道靠文�
   } finally {
     vi.useRealTimers();
     cli.close();
-    device.access.close();
+    device.close();
   }
 });
 
-test("an expired session ends the channel without revoking the device", async () => {
-  vi.useFakeTimers({
-    toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"],
-  });
+test("closing a Secure channel ends its records session while preserving device trust", async () => {
+  const { channels } = fakeCore({ t1: [] });
+  const device = await trustedDevice();
   try {
-    const { channels } = fakeCore({ t1: [] });
-    const device = await trustedDevice();
-    try {
-      // Channel opens half a second after session issuance: per-second polling would fire half a second after expiry.
-      vi.advanceTimersByTime(500);
-      const workbench = deviceWorkbenchAccess(device.access, device.session);
-      const client = peer();
-      channels.open(workbench, client.transport);
-      vi.advanceTimersByTime(SESSION_LIFETIME_SECONDS * 1000 - 501);
-      expect(client.ended).toEqual([]);
-      vi.advanceTimersByTime(2);
-      expect(client.ended).toEqual(["session_ended"]);
-    } finally {
-      device.access.close();
-    }
+    const client = peer();
+    channels.open(device.workbench, client.transport);
+    device.disconnect();
+    expect(client.ended).toEqual(["session_ended"]);
+    expect(device.access.channelDeviceTrust(device.deviceId)).toBe("trusted");
   } finally {
-    vi.useRealTimers();
+    device.close();
   }
 });
 
@@ -1376,7 +1345,6 @@ test("terminal data channel registers its path, subprotocol, content type, and l
     protocol: TERMINAL_RECORDS_PROTOCOL,
     contentType: TERMINAL_RECORDS_CONTENT_TYPE,
     maxMessageBytes: MAX_TERMINAL_RECORDS_MESSAGE_BYTES,
-    unavailableError: "records_unavailable",
   });
 });
 

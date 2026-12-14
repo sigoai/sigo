@@ -8,6 +8,7 @@ import {
   type ControlRecord,
 } from "../../contexts/terminals/src/contract.ts";
 import { captureScreen, layoutRpc, startCore } from "./core-fixture.ts";
+import type { TestEnvironmentChannel } from "./environment-client.ts";
 import {
   createDevice,
   environmentRequest,
@@ -175,7 +176,7 @@ async function readScreenKeysForPane(
 async function observeRelayTerminal(
   target: EnvironmentTarget,
   device: TestDevice,
-  session: string,
+  session: TestEnvironmentChannel,
   coreId: string,
   address: string,
 ) {

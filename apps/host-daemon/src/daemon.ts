@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { dirname, join } from "node:path";
@@ -11,13 +11,7 @@ import {
   type OwnerDeviceCommand,
   type OwnerDeviceResult,
 } from "@sigo/access/contract";
-import {
-  Access,
-  accessSessionCookie,
-  localWorkbenchUrl,
-  LocalOwnerAuth,
-  ServiceDiscovery,
-} from "@sigo/access/server";
+import { Access, localWorkbenchUrl, LocalOwnerAuth, ServiceDiscovery } from "@sigo/access/server";
 import {
   previewProxyRequestSchema,
   RELAY_PREVIEW_REQUEST,
@@ -89,7 +83,7 @@ import { createAccessSupervisor } from "./access-supervisor.ts";
 import { AccountLinker } from "./account-link.ts";
 import { classifyNativeCaller } from "./agent-context.ts";
 import { createAgentLimitsReader } from "./agent-limits.ts";
-import { ownerAccess, type ChannelCaller } from "./api-context.ts";
+import { ownerAccess, type ChannelCaller, type OwnerCaller } from "./api-context.ts";
 import { deferredBotPushSource } from "./bot-push-alerts.ts";
 import { botRuntimeRoute } from "./bot-runtime-routes.ts";
 import { createBotRuntime, signEnvironmentMessage, type BotRuntime } from "./bot-runtime.ts";
@@ -151,14 +145,7 @@ import { acquireInstanceLock, type InstanceLock } from "./instance-lock.ts";
 import { LayoutWatchHub } from "./layout-watch.ts";
 import { createLivePreviewBroker, type LivePreviewBroker } from "./live-preview.ts";
 import { createLocalChannelAcceptor, loopbackCarrier } from "./local-secure-channel.ts";
-import {
-  API_HEADERS,
-  isTunnelRequest,
-  loopbackRefusal,
-  pageHeaders,
-  readPageOrigins,
-  TUNNEL_HEADER,
-} from "./loopback.ts";
+import { API_HEADERS, loopbackRefusal, pageHeaders, readPageOrigins } from "./loopback.ts";
 import { findBotsUsingSubscription } from "./model-access-runtime.ts";
 import type { NativeCaller } from "./native-caller.ts";
 import { approvalRequestNotice, newDeviceNotice, unlinkedNotice } from "./notices.ts";
@@ -166,14 +153,13 @@ import { OperationApprovals } from "./operation-approvals.ts";
 import { serveProtocolHello } from "./protocol-http.ts";
 import { startProtocolSocket } from "./protocol-socket.ts";
 import { createRelaySupervisor } from "./relay-supervisor.ts";
-import { checkRemoteComputerLink, encodeComputerKey } from "./remote-computer-access.ts";
+import { checkRemoteComputerLink } from "./remote-computer-access.ts";
 import type { RemoteComputerCommand, RemoteComputerResult } from "./remote-computer-contract.ts";
 import {
   channelRuntimeUpdateSchema,
   CLI_COMPUTER_STATUS_PATH,
   REMOTE_RUNTIME_UPDATE_FEATURE,
   REMOTE_RUNTIME_UPDATE_PATH,
-  remoteRuntimeUpdateRequestSchema,
 } from "./remote-computer-contract.ts";
 import { createRemoteComputers } from "./remote-computer.ts";
 import { type HostDaemonRoutinesTestOptions } from "./routines-runtime.ts";
@@ -228,7 +214,7 @@ export interface HostDaemonOptions {
    * connection in order: HC_SOCKET -> saved selection in state directory -> local scan, matching the desktop workbench.
    */
   coreSockets?: readonly string[];
-  /** Local loopback listening port (Local workbench page, APIs, and Relay tunnel); 0 lets the OS assign one. Binds to 127.0.0.1 only. */
+  /** Local loopback listening port (Local workbench page and APIs); 0 lets the OS assign one. Binds to 127.0.0.1 only. */
   port: number;
   /** Foreground diagnostics, including listener readiness and local device notices. */
   log?: (message: string) => void;
@@ -795,9 +781,6 @@ async function runHostDaemon(
       config: workerConfig,
       activation: () => ({
         service: serviceOrigin()?.origin,
-        port,
-        tunnelKey,
-        streamRoutes,
       }),
       log,
       onReady: onRelayReady,
@@ -1001,9 +984,8 @@ async function runHostDaemon(
     }
   }
   let origin = new URL(`http://127.0.0.1:${options.port}`);
-  // Local owner (ADR-0014): current round's credential is written to the state directory after listen starts; Relay tunnel requests are identified by the in-memory tunnel key.
+  // Local owner (ADR-0014): current round's credential is written to the state directory after listen starts.
   const localOwner = new LocalOwnerAuth(stateDirectory, options.localSecret);
-  const tunnelKey = randomBytes(32).toString("base64url");
   const pageOrigins = readPageOrigins(options.pageOrigins);
   const assetsDirectory =
     options.webAssets ?? dirname(fileURLToPath(import.meta.resolve("@sigo/web/assets")));
@@ -1021,8 +1003,8 @@ async function runHostDaemon(
     onLinked: () => refreshRelay(),
   });
 
-  /** Local direct (non-Relay-tunnel) API caller: accepts only this instance's Local owner cookie. */
-  function localCaller(request: IncomingMessage): ApiCaller | undefined {
+  /** Local direct API caller: accepts only this instance's Local owner cookie. */
+  function localCaller(request: IncomingMessage): OwnerCaller | undefined {
     return localOwnerCaller(request.headers.cookie);
   }
 
@@ -1053,37 +1035,25 @@ async function runHostDaemon(
   async function serveRemoteUpdate(
     request: ApiRequest,
     response: ApiResponse,
-    channel?: ChannelCaller,
+    channel: ChannelCaller,
   ) {
     if (request.method !== "POST") return reject(response, 405, "method_not_allowed");
-    const session = channel ? undefined : accessSessionCookie(origin).read(request.headers.cookie);
-    const active = () =>
-      channel ? channel.active() : Boolean(session && access.hasSession(session));
-    if (!active()) return reject(response, 401, "session_required");
-    const body = await readJson(request, 4096);
-    const legacy = channel ? undefined : remoteRuntimeUpdateRequestSchema.safeParse(body);
-    const parsed = legacy ?? channelRuntimeUpdateSchema.safeParse(body);
+    if (!channel.active()) return reject(response, 401, "session_required");
+    const parsed = channelRuntimeUpdateSchema.safeParse(await readJson(request, 4096));
     if (!parsed.success) return reject(response, 400, "invalid_request");
-    let publicKey = channel?.publicKey;
-    if (session && legacy?.success) {
-      if (!(await access.authorizeSession("runtime-update", session, legacy.data)))
-        return reject(response, 403, "invalid_proof");
-      publicKey = encodeComputerKey(legacy.data.key);
-    }
-    if (!publicKey) return reject(response, 403, "invalid_proof");
     if (!options.allowRemoteWrites) return reject(response, 403, "remote_write_disabled");
     const update = options.updateRuntime;
     if (!update) return reject(response, 404, "update_unavailable");
-    const signal = channel?.lifetime ?? shutdown.signal;
+    const signal = channel.lifetime;
     const currentLink = await checkRemoteComputerLink(
       { stateDirectory, environmentId, environmentKey: identity.publicKey },
       parsed.data,
-      publicKey,
+      channel.publicKey,
       signal,
     );
     if (response.destroyed || signal.aborted) return;
     if (!currentLink?.()) return reject(response, 409, "link_changed");
-    if (!active()) return reject(response, 401, "session_required");
+    if (!channel.active()) return reject(response, 401, "session_required");
     if (!updateInFlight) {
       updateInFlight = Promise.resolve()
         .then(update)
@@ -1134,13 +1104,12 @@ async function runHostDaemon(
     }
     for (const [name, value] of Object.entries(API_HEADERS)) response.setHeader(name, value);
     if (refusal) return refuse(response, 403, refusal);
-    let caller: ApiCaller | undefined;
-    if (isTunnelRequest(request.headers[TUNNEL_HEADER], tunnelKey)) caller = { kind: "device" };
-    else if (path === "/api/local/session") {
+    if (path === "/api/local/session") {
       track(handleLocalSession(request, response, localOwner), response);
       return;
-    } else caller = localCaller(request);
-    // Local direct request without a valid Local owner cookie: always 403. Trusted devices arrive via Relay tunnel only.
+    }
+    const caller = localCaller(request);
+    // Direct API calls require the Local owner cookie.
     if (!caller) {
       request.resume();
       return refuse(response, 403, "local_owner_required");
@@ -1186,32 +1155,28 @@ async function runHostDaemon(
         stateDirectory,
         environmentId,
         environmentKey: identity.publicKey,
-        access,
         allowWrites: options.allowRemoteWrites === true,
-        shutdown: shutdown.signal,
       };
       if (path === CLI_TERMINAL_WRITE_PATH)
         return serveCliTerminalWriteTarget(
           request,
           response,
-          origin,
           {
             ...target,
             serve: serveTerminalWrite,
           },
-          channel,
+          caller,
         );
-      if (path === REMOTE_RUNTIME_UPDATE_PATH) return serveRemoteUpdate(request, response, channel);
+      if (path === REMOTE_RUNTIME_UPDATE_PATH) return serveRemoteUpdate(request, response, caller);
       return serveCliAgentTarget(
         request,
         response,
-        origin,
         {
           ...target,
           serve: serveAgent,
           recordReplied: (device, answered) => notifications.recordReplied(device, answered),
         },
-        channel,
+        caller,
       );
     }
     const workerRoute = runtimeSupervisor && botRuntimeRoute(path);
@@ -1227,18 +1192,6 @@ async function runHostDaemon(
     return handleApi(request, response, caller, {
       access,
       notifications,
-      registerPush(session, proof, registration) {
-        if (accessSupervisor) return accessSupervisor.registerPush(session, proof, registration);
-        if (!localAccess) throw new AccessUnavailable();
-        const registered = localAccess.registerNotificationDevice(
-          session,
-          proof,
-          (database, device) =>
-            writePushRegistration(database, "notifications", device, registration, !directExpo),
-        );
-        if (registered) notifications.sync();
-        return registered;
-      },
       registerChannelPush(deviceId, registration) {
         if (accessSupervisor) return accessSupervisor.registerChannelPush(deviceId, registration);
         if (!localAccess) throw new AccessUnavailable();
@@ -1331,7 +1284,6 @@ async function runHostDaemon(
     upgrade: (path, stream, caller) =>
       trackChannel(handleChannelUpgrade(path, stream, caller, streamChannels, { watchCore })),
   });
-  const streamRoutes = streamChannels.map(({ route }) => route);
   const server = createServer({ requestTimeout: 10_000, headersTimeout: 5_000 }, serve);
   const streamRefusal = (upgrade: IncomingMessage) =>
     loopbackRefusal(
@@ -1349,8 +1301,7 @@ async function runHostDaemon(
       const refusal = streamRefusal(request);
       if (refusal) return refuseUpgrade(socket, 403, refusal);
       const caller = localOwnerCaller(request.headers.cookie);
-      if (!caller || isTunnelRequest(request.headers[TUNNEL_HEADER], tunnelKey))
-        return refuseUpgrade(socket, 403, "local_owner_required");
+      if (!caller) return refuseUpgrade(socket, 403, "local_owner_required");
       if (!offeredProtocols(request).includes(LOCAL_CHANNEL_PROTOCOL))
         return refuseUpgrade(socket, 426, "stream_protocol_mismatch");
       acceptWebSocket(
@@ -1368,13 +1319,10 @@ async function runHostDaemon(
       return;
     }
     void handleStreamUpgrade(request, socket, head, streamChannels, {
-      api: { access, watchCore, origin },
+      api: { watchCore },
       delegate: streamsSupervisor?.forward,
       refusal: streamRefusal,
-      caller: (upgrade) =>
-        isTunnelRequest(upgrade.headers[TUNNEL_HEADER], tunnelKey)
-          ? { kind: "device" }
-          : localCaller(upgrade),
+      caller: localCaller,
     }).catch(() => socket.destroy());
   });
   function computeNextScheduledWakeAt(): number | null {
@@ -1576,8 +1524,6 @@ async function runHostDaemon(
         environmentId,
         identity,
         channelKeyPublication: { service, directory: stateDirectory },
-        local: { port, origin, tunnelKey },
-        streamRoutes,
         onReady(sendFrame, connected) {
           relayConnected = connected;
           onRelayReady(sendFrame);

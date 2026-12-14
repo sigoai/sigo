@@ -4,6 +4,8 @@ status: accepted
 
 # Accounts and Relay Replace Invite Codes
 
+> The per-request Relay transport and cookie Access session in item 4 were superseded by one authenticated Secure channel per device and Environment. Account and Environment trust remain separate. See [ADR-0066](./0066-one-secure-channel-per-device-and-environment.md).
+
 > The parts of item 8 covering "removing Companion's local Web UI" and "Desktop's direct local core discovery path" were superseded by [ADR-0014](./0014-one-environment-service-per-computer.md): Companion again serves the local workbench over loopback with a local credential (without restoring invite pairing), and Desktop views the local core through Companion as the local owner so it still works without signing in.
 
 > [ADR-0036](./0036-personal-workspace-entitlement-and-service-split.md) revises the official deployment in item 1 and moves credential issuance in item 4 to `apps/server`. It preserves the Environment trust boundary and the existing self-hosted access path during the split.

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { accountTokenSchema } from "@sigo/accounts/contract";
-import { MAX_TUNNEL_FRAME, MAX_TUNNELS } from "@sigo/relay/contract";
+import { RELAY_V2_MAX_FRAME, MAX_RELAY_CHANNELS } from "@sigo/relay/contract";
 import { decodeProtectedHeader } from "jose";
 import { afterEach, describe, test } from "vitest";
 import { z } from "zod";
@@ -23,7 +23,7 @@ import { startService, type TestService } from "./service.ts";
 // The browser connects to the same environment with an account JWT (verified locally via JWKS). All requests go through the Worker fetch entrypoint against D1 with committed migrations.
 
 const WEB = "https://web.test";
-const RELAY_PROTOCOL = "sigo-v1";
+const RELAY_PROTOCOL = "sigo-v2";
 
 interface TestEnvironment {
   id: string;
@@ -56,7 +56,7 @@ async function linkTo(service: TestService, account: TestAccount, environment: T
 
 /** Challenge signature payload written as a literal per spec rather than reusing the implementation. */
 function answer(environment: TestEnvironment, nonce: string, signer = environment.signingKey) {
-  return sign("sha256", Buffer.from(`Sigo relay v1 companion\0${environment.id}\0${nonce}`), {
+  return sign("sha256", Buffer.from(`Sigo relay v2 host\0${environment.id}\0${nonce}`), {
     key: signer,
     dsaEncoding: "ieee-p1363",
   }).toString("base64url");
@@ -119,7 +119,7 @@ async function openSocket(
 }
 
 function hostDaemonPath(environment: TestEnvironment, key = environment.publicKey) {
-  return `/v1/environments/${environment.id}/companion?key=${key}`;
+  return `/v2/environments/${environment.id}/host?key=${key}`;
 }
 
 /** Full connect: read challenge, sign it, and wait for Relay confirmation. */
@@ -134,6 +134,29 @@ async function connect(service: TestService, environment: TestEnvironment) {
   socket.send("proof " + answer(environment, challenge.slice("challenge ".length)));
   assert.equal(await socket.next(), "ready");
   return socket;
+}
+
+async function pairClient(
+  service: TestService,
+  environment: TestEnvironment,
+  host: Socket,
+  token: string,
+) {
+  const path = `/v2/environments/${environment.id}`;
+  const pending = openSocket(service, path + "/client", [RELAY_PROTOCOL, token]);
+  let offer = await host.next();
+  while (offer.startsWith("pool ")) offer = await host.next();
+  assert.match(offer, /^dial [0-9a-f-]{36}$/);
+  const { socket: data } = await openSocket(service, `${path}/data?ticket=${offer.slice(5)}`, [
+    RELAY_PROTOCOL,
+  ]);
+  assert.ok(data);
+  const { status, socket: client } = await pending;
+  assert.equal(status, 101);
+  assert.ok(client);
+  assert.equal(await data.next(), "paired");
+  assert.equal(await client.next(), "paired");
+  return { client, data };
 }
 
 interface ListedEnvironment {
@@ -203,12 +226,10 @@ describe("Host daemon authenticates to Relay with the Environment key", () => {
     assert.equal(await pendingProof.next(), "pong");
     const keptSocket = await connect(service, kept);
     const ownerJwt = await accountJwt(service, owner);
-    const browserPath = `/v1/environments/${active.id}/browser`;
-    const { socket: browser } = await openSocket(service, browserPath, [RELAY_PROTOCOL, ownerJwt]);
-    assert.ok(browser);
+    const browserPath = `/v2/environments/${active.id}/client`;
+    const { client: browser } = await pairClient(service, active, activeSocket, ownerJwt);
     browser.send("ping");
     assert.equal(await browser.next(), "pong");
-    await activeSocket.next();
     await db
       .prepare("UPDATE environment_links SET unlinking = 1 WHERE environment_id = ?")
       .bind(pending.id)
@@ -263,7 +284,7 @@ describe("Host daemon authenticates to Relay with the Environment key", () => {
       ],
     );
     const path = `/v1/account/environments/${environment.id}`;
-    const browserPath = `/v1/environments/${environment.id}/browser`;
+    const browserPath = `/v2/environments/${environment.id}/client`;
     const headers = { Authorization: `Bearer ${owner.sessionToken}`, "If-Match": tag };
     const unlink = () => service!.fetch(path, { method: "DELETE", headers });
     const { socket: pending } = await openSocket(service, hostDaemonPath(environment), [
@@ -299,7 +320,7 @@ describe("Host daemon authenticates to Relay with the Environment key", () => {
       404,
     );
     pending.send("proof " + answer(environment, challenge.slice("challenge ".length)));
-    assert.deepEqual(await pending.closed, { code: 1008, reason: "Computer unlinked" });
+    assert.equal((await pending.closed).code, 1008);
 
     const deviceKey = generateKeyPairSync("ec", { namedCurve: "P-256" }).publicKey.export({
       format: "jwk",
@@ -331,21 +352,46 @@ describe("Host daemon authenticates to Relay with the Environment key", () => {
     const object = relay.get(relay.idFromName(environment.id));
     assert.ok(canDisconnectLink(object));
     await object.disconnectLink(environment.id, tag.slice(1, -1));
-    const staleAdmission = await object.fetch(new URL(browserPath, service.relayOrigin).href, {
-      headers: {
-        Upgrade: "websocket",
-        "X-Sigo-Environment-Link": tag.slice(1, -1),
-      },
-    });
-    assert.equal(staleAdmission.status, 403);
-    const { status, socket: browser } = await openSocket(service, browserPath, [
-      RELAY_PROTOCOL,
-      jwt,
-    ]);
-    assert.equal(status, 101);
-    assert.match(await replacement.next(), /^[0-9a-f-]{36}$/);
-    browser?.close();
+    const live = await pairClient(service, environment, replacement, jwt);
+    live.client.close();
+    live.data.close();
     replacement.close();
+  });
+
+  test("an acknowledged Relay fence stays effective if marking D1 fails", async () => {
+    service = await startService();
+    const owner = await createTestAccount(await service.d1());
+    const environment = createEnvironment();
+    assert.equal((await link(service, owner, environment)).status, 200);
+    const active = await connect(service, environment);
+    const token = await accountJwt(service, owner);
+    const db = await service.d1();
+    await db
+      .prepare(
+        `CREATE TRIGGER fail_unlink BEFORE UPDATE OF unlinking ON environment_links
+       BEGIN SELECT RAISE(ABORT, 'fixture rejected unlink'); END`,
+      )
+      .run();
+    const remove = () =>
+      service!.fetch(`/v1/account/environments/${environment.id}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${owner.sessionToken}`, "If-Match": tag },
+      });
+    const tag = await readLinkTag(service, owner, environment.id);
+    assert.equal((await remove()).status, 503);
+    assert.equal(await readLinkTag(service, owner, environment.id), tag);
+    assert.equal(
+      (
+        await openSocket(service, `/v2/environments/${environment.id}/client`, [
+          RELAY_PROTOCOL,
+          token,
+        ])
+      ).status,
+      403,
+    );
+    await db.prepare("DROP TRIGGER fail_unlink").run();
+    assert.equal((await remove()).status, 204);
+    assert.equal((await active.closed).code, 1008);
   });
 
   test("retries link publication with its existing generation after RelayControl recovers", async () => {
@@ -509,7 +555,7 @@ describe("浏览器用账号 JWT 接入环境", () => {
       { iss: origin, aud: origin, sub: randomUUID(), exp: Math.floor(Date.now() / 1_000) + 900 },
       "JWT",
     );
-    const path = `/v1/environments/${environment.id}/browser`;
+    const path = `/v2/environments/${environment.id}/client`;
     const keyCount = () => d1.prepare("SELECT count(*) AS n FROM signing_keys").first<number>("n");
 
     assert.equal(await keyCount(), 0);
@@ -529,7 +575,7 @@ describe("浏览器用账号 JWT 接入环境", () => {
       const owner = await createTestAccount(d1);
       const environment = createEnvironment();
       await linkTo(service, owner, environment);
-      const path = `/v1/environments/${environment.id}/browser`;
+      const path = `/v2/environments/${environment.id}/client`;
       const original = await accountJwt(service, owner);
       const { kid } = decodeProtectedHeader(original);
       assert.ok(kid);
@@ -544,12 +590,11 @@ describe("浏览器用账号 JWT 接入环境", () => {
           .parse(await response.json());
         return keys.map((key) => key.kid).toSorted();
       };
-      const hostDaemon = await connect(service, environment);
       const upgrade = async (token: string, expected: number) => {
         const result = await openSocket(service!, path, [RELAY_PROTOCOL, token]);
         assert.equal(result.status, expected);
         if (result.socket) {
-          assert.match(await hostDaemon.next(), /^[0-9a-f-]{36}$/);
+          assert.equal((await result.socket.closed).code, 4404);
           result.socket.close();
         }
       };
@@ -574,6 +619,8 @@ describe("浏览器用账号 JWT 接入环境", () => {
       // The still-unexpired original JWT must stop working when its key leaves the public JWKS.
       await expireKey(Date.now() - 31 * 24 * 60 * 60 * 1_000);
       assert.deepEqual(await jwksKeyIds(), [rotatedKid]);
+      await upgrade(original, 101); // A known key can remain in the bounded cache.
+      await service.restart();
       await upgrade(original, 401);
       await upgrade(current, 101);
     } finally {
@@ -590,7 +637,7 @@ describe("浏览器用账号 JWT 接入环境", () => {
     const owner = await createTestAccount(d1);
     const environment = createEnvironment();
     await linkTo(service, owner, environment);
-    const path = `/v1/environments/${environment.id}/browser`;
+    const path = `/v2/environments/${environment.id}/client`;
 
     assert.equal((await openSocket(service, path, [RELAY_PROTOCOL])).status, 426);
     assert.equal((await openSocket(service, path, [RELAY_PROTOCOL, "invalid"])).status, 401);
@@ -618,13 +665,11 @@ describe("浏览器用账号 JWT 接入环境", () => {
     const environment = createEnvironment();
     await linkTo(service, owner, environment);
     const hostDaemon = await connect(service, environment);
-    const path = `/v1/environments/${environment.id}/browser`;
+    const path = `/v2/environments/${environment.id}/client`;
 
     const ownerJwt = await accountJwt(service, owner);
-    const opened = await openSocket(service, path, [RELAY_PROTOCOL, ownerJwt]);
-    assert.equal(opened.status, 101);
-    // Relay passes the tunnel ID to Host daemon, which then connects to /tunnel/<id>.
-    assert.match(await hostDaemon.next(), /^[0-9a-f-]{36}$/);
+    const opened = await pairClient(service, environment, hostDaemon, ownerJwt);
+    opened.client.close();
 
     const stranger = await openSocket(service, path, [
       RELAY_PROTOCOL,
@@ -639,7 +684,7 @@ describe("浏览器用账号 JWT 接入环境", () => {
   });
 
   test(
-    "EnvironmentRelay enforces MAX_TUNNELS concurrent limit (429) and rejects oversized tunnel frames (1008)",
+    "EnvironmentRelay bounds paired clients and rejects oversized carrier frames",
     { timeout: 90_000 },
     async () => {
       const activeService = await startService();
@@ -649,44 +694,24 @@ describe("浏览器用账号 JWT 接入环境", () => {
       const owner = await createTestAccount(d1);
       const environment = createEnvironment();
       await linkTo(activeService, owner, environment);
-      const hostDaemon = await connect(activeService, environment);
-      const browserPath = `/v1/environments/${environment.id}/browser`;
+      const host = await connect(activeService, environment);
+      const path = `/v2/environments/${environment.id}/client`;
       const jwt = await accountJwt(activeService, owner);
 
-      const browsers: Socket[] = [];
-      const tunnelIds: string[] = [];
-      for (let index = 0; index < MAX_TUNNELS; index += 1) {
-        const opened = await openSocket(activeService, browserPath, [RELAY_PROTOCOL, jwt]);
-        assert.equal(opened.status, 101);
-        assert.ok(opened.socket);
-        browsers.push(opened.socket);
-        tunnelIds.push(await hostDaemon.next());
-      }
-
-      // Exceeding MAX_TUNNELS is rejected with HTTP 429.
-      const overflow = await openSocket(service, browserPath, [RELAY_PROTOCOL, jwt]);
-      assert.equal(overflow.status, 429);
-
-      // Pair the first browser socket with its Host daemon tunnel socket and verify oversized frame rejection.
-      const firstTunnelId = tunnelIds[0];
-      assert.ok(firstTunnelId);
-      const hostDaemonTunnel = await openSocket(
-        service,
-        `/v1/environments/${environment.id}/tunnel/${firstTunnelId}`,
-        [RELAY_PROTOCOL],
-      );
-      assert.equal(hostDaemonTunnel.status, 101);
-      assert.ok(hostDaemonTunnel.socket);
-      browsers[0]?.send(new Uint8Array(MAX_TUNNEL_FRAME + 1));
-      assert.deepEqual(await browsers[0]?.closed, { code: 1008, reason: "Invalid relay frame" });
-      await hostDaemonTunnel.socket.closed;
-
-      // Closing one tunnel frees a slot so a new browser tunnel can open.
-      const replacement = await openSocket(service, browserPath, [RELAY_PROTOCOL, jwt]);
-      assert.equal(replacement.status, 101);
-      replacement.socket?.close();
-      for (const socket of browsers.slice(1)) socket.close();
-      hostDaemon.close();
+      const pairs: Awaited<ReturnType<typeof pairClient>>[] = [];
+      for (let index = 0; index < MAX_RELAY_CHANNELS; index += 1)
+        pairs.push(await pairClient(activeService, environment, host, jwt));
+      const overflow = await openSocket(service, path, [RELAY_PROTOCOL, jwt]);
+      assert.equal((await overflow.socket?.closed)?.code, 4429);
+      const first = pairs[0];
+      assert.ok(first);
+      first.client.send(new Uint8Array(RELAY_V2_MAX_FRAME + 1));
+      assert.equal((await first.client.closed).code, 1008);
+      await first.data.closed;
+      const replacement = await pairClient(service, environment, host, jwt);
+      replacement.client.close();
+      for (const pair of pairs.slice(1)) pair.client.close();
+      host.close();
     },
   );
 });

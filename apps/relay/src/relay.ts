@@ -4,23 +4,13 @@ import {
   MOBILE_APP_ORIGIN,
 } from "@sigo/accounts/contract";
 import { readEnvironmentPreviewPath } from "@sigo/cloud-environments/contract";
-import {
-  isAccountToken,
-  isEnvironmentKey,
-  RELAY_PROTOCOL,
-  RELAY_PROTOCOL_V2,
-} from "@sigo/relay/contract";
-import { findEnvironmentLinkState } from "@sigo/relay/server";
+import { isAccountToken, RELAY_PROTOCOL_V2 } from "@sigo/relay/contract";
 
 import { verifyAccountToken } from "./account-token.ts";
 import { openDatabase, type Database } from "./database.ts";
-import {
-  ENVIRONMENT_LINK_HEADER,
-  RELAY_ACCOUNT_HEADER,
-  type EnvironmentRelay,
-} from "./environment-relay.ts";
+import { RELAY_ACCOUNT_HEADER, type EnvironmentRelay } from "./environment-relay.ts";
 import { handleEnvironmentPreviewProxy } from "./preview-proxy.ts";
-import { matchRoute, type Route, type V2Route } from "./routes.ts";
+import { matchRoute, type Route } from "./routes.ts";
 
 export { EnvironmentRelay } from "./environment-relay.ts";
 export { createRelayControl } from "./relay-control.ts";
@@ -48,15 +38,9 @@ function webSocketProtocols(request: Request, protocol: string) {
   return protocols;
 }
 
-function withLinkGeneration(request: Request, generation: string) {
-  const headers = new Headers(request.headers);
-  headers.set(ENVIRONMENT_LINK_HEADER, generation);
-  return new Request(request, { headers });
-}
-
 async function admitBrowser(
   request: Request,
-  route: Route | V2Route,
+  route: Route,
   protocols: string[],
   env: RelayEnv,
   db: Database,
@@ -74,24 +58,12 @@ async function admitBrowser(
   const credential = protocols[1];
   if (!isAccountToken(credential) || !env.SIGO_SERVICE_ORIGIN)
     return new Response(null, { status: 401 });
-  const account = await verifyAccountToken(
-    db,
-    env.SIGO_SERVICE_ORIGIN,
-    credential,
-    route.role === "client" ? ctx : undefined,
-  );
+  const account = await verifyAccountToken(db, env.SIGO_SERVICE_ORIGIN, credential, ctx);
   if (!account) return new Response(null, { status: 401 });
-  if (route.role === "client") {
-    const headers = new Headers(request.headers);
-    headers.set(RELAY_ACCOUNT_HEADER, account);
-    return env.ENVIRONMENT_RELAY.getByName(route.id).fetch(
-      new Request(request, { headers, signal: request.signal }),
-    );
-  }
-  const link = await findEnvironmentLinkState(db, route.id);
-  if (link?.accountId !== account || link.unlinking) return new Response(null, { status: 403 });
+  const headers = new Headers(request.headers);
+  headers.set(RELAY_ACCOUNT_HEADER, account);
   return env.ENVIRONMENT_RELAY.getByName(route.id).fetch(
-    withLinkGeneration(request, link.generation),
+    new Request(request, { headers, signal: request.signal }),
   );
 }
 
@@ -116,24 +88,13 @@ async function route(request: Request, env: RelayEnv, ctx: ExecutionContext): Pr
   // Relay serves no Account or API route (ADR-0040); clients reach those on the API origin.
   const environmentRoute = matchRoute(url);
   if (!environmentRoute) return new Response(null, { status: 404 });
-  const v2 = url.pathname.startsWith("/v2/");
-  const protocols = webSocketProtocols(request, v2 ? RELAY_PROTOCOL_V2 : RELAY_PROTOCOL);
+  const protocols = webSocketProtocols(request, RELAY_PROTOCOL_V2);
   if (!protocols) return new Response(null, { status: 426 });
-  if (environmentRoute.role === "browser" || environmentRoute.role === "client") {
+  if (environmentRoute.role === "client") {
     return admitBrowser(request, environmentRoute, protocols, env, db, ctx);
   }
-
-  // Host daemon and the tunnels it opens carry no shared secret: Host daemon answers the challenge with its registered Environment key, and tunnel IDs are sent only to verified connections.
   if (protocols.length !== 1) return new Response(null, { status: 426 });
-  const relay = env.ENVIRONMENT_RELAY.getByName(environmentRoute.id);
-  if (v2 || environmentRoute.role === "tunnel") return relay.fetch(request);
-
-  const publicKey = url.searchParams.get("key");
-  if (!isEnvironmentKey(publicKey)) return new Response(null, { status: 400 });
-  const link = await findEnvironmentLinkState(db, environmentRoute.id);
-  if (!link || link.unlinking) return new Response(null, { status: 404 });
-  if (link.publicKey !== publicKey) return new Response(null, { status: 409 });
-  return relay.fetch(withLinkGeneration(request, link.generation));
+  return env.ENVIRONMENT_RELAY.getByName(environmentRoute.id).fetch(request);
 }
 
 /**

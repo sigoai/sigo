@@ -7,11 +7,13 @@ import { expect, test, type Page } from "@playwright/test";
 import { createTestAccount, type TestAccount } from "../../apps/server/test/accounts.ts";
 import { signInAs, startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { captureScreen, readProbe, startCore } from "./core-fixture.ts";
+import type { TestEnvironmentChannel } from "./environment-client.ts";
 import {
   commitGrant,
   createDevice,
   environmentRequest,
   proveDevice,
+  readTestDeviceTrust,
   proveGrant,
   randomToken,
   verificationCode,
@@ -55,11 +57,7 @@ async function accountToken(account: TestAccount) {
 }
 
 /** New device requests a Service-signed grant and presents it through the tunnel; returns the environment reply and the device-signed grant challenge (handshake record for the verification code). */
-async function requestAccess(
-  device: TestDevice,
-  label: { name: string; kind: string },
-  previousSession?: string | null,
-) {
+async function requestAccess(device: TestDevice, label: { name: string; kind: string }) {
   const response = await site.service.fetch(
     `/v1/account/environments/${target.environmentId}/grant`,
     {
@@ -74,16 +72,11 @@ async function requestAccess(
   expect(response.status).toBe(200);
   const { grant } = (await response.json()) as { grant: string };
   const proof = await proveGrant(target, device);
-  const reply = await environmentRequest(
-    target,
-    "/api/grant",
-    { ...proof, grant, device: label },
-    previousSession,
-  );
+  const reply = await environmentRequest(target, "/api/grant", { ...proof, grant, device: label });
   return { reply, challenge: proof.challenge, nonce: proof.nonce };
 }
 
-function approvalStatus(session: string | null) {
+function approvalStatus(session: TestEnvironmentChannel | null) {
   return environmentRequest(target, "/api/approval", {}, session);
 }
 
@@ -148,6 +141,7 @@ test.beforeAll(async ({ browser }) => {
     environmentId: environment.id,
     pin: environment.publicKey,
     accountToken: await accountToken(owner),
+    account: { service: site.service.origin, session: owner.sessionToken },
   };
   const href = new URL(site.entry);
   href.pathname = `/computers/${environment.id}`;
@@ -177,33 +171,14 @@ test("trusted Web enables new-device approval; cloud-signed grant only yields pe
   const { reply } = await requestAccess(intruder, { name: "Intruder", kind: "computer" });
   expect(reply.status).toBe(202);
   const pending = reply.session ?? null;
-  expect(pending).toEqual(expect.any(String));
-  const challenge = await environmentRequest(
-    target,
-    "/api/challenge",
-    { purpose: "policy" },
-    pending,
-  );
-  expect(challenge.status).toBe(401);
-  const forged = await intruder.prove("policy", "A".repeat(43));
+  expect(pending).not.toBeNull();
+  const isolated = await environmentRequest(target, "/api/devices", {}, pending);
+  expect(isolated.status).toBe(401);
   for (const session of [pending, null]) {
-    const change = await environmentRequest(
-      target,
-      "/api/policy",
-      { ...forged, policy: "trust" },
-      session,
-    );
+    const change = await environmentRequest(target, "/api/policy", { policy: "trust" }, session);
     expect(change.status).toBe(401);
   }
-  expect(
-    (
-      await environmentRequest(
-        target,
-        "/api/connect",
-        await proveDevice(target, intruder, "connect"),
-      )
-    ).status,
-  ).toBe(401);
+  expect(await readTestDeviceTrust(target, intruder)).toBe("untrusted");
   expect(runDevices(env).output).toContain("New-device approval: on");
   await trusted.reload();
   await expect(trusted.getByRole("switch", { name: "New-device approval" })).toHaveAttribute(
@@ -244,17 +219,9 @@ test("verification codes match on both sides and device approval requires confir
   await expect(banner).toContainText(code);
 
   // Before approval, the device has neither a working session nor direct key access.
-  const before = await environmentRequest(
-    target,
-    "/api/challenge",
-    { purpose: "devices" },
-    session,
-  );
+  const before = await environmentRequest(target, "/api/devices", {}, session);
   expect(before.status).toBe(401);
-  expect(
-    (await environmentRequest(target, "/api/connect", await proveDevice(target, phone, "connect")))
-      .status,
-  ).toBe(401);
+  expect(await readTestDeviceTrust(target, phone)).toBe("untrusted");
 
   const deviceId = shortId(listed.output, "Pixel 8");
   const runDevice = (...args: string[]) =>
@@ -291,10 +258,7 @@ test("verification codes match on both sides and device approval requires confir
     name: "Pixel 8",
     confirmed: true,
   });
-  expect(
-    (await environmentRequest(target, "/api/connect", await proveDevice(target, phone, "connect")))
-      .status,
-  ).toBe(200);
+  expect(await readTestDeviceTrust(target, phone)).toBe("trusted");
   await expect(banner).toHaveCount(0, { timeout: 15_000 });
   // Approved devices no longer appear in the pending request list and cannot be approved a second time.
   const repeated = await runDevicesAsync(env, "approve", shortId(listed.output, "Pixel 8"));
@@ -303,10 +267,7 @@ test("verification codes match on both sides and device approval requires confir
   const blockedRevoke = await runDevice("revoke", deviceId);
   expect(blockedRevoke.code).toBe(2);
   expect(JSON.parse(blockedRevoke.stdout)).toMatchObject({ error: { code: "usage" } });
-  expect(
-    (await environmentRequest(target, "/api/connect", await proveDevice(target, phone, "connect")))
-      .status,
-  ).toBe(200);
+  expect(await readTestDeviceTrust(target, phone)).toBe("trusted");
   const revoked = await runDevice("revoke", deviceId, "--yes");
   expect(revoked.code, revoked.output).toBe(0);
   expect(JSON.parse(revoked.stdout)).toMatchObject({
@@ -315,16 +276,13 @@ test("verification codes match on both sides and device approval requires confir
     action: "revoke",
     deviceId: expect.stringContaining(deviceId),
   });
-  expect(
-    (await environmentRequest(target, "/api/challenge", { purpose: "devices" }, session)).status,
-  ).toBe(401);
+  await session?.closed;
+  expect(await readTestDeviceTrust(target, phone)).toBe("revoked");
 });
 
 test("攻击者无法预先撞码：grant 挑战要先交设备承诺，看到挑战后换设备钥或随机数都被拒", async () => {
   // Under the old protocol, the challenge endpoint was unauthenticated so a compromised Service could obtain a real challenge and grind device keys offline against the 40-bit code.
   // The current protocol requires the device to submit a commitment (device key + nonce) after pinning; once the challenge is issued, every variable input is bound by the commitment.
-  const bare = await environmentRequest(target, "/api/challenge", { purpose: "grant" });
-  expect.soft(bare.status).toBe(400);
 
   async function grantFor(device: TestDevice) {
     const response = await site.service.fetch(
@@ -350,11 +308,8 @@ test("攻击者无法预先撞码：grant 挑战要先交设备承诺，看到�
   );
   const committed = await createDevice();
   const handshake = await commitGrant(committed);
-  const issued = await environmentRequest(target, "/api/challenge", {
-    purpose: "grant",
-    commitment: handshake.commitment,
-  });
-  const { challenge } = issued.body as { challenge: string };
+  const prepared = await proveGrant(target, committed, handshake);
+  const challenge = prepared.challenge;
   let forged: TestDevice | undefined;
   for (let attempt = 0; attempt < 1024 && !forged; attempt += 1) {
     const candidate = await createDevice();
@@ -363,7 +318,7 @@ test("攻击者无法预先撞码：grant 挑战要先交设备承诺，看到�
   }
   if (!forged) throw new Error("Grinding found no candidate.");
   const swapped = await environmentRequest(target, "/api/grant", {
-    ...(await forged.prove("grant", challenge)),
+    ...prepared,
     nonce: handshake.nonce,
     grant: await grantFor(forged),
     device: { name: "Grinder", kind: "computer" },
@@ -401,27 +356,22 @@ test("核对码 10 分钟过期：过期后无法批准，重新请求换新码"
   const late = await runDevicesAsync(env, "approve", id);
   expect(late.code, late.output).toBe(1);
   expect(late.output).toContain("No pending device matching");
-  expect(
-    (await environmentRequest(target, "/api/connect", await proveDevice(target, tablet, "connect")))
-      .status,
-  ).toBe(401);
+  expect(await readTestDeviceTrust(target, tablet)).toBe("untrusted");
 
-  const second = await requestAccess(
-    tablet,
-    { name: "iPad Air", kind: "tablet" },
-    first.reply.session,
-  );
+  const second = await requestAccess(tablet, { name: "iPad Air", kind: "tablet" });
   expect(second.reply.status).toBe(202);
   const secondCode = await verificationCode(target.pin, tablet.key, second.challenge, second.nonce);
   expect(secondCode).not.toBe(firstCode);
   expect(runDevices(env).output).toMatch(
     new RegExp(`iPad Air\\s+tablet\\s+Verification code ${secondCode}`),
   );
-  // Old request session does not become valid after approving the new request.
+  // The expired receipt stays expired when the replacement is approved.
   const approved = await runDevicesAsync(env, "approve", id);
   expect(approved.code, approved.output).toBe(0);
   expect((await approvalStatus(first.reply.session ?? null)).body).toEqual({ state: "expired" });
   expect((await approvalStatus(second.reply.session ?? null)).body).toEqual({ state: "approved" });
+  first.reply.session?.close();
+  second.reply.session?.close();
 });
 
 test("pending approval page shows verification code; denying from trusted Web blocks access", async ({

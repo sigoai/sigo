@@ -161,7 +161,7 @@ export function createChannelAcceptor(options: ChannelAcceptorOptions): {
       const publicKey = session.peerDevice.publicKey;
       let authenticated = false;
       let enrollmentRunning = false;
-      let pendingSession: string | undefined;
+      let pendingReceipt: string | undefined;
       let approvalGranted = false;
       if (!trusted) pendingExpiry = setTimeout(() => channel.abort(), APPROVAL_LIFETIME_MS).unref();
 
@@ -182,7 +182,7 @@ export function createChannelAcceptor(options: ChannelAcceptorOptions): {
             !challenge ||
             !commitment ||
             enrollmentRunning ||
-            pendingSession ||
+            pendingReceipt ||
             trusted
           )
             return "invalid_grant";
@@ -193,7 +193,7 @@ export function createChannelAcceptor(options: ChannelAcceptorOptions): {
             const result = await options.access.redeemChannelGrant(input, proof, signal);
             if (typeof result === "string") return result;
             if ("pending" in result) {
-              pendingSession = result.pending.session;
+              pendingReceipt = result.pending.receipt;
               return { pending: { expiresAt: result.pending.expiresAt } };
             }
             trust(identity);
@@ -203,7 +203,7 @@ export function createChannelAcceptor(options: ChannelAcceptorOptions): {
           }
         },
         async redeemTicket(input: ChannelTicket, signal: AbortSignal) {
-          if (!authenticated || enrollmentRunning || pendingSession || signal.aborted)
+          if (!authenticated || enrollmentRunning || pendingReceipt || signal.aborted)
             return "invalid_ticket";
           enrollmentRunning = true;
           try {
@@ -216,22 +216,22 @@ export function createChannelAcceptor(options: ChannelAcceptorOptions): {
         },
         async approvalStatus() {
           if (approvalGranted) return { state: "approved" };
-          if (!authenticated || !pendingSession) return { state: "expired" };
-          const result = await options.access.approvalStatus(pendingSession);
+          if (!authenticated || !pendingReceipt) return { state: "expired" };
+          const result = await options.access.approvalStatus(pendingReceipt);
           if (result.state === "approved" && !trusted) {
             trust(identity);
             approvalGranted = true;
-            const consumed = pendingSession;
-            pendingSession = undefined;
-            if (consumed) await options.access.disconnect(consumed);
+            const consumed = pendingReceipt;
+            pendingReceipt = undefined;
+            if (consumed) await options.access.clearApprovalReceipt(consumed);
           }
           return result;
         },
         async cancelPendingApproval() {
-          if (!authenticated || !pendingSession || trusted || lifetime.aborted) return false;
-          const canceled = pendingSession;
-          pendingSession = undefined;
-          await options.access.disconnect(canceled);
+          if (!authenticated || !pendingReceipt || trusted || lifetime.aborted) return false;
+          const canceled = pendingReceipt;
+          pendingReceipt = undefined;
+          await options.access.clearApprovalReceipt(canceled);
           return true;
         },
         disconnect: () => channel.abort(),

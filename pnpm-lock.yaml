@@ -564,9 +564,21 @@ importers:
       '@cloudflare/workers-types':
         specifier: 5.20260730.1
         version: 5.20260730.1
-      '@sigo/relay-tunnel':
+      '@sigo/access':
         specifier: workspace:*
-        version: link:../../packages/relay-tunnel
+        version: link:../../contexts/access
+      '@sigo/environment':
+        specifier: workspace:*
+        version: link:../../contexts/environment
+      '@sigo/host-daemon':
+        specifier: workspace:*
+        version: link:../host-daemon
+      '@sigo/secure-channel':
+        specifier: workspace:*
+        version: link:../../packages/secure-channel
+      '@sigo/terminals':
+        specifier: workspace:*
+        version: link:../../contexts/terminals
       '@sigo/typescript-config':
         specifier: workspace:*
         version: link:../../tooling/typescript-config
@@ -665,9 +677,6 @@ importers:
       '@cloudflare/workers-types':
         specifier: 5.20260730.1
         version: 5.20260730.1
-      '@sigo/relay-tunnel':
-        specifier: workspace:*
-        version: link:../../packages/relay-tunnel
       '@sigo/terminals':
         specifier: workspace:*
         version: link:../../contexts/terminals
@@ -1185,9 +1194,6 @@ importers:
       '@sigo/relay':
         specifier: workspace:*
         version: link:../relay
-      '@sigo/relay-tunnel':
-        specifier: workspace:*
-        version: link:../../packages/relay-tunnel
       '@sigo/secure-channel':
         specifier: workspace:*
         version: link:../../packages/secure-channel
@@ -1316,9 +1322,6 @@ importers:
 
   contexts/relay:
     dependencies:
-      '@sigo/relay-tunnel':
-        specifier: workspace:*
-        version: link:../../packages/relay-tunnel
       '@sigo/secure-channel':
         specifier: workspace:*
         version: link:../../packages/secure-channel
@@ -1740,16 +1743,6 @@ importers:
       '@sigo/decision-protocol':
         specifier: workspace:*
         version: link:../decision-protocol
-      '@sigo/typescript-config':
-        specifier: workspace:*
-        version: link:../../tooling/typescript-config
-
-  packages/relay-tunnel:
-    dependencies:
-      '@hpke/core':
-        specifier: ^1.7.1
-        version: 1.10.1
-    devDependencies:
       '@sigo/typescript-config':
         specifier: workspace:*
         version: link:../../tooling/typescript-config
@@ -3750,14 +3743,6 @@ packages:
     peerDependenciesMeta:
       '@modelcontextprotocol/sdk':
         optional: true
-
-  '@hpke/common@1.13.0':
-    resolution: {integrity: sha512-PqaJR89RWJQmt/WOGuBLrcrtXtEMbWu91XIbxDjKDTDgKvqvhlxOzQ9BAf9a0Q+yqqbTtQ0pK6KUyVi2WMehbA==}
-    engines: {node: '>=16.0.0'}
-
-  '@hpke/core@1.10.1':
-    resolution: {integrity: sha512-VZOk0rHC4vPsbW/fIRz7Q2IviSl0+9dRhP9yi/PmkKVKjj4vZDs1ufkN47twBFLZmiw37YFtTqBrxKAI7dlOrg==}
-    engines: {node: '>=16.0.0'}
 
   '@humanfs/core@0.19.2':
     resolution: {integrity: sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA==}
@@ -13769,12 +13754,6 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  '@hpke/common@1.13.0': {}
-
-  '@hpke/core@1.10.1':
-    dependencies:
-      '@hpke/common': 1.13.0
-
   '@humanfs/core@0.19.2':
     dependencies:
       '@humanfs/types': 0.15.0
@@ -17144,7 +17123,7 @@ snapshots:
       pathe: 2.0.3
       sirv: 3.0.2
       tinyrainbow: 3.2.0
-      vitest: 5.1.1(@types/node@26.6.11)(@vitest/browser-playwright@5.1.1)(@vitest/ui@5.1.1)(jsdom@27.4.0(@noble/hashes@2.4.0))(vite@8.3.8(@types/node@26.6.11)(esbuild@0.28.2)(jiti@1.21.7)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1))
+      vitest: 5.1.1(@types/node@26.6.11)(@vitest/browser-playwright@5.1.1)(@vitest/ui@5.1.1)(jsdom@27.4.0(@noble/hashes@2.4.0))(vite@8.3.8(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1))
 
   '@vitest/utils@5.1.1':
     dependencies:

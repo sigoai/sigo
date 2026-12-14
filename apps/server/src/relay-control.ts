@@ -9,6 +9,8 @@ import type { EnvironmentStatus, RelayLink } from "@sigo/relay/contract";
 export interface RelayControlPort {
   environmentStatuses(ids: string[]): Promise<EnvironmentStatus[]>;
   publishLink(environmentId: string, link: RelayLink): Promise<boolean>;
+  /** Block admission under the exact link generation before unlinking. */
+  fenceLink(environmentId: string, generation: string): Promise<void>;
   /** Close the sockets admitted under a link generation that is being unlinked. */
   disconnectLink(environmentId: string, generation: string): Promise<void>;
   enqueueWebhook(

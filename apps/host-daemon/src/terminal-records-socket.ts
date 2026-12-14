@@ -1,4 +1,4 @@
-import type { StreamTunnelRoute } from "@sigo/relay/contract";
+import type { StreamRoute } from "@sigo/relay/contract";
 import {
   MAX_TERMINAL_RECORDS_MESSAGE_BYTES,
   TERMINAL_RECORDS_CONTENT_TYPE,
@@ -13,12 +13,11 @@ import type { TerminalDataChannels } from "./terminal-data-channel.ts";
 // only terminal-specific route metadata and `TerminalDataChannels` open/authorize bindings live here;
 // WebSocket upgrade validation and Relay tunneling are handled by the generic streaming tunnel.
 
-export const TERMINAL_RECORDS_STREAM_ROUTE: StreamTunnelRoute = {
+export const TERMINAL_RECORDS_STREAM_ROUTE: StreamRoute = {
   path: TERMINAL_RECORDS_PATH,
   protocol: TERMINAL_RECORDS_PROTOCOL,
   contentType: TERMINAL_RECORDS_CONTENT_TYPE,
   maxMessageBytes: MAX_TERMINAL_RECORDS_MESSAGE_BYTES,
-  unavailableError: "records_unavailable",
 };
 
 /** Builds the Host daemon stream channel registration for the terminal data channel. */

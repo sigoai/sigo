@@ -17,6 +17,7 @@ import {
   createDevice,
   environmentRequest,
   environmentStream,
+  openTestChannel,
   proveDevice,
 } from "./environment-client.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
@@ -48,18 +49,21 @@ test("desktop handoff: brief glance emits nothing; focusing over 30s then lockin
     );
     linked = await startLinkedEnvironment({ browser, root, coreSocket: core.socketPath });
     const phone = await createDevice();
-    const session = await linked.trust(phone, { name: "Ada 的 iPhone", kind: "phone" });
+    const first = await linked.trust(phone, { name: "Ada 的 iPhone", kind: "phone" });
 
     // Switch to desktop's managed Host daemon (same state directory, already linked to account): only it receives workbench focus.
     await linked.hostDaemon.stop();
+    await first.closed;
     app = await launchDesktop(root, linked.site.service.origin);
     const desktop = app;
     const target = linked.target;
     await expect(async () => {
-      const reply = await environmentRequest(target, "/api/challenge", { purpose: "connect" });
+      const reply = await environmentRequest(target, "/api/approval");
       expect(reply.status).toBe(200);
     }).toPass({ timeout: 30_000 });
 
+    const { session, status } = await openTestChannel(target, phone);
+    expect(status.status).toBe("trusted");
     let coreId = "";
     await expect(async () => {
       const proof = await proveDevice(target, phone, "directory", session);

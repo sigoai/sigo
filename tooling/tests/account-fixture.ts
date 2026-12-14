@@ -52,7 +52,8 @@ export async function startLocalService(options: {
   persistRoot?: string;
   declaredOrigin?: string;
   email?: "recording";
-  legacyRelay?: boolean;
+  rejectStandbyRegistration?: boolean;
+  restoreRetiredHost?: boolean;
   rejectStandbyCommit?: boolean;
   bulkTasksHost?: boolean;
 }): Promise<{ service: TestService; address: URL }> {
@@ -67,7 +68,8 @@ export async function startLocalService(options: {
     ...(options.bindings && { bindings: options.bindings }),
     ...(options.persistRoot && { persistRoot: options.persistRoot }),
     ...(options.email && { email: options.email }),
-    ...(options.legacyRelay && { legacyRelay: true }),
+    ...(options.rejectStandbyRegistration && { rejectStandbyRegistration: true }),
+    ...(options.restoreRetiredHost && { restoreRetiredHost: true }),
     ...(options.rejectStandbyCommit && { rejectStandbyCommit: true }),
     ...(options.bulkTasksHost && { bulkTasksHost: options.bulkTasksHost }),
   });
@@ -112,7 +114,8 @@ export async function startAccountSite(
     github?: ReturnType<typeof fakeGitHub>;
     bindings?: Record<string, string>;
     persistRoot?: string;
-    legacyRelay?: boolean;
+    rejectStandbyRegistration?: boolean;
+    restoreRetiredHost?: boolean;
   } = {},
 ): Promise<AccountSite> {
   const webHost = startAccountWebHost();

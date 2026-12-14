@@ -2,7 +2,6 @@ import type {
   ApprovalStatus,
   ChannelGrant,
   ChannelTicket,
-  DeviceProof,
   GrantRejection,
   TicketRejection,
 } from "@sigo/access/contract";
@@ -44,11 +43,6 @@ export interface ApiOptions extends WorkbenchOptions, BotRuntimeApiOptions {
   terminalDataChannels?: TerminalDataChannels;
   origin: URL;
   notifications: Notifications;
-  registerPush(
-    session: string,
-    proof: DeviceProof,
-    registration: PushRegistrationForGatewayInput,
-  ): boolean | Promise<boolean>;
   registerChannelPush(
     deviceId: string,
     registration: PushRegistrationForGatewayInput,
@@ -101,11 +95,7 @@ export interface OwnerCaller {
   active: () => boolean;
 }
 
-/**
- * Transport-authenticated caller (ADR-0014): handlers determine holder and permissions from this without knowing the transport.
- * - `owner`: Local owner;
- * - `device`: Trusted device arriving through the Relay tunnel; session and proof are still verified by Access (a session may not exist yet, e.g. before onboarding).
- */
+/** Caller authenticated on the Secure channel, including devices pending enrollment. */
 export interface ChannelCaller {
   kind: "channel";
   /** Unique scope for Terminal control, including multiple channels from the same device. */
@@ -125,7 +115,7 @@ export interface ChannelCaller {
   disconnect(): void;
 }
 
-export type ApiCaller = OwnerCaller | { kind: "device" } | ChannelCaller;
+export type ApiCaller = OwnerCaller | ChannelCaller;
 
 /** Per-request routing context. */
 interface RouteContext {
@@ -143,11 +133,7 @@ export interface OwnerContext extends RouteContext {
 }
 
 export interface DeviceContext extends RouteContext {
-  /** AccessSession token carried by the request; absent before onboarding. */
-  session: string | undefined;
-  channel?: ChannelCaller;
-  /** Writes back the AccessSession cookie (clears it when `maxAge` is 0). */
-  setSession: (token: string, maxAge: number) => void;
+  channel: ChannelCaller;
 }
 
 export type OwnerHandler = (context: OwnerContext) => Promise<void>;

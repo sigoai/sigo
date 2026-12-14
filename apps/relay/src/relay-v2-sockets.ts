@@ -1,6 +1,6 @@
 import {
   isRelayId,
-  MAX_TUNNELS,
+  MAX_RELAY_CHANNELS,
   RELAY_DATA_RECEIPT,
   RELAY_DATA_RECEIVED,
   RELAY_DIAL,
@@ -122,8 +122,13 @@ export class RelayV2Sockets {
       this.#dials.size +
       sockets.filter(([, state]) => state.role === "v2-paired" && state.side === "client").length;
     const bound = host?.[1];
-    if (!host || !bound || bound.linkGeneration !== linkGeneration || clients >= MAX_TUNNELS) {
-      return this.#reject(clients >= MAX_TUNNELS ? "relay_overloaded" : unavailable);
+    if (
+      !host ||
+      !bound ||
+      bound.linkGeneration !== linkGeneration ||
+      clients >= MAX_RELAY_CHANNELS
+    ) {
+      return this.#reject(clients >= MAX_RELAY_CHANNELS ? "relay_overloaded" : unavailable);
     }
     const { generation } = bound;
     const scope = { generation, linkGeneration };

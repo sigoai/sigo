@@ -251,27 +251,22 @@ test("confirming an older unlink device code leaves a replacement link in place"
   expect(await linkedComputer()).toEqual(replacement);
 });
 
-test("an online legacy Host daemon shows Update this computer before handshake timeout", async ({
+test("a known incompatible Computer shows Update this computer before handshake timeout", async ({
   page,
 }) => {
-  site = await startAccountSite();
+  site = await startAccountSite({ restoreRetiredHost: true });
   const { service } = site;
   const account = await createTestAccount(await service.d1());
   await signInAs(page, service, account.sessionToken);
-  const legacy = await registerLegacyComputer(service, account, "Legacy test computer");
-  try {
-    await page.goto(site.entry);
-    const row = page.getByRole("listitem", { name: "Legacy test computer" });
-    await expect(row).toContainText("Online");
-    await row.getByRole("link").click();
-    await expect(page.getByRole("heading", { name: "Update this computer" })).toBeVisible({
-      timeout: 4_000,
-    });
-    await expect(page.getByText("sigo update", { exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Retry", exact: true })).toHaveCount(0);
-  } finally {
-    legacy.stop();
-  }
+  const { environmentId } = await registerLegacyComputer(service, account, "Legacy test computer");
+  const route = new URL(`/computers/${environmentId}`, site.webOrigin);
+  route.searchParams.set("service", service.origin.origin);
+  await page.goto(route.href);
+  await expect(page.getByRole("heading", { name: "Update this computer" })).toBeVisible({
+    timeout: 4_000,
+  });
+  await expect(page.getByText("sigo update", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Retry", exact: true })).toHaveCount(0);
 });
 
 test("a linked offline Computer reports retry without update instructions", async ({ page }) => {

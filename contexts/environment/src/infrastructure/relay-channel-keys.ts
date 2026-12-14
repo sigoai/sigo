@@ -2,7 +2,6 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { encodeEnvironmentKey } from "@sigo/relay-tunnel";
 import {
   accountEnvironmentChannelKeyPath,
   CHANNEL_KEY_CERTIFICATE_LIFETIME_MS,
@@ -60,7 +59,7 @@ async function generateKey(options: ChannelKeyOptions, now: number) {
   const payload = {
     environmentId: options.environmentId,
     protocolVersion: CHANNEL_KEY_PROTOCOL_VERSION,
-    publicKey: encodeEnvironmentKey(publicPoint),
+    publicKey: Buffer.from(publicPoint).toString("base64url"),
     notAfter: now + CHANNEL_KEY_CERTIFICATE_LIFETIME_MS,
   };
   const signature = await crypto.subtle.sign(
@@ -70,7 +69,7 @@ async function generateKey(options: ChannelKeyOptions, now: number) {
   );
   return {
     secret: new Uint8Array(secret),
-    certificate: { ...payload, signature: encodeEnvironmentKey(signature) },
+    certificate: { ...payload, signature: Buffer.from(signature).toString("base64url") },
   };
 }
 

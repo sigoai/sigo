@@ -8,7 +8,7 @@ import { environmentSocketPath } from "../../apps/host-daemon/src/protocol-socke
 import { ownerDevicesSchema } from "../../contexts/access/src/contract.ts";
 import { terminalDirectorySchema } from "../../contexts/terminals/src/contract.ts";
 import { captureScreen, cleanUp, coreRpc, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
-import { createDevice, environmentRequest, proveDevice } from "./environment-client.ts";
+import { createDevice, environmentRequest, openTestChannel } from "./environment-client.ts";
 import { runHostDaemon, runSigoCapture } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 import { localOwnerFetch } from "./local-environment.ts";
@@ -205,24 +205,15 @@ test("CLI revoke fences a live Relay stream and proofs issued before revocation"
     const control = await live.control(1, 1);
     expect(control).toMatchObject({ take: "taken", owner: "self" });
 
-    const observe = await proveDevice(target, device, "observe", session);
-    const push = {
-      ...(await proveDevice(target, device, "push-register", session)),
-      registration: crypto.randomUUID(),
-      encryptionKey: Buffer.alloc(32, 7).toString("base64"),
-      token: "ExpoPushToken[revoke-fence]",
-      platform: "ios",
-    };
     const result = runSigoCapture(env, ["device", "revoke", id, "--yes", "--json"]);
     expect(result.code, result.output).toBe(0);
 
     live.send({ kind: "input", mountId: 1, epoch: control.epoch, seq: 1, data: Buffer.from("x") });
-    await expect.poll(() => live.records).toContainEqual({ kind: "end", reason: "access_revoked" });
-    // Relay returns 502 when the upstream WebSocket refuses an upgrade.
-    expect((await openDeviceRecords(target, null, session, observe)).status).toBe(502);
-    expect((await environmentRequest(target, "/api/push/register", push, session)).status).toBe(
-      401,
-    );
+    await live.closed;
+    await session.closed;
+    const revoked = await openTestChannel(target, device);
+    expect(revoked.status.status).toBe("revoked");
+    await revoked.session.closed;
     // A core-side marker confirms the stale input did not reach the PTY before it.
     await coreRpc(core.socketPath, "terminal.send", {
       terminal: "t7",
@@ -275,7 +266,6 @@ test("Access recovery discards old proofs and resumes Relay output without movin
     await expect.poll(() => ownerChannel.output(1).toString()).toContain("KEYS[]");
     const started = before.records.find((record) => record.kind === "resume_started");
     if (!started) throw new Error("Missing Relay terminal cursor.");
-    const oldProof = await proveDevice(target, device, "observe", session);
     const accessPids = () => activeWorkerPids(hostDaemon.output(), "Access");
     const [accessPid] = accessPids();
     if (!accessPid || accessPid === hostDaemon.pid)
@@ -289,12 +279,7 @@ test("Access recovery discards old proofs and resumes Relay output without movin
 
     process.kill(accessPid, "SIGSTOP");
     try {
-      const challenge = await environmentRequest(
-        target,
-        "/api/challenge",
-        { purpose: "observe" },
-        session,
-      );
+      const challenge = await environmentRequest(target, "/api/devices", {}, session);
       expect(challenge).toMatchObject({ status: 503, body: { error: "access_unavailable" } });
       expect((await owner("/api/terminals")).status).toBe(200);
       await coreRpc(core.socketPath, "terminal.send", {
@@ -313,7 +298,7 @@ test("Access recovery discards old proofs and resumes Relay output without movin
     expect(accessPids()[1]).not.toBe(accessPid);
     expect(serving()).toEqual(peers);
     expect(runSigoCapture(env, ["status", "--json"]).stdout).toContain(`"pid":${hostDaemon.pid}`);
-    expect((await openDeviceRecords(target, null, session, oldProof)).status).toBe(502);
+    await session.closed;
     expect(before.records.filter((record) => record.kind === "end")).toEqual([]);
 
     await coreRpc(core.socketPath, "terminal.send", {
@@ -323,7 +308,7 @@ test("Access recovery discards old proofs and resumes Relay output without movin
       wait: false,
     });
     await expect.poll(() => ownerChannel.output(1).toString()).toContain("KEYS[720d730d]");
-    const reopened = await openDeviceRecords(target, device, session);
+    const reopened = await openDeviceRecords(target, device, null);
     resumed = reopened.channel;
     if (!resumed) throw new Error("Failed to resume the Relay terminal channel.");
     const after = resumed;
@@ -413,15 +398,13 @@ test("linked worker promotion retains Relay on rollback and resumes the trusted 
     expect(baseline).toBeDefined();
     const relayPids = activeWorkerPids(hostDaemon.output(), "Relay");
     const corePid = (await core.probe()).pid;
-    const compatibleProof = await proveDevice(target, device, "observe", session);
     stageWorkerRelease(root, "legacy-access", "missing-storage");
     await expect.poll(hostDaemon.output).toContain("The Access schema changed");
     expect(accessPids()).toEqual([baseline]);
-    const stillTrusted = await openDeviceRecords(target, null, session, compatibleProof);
+    const stillTrusted = await openDeviceRecords(target, device, session);
     expect(stillTrusted.channel).toBeDefined();
     stillTrusted.channel?.close();
 
-    const beforeFailure = await proveDevice(target, device, "observe", session);
     stageWorkerRelease(root, "access-fault", "activation-fails");
     await expect
       .poll(hostDaemon.output)
@@ -429,7 +412,9 @@ test("linked worker promotion retains Relay on rollback and resumes the trusted 
     await expect.poll(accessPids).toEqual([baseline, baseline]);
     expect(activeWorkerPids(hostDaemon.output(), "Streams")).toHaveLength(1);
     expect(activeWorkerPids(hostDaemon.output(), "Relay")).toEqual(relayPids);
-    expect((await openDeviceRecords(target, null, session, beforeFailure)).status).toBe(502);
+    const rollback = await openDeviceRecords(target, device, session);
+    expect(rollback.status).toBe(200);
+    rollback.channel?.close();
     await coreRpc(core.socketPath, "terminal.send", {
       terminal: "t7",
       text: "f",
@@ -438,7 +423,6 @@ test("linked worker promotion retains Relay on rollback and resumes the trusted 
     });
     await expect.poll(() => initial.output(1).toString()).toContain("KEYS[660d]");
     await expect.poll(screen).toContain("KEYS[660d]");
-    const beforeSuccess = await proveDevice(target, device, "observe", session);
 
     const disconnect = initial.closed;
     stageWorkerRelease(root, "access-ready");
@@ -449,7 +433,7 @@ test("linked worker promotion retains Relay on rollback and resumes the trusted 
     const activeRelayPids = () => activeWorkerPids(hostDaemon.output(), "Relay");
     await expect.poll(activeRelayPids).toHaveLength(2);
     expect(activeRelayPids().at(-1)).not.toBe(relayPids[0]);
-    expect((await openDeviceRecords(target, null, session, beforeSuccess)).status).toBe(502);
+    await session.closed;
     const cursor = { id: started.id, offset: initial.output(1).length };
     await coreRpc(core.socketPath, "terminal.send", {
       terminal: "t7",
@@ -457,7 +441,7 @@ test("linked worker promotion retains Relay on rollback and resumes the trusted 
       force: true,
       wait: false,
     });
-    resumed = (await openDeviceRecords(target, device, session)).channel;
+    resumed = (await openDeviceRecords(target, device, null)).channel;
     if (!resumed) throw new Error("Could not resume using the persisted trusted session.");
     const after = resumed;
     after.send({ kind: "mount", mountId: 1, visible: true, reference, resume: { cursor } });
@@ -499,10 +483,10 @@ test("linked worker promotion retains Relay on rollback and resumes the trusted 
   }
 });
 
-test("a Service with legacy Relay keeps the old registration during local worker promotion", async ({
+test("a Service rejecting Relay standby keeps the serving registration during promotion", async ({
   browser,
 }) => {
-  const root = mkdtempSync("/tmp/sigo-legacy-relay-");
+  const root = mkdtempSync("/tmp/sigo-relay-no-standby-");
   let linked: LinkedEnvironment | undefined;
   try {
     linked = await startLinkedEnvironment({
@@ -510,20 +494,18 @@ test("a Service with legacy Relay keeps the old registration during local worker
       root,
       coreSocket: join(root, "absent-core.sock"),
       env: { SIGO_DAEMON_MANAGED: "1" },
-      legacyRelay: true,
+      rejectStandbyRegistration: true,
     });
     const { hostDaemon, target } = linked;
     const relayPids = () => activeWorkerPids(hostDaemon.output(), "Relay");
     const runtimePids = () => activeWorkerPids(hostDaemon.output(), "Runtime");
     const oldPids = relayPids();
     expect(oldPids).toHaveLength(1);
-    stageWorkerRelease(root, "legacy-relay-compatible");
+    stageWorkerRelease(root, "relay-no-standby");
     await expect.poll(hostDaemon.output).toContain("Keeping the current Relay worker.");
     await expect.poll(runtimePids).toHaveLength(2);
     expect(relayPids()).toEqual(oldPids);
-    expect(
-      (await environmentRequest(target, "/api/challenge", { purpose: "connect" })).status,
-    ).toBe(200);
+    expect((await environmentRequest(target, "/api/approval")).status).toBe(200);
   } finally {
     await cleanUp(
       () => linked?.dispose(),
@@ -560,9 +542,7 @@ test("a release remains eligible when the serving Relay exits during preparation
     await expect.poll(relayPids).toHaveLength(3);
     await expect.poll(runtimePids).toHaveLength(2);
     expect(new Set(relayPids()).size).toBe(3);
-    expect(
-      (await environmentRequest(target, "/api/challenge", { purpose: "connect" })).status,
-    ).toBe(200);
+    expect((await environmentRequest(target, "/api/approval")).status).toBe(200);
   } finally {
     await cleanUp(
       () => linked?.dispose(),

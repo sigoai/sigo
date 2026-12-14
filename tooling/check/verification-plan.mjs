@@ -40,7 +40,6 @@ const CORE_PACKAGES = [
   "@sigo/environment",
   "@sigo/terminals",
   "@sigo/relay",
-  "@sigo/relay-tunnel",
   "@sigo/terminal-renderer",
   "@sigo/terminal-view",
   "@sigo/terminal-vt",

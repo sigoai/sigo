@@ -40,6 +40,7 @@ export function isAccountEnvironmentPath(pathname: string): boolean {
 
 interface AccountEnvironmentOptions {
   statuses: (environmentIds: string[]) => Promise<EnvironmentStatus[]>;
+  fenceLink: (environmentId: string, generation: string) => Promise<void>;
   disconnectLink: (environmentId: string, generation: string) => Promise<void>;
   publishLink: (environmentId: string, link: RelayLink) => Promise<boolean>;
   quota: number;
@@ -76,7 +77,7 @@ export async function handleAccountEnvironments(
   accounts: AccountService,
   config: AccountServiceConfig,
   db: RelayDatabase,
-  { statuses, disconnectLink, publishLink, quota }: AccountEnvironmentOptions,
+  { statuses, fenceLink, disconnectLink, publishLink, quota }: AccountEnvironmentOptions,
 ): Promise<Response> {
   const { pathname } = new URL(request.url);
   const id = readAccountEnvironmentPath(pathname);
@@ -126,12 +127,18 @@ export async function handleAccountEnvironments(
         headers: { ...headers, "Cache-Control": "no-store" },
       });
     }
-    const result = await beginEnvironmentUnlink(db, accountId, id, generation);
-    if (result === "replaced") return failure({ error: "link_changed" }, 412, headers);
-    if (result === "disconnect") {
+    const existing = await findEnvironmentLinkState(db, id);
+    if (existing?.accountId === accountId) {
+      if (existing.generation !== generation)
+        return failure({ error: "link_changed" }, 412, headers);
       try {
-        await disconnectLink(id, generation);
-        await finishEnvironmentUnlink(db, accountId, id, generation);
+        await fenceLink(id, generation);
+        const result = await beginEnvironmentUnlink(db, accountId, id, generation);
+        if (result === "replaced") return failure({ error: "link_changed" }, 412, headers);
+        if (result === "disconnect") {
+          await disconnectLink(id, generation);
+          await finishEnvironmentUnlink(db, accountId, id, generation);
+        }
       } catch {
         // An incomplete unlink can resume against the same generation.
         return failure({ error: "unlink_pending" }, 503, headers);

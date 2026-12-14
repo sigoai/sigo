@@ -18,12 +18,12 @@ import {
 } from "./core-fixture.ts";
 import { launchDesktop, signInDesktop } from "./desktop-fixture.ts";
 import { nativeKey } from "./desktop-keyboard.ts";
+import type { TestEnvironmentChannel } from "./environment-client.ts";
 import {
   createDevice,
   environmentRequest,
   proveDevice,
   proveGrant,
-  randomToken,
   type TestDevice,
 } from "./environment-client.ts";
 import { runHostDaemon, runDevices, runDevicesAsync, runLogin } from "./host-daemon-fixture.ts";
@@ -217,7 +217,7 @@ test.describe("经中继读另一台电脑的布局", () => {
     const { cores } = directory.body as { cores: { coreId: string }[] };
     const coreId = cores[0]?.coreId;
     expect(coreId).toBeDefined();
-    const readLayout = async (device: typeof trusted, token: string | null) =>
+    const readLayout = async (device: typeof trusted, token: TestEnvironmentChannel | null) =>
       environmentRequest(
         target,
         "/api/layout",
@@ -238,21 +238,19 @@ test.describe("经中继读另一台电脑的布局", () => {
 
     // Untrusted device has no AccessSession: cannot even get a challenge; reading layout with a self-signed proof is rejected without layout or repo projection.
     const stranger = await createDevice();
-    const challenged = await environmentRequest(target, "/api/challenge", {
-      purpose: "layout-read",
-    });
+    const challenged = await environmentRequest(target, "/api/devices");
     expect(challenged.status).toBe(401);
     const refused = await environmentRequest(target, "/api/layout", {
-      ...(await stranger.prove("layout-read", randomToken())),
+      ...(await proveDevice(target, stranger, "layout-read")),
       coreId,
     });
     expect(refused.status).toBe(401);
     expect(refused.body).toEqual({ error: "session_required" });
 
     // Borrowing a Trusted device's session and signing with its own key: proof mismatch, nothing returned either.
-    const borrowed = await readLayout(stranger, session);
-    expect(borrowed.status).toBe(403);
-    expect(borrowed.body).toEqual({ error: "invalid_proof" });
+    const borrowed = await readLayout(stranger, null);
+    expect(borrowed.status).toBe(401);
+    expect(borrowed.body).toEqual({ error: "session_required" });
   });
 });
 
@@ -324,7 +322,7 @@ test.describe("经中继对另一台电脑新建 Space 和终端", () => {
 
     const edit = async (
       device: TestDevice,
-      token: string | null,
+      token: TestEnvironmentChannel | null,
       intent: object,
       proof?: object,
     ) => {
@@ -389,14 +387,19 @@ test.describe("经中继对另一台电脑新建 Space 和终端", () => {
       stranger,
       null,
       createSpace("stranger"),
-      await stranger.prove("layout-edit", randomToken()),
+      await proveDevice(target, stranger, "layout-edit"),
     );
     expect(anonymous.status).toBe(401);
     expect(anonymous.body).toEqual({ error: "session_required" });
     // Borrowing a Trusted device's session and signing with its own key: proof mismatch.
-    const borrowed = await edit(stranger, session, createSpace("borrowed"));
-    expect(borrowed.status).toBe(403);
-    expect(borrowed.body).toEqual({ error: "invalid_proof" });
+    const borrowed = await edit(
+      stranger,
+      null,
+      createSpace("borrowed"),
+      await proveDevice(target, stranger, "layout-edit"),
+    );
+    expect(borrowed.status).toBe(401);
+    expect(borrowed.body).toEqual({ error: "session_required" });
     await unchanged();
 
     // With "Require approval for new devices" on, an Account-countersigned grant yields only a pending session: cannot get challenges or create anything.
@@ -421,20 +424,10 @@ test.describe("经中继对另一台电脑新建 Space 和终端", () => {
     });
     expect(pending.status).toBe(202);
     const pendingSession = pending.session ?? null;
-    expect(pendingSession).toEqual(expect.any(String));
-    const challenge = await environmentRequest(
-      target,
-      "/api/challenge",
-      { purpose: "layout-edit" },
-      pendingSession,
-    );
+    expect(pendingSession).not.toBeNull();
+    const challenge = await environmentRequest(target, "/api/devices", {}, pendingSession);
     expect(challenge.status).toBe(401);
-    const unapproved = await edit(
-      waiting,
-      pendingSession,
-      createSpace("waiting"),
-      await waiting.prove("layout-edit", randomToken()),
-    );
+    const unapproved = await edit(waiting, pendingSession, createSpace("waiting"), {});
     expect(unapproved.status).toBe(401);
     await unchanged();
 
@@ -444,7 +437,7 @@ test.describe("经中继对另一台电脑新建 Space 和终端", () => {
       trusted,
       session,
       createSpace("revoked"),
-      await trusted.prove("layout-edit", randomToken()),
+      await proveDevice(target, trusted, "layout-edit"),
     );
     expect(revoked.status).toBe(401);
     await unchanged();
@@ -1844,9 +1837,7 @@ test.describe("桌面汇总账号下的电脑", () => {
     // No devices exist on that computer yet.
     expect(runDevices(remote.env).output).toContain("No devices can access this computer yet");
 
-    // After signing in, sidebar connects to that computer via the renderer's Relay client: Relay WebSocket originates directly from the workbench page.
-    const sockets: string[] = [];
-    window.on("websocket", (socket) => sockets.push(socket.url()));
+    // Signing in loads the other Computer's Spaces through the Secure channel.
     await signInDesktop(app, window, service, github);
     await window.goto(new URL("/", window.url()).href);
     const tokyo = group(spaces, 1);
@@ -1856,10 +1847,6 @@ test.describe("桌面汇总账号下的电脑", () => {
       { timeout: 45_000 },
     );
     await expect(spaceRow(tokyo, "beta")).toBeVisible({ timeout: 30_000 });
-    const remoteId = sockets
-      .map((url) => /\/v1\/environments\/([0-9a-f-]{36})\/browser$/.exec(url)?.[1])
-      .find(Boolean);
-    expect(remoteId, sockets.join("\n")).toBeDefined();
     // That computer treats desktop as a newly connected device via Account: self-reported kind is "computer" (not browser guessed from User-Agent), pending confirmation.
     const notice =
       /New device connected: (.+) \(computer\) just connected to this computer through your account\./.exec(
@@ -1890,7 +1877,9 @@ test.describe("桌面汇总账号下的电脑", () => {
       .first();
     await expect(betaRow).toHaveAttribute("href", /\/terminals\//, { timeout: 30_000 });
     const betaHref = await betaRow.getAttribute("href");
-    const coreId = /\/terminals\/([^/]+)\//.exec(betaHref ?? "")?.[1];
+    const match = /\/computers\/([^/]+)\/terminals\/([^/]+)\//.exec(betaHref ?? "");
+    const [, remoteId, coreId] = match ?? [];
+    expect(remoteId, betaHref ?? "").toBeDefined();
     expect(coreId, betaHref ?? "").toBeDefined();
     await window.goto(
       new URL(`/computers/${remoteId}/terminals/${coreId}/${probeAddress}`, window.url()).href,

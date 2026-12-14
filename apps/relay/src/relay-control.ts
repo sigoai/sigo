@@ -15,6 +15,8 @@ export function createRelayControl(relays: DurableObjectNamespace<EnvironmentRel
       Promise.all(ids.map((id) => relays.getByName(id).status())),
     publishLink: (environmentId: string, link: RelayLink) =>
       relays.getByName(environmentId).publishLink(link),
+    fenceLink: (environmentId: string, generation: string) =>
+      relays.getByName(environmentId).fenceLink(generation),
     disconnectLink: (environmentId: string, generation: string) =>
       relays.getByName(environmentId).disconnectLink(environmentId, generation),
     enqueueWebhook: (
@@ -54,6 +56,10 @@ export class RelayControl extends WorkerEntrypoint<{
 
   publishLink(environmentId: string, link: RelayLink) {
     return this.#control().publishLink(environmentId, link);
+  }
+
+  fenceLink(environmentId: string, generation: string) {
+    return this.#control().fenceLink(environmentId, generation);
   }
 
   disconnectLink(environmentId: string, generation: string) {

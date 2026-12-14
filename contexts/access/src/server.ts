@@ -1,10 +1,8 @@
 export {
   Access,
   DeviceTrustRevoked,
-  isSessionPurpose,
   MIN_DEVICE_PREFIX,
   type AccessOptions,
-  type GrantOutcome,
   type ChannelGrantProof,
   type ChannelGrantOutcome,
   type AccessSessionBinding,
@@ -14,12 +12,10 @@ export {
   type NewDevice,
 } from "./application/access.ts";
 export {
-  SESSION_LIFETIME_SECONDS,
   checkAccessStorage,
   readTrustedDeviceCount,
   type RevocationCascade,
 } from "./infrastructure/access-database.ts";
-export { accessSessionCookie } from "./infrastructure/access-session-cookie.ts";
 export { ServiceDiscovery, ServiceUnavailable } from "./infrastructure/service-discovery.ts";
 export {
   issueLocalOwnerToken,
@@ -31,5 +27,5 @@ export {
   readLocalCredential,
   type LocalCredential,
 } from "./infrastructure/local-owner.ts";
-export { AccessSessionView, type AccessSessionViewRow } from "./infrastructure/session-view.ts";
+export { AccessSessionView } from "./infrastructure/session-view.ts";
 export { identifyChannelDevice } from "./domain/device-proof.ts";

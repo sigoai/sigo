@@ -36,6 +36,7 @@ const relayControlOutage = {
       listPendingWebhooks(...args) { return this.env.RELAY.listPendingWebhooks(...args); }
       ackWebhook(...args) { return this.env.RELAY.ackWebhook(...args); }
       queuedWebhookCount(...args) { return this.env.RELAY.queuedWebhookCount(...args); }
+      fenceLink(...args) { return this.env.RELAY.fenceLink(...args); }
       disconnectLink(...args) {
         if (this.env.CLEANUP_UNAVAILABLE) throw new Error("Simulated Relay link cleanup outage");
         return this.env.RELAY.disconnectLink(...args);
@@ -71,8 +72,9 @@ export interface ServiceOptions extends ServiceFaults {
   port?: number;
   /** Fixed Relay listen port; browser tests pass it together with `port`. */
   relayPort?: number;
-  /** Exercise a pre-standby Relay deployment while keeping its normal WebSocket endpoints. */
-  legacyRelay?: boolean;
+  /** Reject standby registration while serving the ordinary Relay WebSocket endpoints. */
+  rejectStandbyRegistration?: boolean;
+  restoreRetiredHost?: boolean;
   /** Close a prepared candidate's socket when it asks the Relay to commit. */
   rejectStandbyCommit?: boolean;
   /** Intercept all Worker outbound requests, such as GitHub token and user endpoints. */
@@ -122,6 +124,7 @@ export interface TestService {
     path: string,
     init?: Parameters<Miniflare["dispatchFetch"]>[1],
   ): ReturnType<Miniflare["dispatchFetch"]>;
+  restoreRetiredHost(environmentId: string, generation: string): Promise<void>;
   d1(): ReturnType<Miniflare["getD1Database"]>;
   r2(): ReturnType<Miniflare["getR2Bucket"]>;
   readonly miniflare: Miniflare;
@@ -253,7 +256,9 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
     const relayBundle = builtWorkerOptions("relay", RELAY);
     const relay = {
       ...relayBundle,
-      ...((options.legacyRelay || options.rejectStandbyCommit) && {
+      ...((options.rejectStandbyRegistration ||
+        options.rejectStandbyCommit ||
+        options.restoreRetiredHost) && {
         modules: [
           {
             type: "ESModule" as const,
@@ -262,6 +267,18 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
               import worker, { EnvironmentRelay as Relay } from "./index.js";
               export { RelayControl } from "./index.js";
               export class EnvironmentRelay extends Relay {
+                constructor(ctx, env) {
+                  super(ctx, env);
+                  this.state = ctx;
+                }
+                restoreRetiredHost(linkGeneration) {
+                  const [client, server] = Object.values(new WebSocketPair());
+                  this.state.acceptWebSocket(server);
+                  server.serializeAttachment({
+                    role: "companion", generation: crypto.randomUUID(), linkGeneration, latencyMs: 0,
+                  });
+                  client.accept();
+                }
                 webSocketMessage(socket, message) {
                   if (${Boolean(options.rejectStandbyCommit)} && message === "standby-commit") {
                     socket.close(1011, "Fixture rejected standby commit");
@@ -271,7 +288,8 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
                 }
               }
               export default { fetch(request, env, ctx) {
-                if (${Boolean(options.legacyRelay)} && new URL(request.url).pathname.endsWith("/companion-standby"))
+                const url = new URL(request.url);
+                if (${Boolean(options.rejectStandbyRegistration)} && url.pathname.endsWith("/host") && url.searchParams.has("standby"))
                   return new Response(null, { status: 404 });
                 return worker.fetch(request, env, ctx);
               } };
@@ -435,6 +453,15 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
       });
       if (response.status !== 200)
         throw new Error(`Failed to set test plan: ${String(response.status)}`);
+    },
+    async restoreRetiredHost(environmentId, generation) {
+      if (!options.restoreRetiredHost)
+        throw new Error("Test Service cannot restore a retired host.");
+      const namespace = await currentWorker().getDurableObjectNamespace("ENVIRONMENT_RELAY", RELAY);
+      const relay = namespace.get(namespace.idFromName(environmentId)) as unknown as {
+        restoreRetiredHost(value: string): Promise<void>;
+      };
+      await relay.restoreRetiredHost(generation);
     },
     d1: () => currentWorker().getD1Database("DB", SERVER),
     r2: () => currentWorker().getR2Bucket("CLOUD_STORAGE", SERVER),

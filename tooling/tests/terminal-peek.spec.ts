@@ -676,8 +676,10 @@ for (const [label, transport] of [
       const coreId = directory.cores[0]?.coreId;
       expect(coreId).toBeTruthy();
       const reference = { environmentId: environment.environmentId, coreId, address };
-      if (transport.proofRequired)
-        expect(await client.probe(FINISHED_TERMINAL_SCREEN_PATH, { reference })).toBe(403);
+      if (environment.untrustedRequest)
+        expect(
+          await environment.untrustedRequest(FINISHED_TERMINAL_SCREEN_PATH, { reference }),
+        ).toBe(401);
       const screen = await client.request(FINISHED_TERMINAL_SCREEN_PATH, { reference });
       expect(screen.status).toBe(200);
       expect(screen.body).toEqual({ text: "COLD 宽\n\n  tail" });

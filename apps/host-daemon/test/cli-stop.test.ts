@@ -34,14 +34,14 @@ async function listen(server: Server): Promise<string> {
 }
 
 /** Relay stub that accepts the upgrade and stays silent afterward; `connected` resolves with the first upgrade path. */
-async function silentRelay(version: "v1" | "v2") {
+async function silentRelay() {
   let upgraded: (path: string) => void = () => {};
   const connected = new Promise<string>((resolve) => {
     upgraded = resolve;
   });
   const server = createServer((_request, response) => response.writeHead(404).end());
   server.on("upgrade", (request, socket: Socket) => {
-    if (!request.url?.startsWith(`/${version}/`)) {
+    if (!request.url?.startsWith("/v2/")) {
       socket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
       return;
     }
@@ -119,51 +119,48 @@ afterEach(async () => {
   root = undefined;
 });
 
-test.each(["v1", "v2"] as const)(
-  "sigo start discovers a %s Relay and exits on SIGTERM when Relay ignores the close handshake",
-  async (version) => {
-    root = mkdtempSync(join(tmpdir(), "sigo-cli-stop-"));
-    const stateDirectory = join(root, "state");
-    const relay = await silentRelay(version);
-    const service = await serviceStub(relay.origin);
-    const linked = await linkEnvironmentToAccount({
-      service: new URL(service.origin),
-      bearer: "session-token",
-      stateDirectory,
-      name: "Test computer",
-    });
-    expect(linked.kind).toBe("linked");
-    const environmentId = loadEnvironmentId(stateDirectory);
+test("sigo start discovers the Relay and exits on SIGTERM when Relay ignores the close handshake", async () => {
+  root = mkdtempSync(join(tmpdir(), "sigo-cli-stop-"));
+  const stateDirectory = join(root, "state");
+  const relay = await silentRelay();
+  const service = await serviceStub(relay.origin);
+  const linked = await linkEnvironmentToAccount({
+    service: new URL(service.origin),
+    bearer: "session-token",
+    stateDirectory,
+    name: "Test computer",
+  });
+  expect(linked.kind).toBe("linked");
+  const environmentId = loadEnvironmentId(stateDirectory);
 
-    const started = spawn(process.execPath, ["--conditions=@sigo/source", main, "start"], {
-      env: {
-        ...process.env,
-        SIGO_STATE_DIR: stateDirectory,
-        HC_SOCKET: join(root, "missing-core.sock"),
-        XDG_RUNTIME_DIR: root,
-        XDG_STATE_HOME: root,
-      },
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    child = started;
-    let output = "";
-    started.stdout?.setEncoding("utf8").on("data", (chunk: string) => {
-      output += chunk;
-    });
-    started.stderr?.setEncoding("utf8").on("data", (chunk: string) => {
-      output += chunk;
-    });
-    // The Relay connection goes to the discovered Relay origin, never to the Service origin.
-    expect(new URL(await relay.connected, relay.origin).pathname).toBe(
-      `/${version}/environments/${environmentId}/${version === "v1" ? "companion" : "host"}`,
-    );
-    expect(service.upgrades).toEqual([]);
-    await expect.poll(() => output, { timeout: 10_000 }).toMatch(/Listening at /);
+  const started = spawn(process.execPath, ["--conditions=@sigo/source", main, "start"], {
+    env: {
+      ...process.env,
+      SIGO_STATE_DIR: stateDirectory,
+      HC_SOCKET: join(root, "missing-core.sock"),
+      XDG_RUNTIME_DIR: root,
+      XDG_STATE_HOME: root,
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  child = started;
+  let output = "";
+  started.stdout?.setEncoding("utf8").on("data", (chunk: string) => {
+    output += chunk;
+  });
+  started.stderr?.setEncoding("utf8").on("data", (chunk: string) => {
+    output += chunk;
+  });
+  // The Relay connection goes to the discovered Relay origin, never to the Service origin.
+  expect(new URL(await relay.connected, relay.origin).pathname).toBe(
+    `/v2/environments/${environmentId}/host`,
+  );
+  expect(service.upgrades).toEqual([]);
+  await expect.poll(() => output, { timeout: 10_000 }).toMatch(/Listening at /);
 
-    const exited = once(started, "exit");
-    started.kill("SIGTERM");
-    // If it hangs waiting on the close handshake, the process never exits and the test timeout catches it; avoids wall-clock bounds under load.
-    await exited;
-    expect(started.exitCode).toBe(0);
-  },
-);
+  const exited = once(started, "exit");
+  started.kill("SIGTERM");
+  // If it hangs waiting on the close handshake, the process never exits and the test timeout catches it; avoids wall-clock bounds under load.
+  await exited;
+  expect(started.exitCode).toBe(0);
+});

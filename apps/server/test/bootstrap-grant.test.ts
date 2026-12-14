@@ -252,7 +252,7 @@ describe("BootstrapGrant 代签", () => {
       headers: { Origin: WEB, Authorization: `Bearer ${"a".repeat(43)}` },
     });
     assert.equal(discovery.status, 404);
-    const path = `/v1/environments/${createEnvironment().id}/browser`;
+    const path = `/v2/environments/${createEnvironment().id}/client`;
     // The API never serves Relay paths (ADR-0040); the tunnel lives on the Relay origin only.
     assert.equal((await service.fetch(path, { headers: { Origin: WEB } })).status, 404);
     assert.equal((await service.relayFetch(path, { headers: { Origin: WEB } })).status, 426);

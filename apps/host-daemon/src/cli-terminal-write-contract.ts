@@ -1,4 +1,3 @@
-import { proofSchema } from "@sigo/access/contract";
 import { terminalReferenceSchema, type TerminalReference } from "@sigo/terminals/contract";
 import { z } from "zod";
 
@@ -60,8 +59,6 @@ export const terminalWriteCallSchema: z.ZodType<TerminalWriteCall> = z.discrimin
   }),
 ]);
 
-type Link = { id: string; generation: string };
-
 const channelTerminalWrite = remoteComputerLinkSchema.extend({
   operation: terminalWriteOperationSchema,
 });
@@ -69,14 +66,6 @@ const channelTerminalWrite = remoteComputerLinkSchema.extend({
 export const channelTerminalWriteSchema: z.ZodType<
   RemoteComputerLink & { operation: TerminalWriteOperation }
 > = channelTerminalWrite;
-
-export const remoteTerminalWriteSchema: z.ZodType<
-  z.infer<typeof proofSchema> & {
-    generation: string;
-    source: Link;
-    operation: TerminalWriteOperation;
-  }
-> = channelTerminalWrite.extend(proofSchema.shape);
 
 const terminalErrors = [
   "terminal_unavailable",

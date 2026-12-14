@@ -3,7 +3,7 @@ import {
   approvalStatusSchema,
   DEVICE_ACCESS_PATHS,
   trustedDevicesSchema,
-  type DeviceProof,
+  type DeviceKey,
   type TrustedDevices,
 } from "@sigo/access/contract";
 import type { AccountApi } from "@sigo/accounts/client";
@@ -92,7 +92,7 @@ interface PeerOptions {
   assertCurrent: () => void;
 }
 
-function publicDeviceKey(raw: Buffer): DeviceProof["key"] {
+function publicDeviceKey(raw: Buffer): DeviceKey {
   if (raw.length !== 65 || raw[0] !== 4) throw new Error("Invalid Environment public key.");
   return {
     kty: "EC",

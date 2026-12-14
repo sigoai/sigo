@@ -15,7 +15,7 @@ import {
   type ConversationTerminalFacts,
 } from "@sigo/conversations/server";
 import type { CoreSessions } from "@sigo/environment/server";
-import type { StreamTunnelRoute } from "@sigo/relay/contract";
+import type { StreamRoute } from "@sigo/relay/contract";
 import { CODEX_CHAT_LABEL, type TerminalReference } from "@sigo/terminals/contract";
 import type { TerminalControl } from "@sigo/terminals/server";
 import { z } from "zod";
@@ -42,13 +42,11 @@ const terminalFactsSchema = z.object({
   labels: z.record(z.string(), z.string()).nullish(),
 });
 
-export const CONVERSATIONS_STREAM_ROUTE: StreamTunnelRoute = {
+export const CONVERSATIONS_STREAM_ROUTE: StreamRoute = {
   path: CONVERSATIONS_CHANNEL_PATH,
   protocol: CONVERSATIONS_CHANNEL_PROTOCOL,
   contentType: CONVERSATIONS_CHANNEL_CONTENT_TYPE,
   maxMessageBytes: MAX_CONVERSATIONS_MESSAGE_BYTES,
-  downstreamFraming: "message",
-  unavailableError: "conversations_unavailable",
 };
 
 export interface ConversationsChannelsOptions {

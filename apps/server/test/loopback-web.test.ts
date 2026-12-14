@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 
-import { RELAY_PROTOCOL } from "@sigo/relay/contract";
+import { RELAY_PROTOCOL_V2 as RELAY_PROTOCOL } from "@sigo/relay/contract";
 import { afterEach, describe, test } from "vitest";
 
 import { fakeGitHub } from "./fake-github.ts";
@@ -113,7 +113,7 @@ describe("回环来源允许列表", () => {
     service = await startService();
     const environmentId = randomUUID();
     const open = (origin: string) =>
-      service!.dispatchRelay(`/v1/environments/${environmentId}/browser`, {
+      service!.dispatchRelay(`/v2/environments/${environmentId}/client`, {
         headers: {
           Upgrade: "websocket",
           "Sec-WebSocket-Protocol": `${RELAY_PROTOCOL}, not-a-jwt`,

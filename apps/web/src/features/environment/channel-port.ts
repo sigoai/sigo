@@ -1,6 +1,7 @@
-import { deviceLabelSchema, proofSchema } from "@sigo/access/contract";
+import { deviceLabelSchema } from "@sigo/access/contract";
 import {
   channelKeyCertificateSchema,
+  deviceKeySchema,
   isAccountToken,
   topicCursorSchema,
 } from "@sigo/relay/contract";
@@ -54,7 +55,7 @@ export const refusalSchema = z.enum([
   "device_revoked",
   "approval_denied",
 ]);
-const grantKey = proofSchema.shape.key;
+const grantKey = deviceKeySchema;
 // Structured clones from another Worker or Node's MessagePort can use a different realm.
 const transferredBytes = z.custom<ArrayBuffer>(
   (value) => Object.prototype.toString.call(value) === "[object ArrayBuffer]",

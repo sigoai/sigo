@@ -9,7 +9,7 @@ import {
   grantPendingSchema,
   type ApprovalStatus,
   type DeviceLabel,
-  type DeviceProof,
+  type DeviceKey,
 } from "../contract.ts";
 import { commitGrant, deviceVerificationCode, type Sha256 } from "./grant.ts";
 import { AccessRefused, EnvironmentError, type GrantIssuer, type WaitingApproval } from "./join.ts";
@@ -18,7 +18,7 @@ const trustedSchema = z.object({ trusted: z.literal(true) });
 const errorCode = z.object({ error: z.string() });
 
 export interface ChannelGrantOptions {
-  readonly key: DeviceProof["key"];
+  readonly key: DeviceKey;
   readonly pin: string;
   readonly sha256: Sha256;
   readonly issueGrant: GrantIssuer;

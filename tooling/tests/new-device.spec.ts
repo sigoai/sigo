@@ -119,6 +119,7 @@ test.beforeAll(async ({ browser }) => {
     environmentId: environment.id,
     pin: environment.publicKey,
     accountToken: await accountToken(owner),
+    account: { service: site.service.origin, session: owner.sessionToken },
   };
   const href = new URL(site.entry);
   href.pathname = `/computers/${environment.id}`;

@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { sign } from "node:crypto";
 
 import {
   accountTokenSchema,
@@ -15,7 +14,7 @@ import {
 import { afterEach, describe, test } from "vitest";
 
 import { createTestAccount } from "./accounts.ts";
-import { createEnvironment, link, type TestEnvironment } from "./environments.ts";
+import { createEnvironment, link } from "./environments.ts";
 import {
   bearer,
   created,
@@ -90,39 +89,6 @@ async function backdate(
     .prepare(`UPDATE personal_access_tokens SET ${field} = ? WHERE id = ?`)
     .bind(at, id)
     .run();
-}
-
-/** Brings the Host daemon online so Relay can admit browsers: answer the challenge with the environment key. */
-async function connectHostDaemon(service: TestService, environment: TestEnvironment) {
-  const response = await service.dispatchRelay(
-    `/v1/environments/${environment.id}/companion?key=${environment.publicKey}`,
-    { headers: { Upgrade: "websocket", "Sec-WebSocket-Protocol": "sigo-v1", Origin: WEB } },
-  );
-  const socket = response.webSocket;
-  assert.equal(response.status, 101);
-  assert.ok(socket);
-  const messages: string[] = [];
-  const waiters: ((message: string) => void)[] = [];
-  socket.addEventListener("message", ({ data }) => {
-    const text = typeof data === "string" ? data : new TextDecoder().decode(data);
-    const waiter = waiters.shift();
-    if (waiter) waiter(text);
-    else messages.push(text);
-  });
-  socket.accept();
-  const next = () =>
-    messages.length > 0
-      ? Promise.resolve(messages.shift() ?? "")
-      : new Promise<string>((resolve) => waiters.push(resolve));
-  const nonce = (await next()).slice("challenge ".length);
-  const proof = sign(
-    "sha256",
-    Buffer.from(`Sigo relay v1 companion\0${environment.id}\0${nonce}`),
-    { key: environment.signingKey, dsaEncoding: "ieee-p1363" },
-  ).toString("base64url");
-  socket.send(`proof ${proof}`);
-  assert.equal(await next(), "ready");
-  return socket;
 }
 
 /** Same token with one random character changed, so the checksum no longer matches. */
@@ -421,17 +387,15 @@ describe("personal access token hardening", () => {
       environment,
     );
     assert.equal(linked.status, 200, JSON.stringify(linked.body));
-    const hostDaemon = await connectHostDaemon(service, environment);
-
     const issued = await service.fetch("/api/auth/token", { headers: bearer(token.token) });
     assert.equal(issued.status, 200);
     const { token: jwt } = accountTokenSchema.parse(await issued.json());
 
     const open = (credential: string) =>
-      service.dispatchRelay(`/v1/environments/${environment.id}/browser`, {
+      service.dispatchRelay(`/v2/environments/${environment.id}/client`, {
         headers: {
           Upgrade: "websocket",
-          "Sec-WebSocket-Protocol": `sigo-v1, ${credential}`,
+          "Sec-WebSocket-Protocol": `sigo-v2, ${credential}`,
           Origin: WEB,
         },
       });
@@ -441,6 +405,5 @@ describe("personal access token hardening", () => {
     accepted.webSocket?.close(1000);
     // Control: the raw token itself is not a Relay credential.
     assert.equal((await open(token.token)).status, 401);
-    hostDaemon.close(1000);
   });
 });

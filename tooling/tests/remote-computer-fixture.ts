@@ -1,21 +1,12 @@
-import { createHash, sign } from "node:crypto";
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
-import {
-  hostDaemonChallengeMessage,
-  RELAY_CHALLENGE,
-  RELAY_LATENCY,
-  RELAY_PROOF,
-  RELAY_PROTOCOL,
-  RELAY_READY,
-} from "#test-fixtures/relay-contract";
-
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
-import { createEnvironment, link } from "../../apps/server/test/environments.ts";
+import { createEnvironment, link, readLinkTag } from "../../apps/server/test/environments.ts";
 import type { TestService } from "../../apps/server/test/service.ts";
 import { beginChannelGrant } from "../../contexts/access/src/channel-client.ts";
 import { AccountApi } from "../../contexts/accounts/src/client.ts";
@@ -25,8 +16,10 @@ import {
   createChannelManager,
   openRelayCarrier,
 } from "../../contexts/relay/src/channel-client.ts";
+import { readEnvironmentLinkETag } from "../../contexts/relay/src/contract.ts";
 import { startLocalService } from "./account-fixture.ts";
 import { cleanUp, startCore, type ProbeReading } from "./core-fixture.ts";
+import type { TestEnvironmentChannel } from "./environment-client.ts";
 import {
   createDevice,
   environmentRequest,
@@ -62,10 +55,14 @@ interface Computers {
   destinationLog(): string;
   stopDestination(): Promise<void>;
   registerLegacy(): ReturnType<typeof registerLegacyComputer>;
-  trustSourceDevice(): Promise<{ target: EnvironmentTarget; device: TestDevice; session: string }>;
+  trustSourceDevice(): Promise<{
+    target: EnvironmentTarget;
+    device: TestDevice;
+    session: TestEnvironmentChannel;
+  }>;
 }
 
-/** Relay-facing behavior of a Host daemon that supports only v1, with no channel certificate. */
+/** Restore the attachment written by the retired Relay after authenticated Host admission. */
 export async function registerLegacyComputer(
   service: TestService,
   account: Awaited<ReturnType<typeof createTestAccount>>,
@@ -73,48 +70,10 @@ export async function registerLegacyComputer(
 ) {
   const environment = createEnvironment();
   expect((await link(service, account, environment, name)).status).toBe(200);
-  const url = new URL(`/v1/environments/${environment.id}/companion`, service.relayOrigin);
-  url.protocol = url.protocol === "http:" ? "ws:" : "wss:";
-  url.searchParams.set("key", environment.publicKey);
-  const socket = new WebSocket(url, RELAY_PROTOCOL);
-  try {
-    await new Promise<void>((resolve, reject) => {
-      const timeout = setTimeout(
-        () => reject(new Error("Legacy Host daemon did not register.")),
-        5_000,
-      );
-      socket.addEventListener("message", ({ data }: MessageEvent<unknown>) => {
-        if (typeof data !== "string") return;
-        if (data.startsWith(RELAY_CHALLENGE)) {
-          const message = hostDaemonChallengeMessage(
-            environment.id,
-            data.slice(RELAY_CHALLENGE.length),
-          );
-          const proof = sign("sha256", Buffer.from(message), {
-            key: environment.signingKey,
-            dsaEncoding: "ieee-p1363",
-          });
-          socket.send(RELAY_PROOF + proof.toString("base64url"));
-        } else if (data === RELAY_READY) {
-          clearTimeout(timeout);
-          socket.send(RELAY_LATENCY + "1");
-          resolve();
-        }
-      });
-      socket.addEventListener(
-        "close",
-        () => {
-          clearTimeout(timeout);
-          reject(new Error("Legacy Host daemon control socket closed."));
-        },
-        { once: true },
-      );
-    });
-    return { environmentId: environment.id, stop: () => socket.close() };
-  } catch (error) {
-    socket.close();
-    throw error;
-  }
+  const generation = readEnvironmentLinkETag(await readLinkTag(service, account, environment.id));
+  if (!generation) throw new Error("Missing linked Computer generation.");
+  await service.restoreRetiredHost(environment.id, generation);
+  return { environmentId: environment.id };
 }
 
 /** Use production relay admission and mux against a real Host daemon in protocol-focused tests. */
@@ -181,6 +140,7 @@ export async function withComputers(
     webOrigin?: string;
     bootstrapRuntime?: boolean;
     rejectStandbyCommit?: boolean;
+    restoreRetiredHost?: boolean;
   } = {},
 ) {
   const root = mkdtempSync("/tmp/sigo-remote-");
@@ -189,6 +149,7 @@ export async function withComputers(
     ...(fixture.bindings && { bindings: fixture.bindings }),
     ...(fixture.persistService && { persistRoot: join(root, "service") }),
     ...(fixture.rejectStandbyCommit && { rejectStandbyCommit: true }),
+    ...(fixture.restoreRetiredHost && { restoreRetiredHost: true }),
   });
   let source: ReturnType<typeof runHostDaemon> | undefined;
   let destination: ReturnType<typeof runHostDaemon> | undefined;
@@ -299,6 +260,7 @@ export async function withComputers(
           environmentId: linked.id,
           pin: linked.publicKey,
           accountToken: await api.readAccountToken(),
+          account: { service: service.origin, session: account.sessionToken },
         };
         const device = await createDevice();
         const grant = await api.requestBootstrapGrant(linked.id, device.key);

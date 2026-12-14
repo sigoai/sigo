@@ -13,7 +13,7 @@ import { CookieJar, startService, type TestService } from "./service.ts";
 
 const MOBILE_ORIGIN = "sigo://";
 const CALLBACK = "sigo://auth";
-const RELAY_PROTOCOL = "sigo-v1";
+const RELAY_PROTOCOL = "sigo-v2";
 
 /** App-side fetch (expoClient behavior): sends expo-origin without a browser Origin, and stores cookies in the App's own jar. */
 async function startFromApp(service: TestService, app: CookieJar) {
@@ -139,7 +139,7 @@ describe("App 以自己的来源开中继隧道", () => {
         headers: { Authorization: `Bearer ${owner.sessionToken}` },
       })
     ).json()) as { token: string };
-    const path = `/v1/environments/${environmentId}/browser`;
+    const path = `/v2/environments/${environmentId}/client`;
     // DO returns 503 when the environment is offline; reaching the DO proves the Worker's origin and account checks allowed it.
     assert.notEqual(await upgrade(path, MOBILE_ORIGIN, jwt.token), 403);
     // Desktop workbench renderer reuses Web's Relay client (SIGO-167), using the canonical origin of the workbench protocol page.

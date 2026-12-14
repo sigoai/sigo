@@ -54,7 +54,6 @@ export default defineConfig({
     include: [
       "zod",
       "@sigo/secure-channel > fflate",
-      "@sigo/relay > @sigo/relay-tunnel > @hpke/core",
       "@sigo/terminals > @sigo/environment > @orpc/contract",
     ],
   },

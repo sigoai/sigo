@@ -16,12 +16,10 @@ import {
   isEnvironmentKey,
   isRelayId,
   MAX_RELAY_LATENCY_MS,
-  MAX_TUNNEL_FRAME,
-  MAX_TUNNELS,
+  MAX_RELAY_CHANNELS,
   RELAY_CHALLENGE,
   RELAY_LATENCY,
   RELAY_PROOF,
-  RELAY_PROTOCOL,
   RELAY_PROTOCOL_V2,
   RELAY_READY,
   RELAY_STANDBY_CHALLENGE,
@@ -47,14 +45,13 @@ import {
 } from "./relay-v2-sockets.ts";
 import { matchRoute } from "./routes.ts";
 
-/** Generation authorized by the public router. The router overwrites external values for browser and Host daemon. */
-export const ENVIRONMENT_LINK_HEADER = "X-Sigo-Environment-Link";
 export const RELAY_ACCOUNT_HEADER = "X-Sigo-Relay-Account";
 
 /** Connections that do not answer the challenge within this deadline are closed. */
 const PROOF_TIMEOUT_MS = 10_000;
 const STANDBY_TIMEOUT_MS = 30_000;
 const LAST_SEEN_KEY = "lastSeenAt";
+const INCOMPATIBLE_LINK_KEY = "incompatibleLinkGeneration";
 const V2_HOST_TAG = "relay-v2-host";
 
 const hostDaemonConnection = z.object({
@@ -79,7 +76,7 @@ const connectionSchema = z.discriminatedUnion("role", [
     previousGeneration: z.string().nullable().optional(),
   }),
   hostDaemonConnection.extend({
-    // Keep the legacy role so hibernating sockets can wake after a Relay deployment.
+    // The deployment preserves authenticated hibernating Host registrations.
     role: z.literal("companion"),
     previousGeneration: z.string().optional(),
   }),
@@ -95,10 +92,9 @@ const connectionSchema = z.discriminatedUnion("role", [
     version: z.literal(2).optional(),
   }),
   z.object({
+    // Existing attachments are read only so the cutover can close them.
     role: z.enum(["browser", "tunnel"]),
     linkGeneration: z.string().optional(),
-    generation: z.string(),
-    tunnelId: z.string(),
   }),
   idleHostSocket,
   pairedSocket,
@@ -110,11 +106,19 @@ function connectionOf(socket: WebSocket): Connection {
   return connectionSchema.parse(socket.deserializeAttachment());
 }
 
-function matchesLinkGeneration(socketGeneration: string | undefined, current: string): boolean {
-  return (
-    socketGeneration === current ||
-    (socketGeneration === undefined && current.startsWith("legacy-"))
-  );
+function retiredConnection(connection: Connection): boolean {
+  switch (connection.role) {
+    case "browser":
+    case "tunnel":
+      return true;
+    case "pending":
+    case "standby":
+    case "companion":
+    case "draining":
+      return connection.version !== 2;
+    default:
+      return false;
+  }
 }
 
 function randomNonce() {
@@ -139,7 +143,7 @@ function adaptStorage(storage: DurableObjectStorage): DurableObjectSqliteStorage
 }
 
 /**
- * One DO per Environment: holds the Host daemon connection, browser tunnels, online status,
+ * One DO per Environment: holds the Host daemon connection, Secure channel carriers, online status,
  * and the zero-knowledge `SealedWebhookMailbox` (X25519 ciphertext only, never plaintext).
  * Authorization (whether the Environment is registered, key matches, and Account owns it) is checked by the Worker against D1;
  * proof that the Host daemon holds the registered key happens here via challenge-response.
@@ -165,7 +169,7 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
       ctx,
       () => {
         const host = this.hostDaemon();
-        if (!host || host[1].version !== 2 || !host[1].linkGeneration) return;
+        if (!host || !host[1].linkGeneration) return;
         const { linkGeneration } = host[1];
         if (this.links.isFenced(linkGeneration)) return;
         return [host[0], { ...host[1], linkGeneration, version: 2 }];
@@ -207,20 +211,20 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
 
   private hostDaemon(): [WebSocket, Extract<Connection, { role: "companion" }>] | undefined {
     for (const [socket, connection] of this.connections())
-      if (connection.role === "companion") return [socket, connection];
+      if (connection.role === "companion" && connection.version === 2) return [socket, connection];
   }
 
-  private upgrade(connection: Connection, tags: string[] = [], protocol = RELAY_PROTOCOL) {
+  private upgrade(connection: Connection) {
     const [client, server] = Object.values(new WebSocketPair());
     if (!client || !server) throw new Error("WebSocket pair unavailable.");
-    this.ctx.acceptWebSocket(server, tags);
+    this.ctx.acceptWebSocket(server, [V2_HOST_TAG]);
     server.serializeAttachment(connection);
     return {
       server,
       response: new Response(null, {
         status: 101,
         webSocket: client,
-        headers: { "Sec-WebSocket-Protocol": protocol },
+        headers: { "Sec-WebSocket-Protocol": RELAY_PROTOCOL_V2 },
       }),
     };
   }
@@ -270,11 +274,7 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
   ): Promise<void> {
     if (!this.mailbox().entries().length) return;
     const { eligible } = await this.mailboxScope(environmentId, accountId);
-    const host = this.hostDaemon();
-    const link =
-      host?.[1].version === 2
-        ? this.links.current()
-        : await this.activeMailboxLink(environmentId, accountId, generation);
+    const link = this.links.current();
     if (
       !link ||
       link.accountId !== accountId ||
@@ -310,28 +310,27 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
     return applied;
   }
 
-  /** Fence before any asynchronous work so older reads and proofs cannot admit new sockets. */
-  async disconnectLink(environmentId: string, generation: string): Promise<void> {
+  /** Close admission before the API marks the link unlinking in D1. */
+  async fenceLink(generation: string): Promise<void> {
+    this.fenceGeneration(generation, true);
+    this.v2.unlink(generation);
+    await this.ctx.storage.sync();
+  }
+
+  private fenceGeneration(generation: string, admissionClosed = false) {
     if (!environmentLinkGenerationSchema.safeParse(generation).success)
       throw new Error("Invalid Relay link generation.");
-    const stored = this.links.current();
-    this.links.fence(generation);
+    this.links.fence(generation, admissionClosed);
+  }
+
+  async disconnectLink(_environmentId: string, generation: string): Promise<void> {
+    this.fenceGeneration(generation);
     this.v2.unlink(generation);
-    const unscoped: WebSocket[] = [];
+    if (this.ctx.storage.kv.get<string>(INCOMPATIBLE_LINK_KEY) === generation)
+      this.ctx.storage.kv.delete(INCOMPATIBLE_LINK_KEY);
     for (const [socket, connection] of this.connections()) {
-      if (connection.role === "v2-closed") continue;
-      if (connection.linkGeneration === generation) socket.close(1008, "Computer unlinked");
-      else if (!connection.linkGeneration) unscoped.push(socket);
-    }
-    // Pre-generation v1 attachments need the D1 row during rollout. Keep them
-    // open when a delayed unlink names a previous link.
-    if (unscoped.length) {
-      const link =
-        stored ?? (await findEnvironmentLinkState(openDatabase(this.env.DB), environmentId));
-      const current = this.links.current() ?? link;
-      if (!current || current.generation === generation)
-        for (const socket of unscoped)
-          if (socket.readyState === WebSocket.OPEN) socket.close(1008, "Computer unlinked");
+      if (connection.role !== "v2-closed" && connection.linkGeneration === generation)
+        socket.close(1008, "Computer unlinked");
     }
     await this.ctx.storage.sync();
   }
@@ -355,7 +354,7 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
         : eligible.length + 1;
       const hostDaemon = this.hostDaemon();
       let deliveredLive = false;
-      if (hostDaemon && matchesLinkGeneration(hostDaemon[1].linkGeneration, generation)) {
+      if (hostDaemon?.[1].linkGeneration === generation) {
         try {
           hostDaemon[0].send(RELAY_WEBHOOK_DELIVER + JSON.stringify(delivery));
           deliveredLive = true;
@@ -455,101 +454,48 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
     const url = new URL(request.url);
     const route = matchRoute(url);
     if (!route) return new Response(null, { status: 404 });
-    if (route.role === "client" || route.role === "host" || route.role === "data") {
-      await this.links.initialize(route.id);
-      const link = this.links.current();
-      if (route.role === "client") {
-        if (!link || request.headers.get(RELAY_ACCOUNT_HEADER) !== link.accountId)
-          return new Response(null, { status: 403 });
-        const host = this.hostDaemon()?.[1];
-        const legacyHost =
-          host && host.version !== 2 && matchesLinkGeneration(host.linkGeneration, link.generation);
-        return this.v2.admitClient(
-          link.generation,
-          legacyHost ? "environment_update_required" : "environment_offline",
-          request.signal,
-        );
-      }
-      if (!link) return new Response(null, { status: 404 });
-      if (route.role === "data")
-        return this.v2.claim(url.searchParams.get("ticket"), link.generation);
-      return this.challenge(route.id, link, url, url.searchParams.get("standby") === "1", 2);
-    }
-    const link = await findEnvironmentLinkState(openDatabase(this.env.DB), route.id);
-    if (
-      !link ||
-      link.unlinking ||
-      this.links.isFenced(link.generation) ||
-      (route.role !== "tunnel" && request.headers.get(ENVIRONMENT_LINK_HEADER) !== link.generation)
-    ) {
-      return new Response(null, { status: route.role === "browser" ? 403 : 404 });
-    }
-    const linkGeneration = link.generation;
-
-    if (route.role === "companion" || route.role === "companion-standby") {
-      return this.challenge(route.id, link, url, route.role === "companion-standby", 1);
-    }
-
-    const hostDaemon = this.hostDaemon();
-    if (!hostDaemon) return new Response(null, { status: 503 });
-    const [hostDaemonSocket, { generation, linkGeneration: hostDaemonLink }] = hostDaemon;
-    if (!matchesLinkGeneration(hostDaemonLink, linkGeneration))
-      return new Response(null, { status: 503 });
-    if (route.role === "browser") {
-      const browsers = this.connections().filter(
-        ([, connection]) => connection.role === "browser" && connection.generation === generation,
+    await this.links.initialize(route.id);
+    const link = this.links.current();
+    this.retireLegacyConnections(link);
+    if (route.role === "client") {
+      if (!link || request.headers.get(RELAY_ACCOUNT_HEADER) !== link.accountId)
+        return new Response(null, { status: 403 });
+      const incompatible =
+        this.ctx.storage.kv.get<string>(INCOMPATIBLE_LINK_KEY) === link.generation;
+      return this.v2.admitClient(
+        link.generation,
+        incompatible ? "environment_update_required" : "environment_offline",
+        request.signal,
       );
-      if (browsers.length >= MAX_TUNNELS) return new Response(null, { status: 429 });
-      const tunnelId = crypto.randomUUID();
-      const { server, response } = this.upgrade(
-        { role: "browser", generation, linkGeneration, tunnelId },
-        [tunnelId],
-      );
-      try {
-        hostDaemonSocket.send(tunnelId);
-      } catch {
-        server.close(1011, "Host daemon unavailable");
-        return new Response(null, { status: 503 });
-      }
-      return response;
     }
-
-    // Tunnel IDs are sent only to a challenged Host daemon; possessing one connects to the waiting browser, and traffic remains protected by the end-to-end handshake.
-    if (route.role !== "tunnel") return new Response(null, { status: 404 });
-    const { tunnelId } = route;
-    const sockets = this.ctx
-      .getWebSockets(tunnelId)
-      .filter((socket) => socket.readyState === WebSocket.OPEN);
-    const waiting = sockets[0] ? connectionOf(sockets[0]) : undefined;
-    if (
-      sockets.length !== 1 ||
-      waiting?.role !== "browser" ||
-      !matchesLinkGeneration(waiting.linkGeneration, linkGeneration) ||
-      (waiting.generation !== generation &&
-        !this.connections().some(
-          ([, connection]) =>
-            connection.role === "draining" && connection.generation === waiting.generation,
-        ))
-    )
-      return new Response(null, { status: 404 });
-    return this.upgrade(
-      { role: "tunnel", generation: waiting.generation, linkGeneration, tunnelId },
-      [tunnelId],
-    ).response;
+    if (!link) return new Response(null, { status: 404 });
+    if (route.role === "data")
+      return this.v2.claim(url.searchParams.get("ticket"), link.generation);
+    return this.challenge(route.id, link, url, url.searchParams.get("standby") === "1");
   }
 
-  private async challenge(
-    environmentId: string,
-    link: RelayLink,
-    url: URL,
-    standby: boolean,
-    version: 1 | 2,
-  ) {
+  private retireLegacyConnections(link: RelayLink | undefined) {
+    for (const [socket, connection] of this.connections()) {
+      if (!retiredConnection(connection)) continue;
+      // A prior authenticated serving registration is the only positive evidence of incompatibility.
+      if (
+        link &&
+        connection.role === "companion" &&
+        connection.linkGeneration === link.generation &&
+        !this.hostDaemon()
+      ) {
+        this.ctx.storage.kv.put(INCOMPATIBLE_LINK_KEY, link.generation);
+      }
+      socket.close(1008, "Relay transport retired");
+    }
+  }
+
+  private async challenge(environmentId: string, link: RelayLink, url: URL, standby: boolean) {
     const publicKey = url.searchParams.get("key");
     if (!isEnvironmentKey(publicKey) || publicKey !== link.publicKey)
       return new Response(null, { status: 409 });
     const connections = this.connections();
-    if (connections.filter(([, state]) => state.role === "pending").length >= MAX_TUNNELS)
+    if (connections.filter(([, state]) => state.role === "pending").length >= MAX_RELAY_CHANNELS)
       return new Response(null, { status: 429 });
     if (
       standby &&
@@ -563,21 +509,17 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
       return new Response(null, { status: 409 });
     const nonce = randomNonce();
     const challengedAt = Date.now();
-    const { server, response } = this.upgrade(
-      {
-        role: "pending",
-        linkGeneration: link.generation,
-        environmentId,
-        publicKey,
-        nonce,
-        challengedAt,
-        previousGeneration: this.hostDaemon()?.[1].generation ?? null,
-        ...(standby && { standby: true }),
-        ...(version === 2 && { version }),
-      },
-      version === 2 ? [V2_HOST_TAG] : [],
-      version === 2 ? RELAY_PROTOCOL_V2 : RELAY_PROTOCOL,
-    );
+    const { server, response } = this.upgrade({
+      role: "pending",
+      linkGeneration: link.generation,
+      environmentId,
+      publicKey,
+      nonce,
+      challengedAt,
+      previousGeneration: this.hostDaemon()?.[1].generation ?? null,
+      ...(standby && { standby: true }),
+      version: 2,
+    });
     server.send((standby ? RELAY_STANDBY_CHALLENGE : RELAY_CHALLENGE) + nonce);
     await this.scheduleAlarm(challengedAt + PROOF_TIMEOUT_MS);
     return response;
@@ -585,6 +527,12 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
 
   async webSocketMessage(socket: WebSocket, message: ArrayBuffer | string) {
     const connection = connectionOf(socket);
+    if (retiredConnection(connection)) {
+      if (connection.role === "companion" && connection.environmentId)
+        await this.links.initialize(connection.environmentId);
+      this.retireLegacyConnections(this.links.current());
+      return;
+    }
     if (
       connection.role === "v2-pool" ||
       connection.role === "v2-paired" ||
@@ -637,7 +585,7 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
       pending.resolve(parsed.data);
       return;
     }
-    // A retiring connector still owns previously assigned requests and tunnels. It receives no new work.
+    // A retiring connector still owns previously assigned requests. It receives no new work.
     if (connection.role === "draining") return;
     if (connection.role === "companion") {
       if (typeof message === "string" && message.startsWith(RELAY_WEBHOOK_ACK)) {
@@ -668,26 +616,6 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
       socket.serializeAttachment({ ...connection, latencyMs: latency });
       return;
     }
-    if (
-      typeof message === "string" ||
-      !message.byteLength ||
-      message.byteLength > MAX_TUNNEL_FRAME
-    ) {
-      socket.close(1008, "Invalid relay frame");
-      return;
-    }
-    const peer = this.ctx
-      .getWebSockets(connection.tunnelId)
-      .find((candidate) => candidate !== socket && candidate.readyState === WebSocket.OPEN);
-    if (!peer) {
-      socket.close(1011, "Tunnel peer unavailable");
-      return;
-    }
-    try {
-      peer.send(message);
-    } catch {
-      socket.close(1011, "Tunnel peer unavailable");
-    }
   }
 
   private async withHostDaemonMailbox(
@@ -705,15 +633,11 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
       if (
         !link ||
         this.hostDaemon()?.[0] !== socket ||
-        !matchesLinkGeneration(connection.linkGeneration, link.generation)
+        connection.linkGeneration !== link.generation
       )
         return;
       await operation(environmentId, link);
     });
-  }
-
-  private registrationLink(environmentId: string, version: 2 | undefined) {
-    return version === 2 ? this.links.current() : this.activeMailboxLink(environmentId);
   }
 
   private async answer(
@@ -730,14 +654,13 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
         nonce: connection.nonce,
         proof: message.slice(RELAY_PROOF.length),
         standby: connection.standby,
-        version: connection.version,
       }));
     if (!proven) {
       socket.close(1008, "Invalid environment proof");
       return;
     }
-    const { environmentId, version } = connection;
-    const link = await this.registrationLink(environmentId, version);
+    const { environmentId } = connection;
+    const link = this.links.current();
     if (socket.readyState !== WebSocket.OPEN || connectionOf(socket).role !== "pending") return;
     const previousGeneration = this.hostDaemon()?.[1].generation ?? null;
     const now = Date.now();
@@ -746,11 +669,11 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
       this.links.isFenced(link.generation) ||
       link.publicKey !== connection.publicKey ||
       now - connection.challengedAt >= PROOF_TIMEOUT_MS ||
-      !matchesLinkGeneration(connection.linkGeneration, link.generation) ||
+      connection.linkGeneration !== link.generation ||
       (connection.previousGeneration !== undefined &&
         connection.previousGeneration !== previousGeneration)
     ) {
-      socket.close(1008, connection.version ? "Relay registration expired" : "Computer unlinked");
+      socket.close(1008, "Relay registration expired");
       return;
     }
     const latencyMs = now - connection.challengedAt;
@@ -764,7 +687,7 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
         previousGeneration,
         latencyMs,
         expiresAt,
-        ...(version && { version }),
+        version: 2,
       } satisfies Connection);
       socket.send(RELAY_STANDBY_READY);
       await this.scheduleAlarm(expiresAt);
@@ -780,8 +703,9 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
       generation: crypto.randomUUID(),
       linkGeneration: link.generation,
       latencyMs,
-      ...(version && { version }),
+      version: 2,
     } satisfies Connection);
+    this.ctx.storage.kv.delete(INCOMPATIBLE_LINK_KEY);
     this.ctx.storage.kv.put(LAST_SEEN_KEY, now);
     await this.v2.refillPool();
     await this.withMailboxQueue(() =>
@@ -798,8 +722,8 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
       socket.close(1008, "Invalid standby frame");
       return;
     }
-    const { environmentId, version } = connection;
-    const link = await this.registrationLink(environmentId, version);
+    const { environmentId } = connection;
+    const link = this.links.current();
     if (socket.readyState !== WebSocket.OPEN || connectionOf(socket).role !== "standby") return;
     const previous = this.hostDaemon();
     if (
@@ -826,9 +750,10 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
       linkGeneration: link.generation,
       latencyMs: connection.latencyMs,
       ...(previous && { previousGeneration: previous[1].generation }),
-      ...(version && { version }),
+      version: 2,
     } satisfies Connection);
     this.ctx.storage.kv.put(LAST_SEEN_KEY, Date.now());
+    this.ctx.storage.kv.delete(INCOMPATIBLE_LINK_KEY);
     // The published worker requests a mailbox drain when its local Runtime has taken ownership.
     await this.v2.refillPool();
   }
@@ -838,14 +763,11 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
     connection: Extract<Connection, { role: "companion" | "draining" }>,
   ) {
     socket.close(1012, "Host daemon reconnected");
-    this.closeGeneration(connection.generation, socket);
+    this.closeGeneration(connection.generation);
   }
 
-  private closeGeneration(generation: string, except: WebSocket) {
+  private closeGeneration(generation: string) {
     this.v2.retire(generation, "environment_offline");
-    for (const [peer, connection] of this.connections())
-      if (peer !== except && "generation" in connection && connection.generation === generation)
-        peer.close(1000, "Relay connection closed");
   }
 
   async alarm() {
@@ -875,6 +797,7 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
 
   private async release(socket: WebSocket) {
     const connection = connectionOf(socket);
+    if (retiredConnection(connection)) return;
     if (
       connection.role === "v2-pool" ||
       connection.role === "v2-paired" ||
@@ -885,15 +808,15 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
     }
     if (connection.role === "pending" || connection.role === "standby") return;
     if (connection.role === "draining") {
-      this.closeGeneration(connection.generation, socket);
+      this.closeGeneration(connection.generation);
       return;
     }
     if (connection.role === "companion") {
-      this.closeGeneration(connection.generation, socket);
+      this.closeGeneration(connection.generation);
       const { environmentId, previousGeneration } = connection;
       this.ctx.storage.kv.put(LAST_SEEN_KEY, Date.now());
       if (previousGeneration && environmentId && !this.hostDaemon()) {
-        const link = await this.registrationLink(environmentId, connection.version);
+        const link = this.links.current();
         const previous = this.connections().find(
           ([, peer]) => peer.role === "draining" && peer.generation === previousGeneration,
         );
@@ -902,7 +825,8 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
           !this.links.isFenced(link.generation) &&
           !this.hostDaemon() &&
           previous?.[1].role === "draining" &&
-          matchesLinkGeneration(previous[1].linkGeneration, link.generation)
+          previous[1].version === 2 &&
+          previous[1].linkGeneration === link.generation
         ) {
           previous[0].serializeAttachment({ ...previous[1], role: "companion" });
           await this.v2.refillPool();
@@ -918,8 +842,5 @@ export class EnvironmentRelay extends DurableObject<{ DB: D1Database }> {
       }
       return;
     }
-    for (const peer of this.ctx.getWebSockets(connection.tunnelId))
-      if (peer !== socket && peer.readyState === WebSocket.OPEN)
-        peer.close(1000, "Relay connection closed");
   }
 }

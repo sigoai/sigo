@@ -47,7 +47,6 @@
     "@sigo/commands": "workspace:*",
     "@sigo/hc-rpc": "workspace:*",
     "@sigo/relay": "workspace:*",
-    "@sigo/relay-tunnel": "workspace:*",
     "@sigo/secure-channel": "workspace:*",
     "@sigo/sqlite-store": "workspace:*",
     "@sigo/state": "workspace:*",

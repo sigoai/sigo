@@ -1,8 +1,6 @@
-import { accessSessionCookie } from "@sigo/access/server";
 import { MAX_RELAY_REQUEST_BODY } from "@sigo/relay/contract";
 import type { InboxRequest, TerminalReference } from "@sigo/terminals/contract";
 
-import type { AccessAuthority } from "./access-authority.ts";
 import type { ChannelCaller } from "./api-context.ts";
 import {
   channelAgentReadSchema,
@@ -10,8 +8,6 @@ import {
   CLI_AGENT_FEATURE,
   CLI_AGENT_WRITE_PATH,
   isAgentWrite,
-  remoteAgentReadSchema,
-  remoteAgentWriteSchema,
   type AgentCall,
   type AgentRecord,
 } from "./cli-agent-contract.ts";
@@ -20,11 +16,7 @@ import type { ServeAgent } from "./cli-agent.ts";
 import { onApiClose, readJson, reject, type ApiRequest, type ApiResponse } from "./http-io.ts";
 import type { NativeCaller } from "./native-caller.ts";
 import type { OperationApprovals } from "./operation-approvals.ts";
-import {
-  checkRemoteComputerLink,
-  encodeComputerKey,
-  type RemoteLinkOptions,
-} from "./remote-computer-access.ts";
+import { checkRemoteComputerLink, type RemoteLinkOptions } from "./remote-computer-access.ts";
 import { RemoteComputerFailure } from "./remote-computer-peer.ts";
 import type { createRemoteComputers } from "./remote-computer.ts";
 
@@ -126,9 +118,7 @@ export function cliAgentProcedure(
 }
 
 interface AgentTargetOptions extends RemoteLinkOptions {
-  access: AccessAuthority;
   allowWrites: boolean;
-  shutdown: AbortSignal;
   serve: ServeAgent;
   recordReplied(device: string, request: InboxRequest): void;
 }
@@ -136,50 +126,34 @@ interface AgentTargetOptions extends RemoteLinkOptions {
 export async function serveCliAgentTarget(
   request: ApiRequest,
   response: ApiResponse,
-  origin: URL,
   options: AgentTargetOptions,
-  channel?: ChannelCaller,
+  channel: ChannelCaller,
 ): Promise<void> {
   if (request.method !== "POST") return reject(response, 405, "method_not_allowed");
-  const { access } = options;
-  const session = channel ? undefined : accessSessionCookie(origin).read(request.headers.cookie);
-  const active = () =>
-    channel ? channel.active() : Boolean(session && access.hasSession(session));
+  const active = () => channel.active();
   if (!active()) return reject(response, 401, "session_required");
   const writing = request.url === CLI_AGENT_WRITE_PATH;
   const closed = new AbortController();
   const stop = onApiClose(response, () => closed.abort());
-  const signal = AbortSignal.any([closed.signal, channel?.lifetime ?? options.shutdown]);
+  const signal = AbortSignal.any([closed.signal, channel.lifetime]);
   const denied = (code: "link_changed" | "remote_write_disabled" | "device_revoked") =>
     writeAgentRecords(response, single({ kind: "error", code }));
   try {
     const body = await readJson(request, MAX_RELAY_REQUEST_BODY);
-    const legacy = channel
-      ? undefined
-      : (writing ? remoteAgentWriteSchema : remoteAgentReadSchema).safeParse(body);
-    const parsed =
-      legacy ?? (writing ? channelAgentWriteSchema : channelAgentReadSchema).safeParse(body);
+    const parsed = (writing ? channelAgentWriteSchema : channelAgentReadSchema).safeParse(body);
     if (!parsed.success) return reject(response, 400, "invalid_request");
-    let device = channel?.deviceId;
-    let sourceKey = channel?.publicKey;
-    if (session && legacy?.success) {
-      const proof = legacy.data;
-      device = writing
-        ? (await access.authorizeNotificationDevice("cli-agent-write", session, proof)) || undefined
-        : undefined;
-      const authorized = writing
-        ? device && access.mayControlTerminals(session)
-        : await access.authorizeSession("cli-agent-read", session, proof);
-      if (!authorized) return denied("device_revoked");
-      sourceKey = encodeComputerKey(proof.key);
-    }
-    if (!active() || !sourceKey) return denied("device_revoked");
+    if (!active()) return denied("device_revoked");
     if (writing && !options.allowWrites) return denied("remote_write_disabled");
-    const currentLink = await checkRemoteComputerLink(options, parsed.data, sourceKey, signal);
+    const currentLink = await checkRemoteComputerLink(
+      options,
+      parsed.data,
+      channel.publicKey,
+      signal,
+    );
     if (signal.aborted || response.destroyed) return;
     if (!currentLink) return denied("link_changed");
     if (!active()) return denied("device_revoked");
-    const repliedBy = writing ? device : undefined;
+    const repliedBy = writing ? channel.deviceId : undefined;
     await writeAgentRecords(
       response,
       options.serve(
@@ -187,12 +161,9 @@ export async function serveCliAgentTarget(
         {
           holder: {
             kind: "device",
-            name:
-              (channel ? channel.deviceName() : session && access.sessionDeviceName(session)) ??
-              null,
+            name: channel.deviceName() ?? null,
           },
           active: () => currentLink() && active(),
-          ...(session && { watch: (controller) => access.watchAccessSession(session, controller) }),
           ...(repliedBy && { replied: (answered) => options.recordReplied(repliedBy, answered) }),
         },
         signal,

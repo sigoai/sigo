@@ -31,7 +31,7 @@ import {
   type TerminalLocation,
   type WorktreeSource,
 } from "@sigo/files/server";
-import type { StreamTunnelRoute } from "@sigo/relay/contract";
+import type { StreamRoute } from "@sigo/relay/contract";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import type { AgentProjection } from "@sigo/terminals/server";
 import { z } from "zod";
@@ -72,13 +72,11 @@ const directoryShapeSchema = z.object({
   terminals: z.array(terminalFactsSchema).optional(),
 });
 
-export const FILES_STREAM_ROUTE: StreamTunnelRoute = {
+export const FILES_STREAM_ROUTE: StreamRoute = {
   path: FILES_CHANNEL_PATH,
   protocol: FILES_CHANNEL_PROTOCOL,
   contentType: FILES_CHANNEL_CONTENT_TYPE,
   maxMessageBytes: MAX_FILES_FRAME_BYTES,
-  downstreamFraming: "message",
-  unavailableError: "files_unavailable",
 };
 
 export interface FilesChannelsTestOverrides {

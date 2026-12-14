@@ -2,7 +2,7 @@ import {
   formatVerificationCode,
   grantCommitmentMessage,
   verificationCodeMessage,
-  type DeviceProof,
+  type DeviceKey,
 } from "../contract.ts";
 
 // Device-side commitment and verification code for the grant handshake (React-free).
@@ -26,10 +26,7 @@ export interface GrantHandshake {
  * Call after pinning the Environment public key and before requesting the `grant` challenge:
  * generates a 32-byte random nonce and computes the commitment. Generate fresh per grant; never reuse.
  */
-export async function commitGrant(
-  key: DeviceProof["key"],
-  sha256: Sha256,
-): Promise<GrantHandshake> {
+export async function commitGrant(key: DeviceKey, sha256: Sha256): Promise<GrantHandshake> {
   const nonce = base64url(crypto.getRandomValues(new Uint8Array(32)));
   const digest = await sha256(new TextEncoder().encode(grantCommitmentMessage(key, nonce)));
   return { nonce, commitment: base64url(digest) };
@@ -42,7 +39,7 @@ export async function commitGrant(
  */
 export async function deviceVerificationCode(
   pin: string,
-  proof: Pick<DeviceProof, "key" | "challenge">,
+  proof: { key: DeviceKey; challenge: string },
   nonce: string,
   sha256: Sha256,
 ): Promise<string> {

@@ -63,7 +63,7 @@ export function cliTerminalRelayChannel(
   const base = terminalRecordsChannel(channels);
   return {
     ...base,
-    route: { ...base.route, path: CLI_TERMINAL_RELAY_PATH, downstreamFraming: "message" },
+    route: { ...base.route, path: CLI_TERMINAL_RELAY_PATH },
     authorize: (access, proof) => (access.relay ? base.authorize(access, proof) : "device_only"),
     open(access, ws) {
       const records = new AttachRecords();

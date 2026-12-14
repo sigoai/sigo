@@ -110,7 +110,7 @@ test("sigo start 打印本机地址：不登录看到终端、Spaces、Inbox，�
     const deviceRequests: string[] = [];
     page.on("request", (request) => {
       const { pathname } = new URL(request.url());
-      if (["/api/challenge", "/api/grant", "/api/connect"].includes(pathname))
+      if (["/api/approval", "/api/grant", "/api/ticket"].includes(pathname))
         deviceRequests.push(pathname);
     });
 

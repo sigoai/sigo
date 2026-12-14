@@ -10,6 +10,7 @@ import {
   terminalInboxSchema,
   type InboxRequest,
 } from "../../contexts/terminals/src/contract.ts";
+import type { TestEnvironmentChannel } from "./environment-client.ts";
 import {
   createDevice,
   environmentRequest,
@@ -103,7 +104,12 @@ test("快速回复逐字节送达当前请求；过期请求不送达并说明�
     const phone = await createDevice();
     const phoneSession = await linked.trust(phone, { name: "Ada 的 iPhone", kind: "phone" });
 
-    async function call(device: TestDevice, session: string, path: string, body: object) {
+    async function call(
+      device: TestDevice,
+      session: TestEnvironmentChannel,
+      path: string,
+      body: object,
+    ) {
       const proof = await proveDevice(target, device, "inbox", session);
       return environmentRequest(target, path, { ...body, ...proof }, session);
     }

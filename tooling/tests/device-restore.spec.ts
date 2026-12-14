@@ -8,7 +8,7 @@ import { cleanUp, startCore } from "./core-fixture.ts";
 import {
   createDevice,
   environmentRequest,
-  proveDevice,
+  readTestDeviceTrust,
   proveGrant,
   type TestDevice,
 } from "./environment-client.ts";
@@ -119,9 +119,7 @@ test("撤销后账号代签被拒；本机 restore 解除后可再经账号接�
   const id = await shortId(phone);
   const revoked = await runDevicesAsync(linked.env, "revoke", id);
   expect(revoked.code, revoked.output).toBe(0);
-  const refused = await requestAccess(phone);
-  expect(refused.status).toBe(403);
-  expect(refused.body).toEqual({ error: "device_revoked" });
+  expect(await readTestDeviceTrust(linked.target, phone)).toBe("revoked");
 
   const listed = runDevices(linked.env);
   expect(listed.output).toContain("Revoked or denied (1)");
@@ -152,7 +150,7 @@ test("「新设备需批准」时，被拒绝的设备解除后仍要核对码�
     expect((await requestAccess(tablet)).status).toBe(202);
     const denied = await runDevicesAsync(linked.env, "deny", id);
     expect(denied.code, denied.output).toBe(0);
-    expect((await requestAccess(tablet)).body).toEqual({ error: "device_revoked" });
+    expect(await readTestDeviceTrust(linked.target, tablet)).toBe("revoked");
 
     const restored = await runDevicesAsync(linked.env, "restore", id);
     expect(restored.code, restored.output).toBe(0);
@@ -161,16 +159,8 @@ test("「新设备需批准」时，被拒绝的设备解除后仍要核对码�
     const pending = await requestAccess(tablet);
     expect(pending.status).toBe(202);
     const session = pending.session ?? null;
-    const connect = await environmentRequest(
-      linked.target,
-      "/api/connect",
-      await proveDevice(linked.target, tablet, "connect"),
-    );
-    expect(connect.status).toBe(401);
-    expect(
-      (await environmentRequest(linked.target, "/api/challenge", { purpose: "devices" }, session))
-        .status,
-    ).toBe(401);
+    expect(await readTestDeviceTrust(linked.target, tablet)).toBe("untrusted");
+    expect((await environmentRequest(linked.target, "/api/devices", {}, session)).status).toBe(401);
   } finally {
     await runDevicesAsync(linked.env, "approval", "off");
   }

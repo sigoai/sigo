@@ -1,26 +1,17 @@
 import { z } from "zod";
 
-import { deviceKindSchema, deviceLabelSchema, proofSchema, token } from "./contract/proof.ts";
+import { deviceKindSchema, deviceLabelSchema, token } from "./contract/device.ts";
 
-// Wire shapes for Access: proof-of-possession (contract/proof.ts), grant redemption, TrustedDevices
-// and AccessPolicy, approval requests, verification codes (contract/verification.ts), and QR
-// add-device tickets (contract/add-device.ts).
+// Wire shapes for channel enrollment, device trust, Access policy, approval, and AddDevice tickets.
 
 export {
-  challengeRequestSchema,
   challengeResponseSchema,
   deviceKindSchema,
   deviceLabelSchema,
-  proofMessage,
-  proofSchema,
   token,
-  purposeSchema,
-  type ChallengeRequest,
   type DeviceKind,
   type DeviceLabel,
-  type DeviceProof,
-  type ProofPurpose,
-} from "./contract/proof.ts";
+} from "./contract/device.ts";
 export {
   APPROVAL_LIFETIME_MS,
   formatVerificationCode,
@@ -28,32 +19,8 @@ export {
   verificationCodeMessage,
 } from "./contract/verification.ts";
 export * from "./contract/add-device.ts";
+export type { DeviceKey } from "@sigo/relay/contract";
 
-/**
- * `/api/grant`: a device presents a Service-signed BootstrapGrant inside the E2EE tunnel, along with
- * a `grant`-purpose proof-of-possession, the revealed commitment `nonce`, and an optional device name
- * and kind (`device`). Returns 200 `{ trusted: true }` and issues an AccessSession on success; 403
- * `invalid_grant` if invalid, reused, for another Environment, or unbound to this device; 403
- * `device_revoked` if revoked locally; 503 `service_unavailable` if the linked Service's JWKS cannot be fetched.
- */
-export const grantRedemptionSchema: z.ZodObject<{
-  challenge: z.ZodString;
-  key: z.ZodObject<{
-    kty: z.ZodLiteral<"EC">;
-    crv: z.ZodLiteral<"P-256">;
-    x: z.ZodString;
-    y: z.ZodString;
-  }>;
-  signature: z.ZodString;
-  grant: z.ZodString;
-  nonce: z.ZodString;
-  device: z.ZodOptional<typeof deviceLabelSchema>;
-}> = proofSchema.extend({
-  grant: z.string().max(4096),
-  nonce: token,
-  device: deviceLabelSchema.optional(),
-});
-export type GrantRedemption = z.infer<typeof grantRedemptionSchema>;
 export type GrantRejection = "invalid_grant" | "device_revoked" | "service_unavailable";
 export const CHANNEL_ENROLLMENT_INTENT = "access.enroll";
 export const channelEnrollmentIntentSchema: z.ZodObject<{ commitment: z.ZodString }> =
@@ -61,7 +28,11 @@ export const channelEnrollmentIntentSchema: z.ZodObject<{ commitment: z.ZodStrin
 export const channelGrantSchema: z.ZodObject<
   { grant: z.ZodString; nonce: z.ZodString; device: z.ZodOptional<typeof deviceLabelSchema> },
   z.core.$strict
-> = grantRedemptionSchema.pick({ grant: true, nonce: true, device: true }).strict();
+> = z.strictObject({
+  grant: z.string().max(4096),
+  nonce: token,
+  device: deviceLabelSchema.optional(),
+});
 export type ChannelGrant = z.infer<typeof channelGrantSchema>;
 const deviceIdSchema = z.string().regex(/^[a-f0-9]{64}$/);
 /** How a device became trusted: via an Account-issued grant (trusted directly or approved), or by scanning an AddDeviceTicket QR code on the Computer. */
@@ -144,47 +115,28 @@ export const trustedDevicesSchema: z.ZodObject<{
   approvals: z.array(pendingApprovalSchema),
 });
 export type TrustedDevices = z.infer<typeof trustedDevicesSchema>;
-export const revokeDeviceSchema: z.ZodObject<{
-  challenge: z.ZodString;
-  key: z.ZodObject<{
-    kty: z.ZodLiteral<"EC">;
-    crv: z.ZodLiteral<"P-256">;
-    x: z.ZodString;
-    y: z.ZodString;
-  }>;
-  signature: z.ZodString;
-  deviceId: z.ZodString;
-}> = proofSchema.extend({
+export const revokeDeviceSchema: z.ZodObject<{ deviceId: z.ZodString }> = z.object({
   deviceId: deviceIdSchema,
 });
-/** `/api/devices/confirm`: TrustedDevice confirms "This was me" for "New device connected"; same body shape as revoke (`confirm` purpose). */
-export const confirmDeviceSchema: typeof revokeDeviceSchema = revokeDeviceSchema;
-
-/** `/api/approvals/approve`, `/api/approvals/deny`: TrustedDevice approves or denies a request; same body shape as revoke. */
-export const decideApprovalSchema: typeof revokeDeviceSchema = revokeDeviceSchema;
-
-/** `/api/policy`: TrustedDevice updates AccessPolicy (`policy`-purpose proof-of-possession). */
-export const changePolicySchema: z.ZodObject<{
-  challenge: z.ZodString;
-  key: z.ZodObject<{
-    kty: z.ZodLiteral<"EC">;
-    crv: z.ZodLiteral<"P-256">;
-    x: z.ZodString;
-    y: z.ZodString;
-  }>;
-  signature: z.ZodString;
-  policy: typeof accessPolicySchema;
-}> = proofSchema.extend({ policy: accessPolicySchema });
+export const confirmDeviceSchema: z.ZodObject<{ deviceId: z.ZodString }> = z.object({
+  deviceId: deviceIdSchema,
+});
+export const decideApprovalSchema: z.ZodObject<{ deviceId: z.ZodString }> = z.object({
+  deviceId: deviceIdSchema,
+});
+export const changePolicySchema: z.ZodObject<{ policy: typeof accessPolicySchema }> = z.object({
+  policy: accessPolicySchema,
+});
 
 /**
- * `/api/grant` reply under "New devices require approval": 202, where the session token sent in the
- * encrypted response header is unusable until the approval transaction registers it as an AccessSession.
+ * `/api/grant` reply when a device requires approval. The authenticated channel retains its
+ * own approval receipt and polls `/api/approval` until the owner decides.
  */
 export const grantPendingSchema: z.ZodObject<{
   pending: z.ZodObject<{ expiresAt: z.ZodNumber }>;
 }> = z.object({ pending: z.object({ expiresAt: z.number().int() }) });
 
-/** `/api/approval`: a device awaiting approval polls status using the token issued by `/api/grant`. */
+/** `/api/approval`: a device awaiting approval polls its channel-bound approval status. */
 export const approvalStatusSchema: z.ZodDiscriminatedUnion<
   [
     z.ZodObject<{ state: z.ZodLiteral<"pending">; expiresAt: z.ZodNumber }>,
@@ -202,32 +154,28 @@ export const approvalStatusSchema: z.ZodDiscriminatedUnion<
 export type ApprovalStatus = z.infer<typeof approvalStatusSchema>;
 
 /**
- * Access endpoints for TrustedDevices and proof-bearing actions (arriving through the Relay tunnel).
- * Local owner calls always return 403 `device_only`: the Local owner uses the proof-free
+ * Access endpoints for TrustedDevices and channel enrollment.
+ * Local owner calls always return 403 `device_only`: the Local owner uses the
  * {@link OWNER_ACCESS_PATHS} instead.
  */
 export const DEVICE_ACCESS_PATHS: {
-  readonly challenge: "/api/challenge";
   readonly grant: "/api/grant";
   readonly ticket: "/api/ticket";
   readonly approval: "/api/approval";
   readonly policy: "/api/policy";
   readonly approve: "/api/approvals/approve";
   readonly deny: "/api/approvals/deny";
-  readonly connect: "/api/connect";
   readonly devices: "/api/devices";
   readonly confirm: "/api/devices/confirm";
   readonly revoke: "/api/devices/revoke";
   readonly logout: "/api/logout";
 } = {
-  challenge: "/api/challenge",
   grant: "/api/grant",
   ticket: "/api/ticket",
   approval: "/api/approval",
   policy: "/api/policy",
   approve: "/api/approvals/approve",
   deny: "/api/approvals/deny",
-  connect: "/api/connect",
   devices: "/api/devices",
   confirm: "/api/devices/confirm",
   revoke: "/api/devices/revoke",
@@ -237,8 +185,8 @@ export const DEVICE_ACCESS_PATHS: {
 // ---- Local owner Access management (ADR-0014): devices, approvals, AccessPolicy, and "Add phone" tickets. ----
 // The Local owner (desktop window, local browser) is already transport-authenticated, so requests
 // carry no device proof; these endpoints are restricted to the Local owner and return 403 `owner_only`
-// to TrustedDevices (which still use proof-bearing endpoints like `/api/devices` and `/api/policy`).
-// Semantics match `sigo devices`: revoke deletes sessions and push registrations in one transaction,
+// to Trusted devices (which use Secure channel endpoints like `/api/devices` and `/api/policy`).
+// Semantics match `sigo devices`: revocation removes device trust and push registrations in one transaction,
 // and approve shares the same transaction semantics as TrustedDevice approval.
 
 /** Local owner Access endpoints. */

@@ -58,11 +58,6 @@ export {
 } from "./infrastructure/machine-target-projection.ts";
 export { runRelayConnector, type RelayConnectorOptions } from "./infrastructure/relay-connector.ts";
 export {
-  bridgeStreamTunnel,
-  localStreamUrl,
-  type StreamBridgeOptions,
-} from "./infrastructure/relay-stream-bridge.ts";
-export {
   readEnvironmentChannelKeys,
   type EnvironmentChannelKey,
 } from "./infrastructure/relay-channel-keys.ts";

@@ -35,12 +35,11 @@ export function verifyHostDaemonChallenge(input: {
   nonce: string;
   proof: string;
   standby?: boolean | undefined;
-  version?: 1 | 2 | undefined;
 }): Promise<boolean> {
   return verifyEnvironmentSignature(
     input.publicKey,
     input.proof,
-    hostDaemonChallengeMessage(input.environmentId, input.nonce, input.standby, input.version),
+    hostDaemonChallengeMessage(input.environmentId, input.nonce, input.standby),
   );
 }
 

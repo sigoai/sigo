@@ -1,13 +1,59 @@
 import assert from "node:assert/strict";
-import { generateKeyPairSync, randomUUID, sign as signMessage } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
+import {
+  createHash,
+  generateKeyPairSync,
+  randomBytes,
+  randomUUID,
+  sign as signMessage,
+} from "node:crypto";
+import { once } from "node:events";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer as createHttpServer } from "node:http";
+import { createServer, type Socket } from "node:net";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
-import { encodeEnvironmentKey } from "@sigo/relay-tunnel";
+import {
+  CHANNEL_ENROLLMENT_INTENT,
+  DEVICE_ACCESS_PATHS,
+  grantCommitmentMessage,
+} from "@sigo/access/contract";
+import { Access, identifyChannelDevice } from "@sigo/access/server";
+import {
+  linkEnvironmentToAccount,
+  loadRelayIdentity,
+  readEnvironmentChannelKeys,
+  runRelayConnector,
+} from "@sigo/environment/server";
+import { startHostDaemon } from "@sigo/host-daemon/daemon";
+import {
+  createCertifiedChannelConnector,
+  openChannelStream,
+  openRelayCarrier,
+  readChannelStream,
+  requestChannelSession,
+} from "@sigo/relay/channel-client";
+import {
+  BOOTSTRAP_GRANT_TYPE,
+  ENVIRONMENT_LINK_STATUS_PATH,
+  channelKeyCertificateMessage,
+  environmentLinkETag,
+  deviceKeyThumbprintInput,
+  verifyChannelKeyCertificate,
+} from "@sigo/relay/contract";
+import {
+  openInitiator,
+  type Carrier,
+  type DeviceSigner,
+  type EarlyIntent,
+  type Session,
+  type Stream,
+} from "@sigo/secure-channel";
+import { INBOX_SUBSCRIPTION_PATH } from "@sigo/terminals/contract";
 import { exportJWK, SignJWT, type JWTPayload } from "jose";
 import { Miniflare, type MiniflareOptions } from "miniflare";
-import { afterEach, describe, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { unstable_getMiniflareWorkerOptions } from "wrangler";
 
 // The Relay Worker on its own (ADR-0040): no API Worker is running, so every answer here comes from Relay alone.
@@ -16,7 +62,7 @@ import { unstable_getMiniflareWorkerOptions } from "wrangler";
 const SERVICE = "https://api.service.test";
 const RELAY = "https://relay.service.test";
 const WEB = "https://web.test";
-const PROTOCOL = "sigo-v1";
+const PROTOCOL = "sigo-v2";
 const migrations = fileURLToPath(new URL("../../server/migrations", import.meta.url).href);
 const script = fileURLToPath(new URL("../dist/index.js", import.meta.url).href);
 const config = fileURLToPath(new URL("../wrangler.jsonc", import.meta.url).href);
@@ -51,6 +97,7 @@ const instrumentedRelay = `
   }
   export class EnvironmentRelay extends Relay {
     #storage;
+    #state;
     #paused = false;
     constructor(ctx, env) {
       super(ctx, { ...env, DB: observe(env.DB, async () => {
@@ -58,9 +105,18 @@ const instrumentedRelay = `
         if (this.#paused) await env.D1_READ_GATE.fetch("https://fixture.test");
       }) });
       this.#storage = ctx.storage;
+      this.#state = ctx;
     }
     d1Reads() { return this.#storage.kv.get("fixture-d1-reads") ?? 0; }
     pauseD1() { this.#paused = true; }
+    restoreOldHost(linkGeneration) {
+      const [client, server] = Object.values(new WebSocketPair());
+      this.#state.acceptWebSocket(server);
+      server.serializeAttachment({
+        role: "companion", generation: crypto.randomUUID(), linkGeneration, latencyMs: 0,
+      });
+      client.accept();
+    }
   }
   export default {
     fetch(request, env, ctx) {
@@ -145,8 +201,12 @@ interface D1Like {
   prepare(query: string): { bind(...values: unknown[]): { run(): Promise<unknown> } };
 }
 
-async function linkEnvironment(db: D1Like, accountId: string, publicKey = "A".repeat(87)) {
-  const environmentId = randomUUID();
+async function linkEnvironment(
+  db: D1Like,
+  accountId: string,
+  publicKey = "A".repeat(87),
+  environmentId: string = randomUUID(),
+) {
   await db
     .prepare(
       "INSERT INTO environment_links (environment_id, account_id, public_key, name, linked_at) VALUES (?, ?, ?, ?, ?)",
@@ -159,7 +219,7 @@ async function linkEnvironment(db: D1Like, accountId: string, publicKey = "A".re
 async function createHost(db: D1Like, owner: string) {
   const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
   const raw = publicKey.export({ format: "der", type: "spki" }).subarray(-65);
-  const key = encodeEnvironmentKey(Uint8Array.from(raw).buffer);
+  const key = raw.toString("base64url");
   const id = await linkEnvironment(db, owner, key);
   return { key, id, privateKey };
 }
@@ -183,8 +243,10 @@ interface ControlStub {
     publicKey: string;
     generation: string;
   }): Promise<boolean>;
+  fenceLink(generation: string): Promise<void>;
   disconnectLink(environmentId: string, generation: string): Promise<void>;
   pauseD1(): Promise<void>;
+  restoreOldHost(generation: string): Promise<void>;
 }
 
 async function getControl(worker: Miniflare, id: string): Promise<ControlStub> {
@@ -252,15 +314,12 @@ function nextClose(socket: Awaited<ReturnType<typeof connect>>) {
 async function register(
   worker: Miniflare,
   { id, key, privateKey }: Awaited<ReturnType<typeof createHost>>,
-  options: { v1?: boolean; standby?: boolean } = {},
+  options: { standby?: boolean } = {},
 ) {
-  const { v1, standby } = options;
-  const route = v1 ? (standby ? "companion-standby" : "companion") : "host";
-  const version = v1 ? 1 : 2;
+  const { standby } = options;
   const control = await connect(
     worker,
-    `/v${version}/environments/${id}/${route}?key=${key}${!v1 && standby ? "&standby=1" : ""}`,
-    `sigo-v${version}`,
+    `/v2/environments/${id}/host?key=${key}${standby ? "&standby=1" : ""}`,
   );
   const start = nextMessage(control);
   const frames: string[] = [];
@@ -271,9 +330,9 @@ async function register(
   const challenge = await start;
   const prefix = standby ? "standby-challenge " : "challenge ";
   assert.ok(typeof challenge === "string" && challenge.startsWith(prefix));
-  const audience = !v1 && standby ? "host-standby" : route;
+  const audience = standby ? "host-standby" : "host";
   const payload = Buffer.from(
-    `Sigo relay v${version} ${audience}\0${id}\0${challenge.slice(prefix.length)}`,
+    `Sigo relay v2 ${audience}\0${id}\0${challenge.slice(prefix.length)}`,
   );
   const proof = signMessage("sha256", payload, { key: privateKey, dsaEncoding: "ieee-p1363" });
   assert.equal(
@@ -348,16 +407,48 @@ describe("Relay Worker", () => {
     assert.equal(await (await worker.dispatchFetch(RELAY + "/__test/d1-reads")).json(), 1);
   });
 
-  test("distinguishes a legacy host and limits parallel dials when the pool is empty", async () => {
+  test("recognizes only a same-link authenticated registration at the cutover", async () => {
+    const { worker, db, restart } = await startRelay({}, true);
+    const { owner, token } = await linkClient(db);
+    const host = await createHost(db, owner);
+    const path = `/v2/environments/${host.id}`;
+    const state = await getControl(worker, host.id);
+    const generation = await db
+      .prepare(
+        "SELECT 'legacy-' || linked_at AS generation FROM environment_links WHERE environment_id = ?",
+      )
+      .bind(host.id)
+      .first<string>("generation");
+    assert.ok(generation);
+    await state.restoreOldHost(randomUUID());
+    assert.equal(await closedClient(worker, path, token), 4404);
+    await state.restoreOldHost(generation);
+    assert.equal(await closedClient(worker, path, token), 4406);
+    await restart();
+    assert.equal(await closedClient(worker, path, token), 4406);
+    const active = await register(worker, host);
+    const closed = nextClose(active.control);
+    active.control.close();
+    await closed;
+    assert.equal(await closedClient(worker, path, token), 4404);
+    assert.equal(
+      (
+        await requestSocket(
+          worker,
+          `/v1/environments/${host.id}/companion?key=${host.key}`,
+          PROTOCOL,
+        )
+      ).status,
+      404,
+    );
+  });
+
+  test("limits parallel dials when the pool is empty", async () => {
     const { worker, db } = await startRelay({}, true);
     const { owner, token } = await linkClient(db);
     const host = await createHost(db, owner);
     const path = `/v2/environments/${host.id}`;
-    const old = await register(worker, host, { v1: true });
-    assert.equal(await closedClient(worker, path, token), 4406);
-    const oldClosed = nextClose(old.control);
     const { frames } = await register(worker, host);
-    assert.equal(await oldClosed, 1012);
     const waiting = Array.from({ length: 4 }, async () => {
       const client = await connect(worker, path + "/client", `sigo-v2, ${token}`);
       const result = new Promise<string | number>((resolve) => {
@@ -453,7 +544,7 @@ describe("Relay Worker", () => {
     const admission = requestSocket(worker, path + "/client", `sigo-v2, ${token}`);
     try {
       await vi.waitFor(async () => assert.equal(await relay.d1Reads(), 1));
-      await relay.disconnectLink(id, previous);
+      await relay.fenceLink(previous);
       assert.equal(await relay.publishLink(old), false);
       assert.equal(
         (await requestSocket(worker, path + "/client", `sigo-v2, ${token}`)).status,
@@ -519,12 +610,11 @@ describe("Relay Worker", () => {
     const sign = await publishSigningKey(db);
     const owner = randomUUID();
     const environmentId = await linkEnvironment(db, owner);
-    const path = `/v1/environments/${environmentId}/browser`;
+    const path = `/v2/environments/${environmentId}/client`;
     const exp = Math.floor(Date.now() / 1_000) + 900;
     const token = await sign({ iss: SERVICE, aud: SERVICE, sub: owner, exp });
 
-    // Admission passed; with no Host daemon online the Environment answers 503.
-    assert.equal(await upgrade(worker, path, token), 503);
+    assert.equal(await closedClient(worker, `/v2/environments/${environmentId}`, token), 4404);
     assert.equal(await upgrade(worker, path, token, "https://evil.test"), 403);
     const stranger = await sign({ iss: SERVICE, aud: SERVICE, sub: randomUUID(), exp });
     assert.equal(await upgrade(worker, path, stranger), 403);
@@ -543,94 +633,556 @@ describe("Relay Worker", () => {
       sub: owner,
       exp: Math.floor(Date.now() / 1_000) + 900,
     });
-    assert.equal(await upgrade(worker, `/v1/environments/${environmentId}/browser`, token), 401);
+    assert.equal(await upgrade(worker, `/v2/environments/${environmentId}/client`, token), 401);
   });
 
-  test("keeps the existing tunnel through standby, cutover and rollback", async () => {
+  test("keeps existing channels through standby, cutover and rollback", async () => {
     const { worker, db } = await startRelay();
-    const owner = randomUUID();
-    const sign = await publishSigningKey(db);
-    const token = await sign({
-      iss: SERVICE,
-      aud: SERVICE,
-      sub: owner,
-      exp: Math.floor(Date.now() / 1_000) + 900,
-    });
-    const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
-    const raw = publicKey.export({ format: "der", type: "spki" }).subarray(-65);
-    const key = encodeEnvironmentKey(Uint8Array.from(raw).buffer);
-    const environmentId = await linkEnvironment(db, owner, key);
-    const path = `/v1/environments/${environmentId}`;
+    const { owner, token } = await linkClient(db);
+    const host = await createHost(db, owner);
+    const path = `/v2/environments/${host.id}`;
+    const used = new Set<string>();
 
-    async function register(standby: boolean) {
-      const role = standby ? "companion-standby" : "companion";
-      const prefix = standby ? "standby-challenge " : "challenge ";
-      const connection = await connect(worker, `${path}/${role}?key=${key}`);
-      const challenge = nextMessage(connection);
-      connection.accept();
-      const received = await challenge;
-      assert.ok(typeof received === "string");
-      assert.ok(received.startsWith(prefix));
-      const payload = `Sigo relay v1 ${role}\0${environmentId}\0${received.slice(prefix.length)}`;
-      const proof = signMessage("sha256", Buffer.from(payload), {
-        key: privateKey,
-        dsaEncoding: "ieee-p1363",
-      });
-      assert.equal(
-        await sendAndRead(connection, `proof ${proof.toString("base64url")}`),
-        standby ? "standby-ready" : "ready",
-      );
-      return connection;
+    async function pair(registration: Awaited<ReturnType<typeof register>>) {
+      const offer = () =>
+        registration.frames.find((frame) => frame.startsWith("pool ") && !used.has(frame));
+      await vi.waitFor(() => assert.ok(offer()));
+      const frame = offer();
+      assert.ok(frame);
+      used.add(frame);
+      const data = await connect(worker, `${path}/data?ticket=${frame.slice(5)}`);
+      const hostPaired = nextMessage(data);
+      data.accept();
+      const client = await connect(worker, path + "/client", `${PROTOCOL}, ${token}`);
+      const clientPaired = nextMessage(client);
+      client.accept();
+      await Promise.all([hostPaired, clientPaired]);
+      return { client, data };
     }
 
-    async function openTunnel(registration: Awaited<ReturnType<typeof register>>) {
-      const incoming = nextMessage(registration);
-      const browser = await connect(worker, `${path}/browser`, `${PROTOCOL}, ${token}`);
-      browser.accept();
-      const id = await incoming;
-      assert.ok(typeof id === "string");
-      assert.match(id, /^[0-9a-f-]{36}$/);
-      const tunnel = await connect(worker, `${path}/tunnel/${id}`);
-      tunnel.accept();
-      return { browser, tunnel };
+    async function exchanges({ client, data }: Awaited<ReturnType<typeof pair>>) {
+      const frames: unknown[] = [];
+      const receive = ({ data: frame }: { data: unknown }) => frames.push(frame);
+      data.addEventListener("message", receive);
+      try {
+        client.send(Uint8Array.of(1, 2).buffer);
+        await vi.waitFor(() => assert.equal(frames.length, 2));
+        const [received, receipt] = frames;
+        assert.ok(received instanceof ArrayBuffer || received instanceof Uint8Array);
+        assert.deepEqual(
+          [...(received instanceof Uint8Array ? received : new Uint8Array(received))],
+          [1, 2],
+        );
+        assert.ok(typeof receipt === "string");
+        const ack = nextMessage(client);
+        data.send(receipt);
+        assert.equal(await ack, "received");
+      } finally {
+        data.removeEventListener("message", receive);
+      }
     }
 
-    async function exchanges(connection: Awaited<ReturnType<typeof openTunnel>>) {
-      const received = nextMessage(connection.tunnel);
-      connection.browser.send(Uint8Array.of(1, 2).buffer);
-      const bytes = await received;
-      assert.ok(bytes instanceof ArrayBuffer);
-      assert.deepEqual([...new Uint8Array(bytes)], [1, 2]);
-    }
-
-    const old = await register(false);
-    const live = await openTunnel(old);
-    const hostileStandby = await register(true);
-    const refused = nextClose(hostileStandby);
-    hostileStandby.send("latency 1");
+    const old = await register(worker, host);
+    const live = await pair(old);
+    const rejected = await register(worker, host, { standby: true });
+    const refused = nextClose(rejected.control);
+    rejected.control.send("latency 1");
     assert.equal(await refused, 1008);
     await exchanges(live);
 
-    const candidate = await register(true);
+    const candidate = await register(worker, host, { standby: true });
     await exchanges(live);
-    const duringStandby = await openTunnel(old);
-    await exchanges(duringStandby);
-    assert.equal(await sendAndRead(candidate, "standby-commit"), "ready");
-    const afterCommit = await openTunnel(candidate);
-    await exchanges(afterCommit);
+    assert.equal(await sendAndRead(candidate.control, "standby-commit"), "ready");
+    await exchanges(await pair(candidate));
     await exchanges(live);
-    const closed = nextClose(candidate);
-    candidate.close();
+    const closed = nextClose(candidate.control);
+    candidate.control.close();
     await closed;
-    const afterRollback = await openTunnel(old);
-    await exchanges(afterRollback);
     await exchanges(live);
+    await exchanges(await pair(old));
 
-    const stale = await register(true);
-    const replacement = await register(false);
-    const staleClosed = nextClose(stale);
-    stale.send("standby-commit");
+    const stale = await register(worker, host, { standby: true });
+    const replacement = await register(worker, host);
+    const staleClosed = nextClose(stale.control);
+    stale.control.send("standby-commit");
     assert.equal(await staleClosed, 1008);
-    await exchanges(await openTunnel(replacement));
+    await exchanges(await pair(replacement));
   });
+});
+
+/** The transport seam uses a real Host dispatcher. The core stub supplies only the projection. */
+async function inboxCore(path: string) {
+  const sockets = new Set<Socket>();
+  const listener = createServer((socket) => {
+    sockets.add(socket);
+    socket.on("error", () => socket.destroy());
+    socket.on("close", () => sockets.delete(socket));
+    let pending = "";
+    socket.setEncoding("utf8").on("data", (chunk: string) => {
+      const lines = (pending + chunk).split("\n");
+      pending = lines.pop() ?? "";
+      for (const line of lines) {
+        const call = JSON.parse(line) as { id: number; method: string };
+        const result =
+          call.method === "hello"
+            ? { generation: 1, framed: false, core: { id: "relay-seam-core" } }
+            : { terminals: [], seq: 0, channel: null };
+        socket.write(JSON.stringify({ jsonrpc: "2.0", id: call.id, result }) + "\n");
+      }
+    });
+  });
+  listener.listen(path);
+  await once(listener, "listening");
+  return async () => {
+    for (const socket of sockets) socket.destroy();
+    await new Promise<void>((resolve) => listener.close(() => resolve()));
+  };
+}
+
+async function deviceSigner(): Promise<DeviceSigner> {
+  const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, [
+    "sign",
+    "verify",
+  ]);
+  return {
+    publicKey: new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey)),
+    async sign(bytes) {
+      return new Uint8Array(
+        await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, pair.privateKey, bytes),
+      );
+    },
+  };
+}
+
+const encode = (value: object) => new TextEncoder().encode(JSON.stringify(value));
+
+function comingStream(session: Session) {
+  return new Promise<Stream>((resolve, reject) => {
+    session.onStream(resolve);
+    void session.closed.then(reject);
+  });
+}
+
+async function topicLines(stream: Stream) {
+  stream.close();
+  const { head, body } = await readChannelStream(stream, true);
+  expect(head.status).toBe(200);
+  const messages = body[Symbol.asyncIterator]();
+  const decode = new TextDecoder();
+  let pending = "";
+  return {
+    async next(): Promise<unknown> {
+      while (!pending.includes("\n")) {
+        const next = await messages.next();
+        if (next.done) throw new Error("Inbox stream closed before the topic caught up.");
+        pending += decode.decode(next.value, { stream: true });
+      }
+      const index = pending.indexOf("\n");
+      const value: unknown = JSON.parse(pending.slice(0, index));
+      pending = pending.slice(index + 1);
+      return value;
+    },
+    close: () => stream.reset(),
+  };
+}
+
+/** The isolated Host validates BootstrapGrants against a real JWKS response. */
+async function grantIssuer(accountId: string, environmentId: string, generation: string) {
+  const keys = generateKeyPairSync("ed25519");
+  const kid = "fixture-grant-key";
+  let origin = "";
+  const server = createHttpServer((request, response) => {
+    response.setHeader("Content-Type", "application/json");
+    const responses: Record<string, object> = {
+      "/api/auth/get-session": {
+        user: { id: accountId, name: "Fixture", email: "fixture@example.test" },
+        session: { expiresAt: new Date(Date.now() + 60_000).toISOString() },
+      },
+      "/v1/account/environments": { environmentId },
+      "/.well-known/sigo": {
+        service: "sigo",
+        version: 2,
+        providers: [],
+        jwks: `${origin}/jwks`,
+        relay: origin,
+      },
+      "/jwks": { keys: [{ ...keys.publicKey.export({ format: "jwk" }), kid }] },
+      [ENVIRONMENT_LINK_STATUS_PATH]: { linked: true, active: true },
+    };
+    if (request.url === ENVIRONMENT_LINK_STATUS_PATH)
+      response.setHeader("ETag", environmentLinkETag(generation));
+    const body = responses[request.url ?? ""];
+    request.resume();
+    if (!body) response.statusCode = 404;
+    response.end(JSON.stringify(body ?? {}));
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  origin = `http://127.0.0.1:${address.port}`;
+  return {
+    service: new URL(origin),
+    grant(key: ReturnType<typeof identifyChannelDevice>["key"]) {
+      const jkt = createHash("sha256").update(deviceKeyThumbprintInput(key)).digest("base64url");
+      return new SignJWT({ cnf: { jkt }, link_generation: generation })
+        .setProtectedHeader({ alg: "EdDSA", typ: BOOTSTRAP_GRANT_TYPE, kid })
+        .setIssuer(origin)
+        .setSubject(accountId)
+        .setAudience(environmentId)
+        .setJti(randomBytes(32).toString("base64url"))
+        .setIssuedAt()
+        .setExpirationTime("30s")
+        .sign(keys.privateKey);
+    },
+    close() {
+      server.closeAllConnections();
+      return new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+  };
+}
+
+test("Secure channel dispatches through Miniflare to the Host with early Inbox resume and revocation", async () => {
+  const { worker, db } = await startRelay();
+  const { owner, token } = await linkClient(db);
+  const root = mkdtempSync("/tmp/sigo-relay-seam-");
+  const setup = new AbortController();
+  const lifetime = AbortSignal.any([setup.signal, AbortSignal.timeout(20_000)]);
+  const directory = join(root, "state");
+  const assets = join(root, "assets");
+  const corePath = join(root, "core.sock");
+  mkdirSync(assets);
+  writeFileSync(join(assets, "index.html"), "<!doctype html><html></html>");
+  const stopCore = await inboxCore(corePath);
+  const started = await startHostDaemon({
+    host: "cli",
+    stateDirectory: directory,
+    coreSockets: [corePath],
+    port: 0,
+    webAssets: assets,
+  });
+  assert.equal(started.kind, "started");
+  const host = started.hostDaemon;
+  const access = new Access(directory);
+  let transport: Promise<void> | undefined;
+  let issuer: Awaited<ReturnType<typeof grantIssuer>> | undefined;
+  const sessions = new Set<Session>();
+  let phase = "registration";
+  try {
+    const { environmentId } = host;
+    const identity = await loadRelayIdentity(directory);
+    const { current } = await readEnvironmentChannelKeys({ directory, environmentId, identity });
+    await linkEnvironment(db, owner, identity.publicKey, environmentId);
+    const origin = await worker.ready;
+    let markReady!: () => void;
+    const ready = new Promise<void>((resolve) => {
+      markReady = resolve;
+    });
+    let observeNextHostFrame: (() => void) | undefined;
+    transport = runRelayConnector(
+      {
+        relay: () => Promise.resolve(origin),
+        environmentId,
+        identity,
+        onReady: markReady,
+        acceptChannel(carrier, signal) {
+          const observe = observeNextHostFrame;
+          observeNextHostFrame = undefined;
+          return host.acceptChannel(
+            {
+              ...carrier,
+              async send(bytes) {
+                await carrier.send(bytes);
+                observe?.();
+              },
+            },
+            signal,
+          );
+        },
+      },
+      lifetime,
+    );
+    await ready;
+    const device = await deviceSigner();
+    const openCarrier = (signal: AbortSignal) =>
+      openRelayCarrier(
+        origin,
+        environmentId,
+        token,
+        signal,
+        (url, protocols) =>
+          new WebSocket(url, { protocols, headers: { Origin: WEB } } as unknown as string[]),
+      ).carrier;
+    async function connect(
+      chosen = device,
+      earlyData?: EarlyIntent,
+      wrap: (carrier: Carrier) => Carrier = (carrier) => carrier,
+    ) {
+      const session = await openInitiator(wrap(openCarrier(lifetime)), {
+        environmentKey: { environmentId, publicKey: current.publicKey },
+        device: chosen,
+        requestCertificateRefresh: true,
+        ...(earlyData && { earlyData }),
+      });
+      sessions.add(session);
+      return session;
+    }
+
+    phase = "untrusted connection";
+    const untrusted = await connect();
+    phase = "untrusted approval status";
+    expect(await requestChannelSession(untrusted, DEVICE_ACCESS_PATHS.approval, {})).toMatchObject({
+      status: 200,
+      body: { state: "expired" },
+    });
+    expect(await requestChannelSession(untrusted, DEVICE_ACCESS_PATHS.devices, {})).toMatchObject({
+      status: 401,
+    });
+    const ticket = access.issueTicket().ticket;
+    expect(
+      await requestChannelSession(untrusted, DEVICE_ACCESS_PATHS.ticket, { ticket }),
+    ).toMatchObject({ status: 200 });
+    phase = "replay attempt";
+    const stranger = await connect(await deviceSigner(), {
+      operation: DEVICE_ACCESS_PATHS.ticket,
+      payload: encode({ ticket }),
+    });
+    expect(
+      await requestChannelSession(stranger, DEVICE_ACCESS_PATHS.ticket, { ticket }),
+    ).toMatchObject({ status: 403 });
+    expect(await requestChannelSession(stranger, DEVICE_ACCESS_PATHS.devices, {})).toMatchObject({
+      status: 401,
+    });
+    untrusted.close();
+    stranger.close();
+
+    let releaseAck!: () => void;
+    const ack = new Promise<void>((resolve) => {
+      releaseAck = resolve;
+    });
+    let flights = 0;
+    let hostFrames = 0;
+    observeNextHostFrame = () => {
+      if (++hostFrames === 3) releaseAck();
+    };
+    phase = "early Inbox";
+    const initial = await connect(
+      device,
+      { operation: INBOX_SUBSCRIPTION_PATH, payload: encode({}) },
+      (carrier) => ({
+        ...carrier,
+        async send(frame) {
+          if (++flights === 2) await ack;
+          await carrier.send(frame);
+        },
+      }),
+    );
+    let cursor: unknown;
+    try {
+      const initialTopic = await topicLines(await comingStream(initial));
+      const snapshot = await initialTopic.next();
+      expect(snapshot).toMatchObject({ kind: "snapshot", inbox: { entries: [], fallback: [] } });
+      cursor = (snapshot as { cursor: unknown }).cursor;
+      expect(await initialTopic.next()).toEqual({ kind: "caught-up", cursor });
+      initialTopic.close();
+    } finally {
+      releaseAck();
+    }
+    initial.close();
+
+    phase = "resume";
+    const same = await connect(device, {
+      operation: INBOX_SUBSCRIPTION_PATH,
+      payload: encode({ cursor }),
+    });
+    const resumed = await topicLines(await comingStream(same));
+    expect(await resumed.next()).toEqual({ kind: "caught-up", cursor });
+    resumed.close();
+    const replaced = await connect(device, {
+      operation: INBOX_SUBSCRIPTION_PATH,
+      payload: encode({ cursor: { generation: randomUUID(), seq: 1 } }),
+    });
+    const replacement = await topicLines(await comingStream(replaced));
+    expect(await replacement.next()).toMatchObject({ kind: "snapshot", cursor });
+    replacement.close();
+
+    phase = "stale certificate";
+    const stale = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, [
+      "deriveBits",
+    ]);
+    const stalePoint = await crypto.subtle.exportKey("raw", stale.publicKey);
+    const { signature: _signature, ...certificate } = current.certificate;
+    const payload = { ...certificate, publicKey: Buffer.from(stalePoint).toString("base64url") };
+    const signature = await crypto.subtle.sign(
+      { name: "ECDSA", hash: "SHA-256" },
+      identity.signingKey,
+      new TextEncoder().encode(channelKeyCertificateMessage(payload)),
+    );
+    const staleCertificate = {
+      ...payload,
+      signature: Buffer.from(signature).toString("base64url"),
+    };
+    expect(
+      await verifyChannelKeyCertificate(staleCertificate, {
+        environmentId,
+        identityPin: identity.publicKey,
+      }),
+    ).toBeDefined();
+    let attempts = 0;
+    const reconnect = createCertifiedChannelConnector({
+      environmentId,
+      identityPin: identity.publicKey,
+      certificate: staleCertificate,
+      device,
+      carrier(signal) {
+        attempts++;
+        return openCarrier(signal);
+      },
+    });
+    const refreshed = await reconnect(undefined, lifetime);
+    sessions.add(refreshed.session);
+    expect(attempts).toBe(2);
+    expect(
+      await requestChannelSession(refreshed.session, DEVICE_ACCESS_PATHS.devices, {}),
+    ).toMatchObject({ status: 200 });
+
+    phase = "priority during bulk contention";
+    const contended = await connect(device, undefined, (carrier) => ({
+      ...carrier,
+      async send(frame) {
+        await delay(3, undefined, { signal: lifetime });
+        await carrier.send(frame);
+      },
+    }));
+    const bulkBody = { data: randomBytes(2600).toString("base64url") };
+    let bulkCompleted = 0;
+    const bulk = Array.from({ length: 24 }, async () => {
+      const stream = await openChannelStream(
+        contended,
+        "/api/fixture-bulk",
+        { priority: "bulk" },
+        {
+          method: "POST",
+          body: bulkBody,
+        },
+        lifetime,
+      );
+      try {
+        const { head } = await readChannelStream(stream);
+        expect(head.status).toBe(404);
+        bulkCompleted++;
+      } finally {
+        stream.reset();
+      }
+    });
+    const drained = Promise.all(bulk);
+    void drained.catch(() => {});
+    const foreground = await openChannelStream(
+      contended,
+      DEVICE_ACCESS_PATHS.devices,
+      { priority: "interactive-terminal" },
+      { method: "POST", body: {} },
+      lifetime,
+    );
+    expect((await readChannelStream(foreground)).head.status).toBe(200);
+    expect(
+      await requestChannelSession(contended, DEVICE_ACCESS_PATHS.devices, {}, lifetime),
+    ).toMatchObject({ status: 200 });
+    expect(bulkCompleted).toBeLessThan(bulk.length);
+    foreground.reset();
+    await drained;
+
+    phase = "BootstrapGrant and replacement ACK";
+    const generation = await db
+      .prepare(
+        "SELECT 'legacy-' || linked_at AS generation FROM environment_links WHERE environment_id = ?",
+      )
+      .bind(environmentId)
+      .first<string>("generation");
+    assert.ok(generation);
+    issuer = await grantIssuer(owner, environmentId, generation);
+    expect(
+      await linkEnvironmentToAccount({
+        service: issuer.service,
+        bearer: "fixture",
+        stateDirectory: directory,
+        name: "Fixture",
+      }),
+    ).toMatchObject({ kind: "linked" });
+    access.setLocalPolicy("approve");
+    const applicant = await deviceSigner();
+    const { id: applicantId, key } = identifyChannelDevice(applicant.publicKey);
+    const nonce = randomBytes(32).toString("base64url");
+    const commitment = createHash("sha256")
+      .update(grantCommitmentMessage(key, nonce))
+      .digest("base64url");
+    const intent = { operation: CHANNEL_ENROLLMENT_INTENT, payload: encode({ commitment }) };
+    const grant = await issuer.grant(key);
+    let unblock!: () => void;
+    const held = new Promise<void>((resolve) => {
+      unblock = resolve;
+    });
+    let blocked!: () => void;
+    const atAck = new Promise<void>((resolve) => {
+      blocked = resolve;
+    });
+    let frames = 0;
+    let abortAbandoned: (() => void) | undefined;
+    const abandoned = connect(applicant, intent, (carrier) => {
+      abortAbandoned = () => carrier.close();
+      return {
+        ...carrier,
+        async send(frame) {
+          if (++frames === 2) {
+            blocked();
+            await held;
+          }
+          await carrier.send(frame);
+        },
+      };
+    });
+    void abandoned.catch(() => {});
+    await atAck;
+    expect(access.pendingApprovals()).toEqual([]);
+    abortAbandoned?.();
+    unblock();
+    await expect(abandoned).rejects.toThrow("Relay data carrier closed.");
+    const replacementApplicant = await connect(applicant, intent);
+    expect(
+      await requestChannelSession(replacementApplicant, DEVICE_ACCESS_PATHS.grant, {
+        grant,
+        nonce,
+      }),
+    ).toMatchObject({ status: 202, body: { pending: { expiresAt: expect.any(Number) } } });
+    expect(
+      await requestChannelSession(replacementApplicant, DEVICE_ACCESS_PATHS.approval, {}),
+    ).toMatchObject({ status: 200, body: { state: "pending" } });
+    expect(access.pendingApprovals()).toEqual([expect.objectContaining({ deviceId: applicantId })]);
+    const repeated = await connect(applicant, intent);
+    expect(
+      await requestChannelSession(repeated, DEVICE_ACCESS_PATHS.grant, { grant, nonce }),
+    ).toMatchObject({ status: 403 });
+    expect(access.approveLocal(applicantId)).toBe(true);
+    expect(
+      await requestChannelSession(replacementApplicant, DEVICE_ACCESS_PATHS.approval, {}),
+    ).toMatchObject({ status: 200, body: { state: "approved" } });
+    expect(
+      await requestChannelSession(replacementApplicant, DEVICE_ACCESS_PATHS.devices, {}),
+    ).toMatchObject({ status: 200 });
+
+    phase = "revocation";
+    expect(access.revokeLocalDevice(identifyChannelDevice(device.publicKey).id)).toBe(true);
+    await Promise.all([same.closed, replaced.closed, refreshed.session.closed, contended.closed]);
+  } catch (error) {
+    throw new Error(`Failed during ${phase}`, { cause: error });
+  } finally {
+    for (const session of sessions) session.close();
+    setup.abort();
+    await transport;
+    access.close();
+    await host.stop();
+    await stopCore();
+    await issuer?.close();
+    rmSync(root, { recursive: true, force: true });
+  }
 });

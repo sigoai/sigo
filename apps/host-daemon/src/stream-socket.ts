@@ -1,21 +1,20 @@
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 
-import { accessSessionCookie, DeviceTrustRevoked } from "@sigo/access/server";
-import { DEFAULT_MAX_STREAM_MESSAGE_BYTES, type StreamTunnelRoute } from "@sigo/relay/contract";
+import { DeviceTrustRevoked } from "@sigo/access/server";
+import { DEFAULT_MAX_STREAM_MESSAGE_BYTES, type StreamRoute } from "@sigo/relay/contract";
 import type { Stream } from "@sigo/secure-channel";
 import { TERMINAL_RECORDS_PROTOCOL } from "@sigo/terminals/contract";
 
 import { AccessUnavailable, type MaybeAsync } from "./access-authority.ts";
 import {
   ownerAccess,
-  type ApiCaller,
   type ApiOptions,
   type ChannelCaller,
   type OwnerCaller,
 } from "./api-context.ts";
 import { ChannelResponse } from "./channel-io.ts";
-import { channelAccess, deviceAccess } from "./device-api.ts";
+import { channelAccess } from "./device-api.ts";
 import { reject } from "./http-io.ts";
 import {
   acceptWebSocket,
@@ -29,11 +28,11 @@ import type { WorkbenchAccess } from "./workbench.ts";
 
 // Generic binary WebSocket upgrade router on Host daemon's local listener (ADR-0028, ADR-0038, SIGO-419):
 // dispatches registered streaming channels by path and subprotocol using the same Host/Origin, caller identity,
-// and Access authorization checks as the HTTP API. Both loopback clients and the Relay stream bridge connect here.
+// and Access authorization checks as the HTTP API. Secure channel clients use the same channel registrations.
 
 export interface StreamChannelRegistration {
-  /** Shared path, subprotocol, content-type, and size limit metadata (also registered on `runRelayConnector`). */
-  readonly route: StreamTunnelRoute;
+  /** Shared path, subprotocol, content-type, and size limit metadata. */
+  readonly route: StreamRoute;
   /** Error code returned on HTTP 426 when the client does not offer `route.protocol`. */
   readonly protocolMismatchError?: string;
   /** Authorizes the upgrade caller; returns a stable error code to refuse or undefined to accept. */
@@ -44,11 +43,11 @@ export interface StreamChannelRegistration {
 
 export interface StreamUpgradeOptions {
   readonly delegate?: StreamTransport | undefined;
-  readonly api: Pick<ApiOptions, "access" | "watchCore" | "origin">;
+  readonly api: Pick<ApiOptions, "watchCore">;
   /** Host / Origin rules on the local listener (`loopbackRefusal` invoked as a non-GET request). */
   refusal(request: IncomingMessage): string | undefined;
-  /** Identifies the caller: Trusted device if arriving via Relay tunnel, otherwise Local owner cookie; undefined if neither. */
-  caller(request: IncomingMessage): ApiCaller | undefined;
+  /** Identifies the Local owner using the loopback session cookie. */
+  caller(request: IncomingMessage): OwnerCaller | undefined;
 }
 
 export type StreamTransport = (
@@ -102,22 +101,11 @@ export async function handleStreamUpgrade(
   if (!offeredProtocols(request).includes(channel.route.protocol))
     return refuseUpgrade(socket, 426, channel.protocolMismatchError ?? "stream_protocol_mismatch");
 
-  const access =
-    caller.kind === "owner"
-      ? ownerAccess(caller, options.api)
-      : deviceAccess({
-          options: options.api,
-          session: accessSessionCookie(options.api.origin).read(request.headers.cookie),
-        });
-  // Pause the front socket during proof IPC. Recheck the session before handing it to Streams.
+  const access = ownerAccess(caller, options.api);
   socket.pause();
   let denied: string | undefined;
   try {
-    denied = await authorizeChannel(
-      channel,
-      access,
-      readUpgradeProof(url.searchParams.get("proof")),
-    );
+    denied = await authorizeChannel(channel, access);
   } catch (error) {
     if (socket.destroyed) return;
     if (error instanceof AccessUnavailable) return refuseUpgrade(socket, 503, "access_unavailable");
@@ -256,15 +244,5 @@ export async function handleChannelUpgrade(
   } finally {
     lifetime.removeEventListener("abort", close);
     close();
-  }
-}
-
-/** Proof in query string: base64url-encoded JSON; invalid values are treated as missing (Access returns invalid_request). */
-export function readUpgradeProof(value: string | null): unknown {
-  if (!value) return undefined;
-  try {
-    return JSON.parse(Buffer.from(value, "base64url").toString("utf8"));
-  } catch {
-    return undefined;
   }
 }

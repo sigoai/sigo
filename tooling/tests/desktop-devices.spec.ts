@@ -88,6 +88,7 @@ test("desktop Account and devices: account and computers, new device notice, app
     environmentId: environment.id,
     pin: environment.publicKey,
     accountToken,
+    account: { service: service.origin, session: bearer },
   };
   async function requestAccess(device: TestDevice, label: { name: string; kind: string }) {
     const response = await service.fetch(`/v1/account/environments/${target.environmentId}/grant`, {
@@ -177,9 +178,7 @@ test("desktop Account and devices: account and computers, new device notice, app
   const ipadRow = devices.getByRole("listitem", { name: "iPad Air" });
   await ipadRow.getByRole("button", { name: "Revoke", exact: true }).click();
   await expect(ipadRow).toHaveCount(0);
-  expect(
-    (await environmentRequest(target, "/api/challenge", { purpose: "devices" }, session)).status,
-  ).toBe(401);
+  expect((await environmentRequest(target, "/api/devices", {}, session)).status).toBe(401);
   expect(runDevices(env).output).not.toContain("iPad Air");
 
   // Toggle off writes locally.

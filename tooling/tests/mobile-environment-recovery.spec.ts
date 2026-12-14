@@ -5,19 +5,15 @@
 //    verifies four-scope states and blast radii match strictly, and after recovery waits for fresh snapshot, takes control implicitly, and delivers real probe input (same PID, no replay);
 // 3. Revokes device authorization on the computer (`sigo devices revoke`):
 //    verifies `/api/environment/stream` disconnects immediately, connect probe returns `device_revoked`, and subsequent protected directory reads are rejected.
-import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
-import { z } from "zod";
 
 import {
   AccessRefused,
   EnvironmentError,
   expectOk,
-  joinEnvironment,
-  proveDevice as proveDirectoryDevice,
   type EnvironmentReply,
 } from "../../contexts/access/src/client.ts";
 import {
@@ -34,10 +30,11 @@ import {
 } from "../../contexts/environment/src/contract.ts";
 import { type ControlRecord } from "../../contexts/terminals/src/contract.ts";
 import { cleanUp, coreRpc, startCore } from "./core-fixture.ts";
+import type { TestEnvironmentChannel } from "./environment-client.ts";
 import {
   createDevice,
   environmentFetch,
-  environmentRequest,
+  openTestChannel,
   type EnvironmentTarget,
   type TestDevice,
 } from "./environment-client.ts";
@@ -69,12 +66,8 @@ async function* replyChunks(body: ReadableStream<Uint8Array> | null): AsyncGener
 
 interface RelayProjectionClient {
   readonly paths: string[];
-  /**
-   * The AccessSession this simulated device currently holds. `/api/connect` rotates it (the Host daemon drops the
-   * presented session, `apps/host-daemon/src/device-api.ts` connect handler), so every later request from the same
-   * device must read it here instead of keeping the session it started with.
-   */
-  session(): string | null;
+  /** The live authenticated channel reused by projection and terminal operations. */
+  session(): TestEnvironmentChannel | null;
   readonly getState: () => EnvironmentProjectionStoreState;
   start(): void;
   suspend(): void;
@@ -83,8 +76,7 @@ interface RelayProjectionClient {
 
 interface RelayProjectionOptions {
   /**
-   * Test seam: awaited before each post-stream revocation probe (`/api/connect`). Holding it until the Host daemon is
-   * back makes the probe reach a live Host daemon, so the reconnect deterministically rotates the session.
+   * Hold the post-stream trust probe until the restarted Host daemon is serving.
    */
   beforeProbe?: () => Promise<void>;
 }
@@ -93,11 +85,11 @@ interface RelayProjectionOptions {
 function startMobileRelayProjection(
   linked: LinkedEnvironment,
   device: TestDevice,
-  initialSession: string,
+  initialSession: TestEnvironmentChannel,
   options: RelayProjectionOptions = {},
 ): RelayProjectionClient {
   const { target } = linked;
-  let session: string | null = initialSession;
+  let session: TestEnvironmentChannel | null = initialSession;
   const paths: string[] = [];
   let release: (() => void) | undefined;
 
@@ -105,7 +97,7 @@ function startMobileRelayProjection(
     path: string,
     body: object,
     signal: AbortSignal,
-    leased: string | null,
+    leased: TestEnvironmentChannel | null,
   ): Promise<EnvironmentReply> {
     paths.push(path);
     const result = await environmentFetch(target, path, JSON.stringify(body), leased, signal);
@@ -120,32 +112,16 @@ function startMobileRelayProjection(
   }
 
   async function join(signal: AbortSignal): Promise<void> {
-    await joinEnvironment(
-      (path, body, reading) => send(path, body, reading, session),
-      device,
-      signal,
-      {
-        sha256: async (value) => createHash("sha256").update(value).digest(),
-        issueGrant: async (key, requestSignal) => {
-          requestSignal.throwIfAborted();
-          const response = await linked.site.service.fetch(
-            `/v1/account/environments/${target.environmentId}/grant`,
-            {
-              method: "POST",
-              headers: {
-                Authorization: `Bearer ${linked.owner.sessionToken}`,
-                "Content-Type": "application/json",
-              },
-              body: JSON.stringify({ key }),
-            },
-          );
-          requestSignal.throwIfAborted();
-          if (!response.ok) throw new Error(`Grant request failed: ${response.status}`);
-          return z.object({ grant: z.string() }).parse(await response.json()).grant;
-        },
-        refusesGrant: () => false,
-      },
-    );
+    signal.throwIfAborted();
+    const opened = await openTestChannel(target, device);
+    if (opened.status.status !== "trusted") {
+      opened.session.close();
+      throw new AccessRefused(
+        opened.status.status === "revoked" ? "device_revoked" : "grant_rejected",
+      );
+    }
+    session?.close();
+    session = opened.session;
   }
 
   // The restart test deliberately holds the probe across the Host daemon process restart.
@@ -155,11 +131,7 @@ function startMobileRelayProjection(
     transport: {
       via: "relay",
       async open(signal) {
-        const leased = session;
-        const post = (path: string, body: object, reading: AbortSignal) =>
-          send(path, body, reading, leased);
-        const proof = await proveDirectoryDevice(post, device, "directory", signal);
-        const reply = await expectOk(await post(ENVIRONMENT_STREAM_PATH, proof, signal));
+        const reply = await expectOk(await send(ENVIRONMENT_STREAM_PATH, {}, signal, session));
         async function* decode(): AsyncGenerator<string> {
           const decoder = new TextDecoder();
           for await (const bytes of reply.chunks()) yield decoder.decode(bytes, { stream: true });
@@ -200,7 +172,10 @@ function startMobileRelayProjection(
       release?.();
       release = undefined;
     },
-    dispose: () => store.dispose(),
+    dispose() {
+      store.dispose();
+      session?.close();
+    },
   };
 }
 
@@ -239,7 +214,7 @@ interface RelayTerminal {
 async function openRelayTerminalToFirstFrame(
   target: EnvironmentTarget,
   device: TestDevice,
-  session: string | null,
+  session: TestEnvironmentChannel | null,
   reference: { environmentId: string; coreId: string; address: string },
 ): Promise<RelayTerminal> {
   const { status, channel } = await openDeviceRecords(target, device, session);
@@ -449,24 +424,10 @@ test("中继受信手机会话：快照与增量、前后台重连、环境传�
     await new Promise((resolve) => setTimeout(resolve, 1_000));
     expect(client.paths.filter((p) => p === ENVIRONMENT_STREAM_PATH).length).toBe(callsAfterRevoke);
 
-    // Probe with the session the device held when it was revoked: the start session may already be rotated away,
-    // which would make these 401s pass without proving the revocation.
-    const revokedSession = client.session();
-    const deniedChallenge = await environmentRequest(
-      linked.target,
-      "/api/challenge",
-      { purpose: "directory" },
-      revokedSession,
-    );
-    expect(deniedChallenge.status).toBe(401);
-
-    const deniedStream = await environmentRequest(
-      linked.target,
-      ENVIRONMENT_STREAM_PATH,
-      {},
-      revokedSession,
-    );
-    expect(deniedStream.status).toBe(401);
+    await client.session()?.closed;
+    const reopened = await openTestChannel(linked.target, device);
+    expect(reopened.status.status).toBe("revoked");
+    await reopened.session.closed;
 
     expect(peerClient.getState().projection?.directory).toBe(peerDirectory);
     expect(peerClient.paths.filter((path) => path === ENVIRONMENT_STREAM_PATH)).toHaveLength(
@@ -475,14 +436,6 @@ test("中继受信手机会话：快照与增量、前后台重连、环境传�
     await takeAndSendThroughRelay(peerObservation, "PEER-KEPT\r");
     await expect.poll(async () => (await peerCore?.probe())?.keys).toContain(hex("PEER-KEPT\r"));
     expect((await peerCore.probe()).pid).toBe(peerPid);
-
-    const deniedList = await environmentRequest(
-      linked.target,
-      "/api/terminals",
-      {},
-      revokedSession,
-    );
-    expect(deniedList.status).toBe(401);
   } finally {
     await cleanUp(
       () => peerObservation?.abort(),
@@ -497,11 +450,8 @@ test("中继受信手机会话：快照与增量、前后台重连、环境传�
   }
 });
 
-// SIGO-347: when the stream ends on a Host daemon restart, the device's revocation probe calls `/api/connect`. If the
-// Host daemon is already back, connect issues a new session and drops the presented one, so a channel opened with the
-// session the device started with gets 401 `session_required`. Holding the probe until the restart completes pins that
-// ordering instead of leaving it to scheduling.
-test("Host daemon restart: the reconnect probe rotates the AccessSession, and terminal channels follow the current one", async ({
+// Holding the verification probe until the Host restart completes makes replacement deterministic.
+test("Host restart replaces the Secure channel and restores terminal streams", async ({
   browser,
 }) => {
   test.setTimeout(60_000);
@@ -534,13 +484,7 @@ test("Host daemon restart: the reconnect probe rotates the AccessSession, and te
     // The probe reached the restarted Host daemon: the device now holds a new session and the old one is gone.
     const current = client.session();
     expect(current).not.toBe(session);
-    const stale = await environmentRequest(
-      linked.target,
-      "/api/challenge",
-      { purpose: "observe" },
-      session,
-    );
-    expect(stale).toMatchObject({ status: 401, body: { error: "session_required" } });
+    await session.closed;
 
     const observed = await openRelayTerminalToFirstFrame(linked.target, device, current, {
       environmentId: linked.target.environmentId,

@@ -79,6 +79,7 @@ for (const rollback of [false, true]) {
             environmentId: id,
             pin: selected.publicKey,
             accountToken: await api.readAccountToken(),
+            account: { service: service.origin, session: account.sessionToken },
           };
           const grant = await api.requestBootstrapGrant(id, witness.key);
           const proof = await proveGrant(target, witness);

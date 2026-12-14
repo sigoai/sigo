@@ -7,6 +7,7 @@ import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { routeGitHub, signInAs, startAccountSite } from "./account-fixture.ts";
 import { captureScreen, cleanUp, startCore } from "./core-fixture.ts";
 import { runHostDaemon, runLogin } from "./host-daemon-fixture.ts";
+import { shapeSecureInboxRelay, useRelayProxy } from "./secure-inbox-relay-proxy.ts";
 import { seedTerminalKeyboardCalibration } from "./terminal-keyboard-fixture.ts";
 
 // SIGO-163: Local workbench page signs in to an Account, opens another computer under that Account
@@ -66,10 +67,10 @@ test("local page signs in, opens remote computer over relay, keeps local direct,
   const envB = hostDaemonEnv(root, "state-b", remote.socketPath, service);
   let hostDaemonB: ReturnType<typeof runHostDaemon> | undefined;
   const hosted = await browser.newPage();
+  const relay = await shapeSecureInboxRelay(site.service.relayOrigin, 0);
   try {
     // Outbound browser connections: local computer must only use same-origin `/api`, and Relay WebSocket must only open to the other computer.
-    const sockets: string[] = [];
-    page.on("websocket", (socket) => sockets.push(socket.url()));
+    await useRelayProxy(page, service, relay);
     const localApi: string[] = [];
     page.on("request", (request) => {
       const url = new URL(request.url());
@@ -159,15 +160,14 @@ test("local page signs in, opens remote computer over relay, keeps local direct,
 
     // 6. Network check: local computer directory syncs over same-origin `/api/environment/stream`; Relay WebSocket opens only to the other computer.
     expect(localApi).toContain(`${url.origin}/api/environment/stream`);
-    expect(sockets.length).toBeGreaterThan(0);
-    for (const socket of sockets) {
-      expect(new URL(socket).origin.replace(/^ws/, "http")).toBe(site.service.relayOrigin.origin);
-      expect(socket).toContain(`/v1/environments/${remoteId}/browser`);
-      expect(socket).not.toContain(localId!);
-    }
+    expect(relay.flights.length).toBeGreaterThan(0);
+    expect(new Set(relay.flights.map(({ environmentId }) => environmentId))).toEqual(
+      new Set([remoteId]),
+    );
   } finally {
     await cleanUp(
       () => hosted.close(),
+      () => relay.close(),
       () => hostDaemonA.stop(),
       async () => hostDaemonB?.stop(),
       () => local.stop(),

@@ -1,6 +1,3 @@
-import { proofSchema } from "@sigo/access/contract";
-import { accessSessionCookie } from "@sigo/access/server";
-
 import {
   ownerAccess,
   type ApiCaller,
@@ -37,7 +34,7 @@ interface BotScopeRouteOptions {
 export async function authorizeBotRoute(
   request: ApiRequest,
   response: ApiResponse,
-  options: Pick<ApiOptions, "access" | "origin" | "watchCore">,
+  options: Pick<ApiOptions, "watchCore">,
   caller: ApiCaller,
   maxBodyBytes?: number,
 ): Promise<{ body: unknown; access: BotRouteAccess } | undefined> {
@@ -52,52 +49,22 @@ export async function authorizeBotRoute(
       },
     };
   }
-  if (caller.kind === "channel") {
-    if (!caller.active()) {
-      reject(response, 401, "session_required");
-      return undefined;
-    }
-    const access = channelAccess(caller, options);
-    const body = await readJson(request, maxBodyBytes);
-    if (!access.active()) {
-      reject(response, 401, "session_required");
-      return undefined;
-    }
-    return {
-      body,
-      access: {
-        ...access,
-        actorLabel: caller.deviceName() ?? "Another device",
-        actorId: `device:${caller.deviceId}`,
-      },
-    };
-  }
-  const session = accessSessionCookie(options.origin).read(request.headers.cookie);
-  if (!session || !options.access.hasSession(session)) {
+  if (!caller.active()) {
     reject(response, 401, "session_required");
     return undefined;
   }
+  const access = channelAccess(caller, options);
   const body = await readJson(request, maxBodyBytes);
-  const proof = proofSchema.safeParse(body);
-  if (!proof.success) {
-    reject(response, 400, "invalid_request");
+  if (!access.active()) {
+    reject(response, 401, "session_required");
     return undefined;
   }
-  if (
-    !(await options.access.authorizeSession("bots", session, proof.data)) ||
-    !options.access.hasSession(session)
-  ) {
-    reject(response, 403, "invalid_proof");
-    return undefined;
-  }
-  const deviceLabel = options.access.sessionDeviceName(session);
   return {
     body,
     access: {
-      active: () => options.access.hasSession(session),
-      watch: (controller) => options.access.watchAccessSession(session, controller),
-      actorLabel: deviceLabel ?? "Another device",
-      actorId: `device:${deviceLabel ?? "trusted-device"}`,
+      ...access,
+      actorLabel: caller.deviceName() ?? "Another device",
+      actorId: `device:${caller.deviceId}`,
     },
   };
 }
@@ -120,8 +87,7 @@ export function createBotScopeRoute(
   return {
     action,
     owner: ({ request, response, options, caller }) => run(request, response, options, caller),
-    device: ({ request, response, options, channel }) =>
-      run(request, response, options, channel ?? { kind: "device" }),
+    device: ({ request, response, options, channel }) => run(request, response, options, channel),
     ...(maxBodyBytes !== undefined && { maxBodyBytes }),
   };
 }

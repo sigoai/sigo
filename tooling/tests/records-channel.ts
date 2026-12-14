@@ -1,7 +1,5 @@
 import type { Page } from "@playwright/test";
 
-import { openStreamThroughRelay } from "#test-fixtures/relay-client";
-
 import {
   decodeDownstreamRecord,
   encodeTerminalRecords,
@@ -14,7 +12,12 @@ import {
   type TerminalReference,
   type UpstreamRecord,
 } from "../../contexts/terminals/src/contract.ts";
-import { proveDevice, type EnvironmentTarget, type TestDevice } from "./environment-client.ts";
+import {
+  openTestStream,
+  type EnvironmentTarget,
+  type TestDevice,
+  type TestEnvironmentChannel,
+} from "./environment-client.ts";
 
 // Node-side terminal data channel client (ADR-0028, `/api/terminal/records`): acts as "another viewer" in acceptance tests,
 // mounting terminals, taking control, and sending input through the real Host daemon (since SIGO-295, take control goes exclusively over this channel).
@@ -113,48 +116,36 @@ export async function openRecordsChannel(origin: string, cookie: string): Promis
 export async function openDeviceRecords(
   target: EnvironmentTarget,
   device: TestDevice | null,
-  session: string | null,
+  session: TestEnvironmentChannel | null,
   proof?: unknown,
 ): Promise<{ status: number; channel?: RecordsChannel }> {
-  if (proof === undefined) {
-    if (!device) throw new Error("没有设备也没有现成证明。");
-    proof = await proveDevice(target, device, "observe", session);
-  }
-  const controller = new AbortController();
-  const tunnel = await openStreamThroughRelay(
-    {
-      relay: target.relay,
-      environmentId: target.environmentId,
-      pin: target.pin,
-      credential: target.accountToken,
-      openSocket: (url, protocols) =>
-        new WebSocket(url, {
-          protocols,
-          headers: { Origin: target.webOrigin },
-        } as unknown as string[]),
-    },
-    { path: TERMINAL_RECORDS_PATH, body: JSON.stringify(proof), session },
-    controller.signal,
+  const stream = await openTestStream(
+    target,
+    device,
+    session,
+    TERMINAL_RECORDS_PATH,
+    "interactive-terminal",
+    proof,
   );
-  if (tunnel.head.status !== 200) {
-    tunnel.close();
-    return { status: tunnel.head.status };
+
+  if (stream.head.status !== 200) {
+    stream.close();
+    return { status: stream.head.status };
   }
   let sending = Promise.resolve();
   const client = recordsClient({
     send(bytes) {
-      sending = sending.then(() => tunnel.send(bytes)).catch(() => undefined);
+      sending = sending.then(() => stream.send(bytes)).catch(() => undefined);
     },
     close() {
-      controller.abort();
-      tunnel.close();
+      stream.close();
     },
   });
   const closed = (async () => {
     try {
-      for await (const chunk of tunnel.body) client.receive(chunk);
+      for await (const chunk of stream.body) client.receive(chunk);
     } catch {
-      // Tunnel closed or disconnected.
+      // Secure channel stream closed or disconnected.
     }
   })();
   return { status: 200, channel: { ...client, closed } };

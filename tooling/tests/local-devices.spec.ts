@@ -155,6 +155,7 @@ test("local browser manages devices: Add phone QR, approval toggle, code approva
       environmentId: localId,
       pin: environment.publicKey,
       accountToken,
+      account: { service: service.origin, session: bearer ?? "" },
     };
     const ipad = await createDevice();
     const grant = (
@@ -189,14 +190,7 @@ test("local browser manages devices: Add phone QR, approval toggle, code approva
     await ipadRow.getByRole("button", { name: "Revoke", exact: true }).click();
     await expect(ipadRow).toHaveCount(0);
     expect(
-      (
-        await environmentRequest(
-          target,
-          "/api/challenge",
-          { purpose: "devices" },
-          asked.session ?? null,
-        )
-      ).status,
+      (await environmentRequest(target, "/api/devices", {}, asked.session ?? null)).status,
     ).toBe(401);
     expect(runDevices(env).output).toMatch(/Revoked or denied \(1\)/);
     const revoked = devices.getByRole("region", { name: "Revoked or denied devices" });

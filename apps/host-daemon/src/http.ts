@@ -1,5 +1,5 @@
 import { DEVICE_ACCESS_PATHS, OWNER_ACCESS_PREFIX } from "@sigo/access/contract";
-import { accessSessionCookie, type LocalOwnerAuth } from "@sigo/access/server";
+import { type LocalOwnerAuth } from "@sigo/access/server";
 import { z } from "zod";
 
 import {
@@ -11,7 +11,7 @@ import {
   type OwnerCaller,
 } from "./api-context.ts";
 import { BOT_ROUTE_GROUPS } from "./bot-runtime-routes.ts";
-import { DEVICE_ROUTES, channelAccess, deviceAccess } from "./device-api.ts";
+import { DEVICE_ROUTES, channelAccess } from "./device-api.ts";
 import {
   type ApiRequest,
   type ApiResponse,
@@ -28,7 +28,7 @@ import { handleWorkbenchApi, MAX_WORKBENCH_BODY_BYTES } from "./workbench.ts";
 export type { ApiCaller, ApiOptions, LocalRuntime } from "./api-context.ts";
 
 // Host daemon API entry point (ADR-0014): one route table mapping path -> caller kind -> handler. Transport (local listener,
-// Relay tunnel) authenticates the caller; paths absent from the route table are workbench APIs (Terminal directory, layout,
+// Secure channel) authenticates the caller; paths absent from the route table are workbench APIs (Terminal directory, layout,
 // history, rerun, ...), sharing one implementation across caller kinds with different access rules (proof, holder, lifecycle).
 
 /**
@@ -122,7 +122,7 @@ export async function handleApi(
     response.setHeader("Allow", "POST");
     return reject(response, 405, "method_not_allowed");
   }
-  // Body size limit matches desktop protocol and Relay tunnel: reject with 413 before dispatching (workbench API contract test).
+  // Body size limit matches desktop protocol and Secure channel: reject with 413 before dispatching (workbench API contract test).
   const path = request.url ?? "/";
   const route = routeOf(path);
   const maxBodyBytes = requestBodyLimitFor(path);
@@ -131,14 +131,7 @@ export async function handleApi(
     return reject(response, 413, "payload_too_large");
   }
   if (caller.kind === "owner") return handleOwner(request, response, caller, options, path, route);
-  return handleDevice(
-    request,
-    response,
-    options,
-    path,
-    route,
-    caller.kind === "channel" ? caller : undefined,
-  );
+  return handleDevice(request, response, options, path, route, caller);
 }
 
 async function handleOwner(
@@ -164,33 +157,16 @@ async function handleDevice(
   options: ApiOptions,
   path: string,
   route: ApiRoute | undefined,
-  channel?: ChannelCaller,
+  channel: ChannelCaller,
 ): Promise<void> {
-  if (channel && !channelMayDispatch(channel, path))
-    return reject(response, 401, "session_required");
-  const cookie = accessSessionCookie(options.origin);
-  const context = {
-    request,
-    response,
-    options,
-    path,
-    session: channel ? undefined : cookie.read(request.headers.cookie),
-    ...(channel && { channel }),
-    setSession(token: string, maxAge: number) {
-      response.setHeader("Set-Cookie", cookie.set(token, maxAge));
-    },
-  };
+  if (!channelMayDispatch(channel, path)) return reject(response, 401, "session_required");
+  const context = { request, response, options, path, channel };
   if (route?.device) return route.device(context);
   if (route && route.otherCaller !== "unknown") {
     request.resume();
     return reject(response, 403, "owner_only");
   }
-  return workbench(
-    request,
-    response,
-    options,
-    channel ? channelAccess(channel, options) : deviceAccess(context),
-  );
+  return workbench(request, response, options, channelAccess(channel, options));
 }
 
 const localSessionSchema = z.object({ token: z.string().max(200) });

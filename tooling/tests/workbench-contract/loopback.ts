@@ -2,7 +2,7 @@ import { join } from "node:path";
 
 import { startHostDaemon } from "../../../apps/host-daemon/src/daemon.ts";
 import { issueLocalOwnerToken, readLocalCredential } from "../../../contexts/access/src/server.ts";
-import { localOwnerClient, type WorkbenchTransport, type WorkbenchWire } from "./harness.ts";
+import { workbenchClient, type WorkbenchTransport, type WorkbenchWire } from "./harness.ts";
 
 // Host daemon's loopback listener (`127.0.0.1`; Host and Origin must be a local page). Direct local connections only accept the Local owner (ADR-0014):
 // just like `sigo open`, read the local credential in the state directory to sign a one-time token and exchange it for a cookie at `/api/local/session`.
@@ -11,7 +11,7 @@ import { localOwnerClient, type WorkbenchTransport, type WorkbenchWire } from ".
 /** loopback transport: Node fetch against the local listener with Origin and Local owner cookie. */
 function loopbackWire(origin: string, cookie: string): WorkbenchWire {
   return {
-    async post(path, body, _session, signal) {
+    async post(path, body, signal) {
       const response = await fetch(new URL(path, origin), {
         method: "POST",
         headers: { Origin: origin, "Content-Type": "application/json", Cookie: cookie },
@@ -26,7 +26,6 @@ function loopbackWire(origin: string, cookie: string): WorkbenchWire {
 export const loopbackOwner: WorkbenchTransport = {
   name: "loopback",
   identity: "本机主人",
-  proofRequired: false,
   coreEventSessions: 1,
   multiClient: true,
   deviations: {},
@@ -57,7 +56,7 @@ export const loopbackOwner: WorkbenchTransport = {
         const [set] = redeemed.headers.getSetCookie();
         const cookie = set?.split(";")[0];
         if (!cookie) throw new Error("兑换没有下发 cookie。");
-        return localOwnerClient(loopbackWire(origin, cookie), { kind: "computer" });
+        return workbenchClient(loopbackWire(origin, cookie), { kind: "computer" });
       },
       stop: () => hostDaemon.stop(),
     };

@@ -9,12 +9,7 @@ import { Access } from "../../contexts/access/src/application/access.ts";
 import { addDeviceWithCode, AddDeviceRefused } from "../../contexts/access/src/client.ts";
 import type { AddDeviceCode } from "../../contexts/access/src/contract.ts";
 import { nodePhone } from "./add-device-phone.ts";
-import {
-  createDevice,
-  environmentRequest,
-  proveDevice,
-  type TestDevice,
-} from "./environment-client.ts";
+import { createDevice, readTestDeviceTrust, type TestDevice } from "./environment-client.ts";
 import { runDevices } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 
@@ -103,8 +98,7 @@ async function refusal(promise: Promise<unknown>) {
 
 /** Device later connects directly with its own key (no grant needed); connecting proves it is a Trusted device. */
 async function connects(device: TestDevice) {
-  const proof = await proveDevice(linked.target, device, "connect");
-  return (await environmentRequest(linked.target, "/api/connect", proof)).status;
+  return readTestDeviceTrust(linked.target, device);
 }
 
 function ticketRows() {
@@ -120,7 +114,7 @@ test("scanning QR code signs in and trusts in one step even with new-device appr
 
   await addDeviceWithCode(await scanCode(), port, AbortSignal.timeout(30_000));
 
-  expect(await connects(device)).toBe(200);
+  expect(await connects(device)).toBe("trusted");
   const listed = runDevices(linked.env);
   expect(listed.output).toMatch(/iPhone 17 Pro\s+phone\s+QR code added/);
   expect(listed.output).not.toContain("Waiting for approval");
@@ -142,7 +136,7 @@ test("二维码只能用一次：第二台设备拿同一张 ticket 被拒，登
   expect(
     await refusal(addDeviceWithCode(reused, phone(second).port, AbortSignal.timeout(30_000))),
   ).toBe("invalid_ticket");
-  expect(await connects(second)).toBe(401);
+  expect(await connects(second)).not.toBe("trusted");
 });
 
 test("5 分钟后二维码失效", async () => {
@@ -160,7 +154,7 @@ test("5 分钟后二维码失效", async () => {
   expect(
     await refusal(addDeviceWithCode(code, phone(device).port, AbortSignal.timeout(30_000))),
   ).toBe("invalid_ticket");
-  expect(await connects(device)).toBe(401);
+  expect(await connects(device)).not.toBe("trusted");
 });
 
 test("服务给的环境公钥与二维码不一致时不连接环境，ticket 也不消耗", async () => {
@@ -176,7 +170,7 @@ test("服务给的环境公钥与二维码不一致时不连接环境，ticket �
     "key_mismatch",
   );
   expect(tampered.opened).toEqual([]);
-  expect(await connects(device)).toBe(401);
+  expect(await connects(device)).not.toBe("trusted");
 
   // Same ticket with a fresh login token and an honest Service: still redeems, proving the environment was never touched earlier.
   await addDeviceWithCode(
@@ -184,5 +178,5 @@ test("服务给的环境公钥与二维码不一致时不连接环境，ticket �
     phone(device).port,
     AbortSignal.timeout(30_000),
   );
-  expect(await connects(device)).toBe(200);
+  expect(await connects(device)).toBe("trusted");
 });

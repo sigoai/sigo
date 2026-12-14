@@ -1,4 +1,4 @@
-import { proofMessage, type DeviceProof, type ProofPurpose } from "@sigo/access/contract";
+import type { DeviceKey } from "@sigo/access/contract";
 
 function openDeviceDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -56,33 +56,11 @@ export async function getOrCreateDeviceKey(scope: string): Promise<CryptoKeyPair
   }
 }
 
-/** JWK coordinates of the device public key (the same key presented in device proofs and grant commitments). */
-export async function devicePublicKey(keys: CryptoKeyPair): Promise<DeviceProof["key"]> {
+/** JWK coordinates of the device public key (the same key presented in grant commitments). */
+export async function devicePublicKey(keys: CryptoKeyPair): Promise<DeviceKey> {
   const jwk = await crypto.subtle.exportKey("jwk", keys.publicKey);
   if (!jwk.x || !jwk.y) throw new Error("Invalid browser device key.");
   return { kty: "EC", crv: "P-256", x: jwk.x, y: jwk.y };
-}
-
-export async function signChallenge(
-  keys: CryptoKeyPair,
-  purpose: ProofPurpose,
-  challenge: string,
-): Promise<DeviceProof> {
-  const key = await devicePublicKey(keys);
-  const signature = await crypto.subtle.sign(
-    { name: "ECDSA", hash: "SHA-256" },
-    keys.privateKey,
-    new TextEncoder().encode(proofMessage(purpose, challenge)),
-  );
-  const encoded = btoa(String.fromCharCode(...new Uint8Array(signature)))
-    .replaceAll("+", "-")
-    .replaceAll("/", "_")
-    .replace(/=+$/, "");
-  return {
-    challenge,
-    key,
-    signature: encoded,
-  };
 }
 
 export async function channelDeviceSigner(

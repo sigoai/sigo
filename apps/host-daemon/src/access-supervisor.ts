@@ -173,9 +173,6 @@ export function createAccessSupervisor(options: AccessSupervisorOptions): Access
   return {
     access: {
       ...rpc,
-      hasSession: (session) => sessions.hasSession(session),
-      mayControlTerminals: (session) => sessions.hasSession(session),
-      sessionDeviceName: (session) => sessions.deviceName(session),
       trustedDeviceIds: () => sessions.trustedDeviceIds(),
       watchAccessSession: (session, connection) => sessions.watch(session, connection),
       channelDeviceTrust(device) {
@@ -185,10 +182,6 @@ export function createAccessSupervisor(options: AccessSupervisorOptions): Access
       channelDeviceName(device) {
         if (!active || active.signal.aborted) return undefined;
         return sessions.channelDeviceName(device);
-      },
-      async trustedDevices(session, proof) {
-        const state = await rpc.trustedDevices(session, proof);
-        return state && sessions.hasSession(session) ? withOnline(state) : undefined;
       },
       async channelTrustedDevices(device) {
         const state = await rpc.channelTrustedDevices(device);
@@ -210,22 +203,12 @@ export function createAccessSupervisor(options: AccessSupervisorOptions): Access
         if (revoked) sessions.revoke(device);
         return revoked;
       },
-      async revokeDevice(session, proof, device) {
-        const revoked = await rpc.revokeDevice(session, proof, device);
-        if (revoked === "revoked") sessions.revoke(device);
-        return revoked;
-      },
       async revokeChannelDevice(actingDevice, device) {
         const revoked = await rpc.revokeChannelDevice(actingDevice, device);
         if (revoked === "revoked") sessions.revoke(device);
         return revoked;
       },
-      async disconnect(session) {
-        await rpc.disconnect(session);
-        sessions.disconnect(session);
-      },
     },
-    registerPush: (session, proof, registration) => rpc.registerPush(session, proof, registration),
     registerChannelPush: (device, registration) => rpc.registerChannelPush(device, registration),
     start: () => start(options.executable),
     prepareUpgrade,

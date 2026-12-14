@@ -2,38 +2,19 @@ import { accountProviderSchema, MOBILE_SCHEME } from "@sigo/accounts/contract";
 import { isRelayId, readRelayOrigin } from "@sigo/relay/contract";
 import { z } from "zod";
 
-import { deviceKindSchema, deviceLabelSchema, proofSchema, token } from "./proof.ts";
+import { deviceKindSchema, deviceLabelSchema, token } from "./device.ts";
 
 // AddDeviceTicket: one-time credential issued locally by the Environment and redeemed by scanning ("Add phone" QR code).
 
 /** QR code is valid for 5 minutes. */
 export const ADD_DEVICE_TICKET_LIFETIME_MS: number = 5 * 60 * 1000;
 
-/**
- * `/api/ticket`: the scanning device presents an AddDeviceTicket and a `ticket`-purpose
- * proof-of-possession inside the E2EE tunnel. Redemption counts as pre-approved: regardless of
- * AccessPolicy, the device immediately becomes a confirmed TrustedDevice and receives an AccessSession
- * (200 `{ trusted: true }`). Returns 403 `invalid_ticket` if missing, used, or expired, or 403
- * `device_revoked` if revoked locally (ticket is not consumed).
- */
-export const ticketRedemptionSchema: z.ZodObject<{
-  challenge: z.ZodString;
-  key: z.ZodObject<{
-    kty: z.ZodLiteral<"EC">;
-    crv: z.ZodLiteral<"P-256">;
-    x: z.ZodString;
-    y: z.ZodString;
-  }>;
-  signature: z.ZodString;
-  ticket: z.ZodString;
-  device: z.ZodOptional<typeof deviceLabelSchema>;
-}> = proofSchema.extend({ ticket: token, device: deviceLabelSchema.optional() });
+/** Redeem a one-time ticket over the Secure channel. The new device becomes Trusted immediately. */
 export const channelTicketSchema: z.ZodObject<
   { ticket: z.ZodString; device: z.ZodOptional<typeof deviceLabelSchema> },
   z.core.$strict
-> = ticketRedemptionSchema.pick({ ticket: true, device: true }).strict();
+> = z.strictObject({ ticket: token, device: deviceLabelSchema.optional() });
 export type ChannelTicket = z.infer<typeof channelTicketSchema>;
-export type TicketRedemption = z.infer<typeof ticketRedemptionSchema>;
 export type TicketRejection = "invalid_ticket" | "device_revoked";
 
 /** Environment checks a ticket it issued locally: waiting to be scanned, redeemed by a device, or expired (including cancelled). */

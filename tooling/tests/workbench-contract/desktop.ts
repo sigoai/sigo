@@ -6,7 +6,7 @@ import {
   type WorkbenchWindow,
 } from "../../../apps/desktop/src/workbench-protocol.ts";
 import { startHostDaemon } from "../../../apps/host-daemon/src/daemon.ts";
-import { localOwnerClient, type WorkbenchTransport } from "./harness.ts";
+import { workbenchClient, type WorkbenchTransport } from "./harness.ts";
 
 // Desktop protocol (`sigo-local://workbench/api/...`, ADR-0011, ADR-0014): the protocol handler forwards requests
 // over loopback to this Computer's single Host daemon as the Local owner. Driven directly from the same entry without Electron:
@@ -16,7 +16,6 @@ import { localOwnerClient, type WorkbenchTransport } from "./harness.ts";
 export const desktopProtocol: WorkbenchTransport = {
   name: "桌面协议",
   identity: "本机主人",
-  proofRequired: false,
   coreEventSessions: 1,
   multiClient: true,
   deviations: {},
@@ -42,9 +41,9 @@ export const desktopProtocol: WorkbenchTransport = {
           hostDaemon: hostDaemonClient.session(),
         };
         windows.push(window);
-        return localOwnerClient(
+        return workbenchClient(
           {
-            async post(path, body, _session, signal) {
+            async post(path, body, signal) {
               const request = new Request(`sigo-local://workbench${path}`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },

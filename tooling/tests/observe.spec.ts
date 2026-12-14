@@ -6,7 +6,7 @@ import { expect, test as base, type Locator, type Page } from "@playwright/test"
 
 import { normalizeComputerName } from "../../contexts/environment/src/contract.ts";
 import { signInAs } from "./account-fixture.ts";
-import { installApiProbe, pageAccessSession } from "./api-probe.ts";
+import { installApiProbe } from "./api-probe.ts";
 import {
   captureScreen,
   cleanUp,
@@ -19,13 +19,13 @@ import {
 import { environmentRequest } from "./environment-client.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 import { localTakes, startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
-import { openDeviceRecords } from "./records-channel.ts";
 import {
   openWorkbenchTerminal,
   terminalCanvas,
   terminalShareUrl,
   waitForScene,
 } from "./scene-fixture.ts";
+import { shapeSecureInboxRelay, useRelayProxy } from "./secure-inbox-relay-proxy.ts";
 import { calibratedExitKey } from "./terminal-keyboard-fixture.ts";
 
 // Observing, Take control, and layout in the browser workbench. Browser-centric scenarios hit the Local workbench (`sigo start` local page + isolated core,
@@ -105,7 +105,6 @@ test("撤销设备关闭已打开的终端流，其他设备和 core 继续工�
       text: "KEYS[]",
     });
     await linked.confirmDevices(page, revoked, retained);
-    const revokedSession = (await pageAccessSession(revoked)) ?? null;
     const before = core.monitor && (await readProbe(core.monitor));
 
     // Footer: Web omits "Add phone"; gear opens Settings dialog (Appearance and Account and devices only); avatar opens Account and devices.
@@ -128,16 +127,6 @@ test("撤销设备关闭已打开的终端流，其他设备和 core 继续工�
       revoked.getByRole("heading", { name: "Could not open this computer" }),
     ).toBeVisible();
     await expect(revoked.locator("canvas")).toHaveCount(0);
-    expect(
-      (
-        await environmentRequest(
-          linked.target,
-          "/api/challenge",
-          { purpose: "observe" },
-          revokedSession,
-        )
-      ).status,
-    ).toBe(401);
     await revoked.reload();
     await expect(revoked.getByText("revoked on this computer")).toBeVisible();
     await revoked.getByRole("button", { name: "Reconnect" }).click();
@@ -446,18 +435,21 @@ test("直接在终端里输入：中文候选回车和 Web 退出键不进终端
   }
 });
 
-test("Relay interruption recovers automatically and ending the session allows Terminal reconnect", async ({
+test("Host and Secure channel interruption recover on the original Terminal", async ({
   page,
   browser,
 }) => {
   const root = mkdtempSync("/tmp/hb-rr-");
   let core: Awaited<ReturnType<typeof startCore>> | undefined;
   let linked: LinkedEnvironment | undefined;
+  let relay: Awaited<ReturnType<typeof shapeSecureInboxRelay>> | undefined;
   try {
     core = await startCore(join(root, "core"), "reconnect-probe");
     await seedSinglePaneSpace(core.socketPath);
     linked = await startLinkedEnvironment({ browser, root, coreSocket: core.socketPath });
-    // Input over Relay travels through the data-channel tunnel (SIGO-293); bytes reaching core are verified via fixture / probe.
+    relay = await shapeSecureInboxRelay(linked.site.service.relayOrigin, 0);
+    await useRelayProxy(page, linked.site.service.origin, relay);
+    // Input reaches the isolated PTY through the Secure channel.
     const screen = await captureScreen(page);
     await openComputer(linked, page);
     await page.getByRole("link", { name: "reconnect-probe" }).click();
@@ -503,30 +495,13 @@ test("Relay interruption recovers automatically and ending the session allows Te
     await input.press("q");
     await expect.poll(screen).toContain("KEYS[61647271]");
 
-    // End the access session from outside the page. The browser must replace it and keep the original PTY.
-    const session = await pageAccessSession(page);
-    expect(session).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    expect((await environmentRequest(linked.target, "/api/logout", {}, session)).status).toBe(200);
-    await expect
-      .poll(
-        async () => {
-          const current = await pageAccessSession(page);
-          return current && current !== session ? current : undefined;
-        },
-        { timeout: 30_000 },
-      )
-      .toMatch(/^[A-Za-z0-9_-]{43}$/);
+    const previous = relay.flights.at(-1);
+    expect(previous).toBeDefined();
+    relay.drop();
+    await expect(transport).toBeVisible({ timeout: 30_000 });
+    relay.restore();
+    await expect.poll(() => relay?.flights.at(-1)).not.toBe(previous);
     await expect(transport).toHaveCount(0, { timeout: 45_000 });
-    await expect(page.getByRole("button", { name: "Scratch", exact: true })).toBeEnabled({
-      timeout: 20_000,
-    });
-    const retry = page
-      .locator('[data-slot="workbench-connection-banner"][data-scope="pane_stream"]')
-      .getByRole("button", { name: "Retry", exact: true });
-    await expect(retry).toBeVisible({ timeout: 15_000 });
-    await expect(output.locator("canvas")).toHaveCount(0);
-    await retry.click();
-    await expect(retry).toHaveCount(0);
     await expect(output.locator("canvas")).toHaveCount(1, { timeout: 15_000 });
     core.update("s");
     await expect.poll(screen).toContain("KEYS[6164727173]");
@@ -540,6 +515,7 @@ test("Relay interruption recovers automatically and ending the session allows Te
       ...(before.pid && { pid: before.pid }),
     });
   } finally {
+    await relay?.close();
     await linked?.dispose();
     try {
       await core?.stop();
@@ -1285,6 +1261,8 @@ test("账号用户经中继打开电脑：代签凭据接入、观察接管、�
   const other = await browser.newContext();
   const untrusted = await browser.newContext();
 
+  const proxies: Awaited<ReturnType<typeof shapeSecureInboxRelay>>[] = [];
+
   try {
     core = await startCore(join(root, "core"), "relay-probe");
     await seedSinglePaneSpace(core.socketPath);
@@ -1311,15 +1289,12 @@ test("账号用户经中继打开电脑：代签凭据接入、观察接管、�
     const direct = await other.newPage();
     const directScreen = await captureScreen(direct);
     const remoteScreen = await captureScreen(page);
+    const waitForProbe = (tab: Page) =>
+      tab.waitForFunction(() => Reflect.has(window, "sigoTerminalScreen"));
 
-    const relayFrames: Buffer[] = [];
-    const relayRequests: Buffer[] = [];
-    const relaySocketOrigin = service.relayOrigin.origin.replace(/^http/, "ws");
-    page.on("websocket", (socket) => {
-      if (!socket.url().startsWith(relaySocketOrigin + "/")) return;
-      socket.on("framereceived", ({ payload }) => relayFrames.push(Buffer.from(payload)));
-      socket.on("framesent", ({ payload }) => relayRequests.push(Buffer.from(payload)));
-    });
+    const relay = await shapeSecureInboxRelay(service.relayOrigin, 0, true);
+    proxies.push(relay);
+    await useRelayProxy(page, service.origin, relay);
     let grantRequests = 0;
     page.on("request", (request) => {
       if (request.method() === "POST" && new URL(request.url()).pathname.endsWith("/grant"))
@@ -1331,6 +1306,7 @@ test("账号用户经中继打开电脑：代签凭据接入、观察接管、�
     // Another trusted browser opens first as the control peer that will later revoke this page.
     await openComputer(linked, direct);
     await direct.getByRole("link", { name: "relay-probe" }).click();
+    await waitForProbe(direct);
     await expect.poll(directScreen).toContain("KEYS[]");
 
     // Sign in -> My computers -> Open: new device joins via a Service-issued grant.
@@ -1346,6 +1322,7 @@ test("账号用户经中继打开电脑：代签凭据接入、观察接管、�
       remoteLink,
       page.getByRole("region", { name: "relay-probe", exact: true }),
     );
+    await waitForProbe(page);
     await expect.poll(remoteScreen).toContain("KEYS[]");
     expect(grantRequests).toBe(1);
     // Take control on open at this pane's dimensions (ADR-0016); keys are delivered directly.
@@ -1401,17 +1378,13 @@ test("账号用户经中继打开电脑：代签凭据接入、观察接管、�
       expect({ pid, keys }).toEqual({ pid: offline.pid, keys: offline.keys });
     }
 
-    // Relay sees ciphertext only: neither terminal bytes nor AccessSession appear in plaintext in browser<->Relay WebSocket frames.
-    const accessSession = await page.evaluate(
-      () =>
-        Object.entries(sessionStorage).find(([key]) => key.startsWith("sigo-relay-session:"))?.[1],
-    );
-    expect(accessSession).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    expect(relayFrames.length).toBeGreaterThan(0);
-    expect(relayRequests.length).toBeGreaterThan(0);
-    const captured = Buffer.concat([...relayFrames, ...relayRequests]);
-    for (const plaintext of ["KEYS[", "S0VZU1s", accessSession ?? ""])
+    const firstFlight = relay.flights.find(({ firstFlight }) => firstFlight)?.firstFlight;
+    if (!firstFlight) throw new Error("Missing Secure channel first flight.");
+    expect(relay.captured.length).toBeGreaterThan(0);
+    const captured = Buffer.concat(relay.captured);
+    for (const plaintext of ["KEYS[", "S0VZU1s", "relay-probe"]) {
       expect(captured.indexOf(plaintext)).toBe(-1);
+    }
 
     // Trusted device reopens later: connects directly with its device key without requesting another grant.
     await page.getByRole("link", { name: /Account and devices/ }).click();
@@ -1420,11 +1393,11 @@ test("账号用户经中继打开电脑：代签凭据接入、观察接管、�
     await page.getByRole("button", { name: "Reconnect" }).click();
     await expect(page.getByRole("tablist")).toBeVisible();
     await page.goto(terminalUrl);
+    await waitForProbe(page);
     await expect.poll(remoteScreen).toContain("KEYS[610d7a]");
     expect(grantRequests).toBe(1);
 
-    // Deep-link access control: an unauthenticated browser cannot see terminals via a deep link; the environment workbench is a protected route and redirects to login
-    // with the original URL (path + search); without a session in the tunnel, an observe challenge is rejected.
+    // Anonymous deep links redirect to sign-in without exposing the terminal.
     const deepLink = new URL(terminalUrl);
     const coreId = /^\/computers\/[^/]+\/terminals\/([^/]+)\/t7$/.exec(deepLink.pathname)?.[1];
     expect(coreId).toBeTruthy();
@@ -1435,30 +1408,10 @@ test("账号用户经中继打开电脑：代签凭据接入、观察接管、�
       expect(new URL(anonymous.url()).pathname).toBe("/login");
       expect(redirectOf(anonymous.url(), deepLink.origin)).toEqual(placeOf(deepLink.href));
       await expect(anonymous.locator("canvas")).toHaveCount(0);
-      expect(
-        (await environmentRequest(linked.target, "/api/challenge", { purpose: "observe" }, null))
-          .status,
-      ).toBe(401);
+      expect((await environmentRequest(linked.target, "/api/terminals")).status).toBe(401);
     } finally {
       await anonymous.close();
     }
-    // Forging a key-possession proof with this page's AccessSession still cannot open a data channel.
-    const pageSession = (await pageAccessSession(page)) ?? null;
-    const challenge = await environmentRequest(
-      linked.target,
-      "/api/challenge",
-      { purpose: "observe" },
-      pageSession,
-    );
-    expect(challenge.status).toBe(200);
-    const { challenge: token } = challenge.body as { challenge: string };
-    const forgery = await openDeviceRecords(linked.target, null, pageSession, {
-      challenge: token,
-      key: { kty: "EC", crv: "P-256", x: "A".repeat(43), y: "A".repeat(43) },
-      signature: "A".repeat(86),
-    });
-    expect(forgery.status).not.toBe(200);
-    expect(forgery.channel).toBeUndefined();
     // Environment id is a path segment: an invalid id redirects to "My computers" instead of being treated as a stale terminal link.
     const badComputer = new URL(deepLink);
     badComputer.pathname = "/computers/missing-environment";
@@ -1478,21 +1431,18 @@ test("账号用户经中继打开电脑：代签凭据接入、观察接管、�
     await expect(page.getByRole("heading", { name: "My computers" })).toBeVisible();
     expect(new URL(page.url()).pathname).toBe("/");
     await page.goto(terminalUrl);
+    await waitForProbe(page);
     await expect.poll(remoteScreen).toContain("KEYS[610d7a]");
     expect(grantRequests).toBe(1);
 
     // Tamper with the environment greeting forwarded by Relay: handshake fails and terminals remain hidden.
     const tampered = await untrusted.newPage();
     await signInAs(tampered, service, account.sessionToken);
-    await tampered.routeWebSocket(`${relaySocketOrigin}/**`, (socket) => {
-      const server = socket.connectToServer();
-      server.onMessage((message) => {
-        const forged = Buffer.from(message);
-        const last = forged.length - 1;
-        forged[last] = (forged[last] ?? 0) ^ 1;
-        socket.send(forged);
-      });
+    const corrupt = await shapeSecureInboxRelay(service.relayOrigin, 0, false, {
+      corruptServerFirstFrame: true,
     });
+    proxies.push(corrupt);
+    await useRelayProxy(tampered, service.origin, corrupt);
     await tampered.goto(remoteHref.href);
     await expect(
       tampered.getByRole("heading", { name: "Could not reach this computer" }),
@@ -1500,16 +1450,15 @@ test("账号用户经中继打开电脑：代签凭据接入、观察接管、�
     await expect(tampered.locator("canvas")).toHaveCount(0);
 
     // Replay old request ciphertext on a new handshake: environment must reject it.
-    const oldRequest = relayRequests[0];
-    if (!oldRequest) throw new Error("Missing relay request capture.");
     const replayed = await browser.newContext();
     try {
       const device = await replayed.newPage();
       await signInAs(device, service, account.sessionToken);
-      await device.routeWebSocket(`${relaySocketOrigin}/**`, (socket) => {
-        const server = socket.connectToServer();
-        socket.onMessage(() => server.send(oldRequest));
+      const replay = await shapeSecureInboxRelay(service.relayOrigin, 0, false, {
+        clientFirstFrame: firstFlight,
       });
+      proxies.push(replay);
+      await useRelayProxy(device, service.origin, replay);
       await device.goto(remoteHref.href);
       await expect(
         device.getByRole("heading", { name: "Could not reach this computer" }),
@@ -1530,9 +1479,16 @@ test("账号用户经中继打开电脑：代签凭据接入、观察接管、�
     await direct.getByRole("button", { name: "Close settings" }).click();
     await direct.goto(direct.url().replace(/\/terminals\/[^?]*/, ""));
     await direct.getByRole("link", { name: "relay-probe" }).click();
+    await waitForProbe(direct);
     await expect.poll(directScreen).toContain("KEYS[610d7a]");
   } finally {
-    await Promise.allSettled([other.close(), untrusted.close(), linked?.dispose(), core?.stop()]);
+    await Promise.allSettled([
+      other.close(),
+      untrusted.close(),
+      linked?.dispose(),
+      core?.stop(),
+      ...proxies.map((proxy) => proxy.close()),
+    ]);
     rmSync(root, { recursive: true, force: true });
   }
 });

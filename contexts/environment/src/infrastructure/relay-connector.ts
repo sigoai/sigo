@@ -1,29 +1,17 @@
-import { request, type IncomingMessage } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { accessSessionCookie } from "@sigo/access/server";
-import {
-  joinBytes,
-  MAX_RESPONSE_CHUNK,
-  openHostDaemonChannel,
-  TunnelSocket,
-  waitForTunnel,
-} from "@sigo/relay-tunnel";
 import { createRelayDataCarrier } from "@sigo/relay/client";
 import {
   hostDaemonChallengeMessage,
   isRelayId,
   MAX_RELAY_LATENCY_MS,
-  MAX_RELAY_REQUEST_BODY,
-  MAX_TUNNELS,
-  relayEnvironmentPath,
+  MAX_RELAY_CHANNELS,
   relaySocketUrl,
   relayV2EnvironmentPath,
   RELAY_CHALLENGE,
   RELAY_DIAL,
   RELAY_LATENCY,
   RELAY_PROOF,
-  RELAY_PROTOCOL,
   RELAY_PROTOCOL_V2,
   RELAY_POOL,
   RELAY_READY,
@@ -33,17 +21,10 @@ import {
   RELAY_V2_DIAL_LIMIT,
   RELAY_V2_DIAL_TIMEOUT_MS,
   RELAY_V2_POOL_SIZE,
-  responseFrame,
-  type StreamTunnelRoute,
-  type TunnelRequest,
-  type TunnelResponseHead,
-  TUNNEL_HEARTBEAT_MS,
-  TUNNEL_TIMEOUT_MS,
 } from "@sigo/relay/contract";
 import type { Carrier } from "@sigo/secure-channel";
 
 import { publishEnvironmentChannelKeys } from "./relay-channel-keys.ts";
-import { bridgeStreamTunnel } from "./relay-stream-bridge.ts";
 
 export interface RelayConnectorOptions {
   /**
@@ -60,20 +41,8 @@ export interface RelayConnectorOptions {
     /** Standby connectors wait for the supervisor to publish the replacement. */
     promoted?: Promise<void>;
   };
-  /**
-   * Host daemon's local listener. `tunnelKey` is attached in `X-Sigo-Tunnel` on every forwarded request so Host daemon
-   * recognizes it as the Trusted device path (sessions and proofs are verified by Access); direct local connections
-   * only trust the Local owner (ADR-0014).
-   */
-  local: { port: number; origin: URL; tunnelKey: string };
-  /** Accepts an assigned v2 carrier for its lifetime. Supplies the Host daemon's v2 capability. */
-  acceptChannel?: (carrier: Carrier, signal: AbortSignal) => Promise<void>;
-  /** Registered streaming tunnel routes bridged to local WebSocket channels (e.g. terminal data channel, Files channel). */
-  streamRoutes?: readonly StreamTunnelRoute[] | undefined;
-  /** Interval for tunnel keepalive heartbeats in ms (defaults to `TUNNEL_HEARTBEAT_MS`). */
-  heartbeatMs?: number | undefined;
-  /** Max concurrent tunnels served by this connector (defaults to `MAX_TUNNELS`). */
-  maxTunnels?: number | undefined;
+  /** Accepts a Secure channel carrier for its lifetime. */
+  acceptChannel: (carrier: Carrier, signal: AbortSignal) => Promise<void>;
   /** Authenticate a replacement without routing traffic until its supervisor commits the handoff. */
   standby?:
     | {
@@ -88,62 +57,6 @@ export interface RelayConnectorOptions {
 }
 
 const encoder = new TextEncoder();
-const decoder = new TextDecoder("utf-8", { fatal: true });
-
-/**
- * Parse a tunnel request. Returns `too_large` if the body exceeds the limit so the tunnel responds with 413
- * (matching the local listener and desktop protocol); throws on any other malformed request to close the tunnel.
- */
-function readRequest(plaintext: Uint8Array<ArrayBuffer>): TunnelRequest | "too_large" {
-  const raw: unknown = JSON.parse(decoder.decode(plaintext));
-  if (
-    typeof raw !== "object" ||
-    !raw ||
-    !("path" in raw) ||
-    typeof raw.path !== "string" ||
-    // Up to three lowercase path segments (e.g. `/api/account/link/status`, `/api/access/devices/revoke`):
-    // Local owner-only endpoints must still reach Host daemon so it returns 403 `owner_only` by identity rather than dropping in the tunnel.
-    !/^\/api\/[a-z]+(?:\/[a-z]+){0,2}$/.test(raw.path) ||
-    !("body" in raw) ||
-    typeof raw.body !== "string" ||
-    !("session" in raw) ||
-    (raw.session !== null && typeof raw.session !== "string")
-  )
-    throw new Error("Invalid environment API request.");
-  if (Buffer.byteLength(raw.body) > MAX_RELAY_REQUEST_BODY) return "too_large";
-  return { path: raw.path, body: raw.body, session: raw.session };
-}
-
-function requestLocalApi(
-  local: RelayConnectorOptions["local"],
-  { path, body }: Pick<TunnelRequest, "path" | "body">,
-  cookie: string | undefined,
-  signal: AbortSignal,
-) {
-  return new Promise<IncomingMessage>((resolve, reject) => {
-    const call = request(
-      {
-        hostname: "127.0.0.1",
-        port: local.port,
-        method: "POST",
-        path,
-        signal,
-        headers: {
-          Host: local.origin.host,
-          Origin: local.origin.origin,
-          "X-Sigo-Tunnel": local.tunnelKey,
-          "Content-Type": "application/json",
-          "Content-Length": Buffer.byteLength(body),
-          ...(cookie && { Cookie: cookie }),
-        },
-      },
-      resolve,
-    );
-    call.on("error", reject);
-    call.end(body);
-  });
-}
-
 function encodeBase64Url(bytes: ArrayBuffer) {
   return Buffer.from(bytes).toString("base64url");
 }
@@ -154,17 +67,18 @@ async function answerChallenge(
   nonce: string,
   signingKey: CryptoKey,
   standby: boolean,
-  version: 1 | 2,
 ): Promise<string> {
   const signature = await crypto.subtle.sign(
     { name: "ECDSA", hash: "SHA-256" },
     signingKey,
-    encoder.encode(hostDaemonChallengeMessage(environmentId, nonce, standby, version)),
+    encoder.encode(hostDaemonChallengeMessage(environmentId, nonce, standby)),
   );
   return RELAY_PROOF + encodeBase64Url(signature);
 }
 
 const HEARTBEAT_MS = 10_000;
+const REGISTRATION_TIMEOUT_MS = 10_000;
+const IDLE_CARRIER_TIMEOUT_MS = 10_000;
 
 function ignore() {
   // Placeholder: overwritten synchronously by the Promise executor.
@@ -179,6 +93,39 @@ function deferred() {
     reject = onReject;
   });
   return { promise, resolve, reject };
+}
+
+function waitForOpen(socket: WebSocket, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const listening = new AbortController();
+    const cleanup = () => {
+      listening.abort();
+      signal.removeEventListener("abort", fail);
+    };
+    function fail() {
+      cleanup();
+      reject(signal.reason ?? new Error("Could not open the Relay carrier."));
+    }
+    if (socket.readyState === WebSocket.OPEN) {
+      resolve();
+      return;
+    }
+    if (signal.aborted) {
+      fail();
+      return;
+    }
+    signal.addEventListener("abort", fail, { once: true });
+    socket.addEventListener("close", fail, { signal: listening.signal });
+    socket.addEventListener("error", fail, { signal: listening.signal });
+    socket.addEventListener(
+      "open",
+      () => {
+        cleanup();
+        resolve();
+      },
+      { signal: listening.signal },
+    );
+  });
 }
 
 async function waitForRegistration(completion: Promise<void>, signal: AbortSignal): Promise<void> {
@@ -219,39 +166,17 @@ export async function runRelayConnector(
   await Promise.all([transport, keys]);
 }
 
-/**
- * Host daemon outbound connector to Relay: answers the challenge with the Environment private key (replacing shared
- * connector secrets), reports round-trip latency on heartbeats, and opens an end-to-end encrypted tunnel per Relay
- * tunnel ID. Automatically reconnects with backoff after Relay disconnects or restarts, or when discovery fails.
- */
+/** Maintains the authenticated Relay registration and accepts allocated Secure channel carriers. */
 async function runRelayTransport(
   options: RelayConnectorOptions,
   signal: AbortSignal,
 ): Promise<void> {
-  const { environmentId, identity, local } = options;
-  const heartbeatMs = options.heartbeatMs ?? TUNNEL_HEARTBEAT_MS;
-  const maxTunnels = options.maxTunnels ?? MAX_TUNNELS;
-  const streamRoutes = new Map<string, StreamTunnelRoute>();
-  for (const route of options.streamRoutes ?? []) {
-    if (streamRoutes.has(route.path))
-      throw new Error(`Duplicate stream tunnel route path: ${route.path}`);
-    streamRoutes.set(route.path, route);
-  }
-  const path = relayEnvironmentPath(environmentId);
-  const v2Path = relayV2EnvironmentPath(environmentId);
-  const accessCookie = accessSessionCookie(local.origin);
-  const protocols = [RELAY_PROTOCOL];
+  const { environmentId, identity, acceptChannel } = options;
+  const path = relayV2EnvironmentPath(environmentId);
   let backoff = 500;
-  let v1Origin: string | undefined;
 
-  async function serveChannel(
-    relay: URL,
-    ticket: string,
-    owner: AbortSignal,
-    acceptChannel: NonNullable<RelayConnectorOptions["acceptChannel"]>,
-    pooled: boolean,
-  ) {
-    const url = relaySocketUrl(relay, v2Path + "/data");
+  async function serveChannel(relay: URL, ticket: string, owner: AbortSignal, pooled: boolean) {
+    const url = relaySocketUrl(relay, path + "/data");
     url.searchParams.set("ticket", ticket);
     const socket = new WebSocket(url, RELAY_PROTOCOL_V2);
     const disconnected = new AbortController();
@@ -261,114 +186,14 @@ async function runRelayTransport(
     try {
       const setup = AbortSignal.any([
         connected,
-        AbortSignal.timeout(pooled ? TUNNEL_TIMEOUT_MS : RELAY_V2_DIAL_TIMEOUT_MS),
+        AbortSignal.timeout(pooled ? IDLE_CARRIER_TIMEOUT_MS : RELAY_V2_DIAL_TIMEOUT_MS),
       ]);
-      await waitForTunnel(socket, setup);
+      await waitForOpen(socket, setup);
       await waitForRegistration(paired, pooled ? connected : setup);
       connected.throwIfAborted();
       await waitForRegistration(acceptChannel(carrier, connected), connected);
     } finally {
       carrier.close();
-      disconnected.abort();
-    }
-  }
-
-  async function serveTunnel(relay: URL, id: string, owner: AbortSignal) {
-    const socket = new WebSocket(relaySocketUrl(relay, path + "/tunnel/" + id), protocols);
-    const disconnected = new AbortController();
-    socket.addEventListener("close", () => disconnected.abort(), {
-      once: true,
-    });
-    const connected = AbortSignal.any([disconnected.signal, owner]);
-    const tunnel = new TunnelSocket(socket, connected);
-    const handshake = AbortSignal.any([connected, AbortSignal.timeout(TUNNEL_TIMEOUT_MS)]);
-    try {
-      await waitForTunnel(socket, handshake);
-      const channel = await openHostDaemonChannel(environmentId, identity.signingKey);
-      await tunnel.send(channel.greeting, handshake);
-      const {
-        request: plaintext,
-        encrypt,
-        open: openFollowUp,
-      } = await channel.accept(await tunnel.read(handshake));
-
-      let sending = Promise.resolve();
-      function send(kind: number, content: Uint8Array<ArrayBuffer> = new Uint8Array()) {
-        sending = sending.then(async () => {
-          await tunnel.send(await encrypt(joinBytes(Uint8Array.of(kind), content)), connected);
-        });
-        return sending;
-      }
-
-      const apiRequest = readRequest(plaintext);
-      if (apiRequest === "too_large") {
-        const header: TunnelResponseHead = { status: 413, contentType: "application/json" };
-        await send(responseFrame.headers, encoder.encode(JSON.stringify(header)));
-        await send(
-          responseFrame.data,
-          encoder.encode(JSON.stringify({ error: "payload_too_large" })),
-        );
-        await send(responseFrame.end);
-        return;
-      }
-      const cookie = accessCookie.forRequest(apiRequest.session);
-      const streamRoute = streamRoutes.get(apiRequest.path);
-      if (streamRoute) {
-        // Registered streaming channel (ADR-0028, ADR-0038): bridge to the local WebSocket channel until either side closes.
-        const heartbeat = setInterval(() => {
-          void send(responseFrame.heartbeat).catch(() => disconnected.abort());
-        }, heartbeatMs);
-        try {
-          await bridgeStreamTunnel({
-            route: streamRoute,
-            local,
-            proof: apiRequest.body,
-            cookie,
-            signal: connected,
-            send,
-            followUps: (async function* () {
-              while (!connected.aborted) yield await openFollowUp(await tunnel.read(connected));
-            })(),
-          });
-        } finally {
-          clearInterval(heartbeat);
-        }
-        return;
-      }
-      const reply = await requestLocalApi(local, apiRequest, cookie, connected);
-      if (!reply.statusCode) throw new Error("Missing local response status.");
-      const session = accessCookie.update(reply.headers["set-cookie"]?.[0]);
-      const header: TunnelResponseHead = {
-        status: reply.statusCode,
-        contentType: reply.headers["content-type"] ?? "application/json",
-        ...(session !== undefined && { session }),
-      };
-      await send(responseFrame.headers, encoder.encode(JSON.stringify(header)));
-
-      // Regular endpoints have no follow-up requests (only registered stream routes use them, above); any extra client message closes the tunnel as a protocol error.
-      void tunnel
-        .read(connected)
-        .then(() => disconnected.abort())
-        .catch(() => disconnected.abort());
-
-      // Keep proving the data path is reachable while idle. All frames share the sequence counter.
-      const heartbeat = setInterval(() => {
-        void send(responseFrame.heartbeat).catch(() => disconnected.abort());
-      }, heartbeatMs);
-      try {
-        for await (const chunk of reply) {
-          if (!Buffer.isBuffer(chunk)) throw new Error("Invalid local response.");
-          for (let offset = 0; offset < chunk.length; offset += MAX_RESPONSE_CHUNK) {
-            const bytes = Uint8Array.from(chunk.subarray(offset, offset + MAX_RESPONSE_CHUNK));
-            await send(responseFrame.data, bytes);
-          }
-        }
-      } finally {
-        clearInterval(heartbeat);
-      }
-      await send(responseFrame.end);
-    } finally {
-      tunnel.close();
       disconnected.abort();
     }
   }
@@ -385,19 +210,12 @@ async function runRelayTransport(
       backoff = Math.min(backoff * 2, 8000);
       continue;
     }
-    const acceptChannel = options.acceptChannel;
-    const version = acceptChannel && v1Origin !== relay.origin ? 2 : 1;
-    v1Origin = undefined;
-    const registration = relaySocketUrl(
-      relay,
-      version === 2 ? v2Path + "/host" : path + (standby ? "/companion-standby" : "/companion"),
-    );
+    const registration = relaySocketUrl(relay, path + "/host");
     registration.searchParams.set("key", identity.publicKey);
-    if (version === 2 && standby) registration.searchParams.set("standby", "1");
-    const socket = new WebSocket(registration, version === 2 ? RELAY_PROTOCOL_V2 : protocols);
+    if (standby) registration.searchParams.set("standby", "1");
+    const socket = new WebSocket(registration, RELAY_PROTOCOL_V2);
     const disconnected = new AbortController();
     const connected = AbortSignal.any([disconnected.signal, signal]);
-    const tunnels = new Set<string>();
     const channels = new Set<string>();
     let ready = false;
     let standbyReady = false;
@@ -428,7 +246,6 @@ async function runRelayTransport(
             data.slice(challenge.length),
             identity.signingKey,
             standby !== undefined,
-            version,
           )
             .then((proof) => {
               if (!connected.aborted && socket.readyState === WebSocket.OPEN) socket.send(proof);
@@ -464,44 +281,30 @@ async function runRelayTransport(
         }
         return;
       }
-      if (
-        version === 2 &&
-        acceptChannel &&
-        (data.startsWith(RELAY_POOL) || data.startsWith(RELAY_DIAL))
-      ) {
+      if (data.startsWith(RELAY_POOL) || data.startsWith(RELAY_DIAL)) {
         const pooled = data.startsWith(RELAY_POOL);
         const ticket = data.slice((pooled ? RELAY_POOL : RELAY_DIAL).length);
         if (
           !isRelayId(ticket) ||
           channels.has(ticket) ||
-          channels.size >= MAX_TUNNELS + RELAY_V2_POOL_SIZE + RELAY_V2_DIAL_LIMIT
+          channels.size >= MAX_RELAY_CHANNELS + RELAY_V2_POOL_SIZE + RELAY_V2_DIAL_LIMIT
         )
           return;
         channels.add(ticket);
-        void serveChannel(relay, ticket, connected, acceptChannel, pooled)
+        void serveChannel(relay, ticket, connected, pooled)
           .catch(() => undefined)
           .finally(() => channels.delete(ticket));
         return;
       }
-      if (
-        options.onControlFrame?.(data, (frame) => {
-          if (socket.readyState === WebSocket.OPEN) socket.send(frame);
-        })
-      ) {
-        return;
-      }
-      if (!isRelayId(data) || tunnels.has(data) || tunnels.size >= maxTunnels) return;
-      tunnels.add(data);
-      void serveTunnel(relay, data, connected)
-        .catch(() => undefined)
-        .finally(() => tunnels.delete(data));
+      options.onControlFrame?.(data, (frame) => {
+        if (socket.readyState === WebSocket.OPEN) socket.send(frame);
+      });
     });
     // `accepted` rejects if the connection drops before `ready`; attach a handler early to avoid unhandled rejections.
     accepted.promise.catch(() => undefined);
     prepared.promise.catch(() => undefined);
     try {
-      const handshake = AbortSignal.any([connected, AbortSignal.timeout(TUNNEL_TIMEOUT_MS)]);
-      await waitForTunnel(socket, handshake);
+      const handshake = AbortSignal.any([connected, AbortSignal.timeout(REGISTRATION_TIMEOUT_MS)]);
       if (standby) await waitForRegistration(prepared.promise, handshake);
       const commitDeadline = standby
         ? AbortSignal.any([connected, AbortSignal.timeout(30_000)])
@@ -520,18 +323,6 @@ async function runRelayTransport(
     } finally {
       disconnected.abort();
       socket.close();
-    }
-    if (version === 2 && !standbyReady && !ready && !signal.aborted) {
-      // Older Relay deployments have no v2 route. Probe after the failed upgrade
-      // so a working v2 registration needs only the WebSocket challenge.
-      const timeout = AbortSignal.any([signal, AbortSignal.timeout(TUNNEL_TIMEOUT_MS)]);
-      const probe = await fetch(new URL(v2Path + "/host", relay), { signal: timeout }).catch(
-        () => undefined,
-      );
-      if (probe?.status === 404) {
-        v1Origin = relay.origin;
-        continue;
-      }
     }
     // A failed candidate must never reconnect as an ordinary registration before publication.
     if (standby && !standby.isPublished()) return;

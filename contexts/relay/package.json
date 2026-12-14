@@ -36,7 +36,6 @@
     "types:check": "tsc --noEmit"
   },
   "dependencies": {
-    "@sigo/relay-tunnel": "workspace:*",
     "@sigo/secure-channel": "workspace:*",
     "drizzle-orm": "0.45.4",
     "zod": "^4.6.7"

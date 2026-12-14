@@ -16,7 +16,8 @@ import {
   ENVIRONMENT_STREAM_PATH,
   environmentStreamEventSchema,
 } from "../../contexts/environment/src/contract.ts";
-import { installApiProbe, pageAccessSession } from "./api-probe.ts";
+import { RelayCloseError } from "../../contexts/relay/src/channel-client.ts";
+import { installApiProbe } from "./api-probe.ts";
 import { startCoreFaultProxy, type CoreFaultProxy } from "./core-fault-fixture.ts";
 import {
   captureScreen,
@@ -29,7 +30,7 @@ import {
 } from "./core-fixture.ts";
 import {
   createDevice,
-  environmentRequest,
+  openTestChannel,
   environmentStream,
   proveDevice,
 } from "./environment-client.ts";
@@ -37,6 +38,7 @@ import { runDevices, runDevicesAsync } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 import { waitForScene } from "./scene-fixture.ts";
+import { shapeSecureInboxRelay, useRelayProxy } from "./secure-inbox-relay-proxy.ts";
 
 const hex = (text: string) => Buffer.from(text).toString("hex");
 
@@ -278,6 +280,7 @@ test("经中继受信 Web：端到端加密环境流无明文泄漏，区分传�
   let proxy: CoreFaultProxy | undefined;
   let linked: LinkedEnvironment | undefined;
 
+  let relay: Awaited<ReturnType<typeof shapeSecureInboxRelay>> | undefined;
   try {
     core = await startCore(join(root, "core"), "web-relay-probe", join(root, "upstream.sock"));
     await seedSinglePaneSpace(core.socketPath, "t7");
@@ -288,16 +291,8 @@ test("经中继受信 Web：端到端加密环境流无明文泄漏，区分传�
     const probe = await installApiProbe(page);
     const screen = await captureScreen(page);
 
-    // Passively inspect all WebSocket frames between browser and Relay to verify E2EE with zero plaintext leakage (without interfering with connection lifecycle).
-    const relayFrames: Buffer[] = [];
-    page.on("websocket", (ws) => {
-      ws.on("framesent", ({ payload }) => {
-        relayFrames.push(Buffer.isBuffer(payload) ? Buffer.from(payload) : Buffer.from(payload));
-      });
-      ws.on("framereceived", ({ payload }) => {
-        relayFrames.push(Buffer.isBuffer(payload) ? Buffer.from(payload) : Buffer.from(payload));
-      });
-    });
+    relay = await shapeSecureInboxRelay(linked.site.service.relayOrigin, 0, true);
+    await useRelayProxy(page, linked.site.service.origin, relay);
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(linked.remoteHref);
@@ -317,11 +312,9 @@ test("经中继受信 Web：端到端加密环境流无明文泄漏，区分传�
     await page.waitForTimeout(5_500);
     expect((await probe.requests("/api/terminals")).length).toBe(terminalsCallsBefore);
 
-    const session = (await pageAccessSession(page)) ?? "";
-    expect(session).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    expect(relayFrames.length).toBeGreaterThan(0);
-    const captured = Buffer.concat(relayFrames);
-    for (const plaintext of ["KEYS[", "S0VZU1s", "web-relay-probe", session]) {
+    expect(relay.captured.length).toBeGreaterThan(0);
+    const captured = Buffer.concat(relay.captured);
+    for (const plaintext of ["KEYS[", "S0VZU1s", "web-relay-probe"]) {
       expect(captured.indexOf(plaintext)).toBe(-1);
     }
 
@@ -412,6 +405,7 @@ test("经中继受信 Web：端到端加密环境流无明文泄漏，区分传�
     expect(await readProbePid(core)).toBe(beforePid);
   } finally {
     await cleanUp(
+      () => relay?.close(),
       () => linked?.dispose(),
       () => proxy?.stop(),
       () => core?.stop(),
@@ -626,9 +620,6 @@ test("撤销 Access 会话后立即结束 /api/environment/stream 订阅，客�
         })
         .toBeGreaterThanOrEqual(1);
 
-      const browserSession = (await pageAccessSession(page)) ?? null;
-      expect(browserSession).toBeTruthy();
-
       // Revoke all trusted devices (including Node Probe and the browser device).
       const listed = runDevices(linked.env);
       expect(listed.code, listed.output).toBe(0);
@@ -644,26 +635,23 @@ test("撤销 Access 会话后立即结束 /api/environment/stream 订阅，客�
       // The active /api/environment/stream consumed on the Node side must terminate immediately (without hanging until the next heartbeat).
       const endOfStream = await Promise.race([
         (async () => {
-          while (true) {
-            const next = await nodeStream.lines.next();
-            if (next.done) return "ended";
+          try {
+            while (!(await nodeStream.lines.next()).done) {
+              // Drain pending publications before observing channel shutdown.
+            }
+          } catch (error) {
+            if (!(error instanceof RelayCloseError)) throw error;
           }
+          return "ended";
         })(),
         new Promise<string>((resolve) => setTimeout(() => resolve("timeout"), 5_000)),
       ]);
       expect(endOfStream).toBe("ended");
 
-      // Revoked AccessSession can no longer read /api/environment/stream or /api/terminals.
-      expect(
-        (await environmentRequest(linked.target, ENVIRONMENT_STREAM_PATH, {}, nodeSession)).status,
-      ).toBe(401);
-      expect(
-        (await environmentRequest(linked.target, "/api/terminals", {}, nodeSession)).status,
-      ).toBe(401);
-      expect(
-        (await environmentRequest(linked.target, ENVIRONMENT_STREAM_PATH, {}, browserSession))
-          .status,
-      ).toBe(401);
+      await nodeSession.closed;
+      const reopened = await openTestChannel(linked.target, nodeDevice);
+      expect(reopened.status.status).toBe("revoked");
+      await reopened.session.closed;
 
       // Trusted Web browser immediately detects authorization invalidation, clears the protected directory, and stops silent retries.
       await expect(page.getByRole("heading", { name: "Could not open this computer" })).toBeVisible(

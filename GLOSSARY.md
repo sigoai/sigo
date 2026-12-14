@@ -32,8 +32,7 @@ The one end-to-end encrypted connection between one app instance on a device and
 _Avoid_: Tunnel, link, one-link, relay connection, Connection (which is a connector credential)
 
 **Access session**:
-The authorization a device holds on one environment for the life of one secure channel. It begins when the environment verifies the device in the channel handshake and ends when the channel closes or the device is revoked ([ADR-0066](./docs/adr/0066-one-secure-channel-per-device-and-environment.md)).
-_Avoid_: Session (bare), lease, Account session
+The Host daemon's authorization for a Trusted device over one authenticated Secure channel. It ends when the channel closes, the device signs out, or its trust is revoked. A different channel authenticates the device again. See [ADR-0066](./docs/adr/0066-one-secure-channel-per-device-and-environment.md).
 
 **Offline snapshot**:
 A device's saved copy of an environment's metadata (computers, layouts, Inbox, agent states, terminal and Bot catalogs), shown at once while live state arrives and kept readable while the computer is offline. It never contains terminal screen bytes ([ADR-0054](./docs/adr/0054-offline-inbox-metadata-cache-and-terminal-byte-boundary.md), [ADR-0066](./docs/adr/0066-one-secure-channel-per-device-and-environment.md)).

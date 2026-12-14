@@ -99,25 +99,26 @@ const relay = new URL("http://127.0.0.1:4200");
 const environment = "0b5c1f2e-6a4d-4c8b-9e2f-1a2b3c4d5e6f";
 
 test("a browser socket to the discovered loopback Relay passes the guard", () => {
-  expect(isRelaySocket(`ws://127.0.0.1:4200/v1/environments/${environment}/browser`, relay)).toBe(
+  expect(isRelaySocket(`ws://127.0.0.1:4200/v2/environments/${environment}/client`, relay)).toBe(
     true,
   );
 });
 
 test("other loopback sockets stay blocked even on the Relay origin", () => {
   for (const url of [
-    `ws://127.0.0.1:4100/v1/environments/${environment}/browser`,
-    `ws://127.0.0.1:4200/v1/environments/${environment}/companion`,
+    `ws://127.0.0.1:4100/v2/environments/${environment}/client`,
+    `ws://127.0.0.1:4200/v1/environments/${environment}/browser`,
+    `ws://127.0.0.1:4200/v2/environments/${environment}/host`,
     `ws://127.0.0.1:4200/v1/environments/${environment}/tunnel/${environment}`,
-    `ws://127.0.0.1:4200/v1/environments/not-an-id/browser`,
-    `ws://127.0.0.1:4200/v1/environments/${environment}/browser?x=1`,
+    `ws://127.0.0.1:4200/v2/environments/not-an-id/client`,
+    `ws://127.0.0.1:4200/v2/environments/${environment}/client?x=1`,
     "ws://127.0.0.1:4200/api/terminal/records",
   ])
     expect(isRelaySocket(url, relay)).toBe(false);
 });
 
 test("nothing passes without a discovered loopback Relay", () => {
-  const url = `ws://127.0.0.1:4200/v1/environments/${environment}/browser`;
+  const url = `ws://127.0.0.1:4200/v2/environments/${environment}/client`;
   expect(isRelaySocket(url, undefined)).toBe(false);
   expect(isRelaySocket(url, new URL("https://relay.sigo.sh"))).toBe(false);
 });

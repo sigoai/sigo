@@ -186,6 +186,7 @@ async function routeAccount(
   if (isAccountEnvironmentPath(url.pathname)) {
     return handleAccountEnvironments(request, accounts, config, db, {
       statuses: (ids) => relay.environmentStatuses(ids),
+      fenceLink: (id, generation) => relay.fenceLink(id, generation),
       disconnectLink: (id, generation) => relay.disconnectLink(id, generation),
       publishLink: (id, link) => relay.publishLink(id, link),
       quota: readEnvironmentQuota(env),
@@ -348,9 +349,10 @@ async function route(
             ),
           beforeDeleteAccount: async (accountId) => {
             await forgetAccountServiceState(db, env.CLOUD_STORAGE, accountId);
-            await unlinkAccountEnvironments(db, accountId, (id, generation) =>
-              relay.disconnectLink(id, generation),
-            );
+            await unlinkAccountEnvironments(db, accountId, {
+              fenceLink: (id, generation) => relay.fenceLink(id, generation),
+              disconnectLink: (id, generation) => relay.disconnectLink(id, generation),
+            });
             await purgeAccountWorkspaces(
               db,
               accountId,

@@ -15,12 +15,15 @@ import {
 import { createEnvironment, link, readLinkTag } from "../../apps/server/test/environments.ts";
 import { signInAs, startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { cleanUp, startCore } from "./core-fixture.ts";
+import type { TestEnvironmentChannel } from "./environment-client.ts";
 import {
   commitGrant,
   createDevice,
   environmentRequest,
+  openTestChannel,
   proveDevice,
   proveGrant,
+  randomToken,
   type EnvironmentTarget,
   type TestDevice,
 } from "./environment-client.ts";
@@ -74,7 +77,7 @@ async function redeem(device: TestDevice, grant: string) {
 }
 
 async function connect(device: TestDevice) {
-  return environmentRequest(target, "/api/connect", await proveDevice(target, device, "connect"));
+  return openTestChannel(target, device);
 }
 
 function startHostDaemon() {
@@ -129,6 +132,7 @@ test.beforeAll(async ({ browser }) => {
     environmentId: environment.id,
     pin: environment.publicKey,
     accountToken: await accountToken(owner),
+    account: { service: site.service.origin, session: owner.sessionToken },
   };
 });
 
@@ -143,13 +147,13 @@ test.afterAll(async () => {
   );
 });
 
-test("grant 兑换成 AccessSession；已受信设备之后凭自己的密钥直接连接", async () => {
+test("a grant authorizes the channel and the trusted device can reconnect with its own key", async () => {
   const device = await createDevice();
-  expect((await connect(device)).status).toBe(401);
+  expect((await connect(device)).status.status).toBe("untrusted");
 
   const trusted = await redeem(device, await grantFor(device));
   expect(trusted.status).toBe(200);
-  expect(trusted.session).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  expect(trusted.session).toBeDefined();
   const session = trusted.session ?? null;
   const devices = await environmentRequest(
     target,
@@ -160,10 +164,9 @@ test("grant 兑换成 AccessSession；已受信设备之后凭自己的密钥直
   expect(devices.status).toBe(200);
   expect((devices.body as { devices: unknown[] }).devices).toHaveLength(1);
 
-  // Present no grant: exchange device key directly for a fresh AccessSession.
+  // The persisted device key authenticates a new Secure channel.
   const again = await connect(device);
-  expect(again.status).toBe(200);
-  expect(again.session).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  expect(again.status.status).toBe("trusted");
   expect(again.session).not.toBe(session);
 });
 
@@ -174,7 +177,7 @@ test("同一张 grant 重放被拒", async () => {
   const replayed = await redeem(device, grant);
   expect(replayed.status).toBe(403);
   expect(replayed.body).toEqual({ error: "invalid_grant" });
-  expect(replayed.session).toBeUndefined();
+  replayed.session?.close();
 });
 
 test("aud 指向别的环境的 grant 被拒", async () => {
@@ -185,7 +188,7 @@ test("aud 指向别的环境的 grant 被拒", async () => {
   const rejected = await redeem(device, await grantFor(device, elsewhere.id));
   expect(rejected.status).toBe(403);
   expect(rejected.body).toEqual({ error: "invalid_grant" });
-  expect((await connect(device)).status).toBe(401);
+  expect((await connect(device)).status.status).toBe("untrusted");
 });
 
 test("cnf 与出示证明的设备密钥不符的 grant 被拒", async () => {
@@ -194,7 +197,7 @@ test("cnf 与出示证明的设备密钥不符的 grant 被拒", async () => {
   const rejected = await redeem(thief, await grantFor(holder));
   expect(rejected.status).toBe(403);
   expect(rejected.body).toEqual({ error: "invalid_grant" });
-  expect((await connect(thief)).status).toBe(401);
+  expect((await connect(thief)).status.status).toBe("untrusted");
 });
 
 test("其他账号申请 grant 被中继拒绝；即使拿到给别的账号签的 grant 也被环境拒绝", async () => {
@@ -255,11 +258,11 @@ test("其他账号申请 grant 被中继拒绝；即使拿到给别的账号签�
   });
   try {
     const { nonce, commitment } = await commitGrant(device);
-    const challenge = oldServiceAccess.issueChallenge("grant", undefined, commitment);
-    if (!challenge) throw new Error("Missing grant challenge.");
-    const proof = await device.prove("grant", challenge);
-    const accepted = await oldServiceAccess.redeemGrant({ ...proof, nonce, grant: legacy });
-    expect(accepted).toMatchObject({ session: expect.any(String) });
+    const accepted = await oldServiceAccess.redeemChannelGrant(
+      { nonce, grant: legacy },
+      { challenge: randomToken(), commitment, publicKey: device.publicKey },
+    );
+    expect(accepted).toEqual({ trusted: true });
   } finally {
     oldServiceAccess.close();
   }
@@ -314,10 +317,10 @@ test("relinking the same Account blocks stale grant and remote approval while pr
   expect(await readLinkTag(service, owner, target.environmentId)).not.toBe(tag);
   hostDaemon = startHostDaemon();
   await hostDaemon.origin;
-  let session: string | undefined;
+  let session: TestEnvironmentChannel | undefined;
   await expect(async () => {
     const connected = await connect(approver);
-    expect(connected.status).toBe(200);
+    expect(connected.status.status).toBe("trusted");
     session = connected.session ?? undefined;
   }).toPass({ timeout: 20_000 });
   if (!session) throw new Error("Missing trusted device session.");
@@ -332,14 +335,14 @@ test("relinking the same Account blocks stale grant and remote approval while pr
     session,
   );
   expect(approve.status).toBe(404);
-  expect((await connect(requester)).status).toBe(401);
+  expect((await connect(requester)).status.status).toBe("untrusted");
   const localApproval = await runDevicesAsync(env, "approve", deviceId.slice(0, 12));
   expect(localApproval.code, localApproval.output).toBe(0);
-  expect((await connect(requester)).status).toBe(200);
+  expect((await connect(requester)).status.status).toBe("trusted");
 
   const relaxed = await runDevicesAsync(env, "approval", "off");
   expect(relaxed.code, relaxed.output).toBe(0);
   expect((await redeem(newDevice, staleGrant)).body).toEqual({ error: "invalid_grant" });
-  expect((await connect(newDevice)).status).toBe(401);
+  expect((await connect(newDevice)).status.status).toBe("untrusted");
   expect((await redeem(newDevice, await grantFor(newDevice))).status).toBe(200);
 });

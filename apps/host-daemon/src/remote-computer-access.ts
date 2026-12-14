@@ -1,4 +1,3 @@
-import type { DeviceProof } from "@sigo/access/contract";
 import { loadAccountLink, readAccountLinkStatus } from "@sigo/environment/server";
 
 import type { RemoteComputerLink } from "./remote-computer-contract.ts";
@@ -7,14 +6,6 @@ export interface RemoteLinkOptions {
   stateDirectory: string;
   environmentId: string;
   environmentKey: string;
-}
-
-export function encodeComputerKey(key: DeviceProof["key"]): string {
-  return Buffer.concat([
-    Buffer.of(4),
-    Buffer.from(key.x, "base64url"),
-    Buffer.from(key.y, "base64url"),
-  ]).toString("base64url");
 }
 
 /** Revalidate both enrolled Computer identities on the current Account link. */

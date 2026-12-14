@@ -1,4 +1,4 @@
-import { and, count, eq, sql, type SQL } from "drizzle-orm";
+import { and, count, eq, or, sql, type SQL } from "drizzle-orm";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
 import type { ChannelKeyCertificate, RelayLink } from "../contract.ts";
@@ -221,18 +221,48 @@ export async function findEnvironmentLinkState(
 export async function unlinkAccountEnvironments(
   db: RelayDatabase,
   accountId: string,
-  disconnectLink: (environmentId: string, generation: string) => Promise<void>,
+  relay: {
+    fenceLink(environmentId: string, generation: string): Promise<void>;
+    disconnectLink(environmentId: string, generation: string): Promise<void>;
+  },
 ): Promise<void> {
   const owned = eq(environmentLinks.accountId, accountId);
   const links = await db
-    .update(environmentLinks)
-    .set({ unlinking: true })
-    .where(owned)
-    .returning({ environmentId: environmentLinks.environmentId, generation: linkGeneration });
-  await Promise.all(
-    links.map(({ environmentId, generation }) => disconnectLink(environmentId, generation)),
+    .select({ environmentId: environmentLinks.environmentId, generation: linkGeneration })
+    .from(environmentLinks)
+    .where(owned);
+  if (links.length === 0) return;
+  // The Account deletion marker blocks registrations in the link-creation batch.
+  // Match the fenced generations even if a row changes before the cleanup retry.
+  // Bound parameters per statement even when a Service raises the link quota.
+  const batchSize = 32;
+  const scopes = Array.from({ length: Math.ceil(links.length / batchSize) }, (_, index) =>
+    and(
+      owned,
+      or(
+        ...links
+          .slice(index * batchSize, (index + 1) * batchSize)
+          .map(({ environmentId, generation }) =>
+            and(eq(environmentLinks.environmentId, environmentId), eq(linkGeneration, generation)),
+          ),
+      ),
+    ),
   );
-  await db.delete(environmentLinks).where(owned);
+  await Promise.all(
+    links.map(({ environmentId, generation }) => relay.fenceLink(environmentId, generation)),
+  );
+  for (const scope of scopes)
+    await db.update(environmentLinks).set({ unlinking: true }).where(scope);
+  await Promise.all(
+    links.map(({ environmentId, generation }) => relay.disconnectLink(environmentId, generation)),
+  );
+  for (const scope of scopes) await db.delete(environmentLinks).where(scope);
+  const [remaining] = await db
+    .select({ id: environmentLinks.environmentId })
+    .from(environmentLinks)
+    .where(owned)
+    .limit(1);
+  if (remaining) throw new Error("Account links changed during deletion.");
 }
 
 /** Rename only the active link generation that the Account selected. */

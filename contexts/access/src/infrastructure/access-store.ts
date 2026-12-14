@@ -14,11 +14,9 @@ import {
 } from "../contract.ts";
 import {
   ACCESS_DATABASE_FILE,
-  createSession,
   digest,
   newToken,
   openAccessDatabase,
-  SESSION_LIFETIME_SECONDS,
   touchDevice,
   transaction,
   type RevocationCascade,
@@ -68,10 +66,10 @@ function pendingApproval(row: Record<string, unknown>): PendingApproval | undefi
   };
 }
 
-/** Outcome of redeeming a grant: trusted directly (including an existing TrustedDevice refreshing its session), pending approval, or rejected. */
+/** Outcome of redeeming a grant: trusted directly, pending approval, or rejected. */
 export type GrantRedemptionResult =
-  | { kind: "trusted"; session: string | undefined; newDevice: boolean }
-  | { kind: "pending"; session: string; request: PendingApproval }
+  | { kind: "trusted"; newDevice: boolean }
+  | { kind: "pending"; receipt: string; request: PendingApproval }
   | "replayed"
   | "revoked";
 
@@ -103,10 +101,8 @@ export class AccessStore {
    * Redeem a BootstrapGrant: record the used jti and trust the device (or create a PendingApproval)
    * in one transaction. Returns `"replayed"` if the jti was already used, or `"revoked"` if the
    * device was revoked or denied locally (Account-signed grants cannot override local decisions).
-   * Already-trusted devices receive an AccessSession directly. New devices follow AccessPolicy:
-   * `"trust"` inserts them as unconfirmed and creates a session (`newDevice: true`); `"approve"`
-   * creates a PendingApproval (replacing any prior request for the same device), whose issued token
-   * is not registered as an AccessSession until the approval transaction runs.
+   * New devices follow AccessPolicy. Approval creates a PendingApproval and a channel-local
+   * receipt, replacing any prior request for the same device.
    */
   redeemGrant(
     grant: { jti: string; expiresAt: number },
@@ -114,7 +110,6 @@ export class AccessStore {
     deviceId: string,
     label: DeviceLabel | undefined,
     code: string,
-    legacyLease: boolean,
   ): GrantRedemptionResult {
     return transaction(this.#db, () => {
       const now = Date.now();
@@ -132,8 +127,8 @@ export class AccessStore {
         !this.#db.prepare("SELECT 1 FROM devices WHERE id = ?").get(deviceId) &&
         this.policy() === "approve"
       ) {
-        const session = newToken();
-        const sessionDigest = digest(session);
+        const receipt = newToken();
+        const receiptDigest = digest(receipt);
         const request: PendingApproval = {
           deviceId,
           name: label?.name ?? null,
@@ -146,20 +141,18 @@ export class AccessStore {
           .run(now - APPROVAL_RETENTION_MS);
         this.#db
           .prepare("INSERT OR REPLACE INTO pending_approvals VALUES (?, ?, ?, ?, ?, ?, ?, NULL)")
-          .run(deviceId, sessionDigest, request.name, request.kind, code, now, request.expiresAt);
+          .run(deviceId, receiptDigest, request.name, request.kind, code, now, request.expiresAt);
         this.#db
           .prepare("INSERT INTO pending_approval_links VALUES (?, ?, ?, ?)")
-          .run(sessionDigest, link.service, link.accountId, link.generation ?? null);
-        result = { kind: "pending", session, request };
+          .run(receiptDigest, link.service, link.accountId, link.generation ?? null);
+        result = { kind: "pending", receipt, request };
       } else {
         const inserted = this.#db
           .prepare(
             "INSERT OR IGNORE INTO devices (id, name, kind, added_via, added_at, confirmed) VALUES (?, ?, ?, 'account', ?, 0)",
           )
           .run(deviceId, label?.name ?? null, label?.kind ?? null, now);
-        const session = legacyLease ? this.createSession(deviceId) : undefined;
-        if (legacyLease && !session) throw new Error("Could not create an access session.");
-        result = { kind: "trusted", session, newDevice: inserted.changes === 1 };
+        result = { kind: "trusted", newDevice: inserted.changes === 1 };
       }
       return result;
     });
@@ -181,7 +174,7 @@ export class AccessStore {
   pendingApprovals(): PendingApproval[] {
     return this.#db
       .prepare(
-        "SELECT device_id, name, kind, code, expires_at FROM pending_approvals WHERE denied_at IS NULL AND expires_at > ? ORDER BY requested_at, device_id",
+        "SELECT device_id, name, kind, code, expires_at FROM pending_approvals WHERE denied_at IS NULL AND expires_at > ? AND device_id NOT IN (SELECT id FROM devices) ORDER BY requested_at, device_id",
       )
       .all(Date.now())
       .flatMap((row) => pendingApproval(row) ?? []);
@@ -189,7 +182,7 @@ export class AccessStore {
 
   pendingApprovalLink(deviceId: string):
     | {
-        sessionDigest: string;
+        receiptDigest: string;
         code: string;
         expiresAt: number;
         link?: GrantLink;
@@ -199,7 +192,7 @@ export class AccessStore {
       .prepare(`
       SELECT p.session_digest, p.code, p.expires_at, l.service, l.account_id, l.generation
       FROM pending_approvals p LEFT JOIN pending_approval_links l USING (session_digest)
-      WHERE p.device_id = ? AND p.denied_at IS NULL AND p.expires_at > ?
+      WHERE p.device_id = ? AND p.denied_at IS NULL AND p.expires_at > ? AND p.device_id NOT IN (SELECT id FROM devices)
     `)
       .get(deviceId, Date.now());
     if (
@@ -210,7 +203,7 @@ export class AccessStore {
       return undefined;
     const { service, account_id, generation } = row;
     return {
-      sessionDigest: row.session_digest,
+      receiptDigest: row.session_digest,
       code: row.code,
       expiresAt: row.expires_at,
       ...(typeof service === "string" &&
@@ -225,32 +218,27 @@ export class AccessStore {
   }
 
   /**
-   * Approve: in one transaction, consume PendingApproval, create a confirmed TrustedDevice, and
-   * register the token issued with the request as an AccessSession. Returns false if the request is
-   * missing, expired, or already denied.
+   * Approve an unexpired request by creating a confirmed TrustedDevice. The request's receipt
+   * stays available until the channel observes the approval or until it expires.
    */
-  approve(deviceId: string, expectedSessionDigest?: string): boolean {
+  approve(deviceId: string, expectedReceiptDigest?: string): boolean {
     return transaction(this.#db, () => {
       const now = Date.now();
       const row = this.#db
         .prepare(
-          "SELECT session_digest, name, kind FROM pending_approvals WHERE device_id = ? AND denied_at IS NULL AND expires_at > ?",
+          "SELECT session_digest, name, kind FROM pending_approvals WHERE device_id = ? AND denied_at IS NULL AND expires_at > ? AND device_id NOT IN (SELECT id FROM devices)",
         )
         .get(deviceId, now);
       let approved = false;
       if (
         typeof row?.session_digest === "string" &&
-        (expectedSessionDigest === undefined || row.session_digest === expectedSessionDigest)
+        (expectedReceiptDigest === undefined || row.session_digest === expectedReceiptDigest)
       ) {
-        this.#db.prepare("DELETE FROM pending_approvals WHERE device_id = ?").run(deviceId);
         this.#db
           .prepare(
             "INSERT INTO devices (id, name, kind, added_via, added_at, confirmed) VALUES (?, ?, ?, 'account', ?, 1)",
           )
           .run(deviceId, row.name ?? null, row.kind ?? null, now);
-        this.#db
-          .prepare("INSERT INTO sessions VALUES (?, ?, ?)")
-          .run(row.session_digest, deviceId, now + SESSION_LIFETIME_SECONDS * 1000);
         this.touchDevice(deviceId);
         approved = true;
       }
@@ -269,7 +257,7 @@ export class AccessStore {
       const denied =
         this.#db
           .prepare(
-            "UPDATE pending_approvals SET denied_at = ? WHERE device_id = ? AND denied_at IS NULL AND expires_at > ?",
+            "UPDATE pending_approvals SET denied_at = ? WHERE device_id = ? AND denied_at IS NULL AND expires_at > ? AND device_id NOT IN (SELECT id FROM devices)",
           )
           .run(now, deviceId, now).changes === 1;
       if (denied)
@@ -278,15 +266,20 @@ export class AccessStore {
     });
   }
 
-  /** Waiting device polls status using the token issued with the request; returns approved once it is a valid session, or expired if not found. */
-  approvalStatus(session: string): ApprovalStatus {
-    if (this.sessionDevice(session)) return { state: "approved" };
+  /** Check the approval receipt held by the authenticated channel that redeemed the grant. */
+  approvalStatus(receipt: string): ApprovalStatus {
     const row = this.#db
-      .prepare("SELECT expires_at, denied_at FROM pending_approvals WHERE session_digest = ?")
-      .get(digest(session));
+      .prepare(
+        `SELECT p.expires_at, p.denied_at, d.id AS trusted
+         FROM pending_approvals p LEFT JOIN devices d ON p.device_id = d.id
+         WHERE p.session_digest = ?`,
+      )
+      .get(digest(receipt));
     if (typeof row?.denied_at === "number") return { state: "denied" };
-    if (typeof row?.expires_at === "number" && row.expires_at > Date.now())
+    if (typeof row?.expires_at === "number" && row.expires_at > Date.now()) {
+      if (typeof row.trusted === "string") return { state: "approved" };
       return { state: "pending", expiresAt: row.expires_at };
+    }
     return { state: "expired" };
   }
 
@@ -326,7 +319,11 @@ export class AccessStore {
    */
   revokeDevice(deviceId: string): boolean {
     return transaction(this.#db, () => {
+      // Historical cookie records still carry a foreign key into the device table.
       this.#db.prepare("DELETE FROM sessions WHERE device_id = ?").run(deviceId);
+      this.#db
+        .prepare("DELETE FROM pending_approvals WHERE device_id = ? AND denied_at IS NULL")
+        .run(deviceId);
       for (const { name, table, column } of this.#cascades) {
         const exists = this.#db
           .prepare(`SELECT 1 FROM ${name}.sqlite_master WHERE type = 'table' AND name = ?`)
@@ -390,35 +387,15 @@ export class AccessStore {
     return () => watcher.close();
   }
 
-  sessionDevice(session: string): string | undefined {
-    const deviceId = this.#db
-      .prepare("SELECT device_id FROM sessions WHERE digest = ? AND expires_at > ?")
-      .get(digest(session), Date.now())?.device_id;
-    return typeof deviceId === "string" ? deviceId : undefined;
-  }
-
-  /** Session expiry timestamp (ms); undefined if the session is invalid. */
-  sessionExpiresAt(session: string): number | undefined {
-    const expiresAt = this.#db
-      .prepare("SELECT expires_at FROM sessions WHERE digest = ? AND expires_at > ?")
-      .get(digest(session), Date.now())?.expires_at;
-    return typeof expiresAt === "number" ? expiresAt : undefined;
-  }
-
-  /** Disconnect: delete the session, and withdraw any pending approval request when cancelled by a waiting device. */
-  disconnect(session: string): void {
-    this.#db.prepare("DELETE FROM sessions WHERE digest = ?").run(digest(session));
+  /** Remove the channel's pending or already-observed approval receipt. */
+  clearApprovalReceipt(receipt: string): void {
     this.#db
       .prepare("DELETE FROM pending_approvals WHERE session_digest = ? AND denied_at IS NULL")
-      .run(digest(session));
+      .run(digest(receipt));
   }
 
   close(): void {
     this.#db.close();
-  }
-
-  createSession(deviceId: string): string | undefined {
-    return createSession(this.#db, deviceId);
   }
 
   /** Record device last-active time at one-minute granularity. */

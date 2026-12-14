@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
-import { expect, test, type Page, type WebSocket } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { z } from "zod";
 
 import { accountSessionSchema, serviceMetadataSchema } from "#test-fixtures/accounts-contract";
@@ -24,6 +24,7 @@ import {
 import { captureScreen, readProbe, startCore } from "./core-fixture.ts";
 import { runHostDaemon, runDevices, runLogin, runStatus } from "./host-daemon-fixture.ts";
 import { relayPort } from "./relay-port.ts";
+import { shapeSecureInboxRelay, useRelayProxy } from "./secure-inbox-relay-proxy.ts";
 
 // Sign-in page "Official / Custom server" switch: a local Worker acts as the self-hosted Service and a fake acts as GitHub without real OAuth.
 
@@ -392,13 +393,11 @@ test("a fresh self-host package links a Computer, approves a separate browser an
     ...launchOptions,
     ...(channel && { channel }),
   });
+  const relay = await shapeSecureInboxRelay(install.origin, 0);
   try {
     const viewer = await secondBrowser.newPage();
     const screen = await captureScreen(viewer);
-    const sockets: WebSocket[] = [];
-    viewer.on("websocket", (socket) => {
-      if (new URL(socket.url()).pathname.endsWith("/browser")) sockets.push(socket);
-    });
+    await useRelayProxy(viewer, install.origin, relay);
     await routeGitHub(viewer, install.github);
     await viewer.goto(install.entry);
     await signIn(viewer);
@@ -419,7 +418,7 @@ test("a fresh self-host package links a Computer, approves a separate browser an
     await expect(viewer.getByRole("link", { name: probeName })).toHaveCount(0);
     await banner.getByRole("button", { name: "Approve", exact: true }).click();
     await showProbe(viewer, screen);
-    const active = sockets.filter((socket) => !socket.isClosed());
+    const active = relay.flights.filter(({ browser }) => !browser.destroyed);
     expect(active.length).toBeGreaterThan(0);
     const monitor = install.core.monitor;
     const before = monitor ? await readProbe(monitor) : undefined;
@@ -434,7 +433,7 @@ test("a fresh self-host package links a Computer, approves a separate browser an
     await expect(dialog).toContainText("1 computer will be unlinked");
     await dialog.getByRole("button", { name: "Delete account" }).click();
     await expect(page.getByRole("status")).toContainText("Account deleted");
-    await expect.poll(() => active.every((socket) => socket.isClosed())).toBe(true);
+    await expect.poll(() => active.every(({ browser }) => browser.destroyed)).toBe(true);
     expect(await session(install.origin, headers)).toBeNull();
     expect(await session(install.origin, viewerHeaders)).toBeNull();
     const rowsAfter = await accountRows(worker, state.accountId);
@@ -467,5 +466,6 @@ test("a fresh self-host package links a Computer, approves a separate browser an
     });
   } finally {
     await secondBrowser.close();
+    await relay.close();
   }
 });

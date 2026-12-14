@@ -13,7 +13,7 @@ import {
   type CloudPlanTier,
 } from "@sigo/cloud-environments/contract";
 import { getCloudUsage, recordRuntimeUsage, setAccountPlan } from "@sigo/cloud-environments/server";
-import { RELAY_PROTOCOL } from "@sigo/relay/contract";
+import { RELAY_PROTOCOL_V2 as RELAY_PROTOCOL } from "@sigo/relay/contract";
 import { afterEach, describe, test } from "vitest";
 
 import { openDatabase } from "../src/database.ts";
@@ -902,7 +902,7 @@ describe("CloudEnvironmentDO lifecycle, CloudRuntimeLedger, and zero-wake snapsh
 
     // Connect a Host daemon control WebSocket that answers RELAY_PREVIEW_REQUEST frames.
     const wsRes = await service.dispatchRelay(
-      `/v1/environments/${env.id}/companion?key=${encodeURIComponent(env.publicKey)}`,
+      `/v2/environments/${env.id}/host?key=${encodeURIComponent(env.publicKey)}`,
       {
         headers: {
           Upgrade: "websocket",
@@ -920,7 +920,7 @@ describe("CloudEnvironmentDO lifecycle, CloudRuntimeLedger, and zero-wake snapsh
         const text = typeof event.data === "string" ? event.data : "";
         if (text.startsWith("challenge ")) {
           const nonce = text.slice("challenge ".length);
-          const sig = sign("sha256", Buffer.from(`Sigo relay v1 companion\0${env.id}\0${nonce}`), {
+          const sig = sign("sha256", Buffer.from(`Sigo relay v2 host\0${env.id}\0${nonce}`), {
             key: env.signingKey,
             dsaEncoding: "ieee-p1363",
           }).toString("base64url");

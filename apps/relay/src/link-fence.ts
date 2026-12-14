@@ -48,10 +48,10 @@ export class LinkFence {
     return true;
   }
 
-  fence(generation: string) {
+  fence(generation: string, admissionClosed = false) {
     this.#storage.transactionSync(() => {
       this.#storage.kv.put(`fenced:${generation}`, true);
-      this.#storage.kv.put(INITIALIZED, true);
+      if (admissionClosed) this.#storage.kv.put(INITIALIZED, true);
       if (this.current()?.generation === generation) this.#storage.kv.delete(ACTIVE_LINK);
     });
   }

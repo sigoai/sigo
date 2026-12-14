@@ -1,4 +1,3 @@
-import { proofSchema } from "@sigo/access/contract";
 import {
   INBOX_PATHS,
   inboxTargetSchema,
@@ -27,13 +26,13 @@ import type {
   DeviceHandler,
   OwnerHandler,
 } from "./api-context.ts";
-import { channelAccess, deviceAccess } from "./device-api.ts";
+import { channelAccess } from "./device-api.ts";
 import { type ApiResponse, readJson, reject, send, writeResponse } from "./http-io.ts";
 import { streamInboxTopic } from "./inbox-topic.ts";
 import { streamInbox, type WorkbenchAccess } from "./workbench.ts";
 
 // Inbox and push registration (ADR-0007, ADR-0014). Local owner sends no proof and replies as "This computer";
-// Trusted devices include device proof on every call, reply as the device, and record alert delivery and read state.
+// Trusted devices reply as the authenticated channel device and record alert delivery and read state.
 // Push registration belongs to Trusted devices only.
 
 /** Maximum wait time for core during a Quick reply (verify, send, and re-read round trips). */
@@ -156,7 +155,7 @@ const ownerOpen: OwnerHandler = async ({ request, response, options, caller }) =
 
 // ---- Trusted device ----
 
-/** Trusted device Inbox request: active session, notification device verified with a valid proof, and raw request body. */
+/** Trusted device Inbox request: active channel, verified notification device, and raw request body. */
 type DeviceInboxHandler = (
   context: DeviceContext,
   device: string,
@@ -164,50 +163,24 @@ type DeviceInboxHandler = (
   access: WorkbenchAccess,
 ) => Promise<void>;
 
-/** Trusted device Inbox routes require a current session and a fresh Inbox proof. */
+/** Trusted device Inbox routes require a current Access session. */
 function deviceInbox(run: DeviceInboxHandler): DeviceHandler {
   return async (context) => {
-    const { request, response, options, session, channel } = context;
-    if (channel) {
-      const auth = channelAccess(channel, options);
-      if (!auth.active()) return reject(response, 401, "session_required");
-      const body = await readJson(request);
-      if (!auth.active()) return reject(response, 401, "session_required");
-      return run(context, channel.deviceId, body, auth);
-    }
-    if (!session || !options.access.hasSession(session))
-      return reject(response, 401, "session_required");
+    const { request, response, options, channel } = context;
+    const auth = channelAccess(channel, options);
+    if (!auth.active()) return reject(response, 401, "session_required");
     const body = await readJson(request);
-    const proof = proofSchema.safeParse(body);
-    if (!proof.success) return reject(response, 400, "invalid_request");
-    const device = await options.access.authorizeNotificationDevice("inbox", session, proof.data);
-    if (!device || !options.access.hasSession(session))
-      return reject(response, 403, "invalid_proof");
-    return run(context, device, body, deviceAccess(context));
+    if (!auth.active()) return reject(response, 401, "session_required");
+    return run(context, channel.deviceId, body, auth);
   };
 }
 
-const devicePushRegister: DeviceHandler = async ({
-  request,
-  response,
-  options,
-  session,
-  channel,
-}) => {
-  if (channel ? !channel.active() : !session || !options.access.hasSession(session))
-    return reject(response, 401, "session_required");
-  const body = await readJson(request);
-  const registration = pushRegistrationForGatewaySchema.safeParse(body);
+const devicePushRegister: DeviceHandler = async ({ request, response, options, channel }) => {
+  if (!channel.active()) return reject(response, 401, "session_required");
+  const registration = pushRegistrationForGatewaySchema.safeParse(await readJson(request));
   if (!registration.success) return reject(response, 400, "invalid_request");
-  let applied: boolean;
-  if (channel) {
-    if (!channel.active()) return reject(response, 401, "session_required");
-    applied = await options.registerChannelPush(channel.deviceId, registration.data);
-  } else {
-    const proof = proofSchema.safeParse(body);
-    if (!proof.success || !session) return reject(response, 400, "invalid_request");
-    applied = await options.registerPush(session, proof.data, registration.data);
-  }
+  if (!channel.active()) return reject(response, 401, "session_required");
+  const applied = await options.registerChannelPush(channel.deviceId, registration.data);
   if (!applied) return reject(response, 403, "invalid_proof");
   return send(response, 200, { registered: true });
 };
@@ -286,23 +259,14 @@ const ownerApproval: OwnerHandler = async ({ request, response, options, caller,
 };
 
 const deviceApproval: DeviceHandler = async (context) => {
-  const { request, response, options, session, channel } = context;
-  const auth = channel ? channelAccess(channel, options) : deviceAccess(context);
+  const { request, response, options, channel } = context;
+  const auth = channelAccess(channel, options);
   if (!auth.active()) return reject(response, 401, "session_required");
   const body = await readJson(request);
   const decision = operationApprovalDecisionSchema.safeParse(
     typeof body === "object" && body && "approval" in body ? body.approval : undefined,
   );
   if (!decision.success) return reject(response, 400, "invalid_request");
-  if (!channel) {
-    const proof = proofSchema.safeParse(body);
-    if (!proof.success) return reject(response, 400, "invalid_request");
-    if (
-      !session ||
-      !(await options.access.authorizeSession("operation-approval", session, proof.data))
-    )
-      return reject(response, 403, "invalid_proof");
-  }
   if (!auth.active()) return reject(response, 401, "session_required");
   const revoked = new AbortController();
   const stop = auth.watch(revoked);
@@ -348,8 +312,7 @@ export const INBOX_ROUTES: Readonly<Record<string, ApiRoute>> = {
       if (!input.success) return reject(response, 400, "invalid_request");
       return writeResponse(response, streamInboxTopic(options.inbox, access, input.data.cursor));
     },
-    device: deviceInbox(async ({ response, options, channel }, _device, body, access) => {
-      if (!channel) return reject(response, 404, "channel_required");
+    device: deviceInbox(async ({ response, options }, _device, body, access) => {
       const input = inboxSubscriptionRequestSchema.safeParse(body);
       if (!input.success) return reject(response, 400, "invalid_request");
       return writeResponse(response, streamInboxTopic(options.inbox, access, input.data.cursor));

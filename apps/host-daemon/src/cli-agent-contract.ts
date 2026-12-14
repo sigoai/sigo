@@ -1,4 +1,3 @@
-import { proofSchema } from "@sigo/access/contract";
 import {
   inboxEntryIdentitySchema,
   inboxEntrySchema,
@@ -80,16 +79,6 @@ export const agentCallSchema: z.ZodType<AgentCall> = z.discriminatedUnion("scope
   }),
 ]);
 
-interface LinkIdentity {
-  id: string;
-  generation: string;
-}
-
-interface RemoteAgentRequest extends z.infer<typeof proofSchema> {
-  generation: string;
-  source: LinkIdentity;
-}
-
 const channelAgentRead = remoteComputerLinkSchema.extend({
   operation: z.discriminatedUnion("action", [list, wait]),
 });
@@ -103,13 +92,6 @@ export const channelAgentReadSchema: z.ZodType<RemoteComputerLink & { operation:
 export const channelAgentWriteSchema: z.ZodType<
   RemoteComputerLink & { operation: AgentWrite; admission: 1 }
 > = channelAgentWrite;
-
-export const remoteAgentReadSchema: z.ZodType<RemoteAgentRequest & { operation: AgentRead }> =
-  channelAgentRead.extend(proofSchema.shape);
-
-export const remoteAgentWriteSchema: z.ZodType<
-  RemoteAgentRequest & { operation: AgentWrite; admission: 1 }
-> = channelAgentWrite.extend(proofSchema.shape);
 
 export function isAgentWrite(operation: AgentOperation): operation is AgentWrite {
   return operation.action === "reply" || operation.action === "stop";

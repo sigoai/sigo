@@ -9,9 +9,11 @@ import { createInterface } from "node:readline";
 
 import { expect, test } from "@playwright/test";
 
+import type { TestEnvironmentChannel } from "./environment-client.ts";
 import {
   createDevice,
   environmentRequest,
+  openTestChannel,
   proveDevice,
   type TestDevice,
 } from "./environment-client.ts";
@@ -20,7 +22,7 @@ import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environ
 // Inbox items and encrypted alerts: after joining via an account-delegated grant, devices read Inbox and register push through Relay's E2E-encrypted tunnel (same path as mobile).
 
 /** Trusted device calls the environment inside the tunnel with session and key-possession proof; returns status code and JSON body. */
-function deviceOn(linked: LinkedEnvironment, device: TestDevice, session: string) {
+function deviceOn(linked: LinkedEnvironment, device: TestDevice, session: TestEnvironmentChannel) {
   const state = { session };
   async function proved(path: string, purpose: string, data: object = {}) {
     const proof = await proveDevice(linked.target, device, purpose, state.session);
@@ -251,13 +253,10 @@ test("加密提醒可重复打开，且每次以真实 core 核实当前事项",
 
     // After Host daemon restarts, delivery records persist; the device reconnects with its own key without needing a grant.
     await linked.restartHostDaemon();
-    const reconnected = await environmentRequest(
-      linked.target,
-      "/api/connect",
-      await proveDevice(linked.target, device, "connect"),
-    );
-    expect(reconnected.status).toBe(200);
-    state.session = reconnected.session ?? "";
+    const reconnected = await openTestChannel(linked.target, device);
+    expect(reconnected.status.status).toBe("trusted");
+    if (!reconnected.session) throw new Error("Device did not reconnect.");
+    state.session = reconnected.session;
     expect((await open(notification)).delivery).toEqual(first.delivery);
     core("keys", address, "w", "enter");
     await expect.poll(async () => (await open(notification)).status).toBe("handled");

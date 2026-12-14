@@ -76,7 +76,8 @@ export function isRelaySocket(requestUrl: string, relay: URL | undefined): boole
   if (url.host !== relay.host || url.search || url.username || url.password) return false;
   const [, version, collection, id, role, extra] = url.pathname.split("/");
   return (
-    ((version === "v1" && role === "browser") || (version === "v2" && role === "client")) &&
+    version === "v2" &&
+    role === "client" &&
     collection === "environments" &&
     isRelayId(id) &&
     extra === undefined

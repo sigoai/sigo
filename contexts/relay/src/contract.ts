@@ -11,7 +11,6 @@ export {
   type ChannelKeyCertificate,
 } from "./channel-key-certificate.ts";
 
-export const RELAY_PROTOCOL = "sigo-v1";
 export const RELAY_PROTOCOL_V2 = "sigo-v2";
 export const RELAY_PAIRED = "paired";
 export const RELAY_DATA_RECEIPT = "receipt ";
@@ -30,40 +29,9 @@ export const RELAY_V2_CLOSE = {
   relay_dial_timeout: 4410,
   relay_overloaded: 4429,
 } as const;
-export const MAX_TUNNELS = 64;
+export const MAX_RELAY_CHANNELS = 64;
 export const MAX_RELAY_REQUEST_BODY = 4096;
-export { MAX_TUNNEL_FRAME, TUNNEL_TIMEOUT_MS } from "@sigo/relay-tunnel/limits";
-export {
-  DEFAULT_MAX_STREAM_MESSAGE_BYTES,
-  DEFAULT_MAX_STREAM_PENDING_DOWNSTREAM_BYTES,
-  MAX_DOWNSTREAM_STREAM_PIECE,
-  MAX_STREAM_PIECE,
-  splitStreamMessage,
-  StreamMessageAssembler,
-  streamPiece,
-  type StreamDownstreamFraming,
-  type StreamTunnelRoute,
-} from "./stream-tunnel.ts";
-export const TUNNEL_HEARTBEAT_MS = 10_000;
-export const TUNNEL_IDLE_MS: number = 3 * TUNNEL_HEARTBEAT_MS;
-export const responseFrame = {
-  headers: 1,
-  data: 2,
-  end: 3,
-  heartbeat: 4,
-} as const;
-
-export interface TunnelRequest {
-  path: string;
-  body: string;
-  session: string | null;
-}
-
-export interface TunnelResponseHead {
-  status: number;
-  contentType: string;
-  session?: string | null;
-}
+export { DEFAULT_MAX_STREAM_MESSAGE_BYTES, type StreamRoute } from "./stream-route.ts";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -110,16 +78,12 @@ export function relaySocketUrl(origin: URL, path: string): URL {
   return url;
 }
 
-export function relayEnvironmentPath(id: string) {
-  return `/v1/environments/${id}`;
-}
-
 export function relayV2EnvironmentPath(id: string) {
   return `/v2/environments/${id}`;
 }
 
 // ---- Host daemon connecting to EnvironmentRelay: the environment private key signs a one-time challenge issued by the Relay instead of using a shared connector secret. ----
-// Upgrade request: `/v1/environments/<id>/companion?key=<environment public key>`, subprotocol is only RELAY_PROTOCOL.
+// Upgrade request: `/v2/environments/<id>/host?key=<environment public key>`, with the Relay v2 subprotocol.
 // Relay -> Host daemon: `challenge <nonce>`; Host daemon -> Relay: `proof <signature>`; Relay -> Host daemon: `ready`.
 // Afterwards Host daemon reports round-trip time to the Relay on heartbeats: `latency <ms>`. Relay closes with 1008 on invalid signature.
 
@@ -134,16 +98,13 @@ export const RELAY_LATENCY = "latency ";
 export const MAX_RELAY_LATENCY_MS = 60_000;
 
 /** Challenge signature payload: ECDSA P-256, SHA-256, P1363. Binds the environment and Relay-issued nonce so signatures cannot be reused across environments or replayed. */
-// Keep the v1 proof domain byte-for-byte for existing daemons and self-hosted Relay.
 export function hostDaemonChallengeMessage(
   environmentId: string,
   nonce: string,
   standby = false,
-  version: 1 | 2 = 1,
 ): string {
-  const role = version === 2 ? "host" : "companion";
-  const audience = standby ? `${role}-standby` : role;
-  return `Sigo relay v${version} ${audience}\0${environmentId}\0${nonce}`;
+  const audience = standby ? "host-standby" : "host";
+  return `Sigo relay v2 ${audience}\0${environmentId}\0${nonce}`;
 }
 
 // ---- Environment-signed HTTP requests: when Host daemon calls a service directly without going through the Relay (e.g. push gateway), it signs the request with the environment private key. ----
@@ -417,7 +378,7 @@ export type EnvironmentLinkStatus = z.infer<typeof environmentLinkStatusSchema>;
 // Issued only when the session account owns the EnvironmentLink; otherwise 404 `unknown_environment` (without leaking environment ownership).
 // The grant is a JWT signed by the Service signing key (published via JWKS): header `typ` is BOOTSTRAP_GRANT_TYPE; `iss` is Service origin,
 // `sub` is account id, `aud` is environment id, `cnf.jkt` is the RFC 7638 thumbprint of the device public key, `jti` is random, and `exp - iat` is 60 seconds.
-// The device sends the grant along with proof of key possession to the environment inside an end-to-end encrypted tunnel (`/api/grant`); Access verifies and redeems it once.
+// The device sends the grant along with proof of key possession to the environment over the Secure channel after acknowledging the authenticated Host reply; Access verifies and redeems it once.
 
 export const BOOTSTRAP_GRANT_TYPE = "sigo-grant+jwt";
 export const BOOTSTRAP_GRANT_LIFETIME_SECONDS = 60;
