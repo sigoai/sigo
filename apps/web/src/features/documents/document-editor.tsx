@@ -5,13 +5,10 @@ import {
   type CollabSyncState,
 } from "@sigo/collab/client";
 import {
-  COLLAB_MAX_STATE_BYTES,
-  COLLAB_SIZE_WARNING_THRESHOLD_BYTES,
   COLLAB_TITLE_FRAGMENT_NAME,
   formatDocumentBodyRoomId,
   type CollabReadOnlyReason,
 } from "@sigo/collab/schema";
-import { documentsCollectionDescriptor } from "@sigo/documents/client";
 import type { WorkspaceDocumentListItem } from "@sigo/documents/contract";
 import type { WorkspaceMember } from "@sigo/workspaces/contract";
 import type { WorkspaceSyncSession } from "@sigo/workspaces/headless";
@@ -22,12 +19,19 @@ import { DocumentCollabSurface } from "./document-collab-surface.tsx";
 import { getPendingDocumentCreate } from "./document-create-tracker.ts";
 import { DocumentEditorHeader } from "./document-editor-header.tsx";
 import {
+  INITIAL_DOCUMENT_SYNC_STATE,
+  applyOptimisticDocumentTitle,
+  closeDocumentSessionGracefully,
+  finalizeLocalTitleOverlay,
+  subscribeDocumentSearchIndex,
+  type LocalTitleOverlay,
+} from "./document-editor-helpers.ts";
+import {
   createJoinOrderPresencePalette,
   projectRemoteCollaborators,
   type DocumentPresenceEntry,
   type JoinOrderPresencePalette,
 } from "./document-presence.ts";
-import { upsertWorkspaceDocumentSearchBody } from "./document-search-registry.ts";
 import { DocumentSyncBanner } from "./document-sync-banner.tsx";
 import { DocumentDeletedBanner } from "./document-trash-view.tsx";
 import { displayDocumentTitle } from "./document-tree-model.ts";
@@ -60,50 +64,10 @@ export interface DocumentEditorProps {
   readonly afterBodySlot?: ReactNode;
 }
 
-const INITIAL_SYNC_STATE: CollabSyncState = {
-  status: "connecting",
-  pendingChangesCount: 0,
-  syncError: null,
-  saveError: null,
-  size: {
-    bytes: 0,
-    maxBytes: COLLAB_MAX_STATE_BYTES,
-    warningThresholdBytes: COLLAB_SIZE_WARNING_THRESHOLD_BYTES,
-    status: "ok",
-  },
-};
-
 interface ActiveDocSession {
   readonly session: CollabDocumentSession;
   readonly sessionKey: string;
   readonly palette: JoinOrderPresencePalette;
-}
-
-const LOCAL_TITLE_OVERLAY_PREFIX = "local-title:";
-const CLOSE_SYNC_FLUSH_TIMEOUT_MS = 4_000;
-const CLOSE_SYNC_SETTLE_DELAY_MS = 50;
-
-async function closeSessionGracefully(
-  session: CollabDocumentSession,
-  pendingCreate: Promise<void> | undefined,
-  hadLocalEdit: boolean,
-  isOffline: boolean,
-): Promise<void> {
-  if (!hadLocalEdit || isOffline) {
-    await session.destroy();
-    return;
-  }
-  await session.flushPersistence();
-  if (pendingCreate) {
-    await pendingCreate;
-  }
-  session.setOnline(true);
-  await Promise.race([
-    session.synced.catch(() => undefined),
-    new Promise<void>((resolve) => setTimeout(resolve, CLOSE_SYNC_FLUSH_TIMEOUT_MS)),
-  ]);
-  await new Promise<void>((resolve) => setTimeout(resolve, CLOSE_SYNC_SETTLE_DELAY_MS));
-  await session.destroy();
 }
 
 export function DocumentEditor({
@@ -138,7 +102,7 @@ export function DocumentEditor({
   const [sessionReadOnlyReason, setSessionReadOnlyReason] = useState<CollabReadOnlyReason | null>(
     null,
   );
-  const [syncState, setSyncState] = useState<CollabSyncState>(INITIAL_SYNC_STATE);
+  const [syncState, setSyncState] = useState<CollabSyncState>(INITIAL_DOCUMENT_SYNC_STATE);
   const [sizeRejected, setSizeRejected] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const [remotePresence, setRemotePresence] = useState<readonly DocumentPresenceEntry[]>([]);
@@ -150,7 +114,7 @@ export function DocumentEditor({
     setActive(null);
     setSessionReadOnly(false);
     setSessionReadOnlyReason(null);
-    setSyncState(INITIAL_SYNC_STATE);
+    setSyncState(INITIAL_DOCUMENT_SYNC_STATE);
     setSizeRejected(false);
     setRetrying(false);
     setRemotePresence([]);
@@ -163,10 +127,7 @@ export function DocumentEditor({
   });
 
   const hadLocalEditRef = useRef(false);
-  const localTitleOverlayRef = useRef<{
-    readonly title: string;
-    readonly baselineLastEditedAt: number | null;
-  } | null>(null);
+  const localTitleOverlayRef = useRef<LocalTitleOverlay | null>(null);
 
   const userName = currentUser.name.trim() || "Member";
   const userAccountId = currentUser.accountId;
@@ -250,27 +211,9 @@ export function DocumentEditor({
       cancelled = true;
       notifyActiveRoom(roomId, false);
       notifyPendingChanges(roomId, 0);
-      const collection = syncSession.getCollection(documentsCollectionDescriptor);
-      const overlayKey = `${LOCAL_TITLE_OVERLAY_PREFIX}${document.id}`;
-      const pendingOverlay = localTitleOverlayRef.current;
-      if (pendingOverlay) {
-        // Keep the local title visible until `BodySettled` advances `lastEditedAt`, then step aside cleanly.
-        collection.clearOptimistic(overlayKey);
-        collection.applyOptimisticPatch(overlayKey, document.id, { title: pendingOverlay.title }, [
-          { field: "lastEditedAt", op: "eq", value: pendingOverlay.baselineLastEditedAt },
-        ]);
-        const unsubscribe = collection.subscribe(() => {
-          const row = collection.get(document.id);
-          if (!row || row.lastEditedAt !== pendingOverlay.baselineLastEditedAt) {
-            unsubscribe();
-            collection.clearOptimistic(overlayKey);
-          }
-        });
-      } else {
-        collection.clearOptimistic(overlayKey);
-      }
+      finalizeLocalTitleOverlay(syncSession, document.id, localTitleOverlayRef.current);
       if (openedSession) {
-        void closeSessionGracefully(
+        void closeDocumentSessionGracefully(
           openedSession,
           pendingCreate,
           hadLocalEditRef.current,
@@ -347,30 +290,11 @@ export function DocumentEditor({
   // Incrementally sync open Document body plain text into this Workspace's local MiniSearch index.
   useEffect(() => {
     if (!active) return;
-    const collabSession = active.session;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const indexBody = () => {
-      const latest = latestDocumentRef.current;
-      const liveTitle = collabSession.getTitle().trim();
-      upsertWorkspaceDocumentSearchBody(workspaceId, latest.id, collabSession.getPlainText(), {
-        title: liveTitle.length > 0 ? liveTitle : latest.title,
-        shortId: latest.shortId,
-      });
-    };
-    indexBody();
-    void collabSession.synced.then(indexBody).catch(() => undefined);
-    const unsubscribe = collabSession.subscribe(() => {
-      if (timer !== null) clearTimeout(timer);
-      timer = setTimeout(() => {
-        timer = null;
-        indexBody();
-      }, 300);
-    });
-    return () => {
-      if (timer !== null) clearTimeout(timer);
-      unsubscribe();
-      indexBody();
-    };
+    return subscribeDocumentSearchIndex(
+      workspaceId,
+      active.session,
+      () => latestDocumentRef.current,
+    );
   }, [active, workspaceId]);
 
   const isDeleted = document.deletedAt !== null || sessionReadOnlyReason === "deleted";
@@ -419,10 +343,7 @@ export function DocumentEditor({
     const baselineLastEditedAt =
       localTitleOverlayRef.current?.baselineLastEditedAt ?? current.lastEditedAt;
     localTitleOverlayRef.current = { title: trimmed, baselineLastEditedAt };
-    const collection = syncSession.getCollection(documentsCollectionDescriptor);
-    const overlayKey = `${LOCAL_TITLE_OVERLAY_PREFIX}${document.id}`;
-    collection.clearOptimistic(overlayKey);
-    collection.applyOptimisticPatch(overlayKey, document.id, { title: trimmed });
+    applyOptimisticDocumentTitle(syncSession, document.id, trimmed);
   }
 
   function handleLocalBodyEdit(): void {

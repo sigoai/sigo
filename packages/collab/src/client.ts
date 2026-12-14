@@ -1,19 +1,20 @@
-import * as awarenessProtocol from "y-protocols/awareness";
 import * as Y from "yjs";
 
 import { createCollabConnectionManager } from "./client-connection.ts";
-import { createCollabDocBundle, destroyCollabDocBundle } from "./client-doc-state.ts";
+import { createCollabDocBundle } from "./client-doc-state.ts";
 import { createCollabDocumentSync } from "./client-document-sync.ts";
 import { createCollabEditingApi } from "./client-edits.ts";
 import { getDefaultCollabPersistence, type CollabPersistencePort } from "./client-persistence.ts";
 import {
+  buildResetBundleFromBase,
   dispatchServerWireMessage,
+  disposeCollabResources,
   hydrateLocalCollabDoc,
   replayAndBuildRecoveryHandles,
+  resolveClientSessionId,
+  swapCollabBundle,
 } from "./client-session-helpers.ts";
 import {
-  LOCAL_ORIGIN,
-  REMOTE_ORIGIN,
   defaultConnectWebSocket,
   readRemotePresences,
   type CollabConnectionStatus,
@@ -83,14 +84,8 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
 
   let bundle = createCollabDocBundle(new Y.Doc(), field, options.extraUndoFields);
   let syncedBaseDoc = new Y.Doc();
-  const clientSessionId =
-    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-      ? crypto.randomUUID()
-      : String(bundle.doc.clientID);
-
-  if (options.user) {
-    bundle.awareness.setLocalStateField("user", options.user);
-  }
+  const clientSessionId = resolveClientSessionId(bundle.doc.clientID);
+  if (options.user) bundle.awareness.setLocalStateField("user", options.user);
 
   let status: CollabConnectionStatus = options.online === false ? "offline" : "connecting";
   let readOnly = false;
@@ -149,21 +144,11 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
     socket: () => connectionManager?.getActiveSocket() ?? null,
     notify,
     notifyAwareness,
-    onLocalEdit: (sent) => {
-      syncState.recordLocalEdit(sent);
-    },
-    onStateBytesChange: (bytes) => {
-      syncState.updateStateBytes(bytes);
-    },
-    onPersistSuccess: (seq) => {
-      syncState.recordPersistSuccess(seq);
-    },
-    onPersistError: (err) => {
-      syncState.recordPersistFailure(err);
-    },
-    onSendError: (err) => {
-      syncState.recordSyncFailure(err);
-    },
+    onLocalEdit: (sent) => syncState.recordLocalEdit(sent),
+    onStateBytesChange: (bytes) => syncState.updateStateBytes(bytes),
+    onPersistSuccess: (seq) => syncState.recordPersistSuccess(seq),
+    onPersistError: (err) => void syncState.recordPersistFailure(err),
+    onSendError: (err) => syncState.recordSyncFailure(err),
   });
 
   const setStatus = (next: CollabConnectionStatus) => {
@@ -202,23 +187,15 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
     }
   };
 
-  const swapActiveDoc = (nextDoc: Y.Doc) => {
-    const oldBundle = bundle;
-    bundle = createCollabDocBundle(nextDoc, field, options.extraUndoFields, oldBundle.awareness);
-    sync.rebind(bundle.doc, bundle.awareness);
-    destroyCollabDocBundle(oldBundle);
-    if (bundle.awareness.getLocalState() !== null) {
-      sync.sendAwarenessState([bundle.doc.clientID]);
-    }
-  };
-
   const resetDocAfterReadOnlyRejection = () => {
-    const nextDoc = new Y.Doc();
-    const baseBytes = Y.encodeStateAsUpdate(syncedBaseDoc);
-    if (baseBytes.byteLength > 2) {
-      Y.applyUpdate(nextDoc, baseBytes, REMOTE_ORIGIN);
-    }
-    swapActiveDoc(nextDoc);
+    bundle = buildResetBundleFromBase({
+      oldBundle: bundle,
+      syncedBaseDoc,
+      field,
+      ...(options.extraUndoFields && { extraUndoFields: options.extraUndoFields }),
+      sync,
+      syncState,
+    });
     sync.sendSyncStep1(bundle.doc);
     sync.schedulePersist();
     options.onGenerationChange?.(currentGeneration ?? COLLAB_INITIAL_GENERATION);
@@ -274,27 +251,12 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
       ...(options.extraUndoFields && { extraUndoFields: options.extraUndoFields }),
       sync,
     });
-
-    const oldBundle = bundle;
     const oldSyncedBase = syncedBaseDoc;
-
-    bundle = {
-      doc: recoveryDoc,
-      fragment: handles.fragment,
-      awareness: handles.awareness,
-      undoManager: handles.undoManager,
-    };
     syncedBaseDoc = recoverySyncedBase;
     currentGeneration = targetGeneration;
     pendingRecovery = null;
     connectionManager?.resetStaleRetries();
-
-    sync.rebind(bundle.doc, bundle.awareness);
-    syncState.updateStateBytes(Y.encodeStateAsUpdate(bundle.doc).byteLength);
-    destroyCollabDocBundle(oldBundle);
-    if (bundle.awareness.getLocalState() !== null) {
-      sync.sendAwarenessState([bundle.doc.clientID]);
-    }
+    bundle = swapCollabBundle(bundle, { doc: recoveryDoc, ...handles }, sync, syncState);
     oldSyncedBase.destroy();
     sync.schedulePersist();
     options.onGenerationChange?.(targetGeneration);
@@ -330,9 +292,7 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
     getActiveDoc: () => bundle.doc,
     getSyncedBaseDoc: () => syncedBaseDoc,
     getActiveAwareness: () => bundle.awareness,
-    onSyncError: (error) => {
-      syncState.recordSyncFailure(error);
-    },
+    onSyncError: (error) => syncState.recordSyncFailure(error),
     ...(options.onRevoked && { onRevoked: options.onRevoked }),
   });
 
@@ -355,6 +315,13 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
       void connectionManager.openSocket();
     }
   })();
+
+  const goOffline = () => {
+    desiredOnline = false;
+    syncState.clearSyncError();
+    connectionManager?.disconnectSocket();
+    setStatus("offline");
+  };
 
   return {
     ...createCollabEditingApi(
@@ -406,32 +373,25 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
       void localReady.then(() => connectionManager.openSocket());
     },
     disconnect() {
-      if (destroyed) return;
-      desiredOnline = false;
-      syncState.clearSyncError();
-      connectionManager.disconnectSocket();
-      setStatus("offline");
+      if (!destroyed) goOffline();
     },
     setOnline(online) {
       if (destroyed || (online && status === "revoked")) return;
-      desiredOnline = online;
-      if (online) void localReady.then(() => connectionManager.openSocket());
-      else {
-        syncState.clearSyncError();
-        connectionManager.disconnectSocket();
-        setStatus("offline");
+      if (online) {
+        desiredOnline = true;
+        void localReady.then(() => connectionManager.openSocket());
+      } else {
+        goOffline();
       }
     },
     async retrySync() {
       if (destroyed || status === "revoked") return;
       desiredOnline = true;
       await localReady;
-      if (destroyed) return;
-      await connectionManager.retrySocket();
+      if (!destroyed) await connectionManager.retrySocket();
     },
     async retrySave() {
-      if (destroyed) return false;
-      return sync.persistNow();
+      return destroyed ? false : sync.persistNow();
     },
     async flushPersistence() {
       await sync.flush();
@@ -442,14 +402,7 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
       destroyed = true;
       desiredOnline = false;
       connectionManager.disconnectSocket();
-      awarenessProtocol.removeAwarenessStates(
-        bundle.awareness,
-        [bundle.doc.clientID],
-        LOCAL_ORIGIN,
-      );
-      sync.dispose();
-      destroyCollabDocBundle(bundle);
-      syncedBaseDoc.destroy();
+      disposeCollabResources(bundle, syncedBaseDoc, sync);
       failSynced("closed");
       setStatus("closed");
       listeners.clear();

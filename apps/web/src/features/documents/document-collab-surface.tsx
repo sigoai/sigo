@@ -18,7 +18,6 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   extractImageFiles,
   measureSlashMenuPosition,
-  textEncoder,
 } from "../tasks/task-collab-description-helpers.ts";
 import {
   TaskAttachmentUploadCard,
@@ -30,6 +29,9 @@ import {
   withCollabBlockViews,
 } from "./collab-block-views.tsx";
 import {
+  checkCollabSizeCap,
+  handleDocumentBodyDrop,
+  handleDocumentBodyPaste,
   handleDocumentSlashKeyDown,
   renderDocumentPresenceCaret,
   renderDocumentPresenceSelection,
@@ -184,42 +186,19 @@ export function DocumentCollabSurface({
     });
   }
 
-  function checkSizeCap(text: string): boolean {
-    if (effectiveReadOnly) return true;
-    if (
-      session.getStateByteLength() + textEncoder.encode(text).byteLength >
-      COLLAB_MAX_STATE_BYTES
-    ) {
-      onSizeLimitRejected?.();
-      return true;
-    }
-    return false;
-  }
-
-  function handleBodyPaste(event: ClipboardEvent): boolean {
-    if (effectiveReadOnly) return true;
-    const files = extractImageFiles(event.clipboardData);
-    if (files.length > 0) {
-      event.preventDefault();
-      startImageUploads(files);
-      return true;
-    }
-    const pastedText = event.clipboardData?.getData("text/plain") ?? "";
-    if (pastedText.length > 0 && checkSizeCap(pastedText)) {
-      event.preventDefault();
-      return true;
-    }
-    return false;
-  }
-
-  function handleBodyDrop(event: DragEvent): boolean {
-    if (effectiveReadOnly) return true;
-    const files = extractImageFiles(event.dataTransfer);
-    if (files.length === 0) return false;
-    event.preventDefault();
-    startImageUploads(files);
-    return true;
-  }
+  const checkSizeCap = (text: string) =>
+    checkCollabSizeCap(session, effectiveReadOnly, text, onSizeLimitRejected);
+  const handleBodyPaste = (event: ClipboardEvent) =>
+    handleDocumentBodyPaste(event, {
+      readOnly: effectiveReadOnly,
+      checkSizeCap,
+      onUploadImages: startImageUploads,
+    });
+  const handleBodyDrop = (event: DragEvent) =>
+    handleDocumentBodyDrop(event, {
+      readOnly: effectiveReadOnly,
+      onUploadImages: startImageUploads,
+    });
 
   const callbacksRef = useRef({
     getToken,

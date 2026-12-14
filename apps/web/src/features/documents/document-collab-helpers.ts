@@ -1,8 +1,10 @@
-import { sanitizeCollabCaretColor } from "@sigo/collab/client";
+import { sanitizeCollabCaretColor, type CollabDocumentSession } from "@sigo/collab/client";
+import { COLLAB_MAX_STATE_BYTES } from "@sigo/collab/schema";
 import type { Editor } from "@tiptap/core";
 import type { DecorationAttrs } from "@tiptap/pm/view";
 
 import { uploadWorkspaceAttachment, validateAttachmentFile } from "../tasks/task-attachments.ts";
+import { extractImageFiles, textEncoder } from "../tasks/task-collab-description-helpers.ts";
 import type { PendingAttachmentUpload } from "../tasks/task-collab-image.tsx";
 import { presenceKeyForUser, type JoinOrderPresencePalette } from "./document-presence.ts";
 import {
@@ -162,4 +164,56 @@ export function renderDocumentPresenceSelection(
     class: "sigo-collab-selection",
     style: `--collab-caret-color: ${color}`,
   };
+}
+
+export function checkCollabSizeCap(
+  session: CollabDocumentSession,
+  readOnly: boolean,
+  text: string,
+  onSizeLimitRejected?: () => void,
+): boolean {
+  if (readOnly) return true;
+  if (session.getStateByteLength() + textEncoder.encode(text).byteLength > COLLAB_MAX_STATE_BYTES) {
+    onSizeLimitRejected?.();
+    return true;
+  }
+  return false;
+}
+
+export function handleDocumentBodyPaste(
+  event: ClipboardEvent,
+  options: {
+    readonly readOnly: boolean;
+    readonly checkSizeCap: (text: string) => boolean;
+    readonly onUploadImages: (files: readonly File[]) => void;
+  },
+): boolean {
+  if (options.readOnly) return true;
+  const files = extractImageFiles(event.clipboardData);
+  if (files.length > 0) {
+    event.preventDefault();
+    options.onUploadImages(files);
+    return true;
+  }
+  const pastedText = event.clipboardData?.getData("text/plain") ?? "";
+  if (pastedText.length > 0 && options.checkSizeCap(pastedText)) {
+    event.preventDefault();
+    return true;
+  }
+  return false;
+}
+
+export function handleDocumentBodyDrop(
+  event: DragEvent,
+  options: {
+    readonly readOnly: boolean;
+    readonly onUploadImages: (files: readonly File[]) => void;
+  },
+): boolean {
+  if (options.readOnly) return true;
+  const files = extractImageFiles(event.dataTransfer);
+  if (files.length === 0) return false;
+  event.preventDefault();
+  options.onUploadImages(files);
+  return true;
 }

@@ -5,7 +5,10 @@ import * as Y from "yjs";
 import {
   createClientAwareness,
   createClientUndoManager,
+  createCollabDocBundle,
+  destroyCollabDocBundle,
   encodeSyncUpdateFrame,
+  type CollabDocBundle,
 } from "./client-doc-state.ts";
 import type { CollabDocumentSync } from "./client-document-sync.ts";
 import { replayGenerationDiff } from "./client-generation-replay.ts";
@@ -13,6 +16,7 @@ import type { CollabPersistedDocument, CollabPersistencePort } from "./client-pe
 import {
   IDB_ORIGIN,
   LOCAL_ORIGIN,
+  REMOTE_ORIGIN,
   applyServerWireMessage,
   type CollabSessionError,
   type CollabWebSocket,
@@ -129,4 +133,58 @@ export function replayAndBuildRecoveryHandles(options: {
     fragment: recoveryDoc.getXmlFragment(field),
     undoManager: createClientUndoManager(recoveryDoc, field, extraUndoFields),
   };
+}
+
+export function swapCollabBundle(
+  oldBundle: CollabDocBundle,
+  nextBundle: CollabDocBundle,
+  sync: CollabDocumentSync,
+  syncState: CollabSyncStateTracker,
+): CollabDocBundle {
+  sync.rebind(nextBundle.doc, nextBundle.awareness);
+  syncState.updateStateBytes(Y.encodeStateAsUpdate(nextBundle.doc).byteLength);
+  destroyCollabDocBundle(oldBundle);
+  if (nextBundle.awareness.getLocalState() !== null) {
+    sync.sendAwarenessState([nextBundle.doc.clientID]);
+  }
+  return nextBundle;
+}
+
+export function buildResetBundleFromBase(options: {
+  readonly oldBundle: CollabDocBundle;
+  readonly syncedBaseDoc: Y.Doc;
+  readonly field: string;
+  readonly extraUndoFields?: readonly string[] | undefined;
+  readonly sync: CollabDocumentSync;
+  readonly syncState: CollabSyncStateTracker;
+}): CollabDocBundle {
+  const nextDoc = new Y.Doc();
+  const baseBytes = Y.encodeStateAsUpdate(options.syncedBaseDoc);
+  if (baseBytes.byteLength > 2) {
+    Y.applyUpdate(nextDoc, baseBytes, REMOTE_ORIGIN);
+  }
+  const nextBundle = createCollabDocBundle(
+    nextDoc,
+    options.field,
+    options.extraUndoFields,
+    options.oldBundle.awareness,
+  );
+  return swapCollabBundle(options.oldBundle, nextBundle, options.sync, options.syncState);
+}
+
+export function disposeCollabResources(
+  bundle: CollabDocBundle,
+  syncedBaseDoc: Y.Doc,
+  sync: CollabDocumentSync,
+): void {
+  awarenessProtocol.removeAwarenessStates(bundle.awareness, [bundle.doc.clientID], LOCAL_ORIGIN);
+  sync.dispose();
+  destroyCollabDocBundle(bundle);
+  syncedBaseDoc.destroy();
+}
+
+export function resolveClientSessionId(fallbackClientId: number): string {
+  return typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : String(fallbackClientId);
 }
