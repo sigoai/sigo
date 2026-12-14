@@ -1,0 +1,291 @@
+import type { NamespaceMigrationSet, SqliteExecutor, SqliteStore } from "@sigo/sqlite-store";
+
+import type { WorkspaceRole } from "../contract.ts";
+import type {
+  WorkspaceChangeOp,
+  WorkspaceChangeRecord,
+  WorkspaceSnapshotCollection,
+  WorkspaceSyncErrorCode,
+} from "../sync-contract.ts";
+
+// Public kernel vocabulary: content-module contracts, mutation and hook contexts, room registry,
+// alarm scheduler, and the runtime surface the split collaborator modules operate on.
+
+export class WorkspaceStoreError extends Error {
+  readonly code: WorkspaceSyncErrorCode;
+  readonly data?: unknown;
+
+  constructor(code: WorkspaceSyncErrorCode, message: string, data?: unknown) {
+    super(message);
+    this.name = "WorkspaceStoreError";
+    this.code = code;
+    if (data !== undefined) this.data = data;
+  }
+}
+
+export interface WorkspaceChangeInput {
+  readonly collection: string;
+  readonly op: WorkspaceChangeOp;
+  readonly entityId: string;
+  readonly payload: unknown;
+}
+
+export interface WorkspaceEntityLifecycleEvent {
+  readonly kind: "entity_deleted" | "entity_restored" | "entity_purged";
+  readonly workspaceId: string;
+  readonly entityType: string;
+  readonly entityId: string;
+  readonly actorAccountId: string | null;
+  readonly now: number;
+}
+
+export interface WorkspaceRoomRecord {
+  readonly roomId: string;
+  readonly entityType: string;
+  readonly entityId: string;
+  readonly isOpen: boolean;
+  readonly createdAt: number;
+}
+
+export interface WorkspaceRoomRegistry {
+  register(input: {
+    readonly roomId: string;
+    readonly entityType: string;
+    readonly entityId: string;
+    readonly isOpen?: boolean | undefined;
+  }): void;
+  setOpen(roomId: string, open: boolean): void;
+  unregister(roomId: string): void;
+  list(filter?: {
+    readonly entityType?: string;
+    readonly entityId?: string;
+    readonly openOnly?: boolean;
+  }): WorkspaceRoomRecord[];
+}
+
+export interface WorkspaceAlarmScheduler {
+  setAlarm(atMs: number): Promise<void>;
+  deleteAlarm(): Promise<void>;
+  getAlarm(): Promise<number | null>;
+}
+
+export interface WorkspaceRosterMemberInfo {
+  readonly accountId: string;
+  readonly role: WorkspaceRole;
+  readonly name: string | null;
+}
+
+export interface WorkspaceMutationContext {
+  readonly workspaceId: string;
+  readonly workspaceKey: string;
+  readonly actorAccountId: string;
+  readonly actorRole: WorkspaceRole;
+  readonly actorName: string | null;
+  readonly mutationId: string;
+  readonly now: number;
+  readonly tx: SqliteExecutor;
+  /** Checks whether the identifier still has post-commit purge work pending. */
+  hasPendingEntityPurge(entityType: string, entityId: string): boolean;
+  /** Reads an active Workspace member from the mirrored roster inside the current transaction. */
+  getMember(accountId: string): WorkspaceRosterMemberInfo | null;
+  /** Allocates the next monotonic integer for `name` inside the current transaction (never reused). */
+  nextCounter(name: string): number;
+  /** Appends a change log row, bumps `seq`, and queues it for post-commit broadcast. */
+  emitChange(change: WorkspaceChangeInput): WorkspaceChangeRecord;
+  /** Queues an entity lifecycle hook to fire after the current SQLite transaction commits. */
+  emitLifecycleEvent(event: WorkspaceEntityLifecycleEvent): void;
+  /** Schedules a named alarm persisted in `ws_alarms` (synced with DO alarm after commit). */
+  scheduleAlarm(owner: string, atMs: number): void;
+  /** Cancels a named alarm persisted in `ws_alarms`. */
+  cancelAlarm(owner: string): void;
+}
+
+export type WorkspaceMutationHandler = (ctx: WorkspaceMutationContext, payload: unknown) => unknown;
+
+export interface WorkspaceQueryContext {
+  readonly workspaceId: string;
+  readonly workspaceKey: string;
+  readonly actorAccountId: string;
+  readonly actorRole: WorkspaceRole;
+  readonly now: number;
+  readonly store: SqliteStore;
+}
+
+export type WorkspaceQueryHandler = (ctx: WorkspaceQueryContext, payload: unknown) => unknown;
+
+export interface WorkspaceSystemTxContext {
+  readonly workspaceId: string;
+  readonly workspaceKey: string;
+  readonly now: number;
+  readonly tx: SqliteExecutor;
+  nextCounter(name: string): number;
+  /** Clears Project associations through the owning modules inside this transaction. */
+  clearProjectReferences(projectId: string): void;
+  emitChange(change: WorkspaceChangeInput): WorkspaceChangeRecord;
+  emitLifecycleEvent(event: WorkspaceEntityLifecycleEvent): void;
+  scheduleAlarm(owner: string, atMs: number): void;
+  cancelAlarm(owner: string): void;
+}
+
+export interface WorkspaceHookContext {
+  readonly workspaceId: string;
+  readonly workspaceKey: string;
+  readonly now: number;
+  readonly store: SqliteStore;
+  readonly rooms: WorkspaceRoomRegistry;
+  /** Runs an atomic system write (for example clearing Task owner on member removal) and broadcasts emitted changes. */
+  runSystemTransaction<T>(fn: (ctx: WorkspaceSystemTxContext) => T): Promise<T>;
+  scheduleAlarm(owner: string, atMs: number): Promise<void>;
+  cancelAlarm(owner: string): Promise<void>;
+}
+
+export interface WorkspaceLifecycleHooks {
+  onWorkspaceInitialized?(ctx: WorkspaceHookContext): void | Promise<void>;
+  onMemberJoined?(
+    ctx: WorkspaceHookContext,
+    event: { readonly accountId: string; readonly role: WorkspaceRole },
+  ): void | Promise<void>;
+  onMemberRemoved?(
+    ctx: WorkspaceHookContext,
+    event: {
+      readonly accountId: string;
+      readonly previousRole: WorkspaceRole;
+      readonly previousName: string | null;
+    },
+  ): void | Promise<void>;
+  onMemberRoleChanged?(
+    ctx: WorkspaceHookContext,
+    event: {
+      readonly accountId: string;
+      readonly previousRole: WorkspaceRole;
+      readonly nextRole: WorkspaceRole;
+      readonly previousName: string | null;
+    },
+  ): void | Promise<void>;
+  onEntityDeleted?(
+    ctx: WorkspaceHookContext,
+    event: {
+      readonly entityType: string;
+      readonly entityId: string;
+      readonly actorAccountId: string | null;
+    },
+  ): void | Promise<void>;
+  onEntityRestored?(
+    ctx: WorkspaceHookContext,
+    event: {
+      readonly entityType: string;
+      readonly entityId: string;
+      readonly actorAccountId: string | null;
+    },
+  ): void | Promise<void>;
+  onEntityPurged?(
+    ctx: WorkspaceHookContext,
+    event: { readonly entityType: string; readonly entityId: string },
+  ): void | Promise<void>;
+  onWorkspaceDeleted?(
+    ctx: WorkspaceHookContext,
+    event: { readonly deletedAt: number },
+  ): void | Promise<void>;
+  onWorkspaceRestored?(ctx: WorkspaceHookContext): void | Promise<void>;
+  onWorkspacePurged?(ctx: WorkspaceHookContext): void | Promise<void>;
+}
+
+export interface WorkspaceEntityBodyState {
+  readonly exists: boolean;
+  readonly deleted: boolean;
+  /**
+   * Non-null only when the entity's body originated as markdown (Bot, API, import).
+   * Client-created entities return `null` so `CollabRoom` never seeds from markdown.
+   */
+  readonly seedMarkdown: string | null;
+}
+
+export interface WorkspaceEntityBodyAdapter {
+  readonly entityType: string;
+  getBodyState(tx: SqliteExecutor, entityId: string, bodyKind: string): WorkspaceEntityBodyState;
+  applyBodyMarkdownSnapshot(
+    ctx: WorkspaceSystemTxContext,
+    input: {
+      readonly entityId: string;
+      readonly bodyKind: string;
+      readonly markdown: string;
+    },
+  ): void;
+}
+
+export interface WorkspaceContentModule {
+  readonly name: string;
+  readonly migrations?: NamespaceMigrationSet | undefined;
+  readonly mutations?: Readonly<Record<string, WorkspaceMutationHandler>> | undefined;
+  readonly readSnapshot?:
+    | ((tx: SqliteExecutor, workspaceKey: string) => readonly WorkspaceSnapshotCollection[])
+    | undefined;
+  readonly queries?: Readonly<Record<string, WorkspaceQueryHandler>> | undefined;
+  readonly bodyAdapters?: readonly WorkspaceEntityBodyAdapter[] | undefined;
+  readonly hooks?: WorkspaceLifecycleHooks | undefined;
+  readonly onClearProjectReferences?:
+    | ((ctx: WorkspaceSystemTxContext, projectId: string) => void)
+    | undefined;
+  readonly onAlarm?: ((ctx: WorkspaceHookContext) => void | Promise<void>) | undefined;
+}
+
+export interface WorkspaceStoreKernelOptions {
+  readonly store: SqliteStore;
+  readonly modules?: readonly WorkspaceContentModule[] | undefined;
+  readonly now?: (() => number) | undefined;
+  readonly alarmScheduler?: WorkspaceAlarmScheduler | undefined;
+  readonly changeLogRetentionMs?: number | undefined;
+  readonly mutationRetentionMs?: number | undefined;
+  readonly onCloseMemberSockets?:
+    | ((accountId: string, reason: string) => void | Promise<void>)
+    | undefined;
+  readonly onCloseAllSockets?: ((reason: string) => void | Promise<void>) | undefined;
+  readonly onBroadcastChanges?:
+    | ((changes: readonly WorkspaceChangeRecord[], excludeSocketId?: string) => void)
+    | undefined;
+  readonly onBroadcastRosterUpdated?:
+    | ((
+        accountId: string,
+        event: { readonly workspaceKey: string; readonly role: WorkspaceRole },
+      ) => void)
+    | undefined;
+  readonly onPurgeStorage?: (() => Promise<void>) | undefined;
+}
+
+/**
+ * State and callbacks the split kernel collaborators share. The kernel builds one instance in its
+ * constructor; collaborators never reach into the kernel class itself.
+ */
+export interface WorkspaceStoreKernelRuntime {
+  readonly store: SqliteStore;
+  readonly modules: readonly WorkspaceContentModule[];
+  readonly mutationHandlers: ReadonlyMap<string, WorkspaceMutationHandler>;
+  readonly queryHandlers: ReadonlyMap<string, WorkspaceQueryHandler>;
+  readonly bodyAdapters: ReadonlyMap<string, WorkspaceEntityBodyAdapter>;
+  readonly now: () => number;
+  readonly alarmScheduler: WorkspaceAlarmScheduler | undefined;
+  readonly changeLogRetentionMs: number;
+  readonly mutationRetentionMs: number;
+  readonly onCloseMemberSockets:
+    | ((accountId: string, reason: string) => void | Promise<void>)
+    | undefined;
+  readonly onCloseAllSockets: ((reason: string) => void | Promise<void>) | undefined;
+  readonly onBroadcastChanges:
+    | ((changes: readonly WorkspaceChangeRecord[], excludeSocketId?: string) => void)
+    | undefined;
+  readonly onBroadcastRosterUpdated:
+    | ((
+        accountId: string,
+        event: { readonly workspaceKey: string; readonly role: WorkspaceRole },
+      ) => void)
+    | undefined;
+  readonly onPurgeStorage: (() => Promise<void>) | undefined;
+  readonly rooms: WorkspaceRoomRegistry;
+  ensureMigrated(): void;
+  createHookContext(now: number): WorkspaceHookContext;
+  syncDurableAlarm(): Promise<void>;
+  dispatchEntityLifecycleEvents(
+    events: readonly WorkspaceEntityLifecycleEvent[],
+    now: number,
+  ): Promise<void>;
+}

@@ -13,9 +13,8 @@
 import type { TokenEntry } from "./catalog.ts";
 import { composite, contrastRatio, type Rgba, withAlpha } from "./color.ts";
 import { CONTRAST_MIN, type Surface } from "./contrast.ts";
-import { isAbsent, isMode, MODES, type Mode, type Platform, platformOf } from "./modes.ts";
+import { isAbsent, isMode, MODES, type Mode, platformOf } from "./modes.ts";
 import { type ColorTokenTable, tokenColor } from "./resolve.ts";
-import { elevationLevel } from "./rules.ts";
 
 export type TokenCheck =
   | "mode-slots"
@@ -43,11 +42,11 @@ export interface SourceFile {
 
 const VAR_REF = /var\(\s*--([\w-]+)/g;
 
-function varRefs(text: string): string[] {
+export function varRefs(text: string): string[] {
   return [...text.matchAll(VAR_REF)].map((match) => match[1] ?? "");
 }
 
-function issue(check: TokenCheck, token: string, message: string, mode?: Mode): TokenIssue {
+export function issue(check: TokenCheck, token: string, message: string, mode?: Mode): TokenIssue {
   return mode === undefined ? { check, token, message } : { check, token, mode, message };
 }
 
@@ -157,89 +156,7 @@ export function checkContrast(table: ColorTokenTable): TokenIssue[] {
   return issues;
 }
 
-// -- Board references --
-
-const LOCAL_DEF = /(?<![\w-])--([\w-]+)\s*:/g;
-
-/** Boards with `.sd-*` use web modes, `.si-*` use ios modes; otherwise check existence in any mode. */
-function boardPlatform(content: string): Platform | undefined {
-  if (/\bsd-(?:dark|light)\b/.test(content)) return "web";
-  if (/\bsi-(?:dark|light)\b/.test(content)) return "ios";
-  return undefined;
-}
-
-export interface BoardReferences {
-  /** Referenced tokens (including concatenated prefixes such as `tile-`). */
-  readonly tokens: readonly string[];
-  /** Variables defined only locally on the board (such as `fill-grabber`), not tokens. */
-  readonly local: readonly string[];
-  /** Variables that are neither tokens nor defined on the board. */
-  readonly missing: readonly string[];
-  /** Board-local redefinitions of token names (`--fg: #fff`) that shadow generated stylesheet values. */
-  readonly redefined: readonly string[];
-}
-
-export function classifyBoardReferences(
-  board: SourceFile,
-  entries: readonly TokenEntry[],
-  sheetNames: readonly string[] = [],
-): BoardReferences {
-  const names = new Set([...entries.map((entry) => entry.name), ...sheetNames]);
-  const defined = new Set([...board.content.matchAll(LOCAL_DEF)].map((match) => match[1] ?? ""));
-  const refs = [...new Set(varRefs(board.content))].sort();
-  const isToken = (ref: string) =>
-    ref.endsWith("-") ? [...names].some((name) => name.startsWith(ref)) : names.has(ref);
-  return {
-    tokens: refs.filter(isToken),
-    local: refs.filter((ref) => !isToken(ref) && defined.has(ref)),
-    missing: refs.filter((ref) => !isToken(ref) && !defined.has(ref)),
-    redefined: [...defined].filter((name) => names.has(name)).sort(),
-  };
-}
-
-/** `sheetNames`: extra variables emitted by board stylesheets that are not color tokens (radii, fonts). */
-export function checkBoardReferences(
-  boards: readonly SourceFile[],
-  entries: readonly TokenEntry[],
-  sheetNames: readonly string[] = [],
-): TokenIssue[] {
-  const byName = new Map(entries.map((entry) => [entry.name, entry]));
-  const issues: TokenIssue[] = [];
-  for (const board of boards) {
-    const { tokens, missing, redefined } = classifyBoardReferences(board, entries, sheetNames);
-    for (const ref of missing) {
-      issues.push(
-        issue(
-          "board-reference",
-          ref,
-          `${board.path} 引用 var(--${ref})：不是 token，画板里也没有定义`,
-        ),
-      );
-    }
-    const platform = boardPlatform(board.content);
-    if (!platform) continue;
-    for (const ref of tokens) {
-      const entry = byName.get(ref);
-      if (!entry || redefined.includes(ref)) continue;
-      for (const mode of MODES.filter((candidate) => platformOf(candidate) === platform)) {
-        const value = entry.values[mode];
-        if (isAbsent(value)) {
-          issues.push(
-            issue(
-              "board-reference",
-              ref,
-              `${board.path} 引用 var(--${ref})，但它在 ${mode} 档 absent（${value.absent}）`,
-              mode,
-            ),
-          );
-        }
-      }
-    }
-  }
-  return issues;
-}
-
-// -- Board redefinitions --
+// -- Board redefinitions (baseline parsing) --
 
 /** Board -> token name -> local definition count. Can only decrease. */
 export type RedefinitionBaseline = Readonly<Record<string, Readonly<Record<string, number>>>>;
@@ -257,10 +174,7 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/**
- * Validate a "group -> token -> count" baseline file: defaults to `{ boards: { <board>: { <token>: positiveInt } } }`;
- * the deprecated-reference baseline sets `key = "files"` where groups are source paths.
- */
+/** Validate a "group -> token -> count" baseline file. */
 export function parseRedefinitionBaseline(raw: unknown, key = "boards"): RedefinitionBaselineRead {
   if (!isRecord(raw) || !isRecord(raw[key])) {
     return { ok: false, problem: `要写成 { ${key}: { <分组>: { <token>: 处数 } } }` };
@@ -277,92 +191,6 @@ export function parseRedefinitionBaseline(raw: unknown, key = "boards"): Redefin
     }
   }
   return { ok: true, boards };
-}
-
-/** Count of local definitions per token name inside a single board. */
-export function countBoardRedefinitions(
-  board: SourceFile,
-  entries: readonly TokenEntry[],
-): Record<string, number> {
-  const names = new Set(entries.map((entry) => entry.name));
-  const counts: Record<string, number> = {};
-  for (const match of board.content.matchAll(LOCAL_DEF)) {
-    const name = match[1] ?? "";
-    if (names.has(name)) counts[name] = (counts[name] ?? 0) + 1;
-  }
-  return counts;
-}
-
-export function checkBoardRedefinitions(
-  boards: readonly SourceFile[],
-  entries: readonly TokenEntry[],
-  baseline: RedefinitionBaseline,
-): TokenIssue[] {
-  const issues: TokenIssue[] = [];
-  const seen = new Set<string>();
-  for (const board of boards) {
-    const name = boardName(board.path);
-    seen.add(name);
-    const counts = countBoardRedefinitions(board, entries);
-    const allowed = baseline[name] ?? {};
-    for (const [token, count] of Object.entries(counts)) {
-      const limit = allowed[token] ?? 0;
-      if (count <= limit) continue;
-      issues.push(
-        issue(
-          "board-redefinition",
-          token,
-          `${board.path} 在本地重新定义了 token --${token}（${count} 处${limit > 0 ? `，基线只允许 ${limit} 处` : ""}）：删掉本地定义，用生成样式表的值；画板确实要别的值时改 token 源`,
-        ),
-      );
-    }
-    for (const [token, limit] of Object.entries(allowed)) {
-      const count = counts[token] ?? 0;
-      if (count < limit) {
-        issues.push(
-          issue(
-            "board-redefinition",
-            token,
-            `${board.path} 本地重定义的 --${token} 已减少到 ${count} 处，基线还记着 ${limit} 处：运行 pnpm tokens:baseline 收紧`,
-          ),
-        );
-      }
-    }
-  }
-  for (const [name, counts] of Object.entries(baseline)) {
-    if (seen.has(name)) continue;
-    for (const token of Object.keys(counts)) {
-      issues.push(
-        issue(
-          "board-redefinition",
-          token,
-          `基线里的画板 ${name} 不存在：运行 pnpm tokens:baseline 收紧`,
-        ),
-      );
-    }
-  }
-  return issues;
-}
-
-/** Tighten the baseline from current boards: take min(baseline, current) per entry, drop zeros; never relax. */
-export function shrinkRedefinitionBaseline(
-  baseline: RedefinitionBaseline,
-  current: RedefinitionBaseline,
-): RedefinitionBaseline {
-  const boards: Record<string, Record<string, number>> = {};
-  for (const [board, allowed] of Object.entries(baseline).toSorted(([a], [b]) =>
-    a.localeCompare(b),
-  )) {
-    const kept: Record<string, number> = {};
-    for (const [token, count] of Object.entries(allowed).toSorted(([a], [b]) =>
-      a.localeCompare(b),
-    )) {
-      const now = Math.min(count, current[board]?.[token] ?? 0);
-      if (now > 0) kept[token] = now;
-    }
-    if (Object.keys(kept).length > 0) boards[board] = kept;
-  }
-  return boards;
 }
 
 // -- Deprecated references --
@@ -440,187 +268,12 @@ export function checkDeprecatedReferences(
   return issues;
 }
 
-// -- Dangling tokens --
-
-function camel(name: string): string {
-  return name.replace(/-([a-z0-9])/g, (_match, char: string) => char.toUpperCase());
-}
-
-function escape(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-/**
- * Reference forms of a token in source files: CSS variables `--x` / `--color-x`, Tailwind utilities `<prefix>-x`,
- * string literals `"x"`; shadows also match `shadow-<level>`; mobile also matches camelCase keys (`colors.fgMuted`, `.floating`,
- * destructuring `{ floating }`).
- * Bare English words (`line`, `accent`) do not count as references.
- */
-function referencePatterns(entry: TokenEntry): { readonly any: RegExp; readonly mobile: RegExp } {
-  const short = entry.kind === "shadow" ? elevationLevel(entry.name) : entry.name;
-  const name = escape(entry.name);
-  const forms = [
-    `(?<![\\w-])(?:--(?:color-)?|[a-z][\\w]*(?:-[\\w]+)*-)${name}(?![\\w-])`,
-    `["'\`]${name}["'\`]`,
-    ...(entry.kind === "shadow" ? [`(?<![\\w-])shadow-${escape(short)}(?![\\w-])`] : []),
-  ];
-  const key = camel(short);
-  const mobileForms = [
-    ...forms,
-    ...(key === short
-      ? [`\\.${escape(key)}\\b`, `(?<=[{,]\\s*)${escape(key)}(?=\\s*[,}])`]
-      : [`(?<![\\w$])\\.?${escape(key)}\\b`]),
-  ];
-  return { any: new RegExp(forms.join("|")), mobile: new RegExp(mobileForms.join("|")) };
-}
-
-export function checkDanglingTokens(
-  entries: readonly TokenEntry[],
-  sources: readonly SourceFile[],
-  retained: Readonly<Record<string, string>>,
-): TokenIssue[] {
-  const byValue = new Set(
-    entries.flatMap((entry) =>
-      Object.values(entry.values).flatMap((value) =>
-        typeof value === "string" ? varRefs(value) : [],
-      ),
-    ),
-  );
-  const issues: TokenIssue[] = [];
-  for (const entry of entries) {
-    const patterns = referencePatterns(entry);
-    const used =
-      byValue.has(entry.name) ||
-      sources.some((source) =>
-        (source.path.startsWith("apps/mobile/") ? patterns.mobile : patterns.any).test(
-          source.content,
-        ),
-      );
-    const reason = retained[entry.name];
-    if (!used && reason === undefined) {
-      issues.push(
-        issue(
-          "dangling",
-          entry.name,
-          `${entry.name} 没有被壳、组件库或画板引用：删掉，或在 RETAINED_TOKENS 写保留原因`,
-        ),
-      );
-    } else if (used && reason !== undefined) {
-      issues.push(
-        issue(
-          "dangling",
-          entry.name,
-          `${entry.name} 已有引用，删掉 RETAINED_TOKENS 里过期的保留原因`,
-        ),
-      );
-    }
-  }
-  const names = new Set(entries.map((entry) => entry.name));
-  for (const name of Object.keys(retained)) {
-    if (!names.has(name)) {
-      issues.push(issue("dangling", name, `RETAINED_TOKENS 写了不存在的 token ${name}`));
-    }
-  }
-  return issues;
-}
-
-// -- Shell references --
-
-/** Tailwind utility prefixes that take color values; directional variants like `border-t` are included. */
-const COLOR_UTILITY = String.raw`text|bg|border(?:-[xytblrse])?|ring(?:-offset)?|outline|fill|stroke|divide|placeholder|decoration|caret|from|via|to|shadow`;
-
-const UTILITY_CLASS = new RegExp(
-  String.raw`(?<![\w$.\-/])(${COLOR_UTILITY})-([a-z0-9][a-z0-9-]*)(?![\w-])(?!\s*[:(])`,
-  "g",
-);
-
-/** Non-color suffixes after color utility prefixes: widths, sizes, alignments, line styles, directions, keyword colors, etc. */
-const NON_COLOR = new RegExp(
-  "^(?:" +
-    [
-      String.raw`\d.*`,
-      "px|xs|sm|md|lg|\\d?xl|none|inner|auto|full",
-      "black|white|transparent|current|inherit",
-      "left|center|right|justify|start|end|top|bottom",
-      "wrap|nowrap|balance|pretty|ellipsis|clip",
-      "solid|dashed|dotted|double|hidden|wavy|collapse|separate|inset|reverse",
-      "offset(?:-.+)?|[xytblrse]",
-      "cover|contain|fixed|local|scroll|no-repeat|repeat(?:-.+)?|(?:clip|origin|blend)-.+",
-      "(?:linear|radial|conic|gradient)(?:-.+)?",
-      "from-font",
-    ].join("|") +
-    ")$",
-);
-
-/** CSS variables defined in the shell: CSS declarations `--x:` and style object keys `"--x":`. */
-const VAR_DEFINITION = /(?<![\w-])--([\w-]+)["'`]?\s*:/g;
-const CSS_CLASS = /(?<![\w-])\.([a-z][\w-]*)/g;
-
-/** Tailwind built-in theme variables not redeclared in theme.css. */
-const TAILWIND_BUILTIN_VARS = new Set(["spacing"]);
-
-/** Variable namespaces owned by design-tokens: token families and theme.css Tailwind theme variables. */
-const TOKEN_NAMESPACE =
-  /^(?:fg|surface|line|fill|status|accent|danger|tile|syntax|elevation|color|radius|shadow|ease|spacing|text|font|duration|z)(?:-|$)/;
-
-/**
- * Tailwind color classes and `var(--x)` in the web shell (including UI library and Gallery) must point to variables present in theme.css.
- * Tailwind silently drops unknown classes, so leftover renames (`text-text-2`) can only be caught here.
- * Non-token namespace variables (`--radix-*`) and shell-defined variables or CSS classes are ignored.
- */
-export function checkShellReferences(
-  sources: readonly SourceFile[],
-  themeCss: string,
-): TokenIssue[] {
-  const themeVars = new Set([
-    ...TAILWIND_BUILTIN_VARS,
-    ...[...themeCss.matchAll(VAR_DEFINITION)].map((match) => match[1] ?? ""),
-  ]);
-  const local = new Set(
-    sources.flatMap((source) =>
-      [...source.content.matchAll(VAR_DEFINITION)].map((match) => match[1] ?? ""),
-    ),
-  );
-  const cssClasses = new Set(
-    sources
-      .filter((source) => source.path.endsWith(".css"))
-      .flatMap((source) => [...source.content.matchAll(CSS_CLASS)].map((match) => match[1] ?? "")),
-  );
-  const colors = [...themeVars].flatMap((name) =>
-    name.startsWith("color-") ? [name.slice("color-".length)] : [],
-  );
-  const isColor = (suffix: string) =>
-    suffix.endsWith("-")
-      ? colors.some((color) => color.startsWith(suffix))
-      : colors.includes(suffix);
-  const validClass = (utility: string, suffix: string) =>
-    isColor(suffix) ||
-    NON_COLOR.test(suffix) ||
-    (utility === "text" && themeVars.has(`text-${suffix}`)) ||
-    (utility === "shadow" && themeVars.has(`shadow-${suffix}`)) ||
-    // Token names like `fill-hover` start with a utility prefix and are not utility classes when used as string literals.
-    colors.includes(`${utility}-${suffix}`) ||
-    cssClasses.has(`${utility}-${suffix}`);
-
-  const issues: TokenIssue[] = [];
-  for (const source of sources) {
-    const seen = new Set<string>();
-    const report = (token: string, message: string) => {
-      if (seen.has(token)) return;
-      seen.add(token);
-      issues.push(issue("shell-reference", token, `${source.path} ${message}`));
-    };
-    for (const match of source.content.matchAll(UTILITY_CLASS)) {
-      const [name, utility = "", suffix = ""] = match;
-      if (!validClass(utility, suffix)) {
-        report(name, `写了 ${name}：theme.css 里没有 --color-${suffix}，改用现有 token 类`);
-      }
-    }
-    for (const ref of varRefs(source.content)) {
-      if (TOKEN_NAMESPACE.test(ref) && !themeVars.has(ref) && !local.has(ref)) {
-        report(`--${ref}`, `引用 var(--${ref})：theme.css 里没有这个变量`);
-      }
-    }
-  }
-  return issues;
-}
+export {
+  checkBoardRedefinitions,
+  checkBoardReferences,
+  classifyBoardReferences,
+  countBoardRedefinitions,
+  shrinkRedefinitionBaseline,
+} from "./checks-board.ts";
+export type { BoardReferences } from "./checks-board.ts";
+export { checkDanglingTokens, checkShellReferences } from "./checks-shell.ts";

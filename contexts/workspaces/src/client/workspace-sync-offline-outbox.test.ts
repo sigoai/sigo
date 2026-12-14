@@ -1,0 +1,307 @@
+import "fake-indexeddb/auto";
+import { IDBFactory } from "fake-indexeddb";
+import { describe, expect, it } from "vitest";
+
+import { createTestHarness, itemsDescriptor } from "./testing/workspace-sync-harness.ts";
+import {
+  openWorkspaceSyncSession,
+  type WorkspaceMutationRejection,
+} from "./workspace-sync-client.ts";
+
+describe("WorkspaceSyncClient offline outbox and rejections", () => {
+  it("queues offline mutations in IndexedDB, survives restart, replays FIFO on reconnect, and deduplicates lost-ack retries", async () => {
+    const harness = createTestHarness();
+    const idbA = new IDBFactory();
+    const idbB = new IDBFactory();
+    try {
+      await harness.kernel.applyRosterSnapshot(
+        {
+          workspaceId: "ws-offline",
+          workspaceKey: "OFF",
+          rosterVersion: 1,
+          deletedAt: null,
+          members: [
+            { accountId: "alice", role: "owner" },
+            { accountId: "bob", role: "member" },
+          ],
+        },
+        { init: true },
+      );
+
+      const sessionA = openWorkspaceSyncSession({
+        workspaceId: "ws-offline",
+        serviceOrigin: "https://api.test",
+        getToken: () => "tok-alice",
+        collections: [itemsDescriptor],
+        indexedDB: idbA,
+        broadcastChannel: null,
+        reconnectBaseDelayMs: 25,
+        connectWebSocket: harness.connectAs("alice"),
+        fetch: harness.fetchAs("alice"),
+      });
+      await sessionA.ready;
+
+      // Go offline and queue create -> update -> update -> create -> delete (strict order matters!).
+      harness.setOnline(false);
+      await expect.poll(() => sessionA.getStatus()).toBe("disconnected");
+
+      const p1 = sessionA.mutate({
+        mutationId: "m-create-1",
+        type: "items.create",
+        payload: { id: "i-1", title: "Draft 1", closed: false },
+        optimistic: [
+          {
+            collection: "items",
+            op: "upsert",
+            item: { id: "i-1", number: null, identifier: null, title: "Draft 1", closed: false },
+          },
+        ],
+      });
+      const p2 = sessionA.mutate({
+        mutationId: "m-update-1",
+        type: "items.update",
+        payload: { id: "i-1", title: "Final title" },
+        optimistic: [
+          {
+            collection: "items",
+            op: "upsert",
+            item: {
+              id: "i-1",
+              number: null,
+              identifier: null,
+              title: "Final title",
+              closed: false,
+            },
+          },
+        ],
+      });
+      const p3 = sessionA.mutate({
+        mutationId: "m-create-2",
+        type: "items.create",
+        payload: { id: "i-2", title: "Temp item", closed: false },
+        optimistic: [
+          {
+            collection: "items",
+            op: "upsert",
+            item: { id: "i-2", number: null, identifier: null, title: "Temp item", closed: false },
+          },
+        ],
+      });
+      const p4 = sessionA.mutate({
+        mutationId: "m-delete-2",
+        type: "items.delete",
+        payload: { id: "i-2" },
+        optimistic: [{ collection: "items", op: "delete", id: "i-2" }],
+      });
+
+      // Immediately visible locally while offline!
+      const itemsA = sessionA.getCollection(itemsDescriptor);
+      expect(itemsA.get("i-1")?.title).toBe("Final title");
+      expect(itemsA.get("i-2")).toBeUndefined();
+      await expect.poll(() => sessionA.getPendingCount()).toBe(4);
+
+      // Simulate a lost ack on the very first replayed mutation (`m-create-1`):
+      // Server commits it, drops the socket before ack, client reconnects and retries the exact same mutationId.
+      harness.dropNextAck();
+      harness.setOnline(true);
+      sessionA.reconnect();
+
+      const [ack1, ack2, ack3, ack4] = await Promise.all([p1, p2, p3, p4]);
+      expect(ack1.mutationId).toBe("m-create-1");
+      expect(ack1.deduplicated).toBe(true);
+      expect(harness.sentMutationCounts.get("m-create-1")).toBe(2);
+      expect(ack2.mutationId).toBe("m-update-1");
+      expect(ack3.mutationId).toBe("m-create-2");
+      expect(ack4.mutationId).toBe("m-delete-2");
+      expect(sessionA.getPendingCount()).toBe(0);
+
+      // Verify `m-create-1` was deduplicated (number 1 for i-1, number 2 for i-2, no duplicate row or skipped number!).
+      expect(itemsA.get("i-1")).toEqual({
+        id: "i-1",
+        number: 1,
+        identifier: "OFF-1",
+        title: "Final title",
+        closed: false,
+      });
+      expect(itemsA.get("i-2")).toBeUndefined();
+
+      // Client B connects and sees the exact same final state.
+      const sessionB = openWorkspaceSyncSession({
+        workspaceId: "ws-offline",
+        serviceOrigin: "https://api.test",
+        getToken: () => "tok-bob",
+        collections: [itemsDescriptor],
+        indexedDB: idbB,
+        broadcastChannel: null,
+        connectWebSocket: harness.connectAs("bob"),
+        fetch: harness.fetchAs("bob"),
+      });
+      try {
+        await sessionB.ready;
+        expect(sessionB.getCollection(itemsDescriptor).list()).toEqual([
+          {
+            id: "i-1",
+            number: 1,
+            identifier: "OFF-1",
+            title: "Final title",
+            closed: false,
+          },
+        ]);
+      } finally {
+        sessionB.close();
+        sessionA.close();
+      }
+    } finally {
+      harness.close();
+    }
+  });
+
+  it("rolls back locally and emits structured rejection events when offline mutations are rejected (deleted item or demoted to Guest)", async () => {
+    const harness = createTestHarness();
+    const idbA = new IDBFactory();
+    const rejections: WorkspaceMutationRejection[] = [];
+    try {
+      await harness.kernel.applyRosterSnapshot(
+        {
+          workspaceId: "ws-rej",
+          workspaceKey: "REJ",
+          rosterVersion: 1,
+          deletedAt: null,
+          members: [
+            { accountId: "owner", role: "owner" },
+            { accountId: "alice", role: "member" },
+          ],
+        },
+        { init: true },
+      );
+
+      // Seed item-1 on server.
+      await harness.kernel.executeMutation({
+        accountId: "owner",
+        mutationId: "seed-1",
+        type: "items.create",
+        payload: { id: "i-1", title: "Original", closed: false },
+      });
+
+      const sessionA = openWorkspaceSyncSession({
+        workspaceId: "ws-rej",
+        serviceOrigin: "https://api.test",
+        getToken: () => "tok-alice",
+        collections: [itemsDescriptor],
+        indexedDB: idbA,
+        broadcastChannel: null,
+        reconnectBaseDelayMs: 25,
+        onMutationRejected: (rejection) => {
+          rejections.push(rejection);
+        },
+        connectWebSocket: harness.connectAs("alice"),
+        fetch: harness.fetchAs("alice"),
+      });
+
+      try {
+        await sessionA.ready;
+        expect(sessionA.getCollection(itemsDescriptor).get("i-1")?.title).toBe("Original");
+
+        // Go offline: Alice edits i-1, while Owner deletes i-1 on the server.
+        harness.setOnline(false);
+        await expect.poll(() => sessionA.getStatus()).toBe("disconnected");
+
+        await harness.kernel.executeMutation({
+          accountId: "owner",
+          mutationId: "owner-del-1",
+          type: "items.delete",
+          payload: { id: "i-1" },
+        });
+
+        const editPromise = sessionA.mutate({
+          mutationId: "alice-edit-deleted",
+          type: "items.update",
+          payload: { id: "i-1", title: "Edited while offline" },
+          optimistic: [
+            {
+              collection: "items",
+              op: "upsert",
+              item: {
+                id: "i-1",
+                number: 1,
+                identifier: "REJ-1",
+                title: "Edited while offline",
+                closed: false,
+              },
+            },
+          ],
+        });
+        expect(sessionA.getCollection(itemsDescriptor).get("i-1")?.title).toBe(
+          "Edited while offline",
+        );
+
+        // Reconnect: edit is rejected with NOT_FOUND, rolled back locally, and rejection event carries reason.
+        harness.setOnline(true);
+        sessionA.reconnect();
+        await expect(editPromise).rejects.toMatchObject({ code: "NOT_FOUND" });
+        expect(sessionA.getCollection(itemsDescriptor).get("i-1")).toBeUndefined();
+        expect(rejections).toContainEqual(
+          expect.objectContaining({
+            mutationId: "alice-edit-deleted",
+            code: "NOT_FOUND",
+            reason: expect.stringMatching(/deleted/i),
+          }),
+        );
+
+        // Now go offline again, demote Alice to Guest, and queue a create while offline.
+        harness.setOnline(false);
+        await expect.poll(() => sessionA.getStatus()).toBe("disconnected");
+
+        await harness.kernel.applyRosterSnapshot({
+          workspaceId: "ws-rej",
+          workspaceKey: "REJ",
+          rosterVersion: 2,
+          deletedAt: null,
+          members: [
+            { accountId: "owner", role: "owner" },
+            { accountId: "alice", role: "guest" },
+          ],
+        });
+
+        const guestCreatePromise = sessionA.mutate({
+          mutationId: "alice-create-as-guest",
+          type: "items.create",
+          payload: { id: "i-guest", title: "Should roll back", closed: false },
+          optimistic: [
+            {
+              collection: "items",
+              op: "upsert",
+              item: {
+                id: "i-guest",
+                number: null,
+                identifier: null,
+                title: "Should roll back",
+                closed: false,
+              },
+            },
+          ],
+        });
+        expect(sessionA.getCollection(itemsDescriptor).get("i-guest")?.title).toBe(
+          "Should roll back",
+        );
+
+        harness.setOnline(true);
+        sessionA.reconnect();
+        await expect(guestCreatePromise).rejects.toMatchObject({ code: "GUEST_READ_ONLY" });
+        expect(sessionA.getCollection(itemsDescriptor).get("i-guest")).toBeUndefined();
+        expect(sessionA.getPendingCount()).toBe(0);
+        expect(rejections).toContainEqual(
+          expect.objectContaining({
+            mutationId: "alice-create-as-guest",
+            code: "GUEST_READ_ONLY",
+            reason: expect.stringMatching(/read-only/i),
+          }),
+        );
+      } finally {
+        sessionA.close();
+      }
+    } finally {
+      harness.close();
+    }
+  });
+});

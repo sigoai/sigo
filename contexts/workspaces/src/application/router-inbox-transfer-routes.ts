@@ -1,0 +1,112 @@
+import { implement, type Router } from "@orpc/server";
+
+import { workspacesContract, type WorkspacesContract } from "../contract.ts";
+import {
+  listAccountWorkspaceInbox,
+  markAccountNotificationRead,
+} from "../infrastructure/inbox-store.ts";
+import {
+  acceptWorkspaceTransfer,
+  cancelWorkspaceTransfer,
+  createWorkspaceTransfer,
+  declineWorkspaceTransfer,
+  getPendingWorkspaceTransfer,
+} from "../infrastructure/transfer-store.ts";
+import {
+  refusalError,
+  requireAccount,
+  requireWrite,
+  syncStoreSnapshot,
+  type WorkspacesContext,
+} from "./router-context.ts";
+
+// Inbox and ownership transfer routes: actionable Workspace items, notification reads, and the
+// Owner's offer with the recipient's response.
+
+const os = implement(workspacesContract).$context<WorkspacesContext>();
+const authed = os.use(requireAccount);
+const writer = authed.use(requireWrite);
+
+export const inboxAndTransferRoutes: Pick<
+  Router<WorkspacesContract, WorkspacesContext>,
+  "inbox" | "transfer"
+> = {
+  inbox: {
+    list: authed.inbox.list.handler(({ context }) =>
+      listAccountWorkspaceInbox(
+        context.db,
+        { memberProfiles: context.memberProfiles, entitlement: context.entitlement },
+        context.accountId,
+        context.now(),
+      ),
+    ),
+    markNotificationRead: authed.inbox.markNotificationRead.handler(
+      async ({ input, context, errors }) => {
+        const result = await markAccountNotificationRead(
+          context.db,
+          context.accountId,
+          input.notificationId,
+          context.now(),
+        );
+        if (result.ok) return result.output;
+        throw errors.NOT_FOUND();
+      },
+    ),
+  },
+  transfer: {
+    get: authed.transfer.get.handler(async ({ input, context, errors }) => {
+      const result = await getPendingWorkspaceTransfer(
+        context.db,
+        context.memberProfiles,
+        context.accountId,
+        input.id,
+      );
+      if (result.ok) return result.transfer;
+      throw refusalError(result, errors);
+    }),
+    create: writer.transfer.create.handler(async ({ input, context, errors }) => {
+      const result = await createWorkspaceTransfer(
+        context.db,
+        context.memberProfiles,
+        context.write,
+        input,
+        context.notifyTransferPush,
+      );
+      if (result.ok) return result.transfer;
+      throw refusalError(result, errors);
+    }),
+    cancel: writer.transfer.cancel.handler(async ({ input, context, errors }) => {
+      const result = await cancelWorkspaceTransfer(context.db, context.write, input.id);
+      if (result.ok) return { canceled: result.canceled };
+      throw refusalError(result, errors);
+    }),
+    accept: writer.transfer.accept.handler(async ({ input, context, errors }) => {
+      const result = await acceptWorkspaceTransfer(
+        context.db,
+        { memberProfiles: context.memberProfiles, entitlement: context.entitlement },
+        context.write,
+        input,
+      );
+      if (result.ok) {
+        await syncStoreSnapshot(context, result.workspace.id, "roster");
+        return { workspace: result.workspace };
+      }
+      throw refusalError(result, errors);
+    }),
+    // Declining a transfer is always available to the designated recipient regardless of write entitlement.
+    decline: authed.transfer.decline.handler(async ({ input, context, errors }) => {
+      const result = await declineWorkspaceTransfer(
+        context.db,
+        context.memberProfiles,
+        {
+          accountId: context.accountId,
+          now: context.now(),
+          accountNotDeleting: context.accountNotDeleting(context.accountId),
+        },
+        input,
+      );
+      if (result.ok) return { declined: true as const };
+      throw refusalError(result, errors);
+    }),
+  },
+};

@@ -1,75 +1,51 @@
 import { join } from "node:path";
 
-import {
-  blockTaintedWritesRule,
-  type BrainModelRef,
-  createBotToolPackRegistry,
-  createCapabilityGate,
-  requireGuardrailForExternalSendRule,
-} from "@sigo/bot-tooling";
+import type { BrainModelRef } from "@sigo/bot-tooling";
 import {
   BOT_CORE_TOOL_PACK_NAME,
-  BOT_MIGRATIONS,
-  createBotCoreToolPack,
   createBotFileStore,
   createBotService,
   createBotStore,
   type BotService,
 } from "@sigo/bots/server";
 import {
-  CONNECTOR_MIGRATIONS,
   CONNECTOR_TOOL_PACK_NAME,
-  createConnectorCapabilityGateRule,
   createConnectorService,
   createConnectorStore,
-  createConnectorToolPack,
   createConnectorVault,
-  findFirstPartyConnectorTool,
   loadOrCreateVaultMasterKey,
 } from "@sigo/connectors/server";
 import { CoreSessions, environmentName, loadRelayIdentity } from "@sigo/environment/server";
-import { cliKindForBrainAdapter, subscriptionKeyForCli } from "@sigo/model-access/contract";
-import {
-  MODEL_ACCESS_MIGRATIONS,
-  createModelAccessService,
-  type ModelAccessService,
-} from "@sigo/model-access/server";
+import { createModelAccessService, type ModelAccessService } from "@sigo/model-access/server";
 import {
   createBrainProviderRegistry,
-  createNodeCliSubprocessPort,
-  createPiBrainAdapter,
   DEFAULT_CLI_TURN_DEADLINES,
-  superviseCliTurns,
   type ModelTurnTimeoutReport,
 } from "@sigo/pi-brain-adapter";
-import {
-  createRoutinesToolPack,
-  ROUTINE_MIGRATIONS,
-  ROUTINES_TOOL_PACK_NAME,
-} from "@sigo/routines/server";
+import { ROUTINES_TOOL_PACK_NAME } from "@sigo/routines/server";
 import {
   createSkillFileStore,
   createSkillService,
-  createSkillsToolPack,
   createSkillStore,
-  SKILL_MIGRATIONS,
   SKILLS_TOOL_PACK_NAME,
 } from "@sigo/skills/server";
 import { openNodeSqliteStore, runNamespaceMigrations } from "@sigo/sqlite-store";
 
 import { createBotPushSource, type BotPushSourceHandle } from "./bot-push-alerts.ts";
 import { createBotRunSupervisor } from "./bot-run-supervisor.ts";
+import { createBotBrainEngine } from "./bot-runtime-engine.ts";
+import { BOT_RUNTIME_MIGRATIONS } from "./bot-runtime-storage.ts";
+import { createBotToolRuntime } from "./bot-runtime-tools.ts";
 import { createBotSnapshotPublisher } from "./bot-snapshots.ts";
 import { botsSqlitePath } from "./bot-state.ts";
 import { createBotTurnLog } from "./bot-turn-log.ts";
 import { createCodingPlanSignIn } from "./coding-plan-sign-in.ts";
 import { createConnectorGuardrailBridge } from "./connectors-api.ts";
 import type { HostDaemonOptions } from "./daemon.ts";
-import { createLocalLoginShell, loginShellCodingPlanLaunch } from "./host-login-shell.ts";
+import { createLocalLoginShell } from "./host-login-shell.ts";
 import {
   findBotsUsingSubscription,
   markRejectedCredential,
-  resolveBotBrainModelRef,
   resumeCoalescedQuotaBatches,
   suspendTasksForQuotaWindow,
   syncCredentialsIntoBrainRegistry,
@@ -100,23 +76,7 @@ export async function signEnvironmentMessage(
   return Buffer.from(signature).toString("base64url");
 }
 
-const BOT_RUNTIME_MIGRATIONS = [
-  BOT_MIGRATIONS,
-  SKILL_MIGRATIONS,
-  CONNECTOR_MIGRATIONS,
-  MODEL_ACCESS_MIGRATIONS,
-  ROUTINE_MIGRATIONS,
-];
-
-export function checkBotRuntimeStorage(open: typeof openNodeSqliteStore): string {
-  const store = open(":memory:");
-  try {
-    runNamespaceMigrations(store, BOT_RUNTIME_MIGRATIONS);
-    return JSON.stringify(BOT_RUNTIME_MIGRATIONS);
-  } finally {
-    store.close();
-  }
-}
+export { checkBotRuntimeStorage } from "./bot-runtime-storage.ts";
 
 /** Everything `createBotRuntime` needs from the Host daemon composition root. */
 interface BotRuntimeDeps {
@@ -154,7 +114,7 @@ export async function createBotRuntime(deps: BotRuntimeDeps): Promise<BotRuntime
   const skills = createSkillService({ store: skillStore, files: skillFiles });
   skills.syncAllActiveSkillsToDisk();
   let botsRef: BotService | undefined;
-  let botBrainEngineRef: Awaited<ReturnType<typeof createPiBrainAdapter>> | undefined;
+  let botBrainEngineRef: Awaited<ReturnType<typeof createBotBrainEngine>> | undefined;
   const skillsBridge = createSkillsBotBridge({
     skills,
     getBots: () => botsRef,
@@ -303,180 +263,28 @@ export async function createBotRuntime(deps: BotRuntimeDeps): Promise<BotRuntime
     testOptions: options.routines,
   });
   const routines = routinesRuntime.service;
-  const botToolPacks = createBotToolPackRegistry();
-  botToolPacks.register(
-    createBotCoreToolPack({
-      store: botStore,
-      files: botFiles,
-      onMemoryUpdated: (botId, receipt) => botsRef?.handleMemoryUpdated(botId, receipt),
-      onCreateTask: async (input) => {
-        const created = await botsRef?.createTask({
-          botId: input.botId,
-          title: input.title,
-          ...(input.acceptanceCriteria && { acceptanceCriteria: input.acceptanceCriteria }),
-          ...(input.command && { command: input.command }),
-        });
-        return created?.task;
-      },
-    }),
-  );
-  botToolPacks.register(
-    createSkillsToolPack({
-      skills,
-      getActiveTurnId: (botId) => botsRef?.getActiveTurnId(botId),
-      onSkillSaved: (receipt) => skillsBridge.onSkillSaved(receipt),
-      onUntrustedSkillRead: (info) => skillsBridge.onUntrustedSkillRead(info),
-      getTurnTaintLineage: (botId) => skillsBridge.getTurnTaintLineage(botId),
-    }),
-  );
-  botToolPacks.register(
-    createConnectorToolPack({
-      service: connectors,
-      onOpenConnectServicesCard: ({ botId, payload }) => {
-        const opened = botsRef?.openDecisionCard({
-          botId,
-          kind: "setting",
-          payload,
-        });
-        return opened ? { cardId: opened.card.id } : undefined;
-      },
-    }),
-  );
-  botToolPacks.register(createRoutinesToolPack(routines));
-  // CapabilityGate parks are routed once through `onGateDecisionParked` so connector and skill guardrails never open duplicate DecisionCards.
-  const botCapabilityGate = createCapabilityGate([
-    createConnectorCapabilityGateRule({
-      resolveConnection(botId, toolName, args) {
-        const explicitConnId =
-          args !== null &&
-          typeof args === "object" &&
-          "connectionId" in args &&
-          typeof args.connectionId === "string"
-            ? args.connectionId
-            : undefined;
-        if (toolName === "mcp_call_tool") {
-          if (!explicitConnId) return undefined;
-          const connection = connectors.getConnection(explicitConnId);
-          if (!connection) return undefined;
-          return { connection, grant: connectorStore.getGrant(botId, connection.id) };
-        }
-        const found = findFirstPartyConnectorTool(toolName);
-        if (!found) return undefined;
-        if (explicitConnId) {
-          const connection = connectors.getConnection(explicitConnId);
-          if (!connection) return undefined;
-          return { connection, grant: connectorStore.getGrant(botId, connection.id) };
-        }
-        return connectors.findBotConnectionForConnector(botId, found.manifest.id);
-      },
-    }),
-    blockTaintedWritesRule(),
-    requireGuardrailForExternalSendRule(),
-  ]);
-  providerRegistry.registerCliSubscriptionProviders({
-    // Every coding plan turn ends: deadlines stop a silent agent, and each turn reports for the turn log.
-    subprocess: superviseCliTurns(
-      options.modelAccess?.cliSubprocess ??
-        createNodeCliSubprocessPort({
-          launch: loginShellCodingPlanLaunch(() => modelAccess.listCliDetections()),
-        }),
-      {
-        ...(botTurnDeadlines !== undefined && { deadlines: botTurnDeadlines }),
-        onTurnReport: (report) => botTurnLog.recordCliReport(report),
-      },
-    ),
-    onQuotaExhausted: (evt) => {
-      const botsService = botsRef;
-      if (
-        evt.provider === "claude-agent-sdk" ||
-        evt.provider === "codex-app-server" ||
-        evt.provider === "antigravity-acp"
-      ) {
-        const cliKind = cliKindForBrainAdapter(evt.provider);
-        const subscriptionKey = subscriptionKeyForCli(cliKind);
-        const affectedBotIds = botsService
-          ? findBotsUsingSubscription(
-              botsService,
-              modelAccess,
-              subscriptionKey,
-              evt.botId ? [evt.botId] : [],
-            )
-          : evt.botId
-            ? [evt.botId]
-            : [];
-        modelAccess.reportQuotaExhausted({
-          subscriptionKey,
-          ...(evt.resetsAt !== undefined && { resetsAt: evt.resetsAt }),
-          reason: evt.message,
-          affectedBotIds,
-        });
-      }
-    },
+  const { toolPacks: botToolPacks, capabilityGate: botCapabilityGate } = createBotToolRuntime({
+    botStore,
+    botFiles,
+    skills,
+    connectors,
+    connectorStore,
+    routines,
+    getBots: () => botsRef,
+    skillsBridge,
   });
-  const botBrainEngine = await createPiBrainAdapter({
-    engineDbPath: join(stateDirectory, "pi-engine.sqlite"),
+  const botBrainEngine = await createBotBrainEngine({
+    stateDirectory,
+    options,
+    modelAccess,
     providerRegistry,
-    resolveBotModel: (botId, _configuredModel, slot) =>
-      resolveBotBrainModelRef({
-        botId,
-        ...(slot !== undefined && { slot }),
-        modelAccess,
-        registry: providerRegistry,
-      }),
-    toolPacks: botToolPacks,
+    botToolPacks,
     capabilityGate: botCapabilityGate,
-    toolIdempotency: botStore.toolIdempotency,
-    compactionMirror: botStore.compactionMirror,
-    recoverySeed: botStore.recoverySeed,
-    onGateDecisionParked: async (info) => {
-      if (
-        info.kind === "guardrail" &&
-        typeof info.payload["ruleId"] === "string" &&
-        typeof info.payload["ruleLabel"] === "string" &&
-        typeof info.payload["actionCommand"] === "string" &&
-        typeof info.payload["detail"] === "string"
-      ) {
-        botsRef?.openDecisionCard({
-          botId: info.botId,
-          kind: "guardrail",
-          intentKey: info.signalKey,
-          payload: {
-            title: `Approve ${info.toolName}`,
-            ruleId: info.payload["ruleId"],
-            ruleLabel: info.payload["ruleLabel"],
-            actionCommand: info.payload["actionCommand"],
-            detail: info.payload["detail"],
-            signalKey: info.signalKey,
-            toolName: info.toolName,
-          },
-          ...(info.expiresAt !== undefined && { expiresAt: info.expiresAt }),
-        });
-        return;
-      }
-      if (info.kind === "guardrail" && info.payload["effect"] === "external_send") {
-        botsRef?.openDecisionCard({
-          botId: info.botId,
-          kind: "guardrail",
-          intentKey: info.signalKey,
-          payload: {
-            title: `Approve ${info.toolName}`,
-            ruleId: "external_send",
-            ruleLabel: "External send requires human approval",
-            actionCommand: `${info.toolName} ${JSON.stringify(info.payload["args"] ?? {})}`.slice(
-              0,
-              400,
-            ),
-            detail: "External actions always require explicit human approval.",
-            signalKey: info.signalKey,
-            toolName: info.toolName,
-          },
-          ...(info.expiresAt !== undefined && { expiresAt: info.expiresAt }),
-        });
-        return;
-      }
-      await skillsBridge.onGateDecisionParked(info);
-    },
-    onTurnTainted: (botId) => botsRef?.markTurnTainted(botId),
+    botStore,
+    botTurnLog,
+    botTurnDeadlines,
+    getBots: () => botsRef,
+    skillsBridge,
   });
   botBrainEngineRef = botBrainEngine;
   const bots = createBotService({
@@ -599,7 +407,7 @@ export interface BotRuntime {
   readonly routinesRuntime: ReturnType<typeof createRoutinesRuntime>;
   readonly botSnapshots: ReturnType<typeof createBotSnapshotPublisher>;
   readonly botsSqlite: ReturnType<typeof openNodeSqliteStore>;
-  readonly botBrainEngine: Awaited<ReturnType<typeof createPiBrainAdapter>>;
+  readonly botBrainEngine: Awaited<ReturnType<typeof createBotBrainEngine>>;
   readonly botRunSupervisor: ReturnType<typeof createBotRunSupervisor>;
   readonly codingPlanSignIn: ReturnType<typeof createCodingPlanSignIn>;
   readonly botPushSource: BotPushSourceHandle;

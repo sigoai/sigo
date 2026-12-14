@@ -1,0 +1,160 @@
+// Terminal observer key queue: reconnect buffering, implicit take-control, and ordered byte flushes.
+import { MAX_TERMINAL_INPUT_BYTES } from "@sigo/terminals/contract";
+import type { MutableRefObject } from "react";
+import { AppState } from "react-native";
+
+import type { TerminalClipboardOperation } from "./terminal-clipboard-operation.ts";
+import { legacyControlKeys } from "./terminal-keys.ts";
+import type { TerminalLink } from "./terminal-link.ts";
+import {
+  writable,
+  type ChannelCommand,
+  type DraftSubmission,
+  type MobileTerminalResume,
+  type Viewer,
+} from "./terminal-observer-surface.ts";
+
+export function createKeyQueue(ctx: {
+  readonly viewer: MutableRefObject<Viewer | undefined>;
+  readonly resumeState: MutableRefObject<MobileTerminalResume | undefined>;
+  readonly clipboard: MutableRefObject<TerminalClipboardOperation | undefined>;
+  readonly link: TerminalLink;
+  readonly keyboardInput: boolean;
+  readonly directTyping: boolean;
+  readonly active: boolean;
+  readonly visible: boolean;
+  readonly identityMismatch: boolean;
+  readonly readingText: boolean;
+  readonly inputBlocked: boolean;
+  readonly setLost: (value: undefined) => void;
+  readonly setOtherInput: (value: undefined) => void;
+  readonly setOperationError: (message: string) => void;
+  readonly takeControl: (showOperation: boolean) => Promise<boolean>;
+  readonly runCommand: (
+    command: ChannelCommand,
+    submitted?: DraftSubmission,
+    fromKeys?: boolean,
+  ) => Promise<void>;
+}) {
+  const {
+    viewer,
+    resumeState,
+    clipboard,
+    link,
+    keyboardInput,
+    directTyping,
+    active,
+    visible,
+    identityMismatch,
+    readingText,
+    inputBlocked,
+    setLost,
+    setOtherInput,
+    setOperationError,
+    takeControl,
+    runCommand,
+  } = ctx;
+
+  function queueReconnectInput(bytes: readonly number[]) {
+    if (!inputBlocked) return false;
+    const retained = resumeState.current;
+    if (
+      retained?.href === link.href &&
+      retained.cursor &&
+      active &&
+      visible &&
+      !identityMismatch &&
+      !readingText &&
+      AppState.currentState === "active"
+    ) {
+      if (retained.uncertain)
+        setOperationError(
+          "Key input may not have been delivered. Check the terminal before trying again.",
+        );
+      else retained.queue.push(Uint8Array.from(bytes));
+    }
+    return true;
+  }
+
+  /** Key bytes from the native terminal view: queue and send in order; the first key implicitly takes control and waits for ack. */
+  function sendKeys(base64: string) {
+    const connection = viewer.current;
+    if (!(keyboardInput || directTyping)) return;
+    const bytes = legacyControlKeys(Array.from(atob(base64), (char) => char.charCodeAt(0)));
+    if (queueReconnectInput(bytes) || !connection?.firstFrameReceived) return;
+    enqueueKeys(connection, bytes);
+  }
+
+  /** Bytes from the expandable key bar: enqueue only while actively viewing in foreground with first frame ready; drop immediately when disconnected, backgrounded, or failed. */
+  function sendPanelKeys(bytes: readonly number[]) {
+    const connection = viewer.current;
+    if (
+      queueReconnectInput(bytes) ||
+      !connection?.firstFrameReceived ||
+      AppState.currentState !== "active"
+    )
+      return;
+    enqueueKeys(connection, bytes);
+  }
+
+  function enqueueKeys(connection: Viewer, bytes: readonly number[]) {
+    if (
+      !bytes.length ||
+      connection.signal.aborted ||
+      !connection.firstFrameReceived ||
+      inputBlocked
+    )
+      return;
+    clipboard.current?.cancel();
+    const queued = [...(connection.keys ?? []), ...bytes];
+    // Per-request byte cap so holding down a key cannot buffer unboundedly.
+    connection.keys = queued.slice(0, MAX_TERMINAL_INPUT_BYTES);
+    setLost(undefined);
+    setOtherInput(undefined);
+    continueKeys(connection);
+  }
+
+  /** Flush queued keys in order if holding control, or take control first then flush; discard the queue on failure without auto-replay. */
+  function continueKeys(connection: Viewer) {
+    if (!connection.keys?.length || connection.pending) return;
+    if (connection.signal.aborted || !connection.firstFrameReceived || inputBlocked) {
+      delete connection.keys;
+      return;
+    }
+    if (writable(connection)) {
+      flushKeys(connection);
+      return;
+    }
+    void takeControl(false).then((taken) => {
+      if (taken) flushKeys(connection);
+      else abandonQueuedInput(connection);
+    });
+  }
+
+  function flushKeys(connection: Viewer) {
+    const keys = connection.keys;
+    if (!keys?.length || connection.pending || !writable(connection)) return;
+    if (connection.signal.aborted) {
+      delete connection.keys;
+      return;
+    }
+    const batch = keys.slice(0, MAX_TERMINAL_INPUT_BYTES);
+    connection.keys = keys.slice(batch.length);
+    void runCommand({ kind: "data", bytes: Uint8Array.from(batch) }, undefined, true);
+  }
+
+  return {
+    sendKeys,
+    sendPanelKeys,
+    continueKeys,
+    flushKeys,
+    enqueueKeys,
+    queueReconnectInput,
+    abandonQueuedInput,
+  };
+}
+
+export function abandonQueuedInput(connection: Viewer) {
+  delete connection.keys;
+  delete connection.resend;
+}

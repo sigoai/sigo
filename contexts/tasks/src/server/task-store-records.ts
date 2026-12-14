@@ -1,0 +1,226 @@
+import type { SqliteExecutor } from "@sigo/sqlite-store";
+import { uuidv7 } from "@sigo/workspaces/contract";
+import {
+  WorkspaceStoreError,
+  readActiveProject,
+  type WorkspaceMutationContext,
+  type WorkspaceQueryContext,
+  type WorkspaceSystemTxContext,
+} from "@sigo/workspaces/server";
+
+import {
+  TASK_COMPLETIONS_COLLECTION,
+  TASKS_COLLECTION,
+  canBeTaskOwner,
+  canRestoreTask,
+  formatTaskIdentifier,
+  taskRestoreDeadline,
+  type DeletedTaskConflictData,
+  type DeletedTaskInfo,
+  type TaskEventKind,
+  type TaskRow,
+} from "../contract.ts";
+import {
+  TASK_SELECT_COLUMNS,
+  parseStoredTaskRowFast,
+  readStoredTask,
+  toTaskRow,
+  type StoredTaskRow,
+} from "./task-store-schema.ts";
+
+// Stored Task reads, lifecycle emission, and parent/project validation (SIGO-652).
+
+export function recordTaskEvent(
+  tx: SqliteExecutor,
+  event: {
+    readonly taskId: string;
+    readonly kind: TaskEventKind;
+    readonly actorAccountId: string | null;
+    readonly actorName: string | null;
+    readonly fromValue: string | null;
+    readonly toValue: string | null;
+    readonly previousOwnerName?: string | null | undefined;
+    readonly nextOwnerName?: string | null | undefined;
+    readonly note: string | null;
+    readonly createdAt: number;
+  },
+): string {
+  const id = uuidv7(event.createdAt);
+  tx.run(
+    `INSERT INTO task_events (
+       id, task_id, kind, actor_account_id, actor_name,
+       from_value, to_value, previous_owner_name, next_owner_name, note, created_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    id,
+    event.taskId,
+    event.kind,
+    event.actorAccountId,
+    event.actorName,
+    event.fromValue,
+    event.toValue,
+    event.previousOwnerName ?? null,
+    event.nextOwnerName ?? null,
+    event.note,
+    event.createdAt,
+  );
+  return id;
+}
+
+export function emitTaskCompletion(
+  ctx: WorkspaceMutationContext,
+  id: string,
+  taskId: string,
+): void {
+  ctx.emitChange({
+    collection: TASK_COMPLETIONS_COLLECTION,
+    op: "upsert",
+    entityId: id,
+    payload: {
+      id,
+      taskId,
+      actorAccountId: ctx.actorAccountId,
+      actorName: ctx.actorName,
+      createdAt: ctx.now,
+    },
+  });
+}
+
+export function readTaskRoot(
+  tx: SqliteExecutor,
+  task: StoredTaskRow,
+  childId?: string,
+): StoredTaskRow | null {
+  const visited = new Set(childId === undefined ? [] : [childId]);
+  let current: StoredTaskRow | null = task;
+  while (current) {
+    if (visited.has(current.id)) {
+      if (childId !== undefined) {
+        throw new WorkspaceStoreError("INVALID_MUTATION", "Task parent would create a cycle.");
+      }
+      return null;
+    }
+    if (current.parent_task_id === null) return current;
+    visited.add(current.id);
+    current = readStoredTask(tx, current.parent_task_id);
+  }
+  return null;
+}
+
+export function projectForTask(tx: SqliteExecutor, task: StoredTaskRow): string | null {
+  return readTaskRoot(tx, task)?.project_id ?? null;
+}
+
+export function assertActiveProject(
+  tx: SqliteExecutor,
+  projectId: string | null | undefined,
+): void {
+  if (projectId && !readActiveProject(tx, projectId)) {
+    throw new WorkspaceStoreError(
+      "INVALID_MUTATION",
+      "Choose an active Project in this Workspace.",
+    );
+  }
+}
+
+export function projectFromParent(
+  tx: SqliteExecutor,
+  taskId: string,
+  parentId: string,
+  assignedProjectId: string | null | undefined,
+): string | null {
+  if (assignedProjectId !== undefined) {
+    throw new WorkspaceStoreError("INVALID_MUTATION", "A sub-task follows its parent's Project.");
+  }
+  const parent = readStoredTask(tx, parentId);
+  if (!parent || parent.deleted_at !== null) {
+    throw new WorkspaceStoreError(
+      "INVALID_MUTATION",
+      "Choose an active parent Task in this Workspace.",
+    );
+  }
+  const root = readTaskRoot(tx, parent, taskId);
+  if (!root) throw new WorkspaceStoreError("INVALID_MUTATION", "Parent Task has no root.");
+  return root.project_id;
+}
+
+export function emitTask(ctx: Pick<WorkspaceSystemTxContext, "emitChange">, task: TaskRow): void {
+  ctx.emitChange({ collection: TASKS_COLLECTION, op: "upsert", entityId: task.id, payload: task });
+}
+
+export function emitTaskDescendants(
+  ctx: Pick<WorkspaceSystemTxContext, "tx" | "emitChange" | "workspaceKey">,
+  parentId: string,
+  projectId: string | null,
+): void {
+  const descendants = ctx.tx.all(
+    `WITH RECURSIVE descendants(id) AS (
+       SELECT id FROM tasks WHERE parent_task_id = ?
+       UNION
+       SELECT t.id FROM tasks t JOIN descendants d ON t.parent_task_id = d.id
+     )
+     SELECT ${TASK_SELECT_COLUMNS} FROM tasks
+     WHERE id IN (SELECT id FROM descendants) AND id != ? AND deleted_at IS NULL
+     ORDER BY number`,
+    parentId,
+    parentId,
+  );
+  for (const row of descendants) {
+    emitTask(ctx, toTaskRow(parseStoredTaskRowFast(row), ctx.workspaceKey, projectId));
+  }
+}
+
+export function assertValidOwner(ctx: WorkspaceMutationContext, ownerId: string | null): void {
+  if (ownerId === null) return;
+  const member = ctx.getMember(ownerId);
+  if (!member || !canBeTaskOwner(member.role)) {
+    throw new WorkspaceStoreError(
+      "INVALID_MUTATION",
+      "Task owner must be a Workspace Owner or Member.",
+    );
+  }
+}
+
+export function buildDeletedTaskConflictError(
+  row: StoredTaskRow,
+  workspaceKey: string,
+): WorkspaceStoreError {
+  const identifier = formatTaskIdentifier(workspaceKey, row.number);
+  const deletedBy = row.deleted_by ?? "";
+  const deletedByName = row.deleted_by_name ?? (deletedBy || "someone");
+  const deletedAt = row.deleted_at ?? row.updated_at;
+  const data: DeletedTaskConflictData = {
+    reason: "task_deleted",
+    taskId: row.id,
+    identifier,
+    deletedBy,
+    deletedByName,
+    deletedAt,
+  };
+  return new WorkspaceStoreError("CONFLICT", `${identifier} was deleted by ${deletedByName}`, data);
+}
+
+export function buildDeletedTaskInfo(
+  row: StoredTaskRow,
+  ctx: Pick<WorkspaceQueryContext, "workspaceKey" | "actorAccountId" | "actorRole" | "now">,
+): DeletedTaskInfo {
+  const deletedAt = row.deleted_at ?? row.updated_at;
+  const deletedBy = row.deleted_by ?? "";
+  const deletedByName = row.deleted_by_name ?? (deletedBy || "Former member");
+  return {
+    taskId: row.id,
+    number: row.number,
+    identifier: formatTaskIdentifier(ctx.workspaceKey, row.number),
+    title: row.title,
+    deletedBy,
+    deletedByName,
+    deletedAt,
+    restoreDeadline: taskRestoreDeadline(deletedAt),
+    canRestore: canRestoreTask({
+      actorAccountId: ctx.actorAccountId,
+      actorRole: ctx.actorRole,
+      deletedBy: row.deleted_by,
+      deletedAt,
+      now: ctx.now,
+    }),
+  };
+}

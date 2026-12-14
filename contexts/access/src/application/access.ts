@@ -3,7 +3,6 @@ import type { DatabaseSync } from "node:sqlite";
 import type {
   AccessPolicy,
   ApprovalStatus,
-  DeviceLabel,
   DeviceProof,
   GrantRedemption,
   GrantRejection,
@@ -22,70 +21,38 @@ import { grantKeyId, verifyBootstrapGrant } from "../domain/bootstrap-grant.ts";
 import { identifyDevice } from "../domain/device-proof.ts";
 import { opensCommitment, verificationCode } from "../domain/verification-code.ts";
 import type { RevocationCascade } from "../infrastructure/access-database.ts";
-import { AccessStore, type GrantLink, type StoredDevice } from "../infrastructure/access-store.ts";
+import { AccessStore, type GrantLink } from "../infrastructure/access-store.ts";
 import { ServiceDiscovery, ServiceUnavailable } from "../infrastructure/service-discovery.ts";
+import {
+  DeviceTrustRevoked,
+  isSessionPurpose,
+  type AccessOptions,
+  type GrantOutcome,
+  type LinkedAccount,
+  type LocalApprovalMatch,
+  type LocalDeviceMatch,
+  type SessionPurpose,
+} from "./access-types.ts";
 import { Challenges } from "./challenges.ts";
 import { matchDevicePrefix } from "./device-prefix.ts";
+import { runOwnerDeviceCommand } from "./owner-device-commands.ts";
 
 export { MIN_DEVICE_PREFIX } from "./device-prefix.ts";
+export {
+  DeviceTrustRevoked,
+  isSessionPurpose,
+  type AccessOptions,
+  type GrantOutcome,
+  type LinkedAccount,
+  type LocalApprovalMatch,
+  type LocalDeviceMatch,
+  type NewDevice,
+} from "./access-types.ts";
 
-type SessionPurpose = Exclude<ProofPurpose, "grant" | "connect" | "ticket">;
 type DeviceAdminPurpose = Extract<
   ProofPurpose,
   "devices" | "confirm" | "revoke" | "policy" | "approve" | "deny"
 >;
-
-export function isSessionPurpose(purpose: ProofPurpose): purpose is SessionPurpose {
-  return purpose !== "grant" && purpose !== "connect" && purpose !== "ticket";
-}
-
-/** Service and Account currently linked by this Environment (written by `sigo login`); undefined when unlinked or unlinked later. */
-export interface LinkedAccount {
-  service: string;
-  accountId: string;
-}
-
-/** "New device connected": a device became trusted for the first time via an Account-issued grant. */
-export interface NewDevice {
-  id: string;
-  label: DeviceLabel | undefined;
-}
-
-export interface AccessOptions {
-  environmentId: string;
-  /** Discovery of the linked Service, shared with the Relay connector so one read serves both JWKS and the Relay origin. */
-  serviceDiscovery?: ServiceDiscovery;
-  /** Environment public key (raw P-256 base64url, the same key registered with the Relay and pinned by devices), used to derive verification codes. */
-  environmentKey: string;
-  /** Read on every redemption so grants are rejected immediately once the Account is unlinked. */
-  linkedAccount: () => LinkedAccount | undefined;
-  readLinkStatus: (
-    link: LinkedAccount,
-    signal?: AbortSignal,
-  ) => Promise<{ linked: boolean; active?: boolean; generation?: string } | undefined>;
-  /** Called after a new device joins via Account for the first time (transaction committed), so the Environment notifies locally. */
-  onNewDevice?: (device: NewDevice) => void;
-  /** Called after a scanning device redeems an AddDeviceTicket (transaction committed), so desktop shows "Connected". */
-  onTicketRedeemed?: () => void;
-  /** Called after a new device submits an approval request under "New devices require approval" (transaction committed), so the Environment displays the verification code locally. */
-  onApprovalRequest?: (request: PendingApproval) => void;
-  /** Called after a device is revoked (transaction committed and push registrations cascade-deleted), so push syncs the gateway registration. */
-  onDeviceRevoked?: (deviceId: string) => void;
-}
-
-/** Outcome of redeeming a grant: either trusted immediately with a session, or pending approval (token is unusable until approved). */
-export type GrantOutcome =
-  | { session: string }
-  | { pending: { session: string; expiresAt: number } };
-
-/** Result of looking up an approval request locally by ID prefix. */
-export type LocalApprovalMatch = { request: PendingApproval } | "not_found" | "ambiguous";
-
-/** Result of looking up a device locally (as the owner holding the state directory) by device ID prefix. */
-export type LocalDeviceMatch = { device: StoredDevice } | "not_found" | "ambiguous";
-
-/** An active connection ended because its device trust was removed. */
-export class DeviceTrustRevoked extends Error {}
 
 export class Access {
   readonly #store: AccessStore;
@@ -407,27 +374,7 @@ export class Access {
   }
 
   runOwnerDeviceCommand(command: OwnerDeviceCommand): OwnerDeviceResult {
-    switch (command.action) {
-      case "list":
-        return { kind: "devices", state: this.ownerDevices() };
-      case "policy":
-        this.setLocalPolicy(command.policy);
-        return { kind: "applied", policy: command.policy };
-      case "approve":
-        return this.#ownerDeviceResult(this.approveLocal(command.deviceId, command.approval));
-      case "confirm":
-        return this.#ownerDeviceResult(this.confirmLocalDevice(command.deviceId));
-      case "deny":
-        return this.#ownerDeviceResult(this.denyLocal(command.deviceId));
-      case "restore":
-        return this.#ownerDeviceResult(this.restoreLocalDevice(command.deviceId));
-      case "revoke":
-        return this.#ownerDeviceResult(this.revokeKnownLocalDevice(command.deviceId));
-    }
-  }
-
-  #ownerDeviceResult(applied: boolean): OwnerDeviceResult {
-    return applied ? { kind: "applied", policy: this.policy() } : { kind: "missing" };
+    return runOwnerDeviceCommand(this, command);
   }
 
   /** Local owner actions target an existing device. */
