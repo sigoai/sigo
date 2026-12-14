@@ -176,6 +176,10 @@ jobs:
           --budget-p50 5 --baseline auto
       - name: Run bidirectional Rust <-> TS Secure channel differential fuzzing
         run: node --conditions=@sigo/source tooling/check/channel-interop.mjs
+      - name: Run sigo-service-client contract tests against local Workers
+        run: |
+          pnpm exec turbo run build --filter=@sigo/server --filter=@sigo/relay-worker
+          cargo test --locked -p sigo-service-client --test worker_contract -- --ignored
   test:
     needs: plan
     if: contains(fromJSON(needs.plan.outputs.jobs), 'test')

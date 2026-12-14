@@ -5,7 +5,7 @@ use serde::Serialize;
 use crate::codes::{ErrorCode, ExitCode};
 use crate::completion_scripts::{self, CompletionShell};
 use crate::output::{CliError, OutputWriter};
-use crate::{status, version};
+use crate::{account, status, version};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -582,25 +582,36 @@ pub fn preprocess_args(raw: &[String]) -> (bool, Vec<String>) {
     let mut normalized: Vec<String> = Vec::with_capacity(raw.len() + 2);
     normalized.push("sigo".to_owned());
 
-    let mut filtered: Vec<&str> = before_sep
+    let mut filtered: Vec<String> = before_sep
         .iter()
         .filter(|arg| arg.as_str() != "--json")
-        .map(String::as_str)
+        .cloned()
         .collect();
 
     if filtered.is_empty() {
-        filtered.push("overview");
+        filtered.push("overview".to_owned());
     } else if filtered[0] == "help" {
-        filtered[0] = "--help";
+        filtered[0] = "--help".to_owned();
     } else if filtered[0] == "device" || filtered[0] == "devices" {
-        filtered[0] = "device";
+        filtered[0] = "device".to_owned();
         if filtered.len() == 1 {
-            filtered.push("list");
+            filtered.push("list".to_owned());
+        }
+    } else if filtered[0] == "login"
+        || (filtered[0] == "computer" && filtered.get(1).map(String::as_str) == Some("link"))
+    {
+        for idx in 1..filtered.len() {
+            let flag = filtered[idx].as_str();
+            let next = filtered.get(idx + 1).map(String::as_str);
+            if flag == "--token=" || (flag == "--token" && next.is_none_or(|n| n.starts_with('-')))
+            {
+                filtered[idx] = "--token-stdin".to_owned();
+            }
         }
     }
 
     for arg in filtered {
-        normalized.push(arg.to_owned());
+        normalized.push(arg);
     }
     for arg in after_sep {
         normalized.push(arg.clone());
@@ -628,6 +639,21 @@ pub fn dispatch(args: &[String], output: &mut OutputWriter<'_>) -> ExitCode {
     };
 
     match parsed.command.unwrap_or(Command::Overview) {
+        Command::Login {
+            token,
+            token_stdin,
+            no_browser,
+        } => account::run_login(token, token_stdin, no_browser, output),
+        Command::Whoami => account::run_whoami(output),
+        Command::Logout => account::run_logout(output),
+        Command::Computer {
+            command:
+                ComputerCommand::Link {
+                    token,
+                    token_stdin,
+                    device_code,
+                },
+        } => account::run_computer_link(token, token_stdin, device_code, output),
         Command::Version => {
             version::run(output);
             ExitCode::Success
@@ -636,10 +662,7 @@ pub fn dispatch(args: &[String], output: &mut OutputWriter<'_>) -> ExitCode {
             completion_scripts::run(shell, output);
             ExitCode::Success
         }
-        Command::Status => {
-            status::run_status(output);
-            ExitCode::Success
-        }
+        Command::Status => status::run_status(output),
         Command::Overview => {
             status::run_overview(output);
             ExitCode::Success
