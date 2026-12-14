@@ -7,6 +7,8 @@ date: 2026-12-06
 
 # 0077 Workspace Documents screen: Document tree, block editor, margin comments, revisions, and Bot Suggestions
 
+> Revised by [ADR-0069](../../adr/0069-documents-architecture.md): editing is live with carets and presence, the conflict dialog is withdrawn, the block set grows, comments survive deleted text as `Original text removed`, and Suggestions are applied per change. Update this decision and the board before building each stage.
+
 > 2026-12-06, owner-approved defaults for the `Documents` tab of a Workspace. Builds on [ADR-0034](../../adr/0034-board-docs-and-designs.md) and fills in the `Documents` card that [0076](./0076-workspace-top-bar-tasks-documents-designs.md) left as a placeholder. Drawn in the `DeskWorkspaceDocuments` board.
 
 ## Background

@@ -125,6 +125,8 @@ The Task table stores Project references on roots. Task snapshots and mutation d
 
 ## Document storage
 
+> Target layout: [ADR-0069](../adr/0069-documents-architecture.md) (`Storage and domain model`) replaces this section stage by stage: `documents` gains `short_id`, `sort_key`, `icon`, editor and soft-delete fields and loses `markdown` to `document_contents`; new `document_search` (FTS5), `document_events`, `document_threads`, `document_comments`, `document_suggestions`, `document_suggestion_changes`, `document_reads`, `document_backlinks`; `collab_revisions` stores Tiptap JSON; `ws_rooms.generation`; `collab_attachment_refs`; IndexedDB `document_offline_reasons` and `document_search_index`. Record each entry here when its stage ships.
+
 The WorkspaceStore `documents` table holds the Document UUID, title, optional parent Document, derived Markdown snapshot, and creation and update timestamps. The live body stays in its CollabRoom. The CLI opens a detached edit with a transient encoded Yjs base, writes only the editable Markdown to an owner-only temporary editor file, and removes the file when the editor finishes. A room-local key in `collab_meta` authenticates each editor base for its Workspace, room, and Account across room restarts. The key is erased with the room. The Service does not persist a separate detached draft. Accepted block changes share the existing CollabRoom update log and revision lifecycle.
 
 ## `workspace-replica.sqlite`
