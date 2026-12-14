@@ -73,9 +73,20 @@ export interface AppliedMigration {
   readonly name: string;
 }
 
+/** Progress snapshot emitted when store migrations exceed the reporting threshold (ADR-0067). */
+export interface MigrationProgressEvent {
+  readonly namespace: string;
+  readonly version: number;
+  readonly name: string;
+  readonly elapsedMs: number;
+  readonly completed: number;
+  readonly total: number;
+}
+
 /** Summary returned by `runNamespaceMigrations`. */
 export interface MigrationReport {
   readonly applied: readonly AppliedMigration[];
+  readonly durationMs: number;
 }
 
 /** Schema object entry discovered in `sqlite_master`. */
@@ -86,10 +97,14 @@ export interface SchemaObject {
 
 /** Options controlling migration execution and startup prefix verification. */
 export interface RunNamespaceMigrationsOptions {
-  /** Clock used for `schema_migrations.applied_at` (defaults to `Date.now`). */
+  /** Clock used for `schema_migrations.applied_at` and duration measurement (defaults to `Date.now`). */
   readonly now?: () => number;
   /** Skip checking pre-existing objects outside registered namespaces (default false). */
   readonly allowUnregisteredObjects?: boolean;
+  /** Threshold in milliseconds above which `onProgress` is invoked (default 2000 ms per ADR-0067). */
+  readonly progressThresholdMs?: number;
+  /** Optional progress callback fired whenever elapsed migration time exceeds `progressThresholdMs`. */
+  readonly onProgress?: (event: MigrationProgressEvent) => void;
 }
 
 /** Base error for invalid migration definitions, version gaps, or duplicate namespaces. */

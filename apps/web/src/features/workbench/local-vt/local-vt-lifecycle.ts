@@ -156,6 +156,8 @@ export function reportStreamReady(input: ReadyInput): void {
     ports.viewer.painted = true;
     ports.setStatus("viewing");
     input.attention().claim("passive");
+    // Terminal stream is already live over the Secure channel; wake any sleeping Environment projection backoff so remote panes unpause immediately (SIGO-770).
+    if (ports.remote) ports.onDrop();
   }
   ports.remote?.policy.screenReady(input.address, true);
   ports.peek?.onReady();

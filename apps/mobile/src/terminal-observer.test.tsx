@@ -285,6 +285,64 @@ describe("TerminalObserver 断线保帧", () => {
     }
   });
 
+  it("flushes buffered outage keys after a full-restart snapshot when guarded take succeeds", async () => {
+    const first = new TerminalStream();
+    const second = new TerminalStream();
+    vi.mocked(openTerminalChannel)
+      .mockImplementationOnce(openWith(() => first.events()))
+      .mockImplementationOnce(openWith(() => second.events()));
+    channel.take.mockResolvedValueOnce({ owner: "self", epoch: 5, viewers: [] });
+    const renderer = createRoot({ textComponentTypes: ["Text"] });
+    const env = environment();
+    const render = (reconnectToken: number) =>
+      act(() =>
+        renderer.render(
+          <Harness
+            environment={env}
+            onAccessRequired={vi.fn()}
+            reconnectToken={reconnectToken}
+            keyboardInput
+          />,
+        ),
+      );
+    try {
+      render(0);
+      await openTerminal(renderer);
+      layoutTerminal(renderer);
+      act(() => {
+        first.push({ kind: "resume_started", id: "d1:s1:41:7", offset: 0, snapshot: true });
+        first.push(controlEvent("none"));
+        first.push(resizeEvent);
+        first.push(dataEvent);
+      });
+      await flush();
+
+      render(1);
+      await flush();
+      const terminal = byTestID(renderer, "native-terminal");
+      act(() => {
+        terminal.props.onInput({ nativeEvent: { data: btoa("x") } });
+        terminal.props.onInput({ nativeEvent: { data: btoa("y") } });
+      });
+      expect(channel.input).not.toHaveBeenCalled();
+
+      act(() => {
+        second.push({ kind: "resume_started", id: "d2:s2:41:7", offset: 0, snapshot: true });
+        second.push(controlEvent("none"));
+        second.push(resizeEvent);
+        second.push(dataEvent);
+      });
+      await flush();
+      expect(channel.take).toHaveBeenCalledWith({ cols: 20, rows: 8 }, true);
+      expect(channel.input).toHaveBeenCalledWith(5, Uint8Array.of(120, 121));
+      expect(writeTerminal).toHaveBeenLastCalledWith(btoa("\x1bchello"));
+    } finally {
+      first.end();
+      second.end();
+      act(() => renderer.unmount());
+    }
+  });
+
   it("keeps the last frame quiet for three seconds, then shows one reconnect status and a delayed Retry", async () => {
     const stream = new TerminalStream();
     vi.mocked(openTerminalChannel).mockImplementation(openWith(() => stream.events()));

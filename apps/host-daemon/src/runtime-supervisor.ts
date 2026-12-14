@@ -11,6 +11,7 @@ import type { ApiRequest, ApiResponse } from "./http-io.ts";
 import type { RelaySupervisor } from "./relay-supervisor.ts";
 import { createRuntimeForwarding } from "./runtime-forwarding.ts";
 import { createRuntimeDemandControl } from "./runtime-supervisor-demand.ts";
+import { drainRuntimeWorker } from "./runtime-supervisor-drain.ts";
 import type { RuntimeSupervisorState } from "./runtime-supervisor-state.ts";
 import { createRuntimeWorkerPool } from "./runtime-supervisor-worker-pool.ts";
 import { rollForwardWorkers, type RuntimeWorkerHandle } from "./runtime-upgrade.ts";
@@ -18,6 +19,7 @@ import { createRuntimeWakeScheduler } from "./runtime-wake-scheduler.ts";
 import {
   runtimePreviewReplySchema,
   runtimeSnapshotReplySchema,
+  type RuntimeDrainResult,
 } from "./runtime-worker-contract.ts";
 import type { StreamsSupervisor } from "./streams-supervisor.ts";
 import { prepareWorker } from "./worker-process.ts";
@@ -62,6 +64,7 @@ export interface RuntimeSupervisor {
   ): Promise<void>;
   start(): Promise<void>;
   upgrade(): Promise<void>;
+  drain(timeoutMs?: number): Promise<RuntimeDrainResult>;
   stop(): Promise<void>;
 }
 
@@ -388,6 +391,18 @@ export function createRuntimeSupervisor(
       }
     },
     upgrade,
+    async drain(timeoutMs) {
+      let result: RuntimeDrainResult = {
+        drained: true,
+        timedOut: false,
+        interruptedTurns: 0,
+        uncertainActionCount: 0,
+      };
+      await enqueue(async () => {
+        result = await drainRuntimeWorker(state, timeoutMs);
+      });
+      return result;
+    },
     async stop() {
       shutdown.abort();
       clearInterval(watch);

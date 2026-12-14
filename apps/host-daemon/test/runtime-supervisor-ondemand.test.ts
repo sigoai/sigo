@@ -42,6 +42,13 @@ interface MockRuntimeWorker {
     probeCount: number;
   }>;
   quiesceDelayMs: number;
+  drainRequests: number[];
+  drainReply?: {
+    drained: boolean;
+    timedOut: boolean;
+    interruptedTurns: number;
+    uncertainActionCount: number;
+  };
   onIdleCheck?: () => Promise<"normal" | "busy" | "drop_after_refuse">;
   emitState(): void;
   crash(reason?: string): void;
@@ -76,6 +83,7 @@ function createWorkerHarness(options?: {
       nextWakeAt: null,
       exhausted: [],
       quiesceDelayMs: 0,
+      drainRequests: [],
       emitState() {
         start.onMessage({
           type: "state",
@@ -95,6 +103,21 @@ function createWorkerHarness(options?: {
 
     const server = await listenPrivateWorkerSocket(socketPath, (req, res) => {
       void (async () => {
+        if (req.url === "/drain") {
+          const body = (await readJson(req)) as { timeoutMs: number };
+          record.drainRequests.push(body.timeoutMs);
+          record.accepting = false;
+          return send(
+            res,
+            200,
+            record.drainReply ?? {
+              drained: true,
+              timedOut: false,
+              interruptedTurns: 0,
+              uncertainActionCount: 0,
+            },
+          );
+        }
         if (req.url === "/idle-check") {
           const mode = (await record.onIdleCheck?.()) ?? "normal";
           if (mode === "drop_after_refuse") {
@@ -582,6 +605,59 @@ describe("RuntimeSupervisor on-demand wake and idle exit", () => {
         .toEqual([{ subscriptionKey: "cli:codex", resetsAt }]);
       expect(supervisor.exhausted("cli:codex")?.resetsAt).toBe(resetsAt);
       expect(supervisor.nextWakeAt()).toBe(resetsAt);
+    } finally {
+      await supervisor.stop();
+    }
+  });
+
+  test("drain returns immediately when idle and sends bounded /drain to an active Runtime before stopping", async () => {
+    const stateDirectory = join(root, "state-drain");
+    const logs: string[] = [];
+    const harness = createWorkerHarness();
+    const peers = createNoopPeers();
+
+    const supervisor = createRuntimeSupervisor(
+      {
+        executable: "/bin/sigo-v1",
+        idleTimeoutMs: 5_000,
+        spawnWorker: harness.spawnWorker,
+      },
+      { stateDirectory, environmentId: "env-1" },
+      (msg) => logs.push(msg),
+      peers.streams,
+      peers.access,
+      peers.relay,
+    );
+
+    try {
+      await supervisor.start();
+      // Idle Runtime: zero-cost immediate drain without spawning a worker.
+      await expect(supervisor.drain(250)).resolves.toEqual({
+        drained: true,
+        timedOut: false,
+        interruptedTurns: 0,
+        uncertainActionCount: 0,
+      });
+      expect(harness.workers).toHaveLength(0);
+
+      // Wake Runtime and simulate an active turn that hits the drain deadline.
+      await supervisor.publishSnapshots();
+      const active = harness.workers[0]!;
+      active.drainReply = {
+        drained: false,
+        timedOut: true,
+        interruptedTurns: 1,
+        uncertainActionCount: 1,
+      };
+      const result = await supervisor.drain(300);
+      expect(result).toEqual({
+        drained: false,
+        timedOut: true,
+        interruptedTurns: 1,
+        uncertainActionCount: 1,
+      });
+      expect(active.drainRequests).toEqual([300]);
+      expect(active.signal.aborted).toBe(true);
     } finally {
       await supervisor.stop();
     }

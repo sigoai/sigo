@@ -11,6 +11,7 @@ import {
   type RuntimeSession,
   type RuntimeTerminalSpec,
 } from "./workbench-terminal-runtime.ts";
+import { initialSessionView } from "./workbench-terminal-session.ts";
 
 // ADR-0049 decision 1: the runtime owns terminal mounts from layout topology alone, with no React or DOM.
 
@@ -287,5 +288,16 @@ describe("WorkbenchTerminalRuntime", () => {
     scope.setTopology(workbench().slice(0, 1), () => "live");
     scope.select({ space: "space-0", tab: "tab-0-1", hidden: false });
     expect(pushed).toEqual([]);
+  });
+
+  test("recovering sessions start recovery-gated from render 0 (SIGO-770)", () => {
+    expect(initialSessionView(false)).toMatchObject({
+      status: "connecting",
+      recoveryGated: false,
+    });
+    expect(initialSessionView(true)).toMatchObject({
+      status: "connecting",
+      recoveryGated: true,
+    });
   });
 });

@@ -20,11 +20,14 @@ export { ServiceDiscovery, ServiceUnavailable } from "./infrastructure/service-d
 export {
   issueLocalOwnerToken,
   LOCAL_CREDENTIAL_FILE,
+  LOCAL_OWNER_KEY_FILE,
   LOCAL_TOKEN_TTL_MS,
   LocalOwnerAuth,
+  loadOrCreateLocalOwnerSecret,
   localOwnerCookieName,
   localWorkbenchUrl,
   readLocalCredential,
+  rotateLocalOwnerSecret,
   type LocalCredential,
 } from "./infrastructure/local-owner.ts";
 export { AccessSessionView } from "./infrastructure/session-view.ts";

@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { isAbsolute } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { LOCAL_TOKEN_TTL_MS } from "@sigo/access/server";
+import { loadOrCreateLocalOwnerSecret, LOCAL_TOKEN_TTL_MS } from "@sigo/access/server";
 import { describeHostDaemonHolder, type CoreReport } from "@sigo/environment/contract";
 import { startHostDaemon } from "@sigo/host-daemon/daemon";
 import {
@@ -16,6 +16,7 @@ import { z } from "zod";
 import cli from "../package.json" with { type: "json" };
 import type { CliContext } from "./context.ts";
 import { CliFailure } from "./output.ts";
+import { spawnDetachedRuntimeUpdate } from "./runtime-cutover.ts";
 import { selectedRuntime } from "./runtime-store.ts";
 import { updateLocalRuntime } from "./update-command.ts";
 
@@ -105,6 +106,14 @@ export async function foreground(context: CliContext): Promise<void> {
   const runtimeIdleMs = idle ? Number(idle) : undefined;
   if (runtimeIdleMs !== undefined && !(Number.isInteger(runtimeIdleMs) && runtimeIdleMs > 0))
     throw new CliFailure("usage", "Invalid SIGO_RUNTIME_IDLE_MS. Use a positive integer.", next);
+  const drainEnv = process.env.SIGO_UPGRADE_DRAIN_MS;
+  const upgradeDrainMs = drainEnv !== undefined && drainEnv !== "" ? Number(drainEnv) : 5_000;
+  if (!Number.isInteger(upgradeDrainMs) || upgradeDrainMs < 0)
+    throw new CliFailure(
+      "usage",
+      "Invalid SIGO_UPGRADE_DRAIN_MS. Use a non-negative integer.",
+      next,
+    );
 
   const managed = process.env.SIGO_DAEMON_MANAGED === "1";
   const version = runtime.release?.version ?? cli.version;
@@ -131,8 +140,17 @@ export async function foreground(context: CliContext): Promise<void> {
       }),
       appVersion: version,
       allowRemoteWrites: (process.env.SIGO_ALLOW_REMOTE_WRITES ?? "1") === "1",
-      ...(runtime.release?.key && { updateRuntime: () => updateLocalRuntime(context) }),
+      ...(runtime.release?.key && {
+        updateRuntime: () => {
+          if (managed && runtime.compiledExecutable) {
+            spawnDetachedRuntimeUpdate(runtime.compiledExecutable);
+            return Promise.resolve();
+          }
+          return updateLocalRuntime(context);
+        },
+      }),
       stateDirectory,
+      localSecret: loadOrCreateLocalOwnerSecret(stateDirectory),
       chatBridgeCommand: runtime.chatCommand,
       ...(runtime.openBotStore && { openBotStore: runtime.openBotStore }),
       ...(workbench && { webAssets: workbench.directory }),
@@ -184,7 +202,7 @@ export async function foreground(context: CliContext): Promise<void> {
       await Promise.race([stopping, reportReady().then(() => stopping)]);
     } finally {
       process.off("SIGHUP", upgrade);
-      await hostDaemon.stop();
+      await hostDaemon.stop({ drainMs: upgradeDrainMs });
     }
   } finally {
     process.off("SIGTERM", requestStop);

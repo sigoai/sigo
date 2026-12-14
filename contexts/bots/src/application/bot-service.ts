@@ -20,7 +20,12 @@ import type { BotService } from "./bot-service-interface.ts";
 import { createBotMigration } from "./bot-service-migration.ts";
 import { createServiceOperations, type ServiceOperations } from "./bot-service-ops.ts";
 import { createReadiness } from "./bot-service-readiness.ts";
-import { drainEngineOutbox, reconcileInterruptedTurns } from "./bot-service-reconcile.ts";
+import {
+  drainBotServiceForUpgrade,
+  drainEngineOutbox,
+  reconcileInterruptedTurns,
+  type BotUpgradeDrainResult,
+} from "./bot-service-reconcile.ts";
 import { createSendOperations } from "./bot-service-send.ts";
 import { createBotServiceState, emitEvent, nextRevision } from "./bot-service-state.ts";
 import { executeSystemTurn } from "./bot-service-system-turn.ts";
@@ -33,6 +38,7 @@ import { createTurnSubmissions } from "./bot-turn-submissions.ts";
 
 export { BotModelNotReadyError, BotServiceError, type BotServiceErrorCode };
 export type { BotService } from "./bot-service-interface.ts";
+export type { BotUpgradeDrainResult };
 export type {
   BotServiceOptions,
   ExecuteSystemTurnRequest,
@@ -300,6 +306,8 @@ export function createBotService(options: BotServiceOptions): BotService {
     importBotCoreData: (data, input) => migration.importBotCoreData(data, input),
     finalizeImportedBot: (botId) => migration.finalizeImportedBot(botId),
     waitForTurnIdle: (botId) => ops.waitForTurnIdle(botId),
+    drainForUpgrade: (timeoutMs) =>
+      drainBotServiceForUpgrade(reconcileDeps, () => ops.waitForTurnIdle(), timeoutMs),
     close: () => ops.close(),
   };
 }

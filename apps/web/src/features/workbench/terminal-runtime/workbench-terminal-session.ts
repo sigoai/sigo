@@ -89,6 +89,11 @@ export const INITIAL_SESSION_VIEW: TerminalSessionView = {
   recoveryGated: false,
 };
 
+/** Keep recovering sessions gated from render 0 so async pipeline startup never flashes an ungated screen. */
+export function initialSessionView(recovery = false): TerminalSessionView {
+  return recovery ? { ...INITIAL_SESSION_VIEW, recoveryGated: true } : INITIAL_SESSION_VIEW;
+}
+
 /** A value or an updater of the previous value (the shape of React `SetStateAction`, kept React-free). */
 export type Update<T> = T | ((previous: T) => T);
 
@@ -119,7 +124,7 @@ export class WorkbenchTerminalSession implements RuntimeSession {
     this.#stores = stores;
     this.host = document.createElement("div");
     this.host.className = "terminal-canvas-host";
-    this.state = createStore<TerminalSessionView>(() => INITIAL_SESSION_VIEW);
+    this.state = createStore<TerminalSessionView>(() => initialSessionView(spec.recovery));
     // The terminal moved from Peek into the layout: release the Peek's observer before this mount opens.
     const { reference } = spec;
     stores.attachments.peekObservers.get(
@@ -189,7 +194,7 @@ export class WorkbenchTerminalSession implements RuntimeSession {
     this.#attempt += 1;
     this.session.current?.dispose();
     this.session.current = null;
-    this.state.setState({ status: "connecting" });
+    this.state.setState({ status: "connecting", recoveryGated: true });
     this.#start();
     this.#bind();
   }

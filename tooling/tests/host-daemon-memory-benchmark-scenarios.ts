@@ -15,7 +15,8 @@ import {
 } from "../bench/host-daemon-memory-metrics.ts";
 import { captureScreen, type startCore } from "./core-fixture.ts";
 import {
-  environmentRequest,
+  createDevice,
+  openTestChannel,
   type TestEnvironmentChannel,
   type TestDevice,
 } from "./environment-client.ts";
@@ -241,12 +242,11 @@ export async function runWorkspaceOutboxScenario(params: {
   const peak = await peakMonitor.stop();
   const afterDrain = await sampleProcessTreeMemory(daemonPid);
 
-  // `site.service.restart()` also restarts the local Relay worker; wait until Relay serves a challenge again.
+  // `site.service.restart()` also restarts the local Relay worker; wait until Relay routes a Secure channel again.
   await expect(async () => {
-    const reply = await environmentRequest(environment.target, "/api/challenge", {
-      purpose: "connect",
-    });
-    expect(reply.status).toBe(200);
+    const probeDevice = await createDevice();
+    const { session } = await openTestChannel(environment.target, probeDevice);
+    session.close();
   }).toPass({ timeout: 25_000 });
 
   return {
@@ -557,7 +557,10 @@ async function measureSingleRealClientRestart(params: {
           const gated = visible
             ? await outputRegion.getAttribute("data-recovery-gated").catch(() => "true")
             : "true";
-          if (visible && gated !== "true") {
+          const paneScope = visible
+            ? await outputRegion.getAttribute("data-pane-scope").catch(() => "paused")
+            : "paused";
+          if (visible && gated !== "true" && paneScope !== "paused") {
             const keysBeforeInput = (await core.probe()).keys;
             await outputRegion.click({ timeout: 2_000 }).catch(() => undefined);
             await outputRegion.press("Enter", { timeout: 2_000 }).catch(() => undefined);

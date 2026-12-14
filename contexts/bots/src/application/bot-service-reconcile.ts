@@ -28,11 +28,24 @@ export interface ReconcileDeps {
   readonly buildBrainConfig: (bot: BotSummary) => BrainBotConfig;
 }
 
-export async function reconcileInterruptedTurns(deps: ReconcileDeps): Promise<void> {
+export interface ReconcileInterruptedSummary {
+  readonly interruptedTurns: number;
+  readonly uncertainActionCount: number;
+}
+
+export interface BotUpgradeDrainResult {
+  readonly completedCleanly: boolean;
+  readonly interruptedTurns: number;
+  readonly uncertainActionCount: number;
+}
+
+export async function reconcileInterruptedTurns(
+  deps: ReconcileDeps,
+): Promise<ReconcileInterruptedSummary> {
   const { state, options, store, clock, getOrchestrator, lifecycle } = deps;
 
   const turns = store.listRunningTurns();
-  if (turns.length === 0) return;
+  if (turns.length === 0) return { interruptedTurns: 0, uncertainActionCount: 0 };
   const finishedAt = clock();
   for (const turn of turns) {
     const bot = store.getBot(turn.botId);
@@ -89,6 +102,8 @@ export async function reconcileInterruptedTurns(deps: ReconcileDeps): Promise<vo
       }),
     );
   }
+  let interruptedTurns = 0;
+  let uncertainActionCount = 0;
   for (const turn of turns) {
     // Keep the durable row eligible for recovery on the next startup.
     if (abortFailed.has(turn.botId)) continue;
@@ -105,6 +120,7 @@ export async function reconcileInterruptedTurns(deps: ReconcileDeps): Promise<vo
       options.store.toolIdempotency
         .markInFlightUncertain?.(turn.botId, finishedAt)
         .map((record) => record.toolName) ?? [];
+    uncertainActionCount += uncertainActions.length;
     const cardContext = {
       turnId: turn.id,
       botName: bot.name,
@@ -126,7 +142,62 @@ export async function reconcileInterruptedTurns(deps: ReconcileDeps): Promise<vo
       failureCode: "interrupted",
       summary: "The computer service restarted while the turn was running.",
     });
+    interruptedTurns += 1;
   }
+  return { interruptedTurns, uncertainActionCount };
+}
+
+/**
+ * Give active Bot turns a bounded drain period before a planned upgrade restart (ADR-0067).
+ * If work finishes before the deadline, exits cleanly; otherwise rescues partial progress,
+ * marks unfinished turns `interrupted`, and flags in-flight external actions `uncertain`.
+ */
+export async function drainBotServiceForUpgrade(
+  deps: ReconcileDeps,
+  waitForTurnIdle: () => Promise<void>,
+  timeoutMs: number,
+): Promise<BotUpgradeDrainResult> {
+  const { state, store } = deps;
+  const budgetMs = Math.max(0, Math.floor(timeoutMs));
+  const deadline = Date.now() + budgetMs;
+
+  const isIdle = () =>
+    store.listRunningTurns().length === 0 &&
+    state.activeTurns.size === 0 &&
+    state.pendingSettlements.size === 0;
+
+  while (!isIdle()) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) break;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const pollMs = Math.min(remaining, 25);
+    await Promise.race([
+      state.pendingSettlements.size > 0
+        ? Promise.allSettled(state.pendingSettlements)
+        : waitForTurnIdle(),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, pollMs);
+      }),
+    ]);
+    clearTimeout(timer);
+    if (state.pendingSettlements.size === 0 && !isIdle()) {
+      await new Promise<void>((resolve) => setTimeout(resolve, Math.min(pollMs, 10)));
+    }
+  }
+
+  if (isIdle()) {
+    return { completedCleanly: true, interruptedTurns: 0, uncertainActionCount: 0 };
+  }
+
+  // Clear in-memory turn trackers before reconciliation so late settlement callbacks cannot overwrite interrupted status.
+  state.activeTurns.clear();
+  state.turnTrackers.clear();
+  const summary = await reconcileInterruptedTurns(deps);
+  return {
+    completedCleanly: false,
+    interruptedTurns: summary.interruptedTurns,
+    uncertainActionCount: summary.uncertainActionCount,
+  };
 }
 
 /**

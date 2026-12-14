@@ -7,7 +7,7 @@ import type { LocalMountEvent } from "./local-channel.ts";
 type UnmountReason = Extract<LocalMountEvent, { t: "unmounted" }>["reason"];
 
 /** Backoff for remounting after disconnect. */
-const RETRY_MIN_MS = 500;
+const RETRY_MIN_MS = 150;
 const RETRY_MAX_MS = 8000;
 
 export interface StreamFacts {

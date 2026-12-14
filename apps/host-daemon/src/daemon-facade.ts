@@ -35,7 +35,7 @@ export interface HostDaemonFacadeOptions {
   readonly dataChannels: TerminalDataChannels;
   readonly filesChannels: FilesChannels;
   readonly conversationsChannels: ConversationsChannels;
-  stop(): Promise<void>;
+  stop(options?: { readonly drainMs?: number | undefined }): Promise<void>;
   readonly issueToken: () => string;
 }
 
@@ -100,6 +100,6 @@ export function createHostDaemonFacade(deps: HostDaemonFacadeOptions): HostDaemo
       if (!owner.active()) return undefined;
       return conversationsChannels.open(owner, conversationsRecordTransport(transport));
     },
-    stop: () => deps.stop(),
+    stop: (stopOptions) => deps.stop(stopOptions),
   };
 }

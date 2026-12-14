@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes } from "node:crypto";
 
 import type { CoreObservationRoute } from "@sigo/environment/server";
 import type {
@@ -16,10 +16,46 @@ const MAX_EVENT_BYTES = 64 * 1024;
 
 interface ReplayAttachment extends TerminalResumeCursor {
   snapshot: boolean;
+  cursorId(): string;
   route(): CoreObservationRoute | undefined;
   allowsInput(): boolean;
   events: AsyncGenerator<TerminalStreamEvent>;
   release(retain: boolean): void;
+}
+
+interface ParsedCursorId {
+  readonly daemonId: string;
+  readonly streamId: string;
+  readonly pid?: number;
+  readonly createdMs?: number;
+}
+
+interface ExpectedPtyIdentity {
+  readonly pid: number;
+  readonly createdMs: number;
+}
+
+function parseCursorId(id: string): ParsedCursorId | undefined {
+  const parts = id.split(":");
+  if (parts.length !== 2 && parts.length !== 4) return undefined;
+  const [daemonId, streamId, pidText, createdMsText] = parts;
+  if (!daemonId || !streamId) return undefined;
+  if (parts.length === 2) return { daemonId, streamId };
+  const pid = Number(pidText);
+  const createdMs = Number(createdMsText);
+  if (!Number.isSafeInteger(pid) || pid < 0 || !Number.isSafeInteger(createdMs) || createdMs < 0)
+    return undefined;
+  return { daemonId, streamId, pid, createdMs };
+}
+
+function formatCursorId(
+  daemonId: string,
+  streamId: string,
+  route: CoreObservationRoute | undefined,
+): string {
+  return route
+    ? `${daemonId}:${streamId}:${route.pid}:${route.createdMs}`
+    : `${daemonId}:${streamId}`;
 }
 
 interface Entry {
@@ -34,6 +70,7 @@ function sameTerminal(a: TerminalReference, b: TerminalReference) {
 
 /** Each resumable mount owns a reader of the daemon's shared core stream. A detached reader keeps draining for a bounded grace period. */
 export class TerminalReplay {
+  readonly #daemonId = randomBytes(8).toString("hex");
   readonly #streams = new Map<string, ReplayStream>();
 
   open(
@@ -44,7 +81,11 @@ export class TerminalReplay {
     cursor?: TerminalResumeCursor,
     initialGrid?: TerminalGrid,
   ): ReplayAttachment {
-    const previous = cursor && this.#streams.get(cursor.id);
+    const parsed = cursor ? parseCursorId(cursor.id) : undefined;
+    const sameDaemon = parsed !== undefined && parsed.daemonId === this.#daemonId;
+    const previous = cursor
+      ? this.#streams.get(sameDaemon ? parsed.streamId : cursor.id)
+      : undefined;
     if (cursor && previous?.canResume(scope.output, reference, cursor.offset))
       return previous.attach(cursor.offset, false, scope.input);
     if (
@@ -61,12 +102,22 @@ export class TerminalReplay {
         }
       }
     }
-    const stream = new ReplayStream(control, reference, scope.output, history, initialGrid, (id) =>
-      this.#streams.delete(id),
+    const restartPtyIdentity: ExpectedPtyIdentity | undefined =
+      parsed && !sameDaemon && parsed.pid !== undefined && parsed.createdMs !== undefined
+        ? { pid: parsed.pid, createdMs: parsed.createdMs }
+        : undefined;
+    const stream = new ReplayStream(
+      this.#daemonId,
+      control,
+      reference,
+      scope.output,
+      history,
+      initialGrid,
+      (id) => this.#streams.delete(id),
     );
     // At capacity, live viewers can still mount. Their streams are closed immediately when disconnected.
     if (this.#streams.size < MAX_STREAMS) this.#streams.set(stream.id, stream);
-    const opened = stream.attach(0, true, scope.input);
+    const opened = stream.attach(0, true, scope.input, restartPtyIdentity);
     return {
       ...opened,
       release: (retain: boolean) => opened.release(retain && this.#streams.has(stream.id)),
@@ -79,7 +130,8 @@ export class TerminalReplay {
 }
 
 class ReplayStream {
-  readonly id = randomUUID();
+  readonly #daemonId: string;
+  readonly id = randomBytes(8).toString("hex");
   readonly reference: TerminalReference;
   readonly scope: string;
   readonly #drop: (id: string) => void;
@@ -99,6 +151,7 @@ class ReplayStream {
   #error: unknown;
 
   constructor(
+    daemonId: string,
     control: TerminalControl,
     reference: TerminalReference,
     scope: string,
@@ -106,6 +159,7 @@ class ReplayStream {
     initialGrid: TerminalGrid | undefined,
     drop: (id: string) => void,
   ) {
+    this.#daemonId = daemonId;
     this.#control = control;
     this.reference = reference;
     this.scope = scope;
@@ -145,7 +199,12 @@ class ReplayStream {
     );
   }
 
-  attach(offset: number, snapshot: boolean, inputScope: string): ReplayAttachment {
+  attach(
+    offset: number,
+    snapshot: boolean,
+    inputScope: string,
+    restartPtyIdentity?: ExpectedPtyIdentity,
+  ): ReplayAttachment {
     clearTimeout(this.#timer);
     const index = snapshot
       ? 0
@@ -159,12 +218,26 @@ class ReplayStream {
       id: this.id,
       offset,
       snapshot,
+      cursorId: () => formatCursorId(this.#daemonId, this.id, this.#route),
       route: () => this.#route,
-      allowsInput: () =>
-        !snapshot &&
-        !this.#done &&
-        this.#inputFence?.scope === inputScope &&
-        this.#inputFence.holder === this.#control.handlerSince(this.reference, 0),
+      allowsInput: () => {
+        if (this.#done) return false;
+        if (!snapshot) {
+          return (
+            this.#inputFence?.scope === inputScope &&
+            this.#inputFence.holder === this.#control.handlerSince(this.reference, 0)
+          );
+        }
+        // After a full Host daemon restart, allow a guarded resume take only when the PTY identity
+        // matches the client's previous cursor and no other client has taken control since boot.
+        return (
+          restartPtyIdentity !== undefined &&
+          this.#route !== undefined &&
+          this.#route.pid === restartPtyIdentity.pid &&
+          this.#route.createdMs === restartPtyIdentity.createdMs &&
+          this.#control.handlerSince(this.reference, 0) === null
+        );
+      },
       events: this.#read(
         offset,
         snapshot ? undefined : (entry?.grid ?? this.#grid),

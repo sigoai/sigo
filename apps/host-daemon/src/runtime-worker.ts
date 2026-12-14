@@ -13,7 +13,6 @@ import { loadProgramResolver } from "@sigo/terminals/server";
 
 import { botRuntimeRoute, BOT_ROUTE_GROUPS } from "./bot-runtime-routes.ts";
 import { checkBotRuntimeStorage, createBotRuntime, type BotRuntime } from "./bot-runtime.ts";
-import { hasPendingDurableRuntimeWork } from "./bot-state.ts";
 import type { HostDaemonOptions } from "./daemon.ts";
 import { readJson, reject, send } from "./http-io.ts";
 import { createLivePreviewBroker, type LivePreviewBroker } from "./live-preview.ts";
@@ -26,6 +25,12 @@ import {
   runtimeRelayFrameSchema,
   runtimeRequestSchema,
 } from "./runtime-worker-contract.ts";
+import {
+  handleRuntimeDrainRequest,
+  isRuntimeWorkerBusy,
+  nextRuntimeWakeAt,
+  publishRuntimePush,
+} from "./runtime-worker-drain.ts";
 import {
   listenPrivateWorkerSocket,
   MAX_INTERNAL_BODY_BYTES,
@@ -54,23 +59,6 @@ async function connectProjection(
       retry = Math.min(retry * 2, 10_000);
     }
   }
-}
-
-function publishPush(current: BotRuntime) {
-  sendParent({
-    type: "push",
-    alerts: current.botPushSource.listAlerts(),
-    activity: current.botPushSource.liveActivity(),
-  });
-}
-
-function nextWakeAtOf(current: BotRuntime): number | null {
-  const wakeTimes = [
-    current.botBrainEngine.getWakeState().nextWakeAt,
-    current.routines.getNextScheduledWakeAt(),
-    current.modelAccess.getNextWakeAt(),
-  ].filter((time): time is number => typeof time === "number" && Number.isFinite(time));
-  return wakeTimes.length ? Math.min(...wakeTimes) : null;
 }
 
 export async function runRuntimeWorker(
@@ -104,28 +92,19 @@ export async function runRuntimeWorker(
   }
 
   function isBusy(current: BotRuntime): boolean {
-    if (pending.size > 0 || streams.size > 0) return true;
-    if (current.botBrainEngine.getWakeState().active) return true;
-    if (current.routinesRuntime.isBusy()) return true;
-    if (current.codingPlanSignIn.hasActiveSignIn()) return true;
-    if (livePreview !== undefined && (!resolvedPreview || resolvedPreview.hasActiveSessions())) {
-      return true;
-    }
-    if (current.bots.listBots().some((bot) => current.bots.isBotBusy(bot.id))) return true;
-    if (current.bots.taskStore.listActiveRuns().length > 0) return true;
-    const exhaustedBotIds = new Set<string>();
-    for (const window of current.modelAccess.getQuotaSnapshot().windows) {
-      if (window.status !== "exhausted") continue;
-      for (const botId of window.affectedBotIds) exhaustedBotIds.add(botId);
-    }
-    return hasPendingDurableRuntimeWork(current.botsSqlite, exhaustedBotIds);
+    return isRuntimeWorkerBusy(current, {
+      pendingCount: pending.size,
+      streamCount: streams.size,
+      hasLivePreview: livePreview !== undefined,
+      resolvedPreview,
+    });
   }
 
   function publishState(current: BotRuntime) {
     const state = {
       type: "state",
       busy: isBusy(current),
-      nextWakeAt: nextWakeAtOf(current),
+      nextWakeAt: nextRuntimeWakeAt(current),
       exhausted: current.modelAccess
         .getQuotaSnapshot()
         .windows.filter(({ status }) => status === "exhausted")
@@ -189,9 +168,9 @@ export async function runRuntimeWorker(
       }),
     );
     refreshCoreProjection();
-    unsubscribePush = current.botPushSource.subscribe(() => publishPush(current));
+    unsubscribePush = current.botPushSource.subscribe(() => publishRuntimePush(current));
     unsubscribeBotState = current.bots.subscribe(() => publishState(current));
-    publishPush(current);
+    publishRuntimePush(current);
     publishState(current);
     stateTimer = setInterval(() => publishState(current), 1_000);
     stateTimer.unref();
@@ -361,13 +340,28 @@ export async function runRuntimeWorker(
       if (!accepting || !runtime) {
         return send(response, 200, { idle: false, nextWakeAt: null });
       }
-      const nextWakeAt = nextWakeAtOf(runtime);
+      const nextWakeAt = nextRuntimeWakeAt(runtime);
       if (isBusy(runtime)) {
         publishState(runtime);
         return send(response, 200, { idle: false, nextWakeAt });
       }
       accepting = false;
       return send(response, 200, { idle: true, nextWakeAt });
+    }
+    if (request.url === "/drain") {
+      lifecycle = handleRuntimeDrainRequest(request, response, lifecycle, {
+        runtime,
+        pending,
+        stopAccepting: () => {
+          accepting = false;
+          for (const stream of streams) stream.destroy();
+        },
+        stopScheduler: () => shutdown?.abort(),
+        waitForLoops: async () => {
+          await Promise.allSettled(loops);
+        },
+      });
+      return;
     }
     if (request.url === "/activate" || request.url === "/quiesce") {
       const url = request.url;

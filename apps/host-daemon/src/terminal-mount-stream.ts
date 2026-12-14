@@ -73,7 +73,7 @@ export async function streamMount(ctx: MountStreamContext, mount: Mount): Promis
         ctx.send({
           kind: "resume_started",
           mountId: mount.id,
-          id: replay.id,
+          id: replay.cursorId(),
           offset: replay.offset,
           snapshot: replay.snapshot,
         });

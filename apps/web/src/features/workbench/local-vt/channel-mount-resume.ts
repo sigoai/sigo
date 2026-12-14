@@ -114,6 +114,8 @@ export class MountResume {
     if (!this.#disconnected) {
       this.#disconnected = true;
       this.#resumed = false;
+      // Preserve the drawn grid before any snapshot reset clears engine sizing.
+      this.#resumeGrid ??= this.#ports.drawn();
       const inflight = sendings(this.#ports.takeInflight());
       this.#resumeSafe = !inflight.length;
       this.#ports.reportUnknown(inflight);
@@ -132,19 +134,19 @@ export class MountResume {
   resumeStarted(record: TerminalResumeCursor & { snapshot: boolean }): boolean {
     this.#cursor = { id: record.id, offset: record.offset };
     this.#resumed = !record.snapshot;
-    return record.snapshot && this.#replaceScreen();
+    return record.snapshot && this.#replaceScreen(false);
   }
 
   legacyMounted(): boolean {
     this.#cursor = undefined;
-    return this.#replaceScreen();
+    return this.#replaceScreen(true);
   }
 
-  #replaceScreen(): boolean {
+  #replaceScreen(rejectInput: boolean): boolean {
     if (!this.#disconnected) return false;
     this.#ports.clearHeld();
     this.#ports.resetScreen();
-    this.#reconnectInput.reject();
+    if (rejectInput) this.#reconnectInput.reject();
     return true;
   }
 
@@ -183,7 +185,7 @@ export class MountResume {
       const grid = this.#resumeGrid ?? this.#ports.drawn();
       if (
         this.#reconnectInput.pending &&
-        this.#resumed &&
+        this.#resumeSafe &&
         this.#ports.visible() &&
         record.owner === "none" &&
         grid
