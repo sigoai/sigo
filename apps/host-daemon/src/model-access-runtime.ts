@@ -1,9 +1,13 @@
 import { wrapUntrustedContent, type BrainModelRef } from "@sigo/bot-tooling";
 import type { BotService } from "@sigo/bots/server";
 import {
+  getModelProvider,
+  getProviderEndpoint,
   subscriptionKeyForCli,
   type CliSubscriptionKind,
   type ConsolidatedWakeBatch,
+  type ModelCredentialSummary,
+  type ModelProviderProtocol,
   type QuotaWindowState,
 } from "@sigo/model-access/contract";
 import {
@@ -14,21 +18,60 @@ import {
   providerIdForCredential,
   type ModelAccessService,
 } from "@sigo/model-access/server";
-import type { BrainProviderRegistryHandle } from "@sigo/pi-brain-adapter";
+import type { BrainModelDescriptor, BrainProviderRegistryHandle } from "@sigo/pi-brain-adapter";
 
-function defaultBaseUrlForByokProvider(provider: string): string {
-  switch (provider) {
-    case "openai":
-      return "https://api.openai.com/v1";
-    case "openrouter":
-      return "https://openrouter.ai/api/v1";
-    case "google":
-      return "https://generativelanguage.googleapis.com/v1beta/openai";
-    case "anthropic":
-      return "https://api.anthropic.com";
-    default:
-      return "https://api.openai.com/v1";
+function effectiveProtocolForCredential(summary: ModelCredentialSummary): ModelProviderProtocol {
+  if (summary.protocol !== undefined) return summary.protocol;
+  if (summary.mode === "byok_api" && !summary.baseUrl) {
+    return getModelProvider(summary.provider).protocol;
   }
+  return "openai-completions";
+}
+
+function collectSlotModelsByCredential(
+  modelAccess: ModelAccessService,
+): ReadonlyMap<string, ReadonlySet<string>> {
+  const byCredential = new Map<string, Set<string>>();
+  for (const config of modelAccess.listBotModels()) {
+    for (const target of [config.brain, config.routineCheap]) {
+      if (target.credentialId === undefined) continue;
+      const modelId = target.modelId.trim();
+      if (!modelId) continue;
+      const set = byCredential.get(target.credentialId) ?? new Set<string>();
+      set.add(modelId);
+      byCredential.set(target.credentialId, set);
+    }
+  }
+  return byCredential;
+}
+
+function buildModelsForCredential(
+  summary: ModelCredentialSummary,
+  slotModelIds: ReadonlySet<string> | undefined,
+): readonly BrainModelDescriptor[] {
+  const seen = new Set<string>();
+  const models: BrainModelDescriptor[] = [];
+  const add = (descriptor: BrainModelDescriptor) => {
+    const id = descriptor.id.trim();
+    if (!id || seen.has(id)) return;
+    seen.add(id);
+    models.push({ ...descriptor, id });
+  };
+  for (const curated of getModelProvider(summary.provider).models) {
+    add({
+      id: curated.id,
+      name: curated.displayName,
+      contextWindow: curated.contextWindow,
+      maxTokens: curated.maxTokens,
+    });
+  }
+  if (summary.modelId.trim()) {
+    add({ id: summary.modelId });
+  }
+  for (const slotModelId of slotModelIds ?? []) {
+    add({ id: slotModelId });
+  }
+  return models;
 }
 
 /**
@@ -40,23 +83,30 @@ export function syncCredentialsIntoBrainRegistry(
   registry: BrainProviderRegistryHandle,
   fetchFn?: typeof globalThis.fetch,
 ): void {
+  const slotModelsByCredential = collectSlotModelsByCredential(modelAccess);
   const activeIds = new Set<string>();
   for (const { summary, apiKey } of modelAccess.listDecryptedCredentials()) {
     const providerId = providerIdForCredential(summary.id);
     activeIds.add(providerId);
-    if (summary.mode === "byok_api" && summary.provider === "anthropic" && !summary.baseUrl) {
+    const protocol = effectiveProtocolForCredential(summary);
+    const models = buildModelsForCredential(summary, slotModelsByCredential.get(summary.id));
+    const endpointBaseUrl =
+      summary.baseUrl ?? getProviderEndpoint(summary.provider, summary.region)?.baseUrl;
+
+    if (protocol === "anthropic-messages") {
       registry.registerAnthropicByokProvider({
         providerId,
         apiKey,
-        modelId: summary.modelId,
+        models,
+        ...(endpointBaseUrl !== undefined && { baseUrl: endpointBaseUrl }),
         ...(fetchFn !== undefined && { fetchFn }),
       });
     } else {
       registry.registerOpenAiCompatibleProvider({
         providerId,
-        baseUrl: summary.baseUrl ?? defaultBaseUrlForByokProvider(summary.provider),
+        baseUrl: endpointBaseUrl ?? "https://api.openai.com/v1",
         apiKey,
-        modelId: summary.modelId,
+        models,
         ...(fetchFn !== undefined && { fetchFn }),
       });
     }

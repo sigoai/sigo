@@ -1,5 +1,5 @@
 import type { BotModelReadiness } from "@sigo/bots/contract";
-import { byokProviderIdSchema } from "@sigo/model-access/contract";
+import { byokProviderIdSchema, getModelProviderLabel } from "@sigo/model-access/contract";
 import {
   READINESS_DOT_CLASSES,
   botComputerName,
@@ -13,7 +13,6 @@ import { Copy, Sparkle } from "lucide-react";
 
 import { Button, toast } from "../../ui/index.ts";
 import { cn } from "../../ui/lib/utils.ts";
-import { PROVIDER_LABELS } from "./bot-credential-form.tsx";
 import { useModelAccessOverview } from "./model-access-api.ts";
 import { useCodingPlanSignIn } from "./use-coding-plan-sign-in.ts";
 
@@ -149,7 +148,7 @@ export function BotModelFix({
   const copy = readinessFixCopy(readiness, {
     botName,
     computerName: botComputerName(runtime),
-    providerName: provider.success ? PROVIDER_LABELS[provider.data] : undefined,
+    providerName: provider.success ? getModelProviderLabel(provider.data) : undefined,
   });
   if (!copy) return null;
   const fix = readiness.fix;

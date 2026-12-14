@@ -2,6 +2,8 @@
 // Displays coding plans, BYOK / custom HTTPS credentials, and "What runs on what" for the selected online computer.
 import {
   BYOK_PROVIDER_IDS,
+  getModelProviderLabel,
+  getRecommendedModelId,
   type ByokProviderId,
   type ModelAccessOverviewResponse,
   type ModelCredentialSummary,
@@ -23,34 +25,18 @@ import { relayConnectionFor } from "../environment/relay.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { Button, Callout, FormScrollView, Input, SettingsGroup, SettingsRow } from "../ui/index.ts";
 
-const PROVIDER_LABELS: Record<ByokProviderId, string> = {
-  anthropic: "Anthropic",
-  openai: "OpenAI",
-  google: "Google",
-  openrouter: "OpenRouter",
-  custom: "Custom HTTPS",
-};
-
-const DEFAULT_MODEL_BY_PROVIDER: Record<ByokProviderId, string> = {
-  anthropic: "claude-sonnet-4-5",
-  openai: "gpt-5",
-  google: "gemini-2.5-pro",
-  openrouter: "anthropic/claude-sonnet-4-5",
-  custom: "",
-};
-
 const PROVIDER_OPTIONS = BYOK_PROVIDER_IDS.map((value) => ({
   value,
-  label: PROVIDER_LABELS[value],
+  label: getModelProviderLabel(value),
 }));
 
 /** Concise summary shown on the Settings > Account > Models row. */
 export function summarizeModelsOverview(overview: ModelAccessOverviewResponse | undefined): string {
   if (!overview) return "Sigo free model";
   const workingCredential = overview.credentials.find((item) => item.verifiedAt !== null);
-  if (workingCredential) return PROVIDER_LABELS[workingCredential.provider];
+  if (workingCredential) return getModelProviderLabel(workingCredential.provider);
   const anyCredential = overview.credentials[0];
-  if (anyCredential) return `${PROVIDER_LABELS[anyCredential.provider]} · check key`;
+  if (anyCredential) return `${getModelProviderLabel(anyCredential.provider)} · check key`;
   const readyPlan = overview.codingPlans.find((plan) => plan.readiness.state === "ready");
   if (readyPlan) return readyPlan.displayName;
   return "Sigo free model";
@@ -102,15 +88,15 @@ function AddCredentialForm({
   readonly error: string | undefined;
 }) {
   const [provider, setProvider] = useState<ByokProviderId>("anthropic");
-  const [label, setLabel] = useState("Anthropic");
-  const [modelId, setModelId] = useState(DEFAULT_MODEL_BY_PROVIDER.anthropic);
+  const [label, setLabel] = useState(getModelProviderLabel("anthropic"));
+  const [modelId, setModelId] = useState(getRecommendedModelId("anthropic"));
   const [baseUrl, setBaseUrl] = useState("");
   const [apiKey, setApiKey] = useState("");
 
   function handleProviderChange(next: ByokProviderId) {
     setProvider(next);
-    setLabel(PROVIDER_LABELS[next]);
-    setModelId(DEFAULT_MODEL_BY_PROVIDER[next]);
+    setLabel(getModelProviderLabel(next));
+    setModelId(getRecommendedModelId(next));
   }
 
   const canSave =
@@ -151,7 +137,7 @@ function AddCredentialForm({
           onChangeText={setModelId}
           autoCapitalize="none"
           autoCorrect={false}
-          placeholder="claude-sonnet-4-5"
+          placeholder={getRecommendedModelId(provider) || "model-id"}
           className="rounded-lg border border-line-input bg-surface-canvas px-3 py-2.5 font-mono text-body text-fg"
           testID="models-model-id-input"
         />

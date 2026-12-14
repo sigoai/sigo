@@ -707,4 +707,183 @@ describe("Bot model resolution through the Host daemon (ADR-0057)", () => {
     expect(overview.botModel).toBeUndefined();
     expect(overview.readiness).toMatchObject({ state: "no_model" });
   });
+
+  test("two Bots sharing one credential call the distinct models on their own slots, including non-curated models and Kimi regions", async () => {
+    const outboundRequests: Array<{ readonly url: string; readonly model: string }> = [];
+
+    const stubFetch: typeof globalThis.fetch = async (input, init) => {
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const rawBody = typeof init?.body === "string" ? init.body : "{}";
+      const parsedBody = JSON.parse(rawBody) as { model?: unknown };
+      const requestedModel = typeof parsedBody.model === "string" ? parsedBody.model : "unknown";
+      outboundRequests.push({ url, model: requestedModel });
+
+      const sse = [
+        `data: ${JSON.stringify({
+          id: `chatcmpl-${outboundRequests.length}`,
+          object: "chat.completion.chunk",
+          created: 1700000000,
+          model: requestedModel,
+          choices: [
+            {
+              index: 0,
+              delta: { role: "assistant", content: `Answered by ${requestedModel}` },
+              finish_reason: "stop",
+            },
+          ],
+        })}\n\n`,
+        "data: [DONE]\n\n",
+      ].join("");
+      return new Response(sse, {
+        status: 200,
+        headers: { "Content-Type": "text/event-stream" },
+      });
+    };
+
+    const { botTransport, modelTransport } = await startTestHostDaemon({
+      modelAccess: {
+        loginShell: fakeLoginShell({}),
+        fetchFn: stubFetch,
+      },
+    });
+
+    // Save ONE OpenAI credential on this computer.
+    const savedOpenAi = await upsertModelCredential(modelTransport, {
+      label: "OpenAI",
+      provider: "openai",
+      mode: "byok_api",
+      apiKey: "sk-proj-shared-key-9999",
+      modelId: "gpt-5",
+    });
+
+    // Create two Bots that share `savedOpenAi` with DIFFERENT slot models.
+    const botAlpha = await createBot(botTransport, {
+      name: "Alpha",
+      preset: "blank",
+      avatar: { seed: 1, tone: 1 },
+    });
+    const botBeta = await createBot(botTransport, {
+      name: "Beta",
+      preset: "blank",
+      avatar: { seed: 2, tone: 2 },
+    });
+
+    await updateModelSlots(modelTransport, {
+      botId: botAlpha.bot.id,
+      brain: {
+        mode: "byok_api",
+        provider: "openai",
+        modelId: "gpt-5",
+        credentialId: savedOpenAi.credential.id,
+      },
+    });
+    await updateModelSlots(modelTransport, {
+      botId: botBeta.bot.id,
+      brain: {
+        mode: "byok_api",
+        provider: "openai",
+        modelId: "gpt-5-mini",
+        credentialId: savedOpenAi.credential.id,
+      },
+    });
+
+    await sendBotMessage(botTransport, {
+      botId: botAlpha.bot.id,
+      text: "Hello Alpha",
+      operationId: "op-shared-alpha-1",
+    });
+    await expect
+      .poll(async () =>
+        (await getBot(botTransport, botAlpha.bot.id)).items.some(
+          (item) =>
+            item.kind === "assistant_message" && botReplyText(item.parts) === "Answered by gpt-5",
+        ),
+      )
+      .toBe(true);
+
+    await sendBotMessage(botTransport, {
+      botId: botBeta.bot.id,
+      text: "Hello Beta",
+      operationId: "op-shared-beta-1",
+    });
+    await expect
+      .poll(async () =>
+        (await getBot(botTransport, botBeta.bot.id)).items.some(
+          (item) =>
+            item.kind === "assistant_message" &&
+            botReplyText(item.parts) === "Answered by gpt-5-mini",
+        ),
+      )
+      .toBe(true);
+
+    // Switching Bot Beta to a non-curated model ID on the same credential also routes cleanly.
+    await updateModelSlots(modelTransport, {
+      botId: botBeta.bot.id,
+      brain: {
+        mode: "byok_api",
+        provider: "openai",
+        modelId: "o4-mini",
+        credentialId: savedOpenAi.credential.id,
+      },
+    });
+    await sendBotMessage(botTransport, {
+      botId: botBeta.bot.id,
+      text: "Hello Beta switched",
+      operationId: "op-shared-beta-2",
+    });
+    await expect
+      .poll(async () =>
+        (await getBot(botTransport, botBeta.bot.id)).items.some(
+          (item) =>
+            item.kind === "assistant_message" && botReplyText(item.parts) === "Answered by o4-mini",
+        ),
+      )
+      .toBe(true);
+
+    // Kimi with region "cn" resolves its China endpoint from the shared provider registry.
+    const savedKimi = await upsertModelCredential(modelTransport, {
+      label: "Kimi",
+      provider: "kimi",
+      mode: "byok_api",
+      apiKey: "sk-kimi-cn-key-7777",
+      modelId: "kimi-k2.5",
+      region: "cn",
+    });
+    const botKimi = await createBot(botTransport, {
+      name: "KimiBot",
+      preset: "blank",
+      avatar: { seed: 3, tone: 3 },
+    });
+    await updateModelSlots(modelTransport, {
+      botId: botKimi.bot.id,
+      brain: {
+        mode: "byok_api",
+        provider: "kimi",
+        modelId: "kimi-k2-turbo-preview",
+        credentialId: savedKimi.credential.id,
+      },
+    });
+    await sendBotMessage(botTransport, {
+      botId: botKimi.bot.id,
+      text: "Hello Kimi",
+      operationId: "op-kimi-cn-1",
+    });
+    await expect
+      .poll(async () =>
+        (await getBot(botTransport, botKimi.bot.id)).items.some(
+          (item) =>
+            item.kind === "assistant_message" &&
+            botReplyText(item.parts) === "Answered by kimi-k2-turbo-preview",
+        ),
+      )
+      .toBe(true);
+
+    expect(outboundRequests).toEqual([
+      { url: "https://api.openai.com/v1/chat/completions", model: "gpt-5" },
+      { url: "https://api.openai.com/v1/chat/completions", model: "gpt-5-mini" },
+      { url: "https://api.openai.com/v1/chat/completions", model: "o4-mini" },
+      { url: "https://api.moonshot.cn/v1/chat/completions", model: "kimi-k2-turbo-preview" },
+    ]);
+  });
 });

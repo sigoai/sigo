@@ -1,5 +1,31 @@
 import { z } from "zod";
 
+import {
+  BYOK_PROVIDER_IDS,
+  LISTED_MODEL_PROVIDER_IDS,
+  MODEL_PROVIDERS,
+  MODEL_PROVIDER_BY_ID,
+  MODEL_PROVIDER_PROTOCOLS,
+  PROVIDER_ENDPOINT_REGIONS,
+  byokProviderIdSchema,
+  detectProviderFromApiKey,
+  findCuratedModel,
+  getModelProvider,
+  getModelProviderLabel,
+  getProviderEndpoint,
+  getRecommendedModelId,
+  listedModelProviderIdSchema,
+  modelProviderProtocolSchema,
+  providerEndpointRegionSchema,
+  type ByokProviderId,
+  type CuratedModelDefinition,
+  type ListedModelProviderId,
+  type ModelProviderDefinition,
+  type ModelProviderEndpoint,
+  type ModelProviderProtocol,
+  type ProviderEndpointRegion,
+} from "./provider-registry.ts";
+
 /** Migration namespace for the `@sigo/model-access` bounded context (ADR-0031). */
 export const MODEL_ACCESS_NAMESPACE = "model-access" as const;
 
@@ -58,10 +84,42 @@ export const CODING_CLI_CHOICES = ["claude-code", "codex", "antigravity", "openc
 export type CodingCliChoice = (typeof CODING_CLI_CHOICES)[number];
 export const codingCliChoiceSchema: z.ZodType<CodingCliChoice> = z.enum(CODING_CLI_CHOICES);
 
-/** Supported BYOK and custom OpenAI-compatible API provider IDs. */
-export const BYOK_PROVIDER_IDS = ["anthropic", "openai", "google", "openrouter", "custom"] as const;
-export type ByokProviderId = (typeof BYOK_PROVIDER_IDS)[number];
-export const byokProviderIdSchema: z.ZodType<ByokProviderId> = z.enum(BYOK_PROVIDER_IDS);
+export {
+  BYOK_PROVIDER_IDS,
+  LISTED_MODEL_PROVIDER_IDS,
+  MODEL_PROVIDERS,
+  MODEL_PROVIDER_BY_ID,
+  MODEL_PROVIDER_PROTOCOLS,
+  PROVIDER_ENDPOINT_REGIONS,
+  byokProviderIdSchema,
+  detectProviderFromApiKey,
+  findCuratedModel,
+  getModelProvider,
+  getModelProviderLabel,
+  getProviderEndpoint,
+  getRecommendedModelId,
+  listedModelProviderIdSchema,
+  modelProviderProtocolSchema,
+  providerEndpointRegionSchema,
+  type ByokProviderId,
+  type CuratedModelDefinition,
+  type ListedModelProviderId,
+  type ModelProviderDefinition,
+  type ModelProviderEndpoint,
+  type ModelProviderProtocol,
+  type ProviderEndpointRegion,
+};
+
+/** Verification and runtime health status of a stored model credential (ADR-0070). */
+export const MODEL_CREDENTIAL_STATUSES = [
+  "ok",
+  "unverified",
+  "invalid_key",
+  "out_of_credit",
+] as const;
+export type ModelCredentialStatus = (typeof MODEL_CREDENTIAL_STATUSES)[number];
+export const modelCredentialStatusSchema: z.ZodType<ModelCredentialStatus> =
+  z.enum(MODEL_CREDENTIAL_STATUSES);
 
 /** Model slot types consumed by Bot brain turns and Stage 5 Routine cheap condition checks. */
 export const MODEL_SLOT_KINDS = ["brain", "routineCheap"] as const;
@@ -123,6 +181,11 @@ export interface ModelCredentialSummary {
   readonly baseUrl?: string | undefined;
   readonly modelId: string;
   readonly keyHint: string;
+  readonly keyLast4: string;
+  readonly status: ModelCredentialStatus;
+  readonly checkedAt: number | null;
+  readonly region?: ProviderEndpointRegion | undefined;
+  readonly protocol?: ModelProviderProtocol | undefined;
   readonly verifiedAt: number | null;
   readonly createdAt: number;
   readonly updatedAt: number;
@@ -137,6 +200,11 @@ export const modelCredentialSummarySchema: z.ZodType<ModelCredentialSummary> = z
   baseUrl: z.string().url().max(2048).optional(),
   modelId: z.string().min(1).max(200),
   keyHint: z.string().min(1).max(40),
+  keyLast4: z.string().max(16),
+  status: modelCredentialStatusSchema,
+  checkedAt: z.number().int().nullable(),
+  region: providerEndpointRegionSchema.optional(),
+  protocol: modelProviderProtocolSchema.optional(),
   verifiedAt: z.number().int().nullable(),
   createdAt: z.number().int(),
   updatedAt: z.number().int(),
@@ -480,6 +548,8 @@ export interface UpsertModelCredentialRequest {
   readonly apiKey: string;
   readonly baseUrl?: string | undefined;
   readonly modelId: string;
+  readonly region?: ProviderEndpointRegion | undefined;
+  readonly protocol?: ModelProviderProtocol | undefined;
 }
 
 export const upsertModelCredentialRequestSchema: z.ZodType<UpsertModelCredentialRequest> = z.object(
@@ -491,6 +561,8 @@ export const upsertModelCredentialRequestSchema: z.ZodType<UpsertModelCredential
     apiKey: z.string().trim().min(1).max(4096),
     baseUrl: z.string().trim().min(1).max(2048).optional(),
     modelId: z.string().trim().min(1).max(200),
+    region: providerEndpointRegionSchema.optional(),
+    protocol: modelProviderProtocolSchema.optional(),
   },
 );
 
@@ -613,6 +685,12 @@ export function maskApiKey(rawKey: string): string {
   const prefix = trimmed.slice(0, Math.min(4, trimmed.length - 4));
   const suffix = trimmed.slice(-4);
   return `${prefix}...${suffix}`;
+}
+
+/** Return the last four characters of an API key (or the full trimmed value when shorter). */
+export function extractKeyLast4(rawKey: string): string {
+  const trimmed = rawKey.trim();
+  return trimmed.length <= 4 ? trimmed : trimmed.slice(-4);
 }
 
 /** Build the canonical environment-scoped subscription quota key for a personal CLI subscription. */

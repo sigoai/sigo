@@ -30,11 +30,20 @@ export interface RegisterCliSubscriptionProvidersOptions {
   readonly onQuotaExhausted?: ((event: BrainQuotaExhaustedEvent) => void) | undefined;
 }
 
+/** Descriptor for one model exposed by a registered BYOK or custom endpoint brain provider. */
+export interface BrainModelDescriptor {
+  readonly id: string;
+  readonly name?: string | undefined;
+  readonly contextWindow?: number | undefined;
+  readonly maxTokens?: number | undefined;
+}
+
 export interface RegisterOpenAiCompatibleProviderOptions {
   readonly providerId: string;
   readonly baseUrl: string;
   readonly apiKey: string;
-  readonly modelId: string;
+  readonly modelId?: string | undefined;
+  readonly models?: readonly BrainModelDescriptor[] | undefined;
   readonly contextWindow?: number | undefined;
   readonly maxTokens?: number | undefined;
   readonly fetchFn?: typeof globalThis.fetch | undefined;
@@ -43,7 +52,8 @@ export interface RegisterOpenAiCompatibleProviderOptions {
 export interface RegisterAnthropicByokProviderOptions {
   readonly providerId: string;
   readonly apiKey: string;
-  readonly modelId: string;
+  readonly modelId?: string | undefined;
+  readonly models?: readonly BrainModelDescriptor[] | undefined;
   readonly baseUrl?: string | undefined;
   readonly contextWindow?: number | undefined;
   readonly maxTokens?: number | undefined;
@@ -89,6 +99,50 @@ export function resolveProviderRegistryBinding(
     );
   }
   return binding;
+}
+
+function normalizeModelDescriptors(options: {
+  readonly providerId: string;
+  readonly modelId?: string | undefined;
+  readonly models?: readonly BrainModelDescriptor[] | undefined;
+  readonly defaultContextWindow: number;
+  readonly defaultMaxTokens: number;
+}): readonly {
+  readonly id: string;
+  readonly name: string;
+  readonly contextWindow: number;
+  readonly maxTokens: number;
+}[] {
+  const seen = new Set<string>();
+  const out: Array<{
+    readonly id: string;
+    readonly name: string;
+    readonly contextWindow: number;
+    readonly maxTokens: number;
+  }> = [];
+  const append = (descriptor: BrainModelDescriptor) => {
+    const id = descriptor.id.trim();
+    if (!id || seen.has(id)) return;
+    seen.add(id);
+    out.push({
+      id,
+      name: descriptor.name ?? id,
+      contextWindow: descriptor.contextWindow ?? options.defaultContextWindow,
+      maxTokens: descriptor.maxTokens ?? options.defaultMaxTokens,
+    });
+  };
+  for (const descriptor of options.models ?? []) {
+    append(descriptor);
+  }
+  if (options.modelId !== undefined) {
+    append({ id: options.modelId });
+  }
+  if (out.length === 0) {
+    throw new Error(
+      `Provider "${options.providerId}" requires at least one modelId or models entry.`,
+    );
+  }
+  return out;
 }
 
 function makeNoRedirectFetch(
@@ -200,18 +254,29 @@ export function createBrainProviderRegistry(
 
     registerOpenAiCompatibleProvider(options: RegisterOpenAiCompatibleProviderOptions): void {
       const safeFetch = makeNoRedirectFetch(options.fetchFn);
-      const model: Model<"openai-completions"> = {
-        id: options.modelId,
-        name: options.modelId,
+      const descriptors = normalizeModelDescriptors({
+        providerId: options.providerId,
+        modelId: options.modelId,
+        models: options.models,
+        defaultContextWindow: options.contextWindow ?? 128_000,
+        defaultMaxTokens: options.maxTokens ?? 4_096,
+      });
+      const registeredModels: Model<"openai-completions">[] = descriptors.map((descriptor) => ({
+        id: descriptor.id,
+        name: descriptor.name,
         api: "openai-completions",
         provider: options.providerId,
         baseUrl: options.baseUrl,
         input: ["text"],
         reasoning: false,
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-        contextWindow: options.contextWindow ?? 128_000,
-        maxTokens: options.maxTokens ?? 4_096,
-      };
+        contextWindow: descriptor.contextWindow,
+        maxTokens: descriptor.maxTokens,
+      }));
+      const fallbackModel = registeredModels[0];
+      if (!fallbackModel) {
+        throw new Error(`Provider "${options.providerId}" registered no OpenAI-compatible models.`);
+      }
       const provider: Provider = createProvider({
         id: options.providerId,
         name: options.providerId,
@@ -224,10 +289,10 @@ export function createBrainProviderRegistry(
             },
           },
         },
-        models: [model],
+        models: registeredModels,
         api: {
           stream: (m, ctx, opts) => {
-            const target = hasApi(m, "openai-completions") ? m : model;
+            const target = hasApi(m, "openai-completions") ? m : fallbackModel;
             return superviseModelStream({
               start: (signal) =>
                 openaiCompletionsApi.stream(target, ctx, {
@@ -246,7 +311,7 @@ export function createBrainProviderRegistry(
             });
           },
           streamSimple: (m, ctx, opts) => {
-            const target = hasApi(m, "openai-completions") ? m : model;
+            const target = hasApi(m, "openai-completions") ? m : fallbackModel;
             return superviseModelStream({
               start: (signal) =>
                 openaiCompletionsApi.streamSimple(target, ctx, {
@@ -272,18 +337,29 @@ export function createBrainProviderRegistry(
     registerAnthropicByokProvider(options: RegisterAnthropicByokProviderOptions): void {
       const baseUrl = options.baseUrl ?? "https://api.anthropic.com";
       const safeFetch = makeNoRedirectFetch(options.fetchFn);
-      const model: Model<"anthropic-messages"> = {
-        id: options.modelId,
-        name: options.modelId,
+      const descriptors = normalizeModelDescriptors({
+        providerId: options.providerId,
+        modelId: options.modelId,
+        models: options.models,
+        defaultContextWindow: options.contextWindow ?? 200_000,
+        defaultMaxTokens: options.maxTokens ?? 8_192,
+      });
+      const registeredModels: Model<"anthropic-messages">[] = descriptors.map((descriptor) => ({
+        id: descriptor.id,
+        name: descriptor.name,
         api: "anthropic-messages",
         provider: options.providerId,
         baseUrl,
         input: ["text"],
         reasoning: false,
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-        contextWindow: options.contextWindow ?? 200_000,
-        maxTokens: options.maxTokens ?? 8_192,
-      };
+        contextWindow: descriptor.contextWindow,
+        maxTokens: descriptor.maxTokens,
+      }));
+      const fallbackModel = registeredModels[0];
+      if (!fallbackModel) {
+        throw new Error(`Provider "${options.providerId}" registered no Anthropic models.`);
+      }
       const provider: Provider = createProvider({
         id: options.providerId,
         name: options.providerId,
@@ -296,10 +372,10 @@ export function createBrainProviderRegistry(
             },
           },
         },
-        models: [model],
+        models: registeredModels,
         api: {
           stream: (m, ctx, opts) => {
-            const target = hasApi(m, "anthropic-messages") ? m : model;
+            const target = hasApi(m, "anthropic-messages") ? m : fallbackModel;
             return superviseModelStream({
               start: (signal) =>
                 anthropicMessagesApi.stream(target, ctx, {
@@ -318,7 +394,7 @@ export function createBrainProviderRegistry(
             });
           },
           streamSimple: (m, ctx, opts) => {
-            const target = hasApi(m, "anthropic-messages") ? m : model;
+            const target = hasApi(m, "anthropic-messages") ? m : fallbackModel;
             return superviseModelStream({
               start: (signal) =>
                 anthropicMessagesApi.streamSimple(target, ctx, {

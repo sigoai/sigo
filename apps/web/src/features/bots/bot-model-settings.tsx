@@ -1,6 +1,7 @@
 import type { BotModelReadiness } from "@sigo/bots/contract";
 import {
   codingPlanTarget,
+  getModelProviderLabel,
   type CliSubscriptionKind,
   type CodingPlanReadiness,
   type ModelCredentialSummary,
@@ -27,7 +28,7 @@ import {
   toast,
 } from "../../ui/index.ts";
 import { useNow } from "../workbench/use-now.ts";
-import { BotCredentialForm, PROVIDER_LABELS } from "./bot-credential-form.tsx";
+import { BotCredentialForm } from "./bot-credential-form.tsx";
 import {
   ModelAccessRequestError,
   useModelAccessMutations,
@@ -171,7 +172,7 @@ function CredentialRow({
   onDelete: () => void;
 }) {
   const readiness = credentialReadiness(credential);
-  const provider = PROVIDER_LABELS[credential.provider];
+  const provider = getModelProviderLabel(credential.provider);
   return (
     <div
       data-slot="saved-credential-row"

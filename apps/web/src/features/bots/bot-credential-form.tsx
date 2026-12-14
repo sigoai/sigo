@@ -1,6 +1,8 @@
 import {
-  BYOK_PROVIDER_IDS,
+  LISTED_MODEL_PROVIDER_IDS,
   byokProviderIdSchema,
+  getModelProviderLabel,
+  getRecommendedModelId,
   type ByokProviderId,
   type ModelAccessMode,
   type ModelCredentialSummary,
@@ -11,22 +13,6 @@ import { useState } from "react";
 import { Button } from "../../ui/index.ts";
 
 export type CredentialMode = Extract<ModelAccessMode, "byok_api" | "custom_https">;
-
-export const PROVIDER_LABELS: Readonly<Record<ByokProviderId, string>> = {
-  anthropic: "Anthropic",
-  openai: "OpenAI",
-  google: "Google",
-  openrouter: "OpenRouter",
-  custom: "Custom endpoint",
-};
-
-const DEFAULT_MODEL_BY_PROVIDER: Readonly<Record<ByokProviderId, string>> = {
-  anthropic: "claude-sonnet-4-5",
-  openai: "gpt-4o",
-  google: "gemini-2.5-pro",
-  openrouter: "anthropic/claude-sonnet-4-5",
-  custom: "gpt-4o-mini",
-};
 
 const FIELD =
   "h-8 rounded-capsule border-0 bg-fill-regular px-3 text-caption text-fg outline-none placeholder:text-fg-subtle focus-visible:ring-2 focus-visible:ring-line-focus";
@@ -58,7 +44,7 @@ export function BotCredentialForm({
   const [apiKey, setApiKey] = useState("");
   const [baseUrl, setBaseUrl] = useState(replacing?.baseUrl ?? "");
   const [modelId, setModelId] = useState(
-    replacing?.modelId ?? DEFAULT_MODEL_BY_PROVIDER[initialProvider],
+    replacing?.modelId ?? getRecommendedModelId(initialProvider),
   );
   const [localError, setLocalError] = useState<string | null>(null);
 
@@ -77,7 +63,7 @@ export function BotCredentialForm({
     setLocalError(null);
     onSave({
       ...(replacing !== undefined && { id: replacing.id }),
-      label: label.trim() || `${PROVIDER_LABELS[provider]} key`,
+      label: label.trim() || `${getModelProviderLabel(provider)} key`,
       provider: mode === "custom_https" ? "custom" : provider,
       mode,
       apiKey: trimmedKey,
@@ -102,13 +88,13 @@ export function BotCredentialForm({
               const parsed = byokProviderIdSchema.safeParse(event.target.value);
               if (!parsed.success) return;
               setProvider(parsed.data);
-              setModelId(DEFAULT_MODEL_BY_PROVIDER[parsed.data]);
+              setModelId(getRecommendedModelId(parsed.data));
             }}
             className={FIELD}
           >
-            {BYOK_PROVIDER_IDS.filter((id) => id !== "custom").map((id) => (
+            {LISTED_MODEL_PROVIDER_IDS.map((id) => (
               <option key={id} value={id}>
-                {PROVIDER_LABELS[id]}
+                {getModelProviderLabel(id)}
               </option>
             ))}
           </select>
@@ -142,7 +128,7 @@ export function BotCredentialForm({
           type="text"
           value={modelId}
           onChange={(event) => setModelId(event.target.value)}
-          placeholder="claude-sonnet-4-5"
+          placeholder={getRecommendedModelId(provider) || "model-id"}
           className={`${FIELD} font-mono`}
         />
       </label>

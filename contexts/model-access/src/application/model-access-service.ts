@@ -117,6 +117,8 @@ export interface ModelAccessService {
 
   /** The Bot's saved model selection, or `undefined` when it has none. */
   getBotModel(botId: string): ModelSlotConfig | undefined;
+  /** All saved Bot model selections on this environment. */
+  listBotModels(): ModelSlotConfig[];
   /** Save a Bot's model selection, ready or not, and return it with its new readiness. */
   updateSlots(request: UpdateModelSlotsRequest): {
     readonly slots: ModelSlotConfig;
@@ -305,17 +307,33 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
         verifiedAt = clock();
       }
 
-      const saved = store.upsertCredential({
-        ...(request.id !== undefined && { id: request.id }),
-        label: request.label,
-        provider: request.provider,
-        mode: request.mode,
-        apiKey: request.apiKey,
-        ...(normalizedBaseUrl !== undefined && { baseUrl: normalizedBaseUrl }),
-        modelId: request.modelId,
-        verifiedAt,
-        now,
-      });
+      let saved: ModelCredentialSummary;
+      try {
+        saved = store.upsertCredential({
+          ...(request.id !== undefined && { id: request.id }),
+          label: request.label,
+          provider: request.provider,
+          mode: request.mode,
+          apiKey: request.apiKey,
+          ...(normalizedBaseUrl !== undefined && { baseUrl: normalizedBaseUrl }),
+          modelId: request.modelId,
+          ...(request.region !== undefined && { region: request.region }),
+          ...(request.protocol !== undefined && { protocol: request.protocol }),
+          verifiedAt,
+          now,
+        });
+      } catch (error: unknown) {
+        if (error instanceof Error && /UNIQUE constraint failed/i.test(error.message)) {
+          throw new ModelAccessError({
+            kind: "invalid_request",
+            code: "provider_already_connected",
+            message: `A credential for "${request.provider}" is already connected on this computer.`,
+            retryable: false,
+            billingMode: request.mode,
+          });
+        }
+        throw error;
+      }
       options.onCredentialsChanged?.();
       readinessInputsChanged();
       return saved;
@@ -340,6 +358,10 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
       return store.getBotModel(botId);
     },
 
+    listBotModels(): ModelSlotConfig[] {
+      return store.listBotModels();
+    },
+
     updateSlots(request: UpdateModelSlotsRequest) {
       const existing = store.getBotModel(request.botId);
       const brain = request.brain ?? existing?.brain;
@@ -359,6 +381,14 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
         ...(routineCheap !== undefined && { routineCheap }),
         now: clock(),
       });
+      if (
+        brain.mode === "byok_api" ||
+        brain.mode === "custom_https" ||
+        routineCheap?.mode === "byok_api" ||
+        routineCheap?.mode === "custom_https"
+      ) {
+        options.onCredentialsChanged?.();
+      }
       readinessInputsChanged();
       return { slots, readiness: readinessOf(request.botId) };
     },

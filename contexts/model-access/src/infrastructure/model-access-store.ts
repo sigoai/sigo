@@ -7,16 +7,23 @@ import {
   brainAdapterForCliKind,
   byokProviderIdSchema,
   cliSubscriptionKindSchema,
+  extractKeyLast4,
   hostRuntimeStatusSchema,
   maskApiKey,
+  modelCredentialStatusSchema,
+  modelProviderProtocolSchema,
   modelSlotTargetSchema,
+  providerEndpointRegionSchema,
   quotaWindowStatusSchema,
   type ByokProviderId,
   type CoalescedQuotaEvent,
   type DetectedCliAgent,
+  type ModelCredentialStatus,
   type ModelCredentialSummary,
+  type ModelProviderProtocol,
   type ModelSlotConfig,
   type ModelSlotTarget,
+  type ProviderEndpointRegion,
   type QuotaWindowState,
   type QuotaWindowStatus,
 } from "../contract.ts";
@@ -31,6 +38,11 @@ const credentialRowSchema = z.object({
   base_url: z.string().nullable(),
   model_id: z.string(),
   key_hint: z.string(),
+  key_last4: z.string(),
+  status: modelCredentialStatusSchema,
+  checked_at: z.number().int().nullable(),
+  region: providerEndpointRegionSchema.nullable(),
+  protocol: modelProviderProtocolSchema.nullable(),
   encrypted_key_json: z.string(),
   verified_at: z.number().int().nullable(),
   created_at: z.number().int(),
@@ -92,6 +104,10 @@ export interface UpsertCredentialStoreInput {
   readonly apiKey: string;
   readonly baseUrl?: string | undefined;
   readonly modelId: string;
+  readonly status?: ModelCredentialStatus | undefined;
+  readonly checkedAt?: number | null | undefined;
+  readonly region?: ProviderEndpointRegion | undefined;
+  readonly protocol?: ModelProviderProtocol | undefined;
   readonly verifiedAt: number | null;
   readonly now: number;
 }
@@ -183,6 +199,11 @@ function mapCredentialRow(row: unknown): ModelCredentialSummary {
     ...(parsed.base_url !== null && { baseUrl: parsed.base_url }),
     modelId: parsed.model_id,
     keyHint: parsed.key_hint,
+    keyLast4: parsed.key_last4,
+    status: parsed.status,
+    checkedAt: parsed.checked_at,
+    ...(parsed.region !== null && { region: parsed.region }),
+    ...(parsed.protocol !== null && { protocol: parsed.protocol }),
     verifiedAt: parsed.verified_at,
     createdAt: parsed.created_at,
     updatedAt: parsed.updated_at,
@@ -307,13 +328,18 @@ export function createModelAccessStore(
       const existingCreatedAt = existing?.["created_at"];
       const createdAt = typeof existingCreatedAt === "number" ? existingCreatedAt : input.now;
       const keyHint = maskApiKey(input.apiKey);
+      const keyLast4 = extractKeyLast4(input.apiKey);
+      const status: ModelCredentialStatus =
+        input.status ?? (input.verifiedAt === null ? "invalid_key" : "ok");
+      const checkedAt = input.checkedAt !== undefined ? input.checkedAt : input.verifiedAt;
       const encrypted = sealEnvelope(input.apiKey, masterKey, credentialAad(environmentId, id));
 
       exec.run(
         `INSERT INTO model_credentials (
           id, environment_id, label, provider, mode, base_url, model_id,
-          key_hint, encrypted_key_json, verified_at, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          key_hint, key_last4, status, checked_at, region, protocol,
+          encrypted_key_json, verified_at, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           label = excluded.label,
           provider = excluded.provider,
@@ -321,6 +347,11 @@ export function createModelAccessStore(
           base_url = excluded.base_url,
           model_id = excluded.model_id,
           key_hint = excluded.key_hint,
+          key_last4 = excluded.key_last4,
+          status = excluded.status,
+          checked_at = excluded.checked_at,
+          region = excluded.region,
+          protocol = excluded.protocol,
           encrypted_key_json = excluded.encrypted_key_json,
           verified_at = excluded.verified_at,
           updated_at = excluded.updated_at`,
@@ -332,6 +363,11 @@ export function createModelAccessStore(
         input.baseUrl ?? null,
         input.modelId,
         keyHint,
+        keyLast4,
+        status,
+        checkedAt,
+        input.region ?? null,
+        input.protocol ?? null,
         encrypted,
         input.verifiedAt,
         createdAt,
@@ -406,7 +442,7 @@ export function createModelAccessStore(
     markCredentialRejected(id, executor) {
       return (
         execOf(executor).run(
-          "UPDATE model_credentials SET verified_at = NULL WHERE id = ? AND environment_id = ?",
+          "UPDATE model_credentials SET verified_at = NULL, status = 'invalid_key' WHERE id = ? AND environment_id = ?",
           id,
           environmentId,
         ).changes > 0

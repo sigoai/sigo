@@ -70,7 +70,7 @@ function resolveCredentialTarget(
       billingMode: target.mode,
     });
   }
-  if (credential.verifiedAt === null) {
+  if (credential.status === "invalid_key" || credential.verifiedAt === null) {
     return fail({
       kind: "auth_failed",
       code: "credential_rejected",
@@ -90,7 +90,8 @@ function resolveCredentialTarget(
       detail: "Save the credential again in the Bot model settings.",
     });
   }
-  return { ok: true, model: { provider: providerId, modelId: credential.modelId } };
+  const modelId = target.modelId.trim() || credential.modelId;
+  return { ok: true, model: { provider: providerId, modelId } };
 }
 
 function resolveCodingPlanTarget(

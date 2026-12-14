@@ -1,6 +1,7 @@
 export { createPiBrainAdapter, type PiBrainAdapterOptions } from "./adapter.ts";
 export {
   createBrainProviderRegistry,
+  type BrainModelDescriptor,
   type BrainProviderRegistryHandle,
   type BrainProviderRegistryOptions,
   type BrainQuotaExhaustedEvent,

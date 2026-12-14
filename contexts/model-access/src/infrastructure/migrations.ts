@@ -171,5 +171,190 @@ export const MODEL_ACCESS_MIGRATIONS: NamespaceMigrationSet = {
         UPDATE model_bot_models SET routine_cheap_json = NULL;
       `,
     },
+    {
+      version: 7,
+      name: "separate_credential_from_bot_model",
+      // ADR-0070 expand migration:
+      // 1. Add credential health/region/protocol/last4 columns while keeping legacy columns during expand.
+      // 2. Copy each credential's model_id onto referencing Bot slots BEFORE collapsing duplicates,
+      //    so Bots keep the exact model their credential ran previously.
+      // 3. Collapse duplicate listed-provider credentials (provider <> 'custom') per (environment_id, provider)
+      //    keeping the most recently verified row (tie-break: updated_at DESC, id ASC) and rewiring slots.
+      // 4. Mark migrated credentials pending verification (`unverified`, or `invalid_key` if previously rejected).
+      // 5. Enforce at most one credential per listed provider per environment via a partial unique index.
+      sql: (tx) => {
+        const columns = new Set(
+          tx.all("PRAGMA table_info(model_credentials)").map(({ name }) => name),
+        );
+        const isInitialUpgrade = !columns.has("status");
+        const alterStatements = [
+          !columns.has("status") &&
+            "ALTER TABLE model_credentials ADD COLUMN status TEXT NOT NULL DEFAULT 'unverified';",
+          !columns.has("checked_at") &&
+            "ALTER TABLE model_credentials ADD COLUMN checked_at INTEGER;",
+          !columns.has("region") && "ALTER TABLE model_credentials ADD COLUMN region TEXT;",
+          !columns.has("key_last4") &&
+            "ALTER TABLE model_credentials ADD COLUMN key_last4 TEXT NOT NULL DEFAULT '';",
+          !columns.has("protocol") && "ALTER TABLE model_credentials ADD COLUMN protocol TEXT;",
+        ]
+          .filter((stmt): stmt is string => typeof stmt === "string")
+          .join("\n");
+
+        const slotModelGuard = isInitialUpgrade
+          ? ""
+          : "AND COALESCE(json_extract(brain_json, '$.modelId'), '') = ''";
+        const routineModelGuard = isInitialUpgrade
+          ? ""
+          : "AND COALESCE(json_extract(routine_cheap_json, '$.modelId'), '') = ''";
+
+        const backfillStatusSql = isInitialUpgrade
+          ? `
+            UPDATE model_credentials
+            SET
+              status = CASE WHEN verified_at IS NULL THEN 'invalid_key' ELSE 'unverified' END,
+              checked_at = verified_at,
+              key_last4 = CASE
+                WHEN instr(key_hint, '...') > 0 THEN substr(key_hint, instr(key_hint, '...') + 3)
+                WHEN length(key_hint) >= 4 THEN substr(key_hint, -4)
+                ELSE key_hint
+              END,
+              protocol = CASE
+                WHEN provider = 'custom' AND protocol IS NULL THEN 'openai-completions'
+                ELSE protocol
+              END;
+          `
+          : "";
+
+        return `
+          ${alterStatements}
+
+          UPDATE model_bot_models
+          SET brain_json = json_set(
+            brain_json,
+            '$.modelId',
+            (
+              SELECT c.model_id
+              FROM model_credentials AS c
+              WHERE c.id = json_extract(model_bot_models.brain_json, '$.credentialId')
+            )
+          )
+          WHERE json_extract(brain_json, '$.mode') IN ('byok_api', 'custom_https')
+            AND json_extract(brain_json, '$.credentialId') IS NOT NULL
+            ${slotModelGuard}
+            AND EXISTS (
+              SELECT 1
+              FROM model_credentials AS c
+              WHERE c.id = json_extract(model_bot_models.brain_json, '$.credentialId')
+                AND c.model_id <> ''
+            );
+
+          UPDATE model_bot_models
+          SET routine_cheap_json = json_set(
+            routine_cheap_json,
+            '$.modelId',
+            (
+              SELECT c.model_id
+              FROM model_credentials AS c
+              WHERE c.id = json_extract(model_bot_models.routine_cheap_json, '$.credentialId')
+            )
+          )
+          WHERE routine_cheap_json IS NOT NULL
+            AND json_extract(routine_cheap_json, '$.mode') IN ('byok_api', 'custom_https')
+            AND json_extract(routine_cheap_json, '$.credentialId') IS NOT NULL
+            ${routineModelGuard}
+            AND EXISTS (
+              SELECT 1
+              FROM model_credentials AS c
+              WHERE c.id = json_extract(model_bot_models.routine_cheap_json, '$.credentialId')
+                AND c.model_id <> ''
+            );
+
+          UPDATE model_bot_models
+          SET brain_json = json_set(
+            brain_json,
+            '$.credentialId',
+            (
+              SELECT winner.id
+              FROM model_credentials AS dup
+              JOIN model_credentials AS winner
+                ON winner.environment_id = dup.environment_id
+               AND winner.provider = dup.provider
+              WHERE dup.id = json_extract(model_bot_models.brain_json, '$.credentialId')
+                AND dup.provider <> 'custom'
+              ORDER BY
+                CASE WHEN winner.verified_at IS NOT NULL THEN 1 ELSE 0 END DESC,
+                winner.verified_at DESC,
+                winner.updated_at DESC,
+                winner.id ASC
+              LIMIT 1
+            )
+          )
+          WHERE json_extract(brain_json, '$.mode') IN ('byok_api', 'custom_https')
+            AND json_extract(brain_json, '$.credentialId') IS NOT NULL
+            AND EXISTS (
+              SELECT 1
+              FROM model_credentials AS dup
+              WHERE dup.id = json_extract(model_bot_models.brain_json, '$.credentialId')
+                AND dup.provider <> 'custom'
+            );
+
+          UPDATE model_bot_models
+          SET routine_cheap_json = json_set(
+            routine_cheap_json,
+            '$.credentialId',
+            (
+              SELECT winner.id
+              FROM model_credentials AS dup
+              JOIN model_credentials AS winner
+                ON winner.environment_id = dup.environment_id
+               AND winner.provider = dup.provider
+              WHERE dup.id = json_extract(model_bot_models.routine_cheap_json, '$.credentialId')
+                AND dup.provider <> 'custom'
+              ORDER BY
+                CASE WHEN winner.verified_at IS NOT NULL THEN 1 ELSE 0 END DESC,
+                winner.verified_at DESC,
+                winner.updated_at DESC,
+                winner.id ASC
+              LIMIT 1
+            )
+          )
+          WHERE routine_cheap_json IS NOT NULL
+            AND json_extract(routine_cheap_json, '$.mode') IN ('byok_api', 'custom_https')
+            AND json_extract(routine_cheap_json, '$.credentialId') IS NOT NULL
+            AND EXISTS (
+              SELECT 1
+              FROM model_credentials AS dup
+              WHERE dup.id = json_extract(model_bot_models.routine_cheap_json, '$.credentialId')
+                AND dup.provider <> 'custom'
+            );
+
+          DELETE FROM model_credentials
+          WHERE provider <> 'custom'
+            AND id NOT IN (
+              SELECT id FROM (
+                SELECT
+                  id,
+                  ROW_NUMBER() OVER (
+                    PARTITION BY environment_id, provider
+                    ORDER BY
+                      CASE WHEN verified_at IS NOT NULL THEN 1 ELSE 0 END DESC,
+                      verified_at DESC,
+                      updated_at DESC,
+                      id ASC
+                  ) AS rn
+                FROM model_credentials
+                WHERE provider <> 'custom'
+              )
+              WHERE rn = 1
+            );
+
+          ${backfillStatusSql}
+
+          CREATE UNIQUE INDEX IF NOT EXISTS model_credentials_env_provider_uniq
+            ON model_credentials(environment_id, provider)
+            WHERE provider <> 'custom';
+        `;
+      },
+    },
   ],
 };
