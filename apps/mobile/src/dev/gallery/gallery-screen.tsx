@@ -9,6 +9,7 @@ import { nativeColorSchemeFor } from "../../platform/theme/themePreference.ts";
 import { appearancePreferenceStore } from "../../storage/preferences-storage.ts";
 import { IconButton, PillTabs, Segmented } from "../../ui/index.ts";
 import { chatEntries } from "./entries/chat.tsx";
+import { botFeatureEntries } from "./entries/feature-bots.tsx";
 import { infraEntries } from "./entries/infra.tsx";
 import { patternFeedbackEntries } from "./entries/patterns-feedback.tsx";
 import { patternNavigationEntries } from "./entries/patterns-navigation.tsx";
@@ -25,6 +26,7 @@ export const GALLERY_GROUPS: readonly GalleryGroup[] = [
   { key: "navigation", label: "Patterns · Navigation", entries: patternNavigationEntries },
   { key: "feedback", label: "Patterns · Feedback", entries: patternFeedbackEntries },
   { key: "chat", label: "Chat", entries: chatEntries },
+  { key: "bots", label: "Bots · Models", entries: botFeatureEntries },
   { key: "infra", label: "Infra", entries: infraEntries },
 ];
 
