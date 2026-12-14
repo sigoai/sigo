@@ -17,13 +17,18 @@ import {
   connectModelCredential,
   deleteModelCredential,
   detectCliAgents,
+  disconnectModelCredential,
+  getCredentialBalance,
   getModelAccessOverview,
   getQuotaStatus,
+  recheckModelCredential,
+  replaceModelCredential,
   reportQuotaWindow,
   updateModelSlots,
   upsertModelCredential,
   type ModelAccessApiTransport,
 } from "@sigo/model-access/client";
+import { codingPlanTarget } from "@sigo/model-access/contract";
 import {
   DISABLED_NATIVE_BRAIN_TOOLS,
   type CliSubprocessEvent,
@@ -990,5 +995,114 @@ describe("Bot model resolution through the Host daemon (ADR-0057)", () => {
       credentialId: connected.credential.id,
     });
     expect(connected.readiness?.state).toBe("ready");
+  });
+
+  test("POST /api/models/credentials/{replace,recheck,disconnect,balance} manage credentials end-to-end (SIGO-805)", async () => {
+    const validKeys = new Set(["sk-or-v1-first-1111"]);
+    let creditsRemaining = 12.4;
+    const stubFetch: typeof globalThis.fetch = async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const headers = new Headers(init?.headers);
+      const key = (headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
+      if (url.endsWith("/credits")) {
+        if (!validKeys.has(key)) return Response.json({ error: "unauthorized" }, { status: 401 });
+        return Response.json({
+          data: { total_credits: 20, total_usage: 20 - creditsRemaining },
+        });
+      }
+      if (!validKeys.has(key)) {
+        return Response.json({ error: { code: 401, message: "Invalid key" } }, { status: 401 });
+      }
+      return Response.json({
+        id: "chatcmpl_probe",
+        choices: [
+          {
+            index: 0,
+            finish_reason: "tool_calls",
+            message: {
+              tool_calls: [{ function: { name: "sigo_probe_echo" } }],
+            },
+          },
+        ],
+      });
+    };
+
+    const { rawPost, botTransport, modelTransport } = await startTestHostDaemon({
+      modelAccess: {
+        loginShell: fakeLoginShell({}),
+        fetchFn: stubFetch,
+      },
+    });
+
+    const created = await createBot(botTransport, {
+      name: "Nova",
+      preset: "blank",
+      avatar: { seed: 2, tone: 2 },
+    });
+
+    const connected = await connectModelCredential(modelTransport, {
+      provider: "openrouter",
+      apiKey: "sk-or-v1-first-1111",
+      botId: created.bot.id,
+    });
+    const credId = connected.credential.id;
+
+    // Balance endpoint returns live balance.
+    const balance = await getCredentialBalance(modelTransport, { credentialId: credId });
+    expect(balance).toMatchObject({
+      credentialId: credId,
+      provider: "openrouter",
+      status: "available",
+      formatted: "$12.40 left",
+    });
+
+    // Replace with invalid key returns HTTP 422 and preserves old key.
+    const badReplace = await rawPost("/api/models/credentials/replace", {
+      credentialId: credId,
+      apiKey: "sk-or-v1-wrong-0000",
+    });
+    expect(badReplace.status).toBe(422);
+    expect((await getModelAccessOverview(modelTransport)).credentials[0]?.keyLast4).toBe("1111");
+
+    // Replace with valid key swaps atomically.
+    validKeys.add("sk-or-v1-second-9999");
+    creditsRemaining = 5.5;
+    const replaced = await replaceModelCredential(modelTransport, {
+      credentialId: credId,
+      apiKey: "sk-or-v1-second-9999",
+    });
+    expect(replaced.credential.keyLast4).toBe("9999");
+    expect(replaced.credential.status).toBe("ok");
+
+    // Recheck reflects key revocation cleanly.
+    validKeys.delete("sk-or-v1-second-9999");
+    const rechecked = await recheckModelCredential(modelTransport, { credentialId: credId });
+    expect(rechecked).toMatchObject({
+      ok: false,
+      errorCode: "invalid_key",
+      credential: { id: credId, status: "invalid_key" },
+    });
+
+    // Disconnect without replacement returns HTTP 409 credential_in_use.
+    const blockedDisconnect = await rawPost("/api/models/credentials/disconnect", {
+      credentialId: credId,
+    });
+    expect(blockedDisconnect.status).toBe(409);
+    expect(await blockedDisconnect.json()).toMatchObject({ error: "credential_in_use" });
+
+    // Disconnect with replacement rewires Nova and deletes credential atomically.
+    const disconnected = await disconnectModelCredential(modelTransport, {
+      credentialId: credId,
+      replacement: codingPlanTarget("codex"),
+    });
+    expect(disconnected).toEqual({
+      deleted: true,
+      credentialId: credId,
+      updatedBotIds: [created.bot.id],
+    });
+
+    const finalOverview = await getModelAccessOverview(modelTransport, { botId: created.bot.id });
+    expect(finalOverview.credentials).toHaveLength(0);
+    expect(finalOverview.botModel?.brain.cliKind).toBe("codex");
   });
 });

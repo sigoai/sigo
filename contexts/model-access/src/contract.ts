@@ -37,6 +37,11 @@ export const MODEL_ACCESS_API_PATHS: {
   readonly overview: "/api/models/overview";
   readonly detectCli: "/api/models/cli/detect";
   readonly connectCredential: "/api/models/credentials/connect";
+  // Credential management (SIGO-805)
+  readonly replaceCredential: "/api/models/credentials/replace";
+  readonly recheckCredential: "/api/models/credentials/recheck";
+  readonly disconnectCredential: "/api/models/credentials/disconnect";
+  readonly getCredentialBalance: "/api/models/credentials/balance";
   readonly upsertCredential: "/api/models/credentials/upsert";
   readonly deleteCredential: "/api/models/credentials/delete";
   readonly updateSlots: "/api/models/slots/update";
@@ -48,6 +53,11 @@ export const MODEL_ACCESS_API_PATHS: {
   overview: "/api/models/overview",
   detectCli: "/api/models/cli/detect",
   connectCredential: "/api/models/credentials/connect",
+  // Credential management (SIGO-805)
+  replaceCredential: "/api/models/credentials/replace",
+  recheckCredential: "/api/models/credentials/recheck",
+  disconnectCredential: "/api/models/credentials/disconnect",
+  getCredentialBalance: "/api/models/credentials/balance",
   upsertCredential: "/api/models/credentials/upsert",
   deleteCredential: "/api/models/credentials/delete",
   updateSlots: "/api/models/slots/update",
@@ -503,6 +513,8 @@ export interface ModelAccessOverviewResponse {
   readonly codingPlans: readonly CodingPlanReadiness[];
   /** The requested Bot's model selection; absent when it has none or no Bot was requested. */
   readonly botModel?: ModelSlotConfig | undefined;
+  /** All saved Bot model selections on this environment (used by Models page & Manage step). */
+  readonly botModels?: readonly ModelSlotConfig[] | undefined;
   /** The requested Bot's Model readiness; absent when no Bot was requested. */
   readonly readiness?: ModelReadiness | undefined;
   readonly quotaWindows: readonly QuotaWindowState[];
@@ -514,6 +526,7 @@ export const modelAccessOverviewResponseSchema: z.ZodType<ModelAccessOverviewRes
   detectedClis: z.array(detectedCliAgentSchema),
   codingPlans: z.array(codingPlanReadinessSchema),
   botModel: modelSlotConfigSchema.optional(),
+  botModels: z.array(modelSlotConfigSchema).optional(),
   readiness: modelReadinessSchema.optional(),
   quotaWindows: z.array(quotaWindowStateSchema),
 });
@@ -586,6 +599,121 @@ export const connectModelCredentialResponseSchema: z.ZodType<ConnectModelCredent
     slots: modelSlotConfigSchema.optional(),
     readiness: modelReadinessSchema.optional(),
   });
+
+// ---- Credential management (SIGO-805) ----
+
+/** Replace a stored credential's API key only after the new key passes verification. */
+export interface ReplaceModelCredentialRequest {
+  readonly credentialId: string;
+  readonly apiKey: string;
+  readonly modelId?: string | undefined;
+}
+
+export const replaceModelCredentialRequestSchema: z.ZodType<ReplaceModelCredentialRequest> =
+  z.object({
+    credentialId: z.string().min(1).max(128),
+    apiKey: z.string().trim().min(1).max(4096),
+    modelId: z.string().trim().min(1).max(200).optional(),
+  });
+
+export interface ReplaceModelCredentialResponse {
+  readonly credential: ModelCredentialSummary;
+}
+
+export const replaceModelCredentialResponseSchema: z.ZodType<ReplaceModelCredentialResponse> =
+  z.object({
+    credential: modelCredentialSummarySchema,
+  });
+
+/** Re-verify a stored credential using its decrypted key and refresh its status and `checkedAt`. */
+export interface RecheckModelCredentialRequest {
+  readonly credentialId: string;
+}
+
+export const recheckModelCredentialRequestSchema: z.ZodType<RecheckModelCredentialRequest> =
+  z.object({
+    credentialId: z.string().min(1).max(128),
+  });
+
+export interface RecheckModelCredentialResponse {
+  readonly credential: ModelCredentialSummary;
+  readonly ok: boolean;
+  readonly errorCode?: ProviderProbeErrorCode | undefined;
+}
+
+export const recheckModelCredentialResponseSchema: z.ZodType<RecheckModelCredentialResponse> =
+  z.object({
+    credential: modelCredentialSummarySchema,
+    ok: z.boolean(),
+    errorCode: providerProbeErrorCodeSchema.optional(),
+  });
+
+/**
+ * Disconnect a stored credential. When any Bot uses this credential, `replacement` is required
+ * and applied to those Bots atomically in the same SQLite transaction that deletes the credential.
+ */
+export interface DisconnectModelCredentialRequest {
+  readonly credentialId: string;
+  readonly replacement?: ModelSlotTarget | undefined;
+}
+
+export const disconnectModelCredentialRequestSchema: z.ZodType<DisconnectModelCredentialRequest> =
+  z.object({
+    credentialId: z.string().min(1).max(128),
+    replacement: modelSlotTargetSchema.optional(),
+  });
+
+export interface DisconnectModelCredentialResponse {
+  readonly deleted: true;
+  readonly credentialId: string;
+  readonly updatedBotIds: readonly string[];
+}
+
+export const disconnectModelCredentialResponseSchema: z.ZodType<DisconnectModelCredentialResponse> =
+  z.object({
+    deleted: z.literal(true),
+    credentialId: z.string().min(1).max(128),
+    updatedBotIds: z.array(z.string().min(1).max(128)),
+  });
+
+export const CREDENTIAL_BALANCE_CURRENCIES = ["USD", "CNY"] as const;
+export type CredentialBalanceCurrency = (typeof CREDENTIAL_BALANCE_CURRENCIES)[number];
+export const credentialBalanceCurrencySchema: z.ZodType<CredentialBalanceCurrency> = z.enum(
+  CREDENTIAL_BALANCE_CURRENCIES,
+);
+
+export const CREDENTIAL_BALANCE_STATUSES = ["available", "unsupported", "unavailable"] as const;
+export type CredentialBalanceStatus = (typeof CREDENTIAL_BALANCE_STATUSES)[number];
+export const credentialBalanceStatusSchema: z.ZodType<CredentialBalanceStatus> = z.enum(
+  CREDENTIAL_BALANCE_STATUSES,
+);
+
+export interface GetCredentialBalanceRequest {
+  readonly credentialId: string;
+}
+
+export const getCredentialBalanceRequestSchema: z.ZodType<GetCredentialBalanceRequest> = z.object({
+  credentialId: z.string().min(1).max(128),
+});
+
+/** Live on-demand provider balance (OpenRouter, DeepSeek, Kimi); never persisted to SQLite. */
+export interface CredentialBalanceResult {
+  readonly credentialId: string;
+  readonly provider: ByokProviderId;
+  readonly status: CredentialBalanceStatus;
+  readonly amount?: number | undefined;
+  readonly currency?: CredentialBalanceCurrency | undefined;
+  readonly formatted?: string | undefined;
+}
+
+export const credentialBalanceResultSchema: z.ZodType<CredentialBalanceResult> = z.object({
+  credentialId: z.string().min(1).max(128),
+  provider: byokProviderIdSchema,
+  status: credentialBalanceStatusSchema,
+  amount: z.number().finite().optional(),
+  currency: credentialBalanceCurrencySchema.optional(),
+  formatted: z.string().max(64).optional(),
+});
 
 export interface UpsertModelCredentialRequest {
   readonly id?: string | undefined;
@@ -738,6 +866,47 @@ export function maskApiKey(rawKey: string): string {
 export function extractKeyLast4(rawKey: string): string {
   const trimmed = rawKey.trim();
   return trimmed.length <= 4 ? trimmed : trimmed.slice(-4);
+}
+
+/** Format a live remaining balance as shown in `DeskModels` and `DeskAddProvider` (`$12.40 left`, `¥86.20 left`). */
+export function formatCredentialBalance(
+  amount: number,
+  currency: CredentialBalanceCurrency,
+): string {
+  const symbol = currency === "CNY" ? "¥" : "$";
+  const clamped = Number.isFinite(amount) ? Math.max(0, amount) : 0;
+  return `${symbol}${clamped.toFixed(2)} left`;
+}
+
+/** Return sorted Bot IDs whose `brain` or `routineCheap` slot references the given credential ID. */
+export function botIdsUsingCredential(
+  botModels: readonly ModelSlotConfig[] | undefined,
+  credentialId: string,
+): readonly string[] {
+  if (!botModels || botModels.length === 0) return [];
+  return botModels
+    .filter(
+      (slot) =>
+        slot.brain.credentialId === credentialId || slot.routineCheap.credentialId === credentialId,
+    )
+    .map((slot) => slot.botId)
+    .sort();
+}
+
+/** Return sorted Bot IDs whose `brain` or `routineCheap` slot uses the given coding plan. */
+export function botIdsUsingCodingPlan(
+  botModels: readonly ModelSlotConfig[] | undefined,
+  codingPlan: CliSubscriptionKind,
+): readonly string[] {
+  if (!botModels || botModels.length === 0) return [];
+  return botModels
+    .filter(
+      (slot) =>
+        (slot.brain.mode === "subscription_cli" && slot.brain.cliKind === codingPlan) ||
+        (slot.routineCheap.mode === "subscription_cli" && slot.routineCheap.cliKind === codingPlan),
+    )
+    .map((slot) => slot.botId)
+    .sort();
 }
 
 /** Build the canonical environment-scoped subscription quota key for a personal CLI subscription. */

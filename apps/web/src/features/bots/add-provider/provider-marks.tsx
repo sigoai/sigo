@@ -39,6 +39,26 @@ const PROVIDER_MARK_GLYPHS: Readonly<Record<AddProviderMarkId, ProviderMarkGlyph
   },
 };
 
+export interface ProviderMarkIconProps {
+  readonly markId: AddProviderMarkId;
+  readonly className?: string;
+}
+
+/** Bare monochrome provider mark SVG without a tile background (used in quick-pick chips). */
+export function ProviderMarkIcon({ markId, className }: ProviderMarkIconProps) {
+  const glyph = PROVIDER_MARK_GLYPHS[markId];
+  return (
+    <svg
+      viewBox={glyph.viewBox}
+      fill="currentColor"
+      aria-hidden="true"
+      className={cn("size-3.5 flex-none", className)}
+    >
+      <path fillRule="evenodd" d={glyph.path} />
+    </svg>
+  );
+}
+
 export interface ProviderMarkTileProps {
   readonly markId: AddProviderMarkId;
   readonly label: string;
@@ -56,7 +76,6 @@ export function ProviderMarkTile({
   decorative = false,
   className,
 }: ProviderMarkTileProps) {
-  const glyph = PROVIDER_MARK_GLYPHS[markId];
   return (
     <span
       {...(decorative ? { "aria-hidden": true } : { role: "img", "aria-label": label })}
@@ -66,14 +85,7 @@ export function ProviderMarkTile({
         className,
       )}
     >
-      <svg
-        viewBox={glyph.viewBox}
-        fill="currentColor"
-        aria-hidden="true"
-        className={size === "sm" ? "size-3.5" : "size-4"}
-      >
-        <path fillRule="evenodd" d={glyph.path} />
-      </svg>
+      <ProviderMarkIcon markId={markId} className={size === "sm" ? "size-3.5" : "size-4"} />
     </span>
   );
 }

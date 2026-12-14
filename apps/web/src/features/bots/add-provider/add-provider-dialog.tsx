@@ -1,31 +1,45 @@
 import {
   CODING_PLAN_SETUP,
+  botIdsUsingCredential,
   codingPlanTarget,
   getModelProvider,
   type CliSubscriptionKind,
   type CodingPlanReadiness,
+  type CredentialBalanceResult,
   type ListedModelProviderId,
   type ModelCredentialSummary,
+  type ModelSlotConfig,
+  type ModelSlotTarget,
+  type ProviderProbeErrorCode,
 } from "@sigo/model-access/contract";
 import {
   addProviderFlowReducer,
   addProviderStepTitle,
   buildAddProviderListGroups,
+  buildReplacementModelOptions,
   createInitialAddProviderState,
   extractProviderProbeErrorCode,
   type AddProviderFlowState,
   type AddProviderListRow,
+  type ReplacementModelOption,
 } from "@sigo/model-access/headless";
 import { ChevronLeft, X } from "lucide-react";
-import { useEffect, useReducer } from "react";
+import { useEffect, useReducer, useState } from "react";
 
 import { Dialog, DialogContent, DialogTitle, toast } from "../../../ui/index.ts";
-import { useModelAccessMutations } from "../model-access-api.ts";
+import {
+  ModelAccessRequestError,
+  useCredentialBalance,
+  useModelAccessMutations,
+} from "../model-access-api.ts";
 import { useCodingPlanSignIn } from "../use-coding-plan-sign-in.ts";
 import { AddProviderConnectStep } from "./connect-step.tsx";
 import { AddProviderConnectedStep } from "./connected-step.tsx";
+import { AddProviderDisconnectStep } from "./disconnect-step.tsx";
 import { AddProviderListStep } from "./list-step.tsx";
+import { AddProviderManageStep } from "./manage-step.tsx";
 import { ProviderMarkTile } from "./provider-marks.tsx";
+import { AddProviderReplaceStep } from "./replace-step.tsx";
 
 export interface AddProviderDialogSurfaceProps {
   readonly state: AddProviderFlowState;
@@ -48,7 +62,26 @@ export interface AddProviderDialogSurfaceProps {
   readonly onSubmit: () => void;
   readonly onChangeConnectedModel: (modelId: string) => void;
   readonly onDone: () => void;
+  // Credential management props (SIGO-805)
+  readonly usedByBotNames?: readonly string[] | undefined;
+  readonly balance?: CredentialBalanceResult | undefined;
+  readonly balanceLoading?: boolean | undefined;
+  readonly rechecking?: boolean | undefined;
+  readonly recheckErrorCode?: ProviderProbeErrorCode | null | undefined;
+  readonly disconnecting?: boolean | undefined;
+  readonly replacementOptions?: readonly ReplacementModelOption[] | undefined;
+  readonly now?: number | undefined;
+  readonly onOpenDisconnect?: (() => void) | undefined;
+  readonly onCheckAgain?: (() => void) | undefined;
+  readonly onOpenReplace?: (() => void) | undefined;
+  readonly onSelectReplacement?: ((target: ModelSlotTarget) => void) | undefined;
+  readonly onConfirmDisconnect?: (() => void) | undefined;
 }
+
+const EMPTY_BOT_NAMES: readonly string[] = [];
+const EMPTY_BOTS: readonly { readonly id: string; readonly name: string }[] = [];
+const EMPTY_REPLACEMENTS: readonly ReplacementModelOption[] = [];
+const NOOP = () => undefined;
 
 /**
  * Pure presentation surface of `DeskAddProvider` (520px panel, header, step router).
@@ -74,6 +107,19 @@ export function AddProviderDialogSurface({
   onSubmit,
   onChangeConnectedModel,
   onDone,
+  usedByBotNames = EMPTY_BOT_NAMES,
+  balance,
+  balanceLoading = false,
+  rechecking = false,
+  recheckErrorCode = null,
+  disconnecting = false,
+  replacementOptions = EMPTY_REPLACEMENTS,
+  now,
+  onOpenDisconnect = NOOP,
+  onCheckAgain = NOOP,
+  onOpenReplace = NOOP,
+  onSelectReplacement = NOOP,
+  onConfirmDisconnect = NOOP,
 }: AddProviderDialogSurfaceProps) {
   const title = addProviderStepTitle(state.step, state.providerId, state.mode);
   const provider = state.providerId ? getModelProvider(state.providerId) : null;
@@ -87,9 +133,10 @@ export function AddProviderDialogSurface({
       state.step === "manage" ||
       state.step === "replace");
   const groups = buildAddProviderListGroups({ codingPlans, credentials });
-  const currentCredential = state.credentialId
-    ? credentials.find((item) => item.id === state.credentialId)
-    : undefined;
+  const currentCredential =
+    (state.credentialId ? credentials.find((item) => item.id === state.credentialId) : undefined) ??
+    (state.connectedCredential?.id === state.credentialId ? state.connectedCredential : undefined);
+  const isReplaceFlow = state.step === "replace" || state.mode === "replace";
 
   return (
     <section
@@ -142,7 +189,23 @@ export function AddProviderDialogSurface({
           state.step === "verifying" ||
           state.step === "failed" ||
           state.step === "replace") &&
-          state.providerId && (
+          state.providerId &&
+          (isReplaceFlow ? (
+            <AddProviderReplaceStep
+              state={state}
+              providerId={state.providerId}
+              computerName={computerName}
+              currentKeyLast4={currentCredential?.keyLast4}
+              onApiKeyChange={onApiKeyChange}
+              onPasteClick={onPasteClick}
+              onClearClick={onClearClick}
+              onSwitchProvider={onSwitchProvider}
+              onOpenModelPicker={onOpenModelPicker}
+              onSelectModel={onSelectModel}
+              onCancel={onClose}
+              onSubmit={onSubmit}
+            />
+          ) : (
             <AddProviderConnectStep
               state={state}
               providerId={state.providerId}
@@ -157,7 +220,7 @@ export function AddProviderDialogSurface({
               onCancel={onClose}
               onSubmit={onSubmit}
             />
-          )}
+          ))}
 
         {state.step === "done" && state.providerId && (
           <AddProviderConnectedStep
@@ -170,6 +233,37 @@ export function AddProviderDialogSurface({
             updatingModel={updatingModel}
             onChangeModel={onChangeConnectedModel}
             onDone={onDone}
+          />
+        )}
+
+        {state.step === "manage" && currentCredential && (
+          <AddProviderManageStep
+            credential={currentCredential}
+            computerName={computerName}
+            usedByBotNames={usedByBotNames}
+            balance={balance}
+            balanceLoading={balanceLoading}
+            rechecking={rechecking}
+            recheckErrorCode={recheckErrorCode}
+            now={now}
+            onDisconnect={onOpenDisconnect}
+            onCheckAgain={onCheckAgain}
+            onReplaceKey={onOpenReplace}
+          />
+        )}
+
+        {state.step === "disconnect" && state.providerId && provider && (
+          <AddProviderDisconnectStep
+            providerName={provider.displayName}
+            computerName={computerName}
+            affectedBotNames={usedByBotNames}
+            replacementOptions={replacementOptions}
+            selectedTarget={state.replacementTarget}
+            disconnecting={disconnecting}
+            errorMessage={state.disconnectError}
+            onSelectReplacement={onSelectReplacement}
+            onCancel={onBack}
+            onConfirm={onConfirmDisconnect}
           />
         )}
       </div>
@@ -186,12 +280,60 @@ export interface AddProviderDialogProps {
   readonly botName?: string | undefined;
   readonly codingPlans: readonly CodingPlanReadiness[];
   readonly credentials: readonly ModelCredentialSummary[];
-  /** Optional initial provider to open directly on the `connect` step. */
+  /** Optional initial provider to open directly on the `connect`, `manage`, `replace`, or `disconnect` step. */
   readonly initialProviderId?: ListedModelProviderId | undefined;
+  /** Optional initial step when opening the dialog directly on a specific credential flow. */
+  readonly initialStep?: "list" | "connect" | "manage" | "replace" | "disconnect" | undefined;
+  /** Optional credential ID when opening directly on `manage`, `replace`, or `disconnect`. */
+  readonly initialCredentialId?: string | undefined;
+  /** Bots on this computer, used to display human Bot names on Manage and Disconnect steps. */
+  readonly bots?: readonly { readonly id: string; readonly name: string }[] | undefined;
+  /** Saved Bot model selections on this computer, used to compute which Bots use each credential. */
+  readonly botModels?: readonly ModelSlotConfig[] | undefined;
   /** Optional hook for `Custom endpoint` until SIGO-806 mounts `connect-custom` inside the dialog. */
   readonly onSelectCustomEndpoint?: (() => void) | undefined;
-  /** Optional hook when clicking an already-connected provider (for SIGO-805 `manage` step). */
+  /** Optional hook when clicking an already-connected provider. */
   readonly onManageCredential?: ((credential: ModelCredentialSummary) => void) | undefined;
+}
+
+function buildInitialDialogState(input: {
+  readonly initialProviderId?: ListedModelProviderId | undefined;
+  readonly initialStep?: "list" | "connect" | "manage" | "replace" | "disconnect" | undefined;
+  readonly initialCredentialId?: string | undefined;
+  readonly initialReplacement?: ModelSlotTarget | null | undefined;
+}): AddProviderFlowState {
+  const base = createInitialAddProviderState();
+  if (input.initialProviderId && input.initialCredentialId) {
+    if (input.initialStep === "replace") {
+      return addProviderFlowReducer(base, {
+        type: "open_replace",
+        providerId: input.initialProviderId,
+        credentialId: input.initialCredentialId,
+      });
+    }
+    if (input.initialStep === "disconnect") {
+      return addProviderFlowReducer(base, {
+        type: "open_disconnect",
+        providerId: input.initialProviderId,
+        credentialId: input.initialCredentialId,
+        initialReplacement: input.initialReplacement ?? null,
+      });
+    }
+    if (input.initialStep === "manage") {
+      return addProviderFlowReducer(base, {
+        type: "open_manage",
+        providerId: input.initialProviderId,
+        credentialId: input.initialCredentialId,
+      });
+    }
+  }
+  if (input.initialProviderId) {
+    return addProviderFlowReducer(base, {
+      type: "select_provider",
+      providerId: input.initialProviderId,
+    });
+  }
+  return base;
 }
 
 /**
@@ -208,29 +350,85 @@ export function AddProviderDialog({
   codingPlans,
   credentials,
   initialProviderId,
+  initialStep,
+  initialCredentialId,
+  bots = EMPTY_BOTS,
+  botModels,
   onSelectCustomEndpoint,
   onManageCredential,
 }: AddProviderDialogProps) {
-  const { connectCredential, updateSlots } = useModelAccessMutations(environmentId);
+  const {
+    connectCredential,
+    replaceCredential,
+    recheckCredential,
+    disconnectCredential,
+    updateSlots,
+  } = useModelAccessMutations(environmentId);
   const signIn = useCodingPlanSignIn(environmentId);
+  const [recheckError, setRecheckError] = useState<{
+    readonly credentialId: string;
+    readonly errorCode: ProviderProbeErrorCode;
+  } | null>(null);
 
   const [state, dispatch] = useReducer(addProviderFlowReducer, undefined, () =>
-    initialProviderId
-      ? addProviderFlowReducer(createInitialAddProviderState(), {
-          type: "select_provider",
-          providerId: initialProviderId,
-        })
-      : createInitialAddProviderState(),
+    buildInitialDialogState({ initialProviderId, initialStep, initialCredentialId }),
   );
 
   useEffect(() => {
     if (!open) return;
-    if (initialProviderId) {
+    if (initialProviderId && initialCredentialId && initialStep === "replace") {
+      dispatch({
+        type: "open_replace",
+        providerId: initialProviderId,
+        credentialId: initialCredentialId,
+      });
+    } else if (initialProviderId && initialCredentialId && initialStep === "disconnect") {
+      dispatch({
+        type: "open_disconnect",
+        providerId: initialProviderId,
+        credentialId: initialCredentialId,
+      });
+    } else if (initialProviderId && initialCredentialId && initialStep === "manage") {
+      dispatch({
+        type: "open_manage",
+        providerId: initialProviderId,
+        credentialId: initialCredentialId,
+      });
+    } else if (initialProviderId) {
       dispatch({ type: "select_provider", providerId: initialProviderId });
     } else {
       dispatch({ type: "reset" });
     }
-  }, [open, initialProviderId]);
+  }, [open, initialProviderId, initialStep, initialCredentialId]);
+
+  const recheckErrorCode =
+    open && state.step === "manage" && recheckError?.credentialId === state.credentialId
+      ? recheckError.errorCode
+      : null;
+
+  const currentCredential =
+    (state.credentialId ? credentials.find((item) => item.id === state.credentialId) : undefined) ??
+    (state.connectedCredential?.id === state.credentialId ? state.connectedCredential : undefined);
+  const supportsBalance =
+    currentCredential !== undefined && getModelProvider(currentCredential.provider).supportsBalance;
+  const balanceQuery = useCredentialBalance(
+    environmentId,
+    currentCredential?.id ?? "",
+    open && state.step === "manage" && supportsBalance && Boolean(currentCredential?.id),
+  );
+
+  const botNameById = new Map(bots.map((item) => [item.id, item.name]));
+  const usedByBotIds = currentCredential
+    ? botIdsUsingCredential(botModels, currentCredential.id)
+    : [];
+  const usedByBotNames = usedByBotIds.map((id) => botNameById.get(id) ?? id);
+  const replacementOptions = currentCredential
+    ? buildReplacementModelOptions({
+        codingPlans,
+        credentials,
+        excludeCredentialId: currentCredential.id,
+      })
+    : [];
 
   function handleClose() {
     if (state.step === "verifying") return;
@@ -279,25 +477,12 @@ export function AddProviderDialog({
         onManageCredential(row.credential);
         return;
       }
-      if (botId) {
-        updateSlots.mutate(
-          {
-            botId,
-            brain: {
-              mode: row.credential.mode,
-              provider: row.credential.provider,
-              modelId: row.credential.modelId || getModelProvider(row.id).recommendedModel,
-              credentialId: row.credential.id,
-            },
-          },
-          {
-            onSuccess: () => onOpenChange(false),
-            onError: () => toast.error("Could not switch the Bot model."),
-          },
-        );
-        return;
-      }
-      toast.info(`${row.name} is already connected on ${computerName}.`);
+      setRecheckError(null);
+      dispatch({
+        type: "select_provider",
+        providerId: row.id,
+        existingCredentialId: row.credential.id,
+      });
       return;
     }
     dispatch({ type: "select_provider", providerId: row.id });
@@ -320,6 +505,33 @@ export function AddProviderDialog({
     const apiKey = state.apiKey.trim();
     const modelId = state.selectedModelId ?? getModelProvider(providerId).recommendedModel;
     dispatch({ type: "submit_start" });
+
+    if (state.mode === "replace" && state.credentialId) {
+      replaceCredential.mutate(
+        {
+          credentialId: state.credentialId,
+          apiKey,
+          modelId,
+        },
+        {
+          onSuccess(response) {
+            setRecheckError(null);
+            dispatch({
+              type: "submit_success",
+              credential: response.credential,
+            });
+          },
+          onError(error) {
+            dispatch({
+              type: "submit_failure",
+              errorCode: extractProviderProbeErrorCode(error),
+            });
+          },
+        },
+      );
+      return;
+    }
+
     connectCredential.mutate(
       {
         provider: providerId,
@@ -340,6 +552,77 @@ export function AddProviderDialog({
             type: "submit_failure",
             errorCode: extractProviderProbeErrorCode(error),
           });
+        },
+      },
+    );
+  }
+
+  function handleCheckAgain() {
+    if (!state.credentialId) return;
+    const targetCredentialId = state.credentialId;
+    setRecheckError(null);
+    recheckCredential.mutate(
+      { credentialId: targetCredentialId },
+      {
+        onSuccess(response) {
+          if (response.ok) {
+            setRecheckError(null);
+          } else {
+            setRecheckError({
+              credentialId: targetCredentialId,
+              errorCode: response.errorCode ?? "network_error",
+            });
+          }
+        },
+        onError(error) {
+          setRecheckError({
+            credentialId: targetCredentialId,
+            errorCode: extractProviderProbeErrorCode(error),
+          });
+        },
+      },
+    );
+  }
+
+  function handleOpenReplace() {
+    if (!state.providerId || !state.credentialId) return;
+    setRecheckError(null);
+    dispatch({
+      type: "open_replace",
+      providerId: state.providerId,
+      credentialId: state.credentialId,
+    });
+  }
+
+  function handleOpenDisconnect() {
+    if (!state.providerId || !state.credentialId) return;
+    const defaultReplacement = replacementOptions[0]?.target ?? null;
+    dispatch({
+      type: "open_disconnect",
+      providerId: state.providerId,
+      credentialId: state.credentialId,
+      initialReplacement: defaultReplacement,
+    });
+  }
+
+  function handleConfirmDisconnect() {
+    if (!state.credentialId) return;
+    const replacement = usedByBotNames.length > 0 ? state.replacementTarget : null;
+    disconnectCredential.mutate(
+      {
+        credentialId: state.credentialId,
+        ...(replacement !== null && { replacement }),
+      },
+      {
+        onSuccess() {
+          onOpenChange(false);
+        },
+        onError(error) {
+          const message =
+            error instanceof ModelAccessRequestError
+              ? error.message
+              : "Could not disconnect this credential.";
+          dispatch({ type: "disconnect_failure", message });
         },
       },
     );
@@ -396,6 +679,18 @@ export function AddProviderDialog({
           onSubmit={handleSubmit}
           onChangeConnectedModel={handleChangeConnectedModel}
           onDone={() => onOpenChange(false)}
+          usedByBotNames={usedByBotNames}
+          balance={balanceQuery.data}
+          balanceLoading={balanceQuery.isPending && supportsBalance}
+          rechecking={recheckCredential.isPending}
+          recheckErrorCode={recheckErrorCode}
+          disconnecting={disconnectCredential.isPending}
+          replacementOptions={replacementOptions}
+          onOpenDisconnect={handleOpenDisconnect}
+          onCheckAgain={handleCheckAgain}
+          onOpenReplace={handleOpenReplace}
+          onSelectReplacement={(target) => dispatch({ type: "set_replacement_target", target })}
+          onConfirmDisconnect={handleConfirmDisconnect}
         />
       </DialogContent>
     </Dialog>

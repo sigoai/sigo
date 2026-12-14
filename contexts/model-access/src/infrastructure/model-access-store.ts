@@ -112,6 +112,30 @@ export interface UpsertCredentialStoreInput {
   readonly now: number;
 }
 
+export interface ReplaceCredentialSecretStoreInput {
+  readonly id: string;
+  readonly apiKey: string;
+  readonly status: ModelCredentialStatus;
+  readonly checkedAt: number;
+  readonly verifiedAt: number;
+  readonly region?: ProviderEndpointRegion | undefined;
+  readonly now: number;
+}
+
+export interface UpdateCredentialCheckStatusStoreInput {
+  readonly id: string;
+  readonly status: ModelCredentialStatus;
+  readonly checkedAt: number;
+  readonly verifiedAt?: number | null | undefined;
+  readonly region?: ProviderEndpointRegion | undefined;
+  readonly now: number;
+}
+
+export type DisconnectCredentialStoreResult =
+  | { readonly kind: "not_found" }
+  | { readonly kind: "in_use"; readonly botIds: readonly string[] }
+  | { readonly kind: "disconnected"; readonly updatedBotIds: readonly string[] };
+
 export interface UpsertBotModelStoreInput {
   readonly botId: string;
   readonly brain: ModelSlotTarget;
@@ -153,6 +177,25 @@ export interface ModelAccessStore {
     input: UpsertCredentialStoreInput,
     executor?: SqliteExecutor,
   ): ModelCredentialSummary;
+  /** Atomically replace an existing credential's encrypted key and verification metadata. */
+  replaceCredentialSecret(
+    input: ReplaceCredentialSecretStoreInput,
+    executor?: SqliteExecutor,
+  ): ModelCredentialSummary | undefined;
+  /** Update status and check timestamps after a live recheck without modifying the secret. */
+  updateCredentialCheckStatus(
+    input: UpdateCredentialCheckStatusStoreInput,
+    executor?: SqliteExecutor,
+  ): ModelCredentialSummary | undefined;
+  /**
+   * Atomically rewire affected Bot models to `replacement` (when provided) and delete the
+   * credential in a single SQLite transaction. Returns `in_use` if Bots use it without a replacement.
+   */
+  disconnectCredential(input: {
+    readonly credentialId: string;
+    readonly replacement?: ModelSlotTarget | undefined;
+    readonly now: number;
+  }): DisconnectCredentialStoreResult;
   deleteCredential(id: string, executor?: SqliteExecutor): boolean;
   readDecryptedSecret(id: string, executor?: SqliteExecutor): string | undefined;
 
@@ -376,6 +419,165 @@ export function createModelAccessStore(
       const row = exec.get("SELECT * FROM model_credentials WHERE id = ?", id);
       if (!row) throw new Error(`Failed to persist model credential "${id}".`);
       return mapCredentialRow(row);
+    },
+
+    replaceCredentialSecret(input, executor) {
+      const exec = execOf(executor);
+      const existing = exec.get(
+        "SELECT region FROM model_credentials WHERE id = ? AND environment_id = ?",
+        input.id,
+        environmentId,
+      );
+      if (!existing) return undefined;
+      const keyHint = maskApiKey(input.apiKey);
+      const keyLast4 = extractKeyLast4(input.apiKey);
+      const encrypted = sealEnvelope(
+        input.apiKey,
+        masterKey,
+        credentialAad(environmentId, input.id),
+      );
+      const nextRegion =
+        input.region !== undefined
+          ? input.region
+          : typeof existing["region"] === "string"
+            ? existing["region"]
+            : null;
+      exec.run(
+        `UPDATE model_credentials
+         SET key_hint = ?,
+             key_last4 = ?,
+             status = ?,
+             checked_at = ?,
+             verified_at = ?,
+             region = ?,
+             encrypted_key_json = ?,
+             updated_at = ?
+         WHERE id = ? AND environment_id = ?`,
+        keyHint,
+        keyLast4,
+        input.status,
+        input.checkedAt,
+        input.verifiedAt,
+        nextRegion,
+        encrypted,
+        input.now,
+        input.id,
+        environmentId,
+      );
+      const row = exec.get(
+        "SELECT * FROM model_credentials WHERE id = ? AND environment_id = ?",
+        input.id,
+        environmentId,
+      );
+      return row ? mapCredentialRow(row) : undefined;
+    },
+
+    updateCredentialCheckStatus(input, executor) {
+      const exec = execOf(executor);
+      const existing = exec.get(
+        "SELECT verified_at, region FROM model_credentials WHERE id = ? AND environment_id = ?",
+        input.id,
+        environmentId,
+      );
+      if (!existing) return undefined;
+      const nextVerifiedAt =
+        input.verifiedAt !== undefined
+          ? input.verifiedAt
+          : typeof existing["verified_at"] === "number"
+            ? existing["verified_at"]
+            : null;
+      const nextRegion =
+        input.region !== undefined
+          ? input.region
+          : typeof existing["region"] === "string"
+            ? existing["region"]
+            : null;
+      exec.run(
+        `UPDATE model_credentials
+         SET status = ?,
+             checked_at = ?,
+             verified_at = ?,
+             region = ?,
+             updated_at = ?
+         WHERE id = ? AND environment_id = ?`,
+        input.status,
+        input.checkedAt,
+        nextVerifiedAt,
+        nextRegion,
+        input.now,
+        input.id,
+        environmentId,
+      );
+      const row = exec.get(
+        "SELECT * FROM model_credentials WHERE id = ? AND environment_id = ?",
+        input.id,
+        environmentId,
+      );
+      return row ? mapCredentialRow(row) : undefined;
+    },
+
+    disconnectCredential(input) {
+      return sqlite.transaction((tx): DisconnectCredentialStoreResult => {
+        const existing = tx.get(
+          "SELECT id FROM model_credentials WHERE id = ? AND environment_id = ?",
+          input.credentialId,
+          environmentId,
+        );
+        if (!existing) return { kind: "not_found" };
+
+        const rawRows = tx.all("SELECT * FROM model_bot_models ORDER BY bot_id ASC");
+        const affected: Array<{
+          readonly botId: string;
+          readonly brain: ModelSlotTarget;
+          readonly routineOverride: ModelSlotTarget | undefined;
+        }> = [];
+
+        for (const rawRow of rawRows) {
+          const parsed = botModelRowSchema.parse(rawRow);
+          const brain = modelSlotTargetSchema.parse(JSON.parse(parsed.brain_json));
+          const routineOverride = routineOverrideOf(parsed);
+          const usesInBrain = brain.credentialId === input.credentialId;
+          const usesInRoutine = routineOverride?.credentialId === input.credentialId;
+          if (usesInBrain || usesInRoutine) {
+            affected.push({ botId: parsed.bot_id, brain, routineOverride });
+          }
+        }
+
+        if (affected.length > 0 && input.replacement === undefined) {
+          return { kind: "in_use", botIds: affected.map((item) => item.botId) };
+        }
+
+        const updatedBotIds: string[] = [];
+        if (input.replacement !== undefined) {
+          for (const item of affected) {
+            const nextBrain =
+              item.brain.credentialId === input.credentialId ? input.replacement : item.brain;
+            const nextRoutine =
+              item.routineOverride?.credentialId === input.credentialId
+                ? input.replacement
+                : item.routineOverride;
+            tx.run(
+              `UPDATE model_bot_models
+               SET brain_json = ?,
+                   routine_cheap_json = ?,
+                   updated_at = ?
+               WHERE bot_id = ?`,
+              JSON.stringify(nextBrain),
+              nextRoutine === undefined ? null : JSON.stringify(nextRoutine),
+              input.now,
+              item.botId,
+            );
+            updatedBotIds.push(item.botId);
+          }
+        }
+
+        tx.run(
+          "DELETE FROM model_credentials WHERE id = ? AND environment_id = ?",
+          input.credentialId,
+          environmentId,
+        );
+        return { kind: "disconnected", updatedBotIds };
+      });
     },
 
     deleteCredential(id, executor) {

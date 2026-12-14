@@ -7576,8 +7576,11 @@
         "view": "empty|connected|attention"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/settings/models-settings-page.tsx#ModelsSettingsPage"
+      },
+      "fixture": "gallery:models-page",
+      "status": "implemented"
     },
     {
       "board": "DeskModels",
@@ -7586,8 +7589,11 @@
         "view": "empty|connected|attention"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/settings/models-settings-page.tsx#ModelsSettingsPage"
+      },
+      "fixture": "gallery:models-page",
+      "status": "implemented"
     },
     {
       "board": "DeskAddProvider",
@@ -7610,18 +7616,8 @@
             "error": "invalidKey"
           },
           "what": "Custom endpoint step inside DeskAddProvider",
-          "reason": "Scheduled for SIGO-806 (Stage 3); SIGO-803 implements list, connect, filled, wrongProvider, verifying, failed, and connected.",
+          "reason": "Scheduled for SIGO-806 (Stage 3); SIGO-803 and SIGO-805 implement all other steps.",
           "ticket": "SIGO-806"
-        },
-        {
-          "state": {
-            "platform": "desktop",
-            "step": "manage|replace|disconnect",
-            "error": "invalidKey"
-          },
-          "what": "Manage, replace, and disconnect steps inside DeskAddProvider",
-          "reason": "Scheduled for SIGO-805 (Stage 3); SIGO-803 implements list, connect, filled, wrongProvider, verifying, failed, and connected.",
-          "ticket": "SIGO-805"
         }
       ]
     },
@@ -7660,18 +7656,8 @@
             "error": "invalidKey"
           },
           "what": "Custom endpoint step inside DeskAddProvider",
-          "reason": "Scheduled for SIGO-806 (Stage 3); SIGO-803 implements list, connect, filled, wrongProvider, verifying, failed, and connected.",
+          "reason": "Scheduled for SIGO-806 (Stage 3); SIGO-803 and SIGO-805 implement all other steps.",
           "ticket": "SIGO-806"
-        },
-        {
-          "state": {
-            "platform": "web",
-            "step": "manage|replace|disconnect",
-            "error": "invalidKey"
-          },
-          "what": "Manage, replace, and disconnect steps inside DeskAddProvider",
-          "reason": "Scheduled for SIGO-805 (Stage 3); SIGO-803 implements list, connect, filled, wrongProvider, verifying, failed, and connected.",
-          "ticket": "SIGO-805"
         }
       ]
     },

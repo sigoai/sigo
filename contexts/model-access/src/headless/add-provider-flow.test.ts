@@ -3,13 +3,21 @@ import { describe, expect, it } from "vitest";
 import { ModelAccessRequestError } from "../client.ts";
 import type { CodingPlanReadiness, ModelCredentialSummary } from "../contract.ts";
 import {
+  MODELS_PAGE_QUICK_PICKS,
   addProviderFlowCopy,
   buildAddProviderListGroups,
+  buildDisconnectCopy,
+  buildManageCredentialFacts,
+  buildReplacementModelOptions,
+  formatBotNameListAnd,
+  formatCredentialStatusLine,
+  formatRelativeCheckTime,
   getProviderProbeErrorPresentation,
 } from "./add-provider-copy.ts";
 import {
   addProviderFlowReducer,
   canSubmitAddProviderKey,
+  canSubmitDisconnect,
   createInitialAddProviderState,
   extractProviderProbeErrorCode,
 } from "./add-provider-flow.ts";
@@ -302,5 +310,219 @@ describe("Add provider headless copy & list groups (SIGO-803)", () => {
     expect(copy.verifyingStatus).toBe(
       "leendeMacBook-Pro is sending a one-token test to api.anthropic.com…",
     );
+  });
+});
+
+describe("Add provider manage, replace, and disconnect headless flow (SIGO-805)", () => {
+  it("transitions manage -> replace -> verifying -> failed -> manage and manage -> replace -> verifying -> manage on success", () => {
+    let state = createInitialAddProviderState();
+    state = addProviderFlowReducer(state, {
+      type: "select_provider",
+      providerId: "anthropic",
+      existingCredentialId: CONNECTED_ANTHROPIC.id,
+    });
+    expect(state.step).toBe("manage");
+    expect(state.providerId).toBe("anthropic");
+    expect(state.credentialId).toBe(CONNECTED_ANTHROPIC.id);
+
+    // Open replace step.
+    state = addProviderFlowReducer(state, {
+      type: "open_replace",
+      providerId: "anthropic",
+      credentialId: CONNECTED_ANTHROPIC.id,
+    });
+    expect(state.step).toBe("replace");
+    expect(state.mode).toBe("replace");
+    expect(canSubmitAddProviderKey(state)).toBe(false);
+
+    // Paste key and fail verification -> stays in replace mode so back goes to manage.
+    state = addProviderFlowReducer(state, { type: "set_api_key", apiKey: "sk-ant-bad-0000" });
+    expect(canSubmitAddProviderKey(state)).toBe(true);
+    state = addProviderFlowReducer(state, { type: "submit_start" });
+    expect(state.step).toBe("verifying");
+    state = addProviderFlowReducer(state, { type: "submit_failure", errorCode: "invalid_key" });
+    expect(state.step).toBe("failed");
+    expect(state.mode).toBe("replace");
+
+    // Back from failed replace returns to manage.
+    const backToManage = addProviderFlowReducer(state, { type: "back" });
+    expect(backToManage.step).toBe("manage");
+    expect(backToManage.credentialId).toBe(CONNECTED_ANTHROPIC.id);
+
+    // Succeeding a replace returns to manage with cleared key and updated credential.
+    const updatedCred: ModelCredentialSummary = {
+      ...CONNECTED_ANTHROPIC,
+      keyLast4: "9e8b",
+      keyHint: "sk-a...9e8b",
+    };
+    state = addProviderFlowReducer(state, { type: "set_api_key", apiKey: "sk-ant-good-9e8b" });
+    expect(state.step).toBe("replace");
+    state = addProviderFlowReducer(state, { type: "submit_start" });
+    state = addProviderFlowReducer(state, { type: "submit_success", credential: updatedCred });
+    expect(state.step).toBe("manage");
+    expect(state.apiKey).toBe("");
+    expect(state.mode).toBe("connect");
+    expect(state.connectedCredential).toEqual(updatedCred);
+
+    // Back from manage returns to list.
+    expect(addProviderFlowReducer(state, { type: "back" }).step).toBe("list");
+  });
+
+  it("handles disconnect step replacement selection, validation, error, and back to manage", () => {
+    let state = addProviderFlowReducer(createInitialAddProviderState(), {
+      type: "open_manage",
+      providerId: "anthropic",
+      credentialId: CONNECTED_ANTHROPIC.id,
+    });
+    state = addProviderFlowReducer(state, {
+      type: "open_disconnect",
+      providerId: "anthropic",
+      credentialId: CONNECTED_ANTHROPIC.id,
+    });
+    expect(state.step).toBe("disconnect");
+    expect(canSubmitDisconnect(state, 0)).toBe(true);
+    expect(canSubmitDisconnect(state, 2)).toBe(false);
+
+    const replacement = {
+      mode: "subscription_cli" as const,
+      provider: "codex-app-server",
+      modelId: "gpt-5-codex",
+      cliKind: "codex" as const,
+    };
+    state = addProviderFlowReducer(state, { type: "set_replacement_target", target: replacement });
+    expect(state.replacementTarget).toEqual(replacement);
+    expect(canSubmitDisconnect(state, 2)).toBe(true);
+
+    state = addProviderFlowReducer(state, {
+      type: "disconnect_failure",
+      message: "Choose a replacement model.",
+    });
+    expect(state.disconnectError).toBe("Choose a replacement model.");
+
+    state = addProviderFlowReducer(state, { type: "back" });
+    expect(state.step).toBe("manage");
+    expect(state.disconnectError).toBeNull();
+  });
+
+  it("builds manage facts, status lines, disconnect copy, replacement options, and quick picks", () => {
+    const now = 1_750_000_120_000; // 2 min after CONNECTED_ANTHROPIC.checkedAt
+    expect(formatRelativeCheckTime(CONNECTED_ANTHROPIC.checkedAt, now)).toBe("2 min ago");
+    expect(formatRelativeCheckTime(now - 10_000, now)).toBe("just now");
+    expect(formatBotNameListAnd(["Iris"])).toBe("Iris");
+    expect(formatBotNameListAnd(["Iris", "Atlas"])).toBe("Iris and Atlas");
+    expect(formatBotNameListAnd(["Iris", "Atlas", "Nova"])).toBe("Iris, Atlas and Nova");
+
+    expect(formatCredentialStatusLine(CONNECTED_ANTHROPIC, { now })).toEqual({
+      label: "Working · ••••4f2a · checked 2 min ago",
+      tone: "done",
+    });
+    expect(
+      formatCredentialStatusLine(
+        { ...CONNECTED_ANTHROPIC, status: "invalid_key", checkedAt: now - 5 * 60_000 },
+        { now },
+      ),
+    ).toEqual({
+      label: "Key rejected 5 min ago · ••••4f2a",
+      tone: "danger",
+    });
+    expect(
+      formatCredentialStatusLine(
+        { ...CONNECTED_ANTHROPIC, provider: "openrouter", keyLast4: "91d0" },
+        { balanceFormatted: "$12.40 left", now },
+      ),
+    ).toEqual({
+      label: "Working · ••••91d0 · $12.40 left",
+      tone: "done",
+    });
+
+    const anthropicFacts = buildManageCredentialFacts({
+      credential: CONNECTED_ANTHROPIC,
+      computerName: "leendeMacBook-Pro",
+      usedByBotNames: ["Iris", "Atlas"],
+      now,
+    });
+    expect(anthropicFacts).toEqual([
+      { label: "Status", value: "Working · checked 2 min ago", dotTone: "done" },
+      { label: "API key", value: "••••4f2a", mono: true },
+      { label: "Saved on", value: "leendeMacBook-Pro · encrypted" },
+      { label: "Sent only to", value: "api.anthropic.com" },
+      { label: "Used by", value: "Iris, Atlas" },
+      {
+        label: "Spending",
+        value: "Shown in Anthropic Console",
+        linkLabel: "Check usage",
+        linkUrl: "https://console.anthropic.com/settings/billing",
+      },
+    ]);
+
+    const openRouterFacts = buildManageCredentialFacts({
+      credential: { ...CONNECTED_ANTHROPIC, provider: "openrouter", keyLast4: "91d0" },
+      computerName: "leendeMacBook-Pro",
+      usedByBotNames: [],
+      balance: {
+        credentialId: "cred_or",
+        provider: "openrouter",
+        status: "available",
+        amount: 12.4,
+        currency: "USD",
+        formatted: "$12.40 left",
+      },
+      now,
+    });
+    expect(openRouterFacts[4]).toEqual({ label: "Used by", value: "No Bots" });
+    expect(openRouterFacts[5]).toEqual({
+      label: "Balance",
+      value: "$12.40 left",
+      linkLabel: "Add credit",
+      linkUrl: "https://openrouter.ai/settings/credits",
+    });
+
+    expect(
+      buildDisconnectCopy({
+        providerName: "Anthropic",
+        computerName: "leendeMacBook-Pro",
+        affectedBotNames: ["Iris", "Atlas"],
+      }),
+    ).toEqual({
+      lead: "The key is deleted from leendeMacBook-Pro. Iris and Atlas use it; choose what they think with instead.",
+      selectLabel: "Switch Iris and Atlas to",
+      confirmLabel: "Disconnect Anthropic",
+    });
+
+    const options = buildReplacementModelOptions({
+      codingPlans: [
+        {
+          codingPlan: "codex",
+          displayName: "Codex",
+          readiness: { state: "ready", codingPlan: "codex", fix: null, checkedAt: 1 },
+        },
+        {
+          codingPlan: "claude-code",
+          displayName: "Claude Code",
+          readiness: {
+            state: "not_found",
+            codingPlan: "claude-code",
+            fix: { kind: "install", codingPlan: "claude-code", guideUrl: "https://example.com" },
+            checkedAt: 1,
+          },
+        },
+      ],
+      credentials: [
+        CONNECTED_ANTHROPIC,
+        { ...CONNECTED_ANTHROPIC, id: "cred_or", provider: "openrouter", keyLast4: "91d0" },
+        { ...CONNECTED_ANTHROPIC, id: "cred_bad", provider: "openai", status: "invalid_key" },
+      ],
+      excludeCredentialId: CONNECTED_ANTHROPIC.id,
+    });
+    expect(options.map((item) => item.label)).toEqual([
+      "Codex · coding plan",
+      "OpenRouter · Claude Sonnet 4.6",
+    ]);
+    expect(MODELS_PAGE_QUICK_PICKS.map((pick) => pick.label)).toEqual([
+      "Claude Code",
+      "Codex",
+      "Anthropic key",
+      "OpenRouter key",
+    ]);
   });
 });

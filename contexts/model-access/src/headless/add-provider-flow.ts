@@ -5,6 +5,7 @@ import {
   providerProbeErrorCodeSchema,
   type ListedModelProviderId,
   type ModelCredentialSummary,
+  type ModelSlotTarget,
   type ProviderProbeErrorCode,
 } from "../contract.ts";
 
@@ -37,6 +38,8 @@ export interface AddProviderFlowState {
   readonly credentialId: string | null;
   readonly connectedCredential: ModelCredentialSummary | null;
   readonly pickingFallbackModel: boolean;
+  readonly replacementTarget: ModelSlotTarget | null;
+  readonly disconnectError: string | null;
 }
 
 export type AddProviderFlowAction =
@@ -48,6 +51,11 @@ export type AddProviderFlowAction =
     }
   | { readonly type: "select_custom" }
   | {
+      readonly type: "open_manage";
+      readonly providerId: ListedModelProviderId;
+      readonly credentialId: string;
+    }
+  | {
       readonly type: "open_replace";
       readonly providerId: ListedModelProviderId;
       readonly credentialId: string;
@@ -56,7 +64,10 @@ export type AddProviderFlowAction =
       readonly type: "open_disconnect";
       readonly providerId: ListedModelProviderId;
       readonly credentialId: string;
+      readonly initialReplacement?: ModelSlotTarget | null | undefined;
     }
+  | { readonly type: "set_replacement_target"; readonly target: ModelSlotTarget | null }
+  | { readonly type: "disconnect_failure"; readonly message: string }
   | { readonly type: "back" }
   | { readonly type: "set_api_key"; readonly apiKey: string }
   | { readonly type: "clear_api_key" }
@@ -85,6 +96,8 @@ export function createInitialAddProviderState(
     credentialId: null,
     connectedCredential: null,
     pickingFallbackModel: false,
+    replacementTarget: null,
+    disconnectError: null,
     ...initial,
   };
 }
@@ -108,6 +121,15 @@ export function canSubmitAddProviderKey(state: AddProviderFlowState): boolean {
   if (state.apiKey.trim().length === 0) return false;
   if (state.detectedOtherProvider !== null) return false;
   return true;
+}
+
+/** Whether the disconnect confirmation button may submit right now. */
+export function canSubmitDisconnect(
+  state: AddProviderFlowState,
+  affectedBotCount: number,
+): boolean {
+  if (state.step !== "disconnect" || state.credentialId === null) return false;
+  return affectedBotCount === 0 || state.replacementTarget !== null;
 }
 
 /** Pure step reducer for the shared Add provider flow (Web, Desktop, Mobile). */
@@ -139,6 +161,14 @@ export function addProviderFlowReducer(
     case "select_custom":
       return createInitialAddProviderState({ step: "connect-custom" });
 
+    case "open_manage":
+      return createInitialAddProviderState({
+        step: "manage",
+        providerId: action.providerId,
+        credentialId: action.credentialId,
+        selectedModelId: getRecommendedModelId(action.providerId),
+      });
+
     case "open_replace":
       return createInitialAddProviderState({
         step: "replace",
@@ -153,7 +183,23 @@ export function addProviderFlowReducer(
         step: "disconnect",
         providerId: action.providerId,
         credentialId: action.credentialId,
+        replacementTarget: action.initialReplacement ?? null,
       });
+
+    case "set_replacement_target":
+      if (state.step !== "disconnect") return state;
+      return {
+        ...state,
+        replacementTarget: action.target,
+        disconnectError: null,
+      };
+
+    case "disconnect_failure":
+      if (state.step !== "disconnect") return state;
+      return {
+        ...state,
+        disconnectError: action.message,
+      };
 
     case "back": {
       if (state.step === "verifying" || state.step === "done" || state.step === "list") {
@@ -249,6 +295,20 @@ export function addProviderFlowReducer(
     }
 
     case "submit_success":
+      if (state.mode === "replace") {
+        return {
+          ...state,
+          step: "manage",
+          mode: "connect",
+          apiKey: "",
+          detectedOtherProvider: null,
+          errorCode: null,
+          credentialId: action.credential.id,
+          connectedCredential: action.credential,
+          selectedModelId: action.modelId ?? state.selectedModelId ?? action.credential.modelId,
+          pickingFallbackModel: false,
+        };
+      }
       return {
         ...state,
         step: "done",

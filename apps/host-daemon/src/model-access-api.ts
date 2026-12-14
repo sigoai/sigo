@@ -6,7 +6,11 @@ import {
   clearQuotaRequestSchema,
   connectModelCredentialRequestSchema,
   deleteModelCredentialRequestSchema,
+  disconnectModelCredentialRequestSchema,
+  getCredentialBalanceRequestSchema,
   modelAccessOverviewRequestSchema,
+  recheckModelCredentialRequestSchema,
+  replaceModelCredentialRequestSchema,
   reportQuotaRequestSchema,
   startCodingPlanSignInRequestSchema,
   updateModelSlotsRequestSchema,
@@ -26,11 +30,15 @@ function sendModelError(response: ServerResponse, error: unknown): void {
   if (error instanceof ModelAccessError) {
     // Never return HTTP 401 for external provider key rejections: 401 signals an expired Sigo AccessSession.
     const status =
-      error.error.kind === "circuit_open"
-        ? 503
-        : PROBE_ERROR_CODE_SET.has(error.error.code)
-          ? 422
-          : 400;
+      error.error.code === "credential_not_found"
+        ? 404
+        : error.error.code === "credential_in_use"
+          ? 409
+          : error.error.kind === "circuit_open"
+            ? 503
+            : PROBE_ERROR_CODE_SET.has(error.error.code)
+              ? 422
+              : 400;
     const { detail: _omitted, ...sanitized } = error.error;
     return send(response, status, {
       error: sanitized.code,
@@ -76,6 +84,51 @@ export const MODEL_ACCESS_ROUTES: Readonly<Record<string, BotScopeRoute>> = {
     try {
       const connected = await options.modelAccess.connectCredential(parsed.data);
       return send(res, 200, connected);
+    } catch (error: unknown) {
+      return sendModelError(res, error);
+    }
+  }),
+
+  // Credential management (SIGO-805)
+  [MODEL_ACCESS_API_PATHS.replaceCredential]: modelRoute(async (_req, res, options, body) => {
+    const parsed = replaceModelCredentialRequestSchema.safeParse(body);
+    if (!parsed.success) return reject(res, 400, "invalid_request");
+    try {
+      const replaced = await options.modelAccess.replaceCredential(parsed.data);
+      return send(res, 200, replaced);
+    } catch (error: unknown) {
+      return sendModelError(res, error);
+    }
+  }),
+
+  [MODEL_ACCESS_API_PATHS.recheckCredential]: modelRoute(async (_req, res, options, body) => {
+    const parsed = recheckModelCredentialRequestSchema.safeParse(body);
+    if (!parsed.success) return reject(res, 400, "invalid_request");
+    try {
+      const result = await options.modelAccess.recheckCredential(parsed.data);
+      return send(res, 200, result);
+    } catch (error: unknown) {
+      return sendModelError(res, error);
+    }
+  }),
+
+  [MODEL_ACCESS_API_PATHS.disconnectCredential]: modelRoute(async (_req, res, options, body) => {
+    const parsed = disconnectModelCredentialRequestSchema.safeParse(body);
+    if (!parsed.success) return reject(res, 400, "invalid_request");
+    try {
+      const result = options.modelAccess.disconnectCredential(parsed.data);
+      return send(res, 200, result);
+    } catch (error: unknown) {
+      return sendModelError(res, error);
+    }
+  }),
+
+  [MODEL_ACCESS_API_PATHS.getCredentialBalance]: modelRoute(async (_req, res, options, body) => {
+    const parsed = getCredentialBalanceRequestSchema.safeParse(body);
+    if (!parsed.success) return reject(res, 400, "invalid_request");
+    try {
+      const result = await options.modelAccess.getCredentialBalance(parsed.data);
+      return send(res, 200, result);
     } catch (error: unknown) {
       return sendModelError(res, error);
     }
