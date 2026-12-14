@@ -98,8 +98,10 @@ export class HistoryCache {
     if (page) {
       this.#pages.delete(first);
       this.#pages.set(first, page);
-      if (page.generation < this.#generation) this.#request(first);
-      return page.lines[index - first];
+      const line = page.lines[index - first];
+      // New output can extend a cached partial page without shifting its existing lines.
+      if (!line || page.generation < this.#generation) this.#request(first);
+      return line;
     }
     this.#request(first);
     return undefined;
