@@ -7,7 +7,10 @@ import { z } from "zod";
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { addWorkspaceMember } from "../../apps/server/test/workspaces.ts";
-import { CREATE_DOCUMENT_MUTATION } from "../../contexts/documents/src/contract.ts";
+import {
+  CREATE_DOCUMENT_MUTATION,
+  documentShortIdFromId,
+} from "../../contexts/documents/src/contract.ts";
 import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.ts";
 import {
   CREATE_PROJECT_MUTATION,
@@ -152,8 +155,12 @@ test("Project Documents can be created, moved with descendants, and opened", asy
     await addExisting(page, "Rollout plan", "Payments v2");
     await expect(page.getByRole("link", { name: /3DS2 challenge flow/ })).toBeVisible();
     await page.getByRole("link", { name: /3DS2 challenge flow/ }).click();
-    await expect(page).toHaveURL(new RegExp(`page=${grandchildId}`));
-    await expect(page.getByRole("heading", { name: "3DS2 challenge flow" })).toBeVisible();
+    await expect(page).toHaveURL(
+      new RegExp(`document=3ds2-challenge-flow-${documentShortIdFromId(grandchildId)}`),
+    );
+    await expect(page.getByRole("textbox", { name: "Document title" })).toHaveText(
+      "3DS2 challenge flow",
+    );
 
     guestPage = await browser.newPage();
     await local.signIn(guestPage);

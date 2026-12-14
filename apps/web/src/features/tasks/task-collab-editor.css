@@ -220,7 +220,7 @@
   margin: 12px 0;
 }
 
-/* Live co-editing carets and selections matching DeskTaskDetail `co-editing` state */
+/* Live co-editing carets and selections matching DeskTaskDetail and DeskWorkspaceDocuments (Decision 0077) */
 .sigo-collab-caret {
   position: relative;
   display: inline-block;
@@ -228,7 +228,7 @@
   height: 18px;
   margin: 0 -1px;
   vertical-align: -3px;
-  background: var(--collab-caret-color, var(--label-violet));
+  background: var(--collab-caret-color, var(--line-presence-1));
   pointer-events: none;
   word-break: normal;
 }
@@ -239,8 +239,8 @@
   left: 0;
   padding: 0 5px;
   border-radius: var(--radius-inner);
-  background: var(--collab-caret-color, var(--label-violet));
-  color: var(--fg-on-accent);
+  background: var(--collab-caret-color, var(--line-presence-1));
+  color: var(--fg-on-presence);
   font-family: var(--font-sans);
   font-size: var(--text-caption);
   line-height: var(--text-caption--line-height);
@@ -253,5 +253,9 @@
 
 .sigo-collab-selection {
   border-radius: var(--radius-inner);
-  background: color-mix(in srgb, var(--collab-caret-color, var(--label-violet)) 24%, transparent);
+  background: color-mix(
+    in srgb,
+    var(--collab-caret-color, var(--line-presence-1)) 24%,
+    transparent
+  );
 }

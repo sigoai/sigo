@@ -11,11 +11,15 @@ export const OPEN_DOCUMENT_COMMAND = "open-document";
 export function documentPaletteItems(snapshot: {
   readonly workspaceId: string;
   readonly workspaceName: string;
-  readonly documents: readonly Pick<WorkspaceDocumentListItem, "id" | "title" | "parentId">[];
+  readonly documents: readonly Pick<
+    WorkspaceDocumentListItem,
+    "id" | "title" | "parentId" | "deletedAt"
+  >[];
 }): PaletteItem[] {
   const { workspaceId, workspaceName } = snapshot;
-  const titles = new Map(snapshot.documents.map(({ id, title }) => [id, title.trim()]));
-  return snapshot.documents.flatMap((document) => {
+  const active = snapshot.documents.filter((document) => document.deletedAt === null);
+  const titles = new Map(active.map(({ id, title }) => [id, title.trim()]));
+  return active.flatMap((document) => {
     const title = document.title.trim();
     if (!title) return [];
     const parent = document.parentId ? titles.get(document.parentId) : undefined;

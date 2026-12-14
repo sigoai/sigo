@@ -104,6 +104,10 @@ export async function start(
         if (initialWindowOpened) windowController?.openJoinWindow(target);
         else pendingJoinUrl = target;
       },
+      openResource(target) {
+        if (initialWindowOpened) windowController?.openJoinWindow(target);
+        else pendingJoinUrl = target;
+      },
       handleAccount: (target) => void services.account.handleDeepLink(target),
     });
   });

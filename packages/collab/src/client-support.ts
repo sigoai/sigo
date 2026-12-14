@@ -69,6 +69,7 @@ export interface OpenCollabDocumentOptions {
   readonly serviceOrigin: string;
   readonly getToken: () => string | null | Promise<string | null>;
   readonly field?: string | undefined;
+  readonly extraUndoFields?: readonly string[] | undefined;
   readonly user?: CollabAwarenessUser | undefined;
   readonly online?: boolean | undefined;
   readonly persistence?: CollabPersistencePort | false | undefined;
@@ -95,6 +96,8 @@ export interface CollabDocumentSession {
   readonly roomId: string;
   /** Live Yjs document handle for Tiptap `Collaboration.configure({ document })`. */
   readonly document: Y.Doc;
+  /** Shared local-only Yjs UndoManager spanning the body (and any extra tracked fragments like `title`). */
+  readonly undoManager: Y.UndoManager;
   /** Live Yjs Awareness handle for cursors, selections, and member names. */
   readonly awareness: awarenessProtocol.Awareness;
   /** Drop-in `provider` object for Tiptap `CollaborationCaret.configure({ provider })`. */
@@ -108,6 +111,10 @@ export interface CollabDocumentSession {
   subscribe(listener: () => void): () => void;
   subscribeAwareness(listener: () => void): () => void;
   getMarkdown(): string;
+  /** Reads the collaborative `title` fragment plain text (empty string when unset). */
+  getTitle(): string;
+  /** Replaces the collaborative `title` fragment as a local Yjs change. */
+  setTitle(title: string): void;
   /** Returns all blockId values in document order across every block in the shared fragment. */
   getBlockIds(): readonly string[];
   /** Applies a full markdown replacement as a local Yjs change (never used for initial server seeding). */

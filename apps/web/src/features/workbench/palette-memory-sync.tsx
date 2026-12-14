@@ -1,4 +1,6 @@
 import { authorizeOwners, itemRefKey, type ItemRef } from "@sigo/commands";
+import { documentsCollectionDescriptor } from "@sigo/documents/client";
+import { findLinkedDocument, type WorkspaceDocumentListItem } from "@sigo/documents/contract";
 import { createStore } from "@sigo/state";
 import { useStore } from "@sigo/state/react";
 import { projectsCollectionDescriptor } from "@sigo/workspaces/client";
@@ -37,6 +39,7 @@ import { useDisplayedPosition } from "./workbench-position.ts";
 /** A destination must stay shown this long to count as a visit, so one navigation's intermediate updates record once. */
 const VISIT_SETTLE_MS = 300;
 const EMPTY_PROJECTS: readonly WorkspaceProject[] = [];
+const EMPTY_DOCUMENTS: readonly WorkspaceDocumentListItem[] = [];
 
 const destinationStore = createStore<{ readonly current: string | undefined }>(() => ({
   current: undefined,
@@ -75,6 +78,11 @@ function useDestinations(selectedBotId: string | undefined): PaletteDestinations
     (session) => session.getCollection(projectsCollectionDescriptor),
     EMPTY_PROJECTS,
   );
+  const documents = useCollectionRows(
+    activeWorkspace?.session ?? null,
+    (session) => session.getCollection(documentsCollectionDescriptor),
+    EMPTY_DOCUMENTS,
+  );
   const { filter } = useComputerFilter();
   return paletteDestinations({
     selectedBot: selectedBotId ? { environmentId, botId: selectedBotId } : undefined,
@@ -85,6 +93,12 @@ function useDestinations(selectedBotId: string | undefined): PaletteDestinations
       ? {
           workspaceId: activeWorkspace.workspace.id,
           projectId: (reference) => findLinkedProject(projects, reference)?.id,
+        }
+      : undefined,
+    documentReplica: activeWorkspace
+      ? {
+          workspaceId: activeWorkspace.workspace.id,
+          documentId: (reference) => findLinkedDocument(documents, reference)?.id,
         }
       : undefined,
     space: position && {

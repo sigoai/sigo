@@ -2,7 +2,9 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import { AccountApi } from "@sigo/accounts/client";
 import { parsePersonalAccessToken } from "@sigo/accounts/contract";
+import { GET_DOCUMENT_QUERY, workspaceDocumentSchema } from "@sigo/documents/contract";
 import { readRelayOrigin } from "@sigo/relay/contract";
+import { createWorkspaceHttpClient } from "@sigo/workspaces/client";
 import { z } from "zod";
 
 import type {
@@ -254,7 +256,32 @@ export async function startWorkspaceReplica(
         }
       }
       if (lifetime.signal.aborted || store.receiptRevoked(credential)) return signInRequired;
-      return store.readContent(credential, input);
+      const localResult = store.readContent(credential, input);
+      if (input.action === "document_view" && localResult.type === "document_view") {
+        try {
+          const client = createWorkspaceHttpClient({
+            serviceOrigin: credential.service,
+            workspaceId: input.id,
+            getToken: () => credential.bearer,
+            fetch: fetchImpl,
+          });
+          const response = await client.query(
+            { type: GET_DOCUMENT_QUERY, payload: input.documentId },
+            { signal: AbortSignal.any([lifetime.signal, requestSignal]) },
+          );
+          if (response.result !== null) {
+            return {
+              type: "document_view",
+              workspace: localResult.workspace,
+              document: workspaceDocumentSchema.parse(response.result),
+              cache: { syncedAt: Date.now(), ageMs: 0 },
+            };
+          }
+        } catch {
+          // Offline or transient failure: fall back to the local replica metadata / queued entry.
+        }
+      }
+      return localResult;
     } finally {
       scope.inFlight--;
       if (scope.live) scheduleIdle(key, scope);

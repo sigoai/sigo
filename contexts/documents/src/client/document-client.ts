@@ -6,18 +6,36 @@ import {
   DOCUMENTS_COLLECTION,
   SET_DOCUMENT_PROJECT_MUTATION,
   createDocumentInputSchema,
-  createWorkspaceDocument,
+  createWorkspaceDocumentListItem,
   setDocumentProjectInputSchema,
   type CreateDocumentInput,
   type SetDocumentProjectInput,
 } from "../document-contract.ts";
+import { generateTrailingSortKey } from "../document-ids.ts";
 import { documentsCollectionDescriptor } from "./document-collections.ts";
+
+function nextSiblingSortKey(session: WorkspaceSyncSession, parentId: string | null): string {
+  const siblings = session
+    .getCollection(documentsCollectionDescriptor)
+    .list()
+    .filter((doc) => doc.deletedAt === null && doc.parentId === parentId);
+  let maxKey: string | null = null;
+  for (const sibling of siblings) {
+    if (maxKey === null || sibling.sortKey > maxKey) {
+      maxKey = sibling.sortKey;
+    }
+  }
+  return generateTrailingSortKey(maxKey);
+}
 
 export function createDocumentOptimistically(
   session: WorkspaceSyncSession,
   input: CreateDocumentInput,
+  actorAccountId: string | null = null,
 ): Promise<WorkspaceMutateOutput> {
-  const payload = createDocumentInputSchema.parse(input);
+  const parsed = createDocumentInputSchema.parse(input);
+  const sortKey = parsed.sortKey ?? nextSiblingSortKey(session, parsed.parentId ?? null);
+  const payload: CreateDocumentInput = { ...parsed, sortKey };
   return session.mutate({
     mutationId: crypto.randomUUID(),
     type: CREATE_DOCUMENT_MUTATION,
@@ -26,7 +44,7 @@ export function createDocumentOptimistically(
       {
         collection: DOCUMENTS_COLLECTION,
         op: "upsert",
-        item: createWorkspaceDocument(payload, Date.now()),
+        item: createWorkspaceDocumentListItem(payload, Date.now(), actorAccountId),
       },
     ],
   });

@@ -1,5 +1,5 @@
 export interface WorkspaceBrowserResource {
-  readonly kind: "task" | "page" | "project" | "design";
+  readonly kind: "task" | "document" | "project" | "design";
   readonly id: string;
 }
 

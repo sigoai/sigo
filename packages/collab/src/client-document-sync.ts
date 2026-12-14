@@ -16,6 +16,7 @@ export interface CollabDocumentSyncOptions {
   readonly isDestroyed: () => boolean;
   readonly socket: () => { readonly readyState: number; send(data: Uint8Array): void } | null;
   readonly notify: () => void;
+  readonly notifyAwareness?: (() => void) | undefined;
 }
 
 export interface CollabDocumentSync {
@@ -90,6 +91,7 @@ export function createCollabDocumentSync(options: CollabDocumentSyncOptions): Co
       const changed = [...changes.added, ...changes.updated, ...changes.removed];
       sendAwarenessState(changed);
     }
+    options.notifyAwareness?.();
   };
 
   doc.on("update", onDocUpdate);

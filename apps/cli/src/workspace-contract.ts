@@ -93,7 +93,7 @@ export const documentCreateOutputSchema = z.strictObject({
   id: z.uuid(),
   mutationId: z.uuid(),
   queued: z.boolean(),
-  document: workspaceDocumentSchema.optional(),
+  document: workspaceDocumentListItemSchema.optional(),
 });
 
 export const documentEditOutputSchema = z.strictObject({

@@ -2,9 +2,8 @@ import {
   CREATE_DOCUMENT_MUTATION,
   DOCUMENTS_COLLECTION,
   createDocumentResultSchema,
-  createWorkspaceDocument,
+  createWorkspaceDocumentListItem,
   workspaceDocumentListItemSchema,
-  workspaceDocumentSchema,
   type WorkspaceDocument,
   type WorkspaceDocumentListItem,
 } from "@sigo/documents/contract";
@@ -17,13 +16,24 @@ import { mutationOverlay } from "./workspace-replica-outbox.ts";
 
 const dataRow = z.object({ data: z.string().transform((value): unknown => JSON.parse(value)) });
 
+function toEmptyContentDocument(item: WorkspaceDocumentListItem): WorkspaceDocument {
+  return {
+    ...item,
+    markdown: "",
+    plainText: "",
+    blockCount: 0,
+    wordCount: 0,
+    revisionNumber: 0,
+  };
+}
+
 function queuedDocuments(
   tx: SqliteExecutor,
   scope: string,
   workspace: Workspace,
   sequence: number,
-): Map<string, WorkspaceDocument> {
-  const documents = new Map<string, WorkspaceDocument>();
+): Map<string, WorkspaceDocumentListItem> {
+  const documents = new Map<string, WorkspaceDocumentListItem>();
   if (workspace.role === "guest") return documents;
   for (const entry of mutationOverlay(tx, scope, workspace.id, sequence)) {
     if (entry.mutation.type !== CREATE_DOCUMENT_MUTATION) continue;
@@ -31,7 +41,9 @@ function queuedDocuments(
     const confirmed = createDocumentResultSchema.safeParse(entry.result);
     documents.set(
       input.id,
-      confirmed.success ? confirmed.data.document : createWorkspaceDocument(input, entry.queued_at),
+      confirmed.success
+        ? confirmed.data.document
+        : createWorkspaceDocumentListItem(input, entry.queued_at),
     );
   }
   return documents;
@@ -57,24 +69,31 @@ export function readProjectedDocuments(
       DOCUMENTS_COLLECTION,
       input.documentId,
     );
-    const document = raw
-      ? workspaceDocumentSchema.parse(dataRow.parse(raw).data)
+    const meta = raw
+      ? workspaceDocumentListItemSchema.parse(dataRow.parse(raw).data)
       : queued.get(input.documentId);
-    return document && { type: "document_view", workspace, document, cache };
+    if (!meta || meta.deletedAt !== null) return undefined;
+    return { type: "document_view", workspace, document: toEmptyContentDocument(meta), cache };
   }
   const documents = new Map<string, WorkspaceDocumentListItem>();
   for (const document of queued.values()) {
-    documents.set(document.id, workspaceDocumentListItemSchema.parse(document));
+    if (document.deletedAt === null) {
+      documents.set(document.id, document);
+    }
   }
   const rows = tx.all(
-    "SELECT json_remove(data, '$.markdown') AS data FROM replica_entities WHERE scope_id = ? AND workspace_id = ? AND collection = ?",
+    "SELECT data FROM replica_entities WHERE scope_id = ? AND workspace_id = ? AND collection = ?",
     scope,
     workspace.id,
     DOCUMENTS_COLLECTION,
   );
   for (const row of rows) {
     const item = workspaceDocumentListItemSchema.parse(dataRow.parse(row).data);
-    documents.set(item.id, item);
+    if (item.deletedAt === null) {
+      documents.set(item.id, item);
+    } else {
+      documents.delete(item.id);
+    }
   }
   return { type: "document_list", workspace, documents: [...documents.values()], cache };
 }

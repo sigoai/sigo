@@ -198,6 +198,23 @@ export interface WorkspaceEntityBodyState {
    * Client-created entities return `null` so `CollabRoom` never seeds from markdown.
    */
   readonly seedMarkdown: string | null;
+  /**
+   * Non-null when an entity's collaborative `title` fragment should be seeded once on first room load
+   * (for example a Document created with an initial title via CLI or server mutation, ADR-0069).
+   */
+  readonly seedTitle?: string | null | undefined;
+}
+
+export interface WorkspaceEntityBodySnapshotInput {
+  readonly entityId: string;
+  readonly bodyKind: string;
+  readonly markdown: string;
+  readonly title?: string | undefined;
+  readonly plainText?: string | undefined;
+  readonly blockCount?: number | undefined;
+  readonly wordCount?: number | undefined;
+  readonly lastEditedBy?: string | null | undefined;
+  readonly lastEditedAt?: number | null | undefined;
 }
 
 export interface WorkspaceEntityBodyAdapter {
@@ -205,11 +222,7 @@ export interface WorkspaceEntityBodyAdapter {
   getBodyState(tx: SqliteExecutor, entityId: string, bodyKind: string): WorkspaceEntityBodyState;
   applyBodyMarkdownSnapshot(
     ctx: WorkspaceSystemTxContext,
-    input: {
-      readonly entityId: string;
-      readonly bodyKind: string;
-      readonly markdown: string;
-    },
+    input: WorkspaceEntityBodySnapshotInput,
   ): void;
 }
 

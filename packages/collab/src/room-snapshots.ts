@@ -2,10 +2,10 @@
 import type { Connection } from "partyserver";
 import type * as Y from "yjs";
 
-import { documentEditorMarkdown } from "./document-edit.ts";
-import type { CollabRoomIdentity } from "./room-support.ts";
+import type { CollabBodySettledPayload, CollabRoomIdentity } from "./room-support.ts";
 import type { CollabRoomStorage } from "./server.ts";
 import { yDocToMarkdown } from "./server.ts";
+import { deriveCollabBodyStats, yDocReadTitle } from "./title-fragment.ts";
 
 export interface RoomSnapshotHost {
   readonly document: Y.Doc;
@@ -15,7 +15,11 @@ export interface RoomSnapshotHost {
   now(): number;
   snapshotDebounceMs(): number;
   revisionIdleMs(): number;
-  writeMarkdownSnapshot(identity: CollabRoomIdentity, markdown: string): Promise<void>;
+  writeMarkdownSnapshot(
+    identity: CollabRoomIdentity,
+    markdown: string,
+    settled?: CollabBodySettledPayload,
+  ): Promise<void>;
   recordRevision(
     identity: CollabRoomIdentity,
     input: {
@@ -93,10 +97,7 @@ export class RoomSnapshots {
     await this.flushIfDirty(now);
     const consumed = this.#host.collabStorage.consumePendingRevision(now);
     if (!consumed) return false;
-    const markdown =
-      identity.entityType === "document"
-        ? documentEditorMarkdown(this.#host.document)
-        : yDocToMarkdown(this.#host.document);
+    const markdown = yDocToMarkdown(this.#host.document);
     await this.#host.recordRevision(identity, {
       markdown,
       editorAccountIds: consumed.editors,
@@ -127,16 +128,27 @@ export class RoomSnapshots {
     const host = this.#host;
     const identity = host.resolveIdentity();
     if (!identity) return;
-    const readMarkdown =
-      identity.entityType === "document"
-        ? () => documentEditorMarkdown(host.document)
-        : () => yDocToMarkdown(host.document);
+    const isDocument = identity.entityType === "document";
+    const readMarkdown = () => yDocToMarkdown(host.document);
+    const readTitle = () => yDocReadTitle(host.document);
 
     while (!host.isPurged() && host.collabStorage.readPendingState().snapshotDirty) {
+      const pending = host.collabStorage.readPendingState();
       const markdown = readMarkdown();
-      await host.writeMarkdownSnapshot(identity, markdown);
+      const title = isDocument ? readTitle() : undefined;
+      const settled: CollabBodySettledPayload | undefined = isDocument
+        ? {
+            markdown,
+            ...(title !== undefined && { title }),
+            ...deriveCollabBodyStats(host.document, markdown),
+            lastEditedBy: pending.lastEditorAccountId,
+            lastEditedAt: pending.lastEditAt ?? now,
+          }
+        : undefined;
+      await host.writeMarkdownSnapshot(identity, markdown, settled);
       // Updates can arrive while the WorkspaceStore write is in flight.
-      if (!host.isPurged() && markdown === readMarkdown()) {
+      const unchanged = markdown === readMarkdown() && (!isDocument || title === readTitle());
+      if (!host.isPurged() && unchanged) {
         host.collabStorage.markSnapshotFlushed(now);
       }
     }

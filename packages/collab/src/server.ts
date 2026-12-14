@@ -17,6 +17,7 @@ import {
   writeMeta,
 } from "./server-schema.ts";
 import { checkMergedUpdateSize } from "./server-updates.ts";
+import { COLLAB_TITLE_FRAGMENT_NAME, yDocSeedTitle } from "./title-fragment.ts";
 
 // Server-side SQLite durability engine for `CollabRoom` (update log + compacted snapshot + one-time markdown seeding)
 // and Description revision persistence for `WorkspaceStore` (inline SQLite + R2 overflow) (ADR-0060).
@@ -45,6 +46,7 @@ export interface CollabRevisionPendingState {
   readonly editors: readonly string[];
   readonly editorNames: Readonly<Record<string, string>>;
   readonly lastEditAt: number | null;
+  readonly lastEditorAccountId: string | null;
 }
 
 /**
@@ -175,19 +177,27 @@ export class CollabRoomStorage {
   }
 
   /**
-   * Seeds `doc` from markdown AT MOST ONCE when the room has no persisted Yjs state and has not been seeded yet.
+   * Seeds `doc` from initial markdown and/or initial Document title AT MOST ONCE when the room has
+   * no persisted Yjs state and has not been seeded yet.
    * Persists the initial Yjs update to `collab_update_log` and marks `seeded = 1` atomically.
    */
-  seedOnceFromMarkdown(
+  seedOnce(
     doc: Y.Doc,
-    markdown: string,
+    seed: {
+      readonly markdown?: string | null | undefined;
+      readonly title?: string | null | undefined;
+    },
     now: number,
     actorAccountId: string | null = null,
-    field: string = COLLAB_XML_FRAGMENT_NAME,
     maxBytes: number = COLLAB_MAX_STATE_BYTES,
+    field: string = COLLAB_XML_FRAGMENT_NAME,
   ): boolean {
     this.ensureMigrated();
-    if (markdown.trim().length === 0) return false;
+    const markdown = seed.markdown ?? "";
+    const title = seed.title ?? "";
+    const hasMarkdown = markdown.trim().length > 0;
+    const hasTitle = title.trim().length > 0;
+    if (!hasMarkdown && !hasTitle) return false;
 
     return this.store.transaction((tx) => {
       if (readMeta(tx, "seeded") === "1") return false;
@@ -196,8 +206,22 @@ export class CollabRoomStorage {
       const logExists = tx.get("SELECT seq FROM collab_update_log LIMIT 1");
       if (logExists) return false;
 
-      if (doc.getXmlFragment(field).length > 0) return false;
-      const update = markdownToYjsState(markdown, field);
+      if (hasMarkdown && doc.getXmlFragment(field).length > 0) return false;
+      const updates: Uint8Array[] = [];
+      if (hasMarkdown) {
+        updates.push(markdownToYjsState(markdown, field));
+      }
+      if (hasTitle && doc.getXmlFragment(COLLAB_TITLE_FRAGMENT_NAME).length === 0) {
+        const tempDoc = new Y.Doc();
+        try {
+          const titleUpdate = yDocSeedTitle(tempDoc, title, "collab-seed");
+          if (titleUpdate) updates.push(titleUpdate);
+        } finally {
+          tempDoc.destroy();
+        }
+      }
+      if (updates.length === 0) return false;
+      const update = updates.length === 1 ? updates[0]! : Y.mergeUpdates(updates);
       if (!checkMergedUpdateSize(doc, update, maxBytes).allowed) {
         throw new Error("Initial content exceeds the collaboration size limit.");
       }
@@ -215,6 +239,21 @@ export class CollabRoomStorage {
       Y.applyUpdate(doc, update, "collab-seed");
       return true;
     });
+  }
+
+  /**
+   * Seeds `doc` from markdown AT MOST ONCE when the room has no persisted Yjs state and has not been seeded yet.
+   * Persists the initial Yjs update to `collab_update_log` and marks `seeded = 1` atomically.
+   */
+  seedOnceFromMarkdown(
+    doc: Y.Doc,
+    markdown: string,
+    now: number,
+    actorAccountId: string | null = null,
+    field: string = COLLAB_XML_FRAGMENT_NAME,
+    maxBytes: number = COLLAB_MAX_STATE_BYTES,
+  ): boolean {
+    return this.seedOnce(doc, { markdown }, now, actorAccountId, maxBytes, field);
   }
 
   /** Appends an accepted Yjs update to SQLite log and records revision editor attribution atomically. */
@@ -258,6 +297,9 @@ export class CollabRoomStorage {
       writeMeta(tx, "snapshot_dirty", "1");
       writeMeta(tx, "revision_dirty", "1");
       writeMeta(tx, "revision_last_edit_at", String(input.now));
+      if (input.actorAccountId) {
+        writeMeta(tx, "last_editor_account_id", input.actorAccountId);
+      }
       writeMeta(tx, "revision_editors_json", JSON.stringify(editors));
       writeMeta(tx, "revision_editor_names_json", JSON.stringify(editorNames));
 
@@ -302,6 +344,7 @@ export class CollabRoomStorage {
       editors: parseEditorsJson(readMeta(tx, "revision_editors_json")),
       editorNames: parseEditorNamesJson(readMeta(tx, "revision_editor_names_json")),
       lastEditAt: parseOptionalInt(readMeta(tx, "revision_last_edit_at")),
+      lastEditorAccountId: readMeta(tx, "last_editor_account_id") ?? null,
     }));
   }
 

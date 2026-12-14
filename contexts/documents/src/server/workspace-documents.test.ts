@@ -13,10 +13,17 @@ import {
 import { createProjectsWorkspaceModule, WorkspaceStoreKernel } from "@sigo/workspaces/server";
 import { expect, it } from "vitest";
 
-import { CREATE_DOCUMENT_MUTATION, DOCUMENTS_COLLECTION } from "../contract.ts";
+import {
+  CREATE_DOCUMENT_MUTATION,
+  DOCUMENTS_COLLECTION,
+  GET_DOCUMENT_QUERY,
+  LIST_DOCUMENTS_QUERY,
+  createDocumentId,
+  documentShortIdFromId,
+} from "../contract.ts";
 import { createWorkspaceDocumentsModule } from "./workspace-documents.ts";
 
-it("moves a Document tree by mutating only its root and preserves the association on body edits", async () => {
+it("moves a Document tree by mutating only its root, syncs metadata only, and writes derived content via BodySettled", async () => {
   const store = openNodeSqliteStore(":memory:");
   let now = 100;
   const kernel = new WorkspaceStoreKernel({
@@ -26,12 +33,16 @@ it("moves a Document tree by mutating only its root and preserves the associatio
   });
   const projectId = crypto.randomUUID();
   const nextProjectId = crypto.randomUUID();
-  const rootId = crypto.randomUUID();
-  const childId = crypto.randomUUID();
-  const grandchildId = crypto.randomUUID();
+  const rootId = createDocumentId(now);
+  const childId = createDocumentId(now);
+  const grandchildId = createDocumentId(now);
 
-  const mutate = (type: string, payload: unknown, mutationId = crypto.randomUUID()) =>
-    kernel.executeMutation({ accountId: "owner", type, payload, mutationId });
+  const mutate = (
+    type: string,
+    payload: unknown,
+    mutationId = crypto.randomUUID(),
+    accountId = "owner",
+  ) => kernel.executeMutation({ accountId, type, payload, mutationId });
 
   try {
     await kernel.applyRosterSnapshot({
@@ -39,13 +50,37 @@ it("moves a Document tree by mutating only its root and preserves the associatio
       workspaceKey: "DOC",
       rosterVersion: 1,
       deletedAt: null,
-      members: [{ accountId: "owner", role: "owner" }],
+      members: [
+        { accountId: "owner", role: "owner", name: "Leen" },
+        { accountId: "guest", role: "guest", name: "Visitor" },
+      ],
     });
     await mutate("projects.create", { id: projectId, name: "One" });
     await mutate("projects.create", { id: nextProjectId, name: "Two" });
+
+    // Guests cannot create Documents.
+    await expect(
+      mutate(
+        "documents.create",
+        { id: createDocumentId(now), title: "Blocked" },
+        undefined,
+        "guest",
+      ),
+    ).rejects.toMatchObject({ code: "GUEST_READ_ONLY" });
+
     await expect(
       mutate("documents.create", { id: rootId, title: "Root", projectId }),
-    ).resolves.toMatchObject({ result: { document: { projectId } } });
+    ).resolves.toMatchObject({
+      result: {
+        document: {
+          id: rootId,
+          shortId: documentShortIdFromId(rootId),
+          projectId,
+          createdBy: "owner",
+          lastEditedBy: "owner",
+        },
+      },
+    });
     await mutate("documents.create", { id: childId, title: "Child", parentId: rootId });
     await mutate("documents.create", {
       id: grandchildId,
@@ -54,7 +89,7 @@ it("moves a Document tree by mutating only its root and preserves the associatio
     });
     await expect(
       mutate("documents.create", {
-        id: crypto.randomUUID(),
+        id: createDocumentId(now),
         title: "Invalid child",
         parentId: childId,
         projectId,
@@ -66,6 +101,14 @@ it("moves a Document tree by mutating only its root and preserves the associatio
     await expect(
       mutate("documents.set_project", { id: rootId, projectId: crypto.randomUUID() }),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+    // Body state exposes `seedTitle` for first room load.
+    expect(kernel.getEntityBodyState("document", rootId, "body")).toEqual({
+      exists: true,
+      deleted: false,
+      seedMarkdown: null,
+      seedTitle: "Root",
+    });
 
     now = 200;
     const mutationId = crypto.randomUUID();
@@ -89,22 +132,50 @@ it("moves a Document tree by mutating only its root and preserves the associatio
       entityId: rootId,
       entityType: "document",
       bodyKind: "body",
+      title: "Root renamed",
       markdown: "Edited body",
+      plainText: "Edited body",
+      blockCount: 1,
+      wordCount: 2,
+      lastEditedBy: "member-2",
+      lastEditedAt: 200,
     });
-    await expect(kernel.pull({ accountId: "owner", sinceSeq: move.seq })).resolves.toMatchObject({
+
+    const delta = await kernel.pull({ accountId: "owner", sinceSeq: move.seq });
+    expect(delta).toMatchObject({
       mode: "delta",
       changes: [
         expect.objectContaining({
           payload: expect.objectContaining({
             id: rootId,
+            title: "Root renamed",
             projectId: nextProjectId,
+            lastEditedBy: "member-2",
+            lastEditedAt: 200,
             updatedAt: 200,
-            markdown: "Edited body",
           }),
         }),
       ],
     });
-    await expect(kernel.pull({ accountId: "owner", sinceSeq: 0 })).resolves.toMatchObject({
+    // Sync delta carries tree & metadata ONLY (no `markdown`).
+    expect(delta.mode === "delta" ? delta.changes[0]?.payload : undefined).not.toHaveProperty(
+      "markdown",
+    );
+
+    // `documents.get` joins derived content from `document_contents`.
+    await expect(
+      kernel.query({ accountId: "owner", type: GET_DOCUMENT_QUERY, payload: rootId }),
+    ).resolves.toMatchObject({
+      id: rootId,
+      title: "Root renamed",
+      markdown: "Edited body",
+      plainText: "Edited body",
+      blockCount: 1,
+      wordCount: 2,
+    });
+
+    const snapshot = await kernel.pull({ accountId: "owner", sinceSeq: 0 });
+    expect(snapshot).toMatchObject({
       mode: "snapshot",
       collections: expect.arrayContaining([
         {
@@ -117,12 +188,79 @@ it("moves a Document tree by mutating only its root and preserves the associatio
         },
       ]),
     });
+    const syncedDocs =
+      snapshot.mode === "snapshot"
+        ? (snapshot.collections.find((c) => c.collection === DOCUMENTS_COLLECTION)?.items ?? [])
+        : [];
+    expect(syncedDocs.length).toBeGreaterThan(0);
+    for (const row of syncedDocs) {
+      expect(row).not.toHaveProperty("markdown");
+    }
   } finally {
     store.close();
   }
 });
 
-it("upgrades existing v1 document_items to the documents collection table without losing data", async () => {
+it("creates multiple Documents in the same millisecond without short_id collision and rejects colliding short_ids", async () => {
+  const store = openNodeSqliteStore(":memory:");
+  const fixedNow = 1_765_700_000_000;
+  const kernel = new WorkspaceStoreKernel({
+    store,
+    now: () => fixedNow,
+    modules: [createWorkspaceDocumentsModule()],
+  });
+  try {
+    await kernel.applyRosterSnapshot({
+      workspaceId: "workspace",
+      workspaceKey: "DOC",
+      rosterVersion: 1,
+      deletedAt: null,
+      members: [{ accountId: "owner", role: "owner" }],
+    });
+
+    const createdIds: string[] = [];
+    for (let i = 0; i < 12; i += 1) {
+      const id = createDocumentId(fixedNow);
+      createdIds.push(id);
+      await kernel.executeMutation({
+        accountId: "owner",
+        mutationId: crypto.randomUUID(),
+        type: CREATE_DOCUMENT_MUTATION,
+        payload: { id, title: `Doc ${String(i)}` },
+      });
+    }
+
+    const listed = (await kernel.query({
+      accountId: "owner",
+      type: LIST_DOCUMENTS_QUERY,
+      payload: null,
+    })) as { shortId: string; sortKey: string }[];
+    expect(listed).toHaveLength(12);
+    expect(new Set(listed.map((d) => d.shortId)).size).toBe(12);
+    for (let i = 1; i < listed.length; i += 1) {
+      const prev = listed[i - 1];
+      const curr = listed[i];
+      expect(prev && curr ? prev.sortKey < curr.sortKey : false).toBe(true);
+    }
+
+    // A different UUID sharing the same last 12 hex digits must collide on `short_id`.
+    const firstId = createdIds[0];
+    expect(firstId).toBeDefined();
+    const collidingId = `019b0000-0000-7000-8000-${documentShortIdFromId(firstId ?? "")}`;
+    await expect(
+      kernel.executeMutation({
+        accountId: "owner",
+        mutationId: crypto.randomUUID(),
+        type: CREATE_DOCUMENT_MUTATION,
+        payload: { id: collidingId, title: "Colliding" },
+      }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+  } finally {
+    store.close();
+  }
+});
+
+it("upgrades existing v1 document_items through v4 without losing data and creates document_ indexes", async () => {
   const store = openNodeSqliteStore(":memory:");
   try {
     const documentsModule = createWorkspaceDocumentsModule();
@@ -144,7 +282,6 @@ it("upgrades existing v1 document_items to the documents collection table withou
       childId,
       parentId,
     );
-    const originalDocuments = store.all("SELECT * FROM document_items ORDER BY id");
 
     const kernel = new WorkspaceStoreKernel({ store, modules: [documentsModule] });
     await kernel.applyRosterSnapshot(
@@ -160,29 +297,53 @@ it("upgrades existing v1 document_items to the documents collection table withou
 
     const objects = listSchemaObjects(store).map(({ name }) => name);
     expect(objects.filter((name) => name.startsWith("document_items"))).toEqual([]);
-    expect(
-      store.all(`SELECT id, title, parent_id, markdown, created_at, updated_at
-      FROM documents ORDER BY id`),
-    ).toEqual(originalDocuments);
-    expect(() => store.run("DELETE FROM documents WHERE id = ?", parentId)).toThrow(
-      "FOREIGN KEY constraint failed",
+    expect(objects).toEqual(
+      expect.arrayContaining([
+        "documents",
+        "document_contents",
+        "document_events",
+        "document_parent_sort_idx",
+        "document_short_id_idx",
+        "document_project_idx",
+        "document_deleted_at_idx",
+        "document_delete_root_idx",
+        "document_events_document_idx",
+      ]),
     );
-    expect(await kernel.pull({ accountId: "owner-1", sinceSeq: 0 })).toMatchObject({
+
+    // Sync snapshot carries metadata only; derived markdown lives in `document_contents`.
+    const snapshot = await kernel.pull({ accountId: "owner-1", sinceSeq: 0 });
+    expect(snapshot).toMatchObject({
       mode: "snapshot",
       collections: expect.arrayContaining([
         {
           collection: DOCUMENTS_COLLECTION,
           items: [
-            expect.objectContaining({ id: parentId, title: "Overview", projectId: null }),
+            expect.objectContaining({
+              id: parentId,
+              shortId: "19717943871d",
+              title: "Overview",
+              projectId: null,
+            }),
             expect.objectContaining({
               id: childId,
+              shortId: "c72df023d9b0",
               parentId,
-              markdown: "Follow-up notes",
+              title: "Follow-up",
               projectId: null,
             }),
           ],
         },
       ]),
+    });
+
+    await expect(
+      kernel.query({ accountId: "owner-1", type: GET_DOCUMENT_QUERY, payload: childId }),
+    ).resolves.toMatchObject({
+      id: childId,
+      parentId,
+      title: "Follow-up",
+      markdown: "Follow-up notes",
     });
   } finally {
     store.close();

@@ -88,6 +88,7 @@ export {
   type WorkspaceChangeInput,
   type WorkspaceContentModule,
   type WorkspaceEntityBodyAdapter,
+  type WorkspaceEntityBodySnapshotInput,
   type WorkspaceEntityBodyState,
   type WorkspaceEntityLifecycleEvent,
   type WorkspaceHookContext,

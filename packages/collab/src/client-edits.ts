@@ -15,9 +15,12 @@ import {
   markdownToProseMirrorJson,
   proseMirrorJsonToMarkdown,
 } from "./schema.ts";
+import { yDocReadTitle, yDocSetTitle } from "./title-fragment.ts";
 
 export interface CollabEditingApi {
   getMarkdown(): string;
+  getTitle(): string;
+  setTitle(title: string): void;
   getBlockIds(): readonly string[];
   setMarkdown(markdown: string): void;
   appendParagraph(text: string): void;
@@ -41,6 +44,14 @@ export function createCollabEditingApi(
       if (fragment.length === 0) return "";
       const json = yXmlFragmentToProsemirrorJSON(fragment) as JSONContent;
       return proseMirrorJsonToMarkdown(json);
+    },
+
+    getTitle() {
+      return yDocReadTitle(doc);
+    },
+
+    setTitle(title) {
+      yDocSetTitle(doc, title, LOCAL_ORIGIN);
     },
 
     getBlockIds() {

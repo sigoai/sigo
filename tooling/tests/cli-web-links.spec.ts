@@ -8,7 +8,6 @@ import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { createdPersonalAccessTokenSchema } from "../../contexts/accounts/src/contract.ts";
 import { workspaceSchema } from "../../contexts/workspaces/src/contract.ts";
 import { signInAs, startAccountSite } from "./account-fixture.ts";
-import { recordDesignShot } from "./design-shot.ts";
 import { runSigoCapture } from "./host-daemon-fixture.ts";
 
 test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
@@ -68,7 +67,12 @@ test("compiled Web links open the exact Workspace, Task, Document, and Project w
     const createdTask = command(["task", "create", "Follow through"]);
     const task = z.object({ task: z.object({ identifier: z.string() }) }).parse(createdTask).task;
     const createdDocument = command(["document", "create", "Field guide"]);
-    const document = z.object({ id: z.uuid() }).parse(createdDocument);
+    const document = z
+      .object({
+        id: z.uuid(),
+        document: z.object({ shortId: z.string() }),
+      })
+      .parse(createdDocument);
     command(
       ["document", "edit", document.id, "--stdin"],
       "## Recovery steps\n\nStart with a backup.",
@@ -104,14 +108,10 @@ test("compiled Web links open the exact Workspace, Task, Document, and Project w
     await expect(page.getByRole("link", { name: "Follow through" })).toBeVisible();
     await openResource(["task", "view", task.identifier], "task", task.identifier);
     await expect(page.getByRole("heading", { name: "Follow through" })).toBeVisible();
-    await openResource(["document", "view", "Field guide"], "page", document.id);
-    await expect(page.getByRole("heading", { name: "Field guide" })).toBeVisible();
+    const documentReference = `field-guide-${document.document.shortId}`;
+    await openResource(["document", "view", "Field guide"], "document", documentReference);
+    await expect(page.getByRole("textbox", { name: "Document title" })).toHaveText("Field guide");
     await expect(page.getByRole("heading", { name: "Recovery steps" })).toBeVisible();
-    await recordDesignShot(page, {
-      board: "DeskWorkspaceDocuments",
-      state: { platform: "web", state: "editing" },
-      theme: "light",
-    });
     const projectReference = `project-12345678-1234-4234-8234-${project.shortId}`;
     await openResource(["project", "view", "12345678-1234-4234-8234"], "project", projectReference);
     await expect(page.getByRole("heading", { name: "12345678-1234-4234-8234" })).toBeVisible();

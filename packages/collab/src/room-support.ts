@@ -18,11 +18,22 @@ export type CollabAdmissionResult =
       readonly role: CollabMemberRole;
       readonly displayName?: string | null | undefined;
       readonly seedMarkdown: string | null;
+      readonly seedTitle?: string | null | undefined;
     }
   | {
       readonly allowed: false;
       readonly reason: string;
     };
+
+export interface CollabBodySettledPayload {
+  readonly markdown: string;
+  readonly title?: string | undefined;
+  readonly plainText?: string | undefined;
+  readonly blockCount?: number | undefined;
+  readonly wordCount?: number | undefined;
+  readonly lastEditedBy?: string | null | undefined;
+  readonly lastEditedAt?: number | null | undefined;
+}
 
 export interface CollabRoomIdentity {
   readonly workspaceId: string;

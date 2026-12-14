@@ -123,10 +123,14 @@ test.describe("Command palette: remaining item kinds (SIGO-739)", () => {
       );
       await search.press("Enter");
       await expect(palette).toBeHidden();
-      await expect(page).toHaveURL(new RegExp(`page=${refund}`));
-      await expect(page.getByRole("heading", { name: "Refund outage playbook" })).toBeVisible({
-        timeout: 15_000,
-      });
+      const refundShortId = refund.replaceAll("-", "").slice(-12);
+      await expect(page).toHaveURL(
+        (url) => url.searchParams.get("document") === `refund-outage-playbook-${refundShortId}`,
+      );
+      await expect(page.getByRole("textbox", { name: "Document title" })).toHaveText(
+        "Refund outage playbook",
+        { timeout: 15_000 },
+      );
 
       // A Project: subtitle Workspace and status; Enter opens its overview.
       await page.keyboard.press(OPEN_PALETTE);

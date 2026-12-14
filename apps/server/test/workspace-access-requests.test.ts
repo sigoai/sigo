@@ -125,7 +125,7 @@ describe("Workspace access requests API", () => {
     const duplicateRes = await svc.fetch("/v1/workspaces/access-requests", {
       method: "POST",
       headers: headers(requester.sessionToken),
-      body: JSON.stringify({ target: { kind: "page", workspaceId, resourceId: "runbook" } }),
+      body: JSON.stringify({ target: { kind: "document", workspaceId, resourceId: "runbook" } }),
     });
     assert.equal(duplicateRes.status, 429);
     assert.equal((await json(duplicateRes)).code, "ACCESS_REQUEST_RATE_LIMITED");

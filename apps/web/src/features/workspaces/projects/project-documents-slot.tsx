@@ -2,7 +2,7 @@ import {
   createDocumentOptimistically,
   setDocumentProjectOptimistically,
 } from "@sigo/documents/client";
-import type { WorkspaceDocumentListItem } from "@sigo/documents/contract";
+import { createDocumentId, type WorkspaceDocumentListItem } from "@sigo/documents/contract";
 import { useWorkspaceDocuments } from "@sigo/documents/headless";
 import { Link } from "@tanstack/react-router";
 import { FileText, Plus } from "lucide-react";
@@ -33,6 +33,7 @@ export function useProjectDocuments({
   const childrenByParent = new Map<string, WorkspaceDocumentListItem[]>();
   if (isActiveProject(project)) {
     for (const document of items) {
+      if (document.deletedAt !== null) continue;
       if (document.parentId === null) {
         if (document.projectId === project.id) documents.push(document);
       } else {
@@ -84,7 +85,7 @@ function NewDocumentDialog({
             event.preventDefault();
             if (!canMutate || !title.trim()) return;
             void createDocumentOptimistically(session, {
-              id: crypto.randomUUID(),
+              id: createDocumentId(),
               title,
               projectId: project.id,
             }).catch(() => undefined);
@@ -115,7 +116,10 @@ function AddExistingDocumentDialog({
   const { items: projects } = useWorkspaceProjects(session);
   const projectNames = new Map(projects.filter(isActiveProject).map(({ id, name }) => [id, name]));
   const roots = items
-    .filter(({ parentId, projectId }) => parentId === null && projectId !== project.id)
+    .filter(
+      ({ deletedAt, parentId, projectId }) =>
+        deletedAt === null && parentId === null && projectId !== project.id,
+    )
     .sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
   const [open, setOpen] = useState(false);
   const [id, setId] = useState("");
@@ -216,7 +220,7 @@ export function ProjectDocumentsSlot({
           {documents.map((document) => (
             <li key={document.id}>
               <Link
-                {...documentLink(workspace.id, document.id)}
+                {...documentLink(workspace.id, document)}
                 className="flex min-h-10 items-center gap-2.5 rounded-row px-3 text-body text-fg no-underline hover:bg-fill-faint focus-visible:ring-2 focus-visible:ring-line-focus"
               >
                 <FileText aria-hidden="true" className="size-4 flex-none text-fg-subtle" />

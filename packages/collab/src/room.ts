@@ -47,6 +47,7 @@ export abstract class BaseCollabRoom<
   private readonly snapshots: RoomSnapshots;
   private readonly pendingHandoffs = new Map<string, CollabConnectionState>();
   private pendingSeedMarkdown: string | null | undefined = undefined;
+  private pendingSeedTitle: string | null | undefined = undefined;
   private purged = false;
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -63,7 +64,8 @@ export abstract class BaseCollabRoom<
       now: () => this.now(),
       snapshotDebounceMs: () => this.snapshotDebounceMs(),
       revisionIdleMs: () => this.revisionIdleMs(),
-      writeMarkdownSnapshot: (identity, markdown) => this.writeMarkdownSnapshot(identity, markdown),
+      writeMarkdownSnapshot: (identity, markdown, settled) =>
+        this.writeMarkdownSnapshot(identity, markdown, settled),
       recordRevision: (identity, input) => this.recordRevision(identity, input),
       getAlarm: () => this.ctx.storage.getAlarm(),
       setAlarm: (target) => this.ctx.storage.setAlarm(target),
@@ -122,6 +124,9 @@ export abstract class BaseCollabRoom<
     if (this.pendingSeedMarkdown === undefined) {
       this.pendingSeedMarkdown = admission.seedMarkdown;
     }
+    if (this.pendingSeedTitle === undefined) {
+      this.pendingSeedTitle = admission.seedTitle ?? null;
+    }
 
     const requestUrl = new URL(request.url);
     const rawClientSessionId = requestUrl.searchParams.get("client")?.trim();
@@ -166,6 +171,7 @@ export abstract class BaseCollabRoom<
         this.collabStorage.migrateSchemaIfNeeded(this.document, this.now());
       }
       this.pendingSeedMarkdown = null;
+      this.pendingSeedTitle = null;
       return;
     }
 
@@ -176,15 +182,21 @@ export abstract class BaseCollabRoom<
       this.pendingSeedMarkdown !== undefined
         ? this.pendingSeedMarkdown
         : await this.getSeedMarkdown(identity);
+    const seedTitle =
+      this.pendingSeedTitle !== undefined
+        ? this.pendingSeedTitle
+        : await this.getSeedTitle(identity);
     this.pendingSeedMarkdown = null;
+    this.pendingSeedTitle = null;
 
-    if (seedMarkdown !== null && seedMarkdown.trim().length > 0) {
-      this.collabStorage.seedOnceFromMarkdown(
+    const hasSeedMarkdown = seedMarkdown !== null && seedMarkdown.trim().length > 0;
+    const hasSeedTitle = seedTitle !== null && seedTitle.trim().length > 0;
+    if (hasSeedMarkdown || hasSeedTitle) {
+      this.collabStorage.seedOnce(
         this.document,
-        seedMarkdown,
+        { markdown: seedMarkdown, title: seedTitle },
         this.now(),
         null,
-        undefined,
         this.maxStateBytes(),
       );
     }
@@ -367,6 +379,7 @@ export abstract class BaseCollabRoom<
     await this.ctx.storage.deleteAll();
     this.collabStorage.resetMigrationFlag();
     this.pendingSeedMarkdown = undefined;
+    this.pendingSeedTitle = undefined;
   }
 
   /**
@@ -432,6 +445,7 @@ export abstract class BaseCollabRoom<
 
 export type {
   CollabAdmissionResult,
+  CollabBodySettledPayload,
   CollabMemberRole,
   CollabRoomIdentity,
   RestoreCollabRevisionResult,

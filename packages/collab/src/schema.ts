@@ -441,10 +441,13 @@ export {
   type SaveDocumentEditResult,
 } from "./document-contract.ts";
 
+export * from "./title-fragment.ts";
+
 export {
   collabRevisionR2Key,
   collabRoomPath,
   formatCollabRoomObjectName,
+  formatDocumentBodyRoomId,
   formatProjectBriefRoomId,
   formatTaskDescriptionRoomId,
   isAllowedCollabAttachmentMimeType,

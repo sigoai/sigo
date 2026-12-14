@@ -30,18 +30,18 @@ export function WorkspaceTabsPill({
 }: {
   readonly workspaceName: string;
   readonly tab: "Tasks" | "Documents" | "Projects";
-  readonly onTabChange: (tab: "Tasks" | "Projects") => void;
+  readonly onTabChange: (tab: "Tasks" | "Projects" | "Documents") => void;
 }) {
   return (
     <Tabs
       value={tab}
       activationMode="manual"
       onValueChange={(next) => {
-        if (next === "Tasks" || next === "Projects") onTabChange(next);
+        if (next === "Tasks" || next === "Projects" || next === "Documents") onTabChange(next);
       }}
     >
       <TabsList aria-label={`${workspaceName} tabs`} className="h-8.5 min-w-0 gap-0.5 p-0.75">
-        {(["Tasks", "Projects"] as const).map((label) => (
+        {(["Tasks", "Projects", "Documents"] as const).map((label) => (
           <TabsTrigger
             key={label}
             value={label}
@@ -51,15 +51,6 @@ export function WorkspaceTabsPill({
             {label}
           </TabsTrigger>
         ))}
-        {tab === "Documents" && (
-          <TabsTrigger
-            value="Documents"
-            aria-controls="workspace-content-panel"
-            className="h-7 px-3 data-[state=active]:bg-fill-segment-on data-[state=active]:font-semibold"
-          >
-            Documents
-          </TabsTrigger>
-        )}
       </TabsList>
     </Tabs>
   );

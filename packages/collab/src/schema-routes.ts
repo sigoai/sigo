@@ -22,6 +22,11 @@ export function formatProjectBriefRoomId(projectId: string): string {
   return `project-brief:${projectId}`;
 }
 
+/** Formats the canonical room ID for a Document body (`document-body:<documentId>`). */
+export function formatDocumentBodyRoomId(documentId: string): string {
+  return `document-body:${documentId}`;
+}
+
 /** Formats the Durable Object name for a `CollabRoom` (`<workspaceId>/<roomId>`). */
 export function formatCollabRoomObjectName(workspaceId: string, roomId: string): string {
   return `${workspaceId}/${roomId}`;

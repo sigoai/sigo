@@ -30,6 +30,7 @@ import {
   type WorkspaceAlarmScheduler,
   type WorkspaceContentModule,
   type WorkspaceEntityBodyAdapter,
+  type WorkspaceEntityBodySnapshotInput,
   type WorkspaceEntityBodyState,
   type WorkspaceEntityLifecycleEvent,
   type WorkspaceHookContext,
@@ -59,6 +60,7 @@ export {
   type WorkspaceChangeInput,
   type WorkspaceContentModule,
   type WorkspaceEntityBodyAdapter,
+  type WorkspaceEntityBodySnapshotInput,
   type WorkspaceEntityBodyState,
   type WorkspaceEntityLifecycleEvent,
   type WorkspaceHookContext,
@@ -293,12 +295,9 @@ export class WorkspaceStoreKernel {
    * Writes a derived markdown snapshot back to the owning content module inside a single transaction
    * and broadcasts any emitted change records to connected Workspace sync clients.
    */
-  async applyEntityBodySnapshot(input: {
-    readonly entityType: string;
-    readonly entityId: string;
-    readonly bodyKind: string;
-    readonly markdown: string;
-  }): Promise<boolean> {
+  async applyEntityBodySnapshot(
+    input: WorkspaceEntityBodySnapshotInput & { readonly entityType: string },
+  ): Promise<boolean> {
     this.ensureMigrated();
     if (readMeta(this.store, "deleted_at") !== undefined) return false;
     const adapter = this.bodyAdapters.get(input.entityType);
@@ -309,6 +308,12 @@ export class WorkspaceStoreKernel {
         entityId: input.entityId,
         bodyKind: input.bodyKind,
         markdown: input.markdown,
+        ...(input.title !== undefined && { title: input.title }),
+        ...(input.plainText !== undefined && { plainText: input.plainText }),
+        ...(input.blockCount !== undefined && { blockCount: input.blockCount }),
+        ...(input.wordCount !== undefined && { wordCount: input.wordCount }),
+        ...(input.lastEditedBy !== undefined && { lastEditedBy: input.lastEditedBy }),
+        ...(input.lastEditedAt !== undefined && { lastEditedAt: input.lastEditedAt }),
       });
     });
     return true;

@@ -17,6 +17,7 @@ import {
   WorkspaceStoreError,
   workspaceSyncRouter,
   type WorkspaceContentModule,
+  type WorkspaceEntityBodySnapshotInput,
   type WorkspaceRoomRecord,
   type WorkspaceRosterSnapshot,
   type WorkspaceStoreKernel,
@@ -254,6 +255,7 @@ export class WorkspaceStore extends DurableObject<WorkspaceStoreBindings> {
       role: member.role,
       displayName: member.name,
       seedMarkdown: bodyState.seedMarkdown,
+      ...(bodyState.seedTitle !== undefined && { seedTitle: bodyState.seedTitle }),
     };
   }
 
@@ -270,15 +272,22 @@ export class WorkspaceStore extends DurableObject<WorkspaceStoreBindings> {
     return bodyState.seedMarkdown;
   }
 
+  /** Reads optional initial Document title seed for a cold `CollabRoom` wake (ADR-0069). */
+  async getCollabSeedTitle(
+    workspaceId: string,
+    entityType: string,
+    entityId: string,
+    bodyKind: string,
+  ): Promise<string | null> {
+    await this.ensureReady(workspaceId);
+    const bodyState = this.kernel.getEntityBodyState(entityType, entityId, bodyKind);
+    return bodyState.exists && !bodyState.deleted ? (bodyState.seedTitle ?? null) : null;
+  }
+
   /** Writes a derived markdown snapshot from `CollabRoom` back to the owning content module and broadcasts it. */
   async applyBodyMarkdownSnapshot(
     workspaceId: string,
-    input: {
-      readonly entityType: string;
-      readonly entityId: string;
-      readonly bodyKind: string;
-      readonly markdown: string;
-    },
+    input: WorkspaceEntityBodySnapshotInput & { readonly entityType: string },
   ): Promise<boolean> {
     await this.ensureReady(workspaceId);
     return this.kernel.applyEntityBodySnapshot(input);

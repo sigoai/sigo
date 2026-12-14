@@ -90,8 +90,11 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
     (awareness as unknown as { _checkInterval?: ReturnType<typeof setInterval> })._checkInterval,
   );
 
-  // Track only local edits (never remote sync updates or IndexedDB hydration).
-  const undoManager = new Y.UndoManager(fragment, {
+  const undoScopes = [
+    fragment,
+    ...(options.extraUndoFields ?? []).filter((f) => f !== field).map((f) => doc.getXmlFragment(f)),
+  ];
+  const undoManager = new Y.UndoManager(undoScopes, {
     trackedOrigins: new Set([LOCAL_ORIGIN, ySyncPluginKey, null]),
   });
 
@@ -125,6 +128,10 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
     for (const listener of listeners) listener();
   };
 
+  const notifyAwareness = () => {
+    for (const listener of awarenessListeners) listener();
+  };
+
   const sync = createCollabDocumentSync({
     doc,
     awareness,
@@ -134,6 +141,7 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
     isDestroyed: () => destroyed,
     socket: () => activeSocket,
     notify,
+    notifyAwareness,
   });
 
   const setStatus = (next: CollabConnectionStatus) => {
@@ -338,6 +346,7 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
     workspaceId: options.workspaceId,
     roomId: options.roomId,
     document: doc,
+    undoManager,
     awareness,
     caretProvider: { awareness },
     localReady,
@@ -378,46 +387,29 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
     },
 
     undo() {
-      if (undoManager.undoStack.length === 0) return false;
-      undoManager.undo();
-      return true;
+      return undoManager.undoStack.length > 0 ? (undoManager.undo(), true) : false;
     },
-
     redo() {
-      if (undoManager.redoStack.length === 0) return false;
-      undoManager.redo();
-      return true;
+      return undoManager.redoStack.length > 0 ? (undoManager.redo(), true) : false;
     },
-
-    canUndo() {
-      return undoManager.undoStack.length > 0;
-    },
-
-    canRedo() {
-      return undoManager.redoStack.length > 0;
-    },
-
+    canUndo: () => undoManager.undoStack.length > 0,
+    canRedo: () => undoManager.redoStack.length > 0,
     connect() {
       if (destroyed || status === "revoked") return;
       desiredOnline = true;
       void localReady.then(() => openSocket());
     },
-
     disconnect() {
       if (destroyed) return;
       desiredOnline = false;
       disconnectSocket();
       setStatus("offline");
     },
-
     setOnline(online) {
-      if (online) {
-        if (destroyed || status === "revoked") return;
-        desiredOnline = true;
-        void localReady.then(() => openSocket());
-      } else {
-        if (destroyed) return;
-        desiredOnline = false;
+      if (destroyed || (online && status === "revoked")) return;
+      desiredOnline = online;
+      if (online) void localReady.then(() => openSocket());
+      else {
         disconnectSocket();
         setStatus("offline");
       }

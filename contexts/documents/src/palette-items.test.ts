@@ -11,8 +11,8 @@ describe("Document Palette items (ADR-0065, ADR-0069)", () => {
       workspaceId: "ws-pay",
       workspaceName: "Payments",
       documents: [
-        { id: PARENT, title: "Runbooks", parentId: null },
-        { id: CHILD, title: "Refund outage", parentId: PARENT },
+        { id: PARENT, title: "Runbooks", parentId: null, deletedAt: null },
+        { id: CHILD, title: "Refund outage", parentId: PARENT, deletedAt: null },
       ],
     });
     expect(items.map(({ title, subtitle }) => [title, subtitle])).toEqual([
@@ -30,7 +30,7 @@ describe("Document Palette items (ADR-0065, ADR-0069)", () => {
       documentPaletteItems({
         workspaceId: "ws-pay",
         workspaceName: "Payments",
-        documents: [{ id: PARENT, title: "  ", parentId: null }],
+        documents: [{ id: PARENT, title: "  ", parentId: null, deletedAt: null }],
       }),
     ).toEqual([]);
   });

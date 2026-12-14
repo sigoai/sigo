@@ -18,6 +18,7 @@ const LOCAL_ORIGIN = "sigo-collab-local";
 export interface CollabBindingExtensionsOptions {
   readonly session: CollabDocumentSession;
   readonly field?: string | undefined;
+  readonly useSharedUndoManager?: boolean | undefined;
   readonly user?: CollabAwarenessUser | undefined;
   readonly renderCaret?: CollaborationCaretOptions["render"] | undefined;
   readonly renderSelection?: ((user: Record<string, unknown>) => DecorationAttrs) | undefined;
@@ -35,10 +36,10 @@ interface MinimalDomDocument {
   createElement(tag: string): MinimalDomElement;
 }
 
-const DEFAULT_CARET_COLOR = "var(--label-violet)";
+const DEFAULT_CARET_COLOR = "var(--line-presence-1)";
 const SAFE_HEX_COLOR_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 const SAFE_TOKEN_COLOR_RE =
-  /^var\(--(?:accent|label-(?:gray|red|orange|yellow|green|teal|blue|violet))\)$/;
+  /^var\(--(?:accent|line-presence-[1-4]|label-(?:gray|red|orange|yellow|green|teal|blue|violet))\)$/;
 
 /**
  * Strictly validates an untrusted remote awareness color before placing it into CSS properties or inline style strings.
@@ -107,6 +108,7 @@ export function createCollabBindingExtensions(
       field,
       yUndoOptions: {
         trackedOrigins: [ySyncPluginKey, LOCAL_ORIGIN, null],
+        ...(options.useSharedUndoManager && { undoManager: options.session.undoManager }),
       },
     }),
     CollaborationCaret.configure({

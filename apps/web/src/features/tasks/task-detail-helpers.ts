@@ -163,7 +163,7 @@ export function buildWorkspaceResourceShareUrl(
     }
   }
 
-  for (const key of ["workspaceSettings", "tab", "task", "page", "project", "design"]) {
+  for (const key of ["workspaceSettings", "tab", "task", "document", "project", "design"]) {
     url.searchParams.delete(key);
   }
   for (const [key, value] of Object.entries(workspaceBrowserSearch(workspaceId, resource))) {
