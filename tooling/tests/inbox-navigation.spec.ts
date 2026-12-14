@@ -93,8 +93,11 @@ test("Inbox opens in a browser tab and the original tab retains live layout", as
   await expect(entry).toHaveAttribute("data-group", "attention");
 });
 
-for (const first of ["首读", "推送"] as const) {
-  test(`Inbox 首次布局尚未返回时立即反馈，${first}先到就交接`, async ({ page, inbox }) => {
+for (const first of ["initial read", "topic publication"] as const) {
+  test(`Inbox shows immediate feedback while the ${first} supplies the first layout`, async ({
+    page,
+    inbox,
+  }) => {
     const { entry, href } = inbox;
     const probe = await installApiProbe(page, {
       initialHold: { path: "/api/layout" },
@@ -131,7 +134,7 @@ for (const first of ["首读", "推送"] as const) {
       await expect(opening).toBeVisible();
       await expect(entry).toBeVisible();
       expect(page.url()).toBe(href);
-      if (first === "首读") await probe.release();
+      if (first === "initial read") await probe.release();
       else await probe.releaseTopicOpens();
       await expect(page).toHaveURL(/space=target/);
       await expect(
@@ -147,9 +150,12 @@ for (const first of ["首读", "推送"] as const) {
 // ADR-0028: local terminals stay mounted, so opening a local target from Inbox renders in-place on the same frame
 // with no "cold target" waiting window (legacy full handoff was removed). What we guard here happens afterward: if an
 // external client moves or removes the target terminal, an older publication cannot resurrect the target Space.
-test.describe("就地呈现后布局在外部改变", () => {
-  for (const change of ["移动", "移除"] as const) {
-    test(`Inbox 打开后外部${change}终端，迟到的推送不覆盖新布局`, async ({ page, inbox }) => {
+test.describe("External layout changes after opening an Inbox entry", () => {
+  for (const change of ["move", "remove"] as const) {
+    test(`A late publication cannot undo an external terminal ${change}`, async ({
+      page,
+      inbox,
+    }) => {
       const { ask, shell, socket, entry } = inbox;
       const probe = await installApiProbe(page, { observeTopicStates: true });
       await page.reload();
@@ -165,14 +171,14 @@ test.describe("就地呈现后布局在外部改变", () => {
         const source = space("source", "Source", shell);
         await writeSpaces(socket, [source, space("target", "Pending target", ask)]);
         await expect.poll(probe.heldTopicStates).toBe(1);
-        const spaces = change === "移动" ? [source, space("moved", "Moved", ask)] : [source];
+        const spaces = change === "move" ? [source, space("moved", "Moved", ask)] : [source];
         await writeSpaces(socket, spaces);
         await expect(page.locator('[data-space-id="target"]')).toHaveCount(0, { timeout: 10_000 });
         await probe.releaseTopicStates();
         await page.waitForTimeout(500);
         await expect(page.locator('[data-space-id="target"]')).toHaveCount(0);
         await expect(page).not.toHaveURL(/space=target/);
-        if (change === "移动") {
+        if (change === "move") {
           await expect(page.locator('[data-space-id="moved"]')).toHaveCount(1);
           await entry.click();
           await expect(page).toHaveURL(/space=moved/);
