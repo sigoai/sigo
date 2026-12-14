@@ -494,6 +494,50 @@ describe("Durable Object SQLite store", () => {
       store.close();
     }
   });
+
+  test("times migrations and reports progress only when elapsed time exceeds threshold", () => {
+    const store = openNodeSqliteStore(":memory:");
+    try {
+      let currentMs = 1_000;
+      const events: Array<{ namespace: string; version: number; elapsedMs: number }> = [];
+      const set: NamespaceMigrationSet = {
+        namespace: "bots",
+        prefix: "bot_",
+        migrations: [
+          {
+            version: 1,
+            name: "fast_init",
+            sql: () => {
+              currentMs += 500;
+              return "CREATE TABLE bot_fast (id TEXT PRIMARY KEY);";
+            },
+          },
+          {
+            version: 2,
+            name: "slow_backfill",
+            sql: () => {
+              currentMs += 2_100;
+              return "CREATE TABLE bot_slow (id TEXT PRIMARY KEY);";
+            },
+          },
+        ],
+      };
+
+      const report = runNamespaceMigrations(store, [set], {
+        now: () => currentMs,
+        progressThresholdMs: 2_000,
+        onProgress: (event) => events.push(event),
+      });
+      expect(report.applied).toHaveLength(2);
+      expect(report.durationMs).toBe(2_600);
+      // Fast first migration (500 ms) stays silent; slow second migration crossing 2000 ms emits progress.
+      expect(events).toEqual([
+        expect.objectContaining({ namespace: "bots", version: 2, elapsedMs: 2_600 }),
+      ]);
+    } finally {
+      store.close();
+    }
+  });
 });
 
 describe("SQLite reader", () => {

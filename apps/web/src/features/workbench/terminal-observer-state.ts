@@ -17,7 +17,7 @@ import {
 
 import { useEnvironmentRenewing } from "../environment/use-environment.ts";
 import {
-  INITIAL_SESSION_VIEW,
+  initialSessionView,
   resolveUpdate,
   type TerminalSessionView,
   type WorkbenchTerminalSession,
@@ -33,7 +33,8 @@ import type {
 export type ObserverRuntime = TerminalObserverProps["runtime"];
 
 /** Stand-in state while a runtime-owned pane waits for its session (stage or terminal state not ready yet). */
-const PENDING_SESSION = createStore<TerminalSessionView>(() => INITIAL_SESSION_VIEW);
+const PENDING_SESSION = createStore<TerminalSessionView>(() => initialSessionView(false));
+const PENDING_RECOVERY_SESSION = createStore<TerminalSessionView>(() => initialSessionView(true));
 
 /** Setters of the self-owned state, handed to use-terminal-connection. */
 export interface OwnConnectionState {
@@ -55,10 +56,13 @@ export interface ObserverState {
   readonly own: OwnConnectionState;
 }
 
-function useOwnConnectionState(): { view: TerminalSessionView; own: OwnConnectionState } {
+function useOwnConnectionState(initialRecovery: boolean): {
+  view: TerminalSessionView;
+  own: OwnConnectionState;
+} {
   const connection = useRef<ViewerConnection | null>(null);
   const [status, setStatus] = useState<ViewStatus>("connecting");
-  const [recoveryGated, setRecoveryGated] = useState(false);
+  const [recoveryGated, setRecoveryGated] = useState(initialRecovery);
   // Actual core cols/rows: from terminal stream resize events, never estimated from local canvas.
   const [grid, setGrid] = useState<TerminalGrid>();
   const [error, setError] = useState("");
@@ -71,10 +75,11 @@ function useOwnConnectionState(): { view: TerminalSessionView; own: OwnConnectio
 }
 
 /** Connection state for the pane's ownership mode: runtime-owned panes read and write their session's store. */
-export function useObserverState(runtime: ObserverRuntime): ObserverState {
-  const { view: ownView, own } = useOwnConnectionState();
+export function useObserverState(runtime: ObserverRuntime, initialRecovery = false): ObserverState {
+  const { view: ownView, own } = useOwnConnectionState(initialRecovery);
   const session = runtime?.session;
-  const shared = useStore(session?.state ?? PENDING_SESSION, (view) => view);
+  const pending = initialRecovery ? PENDING_RECOVERY_SESSION : PENDING_SESSION;
+  const shared = useStore(session?.state ?? pending, (view) => view);
   return {
     view: runtime ? shared : ownView,
     connection: session?.connection ?? own.connection,

@@ -113,3 +113,21 @@ export const runtimeSnapshotReplySchema: z.ZodType<{
   presenceSeq: z.number().nullable(),
   botsPublished: z.number(),
 });
+
+export interface RuntimeDrainResult {
+  readonly drained: boolean;
+  readonly timedOut: boolean;
+  readonly interruptedTurns: number;
+  readonly uncertainActionCount: number;
+}
+
+export const runtimeDrainInputSchema: z.ZodType<{ timeoutMs: number }> = z.object({
+  timeoutMs: z.number().int().min(0).max(60_000),
+});
+
+export const runtimeDrainReplySchema: z.ZodType<RuntimeDrainResult> = z.object({
+  drained: z.boolean(),
+  timedOut: z.boolean(),
+  interruptedTurns: z.number().int().min(0),
+  uncertainActionCount: z.number().int().min(0),
+});

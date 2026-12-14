@@ -18,6 +18,7 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import { missing } from "./daemon-registration.ts";
 import { CliFailure } from "./output.ts";
+import { activateWithFullRestart } from "./runtime-cutover.ts";
 import {
   compareRuntimeVersions,
   runtimeArtifactPath,
@@ -25,6 +26,7 @@ import {
   verifyRuntimeManifest,
   type RuntimeArtifact,
 } from "./runtime-manifest.ts";
+import type { MigrationRehearsalResult } from "./runtime-migration-rehearsal.ts";
 import { currentRuntime, runtimeStore } from "./runtime-store.ts";
 
 export interface RuntimeUpdateOptions {
@@ -33,6 +35,10 @@ export interface RuntimeUpdateOptions {
   readonly key: string;
   readonly verifyPlatform: (file: string) => Promise<void>;
   readonly confirm?: (version: string) => Promise<void>;
+  /** Rehearse store migrations on a copy before switching `current` to the staged candidate. */
+  readonly rehearse?: (candidateExecutable: string) => Promise<MigrationRehearsalResult>;
+  /** Full Host daemon restart cutover with automatic rollback on candidate failure. */
+  readonly restartAndConfirm?: (version: string) => Promise<void>;
   readonly bundledExecutable?: string;
   readonly minimumVersion?: string;
 }
@@ -271,9 +277,22 @@ async function activate(
   root: string,
   scratch: string,
   target: string,
-  confirm: ((version: string) => Promise<void>) | undefined,
+  previous: string | undefined,
+  options: {
+    readonly confirm?: ((version: string) => Promise<void>) | undefined;
+    readonly restartAndConfirm?: ((version: string) => Promise<void>) | undefined;
+  },
 ) {
-  if (confirm) return confirmCandidate(root, scratch, target, confirm);
+  if (options.restartAndConfirm) {
+    return activateWithFullRestart({
+      root,
+      scratch,
+      target,
+      previous,
+      restartAndConfirm: options.restartAndConfirm,
+    });
+  }
+  if (options.confirm) return confirmCandidate(root, scratch, target, options.confirm);
   await swapPointer(scratch, target, join(root, "current"));
   return false;
 }
@@ -295,12 +314,14 @@ export interface RuntimeInstallResult {
   readonly changed: boolean;
   /** A serving Host daemon confirmed that it runs this release. */
   readonly active: boolean;
+  /** Separate duration of store migration rehearsal when performed (ADR-0067). */
+  readonly migrationDurationMs?: number;
 }
 
 export async function installRuntimeRelease(
   options: RuntimeUpdateOptions,
 ): Promise<RuntimeInstallResult> {
-  const { home, key, origin, confirm } = options;
+  const { home, key, origin, confirm, rehearse, restartAndConfirm } = options;
   const release = await readManifest(origin, key);
   const artifact = release.artifacts.find(
     ({ platform, arch }) => platform === process.platform && arch === process.arch,
@@ -321,12 +342,28 @@ export async function installRuntimeRelease(
     const target = join("versions", release.version);
     const changed = previous !== target;
     await stageArtifact(versions, scratch, release, artifact, options);
+    const rehearsal = changed
+      ? await rehearse?.(join(versions, release.version, "sigo"))
+      : undefined;
     if (changed) {
-      const active = await activate(root, scratch, target, confirm);
-      return { version: release.version, changed, active };
+      const active = await activate(root, scratch, target, previous, {
+        confirm,
+        restartAndConfirm,
+      });
+      return {
+        version: release.version,
+        changed,
+        active,
+        ...(rehearsal !== undefined && { migrationDurationMs: rehearsal.durationMs }),
+      };
     }
-    await confirm?.(release.version);
-    return { version: release.version, changed, active: confirm !== undefined };
+    if (restartAndConfirm) await restartAndConfirm(release.version);
+    else await confirm?.(release.version);
+    return {
+      version: release.version,
+      changed,
+      active: restartAndConfirm !== undefined || confirm !== undefined,
+    };
   });
 }
 
@@ -350,6 +387,8 @@ export interface BundledRuntimeOptions {
   readonly verifyPlatform: (file: string) => Promise<void>;
   /** Confirms a hot upgrade with the serving Host daemon, when one is serving. */
   readonly confirm?: (version: string) => Promise<void>;
+  readonly rehearse?: (candidateExecutable: string) => Promise<MigrationRehearsalResult>;
+  readonly restartAndConfirm?: (version: string) => Promise<void>;
 }
 
 /**
@@ -360,11 +399,12 @@ export interface BundledRuntimeOptions {
 export async function installBundledRuntime(
   options: BundledRuntimeOptions,
 ): Promise<RuntimeInstallResult> {
-  const { home, executable, verifyPlatform, confirm } = options;
+  const { home, executable, verifyPlatform, confirm, rehearse, restartAndConfirm } = options;
   const version = runtimeVersionSchema.parse(options.version);
   const artifact = await describeExecutable(executable);
   return withRuntimeStore(home, async (root, versions, scratch) => {
     const current = join(root, "current");
+    const previous = await pointer(current);
     const installed = await installedVersion(home, current);
     if (installed && compareRuntimeVersions(installed, version) >= 0)
       return { version: installed, changed: false, active: false };
@@ -372,9 +412,21 @@ export async function installBundledRuntime(
       verifyPlatform,
       bundledExecutable: executable,
     });
+    const rehearsal = await rehearse?.(join(versions, version, "sigo"));
     // Without a usable selection no daemon can be running this store's release, so skip confirmation.
     const target = join("versions", version);
-    const active = await activate(root, scratch, target, installed ? confirm : undefined);
-    return { version, changed: true, active };
+    const active = await activate(
+      root,
+      scratch,
+      target,
+      previous,
+      installed ? { confirm, restartAndConfirm } : {},
+    );
+    return {
+      version,
+      changed: true,
+      active,
+      ...(rehearsal !== undefined && { migrationDurationMs: rehearsal.durationMs }),
+    };
   });
 }

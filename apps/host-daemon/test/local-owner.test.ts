@@ -5,8 +5,11 @@ import { join } from "node:path";
 import {
   issueLocalOwnerToken,
   LOCAL_CREDENTIAL_FILE,
+  LOCAL_OWNER_KEY_FILE,
   LOCAL_TOKEN_TTL_MS,
+  loadOrCreateLocalOwnerSecret,
   readLocalCredential,
+  rotateLocalOwnerSecret,
 } from "@sigo/access/server";
 import { decodeTerminalRecords, TERMINAL_RECORDS_VERSION } from "@sigo/terminals/contract";
 import { afterEach, beforeEach, expect, test } from "vitest";
@@ -244,6 +247,36 @@ test("a dev restart keeps old cookies valid until the local credential changes",
 
   const rotated = await start(first.stateDirectory, { localSecret: "t".repeat(43) });
   expect((await terminals(rotated.origin, { Cookie: cookie })).status).toBe(403);
+});
+
+test("persisted local owner secret keeps cookies valid across restarts and rotates explicitly", async () => {
+  const stateDirectory = join(root, "persisted-state");
+  const secret = loadOrCreateLocalOwnerSecret(stateDirectory);
+  expect(loadOrCreateLocalOwnerSecret(stateDirectory)).toBe(secret);
+  const keyFile = join(stateDirectory, LOCAL_OWNER_KEY_FILE);
+  expect(statSync(keyFile).mode & 0o777).toBe(0o600);
+
+  const first = await start(stateDirectory, { localSecret: secret });
+  const cookie = await ownerCookie(first.origin, first.stateDirectory);
+  await first.hostDaemon.stop();
+  running.splice(0);
+  expect(readLocalCredential(stateDirectory)).toBeUndefined();
+
+  const restarted = await start(stateDirectory, {
+    localSecret: loadOrCreateLocalOwnerSecret(stateDirectory),
+  });
+  expect(readLocalCredential(stateDirectory)?.secret).toBe(secret);
+  expect((await terminals(restarted.origin, { Cookie: cookie })).status).toBe(503);
+  await restarted.hostDaemon.stop();
+  running.splice(0);
+
+  const rotatedSecret = rotateLocalOwnerSecret(stateDirectory);
+  expect(rotatedSecret).not.toBe(secret);
+  expect(loadOrCreateLocalOwnerSecret(stateDirectory)).toBe(rotatedSecret);
+  expect(statSync(keyFile).mode & 0o777).toBe(0o600);
+
+  const afterRotate = await start(stateDirectory, { localSecret: rotatedSecret });
+  expect((await terminals(afterRotate.origin, { Cookie: cookie })).status).toBe(403);
 });
 
 test("the Host daemon rejects a malformed local owner secret", async () => {

@@ -22,7 +22,7 @@ import {
   type UpstreamRecord,
 } from "../../contexts/terminals/src/contract.ts";
 import { captureScreen, cleanUp, coreRpc, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
-import { compiledSigo, runSigoCapture } from "./host-daemon-fixture.ts";
+import { compiledSigo, runHostDaemon, runSigoCapture } from "./host-daemon-fixture.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 import { stageWorkerRelease } from "./worker-upgrade-fixture.ts";
 
@@ -659,6 +659,67 @@ test("compiled worker promotion resumes a live terminal without a reconnect noti
     });
   } finally {
     await cleanUp(
+      () => local?.dispose(),
+      () => core.stop(),
+      () => rmSync(root, { recursive: true, force: true }),
+    );
+  }
+});
+
+test("full Host daemon restart auto-reconnects local workbench, preserves original PTY, and enforces input boundaries", async ({
+  page,
+}) => {
+  test.skip(!hc, "Requires real herdr-core (SIGO_TEST_HC) to verify full-restart PTY continuity.");
+  const root = mkdtempSync("/tmp/sigo-full-restart-pty-");
+  const core = await startCore(join(root, "core"), "full-restart-probe");
+  let local: LocalEnvironment | undefined;
+  let restartedDaemon: ReturnType<typeof runHostDaemon> | undefined;
+  try {
+    await seedSinglePaneSpace(core.socketPath);
+    local = await startLocalEnvironment({ root, coreSocket: core.socketPath });
+    const port = new URL(local.origin).port;
+
+    const screen = await captureScreen(page);
+    await local.signIn(page);
+    await page.goto(local.href);
+    await page.getByRole("link", { name: "full-restart-probe" }).click();
+    await expect.poll(screen, { timeout: 15_000 }).toContain("KEYS[]");
+
+    // 1. Send acknowledged input before restart and confirm exact delivery to original PTY.
+    const viewport = page.getByRole("region", { name: "Terminal screen" });
+    await viewport.click();
+    await page.keyboard.type("a");
+    await expect.poll(async () => (await core.probe()).keys).toBe("61");
+    await expect.poll(screen).toContain("KEYS[61]");
+    const before = await core.probe();
+
+    // 2. Full Host daemon restart on the same pinned port (new daemon PID, same persisted local-owner.key).
+    const oldPid = local.hostDaemon.pid;
+    await local.hostDaemon.stop();
+    // Last rendered frame remains visible while the daemon is stopped.
+    expect(await screen()).toContain("KEYS[61]");
+
+    // Type confirmed unsent input while disconnected; it must buffer in the bounded queue and flush once control is regained.
+    await page.keyboard.type("b");
+
+    restartedDaemon = runHostDaemon({ ...local.env, SIGO_PORT: port });
+    const nextOrigin = await restartedDaemon.origin;
+    expect(nextOrigin).toBe(local.origin);
+    expect(restartedDaemon.pid).not.toBe(oldPid);
+
+    // 3. Auto-reconnect without manual reload: acked 'a' (61) is NOT resent, buffered 'b' (62) flushes in order, original PTY PID preserved.
+    await expect.poll(async () => (await core.probe()).keys, { timeout: 10_000 }).toBe("6162");
+    await expect.poll(screen, { timeout: 10_000 }).toContain("KEYS[6162]");
+
+    // 4. Subsequent live typing works immediately on the exact original PTY.
+    await page.keyboard.type("c");
+    await expect.poll(async () => (await core.probe()).keys, { timeout: 10_000 }).toBe("616263");
+    const after = await core.probe();
+    expect(after.pid).toBe(before.pid);
+    expect(after.grid).toEqual(before.grid);
+  } finally {
+    await cleanUp(
+      () => restartedDaemon?.stop(),
       () => local?.dispose(),
       () => core.stop(),
       () => rmSync(root, { recursive: true, force: true }),

@@ -90,7 +90,7 @@ export interface DaemonLifecycleOptions {
 export interface DaemonLifecycle {
   readonly cloudReporter: CloudReporter | undefined;
   readonly closed: Promise<void>;
-  stop(): Promise<void>;
+  stop(options?: { readonly drainMs?: number | undefined }): Promise<void>;
   readonly local: { port: number; origin: URL };
   readonly credential: ReturnType<LocalOwnerAuth["publish"]>;
   computeNextScheduledWakeAt(): number | null;
@@ -185,20 +185,37 @@ export async function createDaemonLifecycle(
     },
   );
 
-  function stop() {
-    if (!deps.shutdown.signal.aborted) {
-      deps.shutdown.abort();
-      // Do not wait for core replies: immediately abort active Observe, document I/O, and managed core sessions so storage and lock release on time.
-      deps.abortCoreStreams();
-      // Upgraded connections are outside the HTTP server's closeAllConnections; close them explicitly.
-      deps.dataChannels.closeAll("shutdown");
-      deps.filesChannels.closeAll("shutdown");
-      deps.conversationsChannels.closeAll("shutdown");
-      deps.coreSessions.close();
-      deps.server.close();
-      deps.server.closeAllConnections();
-    }
-    return closed;
+  let stopping: Promise<void> | undefined;
+
+  function stop(stopOptions?: { readonly drainMs?: number | undefined }) {
+    if (stopping) return stopping;
+    stopping = (async () => {
+      const drainMs = stopOptions?.drainMs;
+      if (drainMs !== undefined && drainMs > 0 && !deps.shutdown.signal.aborted) {
+        if (deps.runtimeSupervisor) {
+          await deps.runtimeSupervisor.drain(drainMs).catch(() => undefined);
+        } else {
+          await deps
+            .getBotRuntime()
+            ?.bots.drainForUpgrade(drainMs)
+            .catch(() => undefined);
+        }
+      }
+      if (!deps.shutdown.signal.aborted) {
+        deps.shutdown.abort();
+        // Do not wait for core replies: immediately abort active Observe, document I/O, and managed core sessions so storage and lock release on time.
+        deps.abortCoreStreams();
+        // Upgraded connections are outside the HTTP server's closeAllConnections; close them explicitly.
+        deps.dataChannels.closeAll("shutdown");
+        deps.filesChannels.closeAll("shutdown");
+        deps.conversationsChannels.closeAll("shutdown");
+        deps.coreSessions.close();
+        deps.server.close();
+        deps.server.closeAllConnections();
+      }
+      await closed;
+    })();
+    return stopping;
   }
 
   try {

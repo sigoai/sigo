@@ -9,20 +9,41 @@ import { readNativeDaemonVersion } from "@sigo/host-daemon/protocol-client";
 
 import { installCommandShim } from "./command-shim.ts";
 import type { CliContext } from "./context.ts";
+import { daemonRegistration, hasDefinition } from "./daemon-registration.ts";
 import { refreshInactiveDaemonDefinition } from "./daemon-service.ts";
 import { CliFailure } from "./output.ts";
 import { compareRuntimeVersions, runtimeVersionSchema } from "./runtime-manifest.ts";
+import { rehearseStoreMigrationsOnCopy } from "./runtime-migration-rehearsal.ts";
 import { verifyRuntimeSignature } from "./runtime-store.ts";
 import {
   installBundledRuntime,
   installRuntimeRelease,
   RuntimeConfirmationUnavailable,
 } from "./runtime-update.ts";
+import { serviceManager } from "./service-manager.ts";
 
 const next = "sigo update";
 
 function sameDaemon(left: HostDaemonHolder, right: HostDaemonHolder): boolean {
   return left.pid === right.pid && left.startedAt === right.startedAt && left.host === right.host;
+}
+
+async function waitForDaemonVersion(
+  context: Pick<CliContext, "stateDirectory" | "runtime">,
+  version: string,
+  timeoutMs = 30_000,
+): Promise<void> {
+  const deadline = AbortSignal.timeout(timeoutMs);
+  while (!deadline.aborted) {
+    const status = await readNativeDaemonVersion(
+      context.stateDirectory,
+      environmentHello(context.runtime.release?.version ?? "0.0.0"),
+      AbortSignal.any([deadline, AbortSignal.timeout(1000)]),
+    ).catch(() => undefined);
+    if (status?.appVersion === version) return;
+    await delay(100, undefined, { signal: deadline }).catch(() => undefined);
+  }
+  throw new Error(`The restarted Host daemon did not activate Sigo ${version}.`);
 }
 
 async function confirmActivation(
@@ -31,21 +52,51 @@ async function confirmActivation(
   version: string,
 ) {
   const deadline = AbortSignal.timeout(30_000);
+  let missingSince: number | undefined;
   while (!deadline.aborted) {
     const status = await readNativeDaemonVersion(
       context.stateDirectory,
       environmentHello(context.runtime.release?.version ?? "0.0.0"),
       AbortSignal.any([deadline, AbortSignal.timeout(1000)]),
     ).catch(() => undefined);
-    if (status?.appVersion === version && sameDaemon(holder, status.holder)) return;
-    // A crashed or restarted daemon will select the new current release when it starts.
+    // Accept either hot promotion on the same daemon PID or a full Host daemon restart onto a new PID (ADR-0067).
+    if (status?.appVersion === version) return;
     const live =
       status?.holder ??
       (await readInstanceHolder(context.stateDirectory, { waitForHolder: false }));
-    if (!live || !sameDaemon(holder, live)) throw new RuntimeConfirmationUnavailable();
+    if (!live) {
+      missingSince ??= Date.now();
+      if (Date.now() - missingSince >= 5_000) throw new RuntimeConfirmationUnavailable();
+    } else {
+      missingSince = undefined;
+      if (!sameDaemon(holder, live)) {
+        // A replacement PID is starting up; wait briefly for its native socket to report the new version.
+        await delay(100, undefined, { signal: deadline }).catch(() => undefined);
+        continue;
+      }
+    }
     await delay(125, undefined, { signal: deadline }).catch(() => undefined);
   }
   throw new Error("The Host daemon did not activate the signed release.");
+}
+
+async function managedRestartActivator(
+  context: Pick<CliContext, "stateDirectory" | "runtime">,
+): Promise<((version: string) => Promise<void>) | undefined> {
+  try {
+    const registration = await daemonRegistration(context.stateDirectory);
+    if (!(await hasDefinition(registration))) return undefined;
+    const manager = serviceManager(registration);
+    const current = await manager.status();
+    if (current.state !== "running") return undefined;
+    return async (version: string) => {
+      await manager.restart();
+      await waitForDaemonVersion(context, version, 30_000);
+    };
+  } catch {
+    // Non-managed or unsupported service manager environments fall back to pending-candidate confirmation.
+    return undefined;
+  }
 }
 
 async function liveCliHolder(stateDirectory: string) {
@@ -54,7 +105,9 @@ async function liveCliHolder(stateDirectory: string) {
 }
 
 /** Use the local upgrade path for a trusted caller. Remote authorization belongs to the caller. */
-export async function updateLocalRuntime(context: Pick<CliContext, "stateDirectory" | "runtime">) {
+export async function updateLocalRuntime(
+  context: Pick<CliContext, "stateDirectory" | "runtime"> & Partial<Pick<CliContext, "output">>,
+) {
   const release = context.runtime.release;
   if (!release?.key)
     throw new CliFailure(
@@ -63,6 +116,7 @@ export async function updateLocalRuntime(context: Pick<CliContext, "stateDirecto
       "Use an official Sigo installer.",
     );
   const holder = await liveCliHolder(context.stateDirectory);
+  const restartAndConfirm = holder ? await managedRestartActivator(context) : undefined;
   try {
     const result = await installRuntimeRelease({
       home: homedir(),
@@ -70,7 +124,14 @@ export async function updateLocalRuntime(context: Pick<CliContext, "stateDirecto
       origin: new URL(release.origin),
       minimumVersion: release.version,
       verifyPlatform: verifyRuntimeSignature,
-      ...(holder && { confirm: (version: string) => confirmActivation(context, holder, version) }),
+      rehearse: () =>
+        rehearseStoreMigrationsOnCopy({
+          stateDirectory: context.stateDirectory,
+          ...(context.output && { onProgress: (msg) => context.output?.progress(msg) }),
+        }),
+      ...(restartAndConfirm
+        ? { restartAndConfirm }
+        : holder && { confirm: (version: string) => confirmActivation(context, holder, version) }),
       ...(context.runtime.compiledExecutable && {
         bundledExecutable: context.runtime.compiledExecutable,
       }),
@@ -126,12 +187,20 @@ async function bootstrapLocalRuntime(context: CliContext) {
     // A distribution channel authenticates this executable before starting it.
     await verifyRuntimeSignature(compiledExecutable);
     const holder = await liveCliHolder(context.stateDirectory);
+    const restartAndConfirm = holder ? await managedRestartActivator(context) : undefined;
     return await installBundledRuntime({
       home: homedir(),
       executable: compiledExecutable,
       version: release.version,
       verifyPlatform: verifyRuntimeSignature,
-      ...(holder && { confirm: (version: string) => confirmActivation(context, holder, version) }),
+      rehearse: () =>
+        rehearseStoreMigrationsOnCopy({
+          stateDirectory: context.stateDirectory,
+          onProgress: (msg) => context.output.progress(msg),
+        }),
+      ...(restartAndConfirm
+        ? { restartAndConfirm }
+        : holder && { confirm: (version: string) => confirmActivation(context, holder, version) }),
     });
   } catch (error) {
     throw new CliFailure(

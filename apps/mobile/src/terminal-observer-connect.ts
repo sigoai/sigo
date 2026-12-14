@@ -153,9 +153,10 @@ export function useTerminalObserverConnection(ctx: ObserverConnectionOptions) {
         let snapshot = true;
         let snapshotBytes = 0;
         let resumeConfirmed = false;
+        let resumeEligible = false;
         let resumeWrite = false;
         const resumeKeys = (grid: TerminalGrid) => {
-          if (!resumeConfirmed || resumeWrite) return;
+          if (!resumeEligible || resumeWrite) return;
           resumeWrite = true;
           if (!retained.queue.pending) return;
           if (retained.uncertain || connection.control?.owner !== "none" || !currentVisible()) {
@@ -203,11 +204,10 @@ export function useTerminalObserverConnection(ctx: ObserverConnectionOptions) {
           if (signal.aborted) return;
           if (event.kind === "resume_started") {
             retained.updateCursor({ id: event.id, offset: event.offset }, event.snapshot);
+            resumeEligible = true;
             resumeConfirmed = !event.snapshot;
             snapshot = event.snapshot;
-            if (snapshot) {
-              retained.queue.reject();
-            } else resetParser = false;
+            if (!snapshot) resetParser = false;
           } else if (event.kind === "control") {
             controlChanged(connection, event);
           } else if (event.kind === "resize") {
@@ -260,6 +260,7 @@ export function useTerminalObserverConnection(ctx: ObserverConnectionOptions) {
             if (snapshot) {
               retained.advance(snapshotBytes);
               retained.confirmSnapshot();
+              resumeKeys({ cols: sourceGrid.cols, rows: sourceGrid.rows });
               retained.setUncertain(false);
             }
             snapshotBytes = 0;

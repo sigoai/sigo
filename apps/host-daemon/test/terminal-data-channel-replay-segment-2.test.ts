@@ -283,6 +283,149 @@ test("a resumed mount cannot flush old input after another viewer took and relea
     channels.closeAll("shutdown");
   }
 });
+test("a full daemon restart allows a guarded resume take on the exact original PTY and refuses a replaced PTY or occupied control", async () => {
+  const beforeRestart = fakeCore(
+    { t1: [Uint8Array.of(0x41)] },
+    undefined,
+    undefined,
+    undefined,
+    false,
+    {
+      pid: 4100,
+      createdMs: 700,
+    },
+  );
+  const access = ownerAccess();
+  const initialPeer = peer();
+  const initialChannel = beforeRestart.channels.open(access, initialPeer.transport);
+  send(initialChannel, {
+    kind: "mount",
+    mountId: 1,
+    visible: true,
+    reference: reference("t1"),
+    resume: {},
+  });
+  await expect.poll(() => initialPeer.output(1)).toBe("41");
+  const started = initialPeer.records.find((record) => record.kind === "resume_started");
+  if (!started || started.kind !== "resume_started") throw new Error("Missing stream cursor");
+  beforeRestart.channels.closeAll("shutdown");
+
+  // 1. Fresh Host daemon against the exact same PTY (pid 4100, createdMs 700): snapshot=true, guarded resume take succeeds.
+  const samePtyDaemon = fakeCore(
+    { t1: [Uint8Array.of(0x41, 0x42)] },
+    undefined,
+    undefined,
+    undefined,
+    false,
+    { pid: 4100, createdMs: 700 },
+  );
+  try {
+    const recoveredPeer = peer();
+    const recovered = samePtyDaemon.channels.open(access, recoveredPeer.transport);
+    send(
+      recovered,
+      {
+        kind: "mount",
+        mountId: 2,
+        visible: true,
+        reference: reference("t1"),
+        resume: { cursor: { id: started.id, offset: 1 } },
+      },
+      { kind: "take", mountId: 2, takeId: 10, cols: 80, rows: 24, resume: true },
+    );
+    await expect.poll(() => recoveredPeer.output(2)).toBe("4142");
+    expect(recoveredPeer.records).toContainEqual(
+      expect.objectContaining({ kind: "resume_started", mountId: 2, snapshot: true }),
+    );
+    await expect
+      .poll(() => recoveredPeer.records)
+      .toContainEqual(
+        expect.objectContaining({ kind: "control", mountId: 2, takeId: 10, take: "taken" }),
+      );
+  } finally {
+    samePtyDaemon.channels.closeAll("shutdown");
+  }
+
+  // 2. Fresh Host daemon where the PTY at the same address was replaced (pid changed): guarded resume take is refused.
+  const replacedPtyDaemon = fakeCore(
+    { t1: [Uint8Array.of(0x43)] },
+    undefined,
+    undefined,
+    undefined,
+    false,
+    { pid: 9999, createdMs: 800 },
+  );
+  try {
+    const replacedPeer = peer();
+    const replaced = replacedPtyDaemon.channels.open(access, replacedPeer.transport);
+    send(
+      replaced,
+      {
+        kind: "mount",
+        mountId: 3,
+        visible: true,
+        reference: reference("t1"),
+        resume: { cursor: { id: started.id, offset: 1 } },
+      },
+      { kind: "take", mountId: 3, takeId: 11, cols: 80, rows: 24, resume: true },
+    );
+    await expect
+      .poll(() => replacedPeer.records)
+      .toContainEqual(
+        expect.objectContaining({ kind: "control", mountId: 3, takeId: 11, take: "conflict" }),
+      );
+    expect(replacedPtyDaemon.written).toEqual([]);
+  } finally {
+    replacedPtyDaemon.channels.closeAll("shutdown");
+  }
+
+  // 3. Fresh Host daemon on the same PTY where another client already took and released control: guarded resume take is refused.
+  const contestedDaemon = fakeCore(
+    { t1: [Uint8Array.of(0x41)] },
+    undefined,
+    undefined,
+    undefined,
+    false,
+    { pid: 4100, createdMs: 700 },
+  );
+  try {
+    const otherPeer = peer();
+    const otherChannel = contestedDaemon.channels.open(
+      { ...ownerAccess(), controlScopeId: "other-device" },
+      otherPeer.transport,
+    );
+    send(
+      otherChannel,
+      { kind: "mount", mountId: 1, visible: true, reference: reference("t1") },
+      { kind: "take", mountId: 1, takeId: 1, cols: 80, rows: 24 },
+    );
+    await expect
+      .poll(() => otherPeer.records)
+      .toContainEqual(expect.objectContaining({ kind: "control", takeId: 1, take: "taken" }));
+    otherChannel.close();
+
+    const latePeer = peer();
+    const lateChannel = contestedDaemon.channels.open(access, latePeer.transport);
+    send(
+      lateChannel,
+      {
+        kind: "mount",
+        mountId: 4,
+        visible: true,
+        reference: reference("t1"),
+        resume: { cursor: { id: started.id, offset: 1 } },
+      },
+      { kind: "take", mountId: 4, takeId: 12, cols: 80, rows: 24, resume: true },
+    );
+    await expect
+      .poll(() => latePeer.records)
+      .toContainEqual(
+        expect.objectContaining({ kind: "control", mountId: 4, takeId: 12, take: "conflict" }),
+      );
+  } finally {
+    contestedDaemon.channels.closeAll("shutdown");
+  }
+});
 test("一条通道挂两个终端：各自先 mounted、控制与尺寸，再收到 core 的原始字节，互不串流", async () => {
   const { channels } = fakeCore({
     t1: [Uint8Array.of(0x00, 0xff, 0x1b), Uint8Array.of(0x41)],

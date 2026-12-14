@@ -66,14 +66,14 @@ export function TerminalObserver({
   const appearance = useAppearance();
   const fontSize = paneFontSize ?? appearance.terminalFontSize;
   const fontFamily = terminalFontFamily(appearance.terminalFont);
-  const state = useObserverState(runtime);
+  // Local core disconnected: keep last frame visible (dimmed by the workbench) and suppress this Pane's disconnect notice. Parent swaps key on recovery to remount and reconnect.
+  const coreLink = useCoreLink();
+  const state = useObserverState(runtime, coreLink.recoveries > 0 || recovered);
   const { status, grid, error: operationError, notice, recoveryGated } = state.view;
   const { connection, setStatus, setOperationError, setNotice } = state;
   const owned = runtime?.session;
   const { attempt, setAttempt, retry } = useTerminalRetry(owned, setStatus);
   const [imageError, setImageError] = useState("");
-  // Local core disconnected: keep last frame visible (dimmed by the workbench) and suppress this Pane's disconnect notice. Parent swaps key on recovery to remount and reconnect.
-  const coreLink = useCoreLink();
   const onThisComputer = useWorkbench().localEnvironmentId !== undefined;
 
   const reportViewers = useEffectEvent((viewers: readonly ControlHolder[]) => onViewers?.(viewers));

@@ -153,7 +153,7 @@ export interface HostDaemon {
    */
   openLocalConversations(cookie: string, transport: RecordTransport): OpenChannel | undefined;
   /** Stop listeners and Relay connection, abort in-flight core requests, and close local storage once active API calls finish. */
-  stop(): Promise<void>;
+  stop(options?: { readonly drainMs?: number | undefined }): Promise<void>;
   upgradeWorkers?(): Promise<void>;
 }
 
