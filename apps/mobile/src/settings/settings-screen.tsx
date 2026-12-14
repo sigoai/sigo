@@ -1,5 +1,6 @@
 import type { AccountProvider } from "@sigo/accounts/contract";
 import { useStore } from "@sigo/state/react";
+import type { TerminalReference } from "@sigo/terminals/contract";
 import { useEffect, useState } from "react";
 import { StyleSheet } from "react-native";
 import { ScreenStack, ScreenStackItem } from "react-native-screens";
@@ -86,6 +87,7 @@ export function SettingsScreen({
   onDone,
   onOpenAccount,
   onOpenComputer,
+  onOpenTerminal,
   onSignOut,
   onDeleteAccount,
 }: {
@@ -99,6 +101,7 @@ export function SettingsScreen({
   /** Legacy callback when account actions are hosted outside Settings; if signOut/delete handlers are provided, pushes Account subpage inside Settings. */
   onOpenAccount?: (() => void) | undefined;
   onOpenComputer: (computer: Computer) => void;
+  onOpenTerminal?: ((reference: TerminalReference, title?: string) => void) | undefined;
   onSignOut?: (() => void) | undefined;
   onDeleteAccount?: (() => Promise<void>) | undefined;
 }) {
@@ -319,6 +322,14 @@ export function SettingsScreen({
             currentPlan={cloudUsage.usage?.plan ?? "free"}
             surfaceStyle={surfaceStyle}
             onConfirmDevice={() => setSubpage("device-confirm")}
+            onOpenTerminal={
+              onOpenTerminal
+                ? (reference, title) => {
+                    onDone();
+                    onOpenTerminal(reference, title);
+                  }
+                : undefined
+            }
             onSignOut={onSignOut}
             onDeleteAccount={onDeleteAccount}
             onBack={() =>

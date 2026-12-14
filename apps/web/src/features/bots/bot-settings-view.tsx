@@ -135,6 +135,7 @@ export function BotSettingsView({
       <BotModelSettingsSection
         environmentId={environmentId}
         botId={bot.id}
+        botName={bot.name}
         computerLabel={computer}
         modelReadiness={modelReadiness}
       />

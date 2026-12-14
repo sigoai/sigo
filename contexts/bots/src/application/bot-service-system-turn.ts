@@ -82,6 +82,12 @@ export async function executeSystemTurn(
   };
   let handle: BrainSubmissionHandle;
   try {
+    if (options.prepareModelForTurn) {
+      await options.prepareModelForTurn({
+        botId: input.botId,
+        modelSlot: input.modelSlot ?? "brain",
+      });
+    }
     await options.engine.ensureBotSession(input.botId, routineConfig);
     const tracker = await deps.submissions.ensureTracker(
       input.botId,

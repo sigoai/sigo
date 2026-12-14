@@ -1,157 +1,42 @@
-import type { SqliteStore } from "@sigo/sqlite-store";
-
 import {
   autoPickedCodingPlan,
   codingPlanTarget,
   pickRecommendedCodingCli,
   subscriptionKeyForCli,
   type CoalescedQuotaEvent,
-  type CodingCliChoice,
-  type ConsolidatedWakeBatch,
   type DetectedCliAgent,
   type GetQuotaResponse,
   type ModelAccessOverviewResponse,
-  type ModelCredentialSummary,
   type ModelReadiness,
   type ModelSlotConfig,
-  type ModelSlotKind,
   type QuotaWindowState,
   type UpdateModelSlotsRequest,
-  type UpsertModelCredentialRequest,
 } from "../contract.ts";
-import { resolveBotModel, type BotModelResolution } from "../domain/bot-model-resolution.ts";
-import type { HostLookupFn } from "../domain/endpoint-guard.ts";
+import { resolveBotModel } from "../domain/bot-model-resolution.ts";
 import { ModelAccessError } from "../domain/model-access-error.ts";
 import { botModelReadiness, codingPlanReadiness } from "../domain/model-readiness.ts";
-import { probeCustomOpenAiEndpoint } from "../infrastructure/endpoint-probe.ts";
 import { loadOrCreateMasterKey } from "../infrastructure/envelope-crypto.ts";
 import {
   probeHostRuntimes,
   undiscoveredHostRuntimes,
   type HostRuntime,
   type HostRuntimeProbe,
-  type LoginShellPort,
 } from "../infrastructure/host-runtime-discovery.ts";
-import {
-  createModelAccessStore,
-  type ModelAccessStore,
-} from "../infrastructure/model-access-store.ts";
+import { createModelAccessStore } from "../infrastructure/model-access-store.ts";
+import { createCustomEndpointOperations } from "./model-access-credential-probe.ts";
+import { createCredentialOperations } from "./model-access-credentials.ts";
+import type {
+  DecryptedModelCredential,
+  ModelAccessService,
+  ModelAccessServiceOptions,
+} from "./model-access-service-types.ts";
 import {
   createQuotaManager,
   type EnqueueQuotaEventInput,
-  type QuotaManager,
-  type QuotaTimerScheduler,
   type ReportQuotaExhaustedInput,
 } from "./quota-manager.ts";
 
-export interface ModelAccessServiceOptions {
-  readonly sqlite: SqliteStore;
-  readonly environmentId: string;
-  readonly stateDirectory: string;
-  /** Optional injected 32-byte master key (defaults to `$SIGO_STATE_DIR/model-master.key`). */
-  readonly masterKey?: Uint8Array | undefined;
-  /** The environment's login shell, which host runtime discovery runs in (ADR-0057). */
-  readonly loginShell: LoginShellPort;
-  /** Injectable fetch function for custom endpoint tool-call probes. */
-  readonly fetchFn?: typeof globalThis.fetch | undefined;
-  /** Injectable DNS lookup for SSRF guard testing. */
-  readonly lookupHost?: HostLookupFn | undefined;
-  /** Strictly for automated loopback HTTPS provider stub tests. */
-  readonly allowLoopbackForTests?: boolean | undefined;
-  readonly timerScheduler?: QuotaTimerScheduler | undefined;
-  readonly onQuotaExhausted?: ((window: QuotaWindowState) => void | Promise<void>) | undefined;
-  readonly onQuotaResume?:
-    | ((batches: readonly ConsolidatedWakeBatch[]) => void | Promise<void>)
-    | undefined;
-  readonly onCredentialsChanged?: (() => void) | undefined;
-  /**
-   * Called after anything Model readiness depends on changed: discovery ran, a Bot model or
-   * credential was saved or removed, or a quota window was reported or cleared.
-   */
-  readonly onReadinessInputsChanged?: (() => void) | undefined;
-  readonly now?: (() => number) | undefined;
-}
-
-/** Resolved live credential secret + metadata for adapter registration inside Host daemon. */
-export interface DecryptedModelCredential {
-  readonly summary: ModelCredentialSummary;
-  readonly apiKey: string;
-}
-
-/** Authoritative `@sigo/model-access` application service hosted inside Host daemon. */
-export interface ModelAccessService {
-  readonly environmentId: string;
-  readonly store: ModelAccessStore;
-  readonly quota: QuotaManager;
-
-  /**
-   * Run host runtime discovery again and store its coding plans, so Bot settings, the Create menu,
-   * and the Chat bridge read one result (ADR-0057). Undefined when the login shell fails.
-   */
-  refreshHostRuntimes(options?: {
-    /**
-     * Only a probe that starts after this call: wait out one already running, which may have read the agent before
-     * the change the caller knows about (a sign-in terminal that just exited).
-     */
-    readonly fresh?: boolean;
-  }): Promise<readonly HostRuntime[] | undefined>;
-
-  detectCliAgents(): Promise<{
-    readonly detectedClis: readonly DetectedCliAgent[];
-    readonly recommendedCodingCli: CodingCliChoice;
-  }>;
-  /** The last stored host runtime discovery result (no probe runs). */
-  listCliDetections(): readonly DetectedCliAgent[];
-  /** Every host runtime the last probe in this process found, or `undefined` before one ran. */
-  latestHostRuntimes(): readonly HostRuntime[] | undefined;
-  getOverview(botId?: string): ModelAccessOverviewResponse;
-  /** The Bot's Model readiness on this environment (ADR-0057). */
-  botModelReadiness(botId: string): ModelReadiness;
-  /** Record that a provider rejected a saved credential (for example HTTP 401 during a turn). */
-  markCredentialRejected(credentialId: string): void;
-  listCredentials(): ModelCredentialSummary[];
-  listDecryptedCredentials(): DecryptedModelCredential[];
-  readDecryptedSecret(credentialId: string): string | undefined;
-  upsertCredential(request: UpsertModelCredentialRequest): Promise<ModelCredentialSummary>;
-  deleteCredential(credentialId: string): boolean;
-
-  /** The Bot's saved model selection, or `undefined` when it has none. */
-  getBotModel(botId: string): ModelSlotConfig | undefined;
-  /** Save a Bot's model selection, ready or not, and return it with its new readiness. */
-  updateSlots(request: UpdateModelSlotsRequest): {
-    readonly slots: ModelSlotConfig;
-    readonly readiness: ModelReadiness;
-  };
-  /** Forget a deleted Bot's model selection. */
-  deleteBotModel(botId: string): void;
-  /**
-   * Give a new Bot without a model the first `Ready` coding plan (Claude Code, Codex, Antigravity)
-   * from the stored discovery result, or leave it with `No model`; returns its readiness.
-   */
-  pickModelForNewBot(botId: string): ModelReadiness;
-  /**
-   * Resolve the model a Bot turn uses from the Bot's persisted selection, the stored discovery
-   * result, and saved credentials (ADR-0057). Without `registeredProviders` it only checks
-   * whether the selection can answer on this computer (the typed error behind a refused send).
-   */
-  resolveBotModel(request: {
-    readonly botId: string;
-    readonly slot: ModelSlotKind;
-    readonly registeredProviders?: ReadonlySet<string> | undefined;
-  }): BotModelResolution;
-
-  getQuotaSnapshot(): GetQuotaResponse;
-  reportQuotaExhausted(input: ReportQuotaExhaustedInput): QuotaWindowState;
-  enqueueQuotaEvent(input: EnqueueQuotaEventInput): CoalescedQuotaEvent;
-  clearQuotaWindow(subscriptionKey: string): Promise<{
-    readonly window: QuotaWindowState;
-    readonly flushedBatches: number;
-  }>;
-  getNextWakeAt(): number | undefined;
-  waitForPendingWake(): Promise<void>;
-
-  close(): void;
-}
+export type { DecryptedModelCredential, ModelAccessService, ModelAccessServiceOptions };
 
 export function createModelAccessService(options: ModelAccessServiceOptions): ModelAccessService {
   const clock = options.now ?? (() => Date.now());
@@ -184,6 +69,14 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
     });
   }
 
+  const serviceCtx = {
+    store,
+    options,
+    clock,
+    readinessOf,
+    readinessInputsChanged,
+  };
+
   /** Concurrent callers (Bot runtime load, the Create menu) share one login shell probe. */
   let probing: Promise<HostRuntimeProbe | undefined> | undefined;
   let latestRuntimes: readonly HostRuntime[] | undefined;
@@ -207,6 +100,8 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
     environmentId: options.environmentId,
     store,
     quota,
+    ...createCredentialOperations(serviceCtx),
+    ...createCustomEndpointOperations(serviceCtx),
 
     async refreshHostRuntimes(refresh) {
       if (refresh?.fresh && probing) await probing.catch(() => undefined);
@@ -225,6 +120,7 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
       const discovery = store.listCliDetections();
       const credentials = store.listCredentials();
       const quotaWindows = store.listQuotaWindows();
+      const botModels = store.listBotModels();
       const botModel = botId ? store.getBotModel(botId) : undefined;
       return {
         environmentId: options.environmentId,
@@ -232,112 +128,20 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
         detectedClis: currentDetectedClis(),
         codingPlans: codingPlanReadiness({ discovery, credentials, quotaWindows }),
         ...(botModel !== undefined && { botModel }),
+        botModels,
         ...(botId !== undefined && { readiness: readinessOf(botId) }),
         quotaWindows,
       };
     },
 
-    listCredentials(): ModelCredentialSummary[] {
-      return store.listCredentials();
-    },
-
-    listDecryptedCredentials(): DecryptedModelCredential[] {
-      const out: DecryptedModelCredential[] = [];
-      for (const summary of store.listCredentials()) {
-        const apiKey = store.readDecryptedSecret(summary.id);
-        if (apiKey !== undefined) {
-          out.push({ summary, apiKey });
-        }
-      }
-      return out;
-    },
-
-    readDecryptedSecret(credentialId: string): string | undefined {
-      return store.readDecryptedSecret(credentialId);
-    },
-
-    async upsertCredential(request: UpsertModelCredentialRequest): Promise<ModelCredentialSummary> {
-      const now = clock();
-      let normalizedBaseUrl = request.baseUrl;
-      let verifiedAt: number | null = now;
-
-      if (request.mode === "custom_https") {
-        if (!request.baseUrl) {
-          throw new ModelAccessError({
-            kind: "invalid_request",
-            code: "base_url_required",
-            message: "Custom HTTPS endpoints require a base URL.",
-            retryable: false,
-            billingMode: "custom_https",
-          });
-        }
-        const probe = await probeCustomOpenAiEndpoint({
-          baseUrl: request.baseUrl,
-          apiKey: request.apiKey,
-          modelId: request.modelId,
-          ...(options.fetchFn !== undefined && { fetchFn: options.fetchFn }),
-          ...(options.lookupHost !== undefined && { lookupHost: options.lookupHost }),
-          ...(options.allowLoopbackForTests !== undefined && {
-            allowLoopbackForTests: options.allowLoopbackForTests,
-          }),
-        });
-        if (!probe.ok) {
-          throw new ModelAccessError(probe.error);
-        }
-        normalizedBaseUrl = probe.normalizedUrl;
-        verifiedAt = clock();
-      } else if (request.baseUrl) {
-        // Optional custom base URL on BYOK still goes through SSRF/HTTPS validation.
-        const probe = await probeCustomOpenAiEndpoint({
-          baseUrl: request.baseUrl,
-          apiKey: request.apiKey,
-          modelId: request.modelId,
-          ...(options.fetchFn !== undefined && { fetchFn: options.fetchFn }),
-          ...(options.lookupHost !== undefined && { lookupHost: options.lookupHost }),
-          ...(options.allowLoopbackForTests !== undefined && {
-            allowLoopbackForTests: options.allowLoopbackForTests,
-          }),
-        });
-        if (!probe.ok) {
-          throw new ModelAccessError(probe.error);
-        }
-        normalizedBaseUrl = probe.normalizedUrl;
-        verifiedAt = clock();
-      }
-
-      const saved = store.upsertCredential({
-        ...(request.id !== undefined && { id: request.id }),
-        label: request.label,
-        provider: request.provider,
-        mode: request.mode,
-        apiKey: request.apiKey,
-        ...(normalizedBaseUrl !== undefined && { baseUrl: normalizedBaseUrl }),
-        modelId: request.modelId,
-        verifiedAt,
-        now,
-      });
-      options.onCredentialsChanged?.();
-      readinessInputsChanged();
-      return saved;
-    },
-
-    deleteCredential(credentialId: string): boolean {
-      const deleted = store.deleteCredential(credentialId);
-      if (deleted) {
-        options.onCredentialsChanged?.();
-        readinessInputsChanged();
-      }
-      return deleted;
-    },
-
     botModelReadiness: readinessOf,
-
-    markCredentialRejected(credentialId: string): void {
-      if (store.markCredentialRejected(credentialId)) readinessInputsChanged();
-    },
 
     getBotModel(botId: string): ModelSlotConfig | undefined {
       return store.getBotModel(botId);
+    },
+
+    listBotModels(): ModelSlotConfig[] {
+      return store.listBotModels();
     },
 
     updateSlots(request: UpdateModelSlotsRequest) {
@@ -359,6 +163,14 @@ export function createModelAccessService(options: ModelAccessServiceOptions): Mo
         ...(routineCheap !== undefined && { routineCheap }),
         now: clock(),
       });
+      if (
+        brain.mode === "byok_api" ||
+        brain.mode === "custom_https" ||
+        routineCheap?.mode === "byok_api" ||
+        routineCheap?.mode === "custom_https"
+      ) {
+        options.onCredentialsChanged?.();
+      }
       readinessInputsChanged();
       return { slots, readiness: readinessOf(request.botId) };
     },

@@ -1,10 +1,14 @@
 import type { GalleryId } from "./catalog.ts";
 import { accessTokenEntries } from "./entries/access-tokens.tsx";
 import { actionEntries } from "./entries/actions.tsx";
+import { addProviderEntries } from "./entries/add-provider.tsx";
+import { botModelSettingsEntries } from "./entries/bot-model-settings.tsx";
 import { chatEntries } from "./entries/chat.tsx";
 import { formEntries } from "./entries/forms.tsx";
 import { layoutEntries } from "./entries/layout.tsx";
 import { limitNoticeEntries } from "./entries/limit-notice.tsx";
+import { modelNeededCardEntries } from "./entries/model-needed-card.tsx";
+import { modelsPageEntries } from "./entries/models-page.tsx";
 import { overlayEntries } from "./entries/overlays.tsx";
 import { patternEntries } from "./entries/patterns.tsx";
 import { workspaceShareEntries } from "./entries/workspace-share.tsx";
@@ -14,10 +18,14 @@ import type { GalleryEntry } from "./entry.ts";
 export const GALLERY: Record<GalleryId, GalleryEntry> = {
   ...accessTokenEntries,
   ...actionEntries,
+  ...addProviderEntries,
+  ...botModelSettingsEntries,
   ...chatEntries,
   ...formEntries,
   ...layoutEntries,
   ...limitNoticeEntries,
+  ...modelNeededCardEntries,
+  ...modelsPageEntries,
   ...overlayEntries,
   ...patternEntries,
   ...workspaceShareEntries,

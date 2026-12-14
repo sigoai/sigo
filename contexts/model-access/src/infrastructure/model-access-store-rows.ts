@@ -6,7 +6,10 @@ import {
   byokProviderIdSchema,
   cliSubscriptionKindSchema,
   hostRuntimeStatusSchema,
+  modelCredentialStatusSchema,
+  modelProviderProtocolSchema,
   modelSlotTargetSchema,
+  providerEndpointRegionSchema,
   quotaWindowStatusSchema,
   type ByokProviderId,
   type CoalescedQuotaEvent,
@@ -15,66 +18,56 @@ import {
   type ModelSlotConfig,
   type ModelSlotTarget,
   type QuotaWindowState,
-  type QuotaWindowStatus,
 } from "../contract.ts";
 
-export interface CredentialRow {
-  readonly id: string;
-  readonly environment_id: string;
-  readonly label: string;
+const SQLITE_CONSTRAINT_UNIQUE = 2067;
+
+/** Raised when saving a listed-provider credential collides with the per-environment unique index. */
+export class ProviderCredentialConflictError extends Error {
   readonly provider: ByokProviderId;
-  readonly mode: "byok_api" | "custom_https";
-  readonly base_url: string | null;
-  readonly model_id: string;
-  readonly key_hint: string;
-  readonly encrypted_key_json: string;
-  readonly verified_at: number | null;
-  readonly created_at: number;
-  readonly updated_at: number;
+
+  constructor(provider: ByokProviderId) {
+    super(`A credential for "${provider}" already exists on this environment.`);
+    this.name = "ProviderCredentialConflictError";
+    this.provider = provider;
+  }
 }
 
-export interface BotModelRow {
-  readonly bot_id: string;
-  readonly brain_json: string;
-  readonly routine_cheap_json: string | null;
-  readonly updated_at: number;
+export function isSqliteUniqueConstraintError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const code = Reflect.get(error, "code");
+  const errcode = Reflect.get(error, "errcode");
+  return code === "ERR_SQLITE_ERROR" && errcode === SQLITE_CONSTRAINT_UNIQUE;
 }
 
-export interface QuotaWindowRow {
-  readonly subscription_key: string;
-  readonly environment_id: string;
-  readonly status: QuotaWindowStatus;
-  readonly exhausted_at: number | null;
-  readonly resets_at: number | null;
-  readonly probe_count: number;
-  readonly reason: string | null;
-  readonly affected_bot_ids_json: string;
-  readonly updated_at: number;
+export function credentialAad(environmentId: string, credentialId: string): string {
+  return `sigo:model-credential:v1:${environmentId}:${credentialId}`;
 }
 
-export const credentialRowSchema: z.ZodType<CredentialRow> = z.object({
+const credentialRowSchema = z.object({
   id: z.string(),
   environment_id: z.string(),
-  label: z.string(),
   provider: byokProviderIdSchema,
   mode: z.enum(["byok_api", "custom_https"]),
   base_url: z.string().nullable(),
-  model_id: z.string(),
-  key_hint: z.string(),
+  key_last4: z.string(),
+  status: modelCredentialStatusSchema,
+  checked_at: z.number().int().nullable(),
+  region: providerEndpointRegionSchema.nullable(),
+  protocol: modelProviderProtocolSchema.nullable(),
   encrypted_key_json: z.string(),
-  verified_at: z.number().int().nullable(),
   created_at: z.number().int(),
   updated_at: z.number().int(),
 });
 
-export const botModelRowSchema: z.ZodType<BotModelRow> = z.object({
+const botModelRowSchema = z.object({
   bot_id: z.string(),
   brain_json: z.string(),
   routine_cheap_json: z.string().nullable(),
   updated_at: z.number().int(),
 });
 
-export const quotaWindowRowSchema: z.ZodType<QuotaWindowRow> = z.object({
+const quotaWindowRowSchema = z.object({
   subscription_key: z.string(),
   environment_id: z.string(),
   status: quotaWindowStatusSchema,
@@ -114,92 +107,59 @@ const hostRuntimeRowSchema = z.object({
 const stringArraySchema = z.array(z.string());
 const payloadObjectSchema = z.record(z.string(), z.unknown());
 
-export interface UpsertCredentialStoreInput {
-  readonly id?: string | undefined;
-  readonly label: string;
-  readonly provider: ByokProviderId;
-  readonly mode: "byok_api" | "custom_https";
-  readonly apiKey: string;
-  readonly baseUrl?: string | undefined;
-  readonly modelId: string;
-  readonly verifiedAt: number | null;
-  readonly now: number;
-}
-
-export interface UpsertBotModelStoreInput {
-  readonly botId: string;
-  readonly brain: ModelSlotTarget;
-  /** The Routine model the owner set on its own; omitted, Routines follow the Bot model. */
-  readonly routineCheap?: ModelSlotTarget | undefined;
-  readonly now: number;
-}
-
-export interface UpsertQuotaWindowStoreInput {
-  readonly subscriptionKey: string;
-  readonly status: QuotaWindowStatus;
-  readonly exhaustedAt: number | null;
-  readonly resetsAt: number | null;
-  readonly probeCount: number;
-  readonly reason: string | null;
-  readonly affectedBotIds: readonly string[];
-  readonly now: number;
-}
-
-export interface EnqueueQuotaEventStoreInput {
-  readonly subscriptionKey: string;
-  readonly targetKey: string;
-  readonly botId: string;
-  readonly taskId?: string | undefined;
-  readonly routineId?: string | undefined;
-  readonly source: string;
-  readonly entityKey: string;
-  readonly payload: Record<string, unknown>;
-  readonly now: number;
-}
-
-/** Authoritative SQLite store for `@sigo/model-access` tables in `bots.sqlite`. */
-
-export function credentialAad(environmentId: string, credentialId: string): string {
-  return `sigo:model-credential:v1:${environmentId}:${credentialId}`;
-}
-
 export function mapCredentialRow(row: unknown): ModelCredentialSummary {
   const parsed = credentialRowSchema.parse(row);
   return {
     id: parsed.id,
     environmentId: parsed.environment_id,
-    label: parsed.label,
     provider: parsed.provider,
     mode: parsed.mode,
     ...(parsed.base_url !== null && { baseUrl: parsed.base_url }),
-    modelId: parsed.model_id,
-    keyHint: parsed.key_hint,
-    verifiedAt: parsed.verified_at,
+    keyLast4: parsed.key_last4,
+    status: parsed.status,
+    checkedAt: parsed.checked_at,
+    ...(parsed.region !== null && { region: parsed.region }),
+    ...(parsed.protocol !== null && { protocol: parsed.protocol }),
     createdAt: parsed.created_at,
     updatedAt: parsed.updated_at,
   };
 }
 
-export function mapBotModelRow(row: unknown): ModelSlotConfig {
+export function parseCredentialEncryptedKey(row: unknown): string {
+  return credentialRowSchema.parse(row).encrypted_key_json;
+}
+
+export interface ParsedBotModelRow {
+  readonly botId: string;
+  readonly brain: ModelSlotTarget;
+  readonly routineOverride: ModelSlotTarget | undefined;
+  readonly updatedAt: number;
+}
+
+export function parseBotModelRow(row: unknown): ParsedBotModelRow {
   const parsed = botModelRowSchema.parse(row);
-  const brain = modelSlotTargetSchema.parse(JSON.parse(parsed.brain_json));
   return {
     botId: parsed.bot_id,
-    brain,
-    routineCheap: routineOverrideOf(parsed) ?? brain,
+    brain: modelSlotTargetSchema.parse(JSON.parse(parsed.brain_json)),
+    routineOverride:
+      parsed.routine_cheap_json === null
+        ? undefined
+        : modelSlotTargetSchema.parse(JSON.parse(parsed.routine_cheap_json)),
     updatedAt: parsed.updated_at,
   };
 }
 
-export function routineOverrideOf(
-  row: z.infer<typeof botModelRowSchema>,
-): ModelSlotTarget | undefined {
-  return row.routine_cheap_json === null
-    ? undefined
-    : modelSlotTargetSchema.parse(JSON.parse(row.routine_cheap_json));
+export function mapBotModelRow(row: unknown): ModelSlotConfig {
+  const parsed = parseBotModelRow(row);
+  return {
+    botId: parsed.botId,
+    brain: parsed.brain,
+    routineCheap: parsed.routineOverride ?? parsed.brain,
+    updatedAt: parsed.updatedAt,
+  };
 }
 
-export function countQueuedForSubscription(subscriptionKey: string, exec: SqliteExecutor): number {
+function countQueuedForSubscription(subscriptionKey: string, exec: SqliteExecutor): number {
   const row = exec.get(
     "SELECT COALESCE(SUM(event_count), 0) AS total FROM model_quota_queue WHERE subscription_key = ?",
     subscriptionKey,

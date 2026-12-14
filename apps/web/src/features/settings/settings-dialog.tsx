@@ -22,6 +22,7 @@ import { AccountSections } from "./desktop-account-settings.tsx";
 import { DesktopAppearance } from "./desktop-appearance.tsx";
 import { DesktopGeneral } from "./desktop-general.tsx";
 import { KeyboardSettings } from "./keyboard-settings.tsx";
+import { ModelsSettingsPage } from "./models-settings-page.tsx";
 import { PlanAndUsagePanel } from "./plan-and-usage.tsx";
 import {
   closeSettingsLink,
@@ -191,6 +192,7 @@ function SectionBody({ section }: { section: SettingsSection }) {
   if (section === "appearance") return <DesktopAppearance />;
   if (section === "keyboard") return <KeyboardSettings />;
   if (section === "plan") return <PlanAndUsagePanel />;
+  if (section === "models") return <ModelsSettingsPage />;
   if (section === "tokens") return <AccessTokensSection />;
   if (host) return <DesktopAccountSectionBody />;
   if (service) return <WebSettingsAccount service={service} />;

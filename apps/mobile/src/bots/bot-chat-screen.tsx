@@ -131,6 +131,7 @@ export function BotChatScreen({
       service={service}
       environmentId={environmentId}
       botId={bot.id}
+      botName={bot.name}
       computerLabel={botComputerName(bot.runtime)}
       modelReadiness={state.modelReadiness}
       onOpenTerminal={handleOpenTerminalFromHome}

@@ -22,7 +22,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| view=empty / connected / attention | ios | not-started | 0 |
+| view=empty / connected / attention | ios | implemented | 0 |
 
 State screenshots (run `pnpm design:render IOSModels` into `docs/design/export/IOSModels/`, 2×, not committed):
 

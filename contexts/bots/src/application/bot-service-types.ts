@@ -89,6 +89,14 @@ export interface BotServiceOptions {
   /** Model readiness of a Bot, computed by Host daemon from Model access (ADR-0057). */
   readonly modelReadiness?: (botId: string) => BotModelReadiness;
   /**
+   * Optional pre-turn check before a Bot or Routine turn executes (for example re-probing a
+   * migrated `unverified` credential on first use or re-checking an `out_of_credit` key).
+   */
+  readonly prepareModelForTurn?: (input: {
+    readonly botId: string;
+    readonly modelSlot: "brain" | "routineCheap";
+  }) => Promise<void>;
+  /**
    * Run host runtime discovery again before a send is refused for a Bot model that is not
    * `Ready`, so an agent installed or signed in outside Sigo is noticed by that send (ADR-0057).
    */

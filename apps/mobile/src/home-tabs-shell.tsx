@@ -78,6 +78,10 @@ export function HomeTabsShell(props: HomeTabsShellProps) {
           onDone={props.onCloseSettings}
           onOpenAccount={props.onOpenAccount}
           onOpenComputer={props.onOpenComputer}
+          onOpenTerminal={(reference, title) => {
+            props.onCloseSettings();
+            props.openTerminal(reference, title);
+          }}
           onSignOut={props.onSignOut}
           onDeleteAccount={props.onDeleteAccount}
         />

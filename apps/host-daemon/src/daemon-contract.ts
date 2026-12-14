@@ -2,6 +2,7 @@ import type { Server, ServerResponse } from "node:http";
 
 import type { HostDaemonHolder, HostDaemonLauncher } from "@sigo/environment/contract";
 import type { CoreReport } from "@sigo/environment/server";
+import type { ListedModelProviderId } from "@sigo/model-access/contract";
 import type { HostLookupFn, LoginShellPort, QuotaTimerScheduler } from "@sigo/model-access/server";
 import type { CliSubprocessPort, CliTurnDeadlines } from "@sigo/pi-brain-adapter";
 import type { Carrier } from "@sigo/secure-channel";
@@ -80,6 +81,7 @@ export interface HostDaemonOptions {
     /** Coding plan subprocess port; production uses the Node implementation, tests inject a fake here. */
     readonly cliSubprocess?: CliSubprocessPort | undefined;
     readonly fetchFn?: typeof globalThis.fetch | undefined;
+    readonly providerBaseUrls?: Partial<Record<ListedModelProviderId, string>> | undefined;
     readonly lookupHost?: HostLookupFn | undefined;
     readonly allowLoopbackForTests?: boolean | undefined;
     readonly masterKey?: Uint8Array | undefined;

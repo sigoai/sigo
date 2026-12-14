@@ -50,6 +50,7 @@ export function BotChatView({
   const cloudUsage = useCloudUsage();
   const [homeOpen, setHomeOpen] = useState(false);
   const [homeSettingsOpen, setHomeSettingsOpen] = useState(false);
+  const [replaceCredentialId, setReplaceCredentialId] = useState<string | null>(null);
   const [migrationDirection, setMigrationDirection] = useState<"to_cloud" | "to_local" | null>(
     null,
   );
@@ -340,6 +341,7 @@ export function BotChatView({
           onStop={handleStop}
           onTogglePause={handleTogglePause}
           onOpenModelSettings={openBotSettings}
+          onReplaceKey={(credentialId) => setReplaceCredentialId(credentialId)}
           onViewPlans={() => void navigate(settingsLink("plan"))}
           onMoveToCloud={() => setMigrationDirection("to_cloud")}
           onMoveToLocal={() => setMigrationDirection("to_local")}
@@ -386,9 +388,12 @@ export function BotChatView({
       <BotChatDialogs
         bot={bot}
         environmentId={environmentId}
+        canReadLive={canReadLive}
+        replaceCredentialId={replaceCredentialId}
         migrationDirection={migrationDirection}
         diffViewer={diffViewer}
         mediaViewer={mediaViewer}
+        onReplaceCredentialClose={() => setReplaceCredentialId(null)}
         onMigrationOpenChange={(open) => {
           if (!open) setMigrationDirection(null);
         }}

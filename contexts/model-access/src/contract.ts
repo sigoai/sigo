@@ -1,2 +1,58 @@
-export * from "./contract-types.ts";
+export {
+  BYOK_PROVIDER_IDS,
+  LISTED_MODEL_PROVIDER_IDS,
+  MODEL_PROVIDERS,
+  MODEL_PROVIDER_BY_ID,
+  MODEL_PROVIDER_PROTOCOLS,
+  PROVIDER_ENDPOINT_REGIONS,
+  byokProviderIdSchema,
+  detectProviderFromApiKey,
+  findCuratedModel,
+  getModelProvider,
+  getModelProviderLabel,
+  getProviderEndpoint,
+  getRecommendedModelId,
+  listedModelProviderIdSchema,
+  modelProviderProtocolSchema,
+  providerEndpointRegionSchema,
+  type ByokProviderId,
+  type CuratedModelDefinition,
+  type ListedModelProviderId,
+  type ModelProviderDefinition,
+  type ModelProviderEndpoint,
+  type ModelProviderProtocol,
+  type ProviderEndpointRegion,
+} from "./provider-registry.ts";
+export * from "./contract-core.ts";
+export * from "./contract-readiness.ts";
 export * from "./contract-wire.ts";
+export * from "./contract-helpers.ts";
+export {
+  AGENT_LIMIT_AGENTS,
+  AGENT_LIMIT_FILES_SCRIPT,
+  AGENT_LIMIT_WINDOW_KINDS,
+  AGENT_LIMITS_PATH,
+  AGY_USAGE_COMMAND,
+  agentLimitAgentSchema,
+  agentLimitReadingSchema,
+  agentLimitsRequestSchema,
+  agentLimitsResponseSchema,
+  readAgentLimitFiles,
+  readAgyUsage,
+  usedUpUntil,
+  withBotExhaustion,
+  withResets,
+  type AgentLimitAgent,
+  type AgentLimitReading,
+  type AgentLimitsRequest,
+  type AgentLimitsResponse,
+  type AgentLimitWindow,
+  type AgentLimitWindowKind,
+} from "./agent-limits.ts";
+export {
+  CLAUDE_SETTINGS_SCRIPT,
+  claudeArgsFromSettings,
+  claudeLaunchArgs,
+  userClaudeStatusLine,
+  type ClaudeStatusLine,
+} from "./claude-status-line.ts";

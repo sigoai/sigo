@@ -1,0 +1,13 @@
+// Feature Gallery entries for Mobile Bots & Settings model-access flows
+// (`IOSAddProvider`, `IOSModels`, and `IOSBotChat` `sheet=settings`).
+// Named `feature-*.tsx` so `gallery-coverage.test.ts` distinguishes feature surfaces from `ui/index.ts` primitives while `design:check` discovers them.
+import type { GalleryEntry } from "../gallery-types.ts";
+import { addProviderGalleryEntry } from "./feature-bots-add-provider.tsx";
+import { botModelSectionGalleryEntry } from "./feature-bots-bot-model.tsx";
+import { modelsScreenGalleryEntry } from "./feature-bots-models.tsx";
+
+export const botFeatureEntries: readonly GalleryEntry[] = [
+  addProviderGalleryEntry,
+  modelsScreenGalleryEntry,
+  botModelSectionGalleryEntry,
+];

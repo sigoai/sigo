@@ -2,6 +2,7 @@ import type { BrainModelRef } from "@sigo/bot-tooling";
 
 import {
   brainAdapterForCliKind,
+  getRecommendedModelId,
   subscriptionKeyForCli,
   type DetectedCliAgent,
   type ModelCredentialSummary,
@@ -70,7 +71,16 @@ function resolveCredentialTarget(
       billingMode: target.mode,
     });
   }
-  if (credential.verifiedAt === null) {
+  if (credential.status === "out_of_credit") {
+    return fail({
+      kind: "billing_disabled",
+      code: "out_of_credit",
+      message: `The provider account for the selected ${label} is out of credit. Add credit with the provider or choose another model.`,
+      retryable: true,
+      billingMode: target.mode,
+    });
+  }
+  if (credential.status === "invalid_key") {
     return fail({
       kind: "auth_failed",
       code: "credential_rejected",
@@ -90,7 +100,8 @@ function resolveCredentialTarget(
       detail: "Save the credential again in the Bot model settings.",
     });
   }
-  return { ok: true, model: { provider: providerId, modelId: credential.modelId } };
+  const modelId = target.modelId.trim() || getRecommendedModelId(credential.provider);
+  return { ok: true, model: { provider: providerId, modelId } };
 }
 
 function resolveCodingPlanTarget(

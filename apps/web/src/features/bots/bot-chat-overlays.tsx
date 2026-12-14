@@ -8,6 +8,7 @@ import type {
   BotTask,
 } from "@sigo/bots/contract";
 import type { CloudUsageSummary } from "@sigo/cloud-environments/contract";
+import { botComputerName } from "@sigo/model-access/headless";
 import type { ReactNode } from "react";
 
 import {
@@ -15,9 +16,11 @@ import {
   RemoteMcpServerRows,
 } from "../connectors/connected-services-section.tsx";
 import { TriggersAndAutomationsSection } from "../routines/triggers-and-automations-section.tsx";
+import { AddProviderDialog } from "./add-provider/index.ts";
 import { BotHomePanel } from "./bot-home-panel.tsx";
 import { BotMigrationDialog } from "./bot-migration-dialog.tsx";
 import { BotProofDiffDialog, BotProofMediaDialog } from "./bot-proof-viewers.tsx";
+import { useModelAccessOverview } from "./model-access-api.ts";
 import type { BotChatDiffViewer, BotChatMediaViewer } from "./use-bot-proof-viewers.ts";
 
 interface BotChatHomeProps {
@@ -130,9 +133,12 @@ export function BotChatHome({
 interface BotChatDialogsProps {
   readonly bot: BotSummary;
   readonly environmentId: string;
+  readonly canReadLive: boolean;
+  readonly replaceCredentialId: string | null;
   readonly migrationDirection: "to_cloud" | "to_local" | null;
   readonly diffViewer: BotChatDiffViewer | undefined;
   readonly mediaViewer: BotChatMediaViewer | undefined;
+  readonly onReplaceCredentialClose: () => void;
   readonly onMigrationOpenChange: (open: boolean) => void;
   readonly onDiffOpenChange: (open: boolean) => void;
   readonly onDiffRetry: () => void;
@@ -142,16 +148,51 @@ interface BotChatDialogsProps {
 export function BotChatDialogs({
   bot,
   environmentId,
+  canReadLive,
+  replaceCredentialId,
   migrationDirection,
   diffViewer,
   mediaViewer,
+  onReplaceCredentialClose,
   onMigrationOpenChange,
   onDiffOpenChange,
   onDiffRetry,
   onMediaOpenChange,
 }: BotChatDialogsProps) {
+  const replaceOverview = useModelAccessOverview(
+    environmentId,
+    bot.id,
+    canReadLive && replaceCredentialId !== null,
+  );
+  const replaceTarget =
+    replaceCredentialId !== null
+      ? replaceOverview.data?.credentials.find((candidate) => candidate.id === replaceCredentialId)
+      : undefined;
+  const replaceListedProviderId =
+    replaceTarget && replaceTarget.provider !== "custom" ? replaceTarget.provider : undefined;
+
   return (
     <>
+      {replaceCredentialId !== null && replaceOverview.data !== undefined && (
+        <AddProviderDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) onReplaceCredentialClose();
+          }}
+          environmentId={environmentId}
+          computerName={botComputerName(bot.runtime)}
+          botId={bot.id}
+          botName={bot.name}
+          codingPlans={replaceOverview.data.codingPlans}
+          credentials={replaceOverview.data.credentials}
+          bots={[{ id: bot.id, name: bot.name }]}
+          botModels={replaceOverview.data.botModels}
+          initialStep={replaceListedProviderId ? "replace" : "list"}
+          initialProviderId={replaceListedProviderId}
+          initialCredentialId={replaceListedProviderId ? replaceTarget?.id : undefined}
+        />
+      )}
+
       <BotMigrationDialog
         open={migrationDirection !== null}
         onOpenChange={onMigrationOpenChange}

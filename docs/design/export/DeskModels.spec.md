@@ -23,8 +23,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, view=empty / connected / attention | desktop | not-started | 0 |
-| platform=web, view=empty / connected / attention | web | not-started | 0 |
+| platform=desktop, view=empty / connected / attention | desktop | implemented | 0 |
+| platform=web, view=empty / connected / attention | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render DeskModels` into `docs/design/export/DeskModels/`, 2×, not committed):
 

@@ -8,23 +8,38 @@ import {
 
 import {
   clearQuotaWindow,
-  deleteModelCredential,
+  connectCustomEndpoint,
+  connectModelCredential,
   detectCliAgents,
+  disconnectModelCredential,
+  discoverCustomModels,
+  getCredentialBalance,
   getModelAccessOverview,
+  recheckModelCredential,
+  replaceModelCredential,
   startCodingPlanSignIn,
   updateModelSlots,
-  upsertModelCredential,
   type ModelAccessApiTransport,
 } from "../client.ts";
 import type {
   CliSubscriptionKind,
+  ConnectCustomEndpointRequest,
+  ConnectModelCredentialRequest,
+  CredentialBalanceResult,
+  DisconnectModelCredentialRequest,
+  DiscoverCustomModelsRequest,
   ModelAccessOverviewResponse,
+  RecheckModelCredentialRequest,
+  ReplaceModelCredentialRequest,
   UpdateModelSlotsRequest,
-  UpsertModelCredentialRequest,
 } from "../contract.ts";
 
 function overviewKey(key: string, botId?: string) {
   return queryKeys.environment(key, "model-access", "overview", botId ?? null);
+}
+
+function balanceKey(key: string, credentialId: string) {
+  return queryKeys.environment(key, "model-access", "balance", credentialId);
 }
 
 export function modelAccessOverviewQueryOptions(
@@ -41,6 +56,22 @@ export function modelAccessOverviewQueryOptions(
   };
 }
 
+/** Live on-demand balance query for OpenRouter, DeepSeek, or Kimi credentials (never persisted). */
+export function credentialBalanceQueryOptions(
+  key: string,
+  transport: ModelAccessApiTransport,
+  credentialId: string,
+  enabled = true,
+): UseQueryOptions<CredentialBalanceResult> {
+  return {
+    queryKey: balanceKey(key, credentialId),
+    queryFn: ({ signal }) => getCredentialBalance(transport, { credentialId }, signal),
+    enabled,
+    staleTime: 30_000,
+    retry: false,
+  };
+}
+
 type Mutation<F extends (...args: never[]) => Promise<unknown>, Input> = UseMutationResult<
   Awaited<ReturnType<F>>,
   Error,
@@ -49,8 +80,29 @@ type Mutation<F extends (...args: never[]) => Promise<unknown>, Input> = UseMuta
 
 export interface ModelAccessMutations {
   readonly detectClis: Mutation<typeof detectCliAgents, void>;
-  readonly upsertCredential: Mutation<typeof upsertModelCredential, UpsertModelCredentialRequest>;
-  readonly deleteCredential: Mutation<typeof deleteModelCredential, string>;
+  readonly connectCredential: Mutation<
+    typeof connectModelCredential,
+    ConnectModelCredentialRequest
+  >;
+  // Custom endpoint (SIGO-806)
+  readonly discoverCustomModels: Mutation<typeof discoverCustomModels, DiscoverCustomModelsRequest>;
+  readonly connectCustomEndpoint: Mutation<
+    typeof connectCustomEndpoint,
+    ConnectCustomEndpointRequest
+  >;
+  // Credential management (SIGO-805)
+  readonly replaceCredential: Mutation<
+    typeof replaceModelCredential,
+    ReplaceModelCredentialRequest
+  >;
+  readonly recheckCredential: Mutation<
+    typeof recheckModelCredential,
+    RecheckModelCredentialRequest
+  >;
+  readonly disconnectCredential: Mutation<
+    typeof disconnectModelCredential,
+    DisconnectModelCredentialRequest
+  >;
   readonly updateSlots: Mutation<typeof updateModelSlots, UpdateModelSlotsRequest>;
   readonly clearQuota: Mutation<typeof clearQuotaWindow, string>;
   /** Open the terminal that signs in to a coding plan; readiness follows on the Bot stream when it exits. */
@@ -71,6 +123,10 @@ export function useModelAccessMutations(
     queryClient.invalidateQueries({
       queryKey: queryKeys.environment(key, "model-access", "overview"),
     });
+  const invalidateAll = () =>
+    queryClient.invalidateQueries({
+      queryKey: queryKeys.environment(key, "model-access"),
+    });
 
   const detectClis = useMutation({
     ...policy,
@@ -78,16 +134,44 @@ export function useModelAccessMutations(
     onSuccess: invalidate,
   });
 
-  const upsertCredential = useMutation({
+  const connectCredential = useMutation({
     ...policy,
-    mutationFn: (request: UpsertModelCredentialRequest) =>
-      upsertModelCredential(transport, request),
-    onSuccess: invalidate,
+    mutationFn: (request: ConnectModelCredentialRequest) =>
+      connectModelCredential(transport, request),
+    onSuccess: invalidateAll,
   });
 
-  const deleteCredential = useMutation({
+  const replaceCredential = useMutation({
     ...policy,
-    mutationFn: (credentialId: string) => deleteModelCredential(transport, credentialId),
+    mutationFn: (request: ReplaceModelCredentialRequest) =>
+      replaceModelCredential(transport, request),
+    onSuccess: invalidateAll,
+  });
+
+  const recheckCredential = useMutation({
+    ...policy,
+    mutationFn: (request: RecheckModelCredentialRequest) =>
+      recheckModelCredential(transport, request),
+    onSuccess: invalidateAll,
+  });
+
+  const disconnectCredential = useMutation({
+    ...policy,
+    mutationFn: (request: DisconnectModelCredentialRequest) =>
+      disconnectModelCredential(transport, request),
+    onSuccess: invalidateAll,
+  });
+
+  // Custom endpoint (SIGO-806)
+  const discoverCustomModelsMutation = useMutation({
+    ...policy,
+    mutationFn: (request: DiscoverCustomModelsRequest) => discoverCustomModels(transport, request),
+  });
+
+  const connectCustomEndpointMutation = useMutation({
+    ...policy,
+    mutationFn: (request: ConnectCustomEndpointRequest) =>
+      connectCustomEndpoint(transport, request),
     onSuccess: invalidate,
   });
 
@@ -116,8 +200,12 @@ export function useModelAccessMutations(
 
   return {
     detectClis,
-    upsertCredential,
-    deleteCredential,
+    connectCredential,
+    discoverCustomModels: discoverCustomModelsMutation,
+    connectCustomEndpoint: connectCustomEndpointMutation,
+    replaceCredential,
+    recheckCredential,
+    disconnectCredential,
     updateSlots,
     clearQuota,
     signIn,

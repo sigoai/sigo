@@ -16,12 +16,7 @@ import {
   loadOrCreateVaultMasterKey,
 } from "@sigo/connectors/server";
 import { CoreSessions, environmentName, loadRelayIdentity } from "@sigo/environment/server";
-import { createModelAccessService, type ModelAccessService } from "@sigo/model-access/server";
-import {
-  createBrainProviderRegistry,
-  DEFAULT_CLI_TURN_DEADLINES,
-  type ModelTurnTimeoutReport,
-} from "@sigo/pi-brain-adapter";
+import type { ModelAccessService } from "@sigo/model-access/server";
 import { ROUTINES_TOOL_PACK_NAME } from "@sigo/routines/server";
 import {
   createSkillFileStore,
@@ -34,21 +29,18 @@ import { openNodeSqliteStore, runNamespaceMigrations } from "@sigo/sqlite-store"
 import { createBotPushSource, type BotPushSourceHandle } from "./bot-push-alerts.ts";
 import { createBotRunSupervisor } from "./bot-run-supervisor.ts";
 import { createBotBrainEngine } from "./bot-runtime-engine.ts";
+import { createBotModelAccessRuntime } from "./bot-runtime-model-access.ts";
 import { BOT_RUNTIME_MIGRATIONS } from "./bot-runtime-storage.ts";
 import { createBotToolRuntime } from "./bot-runtime-tools.ts";
 import { createBotSnapshotPublisher } from "./bot-snapshots.ts";
 import { botsSqlitePath } from "./bot-state.ts";
-import { createBotTurnLog } from "./bot-turn-log.ts";
 import { createCodingPlanSignIn } from "./coding-plan-sign-in.ts";
 import { createConnectorGuardrailBridge } from "./connectors-api.ts";
 import type { HostDaemonOptions } from "./daemon.ts";
-import { createLocalLoginShell } from "./host-login-shell.ts";
 import {
-  findBotsUsingSubscription,
-  markRejectedCredential,
-  resumeCoalescedQuotaBatches,
-  suspendTasksForQuotaWindow,
-  syncCredentialsIntoBrainRegistry,
+  prepareCredentialForTurn,
+  recoverCredentialFromTurnSuccess,
+  updateCredentialStatusFromTurnFailure,
 } from "./model-access-runtime.ts";
 import { createRoutinesRuntime } from "./routines-runtime.ts";
 import { createSkillsBotBridge } from "./skills-api.ts";
@@ -76,7 +68,7 @@ export async function signEnvironmentMessage(
   return Buffer.from(signature).toString("base64url");
 }
 
-export { checkBotRuntimeStorage } from "./bot-runtime-storage.ts";
+export { checkBotRuntimeStorage, readProviderBaseUrlOverrides } from "./bot-runtime-storage.ts";
 
 /** Everything `createBotRuntime` needs from the Host daemon composition root. */
 interface BotRuntimeDeps {
@@ -120,19 +112,6 @@ export async function createBotRuntime(deps: BotRuntimeDeps): Promise<BotRuntime
     getBots: () => botsRef,
     getEngine: () => botBrainEngineRef,
   });
-  let modelAccessRef: ModelAccessService | undefined;
-  // Every Bot turn ends: coding plan, API key, and custom endpoint turns share these deadlines.
-  const botTurnDeadlines =
-    options.botTurnDeadlines !== undefined
-      ? { ...DEFAULT_CLI_TURN_DEADLINES, ...options.botTurnDeadlines }
-      : undefined;
-  let recordModelTimeout: ((report: ModelTurnTimeoutReport) => void) | undefined;
-  const providerRegistry = createBrainProviderRegistry({
-    modelTurnSupervision: {
-      ...(botTurnDeadlines !== undefined && { deadlines: botTurnDeadlines }),
-      onTimeout: (report) => recordModelTimeout?.(report),
-    },
-  });
 
   const connectorGuardrailBridge = createConnectorGuardrailBridge({
     getBots: () => botsRef,
@@ -153,55 +132,15 @@ export async function createBotRuntime(deps: BotRuntimeDeps): Promise<BotRuntime
     onOpenGuardrailDecision: connectorGuardrailBridge.openGuardrailDecision,
   });
 
-  const modelAccess = createModelAccessService({
-    sqlite: botsSqlite,
-    environmentId,
-    stateDirectory,
-    ...(options.modelAccess?.masterKey !== undefined && {
-      masterKey: options.modelAccess.masterKey,
-    }),
-    loginShell: options.modelAccess?.loginShell ?? createLocalLoginShell(),
-    ...(options.modelAccess?.fetchFn !== undefined && {
-      fetchFn: options.modelAccess.fetchFn,
-    }),
-    ...(options.modelAccess?.lookupHost !== undefined && {
-      lookupHost: options.modelAccess.lookupHost,
-    }),
-    ...(options.modelAccess?.allowLoopbackForTests !== undefined && {
-      allowLoopbackForTests: options.modelAccess.allowLoopbackForTests,
-    }),
-    ...(options.modelAccess?.timerScheduler !== undefined && {
-      timerScheduler: options.modelAccess.timerScheduler,
-    }),
-    ...(options.modelAccess?.now !== undefined && { now: options.modelAccess.now }),
-    onCredentialsChanged: () => {
-      syncCredentialsIntoBrainRegistry(modelAccess, providerRegistry, options.modelAccess?.fetchFn);
-    },
-    onReadinessInputsChanged: () => botsRef?.publishModelReadiness(),
-    onQuotaExhausted: async (window) => {
-      if (!botsRef) return;
-      await suspendTasksForQuotaWindow(
-        window,
-        botsRef,
-        modelAccess,
-        options.modelAccess?.now?.() ?? Date.now(),
-      );
-    },
-    onQuotaResume: async (batches) => {
-      if (!botsRef) return;
-      botsRef.publishModelReadiness();
-      await resumeCoalescedQuotaBatches(
-        batches,
-        botsRef,
-        options.modelAccess?.now?.() ?? Date.now(),
-      );
-    },
-  });
-  const botTurnLog = createBotTurnLog({ stateDirectory, modelAccess });
-  recordModelTimeout = (report) => botTurnLog.recordModelTimeout(report);
-  modelAccessRef = modelAccess;
-  await modelAccess.detectCliAgents();
-  syncCredentialsIntoBrainRegistry(modelAccess, providerRegistry, options.modelAccess?.fetchFn);
+  const { modelAccess, providerRegistry, botTurnLog, botTurnDeadlines, onRunQuotaExhausted } =
+    await createBotModelAccessRuntime({
+      options,
+      botsSqlite,
+      environmentId,
+      stateDirectory,
+      getBots: () => botsRef,
+    });
+
   const botRunSupervisor = createBotRunSupervisor({
     environmentId,
     stateDirectory,
@@ -209,28 +148,7 @@ export async function createBotRuntime(deps: BotRuntimeDeps): Promise<BotRuntime
     projection: sharedProjection,
     getBots: () => botsRef,
     mountSkillsForRun: (mountInput) => skills.mountSkillsForRun(mountInput),
-    onRunQuotaExhausted: async (event) => {
-      const botsService = botsRef;
-      const ma = modelAccessRef;
-      if (!botsService || !ma) return;
-      const affectedBotIds = findBotsUsingSubscription(botsService, ma, event.subscriptionKey, [
-        event.botId,
-      ]);
-      ma.reportQuotaExhausted({
-        subscriptionKey: event.subscriptionKey,
-        ...(event.resetsAt !== undefined && { resetsAt: event.resetsAt }),
-        reason: event.reason,
-        affectedBotIds,
-      });
-      ma.enqueueQuotaEvent({
-        subscriptionKey: event.subscriptionKey,
-        botId: event.botId,
-        taskId: event.taskId,
-        source: "run_quota_exhausted",
-        entityKey: `task:${event.taskId}`,
-        payload: { runId: event.runId, reason: event.reason },
-      });
-    },
+    onRunQuotaExhausted,
   });
   const codingPlanSignIn = createCodingPlanSignIn({
     coreSessions,
@@ -287,6 +205,7 @@ export async function createBotRuntime(deps: BotRuntimeDeps): Promise<BotRuntime
     skillsBridge,
   });
   botBrainEngineRef = botBrainEngine;
+  const turnSlotsByTurnId = new Map<string, "brain" | "routineCheap">();
   const bots = createBotService({
     environmentId,
     environmentName: environmentName(),
@@ -321,14 +240,26 @@ export async function createBotRuntime(deps: BotRuntimeDeps): Promise<BotRuntime
     preprocessUserMessage: (msg) =>
       routinesRuntime.scrubUserMessage(msg.text, skillsBridge.preprocessUserMessage(msg)),
     describeTurnFailure: (input) => {
-      markRejectedCredential(modelAccess, input);
+      updateCredentialStatusFromTurnFailure(modelAccess, {
+        ...input,
+        modelSlot: turnSlotsByTurnId.get(input.turnId),
+      });
       return botTurnLog.describeTurnFailure(input);
     },
-    onTurnStarted: (record) => botTurnLog.recordTurnStarted(record),
-    onTurnSettled: (record) => botTurnLog.recordTurnSettled(record),
+    onTurnStarted: (record) => {
+      turnSlotsByTurnId.set(record.turnId, record.modelSlot);
+      botTurnLog.recordTurnStarted(record);
+    },
+    onTurnSettled: (record) => {
+      turnSlotsByTurnId.delete(record.turnId);
+      recoverCredentialFromTurnSuccess(modelAccess, record);
+      botTurnLog.recordTurnSettled(record);
+    },
     onRecoveryFailure: (botId, phase, error) =>
       console.error(`Bot ${botId} turn recovery (${phase}) failed:`, error),
     modelReadiness: (botId) => modelAccess.botModelReadiness(botId),
+    prepareModelForTurn: ({ botId, modelSlot }) =>
+      prepareCredentialForTurn(modelAccess, botId, modelSlot),
     refreshModelReadiness: async () => {
       await modelAccess.refreshHostRuntimes();
     },

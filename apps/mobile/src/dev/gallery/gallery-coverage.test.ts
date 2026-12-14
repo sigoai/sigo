@@ -27,10 +27,10 @@ function componentNames(source: string): string[] {
   return exportedValueNames(source).filter((name) => /^[A-Z][a-z]/.test(name));
 }
 
-function galleryEntryNames(): string[] {
+function galleryEntryNames(filter: (file: string) => boolean = () => true): string[] {
   const dir = join(src, "dev", "gallery", "entries");
   return readdirSync(dir)
-    .filter((file) => file.endsWith(".tsx"))
+    .filter((file) => file.endsWith(".tsx") && filter(file))
     .flatMap((file) =>
       [...readFileSync(join(dir, file), "utf8").matchAll(/\bcomponent:\s*"([A-Za-z]+)"/g)].map(
         (match) => match[1] ?? "",
@@ -40,7 +40,8 @@ function galleryEntryNames(): string[] {
 
 describe("mobile Gallery 覆盖面", () => {
   const exported = componentNames(readFileSync(join(src, "ui", "index.ts"), "utf8"));
-  const covered = galleryEntryNames();
+  const uiCovered = galleryEntryNames((file) => !file.startsWith("feature-"));
+  const allCovered = galleryEntryNames();
 
   it("能从 ui 入口读出组件名", () => {
     // Known literals: several components guaranteed in the entrypoint to guard against degenerate empty-set parsing false greens.
@@ -50,11 +51,11 @@ describe("mobile Gallery 覆盖面", () => {
   });
 
   it("ui 入口导出的每个组件都有 Gallery 条目", () => {
-    expect(exported.filter((name) => !covered.includes(name))).toEqual([]);
+    expect(exported.filter((name) => !uiCovered.includes(name))).toEqual([]);
   });
 
   it("Gallery 条目只指向入口导出的组件，且不重复", () => {
-    expect(covered.filter((name) => !exported.includes(name))).toEqual([]);
-    expect(covered.filter((name, index) => covered.indexOf(name) !== index)).toEqual([]);
+    expect(uiCovered.filter((name) => !exported.includes(name))).toEqual([]);
+    expect(allCovered.filter((name, index) => allCovered.indexOf(name) !== index)).toEqual([]);
   });
 });

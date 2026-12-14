@@ -56,6 +56,7 @@ export interface BotChatComposerProps {
   readonly onStop: () => void;
   readonly onTogglePause: () => void;
   readonly onOpenModelSettings: () => void;
+  readonly onReplaceKey?: ((credentialId: string) => void) | undefined;
   readonly onViewPlans: () => void;
   readonly onMoveToCloud: () => void;
   readonly onMoveToLocal: () => void;
@@ -93,6 +94,7 @@ export function BotChatComposer({
   onStop,
   onTogglePause,
   onOpenModelSettings,
+  onReplaceKey,
   onViewPlans,
   onMoveToCloud,
   onMoveToLocal,
@@ -223,6 +225,7 @@ export function BotChatComposer({
               runtime={bot.runtime === "cloud" ? "cloud" : "local"}
               readiness={modelReadiness}
               onOpenModelSettings={onOpenModelSettings}
+              onReplaceKey={onReplaceKey}
             />
           )}
           <SlashSkillMenu
