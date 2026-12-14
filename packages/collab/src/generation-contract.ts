@@ -35,6 +35,13 @@ export const collabErrorCodeSchema: z.ZodEnum<{
 ]);
 export type CollabErrorCode = z.infer<typeof collabErrorCodeSchema>;
 
+export const collabReadOnlyReasonSchema: z.ZodEnum<{
+  deleted: "deleted";
+  restored: "restored";
+  role_changed: "role_changed";
+}> = z.enum(["deleted", "restored", "role_changed"]);
+export type CollabReadOnlyReason = z.infer<typeof collabReadOnlyReasonSchema>;
+
 export const collabWireMessageSchema: z.ZodDiscriminatedUnion<
   readonly [
     z.ZodObject<{
@@ -48,6 +55,11 @@ export const collabWireMessageSchema: z.ZodDiscriminatedUnion<
     z.ZodObject<{
       type: z.ZodLiteral<"role_changed">;
       readOnly: z.ZodBoolean;
+    }>,
+    z.ZodObject<{
+      type: z.ZodLiteral<"access_changed">;
+      readOnly: z.ZodBoolean;
+      reason: typeof collabReadOnlyReasonSchema;
     }>,
     z.ZodObject<{
       type: z.ZodLiteral<"generation">;
@@ -67,6 +79,11 @@ export const collabWireMessageSchema: z.ZodDiscriminatedUnion<
   z.object({
     type: z.literal("role_changed"),
     readOnly: z.boolean(),
+  }),
+  z.object({
+    type: z.literal("access_changed"),
+    readOnly: z.boolean(),
+    reason: collabReadOnlyReasonSchema,
   }),
   z.object({
     type: z.literal("generation"),

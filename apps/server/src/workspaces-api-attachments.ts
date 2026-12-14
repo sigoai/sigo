@@ -10,6 +10,7 @@ import { readWorkspaceRosterSnapshot } from "@sigo/workspaces/server";
 
 import type { Database } from "./database.ts";
 import { authenticateWorkspaceToken, readBearerToken } from "./workspace-auth.ts";
+import type { WorkspaceStore } from "./workspace-store.ts";
 import {
   rateLimitedResponse,
   rpcErrorResponse,
@@ -165,10 +166,11 @@ export async function handleWorkspaceAttachmentApi(
     db: Database;
     accounts: AccountService;
     cloudStorage: R2Bucket;
+    workspaceStore?: DurableObjectNamespace<WorkspaceStore> | undefined;
   },
   cors: WebCors,
 ): Promise<Response> {
-  const { db, accounts, cloudStorage } = deps;
+  const { db, accounts, cloudStorage, workspaceStore } = deps;
 
   if (!(await accounts.consumeRateLimit(request, WORKSPACES_RATE_LIMIT))) {
     return rateLimitedResponse(cors, request);
@@ -221,6 +223,14 @@ export async function handleWorkspaceAttachmentApi(
         uploadedBy: accountId,
       },
     });
+    if (workspaceStore) {
+      await workspaceStore
+        .getByName(route.workspaceId)
+        .registerCollabAttachment(route.workspaceId, {
+          attachmentId,
+          r2Key,
+        });
+    }
 
     return cors.apply(
       request,

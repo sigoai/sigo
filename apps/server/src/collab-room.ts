@@ -138,6 +138,7 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
         ...(settled?.wordCount !== undefined && { wordCount: settled.wordCount }),
         ...(settled?.lastEditedBy !== undefined && { lastEditedBy: settled.lastEditedBy }),
         ...(settled?.lastEditedAt !== undefined && { lastEditedAt: settled.lastEditedAt }),
+        ...(settled?.attachmentIds !== undefined && { attachmentIds: [...settled.attachmentIds] }),
       },
     );
   }

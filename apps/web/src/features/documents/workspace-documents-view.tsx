@@ -1,8 +1,11 @@
 import {
   createDocumentOptimistically,
+  deleteDocumentOptimistically,
   documentsCollectionDescriptor,
+  restoreDocumentOptimistically,
 } from "@sigo/documents/client";
 import {
+  canRestoreDocument,
   createDocumentId,
   documentLinkReference,
   findLinkedDocument,
@@ -12,10 +15,20 @@ import { useWorkspaceDocuments } from "@sigo/documents/headless";
 import { Plus } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 
-import { useOptionalWorkspaceTasksSession, useWorkspaceTasksSession } from "../tasks/index.ts";
+import {
+  TaskUndoToast,
+  useOptionalWorkspaceTasksSession,
+  useWorkspaceTasksSession,
+} from "../tasks/index.ts";
 import { trackPendingDocumentCreate } from "./document-create-tracker.ts";
 import { DocumentEditor } from "./document-editor.tsx";
 import { DocumentEmptyState } from "./document-empty-state.tsx";
+import {
+  buildDocumentTrashItems,
+  formatDeleteUndoToastMessage,
+  formatRestoreTopLevelNotice,
+} from "./document-trash-model.ts";
+import { DocumentTrashView } from "./document-trash-view.tsx";
 import {
   activeDocuments,
   buildDocumentTree,
@@ -83,22 +96,39 @@ function WorkspaceDocumentsLoaded({
     session,
     members,
     currentAccountId,
+    role,
     canMutate,
     isOffline,
+    toastNotice,
+    undoLast,
+    recordWorkspaceUndo,
+    showInfoToast,
+    dismissToast,
     getAuthToken,
     setCollabRoomActive,
   } = useWorkspaceTasksSession();
   const documentsQuery = useWorkspaceDocuments(session);
-  const active = activeDocuments(documentsQuery.items);
+  const allDocuments = documentsQuery.items;
+  const active = activeDocuments(allDocuments);
 
   const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [trackedExpandedForId, setTrackedExpandedForId] = useState<string | undefined>(undefined);
   const [trashOpen, setTrashOpen] = useState(false);
   const [justCreatedId, setJustCreatedId] = useState<string | null>(null);
+  const [clockNow, setClockNow] = useState(() => Date.now());
 
-  const linkedDocument = selectedReference
-    ? findLinkedDocument(active, selectedReference)
+  useEffect(() => {
+    const timer = setInterval(() => setClockNow(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+
+  // Look up across ALL synced Documents (including soft-deleted) so an open Document or its child
+  // transitions smoothly to read-only when deleted and resumes editing on Undo/Restore without reload.
+  const linkedDocumentAny = selectedReference
+    ? findLinkedDocument(allDocuments, selectedReference)
     : undefined;
+  const linkedDocument =
+    linkedDocumentAny && linkedDocumentAny.deletedAt === null ? linkedDocumentAny : undefined;
 
   const selectedId = trashOpen ? undefined : (linkedDocument?.id ?? undefined);
   if (selectedId && selectedId !== trackedExpandedForId) {
@@ -113,7 +143,7 @@ function WorkspaceDocumentsLoaded({
 
   const treeNodes = buildDocumentTree(active, expandedIds);
   const fallbackDocument = treeNodes[0]?.document;
-  const selectedDocument = trashOpen ? undefined : (linkedDocument ?? fallbackDocument);
+  const selectedDocument = trashOpen ? undefined : (linkedDocumentAny ?? fallbackDocument);
 
   const canonicalize = useEffectEvent(
     (workspaceId: string, document: WorkspaceDocumentListItem) => {
@@ -129,6 +159,12 @@ function WorkspaceDocumentsLoaded({
       canonicalize(workspace.id, linkedDocument);
     }
   }, [linkedDocument, selectedReference, workspace.id]);
+
+  const memberSelf = members.find((member) => member.you || member.accountId === currentAccountId);
+  const currentUser = {
+    accountId: currentAccountId,
+    name: memberSelf?.name ?? "Member",
+  };
 
   function createDocument(parent?: WorkspaceDocumentListItem) {
     if (!canMutate) return;
@@ -156,6 +192,35 @@ function WorkspaceDocumentsLoaded({
     if (created) onOpenDocument(created);
   }
 
+  function handleRestoreDocument(document: WorkspaceDocumentListItem) {
+    if (!canMutate) return;
+    const handle = restoreDocumentOptimistically(session, document.id);
+    if (!handle) return;
+    void handle.confirmed
+      .then((result) => {
+        if (result.movedToTopLevel) {
+          showInfoToast(
+            formatRestoreTopLevelNotice(result.document.title, result.formerParentTitle),
+          );
+        }
+      })
+      .catch(() => undefined);
+  }
+
+  function handleDeleteDocument(document: WorkspaceDocumentListItem) {
+    if (!canMutate) return;
+    const handle = deleteDocumentOptimistically(session, document.id, {
+      accountId: currentAccountId,
+      name: memberSelf?.name ?? null,
+    });
+    if (!handle) return;
+    void handle.confirmed.catch(() => undefined);
+    const label = formatDeleteUndoToastMessage(document.title, handle.nestedCount);
+    recordWorkspaceUndo(handle.mutationId, label, () => {
+      handleRestoreDocument(handle.document);
+    });
+  }
+
   function handleSelectDocument(document: WorkspaceDocumentListItem) {
     setTrashOpen(false);
     setJustCreatedId(null);
@@ -171,46 +236,60 @@ function WorkspaceDocumentsLoaded({
     });
   }
 
-  const memberSelf = members.find((member) => member.you || member.accountId === currentAccountId);
-  const currentUser = {
-    accountId: currentAccountId,
-    name: memberSelf?.name ?? "Member",
-  };
+  const trashItems = buildDocumentTrashItems(allDocuments, {
+    currentAccountId,
+    role,
+    now: clockNow,
+  });
 
-  const isEmpty = active.length === 0 && !trashOpen;
-  const breadcrumb = selectedDocument ? documentBreadcrumb(active, selectedDocument.id) : [];
+  const isSelectedDeleted = selectedDocument !== undefined && selectedDocument.deletedAt !== null;
+  const deleteRootDocument =
+    isSelectedDeleted && selectedDocument.deleteRootId
+      ? allDocuments.find((doc) => doc.id === selectedDocument.deleteRootId)
+      : undefined;
+  const restoreCandidate = deleteRootDocument ?? selectedDocument;
+  const canRestoreSelected =
+    isSelectedDeleted &&
+    restoreCandidate !== undefined &&
+    canMutate &&
+    canRestoreDocument({
+      document: restoreCandidate,
+      accountId: currentAccountId,
+      role,
+      now: clockNow,
+    });
+
+  const isEmpty = active.length === 0 && !trashOpen && !isSelectedDeleted;
+  const breadcrumb = selectedDocument
+    ? documentBreadcrumb(allDocuments, selectedDocument.id, {
+        includeDeleted: isSelectedDeleted,
+      })
+    : [];
 
   return (
-    <div data-slot="workspace-documents-view" className="flex min-h-0 flex-1">
+    <div data-slot="workspace-documents-view" className="relative flex min-h-0 flex-1">
       <DocumentTree
         nodes={treeNodes}
-        selectedDocumentId={selectedDocument?.id ?? null}
+        selectedDocumentId={selectedDocument && !isSelectedDeleted ? selectedDocument.id : null}
         trashOpen={trashOpen}
         canMutate={canMutate}
         onSelectDocument={handleSelectDocument}
         onToggleExpand={handleToggleExpand}
         onCreateRoot={() => createDocument()}
         onAddChild={(parent) => createDocument(parent)}
+        onDeleteDocument={handleDeleteDocument}
         onToggleTrash={() => setTrashOpen((open) => !open)}
       />
 
       {trashOpen ? (
-        <section
-          aria-label="Trash"
-          data-slot="documents-trash-placeholder"
-          className="flex min-w-0 flex-1 flex-col overflow-y-auto px-6 py-8"
-        >
-          <div className="mx-auto flex w-full max-w-174 flex-col gap-4">
-            <div className="flex flex-col gap-1">
-              <h2 className="m-0 text-title-lg font-semibold text-fg">Trash</h2>
-              <p className="m-0 text-body text-fg-muted">
-                Deleted Documents stay here for 30 days with the Documents nested under them. The
-                person who deleted one or the Workspace Owner can restore it.
-              </p>
-            </div>
-            <p className="m-0 text-body text-fg-subtle">Trash is empty.</p>
-          </div>
-        </section>
+        <DocumentTrashView
+          items={trashItems}
+          currentAccountId={currentAccountId}
+          role={role}
+          members={members}
+          now={clockNow}
+          onRestore={handleRestoreDocument}
+        />
       ) : isEmpty ? (
         <section aria-label="No Document open" className="flex min-w-0 flex-1 flex-col">
           <DocumentEmptyState
@@ -219,7 +298,7 @@ function WorkspaceDocumentsLoaded({
             onCreateDocument={() => createDocument()}
           />
         </section>
-      ) : selectedReference && !linkedDocument && documentsQuery.isReady ? (
+      ) : selectedReference && !linkedDocumentAny && documentsQuery.isReady ? (
         <section aria-label="Document not found" className="flex min-w-0 flex-1 flex-col">
           <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-10 pb-24 text-center">
             <h2 className="m-0 text-title font-semibold text-fg">Document not found</h2>
@@ -238,14 +317,21 @@ function WorkspaceDocumentsLoaded({
           members={members}
           currentUser={currentUser}
           isOffline={isOffline}
-          readOnly={!canMutate}
+          readOnly={!canMutate || isSelectedDeleted}
           autoFocusTitle={justCreatedId === selectedDocument.id}
           getToken={getAuthToken}
           onSelectDocument={handleSelectDocument}
           onActiveRoomChange={setCollabRoomActive}
+          deleteRootDocument={deleteRootDocument}
+          canRestoreDeleted={canRestoreSelected}
+          onRestoreDeleted={handleRestoreDocument}
         />
       ) : (
         <section aria-label="Document editor" className="flex min-w-0 flex-1 flex-col" />
+      )}
+
+      {toastNotice && (
+        <TaskUndoToast notice={toastNotice} onUndo={undoLast} onDismiss={dismissToast} />
       )}
     </div>
   );

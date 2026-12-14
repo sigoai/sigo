@@ -3,15 +3,17 @@ import {
   readActiveProject,
   WorkspaceStoreError,
   type WorkspaceContentModule,
-  type WorkspaceMutationContext,
 } from "@sigo/workspaces/server";
 import { z } from "zod";
 
 import {
   CREATE_DOCUMENT_MUTATION,
+  DELETE_DOCUMENT_MUTATION,
   DOCUMENTS_COLLECTION,
   GET_DOCUMENT_QUERY,
   LIST_DOCUMENTS_QUERY,
+  LIST_TRASH_DOCUMENTS_QUERY,
+  RESTORE_DOCUMENT_MUTATION,
   SET_DOCUMENT_PROJECT_MUTATION,
   createDocumentInputSchema,
   createWorkspaceDocumentListItem,
@@ -21,20 +23,20 @@ import {
   type WorkspaceDocument,
   type WorkspaceDocumentListItem,
 } from "../document-contract.ts";
-import { documentShortIdFromId, generateTrailingSortKey } from "../document-ids.ts";
+import { documentShortIdFromId } from "../document-ids.ts";
+import {
+  documentListColumns,
+  documentReturningColumns,
+  emitDocument,
+  handleDeleteDocument,
+  handleRestoreDocument,
+  listTrashDocuments,
+  nextSiblingSortKey,
+  purgeExpiredDocuments,
+  readDocumentMeta,
+  recordDocumentEvent,
+} from "./workspace-document-lifecycle.ts";
 import { DOCUMENTS_MIGRATIONS } from "./workspace-documents-migrations.ts";
-
-const documentListColumns = `d.id, d.short_id AS shortId, d.parent_id AS parentId, d.sort_key AS sortKey,
-  d.project_id AS projectId, d.title, d.icon, d.created_by AS createdBy,
-  d.last_edited_by AS lastEditedBy, d.last_edited_at AS lastEditedAt,
-  d.deleted_at AS deletedAt, d.deleted_by AS deletedBy, d.deleted_by_name AS deletedByName,
-  d.delete_root_id AS deleteRootId, d.created_at AS createdAt, d.updated_at AS updatedAt`;
-
-const documentReturningColumns = `id, short_id AS shortId, parent_id AS parentId, sort_key AS sortKey,
-  project_id AS projectId, title, icon, created_by AS createdBy,
-  last_edited_by AS lastEditedBy, last_edited_at AS lastEditedAt,
-  deleted_at AS deletedAt, deleted_by AS deletedBy, deleted_by_name AS deletedByName,
-  delete_root_id AS deleteRootId, created_at AS createdAt, updated_at AS updatedAt`;
 
 const documentWithContentColumns = `${documentListColumns},
   COALESCE(c.markdown, '') AS markdown,
@@ -43,13 +45,7 @@ const documentWithContentColumns = `${documentListColumns},
   COALESCE(c.word_count, 0) AS wordCount,
   COALESCE(c.revision_number, 0) AS revisionNumber`;
 
-const maxSortKeyRowSchema = z.object({ maxSortKey: z.string().nullable() });
 const bodyStateRowSchema = z.object({ title: z.string(), deletedAt: z.number().int().nullable() });
-
-function readDocumentMeta(tx: SqliteExecutor, id: string): WorkspaceDocumentListItem | null {
-  const raw = tx.get(`SELECT ${documentListColumns} FROM documents d WHERE d.id = ?`, id);
-  return raw ? workspaceDocumentListItemSchema.parse(raw) : null;
-}
 
 function readDocumentWithContent(tx: SqliteExecutor, id: string): WorkspaceDocument | null {
   const raw = tx.get(
@@ -62,62 +58,10 @@ function readDocumentWithContent(tx: SqliteExecutor, id: string): WorkspaceDocum
   return raw ? workspaceDocumentSchema.parse(raw) : null;
 }
 
-function nextSiblingSortKey(tx: SqliteExecutor, parentId: string | null): string {
-  const raw =
-    parentId === null
-      ? tx.get(
-          "SELECT MAX(sort_key) AS maxSortKey FROM documents WHERE parent_id IS NULL AND deleted_at IS NULL",
-        )
-      : tx.get(
-          "SELECT MAX(sort_key) AS maxSortKey FROM documents WHERE parent_id = ? AND deleted_at IS NULL",
-          parentId,
-        );
-  const maxSortKey = raw ? maxSortKeyRowSchema.parse(raw).maxSortKey : null;
-  return generateTrailingSortKey(maxSortKey);
-}
-
 function assertActiveProject(tx: SqliteExecutor, projectId: string): void {
   if (!readActiveProject(tx, projectId)) {
     throw new WorkspaceStoreError("NOT_FOUND", "No active Project matches that ID.");
   }
-}
-
-function emitDocument(
-  ctx: Pick<WorkspaceMutationContext, "emitChange">,
-  document: WorkspaceDocumentListItem,
-): void {
-  ctx.emitChange({
-    collection: DOCUMENTS_COLLECTION,
-    entityId: document.id,
-    op: "upsert",
-    payload: document,
-  });
-}
-
-function recordDocumentEvent(
-  tx: SqliteExecutor,
-  input: {
-    readonly documentId: string;
-    readonly kind: string;
-    readonly actorType: "member" | "bot" | "system";
-    readonly actorId: string | null;
-    readonly onBehalfOf?: string | null | undefined;
-    readonly payload: Record<string, unknown>;
-    readonly now: number;
-  },
-): void {
-  tx.run(
-    `INSERT INTO document_events (id, document_id, kind, actor_type, actor_id, on_behalf_of, payload_json, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    crypto.randomUUID(),
-    input.documentId,
-    input.kind,
-    input.actorType,
-    input.actorId,
-    input.onBehalfOf ?? null,
-    JSON.stringify(input.payload),
-    input.now,
-  );
 }
 
 export function createWorkspaceDocumentsModule(): WorkspaceContentModule {
@@ -236,6 +180,8 @@ export function createWorkspaceDocumentsModule(): WorkspaceContentModule {
         emitDocument(ctx, document);
         return { document };
       },
+      [DELETE_DOCUMENT_MUTATION]: handleDeleteDocument,
+      [RESTORE_DOCUMENT_MUTATION]: handleRestoreDocument,
     },
     queries: {
       [LIST_DOCUMENTS_QUERY]: ({ store }) =>
@@ -249,7 +195,9 @@ export function createWorkspaceDocumentsModule(): WorkspaceContentModule {
           .map((raw) => workspaceDocumentListItemSchema.parse(raw)),
       [GET_DOCUMENT_QUERY]: ({ store }, input) =>
         readDocumentWithContent(store, z.uuid().parse(input)),
+      [LIST_TRASH_DOCUMENTS_QUERY]: listTrashDocuments,
     },
+    onAlarm: purgeExpiredDocuments,
     readSnapshot: (tx) => [
       {
         collection: DOCUMENTS_COLLECTION,
@@ -283,7 +231,7 @@ export function createWorkspaceDocumentsModule(): WorkspaceContentModule {
         applyBodyMarkdownSnapshot(ctx, input) {
           if (input.bodyKind !== "body") return;
           const current = readDocumentMeta(ctx.tx, input.entityId);
-          if (!current) return;
+          if (!current || current.deletedAt !== null) return;
 
           const plainText = input.plainText ?? input.markdown;
           const blockCount = input.blockCount ?? (input.markdown.trim().length > 0 ? 1 : 0);

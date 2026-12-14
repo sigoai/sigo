@@ -395,4 +395,12 @@ export class WorkspaceStoreKernel {
   onAlarm(): Promise<void> {
     return handleKernelAlarm(this.runtime);
   }
+
+  /** Schedules `owner` for `atMs` only when no alarm for `owner` is already pending in `ws_alarms`. */
+  async ensureAlarmScheduled(owner: string, atMs: number): Promise<void> {
+    this.ensureMigrated();
+    const existing = this.store.get("SELECT 1 FROM ws_alarms WHERE owner = ?", owner);
+    if (existing) return;
+    await this.createHookContext(this.now()).scheduleAlarm(owner, atMs);
+  }
 }

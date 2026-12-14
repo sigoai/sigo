@@ -208,6 +208,7 @@ export function updateRoomMemberRoleSockets(
   for (const conn of connections) {
     const state = readConnectionState(conn);
     if (!state || state.accountId !== accountId) continue;
+    const entityDeleted = state.entityDeleted === true;
     conn.setState((prev: unknown) => ({
       ...(typeof prev === "object" && prev !== null ? prev : {}),
       accountId,
@@ -215,7 +216,34 @@ export function updateRoomMemberRoleSockets(
     }));
     sendWireMessage(conn, {
       type: "role_changed",
-      readOnly: nextRole === "guest",
+      readOnly: nextRole === "guest" || entityDeleted,
+    });
+    updated += 1;
+  }
+  return updated;
+}
+
+/**
+ * Transitions every open socket in a room into or out of soft-deleted read-only mode
+ * WITHOUT closing sockets with `4404` so an undo or restore resumes live editing seamlessly.
+ */
+export function setRoomEntityDeletedSockets(
+  connections: Iterable<Connection>,
+  deleted: boolean,
+  sendWireMessage: (connection: Connection, message: CollabWireMessage) => void,
+): number {
+  let updated = 0;
+  for (const conn of connections) {
+    const state = readConnectionState(conn);
+    if (!state) continue;
+    conn.setState((prev: unknown) => ({
+      ...(typeof prev === "object" && prev !== null ? prev : {}),
+      entityDeleted: deleted,
+    }));
+    sendWireMessage(conn, {
+      type: "access_changed",
+      readOnly: deleted || state.role === "guest",
+      reason: deleted ? "deleted" : "restored",
     });
     updated += 1;
   }

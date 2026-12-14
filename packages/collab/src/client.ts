@@ -1,10 +1,12 @@
-import { ySyncPluginKey } from "@tiptap/y-tiptap";
-import * as encoding from "lib0/encoding";
 import * as awarenessProtocol from "y-protocols/awareness";
-import * as syncProtocol from "y-protocols/sync";
 import * as Y from "yjs";
 
 import { createCollabConnectionManager } from "./client-connection.ts";
+import {
+  createCollabDocBundle,
+  destroyCollabDocBundle,
+  encodeSyncUpdateFrame,
+} from "./client-doc-state.ts";
 import { createCollabDocumentSync } from "./client-document-sync.ts";
 import { createCollabEditingApi } from "./client-edits.ts";
 import { replayGenerationDiff } from "./client-generation-replay.ts";
@@ -16,7 +18,7 @@ import {
 import {
   IDB_ORIGIN,
   LOCAL_ORIGIN,
-  MESSAGE_SYNC,
+  REMOTE_ORIGIN,
   defaultConnectWebSocket,
   readRemotePresences,
   applyServerWireMessage,
@@ -25,7 +27,11 @@ import {
   type CollabWebSocket,
   type OpenCollabDocumentOptions,
 } from "./client-support.ts";
-import { COLLAB_INITIAL_GENERATION, COLLAB_XML_FRAGMENT_NAME } from "./schema.ts";
+import {
+  COLLAB_INITIAL_GENERATION,
+  COLLAB_XML_FRAGMENT_NAME,
+  type CollabReadOnlyReason,
+} from "./schema.ts";
 
 export type {
   CollabAwarenessUser,
@@ -58,35 +64,6 @@ export {
   type CollabPersistencePort,
 } from "./client-persistence.ts";
 
-function createClientAwareness(doc: Y.Doc): awarenessProtocol.Awareness {
-  const awareness = new awarenessProtocol.Awareness(doc);
-  clearInterval(
-    (awareness as unknown as { _checkInterval?: ReturnType<typeof setInterval> })._checkInterval,
-  );
-  return awareness;
-}
-
-function createClientUndoManager(
-  doc: Y.Doc,
-  field: string,
-  extraUndoFields?: readonly string[],
-): Y.UndoManager {
-  const scopes = [
-    doc.getXmlFragment(field),
-    ...(extraUndoFields ?? []).filter((f) => f !== field).map((f) => doc.getXmlFragment(f)),
-  ];
-  return new Y.UndoManager(scopes, {
-    trackedOrigins: new Set([LOCAL_ORIGIN, ySyncPluginKey, null]),
-  });
-}
-
-function encodeSyncUpdateFrame(update: Uint8Array): Uint8Array {
-  const encoder = encoding.createEncoder();
-  encoding.writeVarUint(encoder, MESSAGE_SYNC);
-  syncProtocol.writeUpdate(encoder, update);
-  return encoding.toUint8Array(encoder);
-}
-
 /**
  * Opens a collaborative rich-text body (`CollabRoom`) with IndexedDB offline persistence,
  * room generation tracking + 3-way block replay on `stale_generation`, live Yjs sync + awareness,
@@ -105,22 +82,21 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
           maxDelayMs: options.reconnect?.maxDelayMs ?? 10_000,
         };
 
-  let activeDoc = new Y.Doc();
-  let activeFragment = activeDoc.getXmlFragment(field);
-  let activeAwareness = createClientAwareness(activeDoc);
-  let activeUndoManager = createClientUndoManager(activeDoc, field, options.extraUndoFields);
+  let bundle = createCollabDocBundle(new Y.Doc(), field, options.extraUndoFields);
   let syncedBaseDoc = new Y.Doc();
   const clientSessionId =
     typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
       ? crypto.randomUUID()
-      : String(activeDoc.clientID);
+      : String(bundle.doc.clientID);
 
   if (options.user) {
-    activeAwareness.setLocalStateField("user", options.user);
+    bundle.awareness.setLocalStateField("user", options.user);
   }
 
   let status: CollabConnectionStatus = options.online === false ? "offline" : "connecting";
   let readOnly = false;
+  let readOnlyReason: CollabReadOnlyReason | null = null;
+  let hadReadOnlyRejection = false;
   let currentGeneration: number | null = null;
   let pendingRecovery: { targetGeneration: number; baseState: Uint8Array } | null = null;
   let desiredOnline = options.online !== false;
@@ -148,8 +124,8 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
   let connectionManager: ReturnType<typeof createCollabConnectionManager> | null = null;
 
   const sync = createCollabDocumentSync({
-    doc: activeDoc,
-    awareness: activeAwareness,
+    doc: bundle.doc,
+    awareness: bundle.awareness,
     persistence,
     workspaceId: options.workspaceId,
     roomId: options.roomId,
@@ -200,9 +176,36 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
     }
   };
 
+  const swapActiveDoc = (nextDoc: Y.Doc) => {
+    const oldBundle = bundle;
+    bundle = createCollabDocBundle(nextDoc, field, options.extraUndoFields, oldBundle.awareness);
+    sync.rebind(bundle.doc, bundle.awareness);
+    destroyCollabDocBundle(oldBundle);
+    if (bundle.awareness.getLocalState() !== null) {
+      sync.sendAwarenessState([bundle.doc.clientID]);
+    }
+  };
+
+  const resetDocAfterReadOnlyRejection = () => {
+    const nextDoc = new Y.Doc();
+    const baseBytes = Y.encodeStateAsUpdate(syncedBaseDoc);
+    if (baseBytes.byteLength > 2) {
+      Y.applyUpdate(nextDoc, baseBytes, REMOTE_ORIGIN);
+    }
+    swapActiveDoc(nextDoc);
+    sync.sendSyncStep1(bundle.doc);
+    sync.schedulePersist();
+    options.onGenerationChange?.(currentGeneration ?? COLLAB_INITIAL_GENERATION);
+  };
+
   const handleServerWireMessage = (rawJson: string) => {
     const next = applyServerWireMessage(rawJson, {
-      ...(options.onError && { onError: options.onError }),
+      onError: (error) => {
+        if (error.code === "read_only") {
+          hadReadOnlyRejection = true;
+        }
+        options.onError?.(error);
+      },
       ...(options.onReadOnlyChange && { onReadOnlyChange: options.onReadOnlyChange }),
       onGeneration: (generation) => {
         if (pendingRecovery) {
@@ -219,7 +222,12 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
       },
     });
     if (next !== undefined) {
-      readOnly = next;
+      readOnly = next.readOnly;
+      readOnlyReason = next.readOnly ? next.reason : null;
+      if (!next.readOnly && hadReadOnlyRejection) {
+        hadReadOnlyRejection = false;
+        resetDocAfterReadOnlyRejection();
+      }
       notify();
     }
   };
@@ -231,7 +239,7 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
   ) => {
     if (!pendingRecovery) return;
     const { targetGeneration, baseState } = pendingRecovery;
-    const latestLocalState = Y.encodeStateAsUpdate(activeDoc);
+    const latestLocalState = Y.encodeStateAsUpdate(bundle.doc);
     const beforeReplayVector = Y.encodeStateVector(recoveryDoc);
     const replay = replayGenerationDiff({
       baseState: baseState.byteLength > 2 ? baseState : null,
@@ -247,37 +255,13 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
       }
     }
 
-    const prevLocalAwareness = activeAwareness.getLocalState();
-    const nextAwareness = createClientAwareness(recoveryDoc);
-    if (prevLocalAwareness !== null) {
-      nextAwareness.setLocalState({ ...prevLocalAwareness });
-    }
-    const nextFragment = recoveryDoc.getXmlFragment(field);
-    const nextUndoManager = createClientUndoManager(recoveryDoc, field, options.extraUndoFields);
-
-    const oldDoc = activeDoc;
-    const oldAwareness = activeAwareness;
-    const oldUndoManager = activeUndoManager;
     const oldSyncedBase = syncedBaseDoc;
-
-    activeDoc = recoveryDoc;
-    activeFragment = nextFragment;
-    activeAwareness = nextAwareness;
-    activeUndoManager = nextUndoManager;
     syncedBaseDoc = recoverySyncedBase;
     currentGeneration = targetGeneration;
     pendingRecovery = null;
     connectionManager?.resetStaleRetries();
-
-    sync.rebind(activeDoc, activeAwareness);
-    oldUndoManager.destroy();
-    oldAwareness.destroy();
-    oldDoc.destroy();
+    swapActiveDoc(recoveryDoc);
     oldSyncedBase.destroy();
-
-    if (activeAwareness.getLocalState() !== null) {
-      sync.sendAwarenessState([activeDoc.clientID]);
-    }
     sync.schedulePersist();
     options.onGenerationChange?.(targetGeneration);
     markSynced();
@@ -309,9 +293,9 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
     beginStaleGenerationRecovery,
     finishGenerationRecovery,
     handleServerWireMessage,
-    getActiveDoc: () => activeDoc,
+    getActiveDoc: () => bundle.doc,
     getSyncedBaseDoc: () => syncedBaseDoc,
-    getActiveAwareness: () => activeAwareness,
+    getActiveAwareness: () => bundle.awareness,
     ...(options.onRevoked && { onRevoked: options.onRevoked }),
   });
 
@@ -323,7 +307,7 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
             .load(options.workspaceId, options.roomId)
             .then((state) => (state ? { state } : null));
       if (record && record.state.byteLength > 0 && !destroyed) {
-        Y.applyUpdate(activeDoc, record.state, IDB_ORIGIN);
+        Y.applyUpdate(bundle.doc, record.state, IDB_ORIGIN);
         currentGeneration = record.generation ?? COLLAB_INITIAL_GENERATION;
         if (record.syncedBase && record.syncedBase.byteLength > 0) {
           Y.applyUpdate(syncedBaseDoc, record.syncedBase, IDB_ORIGIN);
@@ -337,25 +321,25 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
 
   return {
     ...createCollabEditingApi(
-      () => activeDoc,
-      () => activeFragment,
-      () => activeUndoManager,
+      () => bundle.doc,
+      () => bundle.fragment,
+      () => bundle.undoManager,
       field,
     ),
     workspaceId: options.workspaceId,
     roomId: options.roomId,
     get document() {
-      return activeDoc;
+      return bundle.doc;
     },
     get undoManager() {
-      return activeUndoManager;
+      return bundle.undoManager;
     },
     get awareness() {
-      return activeAwareness;
+      return bundle.awareness;
     },
     caretProvider: {
       get awareness() {
-        return activeAwareness;
+        return bundle.awareness;
       },
     },
     localReady,
@@ -363,6 +347,7 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
     getStatus: () => status,
     getGeneration: () => currentGeneration,
     isReadOnly: () => readOnly,
+    getReadOnlyReason: () => readOnlyReason,
     subscribe: (listener) => {
       listeners.add(listener);
       return () => void listeners.delete(listener);
@@ -371,9 +356,9 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
       awarenessListeners.add(listener);
       return () => void awarenessListeners.delete(listener);
     },
-    setLocalUser: (user) => activeAwareness.setLocalStateField("user", user),
-    setLocalSelection: (selection) => activeAwareness.setLocalStateField("cursor", selection),
-    getRemoteStates: () => readRemotePresences(activeAwareness, activeDoc.clientID),
+    setLocalUser: (user) => bundle.awareness.setLocalStateField("user", user),
+    setLocalSelection: (selection) => bundle.awareness.setLocalStateField("cursor", selection),
+    getRemoteStates: () => readRemotePresences(bundle.awareness, bundle.doc.clientID),
     connect() {
       if (destroyed || status === "revoked") return;
       desiredOnline = true;
@@ -404,11 +389,13 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
       destroyed = true;
       desiredOnline = false;
       connectionManager.disconnectSocket();
-      awarenessProtocol.removeAwarenessStates(activeAwareness, [activeDoc.clientID], LOCAL_ORIGIN);
+      awarenessProtocol.removeAwarenessStates(
+        bundle.awareness,
+        [bundle.doc.clientID],
+        LOCAL_ORIGIN,
+      );
       sync.dispose();
-      activeUndoManager.destroy();
-      activeAwareness.destroy();
-      activeDoc.destroy();
+      destroyCollabDocBundle(bundle);
       syncedBaseDoc.destroy();
       failSynced("closed");
       setStatus("closed");

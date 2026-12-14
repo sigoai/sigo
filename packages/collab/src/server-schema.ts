@@ -67,6 +67,32 @@ export const COLLAB_REVISIONS_MIGRATIONS: NamespaceMigrationSet = {
         ALTER TABLE collab_revisions ADD COLUMN editor_names_json TEXT NOT NULL DEFAULT '{}';
       `,
     },
+    {
+      version: 3,
+      name: "create_collab_attachment_refs",
+      sql: `
+        CREATE TABLE collab_attachment_refs (
+          attachment_id TEXT PRIMARY KEY,
+          r2_key TEXT NOT NULL,
+          uploaded_at INTEGER NOT NULL,
+          unreferenced_since INTEGER
+        );
+
+        CREATE TABLE collab_attachment_entity_refs (
+          entity_type TEXT NOT NULL,
+          entity_id TEXT NOT NULL,
+          attachment_id TEXT NOT NULL,
+          updated_at INTEGER NOT NULL,
+          PRIMARY KEY (entity_type, entity_id, attachment_id)
+        );
+
+        CREATE INDEX collab_attachment_refs_unreferenced_idx
+          ON collab_attachment_refs (unreferenced_since)
+          WHERE unreferenced_since IS NOT NULL;
+        CREATE INDEX collab_attachment_entity_refs_attachment_idx
+          ON collab_attachment_entity_refs (attachment_id);
+      `,
+    },
   ],
 };
 
@@ -158,4 +184,35 @@ export function parseOptionalInt(raw: string | undefined): number | null {
   if (raw === undefined) return null;
   const n = Number.parseInt(raw, 10);
   return Number.isFinite(n) ? n : null;
+}
+
+export interface LoadedCollabState {
+  readonly hasPersistedState: boolean;
+  readonly seeded: boolean;
+  readonly schemaVersion: number;
+  readonly generation: number;
+  readonly latestSeq: number;
+  readonly revisionDirty: boolean;
+  readonly snapshotDirty: boolean;
+  readonly compactionDirty: boolean;
+  readonly stateBytes: number;
+  readonly revisionEditors: readonly string[];
+  readonly revisionEditorNames: Readonly<Record<string, string>>;
+  readonly lastEditAt: number | null;
+}
+
+export interface CollabSchemaMigrationResult {
+  readonly migrated: boolean;
+  readonly backfilled: boolean;
+}
+
+export interface CollabRevisionPendingState {
+  readonly dirty: boolean;
+  readonly snapshotDirty: boolean;
+  readonly compactionDirty: boolean;
+  readonly editors: readonly string[];
+  readonly editorNames: Readonly<Record<string, string>>;
+  readonly lastEditAt: number | null;
+  readonly lastEditorAccountId: string | null;
+  readonly lastActivityAt: number | null;
 }

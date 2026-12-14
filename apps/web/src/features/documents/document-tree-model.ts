@@ -79,9 +79,10 @@ export function buildDocumentTree(
 export function documentAncestorIds(
   documents: readonly WorkspaceDocumentListItem[],
   documentId: string,
+  options?: { readonly includeDeleted?: boolean },
 ): string[] {
-  const active = activeDocuments(documents);
-  const byId = new Map(active.map((doc) => [doc.id, doc]));
+  const pool = options?.includeDeleted ? documents : activeDocuments(documents);
+  const byId = new Map(pool.map((doc) => [doc.id, doc]));
   const ancestors: string[] = [];
   const visited = new Set<string>([documentId]);
   let current = byId.get(documentId);
@@ -100,12 +101,13 @@ export function documentAncestorIds(
 export function documentBreadcrumb(
   documents: readonly WorkspaceDocumentListItem[],
   documentId: string,
+  options?: { readonly includeDeleted?: boolean },
 ): WorkspaceDocumentListItem[] {
-  const active = activeDocuments(documents);
-  const byId = new Map(active.map((doc) => [doc.id, doc]));
+  const pool = options?.includeDeleted ? documents : activeDocuments(documents);
+  const byId = new Map(pool.map((doc) => [doc.id, doc]));
   const current = byId.get(documentId);
   if (!current) return [];
-  const trail = documentAncestorIds(active, documentId)
+  const trail = documentAncestorIds(pool, documentId, options)
     .map((id) => byId.get(id))
     .filter((doc): doc is WorkspaceDocumentListItem => doc !== undefined);
   trail.push(current);

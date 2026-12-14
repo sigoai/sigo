@@ -17,6 +17,7 @@ export interface DocumentTreeProps {
   readonly onToggleExpand: (documentId: string) => void;
   readonly onCreateRoot: () => void;
   readonly onAddChild: (parent: WorkspaceDocumentListItem) => void;
+  readonly onDeleteDocument?: ((document: WorkspaceDocumentListItem) => void) | undefined;
   readonly onToggleTrash: () => void;
 }
 
@@ -29,6 +30,7 @@ export function DocumentTree({
   onToggleExpand,
   onCreateRoot,
   onAddChild,
+  onDeleteDocument,
   onToggleTrash,
 }: DocumentTreeProps) {
   return (
@@ -54,6 +56,7 @@ export function DocumentTree({
             onSelect={onSelectDocument}
             onToggleExpand={onToggleExpand}
             onAddChild={onAddChild}
+            onDeleteDocument={onDeleteDocument}
           />
         ))}
       </div>

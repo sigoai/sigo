@@ -1,5 +1,5 @@
 import type { WorkspaceDocumentListItem } from "@sigo/documents/contract";
-import { ChevronRight, FileText, Plus } from "lucide-react";
+import { ChevronRight, FileText, Plus, Trash2 } from "lucide-react";
 import type { CSSProperties, MouseEvent, ReactNode } from "react";
 
 import { cn } from "../../ui/index.ts";
@@ -16,6 +16,7 @@ export interface DocumentTreeRowProps {
   readonly onSelect: (document: WorkspaceDocumentListItem) => void;
   readonly onToggleExpand: (documentId: string) => void;
   readonly onAddChild: (parent: WorkspaceDocumentListItem) => void;
+  readonly onDeleteDocument?: ((document: WorkspaceDocumentListItem) => void) | undefined;
   readonly onContextMenu?:
     | ((event: MouseEvent, document: WorkspaceDocumentListItem) => void)
     | undefined;
@@ -29,6 +30,7 @@ export function DocumentTreeRow({
   onSelect,
   onToggleExpand,
   onAddChild,
+  onDeleteDocument,
   onContextMenu,
   renderTrailingActions,
 }: DocumentTreeRowProps) {
@@ -89,20 +91,38 @@ export function DocumentTreeRow({
       {renderTrailingActions ? (
         renderTrailingActions(document)
       ) : canMutate ? (
-        <button
-          type="button"
-          aria-label={`Add a Document inside ${title}`}
-          onClick={(event) => {
-            event.stopPropagation();
-            onAddChild(document);
-          }}
-          className={cn(
-            "grid size-5 flex-none cursor-pointer place-items-center rounded-inner border-0 bg-transparent p-0 text-fg-muted outline-none hover:bg-fill-regular hover:text-fg focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-line-focus",
-            selected ? "opacity-100" : "opacity-0 group-hover/row:opacity-100",
+        <span className="flex flex-none items-center gap-0.5">
+          {onDeleteDocument && (
+            <button
+              type="button"
+              aria-label={`Delete ${title}`}
+              data-slot="document-tree-delete"
+              onClick={(event) => {
+                event.stopPropagation();
+                onDeleteDocument(document);
+              }}
+              className="pointer-events-none grid h-5 w-0 flex-none cursor-pointer place-items-center overflow-hidden rounded-inner border-0 bg-transparent p-0 text-fg-muted opacity-0 outline-none group-hover/row:pointer-events-auto group-hover/row:w-5 group-hover/row:opacity-100 hover:bg-fill-regular hover:text-danger focus-visible:pointer-events-auto focus-visible:w-5 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-line-focus"
+            >
+              <Trash2 aria-hidden="true" className="size-3" strokeWidth={1.6} />
+            </button>
           )}
-        >
-          <Plus aria-hidden="true" className="size-3" strokeWidth={1.8} />
-        </button>
+          <button
+            type="button"
+            aria-label={`Add a Document inside ${title}`}
+            onClick={(event) => {
+              event.stopPropagation();
+              onAddChild(document);
+            }}
+            className={cn(
+              "grid h-5 flex-none cursor-pointer place-items-center overflow-hidden rounded-inner border-0 bg-transparent p-0 text-fg-muted outline-none hover:bg-fill-regular hover:text-fg focus-visible:pointer-events-auto focus-visible:w-5 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-line-focus",
+              selected
+                ? "w-5 opacity-100"
+                : "pointer-events-none w-0 opacity-0 group-hover/row:pointer-events-auto group-hover/row:w-5 group-hover/row:opacity-100",
+            )}
+          >
+            <Plus aria-hidden="true" className="size-3" strokeWidth={1.8} />
+          </button>
+        </span>
       ) : null}
     </div>
   );

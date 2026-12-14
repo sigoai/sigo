@@ -33,6 +33,7 @@ export interface CollabBodySettledPayload {
   readonly wordCount?: number | undefined;
   readonly lastEditedBy?: string | null | undefined;
   readonly lastEditedAt?: number | null | undefined;
+  readonly attachmentIds?: readonly string[] | undefined;
 }
 
 export interface CollabRoomIdentity {
@@ -63,6 +64,7 @@ export interface CollabConnectionState {
   readonly generation?: number | undefined;
   readonly requestedGeneration?: number | undefined;
   readonly staleGeneration?: boolean | undefined;
+  readonly entityDeleted?: boolean | undefined;
 }
 
 const collabConnectionStateSchema: z.ZodType<CollabConnectionState> = z.object({
@@ -73,6 +75,7 @@ const collabConnectionStateSchema: z.ZodType<CollabConnectionState> = z.object({
   generation: z.number().int().positive().optional(),
   requestedGeneration: z.number().int().positive().optional(),
   staleGeneration: z.boolean().optional(),
+  entityDeleted: z.boolean().optional(),
 });
 
 /** Parses `?generation=<n>` query parameter as a positive integer, or returns undefined if absent/invalid. */

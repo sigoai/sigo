@@ -8,11 +8,13 @@ import {
   WorkspaceStoreKernel,
   type WorkspaceAlarmScheduler,
   type WorkspaceContentModule,
+  type WorkspaceStorePort,
 } from "@sigo/workspaces/server";
 import { z } from "zod";
 
 import type { CollabRoom } from "./collab-room.ts";
 import { createCollabRoomsWorkspaceModule } from "./collab-rooms-module.ts";
+import type { WorkspaceStore } from "./workspace-store.ts";
 
 // Wiring for the per-Workspace `WorkspaceStore` Durable Object (ADR-0059): shared headers, the hibernation-safe
 // socket attachment shape, bindings, alarm scheduler, content-module registry, and kernel construction.
@@ -178,4 +180,20 @@ export function createWorkspaceStoreKernel(input: {
       await ctx.storage.deleteAll();
     },
   });
+}
+
+/** Creates the in-process `WorkspaceStorePort` bridging D1 control-plane commits into each Workspace's DO. */
+export function createWorkspaceStorePort(
+  namespace: DurableObjectNamespace<WorkspaceStore>,
+): WorkspaceStorePort {
+  return {
+    initWorkspace: (snapshot) => namespace.getByName(snapshot.workspaceId).initWorkspace(snapshot),
+    pushRoster: (snapshot) => namespace.getByName(snapshot.workspaceId).pushRoster(snapshot),
+    notifyWorkspaceDeleted: (snapshot) =>
+      namespace.getByName(snapshot.workspaceId).notifyWorkspaceDeleted(snapshot),
+    notifyWorkspaceRestored: (snapshot) =>
+      namespace.getByName(snapshot.workspaceId).notifyWorkspaceRestored(snapshot),
+    notifyWorkspacePurged: (workspaceId) =>
+      namespace.getByName(workspaceId).notifyWorkspacePurged(),
+  };
 }

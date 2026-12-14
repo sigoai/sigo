@@ -4,11 +4,16 @@ import {
   type CollabDocumentSession,
   type CollabSessionError,
 } from "@sigo/collab/client";
-import { COLLAB_TITLE_FRAGMENT_NAME, formatDocumentBodyRoomId } from "@sigo/collab/schema";
+import {
+  COLLAB_TITLE_FRAGMENT_NAME,
+  formatDocumentBodyRoomId,
+  type CollabReadOnlyReason,
+} from "@sigo/collab/schema";
 import { documentsCollectionDescriptor } from "@sigo/documents/client";
 import type { WorkspaceDocumentListItem } from "@sigo/documents/contract";
 import type { WorkspaceMember } from "@sigo/workspaces/contract";
 import type { WorkspaceSyncSession } from "@sigo/workspaces/headless";
+import { Trash2 } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 
 import { pickCollabPresenceColor } from "../tasks/task-attachments.ts";
@@ -21,6 +26,7 @@ import {
   type DocumentPresenceEntry,
   type JoinOrderPresencePalette,
 } from "./document-presence.ts";
+import { resolveDeleterName } from "./document-trash-model.ts";
 import { displayDocumentTitle } from "./document-tree-model.ts";
 
 // Manages the live `CollabDocumentSession` for one open Document, local optimistic title projection
@@ -40,6 +46,9 @@ export interface DocumentEditorProps {
   readonly getToken: () => Promise<string>;
   readonly onSelectDocument: (document: WorkspaceDocumentListItem) => void;
   readonly onActiveRoomChange?: ((roomId: string, active: boolean) => void) | undefined;
+  readonly deleteRootDocument?: WorkspaceDocumentListItem | undefined;
+  readonly canRestoreDeleted?: boolean | undefined;
+  readonly onRestoreDeleted?: ((document: WorkspaceDocumentListItem) => void) | undefined;
   readonly bannerSlot?: ReactNode;
   readonly afterBodySlot?: ReactNode;
 }
@@ -91,6 +100,9 @@ export function DocumentEditor({
   getToken,
   onSelectDocument,
   onActiveRoomChange,
+  deleteRootDocument,
+  canRestoreDeleted,
+  onRestoreDeleted,
   bannerSlot,
   afterBodySlot,
 }: DocumentEditorProps) {
@@ -99,6 +111,9 @@ export function DocumentEditor({
   const [trackedScopeKey, setTrackedScopeKey] = useState(scopeKey);
   const [active, setActive] = useState<ActiveDocSession | null>(null);
   const [sessionReadOnly, setSessionReadOnly] = useState(false);
+  const [sessionReadOnlyReason, setSessionReadOnlyReason] = useState<CollabReadOnlyReason | null>(
+    null,
+  );
   const [sizeLimitWarning, setSizeLimitWarning] = useState<string | null>(null);
   const [remotePresence, setRemotePresence] = useState<readonly DocumentPresenceEntry[]>([]);
   const [generationEpoch, setGenerationEpoch] = useState(0);
@@ -108,6 +123,7 @@ export function DocumentEditor({
     setTrackedScopeKey(scopeKey);
     setActive(null);
     setSessionReadOnly(false);
+    setSessionReadOnlyReason(null);
     setSizeLimitWarning(null);
     setRemotePresence([]);
     setGenerationEpoch(0);
@@ -177,11 +193,14 @@ export function DocumentEditor({
         onError: (error) => {
           if (!cancelled) handleCollabError(error);
         },
-        onReadOnlyChange: (nextReadOnly) => {
-          if (!cancelled) setSessionReadOnly(nextReadOnly);
+        onReadOnlyChange: (nextReadOnly, reason) => {
+          if (!cancelled) {
+            setSessionReadOnly(nextReadOnly);
+            setSessionReadOnlyReason(nextReadOnly ? (reason ?? null) : null);
+          }
         },
-        onGenerationChange: (nextGeneration) => {
-          if (!cancelled) setGenerationEpoch(nextGeneration);
+        onGenerationChange: () => {
+          if (!cancelled) setGenerationEpoch((epoch) => epoch + 1);
         },
       });
       openedSession = nextSession;
@@ -286,7 +305,8 @@ export function DocumentEditor({
     return active.session.subscribeAwareness(refresh);
   }, [active, isOffline, userAccountId]);
 
-  const effectiveReadOnly = readOnly || sessionReadOnly;
+  const isDeleted = document.deletedAt !== null || sessionReadOnlyReason === "deleted";
+  const effectiveReadOnly = readOnly || sessionReadOnly || isDeleted;
   const activeAwarenessUser: CollabAwarenessUser | undefined = effectiveReadOnly
     ? undefined
     : {
@@ -294,6 +314,44 @@ export function DocumentEditor({
         color: userColor,
         ...(userAccountId ? { accountId: userAccountId } : {}),
       };
+
+  const restoreTarget = deleteRootDocument ?? document;
+  const deleterLabel =
+    resolveDeleterName(restoreTarget.deletedBy, restoreTarget.deletedByName, members) ??
+    "a Workspace member";
+  const deletedBannerMessage =
+    deleteRootDocument && deleteRootDocument.id !== document.id
+      ? `This Document was deleted with ${displayDocumentTitle(deleteRootDocument.title)} by ${deleterLabel}. It is read-only until restored.`
+      : `This Document was deleted by ${deleterLabel}. It is read-only until restored.`;
+
+  const deletedBanner = isDeleted ? (
+    <div
+      role="status"
+      data-slot="document-deleted-banner"
+      className="mb-5 flex items-center gap-3 rounded-card bg-status-attention-dim px-3 py-2.5 text-body text-fg ring-1 ring-line-hair ring-inset"
+    >
+      <Trash2 aria-hidden="true" className="size-4 flex-none text-danger" strokeWidth={1.5} />
+      <span className="min-w-0 flex-1 text-label font-medium text-fg">{deletedBannerMessage}</span>
+      {canRestoreDeleted && onRestoreDeleted && (
+        <button
+          type="button"
+          data-slot="document-deleted-banner-restore"
+          onClick={() => onRestoreDeleted(restoreTarget)}
+          className="font-inherit h-7 flex-none cursor-pointer rounded-capsule border-0 bg-fill-regular px-3 text-label font-semibold text-fg outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus"
+        >
+          Restore
+        </button>
+      )}
+    </div>
+  ) : null;
+
+  const combinedBannerSlot =
+    deletedBanner || bannerSlot ? (
+      <>
+        {deletedBanner}
+        {bannerSlot}
+      </>
+    ) : undefined;
 
   function handleLocalTitleEdit(nextTitle: string): void {
     const trimmed = nextTitle.trim().slice(0, 256);
@@ -347,7 +405,7 @@ export function DocumentEditor({
           onSizeLimitWarningChange={setSizeLimitWarning}
           onLocalTitleEdit={handleLocalTitleEdit}
           onLocalBodyEdit={handleLocalBodyEdit}
-          bannerSlot={bannerSlot}
+          bannerSlot={combinedBannerSlot}
           afterBodySlot={afterBodySlot}
         />
       ) : (

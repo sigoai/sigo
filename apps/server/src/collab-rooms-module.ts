@@ -1,6 +1,11 @@
-import { formatCollabRoomObjectName, workspaceAttachmentR2Prefix } from "@sigo/collab/schema";
+import {
+  COLLAB_ATTACHMENT_SWEEP_INTERVAL_MS,
+  formatCollabRoomObjectName,
+  workspaceAttachmentR2Prefix,
+} from "@sigo/collab/schema";
 import {
   COLLAB_REVISIONS_MIGRATIONS,
+  CollabAttachmentRefStore,
   CollabRevisionStore,
   type CollabBlobStoragePort,
 } from "@sigo/collab/server";
@@ -31,11 +36,23 @@ export function createR2CollabBlobStorage(bucket: R2Bucket): CollabBlobStoragePo
   };
 }
 
+export const COLLAB_ATTACHMENT_SWEEP_ALARM_OWNER = "collab:attachment-sweep";
+
 export function createCollabRevisionStore(
   store: SqliteStore,
   cloudStorage?: R2Bucket,
 ): CollabRevisionStore {
   return new CollabRevisionStore(store, {
+    skipMigrations: true,
+    ...(cloudStorage !== undefined && { blobStorage: createR2CollabBlobStorage(cloudStorage) }),
+  });
+}
+
+export function createCollabAttachmentRefStore(
+  store: SqliteStore,
+  cloudStorage?: R2Bucket,
+): CollabAttachmentRefStore {
+  return new CollabAttachmentRefStore(store, {
     skipMigrations: true,
     ...(cloudStorage !== undefined && { blobStorage: createR2CollabBlobStorage(cloudStorage) }),
   });
@@ -79,11 +96,39 @@ export function createCollabRoomsWorkspaceModule(deps: {
           entityId: event.entityId,
           openOnly: true,
         });
+        if (event.entityType === "document") {
+          // Soft-deleted Documents switch open rooms to read-only without closing with `4404`
+          // so immediate undo or restore resumes live editing seamlessly (ADR-0069).
+          await Promise.allSettled(
+            rooms.map((room) =>
+              collabRooms
+                .getByName(formatCollabRoomObjectName(ctx.workspaceId, room.roomId))
+                .setEntityDeleted(true),
+            ),
+          );
+          return;
+        }
         await Promise.allSettled(
           rooms.map((room) =>
             collabRooms
               .getByName(formatCollabRoomObjectName(ctx.workspaceId, room.roomId))
               .closeAllConnections("entity_deleted"),
+          ),
+        );
+      },
+
+      async onEntityRestored(ctx, event) {
+        if (event.entityType !== "document") return;
+        const rooms = ctx.rooms.list({
+          entityType: event.entityType,
+          entityId: event.entityId,
+          openOnly: true,
+        });
+        await Promise.allSettled(
+          rooms.map((room) =>
+            collabRooms
+              .getByName(formatCollabRoomObjectName(ctx.workspaceId, room.roomId))
+              .setEntityDeleted(false),
           ),
         );
       },
@@ -108,6 +153,8 @@ export function createCollabRoomsWorkspaceModule(deps: {
           throw new AggregateError(failures, "Could not purge entity rooms.");
         const revisions = createCollabRevisionStore(ctx.store, cloudStorage);
         await revisions.purgeEntityRevisions(event.entityType, event.entityId);
+        const attachmentRefs = createCollabAttachmentRefStore(ctx.store, cloudStorage);
+        attachmentRefs.clearEntityAttachmentRefs(event.entityType, event.entityId);
       },
 
       async onWorkspaceDeleted(ctx) {
@@ -132,6 +179,8 @@ export function createCollabRoomsWorkspaceModule(deps: {
         );
         const revisions = createCollabRevisionStore(ctx.store, cloudStorage);
         await revisions.purgeAllRevisions();
+        const attachmentRefs = createCollabAttachmentRefStore(ctx.store, cloudStorage);
+        attachmentRefs.purgeAll();
         if (cloudStorage) {
           const prefix = workspaceAttachmentR2Prefix(ctx.workspaceId);
           let cursor: string | undefined;
@@ -148,6 +197,25 @@ export function createCollabRoomsWorkspaceModule(deps: {
           }
         }
       },
+    },
+    async onAlarm(ctx) {
+      const pendingSweep = ctx.store.get(
+        "SELECT 1 FROM ws_alarms WHERE owner = ?",
+        COLLAB_ATTACHMENT_SWEEP_ALARM_OWNER,
+      );
+      if (pendingSweep) return;
+      const attachmentRefs = createCollabAttachmentRefStore(ctx.store, cloudStorage);
+      if (!attachmentRefs.hasRefs()) return;
+      await attachmentRefs.sweepUnreferenced({
+        workspaceId: ctx.workspaceId,
+        now: ctx.now,
+      });
+      if (attachmentRefs.hasRefs()) {
+        await ctx.scheduleAlarm(
+          COLLAB_ATTACHMENT_SWEEP_ALARM_OWNER,
+          ctx.now + COLLAB_ATTACHMENT_SWEEP_INTERVAL_MS,
+        );
+      }
     },
   };
 }

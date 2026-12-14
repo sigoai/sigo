@@ -1,4 +1,5 @@
 import { formatCollabRoomObjectName, type CollabRoomMetricEvent } from "@sigo/collab/schema";
+import { createWorkspaceDocumentsModule } from "@sigo/documents/server";
 import type { NamespaceMigrationSet } from "@sigo/sqlite-store";
 import {
   createProjectsWorkspaceModule,
@@ -219,6 +220,7 @@ export class WorkspaceStore extends BaseServerWorkspaceStore {
   ): readonly WorkspaceContentModule[] {
     return [
       createCollabTestTaskModule(),
+      createWorkspaceDocumentsModule(),
       createProjectsWorkspaceModule(),
       ...(env.COLLAB_ROOM
         ? [

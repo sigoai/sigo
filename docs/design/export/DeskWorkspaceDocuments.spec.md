@@ -25,8 +25,10 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | state=empty / editing, platform=desktop | desktop | partial | 1 |
 | state=empty / editing, platform=web | web | partial | 1 |
-| state=slash / mention / tree-menu / offline / sync-error / save-error / trash / backlinks / comments / history / suggestion / info, platform=desktop | desktop | not-started | 0 |
-| state=slash / mention / tree-menu / offline / sync-error / save-error / trash / backlinks / comments / history / suggestion / info, platform=web | web | not-started | 0 |
+| state=trash, platform=desktop | desktop | implemented | 0 |
+| state=trash, platform=web | web | implemented | 0 |
+| state=slash / mention / tree-menu / offline / sync-error / save-error / backlinks / comments / history / suggestion / info, platform=desktop | desktop | not-started | 0 |
+| state=slash / mention / tree-menu / offline / sync-error / save-error / backlinks / comments / history / suggestion / info, platform=web | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskWorkspaceDocuments` into `docs/design/export/DeskWorkspaceDocuments/`, 2×, not committed):
 
@@ -40,6 +42,10 @@ State screenshots (run `pnpm design:render DeskWorkspaceDocuments` into `docs/de
 | platform=web, state=empty | light | `DeskWorkspaceDocuments/platform-web__state-empty.light.png` |
 | platform=web, state=editing | dark | `DeskWorkspaceDocuments/platform-web__state-editing.dark.png` |
 | platform=web, state=editing | light | `DeskWorkspaceDocuments/platform-web__state-editing.light.png` |
+| platform=desktop, state=trash | dark | `DeskWorkspaceDocuments/platform-desktop__state-trash.dark.png` |
+| platform=desktop, state=trash | light | `DeskWorkspaceDocuments/platform-desktop__state-trash.light.png` |
+| platform=web, state=trash | dark | `DeskWorkspaceDocuments/platform-web__state-trash.dark.png` |
+| platform=web, state=trash | light | `DeskWorkspaceDocuments/platform-web__state-trash.light.png` |
 | platform=desktop, state=slash | dark | `DeskWorkspaceDocuments/platform-desktop__state-slash.dark.png` |
 | platform=desktop, state=slash | light | `DeskWorkspaceDocuments/platform-desktop__state-slash.light.png` |
 | platform=desktop, state=mention | dark | `DeskWorkspaceDocuments/platform-desktop__state-mention.dark.png` |
@@ -52,8 +58,6 @@ State screenshots (run `pnpm design:render DeskWorkspaceDocuments` into `docs/de
 | platform=desktop, state=sync-error | light | `DeskWorkspaceDocuments/platform-desktop__state-sync-error.light.png` |
 | platform=desktop, state=save-error | dark | `DeskWorkspaceDocuments/platform-desktop__state-save-error.dark.png` |
 | platform=desktop, state=save-error | light | `DeskWorkspaceDocuments/platform-desktop__state-save-error.light.png` |
-| platform=desktop, state=trash | dark | `DeskWorkspaceDocuments/platform-desktop__state-trash.dark.png` |
-| platform=desktop, state=trash | light | `DeskWorkspaceDocuments/platform-desktop__state-trash.light.png` |
 | platform=desktop, state=backlinks | dark | `DeskWorkspaceDocuments/platform-desktop__state-backlinks.dark.png` |
 | platform=desktop, state=backlinks | light | `DeskWorkspaceDocuments/platform-desktop__state-backlinks.light.png` |
 | platform=desktop, state=comments | dark | `DeskWorkspaceDocuments/platform-desktop__state-comments.dark.png` |
@@ -76,8 +80,6 @@ State screenshots (run `pnpm design:render DeskWorkspaceDocuments` into `docs/de
 | platform=web, state=sync-error | light | `DeskWorkspaceDocuments/platform-web__state-sync-error.light.png` |
 | platform=web, state=save-error | dark | `DeskWorkspaceDocuments/platform-web__state-save-error.dark.png` |
 | platform=web, state=save-error | light | `DeskWorkspaceDocuments/platform-web__state-save-error.light.png` |
-| platform=web, state=trash | dark | `DeskWorkspaceDocuments/platform-web__state-trash.dark.png` |
-| platform=web, state=trash | light | `DeskWorkspaceDocuments/platform-web__state-trash.light.png` |
 | platform=web, state=backlinks | dark | `DeskWorkspaceDocuments/platform-web__state-backlinks.dark.png` |
 | platform=web, state=backlinks | light | `DeskWorkspaceDocuments/platform-web__state-backlinks.light.png` |
 | platform=web, state=comments | dark | `DeskWorkspaceDocuments/platform-web__state-comments.dark.png` |

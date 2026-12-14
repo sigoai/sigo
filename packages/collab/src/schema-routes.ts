@@ -96,10 +96,34 @@ export function isAllowedCollabAttachmentMimeType(contentType: string): boolean 
 }
 
 const SAFE_ATTACHMENT_ID = /^[A-Za-z0-9_-]{8,128}$/;
+const WORKSPACE_ATTACHMENT_URL_RE =
+  /\/v1\/workspaces\/([^/\s)"'<>]+)\/attachments\/([A-Za-z0-9_-]{8,128})/g;
 
 /** Returns whether an attachment ID is a safe opaque token without path traversal characters. */
 export function isValidWorkspaceAttachmentId(attachmentId: string): boolean {
   return SAFE_ATTACHMENT_ID.test(attachmentId);
+}
+
+/**
+ * Extracts unique Workspace attachment IDs referenced in markdown/text content via
+ * `/v1/workspaces/<workspaceId>/attachments/<attachmentId>` URLs.
+ */
+export function extractWorkspaceAttachmentIds(text: string, workspaceId?: string): string[] {
+  if (!text.includes("/attachments/")) return [];
+  const found = new Set<string>();
+  WORKSPACE_ATTACHMENT_URL_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = WORKSPACE_ATTACHMENT_URL_RE.exec(text)) !== null) {
+    const rawWorkspace = match[1];
+    const attachmentId = match[2];
+    if (!rawWorkspace || !attachmentId || !isValidWorkspaceAttachmentId(attachmentId)) continue;
+    if (workspaceId !== undefined) {
+      const decodedWorkspace = decodeSegment(rawWorkspace);
+      if (decodedWorkspace !== workspaceId) continue;
+    }
+    found.add(attachmentId);
+  }
+  return [...found].sort();
 }
 
 /**

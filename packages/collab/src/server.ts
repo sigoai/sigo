@@ -21,6 +21,9 @@ import {
   readMeta,
   toUint8Array,
   writeMeta,
+  type CollabRevisionPendingState,
+  type CollabSchemaMigrationResult,
+  type LoadedCollabState,
 } from "./server-schema.ts";
 import { checkMergedUpdateSize } from "./server-updates.ts";
 import { COLLAB_TITLE_FRAGMENT_NAME, yDocSeedTitle } from "./title-fragment.ts";
@@ -29,36 +32,11 @@ import { COLLAB_TITLE_FRAGMENT_NAME, yDocSeedTitle } from "./title-fragment.ts";
 // and Description revision persistence for `WorkspaceStore` (inline SQLite + R2 overflow) (ADR-0060).
 // Kept free of `cloudflare:workers` so it runs identically in Node unit tests and Cloudflare Workers.
 
-export interface LoadedCollabState {
-  readonly hasPersistedState: boolean;
-  readonly seeded: boolean;
-  readonly schemaVersion: number;
-  readonly generation: number;
-  readonly latestSeq: number;
-  readonly revisionDirty: boolean;
-  readonly snapshotDirty: boolean;
-  readonly compactionDirty: boolean;
-  readonly stateBytes: number;
-  readonly revisionEditors: readonly string[];
-  readonly revisionEditorNames: Readonly<Record<string, string>>;
-  readonly lastEditAt: number | null;
-}
-
-export interface CollabSchemaMigrationResult {
-  readonly migrated: boolean;
-  readonly backfilled: boolean;
-}
-
-export interface CollabRevisionPendingState {
-  readonly dirty: boolean;
-  readonly snapshotDirty: boolean;
-  readonly compactionDirty: boolean;
-  readonly editors: readonly string[];
-  readonly editorNames: Readonly<Record<string, string>>;
-  readonly lastEditAt: number | null;
-  readonly lastEditorAccountId: string | null;
-  readonly lastActivityAt: number | null;
-}
+export type {
+  CollabRevisionPendingState,
+  CollabSchemaMigrationResult,
+  LoadedCollabState,
+} from "./server-schema.ts";
 
 /**
  * Durable SQLite storage for a single `CollabRoom`:
@@ -450,6 +428,13 @@ export class CollabRoomStorage {
     return log !== undefined;
   }
 }
+
+export {
+  CollabAttachmentRefStore,
+  type CollabAttachmentRefRecord,
+  type CollabAttachmentRefStoreOptions,
+  type CollabAttachmentSweepResult,
+} from "./attachment-ref-store.ts";
 
 export {
   CollabRevisionStore,

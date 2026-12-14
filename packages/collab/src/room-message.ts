@@ -89,7 +89,10 @@ export function handleRoomMessage(
     host.sendWireMessage(connection, {
       type: "error",
       code: "read_only",
-      message: "Guests have read-only access.",
+      message:
+        connState?.entityDeleted === true
+          ? "This Document was deleted."
+          : "Guests have read-only access.",
     });
     return;
   }

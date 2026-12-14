@@ -218,6 +218,7 @@ export interface WorkspaceEntityBodySnapshotInput {
   readonly wordCount?: number | undefined;
   readonly lastEditedBy?: string | null | undefined;
   readonly lastEditedAt?: number | null | undefined;
+  readonly attachmentIds?: readonly string[] | undefined;
 }
 
 export interface WorkspaceEntityBodyAdapter {

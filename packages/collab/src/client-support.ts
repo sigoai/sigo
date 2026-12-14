@@ -4,7 +4,11 @@ import * as Y from "yjs";
 import { z } from "zod";
 
 import type { CollabPersistencePort } from "./client-persistence.ts";
-import { collabWireMessageSchema, type CollabErrorCode } from "./schema.ts";
+import {
+  collabWireMessageSchema,
+  type CollabErrorCode,
+  type CollabReadOnlyReason,
+} from "./schema.ts";
 
 export const MESSAGE_SYNC = 0;
 export const MESSAGE_AWARENESS = 1;
@@ -84,7 +88,9 @@ export interface OpenCollabDocumentOptions {
     | undefined;
   readonly onStatusChange?: ((status: CollabConnectionStatus) => void) | undefined;
   readonly onError?: ((error: CollabSessionError) => void) | undefined;
-  readonly onReadOnlyChange?: ((readOnly: boolean) => void) | undefined;
+  readonly onReadOnlyChange?:
+    | ((readOnly: boolean, reason?: CollabReadOnlyReason) => void)
+    | undefined;
   readonly onGenerationChange?: ((generation: number) => void) | undefined;
   readonly onRevoked?: ((reason: string) => void) | undefined;
 }
@@ -111,6 +117,7 @@ export interface CollabDocumentSession {
   getStatus(): CollabConnectionStatus;
   getGeneration(): number | null;
   isReadOnly(): boolean;
+  getReadOnlyReason(): CollabReadOnlyReason | null;
   subscribe(listener: () => void): () => void;
   subscribeAwareness(listener: () => void): () => void;
   getMarkdown(): string;
@@ -273,11 +280,11 @@ export function applyServerWireMessage(
   rawJson: string,
   handlers: {
     onError?: (error: CollabSessionError) => void;
-    onReadOnlyChange?: (readOnly: boolean) => void;
+    onReadOnlyChange?: (readOnly: boolean, reason?: CollabReadOnlyReason) => void;
     onGeneration?: (generation: number) => void;
     onStaleGeneration?: (generation: number | undefined) => void;
   },
-): boolean | undefined {
+): { readonly readOnly: boolean; readonly reason: CollabReadOnlyReason } | undefined {
   let parsedJson: unknown;
   try {
     parsedJson = JSON.parse(rawJson);
@@ -303,6 +310,10 @@ export function applyServerWireMessage(
     handlers.onGeneration?.(parsed.data.generation);
     return undefined;
   }
-  handlers.onReadOnlyChange?.(parsed.data.readOnly);
-  return parsed.data.readOnly;
+  if (parsed.data.type === "access_changed") {
+    handlers.onReadOnlyChange?.(parsed.data.readOnly, parsed.data.reason);
+    return { readOnly: parsed.data.readOnly, reason: parsed.data.reason };
+  }
+  handlers.onReadOnlyChange?.(parsed.data.readOnly, "role_changed");
+  return { readOnly: parsed.data.readOnly, reason: "role_changed" };
 }

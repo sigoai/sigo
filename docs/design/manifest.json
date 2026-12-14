@@ -6972,7 +6972,33 @@
     {
       "board": "DeskWorkspaceDocuments",
       "state": {
-        "state": "slash|mention|tree-menu|offline|sync-error|save-error|trash|backlinks|comments|history|suggestion|info",
+        "state": "trash",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/documents/document-trash-view.tsx#DocumentTrashView"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "implemented"
+    },
+    {
+      "board": "DeskWorkspaceDocuments",
+      "state": {
+        "state": "trash",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/documents/document-trash-view.tsx#DocumentTrashView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-documents-trash.spec.ts#Document soft delete, live read-only and seamless Undo, Trash permissions, former-parent fallback, and trash design shots",
+      "status": "implemented"
+    },
+    {
+      "board": "DeskWorkspaceDocuments",
+      "state": {
+        "state": "slash|mention|tree-menu|offline|sync-error|save-error|backlinks|comments|history|suggestion|info",
         "platform": "desktop"
       },
       "platform": "desktop",
@@ -6982,7 +7008,7 @@
     {
       "board": "DeskWorkspaceDocuments",
       "state": {
-        "state": "slash|mention|tree-menu|offline|sync-error|save-error|trash|backlinks|comments|history|suggestion|info",
+        "state": "slash|mention|tree-menu|offline|sync-error|save-error|backlinks|comments|history|suggestion|info",
         "platform": "web"
       },
       "platform": "web",

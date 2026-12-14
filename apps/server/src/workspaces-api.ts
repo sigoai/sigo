@@ -87,7 +87,7 @@ export async function handleWorkspacesApi(
     return handleWorkspaceAttachmentApi(
       request,
       attachmentRoute,
-      { db, accounts, cloudStorage },
+      { db, accounts, cloudStorage, workspaceStore },
       cors,
     );
   }

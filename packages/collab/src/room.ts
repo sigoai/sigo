@@ -13,6 +13,7 @@ import {
   closeAllRoomSockets,
   disconnectRoomMemberSockets,
   handleRoomFetch,
+  setRoomEntityDeletedSockets,
   updateRoomMemberRoleSockets,
 } from "./room-connect.ts";
 import { readDocumentEdit, saveDocumentEdit, type DocumentEditHost } from "./room-document-edit.ts";
@@ -205,7 +206,7 @@ export abstract class BaseCollabRoom<
   override isReadOnly(connection: Connection): boolean {
     const state = readConnectionState(connection);
     if (!state) return true;
-    return state.role === "guest";
+    return state.role === "guest" || state.entityDeleted === true;
   }
 
   override handleMessage(connection: Connection, message: WSMessage): void {
@@ -218,7 +219,7 @@ export abstract class BaseCollabRoom<
         sendWireMessage: (conn, wire) => this.sendWireMessage(conn, wire),
         maxStateBytes: () => this.maxStateBytes(),
         now: () => this.now(),
-        scheduleAlarm: (now) => this.scheduleAlarmForPendingWork(now),
+        scheduleAlarm: (now) => this.snapshots.scheduleAlarmForPendingWork(now),
         onSizeLimitExceeded: (actualBytes, maxBytes) => {
           const identity = this.resolveIdentity();
           if (!identity) return;
@@ -253,28 +254,12 @@ export abstract class BaseCollabRoom<
   ): Promise<void> {
     await super.onClose(connection, code, reason, wasClean);
     if (this.purged) return;
-    await this.flushIfRoomEmpty(connection.id);
+    await this.snapshots.flushIfRoomEmpty(connection.id);
   }
 
   override async onAlarm(): Promise<void> {
     if (this.purged) return;
     await this.snapshots.alarm();
-  }
-
-  private scheduleAlarmForPendingWork(now: number): Promise<void> {
-    return this.snapshots.scheduleAlarmForPendingWork(now);
-  }
-
-  private flushMarkdownSnapshotIfDirty(now: number): Promise<void> {
-    return this.snapshots.flushIfDirty(now);
-  }
-
-  private closePendingRevision(now: number): Promise<boolean> {
-    return this.snapshots.closePendingRevision(now);
-  }
-
-  private flushIfRoomEmpty(closingConnectionId?: string): Promise<void> {
-    return this.snapshots.flushIfRoomEmpty(closingConnectionId);
   }
 
   private replaceLiveDocument(flattenedState: Uint8Array, nextGeneration: number): void {
@@ -336,7 +321,7 @@ export abstract class BaseCollabRoom<
     await this.__unsafe_ensureInitialized();
     const closed = disconnectRoomMemberSockets(this.getConnections(), accountId, reason);
     if (closed > 0) {
-      await this.flushIfRoomEmpty();
+      await this.snapshots.flushIfRoomEmpty();
     }
     return closed;
   }
@@ -349,6 +334,20 @@ export abstract class BaseCollabRoom<
     );
   }
 
+  /**
+   * Switches every open socket in this room to read-only on Document soft-delete, or restores
+   * writeability (respecting Guest roles) on restore without closing sockets with `4404` (ADR-0069).
+   */
+  async setEntityDeleted(deleted: boolean): Promise<number> {
+    await this.__unsafe_ensureInitialized();
+    if (deleted) {
+      this.collabStorage.compact(this.document, this.now());
+    }
+    return setRoomEntityDeletedSockets(this.getConnections(), deleted, (conn, msg) =>
+      this.sendWireMessage(conn, msg),
+    );
+  }
+
   /** Closes every open socket in this room while preserving persisted Yjs state (soft-delete). */
   async closeAllConnections(reason: string): Promise<number> {
     await this.__unsafe_ensureInitialized();
@@ -356,8 +355,8 @@ export abstract class BaseCollabRoom<
     if (closed > 0) {
       const now = this.now();
       this.collabStorage.compact(this.document, now);
-      await this.flushMarkdownSnapshotIfDirty(now);
-      await this.closePendingRevision(now);
+      await this.snapshots.flushIfDirty(now);
+      await this.snapshots.closePendingRevision(now);
       await this.ctx.storage.deleteAlarm();
     }
     const identity = this.resolveIdentity();
@@ -397,7 +396,7 @@ export abstract class BaseCollabRoom<
         readRevision: (identity, revisionId) => this.readRevision(identity, revisionId),
         maxStateBytes: () => this.maxStateBytes(),
         now: () => this.now(),
-        flushMarkdownSnapshotIfDirty: (now) => this.flushMarkdownSnapshotIfDirty(now),
+        flushMarkdownSnapshotIfDirty: (now) => this.snapshots.flushIfDirty(now),
         recordRevision: (identity, record) => this.recordRevision(identity, record),
       },
       input,
@@ -429,7 +428,7 @@ export abstract class BaseCollabRoom<
       registerRoomWithWorkspace: (identity) => this.registerRoomWithWorkspace(identity),
       maxStateBytes: () => this.maxStateBytes(),
       now: () => this.now(),
-      scheduleAlarm: (now) => this.scheduleAlarmForPendingWork(now),
+      scheduleAlarm: (now) => this.snapshots.scheduleAlarmForPendingWork(now),
     };
   }
 
