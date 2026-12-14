@@ -5,17 +5,17 @@ import {
   type UpstreamRecord,
 } from "@sigo/terminals/contract";
 
+import type { StreamTransport } from "../../environment/stream-channel-transports.ts";
 import { ChannelMount } from "./channel-mount.ts";
 import type { FromChannel, ToChannel } from "./channel-protocol.ts";
 import type { FirstScreen } from "./first-screen.ts";
 import type { HistoryTiers } from "./history-tiers.ts";
-import type { RecordLink } from "./record-link.ts";
 import type { RedrawWait } from "./redraw-wait.ts";
 import type { WinchResponse } from "./winch-response.ts";
 
 export interface ChannelRoute {
   readonly key: string;
-  link: RecordLink | "requested" | undefined;
+  link: StreamTransport | "requested" | undefined;
   open: boolean;
   readonly outbox: UpstreamRecord[];
   revision: number | undefined;

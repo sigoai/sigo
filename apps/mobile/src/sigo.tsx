@@ -263,6 +263,11 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
       service={service}
       split={layout.split}
       foregroundActive={foreground.active}
+      currentEnvironmentId={
+        topTerminal?.link.reference.environmentId ??
+        topBot?.ref.environmentId ??
+        (top?.kind === "space" ? top.target.environmentId : undefined)
+      }
       spacesActive={spacesActive}
       spacesOpen={spacesOpen}
       networkEpoch={network.reconnectEpoch}

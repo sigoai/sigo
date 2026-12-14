@@ -11,11 +11,9 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { createPortal } from "react-dom";
 
 import { BotChatView } from "../bots/bot-chat-view.tsx";
 import { useCloudUsage } from "../cloud/cloud-api.ts";
-import { DesktopCoreLost } from "../desktop/desktop-core-lost.tsx";
 import { useDesktopEnvironments } from "../desktop/use-desktop.ts";
 import { useHostDaemonPresence } from "../desktop/use-host-daemon-restarts.ts";
 import { useDeviceActions, useNewDevices } from "../devices/use-devices.ts";
@@ -23,7 +21,6 @@ import { remoteRefusal } from "../environment/remote-access.ts";
 import { useEnvironmentActions, useEnvironmentQuery } from "../environment/use-environment.ts";
 import { useLocalCore } from "../environment/use-local-environment.ts";
 import { settingsLink } from "../settings/settings-links.ts";
-import { WorkbenchConnectionBanner } from "./connection-banners.tsx";
 import { resolveConnectionScopes } from "./connection-scopes.ts";
 import { CoreLinkContext, useCoreReconnect, type PaneInterruption } from "./core-link.ts";
 import { useDeskShellElement } from "./desk-shell.tsx";
@@ -36,7 +33,7 @@ import {
   WindowSceneRole,
   type WindowSceneRequest,
 } from "./window-scene.ts";
-import { ComputerNotices } from "./workbench-computer-notices.tsx";
+import { ComputerConnectionNotice, ComputerNotices } from "./workbench-computer-notices.tsx";
 import { useWorkbench } from "./workbench-context.ts";
 import { REFUSALS, type CurrentBot } from "./workbench-frame-route.ts";
 import { WorkbenchArea, WorkbenchLayer } from "./workbench-layout.tsx";
@@ -81,7 +78,13 @@ export function ComputerSlot({
     (slotCloudEnv.state !== "running" || Boolean(cloudUsage.data?.exhausted));
   const environment = useEnvironmentQuery("terminals", !avoidWakeSlot);
   const trusted = environment.data?.kind === "directory" || environment.data?.kind === "devices";
-  const newDevices = useNewDevices(trusted && client.target.via === "relay");
+  useEffect(() => {
+    if ((request || role === "active") && !avoidWakeSlot && client.target.via === "relay")
+      return client.retainRoute?.();
+  }, [request, role, avoidWakeSlot, client]);
+  const newDevices = useNewDevices(
+    trusted && (role !== "hidden" || Boolean(request)) && client.target.via === "relay",
+  );
   const refused = Boolean(environment.data && !trusted);
   const directory = environment.data?.kind === "directory" ? environment.data.directory : undefined;
   const targetCoreId = request?.target?.coreId;
@@ -341,6 +344,7 @@ function ComputerMain({
           <WindowSceneRole value={workbenchPage ? role : "hidden"}>
             <WorkbenchArea
               directory={result.directory}
+              computerActive={local || role !== "hidden" || openingWorkbench}
               selectedSpace={selectedSpace}
               sidebarCollapsed={sidebarCollapsed}
               refreshTerminals={environment.refetch}
@@ -385,41 +389,21 @@ function ComputerMain({
       )}
       {terminalPeek}
       {scratchSheet}
-      {showConnectionNotice &&
-        !botPage &&
-        role === "active" &&
-        (() => {
-          const overlay = (
-            <div className="workbench-core-lost-layer">
-              {notice === "warning" && scopes.localCoreLost ? (
-                <DesktopCoreLost
-                  reconnect={reconnect.snapshot}
-                  retrying={environment.isFetching}
-                  hasFrame={Boolean(existingDirectory)}
-                  lastFrameAt={lostFrameAt}
-                  onRetry={reconnect.retryNow}
-                />
-              ) : (
-                <WorkbenchConnectionBanner
-                  warning={notice === "warning"}
-                  scope={
-                    scopes.transportLost
-                      ? "client_transport"
-                      : anyCoreLost
-                        ? "local_core"
-                        : "pane_stream"
-                  }
-                  retrying={environmentInterrupted && environment.isFetching}
-                  onRetry={() => {
-                    if (environmentInterrupted) reconnect.retryNow();
-                    else for (const pane of interruptedPanes.values()) pane.retry();
-                  }}
-                />
-              )}
-            </div>
-          );
-          return deskShellElement ? createPortal(overlay, deskShellElement) : overlay;
-        })()}
+      {showConnectionNotice && !botPage && role === "active" && (
+        <ComputerConnectionNotice
+          container={deskShellElement}
+          warning={notice === "warning"}
+          localCoreLost={scopes.localCoreLost}
+          transportLost={scopes.transportLost}
+          anyCoreLost={anyCoreLost}
+          environmentInterrupted={environmentInterrupted}
+          retrying={environment.isFetching}
+          hasFrame={Boolean(existingDirectory)}
+          lastFrameAt={lostFrameAt}
+          reconnect={reconnect}
+          interruptedPanes={interruptedPanes}
+        />
+      )}
     </CoreLinkContext>
   );
 }

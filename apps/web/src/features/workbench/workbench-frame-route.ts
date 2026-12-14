@@ -10,6 +10,7 @@ import { layoutReadable } from "./layout-status.ts";
 import { resolveSpaceSelection, type SpaceSelection } from "./space-selection.ts";
 import { useWorkbench } from "./workbench-context.ts";
 import { workbenchLink, workbenchSearchSchema } from "./workbench-links.ts";
+import type { WorkbenchPeekState, WorkbenchStores } from "./workbench-stores.tsx";
 
 // Route-derived state for the workbench frame: refusals, URL Space validation, and the Bot page in the URL.
 
@@ -68,13 +69,34 @@ export function useInvalidSpaceRedirect(
   }, [router, environmentId, requested, invalid]);
 }
 
-export function peekSceneKey(location: {
-  pathname: string;
-  search: unknown;
-  state: { tabId?: unknown };
-}) {
+export function peekSceneKey(
+  location: { pathname: string; search: unknown; state: { tabId?: unknown } },
+  includeTab = true,
+) {
   const { core, space } = workbenchSearchSchema.parse(location.search);
-  return JSON.stringify([location.pathname, core, space, location.state.tabId]);
+  return JSON.stringify([
+    location.pathname,
+    core,
+    space,
+    includeTab ? location.state.tabId : undefined,
+  ]);
+}
+
+export function useReconcileTerminalPeek(
+  chromeStore: WorkbenchStores["chromeStore"],
+  peekState: WorkbenchPeekState,
+  visible: boolean,
+  routedLocation: string,
+): void {
+  useLayoutEffect(() => {
+    if (peekState.target?.kind !== "terminal" || chromeStore.getState().peek !== peekState) return;
+    if (!visible) {
+      chromeStore.setState({ peek: { target: null, restoreFocus: false } });
+    } else if (peekState.location !== routedLocation) {
+      // The initial history entry may record its displayed tab after the Peek opens.
+      chromeStore.setState({ peek: { ...peekState, location: routedLocation } });
+    }
+  }, [chromeStore, peekState, visible, routedLocation]);
 }
 
 export type CurrentBot = ReturnType<typeof useCurrentBot>;

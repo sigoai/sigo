@@ -15,6 +15,7 @@ import { useHostDaemonPresence } from "../desktop/use-host-daemon-restarts.ts";
 import { useDeviceNoticeCount } from "../devices/desktop-devices.tsx";
 import { useNewDevices } from "../devices/use-devices.ts";
 import { computerClient } from "../environment/environment-api.ts";
+import { RelayTimingOverlay } from "../environment/relay-timing-overlay.tsx";
 import { environmentQuery, useEnvironmentQuery } from "../environment/use-environment.ts";
 import {
   isFilePanePinningEnabled,
@@ -53,6 +54,7 @@ import {
   peekSceneKey,
   useCurrentBot,
   useInvalidSpaceRedirect,
+  useReconcileTerminalPeek,
   useSelectedSpace,
 } from "./workbench-frame-route.ts";
 import type { WorkbenchSearch } from "./workbench-links.ts";
@@ -78,6 +80,9 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
   const legacyEntry = useMatch({ from: TERMINAL_ROUTE, shouldThrow: false });
   const router = useRouter();
   const routedPeekLocation = useLocation({ select: peekSceneKey });
+  const peekLocationWithoutTab = useLocation({
+    select: (location) => peekSceneKey(location, false),
+  });
   const currentBot = useCurrentBot();
   const cloudUsage = useCloudUsage();
   const currentCloudEnv = cloudUsage.data?.environments.find(
@@ -88,6 +93,9 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
     currentBot.page &&
     currentCloudEnv !== undefined &&
     (currentCloudEnv.state !== "running" || Boolean(cloudUsage.data?.exhausted));
+  useEffect(() => {
+    if (!avoidWakeFrame && client.target.via === "relay") return client.retainRoute?.();
+  }, [avoidWakeFrame, client]);
   const environment = useEnvironmentQuery("terminals", !avoidWakeFrame);
   const { collapsed: sidebarCollapsed, toggle: toggleSidebar } = useSidebarCollapsed();
   useShortcut("toggle-sidebar", toggleSidebar, { sidebarCollapsed });
@@ -195,7 +203,7 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
   const peekLayout = useQuery(layoutQuery(peekClient, terminalPeek?.coreId ?? "", !!terminalPeek));
   const terminalPeekVisible =
     terminalPeek !== null &&
-    peekState.location === routedPeekLocation &&
+    (peekState.location === routedPeekLocation || peekState.location === peekLocationWithoutTab) &&
     terminalPeek.environmentId === shownEnvironmentId &&
     !currentBot.page &&
     !legacyEntry &&
@@ -279,11 +287,7 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
     );
   }
 
-  useLayoutEffect(() => {
-    if (terminalPeek && !terminalPeekVisible && chromeStore.getState().peek === peekState) {
-      chromeStore.setState({ peek: { target: null, restoreFocus: false } });
-    }
-  }, [terminalPeek, terminalPeekVisible, chromeStore, peekState]);
+  useReconcileTerminalPeek(chromeStore, peekState, terminalPeekVisible, routedPeekLocation);
 
   // Mount another computer before its target scene is presented.
   const openingEnvironment =
@@ -370,6 +374,10 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
           leftAnchor={leftAnchor}
           rightAnchor={rightAnchor}
         >
+          {(import.meta.env.DEV || import.meta.env.VITE_SIGO_TEST_HOOKS === "1") &&
+            computerClient(workbench, shownEnvironmentId).target.via === "relay" && (
+              <RelayTimingOverlay environmentId={shownEnvironmentId} />
+            )}
           <WorkbenchFrameMain
             mounted={mounted}
             workbench={workbench}

@@ -4,7 +4,7 @@ import { shownTitle } from "@sigo/terminals/contract";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { View } from "react-native";
 
-import { refusalMessages } from "./account/computer-screen.tsx";
+import { ComputerUpdateCallout, refusalMessages } from "./account/computer-screen.tsx";
 import type { EnvironmentConnection } from "./environment/connection.ts";
 import { useEnvironmentProjection } from "./environment/environment-projection.ts";
 import { AccessRefused, type AccessRefusal } from "./environment/join.ts";
@@ -145,6 +145,21 @@ export function TerminalScreen({
 
   // An agent terminal with Chat opens in Chat (decision 0034); the title switches views (decision 0095). Without a Chat
   // source (another program, or the agent exited) the terminal view shows.
+  if (projection.state.updateAction) {
+    const subtitle = terminalPlaceSubtitle(place, link.reference.address, link.reference.coreId);
+    return (
+      <View style={styles.screen}>
+        <PageHeaderDeclaration header={terminalPageHeader({ title, subtitle })} />
+        <FormScrollView contentContainerClassName="p-4 gap-3">
+          <ComputerUpdateCallout
+            action={projection.state.updateAction}
+            testID="terminal-update-required"
+          />
+        </FormScrollView>
+      </View>
+    );
+  }
+
   const chatAvailable =
     projection.terminal?.state === "live" &&
     hasChatSource(projection.terminal.program, projection.terminal.chatHook === true);

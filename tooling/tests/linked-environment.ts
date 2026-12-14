@@ -6,6 +6,7 @@ import { createTestAccount, type TestAccount } from "../../apps/server/test/acco
 import type { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { signInAs, startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { cleanUp } from "./core-fixture.ts";
+import type { TestEnvironmentChannel } from "./environment-client.ts";
 import {
   environmentRequest,
   proveGrant,
@@ -34,8 +35,8 @@ export interface LinkedEnvironmentOptions {
   accountName?: string;
   accountEmail?: string;
   github?: ReturnType<typeof fakeGitHub>;
-  /** Serve the old Relay registration contract. */
-  legacyRelay?: boolean;
+  /** Reject candidate Relay registration while keeping the serving connection. */
+  rejectStandbyRegistration?: boolean;
   account?: { site: AccountSite; owner: TestAccount };
 }
 
@@ -56,7 +57,10 @@ export interface LinkedEnvironment {
    */
   signInLocal(page: Page): Promise<string>;
   /** Node-side device: ask Relay for a grant and redeem it inside the tunnel, returning an AccessSession. */
-  trust(device: TestDevice, label?: { name: string; kind: string }): Promise<string>;
+  trust(
+    device: TestDevice,
+    label?: { name: string; kind: string },
+  ): Promise<TestEnvironmentChannel>;
   /**
    * Confirm all unconfirmed new devices on the Environment host (`sigo devices confirm`) and wait for the banner
    * to dismiss on the given pages, so Terminal-focused tests are not interrupted by the notice banner.
@@ -115,7 +119,7 @@ export async function startLinkedEnvironment(
     (await startAccountSite({
       persistRoot: join(root, "service"),
       ...(options.github && { github: options.github }),
-      ...(options.legacyRelay && { legacyRelay: true }),
+      ...(options.rejectStandbyRegistration && { rejectStandbyRegistration: true }),
     }));
   let stopHostDaemon: (() => Promise<void>) | undefined;
   try {
@@ -166,6 +170,7 @@ export async function startLinkedEnvironment(
       environmentId: environment.id,
       pin: environment.publicKey,
       accountToken: await readAccountToken(site, owner),
+      account: { service: site.service.origin, session: owner.sessionToken },
     };
     // Environment workbench URL for this computer: `/computers/<environmentId>?service=...` (ADR-0011).
     const remote = new URL(site.entry);
@@ -241,9 +246,9 @@ export async function startLinkedEnvironment(
         await hostDaemon.stop();
         hostDaemon = runHostDaemon(env);
         await hostDaemon.origin;
-        // Relay's online state may still reflect the previous connection: wait until the tunnel serves a challenge.
+        // Relay's online state may still reflect the previous connection: wait until the Secure channel serves approval status.
         await expect(async () => {
-          const reply = await environmentRequest(target, "/api/challenge", { purpose: "connect" });
+          const reply = await environmentRequest(target, "/api/approval");
           expect(reply.status).toBe(200);
         }).toPass({ timeout: 20_000 });
       },

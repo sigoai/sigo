@@ -1,5 +1,3 @@
-import type { ServerResponse } from "node:http";
-
 import {
   BOT_API_PATHS,
   BOT_CONVERSATION_PROTOCOL_VERSION,
@@ -22,15 +20,17 @@ import {
   updateBotRequestSchema,
   updateBotTaskRequestSchema,
 } from "@sigo/bots/contract";
+import { topicRequestSchema } from "@sigo/relay/contract";
 
 import type { BotRuntimeApiOptions } from "./api-context.ts";
 import { createBotScopeRoute, type BotScopeRoute } from "./bot-route-auth.ts";
+import { streamBotTopic } from "./bot-topic.ts";
 import { handleBotError } from "./bots-api-errors.ts";
 import { streamBotEvents } from "./bots-api-stream.ts";
 import { maybeOpenOnboardingConnectorsCard } from "./connectors-api.ts";
-import { reject, send, writeResponse } from "./http-io.ts";
+import { type ApiResponse, reject, send, writeResponse } from "./http-io.ts";
 
-async function handleList(response: ServerResponse, options: BotRuntimeApiOptions): Promise<void> {
+async function handleList(response: ApiResponse, options: BotRuntimeApiOptions): Promise<void> {
   return send(response, 200, {
     environmentId: options.environmentId,
     revision: options.bots.getRevision(),
@@ -39,7 +39,7 @@ async function handleList(response: ServerResponse, options: BotRuntimeApiOption
 }
 
 async function handleCreate(
-  response: ServerResponse,
+  response: ApiResponse,
   options: BotRuntimeApiOptions,
   body: unknown,
 ): Promise<void> {
@@ -55,7 +55,7 @@ async function handleCreate(
 }
 
 async function handleGet(
-  response: ServerResponse,
+  response: ApiResponse,
   options: BotRuntimeApiOptions,
   body: unknown,
 ): Promise<void> {
@@ -70,7 +70,7 @@ async function handleGet(
 }
 
 async function handleMessage(
-  response: ServerResponse,
+  response: ApiResponse,
   options: BotRuntimeApiOptions,
   body: unknown,
 ): Promise<void> {
@@ -85,7 +85,7 @@ async function handleMessage(
 }
 
 async function handleMarkRead(
-  response: ServerResponse,
+  response: ApiResponse,
   options: BotRuntimeApiOptions,
   body: unknown,
 ): Promise<void> {
@@ -97,7 +97,7 @@ async function handleMarkRead(
 }
 
 async function handleUpdate(
-  response: ServerResponse,
+  response: ApiResponse,
   options: BotRuntimeApiOptions,
   body: unknown,
 ): Promise<void> {
@@ -113,7 +113,7 @@ async function handleUpdate(
 }
 
 async function handleGetDocument(
-  response: ServerResponse,
+  response: ApiResponse,
   options: BotRuntimeApiOptions,
   body: unknown,
 ): Promise<void> {
@@ -125,7 +125,7 @@ async function handleGetDocument(
 }
 
 async function handleSaveDocument(
-  response: ServerResponse,
+  response: ApiResponse,
   options: BotRuntimeApiOptions,
   body: unknown,
 ): Promise<void> {
@@ -141,7 +141,7 @@ async function handleSaveDocument(
 }
 
 async function handleDelete(
-  response: ServerResponse,
+  response: ApiResponse,
   options: BotRuntimeApiOptions,
   body: unknown,
 ): Promise<void> {
@@ -153,7 +153,7 @@ async function handleDelete(
 }
 
 async function handleListTasks(
-  response: ServerResponse,
+  response: ApiResponse,
   options: BotRuntimeApiOptions,
   body: unknown,
 ): Promise<void> {
@@ -168,7 +168,7 @@ async function handleListTasks(
 }
 
 async function handleCreateTask(
-  response: ServerResponse,
+  response: ApiResponse,
   options: BotRuntimeApiOptions,
   body: unknown,
 ): Promise<void> {
@@ -180,7 +180,7 @@ async function handleCreateTask(
 }
 
 async function handleUpdateTask(
-  response: ServerResponse,
+  response: ApiResponse,
   options: BotRuntimeApiOptions,
   body: unknown,
 ): Promise<void> {
@@ -192,7 +192,7 @@ async function handleUpdateTask(
 }
 
 async function handleAnswerDecision(
-  response: ServerResponse,
+  response: ApiResponse,
   options: BotRuntimeApiOptions,
   body: unknown,
   actorLabel: string,
@@ -211,7 +211,7 @@ async function handleAnswerDecision(
 }
 
 async function handleReplyDecision(
-  response: ServerResponse,
+  response: ApiResponse,
   options: BotRuntimeApiOptions,
   body: unknown,
 ): Promise<void> {
@@ -226,7 +226,7 @@ async function handleReplyDecision(
 }
 
 async function handleCorrectDelegated(
-  response: ServerResponse,
+  response: ApiResponse,
   options: BotRuntimeApiOptions,
   body: unknown,
 ): Promise<void> {
@@ -238,7 +238,7 @@ async function handleCorrectDelegated(
 }
 
 async function handleUpdatePolicy(
-  response: ServerResponse,
+  response: ApiResponse,
   options: BotRuntimeApiOptions,
   body: unknown,
 ): Promise<void> {
@@ -249,10 +249,7 @@ async function handleUpdatePolicy(
   return send(response, 200, { bot });
 }
 
-async function handleBotInbox(
-  response: ServerResponse,
-  options: BotRuntimeApiOptions,
-): Promise<void> {
+async function handleBotInbox(response: ApiResponse, options: BotRuntimeApiOptions): Promise<void> {
   return send(response, 200, {
     environmentId: options.environmentId,
     revision: options.bots.getRevision(),
@@ -286,6 +283,14 @@ export const BOT_ROUTES: Readonly<Record<string, BotScopeRoute>> = {
     }
     const conversation = botId ? options.bots.getBot(botId) : undefined;
     if (botId && !conversation) return reject(res, 404, "bot_not_found");
+    if (typeof body === "object" && body !== null && "subscription" in body) {
+      const topic = topicRequestSchema.safeParse(body);
+      if (!topic.success) return reject(res, 400, "invalid_request");
+      return writeResponse(
+        res,
+        streamBotTopic(req, options.bots, botId, access, topic.data.cursor),
+      );
+    }
     return writeResponse(res, streamBotEvents(req, options.bots, botId, conversation, access));
   }),
   [BOT_API_PATHS.markRead]: createBotScopeRoute((_req, res, options, body) =>

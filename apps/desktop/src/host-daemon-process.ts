@@ -6,6 +6,7 @@ import { startHostDaemon } from "@sigo/host-daemon/daemon";
 
 import { ELECTRON_EXEC_ENV, hostMessageSchema } from "./host-daemon-messages.ts";
 import { serveRecordPort } from "./record-port.ts";
+import { secureChannelPort } from "./secure-channel-port.ts";
 
 // Desktop-managed Host daemon: runs inside an Electron utility process, stays online after the
 // window closes, and is asked to stop by the main process when the app quits.
@@ -57,7 +58,12 @@ process.parentPort.on("message", ({ data, ports }) => {
     if (!port) return;
     const { kind, cookie } = message.data;
     if (!hostDaemon) port.close();
-    else if (kind === "files") {
+    else if (kind === "secure-channel") {
+      const carrier = secureChannelPort(port);
+      void hostDaemon
+        .openLocalChannel(cookie, carrier)
+        .catch((error: unknown) => carrier.close(error));
+    } else if (kind === "files") {
       serveRecordPort(port, (transport) => hostDaemon.openLocalFiles(cookie, transport));
     } else if (kind === "conversations") {
       serveRecordPort(port, (transport) => hostDaemon.openLocalConversations(cookie, transport));

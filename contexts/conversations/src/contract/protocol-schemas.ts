@@ -1,3 +1,4 @@
+import { topicCursorSchema } from "@sigo/relay/contract";
 import {
   MAX_TERMINAL_IMAGE_BYTES,
   TERMINAL_IMAGE_CHUNK_BYTES,
@@ -180,12 +181,27 @@ export const conversationConfigFailureSchema: z.ZodEnum<{
 }> = z.enum(["forbidden", "unavailable", "not_open", "failed", "unknown"]);
 export type ConversationConfigFailure = z.infer<typeof conversationConfigFailureSchema>;
 
+const displayModeSchema: z.ZodEnum<{ metadata: "metadata"; text: "text" }> = z.enum([
+  "metadata",
+  "text",
+]);
+const displayResumeSchema: z.ZodObject<{
+  mode: typeof displayModeSchema;
+  cursor: z.ZodOptional<typeof topicCursorSchema>;
+}> = z.object({ mode: displayModeSchema, cursor: topicCursorSchema.optional() });
+const conversationResumeSchema: z.ZodObject<{
+  cursor: z.ZodOptional<typeof topicCursorSchema>;
+  display: z.ZodOptional<typeof displayResumeSchema>;
+}> = z.object({ cursor: topicCursorSchema.optional(), display: displayResumeSchema.optional() });
+export type ConversationResume = z.infer<typeof conversationResumeSchema>;
+
 export const conversationsRequestSchema: z.ZodDiscriminatedUnion<
   [
     z.ZodObject<{
       id: z.ZodNumber;
       op: z.ZodLiteral<"open">;
       reference: typeof terminalReferenceSchema;
+      resume: z.ZodOptional<typeof conversationResumeSchema>;
     }>,
     z.ZodObject<{ id: z.ZodNumber; op: z.ZodLiteral<"close"> }>,
     z.ZodObject<{
@@ -209,7 +225,12 @@ export const conversationsRequestSchema: z.ZodDiscriminatedUnion<
     }>,
   ]
 > = z.discriminatedUnion("op", [
-  z.object({ id: requestIdSchema, op: z.literal("open"), reference: terminalReferenceSchema }),
+  z.object({
+    id: requestIdSchema,
+    op: z.literal("open"),
+    reference: terminalReferenceSchema,
+    resume: conversationResumeSchema.optional(),
+  }),
   /** Stops the subscription that `id` opened. */
   z.object({ id: requestIdSchema, op: z.literal("close") }),
   /** Types `text` into the terminal of the subscription `id` (open, or waiting for its first message); `seq` pairs the reply. */

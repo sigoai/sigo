@@ -3,6 +3,7 @@ import {
   FILES_DIFF_MAX_PAYLOAD_BYTES,
   FILES_IMAGE_MAX_BYTES,
   FILES_RESUME_VERSION,
+  FILES_TOPIC_VERSION,
   FilesFrameError,
   filesDiffHunksSchema,
 } from "../contract.ts";
@@ -55,6 +56,7 @@ export function handleMessage(
   if (header.op === "hello") {
     ctx.ready = true;
     ctx.resumableWatches = header.version >= FILES_RESUME_VERSION;
+    ctx.topicWatches = header.version >= FILES_TOPIC_VERSION;
     ctx.negotiatedMax = Math.max(1, Math.min(ctx.configuredMax, header.maxConcurrentOps));
     ctx.reconnectAttempt = 0;
     setState(ctx, { status: "open", endReason: undefined });
@@ -73,9 +75,14 @@ export function handleMessage(
   if (header.op === "watch.ok" || header.op === "changes.watch.ok") {
     const watch = ctx.watchesByWireId.get(header.id);
     if (!watch || watch.disposed || watch.acknowledged) return;
-    watch.acknowledged = true;
-    if (!header.resume) delete watch.cursor;
-    else if (!header.resume.resumed) watch.cursor = { id: header.resume.id, seq: 0 };
+    const generation = header.resume?.generation ?? header.resume?.id;
+    const through = header.resume?.resumed ? header.resume.through : undefined;
+    if (!generation) delete watch.cursor;
+    else if (!header.resume?.resumed) watch.cursor = { generation, seq: 0 };
+    if (watch.cursor && through !== undefined && through > watch.cursor.seq)
+      watch.catchUpTo = through;
+    else delete watch.catchUpTo;
+    watch.acknowledged = watch.catchUpTo === undefined;
     syncWatchingRoots(ctx);
     if (watch.settled) {
       if (!header.resume?.resumed) watch.onReconnect?.();
@@ -105,6 +112,11 @@ export function handleMessage(
         ...(header.agentWrites !== undefined ? { agentWrites: header.agentWrites } : {}),
       });
       if (watch.cursor) watch.cursor = { ...watch.cursor, seq: header.seq };
+      if (watch.catchUpTo !== undefined && header.seq >= watch.catchUpTo) {
+        delete watch.catchUpTo;
+        watch.acknowledged = true;
+        syncWatchingRoots(ctx);
+      }
     }
     return;
   }
@@ -115,6 +127,11 @@ export function handleMessage(
       if (watch.cursor && header.seq <= watch.cursor.seq) return;
       watch.onSnapshot(header.snapshot);
       if (watch.cursor) watch.cursor = { ...watch.cursor, seq: header.seq };
+      if (watch.catchUpTo !== undefined && header.seq >= watch.catchUpTo) {
+        delete watch.catchUpTo;
+        watch.acknowledged = true;
+        syncWatchingRoots(ctx);
+      }
     }
     return;
   }

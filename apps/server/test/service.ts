@@ -19,7 +19,7 @@ const SERVER = "sigo-server";
 const RELAY = "sigo-relay";
 const RELAY_CONTROL_OUTAGE = "sigo-relay-control-outage";
 
-/** Stands in for `RelayControl` while link disconnects fail; status and mailbox calls still reach the real Relay. */
+/** Injects a fault in a RelayControl link update while forwarding the other operations. */
 const relayControlOutage = {
   name: RELAY_CONTROL_OUTAGE,
   compatibilityDate: "2026-02-01",
@@ -28,11 +28,19 @@ const relayControlOutage = {
     import { WorkerEntrypoint } from "cloudflare:workers";
     export default class RelayControlOutage extends WorkerEntrypoint {
       environmentStatuses(ids) { return this.env.RELAY.environmentStatuses(ids); }
+      publishLink(...args) {
+        if (this.env.PUBLICATION_UNAVAILABLE) throw new Error("Simulated Relay link publication outage");
+        return this.env.RELAY.publishLink(...args);
+      }
       enqueueWebhook(...args) { return this.env.RELAY.enqueueWebhook(...args); }
       listPendingWebhooks(...args) { return this.env.RELAY.listPendingWebhooks(...args); }
       ackWebhook(...args) { return this.env.RELAY.ackWebhook(...args); }
       queuedWebhookCount(...args) { return this.env.RELAY.queuedWebhookCount(...args); }
-      disconnectLink() { throw new Error("Simulated outage of Relay link cleanup"); }
+      fenceLink(...args) { return this.env.RELAY.fenceLink(...args); }
+      disconnectLink(...args) {
+        if (this.env.CLEANUP_UNAVAILABLE) throw new Error("Simulated Relay link cleanup outage");
+        return this.env.RELAY.disconnectLink(...args);
+      }
     }
   `,
   serviceBindings: { RELAY: { name: RELAY, entrypoint: "RelayControl" } },
@@ -48,6 +56,7 @@ export const TEST_CLOUD_ADMIN_SECRET = "sigo-test-cloud-admin-secret-0123456789"
 export interface ServiceFaults {
   /** `RelayControl.disconnectLink` throws while status and mailbox calls keep working. */
   relayCleanupUnavailable?: boolean;
+  relayPublicationUnavailable?: boolean;
   /** The API Worker loses its R2 binding. */
   cloudStorageUnavailable?: boolean;
 }
@@ -63,8 +72,11 @@ export interface ServiceOptions extends ServiceFaults {
   port?: number;
   /** Fixed Relay listen port; browser tests pass it together with `port`. */
   relayPort?: number;
-  /** Exercise a pre-standby Relay deployment while keeping its normal WebSocket endpoints. */
-  legacyRelay?: boolean;
+  /** Reject standby registration while serving the ordinary Relay WebSocket endpoints. */
+  rejectStandbyRegistration?: boolean;
+  restoreRetiredHost?: boolean;
+  /** Close a prepared candidate's socket when it asks the Relay to commit. */
+  rejectStandbyCommit?: boolean;
   /** Intercept all Worker outbound requests, such as GitHub token and user endpoints. */
   outbound?: (request: Request) => Response | Promise<Response>;
   /** Add or override API Worker bindings, e.g. to omit credentials for a sign-in provider. */
@@ -112,6 +124,7 @@ export interface TestService {
     path: string,
     init?: Parameters<Miniflare["dispatchFetch"]>[1],
   ): ReturnType<Miniflare["dispatchFetch"]>;
+  restoreRetiredHost(environmentId: string, generation: string): Promise<void>;
   d1(): ReturnType<Miniflare["getD1Database"]>;
   r2(): ReturnType<Miniflare["getR2Bucket"]>;
   readonly miniflare: Miniflare;
@@ -222,6 +235,7 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
     }),
   };
   function config(faults: ServiceFaults): MiniflareOptions {
+    const relayFault = faults.relayCleanupUnavailable || faults.relayPublicationUnavailable;
     const server = {
       ...builtWorkerOptions("server", SERVER, serverBundle(options)),
       d1Databases,
@@ -234,7 +248,7 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
         ...TEST_PROVIDER_BINDINGS,
         ...options.bindings,
       },
-      ...(faults.relayCleanupUnavailable && {
+      ...(relayFault && {
         serviceBindings: { RELAY_CONTROL: RELAY_CONTROL_OUTAGE },
       }),
       ...outboundOptions,
@@ -242,16 +256,40 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
     const relayBundle = builtWorkerOptions("relay", RELAY);
     const relay = {
       ...relayBundle,
-      ...(options.legacyRelay && {
+      ...((options.rejectStandbyRegistration ||
+        options.rejectStandbyCommit ||
+        options.restoreRetiredHost) && {
         modules: [
           {
             type: "ESModule" as const,
             path: join(relayBundle.modulesRoot, "legacy-entry.js"),
             contents: `
-              import worker from "./index.js";
-              export { EnvironmentRelay, RelayControl } from "./index.js";
+              import worker, { EnvironmentRelay as Relay } from "./index.js";
+              export { RelayControl } from "./index.js";
+              export class EnvironmentRelay extends Relay {
+                constructor(ctx, env) {
+                  super(ctx, env);
+                  this.state = ctx;
+                }
+                restoreRetiredHost(linkGeneration) {
+                  const [client, server] = Object.values(new WebSocketPair());
+                  this.state.acceptWebSocket(server);
+                  server.serializeAttachment({
+                    role: "companion", generation: crypto.randomUUID(), linkGeneration, latencyMs: 0,
+                  });
+                  client.accept();
+                }
+                webSocketMessage(socket, message) {
+                  if (${Boolean(options.rejectStandbyCommit)} && message === "standby-commit") {
+                    socket.close(1011, "Fixture rejected standby commit");
+                    return;
+                  }
+                  return super.webSocketMessage(socket, message);
+                }
+              }
               export default { fetch(request, env, ctx) {
-                if (new URL(request.url).pathname.endsWith("/companion-standby"))
+                const url = new URL(request.url);
+                if (${Boolean(options.rejectStandbyRegistration)} && url.pathname.endsWith("/host") && url.searchParams.has("standby"))
                   return new Response(null, { status: 404 });
                 return worker.fetch(request, env, ctx);
               } };
@@ -273,11 +311,26 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
     };
     return {
       ...sharedOptions,
-      workers: [server, relay, ...(faults.relayCleanupUnavailable ? [relayControlOutage] : [])],
+      workers: [
+        server,
+        relay,
+        ...(relayFault
+          ? [
+              {
+                ...relayControlOutage,
+                bindings: {
+                  CLEANUP_UNAVAILABLE: faults.relayCleanupUnavailable ?? false,
+                  PUBLICATION_UNAVAILABLE: faults.relayPublicationUnavailable ?? false,
+                },
+              },
+            ]
+          : []),
+      ],
     };
   }
   let faults: ServiceFaults = {
     ...(options.relayCleanupUnavailable && { relayCleanupUnavailable: true }),
+    ...(options.relayPublicationUnavailable && { relayPublicationUnavailable: true }),
     ...(options.cloudStorageUnavailable && { cloudStorageUnavailable: true }),
   };
   const lifetime = new AbortController();
@@ -400,6 +453,15 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
       });
       if (response.status !== 200)
         throw new Error(`Failed to set test plan: ${String(response.status)}`);
+    },
+    async restoreRetiredHost(environmentId, generation) {
+      if (!options.restoreRetiredHost)
+        throw new Error("Test Service cannot restore a retired host.");
+      const namespace = await currentWorker().getDurableObjectNamespace("ENVIRONMENT_RELAY", RELAY);
+      const relay = namespace.get(namespace.idFromName(environmentId)) as unknown as {
+        restoreRetiredHost(value: string): Promise<void>;
+      };
+      await relay.restoreRetiredHost(generation);
     },
     d1: () => currentWorker().getD1Database("DB", SERVER),
     r2: () => currentWorker().getR2Bucket("CLOUD_STORAGE", SERVER),

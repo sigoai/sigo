@@ -1,5 +1,6 @@
 import type { ConversationState } from "@sigo/conversations/client";
 import type {
+  ConversationEntry,
   ConversationSendFailure,
   ConversationUnavailableReason,
 } from "@sigo/conversations/contract";
@@ -171,6 +172,7 @@ export type PaneChatAgent = Pick<
 /** Chat view body for a pane: the read-only conversation and any request waiting on the user, or why Chat cannot show one. */
 export function PaneChatBody({
   state,
+  offlineEntries,
   request,
   activity,
   files,
@@ -181,6 +183,7 @@ export function PaneChatBody({
   onRetry,
 }: {
   readonly state: ConversationState;
+  readonly offlineEntries?: readonly ConversationEntry[] | undefined;
   readonly request: ChatRequestState;
   readonly activity?: ChatActivity | undefined;
   readonly files?: PaneChatFiles | undefined;
@@ -205,6 +208,25 @@ export function PaneChatBody({
     free: !activity && !request.request && state.status === "open",
     turn: state.status === "open" ? state.entries.at(-1)?.id : undefined,
   });
+  if (offlineEntries)
+    return (
+      <section
+        className="flex h-full flex-col gap-3 overflow-y-auto p-4"
+        data-slot="chat-offline-snapshot"
+      >
+        <p className="text-sm text-fg-muted" role="status">
+          Showing last known messages. This snapshot is not live.
+        </p>
+        {offlineEntries.map(
+          (entry) =>
+            "text" in entry && (
+              <p key={entry.id} className="text-sm break-words whitespace-pre-wrap">
+                {entry.text}
+              </p>
+            ),
+        )}
+      </section>
+    );
   return (
     <ChatThread
       bare

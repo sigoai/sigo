@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import type { ServerResponse } from "node:http";
 
 import {
   BOT_API_PATHS,
@@ -29,7 +28,7 @@ import { z } from "zod";
 import type { BotRuntimeApiOptions } from "./api-context.ts";
 import type { BotScopeRoute } from "./bot-route-auth.ts";
 import { createBotScopeRoute } from "./bot-route-auth.ts";
-import { reject, send } from "./http-io.ts";
+import { type ApiResponse, reject, send } from "./http-io.ts";
 
 const botMigrationGrantRecordSchema: z.ZodType<BotMigrationGrantRecord> = z.object({
   connectionId: z.string().min(1),
@@ -77,7 +76,7 @@ export interface BotMigrationBundle {
 const MAX_BOT_MIGRATION_BODY_BYTES = 16 * 1024 * 1024;
 
 async function handleGetSnapshotKey(
-  response: ServerResponse,
+  response: ApiResponse,
   options: BotRuntimeApiOptions,
 ): Promise<void> {
   return send(response, 200, {
@@ -88,7 +87,7 @@ async function handleGetSnapshotKey(
 }
 
 async function handlePublishSnapshots(
-  response: ServerResponse,
+  response: ApiResponse,
   options: BotRuntimeApiOptions,
 ): Promise<void> {
   const result = await options.botSnapshots.publishAllNow();
@@ -96,7 +95,7 @@ async function handlePublishSnapshots(
 }
 
 async function handleExportMigration(
-  response: ServerResponse,
+  response: ApiResponse,
   options: BotRuntimeApiOptions,
   body: unknown,
 ): Promise<void> {
@@ -188,7 +187,7 @@ async function handleExportMigration(
 }
 
 async function handleImportMigration(
-  response: ServerResponse,
+  response: ApiResponse,
   options: BotRuntimeApiOptions,
   body: unknown,
 ): Promise<void> {

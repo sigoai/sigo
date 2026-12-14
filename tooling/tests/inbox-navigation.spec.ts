@@ -1,8 +1,9 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
-import { expect, test as base, type Locator, type Page } from "@playwright/test";
+import { expect, test as base, type Locator } from "@playwright/test";
 
+import { installApiProbe } from "./api-probe.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 import { isolatedCore, space, writeSpaces } from "./workbench-route-fixture.ts";
 
@@ -48,28 +49,7 @@ const test = base.extend<{ inbox: InboxScene }>({
   },
 });
 
-function gate() {
-  let resolve!: () => void;
-  const promise = new Promise<void>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-}
-
-/** Lets the real read reach Host daemon and holds browser delivery only after obtaining the response. */
-async function holdLayout(page: Page) {
-  const intercepted = gate();
-  const release = gate();
-  await page.route("**/api/layout", async (route) => {
-    const response = await route.fetch();
-    intercepted.resolve();
-    await release.promise;
-    await route.fulfill({ response });
-  });
-  return { intercepted: intercepted.promise, release: release.resolve };
-}
-
-test("Inbox opens in a browser tab and reuses the existing layout while a poll is held", async ({
+test("Inbox opens in a browser tab and the original tab retains live layout", async ({
   page,
   inbox,
 }) => {
@@ -87,7 +67,7 @@ test("Inbox opens in a browser tab and reuses the existing layout while a poll i
     await other.keyboard.press("w");
     await other.keyboard.press("Enter");
     await page.bringToFront();
-    await expect(page.locator('[data-slot="layout-live"]')).toHaveAttribute("data-live", "false");
+    await expect(page.locator('[data-slot="layout-live"]')).toHaveAttribute("data-live", "true");
     await writeSpaces(inbox.socket, [
       space("source", "更新后的 Source", inbox.shell),
       space("target", "Target", ask),
@@ -103,36 +83,30 @@ test("Inbox opens in a browser tab and reuses the existing layout while a poll i
     await other.close();
   }
   await expect(page.locator('[data-slot="layout-live"]')).toHaveAttribute("data-live", "true");
-  const reading = await holdLayout(page);
-  try {
-    await reading.intercepted;
-    await entry.click();
-    await expect(page).toHaveURL(/space=target/);
-    await expect(
-      page.getByRole("region", { name: "route-ask terminal" }).locator("textarea"),
-    ).toBeFocused();
-    await page.keyboard.press("b");
-    await page.keyboard.press("Enter");
-    await expect(entry).toHaveAttribute("data-group", "attention");
-  } finally {
-    reading.release();
-    await page.unrouteAll({ behavior: "wait" });
-  }
+  await entry.click();
+  await expect(page).toHaveURL(/space=target/);
+  await expect(
+    page.getByRole("region", { name: "route-ask terminal" }).locator("textarea"),
+  ).toBeFocused();
+  await page.keyboard.press("b");
+  await page.keyboard.press("Enter");
+  await expect(entry).toHaveAttribute("data-group", "attention");
 });
 
-for (const first of ["首读", "推送"] as const) {
-  test(`Inbox 首次布局尚未返回时立即反馈，${first}先到就交接`, async ({ page, inbox }) => {
+for (const first of ["initial read", "topic publication"] as const) {
+  test(`Inbox shows immediate feedback while the ${first} supplies the first layout`, async ({
+    page,
+    inbox,
+  }) => {
     const { entry, href } = inbox;
-    const reading = await holdLayout(page);
-    const watch = gate();
-    await page.route("**/api/layout/watch", async (route) => {
-      await watch.promise;
-      await route.continue();
+    const probe = await installApiProbe(page, {
+      initialHold: { path: "/api/layout" },
+      initialTopicHold: "/api/layout/watch",
     });
     try {
       await page.goto(href);
       await expect(entry).toBeVisible();
-      await reading.intercepted;
+      await expect.poll(probe.held).toBeGreaterThan(0);
       const opening = page.getByRole("status").filter({ hasText: "Opening" });
       await expect(opening).toHaveCount(0);
       const firstFrame = entry.evaluate(
@@ -160,49 +134,51 @@ for (const first of ["首读", "推送"] as const) {
       await expect(opening).toBeVisible();
       await expect(entry).toBeVisible();
       expect(page.url()).toBe(href);
-      if (first === "首读") reading.release();
-      else watch.resolve();
+      if (first === "initial read") await probe.release();
+      else await probe.releaseTopicOpens();
       await expect(page).toHaveURL(/space=target/);
       await expect(
         page.getByRole("region", { name: "route-ask terminal" }).locator("textarea"),
       ).toBeFocused();
     } finally {
-      reading.release();
-      watch.resolve();
-      await page.unrouteAll({ behavior: "wait" });
+      await probe.release();
+      await probe.releaseTopicOpens();
     }
   });
 }
 
 // ADR-0028: local terminals stay mounted, so opening a local target from Inbox renders in-place on the same frame
 // with no "cold target" waiting window (legacy full handoff was removed). What we guard here happens afterward: if an
-// external client moves or removes the target terminal, a delayed old poll cannot resurrect the stale layout (target Space).
-test.describe("就地呈现后布局在外部改变", () => {
-  for (const change of ["移动", "移除"] as const) {
-    test(`Inbox 打开后外部${change}终端，迟到的轮询不覆盖新布局`, async ({ page, inbox }) => {
+// external client moves or removes the target terminal, an older publication cannot resurrect the target Space.
+test.describe("External layout changes after opening an Inbox entry", () => {
+  for (const change of ["move", "remove"] as const) {
+    test(`A late publication cannot undo an external terminal ${change}`, async ({
+      page,
+      inbox,
+    }) => {
       const { ask, shell, socket, entry } = inbox;
+      const probe = await installApiProbe(page, { observeTopicStates: true });
+      await page.reload();
+      await expect(page.locator('[data-slot="layout-live"]')).toHaveAttribute("data-live", "true");
       await entry.click();
       await expect(page).toHaveURL(/space=target/);
       await expect(
         page.getByRole("region", { name: "route-ask terminal" }).locator("textarea"),
       ).toBeFocused();
-      const layout = await holdLayout(page);
+      await probe.holdTopicState("/api/layout/watch");
       try {
-        // Held layout was fetched before the external change: it is stale by the time it is released.
-        await layout.intercepted;
+        // Deliver a newer publication after holding a layout that still includes the target.
         const source = space("source", "Source", shell);
-        const spaces = change === "移动" ? [source, space("moved", "Moved", ask)] : [source];
+        await writeSpaces(socket, [source, space("target", "Pending target", ask)]);
+        await expect.poll(probe.heldTopicStates).toBe(1);
+        const spaces = change === "move" ? [source, space("moved", "Moved", ask)] : [source];
         await writeSpaces(socket, spaces);
         await expect(page.locator('[data-space-id="target"]')).toHaveCount(0, { timeout: 10_000 });
-        const stale = page.waitForResponse(
-          (reply) => new URL(reply.url()).pathname === "/api/layout",
-        );
-        layout.release();
-        await stale;
+        await probe.releaseTopicStates();
         await page.waitForTimeout(500);
         await expect(page.locator('[data-space-id="target"]')).toHaveCount(0);
         await expect(page).not.toHaveURL(/space=target/);
-        if (change === "移动") {
+        if (change === "move") {
           await expect(page.locator('[data-space-id="moved"]')).toHaveCount(1);
           await entry.click();
           await expect(page).toHaveURL(/space=moved/);
@@ -218,8 +194,7 @@ test.describe("就地呈现后布局在外部改变", () => {
           await expect(page).not.toHaveURL(/space=target/);
         }
       } finally {
-        layout.release();
-        await page.unrouteAll({ behavior: "wait" });
+        await probe.releaseTopicStates();
       }
     });
   }

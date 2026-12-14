@@ -26,6 +26,7 @@ export interface WorkbenchPaneProps {
   repository: RepositoryProjection | undefined;
   focused: boolean;
   visible: boolean;
+  computerActive: boolean;
   presented: boolean;
   expanded: boolean;
   zoomDisabled: boolean;

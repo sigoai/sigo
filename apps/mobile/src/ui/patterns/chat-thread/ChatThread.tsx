@@ -53,6 +53,7 @@ export interface ChatThreadProps {
   readonly request?: ChatRequest | undefined;
   /** Send the composer text (trimmed, non-empty); resolves false when it did not go out, and the text comes back. */
   readonly onSend: (text: string) => Promise<boolean>;
+  readonly offlineSnapshot?: boolean | undefined;
   /** Key or option pressed on the request card. */
   readonly onKey: (key: string) => void;
   /** "Open in terminal" and "Handle in terminal": switch to the terminal view. */
@@ -124,6 +125,7 @@ export function ChatThread({
   onRetry,
   request,
   onSend,
+  offlineSnapshot = false,
   onKey,
   onTerminal,
   onInbox,
@@ -297,7 +299,8 @@ export function ChatThread({
     scroll.current?.scrollToEnd({ animated: true });
   }
 
-  const showComposer = status === "open" || status === "loading" || status === "notStarted";
+  const showComposer =
+    !offlineSnapshot && (status === "open" || status === "loading" || status === "notStarted");
   const listShown = status === "open";
   const jumpShown = listShown && landed && !following && entries.length > 0;
   // A list with nothing to land on (or a slow inset) shows anyway after a moment.

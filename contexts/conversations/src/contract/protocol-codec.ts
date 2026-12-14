@@ -2,8 +2,8 @@ import { z } from "zod";
 
 import { conversationsResponseSchema, type ConversationsResponse } from "./protocol-responses.ts";
 import {
-  conversationsRequestSchema,
   MAX_CONVERSATIONS_MESSAGE_BYTES,
+  conversationsRequestSchema,
   requestIdSchema,
   type ConversationsRequest,
 } from "./protocol-schemas.ts";

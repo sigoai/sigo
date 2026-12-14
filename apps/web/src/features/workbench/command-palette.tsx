@@ -47,6 +47,7 @@ import { canRunShortcut, useShortcutHint } from "./shortcuts.ts";
 import { useWorkbenchCommands, type PresentedAction } from "./use-action-presentation.ts";
 import { useNow } from "./use-now.ts";
 import { usePaletteClose } from "./use-palette-close.ts";
+import { usePaletteComputerPrewarm } from "./use-palette-computer-prewarm.ts";
 import { usePaletteNewSpace } from "./use-palette-new-space.ts";
 import { usePaletteSearch } from "./use-palette-search.ts";
 import { NO_SELECTION, usePaletteSelection } from "./use-palette-selection.ts";
@@ -198,6 +199,7 @@ export function CommandPalette({
         : (results[0]?.id ?? ""),
   });
   const { selected, selectedResult } = selection;
+  const prewarmOnPointer = usePaletteComputerPrewarm(open, selectedResult, computers, workbench);
   const { platform } = commands.context;
   // One alternate-open check feeds the footer hint, the action panel, and Cmd+Enter.
   const alternate =
@@ -386,6 +388,7 @@ export function CommandPalette({
                 switchHint={quickSwitch.switching ? spacesHint : undefined}
                 bot={sources.bot}
                 onChoose={choose}
+                onPointerIntent={prewarmOnPointer}
               />
             </CommandList>
             <PaletteFooter

@@ -96,6 +96,7 @@ export function WorkbenchLayoutView({
     stage,
     runtimeScope,
     pageVisible,
+    computerActive,
     panels,
     remoteMounts,
   } = scene;
@@ -305,7 +306,10 @@ export function WorkbenchLayoutView({
                     stage={stage}
                     layoutVersion={layout.data?.version}
                     visible={visible}
-                    live={visible && pageVisible && !coreLink.lost && !machineOffline}
+                    computerActive={computerActive}
+                    live={
+                      computerActive && visible && pageVisible && !coreLink.lost && !machineOffline
+                    }
                     focused={visible ? focused : undefined}
                     expanded={panelExpanded}
                     canZoom={visible && canZoom}

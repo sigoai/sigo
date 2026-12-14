@@ -31,6 +31,7 @@
     "types:check": "tsc --noEmit"
   },
   "dependencies": {
+    "@sigo/relay": "workspace:*",
     "@sigo/state": "workspace:*",
     "@sigo/terminals": "workspace:*",
     "zod": "^4.6.7"

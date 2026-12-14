@@ -20,7 +20,9 @@ export interface FilesChannelTransport {
 
 export interface FilesChannelSessionOptions {
   readonly reader: FilesReader;
-  readonly replay?: { streams: FilesReplayStreams; scope: string } | undefined;
+  readonly replay?:
+    | { streams: FilesReplayStreams; scope: string; retainOnInterruption?: () => boolean }
+    | undefined;
   readonly watcher?: FilesWatcher | undefined;
   readonly changesTracker?: FilesChangesTracker | undefined;
   readonly remotePoller?: RemoteFilesPoller | undefined;

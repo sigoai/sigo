@@ -24,7 +24,10 @@ import {
 } from "../workbench/focused-root.ts";
 import { useFocusedTerminal } from "../workbench/focused-terminal.ts";
 import { useShortcutHint } from "../workbench/shortcuts.ts";
-import { getTerminalPaneTarget } from "../workbench/terminal-pane-targets.ts";
+import {
+  getTerminalPaneTarget,
+  type TerminalPaneTargetHandle,
+} from "../workbench/terminal-pane-targets.ts";
 import type { TerminalControlSnapshot } from "../workbench/terminal-session-types.ts";
 import { useWorkbench } from "../workbench/workbench-context.ts";
 import { useWorkbenchStores } from "../workbench/workbench-stores.tsx";
@@ -36,6 +39,7 @@ import { endFilesRailDrag, startFilesRailDrag } from "./files-drag.ts";
 import { useFilesOfflineCoordination } from "./files-offline-state.ts";
 import { useFilesRailActions } from "./files-rail-actions.ts";
 import {
+  FilesRailChangesSummary,
   FilesRailContextMenu,
   FilesRailFilter,
   FilesRailHeader,
@@ -97,6 +101,7 @@ export function FilesRail({
   const [searchRefreshVersion, setSearchRefreshVersion] = useState(0);
   const [contextMenu, setContextMenu] = useState<
     | (FilesTreeContextMenuRequest & {
+        readonly terminal?: TerminalPaneTargetHandle | undefined;
         readonly controlSnapshot?: TerminalControlSnapshot | undefined;
       })
     | null
@@ -127,7 +132,7 @@ export function FilesRail({
   const envClient = computerClient(workbench, targetEnvId);
   const targetEnvironmentKey = environmentKey(envClient.target);
   const isRemoteComputer = envClient.target.via === "relay";
-  const channelClient = open ? getFilesChannelClient(envClient, desktopBridge) : undefined;
+  const channelClient = open ? getFilesChannelClient(envClient) : undefined;
 
   const { isOffline, refreshToken, savedAt, nowMs, offlineBlockedFile, reportOfflineBlockedFile } =
     useFilesOfflineCoordination({
@@ -228,9 +233,6 @@ export function FilesRail({
         address: focusedTerminal.address,
       }
     : undefined;
-  const targetTerminalHandle = getTerminalPaneTarget(stores, targetReference);
-  const targetTerminalName =
-    focusedTerminal?.title ?? targetTerminalHandle?.title ?? focusedTerminal?.address;
   const activeRootPath = snapshot.activeRoot?.rootPath;
   const isLocalThisComputer =
     Boolean(desktopBridge?.files) && !isRemoteComputer && !snapshot.activeRoot?.isRemoteMachine;
@@ -249,7 +251,6 @@ export function FilesRail({
       activeRootPath,
       desktopBridge,
       stores,
-      targetReference,
     });
 
   if (!open && !keepMounted) return null;
@@ -277,13 +278,6 @@ export function FilesRail({
     }
   }
 
-  const rootName = snapshot.activeRoot?.name ?? (snapshot.rootLoading ? "Loading…" : "No folder");
-  const detailParts: string[] = [];
-  if (snapshot.activeRoot?.branch) detailParts.push(snapshot.activeRoot.branch);
-  if (snapshot.isRemoteComputer && snapshot.computerName) {
-    detailParts.push(snapshot.computerName);
-  }
-  const rootDetail = detailParts.join(" · ");
   const showInlineClose = Boolean(onClose) && !keepMounted;
 
   return (
@@ -302,8 +296,6 @@ export function FilesRail({
         onClose={onClose}
         onOpenFilter={openFilterAndFocus}
         onCloseFilter={closeFilterAndFocusTree}
-        rootName={rootName}
-        rootDetail={rootDetail}
       />
 
       <FilesRailFilter
@@ -346,9 +338,11 @@ export function FilesRail({
             onClosePeek?.();
           }}
           onContextMenuEntry={(request) => {
+            const terminal = getTerminalPaneTarget(stores, targetReference);
             setContextMenu({
               ...request,
-              controlSnapshot: targetTerminalHandle?.getControlSnapshot(),
+              terminal,
+              controlSnapshot: terminal?.getControlSnapshot(),
             });
           }}
           onCopyPathShortcut={(filePath) => {
@@ -388,6 +382,8 @@ export function FilesRail({
         />
       )}
 
+      <FilesRailChangesSummary snapshot={snapshot} />
+
       {contextMenu && (
         <FilesRailContextMenu
           name={contextMenu.entry.name}
@@ -401,14 +397,18 @@ export function FilesRail({
               isLocalThisComputer &&
               Boolean(joinRootAndRelativePath(activeRootPath, contextMenu.entry.path)),
             canOpenAsPane: Boolean(onOpenAsPane),
-            targetTerminalName,
-            canInsertPath: Boolean(targetTerminalHandle),
+            targetTerminalName: contextMenu.terminal?.title,
+            canInsertPath: Boolean(contextMenu.terminal),
           })}
           handlers={{
             onPeek: () => activateFile(contextMenu.entry.path),
             onOpenAsPane: onOpenAsPane ? () => openFileAsPane(contextMenu.entry.path) : undefined,
             onInsertPath: () =>
-              void insertPathIntoTarget(contextMenu.entry.path, contextMenu.controlSnapshot),
+              void insertPathIntoTarget(
+                contextMenu.entry.path,
+                contextMenu.terminal,
+                contextMenu.controlSnapshot,
+              ),
             onCopyPath: () => {
               const absPath =
                 joinRootAndRelativePath(activeRootPath, contextMenu.entry.path) ??

@@ -61,6 +61,7 @@ export const WorkbenchPane = memo(function WorkbenchPane({
   repository,
   focused,
   visible,
+  computerActive,
   presented,
   expanded,
   zoomDisabled,
@@ -105,7 +106,7 @@ export const WorkbenchPane = memo(function WorkbenchPane({
   const chat = usePaneChat(
     client,
     reference,
-    live,
+    live && computerActive,
     reported?.agent,
     entry?.chatHook === true,
     `${viewportKey}:view`,
@@ -255,6 +256,7 @@ export const WorkbenchPane = memo(function WorkbenchPane({
           chat={
             <PaneChatBody
               state={chat.conversation}
+              offlineEntries={chat.offlineEntries}
               request={chatRequest}
               activity={chatActivity}
               files={{
@@ -262,17 +264,14 @@ export const WorkbenchPane = memo(function WorkbenchPane({
                 // The Files client is fetched on the first search, not on every render of the pane.
                 search: (query, signal) =>
                   chatFileSearch(
-                    getFilesChannelClient(client, desktopBridge),
+                    getFilesChannelClient(client),
                     reference,
                     reported?.cwd ?? undefined,
                   )(query, signal),
                 images: {
                   computer: `${reference.environmentId}\0${reference.coreId}`,
                   read: (path, signal) =>
-                    chatImageRead(getFilesChannelClient(client, desktopBridge), reference)(
-                      path,
-                      signal,
-                    ),
+                    chatImageRead(getFilesChannelClient(client), reference)(path, signal),
                 },
               }}
               agent={chat}

@@ -4,7 +4,7 @@ import { z } from "zod";
 
 import { readAccountBearerToken } from "../account/account-api.ts";
 import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
-import { type EnvironmentClient, workbenchProof } from "../environment/environment-api.ts";
+import { type EnvironmentClient } from "../environment/environment-api.ts";
 import {
   canUseWebLease,
   getWebAccessLease,
@@ -73,18 +73,16 @@ export function resolveCloudClientOptions(
 export function createBotTransport(client: EnvironmentClient): BotApiTransport {
   return {
     async postJson(path, body, signal) {
-      const { proof, lease } = await workbenchProof(client, "bots", signal, { join: true });
-      return lease.api
+      return client.api
         .post(path, {
-          json: { ...proof, ...body },
+          json: body,
           ...(signal && { signal }),
         })
         .json();
     },
     async openStream(path, body, signal) {
-      const { proof, lease } = await workbenchProof(client, "bots", signal, { join: true });
-      return lease.api.post(path, {
-        json: { ...proof, ...body },
+      return client.api.post(path, {
+        json: body,
         ...(signal && { signal }),
         timeout: false,
       });

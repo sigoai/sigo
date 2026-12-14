@@ -278,6 +278,7 @@ export interface ActiveWatch {
   readonly onSnapshot?: ((snapshot: FilesChangesSnapshot) => void) | undefined;
   acknowledged: boolean;
   cursor?: FilesWatchCursor;
+  catchUpTo?: number;
   readonly onReconnect?: (() => void) | undefined;
   sentOnWire: boolean;
   settled: boolean;
@@ -302,6 +303,7 @@ export interface FilesChannelClientContext {
   transport: FilesClientTransport | undefined;
   ready: boolean;
   resumableWatches: boolean;
+  topicWatches: boolean;
   disposed: boolean;
   reconnectAttempt: number;
   reconnectTimer: ReturnType<typeof setTimeout> | undefined;

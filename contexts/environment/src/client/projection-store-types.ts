@@ -40,6 +40,7 @@ export interface EnvironmentProjectionStoreState {
   readonly nextRetryAt: number | null;
   readonly recoveries: number;
   readonly renewing: boolean;
+  readonly offlineSnapshotAt?: number;
 }
 
 export const INITIAL_ENVIRONMENT_PROJECTION: EnvironmentProjectionStoreState = {
@@ -81,7 +82,13 @@ export interface ProjectionTransport {
     signal: AbortSignal,
   ): AsyncIterable<EnvironmentStreamEvent> | Promise<AsyncIterable<EnvironmentStreamEvent>>;
   classify?(error: unknown): ProjectionFailure | Promise<ProjectionFailure>;
-  pollApproval?(signal: AbortSignal): Promise<ApprovalStatus | undefined>;
+  loadSnapshot?(
+    signal: AbortSignal,
+  ): Promise<{ event: EnvironmentStreamEvent; savedAt: number } | undefined>;
+  pollApproval?(
+    signal: AbortSignal,
+    approval: EnvironmentApproval,
+  ): Promise<ApprovalStatus | undefined>;
   probeAccess?(signal: AbortSignal): Promise<void>;
   onRefused?(reason: EnvironmentRefusal): void;
 }

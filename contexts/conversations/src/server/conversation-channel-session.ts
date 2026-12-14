@@ -13,7 +13,7 @@ import {
   decodeConversationsRequest,
   decodeUnknownConversationsRequest,
   type ConversationConfigOption,
-  type ConversationEntry,
+  type ConversationResume,
   type ConversationsEndReason,
   type ConversationsResponse,
   type ConversationUnavailableReason,
@@ -31,22 +31,22 @@ import { resolveClaudeConversation } from "./claude-session.ts";
 import { claudeSuggestion } from "./claude-suggestion.ts";
 import { codexControls, startCodexFeed } from "./codex-feed.ts";
 import { codexReportPath, resolveCodexConversation } from "./codex-session.ts";
-import { NOT_STARTED_REASONS, startToken } from "./conversation-channel-session-facts.ts";
-import type {
-  ConversationChannelSession,
-  ConversationChannelSessionOptions,
-  ConversationTerminalFacts,
-  FeedCallbacks,
-  Opening,
+import { startConversationFeed } from "./conversation-channel-opening.ts";
+import {
+  NOT_STARTED_REASONS,
+  startToken,
+  type ConversationTerminalFacts,
+  type Opening,
+  type FeedCallbacks,
+  type ConversationChannelSessionOptions,
+  type ConversationChannelSession,
 } from "./conversation-channel-session-types.ts";
-import { chunkWithinBudget } from "./frame-budget.ts";
 import { ChatImageUploads } from "./image-uploads.ts";
-
 export type {
-  ConversationChannelSession,
-  ConversationChannelSessionOptions,
-  ConversationChannelTransport,
   ConversationTerminalFacts,
+  ConversationChannelTransport,
+  ConversationChannelSessionOptions,
+  ConversationChannelSession,
 } from "./conversation-channel-session-types.ts";
 
 export function createConversationChannelSession(
@@ -93,9 +93,13 @@ export function createConversationChannelSession(
     images.drop(id);
   };
 
-  async function open(id: number, reference: TerminalReference): Promise<void> {
+  async function open(
+    id: number,
+    reference: TerminalReference,
+    resume?: ConversationResume,
+  ): Promise<void> {
     try {
-      await openConversation(id, reference);
+      await openConversation(id, reference, resume);
     } finally {
       // Whatever the outcome, `opening` only tracks opens in flight; open conversations live in `feeds`.
       opening.delete(id);
@@ -103,7 +107,11 @@ export function createConversationChannelSession(
     }
   }
 
-  async function openConversation(id: number, reference: TerminalReference): Promise<void> {
+  async function openConversation(
+    id: number,
+    reference: TerminalReference,
+    resume?: ConversationResume,
+  ): Promise<void> {
     /** What the subscription was last told while it waits: not started, or signed out. */
     let told: "not_started" | "agent_signed_out" | undefined;
     for (;;) {
@@ -119,7 +127,7 @@ export function createConversationChannelSession(
       if (lifetime.signal.aborted || !opening.has(id)) return;
       if (resolved.ok) {
         opening.set(id, undefined);
-        return startConversation(id, resolved.start);
+        return startConversation(id, resolved.start, resume);
       }
       const signedOut = resolved.reason === "agent_signed_out";
       if (!NOT_STARTED_REASONS.has(resolved.reason) && !signedOut)
@@ -231,56 +239,27 @@ export function createConversationChannelSession(
     return { reason: "unsupported_agent" };
   }
 
-  async function startConversation(
+  function startConversation(
     id: number,
     start: (feed: FeedCallbacks) => Promise<ConversationFeed>,
+    resume?: ConversationResume,
   ): Promise<void> {
-    let unreadable = false;
-    const reference = references.get(id);
-    // The transcript is already live while the feed reads its initial settings.
-    const early: ConversationEntry[][] = [];
-    const feed = await start({
-      type: (text) =>
-        (reference && options.send?.(reference, text, lifetime.signal)) ??
-        Promise.resolve("forbidden"),
-      latestCount,
-      pollMs: notStartedPollMs,
-      onEntries: (entries) => {
-        for (const chunk of chunkWithinBudget(entries)) {
-          if (feeds.has(id)) send({ id, op: "entries", entries: chunk });
-          else if (opening.has(id)) early.push(chunk);
-        }
+    return startConversationFeed(
+      {
+        options,
+        references,
+        lifetime,
+        feeds,
+        opening,
+        latestCount,
+        notStartedPollMs,
+        send,
+        stopFeed,
       },
-      onConfig: (options) => {
-        if (feeds.has(id)) send({ id, op: "config", options: [...options] });
-      },
-      onUnreadable: () => {
-        unreadable = true;
-        if (!feeds.has(id)) return;
-        stopFeed(id);
-        send({ id, op: "unavailable", reason: "unreadable_transcript" });
-      },
-    });
-    if (lifetime.signal.aborted || !opening.has(id)) return feed.stop();
-    if (feed.unreadable || unreadable) {
-      feed.stop();
-      return send({ id, op: "unavailable", reason: "unreadable_transcript" });
-    }
-    feeds.set(id, feed);
-    const { conversationId, entries, more } = feed.opening;
-    const config = feed.config?.() ?? [];
-    send({
       id,
-      op: "opened",
-      conversationId,
-      entries: [...entries],
-      ...(more && { more }),
-      ...(feed.refusesImages && { images: false as const }),
-      ...(config.length > 0 && { configFollows: true as const }),
-    });
-    if (config.length > 0) send({ id, op: "config", options: [...config] });
-    for (const chunk of early) send({ id, op: "entries", entries: chunk });
-    early.length = 0;
+      start,
+      resume,
+    );
   }
 
   /** The page before the earliest entry sent; nothing for a subscription that is not open. */
@@ -426,7 +405,7 @@ export function createConversationChannelSession(
       }
       opening.set(request.id, undefined);
       references.set(request.id, request.reference);
-      void open(request.id, request.reference).catch(() => {
+      void open(request.id, request.reference, request.resume).catch(() => {
         send({ id: request.id, op: "error", code: "internal_error" });
       });
     },

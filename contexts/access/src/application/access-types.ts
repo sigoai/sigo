@@ -1,4 +1,4 @@
-import type { DeviceLabel, PendingApproval, ProofPurpose } from "../contract.ts";
+import type { DeviceLabel, PendingApproval } from "../contract.ts";
 import type { StoredDevice } from "../infrastructure/access-store.ts";
 import type { ServiceDiscovery } from "../infrastructure/service-discovery.ts";
 
@@ -36,10 +36,16 @@ export interface AccessOptions {
   onDeviceRevoked?: (deviceId: string) => void;
 }
 
-/** Outcome of redeeming a grant: either trusted immediately with a session, or pending approval (token is unusable until approved). */
-export type GrantOutcome =
-  | { session: string }
-  | { pending: { session: string; expiresAt: number } };
+/** A Trusted device whose key was authenticated by a channel. */
+export type AccessSessionBinding = { readonly deviceId: string };
+export interface ChannelGrantProof {
+  readonly publicKey: Uint8Array;
+  readonly challenge: string;
+  readonly commitment: string;
+}
+export type ChannelGrantOutcome =
+  | { trusted: true }
+  | { pending: { receipt: string; expiresAt: number } };
 
 /** Result of looking up an approval request locally by ID prefix. */
 export type LocalApprovalMatch = { request: PendingApproval } | "not_found" | "ambiguous";
@@ -49,9 +55,3 @@ export type LocalDeviceMatch = { device: StoredDevice } | "not_found" | "ambiguo
 
 /** An active connection ended because its device trust was removed. */
 export class DeviceTrustRevoked extends Error {}
-
-export function isSessionPurpose(purpose: ProofPurpose): purpose is SessionPurpose {
-  return purpose !== "grant" && purpose !== "connect" && purpose !== "ticket";
-}
-
-export type SessionPurpose = Exclude<ProofPurpose, "grant" | "connect" | "ticket">;

@@ -1,17 +1,38 @@
-import type { TerminalImageType, TerminalReference } from "@sigo/terminals/contract";
+import type { TopicCursor } from "@sigo/relay/contract";
+import { type TerminalImageType, type TerminalReference } from "@sigo/terminals/contract";
 
-import type {
-  ConversationCommand,
-  ConversationConfigFailure,
-  ConversationConfigOption,
-  ConversationEntry,
-  ConversationImageFailure,
-  ConversationSendFailure,
-  ConversationStopFailure,
-  ConversationsEndReason,
-  ConversationsErrorCode,
-  ConversationUnavailableReason,
+import {
+  type ConversationCommand,
+  type ConversationConfigFailure,
+  type ConversationConfigOption,
+  type ConversationEntry,
+  type ConversationImageFailure,
+  type ConversationSendFailure,
+  type ConversationStopFailure,
+  type ConversationsEndReason,
+  type ConversationsErrorCode,
+  type ConversationUnavailableReason,
 } from "../contract.ts";
+import {
+  type ConversationDisplayMode,
+  type ConversationDisplaySnapshot,
+} from "../offline-display.ts";
+
+export interface ConversationDisplayCache {
+  read(): Promise<
+    { value: unknown; cursor?: TopicCursor | undefined; savedAt?: number } | undefined
+  >;
+  save(value: ConversationDisplaySnapshot, cursor: TopicCursor): void;
+}
+
+export interface ConversationDisplayOptions {
+  readonly cache: ConversationDisplayCache;
+  readonly mode: ConversationDisplayMode;
+}
+
+// React-free Chat channel client (ADR-0012, SIGO-490): one multiplexed channel per Environment, one subscription
+// per watched terminal, deduplicated by entry source id. Platform shells inject the transport. A dropped channel
+// reconnects with backoff and reopens every watched conversation, like the Files channel client.
 
 export type ConversationState =
   | { readonly status: "loading" }
@@ -56,7 +77,11 @@ export interface ConversationsClientOptions {
 
 export interface ConversationsClient {
   /** Starts (or joins) a subscription; returns the unsubscribe function. The listener runs on every change. */
-  watch(reference: TerminalReference, listener: (state: ConversationState) => void): () => void;
+  watch(
+    reference: TerminalReference,
+    listener: (state: ConversationState) => void,
+    display?: ConversationDisplayOptions,
+  ): () => void;
   getState(reference: TerminalReference): ConversationState;
   /** Opens a subscription that ended in `error` again; any other state is left alone. */
   retry(reference: TerminalReference): void;
@@ -101,7 +126,6 @@ export interface ConversationsClient {
 }
 
 /** Stable key of a terminal across clients and hooks. */
-
 export function conversationKey({ environmentId, coreId, address }: TerminalReference): string {
   return `${environmentId}/${coreId}/${address}`;
 }
@@ -112,20 +136,24 @@ export const FINAL_END_REASONS: ReadonlySet<ConversationsEndReason> = new Set([
   "protocol_error",
 ]);
 
-export function base64(bytes: Uint8Array): string {
-  let binary = "";
-  // In pieces, so the argument list stays well under engine limits.
-  for (let at = 0; at < bytes.length; at += 0x2000)
-    binary += String.fromCharCode(...bytes.subarray(at, at + 0x2000));
-  return btoa(binary);
-}
-
 export interface Subscription {
   /** Wire id on the current connection; replaced when the channel reconnects. */
   id: number;
   readonly reference: TerminalReference;
   state: ConversationState;
+  cursor?: TopicCursor;
+  readonly display?: ConversationDisplayOptions | undefined;
+  displayBase?: { cursor: TopicCursor; value: ConversationDisplaySnapshot };
   /** Publish the first open state with its settings when they arrive in the next frame. */
   opening?: Extract<ConversationState, { status: "open" }>;
   readonly listeners: Set<(state: ConversationState) => void>;
+}
+
+export const encoder: TextEncoder = new TextEncoder();
+
+/** One object, so React's repeated store reads of an unwatched terminal see the same state. */
+export const LOADING: ConversationState = { status: "loading" };
+
+export function matches(cursor: TopicCursor | undefined, from: TopicCursor): boolean {
+  return cursor?.generation === from.generation && cursor.seq === from.seq;
 }

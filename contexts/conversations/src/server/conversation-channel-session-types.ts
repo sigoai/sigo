@@ -1,15 +1,18 @@
-import type { TerminalReference } from "@sigo/terminals/contract";
+import { type TerminalReference } from "@sigo/terminals/contract";
 
-import type {
-  ConversationConfigOption,
-  ConversationEntry,
-  ConversationSendFailure,
-  ConversationStopFailure,
-  ConversationsEndReason,
-  ConversationUnavailableReason,
+import {
+  CLAUDE_CODE_APP,
+  CODEX_APP,
+  type ConversationConfigOption,
+  type ConversationEntry,
+  type ConversationSendFailure,
+  type ConversationStopFailure,
+  type ConversationsEndReason,
+  type ConversationUnavailableReason,
 } from "../contract.ts";
-import type { ConversationFeed } from "./claude-feed.ts";
-import type { SaveChatImage } from "./image-uploads.ts";
+import { type ConversationFeed } from "./claude-feed.ts";
+import type { ConversationReplays } from "./conversation-replay.ts";
+import { type SaveChatImage } from "./image-uploads.ts";
 
 export interface ConversationTerminalFacts {
   /** `status.app` the terminal reports over OSC 7501; undefined for a plain shell. */
@@ -45,8 +48,25 @@ export interface ConversationChannelTransport {
 }
 
 /** No conversation yet: Claude writes its transcript, and Codex runs its hook, on the first message. */
+export const NOT_STARTED_REASONS: ReadonlySet<ConversationUnavailableReason> = new Set([
+  "no_session_for_pid",
+  "transcript_not_found",
+]);
+
+/**
+ * The agent process whose settings Chat offers before its first message: Codex by the token Sigo launched it with,
+ * Claude Code by its pid. A new token means another process, whose settings are read again.
+ */
+export function startToken(facts: ConversationTerminalFacts | undefined): string | undefined {
+  if (!facts || facts.remoteMachine) return undefined;
+  if (facts.app === CODEX_APP) return facts.codexChat;
+  return facts.app === CLAUDE_CODE_APP && facts.pid !== undefined
+    ? `claude:${facts.pid}`
+    : undefined;
+}
 
 export interface ConversationChannelSessionOptions {
+  readonly replay?: { streams: ConversationReplays; scope: string } | undefined;
   readonly transport: ConversationChannelTransport;
   readonly claudeHome: string;
   /** Folder the Codex Chat hook reports into (see `codexChatHookArgs`); omitted, Codex has no Chat. */

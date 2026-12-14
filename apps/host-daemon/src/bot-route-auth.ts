@@ -1,8 +1,3 @@
-import type { IncomingMessage, ServerResponse } from "node:http";
-
-import { proofSchema } from "@sigo/access/contract";
-import { accessSessionCookie } from "@sigo/access/server";
-
 import {
   ownerAccess,
   type ApiCaller,
@@ -10,7 +5,8 @@ import {
   type ApiRoute,
   type BotRuntimeApiOptions,
 } from "./api-context.ts";
-import { readJson, reject } from "./http-io.ts";
+import { channelAccess } from "./device-api.ts";
+import { type ApiRequest, type ApiResponse, readJson, reject } from "./http-io.ts";
 
 export interface BotRouteAccess {
   active(): boolean;
@@ -20,8 +16,8 @@ export interface BotRouteAccess {
 }
 
 export type BotScopeAction = (
-  request: IncomingMessage,
-  response: ServerResponse,
+  request: ApiRequest,
+  response: ApiResponse,
   options: BotRuntimeApiOptions,
   body: unknown,
   access: BotRouteAccess,
@@ -36,9 +32,9 @@ interface BotScopeRouteOptions {
 }
 
 export async function authorizeBotRoute(
-  request: IncomingMessage,
-  response: ServerResponse,
-  options: Pick<ApiOptions, "access" | "origin" | "watchCore">,
+  request: ApiRequest,
+  response: ApiResponse,
+  options: Pick<ApiOptions, "watchCore">,
   caller: ApiCaller,
   maxBodyBytes?: number,
 ): Promise<{ body: unknown; access: BotRouteAccess } | undefined> {
@@ -53,32 +49,22 @@ export async function authorizeBotRoute(
       },
     };
   }
-  const session = accessSessionCookie(options.origin).read(request.headers.cookie);
-  if (!session || !options.access.hasSession(session)) {
+  if (!caller.active()) {
     reject(response, 401, "session_required");
     return undefined;
   }
+  const access = channelAccess(caller, options);
   const body = await readJson(request, maxBodyBytes);
-  const proof = proofSchema.safeParse(body);
-  if (!proof.success) {
-    reject(response, 400, "invalid_request");
+  if (!access.active()) {
+    reject(response, 401, "session_required");
     return undefined;
   }
-  if (
-    !(await options.access.authorizeSession("bots", session, proof.data)) ||
-    !options.access.hasSession(session)
-  ) {
-    reject(response, 403, "invalid_proof");
-    return undefined;
-  }
-  const deviceLabel = options.access.sessionDeviceName(session);
   return {
     body,
     access: {
-      active: () => options.access.hasSession(session),
-      watch: (controller) => options.access.watchAccessSession(session, controller),
-      actorLabel: deviceLabel ?? "Another device",
-      actorId: `device:${deviceLabel ?? "trusted-device"}`,
+      ...access,
+      actorLabel: caller.deviceName() ?? "Another device",
+      actorId: `device:${caller.deviceId}`,
     },
   };
 }
@@ -90,8 +76,8 @@ export function createBotScopeRoute(
 ): BotScopeRoute {
   const { maxBodyBytes } = routeOptions;
   const run = async (
-    request: IncomingMessage,
-    response: ServerResponse,
+    request: ApiRequest,
+    response: ApiResponse,
     options: ApiOptions,
     caller: ApiCaller,
   ) => {
@@ -101,7 +87,7 @@ export function createBotScopeRoute(
   return {
     action,
     owner: ({ request, response, options, caller }) => run(request, response, options, caller),
-    device: ({ request, response, options }) => run(request, response, options, { kind: "device" }),
+    device: ({ request, response, options, channel }) => run(request, response, options, channel),
     ...(maxBodyBytes !== undefined && { maxBodyBytes }),
   };
 }

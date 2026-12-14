@@ -250,7 +250,8 @@ export type DesktopAccountState =
     }
   | {
       kind: "signed_in";
-      account: { name: string; email: string };
+      account: { name: string; email: string; id?: string | undefined };
+      serviceOrigin?: string | undefined;
       /** Sign-in provider; absent for sessions saved before upgrade or chosen in the system browser. */
       provider?: AccountProvider | undefined;
       /** Hostname of the Account Service ("Server"). */
@@ -296,7 +297,8 @@ export const desktopAccountSchema: z.ZodType<DesktopAccountState> = z.discrimina
   }),
   z.object({
     kind: z.literal("signed_in"),
-    account: z.object({ name: z.string(), email: z.string() }),
+    account: z.object({ name: z.string(), email: z.string(), id: z.string().optional() }),
+    serviceOrigin: z.string().url().optional(),
     provider: accountProviderSchema.optional(),
     server: z.string(),
     official: z.boolean(),

@@ -1,5 +1,5 @@
 import type { FilesTreeModel, FilesTreeStoreState } from "@sigo/files/client";
-import { formatFilesOfflineNoticeDetail } from "@sigo/files/client";
+import { formatFilesChangesSummary, formatFilesOfflineNoticeDetail } from "@sigo/files/client";
 import type { RefObject } from "react";
 
 import { AnimatePresence, m, presence } from "../../ui/motion/index.ts";
@@ -33,8 +33,6 @@ export function FilesRailHeader({
   onClose,
   onOpenFilter,
   onCloseFilter,
-  rootName,
-  rootDetail,
 }: {
   readonly showInlineClose: boolean;
   readonly hint: string | undefined;
@@ -43,9 +41,14 @@ export function FilesRailHeader({
   readonly onClose: (() => void) | undefined;
   readonly onOpenFilter: () => void;
   readonly onCloseFilter: () => void;
-  readonly rootName: string;
-  readonly rootDetail: string;
 }) {
+  const rootName = snapshot.activeRoot?.name ?? (snapshot.rootLoading ? "Loading…" : "No folder");
+  const detailParts: string[] = [];
+  if (snapshot.activeRoot?.branch) detailParts.push(snapshot.activeRoot.branch);
+  if (snapshot.isRemoteComputer && snapshot.computerName) {
+    detailParts.push(snapshot.computerName);
+  }
+  const rootDetail = detailParts.join(" · ");
   return (
     <>
       <header className="files-rail-header" data-inline-toggle={showInlineClose || undefined}>
@@ -75,6 +78,18 @@ export function FilesRailHeader({
         <FilesRailPinButton pinned={snapshot.pinned} onTogglePin={() => model.togglePin()} />
       </div>
     </>
+  );
+}
+
+export function FilesRailChangesSummary({ snapshot }: { snapshot: FilesRailSnapshot }) {
+  if (!snapshot.changedOnly || !snapshot.changes?.isGitRepo) return null;
+  const summary = formatFilesChangesSummary(snapshot.changes.summary);
+  return (
+    <p className="files-changes-summary" data-slot="files-changes-summary">
+      <span>{summary.text}</span>
+      <span className="files-changes-added">{summary.added}</span>
+      <span className="files-changes-removed">{summary.removed}</span>
+    </p>
   );
 }
 

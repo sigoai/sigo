@@ -1,6 +1,5 @@
 import { MessageChannel } from "node:worker_threads";
 
-import { openStreamThroughRelay } from "#test-fixtures/relay-client";
 import type { TerminalReference } from "#test-fixtures/terminals-contract";
 
 import { serveRecordPort, type RecordPortEnd } from "../../apps/desktop/src/record-port.ts";
@@ -14,13 +13,17 @@ import {
 import {
   FILES_CHANNEL_PATH,
   FILES_CHANNEL_PROTOCOL,
-  MAX_FILES_FRAME_BYTES,
   type FilesChannelEndReason,
 } from "../../contexts/files/src/contract.ts";
-import { proveDevice, type EnvironmentTarget, type TestDevice } from "./environment-client.ts";
+import {
+  openTestStream,
+  type EnvironmentTarget,
+  type TestDevice,
+  type TestEnvironmentChannel,
+} from "./environment-client.ts";
 
 // Node-side Files channel test helpers across all three transports (ADR-0038, SIGO-420):
-// loopback WebSocket, Desktop MessagePort (`openLocalFiles` + `serveRecordPort`), and Relay streaming tunnel.
+// loopback WebSocket, Desktop MessagePort (`openLocalFiles` + `serveRecordPort`), and the Secure channel over Relay.
 
 export interface TestFilesChannel {
   readonly client: FilesChannelClient;
@@ -191,63 +194,37 @@ export function openPortFilesChannel(
   return { status: 200, channel: bridge.channel };
 }
 
-/** Open a Files channel over the Relay end-to-end encrypted streaming tunnel as a Trusted device. */
+/** Open a Files stream over a Secure channel carried by Relay. */
 export async function openRelayFilesChannel(
   target: EnvironmentTarget,
   device: TestDevice | null,
-  session: string | null,
+  session: TestEnvironmentChannel | null,
   proof?: unknown,
 ): Promise<{ status: number; channel?: TestFilesChannel }> {
-  if (proof === undefined) {
-    if (!device) throw new Error("Provide either a device or an explicit proof.");
-    proof = await proveDevice(target, device, "observe", session);
-  }
-  const controller = new AbortController();
-  const tunnel = await openStreamThroughRelay(
-    {
-      relay: target.relay,
-      environmentId: target.environmentId,
-      pin: target.pin,
-      credential: target.accountToken,
-      openSocket: (url, protocols) =>
-        new WebSocket(url, {
-          protocols,
-          headers: { Origin: target.webOrigin },
-        } as unknown as string[]),
-    },
-    {
-      path: FILES_CHANNEL_PATH,
-      body: JSON.stringify(proof),
-      session,
-      maxMessageBytes: MAX_FILES_FRAME_BYTES,
-      downstreamFraming: "message",
-    },
-    controller.signal,
-  );
+  const stream = await openTestStream(target, device, session, FILES_CHANNEL_PATH, "bulk", proof);
 
-  if (tunnel.head.status !== 200) {
-    tunnel.close();
-    return { status: tunnel.head.status };
+  if (stream.head.status !== 200) {
+    stream.close();
+    return { status: stream.head.status };
   }
 
   let sendChain = Promise.resolve();
   const bridge = createBufferedBridge(
     (bytes) => {
-      sendChain = sendChain.then(() => tunnel.send(bytes)).catch(() => bridge.markClosed());
+      sendChain = sendChain.then(() => stream.send(bytes)).catch(() => bridge.markClosed());
     },
     () => {
-      controller.abort();
-      tunnel.close();
+      stream.close();
     },
   );
 
   void (async () => {
     try {
-      for await (const chunk of tunnel.body) {
+      for await (const chunk of stream.body) {
         bridge.push(chunk);
       }
     } catch {
-      // Tunnel closed or interrupted.
+      // Secure channel stream closed or interrupted.
     } finally {
       bridge.markClosed();
     }

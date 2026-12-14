@@ -1,4 +1,6 @@
 import type { BotDecisionAnswer, BotTaskInboxEntry } from "@sigo/bots/contract";
+import { remoteEnvironmentKey } from "@sigo/state";
+import { useShallow, useStore } from "@sigo/state/react";
 import { viewedTurnKey, type TerminalReference } from "@sigo/terminals/contract";
 import type { Workspace } from "@sigo/workspaces/contract";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
@@ -16,7 +18,12 @@ import {
 import { useAccountBots } from "./bots/use-account-bots.ts";
 import { markInboxEntry } from "./environment-api.ts";
 import { mobileDeviceLabel } from "./environment/device-label.ts";
-import { relayConnectionFor } from "./environment/relay.ts";
+import {
+  mobileChannelDemand,
+  relayConnectionFor,
+  selectMobileComputer,
+  syncMobilePrewarm,
+} from "./environment/relay.ts";
 import { HomeOverlays } from "./home-tabs-overlays.tsx";
 import { HomeSpacesTab, HomeTabsShell } from "./home-tabs-shell.tsx";
 import {
@@ -45,6 +52,7 @@ export function HomeTabs({
   split,
   selected,
   selectedBot,
+  currentEnvironmentId,
   viewed,
   onInlineReply,
   active,
@@ -78,6 +86,7 @@ export function HomeTabs({
   selected: TerminalReference | undefined;
   /** Bot highlighted in the iPad sidebar (currently viewed in the right pane). */
   selectedBot: SelectedBotRef | undefined;
+  currentEnvironmentId?: string | undefined;
   viewed: TerminalReference | undefined;
   /** In wide windows, Quick reply opens inline in the right pane instead of a modal sheet. */
   onInlineReply: ((reply: InlineQuickReply) => void) | undefined;
@@ -126,8 +135,45 @@ export function HomeTabs({
   } = useComputers(service, onExpired);
   useLiveActivitySync(service);
   useAccountPushSync(service);
-  const { feed, inboxes, retry } = useAccountInbox(service, computers?.environments, active);
-  const accountBots = useAccountBots(service, computers?.environments, active);
+  const foregroundComputer =
+    currentEnvironmentId ?? computers?.environments.find(({ online }) => online)?.id;
+  const liveIds = useStore(
+    mobileChannelDemand,
+    useShallow((demanded) => {
+      const ids = new Set(
+        computers?.environments
+          .filter(({ id }) =>
+            demanded.has(remoteEnvironmentKey({ origin: service.origin, environmentId: id })),
+          )
+          .map(({ id }) => id),
+      );
+      if (foregroundComputer) ids.add(foregroundComputer);
+      return ids;
+    }),
+  );
+  const accountBots = useAccountBots(service, computers?.environments, active, foregroundComputer);
+  const cloud = accountBots.cloudUsage;
+  useEffect(() => {
+    selectMobileComputer(service, foregroundComputer);
+  }, [service, foregroundComputer]);
+  useEffect(() => {
+    if (!active || !computers) return;
+    const avoid = new Set(
+      cloud?.environments
+        .filter(({ state }) => state !== "running" || cloud.exhausted)
+        .map(({ environmentId }) => environmentId),
+    );
+    syncMobilePrewarm(
+      service,
+      computers.environments.filter(({ id }) => !avoid.has(id)),
+    );
+  }, [service, active, computers, cloud]);
+  const { feed, inboxes, retry } = useAccountInbox(
+    service,
+    computers?.environments,
+    active,
+    liveIds,
+  );
   const now = useNow();
   const {
     items: workspaceItems,

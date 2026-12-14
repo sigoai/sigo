@@ -1,10 +1,12 @@
-import { accountSessionCleanup } from "@sigo/accounts/headless";
+import { accountSessionSchema, desktopAccountSchema } from "@sigo/accounts/contract";
+import { accountQueryKeys, accountSessionCleanup } from "@sigo/accounts/headless";
 import { botCleanup } from "@sigo/bots/headless";
 import { cloudStatusCleanup } from "@sigo/cloud-environments/headless";
 import { clearAllCollabStorage, clearWorkspaceCollabStorage } from "@sigo/collab/client";
 import {
   createAccessLifecycle,
   createAccessScopeCoordinator,
+  queryKeys,
   readRemoteAccessStorageKey,
   remoteAccessStorageKey,
   remoteAccessStoragePrefix,
@@ -33,6 +35,7 @@ import {
 } from "../tasks/task-draft-storage.ts";
 import { forgetPaletteFavorites } from "../workbench/palette-favorites.ts";
 import { clearPaletteMemory, forgetPaletteOwners } from "../workbench/palette-memory-storage.ts";
+import { eraseWebOfflineSnapshots } from "./offline-snapshot-db.ts";
 
 const LEGACY_KEY_PREFIX = "sigo:snapshot-key:";
 const SNAPSHOT_KEY_PREFIX = "sigo:snapshot-key-v2:";
@@ -140,6 +143,7 @@ export const webAccess = createAccessScopeCoordinator((scope, affected) =>
     if (restoredAuthorization(scope)) return;
     const results = await Promise.allSettled([
       eraseFilesSnapshots(scope),
+      eraseWebOfflineSnapshots(scope),
       eraseWorkspaceTaskReplicas(scope),
       Promise.resolve().then(() => eraseSnapshotKeys(scope, affected)),
       Promise.resolve().then(() => erasePaletteMemory(scope, affected)),
@@ -148,6 +152,32 @@ export const webAccess = createAccessScopeCoordinator((scope, affected) =>
     for (const result of results) if (result.status === "rejected") throw result.reason;
   }),
 );
+
+let snapshotQueries: QueryClient | undefined;
+
+function desktopSnapshotSession() {
+  const parsed = desktopAccountSchema.safeParse(
+    snapshotQueries?.getQueryData(queryKeys.host("accounts", "session")),
+  );
+  return parsed.success && parsed.data.kind === "signed_in" ? parsed.data : undefined;
+}
+
+export function desktopOfflineLease(environmentId: string): WebAccessLease | undefined {
+  const desktop = desktopSnapshotSession();
+  if (desktop?.serviceOrigin && desktop.account.id)
+    return getWebAccessLease({ origin: desktop.serviceOrigin, environmentId });
+}
+
+export function webSnapshotAccount(origin: string): string | undefined {
+  const session = accountSessionSchema.safeParse(
+    snapshotQueries?.getQueryData(accountQueryKeys.session(origin)),
+  );
+  if (session.success && session.data && session.data.session.expiresAt.getTime() > Date.now())
+    return session.data.user.id;
+  const desktop = desktopSnapshotSession();
+  if (desktop?.serviceOrigin === origin) return desktop.account.id;
+  return undefined;
+}
 
 const accessSubscribers = new Set<() => void>();
 
@@ -383,12 +413,17 @@ export function disconnectWebEnvironment(lease: WebAccessLease): Promise<void> {
 }
 
 export function bindWebAccessQueries(client: QueryClient): () => void {
-  return webLifecycle.bindQueries(client, [
+  snapshotQueries = client;
+  const unbind = webLifecycle.bindQueries(client, [
     accountSessionCleanup,
     cloudStatusCleanup,
     botCleanup,
     workspacesCleanup,
   ]);
+  return () => {
+    if (snapshotQueries === client) snapshotQueries = undefined;
+    unbind();
+  };
 }
 
 export function restoreWebAccessFences(): () => void {

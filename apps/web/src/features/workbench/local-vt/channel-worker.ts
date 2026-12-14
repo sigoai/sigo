@@ -1,8 +1,5 @@
-// Data-channel worker (ADR-0028, SIGO-285): directly owns the data channel to Host daemon -- binary WebSocket in browser
-// (`/api/terminal/records`), MessagePort from main process on desktop with managed Host daemon (SIGO-289), or E2E encrypted tunnel
-// for remote computers via Relay (SIGO-293, one per computer, mounts routed by environmentId); transport is provided by main thread
-// per shell (`link` request), terminal bytes go straight from transport into the local terminal engine (parse worker pool) without passing through main thread.
-// Main thread only sends mount, take, resize, and encoded input; receives screen SAB, PTY size, and control state.
+// The terminal Worker parses records from a port transferred by the Secure channel Worker.
+// The main thread sends UI commands and receives the screen, PTY size, and control state.
 //
 // Take control, sizing, and input queuing are delegated per mount to ChannelMount (ADR-0016 rev, SIGO-291): take + RESIZE is sent without waiting for receipt,
 // local display reflows immediately; subsequent inputs queue until the `taken` receipt (new epoch) arrives, then send in order with the epoch.
@@ -15,6 +12,11 @@ import {
   type UpstreamRecord,
 } from "@sigo/terminals/contract";
 
+import {
+  openChannelPortTransport,
+  type StreamTransport,
+  type StreamTransportEvents,
+} from "../../environment/stream-channel-transports.ts";
 import { ChannelMount } from "./channel-mount.ts";
 import {
   toChannelSchema,
@@ -29,13 +31,6 @@ import {
 } from "./channel-worker-messages.ts";
 import { FirstScreen } from "./first-screen.ts";
 import { HistoryTiers } from "./history-tiers.ts";
-import {
-  openPortLink,
-  openRelayLink,
-  openSocketLink,
-  type RecordLink,
-  type RecordLinkEvents,
-} from "./record-link.ts";
 import { RedrawWait } from "./redraw-wait.ts";
 import { REMOTE_BUDGET_BYTES_PER_SECOND } from "./remote-mounts.ts";
 import { WinchResponse } from "./winch-response.ts";
@@ -209,12 +204,12 @@ function connect(key: string, offer: RecordLinkOffer) {
     return;
   }
   const reader = new TerminalRecordReader(decodeDownstreamRecord);
-  let current: RecordLink | undefined;
-  const events: RecordLinkEvents = {
+  let current: StreamTransport | undefined;
+  const events: StreamTransportEvents = {
     open() {
       if (route.link !== current || !current) return;
       // Computer via Relay: declare this channel's output bandwidth cap first, enforced by Host daemon (ADR-0028 "Mount Policy").
-      if (offer.kind === "relay")
+      if (offer.remote)
         current.send(
           encodeTerminalRecord({ kind: "budget", bytesPerSecond: REMOTE_BUDGET_BYTES_PER_SECOND }),
         );
@@ -237,12 +232,7 @@ function connect(key: string, offer: RecordLinkOffer) {
       closed(route);
     },
   };
-  current =
-    offer.kind === "port"
-      ? openPortLink(offer.port, events)
-      : offer.kind === "relay"
-        ? openRelayLink(offer, events)
-        : openSocketLink(offer.url, events);
+  current = openChannelPortTransport(offer.port, events);
   route.link = current;
 }
 

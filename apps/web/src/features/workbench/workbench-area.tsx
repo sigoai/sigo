@@ -15,6 +15,7 @@ import { WorkbenchTabStatus } from "./workbench-status.tsx";
 
 export function WorkbenchArea({
   directory,
+  computerActive,
   selectedSpace,
   sidebarCollapsed = false,
   refreshTerminals,
@@ -23,6 +24,7 @@ export function WorkbenchArea({
   notices,
 }: {
   directory: TerminalDirectory;
+  computerActive: boolean;
   /** Space selected in sidebar Spaces (the `space` URL param); defaults to the first Space of the first core. */
   selectedSpace: { coreId: string; spaceId: string } | undefined;
   /** Whether the sidebar is collapsed; shows the Space tile and name in the tab bar when true (decision 0055). */
@@ -85,6 +87,7 @@ export function WorkbenchArea({
         <WindowSceneRole value={front ? role : "hidden"}>
           <CoreWorkbenchArea
             directory={directory}
+            computerActive={computerActive}
             core={core}
             workbenchActive={role === "active"}
             spaceId={selectedSpace?.coreId === core.coreId ? selectedSpace.spaceId : undefined}

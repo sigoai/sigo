@@ -34,6 +34,7 @@ export function AccountHome({
   split,
   selected,
   selectedBot,
+  currentEnvironmentId,
   viewed,
   onInlineReply,
   active,
@@ -64,6 +65,7 @@ export function AccountHome({
   selected: TerminalReference | undefined;
   /** Bot highlighted in the iPad sidebar. */
   selectedBot: SelectedBotRef | undefined;
+  currentEnvironmentId?: string | undefined;
   viewed: TerminalReference | undefined;
   /** Opens Quick reply inline in the right pane on wide windows. */
   onInlineReply: ((reply: InlineQuickReply) => void) | undefined;
@@ -194,6 +196,9 @@ export function AccountHome({
       split={split}
       selected={selected}
       selectedBot={selectedBot}
+      currentEnvironmentId={
+        currentEnvironmentId ?? (spacesActive ? focusedComputer?.id : undefined)
+      }
       viewed={viewed}
       onInlineReply={onInlineReply}
       active={active}

@@ -8,6 +8,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { startCoreFaultProxy, type CoreFaultProxy } from "./core-fault-fixture.ts";
 import { cleanUp, layoutRpc, startCore } from "./core-fixture.ts";
+import type { TestEnvironmentChannel } from "./environment-client.ts";
 import {
   createDevice,
   environmentRequest,
@@ -84,7 +85,7 @@ function decryptPush(key: Buffer, registration: string, rawBody: string) {
   ) as { state: string; title: string; message: string | null };
 }
 
-function deviceOn(linked: LinkedEnvironment, device: TestDevice, session: string) {
+function deviceOn(linked: LinkedEnvironment, device: TestDevice, session: TestEnvironmentChannel) {
   return async function proved(path: string, purpose: string, data: object = {}) {
     const proof = await proveDevice(linked.target, device, purpose, session);
     const reply = await environmentRequest(linked.target, path, { ...data, ...proof }, session);

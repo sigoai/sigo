@@ -2,15 +2,10 @@ import { expect, test, vi } from "vitest";
 
 import { conversationsClientFor } from "./conversations-channel.ts";
 import type {
-  DeviceSigner,
   EnvironmentConnection,
   RecordsTunnel,
   StreamChannel,
 } from "./environment/connection.ts";
-
-vi.mock("./environment/join.ts", () => ({
-  proveDevice: vi.fn(async () => ({ challenge: "c", key: "k", signature: "s" })),
-}));
 
 const reference = { environmentId: "env", coreId: "core", address: "t1" };
 const decoder = new TextDecoder();
@@ -53,27 +48,25 @@ function fakeTunnel() {
   return { tunnel, sent, push };
 }
 
-test("Chat opens on the computer's Chat channel with an observe proof and streams the conversation", async () => {
+test("Chat opens a records stream and receives conversation messages", async () => {
   const { tunnel, sent, push } = fakeTunnel();
   const channels: (StreamChannel | undefined)[] = [];
-  const open = vi.fn(async (_proof: string, _signal: AbortSignal, channel?: StreamChannel) => {
+  const open = vi.fn(async (_signal: AbortSignal, channel?: StreamChannel) => {
     channels.push(channel);
     return tunnel;
   });
   const environment: EnvironmentConnection = {
     id: "env",
     post: vi.fn(),
-    device: vi.fn(async () => ({}) as DeviceSigner),
     join: vi.fn(async () => undefined),
     openRecords: open,
-    lease: () => ({ session: null, post: environment.post, openRecords: open }),
   };
 
   const client = conversationsClientFor(environment);
   expect(conversationsClientFor(environment)).toBe(client);
   const stop = client.watch(reference, () => undefined);
 
-  await vi.waitFor(() => expect(sent).toEqual([{ id: 1, op: "open", reference }]));
+  await vi.waitFor(() => expect(sent).toEqual([{ id: 1, op: "open", reference, resume: {} }]));
   expect(channels).toEqual(["conversations"]);
   push({ id: 1, op: "opened", conversationId: "c1", entries: [] });
   await vi.waitFor(() => expect(client.getState(reference).status).toBe("open"));

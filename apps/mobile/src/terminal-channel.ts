@@ -20,11 +20,8 @@ import {
 import {
   EnvironmentError,
   type EnvironmentConnection,
-  type RecordsTunnel,
-  type SessionLease,
   type StreamChannel,
 } from "./environment/connection.ts";
-import { proveDevice } from "./environment/join.ts";
 
 // Mobile terminal data channel (ADR-0028, SIGO-294): uses the same binary records as Web over an end-to-end encrypted Relay tunnel
 // directly to the local data channel on the computer. One channel and one mount per terminal screen; raw bytes go straight to native
@@ -133,40 +130,17 @@ function unmountedError(reason: Extract<DownstreamRecord, { kind: "unmounted" }>
   return new EnvironmentError(503);
 }
 
-/**
- * Open a streaming tunnel (the terminal records channel by default) with an observe proof-of-possession. When there is no AccessSession (first open, cold start, or expired session),
- * the challenge returns 401 or Host daemon cannot reach the local data channel, so join the environment and retry once;
- * genuine rejections like revocation throw 401 / `AccessRefused` during join.
- * Challenge retrieval and tunnel opening share the same session lease (bound to the issuing session) so concurrent joins on cold start do not invalidate the proof.
- */
+/** Open a records stream on the existing Computer channel. */
 export async function openObserveTunnel(
   environment: EnvironmentConnection,
   signal: AbortSignal,
   channel: StreamChannel = "terminal",
 ) {
-  const device = await environment.device();
-  if (!device) throw new EnvironmentError(401);
-  const attempt = async (lease: SessionLease): Promise<RecordsTunnel | number> => {
-    const open = lease.openRecords;
-    if (!open) throw new EnvironmentError(501);
-    try {
-      const proof = await proveDevice(lease.post, device, "observe", signal);
-      const tunnel = await open(JSON.stringify(proof), signal, channel);
-      if (tunnel.head.status === 200) return tunnel;
-      tunnel.close();
-      return tunnel.head.status;
-    } catch (error) {
-      if (error instanceof EnvironmentError && error.status === 401) return 401;
-      throw error;
-    }
-  };
-  const first = environment.lease();
-  const opened = await attempt(first);
-  if (typeof opened !== "number") return opened;
-  await environment.join(signal, first);
-  const retried = await attempt(environment.lease());
-  if (typeof retried !== "number") return retried;
-  throw new EnvironmentError(retried);
+  if (!environment.openRecords) throw new EnvironmentError(501);
+  const records = await environment.openRecords(signal, channel);
+  if (records.head.status === 200) return records;
+  records.close();
+  throw new EnvironmentError(records.head.status);
 }
 
 export async function openTerminalChannel(

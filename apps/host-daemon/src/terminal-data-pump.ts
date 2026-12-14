@@ -10,6 +10,7 @@ import {
   type UpstreamRecord,
 } from "@sigo/terminals/contract";
 
+import { AccessUnavailable, SecureChannelInterrupted } from "./access-authority.ts";
 import type {
   OpenChannel,
   RecordTransport,
@@ -92,7 +93,7 @@ export class DataChannel implements OpenChannel {
     this.#transport = transport;
     this.#release = release;
     this.#outputScheduler = new TerminalOutputScheduler({
-      send: (bytes) => this.#sendRaw(bytes),
+      send: (bytes, background) => this.#sendRaw(bytes, background),
       drained: () => this.#transport.drained(),
       highWaterBytes: HIGH_WATER_BYTES,
       bulkHighWaterBytes: BULK_HIGH_WATER_BYTES,
@@ -172,9 +173,17 @@ export class DataChannel implements OpenChannel {
     this.#ended = true;
     this.#outputScheduler.dispose();
     this.#cleanup?.();
+    const interruption = this.#lifetime.signal.reason;
+    const retainReplay =
+      reason === undefined ||
+      reason === "backlog" ||
+      (reason === "session_ended" &&
+        this.#access.outputReplayScope !== undefined &&
+        (interruption instanceof AccessUnavailable ||
+          interruption instanceof SecureChannelInterrupted));
     for (const mount of this.#mounts.values()) {
       mount.images?.dispose();
-      mount.replay?.release(reason === undefined || reason === "backlog");
+      mount.replay?.release(retainReplay);
       mount.controller.abort();
     }
     this.#mounts.clear();
@@ -194,9 +203,9 @@ export class DataChannel implements OpenChannel {
   }
 
   /** Send encoded record bytes and return pending byte count; end channel if backlog exceeds limit. */
-  #sendRaw(bytes: Uint8Array): number {
+  #sendRaw(bytes: Uint8Array, background = false): number {
     if (this.#ended) return 0;
-    const pending = this.#transport.send(bytes);
+    const pending = this.#transport.send(bytes, background);
     if (pending > MAX_BACKLOG_BYTES) this.end("backlog");
     return pending;
   }
@@ -330,7 +339,10 @@ export class DataChannel implements OpenChannel {
       mount.replay = this.#replay.open(
         this.#options.terminalControl,
         reference,
-        this.#access.controlScopeId,
+        {
+          output: this.#access.outputReplayScope ?? this.#access.controlScopeId,
+          input: this.#access.controlScopeId,
+        },
         historyFor(mount),
         resume?.cursor,
         visible ? initialGrid : undefined,

@@ -1,4 +1,5 @@
 import type { HostDaemonDiagnostics } from "@sigo/environment/contract";
+import type { Carrier } from "@sigo/secure-channel";
 
 import type { AccessSupervisor } from "./access-supervisor.ts";
 import type { deferredBotPushSource } from "./bot-push-alerts.ts";
@@ -10,7 +11,6 @@ import { createRelaySupervisor } from "./relay-supervisor.ts";
 import type { RelaySupervisor } from "./relay-supervisor.ts";
 import { createRuntimeSupervisor } from "./runtime-supervisor.ts";
 import type { RuntimeSupervisor } from "./runtime-supervisor.ts";
-import type { StreamChannelRegistration } from "./stream-socket.ts";
 import { createStreamsSupervisor } from "./streams-supervisor.ts";
 import type { StreamsSupervisor } from "./streams-supervisor.ts";
 import type { WorkerConfig } from "./worker-transport.ts";
@@ -35,10 +35,7 @@ export interface DaemonSupervisorsOptions {
   readonly onRelayReady: (sendFrame: (frame: string) => void) => void;
   readonly onRelayControl: (frame: string, sendFrame: (frame: string) => void) => boolean;
   readonly serviceOrigin: () => URL | undefined;
-  readonly localPort: () => number;
-  readonly localOrigin: () => URL;
-  readonly tunnelKey: () => string;
-  readonly streamRoutes: () => readonly StreamChannelRegistration["route"][];
+  acceptChannel: (carrier: Carrier, signal: AbortSignal) => Promise<void>;
 }
 
 /** Independently supervised Runtime, Streams, and Relay workers (packaged hosts only). */
@@ -71,13 +68,11 @@ export function createDaemonSupervisors(deps: DaemonSupervisorsOptions): DaemonS
       config: deps.workerConfig,
       activation: () => ({
         service: deps.serviceOrigin()?.origin,
-        port: deps.localPort(),
-        tunnelKey: deps.tunnelKey(),
-        streamRoutes: deps.streamRoutes(),
       }),
       log: deps.log,
       onReady: deps.onRelayReady,
       onFrame: deps.onRelayControl,
+      acceptChannel: deps.acceptChannel,
     });
   const runtimeSupervisor =
     deps.options.workers &&

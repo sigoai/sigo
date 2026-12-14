@@ -1,3 +1,4 @@
+import { markPhase } from "@sigo/relay/client";
 import type { TerminalRenderer } from "@sigo/terminal-renderer/client";
 import { reconnectInputNotice } from "@sigo/terminals/client";
 import type { TerminalGrid } from "@sigo/terminals/contract";
@@ -59,6 +60,13 @@ export class LocalVtStreamEvents {
         return this.#stream(event);
       case "control":
         host.attention().control(event);
+        if (
+          (import.meta.env.DEV || import.meta.env.VITE_SIGO_TEST_HOOKS === "1") &&
+          host.ports.remote &&
+          event.owner === "self" &&
+          event.take === "taken"
+        )
+          markPhase(host.ports.reference.environmentId, "terminal-control");
         if (host.ports.peek && !host.ports.peek.takeControlOnOpen)
           host.detachViewport()?.commitGrid(false);
         return;
@@ -124,6 +132,11 @@ export class LocalVtStreamEvents {
       case "ready":
         host.policy.firstScreen();
         host.markFirstScreen();
+        if (
+          (import.meta.env.DEV || import.meta.env.VITE_SIGO_TEST_HOOKS === "1") &&
+          host.ports.remote
+        )
+          markPhase(host.ports.reference.environmentId, "terminal-first-frame");
         if (host.heldScreen()) {
           host.showScreen(host.heldScreen()!);
           host.setHeldScreen(undefined);

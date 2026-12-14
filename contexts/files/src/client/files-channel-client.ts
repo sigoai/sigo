@@ -64,6 +64,7 @@ export function createFilesChannelClient(options: FilesChannelClientOptions): Fi
     transport: undefined,
     ready: false,
     resumableWatches: false,
+    topicWatches: false,
     disposed: false,
     reconnectAttempt: 0,
     reconnectTimer: undefined,

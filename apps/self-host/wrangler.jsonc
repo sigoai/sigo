@@ -8,7 +8,7 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-02-01",
   // better-auth depends on node:crypto and AsyncLocalStorage.
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_flags": ["nodejs_compat", "enable_request_signal"],
   // Do not commit database_id: wrangler creates it automatically from database_name on first deploy.
   "d1_databases": [
     { "binding": "DB", "database_name": "sigo", "migrations_dir": "../server/migrations" },

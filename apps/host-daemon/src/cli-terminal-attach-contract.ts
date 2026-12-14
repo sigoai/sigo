@@ -57,6 +57,7 @@ export const terminalAttachStatusSchema: z.ZodType<TerminalAttachStatus> = z.dis
         "update_client",
         "update_daemon",
         "update_unavailable",
+        "computer_version_unknown",
         "unconfirmed",
         "failed",
         "invalid_request",

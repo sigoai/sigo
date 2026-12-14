@@ -16,7 +16,6 @@ import {
   createLocalWorktreeSource,
   createMachineWorktreeSource,
   createRemoteFilesPoller,
-  type ActiveAgentTerminal,
   type FilesAgentWriteTracker,
   type FilesChangesTracker,
   type FilesChannelSession,
@@ -25,18 +24,22 @@ import {
   type FilesReader,
   type FilesWatcher,
   FilesReplayStreams,
-  type FileTargetLocation,
-  type ManagedFilesRoot,
   type RemoteFilesPoller,
-  type TerminalLocation,
   type WorktreeSource,
 } from "@sigo/files/server";
-import type { StreamTunnelRoute } from "@sigo/relay/contract";
-import type { TerminalReference } from "@sigo/terminals/contract";
+import type { StreamRoute } from "@sigo/relay/contract";
 import type { AgentProjection } from "@sigo/terminals/server";
-import { z } from "zod";
 
-import type { MaybeAsync } from "./access-authority.ts";
+import {
+  AccessUnavailable,
+  SecureChannelInterrupted,
+  type MaybeAsync,
+} from "./access-authority.ts";
+import {
+  resolveActiveAgentTerminals,
+  resolveFileTargetLocation,
+  resolveTerminalLocation,
+} from "./files-channel-location.ts";
 import { authorizeFilePaneTarget, resolveSpaceLocation } from "./root-target.ts";
 import {
   authorizeObserveUpgrade,
@@ -44,41 +47,25 @@ import {
   type StreamChannelRegistration,
 } from "./stream-socket.ts";
 import type { OpenChannel } from "./terminal-data-channel.ts";
-import type { WorkbenchAccess } from "./workbench.ts";
-
 // Files channel registration and lifecycle inside Host daemon (ADR-0038, SIGO-420):
 // reuses the generic stream-channel upgrade & Relay tunnel infrastructure from SIGO-419,
 // binds Access authorization + immediate revocation watchers (`access.watch`), and serves
 // both loopback WebSocket, Relay streaming tunnels, and Desktop hosted MessagePorts.
+// Files channel registration and lifecycle inside Host daemon (ADR-0038, SIGO-420):
+// reuses the generic stream-channel upgrade & Relay tunnel infrastructure from SIGO-419,
+// binds Access authorization + immediate revocation watchers (`access.watch`), and serves
+// both loopback WebSocket, Relay streaming tunnels, and Desktop hosted MessagePorts.
+// Files channel registration and lifecycle inside Host daemon (ADR-0038, SIGO-420):
+// reuses the generic stream-channel upgrade & Relay tunnel infrastructure from SIGO-419,
+// binds Access authorization + immediate revocation watchers (`access.watch`), and serves
+// both loopback WebSocket, Relay streaming tunnels, and Desktop hosted MessagePorts.
+import type { WorkbenchAccess } from "./workbench.ts";
 
-const coreCwdSchema = z.string().min(1).max(4096).nullish();
-const terminalFactsSchema = z.object({
-  address: z.string().optional(),
-  name: z.string().nullish(),
-  title: z.string().optional(),
-  state: z.enum(["live", "finished"]).optional(),
-  reported: z.boolean().optional(),
-  cwd: coreCwdSchema,
-  foreground: z.object({ cwd: coreCwdSchema }).nullish(),
-  status: z
-    .object({
-      state: z.string().optional(),
-      app: z.string().optional(),
-      title: z.string().optional(),
-    })
-    .nullish(),
-});
-const directoryShapeSchema = z.object({
-  terminals: z.array(terminalFactsSchema).optional(),
-});
-
-export const FILES_STREAM_ROUTE: StreamTunnelRoute = {
+export const FILES_STREAM_ROUTE: StreamRoute = {
   path: FILES_CHANNEL_PATH,
   protocol: FILES_CHANNEL_PROTOCOL,
   contentType: FILES_CHANNEL_CONTENT_TYPE,
   maxMessageBytes: MAX_FILES_FRAME_BYTES,
-  downstreamFraming: "message",
-  unavailableError: "files_unavailable",
 };
 
 export interface FilesChannelsTestOverrides {
@@ -99,129 +86,6 @@ export interface FilesChannelsOptions {
   readonly environmentId: string;
   readonly shuttingDown?: () => boolean;
   readonly overrides?: FilesChannelsTestOverrides | undefined;
-}
-
-async function resolveTerminalLocation(
-  coreSessions: CoreSessions,
-  environmentId: string,
-  reference: TerminalReference,
-  signal: AbortSignal,
-): Promise<TerminalLocation | undefined> {
-  if (reference.environmentId !== environmentId) return undefined;
-  const core = await coreSessions.find(reference.coreId, signal);
-  if (!core) return undefined;
-  const machine = core.machine;
-  const isRemoteMachine = Boolean(machine);
-  const machineMeta = machine ? { machineId: machine.id, machineName: machine.name } : {};
-
-  const liveFacts = terminalFactsSchema.safeParse(
-    await core.terminal(reference.address, signal).catch(() => undefined),
-  );
-  const liveCwd = liveFacts.data?.foreground?.cwd ?? liveFacts.data?.cwd;
-  if (liveCwd) {
-    return { cwd: liveCwd, isRemoteMachine, ...machineMeta };
-  }
-
-  // Fallback for minimal protocol fixtures whose directory carries terminal cwd without terminal.get.
-  const directory = directoryShapeSchema.safeParse(core.directory);
-  const listed = directory.data?.terminals?.find((item) => item.address === reference.address);
-  const listedCwd = listed?.foreground?.cwd ?? listed?.cwd;
-  if (listedCwd) {
-    return { cwd: listedCwd, isRemoteMachine, ...machineMeta };
-  }
-  return undefined;
-}
-
-async function resolveFileTargetLocation(
-  coreSessions: CoreSessions,
-  environmentId: string,
-  target: { readonly environmentId: string; readonly coreId: string },
-  signal: AbortSignal,
-): Promise<FileTargetLocation | undefined> {
-  if (target.environmentId !== environmentId) return undefined;
-  const core = await coreSessions.find(target.coreId, signal);
-  if (!core) return undefined;
-  const machine = core.machine;
-  return machine
-    ? { isRemoteMachine: true, machineId: machine.id, machineName: machine.name }
-    : { isRemoteMachine: false };
-}
-
-async function resolveActiveAgentTerminals(
-  coreSessions: CoreSessions,
-  agents: AgentProjection | undefined,
-  root: ManagedFilesRoot,
-  signal: AbortSignal,
-): Promise<readonly ActiveAgentTerminal[]> {
-  let sessions;
-  try {
-    sessions = await coreSessions.list(signal);
-  } catch {
-    return [];
-  }
-  if (signal.aborted) return [];
-
-  const targetMachineId = root.resolved.isRemoteMachine ? root.resolved.machineId : undefined;
-  const matchingSessions = sessions.filter((session) =>
-    root.resolved.isRemoteMachine
-      ? targetMachineId !== undefined &&
-        (session.machine?.id === targetMachineId || session.coreId === targetMachineId)
-      : !session.machine,
-  );
-  if (matchingSessions.length === 0) return [];
-
-  const matchingCoreIds = new Set(matchingSessions.map((session) => session.coreId));
-  const seenByKey = new Set<string>();
-  const active: ActiveAgentTerminal[] = [];
-
-  const projected = agents?.current();
-  if (projected) {
-    for (const entry of projected.inbox.entries) {
-      if (!matchingCoreIds.has(entry.reference.coreId)) continue;
-      const key = `${entry.reference.coreId}:${entry.reference.address}`;
-      seenByKey.add(key);
-      if (entry.state !== "working") continue;
-      const cwd = entry.cwd ?? agents?.cwds(entry.reference.coreId).get(entry.reference.address);
-      if (!cwd) continue;
-      const name = entry.agent?.trim() || entry.title.trim() || null;
-      active.push({
-        id: key,
-        cwd,
-        name,
-        ...(targetMachineId !== undefined ? { machineId: targetMachineId } : {}),
-      });
-    }
-  }
-
-  // Fallback for Bot-owned terminals (omitted from Inbox) and test environments without AgentProjection.
-  for (const session of matchingSessions) {
-    const directory = directoryShapeSchema.safeParse(session.directory);
-    const terminals = directory.data?.terminals;
-    if (!terminals) continue;
-    for (const terminal of terminals) {
-      if (!terminal.address) continue;
-      const key = `${session.coreId}:${terminal.address}`;
-      if (seenByKey.has(key)) continue;
-      if (terminal.state === "finished") continue;
-      if (terminal.status?.state !== "working") continue;
-      const cwd = terminal.foreground?.cwd ?? terminal.cwd;
-      if (!cwd) continue;
-      const name =
-        terminal.status.app?.trim() ||
-        terminal.name?.trim() ||
-        terminal.status.title?.trim() ||
-        terminal.title?.trim() ||
-        null;
-      active.push({
-        id: key,
-        cwd,
-        name,
-        ...(targetMachineId !== undefined ? { machineId: targetMachineId } : {}),
-      });
-    }
-  }
-
-  return active;
 }
 
 export class FilesChannels {
@@ -370,7 +234,14 @@ export class FilesChannels {
     let cleanup: (() => void) | undefined;
     const session = createFilesChannelSession({
       reader: this.#reader,
-      replay: { streams: this.#replay, scope: access.controlScopeId },
+      replay: {
+        streams: this.#replay,
+        scope: access.outputReplayScope ?? access.controlScopeId,
+        retainOnInterruption: () =>
+          access.outputReplayScope !== undefined &&
+          (lifetime.signal.reason instanceof AccessUnavailable ||
+            lifetime.signal.reason instanceof SecureChannelInterrupted),
+      },
       watcher: this.#watcher,
       changesTracker: this.#changesTracker,
       remotePoller: this.#remotePoller,

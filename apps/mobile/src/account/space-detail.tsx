@@ -100,6 +100,7 @@ export function SpaceDetail({
   failed,
   banner,
   retryConnection,
+  offlineSnapshot = false,
   machineIssue,
   active,
   selectedTabId,
@@ -121,6 +122,7 @@ export function SpaceDetail({
   readonly loading: boolean;
   readonly failed: boolean;
   readonly banner?: ComputerConnectionBanner | undefined;
+  readonly offlineSnapshot?: boolean;
   readonly retryConnection?: (() => void) | undefined;
   readonly machineIssue?: SpaceMachineIssue | undefined;
   /** True when visible and foregrounded; controls Android hardware back when embedded. */
@@ -216,8 +218,13 @@ export function SpaceDetail({
         </View>
       )}
 
-      {(banner || machineIssue || failed) && (
+      {(offlineSnapshot || banner || machineIssue || failed) && (
         <View style={styles.notices}>
+          {offlineSnapshot && (
+            <Callout tone="neutral" testID="space-detail-offline-snapshot">
+              Showing last known state. This snapshot is not live.
+            </Callout>
+          )}
           {banner && (
             <Callout
               tone={banner.tone}
@@ -328,6 +335,7 @@ export function SpaceDetail({
             coreId={space.coreId}
             lookup={lookup}
             previews={previews}
+            offlineSnapshot={offlineSnapshot}
             now={now}
             onOpenTerminal={onOpenTerminal}
           />

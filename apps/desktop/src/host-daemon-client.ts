@@ -7,18 +7,11 @@ import {
   type LocalCredential,
 } from "@sigo/access/server";
 import {
-  ENVIRONMENT_HELLO_PATH,
   HOST_DAEMON_STATUS_PATH,
-  environmentHello,
   hostDaemonStatusSchema,
   type HostDaemonHolder,
 } from "@sigo/environment/contract";
-import {
-  EnvironmentUpdateRequired,
-  environmentProtocolSession,
-  requestEnvironmentHello,
-  type EnvironmentProtocolSession,
-} from "@sigo/environment/protocol-session";
+import { LOCAL_CHANNEL_PATH } from "@sigo/relay/contract";
 import { z } from "zod";
 
 // Desktop main process acting as a local Host daemon client (ADR-0014): reads the local credential in the state directory to sign a one-time token,
@@ -181,7 +174,6 @@ export class OwnerSession {
   readonly #client: HostDaemonClient;
   /** This session's cookie and its paired credential; if the credential changes, the cookie becomes invalid. */
   #cookie: { credential: LocalCredential; value: string } | undefined;
-  #protocol: { credential: LocalCredential; session: EnvironmentProtocolSession } | undefined;
 
   constructor(client: HostDaemonClient) {
     this.#client = client;
@@ -197,10 +189,10 @@ export class OwnerSession {
       // A hosted MessagePort has no HTTP response to detect a stale cookie after the holder changes.
       const credential = await this.#client.credential(signal, true);
       try {
-        const cookie = await this.#negotiate(credential, signal);
+        const cookie = await this.#redeem(credential, signal);
         return { cookie, origin: credential.origin };
       } catch (error: unknown) {
-        if (signal.aborted || error instanceof EnvironmentUpdateRequired) throw error;
+        if (signal.aborted) throw error;
         if (attempt === 0) continue;
         throw error instanceof HostDaemonUnavailable ? error : new HostDaemonUnavailable(error);
       }
@@ -220,7 +212,7 @@ export class OwnerSession {
       try {
         response = await this.#send(credential, request, fresh ? false : loopbackAgent);
       } catch (error: unknown) {
-        if (request.signal.aborted || error instanceof EnvironmentUpdateRequired) throw error;
+        if (request.signal.aborted) throw error;
         if (attempt === 0 && undelivered(error)) {
           fresh = true;
           continue;
@@ -237,7 +229,6 @@ export class OwnerSession {
       if (!refusal.success || refusal.data.error !== "local_owner_required") return response;
       await response.body?.cancel();
       this.#cookie = undefined;
-      this.#protocol?.session.reset();
       fresh = true;
     }
   }
@@ -247,7 +238,7 @@ export class OwnerSession {
     request: HostDaemonRequest,
     agent: Agent | false,
   ): Promise<Response> {
-    const cookie = await this.#negotiate(credential, request.signal);
+    const cookie = await this.#redeem(credential, request.signal);
     const origin = credential.origin.origin;
     const headers: Record<string, string> = { Origin: origin, Cookie: cookie };
     if (request.contentType) headers["Content-Type"] = request.contentType;
@@ -263,40 +254,20 @@ export class OwnerSession {
     );
   }
 
-  // A replacement daemon can reuse the port while the pool still holds sockets to the old one.
-  async #negotiate(credential: LocalCredential, signal: AbortSignal): Promise<string> {
-    if (this.#protocol?.credential !== credential) {
-      this.#protocol?.session.reset();
-      const session = environmentProtocolSession(
-        environmentHello(this.#client.appVersion),
-        async (hello, exchangeSignal) => {
-          const cookie = await this.#redeem(credential, exchangeSignal);
-          const origin = credential.origin.origin;
-          const fetchLoopback: typeof fetch = async (input, init) => {
-            const request = new Request(input, init);
-            return loopbackFetch(
-              new URL(request.url),
-              {
-                method: request.method,
-                headers: { ...Object.fromEntries(request.headers), Origin: origin, Cookie: cookie },
-                body: new Uint8Array(await request.arrayBuffer()),
-                signal: request.signal,
-              },
-              false,
-            );
-          };
-          return requestEnvironmentHello(
-            fetchLoopback,
-            new URL(ENVIRONMENT_HELLO_PATH, origin),
-            hello,
-            exchangeSignal,
-          );
-        },
-      );
-      this.#protocol = { credential, session };
-    }
-    await this.#protocol.session.ready(signal);
-    return this.#redeem(credential, signal);
+  /** Verify channel support for a separately installed Host daemon using its Local owner credentials. */
+  async hasSecureChannel(
+    owner: { origin: URL; cookie: string },
+    signal: AbortSignal,
+  ): Promise<boolean> {
+    const response = await loopbackFetch(
+      new URL(LOCAL_CHANNEL_PATH, owner.origin),
+      { method: "POST", headers: { Origin: owner.origin.origin, Cookie: owner.cookie }, signal },
+      false,
+    );
+    await response.body?.cancel();
+    if (response.status === 204) return true;
+    if (response.status === 404) return false;
+    throw new HostDaemonUnavailable(new Error(`local channel ${response.status}`));
   }
 
   /** Cookie for this session under this credential; if missing, exchange a one-time token. */

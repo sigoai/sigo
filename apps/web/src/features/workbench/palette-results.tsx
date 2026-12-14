@@ -27,6 +27,7 @@ export function PaletteResultGroups({
   switchHint,
   bot,
   onChoose,
+  onPointerIntent,
 }: {
   home: PaletteHome | undefined;
   inside: readonly PaletteSectionGroup[] | undefined;
@@ -39,6 +40,7 @@ export function PaletteResultGroups({
   switchHint: string | undefined;
   bot: ComputerPaletteSource["bot"];
   onChoose: (result: PaletteResult) => void;
+  onPointerIntent?: (result: PaletteResult) => void;
 }) {
   return (
     <>
@@ -51,6 +53,7 @@ export function PaletteResultGroups({
               result={result}
               bot={botOf(result, bot)}
               onSelect={() => onChoose(result)}
+              onPointerEnter={() => onPointerIntent?.(result)}
             />
           ))}
         </CommandGroup>
@@ -63,6 +66,7 @@ export function PaletteResultGroups({
               result={index === 0 ? withShortcut(result, group.shortcut) : result}
               showKind={false}
               onSelect={() => onChoose(result)}
+              onPointerEnter={() => onPointerIntent?.(result)}
             />
           ))}
         </CommandGroup>
@@ -77,6 +81,7 @@ export function PaletteResultGroups({
               switchHint={result.id === selected ? switchHint : undefined}
               bot={botOf(result, bot)}
               onSelect={() => onChoose(result)}
+              onPointerEnter={() => onPointerIntent?.(result)}
             />
           ))}
         </CommandGroup>

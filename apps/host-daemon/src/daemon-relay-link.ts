@@ -7,9 +7,9 @@ import {
 import type { PreviewProxyRequest, PreviewProxyResponse } from "@sigo/cloud-environments/contract";
 import type { HostDaemonDiagnostics } from "@sigo/environment/contract";
 import { runRelayConnector } from "@sigo/environment/server";
+import type { Carrier } from "@sigo/secure-channel";
 
 import type { RelaySupervisor } from "./relay-supervisor.ts";
-import type { StreamChannelRegistration } from "./stream-socket.ts";
 
 export interface DaemonRelayLinkOptions {
   readonly environmentId: string;
@@ -19,8 +19,7 @@ export interface DaemonRelayLinkOptions {
   readonly shutdown: AbortSignal;
   readonly serviceDiscovery: ServiceDiscovery;
   readonly serviceOrigin: () => URL | undefined;
-  readonly local: () => { port: number; origin: URL; tunnelKey: string };
-  readonly streamRoutes: readonly StreamChannelRegistration["route"][];
+  acceptChannel: (carrier: Carrier, signal: AbortSignal) => Promise<void>;
   readonly relaySupervisor: () => Pick<RelaySupervisor, "refresh" | "connectionStatus"> | undefined;
   readonly coreDiagnostics: () => Promise<HostDaemonDiagnostics["core"]>;
   readonly onReady: (sendFrame: (frame: string) => void) => void;
@@ -40,7 +39,7 @@ export interface DaemonRelayLink {
 }
 
 export function createDaemonRelayLink(deps: DaemonRelayLinkOptions): DaemonRelayLink {
-  const { environmentId, identity, serviceDiscovery, streamRoutes } = deps;
+  const { environmentId, identity, serviceDiscovery } = deps;
   const shutdown = { signal: deps.shutdown };
   const serviceOrigin = deps.serviceOrigin;
   let relay: AbortController | undefined;
@@ -81,8 +80,7 @@ export function createDaemonRelayLink(deps: DaemonRelayLinkOptions): DaemonRelay
         relay: (relaySignal) => serviceDiscovery.relay(service.origin, relaySignal),
         environmentId,
         identity,
-        local: deps.local(),
-        streamRoutes,
+        acceptChannel: deps.acceptChannel,
         onReady(sendFrame, connected) {
           relayConnected = connected;
           relaySend = sendFrame;

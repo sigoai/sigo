@@ -4,7 +4,6 @@ import { useBotRoutines as useSharedRoutines } from "@sigo/routines/headless";
 import {
   computerClient,
   environmentKey,
-  workbenchProof,
   type EnvironmentClient,
 } from "../environment/environment-api.ts";
 import { useWorkbench } from "../workbench/workbench-context.ts";
@@ -13,11 +12,10 @@ import { useWorkbench } from "../workbench/workbench-context.ts";
 export function createWebRoutineTransport(client: EnvironmentClient): RoutineApiTransport {
   return {
     async postJson(path, body, signal) {
-      const { proof, lease } = await workbenchProof(client, "bots", signal, { join: true });
       const payload = body !== null && typeof body === "object" ? body : {};
-      return lease.api
+      return client.api
         .post(path, {
-          json: { ...proof, ...payload },
+          json: { ...payload },
           ...(signal && { signal }),
         })
         .json();

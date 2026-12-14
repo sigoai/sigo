@@ -46,8 +46,6 @@ const ENTRY: InboxEntry = {
 const ENVIRONMENT: EnvironmentConnection = {
   id: "env",
   post: () => Promise.reject(new Error("卡内回复测试不直接发请求")),
-  lease: () => ({ session: null, post: ENVIRONMENT.post }),
-  device: async () => undefined,
   join: async () => {},
 };
 const CURRENT: InboxPreview = { status: "current", tail: ["要继续吗？"], agent: null };

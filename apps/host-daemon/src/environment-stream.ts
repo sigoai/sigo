@@ -3,8 +3,13 @@ import type {
   EnvironmentProjection,
   EnvironmentProjectionSnapshot,
 } from "@sigo/environment/server";
+import { diffTopicValue, topicRequestSchema } from "@sigo/relay/contract";
 
+import { readOnChange, streamTopic, TopicReplay } from "./topic-replay.ts";
 import type { WorkbenchAccess, WorkbenchRequest } from "./workbench.ts";
+
+type ProjectionFrame = Extract<EnvironmentStreamEvent, { kind: "snapshot" }>;
+const histories = new WeakMap<EnvironmentProjection, TopicReplay<ProjectionFrame>>();
 
 const STREAM_HEADERS = {
   "Content-Type": "application/x-ndjson",
@@ -98,6 +103,35 @@ export async function handleEnvironmentStream(
     unwatch();
     request.signal?.removeEventListener("abort", abort);
     return reject(401, "session_required");
+  }
+
+  if (typeof body === "object" && body !== null && "subscription" in body) {
+    unwatch();
+    request.signal?.removeEventListener("abort", abort);
+    const topic = topicRequestSchema.safeParse(body);
+    if (!topic.success) return reject(400, "invalid_request");
+    const history = histories.get(projection) ?? new TopicReplay<ProjectionFrame>();
+    histories.set(projection, history);
+    return streamTopic({
+      source: {
+        open: (topicSignal) =>
+          readOnChange(
+            topicSignal,
+            async () => {
+              const current = projection.getSnapshot();
+              if (!current) throw new Error("Environment projection unavailable.");
+              return toSnapshotEvent(current, "initial");
+            },
+            (notify) => projection.subscribeStream(notify),
+          ),
+      },
+      replay: history,
+      cursor: topic.data.cursor,
+      signal: request.signal,
+      access,
+      snapshot: (event) => ({ value: event }),
+      diff: diffTopicValue,
+    });
   }
 
   const highWaterBytes = options.highWaterBytes ?? DEFAULT_HIGH_WATER_BYTES;

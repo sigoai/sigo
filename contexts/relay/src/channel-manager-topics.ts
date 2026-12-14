@@ -1,0 +1,125 @@
+import type { Session, Stream } from "@sigo/secure-channel";
+
+import type {
+  Attempt,
+  ChannelManagerOptions,
+  Entry,
+  TopicBinding,
+} from "./channel-manager-state.ts";
+import { openChannelStream, readChannelEvents, readChannelStream } from "./channel-stream.ts";
+
+const TOPIC_CATCH_UP_MS = 15_000;
+const RETRY_MIN_MS = 500;
+const TOPIC_RETRY_MAX_MS = 5_000;
+
+interface ChannelTopics {
+  retryTopic: (
+    target: Entry,
+    attempt: Attempt,
+    topic: TopicBinding<unknown>,
+    unavailable?: boolean,
+  ) => void;
+  readTopic: (
+    target: Entry,
+    attempt: Attempt,
+    topic: TopicBinding<unknown>,
+    stream: Stream,
+    early: boolean,
+  ) => Promise<void>;
+  requestTopic: (
+    target: Entry,
+    attempt: Attempt,
+    session: Session,
+    topic: TopicBinding<unknown>,
+  ) => void;
+}
+
+export function channelTopics(mark: ChannelManagerOptions["mark"]): ChannelTopics {
+  function retryTopic(
+    target: Entry,
+    attempt: Attempt,
+    topic: TopicBinding<unknown>,
+    unavailable = false,
+  ) {
+    const key = topic.definition.key ?? topic.definition.path;
+    const session = attempt.session;
+    const signal = attempt.controller.signal;
+    if (signal.aborted || !session || target.topics.get(key) !== topic) return;
+    if (topic.state.live || (topic.state.unavailable ?? false) !== unavailable)
+      topic.set({ ...topic.state, live: false, unavailable });
+    clearTimeout(topic.retry);
+    topic.retry = setTimeout(() => {
+      if (!signal.aborted && target.topics.get(key) === topic)
+        requestTopic(target, attempt, session, topic);
+    }, topic.delay);
+    topic.delay = Math.min(TOPIC_RETRY_MAX_MS, topic.delay * 2);
+  }
+
+  async function readTopic(
+    target: Entry,
+    attempt: Attempt,
+    topic: TopicBinding<unknown>,
+    stream: Stream,
+    early: boolean,
+  ) {
+    const { signal } = attempt.controller;
+    const path = topic.definition.path;
+    const key = topic.definition.key ?? path;
+    if (signal.aborted || target.topics.get(key) !== topic) return stream.reset();
+    topic.stream = stream;
+    topic.staged = undefined;
+    const name = path.slice(path.lastIndexOf("/") + 1);
+    const resumed = topic.state.cursor !== undefined;
+    let catchingUp = true;
+    let firstSnapshot = true;
+    const timer = setTimeout(() => stream.reset(), TOPIC_CATCH_UP_MS);
+    try {
+      const { head, body } = await readChannelStream(stream, early);
+      if (head.status === 503) return retryTopic(target, attempt, topic, true);
+      if (head.status !== 200) throw new Error("Topic subscription refused.");
+      for await (const input of readChannelEvents(body)) {
+        if (signal.aborted || target.topics.get(key) !== topic || topic.stream !== stream) return;
+        const frame = topic.definition.parse(input);
+        topic.apply(frame, catchingUp);
+        if (frame.kind === "snapshot" && firstSnapshot) {
+          firstSnapshot = false;
+          mark?.(target.environmentId, `first-snapshot:${name}`);
+        }
+        if (frame.kind === "caught-up" && catchingUp) {
+          clearTimeout(timer);
+          catchingUp = false;
+          target.delay = RETRY_MIN_MS;
+          topic.delay = RETRY_MIN_MS;
+          mark?.(target.environmentId, `live:${name}`);
+          if (resumed) mark?.(target.environmentId, "resumed");
+        }
+      }
+      throw new Error("Topic subscription closed.");
+    } finally {
+      clearTimeout(timer);
+      if (topic.stream === stream) topic.stream = undefined;
+      stream.reset();
+    }
+  }
+
+  function requestTopic(
+    target: Entry,
+    attempt: Attempt,
+    session: Session,
+    topic: TopicBinding<unknown>,
+  ) {
+    void openChannelStream(
+      session,
+      topic.definition.path,
+      { priority: "metadata", compressible: true },
+      {
+        method: "POST",
+        body: topic.definition.request?.(topic.state.cursor) ?? { cursor: topic.state.cursor },
+      },
+    )
+      .then((stream) => readTopic(target, attempt, topic, stream, false))
+      .catch(() => retryTopic(target, attempt, topic));
+  }
+
+  return { readTopic, requestTopic, retryTopic };
+}

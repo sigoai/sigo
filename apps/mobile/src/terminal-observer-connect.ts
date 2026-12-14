@@ -1,26 +1,22 @@
+import { markPhase } from "@sigo/relay/channel-client";
+/* oxlint-disable react-hooks/exhaustive-deps -- This hook keeps the original observer effect dependency contract. */
+// Terminal observer connection: attaches the observing stream and replays frames into the native surface.
+/* oxlint-disable react-hooks/exhaustive-deps -- This hook keeps the original observer effect dependency contract. */
+// Terminal observer connection: attaches the observing stream and replays frames into the native surface.
 /* oxlint-disable react-hooks/exhaustive-deps -- This hook keeps the original observer effect dependency contract. */
 // Terminal observer connection: attaches the observing stream and replays frames into the native surface.
 import { ReconnectInput, reconnectInputNotice } from "@sigo/terminals/client";
 import type { TerminalGrid } from "@sigo/terminals/contract";
 import { TERMINAL_RECORDS_PATH } from "@sigo/terminals/contract";
-import { useEffect, type MutableRefObject } from "react";
+import { useEffect } from "react";
 import { AppState } from "react-native";
 import { fromByteArray } from "react-native-quick-base64";
 
 import { EnvironmentError } from "./environment-api.ts";
-import type { TerminalPaneStatus } from "./environment/connection-scope.ts";
-import type { EnvironmentConnection } from "./environment/connection.ts";
-import type { MobileEnvironmentProjectionState } from "./environment/environment-projection.ts";
-import { AccessRefused, type AccessRefusal } from "./environment/join.ts";
-import {
-  InputRejected,
-  openTerminalChannel,
-  TakeRefused,
-  type ChannelControl,
-} from "./terminal-channel.ts";
-import type { TerminalLink } from "./terminal-link.ts";
+import { AccessRefused } from "./environment/join.ts";
+import { InputRejected, openTerminalChannel, TakeRefused } from "./terminal-channel.ts";
 import { meterTerminal } from "./terminal-metrics.ts";
-import type { ObserverFrame } from "./terminal-observer-frame.ts";
+import type { ObserverConnectionOptions } from "./terminal-observer-connect-types.ts";
 import {
   fitsGrid,
   MobileTerminalResume,
@@ -28,51 +24,12 @@ import {
   readObserverFrame,
   waitForObserverGrid,
   writable,
-  type GridMetrics,
-  type ObserverControlState,
-  type TerminalSurface,
   type Viewer,
 } from "./terminal-observer-surface.ts";
-import type { Operation } from "./terminal-observer-surface.ts";
 import { createTerminalReplay } from "./terminal-replay.ts";
 import { viewportSize } from "./terminal-viewport.ts";
 
-export function useTerminalObserverConnection(ctx: {
-  readonly viewer: MutableRefObject<Viewer | undefined>;
-  readonly terminal: MutableRefObject<TerminalSurface | null>;
-  readonly attemptSeq: MutableRefObject<number>;
-  readonly resumeState: MutableRefObject<MobileTerminalResume | undefined>;
-  readonly metrics: MutableRefObject<GridMetrics | undefined>;
-  readonly waiting: MutableRefObject<((metrics: GridMetrics) => void) | undefined>;
-  readonly lastFrameAtRef: MutableRefObject<number | undefined>;
-  readonly unavailableTries: MutableRefObject<number>;
-  readonly ready: boolean;
-  readonly active: boolean;
-  readonly visible: boolean;
-  readonly identityMismatch: boolean;
-  readonly environment: EnvironmentConnection;
-  readonly environmentState: MobileEnvironmentProjectionState | undefined;
-  readonly link: TerminalLink;
-  readonly autoReconnect: number;
-  readonly reconnectToken: number;
-  readonly initializeConnectionGrid: (connection: Viewer | undefined) => void;
-  readonly currentVisible: () => boolean;
-  readonly currentReference: () => TerminalLink["reference"];
-  readonly syncControl: (connection: Viewer) => void;
-  readonly controlChanged: (connection: Viewer, event: ChannelControl) => void;
-  readonly continueDirectInput: (connection: Viewer) => void;
-  readonly accessRequired: (reason?: AccessRefusal) => void;
-  readonly setOperationError: (message: string) => void;
-  readonly setViewport: (value: { width: number; height: number }) => void;
-  readonly setStatus: (status: TerminalPaneStatus) => void;
-  readonly setConnectionProbe: (value: boolean) => void;
-  readonly setControl: (control: ObserverControlState | undefined) => void;
-  readonly setOperation: (operation: Operation | undefined) => void;
-  readonly setObservedGrid: (metrics: GridMetrics | undefined) => void;
-  readonly setLastFrameAt: (value: number | undefined) => void;
-  readonly setRetryExhausted: (value: boolean) => void;
-  readonly setObserverFrame: (frame: ObserverFrame | undefined) => void;
-}) {
+export function useTerminalObserverConnection(ctx: ObserverConnectionOptions) {
   const {
     viewer: viewerRef,
     terminal: terminalRef,
@@ -317,7 +274,11 @@ export function useTerminalObserverConnection(ctx: {
             const isFirstFrame = !connection.firstFrameReceived;
             connection.firstFrameReceived = true;
             lastFrameAtRef.current = Date.now();
-            if (isFirstFrame) setLastFrameAt(lastFrameAtRef.current);
+            if (isFirstFrame) {
+              setLastFrameAt(lastFrameAtRef.current);
+              if (__DEV__ && environment.access)
+                markPhase(environment.access.scope.environmentId, "terminal-first-frame");
+            }
             if (unavailableTriesRef.current > 0) {
               unavailableTriesRef.current = 0;
               setRetryExhausted(false);

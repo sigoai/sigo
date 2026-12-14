@@ -4,6 +4,7 @@ import type { HostDaemonHolder, HostDaemonLauncher } from "@sigo/environment/con
 import type { CoreReport } from "@sigo/environment/server";
 import type { HostLookupFn, LoginShellPort, QuotaTimerScheduler } from "@sigo/model-access/server";
 import type { CliSubprocessPort, CliTurnDeadlines } from "@sigo/pi-brain-adapter";
+import type { Carrier } from "@sigo/secure-channel";
 import type { openNodeSqliteStore } from "@sigo/sqlite-store";
 
 import type { CloudHeartbeatReportResult } from "./cloud-reporter.ts";
@@ -136,6 +137,8 @@ export interface HostDaemon {
    * `cookie` is the Local owner session cookie (`name=value`, matching HTTP calls over loopback from this window for consistent control scope);
    * returns undefined if not a valid Local owner session or shutting down, and the caller closes the transport.
    */
+  acceptChannel(carrier: Carrier, signal: AbortSignal): Promise<void>;
+  openLocalChannel(cookie: string | undefined, carrier: Carrier): Promise<void>;
   openLocalRecords(cookie: string, transport: RecordTransport): OpenChannel | undefined;
   /**
    * Open a Files channel as Local owner over an in-process transport (ADR-0038, SIGO-420: MessagePort direct to the client in desktop host).

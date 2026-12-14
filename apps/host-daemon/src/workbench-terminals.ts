@@ -7,6 +7,7 @@ import {
   layoutShowsTerminal,
   TERMINAL_NAME_LABEL,
 } from "@sigo/layout/server";
+import { topicRequestSchema } from "@sigo/relay/contract";
 import {
   finishedTerminalScreenSchema,
   terminalPreviewsRequestSchema,
@@ -26,6 +27,7 @@ import {
   cliWorkbenchOperationSchema,
 } from "./cli-workbench-contract.ts";
 import { readCliWorkbench } from "./cli-workbench.ts";
+import { streamTerminalPreviews } from "./terminal-preview-topic.ts";
 import type { WorkbenchAccess, WorkbenchOptions, WorkbenchRequest } from "./workbench-contract.ts";
 import { reject, send } from "./workbench-http.ts";
 import { CLOSE_TIMEOUT_MS } from "./workbench-terminal-launcher.ts";
@@ -115,7 +117,7 @@ export async function finishedScreen(
 
 export async function terminalPreviews(
   request: WorkbenchRequest,
-  { coreSessions, environmentId }: WorkbenchOptions,
+  options: WorkbenchOptions,
   access: WorkbenchAccess,
 ): Promise<Response> {
   if (!access.active()) return reject(401, "session_required");
@@ -123,6 +125,12 @@ export async function terminalPreviews(
   if (access.authorize("observe", body)) return reject(403, "invalid_proof");
   const parsed = terminalPreviewsRequestSchema.safeParse(body);
   if (!parsed.success) return reject(400, "invalid_request");
+  if (typeof body === "object" && body !== null && "subscription" in body) {
+    const topic = topicRequestSchema.safeParse(body);
+    if (!topic.success) return reject(400, "invalid_request");
+    return streamTerminalPreviews(options, parsed.data, access, request.signal, topic.data.cursor);
+  }
+  const { coreSessions, environmentId } = options;
   const controller = new AbortController();
   const unwatch = access.watch(controller);
   const signal = request.signal

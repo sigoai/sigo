@@ -8,7 +8,6 @@ import { useState } from "react";
 import { Button, StatusDot, toast } from "../../ui/index.ts";
 import { environmentKey, reconnectRemoteEnvironment } from "../environment/environment-api.ts";
 import { reconnectEnvironmentProjection } from "../environment/environment-projection.ts";
-import { clearWaitingApproval } from "../environment/remote-access.ts";
 import { computerSpaces, machineStatusText, spaceOrder } from "./computer-spaces.ts";
 import type { Computer, ComputerStatus } from "./computers.ts";
 import { useCreateSpaceAction } from "./create-space.ts";
@@ -58,7 +57,11 @@ export function ComputerSpaces({
   const openWorkbench = useOpenScene();
   const layouts = useQueries({
     queries: cores.map((core) =>
-      layoutQuery(client, core.coreId, coreLayoutReadable(status, core)),
+      layoutQuery(
+        client,
+        core.coreId,
+        (computer.current || computer.local) && coreLayoutReadable(status, core),
+      ),
     ),
   });
   const queryClient = useQueryClient();
@@ -68,7 +71,6 @@ export function ComputerSpaces({
   const worktreeFocus = useFocusReturn();
   // After refusal, the group header stops polling on its own; retrying here clears the refused pending approval, reloads this Computer's directory, and reconnects.
   async function retry() {
-    if (client.target.via === "relay") clearWaitingApproval(client.target);
     const authorized = client.access?.signal.aborted
       ? await reconnectRemoteEnvironment(client)
       : client;
@@ -235,6 +237,12 @@ export function ComputerSpaces({
   return (
     <section
       aria-label={name}
+      onPointerEnter={() => {
+        if (!computer.current && status === "online") client.prewarm?.("pointer");
+      }}
+      onFocus={() => {
+        if (!computer.current && status === "online") client.prewarm?.("focus");
+      }}
       data-slot="computer-spaces"
       data-status={status}
       data-cloud={computer.isCloud ? "true" : undefined}

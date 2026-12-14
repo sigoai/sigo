@@ -160,7 +160,12 @@ If real core was not run, explicitly state "fixture-only verification".
 
 ### Perf Lane
 
-Wall-clock budgets (echo p95, click-to-frame) and per-frame sampling assertions (CDP screencast frames: same-frame switches, no intermediate or torn frames) depend on the machine's GPU and CPU, and hosted CI runners miss them even when behavior is correct. They live in the perf lane (`tooling/tests/perf-lane.ts`):
+The fixed-RTT Relay experience budget runs in the full-tier `e2e-real-core` Web suite with
+`SIGO_TEST_HC` set. It uses seven samples and a shaped loopback link for the Offline snapshot,
+live workbench, and first terminal frame. The separate one-exchange Inbox assertion also runs
+there. See the [Relay experience report](../research/relay-experience-v2.md) for reproduction.
+
+GPU-sensitive wall-clock budgets (echo p95, click-to-frame) and per-frame sampling assertions (CDP screencast frames: same-frame switches, no intermediate or torn frames) depend on the machine's GPU and CPU, and hosted CI runners miss them even when behavior is correct. They live in the perf lane (`tooling/tests/perf-lane.ts`):
 
 - A spec with budgets runs in two variants from the same body via `LANES`: `· functional` always runs, including in CI's `e2e-real-core`, and keeps every functional assertion; `@perf` adds the budget assertions and calls `requirePerfLane`, which skips it with `PERF_LANE_SKIP` unless `SIGO_TEST_PERF=1`.
 - A spec that is only measurements (for example `key-latency.spec.ts`) skips with `PERF_LANE_SKIP` as a whole and carries `@perf` in its title.

@@ -124,10 +124,12 @@ export function TabMiniMap({
 
 function PaneCard({
   pane,
+  offlineSnapshot,
   flex,
   onOpenTerminal,
 }: {
   readonly pane: LivePaneDescriptor;
+  readonly offlineSnapshot: boolean;
   readonly flex: number;
   readonly onOpenTerminal: (
     reference: TerminalReference,
@@ -140,8 +142,9 @@ function PaneCard({
   const borderStyle = attention
     ? { borderWidth: 1, borderColor: colors.statusAttentionRing }
     : { borderWidth: StyleSheet.hairlineWidth, borderColor: colors.lineHair };
-  const statusText =
-    pane.status === "attention"
+  const statusText = offlineSnapshot
+    ? "offline"
+    : pane.status === "attention"
       ? "waiting for reply"
       : pane.status === "active"
         ? "in progress"
@@ -173,13 +176,17 @@ function PaneCard({
         </Text>
       </View>
       <View style={styles.paneBody}>
-        {pane.preview ? (
+        {pane.preview && !offlineSnapshot ? (
           <Text className="font-mono text-caption-sm text-fg-terminal" ellipsizeMode="tail">
             {pane.preview}
           </Text>
         ) : (
           <Text className="font-mono text-caption-sm text-fg-subtle" numberOfLines={2}>
-            {pane.live ? "Connected · waiting for output" : "Not running"}
+            {offlineSnapshot
+              ? "Preview unavailable offline"
+              : pane.live
+                ? "Connected · waiting for output"
+                : "Not running"}
           </Text>
         )}
       </View>
@@ -239,6 +246,7 @@ function LiveNode({
   coreId,
   lookup,
   previews,
+  offlineSnapshot,
   now,
   onOpenTerminal,
 }: {
@@ -248,6 +256,7 @@ function LiveNode({
   readonly coreId: string;
   readonly lookup: PaneStatusLookup;
   readonly previews: Readonly<Record<string, string>>;
+  readonly offlineSnapshot: boolean;
   readonly now: number;
   readonly onOpenTerminal: (
     reference: TerminalReference,
@@ -275,6 +284,7 @@ function LiveNode({
             coreId={coreId}
             lookup={lookup}
             previews={previews}
+            offlineSnapshot={offlineSnapshot}
             now={now}
             onOpenTerminal={onOpenTerminal}
           />
@@ -283,7 +293,14 @@ function LiveNode({
     );
   }
   const pane = describeLayoutPane(node, directory, environmentId, coreId, lookup, previews, now);
-  return <PaneCard pane={pane} flex={nodeWeight(node)} onOpenTerminal={onOpenTerminal} />;
+  return (
+    <PaneCard
+      pane={pane}
+      offlineSnapshot={offlineSnapshot}
+      flex={nodeWeight(node)}
+      onOpenTerminal={onOpenTerminal}
+    />
+  );
 }
 
 /**
@@ -299,6 +316,7 @@ export function LivePaneMap({
   coreId,
   lookup,
   previews,
+  offlineSnapshot = false,
   now,
   onOpenTerminal,
 }: {
@@ -310,6 +328,7 @@ export function LivePaneMap({
   readonly coreId: string;
   readonly lookup: PaneStatusLookup;
   readonly previews: Readonly<Record<string, string>>;
+  readonly offlineSnapshot?: boolean;
   readonly now: number;
   readonly onOpenTerminal: (
     reference: TerminalReference,
@@ -326,6 +345,7 @@ export function LivePaneMap({
         coreId={coreId}
         lookup={lookup}
         previews={previews}
+        offlineSnapshot={offlineSnapshot}
         now={now}
         onOpenTerminal={onOpenTerminal}
       />

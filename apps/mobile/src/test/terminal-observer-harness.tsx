@@ -193,8 +193,6 @@ export function environment() {
   return {
     id: "env",
     post,
-    lease: () => ({ session: null, post }),
-    device: vi.fn() as unknown as EnvironmentConnection["device"],
     join: vi.fn().mockResolvedValue(undefined),
   };
 }

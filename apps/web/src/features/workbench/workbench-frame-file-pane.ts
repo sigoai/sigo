@@ -24,7 +24,7 @@ interface FilePaneInput {
 export function openFilePaneAsWorkbenchPane(input: FilePaneInput): void {
   const peekAtStart = input.chromeStore.getState().peek;
   const targetClient = computerClient(input.workbench, input.target.environmentId);
-  const channelClient = getFilesChannelClient(targetClient, input.desktopBridge as never);
+  const channelClient = getFilesChannelClient(targetClient);
   void pinFileTargetAsPane({
     target: input.target,
     environmentKey: environmentKey(targetClient.target),

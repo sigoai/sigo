@@ -1,20 +1,16 @@
-import { randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { accessSessionCookie, LocalOwnerAuth } from "@sigo/access/server";
+import { LocalOwnerAuth } from "@sigo/access/server";
 import { ENVIRONMENT_HELLO_PATH } from "@sigo/environment/contract";
-import {
-  environmentName,
-  loadAccountLink,
-  loadRelayIdentity,
-  readAccountLinkStatus,
-} from "@sigo/environment/server";
+import { environmentName, loadRelayIdentity } from "@sigo/environment/server";
 import type { Notifications } from "@sigo/notifications/server";
+import { LOCAL_CHANNEL_PATH } from "@sigo/relay/contract";
 
 import { AccessUnavailable, type AccessAuthority } from "./access-authority.ts";
 import { AccountLinker } from "./account-link.ts";
+import type { ChannelCaller } from "./api-context.ts";
 import { botRuntimeRoute } from "./bot-runtime-routes.ts";
 import { CLI_AGENT_READ_PATH, CLI_AGENT_WRITE_PATH } from "./cli-agent-contract.ts";
 import { serveCliAgentTarget } from "./cli-agent-remote.ts";
@@ -23,23 +19,24 @@ import { CLI_TERMINAL_WRITE_PATH } from "./cli-terminal-write-contract.ts";
 import { serveCliTerminalWriteTarget } from "./cli-terminal-write-remote.ts";
 import type { createCliTerminalWrite } from "./cli-terminal-write.ts";
 import { refuse, type HostDaemonOptions as _HostDaemonOptions } from "./daemon-contract.ts";
-import { readJson, send } from "./http-io.ts";
-import { handleApi, handleLocalSession, type ApiCaller, type LazySubsystem } from "./http.ts";
+import { readJson, reject, send, type ApiRequest, type ApiResponse } from "./http-io.ts";
+import {
+  handleApi,
+  handleLocalSession,
+  channelMayDispatch,
+  type ApiCaller,
+  type LazySubsystem,
+} from "./http.ts";
+import { checkRemoteComputerLink } from "./remote-computer-access.ts";
 
 type OwnerCaller = Extract<ApiCaller, { kind: "owner" }>;
 import type { LivePreviewBroker } from "./live-preview.ts";
-import {
-  API_HEADERS,
-  isTunnelRequest,
-  loopbackRefusal,
-  pageHeaders,
-  readPageOrigins,
-  TUNNEL_HEADER,
-} from "./loopback.ts";
+import { API_HEADERS, loopbackRefusal, pageHeaders, readPageOrigins } from "./loopback.ts";
 import { serveProtocolHello } from "./protocol-http.ts";
 import {
+  CLI_COMPUTER_STATUS_PATH,
   REMOTE_RUNTIME_UPDATE_PATH,
-  remoteRuntimeUpdateRequestSchema,
+  channelRuntimeUpdateSchema,
 } from "./remote-computer-contract.ts";
 import type { RuntimeSupervisor } from "./runtime-supervisor.ts";
 import { markLocalEnvironment, WebAssets } from "./web-assets.ts";
@@ -73,7 +70,8 @@ export interface DaemonHttp {
   readonly serve: (request: IncomingMessage, response: ServerResponse) => void;
   readonly localOwner: LocalOwnerAuth;
   readonly accountLink: AccountLinker;
-  readonly tunnelKey: string;
+  dispatchApi(request: ApiRequest, response: ApiResponse, caller: ApiCaller): Promise<void>;
+  trackChannel(work: Promise<void>): Promise<void>;
   readonly pageOrigins: ReturnType<typeof readPageOrigins>;
   localOwnerCaller(cookie: string | undefined): OwnerCaller | undefined;
   pendingApis(): readonly Promise<void>[];
@@ -86,7 +84,6 @@ export function createDaemonHttp(deps: DaemonHttpOptions): DaemonHttp {
 
   // Local owner (ADR-0014): current round's credential is written to the state directory after listen starts; Relay tunnel requests are identified by the in-memory tunnel key.
   const localOwner = new LocalOwnerAuth(stateDirectory, options.localSecret);
-  const tunnelKey = randomBytes(32).toString("base64url");
   const pageOrigins = readPageOrigins(options.pageOrigins);
   const assetsDirectory =
     options.webAssets ?? dirname(fileURLToPath(import.meta.resolve("@sigo/web/assets")));
@@ -104,7 +101,7 @@ export function createDaemonHttp(deps: DaemonHttpOptions): DaemonHttp {
   });
 
   /** Local direct (non-Relay-tunnel) API caller: accepts only this instance's Local owner cookie. */
-  function localCaller(request: IncomingMessage): ApiCaller | undefined {
+  function localCaller(request: IncomingMessage): OwnerCaller | undefined {
     return localOwnerCaller(request.headers.cookie);
   }
 
@@ -132,48 +129,28 @@ export function createDaemonHttp(deps: DaemonHttpOptions): DaemonHttp {
 
   let updateInFlight: Promise<unknown> | undefined;
 
-  async function serveRemoteUpdate(request: IncomingMessage, response: ServerResponse) {
-    if (request.method !== "POST") return refuse(response, 405, "method_not_allowed");
-    const session = accessSessionCookie(deps.origin()).read(request.headers.cookie);
-    if (!session || !access.hasSession(session)) return refuse(response, 401, "session_required");
-    const parsed = remoteRuntimeUpdateRequestSchema.safeParse(await readJson(request, 4096));
-    if (!parsed.success) return refuse(response, 400, "invalid_request");
-    if (!(await access.authorizeSession("runtime-update", session, parsed.data)))
-      return refuse(response, 403, "invalid_proof");
-    if (!options.allowRemoteWrites) return refuse(response, 403, "remote_write_disabled");
+  async function serveRemoteUpdate(
+    request: ApiRequest,
+    response: ApiResponse,
+    channel: ChannelCaller,
+  ) {
+    if (request.method !== "POST") return reject(response, 405, "method_not_allowed");
+    if (!channel.active()) return reject(response, 401, "session_required");
+    const parsed = channelRuntimeUpdateSchema.safeParse(await readJson(request, 4096));
+    if (!parsed.success) return reject(response, 400, "invalid_request");
+    if (!options.allowRemoteWrites) return reject(response, 403, "remote_write_disabled");
     const update = options.updateRuntime;
-    if (!update) return refuse(response, 404, "update_unavailable");
-    const link = loadAccountLink(stateDirectory);
-    const { key, source, generation } = parsed.data;
-    if (!link || link.unlinkedAt || source.id === environmentId)
-      return refuse(response, 409, "link_changed");
-    const publicKey = Buffer.concat([
-      Buffer.from([4]),
-      Buffer.from(key.x, "base64url"),
-      Buffer.from(key.y, "base64url"),
-    ]).toString("base64url");
-    const signal = AbortSignal.any([shutdown, AbortSignal.timeout(4_000)]);
-    const [destination, caller] = await Promise.all([
-      readAccountLinkStatus(link, environmentId, signal, identity.publicKey),
-      readAccountLinkStatus(link, source.id, signal, publicKey),
-    ]);
-    const current = loadAccountLink(stateDirectory);
-    if (
-      !destination?.active ||
-      !destination.keyMatches ||
-      destination.generation !== generation ||
-      !caller?.active ||
-      !caller.keyMatches ||
-      caller.generation !== source.generation ||
-      !current ||
-      current.unlinkedAt ||
-      current.service !== link.service ||
-      current.accountId !== link.accountId ||
-      current.linkedAt.getTime() !== link.linkedAt.getTime()
-    )
-      return refuse(response, 409, "link_changed");
+    if (!update) return reject(response, 404, "update_unavailable");
+    const signal = channel.lifetime;
+    const currentLink = await checkRemoteComputerLink(
+      { stateDirectory, environmentId, environmentKey: identity.publicKey },
+      parsed.data,
+      channel.publicKey,
+      signal,
+    );
     if (response.destroyed || signal.aborted) return;
-    if (!access.hasSession(session)) return refuse(response, 401, "session_required");
+    if (!currentLink?.()) return reject(response, 409, "link_changed");
+    if (!channel.active()) return reject(response, 401, "session_required");
     if (!updateInFlight) {
       updateInFlight = Promise.resolve()
         .then(update)
@@ -227,82 +204,104 @@ export function createDaemonHttp(deps: DaemonHttpOptions): DaemonHttp {
     }
     for (const [name, value] of Object.entries(API_HEADERS)) response.setHeader(name, value);
     if (refusal) return refuse(response, 403, refusal);
-    let caller: ApiCaller | undefined;
-    if (isTunnelRequest(request.headers[TUNNEL_HEADER], tunnelKey)) caller = { kind: "device" };
-    else if (path === "/api/local/session") {
+    if (path === "/api/local/session") {
       track(handleLocalSession(request, response, localOwner), response);
       return;
-    } else caller = localCaller(request);
-    // Local direct request without a valid Local owner cookie: always 403. Trusted devices arrive via Relay tunnel only.
+    }
+    const caller = localCaller(request);
+    // Direct API calls require the Local owner cookie.
     if (!caller) {
       request.resume();
       return refuse(response, 403, "local_owner_required");
     }
-    if (path === ENVIRONMENT_HELLO_PATH) {
-      track(serveProtocolHello(request, response, deps.protocol()), response);
+    if (path === LOCAL_CHANNEL_PATH && caller.kind === "owner") {
+      if (request.method !== "POST") return refuse(response, 405, "method_not_allowed");
+      request.resume();
+      response.writeHead(204).end();
       return;
     }
-    if (path === CLI_TERMINAL_WRITE_PATH) {
-      if (caller.kind !== "device") return refuse(response, 403, "device_only");
+    if (path === ENVIRONMENT_HELLO_PATH) {
       track(
-        serveCliTerminalWriteTarget(request, response, deps.origin(), {
-          stateDirectory,
-          environmentId,
-          environmentKey: identity.publicKey,
-          access,
-          allowWrites: options.allowRemoteWrites === true,
-          shutdown,
-          serve: deps.serveTerminalWrite,
+        serveProtocolHello(request, response, {
+          ...deps.protocol(),
         }),
         response,
       );
       return;
     }
-    if (path === CLI_AGENT_READ_PATH || path === CLI_AGENT_WRITE_PATH) {
-      if (caller.kind !== "device") return refuse(response, 403, "device_only");
-      track(
-        serveCliAgentTarget(request, response, deps.origin(), {
-          stateDirectory,
-          environmentId,
-          environmentKey: identity.publicKey,
-          access,
-          allowWrites: options.allowRemoteWrites === true,
-          shutdown,
+    track(dispatchApi(request, response, caller), response);
+  }
+
+  async function dispatchApi(request: ApiRequest, response: ApiResponse, caller: ApiCaller) {
+    const path = request.url ?? "/";
+    if (caller.kind === "channel" && !channelMayDispatch(caller, path))
+      return reject(response, 401, "session_required");
+    const channel = caller.kind === "channel" ? caller : undefined;
+    if (path === CLI_COMPUTER_STATUS_PATH && channel) {
+      return send(response, 200, {
+        ...deps.protocol(),
+      });
+    }
+    if (
+      path === CLI_TERMINAL_WRITE_PATH ||
+      path === CLI_AGENT_READ_PATH ||
+      path === CLI_AGENT_WRITE_PATH ||
+      path === REMOTE_RUNTIME_UPDATE_PATH
+    ) {
+      if (caller.kind === "owner") return reject(response, 403, "device_only");
+      const target = {
+        stateDirectory,
+        environmentId,
+        environmentKey: identity.publicKey,
+        allowWrites: options.allowRemoteWrites === true,
+      };
+      if (path === CLI_TERMINAL_WRITE_PATH)
+        return serveCliTerminalWriteTarget(
+          request,
+          response,
+          {
+            ...target,
+            serve: deps.serveTerminalWrite,
+          },
+          caller,
+        );
+      if (path === REMOTE_RUNTIME_UPDATE_PATH) return serveRemoteUpdate(request, response, caller);
+      return serveCliAgentTarget(
+        request,
+        response,
+        {
+          ...target,
           serve: deps.serveAgent,
           recordReplied: (device, answered) => deps.notifications.recordReplied(device, answered),
-        }),
-        response,
+        },
+        caller,
       );
-      return;
     }
-    if (path === REMOTE_RUNTIME_UPDATE_PATH) {
-      if (caller.kind !== "device") return refuse(response, 403, "device_only");
-      track(serveRemoteUpdate(request, response), response);
-      return;
-    }
-    const apiCaller = caller;
+    const runtimeSupervisor = deps.getRuntimeSupervisor();
     const workerRoute = runtimeSupervisor && botRuntimeRoute(path);
     if (runtimeSupervisor && workerRoute) {
-      track(
-        runtimeSupervisor.serveRoute(request, response, workerRoute, caller, {
-          access,
-          origin: deps.origin(),
-          watchCore,
-        }),
-        response,
-      );
-      return;
+      return runtimeSupervisor.serveRoute(request, response, workerRoute, caller, {
+        access,
+        origin: deps.origin(),
+        watchCore,
+      });
     }
-    const handled = () => handleApi(request, response, apiCaller, deps.apiOptions());
     const needs = deps.lazySubsystemsFor(path);
-    track(needs.length > 0 ? deps.loadSubsystems(needs).then(handled) : handled(), response);
+    if (needs.length > 0) await deps.loadSubsystems(needs);
+    return handleApi(request, response, caller, deps.apiOptions());
+  }
+
+  function trackChannel(work: Promise<void>): Promise<void> {
+    pendingApi.add(work);
+    return work.finally(() => pendingApi.delete(work));
   }
 
   return {
     serve,
     localOwner,
     accountLink,
-    tunnelKey,
+    dispatchApi,
+    trackChannel,
     pageOrigins,
     localOwnerCaller,
     pendingApis: () => [...pendingApi],

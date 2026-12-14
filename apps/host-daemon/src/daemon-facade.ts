@@ -19,6 +19,8 @@ import type { TerminalDataChannels } from "./terminal-data-channel.ts";
 
 export interface HostDaemonFacadeOptions {
   readonly port: number;
+  readonly acceptChannel: HostDaemon["acceptChannel"];
+  readonly openLocalChannel: HostDaemon["openLocalChannel"];
   readonly credential: ReturnType<LocalOwnerAuth["publish"]>;
   readonly getLivePreview: () => LivePreviewBroker | undefined;
   readonly runtimeSupervisor: RuntimeSupervisor | undefined;
@@ -72,6 +74,8 @@ export function createHostDaemonFacade(deps: HostDaemonFacadeOptions): HostDaemo
       runtimeSupervisor?.publishSnapshots() ??
       (await loadBotRuntime()).botSnapshots.publishAllNow(),
     ...(runtimeSupervisor && { upgradeWorkers: () => runtimeSupervisor.upgrade() }),
+    acceptChannel: deps.acceptChannel,
+    openLocalChannel: deps.openLocalChannel,
     openLocalRecords(cookie, transport) {
       if (deps.shutdown.aborted) return undefined;
       const caller = http.localOwnerCaller(cookie);

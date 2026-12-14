@@ -321,6 +321,7 @@ export async function createDesktopServices(deps: DesktopServicesDeps): Promise<
   // Terminal data channel (ADR-0028, SIGO-289): directly to Host daemon via MessagePort when managed, or directly from the worker over loopback WebSocket when unmanaged;
   // the main process only hands off the port or injects the handshake cookie and never touches terminal bytes.
   const records = new TerminalRecords({
+    openHostedSecureChannel: (port, cookie) => legacy?.openSecureChannel(port, cookie) ?? false,
     openHosted: (port, cookie) => legacy?.openRecords(port, cookie) ?? false,
     openHostedFiles: (port, cookie) => legacy?.openFiles(port, cookie) ?? false,
     openHostedConversations: (port, cookie) => legacy?.openConversations(port, cookie) ?? false,

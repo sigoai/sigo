@@ -1,3 +1,4 @@
+import { offlineSnapshotTtl } from "@sigo/state";
 import type { KeyedStore } from "@sigo/state";
 
 import type {
@@ -117,5 +118,77 @@ export function applyStreamEvent(
       recoveries: current.recoveries + Number(result.recovered && current.projection !== undefined),
     },
     resync: false,
+  };
+}
+
+export function offlineProjectionState(
+  current: EnvironmentProjectionStoreState,
+  event: EnvironmentStreamEvent,
+  savedAt: number,
+): EnvironmentProjectionStoreState | undefined {
+  if (
+    current.status === "approval" ||
+    current.status === "disconnected" ||
+    savedAt + offlineSnapshotTtl <= Date.now()
+  )
+    return undefined;
+  const result = reduceEnvironmentStreamEvent(undefined, event);
+  if (result.kind === "resync") return undefined;
+  return {
+    ...current,
+    status: "ready",
+    projection: result.state,
+    offlineSnapshotAt: savedAt,
+    updatedAt: savedAt,
+    transportScope: "reconnecting",
+    streamDisconnected: true,
+  };
+}
+
+export function scheduleOfflineExpiry(
+  savedAt: number | undefined,
+  expire: () => void,
+): ReturnType<typeof setTimeout> | undefined {
+  if (savedAt !== undefined)
+    return setTimeout(expire, Math.max(0, savedAt + offlineSnapshotTtl - Date.now()));
+}
+
+export function expiredProjectionState(
+  current: EnvironmentProjectionStoreState,
+): EnvironmentProjectionStoreState {
+  return {
+    ...INITIAL_ENVIRONMENT_PROJECTION,
+    transportScope: current.transportScope,
+    streamDisconnected: true,
+  };
+}
+
+export function isProjectionRefused(state: EnvironmentProjectionStoreState): boolean {
+  return state.status === "refused" || state.status === "local_unauthorized";
+}
+
+export function hasUnseededProjection(state: EnvironmentProjectionStoreState): boolean {
+  return !state.projection && !isProjectionRefused(state);
+}
+
+export function retryingProjectionState(
+  current: EnvironmentProjectionStoreState,
+): EnvironmentProjectionStoreState {
+  const { projection, updatedAt, recoveries, offlineSnapshotAt } = current;
+  return {
+    ...INITIAL_ENVIRONMENT_PROJECTION,
+    ...(projection && { status: "ready", projection, updatedAt, recoveries, offlineSnapshotAt }),
+  };
+}
+
+export function signedOutProjectionState(
+  refusal: EnvironmentRefusal | undefined,
+): EnvironmentProjectionStoreState {
+  return {
+    ...INITIAL_ENVIRONMENT_PROJECTION,
+    status: refusal ? "refused" : "disconnected",
+    refusal,
+    transportScope: "unauthorized",
+    streamDisconnected: true,
   };
 }

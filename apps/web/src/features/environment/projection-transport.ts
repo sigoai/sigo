@@ -1,43 +1,29 @@
 import {
-  EnvironmentHelloRefused,
-  type EnvironmentApproval,
+  EnvironmentUpdateRequired,
   type ProjectionFailure,
   type ProjectionTransport,
 } from "@sigo/environment/client";
-import { ENVIRONMENT_STREAM_PATH, readEnvironmentStreamEvents } from "@sigo/environment/contract";
+import {
+  ENVIRONMENT_STREAM_PATH,
+  environmentStreamEventSchema,
+  readEnvironmentStreamEvents,
+  type EnvironmentStreamEvent,
+} from "@sigo/environment/contract";
+import { measureTopic, TopicUnavailable } from "@sigo/relay/channel-client";
+import type { TopicCursor } from "@sigo/relay/contract";
+import { offlineSnapshotMatches } from "@sigo/state";
 import { HTTPError } from "ky";
 
 import { clearWebEnvironment } from "../security/access-scopes.ts";
-import { getOrCreateDeviceKey } from "./device-key.ts";
-import { proveDevice } from "./device-proof.ts";
-import {
-  joinSession,
-  leaseSession,
-  type EnvironmentClient,
-  type EnvironmentLease,
-} from "./environment-api.ts";
-import {
-  clearWaitingApproval,
-  loadWaitingApproval,
-  readApprovalStatus,
-  RemoteAccessRefused,
-  remoteRefusal,
-  type WaitingApproval,
-} from "./remote-access.ts";
-
-class RejectedProjectionSession extends Error {
-  readonly lease: EnvironmentLease;
-
-  constructor(lease: EnvironmentLease, cause: HTTPError) {
-    super(cause.message, { cause });
-    this.lease = lease;
-  }
-}
+import { webOfflineSnapshot } from "../security/offline-snapshot.ts";
+import { LocalOwnerRequired } from "./channel-port.ts";
+import { WebApprovalPending } from "./channel-worker-bridge.ts";
+import type { EnvironmentClient } from "./environment-api.ts";
+import { RemoteAccessRefused, remoteRefusal } from "./remote-access.ts";
 
 async function* decodeChunks(
   body: ReadableStream<Uint8Array<ArrayBuffer>>,
   signal: AbortSignal,
-  resetProtocol?: () => void,
 ): AsyncGenerator<string> {
   const reader = body.pipeThrough(new TextDecoderStream(), { signal }).getReader();
   try {
@@ -49,101 +35,112 @@ async function* decodeChunks(
   } finally {
     await reader.cancel().catch(() => undefined);
     reader.releaseLock();
-    if (!signal.aborted) resetProtocol?.();
   }
 }
 
-async function pollApproval(client: EnvironmentClient, signal: AbortSignal) {
-  if (client.target.via !== "relay") return undefined;
-  try {
-    const status = await readApprovalStatus(client, signal);
-    if (status.state === "approved" || status.state === "expired")
-      clearWaitingApproval(client.target);
-    return status;
-  } catch (error) {
-    if (!(error instanceof HTTPError) || error.response.status !== 401) throw error;
-    clearWaitingApproval(client.target);
-    return undefined;
+async function* timedProjection(
+  events: AsyncIterable<EnvironmentStreamEvent>,
+  environmentId: string,
+): AsyncGenerator<EnvironmentStreamEvent> {
+  const timing = measureTopic(environmentId, "environment");
+  for await (const event of events) {
+    if (event.kind === "snapshot") timing.snapshot();
+    if (
+      (event.kind === "snapshot" && event.localCore.freshness === "fresh") ||
+      ((event.kind === "status" || event.kind === "delta") && event.freshness === "fresh")
+    )
+      timing.live();
+    yield event;
   }
-}
-
-async function namedApproval(
-  client: EnvironmentClient,
-  waiting: WaitingApproval,
-): Promise<EnvironmentApproval> {
-  if (!client.connection) throw new Error("Missing remote environment connection.");
-  return { waiting, environmentName: (await client.connection.environment()).name };
-}
-
-async function renewSession(lease: EnvironmentLease, signal: AbortSignal) {
-  const { client } = lease;
-  if (client.target.via !== "relay") throw new Error("Missing remote environment connection.");
-  const pending = loadWaitingApproval(client.target);
-  if (pending) {
-    const status = await pollApproval(client, signal);
-    if (status?.state === "approved") return { kind: "joined" } as const;
-    if (status?.state === "pending") {
-      return {
-        kind: "approval",
-        approval: await namedApproval(client, { ...pending, expiresAt: status.expiresAt }),
-      } as const;
-    }
-    // Keep a denied record across refreshes so the tab can still display the denial.
-    if (status?.state === "denied") return { kind: "refused", reason: "approval_denied" } as const;
-  }
-  const waiting = await joinSession(client, signal, lease);
-  return waiting
-    ? ({ kind: "approval", approval: await namedApproval(client, waiting) } as const)
-    : ({ kind: "joined" } as const);
 }
 
 export function webProjectionTransport(
   via: EnvironmentClient["target"]["via"],
   current: () => EnvironmentClient,
 ): ProjectionTransport {
+  let seed: { cursor: TopicCursor; value: unknown } | undefined;
+  let persist: ReturnType<typeof webOfflineSnapshot>;
+  let hydration: ReturnType<NonNullable<ProjectionTransport["loadSnapshot"]>> | undefined;
+
+  function loadSnapshot(signal: AbortSignal) {
+    if (hydration) return hydration;
+    const request = (async () => {
+      persist ??= webOfflineSnapshot(current().access, "environment", 512 * 1024);
+      const cached = await persist?.read();
+      if (!cached || signal.aborted) return undefined;
+      const event = environmentStreamEventSchema.safeParse(cached.value);
+      if (!event.success || event.data.kind !== "snapshot") return undefined;
+      if (cached.cursor && !seed) seed = { cursor: cached.cursor, value: cached.value };
+      return {
+        event: { ...event.data, ...(cached.cursor && { incarnation: cached.cursor.generation }) },
+        savedAt: cached.savedAt,
+      };
+    })();
+    hydration = request;
+    void request
+      .finally(() => {
+        if (hydration === request) hydration = undefined;
+      })
+      .catch(() => {});
+    return request;
+  }
   return {
     via,
+    loadSnapshot,
     async open(signal) {
-      // Directory challenge and stream share a pinned session so a rejected request does not rejoin after another client has replaced it.
+      await loadSnapshot(signal);
+      signal.throwIfAborted();
       const client = current();
-      const lease = leaseSession(client);
-      try {
-        const proof =
-          via === "relay"
-            ? await proveDevice(
-                lease,
-                "directory",
-                await getOrCreateDeviceKey(client.keyScope),
-                signal,
-              )
-            : {};
-        const response = await lease.api.post(ENVIRONMENT_STREAM_PATH, {
-          json: proof,
-          signal,
-          timeout: false,
-        });
-        if (!response.body) throw new Error("Missing environment projection stream body.");
-        return readEnvironmentStreamEvents(
-          decodeChunks(response.body, signal, client.resetProtocol),
-        );
-      } catch (error) {
-        if (via === "relay" && error instanceof HTTPError && error.response.status === 401) {
-          throw new RejectedProjectionSession(lease, error);
+      async function* followEnvironment() {
+        if (!client.topic) {
+          const response = await client.api.post(ENVIRONMENT_STREAM_PATH, {
+            json: {},
+            signal,
+            timeout: false,
+          });
+          if (!response.body) throw new Error("Missing Environment projection stream.");
+          yield* readEnvironmentStreamEvents(decodeChunks(response.body, signal));
+          return;
         }
-        throw error;
+        let wasLive = false;
+        for await (const state of client.topic({ path: ENVIRONMENT_STREAM_PATH }, signal, seed)) {
+          if (!state.live) {
+            if (state.unavailable) throw new TopicUnavailable();
+            if (wasLive) throw new Error("Environment subscription disconnected.");
+            continue;
+          }
+          if (!state.cursor || state.value === undefined) continue;
+          const event = environmentStreamEventSchema.parse(state.value);
+          if (event.kind !== "snapshot") throw new Error("Invalid Environment topic publication.");
+          seed = { cursor: state.cursor, value: state.value };
+          persist ??= webOfflineSnapshot(client.access, "environment", 512 * 1024);
+          if (persist) {
+            const exact = offlineSnapshotMatches(event, state.value);
+            persist.save(event, exact ? state.cursor : undefined);
+          }
+          wasLive = true;
+          yield { ...event, incarnation: state.cursor.generation };
+        }
       }
+      const events = followEnvironment();
+      if ((import.meta.env.DEV || import.meta.env.VITE_SIGO_TEST_HOOKS === "1") && via === "relay")
+        return timedProjection(events, client.target.environmentId);
+      return events;
     },
     async classify(error): Promise<ProjectionFailure> {
       const refusal = remoteRefusal(error);
       if (refusal) return { kind: "refused", reason: refusal };
-      if (error instanceof RejectedProjectionSession) {
-        return { kind: "unauthorized", renew: (signal) => renewSession(error.lease, signal) };
+      if (error instanceof EnvironmentUpdateRequired) return { kind: "update_required" };
+      if (error instanceof LocalOwnerRequired) return { kind: "unauthorized" };
+      if (error instanceof WebApprovalPending) {
+        const environment = await current().connection?.environment();
+        if (environment)
+          return {
+            kind: "approval",
+            approval: { waiting: error.review, environmentName: environment.name },
+          };
       }
-      if (
-        error instanceof EnvironmentHelloRefused &&
-        (error.status === 401 || error.status === 403)
-      )
-        return { kind: "unauthorized" };
+      if (error instanceof TopicUnavailable) return { kind: "core_unavailable" };
       if (!(error instanceof HTTPError)) return { kind: "transport" };
       const status = error.response.status;
       if (status === 401 || status === 403) return { kind: "unauthorized" };
@@ -157,13 +154,24 @@ export function webProjectionTransport(
           typeof body === "object" &&
           "error" in body &&
           body.error === "core_unavailable"
-        ) {
+        )
           return { kind: "core_unavailable" };
-        }
       }
       return { kind: "transport" };
     },
-    pollApproval: (signal) => pollApproval(current(), signal),
+    async pollApproval(signal, approval) {
+      signal.throwIfAborted();
+      const channel = await current().channel();
+      signal.throwIfAborted();
+      const { review, refusal, state } = channel.approvalStatus();
+      if (refusal === "approval_denied") return { state: "denied" };
+      if (refusal) throw new RemoteAccessRefused(refusal);
+      if (state.status === "live") return { state: "approved" };
+      if (state.status === "update-required") throw new EnvironmentUpdateRequired("update_daemon");
+      if (review && review.code === approval.waiting.code && review.expiresAt > Date.now())
+        return { state: "pending", expiresAt: review.expiresAt };
+      return { state: "expired" };
+    },
     onRefused(reason) {
       const client = current();
       if (client.access) void clearWebEnvironment(client.access, new RemoteAccessRefused(reason));

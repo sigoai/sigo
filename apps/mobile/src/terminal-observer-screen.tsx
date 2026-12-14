@@ -1,6 +1,7 @@
 // Terminal observer screen: notices, connection banner, alert rows, composer, and the reading text panel.
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 
+import { DevRelayTiming } from "./environment/relay-timing.tsx";
 import { TerminalConnectionBanner } from "./terminal-connection-banner.tsx";
 import { TerminalHistoryKeys } from "./terminal-history-keys.tsx";
 import { terminalHistory } from "./terminal-history.ts";
@@ -74,6 +75,9 @@ export function TerminalObserverScreen({
 
   return (
     <View style={styles.observer}>
+      {__DEV__ && props.environment.access && (
+        <DevRelayTiming environmentId={props.environment.access.scope.environmentId} />
+      )}
       <View
         style={styles.observer}
         accessibilityElementsHidden={readingText}

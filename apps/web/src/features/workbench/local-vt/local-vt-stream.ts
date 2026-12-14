@@ -2,12 +2,13 @@
 // with the stage once screen SAB and local grid arrive; frames follow the SAB frame by frame. Remote environments via Relay mount/unmount per
 // policy (SIGO-293): retain the old screen on disconnect and remount with backoff, swapping in the new screen only once the first frame arrives;
 // terminate immediately and clear the screen on revocation. Mount events are routed to takeover (LocalVtAttention) and input (LocalVtInput).
+import { markPhase } from "@sigo/relay/channel-client";
 import type { TerminalGrid } from "@sigo/terminals/contract";
 
 import { isDevHudEnabled } from "../../dev-hud/dev-hud-runtime.ts";
 import type { AttachTerminalViewport } from "../terminal-viewport.ts";
 import { LatencyPresentation } from "./latency-presentation.ts";
-import { LocalQueryFailed, type LocalMount, type LocalMountEvent } from "./local-channel.ts";
+import { LocalQueryFailed, type LocalMount } from "./local-channel.ts";
 import type { LocalVtAttention } from "./local-vt-attention.ts";
 import { terminalFileRequest, writeTerminalClipboard } from "./local-vt-file-links.ts";
 import { ScreenFollower } from "./local-vt-follower.ts";
@@ -19,6 +20,7 @@ import {
   reportStreamReady,
   retainsScreen,
 } from "./local-vt-lifecycle.ts";
+import { stagePresize } from "./local-vt-stage-presize.ts";
 import { LocalVtStreamEvents } from "./local-vt-stream-events.ts";
 import {
   applySurface,
@@ -156,7 +158,7 @@ export class LocalVtStream {
       this.#parts.ports.reference,
       this.drawing(),
       (event) => {
-        if (this.#mount === attached) this.#route(event);
+        if (this.#mount === attached) this.#events.route(event);
       },
       {
         retainScreen: this.#retainsScreen,
@@ -251,10 +253,6 @@ export class LocalVtStream {
     this.#detachViewport?.reveal();
   }
 
-  #route(event: LocalMountEvent) {
-    this.#events.route(event);
-  }
-
   #lifecycleHost(): LifecycleHost {
     return {
       ports: this.#parts.ports,
@@ -331,6 +329,11 @@ export class LocalVtStream {
       markFirstScreen: () => {
         this.#policy.firstScreen();
         this.#firstScreen = true;
+        if (
+          (import.meta.env.DEV || import.meta.env.VITE_SIGO_TEST_HOOKS === "1") &&
+          this.#parts.ports.remote
+        )
+          markPhase(this.#parts.ports.reference.environmentId, "terminal-first-frame");
         for (const notify of this.#firstScreenWaiters.splice(0)) notify();
       },
       refreshView: () => this.#parts.ports.viewer.terminal?.refresh(),
@@ -448,11 +451,7 @@ export class LocalVtStream {
           if (attention.presentedChanged(shown)) this.reveal();
         },
         // Remote environments mount/unmount per policy and wait for first screen on click (SIGO-293); skip presize.
-        ...(this.#policy.presizes && {
-          presize: (grid: TerminalGrid) => attention.presize(grid),
-          prepare: (signal: AbortSignal, focused: boolean) =>
-            attention.prepareRedraw(signal, focused),
-        }),
+        ...stagePresize(this.#policy.presizes, attention),
       });
     this.#follower.start();
     // Clicked before mounting (waiting for first screen): followLayout takes control once layout engine provides the grid.

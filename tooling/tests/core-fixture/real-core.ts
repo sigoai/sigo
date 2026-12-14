@@ -11,9 +11,11 @@ import { terminalRerunReceiptSchema } from "#test-fixtures/terminals-contract";
 import { readProbe, stopCoreAndWait } from "./helpers.ts";
 import type { ProbeReading, StartCoreOptions } from "./types.ts";
 
-const probe = fileURLToPath(new URL("../../docs/prototypes/dual-viewer/probe.py", import.meta.url));
-const flood = fileURLToPath(new URL("./flood.py", import.meta.url));
-const directViewer = fileURLToPath(new URL("./direct-viewer.py", import.meta.url));
+const probe = fileURLToPath(
+  new URL("../../../docs/prototypes/dual-viewer/probe.py", import.meta.url),
+);
+const flood = fileURLToPath(new URL("../flood.py", import.meta.url));
+const directViewer = fileURLToPath(new URL("../direct-viewer.py", import.meta.url));
 
 function parseLaunchedTerminal(json: string) {
   return terminalRerunReceiptSchema.parse(JSON.parse(json));

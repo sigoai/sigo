@@ -1,3 +1,4 @@
+import { markPhase } from "@sigo/relay/channel-client";
 // Terminal observer input: control sync, draft sends, take-control, data writes, and key queuing.
 import type { TerminalGrid } from "@sigo/terminals/contract";
 import type { MutableRefObject } from "react";
@@ -112,6 +113,8 @@ export function useTerminalInput(ctx: {
         !sameHolder(previous.holder, event.holder));
     connection.control = event;
     clipboard.current?.controlChanged(event);
+    if (__DEV__ && event.owner === "self" && previous?.owner !== "self")
+      markPhase(link.reference.environmentId, "terminal-control");
     if (event.owner === "self") connection.inputHeld = true;
     if (changed) {
       setOtherInput({ holder: event.holder });

@@ -20,6 +20,7 @@ export interface MobileHomeProps {
   readonly service: URL | undefined;
   readonly split: boolean;
   readonly foregroundActive: boolean;
+  readonly currentEnvironmentId?: string | undefined;
   readonly spacesActive: boolean;
   readonly spacesOpen: boolean;
   readonly networkEpoch: number;
@@ -76,6 +77,7 @@ export function MobileHome(props: MobileHomeProps) {
       service={service}
       split={props.split}
       selected={props.split && props.terminalVisible ? terminal?.link.reference : undefined}
+      currentEnvironmentId={props.currentEnvironmentId}
       selectedBot={props.split && props.topBot ? props.topBot.ref : undefined}
       viewed={
         props.terminalVisible &&

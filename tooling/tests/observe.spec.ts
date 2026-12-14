@@ -1,25 +1,58 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
 
-import { expect, type Page } from "@playwright/test";
+import { expect, test as base, type Page } from "@playwright/test";
 
-import { pageAccessSession } from "./api-probe.ts";
-import { captureScreen, seedSinglePaneSpace, readProbe, startCore } from "./core-fixture.ts";
-import { environmentRequest } from "./environment-client.ts";
+import {
+  captureScreen,
+  cleanUp,
+  seedSinglePaneSpace,
+  readProbe,
+  startCore,
+} from "./core-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 import { localTakes, startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
-import { caretCell, openComputer, openLocal, test, type SentRequest } from "./observe-fixture.ts";
 import {
   openWorkbenchTerminal,
   terminalCanvas,
   terminalShareUrl,
   waitForScene,
 } from "./scene-fixture.ts";
+import { shapeSecureInboxRelay, useRelayProxy } from "./secure-inbox-relay-proxy.ts";
 import { calibratedExitKey } from "./terminal-keyboard-fixture.ts";
 
 // Observing, Take control, and layout in the browser workbench. Browser-centric scenarios hit the Local workbench (`sigo start` local page + isolated core,
 // Local owner identity, ADR-0014); revocation, Relay access, and disconnect recovery use a real Host daemon linked to an account via `sigo login`,
 // with the browser opening the computer through Relay's E2E-encrypted tunnel (same path as production).
+
+/** Open this computer via Relay as the account owner. */
+async function openComputer(linked: LinkedEnvironment, page: Page, href = linked.remoteHref) {
+  await linked.signIn(page);
+  await page.goto(href);
+}
+
+/** Open the Local workbench as the Local owner (one shared local session per BrowserContext). */
+async function openLocal(local: LocalEnvironment, page: Page, href = local.href) {
+  await local.signIn(page);
+  await page.goto(href);
+}
+
+/**
+ * `defer` registers a cleanup step that runs in fixture teardown, newest first. Playwright still runs fixture teardown after a
+ * test times out, while a `finally` in a hung test body never runs, so Host daemon and core processes registered here cannot leak.
+ */
+const test = base.extend<{ defer: (step: () => unknown) => void }>({
+  // oxlint-disable-next-line no-empty-pattern -- Playwright reads fixture dependencies from the destructuring pattern.
+  defer: async ({}, use) => {
+    const steps: (() => unknown)[] = [];
+    await use((step) => {
+      steps.push(step);
+    });
+    await cleanUp(...steps.toReversed());
+  },
+});
+
+test.setTimeout(120_000);
 
 test("撤销设备关闭已打开的终端流，其他设备和 core 继续工作", async ({ page, browser }) => {
   const root = mkdtempSync("/tmp/hb-rv-");
@@ -52,10 +85,9 @@ test("撤销设备关闭已打开的终端流，其他设备和 core 继续工�
       text: "KEYS[]",
     });
     await linked.confirmDevices(page, revoked, retained);
-    const revokedSession = (await pageAccessSession(revoked)) ?? null;
     const before = core.monitor && (await readProbe(core.monitor));
 
-    // Footer: signed-in Web shows Workspaces and Settings (omits Add phone and account info); Account and devices opens from the top card in Settings.
+    // The signed-in Web footer opens Settings. Account and devices is available from the Settings account card.
     const footer = page.getByLabel("Footer");
     await expect(footer.getByRole("button", { name: "Add phone" })).toHaveCount(0);
     await expect(footer.getByRole("link", { name: /Account and devices/ })).toHaveCount(0);
@@ -77,16 +109,6 @@ test("撤销设备关闭已打开的终端流，其他设备和 core 继续工�
       revoked.getByRole("heading", { name: "Could not open this computer" }),
     ).toBeVisible();
     await expect(revoked.locator("canvas")).toHaveCount(0);
-    expect(
-      (
-        await environmentRequest(
-          linked.target,
-          "/api/challenge",
-          { purpose: "observe" },
-          revokedSession,
-        )
-      ).status,
-    ).toBe(401);
     await revoked.reload();
     await expect(revoked.getByText("revoked on this computer")).toBeVisible();
     await revoked.getByRole("button", { name: "Reconnect" }).click();
@@ -236,6 +258,35 @@ test("深链接打开正确的 t7，窄屏查看和刷新都保留同一程序",
 });
 
 /** Request sequence of interest for Seam B: Take control (with dimensions) and input commands. */
+interface SentRequest {
+  kind: "control" | "data" | "resize";
+  grid?: { cols: number; rows: number };
+}
+
+/**
+ * Row and column of the single input element (IME candidate anchor), computed from its offset relative to the canvas and cell size.
+ * Cell size is canvas dimensions divided by core-reported cols x rows (pane header grid), without reading view internals.
+ */
+async function caretCell(page: Page) {
+  const label = await page.locator('[data-slot="pane-grid"]').first().getAttribute("aria-label");
+  const [, cols, rows] = /^(\d+) columns, (\d+) rows$/.exec(label ?? "") ?? [];
+  if (!cols || !rows) return undefined;
+  return page.evaluate(
+    ([cols, rows]) => {
+      const input = document.activeElement;
+      const canvas = input?.closest(".terminal-viewport")?.querySelector("canvas");
+      if (!input || !canvas) return undefined;
+      const box = canvas.getBoundingClientRect();
+      const caret = input.getBoundingClientRect();
+      return {
+        col: Math.round((caret.left - box.left) / (box.width / cols)),
+        row: Math.round((caret.top - box.top) / (box.height / rows)),
+      };
+    },
+    [Number(cols), Number(rows)] as const,
+  );
+}
+
 test("直接在终端里输入：中文候选回车和 Web 退出键不进终端，粘贴与右键不回归", async ({ page }) => {
   const root = mkdtempSync("/tmp/hb-rr-");
   let core: Awaited<ReturnType<typeof startCore>> | undefined;
@@ -367,18 +418,21 @@ test("直接在终端里输入：中文候选回车和 Web 退出键不进终端
   }
 });
 
-test("Relay interruption recovers automatically and ending the session allows Terminal reconnect", async ({
+test("Host and Secure channel interruption recover on the original Terminal", async ({
   page,
   browser,
 }) => {
   const root = mkdtempSync("/tmp/hb-rr-");
   let core: Awaited<ReturnType<typeof startCore>> | undefined;
   let linked: LinkedEnvironment | undefined;
+  let relay: Awaited<ReturnType<typeof shapeSecureInboxRelay>> | undefined;
   try {
     core = await startCore(join(root, "core"), "reconnect-probe");
     await seedSinglePaneSpace(core.socketPath);
     linked = await startLinkedEnvironment({ browser, root, coreSocket: core.socketPath });
-    // Input over Relay travels through the data-channel tunnel (SIGO-293); bytes reaching core are verified via fixture / probe.
+    relay = await shapeSecureInboxRelay(linked.site.service.relayOrigin, 0);
+    await useRelayProxy(page, linked.site.service.origin, relay);
+    // Input reaches the isolated PTY through the Secure channel.
     const screen = await captureScreen(page);
     await openComputer(linked, page);
     await page.getByRole("link", { name: "reconnect-probe" }).click();
@@ -424,30 +478,13 @@ test("Relay interruption recovers automatically and ending the session allows Te
     await input.press("q");
     await expect.poll(screen).toContain("KEYS[61647271]");
 
-    // End the access session from outside the page. The browser must replace it and keep the original PTY.
-    const session = await pageAccessSession(page);
-    expect(session).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    expect((await environmentRequest(linked.target, "/api/logout", {}, session)).status).toBe(200);
-    await expect
-      .poll(
-        async () => {
-          const current = await pageAccessSession(page);
-          return current && current !== session ? current : undefined;
-        },
-        { timeout: 30_000 },
-      )
-      .toMatch(/^[A-Za-z0-9_-]{43}$/);
+    const previous = relay.flights.at(-1);
+    expect(previous).toBeDefined();
+    relay.drop();
+    await expect(transport).toBeVisible({ timeout: 30_000 });
+    relay.restore();
+    await expect.poll(() => relay?.flights.at(-1)).not.toBe(previous);
     await expect(transport).toHaveCount(0, { timeout: 45_000 });
-    await expect(page.getByRole("button", { name: "Scratch", exact: true })).toBeEnabled({
-      timeout: 20_000,
-    });
-    const retry = page
-      .locator('[data-slot="workbench-connection-banner"][data-scope="pane_stream"]')
-      .getByRole("button", { name: "Retry", exact: true });
-    await expect(retry).toBeVisible({ timeout: 15_000 });
-    await expect(output.locator("canvas")).toHaveCount(0);
-    await retry.click();
-    await expect(retry).toHaveCount(0);
     await expect(output.locator("canvas")).toHaveCount(1, { timeout: 15_000 });
     core.update("s");
     await expect.poll(screen).toContain("KEYS[6164727173]");
@@ -461,6 +498,7 @@ test("Relay interruption recovers automatically and ending the session allows Te
       ...(before.pid && { pid: before.pid }),
     });
   } finally {
+    await relay?.close();
     await linked?.dispose();
     try {
       await core?.stop();

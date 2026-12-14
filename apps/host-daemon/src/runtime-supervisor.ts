@@ -7,6 +7,7 @@ import type { BotPushSource } from "@sigo/notifications/server";
 import type { AccessSupervisor } from "./access-supervisor.ts";
 import type { ApiCaller, ApiOptions } from "./api-context.ts";
 import type { BotScopeRoute } from "./bot-route-auth.ts";
+import type { ApiRequest, ApiResponse } from "./http-io.ts";
 import type { RelaySupervisor } from "./relay-supervisor.ts";
 import { createRuntimeForwarding } from "./runtime-forwarding.ts";
 import { createRuntimeDemandControl } from "./runtime-supervisor-demand.ts";
@@ -53,8 +54,8 @@ export interface RuntimeSupervisor {
   relayPreview(request: PreviewProxyRequest): Promise<PreviewProxyResponse>;
   previewHttp(request: IncomingMessage, response: ServerResponse): Promise<void>;
   serveRoute(
-    request: IncomingMessage,
-    response: ServerResponse,
+    request: ApiRequest,
+    response: ApiResponse,
     route: BotScopeRoute,
     caller: ApiCaller,
     api: Pick<ApiOptions, "access" | "origin" | "watchCore">,

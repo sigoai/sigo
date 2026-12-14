@@ -64,6 +64,7 @@ export interface WorkbenchTarget {
 /** Repository projection source: selects projector per target, plus foreground cwds of terminals on that core (`address -> cwd`). */
 export interface WorkbenchRepositories {
   cwds: (coreId: string) => ReadonlyMap<string, string>;
+  subscribe?(listener: () => void): () => void;
   projectorFor: (target: WorkbenchTarget) => RepositoryProjectionService;
 }
 
@@ -106,6 +107,7 @@ export interface LocalHostRuntimes {
 
 export interface WorkbenchAccess {
   controlScopeId: string;
+  outputReplayScope?: string;
   relay?: boolean;
   /**
    * Whether terminals in this Environment may be controlled. Terminal creation and takeover share this check (ADR-0008: permission equals takeover).

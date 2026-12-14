@@ -12,6 +12,7 @@ import { ScrollView } from "react-native";
 
 import { NoComputerGuide } from "../account/no-computer-guide.tsx";
 import type { SelectedBotRef } from "../bots/bots-list-screen.tsx";
+import { DevRelayTiming } from "../environment/relay-timing.tsx";
 import { usePageHeader } from "../page-header/page-header-slot.tsx";
 import { PageStack } from "../page-header/page-stack.tsx";
 import { usePageScrolled } from "../page-header/use-page-scrolled.ts";
@@ -159,6 +160,12 @@ export function InboxScreen({
 
   const filter = effectiveFilter(chosen, inboxes);
   const view = accountInboxView(inboxes, filter);
+  const timingEnvironment =
+    filter.kind === "computer"
+      ? filter.id
+      : inboxes.length === 1
+        ? inboxes[0]?.computer.id
+        : undefined;
   const { handoff } = view;
   const filteredBotTasks =
     filter.kind === "computer"
@@ -248,6 +255,7 @@ export function InboxScreen({
         {platform === "android" && (
           <InboxFilterChips inboxes={inboxes} filter={filter} onFilter={setFilter} />
         )}
+        {__DEV__ && timingEnvironment && <DevRelayTiming environmentId={timingEnvironment} />}
         {sidebar && sidebarLeading}
         {handoff && (
           <HandoffCard

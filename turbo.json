@@ -49,6 +49,18 @@
         "PLAYWRIGHT_BROWSERS_PATH"
       ]
     },
+    "@sigo/web#test:browser": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/pnpm-lock.yaml",
+        "$TURBO_ROOT$/vitest.config.ts",
+        "$TURBO_ROOT$/tooling/check/run-unit-tests.mjs"
+      ],
+      "outputs": [],
+      "env": ["CI", "VITEST_MAX_WORKERS", "SIGO_TEST_RUNTIME"],
+      "passThroughEnv": ["PLAYWRIGHT_BROWSERS_PATH"]
+    },
     "//#test:tooling": {
       "dependsOn": ["@sigo/state#build"],
       "inputs": ["$TURBO_DEFAULT$", "pnpm-lock.yaml"],

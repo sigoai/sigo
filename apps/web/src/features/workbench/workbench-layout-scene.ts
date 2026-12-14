@@ -45,6 +45,7 @@ export type TabSelection = { spaceId: string; tabId?: string };
 
 export interface WorkbenchCoreProps {
   directory: TerminalDirectory;
+  computerActive: boolean;
   core: Core;
   workbenchActive: boolean;
   spaceId: string | undefined;
@@ -57,6 +58,7 @@ export interface WorkbenchCoreProps {
 
 export function useWorkbenchScene({
   directory,
+  computerActive,
   core,
   workbenchActive,
   spaceId,
@@ -106,12 +108,16 @@ export function useWorkbenchScene({
     edit,
     movePane: submitMovePane,
     refresh: refreshLayout,
-  } = useLayout(client, core.coreId, !coreLink.lost && layoutReadable("online", core.machine));
+  } = useLayout(
+    client,
+    core.coreId,
+    computerActive && !coreLink.lost && layoutReadable("online", core.machine),
+  );
   const movePaneUnsupported = useMovePaneUnsupported(environmentId);
   const cache = useQueryClient();
   // New terminals can target other online Computers under the Account (F6b); after creation, router switches to that Computer's workbench.
   const { computers } = useComputers(directory);
-  const { inbox } = useComputerInbox(environmentId);
+  const { inbox } = useComputerInbox(environmentId, computerActive);
   // Space is selected from the sidebar via the URL; this only tracks the selected Tab per Space. When switching here after creating a terminal from a terminal page or another core,
   // select the Tab containing the new Pane waiting for focus (which Tab that is is unknown until layout loads, so track by paneId).
   const [selection, setSelection] = useState<
@@ -290,7 +296,7 @@ export function useWorkbenchScene({
     coreId: core.coreId,
     client,
     stage,
-    spaces: layout.data?.value?.spaces ?? NO_SPACES,
+    spaces: (computerActive && layout.data?.value?.spaces) || NO_SPACES,
     // The runtime shows only this Tab's sessions and keeps a relayed Environment's selected Space mounted.
     selection: { space: space?.id, tab: tab?.id, hidden: windowRole === "hidden" },
     recoveries: coreLink.recoveries + machineRecoveries,
@@ -324,6 +330,7 @@ export function useWorkbenchScene({
 
   return {
     directory,
+    computerActive,
     core,
     workbenchActive,
     spaceId,

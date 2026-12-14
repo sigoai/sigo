@@ -1,42 +1,38 @@
-import type { DeviceProof } from "@sigo/access/contract";
 import type { Access } from "@sigo/access/server";
 import type { PushRegistrationForGatewayInput } from "@sigo/notifications/contract";
 
 type SessionQueries = Pick<
   Access,
-  | "hasSession"
-  | "mayControlTerminals"
-  | "sessionDeviceName"
   | "trustedDeviceIds"
   | "watchAccessSession"
+  | "channelDeviceName"
+  | "channelDeviceTrust"
+  | "channelDeviceEnrollment"
 >;
 
 type AuthorityMethods = Pick<
   Access,
-  | "issueChallenge"
-  | "redeemGrant"
+  | "redeemChannelGrant"
+  | "redeemChannelTicket"
+  | "decideChannelApproval"
+  | "channelTrustedDevices"
+  | "recordChannelActivity"
+  | "changeChannelPolicy"
+  | "confirmChannelDevice"
+  | "revokeChannelDevice"
   | "issueTicket"
-  | "redeemTicket"
   | "ticketStatus"
   | "cancelTicket"
   | "approvalStatus"
-  | "changePolicy"
   | "setLocalPolicy"
-  | "decideApproval"
   | "approveLocal"
   | "denyLocal"
-  | "connect"
-  | "authorizeSession"
-  | "authorizeNotificationDevice"
-  | "trustedDevices"
-  | "confirmDevice"
-  | "revokeDevice"
   | "ownerDevices"
   | "runOwnerDeviceCommand"
   | "confirmLocalDevice"
   | "revokeKnownLocalDevice"
   | "restoreLocalDevice"
-  | "disconnect"
+  | "clearApprovalReceipt"
 >;
 
 export type MaybeAsync<T> = T | Promise<T>;
@@ -52,9 +48,8 @@ export type AccessOperations = AwaitableMethods<AuthorityMethods>;
 export type AccessAuthority = SessionQueries & AccessOperations;
 
 export interface PushRegistrationAuthority {
-  registerPush(
-    session: string,
-    proof: DeviceProof,
+  registerChannelPush(
+    deviceId: string,
     registration: PushRegistrationForGatewayInput,
   ): MaybeAsync<boolean>;
 }
@@ -63,5 +58,12 @@ export interface PushRegistrationAuthority {
 export class AccessUnavailable extends Error {
   constructor() {
     super("Access authority unavailable.");
+  }
+}
+
+/** The transport ended while device trust may still hold. */
+export class SecureChannelInterrupted extends Error {
+  constructor(cause: unknown) {
+    super("Secure channel transport interrupted.", { cause });
   }
 }

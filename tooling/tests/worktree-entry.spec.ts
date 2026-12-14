@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
+import { installApiProbe } from "./api-probe.ts";
 import { evidenceDir, layoutRpc, startCore } from "./core-fixture.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 import { waitForScene } from "./scene-fixture.ts";
@@ -712,14 +713,7 @@ test("Header worktree entry rejects replaced checkouts and converges across clie
       { name: "plain-shell", cwd: root },
     ],
   });
-  let held = () => {};
-  const replyHeld = new Promise<void>((resolve) => {
-    held = resolve;
-  });
-  let release = () => {};
-  const releaseReply = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const probe = await installApiProbe(page);
   let local: LocalEnvironment | undefined;
   try {
     await writeSpaces(socket, [
@@ -778,27 +772,22 @@ test("Header worktree entry rejects replaced checkouts and converges across clie
     const branch = create.getByRole("textbox", { name: "Branch name" });
     await branch.fill("idle");
     await expect(create.getByRole("button", { name: "Open worktree" })).toBeEnabled();
-    await page.route("**/api/worktrees/enter", async (route) => {
-      const response = await route.fetch();
-      held();
-      await releaseReply;
-      await route.fulfill({ response });
-    });
+    await probe.holdReply("/api/worktrees/enter");
     await Promise.all([branch.press("Enter"), openFilter.press("Enter")]);
-    await replyHeld;
+    await expect.poll(probe.held).toBe(1);
     await expect(open).toHaveCount(0);
     const idleSpace = (await readSpaces(socket)).find(({ folder }) => folder === repo.idle);
     expect(idleSpace).toBeDefined();
     await expect(row(other, idleSpace!.id)).toHaveAttribute("aria-pressed", "true");
     await page.keyboard.press("Escape");
     await row(page, "sp-plain").click();
-    release();
+    await probe.release();
     await expect(row(page, "sp-plain")).toHaveAttribute("aria-pressed", "true");
     expect(core.runs).toHaveLength(1);
     expect((await readSpaces(socket)).filter(({ folder }) => folder === repo.idle)).toHaveLength(1);
     await other.close();
   } finally {
-    release();
+    await probe.release();
     try {
       await local?.dispose();
     } finally {

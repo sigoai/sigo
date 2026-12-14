@@ -59,3 +59,18 @@ export {
 } from "./reconnect-input.ts";
 
 export { InboxResume } from "./inbox-resume.ts";
+
+export { inboxChannelTopic } from "./inbox-topic.ts";
+
+export {
+  cachedInboxSnapshotSchema,
+  hydrateOfflineInboxEntry,
+  MAX_INBOX_SNAPSHOT_BYTES,
+  MAX_INBOX_SNAPSHOT_ENTRIES,
+  MAX_INBOX_SNAPSHOT_TITLE_LENGTH,
+  offlineInboxValue,
+  readOfflineInbox,
+  serializeBoundedInboxSnapshot,
+} from "./offline-inbox.ts";
+
+export { followOfflineInbox } from "./offline-inbox-topic.ts";

@@ -30,6 +30,7 @@ interface MockState {
   observerUnmounts: number;
   botMounts: number;
   botUnmounts: number;
+  notificationPrewarm: (service: URL, environmentId: string) => void;
 }
 
 const mocks = vi.hoisted((): MockState => ({
@@ -43,6 +44,7 @@ const mocks = vi.hoisted((): MockState => ({
   observerUnmounts: 0,
   botMounts: 0,
   botUnmounts: 0,
+  notificationPrewarm: vi.fn(),
 }));
 
 vi.mock("react-native", () => ({
@@ -197,6 +199,7 @@ vi.mock("./workspaces/workspace-join-sheet.tsx", () => ({
 vi.mock("./environment/relay.ts", () => ({
   relayConnectionFor: () => ({ post: vi.fn(), stream: vi.fn(), access: undefined }),
   reconnectMobileEnvironment: vi.fn(),
+  prewarmMobileNotification: mocks.notificationPrewarm,
 }));
 
 vi.mock("./environment/environment-projection.ts", () => ({
@@ -476,13 +479,20 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
     expect((terminalObserver(renderer)?.props.pageHeader as { title: string }).title).toBe("t-new");
     expect(screenStackItems(renderer)[0]?.props.headerConfig).toMatchObject({ title: "Inbox" });
 
-    // Incoming Bot push replaces stack and sets root tab to Bots.
+    // The verified notification requests a channel before changing the navigation.
+    vi.mocked(mocks.notificationPrewarm).mockImplementationOnce((service, environmentId) => {
+      expect(service.origin).toBe(SERVICE.origin);
+      expect(environmentId).toBe("env-3");
+      expect(terminalObserver(renderer)).toBeDefined();
+      expect(botChat(renderer)).toBeUndefined();
+    });
     act(() =>
       mocks.pushHandler?.({
         service: SERVICE,
         bot: { environmentId: "env-3", botId: "bot-9", botName: "Helper" },
       }),
     );
+    expect(mocks.notificationPrewarm).toHaveBeenCalledWith(SERVICE, "env-3");
     expect(terminalObserver(renderer)).toBeUndefined();
     expect(botChat(renderer)?.props.botId).toBe("bot-9");
     expect(dispatchBack(mocks.backHandlers)).toBe(true);

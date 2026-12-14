@@ -1,21 +1,27 @@
 import { computerSpaces } from "@sigo/layout/client";
+import { remoteEnvironmentKey } from "@sigo/state";
+import { useStore } from "@sigo/state/react";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { useEffect, useEffectEvent, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { cancelApproval } from "../environment-api.ts";
 import { mobileDeviceLabel } from "../environment/device-label.ts";
-import { relayConnectionFor } from "../environment/relay.ts";
+import {
+  isMobileForegroundComputer,
+  mobileChannelDemand,
+  relayConnectionFor,
+} from "../environment/relay.ts";
 import type { ComputerInbox } from "../inbox/account-inbox-feed.ts";
-import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import type { TerminalPlace } from "../terminal-link.ts";
-import { Callout, Icon, PullRefreshControl, SkeletonList, statusColor } from "../ui/index.ts";
+import { Callout, PullRefreshControl, SkeletonList } from "../ui/index.ts";
 import { ApprovalRequests, WaitingForApproval } from "./approval-views.tsx";
-import { refusalMessages } from "./computer-screen.tsx";
+import { ComputerUpdateCallout, refusalMessages } from "./computer-screen.tsx";
 import { computerStatus } from "./computer-status.ts";
 import { NoComputerGuide } from "./no-computer-guide.tsx";
 import { buildPaneStatusLookup, type PaneStatusLookup } from "./pane-geometry.ts";
 import { SpaceListSectionContent, type OpenedSpaceTarget } from "./space-list.tsx";
+import { ComputerSectionHeader } from "./spaces-computer-section-header.tsx";
 import { SpacesScrollView } from "./spaces-scroll.tsx";
 import { useComputerLayouts } from "./use-computer-layouts.ts";
 import {
@@ -24,6 +30,9 @@ import {
   useComputerConnectionNotice,
 } from "./use-computer.ts";
 import { useComputers, type Computer } from "./use-computers.ts";
+
+// Multi-computer Spaces screen (IOSSpaces): renders every computer's Spaces directly on one scrollable page
+// grouped under computer headers (icon, name, status dot, connection channel), with live agent-colored mini-maps.
 
 // Multi-computer Spaces screen (IOSSpaces): renders every computer's Spaces directly on one scrollable page
 // grouped under computer headers (icon, name, status dot, connection channel), with live agent-colored mini-maps.
@@ -76,6 +85,7 @@ export function SpacesHome({
   const [refreshEpoch, setRefreshEpoch] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const statusLookup = buildPaneStatusLookup(inboxes);
+  const demanded = useStore(mobileChannelDemand, (keys) => keys);
 
   function handleRefresh() {
     setRefreshing(true);
@@ -122,58 +132,29 @@ export function SpacesHome({
       {computers && orderedComputers.length === 0 && (
         <NoComputerGuide name={accountName} onConfirmDevice={onConfirmDevice} />
       )}
-      {orderedComputers.map((computer) =>
-        computer.online ? (
-          <OnlineComputerSection
-            key={computer.id}
-            service={service}
-            computer={computer}
-            active={active}
-            terminalShowsConnection={terminalEnvironmentId === computer.id}
-            networkEpoch={networkEpoch + refreshEpoch}
-            statusLookup={statusLookup}
-            showEmptyState={orderedComputers.length === 1}
-            onOpenSpace={onOpenSpace}
-            onOpenTerminal={onOpenTerminal}
-            onSpacesIndex={onSpacesIndex}
-          />
-        ) : (
-          <OfflineComputerSection key={computer.id} computer={computer} now={now} />
-        ),
-      )}
+      {orderedComputers.map((computer) => (
+        <OnlineComputerSection
+          key={computer.id}
+          service={service}
+          computer={computer}
+          active={
+            active &&
+            computer.online &&
+            demanded.has(
+              remoteEnvironmentKey({ origin: service.origin, environmentId: computer.id }),
+            )
+          }
+          now={now}
+          terminalShowsConnection={terminalEnvironmentId === computer.id}
+          networkEpoch={networkEpoch + refreshEpoch}
+          statusLookup={statusLookup}
+          showEmptyState={orderedComputers.length === 1}
+          onOpenSpace={onOpenSpace}
+          onOpenTerminal={onOpenTerminal}
+          onSpacesIndex={onSpacesIndex}
+        />
+      ))}
     </SpacesScrollView>
-  );
-}
-
-function ComputerSectionHeader({
-  name,
-  via,
-  tone,
-  testID,
-}: {
-  readonly name: string;
-  readonly via: string;
-  readonly tone: "online" | "attention" | "offline";
-  readonly testID: string;
-}) {
-  const colors = useThemeColors();
-  const dotColor =
-    tone === "online"
-      ? colors.statusDone
-      : tone === "attention"
-        ? colors[statusColor("attention")]
-        : colors.fgSubtle;
-  return (
-    <View style={styles.sectionHeader} testID={testID}>
-      <Icon accessible={false} name="laptop-outline" size={16} color={colors.fgMuted} />
-      <Text className="text-label font-semibold text-fg-muted" numberOfLines={1}>
-        {name}
-      </Text>
-      <View style={[styles.statusDot, { backgroundColor: dotColor }]} />
-      <Text className="min-w-0 flex-1 text-label text-fg-muted" numberOfLines={1}>
-        {via}
-      </Text>
-    </View>
   );
 }
 
@@ -200,6 +181,7 @@ function OnlineComputerSection({
   service,
   computer,
   active,
+  now,
   terminalShowsConnection,
   networkEpoch,
   statusLookup,
@@ -211,6 +193,7 @@ function OnlineComputerSection({
   readonly service: URL;
   readonly computer: Computer;
   readonly active: boolean;
+  readonly now: number;
   readonly terminalShowsConnection: boolean;
   readonly networkEpoch: number;
   readonly statusLookup: PaneStatusLookup;
@@ -227,14 +210,11 @@ function OnlineComputerSection({
 }) {
   const connection = relayConnectionFor(service, computer.id);
   const [cancelling, setCancelling] = useState(false);
-  const { state, projection, banner, readAt, recoveries, reconnecting, retry } = useComputerAccess(
-    connection,
-    active,
-    networkEpoch,
-  );
+  const { state, projection, banner, readAt, recoveries, reconnecting, offlineSnapshotAt, retry } =
+    useComputerAccess(connection, active, networkEpoch, !computer.online);
   const requests = useApprovalRequests(
     connection,
-    active && state.kind === "ready" && !reconnecting,
+    active && isMobileForegroundComputer(connection.id) && state.kind === "ready" && !reconnecting,
   );
   const directory = state.kind === "ready" ? state.directory : undefined;
   const cores = directory?.cores ?? [];
@@ -277,32 +257,37 @@ function OnlineComputerSection({
   }, [computer.id, computer.name, reconnecting, spacesSignature]);
 
   function cancel() {
-    if (cancelling) return;
+    if (cancelling || state.kind !== "waiting") return;
     setCancelling(true);
-    cancelApproval(connection, AbortSignal.timeout(10_000))
+    cancelApproval(connection, AbortSignal.timeout(10_000), state.waiting.code)
       .catch(() => undefined)
       .finally(() => {
         setCancelling(false);
-        retry();
       });
   }
 
+  if (!computer.online && !directory)
+    return <OfflineComputerSection computer={computer} now={now} />;
+
   const headerTone: "online" | "attention" | "offline" =
-    state.kind === "waiting" || state.kind === "refused"
+    state.kind === "waiting" || state.kind === "refused" || state.kind === "update-required"
       ? "attention"
-      : state.kind === "failed" || showReconnect
+      : state.kind === "failed" || showReconnect || !computer.online
         ? "offline"
         : "online";
-  const headerVia =
-    state.kind === "waiting"
+  const headerVia = !computer.online
+    ? computerStatus(computer, now)
+    : state.kind === "waiting"
       ? "Needs approval"
       : state.kind === "refused"
         ? "Access refused"
-        : state.kind === "failed"
-          ? "Unreachable"
-          : showReconnect
-            ? "Reconnecting…"
-            : "cross-network relay";
+        : state.kind === "update-required"
+          ? "Update required"
+          : state.kind === "failed"
+            ? "Offline"
+            : showReconnect
+              ? "Reconnecting…"
+              : "cross-network relay";
 
   return (
     <View style={styles.section} testID={`spaces-computer-${computer.id}`}>
@@ -312,6 +297,11 @@ function OnlineComputerSection({
         tone={headerTone}
         testID={`spaces-computer-header-${computer.id}`}
       />
+      {offlineSnapshotAt !== undefined && (
+        <Callout tone="neutral" testID={`spaces-computer-offline-snapshot-${computer.id}`}>
+          Showing last known state. This snapshot is not live.
+        </Callout>
+      )}
       {state.kind === "loading" && (
         <SkeletonList
           count={2}
@@ -335,6 +325,12 @@ function OnlineComputerSection({
         <Callout tone="destructive" alert testID={`computer-refused-${computer.id}`}>
           {refusalMessages[state.reason]}
         </Callout>
+      )}
+      {state.kind === "update-required" && (
+        <ComputerUpdateCallout
+          action={state.action}
+          testID={`computer-update-required-${computer.id}`}
+        />
       )}
       {state.kind === "failed" && (
         <Callout
@@ -388,12 +384,4 @@ function OnlineComputerSection({
 
 const styles = StyleSheet.create({
   section: { gap: 8 },
-  sectionHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingHorizontal: 4,
-    paddingTop: 6,
-  },
-  statusDot: { width: 7, height: 7, borderRadius: 999 },
 });

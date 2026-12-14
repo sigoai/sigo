@@ -1,10 +1,9 @@
-import type { ServerResponse } from "node:http";
-
 import { BOT_MODEL_NOT_READY_STATUS, type BotModelNotReadyResponse } from "@sigo/bots/contract";
 import { BotModelNotReadyError, BotServiceError } from "@sigo/bots/server";
 import { ModelAccessError, type ModelAccessService } from "@sigo/model-access/server";
 
 import type { BotRuntimeApiOptions } from "./api-context.ts";
+import type { ApiResponse } from "./http-io.ts";
 import { reject, send } from "./http-io.ts";
 
 /** The typed `ModelAccessError` that keeps a Bot model from answering, for a 412 refusal body. */
@@ -15,7 +14,7 @@ function refusalError(modelAccess: ModelAccessService, botId: string) {
 
 /** Map Bot service and model-access failures onto stable HTTP error codes. */
 export function handleBotError(
-  response: ServerResponse,
+  response: ApiResponse,
   options: BotRuntimeApiOptions,
   error: unknown,
 ): void {

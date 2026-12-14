@@ -17,6 +17,7 @@ import { stageScreenshotDrop } from "./screenshot-drop.ts";
 import {
   conversationsChannels,
   filesChannels,
+  secureChannels,
   terminalRecordsChannels,
 } from "./terminal-records.ts";
 
@@ -81,6 +82,24 @@ export function registerDesktopIpc(deps: DesktopIpcDeps): void {
     }
     const id = screenshotRequestId.safeParse(request);
     if (id.success) deps.getWindow()?.screenshotRequests.get(id.data)?.abort();
+  });
+  ipcMain.on(secureChannels.connect, (event, raw: unknown) => {
+    try {
+      guard.assertWorkbench(event);
+    } catch {
+      return;
+    }
+    const current = deps.getWindow();
+    const request = z.guid().safeParse(raw);
+    if (!current || !request.success) return;
+    void records.connectSecureChannel(
+      {
+        contents: current.view.webContents,
+        owner: current.hostDaemon,
+        lifetime: current.lifetime.signal,
+      },
+      request.data,
+    );
   });
   for (const [channel, method] of [
     [terminalRecordsChannels.connect, "connect"],

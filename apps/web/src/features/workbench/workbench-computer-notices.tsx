@@ -1,5 +1,6 @@
 import { EnvironmentUpdateRequired } from "@sigo/environment/client";
 import { Link } from "@tanstack/react-router";
+import { createPortal } from "react-dom";
 
 import {
   Alert,
@@ -13,12 +14,15 @@ import {
   cn,
   Skeleton,
 } from "../../ui/index.ts";
+import { DesktopCoreLost } from "../desktop/desktop-core-lost.tsx";
 import { ApprovalRequests, WaitingForApproval } from "../devices/approval-views.tsx";
 import { NewDeviceNotices } from "../devices/device-views.tsx";
 import type { useDeviceActions, useNewDevices } from "../devices/use-devices.ts";
 import { devInstance } from "../environment/dev-instance.ts";
 import { browserDeviceLabel } from "../environment/device-label.ts";
 import type { useEnvironmentActions, useEnvironmentQuery } from "../environment/use-environment.ts";
+import { WorkbenchConnectionBanner } from "./connection-banners.tsx";
+import type { PaneInterruption, useCoreReconnect } from "./core-link.ts";
 import type { useWorkbench } from "./workbench-context.ts";
 import { REFUSALS } from "./workbench-frame-route.ts";
 
@@ -69,6 +73,30 @@ export function ComputerNotices({
             {local ? "Looking for local core…" : "Verifying this browser…"}
           </span>
         </div>
+      )}
+      {environment.offlineSnapshotAt !== undefined && (
+        <Alert data-slot="offline-snapshot" role="status">
+          <AlertDescription>Showing last known state. This snapshot is not live.</AlertDescription>
+        </Alert>
+      )}
+      {update?.action === "update_daemon" && (!local || desktop) && (
+        <Card asChild>
+          <section aria-labelledby="update-computer-heading">
+            <CardHeader>
+              <CardTitle>
+                <h1 id="update-computer-heading">Update this computer</h1>
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p>
+                On this computer, update Sigo Desktop. For a command-line installation, run{" "}
+                <code>sigo update</code> and restart the Computer service. If the service still runs
+                the old version, install the latest signed Sigo package locally and start the
+                service again.
+              </p>
+            </CardContent>
+          </section>
+        </Card>
       )}
       {errorText && (
         <Alert variant="destructive">
@@ -191,4 +219,55 @@ export function ComputerNotices({
       )}
     </>
   );
+}
+
+export function ComputerConnectionNotice({
+  container,
+  warning,
+  localCoreLost,
+  transportLost,
+  anyCoreLost,
+  environmentInterrupted,
+  retrying,
+  hasFrame,
+  lastFrameAt,
+  reconnect,
+  interruptedPanes,
+}: {
+  container: HTMLElement | null | undefined;
+  warning: boolean;
+  localCoreLost: boolean;
+  transportLost: boolean;
+  anyCoreLost: boolean;
+  environmentInterrupted: boolean;
+  retrying: boolean;
+  hasFrame: boolean;
+  lastFrameAt: Parameters<typeof DesktopCoreLost>[0]["lastFrameAt"];
+  reconnect: ReturnType<typeof useCoreReconnect>;
+  interruptedPanes: ReadonlyMap<string, PaneInterruption>;
+}) {
+  const overlay = (
+    <div className="workbench-core-lost-layer">
+      {warning && localCoreLost ? (
+        <DesktopCoreLost
+          reconnect={reconnect.snapshot}
+          retrying={retrying}
+          hasFrame={hasFrame}
+          lastFrameAt={lastFrameAt}
+          onRetry={reconnect.retryNow}
+        />
+      ) : (
+        <WorkbenchConnectionBanner
+          warning={warning}
+          scope={transportLost ? "client_transport" : anyCoreLost ? "local_core" : "pane_stream"}
+          retrying={environmentInterrupted && retrying}
+          onRetry={() => {
+            if (environmentInterrupted) reconnect.retryNow();
+            else for (const pane of interruptedPanes.values()) pane.retry();
+          }}
+        />
+      )}
+    </div>
+  );
+  return container ? createPortal(overlay, container) : overlay;
 }

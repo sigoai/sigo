@@ -1,15 +1,11 @@
-import {
-  approvalStatusSchema,
-  trustedDevicesSchema,
-  type ProofPurpose,
-} from "@sigo/access/contract";
+import { trustedDevicesSchema } from "@sigo/access/contract";
 import { botConversationRejection, type BotApiTransport } from "@sigo/bots/client";
 import {
   ENVIRONMENT_STREAM_PATH,
-  readEnvironmentStreamEvents,
+  environmentStreamEventSchema,
   type EnvironmentStreamEvent,
 } from "@sigo/environment/contract";
-import { parseLayoutView, type LayoutView } from "@sigo/layout/client";
+import { parseLayoutViews, parseLayoutView, type LayoutView } from "@sigo/layout/client";
 import {
   layoutReceiptSchema,
   versionedLayoutSchema,
@@ -21,10 +17,13 @@ import {
   type InboxTarget,
   type PushRegistrationForGateway,
 } from "@sigo/notifications/contract";
-import type { InboxResume } from "@sigo/terminals/client";
+import { measureTopic, TopicReader } from "@sigo/relay/channel-client";
+import { applyTopicPatch } from "@sigo/relay/contract";
+import { followOfflineInbox, type InboxResume } from "@sigo/terminals/client";
 import {
   applyInboxEvent,
   inboxEntryIdentity,
+  INBOX_DISPLAY_SUBSCRIPTION_PATH,
   inboxPreviewSchema,
   inboxReplyResultSchema,
   OPERATION_APPROVAL_PATH,
@@ -49,9 +48,8 @@ import {
   expectOk,
   readJson,
   type EnvironmentConnection,
-  type SessionLease,
+  type WaitingApproval,
 } from "./environment/connection.ts";
-import { proveDevice } from "./environment/join.ts";
 
 export { EnvironmentError };
 
@@ -60,72 +58,129 @@ async function post(
   path: string,
   body: object,
   signal: AbortSignal,
-  beforeSend?: () => void,
-) {
-  return expectOk(await environment.post(path, body, signal, beforeSend));
-}
-
-/**
- * Request with proof of key possession. Joins the environment and retries once if there is no AccessSession
- * (first open, cold start, or expired session). Challenge and proof share the same session lease so
- * concurrent joins elsewhere cannot invalidate the challenge's bound session.
- */
-async function postWithDevice(
-  environment: EnvironmentConnection,
-  path: string,
-  purpose: ProofPurpose,
-  body: object,
-  signal: AbortSignal,
   canSend?: () => boolean,
 ) {
-  function checkConnection() {
-    if (canSend?.() === false) throw new InboxConnectionChanged();
-  }
-  checkConnection();
-  const device = await environment.device();
-  if (!device) throw new EnvironmentError(401);
-  async function attempt(lease: SessionLease) {
-    if (!device) throw new EnvironmentError(401);
-    checkConnection();
-    const proof = await proveDevice(lease.post, device, purpose, signal);
-    checkConnection();
-    return expectOk(
-      await lease.post(path, { ...body, ...proof }, signal, canSend && checkConnection),
-    );
-  }
-  const first = environment.lease();
-  try {
-    return await attempt(first);
-  } catch (error) {
-    if (!(error instanceof EnvironmentError) || error.status !== 401) throw error;
-  }
-  checkConnection();
-  await environment.join(signal, first);
-  return attempt(environment.lease());
+  const beforeSend =
+    canSend &&
+    (() => {
+      if (!canSend()) throw new InboxConnectionChanged();
+    });
+  beforeSend?.();
+  return expectOk(await environment.post(path, body, signal, beforeSend));
 }
 
 /** Environment terminal directory grouped by core. */
 export async function listTerminals(environment: EnvironmentConnection, signal: AbortSignal) {
-  const reply = await postWithDevice(environment, "/api/terminals", "directory", {}, signal);
+  const reply = await post(environment, "/api/terminals", {}, signal);
   return terminalDirectorySchema.parse(await readJson(reply));
 }
 
 /**
  * Subscribe to the unified environment projection stream (`POST /api/environment/stream`, NDJSON):
  * first frame carries a full snapshot with `(generation, revision)`, followed by ordered `delta` / `status` / `heartbeat` events.
- * Reuses the Access `directory` proof; server closes the stream or returns 401/403 when device authorization is revoked.
+ * The verified channel binds the caller and closes when device authorization is revoked.
  */
 export async function* subscribeEnvironment(
   environment: EnvironmentConnection,
   signal: AbortSignal,
+  reader = new TopicReader<EnvironmentStreamEvent>(),
+  cachedSeed?: NonNullable<typeof reader.seed>,
 ): AsyncGenerator<EnvironmentStreamEvent> {
-  const reply = await postWithDevice(environment, ENVIRONMENT_STREAM_PATH, "directory", {}, signal);
-  async function* text() {
-    const decoder = new TextDecoder();
-    for await (const chunk of reply.chunks()) yield decoder.decode(chunk, { stream: true });
-    yield decoder.decode();
+  const updates = environment.topic
+    ? reader.readStates(
+        environment.topic(ENVIRONMENT_STREAM_PATH, {}, signal, reader.seed ?? cachedSeed),
+        (value) => environmentStreamEventSchema.parse(value),
+        signal,
+        true,
+      )
+    : reader.read(
+        async function* (request) {
+          const reply = await post(environment, ENVIRONMENT_STREAM_PATH, request, signal);
+          yield* reply.chunks();
+        },
+        {
+          snapshot: (frame) => environmentStreamEventSchema.parse(frame.value),
+          changes: (before, changes) =>
+            environmentStreamEventSchema.parse(applyTopicPatch(before, changes)),
+        },
+        signal,
+      );
+  async function* withIncarnation() {
+    for await (const event of updates) {
+      if (event.kind !== "snapshot" || !reader.cursor)
+        throw new Error("Invalid Environment topic publication.");
+      yield { ...event, incarnation: reader.cursor.generation };
+    }
   }
-  yield* readEnvironmentStreamEvents(text());
+  const events = withIncarnation();
+  const environmentId = environment.access?.scope.environmentId;
+  if (__DEV__ && environmentId) {
+    const timing = measureTopic(environmentId, "environment");
+    for await (const event of events) {
+      timing.snapshot();
+      if (event.localCore.freshness === "fresh") timing.live();
+      yield event;
+    }
+  } else yield* events;
+}
+
+export function subscribeLayouts(
+  environment: EnvironmentConnection,
+  coreIds: readonly string[],
+  reader: TopicReader<Record<string, LayoutView>>,
+  signal: AbortSignal,
+  cachedSeed?: NonNullable<typeof reader.seed>,
+) {
+  if (environment.topic)
+    return reader.readStates(
+      environment.topic("/api/layout/watch", { coreIds }, signal, reader.seed ?? cachedSeed),
+      parseLayoutViews,
+      signal,
+    );
+  return reader.read(
+    async function* (request) {
+      const reply = await post(environment, "/api/layout/watch", { ...request, coreIds }, signal);
+      yield* reply.chunks();
+    },
+    {
+      snapshot: (frame) => parseLayoutViews(frame.value),
+      changes: (before, changes) => parseLayoutViews(applyTopicPatch(before, changes)),
+    },
+    signal,
+  );
+}
+
+export function subscribeTerminalPreviews(
+  environment: EnvironmentConnection,
+  references: readonly TerminalReference[],
+  lines: number,
+  reader: TopicReader<Record<string, string>>,
+  signal: AbortSignal,
+) {
+  if (environment.topic)
+    return reader.readStates(
+      environment.topic(TERMINAL_PREVIEWS_PATH, { references, lines }, signal, reader.seed),
+      (value) => terminalPreviewsResponseSchema.parse({ previews: value }).previews,
+      signal,
+    );
+  return reader.read(
+    async function* (request) {
+      const reply = await post(
+        environment,
+        TERMINAL_PREVIEWS_PATH,
+        { ...request, references, lines },
+        signal,
+      );
+      yield* reply.chunks();
+    },
+    {
+      snapshot: (frame) => terminalPreviewsResponseSchema.parse({ previews: frame.value }).previews,
+      changes: (before, changes) =>
+        terminalPreviewsResponseSchema.parse({ previews: applyTopicPatch(before, changes) })
+          .previews,
+    },
+    signal,
+  );
 }
 
 /** Shared layout and repository projection for a core; stale projections from older Host daemons are discarded (SIGO-201). */
@@ -134,7 +189,7 @@ export async function listLayout(
   coreId: string,
   signal: AbortSignal,
 ): Promise<LayoutView> {
-  const reply = await postWithDevice(environment, "/api/layout", "layout-read", { coreId }, signal);
+  const reply = await post(environment, "/api/layout", { coreId }, signal);
   return parseLayoutView(await readJson(reply));
 }
 
@@ -156,8 +211,8 @@ export interface LayoutEditReceipt {
 }
 
 /**
- * Send a layout edit intent (e.g. `+ Terminal` in Space detail, decision 0061) with `layout-edit` proof and CAS retry on 409.
- * Retries only when the server explicitly rejects stale version (409) or expired challenge/session (401 before write).
+ * Send a layout edit intent (e.g. `+ Terminal` in Space detail, decision 0061).
+ * Retries only when the server explicitly rejects a stale layout version.
  */
 export async function editLayout(
   environment: EnvironmentConnection,
@@ -166,27 +221,21 @@ export async function editLayout(
   intent: LayoutIntent,
   signal: AbortSignal,
 ): Promise<LayoutEditReceipt> {
-  const device = await environment.device();
-  if (!device) throw new EnvironmentError(401);
   let expected = version;
   for (let attempt = 0; attempt < 5; attempt++) {
-    let lease = environment.lease();
-    const prove = () => proveDevice(lease.post, device, "layout-edit", signal);
-    const proof = await prove().catch(async (error: unknown) => {
-      if (!(error instanceof EnvironmentError) || error.status !== 401) throw error;
-      await environment.join(signal, lease);
-      lease = environment.lease();
-      return prove();
-    });
-    let reply: Awaited<ReturnType<SessionLease["post"]>>;
+    let dispatched = false;
+    let reply;
     try {
-      reply = await lease.post(
+      reply = await environment.post(
         "/api/layout/edit",
-        { ...proof, coreId, version: expected, intent },
+        { coreId, version: expected, intent },
         signal,
+        () => {
+          dispatched = true;
+        },
       );
     } catch (error) {
-      if (signal.aborted) throw error;
+      if (!dispatched || signal.aborted) throw error;
       throw new LayoutEditOutcomeUnknown();
     }
     if (reply.status === 409) {
@@ -204,46 +253,28 @@ export async function editLayout(
   throw new EnvironmentError(409);
 }
 
-/**
- * Batch read-only screen text previews for live Space detail thumbnails (decision 0061).
- * Older Companions without `/api/terminal/previews` return 404; treat as an empty preview map.
- */
-export async function readTerminalPreviews(
+/** Read the latest approval status authenticated by the pending Secure channel. */
+export function readApprovalStatus(
   environment: EnvironmentConnection,
-  references: readonly TerminalReference[],
   signal: AbortSignal,
-  lines?: number,
-): Promise<Record<string, string>> {
-  if (references.length === 0) return {};
-  try {
-    const reply = await postWithDevice(
-      environment,
-      TERMINAL_PREVIEWS_PATH,
-      "observe",
-      { references, ...(lines !== undefined && { lines }) },
-      signal,
-    );
-    return terminalPreviewsResponseSchema.parse(await readJson(reply)).previews;
-  } catch (error) {
-    if (error instanceof EnvironmentError && error.status === 404) return {};
-    throw error;
-  }
+  waiting: WaitingApproval,
+) {
+  signal.throwIfAborted();
+  return Promise.resolve(environment.approvalStatus?.(waiting));
 }
 
-/** Pending device polls status using the token from `/api/grant` (not an AccessSession yet, so no proof is attached). */
-export async function readApprovalStatus(environment: EnvironmentConnection, signal: AbortSignal) {
-  const reply = await post(environment, "/api/approval", {}, signal);
-  return approvalStatusSchema.parse(await readJson(reply));
-}
-
-/** "Cancel" on the waiting screen: asks the environment to withdraw the pending approval request for this token. */
-export async function cancelApproval(environment: EnvironmentConnection, signal: AbortSignal) {
-  await (await post(environment, "/api/logout", {}, signal)).discard();
+/** Withdraw the approval owned by the pending Secure channel. */
+export async function cancelApproval(
+  environment: EnvironmentConnection,
+  signal: AbortSignal,
+  verificationCode: string,
+) {
+  await environment.cancelApproval?.(signal, verificationCode);
 }
 
 /** Trusted device reads the device list, AccessPolicy, and pending approval requests. */
 export async function listDevices(environment: EnvironmentConnection, signal: AbortSignal) {
-  const reply = await postWithDevice(environment, "/api/devices", "devices", {}, signal);
+  const reply = await post(environment, "/api/devices", {}, signal);
   return trustedDevicesSchema.parse(await readJson(reply));
 }
 
@@ -254,20 +285,7 @@ export async function decideApproval(
   decision: "approve" | "deny",
   signal: AbortSignal,
 ) {
-  const device = await environment.device();
-  if (!device) throw new EnvironmentError(401);
-  let lease = environment.lease();
-  const prove = () => proveDevice(lease.post, device, decision, signal);
-  const proof = await prove().catch(async (error: unknown) => {
-    if (!(error instanceof EnvironmentError) || error.status !== 401) throw error;
-    // Renew a rejected challenge first. The decision itself is sent once.
-    await environment.join(signal, lease);
-    lease = environment.lease();
-    return prove();
-  });
-  const reply = await expectOk(
-    await lease.post(`/api/approvals/${decision}`, { deviceId, ...proof }, signal),
-  );
+  const reply = await post(environment, `/api/approvals/${decision}`, { deviceId }, signal);
   await reply.discard();
 }
 
@@ -278,7 +296,7 @@ export async function* subscribeInbox(
   resume?: InboxResume,
 ): AsyncGenerator<TerminalInbox> {
   const data = resume ? { resume: resume.cursor ? { cursor: resume.cursor } : {} } : {};
-  const reply = await postWithDevice(environment, "/api/inbox/stream", "inbox", data, signal);
+  const reply = await post(environment, "/api/inbox/stream", data, signal);
   async function* text() {
     const decoder = new TextDecoder();
     for await (const chunk of reply.chunks()) yield decoder.decode(chunk, { stream: true });
@@ -292,6 +310,21 @@ export async function* subscribeInbox(
   }
 }
 
+export function syncOfflineInbox(
+  environment: EnvironmentConnection,
+  cache: Parameters<typeof followOfflineInbox>[0],
+  signal: AbortSignal,
+) {
+  return followOfflineInbox(
+    cache,
+    async function* (request) {
+      const reply = await post(environment, INBOX_DISPLAY_SUBSCRIPTION_PATH, request, signal);
+      yield* reply.chunks();
+    },
+    signal,
+  );
+}
+
 /**
  * Record an Inbox mark (read or snooze 1 hour); marks live on that computer and arrive back via the Inbox stream.
  * Lock-screen actions only have a request identity, so `inboxEntryIdentity` maps it to the entry identity.
@@ -303,10 +336,9 @@ export async function markInboxEntry(
   signal: AbortSignal,
   canSend?: () => boolean,
 ) {
-  const reply = await postWithDevice(
+  const reply = await post(
     environment,
     "/api/inbox/mark",
-    "inbox",
     { mark: { action, entry: inboxEntryIdentity(entry) } },
     signal,
     canSend,
@@ -320,13 +352,7 @@ export async function previewInboxRequest(
   request: InboxRequest,
   signal: AbortSignal,
 ) {
-  const reply = await postWithDevice(
-    environment,
-    "/api/inbox/preview",
-    "inbox",
-    { request },
-    signal,
-  );
+  const reply = await post(environment, "/api/inbox/preview", { request }, signal);
   return inboxPreviewSchema.parse(await readJson(reply));
 }
 
@@ -341,14 +367,7 @@ export async function replyInboxRequest(
   signal: AbortSignal,
   canSend?: () => boolean,
 ) {
-  const reply = await postWithDevice(
-    environment,
-    "/api/inbox/reply",
-    "inbox",
-    { request, input },
-    signal,
-    canSend,
-  );
+  const reply = await post(environment, "/api/inbox/reply", { request, input }, signal, canSend);
   return inboxReplyResultSchema.parse(await readJson(reply));
 }
 
@@ -358,10 +377,9 @@ export async function decideOperationApproval(
   decision: OperationApprovalDecision,
   canSend: () => boolean,
 ): Promise<OperationApproval> {
-  const reply = await postWithDevice(
+  const reply = await post(
     environment,
     OPERATION_APPROVAL_PATH,
-    "operation-approval",
     { approval: { requestId, decision } },
     AbortSignal.timeout(35_000),
     canSend,
@@ -374,7 +392,7 @@ export async function openInboxItem(
   target: InboxTarget,
   signal: AbortSignal,
 ) {
-  const reply = await postWithDevice(environment, "/api/inbox/open", "inbox", target, signal);
+  const reply = await post(environment, "/api/inbox/open", target, signal);
   return inboxOpenResponseSchema.parse(await readJson(reply));
 }
 
@@ -383,24 +401,15 @@ export async function registerPush(
   registration: PushRegistrationForGateway,
   signal: AbortSignal,
 ) {
-  const reply = await postWithDevice(
-    environment,
-    "/api/push/register",
-    "push-register",
-    registration,
-    signal,
-  );
+  const reply = await post(environment, "/api/push/register", registration, signal);
   await reply.discard();
 }
 
-/**
- * Create a `@sigo/bots/client` transport backed by mobile's E2E encrypted Relay connection.
- * Uses the `bots` DPoP proof purpose with automatic 401 session re-join via `postWithDevice`.
- */
+/** Adapt Bot requests and streams to the Computer's Secure channel. */
 export function createMobileBotTransport(environment: EnvironmentConnection): BotApiTransport {
   async function postBot(path: string, body: object, signal: AbortSignal) {
     try {
-      return await postWithDevice(environment, path, "bots", body, signal);
+      return await post(environment, path, body, signal);
     } catch (error) {
       if (error instanceof EnvironmentError) {
         throw botConversationRejection(path, error.status, error.code) ?? error;

@@ -1,10 +1,12 @@
 import type { FilesPrefetchController } from "@sigo/files/client";
-import type { TerminalReference } from "@sigo/terminals/contract";
 
 import { toast } from "../../ui/index.ts";
 import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
 import { desktopFileActionResultSchema } from "../desktop/desktop-workbench.ts";
-import { getTerminalPaneTarget } from "../workbench/terminal-pane-targets.ts";
+import {
+  getTerminalPaneTarget,
+  type TerminalPaneTargetHandle,
+} from "../workbench/terminal-pane-targets.ts";
 import type { TerminalControlSnapshot } from "../workbench/terminal-session-types.ts";
 import type { useWorkbenchStores } from "../workbench/workbench-stores.tsx";
 import type { FilePeekTarget } from "./file-peek-state.ts";
@@ -24,7 +26,6 @@ interface FilesRailActionOptions {
   readonly activeRootPath: string | undefined;
   readonly desktopBridge: DesktopWorkbench | undefined;
   readonly stores: ReturnType<typeof useWorkbenchStores>;
-  readonly targetReference: TerminalReference | undefined;
 }
 
 export function useFilesRailActions(options: FilesRailActionOptions) {
@@ -41,7 +42,6 @@ export function useFilesRailActions(options: FilesRailActionOptions) {
     activeRootPath,
     desktopBridge,
     stores,
-    targetReference,
   } = options;
 
   function buildPeekTarget(filePath: string): FilePeekTarget | null {
@@ -87,10 +87,10 @@ export function useFilesRailActions(options: FilesRailActionOptions) {
 
   async function insertPathIntoTarget(
     relativePath: string,
+    handle: TerminalPaneTargetHandle | undefined,
     expectedControl: TerminalControlSnapshot | undefined,
   ): Promise<void> {
-    const handle = getTerminalPaneTarget(stores, targetReference);
-    if (!handle) {
+    if (!handle || getTerminalPaneTarget(stores, handle.reference) !== handle) {
       toast.error("No active terminal to insert into.");
       return;
     }

@@ -6,7 +6,6 @@ import { z } from "zod";
 import {
   computerClient,
   environmentKey,
-  workbenchProof,
   type EnvironmentClient,
 } from "../environment/environment-api.ts";
 import { useWorkbench } from "../workbench/workbench-context.ts";
@@ -77,10 +76,9 @@ export function takePendingConnectorOAuthResult(
 export function createWebConnectorTransport(client: EnvironmentClient): ConnectorApiTransport {
   return {
     async postJson(path, body, signal) {
-      const { proof, lease } = await workbenchProof(client, "bots", signal, { join: true });
-      return lease.api
+      return client.api
         .post(path, {
-          json: { ...proof, ...body },
+          json: { ...body },
           ...(signal && { signal }),
         })
         .json();

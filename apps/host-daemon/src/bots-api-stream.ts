@@ -1,11 +1,11 @@
-import type { IncomingMessage } from "node:http";
-
 import {
   BOT_CONVERSATION_PROTOCOL_VERSION,
   type BotStreamEvent,
   type GetBotResponse,
 } from "@sigo/bots/contract";
 import type { BotService } from "@sigo/bots/server";
+
+import { onApiClose, type ApiRequest } from "./http-io.ts";
 
 const STREAM_HEADERS = {
   "Content-Type": "application/x-ndjson",
@@ -32,7 +32,7 @@ export interface BotStreamAccess {
  * heartbeats every 15 s, and a 1 s session check that closes the stream when Access is revoked.
  */
 export function streamBotEvents(
-  request: IncomingMessage,
+  request: ApiRequest,
   bots: BotService,
   botId: string | undefined,
   conversation: GetBotResponse | undefined,
@@ -41,7 +41,7 @@ export function streamBotEvents(
   const controller = new AbortController();
   const { signal } = controller;
   const onClose = () => controller.abort();
-  request.once("close", onClose);
+  const unwatchRequest = onApiClose(request, onClose);
   const unwatch = access.watch(controller);
 
   let open = true;
@@ -61,7 +61,7 @@ export function streamBotEvents(
       sessionTimer = undefined;
     }
     unwatch();
-    request.off("close", onClose);
+    unwatchRequest();
   }
 
   const stream = new ReadableStream<Uint8Array>(

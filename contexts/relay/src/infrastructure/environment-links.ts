@@ -1,6 +1,7 @@
-import { and, count, eq, sql, type SQL } from "drizzle-orm";
+import { and, count, eq, or, sql, type SQL } from "drizzle-orm";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
+import type { ChannelKeyCertificate, RelayLink } from "../contract.ts";
 import { environmentLinks } from "./schema.ts";
 
 export const MAX_ENVIRONMENTS = 32;
@@ -13,12 +14,13 @@ export type LinkResult =
   | "key_changed"
   | "quota_reached"
   | "unlink_pending"
+  | "link_pending"
   | "account_unavailable";
 
 /**
  * Registers an environment-to-account link. Quota check and insert happen in a single statement,
  * combined with rename and read-back in one D1 batch (implicit transaction) so concurrent registrations cannot exceed quota.
- * Re-registering an environment already linked to this account with the same key only updates the name and does not consume new quota.
+ * Re-registering an environment already linked to this account with the same key updates the name and any newer certificate without consuming new quota.
  * The Account eligibility predicate is also checked in the batch so a previously authenticated request cannot register during deletion.
  */
 export async function linkEnvironment(
@@ -28,8 +30,10 @@ export async function linkEnvironment(
     environmentId: string;
     publicKey: string;
     name?: string;
+    channelKeyCertificate?: ChannelKeyCertificate;
     quota?: number;
     accountCanLink?: SQL<boolean>;
+    publishLink?: (link: RelayLink) => Promise<boolean>;
   },
   now: Date = new Date(),
 ): Promise<LinkResult> {
@@ -38,8 +42,10 @@ export async function linkEnvironment(
     environmentId,
     publicKey,
     name = null,
+    channelKeyCertificate,
     quota = MAX_ENVIRONMENTS,
     accountCanLink = sql<boolean>`true`,
+    publishLink,
   } = input;
   const used = db
     .select({ value: count() })
@@ -53,7 +59,17 @@ export async function linkEnvironment(
     accountCanLink,
   );
   const [, , rows, [account]] = await db.batch([
-    db.update(environmentLinks).set({ name }).where(owned),
+    db
+      .update(environmentLinks)
+      .set({
+        name,
+        ...(channelKeyCertificate && {
+          channelKeyCertificate: sql`case when ${newerCertificate(channelKeyCertificate)}
+            then ${JSON.stringify(channelKeyCertificate)}
+            else ${environmentLinks.channelKeyCertificate} end`,
+        }),
+      })
+      .where(owned),
     db
       .insert(environmentLinks)
       .select(
@@ -66,6 +82,9 @@ export async function linkEnvironment(
             linkedAt: sql`${now.getTime()}`.as("linked_at"),
             generation: sql`${crypto.randomUUID()}`.as("generation"),
             unlinking: sql`false`.as("unlinking"),
+            channelKeyCertificate: sql`${
+              channelKeyCertificate ? JSON.stringify(channelKeyCertificate) : null
+            }`.as("channel_key_certificate"),
           })
           .from(sql`(select 1)`)
           .where(and(sql`(${used}) < ${quota}`, accountCanLink)),
@@ -75,6 +94,7 @@ export async function linkEnvironment(
       .select({
         accountId: environmentLinks.accountId,
         publicKey: environmentLinks.publicKey,
+        generation: linkGeneration,
         unlinking: environmentLinks.unlinking,
       })
       .from(environmentLinks)
@@ -87,7 +107,15 @@ export async function linkEnvironment(
   // An environment belongs to only one account and cannot be re-linked with a different key.
   if (link.accountId !== accountId) return "other_account";
   if (link.publicKey !== publicKey) return "key_changed";
-  return link.unlinking ? "unlink_pending" : "linked";
+  if (link.unlinking) return "unlink_pending";
+  if (publishLink) {
+    try {
+      if (!(await publishLink(link))) return "unlink_pending";
+    } catch {
+      return "link_pending";
+    }
+  }
+  return "linked";
 }
 
 export async function listEnvironmentLinks(
@@ -105,11 +133,36 @@ export async function listEnvironmentLinks(
 // Rows created before generation was introduced use the original persisted link timestamp.
 const linkGeneration = sql<string>`coalesce(${environmentLinks.generation}, 'legacy-' || ${environmentLinks.linkedAt})`;
 
+function newerCertificate(certificate: ChannelKeyCertificate) {
+  return sql`coalesce(json_extract(${environmentLinks.channelKeyCertificate}, '$.notAfter'), 0) < ${certificate.notAfter}`;
+}
+
+/** Update an active, still-current link. A delayed certificate cannot roll back a rotation. */
+export async function rotateEnvironmentChannelKey(
+  db: RelayDatabase,
+  certificate: ChannelKeyCertificate,
+  link: { generation: string; publicKey: string },
+): Promise<void> {
+  await db
+    .update(environmentLinks)
+    .set({ channelKeyCertificate: JSON.stringify(certificate) })
+    .where(
+      and(
+        eq(environmentLinks.environmentId, certificate.environmentId),
+        eq(environmentLinks.publicKey, link.publicKey),
+        eq(linkGeneration, link.generation),
+        eq(environmentLinks.unlinking, false),
+        newerCertificate(certificate),
+      ),
+    );
+}
+
 export interface AccountEnvironment {
   environmentId: string;
   name: string | null;
   publicKey: string;
   linkedAt: Date;
+  channelKeyCertificate: string | null;
   /** Persisted link instance; its strong ETag guards DELETE. */
   generation: string;
   unlinking: boolean;
@@ -126,6 +179,7 @@ export function listAccountEnvironments(
       name: environmentLinks.name,
       publicKey: environmentLinks.publicKey,
       linkedAt: environmentLinks.linkedAt,
+      channelKeyCertificate: environmentLinks.channelKeyCertificate,
       generation: linkGeneration,
       unlinking: environmentLinks.unlinking,
     })
@@ -167,18 +221,48 @@ export async function findEnvironmentLinkState(
 export async function unlinkAccountEnvironments(
   db: RelayDatabase,
   accountId: string,
-  disconnectLink: (environmentId: string, generation: string) => Promise<void>,
+  relay: {
+    fenceLink(environmentId: string, generation: string): Promise<void>;
+    disconnectLink(environmentId: string, generation: string): Promise<void>;
+  },
 ): Promise<void> {
   const owned = eq(environmentLinks.accountId, accountId);
   const links = await db
-    .update(environmentLinks)
-    .set({ unlinking: true })
-    .where(owned)
-    .returning({ environmentId: environmentLinks.environmentId, generation: linkGeneration });
-  await Promise.all(
-    links.map(({ environmentId, generation }) => disconnectLink(environmentId, generation)),
+    .select({ environmentId: environmentLinks.environmentId, generation: linkGeneration })
+    .from(environmentLinks)
+    .where(owned);
+  if (links.length === 0) return;
+  // The Account deletion marker blocks registrations in the link-creation batch.
+  // Match the fenced generations even if a row changes before the cleanup retry.
+  // Bound parameters per statement even when a Service raises the link quota.
+  const batchSize = 32;
+  const scopes = Array.from({ length: Math.ceil(links.length / batchSize) }, (_, index) =>
+    and(
+      owned,
+      or(
+        ...links
+          .slice(index * batchSize, (index + 1) * batchSize)
+          .map(({ environmentId, generation }) =>
+            and(eq(environmentLinks.environmentId, environmentId), eq(linkGeneration, generation)),
+          ),
+      ),
+    ),
   );
-  await db.delete(environmentLinks).where(owned);
+  await Promise.all(
+    links.map(({ environmentId, generation }) => relay.fenceLink(environmentId, generation)),
+  );
+  for (const scope of scopes)
+    await db.update(environmentLinks).set({ unlinking: true }).where(scope);
+  await Promise.all(
+    links.map(({ environmentId, generation }) => relay.disconnectLink(environmentId, generation)),
+  );
+  for (const scope of scopes) await db.delete(environmentLinks).where(scope);
+  const [remaining] = await db
+    .select({ id: environmentLinks.environmentId })
+    .from(environmentLinks)
+    .where(owned)
+    .limit(1);
+  if (remaining) throw new Error("Account links changed during deletion.");
 }
 
 /** Rename only the active link generation that the Account selected. */

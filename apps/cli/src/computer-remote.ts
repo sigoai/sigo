@@ -80,8 +80,14 @@ export function reportRemoteFailure(code: RemoteComputerError, id: string): neve
     case "update_daemon":
       throw new CliFailure(
         "failed",
-        "The selected Computer service is too old to connect.",
-        `Try sigo computer update ${id}, or run sigo update on that Computer.`,
+        "Update this computer. The selected Computer service is too old to connect.",
+        "Run sigo update on that Computer and restart its Host daemon. If it still runs the old version, install the latest signed Sigo package locally and start the service again.",
+      );
+    case "computer_version_unknown":
+      throw new CliFailure(
+        "failed",
+        "Could not verify the selected Computer's channel identity or version.",
+        `Wait for the Computer to finish connecting, then retry sigo computer connect ${id}.`,
       );
     case "update_unavailable":
       throw new CliFailure(

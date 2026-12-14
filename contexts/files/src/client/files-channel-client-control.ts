@@ -84,7 +84,16 @@ export function sendWatchSub(ctx: FilesChannelClientContext, watch: ActiveWatch)
         id: watch.wireId,
         op: watch.op,
         root: watch.root,
-        ...(ctx.resumableWatches && { resume: watch.cursor ? { cursor: watch.cursor } : {} }),
+        ...(ctx.resumableWatches && {
+          resume: {
+            ...(ctx.topicWatches && { topic: true as const }),
+            ...(watch.cursor && {
+              cursor: ctx.topicWatches
+                ? watch.cursor
+                : { id: watch.cursor.generation, seq: watch.cursor.seq },
+            }),
+          },
+        }),
       }),
     );
   } catch {

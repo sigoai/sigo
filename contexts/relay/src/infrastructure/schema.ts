@@ -104,6 +104,29 @@ export const environmentLinks: SQLiteTableWithColumns<{
         length: number | undefined;
       }
     >;
+    channelKeyCertificate: SQLiteColumn<
+      {
+        name: "channel_key_certificate";
+        tableName: "environment_links";
+        dataType: "string";
+        columnType: "SQLiteText";
+        data: string;
+        driverParam: string;
+        notNull: false;
+        hasDefault: false;
+        isPrimaryKey: false;
+        isAutoincrement: false;
+        hasRuntimeDefault: false;
+        enumValues: [string, ...string[]];
+        baseColumn: never;
+        identity: undefined;
+        generated: undefined;
+      },
+      {},
+      {
+        length: number | undefined;
+      }
+    >;
     generation: SQLiteColumn<
       {
         name: "generation";
@@ -176,6 +199,7 @@ export const environmentLinks: SQLiteTableWithColumns<{
     linkedAt: integer("linked_at", { mode: "timestamp_ms" }).notNull(),
     generation: text("generation"),
     unlinking: integer("unlinking", { mode: "boolean" }).notNull().default(false),
+    channelKeyCertificate: text("channel_key_certificate"),
   },
   (table) => [index("environment_links_account_id_idx").on(table.accountId)],
 );

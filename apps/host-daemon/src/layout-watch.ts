@@ -137,22 +137,15 @@ export class LayoutWatchHub {
   /** Inbox and layout streams share document invalidation events; remote machines keep a low-frequency fallback poll alongside shared invalidation to catch external writes. */
   async *placements(core: CoreSession, signal: AbortSignal): AsyncGenerator<ReadonlySet<string>> {
     while (!signal.aborted) {
-      const pollStop = new AbortController();
       try {
         const subscription = await this.subscribe(core, signal);
-        const poller = core.machine
-          ? this.#pollMachineLayout(core, AbortSignal.any([signal, pollStop.signal]))
-          : undefined;
         try {
           for await (const snapshot of subscription.snapshots) yield placed(snapshot);
         } finally {
-          pollStop.abort();
           subscription.close();
-          await poller;
         }
       } catch {
-        pollStop.abort();
-        // Terminal facts can still be projected while layout is temporarily unreadable; pane ownership updates once it becomes readable again.
+        // Keep terminal facts available while the layout document cannot be resolved.
       }
       await delay(1_000, undefined, { signal });
     }
@@ -188,6 +181,7 @@ export class LayoutWatchHub {
     };
     this.#feeds.set(core.coreId, feed);
     this.#attachSharedInvalidation(core, feed, this.#sharedEvents);
+    if (core.machine) void this.#pollMachineLayout(core, controller.signal);
     return feed;
   }
 
@@ -273,6 +267,7 @@ export class LayoutWatchHub {
       scheduleRead();
     });
 
+    scheduleRead();
     signal.addEventListener(
       "abort",
       () => {

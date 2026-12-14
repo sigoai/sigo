@@ -172,4 +172,8 @@ export {
   type FilesWatchRequest,
 } from "./contract/watch.ts";
 
-export { FILES_RESUME_VERSION, type FilesWatchCursor } from "./contract/resume.ts";
+export {
+  FILES_RESUME_VERSION,
+  FILES_TOPIC_VERSION,
+  type FilesWatchCursor,
+} from "./contract/resume.ts";

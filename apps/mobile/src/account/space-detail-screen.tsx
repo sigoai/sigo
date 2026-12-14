@@ -15,7 +15,7 @@ import type { PageHeaderMenuAction } from "../page-header/page-header.ts";
 import { usePageScrolled } from "../page-header/use-page-scrolled.ts";
 import type { TerminalPlace } from "../terminal-link.ts";
 import { Button, Callout, EmptyState, FormScrollView, SkeletonList } from "../ui/index.ts";
-import { refusalMessages } from "./computer-screen.tsx";
+import { ComputerUpdateCallout, refusalMessages } from "./computer-screen.tsx";
 import { nextSplitTarget } from "./pane-geometry.ts";
 import { SpaceDetail, spaceDetailPageHeader } from "./space-detail.tsx";
 import type { OpenedSpaceTarget } from "./space-list.tsx";
@@ -81,11 +81,12 @@ export function SpaceDetailScreen({
   const [creatingTerminal, setCreatingTerminal] = useState(false);
   const [createError, setCreateError] = useState<string | undefined>(undefined);
 
-  const { state, projection, banner, recoveries, retry } = useComputerAccess(
+  const { state, projection, banner, recoveries, offlineSnapshotAt, retry } = useComputerAccess(
     connection,
     active,
     networkEpoch,
   );
+  const offlineSnapshot = offlineSnapshotAt !== undefined;
   const directory = state.kind === "ready" ? state.directory : undefined;
   const targetCore = directory?.cores.find(({ coreId }) => coreId === target.coreId);
   const queryCores = targetCore ? [targetCore] : [];
@@ -103,7 +104,7 @@ export function SpaceDetailScreen({
   const currentTab = rawSpace?.tabs.find(({ id }) => id === selectedTabId) ?? rawSpace?.tabs[0];
 
   const liveReferences: TerminalReference[] = [];
-  if (directory && currentTab) {
+  if (directory && currentTab && !offlineSnapshot) {
     const liveSet = new Set(
       (targetCore?.terminals ?? [])
         .filter(({ state: terminalState }) => terminalState === "live")
@@ -130,7 +131,7 @@ export function SpaceDetailScreen({
     placement: Extract<LayoutIntent, { kind: "create-terminal" }>["placement"],
     run: TerminalLaunch,
   ) {
-    if (creatingTerminal || !layout) return;
+    if (creatingTerminal || !layout || offlineSnapshot) return;
     setCreatingTerminal(true);
     setCreateError(undefined);
     try {
@@ -206,7 +207,7 @@ export function SpaceDetailScreen({
   const subtitle = [space?.machine?.name, branch, target.computerName].filter(Boolean).join(" · ");
 
   const moreActions: PageHeaderMenuAction[] = [
-    ...(layout && currentTab
+    ...(layout && currentTab && !offlineSnapshot
       ? [
           {
             title: "New tab",
@@ -267,6 +268,10 @@ export function SpaceDetailScreen({
               {refusalMessages[state.reason]}
             </Callout>
           </FormScrollView>
+        ) : state.kind === "update-required" ? (
+          <FormScrollView className="bg-surface-grouped" contentContainerClassName="p-4 gap-3">
+            <ComputerUpdateCallout action={state.action} testID="space-detail-update-required" />
+          </FormScrollView>
         ) : state.kind === "failed" ? (
           <FormScrollView className="bg-surface-grouped" contentContainerClassName="p-4 gap-3">
             <Callout
@@ -312,11 +317,12 @@ export function SpaceDetailScreen({
             retryConnection={retryNotice}
             machineIssue={resolveSpaceMachineIssue(projection, space.coreId)}
             active={active}
+            offlineSnapshot={offlineSnapshot}
             selectedTabId={selectedTabId}
             onSelectTab={setSelectedTabId}
             creatingTerminal={creatingTerminal}
             createError={createError}
-            onAddTerminal={(tabId) => handleAddTerminalToTab(tabId)}
+            onAddTerminal={offlineSnapshot ? undefined : (tabId) => handleAddTerminalToTab(tabId)}
             onRetry={layouts.retry}
             onOpenTerminal={onOpenTerminal}
           />

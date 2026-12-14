@@ -16,6 +16,7 @@ export default defineConfig({
       "apps/desktop/vitest.config.ts",
       "apps/cli/vitest.config.ts",
       "contexts/accounts/vitest.config.ts",
+      "contexts/relay/vitest.config.ts",
       "contexts/terminals/vitest.config.ts",
       "contexts/environment/vitest.config.ts",
       "contexts/files/vitest.config.ts",
@@ -37,6 +38,10 @@ export default defineConfig({
       "packages/commands/vitest.config.ts",
       "packages/keymap/vitest.config.ts",
       "packages/sqlite-store/vitest.config.ts",
+      "packages/secure-channel/vitest.node.config.ts",
+      "packages/secure-channel/vitest.browser.config.ts",
+      "apps/web/vitest.browser.config.ts",
+
       "packages/state/vitest.config.ts",
       "packages/streaming-render/vitest.config.ts",
       "packages/decision-protocol/vitest.config.ts",

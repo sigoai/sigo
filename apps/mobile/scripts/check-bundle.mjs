@@ -2,8 +2,7 @@
 // bypassing .bin/expo and its NODE_PATH. Undeclared dependencies in apps/mobile that only resolve via hoisting
 // fail here. Metro's transform cache lives under os.tmpdir() and export:embed ignores --reset-cache, so stale
 // caches would mask resolution failures; always use a fresh TMPDIR.
-// Also verifies dev-only screens stay out of production bundles: the component Gallery is only required inside
-// a `__DEV__` branch (index.js), and this check fails if its marker appears in a release bundle.
+// Release bundles must omit markers for development-only surfaces.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -23,8 +22,7 @@ const require = createRequire(join(appRoot, "package.json"));
 const cli = require.resolve("@expo/cli", { paths: [require.resolve("expo/package.json")] });
 const out = mkdtempSync(join(tmpdir(), "sigo-bundle-"));
 const { NODE_PATH: _, ...env } = process.env;
-/** Marker present only in dev builds (GALLERY_SCREEN_TEST_ID in `src/dev/gallery/gallery-screen.tsx`). */
-const DEV_ONLY_MARKERS = ["sigo-dev-gallery-screen"];
+const DEV_ONLY_MARKERS = ["sigo-dev-gallery-screen", "RelayTimingOverlay"];
 
 try {
   for (const target of platform === undefined ? platforms : [platform]) {

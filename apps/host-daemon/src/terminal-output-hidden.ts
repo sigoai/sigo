@@ -28,6 +28,10 @@ export class HiddenMountPolicy {
     return this.#hidden.delete(mountId);
   }
 
+  isHidden(mountId: number): boolean {
+    return this.#hidden.has(mountId);
+  }
+
   /** The stream (re)started or the PTY changed size: the following snapshot or redraw is not held. */
   settle(mountId: number, now: number): void {
     if (this.#hidden.has(mountId)) this.#unheldUntil.set(mountId, now + HIDDEN_SETTLE_MS);

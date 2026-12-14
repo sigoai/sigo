@@ -13,7 +13,6 @@ import { readCliWorkbench } from "./cli-workbench.ts";
 import type { HostDaemonOptions } from "./daemon-contract.ts";
 import { REMOTE_RUNTIME_UPDATE_FEATURE } from "./remote-computer-contract.ts";
 import { createRemoteComputers } from "./remote-computer.ts";
-import type { StreamsSupervisor } from "./streams-supervisor.ts";
 
 export interface DaemonProtocolOptions {
   readonly options: HostDaemonOptions;
@@ -23,7 +22,6 @@ export interface DaemonProtocolOptions {
   readonly identity: Awaited<ReturnType<typeof loadRelayIdentity>>;
   readonly shutdown: AbortSignal;
   readonly fixedSockets: string[] | undefined;
-  readonly getStreamsSupervisor: () => StreamsSupervisor | undefined;
 }
 
 /** Protocol hello, worker config, and the Remote computer call facade. */
@@ -41,7 +39,6 @@ export interface DaemonProtocol {
 export function createDaemonProtocol(deps: DaemonProtocolOptions): DaemonProtocol {
   const { options, environmentId, stateDirectory, coreSessions, identity, fixedSockets } = deps;
   const shutdown = { signal: deps.shutdown };
-  const getStreamsSupervisor = deps.getStreamsSupervisor;
 
   const workerConfig = {
     stateDirectory,
@@ -72,10 +69,6 @@ export function createDaemonProtocol(deps: DaemonProtocolOptions): DaemonProtoco
     stateDirectory,
     environmentId,
     identity,
-    version: () =>
-      getStreamsSupervisor()
-        ? (getStreamsSupervisor()!.appVersion ?? protocol.appVersion)
-        : protocol.appVersion,
     allowWrites: options.allowRemoteWrites === true,
     shutdown: shutdown.signal,
   });

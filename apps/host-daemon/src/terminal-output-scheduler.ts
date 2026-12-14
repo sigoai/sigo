@@ -41,7 +41,7 @@ const INTERACTIVE_YIELD_MS = 16;
 const FOCUSED_BULK_WINDOW_MS = 50;
 
 export interface OutputSchedulerOptions {
-  send(bytes: Uint8Array): number;
+  send(bytes: Uint8Array, background: boolean): number;
   drained(): Promise<void>;
   highWaterBytes: number;
   bulkHighWaterBytes: number;
@@ -376,7 +376,7 @@ export class TerminalOutputScheduler {
 
     if (records.length === 0) return { blockedByWater, bypassDelayMs: undefined, waterDelayMs };
     this.#roundRobinCursor = (start + 1) % normal.length;
-    this.#transmit(records);
+    this.#transmit(records, true);
     if (sentCompeting) this.#bulkResumeAt = now + BULK_COMPETING_PACE_MS;
     for (const queue of touched) {
       queue.lastFlushAt = now;
@@ -430,7 +430,11 @@ export class TerminalOutputScheduler {
     const records: DownstreamRecord[] = [];
     takeRecords(queue, records, Math.max(1, maxBytes), this.#maxChunkBytes, false);
     if (records.length === 0) return;
-    this.#transmit(records);
+    this.#transmit(
+      records,
+      this.#hidden.isHidden(queue.mountId) ||
+        !(this.#isFocusedTerminal(queue.mountId) || queue.interactivePending),
+    );
     queue.lastFlushAt = now;
     if (queue.bytes === 0) {
       queue.interactivePending = false;
@@ -439,12 +443,12 @@ export class TerminalOutputScheduler {
     releaseWaiters(queue, this.#disposed, this.#mountQueueLimitBytes);
   }
 
-  #transmit(records: readonly DownstreamRecord[]): void {
+  #transmit(records: readonly DownstreamRecord[], background: boolean): void {
     const [first] = records;
     if (!first) return;
     const encoded =
       records.length === 1 ? encodeTerminalRecord(first) : encodeTerminalRecords(records);
-    this.#pendingBytes = this.#options.send(encoded);
+    this.#pendingBytes = this.#options.send(encoded, background);
     this.#pendingSeq += 1;
   }
 }

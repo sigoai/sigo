@@ -90,6 +90,7 @@ async function runHostDaemon(
       shutdown: shutdown.signal,
       log,
       getStreamsSupervisor: () => streamsSupervisor,
+      closeChannels: () => httpWiring.closeChannels(),
     });
   const platform = createDaemonPlatform({
     options,
@@ -174,7 +175,6 @@ async function runHostDaemon(
       identity,
       shutdown: shutdown.signal,
       fixedSockets,
-      getStreamsSupervisor: () => streamsSupervisor,
     });
   const { ownerDevice, nativeRemoteComputer, needsMachineAdmission, ownerAttach, terminalWrite } =
     createNativeOperations({
@@ -216,10 +216,7 @@ async function runHostDaemon(
     onRelayReady,
     onRelayControl: handleRelayControl,
     serviceOrigin,
-    localPort: () => local.port,
-    localOrigin: () => local.origin,
-    tunnelKey: () => tunnelKey,
-    streamRoutes: () => streamRoutes,
+    acceptChannel: (carrier, signal) => httpWiring.acceptChannel(carrier, signal),
   });
   if (runtimeSupervisor) botPush.attach(runtimeSupervisor.pushSource);
   let relayLink: DaemonRelayLink | undefined;
@@ -254,7 +251,7 @@ async function runHostDaemon(
     allowWrites: allowTerminalWrites(),
     needsMachineAdmission,
   });
-  const { http, server, streamRoutes, localOwner, tunnelKey } = createDaemonHttpWiring({
+  const httpWiring = createDaemonHttpWiring({
     options,
     stateDirectory,
     environmentId,
@@ -301,6 +298,7 @@ async function runHostDaemon(
     loadedBotRuntime: () => loadedBotRuntime(),
     loadedLivePreview: () => loadedLivePreview(),
   });
+  const { http, server, localOwner } = httpWiring;
   const lifecycle = await createDaemonLifecycle({
     options,
     environmentId,
@@ -362,8 +360,7 @@ async function runHostDaemon(
     shutdown: shutdown.signal,
     serviceDiscovery,
     serviceOrigin,
-    local: () => ({ port: local.port, origin: local.origin, tunnelKey }),
-    streamRoutes,
+    acceptChannel: httpWiring.acceptChannel,
     relaySupervisor: () => relaySupervisor,
     coreDiagnostics: readCoreDiagnostics,
     onReady: onRelayReady,
@@ -410,6 +407,8 @@ async function runHostDaemon(
     filesChannels,
     conversationsChannels,
     stop,
+    acceptChannel: httpWiring.acceptChannel,
+    openLocalChannel: httpWiring.openLocalChannel,
     issueToken: () => localOwner.issueToken(),
   });
 }

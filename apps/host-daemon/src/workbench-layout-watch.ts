@@ -1,9 +1,14 @@
+import { homedir } from "node:os";
+
 import type { CoreSession } from "@sigo/environment/server";
 import { spacePlaces, layoutWatchTargetSchema, type VersionedLayout } from "@sigo/layout/contract";
+import { topicRequestSchema } from "@sigo/relay/contract";
 
+import { streamLayoutTopic } from "./layout-topic.ts";
 import type { LayoutSubscription } from "./layout-watch.ts";
 import type { WorkbenchAccess, WorkbenchOptions, WorkbenchRequest } from "./workbench-contract.ts";
 import { layoutEvent, reject, STREAM_HEADERS, STREAM_HIGH_WATER_BYTES } from "./workbench-http.ts";
+import { projectSpaceRepositories } from "./workbench-repositories.ts";
 
 /** NDJSON layout watch streams for one or many cores. */
 /**
@@ -23,6 +28,38 @@ export async function watchLayoutStream(
   if (await access.authorize("layout-read", body)) return reject(403, "invalid_proof");
   const target = layoutWatchTargetSchema.safeParse(body);
   if (!target.success) return reject(400, "invalid_request");
+  if (typeof body === "object" && body !== null && "subscription" in body) {
+    const topic = topicRequestSchema.safeParse(body);
+    const hub = options.layoutWatches;
+    if (!topic.success) return reject(400, "invalid_request");
+    if (!hub) return reject(503, "layout_unavailable");
+    const { repositories, coreSessions } = options;
+    return streamLayoutTopic({
+      hub,
+      findCore: (id, signal) => coreSessions.find(id, signal),
+      requested: "coreIds" in target.data ? target.data.coreIds : [target.data.coreId],
+      cursor: topic.data.cursor,
+      signal: request.signal,
+      access,
+      ...(repositories?.subscribe && {
+        subscribe: (notify) => repositories.subscribe?.(notify) ?? (() => {}),
+      }),
+      async project(core, layout, signal) {
+        const projected = repositories
+          ? await projectSpaceRepositories(repositories, core, layout.value, signal)
+          : undefined;
+        return {
+          ...layout,
+          home: homedir(),
+          ...(projected && {
+            repositories: projected.repositories,
+            places: projected.places,
+            pendingRepositories: projected.pending,
+          }),
+        };
+      },
+    });
+  }
 
   const controller = new AbortController();
   const { signal } = controller;

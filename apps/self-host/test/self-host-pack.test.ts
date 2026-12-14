@@ -36,7 +36,7 @@ describe("自建一体包", () => {
     const config = json("wrangler.jsonc");
     assert.equal(config["main"], "worker/index.js");
     assert.equal(config["no_bundle"], true);
-    assert.deepEqual(config["compatibility_flags"], ["nodejs_compat"]);
+    assert.deepEqual(config["compatibility_flags"], ["nodejs_compat", "enable_request_signal"]);
     assert.deepEqual(config["d1_databases"], [
       { binding: "DB", database_name: "sigo", migrations_dir: "migrations" },
     ]);

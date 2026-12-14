@@ -233,8 +233,12 @@ export class HostDaemonManager {
     return this.#handPort("conversations", port, cookie);
   }
 
+  openSecureChannel(port: MessagePortMain, cookie: string): boolean {
+    return this.#handPort("secure-channel", port, cookie);
+  }
+
   #handPort(
-    kind: "records" | "files" | "conversations",
+    kind: "secure-channel" | "records" | "files" | "conversations",
     port: MessagePortMain,
     cookie: string,
   ): boolean {

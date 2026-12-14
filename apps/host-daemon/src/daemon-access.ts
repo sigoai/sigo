@@ -21,6 +21,7 @@ export interface DaemonAccessOptions {
   readonly identity: Awaited<ReturnType<typeof loadRelayIdentity>>;
   readonly shutdown: AbortSignal;
   readonly log: (message: string) => void;
+  closeChannels(): void;
   readonly getStreamsSupervisor: () => Pick<StreamsSupervisor, "dropRemote"> | undefined;
 }
 
@@ -76,7 +77,10 @@ export function createDaemonAccess(deps: DaemonAccessOptions): DaemonAccess {
             break;
         }
       },
-      onUnavailable: () => deps.getStreamsSupervisor()?.dropRemote(),
+      onUnavailable() {
+        deps.getStreamsSupervisor()?.dropRemote();
+        deps.closeChannels();
+      },
     });
 
   const localAccess = accessSupervisor ? undefined : createLocalAccess();

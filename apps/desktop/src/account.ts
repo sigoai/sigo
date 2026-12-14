@@ -83,11 +83,10 @@ export class DesktopAccount {
     if (options.agent && options.service) {
       this.#service = options.service;
       this.#session = { service: options.service.origin, ...options.agent };
-      this.#cloud = new DesktopAccountCloud(this.#cloudHost());
-      return;
+    } else {
+      this.#service = readServiceOverride(this.#serviceFile) ?? this.#officialService;
+      this.#session = this.#service && this.#store.read(this.#service);
     }
-    this.#service = readServiceOverride(this.#serviceFile) ?? this.#officialService;
-    this.#session = this.#service && this.#store.read(this.#service);
     this.#cloud = new DesktopAccountCloud(this.#cloudHost());
   }
 
@@ -140,7 +139,8 @@ export class DesktopAccount {
       const link = this.#link ?? (await this.#storedLink());
       return {
         kind: "signed_in",
-        account: { name: this.#session.account.name, email: this.#session.account.email },
+        account: this.#session.account,
+        serviceOrigin: service.origin,
         ...(this.#session.provider && { provider: this.#session.provider }),
         server: service.host,
         official,
