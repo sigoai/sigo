@@ -41,7 +41,8 @@ test.describe("Scratch entry, running dot, offline, and core-lost states (SIGO-6
         await expect(toggle).toBeVisible();
         await expect(toggle).toHaveAttribute("aria-label", "Scratch");
         await expect(toggle).toHaveAttribute("aria-pressed", "false");
-        await expect(toggle.locator("kbd")).toBeVisible();
+        await expect(toggle).toHaveText("Scratch");
+        await expect(toggle).toHaveAttribute("title", /^Scratch (?:⌃`|Ctrl\+`)$/);
         await expect(toggle.locator("[data-scratch-running-dot]")).toHaveCount(0);
 
         await maybeCapture(page, "scratch-hidden.dark");
@@ -205,7 +206,7 @@ test.describe("Scratch entry, running dot, offline, and core-lost states (SIGO-6
       await expect(toggle).toHaveAttribute("aria-label", "Scratch, Computer offline");
       await expect(toggle.locator("[data-scratch-running-dot]")).toHaveCount(0);
       expect(await toggle.evaluate((el) => getComputedStyle(el).opacity)).toBe("0.5");
-      // No extra text label is added in the tab strip, and layout coordinates do not shift.
+      // The visible label stays the same offline, and layout coordinates do not shift.
       expect(await toggle.textContent()).toBe(onlineText);
       const offlineBox = await toggle.boundingBox();
       const offlineTabBarBox = await tabBar.boundingBox();

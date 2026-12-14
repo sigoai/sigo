@@ -117,6 +117,9 @@ function EntryRow({ entry, current, now, onMark, onOpen, spaceNames }: RowProps)
       >
         <AgentMark agent={agentLabel(entry.agent)} fallback="agent" />
         <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
+          <span data-slot="inbox-space" className="max-w-2/5 flex-none truncate text-fg-subtle">
+            {spaceName ?? folderName(entry.cwd)}
+          </span>
           <UnreadTitle
             data-slot="inbox-title"
             unread={unread}
@@ -125,9 +128,6 @@ function EntryRow({ entry, current, now, onMark, onOpen, spaceNames }: RowProps)
             {entry.title}
           </UnreadTitle>
           {entry.mark.muted && <MutedBadge />}
-          <span data-slot="inbox-space" className="max-w-[45%] flex-none truncate text-fg-subtle">
-            {spaceName ?? folderName(entry.cwd)}
-          </span>
         </span>
         <span
           className={

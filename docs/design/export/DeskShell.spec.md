@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:df1e8872e5047a01`
+- Source hash: `sha256:bacb84b50d332a04`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -259,8 +259,8 @@ Only semantic elements, control flow (if / each) and component references are ke
                       - svg
                     - if `{{a.isShellAgent}}`
                       - svg
-                  - “{{a.title}}”
                   - “{{a.space}}”
+                  - “{{a.title}}”
                   - if `{{a.pinned}}`
                     - svg role=“img” aria-label=“Pinned”
                   - “{{a.time}}”
