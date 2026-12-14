@@ -21,12 +21,14 @@ import { recordDesignShot } from "./design-shot.ts";
 import { startFakeModelProvider, type FakeModelProvider } from "./fake-model-provider.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 
-// SIGO-374 / SIGO-637: the Bot settings `Bot model` section (ADR-0057, decision 0122).
-// Each coding plan shows its Model readiness and fix, discovery refreshes on its own when the
-// window regains focus (so an external install turns `Not found` into `Ready`), a used-up limit
-// reads `Limit reached` with its reset time, and API keys / custom endpoints stay masked and
-// SSRF-guarded. SIGO-639: `Sign in` opens a terminal running the agent's own login command, and
-// readiness turns `Ready` on its own when that terminal exits.
+// SIGO-374 / SIGO-637 / SIGO-804: the Bot settings `Bot model` section (ADR-0057, ADR-0070,
+// decision 0122, decision 0132). One unified radio list of coding plans and connected API keys
+// without mode tabs: each coding plan shows its Model readiness and fix, discovery refreshes on
+// its own when the window regains focus, a used-up limit reads `Limit reached` with its reset
+// time, `Add provider` verifies keys before saving, and switching models in the inline curated
+// Model picker immediately changes the model used on the Bot's next reply. SIGO-639: `Sign in`
+// opens a terminal running the agent's own login command, and readiness turns `Ready` on its own
+// when that terminal exits.
 
 /** Records the page as a DeskBotChat settings state for `pnpm design:conformance` (no-op without SIGO_DESIGN_SHOTS). */
 const designShot = (page: Page, model: string) =>
@@ -36,9 +38,17 @@ const designShot = (page: Page, model: string) =>
     theme: "dark",
   });
 
-const RETIRED_COPY = ["Brain model slot", "BYOK", "Subscription CLI", "Hosted", "Scan CLIs"];
+const RETIRED_COPY = [
+  "Brain model slot",
+  "BYOK",
+  "Subscription CLI",
+  "Hosted",
+  "Scan CLIs",
+  "Verify & save",
+  "Add custom endpoint",
+];
 
-test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637)", () => {
+test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-804)", () => {
   test.setTimeout(90_000);
 
   test("readiness follows an external install, a used-up limit, and saved API keys", async ({
@@ -93,14 +103,20 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637)", () 
       const section = homePanel.locator('[data-slot="bot-model-settings"]');
       await expect(section).toBeVisible();
 
-      // 2. No coding plan is installed: the Bot has no model and Codex reads `Not found`.
-      const plans = section.getByRole("radiogroup", { name: "Coding plan" });
+      // 2. Single unified radio list without mode tabs: no coding plan is installed -> `noModel` guidance and Codex reads `Not found`.
+      await expect(section.locator('[data-slot="bot-model-type"]')).toHaveCount(0);
+      const modelGroup = section.getByRole("radiogroup", { name: "Bot model" });
       const codexRow = section.locator('[data-slot="coding-plan-row"][data-coding-plan="codex"]');
-      await expect(section).toContainText("No coding plan is ready on this computer yet.");
+      await expect(section).toContainText(
+        "Nothing on this computer can answer yet. Sign in to a coding plan, or add a provider with your API key.",
+      );
       await expect(codexRow.locator('[data-slot="model-readiness"]')).toHaveText("Not found");
       await expect(codexRow.getByRole("link", { name: "Install guide" })).toBeVisible();
       await expect(section.locator('[data-slot="bot-model-footnote"]')).toContainText(
-        "Checked on this computer",
+        "Coding plans checked on this computer",
+      );
+      await expect(section.locator('[data-slot="bot-model-footnote"]')).toContainText(
+        "API keys stay on that computer. Routines use the same model.",
       );
       for (const retired of RETIRED_COPY) {
         await expect(homePanel).not.toContainText(retired);
@@ -117,12 +133,12 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637)", () 
       });
 
       // 4. Choose Codex as the Bot model.
-      await plans.getByRole("radio", { name: "Codex" }).click();
-      await expect(plans.getByRole("radio", { name: "Codex" })).toHaveAttribute(
+      await modelGroup.getByRole("radio", { name: "Codex" }).click();
+      await expect(modelGroup.getByRole("radio", { name: "Codex" })).toHaveAttribute(
         "aria-checked",
         "true",
       );
-      await expect(section).not.toContainText("No coding plan is ready");
+      await expect(section).not.toContainText("Nothing on this computer can answer yet");
       await designShot(page, "ready");
 
       // 5. Codex reports its limit used up: readiness is pushed as `Limit reached` with the reset.
@@ -141,10 +157,10 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637)", () 
       ).toBe(200);
       await expect(codexRow.locator('[data-slot="model-readiness"]')).toHaveText("Ready");
 
-      // 6. Add provider verifies API keys against Anthropic before saving; wrong key fails without
-      // saving, valid key connects and switches Nova to the recommended model, and Nova answers.
-      await section.locator('[data-slot="bot-model-type"][data-type="byok_api"]').click();
-      await section.locator('[data-slot="add-credential-toggle"]').click();
+      // 6. Add provider row at the end of the radio list verifies API keys against Anthropic before
+      // saving; wrong key fails without saving, valid key connects and switches Nova to the
+      // recommended model, and switching models in the inline Model picker changes Nova's next reply.
+      await section.locator('[data-slot="add-provider-row-button"]').click();
       const addDialog = page.locator('[data-slot="add-provider-dialog"]');
       await expect(addDialog).toBeVisible();
       await addDialog
@@ -180,12 +196,17 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637)", () 
       const savedRow = section.locator('[data-slot="saved-credential-row"]');
       await expect(savedRow).toHaveCount(1);
       await expect(savedRow).toContainText("Anthropic");
-      await expect(savedRow).toContainText("sk-a...7766");
+      await expect(savedRow).toContainText("API key ••••7766");
       await expect(savedRow).not.toContainText(validAnthropicKey);
-      await expect(section.getByRole("radio", { name: "Anthropic" })).toHaveAttribute(
+      await expect(modelGroup.getByRole("radio", { name: "Anthropic" })).toHaveAttribute(
         "aria-checked",
         "true",
       );
+      const modelPicker = savedRow.locator('[data-slot="bot-model-picker"]');
+      await expect(modelPicker).toBeVisible();
+      await expect(modelPicker).toContainText("Claude Sonnet 4.6");
+      await designShot(page, "keyReady");
+
       const overviewText = await (await owner("/api/models/overview", {})).text();
       expect(overviewText).toContain("Anthropic");
       expect(overviewText).toContain("7766");
@@ -204,26 +225,51 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637)", () 
         fakeAnthropic.requests.some((req) => !req.isProbe && req.model === "claude-sonnet-4-6"),
       ).toBe(true);
 
-      // Re-open Bot settings for step 7.
+      // 6d. Switch models via the inline Model picker and verify Nova's very next reply uses the new model.
       await page.locator('[data-slot="bot-header-capsule"]').click();
       await homePanel.getByRole("button", { name: "Bot settings" }).click();
-      await expect(section).toBeVisible();
+      await expect(modelPicker).toBeVisible();
+      await modelPicker.click();
+      await expect(
+        page.locator('[data-slot="bot-model-picker-option"][data-model-id="claude-sonnet-4-6"]'),
+      ).toContainText("Recommended");
+      await page
+        .locator('[data-slot="bot-model-picker-option"][data-model-id="claude-opus-4-6"]')
+        .click();
+      await expect(modelPicker).toContainText("Claude Opus 4.6");
 
-      // 7. Custom endpoints must be public HTTPS (SSRF guard).
-      await section.locator('[data-slot="bot-model-type"][data-type="custom_https"]').click();
-      await section.locator('[data-slot="add-credential-toggle"]').click();
-      const form = section.locator('[data-slot="add-credential-form"]');
-      await form.getByLabel("Label").fill("Bad Plain HTTP");
-      await form.getByLabel("Endpoint URL").fill("http://api.example.com/v1");
-      await form.getByLabel("Model ID").fill("gpt-4o-mini");
-      await form.getByLabel("API key").fill("sk-custom-test-1234");
-      await form.getByRole("button", { name: "Verify & save" }).click();
-      const formError = form.locator('[data-slot="credential-form-error"]');
-      await expect(formError).toContainText("HTTPS");
-      await form.getByLabel("Endpoint URL").fill("https://127.0.0.1:8443/v1");
-      await form.getByRole("button", { name: "Verify & save" }).click();
-      await expect(formError).toContainText("private or reserved");
-      await form.getByRole("button", { name: "Cancel" }).click();
+      await page.locator('[data-slot="bot-header-capsule"]').click();
+      await composer.fill("Ping Opus");
+      await composer.press("Enter");
+      await expect(page.getByText("Anthropic verified reply from claude-opus-4-6")).toBeVisible({
+        timeout: 20_000,
+      });
+      expect(
+        fakeAnthropic.requests.some((req) => !req.isProbe && req.model === "claude-opus-4-6"),
+      ).toBe(true);
+
+      // 7. Custom endpoints on host daemon must still enforce public HTTPS (SSRF guard).
+      const plainHttpRes = await owner("/api/models/credentials/upsert", {
+        label: "Bad Plain HTTP",
+        provider: "custom",
+        mode: "custom_https",
+        baseUrl: "http://api.example.com/v1",
+        modelId: "gpt-4o-mini",
+        apiKey: "sk-custom-test-1234",
+      });
+      expect(plainHttpRes.status).toBe(400);
+      expect(await plainHttpRes.text()).toContain("HTTPS");
+
+      const loopbackRes = await owner("/api/models/credentials/upsert", {
+        label: "Bad Loopback",
+        provider: "custom",
+        mode: "custom_https",
+        baseUrl: "https://127.0.0.1:8443/v1",
+        modelId: "gpt-4o-mini",
+        apiKey: "sk-custom-test-1234",
+      });
+      expect(loopbackRes.status).toBe(400);
+      expect(await loopbackRes.text()).toContain("private or reserved");
     } finally {
       await localEnv?.dispose();
       await fakeAnthropic?.close();
@@ -296,11 +342,12 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637)", () 
         { timeout: 20_000 },
       );
       await section
-        .getByRole("radiogroup", { name: "Coding plan" })
+        .getByRole("radiogroup", { name: "Bot model" })
         .getByRole("radio", {
           name: "Codex",
         })
         .click();
+      await designShot(page, "signIn");
 
       // Sign in opens the login terminal on this computer: the discovered Codex runs `login`.
       await codexRow.getByRole("button", { name: "Sign in" }).click();

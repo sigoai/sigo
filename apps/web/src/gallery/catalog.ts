@@ -114,6 +114,7 @@ export const GALLERY_ENTRIES = [
   { id: "access-token-created", title: "Copy your new token" },
   { id: "access-token-revoke", title: "Revoke Personal access token" },
   { id: "add-provider", title: "Add provider" },
+  { id: "bot-model-settings", title: "Bot model settings" },
   { id: "workspace-share", title: "WorkspaceSharePopover" },
 ] as const satisfies readonly GalleryEntryMeta[];
 

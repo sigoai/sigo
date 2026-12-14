@@ -1,6 +1,7 @@
 import type {
   CodingPlanReadiness,
   ModelAccessOverviewResponse,
+  ModelCredentialSummary,
   ModelReadiness,
 } from "@sigo/model-access/contract";
 import { fireEvent, render as renderView, screen, within } from "@testing-library/react";
@@ -67,6 +68,25 @@ const notFound = (codingPlan: "codex" | "antigravity", name: string) =>
     fix: { kind: "install", codingPlan, guideUrl: `https://example.com/${codingPlan}` },
   });
 
+function sampleCredential(overrides: Partial<ModelCredentialSummary> = {}): ModelCredentialSummary {
+  return {
+    id: "cred-1",
+    environmentId: "env_local",
+    label: "Anthropic",
+    provider: "anthropic",
+    mode: "byok_api",
+    modelId: "claude-sonnet-4-6",
+    keyHint: "sk-a...4f2a",
+    keyLast4: "4f2a",
+    status: "ok",
+    checkedAt: Date.UTC(2026, 11, 12, 12, 0),
+    verifiedAt: Date.UTC(2026, 11, 12, 12, 0),
+    createdAt: 1,
+    updatedAt: 1,
+    ...overrides,
+  };
+}
+
 function overviewWith(partial: Partial<ModelAccessOverviewResponse>): ModelAccessOverviewResponse {
   return {
     environmentId: "env_local",
@@ -85,8 +105,8 @@ beforeEach(() => {
   openTerminal.mockReset();
 });
 
-describe("Bot settings, Bot model section (decision 0122)", () => {
-  test("lists each coding plan with its readiness and fix, without retired copy", () => {
+describe("Bot settings, Bot model section (ADR-0070, decision 0132)", () => {
+  test("renders a single radio list with Coding plans, API keys, Add provider, noModel guidance, and updated footnote without mode tabs or retired copy", () => {
     overview = overviewWith({
       readiness: { state: "no_model", fix: { kind: "open_model_settings" }, checkedAt: Date.now() },
     });
@@ -94,35 +114,58 @@ describe("Bot settings, Bot model section (decision 0122)", () => {
       <BotModelSettingsSection
         environmentId="env_local"
         botId="bot_1"
+        botName="Iris"
         computerLabel="this computer"
       />,
     );
 
     expect(screen.getByRole("heading", { name: "Bot model" })).toBeTruthy();
-    for (const label of ["Coding plan", "API key", "Custom endpoint"]) {
-      expect(screen.getByRole("radio", { name: label })).toBeTruthy();
-    }
+    // No 3-way segmented control (`Coding plan | API key | Custom endpoint`)
+    expect(screen.queryByRole("radiogroup", { name: "Bot model type" })).toBeNull();
+    expect(screen.queryByRole("radio", { name: "Coding plan" })).toBeNull();
+    expect(screen.queryByRole("radio", { name: "API key" })).toBeNull();
+    expect(screen.queryByRole("radio", { name: "Custom endpoint" })).toBeNull();
+
+    // noModel guidance matches DeskBotChat.dc.html
     expect(
       screen.getByText(
-        "No coding plan is ready on this computer yet. Sign in to one below, or use an API key.",
+        "Nothing on this computer can answer yet. Sign in to a coding plan, or add a provider with your API key.",
       ),
     ).toBeTruthy();
-    const plans = screen.getByRole("radiogroup", { name: "Coding plan" });
-    const claude = within(plans).getByRole("radio", { name: "Claude Code" });
-    expect(claude.getAttribute("aria-checked")).toBe("false");
-    expect(within(plans).getByText("Sign in required")).toBeTruthy();
-    expect(within(plans).getAllByText("Not found")).toHaveLength(2);
-    expect(within(plans).getByRole("button", { name: "Sign in" })).toBeTruthy();
+
+    // Single radiogroup contains Coding plans, API keys heading, and Add provider row
+    const group = screen.getByRole("radiogroup", { name: "Bot model" });
+    expect(within(group).getByText("Coding plans")).toBeTruthy();
+    expect(within(group).getByText("API keys")).toBeTruthy();
     expect(
-      within(plans).getAllByRole("link", { name: "Install guide" })[0]?.getAttribute("href"),
+      within(group).getByRole("radio", { name: "Claude Code" }).getAttribute("aria-checked"),
+    ).toBe("false");
+    expect(within(group).getByText("Sign in required")).toBeTruthy();
+    expect(within(group).getAllByText("Not found")).toHaveLength(2);
+    expect(within(group).getByRole("button", { name: "Sign in" })).toBeTruthy();
+    expect(
+      within(group).getAllByRole("link", { name: "Install guide" })[0]?.getAttribute("href"),
     ).toBe("https://example.com/codex");
+    expect(within(group).getByRole("button", { name: "Add provider" })).toBeTruthy();
+
+    // Footnote matches DeskBotChat.dc.html
     expect(
-      screen.getByText(/Checked on this computer just now\. Routines use the same model\./),
+      screen.getByText(
+        /Coding plans checked on this computer just now\. API keys stay on that computer\. Routines use the same model\./,
+      ),
     ).toBeTruthy();
     expect(detect).toHaveBeenCalled();
 
     const text = container.textContent ?? "";
-    for (const retired of ["Brain model slot", "BYOK", "Subscription CLI", "Hosted", "Scan CLIs"]) {
+    for (const retired of [
+      "Brain model slot",
+      "BYOK",
+      "Subscription CLI",
+      "Hosted",
+      "Scan CLIs",
+      "Verify & save",
+      "Add custom endpoint",
+    ]) {
       expect(text).not.toContain(retired);
     }
   });
@@ -192,60 +235,9 @@ describe("Bot settings, Bot model section (decision 0122)", () => {
 
     expect(screen.getByRole("radio", { name: "Codex" }).getAttribute("aria-checked")).toBe("true");
     expect(screen.getByText(/^Limit reached · resets /)).toBeTruthy();
-    expect(screen.queryByText(/No coding plan is ready/)).toBeNull();
+    expect(screen.queryByText(/Nothing on this computer can answer yet/)).toBeNull();
   });
 
-  test("a rejected API key shows Key rejected and offers Replace key", () => {
-    overview = overviewWith({
-      credentials: [
-        {
-          id: "cred-1",
-          environmentId: "env_local",
-          label: "Work Anthropic",
-          provider: "anthropic",
-          mode: "byok_api",
-          modelId: "claude-sonnet-4-5",
-          keyHint: "sk-a...4f2a",
-          keyLast4: "4f2a",
-          status: "invalid_key",
-          checkedAt: null,
-          verifiedAt: null,
-          createdAt: 1,
-          updatedAt: 1,
-        },
-      ],
-      botModel: {
-        botId: "bot_1",
-        brain: {
-          mode: "byok_api",
-          provider: "anthropic",
-          modelId: "claude-sonnet-4-5",
-          credentialId: "cred-1",
-        },
-        routineCheap: {
-          mode: "byok_api",
-          provider: "anthropic",
-          modelId: "claude-sonnet-4-5",
-          credentialId: "cred-1",
-        },
-        updatedAt: 1,
-      },
-    });
-    render(
-      <BotModelSettingsSection
-        environmentId="env_local"
-        botId="bot_1"
-        computerLabel="this computer"
-      />,
-    );
-
-    expect(screen.getByRole("radio", { name: "API key" }).getAttribute("aria-checked")).toBe(
-      "true",
-    );
-    expect(screen.getByText("Key rejected")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Replace key" }));
-    expect(screen.getByLabelText("API key", { selector: "input" })).toBeTruthy();
-  });
   test("Sign in opens the terminal on the Bot's computer that runs the agent's login command", () => {
     overview = overviewWith({});
     render(
@@ -256,8 +248,8 @@ describe("Bot settings, Bot model section (decision 0122)", () => {
       />,
     );
 
-    const plans = screen.getByRole("radiogroup", { name: "Coding plan" });
-    fireEvent.click(within(plans).getByRole("button", { name: "Sign in" }));
+    const group = screen.getByRole("radiogroup", { name: "Bot model" });
+    fireEvent.click(within(group).getByRole("button", { name: "Sign in" }));
 
     expect(signInMutate).toHaveBeenCalledTimes(1);
     const [codingPlan, handlers] = signInMutate.mock.calls[0] as [
@@ -276,7 +268,7 @@ describe("Bot settings, Bot model section (decision 0122)", () => {
     });
   });
 
-  test("clicking Add provider under API key opens the Add provider dialog", () => {
+  test("clicking Add provider at the end of the radio list opens the Add provider dialog", () => {
     overview = overviewWith({});
     render(
       <BotModelSettingsSection
@@ -287,8 +279,250 @@ describe("Bot settings, Bot model section (decision 0122)", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("radio", { name: "API key" }));
     fireEvent.click(screen.getByRole("button", { name: "Add provider" }));
     expect(screen.getByRole("heading", { name: "Add provider" })).toBeTruthy();
+  });
+
+  test("shows connected API key rows with last4 and verified date, and hides Model picker until selected", () => {
+    overview = overviewWith({
+      credentials: [sampleCredential()],
+      botModel: {
+        botId: "bot_1",
+        brain: {
+          mode: "subscription_cli",
+          provider: "codex-app-server",
+          modelId: "gpt-5-codex",
+          cliKind: "codex",
+        },
+        routineCheap: {
+          mode: "subscription_cli",
+          provider: "codex-app-server",
+          modelId: "gpt-5-codex",
+          cliKind: "codex",
+        },
+        updatedAt: 1,
+      },
+    });
+    render(
+      <BotModelSettingsSection
+        environmentId="env_local"
+        botId="bot_1"
+        computerLabel="this computer"
+      />,
+    );
+
+    const group = screen.getByRole("radiogroup", { name: "Bot model" });
+    const anthropicRadio = within(group).getByRole("radio", { name: "Anthropic" });
+    expect(anthropicRadio.getAttribute("aria-checked")).toBe("false");
+    expect(within(group).getByText(/API key ••••4f2a · verified Dec 12/)).toBeTruthy();
+    expect(within(group).queryByRole("button", { name: /^Model/ })).toBeNull();
+
+    // Selecting the API key row updates the Bot slot to the provider's recommended model
+    fireEvent.click(anthropicRadio);
+    expect(updateSlots).toHaveBeenCalledWith(
+      {
+        botId: "bot_1",
+        brain: {
+          mode: "byok_api",
+          provider: "anthropic",
+          modelId: "claude-sonnet-4-6",
+          credentialId: "cred-1",
+        },
+      },
+      expect.anything(),
+    );
+  });
+
+  test("shows inline curated Model picker under the selected API key row with recommended marker and switches model immediately", () => {
+    overview = overviewWith({
+      credentials: [sampleCredential()],
+      botModel: {
+        botId: "bot_1",
+        brain: {
+          mode: "byok_api",
+          provider: "anthropic",
+          modelId: "claude-sonnet-4-6",
+          credentialId: "cred-1",
+        },
+        routineCheap: {
+          mode: "byok_api",
+          provider: "anthropic",
+          modelId: "claude-sonnet-4-6",
+          credentialId: "cred-1",
+        },
+        updatedAt: 1,
+      },
+    });
+    render(
+      <BotModelSettingsSection
+        environmentId="env_local"
+        botId="bot_1"
+        computerLabel="this computer"
+      />,
+    );
+
+    const group = screen.getByRole("radiogroup", { name: "Bot model" });
+    expect(
+      within(group).getByRole("radio", { name: "Anthropic" }).getAttribute("aria-checked"),
+    ).toBe("true");
+
+    const pickerTrigger = within(group).getByRole("button", { name: /^Model/ });
+    expect(pickerTrigger.textContent).toContain("Claude Sonnet 4.6");
+
+    // Open the curated model picker menu (Radix DropdownMenu opens on pointerDown or keyboard)
+    fireEvent.keyDown(pickerTrigger, { key: "Enter" });
+    const sonnetItem = screen.getByRole("menuitemradio", { name: /Claude Sonnet 4\.6/ });
+    expect(sonnetItem.textContent).toContain("Recommended");
+    const opusItem = screen.getByRole("menuitemradio", { name: /Claude Opus 4\.6/ });
+    fireEvent.click(opusItem);
+
+    expect(updateSlots).toHaveBeenCalledWith(
+      {
+        botId: "bot_1",
+        brain: {
+          mode: "byok_api",
+          provider: "anthropic",
+          modelId: "claude-opus-4-6",
+          credentialId: "cred-1",
+        },
+      },
+      expect.anything(),
+    );
+  });
+
+  test("a rejected API key shows Key rejected with last4, hides the Model picker, and Replace key opens AddProviderDialog for that provider", () => {
+    overview = overviewWith({
+      credentials: [
+        sampleCredential({
+          status: "invalid_key",
+          verifiedAt: null,
+          checkedAt: null,
+        }),
+      ],
+      botModel: {
+        botId: "bot_1",
+        brain: {
+          mode: "byok_api",
+          provider: "anthropic",
+          modelId: "claude-sonnet-4-6",
+          credentialId: "cred-1",
+        },
+        routineCheap: {
+          mode: "byok_api",
+          provider: "anthropic",
+          modelId: "claude-sonnet-4-6",
+          credentialId: "cred-1",
+        },
+        updatedAt: 1,
+      },
+    });
+    render(
+      <BotModelSettingsSection
+        environmentId="env_local"
+        botId="bot_1"
+        botName="Iris"
+        computerLabel="this computer"
+      />,
+    );
+
+    const group = screen.getByRole("radiogroup", { name: "Bot model" });
+    expect(
+      within(group).getByRole("radio", { name: "Anthropic" }).getAttribute("aria-checked"),
+    ).toBe("true");
+    expect(within(group).getByText("Key rejected · ••••4f2a")).toBeTruthy();
+    expect(within(group).queryByRole("button", { name: /^Model/ })).toBeNull();
+
+    fireEvent.click(within(group).getByRole("button", { name: "Replace key" }));
+    expect(screen.getByRole("heading", { name: "Connect Anthropic" })).toBeTruthy();
+  });
+
+  test("an out-of-credit API key shows Out of credit with Add credit link", () => {
+    overview = overviewWith({
+      credentials: [
+        sampleCredential({
+          status: "out_of_credit",
+        }),
+      ],
+      botModel: {
+        botId: "bot_1",
+        brain: {
+          mode: "byok_api",
+          provider: "anthropic",
+          modelId: "claude-sonnet-4-6",
+          credentialId: "cred-1",
+        },
+        routineCheap: {
+          mode: "byok_api",
+          provider: "anthropic",
+          modelId: "claude-sonnet-4-6",
+          credentialId: "cred-1",
+        },
+        updatedAt: 1,
+      },
+    });
+    render(
+      <BotModelSettingsSection
+        environmentId="env_local"
+        botId="bot_1"
+        computerLabel="this computer"
+      />,
+    );
+
+    expect(screen.getByText("Out of credit · ••••4f2a")).toBeTruthy();
+    const creditLink = screen.getByRole("link", { name: "Add credit" });
+    expect(creditLink.getAttribute("href")).toBe("https://console.anthropic.com/settings/billing");
+  });
+
+  test("lists multiple connected providers including a custom endpoint named by host without a curated picker", () => {
+    overview = overviewWith({
+      credentials: [
+        sampleCredential(),
+        sampleCredential({
+          id: "cred-custom",
+          label: "Local Ollama",
+          provider: "custom",
+          mode: "custom_https",
+          baseUrl: "https://llm.example.com:8443/v1",
+          modelId: "qwen2.5-coder",
+          keyHint: "sk-c...99aa",
+          keyLast4: "99aa",
+        }),
+      ],
+      botModel: {
+        botId: "bot_1",
+        brain: {
+          mode: "custom_https",
+          provider: "custom",
+          modelId: "qwen2.5-coder",
+          credentialId: "cred-custom",
+        },
+        routineCheap: {
+          mode: "custom_https",
+          provider: "custom",
+          modelId: "qwen2.5-coder",
+          credentialId: "cred-custom",
+        },
+        updatedAt: 1,
+      },
+    });
+    render(
+      <BotModelSettingsSection
+        environmentId="env_local"
+        botId="bot_1"
+        computerLabel="this computer"
+      />,
+    );
+
+    const group = screen.getByRole("radiogroup", { name: "Bot model" });
+    expect(
+      within(group).getByRole("radio", { name: "Anthropic" }).getAttribute("aria-checked"),
+    ).toBe("false");
+    expect(
+      within(group)
+        .getByRole("radio", { name: "llm.example.com:8443" })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+    expect(within(group).getByText("API key ••••99aa · verified Dec 12")).toBeTruthy();
+    expect(within(group).queryByRole("button", { name: /^Model/ })).toBeNull();
   });
 });

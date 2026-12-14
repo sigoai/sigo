@@ -5130,7 +5130,7 @@
         "component": "apps/web/src/features/bots/bot-model-settings.tsx#BotModelSettingsSection"
       },
       "fixture": "e2e:tooling/tests/bot-model-access.spec.ts#readiness follows an external install, a used-up limit, and saved API keys",
-      "status": "partial",
+      "status": "implemented",
       "exceptions": [
         {
           "state": {
@@ -5167,7 +5167,7 @@
         "component": "apps/web/src/features/bots/bot-model-settings.tsx#BotModelSettingsSection"
       },
       "fixture": "e2e:tooling/tests/bot-model-access.spec.ts#readiness follows an external install, a used-up limit, and saved API keys",
-      "status": "partial",
+      "status": "implemented",
       "exceptions": [
         {
           "state": {
