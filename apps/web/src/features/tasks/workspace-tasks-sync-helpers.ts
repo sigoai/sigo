@@ -1,5 +1,6 @@
 import { openCollabDocument } from "@sigo/collab/client";
 import { formatTaskDescriptionRoomId } from "@sigo/collab/schema";
+import { parseDocumentMoveCycleConflict } from "@sigo/documents/contract";
 import { parseDeletedTaskConflict, type UpdateTaskOptimisticallyInput } from "@sigo/tasks/client";
 import type { ResolvedTask, TaskRow } from "@sigo/tasks/contract";
 import type { Workspace, WorkspaceMember, WorkspaceRole } from "@sigo/workspaces/contract";
@@ -246,6 +247,18 @@ export function formatMutationRejectionMessage(rejection: WorkspaceMutationRejec
   const deletedConflict = parseDeletedTaskConflict(rejection);
   if (deletedConflict) {
     return `${deletedConflict.identifier} was deleted by ${deletedConflict.deletedByName}`;
+  }
+  if (rejection.type.startsWith("documents.")) {
+    if (parseDocumentMoveCycleConflict(rejection.data)) {
+      return "Could not move Document inside itself or one of its nested Documents. Position restored.";
+    }
+    if (rejection.code === "GUEST_READ_ONLY") {
+      return "Guests can view Documents but cannot edit them.";
+    }
+    if (rejection.code === "FORBIDDEN") {
+      return "You no longer have permission to edit Documents in this Workspace.";
+    }
+    return rejection.reason || "Could not save that Document change.";
   }
   if (rejection.type.startsWith("projects.")) {
     if (rejection.code === "GUEST_READ_ONLY")

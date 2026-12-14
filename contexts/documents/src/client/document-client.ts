@@ -4,11 +4,17 @@ import type { WorkspaceMutateOutput } from "@sigo/workspaces/contract";
 import {
   CREATE_DOCUMENT_MUTATION,
   DOCUMENTS_COLLECTION,
+  MOVE_DOCUMENT_MUTATION,
+  SET_DOCUMENT_ICON_MUTATION,
   SET_DOCUMENT_PROJECT_MUTATION,
   createDocumentInputSchema,
   createWorkspaceDocumentListItem,
+  moveDocumentInputSchema,
+  setDocumentIconInputSchema,
   setDocumentProjectInputSchema,
   type CreateDocumentInput,
+  type MoveDocumentInput,
+  type SetDocumentIconInput,
   type SetDocumentProjectInput,
 } from "../document-contract.ts";
 import { generateTrailingSortKey } from "../document-ids.ts";
@@ -45,6 +51,55 @@ export function createDocumentOptimistically(
         collection: DOCUMENTS_COLLECTION,
         op: "upsert",
         item: createWorkspaceDocumentListItem(payload, Date.now(), actorAccountId),
+      },
+    ],
+  });
+}
+
+export function moveDocumentOptimistically(
+  session: WorkspaceSyncSession,
+  input: MoveDocumentInput,
+): Promise<WorkspaceMutateOutput> {
+  const payload = moveDocumentInputSchema.parse(input);
+  // Patch `parentId` and `sortKey` atomically as one `position` field group so concurrent
+  // local title projections (`local-title:<docId>`) are never overwritten (ADR-0069).
+  // Nesting a root clears its stored `projectId` to obey `CHECK (project_id IS NULL OR parent_id IS NULL)`.
+  const patch: Record<string, unknown> =
+    payload.parentId !== null
+      ? { parentId: payload.parentId, sortKey: payload.sortKey, projectId: null }
+      : { parentId: null, sortKey: payload.sortKey };
+  return session.mutate({
+    mutationId: crypto.randomUUID(),
+    type: MOVE_DOCUMENT_MUTATION,
+    payload,
+    optimistic: [
+      {
+        collection: DOCUMENTS_COLLECTION,
+        op: "patch",
+        id: payload.id,
+        patch,
+        when: [{ field: "deletedAt", op: "eq", value: null }],
+      },
+    ],
+  });
+}
+
+export function setDocumentIconOptimistically(
+  session: WorkspaceSyncSession,
+  input: SetDocumentIconInput,
+): Promise<WorkspaceMutateOutput> {
+  const payload = setDocumentIconInputSchema.parse(input);
+  return session.mutate({
+    mutationId: crypto.randomUUID(),
+    type: SET_DOCUMENT_ICON_MUTATION,
+    payload,
+    optimistic: [
+      {
+        collection: DOCUMENTS_COLLECTION,
+        op: "patch",
+        id: payload.id,
+        patch: { icon: payload.icon },
+        when: [{ field: "deletedAt", op: "eq", value: null }],
       },
     ],
   });

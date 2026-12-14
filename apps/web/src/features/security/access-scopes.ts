@@ -22,6 +22,10 @@ import {
 } from "@sigo/workspaces/headless";
 import type { QueryClient } from "@tanstack/react-query";
 
+import {
+  clearAllExpandedDocumentIds,
+  clearExpandedDocumentIds,
+} from "../documents/document-tree-storage.ts";
 import { readRemoteRefusal, RemoteAccessRefused } from "../environment/remote-refusal.ts";
 import { getBrowserFilesSnapshotCache } from "../files/files-snapshot-idb.ts";
 import {
@@ -81,6 +85,7 @@ async function eraseWorkspaceTaskReplicas(scope: AccessScopeCleanup): Promise<vo
   if (scope.kind !== "service") return;
   clearAllNewTaskDrafts(scope.origin);
   clearAllPendingNewTaskCollabIds(scope.origin);
+  clearAllExpandedDocumentIds(scope.origin);
   clearCachedWorkspaces(scope.origin);
   const trackedIds = takeSyncedWorkspaceIds(scope.origin);
   const dbNames = new Set<string>();
@@ -116,6 +121,7 @@ export async function eraseWorkspaceTaskStorage(
   forgetPaletteOwners(serviceOrigin, [`workspace:${workspaceId}`]);
   clearNewTaskDraft(serviceOrigin, workspaceId);
   clearPendingNewTaskCollabIds(serviceOrigin, workspaceId);
+  clearExpandedDocumentIds(serviceOrigin, workspaceId);
   removeCachedWorkspace(serviceOrigin, workspaceId);
   forgetPaletteFavorites({ kind: "workspace", origin: serviceOrigin, workspaceId });
   await Promise.allSettled([

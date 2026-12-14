@@ -5,6 +5,16 @@
   padding-right: 6px;
 }
 
+.sigo-doc-drop-line {
+  left: calc(6px + var(--doc-tree-depth, 0) * 16px);
+  right: 6px;
+}
+
+.sigo-doc-row-menu {
+  left: calc(var(--doc-menu-x, 0) * 1px);
+  top: calc(var(--doc-menu-y, 0) * 1px);
+}
+
 .sigo-doc-presence-avatar {
   box-shadow:
     0 0 0 2px var(--surface-card),
