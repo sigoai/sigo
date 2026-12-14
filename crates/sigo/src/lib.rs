@@ -1,0 +1,41 @@
+pub mod cli;
+pub mod codes;
+pub mod completion;
+pub mod completion_scripts;
+pub mod output;
+pub mod status;
+pub mod table;
+pub mod version;
+
+use std::io::{IsTerminal, Write};
+
+use crate::output::OutputWriter;
+
+pub fn run_env() -> i32 {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("__complete") {
+        let mut stdout = std::io::stdout().lock();
+        return completion::run(&args[1..], &mut stdout);
+    }
+
+    let no_color = std::env::var_os("NO_COLOR").is_some();
+    let stderr_is_tty = std::io::stderr().is_terminal();
+    let mut stdout = std::io::stdout().lock();
+    let mut stderr = std::io::stderr().lock();
+    run_with_io(&args, stderr_is_tty, no_color, &mut stdout, &mut stderr)
+}
+
+pub fn run_with_io(
+    args: &[String],
+    stderr_is_tty: bool,
+    no_color: bool,
+    stdout: &mut dyn Write,
+    stderr: &mut dyn Write,
+) -> i32 {
+    if args.first().map(String::as_str) == Some("__complete") {
+        return completion::run(&args[1..], stdout);
+    }
+    let (json, normalized) = cli::preprocess_args(args);
+    let mut output = OutputWriter::new(json, stderr_is_tty, no_color, stdout, stderr);
+    cli::dispatch(&normalized, &mut output).as_i32()
+}

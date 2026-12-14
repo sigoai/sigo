@@ -25,6 +25,8 @@ const SHARED_INPUT =
   /^(?:\.github\/|patches\/|tooling\/check\/|tooling\/typescript-config\/|tooling\/(?:state-test-setup|boundaries|oxlint-plugin-sigo)\.|(?:package\.json|pnpm-(?:lock|workspace)\.yaml|turbo\.json|tsconfig\.json|vitest\.config\.ts|\.nvmrc|\.oxfmtrc\.json|\.oxlintrc\.json)$)/;
 const DESIGN_INPUT =
   /^docs\/(?:design|design-system)\/|^tooling\/tests\/(?:playwright-)?gallery[.-]/;
+const RUST_INPUT =
+  /^(?:Cargo\.(?:toml|lock)$|rust-toolchain\.toml$|rustfmt\.toml$|deny\.toml$|crates\/)/;
 // Playwright partitions tests by tag. Specs and helpers can be loaded in multiple projects.
 const TEST_INPUT = /^tooling\/tests\//;
 const BROWSER_INPUT = /^tooling\/tests\/(?!.*\.test\.)/;
@@ -66,7 +68,11 @@ const DESKTOP_INPUTS = [
 const CHECKS = {
   static: { prerequisites: [] },
   types: { prerequisites: [] },
-  rust: { prerequisites: ["rustfmt", "clippy"], packages: ["@sigo/terminal-renderer"] },
+  rust: {
+    prerequisites: ["rustfmt", "clippy"],
+    packages: ["@sigo/terminal-renderer"],
+    matches: (file) => RUST_INPUT.test(file),
+  },
   test: { prerequisites: ["turbo:test:ordinary"] },
   "test-discovery": { prerequisites: ["static:prepare"] },
   "test-web": { prerequisites: ["turbo:build --filter=@sigo/web^..."], packages: ["@sigo/web"] },
@@ -284,6 +290,7 @@ export function planVerification({ cwd = process.cwd(), base, candidate }) {
     (file) =>
       !isDocsOnly([file]) &&
       !DESIGN_INPUT.test(file) &&
+      !RUST_INPUT.test(file) &&
       !TEST_INPUT.test(file) &&
       graphs.every(({ directories }) => !directories.has(file.split("/").slice(0, 2).join("/"))),
   );

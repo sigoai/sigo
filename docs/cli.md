@@ -174,4 +174,29 @@ With Node 26 and Bun 1.4.5, run `pnpm build:e2e` to build the applications and t
 
 CI runs the startup gate on `ubuntu-24.04`. It measures 30 serial launches of each of `sigo --help` and `sigo status` in fresh, unlinked state directories, with the executable on the runner's filesystem and the OS filesystem cache left in its normal state. The gate reports executable size plus the nearest-rank p50 and p95. It fails when either unrounded p50 exceeds 100 ms. Linked status can wait for the remote Service and is outside this local startup measurement.
 
+### Testing the Rust `sigo` binary with `SIGO_TEST_CLI`
+
+The Rust CLI executable ([ADR-0072](./adr/0072-rust-host-daemon-and-sigo-cli.md)) is built from the root Cargo workspace alongside the TypeScript CLI:
+
+```sh
+cargo build --release --locked -p sigo
+```
+
+Point the black-box Playwright CLI suites at the Rust executable by setting `SIGO_TEST_CLI` (which overrides the default `apps/cli/dist-bin/sigo` path in `tooling/tests/host-daemon-fixture.ts`):
+
+```sh
+pnpm static:prepare
+SIGO_TEST_CLI="$PWD/target/release/sigo" pnpm test:e2e --project=web tooling/tests/sigo-cli.spec.ts --grep "completion|help|bare sigo"
+```
+
+Verify the Rust binary against the ADR-0072 size, cold-start, and dynamic completion budgets:
+
+```sh
+node tooling/check/rust-size-budget.mjs target/release/sigo
+node tooling/check/measure-cli-startup.mjs target/release/sigo --budget-p50 5 --budget-p99 15 --warmup 1 --samples 100 --baseline auto
+node --conditions=@sigo/source tooling/check/measure-cli-completion.mjs target/release/sigo --budget-p50 5 --baseline auto
+```
+
+When the trivial baseline executable launch floor exceeds 2 ms p50 (for example on macOS hosts with endpoint security agents), `--baseline auto` automatically applies the ADR-0072 paired-delta gate (`p50 <= 2 ms`, `p99 <= 10 ms` for startup).
+
 To exercise a signed release through the compiled CLI while a real terminal is active, run `SIGO_TEST_HC="$(command -v hc)" node tooling/tests/run-signed-runtime-update.mjs` on Linux with Chromium and Bun 1.4.5 installed. The fixture uses a disposable signing key and loopback feed.

@@ -1,0 +1,30 @@
+[graph]
+all-features = false
+no-default-features = false
+
+[advisories]
+version = 2
+ignore = [
+  # Pre-existing font shaping dependency of packages/terminal-renderer (rustybuzz -> ttf-parser).
+  # Migrating the terminal renderer to harfrust/skrifa is tracked separately from SIGO-822.
+  { id = "RUSTSEC-2026-0206", reason = "Pre-existing rustybuzz dependency in sigo-terminal-renderer" },
+  { id = "RUSTSEC-2026-0192", reason = "Transitive ttf-parser dependency of rustybuzz in sigo-terminal-renderer" },
+]
+
+[licenses]
+version = 2
+allow = ["Apache-2.0", "BSD-2-Clause", "ISC", "MIT", "Unicode-3.0", "Zlib"]
+confidence-threshold = 0.8
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+highlight = "all"
+deny = []
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
+required-git-spec = "rev"

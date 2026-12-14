@@ -9,6 +9,9 @@ import { fileURLToPath } from "node:url";
 /** Package root directory (`packages/terminal-renderer`). */
 export const packageRoot: string = fileURLToPath(new URL("..", import.meta.url));
 
+/** Repository and Cargo workspace root directory. */
+export const workspaceRoot: string = fileURLToPath(new URL("../../..", import.meta.url));
+
 export const WASM_TARGET = "wasm32-unknown-unknown";
 
 function output(command: string, args: readonly string[]): string | undefined {
@@ -34,10 +37,10 @@ export function hasWasmTarget(): boolean {
 }
 
 /** Locked wasm-bindgen version in Cargo.lock: the CLI must match verbatim, otherwise generated glue and wasm will mismatch. */
-export function wasmBindgenVersion(root: string = packageRoot): string {
+export function wasmBindgenVersion(root: string = workspaceRoot): string {
   const lock = readFileSync(join(root, "Cargo.lock"), "utf8").replaceAll("\r\n", "\n");
   const match = /\[\[package\]\]\nname = "wasm-bindgen"\nversion = "([^"]+)"/.exec(lock);
-  if (!match?.[1]) throw new Error("Cargo.lock 里没有 wasm-bindgen");
+  if (!match?.[1]) throw new Error("wasm-bindgen not found in Cargo.lock");
   return match[1];
 }
 
