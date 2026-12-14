@@ -27,6 +27,12 @@ import {
   type WorkspaceDocumentListItem,
 } from "../document-contract.ts";
 import { documentShortIdFromId } from "../document-ids.ts";
+import { SEARCH_DOCUMENTS_QUERY } from "../document-search.ts";
+import {
+  deleteDocumentSearchIndex,
+  handleSearchDocumentsQuery,
+  upsertDocumentSearchIndex,
+} from "./document-search-index.ts";
 import {
   documentListColumns,
   documentReturningColumns,
@@ -141,6 +147,11 @@ export function createWorkspaceDocumentsModule(): WorkspaceContentModule {
           document.id,
           ctx.now,
         );
+        upsertDocumentSearchIndex(ctx.tx, {
+          documentId: document.id,
+          title: document.title,
+          plainText: "",
+        });
         recordDocumentEvent(ctx.tx, {
           documentId: document.id,
           kind: "created",
@@ -207,6 +218,7 @@ export function createWorkspaceDocumentsModule(): WorkspaceContentModule {
         readDocumentWithContent(store, z.uuid().parse(input)),
       [LIST_TRASH_DOCUMENTS_QUERY]: listTrashDocuments,
       [DOCUMENT_TREE_CHECKSUM_QUERY]: ({ store }) => readDocumentTreeChecksum(store),
+      [SEARCH_DOCUMENTS_QUERY]: handleSearchDocumentsQuery,
     },
     onAlarm: purgeExpiredDocuments,
     readSnapshot: (tx) => [
@@ -270,6 +282,15 @@ export function createWorkspaceDocumentsModule(): WorkspaceContentModule {
 
           const nextTitle =
             input.title !== undefined ? input.title.trim().slice(0, 256) : current.title;
+          if (current.deletedAt === null) {
+            upsertDocumentSearchIndex(ctx.tx, {
+              documentId: input.entityId,
+              title: nextTitle,
+              plainText,
+            });
+          } else {
+            deleteDocumentSearchIndex(ctx.tx, input.entityId);
+          }
           const nextLastEditedBy =
             input.lastEditedBy !== undefined ? input.lastEditedBy : current.lastEditedBy;
           const nextLastEditedAt =

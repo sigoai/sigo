@@ -406,6 +406,10 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
 }
 
 export {
+  listLocalCollabDocumentBodies,
+  type LocalCollabDocumentBody,
+} from "./client-local-bodies.ts";
+export {
   getCollabRevision,
   listCollabRevisions,
   restoreCollabRevision,

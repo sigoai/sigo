@@ -61,6 +61,9 @@ export interface CollabPersistencePort {
   save(workspaceId: string, roomId: string, state: Uint8Array): Promise<void>;
   loadRecord?(workspaceId: string, roomId: string): Promise<CollabPersistedDocument | null>;
   saveRecord?(workspaceId: string, roomId: string, record: CollabPersistedDocument): Promise<void>;
+  listWorkspaceDocuments?(
+    workspaceId: string,
+  ): Promise<readonly { readonly roomId: string; readonly state: Uint8Array }[]>;
   deleteDocument(workspaceId: string, roomId: string): Promise<void>;
   clearWorkspace(workspaceId: string): Promise<void>;
   clearAll(): Promise<void>;
@@ -154,6 +157,23 @@ export function createIndexedDbCollabPersistence(
 
     loadRecord,
     saveRecord,
+
+    async listWorkspaceDocuments(workspaceId) {
+      const db = await openCollabDb(dbName);
+      if (!db) return [];
+      try {
+        const rows: unknown[] = await db.getAllFromIndex("documents", "by_workspace", workspaceId);
+        const result: Array<{ readonly roomId: string; readonly state: Uint8Array }> = [];
+        for (const raw of rows) {
+          const parsed = collabDocumentRecordSchema.safeParse(raw);
+          if (!parsed.success || parsed.data.workspaceId !== workspaceId) continue;
+          result.push({ roomId: parsed.data.roomId, state: parsed.data.state });
+        }
+        return result;
+      } finally {
+        db.close();
+      }
+    },
 
     async deleteDocument(workspaceId, roomId) {
       const db = await openCollabDb(dbName);

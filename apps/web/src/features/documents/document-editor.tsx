@@ -13,7 +13,6 @@ import { documentsCollectionDescriptor } from "@sigo/documents/client";
 import type { WorkspaceDocumentListItem } from "@sigo/documents/contract";
 import type { WorkspaceMember } from "@sigo/workspaces/contract";
 import type { WorkspaceSyncSession } from "@sigo/workspaces/headless";
-import { Trash2 } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 
 import { pickCollabPresenceColor } from "../tasks/task-attachments.ts";
@@ -26,7 +25,8 @@ import {
   type DocumentPresenceEntry,
   type JoinOrderPresencePalette,
 } from "./document-presence.ts";
-import { resolveDeleterName } from "./document-trash-model.ts";
+import { upsertWorkspaceDocumentSearchBody } from "./document-search-registry.ts";
+import { DocumentDeletedBanner } from "./document-trash-view.tsx";
 import { displayDocumentTitle } from "./document-tree-model.ts";
 
 // Manages the live `CollabDocumentSession` for one open Document, local optimistic title projection
@@ -309,6 +309,35 @@ export function DocumentEditor({
     return active.session.subscribeAwareness(refresh);
   }, [active, isOffline, userAccountId]);
 
+  // Incrementally sync open Document body plain text into this Workspace's local MiniSearch index.
+  useEffect(() => {
+    if (!active) return;
+    const collabSession = active.session;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const indexBody = () => {
+      const latest = latestDocumentRef.current;
+      const liveTitle = collabSession.getTitle().trim();
+      upsertWorkspaceDocumentSearchBody(workspaceId, latest.id, collabSession.getPlainText(), {
+        title: liveTitle.length > 0 ? liveTitle : latest.title,
+        shortId: latest.shortId,
+      });
+    };
+    indexBody();
+    void collabSession.synced.then(indexBody).catch(() => undefined);
+    const unsubscribe = collabSession.subscribe(() => {
+      if (timer !== null) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = null;
+        indexBody();
+      }, 300);
+    });
+    return () => {
+      if (timer !== null) clearTimeout(timer);
+      unsubscribe();
+      indexBody();
+    };
+  }, [active, workspaceId]);
+
   const isDeleted = document.deletedAt !== null || sessionReadOnlyReason === "deleted";
   const effectiveReadOnly = readOnly || sessionReadOnly || isDeleted;
   const activeAwarenessUser: CollabAwarenessUser | undefined = effectiveReadOnly
@@ -319,34 +348,14 @@ export function DocumentEditor({
         ...(userAccountId ? { accountId: userAccountId } : {}),
       };
 
-  const restoreTarget = deleteRootDocument ?? document;
-  const deleterLabel =
-    resolveDeleterName(restoreTarget.deletedBy, restoreTarget.deletedByName, members) ??
-    "a Workspace member";
-  const deletedBannerMessage =
-    deleteRootDocument && deleteRootDocument.id !== document.id
-      ? `This Document was deleted with ${displayDocumentTitle(deleteRootDocument.title)} by ${deleterLabel}. It is read-only until restored.`
-      : `This Document was deleted by ${deleterLabel}. It is read-only until restored.`;
-
   const deletedBanner = isDeleted ? (
-    <div
-      role="status"
-      data-slot="document-deleted-banner"
-      className="mb-5 flex items-center gap-3 rounded-card bg-status-attention-dim px-3 py-2.5 text-body text-fg ring-1 ring-line-hair ring-inset"
-    >
-      <Trash2 aria-hidden="true" className="size-4 flex-none text-danger" strokeWidth={1.5} />
-      <span className="min-w-0 flex-1 text-label font-medium text-fg">{deletedBannerMessage}</span>
-      {canRestoreDeleted && onRestoreDeleted && (
-        <button
-          type="button"
-          data-slot="document-deleted-banner-restore"
-          onClick={() => onRestoreDeleted(restoreTarget)}
-          className="font-inherit h-7 flex-none cursor-pointer rounded-capsule border-0 bg-fill-regular px-3 text-label font-semibold text-fg outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus"
-        >
-          Restore
-        </button>
-      )}
-    </div>
+    <DocumentDeletedBanner
+      document={document}
+      deleteRootDocument={deleteRootDocument}
+      members={members}
+      canRestore={canRestoreDeleted}
+      onRestore={onRestoreDeleted}
+    />
   ) : null;
 
   const combinedBannerSlot =

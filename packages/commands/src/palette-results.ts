@@ -81,6 +81,7 @@ export function rankPaletteItems(
     id: itemRefKey(item.ref),
     title: item.title,
     searchTerms: item.searchTerms,
+    ...(item.fallbackMatch && { fallbackMatch: item.fallbackMatch }),
     owner: itemOwner(item.ref),
     status: item.accessories?.agentState,
     item,

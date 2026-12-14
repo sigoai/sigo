@@ -1,9 +1,13 @@
 import type { TrashDocumentItem, WorkspaceDocumentListItem } from "@sigo/documents/contract";
 import type { WorkspaceMember, WorkspaceRole } from "@sigo/workspaces/contract";
-import { FileText } from "lucide-react";
+import { FileText, Trash2 } from "lucide-react";
 
 import { cn } from "../../ui/index.ts";
-import { formatTrashMetaLine, formatTrashWhoCanRestore } from "./document-trash-model.ts";
+import {
+  formatTrashMetaLine,
+  formatTrashWhoCanRestore,
+  resolveDeleterName,
+} from "./document-trash-model.ts";
 import { displayDocumentTitle } from "./document-tree-model.ts";
 
 // Trash view for Deleted Documents matching `DeskWorkspaceDocuments` `trash` state (Decision 0077, ADR-0069).
@@ -112,5 +116,51 @@ export function DocumentTrashView({
         )}
       </div>
     </section>
+  );
+}
+
+export interface DocumentDeletedBannerProps {
+  readonly document: WorkspaceDocumentListItem;
+  readonly deleteRootDocument?: WorkspaceDocumentListItem | undefined;
+  readonly members: readonly WorkspaceMember[];
+  readonly canRestore?: boolean | undefined;
+  readonly onRestore?: ((document: WorkspaceDocumentListItem) => void) | undefined;
+}
+
+export function DocumentDeletedBanner({
+  document,
+  deleteRootDocument,
+  members,
+  canRestore,
+  onRestore,
+}: DocumentDeletedBannerProps) {
+  const restoreTarget = deleteRootDocument ?? document;
+  const deleterLabel =
+    resolveDeleterName(restoreTarget.deletedBy, restoreTarget.deletedByName, members) ??
+    "a Workspace member";
+  const message =
+    deleteRootDocument && deleteRootDocument.id !== document.id
+      ? `This Document was deleted with ${displayDocumentTitle(deleteRootDocument.title)} by ${deleterLabel}. It is read-only until restored.`
+      : `This Document was deleted by ${deleterLabel}. It is read-only until restored.`;
+
+  return (
+    <div
+      role="status"
+      data-slot="document-deleted-banner"
+      className="mb-5 flex items-center gap-3 rounded-card bg-status-attention-dim px-3 py-2.5 text-body text-fg ring-1 ring-line-hair ring-inset"
+    >
+      <Trash2 aria-hidden="true" className="size-4 flex-none text-danger" strokeWidth={1.5} />
+      <span className="min-w-0 flex-1 text-label font-medium text-fg">{message}</span>
+      {canRestore && onRestore && (
+        <button
+          type="button"
+          data-slot="document-deleted-banner-restore"
+          onClick={() => onRestore(restoreTarget)}
+          className="font-inherit h-7 flex-none cursor-pointer rounded-capsule border-0 bg-fill-regular px-3 text-label font-semibold text-fg outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus"
+        >
+          Restore
+        </button>
+      )}
+    </div>
   );
 }

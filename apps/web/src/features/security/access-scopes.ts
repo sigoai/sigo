@@ -23,6 +23,10 @@ import {
 import type { QueryClient } from "@tanstack/react-query";
 
 import {
+  eraseAllDocumentSearchIndexes,
+  eraseWorkspaceDocumentSearchIndex,
+} from "../documents/document-search-registry.ts";
+import {
   clearAllExpandedDocumentIds,
   clearExpandedDocumentIds,
 } from "../documents/document-tree-storage.ts";
@@ -104,6 +108,7 @@ async function eraseWorkspaceTaskReplicas(scope: AccessScopeCleanup): Promise<vo
   }
   await Promise.allSettled([
     clearAllCollabStorage(),
+    eraseAllDocumentSearchIndexes(),
     ...trackedIds.map((workspaceId) =>
       deleteWorkspaceSyncReplica({ serviceOrigin: scope.origin, workspaceId }),
     ),
@@ -113,7 +118,7 @@ async function eraseWorkspaceTaskReplicas(scope: AccessScopeCleanup): Promise<vo
   ]);
 }
 
-/** Erases one Workspace's local Task IndexedDB replica, Yjs docs, and unsent New Task draft on removal or departure. */
+/** Erases one Workspace's local Task IndexedDB replica, Yjs docs, search index, and unsent New Task draft on removal or departure. */
 export async function eraseWorkspaceTaskStorage(
   serviceOrigin: string,
   workspaceId: string,
@@ -127,6 +132,7 @@ export async function eraseWorkspaceTaskStorage(
   await Promise.allSettled([
     deleteWorkspaceSyncReplica({ serviceOrigin, workspaceId }),
     clearWorkspaceCollabStorage(workspaceId),
+    eraseWorkspaceDocumentSearchIndex(workspaceId),
   ]);
 }
 
