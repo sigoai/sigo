@@ -62,6 +62,7 @@ export interface Target {
   session?: string;
   credential?: { token: string; issuedAt: number };
   pending?: PendingApproval;
+  updateRequired?: EnvironmentUpdateRequired;
   ticket?: ChannelTicket;
   restoration?: Promise<EnvironmentConnection>;
   enroll: boolean;
@@ -112,6 +113,8 @@ export function makeTarget(
     try {
       return await operation(active);
     } catch (error) {
+      if (error instanceof EnvironmentUpdateRequired) throw error;
+      if (target.updateRequired) throw target.updateRequired;
       if (updateRequired(error)) throw new EnvironmentUpdateRequired("update_daemon");
       throw error;
     } finally {
@@ -166,7 +169,8 @@ export function makeTarget(
         entry.references++;
         const offValue = manager.subscribe(id, entry.definition, push, seed);
         const offState = manager.observe(id, ({ status, failure }) => {
-          if (status === "pending-approval" && target.pending?.status.state === "pending")
+          if (target.updateRequired) fail(target.updateRequired);
+          else if (status === "pending-approval" && target.pending?.status.state === "pending")
             fail(new ApprovalPending(target.pending.waiting));
           else if (failure === "revoked") fail(new AccessRefused("device_revoked"));
           else if (status === "update-required")

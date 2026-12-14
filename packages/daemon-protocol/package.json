@@ -1,0 +1,26 @@
+{
+  "name": "@sigo/daemon-protocol",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "@sigo/source": "./src/index.ts",
+      "types": "./src/index.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsdown",
+    "test": "vitest run",
+    "types:check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@bufbuild/protobuf": "^2.17.0",
+    "@sigo/secure-channel": "workspace:*"
+  },
+  "devDependencies": {
+    "@sigo/typescript-config": "workspace:*",
+    "vitest": "5.1.1"
+  }
+}

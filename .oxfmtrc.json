@@ -7,6 +7,7 @@
     "**/*.generated.ts",
     "**/*.generated.js",
     "apps/web/src/routeTree.gen.ts",
+    "packages/daemon-protocol/src/gen/**",
     "packages/design-tokens/src/theme.css",
     "docs/design/sigo-desk.css",
     "docs/design/sigo-ios.css",

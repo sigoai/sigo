@@ -1,0 +1,34 @@
+# `@sigo/daemon-protocol`
+
+Generated Protobuf messages, service descriptors, and generic mux RPC framing for the Sigo Host daemon control plane ([ADR-0072](../../docs/adr/0072-rust-host-daemon-and-sigo-cli.md)).
+
+## Protobuf Layout and Commands
+
+Proto definitions live under `proto/sigo/<context>/v1/` and are managed by `buf` (`buf.yaml`, `buf.gen.yaml`):
+
+- `pnpm proto:gen` — generates `protobuf-es` v2 TypeScript files into `packages/daemon-protocol/src/gen/` (gitignored; never committed) and emits the typed schema index that maps `[jstype = JS_NUMBER]` 64-bit integer fields to `number`.
+- `pnpm proto:lint` — runs `buf lint` (`STANDARD` rules).
+- `pnpm proto:breaking` — runs `buf breaking` against `origin/main` (skips cleanly before `proto/` lands on `main`).
+
+## Wire Framing Over `@sigo/secure-channel` Mux
+
+Each RPC call runs on one mux `Stream` (client calls use odd stream IDs; server-initiated early-data streams use even stream IDs):
+
+1. `OPEN.metadata` carries a protobuf-encoded `sigo.rpc.v1.OpenHeader` (`method`, `deadline_ms`, `trace_id`).
+2. Client requests are sent as raw protobuf payloads on `DATA` frames followed by mux `CLOSE` (half-close).
+3. Server responses are prefixed with a 1-byte frame tag:
+   - `0x00` + protobuf response message payload (0..N messages)
+   - `0x01` + protobuf `sigo.rpc.v1.Trailer` payload (final frame before mux `CLOSE`)
+4. Aborting a call via `AbortSignal` sends mux `RESET`, cancelling the server handler.
+
+## 64-Bit Integer Policy (`[jstype = JS_NUMBER]`)
+
+Fields annotated with `[jstype = JS_NUMBER]` (for example `OpenHeader.deadline_ms`, `DaemonDescriptor.pid`, `DaemonDescriptor.started_at_ms`) stay standard 64-bit integers on the wire (idiomatic `i64`/`u64` in Rust `prost`) while encoding and decoding directly to JavaScript `number` without allocating `BigInt` objects on Hermes. Values outside `Number.isSafeInteger` fail closed with `RangeError`.
+
+## Build-Time Client Protocol Switch
+
+All three clients default to `"orpc"` so production builds and existing E2E behavior remain unchanged until cutover:
+
+- **Web**: `VITE_SIGO_DAEMON_PROTOCOL=proto` (default `"orpc"`)
+- **Desktop**: `VITE_SIGO_DAEMON_PROTOCOL=proto` (baked at `tsdown` build time via `__SIGO_DAEMON_PROTOCOL__`, default `"orpc"`)
+- **Mobile**: `EXPO_PUBLIC_SIGO_DAEMON_PROTOCOL=proto` (default `"orpc"`)

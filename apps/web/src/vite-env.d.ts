@@ -12,4 +12,6 @@ interface ImportMetaEnv {
   readonly VITE_SIGO_TEST_HOOKS?: string;
   /** Release gate for pinning File panes into shared `herdr-app` LayoutSnapshot (ADR-0039, SIGO-432): defaults off in production until upstream `herdr-app` schema lands; set `"1"` to enable or `"0"` to force off. */
   readonly VITE_SIGO_ENABLE_FILE_PANES?: string;
+  /** Build-time daemon protocol switch (ADR-0072, SIGO-823): `"orpc"` (default) or `"proto"`. */
+  readonly VITE_SIGO_DAEMON_PROTOCOL?: string;
 }

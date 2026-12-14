@@ -1,0 +1,47 @@
+syntax = "proto3";
+
+package sigo.environment.v1;
+
+service EnvironmentService {
+  rpc Hello(HelloRequest) returns (HelloResponse);
+}
+
+message HelloRequest {
+  repeated uint32 protocol_versions = 1;
+  string app_version = 2;
+  repeated string features = 3;
+}
+
+message DaemonDescriptor {
+  string environment_id = 1;
+  string app_version = 2;
+  repeated uint32 protocol_versions = 3;
+  repeated string features = 4;
+  uint64 pid = 5 [jstype = JS_NUMBER];
+  int64 started_at_ms = 6 [jstype = JS_NUMBER];
+  string host = 7;
+}
+
+enum DegradedCapabilityCode {
+  DEGRADED_CAPABILITY_CODE_UNSPECIFIED = 0;
+  DEGRADED_CAPABILITY_CODE_CORE_UNAVAILABLE = 1;
+  DEGRADED_CAPABILITY_CODE_RELAY_DISCONNECTED = 2;
+  DEGRADED_CAPABILITY_CODE_CREDENTIAL_UNAVAILABLE = 3;
+  DEGRADED_CAPABILITY_CODE_STORE_DEGRADED = 4;
+  DEGRADED_CAPABILITY_CODE_WATCHER_DEGRADED = 5;
+}
+
+message DegradedCapability {
+  string module = 1;
+  DegradedCapabilityCode code = 2;
+  string message = 3;
+  string recovery_action = 4;
+}
+
+message HelloResponse {
+  uint32 protocol_version = 1;
+  string app_version = 2;
+  repeated string features = 3;
+  DaemonDescriptor daemon = 4;
+  repeated DegradedCapability degraded = 5;
+}

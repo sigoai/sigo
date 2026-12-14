@@ -1,0 +1,43 @@
+syntax = "proto3";
+
+package sigo.rpc.v1;
+
+// Encoded in the mux OPEN frame metadata for each daemon RPC stream (ADR-0072).
+// Request messages are sent on the stream as raw protobuf payloads followed by mux CLOSE.
+// Response frames on the stream are prefixed with a 1-byte tag:
+//   0x00 = protobuf response message payload
+//   0x01 = protobuf Trailer payload (final frame before mux CLOSE)
+message OpenHeader {
+  // Fully qualified RPC method path, e.g. "/sigo.environment.v1.EnvironmentService/Hello".
+  string method = 1;
+  // Optional relative call deadline in milliseconds (0 means no deadline).
+  uint64 deadline_ms = 2 [jstype = JS_NUMBER];
+  // Optional correlation trace identifier.
+  string trace_id = 3;
+}
+
+enum StatusCode {
+  STATUS_CODE_UNSPECIFIED = 0;
+  STATUS_CODE_OK = 1;
+  STATUS_CODE_CANCELLED = 2;
+  STATUS_CODE_INVALID_ARGUMENT = 3;
+  STATUS_CODE_DEADLINE_EXCEEDED = 4;
+  STATUS_CODE_NOT_FOUND = 5;
+  STATUS_CODE_ALREADY_EXISTS = 6;
+  STATUS_CODE_PERMISSION_DENIED = 7;
+  STATUS_CODE_UNAUTHENTICATED = 8;
+  STATUS_CODE_FAILED_PRECONDITION = 9;
+  STATUS_CODE_CONFLICT = 10;
+  STATUS_CODE_UNIMPLEMENTED = 11;
+  STATUS_CODE_INTERNAL = 12;
+  STATUS_CODE_UNAVAILABLE = 13;
+}
+
+// Structured final frame sent by the RPC server before closing the response half.
+message Trailer {
+  StatusCode status = 1;
+  // Stable Sigo domain code such as "update_client", "update_daemon", or "approval_required".
+  string domain_code = 2;
+  string message = 3;
+  map<string, string> details = 4;
+}

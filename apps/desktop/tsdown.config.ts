@@ -9,9 +9,12 @@ const shared = {
   dts: false,
   deps: { neverBundle: true },
   fixedExtension: false,
-  // Official Service origin baked into released packages (read by src/official-service.ts).
+  // Official Service origin and daemon protocol switch baked into released packages.
   define: {
     __SIGO_OFFICIAL_SERVICE__: JSON.stringify(process.env["VITE_SIGO_OFFICIAL_SERVICE"] ?? ""),
+    __SIGO_DAEMON_PROTOCOL__: JSON.stringify(
+      process.env["VITE_SIGO_DAEMON_PROTOCOL"] === "proto" ? "proto" : "orpc",
+    ),
   },
 } as const;
 
