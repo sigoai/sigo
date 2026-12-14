@@ -666,7 +666,11 @@ test("账号用户经中继打开电脑：代签凭据接入、观察接管、�
       expect(captured.indexOf(plaintext)).toBe(-1);
 
     // Trusted device reopens later: connects directly with its device key without requesting another grant.
-    await page.getByRole("link", { name: /Account and devices/ }).click();
+    await page
+      .getByLabel("Footer")
+      .getByRole("link", { name: /^Settings/ })
+      .click();
+    await page.locator('[data-slot="settings-account-card"]').click();
     await page.getByRole("button", { name: "Sign out of this computer" }).click();
     await expect(page.getByRole("heading", { name: "Signed out of this computer" })).toBeVisible();
     await page.getByRole("button", { name: "Reconnect" }).click();
@@ -771,7 +775,11 @@ test("账号用户经中继打开电脑：代签凭据接入、观察接管、�
     }
 
     // After local revocation, the remote browser loses access immediately and the account can no longer delegate grants for it.
-    await direct.getByRole("link", { name: /Account and devices/ }).click();
+    await direct
+      .getByLabel("Footer")
+      .getByRole("link", { name: /^Settings/ })
+      .click();
+    await direct.locator('[data-slot="settings-account-card"]').click();
     await direct.getByRole("button", { name: "Revoke", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Could not open this computer" })).toBeVisible();
     await expect(page.getByText("revoked on this computer")).toBeVisible();

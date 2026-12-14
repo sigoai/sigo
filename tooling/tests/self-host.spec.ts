@@ -382,7 +382,11 @@ test("a fresh self-host package links a Computer, approves a separate browser an
   await expect(page.getByRole("link", { name: probeName })).toBeVisible();
   const headers = await accountHeaders(page, install.origin);
   const state = await deploymentState(install.origin, headers);
-  await page.getByRole("link", { name: /Account and devices/ }).click();
+  await page
+    .getByLabel("Footer")
+    .getByRole("link", { name: /^Settings/ })
+    .click();
+  await page.locator('[data-slot="settings-account-card"]').click();
   const toggle = page.getByRole("switch", { name: "New-device approval" });
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-checked", "true");

@@ -107,7 +107,11 @@ test("账号设备经代签 grant 接入一次，之后凭设备钥读取隔离 
     await expect(anonymous.getByRole("link", { name, exact: true })).toHaveCount(0);
 
     // After signing out, the session is invalidated; reconnecting uses the device key directly without requesting a new grant.
-    await page.getByRole("link", { name: /Account and devices/ }).click();
+    await page
+      .getByLabel("Footer")
+      .getByRole("link", { name: /^Settings/ })
+      .click();
+    await page.locator('[data-slot="settings-account-card"]').click();
     await page.getByRole("button", { name: "Sign out of this computer" }).click();
     await expect(page.getByRole("heading", { name: "Signed out of this computer" })).toBeVisible();
     const challenge = await environmentRequest(

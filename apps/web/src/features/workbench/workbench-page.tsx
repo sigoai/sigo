@@ -297,7 +297,7 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
   const isTrusted = data?.kind === "directory" || data?.kind === "devices";
   // Trusted devices (via Relay) see new-device notices across workbench pages; Local owner and desktop skip device proof and do not read this.
   const newDevices = useNewDevices(isTrusted && client.target.via === "relay");
-  // Local owner (desktop and local browser) handles new devices and approval requests in Settings -> Account and devices, badged on the account entry.
+  // Local owner (desktop and local browser) handles new devices and approval requests in Settings -> Account and devices, badged on the Settings entry and Settings Account card.
   const deviceNotices = useDeviceNoticeCount();
   // Footer entries and badge: count trusted-device notices for Relay-opened computers and local notices otherwise; Add phone requires a local environment connection.
   const webNoticeCount = newDevices.data

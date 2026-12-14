@@ -165,7 +165,11 @@ test.afterAll(async () => {
 
 test("trusted Web enables new-device approval; cloud-signed grant only yields pending approval and cannot change policy", async () => {
   expect(runDevices(env).output).toContain("New-device approval: off");
-  await trusted.getByRole("link", { name: /Account and devices/ }).click();
+  await trusted
+    .getByLabel("Footer")
+    .getByRole("link", { name: /^Settings/ })
+    .click();
+  await trusted.locator('[data-slot="settings-account-card"]').click();
   const toggle = trusted.getByRole("switch", { name: "New-device approval" });
   await expect(toggle).toHaveAttribute("aria-checked", "false");
   await toggle.click();

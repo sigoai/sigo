@@ -145,11 +145,14 @@ test("desktop Account and devices: account and computers, new device notice, app
   const asked = await requestAccess(ipad, { name: "iPad Air", kind: "tablet" });
   expect(asked.reply.status).toBe(202);
   const code = await verificationCode(target.pin, ipad.key, asked.challenge, asked.nonce);
-  // Pending device notice shows badge on workbench footer avatar.
+  // Pending device notice shows badge on workbench footer Settings entry and Settings Account card.
   await window.getByRole("button", { name: "Close settings" }).click();
-  const avatar = window.getByLabel("Footer").getByRole("link", { name: /Account and devices/ });
-  await expect(avatar).toHaveAccessibleName(/1 pending device notice/, { timeout: 10_000 });
-  await avatar.click();
+  const settings = window.getByLabel("Footer").getByRole("link", { name: /^Settings/ });
+  await expect(settings).toHaveAccessibleName(/1 pending device notice/, { timeout: 10_000 });
+  await settings.click();
+  const accountCard = window.locator('[data-slot="settings-account-card"]');
+  await expect(accountCard).toHaveAccessibleName(/1 pending device notice/);
+  await accountCard.click();
   const request = devices.getByRole("status").filter({ hasText: "iPad Air requests access" });
   await expect(request).toBeVisible({ timeout: 10_000 });
   await expect(request).toContainText(code);

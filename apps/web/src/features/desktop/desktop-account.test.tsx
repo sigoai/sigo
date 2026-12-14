@@ -381,4 +381,30 @@ describe("DeskSettingsNav account card", () => {
     expect(card).toHaveTextContent("zio-314");
     expect(card).toHaveTextContent("Account");
   });
+
+  test("top account card surfaces pending device notices with a badge and accessible count", async () => {
+    renderInDesktop(
+      <DeskSettingsNav
+        section="appearance"
+        sections={["general", "appearance", "keyboard", "account", "plan"]}
+        noticeCount={1}
+      />,
+      {
+        initialEntry: "/?settings=appearance",
+        accountState: {
+          kind: "signed_in",
+          account: { name: "zio-314", email: "zio@example.com" },
+          server: "api.sigo.sh",
+          official: true,
+          link: "linked",
+        },
+      },
+    );
+
+    const nav = await screen.findByRole("navigation", { name: "Settings" });
+    const card = await within(nav).findByRole("link", {
+      name: "zio-314 Account, 1 pending device notice",
+    });
+    expect(card.querySelector('[data-slot="notice-dot"]')).not.toBeNull();
+  });
 });

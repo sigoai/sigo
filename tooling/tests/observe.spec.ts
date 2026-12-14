@@ -55,19 +55,21 @@ test("撤销设备关闭已打开的终端流，其他设备和 core 继续工�
     const revokedSession = (await pageAccessSession(revoked)) ?? null;
     const before = core.monitor && (await readProbe(core.monitor));
 
-    // Footer: Web omits "Add phone"; gear opens Settings dialog (Appearance and Account and devices only); avatar opens Account and devices.
+    // Footer: signed-in Web shows Workspaces and Settings (omits Add phone and account info); Account and devices opens from the top card in Settings.
     const footer = page.getByLabel("Footer");
     await expect(footer.getByRole("button", { name: "Add phone" })).toHaveCount(0);
-    await footer.getByRole("link", { name: "Settings" }).click();
+    await expect(footer.getByRole("link", { name: /Account and devices/ })).toHaveCount(0);
+    await footer.getByRole("link", { name: /^Settings/ }).click();
     await expect(page.getByRole("heading", { name: "Appearance" })).toBeVisible();
     const settingsNav = page.getByRole("navigation", { name: "Settings" });
     await expect(settingsNav.getByRole("link", { name: "Appearance" })).toBeVisible();
-    await expect(settingsNav.getByRole("link", { name: /Account$/ })).toBeVisible();
+    await expect(settingsNav.getByRole("link", { name: /Account/ })).toBeVisible();
     await expect(settingsNav.getByRole("link", { name: "General" })).toHaveCount(0);
     await page.getByRole("button", { name: "Close settings" }).click();
     await expect(page.getByRole("link", { name: "revocation-probe" })).toBeVisible();
 
-    await page.getByRole("link", { name: /Account and devices/ }).click();
+    await footer.getByRole("link", { name: /^Settings/ }).click();
+    await page.locator('[data-slot="settings-account-card"]').click();
     await expect(page.getByText("This browser", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Revoke", exact: true }).click();
     await expect(page.getByRole("button", { name: "Revoke", exact: true })).toHaveCount(0);
@@ -109,7 +111,8 @@ test("撤销设备关闭已打开的终端流，其他设备和 core 继续工�
     ).toBeVisible();
     await expect(retained.getByRole("alert")).toHaveCount(0);
     // AccessSession is stored per tab: signing out in this page does not affect observing in another page of the same browser.
-    await page.getByRole("link", { name: /Account and devices/ }).click();
+    await footer.getByRole("link", { name: /^Settings/ }).click();
+    await page.locator('[data-slot="settings-account-card"]').click();
     await page.getByRole("button", { name: "Sign out of this computer" }).click();
     await expect(page.getByRole("heading", { name: "Signed out of this computer" })).toBeVisible();
     core.update("s");

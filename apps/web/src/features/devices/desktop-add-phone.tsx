@@ -296,7 +296,7 @@ export function AddPhoneDialog({
   );
 }
 
-/** Sidebar footer "Add phone" button: opens even when signed out; renders icon-only alongside the signed-in account row (DeskShell board). */
+/** Sidebar footer "Add phone" button: opens even when signed out; renders icon-only in the signed-in Labs footer (DeskShell board). */
 export function AddPhoneFooterButton({ iconOnly = false }: { iconOnly?: boolean }) {
   const [open, setOpen] = useState(false);
   return (

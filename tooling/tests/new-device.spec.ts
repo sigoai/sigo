@@ -182,7 +182,7 @@ test("That's me dismisses notice; device list shows name, type, added method, an
   const notice = newDeviceNotice(trusted, "iPad Air");
   await expect(notice).toBeVisible({ timeout: 15_000 });
   await expect(
-    trusted.getByLabel("Footer").getByRole("link", { name: /Account and devices/ }),
+    trusted.getByLabel("Footer").getByRole("link", { name: /^Settings/ }),
   ).toHaveAccessibleName(/1 pending device notice/);
   await notice.getByRole("button", { name: "That's me", exact: true }).click();
   await expect(notice).toHaveCount(0);
@@ -190,7 +190,11 @@ test("That's me dismisses notice; device list shows name, type, added method, an
   await expect(trusted.getByRole("link", { name: "device-probe" })).toBeVisible();
   await expect(newDeviceNotice(trusted, "iPad Air")).toHaveCount(0);
 
-  await trusted.getByRole("link", { name: /Account and devices/ }).click();
+  await trusted
+    .getByLabel("Footer")
+    .getByRole("link", { name: /^Settings/ })
+    .click();
+  await trusted.locator('[data-slot="settings-account-card"]').click();
   const list = trusted.getByRole("region", { name: "Devices that can access this computer" });
   const row = list.getByRole("listitem", { name: "iPad Air" });
   await expect(row).toContainText("Tablet");

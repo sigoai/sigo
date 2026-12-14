@@ -104,7 +104,12 @@ export function DesktopDevices() {
   );
 }
 
-/** Pending device notice count (unconfirmed new devices + approval requests) shown as a badge on the workbench account entry; 0 when disconnected from local environment. */
+/** Accessible pending device notice phrase shared between footer and Settings nav badges. */
+export function formatPendingDeviceNotices(count: number): string {
+  return `${count} pending ${count === 1 ? "device notice" : "device notices"}`;
+}
+
+/** Pending device notice count (unconfirmed new devices + approval requests) shown on the workbench Settings entry and Settings Account card; 0 when disconnected from local environment. */
 export function useDeviceNoticeCount() {
   const data = useOwnerDevices().data;
   if (!data) return 0;
