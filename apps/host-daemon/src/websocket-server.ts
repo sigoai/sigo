@@ -48,7 +48,7 @@ export function offeredProtocols(request: IncomingMessage): string[] {
 
 export interface BinaryWebSocket {
   /** Enqueue a binary message; ignored if closed. Returns current writable buffered bytes for backpressure. */
-  send(data: Uint8Array, backgroundTerminal?: boolean): number;
+  send(data: Uint8Array, backgroundTerminal?: boolean, barrier?: boolean): number;
   /** Resolves when writable buffered bytes drop to 0 or the connection closes. */
   drained(): Promise<void>;
   /** Send a close frame and terminate the connection. */

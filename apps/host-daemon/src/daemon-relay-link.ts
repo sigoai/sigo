@@ -12,6 +12,7 @@ import type { Carrier } from "@sigo/secure-channel";
 import type { RelaySupervisor } from "./relay-supervisor.ts";
 
 export interface DaemonRelayLinkOptions {
+  readonly stateDirectory: string;
   readonly environmentId: string;
   readonly identity: Awaited<
     ReturnType<typeof import("@sigo/environment/server").loadRelayIdentity>
@@ -80,6 +81,10 @@ export function createDaemonRelayLink(deps: DaemonRelayLinkOptions): DaemonRelay
         relay: (relaySignal) => serviceDiscovery.relay(service.origin, relaySignal),
         environmentId,
         identity,
+        channelKeyPublication: {
+          service,
+          directory: deps.stateDirectory,
+        },
         acceptChannel: deps.acceptChannel,
         onReady(sendFrame, connected) {
           relayConnected = connected;

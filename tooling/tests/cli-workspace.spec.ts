@@ -23,7 +23,7 @@ import {
 } from "../../contexts/workspaces/src/contract.ts";
 import { startLocalService } from "./account-fixture.ts";
 import { compiledSigo, runHostDaemon, runSigoCapture } from "./host-daemon-fixture.ts";
-import { activeWorkerPids, stageWorkerRelease } from "./worker-upgrade-fixture.ts";
+import { activeWorkerPids } from "./worker-upgrade-fixture.ts";
 
 async function mutateTask(
   service: TestService,
@@ -701,13 +701,13 @@ test("compiled CLI keeps Task reads offline, applies Service changes, and isolat
   }
 });
 
-test("compiled CLI promotes the Workspace replica worker and resumes its local Task reads", async () => {
-  const root = mkdtempSync("/tmp/sigo-cli-replica-upgrade-");
+test("compiled CLI runs the Workspace replica in the single resident Host daemon and resumes local Task reads across restarts", async () => {
+  const root = mkdtempSync("/tmp/sigo-cli-replica-resident-");
   const { service } = await startLocalService({ webOrigin: "https://web.example.test" });
   let daemon: ReturnType<typeof runHostDaemon> | undefined;
 
   try {
-    const account = await createTestAccount(await service.d1(), { name: "Replica upgrade owner" });
+    const account = await createTestAccount(await service.d1(), { name: "Replica resident owner" });
     const headers = {
       Authorization: `Bearer ${account.sessionToken}`,
       "Content-Type": "application/json",
@@ -724,7 +724,7 @@ test("compiled CLI promotes the Workspace replica worker and resumes its local T
     const issued = await service.fetch("/api/auth/personal-access-token/create", {
       method: "POST",
       headers,
-      body: JSON.stringify({ name: "Worker upgrade acceptance", expiresInDays: 30 }),
+      body: JSON.stringify({ name: "Resident replica acceptance", expiresInDays: 30 }),
     });
     expect(issued.status).toBe(200);
     const { token } = createdPersonalAccessTokenSchema.parse(await issued.json());
@@ -745,35 +745,23 @@ test("compiled CLI promotes the Workspace replica worker and resumes its local T
     await host.origin;
     const readTask = () => runSigoCapture(env, ["task", "view", "REL-1"]).stdout;
     await expect.poll(readTask).toContain(task.title);
-    const [previous] = activeWorkerPids(host.output(), "Replica");
-    expect(previous).toBeDefined();
-    const activeRuntime = activeWorkerPids(host.output(), "Runtime");
-    const activeAccess = activeWorkerPids(host.output(), "Access");
-
-    stageWorkerRelease(root, "broken", "replica-missing-storage");
-    if (!host.pid) throw new Error("Missing supervisor PID.");
-    process.kill(host.pid, "SIGHUP");
-    await expect.poll(host.output).toContain("The Replica schema changed");
-    expect(activeWorkerPids(host.output(), "Replica")).toEqual([previous]);
-    expect(activeWorkerPids(host.output(), "Runtime")).toEqual(activeRuntime);
-    expect(activeWorkerPids(host.output(), "Access")).toEqual(activeAccess);
-    expect(readTask()).toContain(task.title);
-
-    stageWorkerRelease(root, "candidate");
-    process.kill(host.pid, "SIGHUP");
-    await expect.poll(() => activeWorkerPids(host.output(), "Replica")).toHaveLength(2);
-    const replacement = activeWorkerPids(host.output(), "Replica")[1];
-    if (!replacement) throw new Error("Missing candidate Replica worker PID.");
-    expect(replacement).not.toBe(previous);
-    expect(readTask()).toContain(task.title);
-
-    process.kill(replacement, "SIGTERM");
-    await expect.poll(() => activeWorkerPids(host.output(), "Replica")).toHaveLength(3);
+    // Single resident process topology: no separate Replica, Access, Streams, Relay, or idle Runtime workers.
+    expect(activeWorkerPids(host.output(), "Replica")).toEqual([]);
+    expect(activeWorkerPids(host.output(), "Access")).toEqual([]);
+    expect(activeWorkerPids(host.output(), "Streams")).toEqual([]);
+    expect(activeWorkerPids(host.output(), "Relay")).toEqual([]);
     expect(activeWorkerPids(host.output(), "Runtime")).toEqual([]);
-    expect(activeWorkerPids(host.output(), "Access")).toHaveLength(2);
-    expect(readTask()).toContain(task.title);
 
-    const updatedTitle = "Continue the release after promotion";
+    // Full Host daemon restart resumes persisted Workspace replica reads and picks up new mutations.
+    await host.stop();
+    const restarted = runHostDaemon(env, 15_000);
+    daemon = restarted;
+    await restarted.origin;
+    expect(readTask()).toContain(task.title);
+    expect(activeWorkerPids(restarted.output(), "Replica")).toEqual([]);
+    expect(activeWorkerPids(restarted.output(), "Runtime")).toEqual([]);
+
+    const updatedTitle = "Continue the release after restart";
     expect(
       (
         await mutateTask(service, id, headers, UPDATE_TASK_MUTATION, {

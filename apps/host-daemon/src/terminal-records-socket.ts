@@ -28,7 +28,7 @@ export function terminalRecordsChannel(channels: TerminalDataChannels): StreamCh
     authorize: (access, proof) => channels.authorize(access, proof),
     open: (access, ws) => {
       const channel = channels.open(access, {
-        send: (bytes, background) => ws.send(bytes, background),
+        send: (bytes, background, barrier) => ws.send(bytes, background, barrier),
         drained: () => ws.drained(),
         close: (reason) => ws.close(reason === "protocol_error" ? 1002 : 1000, reason),
       });
