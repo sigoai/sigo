@@ -13,7 +13,6 @@ import {
 import type { Editor } from "@tiptap/core";
 import { Placeholder } from "@tiptap/extensions";
 import { EditorContent, useEditor } from "@tiptap/react";
-import { AlertTriangle } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import {
@@ -23,26 +22,30 @@ import {
 } from "../tasks/task-collab-description-helpers.ts";
 import {
   TaskAttachmentUploadCard,
-  withAuthenticatedCollabImages,
   type PendingAttachmentUpload,
 } from "../tasks/task-collab-image.tsx";
 import {
-  applySlashBlockItem,
-  filterSlashBlockItems,
-  findActiveSlashCommand,
-  TaskSlashMenu,
-  type ActiveSlashCommand,
-  type SlashBlockItem,
-} from "../tasks/task-slash-menu.tsx";
+  DocumentSurfaceAlerts,
+  TableControlsToolbar,
+  withCollabBlockViews,
+} from "./collab-block-views.tsx";
 import {
   handleDocumentSlashKeyDown,
   renderDocumentPresenceCaret,
   renderDocumentPresenceSelection,
+  resolveDocumentSlashState,
   uploadDocumentImages,
   type DocumentSlashState,
 } from "./document-collab-helpers.ts";
 import { DocumentIconTileControl } from "./document-icons.tsx";
 import type { JoinOrderPresencePalette } from "./document-presence.ts";
+import {
+  applyDocumentSlashItem,
+  DocumentSlashMenu,
+  filterDocumentSlashItems,
+  type ActiveDocumentSlashCommand,
+  type DocumentSlashItem,
+} from "./document-slash-menu.tsx";
 
 // Live collaborative Document surface (Decision 0077, ADR-0069):
 // Two Tiptap editors bound to the same `Y.Doc` (`title` + `default`) sharing one local `UndoManager`.
@@ -96,11 +99,13 @@ export function DocumentCollabSurface({
   const uploadIdRef = useRef(1);
   const bodyEditorRef = useRef<Editor | null>(null);
   const slashStateRef = useRef<DocumentSlashState | null>(null);
+  const dismissedSlashFromRef = useRef<number | null>(null);
 
   const [uploads, setUploads] = useState<readonly PendingAttachmentUpload[]>([]);
   const [uploadError, setUploadError] = useState<string | null>(null);
-  const [slashCommand, setSlashCommand] = useState<ActiveSlashCommand | null>(null);
+  const [slashCommand, setSlashCommand] = useState<ActiveDocumentSlashCommand | null>(null);
   const [slashSelectedIndex, setSlashSelectedIndex] = useState(0);
+  const [inTable, setInTable] = useState(false);
   const [slashPosition, setSlashPosition] = useState<{
     readonly top: number;
     readonly left: number;
@@ -121,29 +126,33 @@ export function DocumentCollabSurface({
     });
   }
 
-  function selectSlashItem(editor: Editor, command: ActiveSlashCommand, item: SlashBlockItem) {
+  function selectSlashItem(
+    editor: Editor,
+    command: ActiveDocumentSlashCommand,
+    item: DocumentSlashItem,
+  ) {
     setSlashCommand(null);
     setSlashSelectedIndex(0);
     slashStateRef.current = null;
-    applySlashBlockItem(editor, command, item.id, () => fileInputRef.current?.click());
+    dismissedSlashFromRef.current = null;
+    applyDocumentSlashItem(editor, command, item.id, () => fileInputRef.current?.click());
   }
 
   function syncSlashMenu(editor: Editor) {
-    const found = effectiveReadOnly ? null : findActiveSlashCommand(editor);
-    const items = found ? filterSlashBlockItems(found.query) : [];
-    if (!found || items.length === 0) {
-      setSlashCommand(null);
-      slashStateRef.current = null;
-      return;
+    setInTable(!effectiveReadOnly && editor.isActive("table"));
+    const { next, resetDismissed } = resolveDocumentSlashState(
+      editor,
+      effectiveReadOnly,
+      slashStateRef.current,
+      dismissedSlashFromRef.current,
+    );
+    if (resetDismissed) dismissedSlashFromRef.current = null;
+    slashStateRef.current = next;
+    setSlashCommand(next?.command ?? null);
+    if (next) {
+      setSlashSelectedIndex(next.selectedIndex);
+      setSlashPosition(measureSlashMenuPosition(editor, bodyContainerRef.current, next.command.to));
     }
-    const nextIndex =
-      slashStateRef.current?.command.from === found.from
-        ? Math.min(slashStateRef.current.selectedIndex, items.length - 1)
-        : 0;
-    slashStateRef.current = { command: found, items, selectedIndex: nextIndex };
-    setSlashCommand(found);
-    setSlashSelectedIndex(nextIndex);
-    setSlashPosition(measureSlashMenuPosition(editor, bodyContainerRef.current, found.to));
   }
 
   function handleBodyKeyDown(event: KeyboardEvent): boolean {
@@ -168,6 +177,7 @@ export function DocumentCollabSurface({
         if (bodyEditorRef.current) selectSlashItem(bodyEditorRef.current, command, item);
       },
       onDismiss: () => {
+        dismissedSlashFromRef.current = slashStateRef.current?.command.from ?? null;
         setSlashCommand(null);
         slashStateRef.current = null;
       },
@@ -282,7 +292,7 @@ export function DocumentCollabSurface({
     editable: !effectiveReadOnly,
     immediatelyRender: false,
     extensions: [
-      ...withAuthenticatedCollabImages(createCollabExtensions(), { serviceOrigin, getToken }),
+      ...withCollabBlockViews(createCollabExtensions(), { serviceOrigin, getToken }),
       ...createCollabBindingExtensions({
         session,
         field: COLLAB_XML_FRAGMENT_NAME,
@@ -306,6 +316,15 @@ export function DocumentCollabSurface({
       handleTextInput: (_view, _from, _to, text) => callbacksRef.current.checkSizeCap(text),
       handlePaste: (_view, event) => callbacksRef.current.handleBodyPaste(event),
       handleDrop: (_view, event) => callbacksRef.current.handleBodyDrop(event),
+      handleDOMEvents: {
+        dragover: (_view, event) => {
+          if (extractImageFiles(event.dataTransfer).length > 0) {
+            event.preventDefault();
+            return true;
+          }
+          return false;
+        },
+      },
     },
     onUpdate: ({ editor }) => {
       callbacksRef.current.onLocalBodyEdit();
@@ -332,7 +351,7 @@ export function DocumentCollabSurface({
   }, [effectiveReadOnly, focusTitleNonce, titleEditor]);
 
   const activeSlashCommand = effectiveReadOnly ? null : slashCommand;
-  const slashItems = activeSlashCommand ? filterSlashBlockItems(activeSlashCommand.query) : [];
+  const slashItems = activeSlashCommand ? filterDocumentSlashItems(activeSlashCommand.query) : [];
 
   return (
     <article
@@ -342,22 +361,11 @@ export function DocumentCollabSurface({
       <div className="mx-auto flex w-full max-w-185 flex-col pl-11">
         {bannerSlot}
 
-        {uploadError && (
-          <div
-            role="alert"
-            className="mb-4 flex items-center gap-2 rounded-card bg-status-attention-dim px-3 py-2 text-label font-medium text-fg ring-1 ring-line-hair ring-inset"
-          >
-            <AlertTriangle aria-hidden="true" className="size-4 flex-none text-danger" />
-            <span className="min-w-0 flex-1">{uploadError}</span>
-            <button
-              type="button"
-              onClick={() => setUploadError(null)}
-              className="cursor-pointer rounded-capsule border-0 bg-transparent px-2 py-0.5 text-caption font-medium text-fg-muted hover:bg-fill-regular hover:text-fg"
-            >
-              Dismiss
-            </button>
-          </div>
-        )}
+        <DocumentSurfaceAlerts
+          sizeLimitWarning={null}
+          uploadError={uploadError}
+          onDismissUploadError={() => setUploadError(null)}
+        />
 
         <div
           data-slot="document-editor-content"
@@ -378,6 +386,8 @@ export function DocumentCollabSurface({
           </div>
 
           <div ref={bodyContainerRef} className="relative flex flex-col gap-2.5">
+            {inTable && <TableControlsToolbar editor={bodyEditor} readOnly={effectiveReadOnly} />}
+
             <div
               className="sigo-collab-editor sigo-doc-body-editor"
               data-readonly={effectiveReadOnly ? "true" : undefined}
@@ -390,7 +400,7 @@ export function DocumentCollabSurface({
             ))}
 
             {activeSlashCommand && slashItems.length > 0 && (
-              <TaskSlashMenu
+              <DocumentSlashMenu
                 items={slashItems}
                 selectedIndex={Math.min(slashSelectedIndex, slashItems.length - 1)}
                 position={slashPosition}

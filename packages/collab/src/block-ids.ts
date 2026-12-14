@@ -17,10 +17,13 @@ export const COLLAB_BLOCK_NODE_TYPES: readonly string[] = [
   "listItem",
   "taskList",
   "taskItem",
+  "toggle",
   "codeBlock",
   "blockquote",
+  "callout",
   "horizontalRule",
   "image",
+  "table",
 ];
 
 const BLOCK_NODE_TYPE_SET = new Set<string>(COLLAB_BLOCK_NODE_TYPES);

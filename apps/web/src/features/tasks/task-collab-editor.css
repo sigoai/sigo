@@ -220,6 +220,191 @@
   margin: 12px 0;
 }
 
+/* Toggle block (`<details><summary>...</summary>...</details>`, Decision 0077, ADR-0069) */
+.sigo-collab-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 2px 0;
+}
+
+.sigo-collab-toggle-trigger {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-top: 3px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-inner);
+  background: transparent;
+  color: var(--fg-muted);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.sigo-collab-toggle-trigger:hover {
+  background: var(--fill-hover);
+  color: var(--fg);
+}
+
+.sigo-collab-toggle-inner summary {
+  list-style: none;
+  font-weight: 500;
+  color: var(--fg);
+}
+
+.sigo-collab-toggle-inner summary::-webkit-details-marker {
+  display: none;
+}
+
+.sigo-collab-toggle-inner > :not(summary) {
+  margin-top: 6px;
+}
+
+.sigo-collab-toggle[data-open="false"] .sigo-collab-toggle-inner > :not(summary) {
+  display: none;
+}
+
+/* Callout block (GitHub alert variants, Decision 0077, ADR-0069) */
+.sigo-collab-callout {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 8px 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-card);
+  background: var(--fill-faint);
+  box-shadow: inset 0 0 0 1px var(--line-hair);
+}
+
+.sigo-collab-callout-icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-top: 3px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-inner);
+  background: transparent;
+  display: grid;
+  place-items: center;
+}
+
+.sigo-collab-callout-icon:is(button):hover {
+  background: var(--fill-hover);
+}
+
+.sigo-collab-callout-body > * + * {
+  margin-top: 6px;
+}
+
+/* Syntax-highlighted CodeBlock (`--syntax-*` tokens via `@sigo/code-view`, ADR-0039) */
+.sigo-collab-code-lang-select {
+  height: 22px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--radius-inner);
+  background: var(--surface-card);
+  box-shadow: inset 0 0 0 1px var(--line-hair);
+  color: var(--fg-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-caption);
+  cursor: pointer;
+}
+
+.sigo-syntax-plain {
+  color: var(--syntax-plain);
+}
+.sigo-syntax-comment {
+  color: var(--syntax-comment);
+}
+.sigo-syntax-keyword {
+  color: var(--syntax-keyword);
+}
+.sigo-syntax-string {
+  color: var(--syntax-string);
+}
+.sigo-syntax-number {
+  color: var(--syntax-number);
+}
+.sigo-syntax-function {
+  color: var(--syntax-function);
+}
+.sigo-syntax-type {
+  color: var(--syntax-type);
+}
+.sigo-syntax-variable {
+  color: var(--syntax-variable);
+}
+.sigo-syntax-operator {
+  color: var(--syntax-operator);
+}
+.sigo-syntax-tag {
+  color: var(--syntax-tag);
+}
+.sigo-syntax-attribute {
+  color: var(--syntax-attribute);
+}
+.sigo-syntax-italic {
+  font-style: italic;
+}
+.sigo-syntax-bold {
+  font-weight: 600;
+}
+
+/* Table block (inline-only cells, no merged cells; Decision 0077, ADR-0069) */
+.sigo-collab-editor .ProseMirror .tableWrapper {
+  margin: 8px 0;
+  overflow-x: auto;
+  border-radius: var(--radius-inner);
+  box-shadow: inset 0 0 0 1px var(--line-hair);
+}
+
+.sigo-collab-editor .ProseMirror table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  margin: 0;
+  font-size: var(--text-body-sm);
+  line-height: var(--text-body-sm--line-height);
+}
+
+.sigo-collab-editor .ProseMirror th,
+.sigo-collab-editor .ProseMirror td {
+  min-width: 80px;
+  padding: 6px 10px;
+  vertical-align: top;
+  text-align: left;
+  border-right: 1px solid var(--line-hair);
+  border-bottom: 1px solid var(--line-hair);
+}
+
+.sigo-collab-editor .ProseMirror tr > th:last-child,
+.sigo-collab-editor .ProseMirror tr > td:last-child {
+  border-right: 0;
+}
+
+.sigo-collab-editor .ProseMirror tbody > tr:last-child > th,
+.sigo-collab-editor .ProseMirror tbody > tr:last-child > td {
+  border-bottom: 0;
+}
+
+.sigo-collab-editor .ProseMirror th {
+  background: var(--fill-faint);
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.sigo-collab-editor .ProseMirror td p,
+.sigo-collab-editor .ProseMirror th p {
+  margin: 0;
+}
+
+.sigo-collab-editor .ProseMirror .selectedCell {
+  background: var(--fill-selected);
+}
+
 /* Live co-editing carets and selections matching DeskTaskDetail and DeskWorkspaceDocuments (Decision 0077) */
 .sigo-collab-caret {
   position: relative;
