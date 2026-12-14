@@ -18,8 +18,20 @@ rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
+sigo-daemon = { version = "0.1.0", path = "../sigo-daemon" }
+sigo-protocol = { version = "0.1.0", path = "../sigo-protocol" }
 sigo-service-client = { version = "0.1.0", path = "../sigo-service-client" }
-tokio = { version = "1", features = ["io-util", "net", "process", "rt", "time"] }
+sigo-store = { version = "0.1.0", path = "../sigo-store" }
+tokio = { version = "1", features = [
+  "io-util",
+  "net",
+  "process",
+  "rt",
+  "rt-multi-thread",
+  "signal",
+  "sync",
+  "time",
+] }
 unicode-width = "0.2"
 url = "2"
 uuid = { version = "1", features = ["v4"] }

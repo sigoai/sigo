@@ -170,17 +170,7 @@ pub fn run(args: &[String], stdout: &mut dyn Write) -> i32 {
 }
 
 fn cli_state_dir() -> PathBuf {
-    if let Ok(explicit) = std::env::var("SIGO_STATE_DIR")
-        && !explicit.is_empty()
-    {
-        return PathBuf::from(explicit);
-    }
-    if let Ok(home) = std::env::var("HOME")
-        && !home.is_empty()
-    {
-        return PathBuf::from(home).join(".sigo");
-    }
-    PathBuf::from(".sigo")
+    sigo_daemon::paths::default_state_dir()
 }
 
 fn parse_target(words: &[String]) -> Option<TargetRequest> {

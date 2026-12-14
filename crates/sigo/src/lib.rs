@@ -6,6 +6,8 @@ pub mod codes;
 pub mod completion;
 pub mod completion_scripts;
 pub mod credential_store;
+pub mod daemon;
+pub mod doctor;
 pub mod local_state;
 pub mod output;
 pub mod status;

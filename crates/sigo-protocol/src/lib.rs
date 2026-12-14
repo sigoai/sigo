@@ -1,0 +1,169 @@
+//! Generated Protobuf control-plane types and service method paths for Sigo (ADR-0072).
+
+pub mod environment {
+    pub mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/sigo.environment.v1.rs"));
+    }
+}
+
+pub mod rpc {
+    pub mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/sigo.rpc.v1.rs"));
+    }
+}
+
+/// Fully qualified RPC method paths for `sigo.environment.v1.EnvironmentService`.
+pub const METHOD_ENVIRONMENT_HELLO: &str = "/sigo.environment.v1.EnvironmentService/Hello";
+pub const METHOD_ENVIRONMENT_STATUS: &str = "/sigo.environment.v1.EnvironmentService/Status";
+pub const METHOD_ENVIRONMENT_DIAGNOSTICS: &str =
+    "/sigo.environment.v1.EnvironmentService/Diagnostics";
+
+/// Stable domain error codes carried in `sigo.rpc.v1.Trailer.domain_code`.
+pub const DOMAIN_CODE_UPDATE_CLIENT: &str = "update_client";
+pub const DOMAIN_CODE_UPDATE_DAEMON: &str = "update_daemon";
+pub const DOMAIN_CODE_PERMISSION_DENIED: &str = "permission_denied";
+
+/// Supported Environment protocol versions for this build.
+pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[1];
+
+/// Negotiates `Hello` protocol version and feature intersection between client and daemon.
+pub fn negotiate_hello(
+    client_versions: &[u32],
+    client_features: &[String],
+    daemon_versions: &[u32],
+    daemon_features: &[String],
+) -> Result<(u32, Vec<String>), &'static str> {
+    let mut best: Option<u32> = None;
+    for &cv in client_versions {
+        if daemon_versions.contains(&cv) {
+            best = Some(best.map_or(cv, |prev| prev.max(cv)));
+        }
+    }
+    if let Some(version) = best {
+        let mut features: Vec<String> = client_features
+            .iter()
+            .filter(|f| daemon_features.iter().any(|df| df == *f))
+            .cloned()
+            .collect();
+        features.sort();
+        features.dedup();
+        Ok((version, features))
+    } else {
+        let max_client = client_versions.iter().copied().max().unwrap_or(0);
+        let max_daemon = daemon_versions.iter().copied().max().unwrap_or(0);
+        if max_client < max_daemon {
+            Err(DOMAIN_CODE_UPDATE_CLIENT)
+        } else {
+            Err(DOMAIN_CODE_UPDATE_DAEMON)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use prost::Message;
+
+    use super::environment::v1::{
+        CoreDiagnostics, CoreHealthState, CoreSourceKind, DaemonDescriptor, DegradedCapability,
+        DegradedCapabilityCode, DiagnosticsResponse, HelloRequest, HelloResponse, RelayHealthState,
+        StatusResponse,
+    };
+    use super::*;
+
+    #[test]
+    fn hello_roundtrip_encodes_degraded_capabilities() {
+        let resp = HelloResponse {
+            protocol_version: 1,
+            app_version: "0.1.0".to_owned(),
+            features: vec!["diagnostics".to_owned()],
+            daemon: Some(DaemonDescriptor {
+                environment_id: "env-1".to_owned(),
+                app_version: "0.1.0".to_owned(),
+                protocol_versions: vec![1],
+                features: vec!["diagnostics".to_owned()],
+                pid: 4242,
+                started_at_ms: 1_734_190_000_000,
+                host: "cli".to_owned(),
+            }),
+            degraded: vec![DegradedCapability {
+                module: "bots_store".to_owned(),
+                code: DegradedCapabilityCode::StoreDegraded as i32,
+                message: "Store file is corrupt.".to_owned(),
+                recovery_action: "sigo doctor".to_owned(),
+            }],
+        };
+        let encoded = resp.encode_to_vec();
+        let decoded = HelloResponse::decode(encoded.as_slice()).unwrap();
+        assert_eq!(decoded, resp);
+    }
+
+    #[test]
+    fn status_and_diagnostics_roundtrip() {
+        let status = StatusResponse {
+            daemon: Some(DaemonDescriptor {
+                environment_id: "env-1".to_owned(),
+                app_version: "0.1.0".to_owned(),
+                protocol_versions: vec![1],
+                features: vec![],
+                pid: 123,
+                started_at_ms: 1000,
+                host: "cli".to_owned(),
+            }),
+            link_state: "linked".to_owned(),
+            service_origin: "https://api.sigo.sh".to_owned(),
+            trusted_devices: 2,
+            workbench_origin: "http://127.0.0.1:41234".to_owned(),
+            degraded: vec![],
+        };
+        assert_eq!(
+            StatusResponse::decode(status.encode_to_vec().as_slice()).unwrap(),
+            status
+        );
+
+        let diag = DiagnosticsResponse {
+            daemon: status.daemon,
+            core: Some(CoreDiagnostics {
+                state: CoreHealthState::Reachable as i32,
+                source: CoreSourceKind::Explicit as i32,
+            }),
+            relay: RelayHealthState::Connected as i32,
+            degraded: vec![],
+        };
+        assert_eq!(
+            DiagnosticsResponse::decode(diag.encode_to_vec().as_slice()).unwrap(),
+            diag
+        );
+
+        let req = HelloRequest {
+            protocol_versions: vec![1],
+            app_version: "0.1.0".to_owned(),
+            features: vec!["a".to_owned()],
+        };
+        assert_eq!(
+            HelloRequest::decode(req.encode_to_vec().as_slice()).unwrap(),
+            req
+        );
+    }
+
+    #[test]
+    fn negotiate_hello_picks_highest_version_and_classifies_mismatch() {
+        let (ver, feats) = negotiate_hello(
+            &[1, 2],
+            &["z".to_owned(), "a".to_owned(), "a".to_owned()],
+            &[1, 2, 3],
+            &["a".to_owned(), "z".to_owned()],
+        )
+        .unwrap();
+        assert_eq!(ver, 2);
+        assert_eq!(feats, vec!["a".to_owned(), "z".to_owned()]);
+
+        assert_eq!(
+            negotiate_hello(&[1], &[], &[2], &[]),
+            Err(DOMAIN_CODE_UPDATE_CLIENT)
+        );
+        assert_eq!(
+            negotiate_hello(&[3], &[], &[1, 2], &[]),
+            Err(DOMAIN_CODE_UPDATE_DAEMON)
+        );
+    }
+}
