@@ -56,7 +56,7 @@
     "rust:check": "pnpm --filter @sigo/terminal-renderer rust:check",
     "terms:check": "node tooling/check/terminology.mjs",
     "check:full": "node tooling/check/check.mjs",
-    "check:full:run": "pnpm check && pnpm build:cli && pnpm test:e2e && PLAYWRIGHT_JSON_OUTPUT_FILE=\"$SIGO_CHECK_GALLERY_REPORT\" pnpm test:gallery",
+    "check:full:run": "pnpm check && pnpm build:e2e && pnpm test:e2e && PLAYWRIGHT_JSON_OUTPUT_FILE=\"$SIGO_CHECK_GALLERY_REPORT\" pnpm test:gallery",
     "ticket": "node tooling/ticket/cli.mjs",
     "harness": "node tooling/harness/cli.mjs",
     "dev": "node --import ./tooling/dev/src/source-hooks.ts tooling/dev/src/cli.ts",
