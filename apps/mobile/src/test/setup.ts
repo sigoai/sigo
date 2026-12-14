@@ -2,11 +2,27 @@ import { vi } from "vitest";
 
 (globalThis as { __DEV__?: boolean }).__DEV__ = true;
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-// Use Node's numeric timer handles to schedule and cancel frames in React Native tests.
+// Schedule and cancel frames via timers while always returning numeric handles in Node tests.
 if (typeof globalThis.requestAnimationFrame === "undefined") {
-  globalThis.requestAnimationFrame = (callback) =>
-    Number(setTimeout(() => callback(performance.now()), 0));
-  globalThis.cancelAnimationFrame = (handle) => clearTimeout(handle);
+  let nextFrameHandle = 1;
+  const scheduledFrames = new Map<number, ReturnType<typeof setTimeout>>();
+
+  globalThis.requestAnimationFrame = (callback) => {
+    const handle = nextFrameHandle++;
+    const timer = setTimeout(() => {
+      scheduledFrames.delete(handle);
+      callback(performance.now());
+    }, 0);
+    scheduledFrames.set(handle, timer);
+    return handle;
+  };
+  globalThis.cancelAnimationFrame = (handle) => {
+    if (handle == null) return;
+    const timer = scheduledFrames.get(handle);
+    if (timer === undefined) return;
+    scheduledFrames.delete(handle);
+    clearTimeout(timer);
+  };
 }
 
 vi.mock("expo-sqlite/kv-store", () => ({
