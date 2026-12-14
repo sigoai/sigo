@@ -8,6 +8,7 @@ export {
   BotServiceError,
   createBotService,
   type BotService,
+  type BotUpgradeDrainResult,
   type BotServiceErrorCode,
   type BotServiceOptions,
   type BotTurnFailureDescription,

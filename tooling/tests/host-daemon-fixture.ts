@@ -3,6 +3,8 @@ import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
+import { readInstanceHolder } from "../../apps/host-daemon/src/instance-lock.ts";
+
 /** Resolve lazily so Playwright discovery works before the executable is built. */
 export function compiledSigo(): string {
   const executable =
@@ -85,14 +87,41 @@ export function runHostDaemon(
     /** Daemon stdout accumulated so far (local notices like "new device connected"). */
     output: () => printed,
     async stop() {
-      if (child.exitCode !== null || child.signalCode !== null || child.pid === undefined) return;
-      const stopped = once(child, "exit");
-      child.kill();
-      const forceStop = setTimeout(() => child.kill("SIGKILL"), 5_000);
+      if (child.exitCode === null && child.signalCode === null && child.pid !== undefined) {
+        const stopped = once(child, "exit");
+        child.kill();
+        const forceStop = setTimeout(() => child.kill("SIGKILL"), 5_000);
+        try {
+          await stopped;
+        } finally {
+          clearTimeout(forceStop);
+        }
+      }
+      // If a full-restart upgrade replaced this daemon with a newer PID, stop the replacement too.
+      const stateDir = env.SIGO_STATE_DIR;
+      if (!stateDir) return;
+      const replacement = await readInstanceHolder(stateDir, { waitForHolder: false }).catch(
+        () => undefined,
+      );
+      if (!replacement || replacement.pid === child.pid || replacement.pid === process.pid) return;
       try {
-        await stopped;
-      } finally {
-        clearTimeout(forceStop);
+        process.kill(replacement.pid, "SIGTERM");
+      } catch {
+        return;
+      }
+      const deadline = Date.now() + 5_000;
+      while (Date.now() < deadline) {
+        try {
+          process.kill(replacement.pid, 0);
+        } catch {
+          return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      try {
+        process.kill(replacement.pid, "SIGKILL");
+      } catch {
+        // Already exited.
       }
     },
   };

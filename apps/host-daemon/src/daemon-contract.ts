@@ -16,8 +16,10 @@ import type { StreamChannelRegistration } from "./stream-socket.ts";
 import type { OpenChannel, RecordTransport } from "./terminal-data-channel.ts";
 
 export interface HostDaemonOptions {
-  /** Use the packaged executable for independently supervised workers. */
+  /** Use the packaged executable for the independently supervised on-demand Runtime worker. */
   workers?: RuntimeSupervisorOptions;
+  /** Optional in-process Workspace replica starter; startup failure degrades Workspace sync without stopping the Host daemon (ADR-0068). */
+  startReplica?: (stateDirectory: string) => Promise<{ stop(): Promise<void> } | undefined>;
   /** Host kind, recorded in the single-instance lock for `sigo status` and later callers to display; Host daemon does not alter behavior based on it. */
   host: HostDaemonLauncher;
   appVersion?: string;
@@ -153,8 +155,7 @@ export interface HostDaemon {
    */
   openLocalConversations(cookie: string, transport: RecordTransport): OpenChannel | undefined;
   /** Stop listeners and Relay connection, abort in-flight core requests, and close local storage once active API calls finish. */
-  stop(): Promise<void>;
-  upgradeWorkers?(): Promise<void>;
+  stop(options?: { readonly drainMs?: number | undefined }): Promise<void>;
 }
 
 /**

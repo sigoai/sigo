@@ -41,6 +41,7 @@ import type {
 } from "../contract.ts";
 import type { BotProofStore } from "../infrastructure/bot-proof-store.ts";
 import type { BotRunRow, BotTaskStore } from "../infrastructure/bot-task-store.ts";
+import type { BotUpgradeDrainResult } from "./bot-service-reconcile.ts";
 import type { ExecuteSystemTurnRequest, ExecuteSystemTurnResponse } from "./bot-service-types.ts";
 import type {
   OpenDecisionCardInput,
@@ -164,5 +165,7 @@ export interface BotService {
   ): BotSummary;
   finalizeImportedBot(botId: string): Promise<void>;
   waitForTurnIdle(botId?: string): Promise<void>;
+  /** Give active turns a bounded drain window before planned upgrade shutdown, interrupting overdue work on deadline. */
+  drainForUpgrade(timeoutMs: number): Promise<BotUpgradeDrainResult>;
   close(): Promise<void>;
 }

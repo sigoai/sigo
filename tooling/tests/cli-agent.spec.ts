@@ -8,9 +8,9 @@ import { z } from "zod";
 import { cleanUp, startCore } from "./core-fixture.ts";
 import { runHostDaemon, runSigoCapture, startSigoCapture } from "./host-daemon-fixture.ts";
 import { withComputers } from "./remote-computer-fixture.ts";
-import { activeWorkerPids, stageWorkerRelease } from "./worker-upgrade-fixture.ts";
+import { activeWorkerPids } from "./worker-upgrade-fixture.ts";
 
-test("compiled local Agent discovery and an admitted wait survive a Streams worker upgrade", async () => {
+test("compiled local Agent discovery and an admitted wait run in the converged resident daemon", async () => {
   test.skip(!process.env.SIGO_TEST_HC, "Requires an isolated herdr-core.");
   test.setTimeout(45_000);
   const root = mkdtempSync("/tmp/sigo-agent-");
@@ -52,14 +52,18 @@ test("compiled local Agent discovery and an admitted wait survive a Streams work
       "--until",
       "done",
       "--timeout",
-      "8",
+      "4",
       "--json",
     ]);
     try {
       await expect.poll(waiting.stdout).toContain('"state":"In progress"');
-      stageWorkerRelease(home, "streams-drain");
-      process.kill(daemon.pid, "SIGHUP");
-      await expect.poll(() => activeWorkerPids(activeDaemon.output(), "Streams")).toHaveLength(2);
+      // Converged single-resident-process topology (ADR-0067, SIGO-769): Agent discovery and wait
+      // run inside the resident Host daemon without spawning companion or on-demand Runtime workers.
+      expect(activeWorkerPids(activeDaemon.output(), "Streams")).toEqual([]);
+      expect(activeWorkerPids(activeDaemon.output(), "Access")).toEqual([]);
+      expect(activeWorkerPids(activeDaemon.output(), "Relay")).toEqual([]);
+      expect(activeWorkerPids(activeDaemon.output(), "Replica")).toEqual([]);
+      expect(activeWorkerPids(activeDaemon.output(), "Runtime")).toEqual([]);
       const result = await waiting.exit;
       expect(result.code, result.output).toBe(9);
       expect(result.stdout).toContain('"code":"wait_timeout"');

@@ -34,6 +34,11 @@
       "types": "./src/startup-health.ts",
       "import": "./dist/startup-health.js"
     },
+    "./store-migrations": {
+      "@sigo/source": "./src/store-migrations.ts",
+      "types": "./src/store-migrations.ts",
+      "import": "./dist/store-migrations.js"
+    },
     "./notices": {
       "@sigo/source": "./src/notices.ts",
       "types": "./src/notices.ts",

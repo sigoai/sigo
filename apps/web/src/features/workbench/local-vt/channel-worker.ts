@@ -299,8 +299,8 @@ function closed(route: Route, reason: Extract<FromChannel, { t: "end" }>["reason
   }
   for (const id of dropped) post({ t: "unmounted", mountId: id, reason: "core_unavailable" });
   for (const mount of retained) post({ t: "recovering", mountId: mount.id });
-  const wait = route.retryMs ?? 250;
-  route.retryMs = Math.min(8000, wait * 2);
+  const wait = route.retryMs ?? 100;
+  route.retryMs = Math.min(8000, Math.round(wait * 1.5));
   route.retry = setTimeout(() => {
     delete route.retry;
     if (route.outbox.length) requestLink(route);

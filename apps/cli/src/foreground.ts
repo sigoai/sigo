@@ -1,11 +1,10 @@
 import { once } from "node:events";
-import { homedir } from "node:os";
 import { isAbsolute } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { LOCAL_TOKEN_TTL_MS } from "@sigo/access/server";
+import { loadOrCreateLocalOwnerSecret, LOCAL_TOKEN_TTL_MS } from "@sigo/access/server";
 import { describeHostDaemonHolder, type CoreReport } from "@sigo/environment/contract";
-import { startHostDaemon } from "@sigo/host-daemon/daemon";
+import { DEFAULT_UPGRADE_DRAIN_MS, startHostDaemon } from "@sigo/host-daemon/daemon";
 import {
   recordStartupFailure,
   recordStartupServing,
@@ -16,8 +15,8 @@ import { z } from "zod";
 import cli from "../package.json" with { type: "json" };
 import type { CliContext } from "./context.ts";
 import { CliFailure } from "./output.ts";
-import { selectedRuntime } from "./runtime-store.ts";
-import { updateLocalRuntime } from "./update-command.ts";
+import { updateRemoteRuntime } from "./update-command.ts";
+import { startLocalWorkspaceWorker } from "./workspace-replica-worker.ts";
 
 const next = "sigo daemon run";
 const socketPaths = z.array(z.string().refine(isAbsolute));
@@ -105,6 +104,15 @@ export async function foreground(context: CliContext): Promise<void> {
   const runtimeIdleMs = idle ? Number(idle) : undefined;
   if (runtimeIdleMs !== undefined && !(Number.isInteger(runtimeIdleMs) && runtimeIdleMs > 0))
     throw new CliFailure("usage", "Invalid SIGO_RUNTIME_IDLE_MS. Use a positive integer.", next);
+  const drainEnv = process.env.SIGO_UPGRADE_DRAIN_MS;
+  const upgradeDrainMs =
+    drainEnv !== undefined && drainEnv !== "" ? Number(drainEnv) : DEFAULT_UPGRADE_DRAIN_MS;
+  if (!Number.isInteger(upgradeDrainMs) || upgradeDrainMs < 0)
+    throw new CliFailure(
+      "usage",
+      "Invalid SIGO_UPGRADE_DRAIN_MS. Use a non-negative integer.",
+      next,
+    );
 
   const managed = process.env.SIGO_DAEMON_MANAGED === "1";
   const version = runtime.release?.version ?? cli.version;
@@ -118,21 +126,27 @@ export async function foreground(context: CliContext): Promise<void> {
   try {
     workbench = await runtime.stageWorkbench?.();
     if (shutdown.signal.aborted) return;
+    let listeningPort: number | undefined;
     const result = await startHostDaemon({
       host: "cli",
       ...(runtime.compiledExecutable && {
         workers: {
           executable: runtime.compiledExecutable,
-          replica: true,
-          currentExecutable: () => selectedRuntime(homedir()).catch(() => undefined),
-          watchCurrent: Boolean(runtime.release?.key) || process.env.SIGO_DAEMON_MANAGED === "1",
           ...(runtimeIdleMs !== undefined && { idleTimeoutMs: runtimeIdleMs }),
         },
+        startReplica: () => startLocalWorkspaceWorker(context),
       }),
       appVersion: version,
       allowRemoteWrites: (process.env.SIGO_ALLOW_REMOTE_WRITES ?? "1") === "1",
-      ...(runtime.release?.key && { updateRuntime: () => updateLocalRuntime(context) }),
+      ...(runtime.release?.key && {
+        updateRuntime: () =>
+          updateRemoteRuntime(context, {
+            ...process.env,
+            ...(listeningPort !== undefined && { SIGO_PORT: String(listeningPort) }),
+          }),
+      }),
       stateDirectory,
+      localSecret: loadOrCreateLocalOwnerSecret(stateDirectory),
       chatBridgeCommand: runtime.chatCommand,
       ...(runtime.openBotStore && { openBotStore: runtime.openBotStore }),
       ...(workbench && { webAssets: workbench.directory }),
@@ -163,11 +177,8 @@ export async function foreground(context: CliContext): Promise<void> {
       );
 
     const { hostDaemon } = result;
+    listeningPort = hostDaemon.port;
     if (managed) recordStartupServing(stateDirectory, { version, now: Date.now() });
-    const upgrade = () => {
-      void hostDaemon.upgradeWorkers?.().catch((error: unknown) => output.progress(String(error)));
-    };
-    process.on("SIGHUP", upgrade);
     const reportReady = async () => {
       if (shutdown.signal.aborted) return;
       if (process.env.SIGO_DAEMON_MANAGED === "1") {
@@ -189,8 +200,7 @@ export async function foreground(context: CliContext): Promise<void> {
     try {
       await Promise.race([stopping, reportReady().then(() => stopping)]);
     } finally {
-      process.off("SIGHUP", upgrade);
-      await hostDaemon.stop();
+      await hostDaemon.stop({ drainMs: upgradeDrainMs });
     }
   } finally {
     process.off("SIGTERM", requestStop);

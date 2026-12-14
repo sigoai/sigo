@@ -505,3 +505,77 @@ test("Mobile reuses a background channel, probes immediately, and resumes an exp
     manager.dispose();
   }
 });
+
+test("reconnect backoff starts quickly for ordinary restarts and resets once the channel is live again", async () => {
+  vi.useFakeTimers();
+  let attempts = 0;
+  let server: Session | undefined;
+  let failNext = 2;
+  const manager = createChannelManager({
+    async connect() {
+      attempts++;
+      if (failNext > 0) {
+        failNext--;
+        throw new Error("Host daemon restarting.");
+      }
+      const [client, host] = createMemoryCarrierPair();
+      const [session, responder] = await Promise.all([
+        openLocalSession(client, "initiator"),
+        openLocalSession(host, "responder"),
+      ]);
+      server = responder;
+      responder.onStream((stream) => {
+        void (async () => {
+          for await (const _ of stream.messages) {
+            /* Consume request. */
+          }
+          await stream.send(encode({ status: 200, headers: {} }));
+          await stream.send(
+            new TextEncoder().encode(
+              JSON.stringify({ kind: "snapshot", cursor, value: "Ready" }) +
+                "\n" +
+                JSON.stringify({ kind: "caught-up", cursor }) +
+                "\n",
+            ),
+          );
+        })().catch(() => stream.reset());
+      });
+      return { session, earlyAccepted: false };
+    },
+  });
+  try {
+    let status = "offline";
+    manager.observe("computer", (next) => {
+      status = next.status;
+    });
+    manager.subscribe("computer", topic, () => {});
+    await vi.advanceTimersByTimeAsync(0);
+    expect(attempts).toBe(1);
+    // First retry fires at 150 ms.
+    await vi.advanceTimersByTimeAsync(149);
+    expect(attempts).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(attempts).toBe(2);
+    // Second retry fires at 300 ms and succeeds.
+    await vi.advanceTimersByTimeAsync(299);
+    expect(attempts).toBe(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(attempts).toBe(3);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(status).toBe("live");
+
+    // After going live, a subsequent drop must reset backoff back to 150 ms rather than 600 ms.
+    failNext = 0;
+    server?.close();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(status).toBe("offline");
+    expect(attempts).toBe(3);
+    await vi.advanceTimersByTimeAsync(149);
+    expect(attempts).toBe(3);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(attempts).toBe(4);
+  } finally {
+    vi.useRealTimers();
+    manager.dispose();
+  }
+});

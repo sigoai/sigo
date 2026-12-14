@@ -14,7 +14,6 @@ import type { HandoffTracker } from "@sigo/terminals/server";
 import type { ScratchTerminals } from "@sigo/terminals/server";
 
 import type { AccessAuthority } from "./access-authority.ts";
-import type { AccessSupervisor } from "./access-supervisor.ts";
 import { signEnvironmentMessage } from "./bot-runtime.ts";
 import { botRuntimeNeededAtBoot } from "./bot-state.ts";
 import { createCloudReporter, type CloudReporter } from "./cloud-reporter.ts";
@@ -36,10 +35,7 @@ export interface DaemonLifecycleOptions {
   readonly shutdown: AbortController;
   readonly log: (message: string) => void;
   readonly access: AccessAuthority;
-  readonly accessSupervisor: AccessSupervisor | undefined;
-  readonly relaySupervisor: import("./relay-supervisor.ts").RelaySupervisor | undefined;
   readonly runtimeSupervisor: import("./runtime-supervisor.ts").RuntimeSupervisor | undefined;
-  readonly streamsSupervisor: import("./streams-supervisor.ts").StreamsSupervisor | undefined;
   readonly coreSessions: CoreSessions;
   readonly agents: AgentProjection;
   readonly marks: InboxMarks;
@@ -90,7 +86,7 @@ export interface DaemonLifecycleOptions {
 export interface DaemonLifecycle {
   readonly cloudReporter: CloudReporter | undefined;
   readonly closed: Promise<void>;
-  stop(): Promise<void>;
+  stop(options?: { readonly drainMs?: number | undefined }): Promise<void>;
   readonly local: { port: number; origin: URL };
   readonly credential: ReturnType<LocalOwnerAuth["publish"]>;
   computeNextScheduledWakeAt(): number | null;
@@ -150,11 +146,12 @@ export async function createDaemonLifecycle(
     .catch((error: unknown) => backgroundFailed("Inbox marks loop", error));
   let notifying: Promise<void> | undefined;
   let stopProtocolSocket: (() => Promise<void>) | undefined;
+  let replica: { stop(): Promise<void> } | undefined;
   const closed = new Promise<void>((resolve) => deps.server.once("close", resolve)).then(
     async () => {
       for (const stopped of await Promise.allSettled([
         stopProtocolSocket?.(),
-        deps.relaySupervisor?.stop(),
+        replica?.stop(),
         deps.runtimeSupervisor?.stop(),
       ])) {
         if (stopped.status === "rejected") backgroundFailed("Host daemon shutdown", stopped.reason);
@@ -176,31 +173,46 @@ export async function createDaemonLifecycle(
       deps.marks.close();
       deps.handoff.close();
       deps.closeRepositories();
-      await deps.accessSupervisor?.stop();
       deps.localAccess?.close();
       deps.localOwner.close();
       deps.releaseLock();
     },
   );
 
-  function stop() {
-    if (!deps.shutdown.signal.aborted) {
-      deps.shutdown.abort();
-      // Do not wait for core replies: immediately abort active Observe, document I/O, and managed core sessions so storage and lock release on time.
-      deps.abortCoreStreams();
-      // Upgraded connections are outside the HTTP server's closeAllConnections; close them explicitly.
-      deps.dataChannels.closeAll("shutdown");
-      deps.filesChannels.closeAll("shutdown");
-      deps.conversationsChannels.closeAll("shutdown");
-      deps.coreSessions.close();
-      deps.server.close();
-      deps.server.closeAllConnections();
-    }
-    return closed;
+  let stopping: Promise<void> | undefined;
+
+  function stop(stopOptions?: { readonly drainMs?: number | undefined }) {
+    if (stopping) return stopping;
+    stopping = (async () => {
+      const drainMs = stopOptions?.drainMs;
+      if (drainMs !== undefined && drainMs > 0 && !deps.shutdown.signal.aborted) {
+        if (deps.runtimeSupervisor) {
+          await deps.runtimeSupervisor.drain(drainMs).catch(() => undefined);
+        } else {
+          await deps
+            .getBotRuntime()
+            ?.bots.drainForUpgrade(drainMs)
+            .catch(() => undefined);
+        }
+      }
+      if (!deps.shutdown.signal.aborted) {
+        deps.shutdown.abort();
+        // Do not wait for core replies: immediately abort active Observe, document I/O, and managed core sessions so storage and lock release on time.
+        deps.abortCoreStreams();
+        // Upgraded connections are outside the HTTP server's closeAllConnections; close them explicitly.
+        deps.dataChannels.closeAll("shutdown");
+        deps.filesChannels.closeAll("shutdown");
+        deps.conversationsChannels.closeAll("shutdown");
+        deps.coreSessions.close();
+        deps.server.close();
+        deps.server.closeAllConnections();
+      }
+      await closed;
+    })();
+    return stopping;
   }
 
   try {
-    await deps.accessSupervisor?.start();
     notifying = deps.notifications
       .run(
         deps.inbox,
@@ -219,8 +231,23 @@ export async function createDaemonLifecycle(
     deps.local.origin = new URL(`http://127.0.0.1:${deps.local.port}`);
     if (deps.runtimeSupervisor) await deps.runtimeSupervisor.start();
     else if (!deps.lazyBotRuntime) await deps.loadBotRuntime();
+    if (deps.options.startReplica) {
+      try {
+        replica = await deps.options.startReplica(deps.stateDirectory);
+        if (replica && deps.shutdown.signal.aborted) {
+          await replica.stop().catch(() => undefined);
+          replica = undefined;
+        }
+      } catch (error: unknown) {
+        deps.log(
+          `Workspace replica failed to start; Workspace sync is unavailable: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
+    }
     // The native CLI Unix domain socket endpoint is POSIX-only; Windows Desktop uses loopback HTTP and MessagePort.
-    if (!deps.streamsSupervisor && typeof process.getuid === "function")
+    if (typeof process.getuid === "function")
       stopProtocolSocket = await startProtocolSocket(
         deps.stateDirectory,
         deps.protocol,

@@ -1,9 +1,8 @@
 // Runtime demand control: wake scheduling, lazy worker start, and idle exit for the Runtime supervisor.
 import { inspectBotRuntimeDemand, minWake } from "./bot-state.ts";
-import type { RuntimeSupervisorState } from "./runtime-supervisor-state.ts";
+import type { RuntimeSupervisorState, RuntimeWorkerHandle } from "./runtime-supervisor-state.ts";
 import { waitForPromise } from "./runtime-supervisor-state.ts";
 import type { RuntimeWorkerPool } from "./runtime-supervisor-worker-pool.ts";
-import type { RuntimeWorkerHandle } from "./runtime-upgrade.ts";
 import { runtimeIdleCheckReplySchema } from "./runtime-worker-contract.ts";
 import { requestWorkerJson } from "./worker-transport.ts";
 import type { WorkerConfig } from "./worker-transport.ts";
@@ -66,12 +65,7 @@ export function createRuntimeDemandControl(options: RuntimeDemandOptions): Runti
 
   function syncTimers() {
     if (state.shutdown.signal.aborted) return;
-    if (
-      state.active &&
-      !state.active.process.signal.aborted &&
-      !state.quiescing &&
-      !state.cutover
-    ) {
+    if (state.active && !state.active.process.signal.aborted && !state.quiescing) {
       const canIdle =
         state.inFlightRequests === 0 &&
         state.pendingRelayFrames.length === 0 &&
@@ -84,7 +78,7 @@ export function createRuntimeDemandControl(options: RuntimeDemandOptions): Runti
       return;
     }
     state.timers.cancelIdle();
-    if (!state.quiescing && !state.cutover) {
+    if (!state.quiescing) {
       const demand = inspectDemand();
       state.timers.scheduleWake(demand.nextWakeAt);
     }
@@ -127,12 +121,7 @@ export function createRuntimeDemandControl(options: RuntimeDemandOptions): Runti
     if (pendingQuiesce) {
       await waitForPromise(pendingQuiesce, signal);
     }
-    if (
-      state.active &&
-      !state.active.process.signal.aborted &&
-      !state.quiescing &&
-      !state.cutover
-    ) {
+    if (state.active && !state.active.process.signal.aborted && !state.quiescing) {
       return state.active;
     }
     const waking = hooks.enqueue(async () => {
@@ -151,7 +140,6 @@ export function createRuntimeDemandControl(options: RuntimeDemandOptions): Runti
       state.shutdown.signal.aborted ||
       !state.active ||
       state.quiescing ||
-      state.cutover ||
       state.inFlightRequests > 0 ||
       state.pendingRelayFrames.length > 0 ||
       state.pendingQuotaReports.size > 0 ||

@@ -1,6 +1,7 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import {
   closeSync,
+  mkdirSync,
   openSync,
   readFileSync,
   realpathSync,
@@ -23,6 +24,9 @@ import { z } from "zod";
 /** Local credential filename (`$SIGO_STATE_DIR/local-credential.json`, mode 0600). */
 export const LOCAL_CREDENTIAL_FILE = "local-credential.json";
 
+/** Persisted owner-only local signing key (`$SIGO_STATE_DIR/local-owner.key`, mode 0600) reused across ordinary daemon restarts. */
+export const LOCAL_OWNER_KEY_FILE = "local-owner.key";
+
 /** Lifetime of a one-time token. */
 export const LOCAL_TOKEN_TTL_MS: number = 5 * 60_000;
 
@@ -43,6 +47,65 @@ export interface LocalCredential {
   secret: string;
   /** Local workbench origin (`http://127.0.0.1:<port>`). */
   origin: URL;
+}
+
+function writePrivateAtomic(path: string, content: string): void {
+  const temporary = `${path}.${process.pid}.${randomBytes(6).toString("hex")}`;
+  const fd = openSync(temporary, "wx", 0o600);
+  try {
+    writeSync(fd, content);
+  } finally {
+    closeSync(fd);
+  }
+  renameSync(temporary, path);
+}
+
+function readStoredLocalOwnerSecret(path: string): string | undefined {
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8").trim();
+  } catch {
+    // Missing or unreadable key file: caller will create a fresh owner-only secret.
+    return undefined;
+  }
+  const parsed = storedCredentialSchema.shape.secret.safeParse(text);
+  return parsed.success ? parsed.data : undefined;
+}
+
+/**
+ * Load or create the owner-only local signing key (`$SIGO_STATE_DIR/local-owner.key`, mode 0600).
+ * Reusing this key across ordinary Host daemon restarts and upgrades keeps existing local workbench
+ * cookies valid without manual re-entry while keeping `local-credential.json` ephemeral per run.
+ */
+export function loadOrCreateLocalOwnerSecret(stateDirectory: string): string {
+  mkdirSync(stateDirectory, { recursive: true, mode: 0o700 });
+  const path = join(stateDirectory, LOCAL_OWNER_KEY_FILE);
+  const existing = readStoredLocalOwnerSecret(path);
+  if (existing) return existing;
+  const created = randomBytes(32).toString("base64url");
+  try {
+    const fd = openSync(path, "wx", 0o600);
+    try {
+      writeSync(fd, created);
+    } finally {
+      closeSync(fd);
+    }
+    return created;
+  } catch {
+    // Concurrent creator or invalid existing file: re-read if valid, otherwise replace atomically.
+    const concurrent = readStoredLocalOwnerSecret(path);
+    if (concurrent) return concurrent;
+    writePrivateAtomic(path, created);
+    return created;
+  }
+}
+
+/** Atomically replace the persisted local owner signing key so existing local cookies expire on next start. */
+export function rotateLocalOwnerSecret(stateDirectory: string): string {
+  mkdirSync(stateDirectory, { recursive: true, mode: 0o700 });
+  const rotated = randomBytes(32).toString("base64url");
+  writePrivateAtomic(join(stateDirectory, LOCAL_OWNER_KEY_FILE), rotated);
+  return rotated;
 }
 
 /**

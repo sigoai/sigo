@@ -5,12 +5,13 @@ import type { MaybeAsync } from "./access-authority.ts";
 import type { OpenImageLanding } from "./terminal-data-images.ts";
 import { DataChannel } from "./terminal-data-pump.ts";
 import { TerminalReplay } from "./terminal-replay.ts";
+import type { BinarySendMode } from "./websocket-server.ts";
 import type { WorkbenchAccess } from "./workbench.ts";
 
 /** Remote peer of the channel: implemented by the transport layer. */
 export interface RecordTransport {
   /** Send encoded record bytes and return current pending writable bytes. */
-  send(bytes: Uint8Array, background?: boolean): number;
+  send(bytes: Uint8Array, mode?: BinarySendMode): number;
   /** Resolves when pending bytes drain (or connection closes). */
   drained(): Promise<void>;
   /** Close the connection (after `end` record has been sent); called once. */
