@@ -1,8 +1,10 @@
 ---
-status: proposed
+status: superseded by ADR-0072
 ---
 
 # Host Daemon Memory and Continuity
+
+> Superseded by [ADR-0072](./0072-rust-host-daemon-and-sigo-cli.md): the Host daemon moves to Rust with one resident process and an on-demand Runtime process. The product guarantees below are carried into ADR-0072.
 
 Sigo will keep the Host daemon in TypeScript on Bun and reduce the memory it uses while a linked Computer has no connected Workbench. Measure physical footprint across the daemon and its workers. Also track peak memory and terminal input latency under sustained output from multiple terminals.
 

@@ -1,8 +1,10 @@
 ---
-status: accepted
+status: accepted (process model, protocol, and worker upgrade sections superseded by ADR-0072)
 ---
 
 # OS-Managed Host Daemon and Resumable Worker Upgrades
+
+> [ADR-0072](./0072-rust-host-daemon-and-sigo-cli.md) supersedes the supervisor and worker process model, worker generations with writer and Relay transfer, terminal stream handoff between workers, the oRPC and Zod v4 protocol, and WebSocket over the Unix socket. The Host daemon becomes one resident Rust process plus an on-demand Runtime process, upgrades by restart with listener handoff and client resume, and serves a Protobuf API over the Secure channel mux. Lifetime, service registration, Local owner authority, `hello` negotiation, and runtime store principles remain in effect.
 
 Desktop currently runs the Environment service in an Electron utility process. Quitting or updating Desktop disconnects remote clients and interrupts Bots and routines on that Computer. A single process also couples failures and deployments across unrelated Environment capabilities. [ADR-0063](./0063-sigo-cli.md) defines the client and operations commands for the replacement.
 

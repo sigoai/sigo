@@ -1,8 +1,10 @@
 ---
-status: accepted
+status: accepted (implementation, distribution, and runtime verification superseded by ADR-0072)
 ---
 
 # Account-Wide Sigo CLI
+
+> [ADR-0072](./0072-rust-host-daemon-and-sigo-cli.md) supersedes Implementation and distribution, Runtime verification (SIGO-682), and the Bun details of Platform verification (SIGO-710): the CLI is Rust, ships in a signed archive with the Local workbench assets, and has a 5 ms cold-start budget. Document editing follows [ADR-0069](./0069-documents-architecture.md). Commands, references, output, exit codes, credentials, and Agent context remain in effect.
 
 The Sigo CLI is an account-wide client for people and coding agents. It reaches the account's Computers and Workspaces and installs or manages the local [Host daemon](./0062-os-managed-host-daemon.md). Both applications ship in one `sigo` executable. `sigo daemon run` enters the foreground Host daemon and replaces `sigo start`. `hc` remains the single-core terminal primitive.
 
