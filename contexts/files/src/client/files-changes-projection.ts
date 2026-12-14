@@ -93,7 +93,7 @@ export function formatFilesChangesSummary(
   summary: FilesChangesSummary,
 ): FormattedFilesChangesSummary {
   return {
-    text: `${summary.fileCount} ${summary.fileCount === 1 ? "changed file" : "changed files"}`,
+    text: `${summary.fileCount} ${summary.fileCount === 1 ? "file" : "files"} · relative to HEAD`,
     added: `+${summary.added}`,
     removed: `\u2212${summary.removed}`,
   };

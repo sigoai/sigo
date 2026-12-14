@@ -100,7 +100,9 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
   const { collapsed: sidebarCollapsed, toggle: toggleSidebar } = useSidebarCollapsed();
   useShortcut("toggle-sidebar", toggleSidebar, { sidebarCollapsed });
   const { open: filesOpen, toggle: toggleFiles, setOpen: setFilesOpen } = useFilesRailOpen();
-  useShortcut("toggle-files", toggleFiles);
+  // Files is the right rail of Spaces only; Bots and Workspaces hide it without forgetting the saved choice (ADR-0071).
+  const filesSurface = !currentBot.page && search.workspaces === undefined;
+  useShortcut("toggle-files", toggleFiles, { available: filesSurface });
   const [filesModel] = useState<FilesTreeModel>(() => createFilesTreeModel());
   useEffect(
     () =>
@@ -318,13 +320,14 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
     environmentId,
     currentBot,
     filesOpen,
-    sharedViewOpen: search.workspaces !== undefined,
+    filesSurface,
     noticeCount: client.target.via === "relay" ? webNoticeCount : deviceNotices,
     addPhone: localEnvironmentId !== undefined,
     desktop,
     localEnvironment: local,
     unauthorized: data?.kind === "local_unauthorized",
   });
+  const filesShown = Boolean(sidebar) && filesSurface && filesOpen;
   const filePanePinningEnabled = isFilePanePinningEnabled();
   const openTargetAsFilePane = (target: FilePeekTarget, options?: OpenFilePaneOptions) =>
     openFilePaneAsWorkbenchPane({
@@ -340,7 +343,7 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
 
   const filesRail = sidebar ? (
     <FilesRail
-      open={filesOpen}
+      open={filesShown}
       keepMounted={true}
       onClose={() => setFilesOpen(false)}
       computerOffline={directoryOffline}
@@ -369,7 +372,7 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
           sidebarCollapsed={sidebarCollapsed}
           banner={requiredUpdate ? <DesktopRequiredUpdateBanner /> : undefined}
           filesRail={filesRail}
-          filesOpen={filesOpen}
+          filesOpen={filesShown}
           onFilesOpenChange={setFilesOpen}
           leftAnchor={leftAnchor}
           rightAnchor={rightAnchor}
@@ -392,7 +395,7 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
             pinnedPeek={pinnedPeek}
             directory={directory}
             sidebarOpen={Boolean(sidebar)}
-            filesOpen={filesOpen}
+            filesOpen={filesShown}
             sidebarCollapsed={sidebarCollapsed}
             scratch={scratch}
             scratchVisible={scratchVisible}
@@ -407,7 +410,7 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
             target={filePeekTarget}
             peekState={peekState}
             model={filesModel}
-            railOpen={Boolean(sidebar) && filesOpen}
+            railOpen={filesShown}
             sidebarCollapsed={sidebarCollapsed}
             directoryName={directory?.name}
             filePanePinningEnabled={filePanePinningEnabled}

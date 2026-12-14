@@ -21,7 +21,7 @@ import { createFilesRepoFixture } from "./files-repo-fixture.ts";
 import { startLocalEnvironment } from "./local-environment.ts";
 
 // Working-tree change markers, per-directory ignored classification, demand-driven shared computation,
-// timeout fallback ("changes unavailable"), and "Changed files only" E2E (ADR-0038, Decision 0081, SIGO-422).
+// timeout fallback ("changes unavailable"), and the Files rail Changes list E2E (ADR-0038, Decision 0081, SIGO-422).
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -449,8 +449,8 @@ test.describe("Files working-tree changes protocol", () => {
   });
 });
 
-test.describe("Files rail working-tree markers and Changed files only E2E", () => {
-  test("displays A/M/D markers, folder Contains changes, subtle ignored rows without opacity dimming, and Changed files only hierarchy with summary", async ({
+test.describe("Files rail working-tree markers and Changes list E2E", () => {
+  test("displays A/M/D markers, folder Contains changes, subtle ignored rows without opacity dimming, and the Changes list with summary", async ({
     page,
   }) => {
     const root = mkdtempSync("/tmp/sf-ce2e-");
@@ -539,29 +539,33 @@ test.describe("Files rail working-tree markers and Changed files only E2E", () =
         .evaluate((el) => getComputedStyle(el).textDecorationLine);
       expect(deletedDecor).toContain("line-through");
 
-      // Toggle "Show changed files only": shows summary row and preserves hierarchy while omitting unchanged rows.
-      const changedBtn = filesRail.getByRole("button", { name: "Show changed files only" });
-      await changedBtn.click();
-      await expect(changedBtn).toHaveAttribute("aria-pressed", "true");
+      // Changes tab: a flat list of changed files (name over folder, per-file counts) under a summary line; no tree.
+      const changesTab = filesRail.getByRole("tab", { name: "Changes, 4 files" });
+      await changesTab.click();
+      await expect(changesTab).toHaveAttribute("aria-selected", "true");
 
       const summary = filesRail.locator('[data-slot="files-changes-summary"]');
       await expect(summary).toBeVisible();
-      await expect(summary).toContainText("4 changed files");
+      await expect(summary).toContainText("4 files · relative to HEAD");
       await expect(summary).toContainText("+3");
       await expect(summary).toContainText("\u22121");
 
-      await expect(
-        filesRail.getByRole("treeitem", { name: /src.*Contains changes/ }),
-      ).toHaveAttribute("aria-expanded", "true");
-      await expect(filesRail.getByRole("treeitem", { name: /added\.ts.*Added/ })).toBeVisible();
-      await expect(filesRail.getByRole("treeitem", { name: /deleted\.ts.*Deleted/ })).toBeVisible();
-      await expect(filesRail.getByRole("treeitem", { name: /README\.md.*Modified/ })).toBeVisible();
-      await expect(filesRail.getByRole("treeitem", { name: "ignored-dir" })).toHaveCount(0);
-      await expect(filesRail.getByRole("treeitem", { name: "apps/web/src" })).toHaveCount(0);
+      const changes = filesRail.getByRole("list", { name: "Changed files" });
+      await expect(changes.getByRole("listitem")).toHaveCount(4);
+      await expect(changes.getByRole("button", { name: /^added\.ts/ })).toContainText("src");
+      await expect(changes.getByRole("button", { name: /^README\.md/ })).toContainText(
+        "Folder root",
+      );
+      const deletedChange = changes.getByRole("button", { name: /^deleted\.ts/ });
+      await expect(deletedChange).toContainText("\u22121");
+      const deletedChangeDecor = await deletedChange
+        .getByText("deleted.ts", { exact: true })
+        .evaluate((el) => getComputedStyle(el).textDecorationLine);
+      expect(deletedChangeDecor).toContain("line-through");
+      await expect(filesRail.getByRole("tree")).toHaveCount(0);
 
-      // Toggle back off -> full tree restores.
-      await changedBtn.click();
-      await expect(changedBtn).toHaveAttribute("aria-pressed", "false");
+      // Files tab -> full tree restores.
+      await filesRail.getByRole("tab", { name: "Files", exact: true }).click();
       await expect(summary).toHaveCount(0);
       await expect(filesRail.getByRole("treeitem", { name: "ignored-dir" })).toBeVisible();
     } finally {

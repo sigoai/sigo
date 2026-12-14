@@ -34,12 +34,12 @@ import { useWorkbenchStores } from "../workbench/workbench-stores.tsx";
 import { buildFileActionMenuItems } from "./file-actions-menu.tsx";
 import type { FilePeekTarget } from "./file-peek-state.ts";
 import { copyFileText } from "./file-view-shared.tsx";
+import { FilesChangesList } from "./files-changes-list.tsx";
 import { getFilesChannelClient } from "./files-channel-registry.ts";
 import { endFilesRailDrag, startFilesRailDrag } from "./files-drag.ts";
 import { useFilesOfflineCoordination } from "./files-offline-state.ts";
 import { useFilesRailActions } from "./files-rail-actions.ts";
 import {
-  FilesRailChangesSummary,
   FilesRailContextMenu,
   FilesRailFilter,
   FilesRailHeader,
@@ -54,6 +54,7 @@ export { FilesRailToggleButton } from "./files-rail-chrome.tsx";
 // Files rail (Decision 0081, DeskFiles board): flat full-height rail on the right mirroring the left sidebar.
 // Follows the focused pane's Files root (Git top-level or cwd outside a repository), preserves independent
 // per-root expansion/selection/scroll, supports pinning, and shows the Computer name only for remote computers.
+// Header tabs switch between the Files tree and the Changes list (uncommitted changes relative to HEAD).
 
 export interface FilesRailProps {
   readonly open: boolean;
@@ -212,7 +213,9 @@ export function FilesRail({
     });
   }
 
+  // The filter narrows the Files tree, so opening it leaves the Changes view; showing Changes closes it.
   function openFilterAndFocus(): void {
+    model.setChangedOnly(false);
     if (model.getSnapshot().filterOpen) {
       filterInputRef.current?.focus();
       filterInputRef.current?.select();
@@ -233,6 +236,10 @@ export function FilesRail({
         address: focusedTerminal.address,
       }
     : undefined;
+  function openContextMenu(request: FilesTreeContextMenuRequest): void {
+    const terminal = getTerminalPaneTarget(stores, targetReference);
+    setContextMenu({ ...request, terminal, controlSnapshot: terminal?.getControlSnapshot() });
+  }
   const activeRootPath = snapshot.activeRoot?.rootPath;
   const isLocalThisComputer =
     Boolean(desktopBridge?.files) && !isRemoteComputer && !snapshot.activeRoot?.isRemoteMachine;
@@ -322,11 +329,18 @@ export function FilesRail({
         <div role="status" className="files-rail-notice">
           <span className="files-rail-notice-detail">{snapshot.rootError}</span>
         </div>
+      ) : snapshot.changedOnly ? (
+        <FilesChangesList
+          model={model}
+          onActivateFile={activateFile}
+          onOpenAsPane={onOpenAsPane ? openFileAsPane : undefined}
+          onContextMenuEntry={openContextMenu}
+          onOpenFilter={openFilterAndFocus}
+        />
       ) : (
         <FilesTreeView
           treeRef={treeRef}
           model={model}
-
           offline={isOffline}
           peekOpen={peekPath !== null}
           peekPath={peekPath}
@@ -337,14 +351,7 @@ export function FilesRail({
           onTogglePeekFile={() => {
             onClosePeek?.();
           }}
-          onContextMenuEntry={(request) => {
-            const terminal = getTerminalPaneTarget(stores, targetReference);
-            setContextMenu({
-              ...request,
-              terminal,
-              controlSnapshot: terminal?.getControlSnapshot(),
-            });
-          }}
+          onContextMenuEntry={openContextMenu}
           onCopyPathShortcut={(filePath) => {
             const absPath = joinRootAndRelativePath(activeRootPath, filePath) ?? filePath;
             void copyFileText(absPath, "Copied path", desktopBridge);
@@ -381,8 +388,6 @@ export function FilesRail({
           }}
         />
       )}
-
-      <FilesRailChangesSummary snapshot={snapshot} />
 
       {contextMenu && (
         <FilesRailContextMenu

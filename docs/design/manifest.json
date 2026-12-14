@@ -7194,7 +7194,8 @@
     {
       "board": "DeskFiles",
       "state": {
-        "files": "ready|loading"
+        "files": "ready|loading",
+        "titlebar": "mac"
       },
       "platform": "desktop",
       "target": {
@@ -7206,19 +7207,21 @@
     {
       "board": "DeskFiles",
       "state": {
-        "files": "changed"
+        "files": "changed",
+        "titlebar": "mac"
       },
       "platform": "desktop",
       "target": {
         "component": "apps/web/src/features/files/files-rail.tsx#FilesRail"
       },
       "status": "implemented",
-      "fixture": "e2e:tooling/tests/files-changes.spec.ts#displays A/M/D markers, folder Contains changes, subtle ignored rows without opacity dimming, and Changed files only hierarchy with summary"
+      "fixture": "e2e:tooling/tests/files-changes.spec.ts#displays A/M/D markers, folder Contains changes, subtle ignored rows without opacity dimming, and the Changes list with summary"
     },
     {
       "board": "DeskFiles",
       "state": {
-        "files": "filter"
+        "files": "filter",
+        "titlebar": "mac"
       },
       "platform": "desktop",
       "target": {
@@ -7230,7 +7233,8 @@
     {
       "board": "DeskFiles",
       "state": {
-        "files": "offline"
+        "files": "offline",
+        "titlebar": "mac"
       },
       "platform": "desktop",
       "target": {
@@ -7242,7 +7246,8 @@
     {
       "board": "DeskFiles",
       "state": {
-        "files": "drag|menu"
+        "files": "drag|menu",
+        "titlebar": "mac"
       },
       "platform": "desktop",
       "target": {
@@ -7254,7 +7259,20 @@
     {
       "board": "DeskFiles",
       "state": {
-        "files": "ready|loading"
+        "files": "ready|changed",
+        "titlebar": "windows"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/files/files-rail.tsx#FilesRail"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "DeskFiles",
+      "state": {
+        "files": "ready|loading",
+        "titlebar": "mac"
       },
       "platform": "web",
       "target": {
@@ -7266,19 +7284,21 @@
     {
       "board": "DeskFiles",
       "state": {
-        "files": "changed"
+        "files": "changed",
+        "titlebar": "mac"
       },
       "platform": "web",
       "target": {
         "component": "apps/web/src/features/files/files-rail.tsx#FilesRail"
       },
       "status": "implemented",
-      "fixture": "e2e:tooling/tests/files-changes.spec.ts#displays A/M/D markers, folder Contains changes, subtle ignored rows without opacity dimming, and Changed files only hierarchy with summary"
+      "fixture": "e2e:tooling/tests/files-changes.spec.ts#displays A/M/D markers, folder Contains changes, subtle ignored rows without opacity dimming, and the Changes list with summary"
     },
     {
       "board": "DeskFiles",
       "state": {
-        "files": "filter"
+        "files": "filter",
+        "titlebar": "mac"
       },
       "platform": "web",
       "target": {
@@ -7290,7 +7310,8 @@
     {
       "board": "DeskFiles",
       "state": {
-        "files": "offline"
+        "files": "offline",
+        "titlebar": "mac"
       },
       "platform": "web",
       "target": {
@@ -7302,7 +7323,8 @@
     {
       "board": "DeskFiles",
       "state": {
-        "files": "drag|menu"
+        "files": "drag|menu",
+        "titlebar": "mac"
       },
       "platform": "web",
       "target": {

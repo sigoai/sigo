@@ -1,11 +1,16 @@
 import type { FilesTreeModel, FilesTreeStoreState } from "@sigo/files/client";
-import { formatFilesChangesSummary, formatFilesOfflineNoticeDetail } from "@sigo/files/client";
+import { formatFilesOfflineNoticeDetail } from "@sigo/files/client";
 import type { RefObject } from "react";
 
 import { AnimatePresence, m, presence } from "../../ui/motion/index.ts";
 import { FilesRowContextMenu } from "./file-actions-menu.tsx";
 import { FilesFilterBar } from "./files-filter-bar.tsx";
-import { FilesRailHeaderActions, FilesRailPinButton } from "./files-rail-chrome.tsx";
+import {
+  FilesRailFilterButton,
+  FilesRailHeaderActions,
+  FilesRailPinButton,
+  FilesRailTabs,
+} from "./files-rail-chrome.tsx";
 
 export type FilesRailSnapshot = Pick<
   FilesTreeStoreState,
@@ -51,21 +56,22 @@ export function FilesRailHeader({
   const rootDetail = detailParts.join(" · ");
   return (
     <>
-      <header className="files-rail-header" data-inline-toggle={showInlineClose || undefined}>
-        <h2 className="files-rail-title">Files</h2>
-        <span className="files-rail-spacer" />
-        <FilesRailHeaderActions
-          filterOpen={snapshot.filterOpen}
+      <header
+        className="files-rail-header"
+        data-slot="files-rail-header"
+        data-inline-toggle={showInlineClose || undefined}
+      >
+        <FilesRailTabs
           changedOnly={snapshot.changedOnly}
-          hint={hint}
-          showInlineClose={showInlineClose}
-          onClose={onClose}
-          onToggleFilter={() => {
-            if (snapshot.filterOpen) onCloseFilter();
-            else onOpenFilter();
+          changeCount={snapshot.changes?.summary.fileCount ?? 0}
+          onShowFiles={() => model.setChangedOnly(false)}
+          onShowChanges={() => {
+            model.closeFilter();
+            model.setChangedOnly(true);
           }}
-          onToggleChangedOnly={() => model.toggleChangedOnly()}
         />
+        <span className="files-rail-spacer" />
+        <FilesRailHeaderActions hint={hint} showInlineClose={showInlineClose} onClose={onClose} />
       </header>
 
       <div className="files-root-row" data-slot="files-root-row">
@@ -75,21 +81,16 @@ export function FilesRailHeader({
         <span className="files-root-detail" title={rootDetail || undefined}>
           {rootDetail}
         </span>
+        <FilesRailFilterButton
+          filterOpen={snapshot.filterOpen}
+          onToggleFilter={() => {
+            if (snapshot.filterOpen) onCloseFilter();
+            else onOpenFilter();
+          }}
+        />
         <FilesRailPinButton pinned={snapshot.pinned} onTogglePin={() => model.togglePin()} />
       </div>
     </>
-  );
-}
-
-export function FilesRailChangesSummary({ snapshot }: { snapshot: FilesRailSnapshot }) {
-  if (!snapshot.changedOnly || !snapshot.changes?.isGitRepo) return null;
-  const summary = formatFilesChangesSummary(snapshot.changes.summary);
-  return (
-    <p className="files-changes-summary" data-slot="files-changes-summary">
-      <span>{summary.text}</span>
-      <span className="files-changes-added">{summary.added}</span>
-      <span className="files-changes-removed">{summary.removed}</span>
-    </p>
   );
 }
 

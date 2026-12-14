@@ -3,7 +3,7 @@
 # Desktop · Workbench · Files (DeskFiles)
 
 - Source: [DeskFiles.dc.html](../DeskFiles.dc.html)
-- Source hash: `sha256:1f9dc213f12c181d`
+- Source hash: `sha256:2b78c55060fa7c7a`
 - Page title: Sigo Workbench · Files
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,6 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `files` | enum | ready / changed / filter / loading / drag / menu / offline | "ready" |
+| `titlebar` | enum | mac / windows | "mac" |
 | `rail` | data | — | — |
 | `selected` | data | — | — |
 | `focus` | data | — | — |
@@ -28,35 +29,40 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| files=ready / loading | desktop | implemented | 0 |
-| files=changed | desktop | implemented | 0 |
-| files=filter | desktop | implemented | 0 |
-| files=offline | desktop | implemented | 0 |
-| files=drag / menu | desktop | implemented | 0 |
-| files=ready / loading | web | implemented | 0 |
-| files=changed | web | implemented | 0 |
-| files=filter | web | implemented | 0 |
-| files=offline | web | implemented | 0 |
-| files=drag / menu | web | implemented | 0 |
+| files=ready / loading, titlebar=mac | desktop | implemented | 0 |
+| files=changed, titlebar=mac | desktop | implemented | 0 |
+| files=filter, titlebar=mac | desktop | implemented | 0 |
+| files=offline, titlebar=mac | desktop | implemented | 0 |
+| files=drag / menu, titlebar=mac | desktop | implemented | 0 |
+| files=ready / changed, titlebar=windows | desktop | not-started | 0 |
+| files=ready / loading, titlebar=mac | web | implemented | 0 |
+| files=changed, titlebar=mac | web | implemented | 0 |
+| files=filter, titlebar=mac | web | implemented | 0 |
+| files=offline, titlebar=mac | web | implemented | 0 |
+| files=drag / menu, titlebar=mac | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render DeskFiles` into `docs/design/export/DeskFiles/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| files=ready | dark | `DeskFiles/files-ready.dark.png` |
-| files=ready | light | `DeskFiles/files-ready.light.png` |
-| files=loading | dark | `DeskFiles/files-loading.dark.png` |
-| files=loading | light | `DeskFiles/files-loading.light.png` |
-| files=changed | dark | `DeskFiles/files-changed.dark.png` |
-| files=changed | light | `DeskFiles/files-changed.light.png` |
-| files=filter | dark | `DeskFiles/files-filter.dark.png` |
-| files=filter | light | `DeskFiles/files-filter.light.png` |
-| files=offline | dark | `DeskFiles/files-offline.dark.png` |
-| files=offline | light | `DeskFiles/files-offline.light.png` |
-| files=drag | dark | `DeskFiles/files-drag.dark.png` |
-| files=drag | light | `DeskFiles/files-drag.light.png` |
-| files=menu | dark | `DeskFiles/files-menu.dark.png` |
-| files=menu | light | `DeskFiles/files-menu.light.png` |
+| files=ready, titlebar=mac | dark | `DeskFiles/files-ready__titlebar-mac.dark.png` |
+| files=ready, titlebar=mac | light | `DeskFiles/files-ready__titlebar-mac.light.png` |
+| files=loading, titlebar=mac | dark | `DeskFiles/files-loading__titlebar-mac.dark.png` |
+| files=loading, titlebar=mac | light | `DeskFiles/files-loading__titlebar-mac.light.png` |
+| files=changed, titlebar=mac | dark | `DeskFiles/files-changed__titlebar-mac.dark.png` |
+| files=changed, titlebar=mac | light | `DeskFiles/files-changed__titlebar-mac.light.png` |
+| files=filter, titlebar=mac | dark | `DeskFiles/files-filter__titlebar-mac.dark.png` |
+| files=filter, titlebar=mac | light | `DeskFiles/files-filter__titlebar-mac.light.png` |
+| files=offline, titlebar=mac | dark | `DeskFiles/files-offline__titlebar-mac.dark.png` |
+| files=offline, titlebar=mac | light | `DeskFiles/files-offline__titlebar-mac.light.png` |
+| files=drag, titlebar=mac | dark | `DeskFiles/files-drag__titlebar-mac.dark.png` |
+| files=drag, titlebar=mac | light | `DeskFiles/files-drag__titlebar-mac.light.png` |
+| files=menu, titlebar=mac | dark | `DeskFiles/files-menu__titlebar-mac.dark.png` |
+| files=menu, titlebar=mac | light | `DeskFiles/files-menu__titlebar-mac.light.png` |
+| files=ready, titlebar=windows | dark | `DeskFiles/files-ready__titlebar-windows.dark.png` |
+| files=ready, titlebar=windows | light | `DeskFiles/files-ready__titlebar-windows.light.png` |
+| files=changed, titlebar=windows | dark | `DeskFiles/files-changed__titlebar-windows.dark.png` |
+| files=changed, titlebar=windows | light | `DeskFiles/files-changed__titlebar-windows.light.png` |
 
 ## Shared components
 
@@ -74,15 +80,28 @@ Only semantic elements, control flow (if / each) and component references are ke
 - if `{{railOpen}}`
   - aside aria-label=“Files”
     - header
-      - h2 “Files”
-      - button aria-label=“Filter files” aria-pressed=“{{filterOn}}” type=“button” title=“Filter files /”
-        - svg
-      - button aria-label=“Show changed files only” aria-pressed=“{{changedOn}}” type=“button” title=“Changed files only”
-        - svg
-      - button aria-label=“Hide files” aria-pressed=“true” type=“button” title=“Files ⌘⇧E”
-        - svg
+      - div role=“tablist” aria-label=“Right rail view”
+        - button role=“tab” aria-label=“Files” aria-selected=“{{filesTabOn}}” type=“button” title=“Files”
+          - svg
+          - “Files”
+        - button role=“tab” aria-label=“Changes, 5 files” aria-selected=“{{changedOn}}” type=“button” title=“Changes: uncommitted, relative to HEAD”
+          - svg
+          - “Changes”
+          - “5”
+    - button aria-label=“Hide files” aria-pressed=“true” type=“button” title=“Files ⌘⇧E”
+      - svg
+    - if `{{isWindows}}`
+      - div role=“group” aria-label=“Window controls”
+        - button aria-label=“Minimize” type=“button”
+          - svg
+        - button aria-label=“Maximize” type=“button”
+          - svg
+        - button aria-label=“Close” type=“button”
+          - svg
     - “{{root.name}}”
     - “{{root.detail}}”
+    - button aria-label=“Filter files” aria-pressed=“{{filterOn}}” type=“button” title=“Filter files /”
+      - svg
     - button aria-label=“Keep this folder” aria-pressed=“false” type=“button” title=“Follows the focused pane. Click to keep this folder.”
       - svg
     - if `{{filterOn}}`
@@ -90,31 +109,40 @@ Only semantic elements, control flow (if / each) and component references are ke
       - label “Filter files”
       - input type=“text”
       - “{{filterCount}}”
-    - if `{{hasSummary}}`
-      - p
-        - “{{summary.text}}”
-        - “{{summary.added}}”
-        - “{{summary.removed}}”
     - if `{{hasNotice}}`
       - div role=“status”
         - “{{notice.title}}”
         - “{{notice.detail}}”
-    - div role=“tree” aria-label=“{{root.name}} files”
-      - each `{{rows}}` as `r`
-        - div role=“treeitem” aria-selected=“{{r.selected}}”
-          - if `{{r.isDir}}`
-            - svg
-            - svg
-          - if `{{r.isFile}}`
-            - svg
-          - if `{{r.isSkeleton}}`
-          - “{{r.pre}}”
-          - “{{r.hit}}”
-          - “{{r.post}}”
-          - if `{{r.live}}`
-            - span role=“img” aria-label=“An agent is writing this file”
-          - if `{{r.hasMark}}`
-            - span aria-label=“{{r.markLabel}}” “{{r.mark}}”
+    - if `{{filesTabOn}}`
+      - div role=“tree” aria-label=“{{root.name}} files”
+        - each `{{rows}}` as `r`
+          - div role=“treeitem” aria-selected=“{{r.selected}}”
+            - if `{{r.isDir}}`
+              - svg
+              - svg
+            - if `{{r.isFile}}`
+              - svg
+            - if `{{r.isSkeleton}}`
+            - “{{r.pre}}”
+            - “{{r.hit}}”
+            - “{{r.post}}”
+            - if `{{r.live}}`
+              - span role=“img” aria-label=“An agent is writing this file”
+            - if `{{r.hasMark}}`
+              - span aria-label=“{{r.markLabel}}” “{{r.mark}}”
+    - if `{{changedOn}}`
+      - “5 files · relative to HEAD”
+      - “+46”
+      - “−12”
+      - ul aria-label=“Changed files”
+        - each `{{changeRows}}` as `c`
+          - li aria-selected=“{{c.selected}}”
+            - “{{c.name}}”
+            - if `{{c.live}}`
+              - span role=“img” aria-label=“An agent is writing this file”
+            - “{{c.dir}}”
+            - “{{c.added}}”
+            - “{{c.removed}}”
 - if `{{hasMenu}}`
   - div role=“menu” aria-label=“pane-frame.tsx actions”
     - each `{{menu}}` as `m`
@@ -133,16 +161,27 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Template
 
 - “Files”
-- “Filter files”
-- “Filter files /”
-- “Show changed files only”
-- “Changed files only”
+- “Right rail view”
+- “Changes, 5 files”
+- “Changes: uncommitted, relative to HEAD”
+- “Changes”
+- “5”
 - “Hide files”
 - “Files ⌘⇧E”
+- “Window controls”
+- “Minimize”
+- “Maximize”
+- “Close”
+- “Filter files”
+- “Filter files /”
 - “Keep this folder”
 - “Follows the focused pane. Click to keep this folder.”
 - “{{root.name}} files”
 - “An agent is writing this file”
+- “5 files · relative to HEAD”
+- “+46”
+- “−12”
+- “Changed files”
 - “pane-frame.tsx actions”
 - “pane-frame.tsx”
 
@@ -172,3 +211,4 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Copy relative path”
 - “Open in editor”
 - “Reveal in Finder”
+- “Folder root”
