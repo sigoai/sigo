@@ -1,8 +1,12 @@
 import { ModelAccessRequestError } from "@sigo/model-access/client";
 import type {
   CodingPlanReadiness,
+  ConnectCustomEndpointRequest,
+  ConnectCustomEndpointResponse,
   ConnectModelCredentialRequest,
   ConnectModelCredentialResponse,
+  DiscoverCustomModelsRequest,
+  DiscoverCustomModelsResponse,
   ModelReadiness,
 } from "@sigo/model-access/contract";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
@@ -11,6 +15,8 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import { AddProviderDialog } from "./add-provider-dialog.tsx";
 
 const connectMutate = vi.fn();
+const discoverCustomMutate = vi.fn();
+const connectCustomMutate = vi.fn();
 const updateSlotsMutate = vi.fn();
 const signInStart = vi.fn();
 
@@ -18,6 +24,8 @@ vi.mock("../model-access-api.ts", () => ({
   ModelAccessRequestError,
   useModelAccessMutations: () => ({
     connectCredential: { mutate: connectMutate, isPending: false },
+    discoverCustomModels: { mutate: discoverCustomMutate, isPending: false },
+    connectCustomEndpoint: { mutate: connectCustomMutate, isPending: false },
     updateSlots: { mutate: updateSlotsMutate, isPending: false },
     detectClis: { mutate: vi.fn(), isPending: false },
     upsertCredential: { mutate: vi.fn(), isPending: false },
@@ -59,6 +67,8 @@ const CODING_PLANS: readonly CodingPlanReadiness[] = [
 
 beforeEach(() => {
   connectMutate.mockReset();
+  discoverCustomMutate.mockReset();
+  connectCustomMutate.mockReset();
   updateSlotsMutate.mockReset();
   signInStart.mockReset();
 });
@@ -197,6 +207,157 @@ describe("AddProviderDialog (DeskAddProvider, SIGO-803)", () => {
     ).toBeTruthy();
     expect(screen.getByText("Model for Iris")).toBeTruthy();
 
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  test("custom endpoint step discovers models, falls back to manual ID on error, surfaces tool_unsupported, and connects (SIGO-806)", () => {
+    const onOpenChange = vi.fn();
+    render(
+      <AddProviderDialog
+        open
+        onOpenChange={onOpenChange}
+        environmentId="env_local"
+        computerName="leendeMacBook-Pro"
+        botId="bot_iris"
+        botName="Iris"
+        codingPlans={CODING_PLANS}
+        credentials={[]}
+      />,
+    );
+
+    // 1. Select Custom endpoint from list.
+    fireEvent.click(screen.getByRole("button", { name: /^Custom endpoint/i }));
+    expect(screen.getByRole("heading", { name: "Custom endpoint" })).toBeTruthy();
+
+    // 2. Fill Base URL, switch API format to Anthropic API, trigger model discovery via blur.
+    const urlInput = screen.getByLabelText("Base URL");
+    fireEvent.change(urlInput, { target: { value: "https://llm.internal.example.com/v1" } });
+    fireEvent.click(screen.getByRole("radio", { name: "Anthropic API" }));
+    fireEvent.blur(urlInput);
+
+    expect(discoverCustomMutate).toHaveBeenCalled();
+    const [discoverReq, discoverHandlers] = discoverCustomMutate.mock.calls.at(-1) as [
+      DiscoverCustomModelsRequest,
+      {
+        onSuccess: (response: DiscoverCustomModelsResponse) => void;
+        onError: (error: unknown) => void;
+      },
+    ];
+    expect(discoverReq).toMatchObject({
+      baseUrl: "https://llm.internal.example.com/v1",
+      protocol: "anthropic-messages",
+    });
+
+    // 3. Discovery returns 3 models -> listbox renders and allows choosing a model.
+    act(() => {
+      discoverHandlers.onSuccess({
+        normalizedBaseUrl: "https://llm.internal.example.com/v1",
+        models: ["qwen2.5-coder:32b", "llama3.3:70b", "deepseek-r1:32b"],
+      });
+    });
+    expect(screen.getByText("· 3 found")).toBeTruthy();
+    const listbox = screen.getByRole("listbox", { name: "Model" });
+    expect(within(listbox).getByRole("option", { name: "qwen2.5-coder:32b" })).toBeTruthy();
+    fireEvent.click(within(listbox).getByRole("option", { name: "llama3.3:70b" }));
+
+    // 4. Submit with tool-unsupported failure -> inline alert shown.
+    fireEvent.click(screen.getByRole("button", { name: "Verify and connect" }));
+    const [firstConnectReq, firstConnectHandlers] = connectCustomMutate.mock.calls[0] as [
+      ConnectCustomEndpointRequest,
+      {
+        onSuccess: (response: ConnectCustomEndpointResponse) => void;
+        onError: (error: unknown) => void;
+      },
+    ];
+    expect(firstConnectReq).toEqual({
+      baseUrl: "https://llm.internal.example.com/v1",
+      protocol: "anthropic-messages",
+      modelId: "llama3.3:70b",
+      botId: "bot_iris",
+    });
+
+    act(() => {
+      firstConnectHandlers.onError(
+        new ModelAccessRequestError(
+          "tool_unsupported",
+          "The model answered without calling tools.",
+          422,
+        ),
+      );
+    });
+    const alert = screen.getByRole("alert");
+    expect(within(alert).getByText("llama3.3:70b answered without calling tools.")).toBeTruthy();
+
+    // 5. Discovery error switches to manual model ID input fallback, then connects cleanly.
+    fireEvent.blur(urlInput);
+    const [, secondDiscoverHandlers] = discoverCustomMutate.mock.calls.at(-1) as [
+      DiscoverCustomModelsRequest,
+      { onError: (error: unknown) => void },
+    ];
+    act(() => {
+      secondDiscoverHandlers.onError(
+        new ModelAccessRequestError("network_error", "Could not reach endpoint.", 422),
+      );
+    });
+    expect(screen.getByText("· enter manually")).toBeTruthy();
+    const manualInput = screen.getByLabelText("Model ID");
+    fireEvent.change(manualInput, { target: { value: "qwen2.5-coder:32b" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Verify and connect" }));
+    const [secondConnectReq, secondConnectHandlers] = connectCustomMutate.mock.calls[1] as [
+      ConnectCustomEndpointRequest,
+      { onSuccess: (response: ConnectCustomEndpointResponse) => void },
+    ];
+    expect(secondConnectReq).toEqual({
+      baseUrl: "https://llm.internal.example.com/v1",
+      protocol: "anthropic-messages",
+      modelId: "qwen2.5-coder:32b",
+      botId: "bot_iris",
+    });
+
+    act(() => {
+      secondConnectHandlers.onSuccess({
+        credential: {
+          id: "cred_custom_1",
+          environmentId: "env_local",
+          label: "llm.internal.example.com",
+          provider: "custom",
+          mode: "custom_https",
+          baseUrl: "https://llm.internal.example.com/v1",
+          modelId: "qwen2.5-coder:32b",
+          keyHint: "none",
+          keyLast4: "",
+          status: "ok",
+          checkedAt: 1,
+          protocol: "anthropic-messages",
+          verifiedAt: 1,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+        slots: {
+          botId: "bot_iris",
+          brain: {
+            mode: "custom_https",
+            provider: "custom",
+            modelId: "qwen2.5-coder:32b",
+            credentialId: "cred_custom_1",
+          },
+          routineCheap: {
+            mode: "custom_https",
+            provider: "custom",
+            modelId: "qwen2.5-coder:32b",
+            credentialId: "cred_custom_1",
+          },
+          updatedAt: 1,
+        },
+        readiness: { state: "ready", credentialId: "cred_custom_1", fix: null, checkedAt: 1 },
+      });
+    });
+
+    expect(
+      screen.getByRole("heading", { name: "llm.internal.example.com connected" }),
+    ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });

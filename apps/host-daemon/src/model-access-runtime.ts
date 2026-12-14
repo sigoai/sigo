@@ -75,6 +75,13 @@ function buildModelsForCredential(
   return models;
 }
 
+function normalizeAnthropicSdkBaseUrl(baseUrl: string): string {
+  const trimmed = baseUrl.replace(/\/+$/, "");
+  if (trimmed.endsWith("/v1/messages")) return trimmed.slice(0, -"/v1/messages".length);
+  if (trimmed.endsWith("/v1")) return trimmed.slice(0, -"/v1".length);
+  return trimmed;
+}
+
 /**
  * Synchronize decrypted environment credentials from `@sigo/model-access` into the live
  * `@sigo/pi-brain-adapter` provider registry without restarting Host daemon.
@@ -98,20 +105,23 @@ export function syncCredentialsIntoBrainRegistry(
       summary.baseUrl ??
       overrideBaseUrl ??
       getProviderEndpoint(summary.provider, summary.region)?.baseUrl;
+    const effectiveApiKey = apiKey.trim().length > 0 ? apiKey : "sigo-no-key";
 
     if (protocol === "anthropic-messages") {
+      const anthropicBaseUrl =
+        endpointBaseUrl !== undefined ? normalizeAnthropicSdkBaseUrl(endpointBaseUrl) : undefined;
       registry.registerAnthropicByokProvider({
         providerId,
-        apiKey,
+        apiKey: effectiveApiKey,
         models,
-        ...(endpointBaseUrl !== undefined && { baseUrl: endpointBaseUrl }),
+        ...(anthropicBaseUrl !== undefined && { baseUrl: anthropicBaseUrl }),
         ...(fetchFn !== undefined && { fetchFn }),
       });
     } else {
       registry.registerOpenAiCompatibleProvider({
         providerId,
         baseUrl: endpointBaseUrl ?? "https://api.openai.com/v1",
-        apiKey,
+        apiKey: effectiveApiKey,
         models,
         ...(fetchFn !== undefined && { fetchFn }),
       });

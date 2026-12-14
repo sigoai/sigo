@@ -14,7 +14,7 @@ const envelopeSchema = z.object({
   wrappedDek: z.string().min(1),
   dekIv: z.string().min(1),
   dekTag: z.string().min(1),
-  ciphertext: z.string().min(1),
+  ciphertext: z.string(),
   iv: z.string().min(1),
   tag: z.string().min(1),
 });

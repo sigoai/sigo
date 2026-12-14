@@ -4,8 +4,10 @@ import {
   MODEL_ACCESS_API_PATHS,
   PROVIDER_PROBE_ERROR_CODES,
   clearQuotaRequestSchema,
+  connectCustomEndpointRequestSchema,
   connectModelCredentialRequestSchema,
   deleteModelCredentialRequestSchema,
+  discoverCustomModelsRequestSchema,
   modelAccessOverviewRequestSchema,
   reportQuotaRequestSchema,
   startCodingPlanSignInRequestSchema,
@@ -75,6 +77,32 @@ export const MODEL_ACCESS_ROUTES: Readonly<Record<string, BotScopeRoute>> = {
     }
     try {
       const connected = await options.modelAccess.connectCredential(parsed.data);
+      return send(res, 200, connected);
+    } catch (error: unknown) {
+      return sendModelError(res, error);
+    }
+  }),
+
+  // Custom endpoint (SIGO-806)
+  [MODEL_ACCESS_API_PATHS.discoverCustomModels]: modelRoute(async (_req, res, options, body) => {
+    const parsed = discoverCustomModelsRequestSchema.safeParse(body);
+    if (!parsed.success) return reject(res, 400, "invalid_request");
+    try {
+      const discovered = await options.modelAccess.discoverCustomModels(parsed.data);
+      return send(res, 200, discovered);
+    } catch (error: unknown) {
+      return sendModelError(res, error);
+    }
+  }),
+
+  [MODEL_ACCESS_API_PATHS.connectCustomEndpoint]: modelRoute(async (_req, res, options, body) => {
+    const parsed = connectCustomEndpointRequestSchema.safeParse(body);
+    if (!parsed.success) return reject(res, 400, "invalid_request");
+    if (parsed.data.botId !== undefined && !options.bots.getBot(parsed.data.botId)) {
+      return reject(res, 404, "bot_not_found");
+    }
+    try {
+      const connected = await options.modelAccess.connectCustomEndpoint(parsed.data);
       return send(res, 200, connected);
     } catch (error: unknown) {
       return sendModelError(res, error);

@@ -3,9 +3,11 @@ import { z } from "zod";
 import {
   MODEL_ACCESS_API_PATHS,
   clearQuotaResponseSchema,
+  connectCustomEndpointResponseSchema,
   connectModelCredentialResponseSchema,
   deleteModelCredentialResponseSchema,
   detectCliAgentsResponseSchema,
+  discoverCustomModelsResponseSchema,
   getQuotaResponseSchema,
   modelAccessOverviewResponseSchema,
   normalizedModelErrorSchema,
@@ -15,10 +17,14 @@ import {
   upsertModelCredentialResponseSchema,
   type ClearQuotaRequest,
   type ClearQuotaResponse,
+  type ConnectCustomEndpointRequest,
+  type ConnectCustomEndpointResponse,
   type ConnectModelCredentialRequest,
   type ConnectModelCredentialResponse,
   type DeleteModelCredentialResponse,
   type DetectCliAgentsResponse,
+  type DiscoverCustomModelsRequest,
+  type DiscoverCustomModelsResponse,
   type GetQuotaResponse,
   type ModelAccessOverviewRequest,
   type ModelAccessOverviewResponse,
@@ -122,6 +128,36 @@ export async function connectModelCredential(
     signal,
   );
   return connectModelCredentialResponseSchema.parse(raw);
+}
+
+// Custom endpoint (SIGO-806)
+
+/** Discover live model IDs from a custom OpenAI- or Anthropic-compatible HTTPS endpoint. */
+export async function discoverCustomModels(
+  transport: ModelAccessApiTransport,
+  request: DiscoverCustomModelsRequest,
+  signal?: AbortSignal,
+): Promise<DiscoverCustomModelsResponse> {
+  const raw = await transport.postJson(
+    MODEL_ACCESS_API_PATHS.discoverCustomModels,
+    { ...request },
+    signal,
+  );
+  return discoverCustomModelsResponseSchema.parse(raw);
+}
+
+/** Verify tool-call capability on a custom HTTPS endpoint before saving and optionally switching a Bot. */
+export async function connectCustomEndpoint(
+  transport: ModelAccessApiTransport,
+  request: ConnectCustomEndpointRequest,
+  signal?: AbortSignal,
+): Promise<ConnectCustomEndpointResponse> {
+  const raw = await transport.postJson(
+    MODEL_ACCESS_API_PATHS.connectCustomEndpoint,
+    { ...request },
+    signal,
+  );
+  return connectCustomEndpointResponseSchema.parse(raw);
 }
 
 /** Save an encrypted BYOK API key or SSRF-verified custom HTTPS OpenAI-compatible endpoint. */

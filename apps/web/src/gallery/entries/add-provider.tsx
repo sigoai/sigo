@@ -201,6 +201,20 @@ function AddProviderGallery() {
           })}
         />
       </GalleryState>
+
+      <GalleryState title="Custom endpoint" code="step=custom">
+        <SurfaceDemo
+          state={createInitialAddProviderState({
+            step: "connect-custom",
+            customBaseUrl: "https://llm.internal.example.com/v1",
+            customProtocol: "openai-completions",
+            customApiKey: "•".repeat(16),
+            customDiscoveredModels: ["qwen2.5-coder:32b", "llama3.3:70b", "deepseek-r1:32b"],
+            customDiscoveryStatus: "loaded",
+            selectedModelId: "qwen2.5-coder:32b",
+          })}
+        />
+      </GalleryState>
     </div>
   );
 }
