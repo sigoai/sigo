@@ -73,7 +73,6 @@ export function createHostDaemonFacade(deps: HostDaemonFacadeOptions): HostDaemo
     publishBotSnapshotsNow: async () =>
       runtimeSupervisor?.publishSnapshots() ??
       (await loadBotRuntime()).botSnapshots.publishAllNow(),
-    ...(runtimeSupervisor && { upgradeWorkers: () => runtimeSupervisor.upgrade() }),
     acceptChannel: deps.acceptChannel,
     openLocalChannel: deps.openLocalChannel,
     openLocalRecords(cookie, transport) {

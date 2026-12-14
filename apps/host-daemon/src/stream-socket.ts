@@ -16,6 +16,7 @@ import {
 import { ChannelResponse } from "./channel-io.ts";
 import { channelAccess } from "./device-api.ts";
 import { reject } from "./http-io.ts";
+import { createChannelSocket } from "./stream-socket-pump.ts";
 import {
   acceptWebSocket,
   offeredProtocols,
@@ -181,151 +182,15 @@ export async function handleChannelUpgrade(
   const maxPendingBytes = channel.route.maxPendingDownstreamBytes ?? 2 * 1024 * 1024;
   const maxPendingFrames = 128;
   response.writeHead(200, { "Content-Type": channel.route.contentType });
-  const headSent = response.finished();
-  interface QueuedFrame {
-    readonly frame: Uint8Array<ArrayBuffer>;
-    readonly background: boolean;
-  }
-  const urgentQueue: QueuedFrame[] = [];
-  const backgroundQueue: QueuedFrame[] = [];
-  const drainWaiters: (() => void)[] = [];
-  let pendingBytes = 0;
-  let pendingFrames = 0;
-  let pendingBackgroundFrames = 0;
-  let headReady = false;
-  let pumping = false;
-  let closing = false;
-  let closeCode: number | undefined;
-  let failed = false;
-
-  function resolveDrainWaiters(): void {
-    for (const resolve of drainWaiters.splice(0)) resolve();
-  }
-
-  function finishDrainIfIdle(): void {
-    if (!headReady || pumping || urgentQueue.length > 0 || backgroundQueue.length > 0) return;
-    resolveDrainWaiters();
-    if (closing && !failed && closeCode === 1000) stream.close();
-  }
-
-  function kickPump(): void {
-    if (!headReady || pumping || failed) return;
-    if (urgentQueue.length === 0 && backgroundQueue.length === 0) {
-      finishDrainIfIdle();
-      return;
-    }
-    pumping = true;
-    void (async () => {
-      try {
-        for (;;) {
-          if (failed) break;
-          // Always transmit urgent terminal frames (input_receipt, control, focused echo) ahead of queued background bulk output.
-          const next = urgentQueue.shift() ?? backgroundQueue.shift();
-          if (!next) break;
-          try {
-            await stream.send(next.frame, next.background);
-          } finally {
-            pendingBytes -= next.frame.length;
-            pendingFrames--;
-            if (next.background) pendingBackgroundFrames--;
-          }
-        }
-      } catch {
-        failed = true;
-        urgentQueue.length = 0;
-        backgroundQueue.length = 0;
-        pendingBytes = 0;
-        pendingFrames = 0;
-        pendingBackgroundFrames = 0;
-        stream.reset();
-        resolveDrainWaiters();
-      } finally {
-        pumping = false;
-        finishDrainIfIdle();
-      }
-    })();
-  }
-
-  void headSent.then(
-    () => {
-      headReady = true;
-      kickPump();
-    },
-    () => {
-      failed = true;
-      urgentQueue.length = 0;
-      backgroundQueue.length = 0;
-      pendingBytes = 0;
-      pendingFrames = 0;
-      pendingBackgroundFrames = 0;
-      stream.reset();
-      resolveDrainWaiters();
-    },
-  );
-
-  const socket: BinaryWebSocket = {
-    get closed() {
-      return closing || failed || lifetime.aborted;
-    },
-    send(bytes, backgroundTerminal, barrier) {
-      if (socket.closed) return 0;
-      if (
-        bytes.length > maxMessageBytes ||
-        pendingBytes + bytes.length > maxPendingBytes ||
-        pendingFrames >= maxPendingFrames
-      ) {
-        failed = true;
-        urgentQueue.length = 0;
-        backgroundQueue.length = 0;
-        stream.reset();
-        resolveDrainWaiters();
-        return 0;
-      }
-      const isBackground = Boolean(terminal && backgroundTerminal);
-      pendingBytes += bytes.length;
-      pendingFrames++;
-      if (isBackground) pendingBackgroundFrames++;
-      const entry: QueuedFrame = { frame: Uint8Array.from(bytes), background: isBackground };
-      if (isBackground) {
-        backgroundQueue.push(entry);
-      } else {
-        // Ordering barriers (`size`, `unmounted`, `end`) drain already-queued background output ahead of themselves.
-        if (terminal && barrier && backgroundQueue.length > 0) {
-          urgentQueue.push(...backgroundQueue.splice(0));
-        }
-        urgentQueue.push(entry);
-      }
-      kickPump();
-      // Each mux message needs a consumption receipt. Charge one in-flight background bulk frame at 64 KiB
-      // so the terminal scheduler keeps at most one bulk message queued behind stop-and-wait flow control.
-      return terminal
-        ? Math.max(pendingBytes, pendingBackgroundFrames * 64 * 1024, pendingFrames * 16 * 1024)
-        : pendingBytes;
-    },
-    drained() {
-      if (
-        failed ||
-        (headReady && !pumping && urgentQueue.length === 0 && backgroundQueue.length === 0)
-      ) {
-        return Promise.resolve();
-      }
-      return new Promise<void>((resolve) => drainWaiters.push(resolve));
-    },
-    close(code) {
-      if (closing) return;
-      closing = true;
-      closeCode = code;
-      if (code !== 1000) {
-        failed = true;
-        urgentQueue.length = 0;
-        backgroundQueue.length = 0;
-        stream.reset();
-        resolveDrainWaiters();
-      } else {
-        finishDrainIfIdle();
-      }
-    },
-  };
+  const socket = createChannelSocket({
+    stream,
+    lifetime,
+    headSent: response.finished(),
+    terminal,
+    maxMessageBytes,
+    maxPendingBytes,
+    maxPendingFrames,
+  });
   const handlers = channel.open(access, socket);
   let released = false;
   const close = () => {

@@ -122,14 +122,14 @@ describe("Secure channel terminal stream priority scheduling (SIGO-769)", () => 
 
     if (!capturedSocket) throw new Error("Expected terminal socket to open.");
     // Frame 1 is in flight on the stop-and-wait MuxStream.
-    const chargeFirstBg = capturedSocket.send(utf8("bg-1"), true);
+    const chargeFirstBg = capturedSocket.send(utf8("bg-1"), "background");
     // A single in-flight background frame must charge >= 64 KiB so TerminalOutputScheduler does not stack bulk frames.
     expect(chargeFirstBg).toBeGreaterThanOrEqual(64 * 1024);
 
     // Queue another background flood frame, then an urgent input_receipt, then an ordered barrier (e.g. size/unmounted).
-    capturedSocket.send(utf8("bg-2"), true);
-    capturedSocket.send(utf8("urgent-receipt"), false);
-    capturedSocket.send(utf8("barrier-size"), false, true);
+    capturedSocket.send(utf8("bg-2"), "background");
+    capturedSocket.send(utf8("urgent-receipt"), "urgent");
+    capturedSocket.send(utf8("barrier-size"), "barrier");
     await flushMicrotasks();
 
     // Only head (index 0) and bg-1 (index 1) have been sent so far.
@@ -161,5 +161,48 @@ describe("Secure channel terminal stream priority scheduling (SIGO-769)", () => 
     controlled.finishInbound();
     await upgrade;
     expect(controlled.isClosed()).toBe(true);
+  });
+
+  test("overflow and abnormal close fail the stream and resolve drain waiters cleanly", async () => {
+    const controlled = createControlledStream();
+    let capturedSocket: BinaryWebSocket | undefined;
+    const channel: StreamChannelRegistration = {
+      route: {
+        path: TERMINAL_RECORDS_PATH,
+        protocol: TERMINAL_RECORDS_PROTOCOL,
+        contentType: TERMINAL_RECORDS_CONTENT_TYPE,
+        maxMessageBytes: 16,
+      },
+      authorize: () => undefined,
+      open(_access, socket) {
+        capturedSocket = socket;
+        return { message: () => {}, close: () => {} };
+      },
+    };
+
+    const upgrade = handleChannelUpgrade(
+      TERMINAL_RECORDS_PATH,
+      controlled.stream,
+      createOwnerCaller(),
+      [channel],
+      { watchCore: () => () => {} },
+    );
+
+    await flushMicrotasks();
+    controlled.sent[0]!.release();
+    await flushMicrotasks();
+
+    if (!capturedSocket) throw new Error("Expected terminal socket to open.");
+    capturedSocket.send(utf8("bg-1"), "background");
+    const waitingDrain = capturedSocket.drained();
+    // Oversized frame triggers failStream(), resetting the stream and resolving waiters.
+    expect(capturedSocket.send(new Uint8Array(32), "urgent")).toBe(0);
+    expect(capturedSocket.closed).toBe(true);
+    await expect(waitingDrain).resolves.toBeUndefined();
+    expect(controlled.stream.signal.aborted).toBe(true);
+
+    controlled.sent[1]!.release();
+    controlled.finishInbound();
+    await upgrade;
   });
 });

@@ -2,11 +2,14 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
 
 import type { BotRuntime } from "./bot-runtime.ts";
-import { hasPendingDurableRuntimeWork } from "./bot-state.ts";
-import { readJson, reject, send } from "./http-io.ts";
-import type { LivePreviewBroker } from "./live-preview.ts";
-import { runtimeDrainInputSchema, type RuntimeDrainResult } from "./runtime-worker-contract.ts";
-import { sendParent } from "./worker-transport.ts";
+import { reject, send } from "./http-io.ts";
+import {
+  DEFAULT_UPGRADE_DRAIN_MS,
+  runtimeDrainInputSchema,
+  type RuntimeDrainResult,
+} from "./runtime-worker-contract.ts";
+
+const MAX_DRAIN_BODY_BYTES = 4_096;
 
 export interface RuntimeWorkerDrainDeps {
   readonly runtime: BotRuntime | undefined;
@@ -14,6 +17,35 @@ export interface RuntimeWorkerDrainDeps {
   readonly stopAccepting: () => void;
   readonly stopScheduler: () => void;
   readonly waitForLoops: () => Promise<void>;
+}
+
+type DrainPayloadParseResult =
+  | { readonly ok: true; readonly timeoutMs: number }
+  | { readonly ok: false };
+
+async function parseDrainPayload(request: IncomingMessage): Promise<DrainPayloadParseResult> {
+  let body = "";
+  for await (const chunk of request.setEncoding("utf8").iterator({ destroyOnReturn: false })) {
+    body += chunk;
+    if (Buffer.byteLength(body) > MAX_DRAIN_BODY_BYTES) {
+      request.resume();
+      return { ok: false };
+    }
+  }
+  if (body.trim() === "") {
+    return { ok: true, timeoutMs: DEFAULT_UPGRADE_DRAIN_MS };
+  }
+  let raw: unknown;
+  try {
+    raw = JSON.parse(body);
+  } catch {
+    return { ok: false };
+  }
+  const parsed = runtimeDrainInputSchema.safeParse(raw);
+  if (!parsed.success) {
+    return { ok: false };
+  }
+  return { ok: true, timeoutMs: parsed.data.timeoutMs };
 }
 
 /**
@@ -64,14 +96,23 @@ export function handleRuntimeDrainRequest(
   lifecycle: Promise<void>,
   deps: RuntimeWorkerDrainDeps,
 ): Promise<void> {
+  const payloadPromise = parseDrainPayload(request);
   const transition = lifecycle.then(async () => {
-    const rawBody = await readJson(request).catch(() => ({}));
-    const parsed = runtimeDrainInputSchema.safeParse(rawBody);
-    const timeoutMs = parsed.success ? parsed.data.timeoutMs : 5_000;
-    return drainRuntimeWorkerWork(deps, timeoutMs);
+    const parsed = await payloadPromise;
+    if (!parsed.ok) return { kind: "invalid" as const };
+    return {
+      kind: "drained" as const,
+      result: await drainRuntimeWorkerWork(deps, parsed.timeoutMs),
+    };
   });
   void transition.then(
-    (result) => send(response, 200, result),
+    (outcome) => {
+      if (outcome.kind === "invalid") {
+        reject(response, 400, "invalid_request");
+        return;
+      }
+      send(response, 200, outcome.result);
+    },
     (error: unknown) => {
       console.error("Runtime worker drain failed.", error);
       reject(response, 503, "runtime_unavailable");
@@ -81,50 +122,4 @@ export function handleRuntimeDrainRequest(
     () => undefined,
     () => undefined,
   );
-}
-
-export function publishRuntimePush(current: BotRuntime): void {
-  sendParent({
-    type: "push",
-    alerts: current.botPushSource.listAlerts(),
-    activity: current.botPushSource.liveActivity(),
-  });
-}
-
-export function nextRuntimeWakeAt(current: BotRuntime): number | null {
-  const wakeTimes = [
-    current.botBrainEngine.getWakeState().nextWakeAt,
-    current.routines.getNextScheduledWakeAt(),
-    current.modelAccess.getNextWakeAt(),
-  ].filter((time): time is number => typeof time === "number" && Number.isFinite(time));
-  return wakeTimes.length ? Math.min(...wakeTimes) : null;
-}
-
-export function isRuntimeWorkerBusy(
-  current: BotRuntime,
-  state: {
-    readonly pendingCount: number;
-    readonly streamCount: number;
-    readonly hasLivePreview: boolean;
-    readonly resolvedPreview: LivePreviewBroker | undefined;
-  },
-): boolean {
-  if (state.pendingCount > 0 || state.streamCount > 0) return true;
-  if (current.botBrainEngine.getWakeState().active) return true;
-  if (current.routinesRuntime.isBusy()) return true;
-  if (current.codingPlanSignIn.hasActiveSignIn()) return true;
-  if (
-    state.hasLivePreview &&
-    (!state.resolvedPreview || state.resolvedPreview.hasActiveSessions())
-  ) {
-    return true;
-  }
-  if (current.bots.listBots().some((bot) => current.bots.isBotBusy(bot.id))) return true;
-  if (current.bots.taskStore.listActiveRuns().length > 0) return true;
-  const exhaustedBotIds = new Set<string>();
-  for (const window of current.modelAccess.getQuotaSnapshot().windows) {
-    if (window.status !== "exhausted") continue;
-    for (const botId of window.affectedBotIds) exhaustedBotIds.add(botId);
-  }
-  return hasPendingDurableRuntimeWork(current.botsSqlite, exhaustedBotIds);
 }

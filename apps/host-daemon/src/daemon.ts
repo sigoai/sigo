@@ -81,17 +81,13 @@ async function runHostDaemon(
   const identity = await loadRelayIdentity(stateDirectory);
   // BootstrapGrant accepts only the Service and Account currently linked to this environment; once unlinked, no grants are accepted (signing out on desktop clears only the login session, not the link).
   // One discovery cache for the linked Service: BootstrapGrant verification reads its JWKS, the Relay connector its Relay origin.
-  const { access, accessSupervisor, localAccess, notifications, serviceDiscovery, directExpo } =
-    createDaemonAccess({
-      options,
-      stateDirectory,
-      environmentId,
-      identity,
-      shutdown: shutdown.signal,
-      log,
-      getStreamsSupervisor: () => streamsSupervisor,
-      closeChannels: () => httpWiring.closeChannels(),
-    });
+  const { access, localAccess, notifications, serviceDiscovery, directExpo } = createDaemonAccess({
+    options,
+    stateDirectory,
+    environmentId,
+    identity,
+    log,
+  });
   const platform = createDaemonPlatform({
     options,
     stateDirectory,
@@ -162,10 +158,6 @@ async function runHostDaemon(
     runtime?.botSnapshots.schedulePublish();
   }
 
-  function handleRelayControl(frame: string, sendFrame: (frame: string) => void): boolean {
-    return relayLink?.onControlFrame(frame, sendFrame) ?? false;
-  }
-
   const { workerConfig, protocol, allowTerminalWrites, remoteComputer, ownerWorkbench } =
     createDaemonProtocol({
       options,
@@ -200,23 +192,10 @@ async function runHostDaemon(
     watchCore,
   });
 
-  const { streamsSupervisor, relaySupervisor, runtimeSupervisor } = createDaemonSupervisors({
+  const { runtimeSupervisor } = createDaemonSupervisors({
     options,
     workerConfig,
-    protocol,
-    holder: lock.holder,
-    accessSupervisor,
-    botPush,
     log,
-    native: { ownerDevice, nativeRemoteComputer, ownerAttach, terminalWrite, ownerWorkbench },
-    getAgentCommand: () => agentCommand,
-    readDiagnostics: () =>
-      relayLink?.diagnostics() ??
-      Promise.resolve({ core: { state: "unknown", source: null }, relay: "unconfigured" }),
-    onRelayReady,
-    onRelayControl: handleRelayControl,
-    serviceOrigin,
-    acceptChannel: (carrier, signal) => httpWiring.acceptChannel(carrier, signal),
   });
   if (runtimeSupervisor) botPush.attach(runtimeSupervisor.pushSource);
   let relayLink: DaemonRelayLink | undefined;
@@ -259,7 +238,6 @@ async function runHostDaemon(
     shutdown: shutdown.signal,
     log,
     access,
-    accessSupervisor,
     localAccess,
     directExpo,
     notifications,
@@ -283,7 +261,6 @@ async function runHostDaemon(
     dataChannels,
     filesChannels,
     conversationsChannels,
-    streamsSupervisor,
     allowTerminalWrites,
     loadLivePreview,
     loadSubsystems,
@@ -306,10 +283,7 @@ async function runHostDaemon(
     shutdown,
     log,
     access,
-    accessSupervisor,
-    relaySupervisor,
     runtimeSupervisor,
-    streamsSupervisor,
     coreSessions,
     agents,
     marks,
@@ -362,7 +336,6 @@ async function runHostDaemon(
     serviceDiscovery,
     serviceOrigin,
     acceptChannel: httpWiring.acceptChannel,
-    relaySupervisor: () => relaySupervisor,
     coreDiagnostics: readCoreDiagnostics,
     onReady: onRelayReady,
     preview: (request) =>
@@ -389,7 +362,7 @@ async function runHostDaemon(
   const refreshRelay = () => relayLink?.refresh();
 
   void checkStartupLink();
-  if (!relaySupervisor) refreshRelay();
+  refreshRelay();
 
   return createHostDaemonFacade({
     port: local.port,
@@ -414,4 +387,5 @@ async function runHostDaemon(
   });
 }
 
+export { DEFAULT_UPGRADE_DRAIN_MS } from "./runtime-worker-contract.ts";
 export type { OpenChannel, RecordTransport } from "./terminal-data-channel.ts";

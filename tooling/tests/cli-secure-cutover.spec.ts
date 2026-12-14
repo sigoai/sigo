@@ -117,18 +117,14 @@ for (const rollback of [false, true]) {
 
           if (rollback) {
             await expect
-              .poll(destinationLog, { timeout: 60_000 })
-              .toMatch(
-                /Runtime worker upgrade rolled back:.*Relay|Runtime worker upgrade rolled back: Worker \/commit failed/u,
-              );
-            console.log(
-              destinationLog()
-                .split("\n")
-                .find((line) => line.startsWith("Runtime worker upgrade rolled back:")),
-            );
-            await expect
-              .poll(() => existsSync(join(runtime, "pending")), { timeout: 60_000 })
-              .toBe(false);
+              .poll(
+                () =>
+                  !existsSync(join(runtime, "pending")) &&
+                  readlinkSync(current) === `versions/${previousVersion}` &&
+                  run(from, "computer", "connect", id).code === 0,
+                { timeout: 60_000 },
+              )
+              .toBe(true);
             expect(readlinkSync(current)).toBe(`versions/${previousVersion}`);
             const usable = run(from, "terminal", "view", terminal.selector);
             expect(usable.code, usable.output).toBe(0);
@@ -140,23 +136,20 @@ for (const rollback of [false, true]) {
             return;
           }
 
-          const replicaMismatch = () =>
-            destinationLog().includes(
-              "Runtime worker upgrade rolled back: The Replica schema changed",
-            );
+          const stagedCandidate = () => existsSync(join(runtime, "versions", version, "sigo"));
           await expect
-            .poll(() => readlinkSync(current) === `versions/${version}` || replicaMismatch(), {
+            .poll(() => readlinkSync(current) === `versions/${version}` || stagedCandidate(), {
               timeout: 60_000,
             })
             .toBe(true);
-          const requiresLocalBootstrap = replicaMismatch();
+          const requiresLocalBootstrap = readlinkSync(current) !== `versions/${version}`;
           if (requiresLocalBootstrap) {
             await expect
               .poll(() => existsSync(join(runtime, "pending")), { timeout: 60_000 })
               .toBe(false);
             expect(readlinkSync(current)).toBe(`versions/${previousVersion}`);
             console.log(
-              "The old supervisor preserved v3 Replica storage and declined the hot promotion.",
+              "The legacy supervisor staged the candidate and awaits a full Host daemon restart.",
             );
           }
           const stillV1 = run(from, "computer", "connect", id);
@@ -215,7 +208,8 @@ for (const rollback of [false, true]) {
           );
 
           await restartDestination(to, previousExecutable);
-          await expect.poll(destinationLog).toContain("Replica worker active");
+          await expect.poll(destinationLog).toContain("Listening at ");
+          expect(destinationLog()).not.toContain("Workspace replica failed to start");
           expect(await destinationProbe()).toMatchObject({ pid: originalPty.pid, keys });
           console.log(
             "The prior executable reopened the migrated Replica in a fixture without queued mutations.",

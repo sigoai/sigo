@@ -89,7 +89,6 @@ describe("SIGO-769 resident process convergence", () => {
     const supervisor = createRuntimeSupervisor(
       {
         executable: "/bin/sigo-v1",
-        currentExecutable: async () => "/bin/sigo-v2",
         idleTimeoutMs: 60,
         spawnWorker,
       },
@@ -99,10 +98,6 @@ describe("SIGO-769 resident process convergence", () => {
 
     try {
       await supervisor.start();
-      expect(spawned).toHaveLength(0);
-
-      // Without companion workers, upgrade is a safe no-op rather than throwing.
-      await supervisor.upgrade();
       expect(spawned).toHaveLength(0);
 
       // Demand wakes Runtime on demand and stops cleanly on idle.
@@ -253,7 +248,6 @@ describe("SIGO-769 resident process convergence", () => {
         serviceDiscovery: new ServiceDiscovery(),
         serviceOrigin: () => serviceUrl,
         acceptChannel: async () => {},
-        relaySupervisor: () => undefined,
         coreDiagnostics: async () => ({ state: "not_found", source: "explicit" }),
         onReady: () => {},
         preview: async () => ({ requestId: "", status: 404, headers: {}, bodyBase64: "" }),

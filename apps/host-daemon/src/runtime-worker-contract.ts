@@ -114,6 +114,9 @@ export const runtimeSnapshotReplySchema: z.ZodType<{
   botsPublished: z.number(),
 });
 
+/** Default bounded drain window before a planned Host daemon upgrade restart (ADR-0067). */
+export const DEFAULT_UPGRADE_DRAIN_MS: number = 5_000;
+
 export interface RuntimeDrainResult {
   readonly drained: boolean;
   readonly timedOut: boolean;

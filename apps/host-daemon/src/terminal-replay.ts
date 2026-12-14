@@ -7,6 +7,7 @@ import type {
   TerminalResumeCursor,
 } from "@sigo/terminals/contract";
 import type { TerminalControl, TerminalStreamEvent } from "@sigo/terminals/server";
+import { z } from "zod";
 
 const RETAIN_MS = 30_000;
 const MAX_STREAMS = 128;
@@ -23,39 +24,54 @@ interface ReplayAttachment extends TerminalResumeCursor {
   release(retain: boolean): void;
 }
 
-interface ParsedCursorId {
-  readonly daemonId: string;
-  readonly streamId: string;
-  readonly pid?: number;
-  readonly createdMs?: number;
-}
-
 interface ExpectedPtyIdentity {
   readonly pid: number;
   readonly createdMs: number;
 }
 
-function parseCursorId(id: string): ParsedCursorId | undefined {
-  const parts = id.split(":");
-  if (parts.length !== 2 && parts.length !== 4) return undefined;
-  const [daemonId, streamId, pidText, createdMsText] = parts;
-  if (!daemonId || !streamId) return undefined;
-  if (parts.length === 2) return { daemonId, streamId };
-  const pid = Number(pidText);
-  const createdMs = Number(createdMsText);
-  if (!Number.isSafeInteger(pid) || pid < 0 || !Number.isSafeInteger(createdMs) || createdMs < 0)
-    return undefined;
-  return { daemonId, streamId, pid, createdMs };
+interface ReplayCursorPayload {
+  readonly daemonId: string;
+  readonly streamId: string;
+  readonly pty?: ExpectedPtyIdentity;
 }
 
-function formatCursorId(
+const REPLAY_CURSOR_PREFIX = "v1.";
+
+const wireReplayCursorSchema = z.object({
+  d: z.string().min(1),
+  s: z.string().min(1),
+  p: z.number().int().nonnegative().optional(),
+  c: z.number().int().nonnegative().optional(),
+});
+
+function encodeReplayCursor(
   daemonId: string,
   streamId: string,
   route: CoreObservationRoute | undefined,
 ): string {
-  return route
-    ? `${daemonId}:${streamId}:${route.pid}:${route.createdMs}`
-    : `${daemonId}:${streamId}`;
+  const payload = route
+    ? { d: daemonId, s: streamId, p: route.pid, c: route.createdMs }
+    : { d: daemonId, s: streamId };
+  return `${REPLAY_CURSOR_PREFIX}${Buffer.from(JSON.stringify(payload)).toString("base64url")}`;
+}
+
+function decodeReplayCursor(id: string): ReplayCursorPayload | undefined {
+  if (!id.startsWith(REPLAY_CURSOR_PREFIX)) return undefined;
+  let raw: unknown;
+  try {
+    raw = JSON.parse(Buffer.from(id.slice(REPLAY_CURSOR_PREFIX.length), "base64url").toString());
+  } catch {
+    return undefined;
+  }
+  const parsed = wireReplayCursorSchema.safeParse(raw);
+  if (!parsed.success) return undefined;
+  const { d: daemonId, s: streamId, p: pid, c: createdMs } = parsed.data;
+  if ((pid === undefined) !== (createdMs === undefined)) return undefined;
+  return {
+    daemonId,
+    streamId,
+    ...(pid !== undefined && createdMs !== undefined && { pty: { pid, createdMs } }),
+  };
 }
 
 interface Entry {
@@ -81,7 +97,7 @@ export class TerminalReplay {
     cursor?: TerminalResumeCursor,
     initialGrid?: TerminalGrid,
   ): ReplayAttachment {
-    const parsed = cursor ? parseCursorId(cursor.id) : undefined;
+    const parsed = cursor ? decodeReplayCursor(cursor.id) : undefined;
     const sameDaemon = parsed !== undefined && parsed.daemonId === this.#daemonId;
     const previous = cursor
       ? this.#streams.get(sameDaemon ? parsed.streamId : cursor.id)
@@ -103,9 +119,7 @@ export class TerminalReplay {
       }
     }
     const restartPtyIdentity: ExpectedPtyIdentity | undefined =
-      parsed && !sameDaemon && parsed.pid !== undefined && parsed.createdMs !== undefined
-        ? { pid: parsed.pid, createdMs: parsed.createdMs }
-        : undefined;
+      parsed && !sameDaemon ? parsed.pty : undefined;
     const stream = new ReplayStream(
       this.#daemonId,
       control,
@@ -218,7 +232,7 @@ class ReplayStream {
       id: this.id,
       offset,
       snapshot,
-      cursorId: () => formatCursorId(this.#daemonId, this.id, this.#route),
+      cursorId: () => encodeReplayCursor(this.#daemonId, this.id, this.#route),
       route: () => this.#route,
       allowsInput: () => {
         if (this.#done) return false;

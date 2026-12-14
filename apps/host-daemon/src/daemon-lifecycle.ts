@@ -14,7 +14,6 @@ import type { HandoffTracker } from "@sigo/terminals/server";
 import type { ScratchTerminals } from "@sigo/terminals/server";
 
 import type { AccessAuthority } from "./access-authority.ts";
-import type { AccessSupervisor } from "./access-supervisor.ts";
 import { signEnvironmentMessage } from "./bot-runtime.ts";
 import { botRuntimeNeededAtBoot } from "./bot-state.ts";
 import { createCloudReporter, type CloudReporter } from "./cloud-reporter.ts";
@@ -36,10 +35,7 @@ export interface DaemonLifecycleOptions {
   readonly shutdown: AbortController;
   readonly log: (message: string) => void;
   readonly access: AccessAuthority;
-  readonly accessSupervisor: AccessSupervisor | undefined;
-  readonly relaySupervisor: import("./relay-supervisor.ts").RelaySupervisor | undefined;
   readonly runtimeSupervisor: import("./runtime-supervisor.ts").RuntimeSupervisor | undefined;
-  readonly streamsSupervisor: import("./streams-supervisor.ts").StreamsSupervisor | undefined;
   readonly coreSessions: CoreSessions;
   readonly agents: AgentProjection;
   readonly marks: InboxMarks;
@@ -156,7 +152,6 @@ export async function createDaemonLifecycle(
       for (const stopped of await Promise.allSettled([
         stopProtocolSocket?.(),
         replica?.stop(),
-        deps.relaySupervisor?.stop(),
         deps.runtimeSupervisor?.stop(),
       ])) {
         if (stopped.status === "rejected") backgroundFailed("Host daemon shutdown", stopped.reason);
@@ -178,7 +173,6 @@ export async function createDaemonLifecycle(
       deps.marks.close();
       deps.handoff.close();
       deps.closeRepositories();
-      await deps.accessSupervisor?.stop();
       deps.localAccess?.close();
       deps.localOwner.close();
       deps.releaseLock();
@@ -219,7 +213,6 @@ export async function createDaemonLifecycle(
   }
 
   try {
-    await deps.accessSupervisor?.start();
     notifying = deps.notifications
       .run(
         deps.inbox,
@@ -254,7 +247,7 @@ export async function createDaemonLifecycle(
       }
     }
     // The native CLI Unix domain socket endpoint is POSIX-only; Windows Desktop uses loopback HTTP and MessagePort.
-    if (!deps.streamsSupervisor && typeof process.getuid === "function")
+    if (typeof process.getuid === "function")
       stopProtocolSocket = await startProtocolSocket(
         deps.stateDirectory,
         deps.protocol,

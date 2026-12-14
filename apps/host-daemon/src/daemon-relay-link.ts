@@ -9,8 +9,6 @@ import type { HostDaemonDiagnostics } from "@sigo/environment/contract";
 import { runRelayConnector } from "@sigo/environment/server";
 import type { Carrier } from "@sigo/secure-channel";
 
-import type { RelaySupervisor } from "./relay-supervisor.ts";
-
 export interface DaemonRelayLinkOptions {
   readonly stateDirectory: string;
   readonly environmentId: string;
@@ -21,7 +19,6 @@ export interface DaemonRelayLinkOptions {
   readonly serviceDiscovery: ServiceDiscovery;
   readonly serviceOrigin: () => URL | undefined;
   acceptChannel: (carrier: Carrier, signal: AbortSignal) => Promise<void>;
-  readonly relaySupervisor: () => Pick<RelaySupervisor, "refresh" | "connectionStatus"> | undefined;
   readonly coreDiagnostics: () => Promise<HostDaemonDiagnostics["core"]>;
   readonly onReady: (sendFrame: (frame: string) => void) => void;
   readonly preview: (request: PreviewProxyRequest) => Promise<PreviewProxyResponse>;
@@ -47,27 +44,20 @@ export function createDaemonRelayLink(deps: DaemonRelayLinkOptions): DaemonRelay
   let relayConnected: AbortSignal | undefined;
   let relaySend: ((frame: string) => void) | undefined;
   async function readDiagnostics(): Promise<HostDaemonDiagnostics> {
-    const relayStatus = deps.relaySupervisor()?.connectionStatus();
-    const [core, connection] = await Promise.all([deps.coreDiagnostics(), relayStatus]);
+    const core = await deps.coreDiagnostics();
     return {
       core,
       relay:
-        connection ??
-        (relayConnected && !relayConnected.aborted
+        relayConnected && !relayConnected.aborted
           ? "connected"
           : relay
             ? "disconnected"
-            : "unconfigured"),
+            : "unconfigured",
     };
   }
 
   /** (Re)connect Relay based on the current account link: once at startup and once after linking; stays local-only if no Service is linked. */
   function refreshRelay() {
-    const relaySupervisor = deps.relaySupervisor();
-    if (relaySupervisor) {
-      relaySupervisor.refresh();
-      return;
-    }
     relay?.abort();
     relay = undefined;
     if (shutdown.signal.aborted) return;

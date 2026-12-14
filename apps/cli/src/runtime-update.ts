@@ -1,24 +1,12 @@
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import {
-  chmod,
-  lstat,
-  mkdir,
-  mkdtemp,
-  open,
-  readlink,
-  rename,
-  rm,
-  symlink,
-  unlink,
-} from "node:fs/promises";
+import { chmod, lstat, mkdir, open, rename, symlink, unlink } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { setTimeout as delay } from "node:timers/promises";
 
 import { missing } from "./daemon-registration.ts";
 import { CliFailure } from "./output.ts";
-import { activateWithFullRestart } from "./runtime-cutover.ts";
+import { activateWithFullRestart, swapSymlink } from "./runtime-cutover.ts";
 import {
   compareRuntimeVersions,
   runtimeArtifactPath,
@@ -27,7 +15,17 @@ import {
   type RuntimeArtifact,
 } from "./runtime-manifest.ts";
 import type { MigrationRehearsalResult } from "./runtime-migration-rehearsal.ts";
-import { currentRuntime, runtimeStore } from "./runtime-store.ts";
+import { readSymlinkTarget, withRuntimeStore } from "./runtime-store-lock.ts";
+import { currentRuntime } from "./runtime-store.ts";
+
+export { withRuntimeStore };
+
+export interface RuntimeCutoverHandoff {
+  readonly version: string;
+  readonly target: string;
+  readonly previous: string | undefined;
+  readonly candidateExecutable: string;
+}
 
 export interface RuntimeUpdateOptions {
   readonly home: string;
@@ -39,6 +37,11 @@ export interface RuntimeUpdateOptions {
   readonly rehearse?: (candidateExecutable: string) => Promise<MigrationRehearsalResult>;
   /** Full Host daemon restart cutover with automatic rollback on candidate failure. */
   readonly restartAndConfirm?: (version: string) => Promise<void>;
+  /**
+   * Detached cutover handoff invoked after staging, signature verification, and copy-based
+   * rehearsal succeed and `update.lock` is released (used by remote daemon-initiated updates).
+   */
+  readonly handoffCutover?: (handoff: RuntimeCutoverHandoff) => Promise<void> | void;
   readonly bundledExecutable?: string;
   readonly minimumVersion?: string;
 }
@@ -70,23 +73,6 @@ async function readManifest(origin: URL, key: string) {
   const parts: Uint8Array[] = [];
   for await (const chunk of readDownload(response, 10_000)) parts.push(chunk);
   return verifyRuntimeManifest(JSON.parse(Buffer.concat(parts).toString("utf8")), key);
-}
-
-async function privateDirectory(path: string) {
-  await mkdir(path, { mode: 0o700 }).catch((error: unknown) => {
-    if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
-  });
-  const info = await lstat(path);
-  if (!info.isDirectory() || info.uid !== process.getuid?.() || (info.mode & 0o022) !== 0)
-    throw new Error("The Sigo runtime directory must be private to this user.");
-}
-
-async function pointer(path: string): Promise<string | undefined> {
-  try {
-    return await readlink(path);
-  } catch (error) {
-    if (!missing(error)) throw error;
-  }
 }
 
 async function checkArtifact(path: string, artifact: RuntimeArtifact, bundled = false) {
@@ -189,58 +175,6 @@ async function stageArtifact(
   await rename(staging, target);
 }
 
-async function swapPointer(scratch: string, target: string, current: string) {
-  const swap = join(scratch, "current");
-  await symlink(target, swap);
-  await rename(swap, current);
-}
-
-async function claimStore(lock: DatabaseSync) {
-  const deadline = Date.now() + 30_000;
-  for (;;) {
-    try {
-      lock.exec("BEGIN IMMEDIATE");
-      return;
-    } catch (error) {
-      if (
-        !(error instanceof Error) ||
-        !("errcode" in error) ||
-        typeof error.errcode !== "number" ||
-        ![5, 6].includes(error.errcode & 0xff)
-      )
-        throw error;
-      if (Date.now() >= deadline)
-        throw new Error("Another Sigo runtime update is still running.", { cause: error });
-      await delay(100);
-    }
-  }
-}
-
-async function withRuntimeStore<T>(
-  home: string,
-  run: (root: string, versions: string, scratch: string) => Promise<T>,
-): Promise<T> {
-  const root = runtimeStore(home);
-  const versions = join(root, "versions");
-  for (const path of [dirname(root), root, versions]) await privateDirectory(path);
-  using lock = new DatabaseSync(join(root, "update.lock"));
-  lock.exec("PRAGMA busy_timeout = 0");
-  await claimStore(lock);
-  const pending = join(root, "pending");
-  const abandoned = await pointer(pending);
-  if (abandoned !== undefined) {
-    await unlink(pending);
-    if (/^\.update-[A-Za-z0-9]+$/.test(abandoned))
-      await rm(join(root, abandoned), { recursive: true, force: true });
-  }
-  const scratch = await mkdtemp(join(root, ".update-"));
-  try {
-    return await run(root, versions, scratch);
-  } finally {
-    await rm(scratch, { recursive: true, force: true });
-  }
-}
-
 /** The Host daemon exited or restarted before it could confirm a candidate release. */
 export class RuntimeConfirmationUnavailable extends Error {
   constructor() {
@@ -258,7 +192,7 @@ async function confirmCandidate(
   owner.exec("BEGIN IMMEDIATE");
   await symlink(join(root, target), join(scratch, "candidate"));
   const pending = join(root, "pending");
-  await swapPointer(scratch, basename(scratch), pending);
+  await swapSymlink(scratch, basename(scratch), pending);
   let confirmed = true;
   try {
     await confirm(basename(target));
@@ -269,7 +203,7 @@ async function confirmCandidate(
   } finally {
     await unlink(pending);
   }
-  await swapPointer(scratch, target, join(root, "current"));
+  await swapSymlink(scratch, target, join(root, "current"));
   return confirmed;
 }
 
@@ -293,13 +227,13 @@ async function activate(
     });
   }
   if (options.confirm) return confirmCandidate(root, scratch, target, options.confirm);
-  await swapPointer(scratch, target, join(root, "current"));
+  await swapSymlink(scratch, target, join(root, "current"));
   return false;
 }
 
 /** Read the selected version, or undefined when the store has no usable selection to preserve. */
 async function installedVersion(home: string, current: string): Promise<string | undefined> {
-  if ((await pointer(current)) === undefined) return undefined;
+  if ((await readSymlinkTarget(current)) === undefined) return undefined;
   try {
     const parsed = runtimeVersionSchema.safeParse(basename(dirname(await currentRuntime(home))));
     return parsed.success ? parsed.data : undefined;
@@ -321,7 +255,7 @@ export interface RuntimeInstallResult {
 export async function installRuntimeRelease(
   options: RuntimeUpdateOptions,
 ): Promise<RuntimeInstallResult> {
-  const { home, key, origin, confirm, rehearse, restartAndConfirm } = options;
+  const { home, key, origin, confirm, rehearse, restartAndConfirm, handoffCutover } = options;
   const release = await readManifest(origin, key);
   const artifact = release.artifacts.find(
     ({ platform, arch }) => platform === process.platform && arch === process.arch,
@@ -330,9 +264,10 @@ export async function installRuntimeRelease(
   if (options.minimumVersion && compareRuntimeVersions(release.version, options.minimumVersion) < 0)
     throw new Error("The signed release is older than this Sigo CLI.");
 
-  return withRuntimeStore(home, async (root, versions, scratch) => {
+  let pendingHandoff: RuntimeCutoverHandoff | undefined;
+  const result = await withRuntimeStore(home, async (root, versions, scratch) => {
     const current = join(root, "current");
-    const previous = await pointer(current);
+    const previous = await readSymlinkTarget(current);
     if (previous !== undefined) {
       const selected = await currentRuntime(home);
       const version = runtimeVersionSchema.safeParse(basename(dirname(selected)));
@@ -342,9 +277,22 @@ export async function installRuntimeRelease(
     const target = join("versions", release.version);
     const changed = previous !== target;
     await stageArtifact(versions, scratch, release, artifact, options);
-    const rehearsal = changed
-      ? await rehearse?.(join(versions, release.version, "sigo"))
-      : undefined;
+    const candidateExecutable = join(versions, release.version, "sigo");
+    const rehearsal = changed ? await rehearse?.(candidateExecutable) : undefined;
+    if (handoffCutover) {
+      pendingHandoff = {
+        version: release.version,
+        target,
+        previous,
+        candidateExecutable,
+      };
+      return {
+        version: release.version,
+        changed,
+        active: true,
+        ...(rehearsal !== undefined && { migrationDurationMs: rehearsal.durationMs }),
+      };
+    }
     if (changed) {
       const active = await activate(root, scratch, target, previous, {
         confirm,
@@ -365,6 +313,10 @@ export async function installRuntimeRelease(
       active: restartAndConfirm !== undefined || confirm !== undefined,
     };
   });
+  if (pendingHandoff && handoffCutover) {
+    await handoffCutover(pendingHandoff);
+  }
+  return result;
 }
 
 async function describeExecutable(executable: string): Promise<RuntimeArtifact> {
@@ -404,7 +356,7 @@ export async function installBundledRuntime(
   const artifact = await describeExecutable(executable);
   return withRuntimeStore(home, async (root, versions, scratch) => {
     const current = join(root, "current");
-    const previous = await pointer(current);
+    const previous = await readSymlinkTarget(current);
     const installed = await installedVersion(home, current);
     if (installed && compareRuntimeVersions(installed, version) >= 0)
       return { version: installed, changed: false, active: false };

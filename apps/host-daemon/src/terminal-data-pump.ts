@@ -36,6 +36,7 @@ import { historyFor, pendingWatch, type Mount, type MountRecord } from "./termin
 import { OutputBudget } from "./terminal-output-budget.ts";
 import { TerminalOutputScheduler } from "./terminal-output-scheduler.ts";
 import type { TerminalReplay } from "./terminal-replay.ts";
+import type { BinarySendMode } from "./websocket-server.ts";
 import type { WorkbenchAccess } from "./workbench.ts";
 
 // Terminal data channel (SIGO-284, ADR-0028): one channel carries multiple terminals, forwarding raw bytes
@@ -93,7 +94,7 @@ export class DataChannel implements OpenChannel {
     this.#transport = transport;
     this.#release = release;
     this.#outputScheduler = new TerminalOutputScheduler({
-      send: (bytes, background) => this.#sendRaw(bytes, background),
+      send: (bytes, background) => this.#sendRaw(bytes, background ? "background" : "urgent"),
       drained: () => this.#transport.drained(),
       highWaterBytes: HIGH_WATER_BYTES,
       bulkHighWaterBytes: BULK_HIGH_WATER_BYTES,
@@ -193,7 +194,7 @@ export class DataChannel implements OpenChannel {
     this.#lifetime.abort();
     this.#release();
     if (reason) {
-      this.#transport.send(encodeTerminalRecord({ kind: "end", reason }), false, true);
+      this.#transport.send(encodeTerminalRecord({ kind: "end", reason }), "barrier");
       this.#transport.close(reason);
     }
   }
@@ -206,17 +207,20 @@ export class DataChannel implements OpenChannel {
   }
 
   /** Send encoded record bytes and return pending byte count; end channel if backlog exceeds limit. */
-  #sendRaw(bytes: Uint8Array, background = false, barrier = false): number {
+  #sendRaw(bytes: Uint8Array, mode: BinarySendMode = "urgent"): number {
     if (this.#ended) return 0;
-    const pending = this.#transport.send(bytes, background, barrier);
+    const pending = this.#transport.send(bytes, mode);
     if (pending > MAX_BACKLOG_BYTES) this.end("backlog");
     return pending;
   }
 
   /** Send a downstream control record (bypasses output micro-batching) and return pending byte count; end channel on excessive backlog. */
   #send(record: DownstreamRecord): number {
-    const barrier = record.kind === "size" || record.kind === "unmounted" || record.kind === "end";
-    const pending = this.#sendRaw(encodeTerminalRecord(record), false, barrier);
+    const mode: BinarySendMode =
+      record.kind === "size" || record.kind === "unmounted" || record.kind === "end"
+        ? "barrier"
+        : "urgent";
+    const pending = this.#sendRaw(encodeTerminalRecord(record), mode);
     this.#outputScheduler.notePending(pending);
     return pending;
   }

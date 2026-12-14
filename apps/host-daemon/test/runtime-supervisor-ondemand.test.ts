@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
+import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -7,10 +8,18 @@ import { BOT_MIGRATIONS, createBotFileStore, createBotStore } from "@sigo/bots/s
 import { ROUTINE_MIGRATIONS, createRoutineStore, createRoutineVault } from "@sigo/routines/server";
 import { openNodeSqliteStore, runNamespaceMigrations } from "@sigo/sqlite-store";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { z } from "zod";
 
 import { botsSqlitePath } from "../src/bot-state.ts";
 import { readJson, reject, send } from "../src/http-io.ts";
 import { createRuntimeSupervisor } from "../src/runtime-supervisor.ts";
+import {
+  runtimeActivateInputSchema,
+  runtimeDrainInputSchema,
+  runtimeQuotaInputSchema,
+  runtimeRelayFrameSchema,
+} from "../src/runtime-worker-contract.ts";
+import { handleRuntimeDrainRequest } from "../src/runtime-worker-drain.ts";
 import type { WorkerProcess, WorkerStartOptions } from "../src/worker-process.ts";
 import { listenPrivateWorkerSocket, WORKER_PROTOCOL } from "../src/worker-transport.ts";
 
@@ -104,7 +113,7 @@ function createWorkerHarness(options?: {
     const server = await listenPrivateWorkerSocket(socketPath, (req, res) => {
       void (async () => {
         if (req.url === "/drain") {
-          const body = (await readJson(req)) as { timeoutMs: number };
+          const body = runtimeDrainInputSchema.parse(await readJson(req));
           record.drainRequests.push(body.timeoutMs);
           record.accepting = false;
           return send(
@@ -142,15 +151,12 @@ function createWorkerHarness(options?: {
           return send(res, 200, {});
         }
         if (req.url === "/relay-frame") {
-          const body = (await readJson(req)) as { frame: string };
+          const body = runtimeRelayFrameSchema.parse(await readJson(req));
           record.relayFrames.push(body.frame);
           return send(res, 200, {});
         }
         if (req.url === "/quota") {
-          const body = (await readJson(req)) as {
-            subscriptionKey: string;
-            resetsAt: number | null;
-          };
+          const body = runtimeQuotaInputSchema.parse(await readJson(req));
           record.quotaReports.push(body);
           record.exhausted = [
             {
@@ -181,7 +187,7 @@ function createWorkerHarness(options?: {
       signal: lifetime.signal,
       health: { protocol: WORKER_PROTOCOL, role: "runtime", storage: "v1" },
       async activate(body) {
-        const parsed = (body ?? {}) as { resetConditionBaselines?: boolean };
+        const parsed = runtimeActivateInputSchema.parse(body ?? {});
         record.activations.push(parsed);
         record.accepting = true;
         options?.onActivated?.(record);
@@ -205,59 +211,6 @@ function createWorkerHarness(options?: {
   };
 
   return { workers, spawnWorker };
-}
-
-function createNoopPeers() {
-  let streamsPromoted = 0;
-  let accessPublished = 0;
-  let relayPublished = 0;
-  return {
-    get counts() {
-      return { streamsPromoted, accessPublished, relayPublished };
-    },
-    streams: {
-      appVersion: "0.1.10",
-      async start() {},
-      async prepare() {
-        return {
-          promote() {
-            streamsPromoted += 1;
-          },
-          async dispose() {},
-        };
-      },
-      forward: () => false,
-      dropRemote() {},
-      async stop() {},
-    },
-    access: {
-      async prepareUpgrade() {
-        return {
-          async activate() {},
-          assertReady() {},
-          publish() {
-            accessPublished += 1;
-          },
-          async rollback() {},
-          async retire() {},
-        };
-      },
-    },
-    relay: {
-      async start() {},
-      async prepare() {
-        return {
-          async commit() {},
-          assertReady() {},
-          publish() {
-            relayPublished += 1;
-          },
-          async rollback() {},
-          async retire() {},
-        };
-      },
-    },
-  };
 }
 
 function seedState(
@@ -324,8 +277,6 @@ describe("RuntimeSupervisor on-demand wake and idle exit", () => {
         worker.nextWakeAt = futureWake;
       },
     });
-    const peers = createNoopPeers();
-
     const supervisor = createRuntimeSupervisor(
       {
         executable: "/bin/sigo-v1",
@@ -334,9 +285,6 @@ describe("RuntimeSupervisor on-demand wake and idle exit", () => {
       },
       { stateDirectory, environmentId: "env-1" },
       (msg) => logs.push(msg),
-      peers.streams,
-      peers.access,
-      peers.relay,
     );
 
     try {
@@ -383,7 +331,7 @@ describe("RuntimeSupervisor on-demand wake and idle exit", () => {
     }
   });
 
-  test("wakes on scheduled timer, restarts after crash only when work is pending, and upgrades while idle", async () => {
+  test("wakes on scheduled timer and restarts after crash only when work is pending", async () => {
     const stateDirectory = join(root, "state-2");
     const dueSoon = Date.now() + 120;
     seedState(stateDirectory, ({ routineStore, now }) => {
@@ -415,21 +363,15 @@ describe("RuntimeSupervisor on-demand wake and idle exit", () => {
         worker.nextWakeAt = Date.now() + 60_000;
       },
     });
-    const peers = createNoopPeers();
-    let selected = "/bin/sigo-v1";
 
     const supervisor = createRuntimeSupervisor(
       {
         executable: "/bin/sigo-v1",
-        currentExecutable: async () => selected,
         idleTimeoutMs: 80,
         spawnWorker: harness.spawnWorker,
       },
       { stateDirectory, environmentId: "env-1" },
       (msg) => logs.push(msg),
-      peers.streams,
-      peers.access,
-      peers.relay,
     );
 
     try {
@@ -443,29 +385,20 @@ describe("RuntimeSupervisor on-demand wake and idle exit", () => {
         .poll(() => logs.filter((l) => l.includes("Runtime worker idle; stopped")).length)
         .toBe(1);
 
-      // 2. Upgrade while Runtime is idle/stopped upgrades resident workers and records new executable without leaving Runtime running.
-      selected = "/bin/sigo-v2";
-      await supervisor.upgrade();
-      expect(peers.counts).toEqual({ streamsPromoted: 1, accessPublished: 1, relayPublished: 1 });
-      // Candidate was probed for health (index 1) and immediately stopped, NOT activated.
-      expect(harness.workers[1]?.executable).toBe("/bin/sigo-v2");
-      expect(harness.workers[1]?.activations).toHaveLength(0);
-      expect(harness.workers[1]?.signal.aborted).toBe(true);
-
-      // Next demand spawns Runtime from the promoted v2 executable!
+      // 2. Next demand spawns Runtime cleanly.
       await supervisor.publishSnapshots();
-      const v2Active = harness.workers[2]!;
-      expect(v2Active.executable).toBe("/bin/sigo-v2");
-      expect(v2Active.activations).toHaveLength(1);
+      const active = harness.workers[1]!;
+      expect(active.executable).toBe("/bin/sigo-v1");
+      expect(active.activations).toHaveLength(1);
 
       // 3. Crash while idle does NOT auto-restart; next request restarts cleanly.
-      v2Active.crash("SIGKILL");
+      active.crash("SIGKILL");
       await new Promise((r) => setTimeout(r, 350));
-      expect(harness.workers).toHaveLength(3);
+      expect(harness.workers).toHaveLength(2);
 
       // 4. Crash while a Bot turn is running in SQLite DOES auto-restart for recovery!
       await supervisor.publishSnapshots();
-      const v2Running = harness.workers[3]!;
+      const running = harness.workers[2]!;
       const sqlite = openNodeSqliteStore(botsSqlitePath(stateDirectory));
       sqlite.run(
         `INSERT INTO bot_turns (id, bot_id, operation_id, kind, status, tainted, started_at)
@@ -473,8 +406,8 @@ describe("RuntimeSupervisor on-demand wake and idle exit", () => {
         Date.now(),
       );
       sqlite.close();
-      v2Running.crash("SIGKILL");
-      await expect.poll(() => harness.workers.length, { timeout: 2_000 }).toBe(5);
+      running.crash("SIGKILL");
+      await expect.poll(() => harness.workers.length, { timeout: 2_000 }).toBe(4);
     } finally {
       await supervisor.stop();
     }
@@ -484,7 +417,6 @@ describe("RuntimeSupervisor on-demand wake and idle exit", () => {
     const stateDirectory = join(root, "state-3");
     const logs: string[] = [];
     const harness = createWorkerHarness();
-    const peers = createNoopPeers();
 
     const supervisor = createRuntimeSupervisor(
       {
@@ -494,9 +426,6 @@ describe("RuntimeSupervisor on-demand wake and idle exit", () => {
       },
       { stateDirectory, environmentId: "env-1" },
       (msg) => logs.push(msg),
-      peers.streams,
-      peers.access,
-      peers.relay,
     );
 
     try {
@@ -578,7 +507,6 @@ describe("RuntimeSupervisor on-demand wake and idle exit", () => {
   test("reportQuota wakes an idle Runtime on demand and delivers the quota payload", async () => {
     const stateDirectory = join(root, "state-4");
     const harness = createWorkerHarness();
-    const peers = createNoopPeers();
 
     const supervisor = createRuntimeSupervisor(
       {
@@ -588,9 +516,6 @@ describe("RuntimeSupervisor on-demand wake and idle exit", () => {
       },
       { stateDirectory, environmentId: "env-1" },
       () => undefined,
-      peers.streams,
-      peers.access,
-      peers.relay,
     );
 
     try {
@@ -614,7 +539,6 @@ describe("RuntimeSupervisor on-demand wake and idle exit", () => {
     const stateDirectory = join(root, "state-drain");
     const logs: string[] = [];
     const harness = createWorkerHarness();
-    const peers = createNoopPeers();
 
     const supervisor = createRuntimeSupervisor(
       {
@@ -624,9 +548,6 @@ describe("RuntimeSupervisor on-demand wake and idle exit", () => {
       },
       { stateDirectory, environmentId: "env-1" },
       (msg) => logs.push(msg),
-      peers.streams,
-      peers.access,
-      peers.relay,
     );
 
     try {
@@ -660,6 +581,80 @@ describe("RuntimeSupervisor on-demand wake and idle exit", () => {
       expect(active.signal.aborted).toBe(true);
     } finally {
       await supervisor.stop();
+    }
+  });
+
+  test("handleRuntimeDrainRequest rejects malformed or schema-invalid payloads with 400 and allows empty body", async () => {
+    const socketPath = join(root, "drain-handler.sock");
+    let stopAcceptingCalls = 0;
+    let lifecycle = Promise.resolve();
+    const server = await listenPrivateWorkerSocket(socketPath, (req, res) => {
+      lifecycle = handleRuntimeDrainRequest(req, res, lifecycle, {
+        runtime: undefined,
+        pending: new Set(),
+        stopAccepting: () => {
+          stopAcceptingCalls += 1;
+        },
+        stopScheduler: () => {},
+        waitForLoops: async () => {},
+      });
+    });
+
+    const postDrain = (body: string) =>
+      new Promise<{ status: number; body: unknown }>((resolve, rejectRequest) => {
+        const req = httpRequest(
+          {
+            socketPath,
+            path: "/drain",
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "Content-Length": Buffer.byteLength(body),
+            },
+          },
+          (res) => {
+            const chunks: Buffer[] = [];
+            res.on("data", (chunk: Buffer) => chunks.push(chunk));
+            res.on("end", () => {
+              resolve({
+                status: res.statusCode ?? 0,
+                body: JSON.parse(Buffer.concat(chunks).toString("utf8")),
+              });
+            });
+          },
+        );
+        req.once("error", rejectRequest);
+        req.end(body);
+      });
+
+    try {
+      const errorSchema = z.object({ error: z.string() });
+      const malformed = await postDrain("{not-json");
+      expect(malformed.status).toBe(400);
+      expect(errorSchema.parse(malformed.body)).toEqual({ error: "invalid_request" });
+
+      const negativeTimeout = await postDrain(JSON.stringify({ timeoutMs: -1 }));
+      expect(negativeTimeout.status).toBe(400);
+      expect(errorSchema.parse(negativeTimeout.body)).toEqual({ error: "invalid_request" });
+
+      const missingField = await postDrain(JSON.stringify({}));
+      expect(missingField.status).toBe(400);
+      expect(errorSchema.parse(missingField.body)).toEqual({ error: "invalid_request" });
+      expect(stopAcceptingCalls).toBe(0);
+
+      // Empty body defaults to DEFAULT_UPGRADE_DRAIN_MS and drains cleanly.
+      const emptyBody = await postDrain("");
+      expect(emptyBody.status).toBe(200);
+      expect(emptyBody.body).toEqual({
+        drained: true,
+        timedOut: false,
+        interruptedTurns: 0,
+        uncertainActionCount: 0,
+      });
+      expect(stopAcceptingCalls).toBe(1);
+    } finally {
+      server.close();
+      server.closeAllConnections();
     }
   });
 });

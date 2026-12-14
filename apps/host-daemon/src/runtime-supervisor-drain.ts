@@ -1,9 +1,12 @@
 import type { RuntimeSupervisorState } from "./runtime-supervisor-state.ts";
-import { runtimeDrainReplySchema, type RuntimeDrainResult } from "./runtime-worker-contract.ts";
+import {
+  DEFAULT_UPGRADE_DRAIN_MS,
+  runtimeDrainReplySchema,
+  type RuntimeDrainResult,
+} from "./runtime-worker-contract.ts";
 import { requestWorkerJson } from "./worker-transport.ts";
 
-/** Default bounded drain window before a planned Host daemon upgrade restart (ADR-0067). */
-export const DEFAULT_UPGRADE_DRAIN_MS = 5_000;
+export { DEFAULT_UPGRADE_DRAIN_MS };
 
 const IDLE_DRAIN_RESULT: RuntimeDrainResult = {
   drained: true,

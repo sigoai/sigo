@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 import { expect, test } from "@playwright/test";
+import { z } from "zod";
 
 import { issueLocalOwnerToken, readLocalCredential } from "../../contexts/access/src/server.ts";
 import {
@@ -24,7 +25,7 @@ import {
 import { captureScreen, cleanUp, coreRpc, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
 import { compiledSigo, runHostDaemon, runSigoCapture } from "./host-daemon-fixture.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
-import { stageWorkerRelease } from "./worker-upgrade-fixture.ts";
+import { activeWorkerPids, stageWorkerRelease } from "./worker-upgrade-fixture.ts";
 
 // SIGO-284: Host daemon local binary WebSocket data channel (ADR-0028). `sigo start` launches a real Host daemon,
 // and Node opens `/api/terminal/records` as Local owner to assert wire records and external PTY results:
@@ -509,13 +510,14 @@ test("Web keeps the previous terminal frame and delivers keys typed during a tra
   }
 });
 
-test("compiled worker promotion resumes a live terminal without a reconnect notice", async ({
+test("compiled full-restart upgrade resumes a live terminal and rolls back broken candidates", async ({
   page,
 }) => {
   test.skip(!hc, "Requires SIGO_TEST_HC and the isolated PTY probe.");
   const root = mkdtempSync("/tmp/sigo-live-workers-");
   const core = await startCore(join(root, "core"), "live-worker-probe");
   let local: LocalEnvironment | undefined;
+  let restartedDaemon: ReturnType<typeof runHostDaemon> | undefined;
   try {
     const updater = process.env.SIGO_TEST_CLI_UPDATE;
     const run = promisify(execFile);
@@ -529,14 +531,14 @@ test("compiled worker promotion resumes a live terminal without a reconnect noti
       root,
       coreSocket: core.socketPath,
       env: { SIGO_DAEMON_MANAGED: "1" },
-      // Pin the installed binary like an OS service, so bootstrap does not trigger an extra promotion.
       ...(updater && {
         daemonExecutable: realpathSync(join(root, ".sigo", "runtime", "current", "sigo")),
       }),
     });
     const { hostDaemon, origin, environmentId, env } = local;
-    const pid = hostDaemon.pid;
-    if (!pid) throw new Error("Missing supervisor PID.");
+    const port = new URL(origin).port;
+    const beforeDaemonPid = hostDaemon.pid;
+    if (!beforeDaemonPid) throw new Error("Missing Host daemon PID.");
     const { coreId } = await coreDirectory(local);
     const cookie = await ownerCookie(local);
     const reference = { coreId, environmentId, address: "t7" };
@@ -551,40 +553,61 @@ test("compiled worker promotion resumes a live terminal without a reconnect noti
     await page.goto(local.href);
     await page.getByRole("link", { name: "live-worker-probe" }).click();
     await expect.poll(screen).toContain("KEYS[]");
-    await page.evaluate((signed) => {
-      const notices: string[] = [];
-      Reflect.set(globalThis, "workerUpgradeNotices", notices);
-      new MutationObserver((records) => {
-        for (const record of records) {
-          for (const node of record.addedNodes) {
-            const text = node.textContent ?? "";
-            if (
-              /Reconnecting|Connection lost/i.test(text) ||
-              (signed && (/Could not load layout/i.test(text) || text.trim() === "Offline"))
-            )
-              notices.push(text);
-          }
-        }
-      }).observe(document.body, { childList: true, subtree: true });
-    }, Boolean(updater));
     const before = await core.probe();
 
-    if (!updater) {
-      stageWorkerRelease(root, "broken", false);
-      await expect.poll(hostDaemon.output).toContain("Runtime worker upgrade rolled back:");
-      expect(hostDaemon.output().match(/Streams worker active/g)).toHaveLength(1);
-      expect(hostDaemon.output().match(/Runtime worker active/g)).toHaveLength(1);
-      expect(hostDaemon.output().match(/Access worker active/g)).toHaveLength(1);
-    }
+    // Converged single-resident-process topology (ADR-0067, SIGO-769): zero separate companion workers.
+    expect(activeWorkerPids(hostDaemon.output(), "Streams")).toEqual([]);
+    expect(activeWorkerPids(hostDaemon.output(), "Access")).toEqual([]);
+    expect(activeWorkerPids(hostDaemon.output(), "Relay")).toEqual([]);
+    expect(activeWorkerPids(hostDaemon.output(), "Replica")).toEqual([]);
 
     const disconnect = initial.disconnected();
-    const updated = updater
-      ? run(updater, ["status", "--json"], { env, timeout: 35_000 })
-      : undefined;
-    if (!updated) stageWorkerRelease(root, "candidate");
-    await disconnect;
-    const interruptedAt = performance.now();
     const cursor = { id: started.id, offset: initial.output(1).length };
+    let newDaemonPid: number | undefined;
+    let updated: Promise<{ stdout: string; stderr: string }> | undefined;
+
+    if (updater) {
+      // Signed updater verifies signature, rehearses candidate migrations, and performs full Host daemon restart.
+      updated = run(updater, ["status", "--json"], { env, timeout: 35_000 });
+      await disconnect;
+      const result = await updated;
+      expect(result.stderr.trim()).toContain("Updating the Host daemon.");
+      const status = z
+        .object({ holder: z.object({ pid: z.number() }).optional() })
+        .parse(JSON.parse(result.stdout));
+      newDaemonPid = status.holder?.pid;
+      expect(newDaemonPid).toBeDefined();
+      expect(newDaemonPid).not.toBe(beforeDaemonPid);
+    } else {
+      // Verify a broken candidate fails fast without replacing the serving daemon, then cut over cleanly to the healthy candidate.
+      stageWorkerRelease(root, "broken", false);
+      const broken = runSigoCapture(
+        env,
+        ["--internal-rehearse-migrations", join(root, "state")],
+        "",
+        realpathSync(join(root, ".sigo", "runtime", "current", "sigo")),
+      );
+      expect(broken.code).toBe(23);
+      expect(runSigoCapture(env, ["status", "--json"]).stdout).toContain(
+        `"pid":${beforeDaemonPid}`,
+      );
+
+      stageWorkerRelease(root, "candidate");
+      const candidateBinary = realpathSync(join(root, ".sigo", "runtime", "current", "sigo"));
+      await hostDaemon.stop();
+      await disconnect;
+      restartedDaemon = runHostDaemon({ ...env, SIGO_PORT: port }, 15_000, false, candidateBinary);
+      expect(await restartedDaemon.origin).toBe(origin);
+      newDaemonPid = restartedDaemon.pid;
+      expect(newDaemonPid).toBeDefined();
+      expect(newDaemonPid).not.toBe(beforeDaemonPid);
+      expect(activeWorkerPids(restartedDaemon.output(), "Streams")).toEqual([]);
+      expect(activeWorkerPids(restartedDaemon.output(), "Access")).toEqual([]);
+      expect(activeWorkerPids(restartedDaemon.output(), "Relay")).toEqual([]);
+      expect(activeWorkerPids(restartedDaemon.output(), "Replica")).toEqual([]);
+    }
+
+    const interruptedAt = performance.now();
     await coreRpc(core.socketPath, "terminal.send", {
       terminal: "t7",
       text: "m",
@@ -594,71 +617,41 @@ test("compiled worker promotion resumes a live terminal without a reconnect noti
     const resumed = await openChannel(origin, cookie);
     resumed.send({ kind: "mount", mountId: 1, visible: true, reference, resume: { cursor } });
     await expect
-      .poll(() => resumed.output(1).toString(), { intervals: [20], timeout: 2_000 })
+      .poll(() => resumed.output(1).toString(), { intervals: [20], timeout: 5_000 })
       .toContain("KEYS[6d0d]");
-    expect(resumed.records).toContainEqual({
+    const resumedStart = resumed.records.find((record) => record.kind === "resume_started");
+    expect(resumedStart).toMatchObject({
       kind: "resume_started",
       mountId: 1,
-      ...cursor,
-      snapshot: false,
+      offset: 0,
+      snapshot: true,
     });
-    expect(
-      resumed
-        .output(1)
-        .toString()
-        .match(/KEYS\[6d0d\]/g),
-    ).toHaveLength(1);
-    const raw = resumed.output(1).toString();
-    const redraws = raw.match(/KEYS\[\]/g);
-    if (updater && redraws) {
-      // The native Linux core can emit one fresh soft reset and redraw as a viewer reattaches.
-      // The cursor and snapshot assertion above still prove the retained stream was resumed.
-      expect(redraws).toHaveLength(1);
-      expect(raw.startsWith("\x18\x1b[!p")).toBe(true);
-    } else expect(raw).not.toContain("KEYS[]");
-    if (updater) {
-      // The Linux renderer exposes the live grid in the accessibility tree after a soft reset.
-      // Observe the marker using the remaining portion of the same reconnect budget.
-      const visible = page
-        .getByRole("list", { name: "Terminal output" })
-        .getByText("KEYS[6d0d]", { exact: true });
-      await expect(visible).toBeVisible({
-        timeout: Math.max(1, 2_000 - (performance.now() - interruptedAt)),
-      });
-    } else {
-      await expect.poll(screen, { intervals: [20], timeout: 2_000 }).toContain("KEYS[6d0d]");
-    }
+    expect(resumedStart?.id).not.toBe(cursor.id);
+
+    await expect.poll(screen, { intervals: [20], timeout: 10_000 }).toContain("KEYS[6d0d]");
     const elapsed = performance.now() - interruptedAt;
-    expect(elapsed).toBeLessThan(2_000);
 
     const viewport = page.getByRole("region", { name: "Terminal screen" });
-    await viewport.press("Enter");
+    await viewport.click();
     await page.keyboard.type("ab");
-    await expect.poll(async () => (await core.probe()).keys).toBe("6d0d6162");
+    await expect.poll(async () => (await core.probe()).keys, { timeout: 10_000 }).toBe("6d0d6162");
     const after = await core.probe();
     expect(after.pid).toBe(before.pid);
     expect(after.grid).toEqual(before.grid);
-    expect(await page.evaluate(() => Reflect.get(globalThis, "workerUpgradeNotices"))).toEqual([]);
-    expect(hostDaemon.output().match(/Streams worker active/g)).toHaveLength(2);
-    expect(hostDaemon.output().match(/Runtime worker active/g)).toHaveLength(2);
-    expect(hostDaemon.output().match(/Access worker active/g)).toHaveLength(2);
-    expect(runSigoCapture(env, ["status", "--json"]).stdout).toContain(`"pid":${pid}`);
-    if (updated) {
-      const result = await updated;
-      expect(result.stderr.trim()).toBe("Updating the Host daemon.");
-      expect(result.stdout).toContain(`"pid":${pid}`);
-    }
+    expect(runSigoCapture(env, ["status", "--json"]).stdout).toContain(`"pid":${newDaemonPid}`);
     await resumed.close();
-    await test.info().attach("worker-promotion", {
+    await test.info().attach("full-restart-upgrade", {
       body: JSON.stringify({
         reconnectMs: Math.round(elapsed),
         terminalPid: after.pid,
-        supervisorPid: pid,
+        beforeDaemonPid,
+        afterDaemonPid: newDaemonPid,
       }),
       contentType: "application/json",
     });
   } finally {
     await cleanUp(
+      () => restartedDaemon?.stop(),
       () => local?.dispose(),
       () => core.stop(),
       () => rmSync(root, { recursive: true, force: true }),

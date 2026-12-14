@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import {
+  chmod,
   lstat,
   mkdir,
   mkdtemp,
@@ -16,8 +17,13 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { expect, test } from "vitest";
+import { z } from "zod";
 
-import { rehearseStoreMigrationsOnCopy } from "../src/runtime-migration-rehearsal.ts";
+import {
+  createCandidateMigrationRunner,
+  MIGRATION_PROGRESS_PREFIX,
+  rehearseStoreMigrationsOnCopy,
+} from "../src/runtime-migration-rehearsal.ts";
 import { selectedRuntime } from "../src/runtime-store.ts";
 import { installRuntimeRelease } from "../src/runtime-update.ts";
 
@@ -163,9 +169,10 @@ test("rehearses store migrations on a copy with >2s progress reporting and rolls
     runCandidateMigration: async (copyDir) => {
       clockMs += 2_350;
       using copyReplica = new DatabaseSync(join(copyDir, "workspace-replica.sqlite"));
-      const pending = copyReplica
-        .prepare("SELECT count(*) AS count FROM outbox WHERE status = 'pending'")
-        .get() as { count: number };
+      const countSchema = z.object({ count: z.number() });
+      const pending = countSchema.parse(
+        copyReplica.prepare("SELECT count(*) AS count FROM outbox WHERE status = 'pending'").get(),
+      );
       expect(pending.count).toBe(1);
     },
   });
@@ -275,6 +282,172 @@ test("rehearses store migrations on a copy with >2s progress reporting and rolls
       .prepare("SELECT id, status FROM outbox WHERE id = 'mut-1'")
       .get();
     expect(pendingRow).toEqual({ id: "mut-1", status: "pending" });
+  } finally {
+    server.close();
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+test("candidate migration runner executes candidate binary on copy, streams >2s progress, and blocks cutover on bad signature or migration failure", async () => {
+  const home = await mkdtemp(join(tmpdir(), "sigo-candidate-rehearsal-"));
+  const stateDir = join(home, "state");
+  await mkdir(stateDir, { recursive: true, mode: 0o700 });
+
+  {
+    using botsDb = new DatabaseSync(join(stateDir, "bots.sqlite"));
+    botsDb.exec(
+      "PRAGMA journal_mode = WAL; CREATE TABLE marker (v INTEGER); INSERT INTO marker VALUES (1);",
+    );
+  }
+
+  // Build a real executable candidate script that migrates the copy, emits a >2s progress line, and exits 0 (or 1 when instructed).
+  const passingCandidate = join(home, "candidate-pass.mjs");
+  await writeFile(
+    passingCandidate,
+    `#!${process.execPath}
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+const [flag, copyDir] = process.argv.slice(2);
+if (flag !== "--internal-rehearse-migrations" || !copyDir) process.exit(2);
+const db = new DatabaseSync(join(copyDir, "bots.sqlite"));
+db.exec("INSERT INTO marker VALUES (2);");
+db.close();
+process.stderr.write(${JSON.stringify(MIGRATION_PROGRESS_PREFIX)} + "Migrating bots (1/1, 2.4s)...\\n");
+`,
+    { mode: 0o700 },
+  );
+  await chmod(passingCandidate, 0o700);
+
+  const failingCandidate = join(home, "candidate-fail.mjs");
+  await writeFile(
+    failingCandidate,
+    `#!${process.execPath}
+process.stderr.write("Migration v99 schema constraint failed\\n");
+process.exit(1);
+`,
+    { mode: 0o700 },
+  );
+  await chmod(failingCandidate, 0o700);
+
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  const key = publicKey.export({ format: "jwk" }).x;
+  assert(key);
+  const platform = process.platform === "darwin" ? "darwin" : "linux";
+  const arch = process.arch === "arm64" ? "arm64" : "x64";
+
+  let version = "1.0.0";
+  let artifact = await readFile(passingCandidate);
+  let corruptSignature = false;
+  const server = createServer((request, response) => {
+    if (request.url === "/cli/latest.json") {
+      const digest = createHash("sha256").update(artifact).digest("hex");
+      const payload = Buffer.from(
+        JSON.stringify({
+          version,
+          artifacts: [{ platform, arch, bytes: artifact.length, sha256: digest }],
+        }),
+      );
+      const signed = sign(null, payload, privateKey);
+      if (corruptSignature) signed.fill(0);
+      response.end(
+        JSON.stringify({
+          payload: payload.toString("base64url"),
+          signature: signed.toString("base64url"),
+        }),
+      );
+    } else if (request.url === `/cli/releases/${version}/sigo-${platform}-${arch}`) {
+      response.end(artifact);
+    } else {
+      response.writeHead(404).end();
+    }
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  assert(address && typeof address !== "string");
+
+  try {
+    // 1. Passing candidate executes migrations on copy, streams progress to caller, and does NOT mutate live state.
+    const progress: string[] = [];
+    const result = await rehearseStoreMigrationsOnCopy({
+      stateDirectory: stateDir,
+      onProgress: (message) => progress.push(message),
+      runCandidateMigration: createCandidateMigrationRunner(passingCandidate),
+    });
+    expect(result.checkedStores).toEqual(["bots.sqlite"]);
+    expect(progress).toContain("Migrating bots (1/1, 2.4s)...");
+    {
+      using liveBots = new DatabaseSync(join(stateDir, "bots.sqlite"));
+      const count = z
+        .object({ count: z.number() })
+        .parse(liveBots.prepare("SELECT count(*) AS count FROM marker").get()).count;
+      expect(count).toBe(1);
+    }
+
+    // 2. Remote handoffCutover MUST NOT be invoked when signature verification fails.
+    const handoffs: string[] = [];
+    corruptSignature = true;
+    await expect(
+      installRuntimeRelease({
+        home,
+        key,
+        origin: new URL(`http://127.0.0.1:${address.port}`),
+        verifyPlatform: async () => undefined,
+        rehearse: (candidateExecutable) =>
+          rehearseStoreMigrationsOnCopy({
+            stateDirectory: stateDir,
+            runCandidateMigration: createCandidateMigrationRunner(candidateExecutable),
+          }),
+        handoffCutover: (handoff) => {
+          handoffs.push(handoff.version);
+        },
+      }),
+    ).rejects.toThrow(/signature/);
+    expect(handoffs).toEqual([]);
+
+    // 3. Remote handoffCutover MUST NOT be invoked when candidate migration fails.
+    corruptSignature = false;
+    artifact = await readFile(failingCandidate);
+    await expect(
+      installRuntimeRelease({
+        home,
+        key,
+        origin: new URL(`http://127.0.0.1:${address.port}`),
+        verifyPlatform: async () => undefined,
+        rehearse: (candidateExecutable) =>
+          rehearseStoreMigrationsOnCopy({
+            stateDirectory: stateDir,
+            runCandidateMigration: createCandidateMigrationRunner(candidateExecutable),
+          }),
+        handoffCutover: (handoff) => {
+          handoffs.push(handoff.version);
+        },
+      }),
+    ).rejects.toThrow(/Migration v99 schema constraint failed/);
+    expect(handoffs).toEqual([]);
+
+    // 4. Valid signature + passing candidate rehearsal invokes handoffCutover cleanly.
+    version = "1.1.0";
+    artifact = await readFile(passingCandidate);
+    const stagedProgress: string[] = [];
+    const handedOff = await installRuntimeRelease({
+      home,
+      key,
+      origin: new URL(`http://127.0.0.1:${address.port}`),
+      verifyPlatform: async () => undefined,
+      rehearse: (candidateExecutable) =>
+        rehearseStoreMigrationsOnCopy({
+          stateDirectory: stateDir,
+          onProgress: (message) => stagedProgress.push(message),
+          runCandidateMigration: createCandidateMigrationRunner(candidateExecutable),
+        }),
+      handoffCutover: (handoff) => {
+        handoffs.push(`${handoff.version}:${handoff.target}`);
+      },
+    });
+    expect(handedOff.version).toBe("1.1.0");
+    expect(handedOff.changed).toBe(true);
+    expect(handoffs).toEqual([`1.1.0:${join("versions", "1.1.0")}`]);
+    expect(stagedProgress).toContain("Migrating bots (1/1, 2.4s)...");
   } finally {
     server.close();
     await rm(home, { recursive: true, force: true });

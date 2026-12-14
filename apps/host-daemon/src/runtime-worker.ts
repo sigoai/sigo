@@ -25,12 +25,12 @@ import {
   runtimeRelayFrameSchema,
   runtimeRequestSchema,
 } from "./runtime-worker-contract.ts";
+import { handleRuntimeDrainRequest } from "./runtime-worker-drain.ts";
 import {
-  handleRuntimeDrainRequest,
   isRuntimeWorkerBusy,
   nextRuntimeWakeAt,
   publishRuntimePush,
-} from "./runtime-worker-drain.ts";
+} from "./runtime-worker-state.ts";
 import {
   listenPrivateWorkerSocket,
   MAX_INTERNAL_BODY_BYTES,

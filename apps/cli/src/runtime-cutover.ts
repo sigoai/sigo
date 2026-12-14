@@ -2,10 +2,19 @@ import { spawn } from "node:child_process";
 import { rename, symlink } from "node:fs/promises";
 import { basename, join } from "node:path";
 
-async function swapCurrentLink(scratch: string, target: string, current: string): Promise<void> {
-  const swap = join(scratch, `current-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`);
+import { INTERNAL_CUTOVER_ARGUMENT } from "./internal-arguments.ts";
+
+export { INTERNAL_CUTOVER_ARGUMENT };
+
+/** Atomically replace `destination` symlink with `target` using a unique temporary link inside `scratch`. */
+export async function swapSymlink(
+  scratch: string,
+  target: string,
+  destination: string,
+): Promise<void> {
+  const swap = join(scratch, `link-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`);
   await symlink(target, swap);
-  await rename(swap, current);
+  await rename(swap, destination);
 }
 
 export interface FullRestartCutoverOptions {
@@ -26,13 +35,13 @@ export async function activateWithFullRestart(
 ): Promise<boolean> {
   const current = join(options.root, "current");
   const candidateVersion = basename(options.target);
-  await swapCurrentLink(options.scratch, options.target, current);
+  await swapSymlink(options.scratch, options.target, current);
   try {
     await options.restartAndConfirm(candidateVersion);
     return true;
   } catch (error) {
     if (options.previous) {
-      await swapCurrentLink(options.scratch, options.previous, current);
+      await swapSymlink(options.scratch, options.previous, current);
       const previousVersion = basename(options.previous);
       await options.restartAndConfirm(previousVersion).catch(() => undefined);
     }
@@ -41,14 +50,22 @@ export async function activateWithFullRestart(
 }
 
 /**
- * Spawn a detached `sigo update` process so a remote-triggered full-restart upgrade survives
- * stopping the currently serving Host daemon PID and can roll back automatically on failure.
+ * Spawn a detached cutover helper after download, signature verification, and copy-based migration
+ * rehearsal have already succeeded in the Host daemon process. The helper survives stopping the
+ * serving Host daemon PID and rolls back automatically if the candidate fails to serve.
  */
-export function spawnDetachedRuntimeUpdate(
+export function spawnDetachedRuntimeCutover(
   executable: string,
+  targetVersion: string,
+  previousTarget: string | undefined,
   env: NodeJS.ProcessEnv = process.env,
 ): void {
-  const child = spawn(executable, ["update"], {
+  const args = [
+    INTERNAL_CUTOVER_ARGUMENT,
+    targetVersion,
+    ...(previousTarget ? [previousTarget] : []),
+  ];
+  const child = spawn(executable, args, {
     detached: true,
     stdio: "ignore",
     env,
