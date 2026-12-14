@@ -52,17 +52,14 @@ describe("WorkbenchTabStatus", () => {
     expect(container.firstChild).toBeNull();
   });
 
-  test("renders dev instance badge with branch tooltip when Vite dev env is set", async () => {
+  test("shows no dev instance badge: the window title names the dev instance", async () => {
     vi.stubEnv("VITE_SIGO_DEV_INSTANCE", "sigo-ui");
-    vi.stubEnv("VITE_SIGO_DEV_BRANCH", "feat/no-footer");
     vi.resetModules();
     const { WorkbenchTabStatus: DevTabStatus } = await import("./workbench-status.tsx");
 
     const { container } = render(
       <DevTabStatus directory={makeDirectory({ freshness: "fresh" })} />,
     );
-    const badge = container.querySelector('[data-slot="status-dev-instance"]');
-    expect(badge).toHaveTextContent("Dev · sigo-ui");
-    expect(badge).toHaveAttribute("title", "feat/no-footer");
+    expect(container).not.toHaveTextContent("Dev ·");
   });
 });

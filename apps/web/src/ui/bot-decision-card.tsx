@@ -202,7 +202,7 @@ export function BotDecisionCard({
       )}
     >
       {/* Header */}
-      <header className="flex min-w-0 items-center gap-2">
+      <header data-slot="bot-decision-card-header" className="flex min-w-0 items-center gap-2">
         <span
           className={cn(
             "inline-flex flex-none items-center gap-1.5 text-label font-semibold",

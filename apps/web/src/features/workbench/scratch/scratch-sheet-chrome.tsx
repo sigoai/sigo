@@ -151,7 +151,10 @@ export function ScratchSheetHeader({
   const hideTitle = `Hide ${effectiveToggleHint}`;
 
   return (
-    <header className="flex h-10 flex-none items-center gap-2 border-b border-line-hair pr-2 pl-3.5">
+    <header
+      data-slot="scratch-sheet-header"
+      className="flex h-10 flex-none items-center gap-2 border-b border-line-hair pr-2 pl-3.5"
+    >
       <Terminal className="size-4 flex-none text-fg-muted" aria-hidden="true" />
       <h2 id={titleId} className="m-0 min-w-0 truncate text-body font-semibold">
         Scratch
