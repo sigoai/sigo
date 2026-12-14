@@ -4,8 +4,15 @@ import {
   type InboxProjection,
 } from "@sigo/environment/client";
 import { useInboxProjections } from "@sigo/environment/headless";
+import { topicBody } from "@sigo/relay/channel-client";
+import {
+  MAX_INBOX_SNAPSHOT_BYTES,
+  followOfflineInbox,
+  readOfflineInbox,
+} from "@sigo/terminals/client";
 import {
   inboxEntryIdentity,
+  INBOX_DISPLAY_SUBSCRIPTION_PATH,
   inboxPreviewSchema,
   inboxReplyResultSchema,
   OPERATION_APPROVAL_PATH,
@@ -27,6 +34,7 @@ import {
 } from "../environment/environment-api.ts";
 import { getEnvironmentProjectionStore } from "../environment/environment-projection.ts";
 import { RemoteAccessRefused, remoteRefusal } from "../environment/remote-access.ts";
+import { webOfflineSnapshot } from "../security/offline-snapshot.ts";
 import { useWorkbench } from "../workbench/workbench-context.ts";
 
 /** The Worker commits a whole Inbox and cursor before publishing it to consumers. */
@@ -89,8 +97,33 @@ function inboxStore(client: EnvironmentClient, host: boolean): InboxProjectionSt
   const projection = getEnvironmentProjectionStore(client, host);
   const existing = stores.get(projection);
   if (existing) return existing;
+  let snapshot = webOfflineSnapshot(client.access, "inbox", MAX_INBOX_SNAPSHOT_BYTES);
   const store = new InboxProjectionStore({
-    follow: (signal) => followInbox(client, signal),
+    async *follow(signal) {
+      const display = new AbortController();
+      const displaySignal = AbortSignal.any([signal, display.signal]);
+      snapshot ??= webOfflineSnapshot(client.access, "inbox", MAX_INBOX_SNAPSHOT_BYTES);
+      if (snapshot) {
+        void followOfflineInbox(
+          snapshot,
+          async function* (request) {
+            const response = await client.api.post(INBOX_DISPLAY_SUBSCRIPTION_PATH, {
+              json: request,
+              signal: displaySignal,
+              timeout: false,
+            });
+            if (!response.body) throw new Error("Missing Inbox display stream.");
+            yield* topicBody(response.body);
+          },
+          displaySignal,
+        ).catch(() => undefined);
+      }
+      try {
+        yield* followInbox(client, signal);
+      } finally {
+        display.abort();
+      }
+    },
     refusalOf(error) {
       return (
         (error instanceof EnvironmentUpdateRequired ? "update-required" : remoteRefusal(error)) ??
@@ -100,6 +133,10 @@ function inboxStore(client: EnvironmentClient, host: boolean): InboxProjectionSt
     graceMs: RELEASE_MS,
   });
   stores.set(projection, store);
+  void snapshot?.read().then((saved) => {
+    const cached = readOfflineInbox(saved?.value);
+    if (cached && !client.access?.signal.aborted) store.hydrate(cached);
+  });
   let blocked = false;
   function syncAccess() {
     const status = projection.getSnapshot().status;

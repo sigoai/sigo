@@ -11,7 +11,7 @@ vi.mock("../account/computer-screen.tsx", () => ({ refusalMessages: {} }));
 vi.mock("../environment-api.ts", () => ({ subscribeInbox: vi.fn() }));
 vi.mock("../environment/relay.ts", () => ({ relayConnectionFor: vi.fn() }));
 vi.mock("../push-notifications.ts", () => ({ clearStalePresented: vi.fn() }));
-vi.mock("../security/access-scopes.ts", () => ({ createMobileInboxSnapshotCache: vi.fn() }));
+vi.mock("../security/offline-snapshot.ts", () => ({ mobileOfflineSnapshot: vi.fn() }));
 
 const SERVICE = new URL("https://sigo.example");
 const COMPUTER = { id: "mac", name: "Mac", online: false };

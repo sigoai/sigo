@@ -23,6 +23,7 @@ export function useEnvironmentProjection(
   active: boolean,
   networkEpoch = 0,
   reference?: { coreId: string; address: string },
+  loadOffline = false,
 ): {
   state: MobileEnvironmentProjectionState;
   terminal: ProjectedTerminal | undefined;
@@ -40,6 +41,13 @@ export function useEnvironmentProjection(
   useEffect(() => {
     if (active && networkEpoch !== 0) store.reconnect();
   }, [store, active, networkEpoch]);
+
+  useEffect(() => {
+    if (!loadOffline) return;
+    const controller = new AbortController();
+    store.loadOfflineSnapshot(controller.signal);
+    return () => controller.abort();
+  }, [store, loadOffline]);
 
   return {
     state,

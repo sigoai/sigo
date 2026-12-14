@@ -745,6 +745,7 @@ const WorkbenchPane = memo(function WorkbenchPane({
           chat={
             <PaneChatBody
               state={chat.conversation}
+              offlineEntries={chat.offlineEntries}
               request={chatRequest}
               activity={chatActivity}
               files={{

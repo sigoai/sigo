@@ -938,6 +938,11 @@ function ComputerMain({
   else if (result?.kind !== "directory" && workbenchMounted) setWorkbenchMounted(false);
   const mainChildren = (
     <>
+      {environment.offlineSnapshotAt !== undefined && (
+        <Alert data-slot="offline-snapshot" role="status">
+          <AlertDescription>Showing last known state. This snapshot is not live.</AlertDescription>
+        </Alert>
+      )}
       {environment.isPending && (
         <div role="status" className="flex items-center gap-3">
           <Skeleton className="h-4 w-48" />

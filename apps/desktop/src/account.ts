@@ -203,7 +203,8 @@ export class DesktopAccount {
       const link = this.#link ?? (await this.#storedLink());
       return {
         kind: "signed_in",
-        account: { name: this.#session.account.name, email: this.#session.account.email },
+        account: this.#session.account,
+        serviceOrigin: service.origin,
         ...(this.#session.provider && { provider: this.#session.provider }),
         server: service.host,
         official,

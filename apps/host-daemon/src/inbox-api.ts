@@ -10,6 +10,7 @@ import {
   inboxReplyRequestSchema,
   inboxResumeRequestSchema,
   inboxSubscriptionRequestSchema,
+  INBOX_DISPLAY_SUBSCRIPTION_PATH,
   INBOX_SUBSCRIPTION_PATH,
   OPERATION_APPROVAL_PATH,
   operationApprovalDecisionSchema,
@@ -28,7 +29,7 @@ import type {
 } from "./api-context.ts";
 import { channelAccess } from "./device-api.ts";
 import { type ApiResponse, readJson, reject, send, writeResponse } from "./http-io.ts";
-import { streamInboxTopic } from "./inbox-topic.ts";
+import { streamInboxDisplayTopic, streamInboxTopic } from "./inbox-topic.ts";
 import { streamInbox, type WorkbenchAccess } from "./workbench.ts";
 
 // Inbox and push registration (ADR-0007, ADR-0014). Local owner sends no proof and replies as "This computer";
@@ -316,6 +317,25 @@ export const INBOX_ROUTES: Readonly<Record<string, ApiRoute>> = {
       const input = inboxSubscriptionRequestSchema.safeParse(body);
       if (!input.success) return reject(response, 400, "invalid_request");
       return writeResponse(response, streamInboxTopic(options.inbox, access, input.data.cursor));
+    }),
+  },
+  [INBOX_DISPLAY_SUBSCRIPTION_PATH]: {
+    maxBodyBytes: 256,
+    owner: async ({ request, response, options, access }) => {
+      const input = inboxSubscriptionRequestSchema.safeParse(await readJson(request));
+      if (!input.success) return reject(response, 400, "invalid_request");
+      return writeResponse(
+        response,
+        streamInboxDisplayTopic(options.inbox, access, input.data.cursor),
+      );
+    },
+    device: deviceInbox(async ({ response, options }, _device, body, access) => {
+      const input = inboxSubscriptionRequestSchema.safeParse(body);
+      if (!input.success) return reject(response, 400, "invalid_request");
+      return writeResponse(
+        response,
+        streamInboxDisplayTopic(options.inbox, access, input.data.cursor),
+      );
     }),
   },
   [INBOX_PATHS.mark]: {

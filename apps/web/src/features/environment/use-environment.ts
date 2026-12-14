@@ -134,6 +134,7 @@ export function useEnvironmentQuery(view: "terminals" | "devices", enabled = tru
     return {
       ...query,
       transportScope,
+      offlineSnapshotAt: undefined,
       coreUnavailable: false,
       streamDisconnected: query.isError,
       disconnectedAt: query.errorUpdatedAt,
@@ -187,6 +188,7 @@ export function useEnvironmentQuery(view: "terminals" | "devices", enabled = tru
     dataUpdatedAt: stream.updatedAt,
     errorUpdatedAt: stream.errorUpdatedAt,
     transportScope: stream.transportScope,
+    offlineSnapshotAt: stream.offlineSnapshotAt,
     coreUnavailable: stream.coreUnavailable,
     streamDisconnected: stream.streamDisconnected,
     disconnectedAt: stream.disconnectedAt,

@@ -33,6 +33,7 @@
     },
     "plugins": [
       "expo-secure-store",
+      ["expo-sqlite", { "useSQLCipher": true }],
       "expo-notifications",
       "./plugins/with-notification-service.js",
       "./plugins/with-live-activity.js",

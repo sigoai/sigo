@@ -1,12 +1,15 @@
 import type { InboxSource } from "@sigo/notifications/server";
-import type { TopicCursor } from "@sigo/relay/contract";
+import { diffTopicValue, type TopicCursor } from "@sigo/relay/contract";
 import {
   diffInbox,
+  offlineInboxValue,
+  type OfflineInboxSnapshot,
   type InboxSubscriptionFrame,
   type TerminalInbox,
 } from "@sigo/terminals/contract";
 
 import { InboxReplay } from "./inbox-replay.ts";
+import { readOnChange, streamTopic, TopicReplay } from "./topic-replay.ts";
 import type { WorkbenchAccess } from "./workbench.ts";
 
 const histories = new WeakMap<InboxSource, InboxReplay>();
@@ -111,4 +114,36 @@ export function streamInboxTopic(
     new ByteLengthQueuingStrategy({ highWaterMark: MAX_BACKLOG_BYTES }),
   );
   return new Response(body, { headers: { "content-type": "application/x-ndjson" } });
+}
+
+const displayHistories = new WeakMap<InboxSource, TopicReplay<OfflineInboxSnapshot>>();
+
+export function streamInboxDisplayTopic(
+  source: InboxSource,
+  access: Pick<WorkbenchAccess, "active" | "watch">,
+  cursor?: TopicCursor,
+): Response {
+  if (!source.current()) return Response.json({ error: "core_unavailable" }, { status: 503 });
+  const replay = displayHistories.get(source) ?? new TopicReplay<OfflineInboxSnapshot>();
+  displayHistories.set(source, replay);
+  return streamTopic({
+    source: {
+      open(signal) {
+        return readOnChange(
+          signal,
+          async () => {
+            const current = source.current();
+            if (!current) throw new Error("Inbox display is temporarily unavailable.");
+            return offlineInboxValue(current.inbox);
+          },
+          (notify) => source.subscribe(notify),
+        );
+      },
+    },
+    access,
+    replay,
+    cursor,
+    snapshot: (value) => ({ value }),
+    diff: diffTopicValue,
+  });
 }

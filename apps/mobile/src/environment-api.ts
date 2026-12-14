@@ -19,10 +19,11 @@ import {
 } from "@sigo/notifications/contract";
 import { measureTopic, TopicReader } from "@sigo/relay/channel-client";
 import { applyTopicPatch } from "@sigo/relay/contract";
-import type { InboxResume } from "@sigo/terminals/client";
+import { followOfflineInbox, type InboxResume } from "@sigo/terminals/client";
 import {
   applyInboxEvent,
   inboxEntryIdentity,
+  INBOX_DISPLAY_SUBSCRIPTION_PATH,
   inboxPreviewSchema,
   inboxReplyResultSchema,
   OPERATION_APPROVAL_PATH,
@@ -83,10 +84,11 @@ export async function* subscribeEnvironment(
   environment: EnvironmentConnection,
   signal: AbortSignal,
   reader = new TopicReader<EnvironmentStreamEvent>(),
+  cachedSeed?: NonNullable<typeof reader.seed>,
 ): AsyncGenerator<EnvironmentStreamEvent> {
   const updates = environment.topic
     ? reader.readStates(
-        environment.topic(ENVIRONMENT_STREAM_PATH, {}, signal, reader.seed),
+        environment.topic(ENVIRONMENT_STREAM_PATH, {}, signal, reader.seed ?? cachedSeed),
         (value) => environmentStreamEventSchema.parse(value),
         signal,
         true,
@@ -127,10 +129,11 @@ export function subscribeLayouts(
   coreIds: readonly string[],
   reader: TopicReader<Record<string, LayoutView>>,
   signal: AbortSignal,
+  cachedSeed?: NonNullable<typeof reader.seed>,
 ) {
   if (environment.topic)
     return reader.readStates(
-      environment.topic("/api/layout/watch", { coreIds }, signal, reader.seed),
+      environment.topic("/api/layout/watch", { coreIds }, signal, reader.seed ?? cachedSeed),
       parseLayoutViews,
       signal,
     );
@@ -305,6 +308,21 @@ export async function* subscribeInbox(
     resume?.observe(event, inbox);
     yield inbox;
   }
+}
+
+export function syncOfflineInbox(
+  environment: EnvironmentConnection,
+  cache: Parameters<typeof followOfflineInbox>[0],
+  signal: AbortSignal,
+) {
+  return followOfflineInbox(
+    cache,
+    async function* (request) {
+      const reply = await post(environment, INBOX_DISPLAY_SUBSCRIPTION_PATH, request, signal);
+      yield* reply.chunks();
+    },
+    signal,
+  );
 }
 
 /**
