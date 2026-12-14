@@ -223,6 +223,7 @@ export function createChannelHandlers(state: ChannelWorkerState): ChannelWorkerH
             },
             resizeEngine: (grid) => state.engine()?.resize(id, grid.cols, grid.rows),
             revision: () => state.routes.get(key)?.revision,
+            initialGrid: message.initialGrid,
           },
         );
         state.mounts.set(mountId, mount);

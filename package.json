@@ -7,6 +7,7 @@
     "#test-fixtures/access-server": "./tooling/test-fixtures/access-server.ts",
     "#test-fixtures/accounts-client": "./tooling/test-fixtures/accounts-client.ts",
     "#test-fixtures/accounts-contract": "./tooling/test-fixtures/accounts-contract.ts",
+    "#test-fixtures/hc-rpc": "./tooling/test-fixtures/hc-rpc.ts",
     "#test-fixtures/keymap": "./tooling/test-fixtures/keymap.ts",
     "#test-fixtures/relay-client": "./tooling/test-fixtures/relay-client.ts",
     "#test-fixtures/relay-contract": "./tooling/test-fixtures/relay-contract.ts",

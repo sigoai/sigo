@@ -20,7 +20,6 @@
 import { MountUplink } from "@sigo/terminals/client";
 import {
   TERMINAL_RECORDS_REPLY_VERSION,
-  TERMINAL_RECORDS_RESUME_VERSION,
   type FileUploadStatus,
   type ControlRecord,
   type InputReceipt,
@@ -49,6 +48,7 @@ export interface ChannelMountPorts {
   resizeEngine(grid: TerminalGrid): void;
   /** Record-set revision this mount's Host daemon announced in `hello` (undefined until it arrives, SIGO-353). */
   revision(): number | undefined;
+  initialGrid?: TerminalGrid | undefined;
 }
 
 export class ChannelMount {
@@ -97,6 +97,8 @@ export class ChannelMount {
     this.#resume = new MountResume({
       mountId: id,
       visible: () => this.#visible,
+      revision: () => this.#ports.revision(),
+      initialGrid: this.#ports.initialGrid,
       engineMounted: () => this.#sizing.engineMounted,
       drawn: () => this.#sizing.drawn,
       restarting: () => this.#restarting,
@@ -182,10 +184,7 @@ export class ChannelMount {
   /** Opt in after the peer advertises support, keeping old peers on the original mount record. */
   prepareMount(record: Extract<UpstreamRecord, { kind: "mount" }>): UpstreamRecord {
     this.#sentVisible = this.#visible;
-    const mount = { ...record, visible: this.#visible };
-    return (this.#ports.revision() ?? 0) >= TERMINAL_RECORDS_RESUME_VERSION
-      ? { ...mount, resume: this.#resume.cursor ? { cursor: this.#resume.cursor } : {} }
-      : mount;
+    return this.#resume.prepareMount(record);
   }
 
   disconnect(): boolean {

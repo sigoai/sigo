@@ -128,6 +128,9 @@ test("单一滚动区域连续回看历史，新输出保留阅读位置，回�
         Array.from({ length: 120 }, (_, i) => `HISTORY-${String(i).padStart(3, "0")}`).join("\r\n"),
     );
     await expect.poll(screen).toContain("HISTORY-119");
+    const {
+      grid: [, rows],
+    } = await core.probe();
     const output = page.getByRole("region", { name: "Terminal screen" });
     // Neither takes control nor sends input: both data-channel take counts from this page and bytes received by PTY stay unchanged.
     const mutations = async () => ({
@@ -160,6 +163,14 @@ test("单一滚动区域连续回看历史，新输出保留阅读位置，回�
     core.writeOutput("\r\nFOLLOWING");
     await expect.poll(screen).toContain("FOLLOWING");
     await expect(page.getByRole("button", { name: "Jump to latest", exact: true })).toHaveCount(0);
+    // The first visit cached a partial history page. New output moves two more rows into that same page.
+    await page.mouse.wheel(0, -Math.floor(dimensions.height / 2));
+    const latest = page.getByRole("button", { name: "Jump to latest", exact: true });
+    await expect(latest).toBeVisible();
+    const appendedHistory = `HISTORY-${String(120 - rows + 1).padStart(3, "0")}`;
+    await expect.poll(screen).toContain(appendedHistory);
+    await latest.click();
+    await expect.poll(screen).toContain("FOLLOWING");
     // Simulate the gap where the compositor has already scrolled to newly added history before the page handles scroll; measure canvas position inside viewport directly.
     const displacement = await output.evaluate((element) => {
       const content = element.querySelector<HTMLElement>(".terminal-scroll-content")!;

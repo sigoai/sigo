@@ -20,6 +20,7 @@ import type { MachineTargetProjectionOptions } from "./machine-target-projection
 /** Extra observe options. `history`: main-screen history lines requested from core to replay before first paint on attach (SIGO-287, used by local VT). */
 export interface CoreObserveOptions {
   readonly history?: number;
+  readonly initialGrid?: CoreGrid;
 }
 export type {
   CoreFileReadRequest,

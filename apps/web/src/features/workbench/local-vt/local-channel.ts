@@ -93,6 +93,7 @@ export interface LocalChannel {
       retainFinalScreen?: boolean;
       trackOutputCwd?: boolean;
       sizeHint?: TerminalGrid;
+      initialGrid?: TerminalGrid;
       deferCapture?: boolean;
     },
   ): LocalMount;

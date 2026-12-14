@@ -69,6 +69,7 @@ export class CoreRpcSession {
   readonly path: string;
   readonly coreId: string;
   readonly coreName: string | null;
+  readonly sizeControl: boolean;
   readonly framed: boolean;
   readonly generation: number;
   readonly closed: Promise<CoreSessionError>;
@@ -98,6 +99,7 @@ export class CoreRpcSession {
     this.#socket = init.socket;
     this.coreId = init.coreId;
     this.coreName = init.coreName;
+    this.sizeControl = init.sizeControl;
     this.framed = init.framed;
     this.generation = init.generation;
     this.#buffer = init.remainder;

@@ -1,8 +1,14 @@
 import type { TerminalRenderer } from "@sigo/terminal-renderer/client";
-import { mountTerminalView, type TerminalFileLink, type TerminalView } from "@sigo/terminal-view";
+import {
+  measureCell,
+  mountTerminalView,
+  type TerminalFileLink,
+  type TerminalView,
+} from "@sigo/terminal-view";
 import type { TerminalGrid } from "@sigo/terminals/contract";
 
 import { currentTerminalLook } from "../../settings/terminal-appearance.ts";
+import { paneGridFor } from "../pane-layout.ts";
 import { isForwardedHostKey, terminalKeyPolicy } from "../shortcuts.ts";
 import { cardSurface } from "../terminal-session-types.ts";
 import type { AttachTerminalViewport } from "../terminal-viewport.ts";
@@ -119,5 +125,20 @@ export function bindViewport(
   if (!ports.viewport()) return undefined;
   return ports.attachViewport(view, screen, () =>
     ports.peek ? attention.ownsInput() : attention.ownsGrid(),
+  );
+}
+
+/** First grid requested when opening a passive Peek before any other viewer owns the PTY. */
+export function initialPeekGrid(
+  ports: LocalVtPorts,
+  drawing: boolean,
+  viewport: HTMLElement | null,
+): TerminalGrid | undefined {
+  if (!ports.peek || ports.peek.takeControlOnOpen || !drawing || !viewport) return;
+  const { clientWidth: width, clientHeight: height } = viewport;
+  if (!width || !height) return;
+  return paneGridFor(
+    { width, height },
+    measureCell(currentTerminalLook().fontFamily, ports.fontSize()),
   );
 }

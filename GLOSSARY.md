@@ -116,6 +116,10 @@ Two distinct actions in a pane menu. **Close** (`Close pane (keep running)` / `C
 **Workbench scene**:
 The displayed workbench tab and its pane layout, content, and focus, with an optional Peek over the pane grid. A workbench with no Spaces shows an empty scene.
 
+**Right rail**:
+The single contextual side panel slot on the right edge of the desktop and web workbench shell, mirroring the left navigation sidebar on `surface-ground`. It hosts one surface per active view (`Files` on a **Space**, **Bot home** on a **Bot conversation**, or none on views without a right panel) with a persistent top-right toggle anchor and spring-driven open, collapse, resize, and overlay transitions ([ADR-0071](./docs/adr/0071-unified-contextual-right-rail.md), [Design Decision 0133](./docs/design/decisions/0133-unified-flat-right-rail-and-bot-home.md)).
+_Avoid_: Right drawer, side card, secondary sidebar, inspector panel (in UI copy)
+
 **Scratch terminal**:
 The single kept-alive shell of a Files root that is summoned over the workbench and hidden again without changing the layout, shared by every trusted device of its environment. It is not a pane and stays out of Inbox and terminal lists until opened as a pane, when it becomes an ordinary terminal. User-facing UI calls it **Scratch**.
 _Avoid_: Quick terminal, Terminal panel, Popup terminal, Temp terminal
@@ -134,7 +138,7 @@ Reading a terminal's output without taking input ownership or resizing the runni
 _Avoid_: Read-only, read-only mode
 
 **Take control**:
-The implicit transfer of input ownership so input goes from this device and the program resizes to its viewport. Triggered, as in Herdr App, by user attention on a terminal pane: typing, pasting, sending a reply, pressing on its terminal screen, or keyboard focus moving into it (clicking it, pane navigation, or opening or switching to it so it becomes the focused pane). Mounting, becoming visible, and foregrounding the window or page are passive: they only fill a vacant terminal that no other viewer resized, and never take it from a holder. Terminal Peek opens in Observing mode. Its first input key, paste, or screen click takes control and resizes the PTY to the Peek viewport. Scrolling, hovering, resizing, background connections, and uncommitted IME composition leave ownership unchanged. When another device takes control, the pane shows `<Device> just typed`. The displaced viewer stays Observing until it deliberately takes control again ([ADR-0016](./docs/adr/0016-size-follows-attention.md), [Design Decision 0083](./docs/design/decisions/0083-terminal-peek.md)).
+The implicit transfer of input ownership so input goes from this device and the program resizes to its viewport. Triggered, as in Herdr App, by user attention on a terminal pane: typing, pasting, sending a reply, pressing on its terminal screen, or keyboard focus moving into it (clicking it, pane navigation, or opening or switching to it so it becomes the focused pane). Mounting, becoming visible, and foregrounding the window or page are passive: they only fill a vacant terminal that no other viewer resized, and never take it from a holder. Terminal Peek opens in Observing mode. A size-control core can apply the measured Peek grid to an unsized terminal before its first screen. Its first input key, paste, or screen click takes control and resizes the PTY to the Peek viewport. Scrolling, hovering, resizing, background connections, and uncommitted IME composition leave ownership unchanged. When another device takes control, the pane shows `<Device> just typed`. The displaced viewer stays Observing until it deliberately takes control again ([ADR-0016](./docs/adr/0016-size-follows-attention.md), [Design Decision 0083](./docs/design/decisions/0083-terminal-peek.md)).
 
 **Message box**:
 The default way to type into a terminal on a phone: text is written and edited locally as a draft, then sent to the terminal whole, followed by Enter. Writing a draft does not take control; sending does ([Design Decision 0128](./docs/design/decisions/0128-mobile-terminal-message-box-first.md)).
@@ -410,6 +414,10 @@ _Avoid_: Local bot, cloud bot (as distinct bot types), robot, owner bot
 The single, continuous conversation between a bot and its owner where requests, updates, collapsed activity, decision cards, and settings cards appear. A bot never opens side threads.
 _Avoid_: Thread, bot session, chat room
 
+**Bot home**:
+The **Right rail** view for a **Bot conversation**, hosting its grouped Tasks, Materials (delivery evidence, `SOUL.md`, `MEMORY.md`, skills), and Bot settings ([Design Decision 0051](./docs/design/decisions/0051-bot-home-and-sidebar.md), [Design Decision 0133](./docs/design/decisions/0133-unified-flat-right-rail-and-bot-home.md)).
+_Avoid_: Bot home card, bot side drawer, bot info panel
+
 **Bot turn**:
 One wake-to-idle reasoning cycle in which a bot processes a user message, trigger, run event, or card resolution inside its bot conversation. It ends done, stopped by its owner (`Stopped`), or failed with an `Error` decision card.
 _Avoid_: Run (reserved for a Task's coding session), fiber, thread run
@@ -427,8 +435,16 @@ Facts, preferences, and project conventions maintained per bot in `MEMORY.md`, s
 _Avoid_: Owner profile, shared profile
 
 **Bot model**:
-The model a Bot thinks with, chosen per Bot: a coding plan, an API key, or a custom endpoint. A new Bot starts with the best ready coding plan on its environment. Routines use the same model unless the owner picks another ([ADR-0057](./docs/adr/0057-bots-answer-only-with-a-real-model.md)).
-_Avoid_: Brain slot (in UI), provider
+The model a Bot thinks with, chosen per Bot: a coding plan, or a model from a model provider connected on the Bot's environment. A new Bot starts with the best ready coding plan on its environment. Routines use the same model unless the owner picks another ([ADR-0057](./docs/adr/0057-bots-answer-only-with-a-real-model.md), [ADR-0070](./docs/adr/0070-model-providers-and-verified-api-keys.md)).
+_Avoid_: Brain slot (in UI)
+
+**Model provider**:
+A company or endpoint that serves models through an API, such as Anthropic, OpenAI, Google Gemini, OpenRouter, DeepSeek, Kimi, or a custom endpoint. A person connects a model provider on a computer by adding its API key; `Provider` is the UI word ([ADR-0070](./docs/adr/0070-model-providers-and-verified-api-keys.md)).
+_Avoid_: Vendor, backend
+
+**Model credential**:
+A model provider's API key saved on one environment after the provider accepted it, never leaving that environment. It does not fix a model: each Bot picks its model separately. Shown in UI as `API key`, never in full, only its last four characters ([ADR-0070](./docs/adr/0070-model-providers-and-verified-api-keys.md)).
+_Avoid_: Credential (in UI), key slot
 
 **Coding plan**:
 A person's vendor coding subscription, such as Claude Code, Codex, or Antigravity, used as a Bot model through that vendor's agent installed and signed in on the Bot's environment.

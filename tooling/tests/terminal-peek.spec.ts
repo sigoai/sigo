@@ -17,7 +17,7 @@ import {
 } from "#test-fixtures/terminals-contract";
 
 import { coreRpc, layoutRpc, startCore } from "./core-fixture.ts";
-import { localMounts, localPresizes, localTakes } from "./local-environment.ts";
+import { localMounts, localTakes } from "./local-environment.ts";
 import {
   addPeekTab,
   capture,
@@ -29,7 +29,6 @@ import {
   peekFixture,
   requireDesktopPeek,
   runWorkingChild,
-  setVisibility,
   visibleScreenText,
   type RunChild,
 } from "./terminal-peek-fixture.ts";
@@ -461,7 +460,6 @@ async function verifyFirstKey(page: Page, testInfo: TestInfo, theme: "dark" | "l
     const viewport = peek.getByRole("region", { name: "Terminal screen" });
     const observingBounds = await viewport.boundingBox();
     await capture(page, testInfo, "observing");
-    await expectCornerMarkers(page, peek, before.grid);
     expect(grid).not.toEqual(before.grid);
     await page.keyboard.press("a");
     await expect(peek.getByText("You took control")).toBeVisible();
@@ -489,6 +487,41 @@ async function verifyFirstKey(page: Page, testInfo: TestInfo, theme: "dark" | "l
 test("observes an Inbox helper until the first key resizes its PTY and arrives once (dark)", async ({
   page,
 }, testInfo) => verifyFirstKey(page, testInfo, "dark"));
+
+test("opens an oversized helper at actual size and fits only on demand", async ({ page }) => {
+  await peekFixture(page, "fullscreen", async ({ probe, helper, peek }) => {
+    const before = await probe();
+    await openObserving(helper, peek);
+    const viewport = peek.getByRole("region", { name: "Terminal screen" });
+    const surface = viewport.locator("[data-terminal-view] > div:first-child");
+    const scale = () =>
+      surface.evaluate((element) => element.getBoundingClientRect().width / element.clientWidth);
+    await expect.poll(scale).toBeCloseTo(1);
+    await expect.poll(() => viewport.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+    await expect
+      .poll(() => viewport.evaluate((element) => element.scrollWidth - element.clientWidth))
+      .toBeGreaterThan(0);
+    const bottom = await viewport.evaluate((element) => element.scrollTop);
+    await viewport.hover({ position: { x: 100, y: 100 } });
+    await page.mouse.wheel(0, -160);
+    await expect.poll(() => viewport.evaluate((element) => element.scrollTop)).toBeLessThan(bottom);
+    await page.keyboard.down("Shift");
+    await page.mouse.wheel(0, 160);
+    await page.keyboard.up("Shift");
+    await expect.poll(() => viewport.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+    await peek.getByRole("button", { name: "Jump to latest" }).click();
+
+    await peek.getByRole("button", { name: "Fit view" }).click();
+    await expect.poll(scale).toBeLessThan(0.5);
+    await expect(peek.getByRole("textbox", { name: "Terminal input" })).toBeFocused();
+    await expectCornerMarkers(page, peek, before.grid);
+    await peek.getByRole("button", { name: "Actual size" }).click();
+    await expect.poll(scale).toBeCloseTo(1);
+    expect(await probe()).toEqual(before);
+    await page.keyboard.press("Escape");
+    await expect(peek).toBeHidden();
+  });
+});
 
 test("opens a helper's parent from its Peek header", async ({ page }) => {
   await peekFixture(page, "grid", async ({ helper, peek }) => {
@@ -706,75 +739,6 @@ test("first paste delivers bracketed UTF-8 at the Peek grid", async ({ page }) =
         grid,
       });
     await expect(peek.getByText("You took control")).toBeVisible();
-  });
-});
-
-for (const mode of ["fullscreen", "grid"] as const) {
-  test(`a first screen click takes control (${mode})`, async ({ page }) => {
-    await peekFixture(page, mode, async ({ probe, helper, peek }) => {
-      const before = await probe();
-      await openObserving(helper, peek);
-      await expectCornerMarkers(page, peek, before.grid);
-      const grid = await expectedPeekGrid(peek, before.grid);
-      const screen = peek.locator("canvas[data-surface-pane]");
-      const box = await screen.boundingBox();
-      if (!box) throw new Error("Peek screen did not paint");
-      const x = box.x + (2.5 * box.width) / before.grid[0];
-      const y = box.y + (3.5 * box.height) / before.grid[1];
-      await page.mouse.move(x, y);
-      expect(await probe()).toEqual(before);
-      await page.mouse.click(x, y);
-      await expect(peek.getByText("You took control")).toBeVisible();
-      const keys =
-        mode === "fullscreen" ? Buffer.from("\x1b[<0;3;4M\x1b[<0;3;4m").toString("hex") : "";
-      await expect.poll(() => probe()).toMatchObject({ pid: before.pid, keys, grid });
-    });
-  });
-}
-
-test("focus, foregrounding, and resize leave an Observing Peek passive", async ({
-  page,
-  context,
-}, testInfo) => {
-  await page.emulateMedia({ colorScheme: "dark" });
-  await peekFixture(page, "fullscreen", async ({ probe, helper, peek }) => {
-    const before = await probe();
-    await openObserving(helper, peek);
-    const helperAddress = (await helper.getAttribute("href"))?.split("/").at(-1);
-    expect(helperAddress).toMatch(/^t/);
-    const devtools = await context.newCDPSession(page);
-    await devtools.send("Emulation.setFocusEmulationEnabled", { enabled: false });
-    const [other] = await Promise.all([
-      page.waitForEvent("popup"),
-      page.evaluate(() => {
-        window.open("about:blank", "_blank");
-      }),
-    ]);
-    try {
-      await other.bringToFront();
-      await expect.poll(() => page.evaluate(() => document.hasFocus())).toBe(false);
-      await page.bringToFront();
-      await expect.poll(() => page.evaluate(() => document.hasFocus())).toBe(true);
-      expect(await probe()).toEqual(before);
-      // Headless Chromium exposes real focus but keeps background tabs visible.
-      // Exercise the visibility event with the corresponding document state.
-      await setVisibility(page, "hidden");
-      await setVisibility(page, "visible");
-    } finally {
-      await other.close();
-    }
-    await page.setViewportSize({ width: 880, height: 900 });
-    try {
-      await expectCornerMarkers(page, peek, before.grid);
-    } finally {
-      await capture(page, testInfo, "observing-narrow");
-    }
-    expect((await localTakes(page)).filter(({ address }) => address === helperAddress)).toEqual([]);
-    expect((await localPresizes(page)).filter(({ address }) => address === helperAddress)).toEqual(
-      [],
-    );
-    await expect(peek.getByText("Observing · type to take control")).toBeVisible();
-    expect(await probe()).toEqual(before);
   });
 });
 

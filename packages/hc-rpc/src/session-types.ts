@@ -96,6 +96,7 @@ export interface CoreTerminalAttachOptions {
   readonly rows: number;
   readonly observe: boolean;
   readonly resizeNotifications: boolean;
+  readonly sizeControl?: boolean;
   /** Main-screen history lines requested before first paint on observe attach. */
   readonly history?: number;
   /** Per-call RPC timeout (ms) for the `terminal.attach` request itself. */
@@ -113,6 +114,7 @@ export interface CoreTerminalChannel {
   readonly channel: number;
   readonly terminal: Record<string, unknown>;
   readonly resizeNotifications: boolean;
+  readonly sizeControl: boolean;
   readonly automaticInput: boolean;
   readonly state: "open" | "closed";
   nextFrame(): Promise<CoreTerminalChannelFrame | undefined>;

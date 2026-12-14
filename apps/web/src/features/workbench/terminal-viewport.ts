@@ -1,52 +1,42 @@
 import type { TerminalHistoryScrollBlock, TerminalView } from "@sigo/terminal-view";
-import { RECENT_SCROLLBACK_LINES } from "@sigo/terminal-vt/vt";
 
 import { withPassiveFocus } from "./local-vt/local-vt-link.ts";
 import {
-  centeredLeft,
+  applyScreenLayout,
   contentPadding,
   historyOffsetAt,
-  screenLayout,
-  fitScale,
+  hostTopPosition,
   registerTerminalView,
+  scheduleScrollCommit,
   scrollBottom,
   unregisterTerminalView,
+  viewportFitScale,
 } from "./terminal-viewport-geometry.ts";
 import {
+  atFollowScrollTop,
+  followScrollTop,
   historyScrollTarget,
   pendingHistoryTop,
+  pendingScrollAnchor,
   scrollTargetTop,
   type HistoryRows,
   type HistoryScrollAction,
 } from "./terminal-viewport-history.ts";
 import { ReadingTracker } from "./terminal-viewport-reading.ts";
-import { viewportState, type TerminalViewportState } from "./terminal-viewport-state.ts";
-import { viewportWheel } from "./terminal-viewport-wheel.ts";
+import {
+  ViewportStatePublisher,
+  type TerminalViewportMode,
+  type TerminalViewportState,
+} from "./terminal-viewport-state.ts";
+import { observingWheel, viewportWheel } from "./terminal-viewport-wheel.ts";
 
-export type TerminalViewportMode = "fit" | "original";
 export type { HistoryScrollAction } from "./terminal-viewport-history.ts";
-export type { TerminalViewportState } from "./terminal-viewport-state.ts";
+export type {
+  AttachTerminalViewport,
+  TerminalViewportMode,
+  TerminalViewportState,
+} from "./terminal-viewport-state.ts";
 export { minimumViewportSize } from "./terminal-viewport-geometry.ts";
-export type AttachTerminalViewport = (
-  view: TerminalView,
-  historyRows: HistoryRows,
-  ownsGrid: () => boolean,
-) =>
-  | {
-      /**
-       * Call before cols change (reflow): record the history text currently being read; the returned callback restores it to its viewport row
-       * after the new-width history page arrives. Returning true means restored or no longer needed (returned to latest or scrolled away); false means retry next frame.
-       */
-      rememberReflow(cols: number): (() => boolean) | undefined;
-      commitGrid(original: boolean): void;
-      screenScale(): number;
-      /** Local screen caught up by one frame (including history page arrival): record reading position if still unrecorded while reviewing. */
-      historySynced(): void;
-      /** Pane just changed from hidden to visible: lay out and position synchronously so the canvas renders at the right origin in the same task. */
-      reveal(): void;
-      dispose(): void;
-    }
-  | undefined;
 
 /**
  * Projects history and current screen onto a single native scroll region. Keeps only one screen-sized canvas and draws history rows on demand;
@@ -59,11 +49,11 @@ export class TerminalViewport {
   readonly #terminal: TerminalView;
   readonly #historyRows: HistoryRows;
   readonly #ownsGrid: () => boolean;
-  readonly #onChange: (state: TerminalViewportState) => void;
+  readonly #publisher: ViewportStatePublisher;
   readonly #observer: ResizeObserver;
   readonly #unsubscribe: () => void;
   #original: boolean;
-  readonly #autoFit: boolean;
+  readonly #responsiveFit: boolean;
   #canFit = false;
   #scale = 1;
   #lastLineHeight = 0;
@@ -72,7 +62,6 @@ export class TerminalViewport {
   #following = true;
   #historyScrollBlocked: TerminalHistoryScrollBlock | undefined;
   #syncing = false;
-  #state = "";
   #frame: number | undefined;
   #targetTop = 0;
   #pendingHistoryPosition = false;
@@ -97,10 +86,10 @@ export class TerminalViewport {
     onChange: (state: TerminalViewportState) => void,
     historyRows: HistoryRows,
     ownsGrid: () => boolean,
-    autoFit = false,
+    responsiveFit = false,
   ) {
     this.#ownsGrid = ownsGrid;
-    this.#autoFit = autoFit;
+    this.#responsiveFit = responsiveFit;
     const content = host.closest<HTMLElement>(".terminal-scroll-content");
     if (!content) throw new Error("Terminal view is missing scroll content container.");
     this.#viewport = viewport;
@@ -111,7 +100,7 @@ export class TerminalViewport {
     registerTerminalView(viewport, terminal);
     this.#original = fittedScale === undefined;
     this.#scale = fittedScale ?? 1;
-    this.#onChange = onChange;
+    this.#publisher = new ViewportStatePublisher(onChange);
     this.#reading = new ReadingTracker({
       viewport,
       historyRows,
@@ -135,6 +124,8 @@ export class TerminalViewport {
     this.#observer.observe(host);
     viewport.addEventListener("scroll", this.#onScroll);
     viewport.addEventListener("wheel", this.#onWheel, { passive: false });
+    if (responsiveFit)
+      viewport.addEventListener("wheel", this.#onObservingWheel, { capture: true, passive: false });
     this.#layout();
   }
 
@@ -149,6 +140,15 @@ export class TerminalViewport {
     return this.#original ? undefined : this.#scale;
   }
 
+  focusAfterModeChange(): void {
+    if (!this.#responsiveFit) return;
+    withPassiveFocus(() => {
+      this.#terminal.focus();
+      if (!this.#viewport.contains(document.activeElement))
+        this.#viewport.focus({ preventScroll: true });
+    });
+  }
+
   /** Record visible history text before reflow. Restores the text to its original viewport row once the new page arrives and uniquely matches. */
   rememberReflow(cols: number): (() => boolean) | undefined {
     return this.#reading.rememberReflow(cols);
@@ -159,7 +159,13 @@ export class TerminalViewport {
   }
 
   historySynced(): void {
-    this.#reading.synced();
+    if (
+      this.#responsiveFit &&
+      this.#following &&
+      Math.abs(this.#targetTop - this.#followTop()) >= 1
+    )
+      this.#layout();
+    else this.#reading.synced();
   }
 
   /**
@@ -173,17 +179,7 @@ export class TerminalViewport {
   }
 
   #fitScale(): number {
-    const { clientWidth, clientHeight } = this.#viewport;
-    const { cols, rows, cellSize } = this.#terminal;
-    return fitScale({
-      clientWidth,
-      clientHeight,
-      cols,
-      rows,
-      cellWidth: cellSize.width,
-      cellHeight: cellSize.height,
-      padding: this.#padding(),
-    });
+    return viewportFitScale(this.#viewport, this.#terminal, this.#padding());
   }
 
   latest(): void {
@@ -207,13 +203,14 @@ export class TerminalViewport {
     // Mode/frame already updated history, so even if browser has not committed scroll position yet, use the newly computed reading anchor next frame.
     if (this.#frame !== undefined) {
       this.#targetTop = next;
-      this.#following = this.#bottom() - next < 1;
+      this.#following = atFollowScrollTop(this.#followTop(), next, this.#responsiveFit);
       this.#pendingHistoryPosition = true;
-      const position = next / this.#lineHeight();
-      const row = Math.floor(position);
-      this.#pendingHistoryAnchor = this.#following
-        ? undefined
-        : { sequence: this.#historyRows.sequenceOfRow(row), fraction: position - row };
+      this.#pendingHistoryAnchor = pendingScrollAnchor(
+        next,
+        this.#lineHeight(),
+        this.#following,
+        (row) => this.#historyRows.sequenceOfRow(row),
+      );
       return;
     }
     const top = this.#viewport.scrollTop;
@@ -239,6 +236,7 @@ export class TerminalViewport {
       line: this.#lineHeight(),
       padding: this.#padding(),
       bottom,
+      followTop: this.#followTop(),
     });
   }
 
@@ -258,6 +256,7 @@ export class TerminalViewport {
     this.#observer.disconnect();
     this.#viewport.removeEventListener("scroll", this.#onScroll);
     this.#viewport.removeEventListener("wheel", this.#onWheel);
+    this.#viewport.removeEventListener("wheel", this.#onObservingWheel, true);
   }
 
   /**
@@ -266,6 +265,21 @@ export class TerminalViewport {
    */
   #bottom(): number {
     return scrollBottom(this.#contentHeight, this.#viewport.clientHeight);
+  }
+
+  #followTop(): number {
+    return followScrollTop({
+      responsiveFit: this.#responsiveFit,
+      original: this.#original,
+      ownsGrid: this.#ownsGrid(),
+      historyScrollBlocked: this.#historyScrollBlocked,
+      cursor: this.#historyRows.getCursor?.(),
+      bottom: this.#bottom(),
+      history: this.#history,
+      lineHeight: this.#lineHeight(),
+      padding: this.#padding(),
+      viewportHeight: this.#viewport.clientHeight,
+    });
   }
 
   #lineHeight(): number {
@@ -282,15 +296,8 @@ export class TerminalViewport {
     this.#laidSize = { width: viewport.clientWidth, height: viewport.clientHeight };
     const terminal = this.#terminal;
     const padding = this.#padding();
-    const width = terminal.cols * terminal.cellSize.width;
     const previousLine = this.#lastLineHeight || this.#lineHeight();
-    if (this.#autoFit) {
-      this.#original = this.#ownsGrid();
-      this.#scale = this.#original ? 1 : this.#fitScale();
-      this.#host.style.left = this.#original
-        ? ""
-        : `${centeredLeft(viewport.clientWidth, padding, width, this.#scale)}px`;
-    }
+    if (this.#responsiveFit) this.#scale = this.#original ? 1 : this.#fitScale();
     // Preserved display:none Tabs may have scrollTop temporarily zeroed by the browser; use the last confirmed reading position.
     const previousTop = this.#targetTop;
     const previousHistory = this.#history;
@@ -308,29 +315,25 @@ export class TerminalViewport {
     const line = this.#lineHeight();
     this.#lastLineHeight = line;
     const historyHeight = this.#history * line;
-    const layout = screenLayout({
-      viewportWidth: viewport.clientWidth,
-      viewportHeight: viewport.clientHeight,
-      cols: terminal.cols,
-      rows: terminal.rows,
-      cellWidth: terminal.cellSize.width,
-      cellHeight: terminal.cellSize.height,
+    const layout = applyScreenLayout({
+      viewport,
+      host: this.#host,
+      content: this.#content,
+      terminal,
+      responsiveFit: this.#responsiveFit,
+      original: this.#original,
       scale: this.#scale,
       padding,
-      original: this.#original,
       following: this.#following,
       ownsGrid: this.#ownsGrid(),
       historyHeight,
     });
-    const { screenHeight } = layout;
     this.#canFit = layout.canFit;
     this.#contentHeight = layout.contentHeight;
-    this.#content.style.height = `${this.#contentHeight}px`;
-    this.#content.style.width = `${layout.contentWidth}px`;
-    this.#host.style.transform = `scale(${this.#scale})`;
-
     this.#targetTop = scrollTargetTop({
       following: this.#following,
+      responsiveFit: this.#responsiveFit,
+      followTop: this.#followTop(),
       offset,
       previousOffset: this.#offset,
       pendingHistoryPosition: this.#pendingHistoryPosition,
@@ -340,40 +343,25 @@ export class TerminalViewport {
       previousLine,
       line,
       historyHeight,
-      screenHeight,
+      screenHeight: layout.screenHeight,
       viewportHeight: viewport.clientHeight,
     });
     // Commit virtual content height first and position on the next frame; never clamp new history target against stale scrollHeight.
     if (this.#frame !== undefined) return;
-    const { clientWidth: laidWidth, clientHeight: laidHeight } = viewport;
-    const commit = () => {
-      if (!viewport.clientWidth || !viewport.clientHeight) {
-        this.#frame = undefined;
-        return;
-      }
-      // Pane resized again between layout and this frame (split or divider drag; rAF ran before ResizeObserver): target was computed for the old size,
-      // so writing it directly would misclassify following-latest as reviewing. Re-layout for the new size and position immediately.
-      if (viewport.clientWidth !== laidWidth || viewport.clientHeight !== laidHeight) {
-        this.#frame = undefined;
-        this.#layout(true);
-        return;
-      }
-      // Browser may not have committed new content layout yet; writing scrollTop now would clamp to 0 against old range and corrupt history offset.
-      if (viewport.scrollHeight - viewport.clientHeight + 1 < this.#targetTop) {
-        this.#frame = requestAnimationFrame(commit);
-        return;
-      }
-      this.#frame = undefined;
-      viewport.scrollTop = this.#pendingTop();
-      this.#updateFrame();
-    };
-    if (
-      immediate ||
-      (this.#original && this.#following && this.#ownsGrid() && previousHistory > this.#history)
-    ) {
+    scheduleScrollCommit({
+      viewport,
       // Reflow can drop thousands of pixels of history at once; hand scroll range and follow position to the compositor in the same layout pass.
-      commit();
-    } else this.#frame = requestAnimationFrame(commit);
+      immediate:
+        immediate ||
+        (this.#original && this.#following && this.#ownsGrid() && previousHistory > this.#history),
+      targetTop: () => this.#targetTop,
+      pendingTop: () => this.#pendingTop(),
+      setFrame: (frame) => {
+        this.#frame = frame;
+      },
+      relayout: () => this.#layout(true),
+      updateFrame: () => this.#updateFrame(),
+    });
   }
 
   #updateFrame(): void {
@@ -391,26 +379,27 @@ export class TerminalViewport {
       line,
     });
     this.#offset = offset;
-    this.#following = this.#bottom() - viewport.scrollTop < 1;
+    this.#following = atFollowScrollTop(this.#followTop(), viewport.scrollTop, this.#responsiveFit);
     this.#reading.remember();
-    const pinned = this.#following && this.#original && this.#ownsGrid();
-    const letterbox =
-      this.#autoFit && !this.#original
-        ? Math.max(
-            0,
-            (viewport.clientHeight - this.#padding() * 2 - this.#terminal.rows * line) / 2,
-          )
-        : 0;
-    this.#host.style.top = pinned
-      ? "0px"
-      : `${historyHeight - offset * line - viewport.scrollTop + letterbox}px`;
+    this.#host.style.top = hostTopPosition({
+      pinned: this.#following && this.#original && this.#ownsGrid(),
+      responsiveFit: this.#responsiveFit,
+      original: this.#original,
+      viewportHeight: viewport.clientHeight,
+      padding: this.#padding(),
+      rows: this.#terminal.rows,
+      line,
+      historyHeight,
+      offset,
+      scrollTop: viewport.scrollTop,
+    });
     this.#syncing = true;
     try {
       this.#terminal.scrollTo(offset);
     } finally {
       this.#syncing = false;
     }
-    const state = viewportState({
+    this.#publisher.publish({
       original: this.#original,
       canFit: this.#canFit,
       following: this.#following,
@@ -418,14 +407,10 @@ export class TerminalViewport {
       history: this.#history,
       scrollTop: viewport.scrollTop,
       pulledTop: this.#pulledTop,
-      historyTrimmed:
-        (this.#historyRows.isHistoryTrimmed?.() ?? false) ||
-        this.#history >= RECENT_SCROLLBACK_LINES,
+      ...(this.#historyRows.isHistoryTrimmed && {
+        isHistoryTrimmed: () => this.#historyRows.isHistoryTrimmed?.() ?? false,
+      }),
     });
-    const key = JSON.stringify(state);
-    if (key === this.#state) return;
-    this.#state = key;
-    this.#onChange(state);
   }
 
   #onScroll = (): void => {
@@ -443,6 +428,14 @@ export class TerminalViewport {
       return;
     }
     this.#updateFrame();
+  };
+
+  #onObservingWheel = (event: WheelEvent): void => {
+    observingWheel(event, {
+      viewport: this.#viewport,
+      ownsGrid: this.#ownsGrid(),
+      lineHeight: this.#lineHeight(),
+    });
   };
 
   #onWheel = (event: WheelEvent): void => {

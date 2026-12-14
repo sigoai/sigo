@@ -16,7 +16,7 @@ Agents spawn helpers (`hc run --bg`, sub-agents, test runners). Helpers have no 
 - **One rule for Inbox, Cmd+K and Cmd+J**: a terminal that has a pane in the current computer's layout focuses that pane (switching Workspace or tab when needed). A terminal without a pane opens a **Terminal peek**. No click replaces the workbench with a standalone terminal page.
 - **Sheet**: the peek covers the pane grid exactly, below the tab bar, with no scrim, like the narrow File peek ([0081](./0081-files-rail-peek-and-file-pane.md)). Terminals need width, so it is never a 100-column side sheet. File peek and Terminal peek share one slot: opening one closes the other.
 - **Header**: agent mark, title, canonical status (`In progress`, `Needs you`, `Done`, `Idle`, `Error`), and `from <parent title>`, which opens the parent. When the parent has no Inbox title, the link shows a compact address suffix. More actions holds Copy address for the full address of the peeked terminal. On the right: `Open as pane ⌘↵`, More actions, Close.
-- **Observing on open**: opening a peek is not attention in the sense of [ADR-0016](../../adr/0016-size-follows-attention.md). The PTY keeps its size, so browsing helpers never reflows their TUIs or fights another client (Herdr App, a phone). The picture is fitted to the sheet: scaled down when the PTY is wider, letterboxed, never cropped. A status strip says `Observing · type to take control`.
+- **Observing on open**: opening a peek is not attention in the sense of [ADR-0016](../../adr/0016-size-follows-attention.md). The screen uses the configured terminal font size, follows the latest output, and scrolls when an existing grid overflows. Fit view scales the screen locally on request, and Actual size restores the configured font size. The first passive attach can offer the measured Peek grid to a size-control core, which decides whether it can set the initial size before replay. Opening or resizing the sheet preserves a grid already set by another viewer. A status strip says `Observing · type to take control`.
 - **Taking control**: the first key press, paste or click in the screen takes control ([0012](./0012-implicit-take-control.md)) and reflows the PTY to the sheet. The strip disappears and the header shows `You took control`.
 - **Keys**: while Observing, the peek holds focus: `Esc` closes, `↑ ↓` move to the previous or next Inbox row and peek it, `⌘↵` opens it as a pane; any other key takes control and is delivered. After taking control every key, `Esc` included, belongs to the terminal, because agents need `Esc`. Close then with the close button, a click outside, or `⌘↵` to keep it. Focus returns to the terminal that had it.
 - **Open as pane**: `⌘↵`, the button, or dragging the header splits the focused pane and places the terminal beside it (the `split-pane` layout op), with the sheet animating into its cell.
@@ -26,7 +26,7 @@ Agents spawn helpers (`hc run --bg`, sub-agents, test runners). Helpers have no 
 
 ## Rationale
 
-Looking at a helper is far more frequent than working in it, so looking must move nothing: not the layout, not the PTY size. Typing is a deliberate act, so it is the moment to take control, as on every other device. Keeping `Esc` for the terminal after takeover avoids interrupting an agent by accident while still letting a glance end with `Esc`.
+Looking at a helper is far more frequent than working in it. Preserving the shared layout and any existing PTY grid makes glancing predictable, while a new terminal can use the Peek grid on its first paint. Typing is a deliberate act, so it is the moment to take control, as on every other device. Keeping `Esc` for the terminal after takeover avoids interrupting an agent by accident while still letting a glance end with `Esc`.
 
 - **Exception**: a Scratch terminal takes control when summoned and is not observed first ([0113](./0113-scratch-terminal.md)).
 
@@ -36,4 +36,4 @@ The standalone terminal page as the destination of Inbox rows, Cmd+K, Cmd+J, and
 
 ## Corresponding check rules
 
-Pending check: E2E asserts that opening a peek leaves the PTY size unchanged and that the first key press resizes it.
+E2E covers actual size, manual fit, and first-key takeover. The core RPC tests cover negotiated initial sizing and observation on cores without size control.

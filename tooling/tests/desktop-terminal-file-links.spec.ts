@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
+import { samplePng } from "./clipboard-image-fixture.ts";
 import {
   captureScreen,
   cleanUp,
@@ -316,8 +317,35 @@ test("Cmd clicking a desktop terminal file opens Peek (and Peek More menu invoke
     await cmdClick(await firstCell(1));
     await expectPeekAndClose(wrapped.split("/").at(-1)!, "WRAPPED_CJK_CONTENT");
 
-    // Hard break and URL query substring do not open Peek.
-    await cmdClick(await show(`${firstPart}\r\n${secondPart}\r\nhard break`, "hard break"));
+    // Claude Code can print its own indented continuation near the edge of the pane.
+    const imagePrefix = join(root, "x".repeat(cols - root.length - 7));
+    const imageSuffix = "preview.png";
+    const imagePath = imagePrefix + imageSuffix;
+    writeFileSync(imagePath, samplePng);
+    const image = peek.getByRole("img", { name: `Preview of ${imagePath.split("/").at(-1)}` });
+    await show(`\x1b[?1000h  - ${imagePrefix}\r\n    ${imageSuffix}`, imageSuffix);
+    const bounds = await canvas.boundingBox();
+    if (!bounds) throw new Error("Terminal canvas not visible.");
+    for (const row of [0, 1]) {
+      const position = await firstCell(row);
+      const x = bounds.x + (5.5 * bounds.width) / cols;
+      await page.keyboard.down("Meta");
+      await page.mouse.move(x, position.y);
+      await expect(view).toHaveCSS("cursor", "pointer");
+      await page.mouse.click(x, position.y);
+      await page.keyboard.up("Meta");
+      await expect(image).toBeVisible();
+      await expect
+        .poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth))
+        .toBe(1);
+      await page.keyboard.press("Escape");
+      await expect(peek).toHaveCount(0);
+    }
+
+    // An unrelated hard break and a URL query substring do not open Peek.
+    await cmdClick(
+      await show(`\x1b[?1000l${firstPart}\r\n${secondPart}\r\nhard break`, "hard break"),
+    );
     await cmdClick(await firstCell(1));
     await expect(peek).toHaveCount(0);
 

@@ -2,7 +2,14 @@
 import { createConnection } from "node:net";
 
 import { CoreProtocolError, CoreRpcError } from "./errors.ts";
-import { CoreReader, FRAME_KIND, encodeFrame, encodeJsonRpcRequest, readReply } from "./framing.ts";
+import {
+  CoreReader,
+  FRAME_KIND,
+  encodeFrame,
+  encodeJsonRpcRequest,
+  parseSizeControlFlag,
+  readReply,
+} from "./framing.ts";
 import { RPC_TIMEOUT_MS, helloFramed } from "./handshake.ts";
 import type { CoreRpcSession } from "./session.ts";
 import type { Grid, SendViewerCommand } from "./viewer.ts";
@@ -17,6 +24,7 @@ export interface ActiveViewerSpec {
 interface ViewerBackend {
   readonly terminal: Record<string, unknown>;
   readonly resizeNotifications: boolean;
+  readonly sizeControl: boolean;
   readonly automaticInput: boolean;
   isOpen(): boolean;
   nextFrame(): Promise<{ readonly kind: number; readonly data: Buffer } | undefined>;
@@ -33,23 +41,46 @@ function isUnavailableAttachError(error: unknown): boolean {
   );
 }
 
+function viewerAttachGrid(
+  address: string,
+  supportsSizeControl: boolean,
+  active: ActiveViewerSpec | undefined,
+  initialGrid: Grid | undefined,
+) {
+  // A Machine target can negotiate different features from the local core that forwards its stream.
+  const preferred = supportsSizeControl && !address.includes("/") ? initialGrid : undefined;
+  return {
+    grid: active?.grid ?? preferred ?? { cols: 80, rows: 24 },
+    observe: !active && !preferred,
+    sizeControl: preferred !== undefined,
+  };
+}
+
 export async function openMultiplexedViewerBackend(options: {
   readonly coreId: string;
   readonly address: string;
   readonly signal: AbortSignal;
   readonly streamSession: CoreRpcSession;
   readonly active?: ActiveViewerSpec;
+  readonly initialGrid?: Grid;
   readonly history?: number;
 }): Promise<ViewerBackend | undefined> {
-  const { coreId, address, signal, streamSession, active, history } = options;
+  const { coreId, address, signal, streamSession, active, initialGrid, history } = options;
+  const { grid, observe, sizeControl } = viewerAttachGrid(
+    address,
+    streamSession.sizeControl,
+    active,
+    initialGrid,
+  );
   if (streamSession.coreId !== coreId) return undefined;
   let attached: Awaited<ReturnType<CoreRpcSession["attachTerminal"]>>;
   try {
     attached = await streamSession.attachTerminal({
       address,
-      ...(active?.grid ?? { cols: 80, rows: 24 }),
-      observe: !active,
-      resizeNotifications: !active,
+      ...grid,
+      observe,
+      resizeNotifications: observe,
+      sizeControl,
       ...(history !== undefined && history > 0 && { history }),
       timeoutMs: RPC_TIMEOUT_MS,
       signal,
@@ -63,6 +94,7 @@ export async function openMultiplexedViewerBackend(options: {
   return {
     terminal: attached.terminal,
     resizeNotifications: attached.resizeNotifications,
+    sizeControl: attached.sizeControl,
     automaticInput: attached.automaticInput,
     isOpen: () => attached.state === "open",
     nextFrame: () => attached.nextFrame(),
@@ -87,9 +119,10 @@ export async function openDedicatedViewerBackend(options: {
   readonly address: string;
   readonly signal: AbortSignal;
   readonly active?: ActiveViewerSpec;
+  readonly initialGrid?: Grid;
   readonly history?: number;
 }): Promise<ViewerBackend | undefined> {
-  const { path, coreId, address, signal, active, history } = options;
+  const { path, coreId, address, signal, active, initialGrid, history } = options;
   const socket = createConnection({ path, signal });
   const reader = new CoreReader(socket);
   const attachTimeout = setTimeout(
@@ -98,10 +131,17 @@ export async function openDedicatedViewerBackend(options: {
   );
   try {
     // Verify identity on the same connection used for attach so a swapped socket after directory lookup is rejected.
-    if ((await helloFramed(socket, reader)) !== coreId) {
+    const identity = await helloFramed(socket, reader);
+    if (identity.id !== coreId) {
       socket.destroy();
       return undefined;
     }
+    const { grid, observe, sizeControl } = viewerAttachGrid(
+      address,
+      identity.sizeControl,
+      active,
+      initialGrid,
+    );
     socket.write(
       encodeFrame(
         0,
@@ -109,9 +149,10 @@ export async function openDedicatedViewerBackend(options: {
         Buffer.from(
           encodeJsonRpcRequest(2, "terminal.attach", {
             terminal: address,
-            ...(active?.grid ?? { cols: 80, rows: 24 }),
-            observe: !active,
-            resize_notifications: !active,
+            ...grid,
+            observe,
+            resize_notifications: observe,
+            ...(sizeControl && { size_control: true, resumed: true }),
             ...(history !== undefined && history > 0 && { history }),
           }),
         ),
@@ -150,6 +191,7 @@ export async function openDedicatedViewerBackend(options: {
     return {
       terminal: { ...result.terminal },
       resizeNotifications: "resize_notifications" in result && result.resize_notifications === true,
+      sizeControl: parseSizeControlFlag("size_control" in result ? result.size_control : undefined),
       automaticInput: "automatic_input" in result && result.automatic_input === true,
       isOpen: () => !socket.destroyed && socket.writable,
       async nextFrame() {

@@ -23,6 +23,7 @@ import { LocalVtStreamEvents } from "./local-vt-stream-events.ts";
 import {
   applySurface,
   bindViewport,
+  initialPeekGrid,
   mountLocalTerminalView,
   type StreamParts,
 } from "./local-vt-view.ts";
@@ -149,7 +150,8 @@ export class LocalVtStream {
     const { position, stage } = this.#parts.ports;
     const viewport = this.#parts.ports.viewport();
     const at = position ?? viewport;
-    const sizeHint = at ? stage?.predictGrid(at) : undefined;
+    const initialGrid = initialPeekGrid(this.#parts.ports, this.drawing(), viewport);
+    const sizeHint = initialGrid ?? (at ? stage?.predictGrid(at) : undefined);
     const attached: LocalMount = this.#parts.channel.mount(
       this.#parts.ports.reference,
       this.drawing(),
@@ -161,6 +163,7 @@ export class LocalVtStream {
         trackOutputCwd: Boolean(this.#parts.ports.fileLinks),
         retainFinalScreen: this.#policy.retainsFinalScreen,
         ...(sizeHint && { sizeHint }),
+        ...(initialGrid && { initialGrid }),
         // Only panes the stage will presize may defer their first capture: Presize (or its no-op) ends the deferral. A hidden
         // workbench layer pauses presizing, so its panes capture at once (SIGO-524 follow-up M1).
         ...(this.#policy.presizes && stage?.presizing && { deferCapture: true }),

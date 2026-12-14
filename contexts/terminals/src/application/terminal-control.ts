@@ -111,7 +111,7 @@ export class TerminalControl {
     reference: TerminalReference,
     signal: AbortSignal,
     onRoute?: (route: CoreObservationRoute) => void,
-    options?: { history?: number },
+    options?: { history?: number; initialGrid?: TerminalGrid },
   ): AsyncGenerator<TerminalStreamEvent> {
     if (reference.environmentId !== this.environmentId) {
       // oxlint-disable-next-line require-yield -- another environment's terminal is never attached here

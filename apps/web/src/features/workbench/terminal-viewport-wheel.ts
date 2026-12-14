@@ -12,6 +12,31 @@ export interface WheelResult {
   readonly pulledTop?: boolean;
 }
 
+function wheelFactor(event: WheelEvent, lineHeight: number, clientHeight: number): number {
+  if (event.deltaMode === WheelEvent.DOM_DELTA_LINE) return lineHeight;
+  if (event.deltaMode === WheelEvent.DOM_DELTA_PAGE) return clientHeight;
+  return 1;
+}
+
+/** Keep passive wheel gestures on the native viewport while observing, even when a TUI enables mouse reporting. */
+export function observingWheel(
+  event: WheelEvent,
+  input: {
+    readonly viewport: HTMLElement;
+    readonly ownsGrid: boolean;
+    readonly lineHeight: number;
+  },
+): void {
+  if (input.ownsGrid || event.ctrlKey) return;
+  event.stopPropagation();
+  if (event.shiftKey && input.viewport.scrollWidth > input.viewport.clientWidth) {
+    event.preventDefault();
+    input.viewport.scrollLeft +=
+      (event.deltaX || event.deltaY) *
+      wheelFactor(event, input.lineHeight, input.viewport.clientHeight);
+  }
+}
+
 /** Apply one wheel event; `undefined` leaves the viewport untouched (already handled by the program). */
 export function viewportWheel(event: WheelEvent, input: WheelInput): WheelResult | undefined {
   // Never move the local viewport for wheel events already handled by the program. Shift always stays with local panning without switching roles at boundaries.
@@ -23,12 +48,7 @@ export function viewportWheel(event: WheelEvent, input: WheelInput): WheelResult
       event.deltaY < 0 && viewport.scrollTop < 1 ? true : event.deltaY > 0 ? false : undefined;
     if (pulled !== undefined) pulledTop = pulled;
   }
-  const factor =
-    event.deltaMode === WheelEvent.DOM_DELTA_LINE
-      ? input.lineHeight
-      : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
-        ? viewport.clientHeight
-        : 1;
+  const factor = wheelFactor(event, input.lineHeight, viewport.clientHeight);
   if (event.shiftKey) {
     event.preventDefault();
     if (input.historyScrollBlocked && viewport.scrollHeight > viewport.clientHeight)

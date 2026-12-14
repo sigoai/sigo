@@ -86,6 +86,10 @@
   box-shadow: var(--elevation-overlay);
 }
 
+.terminal-peek .terminal-viewport:not(:has(canvas)) {
+  display: block;
+}
+
 .terminal-peek-stage .terminal-viewport {
   border: 0;
   border-radius: 0;

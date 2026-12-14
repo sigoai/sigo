@@ -16,6 +16,7 @@ export interface HistoryRows {
   scrollbackText(offset: number): string | undefined;
   findCachedHistoryRow(fragment: string): number | undefined;
   isHistoryTrimmed?(): boolean;
+  getCursor?(): { y: number };
 }
 
 /** First non-empty history line read at a scroll position, used to restore it across reflow. */
@@ -38,6 +39,7 @@ interface ScrollTargetInput {
   readonly line: number;
   readonly padding: number;
   readonly bottom: number;
+  readonly followTop: number;
 }
 
 /** Next scroll position for a history Command; `undefined` when the Command cannot move the view. */
@@ -54,7 +56,7 @@ export function historyScrollTarget(input: ScrollTargetInput): number | undefine
     "scroll-page-up": Math.max(0, top - page),
     "scroll-page-down": Math.min(bottom, top + page),
     "scroll-top": 0,
-    "scroll-bottom": bottom,
+    "scroll-bottom": input.followTop,
   }[input.action];
   if (Math.abs(next - top) >= 1) return next;
 }
@@ -122,6 +124,8 @@ export function pendingHistoryTop(input: PendingTopInput): number {
 
 interface TargetTopInput {
   readonly following: boolean;
+  readonly responsiveFit: boolean;
+  readonly followTop: number;
   readonly offset: number;
   readonly previousOffset: number;
   readonly pendingHistoryPosition: boolean;
@@ -138,8 +142,11 @@ interface TargetTopInput {
 /** Scroll target for the next layout pass, clamped to the laid-out content. */
 export function scrollTargetTop(input: TargetTopInput): number {
   let target: number;
-  if (input.following && (input.offset === 0 || input.pendingHistoryPosition)) {
-    target = input.historyHeight + input.screenHeight - input.viewportHeight;
+  if (
+    input.following &&
+    (input.responsiveFit || input.offset === 0 || input.pendingHistoryPosition)
+  ) {
+    target = input.followTop;
   } else if (
     input.pendingHistoryPosition ||
     (input.previousHistory !== input.history && !input.following)
@@ -158,4 +165,49 @@ export function scrollTargetTop(input: TargetTopInput): number {
     0,
     Math.min(input.historyHeight + input.screenHeight - input.viewportHeight, target),
   );
+}
+
+/** Target scrollTop when following live output; responsive passive views track the live cursor row. */
+export function followScrollTop(input: {
+  readonly responsiveFit: boolean;
+  readonly original: boolean;
+  readonly ownsGrid: boolean;
+  readonly historyScrollBlocked: TerminalHistoryScrollBlock | undefined;
+  readonly cursor: { y: number } | undefined;
+  readonly bottom: number;
+  readonly history: number;
+  readonly lineHeight: number;
+  readonly padding: number;
+  readonly viewportHeight: number;
+}): number {
+  const cursor =
+    input.responsiveFit && input.original && !input.ownsGrid && !input.historyScrollBlocked
+      ? input.cursor
+      : undefined;
+  if (!cursor) return input.bottom;
+  // The primary screen often has blank rows after the cursor at the core's headless size.
+  return Math.max(
+    0,
+    Math.min(
+      input.bottom,
+      (input.history + cursor.y + 1) * input.lineHeight + input.padding * 2 - input.viewportHeight,
+    ),
+  );
+}
+
+export function atFollowScrollTop(followTop: number, top: number, responsiveFit: boolean): boolean {
+  const distance = followTop - top;
+  return (responsiveFit ? Math.abs(distance) : distance) < 1;
+}
+
+export function pendingScrollAnchor(
+  next: number,
+  lineHeight: number,
+  following: boolean,
+  sequenceOfRow: (row: number) => number,
+): { sequence: number; fraction: number } | undefined {
+  if (following) return undefined;
+  const position = next / lineHeight;
+  const row = Math.floor(position);
+  return { sequence: sequenceOfRow(row), fraction: position - row };
 }

@@ -15,7 +15,9 @@
     "build": "tsdown",
     "types:check": "tsc --noEmit"
   },
-  "dependencies": {},
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
   "devDependencies": {
     "@sigo/typescript-config": "workspace:*"
   }

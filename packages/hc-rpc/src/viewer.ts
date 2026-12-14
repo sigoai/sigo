@@ -10,7 +10,7 @@ import {
 } from "./viewer-backend.ts";
 import { mergeObserve, pollTerminalGrids } from "./viewer-poll.ts";
 
-const { DATA, CREDIT, RESIZE, FACTS, AUTOMATIC_INPUT } = FRAME_KIND;
+const { DATA, CREDIT, RESIZE, SIZE_CONTROL, FACTS, AUTOMATIC_INPUT } = FRAME_KIND;
 
 export type CoreObserveEvent =
   | { kind: "resize"; cols: number; rows: number }
@@ -35,6 +35,8 @@ export interface CoreAttachedInstance {
 }
 
 export interface ObserveCoreOptions {
+  /** Preferred first grid, applied only if a size-control core accepts the passive attach. */
+  initialGrid?: Grid;
   /** Optional shared control session to the local core to reuse, avoiding extra connections when polling remote/legacy core sizes. */
   session?: CoreRpcSession;
   /** Optional persistent framed stream session to multiplex this `terminal.attach` channel onto. */
@@ -64,6 +66,7 @@ export function observeCore(
     ...(options?.session && { sharedSession: options.session }),
     ...(options?.onInstance && { onInstance: options.onInstance }),
     ...(options?.history !== undefined && { history: options.history }),
+    ...(options?.initialGrid && { initialGrid: options.initialGrid }),
   });
 }
 
@@ -145,6 +148,7 @@ async function* streamViewer(options: {
   readonly signal: AbortSignal;
   readonly streamSession?: CoreRpcSession;
   readonly active?: ActiveViewerSpec;
+  readonly initialGrid?: Grid;
   readonly sharedSession?: CoreRpcSession;
   readonly onInstance?: (instance: CoreAttachedInstance) => void;
   readonly history?: number;
@@ -156,6 +160,7 @@ async function* streamViewer(options: {
     signal,
     streamSession,
     active,
+    initialGrid,
     sharedSession,
     onInstance,
     history,
@@ -167,6 +172,7 @@ async function* streamViewer(options: {
         signal,
         streamSession,
         ...(active && { active }),
+        ...(initialGrid && { initialGrid }),
         ...(history !== undefined && { history }),
       })
     : await openDedicatedViewerBackend({
@@ -175,6 +181,7 @@ async function* streamViewer(options: {
         address,
         signal,
         ...(active && { active }),
+        ...(initialGrid && { initialGrid }),
         ...(history !== undefined && { history }),
       });
   if (!backend) return;
@@ -213,7 +220,7 @@ async function* streamViewer(options: {
         : undefined;
     // Legacy cores and remote cores forwarded via `hc machine` do not push resize notifications (`resize_notifications: false`);
     // poll terminal facts periodically and emit a resize when dimensions change (SIGO-200).
-    const tracksGrid = !active && !backend.resizeNotifications;
+    const tracksGrid = !active && !backend.resizeNotifications && !backend.sizeControl;
     let hasGrid = false;
     let lastGrid: Grid | undefined;
     if (tracksGrid && reported(attachedGrid)) {
@@ -289,7 +296,13 @@ async function* streamViewer(options: {
           message;
           message = await backend.nextFrame()
         ) {
-          if (message.kind === RESIZE && message.data.length === 4) {
+          if (
+            (message.kind === RESIZE && message.data.length === 4) ||
+            (backend.sizeControl &&
+              message.kind === SIZE_CONTROL &&
+              message.data.length === 5 &&
+              (message.data[4] === 0 || message.data[4] === 1))
+          ) {
             const cols = message.data.readUInt16LE(0);
             const rows = message.data.readUInt16LE(2);
             if (!cols || !rows) throw new CoreProtocolError("Invalid core grid.");

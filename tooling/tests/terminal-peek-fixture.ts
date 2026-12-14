@@ -12,6 +12,8 @@ import {
   type TestInfo,
 } from "@playwright/test";
 
+import { CoreRpcSession } from "#test-fixtures/hc-rpc";
+
 import { startCoreFaultProxy, type CoreFaultProxy } from "./core-fault-fixture.ts";
 import { layoutRpc, startCore, type ProbeReading } from "./core-fixture.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
@@ -43,18 +45,21 @@ export async function peekFixture(
     useProxy,
     beforeEnvironment,
     native,
+    freshSize,
   }: {
     relayBrowser?: Browser;
     secondPane?: boolean;
     useProxy?: boolean;
     beforeEnvironment?: (root: string, runChild: RunChild) => void;
     native?: boolean;
+    freshSize?: boolean;
   } = {},
 ) {
   const root = mkdtempSync("/tmp/sigo-terminal-peek-");
   let files: ReturnType<typeof createFilesRepoFixture> | undefined;
   let core: Awaited<ReturnType<typeof startCore>> | undefined;
   let proxy: CoreFaultProxy | undefined;
+  let existingViewer: CoreRpcSession | undefined;
   try {
     files = createFilesRepoFixture();
     core = await startCore(join(root, "core"), "peek-parent", undefined, {
@@ -101,6 +106,22 @@ export async function peekFixture(
         })
       ).result,
     ).toEqual({ version: 1 });
+    if (!freshSize) {
+      const session = await CoreRpcSession.connect(core.socketPath, { requireFramed: true });
+      if (session.sizeControl) {
+        existingViewer = session;
+        const address = core.extraAddresses[0];
+        if (!address) throw new Error("Missing Peek helper");
+        const viewer = await session.attachTerminal({
+          address,
+          cols: 200,
+          rows: 120,
+          observe: false,
+          resizeNotifications: false,
+        });
+        await viewer.nextFrame();
+      } else session.close();
+    }
     if (!core.runChild) throw new Error("Missing real-core launcher");
     beforeEnvironment?.(root, core.runChild);
     if (useProxy) proxy = await startCoreFaultProxy(core.socketPath, join(root, "proxy.sock"));
@@ -154,6 +175,7 @@ export async function peekFixture(
       try {
         await proxy?.stop();
       } finally {
+        existingViewer?.close();
         await core?.stop();
       }
     } finally {

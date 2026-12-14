@@ -143,7 +143,7 @@ export function pressedFile(
   links: LinkHover,
   event: MouseEvent,
   verified: boolean,
-): Link | null {
+): readonly Link[] | null {
   if (!host.fileLinks || event.button !== 0 || !fileModifier(event)) return null;
   return links.fileAt(pointAt(host, selection, event), verified);
 }
@@ -153,7 +153,7 @@ export function releasedOnFile(
   selection: Selection,
   links: LinkHover,
   event: MouseEvent,
-  pressed: Link,
+  pressed: readonly Link[],
 ): boolean {
   if (event.button !== 0 || !fileModifier(event)) return false;
   const rect = host.canvas.getBoundingClientRect();

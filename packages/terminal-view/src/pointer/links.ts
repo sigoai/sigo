@@ -3,7 +3,7 @@ import type { TerminalCell, TerminalModel } from "../model.ts";
 import type { TerminalFileLink } from "../view-api.ts";
 import { lineAt } from "./cells.ts";
 import type { CellPoint } from "./cells.ts";
-import { filePathAt } from "./file-links.ts";
+import { filePathsAt } from "./file-links.ts";
 
 /** A link span on a row in the viewport. */
 export interface Link {
@@ -77,24 +77,24 @@ function fileLink(file: TerminalFileLink): Link {
 }
 
 /** OSC 8 takes precedence over plain text. File candidates require an explicit host capability. */
-export function linkAt(terminal: TerminalModel, point: CellPoint, files = false): Link | null {
+export function linksAt(terminal: TerminalModel, point: CellPoint, files = false): Link[] {
   const cells = lineAt(terminal, point.row);
-  if (!cells?.[point.col]) return null;
+  if (!cells?.[point.col]) return [];
   const hyperlink = hyperlinkInLine(terminal, cells, point.col);
   if (hyperlink) {
     const { uri, startCol, endCol } = hyperlink;
     if (files && /^file:/i.test(uri))
-      return fileLink({
-        target: { kind: "file-uri", value: uri },
-        row: point.row,
-        startCol,
-        endCol,
-      });
-    return isOpenableUri(uri) ? { ...hyperlink, row: point.row } : null;
+      return [
+        fileLink({
+          target: { kind: "file-uri", value: uri },
+          row: point.row,
+          startCol,
+          endCol,
+        }),
+      ];
+    return isOpenableUri(uri) ? [{ ...hyperlink, row: point.row }] : [];
   }
   const url = urlInLine(cells, point.col);
-  if (url && isOpenableUri(url.uri)) return { ...url, row: point.row };
-  if (!files) return null;
-  const file = filePathAt(terminal, point);
-  return file ? fileLink(file) : null;
+  if (url && isOpenableUri(url.uri)) return [{ ...url, row: point.row }];
+  return files ? filePathsAt(terminal, point).map(fileLink) : [];
 }

@@ -91,7 +91,7 @@ export async function openCoreFileTransfer(
     return terminalForeground("foreground" in value ? value.foreground : undefined);
   }
   try {
-    if ((await helloFramed(socket, reader)) !== coreId) throw new CoreIdentityChangedError();
+    if ((await helloFramed(socket, reader)).id !== coreId) throw new CoreIdentityChangedError();
     await instance();
     begun = true;
     const reply = await call("terminal.put_begin", { terminal: address, name, bytes, transfer });
@@ -201,7 +201,7 @@ export async function putMachineTerminalFile(
   }
   try {
     socket.setTimeout(RPC_TIMEOUT_MS, () => socket.destroy());
-    if ((await helloFramed(socket, reader)) !== route.hostCoreId || !(await matchingInstance(2)))
+    if ((await helloFramed(socket, reader)).id !== route.hostCoreId || !(await matchingInstance(2)))
       return;
     socket.setTimeout(0);
     const reply = await call(3, "terminal.put", { terminal, name, data: bytes.toString("base64") });

@@ -21,6 +21,7 @@ export interface CoreSessionInit {
   readonly socket: Socket;
   readonly coreId: string;
   readonly coreName: string | null;
+  readonly sizeControl: boolean;
   readonly framed: boolean;
   readonly generation: number;
   readonly remainder: Buffer;
@@ -66,6 +67,7 @@ export async function openCoreSessionInit(
       socket,
       coreId: identity.id,
       coreName: identity.name,
+      sizeControl: identity.sizeControl,
       framed: identity.framed,
       generation,
       remainder,

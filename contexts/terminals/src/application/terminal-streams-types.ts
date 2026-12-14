@@ -35,6 +35,7 @@ export interface TerminalChannelOpener {
     signal: AbortSignal,
     onRoute: (route: CoreObservationRoute) => void,
     history: number | undefined,
+    initialGrid?: TerminalGrid,
   ): AsyncGenerator<TerminalStreamEvent>;
   /** Active channel sized to `grid` (PTY follows the last attached active channel). */
   active(
@@ -55,15 +56,11 @@ export function coreChannelOpener(
   environmentId: string,
 ): TerminalChannelOpener {
   return {
-    observe: (reference, signal, onRoute, history) =>
-      observeTerminal(
-        coreSessions,
-        environmentId,
-        reference,
-        signal,
-        onRoute,
-        history === undefined ? {} : { history },
-      ),
+    observe: (reference, signal, onRoute, history, initialGrid) =>
+      observeTerminal(coreSessions, environmentId, reference, signal, onRoute, {
+        ...(history !== undefined && { history }),
+        ...(initialGrid && { initialGrid }),
+      }),
     active: (reference, grid, signal, onRoute, history) =>
       openActiveTerminal(coreSessions, environmentId, reference, grid, signal, onRoute, history),
     watchSizes: (listener) =>
@@ -110,6 +107,7 @@ export interface Lease {
 }
 
 export interface Channel {
+  readonly initialGrid?: TerminalGrid;
   readonly mode: "observe" | "active";
   readonly owner: Lease | undefined;
   readonly history: number | undefined;

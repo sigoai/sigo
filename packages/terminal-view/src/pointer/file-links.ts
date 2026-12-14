@@ -10,6 +10,8 @@ const PATH_PREFIX = /^(?:~?|[\p{L}\p{N}._-]+)\/(?!\/)/u;
 const PATH_BREAK = /\p{Cc}|\s+(?=(?:~?\/|\.{1,2}\/|["'`]))/u;
 const CLOSERS: Readonly<Record<string, string>> = { "(": ")", "[": "]", "{": "}", "<": ">" };
 const MAX_COLUMNS = 4096;
+const MAX_HARD_BREAKS = 4;
+const EDGE_COLUMNS = 4;
 const MAX_LINE_OR_COL = 10_000_000;
 const UNQUOTED_LINE_SUFFIX = /^(.+?):([1-9]\d*)(?::([1-9]\d*))?(?::)?(?=\s|$)/u;
 const QUOTED_LINE_SUFFIX = /^(.+?):([1-9]\d*)(?::([1-9]\d*))?$/u;
@@ -18,6 +20,11 @@ type FileRow = NonNullable<ReturnType<NonNullable<TerminalModel["fileRow"]>>>;
 interface PathColumn extends CellPoint {
   readonly width: number;
   readonly directoryUri: string | undefined;
+}
+
+interface PathText {
+  readonly text: string;
+  readonly points: readonly PathColumn[];
 }
 
 function logicalRows(terminal: TerminalModel, row: number) {
@@ -49,7 +56,11 @@ function logicalRows(terminal: TerminalModel, row: number) {
 function logicalText(terminal: TerminalModel, row: number) {
   let text = "";
   const points: PathColumn[] = [];
-  for (const part of logicalRows(terminal, row)) {
+  const rows = logicalRows(terminal, row);
+  const first = rows[0];
+  const last = rows.at(-1);
+  if (!first || !last) return;
+  for (const part of rows) {
     if (part.metadata?.truncated) return;
     const cells = lineAt(terminal, part.row);
     if (!cells) return;
@@ -69,7 +80,13 @@ function logicalText(terminal: TerminalModel, row: number) {
       for (let index = 0; index < value.length; index++) points.push(point);
     }
   }
-  return { text, points };
+  const end = text.trimEnd().length;
+  const endCell = points[end - 1];
+  const reachesEdge =
+    last.metadata !== undefined &&
+    endCell?.row === last.row &&
+    endCell.col + endCell.width + EDGE_COLUMNS >= last.metadata.columns;
+  return { text, points, firstRow: first.row, lastRow: last.row, reachesEdge };
 }
 
 function quotedEnd(text: string, start: number, quote: string): number {
@@ -171,11 +188,15 @@ function fileTarget(
     : undefined;
 }
 
-export function filePathAt(terminal: TerminalModel, point: CellPoint): TerminalFileLink | null {
-  const line = logicalText(terminal, point.row);
-  if (!line) return null;
+function pathInText(
+  line: PathText,
+  point: CellPoint,
+  firstBreak = Infinity,
+  lastBreak = -Infinity,
+): TerminalFileLink | null {
   const { text, points } = line;
   for (const { start, end, value, rawValue, line: targetLine, column } of filePaths(text)) {
+    if (start >= firstBreak || end <= lastBreak) continue;
     const cells = points.slice(start, end);
     const hit = cells.filter((cell) => cell.row === point.row);
     const first = hit[0];
@@ -195,4 +216,59 @@ export function filePathAt(terminal: TerminalModel, point: CellPoint): TerminalF
       : null;
   }
   return null;
+}
+
+type LogicalText = NonNullable<ReturnType<typeof logicalText>>;
+
+function joinLines(lines: readonly LogicalText[], point: CellPoint): TerminalFileLink | null {
+  let text = "";
+  const points: PathColumn[] = [];
+  let firstBreak = 0;
+  let lastBreak = 0;
+  for (const [index, line] of lines.entries()) {
+    const start = index === 0 ? 0 : line.text.length - line.text.trimStart().length;
+    const end = line.text.trimEnd().length;
+    if (end <= start || text.length + end - start > MAX_COLUMNS) return null;
+    if (index === 1) firstBreak = text.length;
+    if (index > 0) lastBreak = text.length;
+    text += line.text.slice(start, end);
+    points.push(...line.points.slice(start, end));
+  }
+  return pathInText({ text, points }, point, firstBreak, lastBreak);
+}
+
+export function filePathsAt(terminal: TerminalModel, point: CellPoint): TerminalFileLink[] {
+  const line = logicalText(terminal, point.row);
+  if (!line) return [];
+  const direct = pathInText(line, point);
+  const paths = direct ? [direct] : [];
+  if (!terminal.fileRow) return paths;
+
+  // TUIs can insert their own line breaks and continuation indentation. Only
+  // consider joins near the right edge. The host verifies each candidate.
+  const above: LogicalText[] = [];
+  for (let row = line.firstRow - 1; row >= 0 && above.length < MAX_HARD_BREAKS;) {
+    const previous = logicalText(terminal, row);
+    if (!previous?.reachesEdge) break;
+    above.push(previous);
+    row = previous.firstRow - 1;
+  }
+  const below: LogicalText[] = [];
+  let current = line;
+  while (current.reachesEdge && below.length < MAX_HARD_BREAKS) {
+    const next = logicalText(terminal, current.lastRow + 1);
+    if (!next?.text.trim()) break;
+    below.push(next);
+    current = next;
+  }
+  for (let breaks = 1; breaks <= Math.min(MAX_HARD_BREAKS, above.length + below.length); breaks++) {
+    for (let up = Math.max(0, breaks - below.length); up <= Math.min(breaks, above.length); up++) {
+      const candidate = joinLines(
+        [...above.slice(0, up).toReversed(), line, ...below.slice(0, breaks - up)],
+        point,
+      );
+      if (candidate) paths.push(candidate);
+    }
+  }
+  return paths;
 }

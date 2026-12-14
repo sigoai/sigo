@@ -4,21 +4,22 @@ import {
   isCoreFramedModeUnsupported,
   readSessionDirectory,
 } from "@sigo/hc-rpc";
-import type { CoreAttachedInstance } from "@sigo/hc-rpc";
+import type { CoreAttachedInstance, ObserveCoreOptions } from "@sigo/hc-rpc";
 import { z } from "zod";
 
 import { coreMachineSchema } from "../contract.ts";
 import type { LocalCoreStatus, MachineTargetStatus } from "../contract.ts";
-import type { CoreObservationRoute } from "./core-session-types.ts";
+import type { CoreObservationRoute, CoreObserveOptions } from "./core-session-types.ts";
 
 /** Attach options shared by Observing and active channels: replayed history and the route the attached instance reports. */
 export function attachOptions(
-  options: { history?: number } | undefined,
+  options: CoreObserveOptions | undefined,
   onRoute: ((route: CoreObservationRoute) => void) | undefined,
   route: Omit<CoreObservationRoute, keyof CoreAttachedInstance>,
-): { history?: number; onInstance?: (instance: CoreAttachedInstance) => void } {
+): Pick<ObserveCoreOptions, "history" | "initialGrid" | "onInstance"> {
   return {
     ...(options?.history && { history: options.history }),
+    ...(options?.initialGrid && { initialGrid: options.initialGrid }),
     ...(onRoute && { onInstance: (instance) => onRoute({ ...instance, ...route }) }),
   };
 }

@@ -30,19 +30,6 @@ export {
   isWriteOutcomeUnknown,
 } from "@sigo/hc-rpc";
 
-/** Extra observe options. `history`: main-screen history lines requested from core to replay before first paint on attach (SIGO-287, used by local VT). */
-export interface CoreObserveOptions {
-  readonly history?: number;
-}
-export type {
-  CoreFileReadRequest,
-  CoreFileReadResult,
-  CoreInterruptOutcome,
-  CoreMachineExecRequest,
-  CoreMachineExecResult,
-  CoreRunRequest,
-} from "@sigo/hc-rpc";
-
 export class CoreSessions {
   readonly #paths: () => readonly string[] | Promise<readonly string[]>;
   readonly #manager: LocalCoreSessionManager | undefined;

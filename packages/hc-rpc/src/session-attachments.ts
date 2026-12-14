@@ -1,6 +1,6 @@
 // Logical `terminal.attach` channels multiplexed over a control session (session.ts).
 import { CoreProtocolError, type CoreSessionError } from "./errors.ts";
-import { FRAME_KIND } from "./framing.ts";
+import { FRAME_KIND, parseSizeControlFlag } from "./framing.ts";
 import type {
   ActiveAttachChannel,
   CoreRpcCallOptions,
@@ -44,7 +44,7 @@ export class TerminalAttachments {
   handleFrame(channel: number, kind: number, payload: Buffer, closeKind: number): boolean {
     const attachChannel = this.#channels.get(channel);
     if (!attachChannel) return false;
-    if (kind === FRAME_KIND.DATA || kind === FRAME_KIND.RESIZE)
+    if (kind === FRAME_KIND.DATA || kind === FRAME_KIND.RESIZE || kind === FRAME_KIND.SIZE_CONTROL)
       attachChannel.pushFrame(kind, Buffer.from(payload));
     else if (kind === closeKind) attachChannel.onPeerClose();
     else if (kind === FRAME_KIND.CREDIT) {
@@ -79,6 +79,7 @@ export class TerminalAttachments {
       rows: options.rows,
       observe: options.observe,
       resize_notifications: options.resizeNotifications,
+      ...(options.sizeControl && { size_control: true, resumed: true }),
       ...(options.history !== undefined && options.history > 0 && { history: options.history }),
     };
 
@@ -143,6 +144,7 @@ export class TerminalAttachments {
           channel: number;
           terminal: Record<string, unknown>;
           resizeNotifications: boolean;
+          sizeControl: boolean;
           automaticInput: boolean;
         }
       | undefined;
@@ -171,6 +173,15 @@ export class TerminalAttachments {
           throw new CoreProtocolError("Unsupported core attach response.");
         }
         channelNumber = result.channel;
+        let sizeControl: boolean;
+        try {
+          sizeControl = parseSizeControlFlag(
+            "size_control" in result ? result.size_control : undefined,
+          );
+        } catch (error) {
+          closeLocal(true);
+          throw error;
+        }
         const previous = this.#channels.get(channelNumber);
         previous?.onPeerClose();
         io.deleteClosing(channelNumber);
@@ -180,6 +191,7 @@ export class TerminalAttachments {
           terminal: { ...result.terminal },
           resizeNotifications:
             "resize_notifications" in result && result.resize_notifications === true,
+          sizeControl,
           automaticInput: "automatic_input" in result && result.automatic_input === true,
         };
       },
@@ -197,6 +209,7 @@ export class TerminalAttachments {
       channel: ready.channel,
       terminal: ready.terminal,
       resizeNotifications: ready.resizeNotifications,
+      sizeControl: ready.sizeControl,
       automaticInput: ready.automaticInput,
       get state() {
         return localClosed || peerClosed || failure ? "closed" : "open";

@@ -36,14 +36,17 @@ function Harness({
   view,
   ownsGrid = false,
   modelTrimmed = false,
+  peekScreen,
 }: {
   view: TerminalView;
   ownsGrid?: boolean;
   modelTrimmed?: boolean;
+  peekScreen?: { getCursor: () => { y: number }; onFrame: (sync: () => void) => void };
 }) {
   const { host, viewport, attach, controls, atHistoryTop, historyTrimmed } = useTerminalViewport(
     true,
     "test-target",
+    Boolean(peekScreen),
   );
   const attachOnce = useEffectEvent(attach);
   useEffect(() => {
@@ -66,12 +69,14 @@ function Harness({
         scrollbackText: () => undefined,
         findCachedHistoryRow: () => undefined,
         isHistoryTrimmed: () => modelTrimmed,
+        ...(peekScreen && { getCursor: peekScreen.getCursor }),
       },
       () => ownsGrid,
     );
     handle?.reveal();
+    if (handle) peekScreen?.onFrame(handle.historySynced);
     return () => handle?.dispose();
-  }, [modelTrimmed, ownsGrid, view, viewport]);
+  }, [modelTrimmed, ownsGrid, peekScreen, view, viewport]);
 
   return (
     <div
@@ -155,4 +160,27 @@ test("reports historyTrimmed when byte-capped local VT evicted older pages below
   const presentation = container.querySelector(".terminal-presentation");
   expect(presentation).toHaveAttribute("data-test-at-top", "true");
   expect(presentation).toHaveAttribute("data-test-trimmed", "true");
+});
+
+test("an actual-size Peek follows the live cursor while the viewport shows the end of history", async () => {
+  const { view } = stubTerminalView({ rows: 40, scrollbackLength: 30 });
+  let cursorRow = 0;
+  let syncFrame: (() => void) | undefined;
+  const { container } = render(
+    <Harness
+      view={view}
+      peekScreen={{
+        getCursor: () => ({ y: cursorRow }),
+        onFrame: (sync) => {
+          syncFrame = sync;
+        },
+      }}
+    />,
+  );
+  const viewport = container.querySelector(".terminal-viewport");
+  expect(viewport?.scrollTop).toBe(420);
+  cursorRow = 2;
+  act(() => syncFrame?.());
+  await waitFor(() => expect(viewport?.scrollTop).toBe(460));
+  expect(screen.queryByRole("button", { name: "Jump to latest" })).toBeNull();
 });

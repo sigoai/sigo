@@ -1,9 +1,11 @@
 import { ReconnectInput } from "@sigo/terminals/client";
-import type {
-  ControlRecord,
-  TerminalGrid,
-  TerminalResumeCursor,
-  UpstreamRecord,
+import {
+  TERMINAL_RECORDS_INITIAL_GRID_VERSION,
+  TERMINAL_RECORDS_RESUME_VERSION,
+  type ControlRecord,
+  type TerminalGrid,
+  type TerminalResumeCursor,
+  type UpstreamRecord,
 } from "@sigo/terminals/contract";
 
 import type { Sending, Tracked } from "./channel-mount-types.ts";
@@ -17,6 +19,8 @@ const TAKE_RECEIPT_TIMEOUT_MS = 5000;
 export interface ResumePorts {
   readonly mountId: number;
   readonly visible: () => boolean;
+  readonly revision: () => number | undefined;
+  readonly initialGrid: TerminalGrid | undefined;
   readonly engineMounted: () => boolean;
   readonly drawn: () => TerminalGrid | undefined;
   /** Refuse input during a stream restart. */
@@ -85,6 +89,24 @@ export class MountResume {
 
   advance(bytes: number) {
     if (this.#cursor) this.#cursor.offset += bytes;
+  }
+
+  /** Attach initial-grid or resume metadata to an outbound mount record per the peer's advertised revision. */
+  prepareMount(record: Extract<UpstreamRecord, { kind: "mount" }>): UpstreamRecord {
+    const visible = this.#ports.visible();
+    const mount = { ...record, visible };
+    const peerRevision = this.#ports.revision() ?? 0;
+    const { initialGrid } = this.#ports;
+    if (
+      peerRevision >= TERMINAL_RECORDS_INITIAL_GRID_VERSION &&
+      initialGrid &&
+      !this.#cursor &&
+      visible
+    )
+      return { ...mount, initialGrid };
+    return peerRevision >= TERMINAL_RECORDS_RESUME_VERSION
+      ? { ...mount, resume: this.#cursor ? { cursor: this.#cursor } : {} }
+      : mount;
   }
 
   disconnect(): boolean {
