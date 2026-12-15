@@ -700,7 +700,7 @@ pub fn collect_node_terminals(node: &Value, out: &mut Vec<String>) {
     }
 }
 
-fn already_placed(doc: &Value, intent_id: &str) -> bool {
+pub fn already_placed(doc: &Value, intent_id: &str) -> bool {
     let ids = layout_ids(intent_id);
     let Some(spaces) = doc
         .as_object()
@@ -1742,6 +1742,260 @@ fn apply_move_pane(
         Some(inserted) => MovePaneOutcome::Updated(inserted),
         None => MovePaneOutcome::Obsolete,
     }
+}
+
+/// Resolved target metadata for `create-terminal` placement validation and cwd inheritance.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlacementTargetInfo {
+    pub space_folder: Option<String>,
+    pub source_terminal: Option<String>,
+}
+
+/// Resolve the target Space and optional source Terminal for a `create-terminal` placement.
+/// Returns `None` when the target Space, Tab, or Pane no longer exists (or `SplitCurrentDirectory`
+/// source terminal mismatch).
+pub fn resolve_placement_target(
+    doc: &Value,
+    placement: &CreateTerminalPlacement,
+) -> Option<PlacementTargetInfo> {
+    if matches!(placement, CreateTerminalPlacement::Space { .. }) {
+        return Some(PlacementTargetInfo {
+            space_folder: None,
+            source_terminal: None,
+        });
+    }
+    let spaces = doc.as_object()?.get("spaces")?.as_array()?;
+    let space_id = match placement {
+        CreateTerminalPlacement::Space { .. } => unreachable!(),
+        CreateTerminalPlacement::Tab { space_id }
+        | CreateTerminalPlacement::TabCurrentDirectory { space_id, .. }
+        | CreateTerminalPlacement::Split { space_id, .. }
+        | CreateTerminalPlacement::SplitCurrentDirectory { space_id, .. } => space_id.as_str(),
+    };
+    let space = spaces.iter().find(|sp| node_id(sp) == Some(space_id))?;
+    let space_folder = space
+        .as_object()
+        .and_then(|o| o.get("folder"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned);
+
+    match placement {
+        CreateTerminalPlacement::Space { .. } => unreachable!(),
+        CreateTerminalPlacement::Tab { .. } => Some(PlacementTargetInfo {
+            space_folder,
+            source_terminal: None,
+        }),
+        CreateTerminalPlacement::TabCurrentDirectory { terminal, .. } => {
+            let mut terminals = Vec::new();
+            collect_space_terminals(space, &mut terminals);
+            let source_terminal = terminal
+                .as_ref()
+                .filter(|t| terminals.iter().any(|candidate| candidate == *t))
+                .cloned();
+            Some(PlacementTargetInfo {
+                space_folder,
+                source_terminal,
+            })
+        }
+        CreateTerminalPlacement::Split {
+            tab_id, pane_id, ..
+        } => {
+            let root = find_tab_root(doc, space_id, tab_id)?;
+            let pane = find_block_by_id(root, pane_id)?;
+            let source_terminal = pane
+                .as_object()
+                .and_then(|o| o.get("content"))
+                .and_then(Value::as_object)
+                .and_then(|c| c.get("terminal"))
+                .and_then(Value::as_str)
+                .map(ToOwned::to_owned);
+            Some(PlacementTargetInfo {
+                space_folder,
+                source_terminal,
+            })
+        }
+        CreateTerminalPlacement::SplitCurrentDirectory {
+            tab_id,
+            pane_id,
+            terminal,
+            ..
+        } => {
+            let root = find_tab_root(doc, space_id, tab_id)?;
+            let pane = find_block_by_id(root, pane_id)?;
+            let source_terminal = pane
+                .as_object()
+                .and_then(|o| o.get("content"))
+                .and_then(Value::as_object)
+                .and_then(|c| c.get("terminal"))
+                .and_then(Value::as_str)
+                .map(ToOwned::to_owned);
+            if source_terminal.as_deref() != terminal.as_deref() {
+                return None;
+            }
+            Some(PlacementTargetInfo {
+                space_folder,
+                source_terminal,
+            })
+        }
+    }
+}
+
+/// Collect deduplicated terminal addresses affected by `ClosePane` or `CloseTab` (matching
+/// `contexts/layout/src/server/terminal-replacement.ts`).
+pub fn closing_terminals(doc: &Value, intent: &LayoutIntent) -> Vec<String> {
+    let mut raw = Vec::new();
+    match intent {
+        LayoutIntent::CloseTab {
+            space_id, tab_id, ..
+        } => {
+            if let Some(root) = find_tab_root(doc, space_id, tab_id) {
+                collect_node_terminals(root, &mut raw);
+            }
+        }
+        LayoutIntent::ClosePane {
+            space_id,
+            tab_id,
+            pane_id,
+            ..
+        } => {
+            if let Some(root) = find_tab_root(doc, space_id, tab_id)
+                && let Some(pane) = find_block_by_id(root, pane_id)
+            {
+                collect_node_terminals(pane, &mut raw);
+            }
+        }
+        _ => return Vec::new(),
+    }
+    let mut seen = HashSet::new();
+    raw.into_iter()
+        .filter(|addr| seen.insert(addr.clone()))
+        .collect()
+}
+
+/// Locate the Tab and Pane IDs hosting an externally-mounted terminal after a concurrent write
+/// (matching `create-terminal.ts` `placeWithRetry`).
+pub fn find_placed_terminal_ids(
+    doc: &Value,
+    placement: &CreateTerminalPlacement,
+    address: &str,
+) -> (Option<String>, Option<String>) {
+    let (space_id, tab_hint, is_tab_cd) = match placement {
+        CreateTerminalPlacement::SplitCurrentDirectory {
+            space_id, tab_id, ..
+        } => (space_id.as_str(), Some(tab_id.as_str()), false),
+        CreateTerminalPlacement::TabCurrentDirectory { space_id, .. } => {
+            (space_id.as_str(), None, true)
+        }
+        _ => return (None, None),
+    };
+    let Some(spaces) = doc
+        .as_object()
+        .and_then(|o| o.get("spaces"))
+        .and_then(Value::as_array)
+    else {
+        return (None, None);
+    };
+    let Some(space) = spaces.iter().find(|s| node_id(s) == Some(space_id)) else {
+        return (None, None);
+    };
+    let Some(tabs) = space
+        .as_object()
+        .and_then(|o| o.get("tabs"))
+        .and_then(Value::as_array)
+    else {
+        return (None, None);
+    };
+    let tab = if let Some(tid) = tab_hint {
+        tabs.iter().find(|t| node_id(t) == Some(tid))
+    } else {
+        tabs.iter().find(|t| {
+            t.as_object()
+                .and_then(|o| o.get("root"))
+                .is_some_and(|root| find_block_by_terminal(root, address).is_some())
+        })
+    };
+    let Some(tab) = tab else {
+        return (None, None);
+    };
+    let pane_id = tab
+        .as_object()
+        .and_then(|o| o.get("root"))
+        .and_then(|root| find_block_by_terminal(root, address))
+        .and_then(node_id)
+        .map(ToOwned::to_owned);
+    let created_tab_id = if is_tab_cd {
+        node_id(tab).map(ToOwned::to_owned)
+    } else {
+        None
+    };
+    (created_tab_id, pane_id)
+}
+
+fn find_block_by_terminal<'a>(node: &'a Value, address: &str) -> Option<&'a Value> {
+    match node_type(node) {
+        Some("block") => {
+            let term = node
+                .as_object()?
+                .get("content")?
+                .as_object()?
+                .get("terminal")?
+                .as_str()?;
+            (term == address).then_some(node)
+        }
+        t if is_split_type(t) => {
+            let children = node.as_object()?.get("children")?.as_array()?;
+            children
+                .iter()
+                .find_map(|child| find_block_by_terminal(child, address))
+        }
+        _ => None,
+    }
+}
+
+/// Compute per-Space places (first terminal's cwd in layout order, falling back to Space `folder`),
+/// matching `contexts/layout/src/contract/spaces.ts` `spacePlaces`.
+pub fn space_places(
+    doc: Option<&Value>,
+    terminal_cwds: &HashMap<String, String>,
+) -> HashMap<String, String> {
+    let mut places = HashMap::new();
+    let Some(spaces) = doc
+        .and_then(Value::as_object)
+        .and_then(|o| o.get("spaces"))
+        .and_then(Value::as_array)
+    else {
+        return places;
+    };
+    for space in spaces {
+        let Some(space_id) = node_id(space) else {
+            continue;
+        };
+        let mut terminals = Vec::new();
+        collect_space_terminals(space, &mut terminals);
+        let place = terminals
+            .iter()
+            .find_map(|addr| {
+                terminal_cwds
+                    .get(addr)
+                    .filter(|c| !c.trim().is_empty())
+                    .cloned()
+            })
+            .or_else(|| {
+                space
+                    .as_object()
+                    .and_then(|o| o.get("folder"))
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(ToOwned::to_owned)
+            });
+        if let Some(p) = place {
+            places.insert(space_id.to_owned(), p);
+        }
+    }
+    places
 }
 
 /// Helper: check whether a terminal address is currently referenced anywhere in a layout document.

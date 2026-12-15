@@ -26,6 +26,18 @@ pub mod files {
     }
 }
 
+pub mod layout {
+    pub mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/sigo.layout.v1.rs"));
+    }
+}
+
+pub mod model_access {
+    pub mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/sigo.model_access.v1.rs"));
+    }
+}
+
 pub mod rpc {
     pub mod v1 {
         include!(concat!(env!("OUT_DIR"), "/sigo.rpc.v1.rs"));
@@ -99,6 +111,35 @@ pub const METHOD_BOTS_DELETE: &str = "/sigo.bots.v1.BotsService/DeleteBot";
 pub const METHOD_BOTS_GET_DOCUMENT: &str = "/sigo.bots.v1.BotsService/GetBotDocument";
 pub const METHOD_BOTS_SAVE_DOCUMENT: &str = "/sigo.bots.v1.BotsService/SaveBotDocument";
 
+/// Fully qualified RPC method paths for `sigo.model_access.v1.ModelAccessService` (served by `sigo-runtime`).
+pub const METHOD_MODEL_ACCESS_GET_OVERVIEW: &str =
+    "/sigo.model_access.v1.ModelAccessService/GetOverview";
+pub const METHOD_MODEL_ACCESS_DETECT_CLI_AGENTS: &str =
+    "/sigo.model_access.v1.ModelAccessService/DetectCliAgents";
+pub const METHOD_MODEL_ACCESS_UPDATE_SLOTS: &str =
+    "/sigo.model_access.v1.ModelAccessService/UpdateSlots";
+pub const METHOD_MODEL_ACCESS_CONNECT_CREDENTIAL: &str =
+    "/sigo.model_access.v1.ModelAccessService/ConnectCredential";
+pub const METHOD_MODEL_ACCESS_CONNECT_CUSTOM_ENDPOINT: &str =
+    "/sigo.model_access.v1.ModelAccessService/ConnectCustomEndpoint";
+pub const METHOD_MODEL_ACCESS_REPLACE_CREDENTIAL: &str =
+    "/sigo.model_access.v1.ModelAccessService/ReplaceCredential";
+pub const METHOD_MODEL_ACCESS_RECHECK_CREDENTIAL: &str =
+    "/sigo.model_access.v1.ModelAccessService/RecheckCredential";
+pub const METHOD_MODEL_ACCESS_DISCONNECT_CREDENTIAL: &str =
+    "/sigo.model_access.v1.ModelAccessService/DisconnectCredential";
+pub const METHOD_MODEL_ACCESS_GET_CREDENTIAL_BALANCE: &str =
+    "/sigo.model_access.v1.ModelAccessService/GetCredentialBalance";
+pub const METHOD_MODEL_ACCESS_DISCOVER_CUSTOM_MODELS: &str =
+    "/sigo.model_access.v1.ModelAccessService/DiscoverCustomModels";
+pub const METHOD_MODEL_ACCESS_GET_QUOTA: &str = "/sigo.model_access.v1.ModelAccessService/GetQuota";
+pub const METHOD_MODEL_ACCESS_REPORT_QUOTA: &str =
+    "/sigo.model_access.v1.ModelAccessService/ReportQuota";
+pub const METHOD_MODEL_ACCESS_CLEAR_QUOTA: &str =
+    "/sigo.model_access.v1.ModelAccessService/ClearQuota";
+pub const METHOD_MODEL_ACCESS_START_CODING_PLAN_SIGN_IN: &str =
+    "/sigo.model_access.v1.ModelAccessService/StartCodingPlanSignIn";
+
 /// Service method prefixes owned by the on-demand `sigo-runtime` process and transparently
 /// forwarded by `sigo-daemon` over the private daemon <-> runtime mux.
 pub const RUNTIME_SERVICE_PREFIXES: &[&str] = &[
@@ -162,6 +203,11 @@ pub const METHOD_FILES_RESOLVE_TERMINAL_PATH: &str =
 pub const METHOD_FILES_LIST_DIR: &str = "/sigo.files.v1.FilesService/ListDir";
 pub const METHOD_FILES_READ_FILE: &str = "/sigo.files.v1.FilesService/ReadFile";
 pub const METHOD_FILES_CANCEL_OPERATION: &str = "/sigo.files.v1.FilesService/CancelOperation";
+
+/// Fully qualified RPC method paths for `sigo.layout.v1.LayoutService`.
+pub const METHOD_LAYOUT_READ: &str = "/sigo.layout.v1.LayoutService/ReadLayout";
+pub const METHOD_LAYOUT_EDIT: &str = "/sigo.layout.v1.LayoutService/EditLayout";
+pub const METHOD_LAYOUT_WATCH: &str = "/sigo.layout.v1.LayoutService/WatchLayout";
 
 /// Fully qualified RPC method paths for `sigo.terminal.v1.TerminalService`.
 pub const METHOD_TERMINAL_LIST_CATALOG: &str = "/sigo.terminal.v1.TerminalService/ListCatalog";
@@ -240,6 +286,10 @@ pub const DOMAIN_CODE_FILES_REMOTE_MACHINE_UNSUPPORTED: &str = "remote_machine_u
 pub const DOMAIN_CODE_FILES_UNAVAILABLE: &str = "unavailable";
 pub const DOMAIN_CODE_FILES_LIMIT_EXCEEDED: &str = "limit_exceeded";
 pub const DOMAIN_CODE_FILES_INTERNAL_ERROR: &str = "internal_error";
+pub const DOMAIN_CODE_LAYOUT_UNAVAILABLE: &str = "layout_unavailable";
+pub const DOMAIN_CODE_CONTROL_DENIED: &str = "control_denied";
+pub const DOMAIN_CODE_OUTCOME_UNKNOWN: &str = "outcome_unknown";
+pub const DOMAIN_CODE_UNSUPPORTED_INTENT: &str = "unsupported_intent";
 
 /// Supported Environment protocol versions for this build.
 pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[1];

@@ -724,6 +724,7 @@ mod tests {
             core_config.clone(),
             streams.clone(),
         );
+        let layout = crate::layout::LayoutManager::new(streams.clone(), agents.clone());
         Arc::new(DaemonRpcState {
             state_dir: state_dir.to_path_buf(),
             app_version: "0.1.0-test".to_owned(),
@@ -739,6 +740,7 @@ mod tests {
             files: crate::files::FilesManager::new(),
             streams,
             agents,
+            layout,
             workspace_replica: WorkspaceReplicaManager::new(state_dir.to_path_buf(), None),
             runtime: RuntimeSupervisor::new(
                 RuntimeSupervisorConfig::from_env(state_dir.to_path_buf(), "env-test".to_owned()),

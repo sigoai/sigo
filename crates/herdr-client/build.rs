@@ -344,6 +344,12 @@ fn emit_open_string_enum(out: &mut String, name: &str, doc: &str, variants: &[(S
     let _ = writeln!(out, "    }}");
     let _ = writeln!(out, "}}\n");
 
+    let _ = writeln!(out, "impl Default for {name} {{");
+    let _ = writeln!(out, "    fn default() -> Self {{");
+    let _ = writeln!(out, "        Self::Unknown(String::new())");
+    let _ = writeln!(out, "    }}");
+    let _ = writeln!(out, "}}\n");
+
     let _ = writeln!(out, "impl Serialize for {name} {{");
     let _ = writeln!(
         out,
@@ -418,7 +424,10 @@ fn emit_schema(out: &mut String, name: &str, schema: &Value) {
             if let Some(orig) = rename {
                 let _ = writeln!(out, "    #[serde(rename = {orig:?})]");
             }
-            if needs_default {
+            let tolerant_default = (matches!(name, "Terminal" | "RunResult")
+                && prop_name != "address")
+                || name == "Foreground";
+            if needs_default || tolerant_default {
                 let _ = writeln!(out, "    #[serde(default)]");
             }
             if !is_required && rust_ty.starts_with("Option<") {

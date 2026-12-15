@@ -74,6 +74,7 @@ use crate::files::FilesManager;
 use crate::files::rpc::register_files_handlers;
 #[cfg(unix)]
 use crate::handoff::{bind_atomic_generation_socket, set_cloexec};
+use crate::layout::{LayoutManager, register_layout_handlers};
 use crate::paths::{SocketPermissionError, ensure_private_socket_dir, resolve_socket_endpoint};
 use crate::peer::{PeerCredentials, identify_unix_peer};
 use crate::relay_link::{RelayState, read_environment_snapshot};
@@ -106,6 +107,7 @@ pub struct DaemonRpcState {
     pub files: FilesManager,
     pub streams: TerminalStreamManager,
     pub agents: AgentProjectionManager,
+    pub layout: LayoutManager,
     pub workspace_replica: WorkspaceReplicaManager,
     pub runtime: RuntimeSupervisor,
     pub restart_tx: Option<mpsc::UnboundedSender<RestartRequest>>,
@@ -332,6 +334,7 @@ pub async fn serve_authenticated_mux_session(
         Arc::clone(&state),
         SessionCaller::Local(peer.clone()),
     );
+    register_layout_handlers(&server, Arc::clone(&state), peer.clone());
     register_terminal_handlers(&server, Arc::clone(&state), peer.clone());
     register_agent_handlers(&server, Arc::clone(&state), peer.clone());
     register_workbench_handlers(&server, Arc::clone(&state), peer.clone());

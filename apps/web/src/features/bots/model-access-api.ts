@@ -8,9 +8,12 @@ import {
   useModelAccessMutations as useSharedModelAccess,
   modelAccessOverviewQueryOptions,
 } from "@sigo/model-access/headless";
+import { createLoopbackChannelCarrier } from "@sigo/relay/channel-client";
 import { useQuery } from "@tanstack/react-query";
 import { HTTPError } from "ky";
 
+import { pageOrigin } from "../account/page-location.ts";
+import { DAEMON_PROTOCOL } from "../environment/daemon-protocol.ts";
 import {
   computerClient,
   environmentKey,
@@ -22,7 +25,7 @@ export { ModelAccessRequestError };
 
 /** Build a `ModelAccessApiTransport` over an `EnvironmentClient` (reuses `"bots"` access proof). */
 export function createWebModelAccessTransport(client: EnvironmentClient): ModelAccessApiTransport {
-  return {
+  const orpcTransport: ModelAccessApiTransport = {
     async postJson(path, body, signal) {
       try {
         return await client.api
@@ -47,6 +50,29 @@ export function createWebModelAccessTransport(client: EnvironmentClient): ModelA
         }
         throw error;
       }
+    },
+  };
+
+  if (DAEMON_PROTOCOL !== "proto" || client.target.via !== "local") {
+    return orpcTransport;
+  }
+
+  return {
+    async postJson(path, body, signal) {
+      const { createProtoModelAccessTransport, PROTO_MODEL_ACCESS_PATHS } =
+        await import("./model-access-proto.ts");
+      if (!PROTO_MODEL_ACCESS_PATHS.has(path)) {
+        return orpcTransport.postJson(path, body, signal);
+      }
+      const transport = createProtoModelAccessTransport(
+        (active) =>
+          createLoopbackChannelCarrier(
+            new URL(pageOrigin()),
+            active ?? new AbortController().signal,
+          ),
+        orpcTransport,
+      );
+      return transport.postJson(path, body, signal);
     },
   };
 }

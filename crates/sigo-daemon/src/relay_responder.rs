@@ -47,6 +47,7 @@ use crate::access::store::StoredDeviceTrust;
 use crate::access::{RelayDeviceContext, SessionCaller};
 use crate::files::rpc::register_files_handlers;
 use crate::health::now_unix_ms;
+use crate::layout::{register_layout_handlers, register_layout_handlers_for_caller};
 use crate::peer::PeerCredentials;
 use crate::rpc_server::{
     DaemonRpcState, register_computer_handlers, register_environment_handlers,
@@ -597,6 +598,7 @@ async fn serve_relay_mux_session(
     register_access_handlers(&server, Arc::clone(&rpc_state), caller.clone());
     register_environment_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
     register_files_handlers(&server, Arc::clone(&rpc_state), caller.clone());
+    register_layout_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
     register_workspace_replica_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
     register_terminal_handlers_for_caller(&server, Arc::clone(&rpc_state), caller);
     // ComputerService is Local-owner-only; pass non-owner credentials so Relay callers are refused.
@@ -728,6 +730,7 @@ pub async fn serve_mux_session(
         Arc::clone(&rpc_state),
         SessionCaller::Local(peer.clone()),
     );
+    register_layout_handlers(&server, Arc::clone(&rpc_state), peer.clone());
     register_terminal_handlers(&server, Arc::clone(&rpc_state), peer.clone());
     register_computer_handlers(&server, Arc::clone(&rpc_state), peer.clone());
 
@@ -1326,6 +1329,7 @@ mod tests {
             core_config.clone(),
             streams.clone(),
         );
+        let layout = crate::layout::LayoutManager::new(streams.clone(), agents.clone());
         let rpc_state = Arc::new(DaemonRpcState {
             state_dir: state_dir.clone(),
             app_version: "0.1.0".to_owned(),
@@ -1341,6 +1345,7 @@ mod tests {
             files: crate::files::FilesManager::new(),
             streams,
             agents,
+            layout,
             workspace_replica: crate::workspace_replica::WorkspaceReplicaManager::new(
                 state_dir.clone(),
                 None,
@@ -1468,6 +1473,7 @@ mod tests {
             core_config.clone(),
             streams.clone(),
         );
+        let layout = crate::layout::LayoutManager::new(streams.clone(), agents.clone());
         let rpc_state = Arc::new(DaemonRpcState {
             state_dir: state_dir.clone(),
             app_version: "0.1.0".to_owned(),
@@ -1483,6 +1489,7 @@ mod tests {
             files: crate::files::FilesManager::new(),
             streams,
             agents,
+            layout,
             workspace_replica: crate::workspace_replica::WorkspaceReplicaManager::new(
                 state_dir.clone(),
                 None,

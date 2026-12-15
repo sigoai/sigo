@@ -3,11 +3,16 @@ export {
   APPROVAL_REQUIRED_DOMAIN_CODE,
   BOT_CONVERSATION_VERSION_MISMATCH_DOMAIN_CODE,
   BOT_NOT_FOUND_DOMAIN_CODE,
+  CONTROL_DENIED_DOMAIN_CODE,
+  CORE_UNAVAILABLE_DOMAIN_CODE,
   DaemonRpcError,
   INVALID_REQUEST_DOMAIN_CODE,
   isDaemonRpcError,
+  LAYOUT_UNAVAILABLE_DOMAIN_CODE,
+  OUTCOME_UNKNOWN_DOMAIN_CODE,
   OWNER_ONLY_DOMAIN_CODE,
   RUNTIME_UNAVAILABLE_DOMAIN_CODE,
+  UNSUPPORTED_INTENT_DOMAIN_CODE,
   UPDATE_CLIENT_DOMAIN_CODE,
   UPDATE_DAEMON_DOMAIN_CODE,
 } from "./errors.ts";
@@ -21,6 +26,8 @@ export {
   FRAME_TRAILER,
   type DecodedResponseFrame,
 } from "./framing.ts";
+export * from "./layout.ts";
+export * from "./model-access.ts";
 export {
   AccountLinkLoginSchema,
   ApprovalState,
