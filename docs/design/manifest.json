@@ -6322,13 +6322,55 @@
     {
       "board": "DeskTaskDetail",
       "state": {
-        "state": "direct-done|all-done|paste-preview|paste-limit|paste-created|drag-order|drag-nest|closed|canceled|closed-limit|completed-all|undo-conflict|convert|converted|convert-conflict|parent-picker|moved-project",
+        "state": "direct-done|all-done|paste-preview|paste-limit|paste-created|closed|canceled|closed-limit|completed-all|convert|converted|convert-conflict",
         "width": "wide|narrow",
         "platform": "desktop"
       },
       "platform": "desktop",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "drag-order|drag-nest",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-moves.spec.ts#Task drag reorder and nest with keyboard focus @desktop",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "parent-picker|moved-project",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-moves.spec.ts#Task parent picker, cross-Project feedback, and Undo @desktop",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "undo-conflict",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-moves.spec.ts#Task move and guarded Undo reconcile after reconnect @desktop",
+      "status": "partial"
     },
     {
       "board": "DeskTaskDetail",
@@ -6413,13 +6455,55 @@
     {
       "board": "DeskTaskDetail",
       "state": {
-        "state": "direct-done|all-done|paste-preview|paste-limit|paste-created|drag-order|drag-nest|closed|canceled|closed-limit|completed-all|undo-conflict|convert|converted|convert-conflict|parent-picker|moved-project",
+        "state": "direct-done|all-done|paste-preview|paste-limit|paste-created|closed|canceled|closed-limit|completed-all|convert|converted|convert-conflict",
         "width": "wide|narrow",
         "platform": "web"
       },
       "platform": "web",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "drag-order|drag-nest",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-moves.spec.ts#Task drag reorder and nest with keyboard focus",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "parent-picker|moved-project",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-moves.spec.ts#Task parent picker, cross-Project feedback, and Undo",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "undo-conflict",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-moves.spec.ts#Task move and guarded Undo reconcile after reconnect",
+      "status": "partial"
     },
     {
       "board": "DeskTaskDetail",

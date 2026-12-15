@@ -37,3 +37,18 @@ export function taskAncestors(task: TaskRow, rows: readonly TaskRow[]): TaskRow[
   }
   return ancestors.toReversed();
 }
+
+export function taskSubtreeIds(
+  rootId: string,
+  childrenByParent: ReadonlyMap<string, readonly TaskRow[]>,
+): ReadonlySet<string> {
+  const ids = new Set<string>();
+  const pending = [rootId];
+  while (pending.length > 0) {
+    const id = pending.pop();
+    if (!id || ids.has(id)) continue;
+    ids.add(id);
+    for (const child of childrenByParent.get(id) ?? []) pending.push(child.id);
+  }
+  return ids;
+}

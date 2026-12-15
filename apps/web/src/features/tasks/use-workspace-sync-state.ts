@@ -40,6 +40,7 @@ import {
   TOAST_AUTO_DISMISS_MS,
   createSyncTokenProvider,
   formatMutationRejectionMessage,
+  formatTaskMoveRejection,
   readSessionSyncFields,
   type ActiveSessionSnapshot,
   type TaskToastNotice,
@@ -135,7 +136,9 @@ export function useWorkspaceSyncState({
     undoStackRef.current.remove(rejection.mutationId);
     showToast({
       kind: "rejected",
-      message: formatMutationRejectionMessage(rejection),
+      ...(formatTaskMoveRejection(rejection) ?? {
+        message: formatMutationRejectionMessage(rejection),
+      }),
       undoable: false,
     });
   });

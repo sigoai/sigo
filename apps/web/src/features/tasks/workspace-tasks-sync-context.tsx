@@ -194,6 +194,7 @@ function ActiveWorkspaceTasksSyncProvider({
     restoreTask,
     resolveTaskIdentifier,
     showInfoToast,
+    moveTask,
     recordWorkspaceUndo,
     undoLast,
   } = useWorkspaceTaskActions({
@@ -354,6 +355,7 @@ function ActiveWorkspaceTasksSyncProvider({
           restoreTask,
           resolveTaskIdentifier,
           undoLast,
+          moveTask,
           recordWorkspaceUndo,
           showInfoToast,
           dismissToast,

@@ -7,7 +7,7 @@ import {
   type TaskStatusRow,
 } from "@sigo/tasks/contract";
 import type { WorkspaceMember } from "@sigo/workspaces/contract";
-import { Calendar, ChevronDown, ChevronRight } from "lucide-react";
+import { Calendar, ChevronDown, ChevronRight, GripVertical } from "lucide-react";
 
 import { cn } from "../../ui/index.ts";
 import { SubTaskProgressChip } from "./sub-task-progress-chip.tsx";
@@ -18,12 +18,14 @@ import {
   formatShortDueDate,
 } from "./task-glyphs.tsx";
 import { TaskOwnerPicker, TaskPriorityPicker, TaskStatusPicker } from "./task-pickers.tsx";
+import type { SubTaskRowMove } from "./use-sub-task-moves.ts";
 
 const propertyButton =
   "grid size-6 flex-none cursor-pointer place-items-center rounded-inner border-0 bg-transparent text-fg-muted outline-none hover:bg-fill-regular focus-visible:ring-2 focus-visible:ring-line-focus";
 
 export function SubTaskRow({
   task,
+  move,
   statuses,
   members,
   progress,
@@ -36,6 +38,7 @@ export function SubTaskRow({
   onUpdate,
 }: {
   readonly task: TaskRow;
+  readonly move: SubTaskRowMove | undefined;
   readonly statuses: readonly TaskStatusRow[];
   readonly members: readonly WorkspaceMember[];
   readonly progress: SubTaskProgress | undefined;
@@ -63,14 +66,45 @@ export function SubTaskRow({
 
   return (
     <div
+      role="group"
+      aria-label={task.title}
       data-slot="sub-task-row"
+      data-dragging={move?.dragged || undefined}
+      data-drop-position={move?.dropPosition}
+      onDragOver={move?.onDragOver}
+      onDragLeave={move?.onDragLeave}
+      onDrop={move?.onDrop}
+      onKeyDown={move?.onKeyDown}
       className={cn(
-        "flex min-h-8.5 min-w-0 items-center gap-1 rounded-inner text-body hover:bg-fill-faint sm:gap-2",
+        "relative flex min-h-8.5 min-w-0 items-center gap-1 rounded-inner text-body hover:bg-fill-faint sm:gap-2",
+        move?.dragged && "opacity-50",
+        move?.dropPosition === "inside" && "bg-fill-selected ring-1 ring-accent ring-inset",
         depth === 1 && "pl-4",
         depth === 2 && "pl-8",
         depth >= 3 && "pl-12",
       )}
     >
+      {(move?.dropPosition === "before" || move?.afterMarker) && (
+        <span
+          aria-hidden="true"
+          className={cn(
+            "pointer-events-none absolute right-2 left-7.5 z-10 h-0.5 rounded-capsule bg-accent",
+            move.dropPosition === "before" ? "-top-0.25" : "-bottom-0.25",
+          )}
+        />
+      )}
+      {move && (
+        <span
+          aria-hidden="true"
+          data-slot="sub-task-drag-handle"
+          draggable
+          onDragStart={move.onDragStart}
+          onDragEnd={move.onDragEnd}
+          className="grid h-6 w-3 shrink-0 cursor-grab place-items-center text-fg-subtle active:cursor-grabbing"
+        >
+          <GripVertical className="pointer-events-none size-3" />
+        </span>
+      )}
       {onToggle ? (
         <button
           type="button"
@@ -118,6 +152,7 @@ export function SubTaskRow({
       <button
         type="button"
         onClick={() => onOpenTask(task)}
+        aria-keyshortcuts={move ? "Alt+ArrowUp Alt+ArrowDown" : undefined}
         className={cn(
           "min-w-0 flex-1 cursor-pointer truncate rounded-inner border-0 bg-transparent p-0 text-left text-body outline-none focus-visible:ring-2 focus-visible:ring-line-focus",
           status?.category === "completed" || status?.category === "canceled"
