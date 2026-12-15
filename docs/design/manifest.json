@@ -9678,6 +9678,78 @@
       "platform": "web",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "DeskExplainerPublicLink",
+      "state": {
+        "view": "never-enabled|on|behind|turn-off|off|reset|reset-done|taken-down|inbox-request|inbox-update"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskExplainerPublicLink",
+      "state": {
+        "view": "never-enabled|on|behind|turn-off|off|reset|reset-done|taken-down|inbox-request|inbox-update"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskExplainerPublicReview",
+      "state": {
+        "view": "clean|secret|suspicious|named|update-diff"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskExplainerPublicReview",
+      "state": {
+        "view": "clean|secret|suspicious|named|update-diff"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "WebExplainerPublic",
+      "state": {
+        "view": "published|named|report|reported|off|removed"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "WebExplainerPublicPhone",
+      "state": {
+        "view": "published|named|report|reported|off|removed"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSExplainers",
+      "state": {
+        "view": "list|list-older|list-shared|list-empty|reader|reader-shared|reader-public|reader-public-behind|selected|markers|follow-up|follow-up-new|follow-up-waiting|follow-up-answer|comment|comment-thread|inbox-request|approve|approve-secret|approve-suspicious|approve-name|approve-update"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "AndroidExplainers",
+      "state": {
+        "view": "list|list-older|list-shared|list-empty|reader|reader-shared|reader-public|reader-public-behind|selected|markers|follow-up|follow-up-new|follow-up-waiting|follow-up-answer|comment|comment-thread|inbox-request|approve|approve-secret|approve-suspicious|approve-name|approve-update"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
     }
   ]
 }

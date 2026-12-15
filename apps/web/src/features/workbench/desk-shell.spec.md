@@ -67,7 +67,7 @@ Full-window shell for the Desktop / Web workbench: sidebar (Inbox / Spaces), tab
 | `grid`             | —                                    | Board-only overview grid helper; code renders from the layout tree                                                        |
 | `diffStats`        | —                                    | Diff stats are not yet implemented in code (decision 0038)                                                                |
 | `explainerEntry`   | Pending                              | Sidebar link after Inbox; the reference selects it in Explainers and shows the dot when opening was deferred (0146).      |
-| `inbox`            | —                                    | Inbox pinning and row menu are not yet implemented (SIGO-278)                                                             |
+| `inbox`            | —                                    | Board-only Inbox states cover pinning and row menus (SIGO-278) and public Explainer requests under Needs you (0146).      |
 | `paneProps`        | —                                    | Board-only overlay for demo PaneCard states                                                                               |
 | `toast`            | `sonner` `toast`                     | Undo-close toast is not yet implemented (SIGO-280); code uses global toast                                                |
 | `workEmpty`        | —                                    | Empty work area for no core or no terminals (decision 0080); not implemented yet (SIGO-404)                               |
