@@ -36,8 +36,15 @@ export { RequestCard } from "./request-card.tsx";
 export type { RequestCardProps, RequestOption, RequestSettled } from "./request-card.tsx";
 export { AgentMark } from "./agent-mark.tsx";
 export type { AgentMarkProps } from "./agent-mark.tsx";
-export { PaneCard } from "./pane-card.tsx";
-export type { PaneCardChrome, PaneCardProps, PaneCardStatus, PaneCardView } from "./pane-card.tsx";
+export { PaneCard, PaneCardFrame, PaneCardHeader } from "./pane-card.tsx";
+export type {
+  PaneCardChrome,
+  PaneCardFrameProps,
+  PaneCardHeaderProps,
+  PaneCardProps,
+  PaneCardStatus,
+  PaneCardView,
+} from "./pane-card.tsx";
 export type { NumberFieldProps } from "./number-field.tsx";
 export {
   Pagination,

@@ -91,14 +91,14 @@
 }
 
 /* Pane card (decisions 0023 / 0138): focus uses dedicated pane background tokens; a solo visible pane uses surface-pane-solo
-   (recessed on dark so a full-window terminal stays calm, white on light). The card exposes its current surface to the body. */
-[data-slot="pane-card"] {
+   (recessed on dark so a full-window terminal stays calm, white on light). Every PaneCardFrame exposes its current surface to the body. */
+:is([data-pane-frame], [data-slot="pane-card"]) {
   --pane-card-surface: var(--surface-pane-dim);
 }
-[data-slot="pane-card"][data-focused="true"] {
+:is([data-pane-frame], [data-slot="pane-card"])[data-focused="true"] {
   --pane-card-surface: var(--surface-pane);
 }
-[data-slot="pane-card"][data-solo="true"] {
+:is([data-pane-frame], [data-slot="pane-card"])[data-solo="true"] {
   --pane-card-surface: var(--surface-pane-solo);
 }
 

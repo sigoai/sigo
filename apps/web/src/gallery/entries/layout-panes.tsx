@@ -7,6 +7,8 @@ import {
   Button,
   ChatThread,
   PaneCard,
+  PaneCardFrame,
+  PaneCardHeader,
   ResizableHandle,
   ResizablePanel,
   ResizablePanelGroup,
@@ -88,6 +90,28 @@ function PaneCardGallery() {
               <code>$ pwd</code>
             </PaneCard>
           </div>
+        </div>
+      </GalleryState>
+      <GalleryState title="Shared frame (non-terminal pane)" code="PaneCardFrame + PaneCardHeader">
+        <div className="flex gap-1.5 bg-surface-ground p-1.5">
+          {[true, false].map((focused) => (
+            <div key={String(focused)} className="flex h-36 w-80">
+              <PaneCardFrame
+                slot="file-pane-card"
+                aria-label={`workbench-layout.tsx ${focused ? "focused" : "unfocused"}`}
+                focused={focused}
+                className="flex-1"
+              >
+                <PaneCardHeader>
+                  <span className="truncate font-semibold text-fg">workbench-layout.tsx</span>
+                  <span className="min-w-0 flex-1 truncate text-label text-fg-muted">
+                    sigo-13 · feat/sigo-13
+                  </span>
+                </PaneCardHeader>
+                <div className="p-3 font-mono text-label text-fg-muted">const GAP = 6;</div>
+              </PaneCardFrame>
+            </div>
+          ))}
         </div>
       </GalleryState>
       <GalleryState title="Agent marks" code="AgentMark">
@@ -234,7 +258,10 @@ function ScrollAreaGallery() {
 }
 
 export const layoutPaneEntries = {
-  "pane-card": { covers: [PaneCard, AgentMark], render: PaneCardGallery },
+  "pane-card": {
+    covers: [PaneCard, PaneCardFrame, PaneCardHeader, AgentMark],
+    render: PaneCardGallery,
+  },
   "pane-card-chat": { covers: [PaneCard, ChatThread], render: PaneCardChatGallery },
   resizable: {
     covers: [ResizableHandle, ResizablePanel, ResizablePanelGroup],

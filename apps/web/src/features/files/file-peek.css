@@ -58,6 +58,15 @@
   box-shadow: inset 0 -1px 0 var(--line-hair);
 }
 
+/* Peek header drag-to-pin visual cue (Decision 0081, SIGO-432). */
+.file-peek-header[data-draggable-pin="true"] {
+  cursor: grab;
+}
+
+.file-peek-header[data-dragging-pin="true"] {
+  cursor: grabbing;
+}
+
 .file-peek-file-icon {
   flex: none;
   color: var(--fg-muted);

@@ -26,7 +26,7 @@ Under [0023](./0023-pane-focus-by-surface.md) and [0059](./0059-flat-selection-n
 
 - **No card border, shadow, overlay, or header change.** Pane cards drop both the 0.5px `line-hair` border and `elevation-rest` (1px outline). There is no focus ring, no body darkening overlay, and no header title or brand-mark dimming on unfocused panes; the internal 1px `line-hair` divider below the 32px header stays.
 - **Only remaining card stroke.** An unfocused pane in `Needs you` state keeps its 1.5px `status-attention-ring` ([0024](./0024-pane-needs-attention-ring.md), [0116](./0116-chat-quiet-by-default.md)). Focused panes never carry an outer stroke.
-- **Terminal and native canvas chrome follow the pane surface.** `[data-slot="pane-card"]` binds `--pane-card-surface` to `var(--surface-pane)` when focused and `var(--surface-pane-dim)` when unfocused (preserving the mechanism from [0023](./0023-pane-focus-by-surface.md)), and `paneChromeTokens` resolves `surface-pane` / `surface-pane-dim` so native canvas title bars and terminal backgrounds switch together.
+- **Shared pane frame, terminal surface, and native canvas chrome.** Every layout pane kind (terminal/agent `PaneCard`, pinned `FilePaneCard` on [FilePeek](../FilePeek.dc.html) `peek=pane`, and `UnknownPaneCard`) composes `PaneCardFrame` and `PaneCardHeader`, which bind `--pane-card-surface` to `var(--surface-pane)`, `var(--surface-pane-dim)`, or `var(--surface-pane-solo)` (preserving the mechanism from [0023](./0023-pane-focus-by-surface.md)); `paneChromeTokens` resolves the same tokens so native canvas title bars and terminal backgrounds switch together.
 - **Unfocused content keeps full opacity.** Lowering opacity on unfocused panes remains forbidden (`sigo/no-dim-unfocused-pane`).
 
 ## Rationale
