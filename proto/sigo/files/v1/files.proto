@@ -1,0 +1,213 @@
+syntax = "proto3";
+
+package sigo.files.v1;
+
+// Files channel foundation RPC service (ADR-0038, ADR-0039, ADR-0072, SIGO-844):
+// root resolution, terminal path resolution, directory listing, chunked streaming file reads,
+// explicit operation cancellation, and immediate revocation teardown.
+service FilesService {
+  rpc FilesHello(FilesHelloRequest) returns (FilesHelloResponse);
+  rpc OpenRoot(OpenRootRequest) returns (OpenRootResponse);
+  rpc OpenRootForFile(OpenRootForFileRequest) returns (OpenRootForFileResponse);
+  rpc OpenRootForSpace(OpenRootForSpaceRequest) returns (OpenRootForSpaceResponse);
+  rpc ResolveTerminalPath(ResolveTerminalPathRequest) returns (ResolveTerminalPathResponse);
+  rpc ListDir(ListDirRequest) returns (ListDirResponse);
+  rpc ReadFile(ReadFileRequest) returns (stream ReadFileResponse);
+  rpc CancelOperation(CancelOperationRequest) returns (CancelOperationResponse);
+}
+
+enum FilesRootKind {
+  FILES_ROOT_KIND_UNSPECIFIED = 0;
+  FILES_ROOT_KIND_GIT = 1;
+  FILES_ROOT_KIND_DIRECTORY = 2;
+}
+
+enum FilesEntryKind {
+  FILES_ENTRY_KIND_UNSPECIFIED = 0;
+  FILES_ENTRY_KIND_DIR = 1;
+  FILES_ENTRY_KIND_FILE = 2;
+  FILES_ENTRY_KIND_SYMLINK = 3;
+}
+
+enum FilesFileKind {
+  FILES_FILE_KIND_UNSPECIFIED = 0;
+  FILES_FILE_KIND_TEXT = 1;
+  FILES_FILE_KIND_IMAGE = 2;
+  FILES_FILE_KIND_BINARY = 3;
+}
+
+enum FilesFileReadPurpose {
+  FILES_FILE_READ_PURPOSE_UNSPECIFIED = 0;
+  FILES_FILE_READ_PURPOSE_OPEN = 1;
+  FILES_FILE_READ_PURPOSE_PREFETCH = 2;
+}
+
+enum FilesTerminalPathTargetKind {
+  FILES_TERMINAL_PATH_TARGET_KIND_UNSPECIFIED = 0;
+  FILES_TERMINAL_PATH_TARGET_KIND_PATH = 1;
+  FILES_TERMINAL_PATH_TARGET_KIND_FILE_URI = 2;
+  FILES_TERMINAL_PATH_TARGET_KIND_RELATIVE = 3;
+}
+
+enum FilesTerminalResolveMode {
+  FILES_TERMINAL_RESOLVE_MODE_UNSPECIFIED = 0;
+  FILES_TERMINAL_RESOLVE_MODE_CHECK = 1;
+  FILES_TERMINAL_RESOLVE_MODE_OPEN = 2;
+}
+
+message FilesTerminalRef {
+  string environment_id = 1;
+  string core_id = 2;
+  string address = 3;
+}
+
+message FilesRootInfo {
+  string handle = 1;
+  string name = 2;
+  FilesRootKind kind = 3;
+  string branch = 4;
+  bool has_branch = 5;
+  bool is_remote_machine = 6;
+  uint64 revision = 7 [jstype = JS_NUMBER];
+  string root_path = 8;
+  bool has_root_path = 9;
+}
+
+message FilesDirEntry {
+  string name = 1;
+  string path = 2;
+  FilesEntryKind kind = 3;
+  repeated string chain = 4;
+  uint64 size = 5 [jstype = JS_NUMBER];
+  bool has_size = 6;
+  bool ignored = 7;
+  bool has_ignored = 8;
+}
+
+message FilesFileReadMeta {
+  string root = 1;
+  string path = 2;
+  uint64 size = 3 [jstype = JS_NUMBER];
+  FilesFileKind kind = 4;
+  string mime = 5;
+  uint64 line_count = 6 [jstype = JS_NUMBER];
+  bool has_line_count = 7;
+  uint64 total_line_count = 8 [jstype = JS_NUMBER];
+  bool has_total_line_count = 9;
+  bool truncated = 10;
+  string git_state = 11;
+  uint64 revision = 12 [jstype = JS_NUMBER];
+  int64 mtime_ms = 13 [jstype = JS_NUMBER];
+  bool sensitive = 14;
+}
+
+message FilesTerminalPathTarget {
+  FilesTerminalPathTargetKind kind = 1;
+  string value = 2;
+  string raw_value = 3;
+  string directory_uri = 4;
+}
+
+message FilesHelloRequest {}
+
+message FilesHelloResponse {
+  uint32 version = 1;
+  uint32 max_frame_bytes = 2;
+  uint32 max_concurrent_ops = 3;
+}
+
+message OpenRootRequest {
+  FilesTerminalRef reference = 1;
+  string operation_id = 2;
+}
+
+message OpenRootResponse {
+  FilesRootInfo root = 1;
+}
+
+message OpenRootForFileRequest {
+  string environment_id = 1;
+  string core_id = 2;
+  string path = 3;
+  string operation_id = 4;
+}
+
+message OpenRootForFileResponse {
+  FilesRootInfo root = 1;
+  string relative_path = 2;
+}
+
+message OpenRootForSpaceRequest {
+  string environment_id = 1;
+  string core_id = 2;
+  string space_id = 3;
+  string operation_id = 4;
+}
+
+message OpenRootForSpaceResponse {
+  FilesRootInfo root = 1;
+}
+
+message ResolveTerminalPathRequest {
+  FilesTerminalRef reference = 1;
+  FilesTerminalPathTarget target = 2;
+  FilesTerminalResolveMode mode = 3;
+  string operation_id = 4;
+}
+
+message ResolveTerminalPathResponse {
+  bool found = 1;
+  FilesRootInfo root = 2;
+  string relative_path = 3;
+  bool matched_literal = 4;
+}
+
+message ListDirRequest {
+  string root = 1;
+  string path = 2;
+  string operation_id = 3;
+}
+
+message ListDirResponse {
+  string root = 1;
+  string path = 2;
+  repeated FilesDirEntry entries = 3;
+  bool truncated = 4;
+}
+
+message ReadFileRequest {
+  string root = 1;
+  string path = 2;
+  uint64 max_bytes = 3 [jstype = JS_NUMBER];
+  bool has_max_bytes = 4;
+  FilesFileReadPurpose purpose = 5;
+  string operation_id = 6;
+}
+
+message ReadFileMetaFrame {
+  FilesFileReadMeta meta = 1;
+  bool done = 2;
+  bool partial = 3;
+}
+
+message ReadFileChunkFrame {
+  uint64 seq = 1 [jstype = JS_NUMBER];
+  uint64 offset = 2 [jstype = JS_NUMBER];
+  bytes data = 3;
+  bool done = 4;
+}
+
+message ReadFileResponse {
+  oneof frame {
+    ReadFileMetaFrame meta = 1;
+    ReadFileChunkFrame chunk = 2;
+  }
+}
+
+message CancelOperationRequest {
+  string operation_id = 1;
+}
+
+message CancelOperationResponse {
+  bool cancelled = 1;
+}

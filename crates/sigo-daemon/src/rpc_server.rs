@@ -72,6 +72,8 @@ use crate::computer::{handle_mutate_computer, handle_refresh_link, read_local_de
 use crate::conversations::register_conversations_handlers;
 use crate::core_manage::register_core_management_handlers;
 use crate::core_probe::CoreConfig;
+use crate::files::FilesManager;
+use crate::files::rpc::register_files_handlers;
 #[cfg(unix)]
 use crate::handoff::{bind_atomic_generation_socket, set_cloexec};
 use crate::layout::{LayoutManager, register_layout_handlers};
@@ -105,6 +107,7 @@ pub struct DaemonRpcState {
     pub relay_state: RelayState,
     pub supervision: SupervisionRegistry,
     pub access: AccessManager,
+    pub files: FilesManager,
     pub streams: TerminalStreamManager,
     pub agents: AgentProjectionManager,
     pub inbox: InboxService,
@@ -345,6 +348,11 @@ pub async fn serve_authenticated_mux_session_with_options(
         SessionCaller::Local(peer.clone()),
     );
     register_environment_handlers(&server, Arc::clone(&state), peer.clone());
+    register_files_handlers(
+        &server,
+        Arc::clone(&state),
+        SessionCaller::Local(peer.clone()),
+    );
     register_layout_handlers(&server, Arc::clone(&state), peer.clone());
     register_terminal_handlers(&server, Arc::clone(&state), peer.clone());
     register_agent_handlers(&server, Arc::clone(&state), peer.clone());

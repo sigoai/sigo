@@ -3,6 +3,7 @@ import { registerProtoBotRoutes } from "./bots.ts";
 import { registerProtoConnectorRoutes } from "./connectors.ts";
 import { registerProtoConversationsChannel } from "./conversations.ts";
 import { registerProtoCoreOwnerRoutes } from "./core-owner.ts";
+import { registerProtoFilesChannels } from "./files.ts";
 import { registerProtoInboxRoutes } from "./inbox.ts";
 import { registerProtoLayoutRoutes } from "./layout.ts";
 import { registerProtoLocalOwnerRoutes } from "./local-owner.ts";
@@ -16,6 +17,7 @@ registerProtoBotRoutes(defaultProtoBackendRegistry);
 registerProtoConnectorRoutes(defaultProtoBackendRegistry);
 registerProtoConversationsChannel(defaultProtoBackendRegistry);
 registerProtoCoreOwnerRoutes(defaultProtoBackendRegistry);
+registerProtoFilesChannels(defaultProtoBackendRegistry);
 registerProtoInboxRoutes(defaultProtoBackendRegistry);
 registerProtoLayoutRoutes(defaultProtoBackendRegistry);
 registerProtoLocalOwnerRoutes(defaultProtoBackendRegistry);
@@ -28,9 +30,7 @@ export { registerProtoBotRoutes } from "./bots.ts";
 export { registerProtoConnectorRoutes } from "./connectors.ts";
 export { registerProtoConversationsChannel } from "./conversations.ts";
 export { registerProtoCoreOwnerRoutes } from "./core-owner.ts";
-export { registerProtoModelAccessRoutes } from "./model-access.ts";
-export { registerProtoRoutineRoutes } from "./routines.ts";
-export { registerProtoWorktreeRoutes } from "./worktree.ts";
+export { openProtoUnixFilesChannel, registerProtoFilesChannels } from "./files.ts";
 export {
   getProtoInboxAsResponse,
   markProtoInboxAsResponse,
@@ -42,6 +42,9 @@ export {
   registerProtoLayoutRoutes,
   streamProtoLayoutWatchAsNdjsonResponse,
 } from "./layout.ts";
+export { registerProtoModelAccessRoutes } from "./model-access.ts";
+export { registerProtoRoutineRoutes } from "./routines.ts";
+export { registerProtoWorktreeRoutes } from "./worktree.ts";
 export {
   connectProtoLocalDaemon,
   DEFAULT_PROTO_PROTOCOL_VERSIONS,

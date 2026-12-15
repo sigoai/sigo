@@ -32,6 +32,12 @@ pub mod environment {
     }
 }
 
+pub mod files {
+    pub mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/sigo.files.v1.rs"));
+    }
+}
+
 pub mod layout {
     pub mod v1 {
         include!(concat!(env!("OUT_DIR"), "/sigo.layout.v1.rs"));
@@ -252,6 +258,17 @@ pub const METHOD_COMPUTER_REFRESH_LINK: &str = "/sigo.environment.v1.ComputerSer
 pub const METHOD_COMPUTER_LIST_LOCAL_DEVICES: &str =
     "/sigo.environment.v1.ComputerService/ListLocalDevices";
 
+/// Fully qualified RPC method paths for `sigo.files.v1.FilesService`.
+pub const METHOD_FILES_HELLO: &str = "/sigo.files.v1.FilesService/FilesHello";
+pub const METHOD_FILES_OPEN_ROOT: &str = "/sigo.files.v1.FilesService/OpenRoot";
+pub const METHOD_FILES_OPEN_ROOT_FOR_FILE: &str = "/sigo.files.v1.FilesService/OpenRootForFile";
+pub const METHOD_FILES_OPEN_ROOT_FOR_SPACE: &str = "/sigo.files.v1.FilesService/OpenRootForSpace";
+pub const METHOD_FILES_RESOLVE_TERMINAL_PATH: &str =
+    "/sigo.files.v1.FilesService/ResolveTerminalPath";
+pub const METHOD_FILES_LIST_DIR: &str = "/sigo.files.v1.FilesService/ListDir";
+pub const METHOD_FILES_READ_FILE: &str = "/sigo.files.v1.FilesService/ReadFile";
+pub const METHOD_FILES_CANCEL_OPERATION: &str = "/sigo.files.v1.FilesService/CancelOperation";
+
 /// Fully qualified RPC method paths for `sigo.layout.v1.LayoutService`.
 pub const METHOD_LAYOUT_READ: &str = "/sigo.layout.v1.LayoutService/ReadLayout";
 pub const METHOD_LAYOUT_EDIT: &str = "/sigo.layout.v1.LayoutService/EditLayout";
@@ -340,6 +357,20 @@ pub const DOMAIN_CODE_SERVICE_UNAVAILABLE: &str = "service_unavailable";
 pub const DOMAIN_CODE_UNKNOWN_DEVICE: &str = "unknown_device";
 pub const DOMAIN_CODE_UNKNOWN_REQUEST: &str = "unknown_request";
 pub const DOMAIN_CODE_CURRENT_DEVICE: &str = "current_device";
+pub const DOMAIN_CODE_FILES_INVALID_PATH: &str = "invalid_path";
+pub const DOMAIN_CODE_FILES_OUTSIDE_ROOT: &str = "outside_root";
+pub const DOMAIN_CODE_FILES_ROOT_NOT_FOUND: &str = "root_not_found";
+pub const DOMAIN_CODE_FILES_TERMINAL_NOT_FOUND: &str = "terminal_not_found";
+pub const DOMAIN_CODE_FILES_NOT_FOUND: &str = "not_found";
+pub const DOMAIN_CODE_FILES_NOT_DIRECTORY: &str = "not_directory";
+pub const DOMAIN_CODE_FILES_NOT_FILE: &str = "not_file";
+pub const DOMAIN_CODE_FILES_SENSITIVE_PREFETCH_DENIED: &str = "sensitive_prefetch_denied";
+pub const DOMAIN_CODE_FILES_CANCELLED: &str = "cancelled";
+pub const DOMAIN_CODE_FILES_TIMEOUT: &str = "timeout";
+pub const DOMAIN_CODE_FILES_REMOTE_MACHINE_UNSUPPORTED: &str = "remote_machine_unsupported";
+pub const DOMAIN_CODE_FILES_UNAVAILABLE: &str = "unavailable";
+pub const DOMAIN_CODE_FILES_LIMIT_EXCEEDED: &str = "limit_exceeded";
+pub const DOMAIN_CODE_FILES_INTERNAL_ERROR: &str = "internal_error";
 pub const DOMAIN_CODE_LAYOUT_UNAVAILABLE: &str = "layout_unavailable";
 pub const DOMAIN_CODE_CONTROL_DENIED: &str = "control_denied";
 pub const DOMAIN_CODE_OUTCOME_UNKNOWN: &str = "outcome_unknown";

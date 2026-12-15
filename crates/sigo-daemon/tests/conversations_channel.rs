@@ -272,6 +272,7 @@ fn build_rpc_state(state_dir: PathBuf, core_socket: PathBuf) -> Arc<DaemonRpcSta
         relay_state: RelayState::new(),
         supervision: SupervisionRegistry::new(),
         access: AccessManager::new(state_dir.clone()),
+        files: sigo_daemon::files::FilesManager::new(),
         streams,
         agents,
         inbox,

@@ -10,6 +10,7 @@ pub mod conversations;
 pub mod core_manage;
 pub mod core_probe;
 pub mod daemon;
+pub mod files;
 pub mod handoff;
 pub mod health;
 pub mod layout;
@@ -253,6 +254,7 @@ mod tests {
             relay_state: RelayState::new(),
             supervision: SupervisionRegistry::new(),
             access: crate::access::AccessManager::new(state.clone()),
+            files: crate::files::FilesManager::new(),
             streams,
             agents,
             inbox,
