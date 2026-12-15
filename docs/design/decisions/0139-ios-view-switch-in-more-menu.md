@@ -16,7 +16,9 @@ date: 2026-12-15
 - **The bar holds back, title and `More` only.** The title is about 250pt wide on a 390pt screen and centered. The bar is identical in Terminal and Chat, so it does not move when the view changes; the back button is the chevron alone on both.
 - **The view choice is the first thing in `More`**: `Terminal` and `Chat` side by side in one segmented track, each with its icon and name, the current one on a `fill-segment-on` thumb. Choosing the other one switches the view and closes the menu. A separator sets it apart from the rows below.
 - **The choice shows only when there is one.** A shell, an agent without a Chat source, and an interrupted terminal have a `More` menu without it.
-- **Below it, other content**: `Changes` with its file count and `Panes` with the pane count, then the terminal actions `More` already has.
+- **Below it, the two destinations shown on the boards**: `Changes` with its file count and `Panes` with the pane count.
+- **Changes stays available when its count is unknown.** Show `0 files` only for a confirmed clean worktree. Omit the count while loading, offline, or outside a Git repository, and show the corresponding state on the Changes page.
+- **Panes is available when there is another pane or tab to switch to.** Its count covers the current tab, even when that tab holds one pane. The pane map also lists other tabs in the same Space.
 - **The title is only a title.** The `Chat ·` / `Terminal ·` prefix and the chevron are gone. The title block with its pane dots, at least 44pt high, opens the pane map when the tab has more than one pane; `Panes` in `More` is the labelled way in.
 - **Another pane that needs you** colors its dot under the title with `status-attention`, since the pane map button that carried this signal is gone.
 - **Changes is a pushed page**, titled `Changes`, with the terminal's title in the subtitle. Back returns to the view it was opened from.
