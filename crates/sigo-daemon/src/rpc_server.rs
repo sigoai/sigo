@@ -12,12 +12,6 @@ use std::os::fd::FromRawFd;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 
-use herdr_client::events::{CoreEventNotification, CoreEventType};
-use herdr_client::session::CoreEventSubscription;
-use herdr_client::types::{
-    EventsSubscribeParams, MachineState, MachineView, Terminal as CoreTerminal, TerminalListParams,
-    TerminalState,
-};
 use prost::Message;
 use serde::Deserialize;
 use sigo_channel::error::MuxError;
@@ -27,12 +21,9 @@ use sigo_channel::rpc::{
 };
 use sigo_channel::session::{MuxSession, MuxStream, SessionOptions, SessionRole};
 use sigo_protocol::environment::v1::{
-    DaemonDescriptor, DiagnosticsRequest, DiagnosticsResponse, DirectoryFreshness,
-    EnvironmentDelta, EnvironmentDirectory, EnvironmentHeartbeat, EnvironmentSnapshot,
+    DaemonDescriptor, DiagnosticsRequest, DiagnosticsResponse, EnvironmentHeartbeat,
     EnvironmentSnapshotReason, HelloRequest, HelloResponse, ListLocalDevicesRequest,
-    LocalCoreConnectionState, LocalCoreStatus, MachineTargetConnectionState, MachineTargetStatus,
-    MutateComputerRequest, ProjectedCoreDirectory, ProjectedMachine, ProjectedTerminal,
-    ProjectedTerminalScratch, RefreshLinkRequest, StatusRequest, StatusResponse,
+    MutateComputerRequest, RefreshLinkRequest, StatusRequest, StatusResponse,
     StreamEnvironmentRequest, StreamEnvironmentResponse, stream_environment_response,
 };
 use sigo_protocol::terminal::v1::{
@@ -63,8 +54,7 @@ use sigo_protocol::{
     SUPPORTED_PROTOCOL_VERSIONS, is_runtime_method, negotiate_hello,
 };
 use tokio::net::UnixListener;
-use tokio::sync::{mpsc, oneshot, watch};
-use uuid::Uuid;
+use tokio::sync::{broadcast, mpsc, oneshot, watch};
 
 use crate::access::rpc::register_access_handlers;
 use crate::access::{AccessManager, SessionCaller};
@@ -655,165 +645,12 @@ fn now_unix_ms() -> i64 {
         .map_or(0, |d| d.as_millis() as i64)
 }
 
-fn project_core_terminal(term: &CoreTerminal) -> ProjectedTerminal {
-    let state = match term.state {
-        TerminalState::Live => "live",
-        _ => "finished",
-    };
-    let name = term
-        .name
-        .as_deref()
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned);
-    let cwd = (!term.cwd.is_empty()).then(|| term.cwd.clone());
-    let scratch = term
-        .labels
-        .get("sigo.scratch")
-        .filter(|root| !root.is_empty() && root.len() <= 4096)
-        .map(|root| {
-            let foreground_busy = if term.state != TerminalState::Live {
-                Some(false)
-            } else if let Some(ref fg) = term.foreground {
-                if let Some(root_pid) = term.pid
-                    && fg.pid > 0
-                {
-                    Some(fg.pid as u32 != root_pid)
-                } else if !fg.argv.is_empty() && !term.argv.is_empty() {
-                    Some(fg.argv != term.argv)
-                } else {
-                    Some(false)
-                }
-            } else {
-                Some(false)
-            };
-            ProjectedTerminalScratch {
-                root: root.clone(),
-                foreground_busy,
-            }
-        });
-    let chat_hook = term
-        .labels
-        .get("sigo.codex-chat")
-        .is_some_and(|v| !v.is_empty())
-        || term
-            .labels
-            .get("sigo.chat-bridge")
-            .is_some_and(|v| !v.is_empty());
-    ProjectedTerminal {
-        address: term.address.clone(),
-        name,
-        title: term.title.clone(),
-        state: state.to_owned(),
-        cwd,
-        exit_code: term.exit_code,
-        finished_at_ms: term.finished_ms.map(|v| v as i64),
-        program: None,
-        chat_hook,
-        scratch,
-    }
-}
-
-fn project_terminals(terminals: &[CoreTerminal]) -> Vec<ProjectedTerminal> {
-    terminals
-        .iter()
-        .filter(|term| !term.address.contains('/'))
-        .map(project_core_terminal)
-        .collect()
-}
-
-fn split_machine_terminals(
-    terminals: &[CoreTerminal],
-) -> (
-    Vec<ProjectedTerminal>,
-    HashMap<String, Vec<ProjectedTerminal>>,
-) {
-    let mut local = Vec::new();
-    let mut by_machine: HashMap<String, Vec<ProjectedTerminal>> = HashMap::new();
-    for term in terminals {
-        if let Some((machine_name, local_address)) = term.address.split_once('/') {
-            let mut projected = project_core_terminal(term);
-            projected.address = local_address.to_owned();
-            by_machine
-                .entry(machine_name.to_owned())
-                .or_default()
-                .push(projected);
-        } else {
-            local.push(project_core_terminal(term));
-        }
-    }
-    (local, by_machine)
-}
-
-fn project_machine(m: &MachineView) -> ProjectedMachine {
-    ProjectedMachine {
-        id: m.id.clone(),
-        name: m.name.clone(),
-        state: m.state.as_str().to_owned(),
-        raw_state: None,
-        since_ms: m.since_ms.map(|v| v as i64),
-        why: m.why.clone(),
-        host: (!m.host.is_empty()).then(|| m.host.clone()),
-        version: (!m.version.is_empty()).then(|| m.version.clone()),
-        generation: None,
-        last_synced_at_ms: None,
-        expected_id: None,
-        actual_id: None,
-    }
-}
-
-fn project_machine_status(
-    source_core_id: &str,
-    m: &MachineView,
-    synced_at_ms: i64,
-) -> MachineTargetStatus {
-    let (state, freshness) = match m.state.as_str() {
-        "connected" => (
-            MachineTargetConnectionState::Connected as i32,
-            DirectoryFreshness::Fresh as i32,
-        ),
-        "connecting" | "reconnecting" | "backoff" => (
-            MachineTargetConnectionState::Reconnecting as i32,
-            DirectoryFreshness::Stale as i32,
-        ),
-        "identity_mismatch" => (
-            MachineTargetConnectionState::IdentityMismatch as i32,
-            DirectoryFreshness::Stale as i32,
-        ),
-        _ => (
-            MachineTargetConnectionState::Unreachable as i32,
-            DirectoryFreshness::Stale as i32,
-        ),
-    };
-    MachineTargetStatus {
-        id: m.id.clone(),
-        name: m.name.clone(),
-        source_core_id: source_core_id.to_owned(),
-        state,
-        raw_state: None,
-        freshness,
-        since_ms: m.since_ms.map(|v| v as i64),
-        why: m.why.clone(),
-        host: (!m.host.is_empty()).then(|| m.host.clone()),
-        version: (!m.version.is_empty()).then(|| m.version.clone()),
-        generation: Some(1),
-        last_synced_at_ms: (m.state == MachineState::Connected).then_some(synced_at_ms),
-        expected_id: None,
-        actual_id: None,
-    }
-}
-
-fn build_local_core_status(generation: u64, synced_at_ms: i64) -> LocalCoreStatus {
-    LocalCoreStatus {
-        state: LocalCoreConnectionState::Connected as i32,
-        generation,
-        freshness: DirectoryFreshness::Fresh as i32,
-        last_synced_at_ms: Some(synced_at_ms),
-        last_error_stage: None,
-        last_error_code: None,
-        attempt: Some(0),
-        next_retry_at_ms: None,
-        suspended: Some(false),
-        last_recovered_at_ms: None,
+fn response_revision_and_gen(resp: &StreamEnvironmentResponse) -> Option<(u64, u64)> {
+    match resp.event.as_ref()? {
+        stream_environment_response::Event::Snapshot(s) => Some((s.revision, s.generation)),
+        stream_environment_response::Event::Delta(d) => Some((d.revision, d.generation)),
+        stream_environment_response::Event::Status(s) => Some((s.revision, s.generation)),
+        stream_environment_response::Event::Heartbeat(h) => Some((h.revision, h.generation)),
     }
 }
 
@@ -847,132 +684,28 @@ async fn handle_environment_stream_rpc(
         )
     })?;
 
-    let cores = state.streams.live_core_sessions().await;
-    if cores.is_empty() {
-        return Err(Trailer::error(
-            StatusCode::Unavailable,
-            DOMAIN_CODE_CORE_UNAVAILABLE,
-            "No reachable herdr-core instance.",
-        ));
-    }
-
     let environment_id = state.environment_id();
-    let generation: u64 = 1;
-    let mut revision: u64 = 1;
-    let incarnation = Uuid::new_v4().to_string();
-    let synced_at = now_unix_ms();
-
-    let mut projected_cores: Vec<ProjectedCoreDirectory> = Vec::with_capacity(cores.len());
-    let mut projected_machines: Vec<MachineTargetStatus> = Vec::new();
-    let (event_tx, mut event_rx) = mpsc::unbounded_channel::<(String, CoreEventNotification)>();
-    let mut sub_tasks: Vec<tokio::task::JoinHandle<()>> = Vec::new();
-    let mut sessions_by_id: HashMap<String, herdr_client::session::CoreSession> = HashMap::new();
-
-    for (core_id, _socket, session) in cores {
-        let core_name = session.core_name().unwrap_or("").to_owned();
-        sessions_by_id.insert(core_id.clone(), session.clone());
-        let raw_terminals = match session
-            .subscribe_events(
-                EventsSubscribeParams::default(),
-                Some(Duration::from_secs(3)),
-            )
-            .await
-        {
-            Ok(mut sub) => {
-                let initial_terms = sub.initial().terminals.clone();
-                let tx = event_tx.clone();
-                let cid = core_id.clone();
-                sub_tasks.push(tokio::spawn(async move {
-                    forward_core_events(cid, &mut sub, tx).await;
-                }));
-                Some(initial_terms)
-            }
-            Err(_) => session
-                .terminal_list(TerminalListParams {
-                    all: Some(true),
-                    labels: None,
-                })
-                .await
-                .ok()
-                .map(|list| list.terminals),
-        };
-        let Some(raw_terminals) = raw_terminals else {
-            continue;
-        };
-        let (local_terms, mut machine_terms) = split_machine_terminals(&raw_terminals);
-        projected_cores.push(ProjectedCoreDirectory {
-            core_id: core_id.clone(),
-            name: core_name,
-            machine: None,
-            freshness: DirectoryFreshness::Fresh as i32,
-            terminals: local_terms,
-        });
-        if let Ok(machines) = session.machine_list().await {
-            for machine in machines.machines {
-                if machine.id.is_empty() || machine.name.is_empty() {
-                    continue;
-                }
-                let raw = machine_terms.remove(&machine.name).unwrap_or_default();
-                let freshness = if machine.state == MachineState::Connected {
-                    DirectoryFreshness::Fresh as i32
-                } else {
-                    DirectoryFreshness::Stale as i32
-                };
-                projected_machines.push(project_machine_status(&core_id, &machine, synced_at));
-                projected_cores.push(ProjectedCoreDirectory {
-                    core_id: machine.id.clone(),
-                    name: machine.name.clone(),
-                    machine: Some(project_machine(&machine)),
-                    freshness,
-                    terminals: raw,
-                });
-            }
-        }
-    }
-    drop(event_tx);
-
-    if projected_cores.is_empty() {
-        for task in sub_tasks {
-            task.abort();
-        }
+    let hub = state.streams.environment_projection().clone();
+    let Some((initial_snap, mut event_rx)) = hub.subscribe(&state.streams, &environment_id).await
+    else {
         return Err(Trailer::error(
             StatusCode::Unavailable,
             DOMAIN_CODE_CORE_UNAVAILABLE,
             "No reachable herdr-core instance.",
         ));
-    }
-
-    let local_core = build_local_core_status(generation, synced_at);
-    let initial = StreamEnvironmentResponse {
-        event: Some(stream_environment_response::Event::Snapshot(
-            EnvironmentSnapshot {
-                revision,
-                generation,
-                reason: EnvironmentSnapshotReason::Initial as i32,
-                incarnation: Some(incarnation.clone()),
-                directory: Some(EnvironmentDirectory {
-                    environment_id: environment_id.clone(),
-                    name: "This computer".to_owned(),
-                    freshness: DirectoryFreshness::Fresh as i32,
-                    core_status: Some(local_core.clone()),
-                    cores: projected_cores,
-                }),
-                local_core: Some(local_core),
-                machines: projected_machines,
-            },
-        )),
     };
 
+    let mut last_revision = initial_snap.revision;
+    let mut last_generation = initial_snap.generation;
+    let initial = StreamEnvironmentResponse {
+        event: Some(stream_environment_response::Event::Snapshot(initial_snap)),
+    };
     if resp.send(&initial).await.is_err() {
-        for task in sub_tasks {
-            task.abort();
-        }
         return Ok(());
     }
 
     let mut heartbeat = tokio::time::interval(ENVIRONMENT_STREAM_HEARTBEAT_INTERVAL);
     heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    // Consume the immediate first tick so the first heartbeat fires after the full interval.
     heartbeat.tick().await;
     let mut selection_rx = state.streams.core_manager().subscribe_selection_changes();
 
@@ -995,8 +728,8 @@ async fn handle_environment_stream_rpc(
                 let hb = StreamEnvironmentResponse {
                     event: Some(stream_environment_response::Event::Heartbeat(
                         EnvironmentHeartbeat {
-                            revision,
-                            generation,
+                            revision: last_revision,
+                            generation: last_generation,
                             at_ms: now_unix_ms(),
                         },
                     )),
@@ -1005,158 +738,44 @@ async fn handle_environment_stream_rpc(
                     break;
                 }
             }
-            maybe_ev = event_rx.recv() => {
-                let Some((core_id, notification)) = maybe_ev else {
-                    break;
-                };
-                let next_msg = match notification {
-                    CoreEventNotification::Heartbeat | CoreEventNotification::Unknown { .. } => {
-                        continue;
-                    }
-                    CoreEventNotification::Missed { terminals, .. } => {
-                        revision += 1;
-                        let core_name = sessions_by_id
-                            .get(&core_id)
-                            .and_then(|s| s.core_name())
-                            .unwrap_or("")
-                            .to_owned();
-                        Some(StreamEnvironmentResponse {
-                            event: Some(stream_environment_response::Event::Delta(
-                                EnvironmentDelta {
-                                    revision,
-                                    generation,
-                                    core_id: core_id.clone(),
-                                    upserts: Vec::new(),
-                                    removes: Vec::new(),
-                                    core: Some(ProjectedCoreDirectory {
-                                        core_id,
-                                        name: core_name,
-                                        machine: None,
-                                        freshness: DirectoryFreshness::Fresh as i32,
-                                        terminals: project_terminals(&terminals),
-                                    }),
-                                    remove_core: false,
-                                    freshness: DirectoryFreshness::Fresh as i32,
-                                },
-                            )),
-                        })
-                    }
-                    CoreEventNotification::Event {
-                        event_type,
-                        terminal,
-                        ..
-                    } => {
-                        if terminal.is_empty() || terminal.contains('/') {
-                            continue;
+            received = event_rx.recv() => {
+                match received {
+                    Ok(msg) => {
+                        if let Some((rev, generation)) = response_revision_and_gen(&msg) {
+                            if generation < last_generation
+                                || (generation == last_generation && rev <= last_revision)
+                            {
+                                continue;
+                            }
+                            last_revision = rev;
+                            last_generation = generation;
                         }
-                        match event_type {
-                            CoreEventType::Removed => {
-                                revision += 1;
-                                Some(StreamEnvironmentResponse {
-                                    event: Some(stream_environment_response::Event::Delta(
-                                        EnvironmentDelta {
-                                            revision,
-                                            generation,
-                                            core_id,
-                                            upserts: Vec::new(),
-                                            removes: vec![terminal],
-                                            core: None,
-                                            remove_core: false,
-                                            freshness: DirectoryFreshness::Fresh as i32,
-                                        },
-                                    )),
-                                })
-                            }
-                            CoreEventType::Created
-                            | CoreEventType::Finished
-                            | CoreEventType::Restarted
-                            | CoreEventType::Keep
-                            | CoreEventType::Title
-                            | CoreEventType::Labels
-                            | CoreEventType::Lost
-                            | CoreEventType::Unknown(_) if matches!(&event_type, CoreEventType::Unknown(k) if k == "foreground") || !matches!(&event_type, CoreEventType::Unknown(_)) => {
-                                let Some(session) = sessions_by_id.get(&core_id) else {
-                                    continue;
-                                };
-                                let Ok(list) = session
-                                    .terminal_list(TerminalListParams {
-                                        all: Some(true),
-                                        labels: None,
-                                    })
-                                    .await
-                                else {
-                                    continue;
-                                };
-                                revision += 1;
-                                if let Some(found) =
-                                    list.terminals.iter().find(|t| t.address == terminal)
-                                {
-                                    Some(StreamEnvironmentResponse {
-                                        event: Some(stream_environment_response::Event::Delta(
-                                            EnvironmentDelta {
-                                                revision,
-                                                generation,
-                                                core_id,
-                                                upserts: vec![project_core_terminal(found)],
-                                                removes: Vec::new(),
-                                                core: None,
-                                                remove_core: false,
-                                                freshness: DirectoryFreshness::Fresh as i32,
-                                            },
-                                        )),
-                                    })
-                                } else {
-                                    Some(StreamEnvironmentResponse {
-                                        event: Some(stream_environment_response::Event::Delta(
-                                            EnvironmentDelta {
-                                                revision,
-                                                generation,
-                                                core_id,
-                                                upserts: Vec::new(),
-                                                removes: vec![terminal],
-                                                core: None,
-                                                remove_core: false,
-                                                freshness: DirectoryFreshness::Fresh as i32,
-                                            },
-                                        )),
-                                    })
-                                }
-                            }
-                            _ => None,
+                        if resp.send(&msg).await.is_err() {
+                            break;
                         }
                     }
-                };
-                if let Some(msg) = next_msg
-                    && resp.send(&msg).await.is_err()
-                {
-                    break;
+                    Err(broadcast::error::RecvError::Lagged(_)) => {
+                        if let Some(snap) = hub.current_snapshot(
+                            &environment_id,
+                            EnvironmentSnapshotReason::Lagged,
+                        ) {
+                            last_revision = snap.revision;
+                            last_generation = snap.generation;
+                            let msg = StreamEnvironmentResponse {
+                                event: Some(stream_environment_response::Event::Snapshot(snap)),
+                            };
+                            if resp.send(&msg).await.is_err() {
+                                break;
+                            }
+                        }
+                    }
+                    Err(broadcast::error::RecvError::Closed) => break,
                 }
             }
         }
     }
 
-    for task in sub_tasks {
-        task.abort();
-    }
     Ok(())
-}
-
-async fn forward_core_events(
-    core_id: String,
-    sub: &mut CoreEventSubscription,
-    tx: mpsc::UnboundedSender<(String, CoreEventNotification)>,
-) {
-    while let Some(res) = sub.next_event().await {
-        match res {
-            Ok(ev) => {
-                if tx.send((core_id.clone(), ev)).is_err() {
-                    break;
-                }
-            }
-            Err(_) => break,
-        }
-    }
-    sub.close();
 }
 
 /// Registers `TerminalService` handlers (`ListCatalog`, `SendInput`, `ExecProgram`, `PrepareRestart`).

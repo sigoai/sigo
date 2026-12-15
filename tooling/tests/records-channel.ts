@@ -22,7 +22,7 @@ import {
   connectProtoLoopbackDaemon,
   defaultProtoBackendRegistry,
   isProtoTestBackend,
-  ProtoBackendNotImplementedError,
+  openProtoDeviceRecords,
 } from "./proto-backend/index.ts";
 
 // Node-side terminal data channel client (ADR-0028, `/api/terminal/records`): acts as "another viewer" in acceptance tests,
@@ -129,7 +129,7 @@ export async function openDeviceRecords(
   proof?: unknown,
 ): Promise<{ status: number; channel?: RecordsChannel }> {
   if (isProtoTestBackend()) {
-    throw new ProtoBackendNotImplementedError("openDeviceRecords", TERMINAL_RECORDS_PATH);
+    return openProtoDeviceRecords(target, device, session);
   }
   const stream = await openTestStream(
     target,

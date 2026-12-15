@@ -42,6 +42,7 @@ use tokio::sync::{Mutex, Notify, mpsc, oneshot, watch};
 use crate::account_link::{AccountLinker, read_environment_id_if_exists};
 use crate::core_manage::CoreManager;
 use crate::core_probe::CoreConfig;
+use crate::environment_projection::EnvironmentProjectionHub;
 use crate::handoff::{
     HandoffCore, HandoffCredit, HandoffEnvelope, HandoffSizeEvent, HandoffStream,
 };
@@ -425,6 +426,7 @@ struct StreamInnerState {
 
 struct SharedTerminalStream {
     stream_id: String,
+    resume_scope: String,
     reference: TerminalReference,
     socket_path: PathBuf,
     machine: Option<MachineLandingTarget>,
@@ -502,11 +504,14 @@ struct TerminalStreamManagerInner {
     core_config: CoreConfig,
     core_manager: CoreManager,
     account_linker: AccountLinker,
+    environment_projection: EnvironmentProjectionHub,
+    blocked_machines: StdMutex<HashMap<String, HashSet<String>>>,
     daemon_id: StdMutex<String>,
     generation: AtomicU64,
     next_viewer_id: AtomicU64,
     next_channel_session_id: AtomicU64,
     cores: Mutex<HashMap<String, CoreConnectionEntry>>,
+    terminal_cores: Mutex<HashMap<String, CoreConnectionEntry>>,
     streams: Mutex<HashMap<String, Arc<SharedTerminalStream>>>,
     controls: Mutex<HashMap<TerminalReference, Arc<TerminalControlGroup>>>,
     tracer: Arc<LatencyTracer>,
@@ -534,11 +539,14 @@ impl TerminalStreamManager {
                 core_config,
                 core_manager,
                 account_linker,
+                environment_projection: EnvironmentProjectionHub::new(),
+                blocked_machines: StdMutex::new(HashMap::new()),
                 daemon_id: StdMutex::new(daemon_id),
                 generation: AtomicU64::new(1),
                 next_viewer_id: AtomicU64::new(1),
                 next_channel_session_id: AtomicU64::new(1),
                 cores: Mutex::new(HashMap::new()),
+                terminal_cores: Mutex::new(HashMap::new()),
                 streams: Mutex::new(HashMap::new()),
                 controls: Mutex::new(HashMap::new()),
                 tracer: Arc::new(LatencyTracer::from_env()),
@@ -554,6 +562,34 @@ impl TerminalStreamManager {
         &self.inner.account_linker
     }
 
+    pub fn environment_projection(&self) -> &EnvironmentProjectionHub {
+        &self.inner.environment_projection
+    }
+
+    /// Updates the set of machine names locked in `identity_mismatch` on `host_core_id` so
+    /// terminal attaches and writes refuse routing to impostor cores at the same address.
+    pub fn set_blocked_machines(&self, host_core_id: &str, names: HashSet<String>) {
+        let mut guard = self
+            .inner
+            .blocked_machines
+            .lock()
+            .expect("blocked machines lock");
+        if names.is_empty() {
+            guard.remove(host_core_id);
+        } else {
+            guard.insert(host_core_id.to_owned(), names);
+        }
+    }
+
+    pub fn is_machine_blocked(&self, host_core_id: &str, machine_name: &str) -> bool {
+        self.inner
+            .blocked_machines
+            .lock()
+            .expect("blocked machines lock")
+            .get(host_core_id)
+            .is_some_and(|set| set.contains(machine_name))
+    }
+
     pub fn with_tracer(self, tracer: Arc<LatencyTracer>) -> Self {
         Self {
             inner: Arc::new(TerminalStreamManagerInner {
@@ -561,11 +597,14 @@ impl TerminalStreamManager {
                 core_config: self.inner.core_config.clone(),
                 core_manager: self.inner.core_manager.clone(),
                 account_linker: self.inner.account_linker.clone(),
+                environment_projection: EnvironmentProjectionHub::new(),
+                blocked_machines: StdMutex::new(HashMap::new()),
                 daemon_id: StdMutex::new(self.daemon_id()),
                 generation: AtomicU64::new(self.generation()),
                 next_viewer_id: AtomicU64::new(1),
                 next_channel_session_id: AtomicU64::new(1),
                 cores: Mutex::new(HashMap::new()),
+                terminal_cores: Mutex::new(HashMap::new()),
                 streams: Mutex::new(HashMap::new()),
                 controls: Mutex::new(HashMap::new()),
                 tracer,
@@ -669,7 +708,7 @@ impl TerminalStreamManager {
                 continue;
             };
 
-            self.inner.cores.lock().await.insert(
+            self.inner.terminal_cores.lock().await.insert(
                 core.core_id.clone(),
                 CoreConnectionEntry {
                     socket_path: PathBuf::from(&core.socket_path),
@@ -713,6 +752,7 @@ impl TerminalStreamManager {
                 }
                 let shared = self.spawn_shared_stream(
                     hs.stream_id.clone(),
+                    "local".to_owned(),
                     reference,
                     PathBuf::from(&core.socket_path),
                     None,
@@ -780,10 +820,10 @@ impl TerminalStreamManager {
             stopped_streams.push((stream, ch, had_holder));
         }
 
-        // 2. Export every live `CoreSession` (flushes outbound CLOSE frames for active channels,
-        //    detaches the live Unix socket fd + `unparsed_inbound` + `outstanding_credit`).
+        // 2. Export every live terminal `CoreSession` (flushes outbound CLOSE frames for active
+        //    channels, detaches the live Unix socket fd + `unparsed_inbound` + `outstanding_credit`).
         let cores: Vec<(String, CoreConnectionEntry)> = {
-            let mut map = self.inner.cores.lock().await;
+            let mut map = self.inner.terminal_cores.lock().await;
             map.drain().collect()
         };
 
@@ -905,6 +945,7 @@ impl TerminalStreamManager {
     }
 
     pub async fn close_all(&self) {
+        self.inner.environment_projection.stop().await;
         let streams: Vec<Arc<SharedTerminalStream>> = {
             let mut map = self.inner.streams.lock().await;
             map.drain().map(|(_, v)| v).collect()
@@ -921,6 +962,13 @@ impl TerminalStreamManager {
             if let Some(lease) = lease {
                 lease.close();
             }
+        }
+        let terminal_cores: Vec<CoreConnectionEntry> = {
+            let mut map = self.inner.terminal_cores.lock().await;
+            map.drain().map(|(_, v)| v).collect()
+        };
+        for entry in terminal_cores {
+            entry.session.close("daemon shutting down");
         }
         let cores: Vec<CoreConnectionEntry> = {
             let mut map = self.inner.cores.lock().await;
@@ -1044,23 +1092,62 @@ impl TerminalStreamManager {
             .map(|(_, path, session)| (path, session))
     }
 
+    async fn terminal_session_for(&self, core_id: &str, socket_path: &Path) -> Option<CoreSession> {
+        {
+            let guard = self.inner.terminal_cores.lock().await;
+            if let Some(entry) = guard.get(core_id)
+                && entry.session.is_open()
+                && entry.socket_path == socket_path
+            {
+                return Some(entry.session.clone());
+            }
+        }
+        let opts = CoreSessionOptions {
+            framed: true,
+            idle_heartbeat: None,
+            ..Default::default()
+        };
+        let session = CoreSession::connect(socket_path, opts).await.ok()?;
+        let mut guard = self.inner.terminal_cores.lock().await;
+        if let Some(existing) = guard.get(core_id)
+            && existing.session.is_open()
+            && existing.socket_path == socket_path
+        {
+            session.close("duplicate terminal session");
+            return Some(existing.session.clone());
+        }
+        guard.insert(
+            core_id.to_owned(),
+            CoreConnectionEntry {
+                socket_path: socket_path.to_path_buf(),
+                session: session.clone(),
+            },
+        );
+        Some(session)
+    }
+
     async fn resolve_terminal_target(
         &self,
         reference: &TerminalReference,
     ) -> Option<(PathBuf, CoreSession, String, Option<MachineLandingTarget>)> {
-        if let Some((path, session)) = self.find_core(&reference.core_id).await {
+        if let Some((path, _control)) = self.find_core(&reference.core_id).await {
+            let session = self.terminal_session_for(&reference.core_id, &path).await?;
             return Some((path, session, reference.address.clone(), None));
         }
         let cores = self.refresh_cores().await;
-        for (host_core_id, socket_path, session) in cores {
-            let Ok(machines) = session.machine_list().await else {
+        for (host_core_id, socket_path, control_session) in cores {
+            let Ok(machines) = control_session.machine_list().await else {
                 continue;
             };
             for machine in machines.machines {
                 if machine.id == reference.core_id
                     && machine.state == MachineState::Connected
                     && !machine.name.is_empty()
+                    && !self.is_machine_blocked(&host_core_id, &machine.name)
                 {
+                    let session = self
+                        .terminal_session_for(&host_core_id, &socket_path)
+                        .await?;
                     let routed = format!("{}/{}", machine.name, reference.address);
                     return Some((
                         socket_path,
@@ -1363,8 +1450,13 @@ impl TerminalStreamManager {
 
     /// Runs a dedicated raw mux stream speaking revision 7 binary terminal records as the Local owner.
     pub async fn handle_records_stream(&self, stream: MuxStream) {
-        self.handle_records_stream_as(stream, ControlHolder::Computer, None)
-            .await;
+        self.handle_records_stream_scoped(
+            stream,
+            ControlHolder::Computer,
+            "local".to_owned(),
+            None,
+        )
+        .await;
     }
 
     /// Runs a dedicated raw mux stream speaking revision 7 binary terminal records with an explicit
@@ -1373,6 +1465,36 @@ impl TerminalStreamManager {
         &self,
         stream: MuxStream,
         holder: ControlHolder,
+        revocation_rx: Option<watch::Receiver<bool>>,
+    ) {
+        self.handle_records_stream_scoped(stream, holder, "relay".to_owned(), revocation_rx)
+            .await;
+    }
+
+    /// Evicts and closes all retained resumable terminal streams belonging to `resume_scope`
+    /// (fencing pre-revocation cursors immediately when a device is revoked).
+    pub async fn evict_resume_scope(&self, resume_scope: &str) {
+        let evicted: Vec<Arc<SharedTerminalStream>> = {
+            let mut map = self.inner.streams.lock().await;
+            let keys: Vec<String> = map
+                .iter()
+                .filter(|(_, s)| s.resume_scope == resume_scope)
+                .map(|(k, _)| k.clone())
+                .collect();
+            keys.into_iter().filter_map(|k| map.remove(&k)).collect()
+        };
+        for stream in evicted {
+            stream.close_and_drop_reader().await;
+        }
+    }
+
+    /// Runs a dedicated raw mux stream speaking revision 7 binary terminal records with an explicit
+    /// `ControlHolder` identity, resume-cursor isolation scope, and optional revocation watcher.
+    pub async fn handle_records_stream_scoped(
+        &self,
+        stream: MuxStream,
+        holder: ControlHolder,
+        resume_scope: String,
         mut revocation_rx: Option<watch::Receiver<bool>>,
     ) {
         tracing::debug!("opened terminal records stream");
@@ -1541,8 +1663,10 @@ impl TerminalStreamManager {
         let mut mounts: HashMap<u32, ActiveMount> = HashMap::new();
         let mut decoder = RecordDecoder::upstream();
 
+        let mut revoked_access = false;
         loop {
             if revocation_rx.as_ref().is_some_and(|rx| *rx.borrow()) {
+                revoked_access = true;
                 send_record(
                     &DownstreamRecord::End {
                         reason: ChannelEndReason::AccessRevoked,
@@ -1559,6 +1683,7 @@ impl TerminalStreamManager {
                     biased;
                     revoked = rx.wait_for(|&v| v) => {
                         if revoked.is_ok() {
+                            revoked_access = true;
                             send_record(
                                 &DownstreamRecord::End {
                                     reason: ChannelEndReason::AccessRevoked,
@@ -1644,6 +1769,7 @@ impl TerminalStreamManager {
                         let open_res = self
                             .open_or_resume_stream(
                                 &reference,
+                                &resume_scope,
                                 requested_cursor.as_ref(),
                                 screen_only,
                                 initial_grid,
@@ -2513,6 +2639,9 @@ impl TerminalStreamManager {
             m.images.lock().expect("mount images lock").dispose();
             self.detach_viewer(&m.stream, &m.control, m.viewer_id).await;
         }
+        if revoked_access {
+            self.evict_resume_scope(&resume_scope).await;
+        }
         drop(out_tx);
         let _ = writer_task.await;
         stream.close();
@@ -2521,6 +2650,7 @@ impl TerminalStreamManager {
     async fn open_or_resume_stream(
         &self,
         reference: &TerminalReference,
+        resume_scope: &str,
         cursor: Option<&TerminalResumeCursor>,
         screen_only: bool,
         initial_grid: Option<TerminalGrid>,
@@ -2547,6 +2677,7 @@ impl TerminalStreamManager {
                 let can_resume = {
                     let g = stream.state.lock().expect("stream state lock");
                     !g.closed
+                        && stream.resume_scope == resume_scope
                         && stream.reference == *reference
                         && g.ring.can_resume(cur.offset)
                         && decoded
@@ -2557,8 +2688,11 @@ impl TerminalStreamManager {
                 if can_resume {
                     return Ok((stream, cur.offset, false, None));
                 }
-                // Evict stale detached stream for the same terminal when cursor fell out of ring.
-                if stream.is_detached() && stream.reference == *reference {
+                // Evict stale detached stream for the same terminal and scope when cursor fell out of ring.
+                if stream.is_detached()
+                    && stream.resume_scope == resume_scope
+                    && stream.reference == *reference
+                {
                     self.inner.streams.lock().await.remove(&stream.stream_id);
                     stream.close_and_drop_reader().await;
                 }
@@ -2619,6 +2753,7 @@ impl TerminalStreamManager {
         let stream_id = uuid::Uuid::new_v4().simple().to_string()[..16].to_owned();
         let shared = self.spawn_shared_stream(
             stream_id.clone(),
+            resume_scope.to_owned(),
             reference.clone(),
             socket_path,
             machine,
@@ -2658,6 +2793,7 @@ impl TerminalStreamManager {
     fn spawn_shared_stream(
         &self,
         stream_id: String,
+        resume_scope: String,
         reference: TerminalReference,
         socket_path: PathBuf,
         machine: Option<MachineLandingTarget>,
@@ -2677,6 +2813,7 @@ impl TerminalStreamManager {
 
         let shared = Arc::new(SharedTerminalStream {
             stream_id,
+            resume_scope,
             reference,
             socket_path,
             machine,

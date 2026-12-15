@@ -9,7 +9,6 @@ import { FILES_CHANNEL_PATH, MAX_FILES_FRAME_BYTES } from "@sigo/files/contract"
 import { INBOX_PATHS } from "@sigo/notifications/contract";
 import {
   ChannelCertificateRejected,
-  readChannelStream,
   RelayCloseError,
   type ChannelTopic,
   topicUpdates,
@@ -187,7 +186,7 @@ export function makeTarget(
     async openRecords(signal, channel = "terminal") {
       const { path, priority, maxBytes } = routes[channel];
       return run(signal, async (active) => {
-        const stream = await manager.openStream(
+        const { stream, opened: response } = await manager.openUpgrade(
           id,
           path,
           {
@@ -196,34 +195,28 @@ export function makeTarget(
           },
           active,
         );
-        try {
-          const response = await readChannelStream(stream);
-          return {
-            head: response.head,
-            body: {
-              async *[Symbol.asyncIterator]() {
-                try {
-                  for await (const bytes of response.body) {
-                    if (bytes.byteLength > maxBytes)
-                      throw new Error("Secure channel record exceeds the route limit.");
-                    yield bytes;
-                  }
-                } finally {
-                  stream.reset();
+        return {
+          head: response.head,
+          body: {
+            async *[Symbol.asyncIterator]() {
+              try {
+                for await (const bytes of response.body) {
+                  if (bytes.byteLength > maxBytes)
+                    throw new Error("Secure channel record exceeds the route limit.");
+                  yield bytes;
                 }
-              },
+              } finally {
+                stream.reset();
+              }
             },
-            send: (bytes: Uint8Array) => {
-              if (bytes.byteLength > maxBytes)
-                throw new Error("Secure channel record exceeds the route limit.");
-              return stream.send(Uint8Array.from(bytes));
-            },
-            close: () => stream.reset(),
-          };
-        } catch (error) {
-          stream.reset();
-          throw error;
-        }
+          },
+          send: (bytes: Uint8Array) => {
+            if (bytes.byteLength > maxBytes)
+              throw new Error("Secure channel record exceeds the route limit.");
+            return stream.send(Uint8Array.from(bytes));
+          },
+          close: () => stream.reset(),
+        };
       });
     },
     async join(signal) {

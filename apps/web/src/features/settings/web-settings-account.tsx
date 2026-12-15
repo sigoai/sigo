@@ -186,6 +186,7 @@ function ComputerSection() {
         </Button>
       </div>
     );
+  if (logout.isPending || logout.isSuccess) return null;
   return (
     <div className="flex flex-col items-start gap-2">
       <h2 className="m-0 text-title font-semibold">Signed out of this computer</h2>

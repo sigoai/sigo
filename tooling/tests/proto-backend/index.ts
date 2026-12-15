@@ -65,7 +65,7 @@ export {
   streamProtoEnvironmentAsNdjsonResponse,
   type ProtoLoopbackDaemonClient,
 } from "./local-owner.ts";
-export { openProtoLoopbackRecordsChannel } from "./records.ts";
+export { openProtoDeviceRecords, openProtoLoopbackRecordsChannel } from "./records.ts";
 export {
   createProtoBackendRegistry,
   decodeProtoOwnerCookie,

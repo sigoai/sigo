@@ -12,6 +12,7 @@ import {
 } from "@sigo/relay/channel-client";
 import { CHANNEL_PING_PATH, type TopicCursor } from "@sigo/relay/contract";
 import { createStore } from "@sigo/state";
+import { TERMINAL_RECORDS_PATH } from "@sigo/terminals/contract";
 
 import { authorizeMobileEnvironment, mobileAccess } from "../security/access-scopes.ts";
 import { EnvironmentError, type EnvironmentConnection } from "./connection.ts";
@@ -22,6 +23,8 @@ import { channelKey, lightEnvironment, makeTarget, type Target } from "./relay-t
 const targets = new Map<string, Target>();
 const connections = new Map<string, Target>();
 const speculative = new Set<string>();
+
+const METHOD_TERMINAL_RECORDS = "/sigo.terminal.v1.TerminalService/Records";
 
 const protoMobileHandlers =
   daemonProtocol === "proto"
@@ -86,6 +89,40 @@ const protoMobileHandlers =
             const stream = createProtoChannelTopicHandler()(session, topic, cursor, signal);
             if (stream) yield* stream;
           })();
+        },
+        openProtoStream(
+          session: Parameters<
+            NonNullable<Parameters<typeof createChannelManager>[0]["openProtoStream"]>
+          >[0],
+          path: string,
+          options: Parameters<
+            NonNullable<Parameters<typeof createChannelManager>[0]["openProtoStream"]>
+          >[2],
+          signal?: AbortSignal,
+        ) {
+          if (path !== TERMINAL_RECORDS_PATH) return undefined;
+          return import("@sigo/daemon-protocol").then(({ encodeOpenHeader }) => {
+            signal?.throwIfAborted();
+            const stream = session.openStream({
+              ...options,
+              compressible: false,
+              metadata: encodeOpenHeader({
+                method: METHOD_TERMINAL_RECORDS,
+                deadlineMs: 0,
+                traceId: "",
+              }),
+            });
+            const cancel = () => stream.reset();
+            signal?.addEventListener("abort", cancel, { once: true });
+            void stream.finished.then(() => signal?.removeEventListener("abort", cancel));
+            return {
+              stream,
+              opened: {
+                head: { status: 200, headers: {} },
+                body: stream.messages,
+              },
+            };
+          });
         },
       }
     : {};
