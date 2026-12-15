@@ -5,9 +5,12 @@ import { ENVIRONMENT_STREAM_PATH } from "../../../contexts/environment/src/contr
 import { runHostDaemon } from "../host-daemon-fixture.ts";
 import {
   connectProtoLoopbackDaemon,
+  getProtoInboxAsResponse,
   isProtoTestBackend,
+  markProtoInboxAsResponse,
   redeemProtoLocalOwnerCookie,
   streamProtoEnvironmentAsNdjsonResponse,
+  streamProtoInboxAsNdjsonResponse,
 } from "../proto-backend/index.ts";
 import {
   workbenchClient,
@@ -35,7 +38,7 @@ function loopbackWire(origin: string, cookie: string): WorkbenchWire {
   };
 }
 
-/** Proto loopback transport: uses authenticated loopback WS mux for Environment stream and HTTP loopback for gateway routes. */
+/** Proto loopback transport: uses authenticated loopback WS mux for Environment/Inbox RPCs and HTTP loopback for gateway routes. */
 function protoLoopbackWire(origin: string, cookie: string): WorkbenchWire {
   return {
     async post(path, body, signal) {
@@ -47,6 +50,51 @@ function protoLoopbackWire(origin: string, cookie: string): WorkbenchWire {
           signal,
         );
         return { response };
+      }
+      if (path === "/api/inbox") {
+        const client = await connectProtoLoopbackDaemon(origin, cookie, signal);
+        try {
+          const response = await getProtoInboxAsResponse(client.session, signal);
+          return { response };
+        } finally {
+          client.close();
+        }
+      }
+      if (path === "/api/inbox/stream") {
+        const client = await connectProtoLoopbackDaemon(origin, cookie, signal);
+        let parsedBody: unknown = {};
+        if (body) {
+          try {
+            parsedBody = JSON.parse(body);
+          } catch {
+            client.close();
+            return { response: Response.json({ error: "invalid_request" }, { status: 400 }) };
+          }
+        }
+        const response = await streamProtoInboxAsNdjsonResponse(
+          client.session,
+          () => client.close(),
+          parsedBody,
+          signal,
+        );
+        return { response };
+      }
+      if (path === "/api/inbox/mark") {
+        const client = await connectProtoLoopbackDaemon(origin, cookie, signal);
+        try {
+          let parsedBody: unknown = {};
+          if (body) {
+            try {
+              parsedBody = JSON.parse(body);
+            } catch {
+              return { response: Response.json({ error: "invalid_request" }, { status: 400 }) };
+            }
+          }
+          const response = await markProtoInboxAsResponse(client.session, parsedBody, signal);
+          return { response };
+        } finally {
+          client.close();
+        }
       }
       const response = await fetch(new URL(path, origin), {
         method: "POST",
@@ -63,8 +111,6 @@ function protoLoopbackWire(origin: string, cookie: string): WorkbenchWire {
 const PROTO_LOOPBACK_DEVIATIONS: Partial<Record<ContractCaseId, string>> = {
   "environment-stream":
     "createTerminal helper inside environment-stream requires /api/layout/edit (Layout slice; StreamEnvironment snapshot/delta/reconnect is verified directly in loopback-gateway.spec.ts)",
-  "inbox-stream-mark": "Inbox stream and mark endpoints are owned by the Stage 6/7 Inbox slice",
-  "inbox-snapshot": "Inbox snapshot endpoint is owned by the Stage 6/7 Inbox slice",
   "layout-conflict": "Layout read/edit endpoints are owned by the Stage 6/7 Layout slice",
   "layout-watch": "Layout watch stream is owned by the Stage 6/7 Layout slice",
   "create-terminal": "Layout create-terminal intent is owned by the Stage 6/7 Layout slice",

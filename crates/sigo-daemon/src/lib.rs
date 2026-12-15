@@ -217,6 +217,14 @@ mod tests {
             },
             streams.clone(),
         );
+        let inbox = crate::agents::inbox_service::InboxService::new(
+            agents.clone(),
+            crate::agents::inbox_store::InboxMarksStore::new(
+                &state,
+                "env-test".to_owned(),
+                SupervisionRegistry::new(),
+            ),
+        );
         let rpc_state = Arc::new(DaemonRpcState {
             state_dir: state.clone(),
             app_version: "0.1.0".to_owned(),
@@ -233,6 +241,7 @@ mod tests {
             supervision: SupervisionRegistry::new(),
             streams,
             agents,
+            inbox,
             workspace_replica: crate::workspace_replica::WorkspaceReplicaManager::new(
                 state.clone(),
                 None,

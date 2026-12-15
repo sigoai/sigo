@@ -14,6 +14,8 @@ use sigo_store::{AcquireOutcome, HolderRecord, InstanceLock, verify_existing_wal
 use tokio::sync::{mpsc, watch};
 
 use crate::account_link::AccountLinker;
+use crate::agents::inbox_service::InboxService;
+use crate::agents::inbox_store::InboxMarksStore;
 use crate::agents::projection::AgentProjectionManager;
 use crate::core_manage::CoreManager;
 use crate::core_probe::CoreConfig;
@@ -82,6 +84,7 @@ pub struct RunningDaemon {
     pub relay_state: RelayState,
     pub streams: TerminalStreamManager,
     pub agents: AgentProjectionManager,
+    pub inbox: InboxService,
     pub workspace_replica: WorkspaceReplicaManager,
     pub runtime: RuntimeSupervisor,
     state_dir: PathBuf,
@@ -166,6 +169,7 @@ impl RunningDaemon {
         // 5. Release SQLite WAL instance lock cleanly right before launching replacement.
         self.runtime.shutdown().await;
         self.workspace_replica.shutdown().await;
+        self.inbox.marks().close();
         if let Some(mut lock) = self.instance_lock.take() {
             lock.release();
         }
@@ -259,6 +263,7 @@ impl RunningDaemon {
         self.streams.close_all().await;
         self.runtime.shutdown().await;
         self.workspace_replica.shutdown().await;
+        self.inbox.marks().close();
         if let Some(mut lock) = self.instance_lock.take() {
             lock.release();
         }
@@ -340,6 +345,12 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         options.core_config.clone(),
         streams.clone(),
     );
+    let inbox_marks = InboxMarksStore::new(
+        &options.state_dir,
+        streams.local_environment_id(),
+        supervision.clone(),
+    );
+    let inbox = InboxService::new(agents.clone(), inbox_marks.clone());
     let runtime = RuntimeSupervisor::new(
         RuntimeSupervisorConfig::from_env(
             options.state_dir.clone(),
@@ -410,6 +421,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
             "cli-agent".to_owned(),
             "computer".to_owned(),
             "diagnostics".to_owned(),
+            "inbox".to_owned(),
             "runtime-ondemand".to_owned(),
             "status".to_owned(),
             "terminal-records-v7".to_owned(),
@@ -421,6 +433,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         supervision: supervision.clone(),
         streams: streams.clone(),
         agents: agents.clone(),
+        inbox: inbox.clone(),
         workspace_replica: workspace_replica.clone(),
         runtime: runtime.clone(),
         restart_tx: Some(restart_tx),
@@ -453,9 +466,10 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         let _ = record_startup_serving(&options.state_dir, &options.app_version, now_unix_ms());
     }
 
-    // 6. Supervise non-core SQLite stores, Agent projection, pending Workspace outboxes, and Relay connector OFF the `hello` critical path.
+    // 6. Supervise non-core SQLite stores, Agent projection, Inbox marks loop, pending Workspace outboxes, and Relay connector OFF the `hello` critical path.
     supervise_non_core_stores(&options.state_dir, &supervision);
     agents.spawn(shutdown_rx.clone());
+    let _marks_loop = inbox_marks.spawn_loop(agents.clone(), shutdown_rx.clone());
     workspace_replica.resume_pending_outboxes_at_boot();
     runtime.reconcile_startup_demand();
     spawn_relay_supervisor(rpc_state, shutdown_rx);
@@ -480,6 +494,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         relay_state,
         streams,
         agents,
+        inbox,
         workspace_replica,
         runtime,
         state_dir: options.state_dir,

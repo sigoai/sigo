@@ -1470,12 +1470,18 @@ importers:
       '@sigo/commands':
         specifier: workspace:*
         version: link:../../packages/commands
+      '@sigo/daemon-protocol':
+        specifier: workspace:*
+        version: link:../../packages/daemon-protocol
       '@sigo/environment':
         specifier: workspace:*
         version: link:../environment
       '@sigo/relay':
         specifier: workspace:*
         version: link:../relay
+      '@sigo/secure-channel':
+        specifier: workspace:*
+        version: link:../../packages/secure-channel
       zod:
         specifier: ^4.3.6
         version: 4.6.7

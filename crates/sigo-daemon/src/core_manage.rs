@@ -1510,6 +1510,14 @@ mod tests {
             ),
             supervision.clone(),
         );
+        let inbox = crate::agents::inbox_service::InboxService::new(
+            agents.clone(),
+            crate::agents::inbox_store::InboxMarksStore::new(
+                &dir,
+                streams.local_environment_id(),
+                supervision.clone(),
+            ),
+        );
         let state = Arc::new(DaemonRpcState {
             state_dir: dir.clone(),
             app_version: "0.1.0".to_owned(),
@@ -1523,6 +1531,7 @@ mod tests {
             supervision,
             streams,
             agents,
+            inbox,
             workspace_replica,
             runtime,
             restart_tx: None,

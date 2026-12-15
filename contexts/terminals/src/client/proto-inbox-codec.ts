@@ -1,0 +1,275 @@
+import {
+  AgentState as ProtoAgentState,
+  InboxGroup as ProtoInboxGroup,
+  InboxMarkAction as ProtoInboxMarkAction,
+  INVALID_REQUEST_DOMAIN_CODE,
+  isDaemonRpcError,
+  StatusCode,
+  type ProtoAgentRequest,
+  type ProtoAgentTerminalRef,
+  type ProtoInboxCursor,
+  type ProtoInboxEntry,
+  type ProtoInboxSnapshot,
+  type ProtoStreamInboxResponse,
+} from "@sigo/daemon-protocol";
+
+import {
+  inboxEntrySchema,
+  inboxEventSchema,
+  terminalInboxSchema,
+  type AgentState,
+  type InboxCursor,
+  type InboxEntry,
+  type InboxEntryIdentity,
+  type InboxEvent,
+  type InboxGroup,
+  type InboxMarkAction,
+  type InboxRequest,
+  type TerminalInbox,
+} from "../inbox.ts";
+import type { TerminalReference } from "../reference.ts";
+
+export const INBOX_CORE_UNAVAILABLE_DOMAIN_CODE = "core_unavailable";
+
+export type ExtendedInboxMarkAction = InboxMarkAction | "unread" | "pin" | "unpin";
+
+export class ProtoInboxCoreUnavailableError extends Error {
+  constructor(message = "Local core is unavailable.") {
+    super(message);
+    this.name = "ProtoInboxCoreUnavailableError";
+  }
+}
+
+export class ProtoInboxUnauthorizedError extends Error {
+  constructor(message = "Local owner or trusted device session required.") {
+    super(message);
+    this.name = "ProtoInboxUnauthorizedError";
+  }
+}
+
+export class ProtoInboxInvalidRequestError extends Error {
+  constructor(message = "Invalid Inbox request.") {
+    super(message);
+    this.name = "ProtoInboxInvalidRequestError";
+  }
+}
+
+function mapAgentStateFromProto(state: ProtoAgentState): AgentState | null {
+  switch (state) {
+    case ProtoAgentState.IDLE:
+      return "idle";
+    case ProtoAgentState.WORKING:
+      return "working";
+    case ProtoAgentState.DONE:
+      return "done";
+    case ProtoAgentState.BLOCKED:
+      return "blocked";
+    case ProtoAgentState.ERROR:
+      return "error";
+    default:
+      return null;
+  }
+}
+
+function mapAgentStateToProto(state: AgentState | null): ProtoAgentState {
+  switch (state) {
+    case "idle":
+      return ProtoAgentState.IDLE;
+    case "working":
+      return ProtoAgentState.WORKING;
+    case "done":
+      return ProtoAgentState.DONE;
+    case "blocked":
+      return ProtoAgentState.BLOCKED;
+    case "error":
+      return ProtoAgentState.ERROR;
+    default:
+      return ProtoAgentState.UNSPECIFIED;
+  }
+}
+
+function mapInboxGroupFromProto(group: ProtoInboxGroup): InboxGroup {
+  switch (group) {
+    case ProtoInboxGroup.ATTENTION:
+      return "attention";
+    case ProtoInboxGroup.DONE:
+      return "done";
+    case ProtoInboxGroup.ACTIVE:
+      return "active";
+    default:
+      return "idle";
+  }
+}
+
+function mapRefFromProto(ref: ProtoAgentTerminalRef | undefined): TerminalReference {
+  if (!ref || !ref.environmentId || !ref.coreId || !ref.address) {
+    throw new Error("Inbox proto message is missing a valid terminal reference.");
+  }
+  return {
+    environmentId: ref.environmentId,
+    coreId: ref.coreId,
+    address: ref.address,
+  };
+}
+
+function mapRequestFromProto(request: ProtoAgentRequest | undefined): InboxRequest | null {
+  if (!request) return null;
+  return {
+    reference: mapRefFromProto(request.reference),
+    createdAt: request.createdAt,
+    turn: request.turn,
+    blockedAt: request.blockedAt,
+  };
+}
+
+function mapCursorFromProto(cursor: ProtoInboxCursor | undefined): InboxCursor | undefined {
+  if (!cursor || !cursor.id || cursor.seq <= 0) return undefined;
+  return { id: cursor.id, seq: cursor.seq };
+}
+
+/** Decode a Protobuf `InboxEntry` into a schema-validated contract `InboxEntry`. */
+export function decodeProtoInboxEntry(entry: ProtoInboxEntry): InboxEntry {
+  const mark = entry.mark;
+  return inboxEntrySchema.parse({
+    reference: mapRefFromProto(entry.reference),
+    createdAt: entry.hasCreatedAt ? entry.createdAt : null,
+    group: mapInboxGroupFromProto(entry.group),
+    state: mapAgentStateFromProto(entry.state),
+    title: entry.title,
+    agent: entry.agent.length > 0 ? entry.agent : null,
+    kind: entry.kind.length > 0 ? entry.kind : null,
+    message: entry.hasMessage ? entry.message : null,
+    progress: entry.hasProgress ? entry.progress : null,
+    since: entry.hasSince ? entry.since : null,
+    turn: entry.turn,
+    parent: entry.parent ? mapRefFromProto(entry.parent) : null,
+    ...(entry.detached ? { detached: true as const } : {}),
+    cwd: entry.cwd.length > 0 ? entry.cwd : null,
+    request: mapRequestFromProto(entry.request),
+    mark: {
+      read: mark?.read ?? false,
+      snoozedUntil: mark?.hasSnoozedUntil ? mark.snoozedUntil : null,
+      remindedAt: mark?.hasRemindedAt ? mark.remindedAt : null,
+      muted: mark?.muted ?? false,
+    },
+  });
+}
+
+/** Decode a Protobuf `InboxSnapshot` into a schema-validated contract `TerminalInbox`. */
+export function decodeProtoInboxSnapshot(snapshot: ProtoInboxSnapshot): TerminalInbox {
+  return terminalInboxSchema.parse({
+    entries: snapshot.entries.map(decodeProtoInboxEntry),
+    fallback: snapshot.hasFallback
+      ? snapshot.fallback.map((item) => ({
+          reference: mapRefFromProto(item.reference),
+          title: item.title,
+        }))
+      : null,
+  });
+}
+
+/** Decode a Protobuf `StreamInboxResponse` into a schema-validated contract `InboxEvent`. */
+export function decodeProtoInboxEvent(response: ProtoStreamInboxResponse): InboxEvent | undefined {
+  const cursor = mapCursorFromProto(response.cursor);
+  const { event } = response;
+  if (event.case === "snapshot") {
+    return inboxEventSchema.parse({
+      kind: "snapshot",
+      inbox: decodeProtoInboxSnapshot(event.value),
+      ...(cursor && { cursor }),
+    });
+  }
+  if (event.case === "entry") {
+    return inboxEventSchema.parse({
+      kind: "entry",
+      entry: decodeProtoInboxEntry(event.value),
+      ...(cursor && { cursor }),
+    });
+  }
+  if (event.case === "removed") {
+    return inboxEventSchema.parse({
+      kind: "removed",
+      reference: mapRefFromProto(event.value.reference),
+      ...(cursor && { cursor }),
+    });
+  }
+  if (event.case === "resumed" && cursor) {
+    return inboxEventSchema.parse({ kind: "resumed", cursor });
+  }
+  return undefined;
+}
+
+export function encodeProtoInboxMarkAction(action: ExtendedInboxMarkAction): ProtoInboxMarkAction {
+  switch (action) {
+    case "read":
+      return ProtoInboxMarkAction.READ;
+    case "snooze":
+      return ProtoInboxMarkAction.SNOOZE;
+    case "mute":
+      return ProtoInboxMarkAction.MUTE;
+    case "unmute":
+      return ProtoInboxMarkAction.UNMUTE;
+    case "unread":
+      return ProtoInboxMarkAction.UNREAD;
+    case "pin":
+      return ProtoInboxMarkAction.PIN;
+    case "unpin":
+      return ProtoInboxMarkAction.UNPIN;
+  }
+}
+
+export interface ProtoInboxEntryIdentityInit {
+  reference: {
+    environmentId: string;
+    coreId: string;
+    address: string;
+  };
+  hasCreatedAt: boolean;
+  createdAt: number;
+  turn: number;
+  state: ProtoAgentState;
+  hasSince: boolean;
+  since: number;
+}
+
+export function encodeProtoInboxEntryIdentity(
+  entry: InboxEntryIdentity,
+): ProtoInboxEntryIdentityInit {
+  return {
+    reference: {
+      environmentId: entry.reference.environmentId,
+      coreId: entry.reference.coreId,
+      address: entry.reference.address,
+    },
+    hasCreatedAt: entry.createdAt !== null,
+    createdAt: entry.createdAt ?? 0,
+    turn: entry.turn,
+    state: mapAgentStateToProto(entry.state),
+    hasSince: entry.since !== null,
+    since: entry.since ?? 0,
+  };
+}
+
+export function mapInboxRpcError(error: unknown): never {
+  if (isDaemonRpcError(error)) {
+    if (
+      error.domainCode === INBOX_CORE_UNAVAILABLE_DOMAIN_CODE ||
+      (error.status === StatusCode.UNAVAILABLE && error.domainCode === "")
+    ) {
+      throw new ProtoInboxCoreUnavailableError(error.message || "Local core is unavailable.");
+    }
+    if (
+      error.status === StatusCode.PERMISSION_DENIED ||
+      error.status === StatusCode.UNAUTHENTICATED
+    ) {
+      throw new ProtoInboxUnauthorizedError(error.message || "Unauthorized Inbox access.");
+    }
+    if (
+      error.domainCode === INVALID_REQUEST_DOMAIN_CODE ||
+      error.status === StatusCode.INVALID_ARGUMENT
+    ) {
+      throw new ProtoInboxInvalidRequestError(error.message || "Invalid Inbox request.");
+    }
+  }
+  throw error;
+}

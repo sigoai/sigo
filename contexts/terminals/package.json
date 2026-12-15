@@ -9,6 +9,11 @@
       "types": "./src/client.ts",
       "import": "./dist/client.js"
     },
+    "./proto-inbox": {
+      "@sigo/source": "./src/client/proto-inbox.ts",
+      "types": "./src/client/proto-inbox.ts",
+      "import": "./dist/client/proto-inbox.js"
+    },
     "./contract": {
       "@sigo/source": "./src/contract.ts",
       "types": "./src/contract.ts",
@@ -27,8 +32,10 @@
   },
   "dependencies": {
     "@sigo/commands": "workspace:*",
+    "@sigo/daemon-protocol": "workspace:*",
     "@sigo/environment": "workspace:*",
     "@sigo/relay": "workspace:*",
+    "@sigo/secure-channel": "workspace:*",
     "zod": "^4.3.6"
   },
   "devDependencies": {

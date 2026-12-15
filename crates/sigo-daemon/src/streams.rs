@@ -2182,7 +2182,10 @@ async fn read_layout_spaces(
     names: &HashMap<String, String>,
     cwds: &HashMap<String, String>,
 ) -> Vec<CatalogSpace> {
-    let Ok(doc) = session.doc_get("herdr.layout").await else {
+    let Ok(doc) = session
+        .doc_get(herdr_client::layout::HERDR_APP_DOC_NAME)
+        .await
+    else {
         return Vec::new();
     };
     let Some(spaces_val) = doc

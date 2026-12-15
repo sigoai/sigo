@@ -1,0 +1,120 @@
+syntax = "proto3";
+
+package sigo.terminals.v1;
+
+import "sigo/terminals/v1/agent.proto";
+
+// Local and Trusted-device Inbox snapshot, live stream (with early subscribe), and Environment-side marks (ADR-0014, ADR-0072).
+service InboxService {
+  rpc GetInbox(GetInboxRequest) returns (GetInboxResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc StreamInbox(StreamInboxRequest) returns (stream StreamInboxResponse);
+  rpc MarkInbox(MarkInboxRequest) returns (MarkInboxResponse);
+}
+
+message InboxMark {
+  bool read = 1;
+  bool has_snoozed_until = 2;
+  uint64 snoozed_until = 3 [jstype = JS_NUMBER];
+  bool has_reminded_at = 4;
+  uint64 reminded_at = 5 [jstype = JS_NUMBER];
+  bool muted = 6;
+  bool pinned = 7;
+}
+
+message InboxEntry {
+  AgentTerminalRef reference = 1;
+  bool has_created_at = 2;
+  uint64 created_at = 3 [jstype = JS_NUMBER];
+  InboxGroup group = 4;
+  AgentState state = 5;
+  string title = 6;
+  string agent = 7;
+  string kind = 8;
+  bool has_message = 9;
+  string message = 10;
+  bool has_progress = 11;
+  uint32 progress = 12;
+  bool has_since = 13;
+  uint64 since = 14 [jstype = JS_NUMBER];
+  uint64 turn = 15 [jstype = JS_NUMBER];
+  AgentTerminalRef parent = 16;
+  bool detached = 17;
+  string cwd = 18;
+  AgentRequest request = 19;
+  InboxMark mark = 20;
+}
+
+message InboxFallbackTerminal {
+  AgentTerminalRef reference = 1;
+  string title = 2;
+}
+
+message InboxSnapshot {
+  repeated InboxEntry entries = 1;
+  bool has_fallback = 2;
+  repeated InboxFallbackTerminal fallback = 3;
+}
+
+message InboxCursor {
+  string id = 1;
+  uint64 seq = 2 [jstype = JS_NUMBER];
+}
+
+message GetInboxRequest {}
+
+message GetInboxResponse {
+  InboxSnapshot inbox = 1;
+}
+
+message StreamInboxRequest {
+  InboxCursor resume_cursor = 1;
+  bool enable_resume = 2;
+}
+
+message InboxRemoved {
+  AgentTerminalRef reference = 1;
+}
+
+message InboxResumed {}
+
+message StreamInboxResponse {
+  InboxCursor cursor = 1;
+  oneof event {
+    InboxSnapshot snapshot = 2;
+    InboxEntry entry = 3;
+    InboxRemoved removed = 4;
+    InboxResumed resumed = 5;
+  }
+}
+
+enum InboxMarkAction {
+  INBOX_MARK_ACTION_UNSPECIFIED = 0;
+  INBOX_MARK_ACTION_READ = 1;
+  INBOX_MARK_ACTION_SNOOZE = 2;
+  INBOX_MARK_ACTION_MUTE = 3;
+  INBOX_MARK_ACTION_UNMUTE = 4;
+  INBOX_MARK_ACTION_UNREAD = 5;
+  INBOX_MARK_ACTION_PIN = 6;
+  INBOX_MARK_ACTION_UNPIN = 7;
+}
+
+message InboxEntryIdentity {
+  AgentTerminalRef reference = 1;
+  bool has_created_at = 2;
+  uint64 created_at = 3 [jstype = JS_NUMBER];
+  uint64 turn = 4 [jstype = JS_NUMBER];
+  AgentState state = 5;
+  bool has_since = 6;
+  uint64 since = 7 [jstype = JS_NUMBER];
+}
+
+message MarkInboxRequest {
+  InboxMarkAction action = 1;
+  InboxEntryIdentity entry = 2;
+}
+
+message MarkInboxResponse {
+  bool marked = 1;
+}
