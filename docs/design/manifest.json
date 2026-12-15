@@ -9586,6 +9586,46 @@
       "fixture": "manual:verify-desktop"
     },
     {
+      "board": "DeskExplainerDiscussion",
+      "state": {
+        "width": "wide|narrow",
+        "view": "select-text|select-diagram|select-private|select-guest|ask-original|ask-new|ask-waiting|ask-untrusted|queued|waiting|delivered|answered|needs-you|withdrawn|failed|unanchored|markers|comment-compose|comment-stale|comment-addressed|comment-reply|comment-resolved|ask-agent|post-to-comment|comment-posted|comment-copy"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskExplainerDiscussion",
+      "state": {
+        "width": "wide|narrow",
+        "view": "select-text|select-diagram|select-private|select-guest|ask-original|ask-new|ask-waiting|ask-untrusted|queued|waiting|delivered|answered|needs-you|withdrawn|failed|unanchored|markers|comment-compose|comment-stale|comment-addressed|comment-reply|comment-resolved|ask-agent|post-to-comment|comment-posted|comment-copy"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskExplainerWorkspace",
+      "state": {
+        "width": "wide|narrow",
+        "view": "share-private|share-picker|share-selected|share-active|share-no-eligible|stop-sharing|workspace-list|no-longer-shared|workspace-copy|remove-copy|mention-picker|mention-prompt|mention-private|mention-document|mention-task"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskExplainerWorkspace",
+      "state": {
+        "width": "wide|narrow",
+        "view": "share-private|share-picker|share-selected|share-active|share-no-eligible|stop-sharing|workspace-list|no-longer-shared|workspace-copy|remove-copy|mention-picker|mention-prompt|mention-private|mention-document|mention-task"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
       "board": "DeskExplainerList",
       "state": {
         "view": "recent|older|shared|empty|workspace"
