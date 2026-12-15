@@ -67,7 +67,6 @@ export function openWorkspaceSyncSession(
       legacy: accountId && !options.dbName ? { dbName: legacyDb, accountId } : undefined,
     },
     storage: storage && {
-      ...storage,
       async loadInitialState() {
         const cached = await storage.loadInitialState();
         return cached && { ...cached, scopeKey: cached.workspaceKey };
@@ -79,6 +78,8 @@ export function openWorkspaceSyncSession(
           role: normalizeRole(role),
         });
       },
+      saveDelta: (input) => storage.saveDelta(input),
+      clear: () => storage.clear(),
     },
     permanentRejectionCodes: workspacePermanentRejectionCodes,
     onMutationRejected: onMutationRejected && workspaceRejectionListener(onMutationRejected),
