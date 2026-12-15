@@ -6,12 +6,19 @@
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
+use herdr_client::labels::{
+    HERDR_PINNED_LABEL as CLIENT_PINNED_LABEL, HERDR_SEEN_LABEL as CLIENT_SEEN_LABEL, is_pinned,
+    parse_seen_turn,
+};
 use herdr_client::tab_label::shown_title;
 use herdr_client::types::{AgentStatusState, Terminal as CoreTerminal, TerminalState};
 use serde::{Deserialize, Serialize};
 
 /// Core terminal label recording the highest turn seen by a user (`herdr.seen`).
-pub const HERDR_SEEN_LABEL: &str = "herdr.seen";
+pub const HERDR_SEEN_LABEL: &str = CLIENT_SEEN_LABEL;
+
+/// Core terminal label recording whether a live terminal is pinned (`herdr.pinned`).
+pub const HERDR_PINNED_LABEL: &str = CLIENT_PINNED_LABEL;
 
 /// Core terminal label for Bot-owned coding terminals excluded from raw Inbox rows (Decision 0049).
 pub const BOT_OWNED_TERMINAL_LABEL: &str = "sigo.bot";
@@ -84,6 +91,23 @@ pub const fn agent_state_label(state: Option<AgentState>) -> &'static str {
     match state {
         Some(s) => s.display_label(),
         None => "Idle",
+    }
+}
+
+/// Canonical display label reflecting shared `herdr.seen` Done/Idle classification while preserving
+/// `Error` vs `Needs you` inside the Attention group (ADR-0072).
+pub const fn effective_agent_state_label(
+    state: Option<AgentState>,
+    group: InboxGroup,
+) -> &'static str {
+    if matches!(state, Some(AgentState::Error)) {
+        return "Error";
+    }
+    match group {
+        InboxGroup::Attention => "Needs you",
+        InboxGroup::Done => "Done",
+        InboxGroup::Active => "In progress",
+        InboxGroup::Idle => "Idle",
     }
 }
 
@@ -561,11 +585,7 @@ pub fn inbox_fallback_title(terminal: &CoreTerminal) -> String {
 }
 
 fn seen_turn_of(terminal: &CoreTerminal) -> Option<u64> {
-    let raw = terminal.labels.get(HERDR_SEEN_LABEL)?;
-    if raw.is_empty() || !raw.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    raw.parse::<u64>().ok()
+    parse_seen_turn(&terminal.labels)
 }
 
 fn has_non_empty_label(terminal: &CoreTerminal, key: &str) -> bool {
@@ -695,7 +715,7 @@ fn entry_of(
             snoozed_until: None,
             reminded_at: None,
             muted: false,
-            pinned: herdr_client::labels::is_pinned(&terminal.labels),
+            pinned: terminal.state == TerminalState::Live && is_pinned(&terminal.labels),
         },
     }
 }
@@ -853,6 +873,7 @@ pub fn entry_to_proto(entry: &InboxEntry) -> sigo_protocol::terminals::v1::Agent
             turn: r.turn,
             blocked_at: r.blocked_at,
         }),
+        pinned: entry.mark.pinned,
     }
 }
 
@@ -905,7 +926,7 @@ pub fn entry_from_proto(proto: sigo_protocol::terminals::v1::AgentEntry) -> Opti
             snoozed_until: None,
             reminded_at: None,
             muted: false,
-            pinned: false,
+            pinned: proto.pinned,
         },
     })
 }
@@ -1062,4 +1083,167 @@ fn collation_elements(input: &str) -> Vec<(u32, u16, u8)> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_core_terminal(
+        address: &str,
+        term_state: &str,
+        agent_state: &str,
+        turn: u64,
+        labels: serde_json::Value,
+    ) -> CoreTerminal {
+        serde_json::from_value(serde_json::json!({
+            "address": address,
+            "name": address,
+            "title": address,
+            "cwd": "/tmp",
+            "state": term_state,
+            "screen": "exact",
+            "argv": ["python3"],
+            "cols": 80,
+            "rows": 24,
+            "labels": labels,
+            "keep": false,
+            "reported": true,
+            "status": {
+                "state": agent_state,
+                "app": "claude",
+                "title": address
+            },
+            "created_ms": 1000,
+            "status_ms": 2000,
+            "turn": turn,
+            "foreground": {
+                "pid": 1,
+                "name": "python3",
+                "argv": [],
+                "cwd": "/tmp"
+            }
+        }))
+        .expect("valid CoreTerminal")
+    }
+
+    #[test]
+    fn project_inbox_ignores_finished_terminal_pin_and_honors_live_herdr_labels() {
+        let projected = project_inbox(
+            "env-1",
+            &[CoreTerminals {
+                core_id: "core-1".to_owned(),
+                core_name: None,
+                terminals: vec![
+                    sample_core_terminal(
+                        "live-pinned",
+                        "live",
+                        "done",
+                        2,
+                        serde_json::json!({ "herdr.pinned": "1", "herdr.seen": "2" }),
+                    ),
+                    sample_core_terminal(
+                        "live-unshared-done",
+                        "live",
+                        "done",
+                        2,
+                        serde_json::json!({}),
+                    ),
+                    sample_core_terminal(
+                        "live-unshared-idle",
+                        "live",
+                        "idle",
+                        2,
+                        serde_json::json!({}),
+                    ),
+                    sample_core_terminal(
+                        "finished-pinned",
+                        "finished",
+                        "done",
+                        2,
+                        serde_json::json!({ "herdr.pinned": "1" }),
+                    ),
+                ],
+                placed: None,
+                machine: None,
+            }],
+        );
+
+        assert_eq!(projected.inbox.entries.len(), 3);
+        let pinned_live = projected
+            .inbox
+            .entries
+            .iter()
+            .find(|e| e.reference.address == "live-pinned")
+            .unwrap();
+        assert!(pinned_live.mark.pinned);
+        assert_eq!(pinned_live.group, InboxGroup::Idle);
+        assert!(pinned_live.mark.read);
+
+        // Missing herdr.seen does NOT equal 0: idle stays Idle, done stays Done.
+        let unshared_done = projected
+            .inbox
+            .entries
+            .iter()
+            .find(|e| e.reference.address == "live-unshared-done")
+            .unwrap();
+        assert!(!unshared_done.mark.pinned);
+        assert_eq!(unshared_done.group, InboxGroup::Done);
+        assert!(!unshared_done.mark.read);
+
+        let unshared_idle = projected
+            .inbox
+            .entries
+            .iter()
+            .find(|e| e.reference.address == "live-unshared-idle")
+            .unwrap();
+        assert_eq!(unshared_idle.group, InboxGroup::Idle);
+        assert!(unshared_idle.mark.read);
+
+        // Finished terminal's herdr.pinned is ignored on projection.
+        assert!(
+            projected
+                .inbox
+                .entries
+                .iter()
+                .all(|e| e.reference.address != "finished-pinned")
+        );
+
+        // AgentEntry proto round-trip preserves pinned flag.
+        let roundtripped = entry_from_proto(entry_to_proto(pinned_live)).unwrap();
+        assert!(roundtripped.mark.pinned);
+        assert_eq!(roundtripped.group, InboxGroup::Idle);
+    }
+
+    #[test]
+    fn effective_agent_state_label_reflects_seen_group_and_error() {
+        assert_eq!(
+            effective_agent_state_label(Some(AgentState::Blocked), InboxGroup::Attention),
+            "Needs you"
+        );
+        assert_eq!(
+            effective_agent_state_label(Some(AgentState::Error), InboxGroup::Attention),
+            "Error"
+        );
+        assert_eq!(
+            effective_agent_state_label(Some(AgentState::Working), InboxGroup::Active),
+            "In progress"
+        );
+        assert_eq!(
+            effective_agent_state_label(Some(AgentState::Done), InboxGroup::Done),
+            "Done"
+        );
+        assert_eq!(
+            effective_agent_state_label(Some(AgentState::Done), InboxGroup::Idle),
+            "Idle"
+        );
+        assert_eq!(
+            effective_agent_state_label(Some(AgentState::Idle), InboxGroup::Done),
+            "Done"
+        );
+        assert_eq!(
+            effective_agent_state_label(Some(AgentState::Idle), InboxGroup::Idle),
+            "Idle"
+        );
+    }
 }

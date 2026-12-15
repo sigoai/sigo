@@ -41,6 +41,21 @@ const protoMobileHandlers =
             const pending = mod.createProtoChannelRequestHandler()(session, path, body, options);
             if (pending) return pending;
             const encoder = new TextEncoder();
+            if (path === "/api/inbox" || path === "/api/inbox/mark") {
+              const { callProtoInboxChannelRoute } = await import("@sigo/terminals/proto-inbox");
+              const reply = await callProtoInboxChannelRoute(session, path, body, options.signal);
+              if (reply) {
+                const bytes = encoder.encode(JSON.stringify(reply.body ?? {}));
+                return {
+                  head: { status: reply.status, headers: { "content-type": "application/json" } },
+                  body: {
+                    async *[Symbol.asyncIterator]() {
+                      yield bytes;
+                    },
+                  },
+                };
+              }
+            }
             return {
               head: { status: 404, headers: { "content-type": "application/json" } },
               body: {

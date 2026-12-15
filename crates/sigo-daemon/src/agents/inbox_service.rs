@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use herdr_client::labels::{
     is_pinned, mark_unread_patch, parse_seen_turn, pin_label_patch, seen_label_patch,
+    should_write_seen,
 };
 use herdr_client::types::TerminalState;
 use prost::Message;
@@ -475,7 +476,9 @@ impl InboxService {
             .as_ref()
             .and_then(|s| AgentState::from_core_state(&s.state));
         let seen = parse_seen_turn(&terminal.labels);
-        if inbox_group_of(state, terminal.turn, seen) != InboxGroup::Done {
+        if inbox_group_of(state, terminal.turn, seen) != InboxGroup::Done
+            || !should_write_seen(seen, terminal.turn)
+        {
             return Ok(());
         }
 
@@ -521,16 +524,35 @@ impl InboxService {
             )
         })?
         .map_err(|err| {
+            if matches!(err, herdr_client::error::CoreError::Rpc(ref r) if r.is_not_found()) {
+                return Trailer::ok();
+            }
             Trailer::error(
                 StatusCode::Unavailable,
                 DOMAIN_CODE_CORE_UNAVAILABLE,
                 format!("Failed to read terminal from herdr-core: {err}"),
             )
-        })?;
+        });
+        let terminal = match terminal {
+            Ok(t) => t,
+            Err(trailer) if trailer.status_code() == StatusCode::Ok => return Ok(()),
+            Err(trailer) => return Err(trailer),
+        };
         if terminal.state != TerminalState::Live
             || Some(terminal.created_ms) != identity.created_at
             || terminal.turn != identity.turn
         {
+            return Ok(());
+        }
+        let state = terminal
+            .status
+            .as_ref()
+            .and_then(|s| AgentState::from_core_state(&s.state));
+        if !matches!(state, Some(AgentState::Done | AgentState::Idle)) {
+            return Ok(());
+        }
+        let seen = parse_seen_turn(&terminal.labels);
+        if inbox_group_of(state, terminal.turn, seen) != InboxGroup::Idle {
             return Ok(());
         }
         tokio::time::timeout(
@@ -576,12 +598,25 @@ impl InboxService {
             )
         })?
         .map_err(|err| {
+            if matches!(err, herdr_client::error::CoreError::Rpc(ref r) if r.is_not_found()) {
+                return Trailer::ok();
+            }
             Trailer::error(
                 StatusCode::Unavailable,
                 DOMAIN_CODE_CORE_UNAVAILABLE,
                 format!("Failed to read terminal from herdr-core: {err}"),
             )
-        })?;
+        });
+        let terminal = match terminal {
+            Ok(t) => t,
+            Err(trailer) if trailer.status_code() == StatusCode::Ok => return Ok(()),
+            Err(trailer) => return Err(trailer),
+        };
+        if terminal.state != TerminalState::Live
+            || (identity.created_at.is_some() && Some(terminal.created_ms) != identity.created_at)
+        {
+            return Ok(());
+        }
         if is_pinned(&terminal.labels) == pinned {
             return Ok(());
         }
