@@ -11,6 +11,7 @@ import { app, session, type BrowserWindow, type Session } from "electron";
 import { DesktopAccount } from "./account.ts";
 import { createTerminalClipboard } from "./clipboard-files.ts";
 import { changeComputerService, computerServicePreferences } from "./computer-service.ts";
+import { daemonProtocol } from "./daemon-protocol.ts";
 import { readDevWorkbench, serveDevPage } from "./dev-workbench.ts";
 import {
   HostDaemonClient,
@@ -36,6 +37,10 @@ import { QuitGuard } from "./quit-guard.ts";
 import { forgetLegacyDeviceKeys } from "./relay-account.ts";
 import { TerminalRecords } from "./terminal-records.ts";
 import type { SigoTray } from "./tray.ts";
+import { DesktopUnixDaemonConnection } from "./unix-daemon-connection.ts";
+import { UnixHostDaemon } from "./unix-host-daemon.ts";
+import { bridgeRendererMuxPort, bridgeRendererRecordsPort } from "./unix-mux-bridge.ts";
+import { defaultProtoStateDirectory } from "./unix-socket-path.ts";
 import type { DesktopUpdates } from "./updates.ts";
 import { WorkbenchAssets } from "./workbench-assets.ts";
 import { isApiPath } from "./workbench-paths.ts";
@@ -62,9 +67,10 @@ export interface DesktopServicesDeps {
 
 export interface DesktopServices {
   readonly stateDirectory: string;
-  readonly hostDaemon: ManagedHostDaemon | HostDaemonManager;
+  readonly hostDaemon: ManagedHostDaemon | HostDaemonManager | UnixHostDaemon;
   readonly managedHost: ManagedHostDaemon | undefined;
   readonly legacy: HostDaemonManager | undefined;
+  readonly unixHost: UnixHostDaemon | undefined;
   readonly hostDaemonClient: HostDaemonClient;
   readonly hostSession: OwnerSession;
   readonly environment: HostDaemonEnvironment;
@@ -88,7 +94,11 @@ export interface DesktopServices {
 
 export async function createDesktopServices(deps: DesktopServicesDeps): Promise<DesktopServices> {
   const { dev, agentRuntime, agentAccount } = deps;
-  const stateDirectory = process.env.SIGO_STATE_DIR || join(homedir(), ".sigo");
+  const protocolMode = daemonProtocol();
+  const isProto = protocolMode === "proto";
+  const stateDirectory = isProto
+    ? defaultProtoStateDirectory()
+    : process.env.SIGO_STATE_DIR || join(homedir(), ".sigo");
   const hostDaemonRestartDelayMs = testRestartDelay("SIGO_TEST_HOST_DAEMON_RESTART_MS");
   let offlineAssets = false;
   // Cached per active Account Service so CSP matches its discovered Relay origin.
@@ -99,9 +109,9 @@ export async function createDesktopServices(deps: DesktopServicesDeps): Promise<
   // Windows and unpackaged builds retain their existing foreground lifecycle. Unsigned macOS
   // preview packages omit the runtime and exercise the same baseline.
   const hasBundledRuntime =
-    app.isPackaged && process.platform !== "win32" && existsSync(bundledRuntime);
+    !isProto && app.isPackaged && process.platform !== "win32" && existsSync(bundledRuntime);
   const attachToForeground =
-    !dev && !app.isPackaged && process.env.SIGO_DESKTOP_DAEMON_MODE === "external";
+    !isProto && !dev && !app.isPackaged && process.env.SIGO_DESKTOP_DAEMON_MODE === "external";
   const managed = hasBundledRuntime || attachToForeground;
   const installedRuntime = join(homedir(), ".sigo", "runtime", "current", "sigo");
   const controlExecutable = hasBundledRuntime
@@ -122,21 +132,30 @@ export async function createDesktopServices(deps: DesktopServicesDeps): Promise<
         })
       : Promise.resolve();
   const probe = (signal: AbortSignal) =>
-    findServingHostDaemon(stateDirectory, signal, app.getVersion());
+    findServingHostDaemon(stateDirectory, signal, app.getVersion(), protocolMode);
 
   const loginItem = new LoginItem({
     onChange: () => deps.getWindow()?.view.webContents.send(loginItemChannels.changed),
   });
 
-  const legacy = managed
-    ? undefined
-    : new HostDaemonManager(fileURLToPath(new URL("./host-daemon-process.js", import.meta.url)), {
-        appVersion: app.getVersion(),
-        onStateChange: onHostDaemonChange,
-        onDiagnostic: (event) => processLog.recordHostDaemon(event),
-        probe,
-        ...(hostDaemonRestartDelayMs !== undefined && { restartDelayMs: hostDaemonRestartDelayMs }),
-      });
+  const unixConnection = isProto
+    ? new DesktopUnixDaemonConnection({ stateDirectory, appVersion: app.getVersion() })
+    : undefined;
+  const unixHost = unixConnection
+    ? new UnixHostDaemon({ connection: unixConnection, onChange: onHostDaemonChange })
+    : undefined;
+  const legacy =
+    isProto || managed
+      ? undefined
+      : new HostDaemonManager(fileURLToPath(new URL("./host-daemon-process.js", import.meta.url)), {
+          appVersion: app.getVersion(),
+          onStateChange: onHostDaemonChange,
+          onDiagnostic: (event) => processLog.recordHostDaemon(event),
+          probe,
+          ...(hostDaemonRestartDelayMs !== undefined && {
+            restartDelayMs: hostDaemonRestartDelayMs,
+          }),
+        });
   const managedHost = managed
     ? new ManagedHostDaemon({
         probe,
@@ -174,7 +193,7 @@ export async function createDesktopServices(deps: DesktopServicesDeps): Promise<
           }),
       })
     : undefined;
-  const hostDaemon = managedHost ?? legacy!;
+  const hostDaemon = unixHost ?? managedHost ?? legacy!;
   function onHostDaemonChange() {
     deps.getWindow()?.view.webContents.send(hostDaemonChangedChannel, hostDaemon.serving);
     deps.refreshTray();
@@ -189,6 +208,8 @@ export async function createDesktopServices(deps: DesktopServicesDeps): Promise<
   const hostDaemonClient = new HostDaemonClient({
     stateDirectory,
     appVersion: app.getVersion(),
+    protocol: protocolMode,
+    ...(unixConnection && { unixConnection }),
     // In dev mode, `pnpm dev` runs Host daemon on this state directory: connect directly without waiting for host state.
     whenServing: (signal) => (dev ? Promise.resolve() : hostDaemon.whenServing(signal)),
   });
@@ -222,7 +243,7 @@ export async function createDesktopServices(deps: DesktopServicesDeps): Promise<
     hostRequest(CORE_POWER_PATH, { event, at }).catch((error: unknown) => console.error(error));
   }
   // Do not host a second Host daemon in dev mode: it would race for the state directory with the dev runner's Host daemon (e.g. during dev Host daemon restarts).
-  if (!dev) void hostDaemon.launch();
+  if (!dev || unixHost) void hostDaemon.launch();
   // Only a Desktop-owned utility process needs to stop before the UI exits.
   const quitGuard = new QuitGuard({
     needsConfirmation: () => !!legacy && deps.getTray()?.status.kind === "online",
@@ -321,6 +342,14 @@ export async function createDesktopServices(deps: DesktopServicesDeps): Promise<
   // Terminal data channel (ADR-0028, SIGO-289): directly to Host daemon via MessagePort when managed, or directly from the worker over loopback WebSocket when unmanaged;
   // the main process only hands off the port or injects the handshake cookie and never touches terminal bytes.
   const records = new TerminalRecords({
+    ...(unixConnection && {
+      openUnixMux: async (port, lifetime) => {
+        await bridgeRendererMuxPort(port, unixConnection, lifetime);
+        return true;
+      },
+      openUnixRecords: (port, lifetime) =>
+        bridgeRendererRecordsPort(port, unixConnection, lifetime),
+    }),
     openHostedSecureChannel: (port, cookie) => legacy?.openSecureChannel(port, cookie) ?? false,
     openHosted: (port, cookie) => legacy?.openRecords(port, cookie) ?? false,
     openHostedFiles: (port, cookie) => legacy?.openFiles(port, cookie) ?? false,
@@ -369,6 +398,7 @@ export async function createDesktopServices(deps: DesktopServicesDeps): Promise<
     hostDaemon,
     managedHost,
     legacy,
+    unixHost,
     hostDaemonClient,
     hostSession,
     environment,

@@ -76,8 +76,12 @@ async function readPrimaryMemoryBytes(
   }
 }
 
-/** Sample whole-process-tree memory (macOS physical footprint or Linux PSS, plus RSS). */
-export async function sampleProcessTreeMemory(rootPid: number): Promise<MemorySample> {
+/** Sample whole-process-tree memory with exact raw byte totals alongside the schema-compatible `MemorySample`. */
+export async function sampleProcessTreeMemoryDetailed(rootPid: number): Promise<{
+  readonly sample: MemorySample;
+  readonly primaryBytes: number;
+  readonly rssBytes: number;
+}> {
   const platform = supportedPlatform();
   const tree = await readProcessTreeEntries(rootPid);
   const samples: ProcessMemorySample[] = await Promise.all(
@@ -87,7 +91,44 @@ export async function sampleProcessTreeMemory(rootPid: number): Promise<MemorySa
       primaryBytes: await readPrimaryMemoryBytes(platform, entry.pid),
     })),
   );
-  return aggregateTreeMemory(platform, samples);
+  const primaryBytes = samples.reduce((sum, item) => sum + (item.primaryBytes ?? 0), 0);
+  const rssBytes = samples.reduce((sum, item) => sum + item.rssKiB * KIB, 0);
+  return {
+    sample: aggregateTreeMemory(platform, samples),
+    primaryBytes,
+    rssBytes,
+  };
+}
+
+/** Sample whole-process-tree memory (macOS physical footprint or Linux PSS, plus RSS). */
+export async function sampleProcessTreeMemory(rootPid: number): Promise<MemorySample> {
+  return (await sampleProcessTreeMemoryDetailed(rootPid)).sample;
+}
+
+/** Take `count` samples separated by `intervalMs` and return the median by exact primary bytes. */
+export async function sampleMedianTreeMemoryDetailed(
+  rootPid: number,
+  count = 3,
+  intervalMs = 400,
+): Promise<{
+  readonly sample: MemorySample;
+  readonly primaryBytes: number;
+  readonly rssBytes: number;
+  readonly sampleCount: number;
+}> {
+  const samples: Array<{
+    readonly sample: MemorySample;
+    readonly primaryBytes: number;
+    readonly rssBytes: number;
+  }> = [];
+  for (let index = 0; index < count; index++) {
+    if (index > 0) await new Promise((resolve) => setTimeout(resolve, intervalMs));
+    samples.push(await sampleProcessTreeMemoryDetailed(rootPid));
+  }
+  const sorted = samples.toSorted((a, b) => a.primaryBytes - b.primaryBytes);
+  const median = sorted[Math.floor(sorted.length / 2)];
+  if (!median) throw new Error("Failed to capture process tree memory sample.");
+  return { ...median, sampleCount: samples.length };
 }
 
 /** Take `count` samples separated by `intervalMs` and return the sample with median primary MiB. */
@@ -96,15 +137,8 @@ export async function sampleMedianTreeMemory(
   count = 3,
   intervalMs = 400,
 ): Promise<{ sample: MemorySample; sampleCount: number }> {
-  const samples: MemorySample[] = [];
-  for (let index = 0; index < count; index++) {
-    if (index > 0) await new Promise((resolve) => setTimeout(resolve, intervalMs));
-    samples.push(await sampleProcessTreeMemory(rootPid));
-  }
-  const sorted = samples.toSorted((a, b) => a.primaryMiB - b.primaryMiB);
-  const median = sorted[Math.floor(sorted.length / 2)];
-  if (!median) throw new Error("Failed to capture process tree memory sample.");
-  return { sample: median, sampleCount: samples.length };
+  const median = await sampleMedianTreeMemoryDetailed(rootPid, count, intervalMs);
+  return { sample: median.sample, sampleCount: median.sampleCount };
 }
 
 /**
@@ -486,15 +520,27 @@ async function safeCommandOutput(command: string, args: readonly string[]): Prom
   }
 }
 
+/** Detect whether an executable is the legacy Bun-packaged CLI or the native Rust CLI. */
+export async function detectBinaryRuntime(executablePath: string): Promise<"bun" | "rust"> {
+  try {
+    const buffer = await readFile(executablePath);
+    if (/Bun\/(\d+\.\d+\.\d+)/.test(buffer.toString("latin1"))) return "bun";
+  } catch {
+    // Unreadable path defaults to rust check fallback below.
+  }
+  return "rust";
+}
+
 async function detectEmbeddedBunVersion(executablePath: string): Promise<string | null> {
   try {
     const buffer = await readFile(executablePath);
     const match = /Bun\/(\d+\.\d+\.\d+)/.exec(buffer.toString("latin1"));
     if (match?.[1]) return match[1];
+    return null;
   } catch {
-    // Fall back to bun on PATH.
+    // Fall back to null when binary cannot be read.
+    return null;
   }
-  return safeCommandOutput("bun", ["--version"]);
 }
 
 function sanitizeBinaryPath(executablePath: string): string {

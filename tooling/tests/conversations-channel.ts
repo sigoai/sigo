@@ -10,6 +10,7 @@ import {
   type TestDevice,
   type TestEnvironmentChannel,
 } from "./environment-client.ts";
+import { defaultProtoBackendRegistry, isProtoTestBackend } from "./proto-backend/index.ts";
 
 // Node-side Chat channel helpers: Host daemon loopback WebSocket and the Relay streaming tunnel (ADR-0012, SIGO-490).
 
@@ -93,6 +94,12 @@ export async function openLoopbackConversationsChannel(
   origin: string,
   cookie: string | undefined,
 ): Promise<{ status: number; channel?: TestConversationsChannel }> {
+  if (isProtoTestBackend()) {
+    return (await defaultProtoBackendRegistry.openLoopbackConversations(origin, cookie)) as {
+      status: number;
+      channel?: TestConversationsChannel;
+    };
+  }
   const url = new URL(CONVERSATIONS_CHANNEL_PATH, origin);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   const socket = new WebSocket(url, {
@@ -132,6 +139,14 @@ export async function openRelayConversationsChannel(
   session: TestEnvironmentChannel | null,
   proof?: unknown,
 ): Promise<{ status: number; channel?: TestConversationsChannel & { ended: Promise<void> } }> {
+  if (isProtoTestBackend()) {
+    return (await defaultProtoBackendRegistry.openRelayConversations(
+      target,
+      device,
+      session,
+      proof,
+    )) as { status: number; channel?: TestConversationsChannel & { ended: Promise<void> } };
+  }
   const stream = await openTestStream(
     target,
     device,

@@ -2,70 +2,78 @@ import {
   chmodSync,
   copyFileSync,
   mkdirSync,
+  realpathSync,
   renameSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { compiledSigo } from "./host-daemon-fixture.ts";
 
-/** Model the immutable runtime store directory published by the installer, under the test's HOME. */
+/** Default Rust Host daemon state directory name under `$HOME` (`crates/sigo-daemon/src/paths.rs`). */
+export const RUST_STATE_DIR_NAME = ".sigo-host";
+
+/** Resolve the Rust Host daemon state directory, honoring `SIGO_STATE_DIR` when set. */
+export function rustStateDir(
+  home: string,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): string {
+  const explicit = env.SIGO_STATE_DIR?.trim();
+  return explicit || join(home, RUST_STATE_DIR_NAME);
+}
+
+/** Resolve the Rust Host daemon runtime store directory, honoring `SIGO_RUNTIME_DIR` when set. */
+export function rustRuntimeStoreDir(
+  home: string,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): string {
+  const explicit = env.SIGO_RUNTIME_DIR?.trim();
+  return explicit || join(home, RUST_STATE_DIR_NAME, "runtime");
+}
+
+/** Resolve the currently active staged release executable inside the Rust runtime store. */
+export function stagedReleaseBinary(
+  home: string,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): string {
+  return realpathSync(join(rustRuntimeStoreDir(home, env), "current", "sigo"));
+}
+
+/**
+ * Model the immutable Rust runtime store directory (`<home>/.sigo-host/runtime`, or `SIGO_RUNTIME_DIR`)
+ * published by the installer, atomically updating `current -> versions/<version>`.
+ *
+ * Returns the resolved path to the staged `sigo` executable.
+ */
 export function stageWorkerRelease(
   home: string,
   version: string,
-  healthy:
-    | boolean
-    | "missing-storage"
-    | "activation-fails"
-    | "replica-missing-storage"
-    | "relay-preparation-paused" = true,
-): void {
-  const runtime = join(home, ".sigo", "runtime");
+  healthy = true,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): string {
+  const runtime = rustRuntimeStoreDir(home, env);
   const release = join(runtime, "versions", version);
   mkdirSync(release, { recursive: true, mode: 0o700 });
   const binary = join(release, "sigo");
-  const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
-  if (healthy === "relay-preparation-paused") {
-    const paused = quote(join(home, "relay-preparation-paused"));
-    const proceed = quote(join(home, "relay-preparation-proceed"));
-    writeFileSync(
-      binary,
-      `#!/bin/sh
-if [ "$2" = relay ] && mkdir ${paused} 2>/dev/null; then
-  while [ ! -f ${proceed} ]; do sleep 0.05; done
-fi
-exec ${quote(compiledSigo())} "$@"
-`,
-    );
-  } else if (typeof healthy === "string") {
-    const fixture = fileURLToPath(new URL("./access-upgrade-fixture.ts", import.meta.url));
-    const role = healthy === "replica-missing-storage" ? "replica" : "access";
-    const failure = healthy === "replica-missing-storage" ? "missing-storage" : healthy;
-    writeFileSync(
-      binary,
-      `#!/bin/sh
-if [ "$2" = ${role} ]; then
-  exec ${quote(process.execPath)} ${quote(fixture)} ${quote(failure)} ${quote(compiledSigo())} "$@"
-fi
-exec ${quote(compiledSigo())} "$@"
-`,
-    );
-  } else if (healthy) copyFileSync(compiledSigo(), binary);
-  else writeFileSync(binary, "#!/bin/sh\nexit 23\n");
+  if (healthy) {
+    copyFileSync(compiledSigo(), binary);
+  } else {
+    writeFileSync(binary, "#!/bin/sh\nexit 23\n");
+  }
   chmodSync(binary, 0o700);
   const pending = join(runtime, "next");
   symlinkSync(join("versions", version), pending);
   renameSync(pending, join(runtime, "current"));
+  return realpathSync(binary);
 }
 
 export function activeWorkerPids(
   log: string,
   role: "Access" | "Runtime" | "Streams" | "Relay" | "Replica",
 ): number[] {
-  const lines = log.matchAll(
-    /(Access|Runtime|Streams|Relay|Replica) worker active \(pid (\d+)\)\./g,
+  const matches = log.matchAll(
+    /(Access|Runtime|Streams|Relay|Replica) (?:worker|process) active \(pid (\d+)\)\.?/g,
   );
-  return Array.from(lines).flatMap((match) => (match[1] === role ? [Number(match[2])] : []));
+  return Array.from(matches).flatMap((match) => (match[1] === role ? [Number(match[2])] : []));
 }

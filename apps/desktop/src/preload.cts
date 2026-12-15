@@ -1,6 +1,13 @@
 // Electron sandbox preloads only support CommonJS imports; `import x = require()` is not erasable, so use typed require.
 const electron: typeof import("electron") = require("electron");
 
+// Replaced at build time by tsdown from `VITE_SIGO_DAEMON_PROTOCOL` (defaults to "orpc").
+declare const __SIGO_DAEMON_PROTOCOL__: string | undefined;
+const daemonProtocolMode =
+  typeof __SIGO_DAEMON_PROTOCOL__ === "string" && __SIGO_DAEMON_PROTOCOL__ === "proto"
+    ? "proto"
+    : "orpc";
+
 // Host API (ADR-0014): exposes only native shell capabilities and the desktop Account session kept
 // in the main process. Environment capabilities (local Environment id, Terminals, devices, core
 // selection, etc.) are served by Host daemon via same-origin `/api`, never here. Values passed by the
@@ -79,6 +86,13 @@ electron.contextBridge.exposeInMainWorld("desktopWorkbench", {
   secureChannel: {
     connect: (request: string): void =>
       electron.ipcRenderer.send("secure-channel-connect", request),
+  },
+  // Local Host daemon Unix socket RPC bridge (active when built with VITE_SIGO_DAEMON_PROTOCOL=proto).
+  daemon: {
+    protocol: daemonProtocolMode,
+    hello: (): Promise<unknown> => electron.ipcRenderer.invoke("desktop-daemon-hello"),
+    status: (): Promise<unknown> => electron.ipcRenderer.invoke("desktop-daemon-status"),
+    diagnostics: (): Promise<unknown> => electron.ipcRenderer.invoke("desktop-daemon-diagnostics"),
   },
   // Terminal data channel: request one from the main process; the reply arrives on window as `{sigo: "terminal-records-link"}` (see above).
   terminalRecords: {

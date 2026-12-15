@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { cwd } from "node:process";
 
 import { test } from "vitest";
 
-import { checkBoundary } from "../boundaries.mjs";
+import {
+  checkBoundary,
+  checkSpecServerImportBoundary,
+  SPEC_SERVER_IMPORT_ALLOWLIST,
+} from "../boundaries.mjs";
 
 const root = cwd();
 const domain = resolve(root, "contexts/access/src/domain/device.ts");
@@ -574,4 +579,70 @@ test("ADR-0060 quarantines yjs and y-partyserver inside @sigo/collab", () => {
   assert.ok(checkBoundary(root, web, "@sigo/collab/server"));
   assert.equal(checkBoundary(root, web, "@sigo/collab/client"), null);
   assert.equal(checkBoundary(root, web, "@sigo/collab/schema"), null);
+});
+
+test("ADR-0072 / SIGO-829 blocks E2E specs from directly importing Host daemon or context server modules", () => {
+  const freshSpec = resolve(root, "tooling/tests/new-feature.spec.ts");
+  const runtimeSpec = resolve(root, "tooling/tests/runtime-ondemand.spec.ts");
+  const helperFile = resolve(root, "tooling/tests/local-environment.ts");
+
+  for (const spec of [freshSpec, runtimeSpec]) {
+    for (const specifier of [
+      "../../apps/host-daemon/src/daemon.ts",
+      "../../apps/host-daemon/src/bot-state.ts",
+      "@sigo/host-daemon/daemon",
+      "../../contexts/access/src/server.ts",
+      "../../contexts/bots/src/server.ts",
+      "@sigo/bots/server",
+      "#test-fixtures/access-server",
+    ]) {
+      assert.ok(checkBoundary(root, spec, specifier), `${spec} must not import ${specifier}`);
+      assert.ok(
+        checkSpecServerImportBoundary(root, spec, specifier),
+        `checkSpecServerImportBoundary should reject ${specifier} in ${spec}`,
+      );
+    }
+
+    // Contracts, shared packages, and test helpers remain allowed in specs.
+    for (const allowed of [
+      "../../contexts/terminals/src/contract.ts",
+      "../../contexts/bots/src/contract.ts",
+      "@sigo/daemon-protocol",
+      "./local-environment.ts",
+      "./proto-backend/index.ts",
+    ]) {
+      assert.equal(checkBoundary(root, spec, allowed), null, `${spec} may import ${allowed}`);
+    }
+  }
+
+  // Test helper modules (non-.spec.ts) are outside the spec-only ban until cutover.
+  assert.equal(
+    checkSpecServerImportBoundary(root, helperFile, "../../contexts/access/src/server.ts"),
+    null,
+  );
+
+  // Shrink-only allowlist: every allowlisted spec must exist and still carry a forbidden import.
+  assert.equal(
+    SPEC_SERVER_IMPORT_ALLOWLIST.has("tooling/tests/runtime-ondemand.spec.ts"),
+    false,
+    "runtime-ondemand.spec.ts is decoupled and must stay out of the allowlist",
+  );
+  const importPattern = /(?:from\s+|import\s*\(\s*)["']([^"']+)["']/g;
+  for (const relPath of SPEC_SERVER_IMPORT_ALLOWLIST) {
+    const absPath = resolve(root, relPath);
+    assert.ok(existsSync(absPath), `Stale allowlist entry (file deleted): ${relPath}`);
+    const content = readFileSync(absPath, "utf8");
+    let hasForbiddenImport = false;
+    for (const match of content.matchAll(importPattern)) {
+      const spec = match[1];
+      if (spec && checkSpecServerImportBoundary(root, freshSpec, spec) !== null) {
+        hasForbiddenImport = true;
+        break;
+      }
+    }
+    assert.ok(
+      hasForbiddenImport,
+      `Shrink-only allowlist entry ${relPath} no longer imports a forbidden daemon/server module — remove it from SPEC_SERVER_IMPORT_ALLOWLIST.`,
+    );
+  }
 });
