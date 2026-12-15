@@ -7,12 +7,16 @@
 pub mod bots_service;
 pub mod files;
 pub mod presets;
+pub mod routines;
 pub mod server;
 pub mod store;
 pub mod wake;
 
 pub use bots_service::{BotsServiceState, register_bots_handlers};
 pub use files::BotFileStore;
+pub use routines::{
+    ROUTINES_SCHEMA_PLAN, RoutineStore, RoutinesServiceState, register_routines_handlers,
+};
 #[cfg(unix)]
 pub use server::serve_runtime_inherited_fd;
 pub use server::{RuntimeHostConfig, RuntimeHostError, serve_runtime_unix_stream};

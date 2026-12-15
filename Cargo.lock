@@ -2419,17 +2419,22 @@ dependencies = [
 name = "sigo-runtime"
 version = "0.1.0"
 dependencies = [
+ "aws-lc-rs",
+ "base64 0.22.1",
  "libc",
  "prost",
  "rusqlite",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "sigo-channel",
  "sigo-protocol",
+ "sigo-service-client",
  "sigo-store",
  "thiserror",
  "tokio",
  "tracing",
+ "url",
  "uuid",
 ]
 
