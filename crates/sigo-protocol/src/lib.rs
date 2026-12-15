@@ -14,6 +14,12 @@ pub mod environment {
     }
 }
 
+pub mod model_access {
+    pub mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/sigo.model_access.v1.rs"));
+    }
+}
+
 pub mod rpc {
     pub mod v1 {
         include!(concat!(env!("OUT_DIR"), "/sigo.rpc.v1.rs"));
@@ -46,6 +52,35 @@ pub const METHOD_BOTS_UPDATE: &str = "/sigo.bots.v1.BotsService/UpdateBot";
 pub const METHOD_BOTS_DELETE: &str = "/sigo.bots.v1.BotsService/DeleteBot";
 pub const METHOD_BOTS_GET_DOCUMENT: &str = "/sigo.bots.v1.BotsService/GetBotDocument";
 pub const METHOD_BOTS_SAVE_DOCUMENT: &str = "/sigo.bots.v1.BotsService/SaveBotDocument";
+
+/// Fully qualified RPC method paths for `sigo.model_access.v1.ModelAccessService` (served by `sigo-runtime`).
+pub const METHOD_MODEL_ACCESS_GET_OVERVIEW: &str =
+    "/sigo.model_access.v1.ModelAccessService/GetOverview";
+pub const METHOD_MODEL_ACCESS_DETECT_CLI_AGENTS: &str =
+    "/sigo.model_access.v1.ModelAccessService/DetectCliAgents";
+pub const METHOD_MODEL_ACCESS_UPDATE_SLOTS: &str =
+    "/sigo.model_access.v1.ModelAccessService/UpdateSlots";
+pub const METHOD_MODEL_ACCESS_CONNECT_CREDENTIAL: &str =
+    "/sigo.model_access.v1.ModelAccessService/ConnectCredential";
+pub const METHOD_MODEL_ACCESS_CONNECT_CUSTOM_ENDPOINT: &str =
+    "/sigo.model_access.v1.ModelAccessService/ConnectCustomEndpoint";
+pub const METHOD_MODEL_ACCESS_REPLACE_CREDENTIAL: &str =
+    "/sigo.model_access.v1.ModelAccessService/ReplaceCredential";
+pub const METHOD_MODEL_ACCESS_RECHECK_CREDENTIAL: &str =
+    "/sigo.model_access.v1.ModelAccessService/RecheckCredential";
+pub const METHOD_MODEL_ACCESS_DISCONNECT_CREDENTIAL: &str =
+    "/sigo.model_access.v1.ModelAccessService/DisconnectCredential";
+pub const METHOD_MODEL_ACCESS_GET_CREDENTIAL_BALANCE: &str =
+    "/sigo.model_access.v1.ModelAccessService/GetCredentialBalance";
+pub const METHOD_MODEL_ACCESS_DISCOVER_CUSTOM_MODELS: &str =
+    "/sigo.model_access.v1.ModelAccessService/DiscoverCustomModels";
+pub const METHOD_MODEL_ACCESS_GET_QUOTA: &str = "/sigo.model_access.v1.ModelAccessService/GetQuota";
+pub const METHOD_MODEL_ACCESS_REPORT_QUOTA: &str =
+    "/sigo.model_access.v1.ModelAccessService/ReportQuota";
+pub const METHOD_MODEL_ACCESS_CLEAR_QUOTA: &str =
+    "/sigo.model_access.v1.ModelAccessService/ClearQuota";
+pub const METHOD_MODEL_ACCESS_START_CODING_PLAN_SIGN_IN: &str =
+    "/sigo.model_access.v1.ModelAccessService/StartCodingPlanSignIn";
 
 /// Service method prefixes owned by the on-demand `sigo-runtime` process and transparently
 /// forwarded by `sigo-daemon` over the private daemon <-> runtime mux.
