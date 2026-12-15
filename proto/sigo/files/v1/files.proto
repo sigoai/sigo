@@ -2,9 +2,10 @@ syntax = "proto3";
 
 package sigo.files.v1;
 
-// Files channel foundation RPC service (ADR-0038, ADR-0039, ADR-0072, SIGO-844):
+// Files channel RPC service (ADR-0038, ADR-0039, ADR-0072, SIGO-844, SIGO-858):
 // root resolution, terminal path resolution, directory listing, chunked streaming file reads,
-// explicit operation cancellation, and immediate revocation teardown.
+// live filesystem watch + agent write attribution, working-tree Git changes, structured unified diffs,
+// client visibility / open-file tracking, explicit cancellation, and immediate revocation teardown.
 service FilesService {
   rpc FilesHello(FilesHelloRequest) returns (FilesHelloResponse);
   rpc OpenRoot(OpenRootRequest) returns (OpenRootResponse);
@@ -14,6 +15,11 @@ service FilesService {
   rpc ListDir(ListDirRequest) returns (ListDirResponse);
   rpc ReadFile(ReadFileRequest) returns (stream ReadFileResponse);
   rpc CancelOperation(CancelOperationRequest) returns (CancelOperationResponse);
+  rpc Watch(WatchRequest) returns (stream WatchResponse);
+  rpc WatchChanges(WatchChangesRequest) returns (stream WatchChangesResponse);
+  rpc ReadDiff(ReadDiffRequest) returns (stream ReadDiffResponse);
+  rpc SetVisibility(SetVisibilityRequest) returns (SetVisibilityResponse);
+  rpc SetOpenFiles(SetOpenFilesRequest) returns (SetOpenFilesResponse);
 }
 
 enum FilesRootKind {
@@ -211,3 +217,202 @@ message CancelOperationRequest {
 message CancelOperationResponse {
   bool cancelled = 1;
 }
+
+enum FilesWatchEventKind {
+  FILES_WATCH_EVENT_KIND_UNSPECIFIED = 0;
+  FILES_WATCH_EVENT_KIND_CREATE = 1;
+  FILES_WATCH_EVENT_KIND_UPDATE = 2;
+  FILES_WATCH_EVENT_KIND_DELETE = 3;
+}
+
+message FilesWatchFileChange {
+  string path = 1;
+  FilesWatchEventKind kind = 2;
+}
+
+message FilesAgentWrite {
+  string path = 1;
+  string agent_name = 2;
+  bool has_agent_name = 3;
+  uint64 updated_at = 4 [jstype = JS_NUMBER];
+  uint64 expires_at = 5 [jstype = JS_NUMBER];
+}
+
+message WatchRequest {
+  string root = 1;
+  string operation_id = 2;
+}
+
+message WatchReadyFrame {
+  string root = 1;
+}
+
+message WatchEventFrame {
+  string root = 1;
+  uint64 seq = 2 [jstype = JS_NUMBER];
+  repeated string dirs = 3;
+  repeated FilesWatchFileChange files = 4;
+  bool git_meta_changed = 5;
+  bool changes_changed = 6;
+  string branch = 7;
+  bool has_branch = 8;
+  bool branch_present = 9;
+  bool overflow = 10;
+  repeated FilesAgentWrite agent_writes = 11;
+  bool has_agent_writes = 12;
+}
+
+message WatchResponse {
+  oneof frame {
+    WatchReadyFrame ready = 1;
+    WatchEventFrame event = 2;
+  }
+}
+
+enum FilesChangeStatus {
+  FILES_CHANGE_STATUS_UNSPECIFIED = 0;
+  FILES_CHANGE_STATUS_ADDED = 1;
+  FILES_CHANGE_STATUS_MODIFIED = 2;
+  FILES_CHANGE_STATUS_DELETED = 3;
+}
+
+enum FilesChangesUnavailableReason {
+  FILES_CHANGES_UNAVAILABLE_REASON_UNSPECIFIED = 0;
+  FILES_CHANGES_UNAVAILABLE_REASON_TIMEOUT = 1;
+  FILES_CHANGES_UNAVAILABLE_REASON_FAILED = 2;
+}
+
+message FilesChangeEntry {
+  string path = 1;
+  FilesChangeStatus status = 2;
+  bool untracked = 3;
+  uint64 added = 4 [jstype = JS_NUMBER];
+  bool has_added = 5;
+  uint64 removed = 6 [jstype = JS_NUMBER];
+  bool has_removed = 7;
+  bool binary = 8;
+}
+
+message FilesChangesSummary {
+  uint64 file_count = 1 [jstype = JS_NUMBER];
+  uint64 added = 2 [jstype = JS_NUMBER];
+  uint64 removed = 3 [jstype = JS_NUMBER];
+}
+
+message FilesChangesSnapshot {
+  string root = 1;
+  bool is_git_repo = 2;
+  repeated FilesChangeEntry entries = 3;
+  FilesChangesSummary summary = 4;
+  bool truncated = 5;
+  bool unavailable = 6;
+  FilesChangesUnavailableReason unavailable_reason = 7;
+}
+
+message WatchChangesRequest {
+  string root = 1;
+  string operation_id = 2;
+}
+
+message WatchChangesReadyFrame {
+  string root = 1;
+}
+
+message WatchChangesEventFrame {
+  string root = 1;
+  uint64 seq = 2 [jstype = JS_NUMBER];
+  FilesChangesSnapshot snapshot = 3;
+}
+
+message WatchChangesResponse {
+  oneof frame {
+    WatchChangesReadyFrame ready = 1;
+    WatchChangesEventFrame event = 2;
+  }
+}
+
+enum FilesDiffStatus {
+  FILES_DIFF_STATUS_UNSPECIFIED = 0;
+  FILES_DIFF_STATUS_ADDED = 1;
+  FILES_DIFF_STATUS_MODIFIED = 2;
+  FILES_DIFF_STATUS_DELETED = 3;
+  FILES_DIFF_STATUS_UNTRACKED = 4;
+  FILES_DIFF_STATUS_UNCHANGED = 5;
+}
+
+enum FilesDiffLineKind {
+  FILES_DIFF_LINE_KIND_UNSPECIFIED = 0;
+  FILES_DIFF_LINE_KIND_CONTEXT = 1;
+  FILES_DIFF_LINE_KIND_ADD = 2;
+  FILES_DIFF_LINE_KIND_REMOVE = 3;
+}
+
+message FilesDiffHunkLine {
+  FilesDiffLineKind kind = 1;
+  uint64 old_line = 2 [jstype = JS_NUMBER];
+  bool has_old_line = 3;
+  uint64 new_line = 4 [jstype = JS_NUMBER];
+  bool has_new_line = 5;
+  string text = 6;
+}
+
+message FilesDiffHunk {
+  string header = 1;
+  uint64 old_start = 2 [jstype = JS_NUMBER];
+  uint64 old_lines = 3 [jstype = JS_NUMBER];
+  uint64 new_start = 4 [jstype = JS_NUMBER];
+  uint64 new_lines = 5 [jstype = JS_NUMBER];
+  repeated FilesDiffHunkLine lines = 6;
+}
+
+message FilesFileDiffMeta {
+  string root = 1;
+  string path = 2;
+  FilesDiffStatus status = 3;
+  uint64 added = 4 [jstype = JS_NUMBER];
+  uint64 removed = 5 [jstype = JS_NUMBER];
+  bool binary = 6;
+  bool oversized = 7;
+  bool untracked = 8;
+  bool sensitive = 9;
+  uint64 revision = 10 [jstype = JS_NUMBER];
+}
+
+message ReadDiffRequest {
+  string root = 1;
+  string path = 2;
+  string operation_id = 3;
+}
+
+message ReadDiffMetaFrame {
+  FilesFileDiffMeta meta = 1;
+  bool done = 2;
+}
+
+message ReadDiffHunksFrame {
+  uint64 seq = 1 [jstype = JS_NUMBER];
+  repeated FilesDiffHunk hunks = 2;
+  bool done = 3;
+}
+
+message ReadDiffResponse {
+  oneof frame {
+    ReadDiffMetaFrame meta = 1;
+    ReadDiffHunksFrame hunks = 2;
+  }
+}
+
+message SetVisibilityRequest {
+  string session_id = 1;
+  bool visible = 2;
+}
+
+message SetVisibilityResponse {}
+
+message SetOpenFilesRequest {
+  string session_id = 1;
+  string root = 2;
+  repeated string paths = 3;
+}
+
+message SetOpenFilesResponse {}
