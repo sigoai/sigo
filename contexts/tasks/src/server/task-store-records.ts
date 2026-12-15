@@ -204,11 +204,21 @@ export function buildDeletedTaskConflictError(
 
 export function buildDeletedTaskInfo(
   row: StoredTaskRow,
-  ctx: Pick<WorkspaceQueryContext, "workspaceKey" | "actorAccountId" | "actorRole" | "now">,
+  ctx: Pick<
+    WorkspaceQueryContext,
+    "workspaceKey" | "actorAccountId" | "actorRole" | "now" | "store"
+  >,
 ): DeletedTaskInfo {
   const deletedAt = row.deleted_at ?? row.updated_at;
   const deletedBy = row.deleted_by ?? "";
   const deletedByName = row.deleted_by_name ?? (deletedBy || "Former member");
+  const rootId = row.delete_root_id ?? row.id;
+  const root = rootId === row.id ? row : readStoredTask(ctx.store, rootId);
+  const batch = ctx.store.get(
+    "SELECT count(*) AS count FROM tasks WHERE delete_root_id = ? AND deleted_at IS NOT NULL",
+    rootId,
+  );
+  const subTaskCount = Number(batch?.["count"] ?? 1) - 1;
   return {
     taskId: row.id,
     number: row.number,
@@ -218,6 +228,15 @@ export function buildDeletedTaskInfo(
     deletedByName,
     deletedAt,
     restoreDeadline: taskRestoreDeadline(deletedAt),
+    ...(root &&
+      (rootId !== row.id || subTaskCount > 0) && {
+        deletionRoot: {
+          taskId: root.id,
+          identifier: formatTaskIdentifier(ctx.workspaceKey, root.number),
+          subTaskCount,
+          title: root.title,
+        },
+      }),
     canRestore: canRestoreTask({
       actorAccountId: ctx.actorAccountId,
       actorRole: ctx.actorRole,

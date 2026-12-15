@@ -1,5 +1,4 @@
 import type { WorkspaceContentModule } from "@sigo/workspaces/server";
-import { z } from "zod";
 
 import {
   COMMENT_TASK_MUTATION,
@@ -17,7 +16,6 @@ import {
   TASKS_COLLECTION,
   TASK_COMMENTS_COLLECTION,
   TASK_COMPLETIONS_COLLECTION,
-  TASK_RESTORE_WINDOW_MS,
   TASK_STATUSES_COLLECTION,
   UPDATE_TASK_MUTATION,
   formatOwnerClearedNote,
@@ -30,6 +28,7 @@ import { handleCommentTask, handleDeleteTask, handleRestoreTask } from "./task-s
 import { updateTaskDescriptionSnapshot } from "./task-store-description.ts";
 import { handleMoveTask } from "./task-store-move.ts";
 import { handleCreateTask, handleUpdateTask } from "./task-store-mutations.ts";
+import { purgeExpiredTaskBatches } from "./task-store-purge.ts";
 import {
   handleGetDeletedInfoQuery,
   handleGetTaskContextQuery,
@@ -52,7 +51,6 @@ import {
   parseStoredTaskRowFast,
   readStoredTask,
   seedDefaultStatuses,
-  taskPurgeAlarmOwner,
   toStatusRow,
   toTaskRow,
 } from "./task-store-schema.ts";
@@ -242,73 +240,6 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
         emitTaskDescendants(ctx, task.id, null);
       }
     },
-    onAlarm: async (ctx) => {
-      const expiredCutoff = ctx.now - TASK_RESTORE_WINDOW_MS;
-      const expiredRows = ctx.store.all(
-        `SELECT id FROM tasks
-         WHERE deleted_at IS NOT NULL AND deleted_at <= ?
-         ORDER BY number`,
-        expiredCutoff,
-      );
-      if (expiredRows.length === 0) return;
-
-      await ctx.runSystemTransaction((txCtx) => {
-        for (const raw of expiredRows) {
-          const id = typeof raw["id"] === "string" ? raw["id"] : null;
-          if (!id) continue;
-          const task = readStoredTask(txCtx.tx, id);
-          if (!task || task.deleted_at === null || task.deleted_at > expiredCutoff) continue;
-          for (const raw of txCtx.tx.all("SELECT id FROM task_comments WHERE task_id = ?", id)) {
-            const commentId = z.object({ id: z.string() }).parse(raw).id;
-            txCtx.emitChange({
-              collection: TASK_COMMENTS_COLLECTION,
-              op: "delete",
-              entityId: commentId,
-              payload: null,
-            });
-          }
-          txCtx.tx.run("DELETE FROM task_comments WHERE task_id = ?", id);
-          for (const raw of txCtx.tx.all(
-            `SELECT event.id FROM tasks task ${taskCompletionEventJoin}
-             WHERE task.id = ? AND ${taskCompletionEventPredicate}`,
-            id,
-          )) {
-            const eventId = z.object({ id: z.string() }).parse(raw).id;
-            txCtx.emitChange({
-              collection: TASK_COMPLETIONS_COLLECTION,
-              op: "delete",
-              entityId: eventId,
-              payload: null,
-            });
-          }
-          txCtx.tx.run("DELETE FROM task_events WHERE task_id = ?", id);
-          const projectId = projectForTask(txCtx.tx, task);
-          const children = txCtx.tx.all(
-            `UPDATE tasks SET parent_task_id = NULL, sort_key = NULL, position_operation_id = NULL,
-                             project_id = ?, updated_at = ?
-             WHERE parent_task_id = ? RETURNING ${TASK_SELECT_COLUMNS}`,
-            projectId,
-            txCtx.now,
-            id,
-          );
-          for (const rawChild of children) {
-            const child = parseStoredTaskRowFast(rawChild);
-            if (child.deleted_at === null) {
-              emitTask(txCtx, toTaskRow(child, txCtx.workspaceKey, projectId));
-            }
-          }
-          txCtx.tx.run("DELETE FROM tasks WHERE id = ?", id);
-          txCtx.cancelAlarm(taskPurgeAlarmOwner(id));
-          txCtx.emitLifecycleEvent({
-            kind: "entity_purged",
-            workspaceId: txCtx.workspaceId,
-            entityType: "task",
-            entityId: id,
-            actorAccountId: null,
-            now: txCtx.now,
-          });
-        }
-      });
-    },
+    onAlarm: purgeExpiredTaskBatches,
   };
 }

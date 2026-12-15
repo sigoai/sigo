@@ -78,6 +78,26 @@ export const taskRowSchema: z.ZodObject<{
 });
 export type TaskRow = z.infer<typeof taskRowSchema>;
 
+export const taskParentRecoveryHintSchema: z.ZodObject<{
+  projectId: z.ZodNullable<z.ZodString>;
+}> = z.object({ projectId: taskProjectIdSchema.nullable() });
+export type TaskParentRecoveryHint = z.infer<typeof taskParentRecoveryHintSchema>;
+
+export const taskParentRecoverySchema: z.ZodObject<{
+  parentIdentifier: z.ZodString;
+  parentPurged: z.ZodBoolean;
+  projectId: z.ZodNullable<z.ZodString>;
+  projectName: z.ZodNullable<z.ZodString>;
+  projectPurged: z.ZodBoolean;
+}> = z.object({
+  parentIdentifier: z.string(),
+  parentPurged: z.boolean(),
+  projectId: taskProjectIdSchema.nullable(),
+  projectName: z.string().nullable(),
+  projectPurged: z.boolean(),
+});
+export type TaskParentRecovery = z.infer<typeof taskParentRecoverySchema>;
+
 export const createTaskInputSchema: z.ZodObject<{
   id: z.ZodString;
   title: z.ZodString;
@@ -90,6 +110,7 @@ export const createTaskInputSchema: z.ZodObject<{
   projectId: z.ZodOptional<z.ZodNullable<z.ZodString>>;
   parentTaskId: z.ZodOptional<z.ZodNullable<z.ZodString>>;
   beforeTaskId: z.ZodOptional<z.ZodString>;
+  parentRecovery: z.ZodOptional<typeof taskParentRecoveryHintSchema>;
 }> = z.object({
   id: taskIdSchema,
   title: taskTitleSchema,
@@ -102,13 +123,16 @@ export const createTaskInputSchema: z.ZodObject<{
   projectId: taskProjectIdSchema.nullable().optional(),
   parentTaskId: taskIdSchema.nullable().optional(),
   beforeTaskId: taskIdSchema.optional(),
+  parentRecovery: taskParentRecoveryHintSchema.optional(),
 });
 export type CreateTaskInput = z.infer<typeof createTaskInputSchema>;
 
 export const createTaskResultSchema: z.ZodObject<{
   task: typeof taskRowSchema;
+  recovery: z.ZodOptional<typeof taskParentRecoverySchema>;
 }> = z.object({
   task: taskRowSchema,
+  recovery: taskParentRecoverySchema.optional(),
 });
 export type CreateTaskResult = z.infer<typeof createTaskResultSchema>;
 
@@ -196,7 +220,7 @@ export const commentTaskResultSchema: z.ZodObject<{ comment: typeof taskCommentS
   { comment: taskCommentSchema },
 );
 
-// ID-only requests retain single-Task semantics until subtree deletion ships (SIGO-887).
+// ID-only callers must explicitly opt in before deletion can include any descendants.
 export const deleteTaskInputSchema: z.ZodObject<{
   id: z.ZodString;
   subtree: z.ZodOptional<z.ZodLiteral<true>>;
@@ -210,24 +234,30 @@ export const deleteTaskResultSchema: z.ZodObject<{
   deleted: z.ZodLiteral<true>;
   deletedAt: z.ZodNumber;
   restoreDeadline: z.ZodNumber;
+  deletedTaskIds: z.ZodOptional<z.ZodArray<z.ZodString>>;
 }> = z.object({
   deleted: z.literal(true),
   deletedAt: z.number().int(),
   restoreDeadline: z.number().int(),
+  deletedTaskIds: z.array(taskIdSchema).optional(),
 });
 export type DeleteTaskResult = z.infer<typeof deleteTaskResultSchema>;
 
 export const restoreTaskInputSchema: z.ZodObject<{
   id: z.ZodString;
+  expectedDeleteMutationId: z.ZodOptional<z.ZodString>;
 }> = z.object({
   id: taskIdSchema,
+  expectedDeleteMutationId: z.string().min(1).optional(),
 });
 export type RestoreTaskInput = z.infer<typeof restoreTaskInputSchema>;
 
 export const restoreTaskResultSchema: z.ZodObject<{
   task: typeof taskRowSchema;
+  recovery: z.ZodOptional<typeof taskParentRecoverySchema>;
 }> = z.object({
   task: taskRowSchema,
+  recovery: taskParentRecoverySchema.optional(),
 });
 export type RestoreTaskResult = z.infer<typeof restoreTaskResultSchema>;
 

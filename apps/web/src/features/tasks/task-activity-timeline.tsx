@@ -11,7 +11,7 @@ import {
 import type { WorkspaceMember } from "@sigo/workspaces/contract";
 import type { WorkspaceSyncSession } from "@sigo/workspaces/headless";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronsUpDown, UserX } from "lucide-react";
+import { ChevronsUpDown, Unlink, UserX } from "lucide-react";
 import { useState } from "react";
 
 import { formatShortDueDate } from "./task-glyphs.tsx";
@@ -48,7 +48,7 @@ function isPriorityKey(value: string | null): value is TaskPriority {
 }
 
 interface FormattedActivityLine {
-  readonly kind: "person" | "owner-cleared";
+  readonly kind: "person" | "owner-cleared" | "parent-recovered";
   readonly actor: string;
   readonly actorLetter: string;
   readonly isFormerMember: boolean;
@@ -81,6 +81,16 @@ function formatActivityLine(
       actorLetter: "",
       isFormerMember: false,
       actionText: rest,
+    };
+  }
+
+  if (event.kind === "parent_task_changed" && event.note) {
+    return {
+      kind: "parent-recovered",
+      actor: "Parent removed",
+      actorLetter: "",
+      isFormerMember: false,
+      actionText: event.note,
     };
   }
 
@@ -198,12 +208,16 @@ function ActivityEventRow({
       createdAt={event.createdAt}
       now={now}
       marker={
-        line.kind === "owner-cleared" ? (
+        line.kind !== "person" ? (
           <span
             aria-hidden="true"
             className="grid size-5 flex-none place-items-center text-fg-subtle"
           >
-            <UserX className="size-3.5" strokeWidth={1.5} />
+            {line.kind === "owner-cleared" ? (
+              <UserX className="size-3.5" strokeWidth={1.5} />
+            ) : (
+              <Unlink className="size-3.5" strokeWidth={1.5} />
+            )}
           </span>
         ) : (
           <span

@@ -10,10 +10,12 @@ import {
   createTaskInputSchema,
   formatTaskIdentifier,
   updateTaskInputSchema,
+  type CreateTaskResult,
   type TaskEventKind,
   type TaskRow,
   type TaskStatusRow,
 } from "../contract.ts";
+import { recordTaskParentRecovery, resolveTaskParentRecovery } from "./task-parent-recovery.ts";
 import { taskInsertionKeys } from "./task-store-position.ts";
 import {
   assertActiveProject,
@@ -42,7 +44,7 @@ import {
 export function handleCreateTask(
   ctx: WorkspaceMutationContext,
   rawPayload: unknown,
-): { task: TaskRow } {
+): CreateTaskResult {
   const parsed = createTaskInputSchema.safeParse(rawPayload);
   if (!parsed.success) {
     throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid create task input.");
@@ -51,7 +53,7 @@ export function handleCreateTask(
 
   const input = parsed.data;
   const existing = ctx.tx.get("SELECT id FROM tasks WHERE id = ?", input.id);
-  if (existing) {
+  if (existing || ctx.tx.get("SELECT id FROM task_purged_ids WHERE id = ?", input.id)) {
     throw new WorkspaceStoreError("CONFLICT", "Task id already exists.");
   }
 
@@ -69,6 +71,16 @@ export function handleCreateTask(
   const descriptionMarkdown =
     descriptionSource === "markdown" ? (input.descriptionMarkdown ?? "") : "";
 
+  const requestedParent = input.parentTaskId ?? null;
+  if (requestedParent === input.id) {
+    throw new WorkspaceStoreError("INVALID_MUTATION", "A Task cannot be its own parent.");
+  }
+  const recovery =
+    requestedParent === null
+      ? null
+      : resolveTaskParentRecovery(ctx, requestedParent, input.parentRecovery);
+  const parentTaskId = recovery ? null : requestedParent;
+
   const statusId = input.statusId ?? readDefaultStatusId(ctx.tx);
   const status = readStatusById(ctx.tx, statusId);
   if (!status) {
@@ -78,25 +90,22 @@ export function handleCreateTask(
   const ownerId = input.ownerId ?? null;
   assertValidOwner(ctx, ownerId);
 
-  const parentTaskId = input.parentTaskId ?? null;
-  if (parentTaskId !== null && parentTaskId === input.id) {
-    throw new WorkspaceStoreError("INVALID_MUTATION", "A Task cannot be its own parent.");
-  }
-
   const priority = input.priority ?? "none";
   const dueDate = input.dueDate ?? null;
-  const projectId =
-    parentTaskId === null
+  const projectId = recovery
+    ? recovery.projectId
+    : parentTaskId === null
       ? (input.projectId ?? null)
       : projectFromParent(ctx.tx, input.id, parentTaskId, input.projectId);
-  if (parentTaskId === null) assertActiveProject(ctx.tx, projectId);
+  if (parentTaskId === null && !recovery) assertActiveProject(ctx.tx, projectId);
   const [sortKey = null] = taskInsertionKeys(
     ctx.tx,
     parentTaskId,
     new Set([input.id]),
-    input.beforeTaskId,
+    recovery ? undefined : input.beforeTaskId,
   );
   const number = ctx.nextCounter(TASK_NUMBER_COUNTER);
+  const identifier = formatTaskIdentifier(ctx.workspaceKey, number);
 
   ctx.tx.run(
     `INSERT INTO tasks (
@@ -132,12 +141,16 @@ export function handleCreateTask(
     createdAt: ctx.now,
   });
 
-  recordParentChange(ctx, input.id, null, parentTaskId);
+  if (recovery && requestedParent) {
+    recordTaskParentRecovery(ctx, input.id, identifier, requestedParent, recovery, "created");
+  } else {
+    recordParentChange(ctx, input.id, null, parentTaskId);
+  }
 
   const task: TaskRow = {
     id: input.id,
     number,
-    identifier: formatTaskIdentifier(ctx.workspaceKey, number),
+    identifier,
     title: input.title,
     statusId,
     priority,
@@ -162,7 +175,7 @@ export function handleCreateTask(
     startProjectForTask(ctx, task.projectId);
   }
 
-  return { task };
+  return { task, ...(recovery && { recovery }) };
 }
 
 export function handleUpdateTask(

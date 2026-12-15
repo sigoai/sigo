@@ -102,6 +102,7 @@ export interface SyncSessionRuntime {
   setPendingCount(next: number): void;
   checkIdleWaiters(): void;
   emitRejection(rejection: WorkspaceMutationRejection): void;
+  notifyMutationAcknowledged(type: string, ack: WorkspaceMutateOutput): void;
   clearTimers(): void;
   applyOptimisticOps(mutationId: string, ops: readonly WorkspaceOptimisticOp[]): void;
   clearOptimisticEverywhere(mutationId: string): void;
@@ -195,6 +196,13 @@ export function createSyncRuntime(init: WorkspaceSyncRuntimeInit): SyncSessionRu
     },
     emitRejection(rejection) {
       emitRejection(runtime, rejection);
+    },
+    notifyMutationAcknowledged(type, ack) {
+      const listener = runtime.options.onMutationAcknowledged;
+      if (!listener) return;
+      queueMicrotask(() => {
+        if (!runtime.closed && !runtime.revoked) listener(type, ack);
+      });
     },
     clearTimers() {
       clearTimers(runtime);

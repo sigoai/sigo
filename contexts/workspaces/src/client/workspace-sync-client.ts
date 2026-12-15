@@ -282,6 +282,7 @@ export function openWorkspaceSyncSession(
             runtime.seq = ack.seq;
             runtime.notifySession();
           }
+          runtime.notifyMutationAcknowledged(input.type, ack);
           return ack;
         } catch (error) {
           runtime.clearOptimisticEverywhere(input.mutationId);

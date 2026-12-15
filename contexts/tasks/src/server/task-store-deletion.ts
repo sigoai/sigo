@@ -8,9 +8,15 @@ import {
   deleteTaskInputSchema,
   restoreTaskInputSchema,
   taskRestoreDeadline,
+  type DeleteTaskResult,
+  type RestoreTaskResult,
   type TaskComment,
-  type TaskRow,
 } from "../contract.ts";
+import {
+  readTaskDeletionSnapshot,
+  recordTaskParentRecovery,
+  taskRecoveryFromProject,
+} from "./task-parent-recovery.ts";
 import {
   buildDeletedTaskConflictError,
   emitTask,
@@ -18,49 +24,21 @@ import {
   recordTaskEvent,
 } from "./task-store-records.ts";
 import {
+  TASK_SELECT_COLUMNS,
+  parseStoredTaskRowFast,
   readStoredTask,
   taskPurgeAlarmOwner,
   toTaskRow,
-  type StoredTaskRow,
 } from "./task-store-schema.ts";
 
-// Task delete, restore, and comment mutations (SIGO-652, Decision 0124).
-
-export function handleDeleteTask(
+function recordDeletionLifecycle(
   ctx: WorkspaceMutationContext,
-  rawPayload: unknown,
-): { deleted: true; deletedAt: number; restoreDeadline: number } {
-  const parsed = deleteTaskInputSchema.safeParse(rawPayload);
-  if (!parsed.success) {
-    throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid delete task input.");
-  }
-  if (parsed.data.subtree) {
-    throw new WorkspaceStoreError("INVALID_MUTATION", "Subtree deletion is not available.");
-  }
-  const existing = readStoredTask(ctx.tx, parsed.data.id);
-  if (!existing) {
-    throw new WorkspaceStoreError("NOT_FOUND", "Task not found.");
-  }
-  if (existing.deleted_at !== null) {
-    throw buildDeletedTaskConflictError(existing, ctx.workspaceKey);
-  }
-
-  const deleterName = ctx.actorName ?? ctx.actorAccountId;
-  ctx.tx.run(
-    `UPDATE tasks
-     SET deleted_at = ?, delete_root_id = id, position_operation_id = NULL,
-         deleted_by = ?, deleted_by_name = ?, updated_at = ?
-     WHERE id = ?`,
-    ctx.now,
-    ctx.actorAccountId,
-    deleterName,
-    ctx.now,
-    existing.id,
-  );
-
+  taskId: string,
+  kind: "deleted" | "restored",
+): void {
   recordTaskEvent(ctx.tx, {
-    taskId: existing.id,
-    kind: "deleted",
+    taskId,
+    kind,
     actorAccountId: ctx.actorAccountId,
     actorName: ctx.actorName,
     fromValue: null,
@@ -68,63 +46,115 @@ export function handleDeleteTask(
     note: null,
     createdAt: ctx.now,
   });
-
-  ctx.emitChange({
-    collection: TASKS_COLLECTION,
-    op: "delete",
-    entityId: existing.id,
-    payload: null,
-  });
-
   ctx.emitLifecycleEvent({
-    kind: "entity_deleted",
+    kind: kind === "deleted" ? "entity_deleted" : "entity_restored",
     workspaceId: ctx.workspaceId,
     entityType: "task",
-    entityId: existing.id,
+    entityId: taskId,
     actorAccountId: ctx.actorAccountId,
     now: ctx.now,
   });
+}
+
+export function handleDeleteTask(
+  ctx: WorkspaceMutationContext,
+  rawPayload: unknown,
+): DeleteTaskResult {
+  const parsed = deleteTaskInputSchema.safeParse(rawPayload);
+  if (!parsed.success) {
+    throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid delete task input.");
+  }
+  const root = readStoredTask(ctx.tx, parsed.data.id);
+  if (!root) throw new WorkspaceStoreError("NOT_FOUND", "Task not found.");
+  if (root.deleted_at !== null) throw buildDeletedTaskConflictError(root, ctx.workspaceKey);
+
+  const descendants = ctx.tx.all(
+    `WITH RECURSIVE subtree(id) AS (
+       SELECT ?
+       UNION
+       SELECT child.id FROM tasks child JOIN subtree parent ON child.parent_task_id = parent.id
+       WHERE child.deleted_at IS NULL
+     )
+     SELECT tasks.id FROM tasks JOIN subtree USING (id)
+     WHERE tasks.id != ? ORDER BY tasks.number`,
+    root.id,
+    root.id,
+  );
+  if (descendants.length > 0 && parsed.data.subtree !== true) {
+    throw new WorkspaceStoreError(
+      "INVALID_MUTATION",
+      "This Task has sub-tasks. Upgrade Sigo and retry the deletion.",
+      { reason: "task_subtree_delete_required" },
+    );
+  }
+  const parent = root.parent_task_id === null ? null : readStoredTask(ctx.tx, root.parent_task_id);
+  ctx.tx.run(
+    `INSERT INTO task_deletion_recovery (root_id, mutation_id, parent_number, project_id)
+     VALUES (?, ?, ?, ?)`,
+    root.id,
+    ctx.mutationId,
+    parent?.number ?? null,
+    projectForTask(ctx.tx, root),
+  );
+
+  const deletedTaskIds = [root.id, ...descendants.map(({ id }) => String(id))];
+  for (const id of deletedTaskIds) {
+    ctx.tx.run(
+      `UPDATE tasks SET deleted_at = ?, delete_root_id = ?, position_operation_id = NULL,
+        deleted_by = ?, deleted_by_name = ?, updated_at = ? WHERE id = ?`,
+      ctx.now,
+      root.id,
+      ctx.actorAccountId,
+      ctx.actorName ?? ctx.actorAccountId,
+      ctx.now,
+      id,
+    );
+    recordDeletionLifecycle(ctx, id, "deleted");
+    ctx.emitChange({ collection: TASKS_COLLECTION, op: "delete", entityId: id, payload: null });
+  }
 
   const restoreDeadline = taskRestoreDeadline(ctx.now);
-  ctx.scheduleAlarm(taskPurgeAlarmOwner(existing.id), restoreDeadline);
-
-  return {
-    deleted: true,
-    deletedAt: ctx.now,
-    restoreDeadline,
-  };
+  ctx.scheduleAlarm(taskPurgeAlarmOwner(root.id), restoreDeadline);
+  return { deleted: true, deletedAt: ctx.now, restoreDeadline, deletedTaskIds };
 }
 
 export function handleRestoreTask(
   ctx: WorkspaceMutationContext,
   rawPayload: unknown,
-): { task: TaskRow } {
+): RestoreTaskResult {
   const parsed = restoreTaskInputSchema.safeParse(rawPayload);
   if (!parsed.success) {
     throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid restore task input.");
   }
-  const existing = readStoredTask(ctx.tx, parsed.data.id);
-  if (!existing) {
-    throw new WorkspaceStoreError("NOT_FOUND", "Task not found.");
-  }
-  if (existing.deleted_at === null) {
+  const root = readStoredTask(ctx.tx, parsed.data.id);
+  if (!root) throw new WorkspaceStoreError("NOT_FOUND", "Task not found.");
+  if (root.deleted_at === null) {
     throw new WorkspaceStoreError("CONFLICT", "Task is not deleted.");
   }
-
-  if (ctx.now >= taskRestoreDeadline(existing.deleted_at)) {
+  if (root.delete_root_id !== root.id) {
+    throw new WorkspaceStoreError(
+      "CONFLICT",
+      "Restore the Task that was deleted with this sub-task.",
+      {
+        reason: "restore_deletion_root",
+        rootTaskId: root.delete_root_id,
+      },
+    );
+  }
+  if (ctx.now >= taskRestoreDeadline(root.deleted_at)) {
     throw new WorkspaceStoreError("CONFLICT", "Task restore window has expired.", {
       reason: "restore_expired",
     });
   }
-
-  const allowed = canRestoreTask({
-    actorAccountId: ctx.actorAccountId,
-    actorRole: ctx.actorRole,
-    deletedBy: existing.deleted_by,
-    deletedAt: existing.deleted_at,
-    now: ctx.now,
-  });
-  if (!allowed) {
+  if (
+    !canRestoreTask({
+      actorAccountId: ctx.actorAccountId,
+      actorRole: ctx.actorRole,
+      deletedBy: root.deleted_by,
+      deletedAt: root.deleted_at,
+      now: ctx.now,
+    })
+  ) {
     throw new WorkspaceStoreError(
       "FORBIDDEN",
       "Only the person who deleted this Task or the Workspace Owner can restore it.",
@@ -132,50 +162,79 @@ export function handleRestoreTask(
     );
   }
 
-  ctx.tx.run(
-    `UPDATE tasks
-     SET deleted_at = NULL, delete_root_id = NULL, deleted_by = NULL, deleted_by_name = NULL,
-         updated_at = ?
-     WHERE id = ?`,
+  const snapshot = readTaskDeletionSnapshot(ctx.tx, root.id);
+  if (
+    parsed.data.expectedDeleteMutationId !== undefined &&
+    parsed.data.expectedDeleteMutationId !== snapshot?.mutation_id
+  ) {
+    throw new WorkspaceStoreError(
+      "CONFLICT",
+      "Could not undo because this Task was deleted again.",
+      {
+        reason: "task_delete_undo_conflict",
+      },
+    );
+  }
+  const parent = root.parent_task_id === null ? null : readStoredTask(ctx.tx, root.parent_task_id);
+  const recovery =
+    root.parent_task_id === null || (parent && parent.deleted_at === null)
+      ? null
+      : taskRecoveryFromProject(
+          ctx,
+          parent?.number ?? snapshot?.parent_number ?? null,
+          parent === null,
+          snapshot?.project_id ?? null,
+        );
+
+  if (recovery) {
+    ctx.tx.run(
+      "UPDATE tasks SET parent_task_id = NULL, sort_key = NULL, project_id = ? WHERE id = ?",
+      recovery.projectId,
+      root.id,
+    );
+  }
+  const projectId = recovery ? recovery.projectId : projectForTask(ctx.tx, root);
+  const restoredRows = ctx.tx.all(
+    `UPDATE tasks SET deleted_at = NULL, delete_root_id = NULL, deleted_by = NULL,
+        deleted_by_name = NULL, updated_at = ? WHERE delete_root_id = ? AND deleted_at IS NOT NULL
+     RETURNING ${TASK_SELECT_COLUMNS}`,
     ctx.now,
-    existing.id,
+    root.id,
   );
+  ctx.tx.run("DELETE FROM task_deletion_recovery WHERE root_id = ?", root.id);
+  ctx.cancelAlarm(taskPurgeAlarmOwner(root.id));
 
-  ctx.cancelAlarm(taskPurgeAlarmOwner(existing.id));
+  const restoredRoot = toTaskRow(
+    {
+      ...root,
+      deleted_at: null,
+      deleted_by: null,
+      updated_at: ctx.now,
+      ...(recovery && { parent_task_id: null, sort_key: null }),
+    },
+    ctx.workspaceKey,
+    projectId,
+  );
+  emitTask(ctx, restoredRoot);
+  recordDeletionLifecycle(ctx, root.id, "restored");
+  if (recovery && root.parent_task_id !== null && restoredRoot.identifier !== null) {
+    recordTaskParentRecovery(
+      ctx,
+      root.id,
+      restoredRoot.identifier,
+      root.parent_task_id,
+      recovery,
+      "restored",
+    );
+  }
+  for (const raw of restoredRows) {
+    const row = parseStoredTaskRowFast(raw);
+    if (row.id === root.id) continue;
+    emitTask(ctx, toTaskRow(row, ctx.workspaceKey, projectId));
+    recordDeletionLifecycle(ctx, row.id, "restored");
+  }
 
-  recordTaskEvent(ctx.tx, {
-    taskId: existing.id,
-    kind: "restored",
-    actorAccountId: ctx.actorAccountId,
-    actorName: ctx.actorName,
-    fromValue: null,
-    toValue: null,
-    note: null,
-    createdAt: ctx.now,
-  });
-
-  const restored: StoredTaskRow = {
-    ...existing,
-    deleted_at: null,
-    delete_root_id: null,
-    deleted_by: null,
-    deleted_by_name: null,
-    updated_at: ctx.now,
-  };
-  const task = toTaskRow(restored, ctx.workspaceKey, projectForTask(ctx.tx, restored));
-
-  emitTask(ctx, task);
-
-  ctx.emitLifecycleEvent({
-    kind: "entity_restored",
-    workspaceId: ctx.workspaceId,
-    entityType: "task",
-    entityId: task.id,
-    actorAccountId: ctx.actorAccountId,
-    now: ctx.now,
-  });
-
-  return { task };
+  return { task: restoredRoot, ...(recovery && { recovery }) };
 }
 
 export function handleCommentTask(

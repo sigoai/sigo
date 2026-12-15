@@ -130,6 +130,7 @@ export function formatTaskEventSummary(
       if (event.toValue === null) return `${actor} removed from Project`;
       return event.note ? `${actor} moved to ${event.note}` : `${actor} moved to another Project`;
     case "parent_task_changed": {
+      if (event.note) return event.note;
       const { previousParent, nextParent } = event.payload ?? {};
       if (previousParent && nextParent) {
         return `${actor} moved this sub-task from ${previousParent.identifier} to ${nextParent.identifier}`;

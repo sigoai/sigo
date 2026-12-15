@@ -58,6 +58,9 @@ export function handleTabMessage(runtime: SyncSessionRuntime, message: TabSyncMe
         waiter.resolve(message.ack);
       }
       runtime.notifySession();
+      if (message.mutationType) {
+        runtime.notifyMutationAcknowledged(message.mutationType, ack);
+      }
       return;
     }
     case "outbox_rejected": {

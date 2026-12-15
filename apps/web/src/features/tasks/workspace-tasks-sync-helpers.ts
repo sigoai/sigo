@@ -185,6 +185,13 @@ export interface TaskToastNotice {
   readonly id: number;
   readonly kind: "undo" | "rejected" | "info";
   readonly message: string;
+  readonly detail?: string | undefined;
+  readonly recoveredTask?:
+    | {
+        readonly identifier: string;
+        readonly parentIdentifier: string;
+      }
+    | undefined;
   readonly undoable: boolean;
 }
 

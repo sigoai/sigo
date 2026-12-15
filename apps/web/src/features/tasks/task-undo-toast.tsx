@@ -30,11 +30,18 @@ export function TaskUndoToast({
         notice.kind === "rejected" && "ring-danger/40",
       )}
     >
-      <span
-        className={cn("min-w-0 truncate font-medium", notice.kind === "rejected" && "text-danger")}
-      >
-        {notice.message}
-      </span>
+      <div className="min-w-0">
+        <div
+          className={cn(
+            "font-medium",
+            !notice.detail && "truncate",
+            notice.kind === "rejected" && "text-danger",
+          )}
+        >
+          {notice.message}
+        </div>
+        {notice.detail && <div className="text-caption text-fg-muted">{notice.detail}</div>}
+      </div>
       {notice.undoable && (
         <button
           type="button"

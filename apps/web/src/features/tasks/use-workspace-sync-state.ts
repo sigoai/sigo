@@ -3,6 +3,13 @@ import { DOCUMENT_SYNC_COLLECTIONS, documentsCollectionDescriptor } from "@sigo/
 import { createStore } from "@sigo/state";
 import { useStore } from "@sigo/state/react";
 import { TASK_SYNC_COLLECTIONS } from "@sigo/tasks/client";
+import {
+  CREATE_TASK_MUTATION,
+  RESTORE_TASK_MUTATION,
+  createTaskResultSchema,
+  taskParentRecoveryNotice,
+  restoreTaskResultSchema,
+} from "@sigo/tasks/contract";
 import { WORKSPACE_CONTENT_SYNC_COLLECTIONS } from "@sigo/workspaces/client";
 import type { Workspace, WorkspaceRole } from "@sigo/workspaces/contract";
 import {
@@ -133,6 +140,32 @@ export function useWorkspaceSyncState({
     });
   });
 
+  const handleAcknowledged = useEffectEvent((type: string, result: unknown) => {
+    const schema =
+      type === CREATE_TASK_MUTATION
+        ? createTaskResultSchema
+        : type === RESTORE_TASK_MUTATION
+          ? restoreTaskResultSchema
+          : null;
+    const parsed = schema?.safeParse(result);
+    if (!parsed?.success || !parsed.data.recovery || !parsed.data.task.identifier) return;
+    showToast({
+      kind: "info",
+      ...taskParentRecoveryNotice(
+        parsed.data.task.identifier,
+        parsed.data.recovery,
+        type === CREATE_TASK_MUTATION ? "created" : "restored",
+      ),
+      ...(type === CREATE_TASK_MUTATION && {
+        recoveredTask: {
+          identifier: parsed.data.task.identifier,
+          parentIdentifier: parsed.data.recovery.parentIdentifier,
+        },
+      }),
+      undoable: false,
+    });
+  });
+
   const workspaceId = workspace?.id ?? null;
 
   useEffect(() => {
@@ -202,6 +235,9 @@ export function useWorkspaceSyncState({
       collections: workspaceSyncCollections,
       onProgress: (progress) => {
         if (!cancelled) store.setState({ loadProgress: progress });
+      },
+      onMutationAcknowledged: (type, ack) => {
+        if (!cancelled) handleAcknowledged(type, ack.result);
       },
       onAccessRevoked: (reason) => {
         if (!cancelled) handleRevoked(workspaceId, reason);

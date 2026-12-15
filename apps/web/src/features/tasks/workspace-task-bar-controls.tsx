@@ -13,7 +13,9 @@ import {
 import { NewTaskDialog } from "./new-task-dialog.tsx";
 import { TaskDeletedView } from "./task-deleted-view.tsx";
 import { TaskDetailCollabShell } from "./task-detail-collab-shell.tsx";
+import { TaskKeyHeader } from "./task-key-header.tsx";
 import { TaskListView } from "./task-list-view.tsx";
+import { useOpenRecoveredTask } from "./use-open-recovered-task.ts";
 import {
   useOptionalWorkspaceTasksSession,
   useWorkspaceTasksSession,
@@ -169,6 +171,7 @@ function WorkspaceTasksCardLoaded({
     syncStatus,
     restoreTask,
     resolveTaskIdentifier,
+    toastNotice,
   } = useWorkspaceTasksSession();
   const tasks = useWorkspaceTasks(session);
 
@@ -292,10 +295,18 @@ function WorkspaceTasksCardLoaded({
       ? resolution.state
       : { kind: "resolving" };
 
+  useOpenRecoveredTask(
+    activeResolution.kind === "deleted"
+      ? activeResolution.deletedInfo.identifier
+      : (selectedTask?.identifier ?? selectedTaskKey),
+    toastNotice?.recoveredTask,
+    onOpenTask,
+  );
+
   async function handleRestoreDeleted(deletedInfo: DeletedTaskInfo) {
     setRestoring(true);
     try {
-      const restored = await restoreTask(deletedInfo.taskId);
+      const restored = await restoreTask(deletedInfo.deletionRoot?.taskId ?? deletedInfo.taskId);
       if (restored) {
         setResolution(null);
       }
@@ -319,6 +330,7 @@ function WorkspaceTasksCardLoaded({
             deletedInfo={activeResolution.deletedInfo}
             members={members}
             onCloseTask={onCloseTask}
+            onOpenTask={onOpenTask}
             restoring={restoring}
             onRestore={() => void handleRestoreDeleted(activeResolution.deletedInfo)}
           />
@@ -364,34 +376,6 @@ function WorkspaceTasksCardLoaded({
 
       <WorkspaceTaskCapture />
     </>
-  );
-}
-
-function TaskKeyHeader({
-  workspaceName,
-  taskKey,
-  onCloseTask,
-}: {
-  readonly workspaceName: string;
-  readonly taskKey: string;
-  readonly onCloseTask: () => void;
-}) {
-  return (
-    <header data-slot="task-header" className="flex h-11 flex-none items-center gap-2 pr-3 pl-4">
-      <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-body text-fg-subtle">
-        <button
-          type="button"
-          onClick={onCloseTask}
-          className="cursor-pointer rounded-inner border-0 bg-transparent px-1 py-0.5 text-body text-fg-muted outline-none hover:bg-fill-regular hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
-        >
-          {workspaceName}
-        </button>
-        <span aria-hidden="true">/</span>
-        <span aria-current="page" className="text-fg-muted">
-          {taskKey}
-        </span>
-      </nav>
-    </header>
   );
 }
 

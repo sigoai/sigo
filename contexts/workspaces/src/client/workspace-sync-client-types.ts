@@ -98,6 +98,10 @@ export interface OpenWorkspaceSyncSessionOptions {
   readonly onProgress?: ((progress: WorkspaceSyncProgress) => void) | undefined;
   readonly onStatusChange?: ((status: WorkspaceSyncStatus) => void) | undefined;
   readonly onAccessRevoked?: ((reason: string) => void) | undefined;
+  /** Includes acknowledgements for persisted mutations replayed after reopening. */
+  readonly onMutationAcknowledged?:
+    | ((type: string, ack: WorkspaceMutateOutput) => void)
+    | undefined;
   readonly onMutationRejected?: ((rejection: WorkspaceMutationRejection) => void) | undefined;
   readonly onPendingCountChange?: ((count: number) => void) | undefined;
 }

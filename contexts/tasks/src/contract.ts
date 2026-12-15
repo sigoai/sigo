@@ -115,3 +115,5 @@ export {
 
 export { orderTaskInsertion, taskSiblings, type TaskSibling } from "./contract/task-sort.ts";
 export { previewTaskMove } from "./contract/task-move-preview.ts";
+
+export { formatTaskParentRecovery, taskParentRecoveryNotice } from "./domain/task-recovery-copy.ts";

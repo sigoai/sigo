@@ -101,6 +101,7 @@ export async function drainOutbox(runtime: SyncSessionRuntime): Promise<void> {
           type: "outbox_settled",
           senderId: runtime.tabCoordinator.tabId,
           mutationId: nextEntry.mutationId,
+          mutationType: originalInput.type,
           ack,
           pendingCount: remaining,
         });
@@ -110,6 +111,7 @@ export async function drainOutbox(runtime: SyncSessionRuntime): Promise<void> {
           waiter.resolve(ack);
         }
         runtime.notifySession();
+        runtime.notifyMutationAcknowledged(originalInput.type, ack);
       } catch (error) {
         const rejection = classifyWorkspaceMutationRejection(error, {
           mutationId: nextEntry.mutationId,

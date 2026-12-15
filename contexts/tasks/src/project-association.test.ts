@@ -15,6 +15,7 @@ import {
   DELETE_TASK_MUTATION,
   LIST_TASK_EVENTS_QUERY,
   MOVE_TASK_MUTATION,
+  RESTORE_TASK_MUTATION,
   TASKS_COLLECTION,
   TASK_COMPLETIONS_COLLECTION,
   TASK_RESTORE_WINDOW_MS,
@@ -188,7 +189,7 @@ it("projects root membership through nested Tasks in mutation and snapshot resul
   }
 });
 
-it("keeps Project membership when the parent Task is purged", async () => {
+it("keeps Project membership when an offline sub-task is created after the parent Task is purged", async () => {
   const h = await createHarness();
   try {
     await h.mutate(CREATE_PROJECT_MUTATION, { id: projectId, name: "Payments" });
@@ -207,19 +208,106 @@ it("keeps Project membership when the parent Task is purged", async () => {
       }),
     );
 
-    const deleted = await h.mutate(DELETE_TASK_MUTATION, { id: "root" });
+    await h.mutate(DELETE_TASK_MUTATION, { id: "root", subtree: true });
     h.advance(TASK_RESTORE_WINDOW_MS);
     await h.kernel.onAlarm();
 
-    expect(await h.kernel.pull({ accountId, sinceSeq: deleted.seq })).toMatchObject({
-      mode: "delta",
-      changes: [
-        {
-          collection: TASKS_COLLECTION,
-          op: "upsert",
-          payload: { id: "child", parentTaskId: null, projectId },
+    const recovered = await h.mutate(CREATE_TASK_MUTATION, {
+      id: "offline",
+      title: "Recover child's follow-up",
+      parentTaskId: "child",
+      parentRecovery: { projectId },
+    });
+    expect(recovered.result).toMatchObject({
+      task: { id: "offline", parentTaskId: null, sortKey: null, projectId },
+      recovery: { parentIdentifier: "PAY-2", projectId, projectPurged: false, parentPurged: true },
+    });
+  } finally {
+    h.store.close();
+  }
+});
+
+it.each(["project-first", "parent-first"] as const)(
+  "recovers offline sub-tasks after the Project and former parent are purged in %s order",
+  async (order) => {
+    const h = await createHarness();
+    try {
+      await h.mutate(CREATE_PROJECT_MUTATION, { id: projectId, name: "Payments" });
+      await h.mutate(CREATE_TASK_MUTATION, { id: "root", title: "Settle cards", projectId });
+      const removeParent = () => h.mutate(DELETE_TASK_MUTATION, { id: "root", subtree: true });
+      const removeProject = () => h.mutate(DELETE_PROJECT_MUTATION, { id: projectId });
+      await (order === "project-first" ? removeProject() : removeParent());
+      h.advance();
+      await (order === "project-first" ? removeParent() : removeProject());
+
+      const cached = { title: "Recover fees", parentTaskId: "root", parentRecovery: { projectId } };
+      await expect(
+        h.mutate(CREATE_TASK_MUTATION, { ...cached, id: "before-purge" }),
+      ).resolves.toMatchObject({
+        result: {
+          task: { parentTaskId: null, projectId },
+          recovery: {
+            projectId,
+            projectName: "Payments",
+            projectPurged: false,
+            parentPurged: false,
+          },
         },
-      ],
+      });
+      h.advance(TASK_RESTORE_WINDOW_MS);
+      await h.kernel.onAlarm();
+
+      await expect(
+        h.mutate(CREATE_TASK_MUTATION, { ...cached, id: "after-purge" }),
+      ).resolves.toMatchObject({
+        result: {
+          task: { parentTaskId: null, projectId: null },
+          recovery: { projectPurged: true, parentPurged: true },
+        },
+      });
+      await expect(
+        h.mutate(CREATE_TASK_MUTATION, {
+          ...cached,
+          id: "unrelated",
+          parentTaskId: "missing",
+        }),
+      ).rejects.toMatchObject({ code: "INVALID_MUTATION" });
+    } finally {
+      h.store.close();
+    }
+  },
+);
+
+it("restores a separately deleted subtree as a root if its former parent is deleted", async () => {
+  const h = await createHarness();
+  try {
+    await h.mutate(CREATE_PROJECT_MUTATION, { id: projectId, name: "Payments" });
+    await h.mutate(CREATE_TASK_MUTATION, { id: "root", title: "Settle cards", projectId });
+    await h.mutate(CREATE_TASK_MUTATION, {
+      id: "child",
+      title: "Check fees",
+      parentTaskId: "root",
+    });
+    await h.mutate(CREATE_TASK_MUTATION, {
+      id: "nested",
+      title: "Check refunded fees",
+      parentTaskId: "child",
+    });
+    await h.mutate(DELETE_TASK_MUTATION, { id: "child", subtree: true });
+    await h.mutate(DELETE_TASK_MUTATION, { id: "root", subtree: true });
+    await h.mutate(DELETE_PROJECT_MUTATION, { id: projectId });
+
+    await expect(h.mutate(RESTORE_TASK_MUTATION, { id: "child" })).resolves.toMatchObject({
+      result: {
+        task: { id: "child", parentTaskId: null, sortKey: null, projectId },
+        recovery: { parentIdentifier: "PAY-1", projectId, projectPurged: false },
+      },
+      changes: expect.arrayContaining([
+        expect.objectContaining({
+          entityId: "nested",
+          payload: expect.objectContaining({ parentTaskId: "child", projectId }),
+        }),
+      ]),
     });
   } finally {
     h.store.close();

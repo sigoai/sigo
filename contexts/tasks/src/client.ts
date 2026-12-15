@@ -30,3 +30,5 @@ export {
   TaskSearchError,
   type SearchWorkspaceTasksOptions,
 } from "./task-search-client.ts";
+
+export { taskDeletionRows } from "./client/task-subtree.ts";

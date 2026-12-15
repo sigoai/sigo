@@ -133,5 +133,48 @@ export const TASKS_DO_MIGRATIONS: NamespaceMigrationSet = {
       name: "rebuild_ordered_tasks",
       sql: rebuildOrderedTasksSql,
     },
+    {
+      version: 8,
+      name: "retain_task_deletion_recovery",
+      sql: `
+        CREATE TABLE task_deletion_recovery (
+          root_id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+          mutation_id TEXT,
+          parent_number INTEGER,
+          project_id TEXT
+        );
+
+        WITH RECURSIVE tree(id, project_id) AS (
+          SELECT id, project_id FROM tasks WHERE parent_task_id IS NULL
+          UNION
+          SELECT child.id, parent.project_id
+          FROM tasks child JOIN tree parent ON child.parent_task_id = parent.id
+        )
+        INSERT INTO task_deletion_recovery (root_id, parent_number, project_id)
+        SELECT task.id, parent.number, tree.project_id
+        FROM tasks task
+        LEFT JOIN tasks parent ON parent.id = task.parent_task_id
+        LEFT JOIN tree ON tree.id = task.id
+        WHERE task.deleted_at IS NOT NULL AND task.delete_root_id = task.id;
+
+        UPDATE tasks AS child
+        SET parent_task_id = NULL, sort_key = NULL, position_operation_id = NULL,
+            project_id = (
+              SELECT recovery.project_id
+              FROM tasks parent
+              JOIN task_deletion_recovery recovery ON recovery.root_id = parent.delete_root_id
+              WHERE parent.id = child.parent_task_id
+            )
+        WHERE child.deleted_at IS NULL AND child.parent_task_id IN (
+          SELECT id FROM tasks WHERE deleted_at IS NOT NULL
+        );
+
+        CREATE TABLE task_purged_ids (
+          id TEXT PRIMARY KEY,
+          number INTEGER NOT NULL,
+          project_id TEXT
+        );
+      `,
+    },
   ],
 };

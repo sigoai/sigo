@@ -22,12 +22,14 @@ import {
   type WorkspaceSyncProgress,
   type WorkspaceSyncWebSocket,
 } from "@sigo/workspaces/client";
+import { workspaceSchema } from "@sigo/workspaces/contract";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import { createTestAccount } from "./accounts.ts";
 import { startService, type TestService } from "./service.ts";
+import { verifyOfflineSubtreeReplay } from "./workspace-task-offline-subtree.ts";
 
 let activeService: TestService | undefined;
 
@@ -197,12 +199,6 @@ function createControllableMiniflareNetwork(service: TestService): NetworkContro
   };
 }
 
-const createdWorkspaceSchema = z.object({
-  id: z.string(),
-  key: z.string(),
-  version: z.number().int(),
-});
-
 async function createWorkspaceViaApi(
   service: TestService,
   token: string,
@@ -221,7 +217,7 @@ async function createWorkspaceViaApi(
     }),
   });
   expect(response.status).toBe(201);
-  return createdWorkspaceSchema.parse(await response.json());
+  return workspaceSchema.parse(await response.json());
 }
 
 async function createInviteLinkToken(
@@ -575,8 +571,6 @@ describe("WorkspaceStore offline sync, persistence, and multi-tab (Seam 1)", () 
 
     const netOwner = createControllableMiniflareNetwork(service);
     const netMember = createControllableMiniflareNetwork(service);
-    const idbOwner = new IDBFactory();
-    const idbMember = new IDBFactory();
     const rejections: WorkspaceMutationRejection[] = [];
 
     const ownerSession = openWorkspaceSyncSession({
@@ -584,7 +578,7 @@ describe("WorkspaceStore offline sync, persistence, and multi-tab (Seam 1)", () 
       serviceOrigin: service.origin.origin,
       getToken: () => owner.sessionToken,
       collections: [tasksCollectionDescriptor],
-      indexedDB: idbOwner,
+      indexedDB: new IDBFactory(),
       broadcastChannel: null,
       connectWebSocket: netOwner.connectWebSocket,
       fetch: netOwner.fetch,
@@ -594,7 +588,7 @@ describe("WorkspaceStore offline sync, persistence, and multi-tab (Seam 1)", () 
       serviceOrigin: service.origin.origin,
       getToken: () => member.sessionToken,
       collections: [tasksCollectionDescriptor],
-      indexedDB: idbMember,
+      indexedDB: new IDBFactory(),
       broadcastChannel: null,
       reconnectBaseDelayMs: 25,
       onMutationRejected: (rejection) => rejections.push(rejection),
@@ -634,6 +628,13 @@ describe("WorkspaceStore offline sync, persistence, and multi-tab (Seam 1)", () 
           code: "CONFLICT",
           reason: "REJ-1 was deleted by Owner",
         }),
+      );
+
+      await verifyOfflineSubtreeReplay(
+        ownerSession,
+        memberSession,
+        netMember.setOnline,
+        rejections,
       );
 
       // 2. Member goes offline; Owner demotes Member to Guest via API; Member creates Task offline -> GUEST_READ_ONLY rollback.
