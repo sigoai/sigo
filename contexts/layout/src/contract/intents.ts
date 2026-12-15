@@ -173,12 +173,20 @@ type CloseTabIntentSchema = z.ZodObject<{
   disposition: z.ZodOptional<z.ZodEnum<{ keep: "keep"; end: "end" }>>;
 }>;
 /** Rename allows clearing (SIGO-197): an empty name restores auto-naming from the first Terminal's location. */
-const renameName = z.string().trim().max(100);
+export const MAX_LAYOUT_NAME_LENGTH = 100;
+const renameName = z.string().trim().max(MAX_LAYOUT_NAME_LENGTH);
 
 type RenameIntentSchema = z.ZodObject<{
   kind: z.ZodLiteral<"rename">;
   spaceId: z.ZodString;
   tabId: z.ZodOptional<z.ZodString>;
+  name: z.ZodString;
+}>;
+type RenamePaneIntentSchema = z.ZodObject<{
+  kind: z.ZodLiteral<"rename-pane">;
+  spaceId: z.ZodString;
+  tabId: z.ZodString;
+  paneId: z.ZodString;
   name: z.ZodString;
 }>;
 type MoveTabIntentSchema = z.ZodObject<{
@@ -234,6 +242,7 @@ export type LayoutIntentSchema = z.ZodDiscriminatedUnion<
     ClosePaneIntentSchema,
     CloseTabIntentSchema,
     RenameIntentSchema,
+    RenamePaneIntentSchema,
     MoveTabIntentSchema,
     ResizeSplitIntentSchema,
     ReorderSpacesIntentSchema,
@@ -276,6 +285,8 @@ export const layoutIntentSchema: LayoutIntentSchema = z.discriminatedUnion("kind
   z.object({ kind: z.literal("close-tab"), ...tabTarget, disposition: closeDisposition }),
   // Rename a Space (no tabId) or a Tab within it (with tabId) using one intent; empty name restores auto-naming.
   z.object({ kind: z.literal("rename"), spaceId: id, tabId: id.optional(), name: renameName }),
+  // Separate from Space and Tab rename so older Host daemons reject the intent.
+  z.object({ kind: z.literal("rename-pane"), ...paneTarget, name: renameName }),
   // Move a Tab to index within the same Space (0-based; clamped to the end if out of bounds).
   z.object({ kind: z.literal("move-tab"), ...tabTarget, index: z.number().int().nonnegative() }),
   // Persist Pane weights after dragging a divider: `splitId` is the row/column node and `sizes` lists all children in order.
@@ -302,6 +313,7 @@ export const layoutIntentSchema: LayoutIntentSchema = z.discriminatedUnion("kind
   }),
 ]);
 export type LayoutIntent = z.infer<typeof layoutIntentSchema>;
+export type RenamePaneIntent = Extract<LayoutIntent, { kind: "rename-pane" }>;
 export type MovePaneIntent = Extract<LayoutIntent, { kind: "move-pane" }>;
 
 /** Intent kinds recognized by the environment. */

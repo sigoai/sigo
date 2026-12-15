@@ -28,6 +28,8 @@ export interface PaletteItem {
   readonly accessories?: PaletteItemAccessories;
   /** Text the matcher searches besides the title (for example computer or Space name). */
   readonly searchTerms: readonly string[];
+  /** Alternate labels that lead the subtitle only when they supply the best match. */
+  readonly subtitleTerms?: readonly string[];
   /** Optional fallback tier and relevance score for full-text body hits when title matching returns null. */
   readonly fallbackMatch?: PaletteFallbackMatch | undefined;
   /** Id of the Command that `Enter` runs on this item. */

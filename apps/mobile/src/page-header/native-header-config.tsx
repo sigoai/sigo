@@ -98,6 +98,16 @@ function iosBarItem(item: PageHeaderItem, env: NativeHeaderEnvironment): HeaderB
       items: [
         ...(group ? [group] : []),
         ...item.actions.map(iosMenuAction),
+        ...(item.trailingActions?.length
+          ? [
+              {
+                type: "submenu" as const,
+                title: "",
+                displayInline: true,
+                items: item.trailingActions.map(iosMenuAction),
+              },
+            ]
+          : []),
         ...(item.footer
           ? [
               {
@@ -147,20 +157,21 @@ function AndroidBarItem({ item }: { readonly item: PageHeaderItem }) {
     );
   }
   if (item.kind === "button") return trigger;
-  const checked = item.actions.findIndex((action) => action.checked === true);
+  const actions = [...item.actions, ...(item.trailingActions ?? [])];
+  const checked = actions.findIndex((action) => action.checked === true);
   return (
     <Menu
       title={item.menuTitle ?? item.accessibilityLabel}
       accessibilityLabel={item.accessibilityLabel}
       testID={item.testID ?? menuTestID(item.accessibilityLabel)}
-      options={item.actions.map((action, index) => ({
+      options={actions.map((action, index) => ({
         value: String(index),
         label: action.title,
         ...(action.testID !== undefined && { testID: action.testID }),
       }))}
       // No checked row: a command list, or a selection menu with nothing selected, shows no checkmark.
       {...(checked !== -1 && { value: String(checked) })}
-      onSelect={(value) => item.actions[Number(value)]?.onPress()}
+      onSelect={(value) => actions[Number(value)]?.onPress()}
     >
       {trigger}
     </Menu>

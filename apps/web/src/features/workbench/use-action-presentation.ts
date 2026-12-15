@@ -1,4 +1,4 @@
-import { runCommand, type ItemRef, type RunOutcome } from "@sigo/commands";
+import { runCommand, type PaletteResult, type RunOutcome, type Scope } from "@sigo/commands";
 
 import {
   presentWorkbenchCommands,
@@ -28,14 +28,15 @@ export function useWorkbenchCommands(options?: {
   readonly botsHidden?: boolean | undefined;
   readonly palette?: PaletteCommandActions | undefined;
   readonly items?: PaletteItemHandlers | undefined;
+  readonly itemScope?: Scope | undefined;
   readonly terminalCommands?: CapturedTerminalCommands | undefined;
 }): {
   actions: PresentedAction[];
   run: (id: PresentedActionId) => RunOutcome;
   /** Context item Commands read for availability, titles, and running (action panel, alternate open). */
   context: WorkbenchCommandContext;
-  /** Runs an item Command on `subject` after checking its availability again. */
-  runItem: (id: string, subject: ItemRef) => RunOutcome;
+  /** Runs an item Command on a palette Result after checking its availability again. */
+  runItem: (id: string, result: PaletteResult) => RunOutcome;
 } {
   const { host, localEnvironmentId } = useWorkbench();
   const targets = useShortcutTargets();
@@ -68,7 +69,23 @@ export function useWorkbenchCommands(options?: {
     }),
     run: (id) => runCommand(WORKBENCH_COMMANDS, id, context),
     context,
-    runItem: (id, subject) => runCommand(WORKBENCH_COMMANDS, id, context, subject),
+    runItem: (id, { item, subtitleMatch }) => {
+      const scope = options?.itemScope;
+      const container = scope?.kind === "inside" ? scope.container : undefined;
+      const namedPane =
+        item.ref.kind === "terminal" && subtitleMatch
+          ? {
+              name: subtitleMatch.text,
+              spaceId: container?.kind === "space" ? container.spaceId : undefined,
+            }
+          : undefined;
+      return runCommand(
+        WORKBENCH_COMMANDS,
+        id,
+        namedPane ? { ...context, namedPane } : context,
+        item.ref,
+      );
+    },
   };
 }
 

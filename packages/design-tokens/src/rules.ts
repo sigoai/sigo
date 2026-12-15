@@ -107,51 +107,8 @@ export function webRadiusDeclarations(): WebRadiusDeclaration[] {
   ];
 }
 
-/**
- * Web layout tokens (px). Emit `--<name>` on `:root` and Tailwind spacing bridges
- * (`p-panel-p`, `px-page-x`, `h-page-header-h`, `min-h-row` ...). Not consumed by mobile.
- */
-export const WEB_LAYOUT = {
-  "shell-gap": 8,
-  "pane-gap": 6,
-  "pane-gap-dense": 4,
-  "page-x": 24,
-  "page-header-h": 48,
-  "section-gap": 24,
-  "panel-p": 16,
-  "row-dense": 28,
-  row: 36,
-  "row-comfy": 44,
-  "qr-code": 212,
-} as const;
+export { WEB_DENSITY, WEB_LAYOUT, WEB_LAYOUT_USAGE } from "./web-layout.ts";
 
-export const WEB_LAYOUT_USAGE: Readonly<Record<keyof typeof WEB_LAYOUT, string>> = {
-  "shell-gap": "Gap between the shell inset panel and the window / sidebar.",
-  "pane-gap": "Gap between workbench pane cards and around them (decision 0022).",
-  "pane-gap-dense":
-    "Pane card gap when a tab has more than 4 panes, to keep terminal columns (decision 0022).",
-  "page-x": "Page content inline padding.",
-  "page-header-h": "Page header height.",
-  "section-gap": "Gap between page sections.",
-  "panel-p": "Panel and grouped-card padding.",
-  "row-dense": "Minimum height of table and order-book rows.",
-  row: "Minimum height of list and menu rows.",
-  "row-comfy": "Minimum height of settings rows with a description.",
-  "qr-code": "Side of the add-phone QR code tile and its status placeholders (DeskAddPhone).",
-} as const satisfies Readonly<Record<keyof typeof WEB_LAYOUT, string>>;
-
-/**
- * Web density scopes: DeskAppearance Comfortable / Compact. Comfortable = `WEB_LAYOUT` defaults;
- * Compact overrides these layout tokens (sidebar and tab row heights) inside `[data-density="compact"]`.
- * The board only provides copy, so compact values step down one rung on the 4px grid.
- */
-export const WEB_DENSITY = {
-  compact: { row: 32, "row-dense": 24 },
-} as const;
-
-/**
- * Mobile layout tokens (pt). Emit Tailwind spacing extensions for `apps/mobile` (`px-gutter` ...). Not consumed by web.
- */
 export const MOBILE_LAYOUT = {
   gutter: 16,
   "banner-pad": 14,

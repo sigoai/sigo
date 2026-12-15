@@ -1,6 +1,7 @@
+import { useInsertionEffect, useLayoutEffect, useState } from "react";
 // Pane action handlers passed to memoized Tab panels via a stable reference (SIGO-298). Each render
 // swaps in the current implementations after commit, and each Pane subscribes to its own Inbox entry.
-import { useInsertionEffect, useLayoutEffect, useState } from "react";
+import { toast } from "sonner";
 
 import { focusedDivider } from "./layout-tree.tsx";
 import { PaneInbox } from "./pane-inbox.ts";
@@ -19,11 +20,20 @@ export function useWorkbenchPaneHandlers(
   navigation: WorkbenchNavigation,
   arrangement: WorkbenchArrangement,
 ) {
-  const { submit } = editing;
+  const { submit, renamePane } = editing;
   const { split, close, endTerminal, reportViewers } = panes;
   const { toggleZoom } = navigation;
   const { adjustment, movePane } = arrangement;
-  const { refreshTerminals, windowRole, stores, refreshLayout, inbox, focusPane } = scene;
+  const {
+    refreshTerminals,
+    windowRole,
+    stores,
+    refreshLayout,
+    inbox,
+    focusPane,
+    coreLink,
+    machineOffline,
+  } = scene;
 
   // Pane operations are passed to memoized Tab panels via a stable reference (SIGO-298), swapping in this render's implementation after each commit.
   const handlers: PaneActionHandlers = {
@@ -37,6 +47,10 @@ export function useWorkbenchPaneHandlers(
       split(direction, paneId);
     },
     close,
+    rename: (intent) => {
+      if (coreLink.lost || machineOffline || renamePane(intent) === false)
+        toast.error("Pane name could not be saved. Layout is unavailable.");
+    },
     end: endTerminal,
     viewers: reportViewers,
     startResize(root, paneId) {

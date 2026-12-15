@@ -13,6 +13,12 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
 body{margin:0}
+.pane-name-title-group::before {
+  content: "";
+  grid-area: 1 / 1;
+  inline-size: 155px;
+  pointer-events: none;
+}
 </style>
 </helmet>
 <section aria-label="{{ariaLabel}}" class="{{themeClass}}" style="{{cardStyle}}">
@@ -26,25 +32,27 @@ body{margin:0}
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19h8"></path><path d="m4 17 6-6-6-6"></path></svg>
       </sc-if>
     </span>
-    <sc-if value="{{isRenaming}}" hint-placeholder-val="{{ false }}">
-      <!-- Rename in place (decision 0144): the well reaches 5px past the text on both sides, so the title keeps its x, size and baseline; the meta yields first -->
-      <span role="textbox" aria-label="{{renameLabel}}" style="position: relative; box-sizing: border-box; height: 24px; min-width: 160px; max-width: 420px; flex: 0 1 auto; display: flex; align-items: center; margin: 0 -5px; padding: 0 5px; border-radius: var(--radius-inner); background: var(--fill-regular); box-shadow: inset 0 0 0 1px var(--line-well-focus); overflow: hidden">
-        <span style="{{renameTextStyle}}">{{renameText}}</span>
-        <sc-if value="{{hasRenameCaret}}" hint-placeholder-val="{{ false }}">
-          <span aria-hidden="true" style="width: 1px; height: 16px; flex: none; margin-left: 1px; background: var(--accent)"></span>
+    <span class="pane-name-title-group" style="position: relative; display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; min-width: 0">
+      <!-- The original title and subtitle reserve one fixed position for the status (decision 0144). -->
+      <button type="button" aria-pressed="{{pressed}}" onClick="{{focus}}" title="{{titleHint}}" style="{{titleButtonStyle}}">
+        <span style="{{titleStyle}}">{{title}}</span>
+        <span style="color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{meta}}</span>
+        <sc-if value="{{hasDiffStat}}" hint-placeholder-val="{{ false }}">
+          <span title="Uncommitted changes relative to HEAD" style="flex: none; font-family: var(--font-mono); font-size: 11px; white-space: nowrap"><span style="color: var(--fg-diff-added)">+{{diffAdded}}</span> <span style="color: var(--fg-diff-removed)">−{{diffRemoved}}</span></span>
         </sc-if>
-      </span>
-      <span style="min-width: 0; margin-left: 5px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{meta}}</span>
-    </sc-if>
-    <sc-if value="{{isTitleShown}}" hint-placeholder-val="{{ true }}">
-    <button type="button" aria-pressed="{{pressed}}" onClick="{{focus}}" title="{{titleHint}}" style="min-width: 0; display: flex; align-items: baseline; gap: 8px; padding: 0; border: 0; background: transparent; font: inherit; color: inherit; text-align: left">
-      <span style="{{titleStyle}}">{{title}}</span>
-      <span style="color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{meta}}</span>
-      <sc-if value="{{hasDiffStat}}" hint-placeholder-val="{{ false }}">
-        <span title="Uncommitted changes relative to HEAD" style="flex: none; font-family: var(--font-mono); font-size: 11px; white-space: nowrap"><span style="color: var(--fg-diff-added)">+{{diffAdded}}</span> <span style="color: var(--fg-diff-removed)">−{{diffRemoved}}</span></span>
+      </button>
+      <sc-if value="{{isRenaming}}" hint-placeholder-val="{{ false }}">
+        <span style="position: absolute; inset: 0; display: flex; align-items: center; gap: 8px; min-width: 0">
+          <span role="textbox" aria-label="{{renameLabel}}" style="box-sizing: border-box; height: 24px; min-width: min(160px, calc(100% + 5px)); max-width: min(420px, calc(100% + 5px)); flex: 0 0 auto; display: flex; align-items: center; margin-left: -5px; padding: 0 5px; border-radius: var(--radius-inner); background: var(--fill-regular); box-shadow: inset 0 0 0 1px var(--line-well-focus); overflow: hidden">
+            <span style="{{renameTextStyle}}">{{renameText}}</span>
+            <sc-if value="{{hasRenameCaret}}" hint-placeholder-val="{{ false }}">
+              <span aria-hidden="true" style="width: 1px; height: 16px; flex: none; margin-left: 1px; background: var(--accent)"></span>
+            </sc-if>
+          </span>
+          <span style="min-width: 0; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{meta}}</span>
+        </span>
       </sc-if>
-    </button>
-    </sc-if>
+    </span>
     <sc-if value="{{isAttention}}" hint-placeholder-val="{{ true }}">
       <span aria-hidden="true" style="width: 6px; height: 6px; margin: 4px; flex: none; border-radius: var(--radius-capsule); background: var(--status-attention)"></span>
     </sc-if>
@@ -488,8 +496,9 @@ class Component extends DCLogic {
       meta: this.props.meta ?? 'claude · sigo-13 · feat/sigo-13',
       agentName: agentInfo.name, agentImg: agentInfo.img, isColorAgent: !isShellAgent, isShellAgent,
       ariaLabel: title + ' terminal' + (ptySize ? ', ' + ptySize : '') + (exited ? ', process exited' : '') + (interrupted ? ', interrupted' : '') + (offline ? ', computer offline' : '') + (note ? ', ' + note : ''),
-      titleStyle: 'font-weight: 600; white-space: nowrap; color: ' + (muted ? 'var(--fg-muted)' : 'var(--fg)') + ';',
-      isRenaming: !!renaming, isTitleShown: !renaming, titleHint: 'Double-click to rename',
+      titleButtonStyle: 'grid-area: 1 / 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; padding: 0; border: 0; background: transparent; font: inherit; color: inherit; text-align: left;' + (renaming ? ' visibility: hidden;' : ''),
+      titleStyle: 'max-width: 100%; flex: none; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: ' + (muted ? 'var(--fg-muted)' : 'var(--fg)') + ';',
+      isRenaming: !!renaming, titleHint: 'Double-click to rename',
       renameText: renaming ? renaming.text : '', renameLabel: 'Rename pane ' + title, hasRenameCaret: !!(renaming && !renaming.selected),
       renameTextStyle: 'min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; color: var(--fg);' + (renaming && renaming.selected ? ' background: var(--accent-dim);' : ''),
       isAttention: attention, isActive: status === 'active', isIdle: status === 'idle', isExited: exited,

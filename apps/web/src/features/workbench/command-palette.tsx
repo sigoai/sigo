@@ -134,6 +134,7 @@ export function CommandPalette({
   usePaletteNewSpace({ visible, filtered, selectedSpace });
   // Command rows come from the Workbench Command registry (ADR-0065, SIGO-735).
   const commands = useWorkbenchCommands({
+    itemScope: scope,
     botsHidden,
     terminalCommands,
     palette: {
@@ -245,7 +246,7 @@ export function CommandPalette({
     event.preventDefault();
     if (!selectedResult) return;
     if (intent.kind === "action-panel") search.showActions(selectedResult.id);
-    else if (intent.kind === "run") commands.runItem(intent.id, selectedResult.item.ref);
+    else if (intent.kind === "run") commands.runItem(intent.id, selectedResult);
   }
 
   /** Runs an action panel row; the registry checks availability again, and a Favorite toggle returns to the list. */
@@ -254,7 +255,7 @@ export function CommandPalette({
       choose(result);
       return;
     }
-    const outcome = commands.runItem(id, result.item.ref);
+    const outcome = commands.runItem(id, result);
     // Opening closes the palette; anything else (such as a Favorite toggle) returns to the list.
     if (outcome.status === "executed" && !isNavigation(id)) closeActions();
   }
@@ -278,7 +279,7 @@ export function CommandPalette({
       if (action) chooseAction(action);
       return;
     }
-    commands.runItem(primaryCommand, ref);
+    commands.runItem(primaryCommand, result);
   }
 
   function chooseAction(row: PresentedAction) {

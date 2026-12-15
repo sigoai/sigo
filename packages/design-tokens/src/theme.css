@@ -392,6 +392,10 @@
   --spacing-row: 36px;
   --spacing-row-comfy: 44px;
   --spacing-qr-code: 212px;
+  --spacing-pane-name-height: 24px;
+  --spacing-pane-name-padding: 5px;
+  --spacing-pane-name-min: 160px;
+  --spacing-pane-name-max: 420px;
   --text-caption: 0.6875rem;
   --text-caption--line-height: 1rem;
   --text-label: 0.75rem;

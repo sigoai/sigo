@@ -437,6 +437,10 @@ describe("TaskDetailView", () => {
       expect(writeText).toHaveBeenCalledWith("PAY-55");
     });
 
+    writeText.mockClear();
+    fireEvent.keyDown(window, { key: ".", metaKey: true });
+    await waitFor(() => expect(writeText).toHaveBeenCalledExactlyOnceWith("PAY-55"));
+
     // Delete Task deletes immediately and returns to Task list.
     await user.click(screen.getByRole("button", { name: "More actions" }));
     await user.click(screen.getByRole("menuitem", { name: /Delete Task/ }));

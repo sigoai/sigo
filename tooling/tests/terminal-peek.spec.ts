@@ -530,7 +530,7 @@ test("opens a helper's parent from its Peek header", async ({ page }) => {
     await openObserving(helper, peek);
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
     await peek.getByRole("button", { name: "More actions" }).click();
-    await page.getByRole("menuitem", { name: "Copy address" }).click();
+    await page.getByRole("menuitem", { name: /^Copy terminal ID/ }).click();
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("t8");
     await expect(peek).toBeVisible();
     await peek.getByRole("link", { name: "from peek-parent" }).click({ timeout: 3_000 });

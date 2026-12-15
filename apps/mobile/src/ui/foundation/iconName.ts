@@ -79,6 +79,7 @@ export const ICON_SF_SYMBOLS = {
   "keypad-outline": "keyboard",
   "laptop-outline": "laptopcomputer",
   "layers-outline": "square.3.layers.3d",
+  "link-outline": "link",
   "lock-closed-outline": "lock",
   "logo-bitcoin": "bitcoinsign",
   "megaphone-outline": "megaphone",

@@ -1,5 +1,9 @@
 import type { ShortcutId } from "./index.ts";
-import { desktopLayoutCharacter, macosMetaAltLetter } from "./key-character.ts";
+import {
+  desktopLayoutCharacter,
+  macosMetaAltLetter,
+  periodShortcutCharacter,
+} from "./key-character.ts";
 import type { TerminalFocusKey } from "./terminal-focus.ts";
 
 type WebKey = TerminalFocusKey & { readonly code: string };
@@ -49,9 +53,15 @@ const webChords = {
   "toggle-scratch": ["Ctrl+`", "Ctrl+`"],
   "next-attention": ["Meta+KeyJ", ""],
   "terminal-search": ["Meta+KeyF", "Ctrl+Shift+KeyF"],
+  "copy-terminal-id": ["Meta+.", "Ctrl+Shift+."],
   // Root search (ADR-0065). Firefox keeps Ctrl+Shift+K for its Web Console, so it gets no default there.
   "command-palette": ["Meta+KeyK", "Ctrl+Shift+KeyK"],
 } as const satisfies Partial<Record<ShortcutId, readonly [string, string]>>;
+
+// These macOS browsers use Command+Period to stop loading the page.
+function reservesMacPeriod(browser: WebKeyboardHost["browser"] | undefined): boolean {
+  return browser === "chromium" || browser === "firefox" || browser === "safari";
+}
 
 export function webShortcutChord(
   id: ShortcutId,
@@ -59,8 +69,10 @@ export function webShortcutChord(
   browser?: WebKeyboardHost["browser"],
 ): string | undefined {
   if (id === "command-palette" && !apple && browser === "firefox") return undefined;
+  if (id === "copy-terminal-id" && apple && reservesMacPeriod(browser)) return undefined;
   if (
     id === "command-palette" ||
+    id === "copy-terminal-id" ||
     id === "split-right" ||
     id === "split-down" ||
     id === "toggle-pane-zoom" ||
@@ -90,6 +102,13 @@ export function matchWebShortcut(
   )
     return "toggle-scratch";
   if (event.metaKey !== apple || event.ctrlKey === apple) return undefined;
+  if (
+    !event.altKey &&
+    event.shiftKey !== apple &&
+    periodShortcutCharacter(event, mapped) === "." &&
+    webShortcutChord("copy-terminal-id", apple, browser)
+  )
+    return "copy-terminal-id";
   if (event.key === "Enter")
     return !event.altKey && event.shiftKey ? "toggle-pane-zoom" : undefined;
   const delivered = desktopLayoutCharacter(event.key);
@@ -193,6 +212,7 @@ export function isWebHostKey(event: WebKey, apple: boolean, host?: WebKeyboardHo
       code === "KeyL")
   )
     return true;
+  if (apple && !shiftKey && key === "." && reservesMacPeriod(browser)) return true;
   if (browser === "safari" && apple && (shiftKey ? code === "Backslash" : code === "Backquote"))
     return true;
   if (!apple && shiftKey && ["KeyI", "KeyJ", "KeyC"].includes(code)) return true;

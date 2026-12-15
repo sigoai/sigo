@@ -111,7 +111,7 @@ export function PaletteResultRow({
   onSelect: () => void;
   onPointerEnter?: (() => void) | undefined;
 }) {
-  const { item, kind, highlight, id } = result;
+  const { item, kind, highlight, subtitleMatch, id } = result;
   const status = item.accessories?.agentState;
   const shortcuts = item.accessories?.shortcut ?? [];
   // The current Space is last in the Spaces Scope and says so (decision 0130).
@@ -132,11 +132,15 @@ export function PaletteResultRow({
         <span data-slot="palette-title" className="truncate font-medium">
           <Highlighted text={item.title} positions={highlight} />
         </span>
-        {subtitle && (
+        {(subtitleMatch || subtitle) && (
           <span
             data-slot="palette-subtitle"
             className="min-w-0 truncate text-label text-fg-subtle group-data-[selected=true]:text-fg-muted"
           >
+            {subtitleMatch && (
+              <Highlighted text={subtitleMatch.text} positions={subtitleMatch.positions} />
+            )}
+            {subtitleMatch && subtitle && " · "}
             {subtitle}
           </span>
         )}

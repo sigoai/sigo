@@ -75,10 +75,11 @@ export function spacePlaces(
   return places;
 }
 
-function containsTerminal(node: LayoutNode, terminal: string): boolean {
-  if (node.type === "row" || node.type === "column")
-    return (node.children ?? []).some((child) => containsTerminal(child, terminal));
-  return node.type === "block" && node.content?.terminal === terminal;
+function containsTerminal(root: LayoutNode, address: string): boolean {
+  for (const { content } of terminalPaneNodes(root)) {
+    if (content.terminal === address) return true;
+  }
+  return false;
 }
 
 /** Compute a display name from a Space and its layout index; callers pass the same `spaceName()` used by the sidebar. */
@@ -102,10 +103,24 @@ export function spaceOfTerminal(
   return undefined;
 }
 
-function collectTerminals(node: LayoutNode, into: string[]): void {
-  if (node.type === "row" || node.type === "column")
-    for (const child of node.children ?? []) collectTerminals(child, into);
-  else if (node.type === "block" && node.content?.terminal) into.push(node.content.terminal);
+/** Display name supplied by a client in the shared Pane node. Blank names use the automatic title. */
+export function paneName(node: LayoutNode): string | undefined {
+  return node.title?.trim() || undefined;
+}
+
+type TerminalPaneNode = LayoutNode & { content: { terminal: string } };
+
+/** Terminal Pane nodes in layout order, including multiple Panes showing the same terminal. */
+export function* terminalPaneNodes(node: LayoutNode): Generator<TerminalPaneNode> {
+  if (node.type === "row" || node.type === "column") {
+    for (const child of node.children ?? []) yield* terminalPaneNodes(child);
+  } else if (hasTerminalAddress(node)) {
+    yield node;
+  }
+}
+
+function hasTerminalAddress(node: LayoutNode): node is TerminalPaneNode {
+  return isTerminalPane(node) && Boolean(node.content?.terminal);
 }
 
 /** True when a layout node is a terminal block. */
@@ -145,9 +160,7 @@ export function nodeFiles(node: LayoutNode): string[] {
 
 /** Terminals in a Pane tree in layout order, one entry per Pane (a Terminal in two Panes appears twice). */
 export function nodeTerminals(node: LayoutNode): string[] {
-  const terminals: string[] = [];
-  collectTerminals(node, terminals);
-  return terminals;
+  return Array.from(terminalPaneNodes(node), ({ content }) => content.terminal);
 }
 
 /** Terminals across all Panes in all Tabs of a Space in layout order, one entry per Pane (a Terminal in two Panes appears twice). */

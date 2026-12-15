@@ -13,6 +13,7 @@ import {
   readSidebarCollapsed,
 } from "./chrome-preferences.ts";
 import type { FocusedTerminal } from "./focused-terminal.ts";
+import type { PaneRenameQueue } from "./layout-pane-rename.ts";
 import type { MovePaneTracker } from "./layout-prediction.ts";
 import type { DropZone } from "./pane-drop-zone.ts";
 import type { PaneFocusRequest, SplitBeside } from "./pane-requests.ts";
@@ -38,6 +39,7 @@ export interface WorkbenchLayoutInteractionState {
   activeFilesDrag: ActiveFilesDrag | null;
   highlightedPaneId: string | null;
   highlightedTerminalKey: string | null;
+  paneRenameQueues: ReadonlyMap<string, PaneRenameQueue>;
   movePredictions: ReadonlyMap<string, MovePaneTracker>;
   unsupportedMovePaneComputers: ReadonlySet<string>;
 }
@@ -149,6 +151,7 @@ export function createWorkbenchStores() {
     activeFilesDrag: null,
     highlightedPaneId: null,
     highlightedTerminalKey: null,
+    paneRenameQueues: new Map(),
     movePredictions: new Map(),
     unsupportedMovePaneComputers: new Set(),
   }));
@@ -196,6 +199,8 @@ export function createWorkbenchStores() {
     attachments.remoteWait = undefined;
     attachments.highlightOwner = undefined;
     attachments.overlayFocus = undefined;
+    for (const queue of layoutInteractionStore.getState().paneRenameQueues.values())
+      queue.unsubscribe?.();
     for (const tracker of layoutInteractionStore.getState().movePredictions.values())
       tracker.unsubscribe?.();
     scene.reset();

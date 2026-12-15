@@ -109,6 +109,7 @@ export function useWorkbenchScene({
     layout,
     edit,
     movePane: submitMovePane,
+    renamePane: submitPaneRename,
     refresh: refreshLayout,
   } = useLayout(
     client,
@@ -365,6 +366,7 @@ export function useWorkbenchScene({
     layout,
     edit,
     submitMovePane,
+    submitPaneRename,
     refreshLayout,
     movePaneUnsupported,
     cache,

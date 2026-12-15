@@ -1,3 +1,4 @@
+import { MAX_LAYOUT_NAME_LENGTH } from "@sigo/layout/contract";
 import { useRef, type KeyboardEvent } from "react";
 
 import { consumeFocusKey } from "./shortcuts.ts";
@@ -10,8 +11,10 @@ export function RenameField({
   value,
   onDone,
   onCancel,
+  pane = false,
 }: {
   label: string;
+  pane?: boolean;
   value: string;
   onDone: (name: string, restore: boolean) => void;
   onCancel: (restore: boolean) => void;
@@ -26,7 +29,12 @@ export function RenameField({
     else onCancel(restore);
   }
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    if (composing.current || (event.key !== "Enter" && event.key !== "Escape")) return;
+    if (
+      composing.current ||
+      event.nativeEvent.isComposing ||
+      (event.key !== "Enter" && event.key !== "Escape")
+    )
+      return;
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     if (!consumeFocusKey(event.nativeEvent)) return;
     event.stopPropagation();
@@ -36,7 +44,7 @@ export function RenameField({
     <input
       aria-label={label}
       defaultValue={value}
-      maxLength={100}
+      maxLength={MAX_LAYOUT_NAME_LENGTH}
       autoFocus
       onFocus={(event) => event.currentTarget.select()}
       onKeyDown={onKeyDown}
@@ -47,7 +55,11 @@ export function RenameField({
         composing.current = false;
       }}
       onBlur={(event) => finish(!composing.current, event.currentTarget.value, false)}
-      className="h-7 w-40 flex-none rounded-capsule border border-line-well-focus bg-fill-regular px-2 font-medium text-fg outline-none"
+      className={
+        pane
+          ? "pane-name-editor relative z-2 -ml-pane-name-padding h-pane-name-height shrink-0 rounded-inner px-pane-name-padding text-body font-semibold text-fg ring-1 ring-line-well-focus outline-none ring-inset"
+          : "h-7 w-40 flex-none rounded-capsule border border-line-well-focus bg-fill-regular px-2 font-medium text-fg outline-none"
+      }
     />
   );
 }

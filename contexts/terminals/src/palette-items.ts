@@ -41,6 +41,8 @@ export interface TerminalPaletteSnapshot {
   readonly entries: readonly InboxEntry[];
   /** Name of the Space holding a terminal, if any. */
   readonly spaceName: (coreId: string, address: string) => string | undefined;
+  /** Names of Panes showing this terminal in the shared layout. */
+  readonly paneNames?: (coreId: string, address: string) => readonly string[] | undefined;
 }
 
 function folderName(cwd: string | null): string | undefined {
@@ -80,6 +82,7 @@ export function terminalPaletteItems(snapshot: TerminalPaletteSnapshot): Palette
     extra: { readonly status?: PaletteItemStatus; readonly terms?: readonly string[] },
   ) => {
     const machine = machineOf.get(coreId);
+    const subtitleTerms = snapshot.paneNames?.(coreId, address);
     items.push({
       ref: { kind: "terminal", environmentId, coreId, address },
       title,
@@ -91,6 +94,7 @@ export function terminalPaletteItems(snapshot: TerminalPaletteSnapshot): Palette
         },
       }),
       searchTerms: present([computer, machine, context, address, ...(extra.terms ?? [])]),
+      ...(subtitleTerms?.length && { subtitleTerms }),
       primaryCommand: OPEN_TERMINAL_COMMAND,
       alternateCommand: OPEN_TERMINAL_RIGHT_PANE_COMMAND,
       enterable: false,

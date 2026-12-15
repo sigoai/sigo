@@ -1,6 +1,7 @@
-import { PlusIcon } from "lucide-react";
+import { Ellipsis, PlusIcon } from "lucide-react";
 import { useState } from "react";
 
+import { RenameField } from "../../features/workbench/workbench-rename-field.tsx";
 import {
   AgentMark,
   Badge,
@@ -257,11 +258,46 @@ function ScrollAreaGallery() {
   );
 }
 
+function PaneCardRenameGallery() {
+  const title = "Release checklist";
+  return (
+    <GalleryState title="Renaming a pane">
+      <div className="flex h-36 w-96 bg-surface-ground p-1.5">
+        <PaneCard
+          className="flex-1"
+          status="attention"
+          focused
+          title={title}
+          titleEditor={
+            <RenameField
+              pane
+              label={`Rename pane ${title}`}
+              value={title}
+              onDone={noop}
+              onCancel={noop}
+            />
+          }
+          agent="claude"
+          meta="claude · sigo-13 · feat/sigo-13"
+          menu={
+            <Button size="small" variant="ghost" iconOnly aria-label="Pane menu">
+              <Ellipsis aria-hidden="true" />
+            </Button>
+          }
+        >
+          <code>$ pnpm check</code>
+        </PaneCard>
+      </div>
+    </GalleryState>
+  );
+}
+
 export const layoutPaneEntries = {
   "pane-card": {
     covers: [PaneCard, PaneCardFrame, PaneCardHeader, AgentMark],
     render: PaneCardGallery,
   },
+  "pane-card-rename": { covers: [PaneCard], render: PaneCardRenameGallery },
   "pane-card-chat": { covers: [PaneCard, ChatThread], render: PaneCardChatGallery },
   resizable: {
     covers: [ResizableHandle, ResizablePanel, ResizablePanelGroup],

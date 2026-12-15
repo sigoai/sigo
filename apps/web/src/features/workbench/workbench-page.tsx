@@ -29,6 +29,7 @@ import { remoteFilesScope, webAccess } from "../security/access-scopes.ts";
 import { TERMINAL_ROUTE } from "../terminals/terminal-links.ts";
 import { computerSpaces } from "./computer-spaces.ts";
 import { resolveConnectionScopes } from "./connection-scopes.ts";
+import { useCopyTerminalIdCommand } from "./copy-terminal-id-command.ts";
 import { DeskShell } from "./desk-shell.tsx";
 import { useFocusedTerminal } from "./focused-terminal.ts";
 import { layoutQuery } from "./layout-api.ts";
@@ -184,6 +185,12 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
     !currentBot.page &&
     !legacyEntry &&
     terminalPeek.environmentId === directory?.environmentId;
+  useCopyTerminalIdCommand(
+    !currentBot.page && !search.workspaces && !legacyEntry,
+    terminalPeekVisible ? terminalPeek : undefined,
+    focusedTerminal?.environmentId === shownEnvironmentId ? focusedTerminal.terminalId : undefined,
+    directory,
+  );
   const pinnedPeek = Boolean(
     terminalPeek && locateTerminal(peekLayout.data?.value ?? null, terminalPeek.address, undefined),
   );

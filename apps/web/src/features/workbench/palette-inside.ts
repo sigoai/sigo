@@ -2,6 +2,8 @@ import { itemRefKey, type PaletteItem, type PaletteSection } from "@sigo/command
 import { nodeTerminals, type LayoutSpace } from "@sigo/layout/contract";
 import { tabLabel, type TabLabelTerminal } from "@sigo/terminals/contract";
 
+import { terminalPaneNames } from "./palette-pane-names.ts";
+
 // Inside a Space in the Command palette (ADR-0065, decision 0130, DeskPalette `inside`): the Space's terminals grouped
 // by tab (`Tab 1 · main`), in tab and pane order. Rows reuse the terminal Palette items, so opening, the alternate
 // open, and the action panel behave as in the Results; only the subtitle drops the computer and Space the chip names.
@@ -48,13 +50,15 @@ export function spaceTabSections(source: SpaceTabsSource): PaletteSection[] {
   const { environmentId, coreId, space, terminals, items } = source;
   return space.tabs.map(({ name, root }, index) => {
     const panes = nodeTerminals(root);
-    const rows = panes.flatMap((address) => {
+    const paneNames = terminalPaneNames([root]);
+    const rows = [...new Set(panes)].flatMap((address) => {
       const item = items.get(itemRefKey({ kind: "terminal", environmentId, coreId, address }));
       if (!item) return [];
       const terminal = terminals.find((entry) => entry.address === address);
-      const { subtitle: _omitted, ...rest } = item;
+      const { subtitle: _omitted, subtitleTerms: _allPaneNames, ...rest } = item;
       const subtitle = insideSubtitle(item, terminal, source);
-      return [{ ...rest, ...(subtitle && { subtitle }) }];
+      const subtitleTerms = paneNames.get(address);
+      return [{ ...rest, ...(subtitle && { subtitle }), ...(subtitleTerms && { subtitleTerms }) }];
     });
     return { label: `Tab ${index + 1} · ${tabLabel({ name, panes }, terminals)}`, items: rows };
   });

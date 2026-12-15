@@ -31,6 +31,8 @@ export interface PaneMenuProps {
   resize?: { disabled: boolean; onStart: () => void };
   /** Font size is adjustable only when the pane contains a terminal. */
   font?: PaneFontSize;
+  terminalId?: string;
+  rename?: { disabled: boolean; onStart: () => void } | undefined;
   /** Closable panes (terminal blocks) include "Close pane": removes from layout while keeping the terminal running (SIGO-197). */
   close?: { disabled: boolean; onClose: () => void };
   /** "End terminal": removes from layout and terminates the process (Herdr App's pane.close semantics). */
@@ -90,6 +92,7 @@ interface AnchorRect {
 /** The `...` menu button on the right side of the pane title bar. */
 export function PaneMenuButton(props: PaneMenuProps) {
   const portalContainer = usePortalContainer();
+  const afterClose = useRef<(() => void) | undefined>(undefined);
   const triggerId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const pointerOpenedRef = useRef(false);
@@ -182,11 +185,19 @@ export function PaneMenuButton(props: PaneMenuProps) {
               onCloseAutoFocus={(event) => {
                 event.preventDefault();
                 pendingKeyboardFocusRef.current = false;
-                restoreFocusIfDropped(triggerRef.current);
+                const followUp = afterClose.current;
+                afterClose.current = undefined;
                 setSession(null);
+                if (followUp) followUp();
+                else restoreFocusIfDropped(triggerRef.current);
               }}
             >
-              <PaneMenuItems {...props} />
+              <PaneMenuItems
+                {...props}
+                afterClose={(action) => {
+                  afterClose.current = action;
+                }}
+              />
             </DropdownMenuContent>
           </DropdownMenu>,
           portalContainer ?? document.body,
@@ -198,6 +209,7 @@ export function PaneMenuButton(props: PaneMenuProps) {
 /** Opens the same menu items on right-click anywhere inside the pane without mounting an idle Radix ContextMenu wrapper. */
 export function PaneContextMenu({ children, ...props }: PaneMenuProps & { children: ReactNode }) {
   const portalContainer = usePortalContainer();
+  const afterClose = useRef<(() => void) | undefined>(undefined);
   const [timers] = useState(() => new Set<ReturnType<typeof setTimeout>>());
   const [session, setSession] = useState<{
     readonly open: boolean;
@@ -296,11 +308,19 @@ export function PaneContextMenu({ children, ...props }: PaneMenuProps & { childr
               aria-label="Pane menu"
               onCloseAutoFocus={(event) => {
                 event.preventDefault();
-                restoreFocusIfDropped(session.previousFocus);
+                const followUp = afterClose.current;
+                afterClose.current = undefined;
                 setSession(null);
+                if (followUp) followUp();
+                else restoreFocusIfDropped(session.previousFocus);
               }}
             >
-              <PaneMenuItems {...props} />
+              <PaneMenuItems
+                {...props}
+                afterClose={(action) => {
+                  afterClose.current = action;
+                }}
+              />
             </DropdownMenuContent>
           </DropdownMenu>,
           portalContainer ?? document.body,

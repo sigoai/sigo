@@ -22,25 +22,27 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=menu / menuRemote / copied / renaming / typing / named | desktop | not-started | 0 |
-| state=menu / menuRemote / copied / renaming / typing / named | web | not-started | 0 |
+| state=renaming / typing / named | desktop | implemented | 0 |
+| state=menu / menuRemote / copied | desktop | partial | 0 |
+| state=renaming / typing / named | web | implemented | 0 |
+| state=menu / menuRemote / copied | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskPaneName` into `docs/design/export/DeskPaneName/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| state=menu | dark | `DeskPaneName/state-menu.dark.png` |
-| state=menu | light | `DeskPaneName/state-menu.light.png` |
-| state=menuRemote | dark | `DeskPaneName/state-menuRemote.dark.png` |
-| state=menuRemote | light | `DeskPaneName/state-menuRemote.light.png` |
-| state=copied | dark | `DeskPaneName/state-copied.dark.png` |
-| state=copied | light | `DeskPaneName/state-copied.light.png` |
 | state=renaming | dark | `DeskPaneName/state-renaming.dark.png` |
 | state=renaming | light | `DeskPaneName/state-renaming.light.png` |
 | state=typing | dark | `DeskPaneName/state-typing.dark.png` |
 | state=typing | light | `DeskPaneName/state-typing.light.png` |
 | state=named | dark | `DeskPaneName/state-named.dark.png` |
 | state=named | light | `DeskPaneName/state-named.light.png` |
+| state=menu | dark | `DeskPaneName/state-menu.dark.png` |
+| state=menu | light | `DeskPaneName/state-menu.light.png` |
+| state=menuRemote | dark | `DeskPaneName/state-menuRemote.dark.png` |
+| state=menuRemote | light | `DeskPaneName/state-menuRemote.light.png` |
+| state=copied | dark | `DeskPaneName/state-copied.dark.png` |
+| state=copied | light | `DeskPaneName/state-copied.light.png` |
 
 ## Shared components
 

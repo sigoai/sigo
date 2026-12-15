@@ -192,7 +192,7 @@ vi.mock("./ui/index.ts", () => ({
   SheetScrollView: "SheetScrollView",
   Spinner: "Spinner",
   TerminalKeyBar: "TerminalKeyBar",
-  useCopy: () => ({ copy: vi.fn(), isCopied: () => false }),
+  useCopy: () => ({ copy: vi.fn(), isCopied: () => false, error: null }),
   useSheet: () => {
     const request = useRef<((outcome: unknown) => void) | undefined>(undefined);
     return {
@@ -258,6 +258,7 @@ vi.mock("./environment/environment-projection.ts", () => ({
           refusal: undefined,
           phase: "ready",
           projection: {
+            machines: [],
             directory: {
               environmentId: "env-1",
               name: "",
@@ -421,7 +422,10 @@ describe("Terminal native pinned bar (SIGO-661)", () => {
     expect(menuRows(more)).toEqual([{ title: "Changes", checked: undefined }]);
     expect(more).toMatchObject({
       menu: {
-        items: [{ type: "action", title: "Changes" }],
+        items: [
+          { type: "action", title: "Changes" },
+          { type: "submenu", items: [{ title: "Copy terminal link" }] },
+        ],
       },
     });
     expect(terminalObserver(renderer)?.props.pageHeader).toMatchObject({
@@ -497,6 +501,13 @@ describe("Terminal native pinned bar (SIGO-661)", () => {
           { type: "submenu" },
           { title: "Changes", subtitle: "0 files" },
           { title: "Panes", subtitle: "1" },
+          {
+            type: "submenu",
+            items: [
+              { title: "Copy terminal ID", subtitle: "t-first" },
+              { title: "Copy terminal link" },
+            ],
+          },
         ],
       },
     });

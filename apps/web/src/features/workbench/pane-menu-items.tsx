@@ -2,6 +2,7 @@ import {
   Maximize2,
   Minimize2,
   Move,
+  Pencil,
   SquareSplitHorizontal,
   SquareSplitVertical,
   Type,
@@ -19,6 +20,7 @@ import {
   DropdownMenuSubTrigger,
 } from "../../ui/index.ts";
 import { TERMINAL_FONT_SIZE } from "../settings/appearance.ts";
+import { CopyTerminalIdMenuItem } from "./copy-terminal-id-menu-item.tsx";
 import type { PaneMenuProps } from "./pane-menu.tsx";
 import { useShortcutConfiguration } from "./shortcuts.ts";
 import { commandTitle } from "./workbench-commands.ts";
@@ -37,11 +39,15 @@ export function PaneMenuItems({
   split,
   resize,
   font,
+  terminalId,
+  rename,
+  afterClose,
   close,
   end,
   view,
-}: PaneMenuProps) {
+}: PaneMenuProps & { afterClose: (action: () => void) => void }) {
   const { labels } = useShortcutConfiguration();
+  const renameHint = labels("rename-pane")[0];
   const closeHint = labels("close-pane")[0];
   const zoomHint = labels("toggle-pane-zoom")[0];
   const splitRightHint = labels("split-right")[0];
@@ -142,6 +148,24 @@ export function PaneMenuItems({
             </DropdownMenuItem>
           </DropdownMenuSubContent>
         </DropdownMenuSub>
+      )}
+      {terminalId && (
+        <>
+          <DropdownMenuSeparator />
+          {rename && (
+            <DropdownMenuItem
+              disabled={rename.disabled}
+              onSelect={() => {
+                afterClose(rename.onStart);
+              }}
+            >
+              <Pencil aria-hidden="true" />
+              {commandTitle("rename-pane")}
+              {renameHint && <DropdownMenuShortcut>{renameHint}</DropdownMenuShortcut>}
+            </DropdownMenuItem>
+          )}
+          <CopyTerminalIdMenuItem terminalId={terminalId} />
+        </>
       )}
       {close && (
         <>

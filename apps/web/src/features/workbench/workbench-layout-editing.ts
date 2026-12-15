@@ -1,11 +1,12 @@
 // Layout edit submission for one core workbench: version-guarded mutation, direct-create error copy,
 // preview outcomes, retry handling, and the can-split flag. Public `submit` behavior is unchanged.
-import type { LayoutIntent } from "@sigo/layout/contract";
+import type { LayoutIntent, RenamePaneIntent } from "@sigo/layout/contract";
 import { HTTPError } from "ky";
 import { toast } from "sonner";
 
 import {
   directCreateErrorMessage,
+  LayoutIntentUnsupported,
   LayoutPreviewChanged,
   LayoutWriteOutcomeUnknown,
 } from "./layout-api.ts";
@@ -21,12 +22,36 @@ export type SubmitLayout = (
 
 export interface LayoutEditing {
   submit: SubmitLayout;
+  renamePane: (intent: RenamePaneIntent) => false | undefined;
   canSplit: boolean;
 }
 
 export function useLayoutEditing(scene: WorkbenchScene): LayoutEditing {
-  const { layout, edit, disabled, submittingRef, refreshTerminals, refreshLayout, focusedNode } =
-    scene;
+  const {
+    layout,
+    edit,
+    disabled,
+    submittingRef,
+    refreshTerminals,
+    refreshLayout,
+    focusedNode,
+    submitPaneRename,
+  } = scene;
+  function renamePane(intent: RenamePaneIntent) {
+    if (disabled) return false;
+    return submitPaneRename(intent, (failure) => {
+      if (failure.kind === "obsolete") {
+        toast.error("That pane is no longer available.");
+      } else if (failure.error instanceof LayoutWriteOutcomeUnknown) {
+        toast.error("Could not confirm whether the pane name was saved. Check the current title.");
+        refreshLayout();
+      } else if (failure.error instanceof LayoutIntentUnsupported) {
+        toast.error("The Sigo version on this computer does not support renaming panes.");
+      } else {
+        toast.error("Could not save the pane name. Please try again.");
+      }
+    });
+  }
   function submit(
     intent: LayoutIntent,
     onApplied?: (created?: { tabId?: string; paneId?: string; focusedPaneId?: string }) => void,
@@ -101,5 +126,5 @@ export function useLayoutEditing(scene: WorkbenchScene): LayoutEditing {
     );
   }
   const canSplit = !disabled && focusedNode?.type === "block";
-  return { submit, canSplit };
+  return { submit, renamePane, canSplit };
 }

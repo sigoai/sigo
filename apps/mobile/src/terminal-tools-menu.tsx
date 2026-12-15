@@ -10,6 +10,7 @@ import {
 } from "./terminal-tools.ts";
 import {
   ChoiceSheet,
+  type ChoiceOption,
   GlassIconButton,
   Segmented,
   Sheet,
@@ -39,6 +40,7 @@ interface TerminalToolsMenuProps {
   readonly address: string;
   readonly coreId: string;
   readonly href: string;
+  readonly terminalId: string | undefined;
   readonly folder: string | undefined;
   readonly computer: string | undefined;
   readonly viewSwitch?: TerminalViewSwitch | undefined;
@@ -52,6 +54,7 @@ export function useTerminalTools({
   address,
   coreId,
   href,
+  terminalId,
   folder,
   computer,
   viewSwitch,
@@ -62,70 +65,102 @@ export function useTerminalTools({
   const testID = "terminal-more";
   const sheet = useSheet<MenuChoice>();
   const { copy, isCopied, error } = useCopy();
-  const copied = isCopied(href);
-  const copyFailed = error === href;
+  const copyTarget = (value: string | null) =>
+    value === href ? "link" : terminalId !== undefined && value === terminalId ? "ID" : undefined;
+  const failedTarget = copyTarget(error);
+  const copiedTarget = copyTarget(
+    isCopied(href) ? href : terminalId && isCopied(terminalId) ? terminalId : null,
+  );
+  const copyError = failedTarget && `Could not copy terminal ${failedTarget}`;
+  const announcement = copyError ?? (copiedTarget && `Terminal ${copiedTarget} copied`);
   const iosDestinations = Platform.OS === "ios" ? destinations : undefined;
   const tools = terminalToolOptions({
     canRead: onReadScreen !== undefined,
     canToggleHistory: history !== undefined,
     historyOn: history?.on === true,
+    terminalId,
   });
   const info = terminalToolInfo({ address, coreId, folder, computer });
-  const footer = iosDestinations
-    ? undefined
-    : copyFailed
-      ? `${info}\nCould not copy terminal link. Please try again.`
-      : info;
+  const copyFailure = copyError && `${copyError}. Please try again.`;
+  const footer = iosDestinations ? copyFailure : copyFailure ? `${info}\n${copyFailure}` : info;
   const fileCount = iosDestinations?.changes.count;
   const changesCount =
     fileCount === undefined ? undefined : `${fileCount} ${fileCount === 1 ? "file" : "files"}`;
-  const rows: { value: MenuChoice; action: PageHeaderMenuAction }[] = iosDestinations
+  const destinationsRows: ChoiceOption<MenuChoice>[] = iosDestinations
     ? [
         {
           value: "changes",
-          action: {
-            title: "Changes",
-            icon: "git-compare-outline",
-            onPress: iosDestinations.changes.open,
-            ...(changesCount !== undefined && { subtitle: changesCount }),
-          },
+          label: "Changes",
+          icon: "git-compare-outline",
+          ...(changesCount !== undefined && { description: changesCount }),
         },
-        ...(iosDestinations.panes === undefined
-          ? []
-          : [
+        ...(iosDestinations.panes
+          ? [
               {
                 value: "panes" as const,
-                action: {
-                  title: "Panes",
-                  icon: "grid-outline" as const,
-                  subtitle: String(iosDestinations.panes.count),
-                  onPress: iosDestinations.panes.open,
-                },
+                label: "Panes",
+                icon: "grid-outline" as const,
+                description: String(iosDestinations.panes.count),
               },
-            ]),
+            ]
+          : []),
       ]
-    : tools.map(({ value, label }) => ({
-        value,
-        action: { title: label, onPress: () => runTool(value) },
-      }));
+    : [];
+  const copyRows = tools.filter(({ value }) => value === "copy-id" || value === "copy");
+  const primaryRows = iosDestinations
+    ? destinationsRows
+    : tools.filter(({ value }) => value === "read" || value === "history");
+  const options = [
+    ...primaryRows,
+    ...copyRows.map((row, index) =>
+      index === 0 && primaryRows.length > 0 ? { ...row, separatorBefore: true } : row,
+    ),
+  ];
+
+  function menuAction(row: ChoiceOption<MenuChoice>): PageHeaderMenuAction {
+    const subtitle = row.detail ?? row.description;
+    return {
+      title: row.label,
+      onPress: () => run(row.value),
+      ...(row.icon !== undefined && { icon: row.icon }),
+      ...(subtitle !== undefined && { subtitle }),
+    };
+  }
 
   useEffect(() => {
-    if (copyFailed) AccessibilityInfo.announceForAccessibility("Could not copy terminal link");
-    else if (copied) AccessibilityInfo.announceForAccessibility("Terminal link copied");
-  }, [copied, copyFailed]);
+    if (announcement) AccessibilityInfo.announceForAccessibility(announcement);
+  }, [announcement]);
 
-  function runTool(action: TerminalToolKey) {
-    if (action === "read") onReadScreen?.();
-    else if (action === "history") history?.toggle();
-    else copy(href);
+  function run(action: MenuChoice) {
+    switch (action) {
+      case "terminal":
+      case "chat":
+        viewSwitch?.onSelect(action);
+        break;
+      case "changes":
+        iosDestinations?.changes.open();
+        break;
+      case "panes":
+        iosDestinations?.panes?.open();
+        break;
+      case "read":
+        onReadScreen?.();
+        break;
+      case "history":
+        history?.toggle();
+        break;
+      case "copy-id":
+        if (terminalId !== undefined) copy(terminalId);
+        break;
+      case "copy":
+        copy(href);
+        break;
+    }
   }
 
   async function present() {
     const outcome = await sheet.present();
-    if (outcome.status !== "confirmed") return;
-    const action = outcome.value;
-    if (action === "terminal" || action === "chat") viewSwitch?.onSelect(action);
-    else rows.find((row) => row.value === action)?.action.onPress();
+    if (outcome.status === "confirmed") run(outcome.value);
   }
 
   const open = () => void present();
@@ -140,7 +175,8 @@ export function useTerminalTools({
       ? {
           ...more,
           kind: "menu",
-          actions: rows.map(({ action }) => action),
+          actions: primaryRows.map(menuAction),
+          trailingActions: copyRows.map(menuAction),
           ...(viewSwitch && {
             leadingSelection: VIEW_OPTIONS.map(({ value, label, icon }) => ({
               title: label,
@@ -164,20 +200,16 @@ export function useTerminalTools({
     testID,
     open,
     barItem,
-    feedback: copyFailed ? (
-      <Tag tone="destructive">Copy failed</Tag>
-    ) : copied ? (
-      <Tag tone="success">Copied</Tag>
+    feedback: copyError ? (
+      <Tag tone="destructive">{copyError}</Tag>
+    ) : announcement ? (
+      <Tag tone="success">{announcement}</Tag>
     ) : null,
     sheet: (
       <Sheet controller={sheet} testID={`${testID}-sheet`}>
         <ChoiceSheet<MenuChoice>
           title="Terminal"
-          options={rows.map(({ value, action }) =>
-            action.subtitle === undefined
-              ? { value, label: action.title }
-              : { value, label: action.title, description: action.subtitle },
-          )}
+          options={options}
           onSelect={sheet.confirm}
           testID={testID}
           footer={footer}

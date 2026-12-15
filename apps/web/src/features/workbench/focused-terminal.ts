@@ -8,6 +8,7 @@ export interface FocusedTerminal {
   address: string;
   cwd: string | null;
   title?: string | undefined;
+  terminalId?: string | undefined;
   paneId?: string | undefined;
 }
 

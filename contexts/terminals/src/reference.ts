@@ -16,3 +16,8 @@ export type TerminalReference = z.infer<typeof terminalReferenceSchema>;
 export function sameTerminalReference(a: TerminalReference, b: TerminalReference): boolean {
   return a.environmentId === b.environmentId && a.coreId === b.coreId && a.address === b.address;
 }
+
+/** Address usable by the local herdr-core CLI, including a Machine target prefix when needed. */
+export function formatTerminalId(address: string, machineName?: string): string {
+  return machineName && !address.includes("/") ? `${machineName}/${address}` : address;
+}

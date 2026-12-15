@@ -1,5 +1,5 @@
 import { CircleX } from "lucide-react";
-import { createContext, use, useLayoutEffect } from "react";
+import { createContext, use, useLayoutEffect, useRef } from "react";
 import type * as React from "react";
 
 import { AgentMark } from "./agent-mark.tsx";
@@ -22,6 +22,8 @@ interface PaneCardChrome {
   /** True when this card is the sole visible pane on the tab stage (decision 0138). */
   readonly solo?: boolean | undefined;
   readonly title: string;
+  readonly titleEditorWidth?: number;
+  readonly titleGroupWidth?: number;
   readonly subtitle: string | undefined;
   readonly agent: string | null | undefined;
   readonly status: PaneCardStatus;
@@ -133,6 +135,8 @@ interface PaneCardProps extends Omit<React.ComponentProps<"section">, "title"> {
   /** Single visible pane in the tab (single-pane tab or zoomed pane, decision 0138): uses `surface-pane-solo` (`#15151A` dark, `#FFFFFF` light) while keeping semantic `focused` state. */
   solo?: boolean | undefined;
   title: string;
+  /** Inline title editor. It keeps the title position while the subtitle yields. */
+  titleEditor?: React.ReactNode;
   /** Agent running in this pane, as its display label (`claude`, `codex`, ...). Omitted or null: plain terminal, shown with the shell mark. */
   agent?: string | null | undefined;
   /** Subtitle `agent · worktree · branch`, `<Device> just typed`, or computer name when offline. Omitted when empty. */
@@ -167,6 +171,8 @@ interface PaneCardProps extends Omit<React.ComponentProps<"section">, "title"> {
   dragging?: boolean | undefined;
   /** Pointer-down handler on the title bar header for drag-to-rearrange. */
   onHeaderPointerDown?: React.PointerEventHandler<HTMLElement> | undefined;
+  /** Double-click on the title text opens the terminal pane name editor. */
+  onTitleDoubleClick?: (() => void) | undefined;
 }
 
 /**
@@ -186,6 +192,7 @@ function PaneCard({
   focused,
   solo = false,
   title,
+  titleEditor,
   agent,
   meta,
   metaText,
@@ -203,6 +210,7 @@ function PaneCard({
   draggable = false,
   dragging = false,
   onHeaderPointerDown,
+  onTitleDoubleClick,
   className,
   children,
   ...props
@@ -222,25 +230,48 @@ function PaneCard({
   const hasMenu = menu !== undefined && menu !== null && menu !== false;
   const cols = grid?.cols;
   const rows = grid?.rows;
+  const editorSlot = useRef<HTMLSpanElement>(null);
+  const titleGroup = useRef<HTMLSpanElement>(null);
+  const editing = titleEditor !== undefined;
+  const canEditTitle = onTitleDoubleClick !== undefined || editing;
   useLayoutEffect(() => {
-    publish?.({
-      focused,
-      ...(solo && { solo: true }),
-      title,
-      subtitle,
-      agent,
-      status,
-      offline,
-      caption,
-      menu: hasMenu,
-      grid: cols !== undefined && rows !== undefined ? { cols, rows } : undefined,
-      views,
-    });
+    if (!publish) return;
+    const slot = editorSlot.current?.firstElementChild;
+    const group = canEditTitle ? titleGroup.current : null;
+    function update() {
+      publish?.({
+        focused,
+        ...(solo && { solo: true }),
+        title,
+        ...(slot &&
+          group && {
+            titleEditorWidth:
+              slot.getBoundingClientRect().right - group.getBoundingClientRect().left,
+          }),
+        ...(group && { titleGroupWidth: group.getBoundingClientRect().width }),
+        subtitle,
+        agent,
+        status,
+        offline,
+        caption,
+        menu: hasMenu,
+        grid: cols !== undefined && rows !== undefined ? { cols, rows } : undefined,
+        views,
+      });
+    }
+    update();
+    if (!group) return;
+    const observer = new ResizeObserver(update);
+    observer.observe(group);
+    if (slot) observer.observe(slot);
+    return () => observer.disconnect();
   }, [
     publish,
     focused,
     solo,
     title,
+    editing,
+    canEditTitle,
     subtitle,
     agent,
     status,
@@ -252,6 +283,15 @@ function PaneCard({
     views,
   ]);
   useLayoutEffect(() => (publish ? () => publish(undefined) : undefined), [publish]);
+  const subtitleInk = meta && (
+    <span
+      data-slot="pane-subtitle"
+      data-chrome-paint=""
+      className="min-w-0 truncate text-fg-subtle"
+    >
+      {meta}
+    </span>
+  );
   return (
     <PaneCardFrame
       {...props}
@@ -266,33 +306,54 @@ function PaneCard({
       <PaneCardHeader draggable={draggable} onPointerDown={onHeaderPointerDown}>
         <span className="flex min-w-0 flex-1 items-center gap-2">
           <AgentMark agent={agent} data-chrome-paint="" />
-          <button
-            type="button"
-            data-slot="pane-title-trigger"
-            aria-pressed={focused}
-            className="flex min-w-0 cursor-default items-baseline gap-2 border-0 bg-transparent p-0 text-left focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
+          <span
+            ref={titleGroup}
+            className={cn(
+              "relative min-w-0",
+              !canEditTitle && "flex",
+              canEditTitle && "pane-name-title-group grid grid-cols-[minmax(0,1fr)] items-center",
+            )}
           >
-            <span
-              data-slot="pane-title"
-              data-chrome-paint=""
+            <button
+              type="button"
+              data-slot="pane-title-trigger"
+              aria-pressed={focused}
+              inert={editing}
+              onDoubleClick={(event) => {
+                if (
+                  event.target instanceof Element &&
+                  event.target.matches('[data-slot="pane-title"]')
+                ) {
+                  onTitleDoubleClick?.();
+                }
+              }}
               className={cn(
-                "max-w-full flex-none truncate font-semibold",
-                muted ? "text-fg-muted" : "text-fg",
+                "flex min-w-0 cursor-default items-baseline gap-2 border-0 bg-transparent p-0 text-left focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none",
+                canEditTitle && "col-start-1 row-start-1",
+                editing && "invisible",
               )}
             >
-              {title}
-            </span>
-            {meta && (
-              // Subtitle yields first: narrow cards truncate subtitle before title.
               <span
-                data-slot="pane-subtitle"
+                data-slot={editing ? undefined : "pane-title"}
                 data-chrome-paint=""
-                className="min-w-0 truncate text-fg-subtle"
+                className={cn(
+                  "max-w-full flex-none truncate font-semibold",
+                  muted ? "text-fg-muted" : "text-fg",
+                )}
               >
-                {meta}
+                {title}
+              </span>
+              {subtitleInk}
+            </button>
+            {editing && (
+              <span className="absolute inset-0 flex min-w-0 items-center gap-2">
+                <span ref={editorSlot} className="contents">
+                  {titleEditor}
+                </span>
+                {subtitleInk}
               </span>
             )}
-          </button>
+          </span>
           <PaneStatusIcon status={status} offline={offline} pingKey={pingKey} />
         </span>
         {(showViewSwitch || actions || menu) && (

@@ -54,6 +54,8 @@ export interface PageHeaderMenu extends PageHeaderItemBase {
   readonly actions: readonly PageHeaderMenuAction[];
   /** An inline, single-selection group before the command rows. */
   readonly leadingSelection?: readonly PageHeaderMenuAction[];
+  /** An inline group below the main command rows. */
+  readonly trailingActions?: readonly PageHeaderMenuAction[];
   /** Informational row below the commands. */
   readonly footer?: { readonly title: string; readonly subtitle?: string };
 }

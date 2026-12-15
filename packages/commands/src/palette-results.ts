@@ -3,7 +3,7 @@
 // knowledge of Spaces, terminals, Bots, Tasks, or Commands.
 
 import { itemRefKey, type ItemKind } from "./item-ref.ts";
-import type { ItemMatch } from "./matching.ts";
+import { matchText, prepareQuery, type ItemMatch } from "./matching.ts";
 import { itemOwner, type IsOwnerAuthorized } from "./owner.ts";
 import type { PaletteItem } from "./palette-item.ts";
 import type { PaletteMemory } from "./palette-memory.ts";
@@ -53,6 +53,7 @@ export interface PaletteResult {
   readonly match: ItemMatch;
   /** UTF-16 indices of matched title characters; empty when the item matched a search term only. */
   readonly highlight: readonly number[];
+  readonly subtitleMatch?: { readonly text: string; readonly positions: readonly number[] };
   /** The destination shown now (the current Space in the Spaces Scope); its row says `Current`. */
   readonly current?: true;
 }
@@ -80,7 +81,9 @@ export function rankPaletteItems(
   const rankable = items.map((item): RankablePaletteItem => ({
     id: itemRefKey(item.ref),
     title: item.title,
-    searchTerms: item.searchTerms,
+    searchTerms: item.subtitleTerms?.length
+      ? [...item.subtitleTerms, ...item.searchTerms]
+      : item.searchTerms,
     ...(item.fallbackMatch && { fallbackMatch: item.fallbackMatch }),
     owner: itemOwner(item.ref),
     status: item.accessories?.agentState,
@@ -102,17 +105,29 @@ export function rankPaletteItems(
           : 0,
     }),
   });
+  const query = prepareQuery(options.query);
   const perKind = new Map<PaletteItem["ref"]["kind"], number>();
-  const kept = ranked.filter(({ item }) => {
-    const count = perKind.get(item.item.ref.kind) ?? 0;
-    perKind.set(item.item.ref.kind, count + 1);
-    return count < PALETTE_ROWS_PER_KIND;
-  });
-  return kept.map(({ item, match }) => ({
-    id: item.id,
-    item: item.item,
-    kind: itemKindLabel(item.item.ref.kind),
-    match,
-    highlight: match.field === "title" ? match.positions : [],
-  }));
+  const results: PaletteResult[] = [];
+  for (const { item, match } of ranked) {
+    const source = item.item;
+    const kind = source.ref.kind;
+    const count = perKind.get(kind) ?? 0;
+    if (count >= PALETTE_ROWS_PER_KIND) continue;
+    perKind.set(kind, count + 1);
+    const subtitleTerm =
+      match.field === "title"
+        ? match.tier === "exact"
+          ? source.subtitleTerms?.find((term) => matchText(query, term)?.tier === "exact")
+          : undefined
+        : source.subtitleTerms?.[match.field.term];
+    results.push({
+      id: item.id,
+      item: source,
+      kind: itemKindLabel(kind),
+      match,
+      highlight: match.field === "title" ? match.positions : [],
+      ...(subtitleTerm && { subtitleMatch: { text: subtitleTerm, positions: match.positions } }),
+    });
+  }
+  return results;
 }

@@ -38,6 +38,8 @@ export const DESKTOP_DEFAULTS = {
   "close-pane": ["pane", "Meta+w", "Ctrl+Shift+w", "Ctrl+Shift+w"],
   "close-tab": ["tab", "", "", ""],
   "end-terminal": ["pane", "", "", ""],
+  "rename-pane": ["pane", "", "", ""],
+  "copy-terminal-id": ["pane", "Meta+.", "Ctrl+Shift+.", "Ctrl+Shift+."],
   "previous-tab": [
     "space",
     "Meta+Shift+[,Ctrl+Shift+Tab",

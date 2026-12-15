@@ -37,7 +37,7 @@ import {
   type TerminalDestinations,
   type TerminalViewSwitch,
 } from "./terminal-tools-menu.tsx";
-import type { TerminalView } from "./terminal-tools.ts";
+import { terminalToolId, type TerminalView } from "./terminal-tools.ts";
 import { Button, Callout, FormScrollView } from "./ui/index.ts";
 
 export function TerminalScreen({
@@ -224,6 +224,7 @@ export function TerminalScreen({
     view === "chat" ? (
       <TerminalChatPage
         href={link.href}
+        terminalId={terminalToolId(link.reference, projection.state?.projection)}
         place={shownPlace}
         selectView={selectView}
         environment={environment}
@@ -307,6 +308,7 @@ export function TerminalScreen({
 
 function TerminalChatPage({
   href,
+  terminalId,
   place,
   pageHeader,
   selectView,
@@ -314,6 +316,7 @@ function TerminalChatPage({
   ...chat
 }: Omit<ComponentProps<typeof TerminalChat>, "pageHeader" | "onTerminal"> & {
   readonly href: string;
+  readonly terminalId: string | undefined;
   readonly place: TerminalPlace | undefined;
   readonly pageHeader: PageHeader;
   readonly selectView: TerminalViewSwitch["onSelect"];
@@ -323,6 +326,7 @@ function TerminalChatPage({
     address: chat.reference.address,
     coreId: chat.reference.coreId,
     href,
+    terminalId,
     folder: place?.folder,
     computer: place?.computer,
     viewSwitch: { current: "chat", onSelect: selectView },
