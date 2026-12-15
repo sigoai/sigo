@@ -6,6 +6,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { layoutRpc } from "./core-fixture.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
+import { decodePng } from "./png-pixels.ts";
 import { webKeyboardExpectationsFor } from "./web-keyboard-expectations.ts";
 
 // G3 (SIGO-104): Pane header chrome (status icon, title, agent name, cols x rows, control capsule) and waiting-for-reply bar.
@@ -19,7 +20,7 @@ import sys
 def report(fields): print('\x1b]7501;' + fields + '\x1b\\', end='', flush=True)
 for line in sys.stdin:
     command = line.strip()
-    if command == 'a': report('state=blocked:app=claude:kind=question')
+    if command == 'a': report('state=blocked:app=codex:kind=question')
     elif command == 'b': report('state=blocked:kind=question')
     elif command == 'w': report('state=working')
     elif command == 'q': sys.exit(0)
@@ -123,13 +124,30 @@ async function checkPanes(page: Page, core: Core, terminals: { ask: string; plai
   await expect(ask).toBeVisible({ timeout: 20_000 });
   await expect(plain).toBeVisible();
 
-  // Status icon and agent name: show "claude" when reported, omit subtitle when unreported.
+  // Status icon and agent name: show "codex" when reported, omit subtitle when unreported.
   await expect(ask.locator('[data-slot="status-dot"]')).toHaveAttribute("data-tone", "attention", {
     timeout: 15_000,
   });
   await expect(plain.locator('[data-slot="status-dot"]')).toHaveAttribute("data-tone", "attention");
-  await expect(ask.locator('[data-slot="pane-subtitle"]')).toHaveText("claude");
+  await expect(ask.locator('[data-slot="pane-subtitle"]')).toHaveText("codex");
   await expect(plain.locator('[data-slot="pane-subtitle"]')).toHaveCount(0);
+
+  // The DOM icon is transparent after handoff. Sample the lower half of its box to catch a truncated canvas icon.
+  await expect(page.locator("[data-canvas-chrome]")).toBeVisible();
+  const codexMark = ask.getByRole("img", { name: "Codex", exact: true });
+  await expect(codexMark).toHaveCSS("opacity", "0");
+  await expect
+    .poll(
+      async () => {
+        const { at, width, height } = decodePng(await codexMark.screenshot({ scale: "css" }));
+        const y = Math.floor(height * 0.75);
+        return Array.from({ length: width }, (_, x) => at(x, y)).some(
+          ([r, g, b]) => b > r + 40 && b > g + 40,
+        );
+      },
+      { message: "The canvas paints the lower part of the Codex mark" },
+    )
+    .toBe(true);
 
   // Cols x rows match core; no Take control button, Observing/read-only badge, or "This computer" label.
   for (const [frame, address] of [
