@@ -19,6 +19,7 @@ import {
   DropdownMenuSubTrigger,
 } from "../../ui/index.ts";
 import { TERMINAL_FONT_SIZE } from "../settings/appearance.ts";
+import { CopyTerminalIdMenuItem } from "./copy-terminal-id-menu-item.tsx";
 import type { PaneMenuProps } from "./pane-menu.tsx";
 import { useShortcutConfiguration } from "./shortcuts.ts";
 import { commandTitle } from "./workbench-commands.ts";
@@ -37,6 +38,7 @@ export function PaneMenuItems({
   split,
   resize,
   font,
+  terminalId,
   close,
   end,
   view,
@@ -142,6 +144,12 @@ export function PaneMenuItems({
             </DropdownMenuItem>
           </DropdownMenuSubContent>
         </DropdownMenuSub>
+      )}
+      {terminalId && (
+        <>
+          <DropdownMenuSeparator />
+          <CopyTerminalIdMenuItem terminalId={terminalId} />
+        </>
       )}
       {close && (
         <>

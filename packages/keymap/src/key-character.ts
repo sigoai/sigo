@@ -1,9 +1,25 @@
+import type { ShortcutPress } from "./binding-trigger.ts";
 import type { TerminalFocusKey } from "./terminal-focus.ts";
 
 /** Fold only uppercase Latin; named keys and other characters must not masquerade as shortcut letters. */
 export function desktopLayoutCharacter(key: string): string | undefined {
   if (/^[A-Z]$/.test(key)) return key.toLowerCase();
   return Array.from(key).length === 1 ? key : undefined;
+}
+
+/** US keyboards deliver ">" on Shift+Period. Some other layouts deliver "." with Shift. */
+export function periodShortcutCharacter(
+  press: Pick<ShortcutPress, "key" | "code" | "shiftKey">,
+  mapped?: string,
+): "." | undefined {
+  if (press.key === ".") return ".";
+  if (
+    press.shiftKey &&
+    press.code === "Period" &&
+    press.key === ">" &&
+    (mapped === undefined || mapped === ".")
+  )
+    return ".";
 }
 
 /** macOS default tab-switching Shift characters must be confirmed jointly by the base key and delivered character. */

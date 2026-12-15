@@ -1,6 +1,6 @@
 import { chatAgentName } from "@sigo/conversations/headless";
 import { chatFileSearch, chatImageRead } from "@sigo/files/client";
-import type { ControlHolder } from "@sigo/terminals/contract";
+import { formatTerminalId, type ControlHolder } from "@sigo/terminals/contract";
 import { useMutation } from "@tanstack/react-query";
 import { memo, type ReactNode } from "react";
 
@@ -184,6 +184,7 @@ export const WorkbenchPane = memo(function WorkbenchPane({
     split: { disabled: closeDisabled, onSplit },
     ...(resize && { resize }),
     ...(live && { font }),
+    ...(address && { terminalId: formatTerminalId(address, machine?.name) }),
     ...(node.type === "block" && {
       close: { disabled: closeDisabled, onClose },
       end: { disabled: closeDisabled || !address, onEnd },

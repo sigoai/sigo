@@ -46,6 +46,7 @@ export function isTerminalViewportCommand(id: ShortcutId) {
     isTerminalViewShortcut(id) ||
     id === "terminal-search" ||
     id === "redraw-terminal" ||
+    id === "copy-terminal-id" ||
     id === "copy" ||
     id === "paste"
   );
@@ -103,6 +104,7 @@ export function matchWebWorkbenchAction(
     shortcutPress(event),
     (id) =>
       (id === "toggle-scratch" ||
+        id === "copy-terminal-id" ||
         // Root search (ADR-0065) works from anywhere outside editors and dialogs, Workspaces included.
         id === "command-palette" ||
         (inScratch && id === "toggle-pane-zoom") ||

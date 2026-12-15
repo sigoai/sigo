@@ -1,6 +1,7 @@
 // Focused-pane publication for one core workbench: resolve the focused terminal projection, then
 // publish the focused terminal and focused root before paint so Inbox, Space, Files, and Scratch
 // update on the same frame.
+import { formatTerminalId } from "@sigo/terminals/contract";
 import { useLayoutEffect } from "react";
 
 import {
@@ -57,6 +58,7 @@ export function useWorkbenchFocus(scene: WorkbenchScene) {
     focusedEntry?.title ||
     focusAddress ||
     "Pane";
+  const machineName = core.machine?.name;
   const focusPaneId = focusedNode?.type === "block" ? focusedNode.id : undefined;
   useLayoutEffect(() => {
     if (!focusAddress || windowRole === "hidden") return;
@@ -64,6 +66,7 @@ export function useWorkbenchFocus(scene: WorkbenchScene) {
       environmentId,
       coreId: core.coreId,
       address: focusAddress,
+      terminalId: formatTerminalId(focusAddress, machineName),
       cwd: focusCwd,
       title: focusTitle,
       paneId: focusPaneId,
@@ -76,6 +79,7 @@ export function useWorkbenchFocus(scene: WorkbenchScene) {
     environmentId,
     core.coreId,
     focusAddress,
+    machineName,
     focusCwd,
     focusTitle,
     focusPaneId,
