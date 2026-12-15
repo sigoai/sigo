@@ -162,9 +162,7 @@ export function describeLayoutPane(
     const entry = lookup.entryOf(environmentId, coreId, address);
     const live = terminal ? terminal.state === "live" : entry !== undefined;
     const title =
-      terminal !== undefined
-        ? terminalLabel(terminal)
-        : (entry?.title ?? node.title?.trim() ?? address);
+      node.title?.trim() || (terminal ? terminalLabel(terminal) : (entry?.title ?? address));
     const livePreview = previews[terminalPreviewKey(coreId, address)];
     const preview = livePreview?.trim() ? livePreview : paneFallbackPreview(entry, live);
     return {

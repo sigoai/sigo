@@ -217,6 +217,45 @@ describe("SpaceDetail (IOSSpaceDetail)", () => {
     act(() => renderer.unmount());
   });
 
+  it("shows the pane name to sighted users and screen readers while keeping terminal status", () => {
+    const namedLayout = structuredClone(layout);
+    const root = namedLayout.value!.spaces[0]!.tabs[0]!.root;
+    const paneName = "构建与交付检查 🛠️🚀".repeat(4);
+    root.children![0]!.title = paneName;
+    const renderer = createRoot({ textComponentTypes: ["Text"] });
+
+    act(() =>
+      renderer.render(
+        <SpaceDetail
+          space={space}
+          computerName="MacBook Pro"
+          directory={directory}
+          layout={namedLayout}
+          inboxes={inboxes}
+          loading={false}
+          failed={false}
+          active
+          onRetry={() => undefined}
+          onOpenTerminal={() => undefined}
+        />,
+      ),
+    );
+
+    const pane = renderer.container.queryAll(
+      (element) => element.props.testID === "space-pane-t1",
+    )[0]!;
+    expect(pane.props.accessibilityLabel).toBe(`${paneName}, waiting for reply`);
+    expect(
+      pane.queryAll((element) => element.type === "Text" && element.props.children === paneName)[0]
+        ?.props.numberOfLines,
+    ).toBe(1);
+    expect(pane.queryAll((element) => element.type === "StatusDot")[0]?.props.status).toBe(
+      "attention",
+    );
+
+    act(() => renderer.unmount());
+  });
+
   it("opens a live pane with cwd folder and computer name", () => {
     const onOpenTerminal = vi.fn();
     const renderer = createRoot({ textComponentTypes: ["Text"] });
