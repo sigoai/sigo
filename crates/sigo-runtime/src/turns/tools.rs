@@ -3,6 +3,7 @@
 
 use std::fs;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
@@ -15,6 +16,7 @@ use super::taint::ToolEffect;
 use crate::files::BotFileStore;
 use crate::presets::count_memory_notes;
 use crate::store::BotStore;
+use crate::tasks::TaskCoordinator;
 
 /// Environment variable pointing to a local temporary directory used exclusively by
 /// crash-injection integration tests to synchronize real `SIGKILL` delivery at exact durable
@@ -82,6 +84,23 @@ pub fn builtin_tool_specs() -> Vec<BrainToolSpec> {
                 "required": ["url"]
             }),
         },
+        BrainToolSpec {
+            name: "bot_create_task".to_owned(),
+            description: "Create a numbered Bot task (#N) with acceptance criteria and start a coding session for it.".to_owned(),
+            parameters: serde_json::json!({
+                "type": "object",
+                "properties": {
+                    "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+                    "acceptanceCriteria": {
+                        "type": "array",
+                        "items": { "type": "string", "minLength": 1, "maxLength": 400 },
+                        "maxItems": 20
+                    },
+                    "command": { "type": "string", "minLength": 1, "maxLength": 1000 }
+                },
+                "required": ["title"]
+            }),
+        },
     ]
 }
 
@@ -89,7 +108,7 @@ pub fn builtin_tool_specs() -> Vec<BrainToolSpec> {
 pub fn tool_effect_for_name(name: &str) -> Option<ToolEffect> {
     match name {
         "bot_read_materials" => Some(ToolEffect::Read),
-        "bot_update_memory" => Some(ToolEffect::OwnWrite),
+        "bot_update_memory" | "bot_create_task" => Some(ToolEffect::OwnWrite),
         "bot_external_send" => Some(ToolEffect::ExternalSend),
         _ => None,
     }
@@ -109,6 +128,7 @@ pub struct ExecutedToolOutcome {
 pub async fn execute_builtin_tool(
     store: &BotStore,
     files: &BotFileStore,
+    tasks: Option<&Arc<TaskCoordinator>>,
     bot_id: &str,
     call_id: &str,
     tool_name: &str,
@@ -315,6 +335,86 @@ pub async fn execute_builtin_tool(
                 Err(err) => ExecutedToolOutcome {
                     result: ToolExecutionResult {
                         text: format!("External send request failed: {err}"),
+                        is_error: true,
+                        details: None,
+                    },
+                    memory_receipt: None,
+                    documents_updated: false,
+                    tainted_output: false,
+                },
+            }
+        }
+        "bot_create_task" => {
+            let Some(coordinator) = tasks else {
+                return ExecutedToolOutcome {
+                    result: ToolExecutionResult {
+                        text: "Task creation is not configured on this environment.".to_owned(),
+                        is_error: true,
+                        details: None,
+                    },
+                    memory_receipt: None,
+                    documents_updated: false,
+                    tainted_output: false,
+                };
+            };
+            let title = args
+                .get("title")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .unwrap_or("");
+            if title.is_empty() || title.chars().count() > 200 {
+                return ExecutedToolOutcome {
+                    result: ToolExecutionResult {
+                        text: "bot_create_task requires a non-empty title (max 200 chars)."
+                            .to_owned(),
+                        is_error: true,
+                        details: None,
+                    },
+                    memory_receipt: None,
+                    documents_updated: false,
+                    tainted_output: false,
+                };
+            }
+            let criteria: Vec<String> = args
+                .get("acceptanceCriteria")
+                .and_then(Value::as_array)
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .take(20)
+                        .map(ToOwned::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default();
+            let command = args
+                .get("command")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned);
+            match coordinator
+                .create_task_from_tool(bot_id, title, criteria, command)
+                .await
+            {
+                Ok(task) => ExecutedToolOutcome {
+                    result: ToolExecutionResult {
+                        text: format!("Created task #{}: {}", task.number, task.title),
+                        is_error: false,
+                        details: Some(serde_json::json!({
+                            "taskId": task.id,
+                            "taskNumber": task.number,
+                            "status": task.status,
+                        })),
+                    },
+                    memory_receipt: None,
+                    documents_updated: false,
+                    tainted_output: false,
+                },
+                Err(err) => ExecutedToolOutcome {
+                    result: ToolExecutionResult {
+                        text: format!("Could not create task for Bot \"{bot_id}\": {err}"),
                         is_error: true,
                         details: None,
                     },

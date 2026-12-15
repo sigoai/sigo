@@ -183,6 +183,83 @@ CREATE TABLE IF NOT EXISTS bot_cli_cursors (
 );
 ";
 
+const MIG_V3_SQL: &str = "
+CREATE TABLE IF NOT EXISTS bot_tasks (
+    id TEXT PRIMARY KEY,
+    bot_id TEXT NOT NULL,
+    number INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    source TEXT NOT NULL,
+    acceptance_criteria_json TEXT NOT NULL DEFAULT '[]',
+    status TEXT NOT NULL,
+    waiting_reason TEXT,
+    attempt_count INTEGER NOT NULL DEFAULT 0,
+    retry_count INTEGER NOT NULL DEFAULT 0,
+    max_retries INTEGER NOT NULL DEFAULT 2,
+    active_core_id TEXT,
+    active_terminal_address TEXT,
+    active_space_id TEXT,
+    pr_url TEXT,
+    pr_label TEXT,
+    read INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    completed_at INTEGER,
+    UNIQUE (bot_id, number),
+    FOREIGN KEY (bot_id) REFERENCES bot_bots(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS bot_tasks_bot_status_idx
+    ON bot_tasks (bot_id, status, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS bot_runs (
+    id TEXT PRIMARY KEY,
+    task_id TEXT NOT NULL,
+    bot_id TEXT NOT NULL,
+    attempt INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    core_id TEXT NOT NULL,
+    terminal_address TEXT NOT NULL,
+    space_id TEXT,
+    worktree_path TEXT,
+    repo_root TEXT,
+    branch TEXT,
+    command TEXT,
+    started_at INTEGER NOT NULL,
+    finished_at INTEGER,
+    exit_summary TEXT,
+    last_prompt_key TEXT,
+    FOREIGN KEY (task_id) REFERENCES bot_tasks(id) ON DELETE CASCADE,
+    FOREIGN KEY (bot_id) REFERENCES bot_bots(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS bot_runs_task_idx
+    ON bot_runs (task_id, attempt DESC);
+
+CREATE INDEX IF NOT EXISTS bot_runs_terminal_idx
+    ON bot_runs (core_id, terminal_address, status);
+
+CREATE TABLE IF NOT EXISTS bot_delegated_answers (
+    id TEXT PRIMARY KEY,
+    bot_id TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    task_number INTEGER NOT NULL,
+    run_id TEXT,
+    question TEXT NOT NULL,
+    answer TEXT NOT NULL,
+    policy_reason TEXT NOT NULL,
+    corrected INTEGER NOT NULL DEFAULT 0,
+    correction_text TEXT,
+    corrected_at INTEGER,
+    created_at INTEGER NOT NULL,
+    FOREIGN KEY (bot_id) REFERENCES bot_bots(id) ON DELETE CASCADE,
+    FOREIGN KEY (task_id) REFERENCES bot_tasks(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS bot_delegated_answers_bot_idx
+    ON bot_delegated_answers (bot_id, created_at DESC);
+";
+
 const BOTS_MIGRATIONS: &[Migration] = &[
     Migration {
         version: 1,
@@ -193,6 +270,11 @@ const BOTS_MIGRATIONS: &[Migration] = &[
         version: 2,
         name: "create_bot_durable_turn_tables",
         sql: MIG_V2_SQL,
+    },
+    Migration {
+        version: 3,
+        name: "create_bot_tasks_runs_and_delegated_tables",
+        sql: MIG_V3_SQL,
     },
 ];
 
@@ -539,7 +621,7 @@ impl BotStore {
         })
     }
 
-    /// Checks whether durable active turns prevent idle exit.
+    /// Checks whether durable active turns or supervised runs prevent idle exit.
     /// Parked decision turns (`parked_decision`) persist in SQLite and do NOT block idle exit.
     pub fn has_pending_durable_work(&self) -> Result<bool, StoreError> {
         self.sqlite.read(|conn| {
@@ -550,7 +632,17 @@ impl BotStore {
                     |r| r.get(0),
                 )
                 .optional()?;
-            Ok(running_turn.is_some())
+            if running_turn.is_some() {
+                return Ok(true);
+            }
+            let active_run: Option<i32> = conn
+                .query_row(
+                    "SELECT 1 FROM bot_runs WHERE status IN ('running', 'blocked') LIMIT 1",
+                    [],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            Ok(active_run.is_some())
         })
     }
 }
