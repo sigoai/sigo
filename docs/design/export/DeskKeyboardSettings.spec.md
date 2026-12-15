@@ -3,7 +3,7 @@
 # Desktop · Shortcut editor (DeskKeyboardSettings)
 
 - Source: [DeskKeyboardSettings.dc.html](../DeskKeyboardSettings.dc.html)
-- Source hash: `sha256:635270e24affd8a9`
+- Source hash: `sha256:03a6bbf85edfb697`
 - Page title: Shortcut editor
 - Group: Desktop / Web
 - Preview size: 720 × 680
@@ -17,15 +17,17 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | list / recording / position / conflict / terminalConflict / protected / unavailable / disabled / terminal / layoutConflict | "list" |
+| `state` | enum | list / recording / position / conflict / terminalConflict / protected / unavailable / disabled / terminal / layoutConflict / browserConflicts / restore | "list" |
 | `exitUnbound` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, state=list / recording / position / conflict / terminalConflict / protected / unavailable / disabled / terminal / layoutConflict | desktop | partial | 0 |
-| platform=web, state=list / recording / position / conflict / protected / unavailable / disabled / terminal / layoutConflict | web | partial | 0 |
+| platform=desktop, state=list / recording / position / conflict / terminalConflict / protected / unavailable / disabled / terminal / layoutConflict | desktop | partial | 1 |
+| platform=web, state=list / recording / position / conflict / protected / unavailable / disabled / terminal / layoutConflict | web | partial | 1 |
+| platform=desktop, state=restore | desktop | implemented | 0 |
+| platform=web, state=browserConflicts / restore | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render DeskKeyboardSettings` into `docs/design/export/DeskKeyboardSettings/`, 2×, not committed):
 
@@ -69,6 +71,12 @@ State screenshots (run `pnpm design:render DeskKeyboardSettings` into `docs/desi
 | platform=web, state=terminal | light | `DeskKeyboardSettings/platform-web__state-terminal.light.png` |
 | platform=web, state=layoutConflict | dark | `DeskKeyboardSettings/platform-web__state-layoutConflict.dark.png` |
 | platform=web, state=layoutConflict | light | `DeskKeyboardSettings/platform-web__state-layoutConflict.light.png` |
+| platform=desktop, state=restore | dark | `DeskKeyboardSettings/platform-desktop__state-restore.dark.png` |
+| platform=desktop, state=restore | light | `DeskKeyboardSettings/platform-desktop__state-restore.light.png` |
+| platform=web, state=browserConflicts | dark | `DeskKeyboardSettings/platform-web__state-browserConflicts.dark.png` |
+| platform=web, state=browserConflicts | light | `DeskKeyboardSettings/platform-web__state-browserConflicts.light.png` |
+| platform=web, state=restore | dark | `DeskKeyboardSettings/platform-web__state-restore.dark.png` |
+| platform=web, state=restore | light | `DeskKeyboardSettings/platform-web__state-restore.light.png` |
 
 ## Shared components
 
@@ -76,136 +84,214 @@ Does not reference shared components.
 
 ## Token
 
-`--accent`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--fill-strong`, `--font-sans`, `--line-focus`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--surface-card`
+`--accent`, `--danger`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-danger`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-thumb`, `--font-sans`, `--line-focus`, `--line-hair`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--status-attention`, `--surface-card`, `--surface-group`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - section aria-label=“Shortcuts overview”
-  - label “Search actions, keys or scope”
-  - input type=“search”
-  - ul aria-label=“App actions”
-    - li
-      - “Collapse sidebar”
-      - p “{{scopeLabel}} · current workbench”
-      - p “Requires sidebar”
-      - if `{{hasExample}}`
-        - kbd “{{exampleKey}}”
-      - if `{{isDisabled}}` “Disabled · no key”
-      - if `{{isTerminal}}` “Passed to terminal · no app key”
-      - if `{{layoutConflict}}` “Overlapping binding in the current layout; disabled.”
-      - button aria-label=“Edit the Collapse sidebar shortcut” aria-expanded=“{{expanded}}” type=“button” “Edit”
-    - if `{{showEditor}}`
+  - label “Search by action, key, or scope”
+  - span role=“presentation”
+    - svg
+    - input type=“search”
+  - if `{{isWeb}}`
+    - “In terminal input, {{conflictCount}} shortcuts take over browser keys.”
+    - button aria-expanded=“{{conflictsOpen}}” type=“button” “{{conflictToggle}}”
+  - if `{{showConflicts}}`
+    - each `{{pairs}}` as `p`
+      - kbd “{{p.key}}”
+      - “{{p.action}}”
+      - “instead of {{p.browser}}”
+    - p “Outside terminal input the browser keeps its keys. Tabs, windows, address bar, zoom, DevTools, and printing always stay with the browser.”
+  - section
+    - h2 “Shortcuts”
+    - ul aria-label=“App actions”
       - li
-        - section aria-label=“Edit the Collapse sidebar shortcut”
-          - if `{{isDesktop}}`
-            - label “Recording use”
-            - select
-              - option “Replace primary binding”
-              - option “Add alias”
-          - “Recording mode”
-          - label
-            - input type=“radio”
-            - “Character”
-          - label
-            - input type=“radio”
-            - “Physical position”
-          - label “Scope”
-          - select
-            - option “Terminal input”
-            - option “Workbench”
-          - p “Record a combination. Tab moves out of the recorder; Escape cancels recording.”
-          - button type=“button” “Record combination”
-          - p role=“status” “{{captureStatus}}”
-          - if `{{showConflict}}`
-            - p “{{conflictDetail}}”
-            - label
-              - input type=“checkbox”
-              - “Unbind the conflicting action”
-          - if `{{showProtected}}`
-            - p “This key would otherwise go to the terminal program. After saving, app actions available in this scope take priority.”
-            - label
-              - input type=“checkbox”
-              - “I confirm overriding program input”
-          - button type=“button” “Remove binding”
-          - button type=“button” “Disable shortcut”
-          - button type=“button” “Pass to terminal”
-          - button type=“button” “Cancel”
-          - button type=“button” “{{saveLabel}}”
-    - li
-      - “Back to output area”
-      - p “Terminal input · current terminal”
-      - p “The current exit key is replaced only after you test and save a new combination.”
-      - if `{{hasExitKey}}`
-        - kbd “{{exitKey}}”
-      - if `{{exitUnbound}}` “Unbound”
-      - button type=“button” “Recalibrate exit key”
-    - if `{{isDesktop}}`
+        - “Collapse sidebar”
+        - “{{scopeLabel}} · current workbench · requires sidebar”
+        - if `{{hasExample}}`
+          - kbd “{{exampleKey}}”
+        - if `{{isDisabled}}` “No key”
+        - if `{{isTerminal}}` “Passed to terminal”
+        - if `{{layoutConflict}}` “Off · overlaps in this layout”
+        - button aria-label=“{{editAria}}” aria-expanded=“{{expanded}}” type=“button” “{{editLabel}}”
+        - if `{{showEditor}}`
+          - section aria-label=“Edit the Collapse sidebar shortcut”
+            - if `{{isDesktop}}`
+              - label “Recording use”
+              - button type=“button”
+                - “Replace primary binding”
+                - svg
+            - “Recording mode”
+            - div role=“radiogroup”
+              - button role=“radio” aria-checked=“{{characterChecked}}” type=“button” “Character”
+              - button role=“radio” aria-checked=“{{positionChecked}}” type=“button” “Physical position”
+            - label “Scope”
+            - button type=“button”
+              - “{{editScope}}”
+              - svg
+            - “Combination”
+            - button type=“button”
+              - if `{{hasRecorded}}`
+                - kbd “{{recordedKey}}”
+              - “{{captureText}}”
+            - span role=“status” “{{captureStatus}}”
+            - if `{{showConflict}}`
+              - “{{conflictDetail}}”
+              - label
+                - input type=“checkbox”
+                - “Unbind the conflicting action”
+            - if `{{showProtected}}`
+              - “This key normally goes to the terminal program. After saving, the app action takes it in this scope.”
+              - label
+                - input type=“checkbox”
+                - “I confirm overriding program input”
+            - button type=“button”
+              - “Other options”
+              - svg
+            - button type=“button” “Cancel”
+            - button type=“button” “{{saveLabel}}”
       - li
-        - “Increase terminal font size”
-        - p “Terminal input · current pane”
-        - kbd “{{zoomKey}}”
-        - “alias”
-        - kbd “{{zoomAlias}}”
+        - “Back to output area”
+        - “Terminal input · current terminal”
+        - if `{{hasExitKey}}`
+          - kbd “{{exitKey}}”
+        - if `{{exitUnbound}}` “Not set”
+        - button aria-label=“Recalibrate exit key” type=“button” “Recalibrate”
+      - if `{{isDesktop}}`
+        - li
+          - “Increase terminal font size”
+          - “Terminal input · current pane”
+          - kbd “{{zoomKey}}”
+          - “or”
+          - kbd “{{zoomAlias}}”
+          - button aria-label=“Edit the Increase terminal font size shortcut” type=“button” “Edit”
+    - p “{{managedNote}}”
+  - section
+    - h2 “Terminal input”
+    - label “Copy on select”
+    - “Selecting text in a terminal copies it. Applies to this {{appName}} only.”
+    - button role=“switch” aria-checked=“false” type=“button”
+    - “Option key”
+    - “Option types characters and accents from your keyboard layout”
+    - button type=“button”
+      - “Both sides native”
+      - svg
+  - section
+    - h2 “Advanced”
+    - “Test a shortcut”
+    - “See which part of Sigo receives a key press”
+    - button type=“button” “Test shortcut”
+    - “Backup and restore”
+    - “Keyboard settings for this device and host”
+    - button type=“button” “Export”
+    - button type=“button” “Import...”
+    - button type=“button” “Restore defaults...”
+  - if `{{restoring}}`
+    - div role=“alertdialog” aria-modal=“true”
+      - h2 “Restore all defaults?”
+      - p “Default shortcuts come back for this device and host, copy on select turns off, and the Option key goes back to native. Your calibrated exit key {{exitKey}} stays.”
+      - button type=“button” “Cancel”
+      - button type=“button” “Restore defaults”
 
 ## Copy
 
 ### Template
 
 - “Shortcuts overview”
-- “Search actions, keys or scope”
+- “Search by action, key, or scope”
+- “In terminal input, {{conflictCount}} shortcuts take over browser keys.”
+- “instead of {{p.browser}}”
+- “Outside terminal input the browser keeps its keys. Tabs, windows, address bar, zoom, DevTools, and printing always stay with the browser.”
+- “Shortcuts”
 - “App actions”
 - “Collapse sidebar”
-- “{{scopeLabel}} · current workbench”
-- “Requires sidebar”
-- “Disabled · no key”
-- “Passed to terminal · no app key”
-- “Overlapping binding in the current layout; disabled.”
+- “{{scopeLabel}} · current workbench · requires sidebar”
+- “No key”
+- “Passed to terminal”
+- “Off · overlaps in this layout”
 - “Edit the Collapse sidebar shortcut”
-- “Edit”
 - “Recording use”
 - “Replace primary binding”
-- “Add alias”
 - “Recording mode”
 - “Character”
 - “Physical position”
 - “Scope”
-- “Terminal input”
-- “Workbench”
-- “Record a combination. Tab moves out of the recorder; Escape cancels recording.”
-- “Record combination”
+- “Combination”
 - “Unbind the conflicting action”
-- “This key would otherwise go to the terminal program. After saving, app actions available in this scope take priority.”
+- “This key normally goes to the terminal program. After saving, the app action takes it in this scope.”
 - “I confirm overriding program input”
-- “Remove binding”
-- “Disable shortcut”
-- “Pass to terminal”
+- “Other options”
 - “Cancel”
 - “Back to output area”
 - “Terminal input · current terminal”
-- “The current exit key is replaced only after you test and save a new combination.”
-- “Unbound”
+- “Not set”
 - “Recalibrate exit key”
+- “Recalibrate”
 - “Increase terminal font size”
 - “Terminal input · current pane”
-- “alias”
+- “or”
+- “Edit the Increase terminal font size shortcut”
+- “Edit”
+- “Terminal input”
+- “Copy on select”
+- “Selecting text in a terminal copies it. Applies to this {{appName}} only.”
+- “Option key”
+- “Option types characters and accents from your keyboard layout”
+- “Both sides native”
+- “Advanced”
+- “Test a shortcut”
+- “See which part of Sigo receives a key press”
+- “Test shortcut”
+- “Backup and restore”
+- “Keyboard settings for this device and host”
+- “Export”
+- “Import...”
+- “Restore defaults...”
+- “Restore all defaults?”
+- “Default shortcuts come back for this device and host, copy on select turns off, and the Option key goes back to native. Your calibrated exit key {{exitKey}} stays.”
+- “Restore defaults”
 
 ### Script (default data and state-switched copy)
 
-- “Waiting for a combination in the recorder.”
-- “Recorded physical position Ctrl+Shift+KeyM.”
-- “Recorded character ⌘J; resolve the conflict before saving.”
-- “Recorded character Ctrl+C; confirm overriding program input.”
+- “Ctrl+Shift+KeyM”
+- “⌘J”
+- “⌘K”
+- “Ctrl+C”
+- “⌘Q”
+- “Press a combination. Tab leaves the recorder; Escape cancels.”
+- “Recorded by physical position.”
+- “Resolve the conflict below before saving.”
+- “Confirm overriding program input before saving.”
 - “This key is reserved by the host. Choose another combination.”
-- “⌘B”
+- “⌘F”
+- “Search terminal”
+- “Find in page”
+- “⌘D”
+- “Split right”
+- “bookmark this page”
+- “⇧⌘D”
+- “Split down”
+- “bookmark all tabs”
+- “Close”
+- “Edit”
+- “Close the Collapse sidebar shortcut editor”
+- “Edit the Collapse sidebar shortcut”
 - “Workbench”
 - “Terminal input”
-- “Passing to terminal leaves Command palette without a key. Confirm unbinding the conflicting action.”
-- “This key overlaps with ‘Next needs you’ in terminal input. After replacing, that action has no key.”
+- “Waiting for a combination...”
+- “Record combination”
+- “⌘B”
+- “Passing to terminal leaves Command palette without a key.”
+- “This key already runs Next needs you in terminal input. Saving leaves that action without a key.”
 - “Confirm pass to terminal”
 - “Save binding”
 - “Shift + Escape”
 - “Ctrl + Shift + F9”
 - “Ctrl+Shift++”
 - “Ctrl+Shift+=”
+- “Hide, quit, edit, and window menu actions are managed by the desktop app.”
+- “Tabs, windows, address bar, printing, and browser zoom are managed by the browser.”
+- “Hide”
+- “Show which”

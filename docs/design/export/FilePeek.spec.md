@@ -3,7 +3,7 @@
 # Desktop · Workbench · File peek (FilePeek)
 
 - Source: [FilePeek.dc.html](../FilePeek.dc.html)
-- Source hash: `sha256:a9cdea57f9097200`
+- Source hash: `sha256:244dcbb08ae6864e`
 - Page title: Sigo Workbench · File peek
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -67,7 +67,7 @@ State screenshots (run `pnpm design:render FilePeek` into `docs/design/export/Fi
 
 ## Token
 
-`--accent`, `--accent-dim`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-diff-added`, `--fill-diff-removed`, `--fill-primary`, `--fill-regular`, `--fill-segment`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line-hair`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--status-active`, `--status-active-dim`, `--surface-card`, `--surface-float`, `--surface-modal`
+`--accent`, `--accent-dim`, `--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-diff-added`, `--fill-diff-removed`, `--fill-primary`, `--fill-regular`, `--fill-segment`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line-hair`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-active`, `--status-active-dim`, `--surface-float`, `--surface-modal`, `--surface-pane`
 
 ## Structure
 

@@ -1,21 +1,27 @@
 import { isMarkdownPath, type LineRange } from "@sigo/code-view";
 import type { FilesChangeEntry } from "@sigo/files/contract";
-import { useState } from "react";
+import { useState, type PointerEventHandler } from "react";
 
 import {
+  cn,
   ContextMenu,
   ContextMenuContent,
   ContextMenuTrigger,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuTrigger,
+  PaneCardFrame,
+  PaneCardHeader,
 } from "../../ui/index.ts";
+import { isDraggableHeaderTarget } from "../workbench/use-pane-drag.ts";
 import { CodeLineViewer } from "./code-line-viewer.tsx";
 import {
   CONTEXT_PARTS,
   DROPDOWN_PARTS,
   FilePaneHeaderIcon,
   FilePaneMenuItems,
+  FilePanePlaceholder,
+  PANE_ACTIONS_BUTTON_CLASS,
   PaneActionsDotsIcon,
   diffStatsAriaLabel,
   isPaneMenuTrigger,
@@ -45,9 +51,13 @@ export interface FilePaneViewProps {
   readonly readState: FileReadViewState;
   readonly change?: FilesChangeEntry | undefined;
   readonly focused: boolean;
+  readonly solo?: boolean | undefined;
   readonly expanded: boolean;
   readonly zoomDisabled: boolean;
   readonly closeDisabled: boolean;
+  readonly draggable?: boolean | undefined;
+  readonly dragging?: boolean | undefined;
+  readonly onHeaderPointerDown?: PointerEventHandler<HTMLElement> | undefined;
   readonly resize?: { readonly disabled: boolean; readonly onStart: () => void } | undefined;
   readonly onFocus: () => void;
   readonly onToggleExpand: () => void;
@@ -74,7 +84,7 @@ export interface FilePaneViewProps {
   readonly nowMs?: number | undefined;
 }
 
-/** Pure presentational File pane card (FilePeek `pane` board, Decisions 0021, 0025, 0081). */
+/** Pure presentational File pane card composing PaneCardFrame and PaneCardHeader (FilePeek `pane` board, Decisions 0021, 0025, 0081, 0138). */
 export function FilePaneView({
   absolutePath,
   path,
@@ -83,9 +93,13 @@ export function FilePaneView({
   readState,
   change,
   focused,
+  solo = false,
   expanded,
   zoomDisabled,
   closeDisabled,
+  draggable = false,
+  dragging = false,
+  onHeaderPointerDown,
   resize,
   onFocus,
   onToggleExpand,
@@ -157,33 +171,48 @@ export function FilePaneView({
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>
-        <section
+        <PaneCardFrame
+          slot="file-pane-card"
           aria-label={`${name} file pane`}
-          data-slot="file-pane-card"
-          data-focused={focused}
+          focused={focused}
+          solo={solo}
+          dragging={dragging}
           data-file-path={absolutePath}
-          className="layout-pane file-pane-card"
+          className="layout-pane"
           onFocusCapture={(event) => {
             if (!isPaneMenuTrigger(event.target)) onFocus();
           }}
-          onPointerDownCapture={onFocus}
+          onPointerDownCapture={(event) => {
+            if (draggable && event.button === 0 && isDraggableHeaderTarget(event.target)) return;
+            onFocus();
+          }}
         >
-          <header data-slot="file-pane-head" className="file-pane-head">
+          <PaneCardHeader draggable={draggable} onPointerDown={onHeaderPointerDown}>
             <FilePaneHeaderIcon />
-            <h2 className="file-pane-name" data-gone={isGone || undefined} title={absolutePath}>
+            <h2
+              data-gone={isGone || undefined}
+              title={absolutePath}
+              className={cn(
+                "m-0 max-w-3/5 flex-none truncate text-body font-semibold",
+                isGone ? "text-fg-muted line-through" : "text-fg",
+              )}
+            >
               {name}
             </h2>
-            <span className="file-pane-meta" title={metaText || undefined}>
+            <span
+              title={metaText || undefined}
+              className="min-w-0 flex-1 truncate text-label text-fg-muted"
+            >
               {metaText}
             </span>
             {hasDiffStats && (
               <span
                 aria-label={diffStatsAriaLabel(addedCount, removedCount)}
-                className="file-pane-diff-stats"
                 data-slot="file-pane-diff-stats"
+                className="flex flex-none items-center gap-1.5 font-mono text-caption tabular-nums"
               >
-                <span className="file-pane-diff-added">+{addedCount}</span>
-                <span className="file-pane-diff-removed">{"\u2212" + String(removedCount)}</span>
+                <span className="text-fg-diff-added">+{addedCount}</span>
+                <span className="text-fg-diff-removed">{"\u2212" + String(removedCount)}</span>
               </span>
             )}
             <FileViewModeTabs
@@ -204,7 +233,7 @@ export function FilePaneView({
                   type="button"
                   aria-label="Pane actions"
                   data-pane-menu=""
-                  className="file-pane-actions-btn"
+                  className={PANE_ACTIONS_BUTTON_CLASS}
                 >
                   <PaneActionsDotsIcon />
                 </button>
@@ -213,7 +242,7 @@ export function FilePaneView({
                 <FilePaneMenuItems parts={DROPDOWN_PARTS} {...menuProps} />
               </DropdownMenuContent>
             </DropdownMenu>
-          </header>
+          </PaneCardHeader>
 
           {statusStrip && (
             <p role="status" className="file-peek-strip" data-slot="file-pane-strip">
@@ -225,26 +254,26 @@ export function FilePaneView({
             </p>
           )}
 
-          <div className="file-pane-body">
+          <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
             {readState.status === "loading" && (
               <FileLoadingSkeleton dataSlot="file-pane-loading" barCount={10} />
             )}
 
             {readState.status === "error" && (
-              <div role="status" className="file-pane-placeholder" data-slot="file-pane-error">
-                <span className="file-pane-placeholder-title">{readState.error.message}</span>
-                <span className="file-pane-placeholder-detail">{absolutePath}</span>
-              </div>
+              <FilePanePlaceholder
+                dataSlot="file-pane-error"
+                title={readState.error.message}
+                detail={absolutePath}
+              />
             )}
 
             {(readState.status === "ready" || readState.status === "gone") &&
               readState.document.meta.kind === "binary" && (
-                <div role="status" className="file-pane-placeholder" data-slot="file-pane-binary">
-                  <span className="file-pane-placeholder-title">Binary file, no preview</span>
-                  <span className="file-pane-placeholder-detail">
-                    {name} · {formatFileSize(readState.document.meta.size)}
-                  </span>
-                </div>
+                <FilePanePlaceholder
+                  dataSlot="file-pane-binary"
+                  title="Binary file, no preview"
+                  detail={`${name} · ${formatFileSize(readState.document.meta.size)}`}
+                />
               )}
 
             {(readState.status === "ready" || readState.status === "gone") &&
@@ -270,16 +299,11 @@ export function FilePaneView({
                     highlightClient,
                   })
                 ) : (
-                  <div
-                    role="status"
-                    className="file-pane-placeholder"
-                    data-slot="file-pane-diff-fallback"
-                  >
-                    <span className="file-pane-placeholder-title">Diff view unavailable</span>
-                    <span className="file-pane-placeholder-detail">
-                      Switch back to File view to read the current file contents.
-                    </span>
-                  </div>
+                  <FilePanePlaceholder
+                    dataSlot="file-pane-diff-fallback"
+                    title="Diff view unavailable"
+                    detail="Switch back to File view to read the current file contents."
+                  />
                 )
               ) : isMarkdownReady && markdownMode === "preview" ? (
                 <MarkdownPreview
@@ -301,7 +325,7 @@ export function FilePaneView({
                 />
               ))}
           </div>
-        </section>
+        </PaneCardFrame>
       </ContextMenuTrigger>
       <ContextMenuContent>
         <FilePaneMenuItems parts={CONTEXT_PARTS} {...menuProps} />

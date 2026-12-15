@@ -45,6 +45,49 @@ export const modelAccessOverviewRequestSchema: z.ZodType<ModelAccessOverviewRequ
   botId: z.string().min(1).max(128).optional(),
 });
 
+/** One Model or Thinking choice of a coding plan, in the coding agent's own words (decision 0137). */
+export interface CodingPlanChoice {
+  readonly value: string;
+  readonly name: string;
+  readonly description?: string | undefined;
+}
+
+/** One of a coding plan's own models; `efforts` lists its thinking levels when they differ from the plan's. */
+export interface CodingPlanModelChoice extends CodingPlanChoice {
+  readonly efforts?: readonly CodingPlanChoice[] | undefined;
+}
+
+/** The Model and Thinking choices a coding plan offers on the Bot's computer; `Default` is not listed. */
+export interface CodingPlanChoices {
+  readonly codingPlan: CliSubscriptionKind;
+  readonly models: readonly CodingPlanModelChoice[];
+  /** Thinking levels of the agent's default model; empty when it offers none. */
+  readonly efforts: readonly CodingPlanChoice[];
+}
+
+const codingPlanChoiceShape = {
+  value: z.string().min(1).max(256),
+  name: z.string().min(1).max(256),
+  description: z.string().max(300).optional(),
+};
+const effortChoiceSchema: z.ZodType<CodingPlanChoice> = z.object({
+  ...codingPlanChoiceShape,
+  value: z.string().regex(/^\w{1,32}$/),
+});
+
+export const codingPlanChoicesSchema: z.ZodType<CodingPlanChoices> = z.object({
+  codingPlan: cliSubscriptionKindSchema,
+  models: z
+    .array(
+      z.object({
+        ...codingPlanChoiceShape,
+        efforts: z.array(effortChoiceSchema).max(20).optional(),
+      }),
+    )
+    .max(64),
+  efforts: z.array(effortChoiceSchema).max(20),
+});
+
 export interface ModelAccessOverviewResponse {
   readonly environmentId: string;
   readonly credentials: readonly ModelCredentialSummary[];
@@ -58,6 +101,8 @@ export interface ModelAccessOverviewResponse {
   /** The requested Bot's Model readiness; absent when no Bot was requested. */
   readonly readiness?: ModelReadiness | undefined;
   readonly quotaWindows: readonly QuotaWindowState[];
+  /** Model and Thinking choices of the coding plans on this environment; absent from older hosts. */
+  readonly codingPlanChoices?: readonly CodingPlanChoices[] | undefined;
 }
 
 export const modelAccessOverviewResponseSchema: z.ZodType<ModelAccessOverviewResponse> = z.object({
@@ -65,6 +110,7 @@ export const modelAccessOverviewResponseSchema: z.ZodType<ModelAccessOverviewRes
   credentials: z.array(modelCredentialSummarySchema),
   detectedClis: z.array(detectedCliAgentSchema),
   codingPlans: z.array(codingPlanReadinessSchema),
+  codingPlanChoices: z.array(codingPlanChoicesSchema).max(8).optional(),
   botModel: modelSlotConfigSchema.optional(),
   botModels: z.array(modelSlotConfigSchema).optional(),
   readiness: modelReadinessSchema.optional(),

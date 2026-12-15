@@ -32,7 +32,11 @@ describe("Bot model resolution through the Host daemon (ADR-0057)", () => {
       preset: "blank",
       avatar: { seed: 7, tone: 2 },
     });
-    await updateModelSlots(modelTransport, codingPlanSelection("codex", created.bot.id));
+    // The Bot's chosen model and thinking level reach the coding agent (decision 0137).
+    await updateModelSlots(modelTransport, {
+      botId: created.bot.id,
+      brain: { ...codingPlanTarget("codex"), modelId: "gpt-6-sol", effort: "high" },
+    });
 
     await sendBotMessage(botTransport, {
       botId: created.bot.id,
@@ -50,7 +54,8 @@ describe("Bot model resolution through the Host daemon (ADR-0057)", () => {
       .toBe(true);
     expect(codingPlan.recordedRequests[0]).toMatchObject({
       adapter: "codex-app-server",
-      modelId: "gpt-5-codex",
+      modelId: "gpt-6-sol",
+      effort: "high",
     });
   });
 

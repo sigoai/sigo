@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type PointerEvent,
+  type ReactNode,
   type RefObject,
 } from "react";
 
@@ -42,12 +43,15 @@ export function isDraggableHeaderTarget(target: EventTarget | null): boolean {
 export interface PaneDragMeta {
   readonly title: string;
   readonly agent?: string | null | undefined;
+  /** Optional custom icon for non-terminal panes (such as File panes) in the follow-the-pointer ghost capsule. */
+  readonly icon?: ReactNode | undefined;
 }
 
 export interface ActivePaneDrag {
   readonly paneId: string;
   readonly title: string;
   readonly agent?: string | null | undefined;
+  readonly icon?: ReactNode | undefined;
   /** Pointer position in stage-local CSS pixels (zero-lag ghost anchor). */
   readonly pointer: DropPoint;
   readonly zone: DropZone | null;
@@ -214,6 +218,7 @@ export function usePaneDrag({
       paneId: session.paneId,
       title: session.meta.title,
       agent: session.meta.agent,
+      icon: session.meta.icon,
       pointer,
       zone,
       overlayRect,

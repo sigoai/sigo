@@ -26,23 +26,32 @@ interface ComposerImage {
   readonly done: Promise<string | undefined>;
 }
 
-/** The composer's images: add, remove, and hand them over (with their texts) when the message goes. */
-function useComposerImages(attach: AttachChatImage | undefined) {
-  const [images, setImages] = useState<readonly ComposerImage[]>([]);
+/**
+ * The composer's images: add, remove, and hand them over (with their texts) when the message goes. `kept` are uploaded
+ * images a previous composer for the same conversation left behind; with `keep`, uploaded images outlive this composer
+ * (their object URLs stay valid) so the next one can show them again.
+ */
+function useComposerImages(
+  attach: AttachChatImage | undefined,
+  kept: readonly ComposerImage[] = [],
+  keep = false,
+) {
+  const [images, setImages] = useState<readonly ComposerImage[]>(kept);
   // Every image still holding an object URL or an upload, for cleanup outside render.
-  const owned = useRef(new Map<number, ComposerImage>());
-  const nextKey = useRef(1);
+  const owned = useRef(new Map(kept.map((image) => [image.key, image])));
+  const nextKey = useRef(Math.max(0, ...kept.map((image) => image.key)) + 1);
 
   useEffect(() => {
     const live = owned.current;
     return () => {
       for (const image of live.values()) {
+        if (keep && image.text !== undefined) continue;
         image.controller.abort();
         URL.revokeObjectURL(image.url);
       }
       live.clear();
     };
-  }, []);
+  }, [keep]);
 
   function remove(key: number) {
     const image = owned.current.get(key);
@@ -182,4 +191,4 @@ function ComposerImages({
 }
 
 export { CHAT_IMAGE_TYPES, ComposerImages, useComposerImages };
-export type { AttachChatImage };
+export type { AttachChatImage, ComposerImage };

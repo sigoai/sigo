@@ -317,18 +317,21 @@ test("Cmd clicking a desktop terminal file opens Peek (and Peek More menu invoke
     await cmdClick(await firstCell(1));
     await expectPeekAndClose(wrapped.split("/").at(-1)!, "WRAPPED_CJK_CONTENT");
 
-    // Claude Code can print its own indented continuation near the edge of the pane.
-    const imagePrefix = join(root, "x".repeat(cols - root.length - 7));
+    // Claude Code can print an indented continuation after a path introduced by a fullwidth colon.
+    const label = "  设计图：";
+    const labelCols = 10;
+    const imagePrefix = join(root, "x".repeat(cols - root.length - labelCols - 3));
     const imageSuffix = "preview.png";
     const imagePath = imagePrefix + imageSuffix;
     writeFileSync(imagePath, samplePng);
     const image = peek.getByRole("img", { name: `Preview of ${imagePath.split("/").at(-1)}` });
-    await show(`\x1b[?1000h  - ${imagePrefix}\r\n    ${imageSuffix}`, imageSuffix);
+    await show(`\x1b[?1000h${label}${imagePrefix}\r\n  ${imageSuffix}`, imageSuffix);
     const bounds = await canvas.boundingBox();
     if (!bounds) throw new Error("Terminal canvas not visible.");
     for (const row of [0, 1]) {
       const position = await firstCell(row);
-      const x = bounds.x + (5.5 * bounds.width) / cols;
+      const col = row === 0 ? labelCols + 1 : 3;
+      const x = bounds.x + ((col + 0.5) * bounds.width) / cols;
       await page.keyboard.down("Meta");
       await page.mouse.move(x, position.y);
       await expect(view).toHaveCSS("cursor", "pointer");

@@ -2,7 +2,7 @@ import type { BotDecisionCardView, BotDocument, BotSummary, BotTask } from "@sig
 import { useStore } from "@sigo/state/react";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render as renderView, screen } from "@testing-library/react";
+import { fireEvent, render as renderView, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -268,7 +268,7 @@ function BotDeskShellHarness({ botId }: { readonly botId: string }) {
 }
 
 describe("BotHomePanel flat surface and 44px 3-mode header (SIGO-816)", () => {
-  test("renders flat on surface-ground without redundant X button, switches header across Home / Settings / Document Editor, and hides identity header outside Home", () => {
+  test("renders flat on surface-ground without redundant X button, switches header across Home / Settings / Document Editor, and hides identity header outside Home", async () => {
     const onSaveDocument = vi.fn(async () => undefined);
     renderWithStores(
       <BotHomePanel
@@ -324,7 +324,7 @@ describe("BotHomePanel flat surface and 44px 3-mode header (SIGO-816)", () => {
     expect(screen.getByRole("tablist", { name: "Home" })).toBeVisible();
     expect(document.querySelector('[data-slot="bot-home-identity"]')).not.toBeNull();
 
-    // Mode 3: Document editor view shows Back to Materials + monospace filename + Save in the card bar and hides identity header.
+    // Mode 3: Document view shows Back to Materials, "Rules" with its file name, and Save in the card bar and hides identity header.
     const soulRow = document.querySelector<HTMLButtonElement>(
       '[data-slot="bot-material-row"][data-doc-kind="soul"]',
     );
@@ -333,16 +333,25 @@ describe("BotHomePanel flat surface and 44px 3-mode header (SIGO-816)", () => {
     const bar = document.querySelector<HTMLElement>('[data-slot="bot-home-card-bar"]');
     expect(card?.contains(bar)).toBe(true);
     expect(bar?.contains(screen.getByRole("button", { name: "Back to Materials" }))).toBe(true);
-    expect(bar?.contains(screen.getByRole("heading", { name: "SOUL.md" }))).toBe(true);
-    expect(bar?.contains(screen.getByRole("button", { name: "Save" }))).toBe(true);
+    expect(bar?.contains(screen.getByRole("heading", { name: "Rules SOUL.md" }))).toBe(true);
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
     expect(document.querySelector('[data-slot="bot-home-identity"]')).toBeNull();
 
-    // Editing enables Save; clicking Back returns to Materials with identity header restored.
+    // Editing enables Save and marks the bar Unsaved; Back asks before discarding, then returns to Materials.
     const editor = document.querySelector<HTMLTextAreaElement>('[data-slot="bot-document-editor"]');
     expect(editor).not.toBeNull();
     fireEvent.change(editor!, { target: { value: "# Iris updated" } });
     expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+    expect(screen.getByRole("heading", { name: "Rules SOUL.md Unsaved" })).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Back to Materials" }));
+    const discard = await screen.findByRole("alertdialog", { name: "Discard changes to Rules?" });
+    fireEvent.click(within(discard).getByRole("button", { name: "Keep editing" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(editor).toHaveValue("# Iris updated");
+    fireEvent.click(screen.getByRole("button", { name: "Back to Materials" }));
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Discard" }),
+    );
     expect(screen.getByRole("tablist", { name: "Home" })).toBeVisible();
     expect(document.querySelector('[data-slot="bot-home-identity"]')).not.toBeNull();
   });

@@ -4,21 +4,20 @@ import {
   getRecommendedModelId,
   type ByokProviderId,
   type CliSubscriptionKind,
+  type CodingPlanChoices,
   type CodingPlanReadiness,
   type ModelCredentialSummary,
   type ModelReadiness,
-  type ModelSlotConfig,
   type ModelSlotTarget,
 } from "@sigo/model-access/contract";
-import { Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { INSET_GROUP_CLASS, INSET_GROUP_DIVIDER_CLASS, cn, toast } from "../../ui/index.ts";
+import { INSET_GROUP_CLASS, cn, toast } from "../../ui/index.ts";
 import { AddProviderDialog } from "./add-provider/index.ts";
-import { CodingPlanRow, CredentialRow, MARK_BOX } from "./bot-model-rows.tsx";
+import { ModelValueMenuRow, ProviderRow, type BotModelProvider } from "./bot-model-rows.tsx";
+import { botModelValueRows, withEffort, withModel } from "./bot-model-values.ts";
 import {
   BOT_SETTINGS_FIX_ACTION_CLASS,
-  BOT_SETTINGS_ROW_BUTTON_CLASS,
   BOT_SETTINGS_ROW_CLASS,
   BotSettingsSection,
 } from "./bot-settings-section.tsx";
@@ -29,8 +28,8 @@ import { useDiscoveryRefreshOnMount } from "./use-discovery-refresh.ts";
 export interface BotModelSettingsSurfaceProps {
   readonly computerLabel: string;
   readonly codingPlans: readonly CodingPlanReadiness[];
+  readonly codingPlanChoices?: readonly CodingPlanChoices[] | undefined;
   readonly credentials: readonly ModelCredentialSummary[];
-  readonly botModels?: readonly ModelSlotConfig[] | undefined;
   readonly brain?: ModelSlotTarget | undefined;
   readonly readiness?: ModelReadiness | BotModelReadiness | undefined;
   readonly updating?: boolean | undefined;
@@ -38,20 +37,22 @@ export interface BotModelSettingsSurfaceProps {
   readonly onSelectCodingPlan: (codingPlan: CliSubscriptionKind) => void;
   readonly onSignInCodingPlan: (codingPlan: CliSubscriptionKind) => void;
   readonly onSelectCredential: (credential: ModelCredentialSummary) => void;
-  readonly onSelectCredentialModel: (credential: ModelCredentialSummary, modelId: string) => void;
+  /** A new Model or Thinking value for the chosen provider. */
+  readonly onChangeBrain: (brain: ModelSlotTarget) => void;
   readonly onReplaceCredential: (credential: ModelCredentialSummary) => void;
   readonly onOpenAddProvider: () => void;
 }
 
 /**
- * Pure presentation surface of the `Bot model` section (`DeskBotChat` `panel=settings`,
- * ADR-0070, Decision 0132). Rendered inside `BotModelSettingsSection` and in the Gallery.
+ * Pure presentation surface of the `Model` section (`DeskBotChat` `panel=settings`, ADR-0070,
+ * decision 0137): Provider, Model and Thinking value rows. Rendered inside
+ * `BotModelSettingsSection` and in the Gallery.
  */
 export function BotModelSettingsSurface({
   computerLabel,
   codingPlans,
+  codingPlanChoices,
   credentials,
-  botModels,
   brain,
   readiness,
   updating = false,
@@ -59,74 +60,71 @@ export function BotModelSettingsSurface({
   onSelectCodingPlan,
   onSignInCodingPlan,
   onSelectCredential,
-  onSelectCredentialModel,
+  onChangeBrain,
   onReplaceCredential,
   onOpenAddProvider,
 }: BotModelSettingsSurfaceProps) {
+  const plan =
+    brain?.mode === "subscription_cli"
+      ? codingPlans.find((item) => item.codingPlan === brain.cliKind)
+      : undefined;
+  const credential =
+    brain && brain.mode !== "subscription_cli"
+      ? credentials.find((item) => item.id === brain.credentialId)
+      : undefined;
+  const provider: BotModelProvider = plan
+    ? { kind: "plan", plan }
+    : credential
+      ? { kind: "key", credential }
+      : undefined;
+  const choices = codingPlanChoices?.find((item) => item.codingPlan === plan?.codingPlan);
+  const rows = botModelValueRows({
+    brain,
+    plan,
+    credential,
+    choices,
+    // A reached limit still lets the owner pick what runs once it resets (DeskBotChat `canTune`).
+    ready: readiness?.state === "ready" || readiness?.state === "limit_reached",
+  });
+
   return (
     <BotSettingsSection
-      label="Bot model"
+      label="Model"
       data-slot="bot-model-settings"
       description={
         readiness?.state === "no_model"
-          ? `Nothing on ${computerLabel} can answer yet. Sign in to a coding plan or add a provider.`
+          ? `Nothing on ${computerLabel} can answer yet. Choose a provider: sign in to a coding plan or add an API key.`
           : undefined
       }
     >
-      <div role="radiogroup" aria-label="Bot model" className={INSET_GROUP_CLASS}>
-        {codingPlans.map((plan, index) => (
-          <CodingPlanRow
-            key={plan.codingPlan}
-            plan={plan}
-            first={index === 0}
-            selected={brain?.mode === "subscription_cli" && brain.cliKind === plan.codingPlan}
-            disabled={updating}
-            onSelect={() => onSelectCodingPlan(plan.codingPlan)}
-            onSignIn={() => onSignInCodingPlan(plan.codingPlan)}
-            signingIn={signingIn}
-          />
-        ))}
-
-        {credentials.map((credential, index) => {
-          const selected = brain?.credentialId === credential.id;
-          const fallbackSlotModelId = botModels?.find(
-            (slot) => slot.brain.credentialId === credential.id && slot.brain.modelId.trim(),
-          )?.brain.modelId;
-          const activeModelId =
-            (selected ? brain?.modelId : undefined) ||
-            getRecommendedModelId(credential.provider) ||
-            fallbackSlotModelId ||
-            "";
-          return (
-            <CredentialRow
-              key={credential.id}
-              credential={credential}
-              first={codingPlans.length === 0 && index === 0}
-              selected={selected}
-              activeModelId={activeModelId}
-              disabled={updating}
-              onSelect={() => onSelectCredential(credential)}
-              onSelectModel={(modelId) => onSelectCredentialModel(credential, modelId)}
-              onReplace={() => onReplaceCredential(credential)}
-            />
-          );
-        })}
-
-        <button
-          type="button"
-          data-slot="add-provider-row-button"
-          onClick={onOpenAddProvider}
-          className={cn(
-            BOT_SETTINGS_ROW_BUTTON_CLASS,
-            "text-fg-muted",
-            codingPlans.length + credentials.length > 0 && INSET_GROUP_DIVIDER_CLASS,
-          )}
-        >
-          <span className={MARK_BOX}>
-            <Plus aria-hidden="true" className="size-3.5" />
-          </span>
-          Add provider…
-        </button>
+      <div className={INSET_GROUP_CLASS}>
+        <ProviderRow
+          provider={provider}
+          codingPlans={codingPlans}
+          credentials={credentials}
+          computerLabel={computerLabel}
+          disabled={updating}
+          signingIn={signingIn}
+          onSelectCodingPlan={(item) => onSelectCodingPlan(item.codingPlan)}
+          onSelectCredential={onSelectCredential}
+          onSignIn={(item) => onSignInCodingPlan(item.codingPlan)}
+          onReplaceCredential={onReplaceCredential}
+          onOpenAddProvider={onOpenAddProvider}
+        />
+        <ModelValueMenuRow
+          title="Model"
+          slot="bot-model-picker"
+          row={rows.model}
+          disabled={updating}
+          onChange={(modelId) => brain && onChangeBrain(withModel(brain, modelId, choices))}
+        />
+        <ModelValueMenuRow
+          title="Thinking"
+          slot="bot-thinking-picker"
+          row={rows.thinking}
+          disabled={updating}
+          onChange={(effort) => brain && onChangeBrain(withEffort(brain, effort))}
+        />
       </div>
 
       <p data-slot="bot-model-footnote" className="m-0 px-1 text-label leading-4.25 text-fg-subtle">
@@ -137,10 +135,9 @@ export function BotModelSettingsSurface({
 }
 
 /**
- * `Bot model` section of Bot settings (`DeskBotChat` `panel=settings`, ADR-0057, ADR-0070,
- * Decision 0132): one unified radio list of coding plans and connected API keys on the Bot's
- * computer, an inline curated model picker under the selected API key, and an `Add provider` row
- * opening the shared connect flow.
+ * `Model` section of Bot settings (`DeskBotChat` `panel=settings`, ADR-0057, ADR-0070, decision
+ * 0137): the Bot's provider among the coding plans and API keys on its computer, with `Add provider`
+ * opening the shared connect flow, then its Model and Thinking.
  */
 export function BotModelSettingsSection({
   environmentId,
@@ -180,7 +177,7 @@ export function BotModelSettingsSection({
   const overview = overviewQuery.data;
   if (!overview) {
     return (
-      <BotSettingsSection label="Bot model">
+      <BotSettingsSection label="Model">
         <div
           {...(overviewQuery.isError && { role: "alert" })}
           className={cn(
@@ -209,27 +206,9 @@ export function BotModelSettingsSection({
   const brain = overview.botModel?.brain;
   const readiness = modelReadiness ?? overview.readiness;
 
-  function selectCodingPlan(codingPlan: CliSubscriptionKind) {
+  function changeBrain(next: ModelSlotTarget) {
     updateSlots.mutate(
-      {
-        botId,
-        brain: codingPlanTarget(codingPlan),
-      },
-      { onError: () => toast.error("Could not change the Bot model.") },
-    );
-  }
-
-  function selectCredentialModel(credential: ModelCredentialSummary, modelId: string) {
-    updateSlots.mutate(
-      {
-        botId,
-        brain: {
-          mode: credential.mode,
-          provider: credential.provider,
-          modelId,
-          credentialId: credential.id,
-        },
-      },
+      { botId, brain: next },
       { onError: () => toast.error("Could not change the Bot model.") },
     );
   }
@@ -247,7 +226,12 @@ export function BotModelSettingsSection({
       setAddProviderLaunch({ initialStep: "list" });
       return;
     }
-    selectCredentialModel(credential, modelId);
+    changeBrain({
+      mode: credential.mode,
+      provider: credential.provider,
+      modelId,
+      credentialId: credential.id,
+    });
   }
 
   function openReplaceCredential(credential: ModelCredentialSummary) {
@@ -265,16 +249,16 @@ export function BotModelSettingsSection({
       <BotModelSettingsSurface
         computerLabel={computerLabel}
         codingPlans={overview.codingPlans}
+        codingPlanChoices={overview.codingPlanChoices}
         credentials={overview.credentials}
-        botModels={overview.botModels}
         brain={brain}
         readiness={readiness}
         updating={updateSlots.isPending}
         signingIn={signIn.pending}
-        onSelectCodingPlan={selectCodingPlan}
+        onSelectCodingPlan={(codingPlan) => changeBrain(codingPlanTarget(codingPlan))}
         onSignInCodingPlan={(codingPlan) => signIn.start(codingPlan)}
         onSelectCredential={selectCredential}
-        onSelectCredentialModel={selectCredentialModel}
+        onChangeBrain={changeBrain}
         onReplaceCredential={openReplaceCredential}
         onOpenAddProvider={() => setAddProviderLaunch({ initialStep: "list" })}
       />

@@ -110,6 +110,22 @@ describe("resolveBotModel", () => {
       });
     });
 
+    test("passes the thinking level, and an old placeholder model ID runs Default", () => {
+      const legacy = { claude: "claude-sonnet-4-5", codex: "gpt-5-codex", agy: "antigravity-pro" };
+      for (const modelId of Object.values(legacy)) {
+        const result = resolveBotModel(
+          input({
+            selection: selectionOf({ ...target, modelId, effort: "high" }),
+            discovery: [discovered(cliKind, "ready")],
+          }),
+        );
+        expect(result).toEqual({
+          ok: true,
+          model: { provider: CLI_ADAPTERS[cliKind], modelId: "default", effort: "high" },
+        });
+      }
+    });
+
     test.each([
       ["not detected", [discovered(cliKind, "not_found")]],
       ["absent from discovery", []],

@@ -116,7 +116,7 @@ test("desktop Account and devices: account and computers, new device notice, app
   await expect(account).toContainText("end-to-end encrypted");
   const computers = window.getByRole("region", { name: "My computers" });
   await expect(computers).toContainText(
-    `1 / ${environments.quota} computers · phones and browsers don't use up a slot`,
+    `1 of ${environments.quota} · phones and browsers don't use a slot`,
   );
   const self = computers.getByRole("listitem", { name: hostname() });
   await expect(self).toContainText("This computer");
@@ -181,6 +181,10 @@ test("desktop Account and devices: account and computers, new device notice, app
   // Revoke device.
   const ipadRow = devices.getByRole("listitem", { name: "iPad Air" });
   await ipadRow.getByRole("button", { name: "Revoke", exact: true }).click();
+  await window
+    .getByRole("alertdialog", { name: "Revoke iPad Air?" })
+    .getByRole("button", { name: "Revoke device" })
+    .click();
   await expect(ipadRow).toHaveCount(0);
   if (!session) throw new Error("Missing approved device channel.");
   await session.closed;

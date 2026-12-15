@@ -38,6 +38,91 @@ const PaneCardChromeContext = createContext<
   ((chrome: PaneCardChrome | undefined) => void) | undefined
 >(undefined);
 
+interface PaneCardFrameProps extends React.ComponentProps<"section"> {
+  /** Overrides `data-slot` while keeping `data-pane-frame` intact even under Radix `asChild` triggers; defaults to `"pane-card"`. */
+  slot?: string | undefined;
+  /** Focused card: `surface-pane`; unfocused: `surface-pane-dim`; solo visible pane: `surface-pane-solo` (decision 0138). */
+  focused: boolean;
+  /** Single visible pane in the tab (single-pane tab or zoomed pane, decision 0138): uses `surface-pane-solo` while keeping semantic `focused` state. */
+  solo?: boolean | undefined;
+  /** Unfocused `Needs you` ring (`status="attention"` while unfocused; decisions 0024 / 0116 / 0138). */
+  attentionRing?: boolean | undefined;
+  /** True while this pane is the active drag source (dims on the canvas stage and suppresses the hover grip). */
+  dragging?: boolean | undefined;
+}
+
+/**
+ * Shared outer container for every workbench layout pane card (Terminal, File, or Unknown placeholder; decisions 0021-0027, 0056, 0138):
+ * `radius-panel` corners, no outer border or `elevation-rest` shadow, focus distinguished solely by background tokens
+ * (`surface-pane`, `surface-pane-dim`, `surface-pane-solo`), and `--pane-card-surface` exposed via `[data-pane-frame]`.
+ */
+function PaneCardFrame({
+  slot = "pane-card",
+  focused,
+  solo = false,
+  attentionRing = false,
+  dragging = false,
+  className,
+  children,
+  ...props
+}: PaneCardFrameProps) {
+  return (
+    // Spread incoming props first so `data-slot` is not overwritten when used as a Radix context-menu trigger (`asChild`).
+    <section
+      {...props}
+      data-slot={slot}
+      data-pane-frame=""
+      data-focused={focused}
+      data-solo={solo || undefined}
+      data-drag-source={dragging || undefined}
+      className={cn(
+        "relative flex min-h-0 min-w-0 flex-col overflow-hidden rounded-panel text-body text-fg outline-none",
+        solo ? "bg-surface-pane-solo" : focused ? "z-1 bg-surface-pane" : "bg-surface-pane-dim",
+        attentionRing && "ring-[1.5px] ring-status-attention-ring",
+        className,
+      )}
+    >
+      {children}
+    </section>
+  );
+}
+
+interface PaneCardHeaderProps extends React.ComponentProps<"header"> {
+  /** Whether the title bar can be dragged to rearrange panes (hidden when single pane, zoomed, or unsupported computer; Decision 0082). */
+  draggable?: boolean | undefined;
+}
+
+/** Shared 32px single-line workbench pane title bar with bottom `line-hair` divider and optional hover drag grip (decisions 0055, 0082). */
+function PaneCardHeader({ draggable = false, className, children, ...props }: PaneCardHeaderProps) {
+  return (
+    <header
+      {...props}
+      data-slot="pane-card-head"
+      data-draggable={draggable || undefined}
+      className={cn(
+        "relative flex h-8 flex-none items-center gap-2 overflow-hidden border-b border-line-hair pr-2 pl-3.5",
+        className,
+      )}
+    >
+      {children}
+      {draggable && (
+        <span
+          data-slot="pane-drag-grip"
+          role="img"
+          aria-label="Drag to move pane"
+          className="pane-drag-grip"
+        >
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+            <circle cx="3.5" cy="8" r="1.2" />
+            <circle cx="8" cy="8" r="1.2" />
+            <circle cx="12.5" cy="8" r="1.2" />
+          </svg>
+        </span>
+      )}
+    </header>
+  );
+}
+
 interface PaneCardProps extends Omit<React.ComponentProps<"section">, "title"> {
   /** Status icon; `attention` adds a `status-attention-ring` while unfocused (decisions 0024 / 0116), `exited` swaps to a red cross and `fg-muted` title. */
   status: PaneCardStatus;
@@ -168,29 +253,17 @@ function PaneCard({
   ]);
   useLayoutEffect(() => (publish ? () => publish(undefined) : undefined), [publish]);
   return (
-    // Spread incoming props first so our data-slot is not overwritten when used as a context-menu trigger (asChild).
-    <section
+    <PaneCardFrame
       {...props}
       aria-label={label}
-      data-slot="pane-card"
-      data-focused={focused}
-      data-solo={solo || undefined}
+      focused={focused}
+      solo={solo}
+      attentionRing={status === "attention" && !focused}
+      dragging={dragging}
       data-status={status}
-      data-drag-source={dragging || undefined}
-      className={cn(
-        "relative flex min-h-0 min-w-0 flex-col overflow-hidden text-body text-fg",
-        "rounded-panel",
-        solo ? "bg-surface-pane-solo" : focused ? "z-1 bg-surface-pane" : "bg-surface-pane-dim",
-        status === "attention" && !focused && "ring-[1.5px] ring-status-attention-ring",
-        className,
-      )}
+      className={className}
     >
-      <header
-        data-slot="pane-card-head"
-        data-draggable={draggable || undefined}
-        onPointerDown={onHeaderPointerDown}
-        className="relative flex h-8 flex-none items-center gap-2 overflow-hidden border-b border-line-hair pr-2 pl-3.5"
-      >
+      <PaneCardHeader draggable={draggable} onPointerDown={onHeaderPointerDown}>
         <span className="flex min-w-0 flex-1 items-center gap-2">
           <AgentMark agent={agent} data-chrome-paint="" />
           <button
@@ -263,21 +336,7 @@ function PaneCard({
             {menu}
           </div>
         )}
-        {draggable && (
-          <span
-            data-slot="pane-drag-grip"
-            role="img"
-            aria-label="Drag to move pane"
-            className="pane-drag-grip"
-          >
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-              <circle cx="3.5" cy="8" r="1.2" />
-              <circle cx="8" cy="8" r="1.2" />
-              <circle cx="12.5" cy="8" r="1.2" />
-            </svg>
-          </span>
-        )}
-      </header>
+      </PaneCardHeader>
       {notice}
       {/* The terminal body stays mounted and laid out under Chat: unmounting it drops the canvas bindings and re-claims the
           terminal on return (a takeover and a resize), and display:none measures 0x0 and shrinks the PTY. Chat covers it
@@ -304,7 +363,7 @@ function PaneCard({
         )}
       </div>
       {footer}
-    </section>
+    </PaneCardFrame>
   );
 }
 
@@ -338,5 +397,12 @@ function PaneStatusIcon({
   return <StatusDot status={status} pingKey={pingKey} spin />;
 }
 
-export { AgentMark, PaneCard, PaneCardChromeContext };
-export type { PaneCardChrome, PaneCardProps, PaneCardStatus, PaneCardView };
+export { AgentMark, PaneCard, PaneCardChromeContext, PaneCardFrame, PaneCardHeader };
+export type {
+  PaneCardChrome,
+  PaneCardFrameProps,
+  PaneCardHeaderProps,
+  PaneCardProps,
+  PaneCardStatus,
+  PaneCardView,
+};

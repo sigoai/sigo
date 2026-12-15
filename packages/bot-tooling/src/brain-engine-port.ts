@@ -4,6 +4,8 @@ import type { BotToolResult } from "./tool-pack.ts";
 export interface BrainModelRef {
   readonly provider: string;
   readonly modelId: string;
+  /** A coding plan's thinking level; absent runs the coding agent's own setting. */
+  readonly effort?: string | undefined;
 }
 
 /** Named static or dynamic prompt section rendered into the Bot brain's system prompt. */

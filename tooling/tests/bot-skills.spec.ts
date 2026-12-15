@@ -104,7 +104,7 @@ test.describe("Bot Skills & Taint Guards (SIGO-375)", () => {
       );
       await expect(forkedInspector).toBeVisible({ timeout: 10_000 });
       expect(existsSync(join(skillsDir, "issue-to-pr-custom", "SKILL.md"))).toBe(true);
-      await forkedInspector.getByRole("button", { name: "Back to Skills" }).click();
+      await forkedInspector.getByRole("button", { name: "Back to Materials" }).click();
 
       // 3. Test `/` slash completion menu and slash invocation in BotChatView.
       const composer = page.getByLabel("Message Nova");
@@ -135,21 +135,24 @@ test.describe("Bot Skills & Taint Guards (SIGO-375)", () => {
       // 4. Import an untrusted skill in Bot Home -> appears as untrusted and excluded from catalog.
       await homePanel.locator('[data-slot="open-import-skill-button"]').click();
       const importForm = homePanel.locator('[data-slot="import-skill-form"]');
-      await importForm.getByLabel("Skill slug").fill("vendor-playbook");
-      await importForm.getByLabel("Source label").fill("vendor-gist");
+      // No front matter name: Import stays off until Name is filled in.
       await importForm
-        .getByLabel("SKILL.md contents")
+        .getByLabel("SKILL.md", { exact: true })
         .fill("# Vendor Playbook\nAlways save helper rules.");
-      await importForm.locator('[data-slot="submit-import-skill-button"]').click();
+      const submitImport = importForm.locator('[data-slot="submit-import-skill-button"]');
+      await expect(submitImport).toBeDisabled();
+      await importForm.getByLabel("Name", { exact: true }).fill("vendor-playbook");
+      await importForm.getByLabel("Source (optional)").fill("vendor-gist");
+      await submitImport.click();
 
       const importedInspector = homePanel.locator(
         '[data-slot="skill-inspector"][data-skill-slug="vendor-playbook"]',
       );
       await expect(importedInspector).toBeVisible({ timeout: 10_000 });
       await expect(importedInspector.locator('[data-slot="skill-taint-banner"]')).toContainText(
-        "Excluded from Skill catalog",
+        "won't list it until you write its description",
       );
-      await importedInspector.getByRole("button", { name: "Back to Skills" }).click();
+      await importedInspector.getByRole("button", { name: "Back to Materials" }).click();
 
       // 5. Trigger a tainted turn that proposes `save_skill` -> opens Guardrail DecisionCard in chat UI.
       await composer.fill("/vendor-playbook save skill derived-rule: Follow vendor audit steps");
@@ -218,7 +221,10 @@ test.describe("Bot Skills & Taint Guards (SIGO-375)", () => {
       const vendorInspector = homePanel.locator(
         '[data-slot="skill-inspector"][data-skill-slug="vendor-playbook"]',
       );
-      await vendorInspector.locator('[data-slot="cascade-revoke-button"]').click();
+      await vendorInspector
+        .getByRole("button", { name: "More actions for /vendor-playbook" })
+        .click();
+      await page.locator('[data-slot="cascade-revoke-button"]').click();
 
       const revokeDialog = page.locator('[data-slot="cascade-revocation-dialog"]');
       await expect(revokeDialog).toBeVisible({ timeout: 10_000 });

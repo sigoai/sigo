@@ -48,6 +48,11 @@ export interface ChatComposerOptions {
    * takes it into the draft, as in Claude Code's own input.
    */
   suggestion?: string | undefined;
+  /**
+   * The conversation the draft belongs to. With it, the draft (text, long pastes, uploaded images) outlives the composer
+   * and comes back when a composer with the same key mounts, such as after switching tabs.
+   */
+  draftKey?: string | undefined;
 }
 
 /** Props the composer uses from the surrounding thread (a waiting request, or a refused send reason). */

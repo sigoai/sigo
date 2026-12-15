@@ -312,7 +312,7 @@ function OpenSettingsDialog({
           <div className="min-h-0 flex-1 overflow-y-auto">
             <div
               data-layout="settings"
-              className="mx-auto flex max-w-180 flex-col gap-5.5 px-8 pt-4 pb-8 max-sm:px-4"
+              className="mx-auto flex max-w-180 flex-col gap-6 px-8 pt-4 pb-8 max-sm:px-4"
             >
               <SectionBody section={section} />
             </div>

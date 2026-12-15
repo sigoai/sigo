@@ -109,6 +109,14 @@ A set of panes split into rows or columns inside a space. Explicitly named tabs 
 **Pane**:
 A layout slot displaying content. Multiple panes may display the same terminal. A pane can be moved within its tab: beside another pane, along an outer edge of the tab, or swapped with another pane. Moving a pane rearranges the layout without restarting or reconnecting its terminal.
 
+**Pane name**:
+An optional name a person gives a pane, shared with Herdr App. It replaces the automatic title in that pane's header, need not be unique, and belongs to the pane rather than its terminal, so another pane showing the same terminal does not inherit it. Clearing it restores the automatic title.
+_Avoid_: Terminal name (fixed when a terminal is created), pane title (the text currently shown, whether named or automatic)
+
+**Terminal ID**:
+The short identifier core assigns to a terminal, such as `t7`, or `vps/t3` on a remote machine. People and agents use it to point at one exact terminal wherever it is displayed.
+_Avoid_: Terminal address (in UI copy), pane ID
+
 **Close / End**:
 Two distinct actions in a pane menu. **Close** (`Close pane (keep running)` / `Close tab (keep running)`) removes the terminal from the layout while core keeps running the program, and supports single-window undo for the most recent close. **End** (`End terminal`) removes it from the layout and asks core to terminate the program.
 

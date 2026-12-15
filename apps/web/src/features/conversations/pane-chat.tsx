@@ -182,6 +182,7 @@ export function PaneChatBody({
   agentApp,
   where,
   usage,
+  draftKey,
   onTerminal,
   onRetry,
 }: {
@@ -202,6 +203,8 @@ export function PaneChatBody({
   readonly where?: string | undefined;
   /** The agent's limits for the ring under the composer (`useChatUsage`). */
   readonly usage?: ChatUsage | undefined;
+  /** The conversation the composer's draft belongs to, so it survives switching tabs (`ChatComposerOptions.draftKey`). */
+  readonly draftKey?: string | undefined;
   readonly onTerminal: () => void;
   readonly onRetry: () => void;
 }) {
@@ -266,6 +269,7 @@ export function PaneChatBody({
         settings,
         onSetting,
         usage,
+        draftKey,
       }}
       loadingOlder={state.status === "open" && state.older === "loading"}
       onLoadOlder={

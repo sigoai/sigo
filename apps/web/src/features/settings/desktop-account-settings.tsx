@@ -24,8 +24,10 @@ import {
   useDesktopRemoveEnvironment,
   useDesktopSignOut,
 } from "../desktop/use-desktop.ts";
+import { ComputerIcon, ROW_ACTION_CLASS, STATUS_COLUMN_CLASS } from "../devices/device-views.tsx";
 import { useEnvironmentProjection } from "../environment/environment-projection.ts";
 import { useLocalClient } from "../environment/use-local-environment.ts";
+import { AccountCard } from "./account-card.tsx";
 
 // Account and "My computers" sections of the "Account & devices" settings tab (DeskDevices board): Account and
 // "My computers" come from the Account Service (main process holds Bearer), while devices, approval requests,
@@ -100,16 +102,8 @@ function ComputerRow({
     <SettingsRow
       role="listitem"
       aria-label={environment.name}
-      className="gap-3.5"
-      leading={
-        <span
-          aria-hidden="true"
-          className={cn(
-            "block size-1.75 rounded-capsule",
-            environment.online ? "bg-status-done" : "border border-fg-subtle",
-          )}
-        />
-      }
+      className="gap-3"
+      leading={<ComputerIcon />}
       label={
         <span className="flex items-center gap-2">
           <span className="truncate">{environment.name}</span>
@@ -122,17 +116,29 @@ function ComputerRow({
       }
       description={meta}
     >
-      <span className="text-body-sm text-fg-muted">{status}</span>
-      {onRemove && (
+      <span className={STATUS_COLUMN_CLASS}>
+        <span
+          aria-hidden="true"
+          className={cn(
+            "size-1.75 flex-none rounded-capsule",
+            environment.online ? "bg-status-done" : "border border-fg-subtle",
+          )}
+        />
+        {status}
+      </span>
+      {onRemove ? (
         <Button
           type="button"
           variant="secondary"
           size="small"
           aria-label={`Remove ${environment.name}`}
+          className={ROW_ACTION_CLASS}
           onClick={onRemove}
         >
           Remove
         </Button>
+      ) : (
+        <span aria-hidden="true" className={ROW_ACTION_CLASS} />
       )}
     </SettingsRow>
   );
@@ -152,13 +158,9 @@ function Computers() {
   return (
     <SettingsSection
       title="My computers"
-      actions={
-        data && (
-          <span className="pr-3 text-body-sm text-fg-subtle">
-            {data.environments.length} / {data.quota} computers · phones and browsers don't use up a
-            slot
-          </span>
-        )
+      description={
+        data &&
+        `${data.environments.length} of ${data.quota} · phones and browsers don't use a slot`
       }
     >
       {environments.isPending && <Skeleton className="h-15.5 w-full" />}
@@ -191,10 +193,12 @@ function Computers() {
         </SettingsGroup>
       )}
       <RemoveComputerDialog removal={removal} />
-      <p className="m-0 px-3 text-body-sm text-fg-subtle">
-        Install Sigo on another computer and sign in to the same account, and it appears here
-        automatically. Servers without a GUI run{" "}
-        <code className="font-mono text-fg-muted">sigo computer link --device-code</code>.
+      <p className="m-0 px-3 text-label text-fg-subtle">
+        To add a computer, sign in on it with this account. Without a screen, run{" "}
+        <code className="font-mono whitespace-nowrap text-fg-muted">
+          sigo computer link --device-code
+        </code>
+        .
       </p>
     </SettingsSection>
   );
@@ -209,20 +213,10 @@ function SignedInAccount({
   const provider = state.provider && PROVIDER_NAMES[state.provider];
   return (
     <section aria-label="Account" className="flex flex-col gap-2">
-      <SettingsGroup className="flex-row flex-wrap items-center gap-3.5 p-panel-p">
-        <span
-          aria-hidden="true"
-          className="grid size-10 flex-none place-items-center rounded-capsule bg-fill-strong text-title font-semibold text-fg"
-        >
-          {state.account.name.slice(0, 1).toUpperCase()}
-        </span>
-        <span className="flex min-w-50 flex-1 flex-col gap-0.5">
-          <span className="text-title font-semibold">{state.account.name}</span>
-          <span className="text-body-sm text-fg-muted">
-            {provider ? `${provider} sign-in` : state.account.email} ·{" "}
-            {state.official ? "official server" : state.server} · end-to-end encrypted
-          </span>
-        </span>
+      <AccountCard
+        name={state.account.name}
+        detail={`${provider ? `${provider} sign-in` : state.account.email} · ${state.official ? "official server" : state.server} · end-to-end encrypted`}
+      >
         <Button
           type="button"
           variant="secondary"
@@ -232,11 +226,25 @@ function SignedInAccount({
         >
           Sign out
         </Button>
-      </SettingsGroup>
+      </AccountCard>
       {state.link !== "linked" && (
-        <Alert variant="destructive">
-          <AlertDescription>{linkText(state)}</AlertDescription>
-        </Alert>
+        <SettingsGroup role="alert" className="flex-row items-start gap-3 p-3 text-body">
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            aria-hidden="true"
+            className="mt-0.5 flex-none text-danger"
+          >
+            <circle cx="8" cy="8" r="6.2" />
+            <path d="M8 4.8v3.6M8 11v.1" />
+          </svg>
+          <span className="min-w-0 flex-1">{linkText(state)}</span>
+        </SettingsGroup>
       )}
       {signOut.isError && (
         <Alert variant="destructive">

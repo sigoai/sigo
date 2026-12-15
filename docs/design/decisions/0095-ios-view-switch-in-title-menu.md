@@ -7,6 +7,8 @@ date: 2026-12-09
 
 # 0095 iOS: Terminal / Chat / Changes switch from the title menu, not a segmented control
 
+> Superseded by [0139](./0139-ios-view-switch-in-more-menu.md) (2026-12-15): the Terminal / Chat choice and `Changes` moved to the `More` menu. The removal of the segmented row below the bar stands.
+
 ## Background
 
 [0034](./0034-chat-ios.md) and [0038](./0038-changes-view.md) put a glass `Terminal | Chat (| Changes)` segmented control on its own row below the iPhone navigation bar. The row takes about 50pt, and the conversation scrolls under it, so the pill sits on top of message text. Boards [IOSChat](../IOSChat.dc.html) (`viewMenu`), [IOSTerminal](../IOSTerminal.dc.html) and [IOSChanges](../IOSChanges.dc.html).

@@ -3,7 +3,7 @@
 # Desktop · Appearance settings (DeskAppearance)
 
 - Source: [DeskAppearance.dc.html](../DeskAppearance.dc.html)
-- Source hash: `sha256:b9ece77132347be3`
+- Source hash: `sha256:99bd56c138330779`
 - Page title: Sigo appearance settings
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -22,8 +22,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop | desktop | implemented | 0 |
-| platform=web | web | implemented | 0 |
+| platform=desktop | desktop | implemented | 1 |
+| platform=web | web | implemented | 1 |
 
 State screenshots (run `pnpm design:render DeskAppearance` into `docs/design/export/DeskAppearance/`, 2×, not committed):
 
@@ -41,7 +41,7 @@ State screenshots (run `pnpm design:render DeskAppearance` into `docs/design/exp
 
 ## Token
 
-`--accent`, `--elevation-modal`, `--fg`, `--fg-muted`, `--fg-subtle`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--font-mono`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--surface-card`, `--surface-card-dim`, `--surface-ground`
+`--accent`, `--danger`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-danger`, `--fg-subtle`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--font-mono`, `--font-sans`, `--line-focus`, `--line-hair`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--surface-card`, `--surface-card-dim`, `--surface-ground`, `--surface-group`
 
 ## Structure
 
@@ -65,32 +65,29 @@ Only semantic elements, control flow (if / each) and component references are ke
     - section
       - h2 “Terminal”
       - “Font”
-      - “Monospace font; CJK characters align in two columns”
-      - label “Terminal font”
-      - select
-        - option “JetBrains Mono”
-        - option “SF Mono”
-        - option “Berkeley Mono · not installed”
-      - “Font size”
-      - “When input is not from this device, only the local view scales; the PTY size on the computer stays the same”
-      - label “Terminal font size”
+      - “CJK characters take two columns”
+      - button type=“button”
+        - “JetBrains Mono”
+        - svg
+      - label “Font size”
+      - “While observing, only your view scales, not the terminal on the computer”
       - input type=“range”
-      - “14px”
+      - “14 px”
       - “Color scheme”
-      - div role=“radiogroup” aria-label=“Terminal color scheme”
+      - div role=“radiogroup”
         - each `{{schemes}}` as `c`
           - button role=“radio” aria-checked=“{{c.on}}” type=“button”
             - “●”
             - “pnpm check”
             - “?”
             - “move to done?”
-            - “2 Wait until I finish testing”
+            - “2 Wait for CI”
             - “{{c.name}}”
     - section
       - h2 “Layout”
       - “Density”
-      - “Compact reduces row height in the sidebar and tabs”
-      - div role=“radiogroup” aria-label=“Density”
+      - “Compact makes sidebar rows and tabs shorter”
+      - div role=“radiogroup”
         - button role=“radio” aria-checked=“true” type=“button” “Comfortable”
         - button role=“radio” aria-checked=“false” type=“button” “Compact”
 
@@ -104,25 +101,20 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Theme”
 - “Terminal”
 - “Font”
-- “Monospace font; CJK characters align in two columns”
-- “Terminal font”
+- “CJK characters take two columns”
 - “JetBrains Mono”
-- “SF Mono”
-- “Berkeley Mono · not installed”
 - “Font size”
-- “When input is not from this device, only the local view scales; the PTY size on the computer stays the same”
-- “Terminal font size”
-- “14px”
+- “While observing, only your view scales, not the terminal on the computer”
+- “14 px”
 - “Color scheme”
-- “Terminal color scheme”
 - “●”
 - “pnpm check”
 - “?”
 - “move to done?”
-- “2 Wait until I finish testing”
+- “2 Wait for CI”
 - “Layout”
 - “Density”
-- “Compact reduces row height in the sidebar and tabs”
+- “Compact makes sidebar rows and tabs shorter”
 - “Comfortable”
 - “Compact”
 

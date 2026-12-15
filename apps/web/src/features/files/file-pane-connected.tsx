@@ -1,7 +1,7 @@
 import { filesEnvironmentKey } from "@sigo/files/client";
 import type { FilesAgentWrite, FilesChangeEntry, FilesChangesSnapshot } from "@sigo/files/contract";
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type PointerEventHandler } from "react";
 
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { environmentKey } from "../environment/environment-api.ts";
@@ -33,10 +33,14 @@ export interface FilePaneCardProps {
   readonly coreId: string;
   readonly absolutePath: string;
   readonly focused: boolean;
+  readonly solo?: boolean | undefined;
   readonly visible: boolean;
   readonly expanded: boolean;
   readonly zoomDisabled: boolean;
   readonly closeDisabled: boolean;
+  readonly draggable?: boolean | undefined;
+  readonly dragging?: boolean | undefined;
+  readonly onHeaderPointerDown?: PointerEventHandler<HTMLElement> | undefined;
   readonly resize?: { readonly disabled: boolean; readonly onStart: () => void } | undefined;
   readonly onFocus: () => void;
   readonly onToggleExpand: () => void;
@@ -95,10 +99,14 @@ export function FilePaneCard({
   coreId,
   absolutePath,
   focused,
+  solo = false,
   visible,
   expanded,
   zoomDisabled,
   closeDisabled,
+  draggable = false,
+  dragging = false,
+  onHeaderPointerDown,
   resize,
   onFocus,
   onToggleExpand,
@@ -284,9 +292,13 @@ export function FilePaneCard({
       readState={effectiveReadState}
       change={fileChange}
       focused={focused}
+      solo={solo}
       expanded={expanded}
       zoomDisabled={zoomDisabled}
       closeDisabled={closeDisabled}
+      draggable={draggable}
+      dragging={dragging}
+      onHeaderPointerDown={onHeaderPointerDown}
       resize={resize}
       onFocus={onFocus}
       onToggleExpand={onToggleExpand}

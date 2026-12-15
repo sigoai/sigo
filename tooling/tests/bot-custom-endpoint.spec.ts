@@ -117,7 +117,9 @@ test.describe("Custom endpoint flow (SIGO-806)", () => {
       await expect(section).toBeVisible();
 
       // Open Add provider dialog and click Custom endpoint.
-      await section.locator('[data-slot="add-provider-row-button"]').click();
+      // Add provider… ends the Provider menu (decision 0137).
+      await section.locator('[data-slot="bot-model-provider"]').click();
+      await page.locator('[data-slot="add-provider-row-button"]').click();
       const addDialog = page.locator('[data-slot="add-provider-dialog"]');
       await expect(addDialog).toBeVisible();
       await addDialog.locator('[data-slot="add-provider-row"][data-provider-id="custom"]').click();
@@ -175,7 +177,9 @@ test.describe("Custom endpoint flow (SIGO-806)", () => {
       // 7. Connect a SECOND custom endpoint on the same computer speaking Anthropic API (with key).
       await page.locator('[data-slot="bot-header-capsule"]').click();
       await homePanel.getByRole("button", { name: "Bot settings" }).click();
-      await section.locator('[data-slot="add-provider-row-button"]').click();
+      // Add provider… ends the Provider menu (decision 0137).
+      await section.locator('[data-slot="bot-model-provider"]').click();
+      await page.locator('[data-slot="add-provider-row-button"]').click();
       await expect(addDialog).toBeVisible();
       await addDialog.locator('[data-slot="add-provider-row"][data-provider-id="custom"]').click();
 

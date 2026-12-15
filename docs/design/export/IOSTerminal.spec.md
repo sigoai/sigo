@@ -3,7 +3,7 @@
 # iOS · Terminal (IOSTerminal)
 
 - Source: [IOSTerminal.dc.html](../IOSTerminal.dc.html)
-- Source hash: `sha256:e258260992e5d1f1`
+- Source hash: `sha256:d7ce9a2090e03d5e`
 - Page title: Sigo iOS Terminal
 - Group: iOS
 - Preview size: 390 × 844
@@ -24,13 +24,13 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `input` | enum | box / keys | "box" |
 | `composer` | enum | line / expanded | "line" |
 | `keyboard` | enum | up / down | "up" |
-| `overlay` | enum | none / sendMenu / history / switching | "none" |
+| `overlay` | enum | none / more / sendMenu / history / switching | "none" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| mode=observe / control, input=box, composer=line, prompt=none, interrupted=none, pinch=false, scroll=top | ios | partial | 5 |
+| mode=observe / control, input=box, composer=line, prompt=none, interrupted=none, pinch=false, scroll=top | ios | partial | 6 |
 | mode=observe, prompt=none, interrupted=none, pinch=false, scroll=top | android | partial | 1 |
 | prompt=jump / unavailable, pinch=false, scroll=top | ios | not-started | 0 |
 | interrupted=resume / shellOnly, pinch=false, scroll=top | ios | not-started | 0 |
@@ -39,6 +39,7 @@ Manifest records (`docs/design/manifest.json`):
 | mode=observe, scroll=scrolled | android | partial | 0 |
 | mode=observe / control, input=keys, prompt=none, interrupted=none, pinch=false, scroll=top | ios | partial | 0 |
 | mode=control, input=box, composer=expanded, prompt=none, interrupted=none, pinch=false, scroll=top | ios | partial | 3 |
+| mode=observe, overlay=more, prompt=none, interrupted=none, pinch=false, scroll=top | ios | not-started | 0 |
 | mode=control, input=box / keys, composer=line, keyboard=down, overlay=none, prompt=none, interrupted=none, pinch=false, scroll=top | ios | partial | 0 |
 | mode=control, input=box, composer=line, keyboard=up, overlay=sendMenu, prompt=none, interrupted=none, pinch=false, scroll=top | ios | partial | 1 |
 | mode=control, input=box, composer=expanded, keyboard=up, overlay=history, prompt=none, interrupted=none, pinch=false, scroll=top | ios | partial | 1 |
@@ -74,6 +75,8 @@ State screenshots (run `pnpm design:render IOSTerminal` into `docs/design/export
 | mode=control, prompt=none, interrupted=none, pinch=false, scroll=top, input=keys | light | `IOSTerminal/mode-control__prompt-none__interrupted-none__pinch-false__scroll-top__input-keys.light.png` |
 | mode=control, prompt=none, interrupted=none, pinch=false, scroll=top, input=box, composer=expanded | dark | `IOSTerminal/mode-control__prompt-none__interrupted-none__pinch-false__scroll-top__input-box__composer-expanded.dark.png` |
 | mode=control, prompt=none, interrupted=none, pinch=false, scroll=top, input=box, composer=expanded | light | `IOSTerminal/mode-control__prompt-none__interrupted-none__pinch-false__scroll-top__input-box__composer-expanded.light.png` |
+| mode=observe, prompt=none, interrupted=none, pinch=false, scroll=top, overlay=more | dark | `IOSTerminal/mode-observe__prompt-none__interrupted-none__pinch-false__scroll-top__overlay-more.dark.png` |
+| mode=observe, prompt=none, interrupted=none, pinch=false, scroll=top, overlay=more | light | `IOSTerminal/mode-observe__prompt-none__interrupted-none__pinch-false__scroll-top__overlay-more.light.png` |
 | mode=control, prompt=none, interrupted=none, pinch=false, scroll=top, input=box, composer=line, keyboard=down, overlay=none | dark | `IOSTerminal/mode-control__prompt-none__interrupted-none__pinch-false__scroll-top__input-box__composer-line__keyboard-down__overlay-none.dark.png` |
 | mode=control, prompt=none, interrupted=none, pinch=false, scroll=top, input=box, composer=line, keyboard=down, overlay=none | light | `IOSTerminal/mode-control__prompt-none__interrupted-none__pinch-false__scroll-top__input-box__composer-line__keyboard-down__overlay-none.light.png` |
 | mode=control, prompt=none, interrupted=none, pinch=false, scroll=top, input=keys, composer=line, keyboard=down, overlay=none | dark | `IOSTerminal/mode-control__prompt-none__interrupted-none__pinch-false__scroll-top__input-keys__composer-line__keyboard-down__overlay-none.dark.png` |
@@ -91,7 +94,7 @@ Does not reference shared components.
 
 ## Token
 
-`--accent`, `--accent-dim`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-tooltip`, `--fg-subtle`, `--fg-terminal`, `--fg-terminal-dim`, `--fill-key`, `--fill-key-active`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-glass`, `--surface-grouped`, `--surface-terminal`, `--surface-tooltip`
+`--accent`, `--accent-dim`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-tooltip`, `--fg-subtle`, `--fg-terminal`, `--fg-terminal-dim`, `--fill-key`, `--fill-key-active`, `--fill-segment`, `--fill-segment-on`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-glass`, `--surface-grouped`, `--surface-terminal`, `--surface-tooltip`
 
 ## Structure
 
@@ -101,17 +104,30 @@ Only semantic elements, control flow (if / each) and component references are ke
 - header aria-label=“Terminal navigation bar”
   - a aria-label=“Back to Inbox” → IOSInbox
     - svg
-    - “Inbox”
-  - button aria-label=“SIGO-13 wrap-up, Terminal view. Switch view” aria-expanded=“false” type=“button”
+  - a aria-label=“SIGO-13 wrap-up, sigo in sigo-13. Pane 1 of 3. Show panes” → IOSPaneMap
     - “SIGO-13 wrap-up”
-    - “Terminal”
-    - “· sigo · sigo-13”
-    - svg
-  - span aria-label=“Pane 1 of 3”
-  - button aria-label=“Panes in tab: 3, current is left” type=“button”
-  - button aria-label=“More” type=“button”
+    - “sigo · sigo-13”
+  - button aria-label=“More” aria-expanded=“{{moreMenuAttr}}” type=“button”
     - svg
 - if `{{showPeerNote}}` “MacBook Pro typed just now”
+- if `{{showMoreMenu}}`
+  - div role=“menu” aria-label=“More”
+    - div role=“group” aria-label=“View”
+      - span role=“menuitemradio” aria-checked=“true”
+        - svg
+        - “Terminal”
+      - a role=“menuitemradio” aria-checked=“false” → IOSChat
+        - svg
+        - “Chat”
+    - div role=“separator”
+    - a role=“menuitem” → IOSChanges
+      - svg
+      - “Changes”
+      - “4 files”
+    - a role=“menuitem” → IOSPaneMap
+      - svg
+      - “Panes”
+      - “3”
 - if `{{observing}}`
   - pre aria-label=“{{frameLabel}}”
     - “SIGO-22 merged into integration branch”
@@ -252,15 +268,18 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - “Terminal navigation bar”
 - “Back to Inbox”
-- “Inbox”
-- “SIGO-13 wrap-up, Terminal view. Switch view”
+- “SIGO-13 wrap-up, sigo in sigo-13. Pane 1 of 3. Show panes”
 - “SIGO-13 wrap-up”
-- “Terminal”
-- “· sigo · sigo-13”
-- “Pane 1 of 3”
-- “Panes in tab: 3, current is left”
+- “sigo · sigo-13”
 - “More”
 - “MacBook Pro typed just now”
+- “View”
+- “Terminal”
+- “Chat”
+- “Changes”
+- “4 files”
+- “Panes”
+- “3”
 - “SIGO-22 merged into integration branch”
 - “5a993123”
 - “, Standards and Spec reviews ran in parallel”

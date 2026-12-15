@@ -167,6 +167,11 @@ export async function launchDesktop(
   return app;
 }
 
+export async function showAllDesktopComputers(window: Page): Promise<void> {
+  await window.getByRole("button", { name: "Filter by computer" }).click();
+  await window.getByRole("menuitemradio", { name: "All computers" }).click();
+}
+
 /** Click Sign in in the Account region, complete browser authorization via stub, and deliver the deep link back to desktop. */
 export async function signInDesktop(
   app: ElectronApplication,

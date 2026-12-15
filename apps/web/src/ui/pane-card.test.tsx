@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
 
-import { PaneCard } from "./pane-card.tsx";
+import { PaneCard, PaneCardFrame, PaneCardHeader } from "./pane-card.tsx";
 
 function parts() {
   const card = document.querySelector('[data-slot="pane-card"]');
@@ -302,5 +302,47 @@ describe("PaneCard terminal | chat body", () => {
     );
     expect(terminalTab.querySelector('[data-slot="segment-thumb"]')).toBeNull();
     expect(chatTab.querySelector('[data-slot="segment-thumb"]')).not.toBeNull();
+  });
+});
+
+describe("PaneCardFrame and PaneCardHeader", () => {
+  test("provides shared decision-0138 surface, solo, and draggable header shell for non-terminal panes", () => {
+    const { rerender } = render(
+      <PaneCardFrame
+        {...({ "data-slot": "context-menu-trigger" } as Record<string, string>)}
+        slot="file-pane-card"
+        aria-label="workbench-layout.tsx file pane"
+        focused
+        dragging
+      >
+        <PaneCardHeader draggable>
+          <h2>workbench-layout.tsx</h2>
+        </PaneCardHeader>
+        <div>Body</div>
+      </PaneCardFrame>,
+    );
+
+    const frame = screen.getByRole("region", { name: "workbench-layout.tsx file pane" });
+    expect(frame).toHaveAttribute("data-slot", "file-pane-card");
+    expect(frame).toHaveAttribute("data-pane-frame", "");
+    expect(frame).toHaveAttribute("data-focused", "true");
+    expect(frame).toHaveAttribute("data-drag-source", "true");
+    expect(frame).toHaveClass("bg-surface-pane", "rounded-panel", "z-1");
+    expect(frame).not.toHaveClass("shadow-rest");
+    expect(frame.querySelector('[data-slot="pane-card-head"]')).toHaveAttribute(
+      "data-draggable",
+      "true",
+    );
+    expect(screen.getByRole("img", { name: "Drag to move pane" })).toBeInTheDocument();
+
+    rerender(
+      <PaneCardFrame slot="file-pane-card" aria-label="workbench-layout.tsx file pane" focused solo>
+        <PaneCardHeader>
+          <h2>workbench-layout.tsx</h2>
+        </PaneCardHeader>
+      </PaneCardFrame>,
+    );
+    expect(frame).toHaveClass("bg-surface-pane-solo");
+    expect(frame).toHaveAttribute("data-solo", "true");
   });
 });

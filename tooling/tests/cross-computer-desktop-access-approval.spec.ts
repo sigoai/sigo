@@ -18,7 +18,7 @@ import {
   readCoreLayout,
   isOtherComputer,
 } from "./cross-computer-fixture.ts";
-import { launchDesktop, signInDesktop } from "./desktop-fixture.ts";
+import { launchDesktop, showAllDesktopComputers, signInDesktop } from "./desktop-fixture.ts";
 import { runHostDaemon, runDevices, runDevicesAsync, runLogin } from "./host-daemon-fixture.ts";
 import { type LocalEnvironment } from "./local-environment.ts";
 
@@ -208,6 +208,7 @@ test.describe("桌面汇总账号下的电脑", () => {
     });
     await signInDesktop(app, window, service, github);
     await window.goto(new URL("/", window.url()).href);
+    await showAllDesktopComputers(window);
     const tokyo = group(spaces, 1);
     const dot = tokyo.locator('[data-slot="status-dot"]').first();
     await expect(dot).toHaveAttribute("title", "Online", {
@@ -288,6 +289,7 @@ test.describe("桌面汇总账号下的电脑", () => {
     // Signing in loads the other Computer's Spaces through the Secure channel.
     await signInDesktop(app, window, service, github);
     await window.goto(new URL("/", window.url()).href);
+    await showAllDesktopComputers(window);
     const tokyo = group(spaces, 1);
     await expect(tokyo.locator('[data-slot="status-dot"]').first()).toHaveAttribute(
       "title",
@@ -383,6 +385,7 @@ test.describe("桌面汇总账号下的电脑", () => {
     });
     await signInDesktop(app, window, service, github);
     await window.goto(new URL("/", window.url()).href);
+    await showAllDesktopComputers(window);
     const localPath = await localWorkbench(window);
     await expect(spaces.locator('[data-slot="computer-spaces"]')).toHaveCount(2, {
       timeout: 30_000,

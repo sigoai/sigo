@@ -25,6 +25,10 @@ export const BOT_SETTINGS_FIX_ACTION_CLASS = cn(
   "text-accent hover:text-accent",
 );
 
+/** Quiet value menu at the end of a row (DeskBotChat `valueBtn`, decision 0137): the value, then an up-down chevron. */
+export const BOT_SETTINGS_VALUE_MENU_CLASS =
+  "-mr-1.5 inline-flex h-7 max-w-3/5 min-w-0 flex-none cursor-pointer items-center gap-1.5 rounded-inner border-0 bg-transparent pr-1.5 pl-2 text-body whitespace-nowrap text-fg transition-colors outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus disabled:cursor-default disabled:text-fg-disabled disabled:hover:bg-transparent";
+
 /** Text input, select or textarea in a Bot settings form (decision 0137): 30px, inner radius, hairline ring. */
 export const BOT_SETTINGS_INPUT_CLASS =
   "h-7.5 w-full min-w-0 rounded-inner border-0 bg-surface-popover px-2.5 text-body text-fg ring-1 ring-line-hair outline-none placeholder:text-fg-subtle focus-visible:ring-2 focus-visible:ring-line-focus disabled:opacity-50";
@@ -44,7 +48,7 @@ export function BotSettingsRowText({
     <span className="flex min-w-0 flex-1 flex-col">
       <span className="truncate text-body text-fg">{title}</span>
       {sub !== undefined && (
-        <span className="flex min-w-0 items-center gap-1.25 truncate text-label text-fg-subtle">
+        <span className="flex min-w-0 items-center gap-1.25 truncate text-label text-fg-muted">
           {sub}
         </span>
       )}
@@ -58,6 +62,7 @@ export function BotSettingsRowText({
  */
 export function BotSettingsSection({
   label,
+  count,
   description,
   action,
   className,
@@ -65,13 +70,23 @@ export function BotSettingsSection({
   ...props
 }: Omit<ComponentProps<"section">, "aria-label"> & {
   readonly label: string;
+  /** Item count after the label in `fg-subtle` ("Skills 6"). */
+  readonly count?: number | undefined;
   readonly description?: ReactNode;
   readonly action?: ReactNode;
 }) {
   return (
     <section aria-label={label} className={cn("flex flex-col", className)} {...props}>
       <div className="flex min-h-4.5 items-center justify-between gap-2 px-1">
-        <h3 className="m-0 text-body font-semibold text-fg">{label}</h3>
+        <h3 className="m-0 text-body font-semibold text-fg">
+          {count === undefined ? (
+            label
+          ) : (
+            <>
+              {label} <span className="font-normal text-fg-subtle">{count}</span>
+            </>
+          )}
+        </h3>
         {action}
       </div>
       {description !== undefined && (

@@ -548,6 +548,13 @@
       "expand": "fill",
       "is_interactive": true
     },
+    "DeskBotMaterials.dc.html": {
+      "x": 19760,
+      "y": 1000,
+      "w": 340,
+      "h": 1160,
+      "title": "Desktop · Bot home Materials"
+    },
     "DeskBotNew.dc.html": {
       "x": 21280,
       "y": 0,
@@ -907,6 +914,14 @@
       "w": 390,
       "h": 844,
       "title": "iOS · Add provider"
+    },
+    "DeskSettingsGeneral.dc.html": {
+      "x": 4580,
+      "y": 5708,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · General settings",
+      "expand": "fill"
     }
   },
   "createdOnFiles": {
@@ -1072,6 +1087,7 @@
     "DeskAddMachine.dc.html",
     "BotDecisionCard.dc.html",
     "DeskBotChat.dc.html",
+    "DeskBotMaterials.dc.html",
     "DeskBotNew.dc.html",
     "DeskPlanUsage.dc.html",
     "IOSBotsList.dc.html",

@@ -67,7 +67,7 @@ export function DesktopAppearance() {
   return (
     <>
       <SettingsSection title="Theme">
-        <SettingsGroup className="p-4">
+        <SettingsGroup className="p-3">
           <SettingsChoiceGroup
             aria-label="Theme"
             value={appearance.theme}
@@ -93,14 +93,12 @@ export function DesktopAppearance() {
       </SettingsSection>
       <SettingsSection title="Layout">
         <SettingsGroup>
-          <SettingsRow
-            label="Density"
-            description="Compact reduces row height in the sidebar and tabs"
-          >
+          <SettingsRow label="Density" description="Compact makes sidebar rows and tabs shorter">
             <SegmentedToggleGroup
               type="single"
               segmentSize="sm"
               aria-label="Density"
+              className="w-55"
               value={appearance.density}
               onValueChange={(value) => {
                 const density = densitySchema.safeParse(value);
@@ -108,7 +106,7 @@ export function DesktopAppearance() {
               }}
             >
               {DENSITIES.map(({ value, label }) => (
-                <SegmentedToggleGroupItem key={value} value={value}>
+                <SegmentedToggleGroupItem key={value} value={value} className="flex-1">
                   {label}
                 </SegmentedToggleGroupItem>
               ))}

@@ -32,6 +32,7 @@ import {
 } from "../workbench/terminal-option-keys.ts";
 import { commandTitle } from "../workbench/workbench-commands.ts";
 import { inspectKeyboardBackup, keyboardPreferenceSaveError } from "./keyboard-backup-plan.ts";
+import { SettingsField } from "./settings-field.tsx";
 import {
   applyKeyboardPreferencesBackup,
   canCoordinateKeyboardPreferences,
@@ -190,7 +191,7 @@ export function KeyboardImportDialog({
           size="small"
           disabled={!canCoordinateKeyboardPreferences()}
         >
-          Import configuration
+          Import...
         </Button>
       </DialogTrigger>
       <DialogContent
@@ -208,22 +209,20 @@ export function KeyboardImportDialog({
           </DialogDescription>
         </DialogHeader>
         <div className="flex min-h-0 flex-col gap-3 overflow-y-auto">
-          <div className="flex flex-col gap-2">
-            <label htmlFor={fileInput} className="text-body-sm font-medium">
-              Keyboard configuration file
-            </label>
+          <SettingsField label="Keyboard configuration file" htmlFor={fileInput}>
             <Input
               id={fileInput}
               type="file"
               accept=".json,application/json"
               disabled={feedback?.saving}
+              className="h-7.5 px-2.5 text-body"
               onChange={(event) => {
                 const file = event.currentTarget.files?.[0];
                 event.currentTarget.value = "";
                 if (file) void readFile(file);
               }}
             />
-          </div>
+          </SettingsField>
           {feedback?.reading && (
             <p role="status" className="m-0 text-body-sm">
               Reading configuration…
@@ -237,7 +236,7 @@ export function KeyboardImportDialog({
           {snapshot?.stored.status === "invalid" && (
             <Alert variant="destructive">
               <AlertDescription>
-                Use Restore all defaults to fix the corrupted configuration before applying.
+                Use Restore defaults to fix the corrupted configuration before applying.
               </AlertDescription>
             </Alert>
           )}

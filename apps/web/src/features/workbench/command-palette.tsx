@@ -10,8 +10,6 @@ import {
   paletteSections,
   rankPaletteItems,
   scopeKey,
-  scopeLabel,
-  scopePlaceholder,
   spacesScopePreselected,
   type PaletteResult,
   type Scope,
@@ -22,7 +20,6 @@ import { useRef, useState, type KeyboardEvent } from "react";
 
 import {
   Command,
-  CommandInput,
   CommandList,
   Dialog,
   DialogContent,
@@ -42,7 +39,8 @@ import { guardPaletteKeys, isPaletteComposing, itemKeyIntent } from "./palette-k
 import { recordPaletteChoice, usePaletteMemory } from "./palette-memory-storage.ts";
 import { useCurrentDestination } from "./palette-memory-sync.tsx";
 import { panelActions } from "./palette-panel-actions.ts";
-import { PaletteFooter, PaletteResultGroups, ScopeChip } from "./palette-results.tsx";
+import { PaletteFooter, PaletteResultGroups } from "./palette-results.tsx";
+import { PaletteSearchInput, searchPrompt } from "./palette-search-input.tsx";
 import { choosePaletteShortcut } from "./palette-shortcut-choice.ts";
 import { canRunShortcut, useShortcutHint } from "./shortcuts.ts";
 import { useWorkbenchCommands, type PresentedAction } from "./use-action-presentation.ts";
@@ -61,8 +59,8 @@ import { useWorkbenchStores } from "./workbench-stores.tsx";
 
 // Command palette (ADR-0065, DeskPalette, decision 0130), shared by the sidebar Search trigger and its shortcut.
 // Typing shows one Results list ranked across kinds; each row ends with its kind. Items come from `usePaletteSources`
-// (projections owned by their contexts), so a new item kind needs no change here; the sidebar computer filter only
-// lifts that computer's items. Opening the palette starts no request.
+// (projections owned by their contexts). Desktop starts in the sidebar's computer scope and can expand for one search.
+// Opening the palette starts no request.
 // Rows run their item's Commands from the registry: Enter the primary Command, Cmd+Enter (Ctrl+Enter on Windows/Linux)
 // the alternate open only while it has a place, and Cmd+K (Ctrl+K) opens the selected item's action panel (SIGO-741).
 
@@ -73,6 +71,7 @@ export function CommandPalette({
   onOpenChange,
   computers,
   filter,
+  scopeByComputer = false,
   botsHidden = false,
   onNewBot,
   onShowBots,
@@ -85,8 +84,9 @@ export function CommandPalette({
   onOpenChange: () => void;
   /** Every computer listed for the account; items come from those this device holds current Access to. */
   computers: readonly Computer[];
-  /** Sidebar computer filter (`all` or an Environment id): only raises that computer's items and picks the New Space target. */
+  /** Sidebar computer filter (`all` or an Environment id). */
   filter: string;
+  scopeByComputer?: boolean;
   /** Whether the sidebar Bots section is currently hidden. */
   botsHidden?: boolean;
   /** Opens the single-screen New Bot dialog. */
@@ -100,6 +100,7 @@ export function CommandPalette({
   const search = usePaletteSearch(open, initialScope);
   const { query, scope, actionsFor } = search;
   const [addingPhone, setAddingPhone] = useState<number>();
+  const [allComputersGeneration, setAllComputersGeneration] = useState<number>();
   // Ranking clock for decayed Palette memory (minute precision is plenty for a three-day half-life).
   const now = useNow(open);
   const account = usePaletteAccount();
@@ -114,10 +115,14 @@ export function CommandPalette({
   );
   const visible = visibleComputers(computers, filter);
   const filtered = visible.length !== computers.length;
+  const sidebarComputer = scopeByComputer
+    ? computers.find(({ environmentId }) => environmentId === filter)
+    : undefined;
+  const searchComputer = allComputersGeneration === generation ? undefined : sidebarComputer;
   // Items of every kind come from their owning contexts' projections; the palette knows no item kind (ADR-0065).
   const sources = usePaletteSources({
     open,
-    computers,
+    computers: searchComputer ? [searchComputer] : computers,
     query,
     scope,
     accountId: account?.accountId,
@@ -160,7 +165,7 @@ export function CommandPalette({
     now,
     isOwnerAuthorized,
     memory,
-    boostEnvironmentId: filtered ? visible[0]?.environmentId : undefined,
+    boostEnvironmentId: !scopeByComputer && filtered ? visible[0]?.environmentId : undefined,
     boostWorkspaceId: sources.boostWorkspaceId,
   };
   // Inside a Space (`Tab` on a Space, DeskPalette `inside`): its terminals grouped by tab; the chip names the Space.
@@ -194,7 +199,7 @@ export function CommandPalette({
     : ranked;
   const selection = usePaletteSelection({
     generation,
-    searchKey: search.searchKey,
+    searchKey: JSON.stringify([search.searchKey, searchComputer?.environmentId]),
     results,
     fallback: home
       ? (home.preselected ?? NO_SELECTION)
@@ -211,7 +216,6 @@ export function CommandPalette({
     alternateOpenAction(WORKBENCH_COMMANDS, commands.context, selectedResult.item);
   // The panel belongs to the item it was opened on; it closes if that item leaves the Results.
   const actionTarget = actionsFor ? results.find(({ id }) => id === actionsFor) : undefined;
-  const searchPrompt = "Search or run a command";
   const inputRef = useRef<HTMLInputElement>(null);
   // Cmd+P on macOS Desktop: Spaces Scope, then quick switch while Cmd stays held (DeskPalette `spaces-switching`).
   // Elsewhere the `search-spaces` key (no default there) only opens the Spaces Scope.
@@ -228,10 +232,6 @@ export function CommandPalette({
     },
   );
   const spacesHint = useShortcutHint("search-spaces");
-
-  function change(next: boolean) {
-    if (!next) onOpenChange();
-  }
 
   /** In-palette chords on the selected row (`itemKeyIntent`): the action panel, and Commands bound to the press. */
   function itemKeys(event: KeyboardEvent<HTMLDivElement>) {
@@ -305,7 +305,11 @@ export function CommandPalette({
 
   return (
     <>
-      <Dialog open={open} onOpenChange={change} closeOnRouteChange={false}>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => !next && onOpenChange()}
+        closeOnRouteChange={false}
+      >
         <DialogContent
           key={generation}
           data-command-palette
@@ -365,28 +369,16 @@ export function CommandPalette({
               }
             }}
           >
-            <CommandInput
-              ref={inputRef}
-              value={query}
-              onValueChange={(next) => {
-                selection.onQueryChange();
-                search.changeQuery(next);
-              }}
-              placeholder={scope ? scopePlaceholder(scope, containerTitle) : searchPrompt}
-              aria-label={searchPrompt}
-              autoFocus
-              leading={
-                scope && (
-                  <ScopeChip
-                    label={scopeLabel(scope, containerTitle)}
-                    inside={scope.kind === "inside"}
-                    onRemove={() => {
-                      search.back();
-                      inputRef.current?.focus();
-                    }}
-                  />
-                )
+            <PaletteSearchInput
+              inputRef={inputRef}
+              search={search}
+              onQueryChange={selection.onQueryChange}
+              containerTitle={containerTitle}
+              computerScope={scopeByComputer ? { sidebarComputer, searchComputer } : undefined}
+              onExpandChange={(expanded) =>
+                setAllComputersGeneration(expanded ? generation : undefined)
               }
+              focusSearch={focusSearch}
             />
             <CommandList className={actionTarget ? "min-h-83" : undefined}>
               <PaletteResultGroups

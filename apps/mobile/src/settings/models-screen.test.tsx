@@ -701,7 +701,7 @@ describe("ModelsScreen (IOSModels, SIGO-809)", () => {
         replacement: {
           mode: "subscription_cli",
           provider: "codex-app-server",
-          modelId: "gpt-5-codex",
+          modelId: "default",
           cliKind: "codex",
         },
       },

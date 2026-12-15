@@ -7,6 +7,7 @@ import {
   SquareSplitVertical,
   X,
 } from "lucide-react";
+import type { PointerEventHandler } from "react";
 
 import {
   ContextMenuItem,
@@ -16,7 +17,13 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  PaneCardFrame,
+  PaneCardHeader,
 } from "../../ui/index.ts";
+import { isDraggableHeaderTarget } from "../workbench/use-pane-drag.ts";
+
+export const PANE_ACTIONS_BUTTON_CLASS =
+  "grid size-6 flex-none cursor-pointer place-items-center rounded-inner border-0 bg-transparent p-0 text-fg-muted hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none data-[state=open]:bg-fill-hover data-[state=open]:text-fg";
 
 export function FilePaneHeaderIcon() {
   return (
@@ -29,7 +36,7 @@ export function FilePaneHeaderIcon() {
       strokeWidth={1.25}
       strokeLinejoin="round"
       aria-hidden="true"
-      className="file-pane-icon"
+      className="flex-none text-fg-muted"
     >
       <path d="M4 2.5h5l3 3V13a.5.5 0 01-.5.5h-7A.5.5 0 014 13z" />
       <path d="M9 2.5v3h3" />
@@ -44,6 +51,27 @@ export function PaneActionsDotsIcon() {
       <circle cx="8" cy="8" r="1.1" />
       <circle cx="12.5" cy="8" r="1.1" />
     </svg>
+  );
+}
+
+export function FilePanePlaceholder({
+  title,
+  detail,
+  dataSlot,
+}: {
+  readonly title: string;
+  readonly detail: string;
+  readonly dataSlot?: string | undefined;
+}) {
+  return (
+    <div
+      role="status"
+      data-slot={dataSlot}
+      className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1 p-6 text-center"
+    >
+      <span className="text-body font-medium text-fg">{title}</span>
+      <span className="max-w-85 text-body-sm text-fg-muted">{detail}</span>
+    </div>
   );
 }
 
@@ -150,22 +178,30 @@ export function FilePaneMenuItems({
 export interface UnknownPaneCardProps {
   readonly title?: string | null | undefined;
   readonly focused: boolean;
+  readonly solo?: boolean | undefined;
   readonly expanded: boolean;
   readonly zoomDisabled: boolean;
   readonly closeDisabled: boolean;
+  readonly draggable?: boolean | undefined;
+  readonly dragging?: boolean | undefined;
+  readonly onHeaderPointerDown?: PointerEventHandler<HTMLElement> | undefined;
   readonly resize?: { readonly disabled: boolean; readonly onStart: () => void } | undefined;
   readonly onFocus: () => void;
   readonly onToggleExpand: () => void;
   readonly onClose?: (() => void) | undefined;
 }
 
-/** Non-destructive placeholder card for unknown/unsupported layout block content kinds (ADR-0039, SIGO-432). */
+/** Non-destructive placeholder card for unknown/unsupported layout block content kinds (ADR-0039, decision 0138, SIGO-432). */
 export function UnknownPaneCard({
   title,
   focused,
+  solo = false,
   expanded,
   zoomDisabled,
   closeDisabled,
+  draggable = false,
+  dragging = false,
+  onHeaderPointerDown,
   resize,
   onFocus,
   onToggleExpand,
@@ -173,27 +209,34 @@ export function UnknownPaneCard({
 }: UnknownPaneCardProps) {
   const heading = title?.trim() || "Unsupported pane";
   return (
-    <section
+    <PaneCardFrame
+      slot="unknown-pane-card"
       aria-label={heading}
-      data-slot="unknown-pane-card"
-      data-focused={focused}
-      className="layout-pane file-pane-card"
+      focused={focused}
+      solo={solo}
+      dragging={dragging}
+      className="layout-pane"
       onFocusCapture={(event) => {
         if (!isPaneMenuTrigger(event.target)) onFocus();
       }}
-      onPointerDownCapture={onFocus}
+      onPointerDownCapture={(event) => {
+        if (draggable && event.button === 0 && isDraggableHeaderTarget(event.target)) return;
+        onFocus();
+      }}
     >
-      <header data-slot="file-pane-head" className="file-pane-head">
+      <PaneCardHeader draggable={draggable} onPointerDown={onHeaderPointerDown}>
         <FilePaneHeaderIcon />
-        <h2 className="file-pane-name">{heading}</h2>
-        <span className="file-pane-meta" />
+        <h2 className="m-0 max-w-3/5 flex-none truncate text-body font-semibold text-fg">
+          {heading}
+        </h2>
+        <span className="min-w-0 flex-1" />
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button
               type="button"
               aria-label="Pane actions"
               data-pane-menu=""
-              className="file-pane-actions-btn"
+              className={PANE_ACTIONS_BUTTON_CLASS}
             >
               <PaneActionsDotsIcon />
             </button>
@@ -220,15 +263,13 @@ export function UnknownPaneCard({
             )}
           </DropdownMenuContent>
         </DropdownMenu>
-      </header>
-      <div className="file-pane-body">
-        <div role="status" className="file-pane-placeholder">
-          <span className="file-pane-placeholder-title">Unsupported pane</span>
-          <span className="file-pane-placeholder-detail">
-            This version of Sigo cannot display this pane. Its layout position is preserved.
-          </span>
-        </div>
+      </PaneCardHeader>
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+        <FilePanePlaceholder
+          title="Unsupported pane"
+          detail="This version of Sigo cannot display this pane. Its layout position is preserved."
+        />
       </div>
-    </section>
+    </PaneCardFrame>
   );
 }

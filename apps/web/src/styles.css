@@ -7,7 +7,6 @@
 @import "./ui/styles/sonner.css";
 @import "./ui/styles/reduced-motion.css";
 @import "./features/files/file-peek.css";
-@import "./features/files/file-pane.css";
 @import "./features/files/files-actions.css";
 @import "./features/tasks/task-collab-editor.css";
 @import "./features/documents/documents.css";
@@ -359,7 +358,7 @@
 }
 /* The canvas (z-index 1, first child of main area) must sit above card backgrounds and below z-indexed overlays inside cards (search bar, history boundary hint,
    jump-to-bottom): cards cannot create their own stacking context, so z-1 on the focused card does not apply here (cards never overlap, differing only in shadow order). */
-.workbench-tree[data-engine-layout] [data-slot="pane-card"] {
+.workbench-tree[data-engine-layout] :is([data-pane-frame], [data-slot="pane-card"]) {
   z-index: auto;
 }
 /* Pane title bars on the canvas (SIGO-303, drawn natively from tokens and card metadata since SIGO-529): once the canvas shows the title bar surface and
@@ -461,7 +460,7 @@
   border: 0;
   border-radius: 0;
 }
-.layout-pane [role="status"]:only-child {
+.layout-pane [data-slot="pane-card-content"] > [role="status"]:only-child {
   margin: 0;
   padding: 12px;
 }

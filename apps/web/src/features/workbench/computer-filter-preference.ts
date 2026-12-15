@@ -9,7 +9,7 @@ const computerFilterStore = createPersistedStore({
   key: { name: "sigo:computer-filter", medium: "localStorage", retention: "device" },
   schema: z.string().refine((value) => value === "all" || isRelayId(value)),
   storage: localPreferenceStorage,
-  defaultValue: "all",
+  defaultValue: "",
   decode: (raw) => raw,
   encode: (value) => value,
   register: true,
@@ -24,6 +24,6 @@ function setFilter(filter: string) {
 }
 
 /** Filter by a Computer, or show all Computers. */
-export function useComputerFilter() {
-  return { filter: useStore(computerFilterStore, (value) => value), setFilter };
+export function useComputerFilter(defaultFilter = "all") {
+  return { filter: useStore(computerFilterStore, (value) => value || defaultFilter), setFilter };
 }

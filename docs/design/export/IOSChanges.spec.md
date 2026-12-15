@@ -3,7 +3,7 @@
 # iOS · Changes view (IOSChanges)
 
 - Source: [IOSChanges.dc.html](../IOSChanges.dc.html)
-- Source hash: `sha256:0def81387ae6d453`
+- Source hash: `sha256:ab5cfa88ab4b01d9`
 - Page title: Sigo iOS changes view
 - Group: iOS
 - Preview size: 390 × 844
@@ -60,15 +60,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - a aria-label=“{{backLabel}}”
   - svg
-- if `{{isList}}`
-  - button aria-label=“{{navTitle}}, Changes view. Switch view” aria-expanded=“false” type=“button”
-    - “{{navTitle}}”
-    - “Changes”
-    - “· {{navSub}}”
-    - svg
-- if `{{isFile}}`
-  - “{{navTitle}}”
-  - “{{navSub}}”
+- “{{navTitle}}”
+- “{{navSub}}”
 - if `{{isList}}`
   - if `{{hasFiles}}`
     - “{{fileCount}}”
@@ -120,9 +113,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Template
 
-- “{{navTitle}}, Changes view. Switch view”
-- “Changes”
-- “· {{navSub}}”
 - “Uncommitted vs HEAD”
 - “Changed files”
 - “View only. Hand code changes to an agent, or switch to Terminal.”
@@ -156,7 +146,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “: <PaneCard pane={pane} />”
 - “<PaneCard pane={pane} />”
 - “File too large (over 512 KB), no preview”
-- “SIGO-13 wrap-up”
-- “claude · sigo-13”
-- “Back to Inbox”
+- “Changes”
+- “SIGO-13 wrap-up · sigo-13”
+- “Back to SIGO-13 wrap-up”
 - “Back to file list”

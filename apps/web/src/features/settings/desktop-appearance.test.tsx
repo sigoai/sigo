@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { runInNewContext } from "node:vm";
 
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -124,21 +124,31 @@ describe("DesktopAppearance terminal section", () => {
 
   test("defaults to JetBrains Mono, 14px, and Follow theme", () => {
     render(<DesktopAppearance />);
-    expect(screen.getByRole("combobox", { name: "Terminal font" })).toHaveValue("jetbrains-mono");
+    expect(screen.getByRole("button", { name: "Terminal font: JetBrains Mono" })).toBeVisible();
     expect(screen.getByRole("slider", { name: "Terminal font size" })).toHaveAttribute(
       "aria-valuenow",
       "14",
     );
-    expect(screen.getByText("14px")).toBeInTheDocument();
+    expect(screen.getByText("14 px")).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "Follow theme" })).toBeChecked();
   });
 
   test("unavailable local fonts are disabled with not installed label while bundled font stays enabled", () => {
     // jsdom has no OffscreenCanvas, so SF Mono and Berkeley Mono report as not installed.
     render(<DesktopAppearance />);
-    expect(screen.getByRole("option", { name: "JetBrains Mono" })).toBeEnabled();
-    expect(screen.getByRole("option", { name: "SF Mono · not installed" })).toBeDisabled();
-    expect(screen.getByRole("option", { name: "Berkeley Mono · not installed" })).toBeDisabled();
+    // Radix menus open on keyboard in jsdom.
+    fireEvent.keyDown(screen.getByRole("button", { name: /^Terminal font:/ }), { key: "Enter" });
+    expect(screen.getByRole("menuitemradio", { name: "JetBrains Mono" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(screen.getByRole("menuitemradio", { name: "SF Mono · not installed" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    expect(
+      screen.getByRole("menuitemradio", { name: "Berkeley Mono · not installed" }),
+    ).toHaveAttribute("aria-disabled", "true");
   });
 
   test("adjusting font size with arrow keys and choosing color scheme persist in sigo:appearance", async () => {
@@ -148,7 +158,7 @@ describe("DesktopAppearance terminal section", () => {
     act(() => slider.focus());
     await user.keyboard("{ArrowRight}{ArrowRight}");
     expect(readAppearance().terminalFontSize).toBe(16);
-    expect(screen.getByText("16px")).toBeInTheDocument();
+    expect(screen.getByText("16 px")).toBeInTheDocument();
     await user.keyboard("{End}");
     expect(readAppearance().terminalFontSize).toBe(20);
 
