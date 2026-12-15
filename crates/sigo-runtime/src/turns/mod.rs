@@ -16,7 +16,7 @@ pub mod tools;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, Ordering};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
@@ -62,6 +62,7 @@ use crate::model_access::catalog::{
 use crate::model_access::readiness::bot_model_readiness;
 use crate::presets::{BOT_CONVERSATION_PROTOCOL_VERSION, is_valid_bot_id, truncate_preview};
 use crate::proofs::ProofCoordinator;
+use crate::skills::SkillsServiceState;
 use crate::store::BotStore;
 use crate::tasks::{TaskCoordinator, list_bot_tasks_for_snapshot};
 use crate::wake::RuntimeActivityTracker;
@@ -156,6 +157,7 @@ pub struct TurnEngine {
     turn_store: TurnStore,
     files: BotFileStore,
     model_access: Option<Arc<ModelAccessServiceState>>,
+    skills: Arc<OnceLock<Arc<SkillsServiceState>>>,
     activity: RuntimeActivityTracker,
     revision: Arc<AtomicI64>,
     events_tx: broadcast::Sender<StreamEventEnvelope>,
@@ -184,6 +186,7 @@ impl TurnEngine {
             turn_store,
             files,
             model_access,
+            skills: Arc::new(OnceLock::new()),
             activity,
             revision,
             events_tx,
@@ -249,6 +252,10 @@ impl TurnEngine {
         payload: &Value,
     ) {
         self.emit_event(kind, revision, bot_id, payload);
+    }
+
+    pub fn set_skills(&self, skills: Arc<SkillsServiceState>) {
+        let _ = self.skills.set(skills);
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<StreamEventEnvelope> {
@@ -742,6 +749,16 @@ impl TurnEngine {
         let (prompt_text, tainted, taint_source) = if !untrusted_source.is_empty() {
             let wrapped = wrap_untrusted_content(text, Some(untrusted_source));
             (wrapped.wrapped, true, Some(wrapped.source))
+        } else if let Some(preprocessed) = self
+            .skills
+            .get()
+            .and_then(|s| s.preprocess_user_message(bot_id, text))
+        {
+            (
+                preprocessed.content,
+                preprocessed.tainted,
+                preprocessed.taint_source,
+            )
         } else {
             (text.to_owned(), false, None)
         };
@@ -1464,17 +1481,16 @@ impl TurnEngine {
                 );
                 wait_at_barrier("before_tool_exec").await;
 
-                let tasks_ref = self.tasks();
-                let executed = execute_builtin_tool(
-                    &self.bot_store,
-                    &self.files,
-                    tasks_ref.as_ref(),
-                    &bot_id,
-                    &call_id,
-                    &call.tool_name,
-                    &args,
-                )
-                .await;
+                let executed = self
+                    .execute_registered_tool(
+                        &bot_id,
+                        &turn_id,
+                        &call_id,
+                        &call.tool_name,
+                        &args,
+                        resumed.turn.tainted,
+                    )
+                    .await;
 
                 wait_at_barrier("after_tool_exec_before_commit").await;
 
@@ -1911,17 +1927,16 @@ impl TurnEngine {
         wait_at_barrier("before_tool_exec").await;
 
         // 4. Phase 2: Execute the tool.
-        let tasks_ref = self.tasks();
-        let executed = execute_builtin_tool(
-            &self.bot_store,
-            &self.files,
-            tasks_ref.as_ref(),
-            bot_id,
-            &call.id,
-            &call.name,
-            &call.arguments,
-        )
-        .await;
+        let executed = self
+            .execute_registered_tool(
+                bot_id,
+                turn_id,
+                &call.id,
+                &call.name,
+                &call.arguments,
+                effective_tainted,
+            )
+            .await;
 
         // Deterministic SIGKILL crash-injection boundary #2: AFTER side effect, BEFORE result commit!
         wait_at_barrier("after_tool_exec_before_commit").await;
@@ -1946,6 +1961,53 @@ impl TurnEngine {
             self.push_live_activity(bot_id, receipt);
         }
         false
+    }
+
+    async fn execute_registered_tool(
+        &self,
+        bot_id: &str,
+        turn_id: &str,
+        call_id: &str,
+        tool_name: &str,
+        args: &Value,
+        tainted: bool,
+    ) -> self::tools::ExecutedToolOutcome {
+        if matches!(tool_name, "read_skill" | "save_skill") {
+            let Some(skills) = self.skills.get() else {
+                return self::tools::ExecutedToolOutcome {
+                    result: ToolExecutionResult {
+                        text: format!("Skills service is unavailable for tool \"{tool_name}\"."),
+                        is_error: true,
+                        details: None,
+                    },
+                    memory_receipt: None,
+                    documents_updated: false,
+                    tainted_output: false,
+                };
+            };
+            let out = if tool_name == "read_skill" {
+                skills.execute_read_skill(bot_id, args)
+            } else {
+                skills.execute_save_skill(bot_id, turn_id, tainted, args)
+            };
+            return self::tools::ExecutedToolOutcome {
+                result: out.result,
+                memory_receipt: out.activity_receipt,
+                documents_updated: false,
+                tainted_output: out.tainted_output,
+            };
+        }
+        let tasks_ref = self.tasks();
+        execute_builtin_tool(
+            &self.bot_store,
+            &self.files,
+            tasks_ref.as_ref(),
+            bot_id,
+            call_id,
+            tool_name,
+            args,
+        )
+        .await
     }
 
     fn build_turn_prompt(
@@ -1981,6 +2043,15 @@ impl TurnEngine {
             sys_sections.push(format!(
                 "<compaction>\n{}\n</compaction>",
                 render_compaction_mirror_section(m)
+            ));
+        }
+        if let Some(skill_catalog) = self
+            .skills
+            .get()
+            .and_then(|s| s.prompt_section_for_bot(bot_id))
+        {
+            sys_sections.push(format!(
+                "<skill_catalog>\n{skill_catalog}\n</skill_catalog>"
             ));
         }
         let system_prompt = sys_sections.join("\n\n");

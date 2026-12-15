@@ -12,6 +12,7 @@ pub mod presets;
 pub mod proofs;
 pub mod routines;
 pub mod server;
+pub mod skills;
 pub mod store;
 pub mod tasks;
 pub mod turns;
@@ -37,6 +38,9 @@ pub use routines::{
 #[cfg(unix)]
 pub use server::serve_runtime_inherited_fd;
 pub use server::{RuntimeHostConfig, RuntimeHostError, serve_runtime_unix_stream};
+pub use skills::{
+    SKILLS_SCHEMA_PLAN, SkillFileStore, SkillStore, SkillsServiceState, register_skills_handlers,
+};
 pub use store::{BOTS_SCHEMA_PLAN, BOTS_SQLITE_FILE, BotStore};
 pub use tasks::TaskCoordinator;
 pub use turns::{StreamEventEnvelope, TurnEngine};

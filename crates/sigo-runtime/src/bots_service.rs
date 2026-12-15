@@ -1,7 +1,7 @@
 //! Protobuf `sigo.bots.v1.BotsService` handlers for Bots CRUD and Materials (`SOUL.md` / `MEMORY.md`).
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use prost::Message;
@@ -42,6 +42,7 @@ use crate::presets::{
     is_valid_document_kind, is_valid_preset, is_valid_runtime_target, truncate_preview,
 };
 use crate::proofs::{ProofCoordinator, RuntimePreparePreviewRequest};
+use crate::skills::SkillsServiceState;
 use crate::store::{BotStore, InsertBotRecord};
 use crate::tasks::TaskCoordinator;
 use crate::turns::TurnEngine;
@@ -58,6 +59,7 @@ pub struct BotsServiceState {
     pub turns: TurnEngine,
     pub tasks: Arc<TaskCoordinator>,
     pub proofs: Arc<ProofCoordinator>,
+    skills: Arc<OnceLock<Arc<SkillsServiceState>>>,
     revision: Arc<AtomicI64>,
 }
 
@@ -122,8 +124,14 @@ impl BotsServiceState {
             turns,
             tasks,
             proofs,
+            skills: Arc::new(OnceLock::new()),
             revision,
         }
+    }
+
+    pub fn set_skills(&self, skills: Arc<SkillsServiceState>) {
+        let _ = self.skills.set(Arc::clone(&skills));
+        self.turns.set_skills(skills);
     }
 
     pub fn current_revision(&self) -> i64 {
@@ -278,6 +286,9 @@ impl BotsServiceState {
             }
         };
 
+        if let Some(skills) = self.skills.get() {
+            skills.bind_preset_official_skill(&bot.id, &bot.preset);
+        }
         self.turns.auto_assign_ready_coding_plan(&bot.id);
         self.turns.emit_bots_updated();
         let documents = self.build_documents(&bot)?;
@@ -399,6 +410,9 @@ impl BotsServiceState {
             return Err(bot_not_found());
         }
         let _ = self.files.delete_bot_files(&req.bot_id);
+        if let Some(skills) = self.skills.get() {
+            skills.delete_bot_bindings(&req.bot_id);
+        }
         self.turns.emit_bot_deleted(&req.bot_id);
         Ok(DeleteBotResponse {
             deleted: true,

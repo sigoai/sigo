@@ -53,6 +53,7 @@ export * from "./layout.ts";
 export * from "./model-access.ts";
 export * from "./notifications.ts";
 export * from "./remote-computer.ts";
+export * from "./skills.ts";
 export * from "./worktree.ts";
 export {
   AccountLinkLoginSchema,

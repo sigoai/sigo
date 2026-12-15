@@ -68,6 +68,12 @@ pub mod rpc {
     }
 }
 
+pub mod skills {
+    pub mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/sigo.skills.v1.rs"));
+    }
+}
+
 pub mod terminal {
     pub mod v1 {
         include!(concat!(env!("OUT_DIR"), "/sigo.terminal.v1.rs"));
@@ -236,6 +242,24 @@ pub const METHOD_ROUTINES_INGEST_WEBHOOK: &str =
 pub const METHOD_ROUTINES_SET_MUTE: &str = "/sigo.routines.v1.RoutinesService/SetBotRoutineMute";
 pub const METHOD_ROUTINES_CLAIM_PROPOSAL_URL: &str =
     "/sigo.routines.v1.RoutinesService/ClaimProposalWebhookUrl";
+
+/// Fully qualified RPC method paths for `sigo.skills.v1.SkillsService` (served by `sigo-runtime`).
+pub const METHOD_SKILLS_LIST: &str = "/sigo.skills.v1.SkillsService/ListSkills";
+pub const METHOD_SKILLS_GET: &str = "/sigo.skills.v1.SkillsService/GetSkill";
+pub const METHOD_SKILLS_SAVE: &str = "/sigo.skills.v1.SkillsService/SaveSkill";
+pub const METHOD_SKILLS_DELETE: &str = "/sigo.skills.v1.SkillsService/DeleteSkill";
+pub const METHOD_SKILLS_TOGGLE: &str = "/sigo.skills.v1.SkillsService/ToggleSkill";
+pub const METHOD_SKILLS_FORK_OFFICIAL: &str = "/sigo.skills.v1.SkillsService/ForkOfficialSkill";
+pub const METHOD_SKILLS_IMPORT: &str = "/sigo.skills.v1.SkillsService/ImportSkill";
+pub const METHOD_SKILLS_EXPORT: &str = "/sigo.skills.v1.SkillsService/ExportSkill";
+pub const METHOD_SKILLS_PREVIEW_REVOCATION: &str =
+    "/sigo.skills.v1.SkillsService/PreviewRevocation";
+pub const METHOD_SKILLS_EXECUTE_REVOCATION: &str =
+    "/sigo.skills.v1.SkillsService/ExecuteRevocation";
+pub const METHOD_SKILLS_LIST_VERSIONS: &str = "/sigo.skills.v1.SkillsService/ListSkillVersions";
+pub const METHOD_SKILLS_DISCOVER_CHECKOUT: &str =
+    "/sigo.skills.v1.SkillsService/DiscoverCheckoutSkills";
+pub const METHOD_SKILLS_GET_CATALOG: &str = "/sigo.skills.v1.SkillsService/GetSkillCatalog";
 
 /// Service method prefixes owned by the on-demand `sigo-runtime` process and transparently
 /// forwarded by `sigo-daemon` over the private daemon <-> runtime mux.
@@ -511,6 +535,11 @@ pub const DOMAIN_CODE_OUTSIDE_ROOT: &str = "outside_root";
 pub const DOMAIN_CODE_SESSION_ENDED: &str = "session_ended";
 pub const DOMAIN_CODE_DELIVERY_UNAVAILABLE: &str = "delivery_unavailable";
 pub const DOMAIN_CODE_NOT_FOUND: &str = "not_found";
+pub const DOMAIN_CODE_SKILL_NOT_FOUND: &str = "skill_not_found";
+pub const DOMAIN_CODE_OFFICIAL_SKILL_READ_ONLY: &str = "official_skill_read_only";
+pub const DOMAIN_CODE_CHECKOUT_SKILL_READ_ONLY: &str = "checkout_skill_read_only";
+pub const DOMAIN_CODE_SLUG_CONFLICT: &str = "slug_conflict";
+pub const DOMAIN_CODE_INVALID_SKILL: &str = "invalid_skill";
 
 /// Supported Environment protocol versions for this build.
 pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[1];
