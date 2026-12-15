@@ -265,6 +265,11 @@ test("native user manager runs, stops, and unregisters independent Host daemon s
         }).trim(),
       ).toBe("true");
       expect(
+        execFileSync("/usr/bin/plutil", ["-extract", "ProcessType", "raw", definition], {
+          encoding: "utf8",
+        }).trim(),
+      ).toBe("Interactive");
+      expect(
         execFileSync(
           "/usr/bin/plutil",
           ["-extract", "AssociatedBundleIdentifiers.0", "raw", definition],

@@ -12,6 +12,7 @@ import {
 import { CliFailure } from "./output.ts";
 import { currentRuntime, runtimeStore, verifyRuntimeSignature } from "./runtime-store.ts";
 import {
+  ensureInteractiveDefinition,
   hasVersionedDefinition,
   serviceLogs,
   serviceManager,
@@ -48,8 +49,9 @@ export async function refreshInactiveDaemonDefinition(
   const registration = await daemonRegistration(stateDirectory);
   if (!(await hasDefinition(registration))) return;
   await withRegistrationLock(registration, async () => {
-    if (!(await hasDefinition(registration)) || !(await hasVersionedDefinition(registration)))
-      return;
+    if (!(await hasDefinition(registration))) return;
+    await ensureInteractiveDefinition(registration);
+    if (!(await hasVersionedDefinition(registration))) return;
     const launcher = await installDaemonLauncher(registration, shim);
     await writeDefinition(registration, launcher);
     await serviceManager(registration).reloadDefinition?.();
@@ -86,6 +88,7 @@ export async function manageDaemon(context: CliContext, action: DaemonAction): P
           "sigo daemon install",
         );
       if (action === "stop") return manager.stop();
+      if (installed) await ensureInteractiveDefinition(registration);
 
       let migrate = false;
       if (installed && (await hasVersionedDefinition(registration))) {
