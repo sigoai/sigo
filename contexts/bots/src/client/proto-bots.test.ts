@@ -237,9 +237,9 @@ describe("createProtoBotTransport", () => {
     const deleted = await deleteBot(transport, "bot_123456abcdef");
     expect(deleted).toEqual({ deleted: true, botId: "bot_123456abcdef" });
 
-    // Non-ported route delegates to fallback.
-    await transport.postJson(BOT_API_PATHS.snapshotKey, {});
-    expect(fallbackPost).toHaveBeenCalledWith(BOT_API_PATHS.snapshotKey, {}, undefined);
+    // Unknown / non-ported route delegates to fallback.
+    await transport.postJson("/api/bots/unknown-route", {});
+    expect(fallbackPost).toHaveBeenCalledWith("/api/bots/unknown-route", {}, undefined);
   });
 
   it("surfaces structured runtime_unavailable errors cleanly", async () => {
