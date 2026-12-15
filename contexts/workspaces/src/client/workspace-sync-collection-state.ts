@@ -39,9 +39,16 @@ export function createInternalCollection(
   }
 
   function scheduleBulkMirror(): void {
-    if (typeof requestIdleCallback === "function" && typeof cancelIdleCallback === "function") {
-      const id = requestIdleCallback(flushTanStackSnapshot, { timeout: 100 });
-      cancelBulkMirror = () => cancelIdleCallback(id);
+    const requestIdle: unknown = Reflect.get(globalThis, "requestIdleCallback");
+    const cancelIdle: unknown = Reflect.get(globalThis, "cancelIdleCallback");
+    if (typeof requestIdle === "function" && typeof cancelIdle === "function") {
+      const id: unknown = Reflect.apply(requestIdle, globalThis, [
+        flushTanStackSnapshot,
+        { timeout: 100 },
+      ]);
+      cancelBulkMirror = () => {
+        Reflect.apply(cancelIdle, globalThis, [id]);
+      };
     } else {
       const timer = setTimeout(flushTanStackSnapshot, 0);
       cancelBulkMirror = () => clearTimeout(timer);
