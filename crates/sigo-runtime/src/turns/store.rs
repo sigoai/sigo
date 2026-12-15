@@ -13,6 +13,7 @@ use super::compaction::{CompactionMirrorRecord, ConstraintLedgerEntry};
 use super::taint::{ToolEffect, compute_intent_hash};
 use crate::presets::truncate_preview;
 use crate::store::{map_item_row, query_bot_by_id};
+use crate::tasks::store::{BotTask, apply_decision_answer_to_task_tx, sync_bot_task_counts_tx};
 
 /// Durable row in `bot_turns`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -185,6 +186,8 @@ pub enum AnswerCardOutcome {
         card: DecisionCardView,
         bot: BotSummary,
         resumed_turn: Option<Box<ResumedParkedTurn>>,
+        updated_task: Option<Box<BotTask>>,
+        change_feedback_item: Option<Box<BotConversationItem>>,
     },
     Rejected {
         reason: &'static str,
@@ -788,6 +791,24 @@ impl TurnStore {
             .read(move |conn| query_cards_by_bot(conn, &bot_id))
     }
 
+    pub fn list_all_pending_decision_cards(&self) -> Result<Vec<DecisionCardView>, StoreError> {
+        self.sqlite.read(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT id, scope_id, kind, status, version, payload_json, answer_json,
+                        answered_by, stale_reason, created_at, updated_at, expires_at, settled_at
+                 FROM bot_decision_cards
+                 WHERE status = 'pending'
+                 ORDER BY created_at ASC, id ASC",
+            )?;
+            let rows = stmt.query_map([], map_card_row)?;
+            let mut out = Vec::new();
+            for r in rows {
+                out.push(r?);
+            }
+            Ok(out)
+        })
+    }
+
     pub fn get_decision_card(&self, card_id: &str) -> Result<Option<DecisionCardView>, StoreError> {
         let card_id = card_id.to_owned();
         self.sqlite
@@ -797,8 +818,10 @@ impl TurnStore {
     /// Optimistic CAS settlement of a pending DecisionCard.
     /// If the card belongs to a `parked_decision` turn, atomically transitions the turn back to
     /// `running` (recording rejection immediately when declined).
+    #[allow(clippy::too_many_arguments)]
     pub fn answer_decision_card(
         &self,
+        environment_id: &str,
         bot_id: &str,
         card_id: &str,
         expected_version: u32,
@@ -806,6 +829,7 @@ impl TurnStore {
         answered_by: &str,
         now_ms: i64,
     ) -> Result<AnswerCardOutcome, StoreError> {
+        let environment_id = environment_id.to_owned();
         let bot_id = bot_id.to_owned();
         let card_id = card_id.to_owned();
         let answer = answer.clone();
@@ -862,7 +886,7 @@ impl TurnStore {
                     bot: query_bot_by_id(&tx, &bot_id)?,
                 });
             }
-            if let Err(detail) = validate_card_answer(&current.kind, &answer) {
+            if let Err(detail) = validate_card_answer(&current.kind, &current.payload, &answer) {
                 return Ok(AnswerCardOutcome::Rejected {
                     reason: "invalid_answer",
                     detail: Some(detail),
@@ -982,6 +1006,50 @@ impl TurnStore {
                 }
             }
 
+            let updated_task =
+                apply_decision_answer_to_task_tx(&tx, &environment_id, &settled, now_ms)?;
+
+            let mut change_feedback_item = None;
+            if settled.kind == "delivery"
+                && answer.get("decision").and_then(Value::as_str) == Some("request_changes")
+                && let Some(note) = answer
+                    .get("note")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+            {
+                let turn_id = format!("turn_{}", short_hex_12());
+                let title = settled
+                    .payload
+                    .get("title")
+                    .and_then(Value::as_str)
+                    .unwrap_or("Delivery");
+                let mut feedback_payload = serde_json::json!({
+                    "kind": "user_message",
+                    "turnId": turn_id,
+                    "text": note,
+                    "replyToCardId": settled.id,
+                    "replyToTitle": title,
+                });
+                if let Some(tnum) = settled.task_number
+                    && let Some(obj) = feedback_payload.as_object_mut()
+                {
+                    obj.insert("replyToTaskNumber".to_owned(), Value::from(tnum));
+                }
+                let preview = truncate_preview(note, 160);
+                let (item, _) = append_conversation_item_tx(
+                    &tx,
+                    &bot_id,
+                    "user_message",
+                    Some(&turn_id),
+                    &feedback_payload,
+                    now_ms,
+                    Some(&preview),
+                    true,
+                )?;
+                change_feedback_item = Some(item);
+            }
+
             recompute_needs_you_count_tx(&tx, &bot_id, now_ms)?;
             let bot = query_bot_by_id(&tx, &bot_id)?
                 .ok_or_else(|| StoreError::Io(std::io::Error::other("bot disappeared")))?;
@@ -990,6 +1058,8 @@ impl TurnStore {
                 card: settled,
                 bot,
                 resumed_turn: resumed_turn.map(Box::new),
+                updated_task: updated_task.map(Box::new),
+                change_feedback_item: change_feedback_item.map(Box::new),
             })
         })
     }
@@ -1935,19 +2005,15 @@ fn recompute_needs_you_count_tx(
     bot_id: &str,
     now_ms: i64,
 ) -> Result<(), StoreError> {
-    let pending_count: u32 = conn.query_row(
-        "SELECT COUNT(*) FROM bot_decision_cards WHERE scope_id = ?1 AND status = 'pending'",
-        params![bot_id],
-        |r| r.get(0),
-    )?;
+    sync_bot_task_counts_tx(conn, bot_id)?;
     conn.execute(
-        "UPDATE bot_bots SET needs_you_count = ?1, updated_at = ?2 WHERE id = ?3",
-        params![pending_count, now_ms, bot_id],
+        "UPDATE bot_bots SET updated_at = ?1 WHERE id = ?2",
+        params![now_ms, bot_id],
     )?;
     Ok(())
 }
 
-fn validate_card_answer(kind: &str, answer: &Value) -> Result<(), String> {
+fn validate_card_answer(kind: &str, payload: &Value, answer: &Value) -> Result<(), String> {
     let Some(obj) = answer.as_object() else {
         return Err("Decision card answer must be an object.".to_owned());
     };
@@ -1973,7 +2039,30 @@ fn validate_card_answer(kind: &str, answer: &Value) -> Result<(), String> {
             _ => Err("Invalid error decision answer.".to_owned()),
         },
         "question" => match obj.get("kind").and_then(Value::as_str) {
-            Some("option" | "text") => Ok(()),
+            Some("option") => {
+                let option_key = obj.get("optionKey").and_then(Value::as_str).unwrap_or("");
+                if let Some(options) = payload.get("options").and_then(Value::as_array) {
+                    let valid = options
+                        .iter()
+                        .any(|opt| opt.get("key").and_then(Value::as_str) == Some(option_key));
+                    if !valid {
+                        return Err(format!("Unknown option key \"{option_key}\"."));
+                    }
+                }
+                Ok(())
+            }
+            Some("text") => {
+                let text = obj
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .unwrap_or("");
+                if text.is_empty() {
+                    Err("Question text answer must be non-empty.".to_owned())
+                } else {
+                    Ok(())
+                }
+            }
             _ => Err("Question answer kind must be 'option' or 'text'.".to_owned()),
         },
         "delivery" => match obj.get("decision").and_then(Value::as_str) {

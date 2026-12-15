@@ -36,6 +36,16 @@ import {
   mapProtoBotErrorToHttpReply,
   type DecodedProtoBotStreamEvent,
 } from "./proto-bots-codec.ts";
+import { callProtoBotTaskRoute } from "./proto-bots-tasks.ts";
+
+export {
+  decodeProtoCorrectDelegatedAnswerResponse,
+  decodeProtoCreateBotTaskResponse,
+  decodeProtoGetBotInboxResponse,
+  decodeProtoListBotTasksResponse,
+  decodeProtoUpdateBotPolicyResponse,
+  decodeProtoUpdateBotTaskResponse,
+} from "./proto-bots-tasks.ts";
 
 export {
   decodeProtoAnswerDecisionCardResponse,
@@ -74,6 +84,12 @@ export const PROTO_BOT_PATHS: ReadonlySet<string> = new Set([
   BOT_API_PATHS.markRead,
   BOT_API_PATHS.answerDecision,
   BOT_API_PATHS.replyDecision,
+  BOT_API_PATHS.listTasks,
+  BOT_API_PATHS.createTask,
+  BOT_API_PATHS.updateTask,
+  BOT_API_PATHS.correctDelegated,
+  BOT_API_PATHS.updatePolicy,
+  BOT_API_PATHS.inbox,
 ]);
 
 /** Invoke a unary `BotsService` Protobuf RPC corresponding to a `/api/bots/*` contract route. */
@@ -220,6 +236,10 @@ export async function callProtoBotRoute(
         callOptions,
       );
       return decodeProtoReplyDecisionCardResponse(resp);
+    }
+    const taskOutcome = await callProtoBotTaskRoute(rpc, path, body, signal);
+    if (taskOutcome.matched) {
+      return taskOutcome.result;
     }
   } catch (error) {
     mapBotRpcError(path, error);

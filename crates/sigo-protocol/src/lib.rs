@@ -68,6 +68,12 @@ pub mod rpc {
     }
 }
 
+pub mod skills {
+    pub mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/sigo.skills.v1.rs"));
+    }
+}
+
 pub mod terminal {
     pub mod v1 {
         include!(concat!(env!("OUT_DIR"), "/sigo.terminal.v1.rs"));
@@ -142,6 +148,12 @@ pub const METHOD_BOTS_ANSWER_DECISION: &str = "/sigo.bots.v1.BotsService/AnswerD
 pub const METHOD_BOTS_REPLY_DECISION: &str = "/sigo.bots.v1.BotsService/ReplyDecisionCard";
 pub const METHOD_BOTS_STREAM: &str = "/sigo.bots.v1.BotsService/StreamBots";
 pub const METHOD_BOTS_COMPACT: &str = "/sigo.bots.v1.BotsService/CompactBotContext";
+pub const METHOD_BOTS_LIST_TASKS: &str = "/sigo.bots.v1.BotsService/ListBotTasks";
+pub const METHOD_BOTS_CREATE_TASK: &str = "/sigo.bots.v1.BotsService/CreateBotTask";
+pub const METHOD_BOTS_UPDATE_TASK: &str = "/sigo.bots.v1.BotsService/UpdateBotTask";
+pub const METHOD_BOTS_CORRECT_DELEGATED: &str = "/sigo.bots.v1.BotsService/CorrectDelegatedAnswer";
+pub const METHOD_BOTS_UPDATE_POLICY: &str = "/sigo.bots.v1.BotsService/UpdateBotPolicy";
+pub const METHOD_BOTS_GET_INBOX: &str = "/sigo.bots.v1.BotsService/GetBotInbox";
 
 /// Fully qualified RPC method paths for `sigo.connectors.v1.ConnectorsService` (served by `sigo-runtime`).
 pub const METHOD_CONNECTORS_LIST: &str = "/sigo.connectors.v1.ConnectorsService/ListConnectors";
@@ -225,6 +237,24 @@ pub const METHOD_ROUTINES_INGEST_WEBHOOK: &str =
 pub const METHOD_ROUTINES_SET_MUTE: &str = "/sigo.routines.v1.RoutinesService/SetBotRoutineMute";
 pub const METHOD_ROUTINES_CLAIM_PROPOSAL_URL: &str =
     "/sigo.routines.v1.RoutinesService/ClaimProposalWebhookUrl";
+
+/// Fully qualified RPC method paths for `sigo.skills.v1.SkillsService` (served by `sigo-runtime`).
+pub const METHOD_SKILLS_LIST: &str = "/sigo.skills.v1.SkillsService/ListSkills";
+pub const METHOD_SKILLS_GET: &str = "/sigo.skills.v1.SkillsService/GetSkill";
+pub const METHOD_SKILLS_SAVE: &str = "/sigo.skills.v1.SkillsService/SaveSkill";
+pub const METHOD_SKILLS_DELETE: &str = "/sigo.skills.v1.SkillsService/DeleteSkill";
+pub const METHOD_SKILLS_TOGGLE: &str = "/sigo.skills.v1.SkillsService/ToggleSkill";
+pub const METHOD_SKILLS_FORK_OFFICIAL: &str = "/sigo.skills.v1.SkillsService/ForkOfficialSkill";
+pub const METHOD_SKILLS_IMPORT: &str = "/sigo.skills.v1.SkillsService/ImportSkill";
+pub const METHOD_SKILLS_EXPORT: &str = "/sigo.skills.v1.SkillsService/ExportSkill";
+pub const METHOD_SKILLS_PREVIEW_REVOCATION: &str =
+    "/sigo.skills.v1.SkillsService/PreviewRevocation";
+pub const METHOD_SKILLS_EXECUTE_REVOCATION: &str =
+    "/sigo.skills.v1.SkillsService/ExecuteRevocation";
+pub const METHOD_SKILLS_LIST_VERSIONS: &str = "/sigo.skills.v1.SkillsService/ListSkillVersions";
+pub const METHOD_SKILLS_DISCOVER_CHECKOUT: &str =
+    "/sigo.skills.v1.SkillsService/DiscoverCheckoutSkills";
+pub const METHOD_SKILLS_GET_CATALOG: &str = "/sigo.skills.v1.SkillsService/GetSkillCatalog";
 
 /// Service method prefixes owned by the on-demand `sigo-runtime` process and transparently
 /// forwarded by `sigo-daemon` over the private daemon <-> runtime mux.
@@ -440,6 +470,8 @@ pub const DOMAIN_CODE_BOT_PAUSED: &str = "bot_paused";
 pub const DOMAIN_CODE_BOT_STOP_PENDING: &str = "bot_stop_pending";
 pub const DOMAIN_CODE_MODEL_NOT_READY: &str = "model_not_ready";
 pub const DOMAIN_CODE_DECISION_NOT_FOUND: &str = "decision_not_found";
+pub const DOMAIN_CODE_TASK_NOT_FOUND: &str = "task_not_found";
+pub const DOMAIN_CODE_DELEGATED_ANSWER_NOT_FOUND: &str = "delegated_answer_not_found";
 pub const DOMAIN_CODE_BOT_CONVERSATION_VERSION_MISMATCH: &str = "bot_conversation_version_mismatch";
 pub const DOMAIN_CODE_INVALID_REQUEST: &str = "invalid_request";
 pub const DOMAIN_CODE_ROUTINE_NOT_FOUND: &str = "routine_not_found";
@@ -501,6 +533,11 @@ pub const DOMAIN_CODE_APPROVAL_REQUIRED: &str = "approval_required";
 pub const DOMAIN_CODE_CALLER_IDENTITY_UNAVAILABLE: &str = "caller_identity_unavailable";
 pub const DOMAIN_CODE_APPROVAL_UNAVAILABLE: &str = "approval_unavailable";
 pub const DOMAIN_CODE_REQUEST_UNAVAILABLE: &str = "request_unavailable";
+pub const DOMAIN_CODE_SKILL_NOT_FOUND: &str = "skill_not_found";
+pub const DOMAIN_CODE_OFFICIAL_SKILL_READ_ONLY: &str = "official_skill_read_only";
+pub const DOMAIN_CODE_CHECKOUT_SKILL_READ_ONLY: &str = "checkout_skill_read_only";
+pub const DOMAIN_CODE_SLUG_CONFLICT: &str = "slug_conflict";
+pub const DOMAIN_CODE_INVALID_SKILL: &str = "invalid_skill";
 
 /// Supported Environment protocol versions for this build.
 pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[1];

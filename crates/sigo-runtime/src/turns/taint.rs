@@ -281,12 +281,63 @@ pub fn evaluate_capability_gate(req: &CapabilityGateRequest<'_>) -> CapabilityGa
             "tool": req.tool_name,
             "args": req.args,
         }));
+        let (title, rule_label, custom_action, detail) = match req.tool_name {
+            "bot_update_memory" => {
+                let entry = req
+                    .args
+                    .get("entry")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("Update MEMORY.md");
+                let clipped: String = entry.chars().take(400).collect();
+                (
+                    "Approve MEMORY.md update from untrusted turn".to_owned(),
+                    "Untrusted content taint guard".to_owned(),
+                    format!("MEMORY.md += {clipped}"),
+                    "This turn processed untrusted external content. Approve only if you trust this note in MEMORY.md.".to_owned(),
+                )
+            }
+            "save_skill" => {
+                let slug = req
+                    .args
+                    .get("slug")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("skill");
+                let desc = req
+                    .args
+                    .get("description")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .unwrap_or("");
+                let cmd = if desc.is_empty() {
+                    format!("save_skill /{slug}")
+                } else {
+                    let clipped: String = desc.chars().take(300).collect();
+                    format!("save_skill /{slug} — {clipped}")
+                };
+                (
+                    format!("Approve skill /{slug} from untrusted turn"),
+                    "Untrusted content taint guard".to_owned(),
+                    cmd,
+                    "This turn processed untrusted content. Approving saves an untrusted SkillVersion; you can still review or cascade-revoke it later.".to_owned(),
+                )
+            }
+            _ => (
+                format!("Approve {} from untrusted turn", req.tool_name),
+                "Untrusted content taint guard".to_owned(),
+                action_command,
+                "This turn processed untrusted external content and requires explicit human approval.".to_owned(),
+            ),
+        };
         return CapabilityGateDecision::ParkForDecision {
             rule_id: "tainted_write".to_owned(),
-            rule_label: "Tainted turn write requires human approval".to_owned(),
-            title: format!("Approve {}", req.tool_name),
-            action_command,
-            detail: "This turn contains untrusted external content; durable writes require explicit human approval.".to_owned(),
+            rule_label,
+            title,
+            action_command: custom_action,
+            detail,
             signal_key,
             intent_hash,
         };

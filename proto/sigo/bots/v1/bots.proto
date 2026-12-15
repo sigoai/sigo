@@ -17,6 +17,12 @@ service BotsService {
   rpc ReplyDecisionCard(ReplyDecisionCardRequest) returns (ReplyDecisionCardResponse);
   rpc StreamBots(StreamBotsRequest) returns (stream StreamBotsResponse);
   rpc CompactBotContext(CompactBotContextRequest) returns (CompactBotContextResponse);
+  rpc ListBotTasks(ListBotTasksRequest) returns (ListBotTasksResponse);
+  rpc CreateBotTask(CreateBotTaskRequest) returns (CreateBotTaskResponse);
+  rpc UpdateBotTask(UpdateBotTaskRequest) returns (UpdateBotTaskResponse);
+  rpc CorrectDelegatedAnswer(CorrectDelegatedAnswerRequest) returns (CorrectDelegatedAnswerResponse);
+  rpc UpdateBotPolicy(UpdateBotPolicyRequest) returns (UpdateBotPolicyResponse);
+  rpc GetBotInbox(GetBotInboxRequest) returns (GetBotInboxResponse);
 }
 
 message BotAvatar {
@@ -136,6 +142,8 @@ message GetBotResponse {
   repeated string decision_cards_json = 5;
   string active_turn_json = 6;
   string model_readiness_json = 7;
+  repeated string tasks_json = 8;
+  repeated string delegated_answers_json = 9;
 }
 
 message UpdateBotRequest {
@@ -263,4 +271,75 @@ message CompactBotContextResponse {
   bool tainted = 3;
   uint32 constraint_count = 4;
   string summary = 5;
+}
+
+message ListBotTasksRequest {
+  string bot_id = 1;
+}
+
+message ListBotTasksResponse {
+  repeated string tasks_json = 1;
+  repeated string decision_cards_json = 2;
+  repeated string delegated_answers_json = 3;
+}
+
+message CreateBotTaskRequest {
+  string bot_id = 1;
+  string title = 2;
+  string source = 3;
+  repeated string acceptance_criteria = 4;
+  bool has_start_session = 5;
+  bool start_session = 6;
+  string command = 7;
+  string cwd = 8;
+}
+
+message CreateBotTaskResponse {
+  BotSummary bot = 1;
+  string task_json = 2;
+}
+
+message UpdateBotTaskRequest {
+  string bot_id = 1;
+  string task_id = 2;
+  string action = 3;
+  string status = 4;
+  bool has_criteria = 5;
+  repeated string criteria_json = 6;
+}
+
+message UpdateBotTaskResponse {
+  BotSummary bot = 1;
+  string task_json = 2;
+}
+
+message CorrectDelegatedAnswerRequest {
+  string bot_id = 1;
+  string delegated_answer_id = 2;
+  string correction = 3;
+}
+
+message CorrectDelegatedAnswerResponse {
+  BotSummary bot = 1;
+  string delegated_answer_json = 2;
+  bool routed_to_terminal = 3;
+}
+
+message UpdateBotPolicyRequest {
+  string bot_id = 1;
+  string autonomy_level = 2;
+  bool has_guardrails = 3;
+  repeated BotGuardrailRule guardrails = 4;
+}
+
+message UpdateBotPolicyResponse {
+  BotSummary bot = 1;
+}
+
+message GetBotInboxRequest {}
+
+message GetBotInboxResponse {
+  string environment_id = 1;
+  int64 revision = 2 [jstype = JS_NUMBER];
+  repeated string entries_json = 3;
 }
