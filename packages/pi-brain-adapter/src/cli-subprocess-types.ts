@@ -49,6 +49,8 @@ export interface CliSubprocessRequest {
   readonly botId: string;
   readonly compactionEpoch: number;
   readonly modelId: string;
+  /** Thinking level the coding agent runs at; absent uses its own setting. */
+  readonly effort?: string | undefined;
   readonly cliSessionId?: string | undefined;
   readonly lastSyncedEntryId?: string | undefined;
   readonly systemPrompt?: string | undefined;

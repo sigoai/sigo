@@ -72,6 +72,13 @@ async function extraModels(claudeHome: string): Promise<Choice[]> {
   });
 }
 
+/** Claude Code's Model and Effort choices, for a coding plan Bot's settings (decision 0137). */
+export async function claudeChoices(
+  claudeHome: string,
+): Promise<{ readonly models: Choice[]; readonly efforts: readonly Choice[] }> {
+  return { models: [...MODELS, ...(await extraModels(claudeHome))], efforts: EFFORTS };
+}
+
 const recordSchema = z.looseObject({
   type: z.string(),
   isSidechain: z.boolean().optional(),
@@ -167,7 +174,7 @@ export async function claudeSettings(
   const current = { model: recorded.model ?? saved.model, effort: recorded.effort ?? saved.effort };
   const options: ConversationConfigOption[] = [];
   if (current.model) {
-    const models = [...MODELS, ...(await extraModels(claudeHome))];
+    const { models } = await claudeChoices(claudeHome);
     const label = claudeModelLabel(current.model);
     // `claude-opus-5-5` or `Opus 5.5` is the Opus choice; the default model cannot be told apart from the one it is.
     const said = `${current.model} ${label}`.toLowerCase();

@@ -19,6 +19,7 @@ import { ModelAccessError } from "@sigo/model-access/server";
 import type { BotRuntimeApiOptions } from "./api-context.ts";
 import type { BotScopeRoute } from "./bot-route-auth.ts";
 import { createBotScopeRoute } from "./bot-route-auth.ts";
+import { readCodingPlanChoices } from "./coding-plan-choices.ts";
 import { SignInCoreUnavailable } from "./coding-plan-sign-in.ts";
 import { type ApiRequest, type ApiResponse, reject, send } from "./http-io.ts";
 
@@ -65,7 +66,10 @@ export const MODEL_ACCESS_ROUTES: Readonly<Record<string, BotScopeRoute>> = {
   [MODEL_ACCESS_API_PATHS.overview]: modelRoute(async (_req, res, options, body) => {
     const parsed = modelAccessOverviewRequestSchema.safeParse(body ?? {});
     if (!parsed.success) return reject(res, 400, "invalid_request");
-    return send(res, 200, options.modelAccess.getOverview(parsed.data.botId));
+    return send(res, 200, {
+      ...options.modelAccess.getOverview(parsed.data.botId),
+      codingPlanChoices: await readCodingPlanChoices(),
+    });
   }),
 
   [MODEL_ACCESS_API_PATHS.detectCli]: modelRoute(async (_req, res, options) => {

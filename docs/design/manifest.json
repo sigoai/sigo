@@ -5340,7 +5340,7 @@
           "state": {
             "panel": "settings"
           },
-          "what": "Coding plan rows show the coloured AgentMark (Claude Code, Codex, Antigravity) instead of the board's monochrome Anthropic, OpenAI, and Gemini marks.",
+          "what": "Coding plans in the Provider value and menu show the coloured AgentMark (Claude Code, Codex, Antigravity) instead of the board's monochrome Anthropic, OpenAI, and Gemini marks.",
           "reason": "Coding plans are agents; AgentMark is the shared agent identity used in the Inbox and pane headers, so the same agent reads the same everywhere."
         },
         {
@@ -5354,8 +5354,8 @@
           "state": {
             "panel": "settings"
           },
-          "what": "The Model section still lists every coding plan and API key as radio rows (the chosen API key adds its Model menu) instead of the board's Provider, Model, and Thinking rows; coding plans have no model or thinking-level choice.",
-          "reason": "A Bot's model target carries no model id for coding plans and no thinking level, and the agents' launch flags do not take them yet. Adding both needs the Bot contract and the runtime, and the host daemon is moving to Rust (ADR on SIGO-817), so it lands as a follow-up (decision 0137)."
+          "what": "With an API key chosen, Thinking reads `—`, disabled, with `Not available for API keys`, where the board shows `Medium`.",
+          "reason": "API keys run through Sigo's own brain path, whose models take no thinking level; only coding plans pass one to their agent (`--effort`, `model_reasoning_effort`)."
         }
       ]
     },
@@ -5390,7 +5390,7 @@
           "state": {
             "panel": "settings"
           },
-          "what": "Coding plan rows show the coloured AgentMark (Claude Code, Codex, Antigravity) instead of the board's monochrome Anthropic, OpenAI, and Gemini marks.",
+          "what": "Coding plans in the Provider value and menu show the coloured AgentMark (Claude Code, Codex, Antigravity) instead of the board's monochrome Anthropic, OpenAI, and Gemini marks.",
           "reason": "Coding plans are agents; AgentMark is the shared agent identity used in the Inbox and pane headers, so the same agent reads the same everywhere."
         },
         {
@@ -5404,8 +5404,8 @@
           "state": {
             "panel": "settings"
           },
-          "what": "The Model section still lists every coding plan and API key as radio rows (the chosen API key adds its Model menu) instead of the board's Provider, Model, and Thinking rows; coding plans have no model or thinking-level choice.",
-          "reason": "A Bot's model target carries no model id for coding plans and no thinking level, and the agents' launch flags do not take them yet. Adding both needs the Bot contract and the runtime, and the host daemon is moving to Rust (ADR on SIGO-817), so it lands as a follow-up (decision 0137)."
+          "what": "With an API key chosen, Thinking reads `—`, disabled, with `Not available for API keys`, where the board shows `Medium`.",
+          "reason": "API keys run through Sigo's own brain path, whose models take no thinking level; only coding plans pass one to their agent (`--effort`, `model_reasoning_effort`)."
         }
       ]
     },

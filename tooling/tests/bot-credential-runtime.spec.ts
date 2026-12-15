@@ -56,7 +56,9 @@ test.describe("Bot runtime credential health and repair cards (SIGO-807)", () =>
       const section = homePanel.locator('[data-slot="bot-model-settings"]');
       await expect(section).toBeVisible();
 
-      await section.locator('[data-slot="add-provider-row-button"]').click();
+      // Add provider… ends the Provider menu (decision 0137).
+      await section.locator('[data-slot="bot-model-provider"]').click();
+      await page.locator('[data-slot="add-provider-row-button"]').click();
       const addDialog = page.locator('[data-slot="add-provider-dialog"]');
       await expect(addDialog).toBeVisible();
       await addDialog

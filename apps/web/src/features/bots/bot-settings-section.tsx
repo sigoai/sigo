@@ -25,6 +25,10 @@ export const BOT_SETTINGS_FIX_ACTION_CLASS = cn(
   "text-accent hover:text-accent",
 );
 
+/** Quiet value menu at the end of a row (DeskBotChat `valueBtn`, decision 0137): the value, then an up-down chevron. */
+export const BOT_SETTINGS_VALUE_MENU_CLASS =
+  "-mr-1.5 inline-flex h-7 max-w-3/5 min-w-0 flex-none cursor-pointer items-center gap-1.5 rounded-inner border-0 bg-transparent pr-1.5 pl-2 text-body whitespace-nowrap text-fg transition-colors outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus disabled:cursor-default disabled:text-fg-disabled disabled:hover:bg-transparent";
+
 /** Text input, select or textarea in a Bot settings form (decision 0137): 30px, inner radius, hairline ring. */
 export const BOT_SETTINGS_INPUT_CLASS =
   "h-7.5 w-full min-w-0 rounded-inner border-0 bg-surface-popover px-2.5 text-body text-fg ring-1 ring-line-hair outline-none placeholder:text-fg-subtle focus-visible:ring-2 focus-visible:ring-line-focus disabled:opacity-50";
