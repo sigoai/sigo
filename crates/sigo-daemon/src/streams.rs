@@ -868,6 +868,10 @@ impl TerminalStreamManager {
 
     /// Handles `TerminalService/SendInput` RPC (delivers exact UTF-8 bytes without pressing Enter).
     pub async fn send_input(&self, req: SendInputRequest) -> SendInputResponse {
+        tracing::debug!(
+            payload = %crate::logging::RedactedTerminalPayload(req.data.len()),
+            "forwarding terminal input RPC"
+        );
         let Some(reference) = req.reference else {
             return SendInputResponse {
                 accepted: false,
@@ -1065,6 +1069,7 @@ impl TerminalStreamManager {
 
     /// Runs a dedicated raw mux stream speaking revision 7 binary terminal records.
     pub async fn handle_records_stream(&self, stream: MuxStream) {
+        tracing::debug!("opened terminal records stream");
         let stream = Arc::new(stream);
         let (out_tx, mut out_rx) = mpsc::unbounded_channel::<Vec<u8>>();
 
