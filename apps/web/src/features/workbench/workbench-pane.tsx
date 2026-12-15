@@ -287,6 +287,7 @@ export const WorkbenchPane = memo(function WorkbenchPane({
                 undefined
               }
               usage={chatUsage}
+              draftKey={JSON.stringify([environmentId, coreId, address])}
               onTerminal={chat.openTerminal}
               onRetry={chat.retry}
             />

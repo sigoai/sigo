@@ -30,6 +30,10 @@ import { useDiscoveryRefreshOnFocus } from "./use-discovery-refresh.ts";
 
 export { BotOfflineStrip, BotQuotaLockCard } from "./bot-chat-cards.tsx";
 
+// Composer drafts of Bots whose view is off screen, by Bot.
+// shortcut: memory only, so a reload starts empty; move to sessionStorage if drafts must survive one.
+const keptDrafts = new Map<string, string>();
+
 /**
  * Single continuous Bot conversation view (DeskBotChat board, Decisions 0050, 0051, 0054, 0055, 0133).
  * Top surface-ground Bot capsule toggles the DeskShell flat right-rail Bot home panel.
@@ -63,7 +67,13 @@ export function BotChatView({
     null,
   );
   const [replyingToCard, setReplyingToCard] = useState<BotDecisionCardView | null>(null);
-  const [composerDraft, setComposerDraft] = useState("");
+  const draftKey = JSON.stringify([environmentId, botId]);
+  const [composerDraft, setComposerDraft] = useState(() => keptDrafts.get(draftKey) ?? "");
+  // Every change is kept at once, so leaving for a terminal tab and coming back finds the draft where it was.
+  useEffect(() => {
+    if (composerDraft) keptDrafts.set(draftKey, composerDraft);
+    else keptDrafts.delete(draftKey);
+  }, [draftKey, composerDraft]);
   const [claimedWebhookUrl, setClaimedWebhookUrl] = useState<{
     readonly title: string;
     readonly url: string;
