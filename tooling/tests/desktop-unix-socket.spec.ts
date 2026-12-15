@@ -1,0 +1,279 @@
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
+
+import { expect, test, type ElectronApplication } from "@playwright/test";
+
+import { hostDaemonStatusSchema } from "../../contexts/environment/src/contract.ts";
+import { launchDesktop } from "./desktop-fixture.ts";
+import { runHostDaemon } from "./host-daemon-fixture.ts";
+import { startRustDesktopContract } from "./workbench-contract/desktop.ts";
+
+// Desktop Unix socket proto lane smoke spec (SIGO-831, ADR-0072):
+// Runs under `VITE_SIGO_DAEMON_PROTOCOL=proto` with `SIGO_TEST_CLI` pointing at the compiled Rust
+// `sigo` executable. Verifies:
+// 1. Desktop connects directly to the Rust daemon over its Unix domain socket without spawning an
+//    in-process Electron utility Host daemon.
+// 2. Renderer completes `hello`, `status`, and `diagnostics` over main's shared Unix socket mux
+//    bridge, and `sigo-local://workbench/api/companion` reports the live Rust daemon PID.
+// 3. Long `SIGO_STATE_DIR` paths exceeding `sun_path` limits use the short private fallback socket.
+// 4. Restarting the Rust daemon triggers silent auto-reconnect with zero renderer disconnect events.
+// 5. The `workbench-contract` Desktop adapter drives the Rust binary over the Unix socket.
+
+const isProtoLane = process.env.VITE_SIGO_DAEMON_PROTOCOL === "proto";
+const rustCli = process.env.SIGO_TEST_CLI;
+
+interface DaemonBridgeHello {
+  protocolVersion: number;
+  appVersion: string;
+  daemon?: { pid: number; environmentId: string; host: string };
+}
+
+interface DaemonBridgeStatus {
+  daemon?: { pid: number; environmentId: string; host: string };
+  linkState: string;
+  workbenchOrigin: string;
+}
+
+interface DaemonBridgeDiagnostics {
+  daemon?: { pid: number; environmentId: string; host: string };
+}
+
+interface RendererDesktopBridge {
+  daemon?: {
+    protocol: string;
+    hello(): Promise<DaemonBridgeHello>;
+    status(): Promise<DaemonBridgeStatus>;
+    diagnostics(): Promise<DaemonBridgeDiagnostics>;
+  };
+  onHostDaemonChange(listener: (serving: boolean) => void): () => void;
+}
+
+function hostDaemonUtilityPids(electron: ElectronApplication) {
+  return electron.evaluate(({ app }) =>
+    app
+      .getAppMetrics()
+      .filter((metric) => metric.type === "Utility" && metric.name === "Sigo Host daemon")
+      .map((metric) => metric.pid),
+  );
+}
+
+test.describe("Desktop Rust Unix socket lane @desktop", () => {
+  let root: string | undefined;
+  let app: ElectronApplication | undefined;
+  let daemon: ReturnType<typeof runHostDaemon> | undefined;
+
+  test.afterEach(async () => {
+    await app?.close();
+    await daemon?.stop();
+    if (root) rmSync(root, { recursive: true, force: true });
+    app = undefined;
+    daemon = undefined;
+    root = undefined;
+  });
+
+  test("connects to Rust daemon over Unix socket for hello, status, diagnostics, and reconnects silently on restart @desktop", async () => {
+    test.skip(
+      !isProtoLane || !rustCli || !existsSync(rustCli),
+      "Requires Desktop proto build (VITE_SIGO_DAEMON_PROTOCOL=proto) and SIGO_TEST_CLI pointing at Rust sigo.",
+    );
+    test.setTimeout(60_000);
+
+    root = mkdtempSync("/tmp/sigo-dproto-");
+    chmodSync(root, 0o700);
+    const stateDir = join(root, "state");
+    mkdirSync(stateDir, { mode: 0o700 });
+    const isolatedCoreSocket = join(root, "herdr-core", "default.sock");
+
+    const daemonEnv = {
+      PATH: process.env.PATH ?? "",
+      HOME: root,
+      SIGO_STATE_DIR: stateDir,
+      HC_SOCKET: isolatedCoreSocket,
+      SIGO_PORT: "0",
+    };
+
+    daemon = runHostDaemon(daemonEnv, 20_000, false, rustCli);
+    const firstOrigin = await daemon.origin;
+    const firstPid = daemon.pid;
+    expect(firstPid).toBeGreaterThan(0);
+
+    app = await launchDesktop(root, undefined, {
+      manageDaemon: false,
+      env: { SIGO_STATE_DIR: stateDir, HC_SOCKET: isolatedCoreSocket },
+    });
+    const window = await app.firstWindow();
+    await window.waitForFunction(() =>
+      Boolean(
+        (globalThis as { desktopWorkbench?: RendererDesktopBridge }).desktopWorkbench?.daemon,
+      ),
+    );
+
+    // Proto build must NOT spawn the legacy in-process Electron utility Host daemon.
+    expect(await hostDaemonUtilityPids(app)).toEqual([]);
+
+    const initial = await window.evaluate(async () => {
+      const bridge = (globalThis as { desktopWorkbench?: RendererDesktopBridge }).desktopWorkbench;
+      if (!bridge?.daemon) throw new Error("Missing desktopWorkbench.daemon bridge.");
+      const disconnectEvents: boolean[] = [];
+      Reflect.set(globalThis, "__sigoHostDaemonEvents", disconnectEvents);
+      bridge.onHostDaemonChange((serving) => {
+        disconnectEvents.push(serving);
+      });
+      const hello = await bridge.daemon.hello();
+      const status = await bridge.daemon.status();
+      const diagnostics = await bridge.daemon.diagnostics();
+      const companionReply = await fetch("/api/companion", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
+      return {
+        protocol: bridge.daemon.protocol,
+        hello,
+        status,
+        diagnostics,
+        companionStatus: companionReply.status,
+        companionBody: (await companionReply.json()) as unknown,
+      };
+    });
+
+    expect(initial.protocol).toBe("proto");
+    expect(initial.hello.protocolVersion).toBe(1);
+    expect(initial.hello.daemon?.pid).toBe(firstPid);
+    expect(initial.status.daemon?.pid).toBe(firstPid);
+    expect(initial.status.workbenchOrigin).toBe(firstOrigin);
+    expect(initial.status.linkState).toBe("not_linked");
+    expect(initial.diagnostics.daemon?.pid).toBe(firstPid);
+    expect(initial.companionStatus).toBe(200);
+    expect(hostDaemonStatusSchema.parse(initial.companionBody).pid).toBe(firstPid);
+
+    // Restart the Rust daemon on the same state directory: Desktop reconnects silently.
+    await daemon.stop();
+    daemon = runHostDaemon(daemonEnv, 20_000, false, rustCli);
+    await daemon.origin;
+    const secondPid = daemon.pid;
+    expect(secondPid).toBeGreaterThan(0);
+    expect(secondPid).not.toBe(firstPid);
+
+    await expect
+      .poll(
+        async () =>
+          window.evaluate(async () => {
+            const bridge = (globalThis as { desktopWorkbench?: RendererDesktopBridge })
+              .desktopWorkbench;
+            const status = await bridge?.daemon?.status();
+            return status?.daemon?.pid;
+          }),
+        { timeout: 15_000 },
+      )
+      .toBe(secondPid);
+
+    const hostDaemonEvents = await window.evaluate(
+      () => (Reflect.get(globalThis, "__sigoHostDaemonEvents") as boolean[]) ?? [],
+    );
+    expect(hostDaemonEvents).not.toContain(false);
+  });
+
+  test("connects via the short private fallback socket when SIGO_STATE_DIR exceeds sun_path ceiling @desktop", async () => {
+    test.skip(
+      !isProtoLane || !rustCli || !existsSync(rustCli),
+      "Requires Desktop proto build (VITE_SIGO_DAEMON_PROTOCOL=proto) and SIGO_TEST_CLI pointing at Rust sigo.",
+    );
+    test.setTimeout(60_000);
+
+    root = mkdtempSync("/tmp/sigo-dlong-");
+    chmodSync(root, 0o700);
+    const longStateDir = join(
+      root,
+      "very_long_state_segment_one_1234567890_abcdef",
+      "very_long_state_segment_two_1234567890_abcdef",
+      "state",
+    );
+    mkdirSync(longStateDir, { recursive: true, mode: 0o700 });
+    chmodSync(longStateDir, 0o700);
+    const isolatedCoreSocket = join(root, "herdr-core", "default.sock");
+
+    daemon = runHostDaemon(
+      {
+        PATH: process.env.PATH ?? "",
+        HOME: root,
+        SIGO_STATE_DIR: longStateDir,
+        HC_SOCKET: isolatedCoreSocket,
+        SIGO_PORT: "0",
+      },
+      20_000,
+      false,
+      rustCli,
+    );
+    await daemon.origin;
+    const pid = daemon.pid;
+
+    app = await launchDesktop(root, undefined, {
+      manageDaemon: false,
+      env: { SIGO_STATE_DIR: longStateDir, HC_SOCKET: isolatedCoreSocket },
+    });
+    const window = await app.firstWindow();
+    await window.waitForFunction(() =>
+      Boolean(
+        (globalThis as { desktopWorkbench?: RendererDesktopBridge }).desktopWorkbench?.daemon,
+      ),
+    );
+
+    const reply = await window.evaluate(async () => {
+      const bridge = (globalThis as { desktopWorkbench?: RendererDesktopBridge }).desktopWorkbench;
+      if (!bridge?.daemon) throw new Error("Missing desktopWorkbench.daemon bridge.");
+      return {
+        hello: await bridge.daemon.hello(),
+        status: await bridge.daemon.status(),
+      };
+    });
+
+    expect(reply.hello.protocolVersion).toBe(1);
+    expect(reply.hello.daemon?.pid).toBe(pid);
+    expect(reply.status.daemon?.pid).toBe(pid);
+  });
+
+  test("workbench-contract Desktop adapter drives the Rust binary over the Unix socket @desktop", async () => {
+    test.skip(
+      !rustCli || !existsSync(rustCli),
+      "Requires SIGO_TEST_CLI pointing at the compiled Rust sigo binary.",
+    );
+    test.setTimeout(30_000);
+
+    root = mkdtempSync("/tmp/sigo-dcontract-");
+    chmodSync(root, 0o700);
+    const env = await startRustDesktopContract({
+      root,
+      core: { socketPath: join(root, "isolated-core.sock") },
+      ...(rustCli && { executable: rustCli }),
+    });
+    try {
+      expect(env.environmentId.length).toBeGreaterThan(0);
+      const client = await env.client("desktop-rust-contract");
+
+      const companion = await client.request("/api/companion");
+      expect(companion.status).toBe(200);
+      expect(hostDaemonStatusSchema.parse(companion.body).pid).toBeGreaterThan(0);
+
+      const hello = await client.request("/api/protocol/hello");
+      expect(hello.status).toBe(200);
+
+      const localEnv = await client.request("/api/environment");
+      expect(localEnv.status).toBe(200);
+      expect((localEnv.body as { id?: string }).id).toBe(env.environmentId);
+
+      for (const removed of ["/api/onboarding", "/api/onboarding/complete"]) {
+        const reply = await client.request(removed);
+        expect({ status: reply.status, body: reply.body }).toEqual({
+          status: 404,
+          body: { error: "not_found" },
+        });
+      }
+
+      const oversized = await client.requestText("/api/companion", "x".repeat(70 * 1024));
+      expect(oversized.status).toBe(413);
+    } finally {
+      await env.stop();
+    }
+  });
+});
