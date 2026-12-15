@@ -1,9 +1,11 @@
 //! Rust Conversations channel and Claude Code / Codex transcript + hook feeds
 //! (ADR-0012, ADR-0027, ADR-0072, SIGO-845).
 
+pub mod bridge;
 pub mod budget;
 pub mod claude;
 pub mod codex;
+pub mod commands;
 pub mod images;
 pub mod rpc;
 pub mod tail;

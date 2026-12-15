@@ -71,6 +71,8 @@ export async function dispatchProtoAccessRoute(
       // so the daemon enforces `PERMISSION_DENIED` (`device_only`) uniformly across transports.
       if (pathname === DEVICE_ACCESS_PATHS.policy) {
         await unix.unary(DeviceAccessService.method.setPolicy, { policy: "" }, request.signal);
+      } else if (pathname === DEVICE_ACCESS_PATHS.ticket) {
+        await unix.unary(DeviceAccessService.method.redeemTicket, { ticket: "" }, request.signal);
       } else {
         await unix.unary(DeviceAccessService.method.listDevices, {}, request.signal);
       }

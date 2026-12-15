@@ -1,6 +1,7 @@
 import {
   ChannelEndReason,
   ChannelResponseSchema,
+  ConfigFailureReason,
   createProto,
   MessageKind,
   NoticeTone,
@@ -70,8 +71,29 @@ describe("proto conversations codec", () => {
       message: { id: 1, payload: { case: "imageCancel", value: { seq: 7 } } },
     });
 
-    const unsupported = encodeProtoConversationRequest({ id: 1, op: "commands", seq: 8 });
-    expect(unsupported).toEqual({ kind: "unsupported", id: 1, seq: 8 });
+    const commands = encodeProtoConversationRequest({ id: 1, op: "commands", seq: 8 });
+    expect(commands).toMatchObject({
+      kind: "proto",
+      message: { id: 1, payload: { case: "commands", value: { seq: 8 } } },
+    });
+
+    const setConfig = encodeProtoConversationRequest({
+      id: 1,
+      op: "set_config",
+      seq: 9,
+      configId: "mode",
+      value: "plan",
+    });
+    expect(setConfig).toMatchObject({
+      kind: "proto",
+      message: {
+        id: 1,
+        payload: {
+          case: "setConfig",
+          value: { seq: 9, configId: "mode", value: "plan" },
+        },
+      },
+    });
   });
 
   it("decodes opened, tool entries, notices, unavailable, and end responses cleanly", () => {
@@ -170,5 +192,118 @@ describe("proto conversations codec", () => {
       }),
     );
     expect(end).toEqual({ id: 0, op: "end", reason: "access_revoked" });
+  });
+
+  it("decodes commands, config, config_set, config_failed, configFollows, and not_started config", () => {
+    const commands = decodeProtoConversationResponse(
+      createProto(ChannelResponseSchema, {
+        id: 1,
+        payload: {
+          case: "commands",
+          value: {
+            seq: 8,
+            commands: [
+              { name: "compact", description: "Compact", terminal: false },
+              { name: "review", description: "Review", terminal: false, hint: "what to review" },
+              { name: "model", description: "Model", terminal: true },
+            ],
+          },
+        },
+      }),
+    );
+    expect(conversationsResponseSchema.safeParse(commands).success).toBe(true);
+    expect(commands).toEqual({
+      id: 1,
+      op: "commands",
+      seq: 8,
+      commands: [
+        { name: "compact", description: "Compact" },
+        { name: "review", description: "Review", hint: "what to review" },
+        { name: "model", description: "Model", terminal: true },
+      ],
+    });
+
+    const config = decodeProtoConversationResponse(
+      createProto(ChannelResponseSchema, {
+        id: 1,
+        payload: {
+          case: "config",
+          value: {
+            options: [
+              {
+                id: "mode",
+                name: "Mode",
+                category: "mode",
+                value: "plan",
+                choices: [
+                  { value: "default", name: "Default", danger: false },
+                  { value: "plan", name: "Plan", description: "Plan first", danger: false },
+                ],
+              },
+            ],
+          },
+        },
+      }),
+    );
+    expect(conversationsResponseSchema.safeParse(config).success).toBe(true);
+    expect(config).toEqual({
+      id: 1,
+      op: "config",
+      options: [
+        {
+          id: "mode",
+          name: "Mode",
+          category: "mode",
+          value: "plan",
+          choices: [
+            { value: "default", name: "Default" },
+            { value: "plan", name: "Plan", description: "Plan first" },
+          ],
+        },
+      ],
+    });
+
+    const setOk = decodeProtoConversationResponse(
+      createProto(ChannelResponseSchema, {
+        id: 1,
+        payload: { case: "configSet", value: { seq: 9 } },
+      }),
+    );
+    expect(setOk).toEqual({ id: 1, op: "config_set", seq: 9 });
+
+    const setFail = decodeProtoConversationResponse(
+      createProto(ChannelResponseSchema, {
+        id: 1,
+        payload: {
+          case: "configFailed",
+          value: { seq: 10, reason: ConfigFailureReason.FORBIDDEN },
+        },
+      }),
+    );
+    expect(setFail).toEqual({ id: 1, op: "config_failed", seq: 10, reason: "forbidden" });
+
+    const openedFollows = decodeProtoConversationResponse(
+      createProto(ChannelResponseSchema, {
+        id: 1,
+        payload: {
+          case: "opened",
+          value: {
+            conversationId: "c1",
+            entries: [],
+            more: false,
+            refusesImages: true,
+            configFollows: true,
+          },
+        },
+      }),
+    );
+    expect(openedFollows).toEqual({
+      id: 1,
+      op: "opened",
+      conversationId: "c1",
+      entries: [],
+      images: false,
+      configFollows: true,
+    });
   });
 });

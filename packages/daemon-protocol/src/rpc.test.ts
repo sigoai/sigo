@@ -330,4 +330,64 @@ describe("mux RPC client and server", () => {
     clientSession.close();
     serverSession.close();
   });
+
+  it("finishes bidiStream promptly when the server ends the stream while client inputs remain open", async () => {
+    const { clientSession, serverSession } = await openMuxPair();
+    const server = createDaemonRpcServer(serverSession);
+    const client = createDaemonRpcClient(clientSession);
+
+    server.handleBidiStream(bidiStreamMethod, async function* (requests) {
+      const iter = requests[Symbol.asyncIterator]();
+      const first = await iter.next();
+      if (!first.done) {
+        yield {
+          protocolVersion: first.value.protocolVersions[0] ?? 0,
+          appVersion: `closing:${first.value.appVersion}`,
+          features: [],
+        };
+      }
+    });
+
+    let returned = false;
+    let resolvePending!: (res: IteratorResult<never>) => void;
+    let sentFirst = false;
+    const openInputs: AsyncIterable<{
+      protocolVersions: number[];
+      appVersion: string;
+      features: string[];
+    }> = {
+      [Symbol.asyncIterator]() {
+        return {
+          next() {
+            if (!sentFirst) {
+              sentFirst = true;
+              return Promise.resolve({
+                value: { protocolVersions: [1], appVersion: "open", features: [] },
+                done: false,
+              });
+            }
+            return new Promise((resolve) => {
+              resolvePending = resolve;
+            });
+          },
+          return() {
+            returned = true;
+            resolvePending?.({ value: undefined as never, done: true });
+            return Promise.resolve({ value: undefined, done: true });
+          },
+        };
+      },
+    };
+
+    const replies: string[] = [];
+    for await (const reply of client.bidiStream(bidiStreamMethod, openInputs)) {
+      replies.push(reply.appVersion);
+    }
+
+    expect(replies).toEqual(["closing:open"]);
+    expect(returned).toBe(true);
+
+    clientSession.close();
+    serverSession.close();
+  }, 5_000);
 });

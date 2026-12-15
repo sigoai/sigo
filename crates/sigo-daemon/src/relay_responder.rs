@@ -777,6 +777,11 @@ pub async fn serve_mux_session(
         Arc::clone(&rpc_state),
         SessionCaller::Local(peer.clone()),
     );
+    register_conversations_handlers_for_caller(
+        &server,
+        Arc::clone(&rpc_state),
+        SessionCaller::Local(peer.clone()),
+    );
     register_environment_handlers(&server, Arc::clone(&rpc_state), peer.clone());
     register_files_handlers(
         &server,

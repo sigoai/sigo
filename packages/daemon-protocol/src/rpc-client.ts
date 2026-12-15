@@ -280,13 +280,27 @@ export function createDaemonRpcClient(
             options?.signal,
             options?.deadlineMs,
           );
-          const writer = (async () => {
+          const iterator =
+            Symbol.asyncIterator in inputs
+              ? inputs[Symbol.asyncIterator]()
+              : inputs[Symbol.iterator]();
+          let responseDone = false;
+          const stopInputs = () => {
+            if (responseDone) return;
+            responseDone = true;
+            if (typeof iterator.return === "function") {
+              void Promise.resolve(iterator.return()).catch(() => undefined);
+            }
+          };
+          void (async () => {
             try {
-              for await (const item of inputs) {
+              for (;;) {
+                const next = await iterator.next();
+                if (next.done || responseDone) break;
                 active?.throwIfAborted();
-                await stream.send(encodeProto(method.input, item));
+                await stream.send(encodeProto(method.input, next.value));
               }
-              stream.close();
+              if (!responseDone) stream.close();
             } catch {
               // Receiver surfaces cancellation or transport failure; reset closes both halves.
               stream.reset();
@@ -294,13 +308,18 @@ export function createDaemonRpcClient(
           })();
           try {
             yield* readResponseStream(stream, method, active);
-            await writer;
+            stopInputs();
+            stream.close();
           } catch (error) {
+            stopInputs();
             stream.reset();
-            await writer;
             if (active?.aborted) throw active.reason;
             throw error;
           } finally {
+            if (!responseDone) {
+              stopInputs();
+              stream.reset();
+            }
             cleanup();
           }
         },

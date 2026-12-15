@@ -2,10 +2,11 @@ syntax = "proto3";
 
 package sigo.files.v1;
 
-// Files channel RPC service (ADR-0038, ADR-0039, ADR-0072, SIGO-844, SIGO-858):
+// Files channel RPC service (ADR-0038, ADR-0039, ADR-0072, SIGO-844, SIGO-858, SIGO-859):
 // root resolution, terminal path resolution, directory listing, chunked streaming file reads,
 // live filesystem watch + agent write attribution, working-tree Git changes, structured unified diffs,
-// client visibility / open-file tracking, explicit cancellation, and immediate revocation teardown.
+// path-indexed streaming search, remote hc machine browsing + visibility-gated polling,
+// explicit cancellation, and immediate revocation teardown.
 service FilesService {
   rpc FilesHello(FilesHelloRequest) returns (FilesHelloResponse);
   rpc OpenRoot(OpenRootRequest) returns (OpenRootResponse);
@@ -20,6 +21,7 @@ service FilesService {
   rpc ReadDiff(ReadDiffRequest) returns (stream ReadDiffResponse);
   rpc SetVisibility(SetVisibilityRequest) returns (SetVisibilityResponse);
   rpc SetOpenFiles(SetOpenFilesRequest) returns (SetOpenFilesResponse);
+  rpc Search(SearchRequest) returns (stream SearchResponse);
 }
 
 enum FilesRootKind {
@@ -241,6 +243,7 @@ message FilesAgentWrite {
 message WatchRequest {
   string root = 1;
   string operation_id = 2;
+  string session_id = 3;
 }
 
 message WatchReadyFrame {
@@ -312,6 +315,7 @@ message FilesChangesSnapshot {
 message WatchChangesRequest {
   string root = 1;
   string operation_id = 2;
+  string session_id = 3;
 }
 
 message WatchChangesReadyFrame {
@@ -416,3 +420,33 @@ message SetOpenFilesRequest {
 }
 
 message SetOpenFilesResponse {}
+
+message FilesSearchMatchSpan {
+  uint32 start = 1;
+  uint32 end = 2;
+}
+
+message FilesSearchEntry {
+  string path = 1;
+  FilesEntryKind kind = 2;
+  repeated FilesSearchMatchSpan matches = 3;
+}
+
+message SearchRequest {
+  string root = 1;
+  string query = 2;
+  uint32 limit = 3;
+  bool has_limit = 4;
+  string operation_id = 5;
+}
+
+message SearchResponse {
+  string root = 1;
+  uint64 seq = 2 [jstype = JS_NUMBER];
+  repeated FilesSearchEntry entries = 3;
+  repeated string ancestors = 4;
+  bool done = 5;
+  uint64 total_matches = 6 [jstype = JS_NUMBER];
+  bool truncated = 7;
+  bool index_truncated = 8;
+}
