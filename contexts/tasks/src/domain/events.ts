@@ -14,6 +14,7 @@ export const taskEventKindSchema: z.ZodEnum<{
   due_date_changed: "due_date_changed";
   project_changed: "project_changed";
   parent_task_changed: "parent_task_changed";
+  sub_tasks_added: "sub_tasks_added";
   deleted: "deleted";
   restored: "restored";
 }> = z.enum([
@@ -26,10 +27,49 @@ export const taskEventKindSchema: z.ZodEnum<{
   "due_date_changed",
   "project_changed",
   "parent_task_changed",
+  "sub_tasks_added",
   "deleted",
   "restored",
 ]);
 export type TaskEventKind = z.infer<typeof taskEventKindSchema>;
+
+const parentSnapshotSchema: z.ZodObject<{
+  number: z.ZodNumber;
+  identifier: z.ZodString;
+  title: z.ZodString;
+}> = z.object({
+  number: z.number().int().positive(),
+  identifier: z.string(),
+  title: z.string(),
+});
+export const taskParentEventPayloadSchema: z.ZodObject<{
+  previousParent: z.ZodNullable<typeof parentSnapshotSchema>;
+  nextParent: z.ZodNullable<typeof parentSnapshotSchema>;
+}> = z.object({
+  previousParent: parentSnapshotSchema.nullable(),
+  nextParent: parentSnapshotSchema.nullable(),
+});
+export type TaskParentEventPayload = z.infer<typeof taskParentEventPayloadSchema>;
+
+const taskAddedSubTaskSchema: z.ZodObject<{
+  id: z.ZodString;
+  title: z.ZodString;
+  identifier: z.ZodString;
+  depth: z.ZodNumber;
+}> = z.object({
+  id: z.string(),
+  title: z.string(),
+  identifier: z.string(),
+  depth: z.number().int().nonnegative(),
+});
+const taskSubTasksAddedPayloadSchema: z.ZodObject<{
+  subTasks: z.ZodArray<typeof taskAddedSubTaskSchema>;
+}> = z.object({ subTasks: z.array(taskAddedSubTaskSchema).min(1) });
+export const taskEventPayloadSchema: z.ZodUnion<
+  [typeof taskParentEventPayloadSchema, typeof taskSubTasksAddedPayloadSchema]
+> = z.union([taskParentEventPayloadSchema, taskSubTasksAddedPayloadSchema]);
+export type TaskEventPayload = z.infer<typeof taskEventPayloadSchema>;
+export type TaskAddedSubTask = z.infer<typeof taskAddedSubTaskSchema>;
 
 export const taskEventSchema: z.ZodObject<{
   id: z.ZodString;
@@ -41,6 +81,7 @@ export const taskEventSchema: z.ZodObject<{
   toValue: z.ZodNullable<z.ZodString>;
   previousOwnerName: z.ZodOptional<z.ZodNullable<z.ZodString>>;
   nextOwnerName: z.ZodOptional<z.ZodNullable<z.ZodString>>;
+  payload: z.ZodOptional<typeof taskEventPayloadSchema>;
   note: z.ZodNullable<z.ZodString>;
   createdAt: z.ZodNumber;
 }> = z.object({
@@ -53,6 +94,7 @@ export const taskEventSchema: z.ZodObject<{
   toValue: z.string().nullable(),
   previousOwnerName: z.string().nullable().optional(),
   nextOwnerName: z.string().nullable().optional(),
+  payload: taskEventPayloadSchema.optional(),
   note: z.string().nullable(),
   createdAt: z.number().int(),
 });
@@ -109,8 +151,22 @@ export function formatTaskEventSummary(
     case "project_changed":
       if (event.toValue === null) return `${actor} removed from Project`;
       return event.note ? `${actor} moved to ${event.note}` : `${actor} moved to another Project`;
-    case "parent_task_changed":
+    case "parent_task_changed": {
+      if (event.note) return event.note;
+      const parents = event.payload && "nextParent" in event.payload ? event.payload : undefined;
+      const { previousParent, nextParent } = parents ?? {};
+      if (previousParent && nextParent) {
+        return `${actor} moved this sub-task from ${previousParent.identifier} to ${nextParent.identifier}`;
+      }
+      if (nextParent) return `${actor} made this a sub-task of ${nextParent.identifier}`;
+      if (previousParent) return `${actor} removed it from ${previousParent.identifier}`;
       return event.toValue === null ? `${actor} removed parent Task` : `${actor} set parent Task`;
+    }
+    case "sub_tasks_added": {
+      const count =
+        event.payload && "subTasks" in event.payload ? event.payload.subTasks.length : 0;
+      return `${actor} added ${count} sub-task${count === 1 ? "" : "s"}`;
+    }
     case "deleted":
       return `${actor} deleted this Task`;
     case "restored":

@@ -22,6 +22,7 @@ export interface RoomMessageHost {
   maxStateBytes(): number;
   now(): number;
   scheduleAlarm(now: number): Promise<void>;
+  reserveWrite?: ((accountId: string) => Promise<boolean>) | undefined;
   onSizeLimitExceeded?: ((actualBytes: number, maxBytes: number) => void) | undefined;
 }
 
@@ -30,7 +31,7 @@ export function handleRoomMessage(
   connection: Connection,
   message: WSMessage,
   superHandleMessage: (connection: Connection, message: WSMessage) => void,
-): void {
+): void | Promise<void> {
   const connState = readConnectionState(connection);
   const currentGeneration = host.currentGeneration();
   if (
@@ -111,18 +112,28 @@ export function handleRoomMessage(
     return;
   }
 
-  const now = host.now();
+  if (!sizeCheck.changed) return;
 
-  // Persist to SQLite update log BEFORE applying/broadcasting (ADR-0060).
-  host.collabStorage.appendUpdate({
-    update: sizeCheck.normalizedUpdate,
-    actorAccountId: connState?.accountId ?? null,
-    actorName: connState?.displayName ?? null,
-    now,
-    schemaVersion: COLLAB_SCHEMA_VERSION,
+  const commit = () => {
+    const now = host.now();
+    // Persist to SQLite before applying and broadcasting to the connected editors.
+    host.collabStorage.appendUpdate({
+      update: sizeCheck.normalizedUpdate,
+      actorAccountId: connState?.accountId ?? null,
+      actorName: connState?.displayName ?? null,
+      now,
+      schemaVersion: COLLAB_SCHEMA_VERSION,
+    });
+    void host.scheduleAlarm(now);
+    Y.applyUpdate(doc, sizeCheck.normalizedUpdate, connection);
+  };
+  if (!host.reserveWrite) {
+    commit();
+    return;
+  }
+  if (!connState) return;
+  return host.reserveWrite(connState.accountId).then((reserved) => {
+    if (reserved) commit();
+    else connection.close(1013, "room_write_unavailable");
   });
-  void host.scheduleAlarm(now);
-
-  // Applying to `this.document` triggers `YServer`'s broadcast and debounced `onSave()`.
-  Y.applyUpdate(doc, sizeCheck.normalizedUpdate, connection);
 }

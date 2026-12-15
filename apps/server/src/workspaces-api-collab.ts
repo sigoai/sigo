@@ -4,6 +4,7 @@ import {
   COLLAB_ROOM_SYNC_MAX_REQUEST_BYTES,
   DOCUMENT_EDIT_REQUEST_MAX_BYTES,
   collabRoomSyncRequestSchema,
+  descriptionConversionRequestSchema,
   formatCollabRoomObjectName,
   parseCollabRoomId,
   saveDocumentEditInputSchema,
@@ -167,6 +168,44 @@ export async function handleCollabRoomApi(
     }
   }
 
+  if (
+    route.mode === "description-conversion" &&
+    parsedRoom.entityType === "task" &&
+    request.method === "POST"
+  ) {
+    const respond = (value: unknown, status: number) =>
+      cors.apply(
+        request,
+        Response.json(value, { status, headers: { "Cache-Control": "no-store" } }),
+      );
+    if (admission.role === "guest") {
+      return respond(
+        {
+          kind: "rejected",
+          code: "guest_read_only",
+          message: "Guests have read-only access.",
+        },
+        403,
+      );
+    }
+    const parsed = descriptionConversionRequestSchema.safeParse(
+      await readBoundedJsonBody(request, 2048),
+    );
+    if (!parsed.success)
+      return respond(
+        {
+          kind: "rejected",
+          code: "invalid_request",
+          message: "Invalid description conversion.",
+        },
+        400,
+      );
+    const result = await collabRooms
+      .getByName(objectName)
+      .changeTaskDescriptionConversion(accountId, parsed.data);
+    return respond(result, 200);
+  }
+
   if (route.mode === "sync" && request.method === "POST") {
     const respond = (value: unknown, status: number) =>
       cors.apply(
@@ -188,6 +227,7 @@ export async function handleCollabRoomApi(
       read_only: 403,
       invalid_request: 400,
       size_limit_exceeded: 413,
+      write_unavailable: 503,
     };
     return respond({ error: result.code, message: result.message }, statuses[result.code]);
   }
@@ -235,8 +275,12 @@ export async function handleCollabRoomApi(
       ...(admission.displayName !== undefined && { actorName: admission.displayName }),
     });
     if (!restored.ok) {
-      const status =
-        restored.code === "not_found" ? 404 : restored.code === "size_limit_exceeded" ? 413 : 400;
+      const status = {
+        not_found: 404,
+        size_limit_exceeded: 413,
+        invalid_room: 400,
+        write_unavailable: 503,
+      }[restored.code];
       return cors.apply(
         request,
         Response.json(

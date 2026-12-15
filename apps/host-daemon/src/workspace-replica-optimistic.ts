@@ -1,10 +1,15 @@
 import {
   COMMENT_TASK_MUTATION,
   CREATE_TASK_MUTATION,
+  MOVE_TASK_MUTATION,
   UPDATE_TASK_MUTATION,
   DEFAULT_NEW_TASK_STATUS_ID,
   commentTaskResultSchema,
   createTaskResultSchema,
+  moveTaskResultSchema,
+  orderTaskInsertion,
+  previewTaskMove,
+  taskSiblings,
   type TaskComment,
   type TaskRow,
   type TaskStatusRow,
@@ -21,6 +26,22 @@ export function optimisticTaskRows(
   const rows = new Map(tasks.map((task) => [task.id, task]));
   for (const entry of entries) {
     const { mutation } = entry;
+    if (mutation.type === MOVE_TASK_MUTATION) {
+      const confirmed = moveTaskResultSchema.safeParse(entry.result);
+      if (confirmed.success) {
+        for (const task of confirmed.data.tasks) rows.set(task.id, task);
+      } else if ("ids" in mutation.payload) {
+        for (const [id, patch] of previewTaskMove(
+          [...rows.values()],
+          mutation.payload,
+          entry.queued_at,
+        )) {
+          const task = rows.get(id);
+          if (task) rows.set(id, { ...task, ...patch });
+        }
+      }
+      continue;
+    }
     if (mutation.type !== CREATE_TASK_MUTATION && mutation.type !== UPDATE_TASK_MUTATION) continue;
     const parsed = createTaskResultSchema.safeParse(entry.result);
     if (parsed.success) {
@@ -32,6 +53,14 @@ export function optimisticTaskRows(
     if (mutation.type === CREATE_TASK_MUTATION) {
       if (!current) {
         const payload = mutation.payload;
+        const parentTaskId = payload.parentTaskId ?? null;
+        const siblings = parentTaskId === null ? [] : taskSiblings(rows.values(), parentTaskId);
+        const sortKey =
+          parentTaskId === null
+            ? null
+            : (orderTaskInsertion(siblings, 1, payload.beforeTaskId)?.[0] ??
+              orderTaskInsertion(siblings, 1)?.[0] ??
+              null);
         rows.set(payload.id, {
           id: payload.id,
           number: null,
@@ -46,8 +75,12 @@ export function optimisticTaskRows(
           dueDate: payload.dueDate ?? null,
           descriptionSource: payload.descriptionSource ?? "client",
           descriptionMarkdown: payload.descriptionMarkdown ?? "",
-          projectId: payload.projectId ?? null,
-          parentTaskId: payload.parentTaskId ?? null,
+          projectId:
+            parentTaskId === null
+              ? (payload.projectId ?? null)
+              : (rows.get(parentTaskId)?.projectId ?? null),
+          parentTaskId,
+          sortKey,
           createdBy: accountId,
           createdAt: entry.queued_at,
           updatedAt: entry.queued_at,
@@ -64,9 +97,6 @@ export function optimisticTaskRows(
         ...(input.ownerId !== undefined && { ownerId: input.ownerId }),
         ...(input.dueDate !== undefined && { dueDate: input.dueDate }),
         ...(input.projectId !== undefined && { projectId: input.projectId }),
-        ...(input.parentTaskId !== undefined && { parentTaskId: input.parentTaskId }),
-        ...(input.parentTaskId &&
-          input.parentTaskId !== current.parentTaskId && { projectId: null }),
         updatedAt: entry.queued_at,
       });
     }

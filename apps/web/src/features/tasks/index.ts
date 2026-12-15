@@ -96,7 +96,7 @@ export {
 export {
   clearAllNewTaskDrafts,
   clearCachedWorkspaces,
-  clearNewTaskDraft,
+  clearWorkspaceTaskDrafts,
   createBlankNewTaskDraft,
   hasNewTaskDraftContent,
   NEW_TASK_DRAFT_STORAGE_PREFIX,

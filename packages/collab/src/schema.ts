@@ -9,7 +9,7 @@ import { HorizontalRule } from "@tiptap/extension-horizontal-rule";
 import { Image } from "@tiptap/extension-image";
 import { Italic } from "@tiptap/extension-italic";
 import { Link } from "@tiptap/extension-link";
-import { BulletList, ListItem, OrderedList, TaskItem, TaskList } from "@tiptap/extension-list";
+import { BulletList, ListItem, OrderedList, TaskList } from "@tiptap/extension-list";
 import { Paragraph } from "@tiptap/extension-paragraph";
 import { Strike } from "@tiptap/extension-strike";
 import { Text } from "@tiptap/extension-text";
@@ -22,6 +22,7 @@ import { createCollabUniqueIdExtension } from "./block-id-extension.ts";
 import { ensureJsonBlockIds } from "./block-ids.ts";
 import { formatDocAsBotMarkdown } from "./bot-markdown.ts";
 import { Callout } from "./callout-extension.ts";
+import { CollabChecklistItem } from "./checklist-item.ts";
 import {
   extractMentionReferencesFromDoc,
   extractMentionReferencesFromYDoc,
@@ -120,8 +121,8 @@ export function createCollabExtensions(): AnyExtension[] {
     BulletList,
     OrderedList,
     ListItem,
-    TaskList,
-    TaskItem.configure({ nested: true }),
+    TaskList.extend({ content: "(taskItem | listItem)+" }),
+    CollabChecklistItem,
     Toggle,
     ToggleSummary,
     SigoCodeBlock,
@@ -412,6 +413,7 @@ export {
   collabRevisionR2Key,
   collabRoomPath,
   collabRoomSyncPath,
+  collabDescriptionConversionPath,
   extractWorkspaceAttachmentIds,
   formatCollabRoomObjectName,
   formatDocumentBodyRoomId,
@@ -432,3 +434,10 @@ export {
   workspaceAttachmentR2Prefix,
   workspaceAttachmentUploadPath,
 } from "./schema-routes.ts";
+
+export * from "./task-description-conversion-contract.ts";
+
+export {
+  readTaskDescriptionSelection,
+  type SelectedDescriptionEntry,
+} from "./task-description-selection.ts";

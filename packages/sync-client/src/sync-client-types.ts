@@ -92,6 +92,15 @@ export interface OpenSyncSessionOptions {
   readonly onProgress?: ((progress: SyncProgress) => void) | undefined;
   readonly onStatusChange?: ((status: SyncStatus) => void) | undefined;
   readonly onAccessRevoked?: ((reason: string) => void) | undefined;
+  readonly onMutationAcknowledged?: ((type: string, ack: SyncMutateOutput) => void) | undefined;
+  readonly upgradeReplica?:
+    | {
+        readonly version: number;
+        upgradeRow(collection: string, row: Record<string, unknown>): Record<string, unknown>;
+        upgradeMutation(input: SyncMutateInput): SyncMutateInput | null;
+        readonly rejectedMutationReason: string;
+      }
+    | undefined;
   readonly onMutationRejected?: ((rejection: SyncMutationRejection) => void) | undefined;
   readonly onPendingCountChange?: ((count: number) => void) | undefined;
 }
@@ -117,6 +126,7 @@ export interface SyncSession {
   reconnect(): void;
   waitForOutboxIdle(): Promise<void>;
   purgeLocalReplica(): Promise<void>;
+  listArchivedMutations(): Promise<readonly SyncMutationRejection[]>;
   onMutationRejected(listener: (rejection: SyncMutationRejection) => void): () => void;
   subscribe(listener: () => void): () => void;
   close(): void;

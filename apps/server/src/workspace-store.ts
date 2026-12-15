@@ -2,10 +2,11 @@ import { RPCHandler as FetchRPCHandler } from "@orpc/server/fetch";
 import { HibernationPlugin } from "@orpc/server/hibernation";
 import { RPCHandler as WebSocketRPCHandler } from "@orpc/server/websocket";
 import { readAccountProfiles } from "@sigo/accounts/server";
-import type { CollabAdmissionResult } from "@sigo/collab/room";
+import type { CollabAdmissionResult, CollabRoomIdentity } from "@sigo/collab/room";
 import type { CollabRevisionDetail, CollabRevisionSummary } from "@sigo/collab/schema";
 import type { CollabAttachmentRefStore, CollabRevisionStore } from "@sigo/collab/server";
-import { openDurableObjectSqliteStore } from "@sigo/sqlite-store";
+import { openDurableObjectSqliteStore, type SqliteStore } from "@sigo/sqlite-store";
+import { readTaskDescriptionConversion } from "@sigo/tasks/server";
 import {
   WORKSPACE_SYNC_PROTOCOL,
   workspaceSyncRpcBasePath,
@@ -36,6 +37,10 @@ import {
   evaluateCollabAdmission,
   recordCollabRevisionWithMemberNames,
   registerCollabAttachmentUpload,
+  reserveCollabTaskDescriptionWrite,
+  undoCollabDescriptionConversion,
+  type RecordCollabRevisionInput,
+  type TaskDescriptionWrite,
 } from "./workspace-store-collab.ts";
 import {
   createWorkspaceStoreKernel,
@@ -62,6 +67,7 @@ export {
 
 export class WorkspaceStore extends DurableObject<WorkspaceStoreBindings> {
   private readonly kernel: WorkspaceStoreKernel;
+  private readonly store: SqliteStore;
   private readonly sockets: SyncSocketTransport<SocketAttachment>;
   private readonly revisions: CollabRevisionStore;
   private readonly attachmentRefs: CollabAttachmentRefStore;
@@ -91,6 +97,7 @@ export class WorkspaceStore extends DurableObject<WorkspaceStoreBindings> {
   constructor(ctx: DurableObjectState, env: WorkspaceStoreBindings) {
     super(ctx, env);
     const store = openDurableObjectSqliteStore(adaptSyncStorage(ctx.storage));
+    this.store = store;
     this.sockets = new SyncSocketTransport(ctx, parseAttachment);
     this.revisions = createCollabRevisionStore(store, env.CLOUD_STORAGE);
     this.attachmentRefs = createCollabAttachmentRefStore(store, env.CLOUD_STORAGE);
@@ -267,28 +274,34 @@ export class WorkspaceStore extends DurableObject<WorkspaceStoreBindings> {
     return evaluateCollabAdmission(this.kernel, accountId, entityType, entityId, bodyKind);
   }
 
-  /** Reads optional markdown seed for a cold `CollabRoom` wake (Bot/API/import bodies only). */
-  async getCollabSeedMarkdown(
-    workspaceId: string,
-    entityType: string,
-    entityId: string,
-    bodyKind: string,
-  ): Promise<string | null> {
+  async getTaskDescriptionConversion(workspaceId: string, taskId: string, operationId: string) {
     await this.ensureReady(workspaceId);
-    const bodyState = this.kernel.getEntityBodyState(entityType, entityId, bodyKind);
-    return bodyState.exists && !bodyState.deleted ? bodyState.seedMarkdown : null;
+    return readTaskDescriptionConversion(this.store, taskId, operationId);
   }
 
-  /** Reads optional initial Document title seed for a cold `CollabRoom` wake (ADR-0069). */
-  async getCollabSeedTitle(
+  async undoTaskDescriptionConversion(
     workspaceId: string,
-    entityType: string,
-    entityId: string,
-    bodyKind: string,
-  ): Promise<string | null> {
+    taskId: string,
+    input: { readonly operationId: string; readonly actorId: string },
+  ) {
     await this.ensureReady(workspaceId);
-    const bodyState = this.kernel.getEntityBodyState(entityType, entityId, bodyKind);
-    return bodyState.exists && !bodyState.deleted ? (bodyState.seedTitle ?? null) : null;
+    return undoCollabDescriptionConversion(this.store, this.kernel, taskId, input);
+  }
+
+  async reserveTaskDescriptionWrite(workspaceId: string, input: TaskDescriptionWrite) {
+    await this.ensureReady(workspaceId);
+    return reserveCollabTaskDescriptionWrite(this.store, this.kernel, input);
+  }
+
+  /** Reads the optional seed for a cold CollabRoom wake. */
+  async getCollabSeed(identity: CollabRoomIdentity) {
+    await this.ensureReady(identity.workspaceId);
+    const state = this.kernel.getEntityBodyState(
+      identity.entityType,
+      identity.entityId,
+      identity.bodyKind,
+    );
+    return state.exists && !state.deleted ? state : null;
   }
 
   /** Writes a derived markdown snapshot from `CollabRoom` back to the owning content module and broadcasts it. */
@@ -322,14 +335,7 @@ export class WorkspaceStore extends DurableObject<WorkspaceStoreBindings> {
   /** Persists a closed Description revision in `collab_revisions` (offloading oversized bodies to R2). */
   async recordCollabRevision(
     workspaceId: string,
-    input: {
-      readonly roomId: string;
-      readonly entityType: string;
-      readonly entityId: string;
-      readonly markdown: string;
-      readonly editorAccountIds: readonly string[];
-      readonly editorNames?: Readonly<Record<string, string>> | undefined;
-    },
+    input: RecordCollabRevisionInput,
   ): Promise<CollabRevisionSummary> {
     await this.ensureReady(workspaceId);
     return recordCollabRevisionWithMemberNames(

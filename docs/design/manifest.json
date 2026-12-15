@@ -6140,7 +6140,7 @@
     {
       "board": "DeskTaskDetail",
       "state": {
-        "state": "planned|blocked|running|parent|failed|reviewer|teammate|changes|accepted|offline|menu",
+        "state": "planned|blocked|running|failed|reviewer|teammate|changes|accepted|offline|menu",
         "platform": "desktop",
         "width": "wide"
       },
@@ -6153,7 +6153,7 @@
       "exceptions": [
         {
           "state": {
-            "state": "planned|blocked|running|parent|failed|reviewer|teammate|changes|accepted|offline|menu",
+            "state": "planned|blocked|running|failed|reviewer|teammate|changes|accepted|offline|menu",
             "platform": "desktop",
             "width": "wide"
           },
@@ -6166,7 +6166,7 @@
     {
       "board": "DeskTaskDetail",
       "state": {
-        "state": "planned|blocked|running|parent|failed|reviewer|teammate|changes|accepted|offline|menu",
+        "state": "planned|blocked|running|failed|reviewer|teammate|changes|accepted|offline|menu",
         "platform": "web",
         "width": "wide"
       },
@@ -6179,7 +6179,7 @@
       "exceptions": [
         {
           "state": {
-            "state": "planned|blocked|running|parent|failed|reviewer|teammate|changes|accepted|offline|menu",
+            "state": "planned|blocked|running|failed|reviewer|teammate|changes|accepted|offline|menu",
             "platform": "web",
             "width": "wide"
           },
@@ -6322,24 +6322,410 @@
     {
       "board": "DeskTaskDetail",
       "state": {
-        "state": "sub-tasks|hide-completed|progress-tip|all-canceled|direct-done|all-done|composer|composer-first|paste-preview|paste-limit|paste-created|drag-order|drag-nest|closed|canceled|closed-limit|completed-all|sub-task-deleted|undo-conflict|convert|converted|convert-conflict|guest-sub-tasks|siblings|deep|parent-picker|moved-project|deleted-with-parent|deleted-no-restore|offline-top-level|offline-no-project",
+        "state": "convert|converted|convert-conflict",
         "width": "wide|narrow",
         "platform": "desktop"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-collab-shell.tsx#TaskDetailCollabShell"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-description-conversion.spec.ts#Converts selected description items and undoes them in Electron @desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "convert",
+            "platform": "desktop",
+            "width": "wide|narrow"
+          },
+          "what": "The text selection toolbar contains the conversion action and its shortcut.",
+          "reason": "The existing editor keeps its keyboard formatting actions. SIGO-892 adds the selection action for converting description items.",
+          "ticket": "SIGO-892"
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",
       "state": {
-        "state": "sub-tasks|hide-completed|progress-tip|all-canceled|direct-done|all-done|composer|composer-first|paste-preview|paste-limit|paste-created|drag-order|drag-nest|closed|canceled|closed-limit|completed-all|sub-task-deleted|undo-conflict|convert|converted|convert-conflict|guest-sub-tasks|siblings|deep|parent-picker|moved-project|deleted-with-parent|deleted-no-restore|offline-top-level|offline-no-project",
+        "state": "direct-done|all-done|closed|canceled|completed-all",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-disposition.spec.ts#Closing parent Tasks in Electron @desktop",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "closed-limit",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-disposition.spec.ts#Parent close limit in Electron @desktop",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "paste-preview|paste-limit|paste-created",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-paste.spec.ts#previews, creates, and safely undoes pasted sub-tasks in Electron @desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "paste-preview|paste-limit"
+          },
+          "what": "The first sub-task composer has no section header. Preview rows use native checkboxes, and the pasted text over the limit is in a resizable textarea.",
+          "reason": "The composer follows the first-sub-task section layout while the parent has no children. Native controls provide keyboard selection and let users edit the original text."
+        },
+        {
+          "state": {
+            "state": "paste-created"
+          },
+          "what": "The Activity list uses a native disclosure control.",
+          "reason": "The disclosure keeps the batch summary and ordered Task list in one keyboard-accessible Activity item."
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "drag-order|drag-nest",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-moves.spec.ts#Task drag reorder and nest with keyboard focus @desktop",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "parent-picker|moved-project",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-moves.spec.ts#Task parent picker, cross-Project feedback, and Undo @desktop",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "undo-conflict",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-moves.spec.ts#Task move and guarded Undo reconcile after reconnect @desktop",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "sub-task-deleted",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-subtree-deletion.spec.ts#deletes and restores a Task subtree in Electron @desktop",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "deleted-with-parent|deleted-no-restore",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-deleted-view.tsx#TaskDeletedView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-subtree-deletion.spec.ts#deletes and restores a Task subtree in Electron @desktop",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "offline-top-level|offline-no-project",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-subtree-deletion.spec.ts#recovers an offline sub-task in Electron @desktop",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "parent|sub-tasks|hide-completed|all-canceled|composer|composer-first|guest-sub-tasks|deep",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "gallery:task-sub-tasks",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": { "state": "hide-completed" },
+          "what": "Open descendants remain visible when a closed ancestor is hidden.",
+          "reason": "A status filter must preserve access to open Tasks in the branch.",
+          "ticket": "SIGO-883"
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "progress-tip|siblings",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "convert|converted|convert-conflict",
         "width": "wide|narrow",
         "platform": "web"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-collab-shell.tsx#TaskDetailCollabShell"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-description-conversion.spec.ts#Converts selected description items and undoes them alongside co-editing",
+      "exceptions": [
+        {
+          "state": {
+            "state": "convert",
+            "platform": "web",
+            "width": "wide|narrow"
+          },
+          "what": "The text selection toolbar contains the conversion action and its shortcut.",
+          "reason": "The existing editor keeps its keyboard formatting actions. SIGO-892 adds the selection action for converting description items.",
+          "ticket": "SIGO-892"
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "direct-done|all-done|closed|canceled|completed-all",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-disposition.spec.ts#Closing parent Tasks on the Web",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "closed-limit",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-disposition.spec.ts#Parent close limit on the Web",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "paste-preview|paste-limit|paste-created",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-paste.spec.ts#previews, creates, and safely undoes pasted sub-tasks",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "paste-preview|paste-limit"
+          },
+          "what": "The first sub-task composer has no section header. Preview rows use native checkboxes, and the pasted text over the limit is in a resizable textarea.",
+          "reason": "The composer follows the first-sub-task section layout while the parent has no children. Native controls provide keyboard selection and let users edit the original text."
+        },
+        {
+          "state": {
+            "state": "paste-created"
+          },
+          "what": "The Activity list uses a native disclosure control.",
+          "reason": "The disclosure keeps the batch summary and ordered Task list in one keyboard-accessible Activity item."
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "drag-order|drag-nest",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-moves.spec.ts#Task drag reorder and nest with keyboard focus",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "parent-picker|moved-project",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-moves.spec.ts#Task parent picker, cross-Project feedback, and Undo",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "undo-conflict",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-moves.spec.ts#Task move and guarded Undo reconcile after reconnect",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "sub-task-deleted",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-subtree-deletion.spec.ts#deletes a Task subtree, undoes it, and restores it from a descendant",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "deleted-with-parent|deleted-no-restore",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-deleted-view.tsx#TaskDeletedView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-subtree-deletion.spec.ts#deletes a Task subtree, undoes it, and restores it from a descendant",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "offline-top-level|offline-no-project",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-subtree-deletion.spec.ts#recovers a sub-task after its parent was deleted while offline",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "parent|sub-tasks|hide-completed|all-canceled|composer|composer-first|guest-sub-tasks|deep",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "gallery:task-sub-tasks",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": { "state": "hide-completed" },
+          "what": "Open descendants remain visible when a closed ancestor is hidden.",
+          "reason": "A status filter must preserve access to open Tasks in the branch.",
+          "ticket": "SIGO-883"
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "progress-tip|siblings",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-detail.spec.ts#creates sub-tasks continuously and navigates between siblings",
+      "status": "partial"
     },
     {
       "board": "DeskTaskList",
@@ -6549,25 +6935,97 @@
       "board": "DeskTaskList",
       "state": {
         "tab": "tasks",
-        "state": "nested|flat|hidden|parent-filtered|progress-tip|sub-tasks-board|sub-tasks-display|parent-deleted",
+        "state": "nested|flat|hidden|parent-filtered|progress-tip|sub-tasks-board|sub-tasks-display",
         "width": "wide|narrow",
         "platform": "desktop"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-sub-task-views.spec.ts#Sub-task display in Electron @desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "nested|flat|hidden|parent-filtered|progress-tip"
+          },
+          "what": "The list reserves a wider gutter for the row disclosure and property controls.",
+          "reason": "Keep each control large enough to activate beside another row control.",
+          "ticket": "SIGO-889"
+        },
+        {
+          "state": {
+            "state": "sub-tasks-display"
+          },
+          "what": "Display uses the shared dropdown and Sub-tasks submenu. The layout switch stays in the toolbar.",
+          "reason": "Expose the available options in the existing Task controls and reuse their keyboard behavior.",
+          "ticket": "SIGO-889"
+        }
+      ]
     },
     {
       "board": "DeskTaskList",
       "state": {
         "tab": "tasks",
-        "state": "nested|flat|hidden|parent-filtered|progress-tip|sub-tasks-board|sub-tasks-display|parent-deleted",
+        "state": "parent-deleted",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-subtree-deletion.spec.ts#deletes and restores a Task subtree in Electron @desktop",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "nested|flat|hidden|parent-filtered|progress-tip|sub-tasks-board|sub-tasks-display",
         "width": "wide|narrow",
         "platform": "web"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-sub-task-views.spec.ts#Sub-task display on the Web",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "nested|flat|hidden|parent-filtered|progress-tip"
+          },
+          "what": "The list reserves a wider gutter for the row disclosure and property controls.",
+          "reason": "Keep each control large enough to activate beside another row control.",
+          "ticket": "SIGO-889"
+        },
+        {
+          "state": {
+            "state": "sub-tasks-display"
+          },
+          "what": "Display uses the shared dropdown and Sub-tasks submenu. The layout switch stays in the toolbar.",
+          "reason": "Expose the available options in the existing Task controls and reuse their keyboard behavior.",
+          "ticket": "SIGO-889"
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "parent-deleted",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-subtree-deletion.spec.ts#deletes a Task subtree, undoes it, and restores it from a descendant",
+      "status": "partial"
     },
     {
       "board": "DeskNewTask",
@@ -6699,8 +7157,21 @@
         "platform": "desktop"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/new-task-dialog.tsx#NewTaskDialog"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "sub-task"
+          },
+          "what": "The New sub-task dialog shows inherited Project, status, priority, owner, and due date controls.",
+          "reason": "The expanded capture uses the existing New Task surface; labels, relation pickers, and GitHub Issue import are outside this capture scope.",
+          "ticket": "SIGO-647"
+        }
+      ]
     },
     {
       "board": "DeskNewTask",
@@ -6710,8 +7181,21 @@
         "platform": "web"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/new-task-dialog.tsx#NewTaskDialog"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-detail.spec.ts#creates sub-tasks continuously and navigates between siblings",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "sub-task"
+          },
+          "what": "The New sub-task dialog shows inherited Project, status, priority, owner, and due date controls.",
+          "reason": "The expanded capture uses the existing New Task surface; labels, relation pickers, and GitHub Issue import are outside this capture scope.",
+          "ticket": "SIGO-647"
+        }
+      ]
     },
     {
       "board": "DeskTaskSearch",

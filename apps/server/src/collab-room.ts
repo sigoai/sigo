@@ -70,22 +70,64 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
     );
   }
 
-  protected override async getSeedMarkdown(identity: CollabRoomIdentity): Promise<string | null> {
-    return this.roomEnv.WORKSPACE_STORE.getByName(identity.workspaceId).getCollabSeedMarkdown(
+  protected override readDescriptionConversionBatch(
+    identity: CollabRoomIdentity,
+    operationId: string,
+  ) {
+    return this.roomEnv.WORKSPACE_STORE.getByName(
       identity.workspaceId,
-      identity.entityType,
-      identity.entityId,
-      identity.bodyKind,
+    ).getTaskDescriptionConversion(identity.workspaceId, identity.entityId, operationId);
+  }
+
+  protected override reserveDescriptionConversionWrite(
+    identity: CollabRoomIdentity,
+    accountId: string,
+    operationId: string,
+  ) {
+    return this.roomEnv.WORKSPACE_STORE.getByName(identity.workspaceId).reserveTaskDescriptionWrite(
+      identity.workspaceId,
+      {
+        accountId,
+        taskId: identity.entityId,
+        operationId,
+      },
     );
   }
 
-  protected override async getSeedTitle(identity: CollabRoomIdentity): Promise<string | null> {
-    return this.roomEnv.WORKSPACE_STORE.getByName(identity.workspaceId).getCollabSeedTitle(
+  protected override undoDescriptionConversionBatch(
+    identity: CollabRoomIdentity,
+    input: { readonly operationId: string; readonly actorId: string },
+  ) {
+    return this.roomEnv.WORKSPACE_STORE.getByName(
       identity.workspaceId,
-      identity.entityType,
-      identity.entityId,
-      identity.bodyKind,
+    ).undoTaskDescriptionConversion(identity.workspaceId, identity.entityId, input);
+  }
+
+  protected override async reserveBodyWrite(
+    identity: CollabRoomIdentity,
+    accountId: string,
+  ): Promise<boolean> {
+    const admission = await this.roomEnv.WORKSPACE_STORE.getByName(
+      identity.workspaceId,
+    ).reserveTaskDescriptionWrite(identity.workspaceId, {
+      accountId,
+      taskId: identity.entityId,
+    });
+    return admission === "allowed";
+  }
+
+  protected override async getSeedMarkdown(identity: CollabRoomIdentity): Promise<string | null> {
+    const seed = await this.roomEnv.WORKSPACE_STORE.getByName(identity.workspaceId).getCollabSeed(
+      identity,
     );
+    return seed?.seedMarkdown ?? null;
+  }
+
+  protected override async getSeedTitle(identity: CollabRoomIdentity): Promise<string | null> {
+    const seed = await this.roomEnv.WORKSPACE_STORE.getByName(identity.workspaceId).getCollabSeed(
+      identity,
+    );
+    return seed?.seedTitle ?? null;
   }
 
   protected override async registerRoomWithWorkspace(

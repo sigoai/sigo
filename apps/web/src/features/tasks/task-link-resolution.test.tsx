@@ -67,6 +67,7 @@ function makeTask(
     descriptionSource: "client",
     projectId: null,
     parentTaskId: null,
+    sortKey: null,
     createdBy: "acc-mei",
     createdAt: NOW - 86_400_000,
     updatedAt: NOW - 60_000,

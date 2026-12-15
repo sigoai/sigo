@@ -115,16 +115,15 @@ export async function searchAcrossWorkspaces(
       (a.workspaceId < b.workspaceId ? -1 : a.workspaceId > b.workspaceId ? 1 : 0),
   );
 
+  const result: TaskSearchHit[] = [];
+  for (const { workspaceId, taskId, number, identifier, title, parent } of hits.slice(
+    0,
+    resultLimit,
+  )) {
+    result.push({ workspaceId, taskId, number, identifier, title, ...(parent && { parent }) });
+  }
   return {
-    hits: hits
-      .slice(0, resultLimit)
-      .map(({ workspaceId, taskId, number, identifier, title }): TaskSearchHit => ({
-        workspaceId,
-        taskId,
-        number,
-        identifier,
-        title,
-      })),
+    hits: result,
     incomplete:
       ordered.length > queried.length || outcomes.some((outcome) => outcome.kind === "skipped"),
   };

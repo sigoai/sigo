@@ -40,7 +40,7 @@ import {
   clearAllNewTaskDrafts,
   clearAllPendingNewTaskCollabIds,
   clearCachedWorkspaces,
-  clearNewTaskDraft,
+  clearWorkspaceTaskDrafts,
   clearPendingNewTaskCollabIds,
   removeCachedWorkspace,
 } from "../tasks/task-draft-storage.ts";
@@ -108,7 +108,7 @@ export async function eraseWorkspaceTaskStorage(
   workspaceId: string,
 ): Promise<void> {
   forgetPaletteOwners(serviceOrigin, [`workspace:${workspaceId}`]);
-  clearNewTaskDraft(serviceOrigin, workspaceId);
+  clearWorkspaceTaskDrafts(serviceOrigin, workspaceId);
   clearPendingNewTaskCollabIds(serviceOrigin, workspaceId);
   clearExpandedDocumentIds(serviceOrigin, workspaceId);
   removeCachedWorkspace(serviceOrigin, workspaceId);

@@ -1,5 +1,7 @@
 import { runCommand, type PaletteResult, type RunOutcome, type Scope } from "@sigo/commands";
+import { useStore } from "@sigo/state/react";
 
+import { activeTaskParentCommands } from "../tasks/task-move-commands.ts";
 import {
   presentWorkbenchCommands,
   type PresentedAction,
@@ -44,6 +46,7 @@ export function useWorkbenchCommands(options?: {
   const captured = options?.terminalCommands;
   const terminalCommands = captured && terminalCommandScope(captured.focus, stores);
   const configuration = useShortcutConfiguration();
+  const taskParentCommands = useStore(activeTaskParentCommands, ({ commands }) => commands);
   const { platform } = configuration.environment;
   const terminal = useFocusedTerminal();
   const terminalExit = configuration.environment.terminalExit;
@@ -58,6 +61,7 @@ export function useWorkbenchCommands(options?: {
     terminalInput: { focused: !!terminal, exitCalibrated: !!terminalExit },
     localComputer: localEnvironmentId !== undefined,
     botsHidden: options?.botsHidden ?? false,
+    ...(taskParentCommands && { taskParentCommands }),
     ...(options?.palette && { palette: options.palette }),
     ...(options?.items && { items: options.items }),
   };

@@ -344,6 +344,7 @@ describe("WorkspaceSyncClient offline replica and undo", () => {
       }
 
       // Third session starts offline: restores both synced i-1 AND pending optimistic i-2, then replays when online!
+      const acknowledged: string[] = [];
       const session3 = openWorkspaceSyncSession({
         workspaceId: "ws-restart",
         serviceOrigin: "https://api.test",
@@ -352,6 +353,7 @@ describe("WorkspaceSyncClient offline replica and undo", () => {
         indexedDB: idb,
         broadcastChannel: null,
         reconnectBaseDelayMs: 25,
+        onMutationAcknowledged: (type, ack) => acknowledged.push(`${type}:${ack.mutationId}`),
         connectWebSocket: harness.connectAs("alice"),
         fetch: harness.fetchAs("alice"),
       });
@@ -369,6 +371,7 @@ describe("WorkspaceSyncClient offline replica and undo", () => {
         await session3.ready;
         await session3.waitForOutboxIdle();
 
+        expect(acknowledged).toEqual(["items.create:m-offline-restart"]);
         expect(session3.getPendingCount()).toBe(0);
         expect(session3.getCollection(itemsDescriptor).get("i-2")).toEqual({
           id: "i-2",

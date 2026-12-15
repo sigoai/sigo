@@ -27,6 +27,7 @@ export interface MergedSizeCheckResult {
 
 export interface NormalizedUpdateCheckResult extends MergedSizeCheckResult {
   readonly normalizedUpdate: Uint8Array;
+  readonly changed: boolean;
 }
 
 /**
@@ -50,10 +51,16 @@ export function checkAndNormalizeIncomingUpdate(
       Y.applyUpdate(scratch, incomingUpdate);
     }
     const fixupUpdate = ensureYDocBlockIds(scratch, { field, preferredOwners });
-    const mergedBytes = Y.encodeStateAsUpdate(scratch).byteLength;
+    const mergedState = Y.encodeStateAsUpdate(scratch);
+    const mergedBytes = mergedState.byteLength;
     return {
       allowed: mergedBytes <= maxBytes,
       mergedBytes,
+      changed:
+        scratch.store.pendingStructs !== null ||
+        scratch.store.pendingDs !== null ||
+        mergedBytes !== currentState.byteLength ||
+        mergedState.some((byte, index) => byte !== currentState[index]),
       normalizedUpdate:
         fixupUpdate !== null ? Y.mergeUpdates([incomingUpdate, fixupUpdate]) : incomingUpdate,
     };

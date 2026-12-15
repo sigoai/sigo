@@ -26,14 +26,19 @@ export async function hydrateFromStorage(runtime: SyncSessionRuntime): Promise<v
       if (cached && !runtime.closed && !runtime.revoked) {
         runtime.seq = cached.seq;
         const cachedNames = new Set(cached.snapshotCollections ?? Object.keys(cached.collections));
-        runtime.needsCollectionSnapshot = options.collections.some(
-          ({ name }) => !cachedNames.has(name),
-        );
+        const upgrade = options.upgradeReplica;
+        const legacyReplica =
+          runtime.idbStore !== null && upgrade && cached.replicaVersion !== upgrade.version;
+        runtime.needsCollectionSnapshot =
+          Boolean(legacyReplica) || options.collections.some(({ name }) => !cachedNames.has(name));
         runtime.scopeKey = cached.scopeKey;
         if (cached.role !== undefined) runtime.role = cached.role;
         for (const [name, col] of runtime.collectionsByName) {
           const items = cached.collections[name];
-          if (items) col.replaceAllSynced(items);
+          if (items)
+            col.replaceAllSynced(
+              legacyReplica ? items.map((item) => upgrade.upgradeRow(name, item)) : items,
+            );
         }
       }
     } catch {
@@ -45,7 +50,23 @@ export async function hydrateFromStorage(runtime: SyncSessionRuntime): Promise<v
       const pendingEntries = await runtime.outboxStore.list();
       if (!runtime.closed && !runtime.revoked) {
         for (const entry of pendingEntries) {
-          runtime.applyOptimisticOps(entry.mutationId, entry.optimistic);
+          const upgrade = options.upgradeReplica;
+          const upgraded = upgrade ? upgrade.upgradeMutation(entry) : entry;
+          // An old parent patch has no provisional sort key. The upgraded write still replays.
+          if (upgraded && upgraded.type === entry.type) {
+            runtime.applyOptimisticOps(
+              entry.mutationId,
+              entry.optimistic.map((op) =>
+                op.op === "upsert" && upgrade
+                  ? {
+                      op: "upsert",
+                      collection: op.collection,
+                      item: upgrade.upgradeRow(op.collection, op.item),
+                    }
+                  : op,
+              ),
+            );
+          }
         }
         runtime.setPendingCount(pendingEntries.length);
       }

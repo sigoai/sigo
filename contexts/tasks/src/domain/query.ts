@@ -10,6 +10,11 @@ import {
   type TaskStatusCategory,
   type TaskStatusRow,
 } from "./statuses.ts";
+import {
+  buildTaskListRows,
+  type TaskListPresentationOptions,
+  type TaskListPresentationRow,
+} from "./task-list-rows.ts";
 
 // Fast local-replica Task query engine: scope (My tasks / All tasks), filters, category grouping,
 // within-group priority sorting, and identifier/title/description search with match snippets.
@@ -41,6 +46,7 @@ export interface TaskCategoryGroup {
   readonly isClosed: boolean;
   readonly defaultFolded: boolean;
   readonly tasks: readonly TaskRow[];
+  readonly listRows?: readonly TaskListPresentationRow[] | undefined;
   readonly count: number;
 }
 
@@ -51,6 +57,7 @@ export interface QueryTasksOptions {
   readonly currentAccountId?: string | null | undefined;
   readonly filters?: TaskListFilters | undefined;
   readonly search?: string | undefined;
+  readonly list?: TaskListPresentationOptions | undefined;
   readonly now?: number | undefined;
   readonly includeEmptyOpenGroups?: boolean | undefined;
 }
@@ -308,6 +315,7 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
   for (let i = 0; i < tasks.length; i += 1) {
     const task = tasks[i];
     if (!task || task.deletedAt !== null) continue;
+    if (options.list?.subTasks === "hidden" && task.parentTaskId !== null) continue;
 
     if (scope === "mine" && (currentAccountId === null || task.ownerId !== currentAccountId)) {
       continue;
@@ -355,6 +363,7 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
       isClosed: closed,
       defaultFolded: isStatusCategoryDefaultFolded(category),
       tasks: bucket,
+      listRows: options.list && buildTaskListRows(bucket, options.list),
       count: bucket.length,
     });
   }

@@ -80,6 +80,7 @@ function makeTask(
     descriptionSource: "markdown",
     projectId: null,
     parentTaskId: null,
+    sortKey: null,
     createdBy: "acc-mei",
     createdAt: Date.UTC(2026, 11, 4, 10, 0, 0),
     updatedAt: NOW - 9 * 60_000,
@@ -204,6 +205,7 @@ function renderDetail(options: {
       >
         <TaskDetailView
           task={options.task}
+          onOpenTask={vi.fn()}
           onCloseTask={options.onCloseTask ?? vi.fn()}
           now={NOW}
           {...(options.eventsOverride !== undefined && { eventsOverride: options.eventsOverride })}
@@ -271,7 +273,9 @@ describe("TaskDetailView", () => {
     expect(session.getCollection(tasksCollectionDescriptor).get("t-41")?.title).toBe(
       "Fix Safari 17 pay click",
     );
-    expect(screen.getByRole("status")).toHaveTextContent("PAY-41 renamed");
+    expect(
+      screen.getByText("PAY-41 renamed", { exact: true }).closest('[role="status"]'),
+    ).toBeVisible();
 
     // Cmd+Z outside editable input reverts title.
     fireEvent.keyDown(window, { key: "z", metaKey: true });

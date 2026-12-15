@@ -8,6 +8,7 @@ import {
 } from "@sigo/sync-client";
 
 import { workspaceRoleSchema, type WorkspaceRole } from "../contract.ts";
+import { WORKSPACE_REPLICA_SCHEMA_VERSION } from "../contract/replica-upgrade.ts";
 
 export {
   type SyncIdbFactory as WorkspaceSyncIdbFactory,
@@ -64,6 +65,7 @@ export function createIndexedDbWorkspaceStorage(
     scopeId: options.workspaceId,
     dbName,
     metadataFields: workspaceSyncMetadataFields,
+    version: WORKSPACE_REPLICA_SCHEMA_VERSION,
   });
   return {
     ...store,

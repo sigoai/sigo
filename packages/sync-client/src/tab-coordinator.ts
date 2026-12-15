@@ -51,6 +51,7 @@ export const tabSyncMessageSchema: z.ZodDiscriminatedUnion<
       senderId: z.ZodString;
       mutationId: z.ZodString;
       ack: typeof syncMutateOutputSchema;
+      mutationType: z.ZodOptional<z.ZodString>;
       pendingCount: z.ZodNumber;
     }>,
     z.ZodObject<{
@@ -109,6 +110,7 @@ export const tabSyncMessageSchema: z.ZodDiscriminatedUnion<
     senderId: z.string().min(1),
     mutationId: z.string().min(1),
     ack: syncMutateOutputSchema,
+    mutationType: z.string().optional(),
     pendingCount: z.number().int().min(0),
   }),
   z.object({

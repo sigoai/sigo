@@ -5,9 +5,17 @@ import {
   parseDeletedTaskConflict,
   type CreateTaskOptimisticallyHandle,
   type CreateTaskOptimisticallyInput,
+  type CreateTasksOptimisticallyInput,
+  type CreateTasksOptimisticallyHandle,
   type UpdateTaskOptimisticallyInput,
 } from "@sigo/tasks/client";
-import type { ResolvedTask, TaskRow } from "@sigo/tasks/contract";
+import {
+  MOVE_TASK_MUTATION,
+  moveTaskInputSchema,
+  type MoveTaskPositionInput,
+  type ResolvedTask,
+  type TaskRow,
+} from "@sigo/tasks/contract";
 import type { Workspace, WorkspaceMember, WorkspaceRole } from "@sigo/workspaces/contract";
 import type {
   WorkspaceMutationRejection,
@@ -171,7 +179,6 @@ export function buildRevertPatch(
     ...(patch.ownerId !== undefined && { ownerId: task.ownerId }),
     ...(patch.dueDate !== undefined && { dueDate: task.dueDate }),
     ...(patch.projectId !== undefined && { projectId: task.projectId }),
-    ...(patch.parentTaskId !== undefined && { parentTaskId: task.parentTaskId }),
   };
 }
 
@@ -186,10 +193,21 @@ export interface TaskToastNotice {
   readonly id: number;
   readonly kind: "undo" | "rejected" | "info";
   readonly message: string;
+  readonly detail?: string | undefined;
+  readonly action?: { readonly label: string; readonly onSelect: () => void } | undefined;
+  readonly recoveredTask?:
+    | {
+        readonly identifier: string;
+        readonly parentIdentifier: string;
+      }
+    | undefined;
   readonly undoable: boolean;
 }
 
 export interface WorkspaceTasksContextValue {
+  readonly descriptionConversion?:
+    | import("./use-task-description-conversions.ts").TaskDescriptionConversions
+    | undefined;
   readonly workspace: Workspace;
   readonly serviceOrigin: string;
   readonly session: WorkspaceSyncSession;
@@ -215,6 +233,9 @@ export interface WorkspaceTasksContextValue {
   readonly setNewTaskOpen: (open: boolean) => void;
   readonly openNewTask: (initialTitle?: string, initialProjectId?: string) => void;
   readonly createTask: (input: CreateTaskOptimisticallyInput) => CreateTaskOptimisticallyHandle;
+  readonly createTaskBatch: (
+    input: CreateTasksOptimisticallyInput,
+  ) => CreateTasksOptimisticallyHandle;
   readonly updateTask: (
     task: TaskRow,
     patch: Omit<UpdateTaskOptimisticallyInput, "id">,
@@ -227,7 +248,13 @@ export interface WorkspaceTasksContextValue {
     workspaceId?: string,
   ) => Promise<ResolvedTask | null>;
   readonly undoLast: () => void;
-  readonly recordWorkspaceUndo: (mutationId: string, label: string, undo: () => void) => void;
+  readonly moveTask: (move: MoveTaskPositionInput) => void;
+  readonly recordWorkspaceUndo: (
+    mutationId: string,
+    label: string,
+    undo: () => void,
+    detail?: string,
+  ) => void;
   readonly showInfoToast: (message: string) => void;
   readonly dismissToast: () => void;
   readonly getAuthToken: () => Promise<string>;
@@ -356,4 +383,16 @@ export function formatMutationRejectionMessage(rejection: WorkspaceMutationRejec
     return "You no longer have permission to edit Tasks in this Workspace.";
   }
   return rejection.reason || "Could not save that change.";
+}
+
+export function formatTaskMoveRejection(
+  rejection: WorkspaceMutationRejection,
+): Pick<TaskToastNotice, "message" | "detail"> | undefined {
+  if (rejection.type !== MOVE_TASK_MUTATION) return undefined;
+  const move = moveTaskInputSchema.safeParse(rejection.payload);
+  if (!move.success) return undefined;
+  return {
+    message: "undoOperationId" in move.data ? "Could not undo" : "Task moved back",
+    detail: formatMutationRejectionMessage(rejection),
+  };
 }

@@ -8,6 +8,7 @@ import {
   type SyncIdbFactory,
 } from "./sync-idb-factory.ts";
 import { importLegacyReplica, type SyncLegacyReplica } from "./sync-idb-import.ts";
+import { createOutboxStorage, type SyncOutboxStorageAdapter } from "./sync-idb-outbox.ts";
 import {
   META_LEADER_KEY,
   META_SNAPSHOT_KEY,
@@ -21,7 +22,6 @@ import {
   rowPrimaryKey,
   storedLeaderLeaseSchema,
   storedMetaStateSchema,
-  storedOutboxRecordSchema,
   storedRowRecordSchema,
   storedSnapshotRecordSchema,
 } from "./sync-idb-schema.ts";
@@ -37,17 +37,11 @@ export {
   type SyncIdbFactory,
 } from "./sync-idb-factory.ts";
 
-/** Storage adapter shape compatible with `@tanstack/offline-transactions` `StorageAdapter`. */
-export interface SyncOutboxStorageAdapter {
-  get(key: string): Promise<string | null>;
-  set(key: string, value: string): Promise<void>;
-  delete(key: string): Promise<void>;
-  keys(): Promise<string[]>;
-  clear(): Promise<void>;
-}
+export type { SyncOutboxStorageAdapter } from "./sync-idb-outbox.ts";
 
 export interface SyncPersistedState {
   readonly seq: number;
+  readonly replicaVersion?: number | undefined;
   /** Collections included in the snapshot before overlaying any later deltas. */
   readonly snapshotCollections?: readonly string[] | undefined;
   readonly scopeKey: string;
@@ -80,6 +74,7 @@ export interface SyncIndexedDbStore {
 export interface SyncReplicaOptions {
   readonly dbName?: string | undefined;
   readonly legacy?: SyncLegacyReplica | undefined;
+  readonly version?: number | undefined;
   readonly metadataFields?: { readonly id: string; readonly key: string } | undefined;
 }
 
@@ -159,36 +154,9 @@ export function createIndexedDbSyncStorage(
     }
   }
 
-  const outboxStorage: SyncOutboxStorageAdapter = {
-    async get(key: string): Promise<string | null> {
-      const db = await getDb();
-      const raw: unknown = await db.get(OUTBOX_STORE, key);
-      if (raw === undefined) return null;
-      const parsed = storedOutboxRecordSchema.safeParse(raw);
-      return parsed.success ? parsed.data.value : null;
-    },
-    async set(key: string, value: string): Promise<void> {
-      const db = await getDb();
-      await db.put(OUTBOX_STORE, { key, value });
-    },
-    async delete(key: string): Promise<void> {
-      const db = await getDb();
-      await db.delete(OUTBOX_STORE, key);
-    },
-    async keys(): Promise<string[]> {
-      const db = await getDb();
-      const allKeys = await db.getAllKeys(OUTBOX_STORE);
-      return allKeys.filter((key): key is string => typeof key === "string");
-    },
-    async clear(): Promise<void> {
-      const db = await getDb();
-      await db.clear(OUTBOX_STORE);
-    },
-  };
-
   return {
     dbName,
-    outboxStorage,
+    outboxStorage: createOutboxStorage(getDb),
     async loadInitialState(): Promise<SyncPersistedState | null> {
       const db = await getDb();
       const tx = db.transaction([META_STORE, ROWS_STORE], "readonly");
@@ -270,6 +238,7 @@ export function createIndexedDbSyncStorage(
         seq: parsedState.data.seq,
         snapshotCollections,
         scopeKey: parsedState.data.scopeKey,
+        replicaVersion: parsedState.data.replicaVersion,
         ...(parsedState.data.role !== undefined && { role: parsedState.data.role }),
         collections,
       };
@@ -299,6 +268,7 @@ export function createIndexedDbSyncStorage(
         metaStore.put({
           key: META_STATE_KEY,
           ...writeScopeFields(input.scopeKey),
+          replicaVersion: options.version,
           seq: input.seq,
           ...(nextRole !== undefined && { role: nextRole }),
           updatedAt: now(),
@@ -342,6 +312,7 @@ export function createIndexedDbSyncStorage(
       await metaStore.put({
         key: META_STATE_KEY,
         ...writeScopeFields(existing.success ? existing.data.scopeKey : ""),
+        replicaVersion: existing.data?.replicaVersion,
         seq: existing.success ? Math.max(existing.data.seq, input.seq) : input.seq,
         ...(existing.success && existing.data.role !== undefined && { role: existing.data.role }),
         updatedAt: now(),
@@ -359,6 +330,7 @@ export function createIndexedDbSyncStorage(
       await tx.store.put({
         key: META_STATE_KEY,
         ...writeScopeFields(input.scopeKey),
+        replicaVersion: existing.data?.replicaVersion,
         seq: existing.success ? existing.data.seq : 0,
         ...(nextRole !== undefined && { role: nextRole }),
         updatedAt: now(),

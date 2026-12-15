@@ -46,6 +46,8 @@ export type {
   WorkspaceTasksContextValue,
   WorkspaceTasksSyncProviderProps,
 } from "./workspace-tasks-sync-helpers.ts";
+import { useOfflineTaskEditRecovery } from "./use-offline-task-edit-recovery.ts";
+import { useTaskDescriptionConversions } from "./use-task-description-conversions.ts";
 import { useWorkspaceCollabPrefetch } from "./use-workspace-collab-prefetch.ts";
 import { useWorkspaceSyncState } from "./use-workspace-sync-state.ts";
 import { useWorkspaceTaskActions } from "./use-workspace-task-actions.ts";
@@ -202,11 +204,13 @@ function ActiveWorkspaceTasksSyncProvider({
 
   const {
     createTask,
+    createTaskBatch,
     updateTask,
     deleteTask,
     restoreTask,
     resolveTaskIdentifier,
     showInfoToast,
+    moveTask,
     recordWorkspaceUndo,
     undoLast,
   } = useWorkspaceTaskActions({
@@ -252,6 +256,15 @@ function ActiveWorkspaceTasksSyncProvider({
     if (!service) return "";
     return createSyncTokenProvider(service, bridge)();
   }
+
+  const offlineEditRecovery = useOfflineTaskEditRecovery(session);
+  const descriptionConversion = useTaskDescriptionConversions(
+    workspaceId && service && session && currentAccountId && canMutate
+      ? { workspaceId, serviceOrigin, session, accountId: currentAccountId, getToken: getAuthToken }
+      : null,
+    isOffline,
+    recordWorkspaceUndo,
+  );
 
   function setCollabRoomActive(roomId: string, active: boolean): void {
     if (active) {
@@ -344,7 +357,7 @@ function ActiveWorkspaceTasksSyncProvider({
           isHydrating,
           isFirstLoad,
           loadProgress: activeState.loadProgress,
-          toastNotice: activeState.toastNotice,
+          toastNotice: activeState.toastNotice ?? offlineEditRecovery.notice,
           newTaskOpen,
           newTaskInitialTitle,
           newTaskInitialProjectId,
@@ -362,14 +375,17 @@ function ActiveWorkspaceTasksSyncProvider({
             setNewTaskOpenState(true);
           },
           createTask,
+          createTaskBatch,
+          descriptionConversion,
           updateTask,
           deleteTask,
           restoreTask,
           resolveTaskIdentifier,
           undoLast,
+          moveTask,
           recordWorkspaceUndo,
           showInfoToast,
-          dismissToast,
+          dismissToast: activeState.toastNotice ? dismissToast : offlineEditRecovery.dismiss,
           getAuthToken,
           setCollabRoomActive,
           setCollabPendingCount,

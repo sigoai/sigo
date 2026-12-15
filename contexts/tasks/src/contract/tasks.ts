@@ -1,3 +1,4 @@
+import { descriptionConversionSourceSchema } from "@sigo/collab/schema";
 import { z } from "zod";
 
 import { taskDueDateSchema } from "../domain/due-date.ts";
@@ -12,7 +13,10 @@ export const TASK_COMMENTS_COLLECTION = "task_comments";
 export const TASK_COMPLETIONS_COLLECTION = "task_completions";
 
 export const CREATE_TASK_MUTATION = "tasks.create";
+export const CREATE_MANY_TASKS_MUTATION = "tasks.createMany";
+export const MAX_CREATE_TASK_BATCH_SIZE = 50;
 export const UPDATE_TASK_MUTATION = "tasks.update";
+export const MOVE_TASK_MUTATION = "tasks.move";
 export const DELETE_TASK_MUTATION = "tasks.delete";
 export const RESTORE_TASK_MUTATION = "tasks.restore";
 export const COMMENT_TASK_MUTATION = "tasks.comment";
@@ -49,6 +53,7 @@ export const taskRowSchema: z.ZodObject<{
   descriptionSource: typeof taskDescriptionSourceSchema;
   projectId: z.ZodNullable<z.ZodString>;
   parentTaskId: z.ZodNullable<z.ZodString>;
+  sortKey: z.ZodNullable<z.ZodString>;
   createdBy: z.ZodString;
   createdAt: z.ZodNumber;
   updatedAt: z.ZodNumber;
@@ -67,6 +72,7 @@ export const taskRowSchema: z.ZodObject<{
   descriptionSource: taskDescriptionSourceSchema,
   projectId: taskProjectIdSchema.nullable(),
   parentTaskId: taskIdSchema.nullable(),
+  sortKey: z.string().min(1).nullable(),
   createdBy: z.string(),
   createdAt: z.number().int(),
   updatedAt: z.number().int(),
@@ -74,6 +80,26 @@ export const taskRowSchema: z.ZodObject<{
   deletedBy: taskAccountIdSchema.nullable(),
 });
 export type TaskRow = z.infer<typeof taskRowSchema>;
+
+export const taskParentRecoveryHintSchema: z.ZodObject<{
+  projectId: z.ZodNullable<z.ZodString>;
+}> = z.object({ projectId: taskProjectIdSchema.nullable() });
+export type TaskParentRecoveryHint = z.infer<typeof taskParentRecoveryHintSchema>;
+
+export const taskParentRecoverySchema: z.ZodObject<{
+  parentIdentifier: z.ZodString;
+  parentPurged: z.ZodBoolean;
+  projectId: z.ZodNullable<z.ZodString>;
+  projectName: z.ZodNullable<z.ZodString>;
+  projectPurged: z.ZodBoolean;
+}> = z.object({
+  parentIdentifier: z.string(),
+  parentPurged: z.boolean(),
+  projectId: taskProjectIdSchema.nullable(),
+  projectName: z.string().nullable(),
+  projectPurged: z.boolean(),
+});
+export type TaskParentRecovery = z.infer<typeof taskParentRecoverySchema>;
 
 export const createTaskInputSchema: z.ZodObject<{
   id: z.ZodString;
@@ -86,6 +112,8 @@ export const createTaskInputSchema: z.ZodObject<{
   descriptionMarkdown: z.ZodOptional<z.ZodString>;
   projectId: z.ZodOptional<z.ZodNullable<z.ZodString>>;
   parentTaskId: z.ZodOptional<z.ZodNullable<z.ZodString>>;
+  beforeTaskId: z.ZodOptional<z.ZodString>;
+  parentRecovery: z.ZodOptional<typeof taskParentRecoveryHintSchema>;
 }> = z.object({
   id: taskIdSchema,
   title: taskTitleSchema,
@@ -97,15 +125,57 @@ export const createTaskInputSchema: z.ZodObject<{
   descriptionMarkdown: z.string().max(524_288).optional(),
   projectId: taskProjectIdSchema.nullable().optional(),
   parentTaskId: taskIdSchema.nullable().optional(),
+  beforeTaskId: taskIdSchema.optional(),
+  parentRecovery: taskParentRecoveryHintSchema.optional(),
 });
 export type CreateTaskInput = z.infer<typeof createTaskInputSchema>;
 
 export const createTaskResultSchema: z.ZodObject<{
   task: typeof taskRowSchema;
+  recovery: z.ZodOptional<typeof taskParentRecoverySchema>;
 }> = z.object({
   task: taskRowSchema,
+  recovery: taskParentRecoverySchema.optional(),
 });
 export type CreateTaskResult = z.infer<typeof createTaskResultSchema>;
+
+const createTaskBatchSchema: z.ZodObject<{
+  tasks: z.ZodArray<typeof createTaskInputSchema>;
+  conversion: z.ZodOptional<typeof descriptionConversionSourceSchema>;
+}> = z.strictObject({
+  tasks: z.array(createTaskInputSchema).min(1).max(MAX_CREATE_TASK_BATCH_SIZE),
+  conversion: descriptionConversionSourceSchema.optional(),
+});
+const undoTaskBatchSchema: z.ZodObject<{ undoOperationId: z.ZodString }> = z.strictObject({
+  undoOperationId: z.string().min(1),
+});
+export const createManyTasksInputSchema: z.ZodUnion<
+  [typeof createTaskBatchSchema, typeof undoTaskBatchSchema]
+> = z.union([createTaskBatchSchema, undoTaskBatchSchema]);
+
+export const createManyTasksResultSchema: z.ZodObject<{
+  operationId: z.ZodString;
+  tasks: z.ZodArray<typeof createTaskResultSchema>;
+  purged: z.ZodOptional<z.ZodLiteral<true>>;
+}> = z
+  .object({
+    operationId: z.string().min(1),
+    tasks: z.array(createTaskResultSchema).max(MAX_CREATE_TASK_BATCH_SIZE),
+    purged: z.literal(true).optional(),
+  })
+  .refine(({ tasks, purged }) => (purged ? tasks.length === 0 : tasks.length > 0));
+export type CreateManyTasksResult = z.infer<typeof createManyTasksResultSchema>;
+
+export const undoCreatedTasksResultSchema: z.ZodObject<{
+  operationId: z.ZodString;
+  tasks: z.ZodTuple<[]>;
+  deletedTaskIds: z.ZodArray<typeof taskIdSchema>;
+}> = z.object({
+  operationId: z.string().min(1),
+  tasks: z.tuple([]),
+  deletedTaskIds: z.array(taskIdSchema).min(1).max(MAX_CREATE_TASK_BATCH_SIZE),
+});
+export type UndoCreatedTasksResult = z.infer<typeof undoCreatedTasksResultSchema>;
 
 /** Per-field LWW update patch; only provided keys overwrite the stored Task columns. */
 export const updateTaskInputSchema: z.ZodObject<{
@@ -116,8 +186,7 @@ export const updateTaskInputSchema: z.ZodObject<{
   ownerId: z.ZodOptional<z.ZodNullable<z.ZodString>>;
   dueDate: z.ZodOptional<z.ZodNullable<z.ZodString>>;
   projectId: z.ZodOptional<z.ZodNullable<z.ZodString>>;
-  parentTaskId: z.ZodOptional<z.ZodNullable<z.ZodString>>;
-}> = z.object({
+}> = z.strictObject({
   id: taskIdSchema,
   title: taskTitleSchema.optional(),
   statusId: taskStatusIdSchema.optional(),
@@ -125,7 +194,6 @@ export const updateTaskInputSchema: z.ZodObject<{
   ownerId: taskAccountIdSchema.nullable().optional(),
   dueDate: taskDueDateSchema.nullable().optional(),
   projectId: taskProjectIdSchema.nullable().optional(),
-  parentTaskId: taskIdSchema.nullable().optional(),
 });
 export type UpdateTaskInput = z.infer<typeof updateTaskInputSchema>;
 
@@ -135,6 +203,36 @@ export const updateTaskResultSchema: z.ZodObject<{
   task: taskRowSchema,
 });
 export type UpdateTaskResult = z.infer<typeof updateTaskResultSchema>;
+
+const moveTaskPositionInputSchema: z.ZodObject<{
+  ids: z.ZodArray<z.ZodString>;
+  parentTaskId: z.ZodNullable<z.ZodString>;
+  beforeTaskId: z.ZodOptional<z.ZodString>;
+  keepPositionInParent: z.ZodOptional<z.ZodLiteral<true>>;
+}> = z.strictObject({
+  ids: z.array(taskIdSchema).min(1),
+  parentTaskId: taskIdSchema.nullable(),
+  beforeTaskId: taskIdSchema.optional(),
+  keepPositionInParent: z.literal(true).optional(),
+});
+const undoTaskMoveInputSchema: z.ZodObject<{ undoOperationId: z.ZodString }> = z.strictObject({
+  undoOperationId: z.string().min(1),
+});
+
+export const moveTaskInputSchema: z.ZodUnion<
+  [typeof moveTaskPositionInputSchema, typeof undoTaskMoveInputSchema]
+> = z.union([moveTaskPositionInputSchema, undoTaskMoveInputSchema]);
+export type MoveTaskInput = z.infer<typeof moveTaskInputSchema>;
+export type MoveTaskPositionInput = z.infer<typeof moveTaskPositionInputSchema>;
+
+export const moveTaskResultSchema: z.ZodObject<{
+  operationId: z.ZodString;
+  tasks: z.ZodArray<typeof taskRowSchema>;
+}> = z.object({
+  operationId: z.string(),
+  tasks: z.array(taskRowSchema),
+});
+export type MoveTaskResult = z.infer<typeof moveTaskResultSchema>;
 
 export const commentTaskInputSchema: z.ZodObject<{
   id: z.ZodString;
@@ -163,10 +261,13 @@ export const commentTaskResultSchema: z.ZodObject<{ comment: typeof taskCommentS
   { comment: taskCommentSchema },
 );
 
+// ID-only callers must explicitly opt in before deletion can include any descendants.
 export const deleteTaskInputSchema: z.ZodObject<{
   id: z.ZodString;
-}> = z.object({
+  subtree: z.ZodOptional<z.ZodLiteral<true>>;
+}> = z.strictObject({
   id: taskIdSchema,
+  subtree: z.literal(true).optional(),
 });
 export type DeleteTaskInput = z.infer<typeof deleteTaskInputSchema>;
 
@@ -174,24 +275,30 @@ export const deleteTaskResultSchema: z.ZodObject<{
   deleted: z.ZodLiteral<true>;
   deletedAt: z.ZodNumber;
   restoreDeadline: z.ZodNumber;
+  deletedTaskIds: z.ZodOptional<z.ZodArray<z.ZodString>>;
 }> = z.object({
   deleted: z.literal(true),
   deletedAt: z.number().int(),
   restoreDeadline: z.number().int(),
+  deletedTaskIds: z.array(taskIdSchema).optional(),
 });
 export type DeleteTaskResult = z.infer<typeof deleteTaskResultSchema>;
 
 export const restoreTaskInputSchema: z.ZodObject<{
   id: z.ZodString;
+  expectedDeleteMutationId: z.ZodOptional<z.ZodString>;
 }> = z.object({
   id: taskIdSchema,
+  expectedDeleteMutationId: z.string().min(1).optional(),
 });
 export type RestoreTaskInput = z.infer<typeof restoreTaskInputSchema>;
 
 export const restoreTaskResultSchema: z.ZodObject<{
   task: typeof taskRowSchema;
+  recovery: z.ZodOptional<typeof taskParentRecoverySchema>;
 }> = z.object({
   task: taskRowSchema,
+  recovery: taskParentRecoverySchema.optional(),
 });
 export type RestoreTaskResult = z.infer<typeof restoreTaskResultSchema>;
 

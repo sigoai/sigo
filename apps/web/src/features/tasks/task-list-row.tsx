@@ -2,12 +2,13 @@ import {
   classifyTaskDueDate,
   shouldShowDueDateInRow,
   TASK_PRIORITY_LABELS,
+  type SubTaskProgress,
   type TaskPriority,
   type TaskRow,
   type TaskStatusRow,
 } from "@sigo/tasks/contract";
 import type { WorkspaceMember, WorkspaceProject } from "@sigo/workspaces/contract";
-import { Calendar as CalendarIcon, Ellipsis, Trash2 } from "lucide-react";
+import { Calendar as CalendarIcon, ChevronRight, Ellipsis, Trash2 } from "lucide-react";
 
 import {
   cn,
@@ -16,6 +17,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../../ui/index.ts";
+import { SubTaskProgressChip } from "./sub-task-progress-chip.tsx";
 import {
   formatShortDueDate,
   formatTaskUpdatedTime,
@@ -23,6 +25,7 @@ import {
   TaskPriorityIcon,
   TaskStatusGlyph,
 } from "./task-glyphs.tsx";
+import { TaskParentTitle } from "./task-parent-title.tsx";
 import {
   TaskDueDatePicker,
   TaskOwnerPicker,
@@ -41,6 +44,13 @@ export type ActiveRowPickerKind = "status" | "priority" | "owner" | "dueDate";
 export interface TaskListRowProps {
   readonly task: TaskRow;
   readonly workspaceKey: string;
+  readonly hierarchy?: {
+    readonly depth: number;
+    readonly parent?: Pick<TaskRow, "title" | "identifier"> | undefined;
+    readonly expanded?: boolean | undefined;
+    readonly onToggle: () => void;
+    readonly progress: SubTaskProgress | undefined;
+  };
   readonly status: TaskStatusRow | undefined;
   readonly statuses: readonly TaskStatusRow[];
   readonly members: readonly WorkspaceMember[];
@@ -64,6 +74,7 @@ export interface TaskListRowProps {
 export function TaskListRow({
   task,
   workspaceKey,
+  hierarchy,
   status,
   statuses,
   members,
@@ -92,7 +103,12 @@ export function TaskListRow({
   const identifierAria = isPendingNumber ? "Number pending" : displayIdentifier;
   const statusName = status?.name ?? "Planned";
   const priorityLabel = TASK_PRIORITY_LABELS[task.priority];
-  const rowAriaLabel = `${isPendingNumber ? "New Task, number pending" : displayIdentifier} ${task.title}, ${statusName}, ${priorityLabel}`;
+  const depth = hierarchy?.depth ?? 0;
+  const indent = Math.min(depth, 3) * 6;
+  const parent = hierarchy?.parent;
+  const prefix = parent ? `${parent.title} ` : "";
+  const level = depth > 0 ? `, level ${String(depth + 1)}` : "";
+  const rowAriaLabel = `${isPendingNumber ? "New Task, number pending" : displayIdentifier} ${prefix}${task.title}, ${statusName}, ${priorityLabel}${level}`;
 
   const showDue = shouldShowDueDateInRow(task.dueDate, now);
   const dueUrgency = classifyTaskDueDate(task.dueDate, now);
@@ -105,13 +121,32 @@ export function TaskListRow({
     <div
       data-slot="task-row"
       data-task-id={task.id}
+      data-depth={depth}
       data-selected={selected ? "true" : undefined}
       onMouseEnter={onSelectRow}
+      style={
+        indent ? { paddingInlineStart: `calc(var(--spacing) * ${String(7 + indent)})` } : undefined
+      }
       className={cn(
-        "group relative flex h-9 items-center gap-2.5 rounded-row px-3 text-fg",
+        "group relative flex h-9 items-center gap-2.5 rounded-row pr-3 pl-7 text-fg",
         selected ? "bg-fill-selected" : "hover:bg-fill-hover",
       )}
     >
+      {hierarchy?.expanded !== undefined && (
+        <button
+          type="button"
+          aria-label={`${hierarchy.expanded ? "Collapse" : "Expand"} ${task.title}`}
+          aria-expanded={hierarchy.expanded}
+          onClick={hierarchy.onToggle}
+          className="absolute grid size-7 cursor-pointer place-items-center rounded-inner border-0 bg-transparent p-0 text-fg-subtle outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
+          style={{ insetInlineStart: `calc(var(--spacing) * ${String(indent)})` }}
+        >
+          <ChevronRight
+            aria-hidden="true"
+            className={cn("size-3", hierarchy.expanded && "rotate-90")}
+          />
+        </button>
+      )}
       {/* Priority */}
       {canMutate ? (
         <TaskPriorityPicker
@@ -128,7 +163,7 @@ export function TaskListRow({
                 event.stopPropagation();
                 onSelectRow();
               }}
-              className="grid size-5 flex-none cursor-pointer place-items-center rounded-inner border-0 bg-transparent p-0 outline-none hover:bg-fill-regular focus-visible:ring-2 focus-visible:ring-line-focus"
+              className="grid size-7 flex-none cursor-pointer place-items-center rounded-inner border-0 bg-transparent p-0 outline-none hover:bg-fill-regular focus-visible:ring-2 focus-visible:ring-line-focus"
             >
               <TaskPriorityIcon priority={task.priority} withRole={false} />
             </button>
@@ -167,7 +202,7 @@ export function TaskListRow({
                 event.stopPropagation();
                 onSelectRow();
               }}
-              className="grid size-5 flex-none cursor-pointer place-items-center rounded-inner border-0 bg-transparent p-0 outline-none hover:bg-fill-regular focus-visible:ring-2 focus-visible:ring-line-focus"
+              className="grid size-7 flex-none cursor-pointer place-items-center rounded-inner border-0 bg-transparent p-0 outline-none hover:bg-fill-regular focus-visible:ring-2 focus-visible:ring-line-focus"
             >
               <TaskStatusGlyph status={status} />
             </button>
@@ -189,8 +224,19 @@ export function TaskListRow({
         }}
         className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden text-body-lg text-fg no-underline outline-none focus-visible:underline"
       >
+        {parent && (
+          <>
+            <TaskParentTitle
+              parent={parent}
+              className="max-w-[45%] min-w-7 shrink-[100000] text-body"
+            />
+            <ChevronRight aria-hidden="true" className="size-3 flex-none text-fg-subtle" />{" "}
+          </>
+        )}
         <span className="min-w-0 truncate">{task.title}</span>
       </a>
+
+      <SubTaskProgressChip progress={hierarchy?.progress} largeTarget />
 
       {/* Due date badge (shown only within 7 days or overdue; picker still opens via Shift+D) */}
       {canMutate ? (

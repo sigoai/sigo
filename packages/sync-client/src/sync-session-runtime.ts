@@ -32,6 +32,7 @@ import type { TabSyncMessage, SyncTabCoordinator } from "./tab-coordinator.ts";
 // one runtime; every collaborator reads and writes it through this interface.
 
 export interface MutationWaiter {
+  readonly promise: Promise<SyncMutateOutput>;
   readonly resolve: (ack: SyncMutateOutput) => void;
   readonly reject: (error: Error) => void;
 }
@@ -94,6 +95,7 @@ export interface SyncSessionRuntime {
   setPendingCount(next: number): void;
   checkIdleWaiters(): void;
   emitRejection(rejection: SyncMutationRejection): void;
+  notifyMutationAcknowledged(type: string, ack: SyncMutateOutput): void;
   clearTimers(): void;
   applyOptimisticOps(mutationId: string, ops: readonly SyncOptimisticOp[]): void;
   clearOptimisticEverywhere(mutationId: string): void;
@@ -183,6 +185,13 @@ export function createSyncRuntime(init: SyncRuntimeInit): SyncSessionRuntime {
     },
     emitRejection(rejection) {
       emitRejection(runtime, rejection);
+    },
+    notifyMutationAcknowledged(type, ack) {
+      const listener = runtime.options.onMutationAcknowledged;
+      if (!listener) return;
+      queueMicrotask(() => {
+        if (!runtime.closed && !runtime.revoked) listener(type, ack);
+      });
     },
     clearTimers() {
       clearTimers(runtime);

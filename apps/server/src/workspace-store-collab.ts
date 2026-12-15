@@ -3,11 +3,16 @@ import {
   COLLAB_ATTACHMENT_SWEEP_INTERVAL_MS,
   extractWorkspaceAttachmentIds,
   type CollabRevisionSummary,
+  type DescriptionConversionWriteAdmission,
 } from "@sigo/collab/schema";
 import type { CollabAttachmentRefStore, CollabRevisionStore } from "@sigo/collab/server";
-import type {
-  WorkspaceEntityBodySnapshotInput,
-  WorkspaceStoreKernel,
+import type { SqliteStore } from "@sigo/sqlite-store";
+import { CREATE_MANY_TASKS_MUTATION } from "@sigo/tasks/contract";
+import { readTaskDescriptionConversion } from "@sigo/tasks/server";
+import {
+  WorkspaceStoreError,
+  type WorkspaceEntityBodySnapshotInput,
+  type WorkspaceStoreKernel,
 } from "@sigo/workspaces/server";
 
 import { COLLAB_ATTACHMENT_SWEEP_ALARM_OWNER } from "./collab-rooms-module.ts";
@@ -68,18 +73,20 @@ export async function registerCollabAttachmentUpload(
   );
 }
 
+export interface RecordCollabRevisionInput {
+  readonly roomId: string;
+  readonly entityType: string;
+  readonly entityId: string;
+  readonly markdown: string;
+  readonly editorAccountIds: readonly string[];
+  readonly editorNames?: Readonly<Record<string, string>> | undefined;
+}
+
 export function recordCollabRevisionWithMemberNames(
   kernel: WorkspaceStoreKernel,
   revisions: CollabRevisionStore,
   workspaceId: string,
-  input: {
-    readonly roomId: string;
-    readonly entityType: string;
-    readonly entityId: string;
-    readonly markdown: string;
-    readonly editorAccountIds: readonly string[];
-    readonly editorNames?: Readonly<Record<string, string>> | undefined;
-  },
+  input: RecordCollabRevisionInput,
   now: number,
 ): Promise<CollabRevisionSummary> {
   const editorNames: Record<string, string> = { ...input.editorNames };
@@ -100,4 +107,52 @@ export function recordCollabRevisionWithMemberNames(
     ...(Object.keys(editorNames).length > 0 && { editorNames }),
     now,
   });
+}
+
+export interface TaskDescriptionWrite {
+  readonly taskId: string;
+  readonly accountId: string;
+  readonly operationId?: string;
+}
+
+export function reserveCollabTaskDescriptionWrite(
+  store: SqliteStore,
+  kernel: WorkspaceStoreKernel,
+  { taskId, accountId, operationId }: TaskDescriptionWrite,
+): DescriptionConversionWriteAdmission {
+  return store.transaction((tx) => {
+    if (operationId) {
+      const batch = readTaskDescriptionConversion(tx, taskId, operationId);
+      if (!batch?.tasksLive || batch.undone) return "source_conflict";
+    }
+    return kernel.reserveEntityBodyWrite(accountId, "task", taskId, "description")
+      ? "allowed"
+      : "read_only";
+  });
+}
+
+export async function undoCollabDescriptionConversion(
+  store: SqliteStore,
+  kernel: WorkspaceStoreKernel,
+  taskId: string,
+  input: { readonly operationId: string; readonly actorId: string },
+) {
+  const batch = readTaskDescriptionConversion(store, taskId, input.operationId);
+  if (!batch || batch.actorId !== input.actorId) {
+    return { kind: "rejected" as const, message: "This creation batch is no longer available." };
+  }
+  if (batch.undone) return { kind: "undone" as const };
+  try {
+    await kernel.executeMutation({
+      accountId: input.actorId,
+      mutationId: `room:description-conversion-undo:${input.operationId}`,
+      type: CREATE_MANY_TASKS_MUTATION,
+      payload: { undoOperationId: input.operationId },
+      internal: true,
+    });
+    return { kind: "undone" as const };
+  } catch (error) {
+    if (!(error instanceof WorkspaceStoreError) || error.code === "STORE_UNAVAILABLE") throw error;
+    return { kind: "rejected" as const, message: error.message };
+  }
 }

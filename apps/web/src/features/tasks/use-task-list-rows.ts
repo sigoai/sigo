@@ -1,4 +1,4 @@
-import type { TaskListFilters, TaskStatusCategory, TaskStatusRow } from "@sigo/tasks/contract";
+import type { TaskListFilters, TaskStatusCategory } from "@sigo/tasks/contract";
 import type { WorkspaceProject } from "@sigo/workspaces/contract";
 
 import { flattenGroups, flattenProjects, type VirtualListItem } from "./task-list-items.ts";
@@ -6,7 +6,6 @@ import type { TaskGrouping } from "./task-list-toolbar.tsx";
 
 export function useTaskListRows({
   groups,
-  statuses,
   grouping,
   isProjectList,
   expandedClosed,
@@ -15,7 +14,6 @@ export function useTaskListRows({
   members,
 }: {
   readonly groups: Parameters<typeof flattenGroups>[0];
-  readonly statuses: readonly TaskStatusRow[];
   readonly grouping: TaskGrouping;
   readonly isProjectList: boolean;
   readonly expandedClosed: ReadonlySet<TaskStatusCategory>;
@@ -26,7 +24,7 @@ export function useTaskListRows({
   const flatItems: VirtualListItem[] =
     grouping === "project" && !isProjectList
       ? flattenProjects(groups, projectsById)
-      : flattenGroups(groups, expandedClosed, isProjectList ? statuses : undefined);
+      : flattenGroups(groups, expandedClosed);
 
   const visibleTaskIds: string[] = [];
   const visibleTaskIdSet = new Set<string>();

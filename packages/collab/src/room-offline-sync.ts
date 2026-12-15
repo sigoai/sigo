@@ -23,6 +23,7 @@ export interface OfflineSyncRoomHost {
   maxStateBytes(): number;
   now(): number;
   scheduleAlarm(now: number): Promise<void>;
+  reserveWrite?: ((accountId: string) => Promise<boolean>) | undefined;
 }
 
 export type SyncOfflineRoomStateResult =
@@ -32,7 +33,12 @@ export type SyncOfflineRoomStateResult =
     }
   | {
       readonly ok: false;
-      readonly code: "not_found" | "read_only" | "invalid_request" | "size_limit_exceeded";
+      readonly code:
+        | "not_found"
+        | "read_only"
+        | "invalid_request"
+        | "size_limit_exceeded"
+        | "write_unavailable";
       readonly message: string;
     };
 
@@ -146,16 +152,25 @@ export async function syncOfflineRoomState(
       };
     }
 
-    const now = host.now();
-    host.collabStorage.appendUpdate({
-      update: checked.normalizedUpdate,
-      actorAccountId: accountId,
-      ...(admission.displayName !== undefined && { actorName: admission.displayName }),
-      now,
-      schemaVersion: COLLAB_SCHEMA_VERSION,
-    });
-    Y.applyUpdate(liveDoc, checked.normalizedUpdate, "offline-sync");
-    void host.scheduleAlarm(now);
+    if (checked.changed) {
+      if (host.reserveWrite && !(await host.reserveWrite(accountId))) {
+        return {
+          ok: false,
+          code: "write_unavailable",
+          message: "Description edits cannot sync yet.",
+        };
+      }
+      const now = host.now();
+      host.collabStorage.appendUpdate({
+        update: checked.normalizedUpdate,
+        actorAccountId: accountId,
+        ...(admission.displayName !== undefined && { actorName: admission.displayName }),
+        now,
+        schemaVersion: COLLAB_SCHEMA_VERSION,
+      });
+      Y.applyUpdate(liveDoc, checked.normalizedUpdate, "offline-sync");
+      void host.scheduleAlarm(now);
+    }
     pushed = true;
 
     // If blockId deduplication appended a fixup update, ship it back so the client converges immediately.

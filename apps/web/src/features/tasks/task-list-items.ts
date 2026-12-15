@@ -1,8 +1,8 @@
 import type {
   TaskCategoryGroup,
+  TaskListPresentationRow,
   TaskRow,
   TaskStatusCategory,
-  TaskStatusRow,
 } from "@sigo/tasks/contract";
 import type { WorkspaceProject } from "@sigo/workspaces/contract";
 
@@ -10,7 +10,6 @@ export type VirtualListItem =
   | {
       readonly kind: "open-header";
       readonly group: TaskCategoryGroup;
-      readonly status?: TaskStatusRow;
     }
   | {
       readonly kind: "closed-header";
@@ -22,51 +21,19 @@ export type VirtualListItem =
       readonly project: WorkspaceProject | undefined;
       readonly count: number;
     }
-  | { readonly kind: "task"; readonly task: TaskRow };
+  | ({ readonly kind: "task" } & TaskListPresentationRow);
 
 export function flattenGroups(
   groups: readonly TaskCategoryGroup[],
   expandedClosed: ReadonlySet<TaskStatusCategory>,
-  statuses?: readonly TaskStatusRow[],
 ): VirtualListItem[] {
   const items: VirtualListItem[] = [];
   for (const group of groups) {
-    if (group.isClosed) {
-      const expanded = expandedClosed.has(group.category);
-      items.push({ kind: "closed-header", group, expanded });
-      if (expanded) {
-        for (const task of group.tasks) {
-          items.push({ kind: "task", task });
-        }
-      }
-    } else if (statuses) {
-      for (const status of statuses) {
-        if (status.category !== group.category) continue;
-        const matching = group.tasks.filter((task) => task.statusId === status.id);
-        if (matching.length === 0) continue;
-        items.push({
-          kind: "open-header",
-          status,
-          group: { ...group, label: status.name, tasks: matching, count: matching.length },
-        });
-        for (const task of matching) items.push({ kind: "task", task });
-      }
-      const unknown = group.tasks.filter(
-        (task) => !statuses.some(({ id }) => id === task.statusId),
-      );
-      if (unknown.length > 0) {
-        items.push({
-          kind: "open-header",
-          group: { ...group, tasks: unknown, count: unknown.length },
-        });
-        for (const task of unknown) items.push({ kind: "task", task });
-      }
-    } else {
-      items.push({ kind: "open-header", group });
-      for (const task of group.tasks) {
-        items.push({ kind: "task", task });
-      }
-    }
+    const expanded = !group.isClosed || expandedClosed.has(group.category);
+    if (group.isClosed) items.push({ kind: "closed-header", group, expanded });
+    else items.push({ kind: "open-header", group });
+    if (!expanded) continue;
+    for (const row of group.listRows ?? []) items.push({ kind: "task", ...row });
   }
   return items;
 }
@@ -75,21 +42,25 @@ export function flattenProjects(
   groups: readonly TaskCategoryGroup[],
   projects: ReadonlyMap<string, WorkspaceProject>,
 ): VirtualListItem[] {
-  const grouped = new Map<string | null, TaskRow[]>();
-  for (const { tasks } of groups) {
-    for (const task of tasks) {
-      const id = task.projectId !== null && projects.has(task.projectId) ? task.projectId : null;
-      const group = grouped.get(id);
-      if (group) group.push(task);
-      else grouped.set(id, [task]);
-    }
+  const grouped = new Map<string | null, { count: number; rows: TaskListPresentationRow[] }>();
+  function projectBucket(task: TaskRow) {
+    const id = task.projectId !== null && projects.has(task.projectId) ? task.projectId : null;
+    const existing = grouped.get(id);
+    if (existing) return existing;
+    const bucket = { count: 0, rows: [] as TaskListPresentationRow[] };
+    grouped.set(id, bucket);
+    return bucket;
+  }
+  for (const group of groups) {
+    for (const task of group.tasks) projectBucket(task).count += 1;
+    for (const row of group.listRows ?? []) projectBucket(row.task).rows.push(row);
   }
   const items: VirtualListItem[] = [];
   for (const [id, project] of [...projects, [null, undefined]] as const) {
-    const tasks = grouped.get(id);
-    if (!tasks) continue;
-    items.push({ kind: "project-header", project, count: tasks.length });
-    for (const task of tasks) items.push({ kind: "task", task });
+    const bucket = grouped.get(id);
+    if (!bucket) continue;
+    items.push({ kind: "project-header", project, count: bucket.count });
+    for (const row of bucket.rows) items.push({ kind: "task", ...row });
   }
   return items;
 }

@@ -5,6 +5,12 @@ import {
 } from "@sigo/sync-client";
 
 import { workspaceRoleSchema } from "../contract.ts";
+import {
+  LEGACY_TASK_MOVE_MESSAGE,
+  WORKSPACE_REPLICA_SCHEMA_VERSION,
+  upgradeCachedWorkspaceRow,
+  upgradeWorkspaceOutboxMutation,
+} from "../contract/replica-upgrade.ts";
 import type {
   OpenWorkspaceSyncSessionOptions,
   WorkspaceSyncSession,
@@ -81,6 +87,12 @@ export function openWorkspaceSyncSession(
       saveDelta: (input) => storage.saveDelta(input),
       clear: () => storage.clear(),
     },
+    upgradeReplica: {
+      version: WORKSPACE_REPLICA_SCHEMA_VERSION,
+      upgradeRow: upgradeCachedWorkspaceRow,
+      upgradeMutation: upgradeWorkspaceOutboxMutation,
+      rejectedMutationReason: LEGACY_TASK_MOVE_MESSAGE,
+    },
     permanentRejectionCodes: workspacePermanentRejectionCodes,
     onMutationRejected: onMutationRejected && workspaceRejectionListener(onMutationRejected),
     onAccessRevoked(reason) {
@@ -98,6 +110,12 @@ export function openWorkspaceSyncSession(
   return {
     ...session,
     workspaceId,
+    async listArchivedMutations() {
+      return (await session.listArchivedMutations()).flatMap((rejection) => {
+        const parsed = workspaceMutationRejectionSchema.safeParse(rejection);
+        return parsed.success ? [parsed.data] : [];
+      });
+    },
     getWorkspaceKey: () => session.getScopeKey(),
     getRole: () => normalizeRole(session.getRole()),
     onMutationRejected: (listener) =>

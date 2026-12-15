@@ -1,6 +1,8 @@
 import type { NamespaceMigrationSet } from "@sigo/sqlite-store";
 
 import { TASKS_COLLECTION } from "../contract.ts";
+import { taskCreateBatchSql } from "./task-create-batch-migration.ts";
+import { rebuildOrderedTasksSql } from "./task-tree-migration.ts";
 
 // Forward-only SQLite migrations for the Tasks content module inside `WorkspaceStore` (ADR-0059).
 
@@ -125,6 +127,109 @@ export const TASKS_DO_MIGRATIONS: NamespaceMigrationSet = {
       sql: `
         UPDATE tasks SET project_id = NULL WHERE parent_task_id IS NOT NULL AND project_id IS NOT NULL;
         CREATE INDEX task_parent_idx ON tasks (parent_task_id) WHERE parent_task_id IS NOT NULL;
+      `,
+    },
+    {
+      version: 7,
+      name: "rebuild_ordered_tasks",
+      sql: rebuildOrderedTasksSql,
+    },
+    {
+      version: 8,
+      name: "retain_task_deletion_recovery",
+      sql: `
+        CREATE TABLE task_deletion_recovery (
+          root_id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+          mutation_id TEXT,
+          parent_number INTEGER,
+          project_id TEXT
+        );
+
+        WITH RECURSIVE tree(id, project_id) AS (
+          SELECT id, project_id FROM tasks WHERE parent_task_id IS NULL
+          UNION
+          SELECT child.id, parent.project_id
+          FROM tasks child JOIN tree parent ON child.parent_task_id = parent.id
+        )
+        INSERT INTO task_deletion_recovery (root_id, parent_number, project_id)
+        SELECT task.id, parent.number, tree.project_id
+        FROM tasks task
+        LEFT JOIN tasks parent ON parent.id = task.parent_task_id
+        LEFT JOIN tree ON tree.id = task.id
+        WHERE task.deleted_at IS NOT NULL AND task.delete_root_id = task.id;
+
+        UPDATE tasks AS child
+        SET parent_task_id = NULL, sort_key = NULL, position_operation_id = NULL,
+            project_id = (
+              SELECT recovery.project_id
+              FROM tasks parent
+              JOIN task_deletion_recovery recovery ON recovery.root_id = parent.delete_root_id
+              WHERE parent.id = child.parent_task_id
+            )
+        WHERE child.deleted_at IS NULL AND child.parent_task_id IN (
+          SELECT id FROM tasks WHERE deleted_at IS NOT NULL
+        );
+
+        CREATE TABLE task_purged_ids (
+          id TEXT PRIMARY KEY,
+          number INTEGER NOT NULL,
+          project_id TEXT
+        );
+      `,
+    },
+    {
+      version: 9,
+      name: "record_guarded_task_creation_batches",
+      sql: taskCreateBatchSql,
+    },
+    {
+      version: 10,
+      name: "track_task_status_write_ownership",
+      sql: `
+        CREATE TABLE task_status_writes (
+          task_id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+          operation_id TEXT NOT NULL,
+          actor_account_id TEXT NOT NULL,
+          previous_status_id TEXT NOT NULL
+        );
+      `,
+    },
+    {
+      version: 11,
+      name: "reserve_description_conversion_sources",
+      sql: `
+        CREATE TABLE task_description_conversions (
+          batch_id TEXT PRIMARY KEY REFERENCES task_create_batches(id) ON DELETE CASCADE,
+          source_task_id TEXT NOT NULL,
+          source_json TEXT NOT NULL
+        );
+
+        CREATE TABLE task_conversion_claims (
+          source_task_id TEXT NOT NULL,
+          source_key TEXT NOT NULL,
+          block_id TEXT NOT NULL,
+          range_from INTEGER NOT NULL,
+          range_to INTEGER NOT NULL,
+          whole_item INTEGER NOT NULL,
+          batch_id TEXT NOT NULL REFERENCES task_description_conversions(batch_id) ON DELETE CASCADE,
+          PRIMARY KEY (source_task_id, source_key)
+        );
+
+        CREATE INDEX task_conversion_claims_block_idx
+          ON task_conversion_claims (source_task_id, block_id);
+        CREATE INDEX task_conversion_claims_batch_idx
+          ON task_conversion_claims (batch_id);
+      `,
+    },
+    {
+      version: 12,
+      name: "record_stable_conversion_ranges_and_purged_batches",
+      sql: `
+        ALTER TABLE task_conversion_claims ADD COLUMN spans_json TEXT;
+        ALTER TABLE task_create_batches ADD COLUMN purged INTEGER NOT NULL DEFAULT 0;
+        CREATE INDEX task_create_batch_items_batch_idx ON task_create_batch_items (batch_id);
+        CREATE INDEX task_description_conversions_source_idx
+          ON task_description_conversions (source_task_id);
       `,
     },
   ],

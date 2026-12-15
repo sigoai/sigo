@@ -21,6 +21,7 @@ const seedTasksInputSchema = z.object({
   count: z.number().int().min(1).max(20_000),
   ownerAccountIds: z.array(z.string().min(1)).min(1),
   projectId: z.uuid().optional(),
+  nested: z.boolean().optional(),
 });
 
 const STATUS_CYCLE = [
@@ -38,12 +39,17 @@ const STATUS_CYCLE = [
 
 const PRIORITY_CYCLE = ["urgent", "high", "medium", "low", "none"] as const;
 
+function bulkTaskId(number: number) {
+  return `01930000-0000-7000-8000-${String(number).padStart(12, "0")}`;
+}
+
 export class WorkspaceStore extends BaseServerWorkspaceStore {
   async seedBulkTasksForTest(input: {
     readonly workspaceId: string;
     readonly count: number;
     readonly ownerAccountIds: readonly string[];
     readonly projectId?: string | undefined;
+    readonly nested?: boolean | undefined;
   }): Promise<{ readonly seeded: number; readonly seq: number }> {
     await this.syncRosterFromD1(input.workspaceId);
     const now = Date.now();
@@ -68,15 +74,20 @@ export class WorkspaceStore extends BaseServerWorkspaceStore {
           : index % 20 === 0
             ? `Checkout retry audit details for batch ${String(index)}.`
             : "";
-        const id = `01930000-0000-7000-8000-${String(index).padStart(12, "0")}`;
+        const id = bulkTaskId(index);
+        // Grow four independent chains per hundred rows, keeping the list mixed
+        // with ordinary top-level Tasks and preserving the existing state counts.
+        const slot = (index - 1) % 100;
+        const hasParent = input.nested && slot >= 10 && [1, 4, 6, 9].includes(slot % 10);
+        const parentTaskId = hasParent ? bulkTaskId(index - 10) : null;
         const ts = now - (input.count - index) * 100;
 
         sql.exec(
           `INSERT OR REPLACE INTO tasks (
             id, number, title, status_id, priority, owner_id, due_date,
-            description_markdown, description_source, project_id, parent_task_id,
+            description_markdown, description_source, project_id, parent_task_id, sort_key,
             created_by, created_at, updated_at, deleted_at, deleted_by, deleted_by_name
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'client', ?, NULL, ?, ?, ?, NULL, NULL, NULL)`,
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'client', ?, ?, ?, ?, ?, ?, NULL, NULL, NULL)`,
           id,
           index,
           title,
@@ -85,7 +96,9 @@ export class WorkspaceStore extends BaseServerWorkspaceStore {
           ownerId,
           dueDate,
           descriptionMarkdown,
-          index % 2 === 1 ? (input.projectId ?? null) : null,
+          index % 2 === 1 && !parentTaskId ? (input.projectId ?? null) : null,
+          parentTaskId,
+          parentTaskId ? "a0" : null,
           primaryOwner,
           ts,
           ts,

@@ -19,6 +19,7 @@ export function executeWorkspaceMutation(
     readonly mutationId: string;
     readonly type: string;
     readonly payload: unknown;
+    readonly internal?: boolean;
     readonly excludeSocketId?: string | undefined;
   },
 ): Promise<WorkspaceMutateOutput> {
@@ -32,6 +33,12 @@ export function executeWorkspaceMutation(
       const access = readWorkspaceAccess(tx, input.accountId);
       if (access.role === "guest") {
         throw new WorkspaceStoreError("GUEST_READ_ONLY", "Guests have read-only access.");
+      }
+      if (!input.internal && input.mutationId.startsWith("room:")) {
+        throw new WorkspaceStoreError(
+          "INVALID_MUTATION",
+          "This mutation ID is reserved for rooms.",
+        );
       }
       return access;
     },
@@ -49,6 +56,7 @@ export function executeWorkspaceMutation(
           actorAccountId: input.accountId,
           actorRole: access.role,
           actorName: access.actorName,
+          internal: input.internal === true,
           mutationId: input.mutationId,
           hasPendingEntityPurge: (entityType, entityId) =>
             runtime.sync.hasAlarm(entityPurgeAlarmOwner({ entityType, entityId }), tx),

@@ -106,7 +106,6 @@ export function readProjectedProjectRows(
       }
       continue;
     }
-    if (projectId !== undefined && mutation.payload.id !== projectId) continue;
     if (
       mutation.type !== CREATE_PROJECT_MUTATION &&
       mutation.type !== UPDATE_PROJECT_MUTATION &&
@@ -114,6 +113,7 @@ export function readProjectedProjectRows(
       mutation.type !== RESTORE_PROJECT_MUTATION
     )
       continue;
+    if (projectId !== undefined && mutation.payload.id !== projectId) continue;
     const result = projectMutationResultSchema.safeParse(entry.result);
     const accepted = result.success ? result.data.project : undefined;
     const { id } = mutation.payload;

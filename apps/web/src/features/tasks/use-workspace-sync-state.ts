@@ -3,6 +3,17 @@ import { DOCUMENT_SYNC_COLLECTIONS, documentsCollectionDescriptor } from "@sigo/
 import { createStore } from "@sigo/state";
 import { useStore } from "@sigo/state/react";
 import { TASK_SYNC_COLLECTIONS } from "@sigo/tasks/client";
+import {
+  CREATE_TASK_MUTATION,
+  CREATE_MANY_TASKS_MUTATION,
+  createManyTasksResultSchema,
+  type CreateTaskResult,
+  RESTORE_TASK_MUTATION,
+  UNDO_TASK_DISPOSITION_MUTATION,
+  createTaskResultSchema,
+  taskParentRecoveryNotice,
+  restoreTaskResultSchema,
+} from "@sigo/tasks/contract";
 import { WORKSPACE_CONTENT_SYNC_COLLECTIONS } from "@sigo/workspaces/client";
 import type { Workspace, WorkspaceRole } from "@sigo/workspaces/contract";
 import {
@@ -26,7 +37,7 @@ import {
 import { clearExpandedDocumentIds } from "../documents/document-tree-storage.ts";
 import { canUseWebLease, getWebAccessLease, webAccess } from "../security/access-scopes.ts";
 import {
-  clearNewTaskDraft,
+  clearWorkspaceTaskDrafts,
   clearPendingNewTaskCollabIds,
   rememberSyncedWorkspaceId,
 } from "./task-draft-storage.ts";
@@ -34,6 +45,7 @@ import {
   TOAST_AUTO_DISMISS_MS,
   createSyncTokenProvider,
   formatMutationRejectionMessage,
+  formatTaskMoveRejection,
   readSessionSyncFields,
   type ActiveSessionSnapshot,
   type TaskToastNotice,
@@ -112,7 +124,7 @@ export function useWorkspaceSyncState({
   }
 
   const handleRevoked = useEffectEvent((revokedWorkspaceId: string, reason: string) => {
-    clearNewTaskDraft(serviceOrigin, revokedWorkspaceId);
+    clearWorkspaceTaskDrafts(serviceOrigin, revokedWorkspaceId);
     clearPendingNewTaskCollabIds(serviceOrigin, revokedWorkspaceId);
     clearExpandedDocumentIds(serviceOrigin, revokedWorkspaceId);
     void clearWorkspaceCollabStorage(revokedWorkspaceId);
@@ -129,9 +141,57 @@ export function useWorkspaceSyncState({
 
   const handleRejected = useEffectEvent((rejection: WorkspaceMutationRejection) => {
     undoStackRef.current.remove(rejection.mutationId);
+    const copy =
+      rejection.type === UNDO_TASK_DISPOSITION_MUTATION && rejection.code === "CONFLICT"
+        ? { message: "Could not undo", detail: rejection.reason }
+        : (formatTaskMoveRejection(rejection) ?? {
+            message: formatMutationRejectionMessage(rejection),
+          });
+    showToast({ kind: "rejected", ...copy, undoable: false });
+  });
+
+  const handleAcknowledged = useEffectEvent((type: string, result: unknown) => {
+    const recoveringBatch = type === CREATE_MANY_TASKS_MUTATION;
+    const isRestore = type === RESTORE_TASK_MUTATION;
+    let recovered: CreateTaskResult[];
+    if (recoveringBatch) {
+      const parsed = createManyTasksResultSchema.safeParse(result);
+      if (!parsed.success) return;
+      recovered = parsed.data.tasks.filter(({ recovery }) => recovery);
+    } else {
+      if (type !== CREATE_TASK_MUTATION && !isRestore) return;
+      const parsed = (isRestore ? restoreTaskResultSchema : createTaskResultSchema).safeParse(
+        result,
+      );
+      if (!parsed.success) return;
+      recovered = [parsed.data];
+    }
+    const first = recovered[0];
+    if (!first?.recovery || !first.task.identifier) return;
+    const notice = taskParentRecoveryNotice(
+      first.task.identifier,
+      first.recovery,
+      isRestore ? "restored" : "created",
+    );
+    const additional = recovered
+      .slice(1)
+      .flatMap(({ task, recovery }) =>
+        recovery && task.identifier
+          ? [taskParentRecoveryNotice(task.identifier, recovery, "created").message]
+          : [],
+      );
     showToast({
-      kind: "rejected",
-      message: formatMutationRejectionMessage(rejection),
+      kind: "info",
+      ...notice,
+      ...(additional.length > 0 && {
+        detail: [notice.detail, ...additional].filter(Boolean).join(" "),
+      }),
+      ...(!isRestore && {
+        recoveredTask: {
+          identifier: first.task.identifier,
+          parentIdentifier: first.recovery.parentIdentifier,
+        },
+      }),
       undoable: false,
     });
   });
@@ -209,6 +269,9 @@ export function useWorkspaceSyncState({
       collections: workspaceSyncCollections,
       onProgress: (progress) => {
         if (!cancelled) store.setState({ loadProgress: progress });
+      },
+      onMutationAcknowledged: (type, ack) => {
+        if (!cancelled) handleAcknowledged(type, ack.result);
       },
       onAccessRevoked: (reason) => {
         if (!cancelled) handleRevoked(workspaceId, reason);

@@ -54,6 +54,12 @@ export interface SyncStoreOptions {
 }
 
 export interface SyncWriteContext {
+  redactMutationResult(
+    type: string,
+    operationId: string,
+    replacement: unknown,
+    exceptMutationId: string | null,
+  ): void;
   readonly tx: SqliteExecutor;
   readonly now: number;
   emitChange(change: SyncChangeInput): SyncChangeRecord;
@@ -206,6 +212,17 @@ export class SyncStore {
       context: {
         tx,
         now,
+        redactMutationResult: (type, operationId, replacement, exceptMutationId) => {
+          tx.run(
+            `UPDATE ${this.tables.mutations} SET result_json = ?, changes_json = '[]'
+             WHERE mutation_type = ? AND json_extract(result_json, '$.operationId') = ?
+               AND mutation_id IS NOT ?`,
+            JSON.stringify(replacement),
+            type,
+            operationId,
+            exceptMutationId,
+          );
+        },
         emitChange: (change) => {
           const record = appendChange(tx, this.tables, change, actorAccountId, now);
           changes.push(record);

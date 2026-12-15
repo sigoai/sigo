@@ -8,16 +8,14 @@ import {
   compactRoomGeneration,
   createCollabSharedDoc,
 } from "./room-compaction.ts";
+import { admitRoomConnection, handleRoomFetch } from "./room-connect.ts";
 import {
-  admitRoomConnection,
-  closeAllRoomSockets,
-  disconnectRoomMemberSockets,
-  handleRoomFetch,
-  setRoomEntityDeletedSockets,
-  updateRoomMemberRoleSockets,
-} from "./room-connect.ts";
+  changeDescriptionConversion,
+  resumeDescriptionConversionUndo,
+  TaskRoomWriteQueue,
+} from "./room-description-conversion.ts";
 import { readDocumentEdit, saveDocumentEdit } from "./room-document-edit.ts";
-import { CollabRoomHooks } from "./room-hooks.ts";
+import { CollabRoomLifecycle } from "./room-lifecycle.ts";
 import { handleRoomMessage } from "./room-message.ts";
 import { syncOfflineRoomState, type SyncOfflineRoomStateResult } from "./room-offline-sync.ts";
 import { restoreCollabRevision } from "./room-revisions.ts";
@@ -27,7 +25,6 @@ import {
   loadCollabRoomState,
   readConnectionState,
   type CollabConnectionState,
-  type CollabMemberRole,
   type CollabRoomIdentity,
   type RestoreCollabRevisionResult,
 } from "./room-support.ts";
@@ -36,13 +33,16 @@ import {
   COLLAB_SNAPSHOT_DEBOUNCE_MS,
   parseCollabRoomId,
   parseCollabRoomObjectName,
-  type CollabRoomStats,
   type CollabRoomSyncRequest,
   type SaveDocumentEditInput,
   type SaveDocumentEditResult,
   type CollabWireMessage,
 } from "./schema.ts";
 import { CollabRoomStorage } from "./server.ts";
+import type {
+  DescriptionConversionRequest,
+  DescriptionConversionResponse,
+} from "./task-description-conversion-contract.ts";
 
 // Durable Object base class for `CollabRoom` built on `y-partyserver` with WebSocket hibernation,
 // write-before-broadcast SQLite durability, 512 KB cap enforcement, self-admission, one-time markdown seeding,
@@ -50,7 +50,7 @@ import { CollabRoomStorage } from "./server.ts";
 
 export abstract class BaseCollabRoom<
   Env extends Cloudflare.Env = Cloudflare.Env,
-> extends CollabRoomHooks<Env> {
+> extends CollabRoomLifecycle<Env> {
   static override options: { hibernate?: boolean } = { hibernate: true };
   static override callbackOptions: CallbackOptions = {
     debounceWait: COLLAB_SNAPSHOT_DEBOUNCE_MS,
@@ -58,14 +58,27 @@ export abstract class BaseCollabRoom<
   };
 
   protected readonly roomEnv: Env;
-  private readonly collabStorage: CollabRoomStorage;
-  private readonly snapshots: RoomSnapshots;
+  protected readonly collabStorage: CollabRoomStorage;
+  protected readonly snapshots: RoomSnapshots;
   private readonly pendingHandoffs = new Map<string, CollabConnectionState>();
   private pendingSeedMarkdown: string | null | undefined = undefined;
   private pendingSeedTitle: string | null | undefined = undefined;
   private roomGeneration = COLLAB_INITIAL_GENERATION;
   private disposeDocListeners: (() => void) | undefined = undefined;
-  private purged = false;
+  private readonly taskWrites = new TaskRoomWriteQueue();
+
+  private taskRoomWriteReservation() {
+    const identity = this.resolveIdentity();
+    return identity?.entityType === "task"
+      ? async (accountId: string) => {
+          return (
+            !this.purged &&
+            !this.collabStorage.descriptionConversions.preparedUndoId() &&
+            this.reserveBodyWrite(identity, accountId)
+          );
+        }
+      : undefined;
+  }
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -92,13 +105,16 @@ export abstract class BaseCollabRoom<
       reportRoomMetrics: (event) => this.reportRoomMetrics(event),
       getAlarm: () => this.ctx.storage.getAlarm(),
       setAlarm: (target) => this.ctx.storage.setAlarm(target),
-      deleteAlarm: () => this.ctx.storage.deleteAlarm(),
+      deleteAlarm: async () => {
+        if (!this.collabStorage.descriptionConversions.preparedUndoId())
+          await this.ctx.storage.deleteAlarm();
+      },
       getConnections: () => this.getConnections(),
       setRoomOpenState: (identity, open) => this.setRoomOpenState(identity, open),
     });
   }
 
-  protected resolveIdentity(): CollabRoomIdentity | null {
+  protected override resolveIdentity(): CollabRoomIdentity | null {
     let rawName: string;
     try {
       rawName = this.name;
@@ -118,7 +134,7 @@ export abstract class BaseCollabRoom<
     };
   }
 
-  private sendWireMessage(connection: Connection, message: CollabWireMessage): void {
+  protected override sendWireMessage(connection: Connection, message: CollabWireMessage): void {
     this.sendCustomMessage(connection, JSON.stringify(message));
   }
 
@@ -190,34 +206,32 @@ export abstract class BaseCollabRoom<
   }
 
   override handleMessage(connection: Connection, message: WSMessage): void {
-    handleRoomMessage(
-      {
-        getDocument: () => this.document,
-        collabStorage: this.collabStorage,
-        currentGeneration: () => this.roomGeneration,
-        isReadOnly: (conn) => this.isReadOnly(conn),
-        sendWireMessage: (conn, wire) => this.sendWireMessage(conn, wire),
-        maxStateBytes: () => this.maxStateBytes(),
-        now: () => this.now(),
-        scheduleAlarm: (now) => this.snapshots.scheduleAlarmForPendingWork(now),
-        onSizeLimitExceeded: (actualBytes, maxBytes) => {
-          const identity = this.resolveIdentity();
-          if (!identity) return;
-          this.reportRoomMetrics({
-            event: "collab_room_size_limit_exceeded",
-            workspaceId: identity.workspaceId,
-            roomId: identity.roomId,
-            entityType: identity.entityType,
-            entityId: identity.entityId,
-            generation: this.roomGeneration,
-            stateBytes: actualBytes,
-            maxStateBytes: maxBytes,
-          });
+    const reserveWrite = this.taskRoomWriteReservation();
+    const handle = () =>
+      handleRoomMessage(
+        {
+          getDocument: () => this.document,
+          collabStorage: this.collabStorage,
+          currentGeneration: () => this.roomGeneration,
+          isReadOnly: (conn) => this.isReadOnly(conn),
+          reserveWrite,
+          sendWireMessage: (conn, wire) => this.sendWireMessage(conn, wire),
+          maxStateBytes: () => this.maxStateBytes(),
+          now: () => this.now(),
+          scheduleAlarm: (now) => this.snapshots.scheduleAlarmForPendingWork(now),
+          onSizeLimitExceeded: (actualBytes, maxBytes) =>
+            this.snapshots.reportSizeLimitExceeded(actualBytes, maxBytes),
         },
-      },
-      connection,
-      message,
-      (conn, raw) => super.handleMessage(conn, raw),
+        connection,
+        message,
+        (conn, raw) => super.handleMessage(conn, raw),
+      );
+    if (!reserveWrite) {
+      void handle();
+      return;
+    }
+    this.ctx.waitUntil(
+      this.taskWrites.enqueue(handle).catch(() => connection.close(1013, "room_write_unavailable")),
     );
   }
 
@@ -239,6 +253,15 @@ export abstract class BaseCollabRoom<
 
   override async onAlarm(): Promise<void> {
     if (this.purged) return;
+    const identity = this.resolveIdentity();
+    if (
+      identity?.entityType === "task" &&
+      this.collabStorage.descriptionConversions.preparedUndoId()
+    ) {
+      await this.taskWrites.enqueue(() =>
+        resumeDescriptionConversionUndo(this.descriptionConversionHost(identity)),
+      );
+    }
     await this.snapshots.alarm();
   }
 
@@ -262,6 +285,8 @@ export abstract class BaseCollabRoom<
   }
 
   private async compactGenerationIfNeeded(now: number): Promise<boolean> {
+    if (this.taskWrites.busy || this.collabStorage.descriptionConversions.preparedUndoId())
+      return false;
     const result = await compactRoomGeneration(
       {
         getDocument: () => this.document,
@@ -282,77 +307,7 @@ export abstract class BaseCollabRoom<
     return result.compacted;
   }
 
-  /** Returns observable room generation, Yjs state size, and compaction stats. */
-  async getRoomStats(): Promise<CollabRoomStats> {
-    await this.__unsafe_ensureInitialized();
-    let openConnections = 0;
-    for (const conn of this.getConnections()) {
-      if (conn.readyState === 1) openConnections += 1;
-    }
-    return this.collabStorage.readStats(this.document, {
-      maxStateBytes: this.maxStateBytes(),
-      compactionThresholdBytes: this.compactionThresholdBytes(),
-      openConnections,
-    });
-  }
-
-  /** Closes every open socket belonging to `accountId` (invoked by `WorkspaceStore` on member removal). */
-  async disconnectMember(accountId: string, reason: string): Promise<number> {
-    await this.__unsafe_ensureInitialized();
-    const closed = disconnectRoomMemberSockets(this.getConnections(), accountId, reason);
-    if (closed > 0) {
-      await this.snapshots.flushIfRoomEmpty();
-    }
-    return closed;
-  }
-
-  /** Updates the live role on every open socket belonging to `accountId` (switches read/write immediately). */
-  async updateMemberRole(accountId: string, nextRole: CollabMemberRole): Promise<number> {
-    await this.__unsafe_ensureInitialized();
-    return updateRoomMemberRoleSockets(this.getConnections(), accountId, nextRole, (conn, msg) =>
-      this.sendWireMessage(conn, msg),
-    );
-  }
-
-  /**
-   * Switches every open socket in this room to read-only on Document soft-delete, or restores
-   * writeability (respecting Guest roles) on restore without closing sockets with `4404` (ADR-0069).
-   */
-  async setEntityDeleted(deleted: boolean): Promise<number> {
-    await this.__unsafe_ensureInitialized();
-    if (deleted) {
-      this.collabStorage.compact(this.document, this.now());
-    }
-    return setRoomEntityDeletedSockets(this.getConnections(), deleted, (conn, msg) =>
-      this.sendWireMessage(conn, msg),
-    );
-  }
-
-  /** Closes every open socket in this room while preserving persisted Yjs state (soft-delete). */
-  async closeAllConnections(reason: string): Promise<number> {
-    await this.__unsafe_ensureInitialized();
-    const closed = closeAllRoomSockets(this.getConnections(), 4404, reason);
-    if (closed > 0) {
-      const now = this.now();
-      this.collabStorage.compact(this.document, now);
-      await this.snapshots.flushIfDirty(now);
-      await this.snapshots.closePendingRevision(now);
-      await this.ctx.storage.deleteAlarm();
-    }
-    const identity = this.resolveIdentity();
-    if (identity) {
-      await this.setRoomOpenState(identity, false);
-    }
-    return closed;
-  }
-
-  /** Closes every socket and permanently erases all SQLite state for this room (entity/Workspace purge). */
-  async purgeStorage(): Promise<void> {
-    this.purged = true;
-    closeAllRoomSockets(this.getConnections(), 4404, "room_purged");
-    await this.ctx.storage.deleteAlarm();
-    await this.ctx.storage.deleteAll();
-    this.collabStorage.resetMigrationFlag();
+  protected override resetRoomSeed(): void {
     this.roomGeneration = COLLAB_INITIAL_GENERATION;
     this.pendingSeedMarkdown = undefined;
     this.pendingSeedTitle = undefined;
@@ -368,19 +323,23 @@ export abstract class BaseCollabRoom<
     readonly actorName?: string | null | undefined;
   }): Promise<RestoreCollabRevisionResult> {
     await this.__unsafe_ensureInitialized();
-    return restoreCollabRevision(
-      {
-        document: this.document,
-        collabStorage: this.collabStorage,
-        resolveIdentity: () => this.resolveIdentity(),
-        readRevision: (identity, revisionId) => this.readRevision(identity, revisionId),
-        maxStateBytes: () => this.maxStateBytes(),
-        now: () => this.now(),
-        flushMarkdownSnapshotIfDirty: (now) => this.snapshots.flushIfDirty(now),
-        recordRevision: (identity, record) => this.recordRevision(identity, record),
-      },
-      input,
-    );
+    const reserveWrite = this.taskRoomWriteReservation();
+    const restore = () =>
+      restoreCollabRevision(
+        {
+          document: this.document,
+          collabStorage: this.collabStorage,
+          resolveIdentity: () => this.resolveIdentity(),
+          readRevision: (identity, revisionId) => this.readRevision(identity, revisionId),
+          reserveWrite,
+          maxStateBytes: () => this.maxStateBytes(),
+          now: () => this.now(),
+          flushMarkdownSnapshotIfDirty: (now) => this.snapshots.flushIfDirty(now),
+          recordRevision: (identity, record) => this.recordRevision(identity, record),
+        },
+        input,
+      );
+    return reserveWrite ? this.taskWrites.enqueue(restore) : restore();
   }
 
   /** Returns the live detached editor base, including the opaque Yjs block anchors. */
@@ -404,7 +363,9 @@ export abstract class BaseCollabRoom<
     input: CollabRoomSyncRequest,
   ): Promise<SyncOfflineRoomStateResult> {
     await this.__unsafe_ensureInitialized();
-    return syncOfflineRoomState(this.rpcHost(), accountId, input);
+    const reserveWrite = this.taskRoomWriteReservation();
+    const sync = () => syncOfflineRoomState({ ...this.rpcHost(), reserveWrite }, accountId, input);
+    return reserveWrite ? this.taskWrites.enqueue(sync) : sync();
   }
 
   private rpcHost() {
@@ -425,10 +386,41 @@ export abstract class BaseCollabRoom<
     };
   }
 
-  /** Reports whether this room currently has persisted Yjs state in SQLite. */
-  async hasPersistedState(): Promise<boolean> {
-    if (this.purged) return false;
-    return this.collabStorage.hasPersistedData();
+  async changeTaskDescriptionConversion(
+    accountId: string,
+    request: DescriptionConversionRequest,
+  ): Promise<DescriptionConversionResponse> {
+    await this.__unsafe_ensureInitialized();
+    const identity = this.resolveIdentity();
+    if (identity?.entityType !== "task" || this.purged) {
+      return { kind: "rejected", message: "Task description not found." };
+    }
+    return this.taskWrites.enqueue(() =>
+      changeDescriptionConversion(this.descriptionConversionHost(identity), accountId, request),
+    );
+  }
+
+  private descriptionConversionHost(identity: CollabRoomIdentity) {
+    return {
+      storage: this.collabStorage,
+      document: this.document,
+      now: () => this.now(),
+      maxStateBytes: () => this.maxStateBytes(),
+      admit: (accountId: string) => this.admitMember(identity, accountId),
+      isPurged: () => this.purged,
+      reserveReplacement: (accountId: string, operationId: string) =>
+        this.reserveDescriptionConversionWrite(identity, accountId, operationId),
+      readBatch: (operationId: string) =>
+        this.readDescriptionConversionBatch(identity, operationId),
+      undoBatch: (input: { readonly actorId: string; readonly operationId: string }) =>
+        this.undoDescriptionConversionBatch(identity, input),
+      scheduleRecovery: async () => {
+        const alarm = await this.ctx.storage.getAlarm();
+        const retryAt = this.now() + 5_000;
+        if (alarm === null || alarm > retryAt) await this.ctx.storage.setAlarm(retryAt);
+      },
+      scheduleSnapshot: (now: number) => this.snapshots.scheduleAlarmForPendingWork(now),
+    };
   }
 }
 

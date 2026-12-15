@@ -20,6 +20,18 @@ export const deletedTaskConflictDataSchema: z.ZodObject<{
 });
 export type DeletedTaskConflictData = z.infer<typeof deletedTaskConflictDataSchema>;
 
+const deletionRootSchema: z.ZodObject<{
+  taskId: z.ZodString;
+  identifier: z.ZodString;
+  subTaskCount: z.ZodNumber;
+  title: z.ZodString;
+}> = z.object({
+  taskId: taskIdSchema,
+  identifier: z.string(),
+  subTaskCount: z.number().int().nonnegative(),
+  title: z.string(),
+});
+
 /** Metadata rendered on the Deleted Task page (`<KEY>-<number> was deleted`, Decision 0124). */
 export const deletedTaskInfoSchema: z.ZodObject<{
   taskId: z.ZodString;
@@ -31,6 +43,7 @@ export const deletedTaskInfoSchema: z.ZodObject<{
   deletedAt: z.ZodNumber;
   restoreDeadline: z.ZodNumber;
   canRestore: z.ZodBoolean;
+  deletionRoot: z.ZodOptional<typeof deletionRootSchema>;
 }> = z.object({
   taskId: taskIdSchema,
   number: z.number().int().positive(),
@@ -41,6 +54,7 @@ export const deletedTaskInfoSchema: z.ZodObject<{
   deletedAt: z.number().int(),
   restoreDeadline: z.number().int(),
   canRestore: z.boolean(),
+  deletionRoot: deletionRootSchema.optional(),
 });
 export type DeletedTaskInfo = z.infer<typeof deletedTaskInfoSchema>;
 

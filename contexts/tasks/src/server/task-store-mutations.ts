@@ -9,11 +9,18 @@ import {
   MARKED_ACCEPTED_WITHOUT_REVIEW_NOTE,
   createTaskInputSchema,
   formatTaskIdentifier,
+  resolveSubTaskDefaults,
   updateTaskInputSchema,
+  type CreateTaskInput,
+  type CreateTaskResult,
   type TaskEventKind,
   type TaskRow,
+  type UpdateTaskInput,
   type TaskStatusRow,
 } from "../contract.ts";
+import { recordTaskParentRecovery, resolveTaskParentRecovery } from "./task-parent-recovery.ts";
+import { recordTaskStatusWrite } from "./task-status-writes.ts";
+import { taskInsertionKeys } from "./task-store-position.ts";
 import {
   assertActiveProject,
   assertValidOwner,
@@ -23,6 +30,7 @@ import {
   emitTaskDescendants,
   projectForTask,
   projectFromParent,
+  recordParentChange,
   recordTaskEvent,
 } from "./task-store-records.ts";
 import {
@@ -40,16 +48,21 @@ import {
 export function handleCreateTask(
   ctx: WorkspaceMutationContext,
   rawPayload: unknown,
-): { task: TaskRow } {
+): CreateTaskResult {
   const parsed = createTaskInputSchema.safeParse(rawPayload);
   if (!parsed.success) {
     throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid create task input.");
   }
-  ensureStatusesPresent(ctx.tx, ctx.now);
+  return createTask(ctx, parsed.data);
+}
 
-  const input = parsed.data;
+export function createTask(
+  ctx: WorkspaceMutationContext,
+  input: CreateTaskInput,
+): CreateTaskResult {
+  ensureStatusesPresent(ctx.tx, ctx.now);
   const existing = ctx.tx.get("SELECT id FROM tasks WHERE id = ?", input.id);
-  if (existing) {
+  if (existing || ctx.tx.get("SELECT id FROM task_purged_ids WHERE id = ?", input.id)) {
     throw new WorkspaceStoreError("CONFLICT", "Task id already exists.");
   }
 
@@ -67,35 +80,68 @@ export function handleCreateTask(
   const descriptionMarkdown =
     descriptionSource === "markdown" ? (input.descriptionMarkdown ?? "") : "";
 
+  const requestedParent = input.parentTaskId ?? null;
+  if (requestedParent === input.id) {
+    throw new WorkspaceStoreError("INVALID_MUTATION", "A Task cannot be its own parent.");
+  }
+  const recovery =
+    requestedParent === null
+      ? null
+      : resolveTaskParentRecovery(ctx, requestedParent, input.parentRecovery);
+  const parentTaskId = recovery ? null : requestedParent;
+
   const statusId = input.statusId ?? readDefaultStatusId(ctx.tx);
   const status = readStatusById(ctx.tx, statusId);
   if (!status) {
     throw new WorkspaceStoreError("INVALID_MUTATION", `Unknown Task status: ${statusId}`);
   }
 
-  const ownerId = input.ownerId ?? null;
-  assertValidOwner(ctx, ownerId);
-
-  const parentTaskId = input.parentTaskId ?? null;
-  if (parentTaskId !== null && parentTaskId === input.id) {
-    throw new WorkspaceStoreError("INVALID_MUTATION", "A Task cannot be its own parent.");
-  }
-
-  const priority = input.priority ?? "none";
   const dueDate = input.dueDate ?? null;
-  const projectId =
-    parentTaskId === null
+  const projectId = recovery
+    ? recovery.projectId
+    : parentTaskId === null
       ? (input.projectId ?? null)
       : projectFromParent(ctx.tx, input.id, parentTaskId, input.projectId);
-  if (parentTaskId === null) assertActiveProject(ctx.tx, projectId);
+  if (parentTaskId === null && !recovery) assertActiveProject(ctx.tx, projectId);
+  const parent =
+    parentTaskId !== null && (input.priority === undefined || input.ownerId === undefined)
+      ? readStoredTask(ctx.tx, parentTaskId)
+      : null;
+  const siblingOwnerIds =
+    parent && input.ownerId === undefined
+      ? ctx.tx
+          .all(
+            "SELECT DISTINCT owner_id FROM tasks WHERE parent_task_id = ? AND deleted_at IS NULL",
+            parent.id,
+          )
+          .map((row) => (typeof row["owner_id"] === "string" ? row["owner_id"] : null))
+      : [];
+  const inherited = parent
+    ? resolveSubTaskDefaults(
+        { projectId, priority: parent.priority, ownerId: parent.owner_id },
+        siblingOwnerIds,
+        ctx.actorAccountId,
+      )
+    : undefined;
+  const priority = input.priority ?? inherited?.priority ?? "none";
+  const ownerId = input.ownerId === undefined ? (inherited?.ownerId ?? null) : input.ownerId;
+  assertValidOwner(ctx, ownerId);
+
+  const [sortKey = null] = taskInsertionKeys(
+    ctx.tx,
+    parentTaskId,
+    new Set([input.id]),
+    recovery ? undefined : input.beforeTaskId,
+  );
   const number = ctx.nextCounter(TASK_NUMBER_COUNTER);
+  const identifier = formatTaskIdentifier(ctx.workspaceKey, number);
 
   ctx.tx.run(
     `INSERT INTO tasks (
        id, number, title, status_id, priority, owner_id, due_date,
-       description_markdown, description_source, project_id, parent_task_id,
+       description_markdown, description_source, project_id, parent_task_id, sort_key,
        created_by, created_at, updated_at, deleted_at, deleted_by, deleted_by_name
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL)`,
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL)`,
     input.id,
     number,
     input.title,
@@ -107,6 +153,7 @@ export function handleCreateTask(
     descriptionSource,
     parentTaskId === null ? projectId : null,
     parentTaskId,
+    sortKey,
     ctx.actorAccountId,
     ctx.now,
     ctx.now,
@@ -123,10 +170,16 @@ export function handleCreateTask(
     createdAt: ctx.now,
   });
 
+  if (recovery && requestedParent) {
+    recordTaskParentRecovery(ctx, input.id, identifier, requestedParent, recovery, "created");
+  } else {
+    recordParentChange(ctx, input.id, null, parentTaskId);
+  }
+
   const task: TaskRow = {
     id: input.id,
     number,
-    identifier: formatTaskIdentifier(ctx.workspaceKey, number),
+    identifier,
     title: input.title,
     statusId,
     priority,
@@ -136,6 +189,7 @@ export function handleCreateTask(
     descriptionSource,
     projectId,
     parentTaskId,
+    sortKey,
     createdBy: ctx.actorAccountId,
     createdAt: ctx.now,
     updatedAt: ctx.now,
@@ -150,7 +204,7 @@ export function handleCreateTask(
     startProjectForTask(ctx, task.projectId);
   }
 
-  return { task };
+  return { task, ...(recovery && { recovery }) };
 }
 
 export function handleUpdateTask(
@@ -161,15 +215,17 @@ export function handleUpdateTask(
   if (!parsed.success) {
     throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid update task input.");
   }
-  const input = parsed.data;
+  return { task: applyTaskUpdate(ctx, parsed.data) };
+}
+
+export function applyTaskUpdate(ctx: WorkspaceMutationContext, input: UpdateTaskInput): TaskRow {
   const hasField =
     input.title !== undefined ||
     input.statusId !== undefined ||
     input.priority !== undefined ||
     input.ownerId !== undefined ||
     input.dueDate !== undefined ||
-    input.projectId !== undefined ||
-    input.parentTaskId !== undefined;
+    input.projectId !== undefined;
   if (!hasField) {
     throw new WorkspaceStoreError(
       "INVALID_MUTATION",
@@ -197,25 +253,20 @@ export function handleUpdateTask(
   if (input.ownerId !== undefined) {
     assertValidOwner(ctx, input.ownerId);
   }
-  if (input.parentTaskId !== undefined && input.parentTaskId === existing.id) {
-    throw new WorkspaceStoreError("INVALID_MUTATION", "A Task cannot be its own parent.");
-  }
-
   // Per-field LWW: only fields explicitly present in the patch overwrite existing columns.
   const nextTitle = input.title ?? existing.title;
   const nextStatusId = input.statusId ?? existing.status_id;
   const nextPriority = input.priority ?? existing.priority;
   const nextOwnerId = input.ownerId !== undefined ? input.ownerId : existing.owner_id;
   const nextDueDate = input.dueDate !== undefined ? input.dueDate : existing.due_date;
-  const nextParentTaskId =
-    input.parentTaskId !== undefined ? input.parentTaskId : existing.parent_task_id;
+  const parentTaskId = existing.parent_task_id;
   const previousProjectId = projectForTask(ctx.tx, existing);
   let nextProjectId = previousProjectId;
-  if (nextParentTaskId === null) {
+  if (parentTaskId === null) {
     assertActiveProject(ctx.tx, input.projectId);
     if (input.projectId !== undefined) nextProjectId = input.projectId;
-  } else if (input.parentTaskId !== undefined || input.projectId !== undefined) {
-    nextProjectId = projectFromParent(ctx.tx, existing.id, nextParentTaskId, input.projectId);
+  } else if (input.projectId !== undefined) {
+    throw new WorkspaceStoreError("INVALID_MUTATION", "A sub-task follows its parent's Project.");
   }
 
   const events: Array<{
@@ -283,34 +334,27 @@ export function handleUpdateTask(
         nextProjectId !== null ? (readActiveProject(ctx.tx, nextProjectId)?.name ?? null) : null,
     });
   }
-  if (nextParentTaskId !== existing.parent_task_id) {
-    events.push({
-      kind: "parent_task_changed",
-      fromValue: existing.parent_task_id,
-      toValue: nextParentTaskId,
-      note: null,
-    });
-  }
-
   if (events.length === 0) {
-    return { task: toTaskRow(existing, ctx.workspaceKey, previousProjectId) };
+    return toTaskRow(existing, ctx.workspaceKey, previousProjectId);
   }
 
   ctx.tx.run(
     `UPDATE tasks
      SET title = ?, status_id = ?, priority = ?, owner_id = ?, due_date = ?,
-         project_id = ?, parent_task_id = ?, updated_at = ?
+         project_id = ?, updated_at = ?
      WHERE id = ?`,
     nextTitle,
     nextStatusId,
     nextPriority,
     nextOwnerId,
     nextDueDate,
-    nextParentTaskId === null ? nextProjectId : null,
-    nextParentTaskId,
+    parentTaskId === null ? nextProjectId : null,
     ctx.now,
     existing.id,
   );
+
+  if (nextStatusId !== existing.status_id)
+    recordTaskStatusWrite(ctx, existing.id, existing.status_id);
 
   const previousCategory = nextStatusRow && readStatusById(ctx.tx, existing.status_id)?.category;
   for (const ev of events) {
@@ -342,8 +386,7 @@ export function handleUpdateTask(
     priority: nextPriority,
     owner_id: nextOwnerId,
     due_date: nextDueDate,
-    project_id: nextParentTaskId === null ? nextProjectId : null,
-    parent_task_id: nextParentTaskId,
+    project_id: parentTaskId === null ? nextProjectId : null,
     updated_at: ctx.now,
   };
   const task = toTaskRow(updated, ctx.workspaceKey, nextProjectId);
@@ -361,5 +404,5 @@ export function handleUpdateTask(
     startProjectForTask(ctx, task.projectId);
   }
 
-  return { task };
+  return task;
 }

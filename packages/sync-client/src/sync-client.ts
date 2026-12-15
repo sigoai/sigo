@@ -23,6 +23,7 @@ import {
   type SyncOutboxStore,
 } from "./sync-outbox.ts";
 import { rememberSyncReplica, syncDbName } from "./sync-scope.ts";
+import { enqueuePersistentMutation } from "./sync-session-outbox.ts";
 import { createSyncRuntime, type SyncSessionRuntime } from "./sync-session-runtime.ts";
 import { DEFAULT_RECONNECT_BASE_MS, DEFAULT_RECONNECT_MAX_MS } from "./sync-transport.ts";
 import { createSyncTabCoordinator, type SyncTabCoordinator } from "./tab-coordinator.ts";
@@ -69,6 +70,7 @@ export function openSyncSession(options: OpenSyncSessionOptions): SyncSession {
     if (factory) {
       idbStore = createIndexedDbSyncStorage({
         ...options.replica,
+        version: options.upgradeReplica?.version,
         scopeId: scope.id,
         dbName,
         indexedDB: factory,
@@ -245,12 +247,9 @@ export function openSyncSession(options: OpenSyncSessionOptions): SyncSession {
       if (runtime.closed || runtime.revoked) {
         throw new Error("Sync session is closed.");
       }
-      const optimisticOps = input.optimistic ?? [];
-      // Apply optimistic updates synchronously in the same tick before any await.
-      runtime.applyOptimisticOps(input.mutationId, optimisticOps);
-
       // Honor explicit custom outbox port if provided.
       if (options.outbox) {
+        runtime.applyOptimisticOps(input.mutationId, input.optimistic ?? []);
         try {
           const ack = await options.outbox.enqueue(input, (wire) => runtime.sendOverSocket(wire));
           const changes = ack.deduplicated && ack.seq <= runtime.seq ? [] : ack.changes;
@@ -266,6 +265,7 @@ export function openSyncSession(options: OpenSyncSessionOptions): SyncSession {
             runtime.seq = ack.seq;
             runtime.notifySession();
           }
+          runtime.notifyMutationAcknowledged(input.type, ack);
           return ack;
         } catch (error) {
           runtime.clearOptimisticEverywhere(input.mutationId);
@@ -282,36 +282,7 @@ export function openSyncSession(options: OpenSyncSessionOptions): SyncSession {
         }
       }
 
-      // Built-in persistent `@tanstack/offline-transactions` outbox.
-      const completionPromise = new Promise<SyncMutateOutput>((resolve, reject) => {
-        runtime.mutationWaiters.set(input.mutationId, { resolve, reject });
-      });
-      // Closing can reject the waiter before the durable enqueue completes.
-      completionPromise.catch(() => undefined);
-
-      try {
-        await outboxStore.enqueue(input);
-      } catch (error) {
-        runtime.mutationWaiters.delete(input.mutationId);
-        runtime.clearOptimisticEverywhere(input.mutationId);
-        throw error;
-      }
-      if (runtime.closed || runtime.revoked) return completionPromise;
-      const count = await outboxStore.count();
-      if (runtime.closed || runtime.revoked) return completionPromise;
-      runtime.setPendingCount(count);
-      runtime.tabCoordinator?.broadcast({
-        type: "outbox_enqueued",
-        senderId: runtime.tabCoordinator.tabId,
-        mutationId: input.mutationId,
-        optimistic: [...optimisticOps],
-        pendingCount: count,
-      });
-
-      if (runtime.leader) {
-        void runtime.drainOutbox();
-      }
-      return completionPromise;
+      return enqueuePersistentMutation(runtime, input);
     },
     mutateOverHttp,
     async query(input: SyncQueryInput): Promise<unknown> {
@@ -347,6 +318,7 @@ export function openSyncSession(options: OpenSyncSessionOptions): SyncSession {
     async purgeLocalReplica(): Promise<void> {
       await runtime.handleRevoked("local_purge");
     },
+    listArchivedMutations: () => outboxStore.listArchived(),
     onMutationRejected(listener) {
       runtime.rejectionListeners.add(listener);
       return () => {

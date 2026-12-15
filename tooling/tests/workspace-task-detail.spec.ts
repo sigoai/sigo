@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { addWorkspaceMember } from "../../apps/server/test/workspaces.ts";
@@ -9,6 +9,8 @@ import { signInAs, startLocalService } from "./account-fixture.ts";
 import { startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
+import { startProjectAcceptance, type ProjectPlatform } from "./project-acceptance-fixture.ts";
+import { captureProjectDesign } from "./project-design-shots.ts";
 
 // Workspace Tasks v1 — Web Task detail, URL routing, Deleted Task page, Guest view,
 // and offline `Cmd+K` Task search (SIGO-654, Decision 0066, 0072, 0075, 0124).
@@ -636,4 +638,182 @@ test.describe("Workspace Tasks: detail view, links, Deleted Task page, Guest, an
       rmSync(root, { recursive: true, force: true });
     }
   });
+});
+
+async function verifyInlineSubTasks(browser: Browser, platform: ProjectPlatform) {
+  const fixture = await startProjectAcceptance(browser, platform);
+  try {
+    const parent = await createTaskViaRpc(
+      fixture.service,
+      fixture.owner.sessionToken,
+      fixture.workspace.id,
+      {
+        title: "Safari checkout fixes",
+        priority: "high",
+        ownerId: fixture.member.accountId,
+        statusId: "status_in_review",
+      },
+    );
+    async function openParent(page: Page) {
+      const url = new URL(page.url());
+      url.searchParams.set("tab", "tasks");
+      url.searchParams.set("task", parent.identifier);
+      await page.goto(url.href);
+    }
+
+    const page = await fixture.openMember();
+    page.setDefaultTimeout(10_000);
+    await openParent(page);
+    await expect(page.getByRole("button", { name: "Add sub-tasks" })).toBeVisible();
+
+    await page.keyboard.press(`${MOD}+Shift+O`);
+    const title = page.getByRole("textbox", { name: "Sub-task title" });
+    await expect(title).toBeFocused();
+    const composer = page.getByRole("group", { name: "Sub-task composer" });
+    await expect(composer.getByRole("button", { name: "Priority: High" })).toBeVisible();
+    await expect(composer.getByRole("button", { name: "Owner: Mei" })).toBeVisible();
+    await composer.getByRole("button", { name: "Priority: High" }).click();
+    await page.getByRole("menuitem", { name: "Medium", exact: true }).click();
+    await composer.getByRole("button", { name: "Owner: Mei" }).click();
+    await page.getByRole("menuitem", { name: "Leen", exact: true }).click();
+    await title.fill("结账测试");
+    await title.dispatchEvent("keydown", { key: "Enter", isComposing: true });
+    await expect(page.getByRole("button", { name: "结账测试" })).toHaveCount(0);
+    await expect(title).toHaveValue("结账测试");
+    await title.fill("Checkout test matrix");
+    await title.press("Enter");
+    await expect(title).toBeFocused();
+    await expect(title).toBeEmpty();
+    await expect(composer.getByRole("button", { name: "Priority: Medium" })).toBeVisible();
+    await expect(composer.getByRole("button", { name: "Owner: Leen" })).toBeVisible();
+
+    await title.fill("Check the Apple Pay sheet");
+    await title.press("Escape");
+    await expect(title).toHaveCount(0);
+    await page.getByRole("button", { name: "Add sub-tasks" }).click();
+    await expect(title).toHaveValue("Check the Apple Pay sheet");
+    await title.press(`${MOD}+Enter`);
+    await expect(title).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Add sub-tasks" }).click();
+    await title.fill("Explain pop-up blocking");
+    await composer.getByRole("button", { name: "Expand to New Task" }).click();
+    const dialog = page.getByRole("dialog", { name: "New sub-task" });
+    await expect(dialog.getByRole("textbox", { name: "Title" })).toHaveValue(
+      "Explain pop-up blocking",
+    );
+    await expect(dialog.getByText("Safari checkout fixes")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Priority: High" })).toBeVisible();
+    await captureProjectDesign(page, platform, "DeskNewTask", { state: "sub-task" }, [
+      "wide",
+      "narrow",
+    ]);
+    await dialog.getByRole("button", { name: /^Create sub-task/ }).click();
+    await expect(page.getByRole("button", { name: "Explain pop-up blocking" })).toBeVisible();
+
+    await page.getByRole("button", { name: "Checkout test matrix" }).click();
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Checkout test matrix" }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Add sub-tasks" }).click();
+    await title.fill("Check declined payment");
+    await title.press(`${MOD}+Enter`);
+    await expect(page.getByRole("button", { name: "Check declined payment" })).toBeVisible();
+    await page.getByRole("button", { name: "0/3 sub-tasks completed. Show siblings" }).click();
+    await captureProjectDesign(page, platform, "DeskTaskDetail", { state: "siblings" }, [
+      "wide",
+      "narrow",
+    ]);
+    await page.getByRole("menuitem", { name: /Check the Apple Pay sheet/ }).click();
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Check the Apple Pay sheet" }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: /Sub-task of PAY-1 Safari checkout fixes/ }).click();
+    await expect(page).toHaveURL(/task=PAY-1/);
+    const parentHeading = page.getByRole("heading", {
+      level: 1,
+      name: "Safari checkout fixes",
+      exact: true,
+    });
+    await expect(parentHeading).toHaveCount(1);
+    await expect(parentHeading).toBeVisible();
+    const section = page.getByRole("region", { name: "Sub-tasks" });
+    const row = (text: string) =>
+      section.locator('[data-slot="sub-task-row"]').filter({ hasText: text });
+    await row("Checkout test matrix")
+      .getByRole("button", { name: "Expand Checkout test matrix" })
+      .click();
+    await expect(row("Check declined payment")).toBeVisible();
+    await row("Checkout test matrix").getByRole("button", { name: "Priority: Medium" }).click();
+    await page.getByRole("menuitem", { name: "Urgent" }).click();
+    await expect(
+      row("Checkout test matrix").getByRole("button", { name: "Priority: Urgent" }),
+    ).toBeVisible();
+    await row("Checkout test matrix").getByRole("button", { name: "Owner: Leen" }).click();
+    await page.getByRole("menuitem", { name: "Unassigned" }).click();
+    await expect(
+      row("Checkout test matrix").getByRole("button", { name: "Owner: Unassigned" }),
+    ).toBeVisible();
+    await row("Checkout test matrix").getByRole("button", { name: "Status: Planned" }).click();
+    await page.getByRole("menuitem", { name: "Accepted" }).click();
+    await row("Check the Apple Pay sheet").getByRole("button", { name: "Status: Planned" }).click();
+    await page.getByRole("menuitem", { name: "In review" }).click();
+    await row("Explain pop-up blocking").getByRole("button", { name: "Status: Planned" }).click();
+    await page.getByRole("menuitem", { name: "Canceled", exact: true }).click();
+    const progress = section.getByRole("button", { name: "1/2 sub-tasks completed" });
+    await progress.hover();
+    await expect(page.getByRole("tooltip")).toContainText("In review");
+    await expect(page.getByRole("tooltip")).toContainText("Canceled, not counted");
+    const popoverColor = await page.evaluate(() => {
+      const sample = document.createElement("div");
+      sample.style.backgroundColor = "var(--surface-popover)";
+      document.body.append(sample);
+      const color = getComputedStyle(sample).backgroundColor;
+      sample.remove();
+      return color;
+    });
+    await expect(page.locator('[data-slot="tooltip-content"]')).toHaveCSS(
+      "background-color",
+      popoverColor,
+    );
+    await captureProjectDesign(page, platform, "DeskTaskDetail", { state: "progress-tip" }, [
+      "wide",
+      "narrow",
+    ]);
+    await section.getByRole("button", { name: "Hide completed" }).click();
+    await expect(row("Checkout test matrix")).toHaveCount(0);
+    await expect(row("Explain pop-up blocking")).toHaveCount(0);
+    await expect(progress).toBeVisible();
+    await page.reload();
+    await expect(section.getByRole("button", { name: "Hide completed" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(progress).toBeVisible();
+
+    const guestPage = await fixture.openGuest();
+    await openParent(guestPage);
+    const guestSection = guestPage.getByRole("region", { name: "Sub-tasks" });
+    await expect(
+      guestSection.getByRole("button", { name: "Explain pop-up blocking" }),
+    ).toBeVisible();
+    await expect(guestSection.getByRole("button", { name: "Add sub-tasks" })).toHaveCount(0);
+    await guestPage.keyboard.press(`${MOD}+Shift+O`);
+    await expect(guestPage.getByRole("textbox", { name: "Sub-task title" })).toHaveCount(0);
+  } finally {
+    await fixture.dispose();
+  }
+}
+
+test("creates sub-tasks continuously and navigates between siblings", async ({ browser }) => {
+  test.setTimeout(150_000);
+  await verifyInlineSubTasks(browser, "web");
+});
+
+test("creates sub-tasks continuously and navigates between siblings in Electron @desktop", async ({
+  browser,
+}) => {
+  test.skip(process.env.SIGO_TEST_DESKTOP !== "1", "Requires Electron");
+  test.setTimeout(150_000);
+  await verifyInlineSubTasks(browser, "desktop");
 });
