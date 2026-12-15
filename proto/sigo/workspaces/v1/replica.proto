@@ -9,6 +9,8 @@ service WorkspaceReplicaService {
   rpc GetTask(GetTaskRequest) returns (GetTaskResponse);
   rpc ListDocuments(ListDocumentsRequest) returns (ListDocumentsResponse);
   rpc GetDocument(GetDocumentRequest) returns (GetDocumentResponse);
+  rpc ListProjects(ListProjectsRequest) returns (ListProjectsResponse);
+  rpc GetProject(GetProjectRequest) returns (GetProjectResponse);
   rpc Mutate(MutateRequest) returns (MutateResponse);
   rpc Forget(ForgetRequest) returns (ForgetResponse);
 }
@@ -213,4 +215,66 @@ message GetDocumentResponse {
   WorkspaceEntry workspace = 1;
   DocumentEntry document = 2;
   ReplicaCacheInfo cache = 3;
+}
+
+message ProjectEntry {
+  string id = 1;
+  string short_id = 2;
+  string name = 3;
+  string summary = 4;
+  bool has_icon = 5;
+  string icon = 6;
+  string color = 7;
+  string brief_markdown = 8;
+  string status = 9;
+  bool has_lead_account_id = 10;
+  string lead_account_id = 11;
+  bool has_target_date = 12;
+  string target_date = 13;
+  repeated string repositories = 14;
+  bool has_created_by = 15;
+  string created_by = 16;
+  int64 created_at = 17 [jstype = JS_NUMBER];
+  bool has_started_at = 18;
+  int64 started_at = 19 [jstype = JS_NUMBER];
+  bool has_closed_at = 20;
+  int64 closed_at = 21 [jstype = JS_NUMBER];
+  bool has_deleted_at = 22;
+  int64 deleted_at = 23 [jstype = JS_NUMBER];
+  bool has_deleted_by = 24;
+  string deleted_by = 25;
+  bool has_deleted_by_name = 26;
+  string deleted_by_name = 27;
+  int64 updated_at = 28 [jstype = JS_NUMBER];
+}
+
+message ProjectProgressEntry {
+  int64 completed = 1 [jstype = JS_NUMBER];
+  int64 total = 2 [jstype = JS_NUMBER];
+  bool has_ratio = 3;
+  double ratio = 4;
+}
+
+message ListProjectsRequest {
+  ReplicaScopeCredential credential = 1;
+  string workspace_id = 2;
+}
+
+message ListProjectsResponse {
+  WorkspaceEntry workspace = 1;
+  repeated ProjectEntry projects = 2;
+  ReplicaCacheInfo cache = 3;
+}
+
+message GetProjectRequest {
+  ReplicaScopeCredential credential = 1;
+  string workspace_id = 2;
+  string reference = 3;
+}
+
+message GetProjectResponse {
+  WorkspaceEntry workspace = 1;
+  ProjectEntry project = 2;
+  ProjectProgressEntry progress = 3;
+  ReplicaCacheInfo cache = 4;
 }

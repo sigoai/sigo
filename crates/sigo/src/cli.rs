@@ -7,8 +7,8 @@ use crate::completion_scripts::{self, CompletionShell};
 use crate::daemon::DaemonServiceAction;
 use crate::output::{CliError, OutputWriter};
 use crate::{
-    account, agent, api, computer, daemon, doctor, document, inbox, status, task, terminal,
-    terminal_attach, version, workbench, workspace,
+    account, agent, api, computer, daemon, doctor, document, inbox, project, status, task,
+    terminal, terminal_attach, update, version, workbench, workspace,
 };
 
 #[derive(Debug, Parser)]
@@ -705,6 +705,11 @@ pub fn dispatch(args: &[String], output: &mut OutputWriter<'_>) -> ExitCode {
             version::run(output);
             ExitCode::Success
         }
+        Command::Update {
+            bootstrap,
+            install_command,
+            bin_dir,
+        } => update::run_update(bootstrap, install_command, bin_dir, output),
         Command::Completion { shell } => {
             completion_scripts::run(shell, output);
             ExitCode::Success
@@ -848,13 +853,81 @@ pub fn dispatch(args: &[String], output: &mut OutputWriter<'_>) -> ExitCode {
                 output,
             ),
         },
-        Command::Project {
-            command: ProjectCommand::View { project: None, .. },
-        } => output.failure(&CliError::new(
-            ErrorCode::Usage,
-            "Use a Project name or ID.",
-            "sigo project list",
-        )),
+        Command::Project { command } => match command {
+            ProjectCommand::List { workspace } => project::run_list(workspace, output),
+            ProjectCommand::View {
+                project: selector,
+                workspace,
+                web,
+            } => project::run_view(selector, workspace, web, output),
+            ProjectCommand::Create {
+                name,
+                workspace,
+                no_wait,
+                summary,
+                icon,
+                color,
+                status,
+                lead,
+                target_date,
+                repository,
+            } => project::run_create(
+                name,
+                project::ProjectFieldOptions {
+                    workspace,
+                    no_wait,
+                    summary,
+                    icon,
+                    color,
+                    status,
+                    lead,
+                    target_date,
+                    repository,
+                },
+                output,
+            ),
+            ProjectCommand::Edit {
+                project: selector,
+                workspace,
+                no_wait,
+                name,
+                summary,
+                icon,
+                color,
+                status,
+                lead,
+                target_date,
+                repository,
+            } => project::run_edit(
+                selector,
+                project::ProjectEditOptions {
+                    fields: project::ProjectFieldOptions {
+                        workspace,
+                        no_wait,
+                        summary,
+                        icon,
+                        color,
+                        status,
+                        lead,
+                        target_date,
+                        repository,
+                    },
+                    name,
+                },
+                output,
+            ),
+            ProjectCommand::Delete {
+                project: selector,
+                workspace,
+                no_wait,
+                yes,
+            } => project::run_delete(selector, workspace, no_wait, yes, output),
+            ProjectCommand::Restore {
+                project: selector,
+                workspace,
+                no_wait,
+            } => project::run_restore(selector, workspace, no_wait, output),
+        },
         Command::Agent { command } => match command {
             AgentCommand::List { computer } => agent::run_list(computer, output),
             AgentCommand::View {

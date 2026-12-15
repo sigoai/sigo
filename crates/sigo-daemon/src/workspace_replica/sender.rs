@@ -49,7 +49,9 @@ fn classify_rejection(err: &ServiceError, mutation_type: &str) -> Option<Mutatio
             if !is_permanent {
                 return None;
             }
-            let detail = if mutation_type.starts_with("projects.") {
+            let detail = if code_str == "GUEST_READ_ONLY" {
+                Some("Guests can only view this Workspace.".to_owned())
+            } else if mutation_type.starts_with("projects.") {
                 message
                     .as_deref()
                     .map(|m| m.chars().take(512).collect::<String>())

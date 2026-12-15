@@ -5,6 +5,8 @@ import {
   EnvironmentService,
   isDaemonRpcError,
   type DaemonRpcClient,
+  type MessageInit,
+  type ProtoMessage,
   type ProtoMethodSpec,
 } from "@sigo/daemon-protocol";
 import {
@@ -200,6 +202,19 @@ export class DesktopUnixDaemonConnection {
           {},
           { signal: callSignal, deadlineMs: this.#rpcDeadlineMs },
         ),
+      signal,
+    );
+  }
+
+  /** Call any unary Protobuf RPC over the shared Unix socket mux (retrying across restart). */
+  unary<I extends ProtoMessage, O extends ProtoMessage>(
+    method: ProtoMethodSpec<I, O, "unary">,
+    input: MessageInit<I> | I,
+    signal: AbortSignal,
+  ): Promise<O> {
+    return this.#callWithRetry(
+      (rpc, callSignal) =>
+        rpc.unary(method, input, { signal: callSignal, deadlineMs: this.#rpcDeadlineMs }),
       signal,
     );
   }

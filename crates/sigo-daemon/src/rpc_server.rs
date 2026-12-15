@@ -42,8 +42,9 @@ use sigo_protocol::terminals::v1::{
     WaitAgentRequest,
 };
 use sigo_protocol::workspaces::v1::{
-    CatalogRequest, ForgetRequest, GetDocumentRequest, GetTaskRequest, ListDocumentsRequest,
-    ListTasksRequest, MutateRequest, SelectWorkspaceRequest,
+    CatalogRequest, ForgetRequest, GetDocumentRequest, GetProjectRequest, GetTaskRequest,
+    ListDocumentsRequest, ListProjectsRequest, ListTasksRequest, MutateRequest,
+    SelectWorkspaceRequest,
 };
 use sigo_protocol::{
     DOMAIN_CODE_ACCOUNT_MISMATCH, DOMAIN_CODE_CORE_UNAVAILABLE, DOMAIN_CODE_PERMISSION_DENIED,
@@ -54,7 +55,8 @@ use sigo_protocol::{
     METHOD_TERMINAL_EXEC_PROGRAM, METHOD_TERMINAL_LIST_CATALOG, METHOD_TERMINAL_PREPARE_RESTART,
     METHOD_TERMINAL_RECORDS, METHOD_TERMINAL_SEND_INPUT, METHOD_WORKBENCH_GET_CATALOG,
     METHOD_WORKBENCH_READ_SCREEN, METHOD_WORKSPACES_CATALOG, METHOD_WORKSPACES_FORGET,
-    METHOD_WORKSPACES_GET_DOCUMENT, METHOD_WORKSPACES_GET_TASK, METHOD_WORKSPACES_LIST_DOCUMENTS,
+    METHOD_WORKSPACES_GET_DOCUMENT, METHOD_WORKSPACES_GET_PROJECT, METHOD_WORKSPACES_GET_TASK,
+    METHOD_WORKSPACES_LIST_DOCUMENTS, METHOD_WORKSPACES_LIST_PROJECTS,
     METHOD_WORKSPACES_LIST_TASKS, METHOD_WORKSPACES_MUTATE, METHOD_WORKSPACES_SELECT,
     SUPPORTED_PROTOCOL_VERSIONS, is_runtime_method, negotiate_hello,
 };
@@ -64,7 +66,8 @@ use uuid::Uuid;
 
 use crate::agents::projection::AgentProjectionManager;
 use crate::computer::{handle_mutate_computer, handle_refresh_link, read_local_devices_snapshot};
-use crate::core_probe::{CoreConfig, probe_core};
+use crate::core_manage::register_core_management_handlers;
+use crate::core_probe::CoreConfig;
 #[cfg(unix)]
 use crate::handoff::{bind_atomic_generation_socket, set_cloexec};
 use crate::layout::{LayoutManager, register_layout_handlers};
@@ -549,7 +552,7 @@ pub fn register_environment_handlers(
                     )
                 })?;
 
-                let core = probe_core(&state.core_config, &state.supervision).await;
+                let core = state.streams.core_manager().probe_diagnostics().await;
                 let resp = DiagnosticsResponse {
                     daemon: Some(state.descriptor()),
                     core: Some(core),
@@ -564,6 +567,7 @@ pub fn register_environment_handlers(
     // `StreamEnvironment` streams an initial snapshot followed by live terminal deltas and heartbeats.
     {
         let state = Arc::clone(&state);
+        let peer = peer.clone();
         server.handle(
             METHOD_ENVIRONMENT_STREAM,
             Arc::new(move |req, resp, ctx| {
@@ -575,6 +579,8 @@ pub fn register_environment_handlers(
             }),
         );
     }
+
+    register_core_management_handlers(server, state, peer);
 }
 
 const ENVIRONMENT_STREAM_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(15);
@@ -785,10 +791,16 @@ async fn handle_environment_stream_rpc(
     heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     // Consume the immediate first tick so the first heartbeat fires after the full interval.
     heartbeat.tick().await;
+    let mut selection_rx = state.streams.core_manager().subscribe_selection_changes();
 
     loop {
         tokio::select! {
             _ = ctx.cancelled() => break,
+            changed = selection_rx.changed() => {
+                if changed.is_ok() {
+                    break;
+                }
+            }
             _ = heartbeat.tick() => {
                 let hb = StreamEnvironmentResponse {
                     event: Some(stream_environment_response::Event::Heartbeat(
@@ -1234,6 +1246,56 @@ pub fn register_workspace_replica_handlers(
                 let resp = state
                     .workspace_replica
                     .handle_get_document(req)
+                    .await
+                    .map_err(replica_error_to_trailer)?;
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+
+    {
+        let state = Arc::clone(&state);
+        let peer = peer.clone();
+        server.handle_unary_bytes(METHOD_WORKSPACES_LIST_PROJECTS, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            let peer = peer.clone();
+            async move {
+                require_local_owner(&peer)?;
+                let req = ListProjectsRequest::decode(body.as_slice()).map_err(|err| {
+                    Trailer::error(
+                        StatusCode::InvalidArgument,
+                        DOMAIN_CODE_USAGE,
+                        format!("Invalid ListProjectsRequest: {err}"),
+                    )
+                })?;
+                let resp = state
+                    .workspace_replica
+                    .handle_list_projects(req)
+                    .await
+                    .map_err(replica_error_to_trailer)?;
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+
+    {
+        let state = Arc::clone(&state);
+        let peer = peer.clone();
+        server.handle_unary_bytes(METHOD_WORKSPACES_GET_PROJECT, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            let peer = peer.clone();
+            async move {
+                require_local_owner(&peer)?;
+                let req = GetProjectRequest::decode(body.as_slice()).map_err(|err| {
+                    Trailer::error(
+                        StatusCode::InvalidArgument,
+                        DOMAIN_CODE_USAGE,
+                        format!("Invalid GetProjectRequest: {err}"),
+                    )
+                })?;
+                let resp = state
+                    .workspace_replica
+                    .handle_get_project(req)
                     .await
                     .map_err(replica_error_to_trailer)?;
                 Ok(resp.encode_to_vec())

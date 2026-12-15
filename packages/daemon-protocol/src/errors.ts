@@ -12,6 +12,7 @@ export const LAYOUT_UNAVAILABLE_DOMAIN_CODE = "layout_unavailable";
 export const CONTROL_DENIED_DOMAIN_CODE = "control_denied";
 export const OUTCOME_UNKNOWN_DOMAIN_CODE = "outcome_unknown";
 export const UNSUPPORTED_INTENT_DOMAIN_CODE = "unsupported_intent";
+export const OWNER_ONLY_DOMAIN_CODE = "owner_only";
 
 export class DaemonRpcError extends Error {
   readonly status: StatusCode;

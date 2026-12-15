@@ -1,13 +1,16 @@
 import { registerProtoBotRoutes } from "./bots.ts";
+import { registerProtoCoreOwnerRoutes } from "./core-owner.ts";
 import { registerProtoLayoutRoutes } from "./layout.ts";
 import { registerProtoLocalOwnerRoutes } from "./local-owner.ts";
 import { defaultProtoBackendRegistry } from "./registry.ts";
 
 registerProtoBotRoutes(defaultProtoBackendRegistry);
+registerProtoCoreOwnerRoutes(defaultProtoBackendRegistry);
 registerProtoLayoutRoutes(defaultProtoBackendRegistry);
 registerProtoLocalOwnerRoutes(defaultProtoBackendRegistry);
 
 export { registerProtoBotRoutes } from "./bots.ts";
+export { registerProtoCoreOwnerRoutes } from "./core-owner.ts";
 export {
   callProtoLayoutHttpRoute,
   registerProtoLayoutRoutes,
