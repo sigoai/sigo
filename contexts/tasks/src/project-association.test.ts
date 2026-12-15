@@ -13,10 +13,14 @@ import { expect, it } from "vitest";
 import {
   CREATE_TASK_MUTATION,
   DELETE_TASK_MUTATION,
+  LIST_TASK_EVENTS_QUERY,
+  MOVE_TASK_MUTATION,
   TASKS_COLLECTION,
   TASK_COMPLETIONS_COLLECTION,
   TASK_RESTORE_WINDOW_MS,
   UPDATE_TASK_MUTATION,
+  createTaskResultSchema,
+  moveTaskResultSchema,
 } from "./contract.ts";
 import { createTasksWorkspaceModule } from "./server.ts";
 
@@ -141,7 +145,7 @@ it("projects root membership through nested Tasks in mutation and snapshot resul
       "A sub-task follows its parent's Project.",
     );
     await expect(
-      h.mutate(UPDATE_TASK_MUTATION, { id: "root", parentTaskId: "grandchild" }),
+      h.mutate(MOVE_TASK_MUTATION, { ids: ["root"], parentTaskId: "grandchild" }),
     ).rejects.toThrow("Task parent would create a cycle.");
     await expect(
       h.mutate(UPDATE_TASK_MUTATION, { id: "root", projectId: "missing" }),
@@ -278,6 +282,154 @@ it("keeps Task links while a Project is deleted and clears them on purge", async
           op: "delete",
         }),
       ]),
+    });
+  } finally {
+    h.store.close();
+  }
+});
+
+it("applies ordered Task moves atomically and undoes only the move it owns", async () => {
+  const h = await createHarness();
+  try {
+    await h.mutate(CREATE_PROJECT_MUTATION, { id: projectId, name: "Payments" });
+    await h.mutate(CREATE_TASK_MUTATION, { id: "root", title: "Root", projectId });
+    await h.mutate(CREATE_TASK_MUTATION, { id: "first", title: "First", parentTaskId: "root" });
+    await h.mutate(CREATE_TASK_MUTATION, { id: "second", title: "Second", parentTaskId: "root" });
+    const moved = await h.mutate(MOVE_TASK_MUTATION, {
+      ids: ["second"],
+      parentTaskId: "root",
+      beforeTaskId: "first",
+    });
+    const { operationId } = moveTaskResultSchema.parse(moved.result);
+    const snapshot = await h.kernel.pull({ accountId, sinceSeq: 0 });
+    expect(snapshot.mode).toBe("snapshot");
+    if (snapshot.mode !== "snapshot") throw new Error("Expected Task snapshot");
+    const rows = snapshot.collections.find(
+      ({ collection }) => collection === TASKS_COLLECTION,
+    )?.items;
+    const firstKey = rows?.find(({ id }) => id === "first")?.sortKey;
+    const secondKey = rows?.find(({ id }) => id === "second")?.sortKey;
+    expect(
+      typeof firstKey === "string" && typeof secondKey === "string" && secondKey < firstKey,
+    ).toBe(true);
+
+    await expect(
+      h.mutate(MOVE_TASK_MUTATION, { ids: ["first", "missing"], parentTaskId: null }),
+    ).rejects.toThrow("Task not found.");
+    await h.mutate(UPDATE_TASK_MUTATION, { id: "second", title: "Renamed" });
+    const undo = {
+      accountId,
+      mutationId: "undo-retry",
+      type: MOVE_TASK_MUTATION,
+      payload: { undoOperationId: operationId },
+    };
+    const applied = await h.kernel.executeMutation(undo);
+    expect(applied).toMatchObject({
+      result: { tasks: [{ id: "second", title: "Renamed", parentTaskId: "root" }] },
+    });
+    await expect(h.kernel.executeMutation(undo)).resolves.toEqual({
+      ...applied,
+      deduplicated: true,
+    });
+    await expect(h.mutate(MOVE_TASK_MUTATION, { undoOperationId: operationId })).rejects.toThrow(
+      "already",
+    );
+  } finally {
+    h.store.close();
+  }
+});
+
+it("rejects deep cycles and a stale batch undo without changing any Task", async () => {
+  const h = await createHarness();
+  try {
+    for (let i = 0; i < 14; i += 1) {
+      await h.mutate(CREATE_TASK_MUTATION, {
+        id: String(i),
+        title: `Task ${i}`,
+        ...(i > 0 && { parentTaskId: String(i - 1) }),
+      });
+    }
+    await expect(h.mutate(MOVE_TASK_MUTATION, { ids: ["0"], parentTaskId: "13" })).rejects.toThrow(
+      "Task parent would create a cycle.",
+    );
+    await expect(
+      h.mutate(UPDATE_TASK_MUTATION, { id: "0", title: "Invalid", parentTaskId: "13" }),
+    ).rejects.toThrow("Invalid update task input.");
+    const batch = await h.mutate(MOVE_TASK_MUTATION, { ids: ["12", "13"], parentTaskId: "0" });
+    const { operationId } = moveTaskResultSchema.parse(batch.result);
+    await h.mutate(MOVE_TASK_MUTATION, { ids: ["13"], parentTaskId: null });
+    await expect(h.mutate(MOVE_TASK_MUTATION, { undoOperationId: operationId })).rejects.toThrow(
+      "changed position",
+    );
+    const snapshot = await h.kernel.pull({ accountId, sinceSeq: 0 });
+    expect(snapshot).toMatchObject({
+      mode: "snapshot",
+      collections: expect.arrayContaining([
+        expect.objectContaining({
+          collection: TASKS_COLLECTION,
+          items: expect.arrayContaining([
+            expect.objectContaining({ id: "0", title: "Task 0", parentTaskId: null }),
+            expect.objectContaining({ id: "12", parentTaskId: "0" }),
+            expect.objectContaining({ id: "13", parentTaskId: null, sortKey: null }),
+          ]),
+        }),
+      ]),
+    });
+  } finally {
+    h.store.close();
+  }
+});
+
+it("appends sub-tasks and snapshots parent details when a move keeps the former Project", async () => {
+  const h = await createHarness();
+  try {
+    await h.mutate(CREATE_PROJECT_MUTATION, { id: projectId, name: "Payments" });
+    await h.mutate(CREATE_TASK_MUTATION, { id: "root", title: "Settle cards", projectId });
+    const first = await h.mutate(CREATE_TASK_MUTATION, {
+      id: "first",
+      title: "First",
+      parentTaskId: "root",
+    });
+    const second = await h.mutate(CREATE_TASK_MUTATION, {
+      id: "second",
+      title: "Second",
+      parentTaskId: "root",
+    });
+    const firstKey = createTaskResultSchema.parse(first.result).task.sortKey;
+    const secondKey = createTaskResultSchema.parse(second.result).task.sortKey;
+    expect(
+      typeof firstKey === "string" && typeof secondKey === "string" && firstKey < secondKey,
+    ).toBe(true);
+    await h.mutate(UPDATE_TASK_MUTATION, { id: "root", title: "Retitled parent" });
+    await expect(
+      h.mutate(MOVE_TASK_MUTATION, { ids: ["first"], parentTaskId: null }),
+    ).resolves.toMatchObject({
+      result: { tasks: [{ id: "first", parentTaskId: null, sortKey: null, projectId }] },
+    });
+    const result = await h.kernel.query({
+      accountId,
+      type: LIST_TASK_EVENTS_QUERY,
+      payload: { taskId: "first" },
+    });
+    expect(result).toMatchObject({
+      events: expect.arrayContaining(
+        [
+          {
+            kind: "parent_task_changed",
+            payload: {
+              previousParent: null,
+              nextParent: { number: 1, identifier: "PAY-1", title: "Settle cards" },
+            },
+          },
+          {
+            kind: "parent_task_changed",
+            payload: {
+              previousParent: { number: 1, identifier: "PAY-1", title: "Retitled parent" },
+              nextParent: null,
+            },
+          },
+        ].map((event) => expect.objectContaining(event)),
+      ),
     });
   } finally {
     h.store.close();

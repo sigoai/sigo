@@ -7,6 +7,7 @@ import {
   formatTaskIdentifier,
   taskDescriptionSourceSchema,
   taskEventKindSchema,
+  taskParentEventPayloadSchema,
   taskPrioritySchema,
   taskStatusAnchorSchema,
   taskStatusCategorySchema,
@@ -47,6 +48,9 @@ const storedTaskRowSchema = z.object({
   description_source: taskDescriptionSourceSchema,
   project_id: z.string().nullable(),
   parent_task_id: z.string().nullable(),
+  sort_key: z.string().nullable(),
+  delete_root_id: z.string().nullable(),
+  position_operation_id: z.string().nullable(),
   created_by: z.string(),
   created_at: z.number().int(),
   updated_at: z.number().int(),
@@ -66,6 +70,9 @@ export interface StoredTaskRow {
   readonly description_source: TaskRow["descriptionSource"];
   readonly project_id: string | null;
   readonly parent_task_id: string | null;
+  readonly sort_key: string | null;
+  readonly delete_root_id: string | null;
+  readonly position_operation_id: string | null;
   readonly created_by: string;
   readonly created_at: number;
   readonly updated_at: number;
@@ -84,6 +91,7 @@ const storedEventRowSchema = z.object({
   to_value: z.string().nullable(),
   previous_owner_name: z.string().nullable().optional(),
   next_owner_name: z.string().nullable().optional(),
+  payload_json: z.string().nullable(),
   note: z.string().nullable(),
   created_at: z.number().int(),
 });
@@ -91,6 +99,7 @@ const storedEventRowSchema = z.object({
 export const TASK_SELECT_COLUMNS: string = `
   id, number, title, status_id, priority, owner_id, due_date,
   description_markdown, description_source, project_id, parent_task_id,
+  sort_key, delete_root_id, position_operation_id,
   created_by, created_at, updated_at, deleted_at, deleted_by, deleted_by_name
 `;
 
@@ -128,6 +137,9 @@ export function parseStoredTaskRowFast(raw: Record<string, unknown>): StoredTask
   const descriptionSource = raw["description_source"];
   const projectId = raw["project_id"];
   const parentTaskId = raw["parent_task_id"];
+  const sortKey = raw["sort_key"];
+  const deleteRootId = raw["delete_root_id"];
+  const operationId = raw["position_operation_id"];
   const createdBy = raw["created_by"];
   const createdAt = raw["created_at"];
   const updatedAt = raw["updated_at"];
@@ -149,6 +161,9 @@ export function parseStoredTaskRowFast(raw: Record<string, unknown>): StoredTask
     (descriptionSource === "client" || descriptionSource === "markdown") &&
     (projectId === null || typeof projectId === "string") &&
     (parentTaskId === null || typeof parentTaskId === "string") &&
+    (sortKey === null || typeof sortKey === "string") &&
+    (deleteRootId === null || typeof deleteRootId === "string") &&
+    (operationId === null || typeof operationId === "string") &&
     typeof createdBy === "string" &&
     typeof createdAt === "number" &&
     typeof updatedAt === "number" &&
@@ -168,6 +183,9 @@ export function parseStoredTaskRowFast(raw: Record<string, unknown>): StoredTask
       description_source: descriptionSource,
       project_id: projectId,
       parent_task_id: parentTaskId,
+      sort_key: sortKey,
+      delete_root_id: deleteRootId,
+      position_operation_id: operationId,
       created_by: createdBy,
       created_at: createdAt,
       updated_at: updatedAt,
@@ -201,6 +219,7 @@ export function toTaskRow(
     descriptionSource: row.description_source,
     projectId,
     parentTaskId: row.parent_task_id,
+    sortKey: row.sort_key,
     createdBy: row.created_by,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -223,6 +242,9 @@ export function toTaskEvent(raw: Record<string, unknown>): TaskEvent {
       row.previous_owner_name !== null && { previousOwnerName: row.previous_owner_name }),
     ...(row.next_owner_name !== undefined &&
       row.next_owner_name !== null && { nextOwnerName: row.next_owner_name }),
+    ...(row.payload_json !== null && {
+      payload: taskParentEventPayloadSchema.parse(JSON.parse(row.payload_json)),
+    }),
     note: row.note,
     createdAt: row.created_at,
   };

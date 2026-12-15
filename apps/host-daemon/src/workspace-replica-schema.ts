@@ -3,7 +3,7 @@ import { workspaceSchema, type Workspace, type WorkspaceRole } from "@sigo/works
 import { z } from "zod";
 
 import type { WorkspaceReplicaRead, WorkspaceReplicaReply } from "./workspace-replica-contract.ts";
-import { outboxMigration } from "./workspace-replica-outbox.ts";
+import { outboxMigration, upgradeTaskOutbox } from "./workspace-replica-outbox.ts";
 import { workspaceScopeKey, type WorkspaceReplicaScope } from "./workspace-replica-scope.ts";
 import { taskProjectionMigration } from "./workspace-replica-tasks.ts";
 
@@ -48,6 +48,22 @@ export const replicaSchema: NamespaceMigrationSet = {
         ALTER TABLE replica_sync ADD COLUMN needs_content_snapshot INTEGER NOT NULL DEFAULT 0;
         UPDATE replica_sync SET needs_content_snapshot = 1;
       `,
+    },
+    {
+      version: 5,
+      name: "refresh_ordered_task_snapshot",
+      sql: (tx) => {
+        tx.run("ALTER TABLE replica_outbox ADD COLUMN archived INTEGER NOT NULL DEFAULT 0");
+        upgradeTaskOutbox(tx);
+        return `
+          UPDATE replica_entities
+          SET data = json_set(data, '$.sortKey',
+            CASE WHEN json_extract(data, '$.parentTaskId') IS NOT NULL
+              THEN printf('a%020dV', json_extract(data, '$.number')) END)
+          WHERE collection = 'tasks';
+          UPDATE replica_sync SET needs_content_snapshot = 1;
+        `;
+      },
     },
   ],
 };

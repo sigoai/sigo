@@ -19,10 +19,12 @@ export {
   formatTaskEventSummary,
   taskEventKindSchema,
   taskEventSchema,
+  taskParentEventPayloadSchema,
   type CollapseTimelineOptions,
   type CollapsedTimelineItem,
   type TaskEvent,
   type TaskEventKind,
+  type TaskParentEventPayload,
 } from "./domain/events.ts";
 export {
   formatTaskBranchName,
@@ -110,3 +112,6 @@ export {
   type TaskSearchResponse,
   type WorkspaceTaskHit,
 } from "./task-search.ts";
+
+export { orderTaskInsertion, taskSiblings, type TaskSibling } from "./contract/task-sort.ts";
+export { previewTaskMove } from "./contract/task-move-preview.ts";

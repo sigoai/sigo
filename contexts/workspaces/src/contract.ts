@@ -132,3 +132,11 @@ export {
   workspacePaletteItems,
   type WorkspacePaletteEntry,
 } from "./palette-items.ts";
+
+export { generateSortKeyBetween, generateTrailingSortKey } from "./contract/sort-key.ts";
+
+export {
+  LEGACY_TASK_MOVE_MESSAGE,
+  WORKSPACE_REPLICA_SCHEMA_VERSION,
+  upgradeWorkspaceOutboxMutation,
+} from "./contract/replica-upgrade.ts";

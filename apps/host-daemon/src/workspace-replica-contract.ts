@@ -11,9 +11,11 @@ import { readRelayOrigin } from "@sigo/relay/contract";
 import {
   COMMENT_TASK_MUTATION,
   CREATE_TASK_MUTATION,
+  MOVE_TASK_MUTATION,
   UPDATE_TASK_MUTATION,
   commentTaskInputSchema,
   createTaskInputSchema,
+  moveTaskInputSchema,
   taskCommentSchema,
   taskPrioritySchema,
   taskRowSchema,
@@ -23,6 +25,7 @@ import {
   updateTaskInputSchema,
   type CommentTaskInput,
   type CreateTaskInput,
+  type MoveTaskInput,
   type TaskComment,
   type TaskPriority,
   type TaskRow,
@@ -87,6 +90,7 @@ export type WorkspaceReplicaRead =
 
 export type ReplicaMutation = { mutationId: string } & (
   | { type: typeof CREATE_TASK_MUTATION; payload: CreateTaskInput }
+  | { type: typeof MOVE_TASK_MUTATION; payload: MoveTaskInput }
   | { type: typeof UPDATE_TASK_MUTATION; payload: UpdateTaskInput }
   | { type: typeof COMMENT_TASK_MUTATION; payload: CommentTaskInput }
   | { type: typeof CREATE_DOCUMENT_MUTATION; payload: CreateDocumentInput }
@@ -103,6 +107,11 @@ export const replicaMutationSchema: z.ZodType<ReplicaMutation> = z.discriminated
     mutationId: z.uuid(),
     type: z.literal(CREATE_TASK_MUTATION),
     payload: createTaskInputSchema,
+  }),
+  z.strictObject({
+    mutationId: z.uuid(),
+    type: z.literal(MOVE_TASK_MUTATION),
+    payload: moveTaskInputSchema,
   }),
   z.strictObject({
     mutationId: z.uuid(),

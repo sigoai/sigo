@@ -10,6 +10,7 @@ import {
   GET_TASK_CONTEXT_QUERY,
   LIST_PROJECT_TASK_COMPLETIONS_QUERY,
   LIST_TASK_EVENTS_QUERY,
+  MOVE_TASK_MUTATION,
   RESOLVE_TASK_BY_NUMBER_QUERY,
   SEARCH_TASKS_QUERY,
   RESTORE_TASK_MUTATION,
@@ -27,6 +28,7 @@ import { TASKS_DO_MIGRATIONS } from "./migrations.ts";
 import { handleSearchTasksQuery } from "./task-search-query.ts";
 import { handleCommentTask, handleDeleteTask, handleRestoreTask } from "./task-store-deletion.ts";
 import { updateTaskDescriptionSnapshot } from "./task-store-description.ts";
+import { handleMoveTask } from "./task-store-move.ts";
 import { handleCreateTask, handleUpdateTask } from "./task-store-mutations.ts";
 import {
   handleGetDeletedInfoQuery,
@@ -69,6 +71,7 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
     mutations: {
       [CREATE_TASK_MUTATION]: handleCreateTask,
       [UPDATE_TASK_MUTATION]: handleUpdateTask,
+      [MOVE_TASK_MUTATION]: handleMoveTask,
       [DELETE_TASK_MUTATION]: handleDeleteTask,
       [RESTORE_TASK_MUTATION]: handleRestoreTask,
       [COMMENT_TASK_MUTATION]: handleCommentTask,
@@ -133,11 +136,12 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
       const taskRows = tx.all(
         `WITH RECURSIVE task_projects(id, project_id) AS (
            SELECT id, project_id FROM tasks WHERE parent_task_id IS NULL AND project_id IS NOT NULL
-           UNION ALL
+           UNION
            SELECT t.id, p.project_id FROM tasks t JOIN task_projects p ON t.parent_task_id = p.id
          )
          SELECT t.id, t.number, t.title, t.status_id, t.priority, t.owner_id, t.due_date,
                 t.description_markdown, t.description_source, p.project_id, t.parent_task_id,
+                t.sort_key, t.delete_root_id, t.position_operation_id,
                 t.created_by, t.created_at, t.updated_at, t.deleted_at, t.deleted_by, t.deleted_by_name
          FROM tasks t
          LEFT JOIN task_statuses s ON s.id = t.status_id
@@ -280,7 +284,8 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
           txCtx.tx.run("DELETE FROM task_events WHERE task_id = ?", id);
           const projectId = projectForTask(txCtx.tx, task);
           const children = txCtx.tx.all(
-            `UPDATE tasks SET parent_task_id = NULL, project_id = ?, updated_at = ?
+            `UPDATE tasks SET parent_task_id = NULL, sort_key = NULL, position_operation_id = NULL,
+                             project_id = ?, updated_at = ?
              WHERE parent_task_id = ? RETURNING ${TASK_SELECT_COLUMNS}`,
             projectId,
             txCtx.now,

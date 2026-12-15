@@ -13,6 +13,7 @@ export const TASK_COMPLETIONS_COLLECTION = "task_completions";
 
 export const CREATE_TASK_MUTATION = "tasks.create";
 export const UPDATE_TASK_MUTATION = "tasks.update";
+export const MOVE_TASK_MUTATION = "tasks.move";
 export const DELETE_TASK_MUTATION = "tasks.delete";
 export const RESTORE_TASK_MUTATION = "tasks.restore";
 export const COMMENT_TASK_MUTATION = "tasks.comment";
@@ -49,6 +50,7 @@ export const taskRowSchema: z.ZodObject<{
   descriptionSource: typeof taskDescriptionSourceSchema;
   projectId: z.ZodNullable<z.ZodString>;
   parentTaskId: z.ZodNullable<z.ZodString>;
+  sortKey: z.ZodNullable<z.ZodString>;
   createdBy: z.ZodString;
   createdAt: z.ZodNumber;
   updatedAt: z.ZodNumber;
@@ -67,6 +69,7 @@ export const taskRowSchema: z.ZodObject<{
   descriptionSource: taskDescriptionSourceSchema,
   projectId: taskProjectIdSchema.nullable(),
   parentTaskId: taskIdSchema.nullable(),
+  sortKey: z.string().min(1).nullable(),
   createdBy: z.string(),
   createdAt: z.number().int(),
   updatedAt: z.number().int(),
@@ -86,6 +89,7 @@ export const createTaskInputSchema: z.ZodObject<{
   descriptionMarkdown: z.ZodOptional<z.ZodString>;
   projectId: z.ZodOptional<z.ZodNullable<z.ZodString>>;
   parentTaskId: z.ZodOptional<z.ZodNullable<z.ZodString>>;
+  beforeTaskId: z.ZodOptional<z.ZodString>;
 }> = z.object({
   id: taskIdSchema,
   title: taskTitleSchema,
@@ -97,6 +101,7 @@ export const createTaskInputSchema: z.ZodObject<{
   descriptionMarkdown: z.string().max(524_288).optional(),
   projectId: taskProjectIdSchema.nullable().optional(),
   parentTaskId: taskIdSchema.nullable().optional(),
+  beforeTaskId: taskIdSchema.optional(),
 });
 export type CreateTaskInput = z.infer<typeof createTaskInputSchema>;
 
@@ -116,8 +121,7 @@ export const updateTaskInputSchema: z.ZodObject<{
   ownerId: z.ZodOptional<z.ZodNullable<z.ZodString>>;
   dueDate: z.ZodOptional<z.ZodNullable<z.ZodString>>;
   projectId: z.ZodOptional<z.ZodNullable<z.ZodString>>;
-  parentTaskId: z.ZodOptional<z.ZodNullable<z.ZodString>>;
-}> = z.object({
+}> = z.strictObject({
   id: taskIdSchema,
   title: taskTitleSchema.optional(),
   statusId: taskStatusIdSchema.optional(),
@@ -125,7 +129,6 @@ export const updateTaskInputSchema: z.ZodObject<{
   ownerId: taskAccountIdSchema.nullable().optional(),
   dueDate: taskDueDateSchema.nullable().optional(),
   projectId: taskProjectIdSchema.nullable().optional(),
-  parentTaskId: taskIdSchema.nullable().optional(),
 });
 export type UpdateTaskInput = z.infer<typeof updateTaskInputSchema>;
 
@@ -135,6 +138,36 @@ export const updateTaskResultSchema: z.ZodObject<{
   task: taskRowSchema,
 });
 export type UpdateTaskResult = z.infer<typeof updateTaskResultSchema>;
+
+const moveTaskPositionInputSchema: z.ZodObject<{
+  ids: z.ZodArray<z.ZodString>;
+  parentTaskId: z.ZodNullable<z.ZodString>;
+  beforeTaskId: z.ZodOptional<z.ZodString>;
+  keepPositionInParent: z.ZodOptional<z.ZodLiteral<true>>;
+}> = z.strictObject({
+  ids: z.array(taskIdSchema).min(1),
+  parentTaskId: taskIdSchema.nullable(),
+  beforeTaskId: taskIdSchema.optional(),
+  keepPositionInParent: z.literal(true).optional(),
+});
+const undoTaskMoveInputSchema: z.ZodObject<{ undoOperationId: z.ZodString }> = z.strictObject({
+  undoOperationId: z.string().min(1),
+});
+
+export const moveTaskInputSchema: z.ZodUnion<
+  [typeof moveTaskPositionInputSchema, typeof undoTaskMoveInputSchema]
+> = z.union([moveTaskPositionInputSchema, undoTaskMoveInputSchema]);
+export type MoveTaskInput = z.infer<typeof moveTaskInputSchema>;
+export type MoveTaskPositionInput = z.infer<typeof moveTaskPositionInputSchema>;
+
+export const moveTaskResultSchema: z.ZodObject<{
+  operationId: z.ZodString;
+  tasks: z.ZodArray<typeof taskRowSchema>;
+}> = z.object({
+  operationId: z.string(),
+  tasks: z.array(taskRowSchema),
+});
+export type MoveTaskResult = z.infer<typeof moveTaskResultSchema>;
 
 export const commentTaskInputSchema: z.ZodObject<{
   id: z.ZodString;
@@ -163,10 +196,13 @@ export const commentTaskResultSchema: z.ZodObject<{ comment: typeof taskCommentS
   { comment: taskCommentSchema },
 );
 
+// ID-only requests retain single-Task semantics until subtree deletion ships (SIGO-887).
 export const deleteTaskInputSchema: z.ZodObject<{
   id: z.ZodString;
-}> = z.object({
+  subtree: z.ZodOptional<z.ZodLiteral<true>>;
+}> = z.strictObject({
   id: taskIdSchema,
+  subtree: z.literal(true).optional(),
 });
 export type DeleteTaskInput = z.infer<typeof deleteTaskInputSchema>;
 

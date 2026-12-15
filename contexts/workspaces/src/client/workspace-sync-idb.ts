@@ -1,6 +1,7 @@
 import type { IDBPDatabase } from "idb";
 
 import type { WorkspaceRole } from "../contract.ts";
+import { WORKSPACE_REPLICA_SCHEMA_VERSION } from "../contract/replica-upgrade.ts";
 import type { WorkspaceChangeRecord } from "../sync-contract.ts";
 import {
   deleteWithFactory,
@@ -53,6 +54,7 @@ export interface WorkspaceSyncOutboxStorageAdapter {
 
 export interface WorkspaceSyncPersistedState {
   readonly seq: number;
+  readonly replicaVersion?: number | undefined;
   /** Collections included in the snapshot before overlaying any later deltas. */
   readonly snapshotCollections?: readonly string[] | undefined;
   readonly workspaceKey: string;
@@ -237,6 +239,9 @@ export function createIndexedDbWorkspaceStorage(
 
       return {
         seq: parsedState.data.seq,
+        ...(parsedState.data.replicaVersion !== undefined && {
+          replicaVersion: parsedState.data.replicaVersion,
+        }),
         snapshotCollections,
         workspaceKey: parsedState.data.workspaceKey,
         ...(parsedState.data.role !== undefined && { role: parsedState.data.role }),
@@ -270,6 +275,7 @@ export function createIndexedDbWorkspaceStorage(
           workspaceId: options.workspaceId,
           workspaceKey: input.workspaceKey,
           seq: input.seq,
+          replicaVersion: WORKSPACE_REPLICA_SCHEMA_VERSION,
           ...(nextRole !== undefined && { role: nextRole }),
           updatedAt: now(),
         }),
@@ -314,6 +320,10 @@ export function createIndexedDbWorkspaceStorage(
         workspaceId: options.workspaceId,
         workspaceKey: existing.success ? existing.data.workspaceKey : "",
         seq: existing.success ? Math.max(existing.data.seq, input.seq) : input.seq,
+        ...(existing.success &&
+          existing.data.replicaVersion !== undefined && {
+            replicaVersion: existing.data.replicaVersion,
+          }),
         ...(existing.success && existing.data.role !== undefined && { role: existing.data.role }),
         updatedAt: now(),
       });
@@ -332,6 +342,10 @@ export function createIndexedDbWorkspaceStorage(
         workspaceId: options.workspaceId,
         workspaceKey: input.workspaceKey,
         seq: existing.success ? existing.data.seq : 0,
+        ...(existing.success &&
+          existing.data.replicaVersion !== undefined && {
+            replicaVersion: existing.data.replicaVersion,
+          }),
         ...(nextRole !== undefined && { role: nextRole }),
         updatedAt: now(),
       });

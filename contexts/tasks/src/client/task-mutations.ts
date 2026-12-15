@@ -9,14 +9,21 @@ import {
   CREATE_TASK_MUTATION,
   DEFAULT_NEW_TASK_STATUS_ID,
   DELETE_TASK_MUTATION,
+  MOVE_TASK_MUTATION,
   RESTORE_TASK_MUTATION,
   TASKS_COLLECTION,
   UPDATE_TASK_MUTATION,
   createTaskResultSchema,
   deleteTaskResultSchema,
+  moveTaskResultSchema,
+  orderTaskInsertion,
+  previewTaskMove,
+  taskSiblings,
   restoreTaskResultSchema,
   updateTaskResultSchema,
   type DeleteTaskResult,
+  type MoveTaskInput,
+  type MoveTaskResult,
   type TaskPriority,
   type TaskRow,
 } from "../contract.ts";
@@ -30,6 +37,7 @@ export interface CreateTaskOptimisticallyInput {
   readonly dueDate?: string | null | undefined;
   readonly projectId?: string | null | undefined;
   readonly parentTaskId?: string | null | undefined;
+  readonly beforeTaskId?: string | undefined;
   readonly id?: string | undefined;
   readonly mutationId?: string | undefined;
   readonly actorAccountId?: string | undefined;
@@ -70,6 +78,17 @@ export function createTaskOptimistically(
       ? (input.projectId ?? null)
       : (collection.get(parentTaskId)?.projectId ?? null);
 
+  const sortKey =
+    parentTaskId === null
+      ? null
+      : (orderTaskInsertion(
+          taskSiblings(collection.list(), parentTaskId),
+          1,
+          input.beforeTaskId,
+        )?.[0] ??
+        orderTaskInsertion(taskSiblings(collection.list(), parentTaskId), 1)?.[0] ??
+        null);
+
   const optimisticTask: TaskRow = {
     id,
     number: null,
@@ -83,6 +102,7 @@ export function createTaskOptimistically(
     descriptionSource: "client",
     projectId,
     parentTaskId,
+    sortKey,
     createdBy: input.actorAccountId ?? "",
     createdAt: now,
     updatedAt: now,
@@ -99,6 +119,7 @@ export function createTaskOptimistically(
     ...(input.dueDate !== undefined && { dueDate: input.dueDate }),
     ...(input.projectId !== undefined && { projectId: input.projectId }),
     ...(input.parentTaskId !== undefined && { parentTaskId: input.parentTaskId }),
+    ...(input.beforeTaskId !== undefined && { beforeTaskId: input.beforeTaskId }),
   };
 
   const confirmed = session
@@ -130,7 +151,6 @@ export interface UpdateTaskOptimisticallyInput {
   readonly ownerId?: string | null | undefined;
   readonly dueDate?: string | null | undefined;
   readonly projectId?: string | null | undefined;
-  readonly parentTaskId?: string | null | undefined;
   readonly mutationId?: string | undefined;
   readonly now?: number | undefined;
 }
@@ -197,14 +217,10 @@ export function updateTaskOptimistically(
     ...(input.ownerId !== undefined && { ownerId: input.ownerId }),
     ...(input.dueDate !== undefined && { dueDate: input.dueDate }),
     ...(input.projectId !== undefined && { projectId: input.projectId }),
-    ...(input.parentTaskId !== undefined && { parentTaskId: input.parentTaskId }),
   };
 
-  const parentTaskId =
-    input.parentTaskId === undefined ? current?.parentTaskId : input.parentTaskId;
   let projectId = current?.projectId ?? null;
-  if (parentTaskId === null && input.projectId !== undefined) projectId = input.projectId;
-  if (input.parentTaskId) projectId = collection.get(input.parentTaskId)?.projectId ?? null;
+  if (current?.parentTaskId === null && input.projectId !== undefined) projectId = input.projectId;
   const statuses = session.getCollection(taskStatusesCollectionDescriptor);
   const startsTask =
     input.statusId !== undefined &&
@@ -222,7 +238,6 @@ export function updateTaskOptimistically(
             ...(input.priority !== undefined && { priority: input.priority }),
             ...(input.ownerId !== undefined && { ownerId: input.ownerId }),
             ...(input.dueDate !== undefined && { dueDate: input.dueDate }),
-            ...(input.parentTaskId !== undefined && { parentTaskId: input.parentTaskId }),
             projectId,
             updatedAt: now,
           } satisfies TaskRow,
@@ -245,6 +260,34 @@ export function updateTaskOptimistically(
     })
     .then((ack) => updateTaskResultSchema.parse(ack.result).task);
 
+  return { mutationId, confirmed };
+}
+
+export function moveTasksOptimistically(
+  session: WorkspaceSyncSession,
+  input: MoveTaskInput,
+  options?: { readonly mutationId?: string; readonly now?: number },
+): { readonly mutationId: string; readonly confirmed: Promise<MoveTaskResult> } {
+  const now = options?.now ?? Date.now();
+  const mutationId = options?.mutationId ?? uuidv7(now);
+  const collection = session.getCollection(tasksCollectionDescriptor);
+  const optimistic: WorkspaceOptimisticOp[] =
+    "ids" in input
+      ? [...previewTaskMove(collection.list(), input, now)].map(([id, patch]) => ({
+          collection: TASKS_COLLECTION,
+          op: "patch",
+          id,
+          patch,
+        }))
+      : [];
+  const confirmed = session
+    .mutate({
+      mutationId,
+      type: MOVE_TASK_MUTATION,
+      payload: input,
+      optimistic,
+    })
+    .then((ack) => moveTaskResultSchema.parse(ack.result));
   return { mutationId, confirmed };
 }
 

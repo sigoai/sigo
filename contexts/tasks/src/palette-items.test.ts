@@ -18,6 +18,7 @@ function task(id: string, identifier: string, title: string, description = ""): 
     descriptionSource: "client",
     projectId: null,
     parentTaskId: null,
+    sortKey: null,
     createdBy: "acc-1",
     createdAt: 1,
     updatedAt: 1,

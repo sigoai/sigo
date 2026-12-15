@@ -1,4 +1,9 @@
 import type { SqliteExecutor } from "@sigo/sqlite-store";
+import {
+  LEGACY_TASK_MOVE_MESSAGE,
+  workspaceMutateInputSchema,
+  upgradeWorkspaceOutboxMutation,
+} from "@sigo/workspaces/contract";
 import { z } from "zod";
 
 import { replicaMutationSchema, type ReplicaMutation } from "./workspace-replica-contract.ts";
@@ -28,6 +33,36 @@ export const outboxMigration = {
   `,
 };
 
+export function upgradeTaskOutbox(tx: SqliteExecutor): void {
+  const pendingSchema = z.object({
+    position: z.number(),
+    mutation: z.string(),
+  });
+  const pending = tx.all(`
+    SELECT position, mutation FROM replica_outbox
+    WHERE finished_at IS NULL AND json_extract(mutation, '$.type') = 'tasks.update'
+  `);
+  for (const raw of pending) {
+    const row = pendingSchema.parse(raw);
+    const mutation = workspaceMutateInputSchema.parse(JSON.parse(row.mutation));
+    const upgraded = upgradeWorkspaceOutboxMutation(mutation);
+    if (upgraded === null) {
+      tx.run(
+        "UPDATE replica_outbox SET error_code = 'usage', result = ?, finished_at = ?, archived = 1 WHERE position = ?",
+        JSON.stringify(LEGACY_TASK_MOVE_MESSAGE),
+        Date.now(),
+        row.position,
+      );
+    } else if (upgraded !== mutation) {
+      tx.run(
+        "UPDATE replica_outbox SET mutation = ? WHERE position = ?",
+        JSON.stringify(upgraded),
+        row.position,
+      );
+    }
+  }
+}
+
 type MutationFailure = "usage" | "sign_in_required" | "failed" | "unconfirmed";
 const errorCode = z.enum(["usage", "sign_in_required", "failed", "unconfirmed"]);
 const json = z.string().transform((value): unknown => JSON.parse(value));
@@ -41,7 +76,7 @@ export interface OutboxEntry {
   readonly error_code: MutationFailure | null;
   readonly finished_at: number | null;
 }
-const entryRow: z.ZodType<OutboxEntry> = z.object({
+const entryRow = z.object({
   workspace_id: z.string(),
   mutation: json.pipe(replicaMutationSchema),
   queued_at: z.number().int(),
@@ -148,7 +183,7 @@ export function mutationOutcome(
     mutationId,
   );
   if (!raw) return;
-  const row = entryRow.parse(raw);
+  const row = entryRow.pick({ error_code: true, result: true, ack_seq: true }).parse(raw);
   if (row.error_code !== null) {
     return {
       status: "rejected",
@@ -175,13 +210,16 @@ export function mutationOverlay(
       workspaceId,
       seq,
     )
-    .map((row) => entryRow.parse(row));
+    .flatMap((row) => {
+      const parsed = entryRow.safeParse(row);
+      return parsed.success ? [parsed.data] : [];
+    });
 }
 
 export function pruneMutations(db: SqliteExecutor, scope: string): void {
   // Preserve recent outcomes long enough for all local IPC waiters, even after a fast receive delta.
   db.run(
-    `DELETE FROM replica_outbox AS item WHERE scope_id = ? AND finished_at < ?
+    `DELETE FROM replica_outbox AS item WHERE scope_id = ? AND finished_at < ? AND archived = 0
      AND (error_code IS NOT NULL OR ack_seq <= (
        SELECT seq FROM replica_sync WHERE scope_id = item.scope_id AND workspace_id = item.workspace_id
      ))`,

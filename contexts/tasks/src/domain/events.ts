@@ -31,6 +31,24 @@ export const taskEventKindSchema: z.ZodEnum<{
 ]);
 export type TaskEventKind = z.infer<typeof taskEventKindSchema>;
 
+const parentSnapshotSchema: z.ZodObject<{
+  number: z.ZodNumber;
+  identifier: z.ZodString;
+  title: z.ZodString;
+}> = z.object({
+  number: z.number().int().positive(),
+  identifier: z.string(),
+  title: z.string(),
+});
+export const taskParentEventPayloadSchema: z.ZodObject<{
+  previousParent: z.ZodNullable<typeof parentSnapshotSchema>;
+  nextParent: z.ZodNullable<typeof parentSnapshotSchema>;
+}> = z.object({
+  previousParent: parentSnapshotSchema.nullable(),
+  nextParent: parentSnapshotSchema.nullable(),
+});
+export type TaskParentEventPayload = z.infer<typeof taskParentEventPayloadSchema>;
+
 export const taskEventSchema: z.ZodObject<{
   id: z.ZodString;
   taskId: z.ZodString;
@@ -41,6 +59,7 @@ export const taskEventSchema: z.ZodObject<{
   toValue: z.ZodNullable<z.ZodString>;
   previousOwnerName: z.ZodOptional<z.ZodNullable<z.ZodString>>;
   nextOwnerName: z.ZodOptional<z.ZodNullable<z.ZodString>>;
+  payload: z.ZodOptional<typeof taskParentEventPayloadSchema>;
   note: z.ZodNullable<z.ZodString>;
   createdAt: z.ZodNumber;
 }> = z.object({
@@ -53,6 +72,7 @@ export const taskEventSchema: z.ZodObject<{
   toValue: z.string().nullable(),
   previousOwnerName: z.string().nullable().optional(),
   nextOwnerName: z.string().nullable().optional(),
+  payload: taskParentEventPayloadSchema.optional(),
   note: z.string().nullable(),
   createdAt: z.number().int(),
 });
@@ -109,8 +129,15 @@ export function formatTaskEventSummary(
     case "project_changed":
       if (event.toValue === null) return `${actor} removed from Project`;
       return event.note ? `${actor} moved to ${event.note}` : `${actor} moved to another Project`;
-    case "parent_task_changed":
+    case "parent_task_changed": {
+      const { previousParent, nextParent } = event.payload ?? {};
+      if (previousParent && nextParent) {
+        return `${actor} moved this sub-task from ${previousParent.identifier} to ${nextParent.identifier}`;
+      }
+      if (nextParent) return `${actor} made this a sub-task of ${nextParent.identifier}`;
+      if (previousParent) return `${actor} removed it from ${previousParent.identifier}`;
       return event.toValue === null ? `${actor} removed parent Task` : `${actor} set parent Task`;
+    }
     case "deleted":
       return `${actor} deleted this Task`;
     case "restored":

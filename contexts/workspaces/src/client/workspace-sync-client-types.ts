@@ -123,6 +123,7 @@ export interface WorkspaceSyncSession {
   reconnect(): void;
   waitForOutboxIdle(): Promise<void>;
   purgeLocalReplica(): Promise<void>;
+  listArchivedMutations?(): Promise<readonly WorkspaceMutationRejection[]>;
   onMutationRejected(listener: (rejection: WorkspaceMutationRejection) => void): () => void;
   subscribe(listener: () => void): () => void;
   close(): void;

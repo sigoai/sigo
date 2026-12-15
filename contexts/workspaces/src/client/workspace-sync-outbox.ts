@@ -186,6 +186,7 @@ const outboxMetadataSchema = z.object({
   type: z.string().min(1),
   payload: z.unknown(),
   optimistic: z.array(workspaceOptimisticOpSchema),
+  archivedRejection: workspaceMutationRejectionSchema.optional(),
 });
 
 export interface PersistedOutboxEntry {
@@ -203,6 +204,8 @@ export interface WorkspaceOutboxStore {
   enqueue(input: WorkspaceClientMutateInput): Promise<PersistedOutboxEntry>;
   list(): Promise<PersistedOutboxEntry[]>;
   remove(mutationId: string): Promise<void>;
+  archive(rejection: WorkspaceMutationRejection): Promise<void>;
+  listArchived(): Promise<WorkspaceMutationRejection[]>;
   recordRetry(mutationId: string, error: Error): Promise<number>;
   resetRetryDelays(): Promise<void>;
   clear(): Promise<void>;
@@ -229,7 +232,7 @@ export function createMemoryOutboxStorage(): WorkspaceSyncOutboxStorageAdapter {
 
 function toPersistedOutboxEntry(tx: OfflineTransaction): PersistedOutboxEntry | null {
   const parsed = outboxMetadataSchema.safeParse(tx.metadata);
-  if (!parsed.success) return null;
+  if (!parsed.success || parsed.data.archivedRejection) return null;
   return {
     mutationId: parsed.data.mutationId,
     type: parsed.data.type,
@@ -321,6 +324,25 @@ export function createWorkspaceOutboxStore(
       await manager.remove(mutationId);
     },
 
+    async archive(rejection) {
+      const existing = await manager.get(rejection.mutationId);
+      if (!existing) return;
+      await manager.update(rejection.mutationId, {
+        metadata: { ...existing.metadata, archivedRejection: rejection },
+      });
+    },
+
+    async listArchived() {
+      const archived: WorkspaceMutationRejection[] = [];
+      for (const tx of await manager.getAll()) {
+        const parsed = outboxMetadataSchema.safeParse(tx.metadata);
+        if (parsed.success && parsed.data.archivedRejection) {
+          archived.push(parsed.data.archivedRejection);
+        }
+      }
+      return archived;
+    },
+
     async recordRetry(mutationId: string, error: Error): Promise<number> {
       const existing = await manager.get(mutationId);
       if (!existing) return Date.now();
@@ -356,7 +378,7 @@ export function createWorkspaceOutboxStore(
     },
 
     async count(): Promise<number> {
-      return manager.count();
+      return (await this.list()).length;
     },
   };
 }

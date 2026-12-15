@@ -29,7 +29,9 @@ function rejection(
     return {
       status: "rejected",
       code: "usage",
-      ...(type.startsWith("projects.") && { message: error.message.slice(0, 512) }),
+      ...((type.startsWith("projects.") || type === "tasks.move") && {
+        message: error.message.slice(0, 512),
+      }),
     };
 }
 

@@ -21,6 +21,7 @@ function makeTask(overrides: Partial<TaskRow> = {}): TaskRow {
     descriptionSource: "client",
     projectId: null,
     parentTaskId: null,
+    sortKey: null,
     createdBy: "acc-1",
     createdAt: 1000,
     updatedAt: 1000,

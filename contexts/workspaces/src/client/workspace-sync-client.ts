@@ -359,6 +359,9 @@ export function openWorkspaceSyncSession(
     async purgeLocalReplica(): Promise<void> {
       await runtime.handleRevoked("local_purge");
     },
+    listArchivedMutations() {
+      return outboxStore.listArchived();
+    },
     onMutationRejected(listener) {
       runtime.rejectionListeners.add(listener);
       return () => {

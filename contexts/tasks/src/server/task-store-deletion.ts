@@ -34,6 +34,9 @@ export function handleDeleteTask(
   if (!parsed.success) {
     throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid delete task input.");
   }
+  if (parsed.data.subtree) {
+    throw new WorkspaceStoreError("INVALID_MUTATION", "Subtree deletion is not available.");
+  }
   const existing = readStoredTask(ctx.tx, parsed.data.id);
   if (!existing) {
     throw new WorkspaceStoreError("NOT_FOUND", "Task not found.");
@@ -45,7 +48,8 @@ export function handleDeleteTask(
   const deleterName = ctx.actorName ?? ctx.actorAccountId;
   ctx.tx.run(
     `UPDATE tasks
-     SET deleted_at = ?, deleted_by = ?, deleted_by_name = ?, updated_at = ?
+     SET deleted_at = ?, delete_root_id = id, position_operation_id = NULL,
+         deleted_by = ?, deleted_by_name = ?, updated_at = ?
      WHERE id = ?`,
     ctx.now,
     ctx.actorAccountId,
@@ -130,7 +134,8 @@ export function handleRestoreTask(
 
   ctx.tx.run(
     `UPDATE tasks
-     SET deleted_at = NULL, deleted_by = NULL, deleted_by_name = NULL, updated_at = ?
+     SET deleted_at = NULL, delete_root_id = NULL, deleted_by = NULL, deleted_by_name = NULL,
+         updated_at = ?
      WHERE id = ?`,
     ctx.now,
     existing.id,
@@ -152,6 +157,7 @@ export function handleRestoreTask(
   const restored: StoredTaskRow = {
     ...existing,
     deleted_at: null,
+    delete_root_id: null,
     deleted_by: null,
     deleted_by_name: null,
     updated_at: ctx.now,

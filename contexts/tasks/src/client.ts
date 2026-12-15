@@ -7,6 +7,7 @@ export {
 export {
   createTaskOptimistically,
   deleteTaskOptimistically,
+  moveTasksOptimistically,
   restoreTaskOptimistically,
   updateTaskOptimistically,
   type CreateTaskOptimisticallyHandle,

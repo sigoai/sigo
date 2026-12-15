@@ -1,5 +1,7 @@
 import type { SqliteExecutor } from "@sigo/sqlite-store";
 import {
+  CREATE_TASK_MUTATION,
+  MOVE_TASK_MUTATION,
   TASK_COMMENTS_COLLECTION,
   TASK_STATUSES_COLLECTION,
   TASKS_COLLECTION,
@@ -97,6 +99,17 @@ function replicaTask(workspace: Workspace, raw: unknown): TaskRow {
   };
 }
 
+function readTaskRows(tx: SqliteExecutor, scope: string, workspace: Workspace): TaskRow[] {
+  return tx
+    .all(
+      "SELECT data FROM replica_entities WHERE scope_id = ? AND workspace_id = ? AND collection = ?",
+      scope,
+      workspace.id,
+      TASKS_COLLECTION,
+    )
+    .map((raw) => replicaTask(workspace, raw));
+}
+
 export function readProjectedTasks(
   tx: SqliteExecutor,
   scope: string,
@@ -129,21 +142,33 @@ export function readProjectedTasks(
       input.taskId ?? input.number ?? null,
     );
     const base = raw && replicaTask(workspace, raw);
+    const accepted = overlay
+      .map((entry) => createTaskResultSchema.safeParse(entry.result))
+      .find((match) => match.success && match.data.task.number === input.number);
     const targetId =
-      base?.id ??
-      input.taskId ??
-      overlay.find((entry) => {
-        const match = createTaskResultSchema.safeParse(entry.result);
-        return match.success && match.data.task.number === input.number;
-      })?.mutation.payload.id;
+      base?.id ?? input.taskId ?? (accepted?.success ? accepted.data.task.id : undefined);
     if (!targetId) return;
-    const projectTask = (id: string, current: TaskRow | undefined) =>
-      optimisticTaskRows(
+    const needsTree = overlay.some(
+      ({ mutation }) =>
+        mutation.type === MOVE_TASK_MUTATION ||
+        (mutation.type === CREATE_TASK_MUTATION && Boolean(mutation.payload.parentTaskId)),
+    );
+    const tree = needsTree
+      ? new Map(
+          optimisticTaskRows(readTaskRows(tx, scope, workspace), statuses, overlay, accountId).map(
+            (task) => [task.id, task],
+          ),
+        )
+      : null;
+    const projectTask = (id: string, current: TaskRow | undefined) => {
+      if (tree) return tree.get(id);
+      return optimisticTaskRows(
         current ? [current] : [],
         statuses,
-        overlay.filter((entry) => entry.mutation.payload.id === id),
+        overlay.filter(({ mutation }) => "id" in mutation.payload && mutation.payload.id === id),
         accountId,
       )[0];
+    };
     const task = projectTask(targetId, base);
     if (!task || task.deletedAt !== null) return;
     const projectId = effectiveTaskProjectId(task, (id) => {
@@ -181,14 +206,7 @@ export function readProjectedTasks(
       cache,
     };
   }
-  const tasks = tx
-    .all(
-      "SELECT data FROM replica_entities WHERE scope_id = ? AND workspace_id = ? AND collection = ?",
-      scope,
-      workspace.id,
-      TASKS_COLLECTION,
-    )
-    .map((raw) => replicaTask(workspace, raw));
+  const tasks = readTaskRows(tx, scope, workspace);
   const projected = optimisticTaskRows(tasks, statuses, overlay, accountId);
   const byId = new Map(projected.map((task) => [task.id, task]));
   const effectiveRows: TaskRow[] = [];

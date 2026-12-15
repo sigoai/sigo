@@ -14,6 +14,7 @@ import {
   type TaskRow,
   type TaskStatusRow,
 } from "../contract.ts";
+import { taskInsertionKeys } from "./task-store-position.ts";
 import {
   assertActiveProject,
   assertValidOwner,
@@ -23,6 +24,7 @@ import {
   emitTaskDescendants,
   projectForTask,
   projectFromParent,
+  recordParentChange,
   recordTaskEvent,
 } from "./task-store-records.ts";
 import {
@@ -88,14 +90,20 @@ export function handleCreateTask(
       ? (input.projectId ?? null)
       : projectFromParent(ctx.tx, input.id, parentTaskId, input.projectId);
   if (parentTaskId === null) assertActiveProject(ctx.tx, projectId);
+  const [sortKey = null] = taskInsertionKeys(
+    ctx.tx,
+    parentTaskId,
+    new Set([input.id]),
+    input.beforeTaskId,
+  );
   const number = ctx.nextCounter(TASK_NUMBER_COUNTER);
 
   ctx.tx.run(
     `INSERT INTO tasks (
        id, number, title, status_id, priority, owner_id, due_date,
-       description_markdown, description_source, project_id, parent_task_id,
+       description_markdown, description_source, project_id, parent_task_id, sort_key,
        created_by, created_at, updated_at, deleted_at, deleted_by, deleted_by_name
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL)`,
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL)`,
     input.id,
     number,
     input.title,
@@ -107,6 +115,7 @@ export function handleCreateTask(
     descriptionSource,
     parentTaskId === null ? projectId : null,
     parentTaskId,
+    sortKey,
     ctx.actorAccountId,
     ctx.now,
     ctx.now,
@@ -123,6 +132,8 @@ export function handleCreateTask(
     createdAt: ctx.now,
   });
 
+  recordParentChange(ctx, input.id, null, parentTaskId);
+
   const task: TaskRow = {
     id: input.id,
     number,
@@ -136,6 +147,7 @@ export function handleCreateTask(
     descriptionSource,
     projectId,
     parentTaskId,
+    sortKey,
     createdBy: ctx.actorAccountId,
     createdAt: ctx.now,
     updatedAt: ctx.now,
@@ -168,8 +180,7 @@ export function handleUpdateTask(
     input.priority !== undefined ||
     input.ownerId !== undefined ||
     input.dueDate !== undefined ||
-    input.projectId !== undefined ||
-    input.parentTaskId !== undefined;
+    input.projectId !== undefined;
   if (!hasField) {
     throw new WorkspaceStoreError(
       "INVALID_MUTATION",
@@ -197,25 +208,20 @@ export function handleUpdateTask(
   if (input.ownerId !== undefined) {
     assertValidOwner(ctx, input.ownerId);
   }
-  if (input.parentTaskId !== undefined && input.parentTaskId === existing.id) {
-    throw new WorkspaceStoreError("INVALID_MUTATION", "A Task cannot be its own parent.");
-  }
-
   // Per-field LWW: only fields explicitly present in the patch overwrite existing columns.
   const nextTitle = input.title ?? existing.title;
   const nextStatusId = input.statusId ?? existing.status_id;
   const nextPriority = input.priority ?? existing.priority;
   const nextOwnerId = input.ownerId !== undefined ? input.ownerId : existing.owner_id;
   const nextDueDate = input.dueDate !== undefined ? input.dueDate : existing.due_date;
-  const nextParentTaskId =
-    input.parentTaskId !== undefined ? input.parentTaskId : existing.parent_task_id;
+  const parentTaskId = existing.parent_task_id;
   const previousProjectId = projectForTask(ctx.tx, existing);
   let nextProjectId = previousProjectId;
-  if (nextParentTaskId === null) {
+  if (parentTaskId === null) {
     assertActiveProject(ctx.tx, input.projectId);
     if (input.projectId !== undefined) nextProjectId = input.projectId;
-  } else if (input.parentTaskId !== undefined || input.projectId !== undefined) {
-    nextProjectId = projectFromParent(ctx.tx, existing.id, nextParentTaskId, input.projectId);
+  } else if (input.projectId !== undefined) {
+    throw new WorkspaceStoreError("INVALID_MUTATION", "A sub-task follows its parent's Project.");
   }
 
   const events: Array<{
@@ -283,15 +289,6 @@ export function handleUpdateTask(
         nextProjectId !== null ? (readActiveProject(ctx.tx, nextProjectId)?.name ?? null) : null,
     });
   }
-  if (nextParentTaskId !== existing.parent_task_id) {
-    events.push({
-      kind: "parent_task_changed",
-      fromValue: existing.parent_task_id,
-      toValue: nextParentTaskId,
-      note: null,
-    });
-  }
-
   if (events.length === 0) {
     return { task: toTaskRow(existing, ctx.workspaceKey, previousProjectId) };
   }
@@ -299,15 +296,14 @@ export function handleUpdateTask(
   ctx.tx.run(
     `UPDATE tasks
      SET title = ?, status_id = ?, priority = ?, owner_id = ?, due_date = ?,
-         project_id = ?, parent_task_id = ?, updated_at = ?
+         project_id = ?, updated_at = ?
      WHERE id = ?`,
     nextTitle,
     nextStatusId,
     nextPriority,
     nextOwnerId,
     nextDueDate,
-    nextParentTaskId === null ? nextProjectId : null,
-    nextParentTaskId,
+    parentTaskId === null ? nextProjectId : null,
     ctx.now,
     existing.id,
   );
@@ -342,8 +338,7 @@ export function handleUpdateTask(
     priority: nextPriority,
     owner_id: nextOwnerId,
     due_date: nextDueDate,
-    project_id: nextParentTaskId === null ? nextProjectId : null,
-    parent_task_id: nextParentTaskId,
+    project_id: parentTaskId === null ? nextProjectId : null,
     updated_at: ctx.now,
   };
   const task = toTaskRow(updated, ctx.workspaceKey, nextProjectId);

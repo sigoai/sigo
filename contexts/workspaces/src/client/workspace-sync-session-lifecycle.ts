@@ -1,5 +1,10 @@
 import { ORPCError } from "@orpc/client";
 
+import {
+  WORKSPACE_REPLICA_SCHEMA_VERSION,
+  upgradeWorkspaceOutboxMutation,
+  upgradeCachedWorkspaceRow,
+} from "../contract/replica-upgrade.ts";
 import { createWorkspaceHttpClient } from "./workspace-http-client.ts";
 import type { SyncRpcClient } from "./workspace-sync-client-types.ts";
 import type { SyncSessionRuntime } from "./workspace-sync-session-runtime.ts";
@@ -30,14 +35,18 @@ export async function hydrateFromStorage(runtime: SyncSessionRuntime): Promise<v
       if (cached && !runtime.closed && !runtime.revoked) {
         runtime.seq = cached.seq;
         const cachedNames = new Set(cached.snapshotCollections ?? Object.keys(cached.collections));
-        runtime.needsCollectionSnapshot = options.collections.some(
-          ({ name }) => !cachedNames.has(name),
-        );
+        const legacyReplica =
+          runtime.idbStore !== null && cached.replicaVersion !== WORKSPACE_REPLICA_SCHEMA_VERSION;
+        runtime.needsCollectionSnapshot =
+          legacyReplica || options.collections.some(({ name }) => !cachedNames.has(name));
         runtime.workspaceKey = cached.workspaceKey;
         if (cached.role !== undefined) runtime.role = cached.role;
         for (const [name, col] of runtime.collectionsByName) {
           const items = cached.collections[name];
-          if (items) col.replaceAllSynced(items);
+          if (items)
+            col.replaceAllSynced(
+              legacyReplica ? items.map((item) => upgradeCachedWorkspaceRow(name, item)) : items,
+            );
         }
       }
     } catch {
@@ -48,7 +57,22 @@ export async function hydrateFromStorage(runtime: SyncSessionRuntime): Promise<v
     try {
       const pendingEntries = await runtime.outboxStore.list();
       for (const entry of pendingEntries) {
-        runtime.applyOptimisticOps(entry.mutationId, entry.optimistic);
+        const upgraded = upgradeWorkspaceOutboxMutation(entry);
+        // An old parent patch has no provisional sort key. The upgraded write still replays.
+        if (upgraded && upgraded.type === entry.type) {
+          runtime.applyOptimisticOps(
+            entry.mutationId,
+            entry.optimistic.map((op) =>
+              op.op === "upsert"
+                ? {
+                    op: "upsert",
+                    collection: op.collection,
+                    item: upgradeCachedWorkspaceRow(op.collection, op.item),
+                  }
+                : op,
+            ),
+          );
+        }
       }
       runtime.setPendingCount(pendingEntries.length);
     } catch {

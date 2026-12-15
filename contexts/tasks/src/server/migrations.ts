@@ -1,6 +1,7 @@
 import type { NamespaceMigrationSet } from "@sigo/sqlite-store";
 
 import { TASKS_COLLECTION } from "../contract.ts";
+import { rebuildOrderedTasksSql } from "./task-tree-migration.ts";
 
 // Forward-only SQLite migrations for the Tasks content module inside `WorkspaceStore` (ADR-0059).
 
@@ -126,6 +127,11 @@ export const TASKS_DO_MIGRATIONS: NamespaceMigrationSet = {
         UPDATE tasks SET project_id = NULL WHERE parent_task_id IS NOT NULL AND project_id IS NOT NULL;
         CREATE INDEX task_parent_idx ON tasks (parent_task_id) WHERE parent_task_id IS NOT NULL;
       `,
+    },
+    {
+      version: 7,
+      name: "rebuild_ordered_tasks",
+      sql: rebuildOrderedTasksSql,
     },
   ],
 };

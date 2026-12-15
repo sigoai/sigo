@@ -2,9 +2,12 @@
 // testing offline outbox replay, retry deduplication, optimistic rollback, restart persistence,
 // streamed snapshot progress, multi-tab coordination, and removed-member IndexedDB purge.
 import "fake-indexeddb/auto";
+import { once } from "node:events";
+
 import {
   createTaskOptimistically,
   deleteTaskOptimistically,
+  moveTasksOptimistically,
   tasksCollectionDescriptor,
   taskStatusesCollectionDescriptor,
   updateTaskOptimistically,
@@ -12,6 +15,8 @@ import {
 import {
   createIndexedDbWorkspaceStorage,
   openWorkspaceSyncSession,
+  workspaceSyncDbName,
+  type WorkspaceSyncSession,
   type WorkspaceMutationRejection,
   type WorkspaceSyncConnectWebSocket,
   type WorkspaceSyncProgress,
@@ -381,6 +386,177 @@ describe("WorkspaceStore offline sync, persistence, and multi-tab (Seam 1)", () 
     } finally {
       sessionA.close();
       sessionB.close();
+    }
+  });
+
+  it("reverts the second offline move of a cycle and converges concurrent positions", async () => {
+    const service = await startService();
+    activeService = service;
+    const d1 = await service.d1();
+    const alice = await createTestAccount(d1, { name: "Alice", email: "alice@example.com" });
+    const bob = await createTestAccount(d1, { name: "Bob", email: "bob@example.com" });
+    const workspace = await createWorkspaceViaApi(service, alice.sessionToken, {
+      name: "Payments",
+      key: "PAY",
+    });
+    await joinMemberViaInviteLink(service, alice.sessionToken, bob.sessionToken, workspace.id);
+
+    const open = (token: string) => {
+      const net = createControllableMiniflareNetwork(service);
+      const session = openWorkspaceSyncSession({
+        workspaceId: workspace.id,
+        serviceOrigin: service.origin.origin,
+        getToken: () => token,
+        collections: [tasksCollectionDescriptor],
+        indexedDB: new IDBFactory(),
+        broadcastChannel: null,
+        connectWebSocket: net.connectWebSocket,
+        fetch: net.fetch,
+      });
+      return { net, session, tasks: session.getCollection(tasksCollectionDescriptor) };
+    };
+    const a = open(alice.sessionToken);
+    const b = open(bob.sessionToken);
+    try {
+      await Promise.all([a.session.ready, b.session.ready]);
+      for (const id of ["first", "second", "third"]) {
+        await createTaskOptimistically(a.session, { id, title: id }).confirmed;
+      }
+      await expect.poll(() => b.tasks.size).toBe(3);
+
+      a.net.setOnline(false);
+      b.net.setOnline(false);
+      const first = moveTasksOptimistically(a.session, { ids: ["first"], parentTaskId: "second" });
+      const second = moveTasksOptimistically(b.session, { ids: ["second"], parentTaskId: "first" });
+      const rejected = second.confirmed.catch((error: unknown) => error);
+      expect(a.tasks.get("first")?.parentTaskId).toBe("second");
+      expect(b.tasks.get("second")?.parentTaskId).toBe("first");
+      a.net.setOnline(true);
+      a.session.reconnect();
+      await first.confirmed;
+      b.net.setOnline(true);
+      b.session.reconnect();
+      expect(await rejected).toEqual(
+        expect.objectContaining({
+          message: "Task parent would create a cycle.",
+        }),
+      );
+      expect(b.tasks.get("second")).toMatchObject({ parentTaskId: null, sortKey: null });
+      expect(b.tasks.get("first")).toMatchObject({
+        parentTaskId: "second",
+        sortKey: expect.any(String),
+      });
+
+      const [left, right] = await Promise.all([
+        moveTasksOptimistically(a.session, { ids: ["first"], parentTaskId: "second" }).confirmed,
+        moveTasksOptimistically(b.session, { ids: ["first"], parentTaskId: "third" }).confirmed,
+      ]);
+      const position = (
+        task: { parentTaskId: string | null; sortKey: string | null } | undefined,
+      ) => ({
+        parentTaskId: task?.parentTaskId,
+        sortKey: task?.sortKey,
+      });
+      await expect
+        .poll(() => position(a.tasks.get("first")))
+        .toEqual(position(b.tasks.get("first")));
+      expect([position(left.tasks[0]), position(right.tasks[0])]).toContainEqual(
+        position(a.tasks.get("first")),
+      );
+    } finally {
+      a.session.close();
+      b.session.close();
+    }
+  });
+
+  it("refreshes an up-to-date legacy Task cache and converts only lossless queued edits", async () => {
+    const service = await startService();
+    activeService = service;
+    const alice = await createTestAccount(await service.d1(), {
+      name: "Alice",
+      email: "alice@example.com",
+    });
+    const workspace = await createWorkspaceViaApi(service, alice.sessionToken, {
+      name: "Payments",
+      key: "PAY",
+    });
+    const net = createControllableMiniflareNetwork(service);
+    const indexedDB = new IDBFactory();
+    const options = {
+      workspaceId: workspace.id,
+      serviceOrigin: service.origin.origin,
+      getToken: () => alice.sessionToken,
+      collections: [tasksCollectionDescriptor],
+      indexedDB,
+      broadcastChannel: null,
+      connectWebSocket: net.connectWebSocket,
+      fetch: net.fetch,
+    };
+    const initial = openWorkspaceSyncSession(options);
+    let restarted: WorkspaceSyncSession | undefined;
+    try {
+      await initial.ready;
+      await createTaskOptimistically(initial, { id: "parent", title: "Parent" }).confirmed;
+      for (const id of ["first", "second", "third"]) {
+        await createTaskOptimistically(initial, { id, title: id, parentTaskId: "parent" })
+          .confirmed;
+      }
+      await moveTasksOptimistically(initial, {
+        ids: ["second"],
+        parentTaskId: "parent",
+        beforeTaskId: "first",
+      }).confirmed;
+      const rows = initial.getCollection(tasksCollectionDescriptor).list();
+      const seq = initial.getSeq();
+      net.setOnline(false);
+      const unsafe = { id: "first", parentTaskId: null, title: "Keep this input" };
+      const queue = (mutationId: string, payload: unknown) =>
+        void initial.mutate({ mutationId, type: "tasks.update", payload }).catch(() => undefined);
+      queue("legacy-parent-only", { id: "third", parentTaskId: null });
+      queue("legacy-combined-edit", unsafe);
+      await expect.poll(() => initial.getPendingCount()).toBe(2);
+      initial.close();
+
+      const request = indexedDB.open(workspaceSyncDbName(options.serviceOrigin, workspace.id));
+      await once(request, "success");
+      const db = request.result;
+      const tx = db.transaction("meta", "readwrite");
+      const oldRows = rows.map(({ sortKey: _sortKey, ...row }) => row);
+      tx.objectStore("meta").put({
+        key: "state",
+        workspaceId: workspace.id,
+        workspaceKey: "PAY",
+        seq,
+        updatedAt: 1,
+      });
+      tx.objectStore("meta").put({ key: "snapshot", collections: { tasks: oldRows } });
+      await once(tx, "complete");
+      db.close();
+
+      const rejected: WorkspaceMutationRejection[] = [];
+      net.setOnline(true);
+      restarted = openWorkspaceSyncSession({
+        ...options,
+        onMutationRejected: (item) => rejected.push(item),
+      });
+      await restarted.ready;
+      await restarted.waitForOutboxIdle();
+      const tasks = restarted.getCollection(tasksCollectionDescriptor);
+      const firstKey = tasks.get("first")?.sortKey;
+      const secondKey = tasks.get("second")?.sortKey;
+      expect(
+        typeof firstKey === "string" && typeof secondKey === "string" && secondKey < firstKey,
+      ).toBe(true);
+      expect(tasks.get("third")).toMatchObject({ parentTaskId: null, sortKey: null });
+      expect(net.sentMutationCounts.get("legacy-parent-only")).toBe(1);
+      expect(net.sentMutationCounts.get("legacy-combined-edit")).toBeUndefined();
+      expect(rejected).toMatchObject([
+        { payload: unsafe, reason: expect.stringContaining("reapply") },
+      ]);
+      expect(await restarted.listArchivedMutations?.()).toMatchObject([{ payload: unsafe }]);
+    } finally {
+      restarted?.close();
+      initial.close();
     }
   });
 

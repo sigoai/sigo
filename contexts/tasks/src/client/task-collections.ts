@@ -55,6 +55,7 @@ function fastParseTaskRow(raw: unknown): TaskRow | undefined {
   const descriptionSource: unknown = Reflect.get(raw, "descriptionSource");
   const projectId: unknown = Reflect.get(raw, "projectId");
   const parentTaskId: unknown = Reflect.get(raw, "parentTaskId");
+  const sortKey: unknown = Reflect.get(raw, "sortKey");
   const createdBy: unknown = Reflect.get(raw, "createdBy");
   const createdAt: unknown = Reflect.get(raw, "createdAt");
   const updatedAt: unknown = Reflect.get(raw, "updatedAt");
@@ -76,6 +77,7 @@ function fastParseTaskRow(raw: unknown): TaskRow | undefined {
     !isValidDescriptionSource(descriptionSource) ||
     !isNullableString(projectId) ||
     !isNullableString(parentTaskId) ||
+    !isNullableString(sortKey) ||
     typeof createdBy !== "string" ||
     typeof createdAt !== "number" ||
     !Number.isInteger(createdAt) ||
@@ -100,6 +102,7 @@ function fastParseTaskRow(raw: unknown): TaskRow | undefined {
     descriptionSource,
     projectId,
     parentTaskId,
+    sortKey,
     createdBy,
     createdAt,
     updatedAt,

@@ -80,6 +80,7 @@ function makeTask(
     descriptionSource: "markdown",
     projectId: null,
     parentTaskId: null,
+    sortKey: null,
     createdBy: "acc-mei",
     createdAt: Date.UTC(2026, 11, 4, 10, 0, 0),
     updatedAt: NOW - 9 * 60_000,

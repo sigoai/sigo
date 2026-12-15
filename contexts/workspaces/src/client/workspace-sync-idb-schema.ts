@@ -20,6 +20,7 @@ export const storedMetaStateSchema: z.ZodObject<{
   workspaceId: z.ZodString;
   workspaceKey: z.ZodString;
   seq: z.ZodNumber;
+  replicaVersion: z.ZodOptional<z.ZodNumber>;
   role: z.ZodOptional<z.ZodNullable<typeof workspaceRoleSchema>>;
   updatedAt: z.ZodNumber;
 }> = z.object({
@@ -27,6 +28,7 @@ export const storedMetaStateSchema: z.ZodObject<{
   workspaceId: z.string(),
   workspaceKey: z.string(),
   seq: z.number().int().min(0),
+  replicaVersion: z.number().int().positive().optional(),
   role: workspaceRoleSchema.nullable().optional(),
   updatedAt: z.number().int(),
 });

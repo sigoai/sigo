@@ -157,9 +157,13 @@ describe("Task SQLite v3 upgrade", () => {
         kernel.ensureMigrated();
 
         expect(listAppliedMigrations(store, "tasks").map(({ version }) => version)).toEqual([
-          1, 2, 3, 4, 5, 6,
+          1, 2, 3, 4, 5, 6, 7,
         ]);
-        expect(store.all("SELECT * FROM tasks")).toEqual(originalTasks);
+        const migrated = store.all("SELECT * FROM tasks");
+        expect(migrated).toEqual(originalTasks.map((task) => expect.objectContaining(task)));
+        expect(migrated).toMatchObject([
+          { sort_key: null, delete_root_id: null, position_operation_id: null },
+        ]);
         const objects = listSchemaObjects(store).map(({ name }) => name);
         expect(objects).toEqual(
           expect.arrayContaining([
@@ -241,6 +245,7 @@ describe("createTasksWorkspaceModule", () => {
         descriptionSource: "client",
         projectId: null,
         parentTaskId: null,
+        sortKey: null,
         createdBy: "owner-1",
         deletedAt: null,
         deletedBy: null,

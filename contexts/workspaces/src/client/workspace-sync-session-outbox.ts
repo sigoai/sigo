@@ -1,3 +1,7 @@
+import {
+  LEGACY_TASK_MOVE_MESSAGE,
+  upgradeWorkspaceOutboxMutation,
+} from "../contract/replica-upgrade.ts";
 import type { WorkspaceMutateInput, WorkspaceMutateOutput } from "../sync-contract.ts";
 import {
   classifyWorkspaceMutationRejection,
@@ -62,13 +66,21 @@ export async function drainOutbox(runtime: SyncSessionRuntime): Promise<void> {
         break;
       }
 
-      const wireInput: WorkspaceMutateInput = {
+      const originalInput: WorkspaceMutateInput = {
         mutationId: nextEntry.mutationId,
         type: nextEntry.type,
         payload: nextEntry.payload,
       };
 
+      const wireInput = upgradeWorkspaceOutboxMutation(originalInput);
       try {
+        if (wireInput === null) {
+          throw new WorkspaceSyncMutationRejectedError({
+            ...originalInput,
+            code: "INVALID_MUTATION",
+            reason: LEGACY_TASK_MOVE_MESSAGE,
+          });
+        }
         const ack = await runtime.sendOverSocket(wireInput);
         const changes = ack.deduplicated && ack.seq <= runtime.seq ? [] : ack.changes;
         runtime.applyMutationAck(nextEntry.mutationId, changes);
@@ -106,7 +118,8 @@ export async function drainOutbox(runtime: SyncSessionRuntime): Promise<void> {
         });
         if (rejection) {
           runtime.clearOptimisticEverywhere(nextEntry.mutationId);
-          await runtime.outboxStore.remove(nextEntry.mutationId);
+          if (wireInput === null) await runtime.outboxStore.archive(rejection);
+          else await runtime.outboxStore.remove(nextEntry.mutationId);
           const remaining = await runtime.outboxStore.count();
           runtime.setPendingCount(remaining);
           runtime.tabCoordinator?.broadcast({

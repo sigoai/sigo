@@ -171,7 +171,6 @@ export function buildRevertPatch(
     ...(patch.ownerId !== undefined && { ownerId: task.ownerId }),
     ...(patch.dueDate !== undefined && { dueDate: task.dueDate }),
     ...(patch.projectId !== undefined && { projectId: task.projectId }),
-    ...(patch.parentTaskId !== undefined && { parentTaskId: task.parentTaskId }),
   };
 }
 
