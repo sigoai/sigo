@@ -5,6 +5,12 @@ import type { BrowserContext, Page } from "@playwright/test";
 import { issueLocalOwnerToken, readLocalCredential } from "../../contexts/access/src/server.ts";
 import { installScriptedCodingAgent } from "./fake-coding-agent.ts";
 import { runHostDaemon } from "./host-daemon-fixture.ts";
+import {
+  connectProtoLocalDaemon,
+  defaultProtoBackendRegistry,
+  encodeProtoOwnerCookie,
+  isProtoTestBackend,
+} from "./proto-backend/index.ts";
 import { seedTerminalKeyboardCalibration } from "./terminal-keyboard-fixture.ts";
 
 // Environment on the local workbench (ADR-0014): a real Host daemon started by `sigo start`, unlinked from any Account or Relay.
@@ -114,6 +120,17 @@ export async function localOwnerFetch(
   stateDirectory: string,
   origin: string,
 ): Promise<LocalOwnerFetch> {
+  if (isProtoTestBackend()) {
+    defaultProtoBackendRegistry.registerLocalOrigin(origin, stateDirectory);
+    const cookie = encodeProtoOwnerCookie(stateDirectory);
+    const post = (path: string, body: unknown = {}, signal?: AbortSignal) =>
+      defaultProtoBackendRegistry.dispatchLocalOwner(
+        { stateDirectory, origin, ...(signal && { signal }) },
+        path,
+        body,
+      );
+    return Object.assign(post, { cookie });
+  }
   const credential = readLocalCredential(stateDirectory);
   if (!credential) throw new Error(`没有本机凭据：${stateDirectory}`);
   const redeemed = await fetch(new URL("/api/local/session", origin), {
@@ -136,6 +153,20 @@ export async function localOwnerFetch(
 
 /** Local Environment ID embedded in the local page SPA shell (`<meta name="sigo-local-environment">`). */
 export async function readLocalEnvironmentId(origin: string) {
+  if (isProtoTestBackend()) {
+    const stateDirectory = defaultProtoBackendRegistry.resolveStateDirectoryForOrigin(origin);
+    if (stateDirectory) {
+      const client = await connectProtoLocalDaemon(stateDirectory);
+      try {
+        const hello = await client.hello();
+        const id = hello.daemon?.environmentId;
+        if (!id) throw new Error("Proto daemon HelloResponse omitted daemon.environmentId.");
+        return id;
+      } finally {
+        client.close();
+      }
+    }
+  }
   const html = await (await fetch(new URL("/", origin))).text();
   const id = /<meta name="sigo-local-environment" content="([^"]+)"/.exec(html)?.[1];
   if (!id) throw new Error("本机页面没有标记环境 id。");
@@ -163,6 +194,9 @@ export async function startLocalEnvironment(
   const hostDaemon = runHostDaemon(env, undefined, false, options.daemonExecutable);
   try {
     const origin = await hostDaemon.origin;
+    if (isProtoTestBackend()) {
+      defaultProtoBackendRegistry.registerLocalOrigin(origin, stateDirectory);
+    }
     const environmentId = await readLocalEnvironmentId(origin);
     if (options.scriptedCodingAgent) {
       // Discovery runs before any Bot exists, so a new Bot picks the scripted Codex.

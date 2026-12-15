@@ -25,7 +25,11 @@ import {
 import { captureScreen, cleanUp, coreRpc, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
 import { compiledSigo, runHostDaemon, runSigoCapture } from "./host-daemon-fixture.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
-import { activeWorkerPids, stageWorkerRelease } from "./worker-upgrade-fixture.ts";
+import {
+  activeWorkerPids,
+  stagedReleaseBinary,
+  stageWorkerRelease,
+} from "./worker-upgrade-fixture.ts";
 
 // SIGO-284: Host daemon local binary WebSocket data channel (ADR-0028). `sigo start` launches a real Host daemon,
 // and Node opens `/api/terminal/records` as Local owner to assert wire records and external PTY results:
@@ -580,20 +584,20 @@ test("compiled full-restart upgrade resumes a live terminal and rolls back broke
       expect(newDaemonPid).not.toBe(beforeDaemonPid);
     } else {
       // Verify a broken candidate fails fast without replacing the serving daemon, then cut over cleanly to the healthy candidate.
-      stageWorkerRelease(root, "broken", false);
+      stageWorkerRelease(root, "broken", false, env);
       const broken = runSigoCapture(
         env,
         ["--internal-rehearse-migrations", join(root, "state")],
         "",
-        realpathSync(join(root, ".sigo", "runtime", "current", "sigo")),
+        stagedReleaseBinary(root, env),
       );
       expect(broken.code).toBe(23);
       expect(runSigoCapture(env, ["status", "--json"]).stdout).toContain(
         `"pid":${beforeDaemonPid}`,
       );
 
-      stageWorkerRelease(root, "candidate");
-      const candidateBinary = realpathSync(join(root, ".sigo", "runtime", "current", "sigo"));
+      stageWorkerRelease(root, "candidate", true, env);
+      const candidateBinary = stagedReleaseBinary(root, env);
       await hostDaemon.stop();
       await disconnect;
       restartedDaemon = runHostDaemon({ ...env, SIGO_PORT: port }, 15_000, false, candidateBinary);
