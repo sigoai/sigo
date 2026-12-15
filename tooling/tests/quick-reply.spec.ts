@@ -164,6 +164,9 @@ test("快速回复逐字节送达当前请求；过期请求不送达并说明�
       { kind: "text", text: "a".repeat(1001) },
       { kind: "data", data: Buffer.from("1").toString("base64") },
       { kind: "key", key: "1", extra: true },
+      { kind: "keys", keys: [] },
+      { kind: "keys", keys: ["1", "ctrl+c"] },
+      { kind: "keys", keys: Array.from({ length: 49 }, () => "1") },
     ]) {
       expect((await reply(first, input)).status, JSON.stringify(input)).toBe(400);
     }
@@ -179,6 +182,8 @@ test("快速回复逐字节送达当前请求；过期请求不送达并说明�
         { kind: "text", text: "先等我在 Android 上测完" },
         Buffer.from("先等我在 Android 上测完\r").toString("hex"),
       ],
+      // Several questions are answered in one request: a pick, Tab past a multiple choice, then submit (decision 0141).
+      [{ kind: "keys", keys: ["1", "tab", "enter"] }, "31090d"],
     ];
     let expected = "";
     for (const [input, bytes] of sends) {

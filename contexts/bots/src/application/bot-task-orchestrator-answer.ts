@@ -13,7 +13,7 @@ import type { CardOperations } from "./bot-task-orchestrator-cards.ts";
 import type { OrchestratorState, TaskOperations } from "./bot-task-orchestrator-tasks.ts";
 import type { BotTaskOrchestratorDeps } from "./bot-task-orchestrator-types.ts";
 import {
-  answerToTerminalText,
+  answerToRun,
   defaultDecisionTitle,
   toDecisionCardView,
 } from "./bot-task-orchestrator-view.ts";
@@ -23,7 +23,10 @@ export interface AnswerOperations {
     input: AnswerDecisionCardRequest,
     actorLabel: string,
   ): Promise<AnswerDecisionCardResponse>;
-  replyToDecisionCard(input: ReplyDecisionCardRequest): Promise<ReplyDecisionCardResponse>;
+  replyToDecisionCard(
+    input: ReplyDecisionCardRequest,
+    actorLabel?: string,
+  ): Promise<ReplyDecisionCardResponse>;
 }
 
 export function createAnswerOperations(
@@ -266,11 +269,14 @@ export function createAnswerOperations(
           .startRunForTask(task.id)
           .catch(() => undefined);
       } else if (terminal) {
-        const text = answerToTerminalText(card, input.answer);
-        if (text !== null) {
-          await deps.runPort
-            .sendRunInput({ terminal, text, pressEnter: true })
-            .catch(() => undefined);
+        const reply = answerToRun(card, input.answer);
+        if (reply !== null) {
+          const { keys, text } = reply;
+          await (
+            keys
+              ? deps.runPort.sendRunKeys({ terminal, keys, ...(text && { text }) })
+              : deps.runPort.sendRunInput({ terminal, text: text ?? "", pressEnter: true })
+          ).catch(() => undefined);
           if ("runId" in card.payload && card.payload.runId) {
             deps.taskStore.updateRun(card.payload.runId, { status: "running" });
           }
@@ -292,6 +298,7 @@ export function createAnswerOperations(
 
   async function replyToDecisionCard(
     input: ReplyDecisionCardRequest,
+    actorLabel = "This computer",
   ): Promise<ReplyDecisionCardResponse> {
     const existing = deps.decisionStore.get(input.cardId);
     if (!existing || existing.scopeId !== input.botId) {
@@ -340,6 +347,20 @@ export function createAnswerOperations(
       cardView.kind === "delivery"
         ? cardView.payload.terminalRef
         : undefined) ?? task?.activeTerminal;
+
+    // A reply to an open question answers it, typed where the agent takes a reply (decision 0141).
+    if (cardView.kind === "question" && existing.status === "pending") {
+      const answered = await answerDecisionCard(
+        {
+          botId: input.botId,
+          cardId: cardView.id,
+          expectedVersion: existing.version,
+          answer: { kind: "text", text: input.text },
+        },
+        actorLabel,
+      );
+      if (answered.ok) return { bot: answered.bot, userItem: item, routedToTerminal: !!terminal };
+    }
 
     let routedToTerminal = false;
     if (terminal && deps.runPort) {

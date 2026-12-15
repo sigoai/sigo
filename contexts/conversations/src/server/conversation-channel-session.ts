@@ -1,10 +1,8 @@
-import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { sameTerminalReference, type TerminalReference } from "@sigo/terminals/contract";
 
 import {
-  ANTIGRAVITY_APP,
   CLAUDE_CODE_APP,
   CODEX_APP,
   CONVERSATIONS_MAX_SUBSCRIPTIONS,
@@ -16,32 +14,21 @@ import {
   type ConversationResume,
   type ConversationsEndReason,
   type ConversationsResponse,
-  type ConversationUnavailableReason,
 } from "../contract.ts";
-import { connectBridge } from "./bridge-feed.ts";
-import { bridgeAgentFor } from "./bridge-protocol.ts";
 import { listClaudeCommands } from "./claude-commands.ts";
-import {
-  claudeControls,
-  startClaudeFeed,
-  type AgentControls,
-  type ConversationFeed,
-} from "./claude-feed.ts";
-import { resolveClaudeConversation } from "./claude-session.ts";
+import { claudeControls, type AgentControls, type ConversationFeed } from "./claude-feed.ts";
 import { claudeSuggestion } from "./claude-suggestion.ts";
-import { codexControls, startCodexFeed } from "./codex-feed.ts";
-import { codexReportPath, resolveCodexConversation } from "./codex-session.ts";
+import { codexControls } from "./codex-feed.ts";
 import { answerQuestion, type AskedQuestion } from "./conversation-channel-answer.ts";
 import { startConversationFeed } from "./conversation-channel-opening.ts";
 import {
   NOT_STARTED_REASONS,
   startToken,
-  type ConversationTerminalFacts,
-  type Opening,
   type FeedCallbacks,
   type ConversationChannelSessionOptions,
   type ConversationChannelSession,
 } from "./conversation-channel-session-types.ts";
+import { conversationSource } from "./conversation-source.ts";
 import { ChatImageUploads } from "./image-uploads.ts";
 export type {
   ConversationTerminalFacts,
@@ -125,7 +112,7 @@ export function createConversationChannelSession(
       if (facts.app === undefined)
         return send({ id, op: "unavailable", reason: "not_agent_terminal" });
       if (facts.remoteMachine) return send({ id, op: "unavailable", reason: "remote_machine" });
-      const source = conversationSource(facts);
+      const source = conversationSource(facts, options);
       if ("reason" in source) return send({ id, op: "unavailable", reason: source.reason });
       const resolved = await source.open();
       if (lifetime.signal.aborted || !opening.has(id)) return;
@@ -186,61 +173,6 @@ export function createConversationChannelSession(
       );
       if (!paused) return;
     }
-  }
-
-  /** How to find and follow the conversation of the agent in a terminal, or why Chat cannot. */
-  function conversationSource(
-    facts: ConversationTerminalFacts,
-  ):
-    | { readonly reason: ConversationUnavailableReason }
-    | { readonly open: () => Promise<Opening> } {
-    const { pid } = facts;
-    if (facts.app === CLAUDE_CODE_APP) {
-      if (pid === undefined) return { reason: "no_foreground_process" };
-      return {
-        open: async () => {
-          const resolved = await resolveClaudeConversation({ claudeHome, pid });
-          if (!resolved.ok) return resolved;
-          return {
-            ok: true,
-            start: (callbacks) => startClaudeFeed({ claudeHome, ...resolved, ...callbacks }),
-          };
-        },
-      };
-    }
-    if (facts.app === CODEX_APP) {
-      const reportPath =
-        options.codexReports && facts.codexChat
-          ? codexReportPath(options.codexReports, facts.codexChat)
-          : undefined;
-      if (!reportPath) return { reason: "not_launched_by_sigo" };
-      return {
-        open: async () => {
-          const resolved = await resolveCodexConversation(reportPath);
-          if (!resolved.ok) return resolved;
-          return {
-            ok: true,
-            start: (callbacks) => startCodexFeed({ reportPath, ...resolved, ...callbacks }),
-          };
-        },
-      };
-    }
-    if (bridgeAgentFor(facts.app)) {
-      if (!options.bridges || pid === undefined) return { reason: "not_launched_by_sigo" };
-      // The bridge listens once it knows whether there is a conversation; until then (or if it stops answering) there
-      // is none to show yet, and the terminal is checked again.
-      const socketPath = join(options.bridges, `${pid}.sock`);
-      return {
-        open: async () =>
-          (await connectBridge(socketPath).catch(() => undefined)) ?? {
-            ok: false,
-            reason: "no_session_for_pid",
-          },
-      };
-    }
-    // The agent's own TUI, started without the bridge: nothing names its conversation.
-    if (facts.app === ANTIGRAVITY_APP) return { reason: "not_launched_by_sigo" };
-    return { reason: "unsupported_agent" };
   }
 
   function startConversation(

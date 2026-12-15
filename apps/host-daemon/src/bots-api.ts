@@ -214,11 +214,12 @@ async function handleReplyDecision(
   response: ApiResponse,
   options: BotRuntimeApiOptions,
   body: unknown,
+  actorLabel: string,
 ): Promise<void> {
   const parsed = replyDecisionCardRequestSchema.safeParse(body);
   if (!parsed.success) return reject(response, 400, "invalid_request");
   try {
-    const result = await options.bots.replyToDecisionCard(parsed.data);
+    const result = await options.bots.replyToDecisionCard(parsed.data, actorLabel);
     return send(response, 200, result);
   } catch (error) {
     return handleBotError(response, options, error);
@@ -320,8 +321,8 @@ export const BOT_ROUTES: Readonly<Record<string, BotScopeRoute>> = {
   [BOT_API_PATHS.answerDecision]: createBotScopeRoute((_req, res, options, body, access) =>
     handleAnswerDecision(res, options, body, access.actorLabel),
   ),
-  [BOT_API_PATHS.replyDecision]: createBotScopeRoute((_req, res, options, body) =>
-    handleReplyDecision(res, options, body),
+  [BOT_API_PATHS.replyDecision]: createBotScopeRoute((_req, res, options, body, access) =>
+    handleReplyDecision(res, options, body, access.actorLabel),
   ),
   [BOT_API_PATHS.correctDelegated]: createBotScopeRoute((_req, res, options, body) =>
     handleCorrectDelegated(res, options, body),

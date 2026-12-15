@@ -33,38 +33,68 @@ const continuesSchema: z.ZodOptional<z.ZodLiteral<true>> = z.literal(true).optio
 
 /** Keys an answer presses at most, one after another (decision 0131). */
 export const ANSWER_MAX_KEYS = 4;
+/** Questions one ask carries at most, and keys a whole answer to them presses at most (decision 0141). */
+export const ASK_MAX_QUESTIONS = 8;
+export const ANSWER_SEQUENCE_MAX_KEYS = 48;
+
+const namedKeysSchema: z.ZodOptional<z.ZodArray<z.ZodString>> = z
+  .array(z.string().min(1).max(32))
+  .min(1)
+  .max(ANSWER_MAX_KEYS)
+  .optional();
+
+const askOptionSchema: z.ZodObject<{
+  label: z.ZodString;
+  description: z.ZodOptional<z.ZodString>;
+  keys: typeof namedKeysSchema;
+}> = z.object({
+  label: z.string().max(512),
+  description: z.string().max(4096).optional(),
+  keys: namedKeysSchema,
+});
+
+/** One of several questions, as its agent asks it; `multiple`: it takes several answers. */
+const askQuestionSchema: z.ZodObject<{
+  header: z.ZodOptional<z.ZodString>;
+  question: z.ZodString;
+  options: z.ZodArray<typeof askOptionSchema>;
+  multiple: z.ZodOptional<z.ZodLiteral<true>>;
+}> = z.object({
+  header: z.string().max(256).optional(),
+  question: z.string().max(4096),
+  options: z.array(askOptionSchema).max(16),
+  multiple: z.literal(true).optional(),
+});
 
 /**
  * A question the agent asks with its question tool: its short header, the question, and each option's label and
- * description. `several`: it asks more than one question or takes several answers, which only its terminal can follow.
- * An option's `keys` are what its agent's adapter says answers it, pressed in order; without them it is its number.
- * They are named keys (`1`, `shift+left`), checked against the allowlist only when sent, so a newer adapter's key does
- * not make an older client refuse the entry.
+ * description. `several`: it asks more than one question or takes several answers, which a client that does not read
+ * `questions` leaves to the terminal. An option's `keys` are what its agent's adapter says answers it, pressed in order;
+ * without them it is its number. They are named keys (`1`, `shift+left`), checked against the allowlist only when sent,
+ * so a newer adapter's key does not make an older client refuse the entry.
+ *
+ * Several questions (decision 0141): `questions` holds every one, the first included, when the adapter knows the keys
+ * that answer them all. Their answer is `start`, then each question's picks by number (a multiple choice's followed by
+ * `next`), then `submit`. Without `questions`, a `several` ask stays in the terminal.
  */
 const askSchema: z.ZodObject<{
   header: z.ZodOptional<z.ZodString>;
   question: z.ZodString;
-  options: z.ZodArray<
-    z.ZodObject<{
-      label: z.ZodString;
-      description: z.ZodOptional<z.ZodString>;
-      keys: z.ZodOptional<z.ZodArray<z.ZodString>>;
-    }>
-  >;
+  options: z.ZodArray<typeof askOptionSchema>;
   several: z.ZodOptional<z.ZodLiteral<true>>;
+  questions: z.ZodOptional<z.ZodArray<typeof askQuestionSchema>>;
+  start: typeof namedKeysSchema;
+  next: typeof namedKeysSchema;
+  submit: typeof namedKeysSchema;
 }> = z.object({
   header: z.string().max(256).optional(),
   question: z.string().max(4096),
-  options: z
-    .array(
-      z.object({
-        label: z.string().max(512),
-        description: z.string().max(4096).optional(),
-        keys: z.array(z.string().min(1).max(32)).min(1).max(ANSWER_MAX_KEYS).optional(),
-      }),
-    )
-    .max(16),
+  options: z.array(askOptionSchema).max(16),
   several: z.literal(true).optional(),
+  questions: z.array(askQuestionSchema).min(1).max(ASK_MAX_QUESTIONS).optional(),
+  start: namedKeysSchema,
+  next: namedKeysSchema,
+  submit: namedKeysSchema,
 });
 
 /**
@@ -283,6 +313,26 @@ const noticeEntrySchema: z.ZodObject<{
   at: atSchema,
 });
 
+/** Files a permission request's change lists at most; adapters cut the rest. */
+export const PERMISSION_MAX_FILES = 50;
+
+/**
+ * One file a change asks to touch, as the agent's request words it: no line numbers, which a patch the agent has not
+ * applied yet does not know. `lines` start with `+`, `-` or a space, or are a `@@` context header; `moveTo` names where
+ * an update moves it.
+ */
+const permissionFileSchema: z.ZodObject<{
+  path: z.ZodString;
+  change: z.ZodEnum<{ add: "add"; update: "update"; delete: "delete" }>;
+  moveTo: z.ZodOptional<z.ZodString>;
+  lines: z.ZodArray<z.ZodString>;
+}> = z.object({
+  path: z.string().min(1).max(4096),
+  change: z.enum(["add", "update", "delete"]),
+  moveTo: z.string().min(1).max(4096).optional(),
+  lines: z.array(z.string()),
+});
+
 /** Keys a Chat bridge reads to answer a permission request, one per option in the protocol's order (Quick reply keys). */
 export const PERMISSION_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"] as const;
 
@@ -308,6 +358,7 @@ const permissionEntrySchema: z.ZodObject<{
   hunks: z.ZodOptional<z.ZodArray<typeof toolHunkSchema>>;
   added: z.ZodOptional<z.ZodNumber>;
   removed: z.ZodOptional<z.ZodNumber>;
+  files: z.ZodOptional<z.ZodArray<typeof permissionFileSchema>>;
   at: z.ZodOptional<z.ZodString>;
 }> = z.object({
   id: idSchema,
@@ -326,6 +377,8 @@ const permissionEntrySchema: z.ZodObject<{
   hunks: z.array(toolHunkSchema).optional(),
   added: z.number().int().min(0).optional(),
   removed: z.number().int().min(0).optional(),
+  /** The files a change it asks to make touches, when the conversation has no call to draw (a hook names none). */
+  files: z.array(permissionFileSchema).max(PERMISSION_MAX_FILES).optional(),
   at: atSchema,
 });
 

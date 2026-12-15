@@ -1,4 +1,4 @@
-import type { ChatTool } from "@sigo/conversations/headless";
+import { useQuestionSteps, type ChatTool } from "@sigo/conversations/headless";
 import { CircleCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type * as React from "react";
@@ -16,6 +16,14 @@ interface RequestOption {
   description?: string | undefined;
   /** `Other reply…`: opens the terminal, where the agent takes typed text, instead of sending `key`. */
   opensTerminal?: boolean | undefined;
+}
+
+/** One of several questions asked together (decision 0141); `multiple`: it takes several answers. */
+interface RequestQuestion {
+  header?: string | undefined;
+  question: string;
+  options: readonly RequestOption[];
+  multiple?: boolean | undefined;
 }
 
 /** Keys row in key mode: `key` passed to `onKey`, `glyph` rendered on cap, `label` for screen readers. */
@@ -52,6 +60,13 @@ interface RequestCardProps extends Omit<React.ComponentProps<"section">, "childr
   options?: readonly RequestOption[] | undefined;
   /** The tool a permission request asks about, drawn as its Chat row opened to the change (decision 0106). */
   tool?: ChatTool | undefined;
+  /**
+   * Several questions asked together (decision 0141): asked one after another on the card, and answered all at once
+   * through `onAnswer` after the last, so nothing reaches the terminal while the user is still choosing.
+   */
+  questions?: readonly RequestQuestion[] | undefined;
+  /** Invoked with each question's picked option keys, in question order, once the last question is answered. */
+  onAnswer?: ((picks: readonly (readonly string[])[]) => void) | undefined;
   /** Answered somewhere else: says who answered and what, and offers nothing to press (decision 0092). */
   settled?: RequestSettled | undefined;
   /** Invoked when a key or option is pressed: receives the key name to send to the terminal (`1`, `enter`, `esc`, or option `key`). */
@@ -80,6 +95,8 @@ function RequestCard({
   tail,
   options,
   tool,
+  questions,
+  onAnswer,
   settled,
   onKey,
   onTerminal,
@@ -98,6 +115,19 @@ function RequestCard({
     );
   }
   const waited = waitedLabel(waitedSince, now);
+  if (questions && questions.length > 0 && onAnswer)
+    return (
+      <QuestionSteps
+        // A new ask starts over at its first question.
+        key={JSON.stringify(questions.map((item) => item.question))}
+        {...props}
+        className={className}
+        questions={questions}
+        waited={waited}
+        onAnswer={onAnswer}
+        onTerminal={onTerminal}
+      />
+    );
   return (
     <section
       {...props}
@@ -106,15 +136,7 @@ function RequestCard({
       data-request-mode={inTerminal ? "terminal" : options ? "options" : "keys"}
       className={cn("flex flex-col gap-2 font-sans text-fg", className)}
     >
-      <div className="flex items-center gap-2 px-1 text-label">
-        <svg viewBox="0 0 16 16" aria-hidden="true" className="size-3.25 flex-none text-fg-muted">
-          <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeWidth="1.6" />
-          <circle cx="8" cy="8" r="2.4" fill="currentColor" />
-        </svg>
-        <span className="font-medium text-fg-muted">
-          {[header, "Waiting for reply", waited].filter(Boolean).join(" · ")}
-        </span>
-      </div>
+      <WaitingLine parts={[header, "Waiting for reply", waited]} />
       <p className="m-0 px-1 text-body-lg leading-5.5 font-medium">{question}</p>
       {tool && <ChatToolRow tool={tool} />}
       {inTerminal ? (
@@ -160,6 +182,89 @@ function RequestCard({
   );
 }
 
+/** The card's first line: the waiting mark, then what is known of the request, ` · ` apart. */
+function WaitingLine({ parts }: { parts: readonly (string | null | undefined)[] }) {
+  return (
+    <div className="flex items-center gap-2 px-1 text-label">
+      <svg viewBox="0 0 16 16" aria-hidden="true" className="size-3.25 flex-none text-fg-muted">
+        <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeWidth="1.6" />
+        <circle cx="8" cy="8" r="2.4" fill="currentColor" />
+      </svg>
+      <span className="font-medium text-fg-muted">{parts.filter(Boolean).join(" · ")}</span>
+    </div>
+  );
+}
+
+/**
+ * Several questions one after another (decision 0141). A single choice moves on as soon as it is picked; a multiple
+ * choice toggles its rows and moves on with `Next`. `Back` returns to the question before, its pick kept. The last
+ * answer sends every pick at once; `Other reply…` opens the terminal, where the agent still waits on the first.
+ */
+function QuestionSteps({
+  questions,
+  waited,
+  onAnswer,
+  onTerminal,
+  className,
+  ...props
+}: Omit<React.ComponentProps<"section">, "children"> & {
+  questions: readonly RequestQuestion[];
+  waited: string | null;
+  onAnswer: (picks: readonly (readonly string[])[]) => void;
+  onTerminal: () => void;
+}) {
+  const { step, last, chosen, multiple, choose, advance, back } = useQuestionSteps(
+    questions,
+    onAnswer,
+  );
+  const current = questions[step];
+  if (!current) return null;
+  return (
+    <section
+      {...props}
+      aria-label="Waiting for reply"
+      data-slot="request-card"
+      data-request-mode="questions"
+      className={cn("flex flex-col gap-2 font-sans text-fg", className)}
+    >
+      <WaitingLine
+        parts={[current.header, `${step + 1} of ${questions.length}`, "Waiting for reply", waited]}
+      />
+      <p className="m-0 px-1 text-body-lg leading-5.5 font-medium">{current.question}</p>
+      <RequestOptions
+        key={step}
+        options={current.options}
+        checked={multiple ? chosen : undefined}
+        onKey={choose}
+        onTerminal={onTerminal}
+      />
+      {(step > 0 || multiple) && (
+        <div className="flex items-center px-1">
+          {step > 0 && (
+            <button type="button" onClick={back} className={OPEN_TERMINAL}>
+              Back
+            </button>
+          )}
+          <span className="flex-1" />
+          {multiple && (
+            <button
+              type="button"
+              disabled={chosen.length === 0}
+              onClick={advance}
+              className={cn(
+                OPEN_TERMINAL,
+                "-mr-1 ml-0 disabled:cursor-default disabled:text-fg-subtle disabled:hover:bg-transparent",
+              )}
+            >
+              {last ? "Send" : "Next"}
+            </button>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
 /**
  * The options as rows (decision 0117). The focused one is marked with fill-hover and `›`; it starts on the first, and
  * takes the keyboard when the request arrives while the keyboard is already in this thread, so a pane in the
@@ -167,10 +272,13 @@ function RequestCard({
  */
 function RequestOptions({
   options,
+  checked,
   onKey,
   onTerminal,
 }: {
   options: readonly RequestOption[];
+  /** A multiple choice's picked keys: its rows are checkboxes, and picking one toggles it. */
+  checked?: readonly string[] | undefined;
   onKey: (key: string) => void;
   onTerminal: () => void;
 }) {
@@ -211,6 +319,11 @@ function RequestOptions({
         <button
           key={option.key}
           type="button"
+          {...(checked &&
+            !option.opensTerminal && {
+              role: "checkbox",
+              "aria-checked": checked.includes(option.key),
+            })}
           tabIndex={index === focused ? 0 : -1}
           onFocus={() => setFocused(index)}
           onClick={() => pick(option)}
@@ -230,7 +343,15 @@ function RequestOptions({
           >
             {index === focused ? "›" : ""}
           </span>
-          <span className={cn(KEYCAP, option.description && "mt-px")}>{option.key}</span>{" "}
+          <span
+            className={cn(
+              KEYCAP,
+              option.description && "mt-px",
+              checked?.includes(option.key) && "bg-accent text-fg-on-accent",
+            )}
+          >
+            {option.key}
+          </span>{" "}
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="truncate">{option.text}</span>
             {option.description && (
@@ -301,4 +422,4 @@ function SettledCard({
 }
 
 export { RequestCard };
-export type { RequestCardProps, RequestOption, RequestSettled };
+export type { RequestCardProps, RequestOption, RequestQuestion, RequestSettled };

@@ -1,19 +1,20 @@
 import type { ConversationAnswerFailure, ConversationEntry } from "@sigo/conversations/contract";
 import {
   CHAT_ANSWER_FAILURE_COPY,
+  chatAnswerKeys,
   chatAsked,
   chatPrompt,
   chatPromptKeys,
   type ChatPrompt,
 } from "@sigo/conversations/headless";
-import type { InboxEntry, InboxRequest, QuickReplyInput } from "@sigo/terminals/contract";
+import type { InboxEntry, InboxRequest, QuickReplySend } from "@sigo/terminals/contract";
 import { useEffect, useState } from "react";
 
 import { toast, type ChatRequest, type RequestSettled } from "../../ui/index.ts";
 import type { EnvironmentClient } from "../environment/environment-api.ts";
 import { previewRequest, replyToRequest } from "../inbox/inbox-api.ts";
 import { useNow } from "../workbench/use-now.ts";
-import { keyInput, requestKey, settledFrom } from "./chat-request.ts";
+import { keyInput, keysInput, requestKey, settledFrom } from "./chat-request.ts";
 
 /** How long a request answered elsewhere stays, settled, before it leaves ("for a moment", decision 0092). */
 export const SETTLED_MS = 2_500;
@@ -35,6 +36,8 @@ export interface ChatRequestState {
   /** The card for the Chat view, or undefined when the terminal is not waiting on a request Chat can verify. */
   readonly request: ChatRequest | undefined;
   readonly onKey: (key: string) => void;
+  /** Several questions answered together (decision 0141): each question's picked option keys, in order. */
+  readonly onAnswer: (picks: readonly (readonly string[])[]) => void;
 }
 
 function settle(card: Card, settled: RequestSettled | undefined): Shown | undefined {
@@ -45,7 +48,7 @@ function settle(card: Card, settled: RequestSettled | undefined): Shown | undefi
 async function sendKey(
   client: EnvironmentClient,
   request: InboxRequest,
-  input: QuickReplyInput,
+  input: QuickReplySend,
 ): Promise<{ sent: true } | { sent: false; settled: RequestSettled | undefined } | undefined> {
   try {
     const result = await replyToRequest(client, request, input);
@@ -150,7 +153,8 @@ export function useChatRequest(
   // Without options the card offers bare keys; the terminal's last lines (as Quick reply shows them) say what they
   // answer. shortcut: read once per request, so a prompt redrawn while waiting is not followed.
   const [tail, setTail] = useState<{ readonly key: string; readonly lines: readonly string[] }>();
-  const bare = (card: Card) => !card.prompt.options && !card.prompt.inTerminal;
+  const bare = (card: Card) =>
+    !card.prompt.options && !card.prompt.inTerminal && !card.prompt.questions;
   const peek = shown?.phase === "live" && bare(shown.card) ? shown.card : undefined;
   useEffect(() => {
     const request = peek?.request;
@@ -169,9 +173,15 @@ export function useChatRequest(
   const now = useNow(enabled && shown?.phase === "live" && attention?.since != null);
 
   function onKey(key: string) {
-    if (shown?.phase !== "live" || sending) return;
-    const { card } = shown;
-    const keys = chatPromptKeys(card.prompt, key);
+    if (shown?.phase === "live") send(shown.card, chatPromptKeys(shown.card.prompt, key));
+  }
+
+  function onAnswer(picks: readonly (readonly string[])[]) {
+    if (shown?.phase === "live") send(shown.card, chatAnswerKeys(shown.card.prompt, picks));
+  }
+
+  function send(card: Card, keys: readonly string[]) {
+    if (sending) return;
     const { request } = card;
     if (!request) {
       const asked = card.prompt.asked;
@@ -186,8 +196,8 @@ export function useChatRequest(
       });
       return;
     }
-    // Quick reply sends one key per request; no Inbox request's options name more.
-    const input = keys.length === 1 && keys[0] !== undefined ? keyInput(keys[0]) : undefined;
+    // One key goes as a key, which every computer takes; several as a sequence (decision 0141).
+    const input = keys.length === 1 && keys[0] !== undefined ? keyInput(keys[0]) : keysInput(keys);
     if (!input) return;
     setSending(card.key);
     void sendKey(client, request, input).then((outcome) => {
@@ -204,8 +214,14 @@ export function useChatRequest(
     });
   }
 
-  // `asked` is how this hook answers, not something the card draws.
-  const { asked: _asked, ...prompt } = shown?.card.prompt ?? { question: "" };
+  // `asked` and the keys around several questions' picks are how this hook answers, not something the card draws.
+  const {
+    asked: _asked,
+    start: _start,
+    next: _next,
+    submit: _submit,
+    ...prompt
+  } = shown?.card.prompt ?? { question: "" };
   return {
     request: shown && {
       ...prompt,
@@ -215,5 +231,6 @@ export function useChatRequest(
       ...(shown.phase === "settled" && { settled: shown.settled }),
     },
     onKey,
+    onAnswer,
   };
 }

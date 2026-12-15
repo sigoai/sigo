@@ -195,12 +195,23 @@ export function formatDecisionResolvedLine(
 
   switch (card.kind) {
     case "question": {
+      const answer = card.answer;
       const reply =
-        card.answer?.kind === "option"
-          ? card.answer.label
-          : card.answer?.kind === "text"
-            ? card.answer.text
-            : "";
+        answer?.kind === "option"
+          ? answer.label
+          : answer?.kind === "text"
+            ? answer.text
+            : answer?.kind === "picks"
+              ? // Several questions: each one's picked labels, in question order.
+                (card.payload.questions ?? [])
+                  .map((question, index) =>
+                    question.options
+                      .filter((option) => answer.picks[index]?.includes(option.key))
+                      .map((option) => option.label)
+                      .join(", "),
+                  )
+                  .join("; ")
+              : "";
       if (elsewhere && actor) {
         return { text: reply ? `Replied on ${actor}: ${reply}` : `Replied on ${actor}`, elsewhere };
       }

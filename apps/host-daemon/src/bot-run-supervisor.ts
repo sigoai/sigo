@@ -1,4 +1,5 @@
 import { homedir, userInfo } from "node:os";
+import { join } from "node:path";
 
 import type { BotAgentDriver, BotTerminalRef } from "@sigo/bots/contract";
 import type {
@@ -17,6 +18,7 @@ import type { RunSkillMountResult } from "@sigo/skills/server";
 import { BOT_OWNED_TERMINAL_LABEL, HERDR_SEEN_LABEL } from "@sigo/terminals/contract";
 import { readTerminalTail } from "@sigo/terminals/server";
 
+import { pressRunKeys, readRunAsked } from "./bot-run-asked.ts";
 import { mergeFreshTerminalFact, readTerminalStatus } from "./bot-run-terminal-facts.ts";
 import {
   BotWorktreeRegistry,
@@ -24,6 +26,7 @@ import {
   runTerminalKey,
 } from "./bot-run-worktrees.ts";
 import { matchRunQuotaExhaustion } from "./model-access-runtime.ts";
+import { agentChatHook } from "./workbench-agent-launch.ts";
 
 const CORE_RPC_TIMEOUT_MS = 15_000;
 const DURATION_CHECK_INTERVAL_MS = 5_000;
@@ -38,16 +41,28 @@ function defaultLoginShell(): string {
   return process.env.SHELL || "/bin/sh";
 }
 
-function defaultCommandForDriver(driver: BotAgentDriver, title: string): string {
-  const escaped = title.replaceAll("'", "'\\''");
+/** Drivers whose runs launch with the hook Chat reads (decision 0141), by the agent's name for it. */
+const CHAT_HOOK_AGENTS: Partial<Record<BotAgentDriver, "claude" | "codex">> = {
+  "claude-code": "claude",
+  codex: "codex",
+};
+
+const quote = (text: string): string => `'${text.replaceAll("'", "'\\''")}'`;
+
+function defaultCommandForDriver(
+  driver: BotAgentDriver,
+  title: string,
+  args: readonly string[] = [],
+): string {
+  const escaped = [...args.map(quote), quote(title)].join(" ");
   switch (driver) {
     case "codex":
-      return `codex '${escaped}'`;
+      return `codex ${escaped}`;
     case "opencode":
-      return `opencode --prompt '${escaped}'`;
+      return `opencode --prompt ${quote(title)}`;
     case "claude-code":
     default:
-      return `claude '${escaped}'`;
+      return `claude ${escaped}`;
   }
 }
 
@@ -71,6 +86,13 @@ export interface BotRunSupervisorOptions {
     readonly resetsAt?: number | undefined;
   }) => void | Promise<void>;
   readonly durationCheckIntervalMs?: number | undefined;
+  /**
+   * Host daemon state folder: Claude Code and Codex runs launch with the hooks Chat reads (ADR-0012, decision 0141),
+   * reporting under its `codex-chat` folder, so a Run's prompts carry the agent's own options and keys.
+   */
+  readonly chatStateDirectory?: string | undefined;
+  /** Overrides `~/.claude` (tests). */
+  readonly claudeHome?: string | undefined;
 }
 
 /**
@@ -92,6 +114,8 @@ export function createBotRunSupervisor(options: BotRunSupervisorOptions): BotRun
   const terminalQueues = new Map<string, Promise<void>>();
   const worktrees = new BotWorktreeRegistry(options.stateDirectory);
   const durationIntervalMs = options.durationCheckIntervalMs ?? DURATION_CHECK_INTERVAL_MS;
+  const chatReports = options.chatStateDirectory && join(options.chatStateDirectory, "codex-chat");
+  const claudeHome = options.claudeHome ?? join(homedir(), ".claude");
 
   async function cleanupBotWorktrees(botId: string): Promise<void> {
     await worktrees.cleanupBot(botId);
@@ -108,7 +132,13 @@ export function createBotRunSupervisor(options: BotRunSupervisorOptions): BotRun
     const signal = AbortSignal.timeout(CORE_RPC_TIMEOUT_MS);
     const core = await pickLocalCore(signal);
     const shell = defaultLoginShell();
-    const command = input.command ?? defaultCommandForDriver(input.agentDriver, input.title);
+    const hookAgent = CHAT_HOOK_AGENTS[input.agentDriver];
+    const hook =
+      input.command === undefined && chatReports && hookAgent
+        ? await agentChatHook(hookAgent, chatReports)
+        : undefined;
+    const command =
+      input.command ?? defaultCommandForDriver(input.agentDriver, input.title, hook?.args);
     const requestedCwd = input.cwd?.trim() || homedir();
     const isolated = input.cwd?.trim()
       ? await worktrees.prepare({
@@ -135,6 +165,7 @@ export function createBotRunSupervisor(options: BotRunSupervisorOptions): BotRun
       "sigo.bot_hidden": "1",
       [HERDR_SEEN_LABEL]: "0",
       "sigo.name": terminalName,
+      ...hook?.labels,
       ...(skillMount && {
         "sigo.bot_skills_dir": skillMount.mountDir,
         "sigo.bot_skills_count": String(skillMount.mountedSkills.length),
@@ -189,6 +220,9 @@ export function createBotRunSupervisor(options: BotRunSupervisorOptions): BotRun
       return { sent: false, reason: "send_failed" };
     }
   }
+
+  const sendRunKeys = (input: Parameters<typeof pressRunKeys>[1]) =>
+    pressRunKeys(options.coreSessions, input, AbortSignal.timeout(CORE_RPC_TIMEOUT_MS));
 
   async function stopRun(terminal: BotTerminalRef): Promise<void> {
     const signal = AbortSignal.timeout(CORE_RPC_TIMEOUT_MS);
@@ -287,10 +321,25 @@ export function createBotRunSupervisor(options: BotRunSupervisorOptions): BotRun
       }
       // Authoritative prompt key from `terminal.get`'s `status_ms` + prompt text so identical blocked prompts never double-answer.
       const promptKey = `${status.statusMs ?? 0}:${promptText.slice(0, 160)}`;
+      // Already handled: its conversation is not read again on every delta while it waits.
+      if (run.lastPromptKey === promptKey) return;
+      const sources = { coreSessions: options.coreSessions, claudeHome, codexReports: chatReports };
+      const blocked = {
+        message: status.msg?.trim() || undefined,
+        title: promptText,
+        at: status.statusMs,
+      };
+      const asked = await readRunAsked(sources, coreId, address, blocked, signal);
+      if (signal.aborted) return;
       await bots.handleRunInterruption({
         runId: run.id,
-        promptText,
+        // The agent's own question leads; the status or terminal lines after it keep what guardrails match.
+        promptText:
+          asked && !promptText.includes(asked.question)
+            ? `${asked.question}\n${promptText}`
+            : promptText,
         promptKey,
+        ...(asked && { asked: asked.asked }),
       });
     } else if (status.state === "error") {
       const reason = status.msg?.trim() || "Coding agent reported an error";
@@ -391,6 +440,7 @@ export function createBotRunSupervisor(options: BotRunSupervisorOptions): BotRun
   return {
     spawnRun,
     sendRunInput,
+    sendRunKeys,
     stopRun,
     readRunTail,
     start,

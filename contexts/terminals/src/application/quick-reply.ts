@@ -7,7 +7,7 @@ import {
   type InboxPreview,
   type InboxReplyResult,
   type InboxRequest,
-  type QuickReplyInput,
+  type QuickReplySend,
   type StaleRequest,
   type StaleRequestStatus,
   type TerminalReference,
@@ -91,7 +91,7 @@ export async function previewRequest(
 export async function replyToRequest(
   context: QuickReplyContext,
   request: InboxRequest,
-  input: QuickReplyInput,
+  input: QuickReplySend,
   holder: ControlHolder,
   signal: AbortSignal,
 ): Promise<InboxReplyResult | "core_unavailable" | "outcome_unknown"> {

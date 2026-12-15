@@ -180,6 +180,80 @@ describe("Codex rollout", () => {
     ]);
   });
 
+  it("reads a Plan-mode question call as its question, and its output as the answer", () => {
+    const parse = codexLineParser();
+    // Shape per codex-rs request_user_input_spec.rs at rust-v0.177.4; the text is synthetic.
+    const call = (questions: unknown[]) =>
+      JSON.stringify({
+        timestamp: "2026-12-15T03:00:00.000Z",
+        type: "response_item",
+        payload: {
+          type: "function_call",
+          name: "request_user_input",
+          namespace: "message_user",
+          call_id: "call_q",
+          arguments: JSON.stringify({ questions }),
+        },
+      });
+    const scope = {
+      id: "scope",
+      header: "Scope",
+      question: "How far?",
+      options: [{ label: "Small", description: "One file" }, { label: "Large" }],
+    };
+    const name = { id: "name", question: "Name it?", options: [{ label: "a" }, { label: "b" }] };
+    expect(parse(call([scope, name]))).toEqual({
+      kind: "entries",
+      entries: [
+        {
+          id: "call_q",
+          kind: "tool_call",
+          toolUseId: "call_q",
+          tool: "other",
+          name: "request_user_input",
+          text: "How far?",
+          at: "2026-12-15T03:00:00.000Z",
+          ask: {
+            header: "Scope",
+            question: "How far?",
+            options: [{ label: "Small", description: "One file" }, { label: "Large" }],
+            several: true,
+            questions: [
+              {
+                header: "Scope",
+                question: "How far?",
+                options: [{ label: "Small", description: "One file" }, { label: "Large" }],
+              },
+              { question: "Name it?", options: [{ label: "a" }, { label: "b" }] },
+            ],
+          },
+        },
+      ],
+    });
+    const output = (callId: string) =>
+      JSON.stringify({
+        timestamp: "2026-12-15T03:00:09.000Z",
+        type: "response_item",
+        payload: { type: "function_call_output", call_id: callId, output: '{"answers":{}}' },
+      });
+    expect(parse(output("call_q"))).toMatchObject({
+      kind: "entries",
+      entries: [{ kind: "tool_result", toolUseId: "call_q", status: "done" }],
+    });
+    // Other calls' outputs, and the other response items, repeat what item_completed says.
+    expect(parse(output("call_q")).kind).toBe("ignored");
+    expect(parse(output("call_exec")).kind).toBe("ignored");
+    expect(
+      parse(
+        JSON.stringify({ type: "response_item", payload: { type: "message", role: "assistant" } }),
+      ).kind,
+    ).toBe("ignored");
+    // A single question is an ordinary ask.
+    const single = parse(call([scope]));
+    expect(single).toMatchObject({ entries: [{ ask: { question: "How far?" } }] });
+    expect(JSON.stringify(single)).not.toContain('"several"');
+  });
+
   it("tells records it skips on purpose from lines it cannot read", () => {
     const parse = codexLineParser();
     expect(parse('{"timestamp":"t","ordinal":3,"type":"world_state","payload":{}}').kind).toBe(

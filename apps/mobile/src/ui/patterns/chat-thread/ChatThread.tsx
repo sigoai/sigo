@@ -40,7 +40,7 @@ import type { ChatEntry } from "./chatThreadTypes.ts";
 export type { ChatStatus } from "./ChatThreadNotices.tsx";
 
 /** Request card data; callbacks are supplied by ChatThread's `onKey` / `onTerminal` / `onInbox`. */
-export type ChatRequest = Omit<RequestCardProps, "onKey" | "onTerminal" | "onInbox">;
+export type ChatRequest = Omit<RequestCardProps, "onKey" | "onAnswer" | "onTerminal" | "onInbox">;
 
 export interface ChatThreadProps {
   readonly entries: readonly ChatEntry[];
@@ -56,6 +56,8 @@ export interface ChatThreadProps {
   readonly offlineSnapshot?: boolean | undefined;
   /** Key or option pressed on the request card. */
   readonly onKey: (key: string) => void;
+  /** Several questions answered on the request card (decision 0141): each question's picked option keys, in order. */
+  readonly onAnswer?: ((picks: readonly (readonly string[])[]) => void) | undefined;
   /** "Open in terminal" and "Handle in terminal": switch to the terminal view. */
   readonly onTerminal: () => void;
   /** Request card "N more": jump back to Inbox. */
@@ -127,6 +129,7 @@ export function ChatThread({
   onSend,
   offlineSnapshot = false,
   onKey,
+  onAnswer,
   onTerminal,
   onInbox,
   onAttach,
@@ -338,6 +341,7 @@ export function ChatThread({
             overlays={{
               request,
               onKey,
+              onAnswer,
               onTerminal,
               onInbox,
               suggestions,

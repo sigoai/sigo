@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 
 import type { ConversationAsk, ConversationEntry } from "../contract.ts";
 import {
+  chatAnswerKeys,
   chatAsked,
   chatPermission,
   chatPrompt,
@@ -94,6 +95,44 @@ describe("chatQuestion", () => {
       ]),
     ).toBeUndefined();
     expect(chatQuestion([{ id: "u1", kind: "user", text: "go" }])).toBeUndefined();
+  });
+});
+
+describe("chatPermission with a hook's change", () => {
+  test("draws the files a change would touch as one edit row, each file's lines under its name, unnumbered", () => {
+    const asked: ConversationEntry[] = [
+      {
+        id: "p1",
+        kind: "permission",
+        toolUseId: "codex-permission-1",
+        question: "Would you like to make the following edits?",
+        options: [{ key: "1", text: "Yes, proceed" }],
+        files: [
+          { path: "src/a.ts", change: "update", lines: ["@@ main", " keep", "-old", "+new"] },
+          { path: "notes.md", change: "add", lines: ["+hello"] },
+        ],
+      },
+    ];
+    expect(chatPermission(asked, "Would you like to make the following edits?")?.tool).toEqual({
+      id: "p1:change",
+      kind: "edit",
+      label: "Edit",
+      summary: "2 files",
+      counts: { added: 2, removed: 1 },
+      defaultExpanded: true,
+      block: {
+        label: "Changes",
+        lines: [
+          { num: "", sign: " ", hunk: true, parts: [{ text: "src/a.ts", tone: "caption" }] },
+          { num: "", sign: " ", hunk: true, parts: [{ text: "@@ main", tone: "comment" }] },
+          { num: "", sign: " ", parts: [{ text: "keep" }] },
+          { num: "", sign: "-", parts: [{ text: "old" }] },
+          { num: "", sign: "+", parts: [{ text: "new" }] },
+          { num: "", sign: " ", hunk: true, parts: [{ text: "notes.md (new)", tone: "caption" }] },
+          { num: "", sign: "+", parts: [{ text: "hello" }] },
+        ],
+      },
+    });
   });
 });
 
@@ -242,5 +281,96 @@ describe("chatPromptKeys", () => {
       ["1"],
     );
     expect(chatPromptKeys({ question: "Proceed?" }, "enter")).toEqual(["enter"]);
+  });
+});
+
+describe("several questions (decision 0141)", () => {
+  const ask: ConversationAsk = {
+    header: "Place",
+    question: "Where?",
+    options: [{ label: "Here" }, { label: "There" }],
+    several: true,
+    questions: [
+      { header: "Place", question: "Where?", options: [{ label: "Here" }, { label: "There" }] },
+      {
+        question: "Which parts?",
+        options: [{ label: "A" }, { label: "B" }, { label: "C" }],
+        multiple: true,
+      },
+    ],
+    start: ["shift+left"],
+    next: ["enter"],
+    submit: ["enter"],
+  };
+  const asked: ConversationEntry[] = [
+    {
+      id: "t1",
+      kind: "tool_call",
+      toolUseId: "tc1",
+      tool: "other",
+      name: "AskUserQuestion",
+      text: "Where?",
+      ask,
+    },
+  ];
+
+  test("puts each question on the card with its own options, and the keys around them", () => {
+    const prompt = chatPrompt(asked, { title: "claude" });
+    expect(prompt.inTerminal).toBeUndefined();
+    expect(
+      prompt.questions?.map((question) => question.options.map((option) => option.key)),
+    ).toEqual([
+      ["1", "2", "3"],
+      ["1", "2", "3", "4"],
+    ]);
+    expect(prompt.questions?.[1]).toMatchObject({ question: "Which parts?", multiple: true });
+    expect(prompt.questions?.[0]?.options.at(-1)).toMatchObject({
+      text: "Other reply…",
+      opensTerminal: true,
+    });
+  });
+
+  test("answers with start, each question's picks in listed order, next after a multiple choice, then submit", () => {
+    const prompt = chatPrompt(asked, { title: "claude" });
+    expect(chatAnswerKeys(prompt, [["2"], ["3", "1"]])).toEqual([
+      "shift+left",
+      "2",
+      "1",
+      "3",
+      "enter",
+      "enter",
+    ]);
+  });
+
+  test("leaves several questions to the terminal when the adapter names no way to answer them", () => {
+    const { questions: _questions, ...old } = ask;
+    const prompt = chatPrompt([{ ...asked[0], ask: old }], {
+      title: "claude",
+    });
+    expect(prompt).toMatchObject({ question: "Where?", inTerminal: true });
+    expect(prompt.options).toBeUndefined();
+  });
+
+  test("sends options past the ninth, which have no digit, to the terminal", () => {
+    const many: ConversationAsk = {
+      question: "Pick",
+      options: Array.from({ length: 10 }, (_, index) => ({ label: `o${index + 1}` })),
+    };
+    const prompt = chatPrompt(
+      [
+        {
+          id: "t1",
+          kind: "tool_call",
+          toolUseId: "tc1",
+          tool: "other",
+          name: "q",
+          text: "Pick",
+          ask: many,
+        },
+      ],
+      { title: "codex" },
+    );
+    expect(prompt.options?.[8]?.opensTerminal).toBeUndefined();
+    expect(prompt.options?.[9]).toMatchObject({ key: "10", opensTerminal: true });
   });
 });

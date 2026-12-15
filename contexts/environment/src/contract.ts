@@ -25,6 +25,7 @@ export {
   projectedTerminalProgramSchema,
   projectedTerminalSchema,
   CHAT_BRIDGE_LABEL,
+  CLAUDE_CHAT_LABEL,
   CODEX_CHAT_LABEL,
   launchedWithChat,
   projectedTerminalScratchSchema,

@@ -6,6 +6,7 @@ import {
   CHAT_CONFIG_FAILURE_COPY,
   CHAT_STOP_FAILURE_COPY,
   chatAgentName,
+  chatAnswerKeys,
   chatAsked,
   chatPrompt,
   chatPromptKeys,
@@ -21,6 +22,8 @@ import { chatFileSearch } from "@sigo/files/client";
 import { InboxResume } from "@sigo/terminals/client";
 import {
   quickReplyInputSchema,
+  quickReplySendSchema,
+  requestIdentity,
   sameTerminalReference,
   type InboxEntry,
   type TerminalInbox,
@@ -74,8 +77,14 @@ export function hasChatSource(
   );
 }
 
-/** The card's content: `asked` is how Chat answers, not something the card draws. */
-function shownPrompt({ asked: _asked, ...prompt }: ChatPrompt): Omit<ChatPrompt, "asked"> {
+/** The card's content: `asked` and the keys around several questions' picks are how Chat answers, not what it draws. */
+function shownPrompt({
+  asked: _asked,
+  start: _start,
+  next: _next,
+  submit: _submit,
+  ...prompt
+}: ChatPrompt): Omit<ChatPrompt, "asked" | "start" | "next" | "submit"> {
   return prompt;
 }
 
@@ -180,6 +189,31 @@ export function TerminalChat({
       : asked?.asked === answered
         ? undefined
         : asked;
+  // Without options the card offers bare keys; the terminal's last lines say what they answer (as on Web). Read once
+  // per request, so a prompt redrawn while it waits is not followed.
+  const bare =
+    request !== undefined &&
+    prompt !== undefined &&
+    !prompt.options &&
+    !prompt.inTerminal &&
+    !prompt.questions;
+  const tailFor = bare && request ? JSON.stringify(requestIdentity(request)) : undefined;
+  const [tail, setTail] = useState<{ readonly key: string; readonly lines: readonly string[] }>();
+  const readTail = useEffectEvent((key: string, signal: AbortSignal) => {
+    if (!request) return;
+    previewInboxRequest(environment, request, signal).then(
+      (preview) => {
+        if (!signal.aborted && preview.status === "current") setTail({ key, lines: preview.tail });
+      },
+      () => undefined,
+    );
+  });
+  useEffect(() => {
+    if (!tailFor) return;
+    const controller = new AbortController();
+    readTail(tailFor, controller.signal);
+    return () => controller.abort();
+  }, [tailFor]);
   const { status, detail, retry } = chatViewStatus(state);
   const viewing = state.status === "open";
   const reportViewing = useEffectEvent((value: boolean) => onViewing?.(value));
@@ -273,19 +307,36 @@ export function TerminalChat({
   }
 
   function onKey(key: string) {
+    if (prompt) sendKeys(chatPromptKeys(prompt, key));
+  }
+
+  /** Several questions answered on the card (decision 0141): every pick goes in one reply, in order. */
+  function onAnswer(picks: readonly (readonly string[])[]) {
+    if (prompt) sendKeys(chatAnswerKeys(prompt, picks));
+  }
+
+  function sendKeys(keys: readonly string[]) {
     if (sending || !prompt) return;
-    const keys = chatPromptKeys(prompt, key);
     if (prompt.asked !== undefined) return answer(prompt.asked, keys);
-    // Quick reply sends one key per request; no Inbox request's options name more.
-    const key1 = keys.length === 1 ? keys[0] : undefined;
-    const input = quickReplyInputSchema.safeParse({ kind: "key", key: key1 });
-    if (!request || !input.success || input.data.kind !== "key") return;
+    // One key goes as a key, which every computer takes; several as a sequence.
+    const input =
+      keys.length === 1
+        ? quickReplyInputSchema.safeParse({ kind: "key", key: keys[0] })
+        : quickReplySendSchema.safeParse({ kind: "keys", keys });
+    if (!request || !input.success) return;
+    const key =
+      input.data.kind === "key"
+        ? input.data.key
+        : input.data.kind === "keys"
+          ? input.data.keys
+          : undefined;
+    if (key === undefined) return;
     setSending(true);
     setNotice("");
     void sendCardReply({
       environment,
       request,
-      key: input.data.key,
+      key,
       signal: AbortSignal.timeout(KEY_TIMEOUT_MS),
       preview: previewInboxRequest,
       send: replyInboxRequest,
@@ -333,6 +384,7 @@ export function TerminalChat({
         request={
           prompt && {
             ...shownPrompt(prompt),
+            ...(tail && tail.key === tailFor && { tail: tail.lines }),
             // A question asked mid-turn: the agent is working, not waiting.
             waitedSince: prompt.asked === undefined ? (entry?.since ?? null) : null,
             now,
@@ -353,6 +405,7 @@ export function TerminalChat({
         // Stop shows while core reports the agent working (SIGO-511).
         onStop={client && state.status === "open" && entry?.state === "working" ? stop : undefined}
         onKey={onKey}
+        onAnswer={onAnswer}
         onTerminal={onTerminal}
         onInbox={onInbox}
         settings={settings}

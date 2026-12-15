@@ -28,7 +28,7 @@ const fake = vi.hoisted(() => ({
   listeners: new Set<() => void>(),
   send: vi.fn(async (): Promise<string> => "sent"),
   inbox: undefined as TerminalInbox | undefined,
-  preview: vi.fn(async () => ({ status: "current" })),
+  preview: vi.fn(async () => ({ status: "current", tail: ["Advance?", "  1. Yes"], agent: null })),
   reply: vi.fn(async () => ({ status: "sent" })),
   stop: vi.fn(async (): Promise<string> => "not_stopped"),
   answer: vi.fn(async (): Promise<string> => "sent"),
@@ -180,16 +180,21 @@ test("draws the conversation, its request card from the Inbox, and answers throu
   const props = thread(renderer).props;
   expect(props.status).toBe("open");
   expect(props.entries).toContainEqual(expect.objectContaining({ kind: "user", text: "ship it" }));
+  // Bare keys: the card shows the terminal's last lines, read once per request (as on Web).
   expect(props.request).toEqual({
     question: "Advance to done?",
+    tail: ["Advance?", "  1. Yes"],
     waitedSince: 400,
     now: 1_000,
     others: 1,
   });
   expect(props.onLoadOlder).toBeTypeOf("function");
 
-  await act(async () => props.onKey("1"));
   expect(fake.preview).toHaveBeenCalledOnce();
+
+  await act(async () => props.onKey("1"));
+  // Quick reply checks the request is still current before it sends.
+  expect(fake.preview).toHaveBeenCalledTimes(2);
   expect(fake.reply).toHaveBeenCalledWith(
     expect.anything(),
     entry(reference, {}).request,

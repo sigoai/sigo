@@ -8,7 +8,7 @@ import type {
   ControlReceipt,
   ControlVersion,
   InboxHandler,
-  QuickReplyInput,
+  QuickReplySend,
   TerminalReference,
 } from "../contract.ts";
 import { findLiveTerminal } from "../infrastructure/core-directory.ts";
@@ -73,19 +73,27 @@ export class TerminalInputController {
   async reply(
     reference: TerminalReference,
     holder: ControlHolder,
-    input: QuickReplyInput,
+    input: QuickReplySend,
     signal: AbortSignal,
   ): Promise<"sent" | "unavailable" | "unknown"> {
     const key = targetKey(reference);
     const previous = this.records.get(key);
+    const single = input.kind === "keys" ? undefined : input;
     // Credit the reply before sending: the agent can leave blocked before the write resolves, and a stale check
     // landing in between must already name this holder. An unknown outcome may have been delivered, so it keeps the credit.
-    recordHandler(this.records, key, { holder, at: Date.now(), input });
+    recordHandler(this.records, key, { holder, at: Date.now(), input: single ?? null });
+    let pressed = 0;
     try {
       const core = await findLiveTerminal(this.coreSessions, this.environmentId, reference, signal);
-      await core.input(reference.address, coreInputOf(input), signal);
+      if (single) await core.input(reference.address, coreInputOf(single), signal);
+      else if (input.kind === "keys")
+        for (const name of input.keys) {
+          if (pressed > 0) await sleep(ANSWER_KEY_PAUSE_MS, undefined, { signal });
+          await core.input(reference.address, { keys: [name] }, signal);
+          pressed += 1;
+        }
     } catch (error) {
-      if (isWriteOutcomeUnknown(error)) return "unknown";
+      if (isWriteOutcomeUnknown(error) || pressed > 0) return "unknown";
       if (previous) recordHandler(this.records, key, previous);
       else this.records.delete(key);
       if (!isTerminalUnavailable(error)) throw error;

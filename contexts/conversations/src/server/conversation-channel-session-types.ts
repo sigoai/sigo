@@ -27,6 +27,8 @@ export interface ConversationTerminalFacts {
   readonly remoteMachine?: boolean | undefined;
   /** The launch token Sigo labelled a Codex terminal with when it added the Chat hook; checked before use. */
   readonly codexChat?: string | undefined;
+  /** The launch token Sigo labelled a Claude Code terminal with when it added the permission hook; checked before use. */
+  readonly claudeChat?: string | undefined;
 }
 
 /** A conversation found and ready to follow, or why there is none (yet). */
@@ -73,7 +75,10 @@ export interface ConversationChannelSessionOptions {
   readonly replay?: { streams: ConversationReplays; scope: string } | undefined;
   readonly transport: ConversationChannelTransport;
   readonly claudeHome: string;
-  /** Folder the Codex Chat hook reports into (see `codexChatHookArgs`); omitted, Codex has no Chat. */
+  /**
+   * Folder the agents' Chat hooks report into (`codexChatHookArgs`, `claudePermissionSettings`); omitted, Codex has no
+   * Chat and Claude Code's permission requests offer bare keys.
+   */
   readonly codexReports?: string | undefined;
   /** Folder Chat bridges listen in, one socket per bridge process ID; omitted, bridge terminals have no Chat. */
   readonly bridges?: string | undefined;

@@ -49,10 +49,41 @@ export const inboxPreviewRequestSchema: z.ZodType<{ request: InboxRequest }> = z
   request: inboxRequestSchema,
 });
 
+/** Keys one Quick reply presses at most (several questions answered together, decision 0141). */
+export const QUICK_REPLY_MAX_KEYS = 48;
+/** Keys a sequence may also press: Tab leaves a multiple choice in Claude Code's question tool. */
+export const QUICK_REPLY_SEQUENCE_KEYS: readonly [...typeof QUICK_REPLY_KEYS, "tab"] = [
+  ...QUICK_REPLY_KEYS,
+  "tab",
+];
+export type QuickReplySequenceKey = (typeof QUICK_REPLY_SEQUENCE_KEYS)[number];
+
+const SEQUENCE_KEYS: ReadonlySet<string> = new Set(QUICK_REPLY_SEQUENCE_KEYS);
+
+/** Whether `key` is one a reply may press, alone or in a sequence. */
+export function isQuickReplySequenceKey(key: string): key is QuickReplySequenceKey {
+  return SEQUENCE_KEYS.has(key);
+}
+
+/**
+ * What a Quick reply sends: one input, or keys pressed one after another with a pause between them, so the agent draws
+ * what one opened before the next. A sequence is recorded as handled with no input, so clients that only know one key
+ * or text read it unchanged.
+ */
+export type QuickReplySend = QuickReplyInput | { kind: "keys"; keys: QuickReplySequenceKey[] };
+
+export const quickReplySendSchema: z.ZodType<QuickReplySend> = z.union([
+  quickReplyInputSchema,
+  z.strictObject({
+    kind: z.literal("keys"),
+    keys: z.array(z.enum(QUICK_REPLY_SEQUENCE_KEYS)).min(1).max(QUICK_REPLY_MAX_KEYS),
+  }),
+]);
+
 export const inboxReplyRequestSchema: z.ZodType<{
   request: InboxRequest;
-  input: QuickReplyInput;
-}> = z.object({ request: inboxRequestSchema, input: quickReplyInputSchema });
+  input: QuickReplySend;
+}> = z.object({ request: inboxRequestSchema, input: quickReplySendSchema });
 
 /** Current agent state of the terminal (shown on stale-request screens like "agent is now idle" and in reply receipts). */
 export interface InboxAgent {

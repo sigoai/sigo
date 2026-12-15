@@ -253,6 +253,7 @@ export function BotDecisionCard({
         onOpenFileDiff={onOpenFileDiff}
         onOpenMedia={onOpenMedia}
         onAnswer={onAnswer}
+        onTyped={() => setComposeMode("reply")}
         testID={testID}
       />
 

@@ -52,19 +52,31 @@ export function createRunOperations(
       ...(run.spaceId !== undefined && { spaceId: run.spaceId }),
     };
 
+    const asked = event.asked;
+    // The agent's own `Yes` and decline, when its adapter named them, answer a guardrail card.
+    const approve = asked?.options.find((option) => option.key === "1")?.keys;
+    const decline = asked?.options.find((option) => option.key === "esc")?.keys;
     const decision = evaluateRunInterruption({
       autonomyLevel: bot.autonomyLevel,
       guardrails: bot.guardrails,
       promptText: event.promptText,
       runElapsedMs,
       ...(event.actionCommand !== undefined && { actionCommand: event.actionCommand }),
+      ...(asked && { options: asked.options, several: asked.questions !== undefined }),
     });
 
     if (decision.action === "delegate") {
       if (deps.runPort) {
-        await deps.runPort
-          .sendRunInput({ terminal: terminalRef, text: decision.answer, pressEnter: true })
-          .catch(() => undefined);
+        const keys = decision.keys;
+        await (
+          keys
+            ? deps.runPort.sendRunKeys({ terminal: terminalRef, keys })
+            : deps.runPort.sendRunInput({
+                terminal: terminalRef,
+                text: decision.answer,
+                pressEnter: true,
+              })
+        ).catch(() => undefined);
       }
       deps.taskStore.updateRun(run.id, { status: "running" });
 
@@ -124,6 +136,7 @@ export function createRunOperations(
           detail: decision.detail,
           terminalRef,
           runId: run.id,
+          ...(approve && decline && { approveKeys: approve, declineKeys: decline }),
         },
       });
       return;
@@ -140,6 +153,13 @@ export function createRunOperations(
         prompt: decision.prompt,
         options: decision.options,
         allowFreeText: true,
+        ...(asked && {
+          ...(asked.header && { header: asked.header }),
+          ...(asked.questions && { questions: asked.questions }),
+          ...(asked.start && { start: asked.start }),
+          ...(asked.next && { next: asked.next }),
+          ...(asked.submit && { submit: asked.submit }),
+        }),
         terminalRef,
         runId: run.id,
       },

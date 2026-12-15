@@ -61,13 +61,40 @@ describe("guardrails and autonomy policy", () => {
       promptText: "Chrome also fails intermittently on repro. Fix only Safari this time, or both?",
       runElapsedMs: 30_000,
     });
-    expect(productQuestion.action).toBe("question");
+    // No options in the prompt: only a typed reply is offered, never invented choices.
+    expect(productQuestion).toEqual({
+      action: "question",
+      prompt: "Chrome also fails intermittently on repro. Fix only Safari this time, or both?",
+      options: [],
+    });
+  });
+
+  test("uses the agent's own options and presses its first to delegate (decision 0141)", () => {
+    const guardrails = createDefaultBotGuardrails();
+    const options = [
+      { key: "1", label: "Yes", keys: ["1" as const] },
+      { key: "esc", label: "No", keys: ["esc" as const] },
+    ];
     expect(
-      productQuestion.action === "question" ? productQuestion.options.length : 0,
-    ).toBeGreaterThanOrEqual(1);
+      evaluateRunInterruption({
+        autonomyLevel: "all_except_guardrails",
+        guardrails,
+        promptText: "Allow probe to run ping?",
+        runElapsedMs: 1_000,
+        options,
+      }),
+    ).toMatchObject({ action: "delegate", answer: "Yes", keys: ["1"] });
+    // Several questions at once are product choices: always the user's.
     expect(
-      productQuestion.action === "question" ? productQuestion.options.length : 0,
-    ).toBeLessThanOrEqual(3);
+      evaluateRunInterruption({
+        autonomyLevel: "all_except_guardrails",
+        guardrails,
+        promptText: "Where?",
+        runElapsedMs: 1_000,
+        options: [],
+        several: true,
+      }),
+    ).toMatchObject({ action: "question", options: [] });
   });
 
   test("ask_everything escalates even routine questions", () => {

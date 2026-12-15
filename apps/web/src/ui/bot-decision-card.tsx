@@ -265,6 +265,7 @@ export function BotDecisionCard({
         settingContent={settingContent}
         previewBusy={previewBusy}
         onAnswer={onAnswer}
+        onTyped={() => (onStartReply ? onStartReply() : setComposeMode("reply"))}
         onOpenPreview={onOpenPreview}
         onWakePreview={onWakePreview}
         onOpenFileDiff={onOpenFileDiff}
