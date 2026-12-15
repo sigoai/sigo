@@ -12,6 +12,13 @@ import {
   hostDaemonStatusSchema,
   localEnvironmentSchema,
 } from "../../contexts/environment/src/contract.ts";
+import {
+  decodeDownstreamRecord,
+  encodeTerminalRecords,
+  TERMINAL_RECORDS_VERSION,
+  TerminalRecordReader,
+  type DownstreamRecord,
+} from "../../contexts/terminals/src/contract.ts";
 import { startCore } from "./core-fixture.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
 import { runHostDaemon } from "./host-daemon-fixture.ts";
@@ -420,6 +427,254 @@ test.describe("Desktop Rust Unix socket lane @desktop", () => {
     } finally {
       await coreA.stop();
       await coreB.stop();
+    }
+  });
+
+  test("streams rev-7 local terminal records over Desktop Unix socket mux with takeover, CJK input, and restart continuity @desktop", async () => {
+    const hc = process.env.SIGO_TEST_HC;
+    test.skip(
+      !isProtoLane || !rustCli || !existsSync(rustCli) || !hc,
+      "Requires Desktop proto build (VITE_SIGO_DAEMON_PROTOCOL=proto), SIGO_TEST_CLI, and SIGO_TEST_HC.",
+    );
+    test.setTimeout(90_000);
+
+    root = mkdtempSync("/tmp/sigo-dproto-term-");
+    chmodSync(root, 0o700);
+    const stateDir = join(root, "state");
+    mkdirSync(stateDir, { mode: 0o700 });
+    const core = await startCore(join(root, "core"), "desktop-proto-probe");
+
+    const daemonEnv = {
+      PATH: process.env.PATH ?? "",
+      HOME: root,
+      SIGO_STATE_DIR: stateDir,
+      HC_SOCKET: core.socketPath,
+      SIGO_CORE_SOCKETS: "[]",
+      SIGO_PORT: "0",
+    };
+
+    try {
+      daemon = runHostDaemon(daemonEnv, 20_000, false, rustCli);
+      await daemon.origin;
+      const firstPid = daemon.pid;
+      expect(firstPid).toBeGreaterThan(0);
+
+      app = await launchDesktop(root, undefined, {
+        manageDaemon: false,
+        env: { SIGO_STATE_DIR: stateDir, HC_SOCKET: core.socketPath },
+      });
+      const window = await app.firstWindow();
+      await window.waitForFunction(() =>
+        Boolean(
+          (globalThis as { desktopWorkbench?: RendererDesktopBridge }).desktopWorkbench?.daemon,
+        ),
+      );
+
+      // Resolve environmentId & coreId via Desktop's Unix-socket-backed `/api/terminals`.
+      const directory = (await window.evaluate(async () => {
+        const res = await fetch("/api/terminals", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: "{}",
+        });
+        if (!res.ok) throw new Error(`terminals failed: ${res.status}`);
+        return res.json();
+      })) as {
+        environmentId: string;
+        cores: { coreId: string; terminals: { address: string }[] }[];
+      };
+      const targetCore = directory.cores.find((c) => c.terminals.some((t) => t.address === "t7"));
+      expect(targetCore).toBeDefined();
+      const reference = {
+        environmentId: directory.environmentId,
+        coreId: targetCore!.coreId,
+        address: "t7",
+      };
+
+      const mountBytes = Array.from(
+        encodeTerminalRecords([
+          { kind: "mount", mountId: 1, visible: true, reference, resume: {} },
+        ]),
+      );
+      const takeAndInputBytes = Array.from(
+        encodeTerminalRecords([
+          { kind: "take", mountId: 1, takeId: 1, cols: 84, rows: 26 },
+          {
+            kind: "input",
+            mountId: 1,
+            epoch: 2,
+            seq: 1,
+            data: new Uint8Array(Buffer.from("A中文", "utf8")),
+          },
+        ]),
+      );
+
+      // Drive the real Electron preload `terminalRecords.connect()` -> `bridgeRendererRecordsPort` -> Rust Unix mux.
+      const firstChunks = await window.evaluate(
+        async ({ mountFrame, takeFrame }) => {
+          const bridge = (
+            globalThis as {
+              desktopWorkbench?: { terminalRecords?: { connect(): void } };
+            }
+          ).desktopWorkbench;
+          if (!bridge?.terminalRecords) throw new Error("Missing desktopWorkbench.terminalRecords");
+          const port = await new Promise<MessagePort>((resolve, reject) => {
+            const timer = setTimeout(() => reject(new Error("Timed out waiting for port")), 10_000);
+            const onMessage = (event: MessageEvent<unknown>) => {
+              const data = event.data as { sigo?: string; link?: { kind?: string } } | null;
+              if (data?.sigo !== "terminal-records-link") return;
+              globalThis.removeEventListener("message", onMessage);
+              clearTimeout(timer);
+              const received = event.ports[0];
+              if (data.link?.kind === "port" && received) resolve(received);
+              else reject(new Error(`Unexpected link: ${JSON.stringify(data.link)}`));
+            };
+            globalThis.addEventListener("message", onMessage);
+            bridge.terminalRecords!.connect();
+          });
+
+          const collected: number[][] = [];
+          let sentTake = false;
+          let totalText = "";
+          const decoder = new TextDecoder();
+
+          await new Promise<void>((resolve, reject) => {
+            const timer = setTimeout(() => {
+              port.close();
+              reject(new Error(`Timed out waiting for PTY echo; saw: ${totalText}`));
+            }, 15_000);
+            port.addEventListener("message", ({ data }: MessageEvent<unknown>) => {
+              if (!(data instanceof Uint8Array)) return;
+              collected.push(Array.from(data));
+              port.postMessage({ ack: data.byteLength });
+              totalText += decoder.decode(data, { stream: true });
+              if (!sentTake && totalText.includes("KEYS[]")) {
+                sentTake = true;
+                port.postMessage(new Uint8Array(takeFrame));
+              }
+              if (sentTake && totalText.includes("KEYS[41e4b8ade69687]")) {
+                clearTimeout(timer);
+                port.close();
+                resolve();
+              }
+            });
+            port.start();
+            port.postMessage(new Uint8Array(mountFrame));
+          });
+          return collected;
+        },
+        { mountFrame: mountBytes, takeFrame: takeAndInputBytes },
+      );
+
+      const reader = new TerminalRecordReader(decodeDownstreamRecord);
+      const records: DownstreamRecord[] = [];
+      for (const chunk of firstChunks) {
+        records.push(...reader.push(new Uint8Array(chunk)));
+      }
+      expect(records[0]).toMatchObject({ kind: "hello", version: TERMINAL_RECORDS_VERSION });
+      expect(records).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            kind: "control",
+            mountId: 1,
+            takeId: 1,
+            take: "taken",
+            owner: "self",
+          }),
+          expect.objectContaining({
+            kind: "input_receipt",
+            mountId: 1,
+            seq: 1,
+            result: "accepted",
+          }),
+          expect.objectContaining({
+            kind: "size",
+            mountId: 1,
+            cols: 84,
+            rows: 26,
+          }),
+        ]),
+      );
+
+      const beforeRestart = await core.probe();
+      expect(beforeRestart.keys).toBe(Buffer.from("A中文", "utf8").toString("hex"));
+
+      // Restart Rust daemon (new PID) and verify Desktop reconnects & preserves the live PTY.
+      await daemon.stop();
+      daemon = runHostDaemon(daemonEnv, 20_000, false, rustCli);
+      await daemon.origin;
+      expect(daemon.pid).not.toBe(firstPid);
+
+      await expect
+        .poll(
+          async () => {
+            const hello = await window.evaluate(async () => {
+              const bridge = (globalThis as { desktopWorkbench?: RendererDesktopBridge })
+                .desktopWorkbench;
+              return bridge?.daemon?.hello();
+            });
+            return hello?.daemon?.pid;
+          },
+          { timeout: 15_000 },
+        )
+        .toBe(daemon.pid);
+
+      const resumeMountBytes = Array.from(
+        encodeTerminalRecords([
+          { kind: "mount", mountId: 2, visible: true, reference, resume: {} },
+        ]),
+      );
+      const resumedText = await window.evaluate(async (mountFrame) => {
+        const bridge = (
+          globalThis as {
+            desktopWorkbench?: { terminalRecords?: { connect(): void } };
+          }
+        ).desktopWorkbench;
+        const port = await new Promise<MessagePort>((resolve, reject) => {
+          const timer = setTimeout(
+            () => reject(new Error("Timed out waiting for resume port")),
+            10_000,
+          );
+          const onMessage = (event: MessageEvent<unknown>) => {
+            const data = event.data as { sigo?: string; link?: { kind?: string } } | null;
+            if (data?.sigo !== "terminal-records-link") return;
+            globalThis.removeEventListener("message", onMessage);
+            clearTimeout(timer);
+            const received = event.ports[0];
+            if (data.link?.kind === "port" && received) resolve(received);
+            else reject(new Error(`Unexpected link: ${JSON.stringify(data.link)}`));
+          };
+          globalThis.addEventListener("message", onMessage);
+          bridge!.terminalRecords!.connect();
+        });
+        let seen = "";
+        const decoder = new TextDecoder();
+        await new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(() => {
+            port.close();
+            reject(new Error(`Timed out waiting for resumed frame; saw: ${seen}`));
+          }, 15_000);
+          port.addEventListener("message", ({ data }: MessageEvent<unknown>) => {
+            if (!(data instanceof Uint8Array)) return;
+            port.postMessage({ ack: data.byteLength });
+            seen += decoder.decode(data, { stream: true });
+            if (seen.includes("KEYS[41e4b8ade69687]")) {
+              clearTimeout(timer);
+              port.close();
+              resolve();
+            }
+          });
+          port.start();
+          port.postMessage(new Uint8Array(mountFrame));
+        });
+        return seen;
+      }, resumeMountBytes);
+
+      expect(resumedText).toContain("KEYS[41e4b8ade69687]");
+      const afterRestart = await core.probe();
+      expect(afterRestart.pid).toBe(beforeRestart.pid);
+    } finally {
+      await core.stop();
     }
   });
 });

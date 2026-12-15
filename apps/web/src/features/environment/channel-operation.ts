@@ -3,7 +3,6 @@ import { FILES_CHANNEL_PATH } from "@sigo/files/contract";
 import {
   ChannelPendingTrust,
   ChannelRevoked,
-  readChannelStream,
   RelayCloseError,
   type ChannelManager,
   type ChannelRead,
@@ -48,6 +47,7 @@ export function serveChannelOperation(
     finished = true;
     signal.removeEventListener("abort", onAbort);
     lifetime.abort();
+    upgrade?.reset();
     if (report)
       port.postMessage(error ? { kind: "error", error: failureCode(error) } : { kind: "end" });
     port.close();
@@ -119,7 +119,7 @@ export function serveChannelOperation(
         compressible: input.priority === "metadata",
       });
     } else {
-      upgrade = await manager.openStream(
+      const result = await manager.openUpgrade(
         key,
         input.path,
         {
@@ -129,7 +129,8 @@ export function serveChannelOperation(
         },
         signal,
       );
-      opened = await readChannelStream(upgrade);
+      upgrade = result.stream;
+      opened = result.opened;
     }
     signal.throwIfAborted();
     body = opened.body[Symbol.asyncIterator]();

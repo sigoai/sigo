@@ -7,6 +7,7 @@
 pub mod bots_service;
 pub mod connectors;
 pub mod files;
+pub mod model_access;
 pub mod presets;
 pub mod server;
 pub mod store;
@@ -18,6 +19,10 @@ pub use connectors::{
     register_connectors_handlers,
 };
 pub use files::BotFileStore;
+pub use model_access::{
+    MODEL_ACCESS_SCHEMA_PLAN, ModelAccessServiceState, ModelAccessStore,
+    register_model_access_handlers,
+};
 #[cfg(unix)]
 pub use server::serve_runtime_inherited_fd;
 pub use server::{RuntimeHostConfig, RuntimeHostError, serve_runtime_unix_stream};

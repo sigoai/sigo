@@ -10,6 +10,7 @@ export {
   type ChannelState,
   type ChannelStatus,
   type ConnectedChannel,
+  type ProtoStreamOpen,
 } from "./channel-manager.ts";
 export {
   createCertifiedChannelConnector,

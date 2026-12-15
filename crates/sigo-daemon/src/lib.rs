@@ -23,6 +23,7 @@ pub mod runtime_supervisor;
 pub mod service;
 pub mod streams;
 pub mod supervisor;
+pub mod terminal_images;
 pub mod updater;
 pub mod workbench;
 pub mod workspace_replica;

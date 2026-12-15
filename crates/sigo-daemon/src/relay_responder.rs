@@ -27,8 +27,10 @@ use sigo_channel::limits::POINT_SIZE;
 use sigo_channel::rpc::{RpcServer, StatusCode, Trailer, decode_open_header, encode_trailer_frame};
 use sigo_channel::session::{KeepaliveConfig, MuxSession, MuxStream, SessionOptions, SessionRole};
 use sigo_protocol::{
-    DOMAIN_CODE_PERMISSION_DENIED, DOMAIN_CODE_SESSION_REQUIRED, is_runtime_method,
+    DOMAIN_CODE_PERMISSION_DENIED, DOMAIN_CODE_SESSION_REQUIRED, METHOD_TERMINAL_RECORDS,
+    is_runtime_method,
 };
+use sigo_records::records::ControlHolder;
 use sigo_service_client::relay::{
     RELAY_V2_MAX_FRAME, RelayDataChannel, RelayDataCloser, RelayDataReceiver, RelayDataSender,
 };
@@ -622,6 +624,24 @@ async fn serve_relay_mux_session(
                 continue;
             }
             if let Ok(hdr) = decode_open_header(&mux_stream.options().metadata) {
+                if hdr.method == METHOD_TERMINAL_RECORDS {
+                    if !dispatch_relay.is_active_trusted(&dispatch_state.access) {
+                        mux_stream.reset();
+                        continue;
+                    }
+                    let streams = dispatch_state.streams.clone();
+                    let revocation = dispatch_relay.revocation_receiver();
+                    tokio::spawn(async move {
+                        streams
+                            .handle_records_stream_as(
+                                mux_stream,
+                                ControlHolder::Device { name: None },
+                                revocation,
+                            )
+                            .await;
+                    });
+                    continue;
+                }
                 if is_runtime_method(&hdr.method) {
                     if !dispatch_relay.is_active_trusted(&dispatch_state.access) {
                         tokio::spawn(async move {
@@ -738,6 +758,17 @@ pub async fn serve_mux_session(
                 continue;
             }
             if let Ok(hdr) = decode_open_header(&mux_stream.options().metadata) {
+                if hdr.method == METHOD_TERMINAL_RECORDS {
+                    if !dispatch_peer.is_local_owner {
+                        mux_stream.reset();
+                        continue;
+                    }
+                    let streams = dispatch_state.streams.clone();
+                    tokio::spawn(async move {
+                        streams.handle_records_stream(mux_stream).await;
+                    });
+                    continue;
+                }
                 if is_runtime_method(&hdr.method) {
                     if !dispatch_peer.is_local_owner {
                         tokio::spawn(async move {

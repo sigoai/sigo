@@ -277,13 +277,17 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
     stop(target);
   }
 
-  const { openOperation, openRequest } = createChannelOperations(
+  const { openOperation, openRequest, openUpgrade } = createChannelOperations(
     entry,
     start,
     retainOperation,
     options.openProtoRequest
       ? (session, path, body, requestOptions) =>
           options.openProtoRequest?.(session, path, body, requestOptions)
+      : undefined,
+    options.openProtoStream
+      ? (session, path, streamOptions, signal) =>
+          options.openProtoStream?.(session, path, streamOptions, signal)
       : undefined,
   );
 
@@ -341,6 +345,7 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
     openStream(environmentId, path, options, signal) {
       return openOperation(environmentId, path, options, { method: "UPGRADE" }, signal);
     },
+    openUpgrade,
     probe(environmentId) {
       const target = entries.get(environmentId);
       if (
