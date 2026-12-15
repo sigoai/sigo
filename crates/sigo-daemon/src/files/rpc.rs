@@ -2,6 +2,7 @@
 //! explicit + mux `RESET` cancellation, and immediate `AccessRevocationWatch` stream teardown.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use prost::Message;
@@ -9,23 +10,32 @@ use sigo_channel::rpc::{
     RpcContext, RpcRequestReader, RpcResponseWriter, RpcServer, StatusCode, Trailer,
 };
 use sigo_protocol::files::v1::{
-    CancelOperationRequest, CancelOperationResponse, FilesFileReadPurpose, FilesHelloRequest,
-    FilesHelloResponse, FilesTerminalResolveMode, ListDirRequest, ListDirResponse,
-    OpenRootForFileRequest, OpenRootForFileResponse, OpenRootForSpaceRequest,
-    OpenRootForSpaceResponse, OpenRootRequest, OpenRootResponse, ReadFileChunkFrame,
-    ReadFileMetaFrame, ReadFileRequest, ReadFileResponse, ResolveTerminalPathRequest,
-    ResolveTerminalPathResponse, read_file_response,
+    CancelOperationRequest, CancelOperationResponse, FilesDiffHunk, FilesFileReadPurpose,
+    FilesHelloRequest, FilesHelloResponse, FilesTerminalResolveMode, ListDirRequest,
+    ListDirResponse, OpenRootForFileRequest, OpenRootForFileResponse, OpenRootForSpaceRequest,
+    OpenRootForSpaceResponse, OpenRootRequest, OpenRootResponse, ReadDiffHunksFrame,
+    ReadDiffMetaFrame, ReadDiffRequest, ReadDiffResponse, ReadFileChunkFrame, ReadFileMetaFrame,
+    ReadFileRequest, ReadFileResponse, ResolveTerminalPathRequest, ResolveTerminalPathResponse,
+    SetOpenFilesRequest, SetOpenFilesResponse, SetVisibilityRequest, SetVisibilityResponse,
+    WatchChangesEventFrame, WatchChangesReadyFrame, WatchChangesRequest, WatchChangesResponse,
+    WatchEventFrame, WatchReadyFrame, WatchRequest, WatchResponse, read_diff_response,
+    read_file_response, watch_changes_response, watch_response,
 };
 use sigo_protocol::{
     DOMAIN_CODE_DEVICE_REVOKED, METHOD_FILES_CANCEL_OPERATION, METHOD_FILES_HELLO,
     METHOD_FILES_LIST_DIR, METHOD_FILES_OPEN_ROOT, METHOD_FILES_OPEN_ROOT_FOR_FILE,
-    METHOD_FILES_OPEN_ROOT_FOR_SPACE, METHOD_FILES_READ_FILE, METHOD_FILES_RESOLVE_TERMINAL_PATH,
+    METHOD_FILES_OPEN_ROOT_FOR_SPACE, METHOD_FILES_READ_DIFF, METHOD_FILES_READ_FILE,
+    METHOD_FILES_RESOLVE_TERMINAL_PATH, METHOD_FILES_SET_OPEN_FILES, METHOD_FILES_SET_VISIBILITY,
+    METHOD_FILES_WATCH, METHOD_FILES_WATCH_CHANGES,
 };
 use tokio::sync::watch;
 
 use crate::access::SessionCaller;
 use crate::files::classification::{FILES_CHUNK_BYTES, FILES_IMAGE_MAX_BYTES};
+use crate::files::diff::FILES_DIFF_DEADLINE;
+use crate::files::git_changes::FILES_MAX_ACTIVE_CHANGES;
 use crate::files::local_source::LocalFileBody;
+use crate::files::watch::FILES_MAX_ACTIVE_WATCHES;
 use crate::files::{
     FILES_CHANNEL_VERSION, FILES_DIR_LIST_DEADLINE, FILES_FILE_READ_DEADLINE,
     FILES_MAX_CONCURRENT_OPS, FILES_MAX_FRAME_BYTES, FILES_ROOT_OPEN_DEADLINE,
@@ -400,6 +410,7 @@ pub fn register_files_handlers(
     // FilesService/CancelOperation
     {
         let state = Arc::clone(&state);
+        let caller = caller.clone();
         server.handle_unary_bytes(METHOD_FILES_CANCEL_OPERATION, move |body, _ctx| {
             let state = Arc::clone(&state);
             let caller = caller.clone();
@@ -411,6 +422,125 @@ pub fn register_files_handlers(
                 })?;
                 let cancelled = state.files.cancel_operation(&req.operation_id);
                 Ok(CancelOperationResponse { cancelled }.encode_to_vec())
+            }
+        });
+    }
+
+    let active_watches = Arc::new(AtomicUsize::new(0));
+    let active_changes = Arc::new(AtomicUsize::new(0));
+    let default_session_id = Arc::new(uuid::Uuid::new_v4().to_string());
+
+    // FilesService/Watch (server-streaming live filesystem + Git + agent write events)
+    {
+        let state = Arc::clone(&state);
+        let caller = caller.clone();
+        let active_watches = Arc::clone(&active_watches);
+        server.handle(
+            METHOD_FILES_WATCH,
+            Arc::new(move |req, resp, ctx| {
+                let state = Arc::clone(&state);
+                let caller = caller.clone();
+                let active_watches = Arc::clone(&active_watches);
+                Box::pin(async move {
+                    handle_watch_stream(req, resp, ctx, state, caller, active_watches).await
+                })
+            }),
+        );
+    }
+
+    // FilesService/WatchChanges (server-streaming demand-driven working-tree Git changes)
+    {
+        let state = Arc::clone(&state);
+        let caller = caller.clone();
+        let active_changes = Arc::clone(&active_changes);
+        server.handle(
+            METHOD_FILES_WATCH_CHANGES,
+            Arc::new(move |req, resp, ctx| {
+                let state = Arc::clone(&state);
+                let caller = caller.clone();
+                let active_changes = Arc::clone(&active_changes);
+                Box::pin(async move {
+                    handle_watch_changes_stream(req, resp, ctx, state, caller, active_changes).await
+                })
+            }),
+        );
+    }
+
+    // FilesService/ReadDiff (chunked server-streaming structured unified diff relative to HEAD)
+    {
+        let state = Arc::clone(&state);
+        let caller = caller.clone();
+        server.handle(
+            METHOD_FILES_READ_DIFF,
+            Arc::new(move |req, resp, ctx| {
+                let state = Arc::clone(&state);
+                let caller = caller.clone();
+                Box::pin(
+                    async move { handle_read_diff_stream(req, resp, ctx, state, caller).await },
+                )
+            }),
+        );
+    }
+
+    // FilesService/SetVisibility
+    {
+        let state = Arc::clone(&state);
+        let caller = caller.clone();
+        let default_session_id = Arc::clone(&default_session_id);
+        server.handle_unary_bytes(METHOD_FILES_SET_VISIBILITY, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            let caller = caller.clone();
+            let default_session_id = Arc::clone(&default_session_id);
+            async move {
+                caller.require_workbench_access(&state.access)?;
+                let req = SetVisibilityRequest::decode(body.as_slice()).map_err(|err| {
+                    FilesError::invalid_request(format!("Invalid SetVisibilityRequest: {err}"))
+                        .into_trailer()
+                })?;
+                if let Some(relay) = caller.relay_context() {
+                    relay.record_activity(&state.access);
+                }
+                let sid = if req.session_id.is_empty() {
+                    default_session_id.as_str()
+                } else {
+                    req.session_id.as_str()
+                };
+                state.files.set_visibility(sid, req.visible);
+                Ok(SetVisibilityResponse {}.encode_to_vec())
+            }
+        });
+    }
+
+    // FilesService/SetOpenFiles
+    {
+        let state = Arc::clone(&state);
+        let default_session_id = Arc::clone(&default_session_id);
+        server.handle_unary_bytes(METHOD_FILES_SET_OPEN_FILES, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            let caller = caller.clone();
+            let default_session_id = Arc::clone(&default_session_id);
+            async move {
+                caller.require_workbench_access(&state.access)?;
+                let req = SetOpenFilesRequest::decode(body.as_slice()).map_err(|err| {
+                    FilesError::invalid_request(format!("Invalid SetOpenFilesRequest: {err}"))
+                        .into_trailer()
+                })?;
+                if req.root.is_empty() || req.root.len() > 128 {
+                    return Err(FilesError::invalid_request("Invalid root handle.").into_trailer());
+                }
+                if let Some(relay) = caller.relay_context() {
+                    relay.record_activity(&state.access);
+                }
+                let sid = if req.session_id.is_empty() {
+                    default_session_id.as_str()
+                } else {
+                    req.session_id.as_str()
+                };
+                state
+                    .files
+                    .set_open_files(sid, &req.root, req.paths)
+                    .map_err(FilesError::into_trailer)?;
+                Ok(SetOpenFilesResponse {}.encode_to_vec())
             }
         });
     }
@@ -646,17 +776,17 @@ async fn recv_chunk_guarded(
     }
 }
 
-/// Sends one response message after verifying revocation, cancellation, and deadline.
-/// Never drops `resp.send` mid-flight because `MuxStream` keeps `outgoing = Some(..)` until the
+/// Sends one encoded response payload after verifying revocation, cancellation, and optional deadline.
+/// Never drops `resp.send_bytes` mid-flight because `MuxStream` keeps `outgoing = Some(..)` until the
 /// frame drains (dropping mid-send would prevent the final error trailer from being written).
 /// Returns `Ok(true)` if the peer closed/cancelled cleanly on send.
-async fn send_guarded(
+async fn send_bytes_guarded(
     resp: &RpcResponseWriter,
-    msg: &ReadFileResponse,
+    encoded: &[u8],
     ctx: &RpcContext,
     op_rx: &mut watch::Receiver<bool>,
     revocation_rx: &mut Option<watch::Receiver<bool>>,
-    deadline_at: tokio::time::Instant,
+    deadline_at: Option<tokio::time::Instant>,
 ) -> Result<bool, Trailer> {
     if is_revoked_now(revocation_rx) {
         return Err(revoked_trailer());
@@ -664,10 +794,10 @@ async fn send_guarded(
     if *op_rx.borrow() || ctx.is_cancelled() {
         return Err(FilesError::cancelled().into_trailer());
     }
-    if tokio::time::Instant::now() >= deadline_at {
+    if deadline_at.is_some_and(|d| tokio::time::Instant::now() >= d) {
         return Err(FilesError::timeout("Operation timed out.").into_trailer());
     }
-    match resp.send(msg).await {
+    match resp.send_bytes(encoded).await {
         Ok(()) => Ok(false),
         Err(_) => {
             if is_revoked_now(revocation_rx) {
@@ -677,6 +807,512 @@ async fn send_guarded(
             }
         }
     }
+}
+
+async fn send_guarded(
+    resp: &RpcResponseWriter,
+    msg: &ReadFileResponse,
+    ctx: &RpcContext,
+    op_rx: &mut watch::Receiver<bool>,
+    revocation_rx: &mut Option<watch::Receiver<bool>>,
+    deadline_at: tokio::time::Instant,
+) -> Result<bool, Trailer> {
+    let encoded = msg.encode_to_vec();
+    send_bytes_guarded(resp, &encoded, ctx, op_rx, revocation_rx, Some(deadline_at)).await
+}
+
+struct SessionSlotGuard {
+    counter: Arc<AtomicUsize>,
+}
+
+impl SessionSlotGuard {
+    fn acquire(counter: &Arc<AtomicUsize>, max: usize) -> Option<Self> {
+        let mut current = counter.load(Ordering::Relaxed);
+        loop {
+            if current >= max {
+                return None;
+            }
+            match counter.compare_exchange_weak(
+                current,
+                current + 1,
+                Ordering::AcqRel,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => {
+                    return Some(Self {
+                        counter: Arc::clone(counter),
+                    });
+                }
+                Err(actual) => current = actual,
+            }
+        }
+    }
+}
+
+impl Drop for SessionSlotGuard {
+    fn drop(&mut self) {
+        self.counter.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+async fn handle_watch_stream(
+    req_reader: RpcRequestReader,
+    resp: RpcResponseWriter,
+    ctx: RpcContext,
+    state: Arc<DaemonRpcState>,
+    caller: SessionCaller,
+    active_watches: Arc<AtomicUsize>,
+) -> Result<(), Trailer> {
+    caller.require_workbench_access(&state.access)?;
+    let mut revocation_rx = caller
+        .relay_context()
+        .and_then(|relay| relay.revocation_receiver());
+    if is_revoked_now(&revocation_rx) {
+        return Err(revoked_trailer());
+    }
+    if let Some(relay) = caller.relay_context() {
+        relay.record_activity(&state.access);
+    }
+
+    let Some(first) = req_reader
+        .recv_bytes()
+        .await
+        .map_err(|err| FilesError::internal_error(err.to_string()).into_trailer())?
+    else {
+        return Err(FilesError::invalid_request("Missing WatchRequest message.").into_trailer());
+    };
+    let req = WatchRequest::decode(first.as_slice()).map_err(|err| {
+        FilesError::invalid_request(format!("Invalid WatchRequest: {err}")).into_trailer()
+    })?;
+    if req.root.is_empty() || req.root.len() > 128 {
+        return Err(FilesError::invalid_request("Invalid root handle.").into_trailer());
+    }
+
+    let _slot =
+        SessionSlotGuard::acquire(&active_watches, FILES_MAX_ACTIVE_WATCHES).ok_or_else(|| {
+            FilesError::limit_exceeded("Too many active Files watch subscriptions.").into_trailer()
+        })?;
+
+    let (op_tx, mut op_rx, _op_guard) = state.files.register_operation(&req.operation_id);
+    let mut start_cancel = op_rx.clone();
+    let (managed, mut watch_sub, mut agent_sub) = {
+        let start_fut =
+            state
+                .files
+                .watch_root(&req.root, &state.streams, &state.agents, &mut start_cancel);
+        tokio::select! {
+            res = start_fut => res.map_err(FilesError::into_trailer)?,
+            _ = ctx.cancelled() => {
+                let _ = op_tx.send(true);
+                return Err(FilesError::cancelled().into_trailer());
+            }
+            _ = op_rx.wait_for(|&c| c) => {
+                return Err(FilesError::cancelled().into_trailer());
+            }
+            _ = wait_revoked(&mut revocation_rx), if revocation_rx.is_some() => {
+                let _ = op_tx.send(true);
+                return Err(revoked_trailer());
+            }
+        }
+    };
+
+    // Acknowledge readiness before streaming events (matches TS `watch.ok`).
+    let ready_bytes = WatchResponse {
+        frame: Some(watch_response::Frame::Ready(WatchReadyFrame {
+            root: req.root.clone(),
+        })),
+    }
+    .encode_to_vec();
+    if send_bytes_guarded(
+        &resp,
+        &ready_bytes,
+        &ctx,
+        &mut op_rx,
+        &mut revocation_rx,
+        None,
+    )
+    .await?
+    {
+        return Ok(());
+    }
+
+    let mut seq = 0u64;
+    let scoped = managed.scoped_file_path.clone();
+
+    // Deliver any currently active agent writes immediately after ready.
+    let initial_writes: Vec<_> = state
+        .files
+        .agent_write_tracker()
+        .get_active_writes(&managed.resolved.root_path)
+        .into_iter()
+        .filter(|w| scoped.as_deref().is_none_or(|s| w.path == s))
+        .collect();
+    if !initial_writes.is_empty() {
+        seq += 1;
+        let frame_bytes = WatchResponse {
+            frame: Some(watch_response::Frame::Event(WatchEventFrame {
+                root: req.root.clone(),
+                seq,
+                dirs: Vec::new(),
+                files: Vec::new(),
+                git_meta_changed: false,
+                changes_changed: false,
+                branch: String::new(),
+                has_branch: false,
+                branch_present: false,
+                overflow: false,
+                agent_writes: initial_writes,
+                has_agent_writes: true,
+            })),
+        }
+        .encode_to_vec();
+        if send_bytes_guarded(
+            &resp,
+            &frame_bytes,
+            &ctx,
+            &mut op_rx,
+            &mut revocation_rx,
+            None,
+        )
+        .await?
+        {
+            return Ok(());
+        }
+    }
+
+    loop {
+        let next_payload: Option<Vec<u8>> = tokio::select! {
+            biased;
+            _ = wait_revoked(&mut revocation_rx), if revocation_rx.is_some() => {
+                return Err(revoked_trailer());
+            }
+            _ = ctx.cancelled() => return Ok(()),
+            _ = op_rx.wait_for(|&c| c) => return Ok(()),
+            maybe_notice = watch_sub.recv() => {
+                let Some(notice) = maybe_notice else { return Ok(()) };
+                let (dirs, files, git_meta_changed, changes_changed, branch_opt) =
+                    if let Some(ref scoped_path) = scoped {
+                        let filtered: Vec<_> = notice
+                            .files
+                            .into_iter()
+                            .filter(|item| item.path == *scoped_path)
+                            .collect();
+                        if filtered.is_empty() && !notice.overflow {
+                            continue;
+                        }
+                        (Vec::new(), filtered, false, false, None)
+                    } else {
+                        (
+                            notice.dirs,
+                            notice.files,
+                            notice.git_meta_changed,
+                            notice.changes_changed,
+                            notice.branch,
+                        )
+                    };
+                seq += 1;
+                let (branch_present, has_branch, branch) = match branch_opt {
+                    Some(Some(b)) => (true, true, b),
+                    Some(None) => (true, false, String::new()),
+                    None => (false, false, String::new()),
+                };
+                Some(
+                    WatchResponse {
+                        frame: Some(watch_response::Frame::Event(WatchEventFrame {
+                            root: req.root.clone(),
+                            seq,
+                            dirs,
+                            files,
+                            git_meta_changed,
+                            changes_changed,
+                            branch,
+                            has_branch,
+                            branch_present,
+                            overflow: notice.overflow,
+                            agent_writes: Vec::new(),
+                            has_agent_writes: false,
+                        })),
+                    }
+                    .encode_to_vec(),
+                )
+            }
+            maybe_writes = agent_sub.recv() => {
+                let Some(writes) = maybe_writes else { return Ok(()) };
+                let filtered: Vec<_> = if let Some(ref scoped_path) = scoped {
+                    writes.into_iter().filter(|w| w.path == *scoped_path).collect()
+                } else {
+                    writes
+                };
+                seq += 1;
+                Some(
+                    WatchResponse {
+                        frame: Some(watch_response::Frame::Event(WatchEventFrame {
+                            root: req.root.clone(),
+                            seq,
+                            dirs: Vec::new(),
+                            files: Vec::new(),
+                            git_meta_changed: false,
+                            changes_changed: false,
+                            branch: String::new(),
+                            has_branch: false,
+                            branch_present: false,
+                            overflow: false,
+                            agent_writes: filtered,
+                            has_agent_writes: true,
+                        })),
+                    }
+                    .encode_to_vec(),
+                )
+            }
+        };
+
+        if let Some(payload) = next_payload
+            && send_bytes_guarded(&resp, &payload, &ctx, &mut op_rx, &mut revocation_rx, None)
+                .await?
+        {
+            return Ok(());
+        }
+    }
+}
+
+async fn handle_watch_changes_stream(
+    req_reader: RpcRequestReader,
+    resp: RpcResponseWriter,
+    ctx: RpcContext,
+    state: Arc<DaemonRpcState>,
+    caller: SessionCaller,
+    active_changes: Arc<AtomicUsize>,
+) -> Result<(), Trailer> {
+    caller.require_workbench_access(&state.access)?;
+    let mut revocation_rx = caller
+        .relay_context()
+        .and_then(|relay| relay.revocation_receiver());
+    if is_revoked_now(&revocation_rx) {
+        return Err(revoked_trailer());
+    }
+    if let Some(relay) = caller.relay_context() {
+        relay.record_activity(&state.access);
+    }
+
+    let Some(first) = req_reader
+        .recv_bytes()
+        .await
+        .map_err(|err| FilesError::internal_error(err.to_string()).into_trailer())?
+    else {
+        return Err(
+            FilesError::invalid_request("Missing WatchChangesRequest message.").into_trailer(),
+        );
+    };
+    let req = WatchChangesRequest::decode(first.as_slice()).map_err(|err| {
+        FilesError::invalid_request(format!("Invalid WatchChangesRequest: {err}")).into_trailer()
+    })?;
+    if req.root.is_empty() || req.root.len() > 128 {
+        return Err(FilesError::invalid_request("Invalid root handle.").into_trailer());
+    }
+
+    let _slot =
+        SessionSlotGuard::acquire(&active_changes, FILES_MAX_ACTIVE_CHANGES).ok_or_else(|| {
+            FilesError::limit_exceeded("Too many active Files change subscriptions.").into_trailer()
+        })?;
+
+    let (_op_tx, mut op_rx, _op_guard) = state.files.register_operation(&req.operation_id);
+    let (_managed, mut sub) = state
+        .files
+        .watch_changes(&req.root)
+        .map_err(FilesError::into_trailer)?;
+
+    let ready_bytes = WatchChangesResponse {
+        frame: Some(watch_changes_response::Frame::Ready(
+            WatchChangesReadyFrame {
+                root: req.root.clone(),
+            },
+        )),
+    }
+    .encode_to_vec();
+    if send_bytes_guarded(
+        &resp,
+        &ready_bytes,
+        &ctx,
+        &mut op_rx,
+        &mut revocation_rx,
+        None,
+    )
+    .await?
+    {
+        return Ok(());
+    }
+
+    let mut seq = 0u64;
+    loop {
+        let snapshot = tokio::select! {
+            biased;
+            _ = wait_revoked(&mut revocation_rx), if revocation_rx.is_some() => {
+                return Err(revoked_trailer());
+            }
+            _ = ctx.cancelled() => return Ok(()),
+            _ = op_rx.wait_for(|&c| c) => return Ok(()),
+            maybe_snap = sub.recv() => {
+                let Some(snap) = maybe_snap else { return Ok(()) };
+                snap
+            }
+        };
+        seq += 1;
+        let frame_bytes = WatchChangesResponse {
+            frame: Some(watch_changes_response::Frame::Event(
+                WatchChangesEventFrame {
+                    root: req.root.clone(),
+                    seq,
+                    snapshot: Some(snapshot),
+                },
+            )),
+        }
+        .encode_to_vec();
+        if send_bytes_guarded(
+            &resp,
+            &frame_bytes,
+            &ctx,
+            &mut op_rx,
+            &mut revocation_rx,
+            None,
+        )
+        .await?
+        {
+            return Ok(());
+        }
+    }
+}
+
+/// Target maximum encoded bytes per streamed `ReadDiffHunksFrame` (stays well under 1 MiB mux frame).
+const DIFF_CHUNK_TARGET_BYTES: usize = 256 * 1024;
+
+async fn handle_read_diff_stream(
+    req_reader: RpcRequestReader,
+    resp: RpcResponseWriter,
+    ctx: RpcContext,
+    state: Arc<DaemonRpcState>,
+    caller: SessionCaller,
+) -> Result<(), Trailer> {
+    caller.require_workbench_access(&state.access)?;
+    let mut revocation_rx = caller
+        .relay_context()
+        .and_then(|relay| relay.revocation_receiver());
+    if is_revoked_now(&revocation_rx) {
+        return Err(revoked_trailer());
+    }
+    if let Some(relay) = caller.relay_context() {
+        relay.record_activity(&state.access);
+    }
+
+    let Some(first) = req_reader
+        .recv_bytes()
+        .await
+        .map_err(|err| FilesError::internal_error(err.to_string()).into_trailer())?
+    else {
+        return Err(FilesError::invalid_request("Missing ReadDiffRequest message.").into_trailer());
+    };
+    let req = ReadDiffRequest::decode(first.as_slice()).map_err(|err| {
+        FilesError::invalid_request(format!("Invalid ReadDiffRequest: {err}")).into_trailer()
+    })?;
+    if req.root.is_empty() || req.root.len() > 128 {
+        return Err(FilesError::invalid_request("Invalid root handle.").into_trailer());
+    }
+
+    let (op_tx, mut op_rx, _op_guard) = state.files.register_operation(&req.operation_id);
+    let deadline_at = tokio::time::Instant::now() + FILES_DIFF_DEADLINE;
+
+    let mut diff_cancel = op_rx.clone();
+    let result = {
+        let diff_fut = state
+            .files
+            .read_diff(&req.root, &req.path, &mut diff_cancel);
+        tokio::select! {
+            res = diff_fut => res.map_err(FilesError::into_trailer)?,
+            _ = tokio::time::sleep_until(deadline_at) => {
+                let _ = op_tx.send(true);
+                return Err(FilesError::timeout("Git diff timed out.").into_trailer());
+            }
+            _ = ctx.cancelled() => {
+                let _ = op_tx.send(true);
+                return Err(FilesError::cancelled().into_trailer());
+            }
+            _ = op_rx.wait_for(|&c| c) => {
+                return Err(FilesError::cancelled().into_trailer());
+            }
+            _ = wait_revoked(&mut revocation_rx), if revocation_rx.is_some() => {
+                let _ = op_tx.send(true);
+                return Err(revoked_trailer());
+            }
+        }
+    };
+
+    let done_with_meta = result.hunks.is_empty();
+    let meta_bytes = ReadDiffResponse {
+        frame: Some(read_diff_response::Frame::Meta(ReadDiffMetaFrame {
+            meta: Some(result.meta),
+            done: done_with_meta,
+        })),
+    }
+    .encode_to_vec();
+    if send_bytes_guarded(
+        &resp,
+        &meta_bytes,
+        &ctx,
+        &mut op_rx,
+        &mut revocation_rx,
+        Some(deadline_at),
+    )
+    .await?
+    {
+        return Ok(());
+    }
+
+    if done_with_meta {
+        return Ok(());
+    }
+
+    // Batch hunks into bounded frames so even multi-megabyte diffs never exceed the mux frame cap.
+    let mut batches: Vec<Vec<FilesDiffHunk>> = Vec::new();
+    let mut current_batch: Vec<FilesDiffHunk> = Vec::new();
+    let mut current_bytes = 0usize;
+    for hunk in result.hunks {
+        let hunk_size = hunk.encoded_len();
+        if !current_batch.is_empty() && current_bytes + hunk_size > DIFF_CHUNK_TARGET_BYTES {
+            batches.push(std::mem::take(&mut current_batch));
+            current_bytes = 0;
+        }
+        current_bytes += hunk_size;
+        current_batch.push(hunk);
+    }
+    if !current_batch.is_empty() {
+        batches.push(current_batch);
+    }
+
+    let total_batches = batches.len();
+    for (idx, hunks) in batches.into_iter().enumerate() {
+        let done = idx + 1 == total_batches;
+        let chunk_bytes = ReadDiffResponse {
+            frame: Some(read_diff_response::Frame::Hunks(ReadDiffHunksFrame {
+                seq: idx as u64,
+                hunks,
+                done,
+            })),
+        }
+        .encode_to_vec();
+        if send_bytes_guarded(
+            &resp,
+            &chunk_bytes,
+            &ctx,
+            &mut op_rx,
+            &mut revocation_rx,
+            Some(deadline_at),
+        )
+        .await?
+        {
+            return Ok(());
+        }
+    }
+
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1019,6 +1655,206 @@ mod tests {
                 RpcError::Status { ref domain_code, .. } if domain_code == DOMAIN_CODE_FILES_OUTSIDE_ROOT
             ));
         }
+
+        dispatch.abort();
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[tokio::test]
+    async fn rpc_watch_changes_diff_and_revocation_teardown() {
+        let base = PathBuf::from("/tmp").join(format!("sigo-files-wcd-{}", Uuid::new_v4()));
+        let state_dir = base.join("state");
+        let repo_dir = base.join("repo");
+        ensure_private_socket_dir(&state_dir).unwrap();
+        fs::create_dir_all(&repo_dir).unwrap();
+
+        let git = |args: &[&str]| {
+            let status = std::process::Command::new("git")
+                .args(args)
+                .current_dir(&repo_dir)
+                .env("GIT_AUTHOR_NAME", "Sigo Test")
+                .env("GIT_AUTHOR_EMAIL", "test@sigo.local")
+                .env("GIT_COMMITTER_NAME", "Sigo Test")
+                .env("GIT_COMMITTER_EMAIL", "test@sigo.local")
+                .status()
+                .unwrap();
+            assert!(status.success(), "git {args:?} failed");
+        };
+        git(&["init", "-b", "main"]);
+        fs::write(repo_dir.join("README.md"), "# Hello\nline 1\n").unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-m", "init"]);
+
+        // Create a modified file and an untracked file.
+        fs::write(repo_dir.join("README.md"), "# Hello\nline 1\nline 2\n").unwrap();
+        fs::write(repo_dir.join("new.txt"), "brand new\n").unwrap();
+
+        let state = make_test_rpc_state(&state_dir);
+        let real_repo = fs::canonicalize(&repo_dir).unwrap();
+        let root_info = state.files.register_resolved_local_root(ResolvedLocalRoot {
+            root_path: real_repo,
+            name: "repo".to_owned(),
+            kind: FilesRootKind::Git,
+            branch: Some("main".to_owned()),
+        });
+
+        let device_id = "11223344556677889900aabbccddeeff";
+        let (ticket, _) = state.access.store().issue_ticket().unwrap();
+        state.access.redeem_channel_ticket(device_id, &ticket, None);
+        let watch = state.access.watch_device(device_id);
+        let added_at = state.access.store().device_enrollment(device_id).unwrap();
+        let (relay_ctx, _logout_rx, _rev_rx_rx) = RelayDeviceContext::new(
+            device_id.to_owned(),
+            [7u8; sigo_channel::limits::POINT_SIZE],
+            "env-key".to_owned(),
+            None,
+            None,
+            Some((watch, added_at)),
+        );
+
+        let (server_sock, client_sock) = UnixStream::pair().unwrap();
+        let server_session = MuxSession::open_local_unix(
+            server_sock,
+            SessionRole::Responder,
+            SessionOptions::default(),
+        )
+        .unwrap();
+        let client_session = MuxSession::open_local_unix(
+            client_sock,
+            SessionRole::Initiator,
+            SessionOptions::default(),
+        )
+        .unwrap();
+        let server = RpcServer::new(server_session);
+        register_files_handlers(
+            &server,
+            Arc::clone(&state),
+            SessionCaller::Relay(Arc::clone(&relay_ctx)),
+        );
+        let dispatch = server.spawn_dispatch();
+        let client = RpcClient::new(client_session);
+
+        // 1. ReadDiff on modified README.md returns meta + structured hunks.
+        let mut diff_stream = client
+            .server_stream_bytes(
+                METHOD_FILES_READ_DIFF,
+                ReadDiffRequest {
+                    root: root_info.handle.clone(),
+                    path: "README.md".to_owned(),
+                    operation_id: String::new(),
+                }
+                .encode_to_vec(),
+                Default::default(),
+            )
+            .await
+            .unwrap();
+        let first_diff = diff_stream
+            .recv_response::<ReadDiffResponse>()
+            .await
+            .unwrap()
+            .unwrap();
+        let meta = match first_diff.frame {
+            Some(read_diff_response::Frame::Meta(m)) => m.meta.unwrap(),
+            other => panic!("expected diff meta, got {other:?}"),
+        };
+        assert_eq!(meta.added, 1);
+        assert_eq!(meta.removed, 0);
+        let second_diff = diff_stream
+            .recv_response::<ReadDiffResponse>()
+            .await
+            .unwrap()
+            .unwrap();
+        let hunks = match second_diff.frame {
+            Some(read_diff_response::Frame::Hunks(h)) => h.hunks,
+            other => panic!("expected diff hunks, got {other:?}"),
+        };
+        assert_eq!(hunks.len(), 1);
+        assert!(
+            diff_stream
+                .recv_response::<ReadDiffResponse>()
+                .await
+                .unwrap()
+                .is_none()
+        );
+
+        // 2. WatchChanges emits initial snapshot with README.md + new.txt and releases on drop.
+        let mut chg_stream = client
+            .server_stream_bytes(
+                METHOD_FILES_WATCH_CHANGES,
+                WatchChangesRequest {
+                    root: root_info.handle.clone(),
+                    operation_id: String::new(),
+                }
+                .encode_to_vec(),
+                Default::default(),
+            )
+            .await
+            .unwrap();
+        let chg_ready = chg_stream
+            .recv_response::<WatchChangesResponse>()
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            chg_ready.frame,
+            Some(watch_changes_response::Frame::Ready(_))
+        ));
+        let chg_ev = tokio::time::timeout(
+            Duration::from_secs(5),
+            chg_stream.recv_response::<WatchChangesResponse>(),
+        )
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+        let snap = match chg_ev.frame {
+            Some(watch_changes_response::Frame::Event(e)) => e.snapshot.unwrap(),
+            other => panic!("expected changes event, got {other:?}"),
+        };
+        assert!(snap.is_git_repo);
+        assert_eq!(snap.entries.len(), 2);
+        drop(chg_stream);
+
+        // 3. Watch starts OS watcher, receives ready, and tears down immediately on device revocation.
+        let mut watch_stream = client
+            .server_stream_bytes(
+                METHOD_FILES_WATCH,
+                WatchRequest {
+                    root: root_info.handle.clone(),
+                    operation_id: String::new(),
+                }
+                .encode_to_vec(),
+                Default::default(),
+            )
+            .await
+            .unwrap();
+        let w_ready = watch_stream
+            .recv_response::<WatchResponse>()
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            w_ready.frame,
+            Some(watch_response::Frame::Ready(_))
+        ));
+        assert_eq!(state.files.watcher().active_root_count(), 1);
+
+        // Revoke device -> stream fails immediately with device_revoked and watcher count drops to 0.
+        assert!(state.access.revoke_device(device_id).unwrap());
+        let err = tokio::time::timeout(
+            Duration::from_secs(3),
+            watch_stream.recv_response::<WatchResponse>(),
+        )
+        .await
+        .unwrap()
+        .unwrap_err();
+        assert!(matches!(
+            err,
+            RpcError::Status { ref domain_code, .. } if domain_code == DOMAIN_CODE_DEVICE_REVOKED
+        ));
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(state.files.watcher().active_root_count(), 0);
+        assert_eq!(state.files.changes_tracker().active_root_count(), 0);
 
         dispatch.abort();
         let _ = fs::remove_dir_all(&base);

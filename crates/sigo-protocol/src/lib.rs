@@ -275,6 +275,11 @@ pub const METHOD_FILES_RESOLVE_TERMINAL_PATH: &str =
 pub const METHOD_FILES_LIST_DIR: &str = "/sigo.files.v1.FilesService/ListDir";
 pub const METHOD_FILES_READ_FILE: &str = "/sigo.files.v1.FilesService/ReadFile";
 pub const METHOD_FILES_CANCEL_OPERATION: &str = "/sigo.files.v1.FilesService/CancelOperation";
+pub const METHOD_FILES_WATCH: &str = "/sigo.files.v1.FilesService/Watch";
+pub const METHOD_FILES_WATCH_CHANGES: &str = "/sigo.files.v1.FilesService/WatchChanges";
+pub const METHOD_FILES_READ_DIFF: &str = "/sigo.files.v1.FilesService/ReadDiff";
+pub const METHOD_FILES_SET_VISIBILITY: &str = "/sigo.files.v1.FilesService/SetVisibility";
+pub const METHOD_FILES_SET_OPEN_FILES: &str = "/sigo.files.v1.FilesService/SetOpenFiles";
 
 /// Fully qualified RPC method paths for `sigo.layout.v1.LayoutService`.
 pub const METHOD_LAYOUT_READ: &str = "/sigo.layout.v1.LayoutService/ReadLayout";

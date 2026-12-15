@@ -4,8 +4,6 @@ import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
-import { startHostDaemon } from "../../apps/host-daemon/src/daemon.ts";
-import { issueLocalOwnerToken, readLocalCredential } from "../../contexts/access/src/server.ts";
 import {
   FILES_AGENT_WRITE_TTL_MS,
   type FilesWatchEvent,
@@ -15,9 +13,10 @@ import {
   type TerminalReference,
 } from "../../contexts/terminals/src/contract.ts";
 import { layoutRpc } from "./core-fixture.ts";
-import { openLoopbackFilesChannel, openPortFilesChannel } from "./files-channel.ts";
+import { openLoopbackFilesChannel } from "./files-channel.ts";
 import { createFilesRepoFixture } from "./files-repo-fixture.ts";
 import { startLocalEnvironment } from "./local-environment.ts";
+import { isProtoTestBackend, openProtoUnixFilesChannel } from "./proto-backend/index.ts";
 
 // Real-core protocol and browser E2E suite for agent write attribution and "just-written lines" tinting
 // (ADR-0038, ADR-0039, Decision 0081, SIGO-430):
@@ -128,20 +127,6 @@ function startIsolatedCore(root: string, socketPath: string) {
   };
 }
 
-async function redeemLocalOwnerCookie(origin: string, stateDirectory: string): Promise<string> {
-  const credential = readLocalCredential(stateDirectory);
-  if (!credential) throw new Error("Missing local credential.");
-  const redeemed = await fetch(new URL("/api/local/session", origin), {
-    method: "POST",
-    headers: { Origin: origin, "Content-Type": "application/json" },
-    body: JSON.stringify({ token: issueLocalOwnerToken(credential) }),
-  });
-  expect(redeemed.status).toBe(200);
-  const cookie = redeemed.headers.getSetCookie()[0]?.split(";")[0];
-  if (!cookie) throw new Error("Missing local owner cookie.");
-  return cookie;
-}
-
 async function findTerminalReference(
   fetchDirectory: () => Promise<Response>,
   terminalName: string,
@@ -212,36 +197,20 @@ test.describe("Agent write signal & just-written lines (real isolated core, SIGO
     const fixture = createFilesRepoFixture("sigo-aw-repo-");
     const core = startIsolatedCore(root, socketPath);
 
-    let hostDaemonClose: (() => Promise<void>) | undefined;
+    let env: Awaited<ReturnType<typeof startLocalEnvironment>> | undefined;
     try {
       const agentOne = core.spawnProbe("agent-one", fixture.nestedDir, fixture.repoDir);
       const agentTwo = core.spawnProbe("agent-two", fixture.repoDir, fixture.repoDir);
       const plainShell = core.spawnProbe("plain-shell", fixture.repoDir, fixture.repoDir);
 
-      const started = await startHostDaemon({
-        host: "desktop",
-        stateDirectory,
-        port: 0,
-        coreSockets: [socketPath],
-      });
-      if (started.kind !== "started") throw new Error("Failed to start in-process Host daemon.");
-      const { hostDaemon } = started;
-      hostDaemonClose = () => hostDaemon.stop();
+      env = await startLocalEnvironment({ root, coreSocket: socketPath });
+      const owner = await env.owner();
+      const rootRef = await findTerminalReference(() => owner("/api/terminals"), "agent-one");
 
-      const origin = `http://127.0.0.1:${hostDaemon.port}`;
-      const cookie = await redeemLocalOwnerCookie(origin, stateDirectory);
-      const rootRef = await findTerminalReference(
-        () =>
-          fetch(new URL("/api/terminals", origin), {
-            method: "POST",
-            headers: { Origin: origin, Cookie: cookie, "Content-Type": "application/json" },
-            body: "{}",
-          }),
-        "agent-one",
-      );
-
-      const wsOpened = await openLoopbackFilesChannel(origin, cookie);
-      const portOpened = openPortFilesChannel(hostDaemon, cookie);
+      const wsOpened = await openLoopbackFilesChannel(env.origin, owner.cookie);
+      const portOpened = isProtoTestBackend()
+        ? await openProtoUnixFilesChannel(stateDirectory)
+        : await openLoopbackFilesChannel(env.origin, owner.cookie);
       expect(wsOpened.status).toBe(200);
       expect(portOpened.status).toBe(200);
       if (!wsOpened.channel || !portOpened.channel) {
@@ -390,7 +359,7 @@ test.describe("Agent write signal & just-written lines (real isolated core, SIGO
         portOpened.channel.close();
       }
     } finally {
-      await hostDaemonClose?.();
+      await env?.dispose();
       core.stop();
       fixture.cleanup();
       rmSync(root, { recursive: true, force: true });

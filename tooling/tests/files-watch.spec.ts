@@ -4,21 +4,20 @@ import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
-import { startHostDaemon } from "../../apps/host-daemon/src/daemon.ts";
-import { issueLocalOwnerToken, readLocalCredential } from "../../contexts/access/src/server.ts";
 import type { FilesWatchEvent } from "../../contexts/files/src/contract.ts";
 import {
   terminalDirectorySchema,
   type TerminalReference,
 } from "../../contexts/terminals/src/contract.ts";
 import { layoutRpc, startCore } from "./core-fixture.ts";
-import { openLoopbackFilesChannel, openPortFilesChannel } from "./files-channel.ts";
+import { openLoopbackFilesChannel } from "./files-channel.ts";
 import { createFilesRepoFixture } from "./files-repo-fixture.ts";
 import { startLocalEnvironment } from "./local-environment.ts";
+import { isProtoTestBackend, openProtoUnixFilesChannel } from "./proto-backend/index.ts";
 
 // Files channel `watch` protocol tests (real filesystem + Git mutations, multi-client ref-counting,
 // `node_modules`-scale ignored directory stress test) and real-core Playwright live-refresh E2E
-// (ADR-0038, SIGO-423).
+// (ADR-0038, SIGO-423, SIGO-858).
 
 function runGit(cwd: string, args: readonly string[]): void {
   execFileSync("git", [...args], {
@@ -36,6 +35,31 @@ function runGit(cwd: string, args: readonly string[]): void {
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function readProcessCpuMs(pid: number | undefined): number | undefined {
+  if (pid === undefined) return undefined;
+  try {
+    const raw = execFileSync("ps", ["-o", "time=", "-p", String(pid)], {
+      encoding: "utf8",
+    }).trim();
+    const parts = raw.split(":");
+    if (parts.length === 2) {
+      const mins = Number.parseFloat(parts[0] ?? "0");
+      const secs = Number.parseFloat(parts[1] ?? "0");
+      if (Number.isFinite(mins) && Number.isFinite(secs)) return (mins * 60 + secs) * 1_000;
+    } else if (parts.length === 3) {
+      const hrs = Number.parseFloat(parts[0] ?? "0");
+      const mins = Number.parseFloat(parts[1] ?? "0");
+      const secs = Number.parseFloat(parts[2] ?? "0");
+      if (Number.isFinite(hrs) && Number.isFinite(mins) && Number.isFinite(secs)) {
+        return (hrs * 3600 + mins * 60 + secs) * 1_000;
+      }
+    }
+  } catch {
+    // Process may not support `ps -o time=` on non-POSIX hosts.
+  }
+  return undefined;
 }
 
 async function findTerminalReference(
@@ -60,20 +84,6 @@ async function findTerminalReference(
   throw new Error(`Terminal "${terminalName}" not found in directory.`);
 }
 
-async function redeemLocalOwnerCookie(origin: string, stateDirectory: string): Promise<string> {
-  const credential = readLocalCredential(stateDirectory);
-  if (!credential) throw new Error("Missing local credential.");
-  const redeemed = await fetch(new URL("/api/local/session", origin), {
-    method: "POST",
-    headers: { Origin: origin, "Content-Type": "application/json" },
-    body: JSON.stringify({ token: issueLocalOwnerToken(credential) }),
-  });
-  expect(redeemed.status).toBe(200);
-  const cookie = redeemed.headers.getSetCookie()[0]?.split(";")[0];
-  if (!cookie) throw new Error("Missing local owner cookie.");
-  return cookie;
-}
-
 test.describe("Files watch protocol (real filesystem and Git)", () => {
   test("pushes ordered coalesced events across create, modify, delete, commit, checkout, and stash with multi-client ref-counting", async () => {
     const root = mkdtempSync("/tmp/sf-wt-");
@@ -82,57 +92,43 @@ test.describe("Files watch protocol (real filesystem and Git)", () => {
     const core = await startCore(join(root, "c"), "files-watch-proto", undefined, {
       extraTerminals: [{ name: "repo-term", cwd: fixture.nestedDir }],
     });
-    const started = await startHostDaemon({
-      host: "desktop",
-      stateDirectory,
-      port: 0,
-      coreSockets: [core.socketPath],
-    });
-    if (started.kind !== "started") throw new Error("Failed to start in-process Host daemon.");
-    const { hostDaemon } = started;
+    const env = await startLocalEnvironment({ root, coreSocket: core.socketPath });
     try {
-      const origin = `http://127.0.0.1:${hostDaemon.port}`;
-      const cookie = await redeemLocalOwnerCookie(origin, stateDirectory);
-      const repoRef = await findTerminalReference(
-        () =>
-          fetch(new URL("/api/terminals", origin), {
-            method: "POST",
-            headers: { Origin: origin, Cookie: cookie, "Content-Type": "application/json" },
-            body: "{}",
-          }),
-        "repo-term",
-      );
+      const owner = await env.owner();
+      const repoRef = await findTerminalReference(() => owner("/api/terminals"), "repo-term");
 
-      // Open two independent clients (loopback WebSocket + Desktop MessagePort) watching the same root.
-      const wsOpened = await openLoopbackFilesChannel(origin, cookie);
-      const portOpened = openPortFilesChannel(hostDaemon, cookie);
+      // Open two independent clients (loopback WebSocket + Unix socket / second loopback) watching the same root.
+      const wsOpened = await openLoopbackFilesChannel(env.origin, owner.cookie);
+      const secondOpened = isProtoTestBackend()
+        ? await openProtoUnixFilesChannel(stateDirectory)
+        : await openLoopbackFilesChannel(env.origin, owner.cookie);
       expect(wsOpened.status).toBe(200);
-      expect(portOpened.status).toBe(200);
-      if (!wsOpened.channel || !portOpened.channel) {
+      expect(secondOpened.status).toBe(200);
+      if (!wsOpened.channel || !secondOpened.channel) {
         throw new Error("Expected both Files channels to open.");
       }
 
       const wsEvents: FilesWatchEvent[] = [];
-      const portEvents: FilesWatchEvent[] = [];
+      const secondEvents: FilesWatchEvent[] = [];
       let stopWsWatch: (() => void) | undefined;
-      let stopPortWatch: (() => void) | undefined;
+      let stopSecondWatch: (() => void) | undefined;
 
       try {
         const wsRoot = await wsOpened.channel.client.openRoot(repoRef);
-        const portRoot = await portOpened.channel.client.openRoot(repoRef);
-        expect(wsRoot.handle).toBe(portRoot.handle);
+        const secondRoot = await secondOpened.channel.client.openRoot(repoRef);
+        expect(wsRoot.handle).toBe(secondRoot.handle);
 
         stopWsWatch = await wsOpened.channel.client.watchRoot(wsRoot.handle, (ev) =>
           wsEvents.push(ev),
         );
-        stopPortWatch = await portOpened.channel.client.watchRoot(portRoot.handle, (ev) =>
-          portEvents.push(ev),
+        stopSecondWatch = await secondOpened.channel.client.watchRoot(secondRoot.handle, (ev) =>
+          secondEvents.push(ev),
         );
 
-        // Allow FSEvents stream to settle before mutating.
+        // Allow OS watcher stream to settle before mutating.
         await sleep(200);
         wsEvents.length = 0;
-        portEvents.length = 0;
+        secondEvents.length = 0;
 
         // 1. Create and modify files -> both clients receive coalesced notices.
         writeFileSync(join(fixture.repoDir, "created-live.txt"), "v1\n");
@@ -150,9 +146,12 @@ test.describe("Files watch protocol (real filesystem and Git)", () => {
           )
           .toBe(true);
         await expect
-          .poll(() => portEvents.some((e) => e.files.some((f) => f.path === "created-live.txt")), {
-            timeout: 6_000,
-          })
+          .poll(
+            () => secondEvents.some((e) => e.files.some((f) => f.path === "created-live.txt")),
+            {
+              timeout: 6_000,
+            },
+          )
           .toBe(true);
 
         // 2. Delete file -> later strictly monotonic seq.
@@ -225,29 +224,29 @@ test.describe("Files watch protocol (real filesystem and Git)", () => {
         stopWsWatch = undefined;
         wsOpened.channel.close();
 
-        const portCountBefore = portEvents.length;
+        const secondCountBefore = secondEvents.length;
         writeFileSync(join(fixture.repoDir, "second-client-still-alive.txt"), "ok\n");
         await expect
           .poll(
             () =>
-              portEvents
-                .slice(portCountBefore)
+              secondEvents
+                .slice(secondCountBefore)
                 .some((e) => e.files.some((f) => f.path === "second-client-still-alive.txt")),
             { timeout: 6_000 },
           )
           .toBe(true);
 
         // Close last client -> subscription releases cleanly.
-        stopPortWatch();
-        stopPortWatch = undefined;
+        stopSecondWatch();
+        stopSecondWatch = undefined;
       } finally {
         stopWsWatch?.();
-        stopPortWatch?.();
+        stopSecondWatch?.();
         wsOpened.channel.close();
-        portOpened.channel.close();
+        secondOpened.channel.close();
       }
     } finally {
-      await hostDaemon.stop();
+      await env.dispose();
       await core.stop();
       fixture.cleanup();
       rmSync(root, { recursive: true, force: true });
@@ -256,7 +255,6 @@ test.describe("Files watch protocol (real filesystem and Git)", () => {
 
   test("node_modules-scale ignored directory batch writes produce zero push events and no sustained Host daemon CPU spike", async () => {
     const root = mkdtempSync("/tmp/sf-nm-");
-    const stateDirectory = join(root, "state");
     const fixture = createFilesRepoFixture("sigo-watch-nm-");
 
     // Add `node_modules/` to .gitignore and seed the directory before root watch opens.
@@ -268,28 +266,12 @@ test.describe("Files watch protocol (real filesystem and Git)", () => {
     const core = await startCore(join(root, "c"), "files-watch-nm", undefined, {
       extraTerminals: [{ name: "repo-term", cwd: fixture.nestedDir }],
     });
-    const started = await startHostDaemon({
-      host: "desktop",
-      stateDirectory,
-      port: 0,
-      coreSockets: [core.socketPath],
-    });
-    if (started.kind !== "started") throw new Error("Failed to start in-process Host daemon.");
-    const { hostDaemon } = started;
+    const env = await startLocalEnvironment({ root, coreSocket: core.socketPath });
     try {
-      const origin = `http://127.0.0.1:${hostDaemon.port}`;
-      const cookie = await redeemLocalOwnerCookie(origin, stateDirectory);
-      const repoRef = await findTerminalReference(
-        () =>
-          fetch(new URL("/api/terminals", origin), {
-            method: "POST",
-            headers: { Origin: origin, Cookie: cookie, "Content-Type": "application/json" },
-            body: "{}",
-          }),
-        "repo-term",
-      );
+      const owner = await env.owner();
+      const repoRef = await findTerminalReference(() => owner("/api/terminals"), "repo-term");
 
-      const opened = await openLoopbackFilesChannel(origin, cookie);
+      const opened = await openLoopbackFilesChannel(env.origin, owner.cookie);
       expect(opened.status).toBe(200);
       if (!opened.channel) throw new Error("Expected loopback Files channel.");
 
@@ -316,14 +298,15 @@ test.describe("Files watch protocol (real filesystem and Git)", () => {
 
         // Measure Host daemon idle CPU after the write burst completes to confirm no sustained spike.
         await sleep(200);
-        const idleCpuStart = process.cpuUsage();
+        const cpuBefore = readProcessCpuMs(env.hostDaemon.pid);
         await sleep(500);
-        const idleCpuDelta = process.cpuUsage(idleCpuStart);
-        const idleCpuMs = (idleCpuDelta.user + idleCpuDelta.system) / 1_000;
+        const cpuAfter = readProcessCpuMs(env.hostDaemon.pid);
 
         // Exact pushed event count for all 1,000 ignored writes must be 0.
         expect(events.length).toBe(0);
-        expect(idleCpuMs).toBeLessThan(250);
+        if (cpuBefore !== undefined && cpuAfter !== undefined) {
+          expect(cpuAfter - cpuBefore).toBeLessThan(250);
+        }
 
         // Confirm tracked writes still flow immediately after the stress burst.
         writeFileSync(join(fixture.repoDir, "post-stress.txt"), "live\n");
@@ -337,7 +320,7 @@ test.describe("Files watch protocol (real filesystem and Git)", () => {
         opened.channel.close();
       }
     } finally {
-      await hostDaemon.stop();
+      await env.dispose();
       await core.stop();
       fixture.cleanup();
       rmSync(root, { recursive: true, force: true });

@@ -48,6 +48,8 @@ function createLazyProtoLocalFilesClient(
   let inner: FilesChannelClient | undefined;
   let unsubInner: (() => void) | undefined;
   let disposed = false;
+  let desiredVisible = true;
+  const pendingOpenFiles = new Map<string, Set<string>>();
 
   function ensureInner(): Promise<FilesChannelClient> {
     if (disposed) {
@@ -78,8 +80,15 @@ function createLazyProtoLocalFilesClient(
             throw new FilesClientError("disconnected", "Files channel client disposed.");
           }
           inner = client;
+          if (!desiredVisible) client.setVisible?.(false);
+          for (const [root, paths] of pendingOpenFiles) {
+            for (const path of paths) {
+              client.trackOpenFile?.(root, path);
+            }
+          }
+          pendingOpenFiles.clear();
           const sync = (): void => {
-            const next = client.getState();
+            const next = client.store?.getState() ?? client.getState();
             store.setState({ ...store.getState(), ...next });
           };
           sync();
@@ -122,8 +131,26 @@ function createLazyProtoLocalFilesClient(
       ensureInner().then((c) => c.watchRoot(root, onEvent, options)),
     watchChanges: (root, onSnapshot, options) =>
       ensureInner().then((c) => c.watchChanges(root, onSnapshot, options)),
+    setVisible(visible: boolean) {
+      desiredVisible = visible;
+      inner?.setVisible?.(visible);
+    },
+    trackOpenFile(root: string, path: string) {
+      if (inner?.trackOpenFile) {
+        return inner.trackOpenFile(root, path);
+      }
+      let set = pendingOpenFiles.get(root);
+      if (!set) {
+        set = new Set();
+        pendingOpenFiles.set(root, set);
+      }
+      set.add(path);
+      return () => {
+        pendingOpenFiles.get(root)?.delete(path);
+      };
+    },
     store,
-    isWatchingRoot: () => false,
+    isWatchingRoot: (root: string) => inner?.isWatchingRoot?.(root) ?? false,
     getState: store.getState,
     subscribe: store.subscribe,
     dispose() {
