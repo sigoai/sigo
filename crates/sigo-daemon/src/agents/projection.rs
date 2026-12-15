@@ -1100,6 +1100,32 @@ impl AgentProjectionManager {
         writer: RpcResponseWriter,
         ctx: RpcContext,
     ) -> Result<(), Trailer> {
+        self.wait_agent_with_revocation(req, writer, ctx, None, |resp| resp)
+            .await
+    }
+
+    /// Streams `WaitAgent` state transitions until `Done`, error, timeout, cancellation, or
+    /// optional Relay device revocation (used by both owner `AgentService` and Trusted-device-only
+    /// `RemoteComputerTargetService/WaitTargetAgent`).
+    pub async fn wait_agent_with_revocation<M, F>(
+        &self,
+        req: WaitAgentRequest,
+        writer: RpcResponseWriter,
+        ctx: RpcContext,
+        mut revocation_rx: Option<watch::Receiver<bool>>,
+        map_response: F,
+    ) -> Result<(), Trailer>
+    where
+        M: prost::Message,
+        F: Fn(WaitAgentResponse) -> M,
+    {
+        if revocation_rx.as_ref().is_some_and(|rx| *rx.borrow()) {
+            return Err(Trailer::error(
+                StatusCode::Unauthenticated,
+                sigo_protocol::DOMAIN_CODE_DEVICE_REVOKED,
+                "Device access was revoked.",
+            ));
+        }
         let Some(pref) = req.reference else {
             return Err(Trailer::error(
                 StatusCode::InvalidArgument,
@@ -1125,13 +1151,12 @@ impl AgentProjectionManager {
         let local_env_id = self.inner.streams.local_environment_id();
 
         if target.environment_id != local_env_id {
-            let _ = writer
-                .send(&WaitAgentResponse {
-                    kind: WaitAgentEventKind::Error as i32,
-                    entry: None,
-                    error_code: "agent_gone".to_owned(),
-                })
-                .await;
+            let msg = map_response(WaitAgentResponse {
+                kind: WaitAgentEventKind::Error as i32,
+                entry: None,
+                error_code: "agent_gone".to_owned(),
+            });
+            let _ = writer.send(&msg).await;
             return Ok(());
         }
 
@@ -1148,6 +1173,13 @@ impl AgentProjectionManager {
         loop {
             if ctx.is_cancelled() {
                 return Ok(());
+            }
+            if revocation_rx.as_ref().is_some_and(|rx| *rx.borrow()) {
+                return Err(Trailer::error(
+                    StatusCode::Unauthenticated,
+                    sigo_protocol::DOMAIN_CODE_DEVICE_REVOKED,
+                    "Device access was revoked.",
+                ));
             }
 
             let event = match self.current() {
@@ -1219,7 +1251,8 @@ impl AgentProjectionManager {
                         ));
                     }
                 }
-                if writer.send(&resp).await.is_err() {
+                let mapped = map_response(resp);
+                if writer.send(&mapped).await.is_err() {
                     return Ok(());
                 }
                 if is_terminal {
@@ -1234,14 +1267,26 @@ impl AgentProjectionManager {
                     }
                 }
                 _ = tokio::time::sleep_until(deadline) => {
-                    let _ = writer
-                        .send(&WaitAgentResponse {
-                            kind: WaitAgentEventKind::Error as i32,
-                            entry: None,
-                            error_code: "wait_timeout".to_owned(),
-                        })
-                        .await;
+                    let msg = map_response(WaitAgentResponse {
+                        kind: WaitAgentEventKind::Error as i32,
+                        entry: None,
+                        error_code: "wait_timeout".to_owned(),
+                    });
+                    let _ = writer.send(&msg).await;
                     return Ok(());
+                }
+                _ = async {
+                    if let Some(ref mut rx) = revocation_rx {
+                        let _ = rx.wait_for(|&revoked| revoked).await;
+                    } else {
+                        std::future::pending::<()>().await;
+                    }
+                }, if revocation_rx.is_some() => {
+                    return Err(Trailer::error(
+                        StatusCode::Unauthenticated,
+                        sigo_protocol::DOMAIN_CODE_DEVICE_REVOKED,
+                        "Device access was revoked.",
+                    ));
                 }
                 _ = ctx.cancelled() => {
                     return Ok(());

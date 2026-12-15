@@ -4,18 +4,26 @@
 use std::path::Path;
 use std::time::Duration;
 
+use sigo_channel::rpc::RpcCallStream;
 use sigo_channel::session::MuxStream;
 use sigo_daemon::client::{LocalClientError, LocalDaemonClient};
 use sigo_protocol::environment::v1::call_remote_workbench_request::Operation as WorkbenchOp;
 use sigo_protocol::environment::v1::{
-    CallRemoteWorkbenchRequest, ConnectRemoteComputerRequest, GetRemoteWorkbenchCatalogRequest,
-    ListRemoteDevicesRequest, ListRemoteDevicesResponse, RemoteComputerOutcome,
+    CallRemoteWorkbenchRequest, ConnectRemoteComputerRequest, ExecRemoteTerminalProgramRequest,
+    GetRemoteWorkbenchCatalogRequest, ListRemoteAgentsRequest, ListRemoteDevicesRequest,
+    ListRemoteDevicesResponse, RemoteAgentEntry, RemoteAgentRequest, RemoteComputerOutcome,
     RemoteComputerTarget, RemoteTerminalAttachInit, RemoteWorkbenchCatalog,
-    RemoteWorkbenchScreenQuery, RemoteWorkbenchTerminalRef,
+    RemoteWorkbenchScreenQuery, RemoteWorkbenchTerminalRef, ReplyRemoteAgentRequest,
+    SendRemoteTerminalInputRequest, StopRemoteAgentRequest, WaitRemoteAgentRequest,
+};
+use sigo_protocol::terminal::v1::{
+    ExecProgramRequest, ExecProgramResponse, SendInputRequest, SendInputResponse,
 };
 use sigo_protocol::terminals::v1::{
-    GetCatalogResponse, ReadScreenRequest, ReadScreenResponse, WorkbenchPane, WorkbenchSpace,
-    WorkbenchTab, WorkbenchTarget, WorkbenchTerminal,
+    AgentEntry, AgentRequest, AgentTerminalRef, GetCatalogResponse, ListAgentsResponse,
+    ReadScreenRequest, ReadScreenResponse, ReplyAgentRequest, ReplyAgentResponse, StopAgentRequest,
+    StopAgentResponse, WaitAgentRequest, WorkbenchPane, WorkbenchSpace, WorkbenchTab,
+    WorkbenchTarget, WorkbenchTerminal,
 };
 use sigo_records::records::TerminalReference;
 
@@ -491,4 +499,303 @@ pub(crate) async fn open_remote_terminal_attach(
             Err(report_remote_failure(&reply.error_code, &entry.computer.id))
         }
     }
+}
+
+/// Active remote agent wait RPC stream through the local Host daemon Unix socket.
+pub struct RemoteAgentWaitStream {
+    pub client: LocalDaemonClient,
+    pub stream: RpcCallStream,
+}
+
+pub(crate) fn remote_agent_entry_to_proto(entry: RemoteAgentEntry) -> AgentEntry {
+    AgentEntry {
+        reference: entry.reference.map(|r| AgentTerminalRef {
+            environment_id: r.environment_id,
+            core_id: r.core_id,
+            address: r.address,
+        }),
+        has_created_at: entry.has_created_at,
+        created_at: entry.created_at,
+        group: entry.group,
+        state: entry.state,
+        title: entry.title,
+        agent: entry.agent,
+        kind: entry.kind,
+        has_message: entry.has_message,
+        message: entry.message,
+        has_progress: entry.has_progress,
+        progress: entry.progress,
+        has_since: entry.has_since,
+        since: entry.since,
+        turn: entry.turn,
+        parent: entry.parent.map(|r| AgentTerminalRef {
+            environment_id: r.environment_id,
+            core_id: r.core_id,
+            address: r.address,
+        }),
+        detached: entry.detached,
+        cwd: entry.cwd,
+        request: entry.request.map(|req| AgentRequest {
+            reference: req.reference.map(|r| AgentTerminalRef {
+                environment_id: r.environment_id,
+                core_id: r.core_id,
+                address: r.address,
+            }),
+            created_at: req.created_at,
+            turn: req.turn,
+            blocked_at: req.blocked_at,
+        }),
+        pinned: entry.pinned,
+    }
+}
+
+/// Lists agents on a remote Computer via `RemoteComputerService/ListRemoteAgents`.
+pub(crate) async fn list_remote_agents(
+    state_dir: &Path,
+    catalog: &ComputerCatalog,
+    entry: &CatalogEntry,
+    timeout: Duration,
+) -> Result<ListAgentsResponse, RemoteConnectError> {
+    let target = build_remote_target(catalog, entry)?;
+    let client = LocalDaemonClient::connect(state_dir, LOCAL_DAEMON_CHECK_TIMEOUT)
+        .await
+        .map_err(map_local_client_error)?;
+    let resp = client
+        .list_remote_agents(
+            &ListRemoteAgentsRequest {
+                target: Some(target),
+            },
+            timeout,
+        )
+        .await;
+    client.close();
+    let resp = resp.map_err(map_local_client_error)?;
+
+    match RemoteComputerOutcome::try_from(resp.outcome) {
+        Ok(RemoteComputerOutcome::Agents) => Ok(ListAgentsResponse {
+            entries: resp
+                .entries
+                .into_iter()
+                .map(remote_agent_entry_to_proto)
+                .collect(),
+            error_code: resp.agent_error_code,
+        }),
+        Ok(RemoteComputerOutcome::Pending) => Err(pending_approval_error(
+            &resp.verification_code,
+            &entry.computer.id,
+        )),
+        _ => Err(report_remote_failure(&resp.error_code, &entry.computer.id)),
+    }
+}
+
+/// Opens a server-streaming `RemoteComputerService/WaitRemoteAgent` call via the local Host daemon.
+pub(crate) async fn open_remote_agent_wait(
+    state_dir: &Path,
+    catalog: &ComputerCatalog,
+    entry: &CatalogEntry,
+    req: &WaitAgentRequest,
+    timeout: Duration,
+) -> Result<RemoteAgentWaitStream, RemoteConnectError> {
+    let target = build_remote_target(catalog, entry)?;
+    let client = LocalDaemonClient::connect(state_dir, LOCAL_DAEMON_CHECK_TIMEOUT)
+        .await
+        .map_err(map_local_client_error)?;
+    let wait_req = WaitRemoteAgentRequest {
+        target: Some(target),
+        reference: req.reference.as_ref().map(|r| RemoteWorkbenchTerminalRef {
+            environment_id: r.environment_id.clone(),
+            core_id: r.core_id.clone(),
+            address: r.address.clone(),
+        }),
+        has_created_at: req.has_created_at,
+        created_at: req.created_at,
+        timeout_ms: req.timeout_ms,
+    };
+    let stream = match client.wait_remote_agent(&wait_req, timeout).await {
+        Ok(stream) => stream,
+        Err(err) => {
+            client.close();
+            return Err(map_local_client_error(err));
+        }
+    };
+    Ok(RemoteAgentWaitStream { client, stream })
+}
+
+/// Replies to a remote agent's current Request via `RemoteComputerService/ReplyRemoteAgent`.
+pub(crate) async fn reply_remote_agent(
+    state_dir: &Path,
+    catalog: &ComputerCatalog,
+    entry: &CatalogEntry,
+    req: &ReplyAgentRequest,
+    timeout: Duration,
+) -> Result<ReplyAgentResponse, RemoteConnectError> {
+    let target = build_remote_target(catalog, entry)?;
+    let client = LocalDaemonClient::connect(state_dir, LOCAL_DAEMON_CHECK_TIMEOUT)
+        .await
+        .map_err(map_local_client_error)?;
+    let remote_req = ReplyRemoteAgentRequest {
+        target: Some(target),
+        request: req.request.as_ref().map(|r| RemoteAgentRequest {
+            reference: r.reference.as_ref().map(|rf| RemoteWorkbenchTerminalRef {
+                environment_id: rf.environment_id.clone(),
+                core_id: rf.core_id.clone(),
+                address: rf.address.clone(),
+            }),
+            created_at: r.created_at,
+            turn: r.turn,
+            blocked_at: r.blocked_at,
+        }),
+        input_kind: req.input_kind,
+        input_value: req.input_value.clone(),
+    };
+    let resp = client.reply_remote_agent(&remote_req, timeout).await;
+    client.close();
+    let resp = resp.map_err(map_local_client_error)?;
+
+    match RemoteComputerOutcome::try_from(resp.outcome) {
+        Ok(RemoteComputerOutcome::AgentReply) => Ok(ReplyAgentResponse {
+            status: resp.status,
+            error_code: resp.agent_error_code,
+            agent: resp.agent.map(remote_agent_entry_to_proto),
+        }),
+        Ok(RemoteComputerOutcome::Pending) => Err(pending_approval_error(
+            &resp.verification_code,
+            &entry.computer.id,
+        )),
+        _ => Err(report_remote_failure(&resp.error_code, &entry.computer.id)),
+    }
+}
+
+/// Stops a remote agent's current turn via `RemoteComputerService/StopRemoteAgent`.
+pub(crate) async fn stop_remote_agent(
+    state_dir: &Path,
+    catalog: &ComputerCatalog,
+    entry: &CatalogEntry,
+    req: &StopAgentRequest,
+    timeout: Duration,
+) -> Result<StopAgentResponse, RemoteConnectError> {
+    let target = build_remote_target(catalog, entry)?;
+    let client = LocalDaemonClient::connect(state_dir, LOCAL_DAEMON_CHECK_TIMEOUT)
+        .await
+        .map_err(map_local_client_error)?;
+    let remote_req = StopRemoteAgentRequest {
+        target: Some(target),
+        reference: req.reference.as_ref().map(|r| RemoteWorkbenchTerminalRef {
+            environment_id: r.environment_id.clone(),
+            core_id: r.core_id.clone(),
+            address: r.address.clone(),
+        }),
+        has_created_at: req.has_created_at,
+        created_at: req.created_at,
+        turn: req.turn,
+        state: req.state,
+        has_since: req.has_since,
+        since: req.since,
+    };
+    let resp = client.stop_remote_agent(&remote_req, timeout).await;
+    client.close();
+    let resp = resp.map_err(map_local_client_error)?;
+
+    match RemoteComputerOutcome::try_from(resp.outcome) {
+        Ok(RemoteComputerOutcome::AgentStopped) => Ok(StopAgentResponse {
+            stopped: resp.stopped,
+            error_code: resp.agent_error_code,
+        }),
+        Ok(RemoteComputerOutcome::Pending) => Err(pending_approval_error(
+            &resp.verification_code,
+            &entry.computer.id,
+        )),
+        _ => Err(report_remote_failure(&resp.error_code, &entry.computer.id)),
+    }
+}
+
+/// Sends exact bytes to a remote Terminal via `RemoteComputerService/SendRemoteTerminalInput`.
+pub(crate) async fn send_remote_terminal_input(
+    state_dir: &Path,
+    catalog: &ComputerCatalog,
+    entry: &CatalogEntry,
+    req: &SendInputRequest,
+    timeout: Duration,
+) -> Result<SendInputResponse, RemoteConnectError> {
+    let target = build_remote_target(catalog, entry)?;
+    let client = LocalDaemonClient::connect(state_dir, LOCAL_DAEMON_CHECK_TIMEOUT)
+        .await
+        .map_err(map_local_client_error)?;
+    let remote_req = SendRemoteTerminalInputRequest {
+        target: Some(target),
+        reference: req.reference.as_ref().map(|r| RemoteWorkbenchTerminalRef {
+            environment_id: r.environment_id.clone(),
+            core_id: r.core_id.clone(),
+            address: r.address.clone(),
+        }),
+        data: req.data.clone(),
+    };
+    let resp = client
+        .send_remote_terminal_input(&remote_req, timeout)
+        .await;
+    client.close();
+    let resp = resp.map_err(map_local_client_error)?;
+
+    match RemoteComputerOutcome::try_from(resp.outcome) {
+        Ok(RemoteComputerOutcome::TerminalSent) => Ok(SendInputResponse {
+            accepted: resp.accepted,
+            error_code: resp.terminal_error_code,
+        }),
+        Ok(RemoteComputerOutcome::Pending) => Err(pending_approval_error(
+            &resp.verification_code,
+            &entry.computer.id,
+        )),
+        _ => Err(report_remote_failure(&resp.error_code, &entry.computer.id)),
+    }
+}
+
+/// Executes a program in a remote Terminal's working directory via
+/// `RemoteComputerService/ExecRemoteTerminalProgram`.
+pub(crate) async fn exec_remote_terminal_program(
+    state_dir: &Path,
+    catalog: &ComputerCatalog,
+    entry: &CatalogEntry,
+    req: &ExecProgramRequest,
+    timeout: Duration,
+) -> Result<ExecProgramResponse, RemoteConnectError> {
+    let target = build_remote_target(catalog, entry)?;
+    let client = LocalDaemonClient::connect(state_dir, LOCAL_DAEMON_CHECK_TIMEOUT)
+        .await
+        .map_err(map_local_client_error)?;
+    let remote_req = ExecRemoteTerminalProgramRequest {
+        target: Some(target),
+        reference: req.reference.as_ref().map(|r| RemoteWorkbenchTerminalRef {
+            environment_id: r.environment_id.clone(),
+            core_id: r.core_id.clone(),
+            address: r.address.clone(),
+        }),
+        argv: req.argv.clone(),
+        timeout_seconds: req.timeout_seconds,
+    };
+    let resp = client
+        .exec_remote_terminal_program(&remote_req, timeout)
+        .await;
+    client.close();
+    let resp = resp.map_err(map_local_client_error)?;
+
+    match RemoteComputerOutcome::try_from(resp.outcome) {
+        Ok(RemoteComputerOutcome::TerminalExecuted) => Ok(ExecProgramResponse {
+            stdout: resp.stdout,
+            stderr: resp.stderr,
+            has_exit_code: resp.has_exit_code,
+            exit_code: resp.exit_code,
+            timed_out: resp.timed_out,
+            truncated: resp.truncated,
+            error_code: resp.terminal_error_code,
+        }),
+        Ok(RemoteComputerOutcome::Pending) => Err(pending_approval_error(
+            &resp.verification_code,
+            &entry.computer.id,
+        )),
+        _ => Err(report_remote_failure(&resp.error_code, &entry.computer.id)),
+    }
+}
+
+pub(crate) fn pending_remote_approval_error(code: &str, computer_id: &str) -> CliError {
+    pending_approval_error(code, computer_id).into_cli_error()
 }

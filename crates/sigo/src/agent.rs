@@ -1,9 +1,9 @@
 //! Local CLI `sigo agent list/view/reply/stop/wait` and shared agent catalog loader (ADR-0063, ADR-0072).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{self, IsTerminal, Write};
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 use sigo_daemon::agents::inbox::{
@@ -13,6 +13,9 @@ use sigo_daemon::agents::projection::{
     MAX_AGENT_WAIT_MS, is_valid_quick_reply_key, is_valid_quick_reply_text,
 };
 use sigo_daemon::client::LocalDaemonClient;
+use sigo_protocol::environment::v1::{
+    RemoteAgentWaitEventKind, RemoteComputerOutcome, WaitRemoteAgentResponse,
+};
 use sigo_protocol::terminals::v1::{
     AgentRequest as ProtoAgentRequest, AgentTerminalRef, ReplyAgentRequest, ReplyInputKind,
     StopAgentRequest, WaitAgentEventKind, WaitAgentRequest, WaitAgentResponse,
@@ -24,12 +27,20 @@ use sigo_records::reference::{
 };
 
 use crate::codes::{ErrorCode, ExitCode};
+use crate::completion::{CachedRemoteAgent, save_remote_agent_names};
 use crate::local_state::cli_state_dir;
 use crate::output::{CliError, OutputWriter};
+use crate::remote_computer::{
+    list_remote_agents, open_remote_agent_wait, pending_remote_approval_error,
+    remote_agent_entry_to_proto, reply_remote_agent, report_remote_failure, stop_remote_agent,
+};
 use crate::table::format_table;
 use crate::terminal::{
-    ProjectedCatalog, TerminalRow, WorkbenchIssue, build_current_thread_runtime,
-    map_daemon_connect_error, project_local_catalog, read_reference_context,
+    TerminalRow, WorkbenchIssue, build_current_thread_runtime, map_daemon_connect_error,
+};
+use crate::workbench::{
+    MultiComputerWorkbench, build_resource_urls, encode_path_segment, launch_browser_checked,
+    read_workbench_catalog,
 };
 
 const LOCAL_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
@@ -103,10 +114,9 @@ struct SelectedAgent {
 }
 
 struct LoadedAgents {
-    catalog: ProjectedCatalog,
+    workbench: MultiComputerWorkbench,
     agent_catalog: Vec<ReferenceComputer>,
     selected_order: Vec<SelectedAgent>,
-    workbench_origin: Option<String>,
 }
 
 /// Replaces control characters with spaces for safe terminal display.
@@ -230,47 +240,128 @@ fn build_agent_catalog(
         .collect()
 }
 
-async fn load_local_agents(
+fn now_unix_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis().min(u128::from(u64::MAX)) as u64)
+        .unwrap_or(0)
+}
+
+async fn load_agents(
     state_dir: &Path,
     computer_filter: Option<&str>,
-) -> Result<(LocalDaemonClient, LoadedAgents), CliError> {
-    let client = LocalDaemonClient::connect(state_dir, LOCAL_CONNECT_TIMEOUT)
-        .await
-        .map_err(map_daemon_connect_error)?;
+    selector: Option<&str>,
+    command: &str,
+) -> Result<LoadedAgents, CliError> {
+    let mut workbench = read_workbench_catalog(
+        state_dir,
+        computer_filter,
+        selector,
+        Some(ResourceKind::Pane),
+        command,
+    )
+    .await?;
 
-    let catalog_resp = client
-        .list_catalog(AGENT_REQUEST_TIMEOUT)
-        .await
-        .map_err(map_daemon_connect_error)?;
-    let projected = project_local_catalog(&catalog_resp, read_reference_context());
+    let mut entries_by_key: HashMap<String, InboxEntry> = HashMap::new();
+    let mut ordered_keys: Vec<String> = Vec::new();
+    let mut completed_computers: HashSet<String> = HashSet::new();
+    let mut any_succeeded = false;
+    let total_computers = workbench.computers.len();
 
-    if let Some(filter) = computer_filter {
-        let resolved = resolve_reference(
-            &projected.catalog,
-            ResourceKind::Computer,
-            Some(filter),
-            None,
-        );
-        if !matches!(resolved, ReferenceResolution::Resolved { .. }) {
-            client.close();
-            return Err(CliError::new(
-                ErrorCode::Failed,
-                format!("No local Computer matches '{filter}'."),
-                "sigo agent list",
-            ));
+    for comp in &workbench.computers {
+        if comp.snapshot.is_none() {
+            continue;
+        }
+        let list_res = if comp.local {
+            match LocalDaemonClient::connect(state_dir, LOCAL_CONNECT_TIMEOUT).await {
+                Ok(client) => {
+                    let resp = client
+                        .list_agents(AGENT_REQUEST_TIMEOUT)
+                        .await
+                        .map_err(map_daemon_connect_error);
+                    client.close();
+                    resp.and_then(|r| {
+                        if !r.error_code.is_empty() {
+                            Err(agent_failure(&r.error_code))
+                        } else {
+                            Ok(r.entries)
+                        }
+                    })
+                }
+                Err(err) => Err(map_daemon_connect_error(err)),
+            }
+        } else {
+            match (workbench.account.as_ref(), comp.entry.as_ref()) {
+                (Some(acct), Some(entry)) => {
+                    if !entry.computer.online {
+                        Err(CliError::new(
+                            ErrorCode::ComputerOffline,
+                            "The selected Computer is offline.",
+                            "sigo computer list",
+                        ))
+                    } else {
+                        list_remote_agents(state_dir, acct, entry, AGENT_REQUEST_TIMEOUT)
+                            .await
+                            .map_err(|err| err.into_cli_error())
+                            .and_then(|r| {
+                                if !r.error_code.is_empty() {
+                                    Err(agent_failure(&r.error_code))
+                                } else {
+                                    Ok(r.entries)
+                                }
+                            })
+                    }
+                }
+                _ => Err(CliError::new(
+                    ErrorCode::SignInRequired,
+                    "Sign in to reach another Computer.",
+                    "sigo login",
+                )),
+            }
+        };
+
+        match list_res {
+            Ok(proto_entries) => {
+                for proto_entry in proto_entries {
+                    let Some(entry) = entry_from_proto(proto_entry) else {
+                        continue;
+                    };
+                    if entry.reference.environment_id != comp.id {
+                        continue;
+                    }
+                    let key = entry_key(
+                        &entry.reference.environment_id,
+                        &entry.reference.core_id,
+                        &entry.reference.address,
+                    );
+                    if !entries_by_key.contains_key(&key) {
+                        ordered_keys.push(key.clone());
+                    }
+                    entries_by_key.insert(key, entry);
+                }
+                completed_computers.insert(comp.id.clone());
+                any_succeeded = true;
+            }
+            Err(err) => {
+                if total_computers == 1 {
+                    return Err(err);
+                }
+                workbench.projected.issues.push(WorkbenchIssue {
+                    computer_id: Some(comp.id.clone()),
+                    computer_name: Some(comp.name.clone()),
+                    target_id: None,
+                    error: err,
+                });
+            }
         }
     }
 
-    let list_resp = client
-        .list_agents(AGENT_REQUEST_TIMEOUT)
-        .await
-        .map_err(map_daemon_connect_error)?;
-    if !list_resp.error_code.is_empty() {
-        client.close();
-        return Err(agent_failure(&list_resp.error_code));
+    if !any_succeeded && let Some(issue) = workbench.projected.issues.first() {
+        return Err(issue.error.clone());
     }
 
-    let live_terminals: HashMap<String, &TerminalRow> = projected
+    let live_terminals: HashMap<String, &TerminalRow> = workbench
+        .projected
         .terminal_rows
         .iter()
         .filter(|row| row.state == "live")
@@ -282,18 +373,12 @@ async fn load_local_agents(
         })
         .collect();
 
-    let mut entries_by_key: HashMap<String, InboxEntry> = HashMap::new();
     let mut selected_order: Vec<SelectedAgent> = Vec::new();
-    for proto_entry in list_resp.entries {
-        let Some(entry) = entry_from_proto(proto_entry) else {
+    for key in &ordered_keys {
+        let Some(entry) = entries_by_key.get(key) else {
             continue;
         };
-        let key = entry_key(
-            &entry.reference.environment_id,
-            &entry.reference.core_id,
-            &entry.reference.address,
-        );
-        let Some(terminal) = live_terminals.get(&key) else {
+        let Some(terminal) = live_terminals.get(key) else {
             continue;
         };
         let row = AgentRow {
@@ -311,29 +396,44 @@ async fn load_local_agents(
             request: entry.request.clone(),
             pinned: entry.mark.pinned,
         };
-        entries_by_key.insert(key, entry.clone());
-        selected_order.push(SelectedAgent { entry, row });
+        selected_order.push(SelectedAgent {
+            entry: entry.clone(),
+            row,
+        });
     }
     // Pinned live agents appear first while preserving canonical group/recency order within each half.
     selected_order.sort_by_key(|item| !item.row.pinned);
 
-    let agent_catalog = build_agent_catalog(&projected.catalog, &entries_by_key);
-    let workbench_origin = client
-        .status(Duration::from_millis(1_500))
-        .await
-        .ok()
-        .map(|s| s.workbench_origin)
-        .filter(|s| !s.is_empty());
+    let agent_catalog = build_agent_catalog(&workbench.projected.catalog, &entries_by_key);
 
-    Ok((
-        client,
-        LoadedAgents {
-            catalog: projected,
-            agent_catalog,
-            selected_order,
-            workbench_origin,
-        },
-    ))
+    if let Some(ref acct) = workbench.account
+        && let Some(ref scope) = acct.completion_scope
+    {
+        let observed = now_unix_ms();
+        for comp in &workbench.computers {
+            if comp.local || !completed_computers.contains(&comp.id) {
+                continue;
+            }
+            let Some(generation) = comp.entry.as_ref().and_then(|e| e.generation.as_deref()) else {
+                continue;
+            };
+            let names: Vec<CachedRemoteAgent> = selected_order
+                .iter()
+                .filter(|item| item.row.computer_id == comp.id)
+                .map(|item| CachedRemoteAgent {
+                    name: item.row.name.clone(),
+                    selector: item.row.selector.clone(),
+                })
+                .collect();
+            save_remote_agent_names(state_dir, scope, &comp.id, generation, &names, observed);
+        }
+    }
+
+    Ok(LoadedAgents {
+        workbench,
+        agent_catalog,
+        selected_order,
+    })
 }
 
 fn choose_agent<'a>(
@@ -358,7 +458,7 @@ fn choose_agent<'a>(
         &loaded.agent_catalog,
         ResourceKind::Pane,
         selector,
-        Some(&loaded.catalog.context),
+        Some(&loaded.workbench.projected.context),
     );
 
     match res {
@@ -479,11 +579,17 @@ pub fn run_agent_list_impl(
         Ok(rt) => rt,
         Err(err) => return output.failure(&err),
     };
-    let loaded = match rt.block_on(async {
-        let (client, loaded) = load_local_agents(&state_dir, computer_filter.as_deref()).await?;
-        client.close();
-        Ok::<_, CliError>(loaded)
-    }) {
+    let command = if inbox_only {
+        "sigo inbox"
+    } else {
+        "sigo agent list"
+    };
+    let loaded = match rt.block_on(load_agents(
+        &state_dir,
+        computer_filter.as_deref(),
+        None,
+        command,
+    )) {
         Ok(loaded) => loaded,
         Err(err) => return output.failure(&err),
     };
@@ -496,7 +602,7 @@ pub fn run_agent_list_impl(
         .collect();
 
     if !output.is_json() {
-        for issue in &loaded.catalog.issues {
+        for issue in &loaded.workbench.projected.issues {
             let prefix = issue
                 .computer_name
                 .as_deref()
@@ -523,7 +629,7 @@ pub fn run_agent_list_impl(
         &AgentListRecord {
             record_type: if inbox_only { "inbox" } else { "agent_list" },
             agents: &agents,
-            issues: &loaded.catalog.issues,
+            issues: &loaded.workbench.projected.issues,
         },
         &human,
     );
@@ -548,39 +654,66 @@ pub fn run_view(
         Err(err) => return output.failure(&err),
     };
 
+    enum ViewOutcome {
+        Web { url: String, launch_url: String },
+        Agent(Box<AgentRow>),
+    }
+
     let res = rt.block_on(async {
-        let (client, loaded) = load_local_agents(&state_dir, computer.as_deref()).await?;
-        client.close();
+        let loaded = load_agents(
+            &state_dir,
+            computer.as_deref(),
+            agent.as_deref(),
+            "sigo agent view",
+        )
+        .await?;
         let (selected, _) = choose_agent(&loaded, agent.as_deref(), "sigo agent view")?;
-        Ok::<_, CliError>((selected.row.clone(), loaded.workbench_origin))
+        if web {
+            let comp = loaded
+                .workbench
+                .computers
+                .iter()
+                .find(|c| c.id == selected.row.computer_id);
+            let is_local = comp.is_some_and(|c| c.local);
+            let path = format!(
+                "/computers/{}/terminals/{}/{}",
+                encode_path_segment(&selected.entry.reference.environment_id),
+                encode_path_segment(&selected.entry.reference.core_id),
+                encode_path_segment(&selected.entry.reference.address),
+            );
+            let service = loaded.workbench.account.as_ref().map(|a| &a.service);
+            let (url, launch_url) =
+                build_resource_urls(&state_dir, service, is_local, &path, &[], true).await?;
+            return Ok::<_, CliError>(ViewOutcome::Web { url, launch_url });
+        }
+        Ok(ViewOutcome::Agent(Box::new(selected.row.clone())))
     });
 
     match res {
-        Ok((row, workbench_origin)) => {
-            if web {
-                let Some(origin) = workbench_origin else {
-                    return output.failure(&CliError::new(
-                        ErrorCode::ComputerOffline,
-                        "Local workbench is not available.",
-                        "sigo open",
-                    ));
-                };
-                let url = format!("{origin}/");
-                #[derive(Serialize)]
-                struct WebOpen<'a> {
-                    #[serde(rename = "type")]
-                    record_type: &'static str,
-                    url: &'a str,
-                }
-                output.result(
-                    &WebOpen {
-                        record_type: "web_open",
-                        url: &url,
-                    },
-                    &url,
-                );
-                return ExitCode::Success;
+        Ok(ViewOutcome::Web { url, launch_url }) => {
+            if !launch_browser_checked(&launch_url) {
+                return output.failure(&CliError::new(
+                    ErrorCode::Failed,
+                    "Could not start a browser.",
+                    format!("Open this address in your browser: {url}"),
+                ));
             }
+            #[derive(Serialize)]
+            struct WebOpen<'a> {
+                #[serde(rename = "type")]
+                record_type: &'static str,
+                url: &'a str,
+            }
+            output.result(
+                &WebOpen {
+                    record_type: "web_open",
+                    url: &url,
+                },
+                &url,
+            );
+            ExitCode::Success
+        }
+        Ok(ViewOutcome::Agent(row)) => {
             let mut lines = vec![
                 format!("{} · {}", sanitize_display(&row.name), row.state),
                 format!("  Computer: {}", sanitize_display(&row.computer)),
@@ -654,16 +787,10 @@ pub fn run_reply(
     };
 
     let res = rt.block_on(async {
-        let (client, loaded) = load_local_agents(&state_dir, computer.as_deref()).await?;
-        let (selected, _) = match choose_agent(&loaded, agent.as_deref(), command) {
-            Ok(pair) => pair,
-            Err(err) => {
-                client.close();
-                return Err(err);
-            }
-        };
+        let loaded =
+            load_agents(&state_dir, computer.as_deref(), agent.as_deref(), command).await?;
+        let (selected, _) = choose_agent(&loaded, agent.as_deref(), command)?;
         let Some(request) = selected.entry.request.clone() else {
-            client.close();
             return Err(CliError::new(
                 ErrorCode::Failed,
                 "The selected agent has no current Request to answer.",
@@ -684,11 +811,43 @@ pub fn run_reply(
             input_kind: input_kind as i32,
             input_value,
         };
-        let resp = client
-            .reply_agent(&reply_req, AGENT_REQUEST_TIMEOUT)
-            .await
-            .map_err(|_| agent_failure("outcome_unknown"))?;
-        client.close();
+        let comp = loaded
+            .workbench
+            .computers
+            .iter()
+            .find(|c| c.id == selected.row.computer_id);
+        let resp = if comp.is_some_and(|c| c.local) {
+            let client = LocalDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT)
+                .await
+                .map_err(map_daemon_connect_error)?;
+            let r = client
+                .reply_agent(&reply_req, AGENT_REQUEST_TIMEOUT)
+                .await
+                .map_err(|_| agent_failure("outcome_unknown"));
+            client.close();
+            r?
+        } else {
+            let (Some(acct), Some(entry)) = (
+                loaded.workbench.account.as_ref(),
+                comp.and_then(|c| c.entry.as_ref()),
+            ) else {
+                return Err(CliError::new(
+                    ErrorCode::SignInRequired,
+                    "Sign in to reach another Computer.",
+                    "sigo login",
+                ));
+            };
+            if !entry.computer.online {
+                return Err(CliError::new(
+                    ErrorCode::ComputerOffline,
+                    "The selected Computer is offline.",
+                    "sigo computer list",
+                ));
+            }
+            reply_remote_agent(&state_dir, acct, entry, &reply_req, AGENT_REQUEST_TIMEOUT)
+                .await
+                .map_err(|err| err.into_cli_error())?
+        };
         if !resp.error_code.is_empty() {
             return Err(agent_failure(&resp.error_code));
         }
@@ -768,25 +927,17 @@ pub fn run_stop(
     };
 
     let res = rt.block_on(async {
-        let (client, loaded) = load_local_agents(&state_dir, computer.as_deref()).await?;
-        let (selected, _) = match choose_agent(&loaded, agent.as_deref(), command) {
-            Ok(pair) => pair,
-            Err(err) => {
-                client.close();
-                return Err(err);
-            }
-        };
-        if let Err(err) = confirm_change(
+        let loaded =
+            load_agents(&state_dir, computer.as_deref(), agent.as_deref(), command).await?;
+        let (selected, _) = choose_agent(&loaded, agent.as_deref(), command)?;
+        confirm_change(
             yes,
             &format!(
                 "Stop the turn for {}?",
                 sanitize_display(&selected.row.name)
             ),
             command,
-        ) {
-            client.close();
-            return Err(err);
-        }
+        )?;
         let stop_req = StopAgentRequest {
             reference: Some(AgentTerminalRef {
                 environment_id: selected.entry.reference.environment_id.clone(),
@@ -800,11 +951,43 @@ pub fn run_stop(
             has_since: selected.entry.since.is_some(),
             since: selected.entry.since.unwrap_or(0),
         };
-        let resp = client
-            .stop_agent(&stop_req, AGENT_REQUEST_TIMEOUT)
-            .await
-            .map_err(|_| agent_failure("outcome_unknown"))?;
-        client.close();
+        let comp = loaded
+            .workbench
+            .computers
+            .iter()
+            .find(|c| c.id == selected.row.computer_id);
+        let resp = if comp.is_some_and(|c| c.local) {
+            let client = LocalDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT)
+                .await
+                .map_err(map_daemon_connect_error)?;
+            let r = client
+                .stop_agent(&stop_req, AGENT_REQUEST_TIMEOUT)
+                .await
+                .map_err(|_| agent_failure("outcome_unknown"));
+            client.close();
+            r?
+        } else {
+            let (Some(acct), Some(entry)) = (
+                loaded.workbench.account.as_ref(),
+                comp.and_then(|c| c.entry.as_ref()),
+            ) else {
+                return Err(CliError::new(
+                    ErrorCode::SignInRequired,
+                    "Sign in to reach another Computer.",
+                    "sigo login",
+                ));
+            };
+            if !entry.computer.online {
+                return Err(CliError::new(
+                    ErrorCode::ComputerOffline,
+                    "The selected Computer is offline.",
+                    "sigo computer list",
+                ));
+            }
+            stop_remote_agent(&state_dir, acct, entry, &stop_req, AGENT_REQUEST_TIMEOUT)
+                .await
+                .map_err(|err| err.into_cli_error())?
+        };
         if !resp.error_code.is_empty() {
             return Err(agent_failure(&resp.error_code));
         }
@@ -866,16 +1049,14 @@ pub fn run_wait(
     };
 
     rt.block_on(async {
-        let (client, loaded) = match load_local_agents(&state_dir, computer.as_deref()).await {
-            Ok(pair) => pair,
-            Err(err) => return output.failure(&err),
-        };
+        let loaded =
+            match load_agents(&state_dir, computer.as_deref(), agent.as_deref(), command).await {
+                Ok(loaded) => loaded,
+                Err(err) => return output.failure(&err),
+            };
         let (selected, _) = match choose_agent(&loaded, agent.as_deref(), command) {
             Ok(pair) => pair,
-            Err(err) => {
-                client.close();
-                return output.failure(&err);
-            }
+            Err(err) => return output.failure(&err),
         };
         let row = selected.row.clone();
         let wait_req = WaitAgentRequest {
@@ -889,21 +1070,141 @@ pub fn run_wait(
             timeout_ms,
         };
         let call_timeout = AGENT_REQUEST_TIMEOUT + Duration::from_millis(timeout_ms);
-        let mut stream = match client.wait_agent(&wait_req, call_timeout).await {
-            Ok(stream) => stream,
-            Err(err) => {
-                client.close();
-                return output.failure(&map_daemon_connect_error(err));
+        let comp = loaded
+            .workbench
+            .computers
+            .iter()
+            .find(|c| c.id == row.computer_id);
+
+        if comp.is_some_and(|c| c.local) {
+            let client = match LocalDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT).await {
+                Ok(c) => c,
+                Err(err) => return output.failure(&map_daemon_connect_error(err)),
+            };
+            let mut stream = match client.wait_agent(&wait_req, call_timeout).await {
+                Ok(stream) => stream,
+                Err(err) => {
+                    client.close();
+                    return output.failure(&map_daemon_connect_error(err));
+                }
+            };
+
+            let mut final_exit: Option<ExitCode> = None;
+            loop {
+                let next = tokio::select! {
+                    msg = stream.recv_response::<WaitAgentResponse>() => msg,
+                    _ = tokio::signal::ctrl_c() => {
+                        stream.cancel();
+                        client.close();
+                        return output.failure(&CliError::new(
+                            ErrorCode::Failed,
+                            "Agent wait canceled.",
+                            "sigo agent view",
+                        ));
+                    }
+                };
+
+                match next {
+                    Ok(Some(resp)) => {
+                        let kind = WaitAgentEventKind::try_from(resp.kind)
+                            .unwrap_or(WaitAgentEventKind::Unspecified);
+                        match kind {
+                            WaitAgentEventKind::Agent => {
+                                if let Some(entry) = resp.entry.and_then(entry_from_proto) {
+                                    let state =
+                                        effective_agent_state_label(entry.state, entry.group);
+                                    if output.is_json() {
+                                        output.record(&AgentStateRecord {
+                                            record_type: "agent_state",
+                                            selector: &row.selector,
+                                            state,
+                                        });
+                                    } else {
+                                        output.progress(&format!(
+                                            "{} · {state}",
+                                            sanitize_display(&entry.title)
+                                        ));
+                                    }
+                                }
+                            }
+                            WaitAgentEventKind::Done => {
+                                let title = resp
+                                    .entry
+                                    .and_then(entry_from_proto)
+                                    .map(|e| e.title)
+                                    .unwrap_or_else(|| row.name.clone());
+                                output.result(
+                                    &AgentWaitRecord {
+                                        record_type: "agent_wait",
+                                        selector: &row.selector,
+                                        state: "Done",
+                                        until: "done",
+                                    },
+                                    &format!("{} · Done", sanitize_display(&title)),
+                                );
+                                final_exit = Some(ExitCode::Success);
+                                break;
+                            }
+                            WaitAgentEventKind::Error => {
+                                final_exit = Some(output.failure(&agent_failure(&resp.error_code)));
+                                break;
+                            }
+                            WaitAgentEventKind::Unspecified => {}
+                        }
+                    }
+                    Ok(None) => break,
+                    Err(_) => {
+                        final_exit = Some(output.failure(&CliError::new(
+                            ErrorCode::Failed,
+                            "The Agent stream ended before the result arrived.",
+                            "sigo status",
+                        )));
+                        break;
+                    }
+                }
             }
+
+            client.close();
+            return final_exit.unwrap_or_else(|| {
+                output.failure(&CliError::new(
+                    ErrorCode::Failed,
+                    "The Agent stream ended before the result arrived.",
+                    "sigo status",
+                ))
+            });
+        }
+
+        let (Some(acct), Some(entry)) = (
+            loaded.workbench.account.as_ref(),
+            comp.and_then(|c| c.entry.as_ref()),
+        ) else {
+            return output.failure(&CliError::new(
+                ErrorCode::SignInRequired,
+                "Sign in to reach another Computer.",
+                "sigo login",
+            ));
         };
+        if !entry.computer.online {
+            return output.failure(&CliError::new(
+                ErrorCode::ComputerOffline,
+                "The selected Computer is offline.",
+                "sigo computer list",
+            ));
+        }
+
+        let mut remote_wait =
+            match open_remote_agent_wait(&state_dir, acct, entry, &wait_req, call_timeout).await {
+                Ok(w) => w,
+                Err(err) => return output.failure(&err.into_cli_error()),
+            };
 
         let mut final_exit: Option<ExitCode> = None;
         loop {
             let next = tokio::select! {
-                msg = stream.recv_response::<WaitAgentResponse>() => msg,
+                msg = remote_wait.stream.recv_response::<WaitRemoteAgentResponse>() => msg,
                 _ = tokio::signal::ctrl_c() => {
-                    stream.cancel();
-                    client.close();
+                    remote_wait.stream.cancel();
+                    remote_wait.client.close();
                     return output.failure(&CliError::new(
                         ErrorCode::Failed,
                         "Agent wait canceled.",
@@ -913,52 +1214,95 @@ pub fn run_wait(
             };
 
             match next {
-                Ok(Some(resp)) => {
-                    let kind = WaitAgentEventKind::try_from(resp.kind)
-                        .unwrap_or(WaitAgentEventKind::Unspecified);
-                    match kind {
-                        WaitAgentEventKind::Agent => {
-                            if let Some(entry) = resp.entry.and_then(entry_from_proto) {
-                                let state = effective_agent_state_label(entry.state, entry.group);
-                                if output.is_json() {
-                                    output.record(&AgentStateRecord {
-                                        record_type: "agent_state",
-                                        selector: &row.selector,
-                                        state,
-                                    });
-                                } else {
-                                    output.progress(&format!(
-                                        "{} · {state}",
-                                        sanitize_display(&entry.title)
-                                    ));
+                Ok(Some(resp)) => match RemoteComputerOutcome::try_from(resp.outcome) {
+                    Ok(RemoteComputerOutcome::AgentEvent) => {
+                        let kind = RemoteAgentWaitEventKind::try_from(resp.event_kind)
+                            .unwrap_or(RemoteAgentWaitEventKind::Unspecified);
+                        match kind {
+                            RemoteAgentWaitEventKind::Agent => {
+                                if let Some(entry) = resp
+                                    .entry
+                                    .map(remote_agent_entry_to_proto)
+                                    .and_then(entry_from_proto)
+                                {
+                                    if entry.reference.environment_id != row.computer_id {
+                                        final_exit = Some(output.failure(&CliError::new(
+                                            ErrorCode::Failed,
+                                            "Agent response belongs to another Computer.",
+                                            "sigo status",
+                                        )));
+                                        break;
+                                    }
+                                    let state =
+                                        effective_agent_state_label(entry.state, entry.group);
+                                    if output.is_json() {
+                                        output.record(&AgentStateRecord {
+                                            record_type: "agent_state",
+                                            selector: &row.selector,
+                                            state,
+                                        });
+                                    } else {
+                                        output.progress(&format!(
+                                            "{} · {state}",
+                                            sanitize_display(&entry.title)
+                                        ));
+                                    }
                                 }
                             }
+                            RemoteAgentWaitEventKind::Done => {
+                                let parsed = resp
+                                    .entry
+                                    .map(remote_agent_entry_to_proto)
+                                    .and_then(entry_from_proto);
+                                if let Some(ref e) = parsed
+                                    && e.reference.environment_id != row.computer_id
+                                {
+                                    final_exit = Some(output.failure(&CliError::new(
+                                        ErrorCode::Failed,
+                                        "Agent response belongs to another Computer.",
+                                        "sigo status",
+                                    )));
+                                    break;
+                                }
+                                let title =
+                                    parsed.map(|e| e.title).unwrap_or_else(|| row.name.clone());
+                                output.result(
+                                    &AgentWaitRecord {
+                                        record_type: "agent_wait",
+                                        selector: &row.selector,
+                                        state: "Done",
+                                        until: "done",
+                                    },
+                                    &format!("{} · Done", sanitize_display(&title)),
+                                );
+                                final_exit = Some(ExitCode::Success);
+                                break;
+                            }
+                            RemoteAgentWaitEventKind::Error => {
+                                final_exit =
+                                    Some(output.failure(&agent_failure(&resp.agent_error_code)));
+                                break;
+                            }
+                            RemoteAgentWaitEventKind::Unspecified => {}
                         }
-                        WaitAgentEventKind::Done => {
-                            let title = resp
-                                .entry
-                                .and_then(entry_from_proto)
-                                .map(|e| e.title)
-                                .unwrap_or_else(|| row.name.clone());
-                            output.result(
-                                &AgentWaitRecord {
-                                    record_type: "agent_wait",
-                                    selector: &row.selector,
-                                    state: "Done",
-                                    until: "done",
-                                },
-                                &format!("{} · Done", sanitize_display(&title)),
-                            );
-                            final_exit = Some(ExitCode::Success);
-                            break;
-                        }
-                        WaitAgentEventKind::Error => {
-                            final_exit = Some(output.failure(&agent_failure(&resp.error_code)));
-                            break;
-                        }
-                        WaitAgentEventKind::Unspecified => {}
                     }
-                }
+                    Ok(RemoteComputerOutcome::Pending) => {
+                        final_exit = Some(output.failure(&pending_remote_approval_error(
+                            &resp.verification_code,
+                            &row.computer_id,
+                        )));
+                        break;
+                    }
+                    _ => {
+                        final_exit = Some(
+                            output.failure(
+                                &report_remote_failure(&resp.error_code, &row.computer_id)
+                                    .into_cli_error(),
+                            ),
+                        );
+                        break;
+                    }
+                },
                 Ok(None) => break,
                 Err(_) => {
                     final_exit = Some(output.failure(&CliError::new(
@@ -971,7 +1315,7 @@ pub fn run_wait(
             }
         }
 
-        client.close();
+        remote_wait.client.close();
         final_exit.unwrap_or_else(|| {
             output.failure(&CliError::new(
                 ErrorCode::Failed,
