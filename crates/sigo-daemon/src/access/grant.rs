@@ -85,10 +85,29 @@ pub fn is_valid_device_kind(value: &str) -> bool {
     matches!(value, "phone" | "tablet" | "computer" | "browser")
 }
 
-/// Validates a device label (`name` trimmed `1..=64` chars, valid `kind`).
+fn is_disallowed_label_char(ch: char) -> bool {
+    ch.is_control()
+        || matches!(
+            ch,
+            '\u{00AD}'
+                | '\u{061C}'
+                | '\u{180E}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2060}'..='\u{206F}'
+                | '\u{FEFF}'
+                | '\u{FFF9}'..='\u{FFFB}'
+        )
+}
+
+/// Validates a device label (`name` trimmed `1..=64` UTF-16 code units, no control/format chars, valid `kind`).
 pub fn validate_device_label(name: &str, kind: &str) -> Option<ValidatedDeviceLabel> {
     let trimmed = name.trim();
-    if trimmed.is_empty() || trimmed.len() > 64 || !is_valid_device_kind(kind) {
+    if trimmed.is_empty()
+        || trimmed.encode_utf16().count() > 64
+        || trimmed.chars().any(is_disallowed_label_char)
+        || !is_valid_device_kind(kind)
+    {
         return None;
     }
     Some(ValidatedDeviceLabel {
@@ -398,5 +417,19 @@ mod tests {
         assert!(validate_device_label("  iPhone 16  ", "phone").is_some());
         assert!(validate_device_label("   ", "phone").is_none());
         assert!(validate_device_label("Phone", "invalid").is_none());
+        // CJK names up to 64 UTF-16 code units (>64 UTF-8 bytes) are valid; control/format chars are rejected.
+        let cjk_30 = "\u{624B}".repeat(30);
+        assert!(cjk_30.len() > 64);
+        assert_eq!(
+            validate_device_label(&cjk_30, "phone"),
+            Some(ValidatedDeviceLabel {
+                name: cjk_30,
+                kind: "phone".to_owned(),
+            })
+        );
+        assert!(validate_device_label(&"a".repeat(65), "phone").is_none());
+        assert!(validate_device_label("evil\x1b[31mphone", "phone").is_none());
+        assert!(validate_device_label("two\nlines", "phone").is_none());
+        assert!(validate_device_label("hidden\u{200b}char", "phone").is_none());
     }
 }

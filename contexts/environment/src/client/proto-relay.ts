@@ -177,8 +177,22 @@ export async function redeemProtoChannelTicket(
     signal,
   );
   if (!reply) throw new EnvironmentError(500);
-  if (reply.status === 403) throw new AddDeviceRefused("invalid_ticket");
+  if (reply.status === 403) {
+    const code =
+      typeof reply.body === "object" && reply.body !== null && "error" in reply.body
+        ? reply.body.error
+        : undefined;
+    throw new AddDeviceRefused(code === "device_revoked" ? "device_revoked" : "invalid_ticket");
+  }
   if (reply.status !== 200) throw new EnvironmentError(reply.status);
+  if (
+    typeof reply.body !== "object" ||
+    reply.body === null ||
+    !("trusted" in reply.body) ||
+    reply.body.trusted !== true
+  ) {
+    throw new EnvironmentError(500);
+  }
 }
 
 /**
