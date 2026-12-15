@@ -1,4 +1,5 @@
 import type { NamespaceMigrationSet, SqliteExecutor, SqliteStore } from "@sigo/sqlite-store";
+import type { SyncStore } from "@sigo/sync-store";
 
 import type { WorkspaceRole } from "../contract.ts";
 import type {
@@ -291,18 +292,12 @@ export interface WorkspaceStoreKernelRuntime {
   readonly modules: readonly WorkspaceContentModule[];
   readonly mutationHandlers: ReadonlyMap<string, WorkspaceMutationHandler>;
   readonly queryHandlers: ReadonlyMap<string, WorkspaceQueryHandler>;
-  readonly bodyAdapters: ReadonlyMap<string, WorkspaceEntityBodyAdapter>;
   readonly now: () => number;
-  readonly alarmScheduler: WorkspaceAlarmScheduler | undefined;
-  readonly changeLogRetentionMs: number;
-  readonly mutationRetentionMs: number;
+  readonly sync: SyncStore;
   readonly onCloseMemberSockets:
     | ((accountId: string, reason: string) => void | Promise<void>)
     | undefined;
   readonly onCloseAllSockets: ((reason: string) => void | Promise<void>) | undefined;
-  readonly onBroadcastChanges:
-    | ((changes: readonly WorkspaceChangeRecord[], excludeSocketId?: string) => void)
-    | undefined;
   readonly onBroadcastRosterUpdated:
     | ((
         accountId: string,
@@ -313,7 +308,6 @@ export interface WorkspaceStoreKernelRuntime {
   readonly rooms: WorkspaceRoomRegistry;
   ensureMigrated(): void;
   createHookContext(now: number): WorkspaceHookContext;
-  syncDurableAlarm(): Promise<void>;
   dispatchEntityLifecycleEvents(
     events: readonly WorkspaceEntityLifecycleEvent[],
     now: number,

@@ -1,13 +1,11 @@
 import type { WorkspaceRosterSnapshot } from "../application/workspace-store-port.ts";
 import { WORKSPACE_RESTORE_WINDOW_MS, type WorkspaceRole } from "../contract.ts";
 import {
-  deleteAlarmTx,
   deleteMeta,
   KERNEL_PURGE_ALARM_OWNER,
   readIntMeta,
   readMeta,
   rosterRowSchema,
-  setAlarmTx,
   writeMeta,
 } from "./workspace-store-kernel-sql.ts";
 import type { WorkspaceStoreKernelRuntime } from "./workspace-store-kernel-types.ts";
@@ -106,10 +104,14 @@ export async function applyRosterSnapshotToStore(
     writeMeta(tx, "roster_version", String(snapshot.rosterVersion));
     if (snapshot.deletedAt !== null) {
       writeMeta(tx, "deleted_at", String(snapshot.deletedAt));
-      setAlarmTx(tx, KERNEL_PURGE_ALARM_OWNER, snapshot.deletedAt + WORKSPACE_RESTORE_WINDOW_MS);
+      runtime.sync.setAlarm(
+        tx,
+        KERNEL_PURGE_ALARM_OWNER,
+        snapshot.deletedAt + WORKSPACE_RESTORE_WINDOW_MS,
+      );
     } else {
       deleteMeta(tx, "deleted_at");
-      deleteAlarmTx(tx, KERNEL_PURGE_ALARM_OWNER);
+      runtime.sync.deleteAlarm(tx, KERNEL_PURGE_ALARM_OWNER);
     }
 
     tx.run("DELETE FROM ws_roster");
@@ -137,7 +139,7 @@ export async function applyRosterSnapshotToStore(
 
   if (!diff) return false;
 
-  await runtime.syncDurableAlarm();
+  await runtime.sync.syncDurableAlarm();
 
   const hookCtx = runtime.createHookContext(now);
 
