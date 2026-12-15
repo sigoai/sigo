@@ -17,7 +17,11 @@ import {
 } from "@sigo/conversations/server";
 import type { CoreSessions } from "@sigo/environment/server";
 import type { StreamRoute } from "@sigo/relay/contract";
-import { CODEX_CHAT_LABEL, type TerminalReference } from "@sigo/terminals/contract";
+import {
+  CLAUDE_CHAT_LABEL,
+  CODEX_CHAT_LABEL,
+  type TerminalReference,
+} from "@sigo/terminals/contract";
 import type { TerminalControl } from "@sigo/terminals/server";
 import { z } from "zod";
 
@@ -42,6 +46,23 @@ const terminalFactsSchema = z.object({
   status: z.object({ app: z.string().optional(), state: z.string().optional() }).nullish(),
   labels: z.record(z.string(), z.string()).nullish(),
 });
+
+/** What Chat needs to know of a terminal, from what core's `terminal.get` returned; undefined when it is not one. */
+export function conversationTerminalFacts(
+  raw: unknown,
+  remoteMachine: boolean,
+): ConversationTerminalFacts | undefined {
+  const facts = terminalFactsSchema.safeParse(raw);
+  if (!facts.success) return undefined;
+  return {
+    app: facts.data.status?.app,
+    state: facts.data.status?.state,
+    pid: facts.data.foreground?.pid ?? undefined,
+    remoteMachine,
+    codexChat: facts.data.labels?.[CODEX_CHAT_LABEL],
+    claudeChat: facts.data.labels?.[CLAUDE_CHAT_LABEL],
+  };
+}
 
 export const CONVERSATIONS_STREAM_ROUTE: StreamRoute = {
   path: CONVERSATIONS_CHANNEL_PATH,
@@ -95,15 +116,7 @@ export class ConversationsChannels {
     if (!core) return undefined;
     // Same lookup as the Files channel: a terminal core cannot return is reported as not found.
     const raw = await core.terminal(reference.address, signal).catch(() => undefined);
-    const facts = terminalFactsSchema.safeParse(raw);
-    if (!facts.success) return undefined;
-    return {
-      app: facts.data.status?.app,
-      state: facts.data.status?.state,
-      pid: facts.data.foreground?.pid ?? undefined,
-      remoteMachine: core.machine !== undefined,
-      codexChat: facts.data.labels?.[CODEX_CHAT_LABEL],
-    };
+    return conversationTerminalFacts(raw, core.machine !== undefined);
   }
 
   open(access: WorkbenchAccess, transport: ConversationChannelTransport): OpenChannel {

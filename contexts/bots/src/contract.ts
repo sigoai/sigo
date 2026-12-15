@@ -116,6 +116,7 @@ export {
   type GuardrailDecisionPayload,
   type QuestionDecisionAnswer,
   type QuestionDecisionOption,
+  type QuestionDecisionQuestion,
   type QuestionDecisionPayload,
   type SettingDecisionAnswer,
   type SettingDecisionPayload,

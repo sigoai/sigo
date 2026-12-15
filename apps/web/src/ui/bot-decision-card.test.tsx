@@ -89,6 +89,54 @@ describe("BotDecisionCard", () => {
     expect(onReply).toHaveBeenCalledWith("Check Safari 17 first");
   });
 
+  test("Question card asks several questions in turn and sends every pick at once (decision 0141)", () => {
+    const onAnswer = vi.fn();
+    const card: BotDecisionCardView = {
+      id: "card_q_2",
+      botId: "bot_1",
+      kind: "question",
+      status: "pending",
+      version: 1,
+      createdAt: 1_000,
+      updatedAt: 1_000,
+      payload: {
+        title: "Place the materials",
+        prompt: "Where?",
+        options: [],
+        questions: [
+          {
+            header: "Place",
+            question: "Where?",
+            options: [
+              { key: "1", label: "Materials", description: "Next to rules", keys: ["1"] },
+              { key: "2", label: "Other reply…", keys: ["2"], typed: true },
+            ],
+          },
+          {
+            question: "Which parts?",
+            multiple: true,
+            options: [
+              { key: "1", label: "Rules", keys: ["1"] },
+              { key: "2", label: "Memory", keys: ["2"] },
+            ],
+          },
+        ],
+      },
+    };
+    render(<BotDecisionCard card={card} onAnswer={onAnswer} />);
+    expect(screen.getByText("Place · 1 of 2")).toBeTruthy();
+    expect(screen.getByText("Next to rules")).toBeTruthy();
+    // `Other` takes a typed reply: it opens the card's reply instead of answering.
+    fireEvent.click(screen.getByRole("button", { name: /Other reply/ }));
+    fireEvent.keyDown(screen.getByRole("textbox"), { key: "Escape" });
+    fireEvent.click(screen.getByRole("button", { name: /Materials/ }));
+    expect(screen.getByText("2 of 2")).toBeTruthy();
+    fireEvent.click(screen.getByRole("checkbox", { name: /Memory/ }));
+    expect(onAnswer).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(onAnswer).toHaveBeenCalledExactlyOnceWith({ kind: "picks", picks: [["1"], ["2"]] });
+  });
+
   test("Collapsed resolvedElsewhere and Expired states render accurately with disabled actions", () => {
     const resolved: BotDecisionCardView = {
       ...baseGuardrail,

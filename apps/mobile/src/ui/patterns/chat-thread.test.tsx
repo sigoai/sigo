@@ -232,6 +232,91 @@ describe("RequestCard question tool (decision 0119)", () => {
   });
 });
 
+describe("RequestCard several questions (decision 0141)", () => {
+  const questions = [
+    {
+      header: "Place",
+      question: "Where?",
+      options: [
+        { key: "1", text: "Materials" },
+        { key: "2", text: "Settings" },
+        { key: "3", text: "Other reply…", opensTerminal: true },
+      ],
+    },
+    {
+      question: "Which parts?",
+      options: [
+        { key: "1", text: "Rules" },
+        { key: "2", text: "Memory" },
+      ],
+      multiple: true,
+    },
+  ];
+
+  it("asks each question in turn and answers them all at once after the last", () => {
+    const onAnswer = vi.fn();
+    const renderer = render(
+      <RequestCard
+        waitedSince={0}
+        now={0}
+        question="Where?"
+        questions={questions}
+        others={0}
+        onKey={vi.fn()}
+        onAnswer={onAnswer}
+        onTerminal={vi.fn()}
+        onInbox={vi.fn()}
+      />,
+    );
+    expect(textOf(byTestID(renderer, "request-card"))).toContain(
+      "Place · 1 of 2 · Waiting for reply",
+    );
+    act(() => byTestID(renderer, "request-card-option-2").props.onPress());
+    expect(onAnswer).not.toHaveBeenCalled();
+    expect(textOf(byTestID(renderer, "request-card"))).toContain("2 of 2");
+    expect(byTestID(renderer, "request-card-next").props.disabled).toBe(true);
+    act(() => byTestID(renderer, "request-card-option-2").props.onPress());
+    expect(byTestID(renderer, "request-card-option-2").props.accessibilityState).toEqual({
+      checked: true,
+    });
+    act(() => byTestID(renderer, "request-card-next").props.onPress());
+    expect(onAnswer).toHaveBeenCalledExactlyOnceWith([["2"], ["2"]]);
+  });
+
+  it("goes back with the pick kept, and shows the terminal's last lines in keys mode", () => {
+    const onAnswer = vi.fn();
+    const renderer = render(
+      <RequestCard
+        waitedSince={0}
+        now={0}
+        question="Where?"
+        questions={questions}
+        others={0}
+        onKey={vi.fn()}
+        onAnswer={onAnswer}
+        onTerminal={vi.fn()}
+        onInbox={vi.fn()}
+      />,
+    );
+    act(() => byTestID(renderer, "request-card-option-1").props.onPress());
+    act(() => byTestID(renderer, "request-card-back").props.onPress());
+    expect(textOf(byTestID(renderer, "request-card"))).toContain("1 of 2");
+    const keys = render(
+      <RequestCard
+        waitedSince={0}
+        now={0}
+        question="Action Required"
+        tail={["", "Run mkdir?", "  1. Yes", ""]}
+        others={0}
+        onKey={vi.fn()}
+        onTerminal={vi.fn()}
+        onInbox={vi.fn()}
+      />,
+    );
+    expect(textOf(byTestID(keys, "request-card-tail"))).toBe("Run mkdir?\n  1. Yes");
+  });
+});
+
 describe("ChatThread (IOSChat)", () => {
   function renderThread(props: Partial<Parameters<typeof ChatThread>[0]> = {}) {
     const handlers = {

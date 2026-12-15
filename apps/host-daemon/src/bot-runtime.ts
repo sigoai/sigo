@@ -149,6 +149,7 @@ export async function createBotRuntime(deps: BotRuntimeDeps): Promise<BotRuntime
     getBots: () => botsRef,
     mountSkillsForRun: (mountInput) => skills.mountSkillsForRun(mountInput),
     onRunQuotaExhausted,
+    chatStateDirectory: stateDirectory,
   });
   const codingPlanSignIn = createCodingPlanSignIn({
     coreSessions,

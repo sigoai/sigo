@@ -16,6 +16,7 @@ export type {
   BotTaskOrchestrator,
   BotTaskOrchestratorDeps,
   OpenDecisionCardInput,
+  RunAsked,
   RunFailureEvent,
   RunInterruptionEvent,
 } from "./bot-task-orchestrator-types.ts";

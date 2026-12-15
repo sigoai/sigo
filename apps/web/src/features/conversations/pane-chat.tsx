@@ -288,6 +288,7 @@ export function PaneChatBody({
       // A snapshot is read-only: no composer until the live conversation opens.
       onSend={snapshot ? undefined : (text) => sendMessage(agent.send, text)}
       onKey={request.onKey}
+      onAnswer={request.onAnswer}
       onTerminal={onTerminal}
     />
   );

@@ -53,7 +53,18 @@ export interface RunInterruptionEvent {
   readonly promptText: string;
   readonly promptKey: string;
   readonly actionCommand?: string | undefined;
+  /**
+   * What the agent asks as its adapter reports it, read from its conversation (decision 0141): its own options and
+   * the keys that pick them. Absent (an agent Sigo cannot read), options are read from `promptText`.
+   */
+  readonly asked?: RunAsked | undefined;
 }
+
+/** A Run's prompt as its agent's adapter reports it: the question card's shape, keys on every option. */
+export type RunAsked = Pick<
+  QuestionDecisionPayload,
+  "header" | "options" | "questions" | "start" | "next" | "submit"
+>;
 
 export interface RunFailureEvent {
   readonly runId: string;
@@ -129,7 +140,10 @@ export interface BotTaskOrchestrator {
     cardId: string,
     staleReason: string,
   ): BotDecisionCardView | undefined;
-  replyToDecisionCard(input: ReplyDecisionCardRequest): Promise<ReplyDecisionCardResponse>;
+  replyToDecisionCard(
+    input: ReplyDecisionCardRequest,
+    actorLabel?: string,
+  ): Promise<ReplyDecisionCardResponse>;
   correctDelegatedAnswer(
     input: CorrectDelegatedAnswerRequest,
   ): Promise<CorrectDelegatedAnswerResponse | undefined>;

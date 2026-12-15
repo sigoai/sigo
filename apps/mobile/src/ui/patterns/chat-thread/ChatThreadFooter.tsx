@@ -36,6 +36,7 @@ export interface ChatThreadComposerState {
 export interface ChatThreadOverlays {
   readonly request: ChatThreadProps["request"];
   readonly onKey: ChatThreadProps["onKey"];
+  readonly onAnswer: ChatThreadProps["onAnswer"];
   readonly onTerminal: () => void;
   readonly onInbox: ChatThreadProps["onInbox"];
   readonly suggestions: readonly ChatFileMatch[];
@@ -67,6 +68,7 @@ export function ChatThreadFooter({
             <RequestCard
               {...overlays.request}
               onKey={overlays.onKey}
+              onAnswer={overlays.onAnswer}
               onTerminal={overlays.onTerminal}
               onInbox={overlays.onInbox}
             />

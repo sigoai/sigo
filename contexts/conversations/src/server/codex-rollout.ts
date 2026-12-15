@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { ConversationAsk, ConversationEntry } from "../contract/entry.ts";
 import { versionWithin } from "./claude-session.ts";
 import { cut, firstString, inputLines, keptHunks, TOOL_OUTPUT_MAX_CHARS } from "./claude-tools.ts";
+import { codexQuestionRecord } from "./codex-questions.ts";
 import type { TranscriptLineResult } from "./transcript-tail.ts";
 
 // Codex writes each conversation to `~/.codex/sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl` (ADR-0012); since 0.174
@@ -105,7 +106,6 @@ const IGNORED_ITEMS: ReadonlySet<string> = new Set([
 const IGNORED_RECORDS: ReadonlySet<string> = new Set([
   "session_meta",
   "turn_context",
-  "response_item",
   "compacted",
   "token_usage_record",
   "world_state",
@@ -152,6 +152,8 @@ export function codexSessionMeta(line: string): CodexSessionMeta | undefined {
 /** A parser for one rollout, read in order: it keeps the conversation's folder to show paths relative to it. */
 export function codexLineParser(): (line: string) => TranscriptLineResult {
   let cwd: string | undefined;
+  // Plan-mode question calls still waiting on their output, which answers them.
+  const asking = new Set<string>();
   return (line) => {
     let json: unknown;
     try {
@@ -163,6 +165,7 @@ export function codexLineParser(): (line: string) => TranscriptLineResult {
     if (!record.success) return { kind: "malformed" };
     const { type, payload, timestamp } = record.data;
     if (type === "session_meta") cwd = codexSessionMeta(line)?.cwd ?? cwd;
+    if (type === "response_item") return codexQuestionRecord(payload, timestamp, asking);
     if (IGNORED_RECORDS.has(type)) return { kind: "ignored" };
     if (type !== "event_msg") return { kind: "unknown" };
     // Only `item_completed` carries an item; token counts and turn events have none and are not malformed.

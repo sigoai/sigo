@@ -292,7 +292,7 @@ export function createBotService(options: BotServiceOptions): BotService {
     },
     expireDecisionCard: (botId, cardId, reason) =>
       orchestrator.expireDecisionCard(botId, cardId, reason),
-    replyToDecisionCard: (input) => orchestrator.replyToDecisionCard(input),
+    replyToDecisionCard: (input, actorLabel) => orchestrator.replyToDecisionCard(input, actorLabel),
     correctDelegatedAnswer: (input) => orchestrator.correctDelegatedAnswer(input),
     updatePolicy: (input) => orchestrator.updatePolicy(input),
     handleRunInterruption: (input) => orchestrator.handleRunInterruption(input),

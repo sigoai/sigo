@@ -26,7 +26,7 @@ function renderBody(
     <PaneChatBody
       {...snapshot}
       state={state}
-      request={{ request: undefined, onKey: vi.fn() }}
+      request={{ request: undefined, onKey: vi.fn(), onAnswer: vi.fn() }}
       agent={{
         send,
         stop: vi.fn(),
@@ -50,7 +50,7 @@ describe("PaneChatBody", () => {
     render(
       <PaneChatBody
         state={{ status: "open", conversationId: "c1", entries: [] }}
-        request={{ request: undefined, onKey: vi.fn() }}
+        request={{ request: undefined, onKey: vi.fn(), onAnswer: vi.fn() }}
         agent={{
           send: vi.fn(),
           stop: vi.fn(),
@@ -109,7 +109,7 @@ describe("PaneChatBody", () => {
     render(
       <PaneChatBody
         state={{ status: "open", conversationId: "c1", entries: [], images: false }}
-        request={{ request: undefined, onKey: vi.fn() }}
+        request={{ request: undefined, onKey: vi.fn(), onAnswer: vi.fn() }}
         agent={{
           send: vi.fn(),
           stop: vi.fn(),
@@ -141,7 +141,7 @@ describe("PaneChatBody", () => {
     const onTerminal = vi.fn();
     const props = {
       state: { status: "open", conversationId: "c1", entries: [] } as const,
-      request: { request: undefined, onKey: vi.fn() },
+      request: { request: undefined, onKey: vi.fn(), onAnswer: vi.fn() },
       agent: {
         send: vi.fn(),
         stop,
@@ -192,7 +192,7 @@ describe("PaneChatBody", () => {
             conversationId: "c1",
             entries: [{ id: "u1", kind: "user", text: "fix the build" }],
           }}
-          request={{ request: undefined, onKey: vi.fn() }}
+          request={{ request: undefined, onKey: vi.fn(), onAnswer: vi.fn() }}
           activity={{ detail: "1 s" }}
           agent={{
             send: vi.fn(),
@@ -239,7 +239,7 @@ describe("PaneChatBody", () => {
               },
             ],
           }}
-          request={{ request: undefined, onKey: vi.fn() }}
+          request={{ request: undefined, onKey: vi.fn(), onAnswer: vi.fn() }}
           agent={{
             send: vi.fn(),
             stop: vi.fn(),
@@ -281,7 +281,7 @@ describe("PaneChatBody", () => {
       const body = (value: string, activity?: { detail: string }) => (
         <PaneChatBody
           state={{ status: "open", conversationId: "c1", entries: [], config: model(value) }}
-          request={{ request: undefined, onKey: vi.fn() }}
+          request={{ request: undefined, onKey: vi.fn(), onAnswer: vi.fn() }}
           activity={activity}
           agent={{
             send: vi.fn(),
@@ -542,7 +542,7 @@ describe("PaneChatBody", () => {
     render(
       <PaneChatBody
         state={state}
-        request={{ request: undefined, onKey: vi.fn() }}
+        request={{ request: undefined, onKey: vi.fn(), onAnswer: vi.fn() }}
         files={{ open: openFile, search: vi.fn(async () => []) }}
         agent={{
           send: vi.fn(async () => "sent" as const),

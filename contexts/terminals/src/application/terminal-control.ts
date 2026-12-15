@@ -7,7 +7,7 @@ import {
   type ControlReceipt,
   type ControlVersion,
   type InboxHandler,
-  type QuickReplyInput,
+  type QuickReplySend,
   type TerminalControlEvent,
   type TerminalGrid,
   type TerminalReference,
@@ -78,7 +78,7 @@ export class TerminalControl {
   reply(
     reference: TerminalReference,
     holder: ControlHolder,
-    input: QuickReplyInput,
+    input: QuickReplySend,
     signal: AbortSignal,
   ): Promise<"sent" | "unavailable" | "unknown"> {
     return this.#input.reply(reference, holder, input, signal);

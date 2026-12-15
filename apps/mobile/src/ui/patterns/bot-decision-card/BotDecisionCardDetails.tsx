@@ -4,11 +4,15 @@ import {
   type BotDecisionAnswer,
   type BotDecisionCardView,
   type ErrorDecisionPayload,
+  type QuestionDecisionOption,
+  type QuestionDecisionQuestion,
 } from "@sigo/bots/contract";
+import { useQuestionSteps } from "@sigo/conversations/headless";
 import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 
 import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
+import { Checkbox } from "../../primitives/checkbox/Checkbox.tsx";
 import { Icon } from "../../primitives/icon/Icon.tsx";
 import { botDecisionCardStyles as styles } from "./BotDecisionCard.styles.ts";
 import { DeliveryEvidence } from "./BotDecisionCardDelivery.tsx";
@@ -76,6 +80,7 @@ export function DecisionCardBody({
   onOpenFileDiff,
   onOpenMedia,
   onAnswer,
+  onTyped,
   testID,
 }: {
   readonly card: BotDecisionCardView;
@@ -89,41 +94,41 @@ export function DecisionCardBody({
   readonly onOpenFileDiff?: ((filePath?: string) => void) | undefined;
   readonly onOpenMedia?: ((mediaId: string) => void) | undefined;
   readonly onAnswer: ((answer: BotDecisionAnswer) => void) | undefined;
+  /** The agent's own `Other`: opens the card's reply, since it takes a typed answer. */
+  readonly onTyped: () => void;
   readonly testID: string;
 }) {
   const colors = useThemeColors();
   const turnError = card.kind === "error" && isTurnErrorCard(card) ? card.payload : undefined;
   return (
     <>
-      {/* Question body */}
-      {card.kind === "question" && (
-        <View className="gap-2.5">
-          <Text className="text-body text-fg">{card.payload.prompt}</Text>
-          <View className="gap-2">
-            {card.payload.options.map((option) => (
-              <Pressable
-                key={option.key}
-                testID={`${testID}-option-${option.key}`}
-                accessibilityRole="button"
-                accessibilityLabel={`${option.key} ${option.label}`}
-                accessibilityState={{ disabled }}
+      {/* Question body: one question, or several asked in turn (decision 0141) */}
+      {card.kind === "question" &&
+        (card.payload.questions ? (
+          <QuestionSteps
+            key={card.id}
+            questions={card.payload.questions}
+            disabled={disabled}
+            onPicks={(picks) => onAnswer?.({ kind: "picks", picks })}
+            onTyped={onTyped}
+            testID={testID}
+          />
+        ) : (
+          <View className="gap-2.5">
+            <Text className="text-body text-fg">{card.payload.prompt}</Text>
+            {card.payload.options.length > 0 && (
+              <QuestionOptions
+                options={card.payload.options}
                 disabled={disabled}
-                onPress={() =>
+                onPick={(option) =>
                   onAnswer?.({ kind: "option", optionKey: option.key, label: option.label })
                 }
-                style={[
-                  styles.optionButton,
-                  { backgroundColor: colors.fillKey },
-                  disabled && styles.dimmed,
-                ]}
-              >
-                <Text className="font-mono text-label text-fg-subtle">{option.key}</Text>
-                <Text className="flex-1 text-body font-medium text-fg">{option.label}</Text>
-              </Pressable>
-            ))}
+                onTyped={onTyped}
+                testID={testID}
+              />
+            )}
           </View>
-        </View>
-      )}
+        ))}
 
       {/* Guardrail body */}
       {card.kind === "guardrail" && (
@@ -215,5 +220,131 @@ export function DecisionCardBody({
         </View>
       )}
     </>
+  );
+}
+
+/** The agent's own options; a multiple choice's (`checked` given) are checkboxes that toggle. */
+function QuestionOptions({
+  options,
+  checked,
+  disabled,
+  onPick,
+  onTyped,
+  testID,
+}: {
+  readonly options: readonly QuestionDecisionOption[];
+  readonly checked?: readonly string[] | undefined;
+  readonly disabled: boolean;
+  readonly onPick: (option: QuestionDecisionOption) => void;
+  readonly onTyped: () => void;
+  readonly testID: string;
+}) {
+  const colors = useThemeColors();
+  return (
+    <View className="gap-2">
+      {options.map((option) => {
+        const box = checked !== undefined && !option.typed;
+        const on = box && checked.includes(option.key);
+        return (
+          <Pressable
+            key={option.key}
+            testID={`${testID}-option-${option.key}`}
+            accessibilityRole={box ? "checkbox" : "button"}
+            accessibilityLabel={`${option.key} ${option.label}`}
+            accessibilityState={box ? { disabled, checked: on } : { disabled }}
+            disabled={disabled}
+            onPress={() => (option.typed ? onTyped() : onPick(option))}
+            style={[
+              styles.optionButton,
+              { backgroundColor: colors.fillKey },
+              disabled && styles.dimmed,
+            ]}
+          >
+            {box ? (
+              <Checkbox checked={on} size="sm" />
+            ) : (
+              <Text className="font-mono text-label text-fg-subtle">{option.key}</Text>
+            )}
+            <View className="flex-1 gap-0.5">
+              <Text className="text-body font-medium text-fg">{option.label}</Text>
+              {option.description && (
+                <Text className="text-label text-fg-subtle">{option.description}</Text>
+              )}
+            </View>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+/** Several questions asked together, one after another, sent at once after the last (decision 0141). */
+function QuestionSteps({
+  questions,
+  disabled,
+  onPicks,
+  onTyped,
+  testID,
+}: {
+  readonly questions: readonly QuestionDecisionQuestion[];
+  readonly disabled: boolean;
+  readonly onPicks: (picks: readonly (readonly string[])[]) => void;
+  readonly onTyped: () => void;
+  readonly testID: string;
+}) {
+  const { step, last, chosen, multiple, choose, advance, back } = useQuestionSteps(
+    questions,
+    onPicks,
+  );
+  const current = questions[step];
+  if (!current) return null;
+  return (
+    <View className="gap-2.5">
+      <Text testID={`${testID}-step`} className="text-label text-fg-subtle">
+        {[current.header, `${step + 1} of ${questions.length}`].filter(Boolean).join(" · ")}
+      </Text>
+      <Text className="text-body text-fg">{current.question}</Text>
+      <QuestionOptions
+        key={step}
+        options={current.options}
+        checked={multiple ? chosen : undefined}
+        disabled={disabled}
+        onPick={(option) => choose(option.key)}
+        onTyped={onTyped}
+        testID={testID}
+      />
+      {(step > 0 || multiple) && (
+        <View className="flex-row items-center">
+          {step > 0 && (
+            <Pressable
+              testID={`${testID}-back`}
+              accessibilityRole="button"
+              disabled={disabled}
+              onPress={back}
+              className="h-[44px] justify-center px-[2px]"
+            >
+              <Text className="text-body font-medium text-accent">Back</Text>
+            </Pressable>
+          )}
+          <View className="flex-1" />
+          {multiple && (
+            <Pressable
+              testID={`${testID}-next`}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: disabled || chosen.length === 0 }}
+              disabled={disabled || chosen.length === 0}
+              onPress={advance}
+              className="h-[44px] justify-center px-[2px]"
+            >
+              <Text
+                className={`text-body font-medium ${chosen.length === 0 ? "text-fg-disabled" : "text-accent"}`}
+              >
+                {last ? "Send" : "Next"}
+              </Text>
+            </Pressable>
+          )}
+        </View>
+      )}
+    </View>
   );
 }

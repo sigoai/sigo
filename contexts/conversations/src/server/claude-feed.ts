@@ -1,5 +1,5 @@
 import { watch, type FSWatcher } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import type { TerminalImageType } from "@sigo/terminals/contract";
@@ -13,6 +13,7 @@ import type {
   ConversationStopFailure,
 } from "../contract.ts";
 import { configOutcome, followAgentSettings, offered } from "./agent-settings.ts";
+import { readClaudePermission } from "./claude-permission.ts";
 import { findClaudeTranscript, readClaudeSessionFile } from "./claude-session.ts";
 import {
   claudeSettingCommand,
@@ -116,6 +117,8 @@ export async function startClaudeFeed(options: {
   readonly onConfig: (options: readonly ConversationConfigOption[]) => void;
   /** Types a command into Claude Code's input, as a Chat message goes. */
   readonly type: (text: string) => Promise<"sent" | ConversationSendFailure>;
+  /** Where the PermissionRequest hook Sigo launched it with reports (decision 0141); absent when Sigo did not. */
+  readonly permissionPath?: string | undefined;
 }): Promise<ConversationFeed> {
   const { claudeHome, pid, latestCount, pollMs, onUnreadable } = options;
   let stopped = false;
@@ -143,6 +146,35 @@ export async function startClaudeFeed(options: {
   const latest = latestWithinBudget(history, latestCount);
   let from = history.length - latest.length;
   let switches = 0;
+  // What Claude Code last asked permission for (decision 0141): a report older than the transcript's end was answered.
+  const { permissionPath } = options;
+  const asked = permissionPath ? await readClaudePermission(permissionPath, current) : undefined;
+  let askedAt = asked?.at;
+  const last = history.at(-1)?.at;
+  const pending = asked && !(last && Date.parse(last) > Date.parse(asked.at ?? "")) ? [asked] : [];
+  let asking = Promise.resolve();
+  const checkAsked = (): void => {
+    if (!permissionPath) return;
+    asking = asking
+      .then(async () => {
+        const permission = stopped
+          ? undefined
+          : await readClaudePermission(permissionPath, current);
+        if (stopped || !permission || permission.at === askedAt) return;
+        askedAt = permission.at;
+        onEntries([permission]);
+      })
+      .catch(() => undefined);
+  };
+  // The hook writes beside the report and renames it in, so the folder is watched; a watch can miss the rename (macOS
+  // drops events), so it is also read every second.
+  const reportWatcher =
+    permissionPath &&
+    watch(dirname(permissionPath), (_event, name) => {
+      if (name === null || name === basename(permissionPath)) checkAsked();
+    });
+  if (reportWatcher) reportWatcher.on("error", () => reportWatcher.close());
+  const reportPolling = permissionPath ? setInterval(checkAsked, 1_000) : undefined;
 
   /** Starts tailing conversation `target` once its transcript exists, unless the session has moved on by then. */
   async function tailWhenWritten(target: string): Promise<void> {
@@ -191,7 +223,11 @@ export async function startClaudeFeed(options: {
 
   return {
     unreadable: tail.unreadable,
-    opening: { conversationId: options.sessionId, entries: latest, more: from > 0 },
+    opening: {
+      conversationId: options.sessionId,
+      entries: [...latest, ...pending],
+      more: from > 0,
+    },
     older(count) {
       const page = latestWithinBudget(history.slice(0, from), count);
       from -= page.length;
@@ -211,6 +247,8 @@ export async function startClaudeFeed(options: {
       stopped = true;
       tail?.stop();
       watcher.close();
+      if (reportWatcher) reportWatcher.close();
+      clearInterval(reportPolling);
     },
   };
 }

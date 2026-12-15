@@ -1,3 +1,4 @@
+import { QUICK_REPLY_SEQUENCE_KEYS, type QuickReplySequenceKey } from "@sigo/terminals/contract";
 import { z } from "zod";
 
 import {
@@ -25,14 +26,41 @@ export const BOT_DECISION_STATUSES = ["pending", "answered", "expired", "superse
 export type BotDecisionStatus = (typeof BOT_DECISION_STATUSES)[number];
 export const botDecisionStatusSchema: z.ZodType<BotDecisionStatus> = z.enum(BOT_DECISION_STATUSES);
 
+/** What a Run's terminal is pressed with to answer (decision 0141), one key at a time. */
+const runKeysSchema = z.array(z.enum(QUICK_REPLY_SEQUENCE_KEYS)).min(1).max(4);
+
 export interface QuestionDecisionOption {
   readonly key: string;
   readonly label: string;
+  /** Under the label, as the agent's question tool words it. */
+  readonly description?: string | undefined;
+  /** What is pressed to pick it, as the agent's adapter says (decision 0141); absent, `key` alone. */
+  readonly keys?: readonly QuickReplySequenceKey[] | undefined;
+  /** The agent's own `Other`: picking it is how a typed reply is given, not an answer by itself. */
+  readonly typed?: boolean | undefined;
 }
 
 export const questionDecisionOptionSchema: z.ZodType<QuestionDecisionOption> = z.object({
   key: z.string().min(1).max(8),
   label: z.string().min(1).max(240),
+  description: z.string().min(1).max(400).optional(),
+  keys: runKeysSchema.optional(),
+  typed: z.boolean().optional(),
+});
+
+/** One of several questions the agent asked together (decision 0141); `multiple`: it takes several answers. */
+export interface QuestionDecisionQuestion {
+  readonly header?: string | undefined;
+  readonly question: string;
+  readonly options: readonly QuestionDecisionOption[];
+  readonly multiple?: boolean | undefined;
+}
+
+const questionDecisionQuestionSchema: z.ZodType<QuestionDecisionQuestion> = z.object({
+  header: z.string().min(1).max(60).optional(),
+  question: z.string().min(1).max(2000),
+  options: z.array(questionDecisionOptionSchema).min(1).max(10),
+  multiple: z.boolean().optional(),
 });
 
 export interface QuestionDecisionPayload {
@@ -40,8 +68,17 @@ export interface QuestionDecisionPayload {
   readonly taskNumber?: number | undefined;
   readonly title: string;
   readonly prompt: string;
+  /** The question tool's short header. */
+  readonly header?: string | undefined;
+  /** The agent's own options; empty when it named none, and only a typed reply is offered. */
   readonly options: readonly QuestionDecisionOption[];
   readonly allowFreeText?: boolean | undefined;
+  /** Several questions answered together, each picked in turn then sent at once (decision 0141). */
+  readonly questions?: readonly QuestionDecisionQuestion[] | undefined;
+  /** Keys around several questions' picks: before the first, after a multiple choice's, after the last. */
+  readonly start?: readonly QuickReplySequenceKey[] | undefined;
+  readonly next?: readonly QuickReplySequenceKey[] | undefined;
+  readonly submit?: readonly QuickReplySequenceKey[] | undefined;
   readonly terminalRef?: BotTerminalRef | undefined;
   readonly runId?: string | undefined;
 }
@@ -51,15 +88,22 @@ export const questionDecisionPayloadSchema: z.ZodType<QuestionDecisionPayload> =
   taskNumber: z.number().int().positive().optional(),
   title: z.string().min(1).max(200),
   prompt: z.string().min(1).max(2000),
-  options: z.array(questionDecisionOptionSchema).min(1).max(3),
+  header: z.string().min(1).max(60).optional(),
+  options: z.array(questionDecisionOptionSchema).max(10),
   allowFreeText: z.boolean().optional(),
+  questions: z.array(questionDecisionQuestionSchema).min(2).max(8).optional(),
+  start: runKeysSchema.optional(),
+  next: runKeysSchema.optional(),
+  submit: runKeysSchema.optional(),
   terminalRef: botTerminalRefSchema.optional(),
   runId: z.string().min(1).max(128).optional(),
 });
 
 export type QuestionDecisionAnswer =
   | { readonly kind: "option"; readonly optionKey: string; readonly label: string }
-  | { readonly kind: "text"; readonly text: string };
+  | { readonly kind: "text"; readonly text: string }
+  /** Several questions' picks, each question's option keys in order (decision 0141). */
+  | { readonly kind: "picks"; readonly picks: readonly (readonly string[])[] };
 
 export const questionDecisionAnswerSchema: z.ZodType<QuestionDecisionAnswer> = z.discriminatedUnion(
   "kind",
@@ -72,6 +116,13 @@ export const questionDecisionAnswerSchema: z.ZodType<QuestionDecisionAnswer> = z
     z.object({
       kind: z.literal("text"),
       text: z.string().trim().min(1).max(4000),
+    }),
+    z.object({
+      kind: z.literal("picks"),
+      picks: z
+        .array(z.array(z.string().min(1).max(8)).max(10))
+        .min(2)
+        .max(8),
     }),
   ],
 );
@@ -88,6 +139,9 @@ export interface GuardrailDecisionPayload {
   readonly runId?: string | undefined;
   readonly signalKey?: string | undefined;
   readonly toolName?: string | undefined;
+  /** What the Run's terminal is pressed with to approve or decline, as its agent's adapter says (decision 0141). */
+  readonly approveKeys?: readonly QuickReplySequenceKey[] | undefined;
+  readonly declineKeys?: readonly QuickReplySequenceKey[] | undefined;
 }
 
 export const guardrailDecisionPayloadSchema: z.ZodType<GuardrailDecisionPayload> = z.object({
@@ -102,6 +156,8 @@ export const guardrailDecisionPayloadSchema: z.ZodType<GuardrailDecisionPayload>
   runId: z.string().min(1).max(128).optional(),
   signalKey: z.string().min(1).max(256).optional(),
   toolName: z.string().min(1).max(128).optional(),
+  approveKeys: runKeysSchema.optional(),
+  declineKeys: runKeysSchema.optional(),
 });
 
 export type GuardrailDecisionAnswer =

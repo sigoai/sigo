@@ -43,6 +43,7 @@ function ChatThread({
   loadingOlder,
   onLoadOlder,
   onKey,
+  onAnswer,
   onTerminal,
   bare = false,
   className,
@@ -214,13 +215,14 @@ function ChatThread({
                     key={request.question}
                     {...request}
                     onKey={onKey}
+                    onAnswer={onAnswer}
                     onTerminal={onTerminal}
                   />
                 )
               }
               refused={
                 request && !request.settled
-                  ? request.options
+                  ? request.options || request.questions
                     ? "Pick an option to continue"
                     : "Answer in the terminal to continue"
                   : undefined

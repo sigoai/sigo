@@ -1,4 +1,9 @@
-import type { InboxRequest, QuickReplyKey, StaleRequest } from "@sigo/terminals/contract";
+import type {
+  InboxRequest,
+  QuickReplyKey,
+  QuickReplySequenceKey,
+  StaleRequest,
+} from "@sigo/terminals/contract";
 
 import type { previewInboxRequest, replyInboxRequest } from "../environment-api.ts";
 import {
@@ -54,7 +59,8 @@ export async function sendCardReply({
 }: {
   environment: EnvironmentConnection;
   request: InboxRequest;
-  key: QuickReplyKey;
+  /** One key, or several pressed in order (several questions answered together, decision 0141). */
+  key: QuickReplyKey | readonly QuickReplySequenceKey[];
   signal: AbortSignal;
   preview: typeof previewInboxRequest;
   send: typeof replyInboxRequest;
@@ -71,7 +77,11 @@ export async function sendCardReply({
   if (signal.aborted || canSend?.() === false) return { kind: "failed" };
   if (checked.status !== "current") return { kind: "stale", stale: checked };
   try {
-    const result = await send(environment, request, { kind: "key", key }, signal, canSend);
+    const input =
+      typeof key === "string"
+        ? { kind: "key" as const, key }
+        : { kind: "keys" as const, keys: [...key] };
+    const result = await send(environment, request, input, signal, canSend);
     return result.status === "sent" ? { kind: "sent" } : { kind: "stale", stale: result };
   } catch (error) {
     if (error instanceof InboxConnectionChanged) return { kind: "failed" };

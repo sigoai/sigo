@@ -112,6 +112,57 @@ describe("TerminalControl credits a Quick reply", () => {
     );
     expect(control.handlerSince(REFERENCE, 0)).toBeNull();
   });
+  test("presses a sequence one key at a time, a pause apart, recorded as handled with no input (decision 0141)", async () => {
+    const typed: { value: unknown; at: number }[] = [];
+    const core = {
+      coreId: "core-1",
+      directory: { terminals: [{ address: "t1", state: "live" }] },
+      async input(_address: string, value: unknown) {
+        typed.push({ value, at: Date.now() });
+      },
+    };
+    const control = new TerminalControl(
+      { find: async () => core } as unknown as CoreSessions,
+      "env-1",
+    );
+    const sequence = { kind: "keys", keys: ["2", "1", "enter"] } as const;
+    await expect(
+      control.reply(REFERENCE, PHONE, sequence, AbortSignal.timeout(5000)),
+    ).resolves.toBe("sent");
+    expect(typed.map((key) => key.value)).toEqual([
+      { keys: ["2"] },
+      { keys: ["1"] },
+      { keys: ["enter"] },
+    ]);
+    expect((typed[2]?.at ?? 0) - (typed[0]?.at ?? 0)).toBeGreaterThanOrEqual(400);
+    // Clients that know only one key or text read who answered, not what.
+    expect(control.handlerSince(REFERENCE, 0)).toMatchObject({ holder: PHONE, input: null });
+  });
+
+  test("keeps the credit when a sequence fails after a key went in, since the agent may have moved on", async () => {
+    let calls = 0;
+    const core = {
+      coreId: "core-1",
+      directory: { terminals: [{ address: "t1", state: "live" }] },
+      async input() {
+        calls += 1;
+        if (calls === 2) throw new TerminalUnavailable();
+      },
+    };
+    const control = new TerminalControl(
+      { find: async () => core } as unknown as CoreSessions,
+      "env-1",
+    );
+    await expect(
+      control.reply(
+        REFERENCE,
+        PHONE,
+        { kind: "keys", keys: ["1", "2"] },
+        AbortSignal.timeout(5000),
+      ),
+    ).resolves.toBe("unknown");
+    expect(control.handlerSince(REFERENCE, 0)).toMatchObject({ holder: PHONE });
+  });
 });
 
 describe("TerminalControl sends a Chat message", () => {

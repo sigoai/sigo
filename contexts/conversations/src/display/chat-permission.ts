@@ -44,6 +44,8 @@ export function chatPermission(
     (entry) => entry.kind === "tool_call" && entry.toolUseId === asked.toolUseId,
   );
   if (call?.kind !== "tool_call") {
+    if (asked.files)
+      return { question: asked.question, options, tool: filesTool(asked.id, asked.files) };
     if (asked.command === undefined) return { question: asked.question, options };
     // A hook names no call, only the command: every line of it, open, so nothing that would run is out of sight.
     const lines = asked.command.split("\n");
@@ -80,6 +82,58 @@ export function chatPermission(
     question: asked.question,
     options,
     tool: { ...row, ...(body && { block: body, defaultExpanded: true }) },
+  };
+}
+
+/**
+ * A change a hook reported, before it is made: one edit row naming the files, opened to each file's lines under its
+ * name. The lines carry no numbers, since a change not yet made has none.
+ */
+function filesTool(
+  id: string,
+  files: NonNullable<Extract<ConversationEntry, { kind: "permission" }>["files"]>,
+): ChatTool {
+  let added = 0;
+  let removed = 0;
+  const lines = files.flatMap((file) => {
+    const name = file.moveTo ? `${file.path} → ${file.moveTo}` : file.path;
+    const title =
+      file.change === "update" ? name : `${name} (${file.change === "add" ? "new" : "deleted"})`;
+    const rows = file.lines.map((line) => {
+      if (line.startsWith("@@"))
+        return {
+          num: "",
+          sign: " " as const,
+          hunk: true,
+          parts: [{ text: line, tone: "comment" as const }],
+        };
+      const sign = line.startsWith("+")
+        ? ("+" as const)
+        : line.startsWith("-")
+          ? ("-" as const)
+          : (" " as const);
+      if (sign === "+") added += 1;
+      if (sign === "-") removed += 1;
+      return { num: "", sign, parts: [{ text: line.slice(1) }] };
+    });
+    return [
+      {
+        num: "",
+        sign: " " as const,
+        hunk: true,
+        parts: [{ text: title, tone: "caption" as const }],
+      },
+      ...rows,
+    ];
+  });
+  return {
+    id: `${id}:change`,
+    kind: "edit",
+    label: "Edit",
+    summary: files.length === 1 && files[0] ? files[0].path : `${files.length} files`,
+    counts: { added, removed },
+    block: { label: "Changes", lines },
+    defaultExpanded: true,
   };
 }
 
@@ -130,6 +184,14 @@ export interface ChatPromptOption {
   readonly opensTerminal?: boolean | undefined;
 }
 
+/** One of several questions on the card (decision 0141); `multiple`: it takes several answers before moving on. */
+export interface ChatPromptQuestion {
+  readonly header?: string | undefined;
+  readonly question: string;
+  readonly options: readonly ChatPromptOption[];
+  readonly multiple?: true | undefined;
+}
+
 /**
  * The request card's content (decision 0131): one shape whichever agent asks. Each agent's adapter reports what it
  * knows as conversation entries (a bridge's or hook's `permission`, a question tool's `ask`); this is the only reading
@@ -142,8 +204,17 @@ export interface ChatPrompt {
   readonly options?: readonly ChatPromptOption[] | undefined;
   /** The tool a permission request asks about, opened to its change. */
   readonly tool?: ChatTool | undefined;
-  /** The options are only in the terminal (several questions, or several answers). */
+  /** The options are only in the terminal: several questions, or several answers, whose keys the adapter did not name. */
   readonly inTerminal?: true | undefined;
+  /**
+   * Several questions answered together (decision 0141): the card asks each in turn and keeps the picks, then sends
+   * `chatAnswerKeys` once the last is answered, so nothing reaches the terminal while the user is still choosing.
+   */
+  readonly questions?: readonly ChatPromptQuestion[] | undefined;
+  /** Keys around the picks, as the adapter names them: before the first, after a multiple choice's, after the last. */
+  readonly start?: readonly string[] | undefined;
+  readonly next?: readonly string[] | undefined;
+  readonly submit?: readonly string[] | undefined;
   /**
    * The message of a question the agent did not stop for (`chatAsked`): answered through the conversation, which
    * checks it is still open, instead of through Quick reply, which needs an Inbox request.
@@ -172,24 +243,55 @@ export function chatPrompt(
 }
 
 function questionPrompt(ask: ConversationAsk): ChatPrompt {
-  return {
-    question: ask.question,
-    ...(ask.header && { header: ask.header }),
-    ...(ask.several ? { inTerminal: true as const } : { options: chatQuestionOptions(ask) }),
-  };
+  const head = { question: ask.question, ...(ask.header && { header: ask.header }) };
+  if (ask.questions)
+    return {
+      ...head,
+      questions: ask.questions.map((question) => ({
+        ...(question.header && { header: question.header }),
+        question: question.question,
+        options: chatQuestionOptions(question),
+        ...(question.multiple && { multiple: true as const }),
+      })),
+      ...(ask.start && { start: ask.start }),
+      ...(ask.next && { next: ask.next }),
+      ...(ask.submit && { submit: ask.submit }),
+    };
+  return ask.several
+    ? { ...head, inTerminal: true as const }
+    : { ...head, options: chatQuestionOptions(ask) };
+}
+
+/**
+ * What answers several questions (decision 0141): `start`, then each question's picks (option keys, in the order the
+ * question lists them) with a multiple choice's followed by `next`, then `submit`. `picks[i]` holds question i's.
+ */
+export function chatAnswerKeys(
+  prompt: ChatPrompt,
+  picks: readonly (readonly string[])[],
+): string[] {
+  const questions = prompt.questions ?? [];
+  const answered = questions.flatMap((question, index) => {
+    const chosen = question.options.filter((option) => picks[index]?.includes(option.key));
+    const keys = chosen.flatMap((option) => option.keys ?? [option.key]);
+    return question.multiple ? keys.concat(prompt.next ?? []) : keys;
+  });
+  return [...(prompt.start ?? []), ...answered, ...(prompt.submit ?? [])];
 }
 
 /**
  * A question's options as the request card's rows, keyed `1`-`n`, then `Other reply…`, which opens the terminal. Each
  * is answered with the keys its adapter chose, or its number (Claude Code).
  */
-export function chatQuestionOptions(ask: ConversationAsk): ChatPromptOption[] {
+export function chatQuestionOptions(ask: Pick<ConversationAsk, "options">): ChatPromptOption[] {
   return [
     ...ask.options.map((option, index) => ({
       key: String(index + 1),
       ...(option.keys && { keys: option.keys }),
       text: option.label,
       description: option.description,
+      // Agents number nine options at most; the rest are picked in the terminal.
+      ...(index >= 9 && !option.keys && { opensTerminal: true }),
     })),
     { key: String(ask.options.length + 1), text: "Other reply…", opensTerminal: true },
   ];

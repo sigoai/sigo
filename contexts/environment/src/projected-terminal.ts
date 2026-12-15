@@ -16,6 +16,8 @@ export type ProjectedTerminalProgram = z.infer<typeof projectedTerminalProgramSc
 
 /** Label on a Codex Sigo launched with its Chat hook: the launch token the hook reports under (ADR-0012). */
 export const CODEX_CHAT_LABEL: string = "sigo.codex-chat";
+/** Label on a Claude Code Sigo launched with its permission hook: the launch token the hook reports under (decision 0141). */
+export const CLAUDE_CHAT_LABEL: string = "sigo.claude-chat";
 /** Label on a terminal Sigo launched running the Chat bridge (`sigo chat <agent>`): the bridge agent (ADR-0012). */
 export const CHAT_BRIDGE_LABEL: string = "sigo.chat-bridge";
 

@@ -138,7 +138,10 @@ export interface BotService {
     cardId: string,
     staleReason: string,
   ): BotDecisionCardView | undefined;
-  replyToDecisionCard(input: ReplyDecisionCardRequest): Promise<ReplyDecisionCardResponse>;
+  replyToDecisionCard(
+    input: ReplyDecisionCardRequest,
+    actorLabel?: string,
+  ): Promise<ReplyDecisionCardResponse>;
   correctDelegatedAnswer(
     input: CorrectDelegatedAnswerRequest,
   ): Promise<CorrectDelegatedAnswerResponse | undefined>;

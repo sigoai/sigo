@@ -15,7 +15,7 @@ import { terminalProgramSchema } from "./programs.ts";
 import { referencePart, terminalReferenceSchema, type TerminalReference } from "./reference.ts";
 
 export type { DirectoryFreshness, LocalCoreStatus };
-export { CHAT_BRIDGE_LABEL, CODEX_CHAT_LABEL } from "@sigo/environment/contract";
+export { CHAT_BRIDGE_LABEL, CLAUDE_CHAT_LABEL, CODEX_CHAT_LABEL } from "@sigo/environment/contract";
 export { terminalProgramSchema, type TerminalProgram } from "./programs.ts";
 export {
   projectedTerminalScratchSchema as terminalScratchSchema,

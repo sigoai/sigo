@@ -70,6 +70,9 @@ async function setupDeliveryService(options?: { now?: () => number }) {
       sentInputs.push({ address: input.terminal.address, text: input.text });
       return { sent: true };
     },
+    async sendRunKeys() {
+      return { sent: true };
+    },
     async stopRun() {},
     async readRunTail() {
       return [];

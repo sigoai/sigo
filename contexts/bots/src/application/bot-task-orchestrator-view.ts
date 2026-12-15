@@ -1,4 +1,5 @@
 import type { DecisionCard } from "@sigo/decision-protocol";
+import type { QuickReplySequenceKey } from "@sigo/terminals/contract";
 import { z } from "zod";
 
 import {
@@ -57,20 +58,57 @@ export function toDecisionCardView(
   });
 }
 
-export function answerToTerminalText(
+/** What a settled card presses and types in its Run's terminal: keys first, one at a time, then a line of text. */
+export interface RunAnswer {
+  readonly keys?: readonly QuickReplySequenceKey[] | undefined;
+  readonly text?: string | undefined;
+}
+
+/**
+ * How a settled card answers its Run (decision 0141): with the agent's own keys when its adapter named them, else
+ * typed text plus Enter, as before.
+ */
+export function answerToRun(
   card: BotDecisionCardView,
   answer: BotDecisionAnswer,
-): string | null {
+): RunAnswer | null {
   if (card.kind === "question") {
     const parsed = questionDecisionAnswerSchema.safeParse(answer);
     if (!parsed.success) return null;
-    return parsed.data.kind === "option" ? parsed.data.optionKey : parsed.data.text;
+    const { options, questions, start = [], next = [], submit = [] } = card.payload;
+    const reply = parsed.data;
+    if (reply.kind === "picks") {
+      if (!questions) return null;
+      const keys = questions.flatMap((question, index) => {
+        const picked = question.options.filter((option) =>
+          reply.picks[index]?.includes(option.key),
+        );
+        return [
+          ...picked.flatMap((option) => option.keys ?? []),
+          ...(question.multiple ? next : []),
+        ];
+      });
+      return { keys: [...start, ...keys, ...submit] };
+    }
+    if (reply.kind === "option") {
+      const keys = options.find((option) => option.key === reply.optionKey)?.keys;
+      return keys ? { keys } : { text: reply.optionKey };
+    }
+    // A typed reply goes where the agent takes one: its `Other`, else after declining its prompt or questions.
+    const typed =
+      options.find((option) => option.typed) ?? options.find((option) => option.key === "esc");
+    if (typed?.keys) return { keys: typed.keys, text: reply.text };
+    return questions ? { keys: ["esc"], text: reply.text } : { text: reply.text };
   }
   if (card.kind === "guardrail") {
     const parsed = guardrailDecisionAnswerSchema.safeParse(answer);
     if (!parsed.success) return null;
-    if (parsed.data.decision === "approve") return "y";
-    return parsed.data.note ? `n\n${parsed.data.note}` : "n";
+    const { approveKeys, declineKeys } = card.payload;
+    if (parsed.data.decision === "approve")
+      return approveKeys ? { keys: approveKeys } : { text: "y" };
+    const note = parsed.data.note;
+    if (declineKeys) return { keys: declineKeys, ...(note && { text: note }) };
+    return { text: note ? `n\n${note}` : "n" };
   }
   return null;
 }

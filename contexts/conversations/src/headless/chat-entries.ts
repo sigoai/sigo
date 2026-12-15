@@ -1,6 +1,4 @@
 import type { ConversationEntry } from "../contract.ts";
-import { applyPlan, planRow } from "./chat-plan.ts";
-import { subagentGroup, subagentNotice } from "./chat-subagents.ts";
 import {
   clockTime,
   thinkingRow,
@@ -8,8 +6,15 @@ import {
   type BackgroundEnd,
   type ToolCall,
   type ToolResult,
-} from "./chat-tools.ts";
-import type { ChatChangedFile, ChatEntry, ChatPlanTask, ChatTool } from "./chat-view-types.ts";
+} from "../display/chat-tools.ts";
+import type {
+  ChatChangedFile,
+  ChatEntry,
+  ChatPlanTask,
+  ChatTool,
+} from "../display/chat-view-types.ts";
+import { applyPlan, planRow } from "./chat-plan.ts";
+import { subagentGroup, subagentNotice } from "./chat-subagents.ts";
 
 type Notice = Extract<ConversationEntry, { kind: "notice" }>;
 

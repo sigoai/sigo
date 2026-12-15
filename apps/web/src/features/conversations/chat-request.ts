@@ -1,7 +1,9 @@
 import {
   quickReplyInputSchema,
+  quickReplySendSchema,
   type InboxRequest,
   type QuickReplyInput,
+  type QuickReplySend,
   type StaleRequest,
 } from "@sigo/terminals/contract";
 
@@ -22,6 +24,12 @@ export function requestKey({ reference, createdAt, turn, blockedAt }: InboxReque
 /** A request card key as Quick reply input; anything outside the allowlist sends nothing. */
 export function keyInput(key: string): QuickReplyInput | undefined {
   const parsed = quickReplyInputSchema.safeParse({ kind: "key", key });
+  return parsed.success ? parsed.data : undefined;
+}
+
+/** Several questions' answer as one Quick reply (decision 0141); a key outside the allowlist sends nothing. */
+export function keysInput(keys: readonly string[]): QuickReplySend | undefined {
+  const parsed = quickReplySendSchema.safeParse({ kind: "keys", keys });
   return parsed.success ? parsed.data : undefined;
 }
 

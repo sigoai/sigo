@@ -80,13 +80,15 @@ export { mentionParts, sentImages } from "./chat-attachments.ts";
 export { shortDuration, startsTurn, toChatEntries, workedFor } from "./chat-entries.ts";
 export { chatStep } from "./chat-step.ts";
 export {
+  chatAnswerKeys,
   chatAsked,
   chatPrompt,
   chatPromptKeys,
   type ChatPrompt,
   type ChatPromptOption,
-} from "./chat-permission.ts";
-export type * from "./chat-view-types.ts";
+  type ChatPromptQuestion,
+} from "../display/chat-permission.ts";
+export type * from "../display/chat-view-types.ts";
 export {
   CHAT_ANSWER_FAILURE_COPY,
   CHAT_IMAGE_FAILURE_COPY,
@@ -102,3 +104,4 @@ export {
 export { SETTING_CONFIRM_MS, useAgentSettings } from "./use-agent-settings.ts";
 export { SUGGESTION_READS_MS, useAgentSuggestion } from "./use-agent-suggestion.ts";
 export { useOfflineConversation } from "./use-offline-conversation.ts";
+export { useQuestionSteps } from "./use-question-steps.ts";

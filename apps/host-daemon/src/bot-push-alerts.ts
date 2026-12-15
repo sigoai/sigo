@@ -150,10 +150,14 @@ export function createBotPushSource(
           const category: BotPushCategory = card.kind;
           const optionsList =
             card.kind === "question"
-              ? card.payload.options.slice(0, 3).map((option) => ({
-                  key: option.key,
-                  label: option.label,
-                }))
+              ? // `Other` takes a typed reply, which a lock-screen button cannot give.
+                card.payload.options
+                  .filter((option) => !option.typed)
+                  .slice(0, 3)
+                  .map((option) => ({
+                    key: option.key,
+                    label: option.label,
+                  }))
               : undefined;
           alerts.push({
             key: `bot:${bots.environmentId}:${bot.id}:${card.id}`,
