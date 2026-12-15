@@ -2354,6 +2354,7 @@ dependencies = [
 name = "sigo-daemon"
 version = "0.1.0"
 dependencies = [
+ "aws-lc-rs",
  "base64 0.22.1",
  "futures-util",
  "herdr-client",
@@ -2429,6 +2430,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "sigo-channel",
  "sigo-protocol",
  "sigo-store",

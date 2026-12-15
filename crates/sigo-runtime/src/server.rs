@@ -16,6 +16,9 @@ use tokio::net::UnixStream;
 use tokio::sync::watch;
 
 use crate::bots_service::{BotsServiceState, register_bots_handlers};
+use crate::connectors::{
+    ConnectorHttpClient, ConnectorStore, ConnectorsServiceState, register_connectors_handlers,
+};
 use crate::files::BotFileStore;
 use crate::model_access::{ModelAccessServiceState, register_model_access_handlers};
 use crate::store::BotStore;
@@ -54,6 +57,7 @@ pub async fn serve_runtime_unix_stream(
     let store = BotStore::open_in_state_dir(&config.state_dir)?;
     let files = BotFileStore::new(config.state_dir.join("bots"));
     let activity = RuntimeActivityTracker::new();
+    let environment_id = config.environment_id.clone();
     let bots_state = Arc::new(BotsServiceState::new(
         config.environment_id.clone(),
         config.environment_name,
@@ -68,10 +72,35 @@ pub async fn serve_runtime_unix_stream(
         activity.clone(),
     )?);
 
+    let connectors_state = match ConnectorStore::open(
+        store.sqlite().clone(),
+        &config.state_dir,
+        environment_id,
+    ) {
+        Ok(conn_store) => {
+            let now_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis() as i64);
+            let _ = conn_store.quarantine_unreadable_connections(now_ms);
+            Some(Arc::new(ConnectorsServiceState::new(
+                conn_store,
+                ConnectorHttpClient::new(),
+                activity.clone(),
+            )))
+        }
+        Err(err) => {
+            tracing::warn!(%err, "Connectors store initialization degraded; Bots remain available.");
+            None
+        }
+    };
+
     let session =
         MuxSession::open_local_unix(stream, SessionRole::Responder, SessionOptions::default())?;
     let server = RpcServer::new(session.clone());
     register_bots_handlers(&server, Arc::clone(&bots_state));
+    if let Some(ref conn_state) = connectors_state {
+        register_connectors_handlers(&server, Arc::clone(conn_state));
+    }
     register_model_access_handlers(&server, Arc::clone(&model_access_state));
 
     let (drain_tx, mut drain_rx) = watch::channel(false);
