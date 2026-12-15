@@ -24,6 +24,11 @@
       "types": "./src/client/proto-hello.ts",
       "import": "./dist/client/proto-hello.js"
     },
+    "./proto-relay": {
+      "@sigo/source": "./src/client/proto-relay.ts",
+      "types": "./src/client/proto-relay.ts",
+      "import": "./dist/client/proto-relay.js"
+    },
     "./server": {
       "@sigo/source": "./src/server.ts",
       "types": "./src/server.ts",

@@ -1,6 +1,9 @@
 import { createHash, createPublicKey, verify } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 import { p256 } from "@noble/curves/nist.js";
+import { DeviceSignatureError, isLowSDeviceSignature } from "@sigo/secure-channel/device-signature";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
 // Device key (ADR-0002): private keys are generated in Secure Enclave / Android Keystore and never leave hardware; JS only receives the public key and signatures.
@@ -10,11 +13,15 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 const native = vi.hoisted(() => ({
   keys: new Map<string, Uint8Array>(),
   report: { level: "secureEnclave", privateKeyExportable: false },
+  overridePublicKey: undefined as Uint8Array | undefined,
+  overrideDerSignature: undefined as Uint8Array | undefined,
 }));
 
 vi.mock("../../modules/device-key/index.ts", () => {
   const describeKey = (secret: Uint8Array) => ({
-    publicKey: btoa(String.fromCharCode(...p256.getPublicKey(secret, false))),
+    publicKey: btoa(
+      String.fromCharCode(...(native.overridePublicKey ?? p256.getPublicKey(secret, false))),
+    ),
     ...native.report,
   });
   return {
@@ -29,6 +36,9 @@ vi.mock("../../modules/device-key/index.ts", () => {
         return describeKey(secret);
       },
       sign: async (alias: string, message: string) => {
+        if (native.overrideDerSignature) {
+          return btoa(String.fromCharCode(...native.overrideDerSignature));
+        }
         const secret = native.keys.get(alias);
         if (!secret) throw new Error("missing key");
         const bytes = Uint8Array.from(atob(message), (char) => char.charCodeAt(0));
@@ -56,6 +66,8 @@ const SCOPE = "relay:https://sigo.example|env-1";
 beforeEach(() => {
   native.keys.clear();
   native.report = { level: "secureEnclave", privateKeyExportable: false };
+  native.overridePublicKey = undefined;
+  native.overrideDerSignature = undefined;
 });
 
 describe("硬件设备钥", () => {
@@ -66,6 +78,7 @@ describe("硬件设备钥", () => {
       const message = new TextEncoder().encode(`sigo-proof connect ${index}`);
       const signature = await device.sign(message);
       expect(signature).toHaveLength(64);
+      expect(isLowSDeviceSignature(signature)).toBe(true);
       expect(verifies(device.key, message, signature)).toBe(true);
     }
   });
@@ -98,5 +111,59 @@ describe("硬件设备钥", () => {
     native.keys.set("ignored", new Uint8Array());
     native.report = { level: "quantumVault", privateKeyExportable: false };
     await expect(loadOrCreateDevice(SCOPE)).rejects.toThrow("Invalid device key");
+  });
+
+  test("matches every golden vector for Secure Enclave and Keystore DER to low-S P1363 conversion", async () => {
+    const vectorsPath = fileURLToPath(
+      new URL(
+        "../../../../packages/golden-vectors/vectors/secure-channel/device-signature.json",
+        import.meta.url,
+      ),
+    );
+    const vectors = JSON.parse(readFileSync(vectorsPath, "utf8")) as {
+      publicKey: string;
+      conversions: {
+        name: string;
+        message: string;
+        der: string;
+        inputHighS: boolean;
+        p1363: string;
+      }[];
+      invalidDer: { name: string; der: string; error: string }[];
+    };
+
+    const hexToBytes = (hex: string) => {
+      const out = new Uint8Array(hex.length / 2);
+      for (let i = 0; i < out.length; i += 1) {
+        out[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+      }
+      return out;
+    };
+    const bytesToHex = (bytes: Uint8Array) =>
+      Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+
+    native.overridePublicKey = hexToBytes(vectors.publicKey);
+    for (const level of ["secureEnclave", "strongBox"] as const) {
+      native.keys.clear();
+      native.report = { level, privateKeyExportable: false };
+      const device = await loadOrCreateDevice(`${SCOPE}|${level}`);
+      for (const vector of vectors.conversions) {
+        native.overrideDerSignature = hexToBytes(vector.der);
+        const message = hexToBytes(vector.message);
+        const signature = await device.sign(message);
+        expect(bytesToHex(signature), `${level}:${vector.name}`).toBe(vector.p1363);
+        expect(isLowSDeviceSignature(signature), `${level}:${vector.name}`).toBe(true);
+        expect(verifies(device.key, message, signature), `${level}:${vector.name}`).toBe(true);
+      }
+      for (const invalid of vectors.invalidDer) {
+        native.overrideDerSignature = hexToBytes(invalid.der);
+        await expect(
+          device.sign(new Uint8Array([1, 2, 3])),
+          `${level}:${invalid.name}`,
+        ).rejects.toSatisfy(
+          (err: unknown) => err instanceof DeviceSignatureError && err.code === invalid.error,
+        );
+      }
+    }
   });
 });

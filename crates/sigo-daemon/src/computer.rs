@@ -213,7 +213,7 @@ pub fn read_local_devices_snapshot(state_dir: &Path) -> ListLocalDevicesResponse
     let db_path = state_dir.join(ACCESS_DB_FILE);
     if !db_path.exists() {
         return ListLocalDevicesResponse {
-            policy: "approve".to_owned(),
+            policy: "trust".to_owned(),
             devices: Vec::new(),
             approvals: Vec::new(),
             revoked: Vec::new(),
@@ -221,7 +221,7 @@ pub fn read_local_devices_snapshot(state_dir: &Path) -> ListLocalDevicesResponse
     }
     let Ok(conn) = open_query_only_existing(&db_path, -1024, Duration::from_millis(500)) else {
         return ListLocalDevicesResponse {
-            policy: "approve".to_owned(),
+            policy: "trust".to_owned(),
             devices: Vec::new(),
             approvals: Vec::new(),
             revoked: Vec::new(),
@@ -234,7 +234,7 @@ pub fn read_local_devices_snapshot(state_dir: &Path) -> ListLocalDevicesResponse
             [],
             |r| r.get(0),
         )
-        .unwrap_or_else(|_| "approve".to_owned());
+        .unwrap_or_else(|_| "trust".to_owned());
 
     let mut devices = Vec::new();
     if let Ok(mut stmt) = conn.prepare(

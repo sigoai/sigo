@@ -29,6 +29,7 @@ import {
   type ChannelScope,
   type WorkbenchChannelScope,
 } from "./channel-port.ts";
+import { DAEMON_PROTOCOL } from "./daemon-protocol.ts";
 import {
   channelDeviceSigner,
   devicePublicKey,
@@ -246,30 +247,33 @@ export const connectRelay: ScopeConnect = (scope, read, mark, enrollment) => {
         device,
         carrier: (active) => carrier(active).carrier,
         ...(newDevice && {
-          enrollment: (active) =>
-            beginChannelGrant(
-              {
-                key,
-                pin: scope.identityPin,
-                sha256: async (bytes) =>
-                  new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(bytes))),
-                issueGrant(publicKey, grantSignal) {
-                  if (!enrollment.allowed()) throw new ChannelPendingTrust();
-                  return enrollment.issueGrant(publicKey, grantSignal ?? active);
-                },
-                ...(scope.label && { label: scope.label }),
-                pending(review, cancel) {
-                  submitted = true;
-                  expired = false;
-                  enrollment.pending(review, cancel);
-                },
-                approvalChanged(status) {
-                  if (status.state === "denied") denial = "approval_denied";
-                  if (status.state === "expired") expired = true;
-                },
+          enrollment: async (active) => {
+            const grantOptions = {
+              key,
+              pin: scope.identityPin,
+              sha256: async (bytes: Uint8Array) =>
+                new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(bytes))),
+              issueGrant(publicKey: DeviceKey, grantSignal?: AbortSignal) {
+                if (!enrollment.allowed()) throw new ChannelPendingTrust();
+                return enrollment.issueGrant(publicKey, grantSignal ?? active);
               },
-              active,
-            ),
+              ...(scope.label && { label: scope.label }),
+              pending(review: WaitingApproval, cancel: (signal: AbortSignal) => Promise<void>) {
+                submitted = true;
+                expired = false;
+                enrollment.pending(review, cancel);
+              },
+              approvalChanged(status: { state: string }) {
+                if (status.state === "denied") denial = "approval_denied";
+                if (status.state === "expired") expired = true;
+              },
+            };
+            if (DAEMON_PROTOCOL === "proto") {
+              const { beginProtoChannelGrant } = await import("@sigo/environment/proto-relay");
+              return beginProtoChannelGrant(grantOptions, active);
+            }
+            return beginChannelGrant(grantOptions, active);
+          },
         }),
       });
       return connector;
@@ -296,7 +300,9 @@ export const connectRelay: ScopeConnect = (scope, read, mark, enrollment) => {
         open = await configure(true);
         connected = await open(undefined, signal);
       }
-      if (!connected.approval) return connected;
+      if (!connected.approval) {
+        return DAEMON_PROTOCOL === "proto" ? { ...connected, earlyAccepted: false } : connected;
+      }
       const waiting = connected.approval.then(
         () => enrollment.review(),
         (error: unknown) => {
@@ -314,7 +320,9 @@ export const connectRelay: ScopeConnect = (scope, read, mark, enrollment) => {
         },
       );
       void waiting.catch(() => {});
-      return { ...connected, approval: waiting };
+      return DAEMON_PROTOCOL === "proto"
+        ? { ...connected, earlyAccepted: false, approval: waiting }
+        : { ...connected, approval: waiting };
     } catch (error) {
       if (error instanceof AccessRefused) {
         refused = true;

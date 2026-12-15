@@ -8,6 +8,13 @@ use sigo_channel::error::RpcError;
 use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
 use sigo_channel::rpc::{OpenHeader, RpcCallOptions, RpcCallStream, RpcClient, encode_open_header};
 use sigo_channel::session::{MuxSession, MuxStream, SessionOptions, SessionRole};
+use sigo_protocol::access::v1::{
+    ApproveOwnerDeviceRequest, ApproveOwnerDeviceResponse, ConfirmOwnerDeviceRequest,
+    ConfirmOwnerDeviceResponse, DenyOwnerDeviceRequest, DenyOwnerDeviceResponse,
+    ListOwnerDevicesRequest, ListOwnerDevicesResponse, RestoreOwnerDeviceRequest,
+    RestoreOwnerDeviceResponse, RevokeOwnerDeviceRequest, RevokeOwnerDeviceResponse,
+    SetOwnerPolicyRequest, SetOwnerPolicyResponse,
+};
 use sigo_protocol::environment::v1::{
     DiagnosticsRequest, DiagnosticsResponse, HelloRequest, HelloResponse, ListLocalDevicesRequest,
     ListLocalDevicesResponse, MutateComputerRequest, MutateComputerResponse, RefreshLinkRequest,
@@ -33,13 +40,17 @@ use sigo_protocol::{
     DOMAIN_CODE_UPDATE_CLIENT, DOMAIN_CODE_UPDATE_DAEMON, METHOD_AGENT_LIST, METHOD_AGENT_REPLY,
     METHOD_AGENT_STOP, METHOD_AGENT_WAIT, METHOD_COMPUTER_LIST_LOCAL_DEVICES,
     METHOD_COMPUTER_MUTATE, METHOD_COMPUTER_REFRESH_LINK, METHOD_ENVIRONMENT_DIAGNOSTICS,
-    METHOD_ENVIRONMENT_HELLO, METHOD_ENVIRONMENT_STATUS, METHOD_TERMINAL_EXEC_PROGRAM,
-    METHOD_TERMINAL_LIST_CATALOG, METHOD_TERMINAL_PREPARE_RESTART, METHOD_TERMINAL_RECORDS,
-    METHOD_TERMINAL_SEND_INPUT, METHOD_WORKBENCH_GET_CATALOG, METHOD_WORKBENCH_READ_SCREEN,
-    METHOD_WORKSPACES_CATALOG, METHOD_WORKSPACES_FORGET, METHOD_WORKSPACES_GET_DOCUMENT,
-    METHOD_WORKSPACES_GET_PROJECT, METHOD_WORKSPACES_GET_TASK, METHOD_WORKSPACES_LIST_DOCUMENTS,
-    METHOD_WORKSPACES_LIST_PROJECTS, METHOD_WORKSPACES_LIST_TASKS, METHOD_WORKSPACES_MUTATE,
-    METHOD_WORKSPACES_SELECT, SUPPORTED_PROTOCOL_VERSIONS,
+    METHOD_ENVIRONMENT_HELLO, METHOD_ENVIRONMENT_STATUS, METHOD_OWNER_ACCESS_APPROVE_DEVICE,
+    METHOD_OWNER_ACCESS_CONFIRM_DEVICE, METHOD_OWNER_ACCESS_DENY_DEVICE,
+    METHOD_OWNER_ACCESS_LIST_DEVICES, METHOD_OWNER_ACCESS_RESTORE_DEVICE,
+    METHOD_OWNER_ACCESS_REVOKE_DEVICE, METHOD_OWNER_ACCESS_SET_POLICY,
+    METHOD_TERMINAL_EXEC_PROGRAM, METHOD_TERMINAL_LIST_CATALOG, METHOD_TERMINAL_PREPARE_RESTART,
+    METHOD_TERMINAL_RECORDS, METHOD_TERMINAL_SEND_INPUT, METHOD_WORKBENCH_GET_CATALOG,
+    METHOD_WORKBENCH_READ_SCREEN, METHOD_WORKSPACES_CATALOG, METHOD_WORKSPACES_FORGET,
+    METHOD_WORKSPACES_GET_DOCUMENT, METHOD_WORKSPACES_GET_PROJECT, METHOD_WORKSPACES_GET_TASK,
+    METHOD_WORKSPACES_LIST_DOCUMENTS, METHOD_WORKSPACES_LIST_PROJECTS,
+    METHOD_WORKSPACES_LIST_TASKS, METHOD_WORKSPACES_MUTATE, METHOD_WORKSPACES_SELECT,
+    SUPPORTED_PROTOCOL_VERSIONS,
 };
 use thiserror::Error;
 use tokio::net::UnixStream;
@@ -552,6 +563,151 @@ impl LocalDaemonClient {
         };
         self.rpc
             .unary(METHOD_WORKSPACES_FORGET, req, opts)
+            .await
+            .map_err(map_rpc_error)
+    }
+
+    /// Calls `OwnerAccessService/ListOwnerDevices`.
+    pub async fn list_owner_devices(
+        &self,
+        timeout: Duration,
+    ) -> Result<ListOwnerDevicesResponse, LocalClientError> {
+        let opts = RpcCallOptions {
+            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            ..Default::default()
+        };
+        self.rpc
+            .unary(
+                METHOD_OWNER_ACCESS_LIST_DEVICES,
+                &ListOwnerDevicesRequest {},
+                opts,
+            )
+            .await
+            .map_err(map_rpc_error)
+    }
+
+    /// Calls `OwnerAccessService/SetOwnerPolicy`.
+    pub async fn set_owner_policy(
+        &self,
+        policy: &str,
+        timeout: Duration,
+    ) -> Result<SetOwnerPolicyResponse, LocalClientError> {
+        let opts = RpcCallOptions {
+            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            ..Default::default()
+        };
+        self.rpc
+            .unary(
+                METHOD_OWNER_ACCESS_SET_POLICY,
+                &SetOwnerPolicyRequest {
+                    policy: policy.to_owned(),
+                },
+                opts,
+            )
+            .await
+            .map_err(map_rpc_error)
+    }
+
+    /// Calls `OwnerAccessService/ApproveOwnerDevice`.
+    pub async fn approve_owner_device(
+        &self,
+        req: &ApproveOwnerDeviceRequest,
+        timeout: Duration,
+    ) -> Result<ApproveOwnerDeviceResponse, LocalClientError> {
+        let opts = RpcCallOptions {
+            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            ..Default::default()
+        };
+        self.rpc
+            .unary(METHOD_OWNER_ACCESS_APPROVE_DEVICE, req, opts)
+            .await
+            .map_err(map_rpc_error)
+    }
+
+    /// Calls `OwnerAccessService/DenyOwnerDevice`.
+    pub async fn deny_owner_device(
+        &self,
+        device_id: &str,
+        timeout: Duration,
+    ) -> Result<DenyOwnerDeviceResponse, LocalClientError> {
+        let opts = RpcCallOptions {
+            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            ..Default::default()
+        };
+        self.rpc
+            .unary(
+                METHOD_OWNER_ACCESS_DENY_DEVICE,
+                &DenyOwnerDeviceRequest {
+                    device_id: device_id.to_owned(),
+                },
+                opts,
+            )
+            .await
+            .map_err(map_rpc_error)
+    }
+
+    /// Calls `OwnerAccessService/ConfirmOwnerDevice`.
+    pub async fn confirm_owner_device(
+        &self,
+        device_id: &str,
+        timeout: Duration,
+    ) -> Result<ConfirmOwnerDeviceResponse, LocalClientError> {
+        let opts = RpcCallOptions {
+            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            ..Default::default()
+        };
+        self.rpc
+            .unary(
+                METHOD_OWNER_ACCESS_CONFIRM_DEVICE,
+                &ConfirmOwnerDeviceRequest {
+                    device_id: device_id.to_owned(),
+                },
+                opts,
+            )
+            .await
+            .map_err(map_rpc_error)
+    }
+
+    /// Calls `OwnerAccessService/RevokeOwnerDevice`.
+    pub async fn revoke_owner_device(
+        &self,
+        device_id: &str,
+        timeout: Duration,
+    ) -> Result<RevokeOwnerDeviceResponse, LocalClientError> {
+        let opts = RpcCallOptions {
+            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            ..Default::default()
+        };
+        self.rpc
+            .unary(
+                METHOD_OWNER_ACCESS_REVOKE_DEVICE,
+                &RevokeOwnerDeviceRequest {
+                    device_id: device_id.to_owned(),
+                },
+                opts,
+            )
+            .await
+            .map_err(map_rpc_error)
+    }
+
+    /// Calls `OwnerAccessService/RestoreOwnerDevice`.
+    pub async fn restore_owner_device(
+        &self,
+        device_id: &str,
+        timeout: Duration,
+    ) -> Result<RestoreOwnerDeviceResponse, LocalClientError> {
+        let opts = RpcCallOptions {
+            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            ..Default::default()
+        };
+        self.rpc
+            .unary(
+                METHOD_OWNER_ACCESS_RESTORE_DEVICE,
+                &RestoreOwnerDeviceRequest {
+                    device_id: device_id.to_owned(),
+                },
+                opts,
+            )
             .await
             .map_err(map_rpc_error)
     }
