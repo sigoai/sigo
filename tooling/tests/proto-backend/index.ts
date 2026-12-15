@@ -34,10 +34,12 @@ export { registerProtoConversationsChannel } from "./conversations.ts";
 export { registerProtoCoreOwnerRoutes } from "./core-owner.ts";
 export { openProtoUnixFilesChannel, registerProtoFilesChannels } from "./files.ts";
 export {
+  callProtoInboxUnaryAsResponse,
   getProtoInboxAsResponse,
   markProtoInboxAsResponse,
   registerProtoInboxRoutes,
   streamProtoInboxAsNdjsonResponse,
+  streamProtoInboxDisplayAsNdjsonResponse,
 } from "./inbox.ts";
 export {
   callProtoLayoutHttpRoute,

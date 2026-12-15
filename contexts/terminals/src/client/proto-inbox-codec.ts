@@ -4,6 +4,7 @@ import {
   InboxMarkAction as ProtoInboxMarkAction,
   INVALID_REQUEST_DOMAIN_CODE,
   isDaemonRpcError,
+  OUTCOME_UNKNOWN_DOMAIN_CODE,
   StatusCode,
   type ProtoAgentRequest,
   type ProtoAgentTerminalRef,
@@ -30,6 +31,7 @@ import {
 import type { TerminalReference } from "../reference.ts";
 
 export const INBOX_CORE_UNAVAILABLE_DOMAIN_CODE = "core_unavailable";
+export const INBOX_SESSION_ENDED_DOMAIN_CODE = "session_ended";
 
 export type { ExtendedInboxMarkAction };
 
@@ -54,7 +56,21 @@ export class ProtoInboxInvalidRequestError extends Error {
   }
 }
 
-function mapAgentStateFromProto(state: ProtoAgentState): AgentState | null {
+export class ProtoInboxOutcomeUnknownError extends Error {
+  constructor(message = "Quick reply outcome is unknown.") {
+    super(message);
+    this.name = "ProtoInboxOutcomeUnknownError";
+  }
+}
+
+export class ProtoInboxSessionEndedError extends Error {
+  constructor(message = "Session ended after quick reply was sent.") {
+    super(message);
+    this.name = "ProtoInboxSessionEndedError";
+  }
+}
+
+export function mapAgentStateFromProto(state: ProtoAgentState): AgentState | null {
   switch (state) {
     case ProtoAgentState.IDLE:
       return "idle";
@@ -88,7 +104,7 @@ function mapAgentStateToProto(state: AgentState | null): ProtoAgentState {
   }
 }
 
-function mapInboxGroupFromProto(group: ProtoInboxGroup): InboxGroup {
+export function mapInboxGroupFromProto(group: ProtoInboxGroup): InboxGroup {
   switch (group) {
     case ProtoInboxGroup.ATTENTION:
       return "attention";
@@ -101,7 +117,7 @@ function mapInboxGroupFromProto(group: ProtoInboxGroup): InboxGroup {
   }
 }
 
-function mapRefFromProto(ref: ProtoAgentTerminalRef | undefined): TerminalReference {
+export function mapRefFromProto(ref: ProtoAgentTerminalRef | undefined): TerminalReference {
   if (!ref || !ref.environmentId || !ref.coreId || !ref.address) {
     throw new Error("Inbox proto message is missing a valid terminal reference.");
   }
@@ -253,6 +269,15 @@ export function encodeProtoInboxEntryIdentity(
 
 export function mapInboxRpcError(error: unknown): never {
   if (isDaemonRpcError(error)) {
+    if (
+      error.domainCode === OUTCOME_UNKNOWN_DOMAIN_CODE ||
+      error.status === StatusCode.DEADLINE_EXCEEDED
+    ) {
+      throw new ProtoInboxOutcomeUnknownError(error.message || "Quick reply outcome is unknown.");
+    }
+    if (error.domainCode === INBOX_SESSION_ENDED_DOMAIN_CODE) {
+      throw new ProtoInboxSessionEndedError(error.message || "Session ended.");
+    }
     if (
       error.domainCode === INBOX_CORE_UNAVAILABLE_DOMAIN_CODE ||
       (error.status === StatusCode.UNAVAILABLE && error.domainCode === "")

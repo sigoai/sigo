@@ -14,9 +14,6 @@ import { workbenchClient, type ContractCaseId, type WorkbenchTransport } from ".
 const PROTO_RELAY_DEVIATIONS: Partial<Record<ContractCaseId, string>> = {
   "environment-stream":
     "createTerminal helper inside environment-stream requires /api/layout/edit (Layout slice SIGO-841)",
-  "inbox-stream-mark":
-    "Inbox stream and mark endpoints are owned by the Stage 7 Inbox slice (SIGO-846)",
-  "inbox-snapshot": "Inbox snapshot endpoint is owned by the Stage 7 Inbox slice (SIGO-846)",
   "layout-conflict": "Layout read/edit endpoints are owned by the Stage 7 Layout slice (SIGO-841)",
   "layout-watch": "Layout watch stream is owned by the Stage 7 Layout slice (SIGO-841)",
   "create-terminal":

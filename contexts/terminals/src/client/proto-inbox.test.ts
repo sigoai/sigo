@@ -2,24 +2,34 @@ import {
   AgentState,
   createDaemonRpcServer,
   DaemonRpcError,
+  InboxControlHolderKind,
   InboxGroup,
   InboxMarkAction,
+  InboxQuickReplyInputKind,
+  InboxRequestStatus,
   InboxService,
   StatusCode,
   type DaemonRpcServer,
 } from "@sigo/daemon-protocol";
+import { readTopicFrames } from "@sigo/relay/channel-client";
 import { createMemoryCarrierPair, openLocalSession, type Carrier } from "@sigo/secure-channel";
 import { describe, expect, it } from "vitest";
 
 import {
+  acceptProtoEarlyInboxTopic,
   callProtoInboxChannelRoute,
   getProtoInbox,
   markProtoInbox,
+  openProtoInboxDisplayChannelRead,
   openProtoInboxStream,
+  previewProtoInbox,
   ProtoInboxCoreUnavailableError,
   ProtoInboxInvalidRequestError,
+  ProtoInboxOutcomeUnknownError,
   ProtoInboxUnauthorizedError,
+  replyProtoInbox,
   streamProtoInboxEvents,
+  streamProtoInboxTopic,
 } from "./proto-inbox.ts";
 
 function createTestProtoEndpoint(setup: (server: DaemonRpcServer) => void): {
@@ -280,6 +290,205 @@ describe("proto-inbox client", () => {
       );
       expect(invalid).toEqual({ status: 400, body: { error: "invalid_request" } });
       expect(await callProtoInboxChannelRoute(session, "/api/unknown", {})).toBeUndefined();
+    } finally {
+      session.close();
+      await endpoint.close();
+    }
+  });
+
+  it("supports quick reply preview/reply, stale attribution, display topic, and early topic push", async () => {
+    const request = {
+      reference: { environmentId: "env-1", coreId: "core-1", address: "t1" },
+      createdAt: 1000,
+      turn: 3,
+      blockedAt: 2000,
+    };
+    const endpoint = createTestProtoEndpoint((server) => {
+      server.handleUnary(InboxService.method.previewInbox, () => ({
+        status: InboxRequestStatus.CURRENT,
+        tail: ["? Continue?", "  1 Yes"],
+        agent: { state: AgentState.BLOCKED, title: "Review PR", hasSince: true, since: 2000 },
+      }));
+      server.handleUnary(InboxService.method.replyInbox, (req) => {
+        if (req.input?.kind === InboxQuickReplyInputKind.KEY && req.input.value === "2") {
+          throw new DaemonRpcError(StatusCode.DEADLINE_EXCEEDED, "outcome_unknown", "Timed out");
+        }
+        if (req.input?.kind === InboxQuickReplyInputKind.KEY && req.input.value === "3") {
+          return {
+            status: InboxRequestStatus.HANDLED,
+            agent: { state: AgentState.IDLE, title: "Review PR", hasSince: true, since: 3000 },
+            handler: {
+              holder: {
+                kind: InboxControlHolderKind.DEVICE,
+                hasName: true,
+                name: "Test Phone",
+              },
+              at: 2500,
+              input: { kind: InboxQuickReplyInputKind.KEY, value: "1" },
+            },
+          };
+        }
+        return {
+          status: InboxRequestStatus.SENT,
+          agent: { state: AgentState.BLOCKED, title: "Review PR", hasSince: true, since: 2000 },
+        };
+      });
+      server.handleServerStream(InboxService.method.streamInboxDisplay, async function* () {
+        yield {
+          cursor: { id: "11111111-1111-4111-8111-111111111111", seq: 1 },
+          event: {
+            case: "snapshot",
+            value: {
+              savedAt: 0,
+              entries: [
+                {
+                  reference: sampleProtoEntry.reference,
+                  hasCreatedAt: true,
+                  createdAt: 1000,
+                  group: InboxGroup.ATTENTION,
+                  state: AgentState.BLOCKED,
+                  title: "Review PR",
+                  agent: "claude",
+                  kind: "question",
+                  cwd: "repo",
+                  hasProgress: false,
+                  progress: 0,
+                  hasSince: true,
+                  since: 2000,
+                  turn: 3,
+                  detached: false,
+                  mark: { ...sampleProtoEntry.mark, pinned: false },
+                },
+              ],
+            },
+          },
+        };
+      });
+      server.handleServerStream(InboxService.method.streamInbox, async function* () {
+        yield {
+          cursor: { id: "22222222-2222-4222-8222-222222222222", seq: 1 },
+          event: {
+            case: "snapshot",
+            value: { entries: [sampleProtoEntry], hasFallback: false, fallback: [] },
+          },
+        };
+      });
+      const earlyPush = server.openServerStream(InboxService.method.streamInbox, {
+        traceId: "early-subscribe",
+        priority: "metadata",
+      });
+      void (async () => {
+        await earlyPush.send({
+          cursor: { id: "33333333-3333-4333-8333-333333333333", seq: 1 },
+          event: {
+            case: "snapshot",
+            value: { entries: [sampleProtoEntry], hasFallback: false, fallback: [] },
+          },
+        });
+        await earlyPush.close();
+      })();
+    });
+
+    const session = await openLocalSession(endpoint.carrier, "initiator");
+    try {
+      // Early push on even stream ID 2 is accepted by acceptProtoEarlyInboxTopic.
+      const earlyPublications: unknown[] = [];
+      await new Promise<void>((resolve, reject) => {
+        const off = session.onStream((stream) => {
+          const accepted = acceptProtoEarlyInboxTopic(
+            stream,
+            undefined,
+            AbortSignal.timeout(5_000),
+          );
+          if (!accepted) {
+            reject(new Error("Expected early inbox stream to be accepted."));
+            return;
+          }
+          off();
+          void (async () => {
+            for await (const pub of accepted) earlyPublications.push(pub);
+            resolve();
+          })().catch(reject);
+        });
+      });
+      expect(earlyPublications.map((p) => (p as { kind: string }).kind)).toEqual([
+        "snapshot",
+        "caught-up",
+      ]);
+
+      // Preview & Reply RPCs + error mapping.
+      const preview = await previewProtoInbox(session, request, AbortSignal.timeout(5_000));
+      expect(preview).toEqual({
+        status: "current",
+        tail: ["? Continue?", "  1 Yes"],
+        agent: { state: "blocked", title: "Review PR", since: 2000 },
+      });
+
+      const sent = await replyProtoInbox(
+        session,
+        request,
+        { kind: "key", key: "1" },
+        AbortSignal.timeout(5_000),
+      );
+      expect(sent).toEqual({
+        status: "sent",
+        agent: { state: "blocked", title: "Review PR", since: 2000 },
+      });
+
+      const stale = await replyProtoInbox(
+        session,
+        request,
+        { kind: "key", key: "3" },
+        AbortSignal.timeout(5_000),
+      );
+      expect(stale).toEqual({
+        status: "handled",
+        agent: { state: "idle", title: "Review PR", since: 3000 },
+        handler: {
+          holder: { kind: "device", name: "Test Phone" },
+          at: 2500,
+          input: { kind: "key", key: "1" },
+        },
+      });
+
+      await expect(
+        replyProtoInbox(session, request, { kind: "key", key: "2" }, AbortSignal.timeout(5_000)),
+      ).rejects.toBeInstanceOf(ProtoInboxOutcomeUnknownError);
+
+      const unknownHttp = await callProtoInboxChannelRoute(
+        session,
+        "/api/inbox/reply",
+        { request, input: { kind: "key", key: "2" } },
+        AbortSignal.timeout(5_000),
+      );
+      expect(unknownHttp).toEqual({
+        status: 504,
+        body: { error: "outcome_unknown", outcomeUnknown: true },
+      });
+
+      // Display topic ChannelRead yields snapshot + caught-up NDJSON frames.
+      const displayRead = await openProtoInboxDisplayChannelRead(
+        session,
+        { subscription: true },
+        AbortSignal.timeout(5_000),
+      );
+      expect(displayRead.head.status).toBe(200);
+      const displayFrames = [];
+      for await (const frame of readTopicFrames(displayRead.body)) {
+        displayFrames.push(frame);
+      }
+      expect(displayFrames.map((f) => f.kind)).toEqual(["snapshot", "caught-up"]);
+
+      // Client-initiated Inbox topic stream yields snapshot + caught-up.
+      const topicFrames = [];
+      for await (const frame of streamProtoInboxTopic(
+        session,
+        undefined,
+        AbortSignal.timeout(5_000),
+      )) {
+        topicFrames.push(frame);
+      }
+      expect(topicFrames.map((f) => f.kind)).toEqual(["snapshot", "caught-up"]);
     } finally {
       session.close();
       await endpoint.close();

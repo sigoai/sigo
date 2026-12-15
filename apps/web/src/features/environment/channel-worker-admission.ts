@@ -301,7 +301,7 @@ export const connectRelay: ScopeConnect = (scope, read, mark, enrollment) => {
         connected = await open(undefined, signal);
       }
       if (!connected.approval) {
-        return DAEMON_PROTOCOL === "proto" ? { ...connected, earlyAccepted: false } : connected;
+        return connected;
       }
       const waiting = connected.approval.then(
         () => enrollment.review(),

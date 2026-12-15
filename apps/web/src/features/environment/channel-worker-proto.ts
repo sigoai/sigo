@@ -2,22 +2,29 @@ import { ENVIRONMENT_STREAM_PATH } from "@sigo/environment/contract";
 import type { ChannelManagerOptions, ChannelTopic } from "@sigo/relay/channel-client";
 import { CHANNEL_PING_PATH, type TopicCursor } from "@sigo/relay/contract";
 import { inboxChannelTopic } from "@sigo/terminals/client";
-import { TERMINAL_RECORDS_PATH } from "@sigo/terminals/contract";
+import { INBOX_DISPLAY_SUBSCRIPTION_PATH, TERMINAL_RECORDS_PATH } from "@sigo/terminals/contract";
 
 import { DAEMON_PROTOCOL } from "./daemon-protocol.ts";
 
 /** Raw binary revision-7 terminal records method name matching `crates/sigo-protocol/src/lib.rs`. */
 const METHOD_TERMINAL_RECORDS = "/sigo.terminal.v1.TerminalService/Records";
 
+const PROTO_INBOX_UNARY_PATHS = new Set([
+  "/api/inbox",
+  "/api/inbox/mark",
+  "/api/inbox/preview",
+  "/api/inbox/reply",
+]);
+
 /**
- * Build-time gated Protobuf Relay/local channel request, topic, and raw stream handlers for
- * Web/Desktop renderer (`VITE_SIGO_DAEMON_PROTOCOL=proto`). Returns an empty object in default
- * `orpc` builds so dynamic `@sigo/environment/proto-relay` and `@sigo/daemon-protocol` imports
- * are tree-shaken away.
+ * Build-time gated Protobuf Relay/local channel request, topic, early-topic, and raw stream
+ * handlers for Web/Desktop renderer (`VITE_SIGO_DAEMON_PROTOCOL=proto`). Returns an empty object
+ * in default `orpc` builds so dynamic `@sigo/environment/proto-relay`, `@sigo/terminals/proto-inbox`,
+ * and `@sigo/daemon-protocol` imports are tree-shaken away.
  */
 export function createWebProtoChannelHandlers(): Pick<
   ChannelManagerOptions,
-  "openProtoRequest" | "openProtoTopic" | "openProtoStream"
+  "openProtoRequest" | "openProtoTopic" | "acceptProtoEarlyTopic" | "openProtoStream"
 > {
   if (DAEMON_PROTOCOL !== "proto") {
     return {};
@@ -28,6 +35,26 @@ export function createWebProtoChannelHandlers(): Pick<
       return import("@sigo/environment/proto-relay").then(async (mod) => {
         const pending = mod.createProtoChannelRequestHandler()(session, path, body, options);
         if (pending) return pending;
+        if (path === INBOX_DISPLAY_SUBSCRIPTION_PATH) {
+          const { openProtoInboxDisplayChannelRead } = await import("@sigo/terminals/proto-inbox");
+          return openProtoInboxDisplayChannelRead(session, body, options.signal);
+        }
+        if (PROTO_INBOX_UNARY_PATHS.has(path)) {
+          const { callProtoInboxChannelRoute } = await import("@sigo/terminals/proto-inbox");
+          const reply = await callProtoInboxChannelRoute(session, path, body, options.signal);
+          if (reply) {
+            const encoder = new TextEncoder();
+            const bytes = encoder.encode(JSON.stringify(reply.body ?? {}));
+            return {
+              head: { status: reply.status, headers: { "content-type": "application/json" } },
+              body: {
+                async *[Symbol.asyncIterator]() {
+                  yield bytes;
+                },
+              },
+            };
+          }
+        }
         const { openProtoWorktreeChannelRequest } = await import("../workbench/worktree-proto.ts");
         const worktree = openProtoWorktreeChannelRequest(session, path, body, options.signal);
         if (worktree) return worktree;
@@ -51,13 +78,31 @@ export function createWebProtoChannelHandlers(): Pick<
       cursor: TopicCursor | undefined,
       signal: AbortSignal,
     ) {
-      if (topic.path !== ENVIRONMENT_STREAM_PATH && topic.path !== inboxChannelTopic.path) {
+      if (topic.path === inboxChannelTopic.path) {
+        return (async function* () {
+          const { streamProtoInboxTopic } = await import("@sigo/terminals/proto-inbox");
+          yield* streamProtoInboxTopic(session, cursor, signal);
+        })();
+      }
+      if (topic.path !== ENVIRONMENT_STREAM_PATH) {
         return undefined;
       }
       return (async function* () {
         const { createProtoChannelTopicHandler } = await import("@sigo/environment/proto-relay");
         const stream = createProtoChannelTopicHandler()(session, topic, cursor, signal);
         if (stream) yield* stream;
+      })();
+    },
+    acceptProtoEarlyTopic(stream, topic, cursor, signal) {
+      if (topic.path !== inboxChannelTopic.path) return undefined;
+      return (async function* () {
+        const { acceptProtoEarlyInboxTopic } = await import("@sigo/terminals/proto-inbox");
+        const accepted = acceptProtoEarlyInboxTopic(stream, cursor, signal);
+        if (!accepted) {
+          stream.reset();
+          throw new Error("Unexpected early topic stream.");
+        }
+        yield* accepted;
       })();
     },
     openProtoStream(session, path, options, signal) {

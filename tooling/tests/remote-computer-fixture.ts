@@ -12,11 +12,28 @@ import { beginChannelGrant } from "../../contexts/access/src/channel-client.ts";
 import { AccountApi } from "../../contexts/accounts/src/client.ts";
 import { createdPersonalAccessTokenSchema } from "../../contexts/accounts/src/contract.ts";
 import {
+  beginProtoChannelGrant,
+  createProtoChannelRequestHandler,
+  createProtoChannelTopicHandler,
+} from "../../contexts/environment/src/client/proto-relay.ts";
+import { ENVIRONMENT_STREAM_PATH } from "../../contexts/environment/src/contract.ts";
+import {
   createCertifiedChannelConnector,
   createChannelManager,
   openRelayCarrier,
+  type ChannelManagerOptions,
 } from "../../contexts/relay/src/channel-client.ts";
-import { readEnvironmentLinkETag } from "../../contexts/relay/src/contract.ts";
+import { CHANNEL_PING_PATH, readEnvironmentLinkETag } from "../../contexts/relay/src/contract.ts";
+import {
+  acceptProtoEarlyInboxTopic,
+  callProtoInboxChannelRoute,
+  openProtoInboxDisplayChannelRead,
+  streamProtoInboxTopic,
+} from "../../contexts/terminals/src/client/proto-inbox.ts";
+import {
+  INBOX_DISPLAY_SUBSCRIPTION_PATH,
+  INBOX_SUBSCRIPTION_PATH,
+} from "../../contexts/terminals/src/contract.ts";
 import { startLocalService } from "./account-fixture.ts";
 import { cleanUp, startCore, type ProbeReading } from "./core-fixture.ts";
 import type { TestEnvironmentChannel } from "./environment-client.ts";
@@ -28,6 +45,7 @@ import {
   type TestDevice,
 } from "./environment-client.ts";
 import { runHostDaemon, runSigoCapture, startSigoCapture } from "./host-daemon-fixture.ts";
+import { isProtoTestBackend } from "./proto-backend/index.ts";
 
 const catalog = z.object({
   computers: z.array(z.object({ id: z.string(), online: z.boolean(), local: z.boolean() })),
@@ -88,6 +106,8 @@ export async function fixtureSecureChannel(
   const [directory, token] = await Promise.all([api.readEnvironments(), api.readAccountToken()]);
   const environment = directory.environments.find(({ id }) => id === environmentId);
   if (!environment?.channelKeyCertificate) throw new Error("Missing Environment certificate.");
+  const useProto = isProtoTestBackend();
+  const grantStarter = useProto ? beginProtoChannelGrant : beginChannelGrant;
   const connect = createCertifiedChannelConnector({
     environmentId,
     identityPin: environment.publicKey,
@@ -114,7 +134,7 @@ export async function fixtureSecureChannel(
       ).carrier,
     ...(enroll && {
       enrollment: (signal) =>
-        beginChannelGrant(
+        grantStarter(
           {
             key: device.key,
             pin: environment.publicKey,
@@ -126,7 +146,51 @@ export async function fixtureSecureChannel(
         ),
     }),
   });
-  return createChannelManager({ connect: (_id, early, signal) => connect(early, signal) });
+  const protoOptions: Pick<
+    ChannelManagerOptions,
+    "openProtoRequest" | "openProtoTopic" | "acceptProtoEarlyTopic"
+  > = useProto
+    ? {
+        openProtoRequest(session, path, body, options) {
+          if (path === CHANNEL_PING_PATH) return undefined;
+          const base = createProtoChannelRequestHandler()(session, path, body, options);
+          if (base) return base;
+          if (path === INBOX_DISPLAY_SUBSCRIPTION_PATH) {
+            return openProtoInboxDisplayChannelRead(session, body, options.signal);
+          }
+          return callProtoInboxChannelRoute(session, path, body, options.signal).then((reply) => {
+            const encoder = new TextEncoder();
+            const resolved = reply ?? { status: 404, body: { error: "not_found" } };
+            const bytes = encoder.encode(JSON.stringify(resolved.body ?? {}));
+            return {
+              head: { status: resolved.status, headers: { "content-type": "application/json" } },
+              body: {
+                async *[Symbol.asyncIterator]() {
+                  yield bytes;
+                },
+              },
+            };
+          });
+        },
+        openProtoTopic(session, topic, cursor, signal) {
+          if (topic.path === INBOX_SUBSCRIPTION_PATH) {
+            return streamProtoInboxTopic(session, cursor, signal);
+          }
+          if (topic.path === ENVIRONMENT_STREAM_PATH) {
+            return createProtoChannelTopicHandler()(session, topic, cursor, signal);
+          }
+          return undefined;
+        },
+        acceptProtoEarlyTopic(stream, topic, cursor, signal) {
+          if (topic.path !== INBOX_SUBSCRIPTION_PATH) return undefined;
+          return acceptProtoEarlyInboxTopic(stream, cursor, signal);
+        },
+      }
+    : {};
+  return createChannelManager({
+    connect: (_id, early, signal) => connect(early, signal),
+    ...protoOptions,
+  });
 }
 
 export async function withComputers(

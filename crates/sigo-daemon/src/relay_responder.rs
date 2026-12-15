@@ -26,9 +26,10 @@ use sigo_channel::handshake::{
 use sigo_channel::limits::POINT_SIZE;
 use sigo_channel::rpc::{RpcServer, StatusCode, Trailer, decode_open_header, encode_trailer_frame};
 use sigo_channel::session::{KeepaliveConfig, MuxSession, MuxStream, SessionOptions, SessionRole};
+use sigo_protocol::terminals::v1::InboxCursor;
 use sigo_protocol::{
-    DOMAIN_CODE_PERMISSION_DENIED, DOMAIN_CODE_SESSION_REQUIRED, METHOD_TERMINAL_RECORDS,
-    is_runtime_method,
+    DOMAIN_CODE_PERMISSION_DENIED, DOMAIN_CODE_SESSION_REQUIRED, METHOD_INBOX_STREAM,
+    METHOD_TERMINAL_RECORDS, is_runtime_method,
 };
 use sigo_records::records::ControlHolder;
 use sigo_service_client::relay::{
@@ -421,6 +422,57 @@ struct EnrollmentIntentPayload {
 }
 
 const CHANNEL_ENROLLMENT_INTENT: &str = "access.enroll";
+const EARLY_INBOX_TOPIC_PATH: &str = "/api/channel/topics/inbox";
+const EARLY_INBOX_STREAM_PATH: &str = "/api/inbox/stream";
+
+#[derive(Deserialize)]
+struct EarlyInboxPayload {
+    #[serde(default)]
+    cursor: Option<EarlyTopicCursorPayload>,
+    #[serde(default)]
+    resume: Option<EarlyResumePayload>,
+}
+
+#[derive(Deserialize)]
+struct EarlyTopicCursorPayload {
+    #[serde(default)]
+    generation: Option<String>,
+    #[serde(default)]
+    id: Option<String>,
+    #[serde(default)]
+    seq: u64,
+}
+
+#[derive(Deserialize)]
+struct EarlyResumePayload {
+    #[serde(default)]
+    cursor: Option<EarlyTopicCursorPayload>,
+}
+
+fn is_early_inbox_operation(operation: &str) -> bool {
+    matches!(
+        operation,
+        EARLY_INBOX_TOPIC_PATH | EARLY_INBOX_STREAM_PATH | METHOD_INBOX_STREAM
+    )
+}
+
+fn parse_early_inbox_cursor(payload: &[u8]) -> Option<InboxCursor> {
+    if payload.is_empty() {
+        return None;
+    }
+    let parsed: EarlyInboxPayload = serde_json::from_slice(payload).ok()?;
+    let cursor = parsed
+        .cursor
+        .or_else(|| parsed.resume.and_then(|r| r.cursor))?;
+    let id = cursor.generation.or(cursor.id)?;
+    if id.is_empty() || cursor.seq == 0 {
+        return None;
+    }
+    Some(InboxCursor {
+        id,
+        seq: cursor.seq,
+    })
+}
 
 /// Terminates one Noise NK + mux Secure channel responder session over a Relay carrier.
 ///
@@ -474,6 +526,7 @@ pub async fn accept_relay_channel(
 
     let known_revoked = Arc::new(AtomicBool::new(false));
     let enroll_handshake: Arc<Mutex<Option<(String, String)>>> = Arc::new(Mutex::new(None));
+    let early_inbox_intent: Arc<Mutex<Option<Option<InboxCursor>>>> = Arc::new(Mutex::new(None));
     let verify_access = rpc_state.access.clone();
     let verify_revoked = Arc::clone(&known_revoked);
     let verify_device = Box::new(move |pub_key: &[u8; POINT_SIZE]| -> DeviceAdmission {
@@ -490,12 +543,19 @@ pub async fn accept_relay_channel(
 
     let reply_revoked = Arc::clone(&known_revoked);
     let reply_enroll = Arc::clone(&enroll_handshake);
+    let reply_early_inbox = Arc::clone(&early_inbox_intent);
     let mut config = ResponderConfig::new(ResponderKeySelector::Select(select_fn), verify_device);
     config.reply_to_device = Some(Box::new(move |_pub_key, admission, intent| {
         if reply_revoked.load(Ordering::SeqCst) {
             return Some(br#"{"status":"revoked"}"#.to_vec());
         }
         if admission == PeerAdmission::Trusted {
+            if let Some(early) = intent
+                && is_early_inbox_operation(&early.operation)
+                && let Ok(mut guard) = reply_early_inbox.lock()
+            {
+                *guard = Some(parse_early_inbox_cursor(&early.payload));
+            }
             return Some(br#"{"status":"trusted"}"#.to_vec());
         }
         if let Some(early) = intent
@@ -530,18 +590,11 @@ pub async fn accept_relay_channel(
         _ = disconnect_rx.wait_for(|&v| v) => return,
     };
 
-    let auth_ok = tokio::select! {
-        res = session.authenticated() => res.is_ok(),
-        _ = disconnect_rx.wait_for(|&v| v) => {
-            session.close("relay disconnected");
-            return;
-        }
-    };
-    if !auth_ok {
-        return;
-    }
-
     if known_revoked.load(Ordering::SeqCst) {
+        let _ = tokio::select! {
+            res = session.authenticated() => res.is_ok(),
+            _ = disconnect_rx.wait_for(|&v| v) => false,
+        };
         session.close("device revoked");
         return;
     }
@@ -579,31 +632,85 @@ pub async fn accept_relay_channel(
         commitment,
         initial_watch,
     );
+
+    let server = Arc::new(RpcServer::new(session.clone()));
+    let (early_close_tx, early_close_rx) = watch::channel(false);
+    let early_task = if peer_device.admission == PeerAdmission::Trusted
+        && relay_ctx.is_active_trusted(&rpc_state.access)
+        && let Some(resume_cursor) = early_inbox_intent.lock().ok().and_then(|mut g| g.take())
+    {
+        // ADR-0066: push initial Inbox snapshot/resume on server-initiated even stream ID 2
+        // immediately after Flight 2 (before waiting for initiator AUTH_ACK).
+        rpc_state.inbox.spawn_early_subscribe_with_cursor(
+            &server,
+            resume_cursor,
+            early_close_rx,
+            true,
+            true,
+        )
+    } else {
+        None
+    };
+
+    let mut pre_auth_rev_rx = relay_ctx.revocation_receiver();
+    let auth_ok = tokio::select! {
+        res = session.authenticated() => res.is_ok(),
+        _ = disconnect_rx.wait_for(|&v| v) => {
+            let _ = early_close_tx.send(true);
+            session.close("relay disconnected");
+            false
+        }
+        _ = async {
+            if let Some(ref mut rx) = pre_auth_rev_rx {
+                let _ = rx.wait_for(|&revoked| revoked).await;
+            } else {
+                std::future::pending::<()>().await;
+            }
+        }, if pre_auth_rev_rx.is_some() => {
+            let _ = early_close_tx.send(true);
+            session.close("device revoked");
+            false
+        }
+    };
+    if !auth_ok {
+        let _ = early_close_tx.send(true);
+        if let Some(handle) = early_task {
+            handle.abort();
+        }
+        return;
+    }
+
     relay_ctx.record_activity(&rpc_state.access);
 
     serve_relay_mux_session(
         session,
+        server,
         rpc_state,
         relay_ctx,
         logout_rx,
         revocation_rx_rx,
         disconnect_rx,
+        early_close_tx,
+        early_task,
     )
     .await;
 }
 
 /// Runs the Relay Noise NK mux stream dispatcher with strict `SessionCaller::Relay` isolation
 /// and live `AccessRevocationWatch` session teardown.
+#[allow(clippy::too_many_arguments)]
 async fn serve_relay_mux_session(
     session: MuxSession,
+    server: Arc<RpcServer>,
     rpc_state: Arc<DaemonRpcState>,
     relay_ctx: Arc<RelayDeviceContext>,
     mut logout_rx: watch::Receiver<bool>,
     mut revocation_rx_rx: watch::Receiver<Option<watch::Receiver<bool>>>,
     mut disconnect_rx: watch::Receiver<bool>,
+    early_close_tx: watch::Sender<bool>,
+    early_task: Option<tokio::task::JoinHandle<()>>,
 ) {
     let caller = SessionCaller::Relay(Arc::clone(&relay_ctx));
-    let server = Arc::new(RpcServer::new(session.clone()));
     register_access_handlers(&server, Arc::clone(&rpc_state), caller.clone());
     register_conversations_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
     register_environment_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
@@ -746,6 +853,10 @@ async fn serve_relay_mux_session(
         session.close("device logged out");
     }
 
+    let _ = early_close_tx.send(true);
+    if let Some(handle) = early_task {
+        handle.abort();
+    }
     dispatch.abort();
     relay_ctx.record_activity(&rpc_state.access);
 }
@@ -1808,6 +1919,190 @@ mod tests {
 
         let _ = disc_tx.send(true);
         let _ = server_task.await;
+        let _ = fs::remove_dir_all(&state_dir);
+    }
+
+    #[test]
+    fn parses_early_inbox_cursor_from_topic_or_resume_payloads() {
+        assert!(parse_early_inbox_cursor(b"{}").is_none());
+        assert_eq!(
+            parse_early_inbox_cursor(br#"{"cursor":{"generation":"gen-1","seq":7}}"#),
+            Some(InboxCursor {
+                id: "gen-1".to_owned(),
+                seq: 7
+            })
+        );
+        assert_eq!(
+            parse_early_inbox_cursor(br#"{"resume":{"cursor":{"id":"gen-2","seq":3}}}"#),
+            Some(InboxCursor {
+                id: "gen-2".to_owned(),
+                seq: 3
+            })
+        );
+        assert!(parse_early_inbox_cursor(br#"{"cursor":{"generation":"","seq":1}}"#).is_none());
+        assert!(
+            parse_early_inbox_cursor(br#"{"cursor":{"generation":"gen-1","seq":0}}"#).is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn trusted_device_receives_early_inbox_stream_id_2_and_untrusted_receives_none() {
+        let state_dir = temp_state_dir("sigo-relay-early-inbox");
+        let env_id = Uuid::new_v4().to_string();
+        let identity = Arc::new(EnvironmentSigner::generate().unwrap());
+        let keys = load_or_rotate_channel_keys(&state_dir, &env_id, &identity).unwrap();
+        let access = crate::access::AccessManager::new(state_dir.clone());
+
+        let trusted_device = AwsLcDeviceSigner::generate().unwrap();
+        let trusted_id = identify_channel_device(&trusted_device.public_key());
+        let (ticket, _) = access.store().issue_ticket().unwrap();
+        assert_eq!(
+            access.redeem_channel_ticket(&trusted_id, &ticket, None),
+            crate::access::store::TicketRedemptionOutcome::Trusted
+        );
+
+        let core_config = CoreConfig {
+            source: sigo_protocol::environment::v1::CoreSourceKind::Explicit,
+            sockets: vec![],
+        };
+        let streams = TerminalStreamManager::new(state_dir.clone(), core_config.clone());
+        let agents = crate::agents::projection::AgentProjectionManager::new(
+            state_dir.clone(),
+            core_config.clone(),
+            streams.clone(),
+        );
+        let inbox = crate::agents::inbox_service::InboxService::new(
+            agents.clone(),
+            crate::agents::inbox_store::InboxMarksStore::new(
+                &state_dir,
+                env_id.clone(),
+                SupervisionRegistry::new(),
+            ),
+        );
+        let layout = crate::layout::LayoutManager::new(streams.clone(), agents.clone());
+        let terminal_directory = crate::terminal_directory::TerminalDirectoryManager::new(
+            streams.clone(),
+            layout.clone(),
+        );
+        let worktree = crate::worktree::WorktreeManager::new(
+            state_dir.clone(),
+            streams.clone(),
+            agents.clone(),
+            layout.clone(),
+        );
+        let rpc_state = Arc::new(DaemonRpcState {
+            state_dir: state_dir.clone(),
+            app_version: "0.1.0".to_owned(),
+            host: "cli".to_owned(),
+            pid: 1,
+            started_at_ms: 1000,
+            features: vec!["access".to_owned()],
+            workbench_origin: "http://127.0.0.1:1".to_owned(),
+            core_config,
+            relay_state: RelayState::new(),
+            supervision: SupervisionRegistry::new(),
+            access: access.clone(),
+            files: crate::files::FilesManager::new(),
+            streams,
+            agents,
+            inbox,
+            layout,
+            terminal_directory,
+            worktree,
+            workspace_replica: crate::workspace_replica::WorkspaceReplicaManager::new(
+                state_dir.clone(),
+                None,
+            ),
+            runtime: crate::runtime_supervisor::RuntimeSupervisor::new(
+                crate::runtime_supervisor::RuntimeSupervisorConfig::from_env(
+                    state_dir.clone(),
+                    env_id.clone(),
+                ),
+                SupervisionRegistry::new(),
+            ),
+            restart_tx: None,
+            allow_remote_writes: false,
+        });
+
+        // 1. Trusted device sends Flight 1 early inbox subscribe -> immediately receives even stream ID 2.
+        let (client_carrier, server_carrier) = memory_carrier_pair(RELAY_V2_MAX_FRAME);
+        let (disc_tx, disc_rx) = watch::channel(false);
+        let responder_task = tokio::spawn(accept_relay_channel(
+            server_carrier,
+            Arc::clone(&rpc_state),
+            env_id.clone(),
+            Arc::clone(&identity),
+            disc_rx,
+        ));
+
+        let mut init_cfg = InitiatorConfig::new(
+            EnvironmentKey {
+                environment_id: env_id.clone(),
+                public_key: keys.current.static_key.public_key,
+            },
+            trusted_device,
+        );
+        init_cfg.request_certificate_refresh = true;
+        init_cfg.early_data = Some(sigo_channel::handshake::EarlyIntent {
+            operation: EARLY_INBOX_TOPIC_PATH.to_owned(),
+            payload: br#"{}"#.to_vec(),
+        });
+        let client_session =
+            MuxSession::open_initiator(client_carrier, init_cfg, SessionOptions::default())
+                .await
+                .unwrap();
+        assert_eq!(client_session.reply(), br#"{"status":"trusted"}"#);
+
+        let rpc = RpcClient::new(client_session.clone());
+        let early_stream = tokio::time::timeout(Duration::from_secs(3), rpc.accept_server_stream())
+            .await
+            .expect("trusted device must receive early inbox push stream")
+            .expect("early stream must exist");
+        assert_eq!(early_stream.stream_id(), 2);
+        assert_eq!(early_stream.header().method, METHOD_INBOX_STREAM);
+        assert_eq!(early_stream.header().trace_id, "early-subscribe");
+
+        let _ = disc_tx.send(true);
+        let _ = responder_task.await;
+
+        // 2. Untrusted device sending the same Flight 1 early intent MUST NOT receive any server stream.
+        let untrusted_device = AwsLcDeviceSigner::generate().unwrap();
+        let (u_client_carrier, u_server_carrier) = memory_carrier_pair(RELAY_V2_MAX_FRAME);
+        let (u_disc_tx, u_disc_rx) = watch::channel(false);
+        let u_responder = tokio::spawn(accept_relay_channel(
+            u_server_carrier,
+            Arc::clone(&rpc_state),
+            env_id.clone(),
+            Arc::clone(&identity),
+            u_disc_rx,
+        ));
+        let mut u_cfg = InitiatorConfig::new(
+            EnvironmentKey {
+                environment_id: env_id,
+                public_key: keys.current.static_key.public_key,
+            },
+            untrusted_device,
+        );
+        u_cfg.request_certificate_refresh = true;
+        u_cfg.early_data = Some(sigo_channel::handshake::EarlyIntent {
+            operation: EARLY_INBOX_TOPIC_PATH.to_owned(),
+            payload: br#"{}"#.to_vec(),
+        });
+        let u_session =
+            MuxSession::open_initiator(u_client_carrier, u_cfg, SessionOptions::default())
+                .await
+                .unwrap();
+        assert_eq!(u_session.reply(), br#"{"status":"untrusted"}"#);
+        let u_rpc = RpcClient::new(u_session);
+        let no_stream =
+            tokio::time::timeout(Duration::from_millis(200), u_rpc.accept_server_stream()).await;
+        assert!(
+            no_stream.is_err(),
+            "untrusted device must never receive an early inbox stream"
+        );
+
+        let _ = u_disc_tx.send(true);
+        let _ = u_responder.await;
         let _ = fs::remove_dir_all(&state_dir);
     }
 }

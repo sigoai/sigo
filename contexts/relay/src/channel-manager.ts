@@ -63,7 +63,7 @@ function stop(target: Entry, preserve = false) {
 }
 
 export function createChannelManager(options: ChannelManagerOptions): ChannelManager {
-  const { readTopic, requestTopic, retryTopic } = channelTopics(
+  const { readTopic, readProtoTopic, requestTopic, retryTopic } = channelTopics(
     (environmentId, phase) => options.mark?.(environmentId, phase),
     options.openProtoTopic
       ? (session, topic, cursor, signal) => options.openProtoTopic?.(session, topic, cursor, signal)
@@ -209,10 +209,25 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
           );
         signal.addEventListener("abort", () => clearTimeout(earlyTimeout), { once: true });
         session.onStream((stream) => {
-          const route = pathSchema.safeParse(decodeChannelJson(stream.options.metadata));
           const topic = waitingEarly;
-          if (!route.success || !topic || route.data.path !== topic.definition.path)
-            return stream.reset();
+          if (!topic) return stream.reset();
+          if (options.acceptProtoEarlyTopic) {
+            const publications = options.acceptProtoEarlyTopic(
+              stream,
+              topic.definition,
+              topic.state.cursor,
+              signal,
+            );
+            if (publications) {
+              waitingEarly = undefined;
+              clearTimeout(earlyTimeout);
+              stream.close();
+              void readProtoTopic(target, attempt, topic, publications, stream);
+              return;
+            }
+          }
+          const route = pathSchema.safeParse(decodeChannelJson(stream.options.metadata));
+          if (!route.success || route.data.path !== topic.definition.path) return stream.reset();
           waitingEarly = undefined;
           clearTimeout(earlyTimeout);
           stream.close();

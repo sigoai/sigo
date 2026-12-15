@@ -5,6 +5,7 @@ import {
   mapProtoAccessError,
 } from "../../../contexts/environment/src/client/proto-access.ts";
 import { ENVIRONMENT_STREAM_PATH } from "../../../contexts/environment/src/contract.ts";
+import { INBOX_DISPLAY_SUBSCRIPTION_PATH } from "../../../contexts/terminals/src/contract.ts";
 import {
   createDaemonRpcClient,
   EnvironmentService,
@@ -13,6 +14,11 @@ import {
 } from "../../../packages/daemon-protocol/src/index.ts";
 import type { Session } from "../../../packages/secure-channel/src/index.ts";
 import { createDevice, openTestChannel, type EnvironmentTarget } from "../environment-client.ts";
+import {
+  callProtoInboxUnaryAsResponse,
+  streamProtoInboxAsNdjsonResponse,
+  streamProtoInboxDisplayAsNdjsonResponse,
+} from "./inbox.ts";
 import { callProtoLayoutHttpRoute, streamProtoLayoutWatchAsNdjsonResponse } from "./layout.ts";
 import { connectProtoLocalDaemon } from "./local-client.ts";
 import { streamProtoEnvironmentAsNdjsonResponse } from "./local-owner.ts";
@@ -126,6 +132,28 @@ export async function protoEnvironmentFetch(
         session,
       };
     }
+  }
+  if (
+    path === "/api/inbox" ||
+    path === "/api/inbox/mark" ||
+    path === "/api/inbox/preview" ||
+    path === "/api/inbox/reply"
+  ) {
+    const response = await callProtoInboxUnaryAsResponse(session, path, parsedBody, signal);
+    return { response, session };
+  }
+  if (path === "/api/inbox/stream") {
+    const response = await streamProtoInboxAsNdjsonResponse(session, () => {}, parsedBody, signal);
+    return { response, session };
+  }
+  if (path === INBOX_DISPLAY_SUBSCRIPTION_PATH) {
+    const response = await streamProtoInboxDisplayAsNdjsonResponse(
+      session,
+      () => {},
+      parsedBody,
+      signal,
+    );
+    return { response, session };
   }
   if (isProtoTerminalDirectoryPath(path)) {
     if (

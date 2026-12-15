@@ -28,6 +28,13 @@ interface ChannelTopics {
     stream: Stream,
     early: boolean,
   ) => Promise<void>;
+  readProtoTopic: (
+    target: Entry,
+    attempt: Attempt,
+    topic: TopicBinding<unknown>,
+    publications: AsyncIterable<TopicPublication<unknown>>,
+    stream?: Stream,
+  ) => Promise<void>;
   requestTopic: (
     target: Entry,
     attempt: Attempt,
@@ -112,11 +119,16 @@ export function channelTopics(
     attempt: Attempt,
     topic: TopicBinding<unknown>,
     publications: AsyncIterable<TopicPublication<unknown>>,
+    stream?: Stream,
   ) {
     const { signal } = attempt.controller;
     const path = topic.definition.path;
     const key = topic.definition.key ?? path;
-    if (signal.aborted || target.topics.get(key) !== topic) return;
+    if (signal.aborted || target.topics.get(key) !== topic) {
+      stream?.reset();
+      return;
+    }
+    if (stream) topic.stream = stream;
     topic.staged = undefined;
     const name = path.slice(path.lastIndexOf("/") + 1);
     const resumed = topic.state.cursor !== undefined;
@@ -142,6 +154,11 @@ export function channelTopics(
     } catch (error) {
       if (signal.aborted || target.topics.get(key) !== topic) return;
       retryTopic(target, attempt, topic, error instanceof TopicUnavailable);
+    } finally {
+      if (stream) {
+        if (topic.stream === stream) topic.stream = undefined;
+        stream.reset();
+      }
     }
   }
 
@@ -176,5 +193,5 @@ export function channelTopics(
       .catch(() => retryTopic(target, attempt, topic));
   }
 
-  return { readTopic, requestTopic, retryTopic };
+  return { readTopic, readProtoTopic, requestTopic, retryTopic };
 }

@@ -12,6 +12,7 @@ import {
 } from "@sigo/relay/channel-client";
 import { CHANNEL_PING_PATH, type TopicCursor } from "@sigo/relay/contract";
 import { createStore } from "@sigo/state";
+import { INBOX_DISPLAY_SUBSCRIPTION_PATH, INBOX_SUBSCRIPTION_PATH } from "@sigo/terminals/contract";
 
 import { authorizeMobileEnvironment, mobileAccess } from "../security/access-scopes.ts";
 import { EnvironmentError, type EnvironmentConnection } from "./connection.ts";
@@ -22,6 +23,13 @@ import { channelKey, lightEnvironment, makeTarget, type Target } from "./relay-t
 const targets = new Map<string, Target>();
 const connections = new Map<string, Target>();
 const speculative = new Set<string>();
+
+const PROTO_MOBILE_INBOX_PATHS = new Set([
+  "/api/inbox",
+  "/api/inbox/mark",
+  "/api/inbox/preview",
+  "/api/inbox/reply",
+]);
 
 const protoMobileHandlers =
   daemonProtocol === "proto"
@@ -41,7 +49,12 @@ const protoMobileHandlers =
             const pending = mod.createProtoChannelRequestHandler()(session, path, body, options);
             if (pending) return pending;
             const encoder = new TextEncoder();
-            if (path === "/api/inbox" || path === "/api/inbox/mark") {
+            if (path === INBOX_DISPLAY_SUBSCRIPTION_PATH) {
+              const { openProtoInboxDisplayChannelRead } =
+                await import("@sigo/terminals/proto-inbox");
+              return openProtoInboxDisplayChannelRead(session, body, options.signal);
+            }
+            if (PROTO_MOBILE_INBOX_PATHS.has(path)) {
               const { callProtoInboxChannelRoute } = await import("@sigo/terminals/proto-inbox");
               const reply = await callProtoInboxChannelRoute(session, path, body, options.signal);
               if (reply) {
@@ -74,10 +87,13 @@ const protoMobileHandlers =
           cursor: TopicCursor | undefined,
           signal: AbortSignal,
         ) {
-          if (
-            topic.path !== ENVIRONMENT_STREAM_PATH &&
-            topic.path !== "/api/channel/topics/inbox"
-          ) {
+          if (topic.path === INBOX_SUBSCRIPTION_PATH) {
+            return (async function* () {
+              const { streamProtoInboxTopic } = await import("@sigo/terminals/proto-inbox");
+              yield* streamProtoInboxTopic(session, cursor, signal);
+            })();
+          }
+          if (topic.path !== ENVIRONMENT_STREAM_PATH) {
             return undefined;
           }
           return (async function* () {
@@ -85,6 +101,25 @@ const protoMobileHandlers =
               await import("@sigo/environment/proto-relay");
             const stream = createProtoChannelTopicHandler()(session, topic, cursor, signal);
             if (stream) yield* stream;
+          })();
+        },
+        acceptProtoEarlyTopic(
+          stream: Parameters<
+            NonNullable<Parameters<typeof createChannelManager>[0]["acceptProtoEarlyTopic"]>
+          >[0],
+          topic: ChannelTopic<unknown>,
+          cursor: TopicCursor | undefined,
+          signal: AbortSignal,
+        ) {
+          if (topic.path !== INBOX_SUBSCRIPTION_PATH) return undefined;
+          return (async function* () {
+            const { acceptProtoEarlyInboxTopic } = await import("@sigo/terminals/proto-inbox");
+            const accepted = acceptProtoEarlyInboxTopic(stream, cursor, signal);
+            if (!accepted) {
+              stream.reset();
+              throw new Error("Unexpected early topic stream.");
+            }
+            yield* accepted;
           })();
         },
       }

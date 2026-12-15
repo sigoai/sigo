@@ -306,6 +306,9 @@ pub const METHOD_AGENT_STOP: &str = "/sigo.terminals.v1.AgentService/StopAgent";
 pub const METHOD_INBOX_GET: &str = "/sigo.terminals.v1.InboxService/GetInbox";
 pub const METHOD_INBOX_STREAM: &str = "/sigo.terminals.v1.InboxService/StreamInbox";
 pub const METHOD_INBOX_MARK: &str = "/sigo.terminals.v1.InboxService/MarkInbox";
+pub const METHOD_INBOX_PREVIEW: &str = "/sigo.terminals.v1.InboxService/PreviewInbox";
+pub const METHOD_INBOX_REPLY: &str = "/sigo.terminals.v1.InboxService/ReplyInbox";
+pub const METHOD_INBOX_STREAM_DISPLAY: &str = "/sigo.terminals.v1.InboxService/StreamInboxDisplay";
 
 /// Fully qualified RPC method paths for `sigo.terminals.v1.TerminalDirectoryService`.
 pub const METHOD_TERMINAL_DIRECTORY_LIST: &str =
@@ -424,6 +427,7 @@ pub const DOMAIN_CODE_AGENT_LIMITS_UNKNOWN: &str = "agent_limits_unknown";
 pub const DOMAIN_CODE_TERMINAL_UNAVAILABLE: &str = "terminal_unavailable";
 pub const DOMAIN_CODE_PREVIEW_UNAVAILABLE: &str = "preview_unavailable";
 pub const DOMAIN_CODE_OUTSIDE_ROOT: &str = "outside_root";
+pub const DOMAIN_CODE_SESSION_ENDED: &str = "session_ended";
 
 /// Supported Environment protocol versions for this build.
 pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[1];

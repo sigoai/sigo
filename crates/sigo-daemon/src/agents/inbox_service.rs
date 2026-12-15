@@ -1,16 +1,21 @@
-//! `InboxService` Protobuf RPC handlers (`GetInbox`, `StreamInbox`, `MarkInbox`), replay cursor
-//! ring, entry diffing, `herdr.seen`/`herdr.pinned` core label updates, and local early-subscribe
-//! server push streams (ADR-0014, ADR-0066, ADR-0072).
+//! `InboxService` Protobuf RPC handlers (`GetInbox`, `StreamInbox`, `MarkInbox`, `PreviewInbox`,
+//! `ReplyInbox`, `StreamInboxDisplay`), replay cursor rings, entry diffing, `herdr.seen`/
+//! `herdr.pinned` core label updates, and early-subscribe server push streams
+//! (ADR-0007, ADR-0014, ADR-0066, ADR-0072).
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex as StdMutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use herdr_client::labels::{
     is_pinned, mark_unread_patch, parse_seen_turn, pin_label_patch, seen_label_patch,
     should_write_seen,
 };
-use herdr_client::types::TerminalState;
+use herdr_client::session::CoreRpcCallOptions;
+use herdr_client::types::{
+    KeysResult, METHOD_TERMINAL_KEYS, METHOD_TERMINAL_SEND, SendResult, TerminalKeysParams,
+    TerminalReadParams, TerminalSendParams, TerminalState,
+};
 use prost::Message;
 use sigo_channel::mux_frames::StreamPriority;
 use sigo_channel::rpc::{
@@ -18,25 +23,34 @@ use sigo_channel::rpc::{
     Trailer,
 };
 use sigo_protocol::terminals::v1::{
-    AgentRequest, AgentTerminalRef, GetInboxRequest, GetInboxResponse, InboxCursor,
-    InboxEntry as ProtoInboxEntry, InboxEntryIdentity as ProtoInboxEntryIdentity,
-    InboxFallbackTerminal, InboxMark as ProtoInboxMark, InboxMarkAction as ProtoInboxMarkAction,
-    InboxRemoved, InboxResumed, InboxSnapshot, MarkInboxRequest, MarkInboxResponse,
-    StreamInboxRequest, StreamInboxResponse, stream_inbox_response,
+    AgentRequest, AgentTerminalRef, GetInboxRequest, GetInboxResponse, InboxAgentSummary,
+    InboxControlHolder, InboxControlHolderKind, InboxCursor, InboxDisplayEntry,
+    InboxDisplaySnapshot, InboxEntry as ProtoInboxEntry,
+    InboxEntryIdentity as ProtoInboxEntryIdentity, InboxFallbackTerminal, InboxHandlerInfo,
+    InboxMark as ProtoInboxMark, InboxMarkAction as ProtoInboxMarkAction, InboxQuickReplyInput,
+    InboxQuickReplyInputKind, InboxRemoved, InboxRequestStatus, InboxResumed, InboxSnapshot,
+    MarkInboxRequest, MarkInboxResponse, PreviewInboxRequest, PreviewInboxResponse,
+    ReplyInboxRequest, ReplyInboxResponse, StreamInboxDisplayRequest, StreamInboxDisplayResponse,
+    StreamInboxRequest, StreamInboxResponse, stream_inbox_display_response, stream_inbox_response,
 };
 use sigo_protocol::{
-    DOMAIN_CODE_CORE_UNAVAILABLE, DOMAIN_CODE_INVALID_REQUEST, METHOD_INBOX_GET, METHOD_INBOX_MARK,
-    METHOD_INBOX_STREAM,
+    DOMAIN_CODE_CORE_UNAVAILABLE, DOMAIN_CODE_INVALID_REQUEST, DOMAIN_CODE_OUTCOME_UNKNOWN,
+    DOMAIN_CODE_SESSION_ENDED, DOMAIN_CODE_SESSION_REQUIRED, METHOD_INBOX_GET, METHOD_INBOX_MARK,
+    METHOD_INBOX_PREVIEW, METHOD_INBOX_REPLY, METHOD_INBOX_STREAM, METHOD_INBOX_STREAM_DISPLAY,
 };
+use sigo_records::records::ControlHolder;
 use tokio::sync::{Mutex, watch};
 use uuid::Uuid;
 
-use crate::access::SessionCaller;
+use crate::access::{AccessManager, SessionCaller};
 use crate::agents::inbox::{
-    AgentState, InboxEntry, InboxGroup, TerminalInbox, TerminalReference, inbox_group_of,
+    AgentState, InboxEntry, InboxGroup, InboxRequest, InboxResolution, ProjectedInbox,
+    TerminalInbox, TerminalReference, inbox_group_of,
 };
 use crate::agents::inbox_store::{InboxEntryIdentity, InboxMarksStore, PersistedMarkAction};
-use crate::agents::projection::AgentProjectionManager;
+use crate::agents::projection::{
+    AgentProjectionManager, is_valid_quick_reply_key, is_valid_quick_reply_text,
+};
 use crate::peer::PeerCredentials;
 use crate::rpc_server::DaemonRpcState;
 
@@ -44,6 +58,13 @@ const CHECKPOINT_COUNT: usize = 64;
 const CHECKPOINT_BYTES: usize = 2 * 1024 * 1024;
 const MAX_INBOX_FRAME_BYTES: usize = 4 * 1024 * 1024;
 const CORE_LABEL_TIMEOUT: Duration = Duration::from_secs(15);
+const QUICK_REPLY_TIMEOUT: Duration = Duration::from_secs(15);
+const CORE_INPUT_TIMEOUT: Duration = Duration::from_secs(10);
+const QUICK_REPLY_TAIL_LINES: usize = 12;
+const MAX_HANDLER_RECORDS: usize = 512;
+const MAX_DISPLAY_ENTRIES: usize = 50;
+const MAX_DISPLAY_BYTES: usize = 32 * 1024 - 256;
+const MAX_DISPLAY_LABEL_CHARS: usize = 120;
 
 #[derive(Debug, Clone)]
 struct Checkpoint {
@@ -244,13 +265,399 @@ fn identity_from_proto(proto: ProtoInboxEntryIdentity) -> Option<InboxEntryIdent
     })
 }
 
-/// Service owning local & Trusted-device `InboxService` operations, replay history, and sequential
-/// `herdr.seen` / `herdr.pinned` core label writes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct InboxHandlerRecord {
+    holder: ControlHolder,
+    at: u64,
+    input: Option<InboxQuickReplyInput>,
+}
+
+#[derive(Debug, Clone)]
+struct DisplayCheckpoint {
+    seq: u64,
+    snapshot: InboxDisplaySnapshot,
+    bytes: usize,
+}
+
+/// Bounded checkpoint ring for the display-only Inbox topic (`StreamInboxDisplay`).
+struct InboxDisplayReplay {
+    id: String,
+    checkpoints: VecDeque<DisplayCheckpoint>,
+    bytes: usize,
+    seq: u64,
+}
+
+impl InboxDisplayReplay {
+    fn new() -> Self {
+        Self {
+            id: Uuid::new_v4().to_string(),
+            checkpoints: VecDeque::with_capacity(CHECKPOINT_COUNT),
+            bytes: 0,
+            seq: 0,
+        }
+    }
+
+    fn find(&self, cursor: &InboxCursor) -> Option<InboxDisplaySnapshot> {
+        if cursor.id != self.id || cursor.seq == 0 {
+            return None;
+        }
+        self.checkpoints
+            .iter()
+            .find(|c| c.seq == cursor.seq)
+            .map(|c| c.snapshot.clone())
+    }
+
+    fn checkpoint(&mut self, snapshot: &InboxDisplaySnapshot) -> InboxCursor {
+        if let Some(last) = self.checkpoints.back()
+            && last.seq == self.seq
+            && last.snapshot == *snapshot
+        {
+            return InboxCursor {
+                id: self.id.clone(),
+                seq: last.seq,
+            };
+        }
+        let estimated_bytes = snapshot.encoded_len();
+        self.seq = self.seq.saturating_add(1);
+        let cursor = InboxCursor {
+            id: self.id.clone(),
+            seq: self.seq,
+        };
+        if estimated_bytes > CHECKPOINT_BYTES {
+            return cursor;
+        }
+        self.checkpoints.push_back(DisplayCheckpoint {
+            seq: self.seq,
+            snapshot: snapshot.clone(),
+            bytes: estimated_bytes,
+        });
+        self.bytes = self.bytes.saturating_add(estimated_bytes);
+        while self.bytes > CHECKPOINT_BYTES || self.checkpoints.len() > CHECKPOINT_COUNT {
+            if let Some(evicted) = self.checkpoints.pop_front() {
+                self.bytes = self.bytes.saturating_sub(evicted.bytes);
+            } else {
+                break;
+            }
+        }
+        cursor
+    }
+}
+
+fn now_unix_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis().min(u128::from(u64::MAX)) as u64)
+        .unwrap_or(0)
+}
+
+fn truncate_code_points(text: &str, max: usize) -> String {
+    text.chars().take(max).collect()
+}
+
+fn folder_basename(cwd: Option<&str>) -> String {
+    let Some(raw) = cwd else {
+        return String::new();
+    };
+    let Some(segment) = raw.split(['/', '\\']).rfind(|s| !s.is_empty()) else {
+        return String::new();
+    };
+    truncate_code_points(segment, MAX_DISPLAY_LABEL_CHARS)
+}
+
+fn sanitize_display_entry(entry: &InboxEntry) -> InboxDisplayEntry {
+    InboxDisplayEntry {
+        reference: Some(ref_to_proto(&entry.reference)),
+        has_created_at: entry.created_at.is_some(),
+        created_at: entry.created_at.unwrap_or(0),
+        group: entry.group.to_proto(),
+        state: entry.state.map_or(0, AgentState::to_proto),
+        title: truncate_code_points(&entry.title, MAX_DISPLAY_LABEL_CHARS),
+        agent: entry
+            .agent
+            .as_deref()
+            .map(|s| truncate_code_points(s, MAX_DISPLAY_LABEL_CHARS))
+            .unwrap_or_default(),
+        kind: entry
+            .kind
+            .as_deref()
+            .map(|s| truncate_code_points(s, MAX_DISPLAY_LABEL_CHARS))
+            .unwrap_or_default(),
+        cwd: folder_basename(entry.cwd.as_deref()),
+        has_progress: entry.progress.is_some(),
+        progress: entry.progress.unwrap_or(0),
+        has_since: entry.since.is_some(),
+        since: entry.since.unwrap_or(0),
+        turn: entry.turn,
+        parent: entry.parent.as_ref().map(ref_to_proto),
+        detached: entry.detached,
+        mark: Some(ProtoInboxMark {
+            read: entry.mark.read,
+            has_snoozed_until: entry.mark.snoozed_until.is_some(),
+            snoozed_until: entry.mark.snoozed_until.unwrap_or(0),
+            has_reminded_at: entry.mark.reminded_at.is_some(),
+            reminded_at: entry.mark.reminded_at.unwrap_or(0),
+            muted: entry.mark.muted,
+            pinned: false,
+        }),
+    }
+}
+
+fn display_entry_timestamp(entry: &InboxDisplayEntry) -> u64 {
+    if entry.has_since {
+        entry.since
+    } else if entry.has_created_at {
+        entry.created_at
+    } else {
+        0
+    }
+}
+
+fn select_display_eviction_index(entries: &[InboxDisplayEntry]) -> usize {
+    let mut idle_index: Option<usize> = None;
+    let mut idle_time = u64::MAX;
+    let mut oldest_index = 0usize;
+    let mut oldest_time = u64::MAX;
+    let idle_proto = InboxGroup::Idle.to_proto();
+    for (idx, entry) in entries.iter().enumerate() {
+        let ts = display_entry_timestamp(entry);
+        if entry.group == idle_proto && ts < idle_time {
+            idle_time = ts;
+            idle_index = Some(idx);
+        }
+        if ts < oldest_time {
+            oldest_time = ts;
+            oldest_index = idx;
+        }
+    }
+    idle_index.unwrap_or(oldest_index)
+}
+
+fn display_entry_json(entry: &InboxDisplayEntry) -> serde_json::Value {
+    let group_str = match InboxGroup::from_proto(entry.group) {
+        Some(InboxGroup::Attention) => "attention",
+        Some(InboxGroup::Done) => "done",
+        Some(InboxGroup::Active) => "active",
+        _ => "idle",
+    };
+    let state_val = match AgentState::from_proto(entry.state) {
+        Some(AgentState::Idle) => serde_json::Value::String("idle".to_owned()),
+        Some(AgentState::Working) => serde_json::Value::String("working".to_owned()),
+        Some(AgentState::Done) => serde_json::Value::String("done".to_owned()),
+        Some(AgentState::Blocked) => serde_json::Value::String("blocked".to_owned()),
+        Some(AgentState::Error) => serde_json::Value::String("error".to_owned()),
+        None => serde_json::Value::Null,
+    };
+    let ref_json = |r: &AgentTerminalRef| {
+        serde_json::json!({
+            "environmentId": r.environment_id,
+            "coreId": r.core_id,
+            "address": r.address,
+        })
+    };
+    let mark = entry.mark.as_ref();
+    let mut obj = serde_json::Map::new();
+    if let Some(r) = entry.reference.as_ref() {
+        obj.insert("reference".to_owned(), ref_json(r));
+    }
+    obj.insert(
+        "createdAt".to_owned(),
+        if entry.has_created_at {
+            serde_json::json!(entry.created_at)
+        } else {
+            serde_json::Value::Null
+        },
+    );
+    obj.insert(
+        "group".to_owned(),
+        serde_json::Value::String(group_str.to_owned()),
+    );
+    obj.insert("state".to_owned(), state_val);
+    obj.insert(
+        "title".to_owned(),
+        serde_json::Value::String(entry.title.clone()),
+    );
+    obj.insert(
+        "agent".to_owned(),
+        if entry.agent.is_empty() {
+            serde_json::Value::Null
+        } else {
+            serde_json::Value::String(entry.agent.clone())
+        },
+    );
+    obj.insert(
+        "kind".to_owned(),
+        if entry.kind.is_empty() {
+            serde_json::Value::Null
+        } else {
+            serde_json::Value::String(entry.kind.clone())
+        },
+    );
+    obj.insert(
+        "cwd".to_owned(),
+        if entry.cwd.is_empty() {
+            serde_json::Value::Null
+        } else {
+            serde_json::Value::String(entry.cwd.clone())
+        },
+    );
+    obj.insert(
+        "progress".to_owned(),
+        if entry.has_progress {
+            serde_json::json!(entry.progress)
+        } else {
+            serde_json::Value::Null
+        },
+    );
+    obj.insert(
+        "since".to_owned(),
+        if entry.has_since {
+            serde_json::json!(entry.since)
+        } else {
+            serde_json::Value::Null
+        },
+    );
+    obj.insert("turn".to_owned(), serde_json::json!(entry.turn));
+    obj.insert(
+        "parent".to_owned(),
+        entry
+            .parent
+            .as_ref()
+            .map(ref_json)
+            .unwrap_or(serde_json::Value::Null),
+    );
+    if entry.detached {
+        obj.insert("detached".to_owned(), serde_json::Value::Bool(true));
+    }
+    obj.insert(
+        "mark".to_owned(),
+        serde_json::json!({
+            "read": mark.is_some_and(|m| m.read),
+            "snoozedUntil": mark.and_then(|m| m.has_snoozed_until.then_some(m.snoozed_until)),
+            "remindedAt": mark.and_then(|m| m.has_reminded_at.then_some(m.reminded_at)),
+            "muted": mark.is_some_and(|m| m.muted),
+        }),
+    );
+    serde_json::Value::Object(obj)
+}
+
+fn display_snapshot_json_bytes(entries: &[InboxDisplayEntry]) -> usize {
+    let val = serde_json::json!({
+        "savedAt": 0,
+        "entries": entries.iter().map(display_entry_json).collect::<Vec<_>>(),
+    });
+    serde_json::to_string(&val).map_or(usize::MAX, |s| s.len())
+}
+
+/// Projects a bounded display-only `InboxDisplaySnapshot` matching `contexts/terminals/src/offline-inbox.ts:offlineInboxValue`.
+pub fn build_display_snapshot(inbox: &TerminalInbox) -> InboxDisplaySnapshot {
+    let mut entries: Vec<InboxDisplayEntry> =
+        inbox.entries.iter().map(sanitize_display_entry).collect();
+    while entries.len() > MAX_DISPLAY_ENTRIES {
+        let idx = select_display_eviction_index(&entries);
+        entries.remove(idx);
+    }
+    while !entries.is_empty() && display_snapshot_json_bytes(&entries) > MAX_DISPLAY_BYTES {
+        let idx = select_display_eviction_index(&entries);
+        entries.remove(idx);
+    }
+    InboxDisplaySnapshot {
+        saved_at: 0,
+        entries,
+    }
+}
+
+fn request_from_proto(proto: AgentRequest) -> Option<InboxRequest> {
+    let pref = proto.reference?;
+    if pref.environment_id.is_empty() || pref.core_id.is_empty() || pref.address.is_empty() {
+        return None;
+    }
+    Some(InboxRequest {
+        reference: TerminalReference {
+            environment_id: pref.environment_id,
+            core_id: pref.core_id,
+            address: pref.address,
+        },
+        created_at: proto.created_at,
+        turn: proto.turn,
+        blocked_at: proto.blocked_at,
+    })
+}
+
+fn agent_summary_of(
+    projected: &ProjectedInbox,
+    reference: &TerminalReference,
+) -> Option<InboxAgentSummary> {
+    let entry = projected
+        .inbox
+        .entries
+        .iter()
+        .find(|candidate| candidate.reference == *reference)?;
+    Some(InboxAgentSummary {
+        state: entry.state.map_or(0, AgentState::to_proto),
+        title: entry.title.clone(),
+        has_since: entry.since.is_some(),
+        since: entry.since.unwrap_or(0),
+    })
+}
+
+fn holder_to_proto(holder: &ControlHolder) -> InboxControlHolder {
+    match holder {
+        ControlHolder::Computer => InboxControlHolder {
+            kind: InboxControlHolderKind::Computer as i32,
+            has_name: false,
+            name: String::new(),
+        },
+        ControlHolder::Device { name } => InboxControlHolder {
+            kind: InboxControlHolderKind::Device as i32,
+            has_name: name.is_some(),
+            name: name.clone().unwrap_or_default(),
+        },
+    }
+}
+
+fn handler_to_proto(record: &InboxHandlerRecord) -> InboxHandlerInfo {
+    InboxHandlerInfo {
+        holder: Some(holder_to_proto(&record.holder)),
+        at: record.at,
+        input: record.input.clone(),
+    }
+}
+
+fn resolution_to_stale_status(resolution: &InboxResolution) -> Option<InboxRequestStatus> {
+    match resolution {
+        InboxResolution::Handled => Some(InboxRequestStatus::Handled),
+        InboxResolution::Superseded => Some(InboxRequestStatus::Superseded),
+        InboxResolution::Unverifiable => Some(InboxRequestStatus::Unverifiable),
+        InboxResolution::TerminalUnavailable => Some(InboxRequestStatus::TerminalUnavailable),
+        InboxResolution::Current(_) | InboxResolution::CoreUnavailable => None,
+    }
+}
+
+fn resolve_caller_holder(caller: &SessionCaller, access: &AccessManager) -> ControlHolder {
+    match caller {
+        SessionCaller::Local(_) => ControlHolder::Computer,
+        SessionCaller::Relay(relay) => {
+            let name = access
+                .store()
+                .list_devices()
+                .into_iter()
+                .find(|d| d.id == relay.device_id)
+                .and_then(|d| d.name);
+            ControlHolder::Device { name }
+        }
+    }
+}
+
+/// Service owning local & Trusted-device `InboxService` operations, replay history, quick reply
+/// handler attribution, display topic projection, and sequential `herdr.seen` / `herdr.pinned`
+/// core label writes.
 #[derive(Clone)]
 pub struct InboxService {
     agents: AgentProjectionManager,
     marks: InboxMarksStore,
     replay: Arc<StdMutex<InboxReplay>>,
+    display_replay: Arc<StdMutex<InboxDisplayReplay>>,
+    handlers: Arc<StdMutex<HashMap<String, InboxHandlerRecord>>>,
     seen_locks: Arc<StdMutex<HashMap<String, Arc<Mutex<()>>>>>,
 }
 
@@ -260,6 +667,8 @@ impl InboxService {
             agents,
             marks,
             replay: Arc::new(StdMutex::new(InboxReplay::new())),
+            display_replay: Arc::new(StdMutex::new(InboxDisplayReplay::new())),
+            handlers: Arc::new(StdMutex::new(HashMap::new())),
             seen_locks: Arc::new(StdMutex::new(HashMap::new())),
         }
     }
@@ -796,56 +1205,606 @@ impl InboxService {
         }
     }
 
+    fn handler_since(
+        &self,
+        core_id: &str,
+        address: &str,
+        blocked_at: u64,
+    ) -> Option<InboxHandlerInfo> {
+        let key = format!("{core_id}\0{address}");
+        self.handlers
+            .lock()
+            .expect("handlers lock")
+            .get(&key)
+            .filter(|rec| rec.at >= blocked_at)
+            .map(handler_to_proto)
+    }
+
+    fn record_handler(
+        &self,
+        core_id: &str,
+        address: &str,
+        record: InboxHandlerRecord,
+    ) -> Option<InboxHandlerRecord> {
+        let key = format!("{core_id}\0{address}");
+        let mut guard = self.handlers.lock().expect("handlers lock");
+        if guard.len() >= MAX_HANDLER_RECORDS
+            && !guard.contains_key(&key)
+            && let Some(oldest_key) = guard
+                .iter()
+                .min_by_key(|(_, rec)| rec.at)
+                .map(|(k, _)| k.clone())
+        {
+            guard.remove(&oldest_key);
+        }
+        guard.insert(key, record)
+    }
+
+    fn restore_handler(&self, core_id: &str, address: &str, previous: Option<InboxHandlerRecord>) {
+        let key = format!("{core_id}\0{address}");
+        let mut guard = self.handlers.lock().expect("handlers lock");
+        match previous {
+            Some(rec) => {
+                guard.insert(key, rec);
+            }
+            None => {
+                guard.remove(&key);
+            }
+        }
+    }
+
+    /// Handles `InboxService/PreviewInbox` (ADR-0007 quick reply verification + trailing lines).
+    pub async fn preview_inbox(
+        &self,
+        req: PreviewInboxRequest,
+    ) -> Result<PreviewInboxResponse, Trailer> {
+        let Some(proto_request) = req.request else {
+            return Err(Trailer::error(
+                StatusCode::InvalidArgument,
+                DOMAIN_CODE_INVALID_REQUEST,
+                "Missing Inbox request.",
+            ));
+        };
+        let Some(request) = request_from_proto(proto_request) else {
+            return Err(Trailer::error(
+                StatusCode::InvalidArgument,
+                DOMAIN_CODE_INVALID_REQUEST,
+                "Invalid Inbox request.",
+            ));
+        };
+        if request.reference.environment_id != self.agents.local_environment_id() {
+            return Ok(PreviewInboxResponse {
+                status: InboxRequestStatus::TerminalUnavailable as i32,
+                tail: Vec::new(),
+                agent: None,
+                handler: None,
+            });
+        }
+
+        let Some((projected, sessions)) =
+            tokio::time::timeout(QUICK_REPLY_TIMEOUT, self.agents.read_inbox_fresh())
+                .await
+                .map_err(|_| {
+                    Trailer::error(
+                        StatusCode::Unavailable,
+                        DOMAIN_CODE_CORE_UNAVAILABLE,
+                        "Timed out reading Inbox from herdr-core.",
+                    )
+                })?
+        else {
+            return Err(Trailer::error(
+                StatusCode::Unavailable,
+                DOMAIN_CODE_CORE_UNAVAILABLE,
+                "No reachable herdr-core instance.",
+            ));
+        };
+
+        let resolution = projected.resolve_request(&request);
+        if resolution == InboxResolution::CoreUnavailable {
+            return Err(Trailer::error(
+                StatusCode::Unavailable,
+                DOMAIN_CODE_CORE_UNAVAILABLE,
+                "Target herdr-core instance is unavailable.",
+            ));
+        }
+        if let Some(stale_status) = resolution_to_stale_status(&resolution) {
+            return Ok(PreviewInboxResponse {
+                status: stale_status as i32,
+                tail: Vec::new(),
+                agent: agent_summary_of(&projected, &request.reference),
+                handler: self.handler_since(
+                    &request.reference.core_id,
+                    &request.reference.address,
+                    request.blocked_at,
+                ),
+            });
+        }
+
+        let tail = if let Some(session) = sessions.get(&request.reference.core_id) {
+            match tokio::time::timeout(
+                QUICK_REPLY_TIMEOUT,
+                session.terminal_read(TerminalReadParams {
+                    caller: None,
+                    lines: Some(0),
+                    terminal: request.reference.address.clone(),
+                }),
+            )
+            .await
+            {
+                Ok(Ok(res)) => {
+                    let mut lines: Vec<String> = res
+                        .text
+                        .split('\n')
+                        .map(|line| line.trim_end().to_owned())
+                        .filter(|line| !line.is_empty())
+                        .collect();
+                    if lines.len() > QUICK_REPLY_TAIL_LINES {
+                        lines.drain(0..lines.len() - QUICK_REPLY_TAIL_LINES);
+                    }
+                    lines
+                }
+                _ => Vec::new(),
+            }
+        } else {
+            Vec::new()
+        };
+
+        Ok(PreviewInboxResponse {
+            status: InboxRequestStatus::Current as i32,
+            tail,
+            agent: agent_summary_of(&projected, &request.reference),
+            handler: None,
+        })
+    }
+
+    /// Handles `InboxService/ReplyInbox` (ADR-0007 verified quick reply delivery).
+    pub async fn reply_inbox(
+        &self,
+        req: ReplyInboxRequest,
+        holder: ControlHolder,
+        caller: &SessionCaller,
+        access: &AccessManager,
+    ) -> Result<ReplyInboxResponse, Trailer> {
+        let Some(proto_request) = req.request else {
+            return Err(Trailer::error(
+                StatusCode::InvalidArgument,
+                DOMAIN_CODE_INVALID_REQUEST,
+                "Missing Inbox request.",
+            ));
+        };
+        let Some(request) = request_from_proto(proto_request) else {
+            return Err(Trailer::error(
+                StatusCode::InvalidArgument,
+                DOMAIN_CODE_INVALID_REQUEST,
+                "Invalid Inbox request.",
+            ));
+        };
+        let Some(input) = req.input else {
+            return Err(Trailer::error(
+                StatusCode::InvalidArgument,
+                DOMAIN_CODE_INVALID_REQUEST,
+                "Missing quick reply input.",
+            ));
+        };
+        let input_kind = InboxQuickReplyInputKind::try_from(input.kind)
+            .unwrap_or(InboxQuickReplyInputKind::Unspecified);
+        match input_kind {
+            InboxQuickReplyInputKind::Key => {
+                if !is_valid_quick_reply_key(&input.value) {
+                    return Err(Trailer::error(
+                        StatusCode::InvalidArgument,
+                        DOMAIN_CODE_INVALID_REQUEST,
+                        "Key is not in quick reply allowlist.",
+                    ));
+                }
+            }
+            InboxQuickReplyInputKind::Text => {
+                if !is_valid_quick_reply_text(&input.value) {
+                    return Err(Trailer::error(
+                        StatusCode::InvalidArgument,
+                        DOMAIN_CODE_INVALID_REQUEST,
+                        "Text failed quick reply validation.",
+                    ));
+                }
+            }
+            InboxQuickReplyInputKind::Unspecified => {
+                return Err(Trailer::error(
+                    StatusCode::InvalidArgument,
+                    DOMAIN_CODE_INVALID_REQUEST,
+                    "Unknown quick reply input kind.",
+                ));
+            }
+        }
+
+        if request.reference.environment_id != self.agents.local_environment_id() {
+            return Ok(ReplyInboxResponse {
+                status: InboxRequestStatus::TerminalUnavailable as i32,
+                agent: None,
+                handler: None,
+            });
+        }
+
+        if !caller.is_authorized_workbench_caller(access) {
+            return Err(Trailer::error(
+                StatusCode::Unauthenticated,
+                DOMAIN_CODE_SESSION_REQUIRED,
+                "Trusted device session required.",
+            ));
+        }
+
+        let Some((projected, sessions)) =
+            tokio::time::timeout(QUICK_REPLY_TIMEOUT, self.agents.read_inbox_fresh())
+                .await
+                .map_err(|_| {
+                    Trailer::error(
+                        StatusCode::Unavailable,
+                        DOMAIN_CODE_CORE_UNAVAILABLE,
+                        "Timed out reading Inbox from herdr-core.",
+                    )
+                })?
+        else {
+            return Err(Trailer::error(
+                StatusCode::Unavailable,
+                DOMAIN_CODE_CORE_UNAVAILABLE,
+                "No reachable herdr-core instance.",
+            ));
+        };
+
+        let resolution = projected.resolve_request(&request);
+        if resolution == InboxResolution::CoreUnavailable {
+            return Err(Trailer::error(
+                StatusCode::Unavailable,
+                DOMAIN_CODE_CORE_UNAVAILABLE,
+                "Target herdr-core instance is unavailable.",
+            ));
+        }
+        if let Some(stale_status) = resolution_to_stale_status(&resolution) {
+            return Ok(ReplyInboxResponse {
+                status: stale_status as i32,
+                agent: agent_summary_of(&projected, &request.reference),
+                handler: self.handler_since(
+                    &request.reference.core_id,
+                    &request.reference.address,
+                    request.blocked_at,
+                ),
+            });
+        }
+
+        if !caller.is_authorized_workbench_caller(access) {
+            return Err(Trailer::error(
+                StatusCode::Unauthenticated,
+                DOMAIN_CODE_SESSION_REQUIRED,
+                "Trusted device session required.",
+            ));
+        }
+
+        let Some(session) = sessions.get(&request.reference.core_id) else {
+            return Err(Trailer::error(
+                StatusCode::Unavailable,
+                DOMAIN_CODE_CORE_UNAVAILABLE,
+                "Target herdr-core instance is unavailable.",
+            ));
+        };
+
+        let previous_handler = self.record_handler(
+            &request.reference.core_id,
+            &request.reference.address,
+            InboxHandlerRecord {
+                holder,
+                at: now_unix_ms(),
+                input: Some(input.clone()),
+            },
+        );
+
+        let input_opts = CoreRpcCallOptions {
+            timeout: Some(CORE_INPUT_TIMEOUT),
+            write: true,
+        };
+        let send_fut = async {
+            match input_kind {
+                InboxQuickReplyInputKind::Key => session
+                    .call_typed::<_, KeysResult>(
+                        METHOD_TERMINAL_KEYS,
+                        &TerminalKeysParams {
+                            caller: None,
+                            keys: vec![input.value.clone()],
+                            terminal: request.reference.address.clone(),
+                        },
+                        input_opts,
+                    )
+                    .await
+                    .map(|_| ()),
+                InboxQuickReplyInputKind::Text => session
+                    .call_typed::<_, SendResult>(
+                        METHOD_TERMINAL_SEND,
+                        &TerminalSendParams {
+                            caller: None,
+                            force: Some(true),
+                            condition: None,
+                            terminal: request.reference.address.clone(),
+                            text: input.value.clone(),
+                            timeout: None,
+                            wait: Some(false),
+                        },
+                        input_opts,
+                    )
+                    .await
+                    .map(|_| ()),
+                InboxQuickReplyInputKind::Unspecified => unreachable!(),
+            }
+        };
+
+        let send_res = tokio::time::timeout(QUICK_REPLY_TIMEOUT, send_fut).await;
+        match send_res {
+            Err(_) => {
+                return Err(Trailer::error(
+                    StatusCode::DeadlineExceeded,
+                    DOMAIN_CODE_OUTCOME_UNKNOWN,
+                    "Quick reply send timed out; outcome unknown.",
+                ));
+            }
+            Ok(Err(err)) if err.is_write_outcome_unknown() => {
+                return Err(Trailer::error(
+                    StatusCode::DeadlineExceeded,
+                    DOMAIN_CODE_OUTCOME_UNKNOWN,
+                    "Quick reply write outcome is unknown.",
+                ));
+            }
+            Ok(Err(_)) => {
+                self.restore_handler(
+                    &request.reference.core_id,
+                    &request.reference.address,
+                    previous_handler,
+                );
+                if let Ok(Some((after, _))) =
+                    tokio::time::timeout(QUICK_REPLY_TIMEOUT, self.agents.read_inbox_fresh()).await
+                    && let Some(stale_status) =
+                        resolution_to_stale_status(&after.resolve_request(&request))
+                {
+                    return Ok(ReplyInboxResponse {
+                        status: stale_status as i32,
+                        agent: agent_summary_of(&after, &request.reference),
+                        handler: self.handler_since(
+                            &request.reference.core_id,
+                            &request.reference.address,
+                            request.blocked_at,
+                        ),
+                    });
+                }
+                return Err(Trailer::error(
+                    StatusCode::Unavailable,
+                    DOMAIN_CODE_CORE_UNAVAILABLE,
+                    "Failed to send quick reply to herdr-core.",
+                ));
+            }
+            Ok(Ok(())) => {}
+        }
+
+        if !caller.is_authorized_workbench_caller(access) {
+            return Err(Trailer::error(
+                StatusCode::FailedPrecondition,
+                DOMAIN_CODE_SESSION_ENDED,
+                "Session ended after quick reply was sent.",
+            ));
+        }
+
+        let after_agent = tokio::time::timeout(QUICK_REPLY_TIMEOUT, self.agents.read_inbox_fresh())
+            .await
+            .ok()
+            .flatten()
+            .and_then(|(after, _)| agent_summary_of(&after, &request.reference));
+
+        Ok(ReplyInboxResponse {
+            status: InboxRequestStatus::Sent as i32,
+            agent: after_agent,
+            handler: None,
+        })
+    }
+
+    /// Handles `InboxService/StreamInboxDisplay` server-streaming RPC for the bounded display topic.
+    pub async fn stream_inbox_display(
+        &self,
+        req: StreamInboxDisplayRequest,
+        writer: RpcResponseWriter,
+        ctx: RpcContext,
+        mut revocation_rx: Option<watch::Receiver<bool>>,
+    ) -> Result<(), Trailer> {
+        let saved = req.resume_cursor.as_ref().and_then(|c| {
+            self.display_replay
+                .lock()
+                .expect("display replay lock")
+                .find(c)
+        });
+
+        let mut proj_rx = self.agents.subscribe_version();
+        let mut marks_rx = self.marks.subscribe();
+
+        let Some(initial_inbox) = self.ensure_decorated().await else {
+            return Err(Trailer::error(
+                StatusCode::Unavailable,
+                DOMAIN_CODE_CORE_UNAVAILABLE,
+                "No reachable herdr-core instance.",
+            ));
+        };
+
+        if revocation_rx.as_ref().is_some_and(|rx| *rx.borrow()) {
+            return Ok(());
+        }
+
+        let mut previous = build_display_snapshot(&initial_inbox);
+        let initial_cursor = self
+            .display_replay
+            .lock()
+            .expect("display replay lock")
+            .checkpoint(&previous);
+        let initial_frame = if saved.as_ref() == Some(&previous) {
+            StreamInboxDisplayResponse {
+                cursor: Some(initial_cursor),
+                event: Some(stream_inbox_display_response::Event::Resumed(
+                    InboxResumed {},
+                )),
+            }
+        } else {
+            StreamInboxDisplayResponse {
+                cursor: Some(initial_cursor),
+                event: Some(stream_inbox_display_response::Event::Snapshot(
+                    previous.clone(),
+                )),
+            }
+        };
+        if writer.send(&initial_frame).await.is_err() {
+            return Ok(());
+        }
+
+        let mut saw_outage = false;
+        loop {
+            tokio::select! {
+                _ = ctx.cancelled() => return Ok(()),
+                _ = async {
+                    if let Some(ref mut rx) = revocation_rx {
+                        let _ = rx.wait_for(|&revoked| revoked).await;
+                    } else {
+                        std::future::pending::<()>().await;
+                    }
+                }, if revocation_rx.is_some() => return Ok(()),
+                res = proj_rx.changed() => {
+                    if res.is_err() {
+                        return Ok(());
+                    }
+                }
+                res = marks_rx.changed() => {
+                    if res.is_err() {
+                        return Ok(());
+                    }
+                }
+            }
+
+            let Some(next_inbox) = self.current_decorated() else {
+                saw_outage = true;
+                continue;
+            };
+            let next = build_display_snapshot(&next_inbox);
+            if !saw_outage && next == previous {
+                continue;
+            }
+            saw_outage = false;
+            let cursor = self
+                .display_replay
+                .lock()
+                .expect("display replay lock")
+                .checkpoint(&next);
+            let frame = StreamInboxDisplayResponse {
+                cursor: Some(cursor),
+                event: Some(stream_inbox_display_response::Event::Snapshot(next.clone())),
+            };
+            if writer.send(&frame).await.is_err() {
+                return Ok(());
+            }
+            previous = next;
+        }
+    }
+
     /// Spawns a server-initiated early-subscribe push stream (even stream ID, ADR-0066 / ADR-0072)
     /// pushing the current decorated Inbox snapshot and subsequent deltas immediately upon mux open.
     pub fn spawn_early_subscribe(
         &self,
         server: &RpcServer,
+        close_rx: watch::Receiver<bool>,
+    ) -> Option<tokio::task::JoinHandle<()>> {
+        self.spawn_early_subscribe_with_cursor(server, None, close_rx, false, false)
+    }
+
+    /// Spawns a server-initiated early-subscribe push stream with optional Flight 1 resume cursor
+    /// and compression flag (used by Relay responder for 1-RTT Inbox delivery on even stream ID 2).
+    pub fn spawn_early_subscribe_with_cursor(
+        &self,
+        server: &RpcServer,
+        resume_cursor: Option<InboxCursor>,
         mut close_rx: watch::Receiver<bool>,
+        compressible: bool,
+        fail_if_no_core: bool,
     ) -> Option<tokio::task::JoinHandle<()>> {
         let push = server
             .open_server_stream(
                 METHOD_INBOX_STREAM,
                 "early-subscribe",
                 StreamPriority::Metadata,
-                false,
+                compressible,
             )
             .ok()?;
         let service = self.clone();
         Some(tokio::spawn(async move {
-            service.run_early_push_stream(push, &mut close_rx).await;
+            service
+                .run_early_push_stream(push, resume_cursor, &mut close_rx, fail_if_no_core)
+                .await;
         }))
     }
 
     async fn run_early_push_stream(
         &self,
         push: ServerPushStream,
+        resume_cursor: Option<InboxCursor>,
         close_rx: &mut watch::Receiver<bool>,
+        fail_if_no_core: bool,
     ) {
+        let checkpoint = resume_cursor
+            .as_ref()
+            .and_then(|c| self.replay.lock().expect("replay lock").find(c));
         let mut proj_rx = self.agents.subscribe_version();
         let mut marks_rx = self.marks.subscribe();
 
         // Wait for the first available snapshot (immediate if core is already connected).
-        let mut previous = loop {
-            if let Some(current) = self.current_decorated() {
-                break current;
-            }
-            let wait_outcome = tokio::select! {
-                _ = push.cancelled() => 0u8,
-                _ = close_rx.wait_for(|&v| v) => 1u8,
-                res = proj_rx.changed() => if res.is_err() { 1u8 } else { 2u8 },
-            };
-            match wait_outcome {
-                0 => return,
-                1 => {
-                    let _ = push.finish_ok().await;
+        let mut previous = if let Some(current) = self.current_decorated() {
+            current
+        } else if fail_if_no_core {
+            let ensure = tokio::select! {
+                _ = push.cancelled() => return,
+                _ = close_rx.wait_for(|&v| v) => {
+                    push.reset();
                     return;
                 }
-                _ => {}
+                res = self.ensure_decorated() => res,
+            };
+            match ensure {
+                Some(current) => current,
+                None => {
+                    let _ = push
+                        .finish_error(Trailer::error(
+                            StatusCode::Unavailable,
+                            DOMAIN_CODE_CORE_UNAVAILABLE,
+                            "No reachable herdr-core instance.",
+                        ))
+                        .await;
+                    return;
+                }
+            }
+        } else {
+            loop {
+                if let Some(current) = self.current_decorated() {
+                    break current;
+                }
+                let wait_outcome = tokio::select! {
+                    _ = push.cancelled() => 0u8,
+                    _ = close_rx.wait_for(|&v| v) => 1u8,
+                    res = proj_rx.changed() => if res.is_err() { 1u8 } else { 2u8 },
+                };
+                match wait_outcome {
+                    0 => return,
+                    1 => {
+                        let _ = push.finish_ok().await;
+                        return;
+                    }
+                    _ => {}
+                }
             }
         };
 
-        let initial_frames = self.build_frames(None, &previous, true, true);
+        if *close_rx.borrow() {
+            push.reset();
+            return;
+        }
+
+        let initial_frames = self.build_frames(checkpoint.as_ref(), &previous, true, true);
         for frame in initial_frames {
             if frame.encoded_len() > MAX_INBOX_FRAME_BYTES || push.send(&frame).await.is_err() {
                 push.reset();
@@ -864,7 +1823,7 @@ impl InboxService {
             match wait_outcome {
                 0 => return,
                 1 => {
-                    let _ = push.finish_ok().await;
+                    push.reset();
                     return;
                 }
                 _ => {}
@@ -973,6 +1932,8 @@ pub fn register_inbox_handlers_for_caller(
     }
 
     {
+        let state = Arc::clone(&state);
+        let caller = caller.clone();
         server.handle_unary_bytes(METHOD_INBOX_MARK, move |body, _ctx| {
             let state = Arc::clone(&state);
             let caller = caller.clone();
@@ -989,6 +1950,92 @@ pub fn register_inbox_handlers_for_caller(
                 Ok(resp.encode_to_vec())
             }
         });
+    }
+
+    {
+        let state = Arc::clone(&state);
+        let caller = caller.clone();
+        server.handle_unary_bytes(METHOD_INBOX_PREVIEW, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            let caller = caller.clone();
+            async move {
+                caller.require_workbench_access(&state.access)?;
+                let req = PreviewInboxRequest::decode(body.as_slice()).map_err(|err| {
+                    Trailer::error(
+                        StatusCode::InvalidArgument,
+                        DOMAIN_CODE_INVALID_REQUEST,
+                        format!("Invalid PreviewInboxRequest: {err}"),
+                    )
+                })?;
+                let resp = state.inbox.preview_inbox(req).await?;
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+
+    {
+        let state = Arc::clone(&state);
+        let caller = caller.clone();
+        server.handle_unary_bytes(METHOD_INBOX_REPLY, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            let caller = caller.clone();
+            async move {
+                caller.require_workbench_access(&state.access)?;
+                let req = ReplyInboxRequest::decode(body.as_slice()).map_err(|err| {
+                    Trailer::error(
+                        StatusCode::InvalidArgument,
+                        DOMAIN_CODE_INVALID_REQUEST,
+                        format!("Invalid ReplyInboxRequest: {err}"),
+                    )
+                })?;
+                let holder = resolve_caller_holder(&caller, &state.access);
+                let resp = state
+                    .inbox
+                    .reply_inbox(req, holder, &caller, &state.access)
+                    .await?;
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+
+    {
+        server.handle(
+            METHOD_INBOX_STREAM_DISPLAY,
+            Arc::new(
+                move |req: RpcRequestReader, resp: RpcResponseWriter, ctx: RpcContext| {
+                    let state = Arc::clone(&state);
+                    let caller = caller.clone();
+                    Box::pin(async move {
+                        caller.require_workbench_access(&state.access)?;
+                        let revocation_rx = caller
+                            .relay_context()
+                            .and_then(|relay| relay.revocation_receiver());
+                        let Some(first) = req.recv_bytes().await.map_err(|err| {
+                            Trailer::error(StatusCode::Internal, "", err.to_string())
+                        })?
+                        else {
+                            return Err(Trailer::error(
+                                StatusCode::InvalidArgument,
+                                DOMAIN_CODE_INVALID_REQUEST,
+                                "Missing StreamInboxDisplayRequest message.",
+                            ));
+                        };
+                        let parsed =
+                            StreamInboxDisplayRequest::decode(first.as_slice()).map_err(|err| {
+                                Trailer::error(
+                                    StatusCode::InvalidArgument,
+                                    DOMAIN_CODE_INVALID_REQUEST,
+                                    format!("Invalid StreamInboxDisplayRequest: {err}"),
+                                )
+                            })?;
+                        state
+                            .inbox
+                            .stream_inbox_display(parsed, resp, ctx, revocation_rx)
+                            .await
+                    })
+                },
+            ),
+        );
     }
 }
 
@@ -1102,5 +2149,74 @@ mod tests {
         }
         assert!(replay.checkpoints.len() <= CHECKPOINT_COUNT);
         assert_eq!(replay.find(&c1), None);
+    }
+
+    #[test]
+    fn display_snapshot_sanitizes_fields_truncates_and_evicts_idle_oldest_first() {
+        let mut entry = sample_entry("t1", AgentState::Blocked, false);
+        entry.title = "a".repeat(150);
+        entry.agent = Some("b".repeat(150));
+        entry.kind = Some("question".to_owned());
+        entry.message = Some("secret prompt body".to_owned());
+        entry.cwd = Some("/Users/dev/repos/my-project/".to_owned());
+        entry.mark.pinned = true;
+
+        let inbox = TerminalInbox {
+            entries: vec![entry],
+            fallback: Some(vec![InboxTerminal {
+                reference: TerminalReference {
+                    environment_id: "env-1".to_owned(),
+                    core_id: "core-1".to_owned(),
+                    address: "t1".to_owned(),
+                },
+                title: "fallback".to_owned(),
+            }]),
+        };
+
+        let snap = build_display_snapshot(&inbox);
+        assert_eq!(snap.saved_at, 0);
+        assert_eq!(snap.entries.len(), 1);
+        let d = &snap.entries[0];
+        assert_eq!(d.title.chars().count(), MAX_DISPLAY_LABEL_CHARS);
+        assert_eq!(d.agent.chars().count(), MAX_DISPLAY_LABEL_CHARS);
+        assert_eq!(d.cwd, "my-project");
+        assert!(!d.mark.as_ref().unwrap().pinned);
+
+        // Verify eviction prioritizes oldest Idle entries before Active/Attention entries.
+        let mut many = Vec::new();
+        for i in 0..55u64 {
+            let mut e = sample_entry(&format!("t{i}"), AgentState::Working, false);
+            e.group = if i < 10 {
+                InboxGroup::Idle
+            } else {
+                InboxGroup::Attention
+            };
+            e.since = Some(100 + i);
+            many.push(e);
+        }
+        let bounded = build_display_snapshot(&TerminalInbox {
+            entries: many,
+            fallback: None,
+        });
+        assert_eq!(bounded.entries.len(), MAX_DISPLAY_ENTRIES);
+        // Oldest 5 idle entries (`t0`..`t4`) evicted; `t5`..`t54` remain in original order.
+        assert_eq!(bounded.entries[0].reference.as_ref().unwrap().address, "t5");
+        assert_eq!(
+            bounded.entries[49].reference.as_ref().unwrap().address,
+            "t54"
+        );
+    }
+
+    #[test]
+    fn display_replay_deduplicates_identical_snapshots() {
+        let mut replay = InboxDisplayReplay::new();
+        let snap = build_display_snapshot(&TerminalInbox {
+            entries: vec![sample_entry("t1", AgentState::Blocked, false)],
+            fallback: None,
+        });
+        let c1 = replay.checkpoint(&snap);
+        let c2 = replay.checkpoint(&snap);
+        assert_eq!(c1, c2);
+        assert_eq!(replay.find(&c1), Some(snap));
     }
 }

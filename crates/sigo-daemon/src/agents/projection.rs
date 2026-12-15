@@ -926,7 +926,9 @@ impl AgentProjectionManager {
 
     /// Reads fresh terminal lists directly from all reachable local `herdr-core` sessions,
     /// independent of event subscription lag (used for authoritative verification in `reply`/`stop`).
-    async fn read_inbox_fresh(&self) -> Option<(ProjectedInbox, HashMap<String, CoreSession>)> {
+    pub(crate) async fn read_inbox_fresh(
+        &self,
+    ) -> Option<(ProjectedInbox, HashMap<String, CoreSession>)> {
         let cores = self.inner.streams.list_core_sessions().await;
         if cores.is_empty() {
             return None;
