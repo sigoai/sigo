@@ -1,0 +1,522 @@
+//! Protobuf `sigo.bots.v1.BotsService` handlers for Bots CRUD and Materials (`SOUL.md` / `MEMORY.md`).
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use prost::Message;
+use sigo_channel::rpc::{RpcServer, StatusCode, Trailer};
+use sigo_protocol::bots::v1::{
+    BotDocument, BotSummary, CreateBotRequest, CreateBotResponse, DeleteBotRequest,
+    DeleteBotResponse, GetBotDocumentRequest, GetBotDocumentResponse, GetBotRequest,
+    GetBotResponse, ListBotsRequest, ListBotsResponse, SaveBotDocumentRequest,
+    SaveBotDocumentResponse, UpdateBotRequest, UpdateBotResponse,
+};
+use sigo_protocol::{
+    DOMAIN_CODE_BOT_CONVERSATION_VERSION_MISMATCH, DOMAIN_CODE_BOT_NOT_FOUND,
+    DOMAIN_CODE_INVALID_REQUEST, METHOD_BOTS_CREATE, METHOD_BOTS_DELETE, METHOD_BOTS_GET,
+    METHOD_BOTS_GET_DOCUMENT, METHOD_BOTS_LIST, METHOD_BOTS_SAVE_DOCUMENT, METHOD_BOTS_UPDATE,
+};
+use uuid::Uuid;
+
+use crate::files::BotFileStore;
+use crate::presets::{
+    BOT_CONVERSATION_PROTOCOL_VERSION, MAX_BOT_DOCUMENT_CHARS, MAX_BOT_IMPORT_CHARS,
+    MAX_BOT_NAME_CHARS, MAX_BOT_RESPONSIBILITY_CHARS, build_initial_memory_markdown,
+    build_initial_soul_markdown, build_opening_assistant_message, count_memory_notes,
+    document_file_name, format_bot_created_notice, is_valid_agent_driver, is_valid_bot_id,
+    is_valid_document_kind, is_valid_preset, is_valid_runtime_target, truncate_preview,
+};
+use crate::store::{BotStore, InsertBotRecord};
+use crate::wake::RuntimeActivityTracker;
+
+/// Shared state backing `BotsService` inside `sigo-runtime`.
+#[derive(Clone)]
+pub struct BotsServiceState {
+    pub environment_id: String,
+    pub environment_name: Option<String>,
+    pub store: BotStore,
+    pub files: BotFileStore,
+    pub activity: RuntimeActivityTracker,
+    revision: Arc<AtomicI64>,
+}
+
+impl BotsServiceState {
+    pub fn new(
+        environment_id: String,
+        environment_name: Option<String>,
+        store: BotStore,
+        files: BotFileStore,
+        activity: RuntimeActivityTracker,
+    ) -> Self {
+        Self {
+            environment_id,
+            environment_name,
+            store,
+            files,
+            activity,
+            revision: Arc::new(AtomicI64::new(1)),
+        }
+    }
+
+    pub fn current_revision(&self) -> i64 {
+        self.revision.load(Ordering::Acquire)
+    }
+
+    fn bump_revision(&self) -> i64 {
+        self.revision.fetch_add(1, Ordering::AcqRel) + 1
+    }
+
+    fn build_documents(&self, bot: &BotSummary) -> Result<Vec<BotDocument>, Trailer> {
+        let soul = self
+            .files
+            .read_document(&bot.id, "soul")
+            .map_err(internal_err)?
+            .unwrap_or_default();
+        let memory = self
+            .files
+            .read_document(&bot.id, "memory")
+            .map_err(internal_err)?
+            .unwrap_or_default();
+        Ok(vec![
+            BotDocument {
+                kind: "soul".to_owned(),
+                file_name: "SOUL.md".to_owned(),
+                content: soul,
+                updated_at: bot.soul_updated_at,
+                updated_by: bot.soul_updated_by.clone(),
+            },
+            BotDocument {
+                kind: "memory".to_owned(),
+                file_name: "MEMORY.md".to_owned(),
+                content: memory,
+                updated_at: bot.memory_updated_at,
+                updated_by: bot.memory_updated_by.clone(),
+            },
+        ])
+    }
+
+    pub fn list_bots(&self) -> Result<ListBotsResponse, Trailer> {
+        let bots = self.store.list_bots().map_err(internal_err)?;
+        Ok(ListBotsResponse {
+            environment_id: self.environment_id.clone(),
+            revision: self.current_revision(),
+            bots,
+        })
+    }
+
+    pub fn create_bot(&self, req: CreateBotRequest) -> Result<CreateBotResponse, Trailer> {
+        let name = req.name.trim();
+        let name_len = name.chars().count();
+        if name_len == 0 || name_len > MAX_BOT_NAME_CHARS {
+            return Err(invalid_request("Bot name must be 1..=80 characters."));
+        }
+        if !is_valid_preset(&req.preset) {
+            return Err(invalid_request("Invalid Bot preset."));
+        }
+        let avatar = req
+            .avatar
+            .ok_or_else(|| invalid_request("Bot avatar is required."))?;
+        if !(1..=9999).contains(&avatar.seed) || !(1..=5).contains(&avatar.tone) {
+            return Err(invalid_request("Invalid Bot avatar seed or tone."));
+        }
+        if req.responsibility.chars().count() > MAX_BOT_RESPONSIBILITY_CHARS {
+            return Err(invalid_request(
+                "Bot responsibility exceeds 2000 characters.",
+            ));
+        }
+        let runtime = if req.runtime.is_empty() {
+            "local"
+        } else {
+            req.runtime.as_str()
+        };
+        if !is_valid_runtime_target(runtime) {
+            return Err(invalid_request("Invalid Bot runtime target."));
+        }
+        let agent_driver = if req.agent_driver.is_empty() {
+            "claude-code"
+        } else {
+            req.agent_driver.as_str()
+        };
+        if !is_valid_agent_driver(agent_driver) {
+            return Err(invalid_request("Invalid Bot agent driver."));
+        }
+
+        let (imported_soul, imported_memory, imported_agents) = match req.imports.as_ref() {
+            Some(imp) => {
+                if imp.soul.chars().count() > MAX_BOT_IMPORT_CHARS
+                    || imp.memory.chars().count() > MAX_BOT_IMPORT_CHARS
+                    || imp.agents.chars().count() > MAX_BOT_IMPORT_CHARS
+                {
+                    return Err(invalid_request(
+                        "Imported document exceeds 128,000 characters.",
+                    ));
+                }
+                (
+                    (!imp.soul.is_empty()).then_some(imp.soul.as_str()),
+                    (!imp.memory.is_empty()).then_some(imp.memory.as_str()),
+                    (!imp.agents.is_empty()).then_some(imp.agents.as_str()),
+                )
+            }
+            None => (None, None, None),
+        };
+
+        let responsibility = req.responsibility.trim().to_owned();
+        let soul_content = build_initial_soul_markdown(
+            name,
+            &req.preset,
+            &responsibility,
+            imported_soul,
+            imported_agents,
+        );
+        let memory_content = build_initial_memory_markdown(imported_memory);
+        let memory_note_count = count_memory_notes(&memory_content);
+
+        let bot_id = format!("bot_{}", short_hex_12());
+        let now_ms = now_unix_ms();
+
+        self.files
+            .write_document(&bot_id, "soul", &soul_content)
+            .map_err(internal_err)?;
+        self.files
+            .write_document(&bot_id, "memory", &memory_content)
+            .map_err(internal_err)?;
+
+        let opening_text = build_opening_assistant_message(name);
+        let opening_preview = truncate_preview(&opening_text, 160);
+        let created_notice_text =
+            format_bot_created_notice(runtime, self.environment_name.as_deref());
+
+        let record = InsertBotRecord {
+            id: bot_id.clone(),
+            environment_id: self.environment_id.clone(),
+            name: name.to_owned(),
+            preset: req.preset,
+            avatar_seed: avatar.seed,
+            avatar_tone: avatar.tone,
+            responsibility,
+            runtime: runtime.to_owned(),
+            agent_driver: agent_driver.to_owned(),
+            now_ms,
+            memory_note_count,
+            notice_item_id: format!("item_{}", short_hex_12()),
+            created_notice_text,
+            greeting_item_id: format!("item_{}", short_hex_12()),
+            opening_turn_id: format!("turn_{}", short_hex_12()),
+            opening_text,
+            opening_preview,
+        };
+
+        let (bot, items) = match self.store.insert_bot_with_opening(record) {
+            Ok(pair) => pair,
+            Err(err) => {
+                let _ = self.files.delete_bot_files(&bot_id);
+                return Err(internal_err(err));
+            }
+        };
+
+        self.bump_revision();
+        let documents = self.build_documents(&bot)?;
+        Ok(CreateBotResponse {
+            bot: Some(bot),
+            items,
+            documents,
+        })
+    }
+
+    pub fn get_bot(&self, req: GetBotRequest) -> Result<GetBotResponse, Trailer> {
+        if !is_valid_bot_id(&req.bot_id) {
+            return Err(invalid_request("Invalid botId."));
+        }
+        if req.protocol_version != BOT_CONVERSATION_PROTOCOL_VERSION {
+            return Err(Trailer::error(
+                StatusCode::FailedPrecondition,
+                DOMAIN_CODE_BOT_CONVERSATION_VERSION_MISMATCH,
+                "Unsupported Bot conversation protocol version.",
+            ));
+        }
+        let Some(bot) = self.store.get_bot(&req.bot_id).map_err(internal_err)? else {
+            return Err(bot_not_found());
+        };
+        let items = self.store.list_items(&req.bot_id).map_err(internal_err)?;
+        let documents = self.build_documents(&bot)?;
+        Ok(GetBotResponse {
+            protocol_version: BOT_CONVERSATION_PROTOCOL_VERSION,
+            bot: Some(bot),
+            items,
+            documents,
+        })
+    }
+
+    pub fn update_bot(&self, req: UpdateBotRequest) -> Result<UpdateBotResponse, Trailer> {
+        if !is_valid_bot_id(&req.bot_id) {
+            return Err(invalid_request("Invalid botId."));
+        }
+        let now_ms = now_unix_ms();
+        let updated = match req.action.as_str() {
+            "pause" => self
+                .store
+                .set_status(&req.bot_id, "paused", now_ms)
+                .map_err(internal_err)?,
+            "resume" => self
+                .store
+                .set_status(&req.bot_id, "active", now_ms)
+                .map_err(internal_err)?,
+            "rename" => {
+                let trimmed = req.name.trim();
+                let len = trimmed.chars().count();
+                if len == 0 || len > MAX_BOT_NAME_CHARS {
+                    return Err(invalid_request(
+                        "Rename requires a name of 1..=80 characters.",
+                    ));
+                }
+                self.store
+                    .rename_bot(&req.bot_id, trimmed, now_ms)
+                    .map_err(internal_err)?
+            }
+            _ => return Err(invalid_request("Invalid update action.")),
+        };
+        let Some(bot) = updated else {
+            return Err(bot_not_found());
+        };
+        self.bump_revision();
+        Ok(UpdateBotResponse { bot: Some(bot) })
+    }
+
+    pub fn delete_bot(&self, req: DeleteBotRequest) -> Result<DeleteBotResponse, Trailer> {
+        if !is_valid_bot_id(&req.bot_id) {
+            return Err(invalid_request("Invalid botId."));
+        }
+        let deleted = self.store.delete_bot(&req.bot_id).map_err(internal_err)?;
+        if !deleted {
+            return Err(bot_not_found());
+        }
+        let _ = self.files.delete_bot_files(&req.bot_id);
+        self.bump_revision();
+        Ok(DeleteBotResponse {
+            deleted: true,
+            bot_id: req.bot_id,
+        })
+    }
+
+    pub fn get_document(
+        &self,
+        req: GetBotDocumentRequest,
+    ) -> Result<GetBotDocumentResponse, Trailer> {
+        if !is_valid_bot_id(&req.bot_id) || !is_valid_document_kind(&req.kind) {
+            return Err(invalid_request("Invalid botId or document kind."));
+        }
+        let Some(bot) = self.store.get_bot(&req.bot_id).map_err(internal_err)? else {
+            return Err(bot_not_found());
+        };
+        let docs = self.build_documents(&bot)?;
+        let doc = docs
+            .into_iter()
+            .find(|d| d.kind == req.kind)
+            .ok_or_else(bot_not_found)?;
+        Ok(GetBotDocumentResponse {
+            document: Some(doc),
+        })
+    }
+
+    pub fn save_document(
+        &self,
+        req: SaveBotDocumentRequest,
+    ) -> Result<SaveBotDocumentResponse, Trailer> {
+        if !is_valid_bot_id(&req.bot_id) || !is_valid_document_kind(&req.kind) {
+            return Err(invalid_request("Invalid botId or document kind."));
+        }
+        if req.content.chars().count() > MAX_BOT_DOCUMENT_CHARS {
+            return Err(invalid_request(
+                "Document content exceeds 256,000 characters.",
+            ));
+        }
+        if self
+            .store
+            .get_bot(&req.bot_id)
+            .map_err(internal_err)?
+            .is_none()
+        {
+            return Err(bot_not_found());
+        }
+
+        let now_ms = now_unix_ms();
+        self.files
+            .write_document(&req.bot_id, &req.kind, &req.content)
+            .map_err(internal_err)?;
+
+        let note_count = (req.kind == "memory").then(|| count_memory_notes(&req.content));
+        let Some(updated) = self
+            .store
+            .record_document_saved(&req.bot_id, &req.kind, "user", now_ms, note_count)
+            .map_err(internal_err)?
+        else {
+            return Err(bot_not_found());
+        };
+        self.bump_revision();
+
+        let file_name = document_file_name(&req.kind)
+            .unwrap_or("SOUL.md")
+            .to_owned();
+        let (updated_at, updated_by) = if req.kind == "soul" {
+            (updated.soul_updated_at, updated.soul_updated_by.clone())
+        } else {
+            (updated.memory_updated_at, updated.memory_updated_by.clone())
+        };
+
+        Ok(SaveBotDocumentResponse {
+            document: Some(BotDocument {
+                kind: req.kind,
+                file_name,
+                content: req.content,
+                updated_at,
+                updated_by,
+            }),
+            bot: Some(updated),
+        })
+    }
+}
+
+/// Registers all `sigo.bots.v1.BotsService` RPC handlers onto an `RpcServer`.
+pub fn register_bots_handlers(server: &RpcServer, state: Arc<BotsServiceState>) {
+    {
+        let state = Arc::clone(&state);
+        server.handle_unary_bytes(METHOD_BOTS_LIST, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            async move {
+                let _lease = state.activity.acquire_lease();
+                let _req = ListBotsRequest::decode(body.as_slice()).map_err(decode_err)?;
+                let resp = tokio::task::spawn_blocking(move || state.list_bots())
+                    .await
+                    .map_err(internal_err)??;
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+
+    {
+        let state = Arc::clone(&state);
+        server.handle_unary_bytes(METHOD_BOTS_CREATE, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            async move {
+                let _lease = state.activity.acquire_lease();
+                let req = CreateBotRequest::decode(body.as_slice()).map_err(decode_err)?;
+                let resp = tokio::task::spawn_blocking(move || state.create_bot(req))
+                    .await
+                    .map_err(internal_err)??;
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+
+    {
+        let state = Arc::clone(&state);
+        server.handle_unary_bytes(METHOD_BOTS_GET, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            async move {
+                let _lease = state.activity.acquire_lease();
+                let req = GetBotRequest::decode(body.as_slice()).map_err(decode_err)?;
+                let resp = tokio::task::spawn_blocking(move || state.get_bot(req))
+                    .await
+                    .map_err(internal_err)??;
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+
+    {
+        let state = Arc::clone(&state);
+        server.handle_unary_bytes(METHOD_BOTS_UPDATE, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            async move {
+                let _lease = state.activity.acquire_lease();
+                let req = UpdateBotRequest::decode(body.as_slice()).map_err(decode_err)?;
+                let resp = tokio::task::spawn_blocking(move || state.update_bot(req))
+                    .await
+                    .map_err(internal_err)??;
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+
+    {
+        let state = Arc::clone(&state);
+        server.handle_unary_bytes(METHOD_BOTS_DELETE, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            async move {
+                let _lease = state.activity.acquire_lease();
+                let req = DeleteBotRequest::decode(body.as_slice()).map_err(decode_err)?;
+                let resp = tokio::task::spawn_blocking(move || state.delete_bot(req))
+                    .await
+                    .map_err(internal_err)??;
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+
+    {
+        let state = Arc::clone(&state);
+        server.handle_unary_bytes(METHOD_BOTS_GET_DOCUMENT, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            async move {
+                let _lease = state.activity.acquire_lease();
+                let req = GetBotDocumentRequest::decode(body.as_slice()).map_err(decode_err)?;
+                let resp = tokio::task::spawn_blocking(move || state.get_document(req))
+                    .await
+                    .map_err(internal_err)??;
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+
+    {
+        let state = Arc::clone(&state);
+        server.handle_unary_bytes(METHOD_BOTS_SAVE_DOCUMENT, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            async move {
+                let _lease = state.activity.acquire_lease();
+                let req = SaveBotDocumentRequest::decode(body.as_slice()).map_err(decode_err)?;
+                let resp = tokio::task::spawn_blocking(move || state.save_document(req))
+                    .await
+                    .map_err(internal_err)??;
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+}
+
+fn short_hex_12() -> String {
+    let mut buf = Uuid::encode_buffer();
+    let hex = Uuid::new_v4().simple().encode_lower(&mut buf);
+    hex[..12].to_owned()
+}
+
+fn now_unix_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
+}
+
+fn invalid_request(message: impl Into<String>) -> Trailer {
+    Trailer::error(
+        StatusCode::InvalidArgument,
+        DOMAIN_CODE_INVALID_REQUEST,
+        message,
+    )
+}
+
+fn bot_not_found() -> Trailer {
+    Trailer::error(
+        StatusCode::NotFound,
+        DOMAIN_CODE_BOT_NOT_FOUND,
+        "Bot not found.",
+    )
+}
+
+fn decode_err(err: prost::DecodeError) -> Trailer {
+    invalid_request(format!("Invalid protobuf request: {err}"))
+}
+
+fn internal_err(err: impl std::fmt::Display) -> Trailer {
+    Trailer::error(StatusCode::Internal, "", err.to_string())
+}

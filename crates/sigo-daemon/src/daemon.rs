@@ -29,6 +29,7 @@ use crate::rpc_server::{
     DaemonRpcState, ListenerStartMode, LocalRpcListener, RestartRequest,
     start_local_rpc_listener_with_mode,
 };
+use crate::runtime_supervisor::{RuntimeSupervisor, RuntimeSupervisorConfig};
 use crate::streams::TerminalStreamManager;
 use crate::supervisor::SupervisionRegistry;
 use crate::workspace_replica::{ReplicaCredentialReader, WorkspaceReplicaManager};
@@ -80,6 +81,7 @@ pub struct RunningDaemon {
     pub streams: TerminalStreamManager,
     pub agents: AgentProjectionManager,
     pub workspace_replica: WorkspaceReplicaManager,
+    pub runtime: RuntimeSupervisor,
     state_dir: PathBuf,
     shutdown_tx: watch::Sender<bool>,
     loopback: Option<RunningLoopback>,
@@ -160,6 +162,7 @@ impl RunningDaemon {
             .map_err(|err| format!("Failed to write handoff state: {err}"))?;
 
         // 5. Release SQLite WAL instance lock cleanly right before launching replacement.
+        self.runtime.shutdown().await;
         self.workspace_replica.shutdown().await;
         if let Some(mut lock) = self.instance_lock.take() {
             lock.release();
@@ -222,6 +225,7 @@ impl RunningDaemon {
             listener.stop().await;
         }
         self.streams.close_all().await;
+        self.runtime.shutdown().await;
         self.workspace_replica.shutdown().await;
         if let Some(mut lock) = self.instance_lock.take() {
             lock.release();
@@ -288,6 +292,13 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         options.core_config.clone(),
         streams.clone(),
     );
+    let runtime = RuntimeSupervisor::new(
+        RuntimeSupervisorConfig::from_env(
+            options.state_dir.clone(),
+            streams.local_environment_id(),
+        ),
+        supervision.clone(),
+    );
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let (restart_tx, restart_rx) = mpsc::unbounded_channel();
 
@@ -336,9 +347,11 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         pid: u64::from(holder.pid),
         started_at_ms: holder.started_at,
         features: vec![
+            "bots".to_owned(),
             "cli-agent".to_owned(),
             "computer".to_owned(),
             "diagnostics".to_owned(),
+            "runtime-ondemand".to_owned(),
             "status".to_owned(),
             "terminal-records-v7".to_owned(),
             "workspace-replica".to_owned(),
@@ -350,6 +363,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         streams: streams.clone(),
         agents: agents.clone(),
         workspace_replica: workspace_replica.clone(),
+        runtime: runtime.clone(),
         restart_tx: Some(restart_tx),
         allow_remote_writes,
     });
@@ -384,6 +398,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
     supervise_non_core_stores(&options.state_dir, &supervision);
     agents.spawn(shutdown_rx.clone());
     workspace_replica.resume_pending_outboxes_at_boot();
+    runtime.reconcile_startup_demand();
     spawn_relay_supervisor(rpc_state, shutdown_rx);
 
     // Log only the loopback origin and socket path, never the local owner secret or workbench URL.
@@ -407,6 +422,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         streams,
         agents,
         workspace_replica,
+        runtime,
         state_dir: options.state_dir,
         shutdown_tx,
         loopback: Some(loopback),

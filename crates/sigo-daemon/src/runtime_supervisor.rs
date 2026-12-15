@@ -1,0 +1,1169 @@
+//! On-demand Runtime host process supervisor, wake scheduler, and transparent prefix RPC forwarder
+//! (ADR-0068, ADR-0072).
+//!
+//! Guarantees:
+//! - Zero-boot on Computers with no Bots or Routines (zero Runtime child process, zero idle timers).
+//! - On-demand launch on first Runtime RPC or wake event (`request`, `schedule`, `webhook`,
+//!   `condition_check`), exiting cleanly after an idle window (default 7 min, `SIGO_RUNTIME_IDLE_MS`).
+//! - ADR-0068 exit classification and exponential backoff with degraded reporting in `Hello`/`doctor`.
+//! - Strict process isolation: Runtime crashes fail only in-flight Runtime RPCs with structured
+//!   `Trailer(Unavailable, "runtime_unavailable")` without disturbing resident daemon terminal streams.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+#[cfg(unix)]
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+
+use rusqlite::OptionalExtension;
+use serde::{Deserialize, Serialize};
+use sigo_channel::mux_frames::StreamOptions;
+use sigo_channel::rpc::{
+    FRAME_TRAILER, OpenHeader, RpcCallOptions, RpcClient, StatusCode, Trailer, encode_trailer_frame,
+};
+use sigo_channel::session::{MuxSession, MuxStream, SessionOptions, SessionRole};
+use sigo_protocol::environment::v1::DegradedCapabilityCode;
+use sigo_protocol::{
+    DOMAIN_CODE_RUNTIME_UNAVAILABLE, METHOD_RUNTIME_INTERNAL_DRAIN,
+    METHOD_RUNTIME_INTERNAL_IDLE_CHECK, METHOD_RUNTIME_INTERNAL_WAKE,
+};
+use sigo_store::open_query_only_existing;
+use tokio::net::UnixStream;
+use tokio::process::Command as TokioCommand;
+use tokio::sync::{Mutex as AsyncMutex, oneshot};
+
+#[cfg(unix)]
+use crate::handoff::dup_inheritable_fd;
+use crate::health::{
+    DEFAULT_FIRST_RETRY_MS, DEFAULT_MAX_RETRY_MS, now_unix_ms, startup_retry_delay_ms_with_bounds,
+};
+use crate::relay_link::read_environment_snapshot;
+use crate::supervisor::SupervisionRegistry;
+
+/// Default Runtime idle exit window (7 minutes — within the ADR-0072 5..10 min range).
+pub const DEFAULT_RUNTIME_IDLE_MS: u64 = 7 * 60 * 1000;
+
+/// Environment variable overriding the Runtime idle exit timeout in milliseconds (for testing).
+pub const ENV_RUNTIME_IDLE_MS: &str = "SIGO_RUNTIME_IDLE_MS";
+
+/// Environment variable overriding the Runtime executable path (for crash/unavailability testing).
+pub const ENV_RUNTIME_EXECUTABLE: &str = "SIGO_RUNTIME_EXECUTABLE";
+
+/// Environment variables overriding ADR-0068 Runtime crash backoff bounds in milliseconds.
+pub const ENV_RUNTIME_RETRY_BASE_MS: &str = "SIGO_RUNTIME_RETRY_BASE_MS";
+pub const ENV_RUNTIME_RETRY_MAX_MS: &str = "SIGO_RUNTIME_RETRY_MAX_MS";
+
+const BOTS_SQLITE_FILE: &str = "bots.sqlite";
+const RUNTIME_MODULE_NAME: &str = "runtime_host";
+const RUNTIME_BOOT_TIMEOUT: Duration = Duration::from_secs(10);
+const RUNTIME_IDLE_CHECK_TIMEOUT: Duration = Duration::from_secs(5);
+const RUNTIME_DRAIN_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// Trigger source for waking the on-demand Runtime process.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RuntimeWakeSource {
+    Request,
+    Schedule,
+    Webhook,
+    ConditionCheck,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct InternalWakeRequest {
+    source: RuntimeWakeSource,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    detail: Option<String>,
+}
+
+/// Acknowledgement returned by a successful Runtime wake.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuntimeWakeAck {
+    pub accepted: bool,
+    pub pid: u32,
+    pub active_leases: usize,
+    pub next_wake_at_ms: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct InternalIdleCheckResponse {
+    idle: bool,
+    active_leases: usize,
+    next_wake_at_ms: Option<i64>,
+}
+
+/// Classified Runtime child exit categories (ADR-0068).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RuntimeExitClass {
+    /// Expected idle exit or planned daemon shutdown (exit code 0).
+    CleanIdle,
+    /// Invalid configuration or CLI usage (exit code 2): degrade without tight retry loops.
+    FatalConfig,
+    /// Unexpected crash, signal (`SIGKILL`), or non-zero failure: degrade and apply backoff.
+    Crash,
+}
+
+/// Classifies a Runtime process exit under ADR-0068 rules.
+pub fn classify_runtime_exit(expected_exit: bool, exit_code: Option<i32>) -> RuntimeExitClass {
+    if expected_exit && exit_code == Some(0) {
+        RuntimeExitClass::CleanIdle
+    } else if exit_code == Some(2) {
+        RuntimeExitClass::FatalConfig
+    } else {
+        RuntimeExitClass::Crash
+    }
+}
+
+/// Snapshot of durable Runtime demand inspected from `bots.sqlite` without starting Runtime.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RuntimeDemand {
+    pub wake_now: bool,
+    pub next_wake_at_ms: Option<i64>,
+}
+
+/// Lightweight read-only inspection of `<state_dir>/bots.sqlite` (never creates the DB and never
+/// starts the Runtime process).
+pub fn inspect_runtime_demand(state_dir: &Path, now_ms: i64) -> RuntimeDemand {
+    let db_path = state_dir.join(BOTS_SQLITE_FILE);
+    if !db_path.exists() {
+        return RuntimeDemand::default();
+    }
+    let Ok(conn) = open_query_only_existing(&db_path, -1024, Duration::from_millis(500)) else {
+        // Corrupt or unreadable bots.sqlite is reported by `supervise_non_core_stores` and on
+        // explicit Runtime requests; never tight-loop boot Runtime at idle startup.
+        return RuntimeDemand::default();
+    };
+
+    let has_table = |name: &str| -> bool {
+        conn.query_row(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1",
+            [name],
+            |_| Ok(true),
+        )
+        .unwrap_or(false)
+    };
+
+    let mut wake_now = false;
+    let mut next_wake_at_ms: Option<i64> = None;
+
+    if has_table("bot_turns")
+        && conn
+            .query_row(
+                "SELECT 1 FROM bot_turns WHERE status = 'running' LIMIT 1",
+                [],
+                |_| Ok(true),
+            )
+            .unwrap_or(false)
+    {
+        wake_now = true;
+    }
+
+    if !wake_now
+        && has_table("bot_runs")
+        && conn
+            .query_row(
+                "SELECT 1 FROM bot_runs WHERE status IN ('running', 'blocked') LIMIT 1",
+                [],
+                |_| Ok(true),
+            )
+            .unwrap_or(false)
+    {
+        wake_now = true;
+    }
+
+    if !wake_now
+        && has_table("bot_engine_outbox")
+        && conn
+            .query_row(
+                "SELECT 1 FROM bot_engine_outbox WHERE status = 'pending' LIMIT 1",
+                [],
+                |_| Ok(true),
+            )
+            .unwrap_or(false)
+    {
+        wake_now = true;
+    }
+
+    if has_table("routine_routines") {
+        let has_bots = has_table("bot_bots");
+        let due_sql = if has_bots {
+            "SELECT 1 FROM routine_routines r
+             LEFT JOIN bot_bots b ON b.id = r.bot_id
+             WHERE r.enabled = 1
+               AND (b.id IS NULL OR b.status <> 'paused')
+               AND r.trigger_kind IN ('schedule', 'condition')
+               AND (r.next_run_at IS NULL OR r.next_run_at <= ?1)
+             LIMIT 1"
+        } else {
+            "SELECT 1 FROM routine_routines r
+             WHERE r.enabled = 1
+               AND r.trigger_kind IN ('schedule', 'condition')
+               AND (r.next_run_at IS NULL OR r.next_run_at <= ?1)
+             LIMIT 1"
+        };
+        if conn
+            .query_row(due_sql, [now_ms], |_| Ok(true))
+            .unwrap_or(false)
+        {
+            wake_now = true;
+        }
+
+        let future_sql = if has_bots {
+            "SELECT MIN(r.next_run_at) FROM routine_routines r
+             LEFT JOIN bot_bots b ON b.id = r.bot_id
+             WHERE r.enabled = 1
+               AND (b.id IS NULL OR b.status <> 'paused')
+               AND r.trigger_kind IN ('schedule', 'condition')
+               AND r.next_run_at IS NOT NULL
+               AND r.next_run_at > ?1"
+        } else {
+            "SELECT MIN(r.next_run_at) FROM routine_routines r
+             WHERE r.enabled = 1
+               AND r.trigger_kind IN ('schedule', 'condition')
+               AND r.next_run_at IS NOT NULL
+               AND r.next_run_at > ?1"
+        };
+        if let Ok(Some(Some(next_at))) = conn
+            .query_row(future_sql, [now_ms], |row| row.get::<_, Option<i64>>(0))
+            .optional()
+        {
+            next_wake_at_ms = Some(next_wake_at_ms.map_or(next_at, |cur| cur.min(next_at)));
+        }
+    }
+
+    RuntimeDemand {
+        wake_now,
+        next_wake_at_ms,
+    }
+}
+
+/// Structured error returned when the Runtime process cannot be started or reached.
+#[derive(Debug, Clone)]
+pub struct RuntimeUnavailable {
+    pub message: String,
+    pub retry_after_ms: Option<u64>,
+}
+
+impl RuntimeUnavailable {
+    pub fn into_trailer(self) -> Trailer {
+        let mut trailer = Trailer::error(
+            StatusCode::Unavailable,
+            DOMAIN_CODE_RUNTIME_UNAVAILABLE,
+            self.message,
+        );
+        if let Some(retry_ms) = self.retry_after_ms {
+            let mut details = HashMap::new();
+            details.insert("retry_after_ms".to_owned(), retry_ms.to_string());
+            trailer = trailer.with_details(details);
+        }
+        trailer
+    }
+}
+
+/// Configuration for [`RuntimeSupervisor`].
+#[derive(Debug, Clone)]
+pub struct RuntimeSupervisorConfig {
+    pub state_dir: PathBuf,
+    pub fallback_environment_id: String,
+    pub executable: Option<PathBuf>,
+    pub idle_timeout: Duration,
+    pub retry_base_ms: u64,
+    pub retry_max_ms: u64,
+}
+
+impl RuntimeSupervisorConfig {
+    pub fn from_env(state_dir: PathBuf, fallback_environment_id: String) -> Self {
+        let idle_ms = std::env::var(ENV_RUNTIME_IDLE_MS)
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+            .filter(|&v| v > 0)
+            .unwrap_or(DEFAULT_RUNTIME_IDLE_MS)
+            .max(50);
+        let executable = std::env::var_os(ENV_RUNTIME_EXECUTABLE)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from);
+        let retry_base_ms = std::env::var(ENV_RUNTIME_RETRY_BASE_MS)
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+            .filter(|&v| v > 0)
+            .unwrap_or(DEFAULT_FIRST_RETRY_MS);
+        let retry_max_ms = std::env::var(ENV_RUNTIME_RETRY_MAX_MS)
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+            .filter(|&v| v >= retry_base_ms)
+            .unwrap_or(DEFAULT_MAX_RETRY_MS.max(retry_base_ms));
+
+        Self {
+            state_dir,
+            fallback_environment_id,
+            executable,
+            idle_timeout: Duration::from_millis(idle_ms),
+            retry_base_ms,
+            retry_max_ms,
+        }
+    }
+}
+
+struct ActiveRuntime {
+    generation: u64,
+    pid: u32,
+    session: MuxSession,
+    rpc: RpcClient,
+    expected_exit: Arc<AtomicBool>,
+    exit_rx: AsyncMutex<Option<oneshot::Receiver<RuntimeExitClass>>>,
+}
+
+struct SupervisorState {
+    active: Option<Arc<ActiveRuntime>>,
+    consecutive_failures: u32,
+    retry_not_before_ms: Option<i64>,
+    last_known_next_wake_at_ms: Option<i64>,
+    idle_task: Option<tokio::task::JoinHandle<()>>,
+    wake_task: Option<tokio::task::JoinHandle<()>>,
+    shutting_down: bool,
+}
+
+struct SupervisorInner {
+    config: RuntimeSupervisorConfig,
+    supervision: SupervisionRegistry,
+    in_flight: AtomicUsize,
+    next_generation: AtomicU64,
+    lifecycle_lock: AsyncMutex<()>,
+    state: Mutex<SupervisorState>,
+}
+
+/// On-demand Runtime process supervisor shared by the Host daemon RPC and Relay servers.
+#[derive(Clone)]
+pub struct RuntimeSupervisor {
+    inner: Arc<SupervisorInner>,
+}
+
+struct InFlightGuard {
+    supervisor: RuntimeSupervisor,
+}
+
+impl Drop for InFlightGuard {
+    fn drop(&mut self) {
+        let prev = self
+            .supervisor
+            .inner
+            .in_flight
+            .fetch_sub(1, Ordering::AcqRel);
+        if prev == 1 {
+            self.supervisor.arm_idle_timer_if_needed();
+        }
+    }
+}
+
+impl RuntimeSupervisor {
+    pub fn new(config: RuntimeSupervisorConfig, supervision: SupervisionRegistry) -> Self {
+        Self {
+            inner: Arc::new(SupervisorInner {
+                config,
+                supervision,
+                in_flight: AtomicUsize::new(0),
+                next_generation: AtomicU64::new(1),
+                lifecycle_lock: AsyncMutex::new(()),
+                state: Mutex::new(SupervisorState {
+                    active: None,
+                    consecutive_failures: 0,
+                    retry_not_before_ms: None,
+                    last_known_next_wake_at_ms: None,
+                    idle_task: None,
+                    wake_task: None,
+                    shutting_down: false,
+                }),
+            }),
+        }
+    }
+
+    /// Reconciles durable Runtime demand at daemon startup without spawning Runtime when unused.
+    pub fn reconcile_startup_demand(&self) {
+        let demand = inspect_runtime_demand(&self.inner.config.state_dir, now_unix_ms());
+        {
+            let mut st = self.inner.state.lock().expect("runtime state lock");
+            st.last_known_next_wake_at_ms = demand.next_wake_at_ms;
+        }
+        if demand.wake_now {
+            let sup = self.clone();
+            tokio::spawn(async move {
+                let _ = sup.wake(RuntimeWakeSource::Schedule, None).await;
+            });
+        } else if let Some(wake_at) = demand.next_wake_at_ms {
+            self.schedule_wake_at(Some(wake_at));
+        }
+    }
+
+    /// Returns the PID of the currently running Runtime child process, or `None` when idle.
+    pub fn active_pid(&self) -> Option<u32> {
+        self.inner
+            .state
+            .lock()
+            .expect("runtime state lock")
+            .active
+            .as_ref()
+            .map(|rt| rt.pid)
+    }
+
+    /// Returns the earliest scheduled future wake timestamp (epoch ms) without spawning Runtime.
+    pub fn next_wake_at(&self) -> Option<i64> {
+        let cached = self
+            .inner
+            .state
+            .lock()
+            .expect("runtime state lock")
+            .last_known_next_wake_at_ms;
+        if cached.is_some() {
+            return cached;
+        }
+        inspect_runtime_demand(&self.inner.config.state_dir, now_unix_ms()).next_wake_at_ms
+    }
+
+    /// Arms or cancels the single supervisor wake timer (never uses periodic polling).
+    pub fn schedule_wake_at(&self, wake_at_ms: Option<i64>) {
+        let mut st = self.inner.state.lock().expect("runtime state lock");
+        st.last_known_next_wake_at_ms = wake_at_ms;
+        if let Some(prev) = st.wake_task.take() {
+            prev.abort();
+        }
+        if st.shutting_down {
+            return;
+        }
+        let Some(target_ms) = wake_at_ms else {
+            return;
+        };
+        let delay_ms = target_ms.saturating_sub(now_unix_ms()).max(0) as u64;
+        let sup = self.clone();
+        st.wake_task = Some(tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+            let _ = sup.wake(RuntimeWakeSource::Schedule, None).await;
+        }));
+    }
+
+    /// Public wake interface for requests, schedules, Relay webhooks, and condition checks.
+    pub async fn wake(
+        &self,
+        source: RuntimeWakeSource,
+        detail: Option<String>,
+    ) -> Result<RuntimeWakeAck, RuntimeUnavailable> {
+        let _guard = self.enter_in_flight();
+        let active = self.ensure_active(source).await?;
+        let payload = serde_json::to_vec(&InternalWakeRequest { source, detail }).map_err(|e| {
+            RuntimeUnavailable {
+                message: format!("Failed to encode Runtime wake request: {e}"),
+                retry_after_ms: None,
+            }
+        })?;
+        let raw = active
+            .rpc
+            .unary_bytes(
+                METHOD_RUNTIME_INTERNAL_WAKE,
+                payload,
+                RpcCallOptions {
+                    deadline_ms: 5_000,
+                    ..Default::default()
+                },
+            )
+            .await
+            .map_err(|err| RuntimeUnavailable {
+                message: format!("Runtime wake failed: {err}"),
+                retry_after_ms: None,
+            })?;
+        let ack: RuntimeWakeAck =
+            serde_json::from_slice(&raw).map_err(|err| RuntimeUnavailable {
+                message: format!("Invalid Runtime wake response: {err}"),
+                retry_after_ms: None,
+            })?;
+        if ack.next_wake_at_ms.is_some() {
+            self.schedule_wake_at(ack.next_wake_at_ms);
+        }
+        Ok(ack)
+    }
+
+    /// Transparently forwards any Runtime-owned Protobuf RPC stream (unary or streaming) over the
+    /// daemon <-> runtime mux, waking Runtime on demand and returning structured
+    /// `Trailer(Unavailable, "runtime_unavailable")` if Runtime cannot serve the call.
+    pub async fn forward_rpc_stream(&self, incoming: MuxStream, header: OpenHeader) {
+        let _guard = self.enter_in_flight();
+        let active = match self.ensure_active(RuntimeWakeSource::Request).await {
+            Ok(active) => active,
+            Err(unavail) => {
+                send_trailer_and_close(&incoming, &unavail.into_trailer()).await;
+                return;
+            }
+        };
+
+        let opts = incoming.options();
+        let upstream = match active.session.open_stream(
+            StreamOptions::new(opts.priority)
+                .with_compressible(opts.compressible)
+                .with_metadata(opts.metadata.clone()),
+        ) {
+            Ok(stream) => Arc::new(stream),
+            Err(err) => {
+                let trailer = Trailer::error(
+                    StatusCode::Unavailable,
+                    DOMAIN_CODE_RUNTIME_UNAVAILABLE,
+                    format!(
+                        "Could not open upstream Runtime stream for {}: {err}",
+                        header.method
+                    ),
+                );
+                send_trailer_and_close(&incoming, &trailer).await;
+                return;
+            }
+        };
+
+        let incoming = Arc::new(incoming);
+
+        // Client -> Runtime forwarding task.
+        let c2r_in = Arc::clone(&incoming);
+        let c2r_up = Arc::clone(&upstream);
+        let c2r = tokio::spawn(async move {
+            loop {
+                match c2r_in.recv().await {
+                    Ok(Some(frame)) => {
+                        if c2r_up.send(frame).await.is_err() {
+                            break;
+                        }
+                    }
+                    Ok(None) => {
+                        c2r_up.close();
+                        break;
+                    }
+                    Err(_) => {
+                        c2r_up.reset();
+                        break;
+                    }
+                }
+            }
+        });
+
+        // Runtime -> Client forwarding task.
+        let r2c_in = Arc::clone(&incoming);
+        let r2c_up = Arc::clone(&upstream);
+        let r2c = tokio::spawn(async move {
+            let mut saw_trailer = false;
+            loop {
+                match r2c_up.recv().await {
+                    Ok(Some(frame)) => {
+                        if frame.first() == Some(&FRAME_TRAILER) {
+                            saw_trailer = true;
+                        }
+                        if r2c_in.send(frame).await.is_err() {
+                            r2c_up.reset();
+                            return;
+                        }
+                    }
+                    Ok(None) => {
+                        if !saw_trailer {
+                            send_trailer_and_close(
+                                &r2c_in,
+                                &Trailer::error(
+                                    StatusCode::Unavailable,
+                                    DOMAIN_CODE_RUNTIME_UNAVAILABLE,
+                                    "Runtime process exited before completing the request.",
+                                ),
+                            )
+                            .await;
+                        } else {
+                            r2c_in.close();
+                        }
+                        return;
+                    }
+                    Err(_) => {
+                        if !saw_trailer {
+                            send_trailer_and_close(
+                                &r2c_in,
+                                &Trailer::error(
+                                    StatusCode::Unavailable,
+                                    DOMAIN_CODE_RUNTIME_UNAVAILABLE,
+                                    "Runtime process disconnected mid-request.",
+                                ),
+                            )
+                            .await;
+                        } else {
+                            r2c_in.close();
+                        }
+                        return;
+                    }
+                }
+            }
+        });
+
+        let _ = r2c.await;
+        c2r.abort();
+    }
+
+    /// Gracefully drains and stops the active Runtime process (if any) and cancels timers.
+    pub async fn shutdown(&self) {
+        {
+            let mut st = self.inner.state.lock().expect("runtime state lock");
+            st.shutting_down = true;
+            if let Some(t) = st.idle_task.take() {
+                t.abort();
+            }
+            if let Some(t) = st.wake_task.take() {
+                t.abort();
+            }
+        }
+        let _lock = self.inner.lifecycle_lock.lock().await;
+        let active = {
+            let mut st = self.inner.state.lock().expect("runtime state lock");
+            st.active.take()
+        };
+        if let Some(rt) = active {
+            self.stop_runtime_gracefully(rt, "Host daemon shutting down")
+                .await;
+        }
+    }
+
+    fn enter_in_flight(&self) -> InFlightGuard {
+        self.inner.in_flight.fetch_add(1, Ordering::AcqRel);
+        self.cancel_idle_timer();
+        InFlightGuard {
+            supervisor: self.clone(),
+        }
+    }
+
+    fn cancel_idle_timer(&self) {
+        let mut st = self.inner.state.lock().expect("runtime state lock");
+        if let Some(task) = st.idle_task.take() {
+            task.abort();
+        }
+    }
+
+    fn arm_idle_timer_if_needed(&self) {
+        let mut st = self.inner.state.lock().expect("runtime state lock");
+        if st.shutting_down
+            || st.active.is_none()
+            || self.inner.in_flight.load(Ordering::Acquire) > 0
+        {
+            return;
+        }
+        if st.idle_task.is_some() {
+            return;
+        }
+        let delay = self.inner.config.idle_timeout;
+        let sup = self.clone();
+        st.idle_task = Some(tokio::spawn(async move {
+            tokio::time::sleep(delay).await;
+            sup.try_idle_exit().await;
+        }));
+    }
+
+    async fn try_idle_exit(&self) {
+        {
+            let mut st = self.inner.state.lock().expect("runtime state lock");
+            st.idle_task = None;
+            if st.shutting_down
+                || st.active.is_none()
+                || self.inner.in_flight.load(Ordering::Acquire) > 0
+            {
+                return;
+            }
+        }
+
+        let _lock = self.inner.lifecycle_lock.lock().await;
+        if self.inner.in_flight.load(Ordering::Acquire) > 0 {
+            return;
+        }
+        let target = {
+            let st = self.inner.state.lock().expect("runtime state lock");
+            if st.shutting_down {
+                return;
+            }
+            st.active.clone()
+        };
+        let Some(target) = target else {
+            return;
+        };
+
+        let check_res = target
+            .rpc
+            .unary_bytes(
+                METHOD_RUNTIME_INTERNAL_IDLE_CHECK,
+                Vec::new(),
+                RpcCallOptions {
+                    deadline_ms: RUNTIME_IDLE_CHECK_TIMEOUT.as_millis() as u64,
+                    ..Default::default()
+                },
+            )
+            .await;
+
+        let check = check_res
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<InternalIdleCheckResponse>(&bytes).ok());
+
+        if let Some(ref info) = check {
+            if !info.idle || self.inner.in_flight.load(Ordering::Acquire) > 0 {
+                if info.next_wake_at_ms.is_some() {
+                    self.schedule_wake_at(info.next_wake_at_ms);
+                }
+                self.arm_idle_timer_if_needed();
+                return;
+            }
+            if info.next_wake_at_ms.is_some() {
+                self.schedule_wake_at(info.next_wake_at_ms);
+            }
+        }
+
+        // Remove active handle under lock before draining so any concurrent request waits cleanly
+        // on `lifecycle_lock` and starts a fresh Runtime afterwards.
+        {
+            let mut st = self.inner.state.lock().expect("runtime state lock");
+            if st
+                .active
+                .as_ref()
+                .is_some_and(|cur| cur.generation == target.generation)
+            {
+                st.active = None;
+            }
+        }
+
+        let pid = target.pid;
+        self.stop_runtime_gracefully(target, "idle exit").await;
+        tracing::info!(pid, "Runtime worker idle; stopped (pid {pid}).");
+    }
+
+    async fn stop_runtime_gracefully(&self, runtime: Arc<ActiveRuntime>, reason: &str) {
+        runtime.expected_exit.store(true, Ordering::Release);
+        let _ = runtime
+            .rpc
+            .unary_bytes(
+                METHOD_RUNTIME_INTERNAL_DRAIN,
+                Vec::new(),
+                RpcCallOptions {
+                    deadline_ms: RUNTIME_DRAIN_TIMEOUT.as_millis() as u64,
+                    ..Default::default()
+                },
+            )
+            .await;
+        runtime.session.close(reason);
+
+        if let Some(exit_rx) = runtime.exit_rx.lock().await.take() {
+            let _ = tokio::time::timeout(RUNTIME_DRAIN_TIMEOUT, exit_rx).await;
+        }
+    }
+
+    async fn ensure_active(
+        &self,
+        source: RuntimeWakeSource,
+    ) -> Result<Arc<ActiveRuntime>, RuntimeUnavailable> {
+        {
+            let st = self.inner.state.lock().expect("runtime state lock");
+            if st.shutting_down {
+                return Err(RuntimeUnavailable {
+                    message: "Host daemon is shutting down.".to_owned(),
+                    retry_after_ms: None,
+                });
+            }
+            if let Some(ref rt) = st.active {
+                return Ok(Arc::clone(rt));
+            }
+        }
+
+        let _lock = self.inner.lifecycle_lock.lock().await;
+        {
+            let st = self.inner.state.lock().expect("runtime state lock");
+            if st.shutting_down {
+                return Err(RuntimeUnavailable {
+                    message: "Host daemon is shutting down.".to_owned(),
+                    retry_after_ms: None,
+                });
+            }
+            if let Some(ref rt) = st.active {
+                return Ok(Arc::clone(rt));
+            }
+            let now = now_unix_ms();
+            if let Some(not_before) = st.retry_not_before_ms
+                && now < not_before
+            {
+                let remaining = (not_before - now) as u64;
+                return Err(RuntimeUnavailable {
+                    message: format!(
+                        "Runtime is backing off after {} consecutive failure(s). Retry in {} ms.",
+                        st.consecutive_failures, remaining
+                    ),
+                    retry_after_ms: Some(remaining),
+                });
+            }
+        }
+
+        self.spawn_runtime_locked(source).await
+    }
+
+    #[cfg(unix)]
+    async fn spawn_runtime_locked(
+        &self,
+        source: RuntimeWakeSource,
+    ) -> Result<Arc<ActiveRuntime>, RuntimeUnavailable> {
+        let exe = match &self.inner.config.executable {
+            Some(path) => path.clone(),
+            None => std::env::current_exe().map_err(|err| {
+                self.record_failure(format!("Could not locate sigo executable: {err}"), false)
+            })?,
+        };
+
+        let (parent_std, child_std) = std::os::unix::net::UnixStream::pair().map_err(|err| {
+            self.record_failure(format!("Could not create Runtime socketpair: {err}"), false)
+        })?;
+        parent_std.set_nonblocking(true).map_err(|err| {
+            self.record_failure(format!("Could not configure Runtime socket: {err}"), false)
+        })?;
+
+        let inherited_fd = dup_inheritable_fd(child_std.as_raw_fd()).map_err(|err| {
+            self.record_failure(
+                format!("Could not prepare Runtime channel fd: {err}"),
+                false,
+            )
+        })?;
+        // SAFETY: `inherited_fd` is uniquely owned by this guard and dropped right after spawn.
+        let inherited_guard = unsafe { OwnedFd::from_raw_fd(inherited_fd) };
+        drop(child_std);
+
+        let environment_id = read_environment_snapshot(&self.inner.config.state_dir)
+            .ok()
+            .flatten()
+            .map(|s| s.environment_id)
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| self.inner.config.fallback_environment_id.clone());
+
+        let mut cmd = TokioCommand::new(&exe);
+        cmd.arg("--internal-runtime")
+            .arg("--state-dir")
+            .arg(&self.inner.config.state_dir)
+            .arg("--environment-id")
+            .arg(&environment_id)
+            .arg("--fd")
+            .arg(inherited_fd.to_string())
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::inherit());
+
+        let spawn_res = cmd.spawn();
+        // Close parent's copy of the child socket end immediately so child exit produces EOF.
+        drop(inherited_guard);
+
+        let mut child = spawn_res.map_err(|err| {
+            self.record_failure(
+                format!("Failed to spawn Runtime process '{}': {err}", exe.display()),
+                false,
+            )
+        })?;
+
+        let pid = child.id().unwrap_or(0);
+        let parent_tokio = UnixStream::from_std(parent_std).map_err(|err| {
+            let _ = child.start_kill();
+            self.record_failure(format!("Could not attach Runtime socket: {err}"), false)
+        })?;
+        let session = MuxSession::open_local_unix(
+            parent_tokio,
+            SessionRole::Initiator,
+            SessionOptions::default(),
+        )
+        .map_err(|err| {
+            let _ = child.start_kill();
+            self.record_failure(format!("Could not start Runtime mux: {err}"), false)
+        })?;
+        let rpc = RpcClient::new(session.clone());
+
+        // Verify Runtime finishes booting and opens its SQLite store before admitting traffic.
+        let boot_payload = serde_json::to_vec(&InternalWakeRequest {
+            source,
+            detail: Some("boot".to_owned()),
+        })
+        .unwrap_or_default();
+
+        let boot_res = tokio::time::timeout(
+            RUNTIME_BOOT_TIMEOUT,
+            rpc.unary_bytes(
+                METHOD_RUNTIME_INTERNAL_WAKE,
+                boot_payload,
+                RpcCallOptions {
+                    deadline_ms: RUNTIME_BOOT_TIMEOUT.as_millis() as u64,
+                    ..Default::default()
+                },
+            ),
+        )
+        .await;
+
+        let boot_ok = match boot_res {
+            Ok(Ok(raw)) => serde_json::from_slice::<RuntimeWakeAck>(&raw).is_ok(),
+            _ => false,
+        };
+
+        if !boot_ok {
+            session.close("runtime boot failed");
+            let _ = child.start_kill();
+            let status = tokio::time::timeout(Duration::from_secs(2), child.wait())
+                .await
+                .ok()
+                .and_then(Result::ok);
+            let fatal = status.and_then(|s| s.code()) == Some(2);
+            return Err(self.record_failure(
+                format!(
+                    "Runtime process (pid {pid}) failed to become ready (exit: {:?}).",
+                    status.and_then(|s| s.code())
+                ),
+                fatal,
+            ));
+        }
+
+        let generation = self.inner.next_generation.fetch_add(1, Ordering::AcqRel);
+        let expected_exit = Arc::new(AtomicBool::new(false));
+        let (exit_tx, exit_rx) = oneshot::channel();
+
+        let runtime = Arc::new(ActiveRuntime {
+            generation,
+            pid,
+            session: session.clone(),
+            rpc,
+            expected_exit: Arc::clone(&expected_exit),
+            exit_rx: AsyncMutex::new(Some(exit_rx)),
+        });
+
+        {
+            let mut st = self.inner.state.lock().expect("runtime state lock");
+            st.active = Some(Arc::clone(&runtime));
+            st.consecutive_failures = 0;
+            st.retry_not_before_ms = None;
+        }
+        self.inner.supervision.recover(RUNTIME_MODULE_NAME);
+        tracing::info!(pid, "Runtime process active (pid {pid}).");
+
+        // Dedicated reaper task detects unexpected Runtime exits / SIGKILL immediately.
+        let watcher_sup = self.clone();
+        let watcher_session = session;
+        let watcher_expected = expected_exit;
+        tokio::spawn(async move {
+            let status = child.wait().await.ok();
+            let code = status.and_then(|s| s.code());
+            let was_expected = watcher_expected.load(Ordering::Acquire);
+            let exit_class = classify_runtime_exit(was_expected, code);
+            watcher_session.close("runtime process exited");
+            watcher_sup.handle_runtime_exit(generation, pid, exit_class, code);
+            let _ = exit_tx.send(exit_class);
+        });
+
+        Ok(runtime)
+    }
+
+    #[cfg(not(unix))]
+    async fn spawn_runtime_locked(
+        &self,
+        _source: RuntimeWakeSource,
+    ) -> Result<Arc<ActiveRuntime>, RuntimeUnavailable> {
+        Err(self.record_failure("On-demand Runtime requires Unix socketpairs.", true))
+    }
+
+    fn handle_runtime_exit(
+        &self,
+        generation: u64,
+        pid: u32,
+        exit_class: RuntimeExitClass,
+        exit_code: Option<i32>,
+    ) {
+        let mut st = self.inner.state.lock().expect("runtime state lock");
+        let was_active = st
+            .active
+            .as_ref()
+            .is_some_and(|cur| cur.generation == generation);
+        if was_active {
+            st.active = None;
+            if let Some(t) = st.idle_task.take() {
+                t.abort();
+            }
+        }
+        if st.shutting_down {
+            return;
+        }
+        match exit_class {
+            RuntimeExitClass::CleanIdle => {
+                st.consecutive_failures = 0;
+                st.retry_not_before_ms = None;
+                drop(st);
+                self.inner.supervision.recover(RUNTIME_MODULE_NAME);
+            }
+            RuntimeExitClass::FatalConfig => {
+                st.consecutive_failures = st.consecutive_failures.saturating_add(1);
+                let delay_ms = self.inner.config.retry_max_ms;
+                st.retry_not_before_ms = Some(now_unix_ms().saturating_add(delay_ms as i64));
+                drop(st);
+                self.inner.supervision.degrade(
+                    RUNTIME_MODULE_NAME,
+                    DegradedCapabilityCode::RuntimeUnavailable,
+                    format!(
+                        "Runtime process (pid {pid}) exited with configuration error (code 2)."
+                    ),
+                    "sigo daemon logs",
+                );
+            }
+            RuntimeExitClass::Crash => {
+                st.consecutive_failures = st.consecutive_failures.saturating_add(1);
+                let failures = st.consecutive_failures;
+                let delay_ms = startup_retry_delay_ms_with_bounds(
+                    failures,
+                    self.inner.config.retry_base_ms,
+                    self.inner.config.retry_max_ms,
+                );
+                st.retry_not_before_ms =
+                    (delay_ms > 0).then(|| now_unix_ms().saturating_add(delay_ms as i64));
+                drop(st);
+                self.inner.supervision.degrade(
+                    RUNTIME_MODULE_NAME,
+                    DegradedCapabilityCode::RuntimeUnavailable,
+                    format!(
+                        "Runtime process (pid {pid}) exited unexpectedly (code: {exit_code:?}, consecutive failures: {failures})."
+                    ),
+                    "sigo doctor",
+                );
+                tracing::warn!(
+                    pid,
+                    exit_code = ?exit_code,
+                    consecutive_failures = failures,
+                    retry_delay_ms = delay_ms,
+                    "Runtime process crashed; resident daemon unaffected"
+                );
+            }
+        }
+    }
+
+    fn record_failure(&self, message: String, fatal: bool) -> RuntimeUnavailable {
+        let mut st = self.inner.state.lock().expect("runtime state lock");
+        st.consecutive_failures = st.consecutive_failures.saturating_add(1);
+        let failures = st.consecutive_failures;
+        let delay_ms = if fatal {
+            self.inner.config.retry_max_ms
+        } else {
+            startup_retry_delay_ms_with_bounds(
+                failures,
+                self.inner.config.retry_base_ms,
+                self.inner.config.retry_max_ms,
+            )
+        };
+        if delay_ms > 0 {
+            st.retry_not_before_ms = Some(now_unix_ms().saturating_add(delay_ms as i64));
+        }
+        drop(st);
+
+        self.inner.supervision.degrade(
+            RUNTIME_MODULE_NAME,
+            DegradedCapabilityCode::RuntimeUnavailable,
+            message.clone(),
+            "sigo daemon logs",
+        );
+
+        RuntimeUnavailable {
+            message,
+            retry_after_ms: (delay_ms > 0).then_some(delay_ms),
+        }
+    }
+}
+
+async fn send_trailer_and_close(stream: &MuxStream, trailer: &Trailer) {
+    if stream.is_cancelled() {
+        return;
+    }
+    let _ = stream.send(encode_trailer_frame(trailer)).await;
+    stream.close();
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use sigo_store::ensure_private_dir;
+    use uuid::Uuid;
+
+    use super::*;
+
+    fn temp_state_dir(prefix: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("{prefix}-{}", Uuid::new_v4()));
+        ensure_private_dir(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn exit_classification_matches_adr_0068() {
+        assert_eq!(
+            classify_runtime_exit(true, Some(0)),
+            RuntimeExitClass::CleanIdle
+        );
+        assert_eq!(
+            classify_runtime_exit(false, Some(0)),
+            RuntimeExitClass::Crash
+        );
+        assert_eq!(
+            classify_runtime_exit(false, Some(2)),
+            RuntimeExitClass::FatalConfig
+        );
+        assert_eq!(classify_runtime_exit(false, None), RuntimeExitClass::Crash);
+        assert_eq!(
+            classify_runtime_exit(false, Some(1)),
+            RuntimeExitClass::Crash
+        );
+    }
+
+    #[test]
+    fn empty_state_dir_has_zero_runtime_demand_and_creates_no_files() {
+        let dir = temp_state_dir("sigo-rt-demand");
+        let demand = inspect_runtime_demand(&dir, now_unix_ms());
+        assert!(!demand.wake_now);
+        assert_eq!(demand.next_wake_at_ms, None);
+        assert!(!dir.join(BOTS_SQLITE_FILE).exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn broken_runtime_executable_reports_degraded_and_backs_off() {
+        let dir = temp_state_dir("sigo-rt-unavail");
+        let supervision = SupervisionRegistry::new();
+        let sup = RuntimeSupervisor::new(
+            RuntimeSupervisorConfig {
+                state_dir: dir.clone(),
+                fallback_environment_id: "env-test".to_owned(),
+                executable: Some(dir.join("missing-sigo-runtime-bin")),
+                idle_timeout: Duration::from_secs(60),
+                retry_base_ms: 500,
+                retry_max_ms: 5_000,
+            },
+            supervision.clone(),
+        );
+
+        // Attempt 1 fails immediately (0 ms backoff per ADR-0068) and marks runtime degraded.
+        let err1 = sup
+            .wake(RuntimeWakeSource::Request, None)
+            .await
+            .unwrap_err();
+        assert_eq!(err1.retry_after_ms, None);
+        let degraded = supervision.snapshot();
+        assert_eq!(degraded.len(), 1);
+        assert_eq!(degraded[0].module, "runtime_host");
+        assert_eq!(
+            degraded[0].code,
+            DegradedCapabilityCode::RuntimeUnavailable as i32
+        );
+
+        // Attempt 2 triggers exponential backoff (500 ms).
+        let err2 = sup
+            .wake(RuntimeWakeSource::Request, None)
+            .await
+            .unwrap_err();
+        assert_eq!(err2.retry_after_ms, Some(500));
+
+        // Attempt 3 while within backoff window fails fast with retry_after_ms.
+        let err3 = sup
+            .wake(RuntimeWakeSource::Request, None)
+            .await
+            .unwrap_err();
+        assert!(err3.retry_after_ms.is_some());
+
+        sup.shutdown().await;
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

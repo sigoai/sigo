@@ -9,6 +9,11 @@
       "types": "./src/client.ts",
       "import": "./dist/client.js"
     },
+    "./proto": {
+      "@sigo/source": "./src/client/proto-bots.ts",
+      "types": "./src/client/proto-bots.ts",
+      "import": "./dist/client/proto-bots.js"
+    },
     "./contract": {
       "@sigo/source": "./src/contract.ts",
       "types": "./src/contract.ts",
@@ -38,9 +43,11 @@
   "dependencies": {
     "@sigo/bot-tooling": "workspace:*",
     "@sigo/commands": "workspace:*",
+    "@sigo/daemon-protocol": "workspace:*",
     "@sigo/decision-protocol": "workspace:*",
     "@sigo/environment": "workspace:*",
     "@sigo/relay": "workspace:*",
+    "@sigo/secure-channel": "workspace:*",
     "@sigo/sqlite-store": "workspace:*",
     "@sigo/state": "workspace:*",
     "@sigo/terminals": "workspace:*",

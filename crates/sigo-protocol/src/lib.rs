@@ -1,5 +1,11 @@
 //! Generated Protobuf control-plane types and service method paths for Sigo (ADR-0072).
 
+pub mod bots {
+    pub mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/sigo.bots.v1.rs"));
+    }
+}
+
 pub mod descriptor;
 
 pub mod environment {
@@ -31,6 +37,38 @@ pub mod workspaces {
         include!(concat!(env!("OUT_DIR"), "/sigo.workspaces.v1.rs"));
     }
 }
+
+/// Fully qualified RPC method paths for `sigo.bots.v1.BotsService` (served by `sigo-runtime`).
+pub const METHOD_BOTS_LIST: &str = "/sigo.bots.v1.BotsService/ListBots";
+pub const METHOD_BOTS_CREATE: &str = "/sigo.bots.v1.BotsService/CreateBot";
+pub const METHOD_BOTS_GET: &str = "/sigo.bots.v1.BotsService/GetBot";
+pub const METHOD_BOTS_UPDATE: &str = "/sigo.bots.v1.BotsService/UpdateBot";
+pub const METHOD_BOTS_DELETE: &str = "/sigo.bots.v1.BotsService/DeleteBot";
+pub const METHOD_BOTS_GET_DOCUMENT: &str = "/sigo.bots.v1.BotsService/GetBotDocument";
+pub const METHOD_BOTS_SAVE_DOCUMENT: &str = "/sigo.bots.v1.BotsService/SaveBotDocument";
+
+/// Service method prefixes owned by the on-demand `sigo-runtime` process and transparently
+/// forwarded by `sigo-daemon` over the private daemon <-> runtime mux.
+pub const RUNTIME_SERVICE_PREFIXES: &[&str] = &[
+    "/sigo.bots.v1.",
+    "/sigo.connectors.v1.",
+    "/sigo.model_access.v1.",
+    "/sigo.models.v1.",
+    "/sigo.routines.v1.",
+    "/sigo.skills.v1.",
+];
+
+/// Returns `true` when `method` belongs to a Runtime-owned Protobuf service.
+pub fn is_runtime_method(method: &str) -> bool {
+    RUNTIME_SERVICE_PREFIXES
+        .iter()
+        .any(|prefix| method.starts_with(prefix))
+}
+
+/// Internal daemon <-> runtime control RPC method paths (private socketpair only).
+pub const METHOD_RUNTIME_INTERNAL_IDLE_CHECK: &str = "/sigo.runtime.internal/IdleCheck";
+pub const METHOD_RUNTIME_INTERNAL_WAKE: &str = "/sigo.runtime.internal/Wake";
+pub const METHOD_RUNTIME_INTERNAL_DRAIN: &str = "/sigo.runtime.internal/Drain";
 
 /// Fully qualified RPC method paths for `sigo.environment.v1.EnvironmentService`
 /// and `sigo.environment.v1.EnvironmentStreamService`.
@@ -87,6 +125,10 @@ pub const DOMAIN_CODE_ACCOUNT_MISMATCH: &str = "account_mismatch";
 pub const DOMAIN_CODE_SYNC_PENDING: &str = "sync_pending";
 pub const DOMAIN_CODE_USAGE: &str = "usage";
 pub const DOMAIN_CODE_FAILED: &str = "failed";
+pub const DOMAIN_CODE_RUNTIME_UNAVAILABLE: &str = "runtime_unavailable";
+pub const DOMAIN_CODE_BOT_NOT_FOUND: &str = "bot_not_found";
+pub const DOMAIN_CODE_BOT_CONVERSATION_VERSION_MISMATCH: &str = "bot_conversation_version_mismatch";
+pub const DOMAIN_CODE_INVALID_REQUEST: &str = "invalid_request";
 
 /// Supported Environment protocol versions for this build.
 pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[1];

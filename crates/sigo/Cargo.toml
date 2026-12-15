@@ -22,6 +22,7 @@ sigo-channel = { version = "0.1.0", path = "../sigo-channel" }
 sigo-daemon = { version = "0.1.0", path = "../sigo-daemon" }
 sigo-protocol = { version = "0.1.0", path = "../sigo-protocol" }
 sigo-records = { version = "0.1.0", path = "../sigo-records" }
+sigo-runtime = { version = "0.1.0", path = "../sigo-runtime" }
 sigo-service-client = { version = "0.1.0", path = "../sigo-service-client" }
 sigo-store = { version = "0.1.0", path = "../sigo-store" }
 tokio = { version = "1", features = [

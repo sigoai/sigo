@@ -15,6 +15,7 @@ pub mod relay_link;
 pub mod relay_responder;
 pub mod resume_ring;
 pub mod rpc_server;
+pub mod runtime_supervisor;
 pub mod service;
 pub mod streams;
 pub mod supervisor;
@@ -232,6 +233,13 @@ mod tests {
             workspace_replica: crate::workspace_replica::WorkspaceReplicaManager::new(
                 state.clone(),
                 None,
+            ),
+            runtime: crate::runtime_supervisor::RuntimeSupervisor::new(
+                crate::runtime_supervisor::RuntimeSupervisorConfig::from_env(
+                    state.clone(),
+                    "env-test".to_owned(),
+                ),
+                SupervisionRegistry::new(),
             ),
             restart_tx: None,
             allow_remote_writes: false,

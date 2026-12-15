@@ -22,7 +22,7 @@ use serde::Deserialize;
 use sigo_channel::error::MuxError;
 use sigo_channel::rpc::{
     RpcContext, RpcRequestReader, RpcResponseWriter, RpcServer, StatusCode, Trailer,
-    decode_open_header,
+    decode_open_header, encode_trailer_frame,
 };
 use sigo_channel::session::{MuxSession, MuxStream, SessionOptions, SessionRole};
 use sigo_protocol::environment::v1::{
@@ -55,7 +55,7 @@ use sigo_protocol::{
     METHOD_TERMINAL_RECORDS, METHOD_TERMINAL_SEND_INPUT, METHOD_WORKBENCH_GET_CATALOG,
     METHOD_WORKBENCH_READ_SCREEN, METHOD_WORKSPACES_CATALOG, METHOD_WORKSPACES_FORGET,
     METHOD_WORKSPACES_GET_TASK, METHOD_WORKSPACES_LIST_TASKS, METHOD_WORKSPACES_MUTATE,
-    METHOD_WORKSPACES_SELECT, SUPPORTED_PROTOCOL_VERSIONS, negotiate_hello,
+    METHOD_WORKSPACES_SELECT, SUPPORTED_PROTOCOL_VERSIONS, is_runtime_method, negotiate_hello,
 };
 use tokio::net::UnixListener;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -69,6 +69,7 @@ use crate::handoff::{bind_atomic_generation_socket, set_cloexec};
 use crate::paths::{SocketPermissionError, ensure_private_socket_dir, resolve_socket_endpoint};
 use crate::peer::{PeerCredentials, identify_unix_peer};
 use crate::relay_link::{RelayState, read_environment_snapshot};
+use crate::runtime_supervisor::RuntimeSupervisor;
 use crate::streams::TerminalStreamManager;
 use crate::supervisor::SupervisionRegistry;
 use crate::workbench::{handle_get_catalog, handle_read_screen};
@@ -96,6 +97,7 @@ pub struct DaemonRpcState {
     pub streams: TerminalStreamManager,
     pub agents: AgentProjectionManager,
     pub workspace_replica: WorkspaceReplicaManager,
+    pub runtime: RuntimeSupervisor,
     pub restart_tx: Option<mpsc::UnboundedSender<RestartRequest>>,
     pub allow_remote_writes: bool,
 }
@@ -326,9 +328,11 @@ pub async fn serve_authenticated_mux_session(
                 tokio::spawn(handle_channel_ping_stream(mux_stream));
                 continue;
             }
-            let is_records = decode_open_header(&mux_stream.options().metadata)
-                .is_ok_and(|hdr| hdr.method == METHOD_TERMINAL_RECORDS);
-            if is_records {
+            let decoded_header = decode_open_header(&mux_stream.options().metadata).ok();
+            if decoded_header
+                .as_ref()
+                .is_some_and(|hdr| hdr.method == METHOD_TERMINAL_RECORDS)
+            {
                 if !dispatch_peer.is_local_owner {
                     mux_stream.reset();
                     continue;
@@ -336,6 +340,27 @@ pub async fn serve_authenticated_mux_session(
                 let streams = dispatch_state.streams.clone();
                 tokio::spawn(async move {
                     streams.handle_records_stream(mux_stream).await;
+                });
+            } else if let Some(hdr) = decoded_header
+                && is_runtime_method(&hdr.method)
+            {
+                if !dispatch_peer.is_local_owner {
+                    tokio::spawn(async move {
+                        let trailer = Trailer::error(
+                            StatusCode::PermissionDenied,
+                            DOMAIN_CODE_PERMISSION_DENIED,
+                            "Only the local owner or a trusted device may call Runtime procedures.",
+                        );
+                        if !mux_stream.is_cancelled() {
+                            let _ = mux_stream.send(encode_trailer_frame(&trailer)).await;
+                            mux_stream.close();
+                        }
+                    });
+                    continue;
+                }
+                let runtime = dispatch_state.runtime.clone();
+                tokio::spawn(async move {
+                    runtime.forward_rpc_stream(mux_stream, hdr).await;
                 });
             } else {
                 let srv = Arc::clone(&dispatch_server);
