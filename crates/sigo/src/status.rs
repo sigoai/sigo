@@ -19,7 +19,6 @@ use crate::local_state::{
 };
 use crate::output::{CliError, OutputWriter};
 
-const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 const LOCAL_RPC_TIMEOUT: Duration = Duration::from_millis(1_500);
 const MAX_DISPLAYED_NEEDS_YOU: usize = 5;
 const MAX_DISPLAYED_NAME_CHARS: usize = 64;
@@ -62,6 +61,7 @@ enum LinkState {
 
 struct DaemonCachedStatus {
     holder: HolderRecord,
+    daemon_version: String,
     link_state: String,
     service_origin: Option<String>,
     trusted_devices: usize,
@@ -128,9 +128,10 @@ fn query_daemon_status(state_dir: &std::path::Path) -> Result<DaemonCachedStatus
         let client = LocalDaemonClient::connect(state_dir, LOCAL_RPC_TIMEOUT)
             .await
             .map_err(map_local_client_error)?;
-        let _hello = client
+        let app_version = crate::update::current_app_version();
+        let hello = client
             .hello(
-                APP_VERSION,
+                &app_version,
                 vec![
                     "cli-agent".to_owned(),
                     "diagnostics".to_owned(),
@@ -140,6 +141,13 @@ fn query_daemon_status(state_dir: &std::path::Path) -> Result<DaemonCachedStatus
             )
             .await
             .map_err(map_local_client_error)?;
+        let daemon_version = hello
+            .daemon
+            .as_ref()
+            .map(|d| d.app_version.as_str())
+            .filter(|v| !v.is_empty())
+            .unwrap_or(hello.app_version.as_str())
+            .to_owned();
         let status = client
             .status(LOCAL_RPC_TIMEOUT)
             .await
@@ -175,6 +183,7 @@ fn query_daemon_status(state_dir: &std::path::Path) -> Result<DaemonCachedStatus
         let service_origin = (!status.service_origin.is_empty()).then_some(status.service_origin);
         Ok(DaemonCachedStatus {
             holder,
+            daemon_version,
             link_state: if status.link_state.is_empty() {
                 "not_linked".to_owned()
             } else {
@@ -293,11 +302,23 @@ pub fn run_status(output: &mut OutputWriter<'_>) -> ExitCode {
     // When a Host daemon is running, query its cached status over the local Unix socket using a
     // single-threaded Tokio runtime (ADR-0072). When stopped and unlinked, skip Tokio completely
     // so cold start stays within the 2 ms paired budget.
-    if local_holder.is_some() {
-        let cached = match query_daemon_status(&state_dir) {
+    if let Some(ref holder) = local_holder {
+        let mut cached = match query_daemon_status(&state_dir) {
             Ok(cached) => cached,
             Err(err) => return output.failure(&err),
         };
+        if holder.host == "cli"
+            && let Ok(true) = crate::update::maybe_update_older_local_daemon(
+                &state_dir,
+                &cached.daemon_version,
+                output,
+            )
+        {
+            cached = match query_daemon_status(&state_dir) {
+                Ok(updated) => updated,
+                Err(err) => return output.failure(&err),
+            };
+        }
         let account_line = format_account_line(
             &cached.link_state,
             cached.service_origin.as_deref(),

@@ -49,6 +49,20 @@ impl TargetPlatform {
             ))),
         }
     }
+
+    /// Returns the compile-time target platform for this binary.
+    pub fn current() -> Result<Self, ReleaseError> {
+        if cfg!(target_os = "macos") {
+            Ok(Self::Darwin)
+        } else if cfg!(target_os = "linux") {
+            Ok(Self::Linux)
+        } else {
+            Err(ReleaseError::InvalidManifest(format!(
+                "unsupported platform: {}",
+                std::env::consts::OS
+            )))
+        }
+    }
 }
 
 impl fmt::Display for TargetPlatform {
@@ -80,6 +94,20 @@ impl TargetArch {
             other => Err(ReleaseError::InvalidManifest(format!(
                 "unsupported architecture: {other}"
             ))),
+        }
+    }
+
+    /// Returns the compile-time target CPU architecture for this binary.
+    pub fn current() -> Result<Self, ReleaseError> {
+        if cfg!(target_arch = "aarch64") {
+            Ok(Self::Arm64)
+        } else if cfg!(target_arch = "x86_64") {
+            Ok(Self::X64)
+        } else {
+            Err(ReleaseError::InvalidManifest(format!(
+                "unsupported architecture: {}",
+                std::env::consts::ARCH
+            )))
         }
     }
 }
@@ -164,6 +192,13 @@ pub struct ReleaseArtifact {
 }
 
 impl ReleaseArtifact {
+    /// Returns the canonical release server download path for this validated artifact.
+    pub fn download_path(&self, version: &str) -> Result<String, ReleaseError> {
+        let semver = SemVer::parse(version)?;
+        self.validate()?;
+        Ok(format!("/cli/releases/{semver}/{}", self.filename))
+    }
+
     pub fn validate(&self) -> Result<(), ReleaseError> {
         if self.format != "tar.gz" {
             return Err(ReleaseError::InvalidManifest(format!(
