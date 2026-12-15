@@ -6,8 +6,8 @@ use std::collections::{HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sigo_protocol::workspaces::v1::{
-    ReplicaCacheInfo, TaskCommentEntry, TaskEntry, TaskProjectContextEntry, TaskStatusEntry,
-    WorkspaceEntry,
+    DocumentEntry, DocumentListItemEntry, ReplicaCacheInfo, TaskCommentEntry, TaskEntry,
+    TaskProjectContextEntry, TaskStatusEntry, WorkspaceEntry,
 };
 use sigo_service_client::workspaces::{Workspace, WorkspaceRole};
 
@@ -23,6 +23,7 @@ pub const PROJECT_EVENTS_COLLECTION: &str = "project_events";
 pub const CREATE_TASK_MUTATION: &str = "tasks.create";
 pub const UPDATE_TASK_MUTATION: &str = "tasks.update";
 pub const COMMENT_TASK_MUTATION: &str = "tasks.comment";
+pub const CREATE_DOCUMENT_MUTATION: &str = "documents.create";
 pub const DEFAULT_NEW_TASK_STATUS_ID: &str = "status_planned";
 
 /// 7 days in milliseconds (matches `WORKSPACE_MUTATION_RETENTION_MS`).
@@ -413,6 +414,111 @@ impl StoredProjectProjection {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceDocumentListItem {
+    pub id: String,
+    pub title: String,
+    pub parent_id: Option<String>,
+    #[serde(default)]
+    pub project_id: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceDocument {
+    pub id: String,
+    pub title: String,
+    pub parent_id: Option<String>,
+    #[serde(default)]
+    pub project_id: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub markdown: String,
+}
+
+impl From<WorkspaceDocument> for WorkspaceDocumentListItem {
+    fn from(doc: WorkspaceDocument) -> Self {
+        Self {
+            id: doc.id,
+            title: doc.title,
+            parent_id: doc.parent_id,
+            project_id: doc.project_id,
+            created_at: doc.created_at,
+            updated_at: doc.updated_at,
+        }
+    }
+}
+
+pub fn create_workspace_document(
+    id: String,
+    title: String,
+    parent_id: Option<String>,
+    project_id: Option<String>,
+    now: i64,
+) -> WorkspaceDocument {
+    WorkspaceDocument {
+        id,
+        title,
+        parent_id,
+        project_id,
+        created_at: now,
+        updated_at: now,
+        markdown: String::new(),
+    }
+}
+
+/// Builds the optimistic Document map from pending and recently-confirmed `documents.create`
+/// outbox entries (matching `queuedDocuments` in `workspace-replica-documents.ts`).
+pub fn queued_documents(
+    entries: &[OutboxEntry],
+    role: WorkspaceRole,
+) -> HashMap<String, WorkspaceDocument> {
+    let mut documents = HashMap::new();
+    if role == WorkspaceRole::Guest {
+        return documents;
+    }
+    for entry in entries {
+        if entry.mutation.mutation_type != CREATE_DOCUMENT_MUTATION {
+            continue;
+        }
+        let Some(obj) = entry.mutation.payload.as_object() else {
+            continue;
+        };
+        let Some(id) = obj.get("id").and_then(Value::as_str) else {
+            continue;
+        };
+        if let Some(ref result) = entry.result
+            && let Some(doc_val) = result.get("document")
+            && let Ok(confirmed) = serde_json::from_value::<WorkspaceDocument>(doc_val.clone())
+        {
+            documents.insert(id.to_owned(), confirmed);
+            continue;
+        }
+        let title = obj
+            .get("title")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_owned();
+        let parent_id = obj
+            .get("parentId")
+            .and_then(Value::as_str)
+            .map(ToOwned::to_owned);
+        let project_id = obj
+            .get("projectId")
+            .and_then(Value::as_str)
+            .map(ToOwned::to_owned);
+        documents.insert(
+            id.to_owned(),
+            create_workspace_document(id.to_owned(), title, parent_id, project_id, entry.queued_at),
+        );
+    }
+    documents
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct TaskFilters {
     pub status: Option<String>,
@@ -530,7 +636,22 @@ pub fn parse_replica_entity(
                 data_json,
             }))
         }
-        DOCUMENTS_COLLECTION | PROJECTS_COLLECTION | PROJECT_EVENTS_COLLECTION => {
+        DOCUMENTS_COLLECTION => {
+            let doc: WorkspaceDocument = serde_json::from_value(value)
+                .map_err(|err| format!("invalid document row: {err}"))?;
+            if uuid::Uuid::parse_str(&doc.id).is_err() {
+                return Err("invalid document id".to_owned());
+            }
+            let data_json =
+                serde_json::to_string(&doc).map_err(|err| format!("serialize document: {err}"))?;
+            Ok(Some(ReplicaEntity {
+                collection: collection.to_owned(),
+                id: doc.id,
+                number: None,
+                data_json,
+            }))
+        }
+        PROJECTS_COLLECTION | PROJECT_EVENTS_COLLECTION => {
             let id = value
                 .get("id")
                 .and_then(Value::as_str)
@@ -584,7 +705,45 @@ pub fn validate_replica_mutation(mutation: &ReplicaMutation) -> Result<(), Strin
             }
             Ok(())
         }
+        CREATE_DOCUMENT_MUTATION => {
+            validate_uuid_field(obj, "id", true)?;
+            let title = obj
+                .get("title")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .ok_or_else(|| "title is required".to_owned())?;
+            if title.is_empty() || title.chars().count() > 256 {
+                return Err("title must be 1..=256 characters".to_owned());
+            }
+            validate_uuid_field(obj, "parentId", false)?;
+            validate_uuid_field(obj, "projectId", false)?;
+            Ok(())
+        }
         other => Err(format!("unsupported mutation type: {other}")),
+    }
+}
+
+fn validate_uuid_field(
+    obj: &serde_json::Map<String, Value>,
+    key: &str,
+    required: bool,
+) -> Result<(), String> {
+    match obj.get(key) {
+        None => {
+            if required {
+                Err(format!("missing {key}"))
+            } else {
+                Ok(())
+            }
+        }
+        Some(Value::String(s)) => {
+            if uuid::Uuid::parse_str(s).is_err() {
+                Err(format!("invalid {key}"))
+            } else {
+                Ok(())
+            }
+        }
+        Some(_) => Err(format!("{key} must be a UUID string")),
     }
 }
 
@@ -1203,5 +1362,55 @@ pub fn cache_from_proto(entry: ReplicaCacheInfo) -> CacheInfo {
     CacheInfo {
         synced_at: entry.synced_at_ms,
         age_ms: entry.age_ms,
+    }
+}
+
+pub fn document_list_item_to_proto(item: &WorkspaceDocumentListItem) -> DocumentListItemEntry {
+    DocumentListItemEntry {
+        id: item.id.clone(),
+        title: item.title.clone(),
+        has_parent_id: item.parent_id.is_some(),
+        parent_id: item.parent_id.clone().unwrap_or_default(),
+        has_project_id: item.project_id.is_some(),
+        project_id: item.project_id.clone().unwrap_or_default(),
+        created_at: item.created_at,
+        updated_at: item.updated_at,
+    }
+}
+
+pub fn document_list_item_from_proto(entry: DocumentListItemEntry) -> WorkspaceDocumentListItem {
+    WorkspaceDocumentListItem {
+        id: entry.id,
+        title: entry.title,
+        parent_id: entry.has_parent_id.then_some(entry.parent_id),
+        project_id: entry.has_project_id.then_some(entry.project_id),
+        created_at: entry.created_at,
+        updated_at: entry.updated_at,
+    }
+}
+
+pub fn document_to_proto(doc: &WorkspaceDocument) -> DocumentEntry {
+    DocumentEntry {
+        id: doc.id.clone(),
+        title: doc.title.clone(),
+        has_parent_id: doc.parent_id.is_some(),
+        parent_id: doc.parent_id.clone().unwrap_or_default(),
+        has_project_id: doc.project_id.is_some(),
+        project_id: doc.project_id.clone().unwrap_or_default(),
+        created_at: doc.created_at,
+        updated_at: doc.updated_at,
+        markdown: doc.markdown.clone(),
+    }
+}
+
+pub fn document_from_proto(entry: DocumentEntry) -> WorkspaceDocument {
+    WorkspaceDocument {
+        id: entry.id,
+        title: entry.title,
+        parent_id: entry.has_parent_id.then_some(entry.parent_id),
+        project_id: entry.has_project_id.then_some(entry.project_id),
+        created_at: entry.created_at,
+        updated_at: entry.updated_at,
+        markdown: entry.markdown,
     }
 }

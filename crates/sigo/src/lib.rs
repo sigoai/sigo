@@ -11,6 +11,7 @@ pub mod computer;
 pub mod credential_store;
 pub mod daemon;
 pub mod doctor;
+pub mod document;
 pub mod inbox;
 pub mod local_state;
 pub mod output;
