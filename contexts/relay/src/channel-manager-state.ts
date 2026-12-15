@@ -87,6 +87,13 @@ export interface ChannelManagerOptions {
     cursor: TopicCursor | undefined,
     signal: AbortSignal,
   ): AsyncIterable<TopicPublication<unknown>> | undefined;
+  /** Optional Protobuf handler for server-initiated early topic streams (even stream ID, ADR-0066). */
+  acceptProtoEarlyTopic?(
+    stream: Stream,
+    topic: ChannelTopic<unknown>,
+    cursor: TopicCursor | undefined,
+    signal: AbortSignal,
+  ): AsyncIterable<TopicPublication<unknown>> | undefined;
   /** Optional Protobuf/raw mux stream opener running on the active mux `Session` (e.g. rev-7 terminal records). */
   openProtoStream?(
     session: Session,

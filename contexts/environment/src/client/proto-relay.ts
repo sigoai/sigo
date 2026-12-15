@@ -279,40 +279,9 @@ function applyEnvironmentEvent(
   return current;
 }
 
-const INBOX_STREAM_PATH = "/api/channel/topics/inbox";
-
-function projectFallbackInbox(snapshot: EnvironmentSnapshotEvent): {
-  entries: [];
-  fallback: {
-    reference: { environmentId: string; coreId: string; address: string };
-    title: string;
-  }[];
-} {
-  const { environmentId, cores } = snapshot.directory;
-  const fallback: {
-    reference: { environmentId: string; coreId: string; address: string };
-    title: string;
-  }[] = [];
-  for (const core of cores) {
-    for (const terminal of core.terminals) {
-      if (terminal.scratch) continue;
-      fallback.push({
-        reference: {
-          environmentId,
-          coreId: core.coreId,
-          address: terminal.address,
-        },
-        title: terminal.name || terminal.title || terminal.address,
-      });
-    }
-  }
-  return { entries: [], fallback };
-}
-
 async function* streamProtoEnvironmentTopic(
   session: Session,
   signal: AbortSignal,
-  project: (snapshot: EnvironmentSnapshotEvent) => unknown = (value) => value,
 ): AsyncGenerator<TopicPublication<unknown>, void, undefined> {
   let generation = "";
   let seq = 0;
@@ -328,7 +297,7 @@ async function* streamProtoEnvironmentTopic(
         }
         seq = Math.max(seq + 1, current.revision, 1);
         const cursor: TopicCursor = { generation, seq };
-        const value = project(current);
+        const value = current;
         yield { kind: "snapshot", cursor, apply: () => value };
         if (initial) {
           yield { kind: "caught-up", cursor };
@@ -339,7 +308,7 @@ async function* streamProtoEnvironmentTopic(
       current = applyEnvironmentEvent(current, event);
       seq = Math.max(seq + 1, current.revision, 1);
       const cursor: TopicCursor = { generation, seq };
-      const value = project(current);
+      const value = current;
       yield { kind: "snapshot", cursor, apply: () => value };
     }
   } catch (error) {
@@ -352,7 +321,6 @@ async function* streamProtoEnvironmentTopic(
 
 /**
  * Create a `ChannelManagerOptions["openProtoTopic"]` adapter serving `/api/environment/stream`
- * (and fallback `/api/inbox/stream` terminal list until SIGO-846 adds `InboxService/StreamInbox`)
  * over Protobuf `EnvironmentStreamService/StreamEnvironment` on the live mux `Session`.
  */
 export function createProtoChannelTopicHandler(): NonNullable<
@@ -361,9 +329,6 @@ export function createProtoChannelTopicHandler(): NonNullable<
   return (session, topic, _cursor, signal) => {
     if (topic.path === ENVIRONMENT_STREAM_PATH) {
       return streamProtoEnvironmentTopic(session, signal);
-    }
-    if (topic.path === INBOX_STREAM_PATH) {
-      return streamProtoEnvironmentTopic(session, signal, projectFallbackInbox);
     }
     return undefined;
   };

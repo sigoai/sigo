@@ -11,6 +11,10 @@ import type { TestService } from "../../apps/server/test/service.ts";
 import { beginChannelGrant } from "../../contexts/access/src/channel-client.ts";
 import { AccountApi } from "../../contexts/accounts/src/client.ts";
 import { createdPersonalAccessTokenSchema } from "../../contexts/accounts/src/contract.ts";
+import {
+  beginProtoChannelGrant,
+  createProtoChannelTopicHandler,
+} from "../../contexts/environment/src/client/proto-relay.ts";
 import { ENVIRONMENT_STREAM_PATH } from "../../contexts/environment/src/contract.ts";
 import {
   createCertifiedChannelConnector,
@@ -25,6 +29,13 @@ import {
   type TopicCursor,
 } from "../../contexts/relay/src/contract.ts";
 import {
+  acceptProtoEarlyInboxTopic,
+  openProtoInboxDisplayChannelRead,
+  streamProtoInboxTopic,
+} from "../../contexts/terminals/src/client/proto-inbox.ts";
+import {
+  INBOX_DISPLAY_SUBSCRIPTION_PATH,
+  INBOX_SUBSCRIPTION_PATH,
   TERMINAL_PREVIEWS_PATH,
   TERMINAL_RECORDS_PATH,
 } from "../../contexts/terminals/src/contract.ts";
@@ -105,6 +116,8 @@ export async function fixtureSecureChannel(
   const [directory, token] = await Promise.all([api.readEnvironments(), api.readAccountToken()]);
   const environment = directory.environments.find(({ id }) => id === environmentId);
   if (!environment?.channelKeyCertificate) throw new Error("Missing Environment certificate.");
+  const useProto = isProtoTestBackend();
+  const grantStarter = useProto ? beginProtoChannelGrant : beginChannelGrant;
   const connect = createCertifiedChannelConnector({
     environmentId,
     identityPin: environment.publicKey,
@@ -130,32 +143,29 @@ export async function fixtureSecureChannel(
           } as unknown as string[]),
       ).carrier,
     ...(enroll && {
-      enrollment: async (signal) => {
-        const grantOptions = {
-          key: device.key,
-          pin: environment.publicKey,
-          sha256: async (bytes: Uint8Array) =>
-            new Uint8Array(createHash("sha256").update(bytes).digest()),
-          issueGrant: (key: TestDevice["key"], active?: AbortSignal) =>
-            api.requestBootstrapGrant(environmentId, key, active),
-          label: { name: "Test device", kind: "browser" as const },
-        };
-        if (isProtoTestBackend()) {
-          const { beginProtoChannelGrant } =
-            await import("../../contexts/environment/src/client/proto-relay.ts");
-          return beginProtoChannelGrant(grantOptions, signal);
-        }
-        return beginChannelGrant(grantOptions, signal);
-      },
+      enrollment: (signal) =>
+        grantStarter(
+          {
+            key: device.key,
+            pin: environment.publicKey,
+            sha256: async (bytes) => new Uint8Array(createHash("sha256").update(bytes).digest()),
+            issueGrant: (key, active) => api.requestBootstrapGrant(environmentId, key, active),
+            label: { name: "Test device", kind: "browser" },
+          },
+          signal,
+        ),
     }),
   });
   const protoOptions: Pick<
     ChannelManagerOptions,
-    "openProtoRequest" | "openProtoTopic" | "openProtoStream"
-  > = isProtoTestBackend()
+    "openProtoRequest" | "openProtoTopic" | "acceptProtoEarlyTopic" | "openProtoStream"
+  > = useProto
     ? {
         openProtoRequest(session, path, body, options) {
           if (path === CHANNEL_PING_PATH) return undefined;
+          if (path === INBOX_DISPLAY_SUBSCRIPTION_PATH) {
+            return openProtoInboxDisplayChannelRead(session, body, options.signal);
+          }
           return (async (): Promise<ChannelRead> => {
             const { response } = await protoEnvironmentFetch(
               path,
@@ -189,13 +199,11 @@ export async function fixtureSecureChannel(
           })();
         },
         openProtoTopic(session, topic, cursor: TopicCursor | undefined, signal) {
+          if (topic.path === INBOX_SUBSCRIPTION_PATH) {
+            return streamProtoInboxTopic(session, cursor, signal);
+          }
           if (topic.path === ENVIRONMENT_STREAM_PATH) {
-            return (async function* () {
-              const { createProtoChannelTopicHandler } =
-                await import("../../contexts/environment/src/client/proto-relay.ts");
-              const stream = createProtoChannelTopicHandler()(session, topic, cursor, signal);
-              if (stream) yield* stream;
-            })();
+            return createProtoChannelTopicHandler()(session, topic, cursor, signal);
           }
           if (topic.path === "/api/layout/watch") {
             return (async function* () {
@@ -285,6 +293,10 @@ export async function fixtureSecureChannel(
           }
           return undefined;
         },
+        acceptProtoEarlyTopic(stream, topic, cursor, signal) {
+          if (topic.path !== INBOX_SUBSCRIPTION_PATH) return undefined;
+          return acceptProtoEarlyInboxTopic(stream, cursor, signal);
+        },
         openProtoStream(session, path, options, signal) {
           if (path !== TERMINAL_RECORDS_PATH) return undefined;
           return Promise.resolve().then(() => {
@@ -313,10 +325,7 @@ export async function fixtureSecureChannel(
       }
     : {};
   return createChannelManager({
-    connect: async (_id, early, signal) => {
-      const connected = await connect(early, signal);
-      return isProtoTestBackend() ? { ...connected, earlyAccepted: false } : connected;
-    },
+    connect: (_id, early, signal) => connect(early, signal),
     ...protoOptions,
   });
 }

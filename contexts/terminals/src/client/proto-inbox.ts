@@ -18,6 +18,7 @@ import {
   type InboxEvent,
   type TerminalInbox,
 } from "../inbox.ts";
+import { inboxPreviewRequestSchema, inboxReplyRequestSchema } from "../quick-reply.ts";
 import {
   decodeProtoInboxEvent,
   decodeProtoInboxSnapshot,
@@ -26,9 +27,12 @@ import {
   mapInboxRpcError,
   ProtoInboxCoreUnavailableError,
   ProtoInboxInvalidRequestError,
+  ProtoInboxOutcomeUnknownError,
+  ProtoInboxSessionEndedError,
   ProtoInboxUnauthorizedError,
   type ExtendedInboxMarkAction,
 } from "./proto-inbox-codec.ts";
+import { previewProtoInbox, replyProtoInbox } from "./proto-inbox-quick-reply.ts";
 
 export {
   decodeProtoInboxEntry,
@@ -37,11 +41,28 @@ export {
   encodeProtoInboxEntryIdentity,
   encodeProtoInboxMarkAction,
   INBOX_CORE_UNAVAILABLE_DOMAIN_CODE,
+  INBOX_SESSION_ENDED_DOMAIN_CODE,
   ProtoInboxCoreUnavailableError,
   ProtoInboxInvalidRequestError,
+  ProtoInboxOutcomeUnknownError,
+  ProtoInboxSessionEndedError,
   ProtoInboxUnauthorizedError,
   type ExtendedInboxMarkAction,
 } from "./proto-inbox-codec.ts";
+export {
+  decodeProtoInboxPreview,
+  decodeProtoInboxReplyResult,
+  previewProtoInbox,
+  replyProtoInbox,
+} from "./proto-inbox-quick-reply.ts";
+export {
+  acceptProtoEarlyInboxTopic,
+  decodeProtoDisplaySnapshot,
+  openProtoInboxDisplayChannelRead,
+  streamProtoInboxDisplayEvents,
+  streamProtoInboxTopic,
+  type ProtoInboxDisplayEvent,
+} from "./proto-inbox-topics.ts";
 
 /** Fetch the current decorated Inbox snapshot via `InboxService/GetInbox`. */
 export async function getProtoInbox(
@@ -233,8 +254,9 @@ export interface ProtoInboxHttpReply {
 }
 
 /**
- * Dispatch unary Inbox channel routes (`/api/inbox` and `/api/inbox/mark`) onto `InboxService`
- * over a live mux `Session` (used by Mobile and Web `proto` builds; ADR-0072).
+ * Dispatch unary Inbox channel routes (`/api/inbox`, `/api/inbox/mark`, `/api/inbox/preview`,
+ * `/api/inbox/reply`) onto `InboxService` over a live mux `Session` (used by Mobile and Web
+ * `proto` builds; ADR-0007, ADR-0072).
  */
 export async function callProtoInboxChannelRoute(
   session: Session,
@@ -242,10 +264,34 @@ export async function callProtoInboxChannelRoute(
   body: unknown,
   signal?: AbortSignal,
 ): Promise<ProtoInboxHttpReply | undefined> {
-  if (path !== "/api/inbox" && path !== "/api/inbox/mark") return undefined;
+  if (
+    path !== "/api/inbox" &&
+    path !== "/api/inbox/mark" &&
+    path !== "/api/inbox/preview" &&
+    path !== "/api/inbox/reply"
+  ) {
+    return undefined;
+  }
   try {
     if (path === "/api/inbox") {
       return { status: 200, body: await getProtoInbox(session, signal) };
+    }
+    if (path === "/api/inbox/preview") {
+      const parsed = inboxPreviewRequestSchema.safeParse(body);
+      if (!parsed.success) {
+        return { status: 400, body: { error: "invalid_request" } };
+      }
+      return { status: 200, body: await previewProtoInbox(session, parsed.data.request, signal) };
+    }
+    if (path === "/api/inbox/reply") {
+      const parsed = inboxReplyRequestSchema.safeParse(body);
+      if (!parsed.success) {
+        return { status: 400, body: { error: "invalid_request" } };
+      }
+      return {
+        status: 200,
+        body: await replyProtoInbox(session, parsed.data.request, parsed.data.input, signal),
+      };
     }
     const parsed =
       typeof body === "object" && body !== null && "mark" in body
@@ -257,6 +303,12 @@ export async function callProtoInboxChannelRoute(
     const result = await markProtoInbox(session, parsed.data.entry, parsed.data.action, signal);
     return { status: 200, body: result };
   } catch (error) {
+    if (error instanceof ProtoInboxOutcomeUnknownError) {
+      return { status: 504, body: { error: "outcome_unknown", outcomeUnknown: true } };
+    }
+    if (error instanceof ProtoInboxSessionEndedError) {
+      return { status: 410, body: { error: "session_ended" } };
+    }
     if (error instanceof ProtoInboxCoreUnavailableError) {
       return { status: 503, body: { error: "core_unavailable" } };
     }

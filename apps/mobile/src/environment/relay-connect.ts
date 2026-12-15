@@ -202,7 +202,7 @@ export function createMobileConnector(
       target.trusted = true;
       target.enroll = false;
       delete target.pending;
-      return daemonProtocol === "proto" ? { ...connected, earlyAccepted: false } : connected;
+      return connected;
     }
     const pending = attemptApproval;
     const approval = connected.approval.then(

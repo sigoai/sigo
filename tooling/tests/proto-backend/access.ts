@@ -5,6 +5,7 @@ import {
   mapProtoAccessError,
 } from "../../../contexts/environment/src/client/proto-access.ts";
 import { ENVIRONMENT_STREAM_PATH } from "../../../contexts/environment/src/contract.ts";
+import { INBOX_DISPLAY_SUBSCRIPTION_PATH } from "../../../contexts/terminals/src/contract.ts";
 import {
   CoreManagementService,
   createDaemonRpcClient,
@@ -17,9 +18,9 @@ import {
 import type { Session } from "../../../packages/secure-channel/src/index.ts";
 import { createDevice, openTestChannel, type EnvironmentTarget } from "../environment-client.ts";
 import {
-  getProtoInboxAsResponse,
-  markProtoInboxAsResponse,
+  callProtoInboxUnaryAsResponse,
   streamProtoInboxAsNdjsonResponse,
+  streamProtoInboxDisplayAsNdjsonResponse,
 } from "./inbox.ts";
 import { callProtoLayoutHttpRoute, streamProtoLayoutWatchAsNdjsonResponse } from "./layout.ts";
 import { connectProtoLocalDaemon } from "./local-client.ts";
@@ -235,20 +236,26 @@ export async function protoEnvironmentFetch(
     );
     return { response, session };
   }
-  if (path === "/api/inbox" || path === "/api/inbox/mark" || path === "/api/inbox/stream") {
-    if (path === "/api/inbox/stream") {
-      const response = await streamProtoInboxAsNdjsonResponse(
-        session,
-        () => {},
-        parsedBody,
-        signal,
-      );
-      return { response, session };
-    }
-    const response =
-      path === "/api/inbox"
-        ? await getProtoInboxAsResponse(session, signal)
-        : await markProtoInboxAsResponse(session, parsedBody, signal);
+  if (
+    path === "/api/inbox" ||
+    path === "/api/inbox/mark" ||
+    path === "/api/inbox/preview" ||
+    path === "/api/inbox/reply"
+  ) {
+    const response = await callProtoInboxUnaryAsResponse(session, path, parsedBody, signal);
+    return { response, session };
+  }
+  if (path === "/api/inbox/stream") {
+    const response = await streamProtoInboxAsNdjsonResponse(session, () => {}, parsedBody, signal);
+    return { response, session };
+  }
+  if (path === INBOX_DISPLAY_SUBSCRIPTION_PATH) {
+    const response = await streamProtoInboxDisplayAsNdjsonResponse(
+      session,
+      () => {},
+      parsedBody,
+      signal,
+    );
     return { response, session };
   }
   if (isProtoTerminalDirectoryPath(path)) {

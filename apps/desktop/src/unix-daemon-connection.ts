@@ -244,6 +244,12 @@ export class DesktopUnixDaemonConnection {
     return active.session.openStream(options);
   }
 
+  /** Return the active shared Unix mux `Session` (establishing or reconnecting if needed). */
+  async session(signal: AbortSignal): Promise<Session> {
+    const active = await this.#ensureSession(signal);
+    return active.session;
+  }
+
   async #callWithRetry<T>(
     operation: (rpc: DaemonRpcClient, signal: AbortSignal) => Promise<T>,
     signal: AbortSignal,
