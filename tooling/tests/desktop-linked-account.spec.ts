@@ -69,10 +69,10 @@ test("computer linked via sigo computer link shows signed-out notice on desktop 
   const window = await app.firstWindow({ timeout: 10_000 });
   await window.goto(new URL("/?settings=account", window.url()).href);
   const account = window.getByRole("region", { name: "Account" });
+  const linkedNotice =
+    "Already linked to Ada Lovelace with sigo computer link. Sign in to manage it here.";
   await expect(window.getByRole("heading", { name: "Not Signed In" })).toBeVisible();
-  await expect(account).toContainText(
-    "This computer is already linked to Ada Lovelace through sigo computer link. Sign in to manage it here.",
-  );
+  await expect(account).toContainText(linkedNotice);
   await expect(account.getByRole("button", { name: "Sign in" })).toBeVisible();
   await expect(account.getByRole("button", { name: /GitHub/i })).toHaveCount(0);
   await expect(
@@ -92,11 +92,12 @@ test("computer linked via sigo computer link shows signed-out notice on desktop 
   // Signing in on desktop reuses the existing link without duplicating quota usage.
   await signInDesktop(app, window, service, github);
   await expect(account).toContainText("Ada Lovelace");
-  await expect(account).not.toContainText("through sigo computer link");
+  await expect(account).not.toContainText(linkedNotice);
   await expect(account.getByRole("alert")).toHaveCount(0);
-  const mine = window.getByRole("list").filter({ hasText: "This computer" });
+  const myComputers = window.getByRole("region", { name: "My computers" });
+  const mine = myComputers.getByRole("list").filter({ hasText: "This computer" });
   await expect(mine.getByRole("listitem")).toHaveCount(1);
-  await expect(window.getByText("1 / 3 computers")).toBeVisible();
+  await expect(myComputers.getByText(/^1 of 3\b/)).toBeVisible();
   expect(await environmentLinks(site)).toEqual(linked);
   await page.reload();
   await expect(computers.getByRole("listitem")).toHaveCount(1);
