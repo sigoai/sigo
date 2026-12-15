@@ -30,8 +30,10 @@ Sigo's sidebar and main area previously polled `herdr-app` every 3 seconds. Beca
 
 ## Addendum: Predicted Layout Edits
 
-Pane drag-and-drop must feel instant even over Relay, where a write round trip can take 100-300 ms. Clients may therefore apply an intent locally before the server answers, using the same pure reducer the server uses (published from `contexts/layout` `/contract`), and write the predicted snapshot into their query cache.
+Pane drag-and-drop and renaming must feel instant even over Relay, where a write round trip can take 100-300 ms. Clients may therefore apply an intent locally before the server answers, using the same pure reducer the server uses (published from `contexts/layout` `/contract`), and show a temporary Workbench view alongside the authoritative query cache.
 
-- **The server stays the only authority**: the predicted snapshot is always replaced by the snapshot the server returns or the next watch event. A rejected or `obsolete` intent rolls the prediction back with an animation and a short notice.
+- **The server stays the only authority**: the predicted snapshot is always replaced by the snapshot the server returns or the next watch event. A rejected or `obsolete` intent rolls the prediction back with a short notice. Pane moves also animate the rollback.
 - **Not a client-side merge**: clients never combine their state with incoming documents. A prediction is a guess at the server's result for one intent and is discarded as soon as an authoritative snapshot arrives, so the rejection of client-side merge above still holds.
-- **Scope**: predictions apply only to intents whose reducer is shared through `/contract` (initially `move-pane`). Intents that need server-side effects, such as creating or ending terminals, keep waiting for the server.
+- **Scope**: predictions apply only to intents whose reducer is shared through `/contract` (`move-pane` and `rename-pane`). Intents that need server-side effects, such as creating or ending terminals, keep waiting for the server.
+
+Pane renames from one Workbench to the same core reach the server in submission order. Each new submission predicts from the current authoritative document. A newer authoritative version replaces the prediction, including while another rename is queued.

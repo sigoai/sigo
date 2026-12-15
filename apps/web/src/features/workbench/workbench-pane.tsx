@@ -239,6 +239,7 @@ export const WorkbenchPane = memo(function WorkbenchPane({
           pingKey={address ? inboxTerminalKey(reference) : undefined}
           title={title}
           titleEditor={rename.editor}
+          onTitleDoubleClick={rename.canStart ? rename.start : undefined}
           agent={agent}
           meta={offline ? (targetLoss?.name ?? "") : (chrome?.otherInput ?? baseMeta)}
           metaText={offline ? (targetLoss?.name ?? "") : (chrome?.otherInputText ?? baseMeta)}

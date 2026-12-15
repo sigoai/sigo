@@ -170,6 +170,8 @@ interface PaneCardProps extends Omit<React.ComponentProps<"section">, "title"> {
   dragging?: boolean | undefined;
   /** Pointer-down handler on the title bar header for drag-to-rearrange. */
   onHeaderPointerDown?: React.PointerEventHandler<HTMLElement> | undefined;
+  /** Double-click on the title text opens the terminal pane name editor. */
+  onTitleDoubleClick?: (() => void) | undefined;
 }
 
 /**
@@ -207,6 +209,7 @@ function PaneCard({
   draggable = false,
   dragging = false,
   onHeaderPointerDown,
+  onTitleDoubleClick,
   className,
   children,
   ...props
@@ -309,6 +312,14 @@ function PaneCard({
               type="button"
               data-slot="pane-title-trigger"
               aria-pressed={focused}
+              onDoubleClick={(event) => {
+                if (
+                  event.target instanceof Element &&
+                  event.target.matches('[data-slot="pane-title"]')
+                ) {
+                  onTitleDoubleClick?.();
+                }
+              }}
               className="flex min-w-0 cursor-default items-baseline gap-2 border-0 bg-transparent p-0 text-left focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
             >
               <span

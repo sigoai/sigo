@@ -39,6 +39,31 @@ describe("PaneCard", () => {
     ).toBeTruthy();
   });
 
+  test("only the title text handles a double click to rename", () => {
+    const rename = vi.fn();
+    const { container } = render(
+      <PaneCard
+        status="attention"
+        focused
+        title="Codex review"
+        meta="Review worktree"
+        menu={<button type="button">Pane menu</button>}
+        onTitleDoubleClick={rename}
+      >
+        Terminal
+      </PaneCard>,
+    );
+    fireEvent.doubleClick(screen.getByText("Review worktree"));
+    fireEvent.doubleClick(screen.getByRole("button", { name: "Pane menu" }));
+    const status = container.querySelector('[data-slot="status-dot"]');
+    expect(status).not.toBeNull();
+    if (status) fireEvent.doubleClick(status);
+    expect(rename).not.toHaveBeenCalled();
+
+    fireEvent.doubleClick(screen.getByText("Codex review"));
+    expect(rename).toHaveBeenCalledTimes(1);
+  });
+
   test("plain terminal without an agent shows the shell mark", () => {
     render(
       <PaneCard status="idle" focused={false} title="zsh">

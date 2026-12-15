@@ -138,3 +138,5 @@ Recorded under `PaneCard` in the manifest:
 ### Pane name editing
 
 The `titleEditor` slot renders the inline name well in the existing title position. Workbench canvas chrome reserves the slot's measured width and leaves its title ink to the input. The subtitle gives way within the available header width. The header and terminal body keep their existing geometry. Gallery fixture `pane-card-rename` covers both themes.
+
+Double-clicking the terminal pane title text opens the same editor as **Rename pane**. The subtitle, status, menu, and empty title bar space keep their own behavior. A header press that moves at least 4 px on a draggable pane rearranges the layout. Double-clicking the title also works when a pane is zoomed or alone in its Tab, as long as its layout is editable.

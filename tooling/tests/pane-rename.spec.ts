@@ -94,12 +94,21 @@ test("renames a terminal pane without changing PTY size, input, or the automatic
     await expect(paneTitle(viewer)).toHaveText("live-pane-title");
     await page.setViewportSize({ width: 1440, height: 900 });
     const api = await installApiProbe(page, {
-      rejectResponse: {
-        path: "/api/layout/edit",
-        match: "Unsupported",
-        status: 400,
-        value: { error: "unsupported_intent" },
-      },
+      rejectResponses: [
+        {
+          path: "/api/layout/edit",
+          match: "Unsupported",
+          status: 400,
+          value: { error: "unsupported_intent" },
+        },
+        {
+          path: "/api/layout/edit",
+          match: "Rejected title",
+          status: 503,
+          value: { error: "unavailable" },
+          hold: true,
+        },
+      ],
     });
     await local.signIn(page);
     await page.goto(local.href);
@@ -110,7 +119,19 @@ test("renames a terminal pane without changing PTY size, input, or the automatic
     await expect.poll(probe).toMatchObject({ keys: "" });
     const before = { document: await read(), pty: await probe() };
     const titleBounds = await paneTitle(page).boundingBox();
-    await openRename(page);
+    const head = pane(page).locator('[data-slot="pane-card-head"]');
+    const headBox = await head.boundingBox();
+    if (!headBox) throw new Error("Pane header is unavailable.");
+    await head.dblclick({ position: { x: headBox.width - 140, y: headBox.height / 2 } });
+    await expect(editor(page)).toHaveCount(0);
+    const menu = pane(page).getByRole("button", { name: "Pane menu" });
+    await menu.dblclick();
+    await expect(editor(page)).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await paneTitle(page).dblclick();
+    await expect(editor(page)).toBeFocused();
+    await expect(page.locator('[data-slot="pane-drag-ghost"]')).toHaveCount(0);
+    await expect(page.locator('[data-layout-pane="p-right"]')).toBeVisible();
     const editorBounds = await editor(page).boundingBox();
     expect(editorBounds).toMatchObject({ width: 160, height: 24 });
     expect(editorBounds && titleBounds && editorBounds.x + 5 - titleBounds.x).toBeCloseTo(0, 0);
@@ -121,7 +142,7 @@ test("renames a terminal pane without changing PTY size, input, or the automatic
         input.selectionEnd,
       ]),
     ).toEqual([0, 15]);
-    await page.screenshot({ path: join(evidenceDir("SIGO-881"), "web-renaming.png") });
+    await page.screenshot({ path: join(evidenceDir("SIGO-882"), "web-renaming.png") });
     await recordDesignShot(page, {
       board: "DeskPaneName",
       state: { state: "renaming" },
@@ -194,17 +215,80 @@ test("renames a terminal pane without changing PTY size, input, or the automatic
     await expect(paneTitle(page)).toHaveText("live-pane-title");
     expect(await read()).toEqual(after.document);
 
+    const editPath = "/api/layout/edit";
+    async function submitName(name: string) {
+      await paneTitle(page).dblclick();
+      await editor(page).fill(name);
+      await editor(page).press("Enter");
+    }
+
+    await api.hold(editPath, "Instant title");
+    await submitName("Instant title");
+    await expect.poll(api.held).toBe(1);
+    await expect(paneTitle(page)).toHaveText("Instant title", { timeout: 2_000 });
+    await expect(paneTitle(viewer)).toHaveText("live-pane-title");
+    expect(await read()).toEqual(after.document);
+    await api.release();
+    await expect(paneTitle(viewer)).toHaveText("Instant title");
+    await expect(paneTitle(page)).toHaveText("Instant title");
+
+    await submitName("Rejected title");
+    await expect.poll(api.held).toBe(1);
+    await expect(paneTitle(page)).toHaveText("Rejected title");
+    await expect(paneTitle(viewer)).toHaveText("Instant title");
+    await api.release();
+    await expect(page.getByText("Could not save the pane name. Please try again.")).toBeVisible();
+    await expect(paneTitle(page)).toHaveText("Instant title");
+
+    await api.hold(editPath, "Conflicting title");
+    await submitName("Conflicting title");
+    await expect.poll(api.held).toBe(1);
+    await expect(paneTitle(page)).toHaveText("Conflicting title");
+    const concurrentName = "External authoritative title";
+    await write((await read()).version, withTitle(concurrentName));
+    await expect(paneTitle(page)).toHaveText(concurrentName);
+    await expect(paneTitle(viewer)).toHaveText(concurrentName);
+    await api.release();
+    await expect(paneTitle(viewer)).toHaveText("Conflicting title");
+    await expect(paneTitle(page)).toHaveText("Conflicting title");
+
+    await api.hold(editPath, "Earlier title");
+    await submitName("Earlier title");
+    await expect.poll(api.held).toBe(1);
+    await expect(paneTitle(page)).toHaveText("Earlier title");
+    await submitName("Latest title");
+    await expect(paneTitle(page)).toHaveText("Latest title");
+    await expect(paneTitle(viewer)).toHaveText("Conflicting title");
+    await api.release();
+    await expect(paneTitle(viewer)).toHaveText("Latest title");
+    await expect(paneTitle(page)).toHaveText("Latest title");
+    expect(await probe()).toEqual(before.pty);
+    const settled = await read();
+    expect(settled.value).toEqual(withTitle("Latest title"));
+
     await api.hold("/api/layout/edit", "Disappearing pane");
     await openRename(page);
     await editor(page).fill("Disappearing pane");
     await page.keyboard.press("Enter");
     await expect.poll(api.held).toBe(1);
     const removed = { ...seed, spaces: [{ ...space, tabs: [{ ...tab, root: right }] }] };
-    await write(after.document.version, removed);
+    await write(settled.version, removed);
     await expect(pane(page)).toHaveCount(0);
     await api.release();
     await expect(page.getByText("That pane is no longer available.")).toBeVisible();
-    expect(await read()).toEqual({ version: after.document.version + 1, value: removed });
+    expect(await read()).toEqual({ version: settled.version + 1, value: removed });
+
+    // While a regular layout edit is pending, the existing title stays visible but cannot be edited.
+    await api.hold(editPath, '"rename"');
+    await page.getByRole("tab", { name: "Original tab" }).dblclick();
+    const tabEditor = page.getByRole("textbox", { name: "Tab name" });
+    await tabEditor.fill("New tab name");
+    await tabEditor.press("Enter");
+    await expect.poll(api.held).toBe(1);
+    await page.locator('[data-layout-pane="p-right"] [data-slot="pane-title"]').dblclick();
+    await expect(editor(page)).toHaveCount(0);
+    await api.release();
+    await expect(page.getByRole("tab", { name: "New tab name" })).toBeVisible();
   } finally {
     await cleanUp(
       () => second?.close(),
@@ -215,7 +299,7 @@ test("renames a terminal pane without changing PTY size, input, or the automatic
   }
 });
 
-test("renames from the pane menu and palette in native Electron @desktop", async () => {
+test("renames from the title and palette without changing the native Electron window @desktop", async () => {
   test.skip(
     process.env.SIGO_TEST_DESKTOP !== "1" || !process.env.SIGO_TEST_HC,
     "Requires native Desktop and isolated herdr-core",
@@ -248,8 +332,29 @@ test("renames from the pane menu and palette in native Electron @desktop", async
     const page = await desktop.firstWindow();
     await page.emulateMedia({ colorScheme: "dark" });
     await expect(paneTitle(page)).toHaveText("desktop-title");
-    await openRename(page);
-    await page.screenshot({ path: join(evidenceDir("SIGO-881"), "desktop-renaming.png") });
+    const windowState = () =>
+      desktop?.evaluate(({ BrowserWindow }) => {
+        const window = BrowserWindow.getAllWindows()[0];
+        return (
+          window && {
+            bounds: window.getBounds(),
+            maximized: window.isMaximized(),
+            minimized: window.isMinimized(),
+            fullscreen: window.isFullScreen(),
+          }
+        );
+      });
+    const before = await windowState();
+    expect(before).toBeDefined();
+    expect(
+      await paneTitle(page).evaluate((title) =>
+        getComputedStyle(title).getPropertyValue("-webkit-app-region"),
+      ),
+    ).not.toBe("drag");
+    await paneTitle(page).dblclick();
+    await expect(editor(page)).toBeFocused();
+    expect(await windowState()).toEqual(before);
+    await page.screenshot({ path: join(evidenceDir("SIGO-882"), "desktop-renaming.png") });
     await recordDesignShot(page, {
       board: "DeskPaneName",
       state: { state: "renaming" },
@@ -273,10 +378,11 @@ test("renames from the pane menu and palette in native Electron @desktop", async
     await editor(page).fill("");
     await editor(page).press("Enter");
     await expect(paneTitle(page)).toHaveText("desktop-title");
-    const layout = versionedLayoutSchema.parse(
-      (await layoutRpc(core.socketPath, "doc.get")).result,
-    );
-    expect(layout.version).toBe(3);
+    const socket = core.socketPath;
+    const read = async () =>
+      versionedLayoutSchema.parse((await layoutRpc(socket, "doc.get")).result);
+    await expect.poll(async () => (await read()).version).toBe(3);
+    const layout = await read();
     expect(layout.value?.spaces[0]?.tabs[0]?.root).not.toHaveProperty("title");
     expect((await core.probe()).keys).toBe("");
   } finally {

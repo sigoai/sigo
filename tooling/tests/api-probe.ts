@@ -47,7 +47,7 @@ interface ApiProbeOptions {
   observeTopicStates?: boolean;
   relayResponses?: boolean;
   relayEmptyResponse?: RequestMatch & { status: number };
-  rejectResponse?: RequestMatch & { status: number; value: object };
+  rejectResponses?: (RequestMatch & { status: number; value: object; hold?: boolean })[];
 }
 
 function probe(config: ApiProbeOptions) {
@@ -84,10 +84,12 @@ function probe(config: ApiProbeOptions) {
   }
 
   function rejection(path: string, body: string) {
-    const response = config.rejectResponse;
-    if (response?.path !== path || (response.match && !body.includes(response.match))) return;
-    delete config.rejectResponse;
-    return response;
+    const responses = config.rejectResponses;
+    if (!responses) return;
+    const index = responses.findIndex(
+      (response) => response.path === path && (!response.match || body.includes(response.match)),
+    );
+    if (index >= 0) return responses.splice(index, 1)[0];
   }
 
   // Local workbench: same-origin `/api/*` uses direct fetch.
@@ -105,7 +107,10 @@ function probe(config: ApiProbeOptions) {
     const body = request.body ? await request.clone().text() : "";
     requests.push({ path: url.pathname, body: parseRequestBody(body) });
     const rejected = rejection(url.pathname, body);
-    if (rejected) return Response.json(rejected.value, { status: rejected.status });
+    if (rejected) {
+      if (rejected.hold) await new Promise<void>((resolve) => held.push(resolve));
+      return Response.json(rejected.value, { status: rejected.status });
+    }
     const action = takeAction(url.pathname, body);
     if (action === "hold") await new Promise<void>((resolve) => held.push(resolve));
     const response = await nativeFetch(request);
@@ -214,26 +219,30 @@ function probe(config: ApiProbeOptions) {
       requests.push(request);
       const rejected = rejection(request.path, body);
       if (rejected) {
-        request.status = rejected.status;
-        nativePost.call(
-          original,
-          {
-            kind: "head",
-            status: rejected.status,
-            headers: { "content-type": "application/json" },
-          },
-          {},
-        );
-        nativePost.call(
-          original,
-          {
-            kind: "data",
-            bytes: new TextEncoder().encode(JSON.stringify(rejected.value)).buffer,
-          },
-          {},
-        );
-        nativePost.call(original, { kind: "end" }, {});
-        original.close();
+        const respond = () => {
+          request.status = rejected.status;
+          nativePost.call(
+            original,
+            {
+              kind: "head",
+              status: rejected.status,
+              headers: { "content-type": "application/json" },
+            },
+            {},
+          );
+          nativePost.call(
+            original,
+            {
+              kind: "data",
+              bytes: new TextEncoder().encode(JSON.stringify(rejected.value)).buffer,
+            },
+            {},
+          );
+          nativePost.call(original, { kind: "end" }, {});
+          original.close();
+        };
+        if (rejected.hold) held.push(respond);
+        else respond();
         return;
       }
       const action = takeAction(request.path, body);

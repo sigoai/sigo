@@ -13,6 +13,7 @@ import { HTTPError } from "ky";
 import { EnvironmentRequestUnsent } from "../environment/channel-worker-bridge.ts";
 import { type EnvironmentClient } from "../environment/environment-api.ts";
 import { layoutKey } from "./layout-keys.ts";
+import { usePaneRenameEdit } from "./layout-pane-rename.ts";
 import {
   beginMovePanePrediction,
   classifyMovePaneError,
@@ -239,6 +240,16 @@ export function useLayout(computer: EnvironmentClient | undefined, coreId: strin
     client.setQueryData<LayoutView>(queryKey, (current) => mergeLayoutView(current, snapshot));
   }
 
+  const paneRename = usePaneRenameEdit({
+    queryKey,
+    publish,
+    unavailable: () => new LayoutWriteUnsent(),
+    send: (intent, version, onConflict) => {
+      if (computer?.access?.signal.aborted) throw new LayoutWriteUnsent();
+      return sendLayoutEdit(computer, coreId, version, intent, onConflict);
+    },
+  });
+
   const edit = useMutation({
     mutationKey: queryKey,
     onMutate: (variables: EditVariables) => {
@@ -335,6 +346,10 @@ export function useLayout(computer: EnvironmentClient | undefined, coreId: strin
     void client.invalidateQueries({ queryKey });
   }
 
-  const layout = prediction ? { ...authoritative, data: prediction } : authoritative;
-  return { layout, edit, movePane, refresh };
+  // Any newer authoritative snapshot replaces the predicted document without rebasing it.
+  const renameView = paneRename.prediction;
+  const view =
+    renameView && renameView.version === authoritative.data?.version ? renameView : prediction;
+  const layout = view ? { ...authoritative, data: view } : authoritative;
+  return { layout, edit, movePane, renamePane: paneRename.rename, refresh };
 }

@@ -20,7 +20,7 @@ export function useWorkbenchPaneHandlers(
   navigation: WorkbenchNavigation,
   arrangement: WorkbenchArrangement,
 ) {
-  const { submit } = editing;
+  const { submit, renamePane } = editing;
   const { split, close, endTerminal, reportViewers } = panes;
   const { toggleZoom } = navigation;
   const { adjustment, movePane } = arrangement;
@@ -48,7 +48,7 @@ export function useWorkbenchPaneHandlers(
     },
     close,
     rename: (intent) => {
-      if (coreLink.lost || machineOffline || submit(intent) === false)
+      if (coreLink.lost || machineOffline || renamePane(intent) === false)
         toast.error("Pane name could not be saved. Layout is unavailable.");
     },
     end: endTerminal,

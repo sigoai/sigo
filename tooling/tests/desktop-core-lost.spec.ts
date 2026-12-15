@@ -200,6 +200,10 @@ test("desktop local core disconnect moves from grace to reconnecting to Retry an
   );
   await expect(lost).toContainText(/Retried \d+ times?, next in \d+ s/, { timeout: 15_000 });
   await expect(pane).toHaveCount(1);
+  const title = await pane.locator('[data-slot="pane-title"]').boundingBox();
+  if (!title) throw new Error("The disconnected pane title is unavailable.");
+  await page.mouse.dblclick(title.x + title.width / 2, title.y + title.height / 2);
+  await expect(page.getByRole("textbox", { name: /^Rename pane / })).toHaveCount(0);
   await expect(pane.locator("canvas")).toBeVisible();
   expect(await screen(pane.locator("canvas"))).toContain("FRAME");
   expect(await opacity(page, ".workbench-tree")).toBe("0.75");

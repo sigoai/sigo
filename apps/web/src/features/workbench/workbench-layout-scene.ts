@@ -107,6 +107,7 @@ export function useWorkbenchScene({
     layout,
     edit,
     movePane: submitMovePane,
+    renamePane: submitPaneRename,
     refresh: refreshLayout,
   } = useLayout(
     client,
@@ -187,8 +188,7 @@ export function useWorkbenchScene({
     edit.isError &&
     !edit.variables?.preview &&
     directCreateKind(editedIntent) === undefined &&
-    editedIntent?.kind !== "move-pane" &&
-    editedIntent?.kind !== "rename-pane";
+    editedIntent?.kind !== "move-pane";
   const zoomable = !!tab && paneIds(tab.root).length > 1;
   const expanded =
     zoom &&
@@ -356,6 +356,7 @@ export function useWorkbenchScene({
     layout,
     edit,
     submitMovePane,
+    submitPaneRename,
     refreshLayout,
     movePaneUnsupported,
     cache,
