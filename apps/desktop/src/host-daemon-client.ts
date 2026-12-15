@@ -1,5 +1,4 @@
 import { Agent, request as httpRequest } from "node:http";
-import { hostname } from "node:os";
 import { Readable } from "node:stream";
 
 import {
@@ -8,9 +7,7 @@ import {
   type LocalCredential,
 } from "@sigo/access/server";
 import {
-  ENVIRONMENT_HELLO_PATH,
   HOST_DAEMON_STATUS_PATH,
-  LOCAL_ENVIRONMENT_PATH,
   hostDaemonStatusSchema,
   type HostDaemonHolder,
 } from "@sigo/environment/contract";
@@ -24,6 +21,7 @@ import {
   type DesktopProtoCarrierFactory,
   type DesktopProtoHelloResult,
 } from "./daemon-protocol.ts";
+import { dispatchProtoOwnerRoute } from "./proto-core-routes.ts";
 import {
   DesktopUnixDaemonConnection,
   type DaemonDiagnosticsResponse,
@@ -331,34 +329,10 @@ export class OwnerSession {
   async #tryProtoFetch(request: HostDaemonRequest): Promise<Response | undefined> {
     const unix = this.#client.unixConnection;
     if (!unix) return undefined;
-    const pathname = request.path.split("?", 1)[0] ?? request.path;
     try {
-      if (pathname === ENVIRONMENT_HELLO_PATH) {
-        const result = await unix.hello(request.signal);
-        return Response.json(result.reply, { status: 200 });
-      }
-      if (pathname === HOST_DAEMON_STATUS_PATH) {
-        const status = await unix.status(request.signal);
-        const daemon = status.daemon;
-        if (!daemon) throw new HostDaemonUnavailable(new Error("Missing daemon descriptor."));
-        return Response.json(
-          { host: daemon.host, pid: daemon.pid, startedAt: daemon.startedAtMs },
-          { status: 200 },
-        );
-      }
-      if (pathname === LOCAL_ENVIRONMENT_PATH) {
-        const status = await unix.status(request.signal);
-        const id = status.daemon?.environmentId;
-        if (!id) throw new HostDaemonUnavailable(new Error("Missing daemon environmentId."));
-        return Response.json({ id, name: hostname() }, { status: 200 });
-      }
-      // Ensure Unix socket hello succeeded (and surface update_client/update_daemon as 426) before
-      // checking for any legacy loopback route.
-      await unix.hello(request.signal);
-      if (!this.#client.tryLocalCredential()) {
-        return Response.json({ error: "not_found" }, { status: 404 });
-      }
-      return undefined;
+      return await dispatchProtoOwnerRoute(unix, request, () =>
+        Boolean(this.#client.tryLocalCredential()),
+      );
     } catch (error: unknown) {
       if (request.signal.aborted || error instanceof EnvironmentUpdateRequired) throw error;
       if (error instanceof HostDaemonUnavailable) throw error;

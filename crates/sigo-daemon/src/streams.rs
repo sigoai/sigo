@@ -38,12 +38,15 @@ use sigo_records::records::{
 };
 use tokio::sync::{Mutex, Notify, mpsc, oneshot};
 
+use crate::account_link::{AccountLinker, read_environment_id_if_exists};
+use crate::core_manage::CoreManager;
 use crate::core_probe::CoreConfig;
 use crate::handoff::{
     HandoffCore, HandoffCredit, HandoffEnvelope, HandoffSizeEvent, HandoffStream,
 };
-use crate::relay_link::read_environment_snapshot;
+use crate::relay_link::{RelayState, read_environment_snapshot};
 use crate::resume_ring::{RESUME_RING_CAPACITY, ResumeRing, ResumeRingSnapshot, SizeEvent};
+use crate::supervisor::SupervisionRegistry;
 
 /// Detached streams keep draining and retaining their 256 KiB resume ring for 30 seconds.
 const DETACH_GRACE: Duration = Duration::from_secs(30);
@@ -175,6 +178,11 @@ impl LatencyTracer {
 
 /// Resolves or creates a stable local `environment_id` for this state directory.
 pub fn resolve_local_environment_id(state_dir: &Path) -> String {
+    if let Some(id) = read_environment_id_if_exists(state_dir)
+        && !id.is_empty()
+    {
+        return id;
+    }
     if let Ok(Some(snap)) = read_environment_snapshot(state_dir)
         && !snap.environment_id.is_empty()
     {
@@ -372,6 +380,8 @@ pub struct TerminalStreamManager {
 struct TerminalStreamManagerInner {
     state_dir: PathBuf,
     core_config: CoreConfig,
+    core_manager: CoreManager,
+    account_linker: AccountLinker,
     daemon_id: StdMutex<String>,
     generation: AtomicU64,
     next_viewer_id: AtomicU64,
@@ -382,11 +392,26 @@ struct TerminalStreamManagerInner {
 
 impl TerminalStreamManager {
     pub fn new(state_dir: PathBuf, core_config: CoreConfig) -> Self {
+        let (_shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+        let core_manager =
+            CoreManager::new(state_dir.clone(), &core_config, SupervisionRegistry::new());
+        let account_linker = AccountLinker::new(state_dir.clone(), RelayState::new(), shutdown_rx);
+        Self::with_services(state_dir, core_config, core_manager, account_linker)
+    }
+
+    pub fn with_services(
+        state_dir: PathBuf,
+        core_config: CoreConfig,
+        core_manager: CoreManager,
+        account_linker: AccountLinker,
+    ) -> Self {
         let daemon_id = uuid::Uuid::new_v4().simple().to_string()[..16].to_owned();
         Self {
             inner: Arc::new(TerminalStreamManagerInner {
                 state_dir,
                 core_config,
+                core_manager,
+                account_linker,
                 daemon_id: StdMutex::new(daemon_id),
                 generation: AtomicU64::new(1),
                 next_viewer_id: AtomicU64::new(1),
@@ -397,11 +422,21 @@ impl TerminalStreamManager {
         }
     }
 
+    pub fn core_manager(&self) -> &CoreManager {
+        &self.inner.core_manager
+    }
+
+    pub fn account_linker(&self) -> &AccountLinker {
+        &self.inner.account_linker
+    }
+
     pub fn with_tracer(self, tracer: Arc<LatencyTracer>) -> Self {
         Self {
             inner: Arc::new(TerminalStreamManagerInner {
                 state_dir: self.inner.state_dir.clone(),
                 core_config: self.inner.core_config.clone(),
+                core_manager: self.inner.core_manager.clone(),
+                account_linker: self.inner.account_linker.clone(),
                 daemon_id: StdMutex::new(self.daemon_id()),
                 generation: AtomicU64::new(self.generation()),
                 next_viewer_id: AtomicU64::new(1),
@@ -741,16 +776,40 @@ impl TerminalStreamManager {
         self.refresh_cores().await
     }
 
-    /// Ensures live `CoreSession` connections for configured or discovered `herdr-core` sockets.
+    /// Ensures live `CoreSession` connections for configured, selected, or discovered `herdr-core` sockets.
     async fn refresh_cores(&self) -> Vec<(String, PathBuf, CoreSession)> {
-        let sockets = self.inner.core_config.resolved_sockets();
+        let sockets = self.inner.core_manager.resolved_sockets();
         let mut guard = self.inner.cores.lock().await;
-        guard.retain(|_, entry| entry.session.is_open());
+        // Drop closed connections and any connections whose socket is no longer in the active source
+        // (e.g. after `SelectCore` switches to a different core).
+        let stale: Vec<CoreConnectionEntry> = {
+            let mut removed = Vec::new();
+            let keys_to_drop: Vec<String> = guard
+                .iter()
+                .filter(|(_, entry)| {
+                    !entry.session.is_open() || !sockets.contains(&entry.socket_path)
+                })
+                .map(|(k, _)| k.clone())
+                .collect();
+            for key in keys_to_drop {
+                if let Some(entry) = guard.remove(&key) {
+                    removed.push(entry);
+                }
+            }
+            removed
+        };
+        for entry in stale {
+            if entry.session.is_open() {
+                entry.session.close("core selection changed");
+            }
+        }
 
-        for socket in sockets {
+        let started = Instant::now();
+        let mut any_failed = false;
+        for socket in &sockets {
             let already = guard
                 .values()
-                .any(|entry| entry.socket_path == socket && entry.session.is_open());
+                .any(|entry| &entry.socket_path == socket && entry.session.is_open());
             if already {
                 continue;
             }
@@ -759,22 +818,50 @@ impl TerminalStreamManager {
                 idle_heartbeat: None,
                 ..Default::default()
             };
-            if let Ok(session) = CoreSession::connect(&socket, opts).await {
-                let core_id = session.core_id().to_owned();
-                guard.insert(
-                    core_id,
-                    CoreConnectionEntry {
-                        socket_path: socket,
-                        session,
-                    },
-                );
+            match CoreSession::connect(socket, opts).await {
+                Ok(session) => {
+                    let core_id = session.core_id().to_owned();
+                    guard.insert(
+                        core_id,
+                        CoreConnectionEntry {
+                            socket_path: socket.clone(),
+                            session,
+                        },
+                    );
+                }
+                Err(_) => {
+                    any_failed = true;
+                }
             }
         }
 
-        guard
+        let live: Vec<(String, PathBuf, CoreSession)> = guard
             .iter()
             .map(|(id, entry)| (id.clone(), entry.socket_path.clone(), entry.session.clone()))
-            .collect()
+            .collect();
+        drop(guard);
+
+        if !live.is_empty() {
+            let live_sockets: Vec<PathBuf> = live.iter().map(|(_, p, _)| p.clone()).collect();
+            self.inner
+                .core_manager
+                .log()
+                .record_connected(&live_sockets);
+        } else if (any_failed || sockets.is_empty()) && !self.inner.core_manager.is_suspended() {
+            let elapsed = started.elapsed().as_millis().min(u128::from(u32::MAX)) as u32;
+            self.inner.core_manager.log().record_unreachable(
+                &sockets,
+                "connect",
+                if sockets.is_empty() {
+                    "no_socket"
+                } else {
+                    "connect_failed"
+                },
+                Some(elapsed),
+            );
+        }
+
+        live
     }
 
     async fn find_core(&self, core_id: &str) -> Option<(PathBuf, CoreSession)> {

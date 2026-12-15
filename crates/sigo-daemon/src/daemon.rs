@@ -13,8 +13,10 @@ use sigo_protocol::terminal::v1::PrepareRestartResponse;
 use sigo_store::{AcquireOutcome, HolderRecord, InstanceLock, verify_existing_wal_database};
 use tokio::sync::{mpsc, watch};
 
+use crate::account_link::AccountLinker;
 use crate::agents::projection::AgentProjectionManager;
-use crate::core_probe::{CoreConfig, probe_core};
+use crate::core_manage::CoreManager;
+use crate::core_probe::CoreConfig;
 use crate::handoff::{
     ENV_HANDOFF_PATH, HANDOFF_FORMAT_VERSION, HandoffEnvelope, take_handoff_file,
     write_handoff_file,
@@ -93,7 +95,7 @@ pub struct RunningDaemon {
 impl RunningDaemon {
     /// Probes `herdr-core` on demand.
     pub async fn probe_core(&self) -> CoreDiagnostics {
-        probe_core(&self.core_config, &self.supervision).await
+        self.streams.core_manager().probe_diagnostics().await
     }
 
     /// Waits for an incoming planned restart RPC request (`TerminalService/PrepareRestart`).
@@ -281,8 +283,24 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
     let holder = instance_lock.holder().clone();
     let supervision = SupervisionRegistry::new();
     let relay_state = RelayState::new();
-    let streams =
-        TerminalStreamManager::new(options.state_dir.clone(), options.core_config.clone());
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let (restart_tx, restart_rx) = mpsc::unbounded_channel();
+    let core_manager = CoreManager::new(
+        options.state_dir.clone(),
+        &options.core_config,
+        supervision.clone(),
+    );
+    let account_linker = AccountLinker::new(
+        options.state_dir.clone(),
+        relay_state.clone(),
+        shutdown_rx.clone(),
+    );
+    let streams = TerminalStreamManager::with_services(
+        options.state_dir.clone(),
+        options.core_config.clone(),
+        core_manager,
+        account_linker,
+    );
     let workspace_replica = WorkspaceReplicaManager::new(
         options.state_dir.clone(),
         options.replica_credential_reader.map(|p| p.0),
@@ -299,8 +317,6 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         ),
         supervision.clone(),
     );
-    let (shutdown_tx, shutdown_rx) = watch::channel(false);
-    let (restart_tx, restart_rx) = mpsc::unbounded_channel();
 
     // 2. Adopt live `herdr-core` connections + 256 KiB resume rings BEFORE starting listener accept
     //    so immediately reconnecting CLIs resume cleanly with 0 gaps and 0 duplicates.

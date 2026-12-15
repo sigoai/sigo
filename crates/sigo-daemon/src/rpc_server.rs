@@ -63,7 +63,8 @@ use uuid::Uuid;
 
 use crate::agents::projection::AgentProjectionManager;
 use crate::computer::{handle_mutate_computer, handle_refresh_link, read_local_devices_snapshot};
-use crate::core_probe::{CoreConfig, probe_core};
+use crate::core_manage::register_core_management_handlers;
+use crate::core_probe::CoreConfig;
 #[cfg(unix)]
 use crate::handoff::{bind_atomic_generation_socket, set_cloexec};
 use crate::paths::{SocketPermissionError, ensure_private_socket_dir, resolve_socket_endpoint};
@@ -545,7 +546,7 @@ pub fn register_environment_handlers(
                     )
                 })?;
 
-                let core = probe_core(&state.core_config, &state.supervision).await;
+                let core = state.streams.core_manager().probe_diagnostics().await;
                 let resp = DiagnosticsResponse {
                     daemon: Some(state.descriptor()),
                     core: Some(core),
@@ -560,6 +561,7 @@ pub fn register_environment_handlers(
     // `StreamEnvironment` streams an initial snapshot followed by live terminal deltas and heartbeats.
     {
         let state = Arc::clone(&state);
+        let peer = peer.clone();
         server.handle(
             METHOD_ENVIRONMENT_STREAM,
             Arc::new(move |req, resp, ctx| {
@@ -571,6 +573,8 @@ pub fn register_environment_handlers(
             }),
         );
     }
+
+    register_core_management_handlers(server, state, peer);
 }
 
 const ENVIRONMENT_STREAM_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(15);
@@ -781,10 +785,16 @@ async fn handle_environment_stream_rpc(
     heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     // Consume the immediate first tick so the first heartbeat fires after the full interval.
     heartbeat.tick().await;
+    let mut selection_rx = state.streams.core_manager().subscribe_selection_changes();
 
     loop {
         tokio::select! {
             _ = ctx.cancelled() => break,
+            changed = selection_rx.changed() => {
+                if changed.is_ok() {
+                    break;
+                }
+            }
             _ = heartbeat.tick() => {
                 let hb = StreamEnvironmentResponse {
                     event: Some(stream_environment_response::Event::Heartbeat(

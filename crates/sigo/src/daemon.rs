@@ -250,10 +250,14 @@ pub fn run_foreground(output: &mut OutputWriter<'_>) -> ExitCode {
             })
         })));
 
+        let host = match std::env::var("SIGO_DAEMON_HOST").as_deref() {
+            Ok("desktop") => "desktop".to_owned(),
+            _ => "cli".to_owned(),
+        };
         match start_daemon(DaemonOptions {
             state_dir: state_dir.clone(),
             app_version: APP_VERSION.to_owned(),
-            host: "cli".to_owned(),
+            host,
             port,
             managed,
             core_config: core_config.clone(),
