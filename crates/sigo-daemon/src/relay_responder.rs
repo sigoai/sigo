@@ -47,6 +47,7 @@ use crate::access::grant::{APPROVAL_LIFETIME_MS, is_valid_token};
 use crate::access::rpc::register_access_handlers;
 use crate::access::store::StoredDeviceTrust;
 use crate::access::{RelayDeviceContext, SessionCaller};
+use crate::conversations::register_conversations_handlers_for_caller;
 use crate::health::now_unix_ms;
 use crate::layout::{register_layout_handlers, register_layout_handlers_for_caller};
 use crate::peer::PeerCredentials;
@@ -598,6 +599,7 @@ async fn serve_relay_mux_session(
     let caller = SessionCaller::Relay(Arc::clone(&relay_ctx));
     let server = Arc::new(RpcServer::new(session.clone()));
     register_access_handlers(&server, Arc::clone(&rpc_state), caller.clone());
+    register_conversations_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
     register_environment_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
     register_layout_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
     register_worktree_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());

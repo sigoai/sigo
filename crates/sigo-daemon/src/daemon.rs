@@ -421,6 +421,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
             "bots".to_owned(),
             "cli-agent".to_owned(),
             "computer".to_owned(),
+            "conversations".to_owned(),
             "diagnostics".to_owned(),
             "layout".to_owned(),
             "runtime-ondemand".to_owned(),

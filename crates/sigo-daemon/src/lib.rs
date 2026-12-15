@@ -5,6 +5,7 @@ pub mod account_link;
 pub mod agents;
 pub mod client;
 pub mod computer;
+pub mod conversations;
 pub mod core_manage;
 pub mod core_probe;
 pub mod daemon;

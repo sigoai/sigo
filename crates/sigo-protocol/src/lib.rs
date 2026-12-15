@@ -18,6 +18,12 @@ pub mod connectors {
     }
 }
 
+pub mod conversations {
+    pub mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/sigo.conversations.v1.rs"));
+    }
+}
+
 pub mod descriptor;
 
 pub mod environment {
@@ -134,6 +140,10 @@ pub const METHOD_CONNECTORS_MCP_APPROVE_DRIFT: &str =
     "/sigo.connectors.v1.ConnectorsService/ApproveMcpDrift";
 pub const METHOD_CONNECTORS_MCP_REMOVE: &str =
     "/sigo.connectors.v1.ConnectorsService/RemoveMcpServer";
+
+/// Fully qualified RPC method paths for `sigo.conversations.v1.ConversationsService`.
+pub const METHOD_CONVERSATIONS_CHANNEL: &str =
+    "/sigo.conversations.v1.ConversationsService/Channel";
 
 /// Fully qualified RPC method paths for `sigo.model_access.v1.ModelAccessService` (served by `sigo-runtime`).
 pub const METHOD_MODEL_ACCESS_GET_OVERVIEW: &str =

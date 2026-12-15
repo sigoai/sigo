@@ -1190,9 +1190,15 @@ importers:
 
   contexts/conversations:
     dependencies:
+      '@sigo/daemon-protocol':
+        specifier: workspace:*
+        version: link:../../packages/daemon-protocol
       '@sigo/relay':
         specifier: workspace:*
         version: link:../relay
+      '@sigo/secure-channel':
+        specifier: workspace:*
+        version: link:../../packages/secure-channel
       '@sigo/state':
         specifier: workspace:*
         version: link:../../packages/state
