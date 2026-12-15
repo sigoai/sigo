@@ -501,10 +501,6 @@ export async function measureInputReceipts(
   return { latenciesMs, expectedHexAdded };
 }
 
-const packageVersionSchema = z.object({
-  version: z.string().min(1).optional(),
-});
-
 const cliVersionJsonSchema = z.union([
   z.object({ data: z.object({ version: z.string().min(1) }) }),
   z.object({ version: z.string().min(1) }),
@@ -607,10 +603,10 @@ export async function collectEnvironmentMetadata(executablePath: string) {
   const memoryGiB = Math.max(1, Math.round(os.totalmem() / (1024 * MIB)));
   let appVersion = "0.0.0";
   try {
-    const pkgText = await readFile(new URL("../../apps/cli/package.json", import.meta.url), "utf8");
-    const parsed = packageVersionSchema.safeParse(JSON.parse(pkgText));
-    if (parsed.success && parsed.data.version) {
-      appVersion = parsed.data.version;
+    const cargoText = await readFile(new URL("../../Cargo.toml", import.meta.url), "utf8");
+    const match = /^\s*version\s*=\s*"([^"]+)"/m.exec(cargoText);
+    if (match?.[1]) {
+      appVersion = match[1];
     }
   } catch {
     // Default version fallback.

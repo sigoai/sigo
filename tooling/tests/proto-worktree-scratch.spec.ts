@@ -40,10 +40,7 @@ function gitExec(cwd: string, ...args: string[]): string {
 test("proto worktree, scratch, agent availability, and local agent limits work end-to-end in Browser + Helper lanes against real hc", async ({
   page,
 }) => {
-  test.skip(
-    !hc || !isProtoTestBackend(),
-    "Requires real isolated hc (SIGO_TEST_HC) and SIGO_TEST_DAEMON_PROTOCOL=proto.",
-  );
+  test.skip(!hc || !isProtoTestBackend(), "Requires real isolated hc (SIGO_TEST_HC).");
 
   const root = realpathSync(mkdtempSync("/tmp/sigo-proto-wt-"));
   const repo = join(root, "demo");

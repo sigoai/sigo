@@ -25,11 +25,6 @@ Each RPC call runs on one mux `Stream` (client calls use odd stream IDs; server-
 
 Fields annotated with `[jstype = JS_NUMBER]` (for example `OpenHeader.deadline_ms`, `DaemonDescriptor.pid`, `DaemonDescriptor.started_at_ms`) stay standard 64-bit integers on the wire (idiomatic `i64`/`u64` in Rust `prost`) while encoding and decoding directly to JavaScript `number` without allocating `BigInt` objects on Hermes. Values outside `Number.isSafeInteger` fail closed with `RangeError`.
 
-## Build-Time Client Protocol Switch
+## Client & Test Transport
 
-All three clients default to `"orpc"` so production builds and existing E2E behavior remain unchanged until cutover:
-
-- **Web**: `VITE_SIGO_DAEMON_PROTOCOL=proto` (default `"orpc"`)
-- **Desktop**: `VITE_SIGO_DAEMON_PROTOCOL=proto` (baked at `tsdown` build time via `__SIGO_DAEMON_PROTOCOL__`, default `"orpc"`)
-- **Mobile**: `EXPO_PUBLIC_SIGO_DAEMON_PROTOCOL=proto` (default `"orpc"`)
-- **Test helpers**: `SIGO_TEST_DAEMON_PROTOCOL=proto` (or inherited from `VITE_SIGO_DAEMON_PROTOCOL=proto`, default `"orpc"`; see [docs/agents/proto-test-helpers.md](../../docs/agents/proto-test-helpers.md))
+Web, Desktop, Mobile, and Node test helpers communicate with the Rust Host daemon exclusively through this Protobuf protocol over `@sigo/secure-channel` (see [docs/agents/proto-test-helpers.md](../../docs/agents/proto-test-helpers.md)).

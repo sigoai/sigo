@@ -182,12 +182,10 @@ Record the result as evidence; a perf-lane run that was skipped is unverified, n
 
 ### Unit Coverage vs. Real-Core Space Specs
 
-Pure space-layout logic is already covered under default `pnpm check` Vitest suites without `SIGO_TEST_HC`:
+Pure space-layout logic is covered by Rust unit tests in `crates/sigo-daemon` and Web Vitest suites:
 
-- `reorder-spaces` ordering, unknown-field preservation, and no-op writes: `apps/host-daemon/test/layout-intents.test.ts`
-- New-space `folder` fallback and actual launch directory recording: `apps/host-daemon/test/create-terminal.test.ts`
+- `reorder-spaces` ordering, unknown-field preservation, new-space `folder` fallback, and closing panes while preserving terminals: `crates/sigo-daemon` (`cargo test --locked -p sigo-daemon`)
 - Auto-naming from the primary terminal checkout/directory, checkout grouping, and `spaceOrder`: `apps/web/src/features/workbench/computer-spaces.test.ts`
-- Closing a pane while keeping the terminal running and cleaning unused shared labels: `apps/host-daemon/test/close-release.test.ts`
 
 Behaviors that require a real core live in `tooling/tests/space-lifecycle.spec.ts` and `tooling/tests/space-worktree-groups.spec.ts` (skipped unless `SIGO_TEST_HC` is set):
 
@@ -222,30 +220,17 @@ pnpm exec playwright test --config tooling/tests/playwright.config.ts \
   tooling/tests/real-machine.spec.ts
 ```
 
-### Rust CLI Black-Box Suite (`SIGO_TEST_CLI`)
+### Rust CLI & Desktop Black-Box Suites (`SIGO_TEST_CLI`)
 
-`tooling/tests/host-daemon-fixture.ts` launches `SIGO_TEST_CLI` when set (defaulting to `apps/cli/dist-bin/sigo`). To run black-box Playwright CLI tests against the Rust `sigo` executable ([ADR-0072](../adr/0072-rust-host-daemon-and-sigo-cli.md)):
-
-```sh
-cargo build --release --locked -p sigo
-pnpm static:prepare
-SIGO_TEST_CLI="$PWD/target/release/sigo" pnpm test:e2e --project=web tooling/tests/sigo-cli.spec.ts --grep "completion|help|bare sigo"
-```
-
-See [CLI build and startup verification](../cli.md#testing-the-rust-sigo-binary-with-sigo_test_cli) for the size, cold-start, and dynamic completion benchmark commands.
-
-### Desktop Proto Lane (`VITE_SIGO_DAEMON_PROTOCOL=proto`)
-
-The `@desktop` Playwright project can run against the Rust Host daemon over its local Unix domain socket (peer credentials plus process start time, no Noise, replacing Desktop's in-process utility Host daemon and `openLocal*` MessagePort channels). Build Web assets, the generated-client Desktop bundle, and the Rust `sigo` executable, then run the `desktop` Playwright project with `VITE_SIGO_DAEMON_PROTOCOL=proto` and `SIGO_TEST_CLI`:
+`tooling/tests/host-daemon-fixture.ts` launches `SIGO_TEST_CLI` when set (defaulting to `target/release/sigo`). To run black-box Playwright CLI and `@desktop` Unix-socket suites against the Rust `sigo` executable ([ADR-0072](../adr/0072-rust-host-daemon-and-sigo-cli.md)):
 
 ```sh
-cargo build --release --locked -p sigo
-VITE_SIGO_DAEMON_PROTOCOL=proto pnpm turbo run build --filter=@sigo/desktop...
-VITE_SIGO_DAEMON_PROTOCOL=proto SIGO_TEST_CLI="$PWD/target/release/sigo" \
-  pnpm test:e2e --project=desktop tooling/tests/desktop-unix-socket.spec.ts
+pnpm build:e2e
+pnpm test:e2e --project=web tooling/tests/sigo-cli.spec.ts --grep "completion|help|bare sigo"
+pnpm test:e2e --project=desktop tooling/tests/desktop-unix-socket.spec.ts
 ```
 
-When `VITE_SIGO_DAEMON_PROTOCOL` is unset, Desktop builds and `@desktop` tests keep the default `orpc` transport unchanged. Restore default `orpc` artifacts afterwards with `pnpm --filter @sigo/desktop build` (or `pnpm build:e2e`).
+See [CLI build and startup verification](../cli.md#build-and-startup-verification) for the size, cold-start, and dynamic completion benchmark commands.
 
 ## Browser Trust Boundary
 

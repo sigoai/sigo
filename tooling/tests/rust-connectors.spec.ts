@@ -59,7 +59,7 @@ async function requireRustProtoDaemon(): Promise<string> {
   const runtime = await detectBinaryRuntime(executable);
   test.skip(
     runtime !== "rust" && !isProtoTestBackend(),
-    "Requires Rust sigo executable (SIGO_TEST_CLI=target/release/sigo) or SIGO_TEST_DAEMON_PROTOCOL=proto.",
+    "Requires Rust sigo executable (SIGO_TEST_CLI or target/release/sigo).",
   );
   return executable;
 }
@@ -95,7 +95,6 @@ test.describe("Rust Connectors, MCP drift, and isolated credential degradation (
     };
     delete env.SIGO_RELAY_ORIGIN;
 
-    const previousProtocol = process.env.SIGO_TEST_DAEMON_PROTOCOL;
     let mcpDescription = "Search architecture docs";
 
     const ghStub = await startStubServer((req, res) => {
@@ -178,7 +177,6 @@ test.describe("Rust Connectors, MCP drift, and isolated credential degradation (
     const daemon = runHostDaemon(env, 15_000, false, executable);
     try {
       const origin = await daemon.origin;
-      process.env.SIGO_TEST_DAEMON_PROTOCOL = "proto";
       const owner = await localOwnerFetch(stateDir, origin);
 
       // 1. Create a Bot and connect GitHub via token.
@@ -348,8 +346,6 @@ test.describe("Rust Connectors, MCP drift, and isolated credential degradation (
       );
       expect(execLin.ok).toBe(true);
     } finally {
-      if (previousProtocol === undefined) delete process.env.SIGO_TEST_DAEMON_PROTOCOL;
-      else process.env.SIGO_TEST_DAEMON_PROTOCOL = previousProtocol;
       await daemon.stop();
       await closeStubServers();
       rmSync(root, { recursive: true, force: true });
@@ -367,7 +363,7 @@ test.describe("Rust Connectors, MCP drift, and isolated credential degradation (
     const webAssets = process.env.SIGO_WEB_ASSETS;
     test.skip(
       !webAssets || !existsSync(join(webAssets, "index.html")),
-      "Requires SIGO_WEB_ASSETS pointing to a built VITE_SIGO_DAEMON_PROTOCOL=proto Web bundle.",
+      "Requires SIGO_WEB_ASSETS pointing to a built Web bundle.",
     );
 
     const root = mkdtempSync("/tmp/sigo-rust-connectors-browser-");
@@ -375,7 +371,6 @@ test.describe("Rust Connectors, MCP drift, and isolated credential degradation (
     const core = isolatedCore(root, socket);
     let localEnv: LocalEnvironment | undefined;
     let mcpToolDescription = "Search internal architecture docs";
-    const previousProtocol = process.env.SIGO_TEST_DAEMON_PROTOCOL;
 
     try {
       const ghStub = await startStubServer((req, res) => {
@@ -428,7 +423,6 @@ test.describe("Rust Connectors, MCP drift, and isolated credential degradation (
         res.end(JSON.stringify({ error: "unsupported" }));
       });
 
-      process.env.SIGO_TEST_DAEMON_PROTOCOL = "proto";
       const terminals = core.start();
       await writeSpaces(socket, [space("sp-work", "sigo", terminals.shell)]);
 
@@ -517,8 +511,6 @@ test.describe("Rust Connectors, MCP drift, and isolated credential degradation (
       const rawDb = readFileSync(join(root, "state", "bots.sqlite"));
       expect(rawDb.includes(Buffer.from("gho_browser_secret_851"))).toBe(false);
     } finally {
-      if (previousProtocol === undefined) delete process.env.SIGO_TEST_DAEMON_PROTOCOL;
-      else process.env.SIGO_TEST_DAEMON_PROTOCOL = previousProtocol;
       await localEnv?.dispose();
       await closeStubServers();
       try {

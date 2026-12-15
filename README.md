@@ -11,14 +11,14 @@ pnpm install --frozen-lockfile
 pnpm build
 ```
 
-To use the Node development command on a computer running core, link `sigo` onto your `PATH` (run `pnpm setup` once if this is your first global pnpm command):
+To build the standalone Rust `sigo` executable (which includes the Host daemon and Local workbench) on macOS or Linux:
 
 ```sh
-pnpm --dir apps/cli link --global
-sigo --help
+pnpm build:cli
+./target/release/sigo --help
 ```
 
-With Bun 1.4.5 on macOS or Linux, `pnpm build:cli` produces the standalone executable at `apps/cli/dist-bin/sigo` after the Web build. The executable includes the Host daemon and local workbench and runs without Node or Bun installed. See [CLI output and exit codes](./docs/cli.md).
+`pnpm build:cli` produces `target/release/sigo`, which runs without Node or Bun installed. See [CLI output and exit codes](./docs/cli.md).
 
 `sigo login` signs in to your account, `sigo computer link` links the computer to that account, `sigo daemon run` runs the Host daemon, `sigo status` verifies the account link and shows the Host daemon status, and `sigo devices` manages devices. Bare `sigo` shows a local overview.
 

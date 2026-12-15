@@ -51,12 +51,10 @@
     "types:check": "tsc --noEmit"
   },
   "dependencies": {
-    "@orpc/contract": "1.17.3",
     "@sigo/access": "workspace:*",
     "@sigo/accounts": "workspace:*",
     "@sigo/commands": "workspace:*",
     "@sigo/daemon-protocol": "workspace:*",
-    "@sigo/hc-rpc": "workspace:*",
     "@sigo/relay": "workspace:*",
     "@sigo/secure-channel": "workspace:*",
     "@sigo/sqlite-store": "workspace:*",

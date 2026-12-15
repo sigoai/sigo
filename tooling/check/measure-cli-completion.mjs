@@ -1,21 +1,11 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import process from "node:process";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
-
-import {
-  publishCompletionScope,
-  saveCompletionComputers,
-  saveRemoteAgentNames,
-} from "../../apps/cli/src/completion-cache.ts";
-import { localAgentCacheFile, writeCliCache } from "../../apps/host-daemon/src/cli-cache.ts";
-import { openWorkspaceReplicaStore } from "../../apps/host-daemon/src/workspace-replica-store.ts";
-import {
-  readAccountLinkSnapshot,
-  saveAccountLink,
-} from "../../contexts/environment/src/infrastructure/account-link.ts";
 
 let executableArg;
 let budgetMs = 50;
@@ -43,7 +33,7 @@ for (let i = 0; i < cliArgs.length; i++) {
 
 const executable = executableArg
   ? resolve(executableArg)
-  : fileURLToPath(new URL("../../apps/cli/dist-bin/sigo", import.meta.url));
+  : fileURLToPath(new URL("../../target/release/sigo", import.meta.url));
 const home = mkdtempSync(join(tmpdir(), "sigo-completion-"));
 const state = join(home, "state");
 const scope = { service: "http://127.0.0.1:1", accountId: "sample-account", receiptId: "legacy" };
@@ -76,30 +66,132 @@ function resolveBaseline(workDir) {
   }
 }
 
+function hashedCacheFile(prefix, parts) {
+  const digest = createHash("sha256").update(JSON.stringify(parts)).digest("hex");
+  return `${prefix}-${digest}.json`;
+}
+
+function writeCacheJson(cacheDir, fileName, payload) {
+  const path = join(cacheDir, fileName);
+  writeFileSync(path, JSON.stringify(payload), { mode: 0o600 });
+  chmodSync(path, 0o600);
+}
+
 function seedCache() {
-  publishCompletionScope(state, scope);
-  saveAccountLink(state, scope);
-  saveCompletionComputers(state, scope, [
-    { id: "computer", name: "Build station", local: true },
-    { id: "remote", name: "Remote station", generation: "generation", local: false },
-  ]);
-  const link = readAccountLinkSnapshot(state)?.link;
-  if (!link) throw new Error("Could not seed the local Computer link.");
-  saveRemoteAgentNames(
-    state,
-    { ...scope, localLinkAt: link.linkedAt.getTime() },
-    "remote",
-    "generation",
-    [{ name: "Review Agent", selector: "remote:core//.t1" }],
+  mkdirSync(state, { recursive: true, mode: 0o700 });
+  chmodSync(state, 0o700);
+  const cacheDir = join(state, "cli-cache");
+  mkdirSync(cacheDir, { recursive: true, mode: 0o700 });
+  chmodSync(cacheDir, 0o700);
+
+  // Seed scope, computers, remote agents, and local agents matching crates/sigo/src/completion.rs.
+  writeCacheJson(cacheDir, hashedCacheFile("scope", [scope.service]), {
+    accountId: scope.accountId,
+    receiptId: scope.receiptId,
+  });
+  writeCacheJson(
+    cacheDir,
+    hashedCacheFile("computers", [scope.service, scope.accountId, scope.receiptId]),
+    {
+      observedAt: now,
+      computers: [
+        { id: "computer", name: "Build station", local: true },
+        { id: "remote", name: "Remote station", generation: "generation", local: false },
+      ],
+    },
   );
-  writeCliCache(state, localAgentCacheFile, {
+  writeCacheJson(
+    cacheDir,
+    hashedCacheFile("remote-agents", [
+      scope.service,
+      scope.accountId,
+      scope.receiptId,
+      String(now),
+      "remote",
+      "generation",
+    ]),
+    {
+      observedAt: now,
+      agents: [{ name: "Review Agent", selector: "remote:core//.t1" }],
+    },
+  );
+  writeCacheJson(cacheDir, "local-agents.json", {
     observedAt: now,
     agents: [{ name: "Build agent", needsYou: true }],
   });
-  const store = openWorkspaceReplicaStore(state);
-  try {
-    store.saveCatalog(scope, [
-      {
+
+  // Seed environment.sqlite with account_link so remote-agents scope resolves local_link_at.
+  const envDbPath = join(state, "environment.sqlite");
+  {
+    using envDb = new DatabaseSync(envDbPath);
+    envDb.exec(`
+      CREATE TABLE account_link (
+        singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+        service TEXT NOT NULL,
+        account_id TEXT NOT NULL,
+        linked_at INTEGER NOT NULL,
+        unlinked_at INTEGER
+      );
+    `);
+    envDb
+      .prepare(
+        "INSERT INTO account_link (singleton, service, account_id, linked_at, unlinked_at) VALUES (1, ?, ?, ?, NULL)",
+      )
+      .run(scope.service, scope.accountId, now);
+  }
+  chmodSync(envDbPath, 0o600);
+
+  // Seed workspace-replica.sqlite matching crates/sigo-daemon/src/workspace_replica/store.rs.
+  const replicaDbPath = join(state, "workspace-replica.sqlite");
+  {
+    using replicaDb = new DatabaseSync(replicaDbPath);
+    const scopeId = JSON.stringify([scope.service, scope.accountId]);
+    replicaDb.exec(`
+      CREATE TABLE replica_scopes (
+        id TEXT PRIMARY KEY,
+        service TEXT NOT NULL,
+        synced_at INTEGER NOT NULL,
+        default_id TEXT
+      );
+      CREATE TABLE replica_workspaces (
+        scope_id TEXT NOT NULL REFERENCES replica_scopes(id) ON DELETE CASCADE,
+        id TEXT NOT NULL,
+        data TEXT NOT NULL,
+        PRIMARY KEY (scope_id, id)
+      );
+      CREATE TABLE replica_revoked_receipts (
+        scope_id TEXT NOT NULL,
+        receipt_id TEXT NOT NULL,
+        PRIMARY KEY (scope_id, receipt_id)
+      );
+      CREATE TABLE replica_sync (
+        scope_id TEXT NOT NULL,
+        workspace_id TEXT NOT NULL,
+        seq INTEGER NOT NULL,
+        synced_at INTEGER NOT NULL,
+        PRIMARY KEY (scope_id, workspace_id)
+      );
+      CREATE TABLE replica_entities (
+        scope_id TEXT NOT NULL,
+        workspace_id TEXT NOT NULL,
+        collection TEXT NOT NULL,
+        id TEXT NOT NULL,
+        number INTEGER,
+        data TEXT NOT NULL,
+        PRIMARY KEY (scope_id, workspace_id, collection, id)
+      );
+      CREATE INDEX replica_entity_number
+        ON replica_entities(scope_id, workspace_id, collection, number);
+    `);
+    replicaDb
+      .prepare(
+        "INSERT INTO replica_scopes (id, service, synced_at, default_id) VALUES (?, ?, ?, ?)",
+      )
+      .run(scopeId, scope.service, now, "payments");
+    replicaDb.prepare("INSERT INTO replica_workspaces (scope_id, id, data) VALUES (?, ?, ?)").run(
+      scopeId,
+      "payments",
+      JSON.stringify({
         id: "payments",
         name: "Payments",
         key: "PAY",
@@ -111,23 +203,31 @@ function seedCache() {
         canInvite: true,
         createdAt: now,
         updatedAt: now,
-      },
-    ]);
-    const entries = Array.from({ length: 500 }, (_, index) => {
+      }),
+    );
+    replicaDb
+      .prepare(
+        "INSERT INTO replica_sync (scope_id, workspace_id, seq, synced_at) VALUES (?, ?, ?, ?)",
+      )
+      .run(scopeId, "payments", 1, now);
+    const insertEntity = replicaDb.prepare(
+      "INSERT INTO replica_entities (scope_id, workspace_id, collection, id, number, data) VALUES (?, ?, 'tasks', ?, ?, ?)",
+    );
+    replicaDb.exec("BEGIN");
+    for (let index = 0; index < 500; index++) {
       const number = index + 1;
-      const id = "task-" + number;
-      return {
+      const id = `task-${number}`;
+      insertEntity.run(
+        scopeId,
+        "payments",
         id,
-        collection: "tasks",
         number,
-        data: { id, number, title: "Reconcile invoices " + number, deletedAt: null },
-      };
-    });
-    if (store.applySnapshot(scope, "payments", 1, entries, { key: "PAY", role: "owner" }) !== "ok")
-      throw new Error("Could not seed the Task replica.");
-  } finally {
-    store.close();
+        JSON.stringify({ id, number, title: `Reconcile invoices ${number}`, deletedAt: null }),
+      );
+    }
+    replicaDb.exec("COMMIT");
   }
+  chmodSync(replicaDbPath, 0o600);
 }
 
 function sample(args, expected) {

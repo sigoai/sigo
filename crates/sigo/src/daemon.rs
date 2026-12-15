@@ -461,18 +461,37 @@ pub fn run_service_action(action: DaemonServiceAction, output: &mut OutputWriter
         };
     }
 
-    let status = match action {
-        DaemonServiceAction::Install => install_service(&reg),
-        DaemonServiceAction::Uninstall => uninstall_service(&reg),
-        DaemonServiceAction::Start => start_service(&reg),
-        DaemonServiceAction::Stop => stop_service(&reg),
-        DaemonServiceAction::Restart => restart_service(&reg),
-        DaemonServiceAction::Status => query_service_status(&reg),
+    let (status, removed_legacy) = match action {
+        DaemonServiceAction::Install => match install_service(&reg) {
+            Ok(outcome) => (Ok(outcome.status), outcome.removed_legacy_services),
+            Err(err) => (Err(err), Vec::new()),
+        },
+        DaemonServiceAction::Uninstall => (uninstall_service(&reg), Vec::new()),
+        DaemonServiceAction::Start => (start_service(&reg), Vec::new()),
+        DaemonServiceAction::Stop => (stop_service(&reg), Vec::new()),
+        DaemonServiceAction::Restart => (restart_service(&reg), Vec::new()),
+        DaemonServiceAction::Status => (query_service_status(&reg), Vec::new()),
         DaemonServiceAction::Logs => unreachable!(),
     };
 
     match status {
         Ok(status) => {
+            let mut human = status.state.human_message().to_owned();
+            if action == DaemonServiceAction::Install {
+                if !removed_legacy.is_empty() {
+                    human.push_str(&format!(
+                        "\nRemoved legacy Host daemon service(s): {}.",
+                        removed_legacy.join(", ")
+                    ));
+                    human.push_str(
+                        "\nNext: link this Computer again with `sigo computer link` and approve Trusted devices with `sigo device approve`.",
+                    );
+                } else if !state_dir.join("account-link.json").exists() {
+                    human.push_str(
+                        "\nNext: link this Computer with `sigo computer link` and approve Trusted devices with `sigo device approve`.",
+                    );
+                }
+            }
             output.result(
                 &DaemonServiceRecord {
                     record_type: "daemon_service",
@@ -482,7 +501,7 @@ pub fn run_service_action(action: DaemonServiceAction, output: &mut OutputWriter
                     state: status.state,
                     pid: status.pid,
                 },
-                status.state.human_message(),
+                &human,
             );
             ExitCode::Success
         }

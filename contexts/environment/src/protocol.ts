@@ -1,7 +1,4 @@
-import { oc, type ContractProcedure, type ErrorMap, type Meta } from "@orpc/contract";
 import { z } from "zod";
-
-import { hostDaemonStatusSchema } from "./contract.ts";
 
 export const ENVIRONMENT_HELLO_PATH = "/api/protocol/hello";
 export const ENVIRONMENT_RPC_PATH = "/rpc";
@@ -115,27 +112,3 @@ export function negotiateEnvironmentProtocol(
     ].sort(),
   };
 }
-
-const status: z.ZodLazy<typeof hostDaemonStatusSchema> = z.lazy(() => hostDaemonStatusSchema);
-
-type EnvironmentRpcContract = {
-  hello: ContractProcedure<
-    typeof environmentHelloSchema,
-    typeof environmentHelloReplySchema,
-    ErrorMap,
-    Meta
-  >;
-  status: ContractProcedure<z.ZodUndefined, typeof status, ErrorMap, Meta>;
-  diagnostics: ContractProcedure<
-    z.ZodUndefined,
-    typeof hostDaemonDiagnosticsSchema,
-    ErrorMap,
-    Meta
-  >;
-};
-
-export const environmentRpcContract: EnvironmentRpcContract = {
-  hello: oc.errors({}).input(environmentHelloSchema).output(environmentHelloReplySchema),
-  status: oc.errors({}).input(z.undefined()).output(status),
-  diagnostics: oc.errors({}).input(z.undefined()).output(hostDaemonDiagnosticsSchema),
-};

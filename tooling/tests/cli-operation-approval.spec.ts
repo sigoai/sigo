@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
@@ -12,12 +12,7 @@ import {
 } from "../../contexts/terminals/src/contract.ts";
 import { cleanUp, startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
-import {
-  compiledSigo,
-  runHostDaemon,
-  runSigoCapture,
-  rustDaemonSocketPath,
-} from "./host-daemon-fixture.ts";
+import { compiledSigo, runHostDaemon, runSigoCapture } from "./host-daemon-fixture.ts";
 import { localOwnerFetch, signInLocalOwner } from "./local-environment.ts";
 
 const probe = String.raw`
@@ -174,48 +169,33 @@ test("real native callers require one human decision only in Agent context", asy
     expect(operationApprovalSchema.parse(await repeated.json()).state).toBe("approved");
 
     expect(runSigoCapture(env, ["device", "approval", "on", "--json"]).code).toBe(0);
-    const useRustSocket = existsSync(rustDaemonSocketPath(stateDirectory));
-    const direct = join(root, useRustSocket ? "direct.ts" : "direct.mjs");
-    if (useRustSocket) {
-      const localClient = new URL("./proto-backend/local-client.ts", import.meta.url);
-      const protocol = new URL("../../packages/daemon-protocol/src/index.ts", import.meta.url);
-      writeFileSync(
-        direct,
-        `
-        import { connectProtoLocalDaemon } from ${JSON.stringify(localClient.href)};
-        import { isDaemonRpcError, OwnerAccessService } from ${JSON.stringify(protocol.href)};
-        const client = await connectProtoLocalDaemon(${JSON.stringify(stateDirectory)});
-        try {
-          await client.rpc.unary(
-            OwnerAccessService.method.setOwnerPolicy,
-            { policy: "trust" },
-            { signal: AbortSignal.timeout(8_000) },
-          );
-          console.log(JSON.stringify({ kind: "applied" }));
-        } catch (error) {
-          if (isDaemonRpcError(error) && error.domainCode === "approval_required") {
-            console.log(JSON.stringify({ kind: "approval_required", requestId: error.details.request_id }));
-          } else {
-            throw error;
-          }
-        } finally {
-          client.close();
+    const direct = join(root, "direct.ts");
+    const localClient = new URL("./proto-backend/local-client.ts", import.meta.url);
+    const protocol = new URL("../../packages/daemon-protocol/src/index.ts", import.meta.url);
+    writeFileSync(
+      direct,
+      `
+      import { connectProtoLocalDaemon } from ${JSON.stringify(localClient.href)};
+      import { isDaemonRpcError, OwnerAccessService } from ${JSON.stringify(protocol.href)};
+      const client = await connectProtoLocalDaemon(${JSON.stringify(stateDirectory)});
+      try {
+        await client.rpc.unary(
+          OwnerAccessService.method.setOwnerPolicy,
+          { policy: "trust" },
+          { signal: AbortSignal.timeout(8_000) },
+        );
+        console.log(JSON.stringify({ kind: "applied" }));
+      } catch (error) {
+        if (isDaemonRpcError(error) && error.domainCode === "approval_required") {
+          console.log(JSON.stringify({ kind: "approval_required", requestId: error.details.request_id }));
+        } else {
+          throw error;
         }
-      `,
-      );
-    } else {
-      const client = new URL("../../apps/host-daemon/dist/protocol-client.js", import.meta.url);
-      writeFileSync(
-        direct,
-        `
-        import { requestNativeOwnerDevice } from ${JSON.stringify(client.href)};
-        const reply = await requestNativeOwnerDevice(${JSON.stringify(stateDirectory)},
-          { protocolVersion: [1], appVersion: "0.0.0", features: [] },
-          { action: "policy", policy: "trust" }, AbortSignal.timeout(8_000));
-        console.log(JSON.stringify(reply));
-      `,
-      );
-    }
+      } finally {
+        client.close();
+      }
+    `,
+    );
     const bypass = await inPane("agent", process.execPath, direct);
     expect(bypass.code, bypass.stderr).toBe(0);
     expect(JSON.parse(bypass.stdout), bypass.stdout).toMatchObject({ kind: "approval_required" });
@@ -306,48 +286,33 @@ test("unattributable native caller fails closed with caller_identity_unavailable
     });
     expect(policy()).toBe("approve");
 
-    const useRustSocket = existsSync(rustDaemonSocketPath(stateDirectory));
-    const direct = join(root, useRustSocket ? "direct-fail-closed.ts" : "direct-fail-closed.mjs");
-    if (useRustSocket) {
-      const localClient = new URL("./proto-backend/local-client.ts", import.meta.url);
-      const protocol = new URL("../../packages/daemon-protocol/src/index.ts", import.meta.url);
-      writeFileSync(
-        direct,
-        `
-        import { connectProtoLocalDaemon } from ${JSON.stringify(localClient.href)};
-        import { isDaemonRpcError, OwnerAccessService } from ${JSON.stringify(protocol.href)};
-        const client = await connectProtoLocalDaemon(${JSON.stringify(stateDirectory)});
-        try {
-          await client.rpc.unary(
-            OwnerAccessService.method.setOwnerPolicy,
-            { policy: "trust" },
-            { signal: AbortSignal.timeout(8_000) },
-          );
-          console.log(JSON.stringify({ kind: "applied" }));
-        } catch (error) {
-          if (isDaemonRpcError(error)) {
-            console.log(JSON.stringify({ kind: "error", code: error.domainCode }));
-          } else {
-            throw error;
-          }
-        } finally {
-          client.close();
+    const direct = join(root, "direct-fail-closed.ts");
+    const localClient = new URL("./proto-backend/local-client.ts", import.meta.url);
+    const protocol = new URL("../../packages/daemon-protocol/src/index.ts", import.meta.url);
+    writeFileSync(
+      direct,
+      `
+      import { connectProtoLocalDaemon } from ${JSON.stringify(localClient.href)};
+      import { isDaemonRpcError, OwnerAccessService } from ${JSON.stringify(protocol.href)};
+      const client = await connectProtoLocalDaemon(${JSON.stringify(stateDirectory)});
+      try {
+        await client.rpc.unary(
+          OwnerAccessService.method.setOwnerPolicy,
+          { policy: "trust" },
+          { signal: AbortSignal.timeout(8_000) },
+        );
+        console.log(JSON.stringify({ kind: "applied" }));
+      } catch (error) {
+        if (isDaemonRpcError(error)) {
+          console.log(JSON.stringify({ kind: "error", code: error.domainCode }));
+        } else {
+          throw error;
         }
-      `,
-      );
-    } else {
-      const client = new URL("../../apps/host-daemon/dist/protocol-client.js", import.meta.url);
-      writeFileSync(
-        direct,
-        `
-        import { requestNativeOwnerDevice } from ${JSON.stringify(client.href)};
-        const reply = await requestNativeOwnerDevice(${JSON.stringify(stateDirectory)},
-          { protocolVersion: [1], appVersion: "0.0.0", features: [] },
-          { action: "policy", policy: "trust" }, AbortSignal.timeout(8_000));
-        console.log(JSON.stringify(reply));
-      `,
-      );
-    }
+      } finally {
+        client.close();
+      }
+    `,
+    );
     const directOut = execFileSync(process.execPath, [direct], {
       env,
       encoding: "utf8",

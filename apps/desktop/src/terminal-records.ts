@@ -1,6 +1,5 @@
 import { CONVERSATIONS_CHANNEL_PATH } from "@sigo/conversations/contract";
 import { FILES_CHANNEL_PATH } from "@sigo/files/contract";
-import { TERMINAL_RECORDS_PATH } from "@sigo/terminals/contract";
 import { MessageChannelMain, type MessagePortMain, type Session, type WebContents } from "electron";
 
 import type { OwnerSession } from "./host-daemon-client.ts";
@@ -60,17 +59,10 @@ export interface RecordsWindow {
 }
 
 export interface TerminalRecordsOptions {
-  /** Bridge a renderer mux port directly onto the main process's Unix socket mux (`proto` mode). */
-  openUnixMux?(port: MessagePortMain, lifetime: AbortSignal): Promise<boolean> | boolean;
-  /** Bridge a renderer terminal-records port onto the main process's Unix socket mux (`proto` mode). */
-  openUnixRecords?(port: MessagePortMain, lifetime: AbortSignal): Promise<boolean> | boolean;
-  openHostedSecureChannel?(port: MessagePortMain, cookie: string): boolean;
-  /** Hand a terminal-records port to managed Host daemon; returns false when not managed. */
-  openHosted(port: MessagePortMain, cookie: string): boolean;
-  /** Hand a Files channel port to managed Host daemon; returns false when not managed. */
-  openHostedFiles(port: MessagePortMain, cookie: string): boolean;
-  /** Hand a Chat channel port to managed Host daemon; returns false when not managed. */
-  openHostedConversations(port: MessagePortMain, cookie: string): boolean;
+  /** Bridge a renderer mux port directly onto the main process's Unix socket mux. */
+  openUnixMux(port: MessagePortMain, lifetime: AbortSignal): Promise<boolean> | boolean;
+  /** Bridge a renderer terminal-records port onto the main process's Unix socket mux. */
+  openUnixRecords(port: MessagePortMain, lifetime: AbortSignal): Promise<boolean> | boolean;
   /** Current workbench window, or undefined if none. */
   window(): RecordsWindow | undefined;
   /** Discovered Relay origin of the active Service; undefined when local-only or discovery failed. */
@@ -136,93 +128,61 @@ export class TerminalRecords {
       else current.contents.postMessage(secureChannels.link, { request, link }, ports);
     };
     const signal = AbortSignal.any([current.lifetime, AbortSignal.timeout(OWNER_TIMEOUT_MS)]);
-    if (this.#options.openUnixMux) {
-      const { port1, port2 } = new MessageChannelMain();
-      try {
-        if (await this.#options.openUnixMux(port1, current.lifetime)) {
-          deliver({ kind: "port" }, [port2]);
-          return;
-        }
-      } catch (error) {
-        if (!signal.aborted) console.error(error);
-      }
-      port1.close();
-      port2.close();
-      deliver({ kind: "unavailable" });
-      return;
-    }
+    const { port1, port2 } = new MessageChannelMain();
     try {
-      const owner = await current.owner.owner(signal);
-      const { port1, port2 } = new MessageChannelMain();
-      if (this.#options.openHostedSecureChannel?.(port1, owner.cookie)) {
+      if (await this.#options.openUnixMux(port1, current.lifetime)) {
         deliver({ kind: "port" }, [port2]);
         return;
       }
-      port1.close();
-      port2.close();
-      if (await current.owner.hasSecureChannel(owner, signal))
-        deliver({ kind: "websocket", origin: owner.origin.origin });
-      else deliver({ kind: "update-required" });
     } catch (error) {
       if (!signal.aborted) console.error(error);
-      deliver({ kind: "unavailable" });
     }
+    port1.close();
+    port2.close();
+    deliver({ kind: "unavailable" });
   }
 
-  /** Reply to the window with a data channel (port or loopback URL); delivered to the page via preload. */
+  /** Reply to the window with a data channel port bridged onto the Unix socket mux. */
   async connect(current: RecordsWindow): Promise<void> {
-    if (this.#options.openUnixRecords) {
-      const deliver = (offer: RecordLinkOffer, ports: MessagePortMain[] = []) => {
-        if (!current.contents.isDestroyed())
-          current.contents.postMessage(terminalRecordsChannels.link, offer, ports);
-      };
-      const { port1, port2 } = new MessageChannelMain();
-      try {
-        if (await this.#options.openUnixRecords(port1, current.lifetime)) {
-          deliver({ kind: "port" }, [port2]);
-          return;
-        }
-      } catch (error: unknown) {
-        if (!current.lifetime.aborted) console.error(error);
+    const deliver = (offer: RecordLinkOffer, ports: MessagePortMain[] = []) => {
+      if (!current.contents.isDestroyed())
+        current.contents.postMessage(terminalRecordsChannels.link, offer, ports);
+    };
+    const { port1, port2 } = new MessageChannelMain();
+    try {
+      if (await this.#options.openUnixRecords(port1, current.lifetime)) {
+        deliver({ kind: "port" }, [port2]);
+        return;
       }
-      port1.close();
-      port2.close();
-      deliver({ kind: "unavailable" });
-      return;
+    } catch (error: unknown) {
+      if (!current.lifetime.aborted) console.error(error);
     }
-    return this.#connectStream(
-      current,
-      terminalRecordsChannels.link,
-      TERMINAL_RECORDS_PATH,
-      (port, cookie) => this.#options.openHosted(port, cookie),
-    );
+    port1.close();
+    port2.close();
+    deliver({ kind: "unavailable" });
   }
 
-  /** Reply to the window with a Files channel (port or loopback URL); delivered to the page via preload. */
+  /** Reply to the window with a Files channel loopback URL; delivered to the page via preload. */
   async connectFiles(current: RecordsWindow): Promise<void> {
-    return this.#connectStream(current, filesChannels.link, FILES_CHANNEL_PATH, (port, cookie) =>
-      this.#options.openHostedFiles(port, cookie),
-    );
+    return this.#connectLoopbackStream(current, filesChannels.link, FILES_CHANNEL_PATH);
   }
 
-  /** Reply to the window with a Chat channel (port or loopback URL); delivered to the page via preload. */
+  /** Reply to the window with a Chat channel loopback URL; delivered to the page via preload. */
   async connectConversations(current: RecordsWindow): Promise<void> {
-    return this.#connectStream(
+    return this.#connectLoopbackStream(
       current,
       conversationsChannels.link,
       CONVERSATIONS_CHANNEL_PATH,
-      (port, cookie) => this.#options.openHostedConversations(port, cookie),
     );
   }
 
-  async #connectStream(
+  async #connectLoopbackStream(
     current: RecordsWindow,
     linkChannel: string,
     wsPath: string,
-    openHosted: (port: MessagePortMain, cookie: string) => boolean,
   ): Promise<void> {
-    const deliver = (offer: RecordLinkOffer, ports: MessagePortMain[] = []) => {
-      if (!current.contents.isDestroyed()) current.contents.postMessage(linkChannel, offer, ports);
+    const deliver = (offer: RecordLinkOffer) => {
+      if (!current.contents.isDestroyed()) current.contents.postMessage(linkChannel, offer);
     };
     let owner: Awaited<ReturnType<OwnerSession["owner"]>>;
     try {
@@ -234,13 +194,6 @@ export class TerminalRecords {
       deliver({ kind: "unavailable" });
       return;
     }
-    const { port1, port2 } = new MessageChannelMain();
-    if (openHosted(port1, owner.cookie)) {
-      deliver({ kind: "port" }, [port2]);
-      return;
-    }
-    port1.close();
-    port2.close();
     const url = new URL(wsPath, owner.origin);
     url.protocol = "ws:";
     deliver({ kind: "websocket", url: url.href });

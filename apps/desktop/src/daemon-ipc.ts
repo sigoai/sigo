@@ -34,7 +34,7 @@ function ipcSignal(deps: DesktopIpcDeps): AbortSignal {
 
 /**
  * Registers main-process IPC handlers that bridge renderer `hello`, `status`, and `diagnostics`
- * calls onto Desktop's shared Unix socket mux (`VITE_SIGO_DAEMON_PROTOCOL=proto`).
+ * calls onto Desktop's shared Unix socket mux (ADR-0072).
  */
 export function registerDaemonProtoIpc(deps: DesktopIpcDeps): void {
   const { services, guard } = deps;

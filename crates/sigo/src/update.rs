@@ -16,7 +16,7 @@ use sigo_daemon::client::{LocalClientError, LocalDaemonClient};
 use sigo_daemon::loopback::resolve_web_assets_dir;
 use sigo_daemon::service::{
     ServiceState, daemon_registration, has_service_definition, query_service_status,
-    resolve_current_runtime, write_service_definition,
+    resolve_current_runtime, unregister_legacy_ts_services, write_service_definition,
 };
 use sigo_daemon::updater::{
     CutoverOptions, MIGRATION_PROGRESS_PREFIX, REHEARSED_SQLITE_STORES, RuntimeInstallResult,
@@ -670,6 +670,14 @@ pub fn run_update(
         }
     };
 
+    let removed_legacy = if bootstrap {
+        daemon_registration(&state_dir)
+            .map(|reg| unregister_legacy_ts_services(&reg.home, reg.manager))
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+
     if !bootstrap && !result.active {
         refresh_inactive_service_definition_best_effort(&state_dir, &home);
     }
@@ -700,10 +708,19 @@ pub fn run_update(
             result.version
         )
     };
-    let human = match &command_path {
+    let mut human = match &command_path {
         Some(path) => format!("{base_message}\nCommand installed at {path}."),
         None => base_message,
     };
+    if !removed_legacy.is_empty() {
+        human.push_str(&format!(
+            "\nRemoved legacy Host daemon service(s): {}.",
+            removed_legacy.join(", ")
+        ));
+        human.push_str(
+            "\nNext: link this Computer again with `sigo computer link` and approve Trusted devices with `sigo device approve`.",
+        );
+    }
 
     output.result(
         &RuntimeUpdateRecord {

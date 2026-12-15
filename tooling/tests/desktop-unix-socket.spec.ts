@@ -26,8 +26,7 @@ import { isProtoTestBackend } from "./proto-backend/switch.ts";
 import { startRustDesktopContract } from "./workbench-contract/desktop.ts";
 
 // Desktop Unix socket proto lane smoke spec (SIGO-831, ADR-0072):
-// Runs under `VITE_SIGO_DAEMON_PROTOCOL=proto` with `SIGO_TEST_CLI` pointing at the compiled Rust
-// `sigo` executable. Verifies:
+// Runs against the compiled Rust `sigo` executable over Desktop's local Unix socket mux. Verifies:
 // 1. Desktop connects directly to the Rust daemon over its Unix domain socket without spawning an
 //    in-process Electron utility Host daemon.
 // 2. Renderer completes `hello`, `status`, and `diagnostics` over main's shared Unix socket mux
@@ -98,7 +97,7 @@ test.describe("Desktop Rust Unix socket lane @desktop", () => {
   test("connects to Rust daemon over Unix socket for hello, status, diagnostics, and reconnects silently on restart @desktop", async () => {
     test.skip(
       !isProtoLane || !rustCli || !existsSync(rustCli),
-      "Requires Desktop proto build (VITE_SIGO_DAEMON_PROTOCOL=proto) and SIGO_TEST_CLI pointing at Rust sigo.",
+      "Requires compiled Rust sigo executable (SIGO_TEST_CLI or target/release/sigo).",
     );
     test.setTimeout(60_000);
 
@@ -201,7 +200,7 @@ test.describe("Desktop Rust Unix socket lane @desktop", () => {
   test("connects via the short private fallback socket when SIGO_STATE_DIR exceeds sun_path ceiling @desktop", async () => {
     test.skip(
       !isProtoLane || !rustCli || !existsSync(rustCli),
-      "Requires Desktop proto build (VITE_SIGO_DAEMON_PROTOCOL=proto) and SIGO_TEST_CLI pointing at Rust sigo.",
+      "Requires compiled Rust sigo executable (SIGO_TEST_CLI or target/release/sigo).",
     );
     test.setTimeout(60_000);
 
@@ -304,7 +303,7 @@ test.describe("Desktop Rust Unix socket lane @desktop", () => {
   test("manages multi-core discovery, persisted selection, connection log, power events, and local environment over Unix socket proto RPCs @desktop", async () => {
     test.skip(
       !isProtoLane || !rustCli || !existsSync(rustCli) || !process.env.SIGO_TEST_HC,
-      "Requires Desktop proto build (VITE_SIGO_DAEMON_PROTOCOL=proto), SIGO_TEST_CLI, and SIGO_TEST_HC.",
+      "Requires compiled Rust sigo executable and SIGO_TEST_HC.",
     );
     test.setTimeout(90_000);
 
@@ -442,7 +441,7 @@ test.describe("Desktop Rust Unix socket lane @desktop", () => {
     const hc = process.env.SIGO_TEST_HC;
     test.skip(
       !isProtoLane || !rustCli || !existsSync(rustCli) || !hc,
-      "Requires Desktop proto build (VITE_SIGO_DAEMON_PROTOCOL=proto), SIGO_TEST_CLI, and SIGO_TEST_HC.",
+      "Requires compiled Rust sigo executable and SIGO_TEST_HC.",
     );
     test.setTimeout(90_000);
 

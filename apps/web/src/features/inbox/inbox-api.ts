@@ -30,7 +30,6 @@ import { HTTPError } from "ky";
 import { pageOrigin } from "../account/page-location.ts";
 import { readDesktopBridge } from "../desktop/desktop-workbench.ts";
 import { LocalOwnerRequired } from "../environment/channel-port.ts";
-import { DAEMON_PROTOCOL } from "../environment/daemon-protocol.ts";
 import {
   computerClient,
   ensureLocalProtocolReady,
@@ -47,7 +46,7 @@ async function* followInbox(
   client: EnvironmentClient,
   signal: AbortSignal,
 ): AsyncGenerator<TerminalInbox> {
-  if (DAEMON_PROTOCOL === "proto" && client.target.via === "local" && !readDesktopBridge()) {
+  if (client.target.via === "local" && !readDesktopBridge()) {
     await ensureLocalProtocolReady(signal);
     const { createProtoLoopbackInboxCarrier, openProtoInboxStream, ProtoInboxUnauthorizedError } =
       await import("@sigo/terminals/proto-inbox");
@@ -245,7 +244,7 @@ export async function markInbox(
   signal?: AbortSignal,
 ) {
   const client = computerClient(current, entry.reference.environmentId);
-  if (DAEMON_PROTOCOL === "proto" && client.target.via === "local" && !readDesktopBridge()) {
+  if (client.target.via === "local" && !readDesktopBridge()) {
     await ensureLocalProtocolReady(signal);
     const { createProtoLoopbackInboxCarrier, requestProtoInboxMark } =
       await import("@sigo/terminals/proto-inbox");

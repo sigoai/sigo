@@ -45,7 +45,7 @@ test("ordinary lane rejects test tasks that transitively require the Rust termin
     },
     {
       task: "test",
-      taskId: "@sigo/cli#test",
+      taskId: "@sigo/desktop#test",
       command: "vitest run",
       dependencies: ["@sigo/web#build"],
     },

@@ -38,8 +38,6 @@ async function hostDaemonPids(electron: ElectronApplication): Promise<number[]> 
     const holder = await findServingHostDaemon(
       join(root, "state"),
       AbortSignal.timeout(1_500),
-      undefined,
-      "proto",
     ).catch(() => undefined);
     return holder?.host === "desktop" ? [holder.pid] : [];
   }

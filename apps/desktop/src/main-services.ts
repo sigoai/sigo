@@ -1,5 +1,4 @@
-import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { CORE_POWER_PATH, type CorePowerEventKind } from "@sigo/environment/contract";
@@ -8,11 +7,9 @@ import { app, session, type BrowserWindow, type Session } from "electron";
 
 import { DesktopAccount } from "./account.ts";
 import { createTerminalClipboard } from "./clipboard-files.ts";
-import { daemonProtocol } from "./daemon-protocol.ts";
 import { readDevWorkbench, serveDevPage } from "./dev-workbench.ts";
 import { HostDaemonClient, type OwnerSession } from "./host-daemon-client.ts";
 import { HostDaemonEnvironment } from "./host-daemon-environment.ts";
-import type { HostDaemonManager } from "./host-daemon-manager.ts";
 import { LoginItem } from "./login-item.ts";
 import { deviceName, testRestartDelay, type AgentRuntime } from "./main-agent.ts";
 import { isWorkbench } from "./main-agent.ts";
@@ -59,9 +56,8 @@ export interface DesktopServicesDeps {
 
 export interface DesktopServices {
   readonly stateDirectory: string;
-  readonly hostDaemon: ManagedHostDaemon | HostDaemonManager | UnixHostDaemon;
+  readonly hostDaemon: ManagedHostDaemon | UnixHostDaemon;
   readonly managedHost: ManagedHostDaemon | undefined;
-  readonly legacy: HostDaemonManager | undefined;
   readonly unixHost: UnixHostDaemon | undefined;
   readonly hostDaemonClient: HostDaemonClient;
   readonly hostSession: OwnerSession;
@@ -86,11 +82,7 @@ export interface DesktopServices {
 
 export async function createDesktopServices(deps: DesktopServicesDeps): Promise<DesktopServices> {
   const { dev, agentRuntime, agentAccount } = deps;
-  const protocolMode = daemonProtocol();
-  const isProto = protocolMode === "proto";
-  const stateDirectory = isProto
-    ? defaultProtoStateDirectory()
-    : process.env.SIGO_STATE_DIR || join(homedir(), ".sigo");
+  const stateDirectory = defaultProtoStateDirectory();
   const hostDaemonRestartDelayMs = testRestartDelay("SIGO_TEST_HOST_DAEMON_RESTART_MS");
   let offlineAssets = false;
   // Cached per active Account Service so CSP matches its discovered Relay origin.
@@ -101,25 +93,16 @@ export async function createDesktopServices(deps: DesktopServicesDeps): Promise<
     onChange: () => deps.getWindow()?.view.webContents.send(loginItemChannels.changed),
   });
 
-  const {
-    bundledRuntime,
-    hasBundledRuntime,
-    unixConnection,
-    unixHost,
-    managedHost,
-    legacy,
-    hostDaemon,
-  } = await createDesktopHostDaemon({
-    protocolMode,
-    stateDirectory,
-    isDev: dev !== undefined,
-    restartDelayMs: hostDaemonRestartDelayMs,
-    loginItem,
-    processLog,
-    onHostDaemonChange,
-    notifyLoginItemChanged: () =>
-      deps.getWindow()?.view.webContents.send(loginItemChannels.changed),
-  });
+  const { bundledRuntime, hasBundledRuntime, unixConnection, unixHost, managedHost, hostDaemon } =
+    await createDesktopHostDaemon({
+      stateDirectory,
+      isDev: dev !== undefined,
+      restartDelayMs: hostDaemonRestartDelayMs,
+      loginItem,
+      onHostDaemonChange,
+      notifyLoginItemChanged: () =>
+        deps.getWindow()?.view.webContents.send(loginItemChannels.changed),
+    });
   function onHostDaemonChange() {
     deps.getWindow()?.view.webContents.send(hostDaemonChangedChannel, hostDaemon.serving);
     deps.refreshTray();
@@ -134,8 +117,7 @@ export async function createDesktopServices(deps: DesktopServicesDeps): Promise<
   const hostDaemonClient = new HostDaemonClient({
     stateDirectory,
     appVersion: app.getVersion(),
-    protocol: protocolMode,
-    ...(unixConnection && { unixConnection }),
+    unixConnection,
     // In dev mode, `pnpm dev` runs Host daemon on this state directory: connect directly without waiting for host state.
     whenServing: (signal) => (dev ? Promise.resolve() : hostDaemon.whenServing(signal)),
   });
@@ -169,14 +151,13 @@ export async function createDesktopServices(deps: DesktopServicesDeps): Promise<
     hostRequest(CORE_POWER_PATH, { event, at }).catch((error: unknown) => console.error(error));
   }
   // Do not host a second Host daemon in dev mode: it would race for the state directory with the dev runner's Host daemon (e.g. during dev Host daemon restarts).
-  if (!dev || unixHost) void hostDaemon.launch();
+  if (!dev || unixHost) hostDaemon.launch();
   // Only a Desktop-owned foreground Host daemon process needs confirmation and shutdown before the UI exits.
   const quitGuard = new QuitGuard({
     needsConfirmation: () =>
-      (Boolean(legacy) || Boolean(unixHost?.ownsChild)) && deps.getTray()?.status.kind === "online",
+      Boolean(unixHost?.ownsChild) && deps.getTray()?.status.kind === "online",
     beforeExit: async () => {
-      if (legacy) await legacy.stop();
-      else if (unixHost?.ownsChild) await unixHost.stop();
+      if (unixHost?.ownsChild) await unixHost.stop();
       else if (managedHost?.serving)
         await hostRequest(
           "/api/handoff/presence",
@@ -270,18 +251,11 @@ export async function createDesktopServices(deps: DesktopServicesDeps): Promise<
   // Terminal data channel (ADR-0028, SIGO-289): directly to Host daemon via MessagePort when managed, or directly from the worker over loopback WebSocket when unmanaged;
   // the main process only hands off the port or injects the handshake cookie and never touches terminal bytes.
   const records = new TerminalRecords({
-    ...(unixConnection && {
-      openUnixMux: async (port, lifetime) => {
-        await bridgeRendererMuxPort(port, unixConnection, lifetime);
-        return true;
-      },
-      openUnixRecords: (port, lifetime) =>
-        bridgeRendererRecordsPort(port, unixConnection, lifetime),
-    }),
-    openHostedSecureChannel: (port, cookie) => legacy?.openSecureChannel(port, cookie) ?? false,
-    openHosted: (port, cookie) => legacy?.openRecords(port, cookie) ?? false,
-    openHostedFiles: (port, cookie) => legacy?.openFiles(port, cookie) ?? false,
-    openHostedConversations: (port, cookie) => legacy?.openConversations(port, cookie) ?? false,
+    openUnixMux: async (port, lifetime) => {
+      await bridgeRendererMuxPort(port, unixConnection, lifetime);
+      return true;
+    },
+    openUnixRecords: (port, lifetime) => bridgeRendererRecordsPort(port, unixConnection, lifetime),
     window: () => {
       const current = deps.getWindow();
       return (
@@ -325,7 +299,6 @@ export async function createDesktopServices(deps: DesktopServicesDeps): Promise<
     stateDirectory,
     hostDaemon,
     managedHost,
-    legacy,
     unixHost,
     hostDaemonClient,
     hostSession,

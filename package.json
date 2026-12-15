@@ -7,7 +7,6 @@
     "#test-fixtures/access-server": "./tooling/test-fixtures/access-server.ts",
     "#test-fixtures/accounts-client": "./tooling/test-fixtures/accounts-client.ts",
     "#test-fixtures/accounts-contract": "./tooling/test-fixtures/accounts-contract.ts",
-    "#test-fixtures/hc-rpc": "./tooling/test-fixtures/hc-rpc.ts",
     "#test-fixtures/keymap": "./tooling/test-fixtures/keymap.ts",
     "#test-fixtures/relay-client": "./tooling/test-fixtures/relay-client.ts",
     "#test-fixtures/relay-contract": "./tooling/test-fixtures/relay-contract.ts",
@@ -59,7 +58,7 @@
     "check:run": "pnpm proto:gen && pnpm proto:lint && pnpm proto:breaking && pnpm format:check && pnpm terms:check && node packages/terminal-vt/scripts/ghostty.ts --check-patches && pnpm lint && pnpm types:check && pnpm rust:check && pnpm test:unit",
     "rust:check": "node tooling/check/rust-check.mjs",
     "terms:check": "node tooling/check/terminology.mjs",
-    "vectors:generate": "SIGO_GOLDEN_VECTORS=write vitest run --project secure-channel --project terminals --project layout --project cli golden && oxfmt packages/golden-vectors/vectors",
+    "vectors:generate": "SIGO_GOLDEN_VECTORS=write vitest run --project secure-channel --project terminals --project layout golden && oxfmt packages/golden-vectors/vectors",
     "check:full": "node tooling/check/check.mjs",
     "check:full:run": "pnpm check && pnpm build:e2e && pnpm test:e2e && PLAYWRIGHT_JSON_OUTPUT_FILE=\"$SIGO_CHECK_GALLERY_REPORT\" pnpm test:gallery",
     "ticket": "node tooling/ticket/cli.mjs",
@@ -70,9 +69,9 @@
     "dev:open": "node --import ./tooling/dev/src/source-hooks.ts tooling/dev/src/inspect-cli.ts open",
     "dev:api": "node --import ./tooling/dev/src/source-hooks.ts tooling/dev/src/inspect-cli.ts api",
     "dev:core": "node tooling/dev/src/core-cli.ts",
-    "start": "pnpm --filter @sigo/cli start",
+    "start": "cargo run --locked -p sigo --",
     "db:check": "pnpm --filter @sigo/server db:check",
-    "build:cli": "pnpm --filter @sigo/cli build:binary",
+    "build:cli": "cargo build --release --locked -p sigo",
     "build:e2e": "pnpm build:test && pnpm build:cli"
   },
   "devDependencies": {

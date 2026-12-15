@@ -1,11 +1,7 @@
 import {
   createDaemonRpcServer,
   DaemonRpcError,
-  DirectoryFreshness,
   EnvironmentService,
-  EnvironmentSnapshotReason,
-  EnvironmentStreamService,
-  LocalCoreConnectionState,
   StatusCode,
   UPDATE_CLIENT_DOMAIN_CODE,
   UPDATE_DAEMON_DOMAIN_CODE,
@@ -17,18 +13,12 @@ import {
   EnvironmentUpdateRequired,
 } from "@sigo/environment/client";
 import { environmentHello } from "@sigo/environment/contract";
-import { TopicUnavailable } from "@sigo/relay/channel-client";
 import { createMemoryCarrierPair, openLocalSession, type Carrier } from "@sigo/secure-channel";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ComputerNotices } from "../workbench/workbench-computer-notices.tsx";
-import { LocalOwnerRequired } from "./channel-port.ts";
-import {
-  createProtoLocalProtocolExchange,
-  DAEMON_PROTOCOL,
-  openProtoLocalEnvironmentStream,
-} from "./daemon-protocol.ts";
+import { createProtoLocalProtocolExchange } from "./daemon-protocol.ts";
 
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children }: { children?: unknown }) => children,
@@ -88,16 +78,12 @@ function renderUpdatePrompt(update: EnvironmentUpdateRequired, desktop: boolean)
   );
 }
 
-describe("web build-time daemon protocol switch", () => {
+describe("web Protobuf daemon protocol", () => {
   afterEach(() => {
     cleanup();
   });
 
-  it("defaults to proto when VITE_SIGO_DAEMON_PROTOCOL is unset", () => {
-    expect(DAEMON_PROTOCOL).toBe("proto");
-  });
-
-  it("negotiates hello over local mux in proto mode", async () => {
+  it("negotiates hello over local mux", async () => {
     const server = startLocalMuxProtoServer((rpc) => {
       rpc.handleUnary(EnvironmentService.method.hello, (req) => ({
         protocolVersion: 1,
@@ -229,121 +215,5 @@ describe("web build-time daemon protocol switch", () => {
       exchange(environmentHello("1.0.0"), new AbortController().signal),
     ).rejects.toBeInstanceOf(EnvironmentHelloRefused);
     expect(fetch403).toHaveBeenCalledTimes(1);
-  });
-
-  it("streams snapshot, delta, and heartbeat events over local mux in proto mode", async () => {
-    const server = startLocalMuxProtoServer((rpc) => {
-      rpc.handleServerStream(EnvironmentStreamService.method.streamEnvironment, async function* () {
-        yield {
-          event: {
-            case: "snapshot" as const,
-            value: {
-              revision: 1,
-              generation: 1,
-              reason: EnvironmentSnapshotReason.INITIAL,
-              directory: {
-                environmentId: "env-local-proto",
-                name: "This computer",
-                freshness: DirectoryFreshness.FRESH,
-                cores: [
-                  {
-                    coreId: "core-1",
-                    name: "",
-                    freshness: DirectoryFreshness.FRESH,
-                    terminals: [
-                      {
-                        address: "t7",
-                        name: "probe",
-                        title: "probe",
-                        state: "live",
-                        chatHook: false,
-                      },
-                    ],
-                  },
-                ],
-              },
-              localCore: {
-                state: LocalCoreConnectionState.CONNECTED,
-                generation: 1,
-                freshness: DirectoryFreshness.FRESH,
-                lastSyncedAtMs: 1_790_000_000_000,
-              },
-              machines: [],
-            },
-          },
-        };
-        yield {
-          event: {
-            case: "heartbeat" as const,
-            value: {
-              revision: 1,
-              generation: 1,
-              atMs: 1_790_000_015_000,
-            },
-          },
-        };
-      });
-    });
-
-    const events = [];
-    for await (const ev of openProtoLocalEnvironmentStream(
-      new URL("http://127.0.0.1:9999"),
-      new AbortController().signal,
-      () => server.carrier,
-    )) {
-      events.push(ev);
-    }
-    expect(events).toHaveLength(2);
-    expect(events[0]).toMatchObject({
-      kind: "snapshot",
-      revision: 1,
-      directory: { environmentId: "env-local-proto" },
-      localCore: { state: "connected", freshness: "fresh" },
-    });
-    expect(events[1]).toMatchObject({ kind: "heartbeat", revision: 1 });
-    await server.close();
-  });
-
-  it("maps core_unavailable stream trailer to TopicUnavailable and 403 probe to LocalOwnerRequired", async () => {
-    const server = startLocalMuxProtoServer((rpc) => {
-      rpc.handleServerStream(EnvironmentStreamService.method.streamEnvironment, () => {
-        throw new DaemonRpcError(
-          StatusCode.UNAVAILABLE,
-          "core_unavailable",
-          "No reachable herdr-core instance.",
-        );
-      });
-    });
-
-    const drain = async () => {
-      for await (const _ev of openProtoLocalEnvironmentStream(
-        new URL("http://127.0.0.1:9999"),
-        new AbortController().signal,
-        () => server.carrier,
-      )) {
-        // Expect error before first event.
-      }
-    };
-    await expect(drain()).rejects.toBeInstanceOf(TopicUnavailable);
-    await server.close();
-
-    const failingCarrier = (): Carrier => {
-      throw new Error("Loopback channel closed.");
-    };
-    const fetch403 = vi.fn(
-      async () => new Response(JSON.stringify({ error: "local_owner_required" }), { status: 403 }),
-    ) as unknown as typeof fetch;
-
-    const drainUnauthorized = async () => {
-      for await (const _ev of openProtoLocalEnvironmentStream(
-        new URL("http://127.0.0.1:9999"),
-        new AbortController().signal,
-        failingCarrier,
-        fetch403,
-      )) {
-        // Expect LocalOwnerRequired.
-      }
-    };
-    await expect(drainUnauthorized()).rejects.toBeInstanceOf(LocalOwnerRequired);
   });
 });

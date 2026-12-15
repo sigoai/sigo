@@ -81,6 +81,12 @@ pub struct ServiceStatus {
     pub pid: Option<u32>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstallServiceOutcome {
+    pub status: ServiceStatus,
+    pub removed_legacy_services: Vec<String>,
+}
+
 #[derive(Debug, Error)]
 pub enum ServiceError {
     #[error("{message}")]
@@ -384,7 +390,14 @@ pub fn unregister_legacy_ts_services(home: &Path, manager: ServiceManagerKind) -
                 {
                     let domain = format!("gui/{}", crate::paths::current_euid());
                     let target = format!("{domain}/{label}");
+                    let running_pid = run_cmd("/bin/launchctl", &["print", &target])
+                        .ok()
+                        .filter(|out| out.code == 0)
+                        .and_then(|out| launchd_parse_pid(&out.stdout));
                     let _ = run_cmd("/bin/launchctl", &["bootout", &target]);
+                    if let Some(pid) = running_pid {
+                        let _ = wait_for_pid_exit(pid);
+                    }
                 }
                 let _ = fs::remove_file(&path);
                 removed.push(label);
@@ -395,6 +408,8 @@ pub fn unregister_legacy_ts_services(home: &Path, manager: ServiceManagerKind) -
                     &["--user", "disable", "--now", name_str],
                 );
                 let _ = fs::remove_file(&path);
+                let wants_link = dir.join("default.target.wants").join(name_str);
+                let _ = fs::remove_file(&wants_link);
                 did_remove_systemd = true;
                 removed.push(label);
             }
@@ -403,7 +418,75 @@ pub fn unregister_legacy_ts_services(home: &Path, manager: ServiceManagerKind) -
     if did_remove_systemd {
         let _ = run_cmd("/usr/bin/systemctl", &["--user", "daemon-reload"]);
     }
+    removed.sort();
     removed
+}
+
+/// Ensures an existing macOS LaunchAgent plist sets `ProcessType=Interactive` so launchd does not
+/// schedule the Host daemon below ordinary user processes (matching `main` commit `82596c27`).
+pub fn ensure_interactive_definition(reg: &ServiceRegistration) -> Result<bool, ServiceError> {
+    if reg.manager != ServiceManagerKind::Launchd {
+        return Ok(false);
+    }
+    let contents = match fs::read_to_string(&reg.definition) {
+        Ok(text) => text,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(err) => {
+            return Err(ServiceError::Failed {
+                message: format!("Could not read service definition: {err}"),
+                next: "sigo daemon status".to_owned(),
+            });
+        }
+    };
+    if contents.contains("<key>ProcessType</key>") {
+        return Ok(false);
+    }
+    let marker = "<key>RunAtLoad</key>";
+    if !contents.contains(marker) {
+        return Ok(false);
+    }
+    let updated = contents.replacen(
+        marker,
+        &format!("<key>ProcessType</key><string>Interactive</string>\n{marker}"),
+        1,
+    );
+    replace_service_definition(&reg.definition, &updated)?;
+    Ok(true)
+}
+
+fn replace_service_definition(definition: &Path, contents: &str) -> Result<(), ServiceError> {
+    let tmp_path = definition.with_file_name(format!(
+        "{}.{}.tmp",
+        definition
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("service"),
+        Uuid::new_v4()
+    ));
+
+    let mut opts = OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    opts.mode(0o600);
+
+    let write_res = (|| -> std::io::Result<()> {
+        let mut file = opts.open(&tmp_path)?;
+        #[cfg(unix)]
+        file.set_permissions(fs::Permissions::from_mode(0o600))?;
+        file.write_all(contents.as_bytes())?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&tmp_path, definition)?;
+        Ok(())
+    })();
+    if let Err(err) = write_res {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(ServiceError::Failed {
+            message: format!("Could not write service definition: {err}"),
+            next: "sigo daemon status".to_owned(),
+        });
+    }
+    Ok(())
 }
 
 /// Atomically writes the OS service definition file (`0600`) and creates the log file (`0600`).
@@ -434,39 +517,7 @@ pub fn write_service_definition(
         ServiceManagerKind::Launchd => render_launchd_plist(reg, executable),
         ServiceManagerKind::Systemd => render_systemd_unit(reg, executable),
     };
-
-    let tmp_path = reg.definition.with_file_name(format!(
-        "{}.{}.tmp",
-        reg.definition
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("service"),
-        Uuid::new_v4()
-    ));
-
-    let mut opts = OpenOptions::new();
-    opts.write(true).create_new(true);
-    #[cfg(unix)]
-    opts.mode(0o600);
-
-    let write_res = (|| -> std::io::Result<()> {
-        let mut file = opts.open(&tmp_path)?;
-        #[cfg(unix)]
-        file.set_permissions(fs::Permissions::from_mode(0o600))?;
-        file.write_all(contents.as_bytes())?;
-        file.sync_all()?;
-        drop(file);
-        fs::rename(&tmp_path, &reg.definition)?;
-        Ok(())
-    })();
-    if let Err(err) = write_res {
-        let _ = fs::remove_file(&tmp_path);
-        return Err(ServiceError::Failed {
-            message: format!("Could not write service definition: {err}"),
-            next: "sigo daemon status".to_owned(),
-        });
-    }
-    Ok(())
+    replace_service_definition(&reg.definition, &contents)
 }
 
 pub fn has_service_definition(reg: &ServiceRegistration) -> Result<bool, ServiceError> {
@@ -520,21 +571,29 @@ pub fn query_service_status(reg: &ServiceRegistration) -> Result<ServiceStatus, 
 }
 
 /// Installs and starts the Host daemon OS user service, idempotently removing legacy `sh.sigo.daemon.*`.
-pub fn install_service(reg: &ServiceRegistration) -> Result<ServiceStatus, ServiceError> {
-    let (executable, _version) = resolve_current_runtime(&reg.home)?;
-    verify_runtime_signature(&executable)?;
-
+pub fn install_service(reg: &ServiceRegistration) -> Result<InstallServiceOutcome, ServiceError> {
     let _lock = acquire_registration_lock(&reg.home)?;
-    let _ = unregister_legacy_ts_services(&reg.home, reg.manager);
-    if !has_service_definition(reg)? {
+    let installed = has_service_definition(reg)?;
+    let removed_legacy_services = if !installed {
+        let (executable, _version) = resolve_current_runtime(&reg.home)?;
+        verify_runtime_signature(&executable)?;
+        let removed = unregister_legacy_ts_services(&reg.home, reg.manager);
         write_service_definition(reg, &executable)?;
-    }
+        removed
+    } else {
+        let removed = unregister_legacy_ts_services(&reg.home, reg.manager);
+        let _ = ensure_interactive_definition(reg);
+        removed
+    };
 
     match reg.manager {
         ServiceManagerKind::Launchd => launchd_start(reg)?,
         ServiceManagerKind::Systemd => systemd_enable_now(reg)?,
     }
-    query_service_status(reg)
+    Ok(InstallServiceOutcome {
+        status: query_service_status(reg)?,
+        removed_legacy_services,
+    })
 }
 
 pub fn uninstall_service(reg: &ServiceRegistration) -> Result<ServiceStatus, ServiceError> {
@@ -573,6 +632,7 @@ pub fn start_service(reg: &ServiceRegistration) -> Result<ServiceStatus, Service
             next: "sigo daemon install".to_owned(),
         });
     }
+    let _ = ensure_interactive_definition(reg);
     match reg.manager {
         ServiceManagerKind::Launchd => launchd_start(reg)?,
         ServiceManagerKind::Systemd => {
@@ -615,6 +675,7 @@ pub fn restart_service(reg: &ServiceRegistration) -> Result<ServiceStatus, Servi
             next: "sigo daemon install".to_owned(),
         });
     }
+    let _ = ensure_interactive_definition(reg);
     match reg.manager {
         ServiceManagerKind::Launchd => {
             launchd_bootout(reg)?;
@@ -1001,6 +1062,70 @@ mod tests {
         // Second invocation is idempotent.
         let removed_again = unregister_legacy_ts_services(&root, ServiceManagerKind::Launchd);
         assert!(removed_again.is_empty());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn legacy_ts_systemd_unregistration_is_idempotent_and_cleans_wants_symlink() {
+        let root = std::env::temp_dir().join(format!(
+            "sigo-legacy-systemd-{}-{}",
+            std::process::id(),
+            Uuid::new_v4()
+        ));
+        let unit_dir = root.join(".config/systemd/user");
+        let wants_dir = unit_dir.join("default.target.wants");
+        fs::create_dir_all(&wants_dir).unwrap();
+
+        let legacy_unit = unit_dir.join("sh.sigo.daemon.abc123.def456.service");
+        let legacy_link = wants_dir.join("sh.sigo.daemon.abc123.def456.service");
+        let rust_unit = unit_dir.join("sh.sigo.host.abc123.def456.service");
+        fs::write(&legacy_unit, "[Unit]\nDescription=Legacy\n").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&legacy_unit, &legacy_link).unwrap();
+        fs::write(&rust_unit, "[Unit]\nDescription=Rust\n").unwrap();
+
+        let removed = unregister_legacy_ts_services(&root, ServiceManagerKind::Systemd);
+        assert_eq!(removed, vec!["sh.sigo.daemon.abc123.def456"]);
+        assert!(!legacy_unit.exists());
+        assert!(!legacy_link.exists());
+        assert!(rust_unit.exists());
+
+        let removed_again = unregister_legacy_ts_services(&root, ServiceManagerKind::Systemd);
+        assert!(removed_again.is_empty());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn ensure_interactive_definition_upgrades_existing_launchd_plist_idempotently() {
+        let root = std::env::temp_dir().join(format!(
+            "sigo-interactive-plist-{}-{}",
+            std::process::id(),
+            Uuid::new_v4()
+        ));
+        let agents = root.join("Library/LaunchAgents");
+        fs::create_dir_all(&agents).unwrap();
+        let def = agents.join("sh.sigo.host.aaaa.bbbb.plist");
+        fs::write(
+            &def,
+            "<plist><dict>\n<key>Label</key><string>sh.sigo.host.aaaa.bbbb</string>\n<key>RunAtLoad</key><true/>\n</dict></plist>\n",
+        )
+        .unwrap();
+        let reg = ServiceRegistration {
+            home: root.clone(),
+            state_directory: root.join("state"),
+            label: "sh.sigo.host.aaaa.bbbb".to_owned(),
+            definition: def.clone(),
+            log_file: root.join("state/logs/sigo.log"),
+            manager: ServiceManagerKind::Launchd,
+            service_origin: "https://api.sigo.sh".to_owned(),
+        };
+
+        assert!(ensure_interactive_definition(&reg).unwrap());
+        let updated = fs::read_to_string(&def).unwrap();
+        assert!(updated.contains("<key>ProcessType</key><string>Interactive</string>"));
+        assert!(!ensure_interactive_definition(&reg).unwrap());
 
         let _ = fs::remove_dir_all(&root);
     }

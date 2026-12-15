@@ -84,6 +84,8 @@ The first stage blocks all other work. In it, a spike that links the real depend
 
 The Rust daemon is built alongside the TypeScript daemon on `main`, which keeps shipping until parity. Phases are: spike, foundations, daemon, CLI, Workspace replica, Runtime, client switch, cutover. Clients follow expand and contract: Web, Desktop, and Mobile carry the generated daemon client beside the oRPC client, chosen by a build-time switch that defaults to oRPC, so production builds never change before cutover. Each capability slice delivers its Rust daemon behavior and the generated-client path together, and black-box browser and device suites run a generated-client build against the Rust executable. Clients flip the default only after the Runtime reaches parity. One release then installs the Rust daemon and deletes `apps/cli`, `apps/host-daemon`, and `packages/hc-rpc`. The two daemons never serve clients at the same time.
 
+Cutover completed in `SIGO-874`: `apps/cli`, `apps/host-daemon`, `packages/hc-rpc`, all daemon oRPC client paths, all build-time protocol switches, and `SPEC_SERVER_IMPORT_ALLOWLIST` have been deleted; Web, Desktop, Mobile, and release packaging use the Rust `sigo` binary and Protobuf daemon protocol exclusively.
+
 ## Superseded decisions
 
 - [ADR-0062](./0062-os-managed-host-daemon.md): the supervisor and worker process model, worker generations with writer and Relay transfer, terminal stream handoff between workers, the oRPC and Zod v4 protocol, and WebSocket over the Unix socket. Its lifetime, service registration, Local owner, `hello` negotiation, and runtime store principles remain.

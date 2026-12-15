@@ -132,12 +132,9 @@ test("start at login runs Host daemon in the background without opening a window
       .poll(
         async () =>
           (
-            await findServingHostDaemon(
-              join(root!, "state"),
-              AbortSignal.timeout(1_500),
-              undefined,
-              "proto",
-            ).catch(() => undefined)
+            await findServingHostDaemon(join(root!, "state"), AbortSignal.timeout(1_500)).catch(
+              () => undefined,
+            )
           )?.host,
         { timeout: 15_000 },
       )

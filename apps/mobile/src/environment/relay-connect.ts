@@ -1,7 +1,4 @@
 import { sha256 } from "@noble/hashes/sha2.js";
-import { beginChannelGrant } from "@sigo/access/channel-client";
-import { AddDeviceRefused } from "@sigo/access/client";
-import { DEVICE_ACCESS_PATHS } from "@sigo/access/contract";
 import { MOBILE_APP_ORIGIN } from "@sigo/accounts/contract";
 import { EnvironmentUpdateRequired } from "@sigo/environment/client";
 import {
@@ -10,19 +7,17 @@ import {
   ChannelRevoked,
   createCertifiedChannelConnector,
   openRelayCarrier,
-  requestChannelSession,
   type ChannelManagerOptions,
 } from "@sigo/relay/channel-client";
 import type { ChannelManager } from "@sigo/relay/channel-client";
 import { CHANNEL_PING_PATH } from "@sigo/relay/contract";
-import { z } from "zod";
 
 import { accountApi, AccountSessionExpired, GrantRefused } from "../account/account-api.ts";
 import { readBearer } from "../account/account-client.ts";
 import { readServiceRelay } from "../account/service-relay.ts";
 import { clearMobileEnvironment } from "../security/access-scopes.ts";
 import { EnvironmentError } from "./connection.ts";
-import { daemonProtocol, negotiateMobileDaemonHello } from "./daemon-protocol.ts";
+import { negotiateMobileDaemonHello } from "./daemon-protocol.ts";
 import { loadDevice, loadOrCreateDevice } from "./device-key.ts";
 import { mobileDeviceLabel } from "./device-label.ts";
 import { AccessRefused } from "./join.ts";
@@ -30,7 +25,6 @@ import type { PendingApproval, Target } from "./relay-target.ts";
 import { countRelayTraffic } from "./relay-traffic.ts";
 const TOKEN_REFRESH_MS = 10 * 60 * 1000;
 const ADMISSION_TIMEOUT_MS = 15_000;
-const trustedTicket = z.object({ trusted: z.literal(true) });
 
 type NativeWebSocket = new (
   url: string,
@@ -122,20 +116,8 @@ export function createMobileConnector(
       carrier: (attemptSignal) => carrier(attemptSignal).carrier,
       ...(ticket && {
         async redeemTicket(transport, attemptSignal) {
-          if (daemonProtocol === "proto") {
-            const { redeemProtoChannelTicket } = await import("@sigo/environment/proto-relay");
-            await redeemProtoChannelTicket(transport, ticket, attemptSignal);
-            return;
-          }
-          const reply = await requestChannelSession(
-            transport,
-            DEVICE_ACCESS_PATHS.ticket,
-            ticket,
-            attemptSignal,
-          );
-          if (reply.status === 403) throw new AddDeviceRefused("invalid_ticket");
-          if (reply.status !== 200) throw new EnvironmentError(reply.status);
-          trustedTicket.parse(reply.body);
+          const { redeemProtoChannelTicket } = await import("@sigo/environment/proto-relay");
+          await redeemProtoChannelTicket(transport, ticket, attemptSignal);
         },
       }),
       ...(target.enroll &&
@@ -171,11 +153,8 @@ export function createMobileConnector(
                 if (attemptApproval) attemptApproval.status = status;
               },
             };
-            if (daemonProtocol === "proto") {
-              const { beginProtoChannelGrant } = await import("@sigo/environment/proto-relay");
-              return beginProtoChannelGrant(grantOptions, attemptSignal);
-            }
-            return beginChannelGrant(grantOptions, attemptSignal);
+            const { beginProtoChannelGrant } = await import("@sigo/environment/proto-relay");
+            return beginProtoChannelGrant(grantOptions, attemptSignal);
           },
         }),
     });
@@ -184,9 +163,7 @@ export function createMobileConnector(
     try {
       delete target.updateRequired;
       connected = await connector(early, active);
-      if (daemonProtocol === "proto") {
-        await negotiateMobileDaemonHello(connected.session, active);
-      }
+      await negotiateMobileDaemonHello(connected.session, active);
     } catch (error) {
       if (error instanceof EnvironmentUpdateRequired) {
         target.updateRequired = error;
@@ -219,8 +196,6 @@ export function createMobileConnector(
     void readManager()
       .request(key, CHANNEL_PING_PATH, {}, { signal: active })
       .catch(() => undefined);
-    return daemonProtocol === "proto"
-      ? { ...connected, earlyAccepted: false, approval }
-      : { ...connected, approval };
+    return { ...connected, earlyAccepted: false, approval };
   };
 }

@@ -24,7 +24,6 @@
     "@cloudflare/workers-types": "5.20260730.1",
     "@sigo/access": "workspace:*",
     "@sigo/environment": "workspace:*",
-    "@sigo/host-daemon": "workspace:*",
     "@sigo/secure-channel": "workspace:*",
     "@sigo/terminals": "workspace:*",
     "@sigo/typescript-config": "workspace:*",

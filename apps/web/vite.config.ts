@@ -35,9 +35,6 @@ function releaseVersion(): Plugin {
 export default defineConfig({
   define: {
     "import.meta.env.VITE_SIGO_RELEASE_SHA": JSON.stringify(process.env["SIGO_RELEASE_SHA"] || ""),
-    "import.meta.env.VITE_SIGO_DAEMON_PROTOCOL": JSON.stringify(
-      process.env["VITE_SIGO_DAEMON_PROTOCOL"] === "orpc" ? "orpc" : "proto",
-    ),
   },
   resolve: {
     dedupe: ["react", "react-dom", "@tanstack/react-query", "@tanstack/react-db"],

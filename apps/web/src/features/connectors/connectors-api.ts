@@ -5,7 +5,6 @@ import { useEffect } from "react";
 import { z } from "zod";
 
 import { pageOrigin } from "../account/page-location.ts";
-import { DAEMON_PROTOCOL } from "../environment/daemon-protocol.ts";
 import {
   computerClient,
   environmentKey,
@@ -88,7 +87,7 @@ export function createWebConnectorTransport(client: EnvironmentClient): Connecto
     },
   };
 
-  if (DAEMON_PROTOCOL !== "proto" || client.target.via !== "local") {
+  if (client.target.via !== "local") {
     return orpcTransport;
   }
 

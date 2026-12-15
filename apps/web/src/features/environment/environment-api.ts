@@ -28,10 +28,7 @@ import {
   WebApprovalPending,
   type WebChannelAttachment,
 } from "./channel-worker-bridge.ts";
-import {
-  createOrpcLocalProtocolExchange,
-  createProtoLocalProtocolExchange,
-} from "./daemon-protocol.ts";
+import { createProtoLocalProtocolExchange } from "./daemon-protocol.ts";
 import {
   EnvironmentNotInAccountError,
   remoteConnection,
@@ -78,9 +75,7 @@ const METADATA_PATHS: ReadonlySet<string> = new Set([
 
 const localProtocol = environmentProtocolSession(
   environmentHello(import.meta.env.VITE_SIGO_RELEASE_SHA || version),
-  import.meta.env.VITE_SIGO_DAEMON_PROTOCOL === "orpc"
-    ? createOrpcLocalProtocolExchange(pageOrigin)
-    : createProtoLocalProtocolExchange(pageOrigin),
+  createProtoLocalProtocolExchange(pageOrigin),
 );
 
 /** Negotiate the Local workbench daemon protocol once per session, mapping 403 to LocalOwnerRequired. */

@@ -3,14 +3,12 @@ import { join } from "node:path";
 
 import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
 
-import {
-  issueLocalOwnerToken,
-  localWorkbenchUrl,
-  readLocalCredential,
-} from "../../contexts/access/src/server.ts";
+import { findServingHostDaemon } from "../../apps/desktop/src/host-daemon-client.ts";
 import { inboxEntryIdentity, inboxEntrySchema } from "../../contexts/terminals/src/contract.ts";
 import { cleanUp, seedSinglePaneSpace, startCore, type FixtureAgent } from "./core-fixture.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
+import { runSigoCapture } from "./host-daemon-fixture.ts";
+import { localOwnerFetch } from "./local-environment.ts";
 import { seedTerminalKeyboardCalibration } from "./terminal-keyboard-fixture.ts";
 
 // SIGO-162: One Environment service per computer (ADR-0014). The desktop window connects to Host daemon in the utility process via `sigo-local://`
@@ -28,14 +26,12 @@ function hex(text: string) {
   return Buffer.from(text).toString("hex");
 }
 
-/** PIDs of desktop-managed Host daemon utility processes. */
-function hostDaemonPids(app: ElectronApplication) {
-  return app.evaluate(({ app: electronApp }) =>
-    electronApp
-      .getAppMetrics()
-      .filter((metric) => metric.type === "Utility" && metric.name === "Sigo Host daemon")
-      .map((metric) => metric.pid),
+/** PID of the Desktop-managed Rust Host daemon process for this state directory. */
+async function hostDaemonPids(stateDir: string): Promise<number[]> {
+  const holder = await findServingHostDaemon(stateDir, AbortSignal.timeout(1_500)).catch(
+    () => undefined,
   );
+  return holder?.host === "desktop" ? [holder.pid] : [];
 }
 
 /** Read whether the probe entry in `/api/inbox` is marked read via each page's own transport (protocol for desktop, same-origin loopback for browser). */
@@ -123,12 +119,18 @@ test("desktop and local browser share one Host daemon for control arbitration an
     const desktop = await app.firstWindow({ timeout: 10_000 });
     const path = await probePath(desktop);
 
-    // Local browser: read the local credential from the state dir like `sigo open`, issue a one-time token, and open the same Host daemon's local page.
-    const credential = readLocalCredential(join(root, "state"));
-    if (!credential)
-      throw new Error("Desktop-managed Host daemon did not write a local credential.");
+    // Local browser: ask `sigo open --print --json` for a single-use Local workbench link.
+    const opened = JSON.parse(
+      runSigoCapture({ PATH: process.env.PATH, SIGO_STATE_DIR: join(root, "state") }, [
+        "open",
+        "--print",
+        "--json",
+      ]).stdout,
+    ) as { url?: string };
+    if (!opened.url)
+      throw new Error("Desktop-managed Host daemon did not return a Local workbench URL.");
     const page = await context.newPage();
-    const localUrl = localWorkbenchUrl(credential, issueLocalOwnerToken(credential));
+    const localUrl = new URL(opened.url);
     // Seed Web exit-key calibration per SIGO-228 first; otherwise terminal input ignores keystrokes.
     await seedTerminalKeyboardCalibration(page, new URL(localUrl.href).origin);
     await page.goto(localUrl.href);
@@ -137,23 +139,23 @@ test("desktop and local browser share one Host daemon for control arbitration an
       page.locator('[data-slot="computer-spaces"] [data-slot="status-dot"][title="Online"]'),
     ).toBeVisible({ timeout: 20_000 });
 
-    // Single writer for Inbox marks: marking read in browser is reflected as read when desktop queries via protocol.
+    // Single writer for Inbox marks: marking read over loopback proto mux is reflected as read when desktop queries via Unix socket protocol.
+    const loopbackOwner = await localOwnerFetch(join(root, "state"), localUrl.origin);
+    const loopbackProbeRead = async () => {
+      const response = await loopbackOwner("/api/inbox", {});
+      const inbox = (await response.json()) as {
+        entries: { reference: { address: string }; mark: { read: boolean } }[];
+      };
+      return inbox.entries.find(({ reference }) => reference.address === "t7")?.mark.read;
+    };
     await expect.poll(() => probeRead(desktop), { timeout: 15_000 }).toBe(false);
-    await expect.poll(() => probeRead(page), { timeout: 15_000 }).toBe(false);
-    const marked = await page.evaluate(
-      async (entry) => {
-        const response = await fetch("/api/inbox/mark", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ mark: { action: "read", entry } }),
-        });
-        return response.status;
-      },
-      await desktopInboxIdentity(desktop),
-    );
-    expect(marked).toBe(200);
+    await expect.poll(loopbackProbeRead, { timeout: 15_000 }).toBe(false);
+    const markResponse = await loopbackOwner("/api/inbox/mark", {
+      mark: { action: "read", entry: await desktopInboxIdentity(desktop) },
+    });
+    expect(markResponse.status).toBe(200);
     await expect.poll(() => probeRead(desktop), { timeout: 15_000 }).toBe(true);
-    expect(await probeRead(page)).toBe(true);
+    expect(await loopbackProbeRead()).toBe(true);
 
     // Type from each side once: Take control is arbitrated inside the same Host daemon.
     // Desktop types first: input reaches the probe.
@@ -227,12 +229,13 @@ test("killing Host daemon briefly disconnects then auto-reconnects to the same t
     await expect(palette).toBeVisible();
     await palette.fill("single");
 
-    const [pid] = await hostDaemonPids(app);
+    const stateDir = join(root, "state");
+    const [pid] = await hostDaemonPids(stateDir);
     if (!pid) throw new Error("No managed Host daemon process found.");
     process.kill(pid, "SIGKILL");
     // Host restarts with backoff (1s initially): a new Host daemon process appears.
     await expect
-      .poll(async () => (await hostDaemonPids(app!)).filter((next) => next !== pid), {
+      .poll(async () => (await hostDaemonPids(stateDir)).filter((next) => next !== pid), {
         timeout: 20_000,
       })
       .toHaveLength(1);

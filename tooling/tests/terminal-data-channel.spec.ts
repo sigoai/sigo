@@ -18,7 +18,6 @@ import { promisify } from "node:util";
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
-import { issueLocalOwnerToken, readLocalCredential } from "../../contexts/access/src/server.ts";
 import { LOCAL_CHANNEL_PATH, LOCAL_CHANNEL_PROTOCOL } from "../../contexts/relay/src/contract.ts";
 import {
   decodeDownstreamRecord,
@@ -34,6 +33,7 @@ import { captureScreen, cleanUp, coreRpc, seedSinglePaneSpace, startCore } from 
 import { compiledSigo, runHostDaemon, runSigoCapture } from "./host-daemon-fixture.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 import { isProtoTestBackend } from "./proto-backend/index.ts";
+import { redeemProtoLocalOwnerCookie } from "./proto-backend/local-owner.ts";
 import { openRecordsChannel } from "./records-channel.ts";
 import {
   activeWorkerPids,
@@ -55,16 +55,7 @@ const emitter = fileURLToPath(new URL("./emit-bytes.py", import.meta.url));
 
 /** Redeem a Local owner cookie like `sigo open`. */
 async function ownerCookie(local: LocalEnvironment) {
-  const credential = readLocalCredential(String(local.env.SIGO_STATE_DIR));
-  if (!credential) throw new Error("没有本机凭据。");
-  const response = await fetch(new URL("/api/local/session", local.origin), {
-    method: "POST",
-    headers: { Origin: local.origin, "Content-Type": "application/json" },
-    body: JSON.stringify({ token: issueLocalOwnerToken(credential) }),
-  });
-  const cookie = response.headers.getSetCookie()[0]?.split(";")[0];
-  if (!cookie) throw new Error(`兑换失败：${response.status}`);
-  return cookie;
+  return redeemProtoLocalOwnerCookie(String(local.env.SIGO_STATE_DIR), local.origin);
 }
 
 /** Send a WebSocket upgrade request and check only the handshake result (101 or error status and code). */

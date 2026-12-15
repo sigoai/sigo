@@ -6,12 +6,10 @@ import {
   serveWorkbenchApi,
   type WorkbenchWindow,
 } from "../../../apps/desktop/src/workbench-protocol.ts";
-import { startHostDaemon } from "../../../apps/host-daemon/src/daemon.ts";
 import { compiledSigo, runHostDaemon } from "../host-daemon-fixture.ts";
 import {
   callProtoLayoutHttpRoute,
   connectProtoLocalDaemon,
-  isProtoTestBackend,
   streamProtoLayoutWatchAsNdjsonResponse,
 } from "../proto-backend/index.ts";
 import {
@@ -22,15 +20,8 @@ import {
 } from "./harness.ts";
 
 // Desktop protocol (`sigo-local://workbench/api/...`, ADR-0011, ADR-0014, ADR-0072):
-// - Under the Rust proto lane (`VITE_SIGO_DAEMON_PROTOCOL=proto` or `SIGO_TEST_CLI` set), starts
-//   the compiled Rust `sigo` binary (`sigo daemon run`) and connects `HostDaemonClient` directly
-//   over its local Unix domain socket (peer credentials + process start time, no Noise).
-// - Under default `orpc` mode (neither env var set), keeps the existing in-process Host daemon
-//   loopback path untouched until cutover.
-
-export function isRustDesktopContractMode(): boolean {
-  return isProtoTestBackend() || Boolean(process.env.SIGO_TEST_CLI);
-}
+// starts the compiled Rust `sigo` binary (`sigo daemon run`) and connects `HostDaemonClient`
+// directly over its local Unix domain socket (peer credentials + process start time, no Noise).
 
 /**
  * Starts the Desktop workbench-contract environment backed by the compiled Rust `sigo` binary and
@@ -68,7 +59,6 @@ export async function startRustDesktopContract({
   const hostDaemonClient = new HostDaemonClient({
     stateDirectory,
     appVersion: "0.1.0",
-    protocol: "proto",
   });
   const windows: WorkbenchWindow[] = [];
   try {
@@ -157,51 +147,6 @@ export const desktopProtocol: WorkbenchTransport = {
   multiClient: true,
   deviations: {},
   async start({ root, core }) {
-    if (isRustDesktopContractMode()) {
-      return startRustDesktopContract({ root, core });
-    }
-    const stateDirectory = join(root, "desktop-state");
-    const started = await startHostDaemon({
-      host: "desktop",
-      stateDirectory,
-      coreSockets: [core.socketPath],
-      // State directory has no account attached and no Relay URL: local listener only.
-      port: 0,
-    });
-    if (started.kind !== "started") throw new Error("The Host daemon failed to start.");
-    const { hostDaemon } = started;
-    const hostDaemonClient = new HostDaemonClient({ stateDirectory });
-    const environmentId = hostDaemon.environmentId;
-    const windows: WorkbenchWindow[] = [];
-    return {
-      environmentId,
-      async client() {
-        const window: WorkbenchWindow = {
-          lifetime: new AbortController(),
-          hostDaemon: hostDaemonClient.session(),
-        };
-        windows.push(window);
-        return workbenchClient(
-          {
-            async post(path, body, signal) {
-              const request = new Request(`sigo-local://workbench${path}`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body,
-                signal,
-              });
-              return {
-                response: await serveWorkbenchApi(request, window),
-              };
-            },
-          },
-          { kind: "computer" },
-        );
-      },
-      async stop() {
-        for (const window of windows) window.lifetime.abort();
-        await hostDaemon.stop();
-      },
-    };
+    return startRustDesktopContract({ root, core });
   },
 };

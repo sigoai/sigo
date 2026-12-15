@@ -75,7 +75,6 @@ jobs:
           terminal-vt: "false"
           playwright-cache: "false"
       - run: pnpm format:check
-      - run: pnpm --filter @sigo/cli schema:check
       - if: env.DOCS_CHECK == 'true'
         run: pnpm exec vitest run tooling/tests/docs.test.mjs
       - if: env.DOCS_CHECK != 'true'
@@ -335,19 +334,20 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           playwright-cache: "false"
-      - uses: ./.github/actions/setup-sigo-bun
       - if: runner.os == 'Linux'
         run: pnpm build:e2e
       - if: runner.os == 'macOS'
         run: |
-          pnpm build:test --filter=@sigo/cli...
+          pnpm build:test --filter=@sigo/web...
           pnpm build:cli
-      - name: Require startup medians of at most 100 ms
+      - name: Enforce <= 15 MiB executable size budget
+        run: node tooling/check/rust-size-budget.mjs
+      - name: Require CLI cold-start budgets (p50 <= 5 ms, p99 <= 15 ms)
         if: runner.os == 'Linux'
-        run: node tooling/check/measure-cli-startup.mjs
-      - name: Require cached completion medians of at most 50 ms
+        run: node tooling/check/measure-cli-startup.mjs --warmup 1 --baseline auto --budget-p50 5 --budget-p99 15 target/release/sigo
+      - name: Require cached completion median <= 5 ms
         if: runner.os == 'Linux'
-        run: node --conditions=@sigo/source tooling/check/measure-cli-completion.mjs
+        run: node tooling/check/measure-cli-completion.mjs --baseline auto --budget-p50 5 target/release/sigo
       - name: Prepare the disposable Linux user service manager
         if: runner.os == 'Linux'
         shell: bash
