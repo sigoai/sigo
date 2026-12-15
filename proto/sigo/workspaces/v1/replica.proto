@@ -7,6 +7,8 @@ service WorkspaceReplicaService {
   rpc SelectWorkspace(SelectWorkspaceRequest) returns (SelectWorkspaceResponse);
   rpc ListTasks(ListTasksRequest) returns (ListTasksResponse);
   rpc GetTask(GetTaskRequest) returns (GetTaskResponse);
+  rpc ListDocuments(ListDocumentsRequest) returns (ListDocumentsResponse);
+  rpc GetDocument(GetDocumentRequest) returns (GetDocumentResponse);
   rpc Mutate(MutateRequest) returns (MutateResponse);
   rpc Forget(ForgetRequest) returns (ForgetResponse);
 }
@@ -166,3 +168,49 @@ message ForgetRequest {
 }
 
 message ForgetResponse {}
+
+message DocumentListItemEntry {
+  string id = 1;
+  string title = 2;
+  bool has_parent_id = 3;
+  string parent_id = 4;
+  bool has_project_id = 5;
+  string project_id = 6;
+  int64 created_at = 7 [jstype = JS_NUMBER];
+  int64 updated_at = 8 [jstype = JS_NUMBER];
+}
+
+message DocumentEntry {
+  string id = 1;
+  string title = 2;
+  bool has_parent_id = 3;
+  string parent_id = 4;
+  bool has_project_id = 5;
+  string project_id = 6;
+  int64 created_at = 7 [jstype = JS_NUMBER];
+  int64 updated_at = 8 [jstype = JS_NUMBER];
+  string markdown = 9;
+}
+
+message ListDocumentsRequest {
+  ReplicaScopeCredential credential = 1;
+  string workspace_id = 2;
+}
+
+message ListDocumentsResponse {
+  WorkspaceEntry workspace = 1;
+  repeated DocumentListItemEntry documents = 2;
+  ReplicaCacheInfo cache = 3;
+}
+
+message GetDocumentRequest {
+  ReplicaScopeCredential credential = 1;
+  string workspace_id = 2;
+  string document_id = 3;
+}
+
+message GetDocumentResponse {
+  WorkspaceEntry workspace = 1;
+  DocumentEntry document = 2;
+  ReplicaCacheInfo cache = 3;
+}
