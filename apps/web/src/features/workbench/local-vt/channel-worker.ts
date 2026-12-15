@@ -294,12 +294,19 @@ function closed(route: Route, reason: Extract<FromChannel, { t: "end" }>["reason
   }
   if (!retained.length) {
     delete route.retryMs;
+    delete route.recoveringSince;
     post({ t: "end", route: route.key, reason });
     return;
   }
   for (const id of dropped) post({ t: "unmounted", mountId: id, reason: "core_unavailable" });
   for (const mount of retained) post({ t: "recovering", mountId: mount.id });
   const wait = route.retryMs ?? 100;
+  route.recoveringSince ??= performance.now();
+  console.debug("Terminal channel reconnect scheduled", {
+    reason,
+    mounts: retained.map((mount) => mount.id),
+    delayMs: wait,
+  });
   route.retryMs = Math.min(8000, Math.round(wait * 1.5));
   route.retry = setTimeout(() => {
     delete route.retry;

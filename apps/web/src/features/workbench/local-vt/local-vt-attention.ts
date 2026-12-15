@@ -146,11 +146,8 @@ export class LocalVtAttention {
   waitForOtherControl(timeoutMs: number): Promise<TerminalControlSnapshot | undefined> {
     if (this.#owner === "other") return Promise.resolve(this.controlSnapshot());
     const stop = new AbortController();
-    const signal = AbortSignal.any([
-      this.#ports.signal,
-      stop.signal,
-      AbortSignal.timeout(timeoutMs),
-    ]);
+    const timeout = AbortSignal.timeout(timeoutMs);
+    const signal = AbortSignal.any([this.#ports.signal, stop.signal, timeout]);
     if (signal.aborted) return Promise.resolve(undefined);
     return new Promise((resolve) => {
       this.watchControl((event) => {
@@ -272,9 +269,7 @@ export class LocalVtAttention {
     this.#holder = event.owner === "other" ? event.holder : undefined;
     const firstControl = !this.#controlled;
     this.#controlled = true;
-    if (this.#prep.handleControl(event)) {
-      // Presize receipt handled by the preparation controller.
-    }
+    this.#prep.handleControl(event);
     if (event.takeId !== 0 && event.takeId === this.#takingId) this.#takeAnswered(event);
     if (event.owner !== "self") this.#inputOwnership = false;
     for (const listener of this.#controlListeners) listener(event);
@@ -302,13 +297,16 @@ export class LocalVtAttention {
     this.#takingId = undefined;
     if (this.#ports.inputOnly) this.#inputOwnership = event.take === "taken";
     if (event.take !== "conflict" && event.take !== "unavailable") return;
-    this.cancelRedraws();
     this.#ports.setError("Another device just took control. Type again to take control back.");
-    // Takeover while waiting for the first screen failed: stop waiting for the new size and report ready with the existing screen.
-    if (this.#preparing) {
-      this.#preparing = false;
-      this.#ports.reportReady();
-    }
+    this.#prep.stopPreparing();
+  }
+
+  takeAborted(takeId: number): void {
+    this.#prep.takeAborted(takeId);
+    if (this.#takingId !== takeId) return;
+    this.#takingId = undefined;
+    this.#prep.stopPreparing();
+    this.#settleRecovery();
   }
 
   /**

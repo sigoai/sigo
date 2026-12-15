@@ -212,6 +212,7 @@ export async function takeControl(
   grid: { cols: number; rows: number },
   resume?: true,
 ): Promise<void> {
+  const startedAt = resume ? performance.now() : undefined;
   // Immediate take right after mount (client presizes once layout is ready): wait for control projection so the
   // receipt is not dropped before `control` arrives. If the mount failed earlier, `unmounted` was already sent.
   if (!mount.last) {
@@ -219,7 +220,12 @@ export async function takeControl(
     if (ctx.mounts.get(mount.id) !== mount || !mount.last) return;
   }
   const reply = (take: TakeResult) => {
-    if (mount.last && ctx.mounts.get(mount.id) === mount) ctx.send({ ...mount.last, takeId, take });
+    if (!mount.last || ctx.mounts.get(mount.id) !== mount) return;
+    const pending = ctx.send({ ...mount.last, takeId, take });
+    if (startedAt !== undefined)
+      ctx.options.log?.(
+        `Terminal reconnect take replied (mount ${mount.id}, take ${takeId}, ${take}, processing ms ${Math.round(performance.now() - startedAt)}, pending bytes ${pending}).`,
+      );
   };
   const { streamId, generation } = mount;
   if (!streamId || !generation || !ctx.access.mayControl()) return reply("unavailable");

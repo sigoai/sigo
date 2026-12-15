@@ -131,6 +131,7 @@ export function createDaemonWorkbenchServices(
   // Terminal data channels (SIGO-284, ADR-0028): binary WebSocket on local listener multiplexing multiple Terminals.
   const dataChannels = new TerminalDataChannels({
     terminalControl,
+    log: options.log ?? console.log,
     shuttingDown: () => shutdown.signal.aborted,
   });
   // Files channels (ADR-0038, SIGO-420): binary channel for read-only Environment file browsing over loopback, MessagePort, and Relay.

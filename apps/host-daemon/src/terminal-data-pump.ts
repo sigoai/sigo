@@ -77,6 +77,7 @@ export class DataChannel implements OpenChannel {
   readonly #inputContext: MountInputContext;
   readonly #streamContext: MountStreamContext;
   #ended = false;
+  #peakPendingBytes = 0;
   #cleanup: (() => void) | undefined;
   /** Output rate limit declared by the client (computers behind Relay); unlimited when omitted. */
   #budget: OutputBudget | undefined;
@@ -153,6 +154,10 @@ export class DataChannel implements OpenChannel {
   /** Enqueue onto this mount's queue; remove the entry once the queue drains. */
   #enqueue(record: MountRecord) {
     const { mountId } = record;
+    if (record.kind === "take" && record.resume)
+      this.#options.log?.(
+        `Terminal reconnect take queued (mount ${mountId}, take ${record.takeId}).`,
+      );
     const tail = (this.#queues.get(mountId) ?? Promise.resolve()).then(() =>
       this.#ended ? undefined : this.#handle(record),
     );
@@ -175,6 +180,10 @@ export class DataChannel implements OpenChannel {
   #finish(reason: ChannelEndReason | undefined) {
     if (this.#ended) return;
     this.#ended = true;
+    if (this.#mounts.size || reason)
+      this.#options.log?.(
+        `Terminal channel closed (${reason ?? "peer_closed"}, mounts ${this.#mounts.size}, peak pending bytes ${this.#peakPendingBytes}).`,
+      );
     this.#outputScheduler.dispose();
     this.#cleanup?.();
     const interruption = this.#lifetime.signal.reason;
@@ -210,6 +219,7 @@ export class DataChannel implements OpenChannel {
   #sendRaw(bytes: Uint8Array, mode: BinarySendMode = "urgent"): number {
     if (this.#ended) return 0;
     const pending = this.#transport.send(bytes, mode);
+    this.#peakPendingBytes = Math.max(this.#peakPendingBytes, pending);
     if (pending > MAX_BACKLOG_BYTES) this.end("backlog");
     return pending;
   }

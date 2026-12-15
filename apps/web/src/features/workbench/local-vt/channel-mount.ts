@@ -34,7 +34,7 @@ import { MountFacts } from "./channel-mount-facts.ts";
 import { MountFileUpload } from "./channel-mount-file-upload.ts";
 import { handleReceipt } from "./channel-mount-receipt.ts";
 import { reportUnknown, reportUnsent, rejectPaste } from "./channel-mount-report.ts";
-import { MountResume, RESUME_TAKE_ID, TAKE_RECEIPT_TIMEOUT_MS } from "./channel-mount-resume.ts";
+import { MountResume, TAKE_RECEIPT_TIMEOUT_MS } from "./channel-mount-resume.ts";
 import { MountSizing } from "./channel-mount-sizing.ts";
 import { MountTrace } from "./channel-mount-trace.ts";
 import { sendings, type Sending, type Tracked } from "./channel-mount-types.ts";
@@ -107,11 +107,10 @@ export class ChannelMount {
       engineMounted: () => this.#sizing.engineMounted,
       drawn: () => this.#sizing.drawn,
       restarting: () => this.#restarting,
-      pendingTake: () => this.#uplink.pendingTake,
       takeInflight: (from) => this.#uplink.takeInflight(from),
       abandonTake: () => this.#uplink.abandonTake(),
-      sendResumeTake: (grid) => {
-        this.#ports.send({ ...this.#uplink.take(grid, RESUME_TAKE_ID), resume: true });
+      sendResumeTake: (grid, takeId) => {
+        this.#ports.send({ ...this.#uplink.take(grid, takeId), resume: true });
       },
       send: (record) => this.#ports.send(record),
       post: (message) => this.#ports.post(message),
@@ -324,8 +323,7 @@ export class ChannelMount {
 
   /** Take control + RESIZE (without waiting for receipt): local display reflows immediately to target size. */
   take(takeId: number, grid: TerminalGrid) {
-    this.#resume.setResumeGrid(grid);
-    if (this.#resume.disconnected) return;
+    if (!this.#resume.allowTake(takeId, grid)) return;
     this.#awaitingTake = false;
     this.#ports.send(this.#uplink.take(grid, takeId));
     this.#stopTakeTimer();
@@ -473,6 +471,8 @@ export class ChannelMount {
 
   #takeTimedOut() {
     this.#takeTimer = undefined;
+    const takeId = this.#uplink.pendingTake;
+    if (takeId !== undefined) this.#resume.takeTimedOut(takeId);
     this.discard();
     this.#sizing.clearLocal();
     this.#sizing.refresh();

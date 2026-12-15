@@ -20,6 +20,7 @@ export interface RecordTransport {
 
 export interface TerminalDataChannelOptions {
   terminalControl: TerminalControl;
+  log?: (message: string) => void;
   /** Host daemon is stopping: channels ending now report `shutdown` instead of core change. */
   shuttingDown?: () => boolean;
   /** Landing handler for image paste (defaults to herdr-core file RPC; tests provide a stub). */

@@ -191,6 +191,7 @@ export const fromChannelSchema = z.discriminatedUnion("t", [
    * resending in original order once receipt arrives; reply `dropUnsent` if unable to retake.
    */
   z.strictObject({ t: z.literal("retake"), mountId }),
+  z.strictObject({ t: z.literal("takeAborted"), mountId, takeId: mountId }),
   /** Input could not be sent (take rejected, rejected again after resend, unwritable). */
   z.strictObject({ t: z.literal("recovering"), mountId }),
   z.strictObject({

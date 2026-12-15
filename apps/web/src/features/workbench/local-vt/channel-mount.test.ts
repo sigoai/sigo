@@ -713,6 +713,34 @@ test("reconnect writes disconnected keys in order only after guarded control is 
   expect(inputs()).toEqual(["2:onetwothree"]);
 });
 
+test("a missing resume take receipt drops queued input and allows a fresh take", () => {
+  vi.useFakeTimers();
+  const { mount, sent, posted, control, inputs } = setup({ revision: 5 });
+  mount.size(80, 24);
+  mount.resumeStarted({ id: "stream", offset: 0, snapshot: true });
+  expect(mount.disconnect()).toBe(true);
+  mount.input(bytes("old\r"));
+  mount.resumeStarted({ id: "stream", offset: 0, snapshot: false });
+  control("none", 1);
+  const resumeTake = sent.at(-1);
+  if (resumeTake?.kind !== "take" || !resumeTake.resume) throw new Error("Missing guarded take");
+
+  mount.take(1, { cols: 80, rows: 24 });
+  expect(posted).toContainEqual({ t: "takeAborted", mountId: 7, takeId: 1 });
+  vi.advanceTimersByTime(TAKE_RECEIPT_TIMEOUT_MS);
+  expect(posted).toContainEqual({ t: "unsent", mountId: 7, bytes: 4 });
+
+  mount.take(2, { cols: 80, rows: 24 });
+  expect(sent.at(-1)).toMatchObject({ kind: "take", takeId: 2 });
+  mount.input(bytes("new"));
+  control("self", 2, { takeId: resumeTake.takeId, take: "taken" });
+  expect(inputs()).toEqual([]);
+  control("self", 3, { takeId: 2, take: "taken" });
+  vi.advanceTimersByTime(10_000);
+  expect(inputs()).toEqual(["3:new"]);
+  expect(posted).not.toContainEqual({ t: "reconnectInput", mountId: 7, reason: "expired" });
+});
+
 test.each([
   ["capacity", new Uint8Array(16 * 1024 + 1), 0],
   ["expired", bytes("key"), 10_000],
