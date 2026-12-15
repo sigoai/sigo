@@ -201,6 +201,7 @@ pub fn run_foreground(output: &mut OutputWriter<'_>) -> ExitCode {
     }
 
     let state_dir = cli_state_dir();
+    let _ = sigo_daemon::logging::init_daemon_logging(&state_dir);
     let managed = std::env::var("SIGO_DAEMON_MANAGED").as_deref() == Ok("1");
     let handoff_path = std::env::var_os(ENV_HANDOFF_PATH)
         .filter(|v| !v.is_empty())

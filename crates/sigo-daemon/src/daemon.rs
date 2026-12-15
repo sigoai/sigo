@@ -180,12 +180,19 @@ impl RunningDaemon {
         let _ = close_clients_tx.send(true);
         // Drop listener + core fd guards now that the child process has inherited them.
         drop(std_listener);
+        tracing::info!(
+            new_pid = response.new_pid,
+            transferred_streams = response.transferred_streams,
+            listener_inherited = response.listener_inherited,
+            "completed planned daemon restart handoff"
+        );
         Ok(response)
     }
 
     /// Triggers graceful shutdown, waits for the Unix listener to stop, closes streams, and
     /// releases the instance lock.
     pub async fn stop(mut self) {
+        tracing::info!(pid = self.holder.pid, "stopping Host daemon");
         let _ = self.shutdown_tx.send(true);
         if let Some(listener) = self.rpc_listener.take() {
             listener.stop().await;
@@ -341,6 +348,16 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
     );
 
     let workbench_url = format!("{}/?token={}", owner_info.origin, owner_info.secret);
+    // Log only the loopback origin and socket path, never the local owner secret or workbench URL.
+    tracing::info!(
+        host = %holder.host,
+        pid = holder.pid,
+        version = %options.app_version,
+        origin = %owner_info.origin,
+        socket = %socket_path.display(),
+        managed = options.managed,
+        "Host daemon started"
+    );
     StartOutcome::Started(Box::new(RunningDaemon {
         origin: owner_info.origin,
         workbench_url,

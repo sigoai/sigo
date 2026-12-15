@@ -5,6 +5,7 @@ pub mod core_probe;
 pub mod daemon;
 pub mod handoff;
 pub mod health;
+pub mod logging;
 pub mod loopback;
 pub mod paths;
 pub mod peer;
