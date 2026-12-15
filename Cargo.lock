@@ -2354,6 +2354,7 @@ dependencies = [
 name = "sigo-daemon"
 version = "0.1.0"
 dependencies = [
+ "aws-lc-rs",
  "base64 0.22.1",
  "futures-util",
  "herdr-client",
@@ -2421,9 +2422,12 @@ version = "0.1.0"
 dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
+ "herdr-client",
  "libc",
  "prost",
+ "reqwest",
  "rusqlite",
+ "rustls",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -2436,6 +2440,7 @@ dependencies = [
  "tracing",
  "url",
  "uuid",
+ "webpki-roots 1.0.12",
 ]
 
 [[package]]

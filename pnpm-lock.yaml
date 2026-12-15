@@ -1153,12 +1153,18 @@ importers:
       '@sigo/bot-tooling':
         specifier: workspace:*
         version: link:../../packages/bot-tooling
+      '@sigo/daemon-protocol':
+        specifier: workspace:*
+        version: link:../../packages/daemon-protocol
       '@sigo/decision-protocol':
         specifier: workspace:*
         version: link:../../packages/decision-protocol
       '@sigo/relay':
         specifier: workspace:*
         version: link:../relay
+      '@sigo/secure-channel':
+        specifier: workspace:*
+        version: link:../../packages/secure-channel
       '@sigo/sqlite-store':
         specifier: workspace:*
         version: link:../../packages/sqlite-store
@@ -1184,9 +1190,15 @@ importers:
 
   contexts/conversations:
     dependencies:
+      '@sigo/daemon-protocol':
+        specifier: workspace:*
+        version: link:../../packages/daemon-protocol
       '@sigo/relay':
         specifier: workspace:*
         version: link:../relay
+      '@sigo/secure-channel':
+        specifier: workspace:*
+        version: link:../../packages/secure-channel
       '@sigo/state':
         specifier: workspace:*
         version: link:../../packages/state
@@ -1295,9 +1307,15 @@ importers:
       '@sigo/commands':
         specifier: workspace:*
         version: link:../../packages/commands
+      '@sigo/daemon-protocol':
+        specifier: workspace:*
+        version: link:../../packages/daemon-protocol
       '@sigo/environment':
         specifier: workspace:*
         version: link:../environment
+      '@sigo/secure-channel':
+        specifier: workspace:*
+        version: link:../../packages/secure-channel
       '@sigo/terminals':
         specifier: workspace:*
         version: link:../terminals

@@ -1,8 +1,26 @@
 //! Generated Protobuf control-plane types and service method paths for Sigo (ADR-0072).
 
+pub mod access {
+    pub mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/sigo.access.v1.rs"));
+    }
+}
+
 pub mod bots {
     pub mod v1 {
         include!(concat!(env!("OUT_DIR"), "/sigo.bots.v1.rs"));
+    }
+}
+
+pub mod connectors {
+    pub mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/sigo.connectors.v1.rs"));
+    }
+}
+
+pub mod conversations {
+    pub mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/sigo.conversations.v1.rs"));
     }
 }
 
@@ -11,6 +29,18 @@ pub mod descriptor;
 pub mod environment {
     pub mod v1 {
         include!(concat!(env!("OUT_DIR"), "/sigo.environment.v1.rs"));
+    }
+}
+
+pub mod layout {
+    pub mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/sigo.layout.v1.rs"));
+    }
+}
+
+pub mod model_access {
+    pub mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/sigo.model_access.v1.rs"));
     }
 }
 
@@ -44,6 +74,46 @@ pub mod workspaces {
     }
 }
 
+/// Fully qualified RPC method paths for `sigo.access.v1.DeviceAccessService`.
+pub const METHOD_DEVICE_ACCESS_REDEEM_GRANT: &str =
+    "/sigo.access.v1.DeviceAccessService/RedeemGrant";
+pub const METHOD_DEVICE_ACCESS_REDEEM_TICKET: &str =
+    "/sigo.access.v1.DeviceAccessService/RedeemTicket";
+pub const METHOD_DEVICE_ACCESS_GET_APPROVAL_STATUS: &str =
+    "/sigo.access.v1.DeviceAccessService/GetApprovalStatus";
+pub const METHOD_DEVICE_ACCESS_LIST_DEVICES: &str =
+    "/sigo.access.v1.DeviceAccessService/ListDevices";
+pub const METHOD_DEVICE_ACCESS_SET_POLICY: &str = "/sigo.access.v1.DeviceAccessService/SetPolicy";
+pub const METHOD_DEVICE_ACCESS_APPROVE_DEVICE: &str =
+    "/sigo.access.v1.DeviceAccessService/ApproveDevice";
+pub const METHOD_DEVICE_ACCESS_DENY_DEVICE: &str = "/sigo.access.v1.DeviceAccessService/DenyDevice";
+pub const METHOD_DEVICE_ACCESS_CONFIRM_DEVICE: &str =
+    "/sigo.access.v1.DeviceAccessService/ConfirmDevice";
+pub const METHOD_DEVICE_ACCESS_REVOKE_DEVICE: &str =
+    "/sigo.access.v1.DeviceAccessService/RevokeDevice";
+pub const METHOD_DEVICE_ACCESS_LOGOUT: &str = "/sigo.access.v1.DeviceAccessService/Logout";
+
+/// Fully qualified RPC method paths for `sigo.access.v1.OwnerAccessService`.
+pub const METHOD_OWNER_ACCESS_LIST_DEVICES: &str =
+    "/sigo.access.v1.OwnerAccessService/ListOwnerDevices";
+pub const METHOD_OWNER_ACCESS_SET_POLICY: &str =
+    "/sigo.access.v1.OwnerAccessService/SetOwnerPolicy";
+pub const METHOD_OWNER_ACCESS_APPROVE_DEVICE: &str =
+    "/sigo.access.v1.OwnerAccessService/ApproveOwnerDevice";
+pub const METHOD_OWNER_ACCESS_DENY_DEVICE: &str =
+    "/sigo.access.v1.OwnerAccessService/DenyOwnerDevice";
+pub const METHOD_OWNER_ACCESS_CONFIRM_DEVICE: &str =
+    "/sigo.access.v1.OwnerAccessService/ConfirmOwnerDevice";
+pub const METHOD_OWNER_ACCESS_REVOKE_DEVICE: &str =
+    "/sigo.access.v1.OwnerAccessService/RevokeOwnerDevice";
+pub const METHOD_OWNER_ACCESS_RESTORE_DEVICE: &str =
+    "/sigo.access.v1.OwnerAccessService/RestoreOwnerDevice";
+pub const METHOD_OWNER_ACCESS_ISSUE_TICKET: &str = "/sigo.access.v1.OwnerAccessService/IssueTicket";
+pub const METHOD_OWNER_ACCESS_GET_TICKET_STATUS: &str =
+    "/sigo.access.v1.OwnerAccessService/GetTicketStatus";
+pub const METHOD_OWNER_ACCESS_CANCEL_TICKET: &str =
+    "/sigo.access.v1.OwnerAccessService/CancelTicket";
+
 /// Fully qualified RPC method paths for `sigo.bots.v1.BotsService` (served by `sigo-runtime`).
 pub const METHOD_BOTS_LIST: &str = "/sigo.bots.v1.BotsService/ListBots";
 pub const METHOD_BOTS_CREATE: &str = "/sigo.bots.v1.BotsService/CreateBot";
@@ -52,6 +122,63 @@ pub const METHOD_BOTS_UPDATE: &str = "/sigo.bots.v1.BotsService/UpdateBot";
 pub const METHOD_BOTS_DELETE: &str = "/sigo.bots.v1.BotsService/DeleteBot";
 pub const METHOD_BOTS_GET_DOCUMENT: &str = "/sigo.bots.v1.BotsService/GetBotDocument";
 pub const METHOD_BOTS_SAVE_DOCUMENT: &str = "/sigo.bots.v1.BotsService/SaveBotDocument";
+
+/// Fully qualified RPC method paths for `sigo.connectors.v1.ConnectorsService` (served by `sigo-runtime`).
+pub const METHOD_CONNECTORS_LIST: &str = "/sigo.connectors.v1.ConnectorsService/ListConnectors";
+pub const METHOD_CONNECTORS_OAUTH_START: &str =
+    "/sigo.connectors.v1.ConnectorsService/StartConnectorOAuth";
+pub const METHOD_CONNECTORS_OAUTH_COMPLETE: &str =
+    "/sigo.connectors.v1.ConnectorsService/CompleteConnectorOAuth";
+pub const METHOD_CONNECTORS_TOKEN_CONNECT: &str =
+    "/sigo.connectors.v1.ConnectorsService/ConnectConnectorToken";
+pub const METHOD_CONNECTORS_DISCONNECT: &str =
+    "/sigo.connectors.v1.ConnectorsService/DisconnectConnector";
+pub const METHOD_CONNECTORS_SET_GRANT: &str =
+    "/sigo.connectors.v1.ConnectorsService/SetConnectionGrant";
+pub const METHOD_CONNECTORS_EXECUTE: &str =
+    "/sigo.connectors.v1.ConnectorsService/ExecuteConnectorTool";
+pub const METHOD_CONNECTORS_MCP_INSPECT: &str =
+    "/sigo.connectors.v1.ConnectorsService/InspectMcpServer";
+pub const METHOD_CONNECTORS_MCP_SAVE: &str = "/sigo.connectors.v1.ConnectorsService/SaveMcpServer";
+pub const METHOD_CONNECTORS_MCP_REFRESH: &str =
+    "/sigo.connectors.v1.ConnectorsService/RefreshMcpServer";
+pub const METHOD_CONNECTORS_MCP_APPROVE_DRIFT: &str =
+    "/sigo.connectors.v1.ConnectorsService/ApproveMcpDrift";
+pub const METHOD_CONNECTORS_MCP_REMOVE: &str =
+    "/sigo.connectors.v1.ConnectorsService/RemoveMcpServer";
+
+/// Fully qualified RPC method paths for `sigo.conversations.v1.ConversationsService`.
+pub const METHOD_CONVERSATIONS_CHANNEL: &str =
+    "/sigo.conversations.v1.ConversationsService/Channel";
+
+/// Fully qualified RPC method paths for `sigo.model_access.v1.ModelAccessService` (served by `sigo-runtime`).
+pub const METHOD_MODEL_ACCESS_GET_OVERVIEW: &str =
+    "/sigo.model_access.v1.ModelAccessService/GetOverview";
+pub const METHOD_MODEL_ACCESS_DETECT_CLI_AGENTS: &str =
+    "/sigo.model_access.v1.ModelAccessService/DetectCliAgents";
+pub const METHOD_MODEL_ACCESS_UPDATE_SLOTS: &str =
+    "/sigo.model_access.v1.ModelAccessService/UpdateSlots";
+pub const METHOD_MODEL_ACCESS_CONNECT_CREDENTIAL: &str =
+    "/sigo.model_access.v1.ModelAccessService/ConnectCredential";
+pub const METHOD_MODEL_ACCESS_CONNECT_CUSTOM_ENDPOINT: &str =
+    "/sigo.model_access.v1.ModelAccessService/ConnectCustomEndpoint";
+pub const METHOD_MODEL_ACCESS_REPLACE_CREDENTIAL: &str =
+    "/sigo.model_access.v1.ModelAccessService/ReplaceCredential";
+pub const METHOD_MODEL_ACCESS_RECHECK_CREDENTIAL: &str =
+    "/sigo.model_access.v1.ModelAccessService/RecheckCredential";
+pub const METHOD_MODEL_ACCESS_DISCONNECT_CREDENTIAL: &str =
+    "/sigo.model_access.v1.ModelAccessService/DisconnectCredential";
+pub const METHOD_MODEL_ACCESS_GET_CREDENTIAL_BALANCE: &str =
+    "/sigo.model_access.v1.ModelAccessService/GetCredentialBalance";
+pub const METHOD_MODEL_ACCESS_DISCOVER_CUSTOM_MODELS: &str =
+    "/sigo.model_access.v1.ModelAccessService/DiscoverCustomModels";
+pub const METHOD_MODEL_ACCESS_GET_QUOTA: &str = "/sigo.model_access.v1.ModelAccessService/GetQuota";
+pub const METHOD_MODEL_ACCESS_REPORT_QUOTA: &str =
+    "/sigo.model_access.v1.ModelAccessService/ReportQuota";
+pub const METHOD_MODEL_ACCESS_CLEAR_QUOTA: &str =
+    "/sigo.model_access.v1.ModelAccessService/ClearQuota";
+pub const METHOD_MODEL_ACCESS_START_CODING_PLAN_SIGN_IN: &str =
+    "/sigo.model_access.v1.ModelAccessService/StartCodingPlanSignIn";
 
 /// Fully qualified RPC method paths for `sigo.routines.v1.RoutinesService` (served by `sigo-runtime`).
 pub const METHOD_ROUTINES_LIST: &str = "/sigo.routines.v1.RoutinesService/ListRoutines";
@@ -124,6 +251,11 @@ pub const METHOD_COMPUTER_REFRESH_LINK: &str = "/sigo.environment.v1.ComputerSer
 pub const METHOD_COMPUTER_LIST_LOCAL_DEVICES: &str =
     "/sigo.environment.v1.ComputerService/ListLocalDevices";
 
+/// Fully qualified RPC method paths for `sigo.layout.v1.LayoutService`.
+pub const METHOD_LAYOUT_READ: &str = "/sigo.layout.v1.LayoutService/ReadLayout";
+pub const METHOD_LAYOUT_EDIT: &str = "/sigo.layout.v1.LayoutService/EditLayout";
+pub const METHOD_LAYOUT_WATCH: &str = "/sigo.layout.v1.LayoutService/WatchLayout";
+
 /// Fully qualified RPC method paths for `sigo.terminal.v1.TerminalService`.
 pub const METHOD_TERMINAL_LIST_CATALOG: &str = "/sigo.terminal.v1.TerminalService/ListCatalog";
 pub const METHOD_TERMINAL_SEND_INPUT: &str = "/sigo.terminal.v1.TerminalService/SendInput";
@@ -144,6 +276,17 @@ pub const METHOD_AGENT_STOP: &str = "/sigo.terminals.v1.AgentService/StopAgent";
 pub const METHOD_WORKBENCH_GET_CATALOG: &str = "/sigo.terminals.v1.WorkbenchService/GetCatalog";
 pub const METHOD_WORKBENCH_READ_SCREEN: &str = "/sigo.terminals.v1.WorkbenchService/ReadScreen";
 
+/// Fully qualified RPC method paths for `sigo.terminals.v1.WorktreeService`.
+pub const METHOD_WORKTREE_GET_CATALOG: &str =
+    "/sigo.terminals.v1.WorktreeService/GetWorktreeCatalog";
+pub const METHOD_WORKTREE_ENTER: &str = "/sigo.terminals.v1.WorktreeService/EnterWorktree";
+pub const METHOD_WORKTREE_GET_AGENT_AVAILABILITY: &str =
+    "/sigo.terminals.v1.WorktreeService/GetAgentAvailability";
+pub const METHOD_WORKTREE_GET_AGENT_LIMITS: &str =
+    "/sigo.terminals.v1.WorktreeService/GetAgentLimits";
+pub const METHOD_WORKTREE_SUMMON_SCRATCH: &str = "/sigo.terminals.v1.WorktreeService/SummonScratch";
+pub const METHOD_WORKTREE_REMOVE_SCRATCH: &str = "/sigo.terminals.v1.WorktreeService/RemoveScratch";
+
 /// Fully qualified RPC method paths for `sigo.workspaces.v1.WorkspaceReplicaService`.
 pub const METHOD_WORKSPACES_CATALOG: &str = "/sigo.workspaces.v1.WorkspaceReplicaService/Catalog";
 pub const METHOD_WORKSPACES_SELECT: &str =
@@ -155,6 +298,10 @@ pub const METHOD_WORKSPACES_LIST_DOCUMENTS: &str =
     "/sigo.workspaces.v1.WorkspaceReplicaService/ListDocuments";
 pub const METHOD_WORKSPACES_GET_DOCUMENT: &str =
     "/sigo.workspaces.v1.WorkspaceReplicaService/GetDocument";
+pub const METHOD_WORKSPACES_LIST_PROJECTS: &str =
+    "/sigo.workspaces.v1.WorkspaceReplicaService/ListProjects";
+pub const METHOD_WORKSPACES_GET_PROJECT: &str =
+    "/sigo.workspaces.v1.WorkspaceReplicaService/GetProject";
 pub const METHOD_WORKSPACES_MUTATE: &str = "/sigo.workspaces.v1.WorkspaceReplicaService/Mutate";
 pub const METHOD_WORKSPACES_FORGET: &str = "/sigo.workspaces.v1.WorkspaceReplicaService/Forget";
 
@@ -177,6 +324,38 @@ pub const DOMAIN_CODE_ROUTINE_NOT_FOUND: &str = "routine_not_found";
 pub const DOMAIN_CODE_PROPOSAL_NOT_FOUND: &str = "proposal_not_found";
 pub const DOMAIN_CODE_VERSION_CONFLICT: &str = "version_conflict";
 pub const DOMAIN_CODE_INVALID_SCHEDULE: &str = "invalid_schedule";
+pub const DOMAIN_CODE_DEVICE_ONLY: &str = "device_only";
+pub const DOMAIN_CODE_SESSION_REQUIRED: &str = "session_required";
+pub const DOMAIN_CODE_INVALID_PROOF: &str = "invalid_proof";
+pub const DOMAIN_CODE_INVALID_GRANT: &str = "invalid_grant";
+pub const DOMAIN_CODE_INVALID_TICKET: &str = "invalid_ticket";
+pub const DOMAIN_CODE_DEVICE_REVOKED: &str = "device_revoked";
+pub const DOMAIN_CODE_SERVICE_UNAVAILABLE: &str = "service_unavailable";
+pub const DOMAIN_CODE_UNKNOWN_DEVICE: &str = "unknown_device";
+pub const DOMAIN_CODE_UNKNOWN_REQUEST: &str = "unknown_request";
+pub const DOMAIN_CODE_CURRENT_DEVICE: &str = "current_device";
+pub const DOMAIN_CODE_LAYOUT_UNAVAILABLE: &str = "layout_unavailable";
+pub const DOMAIN_CODE_CONTROL_DENIED: &str = "control_denied";
+pub const DOMAIN_CODE_OUTCOME_UNKNOWN: &str = "outcome_unknown";
+pub const DOMAIN_CODE_UNSUPPORTED_INTENT: &str = "unsupported_intent";
+pub const DOMAIN_CODE_CONNECTION_NOT_FOUND: &str = "connection_not_found";
+pub const DOMAIN_CODE_AUTH_FAILED: &str = "auth_failed";
+pub const DOMAIN_CODE_MANIFEST_CHANGED_DURING_REVIEW: &str = "manifest_changed_during_review";
+pub const DOMAIN_CODE_INVALID_OAUTH_STATE: &str = "invalid_oauth_state";
+pub const DOMAIN_CODE_UPSTREAM_ERROR: &str = "upstream_error";
+pub const DOMAIN_CODE_WORKTREE_SOURCE_CHANGED: &str = "worktree_source_changed";
+pub const DOMAIN_CODE_WORKTREE_CATALOG_UNAVAILABLE: &str = "worktree_catalog_unavailable";
+pub const DOMAIN_CODE_WORKTREE_EXISTS: &str = "worktree_exists";
+pub const DOMAIN_CODE_WORKTREE_STATE_CHANGED: &str = "worktree_state_changed";
+pub const DOMAIN_CODE_WORKTREE_FAILED: &str = "worktree_failed";
+pub const DOMAIN_CODE_WORKTREE_SPAWN_FAILED: &str = "worktree_spawn_failed";
+pub const DOMAIN_CODE_WORKTREE_OPEN_FAILED: &str = "worktree_open_failed";
+pub const DOMAIN_CODE_INVALID_WORKTREE: &str = "invalid_worktree";
+pub const DOMAIN_CODE_INVALID_BRANCH: &str = "invalid_branch";
+pub const DOMAIN_CODE_AGENT_AVAILABILITY_UNKNOWN: &str = "agent_availability_unknown";
+pub const DOMAIN_CODE_AGENT_LIMITS_UNKNOWN: &str = "agent_limits_unknown";
+pub const DOMAIN_CODE_TERMINAL_UNAVAILABLE: &str = "terminal_unavailable";
+pub const DOMAIN_CODE_OUTSIDE_ROOT: &str = "outside_root";
 
 /// Supported Environment protocol versions for this build.
 pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[1];

@@ -18,7 +18,11 @@ use tokio::net::UnixStream;
 use tokio::sync::watch;
 
 use crate::bots_service::{BotsServiceState, register_bots_handlers};
+use crate::connectors::{
+    ConnectorHttpClient, ConnectorStore, ConnectorsServiceState, register_connectors_handlers,
+};
 use crate::files::BotFileStore;
+use crate::model_access::{ModelAccessServiceState, register_model_access_handlers};
 use crate::routines::{RoutinesServiceState, register_routines_handlers};
 use crate::store::BotStore;
 use crate::wake::{
@@ -39,6 +43,8 @@ pub struct RuntimeHostConfig {
 pub enum RuntimeHostError {
     #[error("failed to open bots store: {0}")]
     Store(#[from] sigo_store::StoreError),
+    #[error("failed to initialize model access store: {0}")]
+    ModelAccess(#[from] crate::model_access::ModelStoreError),
     #[error("failed to attach runtime transport: {0}")]
     Io(#[from] std::io::Error),
     #[error("failed to initialize runtime mux session: {0}")]
@@ -54,6 +60,7 @@ pub async fn serve_runtime_unix_stream(
     let store = BotStore::open_in_state_dir(&config.state_dir)?;
     let files = BotFileStore::new(config.state_dir.join("bots"));
     let activity = RuntimeActivityTracker::new();
+    let environment_id = config.environment_id.clone();
     let bots_state = Arc::new(BotsServiceState::new(
         config.environment_id.clone(),
         config.environment_name,
@@ -64,18 +71,50 @@ pub async fn serve_runtime_unix_stream(
     let routines_state = Arc::new(
         RoutinesServiceState::open(
             config.state_dir.clone(),
-            config.environment_id,
+            config.environment_id.clone(),
             store.clone(),
             activity.clone(),
         )
         .map_err(|err| RuntimeHostError::Io(std::io::Error::other(err)))?,
     );
+    let model_access_state = Arc::new(ModelAccessServiceState::open(
+        store.clone(),
+        &config.state_dir,
+        config.environment_id,
+        activity.clone(),
+    )?);
+
+    let connectors_state = match ConnectorStore::open(
+        store.sqlite().clone(),
+        &config.state_dir,
+        environment_id,
+    ) {
+        Ok(conn_store) => {
+            let now_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis() as i64);
+            let _ = conn_store.quarantine_unreadable_connections(now_ms);
+            Some(Arc::new(ConnectorsServiceState::new(
+                conn_store,
+                ConnectorHttpClient::new(),
+                activity.clone(),
+            )))
+        }
+        Err(err) => {
+            tracing::warn!(%err, "Connectors store initialization degraded; Bots remain available.");
+            None
+        }
+    };
 
     let session =
         MuxSession::open_local_unix(stream, SessionRole::Responder, SessionOptions::default())?;
     let server = RpcServer::new(session.clone());
     register_bots_handlers(&server, Arc::clone(&bots_state));
     register_routines_handlers(&server, Arc::clone(&routines_state));
+    if let Some(ref conn_state) = connectors_state {
+        register_connectors_handlers(&server, Arc::clone(conn_state));
+    }
+    register_model_access_handlers(&server, Arc::clone(&model_access_state));
 
     let (drain_tx, mut drain_rx) = watch::channel(false);
     register_internal_control_handlers(&server, store.clone(), routines_state, activity, drain_tx);
@@ -129,6 +168,7 @@ pub async fn serve_runtime_unix_stream(
     }
 
     dispatch.abort();
+    model_access_state.shutdown();
     store.close();
     Ok(())
 }

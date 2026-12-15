@@ -1,0 +1,279 @@
+syntax = "proto3";
+
+package sigo.connectors.v1;
+
+// External Connectors, per-Bot grants, and frozen-manifest remote MCP service (ADR-0031, ADR-0072).
+service ConnectorsService {
+  rpc ListConnectors(ListConnectorsRequest) returns (ListConnectorsResponse);
+  rpc StartConnectorOAuth(StartConnectorOAuthRequest) returns (StartConnectorOAuthResponse);
+  rpc CompleteConnectorOAuth(CompleteConnectorOAuthRequest) returns (CompleteConnectorOAuthResponse);
+  rpc ConnectConnectorToken(ConnectConnectorTokenRequest) returns (ConnectConnectorTokenResponse);
+  rpc DisconnectConnector(DisconnectConnectorRequest) returns (DisconnectConnectorResponse);
+  rpc SetConnectionGrant(SetConnectionGrantRequest) returns (SetConnectionGrantResponse);
+  rpc ExecuteConnectorTool(ExecuteConnectorToolRequest) returns (ExecuteConnectorToolResponse);
+  rpc InspectMcpServer(InspectMcpServerRequest) returns (InspectMcpServerResponse);
+  rpc SaveMcpServer(SaveMcpServerRequest) returns (SaveMcpServerResponse);
+  rpc RefreshMcpServer(RefreshMcpServerRequest) returns (RefreshMcpServerResponse);
+  rpc ApproveMcpDrift(ApproveMcpDriftRequest) returns (ApproveMcpDriftResponse);
+  rpc RemoveMcpServer(RemoveMcpServerRequest) returns (RemoveMcpServerResponse);
+}
+
+message ConnectorToolManifest {
+  string name = 1;
+  string title = 2;
+  string description = 3;
+  string effect = 4;
+  string provider_action = 5;
+  string input_schema_json = 6;
+}
+
+message ConnectorManifest {
+  string id = 1;
+  string name = 2;
+  string short_code = 3;
+  string summary = 4;
+  string kind = 5;
+  bool supports_oauth = 6;
+  bool supports_token = 7;
+  string default_api_base_url = 8;
+  string oauth_authorize_url = 9;
+  string oauth_token_url = 10;
+  repeated string default_scopes = 11;
+  repeated ConnectorToolManifest tools = 12;
+}
+
+message McpFrozenTool {
+  string name = 1;
+  string description = 2;
+  string input_schema_json = 3;
+  string schema_hash = 4;
+  string effect = 5;
+  bool enabled = 6;
+  bool drifted = 7;
+  optional string drift_summary = 8;
+  optional string live_description = 9;
+  optional string live_input_schema_json = 10;
+  optional string live_schema_hash = 11;
+}
+
+message McpFrozenManifest {
+  string connection_id = 1;
+  string server_url = 2;
+  string server_name = 3;
+  int64 approved_at = 4 [jstype = JS_NUMBER];
+  string approved_by = 5;
+  string manifest_hash = 6;
+  int64 last_checked_at = 7 [jstype = JS_NUMBER];
+  bool has_drift = 8;
+  repeated McpFrozenTool tools = 9;
+}
+
+message McpToolDriftItem {
+  string tool_name = 1;
+  string kind = 2;
+  optional string frozen_description = 3;
+  optional string live_description = 4;
+  optional string frozen_schema_hash = 5;
+  optional string live_schema_hash = 6;
+}
+
+message McpManifestDiff {
+  bool has_drift = 1;
+  repeated McpToolDriftItem items = 2;
+}
+
+message ConnectionView {
+  string id = 1;
+  string environment_id = 2;
+  string connector_id = 3;
+  string kind = 4;
+  string display_name = 5;
+  string external_account_id = 6;
+  string external_account_label = 7;
+  string api_base_url = 8;
+  repeated string scopes = 9;
+  string status = 10;
+  optional string last_error = 11;
+  bool has_authorized_at = 12;
+  int64 authorized_at = 13 [jstype = JS_NUMBER];
+  int64 updated_at = 14 [jstype = JS_NUMBER];
+  optional string mcp_server_url = 15;
+  McpFrozenManifest mcp_manifest = 16;
+}
+
+message ConnectionGrant {
+  string bot_id = 1;
+  string connection_id = 2;
+  string level = 3;
+  bool own_write_auto = 4;
+  int64 updated_at = 5 [jstype = JS_NUMBER];
+}
+
+message InspectedMcpTool {
+  string name = 1;
+  string description = 2;
+  string wrapped_description = 3;
+  string input_schema_json = 4;
+  string schema_hash = 5;
+  string effect = 6;
+}
+
+message ListConnectorsRequest {
+  optional string bot_id = 1;
+}
+
+message ListConnectorsResponse {
+  string environment_id = 1;
+  repeated ConnectorManifest catalog = 2;
+  repeated ConnectionView connections = 3;
+  repeated ConnectionGrant grants = 4;
+}
+
+message StartConnectorOAuthRequest {
+  string connector_id = 1;
+  optional string bot_id = 2;
+  string return_to = 3;
+  optional string grant_level = 4;
+  optional bool own_write_auto = 5;
+  optional string client_id = 6;
+  repeated string scopes = 7;
+  optional string relay_origin = 8;
+  optional string authorize_url_override = 9;
+  optional string token_url_override = 10;
+  optional string api_base_url_override = 11;
+}
+
+message StartConnectorOAuthResponse {
+  string state = 1;
+  string authorize_url = 2;
+  string redirect_uri = 3;
+  int64 expires_at = 4 [jstype = JS_NUMBER];
+}
+
+message CompleteConnectorOAuthRequest {
+  string state = 1;
+  string code = 2;
+}
+
+message CompleteConnectorOAuthResponse {
+  ConnectionView connection = 1;
+  ConnectionGrant grant = 2;
+  bool updated_existing = 3;
+}
+
+message ConnectConnectorTokenRequest {
+  string connector_id = 1;
+  string token = 2;
+  optional string bot_id = 3;
+  optional string grant_level = 4;
+  optional bool own_write_auto = 5;
+  optional string api_base_url_override = 6;
+  optional string display_name = 7;
+}
+
+message ConnectConnectorTokenResponse {
+  ConnectionView connection = 1;
+  ConnectionGrant grant = 2;
+  bool updated_existing = 3;
+}
+
+message DisconnectConnectorRequest {
+  string connection_id = 1;
+}
+
+message DisconnectConnectorResponse {
+  ConnectionView connection = 1;
+}
+
+message SetConnectionGrantRequest {
+  string bot_id = 1;
+  string connection_id = 2;
+  string level = 3;
+  optional bool own_write_auto = 4;
+}
+
+message SetConnectionGrantResponse {
+  ConnectionGrant grant = 1;
+}
+
+message ExecuteConnectorToolRequest {
+  string bot_id = 1;
+  string connection_id = 2;
+  string tool_name = 3;
+  string args_json = 4;
+  optional bool tainted = 5;
+  optional bool guardrail_approved = 6;
+}
+
+message ExecuteConnectorToolResponse {
+  bool ok = 1;
+  string text = 2;
+  bool tainted = 3;
+  string effect = 4;
+  optional string data_json = 5;
+  string outcome = 6;
+  string code = 7;
+  string message = 8;
+  optional string decision_card_id = 9;
+  optional string intent_hash = 10;
+  McpManifestDiff diff = 11;
+}
+
+message InspectMcpServerRequest {
+  string server_url = 1;
+  optional string bearer_token = 2;
+}
+
+message InspectMcpServerResponse {
+  string server_url = 1;
+  string server_name = 2;
+  string manifest_hash = 3;
+  repeated InspectedMcpTool tools = 4;
+}
+
+message SaveMcpServerRequest {
+  string server_url = 1;
+  string server_name = 2;
+  optional string bearer_token = 3;
+  string expected_manifest_hash = 4;
+  optional string bot_id = 5;
+  optional string grant_level = 6;
+  optional bool own_write_auto = 7;
+  optional string approved_by = 8;
+}
+
+message SaveMcpServerResponse {
+  ConnectionView connection = 1;
+  McpFrozenManifest manifest = 2;
+  ConnectionGrant grant = 3;
+}
+
+message RefreshMcpServerRequest {
+  string connection_id = 1;
+}
+
+message RefreshMcpServerResponse {
+  ConnectionView connection = 1;
+  McpFrozenManifest manifest = 2;
+  McpManifestDiff diff = 3;
+}
+
+message ApproveMcpDriftRequest {
+  string connection_id = 1;
+  optional string expected_manifest_hash = 2;
+  optional string approved_by = 3;
+}
+
+message ApproveMcpDriftResponse {
+  ConnectionView connection = 1;
+  McpFrozenManifest manifest = 2;
+}
+
+message RemoveMcpServerRequest {
+  string connection_id = 1;
+}
+
+message RemoveMcpServerResponse {
+  bool removed = 1;
+  string connection_id = 2;
+}
