@@ -53,7 +53,11 @@ async function inspectWorkspaceStorageInPage(
     const encodedWs = encodeURIComponent(wsId);
     const syncDbNames = dbs
       .map((d) => d.name ?? "")
-      .filter((name) => name.startsWith("sigo-workspace-sync:") && name.includes(encodedWs));
+      .filter(
+        (name) =>
+          (name.startsWith("sigo-sync:v1:") && name.endsWith(`:workspace:${encodedWs}`)) ||
+          (name.startsWith("sigo-workspace-sync:v1:") && name.endsWith(`:${encodedWs}`)),
+      );
 
     const collabDocCount = await new Promise<number>((resolve) => {
       const req = indexedDB.open("sigo-collab-docs");
@@ -360,7 +364,7 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
         timeout: 10_000,
       });
 
-      // Local IndexedDB replica (`sigo-workspace-sync:*`) AND Yjs storage (`sigo-collab-docs`) are wiped!
+      // Local IndexedDB replica AND Yjs storage (`sigo-collab-docs`) are wiped!
       await expect
         .poll(() => inspectWorkspaceStorageInPage(memberPage, workspace.id), { timeout: 10_000 })
         .toEqual({

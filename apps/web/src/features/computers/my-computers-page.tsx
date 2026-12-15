@@ -18,6 +18,7 @@ import { accountEnvironmentsQuery } from "../account/account-session.ts";
 import { environmentClient } from "../environment/environment-api.ts";
 import { getEnvironmentProjectionStore } from "../environment/environment-projection.ts";
 import { browserRelayAccount } from "../environment/remote-connection.ts";
+import { ExplainerEntry } from "../explainers/explainer-entry.tsx";
 import {
   canUseWebLease,
   getWebAccessLease,
@@ -304,6 +305,7 @@ export function MyComputersPage({
               terminal text.
             </p>
           </div>
+          <ExplainerEntry />
         </div>
         <EnvironmentList service={service} />
         <p className="m-0 text-body-sm text-fg-subtle">

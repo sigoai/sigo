@@ -1,6 +1,7 @@
 import { COMPUTER_BROWSER_ROUTE, spaceBrowserSearch } from "@sigo/environment/contract";
 import { z } from "zod";
 
+import { explainerSearchSchema } from "../explainers/explainer-links.ts";
 import { workspaceBrowserSearchSchema } from "../workspaces/workspaces-links.ts";
 
 // Search schema and in-app links for the Environment workbench `/computers/$environmentId`. Sidebar Space selection, Inbox, Cmd+K,
@@ -26,6 +27,7 @@ export const workbenchSearchSchema = z.object({
   space: searchId,
   core: searchId,
   ...workspaceBrowserSearchSchema.shape,
+  ...explainerSearchSchema.shape,
 });
 export type WorkbenchSearch = z.infer<typeof workbenchSearchSchema>;
 

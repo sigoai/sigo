@@ -22,6 +22,7 @@
     "@sigo/conversations": "workspace:*",
     "@sigo/design-tokens": "workspace:*",
     "@sigo/environment": "workspace:*",
+    "@sigo/explainers": "workspace:*",
     "@sigo/files": "workspace:*",
     "@sigo/host-daemon": "workspace:*",
     "@sigo/keymap": "workspace:*",

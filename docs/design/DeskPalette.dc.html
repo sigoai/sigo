@@ -69,11 +69,11 @@ body{margin:0}
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"view":{"editor":"enum","options":["empty","results","spaces","spaces-switching","actions","inside","pane-name","pane-commands"],"default":"empty"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"view":{"editor":"enum","options":["empty","results","spaces","spaces-switching","actions","inside","pane-name","pane-commands"],"default":"empty"},"explainerResults":{"editor":null},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
-    const view = this.props.view ?? 'empty';
+    const view = this.props.explainerResults ? 'explainers' : this.props.view ?? 'empty';
     const dark = theme !== 'light';
     const TILE = { h: 1, e: 2, b: 3, s: 4 };
     const tile = (k, l) => ({ lead: l, leadStyle: 'width: 22px; height: 22px; flex: none; border-radius: var(--radius-tile); display: grid; place-items: center; font-size: 12px; font-weight: 600; background: var(--tile-' + TILE[k] + '); color: var(--fg-on-tile-' + TILE[k] + ');' });
@@ -127,6 +127,16 @@ class Component extends DCLogic {
           ]}
         ],
         hintsLeft: ['↑↓ Select', '↵ Open', '⌘↵ Open in new window', '⌘K Actions'], hintsRight: ['esc Clear']
+      },
+      explainers: {
+        query: 'retry', placeholder: '', chips: [], listLabel: 'Results',
+        groups: [
+          { label: 'Results', rows: [
+            row(icon('E'), 'How ', 'retry', ' works', 'sigo', { sel: true, kind: 'Explainer' }),
+            row(icon('E'), 'Handling slow requests', '', '', '', { name: ['...apply the ', 'retry', ' budget before reconnecting.'], kind: 'Explainer' })
+          ]}
+        ],
+        hintsLeft: ['↑↓ Select', '↵ Open at match'], hintsRight: ['esc Clear']
       },
       spaces: {
         query: '', placeholder: 'Search Spaces', chips: [{ label: 'Spaces', aria: 'Remove Spaces scope' }], listLabel: 'Spaces',

@@ -9,8 +9,8 @@ import {
 import { searchAcrossWorkspaces } from "@sigo/tasks/server";
 import { findWorkspacesByKeyOrAlias, listMemberWorkspaceRosters } from "@sigo/workspaces/server";
 
+import { authenticateAccountSyncToken, readBearerToken } from "./account-sync-auth.ts";
 import type { Database } from "./database.ts";
-import { authenticateWorkspaceToken, readBearerToken } from "./workspace-auth.ts";
 import type { WorkspaceStore } from "./workspace-store.ts";
 import { rateLimitedResponse, WORKSPACES_RATE_LIMIT } from "./workspaces-api-shared.ts";
 
@@ -34,7 +34,7 @@ export async function handleResolveTaskApi(
     return rateLimitedResponse(cors, request);
   }
   const token = readBearerToken(request);
-  const accountId = token ? await authenticateWorkspaceToken(accounts, token) : undefined;
+  const accountId = token ? await authenticateAccountSyncToken(accounts, token) : undefined;
   if (!accountId) {
     return cors.apply(
       request,
@@ -120,7 +120,7 @@ export async function handleSearchTasksApi(
     return rateLimitedResponse(cors, request);
   }
   const token = readBearerToken(request);
-  const accountId = token ? await authenticateWorkspaceToken(accounts, token) : undefined;
+  const accountId = token ? await authenticateAccountSyncToken(accounts, token) : undefined;
   if (!accountId) return respond({ error: "unauthorized" }, 401);
 
   const search = parseTaskSearchRequest(new URL(request.url).searchParams);

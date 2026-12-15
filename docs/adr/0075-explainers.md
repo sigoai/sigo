@@ -33,7 +33,7 @@ Agents make self-contained HTML pages that explain an architecture or a plan. Pe
 ### Page format _(delegated)_
 
 - A version is one HTML page. Long content uses sections and in-page links. Several pages that link to each other are out of scope.
-- The page runs scripts but has no network access and no Sigo sign-in state. Publishing copies every external script, style, font, and image into the version, so the page looks the same years later and opens where a CDN is blocked. A resource that cannot be copied fails the publish and names the resource, so the agent can fix it.
+- The page has no network access or Sigo sign-in state. Authored scripts require a runtime with verified network isolation. The private reader shows a static preview of the page when that runtime is unavailable. Publishing copies every external script, style, font, and image into the version, so the page looks the same years later and opens where a CDN is blocked. A resource that cannot be copied fails the publish and names the resource, so the agent can fix it.
 - For fonts, publishing copies only the `unicode-range` files that cover characters the page uses. A page with Inter, Noto Sans SC, and JetBrains Mono takes about 6.4 MB with every file and about 1.4 MB with the used ones.
 - A version is at most 16 MB after copying. Links to other sites open in a new browser tab.
 - Publishing renders the page once at desktop and phone width. The render supplies the thumbnail and the searchable text. A page that scrolls sideways at phone width is published with a warning returned to the agent.
@@ -76,6 +76,13 @@ Agents make self-contained HTML pages that explain an architecture or a plan. Pe
 - Follow-ups and their answers are visible only to the owner. When a follow-up came from a comment, the owner chooses whether to post the answer back to it.
 - A comment keeps its quoted content and reads `From v3` after the content changes, and `Addressed in v5` once a version answers it. The owner or the commenter resolves it; it is never resolved automatically.
 - Comments belong to the Workspace, so they stay with the copy it keeps when the owner leaves.
+
+### Finding selections in another version
+
+- A follow-up or comment keeps the original version, exact quote, surrounding context, and selected element path. A text selection also keeps its range as UTF-16 offsets within one selectable text scope. Inline elements may split the text in that scope. An SVG selection keeps the part's authored identity when available and quotes the part's label or the containing diagram's label when one is present.
+- The original version uses the recorded location. In a newer version, a text selection requires the exact quote and both saved context edges, up to 32 UTF-16 code units on each side without splitting surrogate pairs. At least one edge must contain text. For an SVG part, require its authored identity, its own label, and the surrounding diagram context to match. The geometry may change.
+- A match must be unique in both versions. Use the path and, for text, its range to distinguish the same location from a moved location after the match is confirmed. When the evidence ties or changes, show the original quote without an in-page marker.
+- The [selection fixtures](../../tooling/tests/explainer-selection.test.mjs) produced 3 same-location matches, 5 moved matches, and 10 misses across 18 paired HTML pages. All 8 matches found the expected location. Misses (56%) included conflicting duplicates, removed or edited text, layout changes that split a selection across text scopes, and SVG parts that lost a stable identity or label. The fixtures deliberately include these failures, so the miss rate describes the fixture set. Identical substitutions that preserve all recorded evidence cannot be distinguished from moves.
 
 ### Versions and the public link
 

@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Desktop / Web - Explainer reader and terminal</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body { margin: 0 }
+.explainer-reader { position: relative; height: 900px; overflow: hidden; color: var(--fg); font: 13px/20px var(--font-sans) }
+.explainer-reader .shell { position: absolute; z-index: 0; inset: 0 }
+.explainer-reader .ground { position: absolute; inset: 0 0 0 264px; background: var(--surface-ground) }
+.explainer-reader .reader { position: absolute; z-index: 2; inset: 52px 8px 8px 276px; display: flex; flex-direction: column; overflow: hidden; border-radius: var(--radius-card); background: var(--surface-card) }
+.explainer-reader .peek { left: auto; width: 820px; border: 1px solid var(--line-overlay); box-shadow: var(--elevation-overlay) }
+.explainer-reader .pane { left: 857px; border: 1px solid var(--line-well) }
+.explainer-reader .bar { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px; min-height: 44px; padding: 4px 12px; box-sizing: border-box; border-bottom: 1px solid var(--line-hair) }
+.explainer-reader .bar h1 { flex: 1; min-width: max-content; margin: 0; font-size: 14px; line-height: 20px; font-weight: 600 }
+.explainer-reader .bar-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px }
+.explainer-reader button { min-height: 26px; padding: 3px 10px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: 500 12px/18px var(--font-sans) }
+.explainer-reader button.primary { background: var(--accent); color: var(--fg-on-accent) }
+.explainer-reader button.danger { background: var(--danger); color: var(--fg-on-danger) }
+.explainer-reader button.text-action { padding-inline: 0; background: transparent; color: var(--accent) }
+.explainer-reader .source, .explainer-reader .notice { display: flex; align-items: center; gap: 10px; min-height: 29px; padding: 3px 12px; border-bottom: 1px solid var(--line-hair); font-size: 12px; color: var(--fg-muted) }
+.explainer-reader .notice { justify-content: space-between; background: var(--accent-dim); color: var(--fg) }
+.explainer-reader .surface { flex: 1; min-height: 0; overflow: auto; background: var(--surface-canvas) }
+.explainer-reader article { max-width: 760px; margin: 0 auto; padding: 56px clamp(26px, 6%, 72px) }
+.explainer-reader .plain { background: transparent; color: inherit }
+.explainer-reader .match { background: var(--accent-dim); color: var(--fg) }
+.explainer-reader .sample-date { color: var(--fg-muted); font-size: 12px }
+.explainer-reader article h2 { margin: 9px 0 10px; font-size: 36px; line-height: 1.12; font-weight: 600; letter-spacing: -.02em }
+.explainer-reader article p { max-width: 60ch; margin: 0; color: var(--fg-muted); font-size: 15px; line-height: 24px }
+.explainer-reader article figure { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 28px 0 0; padding: 20px; border: 1px solid var(--line-well); border-radius: var(--radius-card); background: var(--surface-card) }
+.explainer-reader article figure span { padding: 8px 12px; border-radius: var(--radius-inner); background: var(--fill-regular); font-weight: 500 }
+.explainer-reader article figure span:last-child { color: var(--accent); background: var(--accent-dim) }
+.explainer-reader article h3 { margin: 30px 0 6px; font-size: 19px; line-height: 26px; font-weight: 600 }
+.explainer-reader .centered { min-height: 100%; display: grid; place-content: center; justify-items: center; padding: 28px; box-sizing: border-box; text-align: center }
+.explainer-reader .centered h2, .explainer-reader .dialog h2 { margin: 0; font-size: 17px; font-weight: 600; line-height: 24px }
+.explainer-reader .centered p, .explainer-reader .dialog p { margin: 8px 0 14px; color: var(--fg-muted) }
+.explainer-reader .skeleton { display: grid; gap: 14px; max-width: 600px; margin: 0 auto; padding: 66px 28px }
+.explainer-reader .skeleton > span { width: 61%; height: 12px; border-radius: var(--radius-inner); background: var(--fill-regular) }
+.explainer-reader .skeleton > span:first-child { width: 44%; height: 34px; margin-bottom: 6px }
+.explainer-reader .skeleton > span:last-child { width: 83%; height: 145px; margin-top: 10px }
+.explainer-reader .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+.explainer-reader .history { position: absolute; z-index: 2; top: 45px; right: 12px; width: 335px; padding: 14px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay) }
+.explainer-reader .history h2 { margin: 0 0 6px; font-size: 14px; font-weight: 600 }
+.explainer-reader .history ul { list-style: none; margin: 0; padding: 0 }
+.explainer-reader .history li { display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; align-items: center; min-height: 56px; padding: 8px 2px; box-sizing: border-box; border-top: 1px solid var(--line-hair) }
+.explainer-reader .history time { color: var(--fg-muted); font-size: 12px; font-weight: 400 }
+.explainer-reader .history p { margin: 0; font-size: 12px; color: var(--fg-muted) }
+.explainer-reader .reader-menu { position: absolute; z-index: 2; right: 12px; top: 45px; display: grid; gap: 2px; width: 158px; padding: 6px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay) }
+.explainer-reader .reader-menu button { padding-inline: 9px; background: transparent; text-align: left }
+.explainer-reader .reader-menu .menu-danger { color: var(--danger) }
+.explainer-reader .modal-layer { position: absolute; z-index: 3; inset: 0; display: grid; place-items: center; background: var(--fill-scrim) }
+.explainer-reader .dialog { width: 400px; box-sizing: border-box; padding: 20px; border-radius: var(--radius-card); background: var(--surface-modal); box-shadow: var(--elevation-overlay) }
+.explainer-reader .dialog-actions { display: flex; justify-content: flex-end; gap: 8px }
+.explainer-reader .terminal-link { position: absolute; z-index: 1; left: 292px; top: 150px; color: var(--accent); font: 13px/20px var(--font-mono); text-underline-offset: 3px }
+</style>
+</helmet>
+<div class="{{themeClass}} explainer-reader">
+  <div class="shell">
+    <dc-import name="DeskShell" theme="{{theme}}" explainer-entry="{{entry}}" panes="{{panes}}" grid="{{grid}}" hint-size="100%,900px"></dc-import>
+  </div>
+  <sc-if value="{{standalone}}" hint-placeholder-val="{{ true }}"><div class="ground" aria-hidden="true"></div></sc-if>
+  <sc-if value="{{terminal}}" hint-placeholder-val="{{ false }}">
+    <a class="terminal-link" href="DeskExplainerReader.dc.html">Open How retry works</a>
+  </sc-if>
+  <sc-if value="{{showReader}}" hint-placeholder-val="{{ true }}">
+    <section class="reader {{readerClass}}" role="{{readerRole}}" aria-label="Explainer reader" aria-busy="{{busy}}">
+      <!-- Sigo owns this bar and the message rows. The sample article represents the isolated version frame, below all reader controls. -->
+      <header class="bar">
+        <h1>How retry works</h1>
+        <sc-if value="{{showBarActions}}" hint-placeholder-val="{{ true }}">
+          <div class="bar-actions">
+            <button type="button" aria-label="Version history, {{version}}" aria-expanded="{{historyExpanded}}">{{version}}</button>
+            <span>{{audience}}</span>
+            <sc-if value="{{workspaceAndPublic}}" hint-placeholder-val="{{ false }}"><span>Public: v3</span></sc-if>
+            <sc-if value="{{canUpdatePublic}}" hint-placeholder-val="{{ false }}"><button type="button">Update to v5</button></sc-if>
+            <sc-if value="{{canShare}}" hint-placeholder-val="{{ true }}"><button type="button">Share</button></sc-if>
+            <sc-if value="{{canPin}}" hint-placeholder-val="{{ false }}"><button type="button">Open as pane</button></sc-if>
+            <sc-if value="{{showMore}}" hint-placeholder-val="{{ true }}"><button type="button" aria-label="More actions" aria-haspopup="menu" aria-expanded="{{menuExpanded}}">...</button></sc-if>
+            <sc-if value="{{showClose}}" hint-placeholder-val="{{ false }}">
+              <button type="button" aria-label="{{closeLabel}}" aria-keyshortcuts="{{closeShortcut}}">
+                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8m0-8l-8 8"></path></svg>
+              </button>
+            </sc-if>
+          </div>
+        </sc-if>
+      </header>
+      <sc-if value="{{sourceText}}" hint-placeholder-val="{{ true }}">
+        <div class="source">
+          <span>{{sourceText}}</span>
+          <sc-if value="{{showDifferences}}" hint-placeholder-val="{{ false }}"><button type="button" class="text-action">View differences</button></sc-if>
+        </div>
+      </sc-if>
+      <sc-if value="{{notice}}" hint-placeholder-val="{{ false }}">
+        <div class="notice" role="status">
+          <span>{{notice}}</span>
+          <sc-if value="{{updated}}" hint-placeholder-val="{{ false }}"><button type="button">Undo view</button></sc-if>
+        </div>
+      </sc-if>
+      <div class="surface">
+        <sc-if value="{{showContent}}" hint-placeholder-val="{{ true }}">
+          <article aria-label="Explainer content">
+            <time class="sample-date">{{versionDate}}</time>
+            <sc-if value="{{showIntroduction}}" hint-placeholder-val="{{ true }}">
+              <h2>How <mark class="{{matchClass}}">retry</mark> works</h2>
+              <p>A request can time out after the server has already accepted it. A retry uses the same request ID so the server can return the original result without applying the work twice.</p>
+              <figure aria-label="A timed-out request retries with the same ID">
+                <span>Send request</span><b aria-hidden="true">&gt;</b><span>Wait for response</span><b aria-hidden="true">&gt;</b><span>Retry with the same ID</span>
+              </figure>
+            </sc-if>
+            <h3>When to stop</h3>
+            <p>{{stopText}}</p>
+          </article>
+        </sc-if>
+        <sc-if value="{{busy}}" hint-placeholder-val="{{ false }}">
+          <div class="skeleton" role="status"><span aria-hidden="true"></span><span aria-hidden="true"></span><span aria-hidden="true"></span><p class="visually-hidden">Loading Explainer</p></div>
+        </sc-if>
+        <sc-if value="{{messageTitle}}" hint-placeholder-val="{{ false }}">
+          <section class="centered" role="status">
+            <h2>{{messageTitle}}</h2>
+            <p>{{message}}</p>
+            <sc-if value="{{retry}}" hint-placeholder-val="{{ false }}"><button type="button">Retry</button></sc-if>
+            <sc-if value="{{restore}}" hint-placeholder-val="{{ false }}"><button type="button" class="primary">Restore Explainer</button></sc-if>
+          </section>
+        </sc-if>
+      </div>
+      <sc-if value="{{history}}" hint-placeholder-val="{{ false }}">
+        <section class="history" aria-label="Version history">
+          <h2>Version history</h2>
+          <ul>
+            <li><div><strong>v5</strong> <time>Dec 15, 10:42 AM</time><p>Follow-up: When should we give up?</p></div><span>Current</span></li>
+            <li><div><strong>v4</strong> <time>Dec 12, 2:10 PM</time><p>Follow-up: Can the request run twice?</p></div><button type="button" aria-label="Open version 4">Open</button></li>
+            <li><div><strong>v3</strong> <time>Dec 10, 9:15 AM</time><p>Initial version</p></div><button type="button" aria-label="Open version 3">Open</button></li>
+          </ul>
+        </section>
+      </sc-if>
+      <sc-if value="{{olderVersion}}" hint-placeholder-val="{{ false }}">
+        <div class="reader-menu" role="menu" aria-label="Version actions"><button type="button" role="menuitem">Restore this version</button></div>
+      </sc-if>
+      <sc-if value="{{menu}}" hint-placeholder-val="{{ false }}">
+        <div class="reader-menu" role="menu" aria-label="Explainer actions"><button type="button" role="menuitem" class="menu-danger">Delete Explainer...</button></div>
+      </sc-if>
+    </section>
+  </sc-if>
+  <sc-if value="{{deleteConfirm}}" hint-placeholder-val="{{ false }}">
+    <div class="modal-layer">
+      <section class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-explainer-title">
+        <h2 id="delete-explainer-title">Delete this Explainer?</h2>
+        <p>You can restore this Explainer for 30 days. Deleting it turns off its public link.</p>
+        <div class="dialog-actions"><button type="button">Cancel</button><button type="button" class="danger">Delete Explainer</button></div>
+      </section>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"view":{"editor":"enum","options":["private","workspace","public","public-behind","no-sources","source-match","search-match","deferred","peek","pane","updated","undo","history","earlier-version","delete-menu","delete-confirm","deleted","restored","loading","offline-cached","offline-uncached","error"],"default":"private"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    const view = this.props.view ?? 'private';
+    const peek = ['peek', 'updated', 'undo'].includes(view);
+    const pane = view === 'pane';
+    const deferred = view === 'deferred';
+    const terminal = peek || pane || deferred;
+    const canUpdatePublic = view === 'public-behind';
+    const workspace = view === 'workspace' || canUpdatePublic;
+    const deleted = view === 'deleted';
+    const busy = view === 'loading';
+    const history = view === 'history';
+    const olderVersion = view === 'earlier-version';
+    const publicCurrent = view === 'public';
+    const menu = view === 'delete-menu';
+    const deleteConfirm = view === 'delete-confirm';
+    const offlineCached = view === 'offline-cached';
+    const updated = view === 'updated';
+    const terminalPanes = [{
+      id: 'claude', title: 'Explain retry behavior', meta: 'claude / sigo', status: 'idle',
+      lines: [[['> Explain how retries work.']], [], [['Published an Explainer (v3).', 'dim']]]
+    }];
+    const unavailable = {
+      deleted: ['Explainer deleted', 'You can restore it until Jan 14. Its public link is off.'],
+      'offline-uncached': ['Explainer unavailable offline', 'Connect to the internet to open this version.'],
+      error: ['Could not load this Explainer', 'Try opening this version again.']
+    }[view];
+    const version = olderVersion || view === 'undo' || publicCurrent || ['peek', 'pane'].includes(view)
+      ? 'v3' : updated ? 'v4' : 'v5';
+    const shareDisabled = busy || offlineCached || !!unavailable;
+    const showSource = !terminal && !busy && !unavailable && view !== 'no-sources';
+    const sourceMatches = view === 'source-match';
+    const checkReport = sourceMatches ? 'No changes in the 12 listed files' : '3 of 12 source files changed';
+    return {
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
+      readerClass: peek ? 'peek' : pane ? 'pane' : '', readerRole: peek ? 'dialog' : 'region',
+      entry: deferred ? 'unread' : terminal ? 'available' : 'active',
+      terminal, panes: terminal ? terminalPanes : null,
+      grid: terminal ? { cols: pane ? 'minmax(0, 1fr) minmax(0, 1fr)' : 'minmax(0, 1fr)', rows: 'minmax(0, 1fr)' } : null,
+      showReader: !deferred, standalone: !terminal, showBarActions: !deleted,
+      showContent: !busy && !unavailable, showIntroduction: !updated && view !== 'undo',
+      stopText: version === 'v3'
+        ? 'Retry until the request budget runs out.'
+        : 'Each attempt uses the remaining request budget. Stop once that budget runs out or once the server returns a permanent error.',
+      audience: publicCurrent || deleteConfirm ? 'Public: v3' : workspace ? 'Payments' : 'Only you',
+      workspaceAndPublic: canUpdatePublic, canUpdatePublic,
+      version, versionDate: { v3: 'Dec 10, 2026', v4: 'Dec 12, 2026', v5: 'Dec 15, 2026' }[version],
+      matchClass: view === 'search-match' ? 'match' : 'plain',
+      sourceText: showSource ? checkReport + ' / Compared Dec 15 at 9:35 AM' : '',
+      showDifferences: showSource && !sourceMatches && !workspace && !offlineCached,
+      canShare: !shareDisabled, canPin: peek, showClose: peek || pane, closeLabel: peek ? 'Close Peek' : 'Close pane', closeShortcut: peek ? 'Escape' : null, showMore: !shareDisabled && !terminal,
+      notice: updated ? 'Updated to v4' : view === 'undo' ? 'Viewing v3' : offlineCached ? 'Offline / Saved on this device' : view === 'restored' ? 'Explainer restored. Its public link is off.' : '',
+      updated, history, historyExpanded: String(history), olderVersion, menu, menuExpanded: String(menu || olderVersion), deleteConfirm, busy,
+      messageTitle: unavailable?.[0] ?? '', message: unavailable?.[1] ?? '',
+      retry: view === 'error', restore: deleted
+    };
+  }
+}
+</script>
+</body>
+</html>

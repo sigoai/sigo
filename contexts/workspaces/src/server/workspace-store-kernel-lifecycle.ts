@@ -1,19 +1,12 @@
 import { WORKSPACE_RESTORE_WINDOW_MS } from "../contract.ts";
-import type { WorkspaceChangeRecord } from "../sync-contract.ts";
 import {
-  alarmRowSchema,
-  deleteAlarmTx,
-  emitChangeTx,
   ENTITY_PURGE_ALARM_PREFIX,
   ENTITY_PURGE_RETRY_MS,
   entityPurgeAlarmOwner,
   entityPurgeTargetSchema,
   KERNEL_PURGE_ALARM_OWNER,
   nextCounterTx,
-  pruneExpiredRetentionTx,
   readMeta,
-  scheduleNextRetentionAlarmTx,
-  setAlarmTx,
 } from "./workspace-store-kernel-sql.ts";
 import type {
   WorkspaceEntityLifecycleEvent,
@@ -38,89 +31,32 @@ export function createHookContext(
     store: runtime.store,
     rooms: runtime.rooms,
     runSystemTransaction: async <T>(fn: (txCtx: WorkspaceSystemTxContext) => T): Promise<T> => {
-      const emittedChanges: WorkspaceChangeRecord[] = [];
       const lifecycleEvents: WorkspaceEntityLifecycleEvent[] = [];
-      let alarmTouched = false;
-      const result = runtime.store.transaction((tx) => {
+      const result = await runtime.sync.write(now, (context) => {
         const txCtx: WorkspaceSystemTxContext = {
+          ...context,
           workspaceId,
           workspaceKey,
-          now,
-          tx,
-          nextCounter: (name) => nextCounterTx(tx, name),
+          nextCounter: (name) => nextCounterTx(context.tx, name),
           clearProjectReferences: (projectId) => {
             for (const mod of runtime.modules) mod.onClearProjectReferences?.(txCtx, projectId);
-          },
-          redactMutationResult: (mutationType, operationId, replacement, exceptMutationId) => {
-            tx.run(
-              `UPDATE ws_mutations SET result_json = ?, changes_json = '[]'
-               WHERE mutation_type = ? AND json_extract(result_json, '$.operationId') = ?
-                 AND mutation_id IS NOT ?`,
-              JSON.stringify(replacement),
-              mutationType,
-              operationId,
-              exceptMutationId,
-            );
-          },
-          emitChange: (change) => {
-            const record = emitChangeTx(tx, null, now, change);
-            emittedChanges.push(record);
-            return record;
           },
           emitLifecycleEvent: (event) => {
             lifecycleEvents.push(event);
             if (event.kind === "entity_purged") {
-              alarmTouched = true;
-              setAlarmTx(tx, entityPurgeAlarmOwner(event), now + ENTITY_PURGE_RETRY_MS);
+              context.scheduleAlarm(entityPurgeAlarmOwner(event), now + ENTITY_PURGE_RETRY_MS);
             }
           },
-          scheduleAlarm: (owner, atMs) => {
-            alarmTouched = true;
-            setAlarmTx(tx, owner, atMs);
-          },
-          cancelAlarm: (owner) => {
-            alarmTouched = true;
-            deleteAlarmTx(tx, owner);
-          },
         };
-        const out = fn(txCtx);
-        if (emittedChanges.length > 0) {
-          alarmTouched = true;
-          scheduleNextRetentionAlarmTx(
-            tx,
-            runtime.changeLogRetentionMs,
-            runtime.mutationRetentionMs,
-          );
-        }
-        return out;
+        return fn(txCtx);
       });
-      if (alarmTouched) await runtime.syncDurableAlarm();
-      if (emittedChanges.length > 0) runtime.onBroadcastChanges?.(emittedChanges);
       await dispatchEntityLifecycleEvents(runtime, lifecycleEvents, now);
       return result;
     },
-    scheduleAlarm: async (owner, atMs) => {
-      runtime.store.transaction((tx) => setAlarmTx(tx, owner, atMs));
-      await runtime.syncDurableAlarm();
-    },
-    cancelAlarm: async (owner) => {
-      runtime.store.transaction((tx) => deleteAlarmTx(tx, owner));
-      await runtime.syncDurableAlarm();
-    },
+    scheduleAlarm: (owner, atMs) =>
+      runtime.sync.write(now, (context) => context.scheduleAlarm(owner, atMs)),
+    cancelAlarm: (owner) => runtime.sync.write(now, (context) => context.cancelAlarm(owner)),
   };
-}
-
-export async function syncDurableAlarm(runtime: WorkspaceStoreKernelRuntime): Promise<void> {
-  if (!runtime.alarmScheduler) return;
-  const raw = runtime.store.get(
-    "SELECT owner, scheduled_at FROM ws_alarms ORDER BY scheduled_at ASC LIMIT 1",
-  );
-  if (!raw) {
-    await runtime.alarmScheduler.deleteAlarm();
-    return;
-  }
-  const next = alarmRowSchema.parse(raw);
-  await runtime.alarmScheduler.setAlarm(next.scheduled_at);
 }
 
 export async function dispatchEntityLifecycleEvents(
@@ -187,9 +123,7 @@ export async function purgeKernelWorkspace(runtime: WorkspaceStoreKernelRuntime)
 export async function handleKernelAlarm(runtime: WorkspaceStoreKernelRuntime): Promise<void> {
   runtime.ensureMigrated();
   const now = runtime.now();
-  const dueRows = runtime.store
-    .all("SELECT owner, scheduled_at FROM ws_alarms WHERE scheduled_at <= ?", now)
-    .map((raw) => alarmRowSchema.parse(raw));
+  const dueRows = runtime.sync.dueAlarms(now);
 
   const deletedAtRaw = readMeta(runtime.store, "deleted_at");
   if (deletedAtRaw !== undefined && dueRows.some((row) => row.owner === KERNEL_PURGE_ALARM_OWNER)) {
@@ -201,27 +135,20 @@ export async function handleKernelAlarm(runtime: WorkspaceStoreKernelRuntime): P
   }
 
   const purgeRetries: { entityType: string; entityId: string }[] = [];
-  runtime.store.transaction((tx) => {
-    for (const row of dueRows) {
-      if (row.owner.startsWith(ENTITY_PURGE_ALARM_PREFIX)) {
-        const [entityType, entityId] = entityPurgeTargetSchema.parse(
-          JSON.parse(row.owner.slice(ENTITY_PURGE_ALARM_PREFIX.length)),
-        );
-        purgeRetries.push({ entityType, entityId });
-        setAlarmTx(tx, row.owner, now + ENTITY_PURGE_RETRY_MS);
-      } else {
-        deleteAlarmTx(tx, row.owner);
-      }
-    }
-    pruneExpiredRetentionTx(tx, now, runtime.changeLogRetentionMs, runtime.mutationRetentionMs);
+  await runtime.sync.processAlarms(now, dueRows, ({ owner }) => {
+    if (!owner.startsWith(ENTITY_PURGE_ALARM_PREFIX)) return undefined;
+    const [entityType, entityId] = entityPurgeTargetSchema.parse(
+      JSON.parse(owner.slice(ENTITY_PURGE_ALARM_PREFIX.length)) as unknown,
+    );
+    purgeRetries.push({ entityType, entityId });
+    return now + ENTITY_PURGE_RETRY_MS;
   });
 
-  await runtime.syncDurableAlarm();
   const hookCtx = runtime.createHookContext(now);
   for (const target of purgeRetries) await dispatchEntityPurge(runtime, hookCtx, target);
   for (const mod of runtime.modules) {
     await mod.onAlarm?.(hookCtx);
   }
 
-  await runtime.syncDurableAlarm();
+  await runtime.sync.syncDurableAlarm();
 }

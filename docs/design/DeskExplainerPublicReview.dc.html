@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Desktop / Web - Review a public Explainer version</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body { margin: 0 }
+.public-review { position: relative; width: 100%; height: 900px; color: var(--fg); font: 13px/20px var(--font-sans) }
+.public-review .review-background { position: absolute; inset: 0; z-index: 0 }
+.public-review .review-layer { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; background: var(--fill-scrim) }
+.public-review .review-dialog { width: 1096px; max-width: calc(100% - 48px); max-height: calc(100% - 48px); display: flex; flex-direction: column; overflow: hidden; border-radius: var(--radius-card); border: 1px solid var(--line-overlay); background: var(--surface-modal); box-shadow: var(--elevation-overlay) }
+.public-review .review-header, .public-review .review-actions { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 20px; }
+.public-review .review-header { border-bottom: 1px solid var(--line-hair) }
+.public-review .review-header h1, .public-review h2 { margin: 0; font-size: 15px; font-weight: 650 }
+.public-review .review-header h1 { font-size: 18px }
+.public-review .review-header p { margin: 3px 0 0; color: var(--fg-muted) }
+.public-review .review-body { min-height: 0; overflow: auto; display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; padding: 16px }
+.public-review .review-preview { overflow: hidden; border: 1px solid var(--line-hair); border-radius: var(--radius-card); background: var(--surface-canvas) }
+.public-review .preview-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 12px; padding: 9px 14px; border-bottom: 1px solid var(--line-hair); background: var(--surface-card) }
+.public-review .preview-header p, .public-review .check-copy { margin: 0; color: var(--fg-muted); font-size: 12px }
+.public-review .review-settings { display: flex; flex-direction: column; gap: 12px }
+.public-review .review-check, .public-review .review-name { display: grid; gap: 7px; padding: 12px; border: 1px solid var(--line-hair); border-radius: var(--radius-card); background: var(--surface-card) }
+.public-review .action-list { display: flex; flex-direction: column; align-items: start; gap: 6px }
+.public-review .findings { list-style: none; display: grid; gap: 5px; padding: 0; margin: 2px 0 0 }
+.public-review .findings li { display: grid; gap: 2px; padding: 6px 8px; border-radius: var(--radius-inner); background: var(--surface-canvas) }
+.public-review .findings code { font-family: var(--font-mono); font-size: 11px; overflow-wrap: anywhere }
+.public-review .finding-location { color: var(--fg-muted); font-size: 11px }
+.public-review .result { display: flex; align-items: start; gap: 6px; font-weight: 650 }
+.public-review .result svg { flex: none; margin-top: 2px }
+.public-review .result.clean { color: var(--status-done) }
+.public-review .result.warning { color: var(--status-active) }
+.public-review .result.blocked { color: var(--danger) }
+.public-review label { display: flex; align-items: center; gap: 8px; font-weight: 600 }
+.public-review input { accent-color: var(--accent) }
+.public-review .review-actions { border-top: 1px solid var(--line-hair) }
+.public-review .review-actions p { margin: 0; color: var(--fg-muted) }
+.public-review .review-buttons { display: flex; gap: 6px; flex: none }
+.public-review button { min-height: 30px; padding-inline: 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: 600 13px var(--font-sans) }
+.public-review button.primary { color: var(--fg-on-accent); background: var(--accent) }
+.public-review button:disabled { background: var(--fill-regular); color: var(--fg-muted) }
+</style>
+</helmet>
+<div class="{{themeClass}} public-review">
+  <div class="review-background">
+    <dc-import name="DeskExplainerReader" theme="{{theme}}" view="{{sourceView}}" hint-size="100%,900px"></dc-import>
+  </div>
+  <div class="review-layer">
+    <section class="review-dialog" role="dialog" aria-modal="true" aria-labelledby="public-review-title">
+      <header class="review-header">
+        <div><h1 id="public-review-title">{{title}}</h1><p>How retry works</p></div>
+        <button type="button" aria-label="Close public review">Close</button>
+      </header>
+      <div class="review-body">
+        <section class="review-preview" aria-label="Public preview">
+          <header class="preview-header">
+            <h2>Public preview</h2>
+            <p>{{previewNote}}</p>
+          </header>
+          <dc-import name="WebExplainerPublic" theme="{{theme}}" preview="true" diff="{{diff}}" show-name="{{named}}" version="{{version}}" hint-size="100%,520px"></dc-import>
+        </section>
+        <aside class="review-settings" aria-label="Public publishing settings">
+          <section class="review-check" aria-label="Automatic check">
+            <h2>Automatic check</h2>
+            <div class="result {{severity}}" role="status">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="6"></circle><path d="{{checkIcon}}"></path></svg>
+              {{result}}
+            </div>
+            <p class="check-copy">{{guidance}}</p>
+            <sc-if value="{{hasFindings}}" hint-placeholder-val="{{ false }}">
+              <ul class="findings" aria-label="Check findings">
+                <sc-for list="{{findings}}" as="finding" hint-placeholder-count="2">
+                  <li><strong>{{finding.kind}}</strong><code>{{finding.example}}</code><span class="finding-location">{{finding.location}}</span></li>
+                </sc-for>
+              </ul>
+            </sc-if>
+            <sc-if value="{{blocked}}" hint-placeholder-val="{{ false }}">
+              <div class="action-list"><button type="button">Ask agent to remove</button></div>
+            </sc-if>
+          </section>
+          <section class="review-name" aria-label="Name on public page">
+            <sc-if value="{{named}}" hint-placeholder-val="{{ false }}"><label><input type="checkbox" checked> Show my name</label></sc-if>
+            <sc-if value="{{anonymous}}" hint-placeholder-val="{{ true }}"><label><input type="checkbox"> Show my name</label></sc-if>
+            <p class="check-copy">Show Taylor Kim on the public page.</p>
+          </section>
+        </aside>
+      </div>
+      <footer class="review-actions">
+        <p>Anyone with the link can read and forward this</p>
+        <div class="review-buttons">
+          <button type="button">Cancel</button>
+          <sc-if value="{{blocked}}" hint-placeholder-val="{{ false }}"><button type="button" disabled>Make v3 public</button></sc-if>
+          <sc-if value="{{canPublish}}" hint-placeholder-val="{{ true }}"><button class="primary" type="button">{{approve}}</button></sc-if>
+        </div>
+      </footer>
+    </section>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"view":{"editor":"enum","options":["clean","secret","suspicious","named","update-diff"],"default":"clean"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const { theme = 'dark', view = 'clean' } = this.props;
+    const named = view === 'named';
+    const diff = view === 'update-diff';
+    const blocked = view === 'secret';
+    const suspicious = view === 'suspicious';
+    const version = diff ? 'v5' : 'v3';
+    const findings = blocked ? [
+      { kind: 'Access token', example: '[redacted]', location: 'Inline script' }
+    ] : suspicious ? [
+      { kind: 'Internal host name', example: 'retry.internal.example', location: 'HTML comment' },
+      { kind: 'Email address', example: 'team@example.org', location: 'Hidden text' },
+      { kind: 'Local path', example: '/Users/example/sigo', location: 'Script text' },
+      { kind: 'Personal name', example: 'Taylor Kim', location: 'Expanded example' }
+    ] : [];
+    return {
+      theme, version, named, diff, blocked, findings,
+      themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
+      anonymous: !named,
+      canPublish: !blocked,
+      sourceView: diff ? 'public-behind' : 'private',
+      title: diff ? 'Review v5 for the public link' : 'Review v3 before making it public',
+      previewNote: diff ? 'Changes from v3 to v5 / Collapsed content expanded' : 'Collapsed content expanded for review',
+      approve: diff ? 'Make v5 public' : 'Make v3 public',
+      hasFindings: findings.length > 0,
+      severity: blocked ? 'blocked' : suspicious ? 'warning' : 'clean',
+      checkIcon: blocked || suspicious ? 'M8 4.5v4m0 2.5h.01' : 'm4.8 8 2.1 2.1 4.3-4.3',
+      result: blocked ? 'This version contains a secret' : suspicious ? 'Check these findings' : 'No secrets found by automatic check',
+      guidance: blocked ? 'Remove the secret and review a new version before publishing.' : suspicious ? 'Review these items before deciding whether to publish. The check includes scripts, comments and hidden text.' : 'The check includes scripts, comments and hidden text. Review the preview before publishing.'
+    };
+  }
+}
+</script>
+</body>
+</html>

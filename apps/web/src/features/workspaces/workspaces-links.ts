@@ -26,6 +26,7 @@ function withoutWorkspaceContent(previous: Record<string, unknown>): Record<stri
     design: _design,
     project: _project,
     tab: _tab,
+    explainers: _explainers,
     ...rest
   } = previous;
   return rest;

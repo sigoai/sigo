@@ -7,7 +7,7 @@ import type { OwnerSession } from "./host-daemon-client.ts";
 import {
   isRelaySocket,
   isStreamChannelPath,
-  isWorkspaceServiceSocket,
+  isAccountServiceSocket,
   recordsHandshakeHeaders,
 } from "./records-handshake.ts";
 
@@ -97,7 +97,7 @@ export class TerminalRecords {
       }
       const signal = AbortSignal.any([current.lifetime, AbortSignal.timeout(OWNER_TIMEOUT_MS)]);
       const url = new URL(details.url);
-      if (isWorkspaceServiceSocket(url, this.#options.service())) {
+      if (isAccountServiceSocket(url, this.#options.service())) {
         callback({});
         return;
       }

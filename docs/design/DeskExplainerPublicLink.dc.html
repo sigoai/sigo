@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Desktop / Web - Manage an Explainer public link</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body { margin: 0 }
+.public-link-board { position: relative; height: 900px; overflow: hidden; color: var(--fg); font: 13px/20px var(--font-sans) }
+.public-link-board .link-background { position: absolute; inset: 0; z-index: 0 }
+.public-link-board .share-panel { position: absolute; z-index: 1; right: 20px; top: 96px; width: 380px; box-sizing: border-box; overflow: hidden; border-radius: var(--radius-card); border: 1px solid var(--line-overlay); background: var(--surface-popover); box-shadow: var(--elevation-overlay) }
+.public-link-board .share-panel > header, .public-link-board .share-panel > section { padding: 12px 14px; }
+.public-link-board .share-panel > section { display: grid; gap: 8px; border-top: 1px solid var(--line-hair) }
+.public-link-board .share-panel h2, .public-link-board .share-panel h3, .public-link-board .inbox h1, .public-link-board .inbox h2, .public-link-board .inbox h3 { margin: 0; font-size: 14px; font-weight: 650 }
+.public-link-board .share-panel p, .public-link-board .inbox p { margin: 0; color: var(--fg-muted) }
+.public-link-board .link-section-header { display: flex; align-items: center; justify-content: space-between; gap: 8px }
+.public-link-board .link-row { display: flex; align-items: center; justify-content: space-between; gap: 8px }
+.public-link-board .link-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px }
+.public-link-board .link-address { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px/26px var(--font-mono); color: var(--fg); background: var(--surface-canvas); padding: 0 8px; border-radius: var(--radius-inner); border: 1px solid var(--line-hair) }
+.public-link-board .link-status { color: var(--fg-muted); font-size: 12px }
+.public-link-board .link-status.active { color: var(--status-done) }
+.public-link-board .link-status.behind { color: var(--status-active) }
+.public-link-board button, .public-link-board a.action { min-height: 28px; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; padding: 4px 10px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: 600 12px/20px var(--font-sans); text-decoration: none }
+.public-link-board button.danger { color: var(--danger) }
+.public-link-board button.solid-danger { background: var(--danger); color: var(--fg-on-danger) }
+.public-link-board a.primary { background: var(--accent); color: var(--fg-on-accent) }
+.public-link-board .confirm-layer { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; background: var(--fill-scrim) }
+.public-link-board .confirm { width: 380px; box-sizing: border-box; padding: 20px; border-radius: var(--radius-card); background: var(--surface-modal); box-shadow: var(--elevation-overlay) }
+.public-link-board .confirm h2 { margin: 0 0 8px; font-size: 18px }
+.public-link-board .confirm p { margin: 0 0 16px; color: var(--fg-muted) }
+.public-link-board .confirm .link-actions { justify-content: flex-end }
+.public-link-board .inbox { position: absolute; z-index: 1; inset: 52px 8px 8px 276px; padding: 28px 36px; border-radius: var(--radius-card); background: var(--surface-card) }
+.public-link-board .inbox h1 { font-size: 22px; margin-bottom: 30px }
+.public-link-board .inbox h2 { margin-bottom: 8px; color: var(--status-attention) }
+.public-link-board .inbox h3 { font-size: 15px }
+.public-link-board .inbox article { max-width: 560px; display: grid; gap: 10px; padding: 14px; border-radius: var(--radius-card); border: 1px solid var(--line-hair); background: var(--surface-canvas) }
+.public-link-board .inbox article header { display: grid; gap: 3px }
+</style>
+</helmet>
+<div class="{{themeClass}} public-link-board">
+  <sc-if value="{{sharePanel}}" hint-placeholder-val="{{ true }}">
+    <div class="link-background">
+      <dc-import name="DeskExplainerReader" theme="{{theme}}" view="{{readerView}}" hint-size="100%,900px"></dc-import>
+    </div>
+    <section class="share-panel" aria-label="Share">
+      <header><h2>Share</h2></header>
+      <section aria-label="Workspace sharing">
+        <div class="link-section-header"><h3>Workspace</h3><strong>Payments</strong></div>
+        <p>Members and Guests can read and comment.</p>
+        <div class="link-actions"><button type="button">Stop sharing</button></div>
+      </section>
+      <section aria-label="Public link">
+        <div class="link-section-header"><h3>Public link</h3><span class="link-status {{statusClass}}" role="status">{{status}}</span></div>
+        <p>{{summary}}</p>
+        <sc-if value="{{isOn}}" hint-placeholder-val="{{ false }}">
+          <div class="link-row"><span class="link-address">{{url}}</span><button type="button">Copy link</button></div>
+          <sc-if value="{{behind}}" hint-placeholder-val="{{ false }}">
+            <div class="link-actions"><a class="action primary" href="DeskExplainerPublicReview.dc.html">Update to v5</a></div>
+          </sc-if>
+          <div class="link-actions"><button type="button">Reset link</button><button class="danger" type="button">Turn off</button></div>
+        </sc-if>
+        <sc-if value="{{canEnable}}" hint-placeholder-val="{{ true }}">
+          <div class="link-actions"><a class="action primary" href="DeskExplainerPublicReview.dc.html">{{enable}}</a></div>
+        </sc-if>
+      </section>
+    </section>
+  </sc-if>
+  <sc-if value="{{inbox}}" hint-placeholder-val="{{ false }}">
+    <div class="link-background">
+      <dc-import name="DeskShell" theme="{{theme}}" explainer-entry="available" inbox="{{inboxFixture}}" hint-size="100%,900px"></dc-import>
+    </div>
+    <main class="inbox">
+      <h1>Inbox</h1>
+      <section aria-label="Needs you">
+        <h2>Needs you</h2>
+        <article aria-label="Public Explainer approval request">
+          <header><h3>{{requestTitle}}</h3><p>How retry works / Claude on MacBook Pro</p></header>
+          <p>{{requestCopy}}</p>
+          <div class="link-actions">
+            <a class="action primary" href="{{reviewHref}}">{{reviewAction}}</a>
+            <button type="button">Decline</button>
+          </div>
+        </article>
+      </section>
+    </main>
+  </sc-if>
+  <sc-if value="{{confirm}}" hint-placeholder-val="{{ false }}">
+    <div class="confirm-layer">
+      <section class="confirm" role="alertdialog" aria-modal="true" aria-labelledby="public-link-confirm">
+        <h2 id="public-link-confirm">{{confirmTitle}}</h2>
+        <p>{{confirmCopy}}</p>
+        <div class="link-actions"><button type="button">Cancel</button><button class="solid-danger" type="button">{{confirmAction}}</button></div>
+      </section>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"view":{"editor":"enum","options":["never-enabled","on","behind","turn-off","off","reset","reset-done","taken-down","inbox-request","inbox-update"],"default":"never-enabled"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const { theme = 'dark', view = 'never-enabled' } = this.props;
+    const takenDown = view === 'taken-down';
+    const isOff = view === 'off' || view === 'never-enabled' || takenDown;
+    const inboxUpdate = view === 'inbox-update';
+    const inbox = view === 'inbox-request' || inboxUpdate;
+    const behind = view === 'behind';
+    const reset = view === 'reset';
+    const resetDone = view === 'reset-done';
+    const requestTitle = inboxUpdate ? 'Update public link to v5?' : 'Make v3 public?';
+    const requestCopy = inboxUpdate ? 'The agent asked to replace public v3 with v5. Review the changes before approving.' : 'The agent asked to make this version public. Review it before approving.';
+    const reviewHref = 'DeskExplainerPublicReview.dc.html';
+    return {
+      theme, isOff, inbox, behind,
+      themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
+      readerView: isOff ? 'workspace' : behind ? 'public-behind' : 'public',
+      sharePanel: !inbox,
+      isOn: !isOff,
+      canEnable: isOff && !takenDown,
+      statusClass: isOff ? '' : behind ? 'behind' : 'active',
+      status: takenDown ? 'Removed' : isOff ? 'Off' : 'On / v3',
+      summary: {
+        'never-enabled': 'Publish a version that anyone with the link can read.',
+        off: 'The existing address is turned off.',
+        'taken-down': 'Sigo removed public v3 after a review. The public address is turned off.',
+        behind: 'Visitors see v3. The latest version is v5.',
+        'reset-done': 'New address created. The old address is turned off. Visitors still see v3.'
+      }[view] ?? 'Anyone with the link can read and forward v3.',
+      enable: view === 'off' ? 'Turn on again' : 'Turn on public link',
+      url: resetDone ? 'pages.sigo.sh/e/Y3f8qk2t7m' : 'pages.sigo.sh/e/p8qM4aE2xn',
+      requestTitle, requestCopy, reviewHref,
+      inboxFixture: { publicRequest: { title: requestTitle, detail: 'How retry works. ' + requestCopy, href: reviewHref } },
+      reviewAction: inboxUpdate ? 'Review v5' : 'Review v3',
+      confirm: reset || view === 'turn-off',
+      confirmTitle: reset ? 'Reset public link?' : 'Turn off public link?',
+      confirmCopy: reset ? 'The old address will stop working. The new address will still show v3.' : 'Everyone with the public link will lose access immediately. Members and Guests in Payments can still read it.',
+      confirmAction: reset ? 'Reset link' : 'Turn off public link'
+    };
+  }
+}
+</script>
+</body>
+</html>

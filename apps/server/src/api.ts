@@ -28,6 +28,7 @@ import {
   readWebhookRoutePath,
   WEBHOOK_ROUTES_PATH,
 } from "@sigo/cloud-environments/contract";
+import { isExplainersPath } from "@sigo/explainers/contract";
 import {
   EMAIL_TEST_PATH,
   readAccountPushDevicePath,
@@ -45,17 +46,16 @@ import {
 } from "@sigo/notifications/email";
 import { sweepLiveActivities } from "@sigo/notifications/gateway";
 import { ENVIRONMENT_LINK_STATUS_PATH, readBootstrapGrantPath } from "@sigo/relay/contract";
-import { readEnvironmentQuota, unlinkAccountEnvironments } from "@sigo/relay/server";
+import { readEnvironmentQuota } from "@sigo/relay/server";
 import { isWorkspacesPath } from "@sigo/workspaces/contract";
 import {
   alwaysAllowWorkspaceEntitlement,
   listAccountDeletionBlockingWorkspaces,
-  purgeAccountWorkspaces,
   purgeExpiredWorkspaces,
   type WorkspaceEntitlement,
 } from "@sigo/workspaces/server";
 
-import { forgetAccountServiceState } from "./account-cleanup.ts";
+import { purgeAccountData } from "./account-cleanup.ts";
 import { handleEnvironmentLinkStatus } from "./account-environments.ts";
 import {
   handleBotMigrationSnapshot,
@@ -73,6 +73,8 @@ import type { CloudEnvironmentDO } from "./cloud-environment.ts";
 import type { CollabRoom } from "./collab-room.ts";
 import { openDatabase, type Database } from "./database.ts";
 import { handleEmailTest } from "./email-test-api.ts";
+import type { ExplainerStore } from "./explainer-store.ts";
+import { handleExplainersApi } from "./explainers-api.ts";
 import {
   handleLiveActivityInstallationRequest,
   readApns,
@@ -98,6 +100,7 @@ import { handleWorkspacesApi } from "./workspaces-api.ts";
 
 export { CloudEnvironmentDO } from "./cloud-environment.ts";
 export { CollabRoom } from "./collab-room.ts";
+export { ExplainerStore } from "./explainer-store.ts";
 export { WorkspaceStore } from "./workspace-store.ts";
 export type { RelayControlPort } from "./relay-control.ts";
 
@@ -106,6 +109,8 @@ export interface ApiEnv extends ApnsBindings, EmailEnv {
   CLOUD_ENVIRONMENT: DurableObjectNamespace<CloudEnvironmentDO>;
   WORKSPACE_STORE: DurableObjectNamespace<WorkspaceStore>;
   COLLAB_ROOM: DurableObjectNamespace<CollabRoom>;
+  EXPLAINER_STORE: DurableObjectNamespace<ExplainerStore>;
+  SIGO_EXPLAINERS_ENABLED?: string;
   CLOUD_STORAGE: R2Bucket;
   DB: D1Database;
   SIGO_WEB_ORIGIN?: string;
@@ -194,6 +199,15 @@ async function routeAccount(
   }
   if (url.pathname === ENVIRONMENT_LINK_STATUS_PATH)
     return handleEnvironmentLinkStatus(request, db);
+  if (isExplainersPath(url.pathname)) {
+    return handleExplainersApi(request, {
+      db,
+      accounts,
+      config,
+      stores: env.EXPLAINER_STORE,
+      enabled: env.SIGO_EXPLAINERS_ENABLED === "true",
+    });
+  }
   if (isWorkspacesPath(url.pathname)) {
     return handleWorkspacesApi(request, {
       db,
@@ -347,18 +361,7 @@ async function route(
               (ids) => readAccountProfiles(db, ids),
               accountId,
             ),
-          beforeDeleteAccount: async (accountId) => {
-            await forgetAccountServiceState(db, env.CLOUD_STORAGE, accountId);
-            await unlinkAccountEnvironments(db, accountId, {
-              fenceLink: (id, generation) => relay.fenceLink(id, generation),
-              disconnectLink: (id, generation) => relay.disconnectLink(id, generation),
-            });
-            await purgeAccountWorkspaces(
-              db,
-              accountId,
-              createWorkspaceStorePort(env.WORKSPACE_STORE),
-            );
-          },
+          beforeDeleteAccount: (accountId) => purgeAccountData(db, env, relay, accountId),
         },
         { waitUntil: options.waitUntil },
       )

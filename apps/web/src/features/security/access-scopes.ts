@@ -3,6 +3,7 @@ import { accountQueryKeys, accountSessionCleanup } from "@sigo/accounts/headless
 import { botCleanup } from "@sigo/bots/headless";
 import { cloudStatusCleanup } from "@sigo/cloud-environments/headless";
 import { clearAllCollabStorage, clearWorkspaceCollabStorage } from "@sigo/collab/client";
+import { eraseExplainerBodies } from "@sigo/explainers/client";
 import {
   createAccessLifecycle,
   createAccessScopeCoordinator,
@@ -15,11 +16,8 @@ import {
   type RemoteAccessScope,
   useStore,
 } from "@sigo/state/react";
-import {
-  deleteWorkspaceSyncReplica,
-  WORKSPACE_SYNC_IDB_PREFIX,
-  workspacesCleanup,
-} from "@sigo/workspaces/headless";
+import { eraseSyncReplicas } from "@sigo/sync-client";
+import { deleteWorkspaceSyncReplica, workspacesCleanup } from "@sigo/workspaces/headless";
 import type { QueryClient } from "@tanstack/react-query";
 
 import {
@@ -35,7 +33,9 @@ import {
   clearExpandedDocumentIds,
 } from "../documents/document-tree-storage.ts";
 import { readRemoteRefusal, RemoteAccessRefused } from "../environment/remote-refusal.ts";
+import { clearExplainerAvailability } from "../explainers/explainer-local-availability.ts";
 import { getBrowserFilesSnapshotCache } from "../files/files-snapshot-idb.ts";
+import { eraseLegacyWorkspaceReplicas } from "../tasks/legacy-workspace-replicas.ts";
 import {
   clearAllNewTaskDrafts,
   clearAllPendingNewTaskCollabIds,
@@ -43,7 +43,6 @@ import {
   clearWorkspaceTaskDrafts,
   clearPendingNewTaskCollabIds,
   removeCachedWorkspace,
-  takeSyncedWorkspaceIds,
 } from "../tasks/task-draft-storage.ts";
 import { forgetPaletteFavorites } from "../workbench/palette-favorites.ts";
 import { clearPaletteMemory, forgetPaletteOwners } from "../workbench/palette-memory-storage.ts";
@@ -95,31 +94,11 @@ async function eraseWorkspaceTaskReplicas(scope: AccessScopeCleanup): Promise<vo
   clearAllPendingNewTaskCollabIds(scope.origin);
   clearAllExpandedDocumentIds(scope.origin);
   clearCachedWorkspaces(scope.origin);
-  const trackedIds = takeSyncedWorkspaceIds(scope.origin);
-  const dbNames = new Set<string>();
-  const prefix = `${WORKSPACE_SYNC_IDB_PREFIX}${encodeURIComponent(scope.origin)}:`;
-  if (typeof indexedDB !== "undefined" && typeof indexedDB.databases === "function") {
-    try {
-      const databases = await indexedDB.databases();
-      for (const info of databases) {
-        if (typeof info.name === "string" && info.name.startsWith(prefix)) {
-          dbNames.add(info.name);
-        }
-      }
-    } catch {
-      // Fall back to the recorded Workspace index when `indexedDB.databases()` is unsupported.
-    }
-  }
   await Promise.allSettled([
     clearAllCollabStorage(),
     eraseAllDocumentSearchIndexes(),
     eraseAllDocumentOfflineReasons(),
-    ...trackedIds.map((workspaceId) =>
-      deleteWorkspaceSyncReplica({ serviceOrigin: scope.origin, workspaceId }),
-    ),
-    ...[...dbNames].map((dbName) =>
-      deleteWorkspaceSyncReplica({ serviceOrigin: scope.origin, workspaceId: "", dbName }),
-    ),
+    eraseLegacyWorkspaceReplicas(scope.origin),
   ]);
 }
 
@@ -136,6 +115,7 @@ export async function eraseWorkspaceTaskStorage(
   forgetPaletteFavorites({ kind: "workspace", origin: serviceOrigin, workspaceId });
   await Promise.allSettled([
     deleteWorkspaceSyncReplica({ serviceOrigin, workspaceId }),
+    eraseSyncReplicas(serviceOrigin, ({ kind, id }) => kind === "workspace" && id === workspaceId),
     clearWorkspaceCollabStorage(workspaceId),
     eraseWorkspaceDocumentSearchIndex(workspaceId),
     eraseWorkspaceDocumentOfflineReasons(workspaceId),
@@ -163,6 +143,11 @@ export const webAccess = createAccessScopeCoordinator((scope, affected) =>
       eraseFilesSnapshots(scope),
       eraseWebOfflineSnapshots(scope),
       eraseWorkspaceTaskReplicas(scope),
+      scope.kind === "service" ? eraseSyncReplicas(scope.origin) : undefined,
+      scope.kind === "service" ? eraseExplainerBodies(scope.origin) : undefined,
+      scope.kind === "service"
+        ? Promise.resolve().then(() => clearExplainerAvailability(scope.origin))
+        : undefined,
       Promise.resolve().then(() => eraseSnapshotKeys(scope, affected)),
       Promise.resolve().then(() => erasePaletteMemory(scope, affected)),
       Promise.resolve().then(() => forgetPaletteFavorites(scope)),

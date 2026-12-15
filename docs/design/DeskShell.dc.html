@@ -150,7 +150,7 @@ body{margin:0}
               <span>{{g.count}}</span>
             </button>
             <sc-for list="{{g.items}}" as="a" hint-placeholder-count="2">
-              <a href="#" title="{{a.tip}}" aria-description="{{a.ask}}" style="{{a.rowStyle}}">
+              <a href="{{a.href}}" title="{{a.tip}}" aria-description="{{a.ask}}" style="{{a.rowStyle}}">
                 <span role="img" aria-label="{{a.agentName}}" title="{{a.agentName}}" style="width: 16px; height: 16px; display: grid; place-items: center; flex: none; color: var(--fg-muted)">
                   <sc-if value="{{a.isBot}}" hint-placeholder-val="{{ false }}">
                     <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" style="flex: none"><path d="{{a.botDots}}" style="{{a.botFill}}"></path></svg>
@@ -238,6 +238,15 @@ body{margin:0}
         </sc-for>
         </sc-if>
       </section>
+      <sc-if value="{{explainerEntry}}" hint-placeholder-val="{{ false }}">
+        <a href="DeskExplainerList.dc.html" aria-current="{{explainerCurrent}}" style="{{explainerEntryStyle}}">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="2" width="10" height="12" rx="2"></rect><path d="M5.5 6h5M5.5 9h5"></path></svg>
+          <span style="flex: 1">Explainers</span>
+          <sc-if value="{{explainerUnread}}" hint-placeholder-val="{{ false }}">
+            <span role="img" aria-label="Unread Explainers" style="width: 6px; height: 6px; border-radius: var(--radius-capsule); background: var(--accent)"></span>
+          </sc-if>
+        </a>
+      </sc-if>
     </nav>
 
     <!-- Signed-in footer (decision 0069): Labs entries on the left (Workspaces today, more Labs features later), utilities on the right; the account lives at the top of Settings, so no avatar or name here -->
@@ -448,7 +457,7 @@ body{margin:0}
   </main>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"focus":{"editor":"enum","options":["claude","zsh","dev"],"default":"claude"},"claudeView":{"editor":"enum","options":["terminal","chat","changes"],"default":"terminal"},"requestMode":{"editor":"enum","options":["options","terminal"],"default":"options"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"fullScreen":{"editor":"boolean","default":false},"sidebarCollapsed":{"editor":"boolean","default":false},"tabCreateOpen":{"editor":"boolean","default":false},"scratchRunning":{"editor":null},"bots":{"editor":"enum","options":["signedOut","empty","populated","localOffline","quotaExhausted"],"default":"populated"},"workspaces":{"editor":"enum","options":["off","solo","shared"],"default":"solo"},"workspacesActive":{"editor":null},"botSelected":{"editor":null},"botAdd":{"editor":null},"panes":{"editor":null},"viewer":{"editor":null},"filesToggle":{"editor":null},"offlineMachine":{"editor":null},"offlineFor":{"editor":null},"dimMain":{"editor":null},"workEmpty":{"editor":null},"workNotice":{"editor":null},"grid":{"editor":null},"diffStats":{"editor":null},"inbox":{"editor":null},"paneProps":{"editor":null},"toast":{"editor":null},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"focus":{"editor":"enum","options":["claude","zsh","dev"],"default":"claude"},"claudeView":{"editor":"enum","options":["terminal","chat","changes"],"default":"terminal"},"requestMode":{"editor":"enum","options":["options","terminal"],"default":"options"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"fullScreen":{"editor":"boolean","default":false},"sidebarCollapsed":{"editor":"boolean","default":false},"tabCreateOpen":{"editor":"boolean","default":false},"scratchRunning":{"editor":null},"bots":{"editor":"enum","options":["signedOut","empty","populated","localOffline","quotaExhausted"],"default":"populated"},"workspaces":{"editor":"enum","options":["off","solo","shared"],"default":"solo"},"workspacesActive":{"editor":null},"botSelected":{"editor":null},"botAdd":{"editor":null},"panes":{"editor":null},"viewer":{"editor":null},"filesToggle":{"editor":null},"offlineMachine":{"editor":null},"offlineFor":{"editor":null},"dimMain":{"editor":null},"workEmpty":{"editor":null},"workNotice":{"editor":null},"grid":{"editor":null},"diffStats":{"editor":null},"inbox":{"editor":null},"explainerEntry":{"editor":null},"paneProps":{"editor":null},"toast":{"editor":null},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -570,7 +579,7 @@ class Component extends DCLogic {
       const isTaskGlyph = !isBot && !!o.task;
       return {
         isTaskGlyph, hasTrail: !!o.trail, trail: o.trail || '',
-        title, space, time, ask: o.ask || '', hasAsk: !!o.ask, unread: !!o.unread,
+        title, space, time, href: o.href || '#', ask: o.ask || '', hasAsk: !!o.ask, unread: !!o.unread,
         isBot, isColorAgent: !isBot && !isShell && !isTaskGlyph, isShellAgent: isShell,
         botDots: isBot ? botDots(o.bot[0]) : '', botFill: isBot ? botFill(o.bot[1]) : '',
         hasStatus: kind !== 'idle' && !o.trail,
@@ -611,6 +620,10 @@ class Component extends DCLogic {
         agent('idle', 'Check GitHub Runner', 'acme', '1h', { agent: 'claude' })
       ]}
     ];
+    if (inbox.publicRequest) {
+      const { title, detail, href } = inbox.publicRequest;
+      baseGroups[0].items.unshift(agent('needs', title, '', 'Now', { ask: detail, href, unread: true, sel: true }));
+    }
     const needsCount = baseGroups[0].items.length;
     const pinnedItems = baseGroups.flatMap((g) => g.items.filter((a) => a.pinned));
     const groupsWithPins = (pinnedItems.length ? [{ label: 'Pinned', count: pinnedItems.length, items: pinnedItems }] : [])
@@ -809,6 +822,10 @@ class Component extends DCLogic {
       // Footer Workspaces entry (decision 0069): needs a signed-in account; workspacesActive highlights it while a Workspace Task list or Task detail is open
       hasWorkspacesEntry: hasBots && hasWorkspaces, workspacesCurrent: this.props.workspacesActive ? 'page' : 'false',
       workspacesBtn: 'width: 30px; height: 30px; flex: none; display: grid; place-items: center; border-radius: var(--radius-capsule); text-decoration: none; color: ' + (this.props.workspacesActive ? 'var(--fg); background: var(--fill-selected);' : 'var(--fg-muted); background: transparent;'),
+      explainerEntry: !!this.props.explainerEntry,
+      explainerCurrent: this.props.explainerEntry === 'active' ? 'page' : null,
+      explainerUnread: this.props.explainerEntry === 'unread',
+      explainerEntryStyle: 'display: flex; align-items: center; gap: 8px; min-height: 32px; flex: none; padding: 0 8px; border-radius: var(--radius-row); color: var(--fg); text-decoration: none; font-weight: 600; background: ' + (this.props.explainerEntry === 'active' ? 'var(--fill-selected)' : 'transparent'),
       inboxBadge: needsCount, inboxBadgeShown: !(this.state.inboxOpen ?? true),
       inboxBadgeLabel: needsCount + ' needs you',
       badgeStyle: 'margin-left: 2px; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: var(--radius-capsule); background: var(--status-attention); color: var(--fg-on-accent); font-size: 11px; line-height: 18px; font-weight: 700; text-align: center;' };

@@ -1,0 +1,156 @@
+import { deleteDB, openDB, wrap, type IDBPDatabase } from "idb";
+
+import { BY_COLLECTION_INDEX, META_STORE, OUTBOX_STORE, ROWS_STORE } from "./sync-idb-schema.ts";
+
+// IndexedDB handle management for the per-scope replica: factory detection, database upgrade, and
+// deletion, with a structural subset of `IDBFactory` so Node/Workers typecheck cleanly.
+
+/** Structural subset of `IDBFactory` so non-DOM TypeScript targets (Node/Workers) typecheck cleanly. */
+export interface SyncIdbFactory {
+  open(name: string, version?: number): unknown;
+  deleteDatabase(name: string): unknown;
+  databases?(): Promise<readonly { readonly name?: string | undefined }[]>;
+}
+
+interface RawIdbOpenRequest {
+  result: unknown;
+  error: unknown;
+  onupgradeneeded: ((event: unknown) => void) | null;
+  onsuccess: ((event: unknown) => void) | null;
+  onblocked?: ((event: unknown) => void) | null;
+  addEventListener(type: string, listener: (event: unknown) => void): void;
+}
+
+function isIdbFactory(value: unknown): value is SyncIdbFactory {
+  return (
+    value !== null &&
+    typeof value === "object" &&
+    typeof Reflect.get(value, "open") === "function" &&
+    typeof Reflect.get(value, "deleteDatabase") === "function"
+  );
+}
+
+function isRawIdbRequest(value: unknown): value is RawIdbOpenRequest {
+  return (
+    value !== null &&
+    typeof value === "object" &&
+    typeof Reflect.get(value, "addEventListener") === "function"
+  );
+}
+
+/** Returns `globalThis.indexedDB` when present without relying on DOM ambient types. */
+export function readGlobalIndexedDb(): SyncIdbFactory | undefined {
+  const candidate: unknown = Reflect.get(globalThis, "indexedDB");
+  return isIdbFactory(candidate) ? candidate : undefined;
+}
+
+export const SYNC_IDB_VERSION = 1;
+
+function upgradeSyncDb(db: IDBPDatabase): void {
+  if (!db.objectStoreNames.contains(META_STORE)) {
+    db.createObjectStore(META_STORE, { keyPath: "key" });
+  }
+  if (!db.objectStoreNames.contains(ROWS_STORE)) {
+    const store = db.createObjectStore(ROWS_STORE, { keyPath: "pk" });
+    store.createIndex(BY_COLLECTION_INDEX, "collection", { unique: false });
+  }
+  if (!db.objectStoreNames.contains(OUTBOX_STORE)) {
+    db.createObjectStore(OUTBOX_STORE, { keyPath: "key" });
+  }
+}
+
+function isWrappedDatabase(value: unknown): value is IDBPDatabase {
+  return (
+    value !== null &&
+    typeof value === "object" &&
+    typeof Reflect.get(value, "transaction") === "function" &&
+    typeof Reflect.get(value, "close") === "function"
+  );
+}
+
+function wrapDatabase(rawDb: unknown): IDBPDatabase {
+  const wrapped: unknown = Reflect.apply(wrap, undefined, [rawDb]);
+  if (!isWrappedDatabase(wrapped)) {
+    throw new Error("Failed to wrap IndexedDB database handle.");
+  }
+  return wrapped;
+}
+
+export function openWithFactory(
+  factory: SyncIdbFactory,
+  dbName: string,
+  onVersionChange: () => void,
+): Promise<IDBPDatabase> {
+  const globalFactory = readGlobalIndexedDb();
+  if (globalFactory && factory === globalFactory) {
+    return openDB(dbName, SYNC_IDB_VERSION, {
+      upgrade(db) {
+        upgradeSyncDb(db);
+      },
+      blocking(_currentVersion, _newVersion, event) {
+        const database = event.target;
+        if (isWrappedDatabase(database)) database.close();
+        onVersionChange();
+      },
+    });
+  }
+
+  return new Promise((resolve, reject) => {
+    const request = factory.open(dbName, SYNC_IDB_VERSION);
+    if (!isRawIdbRequest(request)) {
+      reject(new Error(`Invalid IndexedDB open request for ${dbName}`));
+      return;
+    }
+    request.onupgradeneeded = () => {
+      upgradeSyncDb(wrapDatabase(request.result));
+    };
+    request.onsuccess = () => {
+      const wrapped = wrapDatabase(request.result);
+      wrapped.addEventListener("versionchange", () => {
+        wrapped.close();
+        onVersionChange();
+      });
+      resolve(wrapped);
+    };
+    request.addEventListener("error", () => {
+      reject(
+        request.error instanceof Error
+          ? request.error
+          : new Error(`Failed to open Sync IndexedDB: ${dbName}`),
+      );
+    });
+  });
+}
+
+export function deleteWithFactory(factory: SyncIdbFactory, dbName: string): Promise<void> {
+  const globalFactory = readGlobalIndexedDb();
+  if (globalFactory && factory === globalFactory) {
+    return deleteDB(dbName);
+  }
+  return new Promise((resolve, reject) => {
+    const request = factory.deleteDatabase(dbName);
+    if (!isRawIdbRequest(request)) {
+      resolve();
+      return;
+    }
+    request.onsuccess = () => resolve();
+    request.onblocked = () => resolve();
+    request.addEventListener("error", () => {
+      reject(
+        request.error instanceof Error
+          ? request.error
+          : new Error(`Failed to delete Sync IndexedDB: ${dbName}`),
+      );
+    });
+  });
+}
+
+export interface DeleteSyncReplicaOptions {
+  readonly dbName: string;
+  readonly indexedDB?: SyncIdbFactory | undefined;
+}
+
+export async function deleteSyncReplica(options: DeleteSyncReplicaOptions): Promise<void> {
+  const factory = options.indexedDB ?? readGlobalIndexedDb();
+  if (factory) await deleteWithFactory(factory, options.dbName);
+}

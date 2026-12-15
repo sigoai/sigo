@@ -4,9 +4,9 @@ import { relaySocketUrl } from "@sigo/relay/contract";
  * Image sources for every workbench policy, packaged and dev: `blob:` because the Chat composer previews pasted images
  * and the file peek shows image files from object URLs.
  */
-export const IMAGE_SOURCE = "img-src 'self' blob:";
+export const IMAGE_SOURCE = "img-src 'self' blob: data:";
 
-const BASE_POLICY = `default-src 'self'; ${IMAGE_SOURCE}; script-src 'self' 'wasm-unsafe-eval'; base-uri 'none'; frame-ancestors 'none'; frame-src 'none'; form-action 'self'`;
+const BASE_POLICY = `default-src 'self'; ${IMAGE_SOURCE}; script-src 'self' 'wasm-unsafe-eval' 'sha256-3HqJatgCCItytD3Xna/BC9Lz/xAdCWCI6Nk+rZtTELY='; font-src 'self' data:; media-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; frame-src 'none'; form-action 'self'`;
 
 /**
  * Security headers included on every desktop workbench protocol (`sigo-local://workbench/`) response:

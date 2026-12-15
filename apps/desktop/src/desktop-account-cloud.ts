@@ -6,7 +6,11 @@ import type {
 } from "@sigo/accounts/contract";
 import type { DeviceKey } from "@sigo/relay/contract";
 
-import { isAccountProxyPath, isPublicAccountProxyPath } from "./account-proxy.ts";
+import {
+  isAccountProxyPath,
+  isExplainerProxyPath,
+  isPublicAccountProxyPath,
+} from "./account-proxy.ts";
 import type { StoredSession } from "./desktop-account-session.ts";
 import type { DesktopEnvironments, LinkResult } from "./desktop-account-types.ts";
 
@@ -89,7 +93,10 @@ export class DesktopAccountCloud {
     const service = this.#host.service();
     const session = this.#host.session();
     if (!service) return undefined;
-    if (!isAccountProxyPath(input.path)) {
+    if (
+      !isAccountProxyPath(input.path) &&
+      !(input.method === "GET" && isExplainerProxyPath(input.path))
+    ) {
       throw new Error("Unsupported cloud API path.");
     }
     if (!session && !isPublicAccountProxyPath(input.path)) return undefined;

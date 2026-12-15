@@ -1,0 +1,80 @@
+import { explainerCollection, openExplainerSyncSession } from "@sigo/explainers/client";
+import type { ExplainerSummary } from "@sigo/explainers/contract";
+import type { SyncStatus } from "@sigo/sync-client";
+import { useEffect, useEffectEvent, useState } from "react";
+
+import { createAccountTokenProvider } from "../account/account-credential.ts";
+import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
+import { canUseWebLease, webAccess } from "../security/access-scopes.ts";
+import { probeExplainerAvailability, type useExplainerAccess } from "./explainer-availability.ts";
+
+type Access = ReturnType<typeof useExplainerAccess>;
+
+interface ReplicaState {
+  lease: Access["lease"];
+  accountId: string;
+  rows: readonly ExplainerSummary[];
+  status: SyncStatus;
+  loaded: boolean;
+}
+
+export function useExplainerReplica(access: Access) {
+  const { enabled, lease, origin, accountId } = access;
+  const bridge = useDesktopBridge();
+  const [state, setState] = useState<ReplicaState>();
+  const checkAccess = useEffectEvent(async () => {
+    if (!access.transport) return false;
+    const available = await probeExplainerAvailability(access.transport);
+    if (available === false) void access.retry();
+    return available;
+  });
+
+  useEffect(() => {
+    if (!enabled || !origin || !lease || !accountId || !canUseWebLease(lease)) return;
+    const readToken = createAccountTokenProvider(new URL(origin), bridge);
+    let cancelled = false;
+    const session = openExplainerSyncSession({
+      serviceOrigin: origin,
+      accountId,
+      getToken: async () => {
+        if (cancelled || !canUseWebLease(lease)) throw new Error("Explainer access ended");
+        return readToken();
+      },
+      checkAccess: () => (cancelled ? Promise.resolve(undefined) : checkAccess()),
+      onAccessRevoked: () => {
+        if (!cancelled) void checkAccess();
+      },
+    });
+    const collection = session.getCollection(explainerCollection);
+    const publishState = () => {
+      if (cancelled || !canUseWebLease(lease)) return;
+      const status = session.getStatus();
+      setState({
+        lease,
+        accountId,
+        rows: collection.list(),
+        status,
+        loaded: session.getScopeKey() !== "" || status === "synced",
+      });
+    };
+    const untrack = webAccess.track(lease, () => {
+      cancelled = true;
+      session.close();
+      setState(undefined);
+    });
+    const unsubscribe = session.subscribe(publishState);
+    const unsubscribeCollection = collection.subscribe(publishState);
+    void session.localReady.then(publishState).catch(publishState);
+    void session.ready.then(publishState).catch(publishState);
+
+    return () => {
+      cancelled = true;
+      untrack();
+      unsubscribe();
+      unsubscribeCollection();
+      session.close();
+    };
+  }, [accountId, bridge, enabled, lease, origin]);
+
+  return enabled && state?.lease === lease && state?.accountId === accountId ? state : undefined;
+}

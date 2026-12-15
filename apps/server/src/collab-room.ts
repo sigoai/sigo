@@ -11,12 +11,12 @@ import {
   type CollabRevisionSummary,
 } from "@sigo/collab/schema";
 
-import { openDatabase } from "./database.ts";
 import {
-  authenticateWorkspaceToken,
-  isAllowedWorkspaceOrigin,
+  authenticateAccountSyncToken,
+  isAllowedAccountSyncOrigin,
   readWebSocketCredential,
-} from "./workspace-auth.ts";
+} from "./account-sync-auth.ts";
+import { openDatabase } from "./database.ts";
 import type { WorkspaceStore } from "./workspace-store.ts";
 
 // Per-rich-text-body SQLite-backed Durable Object (ADR-0060).
@@ -46,7 +46,7 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
     const config = readAccountServiceConfig(this.roomEnv);
     if (!config) return null;
 
-    if (!isAllowedWorkspaceOrigin(config.webOrigin, request.headers.get("Origin"))) {
+    if (!isAllowedAccountSyncOrigin(config.webOrigin, request.headers.get("Origin"))) {
       return null;
     }
 
@@ -54,7 +54,7 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
     if (!token) return null;
 
     const accounts = createAccountService(openDatabase(this.roomEnv.DB), config);
-    return (await authenticateWorkspaceToken(accounts, token)) ?? null;
+    return (await authenticateAccountSyncToken(accounts, token)) ?? null;
   }
 
   protected override async admitMember(

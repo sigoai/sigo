@@ -305,3 +305,108 @@ describe("WorkspaceSyncClient offline outbox and rejections", () => {
     }
   });
 });
+
+it("rehydrates the legacy offline outbox for one Account and replays it after reconnect", async () => {
+  const harness = createTestHarness();
+  const indexedDB = new IDBFactory();
+  const options = {
+    workspaceId: "ws-upgrade",
+    serviceOrigin: "https://api.test",
+    getToken: () => "tok-alice",
+    collections: [itemsDescriptor],
+    indexedDB,
+    broadcastChannel: null,
+    autoReconnect: false,
+    connectWebSocket: harness.connectAs("alice"),
+    fetch: harness.fetchAs("alice"),
+  };
+  const sessions: ReturnType<typeof openWorkspaceSyncSession>[] = [];
+  try {
+    await harness.kernel.applyRosterSnapshot(
+      {
+        workspaceId: options.workspaceId,
+        workspaceKey: "UPG",
+        rosterVersion: 1,
+        deletedAt: null,
+        members: [
+          { accountId: "alice", role: "owner" },
+          { accountId: "bob", role: "member" },
+        ],
+      },
+      { init: true },
+    );
+    const legacy = openWorkspaceSyncSession(options);
+    sessions.push(legacy);
+    await legacy.ready;
+    await legacy.mutate({
+      mutationId: "legacy-cached",
+      type: "items.create",
+      payload: { id: "cached", title: "Already synced", closed: false },
+    });
+    await legacy.waitForOutboxIdle();
+    harness.setOnline(false);
+    await expect.poll(() => legacy.getStatus()).toBe("disconnected");
+    const queued = legacy
+      .mutate({
+        mutationId: "legacy-draft",
+        type: "items.create",
+        payload: { id: "draft", title: "Kept through upgrade", closed: false },
+        optimistic: [
+          {
+            collection: "items",
+            op: "upsert",
+            item: {
+              id: "draft",
+              number: null,
+              identifier: null,
+              title: "Kept through upgrade",
+              closed: false,
+            },
+          },
+        ],
+      })
+      .catch(() => undefined);
+    await expect.poll(() => legacy.getPendingCount()).toBe(1);
+    legacy.close();
+    await queued;
+
+    const upgraded = openWorkspaceSyncSession({ ...options, accountId: "alice" });
+    sessions.push(upgraded);
+    await upgraded.localReady;
+    expect(upgraded.getWorkspaceKey()).toBe("UPG");
+    expect(upgraded.getCollection(itemsDescriptor).get("cached")?.title).toBe("Already synced");
+    expect(upgraded.getPendingCount()).toBe(1);
+    expect(upgraded.getCollection(itemsDescriptor).get("draft")?.title).toBe(
+      "Kept through upgrade",
+    );
+
+    const other = openWorkspaceSyncSession({
+      ...options,
+      accountId: "bob",
+      getToken: () => "tok-bob",
+    });
+    sessions.push(other);
+    await other.localReady;
+    expect(other.getPendingCount()).toBe(0);
+    expect(other.getCollection(itemsDescriptor).list()).toEqual([]);
+
+    harness.setOnline(true);
+    upgraded.reconnect();
+    await upgraded.ready;
+    await upgraded.waitForOutboxIdle();
+    expect(upgraded.getCollection(itemsDescriptor).get("draft")?.identifier).toBe("UPG-2");
+    expect(harness.sentMutationCounts.get("legacy-draft")).toBe(1);
+    upgraded.close();
+
+    const reopened = openWorkspaceSyncSession({ ...options, accountId: "alice" });
+    sessions.push(reopened);
+    await reopened.localReady;
+    expect(reopened.getPendingCount()).toBe(0);
+    expect(reopened.getCollection(itemsDescriptor).get("draft")?.identifier).toBe("UPG-2");
+    await reopened.ready;
+    expect(harness.sentMutationCounts.get("legacy-draft")).toBe(1);
+  } finally {
+    for (const session of sessions) session.close();
+    harness.close();
+  }
+});

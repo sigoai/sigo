@@ -59,6 +59,7 @@ export interface ServiceFaults {
   relayPublicationUnavailable?: boolean;
   /** The API Worker loses its R2 binding. */
   cloudStorageUnavailable?: boolean;
+  explainerContentUnavailable?: boolean;
 }
 
 export interface ServiceOptions extends ServiceFaults {
@@ -223,7 +224,10 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
     throw new Error("Without relayPort the Relay origin needs its own hostname for routing.");
   const webOrigin = options.webOrigin === null ? "" : (options.webOrigin ?? "https://web.test");
   const d1Databases = { DB: options.persistRoot ? "sigo" : randomUUID() };
-  const r2Buckets = { CLOUD_STORAGE: options.persistRoot ? "sigo-cloud" : randomUUID() };
+  const r2Buckets = {
+    CLOUD_STORAGE: options.persistRoot ? "sigo-cloud" : randomUUID(),
+    EXPLAINER_CONTENT: options.persistRoot ? "sigo-explainers" : randomUUID(),
+  };
   const outbound = options.outbound;
   const outboundOptions = outbound && { outboundService: (request: Request) => outbound(request) };
   const sharedOptions = {
@@ -239,7 +243,12 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
     const server = {
       ...builtWorkerOptions("server", SERVER, serverBundle(options)),
       d1Databases,
-      r2Buckets: faults.cloudStorageUnavailable ? {} : r2Buckets,
+      r2Buckets: {
+        ...(!faults.cloudStorageUnavailable && { CLOUD_STORAGE: r2Buckets.CLOUD_STORAGE }),
+        ...(!faults.explainerContentUnavailable && {
+          EXPLAINER_CONTENT: r2Buckets.EXPLAINER_CONTENT,
+        }),
+      },
       bindings: {
         SIGO_SERVICE_ORIGIN: origin.origin,
         ...(webOrigin !== "" && { SIGO_WEB_ORIGIN: webOrigin }),
@@ -332,6 +341,7 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
     ...(options.relayCleanupUnavailable && { relayCleanupUnavailable: true }),
     ...(options.relayPublicationUnavailable && { relayPublicationUnavailable: true }),
     ...(options.cloudStorageUnavailable && { cloudStorageUnavailable: true }),
+    ...(options.explainerContentUnavailable && { explainerContentUnavailable: true }),
   };
   const lifetime = new AbortController();
   let worker: Miniflare | undefined;

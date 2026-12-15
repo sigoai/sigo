@@ -3,7 +3,7 @@
 # Desktop · ⌘K command palette (DeskPalette)
 
 - Source: [DeskPalette.dc.html](../DeskPalette.dc.html)
-- Source hash: `sha256:065bd54a7e1850b9`
+- Source hash: `sha256:4f58f221587aae92`
 - Page title: Sigo · Command palette
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,6 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `view` | enum | empty / results / spaces / spaces-switching / actions / inside / pane-name / pane-commands | "empty" |
+| `explainerResults` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -145,6 +146,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “n out”
 - “⌘↵ Open in new window”
 - “esc Clear”
+- “How”
+- “Explainer”
+- “Handling slow requests”
+- “budget before reconnecting.”
+- “↵ Open at match”
 - “Search Spaces”
 - “Spaces”
 - “Remove Spaces scope”

@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Desktop / Web - Explainer publish confirmation and search</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body { margin: 0 }
+.explainer-entry { position: relative; height: 900px; overflow: hidden; color: var(--fg); font: 13px/20px var(--font-sans) }
+.explainer-entry .entry-shell { position: absolute; z-index: 0; inset: 0 }
+.explainer-entry .entry-layer { position: absolute; z-index: 1; inset: 0; display: grid; place-items: center; background: var(--fill-scrim) }
+.explainer-entry .entry-dialog { width: 446px; padding: 22px; box-sizing: border-box; border: 1px solid var(--line-overlay); border-radius: var(--radius-card); background: var(--surface-modal); box-shadow: var(--elevation-overlay) }
+.explainer-entry h1 { margin: 0; font-size: 17px; font-weight: 600; line-height: 24px }
+.explainer-entry p { margin: 9px 0 0; color: var(--fg-muted) }
+.explainer-entry .entry-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px }
+.explainer-entry button { min-height: 30px; padding: 4px 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: 500 12px/18px var(--font-sans) }
+.explainer-entry .entry-primary { background: var(--accent); color: var(--fg-on-accent) }
+</style>
+</helmet>
+<div class="{{themeClass}} explainer-entry">
+  <sc-if value="{{search}}" hint-placeholder-val="{{ false }}">
+    <dc-import name="DeskPalette" theme="{{theme}}" explainer-results="true" hint-size="100%,900px"></dc-import>
+  </sc-if>
+  <sc-if value="{{confirm}}" hint-placeholder-val="{{ true }}">
+    <div class="entry-shell">
+      <dc-import name="DeskShell" theme="{{theme}}" explainer-entry="available" hint-size="100%,900px"></dc-import>
+    </div>
+    <div class="entry-layer">
+      <section class="entry-dialog" role="dialog" aria-modal="true" aria-labelledby="publish-title" aria-describedby="publish-detail">
+        <h1 id="publish-title">Publish Explainers from this computer?</h1>
+        <p id="publish-detail">Explainers are stored on Sigo so you can open them on any device. They are not end-to-end encrypted.</p>
+        <p>How retry works will be visible only to you.</p>
+        <div class="entry-actions">
+          <button type="button">Keep file on this computer</button>
+          <button type="button" class="entry-primary">Publish Explainer</button>
+        </div>
+      </section>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"view":{"editor":"enum","options":["first-publish","search"],"default":"first-publish"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    const search = this.props.view === 'search';
+    return { theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', search, confirm: !search };
+  }
+}
+</script>
+</body>
+</html>

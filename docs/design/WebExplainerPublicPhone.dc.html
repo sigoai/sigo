@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Web - Public Explainer at phone width</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet><style>body { margin: 0 }.public-phone-board { position: relative; height: 844px }</style></helmet>
+<div class="public-phone-board">
+  <dc-import name="WebExplainerPublic" theme="{{theme}}" view="{{view}}" compact="true" hint-size="100%,100%"></dc-import>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"view":{"editor":"enum","options":["published","named","report","reported","off","removed"],"default":"published"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { theme: this.props.theme ?? 'dark', view: this.props.view ?? 'published' };
+  }
+}
+</script>
+</body>
+</html>

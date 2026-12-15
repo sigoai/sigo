@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>iOS - Explainers</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body { margin: 0 }
+.phone-explainer { position: relative; display: flex; flex-direction: column; width: 100%; height: 844px; overflow: hidden; background: var(--surface-grouped); color: var(--fg); font: 15px/1.4 -apple-system, "SF Pro Text", Inter, system-ui, sans-serif }
+.phone-explainer.android { height: 915px; background: var(--surface-canvas); font-family: Roboto, system-ui, sans-serif }
+.phone-explainer h1, .phone-explainer h2, .phone-explainer h3, .phone-explainer p { margin: 0 }
+.phone-explainer a { color: inherit; text-decoration: none }
+.phone-explainer button, .phone-explainer select, .phone-explainer textarea { font: inherit; color: inherit }
+.phone-explainer button { min-height: 44px; border: 0; padding: 0 12px; border-radius: 22px; background: var(--fill-regular); font-weight: 600 }
+.phone-explainer button.primary { background: var(--accent); color: var(--fg-on-accent) }
+.phone-explainer button:disabled { background: var(--fill-regular); color: var(--fg-muted) }
+.phone-explainer button.text { padding: 0 4px; background: transparent; color: var(--accent); text-align: left }
+.phone-explainer .status-bar { flex: none; display: flex; align-items: center; justify-content: space-between; height: 50px; padding-inline: 28px; font-size: 14px; font-weight: 650 }
+.phone-explainer.android .status-bar { height: 36px; padding-inline: 20px; font-weight: 500 }
+.phone-explainer .top-bar { flex: none; display: grid; grid-template-columns: 72px minmax(0, 1fr) 72px; align-items: center; height: 50px; padding-inline: 12px }
+.phone-explainer .top-bar h1 { font-size: 16px; font-weight: 650; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.phone-explainer .top-bar .back { display: inline-grid; place-items: center; width: 44px; min-height: 44px; padding: 0; background: var(--surface-glass); box-shadow: inset 0 0 0 1px var(--line-glass) }
+.phone-explainer .top-bar .trailing { justify-self: end; background: var(--surface-glass); box-shadow: inset 0 0 0 1px var(--line-glass); color: var(--fg) }
+.phone-explainer.android .top-bar { grid-template-columns: 44px minmax(0, 1fr) 64px; height: 64px }
+.phone-explainer.android .top-bar h1 { font-size: 20px; font-weight: 500; text-align: start; padding-inline: 8px }
+.phone-explainer.android .top-bar .back, .phone-explainer.android .top-bar .trailing { background: transparent; box-shadow: none; }
+.phone-explainer.android .top-bar .trailing { color: var(--accent); font-size: 14px }
+.phone-explainer .list-content, .phone-explainer .reading-body, .phone-explainer .approval-body { flex: 1; min-height: 0; overflow: auto }
+.phone-explainer .list-content, .phone-explainer .approval-body { padding: 8px 16px 20px }
+.phone-explainer .segments { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; border-radius: 12px; background: var(--fill-segment); padding: 3px; margin-bottom: 16px }
+.phone-explainer .segments button { min-height: 44px; border-radius: 10px; background: transparent }
+.phone-explainer .segments button[aria-selected="true"] { background: var(--fill-segment-on) }
+.phone-explainer.android .segments { padding: 0; gap: 0; border: 1px solid var(--line); overflow: hidden; border-radius: 24px; background: transparent }
+.phone-explainer.android .segments button { border-radius: 0 }
+.phone-explainer.android .segments button[aria-selected="true"] { background: var(--accent-dim); color: var(--fg-on-accent-dim) }
+.phone-explainer .list-content ul { list-style: none; margin: 0; padding: 0; border-radius: 16px; overflow: hidden; background: var(--surface-card) }
+.phone-explainer .list-content li + li { border-top: 1px solid var(--line-hair) }
+.phone-explainer .list-content li a { display: grid; grid-template-columns: 40px minmax(0, 1fr) 16px; gap: 10px; align-items: center; padding: 11px 12px }
+.phone-explainer .list-content li small { display: block; color: var(--fg-muted); font-size: 13px }
+.phone-explainer .thumbnail { width: 40px; height: 34px; display: grid; place-items: center; border-radius: 8px; background: var(--accent-dim); color: var(--fg-on-accent-dim) }
+.phone-explainer .list-content .older { margin-block: 8px 2px; color: var(--fg-muted) }
+.phone-explainer .list-content .empty { padding: 28px 12px; text-align: center; color: var(--fg-muted) }
+.phone-explainer .reader-meta { display: flex; flex: none; flex-direction: column; gap: 4px; padding: 7px 16px 10px; border-bottom: 1px solid var(--line-hair); background: var(--surface-grouped) }
+.phone-explainer .audience-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px }
+.phone-explainer .audience-row button { min-height: 44px; padding-inline: 9px; }
+.phone-explainer .audience { border-radius: 14px; padding: 2px 8px; background: var(--fill-strong); font-size: 13px; font-weight: 600 }
+.phone-explainer .reader-meta p { color: var(--fg-muted); font-size: 13px }
+.phone-explainer .reading-body { background: var(--surface-canvas) }
+.phone-explainer .reading-body article { padding: 26px 20px 22px }
+.phone-explainer .reading-body h2 { font-size: 30px; font-weight: 650; letter-spacing: -.02em }
+.phone-explainer .reading-body article p { color: var(--fg-muted); margin-top: 8px }
+.phone-explainer .reading-body article time { color: var(--fg-muted); font-size: 13px }
+.phone-explainer .reading-body figure { margin: 20px 0; display: grid; gap: 4px; padding: 12px; border: 1px solid var(--line-hair); border-radius: 16px; background: var(--surface-card); }
+.phone-explainer .reading-body figure span { display: block; width: fit-content; padding: 3px 8px; border-radius: 8px; background: var(--fill-regular); font-size: 13px }
+.phone-explainer .reading-body figure span:last-child, .phone-explainer mark.selected-text { background: var(--accent-dim); color: var(--fg-on-accent-dim) }
+.phone-explainer mark { background: transparent; color: inherit }
+.phone-explainer .selection-tools { display: flex; gap: 8px; margin-top: 8px }
+.phone-explainer .selection-tools button { background: var(--accent-dim); color: var(--fg-on-accent-dim) }
+.phone-explainer .selection-tools .comment-trigger { background: var(--fill-strong); color: var(--fg) }
+.phone-explainer .selection-tools .marker { min-width: 44px; padding-inline: 8px }
+.phone-explainer .sheet-layer { position: absolute; inset: 0; display: flex; align-items: end; background: var(--fill-scrim) }
+.phone-explainer .sheet { box-sizing: border-box; width: 100%; max-height: calc(100% - 96px); overflow: auto; display: grid; gap: 10px; padding: 8px 16px 38px; border-radius: 28px 28px 0 0; background: var(--surface-modal); box-shadow: var(--elevation-modal) }
+.phone-explainer.android .sheet { padding-bottom: 34px; gap: 12px }
+.phone-explainer .sheet-handle { justify-self: center; width: 36px; height: 5px; border-radius: 3px; background: var(--fg-subtle) }
+.phone-explainer.android .sheet-handle { height: 4px; width: 32px; }
+.phone-explainer .sheet header { display: flex; align-items: center; justify-content: space-between; gap: 10px }
+.phone-explainer .sheet h2, .phone-explainer .approval-body h2 { font-size: 17px; font-weight: 650; }
+.phone-explainer.android .sheet h2 { font-size: 22px; font-weight: 500 }
+.phone-explainer .sheet blockquote { margin: 0; padding: 7px 10px; border-left: 2px solid var(--accent); color: var(--fg-muted); background: var(--accent-dim); border-radius: 0 8px 8px 0; font-size: 14px }
+.phone-explainer .sheet.comment-sheet blockquote { border-color: var(--line-control); background: var(--fill-regular) }
+.phone-explainer .sheet .route { color: var(--fg-muted); font-size: 13px }
+.phone-explainer .sheet label { display: grid; gap: 4px; font-size: 13px; font-weight: 600 }
+.phone-explainer .sheet textarea { padding: 9px 10px; min-height: 56px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-canvas); }
+.phone-explainer .sheet .reply { display: grid; gap: 3px; padding-top: 8px; border-top: 1px solid var(--line-hair); }
+.phone-explainer .sheet .reply p { color: var(--fg-muted) }
+.phone-explainer .sheet-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.phone-explainer .sheet-actions button.primary { margin-left: auto }
+.phone-explainer .needs-you { color: var(--status-attention); margin: 12px 0 8px; }
+.phone-explainer .request-card { padding: 14px; display: grid; gap: 8px; border-radius: 16px; background: var(--surface-card) }
+.phone-explainer .request-card h3 { font-size: 17px }
+.phone-explainer .request-card p, .phone-explainer .approval-body p, .phone-explainer .approve-actions p { color: var(--fg-muted); font-size: 13px }
+.phone-explainer .request-card .action { justify-self: start; min-height: 44px; display: inline-flex; align-items: center; padding-inline: 12px; border-radius: 22px; background: var(--accent); color: var(--fg-on-accent); font-weight: 600 }
+.phone-explainer .root-tabs { display: flex; justify-content: space-around; padding-block: 6px; border-top: 1px solid var(--line-hair); background: var(--surface-card); font-size: 13px }
+.phone-explainer .root-tabs button[aria-current="page"] { color: var(--accent) }
+.phone-explainer.android .root-tabs button[aria-current="page"] { background: var(--accent-dim); color: var(--fg-on-accent-dim) }
+.phone-explainer .approval-body { display: flex; flex-direction: column; gap: 10px }
+.phone-explainer .check-card, .phone-explainer .name-setting { border-radius: 14px; background: var(--surface-card); padding: 10px 12px }
+.phone-explainer .check-card { display: grid; gap: 5px }
+.phone-explainer .check-card .clean { color: var(--status-done) }
+.phone-explainer .check-card .warning { color: var(--status-active) }
+.phone-explainer .check-card .blocked { color: var(--danger) }
+.phone-explainer .name-setting { min-height: 44px; box-sizing: border-box; display: flex; justify-content: space-between; align-items: center; gap: 8px }
+.phone-explainer .name-setting input { appearance: none; position: relative; flex: none; width: 46px; height: 28px; margin: 0; border-radius: 14px; background: var(--fill-switch-off) }
+.phone-explainer .name-setting input::before { position: absolute; inset: 3px auto 3px 3px; width: 22px; border-radius: 50%; background: var(--fill-switch-thumb); content: "" }
+.phone-explainer .name-setting input:checked { background: var(--fill-switch-on) }
+.phone-explainer .name-setting input:checked::before { left: auto; right: 3px }
+.phone-explainer .mobile-preview { flex: none; overflow: hidden; background: var(--surface-canvas); border: 1px solid var(--line-hair); border-radius: 14px }
+.phone-explainer .mobile-preview h2 { padding: 8px 12px; background: var(--surface-card); border-bottom: 1px solid var(--line-hair) }
+.phone-explainer .mobile-preview .public-explainer article { padding: 13px 16px 10px }
+.phone-explainer .mobile-preview .public-explainer article h1 { font-size: 24px }
+.phone-explainer .mobile-preview .public-explainer figure { margin-block: 9px; padding: 8px }
+.phone-explainer .mobile-preview .public-explainer article h2 { margin-block-start: 12px; padding: 0; border: 0; background: none }
+.phone-explainer .mobile-preview .public-explainer .expanded-details { margin-top: 8px }
+.phone-explainer .mobile-preview .public-explainer footer button { padding: 0 8px; min-height: 34px; background: none; border-radius: 0 }
+.phone-explainer .approve-actions { flex: none; display: grid; gap: 6px; padding: 10px 16px 8px; border-top: 1px solid var(--line-hair); background: var(--surface-grouped) }
+.phone-explainer .approve-actions p { text-align: center }
+.phone-explainer .system-bottom { display: grid; flex: none; place-items: center; height: 26px; z-index: 2; pointer-events: none }
+.phone-explainer .system-bottom span { display: block; width: 132px; height: 5px; border-radius: 4px; background: var(--fg) }
+.phone-explainer.android .system-bottom span { width: 108px; height: 4px; background: var(--fg-muted) }
+.phone-explainer .system-bottom.over-sheet { position: absolute; inset: auto 0 0 }
+</style>
+</helmet>
+<div class="{{themeClass}} phone-explainer {{platform}}">
+  <div class="status-bar" aria-hidden="true"><span>9:41</span><svg width="62" height="13" viewBox="0 0 62 13" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 11V8m4 3V6m4 5V4m4 7V2m8 3c4-4 10-4 14 0m-11 3c2-2 6-2 8 0m-5 3h2"></path><rect x="42" y="2.5" width="17" height="8" rx="2"></rect><path d="M61 5v3"></path></svg></div>
+  <header class="top-bar">
+    <sc-if value="{{pushed}}" hint-placeholder-val="{{ true }}">
+      <button class="back" type="button" aria-label="{{backLabel}}">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{backPath}}"></path></svg>
+      </button>
+    </sc-if>
+    <sc-if value="{{inbox}}" hint-placeholder-val="{{ false }}"><div></div></sc-if>
+    <h1>{{title}}</h1>
+    <sc-if value="{{reader}}" hint-placeholder-val="{{ false }}"><button class="trailing" type="button">Share</button></sc-if>
+  </header>
+  <sc-if value="{{list}}" hint-placeholder-val="{{ true }}">
+    <main class="list-content">
+      <div class="segments" role="tablist" aria-label="Explainer list">
+        <button role="tab" type="button" aria-selected="{{mineSelected}}">Mine</button>
+        <button role="tab" type="button" aria-selected="{{sharedSelected}}">Shared with me</button>
+      </div>
+      <sc-if value="{{empty}}" hint-placeholder-val="{{ false }}"><p class="empty">Ask an agent to explain something. It will appear here.</p></sc-if>
+      <sc-if value="{{hasRows}}" hint-placeholder-val="{{ true }}">
+        <ul aria-label="Recently used">
+          <sc-for list="{{rows}}" as="row" hint-placeholder-count="2">
+            <li>
+              <a href="#reader">
+                <span class="thumbnail" aria-hidden="true"><svg width="22" height="18" viewBox="0 0 22 18" fill="none" stroke="currentColor" stroke-width="1.4"><path d="{{row.diagram}}"></path></svg></span>
+                <span><strong>{{row.title}}</strong><small>{{row.meta}}</small></span>
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m6 3 5 5-5 5"></path></svg>
+              </a>
+            </li>
+          </sc-for>
+        </ul>
+      </sc-if>
+      <sc-if value="{{hasOlder}}" hint-placeholder-val="{{ true }}">
+        <button class="older text" aria-expanded="{{olderOpen}}" type="button">Older</button>
+      </sc-if>
+      <sc-if value="{{older}}" hint-placeholder-val="{{ false }}">
+        <ul aria-label="Older">
+          <li><a href="#reader"><span class="thumbnail" aria-hidden="true"><svg width="22" height="18" viewBox="0 0 22 18" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 13h6V8h5V3h5"></path></svg></span><span><strong>Tracing a request</strong><small>sigo / Nov 8</small></span></a></li>
+        </ul>
+      </sc-if>
+    </main>
+  </sc-if>
+  <sc-if value="{{reader}}" hint-placeholder-val="{{ false }}">
+    <section class="reader-meta" aria-label="Explainer settings and audience">
+      <div class="audience-row">
+        <button type="button" aria-label="Version history, {{readerVersion}}">{{readerVersion}}</button><span class="audience">{{audience}}</span>
+        <sc-if value="{{published}}" hint-placeholder-val="{{ false }}"><span class="audience">Public: v3</span></sc-if>
+        <sc-if value="{{behind}}" hint-placeholder-val="{{ false }}"><button class="text" type="button">Update to v5</button></sc-if>
+      </div>
+      <p>3 of 12 source files changed / Dec 15</p>
+    </section>
+    <main class="reading-body">
+      <!-- Sample article depicts the Explainer frame. The audience bar and sheet render in Sigo's chrome. -->
+      <article id="reader" aria-label="Explainer content">
+        <time datetime="{{versionDate}}">{{dateLabel}}</time>
+        <h2>How retry works</h2>
+        <p>A request can time out after the server has already accepted it. <mark class="{{selectionClass}}">A retry uses the same request ID</mark> so the server can return the original result without applying the work twice.</p>
+        <sc-if value="{{selectionTools}}" hint-placeholder-val="{{ false }}">
+          <div class="selection-tools" role="group" aria-label="Selected content">
+            <button type="button">Ask</button>
+            <sc-if value="{{sharedReader}}" hint-placeholder-val="{{ false }}"><button class="comment-trigger" type="button">Comment</button></sc-if>
+          </div>
+        </sc-if>
+        <sc-if value="{{markers}}" hint-placeholder-val="{{ false }}">
+          <div class="selection-tools" role="group" aria-label="Discussion markers">
+            <button class="marker" aria-label="1 private follow-up" type="button">Ask 1</button>
+            <button class="marker comment-trigger" aria-label="1 Workspace comment" type="button">Comment 1</button>
+          </div>
+        </sc-if>
+        <figure aria-label="A timed-out request retries with the same ID"><span>Send request</span><span>Wait for response</span><span>Retry with the same ID</span></figure>
+        <h3>When to stop</h3>
+        <p>{{stopText}}</p>
+      </article>
+    </main>
+  </sc-if>
+  <sc-if value="{{inbox}}" hint-placeholder-val="{{ false }}">
+    <main class="list-content">
+      <h2 class="needs-you">Needs you</h2>
+      <article class="request-card" aria-label="Public Explainer approval request">
+        <h3>Make v3 public?</h3>
+        <p>How retry works / Claude on MacBook Pro</p>
+        <p>Review the version before approving.</p>
+        <a class="action" href="#approval">Review v3</a>
+      </article>
+    </main>
+    <nav class="root-tabs" aria-label="Root tabs"><button type="button" aria-current="page">Inbox</button><button type="button">Bots</button><button type="button">Spaces</button></nav>
+  </sc-if>
+  <sc-if value="{{approval}}" hint-placeholder-val="{{ false }}">
+    <main class="approval-body" id="approval">
+      <header><h2>How retry works</h2><p>{{reviewNote}}</p></header>
+      <section class="check-card" aria-label="Automatic check">
+        <strong class="{{severity}}" role="status">{{check}}</strong><p>{{checkNote}}</p>
+        <sc-if value="{{blocked}}" hint-placeholder-val="{{ false }}"><button class="text" type="button">Ask agent to remove</button></sc-if>
+      </section>
+      <sc-if value="{{named}}" hint-placeholder-val="{{ false }}"><label class="name-setting">Show my name (Taylor Kim)<input aria-label="Show my name" type="checkbox" role="switch" checked></label></sc-if>
+      <sc-if value="{{anonymous}}" hint-placeholder-val="{{ true }}"><label class="name-setting">Show my name (Taylor Kim)<input aria-label="Show my name" type="checkbox" role="switch"></label></sc-if>
+      <section class="mobile-preview" aria-label="Public preview">
+        <h2>Public preview</h2>
+        <dc-import name="WebExplainerPublic" theme="{{theme}}" preview="true" compact="true" diff="{{diff}}" version="{{approveVersion}}" show-name="{{named}}" hint-size="100%,520px"></dc-import>
+      </section>
+    </main>
+    <footer class="approve-actions">
+      <p>Anyone with the link can read and forward this</p>
+      <sc-if value="{{blocked}}" hint-placeholder-val="{{ false }}"><button type="button" disabled>Make v3 public</button></sc-if>
+      <sc-if value="{{canApprove}}" hint-placeholder-val="{{ true }}"><button type="button" class="primary">{{approveAction}}</button></sc-if>
+    </footer>
+  </sc-if>
+  <sc-if value="{{sheet}}" hint-placeholder-val="{{ false }}">
+    <div class="sheet-layer">
+      <section class="sheet {{sheetClass}}" role="dialog" aria-modal="true" aria-label="{{sheetTitle}}">
+        <div class="sheet-handle" aria-hidden="true"></div>
+        <header><h2>{{sheetTitle}}</h2><button class="text" type="button">Close</button></header>
+        <p class="route">{{sheetMeta}}</p>
+        <blockquote>A retry uses the same request ID</blockquote>
+        <sc-if value="{{answered}}" hint-placeholder-val="{{ false }}">
+          <section class="reply" aria-label="Follow-up answer"><strong>Can the request be applied twice?</strong><p>The server returns the first result for the same request ID.</p></section>
+          <div class="sheet-actions"><button type="button">Post to comment</button></div>
+        </sc-if>
+        <sc-if value="{{waiting}}" hint-placeholder-val="{{ false }}">
+          <section class="reply" aria-label="Queued follow-up"><strong>Can the request be applied twice?</strong><p>Sends when MacBook Pro is online.</p></section>
+          <div class="sheet-actions"><button type="button">Withdraw</button><button type="button">Choose a computer</button></div>
+        </sc-if>
+        <sc-if value="{{commentThread}}" hint-placeholder-val="{{ false }}">
+          <section class="reply" aria-label="Workspace comment"><strong>Sam Rivera</strong><p>Can we clarify who creates this request ID?</p></section>
+        </sc-if>
+        <sc-if value="{{composer}}" hint-placeholder-val="{{ false }}">
+          <label>{{composerLabel}}<textarea rows="2" placeholder="{{placeholder}}"></textarea></label>
+          <div class="sheet-actions">
+            <sc-if value="{{commentThread}}" hint-placeholder-val="{{ false }}"><button type="button">Resolve</button></sc-if>
+            <button class="primary" type="button">{{sheetAction}}</button>
+          </div>
+        </sc-if>
+      </section>
+    </div>
+  </sc-if>
+  <div class="system-bottom {{systemBottom}}" aria-hidden="true"><span></span></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"view":{"editor":"enum","options":["list","list-older","list-shared","list-empty","reader","reader-shared","reader-public","reader-public-behind","selected","markers","follow-up","follow-up-new","follow-up-waiting","follow-up-answer","comment","comment-thread","inbox-request","approve","approve-secret","approve-suspicious","approve-name","approve-update"],"default":"list"},"platform":{"editor":null},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const { theme = 'dark', view = 'list', platform = 'ios' } = this.props;
+    const android = platform === 'android';
+    const list = view.startsWith('list');
+    const shared = view === 'list-shared';
+    const older = view === 'list-older';
+    const empty = view === 'list-empty';
+    const inbox = view === 'inbox-request';
+    const approval = view.startsWith('approve');
+    const reader = !list && !inbox && !approval;
+    const behind = view === 'reader-public-behind';
+    const currentPublic = view === 'reader-public';
+    const sharedReader = reader && view !== 'reader';
+    const followUp = view.startsWith('follow-up');
+    const comment = view.startsWith('comment');
+    const sheet = followUp || comment;
+    const answered = view === 'follow-up-answer';
+    const waiting = view === 'follow-up-waiting';
+    const diff = view === 'approve-update';
+    const blocked = view === 'approve-secret';
+    const suspicious = view === 'approve-suspicious';
+    const named = view === 'approve-name';
+    const approveVersion = diff ? 'v5' : 'v3';
+    return {
+      theme, platform, list, reader, inbox, approval, older, empty, behind, sharedReader,
+      themeClass: (android ? 'sa-' : 'si-') + theme,
+      title: list ? 'Explainers' : inbox ? 'Inbox' : approval ? 'Review ' + approveVersion : 'How retry works',
+      pushed: !inbox,
+      backLabel: list ? 'Back to search' : approval ? 'Back to Inbox' : 'Back to Explainers',
+      backPath: android ? 'M20 12H4m7-7-7 7 7 7' : 'm14 5-7 7 7 7',
+      mineSelected: String(!shared),
+      sharedSelected: String(shared),
+      hasRows: !empty,
+      hasOlder: !empty && !shared,
+      olderOpen: String(older),
+      rows: shared ? [
+        { title: 'Handling slow requests', meta: 'sigo / Payments / Dec 12', diagram: 'M3 13h6V8h5V3h5' }
+      ] : [
+        { title: 'How retry works', meta: 'sigo / Today, 10:42 AM', diagram: 'M1 5h6v7H1zm14 0h6v7h-6zM7 8.5h8' },
+        { title: 'What happens during sign-in', meta: 'sigo / Yesterday', diagram: 'M2 3h6v6H2zm12 0h6v6h-6zM8 6h6m-3 0v9' },
+        { title: 'How the cache handles misses', meta: 'sigo / Dec 10', diagram: 'M3 13h6V8h5V3h5' }
+      ],
+      audience: sharedReader ? 'Payments' : 'Only you',
+      published: currentPublic || behind,
+      readerVersion: currentPublic ? 'v3' : 'v5',
+      versionDate: currentPublic ? '2026-12-10' : '2026-12-15',
+      dateLabel: currentPublic ? 'Dec 10, 2026' : 'Dec 15, 2026',
+      stopText: currentPublic ? 'Retry until the request budget runs out.' : 'Each attempt uses the remaining request budget. Stop once that budget runs out or once the server returns a permanent error.',
+      selectionClass: sheet || view === 'selected' || view === 'markers' ? 'selected-text' : '',
+      selectionTools: view === 'selected',
+      markers: view === 'markers',
+      sheet, answered, waiting,
+      sheetClass: comment ? 'comment-sheet' : 'follow-up-sheet',
+      sheetTitle: comment ? 'Workspace comments' : 'Private follow-up',
+      sheetMeta: comment ? 'Visible to members and Guests in Payments' : waiting ? 'Waiting for MacBook Pro' : view === 'follow-up-new' ? 'New agent on MacBook Pro' : 'Original conversation',
+      commentThread: view === 'comment-thread',
+      composer: !answered && !waiting,
+      composerLabel: comment ? 'Comment' : 'Question',
+      placeholder: comment ? 'Write a comment...' : 'Ask about this selection...',
+      sheetAction: comment ? 'Post comment' : 'Send question',
+      systemBottom: sheet ? 'over-sheet' : '',
+      diff, blocked, named, approveVersion,
+      anonymous: !named,
+      canApprove: !blocked,
+      approveAction: 'Make ' + approveVersion + ' public',
+      reviewNote: diff ? 'Changes from public v3 / Collapsed content expanded' : 'Collapsed content expanded for review',
+      severity: blocked ? 'blocked' : suspicious ? 'warning' : 'clean',
+      check: blocked ? 'This version contains a secret' : suspicious ? 'Check these findings' : 'No secrets found by automatic check',
+      checkNote: blocked ? 'Access token [redacted] / Inline script' : suspicious ? 'Internal host name / HTML comment: retry.internal.example' : 'The check includes scripts, comments and hidden text.'
+    };
+  }
+}
+</script>
+</body>
+</html>

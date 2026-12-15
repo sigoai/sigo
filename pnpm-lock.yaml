@@ -170,6 +170,9 @@ importers:
       '@sigo/environment':
         specifier: workspace:*
         version: link:../../contexts/environment
+      '@sigo/explainers':
+        specifier: workspace:*
+        version: link:../../contexts/explainers
       '@sigo/files':
         specifier: workspace:*
         version: link:../../contexts/files
@@ -673,6 +676,9 @@ importers:
       '@sigo/documents':
         specifier: workspace:*
         version: link:../../contexts/documents
+      '@sigo/explainers':
+        specifier: workspace:*
+        version: link:../../contexts/explainers
       '@sigo/notifications':
         specifier: workspace:*
         version: link:../../contexts/notifications
@@ -798,6 +804,9 @@ importers:
       '@sigo/environment':
         specifier: workspace:*
         version: link:../../contexts/environment
+      '@sigo/explainers':
+        specifier: workspace:*
+        version: link:../../contexts/explainers
       '@sigo/files':
         specifier: workspace:*
         version: link:../../contexts/files
@@ -825,6 +834,9 @@ importers:
       '@sigo/state':
         specifier: workspace:*
         version: link:../../packages/state
+      '@sigo/sync-client':
+        specifier: workspace:*
+        version: link:../../packages/sync-client
       '@sigo/streaming-render':
         specifier: workspace:*
         version: link:../../packages/streaming-render
@@ -924,6 +936,9 @@ importers:
       input-otp:
         specifier: ^1.4.0
         version: 1.5.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      fake-indexeddb:
+        specifier: 6.2.9
+        version: 6.2.9
       jsdom:
         specifier: ^27.4.0
         version: 27.4.0(@noble/hashes@2.4.0)
@@ -1235,6 +1250,46 @@ importers:
         specifier: 19.3.0
         version: 19.3.0
 
+  contexts/explainers:
+    dependencies:
+      '@csstools/css-tokenizer':
+        specifier: 4.0.3
+        version: 4.0.3
+      '@orpc/client':
+        specifier: 1.17.3
+        version: 1.17.3
+      '@orpc/contract':
+        specifier: 1.17.3
+        version: 1.17.3
+      '@orpc/openapi':
+        specifier: 1.17.3
+        version: 1.17.3(ws@8.23.0)
+      '@orpc/server':
+        specifier: 1.17.3
+        version: 1.17.3(ws@8.23.0)
+      '@sigo/sqlite-store':
+        specifier: workspace:*
+        version: link:../../packages/sqlite-store
+      '@sigo/sync-client':
+        specifier: workspace:*
+        version: link:../../packages/sync-client
+      '@sigo/sync-store':
+        specifier: workspace:*
+        version: link:../../packages/sync-store
+      idb:
+        specifier: 8.0.4
+        version: 8.0.4
+      parse5:
+        specifier: ^8.1.1
+        version: 8.1.1
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@sigo/typescript-config':
+        specifier: workspace:*
+        version: link:../../tooling/typescript-config
+
   contexts/environment:
     dependencies:
       '@orpc/contract':
@@ -1541,9 +1596,15 @@ importers:
       '@sigo/sqlite-store':
         specifier: workspace:*
         version: link:../../packages/sqlite-store
+      '@sigo/sync-client':
+        specifier: workspace:*
+        version: link:../../packages/sync-client
       '@sigo/state':
         specifier: workspace:*
         version: link:../../packages/state
+      '@sigo/sync-store':
+        specifier: workspace:*
+        version: link:../../packages/sync-store
       '@tanstack/db':
         specifier: 1.0.0-rc.1.6
         version: 1.0.0-rc.1.6(typescript@7.0.2)
@@ -1880,6 +1941,38 @@ importers:
       unicode-segmenter:
         specifier: ^0.17.3
         version: 0.17.3
+    devDependencies:
+      '@sigo/typescript-config':
+        specifier: workspace:*
+        version: link:../../tooling/typescript-config
+
+  packages/sync-client:
+    dependencies:
+      '@tanstack/db':
+        specifier: 1.0.0-rc.1.6
+        version: 1.0.0-rc.1.6(typescript@7.0.2)
+      '@tanstack/offline-transactions':
+        specifier: 1.2.1
+        version: 1.2.1(@tanstack/db@1.0.0-rc.1.6(typescript@7.0.2))(react-native@0.88.1(@babel/core@7.29.13)(@react-native/metro-config@0.88.1(@babel/core@7.29.13))(@types/react@19.3.0)(react@19.3.0))
+      idb:
+        specifier: 8.0.4
+        version: 8.0.4
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@sigo/typescript-config':
+        specifier: workspace:*
+        version: link:../../tooling/typescript-config
+
+  packages/sync-store:
+    dependencies:
+      '@sigo/sqlite-store':
+        specifier: workspace:*
+        version: link:../sqlite-store
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
     devDependencies:
       '@sigo/typescript-config':
         specifier: workspace:*

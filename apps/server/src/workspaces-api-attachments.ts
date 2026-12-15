@@ -8,8 +8,8 @@ import {
 } from "@sigo/collab/schema";
 import { readWorkspaceRosterSnapshot } from "@sigo/workspaces/server";
 
+import { authenticateAccountSyncToken, readBearerToken } from "./account-sync-auth.ts";
 import type { Database } from "./database.ts";
-import { authenticateWorkspaceToken, readBearerToken } from "./workspace-auth.ts";
 import type { WorkspaceStore } from "./workspace-store.ts";
 import {
   rateLimitedResponse,
@@ -177,7 +177,7 @@ export async function handleWorkspaceAttachmentApi(
   }
 
   const token = readBearerToken(request);
-  const accountId = token ? await authenticateWorkspaceToken(accounts, token) : undefined;
+  const accountId = token ? await authenticateAccountSyncToken(accounts, token) : undefined;
   if (!accountId) {
     return cors.apply(request, rpcErrorResponse("UNAUTHORIZED", 401, "session_required"));
   }

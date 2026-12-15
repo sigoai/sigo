@@ -523,12 +523,15 @@ test("ADR-0038 enforces @sigo/files boundaries across clients, desktop, headless
   assert.ok(checkBoundary(root, filesHeadless, "@sigo/environment/server"));
 });
 
-test("ADR-0059 quarantines @tanstack/db and @tanstack/react-db inside @sigo/workspaces", () => {
+test("ADR-0059 confines TanStack DB to the sync client and Workspace bindings", () => {
+  const syncClient = resolve(root, "packages/sync-client/src/index.ts");
   const workspacesClient = resolve(root, "contexts/workspaces/src/client.ts");
   const workspacesHeadless = resolve(root, "contexts/workspaces/src/headless/index.ts");
   const workspacesServer = resolve(root, "contexts/workspaces/src/server.ts");
   const tasksClient = resolve(root, "contexts/tasks/src/client.ts");
 
+  assert.equal(checkBoundary(root, syncClient, "@tanstack/db"), null);
+  assert.ok(checkBoundary(root, syncClient, "@tanstack/react-db"));
   assert.equal(checkBoundary(root, workspacesClient, "@tanstack/db"), null);
   assert.ok(checkBoundary(root, workspacesClient, "@tanstack/react-db"));
   assert.equal(checkBoundary(root, workspacesHeadless, "@tanstack/db"), null);
