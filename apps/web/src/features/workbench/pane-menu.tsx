@@ -31,6 +31,7 @@ export interface PaneMenuProps {
   resize?: { disabled: boolean; onStart: () => void };
   /** Font size is adjustable only when the pane contains a terminal. */
   font?: PaneFontSize;
+  terminalId?: string;
   /** Closable panes (terminal blocks) include "Close pane": removes from layout while keeping the terminal running (SIGO-197). */
   close?: { disabled: boolean; onClose: () => void };
   /** "End terminal": removes from layout and terminates the process (Herdr App's pane.close semantics). */

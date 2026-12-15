@@ -157,12 +157,13 @@ export function useComputerPaletteItems(
 export function commandPaletteItems(actions: readonly PresentedAction[]): PaletteItem[] {
   return actions.map((action) => {
     const unavailable = action.unavailable ?? (action.local ? "Runs in terminal" : undefined);
+    const subtitle = action.unavailable
+      ? `Unavailable · ${action.unavailable}`
+      : (unavailable ?? (action.id === "copy-terminal-id" ? action.target : undefined));
     return {
       ref: { kind: "command", commandId: action.id },
       title: action.label,
-      ...(unavailable && {
-        subtitle: action.unavailable ? `Unavailable · ${action.unavailable}` : unavailable,
-      }),
+      ...(subtitle && { subtitle }),
       accessories: {
         shortcut: action.bindings,
         ...(unavailable && { unavailable }),

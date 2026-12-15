@@ -34,8 +34,8 @@ Manifest records (`docs/design/manifest.json`):
 | peek=exited | web | implemented | 0 |
 | peek=loading | web | implemented | 0 |
 | peek=nested | web | implemented | 0 |
-| peek=menu | desktop | not-started | 0 |
-| peek=menu | web | not-started | 0 |
+| peek=menu | desktop | implemented | 0 |
+| peek=menu | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render TerminalPeek` into `docs/design/export/TerminalPeek/`, 2×, not committed):
 

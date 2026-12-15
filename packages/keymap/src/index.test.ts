@@ -127,6 +127,20 @@ describe("终端焦点键与浏览器保留键", () => {
     expect(matchWebShortcut({ ...press("KeyO", pc), key: "O" }, false, "a")).toBeUndefined();
   });
 
+  test("copies terminal IDs with a period key and yields to browsers with a Stop shortcut", () => {
+    const mac = { ...press("Period", { metaKey: true }), key: "." };
+    const pc = { ...press("Period", { ctrlKey: true, shiftKey: true }), key: ">" };
+    expect(resolveDesktopShortcut({ ...mac, character: "." }, "macos", ["copy-terminal-id"])).toBe(
+      "copy-terminal-id",
+    );
+    expect(resolveDesktopShortcut(pc, "windows", ["copy-terminal-id"])).toBe("copy-terminal-id");
+    for (const browser of ["chromium", "firefox", "safari"] as const) {
+      expect(webShortcutChord("copy-terminal-id", true, browser)).toBeUndefined();
+      expect(isWebHostKey(mac, true, { browser, platform: "macos" })).toBe(true);
+    }
+    expect(matchWebShortcut(pc, false, undefined, "chromium")).toBe("copy-terminal-id");
+  });
+
   test("Web 搜索沿用语义键匹配并保留各平台的修饰键", () => {
     const mac = { ...press("KeyU", { metaKey: true }), key: "f" };
     const pc = { ...press("KeyF", { ctrlKey: true, shiftKey: true }), key: "F" };
