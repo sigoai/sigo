@@ -4,15 +4,22 @@ use std::path::Path;
 use std::time::Duration;
 
 use sigo_channel::error::RpcError;
-use sigo_channel::rpc::{RpcCallOptions, RpcClient};
-use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
+use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
+use sigo_channel::rpc::{OpenHeader, RpcCallOptions, RpcClient, encode_open_header};
+use sigo_channel::session::{MuxSession, MuxStream, SessionOptions, SessionRole};
 use sigo_protocol::environment::v1::{
     DiagnosticsRequest, DiagnosticsResponse, HelloRequest, HelloResponse, StatusRequest,
     StatusResponse,
 };
+use sigo_protocol::terminal::v1::{
+    ExecProgramRequest, ExecProgramResponse, ListCatalogRequest, ListCatalogResponse,
+    PrepareRestartRequest, PrepareRestartResponse, SendInputRequest, SendInputResponse,
+};
 use sigo_protocol::{
     DOMAIN_CODE_UPDATE_CLIENT, DOMAIN_CODE_UPDATE_DAEMON, METHOD_ENVIRONMENT_DIAGNOSTICS,
-    METHOD_ENVIRONMENT_HELLO, METHOD_ENVIRONMENT_STATUS, SUPPORTED_PROTOCOL_VERSIONS,
+    METHOD_ENVIRONMENT_HELLO, METHOD_ENVIRONMENT_STATUS, METHOD_TERMINAL_EXEC_PROGRAM,
+    METHOD_TERMINAL_LIST_CATALOG, METHOD_TERMINAL_PREPARE_RESTART, METHOD_TERMINAL_RECORDS,
+    METHOD_TERMINAL_SEND_INPUT, SUPPORTED_PROTOCOL_VERSIONS,
 };
 use thiserror::Error;
 use tokio::net::UnixStream;
@@ -119,6 +126,89 @@ impl LocalDaemonClient {
             .unary(METHOD_ENVIRONMENT_DIAGNOSTICS, &DiagnosticsRequest {}, opts)
             .await
             .map_err(map_rpc_error)
+    }
+
+    /// Queries `TerminalService/ListCatalog` for local targets, spaces, and terminals.
+    pub async fn list_catalog(
+        &self,
+        timeout: Duration,
+    ) -> Result<ListCatalogResponse, LocalClientError> {
+        let opts = RpcCallOptions {
+            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            ..Default::default()
+        };
+        self.rpc
+            .unary(METHOD_TERMINAL_LIST_CATALOG, &ListCatalogRequest {}, opts)
+            .await
+            .map_err(map_rpc_error)
+    }
+
+    /// Executes `TerminalService/SendInput` (exact UTF-8 bytes without pressing Enter).
+    pub async fn send_terminal_input(
+        &self,
+        req: &SendInputRequest,
+        timeout: Duration,
+    ) -> Result<SendInputResponse, LocalClientError> {
+        let opts = RpcCallOptions {
+            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            ..Default::default()
+        };
+        self.rpc
+            .unary(METHOD_TERMINAL_SEND_INPUT, req, opts)
+            .await
+            .map_err(map_rpc_error)
+    }
+
+    /// Executes `TerminalService/ExecProgram` in the terminal's foreground working directory.
+    pub async fn exec_terminal_program(
+        &self,
+        req: &ExecProgramRequest,
+        timeout: Duration,
+    ) -> Result<ExecProgramResponse, LocalClientError> {
+        let opts = RpcCallOptions {
+            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            ..Default::default()
+        };
+        self.rpc
+            .unary(METHOD_TERMINAL_EXEC_PROGRAM, req, opts)
+            .await
+            .map_err(map_rpc_error)
+    }
+
+    /// Triggers a planned seamless restart handoff (`TerminalService/PrepareRestart`).
+    pub async fn prepare_restart(
+        &self,
+        next_executable: Option<String>,
+        timeout: Duration,
+    ) -> Result<PrepareRestartResponse, LocalClientError> {
+        let opts = RpcCallOptions {
+            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            ..Default::default()
+        };
+        let req = PrepareRestartRequest {
+            next_executable: next_executable.unwrap_or_default(),
+        };
+        self.rpc
+            .unary(METHOD_TERMINAL_PREPARE_RESTART, &req, opts)
+            .await
+            .map_err(map_rpc_error)
+    }
+
+    /// Opens a dedicated raw mux stream speaking revision 7 binary terminal records
+    /// (`InteractiveTerminal` priority, compression strictly disabled per ADR-0072).
+    pub fn open_terminal_records_stream(&self) -> Result<MuxStream, LocalClientError> {
+        let header = OpenHeader {
+            method: METHOD_TERMINAL_RECORDS.to_owned(),
+            deadline_ms: 0,
+            trace_id: String::new(),
+        };
+        self.session
+            .open_stream(
+                StreamOptions::new(StreamPriority::InteractiveTerminal)
+                    .with_compressible(false)
+                    .with_metadata(encode_open_header(&header)),
+            )
+            .map_err(|err| LocalClientError::Rpc(err.to_string()))
     }
 
     pub fn close(self) {

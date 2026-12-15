@@ -64,6 +64,15 @@ impl CoreConfig {
             CoreSourceKind::Scanned | CoreSourceKind::Unspecified => "scanned",
         }
     }
+
+    /// Returns the currently configured or discovered `herdr-core` socket paths.
+    pub fn resolved_sockets(&self) -> Vec<PathBuf> {
+        if self.source == CoreSourceKind::Scanned {
+            discover_default_core_sockets()
+        } else {
+            self.sockets.clone()
+        }
+    }
 }
 
 /// Discovers candidate `herdr-core` Unix sockets in standard runtime directories without spawning processes.

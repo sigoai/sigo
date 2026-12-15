@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import {
   chmodSync,
+  existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -34,7 +35,12 @@ import {
 } from "../../contexts/terminals/src/contract.ts";
 import { cleanUp, startCore, type ProbeReading } from "./core-fixture.ts";
 import { environmentRequest, proveDevice } from "./environment-client.ts";
-import { compiledSigo, runHostDaemon, runSigoCapture } from "./host-daemon-fixture.ts";
+import {
+  compiledSigo,
+  runHostDaemon,
+  runSigoCapture,
+  rustDaemonSocketPath,
+} from "./host-daemon-fixture.ts";
 import { localOwnerFetch } from "./local-environment.ts";
 import { withComputers } from "./remote-computer-fixture.ts";
 
@@ -276,18 +282,19 @@ test("compiled attach wakes only the selected Cloud Computer and waits for the o
 
 /** Interrupt only native client connections. The daemon, Relay and destination core remain live. */
 async function nativeProxy(stateDirectory: string) {
-  const stable = environmentSocketPath(stateDirectory);
+  const rustSocket = rustDaemonSocketPath(stateDirectory);
+  const stable = existsSync(rustSocket) ? rustSocket : environmentSocketPath(stateDirectory);
   const wasSymlink = lstatSync(stable).isSymbolicLink();
   const originalLink = wasSymlink ? readlinkSync(stable) : undefined;
   const movedSocket = wasSymlink
     ? undefined
     : join(
         dirname(stable),
-        `${basename(stable).slice(0, 26)}-orig-${randomBytes(6).toString("hex")}.sock`,
+        `${basename(stable, ".sock").slice(0, 26)}-orig-${randomBytes(6).toString("hex")}.sock`,
       );
   if (movedSocket) renameSync(stable, movedSocket);
   const upstreamPath = originalLink ? join(dirname(stable), originalLink) : movedSocket!;
-  const name = `${basename(stable).slice(0, 32)}-${randomBytes(8).toString("hex")}.sock`;
+  const name = `${basename(stable, ".sock").slice(0, 32)}-${randomBytes(8).toString("hex")}.sock`;
   const path = join(dirname(stable), name);
   const redirect = `${path}.link`;
   const connections = new Map<Socket, Socket>();

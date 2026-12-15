@@ -1,21 +1,34 @@
 //! Resident Host daemon lifecycle orchestrator (ADR-0062, ADR-0068, ADR-0072).
 
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
 
+#[cfg(unix)]
+use std::os::fd::AsRawFd;
+
 use sigo_protocol::environment::v1::{CoreDiagnostics, DegradedCapabilityCode};
+use sigo_protocol::terminal::v1::PrepareRestartResponse;
 use sigo_store::{AcquireOutcome, HolderRecord, InstanceLock, verify_existing_wal_database};
-use tokio::sync::watch;
+use tokio::sync::{mpsc, watch};
 
 use crate::core_probe::{CoreConfig, probe_core};
+use crate::handoff::{
+    ENV_HANDOFF_PATH, HANDOFF_FORMAT_VERSION, HandoffEnvelope, take_handoff_file,
+    write_handoff_file,
+};
 use crate::health::{
     DaemonExitClass, StartupHealth, now_unix_ms, record_startup_failure, record_startup_serving,
     startup_retry_delay_ms,
 };
 use crate::loopback::start_loopback_listener;
 use crate::relay_link::{RelayState, spawn_relay_supervisor};
-use crate::rpc_server::{DaemonRpcState, LocalRpcListener, start_local_rpc_listener};
+use crate::rpc_server::{
+    DaemonRpcState, ListenerStartMode, LocalRpcListener, RestartRequest,
+    start_local_rpc_listener_with_mode,
+};
+use crate::streams::TerminalStreamManager;
 use crate::supervisor::SupervisionRegistry;
 
 /// Non-core SQLite stores checked under per-module supervision at daemon startup.
@@ -37,6 +50,8 @@ pub struct DaemonOptions {
     pub port: u16,
     pub managed: bool,
     pub core_config: CoreConfig,
+    /// Optional handoff state file (`handoff.pb`) passed across a planned daemon restart.
+    pub handoff_path: Option<PathBuf>,
 }
 
 /// Live handle to a started in-process or foreground Host daemon.
@@ -48,9 +63,12 @@ pub struct RunningDaemon {
     pub core_config: CoreConfig,
     pub supervision: SupervisionRegistry,
     pub relay_state: RelayState,
+    pub streams: TerminalStreamManager,
+    state_dir: PathBuf,
     shutdown_tx: watch::Sender<bool>,
     rpc_listener: Option<LocalRpcListener>,
-    instance_lock: InstanceLock,
+    instance_lock: Option<InstanceLock>,
+    restart_rx: mpsc::UnboundedReceiver<RestartRequest>,
 }
 
 impl RunningDaemon {
@@ -59,13 +77,123 @@ impl RunningDaemon {
         probe_core(&self.core_config, &self.supervision).await
     }
 
-    /// Triggers graceful shutdown, waits for the Unix listener to stop, and releases the instance lock.
+    /// Waits for an incoming planned restart RPC request (`TerminalService/PrepareRestart`).
+    pub async fn recv_restart_request(&mut self) -> Option<RestartRequest> {
+        self.restart_rx.recv().await
+    }
+
+    /// Executes a planned seamless restart handoff (ADR-0072 / SIGO-819):
+    /// 1. Stops admitting new connections on the local Unix listener without unlinking `daemon.sock`.
+    /// 2. Freezes `herdr-core` readers at frame boundaries, drains queued frames into 256 KiB rings,
+    ///    and exports live `herdr-core` socket fds + `unparsed_inbound` + `outstanding_credit`.
+    /// 3. Writes owner-only `<stateDir>/handoff.pb` (`0600`).
+    /// 4. Releases the SQLite WAL `InstanceLock` so the replacement acquires it immediately.
+    /// 5. Spawns the replacement daemon inheriting the listener fd + core fds.
+    /// 6. Closes old client mux connections so attached CLIs immediately reconnect (< 100 ms) into
+    ///    the inherited listener backlog with 0 gaps and 0 duplicates.
+    #[cfg(unix)]
+    pub async fn perform_planned_restart(
+        mut self,
+        next_executable: Option<String>,
+        reply: Option<tokio::sync::oneshot::Sender<Result<PrepareRestartResponse, String>>>,
+    ) -> Result<PrepareRestartResponse, String> {
+        let Some(listener) = self.rpc_listener.take() else {
+            let err = "RPC listener already stopped.".to_owned();
+            if let Some(tx) = reply {
+                let _ = tx.send(Err(err.clone()));
+            }
+            return Err(err);
+        };
+
+        // 1. Stop admission and keep the bound listener fd alive.
+        let (std_listener, close_clients_tx, socket_path) = listener.stop_and_take_listener().await;
+
+        // 2. Freeze core streams, drain frames into resume rings, export core fds.
+        let (cores, streams, _owned_core_fds) = self.streams.export_for_handoff().await;
+        let transferred_streams = streams.len() as u32;
+
+        // 3. Prepare inheritable listener fd (or `-1` if unavailable, triggering atomic swap fallback).
+        let (listener_fd, _dup_listener_guard) = if let Some(ref l) = std_listener {
+            match crate::handoff::dup_inheritable_fd(l.as_raw_fd()) {
+                Ok(fd) => {
+                    // SAFETY: `fd` is uniquely owned by this guard until child spawn completes.
+                    let owned = unsafe {
+                        <std::os::fd::OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(fd)
+                    };
+                    (fd, Some(owned))
+                }
+                Err(_) => (-1, None),
+            }
+        } else {
+            (-1, None)
+        };
+        let listener_inherited = listener_fd >= 0;
+
+        // 4. Write owner-only Protobuf handoff file (`0600`).
+        let envelope = HandoffEnvelope {
+            version: HANDOFF_FORMAT_VERSION,
+            daemon_id: self.streams.daemon_id(),
+            generation: self.streams.generation().saturating_add(1),
+            listener_fd,
+            socket_path: socket_path.to_string_lossy().into_owned(),
+            cores,
+            streams,
+        };
+        let handoff_path = write_handoff_file(&self.state_dir, &envelope)
+            .map_err(|err| format!("Failed to write handoff state: {err}"))?;
+
+        // 5. Release SQLite WAL instance lock cleanly right before launching replacement.
+        if let Some(mut lock) = self.instance_lock.take() {
+            lock.release();
+        }
+        // Stop loopback HTTP listener before replacement binds.
+        let _ = self.shutdown_tx.send(true);
+
+        // 6. Spawn replacement daemon process inheriting listener_fd + core_fds.
+        let exe = match next_executable {
+            Some(path) if !path.is_empty() => PathBuf::from(path),
+            _ => std::env::current_exe()
+                .map_err(|err| format!("Could not resolve current executable: {err}"))?,
+        };
+        let child = Command::new(&exe)
+            .args(["daemon", "run"])
+            .env(ENV_HANDOFF_PATH, &handoff_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .map_err(|err| format!("Failed to spawn replacement daemon: {err}"))?;
+
+        let response = PrepareRestartResponse {
+            new_pid: u64::from(child.id()),
+            transferred_streams,
+            listener_inherited,
+        };
+
+        // 7. Send RPC reply (if triggered via RPC) and give it a brief moment to flush on the wire,
+        //    then close all remaining old client mux sessions so attached CLIs immediately reconnect
+        //    into the replacement daemon's inherited listener!
+        if let Some(tx) = reply {
+            let _ = tx.send(Ok(response));
+            tokio::time::sleep(Duration::from_millis(15)).await;
+        }
+        let _ = close_clients_tx.send(true);
+        // Drop listener + core fd guards now that the child process has inherited them.
+        drop(std_listener);
+        Ok(response)
+    }
+
+    /// Triggers graceful shutdown, waits for the Unix listener to stop, closes streams, and
+    /// releases the instance lock.
     pub async fn stop(mut self) {
         let _ = self.shutdown_tx.send(true);
         if let Some(listener) = self.rpc_listener.take() {
             listener.stop().await;
         }
-        self.instance_lock.release();
+        self.streams.close_all().await;
+        if let Some(mut lock) = self.instance_lock.take() {
+            lock.release();
+        }
     }
 }
 
@@ -81,14 +209,21 @@ pub enum StartOutcome {
 }
 
 /// Starts the Host daemon:
-/// 1. Acquires the SQLite WAL `InstanceLock` (fatal if corrupt or already held).
-/// 2. Binds the local Unix socket RPC server (`Hello`/`Status`/`Diagnostics`) FIRST — keeping
-///    `aws-lc-rs` RNG seeding and keychain reads completely off the `hello` hot path!
-/// 3. Binds the lightweight `127.0.0.1` loopback HTTP listener.
-/// 4. Records `daemon-health.json` = `serving` (in managed mode).
-/// 5. Spawns supervised non-core modules (store checks, Relay connector) in the background so a
-///    failing non-core module degrades only its capability without taking down the daemon.
+/// 1. Loads any planned-restart `handoff.pb` (if `options.handoff_path` is set).
+/// 2. Acquires the SQLite WAL `InstanceLock` (fatal if corrupt or already held).
+/// 3. Adopts any inherited `herdr-core` connections + 256 KiB resume rings BEFORE admitting clients.
+/// 4. Binds (or adopts inherited fd for) the local Unix socket RPC + terminal-records server FIRST —
+///    keeping `aws-lc-rs` RNG seeding and keychain reads completely off the `hello` hot path!
+/// 5. Binds the lightweight `127.0.0.1` loopback HTTP listener.
+/// 6. Records `daemon-health.json` = `serving` (in managed mode) and spawns supervised non-core
+///    modules in the background.
 pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
+    // 0. Load and unlink any planned-restart handoff envelope.
+    let handoff = options
+        .handoff_path
+        .as_deref()
+        .and_then(|path| take_handoff_file(path).ok());
+
     // 1. Single-instance lock (core invariant).
     let instance_lock = match InstanceLock::acquire(&options.state_dir, &options.host) {
         Ok(AcquireOutcome::Acquired(lock)) => lock,
@@ -110,9 +245,31 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
     let holder = instance_lock.holder().clone();
     let supervision = SupervisionRegistry::new();
     let relay_state = RelayState::new();
+    let streams =
+        TerminalStreamManager::new(options.state_dir.clone(), options.core_config.clone());
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let (restart_tx, restart_rx) = mpsc::unbounded_channel();
 
-    // 2. Bind loopback HTTP listener (fast, pure Tokio TCP bind, zero aws-lc-rs RNG).
+    // 2. Adopt live `herdr-core` connections + 256 KiB resume rings BEFORE starting listener accept
+    //    so immediately reconnecting CLIs resume cleanly with 0 gaps and 0 duplicates.
+    #[cfg(unix)]
+    let listener_mode = if let Some(ref env) = handoff {
+        let _adopted = streams.adopt_handoff(env).await;
+        if env.listener_fd >= 0 {
+            ListenerStartMode::InheritedFd {
+                fd: env.listener_fd,
+                socket_path: PathBuf::from(&env.socket_path),
+            }
+        } else {
+            ListenerStartMode::AtomicGenerationSwap
+        }
+    } else {
+        ListenerStartMode::Fresh
+    };
+    #[cfg(not(unix))]
+    let listener_mode = ListenerStartMode::Fresh;
+
+    // 3. Bind loopback HTTP listener (fast, pure Tokio TCP bind, zero aws-lc-rs RNG).
     let (_addr, owner_info) = match start_loopback_listener(
         &options.state_dir,
         options.port,
@@ -132,43 +289,49 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         }
     };
 
-    // 3. Bind local Unix socket RPC listener immediately so `hello` latency stays well under 50 ms.
+    // 4. Bind or adopt local Unix socket RPC + terminal-records listener immediately.
     let rpc_state = Arc::new(DaemonRpcState {
         state_dir: options.state_dir.clone(),
         app_version: options.app_version.clone(),
         host: holder.host.clone(),
         pid: u64::from(holder.pid),
         started_at_ms: holder.started_at,
-        features: vec!["diagnostics".to_owned(), "status".to_owned()],
+        features: vec![
+            "diagnostics".to_owned(),
+            "status".to_owned(),
+            "terminal_records_v7".to_owned(),
+        ],
         workbench_origin: owner_info.origin.clone(),
         core_config: options.core_config.clone(),
         relay_state: relay_state.clone(),
         supervision: supervision.clone(),
+        streams: streams.clone(),
+        restart_tx: Some(restart_tx),
     });
 
-    let rpc_listener = match start_local_rpc_listener(rpc_state, shutdown_rx.clone()) {
-        Ok(listener) => listener,
-        Err(err) => {
-            let _ = shutdown_tx.send(true);
-            let mut lock = instance_lock;
-            lock.release();
-            return StartOutcome::Failed {
-                code: "socket_bind_failed",
-                message: format!("Could not bind native Unix socket: {err}"),
-                exit_class: DaemonExitClass::RestartableFailure,
-            };
-        }
-    };
+    let rpc_listener =
+        match start_local_rpc_listener_with_mode(rpc_state, shutdown_rx.clone(), listener_mode) {
+            Ok(listener) => listener,
+            Err(err) => {
+                let _ = shutdown_tx.send(true);
+                let mut lock = instance_lock;
+                lock.release();
+                return StartOutcome::Failed {
+                    code: "socket_bind_failed",
+                    message: format!("Could not bind native Unix socket: {err}"),
+                    exit_class: DaemonExitClass::RestartableFailure,
+                };
+            }
+        };
 
     let socket_path = rpc_listener.socket_path().to_path_buf();
 
-    // 4. Record serving health in managed mode.
+    // 5. Record serving health in managed mode.
     if options.managed {
         let _ = record_startup_serving(&options.state_dir, &options.app_version, now_unix_ms());
     }
 
-    // 5. Supervise non-core SQLite stores (e.g. closed WAL bots.sqlite without sidecars, or corrupt
-    //    non-core stores) and Relay connector OFF the `hello` critical path.
+    // 6. Supervise non-core SQLite stores and Relay connector OFF the `hello` critical path.
     supervise_non_core_stores(&options.state_dir, &supervision);
     spawn_relay_supervisor(
         options.state_dir.clone(),
@@ -186,9 +349,12 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         core_config: options.core_config,
         supervision,
         relay_state,
+        streams,
+        state_dir: options.state_dir,
         shutdown_tx,
         rpc_listener: Some(rpc_listener),
-        instance_lock,
+        instance_lock: Some(instance_lock),
+        restart_rx,
     }))
 }
 
