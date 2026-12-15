@@ -26,6 +26,7 @@ date: 2026-12-15
 
 - Text is `completed / total`, where total leaves out canceled sub-tasks. The ring has two segments: solid for Completed, light for Started. Its tooltip lists the count per status.
 - The ring looks the same on the Task page, list rows, and cards. It counts direct sub-tasks only.
+- When there are no direct sub-tasks or all are canceled, omit the ring and fraction. Never show `0/0`. Keep canceled rows accessible.
 
 ### Writing sub-tasks
 
@@ -33,32 +34,40 @@ date: 2026-12-15
 - **Pasting several lines** shows a preview, "Create 8 sub-tasks", with list markers removed and indentation read as nesting. Checked-off lines start unselected. `Enter` creates them all at once. The limit is 50; a longer paste says so and creates nothing.
 - **Inherited values**: the Project always follows the parent. Priority is copied. Owner is copied when the parent's owner is me, or when there are sub-tasks already and all of them have the parent's owner. Labels, due date, and status are not copied. Copied values are visible chips and can be changed before creating. The same rule applies to the CLI and to Bots, so a Bot's sub-tasks no longer copy labels (revises 0072).
 - **Existing Tasks**: `Sub-task of...` (`Shift P`) and `Parent of...` open the Task picker, which leaves out choices that would form a cycle. `Remove parent` makes the Task top-level.
+- When a move changes the Project, name the destination and the number of descendants moved, for example "Moved PAY-41 and 3 sub-tasks to Checkout." Offer `Undo`.
 
 ### Converting from the description
 
 - The acceptance checklist and sub-tasks are different things. A checklist item says how to tell the Task is done; it has no owner or status. A sub-task is work with both. Nothing converts by itself.
-- With list items or text selected in the description, `Convert to sub-tasks` (selection toolbar, or `Cmd Shift O`) creates one sub-task per item and puts a Task mention chip in place of each, so the text still reads in order and shows live status. A converted item leaves the acceptance checklist. One `Undo` restores the text and deletes the created Tasks.
+- With list items or text selected in the description, `Convert to sub-tasks` (selection toolbar, or `Cmd Shift O`) creates one sub-task per item and puts a Task mention chip in place of each, so the text still reads in order and shows live status. A converted item leaves the acceptance checklist. One `Undo` restores the text and deletes the created Tasks when safe.
+- After interruption, resume the conversion without duplicating Tasks or mentions. If another editor changed the selection and conversion cannot finish safely, keep their text, explain what happened and link to any Tasks already created.
 
 ### Lists and Kanban
 
 - Display options replace `Show sub-tasks` with `Sub-tasks`: `Nested` (default), `Flat`, `Hidden`.
-- **Nested**: a sub-task belongs to the group of its own status. When its parent is in the same group and also matches the filters, it is indented under the parent, in sibling order, expanded by default; the collapsed state is remembered per device. Otherwise it is a row of its own, with the parent's title before its own. A Task never appears twice, and a filter that hides a parent never hides its sub-tasks.
+- **Nested**: group by the Task's own status category. When its parent is in the same category and also matches the filters, indent it under the parent in sibling order. Expand by default and remember collapsed rows per device. Otherwise show a separate row with the parent's title before its own. A Task never appears twice, and a filter that hides a parent never hides its sub-tasks.
 - **Flat**: every matching Task is a row in the list's own order, with the parent's title on sub-tasks.
-- **Hidden**: sub-tasks are left out.
+- **Hidden**: omit sub-tasks from the list and Kanban, including their counts. All three modes leave global search, the Command palette, Task detail and progress unchanged.
 - The parent prefix is the parent's title, truncated first, not its number (`Safari checkout fixes >`). Search results and the Command palette show it too. The number is in the tooltip.
 - Indentation stops growing after three levels. Group counts include nested and collapsed rows.
-- Kanban is always flat. A card shows the parent's title above its own.
+- Kanban is always flat, with a column per status. In both `Nested` and `Flat`, a sub-task card shows the parent's title above its own.
 
 ### Closing a parent
 
 - Completing or canceling a parent never asks first and never changes its sub-tasks. When some at any depth are still open, the toast reads "PAY-40 accepted. 3 sub-tasks are still open." with `Complete all` (or `Cancel all` after canceling) and `Undo`. One `Undo` reverts everything that action changed.
-- When every sub-task that is not canceled is completed and the parent is open, a quiet line under the section header reads "All sub-tasks are done." with a button for the Workspace's accepted status (`Mark as Accepted`). Nothing closes by itself. The `Inbox` row from 0072 follows when Tasks reach `Inbox`.
+- If more than 500 descendants are open, explain the limit in place of the bulk action. Keep the parent's change and its `Undo`. No descendants change.
+- For an open parent, show "All sub-tasks are done." with the Workspace's accepted status button (`Mark as Accepted`) only when at least one non-canceled descendant exists and all such descendants at every depth are completed. Check below closed rows and ignore filters. A direct count of `1/1` can still have an open grandchild. Nothing closes by itself. The `Inbox` row from 0072 follows when Tasks reach `Inbox`.
 
 ### Deleting a parent
 
 - Deleting takes the whole subtree without a dialog. The toast reads "PAY-40 and 5 sub-tasks deleted" with `Undo`.
 - The page of a Task deleted with its parent reads "Deleted with PAY-40" and offers `Restore PAY-40 and 5 sub-tasks` to people who may restore it.
 - When a restored Task's former parent is gone, it returns to the top level and a toast says so.
+- If an offline creation loses its parent, show the recovered top-level Task and its Project, or say that it has no Project if that Project was purged. Keep its new children nested.
+
+### Undo conflicts
+
+One `Undo` reverses one action, including the parent's status and each descendant's original status after a bulk close. If a later edit makes the reversal unsafe, preserve the work and explain the conflict, for example "Couldn't undo. Someone added a sub-task to PAY-41." Keep unrelated edits, including edits elsewhere in the description. See [ADR-0074](../../adr/0074-sub-task-tree-in-workspace-store.md#undo-under-concurrent-edits).
 
 ### Activity
 

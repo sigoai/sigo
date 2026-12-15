@@ -21,12 +21,14 @@ A sub-task is an ordinary Task with a parent, not a separate entity. `tasks.pare
 
 - Deleting a Task deletes its live subtree in one transaction, stamped with one `delete_root_id`. Restoring the root brings back exactly that set within 30 days, under the former parent, or at the top level when that parent is gone. Only the root of a deletion can be restored.
 - Purge removes the whole stamped set. It never changes a live Task.
-- Delete wins over concurrent edits (ADR-0059), with one exception: creating a sub-task under a parent that was deleted meanwhile creates a top-level Task in the parent's former Project and tells the author. Offline writing is never thrown away.
+- Delete wins over concurrent edits (ADR-0059). An offline creation under a parent deleted in the meantime survives as a top-level Task. Promote only the rows whose external parent disappeared. Keep the batch's internal links and sibling order. Tell the author where the work went.
+- A deleted parent is unavailable even before purge. On promotion, including restore, keep the former effective Project. Capture that reference before detaching a deletion root and with pending offline creates so recovery can survive parent purge. Validate the reference in this Workspace and keep soft-deleted Project links per [ADR-0064](./0064-project-lifecycle-and-workspace-content-naming.md). If the Project was purged, recover without a Project and notify the author. A recovery hint never assigns a Project to a live child or turns an arbitrary invalid parent into a valid create.
 
 ### Status and progress
 
 - No status moves between parent and child in either direction, and there is no setting for it. Clients offer the follow-up action instead (Decision 0145).
 - Sub-task progress is completed direct children out of direct children that are not canceled. It is derived from the replica and never stored. This is the only definition, for every client, the CLI, and Bots.
+- The prompt to accept a parent checks the entire live subtree. It requires at least one non-canceled descendant and no open descendants, even below closed Tasks. This check is independent of the direct progress count and view filters.
 - Project progress (ADR-0064) still counts every Task once, parents and sub-tasks alike: a parent is accepted separately from its parts.
 
 ### Order of work
@@ -38,6 +40,26 @@ A sub-task is an ordinary Task with a parent, not a separate entity. `tasks.pare
 - `tasks.move` (one or more Tasks to one parent and position) is the only way to change `position`. `parentTaskId` leaves `tasks.update`.
 - `tasks.createMany` (1-50 Tasks, parents before children) and `tasks.updateMany` (one patch for up to 500 Tasks) each apply in one transaction. They serve pasted lists, conversion from the description, closing open sub-tasks, and later bulk edit.
 - `tasks.create` and `tasks.createMany` resolve omitted fields of a sub-task with the inheritance rule of Decision 0145. The rule is one pure function in `contexts/tasks`; the Web app uses it to prefill and sends explicit values, while the CLI and Bots may omit them.
+
+### Undo under concurrent edits
+
+Group related writes by user action. Keep the affected IDs, prior values and evidence of which writes are still current. At apply time, including replay, `WorkspaceStore` checks permissions and those preconditions in the same transaction as the inverse changes. A retry must not apply the inverse twice. A conflict rejects the whole batch with an explanation. Never overwrite a later edit or silently undo only part of a batch.
+
+- For a move, restore the previous parent, order and effective Project only if the position still belongs to this action and the destination is still valid. Leave unrelated field edits intact.
+- For a parent close and its optional follow-up, restore each changed Task's own previous status. A uniform `tasks.updateMany` patch cannot express this inverse. The 500 limit applies to the follow-up's open descendants. If exceeded, leave the parent change undoable and all descendants untouched.
+- For paste and conversion, undo may remove only Tasks created by that action. Reject the batch if a Task has since been edited, moved or gained other work, including a new child or comment. Never apply an unchecked subtree delete. Undo of an ordinary deletion restores only its original deletion batch.
+
+### Converting description items
+
+Task creation belongs to `WorkspaceStore` and description edits belong to [CollabRoom](./0060-yjs-collaborative-rich-text-in-room-objects.md). Persist the conversion intent, stable source item identities, Task IDs and retry IDs before sending writes. Reuse the existing outbox and Yjs persistence. Reserve the same source items only once across clients, even when concurrent attempts have different mutation IDs.
+
+Create the batch idempotently, then replace only the matching source items in Yjs. Offline previews must reconcile to the confirmed IDs. Creation failure leaves the source intact. Resume unfinished work after disconnect or restart, including a lost acknowledgement from either system. If an item changed incompatibly, preserve the edit and report the conflict with a path to recover the created Tasks. Apply the same recovery rules to Undo. Check the batch and the target mentions before reverting, restore only the converted text, and preserve unrelated edits. Do not assume a transaction spans both stores.
+
+### Replica upgrades
+
+Version the Task row and mutation contracts across Web, Desktop and both Host daemon implementations. On an incompatible cached schema, obtain a fresh snapshot even with a current sync cursor. Preserve pending writes across the refresh and replay them once. Migrate queued parent edits to `tasks.move` only when their full intent can be preserved. Otherwise report the conflict and keep the input recoverable.
+
+Require explicit subtree-delete support before a delete can affect descendants. A legacy ID-only request, including one replayed from an old outbox, must never silently expand to a subtree delete. Reject unsafe requests with an actionable upgrade or retry message.
 
 ### Storage
 
