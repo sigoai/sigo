@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 use std::time::Duration;
 
 #[cfg(unix)]
@@ -23,7 +23,7 @@ use crate::health::{
     DaemonExitClass, StartupHealth, now_unix_ms, record_startup_failure, record_startup_serving,
     startup_retry_delay_ms,
 };
-use crate::loopback::start_loopback_listener;
+use crate::loopback::{RunningLoopback, bind_loopback_listener};
 use crate::relay_link::{RelayState, spawn_relay_supervisor};
 use crate::rpc_server::{
     DaemonRpcState, ListenerStartMode, LocalRpcListener, RestartRequest,
@@ -82,6 +82,7 @@ pub struct RunningDaemon {
     pub workspace_replica: WorkspaceReplicaManager,
     state_dir: PathBuf,
     shutdown_tx: watch::Sender<bool>,
+    loopback: Option<RunningLoopback>,
     rpc_listener: Option<LocalRpcListener>,
     instance_lock: Option<InstanceLock>,
     restart_rx: mpsc::UnboundedReceiver<RestartRequest>,
@@ -164,6 +165,9 @@ impl RunningDaemon {
             lock.release();
         }
         // Stop loopback HTTP listener before replacement binds.
+        if let Some(loopback) = self.loopback.take() {
+            loopback.stop();
+        }
         let _ = self.shutdown_tx.send(true);
 
         // 6. Spawn replacement daemon process inheriting listener_fd + core_fds.
@@ -210,6 +214,9 @@ impl RunningDaemon {
     /// releases the instance lock.
     pub async fn stop(mut self) {
         tracing::info!(pid = self.holder.pid, "stopping Host daemon");
+        if let Some(loopback) = self.loopback.take() {
+            loopback.stop();
+        }
         let _ = self.shutdown_tx.send(true);
         if let Some(listener) = self.rpc_listener.take() {
             listener.stop().await;
@@ -303,27 +310,20 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
     #[cfg(not(unix))]
     let listener_mode = ListenerStartMode::Fresh;
 
-    // 3. Bind loopback HTTP listener (fast, pure Tokio TCP bind, zero aws-lc-rs RNG).
-    let loopback_rpc_slot: Arc<OnceLock<Arc<DaemonRpcState>>> = Arc::new(OnceLock::new());
-    let (_addr, owner_info) = match start_loopback_listener(
-        &options.state_dir,
-        options.port,
-        Arc::clone(&loopback_rpc_slot),
-        shutdown_rx.clone(),
-    )
-    .await
-    {
-        Ok(pair) => pair,
-        Err(err) => {
-            let mut lock = instance_lock;
-            lock.release();
-            return StartOutcome::Failed {
-                code: "loopback_bind_failed",
-                message: format!("Could not bind loopback listener: {err}"),
-                exit_class: DaemonExitClass::RestartableFailure,
-            };
-        }
-    };
+    // 3. Bind loopback HTTP + WS mux listener (fast, pure Tokio TCP bind, zero aws-lc-rs RNG).
+    let (bound_loopback, _addr, owner_info, workbench_url) =
+        match bind_loopback_listener(&options.state_dir, options.port, &[]).await {
+            Ok(tuple) => tuple,
+            Err(err) => {
+                let mut lock = instance_lock;
+                lock.release();
+                return StartOutcome::Failed {
+                    code: "loopback_bind_failed",
+                    message: format!("Could not bind loopback listener: {err}"),
+                    exit_class: DaemonExitClass::RestartableFailure,
+                };
+            }
+        };
 
     // 4. Bind or adopt local Unix socket RPC + terminal-records listener immediately.
     let allow_remote_writes = std::env::var("SIGO_ALLOW_REMOTE_WRITES")
@@ -337,11 +337,11 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         started_at_ms: holder.started_at,
         features: vec![
             "cli-agent".to_owned(),
+            "computer".to_owned(),
             "diagnostics".to_owned(),
             "status".to_owned(),
-            "terminal_records_v7".to_owned(),
-            "computer".to_owned(),
-            "workspace_replica".to_owned(),
+            "terminal-records-v7".to_owned(),
+            "workspace-replica".to_owned(),
         ],
         workbench_origin: owner_info.origin.clone(),
         core_config: options.core_config.clone(),
@@ -353,7 +353,6 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         restart_tx: Some(restart_tx),
         allow_remote_writes,
     });
-    let _ = loopback_rpc_slot.set(Arc::clone(&rpc_state));
 
     let rpc_listener = match start_local_rpc_listener_with_mode(
         Arc::clone(&rpc_state),
@@ -373,6 +372,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         }
     };
 
+    let loopback = bound_loopback.spawn(Arc::clone(&rpc_state), shutdown_rx.clone());
     let socket_path = rpc_listener.socket_path().to_path_buf();
 
     // 5. Record serving health in managed mode.
@@ -386,7 +386,6 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
     workspace_replica.resume_pending_outboxes_at_boot();
     spawn_relay_supervisor(rpc_state, shutdown_rx);
 
-    let workbench_url = format!("{}/?token={}", owner_info.origin, owner_info.secret);
     // Log only the loopback origin and socket path, never the local owner secret or workbench URL.
     tracing::info!(
         host = %holder.host,
@@ -410,6 +409,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         workspace_replica,
         state_dir: options.state_dir,
         shutdown_tx,
+        loopback: Some(loopback),
         rpc_listener: Some(rpc_listener),
         instance_lock: Some(instance_lock),
         restart_rx,

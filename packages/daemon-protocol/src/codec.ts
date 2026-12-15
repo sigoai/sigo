@@ -88,6 +88,19 @@ function hydrateRecord(
   const target = createEmptyRecord(desc);
   if (!init) return target;
   for (const field of desc.fields) {
+    if (field.oneof) {
+      const group = init[field.oneof.localName] as
+        | { readonly case?: string; readonly value?: unknown }
+        | undefined;
+      if (group?.case === field.localName && group.value !== undefined) {
+        const hydrated =
+          field.fieldKind === "message"
+            ? hydrateRecord(field.message, group.value as Record<string, unknown>)
+            : group.value;
+        target[field.oneof.localName] = { case: field.localName, value: hydrated };
+      }
+      continue;
+    }
     const raw = init[field.localName];
     if (raw === undefined) continue;
     if (field.fieldKind === "message") {
@@ -121,18 +134,29 @@ function writeMessage(
   writer: BinaryWriter,
 ): void {
   for (const field of desc.fields) {
-    const value = record[field.localName];
+    let value: unknown;
+    const isOneof = field.oneof !== undefined;
+    if (field.oneof) {
+      const group = record[field.oneof.localName] as
+        | { readonly case?: string; readonly value?: unknown }
+        | undefined;
+      if (group?.case !== field.localName) continue;
+      value = group.value;
+    } else {
+      value = record[field.localName];
+    }
     if (value === undefined) continue;
+    const explicit = isOneof || field.presence === FeatureSet_FieldPresence.EXPLICIT;
     switch (field.fieldKind) {
       case "scalar": {
-        if (field.presence !== FeatureSet_FieldPresence.EXPLICIT && isZeroScalar(value)) continue;
+        if (!explicit && isZeroScalar(value)) continue;
         writer.tag(field.number, scalarWireType(field.scalar));
         if (isJsNumberField(field)) writeJsNumberScalar(writer, field.scalar, value as number);
         else writeStandardScalar(writer, field.scalar, value);
         break;
       }
       case "enum": {
-        if (field.presence !== FeatureSet_FieldPresence.EXPLICIT && value === 0) continue;
+        if (!explicit && value === 0) continue;
         writer.tag(field.number, WireType.Varint).int32(value as number);
         break;
       }
@@ -223,18 +247,27 @@ function readMessage(
       reader.skip(wireType);
       continue;
     }
+    const assignField = (val: unknown) => {
+      if (field.oneof) {
+        target[field.oneof.localName] = { case: field.localName, value: val };
+      } else {
+        target[field.localName] = val;
+      }
+    };
     switch (field.fieldKind) {
       case "scalar":
-        target[field.localName] = isJsNumberField(field)
-          ? readJsNumberScalar(reader, buf, field.scalar)
-          : readStandardScalar(reader, field.scalar, field.longAsString);
+        assignField(
+          isJsNumberField(field)
+            ? readJsNumberScalar(reader, buf, field.scalar)
+            : readStandardScalar(reader, field.scalar, field.longAsString),
+        );
         break;
       case "enum":
-        target[field.localName] = reader.int32();
+        assignField(reader.int32());
         break;
       case "message": {
         const length = reader.uint32();
-        target[field.localName] = readMessage(field.message, reader, buf, reader.pos + length);
+        assignField(readMessage(field.message, reader, buf, reader.pos + length));
         break;
       }
       case "list": {

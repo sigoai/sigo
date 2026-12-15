@@ -1,0 +1,362 @@
+//! Integration tests for the Rust loopback HTTP/1.1 + WebSocket mux gateway (SIGO-830, ADR-0072).
+
+use std::fs;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use futures_util::{SinkExt, StreamExt};
+use sigo_channel::carrier::{
+    BoxFuture, CarrierCloser, CarrierParts, CarrierReceiver, CarrierSender,
+};
+use sigo_channel::error::{MuxError, RpcError};
+use sigo_channel::rpc::{RpcCallOptions, RpcClient, StatusCode};
+use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
+use sigo_daemon::core_probe::CoreConfig;
+use sigo_daemon::daemon::{DaemonOptions, StartOutcome, start_daemon};
+use sigo_daemon::loopback::{
+    LOCAL_CHANNEL_FRAME_BYTES, LOCAL_CHANNEL_PATH, LOCAL_CHANNEL_PROTOCOL, LOCAL_CREDENTIAL_FILE,
+    LOCAL_OWNER_KEY_FILE, issue_local_owner_token, now_unix_ms, read_local_owner_info,
+};
+use sigo_protocol::environment::v1::{
+    CoreSourceKind, HelloRequest, HelloResponse, StreamEnvironmentRequest,
+    StreamEnvironmentResponse,
+};
+use sigo_protocol::{
+    DOMAIN_CODE_CORE_UNAVAILABLE, METHOD_ENVIRONMENT_HELLO, METHOD_ENVIRONMENT_STREAM,
+};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+use tokio_tungstenite::tungstenite::Message as WsMessage;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use uuid::Uuid;
+
+fn temp_dir(prefix: &str) -> PathBuf {
+    let dir = PathBuf::from("/tmp").join(format!("{prefix}-{}", Uuid::new_v4()));
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+async fn raw_http(port: u16, request: &str) -> (u16, String, String) {
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    stream.write_all(request.as_bytes()).await.unwrap();
+    stream.flush().await.unwrap();
+    let mut buf = Vec::new();
+    stream.read_to_end(&mut buf).await.unwrap();
+    let text = String::from_utf8_lossy(&buf).into_owned();
+    let (head, body) = text.split_once("\r\n\r\n").unwrap_or((&text, ""));
+    let status = head
+        .lines()
+        .next()
+        .and_then(|l| l.split_whitespace().nth(1))
+        .and_then(|s| s.parse::<u16>().ok())
+        .unwrap_or(0);
+    (status, head.to_owned(), body.to_owned())
+}
+
+fn extract_cookie_pair(headers: &str) -> Option<String> {
+    for line in headers.lines() {
+        if let Some((name, value)) = line.split_once(':')
+            && name.eq_ignore_ascii_case("set-cookie")
+        {
+            return value.trim().split(';').next().map(str::to_owned);
+        }
+    }
+    None
+}
+
+async fn redeem_token_http(port: u16, origin: &str, token: &str) -> (u16, String, String) {
+    let body = format!(r#"{{"token":"{token}"}}"#);
+    let req = format!(
+        "POST /api/local/session HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: {origin}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    raw_http(port, &req).await
+}
+
+type ClientWs = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<TcpStream>>;
+type ClientWsSink = futures_util::stream::SplitSink<ClientWs, WsMessage>;
+type ClientWsRecv = futures_util::stream::SplitStream<ClientWs>;
+
+struct TestWsSender {
+    sink: ClientWsSink,
+    closer: CarrierCloser,
+}
+
+impl CarrierSender for TestWsSender {
+    fn max_frame_size(&self) -> usize {
+        LOCAL_CHANNEL_FRAME_BYTES
+    }
+
+    fn send<'a>(&'a mut self, frame: Vec<u8>) -> BoxFuture<'a, Result<(), MuxError>> {
+        Box::pin(async move {
+            self.sink
+                .send(WsMessage::Binary(frame.into()))
+                .await
+                .map_err(|e| {
+                    self.closer.close(e.to_string());
+                    MuxError::SessionClosed(e.to_string())
+                })
+        })
+    }
+}
+
+struct TestWsReceiver {
+    stream: ClientWsRecv,
+    closer: CarrierCloser,
+}
+
+impl CarrierReceiver for TestWsReceiver {
+    fn recv<'a>(&'a mut self) -> BoxFuture<'a, Result<Vec<u8>, MuxError>> {
+        Box::pin(async move {
+            while let Some(item) = self.stream.next().await {
+                match item {
+                    Ok(WsMessage::Binary(b)) => return Ok(b.to_vec()),
+                    Ok(WsMessage::Ping(_) | WsMessage::Pong(_)) => continue,
+                    _ => break,
+                }
+            }
+            self.closer.close("closed");
+            Err(MuxError::SessionClosed("closed".into()))
+        })
+    }
+}
+
+fn ws_client_carrier(ws: ClientWs) -> CarrierParts {
+    let (sink, stream) = ws.split();
+    let closer = CarrierCloser::new();
+    CarrierParts::new(
+        LOCAL_CHANNEL_FRAME_BYTES,
+        Box::new(TestWsSender {
+            sink,
+            closer: closer.clone(),
+        }),
+        Box::new(TestWsReceiver {
+            stream,
+            closer: closer.clone(),
+        }),
+        closer,
+    )
+    .unwrap()
+}
+
+#[tokio::test]
+async fn loopback_gateway_enforces_host_origin_cookie_persistence_and_ws_mux_rpc() {
+    let root = temp_dir("sigo-gw-e2e");
+    let state = root.join("state");
+
+    let start_opts = |state_dir: PathBuf| DaemonOptions {
+        state_dir,
+        app_version: "0.1.0".to_owned(),
+        host: "cli".to_owned(),
+        port: 0,
+        managed: false,
+        core_config: CoreConfig {
+            source: CoreSourceKind::Explicit,
+            sockets: vec![root.join("missing-core.sock")],
+        },
+        handoff_path: None,
+        replica_credential_reader: None,
+    };
+
+    let daemon1 = match start_daemon(start_opts(state.clone())).await {
+        StartOutcome::Started(d) => d,
+        StartOutcome::AlreadyRunning(h) => panic!("daemon1 already running: {h:?}"),
+        StartOutcome::Failed { code, message, .. } => {
+            panic!("daemon1 failed ({code}): {message}")
+        }
+    };
+    let port1: u16 = daemon1.origin.rsplit(':').next().unwrap().parse().unwrap();
+
+    // 1. Host / Origin DNS-rebinding & CSRF checks.
+    let (status, _, body) = raw_http(
+        port1,
+        &format!("GET / HTTP/1.1\r\nHost: evil.example:{port1}\r\nConnection: close\r\n\r\n"),
+    )
+    .await;
+    assert_eq!(status, 403);
+    assert!(body.contains("wrong_host"));
+
+    let (status, _, body) = raw_http(
+        port1,
+        &format!(
+            "POST /api/local/session HTTP/1.1\r\nHost: 127.0.0.1:{port1}\r\nOrigin: https://evil.example\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}"
+        ),
+    )
+    .await;
+    assert_eq!(status, 403);
+    assert!(body.contains("wrong_origin"));
+
+    // 2. GET / returns COOP/COEP/CORP + CSP security headers.
+    let (status, headers, _) = raw_http(
+        port1,
+        &format!("GET / HTTP/1.1\r\nHost: 127.0.0.1:{port1}\r\nConnection: close\r\n\r\n"),
+    )
+    .await;
+    assert_eq!(status, 200);
+    let lower_headers = headers.to_ascii_lowercase();
+    assert!(lower_headers.contains("cross-origin-opener-policy: same-origin"));
+    assert!(lower_headers.contains("cross-origin-embedder-policy: require-corp"));
+    assert!(lower_headers.contains("cross-origin-resource-policy: same-origin"));
+    assert!(lower_headers.contains("content-security-policy:"));
+
+    // 3. Path traversal is rejected with 404.
+    let (status, _, _) = raw_http(
+        port1,
+        &format!(
+            "GET /%2e%2e/state/local-owner.key HTTP/1.1\r\nHost: 127.0.0.1:{port1}\r\nConnection: close\r\n\r\n"
+        ),
+    )
+    .await;
+    assert_eq!(status, 404);
+
+    // 4. Unauthenticated /api/channel/local probe and WS upgrade return 403.
+    let (status, _, body) = raw_http(
+        port1,
+        &format!(
+            "POST {LOCAL_CHANNEL_PATH} HTTP/1.1\r\nHost: 127.0.0.1:{port1}\r\nOrigin: {}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            daemon1.origin
+        ),
+    )
+    .await;
+    assert_eq!(status, 403);
+    assert!(body.contains("local_owner_required"));
+
+    // 5. Single-use token redemption succeeds once, fails on replay.
+    let cred = read_local_owner_info(&state).expect("local-credential.json must exist");
+    assert_eq!(cred.origin, daemon1.origin);
+    let token = issue_local_owner_token(&cred.secret, now_unix_ms());
+    let (status, headers, body) = redeem_token_http(port1, &daemon1.origin, &token).await;
+    assert_eq!(status, 200, "body={body}");
+    assert!(headers.contains("HttpOnly"));
+    assert!(headers.contains("SameSite=Strict"));
+    let cookie = extract_cookie_pair(&headers).expect("Set-Cookie missing");
+    assert!(cookie.starts_with("sigo_local_"));
+
+    let (replay_status, _, _) = redeem_token_http(port1, &daemon1.origin, &token).await;
+    assert_eq!(replay_status, 403);
+
+    // 6. Authenticated WebSocket mux on `/api/channel/local` negotiates `Hello` and streams
+    //    `StreamEnvironment` (`core_unavailable` when HC_SOCKET is missing).
+    let mut ws_req = format!("ws://127.0.0.1:{port1}{LOCAL_CHANNEL_PATH}")
+        .into_client_request()
+        .unwrap();
+    ws_req
+        .headers_mut()
+        .insert("Origin", daemon1.origin.parse().unwrap());
+    ws_req
+        .headers_mut()
+        .insert("Cookie", cookie.parse().unwrap());
+    ws_req.headers_mut().insert(
+        "Sec-WebSocket-Protocol",
+        LOCAL_CHANNEL_PROTOCOL.parse().unwrap(),
+    );
+    let (ws, resp) = tokio_tungstenite::connect_async(ws_req).await.unwrap();
+    assert_eq!(
+        resp.headers()
+            .get("sec-websocket-protocol")
+            .and_then(|v| v.to_str().ok()),
+        Some(LOCAL_CHANNEL_PROTOCOL)
+    );
+
+    let session = MuxSession::open_local(
+        ws_client_carrier(ws),
+        SessionRole::Initiator,
+        SessionOptions::default(),
+    );
+    let client = RpcClient::new(session.clone());
+    let hello: HelloResponse = client
+        .unary(
+            METHOD_ENVIRONMENT_HELLO,
+            &HelloRequest {
+                protocol_versions: vec![1],
+                app_version: "0.1.0".to_owned(),
+                features: vec!["terminal-records-v7".to_owned()],
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(hello.protocol_version, 1);
+    assert_eq!(hello.features, vec!["terminal-records-v7".to_owned()]);
+    assert!(
+        hello
+            .daemon
+            .as_ref()
+            .unwrap()
+            .features
+            .iter()
+            .all(|f| !f.contains('_')),
+        "feature names must use hyphens to match environmentHelloSchema"
+    );
+
+    // StreamEnvironment returns Unavailable + core_unavailable when no core is reachable.
+    let mut call = client
+        .open_call(METHOD_ENVIRONMENT_STREAM, RpcCallOptions::default())
+        .unwrap();
+    call.send_request(&StreamEnvironmentRequest {})
+        .await
+        .unwrap();
+    call.close_requests();
+    let stream_err = call
+        .recv_response::<StreamEnvironmentResponse>()
+        .await
+        .unwrap_err();
+    match stream_err {
+        RpcError::Status {
+            status,
+            domain_code,
+            ..
+        } => {
+            assert_eq!(status, StatusCode::Unavailable as i32);
+            assert_eq!(domain_code, DOMAIN_CODE_CORE_UNAVAILABLE);
+        }
+        other => panic!("expected Unavailable/core_unavailable, got {other:?}"),
+    }
+    session.close("done");
+
+    // 7. Stop daemon1: `local-credential.json` removed, `local-owner.key` persists.
+    daemon1.stop().await;
+    assert!(!state.join(LOCAL_CREDENTIAL_FILE).exists());
+    assert!(state.join(LOCAL_OWNER_KEY_FILE).is_file());
+
+    // 8. Restart daemon2 on same state dir: old cookie remains valid (no sign-out!).
+    let StartOutcome::Started(daemon2) = start_daemon(start_opts(state.clone())).await else {
+        panic!("expected daemon2 to start");
+    };
+    let port2: u16 = daemon2.origin.rsplit(':').next().unwrap().parse().unwrap();
+    let (status, _, _) = raw_http(
+        port2,
+        &format!(
+            "POST {LOCAL_CHANNEL_PATH} HTTP/1.1\r\nHost: 127.0.0.1:{port2}\r\nOrigin: {}\r\nCookie: {cookie}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            daemon2.origin
+        ),
+    )
+    .await;
+    assert_eq!(
+        status, 204,
+        "restarted daemon must preserve Local owner cookie"
+    );
+    daemon2.stop().await;
+
+    // 9. Deleting local-owner.key rotates secret and invalidates old cookie on next start.
+    fs::remove_file(state.join(LOCAL_OWNER_KEY_FILE)).unwrap();
+    let StartOutcome::Started(daemon3) = start_daemon(start_opts(state.clone())).await else {
+        panic!("expected daemon3 to start");
+    };
+    let port3: u16 = daemon3.origin.rsplit(':').next().unwrap().parse().unwrap();
+    let (status, _, _) = raw_http(
+        port3,
+        &format!(
+            "POST {LOCAL_CHANNEL_PATH} HTTP/1.1\r\nHost: 127.0.0.1:{port3}\r\nOrigin: {}\r\nCookie: {cookie}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            daemon3.origin
+        ),
+    )
+    .await;
+    assert_eq!(status, 403, "rotated key must invalidate old cookie");
+
+    // Clean up.
+    tokio::time::timeout(Duration::from_secs(5), daemon3.stop())
+        .await
+        .unwrap();
+    let _ = fs::remove_dir_all(&root);
+}

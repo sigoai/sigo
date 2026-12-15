@@ -30,11 +30,14 @@ pub mod workspaces {
     }
 }
 
-/// Fully qualified RPC method paths for `sigo.environment.v1.EnvironmentService`.
+/// Fully qualified RPC method paths for `sigo.environment.v1.EnvironmentService`
+/// and `sigo.environment.v1.EnvironmentStreamService`.
 pub const METHOD_ENVIRONMENT_HELLO: &str = "/sigo.environment.v1.EnvironmentService/Hello";
 pub const METHOD_ENVIRONMENT_STATUS: &str = "/sigo.environment.v1.EnvironmentService/Status";
 pub const METHOD_ENVIRONMENT_DIAGNOSTICS: &str =
     "/sigo.environment.v1.EnvironmentService/Diagnostics";
+pub const METHOD_ENVIRONMENT_STREAM: &str =
+    "/sigo.environment.v1.EnvironmentStreamService/StreamEnvironment";
 
 /// Fully qualified RPC method paths for `sigo.environment.v1.ComputerService`.
 pub const METHOD_COMPUTER_MUTATE: &str = "/sigo.environment.v1.ComputerService/MutateComputer";
@@ -72,6 +75,7 @@ pub const METHOD_WORKSPACES_FORGET: &str = "/sigo.workspaces.v1.WorkspaceReplica
 pub const DOMAIN_CODE_UPDATE_CLIENT: &str = "update_client";
 pub const DOMAIN_CODE_UPDATE_DAEMON: &str = "update_daemon";
 pub const DOMAIN_CODE_PERMISSION_DENIED: &str = "permission_denied";
+pub const DOMAIN_CODE_CORE_UNAVAILABLE: &str = "core_unavailable";
 pub const DOMAIN_CODE_SIGN_IN_REQUIRED: &str = "sign_in_required";
 pub const DOMAIN_CODE_ACCOUNT_MISMATCH: &str = "account_mismatch";
 pub const DOMAIN_CODE_SYNC_PENDING: &str = "sync_pending";

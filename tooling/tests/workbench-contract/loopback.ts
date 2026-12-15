@@ -1,8 +1,20 @@
 import { join } from "node:path";
 
-import { startHostDaemon } from "../../../apps/host-daemon/src/daemon.ts";
 import { issueLocalOwnerToken, readLocalCredential } from "../../../contexts/access/src/server.ts";
-import { workbenchClient, type WorkbenchTransport, type WorkbenchWire } from "./harness.ts";
+import { ENVIRONMENT_STREAM_PATH } from "../../../contexts/environment/src/contract.ts";
+import { runHostDaemon } from "../host-daemon-fixture.ts";
+import {
+  connectProtoLoopbackDaemon,
+  isProtoTestBackend,
+  redeemProtoLocalOwnerCookie,
+  streamProtoEnvironmentAsNdjsonResponse,
+} from "../proto-backend/index.ts";
+import {
+  workbenchClient,
+  type ContractCaseId,
+  type WorkbenchTransport,
+  type WorkbenchWire,
+} from "./harness.ts";
 
 // Host daemon's loopback listener (`127.0.0.1`; Host and Origin must be a local page). Direct local connections only accept the Local owner (ADR-0014):
 // just like `sigo open`, read the local credential in the state directory to sign a one-time token and exchange it for a cookie at `/api/local/session`.
@@ -23,14 +35,101 @@ function loopbackWire(origin: string, cookie: string): WorkbenchWire {
   };
 }
 
+/** Proto loopback transport: uses authenticated loopback WS mux for Environment stream and HTTP loopback for gateway routes. */
+function protoLoopbackWire(origin: string, cookie: string): WorkbenchWire {
+  return {
+    async post(path, body, signal) {
+      if (path === ENVIRONMENT_STREAM_PATH) {
+        const client = await connectProtoLoopbackDaemon(origin, cookie, signal);
+        const response = await streamProtoEnvironmentAsNdjsonResponse(
+          client.session,
+          () => client.close(),
+          signal,
+        );
+        return { response };
+      }
+      const response = await fetch(new URL(path, origin), {
+        method: "POST",
+        headers: { Origin: origin, "Content-Type": "application/json", Cookie: cookie },
+        body,
+        signal,
+      });
+      return { response };
+    },
+  };
+}
+
+// Non-gateway workbench routes still pending Stage 6/7 Rust capability slices (SIGO-830 records these explicitly).
+const PROTO_LOOPBACK_DEVIATIONS: Partial<Record<ContractCaseId, string>> = {
+  "environment-stream":
+    "createTerminal helper inside environment-stream requires /api/layout/edit (Layout slice; StreamEnvironment snapshot/delta/reconnect is verified directly in loopback-gateway.spec.ts)",
+  "inbox-stream-mark": "Inbox stream and mark endpoints are owned by the Stage 6/7 Inbox slice",
+  "inbox-snapshot": "Inbox snapshot endpoint is owned by the Stage 6/7 Inbox slice",
+  "layout-conflict": "Layout read/edit endpoints are owned by the Stage 6/7 Layout slice",
+  "layout-watch": "Layout watch stream is owned by the Stage 6/7 Layout slice",
+  "create-terminal": "Layout create-terminal intent is owned by the Stage 6/7 Layout slice",
+  rerun: "Terminal rerun endpoint is owned by the Stage 6/7 Layout/Terminals slice",
+  "handoff-report": "Handoff report endpoints are owned by the Stage 6/7 Notifications slice",
+  "core-choice":
+    "Core selection and log endpoints are owned by the Stage 6/7 Core management slice",
+  "owner-devices": "Owner device management endpoints are owned by the Stage 6/7 Access slice",
+  "owner-tickets": "Add phone ticket endpoints are owned by the Stage 6/7 Access slice",
+  "device-policy": "Device policy endpoints are owned by the Stage 6/7 Access slice",
+};
+
+const useProtoRustDaemon = isProtoTestBackend();
+
 export const loopbackOwner: WorkbenchTransport = {
   name: "loopback",
   identity: "本机主人",
   coreEventSessions: 1,
   multiClient: true,
-  deviations: {},
+  deviations: useProtoRustDaemon ? PROTO_LOOPBACK_DEVIATIONS : {},
   async start({ root, core }) {
     const stateDirectory = join(root, "loopback-state");
+    if (useProtoRustDaemon) {
+      const env: NodeJS.ProcessEnv = {
+        PATH: process.env.PATH,
+        HOME: root,
+        SIGO_STATE_DIR: stateDirectory,
+        HC_SOCKET: core.socketPath,
+        SIGO_PORT: "0",
+        XDG_RUNTIME_DIR: root,
+        XDG_CONFIG_HOME: root,
+        XDG_STATE_HOME: root,
+        XDG_DATA_HOME: root,
+        XDG_CACHE_HOME: root,
+      };
+      const daemon = runHostDaemon(env, 10_000, false);
+      try {
+        const origin = await daemon.origin;
+        const cookie = await redeemProtoLocalOwnerCookie(stateDirectory, origin);
+        const client = await connectProtoLoopbackDaemon(origin, cookie);
+        let environmentId: string;
+        try {
+          const hello = await client.hello();
+          environmentId = hello.daemon?.environmentId ?? "";
+          if (!environmentId) {
+            throw new Error("Rust loopback daemon HelloResponse omitted daemon.environmentId.");
+          }
+        } finally {
+          client.close();
+        }
+        return {
+          environmentId,
+          async client() {
+            const clientCookie = await redeemProtoLocalOwnerCookie(stateDirectory, origin);
+            return workbenchClient(protoLoopbackWire(origin, clientCookie), { kind: "computer" });
+          },
+          stop: () => daemon.stop(),
+        };
+      } catch (error) {
+        await daemon.stop();
+        throw error;
+      }
+    }
+
+    const { startHostDaemon } = await import("../../../apps/host-daemon/src/daemon.ts");
     const started = await startHostDaemon({
       host: "cli",
       stateDirectory,

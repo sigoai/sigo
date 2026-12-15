@@ -44,6 +44,42 @@ SIGO_TEST_HC="$(command -v hc)" \
   tooling/tests/host-daemon-memory-benchmark.spec.ts
 ```
 
+## Browser Lane (`SIGO-830`)
+
+The **Browser lane** runs Playwright `Browser`-class specs in Chromium using a `VITE_SIGO_DAEMON_PROTOCOL=proto` Web build served directly by the compiled Rust `sigo` executable over its `127.0.0.1` loopback gateway and `/api/channel/local` WebSocket mux.
+
+### Build and Run the Browser Lane
+
+1. Build the release Rust binary and the proto-enabled Web bundle:
+
+```sh
+cargo build --release --locked -p sigo
+VITE_SIGO_DAEMON_PROTOCOL=proto VITE_SIGO_TEST_HOOKS=1 pnpm --filter @sigo/web build
+```
+
+2. Run Browser lane specs against the Rust executable (add `SIGO_TEST_HC="$(command -v hc)"` for isolated real `herdr-core` verification):
+
+```sh
+SIGO_TEST_DAEMON_PROTOCOL=proto \
+SIGO_TEST_CLI="$PWD/target/release/sigo" \
+SIGO_WEB_ASSETS="$PWD/apps/web/dist" \
+SIGO_TEST_HC="$(command -v hc)" \
+  pnpm exec playwright test --config tooling/tests/playwright.config.ts \
+  tooling/tests/loopback-gateway.spec.ts \
+  tooling/tests/environment-protocol.spec.ts \
+  tooling/tests/local-workbench.spec.ts \
+  tooling/tests/sigo-cli.spec.ts \
+  tooling/tests/workbench-contract.spec.ts
+```
+
+3. Restore the default `orpc` Web build before running non-proto suites:
+
+```sh
+pnpm --filter @sigo/web build
+```
+
+> Note: When running `workbench-contract.spec.ts` in proto mode (`SIGO_TEST_DAEMON_PROTOCOL=proto`), `tooling/tests/workbench-contract/loopback.ts` drives the Rust binary over loopback and explicitly annotates non-gateway cases owned by subsequent Stage 6/7 slices (`layout`, `inbox`, `access`, `core-choice`, `handoff`) as `deviations`.
+
 ## Convention: How Capability Slice Tickets Extend the Proto Backend
 
 Future Stage 6/7 slice tickets (for example `SIGO-830` Local owner loopback, `SIGO-832` Relay/Noise NK, `SIGO-836` Bots CRUD/Materials) MUST follow this convention so existing `Helper` specs run against Rust with zero spec edits:

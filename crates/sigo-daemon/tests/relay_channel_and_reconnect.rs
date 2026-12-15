@@ -26,7 +26,7 @@ use sigo_daemon::client::LocalDaemonClient;
 use sigo_daemon::core_probe::CoreConfig;
 use sigo_daemon::daemon::{DaemonOptions, StartOutcome, start_daemon};
 use sigo_daemon::health::now_unix_ms;
-use sigo_daemon::loopback::read_local_owner_info;
+use sigo_daemon::loopback::{issue_local_owner_token, read_local_owner_info};
 use sigo_daemon::paths::ensure_private_socket_dir;
 use sigo_daemon::relay_link::read_environment_snapshot;
 use sigo_daemon::relay_responder::{
@@ -212,37 +212,72 @@ async fn local_channel_websocket_serves_ping_and_hello_and_rejects_bad_auth_or_o
     let owner = read_local_owner_info(&state).expect("local owner info");
     let host_port = owner.origin.strip_prefix("http://").unwrap().to_owned();
 
-    // 1. Wrong token returns 401.
+    // 1. Missing Local owner cookie returns 403.
     {
         let mut s = TcpStream::connect(&host_port).await.unwrap();
         let req = format!(
-            "GET {LOCAL_CHANNEL_PATH}?token=wrong HTTP/1.1\r\n\
+            "GET {LOCAL_CHANNEL_PATH} HTTP/1.1\r\n\
              Host: {host_port}\r\n\
-             Upgrade: websocket\r\n\
-             Connection: Upgrade\r\n\
-             Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\
-             Sec-WebSocket-Version: 13\r\n\
-             Sec-WebSocket-Protocol: {LOCAL_CHANNEL_PROTOCOL}\r\n\r\n"
-        );
-        s.write_all(req.as_bytes()).await.unwrap();
-        let mut resp = [0u8; 512];
-        let n = s.read(&mut resp).await.unwrap();
-        assert!(String::from_utf8_lossy(&resp[..n]).starts_with("HTTP/1.1 401"));
-    }
-
-    // 2. Evil Origin returns 403.
-    {
-        let mut s = TcpStream::connect(&host_port).await.unwrap();
-        let req = format!(
-            "GET {LOCAL_CHANNEL_PATH}?token={} HTTP/1.1\r\n\
-             Host: {host_port}\r\n\
-             Origin: https://evil.example\r\n\
+             Origin: {}\r\n\
              Upgrade: websocket\r\n\
              Connection: Upgrade\r\n\
              Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\
              Sec-WebSocket-Version: 13\r\n\
              Sec-WebSocket-Protocol: {LOCAL_CHANNEL_PROTOCOL}\r\n\r\n",
-            owner.secret
+            owner.origin
+        );
+        s.write_all(req.as_bytes()).await.unwrap();
+        let mut resp = [0u8; 512];
+        let n = s.read(&mut resp).await.unwrap();
+        assert!(String::from_utf8_lossy(&resp[..n]).starts_with("HTTP/1.1 403"));
+    }
+
+    // Redeem a single-use Local owner token via POST /api/local/session for the HttpOnly cookie.
+    let session_cookie = {
+        let token = issue_local_owner_token(&owner.secret, sigo_daemon::loopback::now_unix_ms());
+        let body = format!(r#"{{"token":"{token}"}}"#);
+        let mut s = TcpStream::connect(&host_port).await.unwrap();
+        let req = format!(
+            "POST /api/local/session HTTP/1.1\r\n\
+             Host: {host_port}\r\n\
+             Origin: {}\r\n\
+             Content-Type: application/json\r\n\
+             Content-Length: {}\r\n\
+             Connection: close\r\n\r\n\
+             {body}",
+            owner.origin,
+            body.len()
+        );
+        s.write_all(req.as_bytes()).await.unwrap();
+        let mut raw = Vec::new();
+        s.read_to_end(&mut raw).await.unwrap();
+        let text = String::from_utf8_lossy(&raw);
+        assert!(
+            text.starts_with("HTTP/1.1 200"),
+            "expected 200 from /api/local/session, got: {text}"
+        );
+        text.lines()
+            .find_map(|line| {
+                let (k, v) = line.split_once(':')?;
+                k.eq_ignore_ascii_case("set-cookie")
+                    .then(|| v.trim().split(';').next().unwrap_or("").to_owned())
+            })
+            .expect("Set-Cookie header from /api/local/session")
+    };
+
+    // 2. Evil Origin returns 403 even with a valid Local owner cookie.
+    {
+        let mut s = TcpStream::connect(&host_port).await.unwrap();
+        let req = format!(
+            "GET {LOCAL_CHANNEL_PATH} HTTP/1.1\r\n\
+             Host: {host_port}\r\n\
+             Origin: https://evil.example\r\n\
+             Cookie: {session_cookie}\r\n\
+             Upgrade: websocket\r\n\
+             Connection: Upgrade\r\n\
+             Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\
+             Sec-WebSocket-Version: 13\r\n\
+             Sec-WebSocket-Protocol: {LOCAL_CHANNEL_PROTOCOL}\r\n\r\n"
         );
         s.write_all(req.as_bytes()).await.unwrap();
         let mut resp = [0u8; 512];
@@ -253,15 +288,16 @@ async fn local_channel_websocket_serves_ping_and_hello_and_rejects_bad_auth_or_o
     // 3. Valid Local owner WebSocket upgrade succeeds and serves `/api/channel/ping`, `Hello`, and `Status`.
     let mut s = TcpStream::connect(&host_port).await.unwrap();
     let req = format!(
-        "GET {LOCAL_CHANNEL_PATH}?token={} HTTP/1.1\r\n\
+        "GET {LOCAL_CHANNEL_PATH} HTTP/1.1\r\n\
          Host: {host_port}\r\n\
          Origin: {}\r\n\
+         Cookie: {session_cookie}\r\n\
          Upgrade: websocket\r\n\
          Connection: Upgrade\r\n\
          Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\
          Sec-WebSocket-Version: 13\r\n\
          Sec-WebSocket-Protocol: {LOCAL_CHANNEL_PROTOCOL}\r\n\r\n",
-        owner.secret, owner.origin
+        owner.origin
     );
     s.write_all(req.as_bytes()).await.unwrap();
     let mut resp = [0u8; 512];

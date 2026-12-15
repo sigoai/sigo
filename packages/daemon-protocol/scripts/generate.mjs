@@ -45,7 +45,37 @@ function isJsNumberScalarField(field) {
 
 function messageOverrides(message, affectedMessages) {
   const overrides = [];
+  for (const oneof of message.oneofs) {
+    const needsOverride = oneof.fields.some(
+      (field) =>
+        isJsNumberScalarField(field) ||
+        (field.fieldKind === "message" &&
+          field.message &&
+          affectedMessages.has(field.message.typeName)),
+    );
+    if (!needsOverride) continue;
+    const branches = oneof.fields.map((field) => {
+      let valueType = "unknown";
+      if (field.fieldKind === "message" && field.message) {
+        valueType = field.message.name;
+      } else if (isJsNumberScalarField(field)) {
+        valueType = "number";
+      } else if (field.fieldKind === "enum" && field.enum) {
+        valueType = field.enum.name;
+      } else if (field.fieldKind === "scalar") {
+        valueType = "string | number | boolean | Uint8Array";
+      }
+      return `{ readonly case: ${JSON.stringify(field.localName)}; readonly value: ${valueType} }`;
+    });
+    branches.push("{ readonly case: undefined; readonly value?: undefined }");
+    overrides.push({
+      name: oneof.localName,
+      typeExpr: branches.join(" | "),
+      optional: false,
+    });
+  }
   for (const field of message.fields) {
+    if (field.oneof) continue;
     if (isJsNumberScalarField(field)) {
       const typeExpr = field.fieldKind === "list" ? "number[]" : "number";
       overrides.push({ name: field.localName, typeExpr, optional: false });

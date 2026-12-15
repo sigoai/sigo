@@ -1,117 +1,1611 @@
-//! Minimal loopback HTTP/1.1 listener for Local workbench assets and diagnostic fallback (ADR-0072).
+//! Loopback HTTP/1.1 & WebSocket mux gateway for Local workbench assets, Local owner auth,
+//! and Protobuf RPC/streams over `/api/channel/local` (ADR-0014, ADR-0068, ADR-0072).
 
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::net::SocketAddr;
-use std::path::{Component, Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 #[cfg(unix)]
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64_URL;
+use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use sigo_channel::carrier::{
+    BoxFuture, CarrierCloser, CarrierParts, CarrierReceiver, CarrierSender,
+};
+use sigo_channel::error::MuxError;
+use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
+use sigo_protocol::{SUPPORTED_PROTOCOL_VERSIONS, negotiate_hello};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::watch;
+use tokio_tungstenite::WebSocketStream;
+use tokio_tungstenite::tungstenite::Message as WsMessage;
+use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
+use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
 use uuid::Uuid;
 
-use crate::relay_responder::{LOCAL_CHANNEL_PATH, handle_local_channel_upgrade};
-use crate::rpc_server::DaemonRpcState;
+use crate::peer::PeerCredentials;
+use crate::relay_link::read_environment_snapshot;
+use crate::rpc_server::{DaemonRpcState, serve_authenticated_mux_session};
 
-/// Persisted owner-only loopback credential file (`0600`) so `sigo open` and restarted daemons
-/// agree on the Local workbench origin and secret.
-pub const LOCAL_OWNER_FILE: &str = "local-owner.json";
+/// Persisted owner-only local signing key (`0600`), reused across ordinary daemon restarts so
+/// open Local workbenches stay signed in (ADR-0068, ADR-0072).
+pub const LOCAL_OWNER_KEY_FILE: &str = "local-owner.key";
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// Ephemeral per-run local credential (`0600`) recording the active loopback origin and secret.
+pub const LOCAL_CREDENTIAL_FILE: &str = "local-credential.json";
+
+/// Lifetime of a single-use Local owner token (5 minutes).
+pub const LOCAL_TOKEN_TTL_MS: u64 = 5 * 60_000;
+
+/// Max-Age for the Local owner cookie (30 days).
+const SESSION_MAX_AGE_SECS: u64 = 30 * 24 * 60 * 60;
+
+/// Loopback WebSocket mux endpoint and subprotocol matching `@sigo/relay/contract`.
+pub const LOCAL_CHANNEL_PATH: &str = "/api/channel/local";
+pub const LOCAL_CHANNEL_PROTOCOL: &str = "sigo-local-channel-v2";
+pub const LOCAL_CHANNEL_FRAME_BYTES: usize = 65_536;
+
+const LOCAL_SESSION_PATH: &str = "/api/local/session";
+const PROTOCOL_HELLO_PATH: &str = "/api/protocol/hello";
+const HOST_DAEMON_STATUS_PATH: &str = "/api/companion";
+const TERMINALS_PATH: &str = "/api/terminals";
+
+const MAX_HTTP_HEADER_BYTES: usize = 16 * 1024;
+const MAX_API_BODY_BYTES: usize = 4096;
+const HTTP_READ_TIMEOUT: Duration = Duration::from_secs(10);
+
+const DIAGNOSTIC_HTML: &str = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Sigo Local Workbench</title><script src=\"/appearance-boot.js\"></script></head><body><div id=\"root\">Sigo Host daemon is running. Local workbench assets are not installed.</div></body></html>";
+const DIAGNOSTIC_BOOT_JS: &str = "/* Sigo diagnostic appearance boot */\n";
+
+const DEFAULT_PAGE_CSP: &str = "script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+
+const API_SECURITY_HEADERS: &[(&str, &str)] = &[
+    ("X-Content-Type-Options", "nosniff"),
+    ("Referrer-Policy", "no-referrer"),
+    (
+        "Content-Security-Policy",
+        "default-src 'none'; frame-ancestors 'none'",
+    ),
+];
+
+/// Persisted / published local credential file shape (aligned with `@sigo/access/server`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalOwnerInfo {
     pub origin: String,
     pub secret: String,
 }
 
-const DIAGNOSTIC_HTML: &str = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Sigo Local Workbench</title><script src=\"/appearance-boot.js\"></script></head><body><div id=\"root\">Sigo Host daemon is running. Local workbench assets are not installed.</div></body></html>";
-const DIAGNOSTIC_BOOT_JS: &str = "/* Sigo diagnostic appearance boot */\n";
+/// Live handle to a bound loopback listener before RPC state is attached.
+pub struct BoundLoopback {
+    listener: TcpListener,
+    addr: SocketAddr,
+    auth: Arc<LocalOwnerAuth>,
+    page_origins: Arc<HashSet<String>>,
+    assets_dir: Option<PathBuf>,
+    page_headers: Arc<Vec<(String, String)>>,
+}
 
-/// Binds the loopback HTTP listener on `127.0.0.1:<port>` (0 picks an ephemeral port)
-/// and spawns the lightweight HTTP/1.1 accept loop (including `/api/channel/local` WebSocket upgrade).
-pub async fn start_loopback_listener(
+/// Live handle to a running loopback gateway; call `stop()` to remove `local-credential.json`.
+pub struct RunningLoopback {
+    auth: Arc<LocalOwnerAuth>,
+    close_tx: watch::Sender<bool>,
+}
+
+impl RunningLoopback {
+    /// Issues a fresh single-use workbench URL for this running daemon.
+    pub fn issue_workbench_url(&self, origin: &str) -> String {
+        let token = self.auth.issue_token(now_unix_ms());
+        local_workbench_url(origin, &token)
+    }
+
+    /// Closes Local owner auth, removing `local-credential.json` (while preserving `local-owner.key`).
+    pub fn stop(&self) {
+        let _ = self.close_tx.send(true);
+        self.auth.close();
+    }
+}
+
+/// Thread-safe Local owner authentication matching `@sigo/access/server`'s `LocalOwnerAuth`.
+pub struct LocalOwnerAuth {
+    state_dir: PathBuf,
+    secret: String,
+    secret_bytes: Vec<u8>,
+    cookie_name: String,
+    redeemed: Mutex<HashMap<String, u64>>,
+    closed: AtomicBool,
+    published: AtomicBool,
+}
+
+impl LocalOwnerAuth {
+    pub fn new(state_dir: PathBuf, secret: String) -> std::io::Result<Self> {
+        if !is_valid_secret(&secret) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "Local owner secret must be 43 base64url characters.",
+            ));
+        }
+        let secret_bytes = BASE64_URL.decode(&secret).map_err(|_| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "Local owner secret must be valid base64url.",
+            )
+        })?;
+        let cookie_name = local_owner_cookie_name(&state_dir);
+        Ok(Self {
+            state_dir,
+            secret,
+            secret_bytes,
+            cookie_name,
+            redeemed: Mutex::new(HashMap::new()),
+            closed: AtomicBool::new(false),
+            published: AtomicBool::new(false),
+        })
+    }
+
+    pub fn cookie_name(&self) -> &str {
+        &self.cookie_name
+    }
+
+    pub fn secret(&self) -> &str {
+        &self.secret
+    }
+
+    /// Publishes `local-credential.json` (`0600`) atomically so `sigo open` can sign tokens.
+    pub fn publish(&self, origin: &str) -> std::io::Result<LocalOwnerInfo> {
+        let info = LocalOwnerInfo {
+            origin: origin.to_owned(),
+            secret: self.secret.clone(),
+        };
+        let encoded = serde_json::to_string(&info)
+            .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))?;
+        write_private_atomic(&self.state_dir.join(LOCAL_CREDENTIAL_FILE), &encoded)?;
+        self.published.store(true, Ordering::Release);
+        Ok(info)
+    }
+
+    /// Signs a fresh single-use token (`<expiresMs>.<nonce>.<HMAC>`).
+    pub fn issue_token(&self, now_ms: u64) -> String {
+        issue_local_owner_token(&self.secret, now_ms)
+    }
+
+    /// Redeems a single-use token into a signed session cookie value, rejecting invalid, expired,
+    /// or replayed tokens.
+    pub fn redeem(&self, token: &str, now_ms: u64) -> Option<String> {
+        if self.closed.load(Ordering::Acquire) {
+            return None;
+        }
+        let mut parts = token.split('.');
+        let expires_str = parts.next()?;
+        let nonce = parts.next()?;
+        let given_mac = parts.next()?;
+        if parts.next().is_some() {
+            return None;
+        }
+        if expires_str.len() != 13
+            || !expires_str.bytes().all(|b| b.is_ascii_digit())
+            || nonce.len() != 22
+            || !is_base64url(nonce)
+            || given_mac.len() != 43
+            || !is_base64url(given_mac)
+        {
+            return None;
+        }
+
+        let payload = format!("{expires_str}.{nonce}");
+        let expected_mac = token_mac(&self.secret_bytes, &payload);
+        if !constant_time_eq(given_mac.as_bytes(), expected_mac.as_bytes()) {
+            return None;
+        }
+
+        let expires: u64 = expires_str.parse().ok()?;
+        if expires <= now_ms || expires > now_ms.saturating_add(LOCAL_TOKEN_TTL_MS) {
+            return None;
+        }
+
+        let mut redeemed = self.redeemed.lock().expect("redeemed lock poisoned");
+        redeemed.retain(|_, &mut until| until > now_ms);
+        if redeemed.contains_key(nonce) {
+            return None;
+        }
+        redeemed.insert(nonce.to_owned(), expires);
+        drop(redeemed);
+
+        let session_nonce = BASE64_URL.encode(random_bytes_16());
+        let mac = session_mac(&self.secret_bytes, &session_nonce);
+        Some(format!("{session_nonce}.{mac}"))
+    }
+
+    /// Extracts and verifies this instance's Local owner session from an HTTP `Cookie` header.
+    pub fn verify_cookie(&self, cookie_header: Option<&str>) -> Option<String> {
+        if self.closed.load(Ordering::Acquire) {
+            return None;
+        }
+        let header = cookie_header?;
+        let prefix = format!("{}=", self.cookie_name);
+        for part in header.split(';') {
+            let trimmed = part.trim();
+            if let Some(value) = trimmed.strip_prefix(&prefix)
+                && self.verify_session(value)
+            {
+                return Some(value.to_owned());
+            }
+        }
+        None
+    }
+
+    /// Verifies a raw session cookie value (`<22-char-nonce>.<43-char-mac>`).
+    pub fn verify_session(&self, session: &str) -> bool {
+        if self.closed.load(Ordering::Acquire) {
+            return false;
+        }
+        let Some((nonce, given_mac)) = session.split_once('.') else {
+            return false;
+        };
+        if nonce.len() != 22
+            || !is_base64url(nonce)
+            || given_mac.len() != 43
+            || !is_base64url(given_mac)
+        {
+            return false;
+        }
+        let expected_mac = session_mac(&self.secret_bytes, nonce);
+        constant_time_eq(given_mac.as_bytes(), expected_mac.as_bytes())
+    }
+
+    /// Builds the `Set-Cookie` header value establishing this session.
+    pub fn set_cookie_header(&self, session: &str) -> String {
+        format!(
+            "{}={session}; Path=/; HttpOnly; SameSite=Strict; Max-Age={SESSION_MAX_AGE_SECS}",
+            self.cookie_name
+        )
+    }
+
+    /// Invalidates in-memory sessions and deletes `local-credential.json` if still owned by this
+    /// instance. Leaves `local-owner.key` intact so ordinary restarts preserve browser cookies.
+    pub fn close(&self) {
+        self.closed.store(true, Ordering::Release);
+        if !self.published.swap(false, Ordering::AcqRel) {
+            return;
+        }
+        if read_local_owner_info(&self.state_dir)
+            .is_some_and(|current| current.secret == self.secret)
+        {
+            let _ = fs::remove_file(self.state_dir.join(LOCAL_CREDENTIAL_FILE));
+        }
+    }
+}
+
+/// Binds the loopback TCP listener strictly on `127.0.0.1:<port>`, loads/creates `local-owner.key`
+/// (`0600`), and publishes `local-credential.json` (`0600`).
+pub async fn bind_loopback_listener(
     state_dir: &Path,
     port: u16,
-    rpc_state_slot: Arc<OnceLock<Arc<DaemonRpcState>>>,
-    shutdown: watch::Receiver<bool>,
-) -> std::io::Result<(SocketAddr, LocalOwnerInfo)> {
+    extra_page_origins: &[String],
+) -> std::io::Result<(BoundLoopback, SocketAddr, LocalOwnerInfo, String)> {
+    let mut all_page_origins = parse_page_origins_from_env()
+        .map_err(|msg| std::io::Error::new(std::io::ErrorKind::InvalidInput, msg))?;
+    for origin in parse_page_origins(extra_page_origins)
+        .map_err(|msg| std::io::Error::new(std::io::ErrorKind::InvalidInput, msg))?
+    {
+        all_page_origins.insert(origin);
+    }
+
     let listener = TcpListener::bind(("127.0.0.1", port)).await?;
     let addr = listener.local_addr()?;
     let origin = format!("http://127.0.0.1:{}", addr.port());
-    let secret = load_or_create_secret(state_dir)?;
-    let info = LocalOwnerInfo {
-        origin,
-        secret: secret.clone(),
+    let secret = load_or_create_local_owner_secret(state_dir)?;
+    let auth = Arc::new(LocalOwnerAuth::new(state_dir.to_path_buf(), secret)?);
+    let info = auth.publish(&origin)?;
+    let initial_url = local_workbench_url(&origin, &auth.issue_token(now_unix_ms()));
+
+    let assets_dir = resolve_web_assets_dir(state_dir);
+    let page_headers = Arc::new(load_page_headers(assets_dir.as_deref()));
+
+    let bound = BoundLoopback {
+        listener,
+        addr,
+        auth,
+        page_origins: Arc::new(all_page_origins),
+        assets_dir,
+        page_headers,
     };
-    write_local_owner_info(state_dir, &info)?;
+    Ok((bound, addr, info, initial_url))
+}
 
-    let assets_dir = resolve_web_assets_dir();
-    let expected_host = format!("127.0.0.1:{}", addr.port());
+impl BoundLoopback {
+    /// Starts serving HTTP & WebSocket mux traffic on the already-bound `127.0.0.1` listener.
+    pub fn spawn(
+        self,
+        rpc_state: Arc<DaemonRpcState>,
+        shutdown: watch::Receiver<bool>,
+    ) -> RunningLoopback {
+        let (close_tx, close_rx) = watch::channel(false);
+        let auth = Arc::clone(&self.auth);
+        let ctx = Arc::new(GatewayContext {
+            port: self.addr.port(),
+            auth: self.auth,
+            page_origins: self.page_origins,
+            assets_root: self.assets_dir.and_then(|dir| fs::canonicalize(dir).ok()),
+            page_headers: self.page_headers,
+            rpc_state,
+        });
 
-    tokio::spawn(async move {
-        let mut loop_shutdown = shutdown.clone();
-        loop {
-            tokio::select! {
-                accepted = listener.accept() => {
-                    let Ok((stream, _)) = accepted else {
-                        break;
-                    };
-                    let assets = assets_dir.clone();
-                    let host = expected_host.clone();
-                    let owner_secret = secret.clone();
-                    let rpc_slot = Arc::clone(&rpc_state_slot);
-                    let conn_shutdown = shutdown.clone();
-                    tokio::spawn(async move {
-                        let _ = handle_http_connection(
-                            stream,
-                            &host,
-                            &owner_secret,
-                            assets.as_deref(),
-                            rpc_slot.get().cloned(),
-                            conn_shutdown,
-                        )
-                        .await;
-                    });
+        let listener = self.listener;
+        tokio::spawn(async move {
+            let mut shutdown = shutdown;
+            let mut close_rx_accept = close_rx.clone();
+            loop {
+                tokio::select! {
+                    accepted = listener.accept() => {
+                        let Ok((stream, _)) = accepted else {
+                            break;
+                        };
+                        let conn_ctx = Arc::clone(&ctx);
+                        let mut conn_close = close_rx.clone();
+                        tokio::spawn(async move {
+                            let _ = handle_connection(stream, conn_ctx, &mut conn_close).await;
+                        });
+                    }
+                    _ = shutdown.wait_for(|&v| v) => break,
+                    _ = close_rx_accept.wait_for(|&v| v) => break,
                 }
-                _ = loop_shutdown.wait_for(|&v| v) => break,
+            }
+        });
+
+        RunningLoopback { auth, close_tx }
+    }
+}
+
+struct GatewayContext {
+    port: u16,
+    auth: Arc<LocalOwnerAuth>,
+    page_origins: Arc<HashSet<String>>,
+    assets_root: Option<PathBuf>,
+    page_headers: Arc<Vec<(String, String)>>,
+    rpc_state: Arc<DaemonRpcState>,
+}
+
+/// Reads the published `local-credential.json` without creating files.
+pub fn read_local_owner_info(state_dir: &Path) -> Option<LocalOwnerInfo> {
+    let raw = fs::read_to_string(state_dir.join(LOCAL_CREDENTIAL_FILE)).ok()?;
+    let info: LocalOwnerInfo = serde_json::from_str(&raw).ok()?;
+    if !is_valid_secret(&info.secret) || !is_loopback_origin(&info.origin) {
+        return None;
+    }
+    Some(info)
+}
+
+/// Loads or creates the persisted owner-only local signing key (`local-owner.key`, mode `0600`).
+pub fn load_or_create_local_owner_secret(state_dir: &Path) -> std::io::Result<String> {
+    ensure_private_dir(state_dir)?;
+    let path = state_dir.join(LOCAL_OWNER_KEY_FILE);
+    if let Ok(raw) = fs::read_to_string(&path) {
+        let trimmed = raw.trim();
+        if is_valid_secret(trimmed) {
+            return Ok(trimmed.to_owned());
+        }
+    }
+    let created = random_secret_43();
+    let mut opts = OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    opts.mode(0o600);
+    match opts.open(&path) {
+        Ok(mut file) => {
+            #[cfg(unix)]
+            file.set_permissions(fs::Permissions::from_mode(0o600))?;
+            file.write_all(created.as_bytes())?;
+            file.sync_all()?;
+            Ok(created)
+        }
+        Err(_) => {
+            if let Ok(raw) = fs::read_to_string(&path) {
+                let trimmed = raw.trim();
+                if is_valid_secret(trimmed) {
+                    return Ok(trimmed.to_owned());
+                }
+            }
+            write_private_atomic(&path, &created)?;
+            Ok(created)
+        }
+    }
+}
+
+/// Computes the instance-scoped cookie name `sigo_local_<sha256(realpath(state_dir))[0..24]>`.
+pub fn local_owner_cookie_name(state_dir: &Path) -> String {
+    let canonical = fs::canonicalize(state_dir).unwrap_or_else(|_| state_dir.to_path_buf());
+    let digest = Sha256::digest(canonical.to_string_lossy().as_bytes());
+    let mut hex = String::with_capacity(24);
+    for byte in &digest[..12] {
+        use std::fmt::Write as _;
+        let _ = write!(&mut hex, "{byte:02x}");
+    }
+    format!("sigo_local_{hex}")
+}
+
+/// Signs a single-use Local owner token (`<expiresMs>.<nonce>.<HMAC>`).
+pub fn issue_local_owner_token(secret: &str, now_ms: u64) -> String {
+    let secret_bytes = BASE64_URL.decode(secret).unwrap_or_default();
+    let expires = now_ms.saturating_add(LOCAL_TOKEN_TTL_MS);
+    let nonce = BASE64_URL.encode(random_bytes_16());
+    let payload = format!("{expires}.{nonce}");
+    let mac = token_mac(&secret_bytes, &payload);
+    format!("{payload}.{mac}")
+}
+
+/// Formats a Local workbench URL carrying a single-use token.
+pub fn local_workbench_url(origin: &str, token: &str) -> String {
+    format!("{}/?token={token}", origin.trim_end_matches('/'))
+}
+
+/// Returns current UNIX epoch time in milliseconds.
+pub fn now_unix_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
+
+/// Validates a list of loopback `pageOrigins` (`http://127.0.0.1:<port>` or `http://localhost:<port>`).
+pub fn parse_page_origins(origins: &[String]) -> Result<HashSet<String>, String> {
+    let mut out = HashSet::with_capacity(origins.len());
+    for origin in origins {
+        let trimmed = origin.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if !is_loopback_origin(trimmed) {
+            return Err(format!("Page origin must be loopback: {trimmed}"));
+        }
+        out.insert(trimmed.to_owned());
+    }
+    Ok(out)
+}
+
+fn parse_page_origins_from_env() -> Result<HashSet<String>, String> {
+    let Ok(raw) = std::env::var("SIGO_PAGE_ORIGINS") else {
+        return Ok(HashSet::new());
+    };
+    let items: Vec<String> = raw
+        .split(',')
+        .map(|part| part.trim().to_owned())
+        .filter(|part| !part.is_empty())
+        .collect();
+    parse_page_origins(&items)
+}
+
+fn is_loopback_origin(origin: &str) -> bool {
+    let rest = if let Some(r) = origin.strip_prefix("http://127.0.0.1:") {
+        r
+    } else if let Some(r) = origin.strip_prefix("http://localhost:") {
+        r
+    } else {
+        return false;
+    };
+    !rest.is_empty() && rest.len() <= 5 && rest.parse::<u16>().is_ok()
+}
+
+/// Host & Origin validation matching `apps/host-daemon/src/loopback.ts` (`loopbackRefusal`).
+pub fn loopback_refusal(
+    method: &str,
+    is_upgrade: bool,
+    host: Option<&str>,
+    origin: Option<&str>,
+    port: u16,
+    page_origins: &HashSet<String>,
+) -> Option<&'static str> {
+    let expected_ip = format!("127.0.0.1:{port}");
+    let expected_lh = format!("localhost:{port}");
+    let host = host?;
+    if host != expected_ip && host != expected_lh {
+        return Some("wrong_host");
+    }
+    if !is_upgrade && (method == "GET" || method == "HEAD") {
+        return None;
+    }
+    let same_origin = format!("http://{host}");
+    match origin {
+        Some(o) if o == same_origin || page_origins.contains(o) => None,
+        _ => Some("wrong_origin"),
+    }
+}
+
+/// Searches for Local workbench static assets per ADR-0072:
+/// 1. `SIGO_WEB_ASSETS` (exclusive when set — if empty/missing `index.html`, serves diagnostic page).
+/// 2. Sibling `web/` directory next to the `sigo` executable.
+/// 3. Runtime store (`versions/<ver>/web` via `current` symlink in state dir or `$HOME/.sigo/runtime`).
+/// 4. Development checkout fallback (`apps/web/dist` relative to `target/{debug,release}/sigo`).
+pub fn resolve_web_assets_dir(state_dir: &Path) -> Option<PathBuf> {
+    if let Ok(explicit) = std::env::var("SIGO_WEB_ASSETS")
+        && !explicit.is_empty()
+    {
+        let p = PathBuf::from(explicit);
+        return p.join("index.html").is_file().then_some(p);
+    }
+
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        let next_to_exe = dir.join("web");
+        if next_to_exe.join("index.html").is_file() {
+            return Some(next_to_exe);
+        }
+    }
+
+    if let Some(runtime_web) = resolve_runtime_store_web_assets(state_dir) {
+        return Some(runtime_web);
+    }
+
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(root) = exe.parent().and_then(Path::parent).and_then(Path::parent)
+    {
+        let repo_web = root.join("apps/web/dist");
+        if repo_web.join("index.html").is_file() {
+            return Some(repo_web);
+        }
+    }
+
+    None
+}
+
+fn resolve_runtime_store_web_assets(state_dir: &Path) -> Option<PathBuf> {
+    let mut store_roots = vec![state_dir.join("runtime")];
+    if let Ok(home) = std::env::var("HOME")
+        && !home.is_empty()
+    {
+        store_roots.push(PathBuf::from(home).join(".sigo/runtime"));
+    }
+
+    for store in store_roots {
+        let current = store.join("current");
+        let direct_web = current.join("web");
+        if direct_web.join("index.html").is_file() {
+            return Some(direct_web);
+        }
+        if let Ok(resolved) = fs::canonicalize(&current) {
+            let resolved_web = resolved.join("web");
+            if resolved_web.join("index.html").is_file() {
+                return Some(resolved_web);
             }
         }
-    });
-
-    Ok((addr, info))
-}
-
-/// Reads the persisted `local-owner.json` without creating files.
-pub fn read_local_owner_info(state_dir: &Path) -> Option<LocalOwnerInfo> {
-    let raw = fs::read_to_string(state_dir.join(LOCAL_OWNER_FILE)).ok()?;
-    serde_json::from_str(&raw).ok()
-}
-
-fn load_or_create_secret(state_dir: &Path) -> std::io::Result<String> {
-    if let Some(existing) = read_local_owner_info(state_dir)
-        && !existing.secret.is_empty()
-    {
-        return Ok(existing.secret);
     }
-    // Use UUID v4 (getrandom) to avoid triggering aws-lc-rs RNG seeding on startup (ADR-0072).
-    Ok(format!(
-        "{}{}",
-        Uuid::new_v4().simple(),
-        Uuid::new_v4().simple()
-    ))
+    None
 }
 
-fn write_local_owner_info(state_dir: &Path, info: &LocalOwnerInfo) -> std::io::Result<()> {
-    let target = state_dir.join(LOCAL_OWNER_FILE);
-    let staged = state_dir.join(format!("{LOCAL_OWNER_FILE}.{}.tmp", Uuid::new_v4()));
-    let encoded = serde_json::to_string(info)
-        .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))?;
+/// Loads Cross-Origin Isolation + security headers for Local workbench pages, merging `/*`
+/// entries from `<assets>/_headers` if present (matching `apps/host-daemon/src/loopback.ts`).
+pub fn load_page_headers(assets_dir: Option<&Path>) -> Vec<(String, String)> {
+    let mut headers: Vec<(String, String)> = vec![
+        (
+            "Cross-Origin-Opener-Policy".to_owned(),
+            "same-origin".to_owned(),
+        ),
+        (
+            "Cross-Origin-Embedder-Policy".to_owned(),
+            "require-corp".to_owned(),
+        ),
+        (
+            "Cross-Origin-Resource-Policy".to_owned(),
+            "same-origin".to_owned(),
+        ),
+        ("X-Content-Type-Options".to_owned(), "nosniff".to_owned()),
+        ("Referrer-Policy".to_owned(), "no-referrer".to_owned()),
+        (
+            "Content-Security-Policy".to_owned(),
+            DEFAULT_PAGE_CSP.to_owned(),
+        ),
+    ];
 
+    let Some(dir) = assets_dir else {
+        return headers;
+    };
+    let Ok(text) = fs::read_to_string(dir.join("_headers")) else {
+        return headers;
+    };
+
+    let mut in_all = false;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        if !line.starts_with(|c: char| c.is_whitespace()) {
+            in_all = trimmed == "/*";
+            continue;
+        }
+        if !in_all {
+            continue;
+        }
+        if let Some((name, value)) = line.split_once(':') {
+            let name = name.trim();
+            let value = value.trim();
+            if !name.is_empty() {
+                if let Some(existing) = headers
+                    .iter_mut()
+                    .find(|(k, _)| k.eq_ignore_ascii_case(name))
+                {
+                    existing.1 = value.to_owned();
+                } else {
+                    headers.push((name.to_owned(), value.to_owned()));
+                }
+            }
+        }
+    }
+    headers
+}
+
+/// Injects `<meta name="sigo-local-environment">` (and optional `<meta name="sigo-local-service">`)
+/// into the Local workbench SPA shell (matching `apps/host-daemon/src/web-assets.ts`).
+pub fn mark_local_environment(
+    html: &str,
+    environment_id: &str,
+    service_origin: Option<&str>,
+) -> String {
+    let mut meta = format!(r#"<meta name="sigo-local-environment" content="{environment_id}">"#);
+    if let Some(origin) = service_origin
+        && is_safe_service_origin(origin)
+    {
+        meta.push_str(&format!(
+            r#"<meta name="sigo-local-service" content="{origin}">"#
+        ));
+    }
+    if let Some(pos) = html.find("</head>") {
+        let mut out = String::with_capacity(html.len() + meta.len());
+        out.push_str(&html[..pos]);
+        out.push_str(&meta);
+        out.push_str(&html[pos..]);
+        out
+    } else {
+        format!("{meta}{html}")
+    }
+}
+
+fn is_safe_service_origin(origin: &str) -> bool {
+    let Ok(parsed) = url::Url::parse(origin) else {
+        return false;
+    };
+    let scheme_ok = parsed.scheme() == "https"
+        || (parsed.scheme() == "http" && parsed.host_str() == Some("127.0.0.1"));
+    scheme_ok
+        && parsed.path() == "/"
+        && parsed.query().is_none()
+        && parsed.fragment().is_none()
+        && parsed.username().is_empty()
+        && parsed.password().is_none()
+        && !origin.contains(['"', '<', '>'])
+}
+
+/// Splits and validates a URL pathname into safe relative asset path segments.
+/// Rejects interior empty segments (`//`), invalid percent-encoding, `.`/`..`, and separators.
+pub fn read_asset_segments(pathname: &str) -> Option<Vec<String>> {
+    let raws: Vec<&str> = pathname.split('/').collect();
+    let last_idx = raws.len().saturating_sub(1);
+    let mut segments = Vec::new();
+    for (idx, raw) in raws.into_iter().enumerate() {
+        if raw.is_empty() {
+            if idx == 0 || idx == last_idx {
+                continue;
+            }
+            return None;
+        }
+        let decoded = percent_decode(raw)?;
+        if decoded == "."
+            || decoded == ".."
+            || decoded.contains('/')
+            || decoded.contains('\\')
+            || decoded.contains('\0')
+        {
+            return None;
+        }
+        segments.push(decoded);
+    }
+    Some(segments)
+}
+
+fn percent_decode(input: &str) -> Option<String> {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            if i + 2 >= bytes.len() {
+                return None;
+            }
+            let hi = hex_nibble(bytes[i + 1])?;
+            let lo = hex_nibble(bytes[i + 2])?;
+            out.push((hi << 4) | lo);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+fn hex_nibble(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn has_file_extension(segment: &str) -> bool {
+    // Matches Node's `path.extname`: a dot after the first character and not trailing.
+    match segment.rfind('.') {
+        Some(pos) => pos > 0 && pos + 1 < segment.len(),
+        None => false,
+    }
+}
+
+fn content_type_for_path(path: &Path) -> &'static str {
+    match path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("css") => "text/css; charset=utf-8",
+        Some("gif") => "image/gif",
+        Some("html") => "text/html; charset=utf-8",
+        Some("ico") => "image/x-icon",
+        Some("jpeg" | "jpg") => "image/jpeg",
+        Some("js" | "mjs") => "text/javascript; charset=utf-8",
+        Some("json" | "map") => "application/json; charset=utf-8",
+        Some("png") => "image/png",
+        Some("svg") => "image/svg+xml",
+        Some("txt") => "text/plain; charset=utf-8",
+        Some("wasm") => "application/wasm",
+        Some("webmanifest") => "application/manifest+json",
+        Some("webp") => "image/webp",
+        Some("woff") => "font/woff",
+        Some("woff2") => "font/woff2",
+        _ => "application/octet-stream",
+    }
+}
+
+// ---- HTTP/1.1 connection handling & WebSocket mux upgrade ----
+
+struct ParsedHttpRequest {
+    method: String,
+    target: String,
+    headers: Vec<(String, String)>,
+    leftover: Vec<u8>,
+}
+
+impl ParsedHttpRequest {
+    fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
+    }
+
+    fn header_values(&self, name: &str) -> Vec<&str> {
+        self.headers
+            .iter()
+            .filter(|(k, _)| k.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
+            .collect()
+    }
+
+    fn is_websocket_upgrade(&self) -> bool {
+        self.header("upgrade")
+            .is_some_and(|v| v.eq_ignore_ascii_case("websocket"))
+    }
+
+    fn content_length(&self) -> Result<Option<usize>, ()> {
+        let Some(raw) = self.header("content-length") else {
+            return Ok(None);
+        };
+        raw.trim().parse::<usize>().map(Some).map_err(|_| ())
+    }
+}
+
+async fn read_http_head(stream: &mut TcpStream) -> std::io::Result<Option<ParsedHttpRequest>> {
+    let mut buf = Vec::with_capacity(2048);
+    let mut tmp = [0u8; 2048];
+    let header_end = loop {
+        if let Some(pos) = find_header_end(&buf) {
+            break pos;
+        }
+        if buf.len() >= MAX_HTTP_HEADER_BYTES {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "HTTP headers exceed limit",
+            ));
+        }
+        let read_res = tokio::time::timeout(HTTP_READ_TIMEOUT, stream.read(&mut tmp)).await;
+        let n = match read_res {
+            Ok(Ok(n)) => n,
+            Ok(Err(err)) => return Err(err),
+            Err(_) => {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    "HTTP header timeout",
+                ));
+            }
+        };
+        if n == 0 {
+            if buf.is_empty() {
+                return Ok(None);
+            }
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::UnexpectedEof,
+                "Truncated HTTP request",
+            ));
+        }
+        buf.extend_from_slice(&tmp[..n]);
+    };
+
+    let head_bytes = &buf[..header_end];
+    let leftover = buf[header_end + 4..].to_vec();
+    let head_str = std::str::from_utf8(head_bytes)
+        .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidData, "Non-UTF8 headers"))?;
+    let mut lines = head_str.split("\r\n");
+    let request_line = lines.next().unwrap_or("");
+    let mut parts = request_line.split_whitespace();
+    let Some(method) = parts.next() else {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "Missing HTTP method",
+        ));
+    };
+    let Some(target) = parts.next() else {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "Missing HTTP target",
+        ));
+    };
+    let mut headers = Vec::new();
+    for line in lines {
+        if let Some((name, value)) = line.split_once(':') {
+            headers.push((name.trim().to_owned(), value.trim().to_owned()));
+        }
+    }
+    Ok(Some(ParsedHttpRequest {
+        method: method.to_owned(),
+        target: target.to_owned(),
+        headers,
+        leftover,
+    }))
+}
+
+fn find_header_end(buf: &[u8]) -> Option<usize> {
+    buf.windows(4).position(|w| w == b"\r\n\r\n")
+}
+
+async fn read_body_limited(
+    stream: &mut TcpStream,
+    req: &ParsedHttpRequest,
+    max_bytes: usize,
+) -> Result<Vec<u8>, BodyReadError> {
+    let expected = match req.content_length() {
+        Ok(Some(len)) => len,
+        Ok(None) => return Ok(req.leftover.clone()),
+        Err(()) => return Err(BodyReadError::Invalid),
+    };
+    if expected > max_bytes {
+        // Drain a bounded prefix of the oversized body so HTTP/1.1 clients (like Node's undici)
+        // receive the 413 response cleanly without a TCP RST on unread kernel buffer bytes.
+        let mut remaining = expected.saturating_sub(req.leftover.len()).min(64 * 1024);
+        let mut discard = [0u8; 4096];
+        while remaining > 0 {
+            let to_read = remaining.min(discard.len());
+            match tokio::time::timeout(
+                Duration::from_millis(200),
+                stream.read(&mut discard[..to_read]),
+            )
+            .await
+            {
+                Ok(Ok(0)) | Err(_) => break,
+                Ok(Ok(n)) => remaining = remaining.saturating_sub(n),
+                Ok(Err(_)) => break,
+            }
+        }
+        return Err(BodyReadError::TooLarge);
+    }
+    let mut body = Vec::with_capacity(expected);
+    let take = expected.min(req.leftover.len());
+    body.extend_from_slice(&req.leftover[..take]);
+    while body.len() < expected {
+        let remaining = expected - body.len();
+        let mut chunk = vec![0u8; remaining.min(4096)];
+        let n = tokio::time::timeout(HTTP_READ_TIMEOUT, stream.read(&mut chunk))
+            .await
+            .map_err(|_| BodyReadError::Io)?
+            .map_err(|_| BodyReadError::Io)?;
+        if n == 0 {
+            return Err(BodyReadError::Invalid);
+        }
+        body.extend_from_slice(&chunk[..n]);
+    }
+    Ok(body)
+}
+
+enum BodyReadError {
+    TooLarge,
+    Invalid,
+    Io,
+}
+
+async fn handle_connection(
+    mut stream: TcpStream,
+    ctx: Arc<GatewayContext>,
+    close_rx: &mut watch::Receiver<bool>,
+) -> std::io::Result<()> {
+    let Some(req) = read_http_head(&mut stream).await? else {
+        return Ok(());
+    };
+
+    let path_only = req.target.split('?').next().unwrap_or("/");
+    let is_upgrade = req.is_websocket_upgrade();
+
+    // 1. WebSocket upgrade on `/api/channel/local`
+    if is_upgrade && path_only == LOCAL_CHANNEL_PATH {
+        return handle_local_channel_upgrade(stream, req, ctx, close_rx).await;
+    }
+
+    // 2. Host & Origin validation on every HTTP request.
+    let refusal = loopback_refusal(
+        &req.method,
+        is_upgrade,
+        req.header("host"),
+        req.header("origin"),
+        ctx.port,
+        &ctx.page_origins,
+    );
+
+    if !path_only.starts_with("/api/") {
+        if let Some(code) = refusal {
+            return write_api_error(&mut stream, "403 Forbidden", code, None).await;
+        }
+        if req.method != "GET" && req.method != "HEAD" {
+            return write_api_error(
+                &mut stream,
+                "405 Method Not Allowed",
+                "method_not_allowed",
+                Some(("Allow", "GET, HEAD")),
+            )
+            .await;
+        }
+        return serve_page_request(&mut stream, &req.method, path_only, &ctx).await;
+    }
+
+    // 3. `/api/*` routes.
+    if let Some(code) = refusal {
+        return write_api_error(&mut stream, "403 Forbidden", code, None).await;
+    }
+
+    if path_only == LOCAL_SESSION_PATH {
+        return handle_local_session_http(&mut stream, &req, &ctx).await;
+    }
+
+    if ctx.auth.verify_cookie(req.header("cookie")).is_none() {
+        return write_api_error(&mut stream, "403 Forbidden", "local_owner_required", None).await;
+    }
+
+    if path_only == LOCAL_CHANNEL_PATH {
+        if req.method != "POST" {
+            return write_api_error(
+                &mut stream,
+                "405 Method Not Allowed",
+                "method_not_allowed",
+                Some(("Allow", "POST")),
+            )
+            .await;
+        }
+        return write_http_response(
+            &mut stream,
+            "204 No Content",
+            None,
+            API_SECURITY_HEADERS,
+            &[],
+        )
+        .await;
+    }
+
+    if req.method != "POST" {
+        return write_api_error(
+            &mut stream,
+            "405 Method Not Allowed",
+            "method_not_allowed",
+            Some(("Allow", "POST")),
+        )
+        .await;
+    }
+
+    let body = match read_body_limited(&mut stream, &req, MAX_API_BODY_BYTES).await {
+        Ok(b) => b,
+        Err(BodyReadError::TooLarge) => {
+            return write_api_error(
+                &mut stream,
+                "413 Payload Too Large",
+                "payload_too_large",
+                None,
+            )
+            .await;
+        }
+        Err(BodyReadError::Invalid) => {
+            return write_api_error(&mut stream, "400 Bad Request", "invalid_request", None).await;
+        }
+        Err(BodyReadError::Io) => return Ok(()),
+    };
+
+    match path_only {
+        PROTOCOL_HELLO_PATH => handle_protocol_hello_http(&mut stream, &body, &ctx).await,
+        HOST_DAEMON_STATUS_PATH => handle_companion_status_http(&mut stream, &ctx).await,
+        TERMINALS_PATH => handle_terminals_directory_http(&mut stream, &ctx).await,
+        _ => write_api_error(&mut stream, "404 Not Found", "not_found", None).await,
+    }
+}
+
+async fn handle_local_session_http(
+    stream: &mut TcpStream,
+    req: &ParsedHttpRequest,
+    ctx: &GatewayContext,
+) -> std::io::Result<()> {
+    if req.method != "POST" {
+        return write_api_error(
+            stream,
+            "405 Method Not Allowed",
+            "method_not_allowed",
+            Some(("Allow", "POST")),
+        )
+        .await;
+    }
+    let body = match read_body_limited(stream, req, MAX_API_BODY_BYTES).await {
+        Ok(b) => b,
+        Err(BodyReadError::TooLarge) => {
+            return write_api_error(stream, "413 Payload Too Large", "payload_too_large", None)
+                .await;
+        }
+        Err(BodyReadError::Invalid) => {
+            return write_api_error(stream, "400 Bad Request", "invalid_request", None).await;
+        }
+        Err(BodyReadError::Io) => return Ok(()),
+    };
+
+    #[derive(Deserialize)]
+    struct RedeemBody {
+        token: String,
+    }
+    let parsed = match serde_json::from_slice::<RedeemBody>(&body) {
+        Ok(v) if v.token.len() <= 200 => v,
+        _ => return write_api_error(stream, "400 Bad Request", "invalid_request", None).await,
+    };
+
+    let Some(session) = ctx.auth.redeem(&parsed.token, now_unix_ms()) else {
+        return write_api_error(stream, "403 Forbidden", "invalid_token", None).await;
+    };
+
+    let cookie = ctx.auth.set_cookie_header(&session);
+    let mut headers: Vec<(&str, &str)> = API_SECURITY_HEADERS.to_vec();
+    headers.push(("Set-Cookie", &cookie));
+    write_http_response(
+        stream,
+        "200 OK",
+        Some("application/json"),
+        &headers,
+        br#"{"owner":true}"#,
+    )
+    .await
+}
+
+async fn handle_protocol_hello_http(
+    stream: &mut TcpStream,
+    body: &[u8],
+    ctx: &GatewayContext,
+) -> std::io::Result<()> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct ClientHello {
+        protocol_version: Vec<u32>,
+        app_version: String,
+        features: Vec<String>,
+    }
+    let parsed = match serde_json::from_slice::<ClientHello>(body) {
+        Ok(v) if !v.protocol_version.is_empty() && v.protocol_version.len() <= 16 => v,
+        _ => return write_api_error(stream, "400 Bad Request", "invalid_request", None).await,
+    };
+    if !is_valid_app_version(&parsed.app_version)
+        || parsed.features.len() > 32
+        || parsed.features.iter().any(|f| !is_valid_feature_name(f))
+    {
+        return write_api_error(stream, "400 Bad Request", "invalid_request", None).await;
+    }
+
+    let daemon_features = &ctx.rpc_state.features;
+    let result = match negotiate_hello(
+        &parsed.protocol_version,
+        &parsed.features,
+        SUPPORTED_PROTOCOL_VERSIONS,
+        daemon_features,
+    ) {
+        Ok((protocol_version, features)) => serde_json::json!({
+            "kind": "compatible",
+            "protocolVersion": protocol_version,
+            "features": features,
+        }),
+        Err(action) => serde_json::json!({
+            "kind": "incompatible",
+            "action": action,
+        }),
+    };
+    let reply = serde_json::json!({
+        "daemon": {
+            "protocolVersion": SUPPORTED_PROTOCOL_VERSIONS,
+            "appVersion": ctx.rpc_state.app_version,
+            "features": daemon_features,
+        },
+        "result": result,
+    });
+    let encoded = serde_json::to_vec(&reply).unwrap_or_default();
+    write_http_response(
+        stream,
+        "200 OK",
+        Some("application/json"),
+        API_SECURITY_HEADERS,
+        &encoded,
+    )
+    .await
+}
+
+async fn handle_companion_status_http(
+    stream: &mut TcpStream,
+    ctx: &GatewayContext,
+) -> std::io::Result<()> {
+    let payload = serde_json::json!({
+        "host": ctx.rpc_state.host,
+        "pid": ctx.rpc_state.pid,
+        "version": ctx.rpc_state.app_version,
+        "startedAt": ctx.rpc_state.started_at_ms,
+    });
+    let encoded = serde_json::to_vec(&payload).unwrap_or_default();
+    write_http_response(
+        stream,
+        "200 OK",
+        Some("application/json"),
+        API_SECURITY_HEADERS,
+        &encoded,
+    )
+    .await
+}
+
+async fn handle_terminals_directory_http(
+    stream: &mut TcpStream,
+    ctx: &GatewayContext,
+) -> std::io::Result<()> {
+    let catalog = ctx.rpc_state.streams.list_catalog().await;
+    if catalog.targets.is_empty() {
+        return write_api_error(stream, "503 Service Unavailable", "core_unavailable", None).await;
+    }
+    let cores: Vec<serde_json::Value> = catalog
+        .targets
+        .into_iter()
+        .map(|target| {
+            let terminals: Vec<serde_json::Value> = target
+                .terminals
+                .into_iter()
+                .map(|t| {
+                    serde_json::json!({
+                        "address": t.address,
+                        "name": if t.name.is_empty() { serde_json::Value::Null } else { serde_json::Value::String(t.name) },
+                        "title": t.title,
+                        "state": if t.state == "finished" || t.state == "exited" { "finished" } else { "live" },
+                    })
+                })
+                .collect();
+            serde_json::json!({
+                "coreId": target.id,
+                "name": target.name,
+                "terminals": terminals,
+            })
+        })
+        .collect();
+    let payload = serde_json::json!({
+        "environmentId": catalog.environment_id,
+        "name": catalog.name,
+        "cores": cores,
+    });
+    let encoded = serde_json::to_vec(&payload).unwrap_or_default();
+    write_http_response(
+        stream,
+        "200 OK",
+        Some("application/json"),
+        API_SECURITY_HEADERS,
+        &encoded,
+    )
+    .await
+}
+
+async fn serve_page_request(
+    stream: &mut TcpStream,
+    method: &str,
+    pathname: &str,
+    ctx: &GatewayContext,
+) -> std::io::Result<()> {
+    let header_pairs: Vec<(&str, &str)> = ctx
+        .page_headers
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+
+    let Some(segments) = read_asset_segments(pathname) else {
+        return write_http_response(stream, "404 Not Found", None, &header_pairs, &[]).await;
+    };
+
+    let Some(ref root) = ctx.assets_root else {
+        // Diagnostic fallback when web assets are not installed (ADR-0072).
+        if segments.len() == 1 && segments[0] == "appearance-boot.js" {
+            let body = if method == "HEAD" {
+                &[][..]
+            } else {
+                DIAGNOSTIC_BOOT_JS.as_bytes()
+            };
+            return write_http_response(
+                stream,
+                "200 OK",
+                Some("text/javascript; charset=utf-8"),
+                &header_pairs,
+                body,
+            )
+            .await;
+        }
+        if segments
+            .last()
+            .is_some_and(|seg| seg != "index.html" && has_file_extension(seg))
+        {
+            return write_http_response(stream, "404 Not Found", None, &header_pairs, &[]).await;
+        }
+        let body = if method == "HEAD" {
+            &[][..]
+        } else {
+            DIAGNOSTIC_HTML.as_bytes()
+        };
+        return write_http_response(
+            stream,
+            "200 OK",
+            Some("text/html; charset=utf-8"),
+            &header_pairs,
+            body,
+        )
+        .await;
+    };
+
+    let shell_path = root.join("index.html");
+    let located = if !segments.is_empty() {
+        locate_asset_file(root, &segments)
+    } else {
+        None
+    };
+
+    let (target_file, is_shell) = match located {
+        Some(file) => {
+            let shell = file == shell_path;
+            (file, shell)
+        }
+        None => {
+            if segments.last().is_some_and(|seg| has_file_extension(seg)) {
+                return write_http_response(stream, "404 Not Found", None, &header_pairs, &[])
+                    .await;
+            }
+            (shell_path, true)
+        }
+    };
+
+    let Ok(raw_bytes) = fs::read(&target_file) else {
+        return write_http_response(
+            stream,
+            "500 Internal Server Error",
+            None,
+            &header_pairs,
+            &[],
+        )
+        .await;
+    };
+
+    let content_type = content_type_for_path(&target_file);
+    let body = if is_shell {
+        let html = String::from_utf8_lossy(&raw_bytes);
+        let env_id = ctx.rpc_state.environment_id();
+        let service_origin = read_environment_snapshot(&ctx.rpc_state.state_dir)
+            .ok()
+            .flatten()
+            .filter(|s| s.unlinked_at.is_none() && !s.service_origin.is_empty())
+            .map(|s| s.service_origin);
+        mark_local_environment(&html, &env_id, service_origin.as_deref()).into_bytes()
+    } else {
+        raw_bytes
+    };
+
+    let reply_body = if method == "HEAD" { &[][..] } else { &body };
+    write_http_response(
+        stream,
+        "200 OK",
+        Some(content_type),
+        &header_pairs,
+        reply_body,
+    )
+    .await
+}
+
+fn locate_asset_file(canonical_root: &Path, segments: &[String]) -> Option<PathBuf> {
+    let mut joined = canonical_root.to_path_buf();
+    for seg in segments {
+        joined.push(seg);
+    }
+    let resolved = fs::canonicalize(&joined).ok()?;
+    if !resolved.starts_with(canonical_root) {
+        return None;
+    }
+    resolved.is_file().then_some(resolved)
+}
+
+async fn handle_local_channel_upgrade(
+    mut stream: TcpStream,
+    req: ParsedHttpRequest,
+    ctx: Arc<GatewayContext>,
+    close_rx: &mut watch::Receiver<bool>,
+) -> std::io::Result<()> {
+    // 1. Validate WebSocket upgrade headers.
+    if req.method != "GET" {
+        return write_api_error(&mut stream, "400 Bad Request", "invalid_upgrade", None).await;
+    }
+    let has_upgrade_conn = req.header_values("connection").iter().any(|v| {
+        v.split(',')
+            .any(|tok| tok.trim().eq_ignore_ascii_case("upgrade"))
+    });
+    let version_ok = req.header("sec-websocket-version") == Some("13");
+    let Some(ws_key) = req.header("sec-websocket-key").filter(|k| !k.is_empty()) else {
+        return write_api_error(&mut stream, "400 Bad Request", "invalid_upgrade", None).await;
+    };
+    if !has_upgrade_conn || !version_ok {
+        return write_api_error(&mut stream, "400 Bad Request", "invalid_upgrade", None).await;
+    }
+
+    // 2. Host & Origin validation (Upgrade is treated as non-GET to block cross-site WS hijacking).
+    if let Some(refusal) = loopback_refusal(
+        "UPGRADE",
+        true,
+        req.header("host"),
+        req.header("origin"),
+        ctx.port,
+        &ctx.page_origins,
+    ) {
+        return write_api_error(&mut stream, "403 Forbidden", refusal, None).await;
+    }
+
+    // 3. Require valid Local owner cookie.
+    if ctx.auth.verify_cookie(req.header("cookie")).is_none() {
+        return write_api_error(&mut stream, "403 Forbidden", "local_owner_required", None).await;
+    }
+
+    // 4. Require `sigo-local-channel-v2` subprotocol.
+    let offered_local_proto = req.header_values("sec-websocket-protocol").iter().any(|v| {
+        v.split(',')
+            .any(|proto| proto.trim() == LOCAL_CHANNEL_PROTOCOL)
+    });
+    if !offered_local_proto {
+        return write_api_error(
+            &mut stream,
+            "426 Upgrade Required",
+            "stream_protocol_mismatch",
+            None,
+        )
+        .await;
+    }
+
+    // 5. Complete RFC 6455 handshake.
+    let accept = derive_accept_key(ws_key.as_bytes());
+    let handshake = format!(
+        "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\nSec-WebSocket-Protocol: {LOCAL_CHANNEL_PROTOCOL}\r\n\r\n"
+    );
+    stream.write_all(handshake.as_bytes()).await?;
+    stream.flush().await?;
+
+    let mut ws_config = WebSocketConfig::default();
+    ws_config.max_message_size = Some(LOCAL_CHANNEL_FRAME_BYTES);
+    ws_config.max_frame_size = Some(LOCAL_CHANNEL_FRAME_BYTES);
+    let ws =
+        WebSocketStream::from_partially_read(stream, req.leftover, Role::Server, Some(ws_config))
+            .await;
+
+    let Ok(carrier) = websocket_carrier(ws, LOCAL_CHANNEL_FRAME_BYTES) else {
+        return Ok(());
+    };
+    let session =
+        MuxSession::open_local(carrier, SessionRole::Responder, SessionOptions::default());
+
+    let peer = PeerCredentials {
+        uid: current_uid(),
+        pid: std::process::id(),
+        start_time_us: 0,
+        is_local_owner: true,
+    };
+    serve_authenticated_mux_session(session, Arc::clone(&ctx.rpc_state), peer, close_rx).await;
+    Ok(())
+}
+
+// ---- WebSocket -> sigo-channel CarrierParts adapter ----
+
+type WsSink = futures_util::stream::SplitSink<WebSocketStream<TcpStream>, WsMessage>;
+type WsRecv = futures_util::stream::SplitStream<WebSocketStream<TcpStream>>;
+
+struct WsCarrierSender {
+    max_frame_size: usize,
+    sink: WsSink,
+    closer: CarrierCloser,
+}
+
+impl CarrierSender for WsCarrierSender {
+    fn max_frame_size(&self) -> usize {
+        self.max_frame_size
+    }
+
+    fn send<'a>(&'a mut self, frame: Vec<u8>) -> BoxFuture<'a, Result<(), MuxError>> {
+        Box::pin(async move {
+            if let Some(reason) = self.closer.closed_reason() {
+                return Err(MuxError::SessionClosed(reason));
+            }
+            if frame.is_empty() || frame.len() > self.max_frame_size {
+                return Err(MuxError::InvalidCarrierFrame);
+            }
+            let send_fut = self.sink.send(WsMessage::Binary(frame.into()));
+            tokio::select! {
+                res = send_fut => res.map_err(|err| {
+                    let msg = format!("websocket write failed: {err}");
+                    self.closer.close(msg.clone());
+                    MuxError::SessionClosed(msg)
+                }),
+                reason = self.closer.closed() => Err(MuxError::SessionClosed(reason)),
+            }
+        })
+    }
+}
+
+struct WsCarrierReceiver {
+    max_frame_size: usize,
+    stream: WsRecv,
+    closer: CarrierCloser,
+}
+
+impl CarrierReceiver for WsCarrierReceiver {
+    fn recv<'a>(&'a mut self) -> BoxFuture<'a, Result<Vec<u8>, MuxError>> {
+        Box::pin(async move {
+            loop {
+                if let Some(reason) = self.closer.closed_reason() {
+                    return Err(MuxError::SessionClosed(reason));
+                }
+                let next = tokio::select! {
+                    item = self.stream.next() => item,
+                    reason = self.closer.closed() => return Err(MuxError::SessionClosed(reason)),
+                };
+                match next {
+                    Some(Ok(WsMessage::Binary(bytes))) => {
+                        if bytes.is_empty() || bytes.len() > self.max_frame_size {
+                            self.closer
+                                .close("Invalid loopback WebSocket frame length.");
+                            return Err(MuxError::InvalidCarrierFrame);
+                        }
+                        return Ok(bytes.to_vec());
+                    }
+                    Some(Ok(WsMessage::Ping(_) | WsMessage::Pong(_))) => continue,
+                    Some(Ok(WsMessage::Close(_))) | None => {
+                        self.closer.close("Loopback WebSocket closed.");
+                        return Err(MuxError::SessionClosed("Loopback WebSocket closed.".into()));
+                    }
+                    Some(Ok(_)) => {
+                        self.closer.close("Unexpected non-binary WebSocket frame.");
+                        return Err(MuxError::InvalidCarrierFrame);
+                    }
+                    Some(Err(err)) => {
+                        let msg = format!("websocket read failed: {err}");
+                        self.closer.close(msg.clone());
+                        return Err(MuxError::SessionClosed(msg));
+                    }
+                }
+            }
+        })
+    }
+}
+
+fn websocket_carrier(
+    ws: WebSocketStream<TcpStream>,
+    max_frame_size: usize,
+) -> Result<CarrierParts, MuxError> {
+    let (sink, stream) = ws.split();
+    let closer = CarrierCloser::new();
+    CarrierParts::new(
+        max_frame_size,
+        Box::new(WsCarrierSender {
+            max_frame_size,
+            sink,
+            closer: closer.clone(),
+        }),
+        Box::new(WsCarrierReceiver {
+            max_frame_size,
+            stream,
+            closer: closer.clone(),
+        }),
+        closer,
+    )
+}
+
+// ---- Low-level HTTP response writers & crypto helpers ----
+
+async fn write_api_error(
+    stream: &mut TcpStream,
+    status: &str,
+    code: &str,
+    extra: Option<(&str, &str)>,
+) -> std::io::Result<()> {
+    let body = format!(r#"{{"error":"{code}"}}"#);
+    let mut headers: Vec<(&str, &str)> = API_SECURITY_HEADERS.to_vec();
+    if let Some(pair) = extra {
+        headers.push(pair);
+    }
+    write_http_response(
+        stream,
+        status,
+        Some("application/json"),
+        &headers,
+        body.as_bytes(),
+    )
+    .await
+}
+
+async fn write_http_response(
+    stream: &mut TcpStream,
+    status: &str,
+    content_type: Option<&str>,
+    headers: &[(&str, &str)],
+    body: &[u8],
+) -> std::io::Result<()> {
+    let mut head = format!("HTTP/1.1 {status}\r\n");
+    if let Some(ct) = content_type {
+        head.push_str(&format!("Content-Type: {ct}\r\n"));
+    }
+    for (name, value) in headers {
+        head.push_str(&format!("{name}: {value}\r\n"));
+    }
+    head.push_str(&format!(
+        "Content-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+        body.len()
+    ));
+    stream.write_all(head.as_bytes()).await?;
+    if !body.is_empty() {
+        stream.write_all(body).await?;
+    }
+    stream.flush().await?;
+    let _ = stream.shutdown().await;
+    Ok(())
+}
+
+fn ensure_private_dir(dir: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(dir)?;
+    #[cfg(unix)]
+    fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
+    Ok(())
+}
+
+fn write_private_atomic(target: &Path, content: &str) -> std::io::Result<()> {
+    if let Some(parent) = target.parent() {
+        ensure_private_dir(parent)?;
+    }
+    let staged = target.with_extension(format!("tmp.{}", Uuid::new_v4().simple()));
     let mut opts = OpenOptions::new();
     opts.write(true).create_new(true);
     #[cfg(unix)]
@@ -121,10 +1615,10 @@ fn write_local_owner_info(state_dir: &Path, info: &LocalOwnerInfo) -> std::io::R
         let mut file = opts.open(&staged)?;
         #[cfg(unix)]
         file.set_permissions(fs::Permissions::from_mode(0o600))?;
-        file.write_all(encoded.as_bytes())?;
+        file.write_all(content.as_bytes())?;
         file.sync_all()?;
         drop(file);
-        fs::rename(&staged, &target)?;
+        fs::rename(&staged, target)?;
         Ok(())
     })();
     if res.is_err() {
@@ -133,189 +1627,335 @@ fn write_local_owner_info(state_dir: &Path, info: &LocalOwnerInfo) -> std::io::R
     res
 }
 
-/// Searches for Local workbench static assets per ADR-0072:
-/// `SIGO_WEB_ASSETS`, next to the executable, runtime store, or workspace build directory.
-fn resolve_web_assets_dir() -> Option<PathBuf> {
-    if let Ok(explicit) = std::env::var("SIGO_WEB_ASSETS")
-        && !explicit.is_empty()
-    {
-        let p = PathBuf::from(explicit);
-        if p.join("index.html").is_file() {
-            return Some(p);
-        }
-    }
-    if let Ok(exe) = std::env::current_exe()
-        && let Some(dir) = exe.parent()
-    {
-        let next_to_exe = dir.join("web");
-        if next_to_exe.join("index.html").is_file() {
-            return Some(next_to_exe);
-        }
-        // Development checkout layout (`target/{debug,release}/sigo` -> `apps/web/dist`).
-        if let Some(root) = dir.parent().and_then(Path::parent) {
-            let repo_web = root.join("apps/web/dist");
-            if repo_web.join("index.html").is_file() {
-                return Some(repo_web);
-            }
-        }
-    }
-    None
+fn random_bytes_16() -> [u8; 16] {
+    // Use UUID v4 (getrandom) to avoid triggering aws-lc-rs RNG seeding on startup (ADR-0072).
+    Uuid::new_v4().into_bytes()
 }
 
-async fn handle_http_connection(
-    mut stream: TcpStream,
-    expected_host: &str,
-    expected_secret: &str,
-    assets_dir: Option<&Path>,
-    rpc_state: Option<Arc<DaemonRpcState>>,
-    shutdown: watch::Receiver<bool>,
-) -> std::io::Result<()> {
-    let mut buf = [0u8; 4096];
-    let n = stream.read(&mut buf).await?;
-    if n == 0 {
-        return Ok(());
-    }
-    let req = String::from_utf8_lossy(&buf[..n]);
-    let mut lines = req.lines();
-    let request_line = lines.next().unwrap_or("");
-    let mut parts = request_line.split_whitespace();
-    let method = parts.next().unwrap_or("");
-    let raw_target = parts.next().unwrap_or("/");
-
-    let mut host_ok = false;
-    let mut is_ws_upgrade = false;
-    for line in lines {
-        if line.is_empty() {
-            break;
-        }
-        if let Some((name, value)) = line.split_once(':') {
-            if name.eq_ignore_ascii_case("host") {
-                let h = value.trim();
-                if h == expected_host || h.starts_with("localhost:") {
-                    host_ok = true;
-                }
-            } else if name.eq_ignore_ascii_case("upgrade")
-                && value.trim().eq_ignore_ascii_case("websocket")
-            {
-                is_ws_upgrade = true;
-            }
-        }
-    }
-    if !host_ok {
-        return write_response(
-            &mut stream,
-            "403 Forbidden",
-            "text/plain; charset=utf-8",
-            b"Invalid Host header.",
-        )
-        .await;
-    }
-
-    let path_only = raw_target.split('?').next().unwrap_or("/");
-    if method == "GET" && is_ws_upgrade && path_only == LOCAL_CHANNEL_PATH {
-        if let Some(state) = rpc_state {
-            return handle_local_channel_upgrade(
-                stream,
-                &req,
-                expected_host,
-                expected_secret,
-                state,
-                shutdown,
-            )
-            .await;
-        }
-        return write_response(
-            &mut stream,
-            "503 Service Unavailable",
-            "text/plain; charset=utf-8",
-            b"Local channel unavailable.",
-        )
-        .await;
-    }
-
-    if method != "GET" && method != "HEAD" {
-        return write_response(
-            &mut stream,
-            "405 Method Not Allowed",
-            "text/plain; charset=utf-8",
-            b"Method not allowed.",
-        )
-        .await;
-    }
-
-    let (status, content_type, body): (&str, &str, Vec<u8>) =
-        if let Some((ct, bytes)) = read_static_asset(assets_dir, path_only) {
-            ("200 OK", ct, bytes)
-        } else if path_only == "/" || path_only == "/index.html" {
-            (
-                "200 OK",
-                "text/html; charset=utf-8",
-                DIAGNOSTIC_HTML.as_bytes().to_vec(),
-            )
-        } else if path_only == "/appearance-boot.js" {
-            (
-                "200 OK",
-                "application/javascript; charset=utf-8",
-                DIAGNOSTIC_BOOT_JS.as_bytes().to_vec(),
-            )
-        } else {
-            (
-                "404 Not Found",
-                "text/plain; charset=utf-8",
-                b"Not found.".to_vec(),
-            )
-        };
-
-    let reply_body = if method == "HEAD" { &[][..] } else { &body };
-    write_response(&mut stream, status, content_type, reply_body).await
+fn random_secret_43() -> String {
+    let mut bytes = [0u8; 32];
+    bytes[..16].copy_from_slice(&random_bytes_16());
+    bytes[16..].copy_from_slice(&random_bytes_16());
+    BASE64_URL.encode(bytes)
 }
 
-fn read_static_asset(
-    assets_dir: Option<&Path>,
-    request_path: &str,
-) -> Option<(&'static str, Vec<u8>)> {
-    let root = assets_dir?;
-    let trimmed = request_path.trim_start_matches('/');
-    let rel = if trimmed.is_empty() {
-        PathBuf::from("index.html")
+fn is_base64url(s: &str) -> bool {
+    s.bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+fn is_valid_secret(s: &str) -> bool {
+    s.len() == 43 && is_base64url(s)
+}
+
+fn is_valid_app_version(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 80
+        && s.as_bytes()[0].is_ascii_alphanumeric()
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'+' | b'-'))
+}
+
+fn is_valid_feature_name(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 64
+        && s.as_bytes()[0].is_ascii_lowercase()
+        && s.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+/// Pure-Rust RFC 2104 HMAC-SHA256 using `sha2::Sha256` (zero `aws-lc-rs` on daemon startup).
+fn hmac_sha256(key: &[u8], message: &[u8]) -> [u8; 32] {
+    const BLOCK_SIZE: usize = 64;
+    let mut key_block = [0u8; BLOCK_SIZE];
+    if key.len() > BLOCK_SIZE {
+        let hashed = Sha256::digest(key);
+        key_block[..32].copy_from_slice(&hashed);
     } else {
-        PathBuf::from(trimmed)
-    };
-    // Reject path traversal outside assets directory.
-    if rel.components().any(|c| {
-        matches!(
-            c,
-            Component::ParentDir | Component::RootDir | Component::Prefix(_)
-        )
-    }) {
-        return None;
+        key_block[..key.len()].copy_from_slice(key);
     }
-    let full = root.join(&rel);
-    let bytes = fs::read(&full).ok()?;
-    let ct = match full.extension().and_then(|e| e.to_str()) {
-        Some("html") => "text/html; charset=utf-8",
-        Some("js" | "mjs") => "application/javascript; charset=utf-8",
-        Some("css") => "text/css; charset=utf-8",
-        Some("json") => "application/json; charset=utf-8",
-        Some("svg") => "image/svg+xml",
-        Some("png") => "image/png",
-        Some("woff2") => "font/woff2",
-        _ => "application/octet-stream",
-    };
-    Some((ct, bytes))
+
+    let mut ipad = [0x36u8; BLOCK_SIZE];
+    let mut opad = [0x5cu8; BLOCK_SIZE];
+    for i in 0..BLOCK_SIZE {
+        ipad[i] ^= key_block[i];
+        opad[i] ^= key_block[i];
+    }
+
+    let mut inner = Sha256::new();
+    inner.update(ipad);
+    inner.update(message);
+    let inner_hash = inner.finalize();
+
+    let mut outer = Sha256::new();
+    outer.update(opad);
+    outer.update(inner_hash);
+    outer.finalize().into()
 }
 
-async fn write_response(
-    stream: &mut TcpStream,
-    status: &str,
-    content_type: &str,
-    body: &[u8],
-) -> std::io::Result<()> {
-    let header = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
-        body.len()
-    );
-    stream.write_all(header.as_bytes()).await?;
-    stream.write_all(body).await?;
-    stream.flush().await
+fn token_mac(secret_bytes: &[u8], payload: &str) -> String {
+    let mut msg = Vec::with_capacity(23 + payload.len());
+    msg.extend_from_slice(b"sigo-local-owner-token\0");
+    msg.extend_from_slice(payload.as_bytes());
+    BASE64_URL.encode(hmac_sha256(secret_bytes, &msg))
+}
+
+fn session_mac(secret_bytes: &[u8], nonce: &str) -> String {
+    let mut msg = Vec::with_capacity(25 + nonce.len());
+    msg.extend_from_slice(b"sigo-local-owner-session\0");
+    msg.extend_from_slice(nonce.as_bytes());
+    BASE64_URL.encode(hmac_sha256(secret_bytes, &msg))
+}
+
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+fn current_uid() -> u32 {
+    #[cfg(unix)]
+    {
+        // SAFETY: `geteuid()` is a standard, thread-safe POSIX syscall with no preconditions.
+        unsafe { libc::geteuid() }
+    }
+    #[cfg(not(unix))]
+    {
+        0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn host_and_origin_validation_blocks_dns_rebinding_and_cross_site_requests() {
+        let mut page_origins = HashSet::new();
+        page_origins.insert("http://127.0.0.1:5173".to_owned());
+
+        assert_eq!(
+            loopback_refusal(
+                "GET",
+                false,
+                Some("127.0.0.1:8080"),
+                None,
+                8080,
+                &page_origins
+            ),
+            None
+        );
+        assert_eq!(
+            loopback_refusal(
+                "GET",
+                false,
+                Some("localhost:8080"),
+                None,
+                8080,
+                &page_origins
+            ),
+            None
+        );
+        // Wrong port or foreign host rejected even on GET.
+        assert_eq!(
+            loopback_refusal(
+                "GET",
+                false,
+                Some("evil.example:8080"),
+                None,
+                8080,
+                &page_origins
+            ),
+            Some("wrong_host")
+        );
+        assert_eq!(
+            loopback_refusal(
+                "GET",
+                false,
+                Some("localhost:9999"),
+                None,
+                8080,
+                &page_origins
+            ),
+            Some("wrong_host")
+        );
+        assert_eq!(
+            loopback_refusal(
+                "GET",
+                false,
+                Some("127.0.0.1:8081"),
+                None,
+                8080,
+                &page_origins
+            ),
+            Some("wrong_host")
+        );
+
+        // Non-GET requires same-origin or allowed loopback pageOrigin.
+        assert_eq!(
+            loopback_refusal(
+                "POST",
+                false,
+                Some("127.0.0.1:8080"),
+                Some("http://127.0.0.1:8080"),
+                8080,
+                &page_origins
+            ),
+            None
+        );
+        assert_eq!(
+            loopback_refusal(
+                "POST",
+                false,
+                Some("127.0.0.1:8080"),
+                Some("http://127.0.0.1:5173"),
+                8080,
+                &page_origins
+            ),
+            None
+        );
+        assert_eq!(
+            loopback_refusal(
+                "POST",
+                false,
+                Some("127.0.0.1:8080"),
+                None,
+                8080,
+                &page_origins
+            ),
+            Some("wrong_origin")
+        );
+        assert_eq!(
+            loopback_refusal(
+                "POST",
+                false,
+                Some("127.0.0.1:8080"),
+                Some("https://evil.example"),
+                8080,
+                &page_origins
+            ),
+            Some("wrong_origin")
+        );
+        // WebSocket Upgrade is validated as non-GET even though its HTTP method is GET.
+        assert_eq!(
+            loopback_refusal(
+                "GET",
+                true,
+                Some("127.0.0.1:8080"),
+                Some("https://evil.example"),
+                8080,
+                &page_origins
+            ),
+            Some("wrong_origin")
+        );
+        assert_eq!(
+            loopback_refusal(
+                "GET",
+                true,
+                Some("127.0.0.1:8080"),
+                Some("http://127.0.0.1:8080"),
+                8080,
+                &page_origins
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn parse_page_origins_rejects_non_loopback() {
+        assert!(parse_page_origins(&["https://evil.example".to_owned()]).is_err());
+        assert!(parse_page_origins(&["http://192.168.1.2:5173".to_owned()]).is_err());
+        let ok = parse_page_origins(&[
+            "http://127.0.0.1:5173".to_owned(),
+            "http://localhost:3000".to_owned(),
+        ])
+        .unwrap();
+        assert_eq!(ok.len(), 2);
+    }
+
+    #[test]
+    fn single_use_token_redemption_and_persisted_cookie_across_restarts() {
+        let dir = PathBuf::from("/tmp").join(format!("sigo-lo-auth-{}", Uuid::new_v4()));
+        let secret = load_or_create_local_owner_secret(&dir).unwrap();
+        assert_eq!(secret.len(), 43);
+        #[cfg(unix)]
+        {
+            let mode = fs::metadata(dir.join(LOCAL_OWNER_KEY_FILE))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+
+        let auth1 = LocalOwnerAuth::new(dir.clone(), secret.clone()).unwrap();
+        auth1.publish("http://127.0.0.1:40001").unwrap();
+        let now = 1_750_000_000_000u64;
+        let token = auth1.issue_token(now);
+
+        let session = auth1.redeem(&token, now + 1000).expect("first redeem");
+        // Replay rejected.
+        assert!(auth1.redeem(&token, now + 1001).is_none());
+        // Expired token rejected.
+        let expired = auth1.issue_token(now - LOCAL_TOKEN_TTL_MS - 1000);
+        assert!(auth1.redeem(&expired, now).is_none());
+
+        let cookie_header = format!("{}={session}", auth1.cookie_name());
+        assert_eq!(
+            auth1.verify_cookie(Some(&cookie_header)),
+            Some(session.clone())
+        );
+
+        // Close first instance: credential file removed, key file persists.
+        auth1.close();
+        assert!(read_local_owner_info(&dir).is_none());
+        assert!(dir.join(LOCAL_OWNER_KEY_FILE).is_file());
+
+        // Restarted daemon loads same key -> old cookie remains valid!
+        let reloaded = load_or_create_local_owner_secret(&dir).unwrap();
+        assert_eq!(reloaded, secret);
+        let auth2 = LocalOwnerAuth::new(dir.clone(), reloaded).unwrap();
+        assert_eq!(auth2.verify_cookie(Some(&cookie_header)), Some(session));
+
+        // Rotating key invalidates old cookie.
+        fs::remove_file(dir.join(LOCAL_OWNER_KEY_FILE)).unwrap();
+        let rotated = load_or_create_local_owner_secret(&dir).unwrap();
+        assert_ne!(rotated, secret);
+        let auth3 = LocalOwnerAuth::new(dir.clone(), rotated).unwrap();
+        assert!(auth3.verify_cookie(Some(&cookie_header)).is_none());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn asset_segments_reject_traversal_and_empty_interior_segments() {
+        assert_eq!(read_asset_segments("/"), Some(vec![]));
+        assert_eq!(
+            read_asset_segments("/assets/app.js"),
+            Some(vec!["assets".to_owned(), "app.js".to_owned()])
+        );
+        assert_eq!(read_asset_segments("//api/terminals"), None);
+        assert_eq!(read_asset_segments("/a//b"), None);
+        assert_eq!(read_asset_segments("/../etc/passwd"), None);
+        assert_eq!(read_asset_segments("/%2e%2e/secret"), None);
+        assert_eq!(read_asset_segments("/a%2fb"), None);
+        assert_eq!(read_asset_segments("/a%00b"), None);
+        assert_eq!(read_asset_segments("/%ZZ"), None);
+    }
+
+    #[test]
+    fn mark_local_environment_injects_meta_tags_before_head_close() {
+        let html = "<!doctype html><html><head><title>Sigo</title></head><body></body></html>";
+        let marked = mark_local_environment(html, "env-123", Some("https://api.sigo.sh"));
+        assert!(marked.contains(r#"<meta name="sigo-local-environment" content="env-123">"#));
+        assert!(
+            marked.contains(r#"<meta name="sigo-local-service" content="https://api.sigo.sh">"#)
+        );
+        assert!(marked.contains(r#"content="https://api.sigo.sh"></head>"#));
+    }
 }

@@ -15,7 +15,9 @@ use sigo_daemon::daemon::{
     start_daemon,
 };
 use sigo_daemon::handoff::ENV_HANDOFF_PATH;
-use sigo_daemon::loopback::read_local_owner_info;
+use sigo_daemon::loopback::{
+    issue_local_owner_token, local_workbench_url, now_unix_ms, read_local_owner_info,
+};
 use sigo_daemon::service::{
     ServiceError, ServiceManagerKind, ServiceState, daemon_registration, install_service,
     query_service_status, read_service_logs, restart_service, start_service, stop_service,
@@ -485,7 +487,8 @@ pub fn run_open(print_only: bool, output: &mut OutputWriter<'_>) -> ExitCode {
         ));
     };
 
-    let url = format!("{}/?token={}", info.origin, info.secret);
+    let token = issue_local_owner_token(&info.secret, now_unix_ms());
+    let url = local_workbench_url(&info.origin, &token);
     let human = format!("Local workbench (single-use link):\n{url}");
     output.result(
         &OpenRecord {

@@ -658,9 +658,10 @@ async fn no_color_and_cjk_emoji_alignment_blackbox() {
     let selector_cols: Vec<usize> = lines
         .iter()
         .map(|line| {
-            let idx = line
-                .find("local-")
+            let colon = line
+                .find(":core-future-1/")
                 .unwrap_or_else(|| panic!("missing selector in line: {line}"));
+            let idx = line[..colon].rfind(' ').map_or(0, |sp| sp + 1);
             display_width(&line[..idx])
         })
         .collect();
