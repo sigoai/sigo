@@ -27,7 +27,7 @@ async function maybeCapture(page: Page, name: string): Promise<void> {
 }
 
 test.describe("Scratch entry, running dot, offline, and core-lost states (SIGO-608)", () => {
-  test("clicks tab-strip Scratch button to toggle with pressed state, shows running dot for foreground command while hidden, and clears dot on exit", async ({
+  test("opens and hides Scratch from the tab Create menu and shows foreground activity", async ({
     page,
   }) => {
     await withScratchWorkbench(
@@ -37,20 +37,21 @@ test.describe("Scratch entry, running dot, offline, and core-lost states (SIGO-6
         const beforeGrid = before.grid;
         const beforeWinches = before.winches ?? 0;
 
-        const toggle = page.locator(".workbench-tabs [data-scratch-toggle]");
-        await expect(toggle).toBeVisible();
-        await expect(toggle).toHaveAttribute("aria-label", "Scratch");
-        await expect(toggle).toHaveAttribute("aria-pressed", "false");
-        await expect(toggle).toHaveText("Scratch");
-        await expect(toggle).toHaveAttribute("title", /^Scratch (?:⌃`|Ctrl\+`)$/);
-        await expect(toggle.locator("[data-scratch-running-dot]")).toHaveCount(0);
-
+        const create = page.locator(".workbench-tabs").getByRole("button", { name: "Create" });
+        const openScratch = page.getByRole("menuitem", { name: "New Scratch Terminal" });
+        const hideScratch = page.getByRole("menuitem", { name: "Hide Scratch" });
+        const runningDot = openScratch.locator("[data-scratch-running-dot]");
+        await expect(create).toBeVisible();
+        await expect(page.locator("[data-scratch-toggle]")).toHaveCount(0);
         await maybeCapture(page, "scratch-hidden.dark");
+        await create.click();
+        await expect(openScratch).toContainText(/(?:⌃`|Ctrl\+`)$/);
+        await expect(runningDot).toHaveCount(0);
 
-        // 1. Clicking the entry opens Scratch and marks the button pressed.
-        await toggle.click();
+        // Open via the keyboard and verify that input can start immediately.
+        await openScratch.focus();
+        await page.keyboard.press("Enter");
         await expect(scratchSheet).toBeVisible();
-        await expect(toggle).toHaveAttribute("aria-pressed", "true");
         const scratchInput = scratchSheet.getByRole("textbox", { name: "Terminal input" });
         await expect(scratchInput).toBeFocused();
 
@@ -70,28 +71,20 @@ test.describe("Scratch entry, running dot, offline, and core-lost states (SIGO-6
         const taskPid = Number(readFileSync(pidFile, "utf8").trim());
         expect(Number.isInteger(taskPid) && taskPid > 0).toBe(true);
 
-        // While Scratch is open, the running dot is not shown (button shows pressed state instead).
-        await expect(toggle.locator("[data-scratch-running-dot]")).toHaveCount(0);
-
-        // 3. Click the entry to hide Scratch: running dot appears on the icon while `sleep 100` runs.
-        await toggle.click();
+        // Hide Scratch from the menu and look for activity the next time the menu opens.
+        await create.click();
+        await expect(hideScratch.locator("[data-scratch-running-dot]")).toHaveCount(0);
+        await hideScratch.click();
         await expect(scratchSheet).toBeHidden();
-        await expect(toggle).toHaveAttribute("aria-pressed", "false");
-        await expect(toggle.locator("[data-scratch-running-dot]")).toBeVisible({ timeout: 10_000 });
-        await expect(toggle).toHaveAttribute("data-running", "true");
-
-        await page.mouse.move(0, 0);
+        await create.click();
+        await expect(runningDot).toBeVisible({ timeout: 10_000 });
         await maybeCapture(page, "scratch-running-dot.dark");
 
-        // 4. End the foreground task while Scratch remains hidden: running dot disappears as the root shell resumes foreground.
         process.kill(taskPid, "SIGTERM");
-        await expect(toggle.locator("[data-scratch-running-dot]")).toHaveCount(0, {
-          timeout: 10_000,
-        });
-        await expect(toggle).not.toHaveAttribute("data-running", "true");
+        await expect(runningDot).toHaveCount(0, { timeout: 10_000 });
 
         // 5. Child shell script (`sh -c '...; read _'` where foreground process is `sh` itself, program.key === "shell") also shows the running dot.
-        await toggle.click();
+        await openScratch.click();
         await expect(scratchSheet).toBeVisible();
         await expect(scratchInput).toBeFocused();
         const childShellPidFile = join(root, "child-shell.pid");
@@ -108,16 +101,14 @@ test.describe("Scratch entry, running dot, offline, and core-lost states (SIGO-6
         const childShellPid = Number(readFileSync(childShellPidFile, "utf8").trim());
         expect(Number.isInteger(childShellPid) && childShellPid > 0).toBe(true);
 
-        await toggle.click();
+        await create.click();
+        await hideScratch.click();
         await expect(scratchSheet).toBeHidden();
-        await expect(toggle.locator("[data-scratch-running-dot]")).toBeVisible({ timeout: 10_000 });
-        await expect(toggle).toHaveAttribute("data-running", "true");
+        await create.click();
+        await expect(runningDot).toBeVisible({ timeout: 10_000 });
 
         process.kill(childShellPid, "SIGTERM");
-        await expect(toggle.locator("[data-scratch-running-dot]")).toHaveCount(0, {
-          timeout: 10_000,
-        });
-        await expect(toggle).not.toHaveAttribute("data-running", "true");
+        await expect(runningDot).toHaveCount(0, { timeout: 10_000 });
 
         // Layout pane PTY grid and SIGWINCH count remained completely untouched.
         const after = await probe();
@@ -125,7 +116,7 @@ test.describe("Scratch entry, running dot, offline, and core-lost states (SIGO-6
         expect(after.winches ?? 0).toBe(beforeWinches);
 
         // Sanity check that Scratch stayed alive and reusable after the task ended.
-        await toggle.click();
+        await openScratch.click();
         await expect(scratchSheet).toBeVisible();
         await expect(scratchSheet).toHaveAttribute("data-scratch-address", scratchAddress);
         await expect(scratchInput).toBeFocused();
@@ -134,7 +125,8 @@ test.describe("Scratch entry, running dot, offline, and core-lost states (SIGO-6
         await expect
           .poll(() => readTerminalScreen(scratchAddress), { timeout: 10_000 })
           .toContain("SIGO_608_REUSED");
-        await toggle.click();
+        await create.click();
+        await hideScratch.click();
         await expect(scratchSheet).toBeHidden();
         await expect(mainPane.getByRole("textbox", { name: "Terminal input" })).toBeFocused();
       },
@@ -142,9 +134,7 @@ test.describe("Scratch entry, running dot, offline, and core-lost states (SIGO-6
     );
   });
 
-  test("dims and disables Scratch entry with Computer offline tooltip and stable tab-strip layout when computer goes offline", async ({
-    page,
-  }) => {
+  test("disables the Scratch menu item when the computer goes offline", async ({ page }) => {
     test.setTimeout(60_000);
     const root = mkdtempSync("/tmp/sigo-scratch-offline-");
     let files: FilesRepoFixture | undefined;
@@ -187,31 +177,18 @@ test.describe("Scratch entry, running dot, offline, and core-lost states (SIGO-6
       const mainPane = page.locator('[data-layout-pane="main-pane"]');
       await expect(mainPane).toBeVisible();
       const tabBar = page.locator(".workbench-tabs");
-      const toggle = tabBar.locator("[data-scratch-toggle]");
-      await expect(toggle).toBeVisible();
-      await expect(toggle).toBeEnabled();
-
-      const onlineBox = await toggle.boundingBox();
-      const onlineTabBarBox = await tabBar.boundingBox();
-      const onlineText = await toggle.textContent();
-      expect(onlineBox).not.toBeNull();
-      expect(onlineTabBarBox).not.toBeNull();
-
-      // Stop Host daemon to put the computer offline while preserving the loaded workbench layout.
+      const create = tabBar.getByRole("button", { name: "Create" });
+      await expect(create).toBeEnabled();
+      await create.click();
+      await expect(page.getByRole("menuitem", { name: "New Scratch Terminal" })).toBeEnabled();
+      // Stop the Host daemon while the menu is open in the loaded workbench.
       await env.hostDaemon.stop();
 
-      await expect(toggle).toBeDisabled({ timeout: 15_000 });
-      await expect(toggle).toHaveAttribute("aria-disabled", "true");
-      await expect(toggle).toHaveAttribute("title", "Computer offline");
-      await expect(toggle).toHaveAttribute("aria-label", "Scratch, Computer offline");
-      await expect(toggle.locator("[data-scratch-running-dot]")).toHaveCount(0);
-      expect(await toggle.evaluate((el) => getComputedStyle(el).opacity)).toBe("0.5");
-      // The visible label stays the same offline, and layout coordinates do not shift.
-      expect(await toggle.textContent()).toBe(onlineText);
-      const offlineBox = await toggle.boundingBox();
-      const offlineTabBarBox = await tabBar.boundingBox();
-      expect(offlineBox).toEqual(onlineBox);
-      expect(offlineTabBarBox).toEqual(onlineTabBarBox);
+      const offlineItem = page.getByRole("menuitem", {
+        name: /New Scratch Terminal.*Computer offline/,
+      });
+      await expect(offlineItem).toBeDisabled({ timeout: 15_000 });
+      await page.keyboard.press("Escape");
 
       await maybeCapture(page, "scratch-offline.dark");
     } finally {
@@ -279,8 +256,8 @@ test.describe("Scratch entry, running dot, offline, and core-lost states (SIGO-6
       await expect.poll(async () => (await readProbe(monitor))?.grid[0] ?? 0).toBeGreaterThan(80);
 
       // Open Scratch via the tab-strip entry and confirm live shell output.
-      const toggle = page.locator(".workbench-tabs [data-scratch-toggle]");
-      await toggle.click();
+      await page.getByRole("button", { name: "Create", exact: true }).click();
+      await page.getByRole("menuitem", { name: "New Scratch Terminal" }).click();
       const scratchSheet = page.locator("[data-scratch-sheet]");
       await expect(scratchSheet).toBeVisible();
       const scratchInput = scratchSheet.getByRole("textbox", { name: "Terminal input" });
@@ -323,10 +300,7 @@ test.describe("Scratch entry, running dot, offline, and core-lost states (SIGO-6
       await expect(scratchContent).toHaveAttribute("inert", "");
       const sheetZIndex = await scratchSheet.evaluate((el) => Number(getComputedStyle(el).zIndex));
 
-      // The tab-strip Scratch entry stays readable while its button is disabled.
-      const entryWrap = page.locator('[data-slot="scratch-entry"]');
-      await expect(entryWrap).toHaveCSS("opacity", "1");
-      await expect(entryWrap.getByRole("button")).toBeDisabled();
+      await expect(page.locator(".workbench-tabs [data-scratch-toggle]")).toHaveCount(0);
 
       // Floating core-lost card stacks above Scratch (z-40 > z-35) and is unobstructed.
       const cardZIndex = await lostCard.evaluate((el) => Number(getComputedStyle(el).zIndex));

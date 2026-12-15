@@ -3,7 +3,7 @@
 # Desktop · Workbench · Scratch terminal (ScratchTerminal)
 
 - Source: [ScratchTerminal.dc.html](../ScratchTerminal.dc.html)
-- Source hash: `sha256:725fbf5639d0263b`
+- Source hash: `sha256:1c4c43c3c99b7218`
 - Page title: Sigo Workbench · Scratch terminal
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -46,20 +46,17 @@ State screenshots (run `pnpm design:render ScratchTerminal` into `docs/design/ex
 
 ## Shared components
 
-- **DeskShell** (theme={{theme}}, focus=claude, bots={{bots}}, viewer={{ '' }}, dim-main={{dimMain}}, work-notice={{workNotice}})
+- **DeskShell** (theme={{theme}}, focus=claude, bots={{bots}}, viewer={{ '' }}, dim-main={{dimMain}}, work-notice={{workNotice}}, tab-create-open={{running}}, scratch-running={{running}})
 
 ## Token
 
-`--accent`, `--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-subtle`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line-hair`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--status-active`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-ground`, `--surface-modal`
+`--accent`, `--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-subtle`, `--fill-regular`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line-hair`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--status-active`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-modal`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - component **DeskShell**
-- button aria-label=“{{entry.label}}” aria-pressed=“{{entry.pressed}}” type=“button” title=“{{entry.title}}”
-  - svg
-  - “Scratch”
 - if `{{hasFilePeek}}`
   - section role=“dialog” aria-label=“orders.ts peek” aria-modal=“false”
     - header
@@ -99,7 +96,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Template
 
-- “Scratch”
 - “orders.ts peek”
 - “orders.ts”
 - “src/api/orders.ts”
@@ -110,6 +106,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Scratch · {{root}}”
 - “Resize Scratch”
 - “Drag to resize”
+- “Scratch”
 - “· {{root}}”
 - “⌘↵”
 - “{{zoomLabel}} ⌘⇧↵”
@@ -119,13 +116,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Script (default data and state-switched copy)
 
-- “Scratch, Computer offline”
-- “Scratch”
-- “Computer offline”
-- “Hide Scratch ⌃`”
-- “Scratch ⌃`”
-- “Disabled while the computer is offline. The tooltip reads Computer offline; the Scratch label stays.”
-- “Toggle the Scratch terminal of this Files root”
 - “~/repos/”
 - “git status -sb”
 - “## main...origin/main”

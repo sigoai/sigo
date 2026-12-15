@@ -25,7 +25,7 @@ Light mode looked dirty. Grouped settings sections used `fill-regular` (6% black
 - **Card Changes stays.** The Changes view in the pane card (0038) shows one session's edits, while the rail's Changes shows the whole project. Both stay.
 - **Windows title bar.** On Windows the page draws the window controls (96px) at the top right. The rail header reserves 32px + 96px, the pinned toggle moves left of the controls, and the Files | Changes tabs show icons only, with the names in `aria-label` and the tooltip. Board DeskFiles has a `titlebar` axis (`mac` / `windows`).
 - **Inbox rows lead with the project.** The project name comes first (`fg-subtle`, at most 40% of the row), then the title, so project names line up in one column.
-- **Scratch button says what it is.** The button shows the terminal icon and the label "Scratch". The `⌃\`` shortcut moves into the tooltip.
+- **Scratch button says what it is.** The button shows the terminal icon and the label "Scratch". The `⌃\`` shortcut moves into the tooltip. For the current Create menu entry, see [Decision 0113](./0113-scratch-terminal.md).
 
 ## Superseded old decisions
 

@@ -21,7 +21,6 @@ import { dialogComputers } from "./new-terminal.ts";
 import { NewTerminalDialog } from "./new-terminal.tsx";
 import { PaneInboxContext } from "./pane-inbox.ts";
 import { requestPaneFocus } from "./pane-requests.ts";
-import { ScratchEntrySlot } from "./scratch/scratch-entry.tsx";
 import { RuntimeScopeContext } from "./terminal-runtime/use-terminal-runtime.ts";
 import { EmptySpacePanel, WorkbenchAreaFrame } from "./workbench-area-frame.tsx";
 import type { WorkbenchArrangement } from "./workbench-layout-arrangement.tsx";
@@ -110,7 +109,6 @@ export function WorkbenchLayoutView({
         <>
           <WorkbenchTabStatus directory={directory} viewers={viewers} />
           {filesToggle}
-          <ScratchEntrySlot />
         </>
       }
       notices={notices}

@@ -9229,11 +9229,6 @@
           "what": "Header icon buttons use the shared small ghost pill Button (26px, rounded-capsule) instead of 28px rounded-inner buttons.",
           "reason": "Routes through apps/web/src/ui/button.tsx per Decision 0056 and matches TerminalPeek header buttons.",
           "ticket": "SIGO-607"
-        },
-        {
-          "what": "The Scratch tab-strip entry button sits in the tab strip trailing slot immediately left of the persistent top-right FilesRailToggleButton anchor rather than flush against the right window edge.",
-          "reason": "Preserves the fixed top-right FilesRailToggleButton window anchor across Files rail collapse/expand (DeskShell rightAnchor).",
-          "ticket": "SIGO-608"
         }
       ]
     },
@@ -9258,11 +9253,6 @@
           "what": "Header icon buttons use the shared small ghost pill Button (26px, rounded-capsule) instead of 28px rounded-inner buttons.",
           "reason": "Routes through apps/web/src/ui/button.tsx per Decision 0056 and matches TerminalPeek header buttons.",
           "ticket": "SIGO-607"
-        },
-        {
-          "what": "The Scratch tab-strip entry button sits in the tab strip trailing slot immediately left of the persistent top-right FilesRailToggleButton anchor rather than flush against the right window edge.",
-          "reason": "Preserves the fixed top-right FilesRailToggleButton window anchor across Files rail collapse/expand (DeskShell rightAnchor).",
-          "ticket": "SIGO-608"
         }
       ]
     },

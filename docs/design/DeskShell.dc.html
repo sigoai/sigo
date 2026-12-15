@@ -334,6 +334,16 @@ body{margin:0}
                 <span aria-hidden="true" style="margin-left: auto; color: var(--fg-muted); font-size: 11.25px">⌘T</span>
               </sc-if>
             </button>
+            <button type="button" role="menuitem" onClick="{{closeTabCreate}}" style="{{tabCreateItem}}">
+              <span style="position: relative; display: grid; place-items: center">
+                <svg width="18.75" height="18.75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 17 6-6-6-6m8 14h8"></path></svg>
+                <sc-if value="{{scratchRunning}}" hint-placeholder-val="{{ false }}">
+                  <span aria-label="Foreground process active" style="position: absolute; right: -2px; top: -2px; width: 7px; height: 7px; border-radius: var(--radius-capsule); background: var(--status-active); box-shadow: 0 0 0 2px var(--surface-popover)"></span>
+                </sc-if>
+              </span>
+              New Scratch Terminal
+              <span aria-hidden="true" style="margin-left: auto; color: var(--fg-muted); font-size: 11.25px">{{scratchShortcut}}</span>
+            </button>
             <div role="separator" style="margin: 3.75px -5.625px; height: 1px; background: var(--line-overlay-divider)"></div>
             <div role="group" aria-label="Start an agent">
               <div style="padding: 5.625px 9.375px; font-size: 13.125px; color: var(--fg-muted)">Start an agent</div>
@@ -447,7 +457,7 @@ body{margin:0}
   </main>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"focus":{"editor":"enum","options":["claude","zsh","dev"],"default":"claude"},"claudeView":{"editor":"enum","options":["terminal","chat","changes"],"default":"terminal"},"requestMode":{"editor":"enum","options":["options","terminal"],"default":"options"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"sidebarCollapsed":{"editor":"boolean","default":false},"tabCreateOpen":{"editor":"boolean","default":false},"bots":{"editor":"enum","options":["signedOut","empty","populated","localOffline","quotaExhausted"],"default":"populated"},"workspaces":{"editor":"enum","options":["off","solo","shared"],"default":"solo"},"workspacesActive":{"editor":null},"botSelected":{"editor":null},"botAdd":{"editor":null},"panes":{"editor":null},"viewer":{"editor":null},"filesToggle":{"editor":null},"offlineMachine":{"editor":null},"offlineFor":{"editor":null},"dimMain":{"editor":null},"workEmpty":{"editor":null},"workNotice":{"editor":null},"grid":{"editor":null},"diffStats":{"editor":null},"inbox":{"editor":null},"paneProps":{"editor":null},"toast":{"editor":null},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"focus":{"editor":"enum","options":["claude","zsh","dev"],"default":"claude"},"claudeView":{"editor":"enum","options":["terminal","chat","changes"],"default":"terminal"},"requestMode":{"editor":"enum","options":["options","terminal"],"default":"options"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"sidebarCollapsed":{"editor":"boolean","default":false},"tabCreateOpen":{"editor":"boolean","default":false},"scratchRunning":{"editor":null},"bots":{"editor":"enum","options":["signedOut","empty","populated","localOffline","quotaExhausted"],"default":"populated"},"workspaces":{"editor":"enum","options":["off","solo","shared"],"default":"solo"},"workspacesActive":{"editor":null},"botSelected":{"editor":null},"botAdd":{"editor":null},"panes":{"editor":null},"viewer":{"editor":null},"filesToggle":{"editor":null},"offlineMachine":{"editor":null},"offlineFor":{"editor":null},"dimMain":{"editor":null},"workEmpty":{"editor":null},"workNotice":{"editor":null},"grid":{"editor":null},"diffStats":{"editor":null},"inbox":{"editor":null},"paneProps":{"editor":null},"toast":{"editor":null},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -770,6 +780,8 @@ class Component extends DCLogic {
       isDesktop: (this.props.platform ?? 'desktop') === 'desktop',
       sidebarCollapsed: !!this.props.sidebarCollapsed, sidebarOpen: !this.props.sidebarCollapsed,
       tabCreateOpen,
+      scratchRunning: this.props.scratchRunning ?? false,
+      scratchShortcut: this.props.platform === 'web' ? 'Ctrl+`' : '⌃`',
       tabCreateExpanded: String(tabCreateOpen),
       tabCreateAgents: [
         { ...agentIcons.claude, disabled: false, opacity: 1, onClick: () => this.setState({ tabCreateOpen: false }) },

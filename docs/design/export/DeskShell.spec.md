@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:26664b70aef37baf`
+- Source hash: `sha256:cfa7d40eeeb434f9`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -22,6 +22,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `platform` | enum | desktop / web | "desktop" |
 | `sidebarCollapsed` | boolean | true / false | false |
 | `tabCreateOpen` | boolean | true / false | false |
+| `scratchRunning` | data | — | — |
 | `bots` | enum | signedOut / empty / populated / localOffline / quotaExhausted | "populated" |
 | `workspaces` | enum | off / solo / shared | "solo" |
 | `workspacesActive` | data | — | — |
@@ -332,6 +333,12 @@ Only semantic elements, control flow (if / each) and component references are ke
           - svg
           - “Terminal”
           - if `{{isDesktop}}` “⌘T”
+        - button role=“menuitem” type=“button”
+          - svg
+          - if `{{scratchRunning}}`
+            - span aria-label=“Foreground process active”
+          - “New Scratch Terminal”
+          - “{{scratchShortcut}}”
         - div role=“separator”
         - div role=“group” aria-label=“Start an agent”
           - “Start an agent”
@@ -432,6 +439,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Create”
 - “Terminal”
 - “⌘T”
+- “Foreground process active”
+- “New Scratch Terminal”
 - “Start an agent”
 - “Not installed”
 - “New space”
@@ -546,6 +555,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “iPhone just typed”
 - “minmax(0, 1.4fr) minmax(0, 1fr)”
 - “minmax(0, 1fr) minmax(0, 1fr)”
+- “Ctrl+`”
 - “OpenCode”
 - “iPhone is observing”
 - “Bots, Spaces and Inbox”

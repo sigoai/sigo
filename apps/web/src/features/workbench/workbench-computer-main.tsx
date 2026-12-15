@@ -25,7 +25,6 @@ import { resolveConnectionScopes } from "./connection-scopes.ts";
 import { CoreLinkContext, useCoreReconnect, type PaneInterruption } from "./core-link.ts";
 import { useDeskShellElement } from "./desk-shell.tsx";
 import { EmptyWorkArea } from "./empty-work-area.tsx";
-import { ScratchEntrySlot } from "./scratch/scratch-entry.tsx";
 import type { SpaceSelection } from "./space-selection.ts";
 import {
   focusScene,
@@ -375,7 +374,6 @@ function ComputerMain({
               directory={result?.kind === "directory" ? result.directory : undefined}
             />
             {filesToggle}
-            <ScratchEntrySlot />
           </section>
           <div className="workbench-panes">
             {content}

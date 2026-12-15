@@ -35,7 +35,7 @@ import { layoutQuery } from "./layout-api.ts";
 import { layoutReadable } from "./layout-status.ts";
 import { TerminalPeekContext } from "./peek/terminal-peek-context.ts";
 import { usePeekFocusRestore } from "./peek/use-peek-focus-restore.ts";
-import { scratchEntryValue } from "./scratch/scratch-entry-value.ts";
+import { useScratchEntryValue } from "./scratch/scratch-entry-value.ts";
 import { ScratchEntryContext } from "./scratch/scratch-entry.tsx";
 import { resolveScratchConnectionState } from "./scratch/scratch-state.ts";
 import { useScratchController } from "./scratch/use-scratch-controller.ts";
@@ -206,7 +206,7 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
     frameScopes,
     Boolean(directory),
   );
-  const scratchEntryContextValue = scratchEntryValue({
+  const scratchEntryContextValue = useScratchEntryValue({
     enabled: !currentBot.page && !legacyEntry,
     environmentId: shownEnvironmentId,
     visible: scratchVisible,

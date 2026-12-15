@@ -6,7 +6,6 @@ import { use, type ReactNode } from "react";
 import { useLocalCore } from "../environment/use-local-environment.ts";
 import { settingsLink } from "../settings/settings-links.ts";
 import { EmptyWorkArea } from "./empty-work-area.tsx";
-import { ScratchEntrySlot } from "./scratch/scratch-entry.tsx";
 import { useWindowScene, WindowSceneRole } from "./window-scene.ts";
 import { WorkbenchAreaFrame } from "./workbench-area-frame.tsx";
 import { useWorkbench } from "./workbench-context.ts";
@@ -59,7 +58,6 @@ export function WorkbenchArea({
           <>
             <WorkbenchTabStatus directory={directory} />
             {filesToggle}
-            <ScratchEntrySlot />
           </>
         }
         notices={notices}
