@@ -14,6 +14,7 @@ import {
   type TrustedDevices,
 } from "@sigo/access/contract";
 import {
+  CoreManagementService,
   createDaemonRpcClient,
   DeviceAccessService,
   OwnerAccessService,
@@ -23,6 +24,12 @@ import {
 import type { Session } from "@sigo/secure-channel";
 
 import {
+  ACCOUNT_LINK_PATH,
+  ACCOUNT_LINK_STATUS_PATH,
+  accountLinkRequestSchema,
+} from "../contract.ts";
+import {
+  decodeProtoAccountLinkStatus,
   mapApprovalState,
   mapPendingApproval,
   mapProtoAccessError,
@@ -31,10 +38,19 @@ import {
   type ProtoHttpReply,
 } from "./proto-access-mappers.ts";
 
-export { mapProtoAccessError, type ProtoHttpReply } from "./proto-access-mappers.ts";
+export {
+  decodeProtoAccountLinkStatus,
+  mapPendingApproval,
+  mapProtoAccessError,
+  mapTicketState,
+  mapTrustedDevice,
+  type ProtoHttpReply,
+} from "./proto-access-mappers.ts";
 
 const PROTO_ACCESS_AND_CATALOG_PATHS = new Set<string>([
   "/api/terminals",
+  ACCOUNT_LINK_PATH,
+  ACCOUNT_LINK_STATUS_PATH,
   ...Object.values(DEVICE_ACCESS_PATHS),
   ...Object.values(OWNER_ACCESS_PATHS),
 ]);
@@ -89,6 +105,25 @@ export async function callProtoAccessOrCatalogRoute(
           })),
         },
       };
+    }
+
+    if (path === ACCOUNT_LINK_STATUS_PATH) {
+      const reply = await rpc.unary(CoreManagementService.method.getAccountLinkStatus, {}, opts);
+      return { status: 200, body: decodeProtoAccountLinkStatus(reply.linked, reply.login) };
+    }
+
+    if (path === ACCOUNT_LINK_PATH) {
+      const parsed = accountLinkRequestSchema.safeParse(body);
+      if (!parsed.success) return { status: 400, body: { error: "invalid_request" } };
+      const reply = await rpc.unary(
+        CoreManagementService.method.linkAccount,
+        {
+          service: parsed.data.service,
+          ...(parsed.data.bearer !== undefined ? { bearer: parsed.data.bearer } : {}),
+        },
+        opts,
+      );
+      return { status: 200, body: decodeProtoAccountLinkStatus(reply.linked, reply.login) };
     }
 
     switch (path) {

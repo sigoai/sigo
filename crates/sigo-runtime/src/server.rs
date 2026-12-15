@@ -61,28 +61,35 @@ pub async fn serve_runtime_unix_stream(
     let files = BotFileStore::new(config.state_dir.join("bots"));
     let activity = RuntimeActivityTracker::new();
     let environment_id = config.environment_id.clone();
-    let bots_state = Arc::new(BotsServiceState::new(
+    let model_access_state = Arc::new(ModelAccessServiceState::open(
+        store.clone(),
+        &config.state_dir,
+        config.environment_id.clone(),
+        activity.clone(),
+    )?);
+    let bots_state = Arc::new(BotsServiceState::new_with_model_access(
         config.environment_id.clone(),
         config.environment_name,
         store.clone(),
         files,
+        Some(Arc::clone(&model_access_state)),
         activity.clone(),
     ));
+    {
+        let bots_for_readiness = Arc::clone(&bots_state);
+        model_access_state.set_on_readiness_changed(Arc::new(move || {
+            bots_for_readiness.turns.publish_model_readiness(None);
+        }));
+    }
     let routines_state = Arc::new(
         RoutinesServiceState::open(
             config.state_dir.clone(),
-            config.environment_id.clone(),
+            config.environment_id,
             store.clone(),
             activity.clone(),
         )
         .map_err(|err| RuntimeHostError::Io(std::io::Error::other(err)))?,
     );
-    let model_access_state = Arc::new(ModelAccessServiceState::open(
-        store.clone(),
-        &config.state_dir,
-        config.environment_id,
-        activity.clone(),
-    )?);
 
     let connectors_state = match ConnectorStore::open(
         store.sqlite().clone(),

@@ -1,57 +1,66 @@
-import {
-  BOT_CONVERSATION_VERSION_MISMATCH_DOMAIN_CODE,
-  BOT_NOT_FOUND_DOMAIN_CODE,
-  BotsService,
-  createDaemonRpcClient,
-  isDaemonRpcError,
-  StatusCode,
-  type BotConversationItem as ProtoBotConversationItem,
-  type BotDocument as ProtoBotDocument,
-  type BotSummary as ProtoBotSummary,
-  type DaemonRpcClient,
-  type ProtoCreateBotResponse,
-  type ProtoDeleteBotResponse,
-  type ProtoGetBotDocumentResponse,
-  type ProtoGetBotResponse,
-  type ProtoListBotsResponse,
-  type ProtoSaveBotDocumentResponse,
-  type ProtoUpdateBotResponse,
-} from "@sigo/daemon-protocol";
+import { BotsService, createDaemonRpcClient, type DaemonRpcClient } from "@sigo/daemon-protocol";
 import { openLocalSession, type Carrier } from "@sigo/secure-channel";
 
 import {
+  answerDecisionCardRequestSchema,
   BOT_API_PATHS,
   BOT_CONVERSATION_PROTOCOL_VERSION,
-  botDocumentSchema,
-  botSummarySchema,
+  botStreamRequestSchema,
   createBotRequestSchema,
-  createBotResponseSchema,
   deleteBotRequestSchema,
-  deleteBotResponseSchema,
   getBotDocumentRequestSchema,
-  getBotDocumentResponseSchema,
   getBotRequestSchema,
-  getBotResponseSchema,
-  listBotsResponseSchema,
+  markBotReadRequestSchema,
+  replyDecisionCardRequestSchema,
   saveBotDocumentRequestSchema,
-  saveBotDocumentResponseSchema,
+  sendBotMessageRequestSchema,
+  stopBotTurnRequestSchema,
   updateBotRequestSchema,
-  updateBotResponseSchema,
-  type BotConversationItem,
-  type BotDocument,
-  type BotSummary,
-  type CreateBotResponse,
-  type DeleteBotResponse,
-  type GetBotDocumentResponse,
-  type GetBotResponse,
-  type ListBotsResponse,
-  type SaveBotDocumentResponse,
-  type UpdateBotResponse,
 } from "../contract.ts";
 import type { BotApiTransport } from "./bot-api-transport.ts";
-import { BotConversationError } from "./bot-conversation-protocol.ts";
+import {
+  decodeProtoAnswerDecisionCardResponse,
+  decodeProtoCreateBotResponse,
+  decodeProtoDeleteBotResponse,
+  decodeProtoGetBotDocumentResponse,
+  decodeProtoGetBotResponse,
+  decodeProtoListBotsResponse,
+  decodeProtoMarkBotReadResponse,
+  decodeProtoReplyDecisionCardResponse,
+  decodeProtoSaveBotDocumentResponse,
+  decodeProtoSendBotMessageResponse,
+  decodeProtoStopBotTurnResponse,
+  decodeProtoStreamBotsEvent,
+  decodeProtoUpdateBotResponse,
+  mapBotRpcError,
+  mapProtoBotErrorToHttpReply,
+  type DecodedProtoBotStreamEvent,
+} from "./proto-bots-codec.ts";
 
-/** Bots CRUD and Materials paths served by `sigo.bots.v1.BotsService` in `sigo-runtime`. */
+export {
+  decodeProtoAnswerDecisionCardResponse,
+  decodeProtoBotConversationItem,
+  decodeProtoBotDocument,
+  decodeProtoBotSummary,
+  decodeProtoCreateBotResponse,
+  decodeProtoDeleteBotResponse,
+  decodeProtoGetBotDocumentResponse,
+  decodeProtoGetBotResponse,
+  decodeProtoListBotsResponse,
+  decodeProtoMarkBotReadResponse,
+  decodeProtoReplyDecisionCardResponse,
+  decodeProtoSaveBotDocumentResponse,
+  decodeProtoSendBotMessageResponse,
+  decodeProtoStopBotTurnResponse,
+  decodeProtoStreamBotsEvent,
+  decodeProtoUpdateBotResponse,
+  mapProtoBotErrorToHttpReply,
+  ProtoBotRpcError,
+  type DecodedProtoBotStreamEvent,
+  type ProtoBotHttpReply,
+} from "./proto-bots-codec.ts";
+
+/** Bots unary paths served by `sigo.bots.v1.BotsService` in `sigo-runtime`. */
 export const PROTO_BOT_PATHS: ReadonlySet<string> = new Set([
   BOT_API_PATHS.list,
   BOT_API_PATHS.create,
@@ -60,204 +69,14 @@ export const PROTO_BOT_PATHS: ReadonlySet<string> = new Set([
   BOT_API_PATHS.delete,
   BOT_API_PATHS.getDocument,
   BOT_API_PATHS.saveDocument,
+  BOT_API_PATHS.message,
+  BOT_API_PATHS.stop,
+  BOT_API_PATHS.markRead,
+  BOT_API_PATHS.answerDecision,
+  BOT_API_PATHS.replyDecision,
 ]);
 
-/** Typed RPC error surfaced when a `BotsService` proto call returns a non-OK trailer. */
-export class ProtoBotRpcError extends Error {
-  override name = "ProtoBotRpcError";
-  readonly status: StatusCode;
-  readonly domainCode: string;
-  readonly rpcMessage: string;
-
-  constructor(status: StatusCode, domainCode: string, message: string) {
-    super(domainCode ? `${domainCode}: ${message}` : message);
-    this.status = status;
-    this.domainCode = domainCode;
-    this.rpcMessage = message;
-  }
-}
-
-export function decodeProtoBotSummary(proto: ProtoBotSummary): BotSummary {
-  return botSummarySchema.parse({
-    id: proto.id,
-    environmentId: proto.environmentId,
-    name: proto.name,
-    preset: proto.preset,
-    avatar: {
-      seed: proto.avatar?.seed ?? 1,
-      tone: proto.avatar?.tone ?? 1,
-    },
-    responsibility: proto.responsibility,
-    runtime: proto.runtime,
-    agentDriver: proto.agentDriver,
-    status: proto.status,
-    createdAt: proto.createdAt,
-    updatedAt: proto.updatedAt,
-    lastActivityAt: proto.lastActivityAt,
-    lastMessagePreview: proto.lastMessagePreview,
-    lastMessageSeq: proto.lastMessageSeq,
-    readSeq: proto.readSeq,
-    unread: proto.unread,
-    needsYouCount: proto.needsYouCount,
-    inProgressCount: proto.inProgressCount,
-    pausedAt: proto.hasPausedAt ? proto.pausedAt : null,
-    soulUpdatedAt: proto.soulUpdatedAt,
-    soulUpdatedBy: proto.soulUpdatedBy,
-    memoryUpdatedAt: proto.memoryUpdatedAt,
-    memoryUpdatedBy: proto.memoryUpdatedBy,
-    memoryNoteCount: proto.memoryNoteCount,
-    autonomyLevel: proto.autonomyLevel,
-    guardrails: proto.guardrails.map((rule) => ({
-      id: rule.id,
-      label: rule.label,
-      description: rule.description,
-      enabled: rule.enabled,
-      nonDelegable: rule.nonDelegable,
-      ...(rule.hasMaxDurationMs && { maxDurationMs: rule.maxDurationMs }),
-      ...(rule.pattern.length > 0 && { pattern: rule.pattern }),
-    })),
-  });
-}
-
-export function decodeProtoBotDocument(proto: ProtoBotDocument): BotDocument {
-  return botDocumentSchema.parse({
-    kind: proto.kind,
-    fileName: proto.fileName,
-    content: proto.content,
-    updatedAt: proto.updatedAt,
-    updatedBy: proto.updatedBy,
-  });
-}
-
-function decodeProtoBotConversationItem(proto: ProtoBotConversationItem): BotConversationItem {
-  if (proto.kind === "system_notice") {
-    return {
-      kind: "system_notice",
-      id: proto.id,
-      botId: proto.botId,
-      seq: proto.seq,
-      code:
-        proto.code === "paused" ||
-        proto.code === "resumed" ||
-        proto.code === "migrated" ||
-        proto.code === "stopped"
-          ? proto.code
-          : "created",
-      text: proto.text,
-      createdAt: proto.createdAt,
-    };
-  }
-  return {
-    kind: "assistant_message",
-    id: proto.id,
-    botId: proto.botId,
-    seq: proto.seq,
-    turnId: proto.turnId,
-    parts: proto.parts.map((part) => ({
-      kind: "text" as const,
-      id: part.id,
-      text: part.text,
-    })),
-    createdAt: proto.createdAt,
-  };
-}
-
-export function decodeProtoListBotsResponse(proto: ProtoListBotsResponse): ListBotsResponse {
-  return listBotsResponseSchema.parse({
-    environmentId: proto.environmentId,
-    revision: proto.revision,
-    bots: proto.bots.map(decodeProtoBotSummary),
-  });
-}
-
-export function decodeProtoCreateBotResponse(proto: ProtoCreateBotResponse): CreateBotResponse {
-  if (!proto.bot) {
-    throw new BotConversationError("invalid_response");
-  }
-  return createBotResponseSchema.parse({
-    bot: decodeProtoBotSummary(proto.bot),
-    items: proto.items.map(decodeProtoBotConversationItem),
-    documents: proto.documents.map(decodeProtoBotDocument),
-  });
-}
-
-export function decodeProtoGetBotResponse(
-  proto: ProtoGetBotResponse,
-): GetBotResponse & { readonly protocolVersion: number } {
-  if (!proto.bot) {
-    throw new BotConversationError("invalid_response");
-  }
-  const parsed = getBotResponseSchema.parse({
-    bot: decodeProtoBotSummary(proto.bot),
-    items: proto.items.map(decodeProtoBotConversationItem),
-    documents: proto.documents.map(decodeProtoBotDocument),
-    tasks: [],
-    decisionCards: [],
-    delegatedAnswers: [],
-    proofs: [],
-    activeTurn: null,
-  });
-  return { ...parsed, protocolVersion: proto.protocolVersion };
-}
-
-export function decodeProtoUpdateBotResponse(proto: ProtoUpdateBotResponse): UpdateBotResponse {
-  if (!proto.bot) {
-    throw new BotConversationError("invalid_response");
-  }
-  return updateBotResponseSchema.parse({
-    bot: decodeProtoBotSummary(proto.bot),
-  });
-}
-
-export function decodeProtoDeleteBotResponse(proto: ProtoDeleteBotResponse): DeleteBotResponse {
-  return deleteBotResponseSchema.parse({
-    deleted: proto.deleted,
-    botId: proto.botId,
-  });
-}
-
-export function decodeProtoGetBotDocumentResponse(
-  proto: ProtoGetBotDocumentResponse,
-): GetBotDocumentResponse {
-  if (!proto.document) {
-    throw new BotConversationError("invalid_response");
-  }
-  return getBotDocumentResponseSchema.parse({
-    document: decodeProtoBotDocument(proto.document),
-  });
-}
-
-export function decodeProtoSaveBotDocumentResponse(
-  proto: ProtoSaveBotDocumentResponse,
-): SaveBotDocumentResponse {
-  if (!proto.document || !proto.bot) {
-    throw new BotConversationError("invalid_response");
-  }
-  return saveBotDocumentResponseSchema.parse({
-    document: decodeProtoBotDocument(proto.document),
-    bot: decodeProtoBotSummary(proto.bot),
-  });
-}
-
-function mapBotRpcError(path: string, error: unknown): never {
-  if (isDaemonRpcError(error)) {
-    if (path === BOT_API_PATHS.get) {
-      if (error.domainCode === BOT_NOT_FOUND_DOMAIN_CODE || error.status === StatusCode.NOT_FOUND) {
-        throw new BotConversationError("not_found", error);
-      }
-      if (
-        error.domainCode === BOT_CONVERSATION_VERSION_MISMATCH_DOMAIN_CODE ||
-        error.status === StatusCode.FAILED_PRECONDITION
-      ) {
-        throw new BotConversationError("unsupported_version", error);
-      }
-    }
-    throw new ProtoBotRpcError(error.status, error.domainCode, error.rpcMessage);
-  }
-  throw error;
-}
-
-/** Invoke a `BotsService` Protobuf RPC corresponding to a `/api/bots/*` contract route. */
+/** Invoke a unary `BotsService` Protobuf RPC corresponding to a `/api/bots/*` contract route. */
 export async function callProtoBotRoute(
   rpc: DaemonRpcClient,
   path: string,
@@ -341,15 +160,170 @@ export async function callProtoBotRoute(
       );
       return decodeProtoSaveBotDocumentResponse(resp);
     }
+    if (path === BOT_API_PATHS.message) {
+      const req = sendBotMessageRequestSchema.parse(body);
+      const resp = await rpc.unary(
+        BotsService.method.sendBotMessage,
+        {
+          botId: req.botId,
+          text: req.text,
+          operationId: req.operationId,
+          untrustedSource: req.untrustedSource ?? "",
+        },
+        callOptions,
+      );
+      return decodeProtoSendBotMessageResponse(resp);
+    }
+    if (path === BOT_API_PATHS.stop) {
+      const req = stopBotTurnRequestSchema.parse(body);
+      const resp = await rpc.unary(
+        BotsService.method.stopBotTurn,
+        { botId: req.botId, turnId: req.turnId },
+        callOptions,
+      );
+      return decodeProtoStopBotTurnResponse(resp);
+    }
+    if (path === BOT_API_PATHS.markRead) {
+      const req = markBotReadRequestSchema.parse(body);
+      const resp = await rpc.unary(
+        BotsService.method.markBotRead,
+        { botId: req.botId, readSeq: req.readSeq },
+        callOptions,
+      );
+      return decodeProtoMarkBotReadResponse(resp);
+    }
+    if (path === BOT_API_PATHS.answerDecision) {
+      const req = answerDecisionCardRequestSchema.parse(body);
+      const resp = await rpc.unary(
+        BotsService.method.answerDecisionCard,
+        {
+          botId: req.botId,
+          cardId: req.cardId,
+          expectedVersion: req.expectedVersion,
+          answerJson: JSON.stringify(req.answer),
+          deviceLabel: req.deviceLabel ?? "",
+        },
+        callOptions,
+      );
+      return decodeProtoAnswerDecisionCardResponse(resp);
+    }
+    if (path === BOT_API_PATHS.replyDecision) {
+      const req = replyDecisionCardRequestSchema.parse(body);
+      const resp = await rpc.unary(
+        BotsService.method.replyDecisionCard,
+        {
+          botId: req.botId,
+          cardId: req.cardId,
+          text: req.text,
+          operationId: req.operationId,
+        },
+        callOptions,
+      );
+      return decodeProtoReplyDecisionCardResponse(resp);
+    }
   } catch (error) {
     mapBotRpcError(path, error);
   }
   throw new Error(`Unsupported proto Bot route: ${path}`);
 }
 
+/** Stream live `BotStreamEvent` frames from `BotsService/StreamBots`. */
+export async function* streamProtoBots(
+  rpc: DaemonRpcClient,
+  body: Record<string, unknown>,
+  signal?: AbortSignal,
+): AsyncGenerator<DecodedProtoBotStreamEvent> {
+  const req = botStreamRequestSchema.parse(body);
+  const callOptions = signal ? { signal } : undefined;
+  try {
+    for await (const frame of rpc.serverStream(
+      BotsService.method.streamBots,
+      {
+        botId: req.botId ?? "",
+        protocolVersion: req.protocolVersion ?? BOT_CONVERSATION_PROTOCOL_VERSION,
+      },
+      callOptions,
+    )) {
+      yield decodeProtoStreamBotsEvent(frame);
+    }
+  } catch (error) {
+    if (signal?.aborted) return;
+    mapBotRpcError(BOT_API_PATHS.stream, error);
+  }
+}
+
+/** Open a Web `Response` streaming NDJSON `BotStreamEvent` lines over `BotsService/StreamBots`. */
+export async function openProtoBotStreamResponse(
+  rpc: DaemonRpcClient,
+  body: Record<string, unknown>,
+  signal: AbortSignal | undefined,
+  onClose: () => void,
+): Promise<Response> {
+  const parsed = botStreamRequestSchema.safeParse(body);
+  if (!parsed.success) {
+    onClose();
+    return Response.json({ error: "invalid_request" }, { status: 400 });
+  }
+  const controller = new AbortController();
+  const active = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
+  const iterator = streamProtoBots(rpc, body, active)[Symbol.asyncIterator]();
+
+  // Pull the first snapshot frame before committing HTTP 200 so 404/409/401/503 map cleanly.
+  let firstEvent: DecodedProtoBotStreamEvent;
+  try {
+    const first = await iterator.next();
+    if (first.done) {
+      onClose();
+      return Response.json({ error: "runtime_unavailable" }, { status: 503 });
+    }
+    firstEvent = first.value;
+  } catch (error) {
+    onClose();
+    const reply = mapProtoBotErrorToHttpReply(error);
+    return Response.json(reply.body, { status: reply.status });
+  }
+
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({
+    start(sink) {
+      sink.enqueue(encoder.encode(`${JSON.stringify(firstEvent)}\n`));
+      void (async () => {
+        try {
+          while (!active.aborted) {
+            const next = await iterator.next();
+            if (next.done) break;
+            sink.enqueue(encoder.encode(`${JSON.stringify(next.value)}\n`));
+          }
+        } catch {
+          // Stream cancelled or daemon closed.
+        } finally {
+          onClose();
+          try {
+            sink.close();
+          } catch {
+            // Stream already closed.
+          }
+        }
+      })();
+    },
+    cancel() {
+      controller.abort();
+      onClose();
+    },
+  });
+
+  return new Response(stream, {
+    status: 200,
+    headers: {
+      "Content-Type": "application/x-ndjson",
+      "Cache-Control": "no-store, no-transform",
+    },
+  });
+}
+
 /**
- * Create a `BotApiTransport` routing Bots CRUD and Materials over `BotsService` Protobuf RPCs
- * while delegating not-yet-ported Bot routes to `fallback`.
+ * Create a `BotApiTransport` routing Bots CRUD, Materials, chat turns, decisions, and live stream
+ * over `BotsService` Protobuf RPCs while delegating not-yet-ported Bot routes to `fallback`.
  */
 export function createProtoBotTransport(
   openCarrier: (signal?: AbortSignal) => Carrier | Promise<Carrier>,
@@ -370,8 +344,21 @@ export function createProtoBotTransport(
         session.close();
       }
     },
-    openStream(path, body, signal) {
-      return fallback.openStream(path, body, signal);
+    async openStream(path, body, signal) {
+      if (path !== BOT_API_PATHS.stream) {
+        return fallback.openStream(path, body, signal);
+      }
+      const carrier = await openCarrier(signal);
+      const session = await openLocalSession(carrier, "initiator");
+      const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
+      let closed = false;
+      const cleanup = () => {
+        if (closed) return;
+        closed = true;
+        rpc.dispose();
+        session.close();
+      };
+      return openProtoBotStreamResponse(rpc, body, signal, cleanup);
     },
   };
 }

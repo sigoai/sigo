@@ -31,6 +31,9 @@ export function createWebProtoChannelHandlers(): Pick<
         const { openProtoWorktreeChannelRequest } = await import("../workbench/worktree-proto.ts");
         const worktree = openProtoWorktreeChannelRequest(session, path, body, options.signal);
         if (worktree) return worktree;
+        const { openProtoBotChannelRequest } = await import("../bots/bots-proto-channel.ts");
+        const bots = openProtoBotChannelRequest(session, path, body, options.signal);
+        if (bots) return bots;
         const encoder = new TextEncoder();
         return {
           head: { status: 404, headers: { "content-type": "application/json" } },

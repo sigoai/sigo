@@ -27,7 +27,7 @@ use crate::access::grant::{
 };
 use crate::access::store::{
     AccessStore, ApprovalPollStatus, GrantLink, GrantRedemptionOutcome, StoredDeviceTrust,
-    TicketRedemptionOutcome,
+    StoredPendingApproval, TicketRedemptionOutcome,
 };
 use crate::access::watch::{AccessRevocationWatch, DeviceSessionWatch};
 use crate::health::now_unix_ms;
@@ -202,8 +202,14 @@ impl AccessManager {
             .store
             .redeem_grant(&accepted, &link, device_id, label, &code)
         {
-            Ok(GrantRedemptionOutcome::Trusted { .. }) => ChannelGrantResult::Trusted,
+            Ok(GrantRedemptionOutcome::Trusted { new_device }) => {
+                if new_device {
+                    emit_stdout_notice(&new_device_notice(device_id, label));
+                }
+                ChannelGrantResult::Trusted
+            }
             Ok(GrantRedemptionOutcome::Pending { receipt, request }) => {
+                emit_stdout_notice(&approval_request_notice(&request));
                 ChannelGrantResult::Pending {
                     receipt,
                     expires_at_ms: request.expires_at_ms,
@@ -671,5 +677,103 @@ impl SessionCaller {
                 "Only the local owner or a trusted device may call this procedure.",
             )),
         }
+    }
+}
+
+const NOTICE_SHORT_ID_LEN: usize = 12;
+
+fn emit_stdout_notice(notice: &str) {
+    use std::io::Write;
+    let mut out = std::io::stdout();
+    let _ = writeln!(out, "{notice}");
+    let _ = out.flush();
+}
+
+fn notice_short_id(device_id: &str) -> &str {
+    &device_id[..device_id.len().min(NOTICE_SHORT_ID_LEN)]
+}
+
+fn notice_kind_label(kind: Option<&str>) -> &str {
+    match kind {
+        Some("phone") => "phone",
+        Some("tablet") => "tablet",
+        Some("computer") => "computer",
+        Some("browser") => "browser",
+        _ => "device",
+    }
+}
+
+/// Formats the local Host daemon notice printed when a device requests access under new-device
+/// approval (matching `apps/host-daemon/src/notices.ts::approvalRequestNotice`).
+pub fn approval_request_notice(request: &StoredPendingApproval) -> String {
+    let short = notice_short_id(&request.device_id);
+    let name = match request.name.as_deref() {
+        Some(n) if !n.is_empty() => format!("{n} ({})", notice_kind_label(request.kind.as_deref())),
+        _ => "An unnamed device".to_owned(),
+    };
+    format!(
+        "{name} is requesting access to this computer. Verification code: {} (valid for 10 min).\nIf the code matches the device, run sigo devices approve {short}; otherwise run sigo devices deny {short}.",
+        request.code
+    )
+}
+
+/// Formats the local Host daemon notice printed when a new device first connects via the account
+/// (matching `apps/host-daemon/src/notices.ts::newDeviceNotice`).
+pub fn new_device_notice(device_id: &str, label: Option<&ValidatedDeviceLabel>) -> String {
+    let short = notice_short_id(device_id);
+    let name = match label {
+        Some(l) if !l.name.is_empty() => {
+            format!("{} ({})", l.name, notice_kind_label(Some(&l.kind)))
+        }
+        _ => "An unnamed device".to_owned(),
+    };
+    format!(
+        "New device connected: {name} just connected to this computer through your account.\nIf that's you, run sigo devices confirm {short}; if not, run sigo devices revoke {short} immediately."
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn formats_approval_and_new_device_notices_matching_host_daemon_copy() {
+        let pending = StoredPendingApproval {
+            device_id: "abcdef1234567890".repeat(4),
+            name: Some("Pixel 8".to_owned()),
+            kind: Some("phone".to_owned()),
+            code: "ABCD-2345".to_owned(),
+            expires_at_ms: 0,
+        };
+        let approval = approval_request_notice(&pending);
+        assert!(approval.contains(
+            "Pixel 8 (phone) is requesting access to this computer. Verification code: ABCD-2345 (valid for 10 min)."
+        ));
+        assert!(approval.contains(
+            "If the code matches the device, run sigo devices approve abcdef123456; otherwise run sigo devices deny abcdef123456."
+        ));
+
+        let unnamed = StoredPendingApproval {
+            device_id: "0123456789abcdef".repeat(4),
+            name: None,
+            kind: None,
+            code: "WXYZ-6789".to_owned(),
+            expires_at_ms: 0,
+        };
+        assert!(approval_request_notice(&unnamed).contains(
+            "An unnamed device is requesting access to this computer. Verification code: WXYZ-6789 (valid for 10 min)."
+        ));
+
+        let label = ValidatedDeviceLabel {
+            name: "iPad Air".to_owned(),
+            kind: "tablet".to_owned(),
+        };
+        let connected = new_device_notice(&pending.device_id, Some(&label));
+        assert!(connected.contains(
+            "New device connected: iPad Air (tablet) just connected to this computer through your account."
+        ));
+        assert!(connected.contains(
+            "If that's you, run sigo devices confirm abcdef123456; if not, run sigo devices revoke abcdef123456 immediately."
+        ));
     }
 }
