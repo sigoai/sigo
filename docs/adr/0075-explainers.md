@@ -77,6 +77,13 @@ Agents make self-contained HTML pages that explain an architecture or a plan. Pe
 - A comment keeps its quoted content and reads `From v3` after the content changes, and `Addressed in v5` once a version answers it. The owner or the commenter resolves it; it is never resolved automatically.
 - Comments belong to the Workspace, so they stay with the copy it keeps when the owner leaves.
 
+### Finding selections in another version
+
+- A follow-up or comment keeps the original version, exact quote, surrounding context, and selected element path. A text selection also keeps its range as UTF-16 offsets within one selectable text scope. Inline elements may split the text in that scope. An SVG selection keeps the part's authored identity when available and quotes the part's label or the containing diagram's label when one is present.
+- The original version uses the recorded location. In a newer version, a text selection requires the exact quote and both saved context edges, up to 32 UTF-16 code units on each side without splitting surrogate pairs. At least one edge must contain text. For an SVG part, require its authored identity, its own label, and the surrounding diagram context to match. The geometry may change.
+- A match must be unique in both versions. Use the path and, for text, its range to distinguish the same location from a moved location after the match is confirmed. When the evidence ties or changes, show the original quote without an in-page marker.
+- The [selection fixtures](../../tooling/tests/explainer-selection.test.mjs) produced 3 same-location matches, 5 moved matches, and 10 misses across 18 paired HTML pages. All 8 matches found the expected location. Misses (56%) included conflicting duplicates, removed or edited text, layout changes that split a selection across text scopes, and SVG parts that lost a stable identity or label. The fixtures deliberately include these failures, so the miss rate describes the fixture set. Identical substitutions that preserve all recorded evidence cannot be distinguished from moves.
+
 ### Versions and the public link
 
 - Publishing again adds an immutable version to the same Explainer. The owner and the Workspace it is shared with always see the latest version and can open earlier ones.
