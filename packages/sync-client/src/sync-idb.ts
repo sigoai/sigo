@@ -115,14 +115,22 @@ export function createIndexedDbSyncStorage(
   const now = options.now ?? (() => Date.now());
 
   let dbPromise: Promise<IDBPDatabase> | null = null;
+  let invalidated = false;
+
+  function invalidateHandle(): void {
+    // An external deletion may be sign-out. Pending writes must never recreate the old database.
+    invalidated = true;
+    dbPromise = null;
+  }
 
   function resetHandle(): void {
     dbPromise = null;
   }
 
   function getDb(): Promise<IDBPDatabase> {
+    if (invalidated) return Promise.reject(new Error("The sync replica was removed."));
     if (!dbPromise) {
-      dbPromise = openWithFactory(factory, dbName, resetHandle).then(async (db) => {
+      dbPromise = openWithFactory(factory, dbName, invalidateHandle).then(async (db) => {
         if (legacy) {
           try {
             await importLegacyReplica(factory, db, legacy);
@@ -412,6 +420,7 @@ export function createIndexedDbSyncStorage(
     },
 
     async clear(): Promise<void> {
+      if (invalidated) return;
       try {
         const db = await getDb();
         const tx = db.transaction([META_STORE, ROWS_STORE, OUTBOX_STORE], "readwrite");
@@ -423,7 +432,7 @@ export function createIndexedDbSyncStorage(
         // Best-effort clear before deleting the database.
       }
       await closeHandle();
-      await deleteWithFactory(factory, dbName);
+      if (!invalidated) await deleteWithFactory(factory, dbName);
     },
 
     close(): void {
