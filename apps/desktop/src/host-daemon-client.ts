@@ -1,4 +1,5 @@
 import { Agent, request as httpRequest } from "node:http";
+import { hostname } from "node:os";
 import { Readable } from "node:stream";
 
 import {
@@ -7,7 +8,9 @@ import {
   type LocalCredential,
 } from "@sigo/access/server";
 import {
+  ENVIRONMENT_HELLO_PATH,
   HOST_DAEMON_STATUS_PATH,
+  LOCAL_ENVIRONMENT_PATH,
   hostDaemonStatusSchema,
   type HostDaemonHolder,
 } from "@sigo/environment/contract";
@@ -17,10 +20,15 @@ import { z } from "zod";
 
 import {
   daemonProtocol,
-  negotiateDesktopProtoHello,
   type DaemonProtocol,
   type DesktopProtoCarrierFactory,
+  type DesktopProtoHelloResult,
 } from "./daemon-protocol.ts";
+import {
+  DesktopUnixDaemonConnection,
+  type DaemonDiagnosticsResponse,
+  type DaemonStatusResponse,
+} from "./unix-daemon-connection.ts";
 
 // Desktop main process acting as a local Host daemon client (ADR-0014): reads the local credential in the state directory to sign a one-time token,
 // exchanges it at `POST /api/local/session` for a Local owner cookie, and forwards requests over loopback. The cookie stays in the main process
@@ -101,6 +109,8 @@ export interface HostDaemonClientOptions {
   protocol?: DaemonProtocol;
   /** Optional local mux carrier factory used when `protocol === "proto"`. */
   openProtoCarrier?: DesktopProtoCarrierFactory;
+  /** Optional shared Unix daemon connection owned by Desktop main when `protocol === "proto"`. */
+  unixConnection?: DesktopUnixDaemonConnection;
   /**
    * Wait until a Host daemon is serving the state directory (`HostDaemonManager.whenServing` in desktop); requests arriving during restart queue here.
    * When unset, requests are sent immediately.
@@ -141,10 +151,12 @@ function undelivered(error: unknown) {
 export class HostDaemonClient {
   readonly #stateDirectory: string;
   readonly #whenServing: (signal: AbortSignal) => Promise<void>;
+  readonly #ownsUnixConnection: boolean;
   #credential: LocalCredential | undefined;
   readonly appVersion: string;
   readonly protocol: DaemonProtocol;
   readonly openProtoCarrier: DesktopProtoCarrierFactory | undefined;
+  readonly unixConnection: DesktopUnixDaemonConnection | undefined;
 
   constructor({
     stateDirectory,
@@ -152,12 +164,63 @@ export class HostDaemonClient {
     appVersion = "0.0.0",
     protocol = daemonProtocol(),
     openProtoCarrier,
+    unixConnection,
   }: HostDaemonClientOptions) {
     this.#stateDirectory = stateDirectory;
     this.appVersion = appVersion;
     this.protocol = protocol;
     this.openProtoCarrier = openProtoCarrier;
     this.#whenServing = whenServing ?? (() => Promise.resolve());
+    if (protocol === "proto") {
+      this.#ownsUnixConnection = !unixConnection;
+      this.unixConnection =
+        unixConnection ??
+        new DesktopUnixDaemonConnection({
+          stateDirectory,
+          appVersion,
+          ...(openProtoCarrier && {
+            openCarrier: (dir, signal) => openProtoCarrier({ stateDirectory: dir }, signal),
+          }),
+        });
+    } else {
+      this.#ownsUnixConnection = false;
+      this.unixConnection = undefined;
+    }
+  }
+
+  /** Close the owned Unix socket connection (no-op in `"orpc"` mode or when externally owned). */
+  close(): void {
+    if (this.#ownsUnixConnection) this.unixConnection?.close();
+  }
+
+  /** Negotiate `EnvironmentService/Hello` over the shared Unix socket mux (`"proto"` mode only). */
+  protoHello(signal: AbortSignal): Promise<DesktopProtoHelloResult> {
+    if (!this.unixConnection) {
+      throw new HostDaemonUnavailable(
+        new Error("Proto Unix connection is only enabled in proto mode."),
+      );
+    }
+    return this.unixConnection.hello(signal);
+  }
+
+  /** Query `EnvironmentService/Status` over the shared Unix socket mux (`"proto"` mode only). */
+  protoStatus(signal: AbortSignal): Promise<DaemonStatusResponse> {
+    if (!this.unixConnection) {
+      throw new HostDaemonUnavailable(
+        new Error("Proto Unix connection is only enabled in proto mode."),
+      );
+    }
+    return this.unixConnection.status(signal);
+  }
+
+  /** Query `EnvironmentService/Diagnostics` over the shared Unix socket mux (`"proto"` mode only). */
+  protoDiagnostics(signal: AbortSignal): Promise<DaemonDiagnosticsResponse> {
+    if (!this.unixConnection) {
+      throw new HostDaemonUnavailable(
+        new Error("Proto Unix connection is only enabled in proto mode."),
+      );
+    }
+    return this.unixConnection.diagnostics(signal);
   }
 
   /**
@@ -166,6 +229,11 @@ export class HostDaemonClient {
    */
   session(): OwnerSession {
     return new OwnerSession(this);
+  }
+
+  /** Read local credential without throwing when loopback credentials are not written (e.g. proto-only Rust daemon). */
+  tryLocalCredential(): LocalCredential | undefined {
+    return readLocalCredential(this.#stateDirectory);
   }
 
   /** Local credential after Host daemon becomes available; when `fresh`, drop cache and re-read (credential rotated or port changed). */
@@ -196,8 +264,6 @@ export class OwnerSession {
   readonly #client: HostDaemonClient;
   /** This session's cookie and its paired credential; if the credential changes, the cookie becomes invalid. */
   #cookie: { credential: LocalCredential; value: string } | undefined;
-  /** Cached proto `hello` negotiation for the current credential when `protocol === "proto"`. */
-  #protoHello: { credential: LocalCredential; ready: Promise<void> } | undefined;
 
   constructor(client: HostDaemonClient) {
     this.#client = client;
@@ -229,6 +295,10 @@ export class OwnerSession {
    * re-read credentials and retry once on a fresh connection to avoid picking an uncleaned stale socket from the pool.
    */
   async fetch(request: HostDaemonRequest): Promise<Response> {
+    if (this.#client.protocol === "proto") {
+      const protoReply = await this.#tryProtoFetch(request);
+      if (protoReply) return protoReply;
+    }
     let fresh = false;
     for (let attempt = 0; ; attempt++) {
       const credential = await this.#client.credential(request.signal, fresh);
@@ -258,15 +328,50 @@ export class OwnerSession {
     }
   }
 
+  async #tryProtoFetch(request: HostDaemonRequest): Promise<Response | undefined> {
+    const unix = this.#client.unixConnection;
+    if (!unix) return undefined;
+    const pathname = request.path.split("?", 1)[0] ?? request.path;
+    try {
+      if (pathname === ENVIRONMENT_HELLO_PATH) {
+        const result = await unix.hello(request.signal);
+        return Response.json(result.reply, { status: 200 });
+      }
+      if (pathname === HOST_DAEMON_STATUS_PATH) {
+        const status = await unix.status(request.signal);
+        const daemon = status.daemon;
+        if (!daemon) throw new HostDaemonUnavailable(new Error("Missing daemon descriptor."));
+        return Response.json(
+          { host: daemon.host, pid: daemon.pid, startedAt: daemon.startedAtMs },
+          { status: 200 },
+        );
+      }
+      if (pathname === LOCAL_ENVIRONMENT_PATH) {
+        const status = await unix.status(request.signal);
+        const id = status.daemon?.environmentId;
+        if (!id) throw new HostDaemonUnavailable(new Error("Missing daemon environmentId."));
+        return Response.json({ id, name: hostname() }, { status: 200 });
+      }
+      // Ensure Unix socket hello succeeded (and surface update_client/update_daemon as 426) before
+      // checking for any legacy loopback route.
+      await unix.hello(request.signal);
+      if (!this.#client.tryLocalCredential()) {
+        return Response.json({ error: "not_found" }, { status: 404 });
+      }
+      return undefined;
+    } catch (error: unknown) {
+      if (request.signal.aborted || error instanceof EnvironmentUpdateRequired) throw error;
+      if (error instanceof HostDaemonUnavailable) throw error;
+      throw new HostDaemonUnavailable(error);
+    }
+  }
+
   async #send(
     credential: LocalCredential,
     request: HostDaemonRequest,
     agent: Agent | false,
   ): Promise<Response> {
     const cookie = await this.#redeem(credential, request.signal);
-    if (this.#client.protocol === "proto") {
-      await this.#ensureProtoHello(credential, cookie, request.signal);
-    }
     const origin = credential.origin.origin;
     const headers: Record<string, string> = { Origin: origin, Cookie: cookie };
     if (request.contentType) headers["Content-Type"] = request.contentType;
@@ -296,31 +401,6 @@ export class OwnerSession {
     if (response.status === 204) return true;
     if (response.status === 404) return false;
     throw new HostDaemonUnavailable(new Error(`local channel ${response.status}`));
-  }
-
-  async #ensureProtoHello(
-    credential: LocalCredential,
-    cookie: string,
-    signal: AbortSignal,
-  ): Promise<void> {
-    if (this.#protoHello?.credential === credential) {
-      await this.#protoHello.ready;
-      return;
-    }
-    const ready = negotiateDesktopProtoHello(
-      { origin: credential.origin, cookie },
-      this.#client.appVersion,
-      signal,
-      this.#client.openProtoCarrier,
-    );
-    const entry = { credential, ready };
-    this.#protoHello = entry;
-    try {
-      await ready;
-    } catch (error) {
-      if (this.#protoHello === entry) this.#protoHello = undefined;
-      throw error;
-    }
   }
 
   /** Cookie for this session under this credential; if missing, exchange a one-time token. */
@@ -355,9 +435,25 @@ export async function findServingHostDaemon(
   stateDirectory: string,
   signal: AbortSignal,
   appVersion?: string,
+  protocol: DaemonProtocol = daemonProtocol(),
 ): Promise<HostDaemonHolder | undefined> {
+  if (protocol === "proto") {
+    const connection = new DesktopUnixDaemonConnection({
+      stateDirectory,
+      ...(appVersion && { appVersion }),
+    });
+    try {
+      return await connection.holder(signal);
+    } catch {
+      // No Rust Host daemon serving on the Unix socket yet.
+      return undefined;
+    } finally {
+      connection.close();
+    }
+  }
   const session = new HostDaemonClient({
     stateDirectory,
+    protocol,
     ...(appVersion && { appVersion }),
   }).session();
   try {

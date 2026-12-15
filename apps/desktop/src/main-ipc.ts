@@ -7,6 +7,7 @@ import { z } from "zod";
 
 import { clipboardFileId, terminalClipboardMode } from "./clipboard-files.ts";
 import { computerServiceActionSchema } from "./computer-service.ts";
+import { registerDaemonProtoIpc } from "./daemon-ipc.ts";
 import { externalLinkTarget } from "./external-links.ts";
 import { openLocalFileInEditor, revealLocalFileInFolder } from "./local-file-actions.ts";
 import { accountChannels, loginItemChannels, relayChannels } from "./main-constants.ts";
@@ -341,6 +342,7 @@ export function registerDesktopIpc(deps: DesktopIpcDeps): void {
     guard.assertWorkbench(event);
     return services.processLog.entries();
   });
+  registerDaemonProtoIpc(deps);
   ipcMain.handle("computer-service-state", (event) => {
     guard.assertWorkbench(event);
     return services.managedHost?.computerService ?? null;

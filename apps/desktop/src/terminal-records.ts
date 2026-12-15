@@ -60,6 +60,10 @@ export interface RecordsWindow {
 }
 
 export interface TerminalRecordsOptions {
+  /** Bridge a renderer mux port directly onto the main process's Unix socket mux (`proto` mode). */
+  openUnixMux?(port: MessagePortMain, lifetime: AbortSignal): Promise<boolean> | boolean;
+  /** Bridge a renderer terminal-records port onto the main process's Unix socket mux (`proto` mode). */
+  openUnixRecords?(port: MessagePortMain, lifetime: AbortSignal): Promise<boolean> | boolean;
   openHostedSecureChannel?(port: MessagePortMain, cookie: string): boolean;
   /** Hand a terminal-records port to managed Host daemon; returns false when not managed. */
   openHosted(port: MessagePortMain, cookie: string): boolean;
@@ -132,6 +136,21 @@ export class TerminalRecords {
       else current.contents.postMessage(secureChannels.link, { request, link }, ports);
     };
     const signal = AbortSignal.any([current.lifetime, AbortSignal.timeout(OWNER_TIMEOUT_MS)]);
+    if (this.#options.openUnixMux) {
+      const { port1, port2 } = new MessageChannelMain();
+      try {
+        if (await this.#options.openUnixMux(port1, current.lifetime)) {
+          deliver({ kind: "port" }, [port2]);
+          return;
+        }
+      } catch (error) {
+        if (!signal.aborted) console.error(error);
+      }
+      port1.close();
+      port2.close();
+      deliver({ kind: "unavailable" });
+      return;
+    }
     try {
       const owner = await current.owner.owner(signal);
       const { port1, port2 } = new MessageChannelMain();
@@ -152,6 +171,25 @@ export class TerminalRecords {
 
   /** Reply to the window with a data channel (port or loopback URL); delivered to the page via preload. */
   async connect(current: RecordsWindow): Promise<void> {
+    if (this.#options.openUnixRecords) {
+      const deliver = (offer: RecordLinkOffer, ports: MessagePortMain[] = []) => {
+        if (!current.contents.isDestroyed())
+          current.contents.postMessage(terminalRecordsChannels.link, offer, ports);
+      };
+      const { port1, port2 } = new MessageChannelMain();
+      try {
+        if (await this.#options.openUnixRecords(port1, current.lifetime)) {
+          deliver({ kind: "port" }, [port2]);
+          return;
+        }
+      } catch (error: unknown) {
+        if (!current.lifetime.aborted) console.error(error);
+      }
+      port1.close();
+      port2.close();
+      deliver({ kind: "unavailable" });
+      return;
+    }
     return this.#connectStream(
       current,
       terminalRecordsChannels.link,
