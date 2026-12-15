@@ -12,14 +12,7 @@ const DEPENDENCY_FIELDS = [
   "peerDependencies",
   "optionalDependencies",
 ];
-const WEB_PROCESSES = [
-  "@sigo/web",
-  "@sigo/server",
-  "@sigo/relay-worker",
-  "@sigo/host-daemon",
-  "@sigo/cli",
-  "@sigo/self-host",
-];
+const WEB_PROCESSES = ["@sigo/web", "@sigo/server", "@sigo/relay-worker", "@sigo/self-host"];
 
 const SHARED_INPUT =
   /^(?:\.github\/|patches\/|tooling\/check\/|tooling\/typescript-config\/|tooling\/(?:state-test-setup|boundaries|oxlint-plugin-sigo)\.|(?:package\.json|pnpm-(?:lock|workspace)\.yaml|turbo\.json|tsconfig\.json|vitest\.config\.ts|\.nvmrc|\.oxfmtrc\.json|\.oxlintrc\.json)$)/;
@@ -32,13 +25,13 @@ const TEST_INPUT = /^tooling\/tests\//;
 const BROWSER_INPUT = /^tooling\/tests\/(?!.*\.test\.)/;
 const WEB_CHANNEL_BROWSER_INPUT =
   /^apps\/web\/(?:test\/|vitest\.browser\.config\.ts$|src\/features\/environment\/channel[.-]|src\/features\/inbox\/secure-inbox\.)/;
-const CORE_INPUT = /^(?:apps\/(?:cli|host-daemon|relay)\/|apps\/web\/src\/features\/workbench\/)/;
+const CORE_INPUT = /^(?:crates\/|apps\/relay\/|apps\/web\/src\/features\/workbench\/)/;
 const SEND_TO_TERMINAL = "apps/web/src/features/files/files-send-to-terminal.ts";
 const CORE_PACKAGES = [
   "@sigo/access",
   "@sigo/keymap",
   "@sigo/layout",
-  "@sigo/hc-rpc",
+  "@sigo/daemon-protocol",
   "@sigo/environment",
   "@sigo/terminals",
   "@sigo/relay",
@@ -47,20 +40,17 @@ const CORE_PACKAGES = [
   "@sigo/terminal-vt",
 ];
 
-// Desktop embeds Web assets, so reverse workspace impact includes ordinary Web changes.
+// Desktop embeds Web assets and talks to the Rust Host daemon over its local Unix socket.
 const DESKTOP_INPUTS = [
   /^apps\/desktop\//,
-  /^apps\/cli\/(?:src|build)\//,
-  /^apps\/host-daemon\/(?:package\.json$|tsdown\.config\.)/,
-  /^apps\/host-daemon\/src\/(?:api-context|daemon|http(?:-io)?|instance-lock|loopback|main|owner-(?:access|api)|web-assets|workbench)\./,
-  /^apps\/host-daemon\/src\/(?:environment-stream|files-channel|stream-socket|terminal-data-[^/]+|terminal-image-[^/]+|terminal-records-socket|websocket-server)\./,
+  /^crates\/(?:sigo|sigo-daemon|sigo-protocol|sigo-release|sigo-runtime|herdr-client)\//,
   /^apps\/web\/(?:package\.json$|vite\.config\.|src\/vite-env\.d\.ts$)/,
   /^apps\/web\/src\/features\/(?:desktop\/|(?:devices|settings)\/desktop-|settings\/clipboard-settings\.)/,
   /^apps\/web\/src\/features\/workbench\/(?:local-vt\/|(?:core-link|desktop-shortcuts|shortcuts|(?:user-|use-)?terminal-clipboard|use-terminal-(?:connection|keyboard-access))\.)/,
   /^contexts\/access\/src\/infrastructure\/local-owner\./,
   /^contexts\/environment\/src\/(?:contract\.|environment-stream-contract\.|server\.|infrastructure\/(?:core-|local-core-))/,
   /^contexts\/terminals\/src\/(?:contract\.|image-paste-contract\.|mount-uplink\.|record-port\.|records\/)/,
-  /^packages\/(?:commands|hc-rpc|keymap)\//,
+  /^packages\/(?:commands|daemon-protocol|keymap)\//,
   /^packages\/terminal-view\/src\/(?:input\/|pointer\/(?:context-menu|controller)\.|view(?:-api|-input)?\.)/,
   /^tooling\/test-fixtures\//,
 ];
@@ -83,9 +73,8 @@ const CHECKS = {
   },
   "cli-binary": {
     prerequisites: ["build:e2e", "herdr-core"],
-    packages: ["@sigo/cli"],
     matches: (file) =>
-      /^(?:apps\/cli\/|tooling\/tests\/(?:sigo-cli|daemon-service|token-login|conversations-bridge[^/]*|host-daemon-fixture)\.|tooling\/check\/measure-cli-startup\.)/.test(
+      /^(?:crates\/|tooling\/tests\/(?:sigo-cli|daemon-service|token-login|conversations-bridge[^/]*|host-daemon-fixture)\.|tooling\/check\/measure-cli-(?:startup|completion)\.)/.test(
         file,
       ),
   },

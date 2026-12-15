@@ -20,7 +20,6 @@ import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
-import { cliOutputSchema } from "../../apps/cli/src/contract.ts";
 import { TEST_CLOUD_ADMIN_SECRET } from "../../apps/server/test/service.ts";
 import {
   createCloudEnvironment,
@@ -48,6 +47,44 @@ const terminalList = z.object({
   terminals: z.array(z.object({ name: z.string(), selector: z.string() })),
 });
 const devices = z.object({ pending: z.array(z.object({ deviceId: z.string() })) });
+const attachRecordSchema = z.discriminatedUnion("type", [
+  z
+    .object({
+      schemaVersion: z.literal(1),
+      type: z.literal("terminal_attach_data"),
+      encoding: z.literal("base64"),
+      data: z.string(),
+    })
+    .strict(),
+  z
+    .object({
+      schemaVersion: z.literal(1),
+      type: z.literal("terminal_attach_status"),
+      state: z.enum([
+        "waking",
+        "waiting_for_terminal",
+        "observing",
+        "controlling",
+        "reconnecting",
+        "approval_required",
+        "notice",
+      ]),
+      message: z.string().optional(),
+      requestId: z.string().optional(),
+    })
+    .strict(),
+  z
+    .object({
+      schemaVersion: z.literal(1),
+      type: z.literal("error"),
+      error: z.object({
+        code: z.string(),
+        message: z.string(),
+        requestId: z.string().optional(),
+      }),
+    })
+    .strict(),
+]);
 
 function attach(env: NodeJS.ProcessEnv, selector: string, json = false) {
   const child = spawn(
@@ -67,7 +104,7 @@ function attach(env: NodeJS.ProcessEnv, selector: string, json = false) {
       .toString("utf8")
       .split("\n")
       .slice(0, -1)
-      .map((line) => cliOutputSchema.parse(JSON.parse(line)));
+      .map((line) => attachRecordSchema.parse(JSON.parse(line)));
   return {
     exit,
     output,

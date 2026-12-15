@@ -1,15 +1,11 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { cwd } from "node:process";
 
 import { test } from "vitest";
 
-import {
-  checkBoundary,
-  checkSpecServerImportBoundary,
-  SPEC_SERVER_IMPORT_ALLOWLIST,
-} from "../boundaries.mjs";
+import { checkBoundary, checkSpecServerImportBoundary } from "../boundaries.mjs";
 
 const root = cwd();
 const domain = resolve(root, "contexts/access/src/domain/device.ts");
@@ -36,30 +32,26 @@ test("包边界按包名区分同名部署目录和 context 目录", () => {
   assert.ok(checkBoundary(root, connector, "@sigo/relay/src/contract.js"));
 });
 
-test("only the Desktop utility process can import Environment server entrypoints", () => {
+test("Desktop cannot import Environment server entrypoints", () => {
   const main = resolve(root, "apps/desktop/src/main.ts");
-  const hosted = resolve(root, "apps/desktop/src/host-daemon-process.ts");
   for (const specifier of [
     "@sigo/terminals/server",
     "@sigo/notifications/server",
-    "@sigo/host-daemon/workbench",
-    "@sigo/host-daemon/daemon",
     // Environment identity and account linking belong to environment: main process asks Host daemon via local owner API (SIGO-158 review S1).
     "@sigo/environment/server",
   ])
     assert.ok(checkBoundary(root, main, specifier), specifier);
-  for (const file of ["account.ts", "host-daemon-environment.ts"])
+  for (const file of ["account.ts", "main-host-daemon.ts"])
     assert.ok(
       checkBoundary(root, resolve(root, "apps/desktop/src", file), "@sigo/environment/server"),
       file,
     );
   assert.equal(checkBoundary(root, main, "@sigo/terminals/contract"), null);
   assert.equal(checkBoundary(root, main, "@sigo/environment/contract"), null);
-  assert.equal(checkBoundary(root, hosted, "@sigo/host-daemon/daemon"), null);
 });
 
 test("桌面主进程不持设备钥、不开中继连接：设备侧接入与中继客户端入口只在渲染进程（SIGO-167）", () => {
-  for (const file of ["main.ts", "relay-account.ts", "host-daemon-process.ts"]) {
+  for (const file of ["main.ts", "relay-account.ts"]) {
     const source = resolve(root, "apps/desktop/src", file);
     for (const specifier of ["@sigo/relay/client", "@sigo/access/client"])
       assert.ok(checkBoundary(root, source, specifier), `${file} ${specifier}`);
@@ -337,7 +329,7 @@ test("ADR-0031 quarantines @earendil-works/pi-*, chord, and subscription CLI SDK
   const adapter = resolve(root, "packages/pi-brain-adapter/src/index.ts");
   const tooling = resolve(root, "packages/bot-tooling/src/index.ts");
   const botsServer = resolve(root, "contexts/bots/src/server.ts");
-  const hostDaemon = resolve(root, "apps/host-daemon/src/daemon.ts");
+  const desktopMain = resolve(root, "apps/desktop/src/main.ts");
   const relay = resolve(root, "apps/relay/src/index.ts");
 
   const quarantined = [
@@ -357,7 +349,7 @@ test("ADR-0031 quarantines @earendil-works/pi-*, chord, and subscription CLI SDK
 
   for (const specifier of quarantined) {
     assert.equal(checkBoundary(root, adapter, specifier), null, `adapter may import ${specifier}`);
-    for (const caller of [tooling, botsServer, hostDaemon, relay]) {
+    for (const caller of [tooling, botsServer, desktopMain, relay]) {
       assert.ok(
         checkBoundary(root, caller, specifier),
         `${caller} must not import quarantined package ${specifier}`,
@@ -386,11 +378,7 @@ test("ADR-0031 forbids horizontal sibling imports among the five Environment Bot
     }
   }
 
-  // Allowed imports: Host daemon composition root, foundation packages, and approved contract edges.
-  const hostDaemon = resolve(root, "apps/host-daemon/src/daemon.ts");
-  assert.equal(checkBoundary(root, hostDaemon, "@sigo/bots/server"), null);
-  assert.equal(checkBoundary(root, hostDaemon, "@sigo/skills/server"), null);
-  assert.equal(checkBoundary(root, hostDaemon, "@sigo/pi-brain-adapter"), null);
+  // Allowed imports: foundation packages and approved contract edges.
   assert.equal(
     checkBoundary(root, resolve(root, "contexts/bots/src/server.ts"), "@sigo/bot-tooling"),
     null,
@@ -459,7 +447,6 @@ test("ADR-0031 enforces cloud-environments dependencies, foundation DAG, and des
 
   // Desktop main process cannot import bot environment server entries or pi-brain-adapter.
   const desktopMain = resolve(root, "apps/desktop/src/main.ts");
-  const desktopHost = resolve(root, "apps/desktop/src/host-daemon-process.ts");
   for (const specifier of [
     "@sigo/bots/server",
     "@sigo/skills/server",
@@ -470,7 +457,6 @@ test("ADR-0031 enforces cloud-environments dependencies, foundation DAG, and des
   ]) {
     assert.ok(checkBoundary(root, desktopMain, specifier), `desktop main must block ${specifier}`);
   }
-  assert.equal(checkBoundary(root, desktopHost, "@sigo/bots/server"), null);
 
   // Web and Mobile clients cannot import pi-brain-adapter or bot server entries.
   const mobile = resolve(root, "apps/mobile/src/home-tabs.tsx");
@@ -487,8 +473,6 @@ test("ADR-0038 enforces @sigo/files boundaries across clients, desktop, headless
   const filesClient = resolve(root, "contexts/files/src/client.ts");
   const filesHeadless = resolve(root, "contexts/files/src/headless/index.ts");
   const desktopMain = resolve(root, "apps/desktop/src/main.ts");
-  const desktopHost = resolve(root, "apps/desktop/src/host-daemon-process.ts");
-  const hostDaemon = resolve(root, "apps/host-daemon/src/daemon.ts");
   const mobile = resolve(root, "apps/mobile/src/home-tabs.tsx");
 
   // React-free contract/server/client; headless allows react but forbids react-dom and react-native.
@@ -499,9 +483,7 @@ test("ADR-0038 enforces @sigo/files boundaries across clients, desktop, headless
   assert.ok(checkBoundary(root, filesHeadless, "react-dom"));
   assert.ok(checkBoundary(root, filesHeadless, "react-native"));
 
-  // Server entry is allowed in Host daemon and Desktop host-daemon-process, blocked in web, mobile, and desktop main.
-  assert.equal(checkBoundary(root, hostDaemon, "@sigo/files/server"), null);
-  assert.equal(checkBoundary(root, desktopHost, "@sigo/files/server"), null);
+  // Server entry is blocked in web, mobile, and desktop main.
   assert.ok(checkBoundary(root, desktopMain, "@sigo/files/server"));
   assert.ok(checkBoundary(root, web, "@sigo/files/server"));
   assert.ok(checkBoundary(root, mobile, "@sigo/files/server"));
@@ -581,16 +563,13 @@ test("ADR-0060 quarantines yjs and y-partyserver inside @sigo/collab", () => {
   assert.equal(checkBoundary(root, web, "@sigo/collab/schema"), null);
 });
 
-test("ADR-0072 / SIGO-829 blocks E2E specs from directly importing Host daemon or context server modules", () => {
+test("ADR-0072 / SIGO-829 blocks all E2E specs from directly importing context server modules", () => {
   const freshSpec = resolve(root, "tooling/tests/new-feature.spec.ts");
   const runtimeSpec = resolve(root, "tooling/tests/runtime-ondemand.spec.ts");
   const helperFile = resolve(root, "tooling/tests/local-environment.ts");
 
   for (const spec of [freshSpec, runtimeSpec]) {
     for (const specifier of [
-      "../../apps/host-daemon/src/daemon.ts",
-      "../../apps/host-daemon/src/bot-state.ts",
-      "@sigo/host-daemon/daemon",
       "../../contexts/access/src/server.ts",
       "../../contexts/bots/src/server.ts",
       "@sigo/bots/server",
@@ -615,34 +594,27 @@ test("ADR-0072 / SIGO-829 blocks E2E specs from directly importing Host daemon o
     }
   }
 
-  // Test helper modules (non-.spec.ts) are outside the spec-only ban until cutover.
+  // Test helper modules (non-.spec.ts) are outside the spec-only ban.
   assert.equal(
     checkSpecServerImportBoundary(root, helperFile, "../../contexts/access/src/server.ts"),
     null,
   );
 
-  // Shrink-only allowlist: every allowlisted spec must exist and still carry a forbidden import.
-  assert.equal(
-    SPEC_SERVER_IMPORT_ALLOWLIST.has("tooling/tests/runtime-ondemand.spec.ts"),
-    false,
-    "runtime-ondemand.spec.ts is decoupled and must stay out of the allowlist",
-  );
+  // Every E2E spec in tooling/tests/*.spec.ts must be free of forbidden server imports (zero allowlist).
   const importPattern = /(?:from\s+|import\s*\(\s*)["']([^"']+)["']/g;
-  for (const relPath of SPEC_SERVER_IMPORT_ALLOWLIST) {
-    const absPath = resolve(root, relPath);
-    assert.ok(existsSync(absPath), `Stale allowlist entry (file deleted): ${relPath}`);
+  const specsDir = resolve(root, "tooling/tests");
+  for (const entry of readdirSync(specsDir)) {
+    if (!entry.endsWith(".spec.ts")) continue;
+    const absPath = resolve(specsDir, entry);
     const content = readFileSync(absPath, "utf8");
-    let hasForbiddenImport = false;
     for (const match of content.matchAll(importPattern)) {
       const spec = match[1];
-      if (spec && checkSpecServerImportBoundary(root, freshSpec, spec) !== null) {
-        hasForbiddenImport = true;
-        break;
-      }
+      if (!spec) continue;
+      assert.equal(
+        checkSpecServerImportBoundary(root, absPath, spec),
+        null,
+        `E2E spec tooling/tests/${entry} must not import forbidden server module ${spec}`,
+      );
     }
-    assert.ok(
-      hasForbiddenImport,
-      `Shrink-only allowlist entry ${relPath} no longer imports a forbidden daemon/server module — remove it from SPEC_SERVER_IMPORT_ALLOWLIST.`,
-    );
   }
 });

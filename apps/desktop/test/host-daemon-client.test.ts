@@ -5,7 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { LocalOwnerAuth } from "@sigo/access/server";
+import { createDaemonRpcServer, EnvironmentService } from "@sigo/daemon-protocol";
 import { LOCAL_CHANNEL_PATH } from "@sigo/relay/contract";
+import { createMemoryCarrierPair, openLocalSession } from "@sigo/secure-channel";
 import { afterEach, expect, test } from "vitest";
 
 import {
@@ -120,10 +122,50 @@ function echo(client: ReturnType<HostDaemonClient["session"]>, text: string) {
   });
 }
 
+function helloCarrier() {
+  const [clientCarrier, serverCarrier] = createMemoryCarrierPair();
+  const ready = openLocalSession(serverCarrier, "responder").then((session) => {
+    const rpc = createDaemonRpcServer(session);
+    rpc.handleUnary(EnvironmentService.method.hello, () => ({
+      protocolVersion: 1,
+      appVersion: "1.0.0",
+      features: [],
+      daemon: {
+        environmentId: "env-fake",
+        appVersion: "1.0.0",
+        protocolVersions: [1],
+        features: [],
+        pid: HOLDER.pid,
+        startedAtMs: HOLDER.startedAt,
+        host: HOLDER.host,
+      },
+      degraded: [],
+    }));
+    return session;
+  });
+  cleanups.push(() => {
+    void ready.then((session) => session.close());
+  });
+  return clientCarrier;
+}
+
+function loopbackClient(
+  directory: string,
+  extra?: Partial<ConstructorParameters<typeof HostDaemonClient>[0]>,
+) {
+  const client = new HostDaemonClient({
+    stateDirectory: directory,
+    openProtoCarrier: () => helloCarrier(),
+    ...extra,
+  });
+  cleanups.push(() => client.close());
+  return client;
+}
+
 test("每个会话各兑换一次本机主人 cookie，之后的请求复用它", async () => {
   const directory = stateDirectory();
   const fake = await startFake(directory);
-  const client = new HostDaemonClient({ stateDirectory: directory, protocol: "orpc" });
+  const client = loopbackClient(directory);
   const window = client.session();
   const host = client.session();
   for (const [session, text] of [
@@ -145,7 +187,7 @@ test.each([false, true])(
   async (reusePort) => {
     const directory = stateDirectory();
     const before = await startFake(directory);
-    const window = new HostDaemonClient({ stateDirectory: directory, protocol: "orpc" }).session();
+    const window = loopbackClient(directory).session();
     const offer = () => window.owner(AbortSignal.timeout(5_000));
     const original = await offer();
     expect(await offer()).toEqual(original);
@@ -164,7 +206,7 @@ test.each([false, true])(
 test("retries a refused connection after the Host daemon restarts on a different port", async () => {
   const directory = stateDirectory();
   const before = await startFake(directory);
-  const client = new HostDaemonClient({ stateDirectory: directory, protocol: "orpc" });
+  const client = loopbackClient(directory);
   const window = client.session();
   expect((await echo(window, "x")).status).toBe(200);
   await stopFake(before);
@@ -178,7 +220,7 @@ test("exchanges credentials again after a same-port restart and sends the reques
   const directory = stateDirectory();
   const before = await startFake(directory);
   const port = Number(new URL(before.origin).port);
-  const client = new HostDaemonClient({ stateDirectory: directory, protocol: "orpc" });
+  const client = loopbackClient(directory);
   const window = client.session();
   expect((await echo(window, "x")).status).toBe(200);
   await stopFake(before);
@@ -191,7 +233,7 @@ test("exchanges credentials again after a same-port restart and sends the reques
 test("调用方取消回复流体：loopback 连接断开，服务端的流随之结束", async () => {
   const directory = stateDirectory();
   const fake = await startFake(directory);
-  const window = new HostDaemonClient({ stateDirectory: directory, protocol: "orpc" }).session();
+  const window = loopbackClient(directory).session();
   const reply = await window.fetch({
     method: "POST",
     path: "/api/stream",
@@ -205,40 +247,83 @@ test("调用方取消回复流体：loopback 连接断开，服务端的流随�
 
 test("returns unavailable without sending a request when the Host daemon or credentials are missing", async () => {
   const directory = stateDirectory();
-  const missing = new HostDaemonClient({ stateDirectory: directory, protocol: "orpc" }).session();
-  await expect(echo(missing, "x")).rejects.toBeInstanceOf(HostDaemonUnavailable);
+  const missing = new HostDaemonClient({
+    stateDirectory: directory,
+    openProtoCarrier: () => {
+      throw new Error("ENOENT");
+    },
+  }).session();
+  await expect(missing.owner(AbortSignal.timeout(200))).rejects.toBeInstanceOf(
+    HostDaemonUnavailable,
+  );
   const waiting = new HostDaemonClient({
     stateDirectory: directory,
-    protocol: "orpc",
     whenServing: (signal) =>
       new Promise((_resolve, reject) =>
         signal.addEventListener("abort", () => reject(signal.reason)),
       ),
   }).session();
-  const pending = waiting.fetch({
-    method: "POST",
-    path: "/api/echo",
-    signal: AbortSignal.timeout(50),
-  });
-  await expect(pending).rejects.toThrow("timeout");
+  await expect(waiting.owner(AbortSignal.timeout(50))).rejects.toThrow("timeout");
 });
 
-test("discovers the existing holder through local credentials and returns none when it cannot connect", async () => {
+test("discovers the existing holder through the Unix socket mux and returns none when unreachable", async () => {
   const directory = stateDirectory();
-  const signal = () => AbortSignal.timeout(5_000);
-  expect(await findServingHostDaemon(directory, signal(), undefined, "orpc")).toBeUndefined();
-  const fake = await startFake(directory);
-  expect(await findServingHostDaemon(directory, signal(), undefined, "orpc")).toEqual(HOLDER);
-  // Credentials file still lingers after stopping (left over from the previous run): unreachable, so still treat as none.
-  await stopFake(fake);
-  expect(await findServingHostDaemon(directory, signal(), undefined, "orpc")).toBeUndefined();
+  expect(await findServingHostDaemon(directory, AbortSignal.timeout(300))).toBeUndefined();
+
+  const [clientCarrier, serverCarrier] = createMemoryCarrierPair();
+  const ready = openLocalSession(serverCarrier, "responder").then((session) => {
+    const rpc = createDaemonRpcServer(session);
+    rpc.handleUnary(EnvironmentService.method.hello, () => ({
+      protocolVersion: 1,
+      appVersion: "1.0.0",
+      features: [],
+      daemon: {
+        environmentId: "env-holder",
+        appVersion: "1.0.0",
+        protocolVersions: [1],
+        features: [],
+        pid: HOLDER.pid,
+        startedAtMs: HOLDER.startedAt,
+        host: HOLDER.host,
+      },
+      degraded: [],
+    }));
+    rpc.handleUnary(EnvironmentService.method.status, () => ({
+      daemon: {
+        environmentId: "env-holder",
+        appVersion: "1.0.0",
+        protocolVersions: [1],
+        features: [],
+        pid: HOLDER.pid,
+        startedAtMs: HOLDER.startedAt,
+        host: HOLDER.host,
+      },
+      linkState: "not_linked",
+      trustedDevices: 0,
+      degraded: [],
+    }));
+    return session;
+  });
+  try {
+    expect(
+      await findServingHostDaemon(
+        directory,
+        AbortSignal.timeout(5_000),
+        "1.0.0",
+        () => clientCarrier,
+      ),
+    ).toEqual(HOLDER);
+  } finally {
+    const session = await ready;
+    session.close();
+  }
 });
 
 test("the CLI-hosted carrier capability check distinguishes an older Host daemon", async () => {
   const directory = stateDirectory();
   const older = await startFake(directory, 0, false);
   const signal = AbortSignal.timeout(5_000);
-  const session = new HostDaemonClient({ stateDirectory: directory, protocol: "orpc" }).session();
+  const session = loopbackClient(directory).session();
   expect(await session.hasSecureChannel(await session.owner(signal), signal)).toBe(false);
   await stopFake(older);
   const current = await startFake(directory);

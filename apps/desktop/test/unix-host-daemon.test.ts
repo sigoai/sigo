@@ -95,18 +95,12 @@ describe("UnixHostDaemon and proto HostDaemonClient endpoints", () => {
     const mock = await startMockUnixDaemon(stateDir, 4444);
     cleanups.push(() => mock.stop());
 
-    const holder = await findServingHostDaemon(
-      stateDir,
-      AbortSignal.timeout(5_000),
-      "1.0.0",
-      "proto",
-    );
+    const holder = await findServingHostDaemon(stateDir, AbortSignal.timeout(5_000), "1.0.0");
     expect(holder).toEqual({ host: "cli", pid: 4444, startedAt: 1_700_000_004_444 });
 
     const client = new HostDaemonClient({
       stateDirectory: stateDir,
       appVersion: "1.0.0",
-      protocol: "proto",
     });
     cleanups.push(() => client.close());
     const window = { lifetime: new AbortController(), hostDaemon: client.session() };

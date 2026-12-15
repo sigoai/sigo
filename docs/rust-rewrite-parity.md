@@ -2,7 +2,7 @@
 
 This matrix is the definition of done for the Rust rewrite of the Sigo CLI and the Host daemon ([ADR-0072](./adr/0072-rust-host-daemon-and-sigo-cli.md)). It lists every capability of the TypeScript Host daemon, the TypeScript CLI, and the context server code that only runs inside the daemon, and it is the input for splitting capability slices into tickets. A capability reaches parity when its Rust slice ships and every E2E spec listed for it passes against the Rust executable. Capabilities marked **No coverage** need the black-box cases proposed in [Coverage gaps](#8-coverage-gaps-and-proposed-black-box-cases) before the TypeScript implementation can be deleted.
 
-The inventory was taken at commit `178330c2` of the `feat/sigo-818-rust-rewrite` branch. Re-derive it from the sources listed in [Method](#method) before closing a stage, because `main` keeps shipping TypeScript changes until cutover.
+The inventory was taken at commit `178330c2` of the `feat/sigo-818-rust-rewrite` branch and re-audited against `main` HEAD (`82596c27`) in `SIGO-874` (Stage 11 cutover) before deleting `apps/cli`, `apps/host-daemon`, and `packages/hc-rpc`. See [Cutover Re-audit Against `main` HEAD (`82596c27`)](#9-cutover-re-audit-against-main-head-82596c27) below.
 
 ## Legend
 
@@ -420,3 +420,23 @@ ADR-0072 also introduces behaviors with no TypeScript equivalent. Add these case
 - The Secure channel v1 to v2 cutover path and its tests.
 - Reading or migrating any TypeScript daemon state. Users link their Computers and approve their devices again.
 - The oRPC native protocol and the JSON HTTP route shapes. The Rust daemon keeps their behavior, not their wire format.
+
+## 9. Cutover Re-audit Against `main` HEAD (`82596c27`)
+
+Before deleting `apps/cli`, `apps/host-daemon`, and `packages/hc-rpc` in `SIGO-874`, all single sources listed in [Method](#method) (`nativeProtocolContract`, HTTP route tables, stream channels, CLI command tree, background jobs, and context server code) were diffed across `178330c2..82596c27` (`main` HEAD).
+
+### Reconciled in Rust (`feat/sigo-818-rust-rewrite`)
+
+- **macOS LaunchAgent interactive QoS (`82596c27`)**: `crates/sigo-daemon/src/service.rs` writes `<key>ProcessType</key><string>Interactive</string>` on macOS LaunchAgents and repairs legacy definitions via `ensure_interactive_definition` on `install`, `start`, and `restart`.
+- **Idempotent legacy cutover (`SIGO-874`, ADR-0072)**: Rust `sigo daemon install` and `sigo update --bootstrap` idempotently unregister legacy TypeScript `sh.sigo.daemon.*` LaunchAgents (macOS) and systemd user units + `default.target.wants` symlinks (Linux) without affecting `sh.sigo.host.*` services or Computer quota, and print clear `sigo computer link` / `sigo device approve` guidance.
+- **Hidden couplings migrated and deleted**: `apps/relay`, `apps/desktop`, `tooling/dev`, `tooling/check/measure-cli-completion.mjs`, `contexts/environment`, and all `SPEC_SERVER_IMPORT_ALLOWLIST` E2E specs were migrated off `apps/cli`, `apps/host-daemon`, and `packages/hc-rpc`; `SPEC_SERVER_IMPORT_ALLOWLIST` and all protocol build switches (`VITE_SIGO_DAEMON_PROTOCOL`, `EXPO_PUBLIC_SIGO_DAEMON_PROTOCOL`, `SIGO_TEST_DAEMON_PROTOCOL`) were deleted.
+
+### Post-Branch `main` Feature Deltas to Reconcile on `main` Integration Merge
+
+The following five feature trains landed on `main` after branch-point `178330c2` together with their client/contract changes (those client/contract changes are not yet present on `feat/sigo-818-rust-rewrite`). They are explicitly cataloged here so the integration merge into `main` reconciles them cleanly without silent regression:
+
+1. **Documents v4 (`SIGO-787`..`SIGO-800`, `94d65e80` et al.)**: `blockId`-addressed CLI document edits and soft-delete/Trash operations in `workspace-document-command.ts` and `workspace-replica-documents.ts`.
+2. **Coding plan choices & Bot effort (`5034c6a0`, PR #35)**: `codingPlanChoices` in Model Access `overview` and optional `effort` field on Bot model targets.
+3. **Reconnect takeover diagnostics (`d4364cff`)**: terminal reconnect takeover timeout fix and structured diagnostic logging.
+4. **Chat / Bot interactive answer (`0d704e22`, `bc08d340`, PR #37)**: `answer` operation, Quick reply `keys`, `CLAUDE_CHAT_LABEL` `PermissionRequest` hook, and `bot-run-asked` handling.
+5. **Pane rename layout intent (`e8ed5210`, `94276b5c`, `SIGO-875` / `SIGO-881`)**: `rename-pane` layout intent across layout contract, Web/Desktop/Mobile clients, and daemon layout handler.

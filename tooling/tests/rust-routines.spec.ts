@@ -32,7 +32,7 @@ async function requireRustProtoDaemon(): Promise<string> {
   const runtime = await detectBinaryRuntime(executable);
   test.skip(
     runtime !== "rust" && !isProtoTestBackend(),
-    "Requires Rust sigo executable (SIGO_TEST_CLI=target/release/sigo) or SIGO_TEST_DAEMON_PROTOCOL=proto.",
+    "Requires Rust sigo executable (SIGO_TEST_CLI or target/release/sigo).",
   );
   return executable;
 }
@@ -76,12 +76,10 @@ test("Rust on-demand Runtime wakes for schedules, conditions, and Relay webhooks
   const repoDir = join(root, "repo");
   createTempGitRepo(repoDir);
 
-  const previousProtocol = process.env.SIGO_TEST_DAEMON_PROTOCOL;
   let linked: LinkedEnvironment | undefined;
   let restartedDaemon: ReturnType<typeof runHostDaemon> | undefined;
 
   try {
-    process.env.SIGO_TEST_DAEMON_PROTOCOL = "proto";
     linked = await startLinkedEnvironment({
       browser,
       root,
@@ -277,8 +275,6 @@ test("Rust on-demand Runtime wakes for schedules, conditions, and Relay webhooks
     const stopsAfterWh2 = stops();
     await expect.poll(stops, { timeout: 15_000 }).toBeGreaterThan(stopsAfterWh2);
   } finally {
-    if (previousProtocol === undefined) delete process.env.SIGO_TEST_DAEMON_PROTOCOL;
-    else process.env.SIGO_TEST_DAEMON_PROTOCOL = previousProtocol;
     await cleanUp(
       () => restartedDaemon?.stop(),
       () => linked?.dispose(),
@@ -294,11 +290,9 @@ test("run-now and local webhook/ingest each record exactly one run and all 11 Ro
   test.setTimeout(90_000);
   const root = mkdtempSync("/tmp/sigo-rust-routines-gap-");
   const stateDirectory = join(root, "state");
-  const previousProtocol = process.env.SIGO_TEST_DAEMON_PROTOCOL;
   let linked: LinkedEnvironment | undefined;
 
   try {
-    process.env.SIGO_TEST_DAEMON_PROTOCOL = "proto";
     linked = await startLinkedEnvironment({
       browser,
       root,
@@ -455,8 +449,6 @@ test("run-now and local webhook/ingest each record exactly one run and all 11 Ro
     const missing = await owner("/api/routines/get", { routineId });
     expect(missing.status).toBe(404);
   } finally {
-    if (previousProtocol === undefined) delete process.env.SIGO_TEST_DAEMON_PROTOCOL;
-    else process.env.SIGO_TEST_DAEMON_PROTOCOL = previousProtocol;
     await cleanUp(
       () => linked?.dispose(),
       () => rmSync(root, { recursive: true, force: true }),

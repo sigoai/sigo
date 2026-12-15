@@ -64,7 +64,6 @@ export {
   environmentHello,
   environmentHelloReplySchema,
   environmentHelloSchema,
-  environmentRpcContract,
   hostDaemonDiagnosticsSchema,
   negotiateEnvironmentProtocol,
   type EnvironmentHello,

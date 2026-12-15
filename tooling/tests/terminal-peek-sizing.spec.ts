@@ -2,8 +2,7 @@ import { join } from "node:path";
 
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
-import { CoreRpcSession } from "#test-fixtures/hc-rpc";
-
+import { connectFramedCoreViewer } from "./core-fixture/framed-viewer.ts";
 import { localPresizes, localTakes, startLocalEnvironment } from "./local-environment.ts";
 import {
   capture,
@@ -28,7 +27,7 @@ async function verifyInitialPeekGrid(browserPage?: Page, relayBrowser?: Browser)
     browserPage,
     "fullscreen",
     async ({ page, probe, helper, peek, socketPath }) => {
-      const session = await CoreRpcSession.connect(socketPath, { requireFramed: true });
+      const session = await connectFramedCoreViewer(socketPath);
       const supported = session.sizeControl;
       session.close();
       test.skip(!supported, "Requires a core with size control");
@@ -92,7 +91,7 @@ test("preserves another core viewer's grid when opening a Peek", async ({ page }
     page,
     "fullscreen",
     async ({ helper, peek, probe, socketPath }) => {
-      const session = await CoreRpcSession.connect(socketPath, { requireFramed: true });
+      const session = await connectFramedCoreViewer(socketPath);
       try {
         test.skip(!session.sizeControl, "Requires a core with size control");
         const viewer = await session.attachTerminal({
@@ -122,7 +121,7 @@ test("simultaneous first Peek views settle on one PTY grid", async ({ page }) =>
     page,
     "fullscreen",
     async ({ root, probe, helper, peek, socketPath }) => {
-      const session = await CoreRpcSession.connect(socketPath, { requireFramed: true });
+      const session = await connectFramedCoreViewer(socketPath);
       const supported = session.sizeControl;
       session.close();
       test.skip(!supported, "Requires a core with size control");

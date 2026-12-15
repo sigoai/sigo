@@ -59,28 +59,10 @@ afterEach(() => {
   }
 });
 
-describe("test daemon protocol switch", () => {
-  test("defaults to proto and honors explicit orpc opt-out", () => {
-    expect(resolveTestDaemonProtocol({})).toBe("proto");
-    expect(isProtoTestBackend({})).toBe(true);
-
-    expect(resolveTestDaemonProtocol({ SIGO_TEST_DAEMON_PROTOCOL: "orpc" })).toBe("orpc");
-    expect(isProtoTestBackend({ SIGO_TEST_DAEMON_PROTOCOL: "orpc" })).toBe(false);
-
-    expect(resolveTestDaemonProtocol({ SIGO_TEST_DAEMON_PROTOCOL: "proto" })).toBe("proto");
-    expect(isProtoTestBackend({ SIGO_TEST_DAEMON_PROTOCOL: "proto" })).toBe(true);
-
-    expect(resolveTestDaemonProtocol({ VITE_SIGO_DAEMON_PROTOCOL: "orpc" })).toBe("orpc");
-    expect(
-      resolveTestDaemonProtocol({
-        SIGO_TEST_DAEMON_PROTOCOL: "orpc",
-        VITE_SIGO_DAEMON_PROTOCOL: "proto",
-      }),
-    ).toBe("orpc");
-
-    expect(() => resolveTestDaemonProtocol({ SIGO_TEST_DAEMON_PROTOCOL: "grpc" })).toThrow(
-      /SIGO_TEST_DAEMON_PROTOCOL/,
-    );
+describe("test daemon protocol", () => {
+  test("always uses the generated Protobuf daemon backend after cutover", () => {
+    expect(resolveTestDaemonProtocol()).toBe("proto");
+    expect(isProtoTestBackend()).toBe(true);
   });
 });
 

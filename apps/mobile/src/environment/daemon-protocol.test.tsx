@@ -20,7 +20,7 @@ import { createRoot, type Root, type TestInstance } from "test-renderer";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ComputerUpdateCallout } from "../account/computer-screen.tsx";
-import { daemonProtocol, negotiateMobileDaemonHello } from "./daemon-protocol.ts";
+import { negotiateMobileDaemonHello } from "./daemon-protocol.ts";
 
 vi.mock("react-native", () => ({
   BackHandler: { addEventListener: () => ({ remove: () => undefined }) },
@@ -95,7 +95,7 @@ async function openProtoMuxPair(setup: (server: DaemonRpcServer) => void) {
   };
 }
 
-describe("mobile build-time daemon protocol switch", () => {
+describe("mobile Protobuf daemon protocol", () => {
   let root: Root | undefined;
 
   afterEach(() => {
@@ -103,10 +103,6 @@ describe("mobile build-time daemon protocol switch", () => {
       act(() => root?.unmount());
       root = undefined;
     }
-  });
-
-  it("defaults to proto when EXPO_PUBLIC_SIGO_DAEMON_PROTOCOL is unset", () => {
-    expect(daemonProtocol).toBe("proto");
   });
 
   it("negotiates hello over local mux cleanly", async () => {

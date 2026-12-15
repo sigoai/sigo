@@ -20,7 +20,6 @@ import {
 import { createMemoryCarrierPair, openLocalSession, type Carrier } from "@sigo/secure-channel";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { daemonProtocol } from "../src/daemon-protocol.ts";
 import { HostDaemonClient } from "../src/host-daemon-client.ts";
 import { serveWorkbenchApi } from "../src/workbench-protocol.ts";
 
@@ -80,7 +79,7 @@ async function startStubLoopbackDaemon(): Promise<{
   };
 }
 
-describe("desktop build-time daemon protocol switch", () => {
+describe("desktop Unix socket proto daemon protocol", () => {
   const cleanups: (() => Promise<void>)[] = [];
 
   afterEach(async () => {
@@ -89,35 +88,7 @@ describe("desktop build-time daemon protocol switch", () => {
     }
   });
 
-  it("defaults to proto when VITE_SIGO_DAEMON_PROTOCOL is unset", () => {
-    expect(daemonProtocol()).toBe("proto");
-  });
-
-  it("forwards requests directly in default orpc mode without invoking proto hello", async () => {
-    const stub = await startStubLoopbackDaemon();
-    cleanups.push(() => stub.close());
-
-    let protoOpened = false;
-    const client = new HostDaemonClient({
-      stateDirectory: stub.stateDirectory,
-      appVersion: "1.0.0",
-      protocol: "orpc",
-      openProtoCarrier() {
-        protoOpened = true;
-        throw new Error("Should not open proto carrier in orpc mode");
-      },
-    });
-    const response = await serveWorkbenchApi(
-      new Request("app://sigo/api/terminals", { method: "POST", body: "{}" }),
-      { lifetime: new AbortController(), hostDaemon: client.session() },
-    );
-
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ cores: [] });
-    expect(protoOpened).toBe(false);
-  });
-
-  it("negotiates hello over local mux in proto mode before forwarding requests", async () => {
+  it("negotiates hello over local mux before forwarding requests", async () => {
     const stub = await startStubLoopbackDaemon();
     cleanups.push(() => stub.close());
 
@@ -147,7 +118,6 @@ describe("desktop build-time daemon protocol switch", () => {
     const client = new HostDaemonClient({
       stateDirectory: stub.stateDirectory,
       appVersion: "1.5.0",
-      protocol: "proto",
       openProtoCarrier: () => proto.carrier,
     });
     const session = client.session();
@@ -191,7 +161,6 @@ describe("desktop build-time daemon protocol switch", () => {
       const client = new HostDaemonClient({
         stateDirectory: stub.stateDirectory,
         appVersion: "1.0.0",
-        protocol: "proto",
         openProtoCarrier: () => proto.carrier,
       });
 

@@ -13,7 +13,6 @@ import { useQuery } from "@tanstack/react-query";
 import { HTTPError } from "ky";
 
 import { pageOrigin } from "../account/page-location.ts";
-import { DAEMON_PROTOCOL } from "../environment/daemon-protocol.ts";
 import {
   computerClient,
   environmentKey,
@@ -53,7 +52,7 @@ export function createWebModelAccessTransport(client: EnvironmentClient): ModelA
     },
   };
 
-  if (DAEMON_PROTOCOL !== "proto" || client.target.via !== "local") {
+  if (client.target.via !== "local") {
     return orpcTransport;
   }
 

@@ -5,15 +5,9 @@ import {
   type TestEnvironmentChannel,
 } from "../environment-client.ts";
 import { startLinkedEnvironment } from "../linked-environment.ts";
-import { isProtoTestBackend } from "../proto-backend/index.ts";
-import { workbenchClient, type ContractCaseId, type WorkbenchTransport } from "./harness.ts";
+import { workbenchClient, type WorkbenchTransport } from "./harness.ts";
 
 // A real Host daemon and Account fixture with a Secure channel for each Trusted device.
-
-// Zero deviations on the Rust proto backend (SIGO-873).
-const PROTO_RELAY_DEVIATIONS: Partial<Record<ContractCaseId, string>> = {};
-
-const useProtoRustDaemon = isProtoTestBackend();
 
 export const relayDevice: WorkbenchTransport = {
   name: "中继",
@@ -21,7 +15,7 @@ export const relayDevice: WorkbenchTransport = {
   // The linked Host serves this workload without waking a second Runtime subscription.
   coreEventSessions: 1,
   multiClient: true,
-  deviations: useProtoRustDaemon ? PROTO_RELAY_DEVIATIONS : {},
+  deviations: {},
   async start({ root, core, browser }) {
     const linked = await startLinkedEnvironment({ browser, root, coreSocket: core.socketPath });
     const { target } = linked;

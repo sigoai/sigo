@@ -284,7 +284,6 @@ describe("Desktop proto OwnerAccessService & DeviceAccessService routes", () => 
     const client = new HostDaemonClient({
       stateDirectory: stateDir,
       appVersion: "1.0.0",
-      protocol: "proto",
     });
     cleanups.push(() => client.close());
     const window = { lifetime: new AbortController(), hostDaemon: client.session() };
@@ -391,7 +390,6 @@ describe("Desktop proto OwnerAccessService & DeviceAccessService routes", () => 
     const client = new HostDaemonClient({
       stateDirectory: stateDir,
       appVersion: "1.0.0",
-      protocol: "proto",
     });
     cleanups.push(() => client.close());
     const window = { lifetime: new AbortController(), hostDaemon: client.session() };

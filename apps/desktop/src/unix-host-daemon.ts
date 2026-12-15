@@ -42,7 +42,7 @@ function statesEqual(a: HostDaemonState, b: HostDaemonState): boolean {
 }
 
 /**
- * Desktop Host daemon lifecycle controller under `VITE_SIGO_DAEMON_PROTOCOL=proto` (SIGO-831, SIGO-840).
+ * Desktop Host daemon lifecycle controller over the Rust daemon Unix socket (ADR-0072).
  *
  * Connects directly to the Rust Host daemon over its local Unix domain socket instead of spawning
  * an in-process Electron utility Host daemon. Keeps `serving` true across fast daemon restarts via

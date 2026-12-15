@@ -33,7 +33,7 @@ async function requireRustProtoDaemon(): Promise<string> {
   const runtime = await detectBinaryRuntime(executable);
   test.skip(
     runtime !== "rust" && !isProtoTestBackend(),
-    "Requires Rust sigo executable (SIGO_TEST_CLI=target/release/sigo) or SIGO_TEST_DAEMON_PROTOCOL=proto.",
+    "Requires Rust sigo executable (SIGO_TEST_CLI or target/release/sigo).",
   );
   return executable;
 }
@@ -72,13 +72,11 @@ test("unconfigured Computer never spawns Runtime, then wakes on demand for Bots 
   };
   delete env.SIGO_RELAY_ORIGIN;
 
-  const previousProtocol = process.env.SIGO_TEST_DAEMON_PROTOCOL;
   const daemon = runHostDaemon(env, 15_000, false, executable);
   try {
     const origin = await daemon.origin;
     const daemonPid = daemon.pid;
     if (daemonPid === undefined) throw new Error("Missing daemon PID.");
-    process.env.SIGO_TEST_DAEMON_PROTOCOL = "proto";
 
     // 1. ADR-0072 zero-boot check: zero Runtime processes spawned across a full idle window.
     for (let i = 0; i < 6; i += 1) {
@@ -169,8 +167,6 @@ test("unconfigured Computer never spawns Runtime, then wakes on demand for Bots 
     expect(missingRes.status).toBe(404);
     expect(await missingRes.json()).toEqual({ error: "bot_not_found" });
   } finally {
-    if (previousProtocol === undefined) delete process.env.SIGO_TEST_DAEMON_PROTOCOL;
-    else process.env.SIGO_TEST_DAEMON_PROTOCOL = previousProtocol;
     await cleanUp(
       () => daemon.stop(),
       () => rmSync(root, { recursive: true, force: true }),
@@ -195,11 +191,9 @@ test("unavailable Runtime returns structured runtime_unavailable and surfaces de
   };
   delete env.SIGO_RELAY_ORIGIN;
 
-  const previousProtocol = process.env.SIGO_TEST_DAEMON_PROTOCOL;
   const daemon = runHostDaemon(env, 15_000, false, executable);
   try {
     const origin = await daemon.origin;
-    process.env.SIGO_TEST_DAEMON_PROTOCOL = "proto";
 
     const owner = await localOwnerFetch(stateDir, origin);
     const failed = await owner("/api/bots", {});
@@ -226,8 +220,6 @@ test("unavailable Runtime returns structured runtime_unavailable and surfaces de
     expect(checks.daemon).toMatchObject({ status: "pass", code: "running" });
     expect(checks.runtime_host).toMatchObject({ status: "fail", code: "runtime_unavailable" });
   } finally {
-    if (previousProtocol === undefined) delete process.env.SIGO_TEST_DAEMON_PROTOCOL;
-    else process.env.SIGO_TEST_DAEMON_PROTOCOL = previousProtocol;
     await cleanUp(
       () => daemon.stop(),
       () => rmSync(root, { recursive: true, force: true }),
@@ -257,13 +249,11 @@ test("SIGKILLing Runtime leaves live attached local terminal output byte-for-byt
   };
   delete env.SIGO_RELAY_ORIGIN;
 
-  const previousProtocol = process.env.SIGO_TEST_DAEMON_PROTOCOL;
   const daemon = runHostDaemon(env, 15_000, false, executable);
   try {
     const origin = await daemon.origin;
     const daemonPid = daemon.pid;
     if (daemonPid === undefined) throw new Error("Missing daemon PID.");
-    process.env.SIGO_TEST_DAEMON_PROTOCOL = "proto";
 
     const owner = await localOwnerFetch(stateDir, origin);
     const dirRes = await owner("/api/terminals");
@@ -331,8 +321,6 @@ test("SIGKILLing Runtime leaves live attached local terminal output byte-for-byt
       channel.close();
     }
   } finally {
-    if (previousProtocol === undefined) delete process.env.SIGO_TEST_DAEMON_PROTOCOL;
-    else process.env.SIGO_TEST_DAEMON_PROTOCOL = previousProtocol;
     await cleanUp(
       () => daemon.stop(),
       () => core.stop(),

@@ -46,7 +46,7 @@ for (let i = 0; i < cliArgs.length; i++) {
 
 const executable = executableArg
   ? resolve(executableArg)
-  : fileURLToPath(new URL("../../apps/cli/dist-bin/sigo", import.meta.url));
+  : fileURLToPath(new URL("../../target/release/sigo", import.meta.url));
 const root = mkdtempSync(join(tmpdir(), "sigo-startup-"));
 const nearestRank = (samples, percentile) => samples[Math.ceil(samples.length * percentile) - 1];
 const FLOOR_FALLBACK_THRESHOLD_MS = 2;

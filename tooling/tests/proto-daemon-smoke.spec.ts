@@ -25,7 +25,7 @@ async function requireRustProtoDaemon(): Promise<string> {
   const runtime = await detectBinaryRuntime(executable);
   test.skip(
     runtime !== "rust" && !isProtoTestBackend(),
-    "Requires Rust sigo executable (SIGO_TEST_CLI=target/release/sigo) or SIGO_TEST_DAEMON_PROTOCOL=proto.",
+    "Requires Rust sigo executable (SIGO_TEST_CLI or target/release/sigo).",
   );
   return executable;
 }
@@ -107,13 +107,11 @@ test("proto test-helper backend drives local terminal records rev 7 over Rust Un
   };
   delete env.SIGO_RELAY_ORIGIN;
 
-  const previousProtocol = process.env.SIGO_TEST_DAEMON_PROTOCOL;
   const daemon = runHostDaemon(env, 15_000, false, executable);
   try {
     const origin = await daemon.origin;
-    process.env.SIGO_TEST_DAEMON_PROTOCOL = "proto";
 
-    // Exercise the protocol-agnostic Helper API (`localOwnerFetch` + `openRecordsChannel`) under proto mode.
+    // Exercise the protocol-agnostic Helper API (`localOwnerFetch` + `openRecordsChannel`).
     const owner = await localOwnerFetch(stateDir, origin);
     const diagRes = await owner("/api/diagnostics");
     expect(diagRes.status).toBe(200);
@@ -175,8 +173,6 @@ test("proto test-helper backend drives local terminal records rev 7 over Rust Un
       channel.close();
     }
   } finally {
-    if (previousProtocol === undefined) delete process.env.SIGO_TEST_DAEMON_PROTOCOL;
-    else process.env.SIGO_TEST_DAEMON_PROTOCOL = previousProtocol;
     await cleanUp(
       () => daemon.stop(),
       () => core.stop(),

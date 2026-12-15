@@ -9,53 +9,38 @@ export {
   CoreProtocolError,
   CoreRpcError,
   CoreSessionError,
-  CoreSessions,
   isCoreFailure,
   isWriteOutcomeUnknown,
-} from "./infrastructure/core-sessions.ts";
+} from "./infrastructure/core-port-types.ts";
 export type {
+  ActiveCoreStream,
+  CellPixels,
+  CoreAttachedInstance,
+  CoreDocumentReply,
   CoreDocuments,
   CoreFileReadRequest,
   CoreFileReadResult,
   CoreGrid,
+  CoreInterruptOutcome,
   CoreMachineExecRequest,
   CoreMachineExecResult,
   CoreMachineTarget,
   CoreObservationRoute,
+  CoreObserveEvent,
   CoreObserveOptions,
+  CoreRawTerminal,
   CoreRunRequest,
   CoreSession,
-  CoreSessionsOptions,
-} from "./infrastructure/core-sessions.ts";
-export {
-  LocalCoreSessionManager,
-  type CoreIdentityChangedEvent,
-  type LocalCoreManagerOptions,
-  type LocalCoreSessionOpenedEvent,
-  type LocalCoreStatusChangedEvent,
-  type ManagedDirectorySnapshot,
-} from "./infrastructure/local-core-manager.ts";
-export {
+  CoreSessions,
+  DocInvalidatedEvent,
+  EnvironmentDeltaOrigin,
   EnvironmentProjection,
-  type CoreRawTerminal,
-  type DocInvalidatedEvent,
-  type EnvironmentDeltaOrigin,
-  type EnvironmentProjectionOptions,
-  type EnvironmentProjectionSnapshot,
-  type EnvironmentTerminalDelta,
-  type HostSyncTriggerEvent,
-  type TerminalSizeChange,
-  type ProjectedLocalCoreView,
-  type ProjectedTerminalCandidate,
-  type UpdateMachinesOptions,
-} from "./infrastructure/environment-projection.ts";
-export {
-  DEFAULT_MACHINE_RECHECK_MS,
-  MachineTargetProjection,
-  type MachineIdentityMismatchEvent,
-  type MachineSyncReason,
-  type MachineTargetProjectionOptions,
-} from "./infrastructure/machine-target-projection.ts";
+  EnvironmentTerminalDelta,
+  SendViewerCommand,
+  TerminalSizeChange,
+  ViewerCommand,
+  ViewerDisplay,
+} from "./infrastructure/core-port-types.ts";
 export { runRelayConnector, type RelayConnectorOptions } from "./infrastructure/relay-connector.ts";
 export {
   readEnvironmentChannelKeys,
@@ -63,18 +48,7 @@ export {
 } from "./infrastructure/relay-channel-keys.ts";
 export { loadRelayIdentity } from "./infrastructure/relay-identity.ts";
 export { scanLocalCoreSockets } from "./infrastructure/local-core-sockets.ts";
-export {
-  coreSocketPathSchema,
-  coreSocketSource,
-  listCoreCandidates,
-  loadCoreSelection,
-  reportCores,
-  resolveCoreSource,
-  saveCoreSelection,
-} from "./infrastructure/core-source.ts";
 export type { CoreCandidate, CoreReport, CoreSource } from "./contract.ts";
-export { CoreChoice, type CoreChoiceOptions } from "./infrastructure/core-choice.ts";
-export { CoreLog, type CoreLogRecordInput } from "./infrastructure/core-log.ts";
 export {
   linkEnvironmentToAccount,
   loginEnvironment,
@@ -128,5 +102,3 @@ export {
   type WorktreeRejection,
 } from "./infrastructure/worktree-add.ts";
 export type { RepositoryProjection, RepositoryWorktree } from "./contract.ts";
-
-export { openCoreFileTransfer, putMachineTerminalFile, type CoreFileTransfer } from "@sigo/hc-rpc";

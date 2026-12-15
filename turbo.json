@@ -43,7 +43,7 @@
     "build": {
       "dependsOn": ["^build"],
       "outputs": ["dist/**"],
-      "env": ["VITE_*", "EXPO_PUBLIC_SIGO_DAEMON_PROTOCOL", "SIGO_RELEASE_SHA"]
+      "env": ["VITE_*", "SIGO_RELEASE_SHA"]
     },
     "build:static": {
       "cache": false,
@@ -119,8 +119,6 @@
         "@sigo/relay-worker#build",
         "@sigo/self-host#build",
         "@sigo/turbo-cache#build",
-        "@sigo/host-daemon#build",
-        "@sigo/cli#build",
         "@sigo/desktop#build"
       ],
       "inputs": ["$TURBO_DEFAULT$", "pnpm-lock.yaml"],

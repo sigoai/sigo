@@ -3,7 +3,6 @@ import type { RoutineApiTransport } from "@sigo/routines/client";
 import { useBotRoutines as useSharedRoutines } from "@sigo/routines/headless";
 
 import { pageOrigin } from "../account/page-location.ts";
-import { DAEMON_PROTOCOL } from "../environment/daemon-protocol.ts";
 import {
   computerClient,
   environmentKey,
@@ -25,7 +24,7 @@ export function createWebRoutineTransport(client: EnvironmentClient): RoutineApi
     },
   };
 
-  if (DAEMON_PROTOCOL !== "proto" || client.target.via !== "local") {
+  if (client.target.via !== "local") {
     return orpcTransport;
   }
 

@@ -10,8 +10,6 @@ import {
   TERMINAL_RECORDS_PATH,
 } from "@sigo/terminals/contract";
 
-import { DAEMON_PROTOCOL } from "./daemon-protocol.ts";
-
 /** Raw binary revision-7 terminal records method name matching `crates/sigo-protocol/src/lib.rs`. */
 const METHOD_TERMINAL_RECORDS = "/sigo.terminal.v1.TerminalService/Records";
 
@@ -31,18 +29,13 @@ const PROTO_NOTIFICATIONS_PATHS = new Set([
 ]);
 
 /**
- * Build-time gated Protobuf Relay/local channel request, topic, early-topic, and raw stream
- * handlers for Web/Desktop renderer (`VITE_SIGO_DAEMON_PROTOCOL=proto`). Returns an empty object
- * in default `orpc` builds so dynamic `@sigo/environment/proto-relay`, `@sigo/terminals/proto-inbox`,
- * and `@sigo/daemon-protocol` imports are tree-shaken away.
+ * Protobuf Relay and local channel request, topic, early-topic, and raw stream handlers
+ * for Web and Desktop renderer (ADR-0072).
  */
 export function createWebProtoChannelHandlers(): Pick<
   ChannelManagerOptions,
   "openProtoRequest" | "openProtoTopic" | "acceptProtoEarlyTopic" | "openProtoStream"
 > {
-  if (DAEMON_PROTOCOL !== "proto") {
-    return {};
-  }
   return {
     openProtoRequest(session, path, body, options) {
       if (path === CHANNEL_PING_PATH) return undefined;

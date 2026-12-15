@@ -12,10 +12,9 @@ import {
   type TestInfo,
 } from "@playwright/test";
 
-import { CoreRpcSession } from "#test-fixtures/hc-rpc";
-
 import { startCoreFaultProxy, type CoreFaultProxy } from "./core-fault-fixture.ts";
 import { layoutRpc, startCore, type ProbeReading } from "./core-fixture.ts";
+import { connectFramedCoreViewer, type FramedCoreViewer } from "./core-fixture/framed-viewer.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
 import { createFilesRepoFixture } from "./files-repo-fixture.ts";
 import { startLinkedEnvironment } from "./linked-environment.ts";
@@ -59,7 +58,7 @@ export async function peekFixture(
   let files: ReturnType<typeof createFilesRepoFixture> | undefined;
   let core: Awaited<ReturnType<typeof startCore>> | undefined;
   let proxy: CoreFaultProxy | undefined;
-  let existingViewer: CoreRpcSession | undefined;
+  let existingViewer: FramedCoreViewer | undefined;
   try {
     files = createFilesRepoFixture();
     core = await startCore(join(root, "core"), "peek-parent", undefined, {
@@ -107,7 +106,7 @@ export async function peekFixture(
       ).result,
     ).toEqual({ version: 1 });
     if (!freshSize) {
-      const session = await CoreRpcSession.connect(core.socketPath, { requireFramed: true });
+      const session = await connectFramedCoreViewer(core.socketPath);
       if (session.sizeControl) {
         existingViewer = session;
         const address = core.extraAddresses[0];

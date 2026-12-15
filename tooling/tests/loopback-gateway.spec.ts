@@ -361,10 +361,7 @@ test("loopback gateway enforces Host, Origin, pageOrigins, COOP/COEP, single-use
 test("Browser lane: Local workbench loads over Rust proto mux, stays signed in after restart, and re-auths after key rotation", async ({
   page,
 }) => {
-  test.skip(
-    !protoMode,
-    "Runs in Browser/Proto lane with VITE_SIGO_DAEMON_PROTOCOL=proto web build.",
-  );
+  test.skip(!protoMode, "Runs against the Rust Host daemon loopback gateway.");
   const root = mkdtempSync("/tmp/sigo-browser-lane-");
   const core = await startCore(join(root, "core"), "browser-lane-probe");
   const env = isolatedEnv(root, "state", core.socketPath);

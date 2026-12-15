@@ -13,7 +13,6 @@ import { createStore } from "@sigo/state";
 
 import { pageOrigin } from "../account/page-location.ts";
 import { readDesktopBridge } from "../desktop/desktop-workbench.ts";
-import { DAEMON_PROTOCOL } from "../environment/daemon-protocol.ts";
 import { environmentKey, type EnvironmentClient } from "../environment/environment-api.ts";
 import { RemoteAccessRefused } from "../environment/remote-access.ts";
 import { openEnvironmentStreamTransport } from "../environment/stream-channel-transports.ts";
@@ -183,7 +182,7 @@ export function getFilesChannelClient(envClient: EnvironmentClient): FilesChanne
     }
   };
   const created =
-    DAEMON_PROTOCOL === "proto" && envClient.target.via === "local" && !readDesktopBridge()
+    envClient.target.via === "local" && !readDesktopBridge()
       ? createLazyProtoLocalFilesClient(onEnd)
       : createFilesChannelClient({
           connect: (events) =>

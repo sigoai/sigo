@@ -9,7 +9,6 @@ import { dirname, join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
-import { environmentSocketPath } from "../../apps/host-daemon/src/protocol-client.ts";
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { createdPersonalAccessTokenSchema } from "../../contexts/accounts/src/contract.ts";
 import {
@@ -168,7 +167,7 @@ test("doctor reports live Core, Relay, and signed-in account checks and identifi
       expect(healthy.stdout.includes(value)).toBe(false);
 
     const rustSocket = rustDaemonSocketPath(state);
-    const socket = existsSync(rustSocket) ? rustSocket : environmentSocketPath(state);
+    const socket = rustSocket;
     chmodSync(socket, 0o666);
     try {
       const unsafe = await runDoctor(automation, "--offline");

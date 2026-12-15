@@ -1071,7 +1071,19 @@ impl CoreSession {
 
         let result = match tokio::time::timeout(timeout, reply_rx).await {
             Ok(Ok(res)) => res,
-            Ok(Err(_)) => Err(self.closed_error()),
+            Ok(Err(_)) => Err(if options.write {
+                match self.closed_error() {
+                    CoreError::Session(session_err) => CoreError::session(
+                        (*session_err)
+                            .clone()
+                            .with_method(method)
+                            .with_outcome_unknown(true),
+                    ),
+                    other => other,
+                }
+            } else {
+                self.closed_error()
+            }),
             Err(_) => Err(CoreError::session(
                 CoreSessionError::new(
                     CoreSessionErrorStage::Rpc,
@@ -1079,7 +1091,8 @@ impl CoreSession {
                     format!("Core RPC `{method}` timed out."),
                 )
                 .with_method(method)
-                .with_duration(timeout),
+                .with_duration(timeout)
+                .with_outcome_unknown(options.write),
             )),
         };
 

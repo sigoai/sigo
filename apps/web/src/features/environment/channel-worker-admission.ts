@@ -1,4 +1,3 @@
-import { beginChannelGrant } from "@sigo/access/channel-client";
 import { AccessRefused, type WaitingApproval } from "@sigo/access/client";
 import {
   createLocalPortChannelCarrier,
@@ -29,7 +28,6 @@ import {
   type ChannelScope,
   type WorkbenchChannelScope,
 } from "./channel-port.ts";
-import { DAEMON_PROTOCOL } from "./daemon-protocol.ts";
 import {
   channelDeviceSigner,
   devicePublicKey,
@@ -268,11 +266,8 @@ export const connectRelay: ScopeConnect = (scope, read, mark, enrollment) => {
                 if (status.state === "expired") expired = true;
               },
             };
-            if (DAEMON_PROTOCOL === "proto") {
-              const { beginProtoChannelGrant } = await import("@sigo/environment/proto-relay");
-              return beginProtoChannelGrant(grantOptions, active);
-            }
-            return beginChannelGrant(grantOptions, active);
+            const { beginProtoChannelGrant } = await import("@sigo/environment/proto-relay");
+            return beginProtoChannelGrant(grantOptions, active);
           },
         }),
       });
@@ -320,9 +315,7 @@ export const connectRelay: ScopeConnect = (scope, read, mark, enrollment) => {
         },
       );
       void waiting.catch(() => {});
-      return DAEMON_PROTOCOL === "proto"
-        ? { ...connected, earlyAccepted: false, approval: waiting }
-        : { ...connected, approval: waiting };
+      return { ...connected, earlyAccepted: false, approval: waiting };
     } catch (error) {
       if (error instanceof AccessRefused) {
         refused = true;

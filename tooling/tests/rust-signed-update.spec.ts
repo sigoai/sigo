@@ -358,7 +358,6 @@ test("Rust live signed upgrade resumes terminal with zero gaps and rolls back br
 
   const core = await startCore(join(root, "core"), "rust-upgrade-probe");
   const feed = await startSignedFeed();
-  const previousProtocol = process.env.SIGO_TEST_DAEMON_PROTOCOL;
   let daemon: ReturnType<typeof runHostDaemon> | undefined;
 
   try {
@@ -391,7 +390,6 @@ test("Rust live signed upgrade resumes terminal with zero gaps and rolls back br
     const beforePid = (await readInstanceHolder(stateDir))?.pid;
     expect(beforePid).toBeTruthy();
 
-    process.env.SIGO_TEST_DAEMON_PROTOCOL = "proto";
     const owner = await localOwnerFetch(stateDir, origin);
     const dirRes = await owner("/api/terminals");
     expect(dirRes.status).toBe(200);
@@ -509,8 +507,6 @@ test("Rust live signed upgrade resumes terminal with zero gaps and rolls back br
       resumed.close();
     }
   } finally {
-    if (previousProtocol === undefined) delete process.env.SIGO_TEST_DAEMON_PROTOCOL;
-    else process.env.SIGO_TEST_DAEMON_PROTOCOL = previousProtocol;
     stopLiveDaemon(stateDir);
     await cleanUp(
       () => daemon?.stop(),

@@ -5,9 +5,8 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readFileSync,
+  readdirSync,
   realpathSync,
-  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -15,13 +14,15 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { fileURLToPath } from "node:url";
 
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
-import { refreshInactiveDaemonDefinition } from "../../apps/cli/src/daemon-service.ts";
-import { hasVersionedDefinition, writeDefinition } from "../../apps/cli/src/service-manager.ts";
+import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
+import { signInOnWeb } from "../../apps/server/test/web-sign-in.ts";
+import { createdPersonalAccessTokenSchema } from "../../contexts/accounts/src/contract.ts";
+import { accountEnvironmentsSchema } from "../../contexts/relay/src/contract.ts";
+import { startLocalService } from "./account-fixture.ts";
 import { compiledSigo, runHostDaemon, runSigo, runSigoCapture } from "./host-daemon-fixture.ts";
 
 const serviceOutput = z.object({
@@ -32,12 +33,74 @@ const serviceOutput = z.object({
   text: z.string().optional(),
 });
 
-const shim = fileURLToPath(new URL("../../apps/cli/shim/sigo", import.meta.url));
+function xmlEscape(value: string): string {
+  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+}
+
+function writeTestLaunchAgent(options: {
+  home: string;
+  stateDirectory: string;
+  label: string;
+  serviceOrigin: string;
+  executable: string;
+}): string {
+  const agentsDir = join(options.home, "Library", "LaunchAgents");
+  const logFile = join(options.stateDirectory, "logs", `${options.label}.log`);
+  mkdirSync(agentsDir, { recursive: true, mode: 0o700 });
+  mkdirSync(dirname(logFile), { recursive: true, mode: 0o700 });
+  const definition = join(agentsDir, `${options.label}.plist`);
+  const plist = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+<key>Label</key><string>${xmlEscape(options.label)}</string>
+<key>AssociatedBundleIdentifiers</key><array><string>sh.sigo.desktop</string></array>
+<key>ProgramArguments</key><array><string>${xmlEscape(options.executable)}</string><string>daemon</string><string>run</string></array>
+<key>ProcessType</key><string>Interactive</string>
+<key>RunAtLoad</key><true/>
+<key>ExitTimeOut</key><integer>10</integer>
+<key>ThrottleInterval</key><integer>10</integer>
+<key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+<key>EnvironmentVariables</key><dict>
+<key>HOME</key><string>${xmlEscape(options.home)}</string>
+<key>SIGO_STATE_DIR</key><string>${xmlEscape(options.stateDirectory)}</string>
+<key>SIGO_SERVICE_ORIGIN</key><string>${xmlEscape(options.serviceOrigin)}</string>
+<key>SIGO_DAEMON_MANAGED</key><string>1</string>
+</dict>
+<key>StandardOutPath</key><string>${xmlEscape(logFile)}</string>
+<key>StandardErrorPath</key><string>${xmlEscape(logFile)}</string>
+</dict>
+</plist>
+`;
+  writeFileSync(definition, plist, { mode: 0o600 });
+  return definition;
+}
+
+function legacyServiceDir(home: string): { dir: string; ext: string } {
+  return process.platform === "darwin"
+    ? { dir: join(home, "Library", "LaunchAgents"), ext: ".plist" }
+    : { dir: join(home, ".config", "systemd", "user"), ext: ".service" };
+}
 
 test("the installed shim follows current and preserves arguments and exit status", () => {
   const home = mkdtempSync(join(tmpdir(), "sigo-shim-"));
+  const binDir = join(home, "bin");
   try {
-    const root = join(home, ".sigo", "runtime");
+    const bootstrap = runSigoCapture(
+      {
+        HOME: home,
+        PATH: process.env.PATH,
+        SIGO_STATE_DIR: join(home, "state"),
+        SIGO_SERVICE_ORIGIN: "http://127.0.0.1:1",
+      },
+      ["update", "--bootstrap", "--install-command", "--bin-dir", binDir],
+    );
+    expect(bootstrap.code, bootstrap.output).toBe(0);
+    const shim = join(binDir, "sigo");
+    expect(existsSync(shim)).toBe(true);
+
+    const root = join(home, ".sigo-host", "runtime");
+    rmSync(root, { recursive: true, force: true });
     for (const [version, code] of [
       ["1.0.0", 0],
       ["2.0.0", 7],
@@ -63,7 +126,7 @@ test("the installed shim follows current and preserves arguments and exit status
     expect(invoke()).toMatchObject({ status: 7, stdout: "2.0.0\n" });
     rmSync(current);
     symlinkSync("../outside", current);
-    mkdirSync(join(home, ".sigo", "outside"));
+    mkdirSync(join(home, ".sigo-host", "outside"), { recursive: true });
     expect(invoke()).toMatchObject({
       status: 1,
       stderr: expect.stringContaining("sigo update"),
@@ -89,6 +152,91 @@ test("daemon install reports how to recover an empty runtime store", () => {
     expect(existsSync(join(home, "Library", "LaunchAgents"))).toBe(false);
     expect(existsSync(join(home, ".config", "systemd", "user"))).toBe(false);
   } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("Rust cutover install idempotently unregisters legacy sh.sigo.daemon.* services, prints re-link guidance, and preserves Computer quota", async () => {
+  test.setTimeout(60_000);
+  const home = mkdtempSync(join(tmpdir(), "sigo-cutover-"));
+  const stateDir = join(home, "state");
+  const binDir = join(home, "bin");
+  const github = fakeGitHub();
+  const started = await startLocalService({ webOrigin: "https://web.test", github });
+  try {
+    const session = await signInOnWeb(started.service, github);
+    const patResponse = await started.service.fetch("/api/auth/personal-access-token/create", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${session}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "cutover-test", expiresInDays: 7 }),
+    });
+    expect(patResponse.status).toBe(200);
+    const pat = createdPersonalAccessTokenSchema.parse(await patResponse.json());
+
+    const env = {
+      HOME: home,
+      PATH: process.env.PATH,
+      SIGO_STATE_DIR: stateDir,
+      SIGO_SERVICE_ORIGIN: started.service.origin.origin,
+    };
+
+    // Link this Computer so the account has 1 active Computer quota slot before cutover.
+    const linked = runSigoCapture(env, ["computer", "link", "--token", pat.token, "--json"]);
+    expect(linked.code, linked.output).toBe(0);
+
+    const listComputers = async () => {
+      const response = await started.service.fetch("/v1/account/environments", {
+        headers: { Authorization: `Bearer ${session}` },
+      });
+      expect(response.status).toBe(200);
+      return accountEnvironmentsSchema.parse(await response.json()).environments;
+    };
+    const beforeCutover = await listComputers();
+    expect(beforeCutover).toHaveLength(1);
+
+    // Stage a legacy TypeScript sh.sigo.daemon.* service unit alongside a Rust sh.sigo.host.* sibling.
+    const { dir, ext } = legacyServiceDir(home);
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const legacyFile = join(dir, `sh.sigo.daemon.legacy1.unit1${ext}`);
+    const rustSiblingFile = join(dir, `sh.sigo.host.keep1.unit1${ext}`);
+    writeFileSync(legacyFile, "# legacy TS Host daemon service\n", { mode: 0o600 });
+    writeFileSync(rustSiblingFile, "# Rust Host daemon service\n", { mode: 0o600 });
+    let legacyWantsLink: string | undefined;
+    if (process.platform === "linux") {
+      const wantsDir = join(dir, "default.target.wants");
+      mkdirSync(wantsDir, { recursive: true, mode: 0o700 });
+      legacyWantsLink = join(wantsDir, `sh.sigo.daemon.legacy1.unit1${ext}`);
+      symlinkSync(legacyFile, legacyWantsLink);
+    }
+
+    // First cutover bootstrap removes the legacy service and prints re-link / re-approve guidance.
+    const first = runSigoCapture(env, [
+      "update",
+      "--bootstrap",
+      "--install-command",
+      "--bin-dir",
+      binDir,
+    ]);
+    expect(first.code, first.output).toBe(0);
+    expect(existsSync(legacyFile)).toBe(false);
+    if (legacyWantsLink) expect(existsSync(legacyWantsLink)).toBe(false);
+    expect(existsSync(rustSiblingFile)).toBe(true);
+    expect(first.stdout).toContain("sh.sigo.daemon.legacy1.unit1");
+    expect(first.stdout).toContain("sigo computer link");
+    expect(first.stdout).toContain("sigo device approve");
+
+    // Second run is idempotent: succeeds cleanly when no legacy service remains.
+    const second = runSigoCapture(env, ["update", "--bootstrap"]);
+    expect(second.code, second.output).toBe(0);
+    expect(readdirSync(dir).filter((entry) => entry.startsWith("sh.sigo.daemon."))).toEqual([]);
+    expect(existsSync(rustSiblingFile)).toBe(true);
+
+    // Computer quota is unchanged by cutover installation.
+    const afterCutover = await listComputers();
+    expect(afterCutover).toHaveLength(beforeCutover.length);
+    expect(afterCutover[0]?.id).toBe(beforeCutover[0]?.id);
+  } finally {
+    await started.service.dispose();
     rmSync(home, { recursive: true, force: true });
   }
 });
@@ -124,7 +272,7 @@ test("the compiled managed daemon serves an existing closed WAL database without
   }
 });
 
-test("native user manager runs, stops, and unregisters independent Host daemon services", async () => {
+test("native user manager runs, stops, unregisters legacy TS services, and cleans up independent Host daemon services", async () => {
   test.skip(
     process.env.SIGO_TEST_USER_SERVICES !== "1",
     "Requires a disposable launchd or systemd user session (SIGO_TEST_USER_SERVICES=1).",
@@ -136,7 +284,7 @@ test("native user manager runs, stops, and unregisters independent Host daemon s
   const second = join(root, "b");
   const alias = join(root, "alias");
   const home = process.platform === "darwin" ? join(root, "home") : homedir();
-  const store = join(home, ".sigo", "runtime");
+  const store = join(home, ".sigo-host", "runtime");
   const release = join(store, "versions", "0.0.0-ci");
   const executable = join(release, "sigo");
   const serviceOrigin = "http://127.0.0.1:1";
@@ -155,32 +303,6 @@ test("native user manager runs, stops, and unregisters independent Host daemon s
     expect(result.code, result.output).toBe(0);
     const output: unknown = JSON.parse(result.stdout);
     return serviceOutput.parse(output);
-  };
-  const registeredService = (directory: string, label: string) => {
-    const mac = process.platform === "darwin";
-    return {
-      home,
-      stateDirectory: directory,
-      label,
-      definition: mac
-        ? join(home, "Library", "LaunchAgents", `${label}.plist`)
-        : join(home, ".config", "systemd", "user", `${label}.service`),
-      logFile: join(directory, "logs", `${label}.log`),
-      manager: mac ? ("launchd" as const) : ("systemd" as const),
-      environment: {
-        HOME: home,
-        SIGO_STATE_DIR: directory,
-        SIGO_SERVICE_ORIGIN: serviceOrigin,
-        SIGO_DAEMON_MANAGED: "1",
-      },
-    };
-  };
-  const launcher = join(store, "daemon", "sigo");
-  const prepareLaunchAgent = async (directory: string, label: string) => {
-    mkdirSync(dirname(launcher), { recursive: true, mode: 0o700 });
-    copyFileSync(shim, launcher);
-    chmodSync(launcher, 0o755);
-    await writeDefinition(registeredService(directory, label), launcher);
   };
   const processFor = async (directory: string) => {
     await expect
@@ -209,7 +331,6 @@ test("native user manager runs, stops, and unregisters independent Host daemon s
 
   let ownsFixture = false;
   try {
-    // An existing runtime store belongs to the caller, even in an explicitly disposable session.
     mkdirSync(dirname(store), { recursive: true, mode: 0o700 });
     mkdirSync(store, { mode: 0o700 });
     ownsFixture = true;
@@ -219,6 +340,12 @@ test("native user manager runs, stops, and unregisters independent Host daemon s
     if (process.platform === "darwin")
       execFileSync("/usr/bin/codesign", ["--force", "--sign", "-", executable]);
     symlinkSync("versions/0.0.0-ci", join(store, "current"));
+
+    // Stage a legacy sh.sigo.daemon.* unit to prove daemon install unregisters it idempotently.
+    const { dir: svcDir, ext: svcExt } = legacyServiceDir(home);
+    mkdirSync(svcDir, { recursive: true, mode: 0o700 });
+    const legacyDef = join(svcDir, `sh.sigo.daemon.oldts.service${svcExt}`);
+    writeFileSync(legacyDef, "# legacy\n", { mode: 0o600 });
 
     const initial = service(first, "status");
     expect(initial).toMatchObject({ installed: false, state: "not_installed" });
@@ -235,9 +362,22 @@ test("native user manager runs, stops, and unregisters independent Host daemon s
       });
       expect(service(first, "status").installed).toBe(false);
       // The native lifecycle fixture uses an ad hoc executable. Release CI checks the signed install path.
-      await prepareLaunchAgent(first, initial.label);
+      writeTestLaunchAgent({
+        home,
+        stateDirectory: first,
+        label: initial.label,
+        serviceOrigin,
+        executable,
+      });
     }
     const a = service(first, "install");
+    expect(a.label.startsWith("sh.sigo.host.")).toBe(true);
+    expect(existsSync(legacyDef)).toBe(false);
+    // Installing a second time is idempotent and leaves only sh.sigo.host.* units.
+    const aRepeat = service(first, "install");
+    expect(aRepeat.label).toBe(a.label);
+    expect(readdirSync(svcDir).filter((entry) => entry.startsWith("sh.sigo.daemon."))).toEqual([]);
+
     const originalPid = await processFor(first);
     const doctor = runSigoCapture({ ...env, SIGO_STATE_DIR: first }, [
       "doctor",
@@ -265,6 +405,11 @@ test("native user manager runs, stops, and unregisters independent Host daemon s
         }).trim(),
       ).toBe("true");
       expect(
+        execFileSync("/usr/bin/plutil", ["-extract", "ProcessType", "raw", definition], {
+          encoding: "utf8",
+        }).trim(),
+      ).toBe("Interactive");
+      expect(
         execFileSync(
           "/usr/bin/plutil",
           ["-extract", "AssociatedBundleIdentifiers.0", "raw", definition],
@@ -291,7 +436,13 @@ test("native user manager runs, stops, and unregisters independent Host daemon s
       label: expect.not.stringMatching(a.label),
     });
     if (process.platform === "darwin") {
-      await prepareLaunchAgent(second, service(second, "status").label);
+      writeTestLaunchAgent({
+        home,
+        stateDirectory: second,
+        label: service(second, "status").label,
+        serviceOrigin,
+        executable,
+      });
     }
     const b = service(second, "install");
     const otherPid = await processFor(second);
@@ -306,39 +457,9 @@ test("native user manager runs, stops, and unregisters independent Host daemon s
     expect(service(alias, "stop")).toMatchObject({ installed: true, state: "stopped" });
     await gone(originalPid);
     expect(service(second, "status")).toMatchObject({ state: "running", pid: otherPid });
-    const firstRegistration = registeredService(first, a.label);
-    expect(readFileSync(firstRegistration.definition, "utf8")).toContain(launcher);
-    // Exercise migration from a definition installed by the previous CLI.
-    await writeDefinition(firstRegistration, executable);
-    expect(await hasVersionedDefinition(firstRegistration)).toBe(true);
-    const upgraded = join(store, "versions", "0.0.0-upgraded", "sigo");
-    mkdirSync(dirname(upgraded), { recursive: true, mode: 0o700 });
-    copyFileSync(executable, upgraded);
-    chmodSync(upgraded, 0o755);
-    symlinkSync("versions/0.0.0-upgraded", join(store, "next"));
-    renameSync(join(store, "next"), join(store, "current"));
 
-    // The signed updater runs this reconciliation after selecting current for a stopped service.
-    const previousHome = process.env.HOME;
-    const previousOrigin = process.env.SIGO_SERVICE_ORIGIN;
-    try {
-      process.env.HOME = home;
-      process.env.SIGO_SERVICE_ORIGIN = serviceOrigin;
-      await refreshInactiveDaemonDefinition(first, readFileSync(shim, "utf8"));
-    } finally {
-      if (previousHome === undefined) delete process.env.HOME;
-      else process.env.HOME = previousHome;
-      if (previousOrigin === undefined) delete process.env.SIGO_SERVICE_ORIGIN;
-      else process.env.SIGO_SERVICE_ORIGIN = previousOrigin;
-    }
-    expect(await hasVersionedDefinition(firstRegistration)).toBe(false);
-    expect(service(first, "status")).toMatchObject({ state: "stopped", pid: null });
-    expect(service(second, "status")).toMatchObject({ state: "running", pid: otherPid });
     service(first, "start");
     const restartedPid = await processFor(first);
-    expect(
-      execFileSync("ps", ["-p", String(restartedPid), "-o", "command="], { encoding: "utf8" }),
-    ).toContain(upgraded);
     expect(service(second, "status")).toMatchObject({ state: "running", pid: otherPid });
 
     service(first, "restart");

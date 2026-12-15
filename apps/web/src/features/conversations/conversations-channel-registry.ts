@@ -12,7 +12,6 @@ import { createLoopbackChannelCarrier } from "@sigo/relay/channel-client";
 
 import { pageOrigin } from "../account/page-location.ts";
 import { readDesktopBridge } from "../desktop/desktop-workbench.ts";
-import { DAEMON_PROTOCOL } from "../environment/daemon-protocol.ts";
 import {
   ensureLocalProtocolReady,
   environmentKey,
@@ -28,7 +27,7 @@ async function connectConversationsTransport(
   envClient: EnvironmentClient,
   events: ConversationsTransportEvents,
 ): Promise<ConversationsTransport> {
-  if (DAEMON_PROTOCOL === "proto" && envClient.target.via === "local" && !readDesktopBridge()) {
+  if (envClient.target.via === "local" && !readDesktopBridge()) {
     await ensureLocalProtocolReady();
     const { openProtoLocalConversationsTransport } = await import("@sigo/conversations/proto");
     return openProtoLocalConversationsTransport(

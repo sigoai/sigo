@@ -44,9 +44,8 @@ export interface LaunchOptions {
   /** Override startup allowance for a test that provisions native services or a packaged runtime. */
   launchTimeoutMs?: number;
   /**
-   * External daemon executable to launch alongside Electron (used by the Desktop proto lane when
-   * `VITE_SIGO_DAEMON_PROTOCOL=proto` and `SIGO_TEST_CLI` are set). Set `manageDaemon: false` when
-   * a test manages daemon start/restart itself.
+   * External daemon executable to launch alongside Electron (defaults to `SIGO_TEST_CLI` or
+   * `target/release/sigo`). Set `manageDaemon: false` when a test manages daemon start/restart itself.
    */
   daemonExecutable?: string;
   manageDaemon?: boolean;
@@ -96,9 +95,8 @@ export async function launchDesktop(
   );
   // The packaged UI uses its normal managed client path. Provision the actual bundled binary
   // outside Electron so CI never registers a service in the runner's login session.
-  // In the unpackaged Desktop proto lane (`VITE_SIGO_DAEMON_PROTOCOL=proto` + `SIGO_TEST_CLI`),
-  // Electron itself supervises the Rust daemon via `SIGO_HOST_DAEMON_BIN` (single-service probe,
-  // crash restart, and clean shutdown on quit).
+  // In unpackaged Desktop runs, Electron itself supervises the Rust daemon via
+  // `SIGO_HOST_DAEMON_BIN` (single-service probe, crash restart, and clean shutdown on quit).
   const daemon =
     installedRuntime &&
     runHostDaemon({ ...isolated, SIGO_DAEMON_MANAGED: "1" }, 20_000, false, installedRuntime);
