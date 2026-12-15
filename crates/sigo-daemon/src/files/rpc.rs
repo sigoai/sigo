@@ -1539,12 +1539,23 @@ mod tests {
             streams.clone(),
             layout.clone(),
         );
-        let inbox = crate::agents::inbox_service::InboxService::new(
+        let marks = crate::agents::inbox_store::InboxMarksStore::new(
+            state_dir,
+            "env-test".to_owned(),
+            SupervisionRegistry::new(),
+        );
+        let inbox = crate::agents::inbox_service::InboxService::new(agents.clone(), marks.clone());
+        let access = AccessManager::new(state_dir.to_path_buf());
+        let notifications = crate::notifications::NotificationsManager::new(
+            state_dir.to_path_buf(),
             agents.clone(),
-            crate::agents::inbox_store::InboxMarksStore::new(
-                state_dir,
+            marks,
+            access.clone(),
+            streams.clone(),
+            crate::notifications::handoff::DesktopHandoffTracker::new(
                 "env-test".to_owned(),
-                SupervisionRegistry::new(),
+                agents.clone(),
+                streams.clone(),
             ),
         );
         let worktree = crate::worktree::WorktreeManager::new(
@@ -1564,11 +1575,12 @@ mod tests {
             core_config,
             relay_state: RelayState::new(),
             supervision: SupervisionRegistry::new(),
-            access: AccessManager::new(state_dir.to_path_buf()),
+            access,
             files: crate::files::FilesManager::new(),
             streams,
             agents,
             inbox,
+            notifications,
             layout,
             terminal_directory,
             worktree,

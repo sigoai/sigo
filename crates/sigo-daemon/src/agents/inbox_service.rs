@@ -27,11 +27,12 @@ use sigo_protocol::terminals::v1::{
     InboxControlHolder, InboxControlHolderKind, InboxCursor, InboxDisplayEntry,
     InboxDisplaySnapshot, InboxEntry as ProtoInboxEntry,
     InboxEntryIdentity as ProtoInboxEntryIdentity, InboxFallbackTerminal, InboxHandlerInfo,
-    InboxMark as ProtoInboxMark, InboxMarkAction as ProtoInboxMarkAction, InboxQuickReplyInput,
-    InboxQuickReplyInputKind, InboxRemoved, InboxRequestStatus, InboxResumed, InboxSnapshot,
-    MarkInboxRequest, MarkInboxResponse, PreviewInboxRequest, PreviewInboxResponse,
-    ReplyInboxRequest, ReplyInboxResponse, StreamInboxDisplayRequest, StreamInboxDisplayResponse,
-    StreamInboxRequest, StreamInboxResponse, stream_inbox_display_response, stream_inbox_response,
+    InboxHandoff as ProtoInboxHandoff, InboxMark as ProtoInboxMark,
+    InboxMarkAction as ProtoInboxMarkAction, InboxQuickReplyInput, InboxQuickReplyInputKind,
+    InboxRemoved, InboxRequestStatus, InboxResumed, InboxSnapshot, MarkInboxRequest,
+    MarkInboxResponse, PreviewInboxRequest, PreviewInboxResponse, ReplyInboxRequest,
+    ReplyInboxResponse, StreamInboxDisplayRequest, StreamInboxDisplayResponse, StreamInboxRequest,
+    StreamInboxResponse, stream_inbox_display_response, stream_inbox_response,
 };
 use sigo_protocol::{
     DOMAIN_CODE_CORE_UNAVAILABLE, DOMAIN_CODE_INVALID_REQUEST, DOMAIN_CODE_OUTCOME_UNKNOWN,
@@ -51,6 +52,8 @@ use crate::agents::inbox_store::{InboxEntryIdentity, InboxMarksStore, PersistedM
 use crate::agents::projection::{
     AgentProjectionManager, is_valid_quick_reply_key, is_valid_quick_reply_text,
 };
+use crate::notifications::NotificationsManager;
+use crate::notifications::handoff::DesktopHandoffTracker;
 use crate::peer::PeerCredentials;
 use crate::rpc_server::DaemonRpcState;
 
@@ -147,6 +150,9 @@ pub enum InboxDiff {
 }
 
 pub fn diff_inbox(previous: &TerminalInbox, next: &TerminalInbox) -> Vec<InboxDiff> {
+    if previous.handoff != next.handoff {
+        return vec![InboxDiff::Snapshot(next.clone())];
+    }
     if previous.fallback.is_some() || next.fallback.is_some() {
         return if previous == next {
             Vec::new()
@@ -236,6 +242,12 @@ pub fn inbox_to_proto(inbox: &TerminalInbox) -> InboxSnapshot {
         entries,
         has_fallback,
         fallback,
+        handoff: inbox.handoff.as_ref().map(|h| ProtoInboxHandoff {
+            reference: Some(ref_to_proto(&h.reference)),
+            title: h.title.clone(),
+            left_at: h.left_at,
+            expires_at: h.expires_at,
+        }),
     }
 }
 
@@ -655,6 +667,8 @@ fn resolve_caller_holder(caller: &SessionCaller, access: &AccessManager) -> Cont
 pub struct InboxService {
     agents: AgentProjectionManager,
     marks: InboxMarksStore,
+    handoff: Arc<StdMutex<Option<DesktopHandoffTracker>>>,
+    notifications: Arc<StdMutex<Option<NotificationsManager>>>,
     replay: Arc<StdMutex<InboxReplay>>,
     display_replay: Arc<StdMutex<InboxDisplayReplay>>,
     handlers: Arc<StdMutex<HashMap<String, InboxHandlerRecord>>>,
@@ -666,6 +680,8 @@ impl InboxService {
         Self {
             agents,
             marks,
+            handoff: Arc::new(StdMutex::new(None)),
+            notifications: Arc::new(StdMutex::new(None)),
             replay: Arc::new(StdMutex::new(InboxReplay::new())),
             display_replay: Arc::new(StdMutex::new(InboxDisplayReplay::new())),
             handlers: Arc::new(StdMutex::new(HashMap::new())),
@@ -673,20 +689,51 @@ impl InboxService {
         }
     }
 
+    /// Attaches the Desktop handoff tracker so `GetInbox` and `StreamInbox` carry transient
+    /// handoff entries without affecting push notifications.
+    pub fn attach_handoff(&self, handoff: DesktopHandoffTracker) {
+        *self.handoff.lock().expect("inbox handoff lock") = Some(handoff);
+    }
+
+    /// Attaches `NotificationsManager` so `ReplyInbox` marks the replying device's push alerts as
+    /// read before sending input (preventing "Handled elsewhere" on the replying device).
+    pub fn attach_notifications(&self, notifications: NotificationsManager) {
+        *self.notifications.lock().expect("inbox notifications lock") = Some(notifications);
+    }
+
+    fn subscribe_handoff(&self) -> Option<watch::Receiver<u64>> {
+        self.handoff
+            .lock()
+            .expect("inbox handoff lock")
+            .as_ref()
+            .map(DesktopHandoffTracker::subscribe)
+    }
+
+    fn decorate_with_handoff(&self, inbox: &TerminalInbox) -> TerminalInbox {
+        let mut decorated = self.marks.decorate(inbox);
+        decorated.handoff = self
+            .handoff
+            .lock()
+            .expect("inbox handoff lock")
+            .as_ref()
+            .and_then(DesktopHandoffTracker::current);
+        decorated
+    }
+
     pub fn marks(&self) -> &InboxMarksStore {
         &self.marks
     }
 
-    /// Returns the latest marks-decorated `TerminalInbox`, or `None` if no core is connected.
+    /// Returns the latest marks-and-handoff-decorated `TerminalInbox`, or `None` if no core is connected.
     pub fn current_decorated(&self) -> Option<TerminalInbox> {
         let projected = self.agents.current()?;
-        Some(self.marks.decorate(&projected.inbox))
+        Some(self.decorate_with_handoff(&projected.inbox))
     }
 
-    /// Waits briefly for initial projection (or reads fresh from core) and applies marks.
+    /// Waits briefly for initial projection (or reads fresh from core) and applies marks and handoff.
     pub async fn ensure_decorated(&self) -> Option<TerminalInbox> {
         let projected = self.agents.ensure_projected().await?;
-        Some(self.marks.decorate(&projected.inbox))
+        Some(self.decorate_with_handoff(&projected.inbox))
     }
 
     /// Handles `InboxService/GetInbox`.
@@ -875,7 +922,7 @@ impl InboxService {
         };
 
         if terminal.state != TerminalState::Live
-            || Some(terminal.created_ms) != identity.created_at
+            || (terminal.created_ms > 0).then_some(terminal.created_ms) != identity.created_at
             || terminal.turn != identity.turn
         {
             return Ok(());
@@ -948,7 +995,7 @@ impl InboxService {
             Err(trailer) => return Err(trailer),
         };
         if terminal.state != TerminalState::Live
-            || Some(terminal.created_ms) != identity.created_at
+            || (terminal.created_ms > 0).then_some(terminal.created_ms) != identity.created_at
             || terminal.turn != identity.turn
         {
             return Ok(());
@@ -1022,7 +1069,8 @@ impl InboxService {
             Err(trailer) => return Err(trailer),
         };
         if terminal.state != TerminalState::Live
-            || (identity.created_at.is_some() && Some(terminal.created_ms) != identity.created_at)
+            || (identity.created_at.is_some()
+                && (terminal.created_ms > 0).then_some(terminal.created_ms) != identity.created_at)
         {
             return Ok(());
         }
@@ -1126,6 +1174,7 @@ impl InboxService {
 
         let mut proj_rx = self.agents.subscribe_version();
         let mut marks_rx = self.marks.subscribe();
+        let mut handoff_rx = self.subscribe_handoff();
 
         let Some(mut previous) = self.ensure_decorated().await else {
             return Err(Trailer::error(
@@ -1170,6 +1219,17 @@ impl InboxService {
                     }
                 }
                 res = marks_rx.changed() => {
+                    if res.is_err() {
+                        return Ok(());
+                    }
+                }
+                res = async {
+                    if let Some(ref mut rx) = handoff_rx {
+                        rx.changed().await
+                    } else {
+                        std::future::pending().await
+                    }
+                }, if handoff_rx.is_some() => {
                     if res.is_err() {
                         return Ok(());
                     }
@@ -1432,6 +1492,19 @@ impl InboxService {
             ));
         }
 
+        // Record that this device is replying before sending input so the push loop will not send
+        // "Handled elsewhere" back to the replying device when the request transitions to handled.
+        if let SessionCaller::Relay(ctx) = caller {
+            let notif = self
+                .notifications
+                .lock()
+                .expect("inbox notifications lock")
+                .clone();
+            if let Some(notifications) = notif {
+                notifications.record_replied(&ctx.device_id, &request);
+            }
+        }
+
         let Some((projected, sessions)) =
             tokio::time::timeout(QUICK_REPLY_TIMEOUT, self.agents.read_inbox_fresh())
                 .await
@@ -1476,6 +1549,19 @@ impl InboxService {
                 DOMAIN_CODE_SESSION_REQUIRED,
                 "Trusted device session required.",
             ));
+        }
+
+        // Record that this device is replying before sending input so the push loop will not send
+        // "Handled elsewhere" back to the replying device when the request transitions to handled.
+        if let SessionCaller::Relay(ctx) = caller {
+            let notif = self
+                .notifications
+                .lock()
+                .expect("inbox notifications lock")
+                .clone();
+            if let Some(notifications) = notif {
+                notifications.record_replied(&ctx.device_id, &request);
+            }
         }
 
         let Some(session) = sessions.get(&request.reference.core_id) else {
@@ -1752,6 +1838,7 @@ impl InboxService {
             .and_then(|c| self.replay.lock().expect("replay lock").find(c));
         let mut proj_rx = self.agents.subscribe_version();
         let mut marks_rx = self.marks.subscribe();
+        let mut handoff_rx = self.subscribe_handoff();
 
         // Wait for the first available snapshot (immediate if core is already connected).
         let mut previous = if let Some(current) = self.current_decorated() {
@@ -1819,6 +1906,13 @@ impl InboxService {
                 _ = close_rx.wait_for(|&v| v) => 1u8,
                 res = proj_rx.changed() => if res.is_err() { 1u8 } else { 2u8 },
                 res = marks_rx.changed() => if res.is_err() { 1u8 } else { 2u8 },
+                res = async {
+                    if let Some(ref mut rx) = handoff_rx {
+                        rx.changed().await
+                    } else {
+                        std::future::pending().await
+                    }
+                }, if handoff_rx.is_some() => if res.is_err() { 1u8 } else { 2u8 },
             };
             match wait_outcome {
                 0 => return,
@@ -2091,12 +2185,14 @@ mod tests {
                 },
                 title: "plain".to_owned(),
             }]),
+            handoff: None,
         };
         assert!(diff_inbox(&fallback, &fallback).is_empty());
 
         let one = TerminalInbox {
             entries: vec![sample_entry("t1", AgentState::Blocked, false)],
             fallback: None,
+            handoff: None,
         };
         assert_eq!(
             diff_inbox(&fallback, &one),
@@ -2109,6 +2205,7 @@ mod tests {
                 sample_entry("t2", AgentState::Working, false),
             ],
             fallback: None,
+            handoff: None,
         };
         let diffs = diff_inbox(&one, &updated);
         assert_eq!(diffs.len(), 2);
@@ -2120,6 +2217,7 @@ mod tests {
         let removed = TerminalInbox {
             entries: vec![sample_entry("t2", AgentState::Working, false)],
             fallback: None,
+            handoff: None,
         };
         let rem_diffs = diff_inbox(&updated, &removed);
         assert_eq!(rem_diffs.len(), 1);
@@ -2132,6 +2230,7 @@ mod tests {
         let snap1 = TerminalInbox {
             entries: vec![sample_entry("t1", AgentState::Blocked, false)],
             fallback: None,
+            handoff: None,
         };
         let c1 = replay.checkpoint(&snap1);
         let c1_again = replay.checkpoint(&snap1);
@@ -2144,6 +2243,7 @@ mod tests {
             let snap = TerminalInbox {
                 entries: vec![e],
                 fallback: None,
+                handoff: None,
             };
             let _ = replay.checkpoint(&snap);
         }
@@ -2171,6 +2271,7 @@ mod tests {
                 },
                 title: "fallback".to_owned(),
             }]),
+            handoff: None,
         };
 
         let snap = build_display_snapshot(&inbox);
@@ -2197,6 +2298,7 @@ mod tests {
         let bounded = build_display_snapshot(&TerminalInbox {
             entries: many,
             fallback: None,
+            handoff: None,
         });
         assert_eq!(bounded.entries.len(), MAX_DISPLAY_ENTRIES);
         // Oldest 5 idle entries (`t0`..`t4`) evicted; `t5`..`t54` remain in original order.
@@ -2213,6 +2315,7 @@ mod tests {
         let snap = build_display_snapshot(&TerminalInbox {
             entries: vec![sample_entry("t1", AgentState::Blocked, false)],
             fallback: None,
+            handoff: None,
         });
         let c1 = replay.checkpoint(&snap);
         let c2 = replay.checkpoint(&snap);

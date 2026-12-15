@@ -1,0 +1,116 @@
+syntax = "proto3";
+
+package sigo.notifications.v1;
+
+import "sigo/terminals/v1/agent.proto";
+
+// Push notification registration, alert-open verification, and Desktop handoff reporting
+// (ADR-0007, ADR-0014, ADR-0072).
+service NotificationsService {
+  // Trusted device only: register or update mobile push token, E2E encryption key,
+  // optional Live Activity display key, and optional official gateway credential.
+  rpc RegisterPush(RegisterPushRequest) returns (RegisterPushResponse);
+  // Both Local owner and Trusted device: verify a push delivery (device only), Inbox request,
+  // or terminal reference against live core state and record read/handled state.
+  rpc OpenInboxFromPush(OpenInboxFromPushRequest) returns (OpenInboxFromPushResponse);
+  // Local owner only: report the last focused terminal and focus start timestamp for Desktop handoff.
+  rpc ReportHandoffFocus(ReportHandoffFocusRequest) returns (ReportHandoffFocusResponse);
+  // Local owner only: report computer away/return presence for Desktop handoff and Done-when-away suppression.
+  rpc ReportHandoffPresence(ReportHandoffPresenceRequest) returns (ReportHandoffPresenceResponse);
+}
+
+enum PushPlatform {
+  PUSH_PLATFORM_UNSPECIFIED = 0;
+  PUSH_PLATFORM_IOS = 1;
+  PUSH_PLATFORM_ANDROID = 2;
+}
+
+message LiveActivityKey {
+  string installation = 1;
+  string display_key = 2;
+}
+
+message GatewayCredential {
+  string gateway = 1;
+  string credential = 2;
+}
+
+message RegisterPushRequest {
+  string registration = 1;
+  string encryption_key = 2;
+  string token = 3;
+  PushPlatform platform = 4;
+  bool has_done_only_when_away = 5;
+  bool done_only_when_away = 6;
+  LiveActivityKey live_activity = 7;
+  GatewayCredential gateway_credential = 8;
+}
+
+message RegisterPushResponse {
+  bool registered = 1;
+}
+
+enum PushDeliveryState {
+  PUSH_DELIVERY_STATE_UNSPECIFIED = 0;
+  PUSH_DELIVERY_STATE_PENDING = 1;
+  PUSH_DELIVERY_STATE_SUBMITTED = 2;
+  PUSH_DELIVERY_STATE_PROVIDER_ACCEPTED = 3;
+  PUSH_DELIVERY_STATE_FAILED = 4;
+  PUSH_DELIVERY_STATE_UNKNOWN = 5;
+  PUSH_DELIVERY_STATE_SUPPRESSED = 6;
+}
+
+message PushDeliveryStatus {
+  PushDeliveryState state = 1;
+  bool has_read_at = 2;
+  uint64 read_at = 3 [jstype = JS_NUMBER];
+  bool has_handled_at = 4;
+  uint64 handled_at = 5 [jstype = JS_NUMBER];
+}
+
+enum InboxOpenStatus {
+  INBOX_OPEN_STATUS_UNSPECIFIED = 0;
+  INBOX_OPEN_STATUS_CURRENT = 1;
+  INBOX_OPEN_STATUS_CORE_UNAVAILABLE = 2;
+  INBOX_OPEN_STATUS_HANDLED = 3;
+  INBOX_OPEN_STATUS_SUPERSEDED = 4;
+  INBOX_OPEN_STATUS_TERMINAL_UNAVAILABLE = 5;
+  INBOX_OPEN_STATUS_UNVERIFIABLE = 6;
+}
+
+message OpenInboxFromPushRequest {
+  oneof target {
+    string delivery_id = 1;
+    sigo.terminals.v1.AgentRequest request = 2;
+    sigo.terminals.v1.AgentTerminalRef terminal = 3;
+  }
+}
+
+message OpenInboxFromPushResponse {
+  InboxOpenStatus status = 1;
+  sigo.terminals.v1.AgentTerminalRef reference = 2;
+  PushDeliveryStatus delivery = 3;
+}
+
+message HandoffTerminalTarget {
+  string core_id = 1;
+  string address = 2;
+}
+
+message ReportHandoffFocusRequest {
+  HandoffTerminalTarget terminal = 1;
+  uint64 since = 2 [jstype = JS_NUMBER];
+}
+
+message ReportHandoffFocusResponse {
+  bool reported = 1;
+}
+
+message ReportHandoffPresenceRequest {
+  bool away = 1;
+  uint64 at = 2 [jstype = JS_NUMBER];
+}
+
+message ReportHandoffPresenceResponse {
+  bool reported = 1;
+}

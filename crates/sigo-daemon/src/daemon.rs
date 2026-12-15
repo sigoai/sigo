@@ -31,6 +31,8 @@ use crate::health::{
 };
 use crate::layout::LayoutManager;
 use crate::loopback::{RunningLoopback, bind_loopback_listener};
+use crate::notifications::NotificationsManager;
+use crate::notifications::handoff::DesktopHandoffTracker;
 use crate::relay_link::{RelayState, spawn_relay_supervisor};
 use crate::rpc_server::{
     DaemonRpcState, ListenerStartMode, LocalRpcListener, RestartRequest,
@@ -90,6 +92,7 @@ pub struct RunningDaemon {
     pub streams: TerminalStreamManager,
     pub agents: AgentProjectionManager,
     pub inbox: InboxService,
+    pub notifications: NotificationsManager,
     pub workspace_replica: WorkspaceReplicaManager,
     pub runtime: RuntimeSupervisor,
     pub cloud_host: CloudHostReporter,
@@ -181,6 +184,7 @@ impl RunningDaemon {
         // 5. Release SQLite WAL instance lock cleanly right before launching replacement.
         self.runtime.shutdown().await;
         self.workspace_replica.shutdown().await;
+        self.notifications.shutdown().await;
         self.inbox.marks().close();
         if let Some(mut lock) = self.instance_lock.take() {
             lock.release();
@@ -275,6 +279,7 @@ impl RunningDaemon {
         self.streams.close_all().await;
         self.runtime.shutdown().await;
         self.workspace_replica.shutdown().await;
+        self.notifications.shutdown().await;
         self.inbox.marks().close();
         if self.cloud_host.is_enabled() {
             let _ = tokio::time::timeout(
@@ -371,6 +376,21 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         supervision.clone(),
     );
     let inbox = InboxService::new(agents.clone(), inbox_marks.clone());
+    let desktop_handoff = DesktopHandoffTracker::new(
+        streams.local_environment_id(),
+        agents.clone(),
+        streams.clone(),
+    );
+    let notifications = NotificationsManager::new(
+        options.state_dir.clone(),
+        agents.clone(),
+        inbox_marks.clone(),
+        access.clone(),
+        streams.clone(),
+        desktop_handoff.clone(),
+    );
+    inbox.attach_handoff(desktop_handoff);
+    inbox.attach_notifications(notifications.clone());
     let layout = LayoutManager::new(streams.clone(), agents.clone());
     let terminal_directory = TerminalDirectoryManager::new(streams.clone(), layout.clone());
     let worktree = WorktreeManager::new(
@@ -455,6 +475,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
             "files".to_owned(),
             "inbox".to_owned(),
             "layout".to_owned(),
+            "notifications".to_owned(),
             "runtime-ondemand".to_owned(),
             "status".to_owned(),
             "terminal-directory".to_owned(),
@@ -471,6 +492,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         streams: streams.clone(),
         agents: agents.clone(),
         inbox: inbox.clone(),
+        notifications: notifications.clone(),
         layout,
         terminal_directory,
         worktree,
@@ -512,6 +534,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
     rpc_state.access.store().migrate_legacy_if_existing();
     agents.spawn(shutdown_rx.clone());
     let _marks_loop = inbox_marks.spawn_loop(agents.clone(), shutdown_rx.clone());
+    let _notifications_loop = notifications.spawn_loop(shutdown_rx.clone());
     workspace_replica.resume_pending_outboxes_at_boot();
     runtime.reconcile_startup_demand();
     cloud_host.spawn(shutdown_rx.clone());
@@ -538,6 +561,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         streams,
         agents,
         inbox,
+        notifications,
         workspace_replica,
         runtime,
         cloud_host,

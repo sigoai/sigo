@@ -22,6 +22,13 @@ const PROTO_INBOX_UNARY_PATHS = new Set([
   "/api/inbox/reply",
 ]);
 
+const PROTO_NOTIFICATIONS_PATHS = new Set([
+  "/api/push/register",
+  "/api/inbox/open",
+  "/api/handoff/focus",
+  "/api/handoff/presence",
+]);
+
 /**
  * Build-time gated Protobuf Relay/local channel request, topic, early-topic, and raw stream
  * handlers for Web/Desktop renderer (`VITE_SIGO_DAEMON_PROTOCOL=proto`). Returns an empty object
@@ -65,6 +72,26 @@ export function createWebProtoChannelHandlers(): Pick<
         if (PROTO_INBOX_UNARY_PATHS.has(path)) {
           const { callProtoInboxChannelRoute } = await import("@sigo/terminals/proto-inbox");
           const reply = await callProtoInboxChannelRoute(session, path, body, options.signal);
+          if (reply) {
+            const bytes = encoder.encode(JSON.stringify(reply.body ?? {}));
+            return {
+              head: { status: reply.status, headers: { "content-type": "application/json" } },
+              body: {
+                async *[Symbol.asyncIterator]() {
+                  yield bytes;
+                },
+              },
+            };
+          }
+        }
+        if (PROTO_NOTIFICATIONS_PATHS.has(path)) {
+          const { callProtoNotificationsChannelRoute } = await import("@sigo/notifications/proto");
+          const reply = await callProtoNotificationsChannelRoute(
+            session,
+            path,
+            body,
+            options.signal,
+          );
           if (reply) {
             const bytes = encoder.encode(JSON.stringify(reply.body ?? {}));
             return {

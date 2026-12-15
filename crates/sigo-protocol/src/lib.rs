@@ -50,6 +50,12 @@ pub mod model_access {
     }
 }
 
+pub mod notifications {
+    pub mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/sigo.notifications.v1.rs"));
+    }
+}
+
 pub mod routines {
     pub mod v1 {
         include!(concat!(env!("OUT_DIR"), "/sigo.routines.v1.rs"));
@@ -193,6 +199,16 @@ pub const METHOD_MODEL_ACCESS_CLEAR_QUOTA: &str =
     "/sigo.model_access.v1.ModelAccessService/ClearQuota";
 pub const METHOD_MODEL_ACCESS_START_CODING_PLAN_SIGN_IN: &str =
     "/sigo.model_access.v1.ModelAccessService/StartCodingPlanSignIn";
+
+/// Fully qualified RPC method paths for `sigo.notifications.v1.NotificationsService`.
+pub const METHOD_NOTIFICATIONS_REGISTER_PUSH: &str =
+    "/sigo.notifications.v1.NotificationsService/RegisterPush";
+pub const METHOD_NOTIFICATIONS_OPEN_INBOX_FROM_PUSH: &str =
+    "/sigo.notifications.v1.NotificationsService/OpenInboxFromPush";
+pub const METHOD_NOTIFICATIONS_REPORT_HANDOFF_FOCUS: &str =
+    "/sigo.notifications.v1.NotificationsService/ReportHandoffFocus";
+pub const METHOD_NOTIFICATIONS_REPORT_HANDOFF_PRESENCE: &str =
+    "/sigo.notifications.v1.NotificationsService/ReportHandoffPresence";
 
 /// Fully qualified RPC method paths for `sigo.routines.v1.RoutinesService` (served by `sigo-runtime`).
 pub const METHOD_ROUTINES_LIST: &str = "/sigo.routines.v1.RoutinesService/ListRoutines";
@@ -429,6 +445,8 @@ pub const DOMAIN_CODE_TERMINAL_UNAVAILABLE: &str = "terminal_unavailable";
 pub const DOMAIN_CODE_PREVIEW_UNAVAILABLE: &str = "preview_unavailable";
 pub const DOMAIN_CODE_OUTSIDE_ROOT: &str = "outside_root";
 pub const DOMAIN_CODE_SESSION_ENDED: &str = "session_ended";
+pub const DOMAIN_CODE_DELIVERY_UNAVAILABLE: &str = "delivery_unavailable";
+pub const DOMAIN_CODE_NOT_FOUND: &str = "not_found";
 
 /// Supported Environment protocol versions for this build.
 pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[1];

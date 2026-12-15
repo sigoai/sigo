@@ -267,6 +267,20 @@ fn build_rpc_state(state_dir: PathBuf, core_socket: PathBuf) -> Arc<DaemonRpcSta
         agents.clone(),
         layout.clone(),
     );
+    let access = AccessManager::new(state_dir.clone());
+    let handoff = sigo_daemon::notifications::handoff::DesktopHandoffTracker::new(
+        "env-test".to_owned(),
+        agents.clone(),
+        streams.clone(),
+    );
+    let notifications = sigo_daemon::notifications::NotificationsManager::new(
+        state_dir.clone(),
+        agents.clone(),
+        inbox.marks().clone(),
+        access.clone(),
+        streams.clone(),
+        handoff,
+    );
     Arc::new(DaemonRpcState {
         state_dir: state_dir.clone(),
         app_version: "0.1.0-test".to_owned(),
@@ -278,11 +292,12 @@ fn build_rpc_state(state_dir: PathBuf, core_socket: PathBuf) -> Arc<DaemonRpcSta
         core_config,
         relay_state: RelayState::new(),
         supervision: SupervisionRegistry::new(),
-        access: AccessManager::new(state_dir.clone()),
+        access,
         files: sigo_daemon::files::FilesManager::new(),
         streams,
         agents,
         inbox,
+        notifications,
         layout,
         terminal_directory,
         worktree,

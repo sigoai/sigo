@@ -1520,12 +1520,23 @@ mod tests {
             agents.clone(),
             layout.clone(),
         );
-        let inbox = crate::agents::inbox_service::InboxService::new(
+        let marks = crate::agents::inbox_store::InboxMarksStore::new(
+            &dir,
+            streams.local_environment_id(),
+            supervision.clone(),
+        );
+        let inbox = crate::agents::inbox_service::InboxService::new(agents.clone(), marks.clone());
+        let access = crate::access::AccessManager::new(dir.clone());
+        let notifications = crate::notifications::NotificationsManager::new(
+            dir.clone(),
             agents.clone(),
-            crate::agents::inbox_store::InboxMarksStore::new(
-                &dir,
+            marks,
+            access.clone(),
+            streams.clone(),
+            crate::notifications::handoff::DesktopHandoffTracker::new(
                 streams.local_environment_id(),
-                supervision.clone(),
+                agents.clone(),
+                streams.clone(),
             ),
         );
         let state = Arc::new(DaemonRpcState {
@@ -1539,11 +1550,12 @@ mod tests {
             core_config,
             relay_state,
             supervision,
-            access: crate::access::AccessManager::new(dir.clone()),
+            access,
             files: crate::files::FilesManager::new(),
             streams,
             agents,
             inbox,
+            notifications,
             layout,
             terminal_directory,
             worktree,

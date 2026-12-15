@@ -13,6 +13,8 @@ export {
   CORE_UNAVAILABLE_DOMAIN_CODE,
   DaemonRpcError,
   DECISION_NOT_FOUND_DOMAIN_CODE,
+  DELIVERY_UNAVAILABLE_DOMAIN_CODE,
+  DEVICE_ONLY_DOMAIN_CODE,
   INVALID_OAUTH_STATE_DOMAIN_CODE,
   INVALID_REQUEST_DOMAIN_CODE,
   INVALID_SCHEDULE_DOMAIN_CODE,
@@ -20,6 +22,7 @@ export {
   LAYOUT_UNAVAILABLE_DOMAIN_CODE,
   MANIFEST_CHANGED_DURING_REVIEW_DOMAIN_CODE,
   MODEL_NOT_READY_DOMAIN_CODE,
+  NOT_FOUND_DOMAIN_CODE,
   OUTCOME_UNKNOWN_DOMAIN_CODE,
   OWNER_ONLY_DOMAIN_CODE,
   PREVIEW_UNAVAILABLE_DOMAIN_CODE,
@@ -48,6 +51,7 @@ export * from "./files.ts";
 export * from "./inbox.ts";
 export * from "./layout.ts";
 export * from "./model-access.ts";
+export * from "./notifications.ts";
 export * from "./worktree.ts";
 export {
   AccountLinkLoginSchema,

@@ -57,10 +57,18 @@ message InboxFallbackTerminal {
   string title = 2;
 }
 
+message InboxHandoff {
+  AgentTerminalRef reference = 1;
+  string title = 2;
+  uint64 left_at = 3 [jstype = JS_NUMBER];
+  uint64 expires_at = 4 [jstype = JS_NUMBER];
+}
+
 message InboxSnapshot {
   repeated InboxEntry entries = 1;
   bool has_fallback = 2;
   repeated InboxFallbackTerminal fallback = 3;
+  InboxHandoff handoff = 4;
 }
 
 message InboxCursor {

@@ -255,10 +255,20 @@ pub struct InboxTerminal {
     pub title: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InboxHandoff {
+    pub reference: TerminalReference,
+    pub title: String,
+    pub left_at: u64,
+    pub expires_at: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TerminalInbox {
     pub entries: Vec<InboxEntry>,
     pub fallback: Option<Vec<InboxTerminal>>,
+    pub handoff: Option<InboxHandoff>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -646,6 +656,10 @@ fn parent_reference(
     })
 }
 
+fn terminal_created_at(terminal: &CoreTerminal) -> Option<u64> {
+    (terminal.created_ms > 0).then_some(terminal.created_ms)
+}
+
 fn entry_of(
     reference: TerminalReference,
     terminal: &CoreTerminal,
@@ -656,7 +670,7 @@ fn entry_of(
         .status
         .as_ref()
         .and_then(|s| AgentState::from_core_state(&s.state));
-    let created_at = Some(terminal.created_ms);
+    let created_at = terminal_created_at(terminal);
     let since = terminal.status_ms;
     let turn = terminal.turn;
     let seen = seen_turn_of(terminal);
@@ -749,7 +763,7 @@ pub fn project_inbox(environment_id: &str, targets: &[CoreTerminals]) -> Project
                     terminal.address.clone(),
                     Answerable {
                         blocked: false,
-                        created_at: Some(terminal.created_ms),
+                        created_at: terminal_created_at(terminal),
                         current: None,
                         waiting: true,
                     },
@@ -771,7 +785,7 @@ pub fn project_inbox(environment_id: &str, targets: &[CoreTerminals]) -> Project
                             .status
                             .as_ref()
                             .is_some_and(|s| s.state == AgentStatusState::Blocked),
-                        created_at: Some(terminal.created_ms),
+                        created_at: terminal_created_at(terminal),
                         current: None,
                         waiting: false,
                     },
@@ -811,7 +825,7 @@ pub fn project_inbox(environment_id: &str, targets: &[CoreTerminals]) -> Project
                     blocked: entry
                         .as_ref()
                         .is_some_and(|e| e.state == Some(AgentState::Blocked)),
-                    created_at: Some(terminal.created_ms),
+                    created_at: terminal_created_at(terminal),
                     current: entry.as_ref().and_then(|e| e.request.clone()),
                     waiting: false,
                 },
@@ -827,7 +841,11 @@ pub fn project_inbox(environment_id: &str, targets: &[CoreTerminals]) -> Project
     let fallback = if entries.is_empty() { Some(live) } else { None };
     ProjectedInbox {
         environment_id: environment_id.to_owned(),
-        inbox: TerminalInbox { entries, fallback },
+        inbox: TerminalInbox {
+            entries,
+            fallback,
+            handoff: None,
+        },
         answerable,
     }
 }

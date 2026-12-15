@@ -182,6 +182,14 @@ export function decodeProtoInboxSnapshot(snapshot: ProtoInboxSnapshot): Terminal
           title: item.title,
         }))
       : null,
+    ...(snapshot.handoff && {
+      handoff: {
+        reference: mapRefFromProto(snapshot.handoff.reference),
+        title: snapshot.handoff.title,
+        leftAt: snapshot.handoff.leftAt,
+        expiresAt: snapshot.handoff.expiresAt,
+      },
+    }),
   });
 }
 

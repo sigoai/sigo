@@ -121,6 +121,18 @@ pub enum DocInvalidationReason {
     Reconnect,
 }
 
+/// Origin of an Agent projection publication (SIGO-261): initial/reconnect/missed snapshots
+/// establish known history that must never be pushed as new alerts, while live `Event` updates
+/// represent new transitions eligible for push delivery.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProjectionOrigin {
+    Snapshot,
+    Missed,
+    Event,
+}
+
+type PublishListener = Arc<dyn Fn(&ProjectedInbox, ProjectionOrigin) + Send + Sync>;
+
 /// Document invalidation event fanned out from the shared per-core `events.subscribe` stream.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DocInvalidatedEvent {
@@ -151,7 +163,8 @@ struct AgentProjectionInner {
     core_config: CoreConfig,
     streams: TerminalStreamManager,
     hosts: StdMutex<HashMap<String, HostCoreState>>,
-    projected: StdRwLock<Option<ProjectedInbox>>,
+    projected: StdRwLock<Option<(ProjectedInbox, ProjectionOrigin)>>,
+    publish_listeners: StdMutex<Vec<PublishListener>>,
     version_tx: watch::Sender<u64>,
     doc_tx: broadcast::Sender<DocInvalidatedEvent>,
     cache_dirty: Notify,
@@ -175,6 +188,7 @@ impl AgentProjectionManager {
                 streams,
                 hosts: StdMutex::new(HashMap::new()),
                 projected: StdRwLock::new(None),
+                publish_listeners: StdMutex::new(Vec::new()),
                 version_tx,
                 doc_tx,
                 cache_dirty: Notify::new(),
@@ -187,7 +201,27 @@ impl AgentProjectionManager {
 
     /// Returns the latest projected Inbox snapshot, if any core has connected.
     pub fn current(&self) -> Option<ProjectedInbox> {
+        self.inner
+            .projected
+            .read()
+            .expect("projected lock")
+            .as_ref()
+            .map(|(projected, _)| projected.clone())
+    }
+
+    /// Returns the latest projected Inbox snapshot together with its publication origin.
+    pub fn current_with_origin(&self) -> Option<(ProjectedInbox, ProjectionOrigin)> {
         self.inner.projected.read().expect("projected lock").clone()
+    }
+
+    /// Registers a synchronous listener invoked on every projection publication (preserving exact
+    /// `Snapshot`/`Missed` vs `Event` ordering before async tasks wake, SIGO-261).
+    pub fn add_publish_listener(&self, listener: PublishListener) {
+        self.inner
+            .publish_listeners
+            .lock()
+            .expect("publish listeners lock")
+            .push(listener);
     }
 
     /// Subscribes to monotonic projection version ticks (zero polling).
@@ -452,6 +486,7 @@ impl AgentProjectionManager {
                 initial.terminals,
                 machines,
                 placed,
+                ProjectionOrigin::Snapshot,
             );
             let _ = self.inner.doc_tx.send(DocInvalidatedEvent {
                 core_id: core_id.clone(),
@@ -495,6 +530,7 @@ impl AgentProjectionManager {
                             terminals,
                             machines,
                             placed,
+                            ProjectionOrigin::Missed,
                         );
                         let _ = self.inner.doc_tx.send(DocInvalidatedEvent {
                             core_id: core_id.clone(),
@@ -536,6 +572,7 @@ impl AgentProjectionManager {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn replace_host_snapshot(
         &self,
         core_id: &str,
@@ -544,6 +581,7 @@ impl AgentProjectionManager {
         terminals: Vec<CoreTerminal>,
         machines: Vec<MachineView>,
         placed: Option<HashSet<String>>,
+        origin: ProjectionOrigin,
     ) {
         let mut map = HashMap::with_capacity(terminals.len());
         for terminal in terminals {
@@ -564,7 +602,7 @@ impl AgentProjectionManager {
                 },
             );
         }
-        self.reproject_and_publish();
+        self.reproject_and_publish(origin);
     }
 
     fn remove_host(&self, core_id: &str) {
@@ -573,7 +611,7 @@ impl AgentProjectionManager {
             hosts.remove(core_id).is_some()
         };
         if removed {
-            self.reproject_and_publish();
+            self.reproject_and_publish(ProjectionOrigin::Snapshot);
         }
     }
 
@@ -616,7 +654,7 @@ impl AgentProjectionManager {
                     }
                 };
                 if changed {
-                    self.reproject_and_publish();
+                    self.reproject_and_publish(ProjectionOrigin::Event);
                 }
             }
             return;
@@ -662,7 +700,7 @@ impl AgentProjectionManager {
                         }
                     };
                     if updated {
-                        self.reproject_and_publish();
+                        self.reproject_and_publish(ProjectionOrigin::Event);
                         return;
                     }
                 }
@@ -683,7 +721,7 @@ impl AgentProjectionManager {
                     }
                 };
                 if changed {
-                    self.reproject_and_publish();
+                    self.reproject_and_publish(ProjectionOrigin::Event);
                 }
                 return;
             }
@@ -705,7 +743,7 @@ impl AgentProjectionManager {
                         }
                     };
                     if updated {
-                        self.reproject_and_publish();
+                        self.reproject_and_publish(ProjectionOrigin::Event);
                         return;
                     }
                 }
@@ -740,7 +778,7 @@ impl AgentProjectionManager {
                         }
                     };
                     if inserted {
-                        self.reproject_and_publish();
+                        self.reproject_and_publish(ProjectionOrigin::Event);
                         return;
                     }
                 }
@@ -785,7 +823,7 @@ impl AgentProjectionManager {
                     }
                 };
                 if updated {
-                    self.reproject_and_publish();
+                    self.reproject_and_publish(ProjectionOrigin::Event);
                 }
             }
             Err(herdr_client::error::CoreError::Rpc(rpc_err)) if rpc_err.is_not_found() => {
@@ -798,7 +836,7 @@ impl AgentProjectionManager {
                     }
                 };
                 if removed {
-                    self.reproject_and_publish();
+                    self.reproject_and_publish(ProjectionOrigin::Event);
                 }
             }
             Err(err) => {
@@ -904,7 +942,7 @@ impl AgentProjectionManager {
         targets
     }
 
-    fn reproject_and_publish(&self) {
+    fn reproject_and_publish(&self, origin: ProjectionOrigin) {
         let targets = self.build_core_terminals();
         let env_id = self.inner.streams.local_environment_id();
         let next = if targets.is_empty() {
@@ -912,10 +950,24 @@ impl AgentProjectionManager {
         } else {
             Some(project_inbox(&env_id, &targets))
         };
+        let listeners = if next.is_some() {
+            self.inner
+                .publish_listeners
+                .lock()
+                .expect("publish listeners lock")
+                .clone()
+        } else {
+            Vec::new()
+        };
         let has_snapshot = next.is_some();
         {
             let mut guard = self.inner.projected.write().expect("projected lock");
-            *guard = next;
+            *guard = next.as_ref().map(|p| (p.clone(), origin));
+        }
+        if let Some(ref projected) = next {
+            for listener in &listeners {
+                listener(projected, origin);
+            }
         }
         let next_ver = self.inner.version_tx.borrow().wrapping_add(1);
         let _ = self.inner.version_tx.send(next_ver);
@@ -1588,15 +1640,15 @@ fn find_entry(projected: &ProjectedInbox, reference: &TerminalReference) -> Opti
 /// Reads the shared `herdr-app` layout document from a core session and extracts all terminal
 /// addresses placed in any pane, matching `apps/host-daemon/src/layout-watch.ts:placed`.
 ///
-/// Returns `Some(empty set)` when `herdr-app` is absent/null (so unplaced background terminals
-/// are marked `detached: true`), and `None` only when `doc.get` is unsupported or fails.
+/// Always returns `Some(set)` (empty when `herdr-app` is absent, null, or unreadable) so unplaced
+/// background terminals are marked `detached: true` consistently with TS `AgentProjection`.
 async fn read_placed_terminals(session: &CoreSession) -> Option<HashSet<String>> {
-    let result = session
+    let mut placed = HashSet::new();
+    if let Ok(result) = session
         .doc_get(herdr_client::layout::HERDR_APP_DOC_NAME)
         .await
-        .ok()?;
-    let mut placed = HashSet::new();
-    if !result.value.is_null() {
+        && !result.value.is_null()
+    {
         extract_placed_from_layout(&result.value, &mut placed);
     }
     Some(placed)

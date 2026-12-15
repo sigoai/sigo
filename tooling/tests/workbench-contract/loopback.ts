@@ -9,9 +9,11 @@ import { ENVIRONMENT_STREAM_PATH } from "../../../contexts/environment/src/contr
 import { runHostDaemon } from "../host-daemon-fixture.ts";
 import {
   callProtoLayoutHttpRoute,
+  callProtoNotificationsAsResponse,
   callProtoTerminalDirectoryHttpRoute,
   connectProtoLoopbackDaemon,
   getProtoInboxAsResponse,
+  isProtoNotificationsPath,
   isProtoTerminalDirectoryPath,
   isProtoTestBackend,
   markProtoInboxAsResponse,
@@ -100,6 +102,28 @@ function protoLoopbackWire(origin: string, cookie: string): WorkbenchWire {
             }
           }
           const response = await markProtoInboxAsResponse(client.session, parsedBody, signal);
+          return { response };
+        } finally {
+          client.close();
+        }
+      }
+      if (isProtoNotificationsPath(path)) {
+        const client = await connectProtoLoopbackDaemon(origin, cookie, signal);
+        try {
+          let parsedBody: unknown = {};
+          if (body.length > 0) {
+            try {
+              parsedBody = JSON.parse(body);
+            } catch {
+              return { response: Response.json({ error: "invalid_request" }, { status: 400 }) };
+            }
+          }
+          const response = await callProtoNotificationsAsResponse(
+            client.session,
+            path,
+            parsedBody,
+            signal,
+          );
           return { response };
         } finally {
           client.close();
@@ -207,10 +231,8 @@ function protoLoopbackWire(origin: string, cookie: string): WorkbenchWire {
   };
 }
 
-// Non-gateway workbench routes still pending Stage 6/7 Rust capability slices.
-const PROTO_LOOPBACK_DEVIATIONS: Partial<Record<ContractCaseId, string>> = {
-  "handoff-report": "Handoff report endpoints are owned by the Stage 6/7 Notifications slice",
-};
+// All loopback workbench contract cases are served over the Rust proto backend.
+const PROTO_LOOPBACK_DEVIATIONS: Partial<Record<ContractCaseId, string>> = {};
 
 const useProtoRustDaemon = isProtoTestBackend();
 
