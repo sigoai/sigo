@@ -23,6 +23,7 @@ use crate::health::{
     DaemonExitClass, StartupHealth, now_unix_ms, record_startup_failure, record_startup_serving,
     startup_retry_delay_ms,
 };
+use crate::layout::LayoutManager;
 use crate::loopback::{RunningLoopback, bind_loopback_listener};
 use crate::relay_link::{RelayState, spawn_relay_supervisor};
 use crate::rpc_server::{
@@ -292,6 +293,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         options.core_config.clone(),
         streams.clone(),
     );
+    let layout = LayoutManager::new(streams.clone(), agents.clone());
     let runtime = RuntimeSupervisor::new(
         RuntimeSupervisorConfig::from_env(
             options.state_dir.clone(),
@@ -351,6 +353,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
             "cli-agent".to_owned(),
             "computer".to_owned(),
             "diagnostics".to_owned(),
+            "layout".to_owned(),
             "runtime-ondemand".to_owned(),
             "status".to_owned(),
             "terminal-records-v7".to_owned(),
@@ -362,6 +365,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         supervision: supervision.clone(),
         streams: streams.clone(),
         agents: agents.clone(),
+        layout,
         workspace_replica: workspace_replica.clone(),
         runtime: runtime.clone(),
         restart_tx: Some(restart_tx),

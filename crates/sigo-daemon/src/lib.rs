@@ -7,6 +7,7 @@ pub mod core_probe;
 pub mod daemon;
 pub mod handoff;
 pub mod health;
+pub mod layout;
 pub mod logging;
 pub mod loopback;
 pub mod paths;
@@ -214,6 +215,7 @@ mod tests {
             },
             streams.clone(),
         );
+        let layout = crate::layout::LayoutManager::new(streams.clone(), agents.clone());
         let rpc_state = Arc::new(DaemonRpcState {
             state_dir: state.clone(),
             app_version: "0.1.0".to_owned(),
@@ -230,6 +232,7 @@ mod tests {
             supervision: SupervisionRegistry::new(),
             streams,
             agents,
+            layout,
             workspace_replica: crate::workspace_replica::WorkspaceReplicaManager::new(
                 state.clone(),
                 None,

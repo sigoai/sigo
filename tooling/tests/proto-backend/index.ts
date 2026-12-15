@@ -1,11 +1,18 @@
 import { registerProtoBotRoutes } from "./bots.ts";
+import { registerProtoLayoutRoutes } from "./layout.ts";
 import { registerProtoLocalOwnerRoutes } from "./local-owner.ts";
 import { defaultProtoBackendRegistry } from "./registry.ts";
 
 registerProtoBotRoutes(defaultProtoBackendRegistry);
+registerProtoLayoutRoutes(defaultProtoBackendRegistry);
 registerProtoLocalOwnerRoutes(defaultProtoBackendRegistry);
 
 export { registerProtoBotRoutes } from "./bots.ts";
+export {
+  callProtoLayoutHttpRoute,
+  registerProtoLayoutRoutes,
+  streamProtoLayoutWatchAsNdjsonResponse,
+} from "./layout.ts";
 export {
   connectProtoLocalDaemon,
   DEFAULT_PROTO_PROTOCOL_VERSIONS,

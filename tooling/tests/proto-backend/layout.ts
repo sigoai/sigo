@@ -1,0 +1,255 @@
+import {
+  decodeProtoWatchLayoutEvent,
+  editProtoLayout,
+  ProtoLayoutRpcError,
+  readProtoLayout,
+} from "../../../contexts/layout/src/client/proto-layout.ts";
+import {
+  isUnsupportedIntent,
+  layoutEditSchema,
+  layoutTargetSchema,
+  layoutWatchTargetSchema,
+} from "../../../contexts/layout/src/contract.ts";
+import {
+  CONTROL_DENIED_DOMAIN_CODE,
+  CORE_UNAVAILABLE_DOMAIN_CODE,
+  createDaemonRpcClient,
+  INVALID_REQUEST_DOMAIN_CODE,
+  isDaemonRpcError,
+  LAYOUT_UNAVAILABLE_DOMAIN_CODE,
+  LayoutService,
+  OUTCOME_UNKNOWN_DOMAIN_CODE,
+  StatusCode,
+  UNSUPPORTED_INTENT_DOMAIN_CODE,
+  type DaemonRpcClient,
+} from "../../../packages/daemon-protocol/src/index.ts";
+import type { Session } from "../../../packages/secure-channel/src/index.ts";
+import { connectProtoLocalDaemon } from "./local-client.ts";
+import type { ProtoBackendRegistry, ProtoLocalOwnerContext } from "./registry.ts";
+
+const REJECTION_STATUS: Readonly<Record<string, number>> = {
+  invalid_worktree: 400,
+  invalid_worktree_name: 400,
+  invalid_branch: 400,
+  worktree_exists: 422,
+  worktree_failed: 503,
+};
+
+function mapLayoutErrorToHttpResponse(error: unknown): Response {
+  const rpcErr =
+    error instanceof ProtoLayoutRpcError
+      ? { status: error.status, domainCode: error.domainCode }
+      : isDaemonRpcError(error)
+        ? { status: error.status, domainCode: error.domainCode }
+        : undefined;
+
+  if (rpcErr) {
+    if (rpcErr.domainCode === UNSUPPORTED_INTENT_DOMAIN_CODE) {
+      return Response.json({ error: UNSUPPORTED_INTENT_DOMAIN_CODE }, { status: 400 });
+    }
+    if (
+      rpcErr.domainCode === INVALID_REQUEST_DOMAIN_CODE ||
+      rpcErr.status === StatusCode.INVALID_ARGUMENT
+    ) {
+      return Response.json({ error: INVALID_REQUEST_DOMAIN_CODE }, { status: 400 });
+    }
+    if (
+      rpcErr.domainCode === CORE_UNAVAILABLE_DOMAIN_CODE ||
+      rpcErr.status === StatusCode.NOT_FOUND
+    ) {
+      return Response.json({ error: CORE_UNAVAILABLE_DOMAIN_CODE }, { status: 404 });
+    }
+    if (
+      rpcErr.domainCode === CONTROL_DENIED_DOMAIN_CODE ||
+      rpcErr.status === StatusCode.PERMISSION_DENIED
+    ) {
+      return Response.json(
+        { error: rpcErr.domainCode || CONTROL_DENIED_DOMAIN_CODE },
+        { status: 403 },
+      );
+    }
+    if (
+      rpcErr.domainCode === OUTCOME_UNKNOWN_DOMAIN_CODE ||
+      rpcErr.status === StatusCode.DEADLINE_EXCEEDED
+    ) {
+      return Response.json(
+        { error: OUTCOME_UNKNOWN_DOMAIN_CODE, outcomeUnknown: true },
+        { status: 504 },
+      );
+    }
+    if (
+      rpcErr.domainCode === LAYOUT_UNAVAILABLE_DOMAIN_CODE ||
+      rpcErr.status === StatusCode.UNAVAILABLE
+    ) {
+      return Response.json({ error: LAYOUT_UNAVAILABLE_DOMAIN_CODE }, { status: 503 });
+    }
+    return Response.json({ error: rpcErr.domainCode || "layout_unavailable" }, { status: 503 });
+  }
+  return Response.json({ error: LAYOUT_UNAVAILABLE_DOMAIN_CODE }, { status: 503 });
+}
+
+/** Handle `/api/layout` or `/api/layout/edit` over an established `DaemonRpcClient`. */
+export async function callProtoLayoutHttpRoute(
+  rpc: DaemonRpcClient,
+  path: "/api/layout" | "/api/layout/edit",
+  body: unknown,
+  signal?: AbortSignal,
+): Promise<Response> {
+  if (path === "/api/layout") {
+    const target = layoutTargetSchema.safeParse(body);
+    if (!target.success) {
+      return Response.json({ error: INVALID_REQUEST_DOMAIN_CODE }, { status: 400 });
+    }
+    try {
+      const view = await readProtoLayout(rpc, target.data.coreId, signal);
+      return Response.json(view, { status: 200 });
+    } catch (error) {
+      return mapLayoutErrorToHttpResponse(error);
+    }
+  }
+
+  const edit = layoutEditSchema.safeParse(body);
+  if (!edit.success) {
+    if (isUnsupportedIntent(body)) {
+      return Response.json({ error: UNSUPPORTED_INTENT_DOMAIN_CODE }, { status: 400 });
+    }
+    return Response.json({ error: INVALID_REQUEST_DOMAIN_CODE }, { status: 400 });
+  }
+  try {
+    const outcome = await editProtoLayout(rpc, edit.data, signal);
+    if (outcome.kind === "settled") {
+      return Response.json(outcome.receipt, { status: 200 });
+    }
+    if (outcome.kind === "conflict") {
+      return Response.json(outcome.snapshot, { status: 409 });
+    }
+    const status = REJECTION_STATUS[outcome.code] ?? 400;
+    return Response.json({ error: outcome.code }, { status });
+  } catch (error) {
+    return mapLayoutErrorToHttpResponse(error);
+  }
+}
+
+/**
+ * Open a Web `Response` streaming NDJSON `LayoutStreamEvent` lines backed by Protobuf
+ * `LayoutService/WatchLayout` over the given `Session`.
+ */
+export async function streamProtoLayoutWatchAsNdjsonResponse(
+  session: Session,
+  body: unknown,
+  onClose: () => void,
+  signal?: AbortSignal,
+): Promise<Response> {
+  const target = layoutWatchTargetSchema.safeParse(body);
+  if (!target.success) {
+    onClose();
+    return Response.json({ error: INVALID_REQUEST_DOMAIN_CODE }, { status: 400 });
+  }
+  const coreIds = "coreIds" in target.data ? target.data.coreIds : [target.data.coreId];
+  const controller = new AbortController();
+  const active = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
+  const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
+  const iterable = rpc.serverStream(
+    LayoutService.method.watchLayout,
+    { coreIds },
+    { signal: active, priority: "metadata" },
+  );
+  const iterator = iterable[Symbol.asyncIterator]();
+
+  let firstEvent: unknown;
+  try {
+    const first = await iterator.next();
+    if (first.done) {
+      rpc.dispose();
+      onClose();
+      return Response.json({ error: LAYOUT_UNAVAILABLE_DOMAIN_CODE }, { status: 503 });
+    }
+    firstEvent = decodeProtoWatchLayoutEvent(first.value);
+  } catch (error) {
+    rpc.dispose();
+    onClose();
+    return mapLayoutErrorToHttpResponse(error);
+  }
+
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({
+    start(sink) {
+      sink.enqueue(encoder.encode(JSON.stringify(firstEvent) + "\n"));
+      void (async () => {
+        try {
+          while (!active.aborted) {
+            const next = await iterator.next();
+            if (next.done) break;
+            const decoded = decodeProtoWatchLayoutEvent(next.value);
+            sink.enqueue(encoder.encode(JSON.stringify(decoded) + "\n"));
+          }
+        } catch {
+          // Stream cancelled or daemon closed.
+        } finally {
+          rpc.dispose();
+          onClose();
+          try {
+            sink.close();
+          } catch {
+            // Stream already closed.
+          }
+        }
+      })();
+    },
+    cancel() {
+      controller.abort();
+      rpc.dispose();
+      onClose();
+    },
+  });
+
+  return new Response(stream, {
+    status: 200,
+    headers: {
+      "Content-Type": "application/x-ndjson",
+      "Cache-Control": "no-store, no-transform",
+    },
+  });
+}
+
+async function handleLocalOwnerLayoutUnary(
+  path: "/api/layout" | "/api/layout/edit",
+  context: ProtoLocalOwnerContext,
+  body: unknown,
+): Promise<Response> {
+  const client = await connectProtoLocalDaemon(context.stateDirectory);
+  try {
+    return await callProtoLayoutHttpRoute(client.rpc, path, body, context.signal);
+  } finally {
+    client.close();
+  }
+}
+
+async function handleLocalOwnerLayoutWatch(
+  context: ProtoLocalOwnerContext,
+  body: unknown,
+): Promise<Response> {
+  const client = await connectProtoLocalDaemon(context.stateDirectory);
+  return streamProtoLayoutWatchAsNdjsonResponse(
+    client.session,
+    body,
+    () => client.close(),
+    context.signal,
+  );
+}
+
+/**
+ * Register SIGO-841 Layout read, edit, and watch Protobuf routes onto the shared proto
+ * test-helper registry (see `docs/agents/proto-test-helpers.md`).
+ */
+export function registerProtoLayoutRoutes(registry: ProtoBackendRegistry): void {
+  registry.registerLocalOwnerRoute("/api/layout", (context, body) =>
+    handleLocalOwnerLayoutUnary("/api/layout", context, body),
+  );
+  registry.registerLocalOwnerRoute("/api/layout/edit", (context, body) =>
+    handleLocalOwnerLayoutUnary("/api/layout/edit", context, body),
+  );
+  registry.registerLocalOwnerRoute("/api/layout/watch", (context, body) =>
+    handleLocalOwnerLayoutWatch(context, body),
+  );
+}
