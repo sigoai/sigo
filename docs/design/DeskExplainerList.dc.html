@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Desktop / Web - Explainer list</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body { margin: 0 }
+.explainer-list { position: relative; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font: 13px/20px var(--font-sans) }
+.explainer-list .shell { position: absolute; z-index: 0; inset: 0 }
+.explainer-list .ground { position: absolute; inset: 0 0 0 264px; background: var(--surface-ground) }
+.explainer-list .workspace-bar { position: absolute; z-index: 2; inset: 0; pointer-events: none }
+.explainer-list main { position: absolute; z-index: 1; inset: 52px 8px 8px 276px; overflow: hidden; border-radius: var(--radius-card); background: var(--surface-card) }
+.explainer-list .list-inner { max-width: 800px; margin: 0 auto; padding: 44px 32px }
+.explainer-list h1 { margin: 0 0 18px; font-size: 24px; line-height: 30px; font-weight: 600 }
+.explainer-list .views { display: inline-flex; gap: 2px; margin-bottom: 22px; padding: 3px; border-radius: var(--radius-capsule); background: var(--fill-segment) }
+.explainer-list button { border: 0; color: var(--fg-muted); font: inherit; background: transparent }
+.explainer-list .views button { padding: 4px 12px; border-radius: var(--radius-capsule) }
+.explainer-list .views button[aria-selected="true"] { background: var(--fill-segment-on); color: var(--fg); font-weight: 600 }
+.explainer-list ul { list-style: none; margin: 0; padding: 0 }
+.explainer-list li { border-bottom: 1px solid var(--line-hair) }
+.explainer-list li a { display: grid; grid-template-columns: 72px minmax(0, 1fr) max-content; gap: 14px; align-items: center; min-height: 73px; padding: 8px; box-sizing: border-box; color: inherit; text-decoration: none; border-radius: var(--radius-row) }
+.explainer-list li a:hover { background: var(--fill-hover) }
+.explainer-list .thumb { display: grid; place-items: center; width: 68px; height: 44px; background: var(--surface-canvas); border: 1px solid var(--line-hair); border-radius: var(--radius-inner); color: var(--accent) }
+.explainer-list .row-title, .explainer-list .row-meta { display: block }
+.explainer-list .row-title { font-size: 14px; font-weight: 600 }
+.explainer-list .row-meta, .explainer-list time { color: var(--fg-muted); font-size: 12px }
+.explainer-list .older { display: flex; align-items: center; gap: 8px; margin: 16px 0 3px; padding: 4px 8px; font-weight: 600 }
+.explainer-list .older[aria-expanded="true"] svg { transform: rotate(90deg) }
+.explainer-list .empty { display: grid; place-items: center; min-height: 340px; color: var(--fg-muted) }
+</style>
+</helmet>
+<div class="{{themeClass}} explainer-list">
+  <div class="shell">
+    <dc-import name="DeskShell" theme="{{theme}}" explainer-entry="{{entry}}" workspaces-active="{{workspaceActive}}" hint-size="100%,900px"></dc-import>
+  </div>
+  <div class="ground" aria-hidden="true"></div>
+  <sc-if value="{{workspace}}" hint-placeholder-val="{{ false }}">
+    <div class="workspace-bar">
+      <dc-import name="DeskWorkspaceBar" theme="{{theme}}" explainer-tab="true" hint-size="100%,900px"></dc-import>
+    </div>
+  </sc-if>
+  <main aria-label="Explainers">
+    <div class="list-inner">
+      <h1>Explainers</h1>
+      <sc-if value="{{personal}}" hint-placeholder-val="{{ true }}">
+        <div class="views" role="tablist" aria-label="Explainer views">
+          <button type="button" role="tab" aria-selected="{{mineSelected}}">Mine</button>
+          <button type="button" role="tab" aria-selected="{{sharedSelected}}">Shared with me</button>
+        </div>
+      </sc-if>
+      <sc-if value="{{empty}}" hint-placeholder-val="{{ false }}">
+        <p class="empty">Ask an agent to explain something. It will appear here.</p>
+      </sc-if>
+      <sc-for list="{{sections}}" as="section" hint-placeholder-count="1">
+        <sc-if value="{{section.older}}" hint-placeholder-val="{{ false }}">
+          <button type="button" class="older" aria-expanded="{{olderOpen}}">
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M6 4l4 4-4 4"></path></svg>
+            Older
+          </button>
+        </sc-if>
+        <sc-if value="{{section.showRows}}" hint-placeholder-val="{{ true }}">
+          <ul aria-label="{{section.label}}">
+            <sc-for list="{{section.rows}}" as="row" hint-placeholder-count="3">
+              <li>
+                <a href="DeskExplainerReader.dc.html">
+                  <span class="thumb" aria-hidden="true">
+                    <svg width="46" height="30" viewBox="0 0 46 30" fill="none" stroke="currentColor" stroke-linejoin="round"><path d="{{row.thumbnail}}"></path></svg>
+                  </span>
+                  <span><span class="row-title">{{row.title}}</span><span class="row-meta">{{row.repo}}</span></span>
+                  <time>{{row.time}}</time>
+                </a>
+              </li>
+            </sc-for>
+          </ul>
+        </sc-if>
+      </sc-for>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"view":{"editor":"enum","options":["recent","older","shared","empty","workspace"],"default":"recent"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    const view = this.props.view ?? 'recent';
+    const workspace = view === 'workspace';
+    const shared = view === 'shared';
+    const olderOpen = view === 'older';
+    const empty = view === 'empty';
+    const flow = 'M2 10h10v10H2zm16 0h10v10H18zm16 0h10v10H34zM12 15h6m10 0h6';
+    const steps = 'M3 23h10v-6h10v-6h10V5h10';
+    const branches = 'M5 6h8v8H5zm28 0h8v8h-8zM19 20h8v8h-8zM13 10h20m-10 0v10';
+    const recent = [
+      { title: 'How retry works', repo: 'sigo', time: 'Today, 10:42 AM', thumbnail: flow },
+      { title: 'What happens during sign-in', repo: 'sigo', time: 'Yesterday', thumbnail: steps },
+      { title: 'How the cache handles misses', repo: 'berth', time: 'Dec 10', thumbnail: branches }
+    ];
+    const sharedRows = [
+      { title: 'How retry works', repo: 'sigo / Payments', time: 'Today, 10:42 AM', thumbnail: flow },
+      { title: 'Handling slow requests', repo: 'sigo / Payments', time: 'Dec 12', thumbnail: branches }
+    ];
+    const older = [{ title: 'Tracing a request', repo: 'sigo', time: 'Nov 8', thumbnail: flow }];
+    const sections = [];
+    if (!empty) sections.push({ label: 'Recently used', showRows: true, rows: shared || workspace ? sharedRows : recent });
+    if (!empty && !shared && !workspace) sections.push({ label: 'Older', older: true, showRows: olderOpen, rows: older });
+    return {
+      theme,
+      themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
+      workspace, personal: !workspace, entry: workspace ? 'available' : 'active', workspaceActive: workspace,
+      mineSelected: String(!shared), sharedSelected: String(shared), olderOpen: String(olderOpen), empty, sections
+    };
+  }
+}
+</script>
+</body>
+</html>

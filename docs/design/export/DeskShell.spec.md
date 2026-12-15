@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:b4b650cdc8a1b3a6`
+- Source hash: `sha256:f9417c19084d21d8`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -40,6 +40,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `grid` | data | — | — |
 | `diffStats` | data | — | — |
 | `inbox` | data | — | — |
+| `explainerEntry` | data | — | — |
 | `paneProps` | data | — | — |
 | `toast` | data | — | — |
 
@@ -295,6 +296,12 @@ Only semantic elements, control flow (if / each) and component references are ke
                       - if `{{h.isWork}}`
                         - svg
                       - if `{{h.isDone}}`
+      - if `{{explainerEntry}}`
+        - a aria-current=“{{explainerCurrent}}” → DeskExplainerList
+          - svg
+          - “Explainers”
+          - if `{{explainerUnread}}`
+            - span role=“img” aria-label=“Unread Explainers”
     - if `{{hasAccount}}`
       - div role=“group” aria-label=“Labs”
         - if `{{hasWorkspacesEntry}}`
@@ -428,6 +435,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Pinned”
 - “Unread”
 - “{{a.title}} actions”
+- “Explainers”
+- “Unread Explainers”
 - “Labs”
 - “Workspaces”
 - “Add phone”

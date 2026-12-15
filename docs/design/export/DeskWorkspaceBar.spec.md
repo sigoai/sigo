@@ -3,7 +3,7 @@
 # Component · DeskWorkspaceBar Workspace top bar (DeskWorkspaceBar)
 
 - Source: [DeskWorkspaceBar.dc.html](../DeskWorkspaceBar.dc.html)
-- Source hash: `sha256:f58fcfedca0579ff`
+- Source hash: `sha256:eedd0dcb8ad53db4`
 - Page title: Component · Workspace top bar
 - Group: Shared components
 - Preview size: 1440 × 120
@@ -24,6 +24,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `offline` | boolean | true / false | false |
 | `pending` | boolean | true / false | false |
 | `guest` | boolean | true / false | false |
+| `explainerTab` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
 

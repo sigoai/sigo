@@ -930,6 +930,30 @@
       "w": 1440,
       "x": 65040,
       "y": 0
+    },
+    "DeskExplainerList.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "title": "Desktop · Explainer list",
+      "w": 1440,
+      "x": 0,
+      "y": 13280
+    },
+    "DeskExplainerReader.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "title": "Desktop · Explainer reader",
+      "w": 1440,
+      "x": 1520,
+      "y": 13280
+    },
+    "DeskExplainerEntry.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "title": "Desktop · Explainer entry",
+      "w": 1440,
+      "x": 3040,
+      "y": 13280
     }
   },
   "createdOnFiles": {
@@ -1136,7 +1160,10 @@
     "DeskInboxWorkspaceItems.dc.html",
     "IOSWorkspaceJoin.dc.html",
     "ScratchTerminal.dc.html",
-    "DeskPaneName.dc.html"
+    "DeskPaneName.dc.html",
+    "DeskExplainerList.dc.html",
+    "DeskExplainerReader.dc.html",
+    "DeskExplainerEntry.dc.html"
   ],
   "pages": [],
   "title": "Sigo design boards"

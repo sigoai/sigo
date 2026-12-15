@@ -9584,6 +9584,60 @@
       },
       "status": "implemented",
       "fixture": "manual:verify-desktop"
+    },
+    {
+      "board": "DeskExplainerList",
+      "state": {
+        "view": "recent|older|shared|empty|workspace"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskExplainerList",
+      "state": {
+        "view": "recent|older|shared|empty|workspace"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskExplainerReader",
+      "state": {
+        "view": "private|workspace|public|public-behind|no-sources|source-match|search-match|deferred|peek|pane|updated|undo|history|earlier-version|delete-menu|delete-confirm|deleted|restored|loading|offline-cached|offline-uncached|error"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskExplainerReader",
+      "state": {
+        "view": "private|workspace|public|public-behind|no-sources|source-match|search-match|deferred|peek|pane|updated|undo|history|earlier-version|delete-menu|delete-confirm|deleted|restored|loading|offline-cached|offline-uncached|error"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskExplainerEntry",
+      "state": {
+        "view": "first-publish|search"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskExplainerEntry",
+      "state": {
+        "view": "first-publish|search"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
     }
   ]
 }

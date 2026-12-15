@@ -66,6 +66,7 @@ Full-window shell for the Desktop / Web workbench: sidebar (Inbox / Spaces), tab
 | `workNotice`       | Workbench connection banner          | One notice above the pane area, including recovery actions for persistent failures                                        |
 | `grid`             | —                                    | Board-only overview grid helper; code renders from the layout tree                                                        |
 | `diffStats`        | —                                    | Diff stats are not yet implemented in code (decision 0038)                                                                |
+| `explainerEntry`   | Pending                              | Sidebar link after Inbox; the reference selects it in Explainers and shows the dot when opening was deferred (0146).      |
 | `inbox`            | —                                    | Inbox pinning and row menu are not yet implemented (SIGO-278)                                                             |
 | `paneProps`        | —                                    | Board-only overlay for demo PaneCard states                                                                               |
 | `toast`            | `sonner` `toast`                     | Undo-close toast is not yet implemented (SIGO-280); code uses global toast                                                |
@@ -116,7 +117,7 @@ Full-window shell for the Desktop / Web workbench: sidebar (Inbox / Spaces), tab
 ## Do not
 
 - Do not draw shell divider lines or add custom wallpaper behind the shell.
-- Do not use colored dots for unread state; use font weight (decision 0009). Blue is reserved for `In progress`.
+- Use font weight for unread Inbox rows (decision 0009). The Explainers navigation link has its own unread dot (decision 0146).
 - `workNotice` is non-blocking: do not use `elevation-modal` or a scrim, and use `danger` (not amber) for its warning icon.
 - Do not write literal color values.
 
