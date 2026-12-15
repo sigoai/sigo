@@ -1,13 +1,19 @@
 import {
   createDaemonRpcServer,
   DaemonRpcError,
+  DeviceAccessService,
   EnvironmentService,
+  RedeemGrantOutcome,
   StatusCode,
   UPDATE_CLIENT_DOMAIN_CODE,
   UPDATE_DAEMON_DOMAIN_CODE,
   type DaemonRpcServer,
 } from "@sigo/daemon-protocol";
 import { EnvironmentUpdateRequired } from "@sigo/environment/client";
+import {
+  beginProtoChannelGrant,
+  callProtoAccessOrCatalogRoute,
+} from "@sigo/environment/proto-relay";
 import { createMemoryCarrierPair, openLocalSession } from "@sigo/secure-channel";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root, type TestInstance } from "test-renderer";
@@ -184,6 +190,67 @@ describe("mobile build-time daemon protocol switch", () => {
 
       act(() => root?.unmount());
       root = undefined;
+    }
+  });
+
+  it("enrolls and dispatches DeviceAccessService RPCs over the Relay proto transport", async () => {
+    const deviceId = "a".repeat(64);
+    const pair = await openProtoMuxPair((rpc) => {
+      rpc.handleUnary(DeviceAccessService.method.redeemGrant, (req) => {
+        expect(req.grant).toBe("signed-grant-jwt");
+        return {
+          outcome: RedeemGrantOutcome.TRUSTED,
+          pendingExpiresAtMs: 0,
+        };
+      });
+      rpc.handleUnary(DeviceAccessService.method.listDevices, () => ({
+        currentDeviceId: deviceId,
+        policy: "trust",
+        devices: [
+          {
+            id: deviceId,
+            name: "iPhone",
+            hasName: true,
+            kind: "phone",
+            hasKind: true,
+            addedVia: "account",
+            addedAtMs: 1_790_000_000_000,
+            hasAddedAt: true,
+            lastActiveAtMs: 1_790_000_000_000,
+            hasLastActiveAt: true,
+            online: true,
+            confirmed: true,
+          },
+        ],
+        approvals: [],
+      }));
+    });
+
+    try {
+      const enrollment = await beginProtoChannelGrant(
+        {
+          key: { kty: "EC", crv: "P-256", x: "x".repeat(43), y: "y".repeat(43) },
+          pin: "pin-value",
+          sha256: (bytes) => new Uint8Array(32).fill(bytes.length & 0xff),
+          label: { name: "iPhone", kind: "phone" },
+          issueGrant: async () => "signed-grant-jwt",
+        },
+        AbortSignal.timeout(5_000),
+      );
+      await expect(
+        enrollment.complete(pair.clientSession, "c".repeat(43), AbortSignal.timeout(5_000)),
+      ).resolves.toEqual({});
+
+      const listed = await callProtoAccessOrCatalogRoute(
+        pair.clientSession,
+        "/api/devices",
+        {},
+        AbortSignal.timeout(5_000),
+      );
+      expect(listed?.status).toBe(200);
+      expect(listed?.body).toMatchObject({ currentDeviceId: deviceId, policy: "trust" });
+    } finally {
+      pair.close();
     }
   });
 });

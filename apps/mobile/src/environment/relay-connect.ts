@@ -122,6 +122,11 @@ export function createMobileConnector(
       carrier: (attemptSignal) => carrier(attemptSignal).carrier,
       ...(ticket && {
         async redeemTicket(transport, attemptSignal) {
+          if (daemonProtocol === "proto") {
+            const { redeemProtoChannelTicket } = await import("@sigo/environment/proto-relay");
+            await redeemProtoChannelTicket(transport, ticket, attemptSignal);
+            return;
+          }
           const reply = await requestChannelSession(
             transport,
             DEVICE_ACCESS_PATHS.ticket,
@@ -136,40 +141,42 @@ export function createMobileConnector(
       ...(target.enroll &&
         !warmOnly() &&
         !ticket && {
-          enrollment: (attemptSignal) =>
-            beginChannelGrant(
-              {
-                key: device.key,
-                pin,
-                sha256,
-                label: mobileDeviceLabel(),
-                issueGrant: async (publicKey, grantSignal) => {
-                  try {
-                    return await account.requestBootstrapGrant(
-                      environmentId,
-                      publicKey,
-                      grantSignal,
-                    );
-                  } catch (error) {
-                    if (error instanceof GrantRefused || error instanceof AccountSessionExpired)
-                      throw new AccessRefused("not_in_account");
-                    throw error;
-                  }
-                },
-                pending(waiting, cancel) {
-                  attemptApproval = {
-                    waiting,
-                    cancel,
-                    status: { state: "pending", expiresAt: waiting.expiresAt },
-                  };
-                  target.pending = attemptApproval;
-                },
-                approvalChanged(status) {
-                  if (attemptApproval) attemptApproval.status = status;
-                },
+          enrollment: async (attemptSignal) => {
+            const grantOptions = {
+              key: device.key,
+              pin,
+              sha256,
+              label: mobileDeviceLabel(),
+              issueGrant: async (publicKey: typeof device.key, grantSignal: AbortSignal) => {
+                try {
+                  return await account.requestBootstrapGrant(environmentId, publicKey, grantSignal);
+                } catch (error) {
+                  if (error instanceof GrantRefused || error instanceof AccountSessionExpired)
+                    throw new AccessRefused("not_in_account");
+                  throw error;
+                }
               },
-              attemptSignal,
-            ),
+              pending(
+                waiting: PendingApproval["waiting"],
+                cancel: (signal: AbortSignal) => Promise<void>,
+              ) {
+                attemptApproval = {
+                  waiting,
+                  cancel,
+                  status: { state: "pending", expiresAt: waiting.expiresAt },
+                };
+                target.pending = attemptApproval;
+              },
+              approvalChanged(status: PendingApproval["status"]) {
+                if (attemptApproval) attemptApproval.status = status;
+              },
+            };
+            if (daemonProtocol === "proto") {
+              const { beginProtoChannelGrant } = await import("@sigo/environment/proto-relay");
+              return beginProtoChannelGrant(grantOptions, attemptSignal);
+            }
+            return beginChannelGrant(grantOptions, attemptSignal);
+          },
         }),
     });
 
@@ -195,7 +202,7 @@ export function createMobileConnector(
       target.trusted = true;
       target.enroll = false;
       delete target.pending;
-      return connected;
+      return daemonProtocol === "proto" ? { ...connected, earlyAccepted: false } : connected;
     }
     const pending = attemptApproval;
     const approval = connected.approval.then(
@@ -212,6 +219,8 @@ export function createMobileConnector(
     void readManager()
       .request(key, CHANNEL_PING_PATH, {}, { signal: active })
       .catch(() => undefined);
-    return { ...connected, approval };
+    return daemonProtocol === "proto"
+      ? { ...connected, earlyAccepted: false, approval }
+      : { ...connected, approval };
   };
 }

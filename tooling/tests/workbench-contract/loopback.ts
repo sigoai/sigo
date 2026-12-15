@@ -1,6 +1,10 @@
 import { join } from "node:path";
 
 import { issueLocalOwnerToken, readLocalCredential } from "../../../contexts/access/src/server.ts";
+import {
+  callProtoAccessOrCatalogRoute,
+  isProtoAccessOrCatalogPath,
+} from "../../../contexts/environment/src/client/proto-access.ts";
 import { ENVIRONMENT_STREAM_PATH } from "../../../contexts/environment/src/contract.ts";
 import { runHostDaemon } from "../host-daemon-fixture.ts";
 import {
@@ -24,6 +28,30 @@ import {
 function loopbackWire(origin: string, cookie: string): WorkbenchWire {
   return {
     async post(path, body, signal) {
+      if (isProtoAccessOrCatalogPath(path)) {
+        const client = await connectProtoLoopbackDaemon(origin, cookie, signal);
+        try {
+          let parsedBody: unknown = {};
+          if (body.length > 0) {
+            try {
+              parsedBody = JSON.parse(body);
+            } catch {
+              return { response: Response.json({ error: "invalid_request" }, { status: 400 }) };
+            }
+          }
+          const reply = await callProtoAccessOrCatalogRoute(
+            client.session,
+            path,
+            parsedBody,
+            signal,
+          );
+          if (reply) {
+            return { response: Response.json(reply.body ?? {}, { status: reply.status }) };
+          }
+        } finally {
+          client.close();
+        }
+      }
       const response = await fetch(new URL(path, origin), {
         method: "POST",
         headers: { Origin: origin, "Content-Type": "application/json", Cookie: cookie },
@@ -47,6 +75,30 @@ function protoLoopbackWire(origin: string, cookie: string): WorkbenchWire {
           signal,
         );
         return { response };
+      }
+      if (isProtoAccessOrCatalogPath(path)) {
+        const client = await connectProtoLoopbackDaemon(origin, cookie, signal);
+        try {
+          let parsedBody: unknown = {};
+          if (body.length > 0) {
+            try {
+              parsedBody = JSON.parse(body);
+            } catch {
+              return { response: Response.json({ error: "invalid_request" }, { status: 400 }) };
+            }
+          }
+          const reply = await callProtoAccessOrCatalogRoute(
+            client.session,
+            path,
+            parsedBody,
+            signal,
+          );
+          if (reply) {
+            return { response: Response.json(reply.body ?? {}, { status: reply.status }) };
+          }
+        } finally {
+          client.close();
+        }
       }
       const response = await fetch(new URL(path, origin), {
         method: "POST",
@@ -72,9 +124,6 @@ const PROTO_LOOPBACK_DEVIATIONS: Partial<Record<ContractCaseId, string>> = {
   "handoff-report": "Handoff report endpoints are owned by the Stage 6/7 Notifications slice",
   "core-choice":
     "Core selection and log endpoints are owned by the Stage 6/7 Core management slice",
-  "owner-devices": "Owner device management endpoints are owned by the Stage 6/7 Access slice",
-  "owner-tickets": "Add phone ticket endpoints are owned by the Stage 6/7 Access slice",
-  "device-policy": "Device policy endpoints are owned by the Stage 6/7 Access slice",
 };
 
 const useProtoRustDaemon = isProtoTestBackend();

@@ -1,5 +1,6 @@
 //! Resident Rust Host daemon library (ADR-0062, ADR-0068, ADR-0072).
 
+pub mod access;
 pub mod agents;
 pub mod client;
 pub mod computer;
@@ -228,6 +229,7 @@ mod tests {
             },
             relay_state: RelayState::new(),
             supervision: SupervisionRegistry::new(),
+            access: crate::access::AccessManager::new(state.clone()),
             streams,
             agents,
             workspace_replica: crate::workspace_replica::WorkspaceReplicaManager::new(

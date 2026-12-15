@@ -1,10 +1,13 @@
+import { registerProtoAccessRoutes } from "./access.ts";
 import { registerProtoBotRoutes } from "./bots.ts";
 import { registerProtoLocalOwnerRoutes } from "./local-owner.ts";
 import { defaultProtoBackendRegistry } from "./registry.ts";
 
+registerProtoAccessRoutes(defaultProtoBackendRegistry);
 registerProtoBotRoutes(defaultProtoBackendRegistry);
 registerProtoLocalOwnerRoutes(defaultProtoBackendRegistry);
 
+export { protoEnvironmentFetch, registerProtoAccessRoutes } from "./access.ts";
 export { registerProtoBotRoutes } from "./bots.ts";
 export {
   connectProtoLocalDaemon,

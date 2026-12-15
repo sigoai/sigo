@@ -7,8 +7,8 @@ use crate::completion_scripts::{self, CompletionShell};
 use crate::daemon::DaemonServiceAction;
 use crate::output::{CliError, OutputWriter};
 use crate::{
-    account, agent, api, computer, daemon, doctor, inbox, status, task, terminal, terminal_attach,
-    version, workbench, workspace,
+    account, agent, api, computer, daemon, device, doctor, inbox, status, task, terminal,
+    terminal_attach, version, workbench, workspace,
 };
 
 #[derive(Debug, Parser)]
@@ -679,27 +679,35 @@ pub fn dispatch(args: &[String], output: &mut OutputWriter<'_>) -> ExitCode {
         },
         Command::Unlink { yes } => computer::run_unlink(yes, output),
         Command::Device { command } => match command {
-            DeviceCommand::List { computer: target } => computer::run_device_list(target, output),
+            DeviceCommand::List { computer: target } => device::run_device_list(target, output),
             DeviceCommand::Approve {
-                computer: target, ..
-            } => computer::run_device_change("approve", target, output),
+                device: target,
+                yes,
+                computer: comp,
+            } => device::run_device_change("approve", target, yes, comp, output),
             DeviceCommand::Revoke {
-                computer: target, ..
-            } => computer::run_device_change("revoke", target, output),
+                device: target,
+                yes,
+                computer: comp,
+            } => device::run_device_change("revoke", target, yes, comp, output),
             DeviceCommand::Confirm {
-                computer: target, ..
-            } => computer::run_device_change("confirm", target, output),
+                device: target,
+                yes,
+                computer: comp,
+            } => device::run_device_change("confirm", target, yes, comp, output),
             DeviceCommand::Deny {
-                computer: target, ..
-            } => computer::run_device_change("deny", target, output),
+                device: target,
+                yes,
+                computer: comp,
+            } => device::run_device_change("deny", target, yes, comp, output),
             DeviceCommand::Restore {
-                computer: target, ..
-            } => computer::run_device_change("restore", target, output),
-            DeviceCommand::Approval { .. } => output.failure(&CliError::new(
-                ErrorCode::Failed,
-                "This command is not yet implemented in the Rust CLI.",
-                "sigo --help",
-            )),
+                device: target,
+                yes,
+                computer: comp,
+            } => device::run_device_change("restore", target, yes, comp, output),
+            DeviceCommand::Approval { policy, yes } => {
+                device::run_device_approval(&policy, yes, output)
+            }
         },
         Command::Version => {
             version::run(output);

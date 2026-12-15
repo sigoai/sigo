@@ -1,24 +1,79 @@
 import { AddDeviceRefused } from "@sigo/access/client";
 import { type ChannelTicket } from "@sigo/access/contract";
+import { ENVIRONMENT_STREAM_PATH } from "@sigo/environment/contract";
 import {
   ChannelPendingTrust,
   ChannelPrewarm,
   createChannelManager,
   markPhase,
+  type ChannelManager,
+  type ChannelTopic,
   type PrewarmIntent,
 } from "@sigo/relay/channel-client";
-import type { ChannelManager } from "@sigo/relay/channel-client";
-import { CHANNEL_PING_PATH } from "@sigo/relay/contract";
+import { CHANNEL_PING_PATH, type TopicCursor } from "@sigo/relay/contract";
 import { createStore } from "@sigo/state";
 
 import { authorizeMobileEnvironment, mobileAccess } from "../security/access-scopes.ts";
 import { EnvironmentError, type EnvironmentConnection } from "./connection.ts";
+import { daemonProtocol } from "./daemon-protocol.ts";
 import { AccessRefused } from "./join.ts";
 import { createMobileConnector } from "./relay-connect.ts";
 import { channelKey, lightEnvironment, makeTarget, type Target } from "./relay-target.ts";
 const targets = new Map<string, Target>();
 const connections = new Map<string, Target>();
 const speculative = new Set<string>();
+
+const protoMobileHandlers =
+  daemonProtocol === "proto"
+    ? {
+        openProtoRequest(
+          session: Parameters<
+            NonNullable<Parameters<typeof createChannelManager>[0]["openProtoRequest"]>
+          >[0],
+          path: string,
+          body: unknown,
+          options: Parameters<
+            NonNullable<Parameters<typeof createChannelManager>[0]["openProtoRequest"]>
+          >[3],
+        ) {
+          if (path === CHANNEL_PING_PATH) return undefined;
+          return import("@sigo/environment/proto-relay").then(async (mod) => {
+            const pending = mod.createProtoChannelRequestHandler()(session, path, body, options);
+            if (pending) return pending;
+            const encoder = new TextEncoder();
+            return {
+              head: { status: 404, headers: { "content-type": "application/json" } },
+              body: {
+                async *[Symbol.asyncIterator]() {
+                  yield encoder.encode(JSON.stringify({ error: "not_found" }));
+                },
+              },
+            };
+          });
+        },
+        openProtoTopic(
+          session: Parameters<
+            NonNullable<Parameters<typeof createChannelManager>[0]["openProtoTopic"]>
+          >[0],
+          topic: ChannelTopic<unknown>,
+          cursor: TopicCursor | undefined,
+          signal: AbortSignal,
+        ) {
+          if (
+            topic.path !== ENVIRONMENT_STREAM_PATH &&
+            topic.path !== "/api/channel/topics/inbox"
+          ) {
+            return undefined;
+          }
+          return (async function* () {
+            const { createProtoChannelTopicHandler } =
+              await import("@sigo/environment/proto-relay");
+            const stream = createProtoChannelTopicHandler()(session, topic, cursor, signal);
+            if (stream) yield* stream;
+          })();
+        },
+      }
+    : {};
 
 const manager: ChannelManager = createChannelManager({
   connect: createMobileConnector(targets, speculative, () => manager),
@@ -30,6 +85,7 @@ const manager: ChannelManager = createChannelManager({
       if (target) markPhase(target.environmentId, phase);
     },
   }),
+  ...protoMobileHandlers,
 });
 
 export function relayConnectionFor(service: URL, environmentId: string): EnvironmentConnection {

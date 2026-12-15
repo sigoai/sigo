@@ -5,8 +5,8 @@
 
 use std::fmt::Write as _;
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use base64::Engine as _;
@@ -26,23 +26,31 @@ use sigo_channel::handshake::{
 use sigo_channel::limits::POINT_SIZE;
 use sigo_channel::rpc::{RpcServer, StatusCode, Trailer, decode_open_header, encode_trailer_frame};
 use sigo_channel::session::{KeepaliveConfig, MuxSession, MuxStream, SessionOptions, SessionRole};
-use sigo_protocol::{DOMAIN_CODE_PERMISSION_DENIED, is_runtime_method};
+use sigo_protocol::{
+    DOMAIN_CODE_PERMISSION_DENIED, DOMAIN_CODE_SESSION_REQUIRED, is_runtime_method,
+};
 use sigo_service_client::relay::{
     RELAY_V2_MAX_FRAME, RelayDataChannel, RelayDataCloser, RelayDataReceiver, RelayDataSender,
 };
 use sigo_service_client::signing::{
     CHANNEL_KEY_CERTIFICATE_LIFETIME_MS, ChannelKeyCertificate, EnvironmentSigner,
+    random_token_b64u,
 };
 use sigo_store::open_query_only_existing;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::sync::{mpsc, watch};
 
+use crate::access::grant::{APPROVAL_LIFETIME_MS, is_valid_token};
+use crate::access::rpc::register_access_handlers;
+use crate::access::store::StoredDeviceTrust;
+use crate::access::{RelayDeviceContext, SessionCaller};
 use crate::health::now_unix_ms;
 use crate::peer::PeerCredentials;
 use crate::rpc_server::{
     DaemonRpcState, register_computer_handlers, register_environment_handlers,
-    register_terminal_handlers,
+    register_environment_handlers_for_caller, register_terminal_handlers,
+    register_terminal_handlers_for_caller,
 };
 
 const ENVIRONMENT_DB_FILE: &str = "environment.sqlite";
@@ -395,14 +403,25 @@ struct ChannelRouteMetadata {
     method: Option<String>,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EnrollmentIntentPayload {
+    commitment: String,
+}
+
+const CHANNEL_ENROLLMENT_INTENT: &str = "access.enroll";
+
 /// Terminates one Noise NK + mux Secure channel responder session over a Relay carrier.
 ///
 /// Supports:
 /// - `0x02` certified channel-key selection & refresh certificate replies;
 /// - Device trust classification against `access.sqlite` (`trusted`, `untrusted`, `revoked`);
+/// - Flight 1 `access.enroll` commitment/challenge negotiation for BootstrapGrant enrollment;
+/// - Immediate session and stream teardown via `AccessRevocationWatch` when a device is revoked;
 /// - `/api/channel/ping` JSON channel route (`204`);
-/// - Protobuf RPC streams (`EnvironmentService/Hello` for all authenticated peers; privileged RPCs
-///   restricted to trusted devices).
+/// - Protobuf RPC streams (`DeviceAccessService/*`, `OwnerAccessService/*` [rejected `owner_only`],
+///   `EnvironmentService/Hello`, `EnvironmentStreamService/StreamEnvironment`, `TerminalService/ListCatalog`,
+///   and Runtime services for trusted devices).
 pub async fn accept_relay_channel(
     carrier: CarrierParts,
     rpc_state: Arc<DaemonRpcState>,
@@ -443,32 +462,45 @@ pub async fn accept_relay_channel(
     });
 
     let known_revoked = Arc::new(AtomicBool::new(false));
-    let verify_state_dir = rpc_state.state_dir.clone();
+    let enroll_handshake: Arc<Mutex<Option<(String, String)>>> = Arc::new(Mutex::new(None));
+    let verify_access = rpc_state.access.clone();
     let verify_revoked = Arc::clone(&known_revoked);
     let verify_device = Box::new(move |pub_key: &[u8; POINT_SIZE]| -> DeviceAdmission {
         let device_id = identify_channel_device(pub_key);
-        match check_device_trust(&verify_state_dir, &device_id) {
-            ChannelDeviceTrust::Trusted => DeviceAdmission::Trusted,
-            ChannelDeviceTrust::Revoked => {
+        match verify_access.check_device_trust(&device_id) {
+            StoredDeviceTrust::Trusted => DeviceAdmission::Trusted,
+            StoredDeviceTrust::Revoked => {
                 verify_revoked.store(true, Ordering::SeqCst);
                 DeviceAdmission::Untrusted
             }
-            ChannelDeviceTrust::Untrusted => DeviceAdmission::Untrusted,
+            StoredDeviceTrust::Untrusted => DeviceAdmission::Untrusted,
         }
     });
 
     let reply_revoked = Arc::clone(&known_revoked);
+    let reply_enroll = Arc::clone(&enroll_handshake);
     let mut config = ResponderConfig::new(ResponderKeySelector::Select(select_fn), verify_device);
-    config.reply_to_device = Some(Box::new(move |_pub_key, admission, _intent| {
-        let status = if reply_revoked.load(Ordering::SeqCst) {
-            "revoked"
-        } else {
-            match admission {
-                PeerAdmission::Trusted => "trusted",
-                PeerAdmission::Untrusted => "untrusted",
+    config.reply_to_device = Some(Box::new(move |_pub_key, admission, intent| {
+        if reply_revoked.load(Ordering::SeqCst) {
+            return Some(br#"{"status":"revoked"}"#.to_vec());
+        }
+        if admission == PeerAdmission::Trusted {
+            return Some(br#"{"status":"trusted"}"#.to_vec());
+        }
+        if let Some(early) = intent
+            && early.operation == CHANNEL_ENROLLMENT_INTENT
+            && let Ok(parsed) = serde_json::from_slice::<EnrollmentIntentPayload>(&early.payload)
+            && is_valid_token(&parsed.commitment)
+            && let Ok(challenge) = random_token_b64u()
+        {
+            if let Ok(mut guard) = reply_enroll.lock() {
+                *guard = Some((parsed.commitment, challenge.clone()));
             }
-        };
-        Some(format!("{{\"status\":\"{status}\"}}").into_bytes())
+            return Some(
+                format!("{{\"status\":\"untrusted\",\"challenge\":\"{challenge}\"}}").into_bytes(),
+            );
+        }
+        Some(br#"{"status":"untrusted"}"#.to_vec())
     }));
 
     let options = SessionOptions {
@@ -503,17 +535,178 @@ pub async fn accept_relay_channel(
         return;
     }
 
-    let is_trusted = session
-        .peer_device()
-        .is_some_and(|p| p.admission == PeerAdmission::Trusted);
-    let peer_creds = PeerCredentials {
-        uid: 0,
-        pid: 0,
-        start_time_us: 0,
-        is_local_owner: is_trusted,
+    let Some(peer_device) = session.peer_device() else {
+        session.close("missing peer device");
+        return;
+    };
+    let device_id = identify_channel_device(&peer_device.public_key);
+    let initial_watch = if peer_device.admission == PeerAdmission::Trusted {
+        let watch = rpc_state.access.watch_device(&device_id);
+        let enrollment = rpc_state.access.store().device_enrollment(&device_id);
+        match (watch.is_revoked(), enrollment) {
+            (false, Some(added_at)) => Some((watch, added_at)),
+            _ => {
+                session.close("device revoked");
+                return;
+            }
+        }
+    } else {
+        None
     };
 
-    serve_mux_session(session, rpc_state, peer_creds, disconnect_rx).await;
+    let (commitment, challenge) = enroll_handshake
+        .lock()
+        .ok()
+        .and_then(|mut g| g.take())
+        .map_or((None, None), |(c, ch)| (Some(c), Some(ch)));
+
+    let (relay_ctx, logout_rx, revocation_rx_rx) = RelayDeviceContext::new(
+        device_id,
+        peer_device.public_key,
+        identity.public_key_b64u().to_owned(),
+        challenge,
+        commitment,
+        initial_watch,
+    );
+    relay_ctx.record_activity(&rpc_state.access);
+
+    serve_relay_mux_session(
+        session,
+        rpc_state,
+        relay_ctx,
+        logout_rx,
+        revocation_rx_rx,
+        disconnect_rx,
+    )
+    .await;
+}
+
+/// Runs the Relay Noise NK mux stream dispatcher with strict `SessionCaller::Relay` isolation
+/// and live `AccessRevocationWatch` session teardown.
+async fn serve_relay_mux_session(
+    session: MuxSession,
+    rpc_state: Arc<DaemonRpcState>,
+    relay_ctx: Arc<RelayDeviceContext>,
+    mut logout_rx: watch::Receiver<bool>,
+    mut revocation_rx_rx: watch::Receiver<Option<watch::Receiver<bool>>>,
+    mut disconnect_rx: watch::Receiver<bool>,
+) {
+    let caller = SessionCaller::Relay(Arc::clone(&relay_ctx));
+    let server = Arc::new(RpcServer::new(session.clone()));
+    register_access_handlers(&server, Arc::clone(&rpc_state), caller.clone());
+    register_environment_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
+    register_terminal_handlers_for_caller(&server, Arc::clone(&rpc_state), caller);
+    // ComputerService is Local-owner-only; pass non-owner credentials so Relay callers are refused.
+    register_computer_handlers(
+        &server,
+        Arc::clone(&rpc_state),
+        PeerCredentials {
+            uid: 0,
+            pid: 0,
+            start_time_us: 0,
+            is_local_owner: false,
+        },
+    );
+
+    let dispatch_session = session.clone();
+    let dispatch_server = Arc::clone(&server);
+    let dispatch_state = Arc::clone(&rpc_state);
+    let dispatch_relay = Arc::clone(&relay_ctx);
+    let dispatch = tokio::spawn(async move {
+        while let Some(mux_stream) = dispatch_session.accept_stream().await {
+            if is_channel_ping_route(&mux_stream.options().metadata) {
+                tokio::spawn(handle_channel_ping_stream(mux_stream));
+                continue;
+            }
+            if let Ok(hdr) = decode_open_header(&mux_stream.options().metadata) {
+                if is_runtime_method(&hdr.method) {
+                    if !dispatch_relay.is_active_trusted(&dispatch_state.access) {
+                        tokio::spawn(async move {
+                            let trailer = Trailer::error(
+                                StatusCode::Unauthenticated,
+                                DOMAIN_CODE_SESSION_REQUIRED,
+                                "Trusted device session required to call Runtime procedures.",
+                            );
+                            if !mux_stream.is_cancelled() {
+                                let _ = mux_stream.send(encode_trailer_frame(&trailer)).await;
+                                mux_stream.close();
+                            }
+                        });
+                        continue;
+                    }
+                    let runtime = dispatch_state.runtime.clone();
+                    tokio::spawn(async move {
+                        runtime.forward_rpc_stream(mux_stream, hdr).await;
+                    });
+                    continue;
+                }
+                let srv = Arc::clone(&dispatch_server);
+                tokio::spawn(async move {
+                    srv.dispatch_stream(mux_stream).await;
+                });
+                continue;
+            }
+            mux_stream.reset();
+        }
+    });
+
+    let mut active_revocation_rx = revocation_rx_rx.borrow().clone();
+    let untrusted_deadline =
+        tokio::time::Instant::now() + Duration::from_millis(APPROVAL_LIFETIME_MS as u64);
+    let mut logged_out = false;
+
+    loop {
+        if active_revocation_rx.as_ref().is_some_and(|rx| *rx.borrow()) {
+            session.close("device revoked");
+            break;
+        }
+        let is_trusted_now = active_revocation_rx.is_some();
+        tokio::select! {
+            _ = session.closed() => break,
+            _ = disconnect_rx.wait_for(|&v| v) => {
+                session.close("daemon disconnecting channel");
+                break;
+            }
+            _ = logout_rx.wait_for(|&v| v) => {
+                logged_out = true;
+                break;
+            }
+            revoked_now = async {
+                if let Some(ref mut rx) = active_revocation_rx {
+                    rx.wait_for(|&revoked| revoked).await.is_ok()
+                } else {
+                    std::future::pending::<bool>().await
+                }
+            }, if active_revocation_rx.is_some() => {
+                if revoked_now {
+                    session.close("device revoked");
+                    break;
+                }
+                // Watch sender dropped without revoking (e.g. graceful logout); let `logout_rx`
+                // flush the Logout response before tearing down the mux session.
+                active_revocation_rx = None;
+            }
+            changed = revocation_rx_rx.changed() => {
+                if changed.is_ok() {
+                    active_revocation_rx = revocation_rx_rx.borrow().clone();
+                }
+            }
+            _ = tokio::time::sleep_until(untrusted_deadline), if !is_trusted_now => {
+                session.close("untrusted channel expired");
+                break;
+            }
+        }
+    }
+
+    if logged_out {
+        // Allow the Logout unary response frame and trailer to flush before closing;
+        // `RelayDeviceContext::logged_out` already rejects all subsequent RPCs synchronously.
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        session.close("device logged out");
+    }
+
+    dispatch.abort();
+    relay_ctx.record_activity(&rpc_state.access);
 }
 
 /// Shared mux stream dispatcher for Relay Noise NK sessions and `/api/channel/local` plaintext sessions.
@@ -1061,7 +1254,7 @@ mod tests {
     use std::path::PathBuf;
 
     use sigo_channel::carrier::memory_carrier_pair;
-    use sigo_channel::crypto::AwsLcDeviceSigner;
+    use sigo_channel::crypto::{AwsLcDeviceSigner, DeviceSigner};
     use sigo_channel::handshake::{EnvironmentKey, InitiatorConfig};
     use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
     use sigo_channel::rpc::RpcClient;
@@ -1069,7 +1262,7 @@ mod tests {
         HelloRequest, HelloResponse, StatusRequest, StatusResponse,
     };
     use sigo_protocol::{
-        DOMAIN_CODE_PERMISSION_DENIED, METHOD_ENVIRONMENT_HELLO, METHOD_ENVIRONMENT_STATUS,
+        DOMAIN_CODE_OWNER_ONLY, METHOD_ENVIRONMENT_HELLO, METHOD_ENVIRONMENT_STATUS,
     };
     use uuid::Uuid;
 
@@ -1136,6 +1329,7 @@ mod tests {
             core_config,
             relay_state: RelayState::new(),
             supervision: SupervisionRegistry::new(),
+            access: crate::access::AccessManager::new(state_dir.clone()),
             streams,
             agents,
             workspace_replica: crate::workspace_replica::WorkspaceReplicaManager::new(
@@ -1228,13 +1422,137 @@ mod tests {
                     status,
                     sigo_channel::rpc::StatusCode::PermissionDenied as i32
                 );
-                assert_eq!(domain_code, DOMAIN_CODE_PERMISSION_DENIED);
+                assert_eq!(domain_code, DOMAIN_CODE_OWNER_ONLY);
             }
             other => panic!("expected PermissionDenied, got {other:?}"),
         }
 
         let _ = disc_tx.send(true);
         let _ = responder_task.await;
+        let _ = fs::remove_dir_all(&state_dir);
+    }
+
+    #[tokio::test]
+    async fn live_revocation_immediately_tears_down_active_relay_session_and_rejects_reconnect() {
+        let state_dir = temp_state_dir("sigo-relay-revoke");
+        let env_id = Uuid::new_v4().to_string();
+        let identity = Arc::new(EnvironmentSigner::generate().unwrap());
+        let keys = load_or_rotate_channel_keys(&state_dir, &env_id, &identity).unwrap();
+        let access = crate::access::AccessManager::new(state_dir.clone());
+
+        let device = AwsLcDeviceSigner::generate().unwrap();
+        let device_id = identify_channel_device(&device.public_key());
+        // Pre-trust the device via an AddDevice ticket.
+        let (ticket, _) = access.store().issue_ticket().unwrap();
+        assert_eq!(
+            access.redeem_channel_ticket(&device_id, &ticket, None),
+            crate::access::store::TicketRedemptionOutcome::Trusted
+        );
+
+        let core_config = CoreConfig {
+            source: sigo_protocol::environment::v1::CoreSourceKind::Scanned,
+            sockets: vec![],
+        };
+        let streams = TerminalStreamManager::new(state_dir.clone(), core_config.clone());
+        let agents = crate::agents::projection::AgentProjectionManager::new(
+            state_dir.clone(),
+            core_config.clone(),
+            streams.clone(),
+        );
+        let rpc_state = Arc::new(DaemonRpcState {
+            state_dir: state_dir.clone(),
+            app_version: "0.1.0".to_owned(),
+            host: "cli".to_owned(),
+            pid: 1,
+            started_at_ms: 1000,
+            features: vec!["access".to_owned()],
+            workbench_origin: "http://127.0.0.1:1".to_owned(),
+            core_config,
+            relay_state: RelayState::new(),
+            supervision: SupervisionRegistry::new(),
+            access: access.clone(),
+            streams,
+            agents,
+            workspace_replica: crate::workspace_replica::WorkspaceReplicaManager::new(
+                state_dir.clone(),
+                None,
+            ),
+            runtime: crate::runtime_supervisor::RuntimeSupervisor::new(
+                crate::runtime_supervisor::RuntimeSupervisorConfig::from_env(
+                    state_dir.clone(),
+                    env_id.clone(),
+                ),
+                SupervisionRegistry::new(),
+            ),
+            restart_tx: None,
+            allow_remote_writes: false,
+        });
+
+        let (client_carrier, server_carrier) = memory_carrier_pair(RELAY_V2_MAX_FRAME);
+        let (disc_tx, disc_rx) = watch::channel(false);
+        let responder_task = tokio::spawn(accept_relay_channel(
+            server_carrier,
+            Arc::clone(&rpc_state),
+            env_id.clone(),
+            Arc::clone(&identity),
+            disc_rx.clone(),
+        ));
+
+        let mut init_cfg = InitiatorConfig::new(
+            EnvironmentKey {
+                environment_id: env_id.clone(),
+                public_key: keys.current.static_key.public_key,
+            },
+            device,
+        );
+        init_cfg.request_certificate_refresh = true;
+        let client_session =
+            MuxSession::open_initiator(client_carrier, init_cfg, SessionOptions::default())
+                .await
+                .unwrap();
+        assert_eq!(client_session.reply(), br#"{"status":"trusted"}"#);
+
+        // Verify DeviceAccessService/ListDevices works and reports device online, while OwnerAccessService returns owner_only.
+        let rpc = RpcClient::new(client_session.clone());
+        let listed: sigo_protocol::access::v1::ListDevicesResponse = rpc
+            .unary(
+                sigo_protocol::METHOD_DEVICE_ACCESS_LIST_DEVICES,
+                &sigo_protocol::access::v1::ListDevicesRequest {},
+                Default::default(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(listed.current_device_id, device_id);
+        assert_eq!(listed.devices.len(), 1);
+        assert!(listed.devices[0].online);
+
+        let owner_err = rpc
+            .unary::<
+                sigo_protocol::access::v1::ListOwnerDevicesRequest,
+                sigo_protocol::access::v1::ListOwnerDevicesResponse,
+            >(
+                sigo_protocol::METHOD_OWNER_ACCESS_LIST_DEVICES,
+                &sigo_protocol::access::v1::ListOwnerDevicesRequest {},
+                Default::default(),
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(
+            owner_err,
+            sigo_channel::error::RpcError::Status { domain_code, .. }
+            if domain_code == DOMAIN_CODE_OWNER_ONLY
+        ));
+
+        // Revoking the device immediately tears down the live mux session!
+        assert!(access.revoke_known_device(&device_id).unwrap());
+        tokio::time::timeout(Duration::from_secs(1), client_session.closed())
+            .await
+            .expect("active Noise NK session must close immediately on revocation");
+        let _ = tokio::time::timeout(Duration::from_secs(1), responder_task)
+            .await
+            .expect("responder task must exit immediately on revocation");
+
+        let _ = disc_tx.send(true);
         let _ = fs::remove_dir_all(&state_dir);
     }
 }

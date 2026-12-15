@@ -63,8 +63,11 @@ function stop(target: Entry, preserve = false) {
 }
 
 export function createChannelManager(options: ChannelManagerOptions): ChannelManager {
-  const { readTopic, requestTopic, retryTopic } = channelTopics((environmentId, phase) =>
-    options.mark?.(environmentId, phase),
+  const { readTopic, requestTopic, retryTopic } = channelTopics(
+    (environmentId, phase) => options.mark?.(environmentId, phase),
+    options.openProtoTopic
+      ? (session, topic, cursor, signal) => options.openProtoTopic?.(session, topic, cursor, signal)
+      : undefined,
   );
   const entries = new Map<string, Entry>();
   let foreground = true;
@@ -274,7 +277,15 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
     stop(target);
   }
 
-  const { openOperation, openRequest } = createChannelOperations(entry, start, retainOperation);
+  const { openOperation, openRequest } = createChannelOperations(
+    entry,
+    start,
+    retainOperation,
+    options.openProtoRequest
+      ? (session, path, body, requestOptions) =>
+          options.openProtoRequest?.(session, path, body, requestOptions)
+      : undefined,
+  );
 
   return {
     observe(environmentId, listener) {

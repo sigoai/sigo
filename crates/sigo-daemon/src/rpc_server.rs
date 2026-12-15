@@ -61,6 +61,8 @@ use tokio::net::UnixListener;
 use tokio::sync::{mpsc, oneshot, watch};
 use uuid::Uuid;
 
+use crate::access::rpc::register_access_handlers;
+use crate::access::{AccessManager, SessionCaller};
 use crate::agents::projection::AgentProjectionManager;
 use crate::computer::{handle_mutate_computer, handle_refresh_link, read_local_devices_snapshot};
 use crate::core_probe::{CoreConfig, probe_core};
@@ -94,6 +96,7 @@ pub struct DaemonRpcState {
     pub core_config: CoreConfig,
     pub relay_state: RelayState,
     pub supervision: SupervisionRegistry,
+    pub access: AccessManager,
     pub streams: TerminalStreamManager,
     pub agents: AgentProjectionManager,
     pub workspace_replica: WorkspaceReplicaManager,
@@ -311,6 +314,11 @@ pub async fn serve_authenticated_mux_session(
     close_clients_rx: &mut watch::Receiver<bool>,
 ) {
     let server = Arc::new(RpcServer::new(session.clone()));
+    register_access_handlers(
+        &server,
+        Arc::clone(&state),
+        SessionCaller::Local(peer.clone()),
+    );
     register_environment_handlers(&server, Arc::clone(&state), peer.clone());
     register_terminal_handlers(&server, Arc::clone(&state), peer.clone());
     register_agent_handlers(&server, Arc::clone(&state), peer.clone());
@@ -441,6 +449,16 @@ pub fn register_environment_handlers(
     state: Arc<DaemonRpcState>,
     peer: PeerCredentials,
 ) {
+    register_environment_handlers_for_caller(server, state, SessionCaller::Local(peer));
+}
+
+/// Registers `EnvironmentService` and `EnvironmentStreamService` handlers for either a Local
+/// owner or a Relay Noise NK device caller.
+pub fn register_environment_handlers_for_caller(
+    server: &RpcServer,
+    state: Arc<DaemonRpcState>,
+    caller: SessionCaller,
+) {
     // `Hello` is permitted for diagnostic negotiation even when peer UID differs.
     {
         let state = Arc::clone(&state);
@@ -492,12 +510,12 @@ pub fn register_environment_handlers(
     // `Status` requires Local owner credentials.
     {
         let state = Arc::clone(&state);
-        let peer = peer.clone();
+        let caller = caller.clone();
         server.handle_unary_bytes(METHOD_ENVIRONMENT_STATUS, move |body, _ctx| {
             let state = Arc::clone(&state);
-            let peer = peer.clone();
+            let caller = caller.clone();
             async move {
-                require_local_owner(&peer)?;
+                caller.require_owner_access()?;
                 let _req = StatusRequest::decode(body.as_slice()).map_err(|err| {
                     Trailer::error(
                         StatusCode::InvalidArgument,
@@ -531,12 +549,12 @@ pub fn register_environment_handlers(
     // `Diagnostics` requires Local owner credentials and probes herdr-core live on demand.
     {
         let state = Arc::clone(&state);
-        let peer = peer.clone();
+        let caller = caller.clone();
         server.handle_unary_bytes(METHOD_ENVIRONMENT_DIAGNOSTICS, move |body, _ctx| {
             let state = Arc::clone(&state);
-            let peer = peer.clone();
+            let caller = caller.clone();
             async move {
-                require_local_owner(&peer)?;
+                caller.require_owner_access()?;
                 let _req = DiagnosticsRequest::decode(body.as_slice()).map_err(|err| {
                     Trailer::error(
                         StatusCode::InvalidArgument,
@@ -564,10 +582,10 @@ pub fn register_environment_handlers(
             METHOD_ENVIRONMENT_STREAM,
             Arc::new(move |req, resp, ctx| {
                 let state = Arc::clone(&state);
-                let peer = peer.clone();
-                Box::pin(
-                    async move { handle_environment_stream_rpc(req, resp, ctx, state, peer).await },
-                )
+                let caller = caller.clone();
+                Box::pin(async move {
+                    handle_environment_stream_rpc(req, resp, ctx, state, caller).await
+                })
             }),
         );
     }
@@ -650,9 +668,12 @@ async fn handle_environment_stream_rpc(
     resp: RpcResponseWriter,
     ctx: RpcContext,
     state: Arc<DaemonRpcState>,
-    peer: PeerCredentials,
+    caller: SessionCaller,
 ) -> Result<(), Trailer> {
-    require_local_owner(&peer)?;
+    caller.require_workbench_access(&state.access)?;
+    let mut revocation_rx = caller
+        .relay_context()
+        .and_then(|relay| relay.revocation_receiver());
     let Some(first) = req
         .recv_bytes()
         .await
@@ -785,6 +806,13 @@ async fn handle_environment_stream_rpc(
     loop {
         tokio::select! {
             _ = ctx.cancelled() => break,
+            _ = async {
+                if let Some(ref mut rx) = revocation_rx {
+                    let _ = rx.wait_for(|&revoked| revoked).await;
+                } else {
+                    std::future::pending::<()>().await;
+                }
+            }, if revocation_rx.is_some() => break,
             _ = heartbeat.tick() => {
                 let hb = StreamEnvironmentResponse {
                     event: Some(stream_environment_response::Event::Heartbeat(
@@ -958,14 +986,24 @@ pub fn register_terminal_handlers(
     state: Arc<DaemonRpcState>,
     peer: PeerCredentials,
 ) {
+    register_terminal_handlers_for_caller(server, state, SessionCaller::Local(peer));
+}
+
+/// Registers `TerminalService` handlers with `SessionCaller` authorization (`ListCatalog` accepts
+/// both Local owner and Trusted Relay devices; local write/restart RPCs remain Local owner only).
+pub fn register_terminal_handlers_for_caller(
+    server: &RpcServer,
+    state: Arc<DaemonRpcState>,
+    caller: SessionCaller,
+) {
     {
         let state = Arc::clone(&state);
-        let peer = peer.clone();
+        let caller = caller.clone();
         server.handle_unary_bytes(METHOD_TERMINAL_LIST_CATALOG, move |body, _ctx| {
             let state = Arc::clone(&state);
-            let peer = peer.clone();
+            let caller = caller.clone();
             async move {
-                require_local_owner(&peer)?;
+                caller.require_workbench_access(&state.access)?;
                 let _req = ListCatalogRequest::decode(body.as_slice()).map_err(|err| {
                     Trailer::error(
                         StatusCode::InvalidArgument,
@@ -981,12 +1019,12 @@ pub fn register_terminal_handlers(
 
     {
         let state = Arc::clone(&state);
-        let peer = peer.clone();
+        let caller = caller.clone();
         server.handle_unary_bytes(METHOD_TERMINAL_SEND_INPUT, move |body, _ctx| {
             let state = Arc::clone(&state);
-            let peer = peer.clone();
+            let caller = caller.clone();
             async move {
-                require_local_owner(&peer)?;
+                caller.require_owner_access()?;
                 let req = SendInputRequest::decode(body.as_slice()).map_err(|err| {
                     Trailer::error(
                         StatusCode::InvalidArgument,
@@ -1002,12 +1040,12 @@ pub fn register_terminal_handlers(
 
     {
         let state = Arc::clone(&state);
-        let peer = peer.clone();
+        let caller = caller.clone();
         server.handle_unary_bytes(METHOD_TERMINAL_EXEC_PROGRAM, move |body, _ctx| {
             let state = Arc::clone(&state);
-            let peer = peer.clone();
+            let caller = caller.clone();
             async move {
-                require_local_owner(&peer)?;
+                caller.require_owner_access()?;
                 let req = ExecProgramRequest::decode(body.as_slice()).map_err(|err| {
                     Trailer::error(
                         StatusCode::InvalidArgument,
@@ -1025,9 +1063,9 @@ pub fn register_terminal_handlers(
         let state = Arc::clone(&state);
         server.handle_unary_bytes(METHOD_TERMINAL_PREPARE_RESTART, move |body, _ctx| {
             let state = Arc::clone(&state);
-            let peer = peer.clone();
+            let caller = caller.clone();
             async move {
-                require_local_owner(&peer)?;
+                caller.require_owner_access()?;
                 let req = PrepareRestartRequest::decode(body.as_slice()).map_err(|err| {
                     Trailer::error(
                         StatusCode::InvalidArgument,
