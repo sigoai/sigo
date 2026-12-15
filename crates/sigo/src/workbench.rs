@@ -103,18 +103,18 @@ pub struct ProjectedWorkbenchCatalog {
     pub context: ReferenceContext,
 }
 
-struct LoadedComputer {
-    id: String,
-    name: String,
-    local: bool,
-    entry: Option<CatalogEntry>,
-    snapshot: Option<GetCatalogResponse>,
+pub(crate) struct LoadedComputer {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) local: bool,
+    pub(crate) entry: Option<CatalogEntry>,
+    pub(crate) snapshot: Option<GetCatalogResponse>,
 }
 
-struct MultiComputerWorkbench {
-    projected: ProjectedWorkbenchCatalog,
-    computers: Vec<LoadedComputer>,
-    account: Option<ComputerCatalog>,
+pub(crate) struct MultiComputerWorkbench {
+    pub(crate) projected: ProjectedWorkbenchCatalog,
+    pub(crate) computers: Vec<LoadedComputer>,
+    pub(crate) account: Option<ComputerCatalog>,
 }
 
 fn sanitize_text(text: &str) -> String {
@@ -476,7 +476,7 @@ fn map_screen_rpc_error(err: RpcError) -> CliError {
     }
 }
 
-fn encode_path_segment(segment: &str) -> String {
+pub(crate) fn encode_path_segment(segment: &str) -> String {
     let mut out = String::with_capacity(segment.len());
     for byte in segment.bytes() {
         let unreserved = byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~');
@@ -579,7 +579,7 @@ fn build_local_owner_urls(
     Ok((printed, launch.to_string()))
 }
 
-async fn build_resource_urls(
+pub(crate) async fn build_resource_urls(
     state_dir: &Path,
     service: Option<&ServiceOrigin>,
     local_owner: bool,
@@ -637,7 +637,7 @@ async fn build_resource_urls(
 
 /// Launches the OS browser and waits up to 5 s for the launcher command to exit (matching
 /// `apps/cli/src/browser-launcher.ts`).
-fn launch_browser_checked(url: &str) -> bool {
+pub(crate) fn launch_browser_checked(url: &str) -> bool {
     #[cfg(target_os = "macos")]
     let program = "open";
     #[cfg(target_os = "linux")]
@@ -698,7 +698,7 @@ fn open_in_browser_detached(url: &str) {
 
 /// Loads local and (when linked or referenced) remote Computer workbench catalogs,
 /// mirroring `apps/cli/src/workbench-catalog.ts#readWorkbenchCatalog`.
-async fn read_workbench_catalog(
+pub(crate) async fn read_workbench_catalog(
     state_dir: &Path,
     computer_filter: Option<&str>,
     selector: Option<&str>,

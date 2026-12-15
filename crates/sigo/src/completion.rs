@@ -106,18 +106,18 @@ pub struct CachedComputer {
     pub local: bool,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct RemoteAgentsFile {
     observed_at: u64,
     agents: Vec<CachedRemoteAgent>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct CachedRemoteAgent {
-    name: String,
-    selector: String,
+pub struct CachedRemoteAgent {
+    pub name: String,
+    pub selector: String,
 }
 
 pub fn run(args: &[String], stdout: &mut dyn Write) -> i32 {
@@ -743,6 +743,44 @@ pub fn save_completion_computers(
     let payload = ComputersFile {
         observed_at: observed_at_ms.min(MAX_TIMESTAMP),
         computers: trimmed,
+    };
+    let _ = write_cli_cache_json(state, &file, &payload);
+}
+
+/// Atomically updates the offline remote Agent completion cache for one linked Computer generation.
+pub fn save_remote_agent_names(
+    state: &Path,
+    scope: &CompletionScope,
+    computer_id: &str,
+    generation: &str,
+    agents: &[CachedRemoteAgent],
+    observed_at_ms: u64,
+) {
+    if !same_completion_scope(state, scope)
+        || !is_valid_cached_name(computer_id)
+        || !is_valid_cached_name(generation)
+    {
+        return;
+    }
+    let file = hashed_cache_file(
+        "remote-agents",
+        &[
+            &scope.service,
+            &scope.account_id,
+            &scope.receipt_id,
+            computer_id,
+            generation,
+        ],
+    );
+    let trimmed: Vec<CachedRemoteAgent> = agents
+        .iter()
+        .filter(|a| is_valid_cached_name(&a.name) && is_valid_cached_name(&a.selector))
+        .take(MAX_CACHED_NAMES)
+        .cloned()
+        .collect();
+    let payload = RemoteAgentsFile {
+        observed_at: observed_at_ms.min(MAX_TIMESTAMP),
+        agents: trimmed,
     };
     let _ = write_cli_cache_json(state, &file, &payload);
 }

@@ -17,11 +17,15 @@ use sigo_protocol::access::v1::{
 };
 use sigo_protocol::environment::v1::{
     CallRemoteWorkbenchRequest, CallRemoteWorkbenchResponse, ConnectRemoteComputerRequest,
-    ConnectRemoteComputerResponse, DiagnosticsRequest, DiagnosticsResponse, HelloRequest,
-    HelloResponse, ListLocalDevicesRequest, ListLocalDevicesResponse, ListRemoteDevicesRequest,
-    ListRemoteDevicesResponse, MutateComputerRequest, MutateComputerResponse, RefreshLinkRequest,
-    RefreshLinkResponse, RemoteTerminalAttachInit, RemoteTerminalAttachReply, StatusRequest,
-    StatusResponse,
+    ConnectRemoteComputerResponse, DiagnosticsRequest, DiagnosticsResponse,
+    ExecRemoteTerminalProgramRequest, ExecRemoteTerminalProgramResponse, HelloRequest,
+    HelloResponse, ListLocalDevicesRequest, ListLocalDevicesResponse, ListRemoteAgentsRequest,
+    ListRemoteAgentsResponse, ListRemoteDevicesRequest, ListRemoteDevicesResponse,
+    MutateComputerRequest, MutateComputerResponse, RefreshLinkRequest, RefreshLinkResponse,
+    RemoteTerminalAttachInit, RemoteTerminalAttachReply, ReplyRemoteAgentRequest,
+    ReplyRemoteAgentResponse, SendRemoteTerminalInputRequest, SendRemoteTerminalInputResponse,
+    StatusRequest, StatusResponse, StopRemoteAgentRequest, StopRemoteAgentResponse,
+    WaitRemoteAgentRequest,
 };
 use sigo_protocol::terminal::v1::{
     ExecProgramRequest, ExecProgramResponse, ListCatalogRequest, ListCatalogResponse,
@@ -48,7 +52,10 @@ use sigo_protocol::{
     METHOD_OWNER_ACCESS_LIST_DEVICES, METHOD_OWNER_ACCESS_RESTORE_DEVICE,
     METHOD_OWNER_ACCESS_REVOKE_DEVICE, METHOD_OWNER_ACCESS_SET_POLICY,
     METHOD_REMOTE_COMPUTER_ATTACH, METHOD_REMOTE_COMPUTER_CONNECT,
-    METHOD_REMOTE_COMPUTER_LIST_DEVICES, METHOD_REMOTE_COMPUTER_WORKBENCH,
+    METHOD_REMOTE_COMPUTER_EXEC_TERMINAL_PROGRAM, METHOD_REMOTE_COMPUTER_LIST_AGENTS,
+    METHOD_REMOTE_COMPUTER_LIST_DEVICES, METHOD_REMOTE_COMPUTER_REPLY_AGENT,
+    METHOD_REMOTE_COMPUTER_SEND_TERMINAL_INPUT, METHOD_REMOTE_COMPUTER_STOP_AGENT,
+    METHOD_REMOTE_COMPUTER_WAIT_AGENT, METHOD_REMOTE_COMPUTER_WORKBENCH,
     METHOD_TERMINAL_EXEC_PROGRAM, METHOD_TERMINAL_LIST_CATALOG, METHOD_TERMINAL_PREPARE_RESTART,
     METHOD_TERMINAL_RECORDS, METHOD_TERMINAL_SEND_INPUT, METHOD_WORKBENCH_GET_CATALOG,
     METHOD_WORKBENCH_READ_SCREEN, METHOD_WORKSPACES_CATALOG, METHOD_WORKSPACES_FORGET,
@@ -761,6 +768,102 @@ impl LocalDaemonClient {
         };
         self.rpc
             .unary(METHOD_REMOTE_COMPUTER_WORKBENCH, req, opts)
+            .await
+            .map_err(map_rpc_error)
+    }
+
+    /// Calls `RemoteComputerService/ListRemoteAgents` on the local Host daemon.
+    pub async fn list_remote_agents(
+        &self,
+        req: &ListRemoteAgentsRequest,
+        timeout: Duration,
+    ) -> Result<ListRemoteAgentsResponse, LocalClientError> {
+        let opts = RpcCallOptions {
+            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            ..Default::default()
+        };
+        self.rpc
+            .unary(METHOD_REMOTE_COMPUTER_LIST_AGENTS, req, opts)
+            .await
+            .map_err(map_rpc_error)
+    }
+
+    /// Opens a `RemoteComputerService/WaitRemoteAgent` server-streaming RPC call on the local Host daemon.
+    pub async fn wait_remote_agent(
+        &self,
+        req: &WaitRemoteAgentRequest,
+        timeout: Duration,
+    ) -> Result<RpcCallStream, LocalClientError> {
+        let opts = RpcCallOptions {
+            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            ..Default::default()
+        };
+        self.rpc
+            .server_stream_bytes(METHOD_REMOTE_COMPUTER_WAIT_AGENT, req.encode_to_vec(), opts)
+            .await
+            .map_err(map_rpc_error)
+    }
+
+    /// Calls `RemoteComputerService/ReplyRemoteAgent` on the local Host daemon.
+    pub async fn reply_remote_agent(
+        &self,
+        req: &ReplyRemoteAgentRequest,
+        timeout: Duration,
+    ) -> Result<ReplyRemoteAgentResponse, LocalClientError> {
+        let opts = RpcCallOptions {
+            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            ..Default::default()
+        };
+        self.rpc
+            .unary(METHOD_REMOTE_COMPUTER_REPLY_AGENT, req, opts)
+            .await
+            .map_err(map_rpc_error)
+    }
+
+    /// Calls `RemoteComputerService/StopRemoteAgent` on the local Host daemon.
+    pub async fn stop_remote_agent(
+        &self,
+        req: &StopRemoteAgentRequest,
+        timeout: Duration,
+    ) -> Result<StopRemoteAgentResponse, LocalClientError> {
+        let opts = RpcCallOptions {
+            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            ..Default::default()
+        };
+        self.rpc
+            .unary(METHOD_REMOTE_COMPUTER_STOP_AGENT, req, opts)
+            .await
+            .map_err(map_rpc_error)
+    }
+
+    /// Calls `RemoteComputerService/SendRemoteTerminalInput` on the local Host daemon.
+    pub async fn send_remote_terminal_input(
+        &self,
+        req: &SendRemoteTerminalInputRequest,
+        timeout: Duration,
+    ) -> Result<SendRemoteTerminalInputResponse, LocalClientError> {
+        let opts = RpcCallOptions {
+            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            ..Default::default()
+        };
+        self.rpc
+            .unary(METHOD_REMOTE_COMPUTER_SEND_TERMINAL_INPUT, req, opts)
+            .await
+            .map_err(map_rpc_error)
+    }
+
+    /// Calls `RemoteComputerService/ExecRemoteTerminalProgram` on the local Host daemon.
+    pub async fn exec_remote_terminal_program(
+        &self,
+        req: &ExecRemoteTerminalProgramRequest,
+        timeout: Duration,
+    ) -> Result<ExecRemoteTerminalProgramResponse, LocalClientError> {
+        let opts = RpcCallOptions {
+            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            ..Default::default()
+        };
+        self.rpc
+            .unary(METHOD_REMOTE_COMPUTER_EXEC_TERMINAL_PROGRAM, req, opts)
             .await
             .map_err(map_rpc_error)
     }

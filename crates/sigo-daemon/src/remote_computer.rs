@@ -29,25 +29,45 @@ use sigo_protocol::access::v1::{
 use sigo_protocol::environment::v1::call_remote_workbench_request::Operation as WorkbenchOp;
 use sigo_protocol::environment::v1::{
     CallRemoteWorkbenchRequest, CallRemoteWorkbenchResponse, ConnectRemoteComputerRequest,
-    ConnectRemoteComputerResponse, GetRemoteStatusRequest, GetRemoteStatusResponse,
-    GetRemoteWorkbenchCatalogRequest, GetRemoteWorkbenchCatalogResponse, ListRemoteDevicesRequest,
-    ListRemoteDevicesResponse, ReadRemoteWorkbenchScreenRequest, ReadRemoteWorkbenchScreenResponse,
-    RemoteComputerOutcome, RemoteComputerTarget, RemoteTerminalAttachInit,
-    RemoteTerminalAttachReply, RemoteWorkbenchCatalog, RemoteWorkbenchPane, RemoteWorkbenchScreen,
-    RemoteWorkbenchSpace, RemoteWorkbenchTab, RemoteWorkbenchTarget, RemoteWorkbenchTerminal,
-    RemoteWorkbenchTerminalRef,
+    ConnectRemoteComputerResponse, ExecRemoteTerminalProgramRequest,
+    ExecRemoteTerminalProgramResponse, ExecTargetTerminalProgramRequest,
+    ExecTargetTerminalProgramResponse, GetRemoteStatusRequest, GetRemoteStatusResponse,
+    GetRemoteWorkbenchCatalogRequest, GetRemoteWorkbenchCatalogResponse, ListRemoteAgentsRequest,
+    ListRemoteAgentsResponse, ListRemoteDevicesRequest, ListRemoteDevicesResponse,
+    ListTargetAgentsRequest, ListTargetAgentsResponse, ReadRemoteWorkbenchScreenRequest,
+    ReadRemoteWorkbenchScreenResponse, RemoteAgentEntry, RemoteAgentRequest,
+    RemoteAgentWaitEventKind, RemoteComputerOutcome, RemoteComputerTarget,
+    RemoteTerminalAttachInit, RemoteTerminalAttachReply, RemoteWorkbenchCatalog,
+    RemoteWorkbenchPane, RemoteWorkbenchScreen, RemoteWorkbenchSpace, RemoteWorkbenchTab,
+    RemoteWorkbenchTarget, RemoteWorkbenchTerminal, RemoteWorkbenchTerminalRef,
+    ReplyRemoteAgentRequest, ReplyRemoteAgentResponse, ReplyTargetAgentRequest,
+    ReplyTargetAgentResponse, SendRemoteTerminalInputRequest, SendRemoteTerminalInputResponse,
+    SendTargetTerminalInputRequest, SendTargetTerminalInputResponse, StopRemoteAgentRequest,
+    StopRemoteAgentResponse, StopTargetAgentRequest, StopTargetAgentResponse,
+    WaitRemoteAgentRequest, WaitRemoteAgentResponse, WaitTargetAgentRequest,
+    WaitTargetAgentResponse,
 };
-use sigo_protocol::terminals::v1::{GetCatalogResponse, ReadScreenRequest, WorkbenchTerminalRef};
+use sigo_protocol::terminal::v1::{ExecProgramRequest, SendInputRequest, TerminalRef};
+use sigo_protocol::terminals::v1::{
+    AgentEntry, AgentRequest, AgentTerminalRef, GetCatalogResponse, ReadScreenRequest,
+    ReplyAgentRequest, StopAgentRequest, WaitAgentRequest, WaitAgentResponse, WorkbenchTerminalRef,
+};
 use sigo_protocol::{
-    DOMAIN_CODE_DEVICE_REVOKED, DOMAIN_CODE_INVALID_REQUEST, DOMAIN_CODE_SESSION_REQUIRED,
-    METHOD_DEVICE_ACCESS_GET_APPROVAL_STATUS, METHOD_DEVICE_ACCESS_LIST_DEVICES,
-    METHOD_DEVICE_ACCESS_REDEEM_GRANT, METHOD_REMOTE_COMPUTER_CONNECT,
-    METHOD_REMOTE_COMPUTER_LIST_DEVICES, METHOD_REMOTE_COMPUTER_TARGET_CATALOG,
-    METHOD_REMOTE_COMPUTER_TARGET_SCREEN, METHOD_REMOTE_COMPUTER_TARGET_STATUS,
-    METHOD_REMOTE_COMPUTER_TARGET_TERMINAL_RECORDS, METHOD_REMOTE_COMPUTER_WORKBENCH,
-    SUPPORTED_PROTOCOL_VERSIONS,
+    DOMAIN_CODE_DEVICE_REVOKED, DOMAIN_CODE_INVALID_REQUEST, DOMAIN_CODE_REMOTE_WRITE_DISABLED,
+    DOMAIN_CODE_SESSION_REQUIRED, METHOD_DEVICE_ACCESS_GET_APPROVAL_STATUS,
+    METHOD_DEVICE_ACCESS_LIST_DEVICES, METHOD_DEVICE_ACCESS_REDEEM_GRANT,
+    METHOD_REMOTE_COMPUTER_CONNECT, METHOD_REMOTE_COMPUTER_EXEC_TERMINAL_PROGRAM,
+    METHOD_REMOTE_COMPUTER_LIST_AGENTS, METHOD_REMOTE_COMPUTER_LIST_DEVICES,
+    METHOD_REMOTE_COMPUTER_REPLY_AGENT, METHOD_REMOTE_COMPUTER_SEND_TERMINAL_INPUT,
+    METHOD_REMOTE_COMPUTER_STOP_AGENT, METHOD_REMOTE_COMPUTER_TARGET_CATALOG,
+    METHOD_REMOTE_COMPUTER_TARGET_EXEC_TERMINAL_PROGRAM, METHOD_REMOTE_COMPUTER_TARGET_LIST_AGENTS,
+    METHOD_REMOTE_COMPUTER_TARGET_REPLY_AGENT, METHOD_REMOTE_COMPUTER_TARGET_SCREEN,
+    METHOD_REMOTE_COMPUTER_TARGET_SEND_TERMINAL_INPUT, METHOD_REMOTE_COMPUTER_TARGET_STATUS,
+    METHOD_REMOTE_COMPUTER_TARGET_STOP_AGENT, METHOD_REMOTE_COMPUTER_TARGET_TERMINAL_RECORDS,
+    METHOD_REMOTE_COMPUTER_TARGET_WAIT_AGENT, METHOD_REMOTE_COMPUTER_WAIT_AGENT,
+    METHOD_REMOTE_COMPUTER_WORKBENCH, SUPPORTED_PROTOCOL_VERSIONS,
 };
-use sigo_records::records::{RecordDecoder, UpstreamRecord};
+use sigo_records::records::{MAX_TERMINAL_INPUT_CHUNK_BYTES, RecordDecoder, UpstreamRecord};
 use sigo_service_client::environments::AccountEnvironment;
 use sigo_service_client::relay::RelayDataChannel;
 use sigo_service_client::signing::{
@@ -59,6 +79,8 @@ use tokio::sync::Mutex as AsyncMutex;
 
 use crate::access::SessionCaller;
 use crate::access::grant::verification_code;
+use crate::agents::inbox::{InboxRequest, TerminalReference};
+use crate::agents::projection::MAX_AGENT_WAIT_MS;
 use crate::health::now_unix_ms;
 use crate::relay_link::{LinkedEnvironmentSnapshot, read_environment_snapshot};
 use crate::relay_responder::relay_data_channel_to_carrier;
@@ -887,8 +909,96 @@ fn catalog_to_remote(resp: GetCatalogResponse) -> RemoteWorkbenchCatalog {
     }
 }
 
+fn remote_write_disabled_trailer() -> Trailer {
+    Trailer::error(
+        StatusCode::PermissionDenied,
+        DOMAIN_CODE_REMOTE_WRITE_DISABLED,
+        "Cross-Computer writes are disabled on this Computer.",
+    )
+}
+
+fn agent_ref_to_remote(r: AgentTerminalRef) -> RemoteWorkbenchTerminalRef {
+    RemoteWorkbenchTerminalRef {
+        environment_id: r.environment_id,
+        core_id: r.core_id,
+        address: r.address,
+    }
+}
+
+fn remote_ref_to_agent(r: RemoteWorkbenchTerminalRef) -> AgentTerminalRef {
+    AgentTerminalRef {
+        environment_id: r.environment_id,
+        core_id: r.core_id,
+        address: r.address,
+    }
+}
+
+fn remote_ref_to_terminal(r: RemoteWorkbenchTerminalRef) -> TerminalRef {
+    TerminalRef {
+        environment_id: r.environment_id,
+        core_id: r.core_id,
+        address: r.address,
+    }
+}
+
+fn agent_request_to_remote(req: AgentRequest) -> RemoteAgentRequest {
+    RemoteAgentRequest {
+        reference: req.reference.map(agent_ref_to_remote),
+        created_at: req.created_at,
+        turn: req.turn,
+        blocked_at: req.blocked_at,
+    }
+}
+
+fn remote_request_to_agent(req: RemoteAgentRequest) -> AgentRequest {
+    AgentRequest {
+        reference: req.reference.map(remote_ref_to_agent),
+        created_at: req.created_at,
+        turn: req.turn,
+        blocked_at: req.blocked_at,
+    }
+}
+
+fn agent_entry_to_remote(entry: AgentEntry) -> RemoteAgentEntry {
+    RemoteAgentEntry {
+        reference: entry.reference.map(agent_ref_to_remote),
+        has_created_at: entry.has_created_at,
+        created_at: entry.created_at,
+        group: entry.group,
+        state: entry.state,
+        title: entry.title,
+        agent: entry.agent,
+        kind: entry.kind,
+        has_message: entry.has_message,
+        message: entry.message,
+        has_progress: entry.has_progress,
+        progress: entry.progress,
+        has_since: entry.has_since,
+        since: entry.since,
+        turn: entry.turn,
+        parent: entry.parent.map(agent_ref_to_remote),
+        detached: entry.detached,
+        cwd: entry.cwd,
+        request: entry.request.map(agent_request_to_remote),
+        pinned: entry.pinned,
+    }
+}
+
+fn wait_agent_resp_to_target(resp: WaitAgentResponse) -> WaitTargetAgentResponse {
+    WaitTargetAgentResponse {
+        kind: resp.kind,
+        entry: resp.entry.map(agent_entry_to_remote),
+        error_code: resp.error_code,
+    }
+}
+
 fn map_remote_call_rpc_error(err: &RpcError) -> &'static str {
     match err {
+        RpcError::Status { domain_code, .. }
+            if domain_code == DOMAIN_CODE_REMOTE_WRITE_DISABLED =>
+        {
+            "remote_write_disabled"
+        }
         RpcError::Status {
             status,
             domain_code,
@@ -904,6 +1014,16 @@ fn map_remote_call_rpc_error(err: &RpcError) -> &'static str {
             "update_daemon"
         }
         _ => "failed",
+    }
+}
+
+/// Returns a structured peer error code for an in-flight write RPC failure if the target explicitly
+/// refused before executing (`remote_write_disabled`, `device_revoked`, `update_daemon`), or `None`
+/// when the transport dropped/timed out and the write outcome is unknown.
+fn classify_inflight_write_error(err: &RpcError) -> Option<&'static str> {
+    match map_remote_call_rpc_error(err) {
+        "failed" => None,
+        specific => Some(specific),
     }
 }
 
@@ -1076,6 +1196,7 @@ pub fn register_remote_computer_handlers(
     // RemoteComputerService/CallRemoteWorkbench
     {
         let state = Arc::clone(&state);
+        let caller = caller.clone();
         server.handle_unary_bytes(METHOD_REMOTE_COMPUTER_WORKBENCH, move |body, _ctx| {
             let state = Arc::clone(&state);
             let caller = caller.clone();
@@ -1257,6 +1378,948 @@ pub fn register_remote_computer_handlers(
             }
         });
     }
+
+    // RemoteComputerService/ListRemoteAgents
+    {
+        let state = Arc::clone(&state);
+        let caller = caller.clone();
+        server.handle_unary_bytes(METHOD_REMOTE_COMPUTER_LIST_AGENTS, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            let caller = caller.clone();
+            async move {
+                caller.require_owner_access()?;
+                let req = ListRemoteAgentsRequest::decode(body.as_slice()).map_err(|err| {
+                    Trailer::error(
+                        StatusCode::InvalidArgument,
+                        DOMAIN_CODE_INVALID_REQUEST,
+                        format!("Invalid ListRemoteAgentsRequest: {err}"),
+                    )
+                })?;
+                let Some(target) = req.target else {
+                    return Err(Trailer::error(
+                        StatusCode::InvalidArgument,
+                        DOMAIN_CODE_INVALID_REQUEST,
+                        "Missing RemoteComputerTarget.",
+                    ));
+                };
+                let resp = match prepare_peer(&state, &target, PREPARE_TIMEOUT).await {
+                    PrepareOutcome::Ready(ready) => {
+                        let opts = RpcCallOptions {
+                            deadline_ms: RPC_TIMEOUT.as_millis() as u64,
+                            ..Default::default()
+                        };
+                        match ready
+                            .peer
+                            .rpc
+                            .unary::<ListTargetAgentsRequest, ListTargetAgentsResponse>(
+                                METHOD_REMOTE_COMPUTER_TARGET_LIST_AGENTS,
+                                &ListTargetAgentsRequest {},
+                                opts,
+                            )
+                            .await
+                        {
+                            Ok(listed) => ListRemoteAgentsResponse {
+                                outcome: RemoteComputerOutcome::Agents as i32,
+                                entries: listed.entries,
+                                agent_error_code: listed.error_code,
+                                verification_code: String::new(),
+                                pending_expires_at_ms: 0,
+                                error_code: String::new(),
+                            },
+                            Err(err) => {
+                                let code = map_remote_call_rpc_error(&err);
+                                manager_for_state_dir(&state.state_dir)
+                                    .evict_peer(&ready.scope, &ready.peer)
+                                    .await;
+                                ListRemoteAgentsResponse {
+                                    outcome: RemoteComputerOutcome::Error as i32,
+                                    entries: Vec::new(),
+                                    agent_error_code: String::new(),
+                                    verification_code: String::new(),
+                                    pending_expires_at_ms: 0,
+                                    error_code: code.to_owned(),
+                                }
+                            }
+                        }
+                    }
+                    PrepareOutcome::Pending {
+                        code,
+                        expires_at_ms,
+                    } => ListRemoteAgentsResponse {
+                        outcome: RemoteComputerOutcome::Pending as i32,
+                        entries: Vec::new(),
+                        agent_error_code: String::new(),
+                        verification_code: code,
+                        pending_expires_at_ms: expires_at_ms,
+                        error_code: String::new(),
+                    },
+                    PrepareOutcome::Error(code) => ListRemoteAgentsResponse {
+                        outcome: RemoteComputerOutcome::Error as i32,
+                        entries: Vec::new(),
+                        agent_error_code: String::new(),
+                        verification_code: String::new(),
+                        pending_expires_at_ms: 0,
+                        error_code: code.to_owned(),
+                    },
+                };
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+
+    // RemoteComputerService/WaitRemoteAgent (server-streaming)
+    {
+        let state = Arc::clone(&state);
+        let caller = caller.clone();
+        server.handle(
+            METHOD_REMOTE_COMPUTER_WAIT_AGENT,
+            Arc::new(move |req_reader, resp_writer, ctx| {
+                let state = Arc::clone(&state);
+                let caller = caller.clone();
+                Box::pin(async move {
+                    caller.require_owner_access()?;
+                    let Some(body) = req_reader
+                        .recv_bytes()
+                        .await
+                        .map_err(|err| Trailer::error(StatusCode::Internal, "", err.to_string()))?
+                    else {
+                        return Err(Trailer::error(
+                            StatusCode::InvalidArgument,
+                            DOMAIN_CODE_INVALID_REQUEST,
+                            "Missing WaitRemoteAgentRequest.",
+                        ));
+                    };
+                    let req = WaitRemoteAgentRequest::decode(body.as_slice()).map_err(|err| {
+                        Trailer::error(
+                            StatusCode::InvalidArgument,
+                            DOMAIN_CODE_INVALID_REQUEST,
+                            format!("Invalid WaitRemoteAgentRequest: {err}"),
+                        )
+                    })?;
+                    let Some(target) = req.target else {
+                        return Err(Trailer::error(
+                            StatusCode::InvalidArgument,
+                            DOMAIN_CODE_INVALID_REQUEST,
+                            "Missing RemoteComputerTarget.",
+                        ));
+                    };
+                    let Some(reference) = req.reference else {
+                        return Err(Trailer::error(
+                            StatusCode::InvalidArgument,
+                            DOMAIN_CODE_INVALID_REQUEST,
+                            "Missing agent terminal reference.",
+                        ));
+                    };
+                    if req.timeout_ms == 0 || req.timeout_ms > MAX_AGENT_WAIT_MS {
+                        return Err(Trailer::error(
+                            StatusCode::InvalidArgument,
+                            DOMAIN_CODE_INVALID_REQUEST,
+                            "timeout_ms must be between 1 and 3600000.",
+                        ));
+                    }
+
+                    let ready = match prepare_peer(&state, &target, PREPARE_TIMEOUT).await {
+                        PrepareOutcome::Ready(ready) => ready,
+                        PrepareOutcome::Pending {
+                            code,
+                            expires_at_ms,
+                        } => {
+                            let _ = resp_writer
+                                .send(&WaitRemoteAgentResponse {
+                                    outcome: RemoteComputerOutcome::Pending as i32,
+                                    event_kind: 0,
+                                    entry: None,
+                                    agent_error_code: String::new(),
+                                    verification_code: code,
+                                    pending_expires_at_ms: expires_at_ms,
+                                    error_code: String::new(),
+                                })
+                                .await;
+                            return Ok(());
+                        }
+                        PrepareOutcome::Error(code) => {
+                            let _ = resp_writer
+                                .send(&WaitRemoteAgentResponse {
+                                    outcome: RemoteComputerOutcome::Error as i32,
+                                    event_kind: 0,
+                                    entry: None,
+                                    agent_error_code: String::new(),
+                                    verification_code: String::new(),
+                                    pending_expires_at_ms: 0,
+                                    error_code: code.to_owned(),
+                                })
+                                .await;
+                            return Ok(());
+                        }
+                    };
+
+                    let target_req = WaitTargetAgentRequest {
+                        reference: Some(reference),
+                        has_created_at: req.has_created_at,
+                        created_at: req.created_at,
+                        timeout_ms: req.timeout_ms,
+                    };
+                    // Allow full wait timeout plus relay/network headroom (never cap at unary 12s).
+                    let stream_opts = RpcCallOptions {
+                        deadline_ms: req.timeout_ms.saturating_add(25_000),
+                        ..Default::default()
+                    };
+                    let mut remote_stream = match ready
+                        .peer
+                        .rpc
+                        .server_stream_bytes(
+                            METHOD_REMOTE_COMPUTER_TARGET_WAIT_AGENT,
+                            target_req.encode_to_vec(),
+                            stream_opts,
+                        )
+                        .await
+                    {
+                        Ok(stream) => stream,
+                        Err(err) => {
+                            let code = map_remote_call_rpc_error(&err);
+                            manager_for_state_dir(&state.state_dir)
+                                .evict_peer(&ready.scope, &ready.peer)
+                                .await;
+                            let _ = resp_writer
+                                .send(&WaitRemoteAgentResponse {
+                                    outcome: RemoteComputerOutcome::Error as i32,
+                                    event_kind: 0,
+                                    entry: None,
+                                    agent_error_code: String::new(),
+                                    verification_code: String::new(),
+                                    pending_expires_at_ms: 0,
+                                    error_code: code.to_owned(),
+                                })
+                                .await;
+                            return Ok(());
+                        }
+                    };
+
+                    loop {
+                        let next = tokio::select! {
+                            msg = remote_stream.recv_response::<WaitTargetAgentResponse>() => msg,
+                            _ = ctx.cancelled() => {
+                                remote_stream.cancel();
+                                return Ok(());
+                            }
+                        };
+                        match next {
+                            Ok(Some(ev)) => {
+                                let is_terminal = ev.kind != RemoteAgentWaitEventKind::Agent as i32;
+                                let out = WaitRemoteAgentResponse {
+                                    outcome: RemoteComputerOutcome::AgentEvent as i32,
+                                    event_kind: ev.kind,
+                                    entry: ev.entry,
+                                    agent_error_code: ev.error_code,
+                                    verification_code: String::new(),
+                                    pending_expires_at_ms: 0,
+                                    error_code: String::new(),
+                                };
+                                if resp_writer.send(&out).await.is_err() {
+                                    remote_stream.cancel();
+                                    return Ok(());
+                                }
+                                if is_terminal {
+                                    return Ok(());
+                                }
+                            }
+                            Ok(None) => {
+                                manager_for_state_dir(&state.state_dir)
+                                    .evict_peer(&ready.scope, &ready.peer)
+                                    .await;
+                                let _ = resp_writer
+                                    .send(&WaitRemoteAgentResponse {
+                                        outcome: RemoteComputerOutcome::Error as i32,
+                                        event_kind: 0,
+                                        entry: None,
+                                        agent_error_code: String::new(),
+                                        verification_code: String::new(),
+                                        pending_expires_at_ms: 0,
+                                        error_code: "failed".to_owned(),
+                                    })
+                                    .await;
+                                return Ok(());
+                            }
+                            Err(err) => {
+                                let code = map_remote_call_rpc_error(&err);
+                                manager_for_state_dir(&state.state_dir)
+                                    .evict_peer(&ready.scope, &ready.peer)
+                                    .await;
+                                let _ = resp_writer
+                                    .send(&WaitRemoteAgentResponse {
+                                        outcome: RemoteComputerOutcome::Error as i32,
+                                        event_kind: 0,
+                                        entry: None,
+                                        agent_error_code: String::new(),
+                                        verification_code: String::new(),
+                                        pending_expires_at_ms: 0,
+                                        error_code: code.to_owned(),
+                                    })
+                                    .await;
+                                return Ok(());
+                            }
+                        }
+                    }
+                })
+            }),
+        );
+    }
+
+    // RemoteComputerService/ReplyRemoteAgent
+    {
+        let state = Arc::clone(&state);
+        let caller = caller.clone();
+        server.handle_unary_bytes(METHOD_REMOTE_COMPUTER_REPLY_AGENT, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            let caller = caller.clone();
+            async move {
+                caller.require_owner_access()?;
+                let req = ReplyRemoteAgentRequest::decode(body.as_slice()).map_err(|err| {
+                    Trailer::error(
+                        StatusCode::InvalidArgument,
+                        DOMAIN_CODE_INVALID_REQUEST,
+                        format!("Invalid ReplyRemoteAgentRequest: {err}"),
+                    )
+                })?;
+                let Some(target) = req.target else {
+                    return Err(Trailer::error(
+                        StatusCode::InvalidArgument,
+                        DOMAIN_CODE_INVALID_REQUEST,
+                        "Missing RemoteComputerTarget.",
+                    ));
+                };
+                let Some(agent_req) = req.request else {
+                    return Err(Trailer::error(
+                        StatusCode::InvalidArgument,
+                        DOMAIN_CODE_INVALID_REQUEST,
+                        "Missing RemoteAgentRequest.",
+                    ));
+                };
+                if !state.allow_remote_writes {
+                    return Ok(ReplyRemoteAgentResponse {
+                        outcome: RemoteComputerOutcome::Error as i32,
+                        status: String::new(),
+                        agent: None,
+                        agent_error_code: String::new(),
+                        verification_code: String::new(),
+                        pending_expires_at_ms: 0,
+                        error_code: DOMAIN_CODE_REMOTE_WRITE_DISABLED.to_owned(),
+                    }
+                    .encode_to_vec());
+                }
+                let resp = match prepare_peer(&state, &target, PREPARE_TIMEOUT).await {
+                    PrepareOutcome::Ready(ready) => {
+                        if !ready.status.allow_remote_writes {
+                            ReplyRemoteAgentResponse {
+                                outcome: RemoteComputerOutcome::Error as i32,
+                                status: String::new(),
+                                agent: None,
+                                agent_error_code: String::new(),
+                                verification_code: String::new(),
+                                pending_expires_at_ms: 0,
+                                error_code: DOMAIN_CODE_REMOTE_WRITE_DISABLED.to_owned(),
+                            }
+                        } else {
+                            let target_req = ReplyTargetAgentRequest {
+                                request: Some(agent_req),
+                                input_kind: req.input_kind,
+                                input_value: req.input_value,
+                            };
+                            let opts = RpcCallOptions {
+                                deadline_ms: 20_000,
+                                ..Default::default()
+                            };
+                            match ready
+                                .peer
+                                .rpc
+                                .unary::<ReplyTargetAgentRequest, ReplyTargetAgentResponse>(
+                                    METHOD_REMOTE_COMPUTER_TARGET_REPLY_AGENT,
+                                    &target_req,
+                                    opts,
+                                )
+                                .await
+                            {
+                                Ok(replied) => ReplyRemoteAgentResponse {
+                                    outcome: RemoteComputerOutcome::AgentReply as i32,
+                                    status: replied.status,
+                                    agent: replied.agent,
+                                    agent_error_code: replied.error_code,
+                                    verification_code: String::new(),
+                                    pending_expires_at_ms: 0,
+                                    error_code: String::new(),
+                                },
+                                Err(err) => {
+                                    if let Some(code) = classify_inflight_write_error(&err) {
+                                        if code != DOMAIN_CODE_REMOTE_WRITE_DISABLED {
+                                            manager_for_state_dir(&state.state_dir)
+                                                .evict_peer(&ready.scope, &ready.peer)
+                                                .await;
+                                        }
+                                        ReplyRemoteAgentResponse {
+                                            outcome: RemoteComputerOutcome::Error as i32,
+                                            status: String::new(),
+                                            agent: None,
+                                            agent_error_code: String::new(),
+                                            verification_code: String::new(),
+                                            pending_expires_at_ms: 0,
+                                            error_code: code.to_owned(),
+                                        }
+                                    } else {
+                                        manager_for_state_dir(&state.state_dir)
+                                            .evict_peer(&ready.scope, &ready.peer)
+                                            .await;
+                                        ReplyRemoteAgentResponse {
+                                            outcome: RemoteComputerOutcome::AgentReply as i32,
+                                            status: String::new(),
+                                            agent: None,
+                                            agent_error_code: "outcome_unknown".to_owned(),
+                                            verification_code: String::new(),
+                                            pending_expires_at_ms: 0,
+                                            error_code: String::new(),
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    PrepareOutcome::Pending {
+                        code,
+                        expires_at_ms,
+                    } => ReplyRemoteAgentResponse {
+                        outcome: RemoteComputerOutcome::Pending as i32,
+                        status: String::new(),
+                        agent: None,
+                        agent_error_code: String::new(),
+                        verification_code: code,
+                        pending_expires_at_ms: expires_at_ms,
+                        error_code: String::new(),
+                    },
+                    PrepareOutcome::Error(code) => ReplyRemoteAgentResponse {
+                        outcome: RemoteComputerOutcome::Error as i32,
+                        status: String::new(),
+                        agent: None,
+                        agent_error_code: String::new(),
+                        verification_code: String::new(),
+                        pending_expires_at_ms: 0,
+                        error_code: code.to_owned(),
+                    },
+                };
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+
+    // RemoteComputerService/StopRemoteAgent
+    {
+        let state = Arc::clone(&state);
+        let caller = caller.clone();
+        server.handle_unary_bytes(METHOD_REMOTE_COMPUTER_STOP_AGENT, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            let caller = caller.clone();
+            async move {
+                caller.require_owner_access()?;
+                let req = StopRemoteAgentRequest::decode(body.as_slice()).map_err(|err| {
+                    Trailer::error(
+                        StatusCode::InvalidArgument,
+                        DOMAIN_CODE_INVALID_REQUEST,
+                        format!("Invalid StopRemoteAgentRequest: {err}"),
+                    )
+                })?;
+                let Some(target) = req.target else {
+                    return Err(Trailer::error(
+                        StatusCode::InvalidArgument,
+                        DOMAIN_CODE_INVALID_REQUEST,
+                        "Missing RemoteComputerTarget.",
+                    ));
+                };
+                let Some(reference) = req.reference else {
+                    return Err(Trailer::error(
+                        StatusCode::InvalidArgument,
+                        DOMAIN_CODE_INVALID_REQUEST,
+                        "Missing agent terminal reference.",
+                    ));
+                };
+                if !state.allow_remote_writes {
+                    return Ok(StopRemoteAgentResponse {
+                        outcome: RemoteComputerOutcome::Error as i32,
+                        stopped: false,
+                        agent_error_code: String::new(),
+                        verification_code: String::new(),
+                        pending_expires_at_ms: 0,
+                        error_code: DOMAIN_CODE_REMOTE_WRITE_DISABLED.to_owned(),
+                    }
+                    .encode_to_vec());
+                }
+                let resp = match prepare_peer(&state, &target, PREPARE_TIMEOUT).await {
+                    PrepareOutcome::Ready(ready) => {
+                        if !ready.status.allow_remote_writes {
+                            StopRemoteAgentResponse {
+                                outcome: RemoteComputerOutcome::Error as i32,
+                                stopped: false,
+                                agent_error_code: String::new(),
+                                verification_code: String::new(),
+                                pending_expires_at_ms: 0,
+                                error_code: DOMAIN_CODE_REMOTE_WRITE_DISABLED.to_owned(),
+                            }
+                        } else {
+                            let target_req = StopTargetAgentRequest {
+                                reference: Some(reference),
+                                has_created_at: req.has_created_at,
+                                created_at: req.created_at,
+                                turn: req.turn,
+                                state: req.state,
+                                has_since: req.has_since,
+                                since: req.since,
+                            };
+                            let opts = RpcCallOptions {
+                                deadline_ms: 20_000,
+                                ..Default::default()
+                            };
+                            match ready
+                                .peer
+                                .rpc
+                                .unary::<StopTargetAgentRequest, StopTargetAgentResponse>(
+                                    METHOD_REMOTE_COMPUTER_TARGET_STOP_AGENT,
+                                    &target_req,
+                                    opts,
+                                )
+                                .await
+                            {
+                                Ok(stopped) => StopRemoteAgentResponse {
+                                    outcome: RemoteComputerOutcome::AgentStopped as i32,
+                                    stopped: stopped.stopped,
+                                    agent_error_code: stopped.error_code,
+                                    verification_code: String::new(),
+                                    pending_expires_at_ms: 0,
+                                    error_code: String::new(),
+                                },
+                                Err(err) => {
+                                    if let Some(code) = classify_inflight_write_error(&err) {
+                                        if code != DOMAIN_CODE_REMOTE_WRITE_DISABLED {
+                                            manager_for_state_dir(&state.state_dir)
+                                                .evict_peer(&ready.scope, &ready.peer)
+                                                .await;
+                                        }
+                                        StopRemoteAgentResponse {
+                                            outcome: RemoteComputerOutcome::Error as i32,
+                                            stopped: false,
+                                            agent_error_code: String::new(),
+                                            verification_code: String::new(),
+                                            pending_expires_at_ms: 0,
+                                            error_code: code.to_owned(),
+                                        }
+                                    } else {
+                                        manager_for_state_dir(&state.state_dir)
+                                            .evict_peer(&ready.scope, &ready.peer)
+                                            .await;
+                                        StopRemoteAgentResponse {
+                                            outcome: RemoteComputerOutcome::AgentStopped as i32,
+                                            stopped: false,
+                                            agent_error_code: "outcome_unknown".to_owned(),
+                                            verification_code: String::new(),
+                                            pending_expires_at_ms: 0,
+                                            error_code: String::new(),
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    PrepareOutcome::Pending {
+                        code,
+                        expires_at_ms,
+                    } => StopRemoteAgentResponse {
+                        outcome: RemoteComputerOutcome::Pending as i32,
+                        stopped: false,
+                        agent_error_code: String::new(),
+                        verification_code: code,
+                        pending_expires_at_ms: expires_at_ms,
+                        error_code: String::new(),
+                    },
+                    PrepareOutcome::Error(code) => StopRemoteAgentResponse {
+                        outcome: RemoteComputerOutcome::Error as i32,
+                        stopped: false,
+                        agent_error_code: String::new(),
+                        verification_code: String::new(),
+                        pending_expires_at_ms: 0,
+                        error_code: code.to_owned(),
+                    },
+                };
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+
+    // RemoteComputerService/SendRemoteTerminalInput
+    {
+        let state = Arc::clone(&state);
+        let caller = caller.clone();
+        server.handle_unary_bytes(
+            METHOD_REMOTE_COMPUTER_SEND_TERMINAL_INPUT,
+            move |body, _ctx| {
+                let state = Arc::clone(&state);
+                let caller = caller.clone();
+                async move {
+                    caller.require_owner_access()?;
+                    let req =
+                        SendRemoteTerminalInputRequest::decode(body.as_slice()).map_err(|err| {
+                            Trailer::error(
+                                StatusCode::InvalidArgument,
+                                DOMAIN_CODE_INVALID_REQUEST,
+                                format!("Invalid SendRemoteTerminalInputRequest: {err}"),
+                            )
+                        })?;
+                    let Some(target) = req.target else {
+                        return Err(Trailer::error(
+                            StatusCode::InvalidArgument,
+                            DOMAIN_CODE_INVALID_REQUEST,
+                            "Missing RemoteComputerTarget.",
+                        ));
+                    };
+                    let Some(reference) = req.reference else {
+                        return Err(Trailer::error(
+                            StatusCode::InvalidArgument,
+                            DOMAIN_CODE_INVALID_REQUEST,
+                            "Missing terminal reference.",
+                        ));
+                    };
+                    if req.data.is_empty() || req.data.len() > MAX_TERMINAL_INPUT_CHUNK_BYTES {
+                        return Err(Trailer::error(
+                            StatusCode::InvalidArgument,
+                            DOMAIN_CODE_INVALID_REQUEST,
+                            "Input must be nonempty and within the terminal write limit.",
+                        ));
+                    }
+                    if reference.environment_id != target.computer_id {
+                        return Ok(SendRemoteTerminalInputResponse {
+                            outcome: RemoteComputerOutcome::TerminalSent as i32,
+                            accepted: false,
+                            terminal_error_code: "terminal_unavailable".to_owned(),
+                            verification_code: String::new(),
+                            pending_expires_at_ms: 0,
+                            error_code: String::new(),
+                        }
+                        .encode_to_vec());
+                    }
+                    if !state.allow_remote_writes {
+                        return Ok(SendRemoteTerminalInputResponse {
+                            outcome: RemoteComputerOutcome::Error as i32,
+                            accepted: false,
+                            terminal_error_code: String::new(),
+                            verification_code: String::new(),
+                            pending_expires_at_ms: 0,
+                            error_code: DOMAIN_CODE_REMOTE_WRITE_DISABLED.to_owned(),
+                        }
+                        .encode_to_vec());
+                    }
+                    let resp = match prepare_peer(&state, &target, PREPARE_TIMEOUT).await {
+                        PrepareOutcome::Ready(ready) => {
+                            if !ready.status.allow_remote_writes {
+                                SendRemoteTerminalInputResponse {
+                                    outcome: RemoteComputerOutcome::Error as i32,
+                                    accepted: false,
+                                    terminal_error_code: String::new(),
+                                    verification_code: String::new(),
+                                    pending_expires_at_ms: 0,
+                                    error_code: DOMAIN_CODE_REMOTE_WRITE_DISABLED.to_owned(),
+                                }
+                            } else {
+                                let target_req = SendTargetTerminalInputRequest {
+                                    reference: Some(reference),
+                                    data: req.data,
+                                };
+                                let opts = RpcCallOptions {
+                                    deadline_ms: 15_000,
+                                    ..Default::default()
+                                };
+                                match ready
+                                    .peer
+                                    .rpc
+                                    .unary::<
+                                        SendTargetTerminalInputRequest,
+                                        SendTargetTerminalInputResponse,
+                                    >(
+                                        METHOD_REMOTE_COMPUTER_TARGET_SEND_TERMINAL_INPUT,
+                                        &target_req,
+                                        opts,
+                                    )
+                                    .await
+                                {
+                                    Ok(sent) => SendRemoteTerminalInputResponse {
+                                        outcome: RemoteComputerOutcome::TerminalSent as i32,
+                                        accepted: sent.accepted,
+                                        terminal_error_code: sent.error_code,
+                                        verification_code: String::new(),
+                                        pending_expires_at_ms: 0,
+                                        error_code: String::new(),
+                                    },
+                                    Err(err) => {
+                                        if let Some(code) = classify_inflight_write_error(&err) {
+                                            if code != DOMAIN_CODE_REMOTE_WRITE_DISABLED {
+                                                manager_for_state_dir(&state.state_dir)
+                                                    .evict_peer(&ready.scope, &ready.peer)
+                                                    .await;
+                                            }
+                                            SendRemoteTerminalInputResponse {
+                                                outcome: RemoteComputerOutcome::Error as i32,
+                                                accepted: false,
+                                                terminal_error_code: String::new(),
+                                                verification_code: String::new(),
+                                                pending_expires_at_ms: 0,
+                                                error_code: code.to_owned(),
+                                            }
+                                        } else {
+                                            manager_for_state_dir(&state.state_dir)
+                                                .evict_peer(&ready.scope, &ready.peer)
+                                                .await;
+                                            SendRemoteTerminalInputResponse {
+                                                outcome: RemoteComputerOutcome::TerminalSent as i32,
+                                                accepted: false,
+                                                terminal_error_code: "outcome_unknown".to_owned(),
+                                                verification_code: String::new(),
+                                                pending_expires_at_ms: 0,
+                                                error_code: String::new(),
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        PrepareOutcome::Pending {
+                            code,
+                            expires_at_ms,
+                        } => SendRemoteTerminalInputResponse {
+                            outcome: RemoteComputerOutcome::Pending as i32,
+                            accepted: false,
+                            terminal_error_code: String::new(),
+                            verification_code: code,
+                            pending_expires_at_ms: expires_at_ms,
+                            error_code: String::new(),
+                        },
+                        PrepareOutcome::Error(code) => SendRemoteTerminalInputResponse {
+                            outcome: RemoteComputerOutcome::Error as i32,
+                            accepted: false,
+                            terminal_error_code: String::new(),
+                            verification_code: String::new(),
+                            pending_expires_at_ms: 0,
+                            error_code: code.to_owned(),
+                        },
+                    };
+                    Ok(resp.encode_to_vec())
+                }
+            },
+        );
+    }
+
+    // RemoteComputerService/ExecRemoteTerminalProgram
+    {
+        let state = Arc::clone(&state);
+        server.handle_unary_bytes(
+            METHOD_REMOTE_COMPUTER_EXEC_TERMINAL_PROGRAM,
+            move |body, _ctx| {
+                let state = Arc::clone(&state);
+                let caller = caller.clone();
+                async move {
+                    caller.require_owner_access()?;
+                    let req = ExecRemoteTerminalProgramRequest::decode(body.as_slice()).map_err(
+                        |err| {
+                            Trailer::error(
+                                StatusCode::InvalidArgument,
+                                DOMAIN_CODE_INVALID_REQUEST,
+                                format!("Invalid ExecRemoteTerminalProgramRequest: {err}"),
+                            )
+                        },
+                    )?;
+                    let Some(target) = req.target else {
+                        return Err(Trailer::error(
+                            StatusCode::InvalidArgument,
+                            DOMAIN_CODE_INVALID_REQUEST,
+                            "Missing RemoteComputerTarget.",
+                        ));
+                    };
+                    let Some(reference) = req.reference else {
+                        return Err(Trailer::error(
+                            StatusCode::InvalidArgument,
+                            DOMAIN_CODE_INVALID_REQUEST,
+                            "Missing terminal reference.",
+                        ));
+                    };
+                    if req.argv.is_empty() {
+                        return Err(Trailer::error(
+                            StatusCode::InvalidArgument,
+                            DOMAIN_CODE_INVALID_REQUEST,
+                            "Program argv must be nonempty.",
+                        ));
+                    }
+                    if reference.environment_id != target.computer_id {
+                        return Ok(ExecRemoteTerminalProgramResponse {
+                            outcome: RemoteComputerOutcome::TerminalExecuted as i32,
+                            stdout: Vec::new(),
+                            stderr: Vec::new(),
+                            has_exit_code: false,
+                            exit_code: 0,
+                            timed_out: false,
+                            truncated: false,
+                            terminal_error_code: "terminal_unavailable".to_owned(),
+                            verification_code: String::new(),
+                            pending_expires_at_ms: 0,
+                            error_code: String::new(),
+                        }
+                        .encode_to_vec());
+                    }
+                    if !state.allow_remote_writes {
+                        return Ok(ExecRemoteTerminalProgramResponse {
+                            outcome: RemoteComputerOutcome::Error as i32,
+                            stdout: Vec::new(),
+                            stderr: Vec::new(),
+                            has_exit_code: false,
+                            exit_code: 0,
+                            timed_out: false,
+                            truncated: false,
+                            terminal_error_code: String::new(),
+                            verification_code: String::new(),
+                            pending_expires_at_ms: 0,
+                            error_code: DOMAIN_CODE_REMOTE_WRITE_DISABLED.to_owned(),
+                        }
+                        .encode_to_vec());
+                    }
+                    let resp = match prepare_peer(&state, &target, PREPARE_TIMEOUT).await {
+                        PrepareOutcome::Ready(ready) => {
+                            if !ready.status.allow_remote_writes {
+                                ExecRemoteTerminalProgramResponse {
+                                    outcome: RemoteComputerOutcome::Error as i32,
+                                    stdout: Vec::new(),
+                                    stderr: Vec::new(),
+                                    has_exit_code: false,
+                                    exit_code: 0,
+                                    timed_out: false,
+                                    truncated: false,
+                                    terminal_error_code: String::new(),
+                                    verification_code: String::new(),
+                                    pending_expires_at_ms: 0,
+                                    error_code: DOMAIN_CODE_REMOTE_WRITE_DISABLED.to_owned(),
+                                }
+                            } else {
+                                let timeout_secs = if req.timeout_seconds == 0 {
+                                    10
+                                } else {
+                                    req.timeout_seconds
+                                };
+                                let target_req = ExecTargetTerminalProgramRequest {
+                                    reference: Some(reference),
+                                    argv: req.argv,
+                                    timeout_seconds: timeout_secs,
+                                };
+                                let opts = RpcCallOptions {
+                                    deadline_ms: u64::from(timeout_secs)
+                                        .saturating_add(12)
+                                        .saturating_mul(1_000),
+                                    ..Default::default()
+                                };
+                                match ready
+                                    .peer
+                                    .rpc
+                                    .unary::<
+                                        ExecTargetTerminalProgramRequest,
+                                        ExecTargetTerminalProgramResponse,
+                                    >(
+                                        METHOD_REMOTE_COMPUTER_TARGET_EXEC_TERMINAL_PROGRAM,
+                                        &target_req,
+                                        opts,
+                                    )
+                                    .await
+                                {
+                                    Ok(executed) => ExecRemoteTerminalProgramResponse {
+                                        outcome: RemoteComputerOutcome::TerminalExecuted as i32,
+                                        stdout: executed.stdout,
+                                        stderr: executed.stderr,
+                                        has_exit_code: executed.has_exit_code,
+                                        exit_code: executed.exit_code,
+                                        timed_out: executed.timed_out,
+                                        truncated: executed.truncated,
+                                        terminal_error_code: executed.error_code,
+                                        verification_code: String::new(),
+                                        pending_expires_at_ms: 0,
+                                        error_code: String::new(),
+                                    },
+                                    Err(err) => {
+                                        if let Some(code) = classify_inflight_write_error(&err) {
+                                            if code != DOMAIN_CODE_REMOTE_WRITE_DISABLED {
+                                                manager_for_state_dir(&state.state_dir)
+                                                    .evict_peer(&ready.scope, &ready.peer)
+                                                    .await;
+                                            }
+                                            ExecRemoteTerminalProgramResponse {
+                                                outcome: RemoteComputerOutcome::Error as i32,
+                                                stdout: Vec::new(),
+                                                stderr: Vec::new(),
+                                                has_exit_code: false,
+                                                exit_code: 0,
+                                                timed_out: false,
+                                                truncated: false,
+                                                terminal_error_code: String::new(),
+                                                verification_code: String::new(),
+                                                pending_expires_at_ms: 0,
+                                                error_code: code.to_owned(),
+                                            }
+                                        } else {
+                                            manager_for_state_dir(&state.state_dir)
+                                                .evict_peer(&ready.scope, &ready.peer)
+                                                .await;
+                                            ExecRemoteTerminalProgramResponse {
+                                                outcome: RemoteComputerOutcome::TerminalExecuted
+                                                    as i32,
+                                                stdout: Vec::new(),
+                                                stderr: Vec::new(),
+                                                has_exit_code: false,
+                                                exit_code: 0,
+                                                timed_out: false,
+                                                truncated: false,
+                                                terminal_error_code: "outcome_unknown".to_owned(),
+                                                verification_code: String::new(),
+                                                pending_expires_at_ms: 0,
+                                                error_code: String::new(),
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        PrepareOutcome::Pending {
+                            code,
+                            expires_at_ms,
+                        } => ExecRemoteTerminalProgramResponse {
+                            outcome: RemoteComputerOutcome::Pending as i32,
+                            stdout: Vec::new(),
+                            stderr: Vec::new(),
+                            has_exit_code: false,
+                            exit_code: 0,
+                            timed_out: false,
+                            truncated: false,
+                            terminal_error_code: String::new(),
+                            verification_code: code,
+                            pending_expires_at_ms: expires_at_ms,
+                            error_code: String::new(),
+                        },
+                        PrepareOutcome::Error(code) => ExecRemoteTerminalProgramResponse {
+                            outcome: RemoteComputerOutcome::Error as i32,
+                            stdout: Vec::new(),
+                            stderr: Vec::new(),
+                            has_exit_code: false,
+                            exit_code: 0,
+                            timed_out: false,
+                            truncated: false,
+                            terminal_error_code: String::new(),
+                            verification_code: String::new(),
+                            pending_expires_at_ms: 0,
+                            error_code: code.to_owned(),
+                        },
+                    };
+                    Ok(resp.encode_to_vec())
+                }
+            },
+        );
+    }
 }
 
 /// Registers Trusted-Relay-device-only `RemoteComputerTargetService` handlers (`GetRemoteStatus`,
@@ -1327,6 +2390,7 @@ pub fn register_remote_computer_target_handlers(
     // RemoteComputerTargetService/ReadRemoteWorkbenchScreen
     {
         let state = Arc::clone(&state);
+        let caller = caller.clone();
         server.handle_unary_bytes(METHOD_REMOTE_COMPUTER_TARGET_SCREEN, move |body, _ctx| {
             let state = Arc::clone(&state);
             let caller = caller.clone();
@@ -1358,6 +2422,286 @@ pub fn register_remote_computer_target_handlers(
                 Ok(ReadRemoteWorkbenchScreenResponse { text: screen.text }.encode_to_vec())
             }
         });
+    }
+
+    // RemoteComputerTargetService/ListTargetAgents
+    {
+        let state = Arc::clone(&state);
+        let caller = caller.clone();
+        server.handle_unary_bytes(
+            METHOD_REMOTE_COMPUTER_TARGET_LIST_AGENTS,
+            move |body, _ctx| {
+                let state = Arc::clone(&state);
+                let caller = caller.clone();
+                async move {
+                    caller.require_trusted_relay_device(&state.access)?;
+                    let _req = ListTargetAgentsRequest::decode(body.as_slice()).map_err(|err| {
+                        Trailer::error(
+                            StatusCode::InvalidArgument,
+                            DOMAIN_CODE_INVALID_REQUEST,
+                            format!("Invalid ListTargetAgentsRequest: {err}"),
+                        )
+                    })?;
+                    let listed = state.agents.list_agents().await;
+                    let resp = ListTargetAgentsResponse {
+                        entries: listed
+                            .entries
+                            .into_iter()
+                            .map(agent_entry_to_remote)
+                            .collect(),
+                        error_code: listed.error_code,
+                    };
+                    Ok(resp.encode_to_vec())
+                }
+            },
+        );
+    }
+
+    // RemoteComputerTargetService/WaitTargetAgent (server-streaming)
+    {
+        let state = Arc::clone(&state);
+        let caller = caller.clone();
+        server.handle(
+            METHOD_REMOTE_COMPUTER_TARGET_WAIT_AGENT,
+            Arc::new(move |req_reader, resp_writer, ctx| {
+                let state = Arc::clone(&state);
+                let caller = caller.clone();
+                Box::pin(async move {
+                    caller.require_trusted_relay_device(&state.access)?;
+                    let revocation_rx = caller
+                        .relay_context()
+                        .and_then(|relay| relay.revocation_receiver());
+                    let Some(body) = req_reader
+                        .recv_bytes()
+                        .await
+                        .map_err(|err| Trailer::error(StatusCode::Internal, "", err.to_string()))?
+                    else {
+                        return Err(Trailer::error(
+                            StatusCode::InvalidArgument,
+                            DOMAIN_CODE_INVALID_REQUEST,
+                            "Missing WaitTargetAgentRequest.",
+                        ));
+                    };
+                    let req = WaitTargetAgentRequest::decode(body.as_slice()).map_err(|err| {
+                        Trailer::error(
+                            StatusCode::InvalidArgument,
+                            DOMAIN_CODE_INVALID_REQUEST,
+                            format!("Invalid WaitTargetAgentRequest: {err}"),
+                        )
+                    })?;
+                    let local_req = WaitAgentRequest {
+                        reference: req.reference.map(remote_ref_to_agent),
+                        has_created_at: req.has_created_at,
+                        created_at: req.created_at,
+                        timeout_ms: req.timeout_ms,
+                    };
+                    state
+                        .agents
+                        .wait_agent_with_revocation(
+                            local_req,
+                            resp_writer,
+                            ctx,
+                            revocation_rx,
+                            wait_agent_resp_to_target,
+                        )
+                        .await
+                })
+            }),
+        );
+    }
+
+    // RemoteComputerTargetService/ReplyTargetAgent
+    {
+        let state = Arc::clone(&state);
+        let caller = caller.clone();
+        server.handle_unary_bytes(
+            METHOD_REMOTE_COMPUTER_TARGET_REPLY_AGENT,
+            move |body, _ctx| {
+                let state = Arc::clone(&state);
+                let caller = caller.clone();
+                async move {
+                    caller.require_trusted_relay_device(&state.access)?;
+                    if !state.allow_remote_writes {
+                        return Err(remote_write_disabled_trailer());
+                    }
+                    let req = ReplyTargetAgentRequest::decode(body.as_slice()).map_err(|err| {
+                        Trailer::error(
+                            StatusCode::InvalidArgument,
+                            DOMAIN_CODE_INVALID_REQUEST,
+                            format!("Invalid ReplyTargetAgentRequest: {err}"),
+                        )
+                    })?;
+                    let inbox_request = req.request.as_ref().and_then(|r| {
+                        let pref = r.reference.as_ref()?;
+                        Some(InboxRequest {
+                            reference: TerminalReference {
+                                environment_id: pref.environment_id.clone(),
+                                core_id: pref.core_id.clone(),
+                                address: pref.address.clone(),
+                            },
+                            created_at: r.created_at,
+                            turn: r.turn,
+                            blocked_at: r.blocked_at,
+                        })
+                    });
+                    let local_req = ReplyAgentRequest {
+                        request: req.request.map(remote_request_to_agent),
+                        input_kind: req.input_kind,
+                        input_value: req.input_value,
+                    };
+                    let replied = state.agents.reply_agent(local_req).await;
+                    if replied.status == "sent"
+                        && let (Some(relay), Some(answered)) =
+                            (caller.relay_context(), inbox_request.as_ref())
+                    {
+                        state
+                            .notifications
+                            .record_replied(&relay.device_id, answered);
+                    }
+                    let resp = ReplyTargetAgentResponse {
+                        status: replied.status,
+                        error_code: replied.error_code,
+                        agent: replied.agent.map(agent_entry_to_remote),
+                    };
+                    Ok(resp.encode_to_vec())
+                }
+            },
+        );
+    }
+
+    // RemoteComputerTargetService/StopTargetAgent
+    {
+        let state = Arc::clone(&state);
+        let caller = caller.clone();
+        server.handle_unary_bytes(
+            METHOD_REMOTE_COMPUTER_TARGET_STOP_AGENT,
+            move |body, _ctx| {
+                let state = Arc::clone(&state);
+                let caller = caller.clone();
+                async move {
+                    caller.require_trusted_relay_device(&state.access)?;
+                    if !state.allow_remote_writes {
+                        return Err(remote_write_disabled_trailer());
+                    }
+                    let req = StopTargetAgentRequest::decode(body.as_slice()).map_err(|err| {
+                        Trailer::error(
+                            StatusCode::InvalidArgument,
+                            DOMAIN_CODE_INVALID_REQUEST,
+                            format!("Invalid StopTargetAgentRequest: {err}"),
+                        )
+                    })?;
+                    let local_req = StopAgentRequest {
+                        reference: req.reference.map(remote_ref_to_agent),
+                        has_created_at: req.has_created_at,
+                        created_at: req.created_at,
+                        turn: req.turn,
+                        state: req.state,
+                        has_since: req.has_since,
+                        since: req.since,
+                    };
+                    let stopped = state.agents.stop_agent(local_req).await;
+                    let resp = StopTargetAgentResponse {
+                        stopped: stopped.stopped,
+                        error_code: stopped.error_code,
+                    };
+                    Ok(resp.encode_to_vec())
+                }
+            },
+        );
+    }
+
+    // RemoteComputerTargetService/SendTargetTerminalInput
+    {
+        let state = Arc::clone(&state);
+        let caller = caller.clone();
+        server.handle_unary_bytes(
+            METHOD_REMOTE_COMPUTER_TARGET_SEND_TERMINAL_INPUT,
+            move |body, _ctx| {
+                let state = Arc::clone(&state);
+                let caller = caller.clone();
+                async move {
+                    caller.require_trusted_relay_device(&state.access)?;
+                    if !state.allow_remote_writes {
+                        return Err(remote_write_disabled_trailer());
+                    }
+                    let req =
+                        SendTargetTerminalInputRequest::decode(body.as_slice()).map_err(|err| {
+                            Trailer::error(
+                                StatusCode::InvalidArgument,
+                                DOMAIN_CODE_INVALID_REQUEST,
+                                format!("Invalid SendTargetTerminalInputRequest: {err}"),
+                            )
+                        })?;
+                    if req.data.is_empty() || req.data.len() > MAX_TERMINAL_INPUT_CHUNK_BYTES {
+                        return Err(Trailer::error(
+                            StatusCode::InvalidArgument,
+                            DOMAIN_CODE_INVALID_REQUEST,
+                            "Input must be nonempty and within the terminal write limit.",
+                        ));
+                    }
+                    let local_req = SendInputRequest {
+                        reference: req.reference.map(remote_ref_to_terminal),
+                        data: req.data,
+                    };
+                    let sent = state.streams.send_input(local_req).await;
+                    let resp = SendTargetTerminalInputResponse {
+                        accepted: sent.accepted,
+                        error_code: sent.error_code,
+                    };
+                    Ok(resp.encode_to_vec())
+                }
+            },
+        );
+    }
+
+    // RemoteComputerTargetService/ExecTargetTerminalProgram
+    {
+        let state = Arc::clone(&state);
+        server.handle_unary_bytes(
+            METHOD_REMOTE_COMPUTER_TARGET_EXEC_TERMINAL_PROGRAM,
+            move |body, _ctx| {
+                let state = Arc::clone(&state);
+                let caller = caller.clone();
+                async move {
+                    caller.require_trusted_relay_device(&state.access)?;
+                    if !state.allow_remote_writes {
+                        return Err(remote_write_disabled_trailer());
+                    }
+                    let req = ExecTargetTerminalProgramRequest::decode(body.as_slice()).map_err(
+                        |err| {
+                            Trailer::error(
+                                StatusCode::InvalidArgument,
+                                DOMAIN_CODE_INVALID_REQUEST,
+                                format!("Invalid ExecTargetTerminalProgramRequest: {err}"),
+                            )
+                        },
+                    )?;
+                    if req.argv.is_empty() {
+                        return Err(Trailer::error(
+                            StatusCode::InvalidArgument,
+                            DOMAIN_CODE_INVALID_REQUEST,
+                            "Program argv must be nonempty.",
+                        ));
+                    }
+                    let local_req = ExecProgramRequest {
+                        reference: req.reference.map(remote_ref_to_terminal),
+                        argv: req.argv,
+                        timeout_seconds: req.timeout_seconds,
+                    };
+                    let executed = state.streams.exec_program(local_req).await;
+                    let resp = ExecTargetTerminalProgramResponse {
+                        stdout: executed.stdout,
+                        stderr: executed.stderr,
+                        has_exit_code: executed.has_exit_code,
+                        exit_code: executed.exit_code,
+                        timed_out: executed.timed_out,
+                        truncated: executed.truncated,
+                        error_code: executed.error_code,
+                    };
+                    Ok(resp.encode_to_vec())
+                }
+            },
+        );
     }
 }
 
@@ -1548,7 +2892,7 @@ mod tests {
     fn build_test_rpc_state(state_dir: &Path, allow_remote_writes: bool) -> Arc<DaemonRpcState> {
         let state_dir_buf = state_dir.to_path_buf();
         let core_config = CoreConfig {
-            source: sigo_protocol::environment::v1::CoreSourceKind::Scanned,
+            source: sigo_protocol::environment::v1::CoreSourceKind::Explicit,
             sockets: vec![],
         };
         let streams =
@@ -1871,6 +3215,342 @@ mod tests {
             .await
             .unwrap();
         assert!(catalog.catalog.is_some());
+
+        // Target read RPC `ListTargetAgents` succeeds even when `allow_remote_writes = false`.
+        let agents: ListTargetAgentsResponse = client
+            .unary(
+                METHOD_REMOTE_COMPUTER_TARGET_LIST_AGENTS,
+                &ListTargetAgentsRequest {},
+                Default::default(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(agents.error_code, "core_unavailable");
+
+        // All four target write RPCs MUST reject with `remote_write_disabled` when `allow_remote_writes = false`.
+        let assert_write_disabled = |err: RpcError| match err {
+            RpcError::Status {
+                status,
+                domain_code,
+                ..
+            } => {
+                assert_eq!(status, StatusCode::PermissionDenied as i32);
+                assert_eq!(domain_code, DOMAIN_CODE_REMOTE_WRITE_DISABLED);
+            }
+            other => panic!("expected remote_write_disabled, got {other:?}"),
+        };
+
+        assert_write_disabled(
+            client
+                .unary::<ReplyTargetAgentRequest, ReplyTargetAgentResponse>(
+                    METHOD_REMOTE_COMPUTER_TARGET_REPLY_AGENT,
+                    &ReplyTargetAgentRequest {
+                        request: None,
+                        input_kind: 0,
+                        input_value: String::new(),
+                    },
+                    Default::default(),
+                )
+                .await
+                .unwrap_err(),
+        );
+        assert_write_disabled(
+            client
+                .unary::<StopTargetAgentRequest, StopTargetAgentResponse>(
+                    METHOD_REMOTE_COMPUTER_TARGET_STOP_AGENT,
+                    &StopTargetAgentRequest {
+                        reference: None,
+                        has_created_at: false,
+                        created_at: 0,
+                        turn: 0,
+                        state: 0,
+                        has_since: false,
+                        since: 0,
+                    },
+                    Default::default(),
+                )
+                .await
+                .unwrap_err(),
+        );
+        assert_write_disabled(
+            client
+                .unary::<SendTargetTerminalInputRequest, SendTargetTerminalInputResponse>(
+                    METHOD_REMOTE_COMPUTER_TARGET_SEND_TERMINAL_INPUT,
+                    &SendTargetTerminalInputRequest {
+                        reference: None,
+                        data: b"hi".to_vec(),
+                    },
+                    Default::default(),
+                )
+                .await
+                .unwrap_err(),
+        );
+        assert_write_disabled(
+            client
+                .unary::<ExecTargetTerminalProgramRequest, ExecTargetTerminalProgramResponse>(
+                    METHOD_REMOTE_COMPUTER_TARGET_EXEC_TERMINAL_PROGRAM,
+                    &ExecTargetTerminalProgramRequest {
+                        reference: None,
+                        argv: vec!["/bin/true".to_owned()],
+                        timeout_seconds: 5,
+                    },
+                    Default::default(),
+                )
+                .await
+                .unwrap_err(),
+        );
+
+        dispatch.abort();
+        let _ = fs::remove_dir_all(&state_dir);
+    }
+
+    #[tokio::test]
+    async fn target_agent_and_terminal_write_rpcs_reject_local_owner_with_device_only() {
+        let state_dir = temp_state_dir("sigo-remote-agent-device-only");
+        let rpc_state = build_test_rpc_state(&state_dir, true);
+        let (server_sock, client_sock) = UnixStream::pair().unwrap();
+        let server_session = MuxSession::open_local_unix(
+            server_sock,
+            SessionRole::Responder,
+            SessionOptions::default(),
+        )
+        .unwrap();
+        let client_session = MuxSession::open_local_unix(
+            client_sock,
+            SessionRole::Initiator,
+            SessionOptions::default(),
+        )
+        .unwrap();
+
+        let owner = SessionCaller::Local(PeerCredentials {
+            uid: 501,
+            pid: 1,
+            start_time_us: 1,
+            is_local_owner: true,
+        });
+        let server = RpcServer::new(server_session);
+        register_remote_computer_target_handlers(&server, rpc_state, owner);
+        let dispatch = server.spawn_dispatch();
+        let client = RpcClient::new(client_session);
+
+        let assert_device_only = |err: RpcError| match err {
+            RpcError::Status {
+                status,
+                domain_code,
+                ..
+            } => {
+                assert_eq!(status, StatusCode::PermissionDenied as i32);
+                assert_eq!(domain_code, DOMAIN_CODE_DEVICE_ONLY);
+            }
+            other => panic!("expected device_only, got {other:?}"),
+        };
+
+        assert_device_only(
+            client
+                .unary::<ListTargetAgentsRequest, ListTargetAgentsResponse>(
+                    METHOD_REMOTE_COMPUTER_TARGET_LIST_AGENTS,
+                    &ListTargetAgentsRequest {},
+                    Default::default(),
+                )
+                .await
+                .unwrap_err(),
+        );
+        let mut wait_stream = client
+            .server_stream_bytes(
+                METHOD_REMOTE_COMPUTER_TARGET_WAIT_AGENT,
+                WaitTargetAgentRequest {
+                    reference: None,
+                    has_created_at: false,
+                    created_at: 0,
+                    timeout_ms: 1000,
+                }
+                .encode_to_vec(),
+                Default::default(),
+            )
+            .await
+            .unwrap();
+        assert_device_only(
+            wait_stream
+                .recv_response::<WaitTargetAgentResponse>()
+                .await
+                .unwrap_err(),
+        );
+        assert_device_only(
+            client
+                .unary::<ReplyTargetAgentRequest, ReplyTargetAgentResponse>(
+                    METHOD_REMOTE_COMPUTER_TARGET_REPLY_AGENT,
+                    &ReplyTargetAgentRequest {
+                        request: None,
+                        input_kind: 0,
+                        input_value: String::new(),
+                    },
+                    Default::default(),
+                )
+                .await
+                .unwrap_err(),
+        );
+        assert_device_only(
+            client
+                .unary::<StopTargetAgentRequest, StopTargetAgentResponse>(
+                    METHOD_REMOTE_COMPUTER_TARGET_STOP_AGENT,
+                    &StopTargetAgentRequest {
+                        reference: None,
+                        has_created_at: false,
+                        created_at: 0,
+                        turn: 0,
+                        state: 0,
+                        has_since: false,
+                        since: 0,
+                    },
+                    Default::default(),
+                )
+                .await
+                .unwrap_err(),
+        );
+        assert_device_only(
+            client
+                .unary::<SendTargetTerminalInputRequest, SendTargetTerminalInputResponse>(
+                    METHOD_REMOTE_COMPUTER_TARGET_SEND_TERMINAL_INPUT,
+                    &SendTargetTerminalInputRequest {
+                        reference: None,
+                        data: b"x".to_vec(),
+                    },
+                    Default::default(),
+                )
+                .await
+                .unwrap_err(),
+        );
+        assert_device_only(
+            client
+                .unary::<ExecTargetTerminalProgramRequest, ExecTargetTerminalProgramResponse>(
+                    METHOD_REMOTE_COMPUTER_TARGET_EXEC_TERMINAL_PROGRAM,
+                    &ExecTargetTerminalProgramRequest {
+                        reference: None,
+                        argv: vec!["/bin/true".to_owned()],
+                        timeout_seconds: 5,
+                    },
+                    Default::default(),
+                )
+                .await
+                .unwrap_err(),
+        );
+
+        dispatch.abort();
+        let _ = fs::remove_dir_all(&state_dir);
+    }
+
+    #[tokio::test]
+    async fn initiator_write_rpcs_enforce_local_allow_remote_writes_gate() {
+        let state_dir = temp_state_dir("sigo-remote-source-write-gate");
+        let rpc_state = build_test_rpc_state(&state_dir, false);
+        let (server_sock, client_sock) = UnixStream::pair().unwrap();
+        let server_session = MuxSession::open_local_unix(
+            server_sock,
+            SessionRole::Responder,
+            SessionOptions::default(),
+        )
+        .unwrap();
+        let client_session = MuxSession::open_local_unix(
+            client_sock,
+            SessionRole::Initiator,
+            SessionOptions::default(),
+        )
+        .unwrap();
+
+        let owner = SessionCaller::Local(PeerCredentials {
+            uid: 501,
+            pid: 1,
+            start_time_us: 1,
+            is_local_owner: true,
+        });
+        let server = RpcServer::new(server_session);
+        register_remote_computer_handlers(&server, rpc_state, owner);
+        let dispatch = server.spawn_dispatch();
+        let client = RpcClient::new(client_session);
+
+        let target = RemoteComputerTarget {
+            service_origin: "http://127.0.0.1:1".to_owned(),
+            computer_id: "env-remote".to_owned(),
+            generation: "gen-1".to_owned(),
+            bearer: "tok".to_owned(),
+        };
+        let reference = RemoteWorkbenchTerminalRef {
+            environment_id: "env-remote".to_owned(),
+            core_id: "core-1".to_owned(),
+            address: "t1".to_owned(),
+        };
+
+        let reply_resp: ReplyRemoteAgentResponse = client
+            .unary(
+                METHOD_REMOTE_COMPUTER_REPLY_AGENT,
+                &ReplyRemoteAgentRequest {
+                    target: Some(target.clone()),
+                    request: Some(RemoteAgentRequest {
+                        reference: Some(reference.clone()),
+                        created_at: 1,
+                        turn: 1,
+                        blocked_at: 2,
+                    }),
+                    input_kind: 2,
+                    input_value: "ok".to_owned(),
+                },
+                Default::default(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(reply_resp.outcome, RemoteComputerOutcome::Error as i32);
+        assert_eq!(reply_resp.error_code, DOMAIN_CODE_REMOTE_WRITE_DISABLED);
+
+        let stop_resp: StopRemoteAgentResponse = client
+            .unary(
+                METHOD_REMOTE_COMPUTER_STOP_AGENT,
+                &StopRemoteAgentRequest {
+                    target: Some(target.clone()),
+                    reference: Some(reference.clone()),
+                    has_created_at: true,
+                    created_at: 1,
+                    turn: 1,
+                    state: 2,
+                    has_since: false,
+                    since: 0,
+                },
+                Default::default(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(stop_resp.outcome, RemoteComputerOutcome::Error as i32);
+        assert_eq!(stop_resp.error_code, DOMAIN_CODE_REMOTE_WRITE_DISABLED);
+
+        let send_resp: SendRemoteTerminalInputResponse = client
+            .unary(
+                METHOD_REMOTE_COMPUTER_SEND_TERMINAL_INPUT,
+                &SendRemoteTerminalInputRequest {
+                    target: Some(target.clone()),
+                    reference: Some(reference.clone()),
+                    data: b"hello".to_vec(),
+                },
+                Default::default(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(send_resp.outcome, RemoteComputerOutcome::Error as i32);
+        assert_eq!(send_resp.error_code, DOMAIN_CODE_REMOTE_WRITE_DISABLED);
+
+        let exec_resp: ExecRemoteTerminalProgramResponse = client
+            .unary(
+                METHOD_REMOTE_COMPUTER_EXEC_TERMINAL_PROGRAM,
+                &ExecRemoteTerminalProgramRequest {
+                    target: Some(target),
+                    reference: Some(reference),
+                    argv: vec!["/bin/true".to_owned()],
+                    timeout_seconds: 5,
+                },
+                Default::default(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(exec_resp.outcome, RemoteComputerOutcome::Error as i32);
+        assert_eq!(exec_resp.error_code, DOMAIN_CODE_REMOTE_WRITE_DISABLED);
 
         dispatch.abort();
         let _ = fs::remove_dir_all(&state_dir);
