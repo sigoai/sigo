@@ -18,6 +18,7 @@ pub mod health;
 pub mod layout;
 pub mod logging;
 pub mod loopback;
+pub mod notifications;
 pub mod paths;
 pub mod peer;
 pub mod relay_link;
@@ -228,13 +229,25 @@ mod tests {
             },
             streams.clone(),
         );
-        let inbox = crate::agents::inbox_service::InboxService::new(
+        let marks = crate::agents::inbox_store::InboxMarksStore::new(
+            &state,
+            "env-test".to_owned(),
+            SupervisionRegistry::new(),
+        );
+        let inbox = crate::agents::inbox_service::InboxService::new(agents.clone(), marks.clone());
+        let access = crate::access::AccessManager::new(state.clone());
+        let handoff = crate::notifications::handoff::DesktopHandoffTracker::new(
+            "env-test".to_owned(),
             agents.clone(),
-            crate::agents::inbox_store::InboxMarksStore::new(
-                &state,
-                "env-test".to_owned(),
-                SupervisionRegistry::new(),
-            ),
+            streams.clone(),
+        );
+        let notifications = crate::notifications::NotificationsManager::new(
+            state.clone(),
+            agents.clone(),
+            marks,
+            access.clone(),
+            streams.clone(),
+            handoff,
         );
         let layout = crate::layout::LayoutManager::new(streams.clone(), agents.clone());
         let terminal_directory = crate::terminal_directory::TerminalDirectoryManager::new(
@@ -261,11 +274,12 @@ mod tests {
             },
             relay_state: RelayState::new(),
             supervision: SupervisionRegistry::new(),
-            access: crate::access::AccessManager::new(state.clone()),
+            access,
             files: crate::files::FilesManager::new(),
             streams,
             agents,
             inbox,
+            notifications,
             layout,
             terminal_directory,
             worktree,

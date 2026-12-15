@@ -8,6 +8,7 @@ import { registerProtoInboxRoutes } from "./inbox.ts";
 import { registerProtoLayoutRoutes } from "./layout.ts";
 import { registerProtoLocalOwnerRoutes } from "./local-owner.ts";
 import { registerProtoModelAccessRoutes } from "./model-access.ts";
+import { registerProtoNotificationsRoutes } from "./notifications.ts";
 import { defaultProtoBackendRegistry } from "./registry.ts";
 import { registerProtoRoutineRoutes } from "./routines.ts";
 import { registerProtoTerminalDirectoryRoutes } from "./terminal-directory.ts";
@@ -23,6 +24,7 @@ registerProtoInboxRoutes(defaultProtoBackendRegistry);
 registerProtoLayoutRoutes(defaultProtoBackendRegistry);
 registerProtoLocalOwnerRoutes(defaultProtoBackendRegistry);
 registerProtoModelAccessRoutes(defaultProtoBackendRegistry);
+registerProtoNotificationsRoutes(defaultProtoBackendRegistry);
 registerProtoRoutineRoutes(defaultProtoBackendRegistry);
 registerProtoTerminalDirectoryRoutes(defaultProtoBackendRegistry);
 registerProtoWorktreeRoutes(defaultProtoBackendRegistry);
@@ -47,6 +49,11 @@ export {
   streamProtoLayoutWatchAsNdjsonResponse,
 } from "./layout.ts";
 export { registerProtoModelAccessRoutes } from "./model-access.ts";
+export {
+  callProtoNotificationsAsResponse,
+  isProtoNotificationsPath,
+  registerProtoNotificationsRoutes,
+} from "./notifications.ts";
 export { registerProtoRoutineRoutes } from "./routines.ts";
 export { registerProtoWorktreeRoutes } from "./worktree.ts";
 export {

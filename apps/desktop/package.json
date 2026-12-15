@@ -26,6 +26,7 @@
     "@sigo/files": "workspace:*",
     "@sigo/host-daemon": "workspace:*",
     "@sigo/keymap": "workspace:*",
+    "@sigo/notifications": "workspace:*",
     "@sigo/relay": "workspace:*",
     "@sigo/secure-channel": "workspace:*",
     "@sigo/terminals": "workspace:*",

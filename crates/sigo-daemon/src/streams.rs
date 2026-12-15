@@ -514,8 +514,12 @@ struct TerminalStreamManagerInner {
     terminal_cores: Mutex<HashMap<String, CoreConnectionEntry>>,
     streams: Mutex<HashMap<String, Arc<SharedTerminalStream>>>,
     controls: Mutex<HashMap<TerminalReference, Arc<TerminalControlGroup>>>,
+    on_device_observe: StdMutex<Option<DeviceObserveCallback>>,
     tracer: Arc<LatencyTracer>,
 }
+
+/// Callback invoked whenever a Trusted device mounts/observes a `(core_id, address)` terminal.
+pub type DeviceObserveCallback = Arc<dyn Fn(&str, &str) + Send + Sync>;
 
 impl TerminalStreamManager {
     pub fn new(state_dir: PathBuf, core_config: CoreConfig) -> Self {
@@ -549,6 +553,7 @@ impl TerminalStreamManager {
                 terminal_cores: Mutex::new(HashMap::new()),
                 streams: Mutex::new(HashMap::new()),
                 controls: Mutex::new(HashMap::new()),
+                on_device_observe: StdMutex::new(None),
                 tracer: Arc::new(LatencyTracer::from_env()),
             }),
         }
@@ -607,6 +612,7 @@ impl TerminalStreamManager {
                 terminal_cores: Mutex::new(HashMap::new()),
                 streams: Mutex::new(HashMap::new()),
                 controls: Mutex::new(HashMap::new()),
+                on_device_observe: StdMutex::new(None),
                 tracer,
             }),
         }
@@ -622,6 +628,42 @@ impl TerminalStreamManager {
 
     pub fn tracer(&self) -> &Arc<LatencyTracer> {
         &self.inner.tracer
+    }
+
+    /// Registers a hook called whenever a Trusted device mounts/observes a terminal (used by
+    /// Desktop handoff to clear a handoff card once opened on another device).
+    pub fn set_on_device_observe(&self, callback: DeviceObserveCallback) {
+        *self
+            .inner
+            .on_device_observe
+            .lock()
+            .expect("on_device_observe lock") = Some(callback);
+    }
+
+    /// Returns `true` while any Trusted device has a visible mount observing `(core_id, address)`
+    /// (suppresses push notifications for actively viewed terminals).
+    pub async fn is_observed_by_device(
+        &self,
+        environment_id: &str,
+        core_id: &str,
+        address: &str,
+    ) -> bool {
+        let key = TerminalReference {
+            environment_id: environment_id.to_owned(),
+            core_id: core_id.to_owned(),
+            address: address.to_owned(),
+        };
+        let group = {
+            let map = self.inner.controls.lock().await;
+            map.get(&key).cloned()
+        };
+        let Some(group) = group else {
+            return false;
+        };
+        let cg = group.state.lock().expect("control group lock");
+        cg.viewers
+            .iter()
+            .any(|v| v.visible && matches!(v.holder, ControlHolder::Device { .. }))
     }
 
     pub fn daemon_id(&self) -> String {
@@ -1864,6 +1906,17 @@ impl TerminalStreamManager {
                                 control_tx: ctrl_tx,
                                 images: Arc::clone(&images),
                             });
+                        }
+                        if matches!(holder, ControlHolder::Device { .. }) {
+                            let cb = self
+                                .inner
+                                .on_device_observe
+                                .lock()
+                                .expect("on_device_observe lock")
+                                .clone();
+                            if let Some(callback) = cb {
+                                callback(&reference.core_id, &reference.address);
+                            }
                         }
 
                         // Send `mounted`, optional `resume_started`, initial `size`, and `control`.

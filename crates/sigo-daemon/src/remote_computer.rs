@@ -1577,6 +1577,20 @@ mod tests {
             agents.clone(),
             layout.clone(),
         );
+        let access = crate::access::AccessManager::new(state_dir_buf.clone());
+        let handoff = crate::notifications::handoff::DesktopHandoffTracker::new(
+            "env-test".to_owned(),
+            agents.clone(),
+            streams.clone(),
+        );
+        let notifications = crate::notifications::NotificationsManager::new(
+            state_dir_buf.clone(),
+            agents.clone(),
+            inbox.marks().clone(),
+            access.clone(),
+            streams.clone(),
+            handoff,
+        );
         Arc::new(DaemonRpcState {
             state_dir: state_dir_buf.clone(),
             app_version: "1.2.3".to_owned(),
@@ -1588,11 +1602,12 @@ mod tests {
             core_config,
             relay_state: RelayState::new(),
             supervision: SupervisionRegistry::new(),
-            access: crate::access::AccessManager::new(state_dir_buf.clone()),
+            access,
             files: crate::files::FilesManager::new(),
             streams,
             agents,
             inbox,
+            notifications,
             layout,
             terminal_directory,
             worktree,

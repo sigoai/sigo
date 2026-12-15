@@ -19,6 +19,11 @@
       "types": "./src/gateway.ts",
       "import": "./dist/gateway.js"
     },
+    "./proto": {
+      "@sigo/source": "./src/client/proto-notifications.ts",
+      "types": "./src/client/proto-notifications.ts",
+      "import": "./dist/client/proto-notifications.js"
+    },
     "./schema": {
       "@sigo/source": "./src/schema.ts",
       "types": "./src/schema.ts",
@@ -36,7 +41,9 @@
     "types:check": "tsc --noEmit"
   },
   "dependencies": {
+    "@sigo/daemon-protocol": "workspace:*",
     "@sigo/relay": "workspace:*",
+    "@sigo/secure-channel": "workspace:*",
     "@sigo/terminals": "workspace:*",
     "drizzle-orm": "0.45.4",
     "zod": "^4.3.6"

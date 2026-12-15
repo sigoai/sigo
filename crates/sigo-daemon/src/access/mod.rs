@@ -75,15 +75,33 @@ pub struct AccessManager {
     store: AccessStore,
     watch: AccessRevocationWatch,
     jwks: ServiceJwksCache,
+    revocation_tx: Arc<tokio_watch::Sender<u64>>,
 }
 
 impl AccessManager {
     pub fn new(state_dir: PathBuf) -> Self {
+        let (revocation_tx, _) = tokio_watch::channel(0u64);
         Self {
             store: AccessStore::new(state_dir),
             watch: AccessRevocationWatch::new(),
             jwks: ServiceJwksCache::new(),
+            revocation_tx: Arc::new(revocation_tx),
         }
+    }
+
+    /// Subscribes to monotonic device-revocation ticks so downstream modules (push gateway sync)
+    /// wake immediately without polling.
+    pub fn subscribe_revocations(&self) -> tokio_watch::Receiver<u64> {
+        self.revocation_tx.subscribe()
+    }
+
+    /// Returns currently trusted device IDs from `access.sqlite` without creating the database.
+    pub fn trusted_device_ids(&self) -> Vec<String> {
+        self.store
+            .list_devices()
+            .into_iter()
+            .map(|d| d.id)
+            .collect()
     }
 
     pub fn store(&self) -> &AccessStore {
@@ -118,6 +136,8 @@ impl AccessManager {
     pub fn revoke_device(&self, device_id: &str) -> Result<bool, String> {
         let removed = self.store.revoke_device(device_id)?;
         self.watch.notify_revoked(device_id);
+        let next = self.revocation_tx.borrow().wrapping_add(1);
+        let _ = self.revocation_tx.send(next);
         Ok(removed)
     }
 
@@ -127,6 +147,8 @@ impl AccessManager {
         let removed = self.store.revoke_known_device(device_id)?;
         if removed {
             self.watch.notify_revoked(device_id);
+            let next = self.revocation_tx.borrow().wrapping_add(1);
+            let _ = self.revocation_tx.send(next);
         }
         Ok(removed)
     }

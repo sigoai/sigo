@@ -53,6 +53,7 @@ use crate::conversations::register_conversations_handlers_for_caller;
 use crate::files::rpc::register_files_handlers;
 use crate::health::now_unix_ms;
 use crate::layout::{register_layout_handlers, register_layout_handlers_for_caller};
+use crate::notifications::rpc::register_notifications_handlers;
 use crate::peer::PeerCredentials;
 use crate::remote_computer::{
     register_remote_computer_handlers, register_remote_computer_target_handlers,
@@ -719,6 +720,7 @@ async fn serve_relay_mux_session(
     register_environment_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
     register_files_handlers(&server, Arc::clone(&rpc_state), caller.clone());
     register_inbox_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
+    register_notifications_handlers(&server, Arc::clone(&rpc_state), caller.clone());
     register_layout_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
     register_terminal_directory_handlers_for_caller(
         &server,
@@ -935,6 +937,11 @@ pub async fn serve_mux_session(
     register_terminal_directory_handlers(&server, Arc::clone(&rpc_state), peer.clone());
     register_terminal_handlers(&server, Arc::clone(&rpc_state), peer.clone());
     register_inbox_handlers(&server, Arc::clone(&rpc_state), peer.clone());
+    register_notifications_handlers(
+        &server,
+        Arc::clone(&rpc_state),
+        SessionCaller::Local(peer.clone()),
+    );
     register_computer_handlers(&server, Arc::clone(&rpc_state), peer.clone());
     register_remote_computer_handlers(
         &server,
@@ -1553,12 +1560,23 @@ mod tests {
             core_config.clone(),
             streams.clone(),
         );
-        let inbox = crate::agents::inbox_service::InboxService::new(
+        let marks = crate::agents::inbox_store::InboxMarksStore::new(
+            &state_dir,
+            env_id.clone(),
+            SupervisionRegistry::new(),
+        );
+        let inbox = crate::agents::inbox_service::InboxService::new(agents.clone(), marks.clone());
+        let access_mgr = crate::access::AccessManager::new(state_dir.clone());
+        let notifications = crate::notifications::NotificationsManager::new(
+            state_dir.clone(),
             agents.clone(),
-            crate::agents::inbox_store::InboxMarksStore::new(
-                &state_dir,
+            marks,
+            access_mgr.clone(),
+            streams.clone(),
+            crate::notifications::handoff::DesktopHandoffTracker::new(
                 env_id.clone(),
-                SupervisionRegistry::new(),
+                agents.clone(),
+                streams.clone(),
             ),
         );
         let layout = crate::layout::LayoutManager::new(streams.clone(), agents.clone());
@@ -1583,11 +1601,12 @@ mod tests {
             core_config,
             relay_state: RelayState::new(),
             supervision: SupervisionRegistry::new(),
-            access: crate::access::AccessManager::new(state_dir.clone()),
+            access: access_mgr,
             files: crate::files::FilesManager::new(),
             streams,
             agents,
             inbox,
+            notifications,
             layout,
             terminal_directory,
             worktree,
@@ -1718,12 +1737,22 @@ mod tests {
             core_config.clone(),
             streams.clone(),
         );
-        let inbox = crate::agents::inbox_service::InboxService::new(
+        let marks = crate::agents::inbox_store::InboxMarksStore::new(
+            &state_dir,
+            env_id.clone(),
+            SupervisionRegistry::new(),
+        );
+        let inbox = crate::agents::inbox_service::InboxService::new(agents.clone(), marks.clone());
+        let notifications = crate::notifications::NotificationsManager::new(
+            state_dir.clone(),
             agents.clone(),
-            crate::agents::inbox_store::InboxMarksStore::new(
-                &state_dir,
+            marks,
+            access.clone(),
+            streams.clone(),
+            crate::notifications::handoff::DesktopHandoffTracker::new(
                 env_id.clone(),
-                SupervisionRegistry::new(),
+                agents.clone(),
+                streams.clone(),
             ),
         );
         let layout = crate::layout::LayoutManager::new(streams.clone(), agents.clone());
@@ -1753,6 +1782,7 @@ mod tests {
             streams,
             agents,
             inbox,
+            notifications,
             layout,
             terminal_directory,
             worktree,
@@ -1854,12 +1884,22 @@ mod tests {
             core_config.clone(),
             streams.clone(),
         );
-        let inbox = crate::agents::inbox_service::InboxService::new(
+        let marks = crate::agents::inbox_store::InboxMarksStore::new(
+            &state_dir,
+            env_id.clone(),
+            SupervisionRegistry::new(),
+        );
+        let inbox = crate::agents::inbox_service::InboxService::new(agents.clone(), marks.clone());
+        let notifications = crate::notifications::NotificationsManager::new(
+            state_dir.clone(),
             agents.clone(),
-            crate::agents::inbox_store::InboxMarksStore::new(
-                &state_dir,
+            marks,
+            access.clone(),
+            streams.clone(),
+            crate::notifications::handoff::DesktopHandoffTracker::new(
                 env_id.clone(),
-                SupervisionRegistry::new(),
+                agents.clone(),
+                streams.clone(),
             ),
         );
         let layout = crate::layout::LayoutManager::new(streams.clone(), agents.clone());
@@ -1889,6 +1929,7 @@ mod tests {
             streams,
             agents,
             inbox,
+            notifications,
             layout,
             terminal_directory,
             worktree,
@@ -2030,12 +2071,22 @@ mod tests {
             core_config.clone(),
             streams.clone(),
         );
-        let inbox = crate::agents::inbox_service::InboxService::new(
+        let marks = crate::agents::inbox_store::InboxMarksStore::new(
+            &state_dir,
+            env_id.clone(),
+            SupervisionRegistry::new(),
+        );
+        let inbox = crate::agents::inbox_service::InboxService::new(agents.clone(), marks.clone());
+        let notifications = crate::notifications::NotificationsManager::new(
+            state_dir.clone(),
             agents.clone(),
-            crate::agents::inbox_store::InboxMarksStore::new(
-                &state_dir,
+            marks,
+            access.clone(),
+            streams.clone(),
+            crate::notifications::handoff::DesktopHandoffTracker::new(
                 env_id.clone(),
-                SupervisionRegistry::new(),
+                agents.clone(),
+                streams.clone(),
             ),
         );
         let layout = crate::layout::LayoutManager::new(streams.clone(), agents.clone());
@@ -2065,6 +2116,7 @@ mod tests {
             streams,
             agents,
             inbox,
+            notifications,
             layout,
             terminal_directory,
             worktree,

@@ -31,6 +31,7 @@
     "@sigo/keymap": "workspace:*",
     "@sigo/layout": "workspace:*",
     "@sigo/model-access": "workspace:*",
+    "@sigo/notifications": "workspace:*",
     "@sigo/relay": "workspace:*",
     "@sigo/routines": "workspace:*",
     "@sigo/secure-channel": "workspace:*",

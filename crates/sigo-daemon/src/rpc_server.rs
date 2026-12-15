@@ -69,6 +69,8 @@ use crate::files::rpc::register_files_handlers;
 #[cfg(unix)]
 use crate::handoff::{bind_atomic_generation_socket, set_cloexec};
 use crate::layout::{LayoutManager, register_layout_handlers};
+use crate::notifications::NotificationsManager;
+use crate::notifications::rpc::register_notifications_handlers;
 use crate::paths::{SocketPermissionError, ensure_private_socket_dir, resolve_socket_endpoint};
 use crate::peer::{PeerCredentials, identify_unix_peer};
 use crate::relay_link::{RelayState, read_environment_snapshot};
@@ -108,6 +110,7 @@ pub struct DaemonRpcState {
     pub streams: TerminalStreamManager,
     pub agents: AgentProjectionManager,
     pub inbox: InboxService,
+    pub notifications: NotificationsManager,
     pub layout: LayoutManager,
     pub terminal_directory: TerminalDirectoryManager,
     pub worktree: WorktreeManager,
@@ -356,6 +359,11 @@ pub async fn serve_authenticated_mux_session_with_options(
     register_terminal_handlers(&server, Arc::clone(&state), peer.clone());
     register_agent_handlers(&server, Arc::clone(&state), peer.clone());
     register_inbox_handlers(&server, Arc::clone(&state), peer.clone());
+    register_notifications_handlers(
+        &server,
+        Arc::clone(&state),
+        SessionCaller::Local(peer.clone()),
+    );
     register_workbench_handlers(&server, Arc::clone(&state), peer.clone());
     register_worktree_handlers(&server, Arc::clone(&state), peer.clone());
     register_computer_handlers(&server, Arc::clone(&state), peer.clone());

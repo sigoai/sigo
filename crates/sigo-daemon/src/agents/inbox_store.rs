@@ -495,6 +495,7 @@ impl InboxMarksStore {
         TerminalInbox {
             entries,
             fallback: inbox.fallback.clone(),
+            handoff: inbox.handoff.clone(),
         }
     }
 
