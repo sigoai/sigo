@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import type { EnvironmentClient } from "../environment/environment-api.ts";
 import { previewRequest, replyToRequest } from "../inbox/inbox-api.ts";
-import { SETTLED_MS, useChatRequest } from "./use-chat-request.ts";
+import { SETTLED_MS, TAIL_REFRESH_MS, useChatRequest } from "./use-chat-request.ts";
 
 vi.mock("../inbox/inbox-api.ts", () => ({ previewRequest: vi.fn(), replyToRequest: vi.fn() }));
 vi.mock("../workbench/use-now.ts", () => ({ useNow: () => 0 }));
@@ -94,6 +94,41 @@ describe("useChatRequest", () => {
     );
     hook.rerender({ asked: permission });
     expect(hook.result.current.request?.tail).toBeUndefined();
+  });
+
+  test("the terminal's lines follow the prompt while the card shows; a bare title gives way to them", async () => {
+    vi.useFakeTimers();
+    const first = ["Allow Computer Use to use Sigo?", "› 1. Allow", "  2. Cancel"];
+    const next = ["Allow Computer Use to click?", "› 1. Allow", "  2. Cancel"];
+    vi.mocked(previewRequest).mockResolvedValue({ status: "current", tail: first, agent: null });
+    // Codex reports no prompt text, only its window title.
+    const titled = { ...entry("blocked"), title: "Action Required | sigo", message: null };
+    const hook = mount(titled);
+    expect(hook.result.current.request?.question).toBe("Action Required | sigo");
+
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+    expect(hook.result.current.request).toMatchObject({ question: "", tail: first });
+
+    vi.mocked(previewRequest).mockResolvedValue({ status: "current", tail: next, agent: null });
+    await act(async () => vi.advanceTimersByTimeAsync(TAIL_REFRESH_MS));
+    expect(hook.result.current.request?.tail).toEqual(next);
+
+    // Once the request is gone, nothing reads the terminal any more.
+    await act(async () => hook.rerender({ current: entry("working") }));
+    const reads = vi.mocked(previewRequest).mock.calls.length;
+    await act(async () => vi.advanceTimersByTimeAsync(TAIL_REFRESH_MS * 3));
+    expect(previewRequest).toHaveBeenCalledTimes(reads);
+  });
+
+  test("a prompt text from the agent stays as the question beside the terminal's lines", async () => {
+    vi.mocked(previewRequest).mockResolvedValue({
+      status: "current",
+      tail: ["› 1. Yes"],
+      agent: null,
+    });
+    const hook = mount(entry("blocked"));
+    await waitFor(() => expect(hook.result.current.request?.tail).toEqual(["› 1. Yes"]));
+    expect(hook.result.current.request?.question).toBe("Push now?");
   });
 
   test("a Chat bridge's permission request offers its options and keeps them once settled", async () => {

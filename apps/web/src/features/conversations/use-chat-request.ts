@@ -18,12 +18,17 @@ import { keyInput, requestKey, settledFrom } from "./chat-request.ts";
 /** How long a request answered elsewhere stays, settled, before it leaves ("for a moment", decision 0092). */
 export const SETTLED_MS = 2_500;
 
+/** How often a card with bare keys reads the terminal's last lines again, so they show the prompt as it is now. */
+export const TAIL_REFRESH_MS = 1_000;
+
 interface Card {
   readonly key: string;
   /** The Inbox request it answers; absent for a question the agent did not stop for (`prompt.asked`). */
   readonly request?: InboxRequest | undefined;
   /** What the agent's adapter knows of the request (decision 0131), kept so a settled card still names the answer. */
   readonly prompt: ChatPrompt;
+  /** The question is only the terminal's title (no prompt text), such as Codex's `Action Required | …`. */
+  readonly titled?: boolean | undefined;
 }
 
 /** `live`: the current request. `checking`: it went away; the computer is asked who answered. `settled`: answered elsewhere. */
@@ -90,6 +95,7 @@ export function useChatRequest(
           key: requestKey(entry.request),
           request: entry.request,
           prompt: chatPrompt(entries, { ...entry, blockedAt: entry.request.blockedAt }),
+          titled: !entry.message,
         }
       : askedCard(
           enabled && entries ? chatAsked(entries, entry?.state === "working") : undefined,
@@ -148,7 +154,8 @@ export function useChatRequest(
   }, [settled]);
 
   // Without options the card offers bare keys; the terminal's last lines (as Quick reply shows them) say what they
-  // answer. shortcut: read once per request, so a prompt redrawn while waiting is not followed.
+  // answer. They are read again while the card shows: an agent can redraw or ask its next prompt (Codex asks once per
+  // tool call) without core seeing it stop waiting, and an answered prompt must not stay on the card.
   const [tail, setTail] = useState<{ readonly key: string; readonly lines: readonly string[] }>();
   const bare = (card: Card) => !card.prompt.options && !card.prompt.inTerminal;
   const peek = shown?.phase === "live" && bare(shown.card) ? shown.card : undefined;
@@ -156,14 +163,25 @@ export function useChatRequest(
     const request = peek?.request;
     if (!peek || !request) return;
     const controller = new AbortController();
-    previewRequest(client, request, controller.signal).then(
-      (preview) => {
-        if (!controller.signal.aborted && preview.status === "current")
-          setTail({ key: peek.key, lines: preview.tail });
-      },
-      () => undefined,
-    );
-    return () => controller.abort();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const read = () =>
+      previewRequest(client, request, controller.signal).then(
+        (preview) => {
+          if (controller.signal.aborted || preview.status !== "current") return;
+          setTail((current) =>
+            current?.key === peek.key && current.lines.join("\n") === preview.tail.join("\n")
+              ? current
+              : { key: peek.key, lines: preview.tail },
+          );
+          timer = setTimeout(read, TAIL_REFRESH_MS);
+        },
+        () => undefined,
+      );
+    void read();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
   }, [peek, client]);
 
   const now = useNow(enabled && shown?.phase === "live" && attention?.since != null);
@@ -206,10 +224,14 @@ export function useChatRequest(
 
   // `asked` is how this hook answers, not something the card draws.
   const { asked: _asked, ...prompt } = shown?.card.prompt ?? { question: "" };
+  const shownTail =
+    shown && bare(shown.card) && tail?.key === shown.card.key ? tail.lines : undefined;
   return {
     request: shown && {
       ...prompt,
-      ...(bare(shown.card) && tail?.key === shown.card.key && { tail: tail.lines }),
+      // A title says which session waits, not what it asks; the terminal's lines say that.
+      ...(shownTail && shown.card.titled && { question: "" }),
+      ...(shownTail && { tail: shownTail }),
       waitedSince: attention?.since ?? null,
       now,
       ...(shown.phase === "settled" && { settled: shown.settled }),
