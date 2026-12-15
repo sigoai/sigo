@@ -12,6 +12,12 @@ pub mod bots {
     }
 }
 
+pub mod connectors {
+    pub mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/sigo.connectors.v1.rs"));
+    }
+}
+
 pub mod descriptor;
 
 pub mod environment {
@@ -98,6 +104,30 @@ pub const METHOD_BOTS_UPDATE: &str = "/sigo.bots.v1.BotsService/UpdateBot";
 pub const METHOD_BOTS_DELETE: &str = "/sigo.bots.v1.BotsService/DeleteBot";
 pub const METHOD_BOTS_GET_DOCUMENT: &str = "/sigo.bots.v1.BotsService/GetBotDocument";
 pub const METHOD_BOTS_SAVE_DOCUMENT: &str = "/sigo.bots.v1.BotsService/SaveBotDocument";
+
+/// Fully qualified RPC method paths for `sigo.connectors.v1.ConnectorsService` (served by `sigo-runtime`).
+pub const METHOD_CONNECTORS_LIST: &str = "/sigo.connectors.v1.ConnectorsService/ListConnectors";
+pub const METHOD_CONNECTORS_OAUTH_START: &str =
+    "/sigo.connectors.v1.ConnectorsService/StartConnectorOAuth";
+pub const METHOD_CONNECTORS_OAUTH_COMPLETE: &str =
+    "/sigo.connectors.v1.ConnectorsService/CompleteConnectorOAuth";
+pub const METHOD_CONNECTORS_TOKEN_CONNECT: &str =
+    "/sigo.connectors.v1.ConnectorsService/ConnectConnectorToken";
+pub const METHOD_CONNECTORS_DISCONNECT: &str =
+    "/sigo.connectors.v1.ConnectorsService/DisconnectConnector";
+pub const METHOD_CONNECTORS_SET_GRANT: &str =
+    "/sigo.connectors.v1.ConnectorsService/SetConnectionGrant";
+pub const METHOD_CONNECTORS_EXECUTE: &str =
+    "/sigo.connectors.v1.ConnectorsService/ExecuteConnectorTool";
+pub const METHOD_CONNECTORS_MCP_INSPECT: &str =
+    "/sigo.connectors.v1.ConnectorsService/InspectMcpServer";
+pub const METHOD_CONNECTORS_MCP_SAVE: &str = "/sigo.connectors.v1.ConnectorsService/SaveMcpServer";
+pub const METHOD_CONNECTORS_MCP_REFRESH: &str =
+    "/sigo.connectors.v1.ConnectorsService/RefreshMcpServer";
+pub const METHOD_CONNECTORS_MCP_APPROVE_DRIFT: &str =
+    "/sigo.connectors.v1.ConnectorsService/ApproveMcpDrift";
+pub const METHOD_CONNECTORS_MCP_REMOVE: &str =
+    "/sigo.connectors.v1.ConnectorsService/RemoveMcpServer";
 
 /// Service method prefixes owned by the on-demand `sigo-runtime` process and transparently
 /// forwarded by `sigo-daemon` over the private daemon <-> runtime mux.
@@ -224,6 +254,11 @@ pub const DOMAIN_CODE_LAYOUT_UNAVAILABLE: &str = "layout_unavailable";
 pub const DOMAIN_CODE_CONTROL_DENIED: &str = "control_denied";
 pub const DOMAIN_CODE_OUTCOME_UNKNOWN: &str = "outcome_unknown";
 pub const DOMAIN_CODE_UNSUPPORTED_INTENT: &str = "unsupported_intent";
+pub const DOMAIN_CODE_CONNECTION_NOT_FOUND: &str = "connection_not_found";
+pub const DOMAIN_CODE_AUTH_FAILED: &str = "auth_failed";
+pub const DOMAIN_CODE_MANIFEST_CHANGED_DURING_REVIEW: &str = "manifest_changed_during_review";
+pub const DOMAIN_CODE_INVALID_OAUTH_STATE: &str = "invalid_oauth_state";
+pub const DOMAIN_CODE_UPSTREAM_ERROR: &str = "upstream_error";
 
 /// Supported Environment protocol versions for this build.
 pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[1];

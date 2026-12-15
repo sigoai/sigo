@@ -19,6 +19,9 @@ use std::time::Duration;
 #[cfg(unix)]
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 
+use aws_lc_rs::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use sigo_channel::mux_frames::StreamOptions;
@@ -26,7 +29,7 @@ use sigo_channel::rpc::{
     FRAME_TRAILER, OpenHeader, RpcCallOptions, RpcClient, StatusCode, Trailer, encode_trailer_frame,
 };
 use sigo_channel::session::{MuxSession, MuxStream, SessionOptions, SessionRole};
-use sigo_protocol::environment::v1::DegradedCapabilityCode;
+use sigo_protocol::environment::v1::{DegradedCapability, DegradedCapabilityCode};
 use sigo_protocol::{
     DOMAIN_CODE_RUNTIME_UNAVAILABLE, METHOD_RUNTIME_INTERNAL_DRAIN,
     METHOD_RUNTIME_INTERNAL_IDLE_CHECK, METHOD_RUNTIME_INTERNAL_WAKE,
@@ -241,6 +244,259 @@ pub fn inspect_runtime_demand(state_dir: &Path, now_ms: i64) -> RuntimeDemand {
     }
 }
 
+const CONNECTORS_VAULT_KEY_FILE: &str = "connectors-vault.key";
+
+/// Read-only inspection of `<state_dir>/bots.sqlite` reporting per-Connector credential
+/// degradation without ever creating `bots.sqlite` or spawning `sigo-runtime` (SIGO-851, ADR-0072).
+///
+/// If a single Connector's encrypted credential blob is tampered/undecryptable or marked
+/// `reauth_required`, ONLY that Connector emits a `DegradedCapability` (`CredentialUnavailable`)
+/// so `Hello` and `sigo doctor` surface its exact recovery action while every other Connector,
+/// Bot, and daemon module stays healthy.
+pub fn inspect_connector_degradations(state_dir: &Path) -> Vec<DegradedCapability> {
+    let db_path = state_dir.join(BOTS_SQLITE_FILE);
+    if !db_path.exists() {
+        return Vec::new();
+    }
+    let Ok(conn) = open_query_only_existing(&db_path, -1024, Duration::from_millis(500)) else {
+        return Vec::new();
+    };
+    let has_table = conn
+        .query_row(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'conn_connections'",
+            [],
+            |_| Ok(true),
+        )
+        .unwrap_or(false);
+    if !has_table {
+        return Vec::new();
+    }
+
+    let Ok(mut stmt) = conn.prepare(
+        "SELECT id, environment_id, connector_id, display_name, status, last_error,
+                key_version, wrapped_dek, dek_iv, dek_tag,
+                secret_ciphertext, secret_iv, secret_tag
+         FROM conn_connections
+         ORDER BY id ASC",
+    ) else {
+        return Vec::new();
+    };
+
+    type ConnHealthRow = (
+        String,
+        String,
+        String,
+        String,
+        String,
+        Option<String>,
+        Option<i64>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    );
+
+    let rows: Vec<ConnHealthRow> = match stmt.query_map([], |r| {
+        Ok((
+            r.get(0)?,
+            r.get(1)?,
+            r.get(2)?,
+            r.get(3)?,
+            r.get(4)?,
+            r.get(5)?,
+            r.get(6)?,
+            r.get(7)?,
+            r.get(8)?,
+            r.get(9)?,
+            r.get(10)?,
+            r.get(11)?,
+            r.get(12)?,
+        ))
+    }) {
+        Ok(iter) => iter.filter_map(Result::ok).collect(),
+        Err(_) => return Vec::new(),
+    };
+
+    let mut cached_master_key: Option<Option<[u8; 32]>> = None;
+    let mut degraded = Vec::new();
+
+    for (
+        id,
+        environment_id,
+        connector_id,
+        display_name,
+        status,
+        last_error,
+        key_version,
+        wrapped_dek,
+        dek_iv,
+        dek_tag,
+        secret_ciphertext,
+        secret_iv,
+        secret_tag,
+    ) in rows
+    {
+        if status == "disconnected" {
+            continue;
+        }
+        let recovery_action = format!("Reconnect {display_name} in Connected services (sigo open)");
+        if status == "reauth_required" {
+            let detail = last_error
+                .as_deref()
+                .filter(|s| !s.is_empty())
+                .unwrap_or("Stored credential requires re-authorization.");
+            degraded.push(DegradedCapability {
+                module: format!("connector:{id}"),
+                code: DegradedCapabilityCode::CredentialUnavailable as i32,
+                message: format!(
+                    "Connector '{display_name}' ({connector_id}) needs re-authorization: {detail}"
+                ),
+                recovery_action,
+            });
+            continue;
+        }
+
+        let any_secret = key_version.is_some()
+            || wrapped_dek.is_some()
+            || dek_iv.is_some()
+            || dek_tag.is_some()
+            || secret_ciphertext.is_some()
+            || secret_iv.is_some()
+            || secret_tag.is_some();
+        if !any_secret {
+            continue;
+        }
+
+        let master_key = cached_master_key
+            .get_or_insert_with(|| read_connector_vault_key(state_dir))
+            .as_ref();
+        let readable = master_key.is_some_and(|key| {
+            let aad = format!("sigo:conn:v1:{environment_id}:{id}:{connector_id}");
+            verify_connector_secret_blob(
+                key,
+                &aad,
+                key_version,
+                wrapped_dek.as_deref(),
+                dek_iv.as_deref(),
+                dek_tag.as_deref(),
+                secret_ciphertext.as_deref(),
+                secret_iv.as_deref(),
+                secret_tag.as_deref(),
+            )
+        });
+        if !readable {
+            degraded.push(DegradedCapability {
+                module: format!("connector:{id}"),
+                code: DegradedCapabilityCode::CredentialUnavailable as i32,
+                message: format!(
+                    "Connector '{display_name}' ({connector_id}) credential could not be decrypted and needs re-authorization."
+                ),
+                recovery_action,
+            });
+        }
+    }
+
+    degraded
+}
+
+fn read_connector_vault_key(state_dir: &Path) -> Option<[u8; 32]> {
+    let raw = std::fs::read_to_string(state_dir.join(CONNECTORS_VAULT_KEY_FILE)).ok()?;
+    let trimmed = raw.trim();
+    let decoded = URL_SAFE_NO_PAD.decode(trimmed).ok()?;
+    if decoded.len() != 32 || URL_SAFE_NO_PAD.encode(&decoded) != trimmed {
+        return None;
+    }
+    decoded.try_into().ok()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn verify_connector_secret_blob(
+    master_key: &[u8; 32],
+    aad: &str,
+    key_version: Option<i64>,
+    wrapped_dek: Option<&str>,
+    dek_iv: Option<&str>,
+    dek_tag: Option<&str>,
+    secret_ciphertext: Option<&str>,
+    secret_iv: Option<&str>,
+    secret_tag: Option<&str>,
+) -> bool {
+    if key_version != Some(1) {
+        return false;
+    }
+    let (
+        Some(wrapped_dek),
+        Some(dek_iv),
+        Some(dek_tag),
+        Some(secret_ciphertext),
+        Some(secret_iv),
+        Some(secret_tag),
+    ) = (
+        wrapped_dek,
+        dek_iv,
+        dek_tag,
+        secret_ciphertext,
+        secret_iv,
+        secret_tag,
+    )
+    else {
+        return false;
+    };
+
+    let Ok(dek_bytes) =
+        open_aes_256_gcm_b64(master_key, dek_iv, aad.as_bytes(), wrapped_dek, dek_tag)
+    else {
+        return false;
+    };
+    let Ok(mut dek): Result<[u8; 32], _> = dek_bytes.try_into() else {
+        return false;
+    };
+    let plaintext = open_aes_256_gcm_b64(
+        &dek,
+        secret_iv,
+        aad.as_bytes(),
+        secret_ciphertext,
+        secret_tag,
+    );
+    dek.fill(0);
+    let Ok(bytes) = plaintext else {
+        return false;
+    };
+    let Ok(text) = std::str::from_utf8(&bytes) else {
+        return false;
+    };
+    serde_json::from_str::<serde_json::Value>(text)
+        .ok()
+        .is_some_and(|v| v.is_object())
+}
+
+fn open_aes_256_gcm_b64(
+    key_bytes: &[u8; 32],
+    iv_b64: &str,
+    aad: &[u8],
+    ciphertext_b64: &str,
+    tag_b64: &str,
+) -> Result<Vec<u8>, ()> {
+    let iv_vec = URL_SAFE_NO_PAD.decode(iv_b64).map_err(|_| ())?;
+    let iv: [u8; 12] = iv_vec.try_into().map_err(|_| ())?;
+    let tag_vec = URL_SAFE_NO_PAD.decode(tag_b64).map_err(|_| ())?;
+    let tag: [u8; 16] = tag_vec.try_into().map_err(|_| ())?;
+    let ct = URL_SAFE_NO_PAD.decode(ciphertext_b64).map_err(|_| ())?;
+
+    let unbound = UnboundKey::new(&AES_256_GCM, key_bytes).map_err(|_| ())?;
+    let key = LessSafeKey::new(unbound);
+    let nonce = Nonce::assume_unique_for_key(iv);
+    let mut buf = Vec::with_capacity(ct.len() + 16);
+    buf.extend_from_slice(&ct);
+    buf.extend_from_slice(&tag);
+    let pt = key
+        .open_in_place(nonce, Aad::from(aad), &mut buf)
+        .map_err(|_| ())?;
+    Ok(pt.to_vec())
+}
+
 /// Structured error returned when the Runtime process cannot be started or reached.
 #[derive(Debug, Clone)]
 pub struct RuntimeUnavailable {
@@ -361,6 +617,8 @@ impl Drop for InFlightGuard {
 
 impl RuntimeSupervisor {
     pub fn new(config: RuntimeSupervisorConfig, supervision: SupervisionRegistry) -> Self {
+        let probe_state_dir = config.state_dir.clone();
+        supervision.register_probe(move || inspect_connector_degradations(&probe_state_dir));
         Self {
             inner: Arc::new(SupervisorInner {
                 config,
