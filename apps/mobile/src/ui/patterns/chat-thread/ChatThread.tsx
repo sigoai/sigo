@@ -2,7 +2,7 @@
 // latest entry while the reader is at the bottom, older pages on scroll to the top, and the request card pinned above
 // the composer. The composer is the system text input (CJK IME works natively), with no key bar.
 // Presentation only: conversation data and sending come in through props; the view switch lives in the screen header.
-import type { ConversationCommand, ConversationConfigOption } from "@sigo/conversations/contract";
+import type { ConversationCommand } from "@sigo/conversations/contract";
 import type { ChatFileMatch, SearchChatFiles } from "@sigo/files/client";
 import * as Haptics from "expo-haptics";
 import {
@@ -79,9 +79,6 @@ export interface ChatThreadProps {
   readonly searchFiles?: SearchChatFiles | undefined;
   /** The agent's commands for the `/` picker, fetched each time it opens; without it, `/` is plain text. */
   readonly listCommands?: (() => Promise<readonly ConversationCommand[]>) | undefined;
-  /** The agent's settings, one menu each above the composer (decision 0109); with `onSetting` to switch them. */
-  readonly settings?: readonly ConversationConfigOption[] | undefined;
-  readonly onSetting?: ((id: string, value: string) => void) | undefined;
   /** An earlier page is loading: shows the "Loading earlier messages" pill. */
   readonly loadingOlder?: boolean | undefined;
   /** Earlier messages exist: called when the reader scrolls near the top. */
@@ -138,8 +135,6 @@ export function ChatThread({
   onStop,
   searchFiles,
   listCommands,
-  settings,
-  onSetting,
   loadingOlder = false,
   onLoadOlder,
   agentName = "claude",
@@ -348,8 +343,6 @@ export function ChatThread({
               onPick: pick,
               commandMatches,
               onPickCommand: pickCommand,
-              settings,
-              onSetting,
               uploading,
               jumpShown,
               onJumpToLatest: jumpToLatest,

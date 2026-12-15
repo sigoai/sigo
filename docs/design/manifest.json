@@ -3272,8 +3272,8 @@
           "ticket": "SIGO-511"
         },
         {
-          "what": "A / at the start of the draft opens the agent's commands above the composer, in the @ picker's shell (tap puts the command in the draft; one that opens a dialog runs and switches to the terminal), and a Chat bridge's agent settings show as a row of pull-down menus above the composer. The board has neither",
-          "reason": "The phone gets the same commands and settings as web; the pickers and system menus are the existing patterns (decision 0109)",
+          "what": "A / at the start of the draft opens the agent's commands above the composer, in the @ picker's shell (tap puts the command in the draft; one that opens a dialog runs and switches to the terminal). The board does not draw the command picker",
+          "reason": "The phone reuses the file picker layout for slash commands (decision 0109)",
           "ticket": "SIGO-512"
         }
       ]

@@ -3,7 +3,6 @@ import {
   CHAT_IMAGE_FAILURE_COPY,
   CHAT_IMAGES_REFUSED,
   CHAT_SEND_FAILURE_COPY,
-  CHAT_CONFIG_FAILURE_COPY,
   CHAT_STOP_FAILURE_COPY,
   chatAgentName,
   chatAnswerKeys,
@@ -12,7 +11,6 @@ import {
   chatPromptKeys,
   chatViewStatus,
   toChatEntries,
-  useAgentSettings,
   useConversation,
   useOfflineConversation,
   type ChatPrompt,
@@ -230,22 +228,6 @@ export function TerminalChat({
     return false;
   }
 
-  /** Switches an agent setting (decisions 0109, 0114); true once the agent took it, else says why. */
-  async function changeSetting(configId: string, value: string): Promise<boolean> {
-    if (!client) return false;
-    setNotice("");
-    const outcome = await client.setConfig(reference, configId, value);
-    if (outcome !== "set") setNotice(CHAT_CONFIG_FAILURE_COPY[outcome]);
-    return outcome === "set";
-  }
-  // A choice shows at once; one made while the agent works waits until it is free (decision 0120).
-  const config = "config" in state ? state.config : undefined;
-  const { settings, onSetting } = useAgentSettings(config, {
-    working: entry?.state === "working",
-    free: config !== undefined && entry?.state !== "working" && entry?.state !== "blocked",
-    setConfig: changeSetting,
-  });
-
   /** Stops the agent's turn; when core saw no stop, says why and offers the terminal (SIGO-511). */
   async function stop(): Promise<void> {
     setNotice("");
@@ -408,8 +390,6 @@ export function TerminalChat({
         onAnswer={onAnswer}
         onTerminal={onTerminal}
         onInbox={onInbox}
-        settings={settings}
-        onSetting={onSetting}
         listCommands={
           client && state.status === "open" ? () => client.commands(reference) : undefined
         }

@@ -1,5 +1,5 @@
-// Chat thread footer: request card, file and command pickers, settings, upload status, and the composer.
-import type { ConversationCommand, ConversationConfigOption } from "@sigo/conversations/contract";
+// Chat thread footer: request card, file and command pickers, upload status, and the composer.
+import type { ConversationCommand } from "@sigo/conversations/contract";
 import type { ChatFileMatch } from "@sigo/files/client";
 import type { Dispatch, SetStateAction } from "react";
 import { Text, View } from "react-native";
@@ -8,7 +8,6 @@ import { surfaceFade } from "../../foundation/surfaceFade.ts";
 import { RequestCard } from "../request-card/RequestCard.tsx";
 import { ChatCommandPicker } from "./ChatCommandPicker.tsx";
 import { ChatFilePicker } from "./ChatFilePicker.tsx";
-import { ChatSettings } from "./ChatSettings.tsx";
 import type { ChatThreadProps } from "./ChatThread.tsx";
 import { ChatThreadComposer, ChatThreadComposerAttach } from "./ChatThreadComposer.tsx";
 import { JumpToLatest, type ChatStatus } from "./ChatThreadNotices.tsx";
@@ -43,8 +42,6 @@ export interface ChatThreadOverlays {
   readonly onPick: (match: ChatFileMatch) => void;
   readonly commandMatches: readonly ConversationCommand[];
   readonly onPickCommand: (command: ConversationCommand) => void;
-  readonly settings: readonly ConversationConfigOption[] | undefined;
-  readonly onSetting: ChatThreadProps["onSetting"];
   readonly uploading: number;
   readonly jumpShown: boolean;
   readonly onJumpToLatest: () => void;
@@ -79,9 +76,6 @@ export function ChatThreadFooter({
         )}
         {overlays.commandMatches.length > 0 && (
           <ChatCommandPicker commands={overlays.commandMatches} onPick={overlays.onPickCommand} />
-        )}
-        {overlays.settings && overlays.settings.length > 0 && overlays.onSetting && (
-          <ChatSettings settings={overlays.settings} onSetting={overlays.onSetting} />
         )}
         {overlays.uploading > 0 && (
           <Text className="mx-[26px] text-[13px] leading-[18px] text-fg-subtle">

@@ -57,7 +57,7 @@ Separately, the pane menu's Font size changes only the terminal. In Chat view th
 - **Placement**: in the toolbar after `+`, drawn like 0109's selectors: the current choice and a chevron (caption text, `fg-muted`, hover `fill-hover`, at most 160px, truncated).
 - **Menus**: a radio menu titled with the setting's name, each choice's description under its name, and the setting's note last.
 - **Only while idle**: while the agent works, the selectors are disabled with the tooltip "Available when <agent> is idle". Stop keeps the Send slot (0108).
-- **Phone**: as in 0109, a row of pull-down menus above the composer.
+- **Phone composer**: follows the IOSChat board and omits agent settings selectors, per [0109](./0109-chat-agent-settings-and-commands.md).
 
 ### Chat text and the composer
 

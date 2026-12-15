@@ -32,7 +32,6 @@ const fake = vi.hoisted(() => ({
   reply: vi.fn(async () => ({ status: "sent" })),
   stop: vi.fn(async (): Promise<string> => "not_stopped"),
   answer: vi.fn(async (): Promise<string> => "sent"),
-  setConfig: vi.fn(async (): Promise<string> => "failed"),
   commands: vi.fn(async () => [{ name: "compact", description: "Compact the conversation" }]),
   upload: vi.fn(async (): Promise<{ path: string } | string> => ({ path: "'/tmp/sigo-chat.png'" })),
 }));
@@ -51,7 +50,6 @@ vi.mock("./conversations-channel.ts", () => {
     uploadImage: fake.upload,
     stop: fake.stop,
     answer: fake.answer,
-    setConfig: fake.setConfig,
     commands: fake.commands,
     loadOlder: vi.fn(),
     retry: vi.fn(),
@@ -401,53 +399,26 @@ test("a question the agent did not stop for is answered through the conversation
   fake.inbox = undefined;
 });
 
-test("offers settings before the first message and follows the opened conversation", async () => {
-  const config = [
-    { id: "effort", name: "Effort", value: "Effort", choices: [{ value: "high", name: "High" }] },
-  ];
-  fake.state = { status: "notStarted", config };
-  fake.setConfig.mockResolvedValueOnce("set");
-  const renderer = await screen();
-  expect(thread(renderer).props.settings).toEqual(config);
-  await act(async () => thread(renderer).props.onSetting("effort", "high"));
-  expect(fake.setConfig).toHaveBeenCalledWith(reference, "effort", "high");
-  expect(thread(renderer).props.settings).toMatchObject([{ id: "effort", value: "high" }]);
-  await act(async () => setState({ status: "open", conversationId: "c1", entries: [] }));
-  expect(thread(renderer).props.settings).toBeUndefined();
-  await act(async () => renderer.unmount());
-});
-
-test("shows a bridge agent's settings and commands, and says why a setting did not change (SIGO-512)", async () => {
+test("offers slash commands without agent settings on mobile", async () => {
   const config = [
     {
-      id: "mode",
-      name: "Mode",
+      id: "model",
+      name: "Model",
       value: "default",
-      choices: [
-        { value: "default", name: "Default" },
-        { value: "plan", name: "Plan" },
-      ],
+      choices: [{ value: "default", name: "Default" }],
     },
   ];
-  fake.state = { status: "open", conversationId: "c1", entries: [], config };
-  const renderer = await render(
-    <TerminalChat
-      environment={{} as EnvironmentConnection}
-      reference={reference}
-      draftTarget={defaultDraftTarget}
-      active
-      onTerminal={vi.fn()}
-      onInbox={vi.fn()}
-    />,
-  );
-  await vi.waitFor(() => expect(thread(renderer).props.settings).toEqual(config));
+  fake.state = { status: "notStarted", config };
+  const renderer = await screen();
+  expect(thread(renderer).props.settings).toBeUndefined();
+  expect(thread(renderer).props.onSetting).toBeUndefined();
+
+  await act(async () => setState({ status: "open", conversationId: "c1", entries: [], config }));
+  expect(thread(renderer).props.settings).toBeUndefined();
+  expect(thread(renderer).props.onSetting).toBeUndefined();
   await expect(thread(renderer).props.listCommands()).resolves.toEqual([
     { name: "compact", description: "Compact the conversation" },
   ]);
-  await act(async () => thread(renderer).props.onSetting("mode", "plan"));
-  expect(fake.setConfig).toHaveBeenCalledWith(reference, "mode", "plan");
-  const callout = renderer.container.queryAll((node) => node.type === "Callout")[0];
-  expect(callout?.props.children).toBe("The agent didn't take that setting.");
 });
 
 test("preserves Chat draft per terminal across unmount/remount, keeps Terminal view draft separate, and clears on send or access abort (SIGO-613)", async () => {

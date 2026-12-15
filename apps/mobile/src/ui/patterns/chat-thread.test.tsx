@@ -1,4 +1,4 @@
-import { act, type ReactElement, type ReactNode } from "react";
+import { act, type ReactElement } from "react";
 import { createRoot, type Root, type TestInstance } from "test-renderer";
 import { describe, expect, it, vi } from "vitest";
 
@@ -25,14 +25,6 @@ vi.mock("react-native-reanimated", async () =>
   (await import("../../test/reanimated.ts")).createReanimatedMock(),
 );
 vi.mock("@expo/vector-icons", () => ({ Ionicons: "Ionicons" }));
-// The system pull-down menu: its choices and selection are what is under test, not the native sheet.
-vi.mock("./menu/Menu.tsx", async () => {
-  const { createElement } = await import("react");
-  return {
-    Menu: ({ children, ...props }: { children: ReactNode } & Record<string, unknown>) =>
-      createElement("Menu", props, children),
-  };
-});
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 20, left: 0 }),
 }));
@@ -560,46 +552,6 @@ describe("ChatThread (IOSChat)", () => {
     // A slash later in a message is plain text.
     typeAtEnd("see a/b");
     expect(all(renderer, (props) => props.testID === "chat-command-picker")).toHaveLength(0);
-  });
-
-  it("shows one menu per agent setting above the composer, and switches it (decision 0109)", () => {
-    const onSetting = vi.fn(async () => undefined);
-    const settings = [
-      {
-        id: "model",
-        name: "Model",
-        value: "gemini-4-neon",
-        choices: [
-          { value: "gemini-4-neon", name: "Gemini 4 Neon" },
-          { value: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen", description: "Faster" },
-        ],
-      },
-      {
-        id: "mode",
-        name: "Mode",
-        value: "default",
-        choices: [
-          { value: "default", name: "Default" },
-          { value: "plan", name: "Plan" },
-        ],
-      },
-    ];
-    const { renderer } = renderThread({ settings, onSetting });
-    const menus = renderer.container.queryAll((node) => node.type === "Menu");
-    expect(menus.map((menu) => menu.props.accessibilityLabel)).toEqual([
-      "Model: Gemini 4 Neon",
-      "Mode: Default",
-    ]);
-    expect(textOf(menus[0] as never)).toBe("Gemini 4 Neon");
-    expect(menus[0]?.props.options).toEqual([
-      { value: "gemini-4-neon", label: "Gemini 4 Neon" },
-      { value: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen" },
-    ]);
-    act(() => menus[1]?.props.onSelect("plan"));
-    expect(onSetting).toHaveBeenCalledExactlyOnceWith("mode", "plan");
-
-    const bare = renderThread({ settings: [], onSetting }).renderer;
-    expect(bare.container.queryAll((node) => node.type === "Menu")).toHaveLength(0);
   });
 
   it("keeps Send waiting while a pasted image uploads, then puts its path before the draft", async () => {
