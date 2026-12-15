@@ -14,6 +14,39 @@ pub const SERVICE_METADATA_VERSION: u32 = 2;
 pub const ACCOUNT_AUTH_PATH: &str = "/api/auth";
 pub const CLI_SIGN_IN_PATH: &str = "/v1/cli/sign-in";
 pub const CLI_CALLBACK_PATH: &str = "/auth/callback";
+pub const DEVICE_CLIENT_ID: &str = "sigo-cli";
+pub const DEVICE_GRANT_TYPE: &str = "urn:ietf:params:oauth:grant-type:device_code";
+
+/// RFC 8628 §3.2 device authorization code returned by `POST /api/auth/device/code`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct DeviceCode {
+    pub device_code: String,
+    pub user_code: String,
+    pub verification_uri: String,
+    pub verification_uri_complete: String,
+    pub expires_in: u64,
+    pub interval: u64,
+}
+
+/// Outcome of a single `POST /api/auth/device/token` poll (RFC 8628 §3.5).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DeviceTokenPoll {
+    Token(String),
+    AuthorizationPending,
+    SlowDown,
+    RateLimited { retry_after_ms: Option<u64> },
+    AccessDenied,
+    ExpiredToken,
+}
+
+/// Formats an 8-character device user code as `XXXX-XXXX` for display.
+pub fn format_user_code(code: &str) -> String {
+    if code.len() == 8 && code.is_ascii() {
+        format!("{}-{}", &code[..4], &code[4..])
+    } else {
+        code.to_owned()
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -120,6 +153,40 @@ struct BrowserTokenRequest<'a> {
 #[derive(Deserialize)]
 struct AccountTokenResponse {
     token: String,
+}
+
+#[derive(Serialize)]
+struct DeviceCodeRequest<'a> {
+    client_id: &'a str,
+}
+
+#[derive(Serialize)]
+struct DeviceTokenRequest<'a> {
+    grant_type: &'a str,
+    device_code: &'a str,
+    client_id: &'a str,
+}
+
+#[derive(Deserialize)]
+struct DeviceTokenSuccessBody {
+    access_token: String,
+    token_type: String,
+}
+
+#[derive(Deserialize)]
+struct DeviceTokenErrorBody {
+    error: String,
+}
+
+fn parse_retry_after_ms(headers: &reqwest::header::HeaderMap) -> Option<u64> {
+    let raw = headers
+        .get("retry-after")
+        .or_else(|| headers.get("x-retry-after"))
+        .and_then(|v| v.to_str().ok())?
+        .trim();
+    raw.parse::<u64>()
+        .ok()
+        .map(|secs| secs.saturating_mul(1000))
 }
 
 impl ServiceClient {
@@ -294,11 +361,102 @@ impl ServiceClient {
         }
         Ok(body.token)
     }
+
+    /// Requests a short RFC 8628 device code (`POST /api/auth/device/code`).
+    pub async fn request_device_code(&self) -> ServiceResult<DeviceCode> {
+        let url = self.endpoint(&format!("{ACCOUNT_AUTH_PATH}/device/code"))?;
+        let response = self
+            .http()
+            .post(url)
+            .json(&DeviceCodeRequest {
+                client_id: DEVICE_CLIENT_ID,
+            })
+            .send()
+            .await?;
+        let status = response.status();
+        if status.as_u16() == 429 {
+            return Err(ServiceError::RateLimited);
+        }
+        if !status.is_success() {
+            return Err(ServiceError::Status {
+                status: status.as_u16(),
+                code: None,
+                message: Some("device code unavailable".to_owned()),
+            });
+        }
+        let code: DeviceCode = response
+            .json()
+            .await
+            .map_err(|err| ServiceError::InvalidResponse(err.to_string()))?;
+        if code.device_code.is_empty()
+            || code.user_code.is_empty()
+            || code.expires_in == 0
+            || code.interval == 0
+            || Url::parse(&code.verification_uri).is_err()
+            || Url::parse(&code.verification_uri_complete).is_err()
+        {
+            return Err(ServiceError::InvalidResponse(
+                "invalid device code payload".to_owned(),
+            ));
+        }
+        Ok(code)
+    }
+
+    /// Polls `POST /api/auth/device/token` once per RFC 8628 §3.5.
+    pub async fn poll_device_token(&self, device_code: &str) -> ServiceResult<DeviceTokenPoll> {
+        let url = self.endpoint(&format!("{ACCOUNT_AUTH_PATH}/device/token"))?;
+        let response = self
+            .http()
+            .post(url)
+            .json(&DeviceTokenRequest {
+                grant_type: DEVICE_GRANT_TYPE,
+                device_code,
+                client_id: DEVICE_CLIENT_ID,
+            })
+            .send()
+            .await?;
+        let status = response.status().as_u16();
+        if status == 429 {
+            return Ok(DeviceTokenPoll::RateLimited {
+                retry_after_ms: parse_retry_after_ms(response.headers()),
+            });
+        }
+        if (200..300).contains(&status) {
+            let body: DeviceTokenSuccessBody = response
+                .json()
+                .await
+                .map_err(|err| ServiceError::InvalidResponse(err.to_string()))?;
+            if body.access_token.is_empty() || body.token_type != "Bearer" {
+                return Err(ServiceError::InvalidResponse(
+                    "unexpected device token response".to_owned(),
+                ));
+            }
+            return Ok(DeviceTokenPoll::Token(body.access_token));
+        }
+        let err_body = response.json::<DeviceTokenErrorBody>().await.ok();
+        match err_body.as_ref().map(|b| b.error.as_str()) {
+            Some("authorization_pending") => Ok(DeviceTokenPoll::AuthorizationPending),
+            Some("slow_down") => Ok(DeviceTokenPoll::SlowDown),
+            Some("access_denied") => Ok(DeviceTokenPoll::AccessDenied),
+            Some("expired_token") => Ok(DeviceTokenPoll::ExpiredToken),
+            other => Err(ServiceError::Status {
+                status,
+                code: other.map(ToOwned::to_owned),
+                message: Some("device login failed".to_owned()),
+            }),
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn formats_eight_char_user_code_with_dash() {
+        assert_eq!(format_user_code("ABCD1234"), "ABCD-1234");
+        assert_eq!(format_user_code("SHORT"), "SHORT");
+    }
 
     #[test]
     fn decodes_valid_pkce_code_and_rejects_malformed() {

@@ -8,15 +8,17 @@ use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
 use sigo_channel::rpc::{OpenHeader, RpcCallOptions, RpcClient, encode_open_header};
 use sigo_channel::session::{MuxSession, MuxStream, SessionOptions, SessionRole};
 use sigo_protocol::environment::v1::{
-    DiagnosticsRequest, DiagnosticsResponse, HelloRequest, HelloResponse, StatusRequest,
-    StatusResponse,
+    DiagnosticsRequest, DiagnosticsResponse, HelloRequest, HelloResponse, ListLocalDevicesRequest,
+    ListLocalDevicesResponse, MutateComputerRequest, MutateComputerResponse, RefreshLinkRequest,
+    RefreshLinkResponse, StatusRequest, StatusResponse,
 };
 use sigo_protocol::terminal::v1::{
     ExecProgramRequest, ExecProgramResponse, ListCatalogRequest, ListCatalogResponse,
     PrepareRestartRequest, PrepareRestartResponse, SendInputRequest, SendInputResponse,
 };
 use sigo_protocol::{
-    DOMAIN_CODE_UPDATE_CLIENT, DOMAIN_CODE_UPDATE_DAEMON, METHOD_ENVIRONMENT_DIAGNOSTICS,
+    DOMAIN_CODE_UPDATE_CLIENT, DOMAIN_CODE_UPDATE_DAEMON, METHOD_COMPUTER_LIST_LOCAL_DEVICES,
+    METHOD_COMPUTER_MUTATE, METHOD_COMPUTER_REFRESH_LINK, METHOD_ENVIRONMENT_DIAGNOSTICS,
     METHOD_ENVIRONMENT_HELLO, METHOD_ENVIRONMENT_STATUS, METHOD_TERMINAL_EXEC_PROGRAM,
     METHOD_TERMINAL_LIST_CATALOG, METHOD_TERMINAL_PREPARE_RESTART, METHOD_TERMINAL_RECORDS,
     METHOD_TERMINAL_SEND_INPUT, SUPPORTED_PROTOCOL_VERSIONS,
@@ -190,6 +192,56 @@ impl LocalDaemonClient {
         };
         self.rpc
             .unary(METHOD_TERMINAL_PREPARE_RESTART, &req, opts)
+            .await
+            .map_err(map_rpc_error)
+    }
+
+    /// Calls `ComputerService/MutateComputer` (rename or unlink through the local daemon).
+    pub async fn mutate_computer(
+        &self,
+        req: &MutateComputerRequest,
+        timeout: Duration,
+    ) -> Result<MutateComputerResponse, LocalClientError> {
+        let opts = RpcCallOptions {
+            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            ..Default::default()
+        };
+        self.rpc
+            .unary(METHOD_COMPUTER_MUTATE, req, opts)
+            .await
+            .map_err(map_rpc_error)
+    }
+
+    /// Calls `ComputerService/RefreshLink` to wake the Relay supervisor immediately.
+    pub async fn refresh_link(
+        &self,
+        timeout: Duration,
+    ) -> Result<RefreshLinkResponse, LocalClientError> {
+        let opts = RpcCallOptions {
+            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            ..Default::default()
+        };
+        self.rpc
+            .unary(METHOD_COMPUTER_REFRESH_LINK, &RefreshLinkRequest {}, opts)
+            .await
+            .map_err(map_rpc_error)
+    }
+
+    /// Calls `ComputerService/ListLocalDevices` to inspect local trusted devices.
+    pub async fn list_local_devices(
+        &self,
+        timeout: Duration,
+    ) -> Result<ListLocalDevicesResponse, LocalClientError> {
+        let opts = RpcCallOptions {
+            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            ..Default::default()
+        };
+        self.rpc
+            .unary(
+                METHOD_COMPUTER_LIST_LOCAL_DEVICES,
+                &ListLocalDevicesRequest {},
+                opts,
+            )
             .await
             .map_err(map_rpc_error)
     }

@@ -1,4 +1,4 @@
-//! CLI account commands: `sigo login`, `sigo whoami`, `sigo logout`, and `sigo computer link`.
+//! CLI account commands: `sigo login`, `sigo whoami`, and `sigo logout`.
 
 use std::io::{BufRead, IsTerminal};
 use std::path::Path;
@@ -6,42 +6,34 @@ use std::time::Duration;
 
 use serde::Serialize;
 use sigo_service_client::account::{AccountSession, AccountUser};
-use sigo_service_client::environments::{
-    EnvironmentLinkOutcome, EnvironmentLinkRequest, EnvironmentTakenReason,
-};
-use sigo_service_client::pat::{
-    PersonalAccessTokenError, parse_personal_access_token, personal_access_token_expiry_warning,
-};
-use sigo_service_client::signing::environment_link_message;
+use sigo_service_client::pat::{PersonalAccessTokenError, parse_personal_access_token};
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use uuid::Uuid;
 
 use crate::browser_sign_in::browser_sign_in;
 use crate::codes::{ErrorCode, ExitCode};
+use crate::completion::{clear_completion_scope, publish_completion_scope};
 use crate::credential_store::{
     AccountCredentialStore, CredentialKind, FALLBACK_WARNING, KeychainError,
     StoredAccountCredential, WriteStorageMode,
 };
 use crate::local_state::{
-    acquire_account_link_lock, cli_state_dir, forget_local_replica_best_effort,
-    load_or_create_channel_key_certificate, load_or_create_environment_id,
-    load_or_create_relay_identity, now_unix_ms, read_active_account_link, resolve_computer_name,
-    save_local_account_link,
+    LocalAccountLink, cli_state_dir, forget_local_replica_best_effort, read_active_account_link,
 };
 use crate::output::{CliError, OutputWriter};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
-enum CredentialSource {
+pub(crate) enum CredentialSource {
     Stored,
     Environment,
 }
 
 #[derive(Serialize)]
-struct AccountSummary<'a> {
-    id: &'a str,
-    name: &'a str,
-    email: &'a str,
+pub(crate) struct AccountSummary<'a> {
+    pub(crate) id: &'a str,
+    pub(crate) name: &'a str,
+    pub(crate) email: &'a str,
 }
 
 impl<'a> From<&'a AccountUser> for AccountSummary<'a> {
@@ -76,26 +68,20 @@ struct LogoutRecord {
     record_type: &'static str,
 }
 
-#[derive(Serialize)]
-struct ComputerLinkRecord<'a> {
-    #[serde(rename = "type")]
-    record_type: &'static str,
-    account: AccountSummary<'a>,
+pub(crate) struct ActiveCredential {
+    pub(crate) kind: CredentialKind,
+    pub(crate) bearer: String,
 }
 
-struct ActiveCredential {
-    kind: CredentialKind,
-    bearer: String,
+pub(crate) struct ResolvedAccount {
+    pub(crate) service: ServiceOrigin,
+    pub(crate) credential: ActiveCredential,
+    pub(crate) account: AccountUser,
+    pub(crate) source: CredentialSource,
+    pub(crate) receipt_id: Option<String>,
 }
 
-struct ResolvedAccount {
-    service: ServiceOrigin,
-    credential: ActiveCredential,
-    account: AccountUser,
-    source: CredentialSource,
-}
-
-fn build_runtime() -> Result<tokio::runtime::Runtime, CliError> {
+pub(crate) fn build_runtime() -> Result<tokio::runtime::Runtime, CliError> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -108,7 +94,7 @@ fn build_runtime() -> Result<tokio::runtime::Runtime, CliError> {
         })
 }
 
-fn read_service_origin() -> Result<ServiceOrigin, CliError> {
+pub(crate) fn read_service_origin() -> Result<ServiceOrigin, CliError> {
     ServiceOrigin::from_env().map_err(|_| {
         CliError::new(
             ErrorCode::Usage,
@@ -137,7 +123,7 @@ fn validate_pat(raw: &str, next: &str) -> Result<ActiveCredential, CliError> {
     }
 }
 
-fn read_token_input(
+pub(crate) fn read_token_input(
     token: Option<&str>,
     token_stdin: bool,
     command: &str,
@@ -185,13 +171,13 @@ fn map_store_error(err: KeychainError) -> CliError {
     CliError::new(ErrorCode::Failed, message, "sigo whoami")
 }
 
-fn check_local_account(
+pub(crate) fn check_local_account(
     state_dir: &Path,
     service: &ServiceOrigin,
     account_id: &str,
-) -> Result<bool, CliError> {
+) -> Result<Option<LocalAccountLink>, CliError> {
     let Some(link) = read_active_account_link(state_dir) else {
-        return Ok(false);
+        return Ok(None);
     };
     if link.service != service.as_str() || link.account_id != account_id {
         return Err(CliError::new(
@@ -200,7 +186,7 @@ fn check_local_account(
             "sigo unlink",
         ));
     }
-    Ok(true)
+    Ok(Some(link))
 }
 
 async fn fetch_account_identity(
@@ -231,18 +217,22 @@ async fn fetch_account_identity(
     }
 }
 
-async fn release_session_best_effort(service: &ServiceOrigin, bearer: &str) {
+pub(crate) async fn release_session_best_effort(service: &ServiceOrigin, bearer: &str) {
     if let Ok(client) = ServiceClient::with_timeout(service.clone(), Duration::from_secs(2)) {
         let _ = client.sign_out(bearer).await;
     }
 }
 
-async fn resolve_account(state_dir: &Path, check_local: bool) -> Result<ResolvedAccount, CliError> {
+pub(crate) async fn resolve_account(
+    state_dir: &Path,
+    check_local: bool,
+) -> Result<ResolvedAccount, CliError> {
     let service = read_service_origin()?;
-    let (credential, source) = if let Ok(env_token) = std::env::var("SIGO_TOKEN") {
+    let (credential, source, receipt_id) = if let Ok(env_token) = std::env::var("SIGO_TOKEN") {
         (
             validate_pat(&env_token, "sigo login --help")?,
             CredentialSource::Environment,
+            None,
         )
     } else {
         let store = AccountCredentialStore::open(state_dir, service.as_str());
@@ -254,12 +244,14 @@ async fn resolve_account(state_dir: &Path, check_local: bool) -> Result<Resolved
                 "sigo login",
             ));
         };
+        let receipt = saved.receipt_id().to_owned();
         (
             ActiveCredential {
                 kind: saved.kind,
                 bearer: saved.bearer,
             },
             CredentialSource::Stored,
+            Some(receipt),
         )
     };
 
@@ -279,6 +271,7 @@ async fn resolve_account(state_dir: &Path, check_local: bool) -> Result<Resolved
         credential,
         account: session.user,
         source,
+        receipt_id,
     })
 }
 
@@ -374,13 +367,16 @@ async fn login_async(
                 prev.receipt_id(),
             );
         }
+        let receipt = Uuid::new_v4().to_string();
         let to_store = StoredAccountCredential {
             kind: credential.kind,
             bearer: credential.bearer.clone(),
             account_id: account.id.clone(),
-            receipt_id: Some(Uuid::new_v4().to_string()),
+            receipt_id: Some(receipt.clone()),
         };
-        store.write(&to_store).map_err(map_store_error)
+        let mode = store.write(&to_store).map_err(map_store_error)?;
+        publish_completion_scope(&state_dir, service.as_str(), &account.id, &receipt);
+        Ok(mode)
     })();
 
     let mode = match persist_result {
@@ -477,6 +473,7 @@ async fn logout_async(output: &mut OutputWriter<'_>) -> Result<(), CliError> {
         );
     }
     store.clear().map_err(map_store_error)?;
+    clear_completion_scope(&state_dir, service.as_str());
 
     if let Some(prev) = previous
         && prev.kind == CredentialKind::Session
@@ -495,289 +492,4 @@ async fn logout_async(output: &mut OutputWriter<'_>) -> Result<(), CliError> {
         "Cleared the stored Sigo account credential.",
     );
     Ok(())
-}
-
-pub fn run_computer_link(
-    token: Option<String>,
-    token_stdin: bool,
-    device_code: bool,
-    output: &mut OutputWriter<'_>,
-) -> ExitCode {
-    let rt = match build_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(computer_link_async(
-        token.as_deref(),
-        token_stdin,
-        device_code,
-        output,
-    )) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
-}
-
-async fn computer_link_async(
-    token: Option<&str>,
-    token_stdin: bool,
-    device_code: bool,
-    output: &mut OutputWriter<'_>,
-) -> Result<(), CliError> {
-    let state_dir = cli_state_dir();
-    let explicit_token = read_token_input(token, token_stdin, "sigo computer link")?;
-    if device_code && explicit_token.is_some() {
-        return Err(CliError::new(
-            ErrorCode::Usage,
-            "Choose either --device-code or --token.",
-            "sigo computer link --help",
-        ));
-    }
-    if device_code {
-        return Err(CliError::new(
-            ErrorCode::Failed,
-            "Device-code computer linking is not yet implemented in the Rust CLI.",
-            "sigo login",
-        ));
-    }
-
-    let env_token = std::env::var("SIGO_TOKEN").ok();
-    let (service, bearer, account, token_expires_at) = if explicit_token.is_none()
-        && env_token.is_none()
-    {
-        let resolved = resolve_account(&state_dir, true).await?;
-        (
-            resolved.service,
-            resolved.credential.bearer,
-            resolved.account,
-            None,
-        )
-    } else {
-        let raw = explicit_token.or(env_token).unwrap_or_default();
-        let service = read_service_origin()?;
-        let cred = match parse_personal_access_token(&raw) {
-            Ok(_) => ActiveCredential {
-                kind: CredentialKind::PersonalAccessToken,
-                bearer: raw,
-            },
-            Err(PersonalAccessTokenError::Malformed) => {
-                return Err(CliError::new(
-                    ErrorCode::Failed,
-                    "This is not a Sigo personal access token. A token starts with sigo_pat_ and is 45 characters long; copy the whole token and try again.",
-                    "sigo computer link --token",
-                ));
-            }
-            Err(PersonalAccessTokenError::Checksum) => {
-                return Err(CliError::new(
-                    ErrorCode::Failed,
-                    "This personal access token is mistyped (its checksum does not match). Copy the whole token again and retry.",
-                    "sigo computer link --token",
-                ));
-            }
-        };
-        let client = ServiceClient::new(service.clone()).map_err(|_| {
-            CliError::new(
-                ErrorCode::Failed,
-                "Could not link this computer. Check that the Service is reachable.",
-                "sigo computer link",
-            )
-        })?;
-        let session = match client.get_session(&cred.bearer).await {
-            Ok(Some(session)) => session,
-            Ok(None) | Err(ServiceError::Unauthorized) => {
-                return Err(CliError::new(
-                    ErrorCode::SignInRequired,
-                    "This personal access token is expired, revoked, or was not issued by this service. Create a new token in Settings > Personal access tokens.",
-                    "sigo computer link --token",
-                ));
-            }
-            Err(ServiceError::RateLimited) => {
-                return Err(CliError::new(
-                    ErrorCode::Failed,
-                    "The service is rate limiting sign-in attempts from this address after too many invalid tokens; retry in a minute.",
-                    "sigo computer link",
-                ));
-            }
-            Err(_) => {
-                return Err(CliError::new(
-                    ErrorCode::Failed,
-                    "Could not link this computer. Check that the Service is reachable.",
-                    "sigo computer link",
-                ));
-            }
-        };
-        let expires_at = session
-            .personal_access_token
-            .as_ref()
-            .and_then(|p| p.expires_at);
-        (service, cred.bearer, session.user, expires_at)
-    };
-
-    let environment_id = load_or_create_environment_id(&state_dir).map_err(|_| {
-        CliError::new(
-            ErrorCode::Failed,
-            "Could not initialize local computer identity.",
-            "sigo computer link",
-        )
-    })?;
-    let identity = load_or_create_relay_identity(&state_dir).map_err(|_| {
-        CliError::new(
-            ErrorCode::Failed,
-            "Could not initialize local computer identity.",
-            "sigo computer link",
-        )
-    })?;
-    let proof_msg = environment_link_message(service.as_str(), &account.id, &environment_id);
-    let proof = identity.sign_b64u(proof_msg.as_bytes()).map_err(|_| {
-        CliError::new(
-            ErrorCode::Failed,
-            "Could not sign computer link proof.",
-            "sigo computer link",
-        )
-    })?;
-
-    let _lock = acquire_account_link_lock(&state_dir).map_err(|_| {
-        CliError::new(
-            ErrorCode::Failed,
-            "Another account link operation is still running. Try again.",
-            "sigo computer link",
-        )
-    })?;
-
-    if let Some(current) = read_active_account_link(&state_dir)
-        && (current.service != service.as_str() || current.account_id != account.id)
-    {
-        return Err(CliError::new(
-            ErrorCode::AccountMismatch,
-            format!(
-                "This computer is already linked to another account and was not moved to {}.",
-                account.name
-            ),
-            "sigo unlink",
-        ));
-    }
-
-    let cert = load_or_create_channel_key_certificate(&state_dir, &environment_id, &identity)
-        .map_err(|_| {
-            CliError::new(
-                ErrorCode::Failed,
-                "Could not prepare computer channel key.",
-                "sigo computer link",
-            )
-        })?;
-
-    let client = ServiceClient::new(service.clone()).map_err(|_| {
-        CliError::new(
-            ErrorCode::Failed,
-            "Could not link this computer. Check that the Service is reachable.",
-            "sigo computer link",
-        )
-    })?;
-    let computer_name = resolve_computer_name();
-    let outcome = client
-        .link_environment(
-            &bearer,
-            &EnvironmentLinkRequest {
-                environment_id: environment_id.clone(),
-                public_key: identity.public_key_b64u().to_owned(),
-                name: computer_name,
-                proof,
-                channel_key_certificate: Some(cert),
-            },
-        )
-        .await
-        .map_err(|err| match err {
-            ServiceError::RateLimited => CliError::new(
-                ErrorCode::Failed,
-                "The service is rate limiting sign-in attempts from this address after too many invalid tokens; retry in a minute.",
-                "sigo computer link",
-            ),
-            ServiceError::Unauthorized => CliError::new(
-                ErrorCode::SignInRequired,
-                "This personal access token is expired, revoked, or was not issued by this service. Create a new token in Settings > Personal access tokens.",
-                "sigo computer link --token",
-            ),
-            _ => CliError::new(
-                ErrorCode::Failed,
-                "Could not link this Computer. Check that the Service is reachable.",
-                "sigo computer link",
-            ),
-        })?;
-
-    match outcome {
-        EnvironmentLinkOutcome::Linked { .. } => {
-            let display_name = if account.name.trim().is_empty() {
-                account.email.as_str()
-            } else {
-                account.name.as_str()
-            };
-            save_local_account_link(
-                &state_dir,
-                service.as_str(),
-                &account.id,
-                Some(display_name),
-            )
-            .map_err(|_| {
-                CliError::new(
-                    ErrorCode::Failed,
-                    "Could not save local account link.",
-                    "sigo status",
-                )
-            })?;
-
-            if let Some(days) =
-                personal_access_token_expiry_warning(token_expires_at, now_unix_ms())
-            {
-                let unit = if days == 1 { "day" } else { "days" };
-                output.progress(&format!(
-                    "Warning: this personal access token expires in {days} {unit}. This computer stays linked, but scripts using the token will stop working. Create a new token before then."
-                ));
-            }
-            let text = format!(
-                "This computer is linked to account {} ({}). Run sigo status to check the link.",
-                account.name, account.email
-            );
-            output.result(
-                &ComputerLinkRecord {
-                    record_type: "computer_link",
-                    account: AccountSummary::from(&account),
-                },
-                &text,
-            );
-            Ok(())
-        }
-        EnvironmentLinkOutcome::QuotaReached { quota } => Err(CliError::new(
-            ErrorCode::Failed,
-            format!(
-                "Account {} has reached its computer limit ({quota} / {quota}). This computer was not linked. Phones and browsers do not count toward the limit.",
-                account.name
-            ),
-            "Remove a computer from My computers, then run sigo computer link",
-        )),
-        EnvironmentLinkOutcome::EnvironmentTaken {
-            reason: Some(EnvironmentTakenReason::KeyChanged),
-        } => Err(CliError::new(
-            ErrorCode::Failed,
-            format!(
-                "Account {} still has an old record of this computer with a different key.",
-                account.name
-            ),
-            "Remove it from My computers, then run sigo computer link",
-        )),
-        EnvironmentLinkOutcome::EnvironmentTaken { .. } => Err(CliError::new(
-            ErrorCode::AccountMismatch,
-            format!(
-                "This computer is already linked to another account and was not moved to {}.",
-                account.name
-            ),
-            "sigo unlink",
-        )),
-        EnvironmentLinkOutcome::UnlinkPending | EnvironmentLinkOutcome::LinkPending => {
-            Err(CliError::new(
-                ErrorCode::Failed,
-                "Could not link this Computer. Check that the Service is reachable.",
-                "sigo computer link",
-            ))
-        }
-    }
 }

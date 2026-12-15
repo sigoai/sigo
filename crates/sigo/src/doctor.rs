@@ -530,8 +530,8 @@ fn native_checks(
                         source: CoreSourceKind::Unspecified as i32,
                     });
                     let core = core_check(&core_diag, managed_service);
-                    let relay = relay_check(diag.relay);
                     let merged = merge_degraded(&hello.degraded, &diag.degraded);
+                    let relay = relay_check(diag.relay, &merged);
                     (core, relay, degraded_module_checks(&merged))
                 }
                 None => (
@@ -649,25 +649,50 @@ fn core_check(core: &CoreDiagnostics, managed: bool) -> DoctorCheck {
     }
 }
 
-fn relay_check(relay_state: i32) -> DoctorCheck {
+fn relay_check(relay_state: i32, degraded: &[DegradedCapability]) -> DoctorCheck {
+    let relay_degraded = degraded.iter().find(|cap| cap.module == "relay");
     match RelayHealthState::try_from(relay_state) {
         Ok(RelayHealthState::Connected) => DoctorCheck::pass(
             "relay",
             "connected",
             "The Host daemon has an authenticated Relay connection.",
         ),
-        Ok(RelayHealthState::Unconfigured) => DoctorCheck::fail(
-            "relay",
-            "unconfigured",
-            "The Host daemon has no Service configured for Relay. Link this computer to an account.",
-            "sigo computer link",
-        ),
-        Ok(RelayHealthState::Disconnected) => DoctorCheck::fail(
-            "relay",
-            "disconnected",
-            "The Host daemon is not connected to Relay. Check its logs for Service discovery or network failures.",
-            LOGS_CMD,
-        ),
+        Ok(RelayHealthState::Unconfigured) => {
+            if let Some(cap) = relay_degraded
+                && !cap.message.is_empty()
+            {
+                let next = if cap.recovery_action.is_empty() {
+                    "sigo computer link"
+                } else {
+                    cap.recovery_action.as_str()
+                };
+                return DoctorCheck::fail("relay", "unconfigured", cap.message.clone(), next);
+            }
+            DoctorCheck::fail(
+                "relay",
+                "unconfigured",
+                "The Host daemon has no Service configured for Relay. Link this computer to an account.",
+                "sigo computer link",
+            )
+        }
+        Ok(RelayHealthState::Disconnected) => {
+            if let Some(cap) = relay_degraded
+                && !cap.message.is_empty()
+            {
+                let next = if cap.recovery_action.is_empty() {
+                    LOGS_CMD
+                } else {
+                    cap.recovery_action.as_str()
+                };
+                return DoctorCheck::fail("relay", "disconnected", cap.message.clone(), next);
+            }
+            DoctorCheck::fail(
+                "relay",
+                "disconnected",
+                "The Host daemon is not connected to Relay. Check its logs for Service discovery or network failures.",
+                LOGS_CMD,
+            )
+        }
         _ => DoctorCheck::fail(
             "relay",
             "relay_unverified",

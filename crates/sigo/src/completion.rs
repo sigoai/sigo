@@ -8,9 +8,10 @@ use std::path::{Path, PathBuf};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 
 use rusqlite::{Connection, OpenFlags};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use url::Url;
+use uuid::Uuid;
 
 use crate::completion_scripts::CompletionShell;
 
@@ -59,14 +60,14 @@ struct TargetRequest {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct CompletionScope {
-    service: String,
-    account_id: String,
-    receipt_id: String,
-    local_link_at: Option<i64>,
+pub struct CompletionScope {
+    pub service: String,
+    pub account_id: String,
+    pub receipt_id: String,
+    pub local_link_at: Option<i64>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ScopeFile {
     account_id: String,
@@ -88,20 +89,21 @@ struct LocalAgentEntry {
     _needs_you: bool,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ComputersFile {
     observed_at: u64,
     computers: Vec<CachedComputer>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct CachedComputer {
-    id: String,
-    name: String,
-    generation: Option<String>,
-    local: bool,
+pub struct CachedComputer {
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generation: Option<String>,
+    pub local: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -119,6 +121,10 @@ struct CachedRemoteAgent {
 }
 
 pub fn run(args: &[String], stdout: &mut dyn Write) -> i32 {
+    run_in_state_dir(&cli_state_dir(), args, stdout)
+}
+
+pub(crate) fn run_in_state_dir(state: &Path, args: &[String], stdout: &mut dyn Write) -> i32 {
     let Some((shell_arg, rest)) = args.split_first() else {
         return 0;
     };
@@ -135,8 +141,7 @@ pub fn run(args: &[String], stdout: &mut dyn Write) -> i32 {
         return 0;
     };
 
-    let state = cli_state_dir();
-    let mut items: Vec<Candidate> = collect_candidates(&state, &request, prefix)
+    let mut items: Vec<Candidate> = collect_candidates(state, &request, prefix)
         .into_iter()
         .filter(|candidate| {
             is_valid_candidate(candidate)
@@ -682,6 +687,137 @@ fn same_file_snapshot(a: &Metadata, b: &Metadata) -> bool {
     #[cfg(not(unix))]
     {
         a.len() == b.len() && a.modified().ok() == b.modified().ok()
+    }
+}
+
+/// Atomically publishes the active completion scope for a stored account credential.
+pub fn publish_completion_scope(state: &Path, service: &str, account_id: &str, receipt_id: &str) {
+    if account_id.is_empty() || account_id.len() > 256 || !is_valid_receipt_id(receipt_id) {
+        return;
+    }
+    let file = hashed_cache_file("scope", &[service]);
+    let payload = ScopeFile {
+        account_id: account_id.to_owned(),
+        receipt_id: receipt_id.to_owned(),
+    };
+    let _ = write_cli_cache_json(state, &file, &payload);
+}
+
+/// Removes the stored completion scope and its cached Computers snapshot on logout.
+pub fn clear_completion_scope(state: &Path, service: &str) {
+    let scope_file = hashed_cache_file("scope", &[service]);
+    if let Some(saved) = read_cli_cache_json::<ScopeFile>(state, &scope_file) {
+        let computers_file = hashed_cache_file(
+            "computers",
+            &[service, &saved.account_id, &saved.receipt_id],
+        );
+        remove_cli_cache_file(state, &computers_file);
+    }
+    remove_cli_cache_file(state, &scope_file);
+}
+
+/// Atomically updates the offline Computer completion cache for the active stored account scope.
+pub fn save_completion_computers(
+    state: &Path,
+    scope: &CompletionScope,
+    computers: &[CachedComputer],
+    observed_at_ms: u64,
+) {
+    if !same_completion_scope(state, scope) {
+        return;
+    }
+    let file = hashed_cache_file(
+        "computers",
+        &[&scope.service, &scope.account_id, &scope.receipt_id],
+    );
+    let trimmed: Vec<CachedComputer> = computers
+        .iter()
+        .filter(|c| {
+            is_valid_cached_name(&c.id)
+                && is_valid_cached_name(&c.name)
+                && c.generation.as_deref().is_none_or(is_valid_cached_name)
+        })
+        .take(MAX_CACHED_NAMES)
+        .cloned()
+        .collect();
+    let payload = ComputersFile {
+        observed_at: observed_at_ms.min(MAX_TIMESTAMP),
+        computers: trimmed,
+    };
+    let _ = write_cli_cache_json(state, &file, &payload);
+}
+
+fn ensure_private_cache_dir(state: &Path) -> Option<PathBuf> {
+    if !state.exists() {
+        let mut builder = fs::DirBuilder::new();
+        builder.recursive(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        builder.create(state).ok()?;
+    }
+    let state_meta = fs::symlink_metadata(state).ok()?;
+    if !is_private_dir(&state_meta) {
+        return None;
+    }
+    let cache_dir = state.join("cli-cache");
+    if !cache_dir.exists() {
+        let mut builder = fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        builder.create(&cache_dir).ok()?;
+    }
+    let cache_meta = fs::symlink_metadata(&cache_dir).ok()?;
+    if !is_private_dir(&cache_meta) {
+        return None;
+    }
+    Some(cache_dir)
+}
+
+fn write_cli_cache_json<T: Serialize>(state: &Path, file_name: &str, value: &T) -> Option<()> {
+    let cache_dir = ensure_private_cache_dir(state)?;
+    let bytes = serde_json::to_vec(value).ok()?;
+    if bytes.len() as u64 > MAX_CACHE_BYTES {
+        return None;
+    }
+    let staged = cache_dir.join(format!("{file_name}.{}.tmp", Uuid::new_v4()));
+    let target = cache_dir.join(file_name);
+
+    let mut opts = fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    opts.mode(0o600);
+
+    let res = (|| -> std::io::Result<()> {
+        let mut file = opts.open(&staged)?;
+        #[cfg(unix)]
+        file.set_permissions(fs::Permissions::from_mode(0o600))?;
+        file.write_all(&bytes)?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&staged, &target)?;
+        Ok(())
+    })();
+    if res.is_err() {
+        let _ = fs::remove_file(&staged);
+        return None;
+    }
+    Some(())
+}
+
+fn remove_cli_cache_file(state: &Path, file_name: &str) {
+    let cache_dir = state.join("cli-cache");
+    if let Ok(state_meta) = fs::symlink_metadata(state)
+        && let Ok(cache_meta) = fs::symlink_metadata(&cache_dir)
+        && is_private_dir(&state_meta)
+        && is_private_dir(&cache_meta)
+    {
+        let _ = fs::remove_file(cache_dir.join(file_name));
     }
 }
 
