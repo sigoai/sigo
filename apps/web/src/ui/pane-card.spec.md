@@ -134,3 +134,7 @@ Recorded under `PaneCard` in the manifest:
 - Terminal padding follows the existing canvas margin, and `fitCols` hatched gutters are not implemented (SIGO-140).
 - `drag=dragSource` dim wash (55% `surface-ground`) is drawn natively on the single canvas via `CanvasStage.setDimmedPane` (renderer `dims`, SIGO-529) rather than a DOM overlay inside `PaneCard` (Decision 0082, SIGO-439).
 - Drop-zone overlays (`dropLeft`/`dropRight`/`dropTop`/`dropBottom`/`dropSwap`/`dropOuter`) and ghost label (`ghost`) render in stage-level `PaneDragOverlay` so a single overlay morphs smoothly across sibling panes and outer layout edges, while `PaneCard` owns the hover grip and drag initiation props (Decision 0082, SIGO-439).
+
+### Pane name editing
+
+The `titleEditor` slot renders the inline name well in the existing title position. Workbench canvas chrome reserves the slot's measured width and leaves its title ink to the input. The subtitle gives way within the available header width. The header and terminal body keep their existing geometry. Gallery fixture `pane-card-rename` covers both themes.

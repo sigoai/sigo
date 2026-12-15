@@ -22,9 +22,9 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=renaming / typing / named | desktop | not-started | 0 |
+| state=renaming / typing / named | desktop | implemented | 0 |
 | state=menu / menuRemote / copied | desktop | partial | 0 |
-| state=renaming / typing / named | web | not-started | 0 |
+| state=renaming / typing / named | web | implemented | 0 |
 | state=menu / menuRemote / copied | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskPaneName` into `docs/design/export/DeskPaneName/`, 2×, not committed):

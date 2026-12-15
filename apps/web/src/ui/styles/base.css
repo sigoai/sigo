@@ -3,6 +3,18 @@
  * Selector-level rules and keyframes live here and are imported by apps/web/src/styles.css.
  */
 
+/* The editor overlaps the existing title origin by its inline padding. Reserve room for
+   the agent mark, status and their gaps inside the leading header group at narrow widths. */
+.pane-name-editor {
+  --pane-name-room: calc(100cqi - var(--spacing) * 12 + var(--spacing-pane-name-padding));
+  field-sizing: content;
+  font-family: "Inter Variable", var(--font-sans);
+  min-inline-size: min(var(--spacing-pane-name-min), var(--pane-name-room));
+  max-inline-size: min(var(--spacing-pane-name-max), var(--pane-name-room));
+  background-color: var(--pane-card-surface);
+  background-image: linear-gradient(var(--fill-regular), var(--fill-regular));
+}
+
 /* In progress status dot ripple: concentric 6px wave expanding to ~15.6px with held mid-wave opacity so it stays visible within the 16px status slot.
    ADR-0049 section 7: pane headers play 3 pulses, then settle into the solid dot (base opacity 0, no fill).
    Ripples pause while the window is unfocused or hidden (`data-motion-paused`). The Inbox sidebar uses the braille spinner below instead. */

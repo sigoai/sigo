@@ -21,6 +21,7 @@ import { tabKey } from "./canvas-stage.ts";
 import { useCoreLink } from "./core-link.ts";
 import { isMachineTargetOffline, machineTargetLoss } from "./machine-target-status.ts";
 import { PaneAttentionBar, PaneExitBar } from "./pane-chrome.tsx";
+import { PaneFileDropOverlay } from "./pane-file-drop-overlay.tsx";
 import { usePaneInbox } from "./pane-inbox.ts";
 import { PaneContextMenu, PaneMenuButton, type PaneMenuProps } from "./pane-menu.tsx";
 import { agentLabel } from "./pane-status.ts";
@@ -37,6 +38,7 @@ import { usePaneFontSize } from "./use-pane-font-size.ts";
 import { useComputerClient } from "./workbench-context.ts";
 import { useChatFileOpener } from "./workbench-pane-chat-files.ts";
 import { usePaneFileDrop } from "./workbench-pane-file-drop.ts";
+import { usePaneRename } from "./workbench-pane-rename.tsx";
 import type { WorkbenchPaneProps } from "./workbench-pane-types.ts";
 import type { PanePosition } from "./workbench-position.ts";
 import { useWorkbenchStores } from "./workbench-stores.tsx";
@@ -177,6 +179,21 @@ export const WorkbenchPane = memo(function WorkbenchPane({
         onStart: () => actions.startResize(root, paneId),
       }
     : undefined;
+  const rename = usePaneRename({
+    title,
+    reference,
+    pane,
+    actions,
+    current: !!address && focused && presented && computerActive,
+    available:
+      !!address &&
+      presented &&
+      computerActive &&
+      !closeDisabled &&
+      !coreLink.lost &&
+      !machineOffline,
+    restoreInput: (live || exited) && chat.view === "terminal",
+  });
   const menu: PaneMenuProps = {
     expanded,
     zoomDisabled,
@@ -184,7 +201,10 @@ export const WorkbenchPane = memo(function WorkbenchPane({
     split: { disabled: closeDisabled, onSplit },
     ...(resize && { resize }),
     ...(live && { font }),
-    ...(address && { terminalId: formatTerminalId(address, machine?.name) }),
+    ...(address && {
+      terminalId: formatTerminalId(address, machine?.name),
+      rename: { disabled: !rename.canStart, onStart: rename.start },
+    }),
     ...(node.type === "block" && {
       close: { disabled: closeDisabled, onClose },
       end: { disabled: closeDisabled || !address, onEnd },
@@ -218,6 +238,7 @@ export const WorkbenchPane = memo(function WorkbenchPane({
           status={exited ? "exited" : (reported?.group ?? "idle")}
           pingKey={address ? inboxTerminalKey(reference) : undefined}
           title={title}
+          titleEditor={rename.editor}
           agent={agent}
           meta={offline ? (targetLoss?.name ?? "") : (chrome?.otherInput ?? baseMeta)}
           metaText={offline ? (targetLoss?.name ?? "") : (chrome?.otherInputText ?? baseMeta)}
@@ -337,41 +358,12 @@ export const WorkbenchPane = memo(function WorkbenchPane({
         >
           {content}
           {showingFileDropOverlay && (
-            <div
-              role="region"
-              aria-label="Release to send file"
-              data-slot="pane-file-drop"
-              className="pane-file-drop-overlay"
-            >
-              <svg
-                width={28}
-                height={28}
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={1.6}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-                className="pane-file-drop-icon"
-              >
-                <path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M4 15v4h16v-4" />
-              </svg>
-              <span className="pane-file-drop-title">
-                {fileDrop.fileDropOver === "observing"
-                  ? "Take control to insert"
-                  : fileDrop.fileDropOver === "upload"
-                    ? `Upload to ${computerName} and insert path`
-                    : `Insert path into ${title}`}
-              </span>
-              {fileDrop.fileDropOver !== "observing" && (
-                <span className="pane-file-drop-detail">
-                  {railDrop
-                    ? `${railDrop.relativePath} · will not press Enter automatically`
-                    : "Won't press Enter"}
-                </span>
-              )}
-            </div>
+            <PaneFileDropOverlay
+              mode={fileDrop.fileDropOver}
+              computerName={computerName}
+              title={title}
+              relativePath={railDrop?.relativePath}
+            />
           )}
           {sendTargetHighlighted && !showingFileDropOverlay && (
             <div

@@ -123,6 +123,8 @@ export interface PaneChrome {
   /** True when this pane is the sole visible pane on the tab stage (single-pane tab or zoomed pane, decision 0138). */
   readonly solo?: boolean | undefined;
   readonly title: string;
+  /** Width reserved by the live DOM title editor, measured from the normal title origin. */
+  readonly titleEditorWidth?: number | undefined;
   /** `agent · worktree · branch`, `<Device> just typed`, or the offline computer name. */
   readonly subtitle?: string | undefined;
   /** Leading agent mark: brand colors (`brand`), or monochrome tinted `muted` / `strong`. */
@@ -423,12 +425,13 @@ export function layoutPaneChrome(
   x += metrics.icon + metrics.gap;
   const status = statusWidth(chrome.status, tokens);
   const room = Math.max(0, leadEnd - x - (status ? metrics.gap + status : 0));
-  const titleNatural = measure.width(chrome.title, fonts.title);
+  const titleNatural = chrome.titleEditorWidth ?? measure.width(chrome.title, fonts.title);
   const subtitleNatural = chrome.subtitle ? measure.width(chrome.subtitle, fonts.subtitle) : 0;
   const natural = titleNatural + (chrome.subtitle ? metrics.gap + subtitleNatural : 0);
   const button = Math.min(natural, room);
   const titleWidth = Math.min(titleNatural, button);
-  text(chrome.title, fonts.title, chrome.muted ? colors.titleMuted : colors.title, x, titleWidth);
+  if (chrome.titleEditorWidth === undefined)
+    text(chrome.title, fonts.title, chrome.muted ? colors.titleMuted : colors.title, x, titleWidth);
   const subtitleWidth = button - titleWidth - metrics.gap;
   if (chrome.subtitle && subtitleWidth > 0)
     text(

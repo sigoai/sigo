@@ -2,6 +2,7 @@ import {
   Maximize2,
   Minimize2,
   Move,
+  Pencil,
   SquareSplitHorizontal,
   SquareSplitVertical,
   Type,
@@ -39,11 +40,14 @@ export function PaneMenuItems({
   resize,
   font,
   terminalId,
+  rename,
+  afterClose,
   close,
   end,
   view,
-}: PaneMenuProps) {
+}: PaneMenuProps & { afterClose: (action: () => void) => void }) {
   const { labels } = useShortcutConfiguration();
+  const renameHint = labels("rename-pane")[0];
   const closeHint = labels("close-pane")[0];
   const zoomHint = labels("toggle-pane-zoom")[0];
   const splitRightHint = labels("split-right")[0];
@@ -148,6 +152,18 @@ export function PaneMenuItems({
       {terminalId && (
         <>
           <DropdownMenuSeparator />
+          {rename && (
+            <DropdownMenuItem
+              disabled={rename.disabled}
+              onSelect={() => {
+                afterClose(rename.onStart);
+              }}
+            >
+              <Pencil aria-hidden="true" />
+              {commandTitle("rename-pane")}
+              {renameHint && <DropdownMenuShortcut>{renameHint}</DropdownMenuShortcut>}
+            </DropdownMenuItem>
+          )}
           <CopyTerminalIdMenuItem terminalId={terminalId} />
         </>
       )}

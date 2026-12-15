@@ -187,7 +187,8 @@ export function useWorkbenchScene({
     edit.isError &&
     !edit.variables?.preview &&
     directCreateKind(editedIntent) === undefined &&
-    editedIntent?.kind !== "move-pane";
+    editedIntent?.kind !== "move-pane" &&
+    editedIntent?.kind !== "rename-pane";
   const zoomable = !!tab && paneIds(tab.root).length > 1;
   const expanded =
     zoom &&

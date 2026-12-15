@@ -2932,8 +2932,11 @@
         "state": "renaming|typing|named"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/workbench/workbench-pane.tsx#WorkbenchPane"
+      },
+      "fixture": "e2e:tooling/tests/pane-rename.spec.ts#renames from the pane menu and palette in native Electron @desktop",
+      "status": "implemented"
     },
     {
       "board": "DeskPaneName",
@@ -2953,8 +2956,11 @@
         "state": "renaming|typing|named"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/workbench/workbench-pane.tsx#WorkbenchPane"
+      },
+      "fixture": "e2e:tooling/tests/pane-rename.spec.ts#renames a terminal pane without changing PTY size, input, or the automatic title fallback",
+      "status": "implemented"
     },
     {
       "board": "DeskPaneName",

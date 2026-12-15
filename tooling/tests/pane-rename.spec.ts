@@ -1,0 +1,289 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
+
+import { expect, test, type Page } from "@playwright/test";
+
+import { versionedLayoutSchema } from "../../contexts/layout/src/contract.ts";
+import { installApiProbe } from "./api-probe.ts";
+import { cleanUp, evidenceDir, layoutRpc, startCore } from "./core-fixture.ts";
+import { recordDesignShot } from "./design-shot.ts";
+import { launchDesktop } from "./desktop-fixture.ts";
+import { startLocalEnvironment } from "./local-environment.ts";
+
+const paneTitle = (page: Page) =>
+  page.locator('[data-layout-pane="p-left"] [data-slot="pane-title"]');
+const pane = (page: Page) => page.locator('[data-layout-pane="p-left"]');
+const editor = (page: Page) => page.getByRole("textbox", { name: /^Rename pane / });
+
+async function openRename(page: Page) {
+  await pane(page).getByRole("button", { name: "Pane menu" }).click();
+  await page.getByRole("menuitem", { name: "Rename pane" }).click();
+  await expect(editor(page)).toBeFocused();
+}
+
+async function runPaletteRename(page: Page) {
+  await page.getByRole("button", { name: "Jump to terminal or Space" }).click();
+  const palette = page.getByRole("dialog", { name: "Command palette" });
+  const search = palette.getByRole("combobox");
+  await search.fill("Search Commands");
+  await palette.getByRole("option", { name: /^Search Commands/ }).click();
+  await search.fill("pane");
+  await expect(palette.getByRole("option", { name: /^Copy terminal ID/ })).toBeVisible();
+  await recordDesignShot(page, {
+    board: "DeskPalette",
+    state: { view: "pane-commands" },
+    theme: "dark",
+  });
+  await palette.getByRole("option", { name: /^Rename pane/ }).click();
+  await expect(editor(page)).toBeFocused();
+}
+
+test("renames a terminal pane without changing PTY size, input, or the automatic title fallback", async ({
+  page,
+  browser,
+}, testInfo) => {
+  test.skip(!process.env.SIGO_TEST_HC, "Requires isolated herdr-core");
+  const root = mkdtempSync("/tmp/sigo-pane-name-");
+  await page.emulateMedia({ colorScheme: "dark" });
+  let core: Awaited<ReturnType<typeof startCore>> | undefined;
+  let local: Awaited<ReturnType<typeof startLocalEnvironment>> | undefined;
+  let second: Awaited<ReturnType<typeof browser.newContext>> | undefined;
+  try {
+    core = await startCore(join(root, "core"), "live-pane-title", undefined, {
+      extraTerminals: ["second-terminal"],
+    });
+    const { socketPath, probe, extraAddresses } = core;
+    const originalPane = {
+      id: "p-left",
+      type: "block",
+      content: { terminal: "t7", futureContent: true },
+      futurePane: { keep: true },
+      size: { weight: 1, futureSize: 5 },
+    };
+    const right = {
+      id: "p-right",
+      type: "block",
+      content: { terminal: extraAddresses[0] },
+    };
+    const split = { id: "split", type: "row", children: [originalPane, right], futureSplit: 7 };
+    const tab = { id: "tab", name: "Original tab", root: split, futureTab: "preserved" };
+    const space = { id: "space", name: "Original Space", tabs: [tab], futureSpace: "keep" };
+    const seed = { spaces: [space], futureLayout: "keep" };
+    const read = async () =>
+      versionedLayoutSchema.parse((await layoutRpc(socketPath, "doc.get")).result);
+    const write = async (version: number, value: object) => {
+      expect((await layoutRpc(socketPath, "doc.set", { version, value })).result).toEqual({
+        version: version + 1,
+      });
+    };
+    const withTitle = (title: string) => ({
+      ...seed,
+      spaces: [
+        {
+          ...space,
+          tabs: [{ ...tab, root: { ...split, children: [{ ...originalPane, title }, right] } }],
+        },
+      ],
+    });
+    await write(0, seed);
+    local = await startLocalEnvironment({ root, coreSocket: socketPath });
+    second = await browser.newContext();
+    const viewer = await second.newPage();
+    await local.signIn(viewer);
+    await viewer.goto(local.href);
+    await expect(paneTitle(viewer)).toHaveText("live-pane-title");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const api = await installApiProbe(page, {
+      rejectResponse: {
+        path: "/api/layout/edit",
+        match: "Unsupported",
+        status: 400,
+        value: { error: "unsupported_intent" },
+      },
+    });
+    await local.signIn(page);
+    await page.goto(local.href);
+    await expect(paneTitle(page)).toHaveText("live-pane-title");
+    await pane(page).getByRole("region", { name: "Terminal screen" }).press("Enter");
+    const terminalInput = pane(page).getByRole("textbox", { name: "Terminal input" });
+    await expect(terminalInput).toBeFocused();
+    await expect.poll(probe).toMatchObject({ keys: "" });
+    const before = { document: await read(), pty: await probe() };
+    const titleBounds = await paneTitle(page).boundingBox();
+    await openRename(page);
+    const editorBounds = await editor(page).boundingBox();
+    expect(editorBounds).toMatchObject({ width: 160, height: 24 });
+    expect(editorBounds && titleBounds && editorBounds.x + 5 - titleBounds.x).toBeCloseTo(0, 0);
+    await expect(editor(page)).toHaveValue("live-pane-title");
+    expect(
+      await editor(page).evaluate((input: HTMLInputElement) => [
+        input.selectionStart,
+        input.selectionEnd,
+      ]),
+    ).toEqual([0, 15]);
+    await page.screenshot({ path: join(evidenceDir("SIGO-881"), "web-renaming.png") });
+    await recordDesignShot(page, {
+      board: "DeskPaneName",
+      state: { state: "renaming" },
+      theme: "dark",
+    });
+    await page.keyboard.press("Enter");
+    await expect(terminalInput).toBeFocused();
+    expect(await read()).toEqual(before.document);
+
+    await openRename(page);
+    await editor(page).fill("Canceled");
+    await page.keyboard.press("Escape");
+    await expect(terminalInput).toBeFocused();
+    expect(await read()).toEqual(before.document);
+
+    const name = "发布 🛠 checklist";
+    await runPaletteRename(page);
+    await editor(page).fill(`  ${name}  `);
+    await editor(page).dispatchEvent("compositionstart");
+    await page.keyboard.press("Enter");
+    await expect(editor(page)).toBeFocused();
+    expect(await read()).toEqual(before.document);
+    expect(await probe()).toEqual(before.pty);
+    await editor(page).dispatchEvent("compositionend");
+    await page.screenshot({ path: join(evidenceDir("SIGO-881"), "web-typing.png") });
+    await recordDesignShot(page, {
+      board: "DeskPaneName",
+      state: { state: "typing" },
+      theme: "dark",
+    });
+    await page.keyboard.press("Enter");
+    await expect(terminalInput).toBeFocused();
+    await expect(paneTitle(page)).toHaveText(name);
+    await expect(paneTitle(viewer)).toHaveText(name);
+    expect(await read()).toEqual({ version: before.document.version + 1, value: withTitle(name) });
+    await page.screenshot({ path: join(evidenceDir("SIGO-881"), "web-named.png") });
+    await recordDesignShot(page, {
+      board: "DeskPaneName",
+      state: { state: "named" },
+      theme: "dark",
+    });
+
+    const external = "Another client's title";
+    await write(before.document.version + 1, withTitle(external));
+    await expect(paneTitle(page)).toHaveText(external);
+    await expect(paneTitle(viewer)).toHaveText(external);
+
+    await openRename(page);
+    await editor(page).fill("");
+    const searchButton = page.getByRole("button", { name: "Jump to terminal or Space" });
+    await searchButton.focus();
+    await expect(searchButton).toBeFocused();
+    await expect(paneTitle(page)).toHaveText("live-pane-title");
+    await expect(paneTitle(viewer)).toHaveText("live-pane-title");
+    const after = { document: await read(), pty: await probe() };
+    expect(after.document).toEqual({ version: before.document.version + 3, value: seed });
+    expect(after.pty).toEqual(before.pty);
+    await testInfo.attach("Core document and PTY before and after rename", {
+      body: JSON.stringify({ before, after }),
+      contentType: "application/json",
+    });
+
+    await openRename(page);
+    await editor(page).fill("Unsupported");
+    await page.keyboard.press("Enter");
+    await expect(
+      page.getByText("The Sigo version on this computer does not support renaming panes."),
+    ).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Original tab" })).toBeVisible();
+    await expect(paneTitle(page)).toHaveText("live-pane-title");
+    expect(await read()).toEqual(after.document);
+
+    await api.hold("/api/layout/edit", "Disappearing pane");
+    await openRename(page);
+    await editor(page).fill("Disappearing pane");
+    await page.keyboard.press("Enter");
+    await expect.poll(api.held).toBe(1);
+    const removed = { ...seed, spaces: [{ ...space, tabs: [{ ...tab, root: right }] }] };
+    await write(after.document.version, removed);
+    await expect(pane(page)).toHaveCount(0);
+    await api.release();
+    await expect(page.getByText("That pane is no longer available.")).toBeVisible();
+    expect(await read()).toEqual({ version: after.document.version + 1, value: removed });
+  } finally {
+    await cleanUp(
+      () => second?.close(),
+      () => local?.dispose(),
+      () => core?.stop(),
+      () => rmSync(root, { recursive: true, force: true }),
+    );
+  }
+});
+
+test("renames from the pane menu and palette in native Electron @desktop", async () => {
+  test.skip(
+    process.env.SIGO_TEST_DESKTOP !== "1" || !process.env.SIGO_TEST_HC,
+    "Requires native Desktop and isolated herdr-core",
+  );
+  const root = mkdtempSync("/tmp/sigo-desktop-name-");
+  let core: Awaited<ReturnType<typeof startCore>> | undefined;
+  let desktop: Awaited<ReturnType<typeof launchDesktop>> | undefined;
+  try {
+    core = await startCore(join(root, "core"), "desktop-title");
+    const result = await layoutRpc(core.socketPath, "doc.set", {
+      version: 0,
+      value: {
+        spaces: [
+          {
+            id: "space",
+            name: "Rename Space",
+            tabs: [
+              {
+                id: "tab",
+                name: "Original tab",
+                root: { type: "block", id: "p-left", content: { terminal: "t7" } },
+              },
+            ],
+          },
+        ],
+      },
+    });
+    expect(result.result).toEqual({ version: 1 });
+    desktop = await launchDesktop(root, undefined, { env: { HC_SOCKET: core.socketPath } });
+    const page = await desktop.firstWindow();
+    await page.emulateMedia({ colorScheme: "dark" });
+    await expect(paneTitle(page)).toHaveText("desktop-title");
+    await openRename(page);
+    await page.screenshot({ path: join(evidenceDir("SIGO-881"), "desktop-renaming.png") });
+    await recordDesignShot(page, {
+      board: "DeskPaneName",
+      state: { state: "renaming" },
+      theme: "dark",
+    });
+    await editor(page).fill("Named in Sigo Desktop");
+    await recordDesignShot(page, {
+      board: "DeskPaneName",
+      state: { state: "typing" },
+      theme: "dark",
+    });
+    await editor(page).press("Enter");
+    await expect(paneTitle(page)).toHaveText("Named in Sigo Desktop");
+    await recordDesignShot(page, {
+      board: "DeskPaneName",
+      state: { state: "named" },
+      theme: "dark",
+    });
+    await expect(pane(page).getByRole("textbox", { name: "Terminal input" })).toBeFocused();
+    await runPaletteRename(page);
+    await editor(page).fill("");
+    await editor(page).press("Enter");
+    await expect(paneTitle(page)).toHaveText("desktop-title");
+    const layout = versionedLayoutSchema.parse(
+      (await layoutRpc(core.socketPath, "doc.get")).result,
+    );
+    expect(layout.version).toBe(3);
+    expect(layout.value?.spaces[0]?.tabs[0]?.root).not.toHaveProperty("title");
+    expect((await core.probe()).keys).toBe("");
+  } finally {
+    await cleanUp(
+      () => desktop?.close(),
+      () => core?.stop(),
+      () => rmSync(root, { recursive: true, force: true }),
+    );
+  }
+});

@@ -47,6 +47,7 @@ export function isTerminalViewportCommand(id: ShortcutId) {
     id === "terminal-search" ||
     id === "redraw-terminal" ||
     id === "copy-terminal-id" ||
+    id === "rename-pane" ||
     id === "copy" ||
     id === "paste"
   );
@@ -110,7 +111,8 @@ export function matchWebWorkbenchAction(
         (inScratch && id === "toggle-pane-zoom") ||
         (peekRoot
           ? id === "next-attention"
-          : !inPeek && (id === "toggle-files" || id === "toggle-right-panel"))) &&
+          : !inPeek &&
+            (id === "toggle-files" || id === "toggle-right-panel" || id === "rename-pane"))) &&
       shortcutAvailableNow(id),
   );
 }

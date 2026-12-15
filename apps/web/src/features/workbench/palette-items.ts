@@ -170,7 +170,8 @@ export function commandPaletteItems(actions: readonly PresentedAction[]): Palett
     const unavailable = action.unavailable ?? (action.local ? "Runs in terminal" : undefined);
     const subtitle = action.unavailable
       ? `Unavailable · ${action.unavailable}`
-      : (unavailable ?? (action.id === "copy-terminal-id" ? action.target : undefined));
+      : (unavailable ??
+        (["rename-pane", "copy-terminal-id"].includes(action.id) ? action.target : undefined));
     return {
       ref: { kind: "command", commandId: action.id },
       title: action.label,
@@ -179,7 +180,7 @@ export function commandPaletteItems(actions: readonly PresentedAction[]): Palett
         shortcut: action.bindings,
         ...(unavailable && { unavailable }),
       },
-      searchTerms: [],
+      searchTerms: action.id === "copy-terminal-id" ? ["pane"] : [],
       primaryCommand: action.id,
       enterable: false,
     };

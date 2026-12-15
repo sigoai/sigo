@@ -24,6 +24,25 @@ export interface LayoutEditing {
   canSplit: boolean;
 }
 
+async function showPaneRenameError(error: unknown) {
+  if (error instanceof HTTPError && error.response.status === 400) {
+    const body: unknown = await error.response
+      .clone()
+      .json()
+      .catch(() => undefined);
+    if (
+      typeof body === "object" &&
+      body &&
+      "error" in body &&
+      body.error === "unsupported_intent"
+    ) {
+      toast.error("The Sigo version on this computer does not support renaming panes.");
+      return;
+    }
+  }
+  toast.error("Could not save the pane name. Please try again.");
+}
+
 export function useLayoutEditing(scene: WorkbenchScene): LayoutEditing {
   const { layout, edit, disabled, submittingRef, refreshTerminals, refreshLayout, focusedNode } =
     scene;
@@ -52,7 +71,9 @@ export function useLayoutEditing(scene: WorkbenchScene): LayoutEditing {
         onSuccess: ({ obsolete, createdTabId, createdPaneId, focusedPaneId }) => {
           if (obsolete) {
             onRejected?.();
-            if (directKind === "split") toast.error("The pane to split changed. Please try again.");
+            if (intent.kind === "rename-pane") toast.error("That pane is no longer available.");
+            else if (directKind === "split")
+              toast.error("The pane to split changed. Please try again.");
             else if (directKind === "tab") toast.error("Target Space is no longer available.");
             else if (previewVersion !== undefined)
               toast.error("Layout target is no longer there. Start the adjustment again.");
@@ -72,6 +93,17 @@ export function useLayoutEditing(scene: WorkbenchScene): LayoutEditing {
             if (failure.outcomeUnknown) {
               refreshTerminals();
               refreshLayout();
+            }
+            return;
+          }
+          if (intent.kind === "rename-pane") {
+            if (error instanceof LayoutWriteOutcomeUnknown) {
+              toast.error(
+                "Could not confirm whether the pane name was saved. Check the current title.",
+              );
+              refreshLayout();
+            } else {
+              void showPaneRenameError(error);
             }
             return;
           }

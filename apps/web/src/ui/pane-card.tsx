@@ -1,5 +1,5 @@
 import { CircleX } from "lucide-react";
-import { createContext, use, useLayoutEffect } from "react";
+import { createContext, use, useLayoutEffect, useRef } from "react";
 import type * as React from "react";
 
 import { AgentMark } from "./agent-mark.tsx";
@@ -22,6 +22,7 @@ interface PaneCardChrome {
   /** True when this card is the sole visible pane on the tab stage (decision 0138). */
   readonly solo?: boolean | undefined;
   readonly title: string;
+  readonly titleEditorWidth?: number;
   readonly subtitle: string | undefined;
   readonly agent: string | null | undefined;
   readonly status: PaneCardStatus;
@@ -133,6 +134,8 @@ interface PaneCardProps extends Omit<React.ComponentProps<"section">, "title"> {
   /** Single visible pane in the tab (single-pane tab or zoomed pane, decision 0138): uses `surface-pane-solo` (`#15151A` dark, `#FFFFFF` light) while keeping semantic `focused` state. */
   solo?: boolean | undefined;
   title: string;
+  /** Inline title editor. It keeps the title position while the subtitle yields. */
+  titleEditor?: React.ReactNode;
   /** Agent running in this pane, as its display label (`claude`, `codex`, ...). Omitted or null: plain terminal, shown with the shell mark. */
   agent?: string | null | undefined;
   /** Subtitle `agent · worktree · branch`, `<Device> just typed`, or computer name when offline. Omitted when empty. */
@@ -186,6 +189,7 @@ function PaneCard({
   focused,
   solo = false,
   title,
+  titleEditor,
   agent,
   meta,
   metaText,
@@ -222,25 +226,38 @@ function PaneCard({
   const hasMenu = menu !== undefined && menu !== null && menu !== false;
   const cols = grid?.cols;
   const rows = grid?.rows;
+  const editorSlot = useRef<HTMLSpanElement>(null);
+  const editing = titleEditor !== undefined;
   useLayoutEffect(() => {
-    publish?.({
-      focused,
-      ...(solo && { solo: true }),
-      title,
-      subtitle,
-      agent,
-      status,
-      offline,
-      caption,
-      menu: hasMenu,
-      grid: cols !== undefined && rows !== undefined ? { cols, rows } : undefined,
-      views,
-    });
+    if (!publish) return;
+    const slot = editorSlot.current;
+    function update() {
+      publish?.({
+        focused,
+        ...(solo && { solo: true }),
+        title,
+        ...(slot && { titleEditorWidth: slot.getBoundingClientRect().width }),
+        subtitle,
+        agent,
+        status,
+        offline,
+        caption,
+        menu: hasMenu,
+        grid: cols !== undefined && rows !== undefined ? { cols, rows } : undefined,
+        views,
+      });
+    }
+    update();
+    if (!slot) return;
+    const observer = new ResizeObserver(update);
+    observer.observe(slot);
+    return () => observer.disconnect();
   }, [
     publish,
     focused,
     solo,
     title,
+    editing,
     subtitle,
     agent,
     status,
@@ -252,6 +269,15 @@ function PaneCard({
     views,
   ]);
   useLayoutEffect(() => (publish ? () => publish(undefined) : undefined), [publish]);
+  const subtitleInk = meta && (
+    <span
+      data-slot="pane-subtitle"
+      data-chrome-paint=""
+      className="min-w-0 truncate text-fg-subtle"
+    >
+      {meta}
+    </span>
+  );
   return (
     <PaneCardFrame
       {...props}
@@ -264,35 +290,40 @@ function PaneCard({
       className={className}
     >
       <PaneCardHeader draggable={draggable} onPointerDown={onHeaderPointerDown}>
-        <span className="flex min-w-0 flex-1 items-center gap-2">
+        <span
+          className={cn(
+            "flex min-w-0 flex-1 items-center gap-2",
+            editing && "[container-type:inline-size]",
+          )}
+        >
           <AgentMark agent={agent} data-chrome-paint="" />
-          <button
-            type="button"
-            data-slot="pane-title-trigger"
-            aria-pressed={focused}
-            className="flex min-w-0 cursor-default items-baseline gap-2 border-0 bg-transparent p-0 text-left focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
-          >
-            <span
-              data-slot="pane-title"
-              data-chrome-paint=""
-              className={cn(
-                "max-w-full flex-none truncate font-semibold",
-                muted ? "text-fg-muted" : "text-fg",
-              )}
-            >
-              {title}
-            </span>
-            {meta && (
-              // Subtitle yields first: narrow cards truncate subtitle before title.
-              <span
-                data-slot="pane-subtitle"
-                data-chrome-paint=""
-                className="min-w-0 truncate text-fg-subtle"
-              >
-                {meta}
+          {editing ? (
+            <span className="flex min-w-0 items-center gap-2">
+              <span ref={editorSlot} className="flex max-w-full flex-none items-center">
+                {titleEditor}
               </span>
-            )}
-          </button>
+              {subtitleInk}
+            </span>
+          ) : (
+            <button
+              type="button"
+              data-slot="pane-title-trigger"
+              aria-pressed={focused}
+              className="flex min-w-0 cursor-default items-baseline gap-2 border-0 bg-transparent p-0 text-left focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
+            >
+              <span
+                data-slot="pane-title"
+                data-chrome-paint=""
+                className={cn(
+                  "max-w-full flex-none truncate font-semibold",
+                  muted ? "text-fg-muted" : "text-fg",
+                )}
+              >
+                {title}
+              </span>
+              {subtitleInk}
+            </button>
+          )}
           <PaneStatusIcon status={status} offline={offline} pingKey={pingKey} />
         </span>
         {(showViewSwitch || actions || menu) && (

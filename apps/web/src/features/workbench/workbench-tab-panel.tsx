@@ -4,6 +4,7 @@ import {
   isTerminalPane,
   type LayoutNode,
   type MovePaneTarget,
+  type RenamePaneIntent,
 } from "@sigo/layout/contract";
 import type { ControlHolder, TerminalDirectory } from "@sigo/terminals/contract";
 import { memo, use, useLayoutEffect, useRef } from "react";
@@ -40,6 +41,7 @@ export interface PaneActionHandlers {
   toggleZoom(paneId: string): void;
   split(direction: "right" | "down", paneId: string): void;
   close(paneId: string): void;
+  rename(intent: RenamePaneIntent): void;
   end(paneId: string): void;
   viewers(paneId: string, viewers: readonly ControlHolder[]): void;
   startResize(root: LayoutNode, paneId: string): void;
@@ -56,6 +58,7 @@ const IDLE: PaneActionHandlers = {
   toggleZoom: () => undefined,
   split: () => undefined,
   close: () => undefined,
+  rename: () => undefined,
   end: () => undefined,
   viewers: () => undefined,
   startResize: () => undefined,
@@ -78,6 +81,7 @@ export class PaneActions implements PaneActionHandlers {
   toggleZoom = (paneId: string) => this.#handlers.toggleZoom(paneId);
   split = (direction: "right" | "down", paneId: string) => this.#handlers.split(direction, paneId);
   close = (paneId: string) => this.#handlers.close(paneId);
+  rename = (intent: RenamePaneIntent) => this.#handlers.rename(intent);
   end = (paneId: string) => this.#handlers.end(paneId);
   viewers = (paneId: string, viewers: readonly ControlHolder[]) =>
     this.#handlers.viewers(paneId, viewers);

@@ -1,5 +1,6 @@
 import {
   applyMovePane,
+  applyRenamePane,
   findFilePane,
   layoutIds,
   paneTerminals,
@@ -231,6 +232,7 @@ export function applyIntent(
   document: LayoutSnapshot,
   intent: AppliedIntent,
 ): LayoutSnapshot | undefined {
+  if (intent.kind === "rename-pane") return applyRenamePane(document, intent);
   if (intent.kind === "reorder-spaces") return reorderSpaces(document, intent.order);
   const space = document.spaces.find(({ id }) => id === intent.spaceId);
   if (!space) return undefined;

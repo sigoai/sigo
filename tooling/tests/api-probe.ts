@@ -47,6 +47,7 @@ interface ApiProbeOptions {
   observeTopicStates?: boolean;
   relayResponses?: boolean;
   relayEmptyResponse?: RequestMatch & { status: number };
+  rejectResponse?: RequestMatch & { status: number; value: object };
 }
 
 function probe(config: ApiProbeOptions) {
@@ -82,6 +83,13 @@ function probe(config: ApiProbeOptions) {
     }
   }
 
+  function rejection(path: string, body: string) {
+    const response = config.rejectResponse;
+    if (response?.path !== path || (response.match && !body.includes(response.match))) return;
+    delete config.rejectResponse;
+    return response;
+  }
+
   // Local workbench: same-origin `/api/*` uses direct fetch.
   const nativeFetch = window.fetch.bind(window);
   window.fetch = async (input, init) => {
@@ -96,6 +104,8 @@ function probe(config: ApiProbeOptions) {
       return nativeFetch(request);
     const body = request.body ? await request.clone().text() : "";
     requests.push({ path: url.pathname, body: parseRequestBody(body) });
+    const rejected = rejection(url.pathname, body);
+    if (rejected) return Response.json(rejected.value, { status: rejected.status });
     const action = takeAction(url.pathname, body);
     if (action === "hold") await new Promise<void>((resolve) => held.push(resolve));
     const response = await nativeFetch(request);
@@ -202,6 +212,30 @@ function probe(config: ApiProbeOptions) {
       const request: ApiRequestRecord = { path: data.path, body: data.body };
       const body = JSON.stringify(data.body) ?? "";
       requests.push(request);
+      const rejected = rejection(request.path, body);
+      if (rejected) {
+        request.status = rejected.status;
+        nativePost.call(
+          original,
+          {
+            kind: "head",
+            status: rejected.status,
+            headers: { "content-type": "application/json" },
+          },
+          {},
+        );
+        nativePost.call(
+          original,
+          {
+            kind: "data",
+            bytes: new TextEncoder().encode(JSON.stringify(rejected.value)).buffer,
+          },
+          {},
+        );
+        nativePost.call(original, { kind: "end" }, {});
+        original.close();
+        return;
+      }
       const action = takeAction(request.path, body);
       if (action === "hold") {
         held.push(direct);

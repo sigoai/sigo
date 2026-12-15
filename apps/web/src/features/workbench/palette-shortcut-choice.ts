@@ -35,6 +35,7 @@ export function choosePaletteShortcut(
   if (
     id === "new-tab" ||
     id === "rename-tab" ||
+    id === "rename-pane" ||
     id === "move-tab" ||
     id === "resize-split" ||
     isNavigationShortcut(id)

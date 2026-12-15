@@ -60,6 +60,7 @@ export const SHORTCUT_COMMAND_COPY: Readonly<
   "rename-tab": ["Rename tab", "Current tab", "Requires an editable tab"],
   "terminal-search": ["Search terminal", "Current terminal", "Requires searchable terminal output"],
   "redraw-terminal": ["Redraw terminal", "Current terminal", "Requires input control"],
+  "rename-pane": ["Rename pane", "Current pane", "Requires an editable terminal pane"],
   "copy-terminal-id": [
     "Copy terminal ID",
     "Current terminal",

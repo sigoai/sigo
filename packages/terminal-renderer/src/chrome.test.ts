@@ -90,6 +90,14 @@ const texts = (primitives: readonly ChromePrimitive[]) =>
   primitives.filter((primitive) => primitive.kind === "text");
 
 describe("layoutPaneChrome", () => {
+  test("reserves the measured DOM editor slot without painting the pane title", () => {
+    const primitives = primitivesFor(chrome({ status: "done", titleEditorWidth: 155 }));
+    expect(texts(primitives)).not.toContainEqual(expect.objectContaining({ text: "build" }));
+    expect(texts(primitives)).toContainEqual(
+      expect.objectContaining({ text: "claude · main", x: 201 }),
+    );
+  });
+
   test("draws the backdrop with curved top corners and the bottom rule from tokens", () => {
     const [backdrop, rule] = primitivesFor(chrome());
     expect(backdrop).toEqual({
