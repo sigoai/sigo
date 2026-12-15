@@ -23,7 +23,7 @@ export {
 };
 export { shownTitle, tabLabel, type TabLabelTerminal } from "./tab-label.ts";
 
-export { sameTerminalReference } from "./reference.ts";
+export { formatTerminalId, sameTerminalReference } from "./reference.ts";
 export { terminalReferenceSchema, type TerminalReference };
 export * from "./control-holder.ts";
 export * from "./inbox.ts";
