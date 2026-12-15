@@ -1,11 +1,14 @@
 import { registerProtoBotRoutes } from "./bots.ts";
+import { registerProtoCoreOwnerRoutes } from "./core-owner.ts";
 import { registerProtoLocalOwnerRoutes } from "./local-owner.ts";
 import { defaultProtoBackendRegistry } from "./registry.ts";
 
 registerProtoBotRoutes(defaultProtoBackendRegistry);
+registerProtoCoreOwnerRoutes(defaultProtoBackendRegistry);
 registerProtoLocalOwnerRoutes(defaultProtoBackendRegistry);
 
 export { registerProtoBotRoutes } from "./bots.ts";
+export { registerProtoCoreOwnerRoutes } from "./core-owner.ts";
 export {
   connectProtoLocalDaemon,
   DEFAULT_PROTO_PROTOCOL_VERSIONS,

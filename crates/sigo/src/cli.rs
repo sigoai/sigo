@@ -8,7 +8,7 @@ use crate::daemon::DaemonServiceAction;
 use crate::output::{CliError, OutputWriter};
 use crate::{
     account, agent, api, computer, daemon, doctor, document, inbox, project, status, task,
-    terminal, terminal_attach, version, workbench, workspace,
+    terminal, terminal_attach, update, version, workbench, workspace,
 };
 
 #[derive(Debug, Parser)]
@@ -705,6 +705,11 @@ pub fn dispatch(args: &[String], output: &mut OutputWriter<'_>) -> ExitCode {
             version::run(output);
             ExitCode::Success
         }
+        Command::Update {
+            bootstrap,
+            install_command,
+            bin_dir,
+        } => update::run_update(bootstrap, install_command, bin_dir, output),
         Command::Completion { shell } => {
             completion_scripts::run(shell, output);
             ExitCode::Success

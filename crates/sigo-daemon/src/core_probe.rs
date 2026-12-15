@@ -35,9 +35,7 @@ pub struct CoreSourceJson {
 impl CoreConfig {
     /// Resolves configured core sockets from `HC_SOCKET` / `SIGO_CORE_SOCKETS` or local discovery.
     pub fn from_env(explicit_sockets: Option<Vec<PathBuf>>) -> Self {
-        if let Some(sockets) = explicit_sockets
-            && !sockets.is_empty()
-        {
+        if let Some(sockets) = explicit_sockets {
             return Self {
                 source: CoreSourceKind::Explicit,
                 sockets,
@@ -77,7 +75,7 @@ impl CoreConfig {
 
 /// Discovers candidate `herdr-core` Unix sockets in standard runtime directories without spawning processes.
 fn discover_default_core_sockets() -> Vec<PathBuf> {
-    let mut candidates = Vec::new();
+    let mut candidates = crate::core_manage::scan_local_core_sockets();
     let mut dirs = Vec::new();
     if let Ok(xdg) = std::env::var("XDG_RUNTIME_DIR")
         && !xdg.is_empty()
@@ -95,7 +93,7 @@ fn discover_default_core_sockets() -> Vec<PathBuf> {
 
     for dir in dirs {
         let default_sock = dir.join("hc.sock");
-        if default_sock.exists() {
+        if default_sock.exists() && !candidates.contains(&default_sock) {
             candidates.push(default_sock);
         }
         if let Ok(entries) = std::fs::read_dir(&dir) {
