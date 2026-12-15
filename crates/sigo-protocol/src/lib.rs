@@ -116,6 +116,10 @@ pub const METHOD_WORKSPACES_LIST_DOCUMENTS: &str =
     "/sigo.workspaces.v1.WorkspaceReplicaService/ListDocuments";
 pub const METHOD_WORKSPACES_GET_DOCUMENT: &str =
     "/sigo.workspaces.v1.WorkspaceReplicaService/GetDocument";
+pub const METHOD_WORKSPACES_LIST_PROJECTS: &str =
+    "/sigo.workspaces.v1.WorkspaceReplicaService/ListProjects";
+pub const METHOD_WORKSPACES_GET_PROJECT: &str =
+    "/sigo.workspaces.v1.WorkspaceReplicaService/GetProject";
 pub const METHOD_WORKSPACES_MUTATE: &str = "/sigo.workspaces.v1.WorkspaceReplicaService/Mutate";
 pub const METHOD_WORKSPACES_FORGET: &str = "/sigo.workspaces.v1.WorkspaceReplicaService/Forget";
 

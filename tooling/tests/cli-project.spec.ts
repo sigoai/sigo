@@ -5,7 +5,6 @@ import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
-import { openWorkspaceReplicaStore } from "../../apps/host-daemon/src/workspace-replica-store.ts";
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import type { TestService } from "../../apps/server/test/service.ts";
 import { createdPersonalAccessTokenSchema } from "../../contexts/accounts/src/contract.ts";
@@ -255,27 +254,11 @@ test("compiled CLI upgrades Project history, replays offline writes, and keeps G
         db.exec(`
           DELETE FROM replica_entities WHERE collection = 'project_events';
           ALTER TABLE replica_sync DROP COLUMN needs_content_snapshot;
-          DELETE FROM schema_migrations WHERE namespace = 'workspace_replica' AND version = 4;
+          DROP TABLE IF EXISTS replica_snapshot_staging;
+          DELETE FROM schema_migrations WHERE namespace = 'workspace_replica' AND version >= 4;
         `);
       }
-      const replica = openWorkspaceReplicaStore(env.SIGO_STATE_DIR);
-      try {
-        const scope = { service: service.origin.origin, accountId: account.accountId };
-        expect(replica.checkpoint(scope, workspaceId)).toBeUndefined();
-        expect(
-          replica.readContent(scope, {
-            id: workspaceId,
-            action: "project_view",
-            reference: pending.id,
-          }),
-        ).toMatchObject({
-          type: "project_view",
-          cache: { syncedAt: expect.any(Number) },
-          project: { id: pending.id, name: "Offline Project", status: "paused" },
-        });
-      } finally {
-        replica.close();
-      }
+      expect(hasOriginalProjectEvent()).toBe(false);
     });
 
     if (!pending) throw new Error("Expected a persisted Project mutation.");

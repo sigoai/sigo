@@ -13,14 +13,20 @@ use sigo_store::{
     Migration, SchemaPlan, SqliteStore, StoreConfig, StoreError, open_query_only_existing,
 };
 
+use super::projects::{
+    CREATE_PROJECT_MUTATION, DELETE_PROJECT_MUTATION, ProjectOverlay, ProjectProgress,
+    RESTORE_PROJECT_MUTATION, UPDATE_PROJECT_MUTATION, WorkspaceProject, apply_project_overlay,
+    can_restore_project, create_workspace_project_from_payload, matching_workspace_projects,
+    sort_workspace_projects, task_project_progress, update_fields_from_payload,
+};
 use super::types::{
-    CacheInfo, DOCUMENTS_COLLECTION, MutationOutcome, OutboxEntry, PROJECTS_COLLECTION,
-    REPLICA_DATABASE_FILE, ReplicaChange, ReplicaEntity, ReplicaMutation, StoredProjectProjection,
+    CREATE_TASK_MUTATION, CacheInfo, DOCUMENTS_COLLECTION, MutationOutcome, OutboxEntry,
+    PROJECTS_COLLECTION, REPLICA_DATABASE_FILE, ReplicaChange, ReplicaEntity, ReplicaMutation,
     TASK_COMMENTS_COLLECTION, TASK_STATUSES_COLLECTION, TASKS_COLLECTION, TaskComment, TaskFilters,
-    TaskProjectContext, TaskRow, TaskStatusRow, WorkspaceDocument, WorkspaceDocumentListItem,
-    WorkspaceReplicaScope, WorkspaceSyncMetadata, effective_task_project_id,
-    format_task_identifier, optimistic_task_comments, optimistic_task_rows, queued_documents,
-    select_task_rows,
+    TaskProjectContext, TaskRow, TaskStatusCategory, TaskStatusRow, UPDATE_TASK_MUTATION,
+    WorkspaceDocument, WorkspaceDocumentListItem, WorkspaceReplicaScope, WorkspaceSyncMetadata,
+    effective_task_project_id, format_task_identifier, optimistic_task_comments,
+    optimistic_task_rows, queued_documents, select_task_rows,
 };
 
 fn invalid_data(msg: String) -> StoreError {
@@ -199,11 +205,27 @@ pub struct DocumentViewSnapshot {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectListSnapshot {
+    pub workspace: Workspace,
+    pub projects: Vec<WorkspaceProject>,
+    pub cache: CacheInfo,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProjectViewSnapshot {
+    pub workspace: Workspace,
+    pub project: WorkspaceProject,
+    pub progress: ProjectProgress,
+    pub cache: CacheInfo,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReadContentError {
     WorkspaceUnavailable,
     SyncPending,
     TaskNotFound,
     DocumentNotFound,
+    ProjectNotFound,
 }
 
 pub fn now_unix_ms() -> i64 {
@@ -892,7 +914,17 @@ impl WorkspaceReplicaStore {
             task.project_id = project_id.clone();
 
             let project = match project_id {
-                Some(ref pid) => read_project_context(conn, &scope_id, &workspace.id, pid)?,
+                Some(ref pid) => read_projected_project_rows(
+                    conn,
+                    &scope_id,
+                    &account_id,
+                    &workspace,
+                    seq,
+                    Some(pid),
+                )?
+                .into_iter()
+                .next()
+                .and_then(WorkspaceProject::into_task_context),
                 None => None,
             };
 
@@ -1022,6 +1054,114 @@ impl WorkspaceReplicaStore {
             Ok(Ok(DocumentViewSnapshot {
                 workspace,
                 document,
+                cache,
+            }))
+        })
+    }
+
+    pub fn read_project_list(
+        &self,
+        scope: &WorkspaceReplicaScope,
+        workspace_id: &str,
+    ) -> Result<Result<ProjectListSnapshot, ReadContentError>, StoreError> {
+        let scope_id = scope.scope_key();
+        let receipt_id = scope.receipt_id.clone();
+        let account_id = scope.account_id.clone();
+        let workspace_id = workspace_id.to_owned();
+        self.store.read(|conn| {
+            if is_receipt_revoked(conn, &scope_id, receipt_id.as_deref())? {
+                return Ok(Err(ReadContentError::WorkspaceUnavailable));
+            }
+            let Some(workspace) = read_workspace_tx(conn, &scope_id, &workspace_id)? else {
+                return Ok(Err(ReadContentError::WorkspaceUnavailable));
+            };
+            let Some((seq, synced_at)) = read_task_checkpoint(conn, &scope_id, &workspace.id)?
+            else {
+                return Ok(Err(ReadContentError::SyncPending));
+            };
+            let cache = CacheInfo {
+                synced_at,
+                age_ms: (now_unix_ms() - synced_at).max(0),
+            };
+            let mut projects: Vec<WorkspaceProject> =
+                read_projected_project_rows(conn, &scope_id, &account_id, &workspace, seq, None)?
+                    .into_iter()
+                    .filter(|p| p.deleted_at.is_none())
+                    .collect();
+            sort_workspace_projects(&mut projects);
+            Ok(Ok(ProjectListSnapshot {
+                workspace,
+                projects,
+                cache,
+            }))
+        })
+    }
+
+    pub fn read_project_view(
+        &self,
+        scope: &WorkspaceReplicaScope,
+        workspace_id: &str,
+        reference: &str,
+    ) -> Result<Result<ProjectViewSnapshot, ReadContentError>, StoreError> {
+        let scope_id = scope.scope_key();
+        let receipt_id = scope.receipt_id.clone();
+        let account_id = scope.account_id.clone();
+        let workspace_id = workspace_id.to_owned();
+        let reference = reference.to_owned();
+        self.store.read(|conn| {
+            if is_receipt_revoked(conn, &scope_id, receipt_id.as_deref())? {
+                return Ok(Err(ReadContentError::WorkspaceUnavailable));
+            }
+            let Some(workspace) = read_workspace_tx(conn, &scope_id, &workspace_id)? else {
+                return Ok(Err(ReadContentError::WorkspaceUnavailable));
+            };
+            let Some((seq, synced_at)) = read_task_checkpoint(conn, &scope_id, &workspace.id)?
+            else {
+                return Ok(Err(ReadContentError::SyncPending));
+            };
+            let cache = CacheInfo {
+                synced_at,
+                age_ms: (now_unix_ms() - synced_at).max(0),
+            };
+            let projects =
+                read_projected_project_rows(conn, &scope_id, &account_id, &workspace, seq, None)?;
+            let matches = matching_workspace_projects(&projects, &reference);
+            if matches.len() != 1 {
+                return Ok(Err(ReadContentError::ProjectNotFound));
+            }
+            let project = matches[0].clone();
+
+            let overlay = if workspace.role == WorkspaceRole::Guest {
+                Vec::new()
+            } else {
+                read_mutation_overlay(conn, &scope_id, &workspace.id, seq)?
+            };
+            let statuses = read_task_statuses(conn, &scope_id, &workspace.id)?;
+            let raw_tasks = read_all_tasks(conn, &scope_id, &workspace)?;
+            let projected_tasks = optimistic_task_rows(raw_tasks, &statuses, &overlay, &account_id);
+            let effective_tasks = if projected_tasks.iter().any(|t| t.parent_task_id.is_some()) {
+                let by_id: HashMap<String, TaskRow> = projected_tasks
+                    .iter()
+                    .map(|t| (t.id.clone(), t.clone()))
+                    .collect();
+                let mut rows = Vec::with_capacity(projected_tasks.len());
+                for mut task in projected_tasks {
+                    if task.parent_task_id.is_some() {
+                        task.project_id =
+                            effective_task_project_id(&task, |id| by_id.get(id).cloned());
+                    }
+                    rows.push(task);
+                }
+                rows
+            } else {
+                projected_tasks
+            };
+            let progress = task_project_progress(&project.id, &effective_tasks, &statuses);
+
+            Ok(Ok(ProjectViewSnapshot {
+                workspace,
+                project,
+                progress,
                 cache,
             }))
         })
@@ -1472,28 +1612,221 @@ fn read_task_comments(
     Ok(comments)
 }
 
-fn read_project_context(
+fn read_projected_project_rows(
     conn: &Connection,
     scope_id: &str,
-    workspace_id: &str,
-    project_id: &str,
-) -> Result<Option<TaskProjectContext>, StoreError> {
+    account_id: &str,
+    workspace: &Workspace,
+    seq: i64,
+    project_id: Option<&str>,
+) -> Result<Vec<WorkspaceProject>, StoreError> {
+    let mut projected: HashMap<String, WorkspaceProject> = HashMap::new();
+    if let Some(pid) = project_id {
+        let raw: Option<String> = conn
+            .query_row(
+                "SELECT data FROM replica_entities
+                 WHERE scope_id = ?1 AND workspace_id = ?2 AND collection = ?3 AND id = ?4",
+                params![scope_id, workspace.id, PROJECTS_COLLECTION, pid],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(text) = raw {
+            let project = serde_json::from_str::<WorkspaceProject>(&text)
+                .map_err(|err| invalid_data(format!("invalid project row: {err}")))?
+                .with_default_short_id();
+            projected.insert(project.id.clone(), project);
+        }
+    } else {
+        let mut stmt = conn.prepare(
+            "SELECT data FROM replica_entities
+             WHERE scope_id = ?1 AND workspace_id = ?2 AND collection = ?3",
+        )?;
+        let rows = stmt.query_map(params![scope_id, workspace.id, PROJECTS_COLLECTION], |r| {
+            r.get::<_, String>(0)
+        })?;
+        for raw in rows {
+            let text = raw?;
+            let project = serde_json::from_str::<WorkspaceProject>(&text)
+                .map_err(|err| invalid_data(format!("invalid project row: {err}")))?
+                .with_default_short_id();
+            projected.insert(project.id.clone(), project);
+        }
+    }
+
+    if workspace.role == WorkspaceRole::Guest {
+        return Ok(projected.into_values().collect());
+    }
+
+    let overlay = read_mutation_overlay(conn, scope_id, &workspace.id, seq)?;
+    if overlay.is_empty() {
+        return Ok(projected.into_values().collect());
+    }
+
+    let mut statuses: Option<Vec<TaskStatusRow>> = None;
+    let mut task_rows: HashMap<String, Option<TaskRow>> = HashMap::new();
+
+    for entry in &overlay {
+        let mtype = entry.mutation.mutation_type.as_str();
+        if mtype == CREATE_TASK_MUTATION || mtype == UPDATE_TASK_MUTATION {
+            if statuses.is_none() {
+                statuses = Some(read_task_statuses(conn, scope_id, &workspace.id)?);
+            }
+            let status_list = statuses.as_deref().unwrap_or(&[]);
+            let Some(tid) = entry.mutation.payload.get("id").and_then(Value::as_str) else {
+                continue;
+            };
+            let previous = load_cached_task(conn, scope_id, workspace, &mut task_rows, tid);
+            let seed = previous.clone().into_iter().collect();
+            let Some(next) =
+                optimistic_task_rows(seed, status_list, std::slice::from_ref(entry), account_id)
+                    .into_iter()
+                    .next()
+            else {
+                continue;
+            };
+            let prev_started = previous.as_ref().is_some_and(|p| {
+                status_list
+                    .iter()
+                    .find(|s| s.id == p.status_id)
+                    .is_some_and(|s| s.category == TaskStatusCategory::Started)
+            });
+            let next_started = status_list
+                .iter()
+                .find(|s| s.id == next.status_id)
+                .is_some_and(|s| s.category == TaskStatusCategory::Started);
+            task_rows.insert(next.id.clone(), Some(next.clone()));
+
+            if next.deleted_at.is_none() && !prev_started && next_started {
+                let target_pid = effective_task_project_id(&next, |parent_id| {
+                    load_cached_task(conn, scope_id, workspace, &mut task_rows, parent_id)
+                });
+                if let Some(pid) = target_pid
+                    && let Some(project) = projected.get(&pid).cloned()
+                {
+                    let updated = apply_project_overlay(
+                        &project,
+                        ProjectOverlay::AutoStart {
+                            now: next.updated_at,
+                        },
+                    );
+                    projected.insert(pid, updated);
+                }
+            }
+            continue;
+        }
+
+        if !matches!(
+            mtype,
+            CREATE_PROJECT_MUTATION
+                | UPDATE_PROJECT_MUTATION
+                | DELETE_PROJECT_MUTATION
+                | RESTORE_PROJECT_MUTATION
+        ) {
+            continue;
+        }
+        let Some(id) = entry.mutation.payload.get("id").and_then(Value::as_str) else {
+            continue;
+        };
+        if let Some(filter_id) = project_id
+            && filter_id != id
+        {
+            continue;
+        }
+        let accepted: Option<WorkspaceProject> = entry
+            .result
+            .as_ref()
+            .and_then(|r| r.get("project"))
+            .and_then(|v| serde_json::from_value::<WorkspaceProject>(v.clone()).ok())
+            .map(WorkspaceProject::with_default_short_id);
+        let now = accepted
+            .as_ref()
+            .map(|p| p.updated_at)
+            .unwrap_or(entry.queued_at);
+        let existing = projected.get(id).cloned();
+
+        match mtype {
+            CREATE_PROJECT_MUTATION if existing.is_none() => {
+                if let Some(proj) = accepted.or_else(|| {
+                    create_workspace_project_from_payload(
+                        &entry.mutation.payload,
+                        Some(account_id),
+                        now,
+                    )
+                }) {
+                    projected.insert(id.to_owned(), proj);
+                }
+            }
+            UPDATE_PROJECT_MUTATION => {
+                if let Some(current) = existing
+                    && let Some(fields) = update_fields_from_payload(&entry.mutation.payload)
+                {
+                    projected.insert(
+                        id.to_owned(),
+                        apply_project_overlay(&current, ProjectOverlay::Update { now, fields }),
+                    );
+                }
+            }
+            DELETE_PROJECT_MUTATION => {
+                if let Some(current) = existing {
+                    let actor_id = accepted
+                        .as_ref()
+                        .and_then(|p| p.deleted_by.clone())
+                        .or_else(|| Some(account_id.to_owned()));
+                    let actor_name = accepted.as_ref().and_then(|p| p.deleted_by_name.clone());
+                    projected.insert(
+                        id.to_owned(),
+                        apply_project_overlay(
+                            &current,
+                            ProjectOverlay::Delete {
+                                now,
+                                actor_id,
+                                actor_name,
+                            },
+                        ),
+                    );
+                }
+            }
+            RESTORE_PROJECT_MUTATION => {
+                if let Some(current) = existing
+                    && (accepted.is_some()
+                        || can_restore_project(&current, Some(account_id), workspace.role, now))
+                {
+                    projected.insert(
+                        id.to_owned(),
+                        apply_project_overlay(&current, ProjectOverlay::Restore { now }),
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+
+    Ok(projected.into_values().collect())
+}
+
+fn load_cached_task(
+    conn: &Connection,
+    scope_id: &str,
+    workspace: &Workspace,
+    cache: &mut HashMap<String, Option<TaskRow>>,
+    task_id: &str,
+) -> Option<TaskRow> {
+    if let Some(cached) = cache.get(task_id) {
+        return cached.clone();
+    }
     let raw: Option<String> = conn
         .query_row(
             "SELECT data FROM replica_entities
              WHERE scope_id = ?1 AND workspace_id = ?2 AND collection = ?3 AND id = ?4",
-            params![scope_id, workspace_id, PROJECTS_COLLECTION, project_id],
+            params![scope_id, workspace.id, TASKS_COLLECTION, task_id],
             |r| r.get(0),
         )
-        .optional()?;
-    let Some(text) = raw else {
-        return Ok(None);
-    };
-    let parsed: StoredProjectProjection = match serde_json::from_str(&text) {
-        Ok(proj) => proj,
-        Err(_) => return Ok(None),
-    };
-    Ok(parsed.into_task_context())
+        .optional()
+        .ok()
+        .flatten();
+    let parsed = raw.and_then(|text| parse_replica_task(workspace, &text).ok());
+    cache.insert(task_id.to_owned(), parsed.clone());
+    parsed
 }
 
 fn parse_outbox_row(row: &rusqlite::Row<'_>) -> Result<OutboxEntry, StoreError> {
@@ -2138,6 +2471,288 @@ mod tests {
         assert_eq!(missing, Err(ReadContentError::DocumentNotFound));
 
         store.close();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn project_optimistic_lifecycle_progress_and_task_auto_start() {
+        let dir = temp_state_dir("project-optimistic");
+        let store = WorkspaceReplicaStore::open(&dir).expect("open store");
+        let scope = WorkspaceReplicaScope {
+            service: "https://api.sigo.test".to_owned(),
+            account_id: "acct_1".to_owned(),
+            receipt_id: Some("rcpt_1".to_owned()),
+        };
+        let ws = sample_workspace("ws-pay", "PAY", "Payments", WorkspaceRole::Owner);
+        assert!(store.save_catalog(&scope, vec![ws]).unwrap());
+
+        let synced_pid = Uuid::new_v4().to_string();
+        let parent_tid = Uuid::new_v4().to_string();
+        let child_tid = Uuid::new_v4().to_string();
+        let dup_tid = Uuid::new_v4().to_string();
+
+        let mut entities: Vec<ReplicaEntity> =
+            crate::workspace_replica::types::default_task_statuses()
+                .into_iter()
+                .map(|s| ReplicaEntity {
+                    collection: TASK_STATUSES_COLLECTION.to_owned(),
+                    id: s.id.clone(),
+                    number: None,
+                    data_json: serde_json::to_string(&s).unwrap(),
+                })
+                .collect();
+        entities.push(ReplicaEntity {
+            collection: PROJECTS_COLLECTION.to_owned(),
+            id: synced_pid.clone(),
+            number: None,
+            data_json: json!({
+                "id": synced_pid,
+                "name": "Settlement",
+                "summary": "Core settlement",
+                "icon": null,
+                "color": "tile-4",
+                "briefMarkdown": "# Brief",
+                "status": "backlog",
+                "leadAccountId": "acct_1",
+                "targetDate": null,
+                "repositories": ["github.com/acme/pay"],
+                "createdBy": "acct_1",
+                "createdAt": 1000,
+                "updatedAt": 1000,
+                "startedAt": null,
+                "closedAt": null,
+                "deletedAt": null,
+                "deletedBy": null,
+                "deletedByName": null
+            })
+            .to_string(),
+        });
+        entities.push(ReplicaEntity {
+            collection: TASKS_COLLECTION.to_owned(),
+            id: parent_tid.clone(),
+            number: Some(1),
+            data_json: json!({
+                "id": parent_tid,
+                "number": 1,
+                "identifier": "PAY-1",
+                "title": "Parent",
+                "statusId": "status_accepted",
+                "priority": "none",
+                "ownerId": null,
+                "dueDate": null,
+                "descriptionMarkdown": "",
+                "descriptionSource": "client",
+                "projectId": synced_pid,
+                "parentTaskId": null,
+                "createdBy": "acct_1",
+                "createdAt": 1000,
+                "updatedAt": 1000,
+                "deletedAt": null,
+                "deletedBy": null
+            })
+            .to_string(),
+        });
+        entities.push(ReplicaEntity {
+            collection: TASKS_COLLECTION.to_owned(),
+            id: child_tid.clone(),
+            number: Some(2),
+            data_json: json!({
+                "id": child_tid,
+                "number": 2,
+                "identifier": "PAY-2",
+                "title": "Child",
+                "statusId": "status_planned",
+                "priority": "none",
+                "ownerId": null,
+                "dueDate": null,
+                "descriptionMarkdown": "",
+                "descriptionSource": "client",
+                "projectId": null,
+                "parentTaskId": parent_tid,
+                "createdBy": "acct_1",
+                "createdAt": 1000,
+                "updatedAt": 1000,
+                "deletedAt": null,
+                "deletedBy": null
+            })
+            .to_string(),
+        });
+        entities.push(ReplicaEntity {
+            collection: TASKS_COLLECTION.to_owned(),
+            id: dup_tid.clone(),
+            number: Some(3),
+            data_json: json!({
+                "id": dup_tid,
+                "number": 3,
+                "identifier": "PAY-3",
+                "title": "Duplicate",
+                "statusId": "status_duplicate",
+                "priority": "none",
+                "ownerId": null,
+                "dueDate": null,
+                "descriptionMarkdown": "",
+                "descriptionSource": "client",
+                "projectId": synced_pid,
+                "parentTaskId": null,
+                "createdBy": "acct_1",
+                "createdAt": 1000,
+                "updatedAt": 1000,
+                "deletedAt": null,
+                "deletedBy": null
+            })
+            .to_string(),
+        });
+
+        assert_eq!(
+            store
+                .apply_snapshot(
+                    &scope,
+                    "ws-pay",
+                    1,
+                    entities,
+                    WorkspaceSyncMetadata {
+                        key: "PAY".to_owned(),
+                        role: WorkspaceRole::Owner,
+                    },
+                )
+                .unwrap(),
+            SyncResult::Ok
+        );
+
+        let view = store
+            .read_project_view(&scope, "ws-pay", &synced_pid)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            view.project.status,
+            crate::workspace_replica::projects::ProjectStatus::Backlog
+        );
+        assert_eq!(view.progress.completed, 1);
+        assert_eq!(view.progress.total, 2);
+        assert_eq!(view.progress.ratio, Some(0.5));
+
+        // Starting the child task offline auto-starts the inherited Project!
+        assert_eq!(
+            store
+                .enqueue(
+                    &scope,
+                    "ws-pay",
+                    ReplicaMutation {
+                        mutation_id: Uuid::new_v4().to_string(),
+                        mutation_type: UPDATE_TASK_MUTATION.to_owned(),
+                        payload: json!({ "id": child_tid, "statusId": "status_in_progress" }),
+                    },
+                )
+                .unwrap(),
+            EnqueueResult::Ok
+        );
+        let auto_started = store
+            .read_project_view(&scope, "ws-pay", &synced_pid)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            auto_started.project.status,
+            crate::workspace_replica::projects::ProjectStatus::InProgress
+        );
+
+        // Offline create -> update -> delete -> restore lifecycle.
+        let offline_pid = Uuid::new_v4().to_string();
+        assert_eq!(
+            store
+                .enqueue(
+                    &scope,
+                    "ws-pay",
+                    ReplicaMutation {
+                        mutation_id: Uuid::new_v4().to_string(),
+                        mutation_type: CREATE_PROJECT_MUTATION.to_owned(),
+                        payload: json!({ "id": offline_pid, "name": "Offline Project" }),
+                    },
+                )
+                .unwrap(),
+            EnqueueResult::Ok
+        );
+        assert_eq!(
+            store
+                .enqueue(
+                    &scope,
+                    "ws-pay",
+                    ReplicaMutation {
+                        mutation_id: Uuid::new_v4().to_string(),
+                        mutation_type: UPDATE_PROJECT_MUTATION.to_owned(),
+                        payload: json!({ "id": offline_pid, "status": "paused" }),
+                    },
+                )
+                .unwrap(),
+            EnqueueResult::Ok
+        );
+        let list = store.read_project_list(&scope, "ws-pay").unwrap().unwrap();
+        assert_eq!(list.projects.len(), 2);
+
+        assert_eq!(
+            store
+                .enqueue(
+                    &scope,
+                    "ws-pay",
+                    ReplicaMutation {
+                        mutation_id: Uuid::new_v4().to_string(),
+                        mutation_type: DELETE_PROJECT_MUTATION.to_owned(),
+                        payload: json!({ "id": offline_pid }),
+                    },
+                )
+                .unwrap(),
+            EnqueueResult::Ok
+        );
+        let hidden = store.read_project_list(&scope, "ws-pay").unwrap().unwrap();
+        assert_eq!(hidden.projects.len(), 1);
+        let tombstone = store
+            .read_project_view(&scope, "ws-pay", &offline_pid)
+            .unwrap()
+            .unwrap();
+        assert!(tombstone.project.deleted_at.is_some());
+        assert_eq!(tombstone.project.deleted_by.as_deref(), Some("acct_1"));
+
+        assert_eq!(
+            store
+                .enqueue(
+                    &scope,
+                    "ws-pay",
+                    ReplicaMutation {
+                        mutation_id: Uuid::new_v4().to_string(),
+                        mutation_type: RESTORE_PROJECT_MUTATION.to_owned(),
+                        payload: json!({ "id": offline_pid }),
+                    },
+                )
+                .unwrap(),
+            EnqueueResult::Ok
+        );
+        let restored_list = store.read_project_list(&scope, "ws-pay").unwrap().unwrap();
+        assert_eq!(restored_list.projects.len(), 2);
+
+        // Downgrade DB to v3 and reopen: migration 4 invalidates checkpoint while preserving offline view.
+        store.close();
+        {
+            let conn = Connection::open(dir.join(REPLICA_DATABASE_FILE)).unwrap();
+            conn.execute_batch(
+                "DELETE FROM replica_entities WHERE collection = 'project_events';
+                 ALTER TABLE replica_sync DROP COLUMN needs_content_snapshot;
+                 DROP TABLE IF EXISTS replica_snapshot_staging;
+                 DELETE FROM schema_migrations WHERE namespace = 'workspace_replica' AND version >= 4;",
+            )
+            .unwrap();
+        }
+        let upgraded = WorkspaceReplicaStore::open(&dir).expect("reopen upgraded store");
+        assert_eq!(upgraded.checkpoint(&scope, "ws-pay").unwrap(), None);
+        let offline_after_upgrade = upgraded
+            .read_project_view(&scope, "ws-pay", &offline_pid)
+            .unwrap()
+            .unwrap();
+        assert_eq!(offline_after_upgrade.project.name, "Offline Project");
+        assert_eq!(
+            offline_after_upgrade.project.status,
+            crate::workspace_replica::projects::ProjectStatus::Paused
+        );
+
+        upgraded.close();
         let _ = fs::remove_dir_all(&dir);
     }
 }

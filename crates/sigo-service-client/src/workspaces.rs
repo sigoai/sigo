@@ -463,6 +463,35 @@ pub fn encode_ws_subprotocol_token(token: &str) -> String {
     }
 }
 
+async fn parse_orpc_mutate_response<T: for<'de> Deserialize<'de>>(
+    response: reqwest::Response,
+) -> ServiceResult<T> {
+    let status = response.status().as_u16();
+    if status == 401 {
+        return Err(ServiceError::Unauthorized);
+    }
+    if status == 429 {
+        return Err(ServiceError::RateLimited);
+    }
+    if !(200..300).contains(&status) {
+        let parsed = response.json::<OrpcErrorEnvelope>().await.ok();
+        let (code, message) = match parsed.and_then(|e| e.json) {
+            Some(err) => (err.code, err.message),
+            None => (None, None),
+        };
+        return Err(ServiceError::Status {
+            status,
+            code,
+            message,
+        });
+    }
+    let envelope: OrpcResponseEnvelope<T> = response
+        .json()
+        .await
+        .map_err(|err| ServiceError::InvalidResponse(err.to_string()))?;
+    Ok(envelope.json)
+}
+
 async fn parse_orpc_response<T: for<'de> Deserialize<'de>>(
     response: reqwest::Response,
 ) -> ServiceResult<T> {
@@ -743,7 +772,7 @@ impl ServiceClient {
             .json(&OrpcEnvelope { json: input })
             .send()
             .await?;
-        parse_orpc_response(response).await
+        parse_orpc_mutate_response(response).await
     }
 
     /// Resolves a Task identifier (`PAY-41` or former Workspace key) via `GET /v1/workspaces/tasks/resolve`.
