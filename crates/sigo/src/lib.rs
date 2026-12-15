@@ -17,6 +17,7 @@ pub mod inbox;
 pub mod local_state;
 pub mod output;
 pub mod project;
+pub mod remote_computer;
 pub mod runtime_host;
 pub mod status;
 pub mod table;

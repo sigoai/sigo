@@ -43,6 +43,9 @@ const service = await startService({
   relayPort,
   webOrigin: "https://web.example.test",
   outbound: (request) => github.outbound(request),
+  ...(process.env.SIGO_CLOUD_ADMIN_SECRET
+    ? { bindings: { SIGO_CLOUD_ADMIN_SECRET: process.env.SIGO_CLOUD_ADMIN_SECRET } }
+    : {}),
 });
 
 async function shutdown(code = 0) {

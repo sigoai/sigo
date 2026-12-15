@@ -18,19 +18,35 @@ use std::time::{Duration, Instant};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STD;
 use serde::Serialize;
+use sigo_channel::session::MuxStream;
 use sigo_daemon::client::LocalDaemonClient;
+use sigo_protocol::terminals::v1::GetCatalogResponse;
 use sigo_records::records::{
     ControlOwner, DownstreamRecord, InputReceiptResult, InputRejection,
     MAX_TERMINAL_INPUT_CHUNK_BYTES, MountMode, RecordDecoder,
     TERMINAL_RECORDS_INITIAL_GRID_VERSION, TakeResult, TerminalGrid, TerminalReference,
     TerminalResumeCursor, UpstreamRecord, encode_upstream,
 };
+use sigo_records::reference::{
+    ReferenceResolution, ResourceKind, parse_reference, resolve_reference,
+};
+use sigo_service_client::cloud::{CloudEnvironmentState, CloudWakeOutcome};
+use sigo_service_client::{ServiceClient, ServiceError};
 use tokio::sync::mpsc;
 
 use crate::codes::{ErrorCode, ExitCode};
-use crate::local_state::cli_state_dir;
+use crate::computer::{
+    CatalogEntry, ComputerCatalog, load_computer_catalog, require_generation, select_computer,
+};
+use crate::local_state::{cli_state_dir, read_environment_id_if_exists};
 use crate::output::{CliError, OutputWriter};
-use crate::terminal::{build_current_thread_runtime, fetch_local_catalog, resolve_pane_or_fail};
+use crate::remote_computer::{
+    RemoteConnectError, RemotePeerSession, connect_remote_peer, ensure_local_daemon_running,
+};
+use crate::terminal::{
+    build_current_thread_runtime, fetch_local_catalog, read_reference_context, resolve_pane_or_fail,
+};
+use crate::workbench::project_workbench_catalog;
 
 const MOUNT_ID: u32 = 1;
 const MAX_QUEUED_INPUT_BYTES: usize = 16 * 1024;
@@ -39,6 +55,10 @@ const RECONNECT_WINDOW: Duration = Duration::from_secs(30);
 const RECONNECT_DELAYS_MS: &[u64] = &[0, 100, 250, 500, 1_000, 2_000];
 const RESIZE_DEBOUNCE: Duration = Duration::from_millis(25);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
+const CLOUD_READINESS_WAIT: Duration = Duration::from_secs(30);
+const CLOUD_PROBE_WAIT: Duration = Duration::from_secs(2);
+const CLOUD_RETRY_INTERVAL: Duration = Duration::from_millis(1_250);
+const REMOTE_CATALOG_TIMEOUT: Duration = Duration::from_secs(16);
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -126,6 +146,522 @@ fn geometry_fd() -> libc::c_int {
     }
 }
 
+enum AttachConnection {
+    Local(LocalDaemonClient),
+    Remote(RemotePeerSession),
+}
+
+impl AttachConnection {
+    fn open_terminal_records_stream(&self) -> Option<MuxStream> {
+        match self {
+            Self::Local(c) => c.open_terminal_records_stream().ok(),
+            Self::Remote(p) => p.open_terminal_records_stream().ok(),
+        }
+    }
+
+    fn close(self) {
+        match self {
+            Self::Local(c) => c.close(),
+            Self::Remote(p) => p.close(),
+        }
+    }
+}
+
+struct RemoteAttachTarget {
+    catalog: ComputerCatalog,
+    entry: CatalogEntry,
+    initial_peer: Option<RemotePeerSession>,
+}
+
+enum AttachTarget {
+    Local,
+    Remote(Box<RemoteAttachTarget>),
+}
+
+enum PreparedAttach {
+    Ready {
+        target: AttachTarget,
+        reference: TerminalReference,
+    },
+    Cancelled,
+}
+
+fn cloud_timeout_error() -> CliError {
+    CliError::new(
+        ErrorCode::CloudWakeFailed,
+        "The selected Terminal did not become ready after the Cloud wake request.",
+        "Check the Computer's connection and the Terminal reference with sigo terminal list, then retry attach.",
+    )
+}
+
+fn cloud_quota_error() -> CliError {
+    CliError::new(
+        ErrorCode::CloudWakeFailed,
+        "The account has used its daily Cloud runtime.",
+        "Check your Cloud plan or retry attach after the daily allowance resets.",
+    )
+}
+
+fn report_cloud_progress(output: &mut OutputWriter<'_>, state: &'static str, message: &str) {
+    output.progress(message);
+    if output.is_json() {
+        output.record(&AttachStatusRecord {
+            record_type: "terminal_attach_status",
+            state,
+            message: Some(message),
+        });
+    }
+}
+
+fn resolve_remote_pane_ref(
+    resp: &GetCatalogResponse,
+    computer_name: &str,
+    selector: Option<&str>,
+    require_ready: bool,
+) -> Option<TerminalReference> {
+    let mut patched = resp.clone();
+    if !computer_name.is_empty() {
+        patched.name = computer_name.to_owned();
+    }
+    let projected =
+        project_workbench_catalog(&patched, Some(ResourceKind::Pane), read_reference_context());
+    let ReferenceResolution::Resolved { location } = resolve_reference(
+        &projected.catalog,
+        ResourceKind::Pane,
+        selector,
+        Some(&projected.context),
+    ) else {
+        return None;
+    };
+    let target_id = location.target_id?;
+    let address = location.terminal_address?;
+    if require_ready {
+        let ready = resp.targets.iter().any(|t| {
+            t.id == target_id
+                && t.status == "ready"
+                && t.terminals.iter().any(|term| term.address == address)
+        });
+        if !ready {
+            return None;
+        }
+    }
+    Some(TerminalReference {
+        environment_id: location.computer_id,
+        core_id: target_id,
+        address,
+    })
+}
+
+fn encode_computer_part(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        if matches!(byte, b'%' | b':' | b'/') {
+            out.push_str(&format!("%{byte:02X}"));
+        } else {
+            out.push(byte as char);
+        }
+    }
+    out
+}
+
+async fn try_read_remote_attach_target(
+    state_dir: &Path,
+    catalog: &ComputerCatalog,
+    entry: &CatalogEntry,
+    selector: Option<&str>,
+    timeout: Duration,
+    require_ready: bool,
+) -> Result<(RemotePeerSession, TerminalReference), RemoteConnectError> {
+    let peer = connect_remote_peer(state_dir, catalog, entry, timeout).await?;
+    let resp = match peer.get_workbench_catalog(timeout).await {
+        Ok(resp) => resp,
+        Err(_) => {
+            peer.close();
+            return Err(RemoteConnectError::ComputerOffline(CliError::new(
+                ErrorCode::ComputerOffline,
+                "The selected Computer is offline.",
+                "sigo computer list",
+            )));
+        }
+    };
+    if resp.environment_id != entry.computer.id {
+        peer.close();
+        return Err(RemoteConnectError::Unconfirmed(CliError::new(
+            ErrorCode::Failed,
+            "Unexpected Computer catalog reply.",
+            "sigo terminal list",
+        )));
+    }
+    match resolve_remote_pane_ref(&resp, &entry.computer.name, selector, require_ready) {
+        Some(term_ref) => Ok((peer, term_ref)),
+        None => {
+            peer.close();
+            if require_ready {
+                Err(RemoteConnectError::ComputerOffline(CliError::new(
+                    ErrorCode::ComputerOffline,
+                    "The selected core is unavailable.",
+                    "sigo status",
+                )))
+            } else {
+                Err(RemoteConnectError::Other(CliError::new(
+                    ErrorCode::Failed,
+                    "The selected Terminal is unavailable.",
+                    "sigo terminal list",
+                )))
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+async fn prepare_attach_target(
+    state_dir: &Path,
+    reference: Option<&str>,
+    output: &mut OutputWriter<'_>,
+) -> Result<PreparedAttach, CliError> {
+    use tokio::signal::unix::{SignalKind, signal};
+
+    if let Some(sel) = reference
+        && parse_reference(sel, ResourceKind::Pane).is_none()
+    {
+        return Err(CliError::new(
+            ErrorCode::Usage,
+            format!(
+                "Invalid Terminal reference: {sel}. Use {}.",
+                ResourceKind::Pane.usage()
+            ),
+            "sigo terminal attach --help",
+        ));
+    }
+
+    let computer_part = reference
+        .and_then(|sel| parse_reference(sel, ResourceKind::Pane))
+        .and_then(|parts| parts.computer);
+
+    // Determine whether the selector targets a remote Computer (matching workbench-catalog.ts).
+    let local_id = read_environment_id_if_exists(state_dir);
+    let remote_selection = if let Some(ref comp) = computer_part {
+        let matches_local = local_id
+            .as_deref()
+            .is_some_and(|id| id == comp || id.to_lowercase().starts_with(&comp.to_lowercase()));
+        if matches_local {
+            None
+        } else if let Ok(local_cat) = fetch_local_catalog(state_dir).await {
+            let encoded = encode_computer_part(comp);
+            if matches!(
+                resolve_reference(
+                    &local_cat.catalog,
+                    ResourceKind::Computer,
+                    Some(&encoded),
+                    None
+                ),
+                ReferenceResolution::Resolved { .. }
+            ) {
+                None
+            } else {
+                let account_cat = load_computer_catalog(state_dir).await?;
+                let selected =
+                    select_computer(&account_cat, Some(&encoded), "sigo terminal attach")?.clone();
+                if selected.computer.local {
+                    None
+                } else {
+                    Some((account_cat, selected))
+                }
+            }
+        } else {
+            // Local daemon is offline! Still resolve account catalog so we know if this is a
+            // remote Computer — if so, ensure_local_daemon_running will fail with exit 5 and
+            // ZERO Cloud wake!
+            let encoded = encode_computer_part(comp);
+            if let Ok(account_cat) = load_computer_catalog(state_dir).await {
+                let maybe_remote =
+                    select_computer(&account_cat, Some(&encoded), "sigo terminal attach")
+                        .ok()
+                        .filter(|selected| !selected.computer.local)
+                        .cloned();
+                maybe_remote.map(|selected| (account_cat, selected))
+            } else {
+                None
+            }
+        }
+    } else {
+        None
+    };
+
+    let Some((catalog, entry)) = remote_selection else {
+        let projected = fetch_local_catalog(state_dir).await?;
+        let (row, _loc) =
+            resolve_pane_or_fail(&projected, reference, "sigo terminal attach", false)?;
+        return Ok(PreparedAttach::Ready {
+            target: AttachTarget::Local,
+            reference: TerminalReference {
+                environment_id: row.computer_id.clone(),
+                core_id: row.target_id.clone(),
+                address: row.address.clone(),
+            },
+        });
+    };
+
+    // Remote Computer attach path with Cloud auto-wake (mirrors apps/cli/src/cloud-terminal-attach.ts).
+    // 1. Originating local daemon MUST be running before any remote access or Cloud wake!
+    if let Err(err) = ensure_local_daemon_running(state_dir).await {
+        return Err(err.into_cli_error());
+    }
+
+    let mut sigint = signal(SignalKind::interrupt()).ok();
+    let mut sigterm = signal(SignalKind::terminate()).ok();
+    let mut sighup = signal(SignalKind::hangup()).ok();
+    let mut sigquit = signal(SignalKind::quit()).ok();
+
+    // 2. Initial read attempt if directory says Computer is online.
+    let initial_err = if entry.computer.online {
+        tokio::select! {
+            biased;
+            _ = recv_stop_signal(&mut sigint, &mut sigterm, &mut sighup, &mut sigquit) => {
+                return Ok(PreparedAttach::Cancelled);
+            }
+            res = try_read_remote_attach_target(
+                state_dir,
+                &catalog,
+                &entry,
+                reference,
+                REMOTE_CATALOG_TIMEOUT,
+                false,
+            ) => match res {
+                Ok((peer, term_ref)) => {
+                    return Ok(PreparedAttach::Ready {
+                        target: AttachTarget::Remote(Box::new(RemoteAttachTarget {
+                            catalog,
+                            entry,
+                            initial_peer: Some(peer),
+                        })),
+                        reference: term_ref,
+                    });
+                }
+                Err(err) => err,
+            }
+        }
+    } else {
+        RemoteConnectError::ComputerOffline(CliError::new(
+            ErrorCode::ComputerOffline,
+            "The selected Computer is offline.",
+            "sigo computer list",
+        ))
+    };
+
+    if !initial_err.is_cloud_wake_eligible() {
+        return Err(initial_err.into_cli_error());
+    }
+
+    // 3. Check Cloud environment status (zero-wake GET /v1/cloud/environments/:id).
+    let deadline = Instant::now() + CLOUD_READINESS_WAIT;
+    let probe_client = ServiceClient::with_timeout(catalog.service.clone(), CLOUD_PROBE_WAIT)
+        .map_err(|_| {
+            CliError::new(
+                ErrorCode::CloudWakeFailed,
+                "Could not check the selected Cloud Computer with the Service.",
+                "Check your Service connection and account with sigo whoami, then retry attach.",
+            )
+        })?;
+
+    let status_res = tokio::select! {
+        biased;
+        _ = recv_stop_signal(&mut sigint, &mut sigterm, &mut sighup, &mut sigquit) => {
+            return Ok(PreparedAttach::Cancelled);
+        }
+        res = probe_client.fetch_cloud_environment_status(&catalog.bearer, &entry.computer.id) => res,
+    };
+
+    let mut status = match status_res {
+        Ok(st) if st.environment_id == entry.computer.id => st,
+        Err(ServiceError::NotFound) => return Err(initial_err.into_cli_error()),
+        _ => {
+            return Err(CliError::new(
+                ErrorCode::CloudWakeFailed,
+                "Could not check the selected Cloud Computer with the Service.",
+                "Check your Service connection and account with sigo whoami, then retry attach.",
+            ));
+        }
+    };
+
+    let generation = require_generation(entry.generation.as_deref())?.to_owned();
+
+    // 4. If directory showed offline, try one quick probe before spending Cloud runtime.
+    if !entry.computer.online {
+        let probe_res = tokio::select! {
+            biased;
+            _ = recv_stop_signal(&mut sigint, &mut sigterm, &mut sighup, &mut sigquit) => {
+                return Ok(PreparedAttach::Cancelled);
+            }
+            res = try_read_remote_attach_target(
+                state_dir,
+                &catalog,
+                &entry,
+                reference,
+                CLOUD_PROBE_WAIT,
+                true,
+            ) => res,
+        };
+        match probe_res {
+            Ok((peer, term_ref)) => {
+                return Ok(PreparedAttach::Ready {
+                    target: AttachTarget::Remote(Box::new(RemoteAttachTarget {
+                        catalog,
+                        entry,
+                        initial_peer: Some(peer),
+                    })),
+                    reference: term_ref,
+                });
+            }
+            Err(err) if !err.is_cloud_wake_eligible() => return Err(err.into_cli_error()),
+            Err(_) => {}
+        }
+    }
+
+    // 5. Wake if Hibernated!
+    if status.state == CloudEnvironmentState::Hibernated {
+        report_cloud_progress(output, "waking", "Waking Cloud Computer...");
+        let wake_client = ServiceClient::with_timeout(
+            catalog.service.clone(),
+            CLOUD_READINESS_WAIT,
+        )
+        .map_err(|_| {
+            CliError::new(
+                ErrorCode::CloudWakeFailed,
+                "The Service could not wake the selected Cloud Computer.",
+                "Check your Cloud plan and the Computer in the Workbench, then retry attach.",
+            )
+        })?;
+        let wake_res = tokio::select! {
+            biased;
+            _ = recv_stop_signal(&mut sigint, &mut sigterm, &mut sighup, &mut sigquit) => {
+                return Ok(PreparedAttach::Cancelled);
+            }
+            _ = tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)) => {
+                return Err(cloud_timeout_error());
+            }
+            res = wake_client.wake_cloud_environment(
+                &catalog.bearer,
+                &entry.computer.id,
+                Some("terminal_attach"),
+                Some(&generation),
+            ) => res,
+        };
+        match wake_res {
+            Ok(CloudWakeOutcome::Awake(st)) if st.environment_id == entry.computer.id => {
+                status = st;
+            }
+            Ok(CloudWakeOutcome::QuotaExhausted) => return Err(cloud_quota_error()),
+            Err(ServiceError::PreconditionFailed) => {
+                return Err(CliError::new(
+                    ErrorCode::CloudWakeFailed,
+                    "The selected Cloud Computer link changed before it could wake.",
+                    "Check the current link with sigo computer list, then retry attach.",
+                ));
+            }
+            _ => {
+                return Err(CliError::new(
+                    ErrorCode::CloudWakeFailed,
+                    "The Service could not wake the selected Cloud Computer.",
+                    "Check your Cloud plan and the Computer in the Workbench, then retry attach.",
+                ));
+            }
+        }
+    }
+
+    // 6. Wait for the woken Cloud Computer and requested Terminal to become ready.
+    report_cloud_progress(
+        output,
+        "waiting_for_terminal",
+        "Waiting for the selected Terminal...",
+    );
+
+    loop {
+        if Instant::now() >= deadline {
+            return Err(cloud_timeout_error());
+        }
+        if status.quota_exhausted {
+            return Err(cloud_quota_error());
+        }
+        if status.state == CloudEnvironmentState::Hibernated {
+            return Err(CliError::new(
+                ErrorCode::CloudWakeFailed,
+                "The Service could not wake the selected Cloud Computer.",
+                "Check your Cloud plan and the Computer in the Workbench, then retry attach.",
+            ));
+        }
+
+        if status.state == CloudEnvironmentState::Running {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            let attempt_timeout = remaining.min(CLOUD_PROBE_WAIT);
+            if !attempt_timeout.is_zero() {
+                let attempt = tokio::select! {
+                    biased;
+                    _ = recv_stop_signal(&mut sigint, &mut sigterm, &mut sighup, &mut sigquit) => {
+                        return Ok(PreparedAttach::Cancelled);
+                    }
+                    res = try_read_remote_attach_target(
+                        state_dir,
+                        &catalog,
+                        &entry,
+                        reference,
+                        attempt_timeout,
+                        true,
+                    ) => res,
+                };
+                match attempt {
+                    Ok((peer, term_ref)) => {
+                        return Ok(PreparedAttach::Ready {
+                            target: AttachTarget::Remote(Box::new(RemoteAttachTarget {
+                                catalog,
+                                entry,
+                                initial_peer: Some(peer),
+                            })),
+                            reference: term_ref,
+                        });
+                    }
+                    Err(RemoteConnectError::Other(err)) => return Err(err),
+                    Err(_) => {}
+                }
+            }
+        }
+
+        let sleep_until = Instant::now() + CLOUD_RETRY_INTERVAL;
+        let next_tick = sleep_until.min(deadline);
+        tokio::select! {
+            biased;
+            _ = recv_stop_signal(&mut sigint, &mut sigterm, &mut sighup, &mut sigquit) => {
+                return Ok(PreparedAttach::Cancelled);
+            }
+            _ = tokio::time::sleep_until(tokio::time::Instant::from_std(next_tick)) => {}
+        }
+        if Instant::now() >= deadline {
+            return Err(cloud_timeout_error());
+        }
+
+        let refreshed = tokio::select! {
+            biased;
+            _ = recv_stop_signal(&mut sigint, &mut sigterm, &mut sighup, &mut sigquit) => {
+                return Ok(PreparedAttach::Cancelled);
+            }
+            _ = tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)) => {
+                return Err(cloud_timeout_error());
+            }
+            res = probe_client.fetch_cloud_environment_status(&catalog.bearer, &entry.computer.id) => res,
+        };
+        match refreshed {
+            Ok(st) if st.environment_id == entry.computer.id => status = st,
+            _ => {
+                return Err(CliError::new(
+                    ErrorCode::CloudWakeFailed,
+                    "The Service could not wake the selected Cloud Computer.",
+                    "Check your Cloud plan and the Computer in the Workbench, then retry attach.",
+                ));
+            }
+        }
+    }
+}
+
 /// Runs `sigo terminal attach [reference] [--json]`.
 pub fn run_attach(reference: Option<String>, output: &mut OutputWriter<'_>) -> ExitCode {
     if !std::io::stdin().is_terminal() {
@@ -149,27 +685,18 @@ pub fn run_attach(reference: Option<String>, output: &mut OutputWriter<'_>) -> E
         Err(err) => return output.failure(&err),
     };
 
-    // Resolve selector to concrete local TerminalReference before entering raw mode.
-    let target_ref = match rt.block_on(async {
-        let projected = fetch_local_catalog(&state_dir).await?;
-        let (row, _loc) = resolve_pane_or_fail(
-            &projected,
-            reference.as_deref(),
-            "sigo terminal attach",
-            false,
-        )?;
-        Ok::<TerminalReference, CliError>(TerminalReference {
-            environment_id: row.computer_id.clone(),
-            core_id: row.target_id.clone(),
-            address: row.address.clone(),
-        })
-    }) {
-        Ok(r) => r,
-        Err(err) => return output.failure(&err),
-    };
-
     #[cfg(unix)]
     {
+        let (target, target_ref) = match rt.block_on(prepare_attach_target(
+            &state_dir,
+            reference.as_deref(),
+            output,
+        )) {
+            Ok(PreparedAttach::Ready { target, reference }) => (target, reference),
+            Ok(PreparedAttach::Cancelled) => return ExitCode::Success,
+            Err(err) => return output.failure(&err),
+        };
+
         let raw_guard = match RawModeGuard::enter(libc::STDIN_FILENO) {
             Ok(g) => g,
             Err(err) => {
@@ -181,7 +708,7 @@ pub fn run_attach(reference: Option<String>, output: &mut OutputWriter<'_>) -> E
             }
         };
 
-        let exit_code = rt.block_on(run_attach_loop(&state_dir, target_ref, output));
+        let exit_code = rt.block_on(run_attach_loop(&state_dir, target, target_ref, output));
         // Explicitly drop raw mode guard before returning so `termios` is always restored cleanly.
         drop(raw_guard);
         exit_code
@@ -189,7 +716,7 @@ pub fn run_attach(reference: Option<String>, output: &mut OutputWriter<'_>) -> E
 
     #[cfg(not(unix))]
     {
-        let _ = (state_dir, target_ref);
+        let _ = (state_dir, reference, rt);
         output.failure(&CliError::new(
             ErrorCode::Failed,
             "Interactive terminal attach is only supported on Unix systems.",
@@ -462,6 +989,7 @@ enum AttemptOutcome {
 #[cfg(unix)]
 async fn run_attach_loop(
     state_dir: &Path,
+    mut target: AttachTarget,
     reference: TerminalReference,
     output: &mut OutputWriter<'_>,
 ) -> ExitCode {
@@ -483,6 +1011,7 @@ async fn run_attach_loop(
         state.reconnected_this_attempt = false;
         let outcome = run_single_connection(
             state_dir,
+            &mut target,
             &reference,
             &mut state,
             output,
@@ -563,6 +1092,7 @@ async fn run_attach_loop(
 #[allow(clippy::too_many_arguments)]
 async fn run_single_connection(
     state_dir: &Path,
+    target: &mut AttachTarget,
     reference: &TerminalReference,
     state: &mut AttachState,
     output: &mut OutputWriter<'_>,
@@ -573,10 +1103,33 @@ async fn run_single_connection(
     sigquit: &mut Option<tokio::signal::unix::Signal>,
     sigwinch: &mut Option<tokio::signal::unix::Signal>,
 ) -> AttemptOutcome {
-    let Ok(client) = LocalDaemonClient::connect(state_dir, CONNECT_TIMEOUT).await else {
-        return AttemptOutcome::Disconnected;
+    let client = match target {
+        AttachTarget::Local => {
+            let Ok(c) = LocalDaemonClient::connect(state_dir, CONNECT_TIMEOUT).await else {
+                return AttemptOutcome::Disconnected;
+            };
+            AttachConnection::Local(c)
+        }
+        AttachTarget::Remote(remote) => {
+            if let Some(peer) = remote.initial_peer.take() {
+                AttachConnection::Remote(peer)
+            } else {
+                match connect_remote_peer(
+                    state_dir,
+                    &remote.catalog,
+                    &remote.entry,
+                    CONNECT_TIMEOUT,
+                )
+                .await
+                {
+                    Ok(peer) => AttachConnection::Remote(peer),
+                    Err(RemoteConnectError::Other(err)) => return AttemptOutcome::Fatal(err),
+                    Err(_) => return AttemptOutcome::Disconnected,
+                }
+            }
+        }
     };
-    let Ok(raw_stream) = client.open_terminal_records_stream() else {
+    let Some(raw_stream) = client.open_terminal_records_stream() else {
         client.close();
         return AttemptOutcome::Disconnected;
     };

@@ -4,6 +4,7 @@ pub mod access;
 pub mod account_link;
 pub mod agents;
 pub mod client;
+pub mod cloud_host;
 pub mod computer;
 pub mod conversations;
 pub mod core_manage;

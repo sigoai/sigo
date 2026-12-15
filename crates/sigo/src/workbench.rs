@@ -21,8 +21,10 @@ use sigo_store::read_instance_holder;
 use url::Url;
 
 use crate::codes::{ErrorCode, ExitCode};
+use crate::computer::{load_computer_catalog, select_computer};
 use crate::local_state::cli_state_dir;
 use crate::output::{CliError, OutputWriter};
+use crate::remote_computer::{RemotePeerSession, connect_remote_peer};
 use crate::table::format_table;
 use crate::terminal::{
     TerminalRow, WorkbenchIssue, build_current_thread_runtime, map_daemon_connect_error,
@@ -613,6 +615,55 @@ fn open_in_browser_detached(url: &str) {
     let _ = url;
 }
 
+fn encode_computer_selector(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        if matches!(byte, b'%' | b':' | b'/') {
+            out.push_str(&format!("%{byte:02X}"));
+        } else {
+            out.push(byte as char);
+        }
+    }
+    out
+}
+
+async fn fetch_remote_workbench_catalog(
+    state_dir: &Path,
+    computer_selector: &str,
+    kind: Option<ResourceKind>,
+    command: &str,
+) -> Result<(RemotePeerSession, ProjectedWorkbenchCatalog), CliError> {
+    let account_catalog = load_computer_catalog(state_dir).await?;
+    let encoded = encode_computer_selector(computer_selector);
+    let selected = select_computer(&account_catalog, Some(&encoded), command)?;
+    if !selected.computer.online {
+        return Err(CliError::new(
+            ErrorCode::ComputerOffline,
+            "The selected Computer is offline.",
+            "sigo computer list",
+        ));
+    }
+    let peer = connect_remote_peer(state_dir, &account_catalog, selected, CATALOG_TIMEOUT)
+        .await
+        .map_err(|err| err.into_cli_error())?;
+    let mut resp = match peer.get_workbench_catalog(CATALOG_TIMEOUT).await {
+        Ok(resp) => resp,
+        Err(_) => {
+            peer.close();
+            return Err(CliError::new(
+                ErrorCode::ComputerOffline,
+                "The selected Computer is offline.",
+                "sigo computer list",
+            ));
+        }
+    };
+    if !selected.computer.name.is_empty() {
+        resp.name = selected.computer.name.clone();
+    }
+    let projected = project_workbench_catalog(&resp, kind, read_reference_context());
+    Ok((peer, projected))
+}
+
 /// Runs `sigo terminal list [--computer <c>]`.
 pub fn run_terminal_list(computer: Option<String>, output: &mut OutputWriter<'_>) -> ExitCode {
     let command = "sigo terminal list";
@@ -629,9 +680,24 @@ pub fn run_terminal_list(computer: Option<String>, output: &mut OutputWriter<'_>
     };
 
     let projected = match rt.block_on(async {
-        let (client, projected) = fetch_workbench_catalog(&state_dir, None).await?;
+        let local_res = fetch_workbench_catalog(&state_dir, None).await;
+        if let Some(ref filter) = computer {
+            if let Ok((client, local_proj)) = local_res {
+                client.close();
+                if validate_computer_filter(&local_proj.catalog, Some(filter), command).is_ok() {
+                    return Ok(local_proj);
+                }
+            }
+            let decoded = parse_reference(filter, ResourceKind::Computer)
+                .and_then(|p| p.computer)
+                .unwrap_or_else(|| filter.clone());
+            let (peer, remote_proj) =
+                fetch_remote_workbench_catalog(&state_dir, &decoded, None, command).await?;
+            peer.close();
+            return Ok(remote_proj);
+        }
+        let (client, projected) = local_res?;
         client.close();
-        validate_computer_filter(&projected.catalog, computer.as_deref(), command)?;
         Ok::<_, CliError>(projected)
     }) {
         Ok(p) => p,
@@ -704,8 +770,75 @@ pub fn run_terminal_view(
     }
 
     let result = rt.block_on(async {
-        let (client, projected) =
-            fetch_workbench_catalog(&state_dir, Some(ResourceKind::Pane)).await?;
+        enum CatalogClient {
+            Local(LocalDaemonClient),
+            Remote(RemotePeerSession),
+        }
+        impl CatalogClient {
+            async fn read_screen(
+                &self,
+                req: &ReadScreenRequest,
+            ) -> Result<sigo_protocol::terminals::v1::ReadScreenResponse, RpcError> {
+                match self {
+                    Self::Local(c) => c.read_workbench_screen(req, SCREEN_TIMEOUT).await,
+                    Self::Remote(p) => p.read_workbench_screen(req, SCREEN_TIMEOUT).await,
+                }
+            }
+            fn close(self) {
+                match self {
+                    Self::Local(c) => c.close(),
+                    Self::Remote(p) => p.close(),
+                }
+            }
+        }
+
+        let computer_part = reference
+            .as_deref()
+            .and_then(|sel| parse_reference(sel, ResourceKind::Pane))
+            .and_then(|parts| parts.computer);
+
+        let (client, projected) = if let Some(comp) = computer_part {
+            let local_res = fetch_workbench_catalog(&state_dir, Some(ResourceKind::Pane)).await;
+            let encoded = encode_computer_selector(&comp);
+            match local_res {
+                Ok((local_client, local_proj))
+                    if validate_computer_filter(&local_proj.catalog, Some(&encoded), command)
+                        .is_ok() =>
+                {
+                    (CatalogClient::Local(local_client), local_proj)
+                }
+                Ok((local_client, _)) => {
+                    local_client.close();
+                    let (peer, remote_proj) = fetch_remote_workbench_catalog(
+                        &state_dir,
+                        &comp,
+                        Some(ResourceKind::Pane),
+                        command,
+                    )
+                    .await?;
+                    (CatalogClient::Remote(peer), remote_proj)
+                }
+                Err(local_err) => {
+                    if let Ok((peer, remote_proj)) = fetch_remote_workbench_catalog(
+                        &state_dir,
+                        &comp,
+                        Some(ResourceKind::Pane),
+                        command,
+                    )
+                    .await
+                    {
+                        (CatalogClient::Remote(peer), remote_proj)
+                    } else {
+                        return Err(local_err);
+                    }
+                }
+            }
+        } else {
+            let (local_client, local_proj) =
+                fetch_workbench_catalog(&state_dir, Some(ResourceKind::Pane)).await?;
+            (CatalogClient::Local(local_client), local_proj)
+        };
+
         let loc = match resolve_workbench_reference(
             &projected,
             ResourceKind::Pane,
@@ -761,17 +894,14 @@ pub fn run_terminal_view(
         }
 
         let resp = client
-            .read_workbench_screen(
-                &ReadScreenRequest {
-                    reference: Some(WorkbenchTerminalRef {
-                        environment_id: loc.computer_id.clone(),
-                        core_id: target_id.to_owned(),
-                        address: address.to_owned(),
-                    }),
-                    lines: 0,
-                },
-                SCREEN_TIMEOUT,
-            )
+            .read_screen(&ReadScreenRequest {
+                reference: Some(WorkbenchTerminalRef {
+                    environment_id: loc.computer_id.clone(),
+                    core_id: target_id.to_owned(),
+                    address: address.to_owned(),
+                }),
+                lines: 0,
+            })
             .await
             .map_err(map_screen_rpc_error)?;
         client.close();

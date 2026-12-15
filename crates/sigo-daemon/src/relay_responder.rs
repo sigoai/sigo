@@ -54,7 +54,8 @@ use crate::peer::PeerCredentials;
 use crate::rpc_server::{
     DaemonRpcState, register_computer_handlers, register_environment_handlers,
     register_environment_handlers_for_caller, register_terminal_handlers,
-    register_terminal_handlers_for_caller, register_workspace_replica_handlers_for_caller,
+    register_terminal_handlers_for_caller, register_workbench_handlers_for_caller,
+    register_workspace_replica_handlers_for_caller,
 };
 use crate::worktree::register_worktree_handlers_for_caller;
 
@@ -604,6 +605,7 @@ async fn serve_relay_mux_session(
     register_layout_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
     register_worktree_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
     register_workspace_replica_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
+    register_workbench_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
     register_terminal_handlers_for_caller(&server, Arc::clone(&rpc_state), caller);
     // ComputerService is Local-owner-only; pass non-owner credentials so Relay callers are refused.
     register_computer_handlers(
