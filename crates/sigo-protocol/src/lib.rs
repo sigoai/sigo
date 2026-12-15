@@ -280,6 +280,7 @@ pub const METHOD_FILES_WATCH_CHANGES: &str = "/sigo.files.v1.FilesService/WatchC
 pub const METHOD_FILES_READ_DIFF: &str = "/sigo.files.v1.FilesService/ReadDiff";
 pub const METHOD_FILES_SET_VISIBILITY: &str = "/sigo.files.v1.FilesService/SetVisibility";
 pub const METHOD_FILES_SET_OPEN_FILES: &str = "/sigo.files.v1.FilesService/SetOpenFiles";
+pub const METHOD_FILES_SEARCH: &str = "/sigo.files.v1.FilesService/Search";
 
 /// Fully qualified RPC method paths for `sigo.layout.v1.LayoutService`.
 pub const METHOD_LAYOUT_READ: &str = "/sigo.layout.v1.LayoutService/ReadLayout";

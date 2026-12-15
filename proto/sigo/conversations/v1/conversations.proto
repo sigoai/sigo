@@ -73,6 +73,16 @@ message StopTurn {
   uint64 seq = 1 [jstype = JS_NUMBER];
 }
 
+message ListCommands {
+  uint64 seq = 1 [jstype = JS_NUMBER];
+}
+
+message SetConfig {
+  uint64 seq = 1 [jstype = JS_NUMBER];
+  string config_id = 2;
+  string value = 3;
+}
+
 message ChannelRequest {
   uint64 id = 1 [jstype = JS_NUMBER];
   oneof payload {
@@ -84,6 +94,8 @@ message ChannelRequest {
     ReadSuggestion suggestion = 7;
     LoadOlder older = 8;
     StopTurn stop = 9;
+    ListCommands commands = 10;
+    SetConfig set_config = 11;
   }
 }
 
@@ -361,6 +373,45 @@ enum ImageFailureReason {
   IMAGE_FAILURE_REASON_FAILED = 5;
 }
 
+enum ConfigFailureReason {
+  CONFIG_FAILURE_REASON_UNSPECIFIED = 0;
+  CONFIG_FAILURE_REASON_FORBIDDEN = 1;
+  CONFIG_FAILURE_REASON_UNAVAILABLE = 2;
+  CONFIG_FAILURE_REASON_NOT_OPEN = 3;
+  CONFIG_FAILURE_REASON_FAILED = 4;
+  CONFIG_FAILURE_REASON_UNKNOWN = 5;
+}
+
+message ConversationCommand {
+  string name = 1;
+  string description = 2;
+  bool terminal = 3;
+  optional string hint = 4;
+}
+
+message ConfigMore {
+  string name = 1;
+  string command = 2;
+}
+
+message ConfigChoice {
+  string value = 1;
+  string name = 2;
+  optional string description = 3;
+  bool danger = 4;
+}
+
+message ConfigOption {
+  string id = 1;
+  string name = 2;
+  optional string category = 3;
+  string value = 4;
+  optional string label = 5;
+  optional string note = 6;
+  optional ConfigMore more = 7;
+  repeated ConfigChoice choices = 8;
+}
+
 message OpenedEvent {
   string conversation_id = 1;
   repeated ConversationEntry entries = 2;
@@ -368,6 +419,7 @@ message OpenedEvent {
   bool refuses_images = 4;
   optional TopicCursor cursor = 5;
   optional TopicCursor from = 6;
+  bool config_follows = 7;
 }
 
 message EntriesEvent {
@@ -382,7 +434,9 @@ message DisplayEvent {
   optional TopicCursor from = 3;
 }
 
-message NotStartedEvent {}
+message NotStartedEvent {
+  repeated ConfigOption config = 1;
+}
 
 message UnavailableEvent {
   UnavailableReason reason = 1;
@@ -440,6 +494,24 @@ message UnsupportedEvent {
   uint64 seq = 2 [jstype = JS_NUMBER];
 }
 
+message CommandsEvent {
+  uint64 seq = 1 [jstype = JS_NUMBER];
+  repeated ConversationCommand commands = 2;
+}
+
+message ConfigEvent {
+  repeated ConfigOption options = 1;
+}
+
+message ConfigSetEvent {
+  uint64 seq = 1 [jstype = JS_NUMBER];
+}
+
+message ConfigFailedEvent {
+  uint64 seq = 1 [jstype = JS_NUMBER];
+  ConfigFailureReason reason = 2;
+}
+
 message ChannelResponse {
   uint64 id = 1 [jstype = JS_NUMBER];
   oneof payload {
@@ -459,5 +531,9 @@ message ChannelResponse {
     SuggestionEvent suggestion = 15;
     OlderEvent older = 16;
     UnsupportedEvent unsupported = 17;
+    CommandsEvent commands = 18;
+    ConfigEvent config = 19;
+    ConfigSetEvent config_set = 20;
+    ConfigFailedEvent config_failed = 21;
   }
 }

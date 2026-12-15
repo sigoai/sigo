@@ -177,6 +177,9 @@ pub fn systemd_user_dir(home: &Path) -> PathBuf {
 }
 
 /// Renders the macOS per-user LaunchAgent plist preserving Desktop attribution and exit classification.
+///
+/// `ProcessType` is `Interactive` because terminal input and echo cross the daemon. Without it,
+/// launchd schedules the daemon below ordinary user processes and a busy Computer delays typing.
 pub fn render_launchd_plist(reg: &ServiceRegistration, executable: &Path) -> String {
     let exe = xml_escape(&executable.to_string_lossy());
     let home = xml_escape(&reg.home.to_string_lossy());
@@ -192,6 +195,7 @@ pub fn render_launchd_plist(reg: &ServiceRegistration, executable: &Path) -> Str
 <key>Label</key><string>{label}</string>
 <key>AssociatedBundleIdentifiers</key><array><string>{ASSOCIATED_BUNDLE_ID}</string></array>
 <key>ProgramArguments</key><array><string>{exe}</string><string>daemon</string><string>run</string></array>
+<key>ProcessType</key><string>Interactive</string>
 <key>RunAtLoad</key><true/>
 <key>ExitTimeOut</key><integer>10</integer>
 <key>ThrottleInterval</key><integer>10</integer>
@@ -959,6 +963,7 @@ mod tests {
         assert!(plist.contains(
             "<key>AssociatedBundleIdentifiers</key><array><string>sh.sigo.desktop</string></array>"
         ));
+        assert!(plist.contains("<key>ProcessType</key><string>Interactive</string>"));
         assert!(plist.contains("<key>RunAtLoad</key><true/>"));
         assert!(plist.contains("<key>SuccessfulExit</key><false/>"));
         assert!(plist.contains("<key>ThrottleInterval</key><integer>10</integer>"));

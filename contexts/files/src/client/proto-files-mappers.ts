@@ -19,6 +19,7 @@ import {
   type ProtoFilesFileDiffMeta,
   type ProtoFilesFileReadMeta,
   type ProtoFilesRootInfo,
+  type ProtoFilesSearchEntry,
   type ProtoFilesWatchFileChange,
   type ProtoWatchEventFrame,
 } from "@sigo/daemon-protocol";
@@ -41,6 +42,8 @@ import {
   type FilesFileKind as ContractFileKind,
   type FilesFileReadMeta,
   type FilesRootInfo,
+  type FilesSearchEntry,
+  type FilesSearchMatchSpan,
   type FilesTerminalPathTarget,
   type FilesWatchEvent,
   type FilesWatchEventKind as ContractWatchEventKind,
@@ -128,11 +131,11 @@ export function mapProtoRpcError(error: unknown, signal?: AbortSignal): FilesCli
   }
   if (isDaemonRpcError(error)) {
     if (error.domainCode === "device_revoked" || error.domainCode === "session_required") {
-      return new FilesClientError("disconnected", error.message || "Device session revoked.");
+      return new FilesClientError("disconnected", error.rpcMessage || "Device session revoked.");
     }
     const parsed = filesErrorCodeSchema.safeParse(error.domainCode);
     if (parsed.success) {
-      return new FilesClientError(parsed.data, error.message || parsed.data);
+      return new FilesClientError(parsed.data, error.rpcMessage || parsed.data);
     }
     const fallbackCode: FilesClientErrorCode =
       error.status === StatusCode.CANCELLED
@@ -144,7 +147,7 @@ export function mapProtoRpcError(error: unknown, signal?: AbortSignal): FilesCli
             : error.status === StatusCode.INVALID_ARGUMENT
               ? "invalid_request"
               : "internal_error";
-    return new FilesClientError(fallbackCode, error.message || fallbackCode);
+    return new FilesClientError(fallbackCode, error.rpcMessage || fallbackCode);
   }
   if (error instanceof Error && error.name === "AbortError") {
     return new FilesClientError("cancelled", "Operation cancelled.");
@@ -299,5 +302,17 @@ export function mapProtoFileDiffMeta(raw: ProtoFilesFileDiffMeta | undefined): F
     untracked: raw.untracked,
     sensitive: raw.sensitive,
     revision: raw.revision,
+  };
+}
+
+export function mapProtoSearchEntry(raw: ProtoFilesSearchEntry): FilesSearchEntry {
+  const matches: readonly FilesSearchMatchSpan[] = raw.matches.map((span) => [
+    span.start,
+    span.end,
+  ]);
+  return {
+    path: raw.path,
+    kind: mapEntryKind(raw.kind),
+    ...(matches.length > 0 && { matches }),
   };
 }

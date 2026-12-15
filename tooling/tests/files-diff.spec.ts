@@ -15,7 +15,6 @@ import { createGitSpy } from "./files-git-spy.ts";
 import { createFilesRepoFixture } from "./files-repo-fixture.ts";
 import { startLinkedEnvironment } from "./linked-environment.ts";
 import { localOwnerFetch, startLocalEnvironment } from "./local-environment.ts";
-import { isProtoTestBackend } from "./proto-backend/index.ts";
 
 // Files Diff view relative to HEAD protocol & browser E2E suite (ADR-0038, ADR-0039, Decision 0081, SIGO-428, SIGO-858):
 // 1. Protocol coverage (loopback + hardened git runner): modified, staged added, deleted, untracked,
@@ -363,7 +362,6 @@ test.describe("file.diff protocol contract (SIGO-428)", () => {
       Boolean(process.env.SIGO_TEST_HC),
       "Uses protocol fixture machines; runs in default fixture suite.",
     );
-    test.skip(isProtoTestBackend(), "Remote machine Files support lands in SIGO-859.");
     const root = mkdtempSync("/tmp/sf-diff-rm-");
     const remoteFixture = createFilesRepoFixture("sigo-diff-remote-");
 

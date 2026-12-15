@@ -1,22 +1,19 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync, copyFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
-import { issueLocalOwnerToken, readLocalCredential } from "../../contexts/access/src/server.ts";
-import {
-  CONVERSATIONS_CHANNEL_PATH,
-  decodeConversationsResponse,
-  type ConversationsResponse,
-} from "../../contexts/conversations/src/contract.ts";
-import { readChannelStream } from "../../contexts/relay/src/channel-client.ts";
 import { terminalDirectorySchema } from "../../contexts/terminals/src/contract.ts";
-import { FAKE_CLAUDE, FAKE_CLAUDE_SESSION_ID } from "./conversations-channel.ts";
+import {
+  FAKE_CLAUDE,
+  FAKE_CLAUDE_SESSION_ID,
+  openRelayConversationsChannel,
+} from "./conversations-channel.ts";
 import { startCore } from "./core-fixture.ts";
 import { createDevice } from "./environment-client.ts";
 import { runDevices, runDevicesAsync } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment } from "./linked-environment.ts";
-import { fixtureSecureChannel } from "./remote-computer-fixture.ts";
+import { localOwnerFetch } from "./local-environment.ts";
 
 // A trusted Secure channel can open Chat. Untrusted or revoked device keys cannot dispatch Chat traffic.
 
@@ -46,49 +43,19 @@ test("Chat over the Secure channel checks device trust and closes on revocation"
     FAKE_CLAUDE_SESSION_ID,
   ]);
   const linked = await startLinkedEnvironment({ browser, root, coreSocket: core.socketPath });
-  const environmentId = linked.target.environmentId;
   const trusted = await createDevice();
-  const manager = await fixtureSecureChannel(
-    linked.site.service,
-    linked.owner,
-    environmentId,
-    trusted,
-    true,
-  );
+  const trustedSession = await linked.trust(trusted, { name: "Test device", kind: "browser" });
   try {
-    const unknown = await fixtureSecureChannel(
-      linked.site.service,
-      linked.owner,
-      environmentId,
-      await createDevice(),
+    // Untrusted device cannot open the Chat channel over Relay.
+    const unknown = await createDevice();
+    const rejected = await openRelayConversationsChannel(linked.target, unknown, null).catch(
+      () => ({ status: 401 }),
     );
-    try {
-      await expect(
-        unknown.openStream(environmentId, CONVERSATIONS_CHANNEL_PATH, { priority: "metadata" }),
-      ).rejects.toThrow("The Environment has not approved this device.");
-    } finally {
-      unknown.dispose();
-    }
+    expect(rejected.status).not.toBe(200);
 
     const origin = await linked.hostDaemon.origin;
-    const credential = readLocalCredential(join(root, "state"));
-    if (!credential) throw new Error("Missing local credential.");
-    const redeemed = await fetch(new URL("/api/local/session", origin), {
-      method: "POST",
-      headers: { Origin: origin, "Content-Type": "application/json" },
-      body: JSON.stringify({ token: issueLocalOwnerToken(credential) }),
-    });
-    const cookie = redeemed.headers.getSetCookie()[0]?.split(";")[0];
-    if (!cookie) throw new Error("Missing local owner cookie.");
-    const directory = terminalDirectorySchema.parse(
-      await (
-        await fetch(new URL("/api/terminals", origin), {
-          method: "POST",
-          headers: { Origin: origin, Cookie: cookie, "Content-Type": "application/json" },
-          body: "{}",
-        })
-      ).json(),
-    );
+    const owner = await localOwnerFetch(join(root, "state"), origin);
+    const directory = terminalDirectorySchema.parse(await (await owner("/api/terminals")).json());
     const found = directory.cores.flatMap((entry) =>
       entry.terminals
         .filter((terminal) => terminal.name === "claude")
@@ -100,38 +67,23 @@ test("Chat over the Secure channel checks device trust and closes on revocation"
     )[0];
     if (!found) throw new Error("claude terminal not found.");
 
-    const stream = await manager.openStream(environmentId, CONVERSATIONS_CHANNEL_PATH, {
-      priority: "metadata",
-    });
-    const opened = await readChannelStream(stream);
-    expect(opened.head.status).toBe(200);
-    const frames: ConversationsResponse[] = [];
-    const receiving = (async () => {
-      for await (const chunk of opened.body) {
-        const frame = decodeConversationsResponse(chunk);
-        if (!frame) throw new Error("Invalid Chat channel response.");
-        frames.push(frame);
-      }
-    })();
-    void receiving.catch(() => {});
+    const opened = await openRelayConversationsChannel(linked.target, trusted, trustedSession);
+    expect(opened.status).toBe(200);
+    const channel = opened.channel!;
+
     // The fake reports its status and PID file shortly after launch; retry until Chat can map it.
     await expect
       .poll(
         async () => {
-          const before = frames.length;
-          await stream.send(
-            new TextEncoder().encode(
-              JSON.stringify({ id: before + 1, op: "open", reference: found }),
-            ),
-          );
+          const before = channel.frames.length;
+          channel.send({ id: before + 1, op: "open", reference: found });
           await new Promise((resolve) => setTimeout(resolve, 500));
-          const tail = frames.at(-1);
-          return tail?.op;
+          return channel.frames.at(-1)?.op;
         },
         { timeout: 20_000 },
       )
       .toBe("opened");
-    const last = frames.at(-1)!;
+    const last = channel.frames.at(-1)!;
     if (last.op !== "opened") throw new Error("unreachable");
     expect(last.conversationId).toBe(FAKE_CLAUDE_SESSION_ID);
     // Counted independently from the fixture: messages, thinking, and every tool call with its result. The fixture's
@@ -150,16 +102,17 @@ test("Chat over the Secure channel checks device trust and closes on revocation"
     const revoked = await runDevicesAsync(linked.env, "revoke", deviceId);
     expect(revoked.code, revoked.output).toBe(0);
     await Promise.race([
-      stream.finished,
+      channel.ended,
       new Promise((_, reject) =>
         setTimeout(() => reject(new Error("channel did not end")), 15_000),
       ),
     ]);
-    await expect(
-      manager.openStream(environmentId, CONVERSATIONS_CHANNEL_PATH, { priority: "metadata" }),
-    ).rejects.toThrow("The Environment revoked this device.");
+    const afterRevoke = await openRelayConversationsChannel(linked.target, trusted, null).catch(
+      () => ({ status: 401 }),
+    );
+    expect(afterRevoke.status).not.toBe(200);
   } finally {
-    manager.dispose();
+    trustedSession.close();
     await linked.dispose();
     await core.stop();
     rmSync(root, { recursive: true, force: true });

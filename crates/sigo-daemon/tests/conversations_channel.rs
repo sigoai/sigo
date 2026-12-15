@@ -17,6 +17,9 @@ use sigo_channel::rpc::{RpcCallOptions, RpcClient, RpcServer};
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_daemon::access::{AccessManager, RelayDeviceContext, SessionCaller};
 use sigo_daemon::agents::projection::AgentProjectionManager;
+use sigo_daemon::chat_bridge::{
+    ChatBridgeOptions, bridge_agent_at, lookup_bridge_agent, run_chat_bridge,
+};
 use sigo_daemon::conversations::register_conversations_handlers_for_caller;
 use sigo_daemon::core_probe::CoreConfig;
 use sigo_daemon::layout::LayoutManager;
@@ -31,10 +34,10 @@ use sigo_daemon::workspace_replica::WorkspaceReplicaManager;
 use sigo_daemon::worktree::WorktreeManager;
 use sigo_protocol::METHOD_CONVERSATIONS_CHANNEL;
 use sigo_protocol::conversations::v1::{
-    ChannelEndReason, ChannelRequest, ChannelResponse, CloseConversation, ConversationTerminalRef,
-    ImageCancel, ImageSlice, LoadOlder, MessageKind, NoticeTone, OpenConversation, ReadSuggestion,
-    SendMessage, StopTurn, UnavailableReason, channel_request, channel_response,
-    conversation_entry,
+    ChannelEndReason, ChannelRequest, ChannelResponse, CloseConversation, ConfigFailureReason,
+    ConversationTerminalRef, ImageCancel, ImageSlice, ListCommands, LoadOlder, MessageKind,
+    NoticeTone, OpenConversation, ReadSuggestion, SendMessage, SetConfig, StopTurn,
+    UnavailableReason, channel_request, channel_response, conversation_entry,
 };
 use sigo_protocol::environment::v1::CoreSourceKind;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -823,6 +826,306 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
     assert!(recv_response(&mut r_call).await.is_none());
 
     r_dispatch.abort();
+    core_handle.abort();
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
+async fn chat_bridge_channel_supports_commands_config_prompt_and_stop() {
+    let root = temp_dir("sigo-conv-bridge");
+    let state_dir = root.join("state");
+    let bridges_dir = state_dir.join("chat-bridges");
+    let bin_dir = root.join("bin");
+    fs::create_dir_all(&bridges_dir).unwrap();
+    fs::create_dir_all(&bin_dir).unwrap();
+
+    let fake_agent = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../contexts/conversations/test/fixtures/fake-acp-agent.mjs");
+    let shim = bin_dir.join("agy");
+    fs::write(
+        &shim,
+        format!("#!/bin/sh\nexec node '{}' \"$@\"\n", fake_agent.display()),
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        fs::set_permissions(&shim, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    let bridge_pid = 9191u32;
+    let bridge_sock = bridges_dir.join(format!("{bridge_pid}.sock"));
+    let conv_file = bridges_dir.join("conversations").join("c-test.json");
+    let (stdin_tx, stdin_rx) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
+    let agent = bridge_agent_at(
+        lookup_bridge_agent("agy").expect("agy bridge agent"),
+        &shim.to_string_lossy(),
+    );
+    let bridge_sock_bg = bridge_sock.clone();
+    let root_bg = root.clone();
+    let bridge_task = tokio::spawn(run_chat_bridge(ChatBridgeOptions {
+        agent,
+        socket_path: bridge_sock_bg,
+        cwd: root_bg,
+        conversation_file: Some(conv_file),
+        output: Arc::new(|_| {}),
+        stdin_rx: Some(stdin_rx),
+        handle_signals: false,
+    }));
+
+    // Wait for bridge Unix socket to come up.
+    for _ in 0..100 {
+        if bridge_sock.exists() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(bridge_sock.exists(), "bridge socket should be listening");
+
+    let core_socket = root.join("mock-core.sock");
+    let mock_core = Arc::new(MockCoreState {
+        core_id: "core-bridge-1".to_owned(),
+        terminals: Mutex::new(vec![json!({
+            "address": "t-agy",
+            "state": "live",
+            "pid": bridge_pid,
+            "created_ms": 1700000000010u64,
+            "cwd": root.to_string_lossy(),
+            "cols": 80,
+            "rows": 24,
+            "screen": "exact",
+            "argv": ["sigo", "chat", "agy"],
+            "labels": { "sigo.chat-bridge": "agy" },
+            "foreground": { "pid": bridge_pid, "name": "sigo", "cwd": root.to_string_lossy() },
+            "status": { "state": "idle", "app": "agy" }
+        })]),
+        sent_texts: Mutex::new(Vec::new()),
+        sent_keys: Mutex::new(Vec::new()),
+        interrupt_outcome: Mutex::new("stopped".to_owned()),
+        screen_text: Mutex::new(String::new()),
+        put_dir: root.clone(),
+        put_buffers: Mutex::new(std::collections::HashMap::new()),
+    });
+    let core_handle = spawn_mock_core(core_socket.clone(), Arc::clone(&mock_core)).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    let rpc_state = build_rpc_state(state_dir.clone(), core_socket);
+    let env_id = rpc_state.environment_id();
+
+    let (server_sock, client_sock) = UnixStream::pair().unwrap();
+    let server_session = MuxSession::open_local_unix(
+        server_sock,
+        SessionRole::Responder,
+        SessionOptions::default(),
+    )
+    .unwrap();
+    let client_session = MuxSession::open_local_unix(
+        client_sock,
+        SessionRole::Initiator,
+        SessionOptions::default(),
+    )
+    .unwrap();
+    let server = RpcServer::new(server_session);
+    register_conversations_handlers_for_caller(
+        &server,
+        Arc::clone(&rpc_state),
+        SessionCaller::Local(PeerCredentials {
+            uid: 501,
+            pid: 1,
+            start_time_us: 1,
+            is_local_owner: true,
+        }),
+    );
+    let dispatch = server.spawn_dispatch();
+    let client = RpcClient::new(client_session);
+    let mut call = client
+        .open_call(METHOD_CONVERSATIONS_CHANNEL, RpcCallOptions::default())
+        .unwrap();
+
+    // Open bridge subscription.
+    call.send_request(&ChannelRequest {
+        id: 1,
+        payload: Some(channel_request::Payload::Open(OpenConversation {
+            reference: Some(ConversationTerminalRef {
+                environment_id: env_id.clone(),
+                core_id: "core-bridge-1".to_owned(),
+                address: "t-agy".to_owned(),
+            }),
+            resume: None,
+        })),
+    })
+    .await
+    .unwrap();
+
+    // Expect Opened + Config (with model and mode).
+    let mut saw_opened = false;
+    let mut saw_config = false;
+    for _ in 0..4 {
+        let resp = recv_response(&mut call).await.unwrap();
+        match resp.payload {
+            Some(channel_response::Payload::Opened(ev)) => {
+                assert!(!ev.conversation_id.is_empty());
+                assert!(ev.refuses_images);
+                saw_opened = true;
+            }
+            Some(channel_response::Payload::Config(ev)) => {
+                assert_eq!(ev.options.len(), 2);
+                assert_eq!(ev.options[0].id, "model");
+                assert_eq!(ev.options[1].id, "mode");
+                assert_eq!(ev.options[1].value, "default");
+                saw_config = true;
+            }
+            _ => {}
+        }
+        if saw_opened && saw_config {
+            break;
+        }
+    }
+    assert!(
+        saw_opened && saw_config,
+        "expected Opened and Config events"
+    );
+
+    // Request slash commands -> deduplicated compact + review with hint.
+    call.send_request(&ChannelRequest {
+        id: 1,
+        payload: Some(channel_request::Payload::Commands(ListCommands { seq: 1 })),
+    })
+    .await
+    .unwrap();
+    let cmds = recv_response(&mut call).await.unwrap();
+    match cmds.payload {
+        Some(channel_response::Payload::Commands(ev)) => {
+            assert_eq!(ev.seq, 1);
+            assert_eq!(ev.commands.len(), 2);
+            assert_eq!(ev.commands[0].name, "compact");
+            assert_eq!(ev.commands[1].name, "review");
+            assert_eq!(ev.commands[1].hint.as_deref(), Some("what to review"));
+        }
+        other => panic!("expected Commands, got {other:?}"),
+    }
+
+    // SetConfig mode=plan -> receives updated ConfigEvent + ConfigSetEvent.
+    call.send_request(&ChannelRequest {
+        id: 1,
+        payload: Some(channel_request::Payload::SetConfig(SetConfig {
+            seq: 2,
+            config_id: "mode".to_owned(),
+            value: "plan".to_owned(),
+        })),
+    })
+    .await
+    .unwrap();
+    let mut saw_plan = false;
+    let mut saw_set = false;
+    for _ in 0..4 {
+        let resp = recv_response(&mut call).await.unwrap();
+        match resp.payload {
+            Some(channel_response::Payload::Config(ev)) => {
+                if ev
+                    .options
+                    .iter()
+                    .any(|o| o.id == "mode" && o.value == "plan")
+                {
+                    saw_plan = true;
+                }
+            }
+            Some(channel_response::Payload::ConfigSet(ev)) if ev.seq == 2 => {
+                saw_set = true;
+            }
+            _ => {}
+        }
+        if saw_plan && saw_set {
+            break;
+        }
+    }
+    assert!(saw_plan && saw_set, "expected mode=plan Config + ConfigSet");
+
+    // Invalid config value fails cleanly.
+    call.send_request(&ChannelRequest {
+        id: 1,
+        payload: Some(channel_request::Payload::SetConfig(SetConfig {
+            seq: 3,
+            config_id: "mode".to_owned(),
+            value: "nonexistent".to_owned(),
+        })),
+    })
+    .await
+    .unwrap();
+    let bad_cfg = recv_response(&mut call).await.unwrap();
+    assert!(matches!(
+        bad_cfg.payload,
+        Some(channel_response::Payload::ConfigFailed(ev))
+            if ev.seq == 3 && ev.reason == ConfigFailureReason::Failed as i32
+    ));
+
+    // Send slow prompt and Stop it through ACP `session/cancel`.
+    call.send_request(&ChannelRequest {
+        id: 1,
+        payload: Some(channel_request::Payload::Send(SendMessage {
+            seq: 4,
+            text: "answer slowly".to_owned(),
+        })),
+    })
+    .await
+    .unwrap();
+    let mut saw_working = false;
+    for _ in 0..10 {
+        let resp = recv_response(&mut call).await.unwrap();
+        if let Some(channel_response::Payload::Entries(ev)) = resp.payload
+            && ev.entries.iter().any(|e| {
+                matches!(
+                    e.kind.as_ref(),
+                    Some(conversation_entry::Kind::Message(m)) if m.text.contains("Working on it")
+                )
+            })
+        {
+            saw_working = true;
+            break;
+        }
+    }
+    assert!(saw_working, "expected partial Working on it message");
+
+    call.send_request(&ChannelRequest {
+        id: 1,
+        payload: Some(channel_request::Payload::Stop(StopTurn { seq: 5 })),
+    })
+    .await
+    .unwrap();
+    let mut saw_stopped_ack = false;
+    let mut saw_stopped_notice = false;
+    for _ in 0..8 {
+        let resp = recv_response(&mut call).await.unwrap();
+        match resp.payload {
+            Some(channel_response::Payload::Stopped(ev)) if ev.seq == 5 => {
+                saw_stopped_ack = true;
+            }
+            Some(channel_response::Payload::Entries(ev))
+                if ev.entries.iter().any(|e| {
+                    matches!(
+                        e.kind.as_ref(),
+                        Some(conversation_entry::Kind::Notice(n))
+                            if n.text == "Stopped" && n.tone == NoticeTone::Stopped as i32
+                    )
+                }) =>
+            {
+                saw_stopped_notice = true;
+            }
+            _ => {}
+        }
+        if saw_stopped_ack && saw_stopped_notice {
+            break;
+        }
+    }
+    assert!(
+        saw_stopped_ack && saw_stopped_notice,
+        "expected Stopped ack and Stopped notice"
+    );
+
+    call.close_requests();
+    drop(stdin_tx);
+    let _ = tokio::time::timeout(Duration::from_secs(5), bridge_task).await;
+    dispatch.abort();
     core_handle.abort();
     let _ = fs::remove_dir_all(&root);
 }

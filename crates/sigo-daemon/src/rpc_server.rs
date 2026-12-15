@@ -15,7 +15,8 @@ use std::os::unix::fs::PermissionsExt;
 use herdr_client::events::{CoreEventNotification, CoreEventType};
 use herdr_client::session::CoreEventSubscription;
 use herdr_client::types::{
-    EventsSubscribeParams, Terminal as CoreTerminal, TerminalListParams, TerminalState,
+    EventsSubscribeParams, MachineState, MachineView, Terminal as CoreTerminal, TerminalListParams,
+    TerminalState,
 };
 use prost::Message;
 use serde::Deserialize;
@@ -29,8 +30,9 @@ use sigo_protocol::environment::v1::{
     DaemonDescriptor, DiagnosticsRequest, DiagnosticsResponse, DirectoryFreshness,
     EnvironmentDelta, EnvironmentDirectory, EnvironmentHeartbeat, EnvironmentSnapshot,
     EnvironmentSnapshotReason, HelloRequest, HelloResponse, ListLocalDevicesRequest,
-    LocalCoreConnectionState, LocalCoreStatus, MutateComputerRequest, ProjectedCoreDirectory,
-    ProjectedTerminal, ProjectedTerminalScratch, RefreshLinkRequest, StatusRequest, StatusResponse,
+    LocalCoreConnectionState, LocalCoreStatus, MachineTargetConnectionState, MachineTargetStatus,
+    MutateComputerRequest, ProjectedCoreDirectory, ProjectedMachine, ProjectedTerminal,
+    ProjectedTerminalScratch, RefreshLinkRequest, StatusRequest, StatusResponse,
     StreamEnvironmentRequest, StreamEnvironmentResponse, stream_environment_response,
 };
 use sigo_protocol::terminal::v1::{
@@ -719,6 +721,87 @@ fn project_terminals(terminals: &[CoreTerminal]) -> Vec<ProjectedTerminal> {
         .collect()
 }
 
+fn split_machine_terminals(
+    terminals: &[CoreTerminal],
+) -> (
+    Vec<ProjectedTerminal>,
+    HashMap<String, Vec<ProjectedTerminal>>,
+) {
+    let mut local = Vec::new();
+    let mut by_machine: HashMap<String, Vec<ProjectedTerminal>> = HashMap::new();
+    for term in terminals {
+        if let Some((machine_name, local_address)) = term.address.split_once('/') {
+            let mut projected = project_core_terminal(term);
+            projected.address = local_address.to_owned();
+            by_machine
+                .entry(machine_name.to_owned())
+                .or_default()
+                .push(projected);
+        } else {
+            local.push(project_core_terminal(term));
+        }
+    }
+    (local, by_machine)
+}
+
+fn project_machine(m: &MachineView) -> ProjectedMachine {
+    ProjectedMachine {
+        id: m.id.clone(),
+        name: m.name.clone(),
+        state: m.state.as_str().to_owned(),
+        raw_state: None,
+        since_ms: m.since_ms.map(|v| v as i64),
+        why: m.why.clone(),
+        host: (!m.host.is_empty()).then(|| m.host.clone()),
+        version: (!m.version.is_empty()).then(|| m.version.clone()),
+        generation: None,
+        last_synced_at_ms: None,
+        expected_id: None,
+        actual_id: None,
+    }
+}
+
+fn project_machine_status(
+    source_core_id: &str,
+    m: &MachineView,
+    synced_at_ms: i64,
+) -> MachineTargetStatus {
+    let (state, freshness) = match m.state.as_str() {
+        "connected" => (
+            MachineTargetConnectionState::Connected as i32,
+            DirectoryFreshness::Fresh as i32,
+        ),
+        "connecting" | "reconnecting" | "backoff" => (
+            MachineTargetConnectionState::Reconnecting as i32,
+            DirectoryFreshness::Stale as i32,
+        ),
+        "identity_mismatch" => (
+            MachineTargetConnectionState::IdentityMismatch as i32,
+            DirectoryFreshness::Stale as i32,
+        ),
+        _ => (
+            MachineTargetConnectionState::Unreachable as i32,
+            DirectoryFreshness::Stale as i32,
+        ),
+    };
+    MachineTargetStatus {
+        id: m.id.clone(),
+        name: m.name.clone(),
+        source_core_id: source_core_id.to_owned(),
+        state,
+        raw_state: None,
+        freshness,
+        since_ms: m.since_ms.map(|v| v as i64),
+        why: m.why.clone(),
+        host: (!m.host.is_empty()).then(|| m.host.clone()),
+        version: (!m.version.is_empty()).then(|| m.version.clone()),
+        generation: Some(1),
+        last_synced_at_ms: (m.state == MachineState::Connected).then_some(synced_at_ms),
+        expected_id: None,
+        actual_id: None,
+    }
+}
+
 fn build_local_core_status(generation: u64, synced_at_ms: i64) -> LocalCoreStatus {
     LocalCoreStatus {
         state: LocalCoreConnectionState::Connected as i32,
@@ -780,6 +863,7 @@ async fn handle_environment_stream_rpc(
     let synced_at = now_unix_ms();
 
     let mut projected_cores: Vec<ProjectedCoreDirectory> = Vec::with_capacity(cores.len());
+    let mut projected_machines: Vec<MachineTargetStatus> = Vec::new();
     let (event_tx, mut event_rx) = mpsc::unbounded_channel::<(String, CoreEventNotification)>();
     let mut sub_tasks: Vec<tokio::task::JoinHandle<()>> = Vec::new();
     let mut sessions_by_id: HashMap<String, herdr_client::session::CoreSession> = HashMap::new();
@@ -787,7 +871,7 @@ async fn handle_environment_stream_rpc(
     for (core_id, _socket, session) in cores {
         let core_name = session.core_name().unwrap_or("").to_owned();
         sessions_by_id.insert(core_id.clone(), session.clone());
-        match session
+        let raw_terminals = match session
             .subscribe_events(
                 EventsSubscribeParams::default(),
                 Some(Duration::from_secs(3)),
@@ -795,36 +879,53 @@ async fn handle_environment_stream_rpc(
             .await
         {
             Ok(mut sub) => {
-                let terminals = project_terminals(&sub.initial().terminals);
-                projected_cores.push(ProjectedCoreDirectory {
-                    core_id: core_id.clone(),
-                    name: core_name,
-                    machine: None,
-                    freshness: DirectoryFreshness::Fresh as i32,
-                    terminals,
-                });
+                let initial_terms = sub.initial().terminals.clone();
                 let tx = event_tx.clone();
                 let cid = core_id.clone();
                 sub_tasks.push(tokio::spawn(async move {
                     forward_core_events(cid, &mut sub, tx).await;
                 }));
+                Some(initial_terms)
             }
-            Err(_) => {
-                let list = session
-                    .terminal_list(TerminalListParams {
-                        all: Some(true),
-                        labels: None,
-                    })
-                    .await;
-                if let Ok(list) = list {
-                    projected_cores.push(ProjectedCoreDirectory {
-                        core_id: core_id.clone(),
-                        name: core_name,
-                        machine: None,
-                        freshness: DirectoryFreshness::Fresh as i32,
-                        terminals: project_terminals(&list.terminals),
-                    });
+            Err(_) => session
+                .terminal_list(TerminalListParams {
+                    all: Some(true),
+                    labels: None,
+                })
+                .await
+                .ok()
+                .map(|list| list.terminals),
+        };
+        let Some(raw_terminals) = raw_terminals else {
+            continue;
+        };
+        let (local_terms, mut machine_terms) = split_machine_terminals(&raw_terminals);
+        projected_cores.push(ProjectedCoreDirectory {
+            core_id: core_id.clone(),
+            name: core_name,
+            machine: None,
+            freshness: DirectoryFreshness::Fresh as i32,
+            terminals: local_terms,
+        });
+        if let Ok(machines) = session.machine_list().await {
+            for machine in machines.machines {
+                if machine.id.is_empty() || machine.name.is_empty() {
+                    continue;
                 }
+                let raw = machine_terms.remove(&machine.name).unwrap_or_default();
+                let freshness = if machine.state == MachineState::Connected {
+                    DirectoryFreshness::Fresh as i32
+                } else {
+                    DirectoryFreshness::Stale as i32
+                };
+                projected_machines.push(project_machine_status(&core_id, &machine, synced_at));
+                projected_cores.push(ProjectedCoreDirectory {
+                    core_id: machine.id.clone(),
+                    name: machine.name.clone(),
+                    machine: Some(project_machine(&machine)),
+                    freshness,
+                    terminals: raw,
+                });
             }
         }
     }
@@ -857,7 +958,7 @@ async fn handle_environment_stream_rpc(
                     cores: projected_cores,
                 }),
                 local_core: Some(local_core),
-                machines: Vec::new(),
+                machines: projected_machines,
             },
         )),
     };
