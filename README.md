@@ -99,6 +99,8 @@ cat > ~/Library/LaunchAgents/sh.sigo.companion.plist <<EOF
     <key>PATH</key>
     <string>$PATH</string>
   </dict>
+  <key>ProcessType</key>
+  <string>Interactive</string>
   <key>RunAtLoad</key>
   <true/>
   <key>KeepAlive</key>

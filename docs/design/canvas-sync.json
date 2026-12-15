@@ -1,6 +1,6 @@
 {
   "$comment": "Written by `pnpm design:sync:record <version>` after publishing to the canvas artifact. `url` is the canvas artifact (hand-maintained configuration); hashes are of the files published, not of the artifact's live content.",
-  "version": "1797323408-4361",
+  "version": "1797338336-c859",
   "files": {
     "AndroidInbox.dc.html": "sha256:414236f4fa61043e",
     "BotDecisionCard.dc.html": "sha256:36b7c16c431ebf5c",
@@ -27,7 +27,7 @@
     "DeskKeyboardSettings.dc.html": "sha256:635270e24affd8a9",
     "DeskModels.dc.html": "sha256:d9a896411379caae",
     "DeskNewProject.dc.html": "sha256:4019faefd72e3e18",
-    "DeskNewTask.dc.html": "sha256:82193e11094841d0",
+    "DeskNewTask.dc.html": "sha256:23c81abd58450cf1",
     "DeskNewTerminal.dc.html": "sha256:b70e0bad06943ffc",
     "DeskNewWorkspace.dc.html": "sha256:847115e69c89d4b5",
     "DeskPalette.dc.html": "sha256:065bd54a7e1850b9",
@@ -42,8 +42,8 @@
     "DeskStateCoreLost.dc.html": "sha256:92b5ac0a52df86d9",
     "DeskStateEmptyWork.dc.html": "sha256:1cdcc10a468f1c65",
     "DeskStatePanes.dc.html": "sha256:777c2faa0a7d603d",
-    "DeskTaskDetail.dc.html": "sha256:6823ad4e4f65f7c9",
-    "DeskTaskList.dc.html": "sha256:c34988134b17875d",
+    "DeskTaskDetail.dc.html": "sha256:9c90cf7c8d16d77c",
+    "DeskTaskList.dc.html": "sha256:79ed0ac8e62e3681",
     "DeskTaskSearch.dc.html": "sha256:5be1a080bd94c601",
     "DeskWorkspaceBar.dc.html": "sha256:a81c664e1054850f",
     "DeskWorkspaceDesigns.dc.html": "sha256:f2a7d54782168573",

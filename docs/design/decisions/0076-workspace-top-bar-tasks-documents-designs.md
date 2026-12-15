@@ -7,6 +7,8 @@ date: 2026-12-06
 
 # 0076 Workspace top bar: Workspace switcher and Tasks, Documents, Designs tabs
 
+> Revised 2026-12-15 by [0146](./0146-explainers.md). The top bar gains an `Explainers` tab after `Designs`.
+
 > 2026-12-06, decided by the owner. A Workspace now holds Tasks, Documents, and Designs ([ADR-0034](../../adr/0034-board-docs-and-designs.md), [ADR-0056](../../adr/0056-workspace-space-document-terminology.md)). Revises [0069](./0069-workspaces-entry-in-sidebar-footer.md) and [0070](./0070-workspace-main-area-card.md).
 
 ## Background

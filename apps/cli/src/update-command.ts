@@ -12,7 +12,7 @@ import { readNativeDaemonVersion } from "@sigo/host-daemon/protocol-client";
 
 import { installCommandShim } from "./command-shim.ts";
 import type { CliContext } from "./context.ts";
-import { daemonRegistration, hasDefinition } from "./daemon-registration.ts";
+import { daemonRegistration, hasDefinition, withRegistrationLock } from "./daemon-registration.ts";
 import { refreshInactiveDaemonDefinition } from "./daemon-service.ts";
 import { CliFailure } from "./output.ts";
 import {
@@ -31,7 +31,7 @@ import {
   installRuntimeRelease,
   withRuntimeStore,
 } from "./runtime-update.ts";
-import { serviceManager } from "./service-manager.ts";
+import { ensureInteractiveDefinition, serviceManager } from "./service-manager.ts";
 
 const next = "sigo update";
 const VERSION_LINK_PATTERN = /^versions\/[A-Za-z0-9][A-Za-z0-9.+_-]*$/;
@@ -105,6 +105,11 @@ async function managedRestartActivator(
     const current = await manager.status();
     if (current.state !== "running") return undefined;
     return async (version: string) => {
+      // The restart registers the service again, so it picks up the refreshed definition. A failed
+      // refresh only keeps the earlier scheduling priority and must not fail the update.
+      await withRegistrationLock(registration, () =>
+        ensureInteractiveDefinition(registration),
+      ).catch(() => undefined);
       await manager.restart();
       await waitForDaemonVersion(context, version, 30_000);
     };

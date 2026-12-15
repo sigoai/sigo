@@ -62,6 +62,12 @@ function xml(value: string): string {
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
+/**
+ * Without a ProcessType, launchd schedules the daemon below ordinary user processes. Terminal input
+ * and echo cross the daemon, so a busy Computer would delay typing.
+ */
+const INTERACTIVE_PROCESS = "<key>ProcessType</key><string>Interactive</string>";
+
 function plist(registration: DaemonRegistration, executable: string): string {
   const { environment, label, logFile } = registration;
   const variables = Object.entries(environment)
@@ -74,6 +80,7 @@ function plist(registration: DaemonRegistration, executable: string): string {
 <key>Label</key><string>${label}</string>
 <key>AssociatedBundleIdentifiers</key><array><string>sh.sigo.desktop</string></array>
 <key>ProgramArguments</key><array><string>${xml(executable)}</string><string>daemon</string><string>run</string></array>
+${INTERACTIVE_PROCESS}
 <key>RunAtLoad</key><true/>
 <key>ExitTimeOut</key><integer>10</integer>
 <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
@@ -137,10 +144,27 @@ export async function writeDefinition(
   await mkdir(dirname(logFile), { recursive: true, mode: 0o700 });
   const log = await open(logFile, "a", 0o600);
   await log.close();
+  await replaceDefinition(
+    definition,
+    manager === "launchd" ? plist(registration, executable) : unit(registration, executable),
+  );
+}
+
+/**
+ * Add the interactive ProcessType to a LaunchAgent installed by an earlier release, keeping the rest
+ * of the file. launchd applies it the next time the service is registered, not to a running daemon.
+ */
+export async function ensureInteractiveDefinition(registration: DaemonRegistration): Promise<void> {
+  if (registration.manager !== "launchd") return;
+  const contents = await readFile(registration.definition, "utf8");
+  if (contents.includes("<key>ProcessType</key>")) return;
+  const updated = contents.replace("<key>RunAtLoad</key>", `${INTERACTIVE_PROCESS}\n$&`);
+  if (updated !== contents) await replaceDefinition(registration.definition, updated);
+}
+
+async function replaceDefinition(definition: string, contents: string): Promise<void> {
   const temporary = `${definition}.${randomUUID()}.tmp`;
   try {
-    const contents =
-      manager === "launchd" ? plist(registration, executable) : unit(registration, executable);
     await writeFile(temporary, contents, { mode: 0o600, flag: "wx" });
     await rename(temporary, definition);
   } finally {

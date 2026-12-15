@@ -240,7 +240,7 @@ test("desktop My computers: removes an offline computer after confirming; online
 
   const lost = computers.getByRole("listitem", { name: "home-mini" });
   await expect(lost).toContainText("Offline", { timeout: 20_000 });
-  await expect(computers).toContainText("2 / 3 computers");
+  await expect(computers.getByText(/^2 of 3\b/)).toBeVisible();
   await expect(self.getByRole("button", { name: /^Remove/ })).toHaveCount(0);
 
   await lost.getByRole("button", { name: "Remove home-mini" }).click();
@@ -248,6 +248,6 @@ test("desktop My computers: removes an offline computer after confirming; online
   await dialog.getByRole("button", { name: "Remove computer" }).click();
   await expect(dialog).toHaveCount(0);
   await expect(lost).toHaveCount(0);
-  await expect(computers).toContainText("1 / 3 computers");
+  await expect(computers.getByText(/^1 of 3\b/)).toBeVisible();
   await expect(self).toContainText("This computer");
 });
