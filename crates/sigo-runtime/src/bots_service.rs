@@ -10,20 +10,24 @@ use sigo_protocol::bots::v1::{
     AnswerDecisionCardRequest, BotDocument, BotSummary, CompactBotContextRequest,
     CorrectDelegatedAnswerRequest, CreateBotRequest, CreateBotResponse, CreateBotTaskRequest,
     DeleteBotRequest, DeleteBotResponse, GetBotDocumentRequest, GetBotDocumentResponse,
-    GetBotInboxRequest, GetBotRequest, GetBotResponse, ListBotTasksRequest, ListBotsRequest,
-    ListBotsResponse, MarkBotReadRequest, ReplyDecisionCardRequest, SaveBotDocumentRequest,
-    SaveBotDocumentResponse, SendBotMessageRequest, StopBotTurnRequest, StreamBotsRequest,
-    StreamBotsResponse, UpdateBotPolicyRequest, UpdateBotRequest, UpdateBotResponse,
-    UpdateBotTaskRequest,
+    GetBotInboxRequest, GetBotRequest, GetBotResponse, GetProofDiffRequest, ListBotTasksRequest,
+    ListBotsRequest, ListBotsResponse, ListDeliveryProofsRequest, MarkBotReadRequest,
+    OpenLivePreviewRequest, OpenLivePreviewResponse, ReplyDecisionCardRequest,
+    SaveBotDocumentRequest, SaveBotDocumentResponse, SendBotMessageRequest, StopBotTurnRequest,
+    StreamBotsRequest, StreamBotsResponse, SubmitDeliveryProofRequest, UpdateBotPolicyRequest,
+    UpdateBotRequest, UpdateBotResponse, UpdateBotTaskRequest, WakeLivePreviewRequest,
+    WakeLivePreviewResponse,
 };
 use sigo_protocol::{
     DOMAIN_CODE_BOT_CONVERSATION_VERSION_MISMATCH, DOMAIN_CODE_BOT_NOT_FOUND,
     DOMAIN_CODE_INVALID_REQUEST, METHOD_BOTS_ANSWER_DECISION, METHOD_BOTS_COMPACT,
     METHOD_BOTS_CORRECT_DELEGATED, METHOD_BOTS_CREATE, METHOD_BOTS_CREATE_TASK, METHOD_BOTS_DELETE,
-    METHOD_BOTS_GET, METHOD_BOTS_GET_DOCUMENT, METHOD_BOTS_GET_INBOX, METHOD_BOTS_LIST,
-    METHOD_BOTS_LIST_TASKS, METHOD_BOTS_MARK_READ, METHOD_BOTS_REPLY_DECISION,
+    METHOD_BOTS_GET, METHOD_BOTS_GET_DOCUMENT, METHOD_BOTS_GET_INBOX, METHOD_BOTS_GET_PROOF_DIFF,
+    METHOD_BOTS_LIST, METHOD_BOTS_LIST_DELIVERY_PROOFS, METHOD_BOTS_LIST_TASKS,
+    METHOD_BOTS_MARK_READ, METHOD_BOTS_OPEN_LIVE_PREVIEW, METHOD_BOTS_REPLY_DECISION,
     METHOD_BOTS_SAVE_DOCUMENT, METHOD_BOTS_SEND_MESSAGE, METHOD_BOTS_STOP_TURN, METHOD_BOTS_STREAM,
-    METHOD_BOTS_UPDATE, METHOD_BOTS_UPDATE_POLICY, METHOD_BOTS_UPDATE_TASK,
+    METHOD_BOTS_SUBMIT_DELIVERY_PROOF, METHOD_BOTS_UPDATE, METHOD_BOTS_UPDATE_POLICY,
+    METHOD_BOTS_UPDATE_TASK, METHOD_BOTS_WAKE_LIVE_PREVIEW,
 };
 use tokio::sync::broadcast::error::RecvError;
 use uuid::Uuid;
@@ -37,6 +41,7 @@ use crate::presets::{
     document_file_name, format_bot_created_notice, is_valid_agent_driver, is_valid_bot_id,
     is_valid_document_kind, is_valid_preset, is_valid_runtime_target, truncate_preview,
 };
+use crate::proofs::{ProofCoordinator, RuntimePreparePreviewRequest};
 use crate::skills::SkillsServiceState;
 use crate::store::{BotStore, InsertBotRecord};
 use crate::tasks::TaskCoordinator;
@@ -53,6 +58,7 @@ pub struct BotsServiceState {
     pub activity: RuntimeActivityTracker,
     pub turns: TurnEngine,
     pub tasks: Arc<TaskCoordinator>,
+    pub proofs: Arc<ProofCoordinator>,
     skills: Arc<OnceLock<Arc<SkillsServiceState>>>,
     revision: Arc<AtomicI64>,
 }
@@ -105,7 +111,10 @@ impl BotsServiceState {
             turns.clone(),
             activity.clone(),
         );
+        let proofs = ProofCoordinator::new(environment_id.clone(), store.clone(), turns.clone());
         turns.set_tasks(&tasks);
+        turns.set_proofs(&proofs);
+        tasks.set_proofs(&proofs);
         Self {
             environment_id,
             environment_name,
@@ -114,6 +123,7 @@ impl BotsServiceState {
             activity,
             turns,
             tasks,
+            proofs,
             skills: Arc::new(OnceLock::new()),
             revision,
         }
@@ -334,6 +344,14 @@ impl BotsServiceState {
             .iter()
             .filter_map(|d| serde_json::to_string(d).ok())
             .collect();
+        let proofs_json: Vec<String> = self
+            .proofs
+            .proof_store()
+            .list_proofs(&req.bot_id, None)
+            .map_err(internal_err)?
+            .iter()
+            .filter_map(|p| serde_json::to_string(p).ok())
+            .collect();
         Ok(GetBotResponse {
             protocol_version: BOT_CONVERSATION_PROTOCOL_VERSION,
             bot: Some(bot),
@@ -344,6 +362,7 @@ impl BotsServiceState {
             model_readiness_json,
             tasks_json,
             delegated_answers_json,
+            proofs_json,
         })
     }
 
@@ -750,6 +769,128 @@ pub fn register_bots_handlers(server: &RpcServer, state: Arc<BotsServiceState>) 
                 let resp = tokio::task::spawn_blocking(move || state.tasks.get_inbox())
                     .await
                     .map_err(internal_err)??;
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+
+    {
+        let state = Arc::clone(&state);
+        server.handle_unary_bytes(METHOD_BOTS_SUBMIT_DELIVERY_PROOF, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            async move {
+                let _lease = state.activity.acquire_lease();
+                let req =
+                    SubmitDeliveryProofRequest::decode(body.as_slice()).map_err(decode_err)?;
+                let resp =
+                    tokio::task::spawn_blocking(move || state.proofs.submit_delivery_proof(req))
+                        .await
+                        .map_err(internal_err)??;
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+
+    {
+        let state = Arc::clone(&state);
+        server.handle_unary_bytes(METHOD_BOTS_LIST_DELIVERY_PROOFS, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            async move {
+                let _lease = state.activity.acquire_lease();
+                let req = ListDeliveryProofsRequest::decode(body.as_slice()).map_err(decode_err)?;
+                let resp =
+                    tokio::task::spawn_blocking(move || state.proofs.list_delivery_proofs(req))
+                        .await
+                        .map_err(internal_err)??;
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+
+    {
+        let state = Arc::clone(&state);
+        server.handle_unary_bytes(METHOD_BOTS_GET_PROOF_DIFF, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            async move {
+                let _lease = state.activity.acquire_lease();
+                let req = GetProofDiffRequest::decode(body.as_slice()).map_err(decode_err)?;
+                let resp = tokio::task::spawn_blocking(move || state.proofs.get_proof_diff(req))
+                    .await
+                    .map_err(internal_err)??;
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+
+    {
+        let state = Arc::clone(&state);
+        server.handle_unary_bytes(METHOD_BOTS_OPEN_LIVE_PREVIEW, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            async move {
+                let _lease = state.activity.acquire_lease();
+                let req = OpenLivePreviewRequest::decode(body.as_slice()).map_err(decode_err)?;
+                let prep = tokio::task::spawn_blocking(move || {
+                    state
+                        .proofs
+                        .prepare_live_preview(RuntimePreparePreviewRequest {
+                            bot_id: req.bot_id,
+                            proof_id: req.proof_id,
+                            wake: req.wake,
+                        })
+                })
+                .await
+                .map_err(internal_err)??;
+                let resp = OpenLivePreviewResponse {
+                    ok: false,
+                    reason: prep
+                        .reason
+                        .unwrap_or_else(|| "preview_broker_unavailable".to_owned()),
+                    note: prep.note.unwrap_or_default(),
+                    proof_id: prep.proof_id.unwrap_or_default(),
+                    title: prep.title.unwrap_or_default(),
+                    state: String::new(),
+                    grant_token: String::new(),
+                    redeem_path: String::new(),
+                    preview_origin: String::new(),
+                    expires_at: 0,
+                };
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+
+    {
+        let state = Arc::clone(&state);
+        server.handle_unary_bytes(METHOD_BOTS_WAKE_LIVE_PREVIEW, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            async move {
+                let _lease = state.activity.acquire_lease();
+                let req = WakeLivePreviewRequest::decode(body.as_slice()).map_err(decode_err)?;
+                let prep = tokio::task::spawn_blocking(move || {
+                    state
+                        .proofs
+                        .prepare_live_preview(RuntimePreparePreviewRequest {
+                            bot_id: req.bot_id,
+                            proof_id: req.proof_id,
+                            wake: true,
+                        })
+                })
+                .await
+                .map_err(internal_err)??;
+                let resp = WakeLivePreviewResponse {
+                    ok: false,
+                    reason: prep
+                        .reason
+                        .unwrap_or_else(|| "preview_broker_unavailable".to_owned()),
+                    note: prep.note.unwrap_or_default(),
+                    proof_id: prep.proof_id.unwrap_or_default(),
+                    title: prep.title.unwrap_or_default(),
+                    state: String::new(),
+                    grant_token: String::new(),
+                    redeem_path: String::new(),
+                    preview_origin: String::new(),
+                    expires_at: 0,
+                };
                 Ok(resp.encode_to_vec())
             }
         });

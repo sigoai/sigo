@@ -27,6 +27,9 @@ use tokio::sync::{Notify, mpsc, watch};
 
 use crate::computer::mark_account_link_unlinked_cas;
 use crate::health::now_unix_ms;
+use crate::live_preview::{
+    PreviewProxyRequest, PreviewProxyResponse, RELAY_PREVIEW_REQUEST, RELAY_PREVIEW_RESPONSE,
+};
 use crate::relay_responder::{
     accept_relay_channel, load_or_rotate_channel_keys, relay_data_channel_to_carrier,
 };
@@ -786,7 +789,22 @@ async fn connect_and_hold(
                         );
                     }
                     Ok(RelayControlEvent::Text(text)) => {
-                        if let Some(raw_json) = text.strip_prefix(RELAY_WEBHOOK_DELIVER) {
+                        if let Some(raw_json) = text.strip_prefix(RELAY_PREVIEW_REQUEST) {
+                            if let Ok(req) = serde_json::from_str::<PreviewProxyRequest>(raw_json) {
+                                let broker = rpc_state.runtime.live_preview().clone();
+                                let access = rpc_state.access.clone();
+                                let ctrl_tx = webhook_ack_tx.clone();
+                                tokio::spawn(async move {
+                                    let resp: PreviewProxyResponse = broker
+                                        .handle_tunneled_request(req, Some(&access))
+                                        .await;
+                                    if let Ok(encoded) = serde_json::to_string(&resp) {
+                                        let _ = ctrl_tx
+                                            .send(format!("{RELAY_PREVIEW_RESPONSE}{encoded}"));
+                                    }
+                                });
+                            }
+                        } else if let Some(raw_json) = text.strip_prefix(RELAY_WEBHOOK_DELIVER) {
                             let payload = raw_json.to_owned();
                             let runtime = rpc_state.runtime.clone();
                             let ack_tx = webhook_ack_tx.clone();

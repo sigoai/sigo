@@ -10,8 +10,8 @@ use sigo_channel::rpc::{RpcServer, StatusCode, Trailer};
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_protocol::{
     METHOD_RUNTIME_INTERNAL_DRAIN, METHOD_RUNTIME_INTERNAL_IDLE_CHECK,
-    METHOD_RUNTIME_INTERNAL_RELAY_SYNC, METHOD_RUNTIME_INTERNAL_WAKE,
-    METHOD_RUNTIME_INTERNAL_WEBHOOK_DELIVER,
+    METHOD_RUNTIME_INTERNAL_PREPARE_PREVIEW, METHOD_RUNTIME_INTERNAL_RELAY_SYNC,
+    METHOD_RUNTIME_INTERNAL_WAKE, METHOD_RUNTIME_INTERNAL_WEBHOOK_DELIVER,
 };
 use thiserror::Error;
 use tokio::net::UnixStream;
@@ -23,6 +23,7 @@ use crate::connectors::{
 };
 use crate::files::BotFileStore;
 use crate::model_access::{ModelAccessServiceState, register_model_access_handlers};
+use crate::proofs::RuntimePreparePreviewRequest;
 use crate::routines::{RoutinesServiceState, register_routines_handlers};
 use crate::skills::{SkillsServiceState, register_skills_handlers};
 use crate::store::BotStore;
@@ -133,7 +134,14 @@ pub async fn serve_runtime_unix_stream(
     register_model_access_handlers(&server, Arc::clone(&model_access_state));
 
     let (drain_tx, mut drain_rx) = watch::channel(false);
-    register_internal_control_handlers(&server, store.clone(), routines_state, activity, drain_tx);
+    register_internal_control_handlers(
+        &server,
+        store.clone(),
+        Arc::clone(&bots_state),
+        routines_state,
+        activity,
+        drain_tx,
+    );
 
     let dispatch = server.spawn_dispatch();
 
@@ -213,6 +221,7 @@ pub async fn serve_runtime_inherited_fd(
 fn register_internal_control_handlers(
     server: &RpcServer,
     store: BotStore,
+    bots: Arc<BotsServiceState>,
     routines: Arc<RoutinesServiceState>,
     activity: RuntimeActivityTracker,
     drain_tx: watch::Sender<bool>,
@@ -310,6 +319,35 @@ fn register_internal_control_handlers(
                     .map_err(|err| Trailer::error(StatusCode::Internal, "", err.to_string()))
             }
         });
+    }
+
+    {
+        let bots = Arc::clone(&bots);
+        server.handle_unary_bytes(
+            METHOD_RUNTIME_INTERNAL_PREPARE_PREVIEW,
+            move |body, _ctx| {
+                let bots = Arc::clone(&bots);
+                async move {
+                    let _lease = bots.activity.acquire_lease();
+                    let req: RuntimePreparePreviewRequest =
+                        serde_json::from_slice(&body).map_err(|err| {
+                            Trailer::error(
+                                StatusCode::InvalidArgument,
+                                "invalid_request",
+                                format!("Invalid RuntimePreparePreviewRequest: {err}"),
+                            )
+                        })?;
+                    let resp =
+                        tokio::task::spawn_blocking(move || bots.proofs.prepare_live_preview(req))
+                            .await
+                            .map_err(|err| {
+                                Trailer::error(StatusCode::Internal, "", err.to_string())
+                            })??;
+                    serde_json::to_vec(&resp)
+                        .map_err(|err| Trailer::error(StatusCode::Internal, "", err.to_string()))
+                }
+            },
+        );
     }
 
     {

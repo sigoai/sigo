@@ -28,7 +28,8 @@ use sigo_channel::rpc::{RpcServer, StatusCode, Trailer, decode_open_header, enco
 use sigo_channel::session::{KeepaliveConfig, MuxSession, MuxStream, SessionOptions, SessionRole};
 use sigo_protocol::terminals::v1::InboxCursor;
 use sigo_protocol::{
-    DOMAIN_CODE_PERMISSION_DENIED, DOMAIN_CODE_SESSION_REQUIRED, METHOD_INBOX_STREAM,
+    DOMAIN_CODE_PERMISSION_DENIED, DOMAIN_CODE_SESSION_REQUIRED, METHOD_BOTS_OPEN_LIVE_PREVIEW,
+    METHOD_BOTS_WAKE_LIVE_PREVIEW, METHOD_INBOX_STREAM,
     METHOD_REMOTE_COMPUTER_TARGET_TERMINAL_RECORDS, METHOD_TERMINAL_RECORDS, is_runtime_method,
 };
 use sigo_records::records::ControlHolder;
@@ -53,6 +54,7 @@ use crate::conversations::register_conversations_handlers_for_caller;
 use crate::files::rpc::register_files_handlers;
 use crate::health::now_unix_ms;
 use crate::layout::{register_layout_handlers, register_layout_handlers_for_caller};
+use crate::live_preview::register_live_preview_rpc_handlers;
 use crate::notifications::rpc::register_notifications_handlers;
 use crate::peer::PeerCredentials;
 use crate::remote_computer::{
@@ -732,6 +734,7 @@ async fn serve_relay_mux_session(
     register_workbench_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
     register_remote_computer_handlers(&server, Arc::clone(&rpc_state), caller.clone());
     register_remote_computer_target_handlers(&server, Arc::clone(&rpc_state), caller.clone());
+    register_live_preview_rpc_handlers(&server, Arc::clone(&rpc_state), caller.clone());
     register_terminal_handlers_for_caller(&server, Arc::clone(&rpc_state), caller);
     // ComputerService is Local-owner-only; pass non-owner credentials so Relay callers are refused.
     register_computer_handlers(
@@ -813,7 +816,10 @@ async fn serve_relay_mux_session(
                     });
                     continue;
                 }
-                if is_runtime_method(&hdr.method) {
+                if is_runtime_method(&hdr.method)
+                    && hdr.method != METHOD_BOTS_OPEN_LIVE_PREVIEW
+                    && hdr.method != METHOD_BOTS_WAKE_LIVE_PREVIEW
+                {
                     if !dispatch_relay.is_active_trusted(&dispatch_state.access) {
                         tokio::spawn(async move {
                             let trailer = Trailer::error(
@@ -953,6 +959,11 @@ pub async fn serve_mux_session(
         Arc::clone(&rpc_state),
         SessionCaller::Local(peer.clone()),
     );
+    register_live_preview_rpc_handlers(
+        &server,
+        Arc::clone(&rpc_state),
+        SessionCaller::Local(peer.clone()),
+    );
 
     let dispatch_session = session.clone();
     let dispatch_server = Arc::clone(&server);
@@ -976,7 +987,10 @@ pub async fn serve_mux_session(
                     });
                     continue;
                 }
-                if is_runtime_method(&hdr.method) {
+                if is_runtime_method(&hdr.method)
+                    && hdr.method != METHOD_BOTS_OPEN_LIVE_PREVIEW
+                    && hdr.method != METHOD_BOTS_WAKE_LIVE_PREVIEW
+                {
                     if !dispatch_peer.is_local_owner {
                         tokio::spawn(async move {
                             let trailer = Trailer::error(

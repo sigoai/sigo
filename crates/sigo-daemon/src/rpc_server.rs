@@ -42,14 +42,15 @@ use sigo_protocol::workspaces::v1::{
 use sigo_protocol::{
     DOMAIN_CODE_ACCOUNT_MISMATCH, DOMAIN_CODE_CORE_UNAVAILABLE, DOMAIN_CODE_PERMISSION_DENIED,
     DOMAIN_CODE_SIGN_IN_REQUIRED, DOMAIN_CODE_SYNC_PENDING, DOMAIN_CODE_USAGE, METHOD_AGENT_LIST,
-    METHOD_AGENT_REPLY, METHOD_AGENT_STOP, METHOD_AGENT_WAIT, METHOD_COMPUTER_LIST_LOCAL_DEVICES,
-    METHOD_COMPUTER_MUTATE, METHOD_COMPUTER_REFRESH_LINK, METHOD_ENVIRONMENT_DIAGNOSTICS,
-    METHOD_ENVIRONMENT_HELLO, METHOD_ENVIRONMENT_STATUS, METHOD_ENVIRONMENT_STREAM,
-    METHOD_REMOTE_COMPUTER_ATTACH, METHOD_TERMINAL_EXEC_PROGRAM, METHOD_TERMINAL_LIST_CATALOG,
-    METHOD_TERMINAL_PREPARE_RESTART, METHOD_TERMINAL_RECORDS, METHOD_TERMINAL_SEND_INPUT,
-    METHOD_WORKBENCH_GET_CATALOG, METHOD_WORKBENCH_READ_SCREEN, METHOD_WORKSPACES_CATALOG,
-    METHOD_WORKSPACES_FORGET, METHOD_WORKSPACES_GET_DOCUMENT, METHOD_WORKSPACES_GET_PROJECT,
-    METHOD_WORKSPACES_GET_TASK, METHOD_WORKSPACES_LIST_DOCUMENTS, METHOD_WORKSPACES_LIST_PROJECTS,
+    METHOD_AGENT_REPLY, METHOD_AGENT_STOP, METHOD_AGENT_WAIT, METHOD_BOTS_OPEN_LIVE_PREVIEW,
+    METHOD_BOTS_WAKE_LIVE_PREVIEW, METHOD_COMPUTER_LIST_LOCAL_DEVICES, METHOD_COMPUTER_MUTATE,
+    METHOD_COMPUTER_REFRESH_LINK, METHOD_ENVIRONMENT_DIAGNOSTICS, METHOD_ENVIRONMENT_HELLO,
+    METHOD_ENVIRONMENT_STATUS, METHOD_ENVIRONMENT_STREAM, METHOD_REMOTE_COMPUTER_ATTACH,
+    METHOD_TERMINAL_EXEC_PROGRAM, METHOD_TERMINAL_LIST_CATALOG, METHOD_TERMINAL_PREPARE_RESTART,
+    METHOD_TERMINAL_RECORDS, METHOD_TERMINAL_SEND_INPUT, METHOD_WORKBENCH_GET_CATALOG,
+    METHOD_WORKBENCH_READ_SCREEN, METHOD_WORKSPACES_CATALOG, METHOD_WORKSPACES_FORGET,
+    METHOD_WORKSPACES_GET_DOCUMENT, METHOD_WORKSPACES_GET_PROJECT, METHOD_WORKSPACES_GET_TASK,
+    METHOD_WORKSPACES_LIST_DOCUMENTS, METHOD_WORKSPACES_LIST_PROJECTS,
     METHOD_WORKSPACES_LIST_TASKS, METHOD_WORKSPACES_MUTATE, METHOD_WORKSPACES_SELECT,
     SUPPORTED_PROTOCOL_VERSIONS, is_runtime_method, negotiate_hello,
 };
@@ -69,6 +70,7 @@ use crate::files::rpc::register_files_handlers;
 #[cfg(unix)]
 use crate::handoff::{bind_atomic_generation_socket, set_cloexec};
 use crate::layout::{LayoutManager, register_layout_handlers};
+use crate::live_preview::register_live_preview_rpc_handlers;
 use crate::notifications::NotificationsManager;
 use crate::notifications::rpc::register_notifications_handlers;
 use crate::paths::{SocketPermissionError, ensure_private_socket_dir, resolve_socket_endpoint};
@@ -379,6 +381,11 @@ pub async fn serve_authenticated_mux_session_with_options(
     );
     register_conversations_handlers(&server, Arc::clone(&state), peer.clone());
     register_workspace_replica_handlers(&server, Arc::clone(&state), peer.clone());
+    register_live_preview_rpc_handlers(
+        &server,
+        Arc::clone(&state),
+        SessionCaller::Local(peer.clone()),
+    );
 
     let early_inbox_task = if early_inbox && peer.is_local_owner {
         state
@@ -425,6 +432,8 @@ pub async fn serve_authenticated_mux_session_with_options(
                 });
             } else if let Some(hdr) = decoded_header
                 && is_runtime_method(&hdr.method)
+                && hdr.method != METHOD_BOTS_OPEN_LIVE_PREVIEW
+                && hdr.method != METHOD_BOTS_WAKE_LIVE_PREVIEW
             {
                 if !dispatch_peer.is_local_owner {
                     tokio::spawn(async move {

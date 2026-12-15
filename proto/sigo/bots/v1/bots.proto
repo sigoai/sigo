@@ -23,6 +23,11 @@ service BotsService {
   rpc CorrectDelegatedAnswer(CorrectDelegatedAnswerRequest) returns (CorrectDelegatedAnswerResponse);
   rpc UpdateBotPolicy(UpdateBotPolicyRequest) returns (UpdateBotPolicyResponse);
   rpc GetBotInbox(GetBotInboxRequest) returns (GetBotInboxResponse);
+  rpc SubmitDeliveryProof(SubmitDeliveryProofRequest) returns (SubmitDeliveryProofResponse);
+  rpc ListDeliveryProofs(ListDeliveryProofsRequest) returns (ListDeliveryProofsResponse);
+  rpc GetProofDiff(GetProofDiffRequest) returns (GetProofDiffResponse);
+  rpc OpenLivePreview(OpenLivePreviewRequest) returns (OpenLivePreviewResponse);
+  rpc WakeLivePreview(WakeLivePreviewRequest) returns (WakeLivePreviewResponse);
 }
 
 message BotAvatar {
@@ -144,6 +149,7 @@ message GetBotResponse {
   string model_readiness_json = 7;
   repeated string tasks_json = 8;
   repeated string delegated_answers_json = 9;
+  repeated string proofs_json = 10;
 }
 
 message UpdateBotRequest {
@@ -342,4 +348,79 @@ message GetBotInboxResponse {
   string environment_id = 1;
   int64 revision = 2 [jstype = JS_NUMBER];
   repeated string entries_json = 3;
+}
+
+message SubmitDeliveryProofRequest {
+  string bot_id = 1;
+  string task_id = 2;
+  string payload_json = 3;
+}
+
+message SubmitDeliveryProofResponse {
+  string proof_json = 1;
+  string card_json = 2;
+  string task_json = 3;
+  BotSummary bot = 4;
+}
+
+message ListDeliveryProofsRequest {
+  string bot_id = 1;
+  string task_id = 2;
+}
+
+message ListDeliveryProofsResponse {
+  repeated string proofs_json = 1;
+}
+
+message GetProofDiffRequest {
+  string bot_id = 1;
+  string proof_id = 2;
+  string file_path = 3;
+}
+
+message GetProofDiffResponse {
+  string proof_id = 1;
+  uint32 task_number = 2;
+  string title = 3;
+  uint32 additions = 4;
+  uint32 deletions = 5;
+  uint32 total_files = 6;
+  repeated string files_json = 7;
+}
+
+message OpenLivePreviewRequest {
+  string bot_id = 1;
+  string proof_id = 2;
+  bool wake = 3;
+}
+
+message WakeLivePreviewRequest {
+  string bot_id = 1;
+  string proof_id = 2;
+}
+
+message WakeLivePreviewResponse {
+  bool ok = 1;
+  string reason = 2;
+  string note = 3;
+  string proof_id = 4;
+  string title = 5;
+  string state = 6;
+  string grant_token = 7;
+  string redeem_path = 8;
+  string preview_origin = 9;
+  int64 expires_at = 10 [jstype = JS_NUMBER];
+}
+
+message OpenLivePreviewResponse {
+  bool ok = 1;
+  string reason = 2;
+  string note = 3;
+  string proof_id = 4;
+  string title = 5;
+  string state = 6;
+  string grant_token = 7;
+  string redeem_path = 8;
+  string preview_origin = 9;
+  int64 expires_at = 10 [jstype = JS_NUMBER];
 }

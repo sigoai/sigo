@@ -19,17 +19,22 @@ import {
   deleteBot,
   getBot,
   getBotDocument,
+  getProofDiff,
   listBotInbox,
   listBots,
   listBotTasks,
+  listDeliveryProofs,
   markBotRead,
+  openLivePreview,
   replyDecisionCard,
   saveBotDocument,
   sendBotMessage,
   stopBotTurn,
+  submitDeliveryProof,
   updateBot,
   updateBotPolicy,
   updateBotTask,
+  wakeLivePreview,
   type BotApiTransport,
 } from "../client.ts";
 import {
@@ -233,12 +238,8 @@ describe("createProtoBotTransport", () => {
     expect(deleted).toEqual({ deleted: true, botId: "bot_123456abcdef" });
 
     // Non-ported route delegates to fallback.
-    await transport.postJson(BOT_API_PATHS.listProofs, { botId: "bot_123456abcdef" });
-    expect(fallbackPost).toHaveBeenCalledWith(
-      BOT_API_PATHS.listProofs,
-      { botId: "bot_123456abcdef" },
-      undefined,
-    );
+    await transport.postJson(BOT_API_PATHS.snapshotKey, {});
+    expect(fallbackPost).toHaveBeenCalledWith(BOT_API_PATHS.snapshotKey, {}, undefined);
   });
 
   it("surfaces structured runtime_unavailable errors cleanly", async () => {
@@ -581,5 +582,168 @@ describe("createProtoBotTransport", () => {
     expect(inbox.revision).toBe(9);
     expect(inbox.entries).toHaveLength(1);
     expect(inbox.entries[0]?.taskId).toBe(task.id);
+  });
+
+  it("routes Delivery Proof and Live Preview RPCs over BotsService protobuf", async () => {
+    const fallback: BotApiTransport = {
+      postJson: vi.fn(),
+      openStream: vi.fn(),
+    };
+    const now = 1_734_200_000_000;
+    const summary = makeProtoSummary();
+    const task = {
+      id: "task_0001",
+      botId: summary.id,
+      number: 1,
+      title: "Fix Safari click",
+      source: "conversation",
+      acceptanceCriteria: [{ id: "ac_1", text: "Opens modal", status: "verified" }],
+      status: "needs_you",
+      attemptCount: 1,
+      retryCount: 0,
+      maxRetries: 2,
+      read: false,
+      createdAt: now,
+      updatedAt: now,
+    };
+    const proof = {
+      id: "proof_0001",
+      botId: summary.id,
+      taskId: task.id,
+      taskNumber: 1,
+      cardId: "card_0001",
+      title: task.title,
+      elapsedMs: 18 * 60_000,
+      elapsedLabel: "18m elapsed",
+      additions: 12,
+      deletions: 3,
+      summary: ["Use pointerup handler"],
+      criteria: [{ id: "ac_1", text: "Opens modal", status: "verified" }],
+      checks: ["Unit tests passed"],
+      media: [],
+      preview: {
+        state: "ready",
+        title: "Live preview · pay-41",
+        targetUrl: "http://127.0.0.1:4123/pay",
+      },
+      files: [
+        {
+          path: "src/pay.tsx",
+          status: "modified",
+          add: 12,
+          del: 3,
+          diff: "@@ -1 +1 @@\n-a\n+b",
+        },
+      ],
+      totalFiles: 1,
+      createdAt: now,
+      updatedAt: now,
+    };
+    const card = {
+      id: "card_0001",
+      botId: summary.id,
+      kind: "delivery",
+      status: "pending",
+      version: 1,
+      taskId: task.id,
+      taskNumber: 1,
+      payload: {
+        proofId: proof.id,
+        taskId: task.id,
+        taskNumber: 1,
+        title: task.title,
+        summary: proof.summary,
+        criteria: proof.criteria,
+        checks: proof.checks,
+        previewState: "ready",
+        totalFiles: 1,
+      },
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    const transport = createProtoBotTransport(() => {
+      const [clientCarrier, serverCarrier] = createMemoryCarrierPair();
+      void openLocalSession(serverCarrier, "responder").then((serverSession) => {
+        const server = createDaemonRpcServer(serverSession);
+        server.handleUnary(BotsService.method.submitDeliveryProof, async () => ({
+          proofJson: JSON.stringify(proof),
+          cardJson: JSON.stringify(card),
+          taskJson: JSON.stringify(task),
+          bot: summary,
+        }));
+        server.handleUnary(BotsService.method.listDeliveryProofs, async () => ({
+          proofsJson: [JSON.stringify(proof)],
+        }));
+        server.handleUnary(BotsService.method.getProofDiff, async () => ({
+          proofId: proof.id,
+          taskNumber: 1,
+          title: proof.title,
+          additions: 12,
+          deletions: 3,
+          totalFiles: 1,
+          filesJson: [JSON.stringify(proof.files[0])],
+        }));
+        server.handleUnary(BotsService.method.openLivePreview, async (req) =>
+          req.wake
+            ? {
+                ok: true,
+                proofId: proof.id,
+                title: "Live preview · pay-41",
+                state: "ready",
+                grantToken: "grant_token_1234567890abcdef",
+                redeemPath: "/preview/redeem?grant=grant_token_1234567890abcdef",
+                previewOrigin: "http://127.0.0.1:45678",
+                expiresAt: now + 60_000,
+              }
+            : {
+                ok: false,
+                reason: "asleep",
+                note: "Environment idle",
+              },
+        );
+        server.handleUnary(BotsService.method.wakeLivePreview, async () => ({
+          ok: true,
+          proofId: proof.id,
+          title: "Live preview · pay-41",
+          state: "ready",
+          grantToken: "grant_token_woken_1234567890",
+          redeemPath: "/preview/redeem?grant=grant_token_woken_1234567890",
+          previewOrigin: "http://127.0.0.1:45678",
+          expiresAt: now + 60_000,
+        }));
+      });
+      return clientCarrier;
+    }, fallback);
+
+    const submitted = await submitDeliveryProof(transport, {
+      botId: summary.id,
+      taskId: task.id,
+      summary: ["Use pointerup handler"],
+    });
+    expect(submitted.proof.id).toBe(proof.id);
+    expect(submitted.card.kind).toBe("delivery");
+
+    const listed = await listDeliveryProofs(transport, summary.id, task.id);
+    expect(listed.proofs).toHaveLength(1);
+    expect(listed.proofs[0]?.id).toBe(proof.id);
+
+    const diff = await getProofDiff(transport, {
+      botId: summary.id,
+      proofId: proof.id,
+      filePath: "src/pay.tsx",
+    });
+    expect(diff.files).toHaveLength(1);
+    expect(diff.additions).toBe(12);
+
+    const asleep = await openLivePreview(transport, { botId: summary.id, proofId: proof.id });
+    expect(asleep).toEqual({ ok: false, reason: "asleep", note: "Environment idle" });
+
+    const woken = await wakeLivePreview(transport, summary.id, proof.id);
+    expect(woken).toMatchObject({
+      ok: true,
+      previewOrigin: "http://127.0.0.1:45678",
+      redeemPath: "/preview/redeem?grant=grant_token_woken_1234567890",
+    });
   });
 });
