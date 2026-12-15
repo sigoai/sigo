@@ -9,13 +9,14 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Map, Value};
 use sigo_protocol::conversations::v1::{
-    AskOption, CommandEntry, CommandOutputEntry, ConversationAsk, ConversationEntry,
+    AskOption, CommandEntry, CommandOutputEntry, ConfigOption, ConversationAsk, ConversationEntry,
     ConversationUsage, MessageEntry, MessageKind, NoticeEntry, NoticeTone, PlanEntry, PlanTask,
     PlanTaskStatus, ThinkingEntry, ToolCallEntry, ToolHunk, ToolInputPair, ToolKind,
     ToolResultEntry, ToolResultStatus, UnavailableReason, conversation_entry,
 };
 use tokio::sync::{mpsc, watch};
 
+use crate::conversations::bridge::BridgeFeedHandle;
 use crate::conversations::budget::{FRAME_ENTRIES_BUDGET, latest_within_budget, truncate_chars};
 use crate::conversations::tail::{ActiveTail, TranscriptLineResult};
 
@@ -1399,18 +1400,21 @@ fn list_subagents(transcript_path: &Path) -> Vec<SubagentFile> {
     found
 }
 
-/// Live events emitted by an open Claude or Codex feed.
+/// Live events emitted by an open Claude, Codex, or Chat bridge feed.
 pub enum FeedEvent {
     Entries(Vec<ConversationEntry>),
+    Config(Vec<ConfigOption>),
     Unreadable,
 }
 
-/// Shared trait implemented by both `ClaudeFeed` and `CodexFeed`.
+/// Shared feed state implemented by Claude, Codex, and Chat bridge conversations.
 pub struct OpenFeed {
     pub conversation_id: String,
     pub initial_entries: Vec<ConversationEntry>,
     pub initial_more: bool,
     pub unreadable: bool,
+    pub refuses_images: bool,
+    pub bridge: Option<BridgeFeedHandle>,
     pub(crate) history: Vec<ConversationEntry>,
     pub(crate) from: usize,
     pub(crate) stop_tx: watch::Sender<bool>,
@@ -1627,6 +1631,8 @@ pub async fn start_claude_feed(
         initial_entries: latest,
         initial_more: from > 0,
         unreadable,
+        refuses_images: false,
+        bridge: None,
         history: main_initial,
         from,
         stop_tx,

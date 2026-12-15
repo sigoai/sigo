@@ -2,6 +2,7 @@ pub mod account;
 pub mod agent;
 pub mod api;
 pub mod browser_sign_in;
+pub mod chat;
 pub mod child_env;
 pub mod cli;
 pub mod codes;

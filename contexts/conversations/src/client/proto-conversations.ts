@@ -59,6 +59,10 @@ class AsyncRequestQueue<T> implements AsyncIterable<T> {
           this.#waiters.push(resolve);
         });
       },
+      return: () => {
+        this.close();
+        return Promise.resolve({ value: undefined, done: true });
+      },
     };
   }
 }
@@ -107,7 +111,10 @@ export function openProtoConversationsTransport(
         if (closed) break;
         const decoded = decodeProtoConversationResponse(protoResponse);
         if (!decoded) continue;
-        if (decoded.op === "end") sawEnd = true;
+        if (decoded.op === "end") {
+          sawEnd = true;
+          queue.close();
+        }
         events.message(encoder.encode(JSON.stringify(decoded)));
       }
     } catch (error) {

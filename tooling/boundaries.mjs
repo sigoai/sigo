@@ -52,7 +52,6 @@ export const SPEC_SERVER_IMPORT_ALLOWLIST = new Set([
   "tooling/tests/cli-doctor.spec.ts",
   "tooling/tests/cli-terminal-attach.spec.ts",
   "tooling/tests/cloud-environment-integration.spec.ts",
-  "tooling/tests/conversations-relay.spec.ts",
   "tooling/tests/desktop-single-service.spec.ts",
   "tooling/tests/files-remote-machine.spec.ts",
   "tooling/tests/files-search.spec.ts",

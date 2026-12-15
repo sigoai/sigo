@@ -1,6 +1,4 @@
 import {
-  ChannelEndReason,
-  ChannelErrorCode,
   ChannelRequestSchema,
   CloseConversationSchema,
   ConversationResumeSchema,
@@ -10,32 +8,32 @@ import {
   DisplayMode,
   DisplayResumeSchema,
   ImageCancelSchema,
-  ImageFailureReason,
   ImageSliceSchema,
+  ListCommandsSchema,
   LoadOlderSchema,
   OpenConversationSchema,
   ReadSuggestionSchema,
-  SendFailureReason,
   SendMessageSchema,
-  StopFailureReason,
+  SetConfigSchema,
   StopTurnSchema,
   TopicCursorSchema,
-  UnavailableReason,
   type ProtoConversationsChannelRequest,
   type ProtoConversationsChannelResponse,
 } from "@sigo/daemon-protocol";
 
+import { conversationsRequestSchema, type ConversationsResponse } from "../contract.ts";
 import {
-  conversationsRequestSchema,
-  type ConversationImageFailure,
-  type ConversationSendFailure,
-  type ConversationStopFailure,
-  type ConversationsEndReason,
-  type ConversationsErrorCode,
-  type ConversationsResponse,
-  type ConversationUnavailableReason,
-} from "../contract.ts";
-import { decodeProtoConversationEntries } from "./proto-conversations-entries.ts";
+  CONFIG_FAILURES,
+  decodeProtoConfigOptions,
+  decodeProtoConversationCommands,
+  decodeProtoConversationEntries,
+  END_REASONS,
+  ERROR_CODES,
+  IMAGE_FAILURES,
+  SEND_FAILURES,
+  STOP_FAILURES,
+  UNAVAILABLE_REASONS,
+} from "./proto-conversations-entries.ts";
 
 function decodeBase64(data: string): Uint8Array {
   const binary = atob(data);
@@ -45,59 +43,6 @@ function decodeBase64(data: string): Uint8Array {
   }
   return bytes;
 }
-
-const UNAVAILABLE_REASONS: Readonly<Record<number, ConversationUnavailableReason>> = {
-  [UnavailableReason.NOT_AGENT_TERMINAL]: "not_agent_terminal",
-  [UnavailableReason.UNSUPPORTED_AGENT]: "unsupported_agent",
-  [UnavailableReason.NO_FOREGROUND_PROCESS]: "no_foreground_process",
-  [UnavailableReason.NO_SESSION_FOR_PID]: "no_session_for_pid",
-  [UnavailableReason.INVALID_SESSION_FILE]: "invalid_session_file",
-  [UnavailableReason.TRANSCRIPT_NOT_FOUND]: "transcript_not_found",
-  [UnavailableReason.REMOTE_MACHINE]: "remote_machine",
-  [UnavailableReason.UNSUPPORTED_AGENT_VERSION]: "unsupported_agent_version",
-  [UnavailableReason.UNREADABLE_TRANSCRIPT]: "unreadable_transcript",
-  [UnavailableReason.NOT_LAUNCHED_BY_SIGO]: "not_launched_by_sigo",
-  [UnavailableReason.AGENT_SIGNED_OUT]: "agent_signed_out",
-};
-
-const ERROR_CODES: Readonly<Record<number, ConversationsErrorCode>> = {
-  [ChannelErrorCode.INVALID_REQUEST]: "invalid_request",
-  [ChannelErrorCode.TERMINAL_NOT_FOUND]: "terminal_not_found",
-  [ChannelErrorCode.LIMIT_EXCEEDED]: "limit_exceeded",
-  [ChannelErrorCode.INTERNAL_ERROR]: "internal_error",
-};
-
-const END_REASONS: Readonly<Record<number, ConversationsEndReason>> = {
-  [ChannelEndReason.PROTOCOL_ERROR]: "protocol_error",
-  [ChannelEndReason.ACCESS_REVOKED]: "access_revoked",
-  [ChannelEndReason.SESSION_ENDED]: "session_ended",
-  [ChannelEndReason.CORE_CHANGED]: "core_changed",
-  [ChannelEndReason.SHUTDOWN]: "shutdown",
-};
-
-const SEND_FAILURES: Readonly<Record<number, ConversationSendFailure>> = {
-  [SendFailureReason.BLOCKED]: "blocked",
-  [SendFailureReason.FORBIDDEN]: "forbidden",
-  [SendFailureReason.UNAVAILABLE]: "unavailable",
-  [SendFailureReason.NOT_OPEN]: "not_open",
-  [SendFailureReason.UNKNOWN]: "unknown",
-};
-
-const STOP_FAILURES: Readonly<Record<number, ConversationStopFailure>> = {
-  [StopFailureReason.NOT_STOPPED]: "not_stopped",
-  [StopFailureReason.FORBIDDEN]: "forbidden",
-  [StopFailureReason.UNAVAILABLE]: "unavailable",
-  [StopFailureReason.NOT_OPEN]: "not_open",
-  [StopFailureReason.UNKNOWN]: "unknown",
-};
-
-const IMAGE_FAILURES: Readonly<Record<number, ConversationImageFailure>> = {
-  [ImageFailureReason.FORBIDDEN]: "forbidden",
-  [ImageFailureReason.INVALID]: "invalid",
-  [ImageFailureReason.UNAVAILABLE]: "unavailable",
-  [ImageFailureReason.NOT_OPEN]: "not_open",
-  [ImageFailureReason.FAILED]: "failed",
-};
 
 /** Converts a Protobuf `ChannelResponse` into the canonical `ConversationsResponse` wire shape. */
 export function decodeProtoConversationResponse(
@@ -114,6 +59,7 @@ export function decodeProtoConversationResponse(
         entries: decodeProtoConversationEntries(ev.entries),
         ...(ev.more && { more: true as const }),
         ...(ev.refusesImages && { images: false as const }),
+        ...(ev.configFollows && { configFollows: true as const }),
         ...(ev.cursor && { cursor: { generation: ev.cursor.generation, seq: ev.cursor.seq } }),
         ...(ev.from && { from: { generation: ev.from.generation, seq: ev.from.seq } }),
       };
@@ -148,8 +94,10 @@ export function decodeProtoConversationResponse(
         ...(ev.from && { from: { generation: ev.from.generation, seq: ev.from.seq } }),
       };
     }
-    case "notStarted":
-      return { id, op: "not_started" };
+    case "notStarted": {
+      const config = decodeProtoConfigOptions(response.payload.value.config);
+      return { id, op: "not_started", ...(config.length > 0 && { config }) };
+    }
     case "unavailable":
       return {
         id,
@@ -220,6 +168,28 @@ export function decodeProtoConversationResponse(
         id,
         op: "unsupported",
         ...(response.payload.value.hasSeq && { seq: response.payload.value.seq }),
+      };
+    case "commands":
+      return {
+        id,
+        op: "commands",
+        seq: response.payload.value.seq,
+        commands: decodeProtoConversationCommands(response.payload.value.commands),
+      };
+    case "config":
+      return {
+        id,
+        op: "config",
+        options: decodeProtoConfigOptions(response.payload.value.options),
+      };
+    case "configSet":
+      return { id, op: "config_set", seq: response.payload.value.seq };
+    case "configFailed":
+      return {
+        id,
+        op: "config_failed",
+        seq: response.payload.value.seq,
+        reason: CONFIG_FAILURES[response.payload.value.reason] ?? "unknown",
       };
     default:
       return undefined;
@@ -351,7 +321,27 @@ export function encodeProtoConversationRequest(
         }),
       };
     case "commands":
+      return {
+        kind: "proto",
+        message: createProto(ChannelRequestSchema, {
+          id: req.id,
+          payload: { case: "commands", value: createProto(ListCommandsSchema, { seq: req.seq }) },
+        }),
+      };
     case "set_config":
-      return { kind: "unsupported", id: req.id, seq: req.seq };
+      return {
+        kind: "proto",
+        message: createProto(ChannelRequestSchema, {
+          id: req.id,
+          payload: {
+            case: "setConfig",
+            value: createProto(SetConfigSchema, {
+              seq: req.seq,
+              configId: req.configId,
+              value: req.value,
+            }),
+          },
+        }),
+      };
   }
 }

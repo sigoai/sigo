@@ -1,6 +1,8 @@
+import { CONVERSATIONS_CHANNEL_PATH } from "@sigo/conversations/contract";
 import { ENVIRONMENT_STREAM_PATH } from "@sigo/environment/contract";
 import type { ChannelManagerOptions, ChannelTopic } from "@sigo/relay/channel-client";
 import { CHANNEL_PING_PATH, type TopicCursor } from "@sigo/relay/contract";
+import type { Stream } from "@sigo/secure-channel";
 import { inboxChannelTopic } from "@sigo/terminals/client";
 import { TERMINAL_RECORDS_PATH } from "@sigo/terminals/contract";
 
@@ -61,6 +63,89 @@ export function createWebProtoChannelHandlers(): Pick<
       })();
     },
     openProtoStream(session, path, options, signal) {
+      if (path === CONVERSATIONS_CHANNEL_PATH) {
+        return import("@sigo/conversations/proto").then(({ openProtoConversationsTransport }) => {
+          signal?.throwIfAborted();
+          const controller = new AbortController();
+          const active = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
+          const items: Uint8Array<ArrayBuffer>[] = [];
+          const waiters: ((res: IteratorResult<Uint8Array<ArrayBuffer>>) => void)[] = [];
+          let closed = false;
+          let resolveFinished: (() => void) | undefined;
+          const finished = new Promise<void>((resolve) => {
+            resolveFinished = resolve;
+          });
+          const finish = () => {
+            if (closed) return;
+            closed = true;
+            controller.abort();
+            for (const waiter of waiters.splice(0)) {
+              waiter({ value: undefined, done: true });
+            }
+            resolveFinished?.();
+          };
+          const encoder = new TextEncoder();
+          const transport = openProtoConversationsTransport(
+            session,
+            {
+              open: () => {},
+              message: (data) => {
+                if (closed) return;
+                const copy = typeof data === "string" ? encoder.encode(data) : new Uint8Array(data);
+                const waiter = waiters.shift();
+                if (waiter) waiter({ value: copy, done: false });
+                else items.push(copy);
+              },
+              close: finish,
+            },
+            { signal: active },
+          );
+          const messages: AsyncIterable<Uint8Array<ArrayBuffer>> = {
+            [Symbol.asyncIterator]() {
+              return {
+                next() {
+                  if (items.length > 0) {
+                    return Promise.resolve({ value: items.shift()!, done: false });
+                  }
+                  if (closed) {
+                    return Promise.resolve({ value: undefined, done: true });
+                  }
+                  return new Promise((resolve) => {
+                    waiters.push(resolve);
+                  });
+                },
+              };
+            },
+          };
+          const stream: Stream = {
+            id: 0,
+            options: { ...options, metadata: new Uint8Array(0) },
+            messages,
+            finished,
+            signal: active,
+            send(bytes) {
+              if (closed) return Promise.reject(new Error("Conversations stream closed."));
+              transport.send(bytes);
+              return Promise.resolve();
+            },
+            close() {
+              transport.close();
+              finish();
+            },
+            reset() {
+              transport.close();
+              finish();
+            },
+          };
+          return {
+            stream,
+            opened: {
+              head: { status: 200, headers: {} },
+              body: messages,
+            },
+          };
+        });
+      }
       if (path !== TERMINAL_RECORDS_PATH) return undefined;
       return import("@sigo/daemon-protocol").then(({ encodeOpenHeader }) => {
         signal?.throwIfAborted();

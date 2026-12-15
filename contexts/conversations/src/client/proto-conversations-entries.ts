@@ -1,18 +1,99 @@
 import {
+  ChannelEndReason,
+  ChannelErrorCode,
+  ConfigFailureReason,
+  ImageFailureReason,
   MessageKind,
   NoticeTone,
   PlanTaskStatus,
+  SendFailureReason,
+  StopFailureReason,
   ToolKind,
   ToolResultStatus,
+  UnavailableReason,
+  type ProtoConfigOption,
+  type ProtoConversationCommand,
   type ProtoConversationEntry,
   type ProtoToolHunk,
 } from "@sigo/daemon-protocol";
 
+import type { ConversationUnavailableReason } from "../contract/availability.ts";
 import {
   PERMISSION_KEYS,
   type ConversationEntry,
   type ConversationToolKind,
 } from "../contract/entry.ts";
+import type {
+  ConversationCommand,
+  ConversationConfigFailure,
+  ConversationConfigOption,
+  ConversationImageFailure,
+  ConversationSendFailure,
+  ConversationStopFailure,
+  ConversationsEndReason,
+  ConversationsErrorCode,
+} from "../contract/protocol.ts";
+
+export const UNAVAILABLE_REASONS: Readonly<Record<number, ConversationUnavailableReason>> = {
+  [UnavailableReason.NOT_AGENT_TERMINAL]: "not_agent_terminal",
+  [UnavailableReason.UNSUPPORTED_AGENT]: "unsupported_agent",
+  [UnavailableReason.NO_FOREGROUND_PROCESS]: "no_foreground_process",
+  [UnavailableReason.NO_SESSION_FOR_PID]: "no_session_for_pid",
+  [UnavailableReason.INVALID_SESSION_FILE]: "invalid_session_file",
+  [UnavailableReason.TRANSCRIPT_NOT_FOUND]: "transcript_not_found",
+  [UnavailableReason.REMOTE_MACHINE]: "remote_machine",
+  [UnavailableReason.UNSUPPORTED_AGENT_VERSION]: "unsupported_agent_version",
+  [UnavailableReason.UNREADABLE_TRANSCRIPT]: "unreadable_transcript",
+  [UnavailableReason.NOT_LAUNCHED_BY_SIGO]: "not_launched_by_sigo",
+  [UnavailableReason.AGENT_SIGNED_OUT]: "agent_signed_out",
+};
+
+export const ERROR_CODES: Readonly<Record<number, ConversationsErrorCode>> = {
+  [ChannelErrorCode.INVALID_REQUEST]: "invalid_request",
+  [ChannelErrorCode.TERMINAL_NOT_FOUND]: "terminal_not_found",
+  [ChannelErrorCode.LIMIT_EXCEEDED]: "limit_exceeded",
+  [ChannelErrorCode.INTERNAL_ERROR]: "internal_error",
+};
+
+export const END_REASONS: Readonly<Record<number, ConversationsEndReason>> = {
+  [ChannelEndReason.PROTOCOL_ERROR]: "protocol_error",
+  [ChannelEndReason.ACCESS_REVOKED]: "access_revoked",
+  [ChannelEndReason.SESSION_ENDED]: "session_ended",
+  [ChannelEndReason.CORE_CHANGED]: "core_changed",
+  [ChannelEndReason.SHUTDOWN]: "shutdown",
+};
+
+export const SEND_FAILURES: Readonly<Record<number, ConversationSendFailure>> = {
+  [SendFailureReason.BLOCKED]: "blocked",
+  [SendFailureReason.FORBIDDEN]: "forbidden",
+  [SendFailureReason.UNAVAILABLE]: "unavailable",
+  [SendFailureReason.NOT_OPEN]: "not_open",
+  [SendFailureReason.UNKNOWN]: "unknown",
+};
+
+export const STOP_FAILURES: Readonly<Record<number, ConversationStopFailure>> = {
+  [StopFailureReason.NOT_STOPPED]: "not_stopped",
+  [StopFailureReason.FORBIDDEN]: "forbidden",
+  [StopFailureReason.UNAVAILABLE]: "unavailable",
+  [StopFailureReason.NOT_OPEN]: "not_open",
+  [StopFailureReason.UNKNOWN]: "unknown",
+};
+
+export const IMAGE_FAILURES: Readonly<Record<number, ConversationImageFailure>> = {
+  [ImageFailureReason.FORBIDDEN]: "forbidden",
+  [ImageFailureReason.INVALID]: "invalid",
+  [ImageFailureReason.UNAVAILABLE]: "unavailable",
+  [ImageFailureReason.NOT_OPEN]: "not_open",
+  [ImageFailureReason.FAILED]: "failed",
+};
+
+export const CONFIG_FAILURES: Readonly<Record<number, ConversationConfigFailure>> = {
+  [ConfigFailureReason.FORBIDDEN]: "forbidden",
+  [ConfigFailureReason.UNAVAILABLE]: "unavailable",
+  [ConfigFailureReason.NOT_OPEN]: "not_open",
+  [ConfigFailureReason.FAILED]: "failed",
+  [ConfigFailureReason.UNKNOWN]: "unknown",
+};
 
 type PermissionKey = (typeof PERMISSION_KEYS)[number];
 
@@ -259,4 +340,35 @@ export function decodeProtoConversationEntries(
     if (decoded) out.push(decoded);
   }
   return out;
+}
+
+export function decodeProtoConversationCommands(
+  commands: readonly ProtoConversationCommand[],
+): ConversationCommand[] {
+  return commands.map((cmd) => ({
+    name: cmd.name,
+    description: cmd.description,
+    ...(cmd.terminal && { terminal: true as const }),
+    ...(cmd.hint !== undefined && { hint: cmd.hint }),
+  }));
+}
+
+export function decodeProtoConfigOptions(
+  options: readonly ProtoConfigOption[],
+): ConversationConfigOption[] {
+  return options.map((opt) => ({
+    id: opt.id,
+    name: opt.name,
+    ...(opt.category !== undefined && { category: opt.category }),
+    value: opt.value,
+    ...(opt.label !== undefined && { label: opt.label }),
+    ...(opt.note !== undefined && { note: opt.note }),
+    ...(opt.more && { more: { name: opt.more.name, command: opt.more.command } }),
+    choices: opt.choices.map((choice) => ({
+      value: choice.value,
+      name: choice.name,
+      ...(choice.description !== undefined && { description: choice.description }),
+      ...(choice.danger && { danger: true as const }),
+    })),
+  }));
 }
