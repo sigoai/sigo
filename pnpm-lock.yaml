@@ -1459,6 +1459,12 @@ importers:
       '@sigo/bot-tooling':
         specifier: workspace:*
         version: link:../../packages/bot-tooling
+      '@sigo/daemon-protocol':
+        specifier: workspace:*
+        version: link:../../packages/daemon-protocol
+      '@sigo/secure-channel':
+        specifier: workspace:*
+        version: link:../../packages/secure-channel
       '@sigo/sqlite-store':
         specifier: workspace:*
         version: link:../../packages/sqlite-store

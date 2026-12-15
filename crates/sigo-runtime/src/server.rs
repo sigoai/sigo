@@ -24,6 +24,7 @@ use crate::connectors::{
 use crate::files::BotFileStore;
 use crate::model_access::{ModelAccessServiceState, register_model_access_handlers};
 use crate::routines::{RoutinesServiceState, register_routines_handlers};
+use crate::skills::{SkillsServiceState, register_skills_handlers};
 use crate::store::BotStore;
 use crate::wake::{
     RuntimeActivityTracker, RuntimeDrainResponse, RuntimeIdleCheckResponse, RuntimeWakeRequest,
@@ -114,11 +115,18 @@ pub async fn serve_runtime_unix_stream(
         }
     };
 
+    let skills_state = Arc::new(
+        SkillsServiceState::open(store.sqlite().clone(), &config.state_dir, activity.clone())
+            .map_err(|err| RuntimeHostError::Io(std::io::Error::other(err)))?,
+    );
+    bots_state.set_skills(Arc::clone(&skills_state));
+
     let session =
         MuxSession::open_local_unix(stream, SessionRole::Responder, SessionOptions::default())?;
     let server = RpcServer::new(session.clone());
     register_bots_handlers(&server, Arc::clone(&bots_state));
     register_routines_handlers(&server, Arc::clone(&routines_state));
+    register_skills_handlers(&server, Arc::clone(&skills_state));
     if let Some(ref conn_state) = connectors_state {
         register_connectors_handlers(&server, Arc::clone(conn_state));
     }

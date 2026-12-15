@@ -1,0 +1,286 @@
+syntax = "proto3";
+
+package sigo.skills.v1;
+
+// Skills catalog, SKILL.md sync, official fork, untrusted import/export, checkout discovery,
+// and single-transaction cascade revocation service (ADR-0031, ADR-0072, SIGO-868).
+service SkillsService {
+  rpc ListSkills(ListSkillsRequest) returns (ListSkillsResponse);
+  rpc GetSkill(GetSkillRequest) returns (GetSkillResponse);
+  rpc SaveSkill(SaveSkillRequest) returns (SaveSkillResponse);
+  rpc DeleteSkill(DeleteSkillRequest) returns (DeleteSkillResponse);
+  rpc ToggleSkill(ToggleSkillRequest) returns (ToggleSkillResponse);
+  rpc ForkOfficialSkill(ForkOfficialSkillRequest) returns (ForkOfficialSkillResponse);
+  rpc ImportSkill(ImportSkillRequest) returns (ImportSkillResponse);
+  rpc ExportSkill(ExportSkillRequest) returns (ExportSkillResponse);
+  rpc PreviewRevocation(PreviewRevocationRequest) returns (PreviewRevocationResponse);
+  rpc ExecuteRevocation(ExecuteRevocationRequest) returns (ExecuteRevocationResponse);
+  rpc ListSkillVersions(ListSkillVersionsRequest) returns (ListSkillVersionsResponse);
+  rpc DiscoverCheckoutSkills(DiscoverCheckoutSkillsRequest) returns (DiscoverCheckoutSkillsResponse);
+  rpc GetSkillCatalog(GetSkillCatalogRequest) returns (GetSkillCatalogResponse);
+}
+
+message SkillReferenceFile {
+  string path = 1;
+  string content = 2;
+  optional string sha256 = 3;
+}
+
+message SkillVersionRecord {
+  string id = 1;
+  string skill_id = 2;
+  uint32 version_number = 3;
+  string content_sha256 = 4;
+  string name = 5;
+  string description = 6;
+  bool user_authored_description = 7;
+  string skill_markdown = 8;
+  repeated SkillReferenceFile references = 9;
+  string source_kind = 10;
+  bool tainted = 11;
+  optional string taint_source = 12;
+  optional string origin_turn_id = 13;
+  optional string parent_version_id = 14;
+  optional string derived_from_skill_id = 15;
+  optional string derived_from_version_id = 16;
+  string created_by = 17;
+  int64 created_at = 18 [jstype = JS_NUMBER];
+  bool has_revoked_at = 19;
+  int64 revoked_at = 20 [jstype = JS_NUMBER];
+  optional string revocation_id = 21;
+}
+
+message SkillSummary {
+  string id = 1;
+  string slug = 2;
+  string name = 3;
+  string description = 4;
+  bool user_authored_description = 5;
+  string source_kind = 6;
+  string trust_status = 7;
+  bool tainted = 8;
+  optional string taint_source = 9;
+  optional string official_version = 10;
+  optional string forked_from_official_slug = 11;
+  bool enabled = 12;
+  bool enabled_for_bot = 13;
+  bool in_catalog = 14;
+  optional string active_version_id = 15;
+  uint32 active_version_number = 16;
+  uint32 version_count = 17;
+  uint32 reference_count = 18;
+  bool read_only = 19;
+  optional string checkout_path = 20;
+  int64 created_at = 21 [jstype = JS_NUMBER];
+  int64 updated_at = 22 [jstype = JS_NUMBER];
+}
+
+message SkillDetail {
+  SkillSummary summary = 1;
+  string skill_markdown = 2;
+  repeated SkillReferenceFile references = 3;
+  repeated SkillVersionRecord versions = 4;
+}
+
+message SkillCatalogEntry {
+  string id = 1;
+  string slug = 2;
+  string name = 3;
+  string description = 4;
+  string source_kind = 5;
+  bool tainted = 6;
+  bool read_only = 7;
+}
+
+message SkillCatalogSnapshot {
+  repeated SkillCatalogEntry entries = 1;
+  uint32 excluded_tainted_count = 2;
+  uint32 truncated_count = 3;
+  uint32 estimated_tokens = 4;
+  uint32 max_tokens = 5;
+  string prompt_text = 6;
+}
+
+message SkillBundle {
+  uint32 format_version = 1;
+  string slug = 2;
+  string name = 3;
+  string description = 4;
+  string skill_markdown = 5;
+  repeated SkillReferenceFile references = 6;
+  optional string source_kind = 7;
+  optional bool tainted = 8;
+  optional string taint_source = 9;
+  optional bool user_authored_description = 10;
+  optional string forked_from_official_slug = 11;
+}
+
+message AffectedRevocationSkill {
+  string skill_id = 1;
+  string slug = 2;
+  string name = 3;
+  string current_version_id = 4;
+  uint32 current_version_number = 5;
+  string action = 6;
+  optional string revert_to_version_id = 7;
+  optional uint32 revert_to_version_number = 8;
+  uint32 depth = 9;
+  optional string taint_source = 10;
+}
+
+message CascadeRevocationPreview {
+  string root_skill_id = 1;
+  string root_slug = 2;
+  optional string root_version_id = 3;
+  repeated AffectedRevocationSkill affected_skills = 4;
+  uint32 total_affected = 5;
+}
+
+message CascadeRevocationResult {
+  string revocation_id = 1;
+  string root_skill_id = 2;
+  string root_slug = 3;
+  uint32 reverted_count = 4;
+  uint32 disabled_count = 5;
+  repeated AffectedRevocationSkill affected_skills = 6;
+  int64 executed_at = 7 [jstype = JS_NUMBER];
+}
+
+message ListSkillsRequest {
+  optional string bot_id = 1;
+  optional string checkout_root = 2;
+}
+
+message ListSkillsResponse {
+  repeated SkillSummary skills = 1;
+  SkillCatalogSnapshot catalog = 2;
+}
+
+message GetSkillRequest {
+  string slug_or_id = 1;
+  optional string bot_id = 2;
+  optional string checkout_root = 3;
+}
+
+message GetSkillResponse {
+  SkillDetail skill = 1;
+}
+
+message SaveSkillRequest {
+  string slug = 1;
+  string name = 2;
+  string description = 3;
+  string body = 4;
+  repeated SkillReferenceFile references = 5;
+  optional bool user_authored_description = 6;
+  optional string bot_id = 7;
+}
+
+message SaveSkillResponse {
+  SkillDetail skill = 1;
+  SkillVersionRecord version = 2;
+}
+
+message DeleteSkillRequest {
+  string skill_id = 1;
+}
+
+message DeleteSkillResponse {
+  bool deleted = 1;
+  string skill_id = 2;
+}
+
+message ToggleSkillRequest {
+  string skill_ref = 1;
+  bool enabled = 2;
+  optional string bot_id = 3;
+}
+
+message ToggleSkillResponse {
+  SkillSummary skill = 1;
+}
+
+message ForkOfficialSkillRequest {
+  string official_slug = 1;
+  optional string new_slug = 2;
+  optional string name = 3;
+  optional string bot_id = 4;
+}
+
+message ForkOfficialSkillResponse {
+  SkillDetail skill = 1;
+  SkillVersionRecord version = 2;
+}
+
+message ImportSkillRequest {
+  optional string slug = 1;
+  optional string name = 2;
+  optional string description = 3;
+  optional string skill_markdown = 4;
+  repeated SkillReferenceFile references = 5;
+  optional string directory_path = 6;
+  optional string source_label = 7;
+  optional bool user_authored_description = 8;
+  optional string bot_id = 9;
+}
+
+message ImportSkillResponse {
+  SkillDetail skill = 1;
+  SkillVersionRecord version = 2;
+}
+
+message ExportSkillRequest {
+  string slug_or_id = 1;
+  optional string target_directory = 2;
+}
+
+message ExportSkillResponse {
+  SkillBundle bundle = 1;
+  optional string exported_path = 2;
+}
+
+message PreviewRevocationRequest {
+  string skill_id = 1;
+  optional string version_id = 2;
+}
+
+message PreviewRevocationResponse {
+  CascadeRevocationPreview preview = 1;
+}
+
+message ExecuteRevocationRequest {
+  string skill_id = 1;
+  optional string version_id = 2;
+  optional string reason = 3;
+}
+
+message ExecuteRevocationResponse {
+  CascadeRevocationResult result = 1;
+}
+
+message ListSkillVersionsRequest {
+  string skill_id = 1;
+}
+
+message ListSkillVersionsResponse {
+  repeated SkillVersionRecord versions = 1;
+}
+
+message DiscoverCheckoutSkillsRequest {
+  string checkout_root = 1;
+}
+
+message DiscoverCheckoutSkillsResponse {
+  string checkout_root = 1;
+  repeated SkillSummary skills = 2;
+}
+
+message GetSkillCatalogRequest {
+  optional string bot_id = 1;
+  optional string checkout_root = 2;
+  optional uint32 max_tokens = 3;
+}
+
+message GetSkillCatalogResponse {
+  SkillCatalogSnapshot catalog = 1;
+}
