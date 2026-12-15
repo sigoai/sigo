@@ -23,10 +23,12 @@ import {
   BOT_CONVERSATION_PROTOCOL_VERSION,
   botConversationItemSchema,
   botDecisionCardViewSchema,
+  botDelegatedAnswerSchema,
   botDocumentSchema,
   botModelReadinessSchema,
   botStreamEventSchema,
   botSummarySchema,
+  botTaskSchema,
   createBotResponseSchema,
   deleteBotResponseSchema,
   getBotDocumentResponseSchema,
@@ -212,15 +214,21 @@ export function decodeProtoGetBotResponse(
   const decisionCards = proto.decisionCardsJson
     .filter((raw) => raw.trim().length > 0)
     .map((raw) => botDecisionCardViewSchema.parse(JSON.parse(raw) as unknown));
+  const tasks = proto.tasksJson
+    .filter((raw) => raw.trim().length > 0)
+    .map((raw) => botTaskSchema.parse(JSON.parse(raw) as unknown));
+  const delegatedAnswers = proto.delegatedAnswersJson
+    .filter((raw) => raw.trim().length > 0)
+    .map((raw) => botDelegatedAnswerSchema.parse(JSON.parse(raw) as unknown));
   const rawActiveTurn = parseJsonOrUndefined(proto.activeTurnJson);
   const rawReadiness = parseJsonOrUndefined(proto.modelReadinessJson);
   const parsed = getBotResponseSchema.parse({
     bot: decodeProtoBotSummary(proto.bot),
     items: proto.items.map(decodeProtoBotConversationItem),
     documents: proto.documents.map(decodeProtoBotDocument),
-    tasks: [],
+    tasks,
     decisionCards,
-    delegatedAnswers: [],
+    delegatedAnswers,
     proofs: [],
     activeTurn:
       rawActiveTurn !== undefined && rawActiveTurn !== null
@@ -313,6 +321,7 @@ export function decodeProtoAnswerDecisionCardResponse(
   proto: ProtoAnswerDecisionCardResponse,
 ): AnswerDecisionCardResponse {
   const rawCard = parseJsonOrUndefined(proto.cardJson);
+  const rawTask = parseJsonOrUndefined(proto.taskJson);
   if (proto.ok) {
     if (!proto.bot || rawCard === undefined) {
       throw new BotConversationError("invalid_response");
@@ -321,6 +330,7 @@ export function decodeProtoAnswerDecisionCardResponse(
       ok: true,
       card: botDecisionCardViewSchema.parse(rawCard),
       bot: decodeProtoBotSummary(proto.bot),
+      ...(rawTask !== undefined && { task: botTaskSchema.parse(rawTask) }),
     });
   }
   return answerDecisionCardResponseSchema.parse({
