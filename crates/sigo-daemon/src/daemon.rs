@@ -168,26 +168,56 @@ impl RunningDaemon {
         if let Some(mut lock) = self.instance_lock.take() {
             lock.release();
         }
-        // Stop loopback HTTP listener before replacement binds.
+        // Stop loopback HTTP listener and wait for its TcpListener to drop before replacement binds.
         if let Some(loopback) = self.loopback.take() {
-            loopback.stop();
+            loopback.stop_and_wait().await;
         }
         let _ = self.shutdown_tx.send(true);
 
         // 6. Spawn replacement daemon process inheriting listener_fd + core_fds.
         let exe = match next_executable {
             Some(path) if !path.is_empty() => PathBuf::from(path),
-            _ => std::env::current_exe()
-                .map_err(|err| format!("Could not resolve current executable: {err}"))?,
+            _ => match std::env::current_exe() {
+                Ok(path) => path,
+                Err(err) => {
+                    let msg = format!("Could not resolve current executable: {err}");
+                    let _ = std::fs::remove_file(&handoff_path);
+                    if let Some(tx) = reply {
+                        let _ = tx.send(Err(msg.clone()));
+                        tokio::time::sleep(Duration::from_millis(15)).await;
+                    }
+                    let _ = close_clients_tx.send(true);
+                    return Err(msg);
+                }
+            },
         };
-        let child = Command::new(&exe)
-            .args(["daemon", "run"])
+        let mut cmd = Command::new(&exe);
+        cmd.args(["daemon", "run"])
             .env(ENV_HANDOFF_PATH, &handoff_path)
+            .env("SIGO_STATE_DIR", &self.state_dir)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::inherit())
-            .spawn()
-            .map_err(|err| format!("Failed to spawn replacement daemon: {err}"))?;
+            .stderr(Stdio::inherit());
+        if let Some(port) = url::Url::parse(&self.origin)
+            .ok()
+            .and_then(|u| u.port())
+            .filter(|&p| p > 0)
+        {
+            cmd.env("SIGO_PORT", port.to_string());
+        }
+        let child = match cmd.spawn() {
+            Ok(child) => child,
+            Err(err) => {
+                let msg = format!("Failed to spawn replacement daemon: {err}");
+                let _ = std::fs::remove_file(&handoff_path);
+                if let Some(tx) = reply {
+                    let _ = tx.send(Err(msg.clone()));
+                    tokio::time::sleep(Duration::from_millis(15)).await;
+                }
+                let _ = close_clients_tx.send(true);
+                return Err(msg);
+            }
+        };
 
         let response = PrepareRestartResponse {
             new_pid: u64::from(child.id()),
@@ -324,9 +354,21 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
     let listener_mode = ListenerStartMode::Fresh;
 
     // 3. Bind loopback HTTP + WS mux listener (fast, pure Tokio TCP bind, zero aws-lc-rs RNG).
-    let (bound_loopback, _addr, owner_info, workbench_url) =
+    //    During planned restart handoff with an explicit pinned port, retry briefly in case the
+    //    previous daemon's socket is still winding down in the OS kernel.
+    let mut loopback_attempt = 0u32;
+    let (bound_loopback, _addr, owner_info, workbench_url) = loop {
         match bind_loopback_listener(&options.state_dir, options.port, &[]).await {
-            Ok(tuple) => tuple,
+            Ok(tuple) => break tuple,
+            Err(err)
+                if handoff.is_some()
+                    && options.port != 0
+                    && err.kind() == std::io::ErrorKind::AddrInUse
+                    && loopback_attempt < 20 =>
+            {
+                loopback_attempt += 1;
+                tokio::time::sleep(Duration::from_millis(15)).await;
+            }
             Err(err) => {
                 let mut lock = instance_lock;
                 lock.release();
@@ -336,7 +378,8 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
                     exit_class: DaemonExitClass::RestartableFailure,
                 };
             }
-        };
+        }
+    };
 
     // 4. Bind or adopt local Unix socket RPC + terminal-records listener immediately.
     let allow_remote_writes = std::env::var("SIGO_ALLOW_REMOTE_WRITES")

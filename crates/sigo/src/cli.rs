@@ -7,8 +7,8 @@ use crate::completion_scripts::{self, CompletionShell};
 use crate::daemon::DaemonServiceAction;
 use crate::output::{CliError, OutputWriter};
 use crate::{
-    account, agent, api, computer, daemon, device, doctor, inbox, status, task, terminal,
-    terminal_attach, version, workbench, workspace,
+    account, agent, api, computer, daemon, device, doctor, document, inbox, status, task, terminal,
+    terminal_attach, update, version, workbench, workspace,
 };
 
 #[derive(Debug, Parser)]
@@ -713,6 +713,11 @@ pub fn dispatch(args: &[String], output: &mut OutputWriter<'_>) -> ExitCode {
             version::run(output);
             ExitCode::Success
         }
+        Command::Update {
+            bootstrap,
+            install_command,
+            bin_dir,
+        } => update::run_update(bootstrap, install_command, bin_dir, output),
         Command::Completion { shell } => {
             completion_scripts::run(shell, output);
             ExitCode::Success
@@ -825,13 +830,37 @@ pub fn dispatch(args: &[String], output: &mut OutputWriter<'_>) -> ExitCode {
                 no_wait,
             } => task::run_comment(selector, text, workspace, no_wait, output),
         },
-        Command::Document {
-            command: DocumentCommand::View { document: None, .. },
-        } => output.failure(&CliError::new(
-            ErrorCode::Usage,
-            "Use a Document title or ID.",
-            "sigo document list",
-        )),
+        Command::Document { command } => match command {
+            DocumentCommand::List { workspace } => document::run_list(workspace, output),
+            DocumentCommand::View {
+                document: selector,
+                workspace,
+                web,
+            } => document::run_view(selector, workspace, web, output),
+            DocumentCommand::Create {
+                title,
+                workspace,
+                no_wait,
+                parent,
+            } => document::run_create(
+                title,
+                document::DocumentCreateOptions {
+                    workspace,
+                    no_wait,
+                    parent,
+                },
+                output,
+            ),
+            DocumentCommand::Edit {
+                document: selector,
+                workspace,
+                stdin,
+            } => document::run_edit(
+                selector,
+                document::DocumentEditOptions { workspace, stdin },
+                output,
+            ),
+        },
         Command::Project {
             command: ProjectCommand::View { project: None, .. },
         } => output.failure(&CliError::new(

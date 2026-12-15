@@ -30,8 +30,9 @@ use sigo_protocol::terminals::v1::{
     StopAgentResponse, WaitAgentRequest,
 };
 use sigo_protocol::workspaces::v1::{
-    CatalogRequest, CatalogResponse, ForgetRequest, ForgetResponse, GetTaskRequest,
-    GetTaskResponse, ListTasksRequest, ListTasksResponse, MutateRequest, MutateResponse,
+    CatalogRequest, CatalogResponse, ForgetRequest, ForgetResponse, GetDocumentRequest,
+    GetDocumentResponse, GetTaskRequest, GetTaskResponse, ListDocumentsRequest,
+    ListDocumentsResponse, ListTasksRequest, ListTasksResponse, MutateRequest, MutateResponse,
     SelectWorkspaceRequest, SelectWorkspaceResponse,
 };
 use sigo_protocol::{
@@ -45,8 +46,9 @@ use sigo_protocol::{
     METHOD_TERMINAL_EXEC_PROGRAM, METHOD_TERMINAL_LIST_CATALOG, METHOD_TERMINAL_PREPARE_RESTART,
     METHOD_TERMINAL_RECORDS, METHOD_TERMINAL_SEND_INPUT, METHOD_WORKBENCH_GET_CATALOG,
     METHOD_WORKBENCH_READ_SCREEN, METHOD_WORKSPACES_CATALOG, METHOD_WORKSPACES_FORGET,
-    METHOD_WORKSPACES_GET_TASK, METHOD_WORKSPACES_LIST_TASKS, METHOD_WORKSPACES_MUTATE,
-    METHOD_WORKSPACES_SELECT, SUPPORTED_PROTOCOL_VERSIONS,
+    METHOD_WORKSPACES_GET_DOCUMENT, METHOD_WORKSPACES_GET_TASK, METHOD_WORKSPACES_LIST_DOCUMENTS,
+    METHOD_WORKSPACES_LIST_TASKS, METHOD_WORKSPACES_MUTATE, METHOD_WORKSPACES_SELECT,
+    SUPPORTED_PROTOCOL_VERSIONS,
 };
 use thiserror::Error;
 use tokio::net::UnixStream;
@@ -463,6 +465,38 @@ impl LocalDaemonClient {
         };
         self.rpc
             .unary(METHOD_WORKSPACES_GET_TASK, req, opts)
+            .await
+            .map_err(map_rpc_error)
+    }
+
+    /// Calls `WorkspaceReplicaService/ListDocuments`.
+    pub async fn workspace_list_documents(
+        &self,
+        req: &ListDocumentsRequest,
+        timeout: Duration,
+    ) -> Result<ListDocumentsResponse, LocalClientError> {
+        let opts = RpcCallOptions {
+            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            ..Default::default()
+        };
+        self.rpc
+            .unary(METHOD_WORKSPACES_LIST_DOCUMENTS, req, opts)
+            .await
+            .map_err(map_rpc_error)
+    }
+
+    /// Calls `WorkspaceReplicaService/GetDocument`.
+    pub async fn workspace_get_document(
+        &self,
+        req: &GetDocumentRequest,
+        timeout: Duration,
+    ) -> Result<GetDocumentResponse, LocalClientError> {
+        let opts = RpcCallOptions {
+            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            ..Default::default()
+        };
+        self.rpc
+            .unary(METHOD_WORKSPACES_GET_DOCUMENT, req, opts)
             .await
             .map_err(map_rpc_error)
     }

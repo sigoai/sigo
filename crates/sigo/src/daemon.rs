@@ -33,7 +33,6 @@ use crate::local_state::{cli_state_dir, format_iso_utc_ms};
 use crate::output::{CliError, OutputWriter};
 
 const DAEMON_RUN_NEXT: &str = "sigo daemon run";
-const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DaemonServiceAction {
@@ -234,6 +233,7 @@ pub fn run_foreground(output: &mut OutputWriter<'_>) -> ExitCode {
         }
     };
 
+    let app_version = crate::update::current_app_version();
     let json_mode = output.is_json();
     rt.block_on(async move {
         let (stop_tx, mut stop_rx) = watch::channel(false);
@@ -252,7 +252,7 @@ pub fn run_foreground(output: &mut OutputWriter<'_>) -> ExitCode {
 
         match start_daemon(DaemonOptions {
             state_dir: state_dir.clone(),
-            app_version: APP_VERSION.to_owned(),
+            app_version: app_version.clone(),
             host: "cli".to_owned(),
             port,
             managed,
@@ -278,7 +278,7 @@ pub fn run_foreground(output: &mut OutputWriter<'_>) -> ExitCode {
                 if managed {
                     record_failure_and_backoff(
                         &state_dir,
-                        APP_VERSION,
+                        &app_version,
                         code,
                         &message,
                         stop_rx.clone(),

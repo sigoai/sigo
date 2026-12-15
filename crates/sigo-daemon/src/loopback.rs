@@ -100,6 +100,7 @@ pub struct BoundLoopback {
 pub struct RunningLoopback {
     auth: Arc<LocalOwnerAuth>,
     close_tx: watch::Sender<bool>,
+    accept_task: Option<tokio::task::JoinHandle<()>>,
 }
 
 impl RunningLoopback {
@@ -113,6 +114,15 @@ impl RunningLoopback {
     pub fn stop(&self) {
         let _ = self.close_tx.send(true);
         self.auth.close();
+    }
+
+    /// Stops the loopback accept loop and waits for the `TcpListener` to be dropped so a
+    /// handed-off replacement daemon can rebind the same port without `EADDRINUSE`.
+    pub async fn stop_and_wait(mut self) {
+        self.stop();
+        if let Some(handle) = self.accept_task.take() {
+            let _ = tokio::time::timeout(Duration::from_secs(2), handle).await;
+        }
     }
 }
 
@@ -342,7 +352,7 @@ impl BoundLoopback {
         });
 
         let listener = self.listener;
-        tokio::spawn(async move {
+        let accept_task = tokio::spawn(async move {
             let mut shutdown = shutdown;
             let mut close_rx_accept = close_rx.clone();
             loop {
@@ -363,7 +373,11 @@ impl BoundLoopback {
             }
         });
 
-        RunningLoopback { auth, close_tx }
+        RunningLoopback {
+            auth,
+            close_tx,
+            accept_task: Some(accept_task),
+        }
     }
 }
 

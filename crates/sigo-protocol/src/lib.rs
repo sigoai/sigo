@@ -158,6 +158,10 @@ pub const METHOD_WORKSPACES_SELECT: &str =
 pub const METHOD_WORKSPACES_LIST_TASKS: &str =
     "/sigo.workspaces.v1.WorkspaceReplicaService/ListTasks";
 pub const METHOD_WORKSPACES_GET_TASK: &str = "/sigo.workspaces.v1.WorkspaceReplicaService/GetTask";
+pub const METHOD_WORKSPACES_LIST_DOCUMENTS: &str =
+    "/sigo.workspaces.v1.WorkspaceReplicaService/ListDocuments";
+pub const METHOD_WORKSPACES_GET_DOCUMENT: &str =
+    "/sigo.workspaces.v1.WorkspaceReplicaService/GetDocument";
 pub const METHOD_WORKSPACES_MUTATE: &str = "/sigo.workspaces.v1.WorkspaceReplicaService/Mutate";
 pub const METHOD_WORKSPACES_FORGET: &str = "/sigo.workspaces.v1.WorkspaceReplicaService/Forget";
 
