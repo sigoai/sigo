@@ -50,10 +50,10 @@ describe("mentionChip extension and canonical Sigo GFM round-trip", () => {
     const chips = findMentionNodes(parsed);
     expect(chips).toHaveLength(4);
     expect(chips.map((chip) => chip.attrs)).toEqual([
-      { kind: "member", targetId: "acc-1", label: "Mei" },
-      { kind: "task", targetId: "task-41", label: "PAY-41 Safari pay button" },
-      { kind: "project", targetId: "proj-9", label: "Safari checkout" },
-      { kind: "document", targetId: "doc-7", label: "Checkout runbook" },
+      { conversionId: null, kind: "member", targetId: "acc-1", label: "Mei" },
+      { conversionId: null, kind: "task", targetId: "task-41", label: "PAY-41 Safari pay button" },
+      { conversionId: null, kind: "project", targetId: "proj-9", label: "Safari checkout" },
+      { conversionId: null, kind: "document", targetId: "doc-7", label: "Checkout runbook" },
     ]);
 
     const serialized = proseMirrorJsonToMarkdown(parsed);
@@ -85,17 +85,44 @@ describe("mentionChip extension and canonical Sigo GFM round-trip", () => {
     const parsed = markdownToProseMirrorJson(markdown);
     const chips = findMentionNodes(parsed);
     expect(chips.map((chip) => chip.attrs)).toEqual([
-      { kind: "member", targetId: "acc-2", label: "Leen" },
-      { kind: "document", targetId: "doc-1", label: "Checkout runbook" },
-      { kind: "task", targetId: "task-41", label: "PAY-41 Safari pay button" },
-      { kind: "project", targetId: "proj-9", label: "Safari checkout" },
-      { kind: "document", targetId: "doc-2", label: "Refund policy" },
+      { conversionId: null, kind: "member", targetId: "acc-2", label: "Leen" },
+      { conversionId: null, kind: "document", targetId: "doc-1", label: "Checkout runbook" },
+      { conversionId: null, kind: "task", targetId: "task-41", label: "PAY-41 Safari pay button" },
+      { conversionId: null, kind: "project", targetId: "proj-9", label: "Safari checkout" },
+      { conversionId: null, kind: "document", targetId: "doc-2", label: "Refund policy" },
     ]);
 
     const roundTripped = proseMirrorJsonToMarkdown(parsed);
     const reparsed = markdownToProseMirrorJson(roundTripped);
     expect(findMentionNodes(reparsed).map((chip) => chip.attrs)).toEqual(
       chips.map((chip) => chip.attrs),
+    );
+  });
+
+  it("omits private conversion ownership from exported mention Markdown", () => {
+    const doc: JSONContent = {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [
+            {
+              type: "mentionChip",
+              attrs: {
+                kind: "task",
+                targetId: "task-41",
+                label: "PAY-41",
+                conversionId: "operation-1",
+              },
+            },
+          ],
+        },
+      ],
+    };
+    const markdown = proseMirrorJsonToMarkdown(doc);
+    expect(markdown).toBe("[PAY-41](sigo://task/task-41)");
+    expect(findMentionNodes(markdownToProseMirrorJson(markdown)).map((chip) => chip.attrs)).toEqual(
+      [{ conversionId: null, kind: "task", targetId: "task-41", label: "PAY-41" }],
     );
   });
 
@@ -121,7 +148,7 @@ describe("mentionChip extension and canonical Sigo GFM round-trip", () => {
 
     const reparsed = markdownToProseMirrorJson(markdown);
     expect(findMentionNodes(reparsed).map((chip) => chip.attrs)).toEqual([
-      { kind: "document", targetId: "doc-brackets", label: "Spec [v2]" },
+      { conversionId: null, kind: "document", targetId: "doc-brackets", label: "Spec [v2]" },
     ]);
   });
 

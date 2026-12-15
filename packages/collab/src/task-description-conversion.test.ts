@@ -6,6 +6,7 @@ import {
   COLLAB_XML_FRAGMENT_NAME,
   getCollabProseMirrorSchema,
   markdownToYjsState,
+  yjsStateToMarkdown,
 } from "./schema.ts";
 import {
   buildDescriptionConversion,
@@ -46,6 +47,10 @@ describe("Task description conversion", () => {
       expect(node().firstChild?.child(1).attrs["converted"]).toBe(true);
       expect(node().firstChild?.child(1).firstChild?.firstChild?.attrs["targetId"]).toBe("task");
       expect(node().firstChild?.child(2).type.name).toBe("taskItem");
+      const markdown = yjsStateToMarkdown(Y.encodeStateAsUpdate(yDoc));
+      expect(markdown).toContain("- [ ] Keep this");
+      expect(markdown).toContain("- [Selected](sigo://task/task)");
+      expect(markdown).toContain("- [ ] Keep that");
       const undo = buildDescriptionConversionUndo(yDoc, forward.targets, "operation");
       expect(undo).not.toBeNull();
       if (undo) Y.applyUpdate(yDoc, undo.update);
