@@ -16,8 +16,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use sigo_protocol::workspaces::v1::{
-    CatalogRequest, CatalogResponse, ForgetRequest, ForgetResponse, GetTaskRequest,
-    GetTaskResponse, ListTasksRequest, ListTasksResponse, MutateRequest, MutateResponse,
+    CatalogRequest, CatalogResponse, ForgetRequest, ForgetResponse, GetDocumentRequest,
+    GetDocumentResponse, GetTaskRequest, GetTaskResponse, ListDocumentsRequest,
+    ListDocumentsResponse, ListTasksRequest, ListTasksResponse, MutateRequest, MutateResponse,
     SelectWorkspaceRequest, SelectWorkspaceResponse,
 };
 use sigo_protocol::{
@@ -36,8 +37,9 @@ pub use self::store::{
 };
 use self::sync::{PullOutcome, ReplicaCredential, pull_workspace_replica, sync_workspace_replica};
 use self::types::{
-    MutationOutcome, ReplicaMutation, TaskFilters, TaskPriority, WorkspaceReplicaScope,
-    cache_to_proto, comment_to_proto, project_context_to_proto, status_to_proto, task_to_proto,
+    CREATE_DOCUMENT_MUTATION, MutationOutcome, ReplicaMutation, TaskFilters, TaskPriority,
+    WorkspaceReplicaScope, cache_to_proto, comment_to_proto, document_list_item_to_proto,
+    document_to_proto, project_context_to_proto, status_to_proto, task_to_proto,
     validate_replica_mutation, workspace_scope_key, workspace_to_proto,
 };
 
@@ -1065,6 +1067,9 @@ impl WorkspaceReplicaManager {
             Err(ReadContentError::TaskNotFound) => {
                 return Err(ReplicaError::usage("No Task matches that reference."));
             }
+            Err(ReadContentError::DocumentNotFound) => {
+                return Err(ReplicaError::usage("No Document matches that reference."));
+            }
         };
         Ok(ListTasksResponse {
             workspace: Some(workspace_to_proto(&snapshot.workspace)),
@@ -1101,6 +1106,9 @@ impl WorkspaceReplicaManager {
             Err(ReadContentError::TaskNotFound) => {
                 return Err(ReplicaError::usage("No Task matches that reference."));
             }
+            Err(ReadContentError::DocumentNotFound) => {
+                return Err(ReplicaError::usage("No Document matches that reference."));
+            }
         };
         Ok(GetTaskResponse {
             workspace: Some(workspace_to_proto(&snapshot.workspace)),
@@ -1109,6 +1117,75 @@ impl WorkspaceReplicaManager {
             comments: snapshot.comments.iter().map(comment_to_proto).collect(),
             project: snapshot.project.as_ref().map(project_context_to_proto),
             content_trust: snapshot.content_trust,
+            cache: Some(cache_to_proto(snapshot.cache)),
+        })
+    }
+
+    pub async fn handle_list_documents(
+        &self,
+        req: ListDocumentsRequest,
+    ) -> Result<ListDocumentsResponse, ReplicaError> {
+        let cred = req.credential.unwrap_or_default();
+        let (store, credential, guard) = self.prepare_request(&cred.service, &cred.token).await?;
+        self.ensure_workspace_fresh(&store, &credential, &guard.key, &req.workspace_id)
+            .await?;
+        let read = store
+            .read_document_list(&credential.scope, &req.workspace_id)
+            .map_err(|err| ReplicaError::failed(err.to_string()))?;
+        let snapshot = match read {
+            Ok(s) => s,
+            Err(ReadContentError::WorkspaceUnavailable) => {
+                return Err(ReplicaError::unavailable_workspace());
+            }
+            Err(ReadContentError::SyncPending) => return Err(ReplicaError::sync_pending()),
+            Err(ReadContentError::TaskNotFound) => {
+                return Err(ReplicaError::usage("No Task matches that reference."));
+            }
+            Err(ReadContentError::DocumentNotFound) => {
+                return Err(ReplicaError::usage("No Document matches that reference."));
+            }
+        };
+        Ok(ListDocumentsResponse {
+            workspace: Some(workspace_to_proto(&snapshot.workspace)),
+            documents: snapshot
+                .documents
+                .iter()
+                .map(document_list_item_to_proto)
+                .collect(),
+            cache: Some(cache_to_proto(snapshot.cache)),
+        })
+    }
+
+    pub async fn handle_get_document(
+        &self,
+        req: GetDocumentRequest,
+    ) -> Result<GetDocumentResponse, ReplicaError> {
+        let cred = req.credential.unwrap_or_default();
+        let (store, credential, guard) = self.prepare_request(&cred.service, &cred.token).await?;
+        if uuid::Uuid::parse_str(&req.document_id).is_err() {
+            return Err(ReplicaError::usage("No Document matches that reference."));
+        }
+        self.ensure_workspace_fresh(&store, &credential, &guard.key, &req.workspace_id)
+            .await?;
+        let read = store
+            .read_document_view(&credential.scope, &req.workspace_id, &req.document_id)
+            .map_err(|err| ReplicaError::failed(err.to_string()))?;
+        let snapshot = match read {
+            Ok(s) => s,
+            Err(ReadContentError::WorkspaceUnavailable) => {
+                return Err(ReplicaError::unavailable_workspace());
+            }
+            Err(ReadContentError::SyncPending) => return Err(ReplicaError::sync_pending()),
+            Err(ReadContentError::TaskNotFound) => {
+                return Err(ReplicaError::usage("No Task matches that reference."));
+            }
+            Err(ReadContentError::DocumentNotFound) => {
+                return Err(ReplicaError::usage("No Document matches that reference."));
+            }
+        };
+        Ok(GetDocumentResponse {
+            workspace: Some(workspace_to_proto(&snapshot.workspace)),
+            document: Some(document_to_proto(&snapshot.document)),
             cache: Some(cache_to_proto(snapshot.cache)),
         })
     }
@@ -1123,8 +1200,13 @@ impl WorkspaceReplicaManager {
             mutation_type: req.mutation_type,
             payload,
         };
-        validate_replica_mutation(&mutation)
-            .map_err(|_| ReplicaError::usage("Invalid Task fields. Check the supported values."))?;
+        validate_replica_mutation(&mutation).map_err(|_| {
+            if mutation.mutation_type == CREATE_DOCUMENT_MUTATION {
+                ReplicaError::usage("A Document title must contain 1 to 256 characters.")
+            } else {
+                ReplicaError::usage("Invalid Task fields. Check the supported values.")
+            }
+        })?;
 
         match store
             .enqueue(&credential.scope, &req.workspace_id, mutation)
