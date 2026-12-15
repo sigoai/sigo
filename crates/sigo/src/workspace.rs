@@ -17,13 +17,14 @@ use sigo_daemon::loopback::read_local_owner_info;
 use sigo_daemon::paths::SocketPermissionError;
 use sigo_daemon::workspace_replica::types::{
     CacheInfo, ReplicaMutation, TASK_STATUSES_COLLECTION, TASKS_COLLECTION, TaskComment,
-    TaskFilters, TaskListRow, TaskProjectContext, TaskRow, TaskStatusRow, cache_from_proto,
-    comment_from_proto, project_context_from_proto, select_task_rows, status_from_proto,
+    TaskFilters, TaskListRow, TaskProjectContext, TaskRow, TaskStatusRow, WorkspaceDocument,
+    WorkspaceDocumentListItem, cache_from_proto, comment_from_proto, document_from_proto,
+    document_list_item_from_proto, project_context_from_proto, select_task_rows, status_from_proto,
     task_from_proto, workspace_from_proto,
 };
 use sigo_protocol::workspaces::v1::{
-    CatalogRequest, GetTaskRequest, ListTasksRequest, MutateRequest, ReplicaScopeCredential,
-    SelectWorkspaceRequest, TaskListFilters,
+    CatalogRequest, GetDocumentRequest, GetTaskRequest, ListDocumentsRequest, ListTasksRequest,
+    MutateRequest, ReplicaScopeCredential, SelectWorkspaceRequest, TaskListFilters,
 };
 use sigo_service_client::workspaces::{
     ResolvedTask, Workspace, WorkspaceMutateInput, WorkspacePullOutput, WorkspaceQueryInput,
@@ -45,6 +46,8 @@ const REPLICA_CONNECT_TIMEOUT: Duration = Duration::from_millis(1_500);
 const REPLICA_RPC_TIMEOUT: Duration = Duration::from_secs(10);
 const LIVE_HTTP_TIMEOUT: Duration = Duration::from_secs(5);
 const GET_TASK_CONTEXT_QUERY: &str = "tasks.getContext";
+const LIST_DOCUMENTS_QUERY: &str = "documents.list";
+const GET_DOCUMENT_QUERY: &str = "documents.get";
 
 #[derive(Debug, Clone)]
 pub struct CatalogData {
@@ -73,6 +76,20 @@ pub struct TaskViewData {
 }
 
 #[derive(Debug, Clone)]
+pub struct DocumentListData {
+    pub workspace: Workspace,
+    pub documents: Vec<WorkspaceDocumentListItem>,
+    pub cache: Option<CacheInfo>,
+}
+
+#[derive(Debug, Clone)]
+pub struct DocumentViewData {
+    pub workspace: Workspace,
+    pub document: WorkspaceDocument,
+    pub cache: Option<CacheInfo>,
+}
+
+#[derive(Debug, Clone)]
 pub enum MutationData {
     Queued { mutation_id: String },
     Confirmed { mutation_id: String, result: Value },
@@ -93,6 +110,13 @@ pub enum WorkspaceOperation {
         number: Option<i64>,
         task_id: Option<String>,
     },
+    DocumentList {
+        workspace_id: String,
+    },
+    DocumentView {
+        workspace_id: String,
+        document_id: String,
+    },
     Mutate {
         workspace_id: String,
         mutation: ReplicaMutation,
@@ -106,6 +130,8 @@ pub enum WorkspaceReply {
     Ok,
     TaskList(TaskListData),
     TaskView(Box<TaskViewData>),
+    DocumentList(DocumentListData),
+    DocumentView(DocumentViewData),
     Mutation(MutationData),
 }
 
@@ -471,6 +497,59 @@ async fn call_daemon_replica(
                 cache: resp.cache.map(cache_from_proto),
             })))
         }
+        WorkspaceOperation::DocumentList { workspace_id } => {
+            let resp = client
+                .workspace_list_documents(
+                    &ListDocumentsRequest {
+                        credential: Some(credential),
+                        workspace_id: workspace_id.clone(),
+                    },
+                    REPLICA_RPC_TIMEOUT,
+                )
+                .await?;
+            let workspace = resp
+                .workspace
+                .map(workspace_from_proto)
+                .ok_or_else(|| LocalClientError::Rpc("missing workspace".to_owned()))?;
+            let documents = resp
+                .documents
+                .into_iter()
+                .map(document_list_item_from_proto)
+                .collect();
+            Ok(WorkspaceReply::DocumentList(DocumentListData {
+                workspace,
+                documents,
+                cache: resp.cache.map(cache_from_proto),
+            }))
+        }
+        WorkspaceOperation::DocumentView {
+            workspace_id,
+            document_id,
+        } => {
+            let resp = client
+                .workspace_get_document(
+                    &GetDocumentRequest {
+                        credential: Some(credential),
+                        workspace_id: workspace_id.clone(),
+                        document_id: document_id.clone(),
+                    },
+                    REPLICA_RPC_TIMEOUT,
+                )
+                .await?;
+            let workspace = resp
+                .workspace
+                .map(workspace_from_proto)
+                .ok_or_else(|| LocalClientError::Rpc("missing workspace".to_owned()))?;
+            let document = resp
+                .document
+                .map(document_from_proto)
+                .ok_or_else(|| LocalClientError::Rpc("missing document".to_owned()))?;
+            Ok(WorkspaceReply::DocumentView(DocumentViewData {
+                workspace,
+                document,
+                cache: resp.cache.map(cache_from_proto),
+            }))
+        }
         WorkspaceOperation::Mutate {
             workspace_id,
             mutation,
@@ -575,6 +654,8 @@ async fn read_workspace_http(
         WorkspaceOperation::Select { workspace_id }
         | WorkspaceOperation::TaskList { workspace_id, .. }
         | WorkspaceOperation::TaskView { workspace_id, .. }
+        | WorkspaceOperation::DocumentList { workspace_id }
+        | WorkspaceOperation::DocumentView { workspace_id, .. }
         | WorkspaceOperation::Mutate { workspace_id, .. } => workspace_id.as_str(),
         WorkspaceOperation::Catalog => unreachable!(),
     };
@@ -820,6 +901,87 @@ async fn read_workspace_http(
                 workspace,
                 tasks: selected,
                 statuses,
+                cache: None,
+            }))
+        }
+        WorkspaceOperation::DocumentList { .. } => {
+            let output = client
+                .query_workspace(
+                    &account.credential.bearer,
+                    &workspace.id,
+                    &WorkspaceQueryInput {
+                        query_type: LIST_DOCUMENTS_QUERY.to_owned(),
+                        payload: Value::Null,
+                    },
+                )
+                .await
+                .map_err(|err| match err {
+                    ServiceError::Unauthorized => CliError::new(
+                        ErrorCode::SignInRequired,
+                        "Sign in to your Sigo account.",
+                        "sigo login",
+                    ),
+                    _ => CliError::new(
+                        ErrorCode::Failed,
+                        "Could not read your Workspace from the Service.",
+                        "sigo workspace list",
+                    ),
+                })?;
+            let documents: Vec<WorkspaceDocumentListItem> = serde_json::from_value(output.result)
+                .map_err(|_| {
+                CliError::new(
+                    ErrorCode::Failed,
+                    "Could not read your Workspace from the Service.",
+                    "sigo workspace list",
+                )
+            })?;
+            Ok(WorkspaceReply::DocumentList(DocumentListData {
+                workspace,
+                documents,
+                cache: None,
+            }))
+        }
+        WorkspaceOperation::DocumentView { document_id, .. } => {
+            let output = client
+                .query_workspace(
+                    &account.credential.bearer,
+                    &workspace.id,
+                    &WorkspaceQueryInput {
+                        query_type: GET_DOCUMENT_QUERY.to_owned(),
+                        payload: Value::String(document_id),
+                    },
+                )
+                .await
+                .map_err(|err| match err {
+                    ServiceError::Unauthorized => CliError::new(
+                        ErrorCode::SignInRequired,
+                        "Sign in to your Sigo account.",
+                        "sigo login",
+                    ),
+                    _ => CliError::new(
+                        ErrorCode::Failed,
+                        "Could not read your Workspace from the Service.",
+                        "sigo workspace list",
+                    ),
+                })?;
+            if output.result.is_null() {
+                return Err(CliError::new(
+                    ErrorCode::Usage,
+                    "No Document matches that reference.",
+                    "sigo document list",
+                ));
+            }
+            let document: WorkspaceDocument =
+                serde_json::from_value(output.result).map_err(|_| {
+                    CliError::new(
+                        ErrorCode::Failed,
+                        "Could not read your Workspace from the Service.",
+                        "sigo workspace list",
+                    )
+                })?;
+            Ok(WorkspaceReply::DocumentView(DocumentViewData {
+                workspace,
+                document,
                 cache: None,
             }))
         }
@@ -1069,14 +1231,14 @@ fn filter_options<'a>(options: &'a [PickerOption], query: &str) -> Vec<&'a Picke
 }
 
 #[cfg(unix)]
-struct RawModeGuard {
+pub(crate) struct RawModeGuard {
     fd: std::os::fd::RawFd,
     original: libc::termios,
 }
 
 #[cfg(unix)]
 impl RawModeGuard {
-    fn enter(fd: std::os::fd::RawFd) -> std::io::Result<Self> {
+    pub(crate) fn enter(fd: std::os::fd::RawFd) -> std::io::Result<Self> {
         let mut original = std::mem::MaybeUninit::<libc::termios>::uninit();
         // SAFETY: `fd` is stdin's open file descriptor and `original` is valid writable storage.
         if unsafe { libc::tcgetattr(fd, original.as_mut_ptr()) } != 0 {
