@@ -83,11 +83,118 @@ CREATE INDEX IF NOT EXISTS bot_turns_bot_status_idx
     ON bot_turns (bot_id, status, started_at DESC);
 ";
 
-const BOTS_MIGRATIONS: &[Migration] = &[Migration {
-    version: 1,
-    name: "create_bot_core_tables",
-    sql: MIG_V1_SQL,
-}];
+const MIG_V2_SQL: &str = "
+ALTER TABLE bot_turns ADD COLUMN taint_source TEXT;
+ALTER TABLE bot_turns ADD COLUMN parked_card_id TEXT;
+ALTER TABLE bot_turns ADD COLUMN parked_call_id TEXT;
+ALTER TABLE bot_turns ADD COLUMN prompt_text TEXT;
+ALTER TABLE bot_turns ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0;
+
+CREATE TABLE IF NOT EXISTS bot_tool_idempotency (
+    bot_id TEXT NOT NULL,
+    pi_tool_call_id TEXT NOT NULL,
+    turn_id TEXT NOT NULL,
+    tool_name TEXT NOT NULL,
+    effect_class TEXT NOT NULL,
+    args_json TEXT NOT NULL,
+    args_hash TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('parked', 'in_flight', 'committed', 'uncertain')),
+    result_json TEXT,
+    task_id TEXT,
+    signal_key TEXT,
+    card_id TEXT,
+    tainted_at_call INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (bot_id, pi_tool_call_id),
+    FOREIGN KEY (bot_id) REFERENCES bot_bots(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS bot_tool_idempotency_turn_idx
+    ON bot_tool_idempotency (bot_id, turn_id, status);
+
+CREATE TABLE IF NOT EXISTS bot_decision_cards (
+    id TEXT PRIMARY KEY,
+    scope_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    intent_hash TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('pending', 'answered', 'expired', 'superseded')),
+    version INTEGER NOT NULL DEFAULT 1,
+    payload_json TEXT NOT NULL,
+    answer_json TEXT,
+    answered_by TEXT,
+    superseded_by TEXT,
+    stale_reason TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    expires_at INTEGER,
+    settled_at INTEGER,
+    FOREIGN KEY (scope_id) REFERENCES bot_bots(id) ON DELETE CASCADE
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS bot_decision_cards_pending_intent_idx
+    ON bot_decision_cards (scope_id, intent_hash)
+    WHERE status = 'pending';
+
+CREATE INDEX IF NOT EXISTS bot_decision_cards_scope_status_idx
+    ON bot_decision_cards (scope_id, status, created_at);
+
+CREATE INDEX IF NOT EXISTS bot_decision_cards_pending_expiry_idx
+    ON bot_decision_cards (expires_at)
+    WHERE status = 'pending' AND expires_at IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS bot_compaction_mirror (
+    bot_id TEXT PRIMARY KEY,
+    compaction_epoch INTEGER NOT NULL,
+    summary TEXT NOT NULL,
+    constraints_json TEXT NOT NULL,
+    compacted_through_seq INTEGER NOT NULL,
+    tainted INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL,
+    FOREIGN KEY (bot_id) REFERENCES bot_bots(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS bot_turn_messages (
+    id TEXT PRIMARY KEY,
+    bot_id TEXT NOT NULL,
+    turn_id TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    role TEXT NOT NULL,
+    tool_name TEXT,
+    tool_call_id TEXT,
+    content TEXT NOT NULL,
+    tainted INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    FOREIGN KEY (bot_id) REFERENCES bot_bots(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS bot_turn_messages_turn_idx
+    ON bot_turn_messages (bot_id, turn_id, seq);
+
+CREATE TABLE IF NOT EXISTS bot_cli_cursors (
+    bot_id TEXT NOT NULL,
+    adapter TEXT NOT NULL,
+    compaction_epoch INTEGER NOT NULL,
+    cli_session_id TEXT NOT NULL,
+    synced_message_count INTEGER NOT NULL,
+    prefix_hash TEXT NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (bot_id, adapter, compaction_epoch),
+    FOREIGN KEY (bot_id) REFERENCES bot_bots(id) ON DELETE CASCADE
+);
+";
+
+const BOTS_MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        name: "create_bot_core_tables",
+        sql: MIG_V1_SQL,
+    },
+    Migration {
+        version: 2,
+        name: "create_bot_durable_turn_tables",
+        sql: MIG_V2_SQL,
+    },
+];
 
 /// Copy-rehearsed schema migration plan for the `bots` namespace inside `bots.sqlite`.
 pub const BOTS_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
@@ -432,12 +539,13 @@ impl BotStore {
         })
     }
 
-    /// Checks whether durable pending turns or routines prevent idle exit.
+    /// Checks whether durable active turns prevent idle exit.
+    /// Parked decision turns (`parked_decision`) persist in SQLite and do NOT block idle exit.
     pub fn has_pending_durable_work(&self) -> Result<bool, StoreError> {
         self.sqlite.read(|conn| {
             let running_turn: Option<i32> = conn
                 .query_row(
-                    "SELECT 1 FROM bot_turns WHERE status = 'running' LIMIT 1",
+                    "SELECT 1 FROM bot_turns WHERE status IN ('running', 'compacting') LIMIT 1",
                     [],
                     |r| r.get(0),
                 )
@@ -447,7 +555,10 @@ impl BotStore {
     }
 }
 
-fn query_bot_by_id(conn: &Connection, bot_id: &str) -> Result<Option<BotSummary>, StoreError> {
+pub(crate) fn query_bot_by_id(
+    conn: &Connection,
+    bot_id: &str,
+) -> Result<Option<BotSummary>, StoreError> {
     let mut stmt = conn.prepare(
         "SELECT id, environment_id, name, preset, avatar_seed, avatar_tone,
                 responsibility, runtime, agent_driver, status,
@@ -463,7 +574,7 @@ fn query_bot_by_id(conn: &Connection, bot_id: &str) -> Result<Option<BotSummary>
     Ok(bot)
 }
 
-fn query_items_by_bot(
+pub(crate) fn query_items_by_bot(
     conn: &Connection,
     bot_id: &str,
 ) -> Result<Vec<BotConversationItem>, StoreError> {
@@ -525,7 +636,7 @@ fn map_bot_row(row: &Row<'_>) -> rusqlite::Result<BotSummary> {
     })
 }
 
-fn map_item_row(row: &Row<'_>) -> rusqlite::Result<BotConversationItem> {
+pub(crate) fn map_item_row(row: &Row<'_>) -> rusqlite::Result<BotConversationItem> {
     let id: String = row.get(0)?;
     let bot_id: String = row.get(1)?;
     let seq: u32 = row.get(2)?;

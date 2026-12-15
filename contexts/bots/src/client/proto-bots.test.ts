@@ -4,6 +4,7 @@ import {
   BotsService,
   createDaemonRpcServer,
   DaemonRpcError,
+  MODEL_NOT_READY_DOMAIN_CODE,
   RUNTIME_UNAVAILABLE_DOMAIN_CODE,
   StatusCode,
 } from "@sigo/daemon-protocol";
@@ -11,18 +12,32 @@ import { createMemoryCarrierPair, openLocalSession } from "@sigo/secure-channel"
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  answerDecisionCard,
   createBot,
   deleteBot,
   getBot,
   getBotDocument,
   listBots,
+  markBotRead,
+  replyDecisionCard,
   saveBotDocument,
+  sendBotMessage,
+  stopBotTurn,
   updateBot,
   type BotApiTransport,
 } from "../client.ts";
-import { BOT_CONVERSATION_PROTOCOL_VERSION, createDefaultBotGuardrails } from "../contract.ts";
+import {
+  BOT_API_PATHS,
+  BOT_CONVERSATION_PROTOCOL_VERSION,
+  BOT_MODEL_NOT_READY_STATUS,
+  createDefaultBotGuardrails,
+} from "../contract.ts";
 import { BotConversationError } from "./bot-conversation-protocol.ts";
-import { createProtoBotTransport, ProtoBotRpcError } from "./proto-bots.ts";
+import {
+  createProtoBotTransport,
+  mapProtoBotErrorToHttpReply,
+  ProtoBotRpcError,
+} from "./proto-bots.ts";
 
 function makeProtoSummary(id = "bot_123456abcdef", name = "Nova", status = "active") {
   const now = 1_734_200_000_000;
@@ -242,5 +257,192 @@ describe("createProtoBotTransport", () => {
       status: StatusCode.UNAVAILABLE,
     });
     expect(new BotConversationError("not_found").kind).toBe("not_found");
+  });
+
+  it("routes turn chat, stop, mark-read, decision cards, stream, and model_not_ready 412", async () => {
+    const fallback: BotApiTransport = {
+      postJson: vi.fn(),
+      openStream: vi.fn(),
+    };
+    const now = 1_734_200_000_000;
+    const summary = makeProtoSummary();
+    const cardView = {
+      id: "card_0001",
+      botId: summary.id,
+      kind: "guardrail" as const,
+      status: "pending" as const,
+      version: 1,
+      createdAt: now,
+      updatedAt: now,
+      payload: {
+        title: "Approve external send",
+        ruleId: "external_send",
+        ruleLabel: "Outbound action requires approval",
+        actionCommand: "bot_external_send",
+        detail: "Confirm outbound call",
+        toolName: "bot_external_send",
+      },
+    };
+    const readiness = {
+      state: "no_model" as const,
+      fix: { kind: "open_model_settings" as const },
+      checkedAt: null,
+    };
+
+    const transport = createProtoBotTransport(() => {
+      const [clientCarrier, serverCarrier] = createMemoryCarrierPair();
+      void openLocalSession(serverCarrier, "responder").then((serverSession) => {
+        const server = createDaemonRpcServer(serverSession);
+        server.handleUnary(BotsService.method.sendBotMessage, async (req) => {
+          if (req.text === "FAIL_412") {
+            throw new DaemonRpcError(
+              StatusCode.FAILED_PRECONDITION,
+              MODEL_NOT_READY_DOMAIN_CODE,
+              "No model configured",
+              { model_readiness: JSON.stringify(readiness) },
+            );
+          }
+          return {
+            bot: summary,
+            turnId: "turn_0001",
+            userItem: {
+              kind: "user_message",
+              id: "item_u1",
+              botId: req.botId,
+              seq: 3,
+              turnId: "turn_0001",
+              code: "",
+              text: req.text,
+              parts: [],
+              createdAt: now,
+              payloadJson: JSON.stringify({
+                kind: "user_message",
+                id: "item_u1",
+                botId: req.botId,
+                seq: 3,
+                turnId: "turn_0001",
+                text: req.text,
+                createdAt: now,
+              }),
+            },
+            steered: false,
+          };
+        });
+        server.handleUnary(BotsService.method.stopBotTurn, async () => ({
+          status: "stopped",
+          reason: "",
+        }));
+        server.handleUnary(BotsService.method.markBotRead, async () => ({
+          bot: summary,
+        }));
+        server.handleUnary(BotsService.method.answerDecisionCard, async () => ({
+          ok: true,
+          cardJson: JSON.stringify({ ...cardView, status: "answered", version: 2 }),
+          bot: summary,
+          reason: "",
+          detail: "",
+        }));
+        server.handleUnary(BotsService.method.replyDecisionCard, async (req) => ({
+          bot: summary,
+          userItem: {
+            kind: "user_message",
+            id: "item_u2",
+            botId: req.botId,
+            seq: 4,
+            turnId: "turn_0002",
+            code: "",
+            text: req.text,
+            parts: [],
+            createdAt: now,
+            payloadJson: JSON.stringify({
+              kind: "user_message",
+              id: "item_u2",
+              botId: req.botId,
+              seq: 4,
+              turnId: "turn_0002",
+              text: req.text,
+              createdAt: now,
+            }),
+          },
+          routedToTerminal: false,
+        }));
+        server.handleServerStream(BotsService.method.streamBots, async function* () {
+          yield {
+            kind: "snapshot",
+            revision: 4,
+            eventJson: JSON.stringify({
+              kind: "snapshot",
+              revision: 4,
+              environmentId: "env-local",
+              bots: [],
+            }),
+          };
+          yield {
+            kind: "heartbeat",
+            revision: 4,
+            eventJson: JSON.stringify({
+              kind: "heartbeat",
+              revision: 4,
+              at: now,
+            }),
+          };
+        });
+      });
+      return clientCarrier;
+    }, fallback);
+
+    const sent = await sendBotMessage(transport, {
+      botId: summary.id,
+      text: "Hello",
+      operationId: "op_1",
+    });
+    expect(sent.turnId).toBe("turn_0001");
+    expect(sent.userItem.kind).toBe("user_message");
+
+    const refusalError = await sendBotMessage(transport, {
+      botId: summary.id,
+      text: "FAIL_412",
+      operationId: "op_412",
+    }).catch((err: unknown) => err);
+    expect(refusalError).toBeInstanceOf(ProtoBotRpcError);
+    const http = mapProtoBotErrorToHttpReply(refusalError);
+    expect(http.status).toBe(BOT_MODEL_NOT_READY_STATUS);
+    expect(http.body).toMatchObject({
+      error: MODEL_NOT_READY_DOMAIN_CODE,
+      modelReadiness: readiness,
+    });
+
+    const stopped = await stopBotTurn(transport, { botId: summary.id, turnId: "turn_0001" });
+    expect(stopped).toEqual({ status: "stopped" });
+
+    const marked = await markBotRead(transport, summary.id, 3);
+    expect(marked.bot.id).toBe(summary.id);
+
+    const answered = await answerDecisionCard(transport, {
+      botId: summary.id,
+      cardId: "card_0001",
+      expectedVersion: 1,
+      answer: { decision: "approve" },
+    });
+    expect(answered.ok).toBe(true);
+
+    const replied = await replyDecisionCard(transport, {
+      botId: summary.id,
+      cardId: "card_0001",
+      text: "Proceed",
+      operationId: "op_reply",
+    });
+    expect(replied.routedToTerminal).toBe(false);
+
+    const streamResp = await transport.openStream(BOT_API_PATHS.stream, {
+      botId: summary.id,
+      protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION,
+    });
+    expect(streamResp.status).toBe(200);
+    const lines = (await streamResp.text())
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as { kind: string });
+    expect(lines.map((e) => e.kind)).toEqual(["snapshot", "heartbeat"]);
   });
 });
