@@ -5,6 +5,8 @@ import {
   parseDeletedTaskConflict,
   type CreateTaskOptimisticallyHandle,
   type CreateTaskOptimisticallyInput,
+  type CreateTasksOptimisticallyInput,
+  type CreateTasksOptimisticallyHandle,
   type UpdateTaskOptimisticallyInput,
 } from "@sigo/tasks/client";
 import type { ResolvedTask, TaskRow } from "@sigo/tasks/contract";
@@ -221,6 +223,9 @@ export interface WorkspaceTasksContextValue {
   readonly setNewTaskOpen: (open: boolean) => void;
   readonly openNewTask: (initialTitle?: string, initialProjectId?: string) => void;
   readonly createTask: (input: CreateTaskOptimisticallyInput) => CreateTaskOptimisticallyHandle;
+  readonly createTaskBatch: (
+    input: CreateTasksOptimisticallyInput,
+  ) => CreateTasksOptimisticallyHandle;
   readonly updateTask: (
     task: TaskRow,
     patch: Omit<UpdateTaskOptimisticallyInput, "id">,

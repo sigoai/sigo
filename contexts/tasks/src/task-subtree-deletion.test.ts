@@ -4,6 +4,9 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import {
   CREATE_TASK_MUTATION,
+  LIST_TASK_EVENTS_QUERY,
+  CREATE_MANY_TASKS_MUTATION,
+  createManyTasksResultSchema,
   DELETE_TASK_MUTATION,
   GET_DELETED_TASK_INFO_QUERY,
   RESTORE_TASK_MUTATION,
@@ -52,16 +55,23 @@ async function taskWorkspace() {
     },
     { init: true },
   );
-  function mutate(type: string, payload: unknown, accountId = "owner") {
+  function mutate(
+    type: string,
+    payload: unknown,
+    accountId = "owner",
+    mutationId = String(++sequence),
+  ) {
     return kernel.executeMutation({
       type,
       payload,
       accountId,
-      mutationId: String(++sequence),
+      mutationId,
     });
   }
   return {
     mutate,
+    events: (taskId: string) =>
+      kernel.query({ accountId: "owner", type: LIST_TASK_EVENTS_QUERY, payload: { taskId } }),
     create: (id: string, parentTaskId?: string) =>
       mutate(CREATE_TASK_MUTATION, { id, title: id, parentTaskId }),
     info: (taskId: string, accountId = "owner") =>
@@ -154,4 +164,170 @@ describe("subtree deletion", () => {
       deletedInfo: { taskId: "root" },
     });
   });
+});
+
+describe("batch creation", () => {
+  it("creates a nested batch only once, records one parent event, and undoes the same batch once", async () => {
+    const h = await taskWorkspace();
+    await h.create("root");
+    await h.create("existing", "root");
+    const tasks = [
+      { id: "a", title: "First", parentTaskId: "root" },
+      { id: "b", title: "Nested", parentTaskId: "a" },
+      { id: "c", title: "Second", parentTaskId: "root" },
+    ];
+    const batch = await h.mutate(CREATE_MANY_TASKS_MUTATION, { tasks }, "owner", "create-batch");
+    expect(batch.result).toMatchObject({
+      operationId: "create-batch",
+      tasks: tasks.map(({ id, parentTaskId }) => ({ task: { id, parentTaskId } })),
+    });
+    expect(
+      await h.mutate(CREATE_MANY_TASKS_MUTATION, { tasks }, "owner", "create-batch"),
+    ).toMatchObject({
+      deduplicated: true,
+      result: batch.result,
+    });
+    expect(await h.events("root")).toMatchObject({
+      events: [
+        { kind: "created" },
+        {
+          kind: "sub_tasks_added",
+          payload: {
+            subTasks: [
+              { id: "a", depth: 0 },
+              { id: "b", depth: 1 },
+              { id: "c", depth: 0 },
+            ],
+          },
+        },
+      ],
+    });
+    const inverse = { undoOperationId: "create-batch" };
+    await expect(h.mutate(CREATE_MANY_TASKS_MUTATION, inverse, "member")).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+    const undo = await h.mutate(CREATE_MANY_TASKS_MUTATION, inverse, "owner", "undo-batch");
+    expect(undo.result).toMatchObject({ deletedTaskIds: ["a", "b", "c"] });
+    expect(
+      await h.mutate(CREATE_MANY_TASKS_MUTATION, inverse, "owner", "undo-batch"),
+    ).toMatchObject({
+      deduplicated: true,
+      result: undo.result,
+    });
+    await expect(h.info("existing")).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
+  it("accepts 50 rows and rejects empty, over-limit, and child-first batches", async () => {
+    const h = await taskWorkspace();
+    const tasks = Array.from({ length: 51 }, (_, row) => ({
+      id: `task-${row}`,
+      title: `Task ${row}`,
+      ...(row > 0 && { parentTaskId: "task-0" }),
+    }));
+    for (const invalidBatch of [[], tasks, tasks.slice(0, 2).toReversed()]) {
+      await expect(
+        h.mutate(CREATE_MANY_TASKS_MUTATION, { tasks: invalidBatch }),
+      ).rejects.toMatchObject({
+        code: "INVALID_MUTATION",
+      });
+    }
+    const result = await h.mutate(CREATE_MANY_TASKS_MUTATION, { tasks: tasks.slice(0, 50) });
+    const created = createManyTasksResultSchema.parse(result.result);
+    expect(created.tasks).toHaveLength(50);
+    expect(created.tasks[0]?.task.number).toBe(1);
+    expect(created.tasks[49]?.task.number).toBe(50);
+  });
+
+  it("rolls back earlier rows when a later row is invalid", async () => {
+    const h = await taskWorkspace();
+    await h.create("root");
+    await expect(
+      h.mutate(CREATE_MANY_TASKS_MUTATION, {
+        tasks: [
+          { id: "a", title: "First", parentTaskId: "root" },
+          { id: "b", title: "Invalid status", parentTaskId: "a", statusId: "missing" },
+        ],
+      }),
+    ).rejects.toThrow("Unknown Task status");
+    await expect(h.create("a", "root")).resolves.toMatchObject({
+      result: { task: { number: 2 } },
+    });
+  });
+
+  it.each(["deleted", "purged"])(
+    "recovers only the external edge when the parent was %s before replay",
+    async (parentState) => {
+      const h = await taskWorkspace();
+      await h.create("root");
+      const queued = {
+        tasks: [
+          { id: "a", title: "First", parentTaskId: "root", parentRecovery: { projectId: null } },
+          { id: "b", title: "Nested", parentTaskId: "a" },
+          { id: "c", title: "First grandchild", parentTaskId: "b" },
+          { id: "d", title: "Second grandchild", parentTaskId: "b" },
+        ],
+      };
+      await h.mutate(DELETE_TASK_MUTATION, { id: "root", subtree: true }, "member");
+      if (parentState === "purged") await h.purge();
+      const response = await h.mutate(CREATE_MANY_TASKS_MUTATION, queued, "owner", "offline-paste");
+      const batch = createManyTasksResultSchema.parse(response.result);
+      expect(batch.tasks).toMatchObject([
+        {
+          task: { id: "a", parentTaskId: null, sortKey: null },
+          recovery: { parentIdentifier: "PAY-1", parentPurged: parentState === "purged" },
+        },
+        { task: { id: "b", parentTaskId: "a" } },
+        { task: { id: "c", parentTaskId: "b" } },
+        { task: { id: "d", parentTaskId: "b" } },
+      ]);
+      expect(batch.tasks.filter((result) => result.recovery).map(({ task }) => task.id)).toEqual([
+        "a",
+      ]);
+      const firstKey = batch.tasks[2]?.task.sortKey;
+      const secondKey = batch.tasks[3]?.task.sortKey;
+      expect(firstKey && secondKey && firstKey < secondKey).toBe(true);
+      expect(
+        await h.mutate(CREATE_MANY_TASKS_MUTATION, queued, "owner", "offline-paste"),
+      ).toMatchObject({
+        deduplicated: true,
+        result: batch,
+      });
+    },
+  );
+
+  it.each([
+    {
+      type: "tasks.create",
+      payload: { id: "new-child", title: "New child", parentTaskId: "a" },
+      reason: "added a sub-task",
+    },
+    {
+      type: "tasks.comment",
+      payload: { id: "new-comment", taskId: "a", body: "Keep this" },
+      reason: "added a comment",
+    },
+    { type: "tasks.update", payload: { id: "a", title: "New title" }, reason: "edited" },
+    { type: "tasks.move", payload: { ids: ["a"], parentTaskId: null }, reason: "moved" },
+  ])(
+    "rejects the entire undo after a second member records $type",
+    async ({ type, payload, reason }) => {
+      const h = await taskWorkspace();
+      await h.create("root");
+      const { mutationId } = await h.mutate(CREATE_MANY_TASKS_MUTATION, {
+        tasks: [
+          { id: "a", title: "First", parentTaskId: "root" },
+          { id: "b", title: "Second", parentTaskId: "root" },
+        ],
+      });
+      await h.mutate(type, payload, "member");
+      await expect(
+        h.mutate(CREATE_MANY_TASKS_MUTATION, { undoOperationId: mutationId }),
+      ).rejects.toThrow(reason);
+      await expect(
+        h.mutate("tasks.update", { id: "b", title: "Still here" }),
+      ).resolves.toMatchObject({
+        result: { task: { title: "Still here" } },
+      });
+    },
+  );
 });

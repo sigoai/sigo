@@ -1,3 +1,4 @@
+import type { CreateTasksOptimisticallyInput } from "@sigo/tasks/client";
 import {
   isStatusCategoryClosed,
   resolveSubTaskDefaults,
@@ -5,13 +6,19 @@ import {
   type TaskRow,
   type TaskStatusRow,
 } from "@sigo/tasks/contract";
-import type { Workspace, WorkspaceMember, WorkspaceProject } from "@sigo/workspaces/contract";
+import {
+  uuidv7,
+  type Workspace,
+  type WorkspaceMember,
+  type WorkspaceProject,
+} from "@sigo/workspaces/contract";
 import { ChevronDown, ChevronRight, Plus } from "lucide-react";
 import { useRef, useState, type ComponentProps } from "react";
 
 import { Button } from "../../ui/index.ts";
 import { NewTaskDialog, type NewTaskSubmitPayload } from "./new-task-dialog.tsx";
 import { SubTaskComposer } from "./sub-task-composer.tsx";
+import type { SelectedPastedSubTask } from "./sub-task-paste.ts";
 import { readHideCompletedSubTasks, writeHideCompletedSubTasks } from "./sub-task-preferences.ts";
 import { SubTaskProgressChip } from "./sub-task-progress-chip.tsx";
 import { SubTaskRow } from "./sub-task-row.tsx";
@@ -69,6 +76,7 @@ export function SubTasksSection({
   onComposerOpenChange,
   onOpenTask,
   onCreate,
+  onCreateBatch,
   onUpdate,
   getToken,
   initialExpandedRows,
@@ -90,6 +98,7 @@ export function SubTasksSection({
   readonly onComposerOpenChange: (open: boolean) => void;
   readonly onOpenTask: (task: TaskRow) => void;
   readonly onCreate: (draft: NewTaskSubmitPayload) => void;
+  readonly onCreateBatch: (batch: CreateTasksOptimisticallyInput) => void;
   readonly onUpdate: ComponentProps<typeof SubTaskRow>["onUpdate"];
   readonly getToken?: (() => Promise<string>) | undefined;
   readonly initialExpandedRows?: readonly string[] | undefined;
@@ -139,6 +148,27 @@ export function SubTasksSection({
   function create(draft: NewTaskSubmitPayload) {
     onCreate(draft);
     clearNewTaskDraft(serviceOrigin, workspace.id, parent.id);
+  }
+
+  function createBatch(rows: readonly SelectedPastedSubTask[], draft: NewTaskDraft) {
+    const ids = new Map(rows.map(({ index }) => [index, uuidv7()]));
+    const rowsWithChildren = new Set(expandedRows);
+    const tasks = rows.map(({ index, title, parentIndex }) => {
+      const id = ids.get(index);
+      const internalParentId = parentIndex === null ? undefined : ids.get(parentIndex);
+      if (internalParentId) rowsWithChildren.add(internalParentId);
+      return {
+        ...(id && { id }),
+        title,
+        parentTaskId: internalParentId ?? parent.id,
+        ...(!internalParentId && {
+          priority: draft.priority,
+          ownerId: draft.ownerId,
+        }),
+      };
+    });
+    onCreateBatch({ tasks });
+    setExpandedRows(rowsWithChildren);
   }
 
   function toggleChild(id: string) {
@@ -255,6 +285,7 @@ export function SubTasksSection({
           members={members}
           onDraftChange={saveDraft}
           onCreate={(draft) => create({ ...draft, parentTaskId: parent.id })}
+          onCreateBatch={createBatch}
           onClose={closeComposer}
           onExpand={(draft) => {
             saveDraft(draft);

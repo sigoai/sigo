@@ -93,6 +93,7 @@ export function TaskDetailView({
     currentAccountId,
     getAuthToken,
     createTask,
+    createTaskBatch,
     queueNewTaskCollabSync,
     canMutate,
     workspaceKey,
@@ -377,6 +378,7 @@ export function TaskDetailView({
                   void queueNewTaskCollabSync(handle.id, description, handle.confirmed);
                 }
               }}
+              onCreateBatch={createTaskBatch}
               getToken={getAuthToken}
             />
 

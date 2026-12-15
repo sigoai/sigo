@@ -7,7 +7,7 @@ import {
   formatTaskIdentifier,
   taskDescriptionSourceSchema,
   taskEventKindSchema,
-  taskParentEventPayloadSchema,
+  taskEventPayloadSchema,
   taskPrioritySchema,
   taskStatusAnchorSchema,
   taskStatusCategorySchema,
@@ -243,7 +243,7 @@ export function toTaskEvent(raw: Record<string, unknown>): TaskEvent {
     ...(row.next_owner_name !== undefined &&
       row.next_owner_name !== null && { nextOwnerName: row.next_owner_name }),
     ...(row.payload_json !== null && {
-      payload: taskParentEventPayloadSchema.parse(JSON.parse(row.payload_json)),
+      payload: taskEventPayloadSchema.parse(JSON.parse(row.payload_json)),
     }),
     note: row.note,
     createdAt: row.created_at,

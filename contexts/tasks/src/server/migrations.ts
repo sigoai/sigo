@@ -1,6 +1,7 @@
 import type { NamespaceMigrationSet } from "@sigo/sqlite-store";
 
 import { TASKS_COLLECTION } from "../contract.ts";
+import { taskCreateBatchSql } from "./task-create-batch-migration.ts";
 import { rebuildOrderedTasksSql } from "./task-tree-migration.ts";
 
 // Forward-only SQLite migrations for the Tasks content module inside `WorkspaceStore` (ADR-0059).
@@ -175,6 +176,11 @@ export const TASKS_DO_MIGRATIONS: NamespaceMigrationSet = {
           project_id TEXT
         );
       `,
+    },
+    {
+      version: 9,
+      name: "record_guarded_task_creation_batches",
+      sql: taskCreateBatchSql,
     },
   ],
 };

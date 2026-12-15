@@ -189,6 +189,7 @@ function ActiveWorkspaceTasksSyncProvider({
 
   const {
     createTask,
+    createTaskBatch,
     updateTask,
     deleteTask,
     restoreTask,
@@ -349,6 +350,7 @@ function ActiveWorkspaceTasksSyncProvider({
             setNewTaskOpenState(true);
           },
           createTask,
+          createTaskBatch,
           updateTask,
           deleteTask,
           restoreTask,

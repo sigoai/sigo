@@ -1,10 +1,20 @@
-import type { TaskStatusRow } from "@sigo/tasks/contract";
+import {
+  MAX_CREATE_TASK_BATCH_SIZE,
+  taskTitleSchema,
+  type TaskStatusRow,
+} from "@sigo/tasks/contract";
 import type { WorkspaceMember } from "@sigo/workspaces/contract";
 import { Maximize2 } from "lucide-react";
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
 
 import { Button } from "../../ui/index.ts";
 import type { NewTaskSubmitPayload } from "./new-task-dialog.tsx";
+import { SubTaskPastePreview } from "./sub-task-paste-preview.tsx";
+import {
+  parseSubTaskPaste,
+  selectPastedSubTasks,
+  type SelectedPastedSubTask,
+} from "./sub-task-paste.ts";
 import type { NewTaskDraft } from "./task-draft-storage.ts";
 import { TaskStatusGlyph } from "./task-glyphs.tsx";
 import { TaskOwnerPicker, TaskPriorityPicker } from "./task-pickers.tsx";
@@ -16,6 +26,7 @@ export function SubTaskComposer({
   members,
   onDraftChange,
   onCreate,
+  onCreateBatch,
   onClose,
   onExpand,
 }: {
@@ -24,6 +35,7 @@ export function SubTaskComposer({
   readonly members: readonly WorkspaceMember[];
   readonly onDraftChange: (draft: NewTaskDraft) => void;
   readonly onCreate: (draft: NewTaskSubmitPayload) => void;
+  readonly onCreateBatch: (rows: readonly SelectedPastedSubTask[], draft: NewTaskDraft) => void;
   readonly onClose: () => void;
   readonly onExpand: (draft: NewTaskDraft) => void;
 }) {
@@ -31,6 +43,38 @@ export function SubTaskComposer({
   const composingRef = useRef(false);
   const [draft, setDraft] = useState(readInitialDraft);
   const title = draft.title.trim();
+  const [paste, setPaste] = useState<{
+    text: string;
+    overrides: ReadonlyMap<number, boolean>;
+  } | null>(null);
+  const rows = paste ? parseSubTaskPaste(paste.text) : [];
+  const selected = new Set(
+    rows.flatMap(({ checkedOff }, index) =>
+      (paste?.overrides.get(index) ?? !checkedOff) ? [index] : [],
+    ),
+  );
+  const invalidTitle = rows.some(
+    (row, index) => selected.has(index) && !taskTitleSchema.safeParse(row.title).success,
+  );
+  const canCreateBatch =
+    selected.size > 0 && rows.length <= MAX_CREATE_TASK_BATCH_SIZE && !invalidTitle;
+
+  function editPaste(text: string) {
+    setPaste({ text, overrides: new Map() });
+  }
+
+  function handlePaste(event: ClipboardEvent<HTMLInputElement>) {
+    const text = event.clipboardData.getData("text/plain");
+    if (composingRef.current || !/[\r\n]/u.test(text.trim())) return;
+    event.preventDefault();
+    editPaste(text);
+  }
+
+  function submitPaste() {
+    if (!canCreateBatch) return;
+    onCreateBatch(selectPastedSubTasks(rows, selected), draft);
+    onClose();
+  }
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -81,6 +125,17 @@ export function SubTaskComposer({
       aria-label="Sub-task composer"
       onKeyDown={(event) => {
         if (
+          paste &&
+          event.key === "Enter" &&
+          !event.defaultPrevented &&
+          !isTaskComposingKey(event) &&
+          event.target instanceof HTMLInputElement &&
+          event.currentTarget.contains(event.target)
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          submitPaste();
+        } else if (
           event.key === "Escape" &&
           !event.defaultPrevented &&
           !composingRef.current &&
@@ -95,35 +150,58 @@ export function SubTaskComposer({
       }}
       className="mt-2 flex flex-col gap-2 rounded-panel border border-line-control bg-surface-card p-2.5"
     >
-      <div className="flex min-w-0 items-center gap-2">
-        <TaskStatusGlyph status={statuses.find(({ id }) => id === draft.statusId)} />
-        <input
-          ref={inputRef}
-          type="text"
-          aria-label="Sub-task title"
-          placeholder="Sub-task title"
-          maxLength={500}
-          value={draft.title}
-          onChange={(event) => updateDraft({ title: event.target.value })}
-          onCompositionStart={() => {
-            composingRef.current = true;
-          }}
-          onCompositionEnd={() => {
-            composingRef.current = false;
-          }}
-          onKeyDown={handleInputKeyDown}
-          className="h-7 min-w-0 flex-1 border-0 bg-transparent p-0 text-body text-fg outline-none placeholder:text-fg-subtle"
-        />
-        <Button
-          variant="ghost"
-          size="small"
-          iconOnly
-          aria-label="Expand to New Task"
-          onClick={() => onExpand(draft)}
-        >
-          <Maximize2 aria-hidden="true" className="size-3.5" />
-        </Button>
-      </div>
+      {paste ? (
+        <>
+          <SubTaskPastePreview
+            text={paste.text}
+            rows={rows}
+            selected={selected}
+            onEdit={editPaste}
+            onSelect={(index, checked) =>
+              setPaste({
+                ...paste,
+                overrides: new Map(paste.overrides).set(index, checked),
+              })
+            }
+          />
+          {invalidTitle && rows.length <= MAX_CREATE_TASK_BATCH_SIZE && (
+            <span role="alert" className="text-label text-danger">
+              A selected title exceeds 500 characters. Clear that selection to continue.
+            </span>
+          )}
+        </>
+      ) : (
+        <div className="flex min-w-0 items-center gap-2">
+          <TaskStatusGlyph status={statuses.find(({ id }) => id === draft.statusId)} />
+          <input
+            ref={inputRef}
+            type="text"
+            aria-label="Sub-task title"
+            placeholder="Sub-task title, or paste a list"
+            onPaste={handlePaste}
+            maxLength={500}
+            value={draft.title}
+            onChange={(event) => updateDraft({ title: event.target.value })}
+            onCompositionStart={() => {
+              composingRef.current = true;
+            }}
+            onCompositionEnd={() => {
+              composingRef.current = false;
+            }}
+            onKeyDown={handleInputKeyDown}
+            className="h-7 min-w-0 flex-1 border-0 bg-transparent p-0 text-body text-fg outline-none placeholder:text-fg-subtle"
+          />
+          <Button
+            variant="ghost"
+            size="small"
+            iconOnly
+            aria-label="Expand to New Task"
+            onClick={() => onExpand(draft)}
+          >
+            <Maximize2 aria-hidden="true" className="size-3.5" />
+          </Button>
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-1.5">
         <TaskPriorityPicker
           value={draft.priority}
@@ -135,15 +213,29 @@ export function SubTaskComposer({
           onChange={(ownerId) => updateDraft({ ownerId })}
         />
         <span className="flex-1" />
-        <span className="hidden text-label text-fg-muted lg:inline">
-          <kbd className="font-sans">{isAppleTaskKeyboard ? "\u2318\u21b5" : "Ctrl\u21b5"}</kbd>{" "}
-          Create and close
-        </span>
+        {!paste && (
+          <span className="hidden text-label text-fg-muted lg:inline">
+            <kbd className="font-sans">{isAppleTaskKeyboard ? "\u2318\u21b5" : "Ctrl\u21b5"}</kbd>{" "}
+            Create and close
+          </span>
+        )}
         <Button variant="ghost" size="small" onClick={onClose}>
           Cancel
         </Button>
-        <Button variant="accent" size="small" disabled={!title} onClick={() => submit(false)}>
-          Create <kbd className="font-sans opacity-70">{"\u21b5"}</kbd>
+        <Button
+          variant="accent"
+          size="small"
+          disabled={paste ? !canCreateBatch : !title}
+          onClick={paste ? submitPaste : () => submit(false)}
+        >
+          {paste
+            ? selected.size > 0 && rows.length <= MAX_CREATE_TASK_BATCH_SIZE
+              ? `Create ${selected.size} sub-task${selected.size === 1 ? "" : "s"}`
+              : "Create sub-tasks"
+            : "Create"}{" "}
+          <kbd aria-hidden={paste !== null} className="font-sans opacity-70">
+            {"\u21b5"}
+          </kbd>
         </Button>
       </div>
     </div>

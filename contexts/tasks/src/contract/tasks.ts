@@ -12,6 +12,8 @@ export const TASK_COMMENTS_COLLECTION = "task_comments";
 export const TASK_COMPLETIONS_COLLECTION = "task_completions";
 
 export const CREATE_TASK_MUTATION = "tasks.create";
+export const CREATE_MANY_TASKS_MUTATION = "tasks.createMany";
+export const MAX_CREATE_TASK_BATCH_SIZE = 50;
 export const UPDATE_TASK_MUTATION = "tasks.update";
 export const MOVE_TASK_MUTATION = "tasks.move";
 export const DELETE_TASK_MUTATION = "tasks.delete";
@@ -135,6 +137,37 @@ export const createTaskResultSchema: z.ZodObject<{
   recovery: taskParentRecoverySchema.optional(),
 });
 export type CreateTaskResult = z.infer<typeof createTaskResultSchema>;
+
+const createTaskBatchSchema: z.ZodObject<{ tasks: z.ZodArray<typeof createTaskInputSchema> }> =
+  z.strictObject({
+    tasks: z.array(createTaskInputSchema).min(1).max(MAX_CREATE_TASK_BATCH_SIZE),
+  });
+const undoTaskBatchSchema: z.ZodObject<{ undoOperationId: z.ZodString }> = z.strictObject({
+  undoOperationId: z.string().min(1),
+});
+export const createManyTasksInputSchema: z.ZodUnion<
+  [typeof createTaskBatchSchema, typeof undoTaskBatchSchema]
+> = z.union([createTaskBatchSchema, undoTaskBatchSchema]);
+
+export const createManyTasksResultSchema: z.ZodObject<{
+  operationId: z.ZodString;
+  tasks: z.ZodArray<typeof createTaskResultSchema>;
+}> = z.object({
+  operationId: z.string().min(1),
+  tasks: z.array(createTaskResultSchema).min(1).max(MAX_CREATE_TASK_BATCH_SIZE),
+});
+export type CreateManyTasksResult = z.infer<typeof createManyTasksResultSchema>;
+
+export const undoCreatedTasksResultSchema: z.ZodObject<{
+  operationId: z.ZodString;
+  tasks: z.ZodTuple<[]>;
+  deletedTaskIds: z.ZodArray<typeof taskIdSchema>;
+}> = z.object({
+  operationId: z.string().min(1),
+  tasks: z.tuple([]),
+  deletedTaskIds: z.array(taskIdSchema).min(1).max(MAX_CREATE_TASK_BATCH_SIZE),
+});
+export type UndoCreatedTasksResult = z.infer<typeof undoCreatedTasksResultSchema>;
 
 /** Per-field LWW update patch; only provided keys overwrite the stored Task columns. */
 export const updateTaskInputSchema: z.ZodObject<{

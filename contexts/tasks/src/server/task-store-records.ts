@@ -18,7 +18,7 @@ import {
   type DeletedTaskConflictData,
   type DeletedTaskInfo,
   type TaskEventKind,
-  type TaskParentEventPayload,
+  type TaskEventPayload,
   type TaskRow,
 } from "../contract.ts";
 import {
@@ -42,7 +42,7 @@ export function recordTaskEvent(
     readonly toValue: string | null;
     readonly previousOwnerName?: string | null | undefined;
     readonly nextOwnerName?: string | null | undefined;
-    readonly payload?: TaskParentEventPayload;
+    readonly payload?: TaskEventPayload;
     readonly note: string | null;
     readonly createdAt: number;
   },

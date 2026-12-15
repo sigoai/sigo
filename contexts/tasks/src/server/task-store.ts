@@ -3,6 +3,7 @@ import type { WorkspaceContentModule } from "@sigo/workspaces/server";
 import {
   COMMENT_TASK_MUTATION,
   CREATE_TASK_MUTATION,
+  CREATE_MANY_TASKS_MUTATION,
   DEFAULT_TASK_STATUSES,
   DELETE_TASK_MUTATION,
   GET_DELETED_TASK_INFO_QUERY,
@@ -24,6 +25,7 @@ import {
 } from "../contract.ts";
 import { TASKS_DO_MIGRATIONS } from "./migrations.ts";
 import { handleSearchTasksQuery } from "./task-search-query.ts";
+import { handleCreateManyTasks } from "./task-store-create-batch.ts";
 import { handleCommentTask, handleDeleteTask, handleRestoreTask } from "./task-store-deletion.ts";
 import { updateTaskDescriptionSnapshot } from "./task-store-description.ts";
 import { handleMoveTask } from "./task-store-move.ts";
@@ -68,6 +70,7 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
     migrations: TASKS_DO_MIGRATIONS,
     mutations: {
       [CREATE_TASK_MUTATION]: handleCreateTask,
+      [CREATE_MANY_TASKS_MUTATION]: handleCreateManyTasks,
       [UPDATE_TASK_MUTATION]: handleUpdateTask,
       [MOVE_TASK_MUTATION]: handleMoveTask,
       [DELETE_TASK_MUTATION]: handleDeleteTask,

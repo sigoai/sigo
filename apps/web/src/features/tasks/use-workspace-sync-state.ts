@@ -5,6 +5,9 @@ import { useStore } from "@sigo/state/react";
 import { TASK_SYNC_COLLECTIONS } from "@sigo/tasks/client";
 import {
   CREATE_TASK_MUTATION,
+  CREATE_MANY_TASKS_MUTATION,
+  createManyTasksResultSchema,
+  type CreateTaskResult,
   RESTORE_TASK_MUTATION,
   createTaskResultSchema,
   taskParentRecoveryNotice,
@@ -141,25 +144,45 @@ export function useWorkspaceSyncState({
   });
 
   const handleAcknowledged = useEffectEvent((type: string, result: unknown) => {
-    const schema =
-      type === CREATE_TASK_MUTATION
-        ? createTaskResultSchema
-        : type === RESTORE_TASK_MUTATION
-          ? restoreTaskResultSchema
-          : null;
-    const parsed = schema?.safeParse(result);
-    if (!parsed?.success || !parsed.data.recovery || !parsed.data.task.identifier) return;
+    const recoveringBatch = type === CREATE_MANY_TASKS_MUTATION;
+    const isRestore = type === RESTORE_TASK_MUTATION;
+    let recovered: CreateTaskResult[];
+    if (recoveringBatch) {
+      const parsed = createManyTasksResultSchema.safeParse(result);
+      if (!parsed.success) return;
+      recovered = parsed.data.tasks.filter(({ recovery }) => recovery);
+    } else {
+      if (type !== CREATE_TASK_MUTATION && !isRestore) return;
+      const parsed = (isRestore ? restoreTaskResultSchema : createTaskResultSchema).safeParse(
+        result,
+      );
+      if (!parsed.success) return;
+      recovered = [parsed.data];
+    }
+    const first = recovered[0];
+    if (!first?.recovery || !first.task.identifier) return;
+    const notice = taskParentRecoveryNotice(
+      first.task.identifier,
+      first.recovery,
+      isRestore ? "restored" : "created",
+    );
+    const additional = recovered
+      .slice(1)
+      .flatMap(({ task, recovery }) =>
+        recovery && task.identifier
+          ? [taskParentRecoveryNotice(task.identifier, recovery, "created").message]
+          : [],
+      );
     showToast({
       kind: "info",
-      ...taskParentRecoveryNotice(
-        parsed.data.task.identifier,
-        parsed.data.recovery,
-        type === CREATE_TASK_MUTATION ? "created" : "restored",
-      ),
-      ...(type === CREATE_TASK_MUTATION && {
+      ...notice,
+      ...(additional.length > 0 && {
+        detail: [notice.detail, ...additional].filter(Boolean).join(" "),
+      }),
+      ...(!isRestore && {
         recoveredTask: {
-          identifier: parsed.data.task.identifier,
-          parentIdentifier: parsed.data.recovery.parentIdentifier,
+          identifier: first.task.identifier,
+          parentIdentifier: first.recovery.parentIdentifier,
         },
       }),
       undoable: false,

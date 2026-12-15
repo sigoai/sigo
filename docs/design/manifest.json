@@ -6322,13 +6322,43 @@
     {
       "board": "DeskTaskDetail",
       "state": {
-        "state": "direct-done|all-done|paste-preview|paste-limit|paste-created|drag-order|drag-nest|closed|canceled|closed-limit|completed-all|undo-conflict|convert|converted|convert-conflict|parent-picker|moved-project",
+        "state": "direct-done|all-done|drag-order|drag-nest|closed|canceled|closed-limit|completed-all|undo-conflict|convert|converted|convert-conflict|parent-picker|moved-project",
         "width": "wide|narrow",
         "platform": "desktop"
       },
       "platform": "desktop",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "paste-preview|paste-limit|paste-created",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-paste.spec.ts#previews, creates, and safely undoes pasted sub-tasks in Electron @desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "paste-preview|paste-limit"
+          },
+          "what": "The first sub-task composer has no section header. Preview rows use native checkboxes, and the pasted text over the limit is in a resizable textarea.",
+          "reason": "The composer follows the first-sub-task section layout while the parent has no children. Native controls provide keyboard selection and let users edit the original text."
+        },
+        {
+          "state": {
+            "state": "paste-created"
+          },
+          "what": "The Activity list uses a native disclosure control.",
+          "reason": "The disclosure keeps the batch summary and ordered Task list in one keyboard-accessible Activity item."
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",
@@ -6384,17 +6414,7 @@
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
       "fixture": "gallery:task-sub-tasks",
-      "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "state": "composer|composer-first"
-          },
-          "what": "The composer prompt is Sub-task title.",
-          "reason": "The paste prompt ships together with the multiline paste preview.",
-          "ticket": "SIGO-890"
-        }
-      ]
+      "status": "partial"
     },
     {
       "board": "DeskTaskDetail",
@@ -6413,13 +6433,43 @@
     {
       "board": "DeskTaskDetail",
       "state": {
-        "state": "direct-done|all-done|paste-preview|paste-limit|paste-created|drag-order|drag-nest|closed|canceled|closed-limit|completed-all|undo-conflict|convert|converted|convert-conflict|parent-picker|moved-project",
+        "state": "direct-done|all-done|drag-order|drag-nest|closed|canceled|closed-limit|completed-all|undo-conflict|convert|converted|convert-conflict|parent-picker|moved-project",
         "width": "wide|narrow",
         "platform": "web"
       },
       "platform": "web",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "paste-preview|paste-limit|paste-created",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-paste.spec.ts#previews, creates, and safely undoes pasted sub-tasks",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "paste-preview|paste-limit"
+          },
+          "what": "The first sub-task composer has no section header. Preview rows use native checkboxes, and the pasted text over the limit is in a resizable textarea.",
+          "reason": "The composer follows the first-sub-task section layout while the parent has no children. Native controls provide keyboard selection and let users edit the original text."
+        },
+        {
+          "state": {
+            "state": "paste-created"
+          },
+          "what": "The Activity list uses a native disclosure control.",
+          "reason": "The disclosure keeps the batch summary and ordered Task list in one keyboard-accessible Activity item."
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",
@@ -6475,17 +6525,7 @@
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
       "fixture": "gallery:task-sub-tasks",
-      "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "state": "composer|composer-first"
-          },
-          "what": "The composer prompt is Sub-task title.",
-          "reason": "The paste prompt ships together with the multiline paste preview.",
-          "ticket": "SIGO-890"
-        }
-      ]
+      "status": "partial"
     },
     {
       "board": "DeskTaskDetail",

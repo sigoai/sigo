@@ -159,6 +159,7 @@ function SubTasksGallery() {
                   onComposerOpenChange={noop}
                   onOpenTask={noop}
                   onCreate={noop}
+                  onCreateBatch={noop}
                   onUpdate={noop}
                   initialExpandedRows={"expanded" in demo ? demo.expanded : []}
                   initialHideCompleted={demo.state === "hide-completed"}

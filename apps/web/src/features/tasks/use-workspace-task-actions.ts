@@ -1,5 +1,7 @@
 import {
   createTaskOptimistically,
+  createTasksOptimistically,
+  undoCreatedTasks,
   deleteTaskOptimistically,
   resolveTaskByIdentifier,
   restoreTaskOptimistically,
@@ -8,6 +10,8 @@ import {
   updateTaskOptimistically,
   type CreateTaskOptimisticallyHandle,
   type CreateTaskOptimisticallyInput,
+  type CreateTasksOptimisticallyInput,
+  type CreateTasksOptimisticallyHandle,
   type UpdateTaskOptimisticallyInput,
 } from "@sigo/tasks/client";
 import type { ResolvedTask, TaskRow } from "@sigo/tasks/contract";
@@ -64,6 +68,28 @@ export function useWorkspaceTaskActions({
       ...(currentAccountId !== null && { actorAccountId: currentAccountId }),
     });
     // Rejection is reported through `onMutationRejected` -> non-blocking toast; prevent unhandled promise rejection.
+    void handle.confirmed.catch(() => undefined);
+    return handle;
+  }
+
+  function createTaskBatch(input: CreateTasksOptimisticallyInput): CreateTasksOptimisticallyHandle {
+    if (!session) {
+      throw new Error("Workspace sync session is not ready.");
+    }
+    const handle = createTasksOptimistically(session, {
+      ...input,
+      ...(currentAccountId !== null && { actorAccountId: currentAccountId }),
+    });
+    const count = handle.ids.length;
+    recordWorkspaceUndo(
+      handle.mutationId,
+      `${count} sub-task${count === 1 ? "" : "s"} created`,
+      () => {
+        void undoCreatedTasks(session, { undoOperationId: handle.mutationId }).catch(
+          () => undefined,
+        );
+      },
+    );
     void handle.confirmed.catch(() => undefined);
     return handle;
   }
@@ -186,6 +212,7 @@ export function useWorkspaceTaskActions({
 
   return {
     createTask,
+    createTaskBatch,
     updateTask,
     deleteTask,
     restoreTask,

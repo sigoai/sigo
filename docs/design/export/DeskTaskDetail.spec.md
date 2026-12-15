@@ -33,17 +33,19 @@ Manifest records (`docs/design/manifest.json`):
 | state=deleted / owner-cleared / guest, platform=web, width=wide | web | partial | 1 |
 | state=co-editing / history / slash / uploading, platform=web, width=wide | web | implemented | 1 |
 | state=reviewer / running / planned, platform=desktop, width=narrow | desktop | partial | 1 |
-| state=direct-done / all-done / paste-preview / paste-limit / paste-created / drag-order / drag-nest / closed / canceled / closed-limit / completed-all / undo-conflict / convert / converted / convert-conflict / parent-picker / moved-project, width=wide / narrow, platform=desktop | desktop | not-started | 0 |
+| state=direct-done / all-done / drag-order / drag-nest / closed / canceled / closed-limit / completed-all / undo-conflict / convert / converted / convert-conflict / parent-picker / moved-project, width=wide / narrow, platform=desktop | desktop | not-started | 0 |
+| state=paste-preview / paste-limit / paste-created, width=wide / narrow, platform=desktop | desktop | partial | 2 |
 | state=sub-task-deleted, width=wide / narrow, platform=desktop | desktop | partial | 0 |
 | state=deleted-with-parent / deleted-no-restore, width=wide / narrow, platform=desktop | desktop | partial | 0 |
 | state=offline-top-level / offline-no-project, width=wide / narrow, platform=desktop | desktop | partial | 0 |
-| state=parent / sub-tasks / hide-completed / all-canceled / composer / composer-first / guest-sub-tasks / deep, width=wide / narrow, platform=desktop | desktop | partial | 1 |
+| state=parent / sub-tasks / hide-completed / all-canceled / composer / composer-first / guest-sub-tasks / deep, width=wide / narrow, platform=desktop | desktop | partial | 0 |
 | state=progress-tip / siblings, width=wide / narrow, platform=desktop | desktop | partial | 0 |
-| state=direct-done / all-done / paste-preview / paste-limit / paste-created / drag-order / drag-nest / closed / canceled / closed-limit / completed-all / undo-conflict / convert / converted / convert-conflict / parent-picker / moved-project, width=wide / narrow, platform=web | web | not-started | 0 |
+| state=direct-done / all-done / drag-order / drag-nest / closed / canceled / closed-limit / completed-all / undo-conflict / convert / converted / convert-conflict / parent-picker / moved-project, width=wide / narrow, platform=web | web | not-started | 0 |
+| state=paste-preview / paste-limit / paste-created, width=wide / narrow, platform=web | web | partial | 2 |
 | state=sub-task-deleted, width=wide / narrow, platform=web | web | partial | 0 |
 | state=deleted-with-parent / deleted-no-restore, width=wide / narrow, platform=web | web | partial | 0 |
 | state=offline-top-level / offline-no-project, width=wide / narrow, platform=web | web | partial | 0 |
-| state=parent / sub-tasks / hide-completed / all-canceled / composer / composer-first / guest-sub-tasks / deep, width=wide / narrow, platform=web | web | partial | 1 |
+| state=parent / sub-tasks / hide-completed / all-canceled / composer / composer-first / guest-sub-tasks / deep, width=wide / narrow, platform=web | web | partial | 0 |
 | state=progress-tip / siblings, width=wide / narrow, platform=web | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/export/DeskTaskDetail/`, 2×, not committed):
@@ -156,18 +158,6 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 | platform=desktop, state=all-done, width=wide | light | `DeskTaskDetail/platform-desktop__state-all-done__width-wide.light.png` |
 | platform=desktop, state=all-done, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-all-done__width-narrow.dark.png` |
 | platform=desktop, state=all-done, width=narrow | light | `DeskTaskDetail/platform-desktop__state-all-done__width-narrow.light.png` |
-| platform=desktop, state=paste-preview, width=wide | dark | `DeskTaskDetail/platform-desktop__state-paste-preview__width-wide.dark.png` |
-| platform=desktop, state=paste-preview, width=wide | light | `DeskTaskDetail/platform-desktop__state-paste-preview__width-wide.light.png` |
-| platform=desktop, state=paste-preview, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-paste-preview__width-narrow.dark.png` |
-| platform=desktop, state=paste-preview, width=narrow | light | `DeskTaskDetail/platform-desktop__state-paste-preview__width-narrow.light.png` |
-| platform=desktop, state=paste-limit, width=wide | dark | `DeskTaskDetail/platform-desktop__state-paste-limit__width-wide.dark.png` |
-| platform=desktop, state=paste-limit, width=wide | light | `DeskTaskDetail/platform-desktop__state-paste-limit__width-wide.light.png` |
-| platform=desktop, state=paste-limit, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-paste-limit__width-narrow.dark.png` |
-| platform=desktop, state=paste-limit, width=narrow | light | `DeskTaskDetail/platform-desktop__state-paste-limit__width-narrow.light.png` |
-| platform=desktop, state=paste-created, width=wide | dark | `DeskTaskDetail/platform-desktop__state-paste-created__width-wide.dark.png` |
-| platform=desktop, state=paste-created, width=wide | light | `DeskTaskDetail/platform-desktop__state-paste-created__width-wide.light.png` |
-| platform=desktop, state=paste-created, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-paste-created__width-narrow.dark.png` |
-| platform=desktop, state=paste-created, width=narrow | light | `DeskTaskDetail/platform-desktop__state-paste-created__width-narrow.light.png` |
 | platform=desktop, state=drag-order, width=wide | dark | `DeskTaskDetail/platform-desktop__state-drag-order__width-wide.dark.png` |
 | platform=desktop, state=drag-order, width=wide | light | `DeskTaskDetail/platform-desktop__state-drag-order__width-wide.light.png` |
 | platform=desktop, state=drag-order, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-drag-order__width-narrow.dark.png` |
@@ -216,6 +206,18 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 | platform=desktop, state=moved-project, width=wide | light | `DeskTaskDetail/platform-desktop__state-moved-project__width-wide.light.png` |
 | platform=desktop, state=moved-project, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-moved-project__width-narrow.dark.png` |
 | platform=desktop, state=moved-project, width=narrow | light | `DeskTaskDetail/platform-desktop__state-moved-project__width-narrow.light.png` |
+| platform=desktop, state=paste-preview, width=wide | dark | `DeskTaskDetail/platform-desktop__state-paste-preview__width-wide.dark.png` |
+| platform=desktop, state=paste-preview, width=wide | light | `DeskTaskDetail/platform-desktop__state-paste-preview__width-wide.light.png` |
+| platform=desktop, state=paste-preview, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-paste-preview__width-narrow.dark.png` |
+| platform=desktop, state=paste-preview, width=narrow | light | `DeskTaskDetail/platform-desktop__state-paste-preview__width-narrow.light.png` |
+| platform=desktop, state=paste-limit, width=wide | dark | `DeskTaskDetail/platform-desktop__state-paste-limit__width-wide.dark.png` |
+| platform=desktop, state=paste-limit, width=wide | light | `DeskTaskDetail/platform-desktop__state-paste-limit__width-wide.light.png` |
+| platform=desktop, state=paste-limit, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-paste-limit__width-narrow.dark.png` |
+| platform=desktop, state=paste-limit, width=narrow | light | `DeskTaskDetail/platform-desktop__state-paste-limit__width-narrow.light.png` |
+| platform=desktop, state=paste-created, width=wide | dark | `DeskTaskDetail/platform-desktop__state-paste-created__width-wide.dark.png` |
+| platform=desktop, state=paste-created, width=wide | light | `DeskTaskDetail/platform-desktop__state-paste-created__width-wide.light.png` |
+| platform=desktop, state=paste-created, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-paste-created__width-narrow.dark.png` |
+| platform=desktop, state=paste-created, width=narrow | light | `DeskTaskDetail/platform-desktop__state-paste-created__width-narrow.light.png` |
 | platform=desktop, state=sub-task-deleted, width=wide | dark | `DeskTaskDetail/platform-desktop__state-sub-task-deleted__width-wide.dark.png` |
 | platform=desktop, state=sub-task-deleted, width=wide | light | `DeskTaskDetail/platform-desktop__state-sub-task-deleted__width-wide.light.png` |
 | platform=desktop, state=sub-task-deleted, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-sub-task-deleted__width-narrow.dark.png` |
@@ -284,18 +286,6 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 | platform=web, state=all-done, width=wide | light | `DeskTaskDetail/platform-web__state-all-done__width-wide.light.png` |
 | platform=web, state=all-done, width=narrow | dark | `DeskTaskDetail/platform-web__state-all-done__width-narrow.dark.png` |
 | platform=web, state=all-done, width=narrow | light | `DeskTaskDetail/platform-web__state-all-done__width-narrow.light.png` |
-| platform=web, state=paste-preview, width=wide | dark | `DeskTaskDetail/platform-web__state-paste-preview__width-wide.dark.png` |
-| platform=web, state=paste-preview, width=wide | light | `DeskTaskDetail/platform-web__state-paste-preview__width-wide.light.png` |
-| platform=web, state=paste-preview, width=narrow | dark | `DeskTaskDetail/platform-web__state-paste-preview__width-narrow.dark.png` |
-| platform=web, state=paste-preview, width=narrow | light | `DeskTaskDetail/platform-web__state-paste-preview__width-narrow.light.png` |
-| platform=web, state=paste-limit, width=wide | dark | `DeskTaskDetail/platform-web__state-paste-limit__width-wide.dark.png` |
-| platform=web, state=paste-limit, width=wide | light | `DeskTaskDetail/platform-web__state-paste-limit__width-wide.light.png` |
-| platform=web, state=paste-limit, width=narrow | dark | `DeskTaskDetail/platform-web__state-paste-limit__width-narrow.dark.png` |
-| platform=web, state=paste-limit, width=narrow | light | `DeskTaskDetail/platform-web__state-paste-limit__width-narrow.light.png` |
-| platform=web, state=paste-created, width=wide | dark | `DeskTaskDetail/platform-web__state-paste-created__width-wide.dark.png` |
-| platform=web, state=paste-created, width=wide | light | `DeskTaskDetail/platform-web__state-paste-created__width-wide.light.png` |
-| platform=web, state=paste-created, width=narrow | dark | `DeskTaskDetail/platform-web__state-paste-created__width-narrow.dark.png` |
-| platform=web, state=paste-created, width=narrow | light | `DeskTaskDetail/platform-web__state-paste-created__width-narrow.light.png` |
 | platform=web, state=drag-order, width=wide | dark | `DeskTaskDetail/platform-web__state-drag-order__width-wide.dark.png` |
 | platform=web, state=drag-order, width=wide | light | `DeskTaskDetail/platform-web__state-drag-order__width-wide.light.png` |
 | platform=web, state=drag-order, width=narrow | dark | `DeskTaskDetail/platform-web__state-drag-order__width-narrow.dark.png` |
@@ -344,6 +334,18 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 | platform=web, state=moved-project, width=wide | light | `DeskTaskDetail/platform-web__state-moved-project__width-wide.light.png` |
 | platform=web, state=moved-project, width=narrow | dark | `DeskTaskDetail/platform-web__state-moved-project__width-narrow.dark.png` |
 | platform=web, state=moved-project, width=narrow | light | `DeskTaskDetail/platform-web__state-moved-project__width-narrow.light.png` |
+| platform=web, state=paste-preview, width=wide | dark | `DeskTaskDetail/platform-web__state-paste-preview__width-wide.dark.png` |
+| platform=web, state=paste-preview, width=wide | light | `DeskTaskDetail/platform-web__state-paste-preview__width-wide.light.png` |
+| platform=web, state=paste-preview, width=narrow | dark | `DeskTaskDetail/platform-web__state-paste-preview__width-narrow.dark.png` |
+| platform=web, state=paste-preview, width=narrow | light | `DeskTaskDetail/platform-web__state-paste-preview__width-narrow.light.png` |
+| platform=web, state=paste-limit, width=wide | dark | `DeskTaskDetail/platform-web__state-paste-limit__width-wide.dark.png` |
+| platform=web, state=paste-limit, width=wide | light | `DeskTaskDetail/platform-web__state-paste-limit__width-wide.light.png` |
+| platform=web, state=paste-limit, width=narrow | dark | `DeskTaskDetail/platform-web__state-paste-limit__width-narrow.dark.png` |
+| platform=web, state=paste-limit, width=narrow | light | `DeskTaskDetail/platform-web__state-paste-limit__width-narrow.light.png` |
+| platform=web, state=paste-created, width=wide | dark | `DeskTaskDetail/platform-web__state-paste-created__width-wide.dark.png` |
+| platform=web, state=paste-created, width=wide | light | `DeskTaskDetail/platform-web__state-paste-created__width-wide.light.png` |
+| platform=web, state=paste-created, width=narrow | dark | `DeskTaskDetail/platform-web__state-paste-created__width-narrow.dark.png` |
+| platform=web, state=paste-created, width=narrow | light | `DeskTaskDetail/platform-web__state-paste-created__width-narrow.light.png` |
 | platform=web, state=sub-task-deleted, width=wide | dark | `DeskTaskDetail/platform-web__state-sub-task-deleted__width-wide.dark.png` |
 | platform=web, state=sub-task-deleted, width=wide | light | `DeskTaskDetail/platform-web__state-sub-task-deleted__width-wide.light.png` |
 | platform=web, state=sub-task-deleted, width=narrow | dark | `DeskTaskDetail/platform-web__state-sub-task-deleted__width-narrow.dark.png` |

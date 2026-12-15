@@ -32,3 +32,10 @@ export {
 } from "./task-search-client.ts";
 
 export { taskDeletionRows } from "./client/task-subtree.ts";
+
+export {
+  createTasksOptimistically,
+  undoCreatedTasks,
+  type CreateTasksOptimisticallyHandle,
+  type CreateTasksOptimisticallyInput,
+} from "./client/task-create-batch.ts";

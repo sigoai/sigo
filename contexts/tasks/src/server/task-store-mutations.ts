@@ -11,6 +11,7 @@ import {
   formatTaskIdentifier,
   resolveSubTaskDefaults,
   updateTaskInputSchema,
+  type CreateTaskInput,
   type CreateTaskResult,
   type TaskEventKind,
   type TaskRow,
@@ -50,9 +51,14 @@ export function handleCreateTask(
   if (!parsed.success) {
     throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid create task input.");
   }
-  ensureStatusesPresent(ctx.tx, ctx.now);
+  return createTask(ctx, parsed.data);
+}
 
-  const input = parsed.data;
+export function createTask(
+  ctx: WorkspaceMutationContext,
+  input: CreateTaskInput,
+): CreateTaskResult {
+  ensureStatusesPresent(ctx.tx, ctx.now);
   const existing = ctx.tx.get("SELECT id FROM tasks WHERE id = ?", input.id);
   if (existing || ctx.tx.get("SELECT id FROM task_purged_ids WHERE id = ?", input.id)) {
     throw new WorkspaceStoreError("CONFLICT", "Task id already exists.");

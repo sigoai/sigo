@@ -59,6 +59,7 @@ function recordDeletionLifecycle(
 export function handleDeleteTask(
   ctx: WorkspaceMutationContext,
   rawPayload: unknown,
+  restrictToTaskIds?: ReadonlySet<string>,
 ): DeleteTaskResult {
   const parsed = deleteTaskInputSchema.safeParse(rawPayload);
   if (!parsed.success) {
@@ -87,6 +88,13 @@ export function handleDeleteTask(
       { reason: "task_subtree_delete_required" },
     );
   }
+  const deletedTaskIds = [root.id, ...descendants.map(({ id }) => String(id))];
+  if (restrictToTaskIds && deletedTaskIds.some((id) => !restrictToTaskIds.has(id))) {
+    throw new WorkspaceStoreError(
+      "CONFLICT",
+      "Could not undo. The batch contains new sub-tasks. Nothing was changed.",
+    );
+  }
   const parent = root.parent_task_id === null ? null : readStoredTask(ctx.tx, root.parent_task_id);
   ctx.tx.run(
     `INSERT INTO task_deletion_recovery (root_id, mutation_id, parent_number, project_id)
@@ -97,7 +105,6 @@ export function handleDeleteTask(
     projectForTask(ctx.tx, root),
   );
 
-  const deletedTaskIds = [root.id, ...descendants.map(({ id }) => String(id))];
   for (const id of deletedTaskIds) {
     ctx.tx.run(
       `UPDATE tasks SET deleted_at = ?, delete_root_id = ?, position_operation_id = NULL,

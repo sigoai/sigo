@@ -157,7 +157,7 @@ describe("Task SQLite v3 upgrade", () => {
         kernel.ensureMigrated();
 
         expect(listAppliedMigrations(store, "tasks").map(({ version }) => version)).toEqual([
-          1, 2, 3, 4, 5, 6, 7, 8,
+          1, 2, 3, 4, 5, 6, 7, 8, 9,
         ]);
         const migrated = store.all("SELECT * FROM tasks");
         expect(migrated).toEqual(originalTasks.map((task) => expect.objectContaining(task)));
